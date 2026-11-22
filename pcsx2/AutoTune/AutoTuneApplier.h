@@ -39,9 +39,6 @@ namespace GameDatabaseSchema
 	struct GameEntry;
 }
 
-enum class GSHardwareDownloadMode : u8;
-enum class RenderAPI;
-struct GSBackThreadInputs;
 
 /// Everything the applier needs from the VM.
 class AutoTuneEnv
@@ -170,29 +167,11 @@ namespace AutoTune
 	/// Settings the game database fixes for this game, in the terms the controller uses.
 	struct GameDbForced
 	{
-		bool iop_thread = false;
 		bool ee_governor = false; // any EE cycle rate entry: the governor moves the cycle rate
 		bool download_mode = false;
 		int min_blending = 0;
 	};
 	GameDbForced ForcedByGameDb(const GameDatabaseSchema::GameEntry* entry);
-
-	/// Whether the GS back thread is worth offering as a lever: the setting would be granted for this renderer
-	/// and download mode (GSDecideBackThread), and the plan with the split on would not put more busy threads than
-	/// processors where the back thread runs (`would_share_busy_core`, Placement::SplitWouldShareProcessors).
-	bool GsBackThreadOffered(const GSBackThreadInputs& inputs, bool would_share_busy_core);
-
-	/// What the setting would be granted for: the renderer kind, the API of the device that is open (not the
-	/// configured renderer, which reads Auto after a renderer reopen) and the download mode.
-	GSBackThreadInputs BackThreadInputs(bool hardware_renderer, RenderAPI live_api, GSHardwareDownloadMode download_mode);
-
-	/// Whether IopThread::ResolveMode would give an IOP thread a place on this host. The GS back thread, when it
-	/// is running, takes one of the cores overall, so it is counted as busy: an IOP thread on a host that has
-	/// room for it only without the back thread would not be placed. A performance tier narrower than the
-	/// threads does not rule it out (the IOP thread runs outside the tier); a tier of fewer than
-	/// IopThread::kMinPerformanceCores, or one that cannot be read, does.
-	bool IopThreadPlaceable(bool vu_thread, bool lockstep, IopThread::HostCpuInfo host, const IopThread::VmConditions& vm,
-		bool gs_back_thread_running);
 
 	/// The live EE cycle-rate governor as a lever. Both read the governor's own resolver (EECycleRate::GetGovernorStatus),
 	/// so auto-tune and the governor cannot disagree about whether it runs. CPU thread.
@@ -225,6 +204,7 @@ namespace AutoTune
 	void OnSettingsApplied();
 	/// Once per frame, at vsync start.
 	void OnVSync();
+
 
 	// The per-game record: any thread, no VM needed.
 

@@ -32,6 +32,7 @@ namespace AutoTune
 {
 	inline constexpr const char* kStoreSection = "AutoTune";
 
+
 	struct LeverKey
 	{
 		const char* section;
@@ -42,7 +43,10 @@ namespace AutoTune
 	/// One key auto-tune set in the game's file.
 	struct Change
 	{
+		/// Count for a line of a lever that no longer exists (the IOP thread and the GS back thread, which the thread
+		/// placement controller switches now): it is kept, under `legacy_name`, only so a reset can put its key back.
 		AutoTuneLever lever = AutoTuneLever::Count;
+		std::string legacy_name;
 		std::string section;
 		std::string key;
 		std::optional<std::string> original; // nullopt: the file did not have the key

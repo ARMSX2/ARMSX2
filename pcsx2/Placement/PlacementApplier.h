@@ -79,11 +79,6 @@ namespace Placement
 	void FollowGSThread();
 	void UnfollowGSThread();
 
-	/// Whether the GS split, started now, would put more busy threads on the GS back thread's processors than there
-	/// are processors: the first plan with the split on and the other choices as they are. AutoTune offers the split
-	/// only where it would not. False while no VM runs.
-	bool SplitWouldShareProcessors();
-
 	/// The cpuset bound the plan in effect was made for; empty before a plan or when it could not be read.
 	std::optional<u64> PlannedBound();
 

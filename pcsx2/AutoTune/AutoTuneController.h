@@ -54,12 +54,12 @@
 #include <optional>
 #include <vector>
 
+// The IOP thread and the GS split are not levers: the thread placement controller (Placement/PlacementController.h)
+// switches them, whether auto-tune is on or not.
 enum class AutoTuneLever : uint8_t
 {
-	IopThread, // run the IOP on its own thread
 	EeGovernor, // the live EE cycle-rate governor (DynamicEECycleRate)
 	Resolution, // upscale multiplier, one notch down
-	GsBackThread, // GS multi-threading (a back thread draws while the front thread parses)
 	DownloadMode, // hardware download mode, towards fewer readbacks
 	Blending, // blending accuracy, one level down
 	DisplayScale, // the output surface ("Display Resolution (HW scaler)"), down to the render resolution
@@ -191,8 +191,8 @@ struct AutoTunePolicy
 	/// from this many windows on, since halves of two windows prove nothing; the EE governor is exempt, it steps
 	/// down and back up by design). Or the cost of a resource the lever does not act on moved by more than
 	/// scene_shift_fraction of its baseline: the EE time per frame for resolution and blending; the GS and GPU
-	/// time for the IOP thread and the governor; the GPU time for the GS back thread and the download mode (which
-	/// act on the GS threads and on how long the EE waits for them, so the EE time moves with them). A rejection
+	/// time for the governor; the GPU time for the download mode (which acts on the GS threads and on how long the
+	/// EE waits for them, so the EE time moves with it). A rejection
 	/// that either test explains is not written down: the trial is undone and measured again from a fresh
 	/// baseline, at most max_extensions times for one step.
 	uint32_t scene_halves_min_windows = 8;
@@ -262,11 +262,6 @@ struct AutoTuneLeverState
 
 	double resolution = 1.0; // the upscale multiplier in effect
 
-	bool gs_back_thread_on = false;
-	/// The GS back thread would actually run if asked (Vulkan for the hardware renderer, and not Unsynchronized
-	/// downloads) and is worth asking for: it would not have to share a processor with another busy thread.
-	bool gs_back_thread_allowed = false;
-
 	int download_mode = AutoTuneDownloadMode::Accurate; // AutoTuneDownloadMode::*
 	int blending_level = 0; // AccBlendLevel as an integer, 0 = Minimum
 
@@ -279,17 +274,11 @@ struct AutoTuneLeverState
 	/// resolution the player chose). 0 when not known yet, and the lever is not offered.
 	int display_base_short_side = 0;
 
-	bool iop_thread_on = false;
-	/// IopThread::ResolveMode would give the thread a place on this host (with the GS back thread counted as a
-	/// busy core).
-	bool iop_thread_placeable = false;
-
 	bool ee_governor_on = false;
 	bool ee_governor_eligible = false;
 
 	/// Settings the game database fixes for this game. A forced lever is never touched, and the blending
 	/// level never goes under the database's minimum.
-	bool iop_thread_forced = false;
 	bool ee_governor_forced = false;
 	bool download_mode_forced = false;
 	int blending_floor = 0;

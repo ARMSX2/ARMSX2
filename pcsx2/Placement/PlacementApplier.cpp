@@ -299,26 +299,6 @@ namespace Placement
 		s_gs_followers.erase(CurrentThreadId());
 	}
 
-	bool SplitWouldShareProcessors()
-	{
-		std::unique_lock lock(s_mutex);
-		if (!s_active)
-			return false;
-		std::optional<u64> bound;
-		const HostView host = ReadHostViewLocked(&bound);
-		Limits limits = LimitsInEffect();
-		limits.gs_split = Choice::On;
-		const std::vector<Candidate> ranked = RankPlans(host, std::nullopt, limits, s_plan);
-		if (ranked.empty() || !ranked.front().plan.gs_split)
-			return true;
-		const Plan& plan = ranked.front().plan;
-		const u64 back = plan.Mask(Thread::GSBack);
-		int sharing = 0;
-		for (const u64 mask : plan.masks)
-			sharing += (mask != 0 && (mask & ~back) == 0) ? 1 : 0;
-		return sharing > std::popcount(back);
-	}
-
 	std::optional<u64> PlannedBound()
 	{
 		std::unique_lock lock(s_mutex);

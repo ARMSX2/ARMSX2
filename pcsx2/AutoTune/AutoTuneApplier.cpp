@@ -8,11 +8,9 @@
 #include "EECycleRateSampler.h"
 #include "GameDatabase.h"
 #include "GS/GS.h"
-#include "GS/Renderers/Common/GSBackThreadPolicy.h"
 #include "GSDumpReplayer.h"
 #include "Host.h"
 #include "INISettingsInterface.h"
-#include "Placement/PlacementApplier.h"
 #include "IopThread/IopThreadVm.h"
 #include "PerformanceMetrics.h"
 #include "VMManager.h"
@@ -335,9 +333,7 @@ AutoTune::GameDbForced AutoTune::ForcedByGameDb(const GameDatabaseSchema::GameEn
 
 	for (const auto& [hack, value] : entry->speedHacks)
 	{
-		if (hack == SpeedHack::IOPThread)
-			forced.iop_thread = true;
-		else if (hack == SpeedHack::EECycleRate)
+		if (hack == SpeedHack::EECycleRate)
 			forced.ee_governor = true;
 	}
 
@@ -350,42 +346,6 @@ AutoTune::GameDbForced AutoTune::ForcedByGameDb(const GameDatabaseSchema::GameEn
 	}
 
 	return forced;
-}
-
-GSBackThreadInputs AutoTune::BackThreadInputs(bool hardware_renderer, RenderAPI live_api, GSHardwareDownloadMode download_mode)
-{
-	GSBackThreadInputs in;
-	in.requested = true;
-	in.hardware_renderer = hardware_renderer;
-	in.vulkan = live_api == RenderAPI::Vulkan;
-	in.download_mode = download_mode;
-	return in;
-}
-
-bool AutoTune::GsBackThreadOffered(const GSBackThreadInputs& inputs, bool would_share_busy_core)
-{
-	return GSDecideBackThread(inputs).on && !would_share_busy_core;
-}
-
-bool AutoTune::IopThreadPlaceable(bool vu_thread, bool lockstep, IopThread::HostCpuInfo host, const IopThread::VmConditions& vm,
-	bool gs_back_thread_running)
-{
-	// Lockstep is a testing mode that runs the two threads in turns; it is not something to switch on for speed.
-	if (lockstep)
-		return false;
-
-	// The GS back thread is a busy thread that needs a core of its own, and ResolveMode does not know about it.
-	// Taking one core away from the host has the same effect as counting it. The performance tier is left as
-	// it is: ResolveMode only asks it to hold IopThread::kMinPerformanceCores, and an IOP thread on a tier too narrow
-	// for the threads runs outside it.
-	if (gs_back_thread_running && host.total_cores > 0)
-		host.total_cores--;
-
-	Pcsx2Config hypothetical;
-	hypothetical.Speedhacks.iopThread = true;
-	hypothetical.Speedhacks.iopThreadLockstep = false;
-	hypothetical.Speedhacks.vuThread = vu_thread;
-	return IopThread::ResolveMode(hypothetical, host, vm) == IopThreadMode::Threaded;
 }
 
 bool AutoTune::GovernorAvailableFrom(const EECycleRate::GovernorStatus& status, bool dynamic_setting)
@@ -652,26 +612,10 @@ namespace
 		s.hw_renderer = GSIsHardwareRenderer() && renderer != GSRendererType::Null;
 		s.resolution = EmuConfig.GS.UpscaleMultiplier;
 
-		s.gs_back_thread_on = EmuConfig.GS.BackThread;
-		// Ask the device, not the configuration: after a renderer reopen the configured renderer reads Auto.
-		const GSBackThreadInputs back = AutoTune::BackThreadInputs(s.hw_renderer, GSGetCurrentRenderAPI(), EmuConfig.GS.HWDownloadMode);
-		// The placement is read off the topology, so it is only asked for when it matters: the thread is off and
-		// the setting would be granted.
-		s.gs_back_thread_allowed = GSDecideBackThread(back).on &&
-		                           (s.gs_back_thread_on || AutoTune::GsBackThreadOffered(back, Placement::SplitWouldShareProcessors()));
-
 		s.download_mode = static_cast<int>(EmuConfig.GS.HWDownloadMode);
 		s.download_mode_forced = m_forced.download_mode;
 		s.blending_level = static_cast<int>(EmuConfig.GS.AccurateBlendingUnit);
 		s.blending_floor = m_forced.min_blending;
-
-		s.iop_thread_on = EmuConfig.Speedhacks.iopThread;
-		s.iop_thread_forced = m_forced.iop_thread;
-		if (!s.iop_thread_on && !s.iop_thread_forced)
-		{
-			s.iop_thread_placeable = AutoTune::IopThreadPlaceable(EmuConfig.Speedhacks.vuThread, EmuConfig.Speedhacks.iopThreadLockstep,
-				IopThread::CurrentHostInfo(), IopThread::CurrentVmConditions(), PerformanceMetrics::HasGSBackThread());
-		}
 
 		s.ee_governor_on = AutoTune::EeGovernorEnabled();
 		s.ee_governor_eligible = AutoTune::EeGovernorAvailable();
@@ -693,12 +637,8 @@ namespace
 	{
 		switch (lever)
 		{
-			case AutoTuneLever::IopThread:
-				return EmuConfig.Speedhacks.iopThread == (value != 0.0);
 			case AutoTuneLever::Resolution:
 				return std::fabs(EmuConfig.GS.UpscaleMultiplier - static_cast<float>(value)) < 1e-3f;
-			case AutoTuneLever::GsBackThread:
-				return EmuConfig.GS.BackThread == (value != 0.0);
 			case AutoTuneLever::DownloadMode:
 				return static_cast<int>(EmuConfig.GS.HWDownloadMode) == static_cast<int>(std::lround(value));
 			case AutoTuneLever::Blending:
@@ -761,7 +701,7 @@ namespace
 			a.kind == AutoTuneAction::Kind::StartTrial || a.kind == AutoTuneAction::Kind::Keep || a.kind == AutoTuneAction::Kind::Revert ?
 				fmt::format("{:g}", a.value) :
 				std::string(),
-			a.gain, s.resolution, s.gs_back_thread_on ? 1 : 0, s.download_mode, s.blending_level, s.iop_thread_on ? 1 : 0,
+			a.gain, s.resolution, EmuConfig.GS.BackThread ? 1 : 0, s.download_mode, s.blending_level, EmuConfig.Speedhacks.iopThread ? 1 : 0,
 			s.ee_governor_on ? 1 : 0, opt(w.ee_wait_iop_ratio), static_cast<int>(EECycleRate::GetEffective()), w.ee_ms, w.mtgs_ms,
 			w.gs_back_ms, w.gpu_ms, s.display_scale);
 		std::fputs(line.c_str(), f);

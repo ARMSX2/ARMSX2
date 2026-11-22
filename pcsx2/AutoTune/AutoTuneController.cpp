@@ -16,10 +16,8 @@ namespace
 	constexpr int kBlendingBasic = 1;
 
 	constexpr const char* kLeverNames[] = {
-		"iop-thread",
 		"ee-governor",
 		"resolution",
-		"gs-back-thread",
 		"download-mode",
 		"blending",
 		"display-scale",
@@ -46,25 +44,22 @@ namespace
 
 	// The order a bottleneck's levers are tried in. Every lever is tried at most once per value, so a lever
 	// that is not applicable (already on, forbidden, forced by the game database) is skipped.
-	constexpr AutoTuneLever kEeOrder[] = {AutoTuneLever::IopThread, AutoTuneLever::EeGovernor};
-	// The GS threads are the cause and the GPU is not: the back thread splits the CPU work, so it goes first.
-	constexpr AutoTuneLever kGsCpuOrder[] = {AutoTuneLever::GsBackThread, AutoTuneLever::Resolution,
-		AutoTuneLever::DownloadMode, AutoTuneLever::Blending};
+	constexpr AutoTuneLever kEeOrder[] = {AutoTuneLever::EeGovernor};
+	// The GS threads are the cause and the GPU is not.
+	constexpr AutoTuneLever kGsCpuOrder[] = {AutoTuneLever::Resolution, AutoTuneLever::DownloadMode, AutoTuneLever::Blending};
 	// The GPU is the cause. The display scale goes first: it only takes the output surface down to the size the
 	// game is rendered at, so the picture loses nothing the render had, and the GPU stops scaling it up to the
 	// screen. It is offered only where the output is bigger than the render. Then the resolution, which moves the
-	// GPU's work most. Then the download mode, ahead of the back thread: a stall on readbacks reads as the GPU
-	// (the EE blocked on a GS that is not CPU-bound), the mode is cheap to try (the light settle, no renderer
-	// reopen), and the back thread costs two renderer reopens when it does not help.
+	// GPU's work most. Then the download mode: a stall on readbacks reads as the GPU (the EE blocked on a GS that is
+	// not CPU-bound).
 	constexpr AutoTuneLever kGpuOrder[] = {AutoTuneLever::DisplayScale, AutoTuneLever::Resolution,
-		AutoTuneLever::DownloadMode, AutoTuneLever::GsBackThread, AutoTuneLever::Blending};
+		AutoTuneLever::DownloadMode, AutoTuneLever::Blending};
 	// The same two when the game is so far under full speed that a notch of resolution cannot close the gap
 	// (AutoTunePolicy::cheap_levers_first_below_pct): blending and the download mode go before resolution. The
 	// display scale is still first: it costs no picture quality, so there is nothing to weigh it against.
-	constexpr AutoTuneLever kGsCpuFarOrder[] = {AutoTuneLever::GsBackThread, AutoTuneLever::Blending,
-		AutoTuneLever::DownloadMode, AutoTuneLever::Resolution};
+	constexpr AutoTuneLever kGsCpuFarOrder[] = {AutoTuneLever::Blending, AutoTuneLever::DownloadMode, AutoTuneLever::Resolution};
 	constexpr AutoTuneLever kGpuFarOrder[] = {AutoTuneLever::DisplayScale, AutoTuneLever::Blending,
-		AutoTuneLever::DownloadMode, AutoTuneLever::Resolution, AutoTuneLever::GsBackThread};
+		AutoTuneLever::DownloadMode, AutoTuneLever::Resolution};
 
 	double Mean(double sum, size_t n)
 	{
@@ -191,10 +186,8 @@ double AutoTuneController::SettleSecondsFor(AutoTuneLever lever) const
 {
 	switch (lever)
 	{
-		// These reset the recompilers or reopen the renderer, and the hitch that follows is longer.
-		case AutoTuneLever::IopThread:
+		// This resets the recompilers, and the hitch that follows is longer.
 		case AutoTuneLever::EeGovernor:
-		case AutoTuneLever::GsBackThread:
 			return m_policy.settle_heavy_seconds;
 		default:
 			return m_policy.settle_seconds;
@@ -292,11 +285,6 @@ std::optional<double> AutoTuneController::TargetFor(AutoTuneLever lever, const A
 {
 	switch (lever)
 	{
-		case AutoTuneLever::IopThread:
-			if (!s.iop_thread_on && s.iop_thread_placeable && !s.iop_thread_forced)
-				return 1.0;
-			return std::nullopt;
-
 		case AutoTuneLever::EeGovernor:
 			if (!s.ee_governor_on && s.ee_governor_eligible && !s.ee_governor_forced && !s.hardcore)
 				return 1.0;
@@ -318,11 +306,6 @@ std::optional<double> AutoTuneController::TargetFor(AutoTuneLever lever, const A
 			}
 			return target;
 		}
-
-		case AutoTuneLever::GsBackThread:
-			if (!s.gs_back_thread_on && s.gs_back_thread_allowed)
-				return 1.0;
-			return std::nullopt;
 
 		case AutoTuneLever::DownloadMode:
 		{
@@ -639,14 +622,12 @@ bool AutoTuneController::SceneChangedDuringTrial(double noise) const
 	};
 	switch (m_trial.lever)
 	{
-		case AutoTuneLever::IopThread:
 		case AutoTuneLever::EeGovernor:
 			return moved(m_trial.gs_before, m_trial.gs_ms) || moved(m_trial.gpu_before, m_trial.gpu_ms);
 		case AutoTuneLever::Resolution:
 		case AutoTuneLever::Blending:
 		case AutoTuneLever::DisplayScale:
 			return moved(m_trial.ee_before, m_trial.ee_ms);
-		case AutoTuneLever::GsBackThread:
 		case AutoTuneLever::DownloadMode:
 			return moved(m_trial.gpu_before, m_trial.gpu_ms);
 		default:
