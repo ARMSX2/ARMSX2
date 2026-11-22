@@ -1477,9 +1477,9 @@ SCES-52456:
 # Every retail release the database lists for God of War is covered, since the fix is a property of the
 # engine and not of the region. Demos and trials are left out: they were not measured.
 #
-# speedHacks is replaced wholesale when an entry lists one, so the God of War II entries (mvuFlag: 0 only) keep the
-# one upstream key they have. gsHWFixes is not named in the God of War entries, so upstream's graphics fixes for
-# the title are untouched. God of War has no upstream speedHacks.
+# gsHWFixes is not named in the God of War entries, so upstream's graphics fixes for the title are untouched. God of
+# War has no upstream speedHacks. The God of War II entries went with the IOP thread: what was left of them,
+# speedHacks with mvuFlag: 0, is exactly what upstream gives those eight serials.
 
 # nativeCounterDraws for Shadow of the Colossus: draw its shadow volumes at native resolution when upscaling.
 # bmdhacks, 2026-10-22.
@@ -1633,33 +1633,6 @@ SLPM-67011:
 SLPM-67012:
   speedHacks:
     iopThread: 1 # Not measured; same engine as God of War II. See the block above.
-
-# God of War II, eight releases (SCUS-97481 measured). bmdhacks, 2026-10-21: iopThread added to the upstream mvuFlag.
-# bmdhacks, 2026-11-22: iopThread removed again (see the IOP thread block above). mvuFlag: 0 is the upstream value.
-SCUS-97481:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SCES-54206:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SCAJ-20190:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SCAJ-30011:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SCKA-30006:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SCKA-30007:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SLPM-67013:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
-SLPM-67017:
-  speedHacks:
-    mvuFlag: 0 # Fixes enemies attacks turning into squares.
 
 # minimumBlendingLevel: 3 (High) for Beyond Good & Evil. bmdhacks, 2026-11-15. Bug report AX-F97S-94YM.
 #
