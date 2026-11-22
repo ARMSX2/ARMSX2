@@ -20,8 +20,8 @@
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
 //               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
-//               in a row, and only while the EE or the GS thread is saturated (saturated_share): a shortfall with no
-//               full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
+//               in a row, and only while the EE or the GS thread is saturated (saturated_share, by its time on a
+//               processor): a shortfall with no full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
 //               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
 //               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
 //               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
@@ -87,10 +87,11 @@ namespace Placement
 
 		/// Under this speed a window is slow; this many slow windows in a row (2 s) open the door to a structural trial.
 		double below_speed_pct = 95.0;
-		/// A frame thread busy or waiting for a processor for this share of the frame or more is saturated: only a
-		/// saturated EE or GS thread opens the door to a structural trial, and the switch that relieves it (the IOP
-		/// thread for the EE, the split for the GS) is tried first. Measured below full speed, a switch that won was
-		/// relieving a thread at 0.90 to 0.99 (Spider-Man 3's GS on the SD865 at night, God of War II's EE on the MQ65).
+		/// A frame thread on a processor for this share of the frame or more is saturated: only a saturated EE or GS
+		/// thread opens the door to a structural trial, and the switch that relieves it (the IOP thread for the EE, the
+		/// split for the GS) is tried first. Time waiting for a processor is not counted: a thread runnable but starved
+		/// needs a processor, which no thread count gives it. Measured below full speed, a switch that won was relieving a
+		/// thread at 0.90 to 0.95 of work (Spider-Man 3's GS on the SD865 at night, God of War II's EE on the MQ65).
 		double saturated_share = 0.85;
 		/// A saturated frame thread and a speed under full_speed_pct for this long (10 s) also open the door: a game at 96
 		/// to 98% has a shortfall a switch can close.
@@ -164,9 +165,18 @@ namespace Placement
 	inline constexpr double kPacedTargetLow = 0.95;
 	inline constexpr double kPacedTargetHigh = 1.05;
 
-	/// The share of the frame each thread of `plan` was busy (work with spin removed) or waiting for a processor, on the
-	/// processors of its mask; `demand` was measured under `plan`. 0 for a thread the plan does not have.
-	std::array<double, kThreadCount> FrameShares(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand);
+	/// A thread's share of the frame: `work` is its time on a processor (work with spin removed, at the speed of the
+	/// processors of its mask), `waiting` the time it was ready to run and had none. Only `work` says a thread is full:
+	/// on the RG 55G1, with three frame threads on two cores, the GS thread was 55% work and 33% waiting.
+	struct FrameShare
+	{
+		double work = 0;
+		double waiting = 0;
+	};
+
+	/// Each thread's share of the frame under `plan`; `demand` was measured under `plan`. 0 for a thread the plan does not
+	/// have.
+	std::array<FrameShare, kThreadCount> FrameShares(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand);
 
 	/// `console_speed_pct` is PerformanceMetrics' speed (percent of the console's frame rate), `target_speed` the
 	/// limiter's (VMManager::GetTargetSpeed(): a multiple of the console's speed, 0 with no limit), `frame_rate` the

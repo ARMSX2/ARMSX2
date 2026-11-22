@@ -109,9 +109,9 @@ namespace Placement
 		return s;
 	}
 
-	std::array<double, kThreadCount> FrameShares(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand)
+	std::array<FrameShare, kThreadCount> FrameShares(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand)
 	{
-		std::array<double, kThreadCount> share{};
+		std::array<FrameShare, kThreadCount> share{};
 		const double frame = demand.frame_seconds > 0 ? demand.frame_seconds : demand.budget_seconds;
 		if (frame <= 0)
 			return share;
@@ -125,7 +125,7 @@ namespace Placement
 			for (const ProcessorClass& c : classes)
 				speed = (c.mask & mask) ? std::max(speed, c.speed) : speed;
 			if (speed > 0)
-				share[i] = (work[i] / speed + demand.threads[i].ready) / frame;
+				share[i] = {work[i] / speed / frame, demand.threads[i].ready / frame};
 		}
 		return share;
 	}
@@ -530,9 +530,9 @@ namespace Placement
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
 		if (w.demand)
 		{
-			const std::array<double, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), *w.demand);
-			const bool full = share[static_cast<size_t>(Thread::EE)] >= m_policy.saturated_share ||
-			                  share[static_cast<size_t>(Thread::GSFront)] >= m_policy.saturated_share;
+			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), *w.demand);
+			const bool full = share[static_cast<size_t>(Thread::EE)].work >= m_policy.saturated_share ||
+			                  share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
 			m_shortfall_seconds = (full && w.speed_pct < m_policy.full_speed_pct) ? m_shortfall_seconds + w.seconds : 0.0;
 		}
 		// Headroom needs a paced limiter: free trials compare processor time per frame at a fixed frame rate.
@@ -591,9 +591,9 @@ namespace Placement
 		{
 			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while.
 			// Only a full frame thread makes a shortfall one a thread count can fix.
-			const std::array<double, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), d);
-			const double ee_share = share[static_cast<size_t>(Thread::EE)];
-			const double gs_share = share[static_cast<size_t>(Thread::GSFront)];
+			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), d);
+			const double ee_share = share[static_cast<size_t>(Thread::EE)].work;
+			const double gs_share = share[static_cast<size_t>(Thread::GSFront)].work;
 			const bool ee_full = ee_share >= m_policy.saturated_share;
 			const bool gs_full = gs_share >= m_policy.saturated_share;
 			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
@@ -635,8 +635,9 @@ namespace Placement
 						const bool relief = pass == Pass::Fuller || pass == Pass::Other;
 						const bool for_ee = relief && relieves_ee(c.plan);
 						return StartTrial(TrialKind::Structural, c.plan,
-							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%{}", speed,
+							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
 								opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
+								share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0,
 								relief ? (for_ee ? ": the EE is saturated, the IOP thread relieves it" : ": the GS is saturated, the split relieves it") : ""));
 					}
 				}

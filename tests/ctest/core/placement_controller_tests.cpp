@@ -533,7 +533,7 @@ namespace
 		Demand d;
 		d[Thread::EE].work = 0.625 / fps;
 		d[Thread::GSFront].work = 0.825 / fps;
-		d[Thread::GSFront].ready = 0.027 / fps; // with its work, 85% of the frame: saturated
+		d[Thread::GSFront].ready = 0.027 / fps; // 82.5% of the frame on a processor, 2.7% waiting for one
 		d[Thread::VU1].work = 0.499 * (0.5 + 0.5 * 611.0 / 1024.0) / fps;
 		d[Thread::IOP].work = 0.122 / fps;
 		d.ee_wait_share_gs = 0.25;
@@ -566,7 +566,16 @@ TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 	Rig rig;
 	rig.host = View(kMq65);
 	rig.limits = {};
-	rig.demand = NfsHp2Demand();
+	// Measured, the GS was 82.5% of the frame on a processor and 2.7% waiting for one, which no longer opens a trial
+	// (PlacementBottleneck.NfsHotPursuit2OnTheMq65HasNoSaturatedThreadByItsWork). Here the wait is counted as work, so
+	// that the switches are tried and their masks can be checked.
+	const auto demand = [] {
+		Demand d = NfsHp2Demand();
+		d[Thread::GSFront].work += d[Thread::GSFront].ready;
+		d[Thread::GSFront].ready = 0;
+		return d;
+	};
+	rig.demand = demand();
 	rig.fps_of = [](const Plan&) { return 41.0; };
 	const Plan iop_on = StandingLayout(rig.host, Fixed(true, false, true));
 	ASSERT_EQ(iop_on.Mask(Thread::IOP), 0x0Fu);
@@ -593,7 +602,7 @@ TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 	Rig plain;
 	plain.host = rig.host;
 	plain.limits = {};
-	plain.demand = NfsHp2Demand();
+	plain.demand = demand();
 	plain.fps_of = [](const Plan&) { return 41.0; };
 	const Plan standing = StandingLayout(plain.host, plain.limits);
 	plain.Begin(standing);
@@ -714,14 +723,13 @@ TEST(PlacementBottleneck, SpiderMan3AtNightOnTheSd865TriesTheSplitFirst)
 	EXPECT_NE(a.reason.find("the GS is saturated"), std::string::npos) << a.reason;
 }
 
-TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65IsGsBoundByTheMeasurement)
+TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65HasNoSaturatedThreadByItsWork)
 {
-	// GS 842 + 21 ready (86%), EE 644 + 14 (66%). By the measurement the GS is the full thread, so the split comes first,
-	// although the IOP thread is what won here (+5.5% by hand, +5 to +8% by the controller; the split alone -0.7%). The
-	// split's loss is remembered and the IOP thread follows in the ranked order.
+	// GS 842 ms/s of work and 21 waiting for a processor, EE 644 and 14. Counting the wait, the GS was 86% of the frame
+	// and the split was tried first, then the IOP thread, which won (+5.5% by hand, +5 to +8% by the controller; the split
+	// alone -0.7%). By its work alone the GS is 84%, under the saturation line: no structural trial opens.
 	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 644, 14, 842, 21, 347});
-	ASSERT_EQ(a.kind, Kind::StartTrial);
-	EXPECT_TRUE(a.plan.gs_split);
+	EXPECT_EQ(a.kind, Kind::None) << a.reason;
 }
 
 TEST(PlacementBottleneck, ShadowOfTheColossusOnTheMq65IsEeBoundByTheMeasurement)
@@ -731,6 +739,25 @@ TEST(PlacementBottleneck, ShadowOfTheColossusOnTheMq65IsEeBoundByTheMeasurement)
 	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 915, 10, 743, 22, 475});
 	ASSERT_EQ(a.kind, Kind::StartTrial);
 	EXPECT_TRUE(a.plan.iop_thread);
+}
+
+TEST(PlacementBottleneck, AThreadWaitingForAProcessorIsNotSaturatedByTheWait)
+{
+	// God of War II on the RG 55G1 with EE, GS and VU1 on the two A78s: GS 550 ms/s of work and 330 waiting for a
+	// processor, which the controller read as 88% of the frame. A thread's share of the frame is its time on a processor;
+	// the wait is beside it, and no thread count gives it a processor.
+	const std::vector<u32> caps = {280, 280, 280, 280, 280, 280, 1024, 1024};
+	const ControllerAction a = FirstTrialOn(caps, {57.6, 620, 190, 550, 330, 580});
+	EXPECT_EQ(a.kind, Kind::None) << a.reason;
+
+	const Plan plan = StandingLayout(View(caps), {});
+	Demand d = Shape(57.6, 620, 550, 0, 580, 0);
+	d[Thread::GSFront].ready = At(330, 57.6);
+	const std::array<FrameShare, kThreadCount> share = FrameShares(plan, DeriveClasses(View(caps)), d);
+	EXPECT_NEAR(share[Idx(Thread::GSFront)].work, 0.55, 1e-9);
+	EXPECT_NEAR(share[Idx(Thread::GSFront)].waiting, 0.33, 1e-9);
+	EXPECT_NEAR(share[Idx(Thread::EE)].work, 0.62, 1e-9);
+	EXPECT_EQ(share[Idx(Thread::EE)].waiting, 0.0);
 }
 
 TEST(PlacementBottleneck, NoSaturatedThreadMeansNoStructuralTrial)
