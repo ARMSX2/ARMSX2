@@ -10,6 +10,7 @@
 #include "IconsFontAwesome.h"
 #include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 
 #include "common/FPControl.h"
@@ -368,7 +369,7 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	// both sides turned every read into two kernel wake-ups. Bounded and learnt (ReadSpinLearner).
 	SetEvent();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
-	if (s_ee_read_spin.ShouldSpin())
+	if (Placement::WaitSpins(Placement::WaitGroup::EEOnGS) && s_ee_read_spin.ShouldSpin())
 	{
 		const u64 spin_begin = GetCPUTicks();
 		if (!s_sem_event.WaitForEmptyWithSpin())
@@ -423,7 +424,7 @@ void MTGS::MainLoop()
 			mtvu_lock.unlock();
 			// After serving a GS-to-EE read the next request of a burst is usually tens of
 			// microseconds away: spin for it before sleeping (see InitAndReadFIFO).
-			if (s_read_fifo_served && s_gs_read_spin.ShouldSpin())
+			if (s_read_fifo_served && Placement::WaitSpins(Placement::WaitGroup::GSForWork) && s_gs_read_spin.ShouldSpin())
 			{
 				s_read_fifo_served = false;
 				const u64 spin_begin = GetCPUTicks();
@@ -563,7 +564,10 @@ void MTGS::MainLoop()
 					{
 						mtvu_lock.unlock();
 						// Wait for MTVU to complete vu1 program
-						vu1Thread.semaXGkick.WaitWithSpin();
+						if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
+							vu1Thread.semaXGkick.WaitWithSpin();
+						else
+							vu1Thread.semaXGkick.Wait();
 						mtvu_lock.lock();
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
@@ -867,9 +871,10 @@ void MTGS::GenericStall(uint size)
 
 		// FMV Optimization: FMVs typically send *very* little data to the GS, in some cases
 		// every other frame is nothing more than a page swap.  Sleeping the EEcore is a
-		// waste of time, and we get better results using a spinwait.
+		// waste of time, and we get better results using a spinwait. Unless this wait's
+		// group sleeps (Placement::WaitGroup::EEOnGS).
 
-		if (somedone > 0x80)
+		if (somedone > 0x80 || !Placement::WaitSpins(Placement::WaitGroup::EEOnGS))
 		{
 			pxAssertMsg(s_SignalRingEnable == 0, "MTGS Thread Synchronization Error");
 			s_SignalRingPosition.store(somedone, std::memory_order_release);

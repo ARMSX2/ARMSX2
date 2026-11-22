@@ -7,6 +7,7 @@
 #include "MTVU.h"
 #include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
@@ -155,7 +156,10 @@ void VU_Thread::ExecuteRingBuffer()
 
 	for (;;)
 	{
-		semaEvent.WaitForWorkWithSpin();
+		if (Placement::WaitSpins(Placement::WaitGroup::VU1ForWork))
+			semaEvent.WaitForWorkWithSpin();
+		else
+			semaEvent.WaitForWork();
 		if (m_shutdown_flag.load(std::memory_order_acquire))
 			break;
 

@@ -11,6 +11,7 @@
 #include "GS/GSVertexKick.h"
 #include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -780,7 +781,7 @@ GSBackQueue::DrawNode* GSState::AcquireDrawNode()
 
 		m_chan->space.Wait([this]() {
 			return m_chan->draw_free.Size() >= GSBackQueue::Channel::kDrawRefill;
-		});
+		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
 	}
 
 	// Fresh node, arrays sized like the buffer they're about to replace
@@ -833,7 +834,7 @@ GSBackQueue::PayloadNode* GSState::AcquirePayloadNode()
 
 		m_chan->space.Wait([this]() {
 			return m_chan->payload_free.Size() >= GSBackQueue::Channel::kPayloadRefill;
-		});
+		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
 	}
 
 	constexpr size_t alloc_size = 1024 * 1024 * 4; // = GSTransferBuffer's buffer
@@ -939,7 +940,10 @@ void GSState::BackThreadLoop()
 
 	for (;;)
 	{
-		m_chan->sema.WaitForWorkWithSpin();
+		if (Placement::WaitSpins(Placement::WaitGroup::GSBack))
+			m_chan->sema.WaitForWorkWithSpin();
+		else
+			m_chan->sema.WaitForWork();
 
 		if (m_back_thread_exit.load(std::memory_order_acquire))
 			break;

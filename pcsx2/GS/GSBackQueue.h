@@ -415,21 +415,25 @@ namespace GSBackQueue
 
 		// Producer. Returns once ready() is true. Pass a ready() that needs a
 		// batch of space, not a single slot, or the spin below succeeds after
-		// every record and the producer never sleeps.
+		// every record and the producer never sleeps. With spin false it skips
+		// the spin and goes straight to the timed wait.
 		template <typename Ready>
-		void Wait(Ready&& ready)
+		void Wait(Ready&& ready, bool spin = true)
 		{
-			// ShortSpin() returns what it spun, so the spin is timed without a clock read.
-			u32 spun = 0;
-			for (; spun < kSpinNs; spun += ShortSpin())
+			if (spin)
 			{
-				if (ready())
+				// ShortSpin() returns what it spun, so the spin is timed without a clock read.
+				u32 spun = 0;
+				for (; spun < kSpinNs; spun += ShortSpin())
 				{
-					Threading::AddSpinTime(spun);
-					return;
+					if (ready())
+					{
+						Threading::AddSpinTime(spun);
+						return;
+					}
 				}
+				Threading::AddSpinTime(spun);
 			}
-			Threading::AddSpinTime(spun);
 
 			for (;;)
 			{
