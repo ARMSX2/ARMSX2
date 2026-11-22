@@ -3,17 +3,23 @@
 
 // The decisions of the placement applier (pcsx2/Placement/PlacementApplier.h) that do not touch a thread: which mask
 // each thread is given under a plan, when a window re-applies or re-plans, and what the applier asks for under a
-// cpuset. ApplyPlan itself sets the masks of the process's threads, so it is not called here.
+// cpuset. ApplyPlan itself sets the masks of the process's threads, so it is not called here; the one exception, on Linux,
+// is the test that the disc reader's thread gets the EE thread's mask and not the helpers'.
 
 #include <gtest/gtest.h>
 
+#include "CDVD/FlatFileReader.h"
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementApplier.h"
 
 #include <array>
 #include <bit>
+#include <chrono>
+#include <fstream>
 #include <optional>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace Placement;
@@ -176,3 +182,47 @@ TEST(PlacementApplier, ThePlanLineNamesEveryMaskAndTheBound)
 		"EE 0xf0 GS 0xf0 GSBack - VU1 0xf0 IOP 0xf helpers 0xf; IOP thread on, GS split off, VU1 thread on; cpuset 0xff");
 	EXPECT_EQ(DescribePlan(plan, std::nullopt).substr(DescribePlan(plan, std::nullopt).rfind(';')), "; cpuset unread");
 }
+
+#if defined(__linux__)
+namespace
+{
+	u32 TaskNamed(const std::string& name)
+	{
+		for (const u32 tid : ListTasks())
+		{
+			std::ifstream comm("/proc/self/task/" + std::to_string(tid) + "/comm");
+			std::string line;
+			if (std::getline(comm, line) && line == name)
+				return tid;
+		}
+		return 0;
+	}
+} // namespace
+
+TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
+{
+	// The EE thread sleeps on the disc reader during a read (Sly 3 on the RG 477V: 34 to 36 ms, with the reader on the
+	// little cores). On a host with one class the EE's mask and the helpers' are the same and this shows nothing.
+	Activate();
+	const std::optional<Plan> plan = PlanInEffect();
+	ASSERT_TRUE(plan.has_value());
+	const u64 ee = ThreadMasks(*plan)[Idx(Thread::EE)];
+	{
+		FlatFileReader reader;
+		u32 tid = 0;
+		for (int i = 0; i < 400 && tid == 0; i++)
+		{
+			tid = TaskNamed("ISO Decompress");
+			if (tid == 0)
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		ASSERT_NE(tid, 0u);
+		PlaceHelpers();
+		EXPECT_EQ(GetAffinity(tid) & ~ee, 0u);
+		EXPECT_NE(GetAffinity(tid) & ee, 0u);
+		if (HelperMask() & ~ee)
+			EXPECT_EQ(GetAffinity(tid) & HelperMask() & ~ee, 0u);
+	}
+	Deactivate();
+}
+#endif

@@ -19,7 +19,6 @@
 #include <bit>
 #include <mutex>
 #include <unordered_map>
-#include <unordered_set>
 
 static_assert(static_cast<size_t>(ThreadObserver::Role::Count) == Placement::kThreadCount);
 static_assert(static_cast<size_t>(ThreadObserver::Role::IOP) == static_cast<size_t>(Placement::Thread::IOP));
@@ -62,8 +61,8 @@ namespace Placement
 		{
 			return std::binary_search(s_helpers_placed.begin(), s_helpers_placed.end(), tid);
 		}
-		// Software renderer workers, which follow the GS front thread.
-		std::unordered_set<u32> s_gs_followers;
+		// Threads that follow a frame thread's mask (FollowThread), by thread id.
+		std::unordered_map<u32, Thread> s_followers;
 
 		u64 HelperMaskLocked()
 		{
@@ -76,21 +75,24 @@ namespace Placement
 			return (mask & ~s_plan->prime) ? (mask & ~s_plan->prime) : mask;
 		}
 
-		u64 GsFollowerMaskLocked()
+		// The mask a follower of `leader` gets: the leader's, forced or planned; 0 before a plan.
+		u64 FollowerMaskLocked(Thread leader)
 		{
-			return s_plan ? ThreadMasks(*s_plan)[Idx(Thread::GSFront)] : 0;
+			if (!s_plan)
+				return 0;
+			return ThreadObserver::ForcedMask(static_cast<ThreadObserver::Role>(leader)).value_or(ThreadMasks(*s_plan)[Idx(leader)]);
 		}
 
-		void PlaceGsFollowersLocked()
+		void PlaceFollowersLocked()
 		{
-			if (const u64 mask = GsFollowerMaskLocked())
+			for (const auto& [tid, leader] : s_followers)
 			{
-				for (const u32 tid : s_gs_followers)
-					SetAffinity(tid, ThreadObserver::ForcedMask(ThreadObserver::Role::GSFront).value_or(mask));
+				if (const u64 mask = FollowerMaskLocked(leader))
+					SetAffinity(tid, mask);
 			}
 		}
 
-		// Every thread of the process other than the five and the GS followers is a helper. With `all`, every one of
+		// Every thread of the process other than the five and the followers is a helper. With `all`, every one of
 		// them is set again; otherwise only those not yet placed under the mask in effect.
 		void PlaceHelpersLocked(bool all)
 		{
@@ -106,7 +108,7 @@ namespace Placement
 			s_helpers_seen.clear();
 			for (const u32 tid : s_tasks.List())
 			{
-				if (std::find(hot.begin(), hot.end(), tid) != hot.end() || s_gs_followers.count(tid))
+				if (std::find(hot.begin(), hot.end(), tid) != hot.end() || s_followers.count(tid))
 					continue;
 				s_helpers_seen.push_back(tid);
 				if (!HelperPlaced(tid))
@@ -135,7 +137,7 @@ namespace Placement
 			const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
 			for (size_t i = 0; i < kThreadCount; i++)
 				s_granted[i] = ThreadObserver::SetThreadMask(static_cast<ThreadObserver::Role>(i), masks[i]) ? masks[i] : 0;
-			PlaceGsFollowersLocked();
+			PlaceFollowersLocked();
 			PlaceHelpersLocked(true);
 			HintThreadsLocked(plan);
 		}
@@ -376,23 +378,23 @@ namespace Placement
 			s_helpers_placed.insert(std::upper_bound(s_helpers_placed.begin(), s_helpers_placed.end(), tid), tid);
 	}
 
-	void FollowGSThread()
+	void FollowThread(Thread leader)
 	{
 		std::unique_lock lock(s_mutex);
 		const u32 tid = CurrentThreadId();
 		if (tid == 0)
 			return;
-		s_gs_followers.insert(tid);
+		s_followers[tid] = leader;
 		if (const auto it = std::lower_bound(s_helpers_placed.begin(), s_helpers_placed.end(), tid); it != s_helpers_placed.end() && *it == tid)
 			s_helpers_placed.erase(it);
-		if (const u64 mask = GsFollowerMaskLocked())
-			SetAffinity(tid, ThreadObserver::ForcedMask(ThreadObserver::Role::GSFront).value_or(mask));
+		if (const u64 mask = FollowerMaskLocked(leader))
+			SetAffinity(tid, mask);
 	}
 
-	void UnfollowGSThread()
+	void UnfollowThread()
 	{
 		std::unique_lock lock(s_mutex);
-		s_gs_followers.erase(CurrentThreadId());
+		s_followers.erase(CurrentThreadId());
 	}
 
 	std::optional<u64> PlannedBound()

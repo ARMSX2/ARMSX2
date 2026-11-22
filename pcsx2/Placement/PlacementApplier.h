@@ -6,8 +6,8 @@
 // The one place that sets where the emulation threads run. ApplyPlan takes the host view (the cpuset bound and
 // each processor's capacity), the structural choices in effect as Limits, the plan in effect and, when there is
 // one, the measured demand; it asks the planner (Placement.h) and puts the first plan's masks on the EE, GS front,
-// GS back, VU1 and IOP threads and on every other thread of the process (the helpers). The debug socket's forced
-// masks (ThreadObserver) still win over the plan.
+// GS back, VU1 and IOP threads, on the threads that follow one of them (FollowThread), and on every other thread of the
+// process (the helpers). The debug socket's forced masks (ThreadObserver) still win over the plan.
 //
 // It plans again when a VM boots, when settings are applied, when the IOP or GS back thread starts or stops, and
 // when the cpuset bound changes; it puts the plan back on a thread whose mask something else changed. Both of
@@ -100,9 +100,21 @@ namespace Placement
 	/// For a thread that places itself when it starts: the helpers' mask, or the whole cpuset before a plan.
 	void PlaceCallingThreadAsHelper();
 
-	/// A software renderer worker does GS work: it follows the GS front thread's mask, and is not a helper.
-	void FollowGSThread();
-	void UnfollowGSThread();
+	/// A thread whose work a frame thread waits for follows that thread's mask, and is not a helper: a software
+	/// renderer worker follows the GS front thread, the disc reader the EE thread (the EE sleeps on every read it
+	/// cannot find read ahead: 34 to 36 ms in Sly 3 on the RG 477V with the reader on the little cores). Called on the
+	/// thread itself; before a plan it keeps the mask it has.
+	void FollowThread(Thread leader);
+	void UnfollowThread();
+
+	class ScopedFollower
+	{
+	public:
+		explicit ScopedFollower(Thread leader) { FollowThread(leader); }
+		~ScopedFollower() { UnfollowThread(); }
+		ScopedFollower(const ScopedFollower&) = delete;
+		ScopedFollower& operator=(const ScopedFollower&) = delete;
+	};
 
 	/// The cpuset bound the plan in effect was made for; empty before a plan or when it could not be read.
 	std::optional<u64> PlannedBound();

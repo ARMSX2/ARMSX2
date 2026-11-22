@@ -1990,13 +1990,13 @@ void GSRasterizerList::OnWorkerStartup(int i)
 {
 	Threading::SetNameOfCurrentThread(StringUtil::StdStringFromFormat("GS-SW-%d", i).c_str());
 	// GS work: the worker runs where the GS thread does, not with the helpers.
-	Placement::FollowGSThread();
+	Placement::FollowThread(Placement::Thread::GSFront);
 	PerformanceMetrics::SetGSSWThread(i, Threading::ThreadHandle::GetForCallingThread());
 }
 
 void GSRasterizerList::OnWorkerShutdown(int i)
 {
-	Placement::UnfollowGSThread();
+	Placement::UnfollowThread();
 }
 
 void GSRasterizerList::Queue(const GSRingHeap::SharedPtr<GSRasterizerData>& data)
