@@ -25,12 +25,13 @@
 //               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
 //               A switch the game database hints at (StructureHints) is tried before the ranked order.
 //   free        at full speed with headroom (no late frame for headroom_windows): one mask or one wait group at a
-//               time, for less processor time. Kept when process CPU time per frame falls by cpu_bar and the longest
-//               frame per window rises by no more than longest_frame_slack_ms. A sleeping wait that brings a late
-//               frame is undone at once, in its trial or later, and retried after sleep_retry_seconds, doubling, up
-//               to sleep_max_failures times; then it is remembered as a loss. A late frame in a window that is
-//               settling (after a boot, a state load, a structural switch or the change itself) is the hitch and
-//               does not count against a sleeping wait.
+//               time, for less processor time. A candidate only where the model predicts a saving of at least cpu_bar
+//               of the process CPU time per frame: a wait group that spins less than that cannot save it. Kept when
+//               process CPU time per frame falls by cpu_bar and the longest frame per window rises by no more than
+//               longest_frame_slack_ms. A sleeping wait that brings a late frame is undone at once, in its trial or
+//               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
+//               frame in a window that is settling (after a boot, a state load, a structural switch or the change
+//               itself) is the hitch and does not count against a sleeping wait.
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
@@ -81,8 +82,8 @@ namespace Placement
 		/// Bars on a free change at full speed.
 		double cpu_bar = 0.03;
 		double longest_frame_slack_ms = 1.0;
-		double sleep_retry_seconds = 30.0;
-		uint32_t sleep_max_failures = 3;
+		double sleep_retry_seconds = 60.0;
+		uint32_t sleep_max_failures = 2;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3).

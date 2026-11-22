@@ -291,7 +291,7 @@ namespace Placement
 			it = m_sleep.end() - 1;
 		}
 		it->failures++;
-		it->retry_at = m_clock + m_policy.sleep_retry_seconds * std::ldexp(1.0, static_cast<int>(it->failures) - 1);
+		it->retry_at = m_clock + m_policy.sleep_retry_seconds;
 	}
 
 	std::optional<ControllerAction> PlacementController::GuardSleep(const ControllerWindow& w)
@@ -473,9 +473,11 @@ namespace Placement
 			return {};
 		}
 
-		// Full speed with headroom: one free change at a time, for less processor time.
+		// Full speed with headroom: one free change at a time, for less processor time, and only one the model says can
+		// save what the trial must show.
 		if (m_hist_cpu.size() < n)
 			return {};
+		const double must_save = m_policy.cpu_bar * Median(m_hist_cpu) * 1e-3;
 		for (const Candidate& c : ranked)
 		{
 			if (StructuralDistance(c.plan, m_current) != 0 || FreeDistance(c.plan, m_current) != 1 || refused(c.plan) || !c.score)
@@ -484,7 +486,7 @@ namespace Placement
 				continue;
 			if (HasSleep(c.plan) && !SleepRetryDue(c.plan))
 				continue;
-			if (c.score->frame_seconds > d.budget_seconds || c.score->cpu_seconds >= now.cpu_seconds)
+			if (c.score->frame_seconds > d.budget_seconds || now.cpu_seconds - c.score->cpu_seconds < must_save)
 				continue;
 			if (streak(c.plan))
 			{

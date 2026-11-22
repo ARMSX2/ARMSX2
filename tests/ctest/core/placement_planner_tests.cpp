@@ -23,6 +23,7 @@
 #include "IopThread/IopThreadMode.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementApplier.h"
+#include "Placement/PlacementScore.h"
 
 #include <bit>
 #include <optional>
@@ -764,13 +765,19 @@ TEST(PlacementMeasured, AFourthHotThreadFloatingOnTheRg55g1sTwoFastCoresIsSlower
 		return p.vu1_thread && !p.gs_split;
 	};
 	const auto with_iop = BestWhere(list, [&](const Plan& p) { return everything_floats(p) && p.iop_thread; });
-	const auto without = BestWhere(list, [&](const Plan& p) { return everything_floats(p) && !p.iop_thread; });
 	const auto iop_on_little = BestWhere(list, [&](const Plan& p) {
 		return p.iop_thread && p.Mask(Thread::IOP) == 0x3F && !p.gs_split && p.vu1_thread && p.Mask(Thread::EE) == 0xFF &&
 		       p.Mask(Thread::GSFront) == 0xFF && p.Mask(Thread::VU1) == 0xFF;
 	});
-	ASSERT_TRUE(with_iop && without && iop_on_little);
-	EXPECT_GT(with_iop->score->frame_seconds, without->score->frame_seconds);
+	ASSERT_TRUE(with_iop && iop_on_little);
+	// The IOP's work back on the EE thread is not a candidate here (19 ms of EE work in a 21 ms frame cannot take 2.5
+	// more), so it is scored directly.
+	EXPECT_FALSE(BestWhere(list, [&](const Plan& p) { return everything_floats(p) && !p.iop_thread; }));
+	Plan folded = floating;
+	folded.iop_thread = false;
+	folded.masks[static_cast<size_t>(Thread::IOP)] = 0;
+	const Score without = ScorePlan(folded, DeriveClasses(view), EeLimited(), floating);
+	EXPECT_GT(with_iop->score->frame_seconds, without.frame_seconds);
 	EXPECT_GT(with_iop->score->frame_seconds, iop_on_little->score->frame_seconds);
 
 	// The first candidate leaves no hot thread to the kernel.

@@ -287,18 +287,22 @@ namespace
 		return true;
 	}
 
-	/// Whether the four threads that carry a frame are where a processor can carry them (RankPlans): without demand, on
-	/// the fast classes only; with it, not confined to slower classes whose speed leaves their measured work longer than
-	/// the frame.
+	/// Whether each thread is where one processor can carry it (RankPlans). Without demand, the four threads of a frame
+	/// go on the fast classes only. With it, a thread's work under the plan, at the speed of the fastest class in its
+	/// mask, must fit in the frame the game makes now: on the slower classes for any thread, and on the fastest class too
+	/// for a thread that takes over the work of one the plan turns off (VU1's or the IOP's onto the EE, the GS back's
+	/// onto the GS front), since one processor then runs both.
 	bool Carries(const Plan& plan, const std::vector<ProcessorClass>& classes, const std::optional<Demand>& demand,
 		const Plan& measured_on)
 	{
 		const u64 fast = MakeSets(classes).fast;
 		const u64 fastest = classes.front().mask;
 		std::array<double, kThreadCount> work{};
+		std::array<double, kThreadCount> before{}; // under the plan the demand was measured on
 		if (demand)
 		{
 			work = PlanWork(plan, *demand, measured_on);
+			before = PlanWork(measured_on, *demand, measured_on);
 			// How a split never measured would divide the GS work is a guess: each half is held to the whole of it.
 			if (plan.gs_split && !measured_on.gs_split)
 			{
@@ -307,23 +311,25 @@ namespace
 			}
 		}
 		const double frame = demand ? (demand->frame_seconds > 0 ? demand->frame_seconds : demand->budget_seconds) : 0.0;
-		for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+		for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1, Thread::IOP})
 		{
 			const u64 mask = plan.Mask(t);
 			if (!mask)
 				continue;
 			if (!demand)
 			{
-				if (mask & ~fast)
+				if (t != Thread::IOP && (mask & ~fast))
 					return false;
 				continue;
 			}
-			if (mask & fastest)
+			const size_t i = static_cast<size_t>(t);
+			const bool takes_over = measured_on.Has(t) && work[i] > before[i] * (1.0 + 1e-9) + 1e-12;
+			if ((mask & fastest) && !takes_over)
 				continue;
 			double speed = 0;
 			for (const ProcessorClass& c : classes)
 				speed = (c.mask & mask) ? std::max(speed, c.speed) : speed;
-			if (speed <= 0 || (frame > 0 && work[static_cast<size_t>(t)] / speed > frame))
+			if (speed <= 0 || (frame > 0 && work[i] / speed > frame))
 				return false;
 		}
 		return true;

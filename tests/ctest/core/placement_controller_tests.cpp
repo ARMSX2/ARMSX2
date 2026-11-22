@@ -492,6 +492,103 @@ TEST(PlacementSwitch, EachSwitchTheControllerCanTryAddsOrRemovesOneThreadAndNoth
 	}
 }
 
+namespace
+{
+	// Work per frame in seconds from ms of work per second at `fps`.
+	double At(double ms_per_s, double fps)
+	{
+		return ms_per_s / 1000.0 / fps;
+	}
+
+	Demand Shape(double fps, double ee, double gs, double gsback, double vu1, double iop)
+	{
+		Demand d;
+		d[Thread::EE].work = At(ee, fps);
+		d[Thread::GSFront].work = At(gs, fps);
+		d[Thread::GSBack].work = At(gsback, fps);
+		d[Thread::VU1].work = At(vu1, fps);
+		d[Thread::IOP].work = At(iop, fps);
+		d.ee_wait_share_gs = 0.2;
+		d.frame_seconds = 1.0 / fps;
+		d.budget_seconds = 1.0 / 59.94;
+		return d;
+	}
+
+	bool HasSwitch(const std::vector<Candidate>& list, const std::function<bool(const Plan&)>& is)
+	{
+		for (const Candidate& c : list)
+		{
+			if (is(c.plan))
+				return true;
+		}
+		return false;
+	}
+} // namespace
+
+TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryBoth)
+{
+	// God of War II on the MQ65 at 83%: EE 929, GS 810, VU1 791, IOP thread 311 ms of work a second. VU1's work on the EE
+	// thread would be 1720 ms a second of one A73: "VU1 thread off" lost 41 to 69% there. Folding the IOP thread back
+	// cannot fit either (1240).
+	const HostView mq65 = View(kMq65);
+	const Plan gow2 = StandingLayout(mq65, Fixed(true, false, true));
+	const std::vector<Candidate> slow = RankSwitches(mq65, Shape(49.74, 929, 810, 0, 791, 311), {}, gow2);
+	EXPECT_FALSE(HasSwitch(slow, [](const Plan& p) { return !p.vu1_thread; }));
+	EXPECT_FALSE(HasSwitch(slow, [](const Plan& p) { return !p.iop_thread; }));
+	EXPECT_TRUE(HasSwitch(slow, [](const Plan& p) { return p.gs_split; })) << "turning a thread on is not held to this";
+
+	// A light game: the EE thread carries VU1's work and the IOP's.
+	const std::vector<Candidate> light = RankSwitches(mq65, Shape(40.0, 300, 300, 0, 200, 100), {}, gow2);
+	EXPECT_TRUE(HasSwitch(light, [](const Plan& p) { return !p.vu1_thread; }));
+	EXPECT_TRUE(HasSwitch(light, [](const Plan& p) { return !p.iop_thread; }));
+
+	// Spider-Man 3 on the SD865 with the split: GS 405 and GS back 685 cannot go back on one thread.
+	const HostView sd865 = View(kSd865);
+	const Plan sm3 = StandingLayout(sd865, Fixed(false, true, true));
+	EXPECT_FALSE(HasSwitch(RankSwitches(sd865, Shape(56.0, 685, 405, 685, 768, 0), {}, sm3), [](const Plan& p) { return !p.gs_split; }));
+}
+
+TEST(PlacementSwitch, TheIopThreadGoesOnlyWhereOneProcessorOfItsClassCarriesIt)
+{
+	// The IOP's work measured on the EE thread: 700 ms of A73 work a second is 1170 on an A53, so the IOP thread may not go
+	// on the A53s alone; 200 may.
+	const HostView mq65 = View(kMq65);
+	const Plan standing = StandingLayout(mq65, Fixed(false, false, true));
+	ASSERT_FALSE(standing.iop_thread);
+	const auto on_a53s = [](const Plan& p) { return p.iop_thread && p.Mask(Thread::IOP) == 0x0F; };
+	Demand d = Shape(40.0, 500, 600, 0, 400, 700);
+	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, d, {}, standing), on_a53s));
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), [](const Plan& p) { return p.iop_thread; })) << "it may go on the A73s";
+	d[Thread::IOP].work = At(200, 40.0);
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), on_a53s));
+}
+
+TEST(PlacementController, ASleepIsTriedOnlyWhereTheGroupSpinsEnoughToClearTheBar)
+{
+	// Spider-Man 3 on the SD865 at full speed: the GS back and VU1-for-work groups of busy threads spin a fraction of a
+	// millisecond a frame against 50 ms of process CPU, so sleeping them cannot save 3%; trying them brought six visible
+	// stutters in three runs. A group spinning 2.4 ms (4.8%) is tried.
+	Rig rig;
+	rig.limits = Fixed(false, true, true);
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan&) { return 50.0; };
+	rig.demand = Shape(59.94, 685, 405, 685, 768, 0);
+	rig.demand[Thread::GSBack].spin[static_cast<size_t>(WaitGroup::GSBack)] = 0.0004;
+	rig.demand[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = 0.0006;
+	rig.demand[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = 0.0024;
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(60.0);
+	ASSERT_GE(rig.Count(Kind::StartTrial, TrialKind::Free), 1u);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind != Kind::StartTrial)
+			continue;
+		EXPECT_EQ(a.plan.WaitOf(WaitGroup::GSBack), Wait::Spin) << a.reason;
+		EXPECT_EQ(a.plan.WaitOf(WaitGroup::VU1ForWork), Wait::Spin) << a.reason;
+		EXPECT_EQ(a.plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep) << a.reason;
+	}
+}
+
 // ---- full speed: free changes ----
 
 TEST(PlacementController, AtFullSpeedASleepingWaitIsKeptForLessCpu)
@@ -559,18 +656,23 @@ TEST(PlacementController, ALateFrameUndoesASleepingWaitAtOnceAndItIsRetriedLater
 	EXPECT_FALSE(undo.remembered);
 	EXPECT_FALSE(sleeps(undo.plan));
 
-	// Retried after 30 s, then 60 s; the third late frame makes it a loss.
+	// Retried once, 60 s later; the second late frame makes it a loss.
 	size_t tries = 1;
 	bool remembered = false;
-	for (int i = 0; i < 600 && !remembered; i++)
+	double t = 0, retried_at = 0;
+	for (int i = 0; i < 600 && !remembered; i++, t += 0.5)
 	{
 		const ControllerAction a = rig.Feed();
 		if (a.kind == Kind::StartTrial && a.plan == start.plan)
+		{
 			tries++;
+			retried_at = t;
+		}
 		if (a.kind == Kind::Undo && a.tried == start.plan && a.remembered)
 			remembered = true;
 	}
-	EXPECT_EQ(tries, rig.ctl.GetPolicy().sleep_max_failures);
+	EXPECT_EQ(tries, 2u);
+	EXPECT_GE(retried_at, 60.0);
 	EXPECT_TRUE(remembered);
 }
 
