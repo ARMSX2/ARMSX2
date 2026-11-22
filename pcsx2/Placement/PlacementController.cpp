@@ -791,12 +791,7 @@ namespace Placement
 				keep.before = b.median;
 				keep.after = m.median;
 				keep.reason = fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm);
-				m_last_reason = keep.reason;
-				m_current = t.plan;
-				m_trial.reset();
-				m_state = State::Watching;
-				ClearHistory();
-				return keep;
+				return KeepStructural(std::move(keep));
 			}
 			ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.1f}% to {:.1f}% speed{}, not full speed",
 															  TrialKindName(t.kind), sb, sm, t.first_look ? " on the second look" : ""));
@@ -829,12 +824,7 @@ namespace Placement
 			keep.bar = bar;
 			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)", TrialKindName(t.kind),
 				b.median, m.median, gain * 100.0, t.first_look ? " over two looks" : "", bar * 100.0);
-			m_last_reason = keep.reason;
-			m_current = t.plan;
-			m_trial.reset();
-			m_state = State::Watching;
-			ClearHistory();
-			return keep;
+			return KeepStructural(std::move(keep));
 		}
 		const bool two = t.first_look.has_value();
 		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)",
@@ -843,6 +833,19 @@ namespace Placement
 		a.after = b.median * (1.0 + gain);
 		a.bar = bar;
 		return a;
+	}
+
+	ControllerAction PlacementController::KeepStructural(ControllerAction keep)
+	{
+		// The plan the switch beat is a loss: trying it again would be the switch in reverse, which was just measured.
+		keep.beaten = m_trial->before;
+		m_rejected.push_back(m_trial->before);
+		m_last_reason = keep.reason;
+		m_current = m_trial->plan;
+		m_trial.reset();
+		m_state = State::Watching;
+		ClearHistory();
+		return keep;
 	}
 
 	std::string PlacementController::DescribeJson() const

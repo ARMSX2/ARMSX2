@@ -51,7 +51,8 @@
 // skipped without remembering anything.
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
-// structure: the same switch is not tried again with other masks.
+// structure: the same switch is not tried again with other masks. A kept structural switch remembers the plan it beat
+// as a loss too, so the switch is not tried in reverse.
 //
 // The prime processor (Placement.h, PrimeApplies) is not tried: it goes to the busiest of the threads that can own it,
 // by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. The first window with
@@ -228,6 +229,8 @@ namespace Placement
 		Plan tried;
 		/// Undo: the tried plan is remembered as a loss (persisted).
 		bool remembered = false;
+		/// Keep of a structural switch: the plan it beat, remembered as a loss (persisted).
+		std::optional<Plan> beaten;
 		/// `plan` is the game's plan for this layout from now on: a Keep, or a kept sleeping wait put back to spinning.
 		bool store = false;
 		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
@@ -351,6 +354,8 @@ namespace Placement
 		bool BaselineTooNoisy(const Plan& plan, ControllerAction* out);
 		size_t BaselineLength() const;
 		ControllerAction Judge();
+		/// A structural trial is kept: `keep` with the plan it beat, now a loss.
+		ControllerAction KeepStructural(ControllerAction keep);
 		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);
 		enum class Forget : u8
 		{

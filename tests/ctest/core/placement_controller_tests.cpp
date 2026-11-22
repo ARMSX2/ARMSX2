@@ -806,6 +806,35 @@ TEST(PlacementBottleneck, AShortfallWithoutASaturatedThreadOpensNothing)
 	EXPECT_EQ(g.rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
 }
 
+TEST(PlacementController, AKeptSwitchIsNotUndoneByATrialOfThePlanItBeat)
+{
+	// NFS Hot Pursuit 2 on the MQ65, every first boot: the IOP thread was kept at 35 s, the game stayed under 95%, and at 53
+	// to 70 s "IOP thread off", the plan it had just beaten, was tried again: 8 s slower and a 230 ms frame. The plan a
+	// kept switch beat is remembered as a loss, here and in the record.
+	Rig rig;
+	rig.host = View(kMq65);
+	rig.limits = {};
+	rig.demand = Shape(41.0, 870, 600, 0, 400, 60); // the EE 87% of the frame
+	rig.fps_of = [](const Plan& p) { return p.iop_thread ? 44.0 : 41.0; };
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	ASSERT_FALSE(standing.iop_thread);
+	rig.Begin(standing);
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_TRUE(start.plan.iop_thread) << start.reason;
+	const ControllerAction keep = rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	ASSERT_TRUE(keep.beaten.has_value());
+	EXPECT_TRUE(PlacementController::SamePlan(*keep.beaten, standing));
+
+	rig.FeedFor(180.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind == Kind::StartTrial)
+			EXPECT_TRUE(a.plan.iop_thread) << "the switch just kept was tried in reverse: " << a.reason;
+	}
+}
+
 TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryBoth)
 {
 	// God of War II on the MQ65 at 83%: EE 929, GS 810, VU1 791, IOP thread 311 ms of work a second. VU1's work on the EE

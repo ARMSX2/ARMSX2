@@ -202,7 +202,13 @@ namespace Placement
 				case Kind::Keep:
 					record.kept = a.plan;
 					rt.structure = StructureOf(a.plan);
-					SaveToRecord(rt, [&](SettingsInterface& si) { WriteKeptPlan(si, rt.signature, rt.classes, a.plan); });
+					if (a.beaten)
+						record.rejected.push_back(*a.beaten);
+					SaveToRecord(rt, [&](SettingsInterface& si) {
+						WriteKeptPlan(si, rt.signature, rt.classes, a.plan);
+						if (a.beaten)
+							AddRejectedPlan(si, rt.signature, rt.classes, *a.beaten);
+					});
 					break;
 				case Kind::Undo:
 					Apply(rt, a.plan);
