@@ -70,7 +70,6 @@ namespace Placement
 			/// The controller's (or the stored plan's) structure; empty: leave the configuration as the settings made it.
 			std::optional<Structure> structure;
 			Limits allowed;
-			StructureHints hints;
 			/// DescribeDecisions of the last settings load, logged when it changes.
 			std::string decisions;
 			/// The stored plan was set aside because a forced thread disagrees with it.
@@ -304,7 +303,7 @@ namespace Placement
 			return d;
 		}
 
-		d.start = in.host_default || (in.hint_starts_on && in.hint);
+		d.start = in.host_default;
 		return d;
 	}
 
@@ -323,27 +322,18 @@ namespace Placement
 		       permits(limits.vu1_thread, plan.vu1_thread);
 	}
 
-	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split)
+	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game)
 	{
 		GameDbStructure out;
 		if (!game)
 			return out;
 		for (const auto& [hack, value] : game->speedHacks)
 		{
-			if (hack == SpeedHack::IOPThread)
-			{
-				if (value != 0)
-					out.hints.iop_thread = true;
-				else
-					out.iop_thread = false; // an entry that keeps a title off the IOP thread, for compatibility
-			}
+			// iopThread: 0 keeps a title off the IOP thread, for compatibility. A nonzero value is not read.
+			if (hack == SpeedHack::IOPThread && value == 0)
+				out.iop_thread = false;
 			else if (hack == SpeedHack::MTVU)
 				out.vu1_thread = value != 0;
-		}
-		for (const auto& [id, value] : game->gsHWFixes)
-		{
-			if (id == GameDatabaseSchema::GSHWFixId::BackThread && value != 0 && can_split)
-				out.hints.gs_split = true;
 		}
 		return out;
 	}
@@ -363,10 +353,10 @@ namespace Placement
 				in.global = loaded;
 		};
 
-		// The game database's forced values and hints count only where database fixes are on, as its other entries.
+		// The game database's forced values count only where database fixes are on, as its other entries.
 		GameDbStructure db;
 		if (config.EnableGameFixes)
-			db = ReadGameDbStructure(GameDatabase::findGame(VMManager::GetDiscSerial()), true);
+			db = ReadGameDbStructure(GameDatabase::findGame(VMManager::GetDiscSerial()));
 
 		ThreadDecisions d;
 
@@ -390,7 +380,6 @@ namespace Placement
 		player(iop, config.Speedhacks.IOPThreadChoice, "EmuCore/Speedhacks", "IOPThreadChoice");
 		iop.impossible = IopThread::ResolveMode(probe, cpu, vm) == IopThreadMode::Off;
 		iop.database = db.iop_thread;
-		iop.hint = db.hints.iop_thread;
 		iop.host_default = IopThread::DefaultOnForHost(cpu, d.vu1.start);
 		d.iop = DecideThread(iop);
 		// Lockstep is the IOP thread's correctness reference for tests and debugging. The placement never chooses
@@ -404,14 +393,9 @@ namespace Placement
 		back.vulkan = config.GS.Renderer == GSRendererType::VK ||
 		              (config.GS.Renderer == GSRendererType::Auto && GSGetCurrentRenderAPI() != RenderAPI::OpenGL);
 		back.download_mode = config.GS.HWDownloadMode;
-		probe.Speedhacks.iopThread = d.iop.start;
-		const bool iop_threaded = IopThread::ResolveMode(probe, cpu, vm) == IopThreadMode::Threaded;
-		db.hints.gs_split = db.hints.gs_split && VMManager::Internal::CanSplitGS(iop_threaded);
 		ThreadChoiceInputs split;
 		player(split, config.GS.SplitChoice, "EmuCore/GS", "GSSplitChoice");
 		split.impossible = !GSDecideBackThread(back).on;
-		split.hint = db.hints.gs_split;
-		split.hint_starts_on = replay; // a replay has no controller to try the hint
 		d.split = DecideThread(split);
 
 		config.Speedhacks.vuThread = d.vu1.start;
@@ -444,7 +428,6 @@ namespace Placement
 		allowed.gs_split = d.split.limit;
 		allowed.vu1_thread = d.vu1.limit;
 		rt.allowed = allowed;
-		rt.hints = db.hints;
 
 		// A new game (or a boot): its stored plan for this layout, if any, is the start. Its masks go to the applier,
 		// which uses them once the threads they name exist. A layout change under a running game does not switch the
@@ -635,7 +618,6 @@ namespace Placement
 		ctx.in_effect = in_effect;
 		ctx.waits_settable = true;
 		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring() || EECycleRateSampler::GovernorMeasuring();
-		ctx.hints = rt.hints;
 
 		Execute(rt, rt.controller.OnWindow(w, ctx));
 		PublishJson(rt);

@@ -565,24 +565,19 @@ namespace Placement
 			{
 				// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it
 				// measures is the switch's. First the switch that relieves the saturated thread, the more saturated one
-				// first; then the game database's hint; then the ranked order.
+				// first; then the ranked order.
 				const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
 				const auto relieves_ee = [&](const Plan& p) { return ee_full && p.iop_thread && !m_current.iop_thread; };
 				const auto relieves_gs = [&](const Plan& p) { return gs_full && p.gs_split && !m_current.gs_split; };
-				const auto hinted = [&](const Plan& p) {
-					return (ctx.hints.iop_thread && p.iop_thread && !m_current.iop_thread) ||
-					       (ctx.hints.gs_split && p.gs_split && !m_current.gs_split);
-				};
-				enum class Pass { Fuller, Other, Hint, Any };
-				for (const Pass pass : {Pass::Fuller, Pass::Other, Pass::Hint, Pass::Any})
+				enum class Pass { Fuller, Other, Any };
+				for (const Pass pass : {Pass::Fuller, Pass::Other, Pass::Any})
 				{
 					for (const Candidate& c : switches)
 					{
 						const bool ee_first = ee_share >= gs_share;
 						const bool fuller = ee_first ? relieves_ee(c.plan) : relieves_gs(c.plan);
 						const bool other = ee_first ? relieves_gs(c.plan) : relieves_ee(c.plan);
-						if (refused(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other) ||
-							(pass == Pass::Hint && !hinted(c.plan)))
+						if (refused(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other))
 							continue;
 						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
 							continue;
@@ -598,8 +593,7 @@ namespace Placement
 						return StartTrial(TrialKind::Structural, c.plan,
 							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%{}", speed,
 								opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
-								relief ? (for_ee ? ": the EE is saturated, the IOP thread relieves it" : ": the GS is saturated, the split relieves it") :
-										 (pass == Pass::Hint ? ", the game database's hint" : "")));
+								relief ? (for_ee ? ": the EE is saturated, the IOP thread relieves it" : ": the GS is saturated, the split relieves it") : ""));
 					}
 				}
 			}

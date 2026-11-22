@@ -1534,7 +1534,6 @@ private val BASE_EN: Map<String, String> = mapOf(
     "gamedb.name.copyRoadMaxBlending" to "Blending Accuracy (at most, if frame reads are slow)",
     "gamedb.name.fieldShift" to "Interlaced Field Shift",
     "gamedb.value.paletteWithFullPreload" to "On with full texture preloading",
-    "gamedb.value.iopThreadHint" to "Tried first if the game runs slow",
     "legend.gameDb" to "Set by the game database",
     "legend.changed" to "Changed from default",
     "legend.gameOwn" to "Set for this game",

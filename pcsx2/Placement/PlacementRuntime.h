@@ -16,10 +16,9 @@
 // Who decides each of the three threads (DecideThread), strongest first: something that makes the thread impossible here
 // (not ARM64, PS1 mode, a renderer or download mode that cannot split, too few processors) forces it off; then the
 // player's choice for the game; then the player's global choice; then a game database entry that forces it (mtvu, and
-// iopThread: 0); then Auto, where the controller chooses. The database's iopThread: 1 and backThread: 1 are hints
-// (ReadGameDbStructure): the structural change the controller tries first when the game is below full speed; nothing
-// is turned on at boot for one. A forced thread is never the subject of a trial, and a stored plan that disagrees with
-// a forced thread is not applied (the record is kept; it applies again under Auto).
+// iopThread: 0); then Auto, where the controller chooses by measurement. The database's iopThread: 1 and backThread
+// are not read. A forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread
+// is not applied (the record is kept; it applies again under Auto).
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -65,12 +64,8 @@ namespace Placement
 		std::optional<ThreadSetting> global;
 		/// A database entry that forces the thread on or off.
 		std::optional<bool> database;
-		/// The database hints that the thread helps this game.
-		bool hint = false;
 		/// What the thread starts as under Auto with nothing stored: the host's default.
 		bool host_default = false;
-		/// No controller runs (a GS dump replay), so under Auto a hint starts the thread on.
-		bool hint_starts_on = false;
 	};
 
 	struct ThreadDecision
@@ -100,16 +95,14 @@ namespace Placement
 	/// The plan's three threads are each what the limits allow.
 	bool PlanAllowedBy(const Plan& plan, const Limits& limits);
 
-	/// What a game's database entry says about the structure. A value it forces: mtvu either way, iopThread: 0. What it
-	/// hints at: iopThread: 1, and backThread: 1 on a host that can split (`can_split`); a hint is tried first when the
-	/// game runs below full speed and turns nothing on at boot. Empty for a game with no entry.
+	/// What a game's database entry forces: mtvu either way, iopThread: 0 off. iopThread: 1 and backThread are not read:
+	/// the controller turns those threads on by measurement. Empty for a game with no entry.
 	struct GameDbStructure
 	{
 		std::optional<bool> iop_thread;
 		std::optional<bool> vu1_thread;
-		StructureHints hints;
 	};
-	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split);
+	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game);
 
 	/// At every settings load, after the game database, with the settings lock held. Sets the three threads in
 	/// `config` (Speedhacks.vuThread, Speedhacks.iopThread, GS.BackThread) from the loaded choices.

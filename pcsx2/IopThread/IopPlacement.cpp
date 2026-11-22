@@ -34,9 +34,3 @@ IopThread::HostCpuInfo IopThread::MakeHostInfo(bool is_arm64, u32 total_cores, u
 	host.performance_cores = static_cast<u32>(std::popcount(performance_mask));
 	return host;
 }
-
-bool IopThread::GsSplitFits(u32 performance_cores, u32 processors, bool iop_thread_threaded)
-{
-	const u32 needed = 4 + (iop_thread_threaded ? 1 : 0);
-	return performance_cores >= needed && performance_cores < processors;
-}

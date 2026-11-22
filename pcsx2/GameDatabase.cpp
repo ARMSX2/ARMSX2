@@ -686,7 +686,7 @@ void GameDatabaseSchema::GameEntry::applyGameFixes(
 	for (const auto& it : speedHacks)
 	{
 		// mtvu and iopThread belong to the thread placement (Placement::ResolveStructure), which weighs them against
-		// the player's choice: mtvu and iopThread: 0 force, iopThread: 1 is a hint.
+		// the player's choice: mtvu and iopThread: 0 force; iopThread: 1 is not read.
 		if (it.first == SpeedHack::MTVU || it.first == SpeedHack::IOPThread)
 			continue;
 
@@ -856,7 +856,7 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 			return (config.UserHacks_CPUCLUTRender == value);
 
 		case GSHWFixId::BackThread:
-			// A hint sets nothing, so there is nothing for a player's choice to override.
+			// Not read, so there is nothing for a player's choice to override.
 			return true;
 
 		case GSHWFixId::GPUTargetCLUT:
@@ -1123,14 +1123,7 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 				break;
 
 			case GSHWFixId::BackThread:
-			{
-				// backThread: 1 is a hint to the thread placement, which tries the split first when the game runs below
-				// full speed on a host with the cores for it; nothing is turned on at boot for it. It never turned the
-				// split off, and backThread: 0 still does nothing.
-				if (value != 0 && !quiet)
-					Console.WriteLn("GameDB: The GS split is a hint for the thread placement");
-			}
-			continue; // nothing was enabled
+				continue; // not read: the thread placement turns the split on by measurement
 
 			case GSHWFixId::GPUTargetCLUT:
 			{

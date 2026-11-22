@@ -91,9 +91,8 @@ namespace GameDatabaseSchema
 		RecommendedBlendingLevel,
 		RecommendedAccurateAlphaTest,
 		RecommendedHWAA1,
-		// GS multi-threading (the back thread) as a per-title hint to the thread placement: where the host can split
-		// (VMManager::Internal::CanSplitGS), a nonzero value makes the split the first structural change the placement
-		// controller tries when the game runs below full speed. It turns nothing on at boot and never turns it off.
+		// GS multi-threading (the back thread). Parsed and not read: the thread placement turns the split on by
+		// measurement.
 		BackThread,
 		HWDownloadMode,
 		GetSkipCount,

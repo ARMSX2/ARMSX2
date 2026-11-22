@@ -40,16 +40,4 @@ namespace IopThread
 	/// What ResolveMode needs to know about a host, from the topology: the performance-core count is
 	/// the number of processors in the mask.
 	HostCpuInfo MakeHostInfo(bool is_arm64, u32 total_cores, u64 performance_mask);
-
-	/// Whether the game database's GS back-thread split fits on a host: the EE, VU1, GS front and GS back threads each
-	/// want a performance core, and a concurrent IOP thread wants a fifth. It is busy 40 to 99% of a core, and with it
-	/// running and only four big cores the split measured slower than a single GS thread in most games tried. That
-	/// measurement had the IOP thread on the fast cores; it runs on the slow ones now and this rule has not been
-	/// measured again. There also has to be a slower core left beside the tier: a host whose every processor is in
-	/// the tier (`performance_cores >= processors`) has none.
-	///
-	/// `iop_thread_threaded` is whether the IOP thread will actually run concurrently on this host, which is what
-	/// IopThread::ResolveMode says (Threaded), not whether the setting is on: on a host that can never give Threaded the
-	/// setting costs the split nothing.
-	bool GsSplitFits(u32 performance_cores, u32 processors, bool iop_thread_threaded);
 } // namespace IopThread

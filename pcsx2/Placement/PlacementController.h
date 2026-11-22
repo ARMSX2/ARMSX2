@@ -28,8 +28,8 @@
 //               full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
 //               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
 //               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
-//               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then a
-//               switch the game database hints at (StructureHints), then the ranked order. Bar structural_bar.
+//               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
+//               ranked order. Bar structural_bar.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
 //               real time: one mask or one wait group at a time, for less processor time. A candidate only where the
 //               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
@@ -192,14 +192,6 @@ namespace Placement
 		std::optional<Demand> demand;
 	};
 
-	/// The structural changes the game database names for a game (iopThread: 1, backThread: 1). Below full speed, when a
-	/// structural trial is due, a hinted switch is tried before any other; nothing is turned on for a hint at boot.
-	struct StructureHints
-	{
-		bool iop_thread = false;
-		bool gs_split = false;
-	};
-
 	/// What the controller is told each call. It keeps none of it.
 	struct ControllerContext
 	{
@@ -212,7 +204,6 @@ namespace Placement
 		bool waits_settable = false;
 		/// Someone else owns the measurements now: an AutoTune trial, the EE governor, the debug socket.
 		bool held = false;
-		StructureHints hints;
 	};
 
 	enum class Disturbance : u8

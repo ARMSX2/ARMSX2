@@ -693,7 +693,7 @@ TEST(IopThreadGameDB, AnEntryCanOptATitleOut)
 {
 	GameDatabaseSchema::GameEntry entry;
 	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
-	const Placement::GameDbStructure db = Placement::ReadGameDbStructure(&entry, true);
+	const Placement::GameDbStructure db = Placement::ReadGameDbStructure(&entry);
 	ASSERT_TRUE(db.iop_thread.has_value());
 	EXPECT_FALSE(*db.iop_thread);
 

@@ -235,9 +235,8 @@ private fun entryValue(entry: GameDbOverrides.Entry): String {
         "hwDownloadMode" -> pick("Accurate", "Force Full", "No Readbacks", "Unsync", "Disabled", "Async")
         "cpuSpriteRenderBW" -> if (v <= 0) off else "${v * 64}px"
         "gpuPaletteConversion" -> when (v) { 0 -> off; 1 -> on; else -> str("gamedb.value.paletteWithFullPreload") }
-        // iopThread: 1 only tells the thread placement to try the thread first when the game runs
-        // slow; it turns nothing on at boot. iopThread: 0 forces it off.
-        "iopThread" -> if (v != 0) str("gamedb.value.iopThreadHint") else off
+        // Only iopThread: 0 is read, and it forces the thread off; the thread placement turns it on by measurement.
+        "iopThread" -> off
         "cpuSpriteRenderLevel", "gpuTargetCLUT", "skipDrawStart", "skipDrawEnd" -> v.toString()
         // Everything left is an on/off fix; the game fixes are only ever listed switched on.
         else -> if (v != 0) on else off

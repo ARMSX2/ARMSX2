@@ -1209,8 +1209,8 @@ static void PrintCommandLineHelp(const char* progname)
 						 "inside render target, preload frame with GS data, respectively.\n");
 	std::fprintf(stderr, "  -ini <path>: Load the [EmuCore/GS] section of an INI file as settings overrides. Applied in "
 						 "command-line order, so a later -set wins.\n");
-	std::fprintf(stderr, "  -backthread <0|1>: GS multi-threading off or on (3 is accepted as on). Defaults to on for a game\n"
-						 "    the game database hints it for (backThread: 1) where the host can split, off otherwise.\n");
+	std::fprintf(stderr, "  -backthread <0|1>: GS multi-threading off or on (3 is accepted as on). Off by default: a replay\n"
+						 "    has no thread placement to turn it on by measurement.\n");
 	std::fprintf(stderr, "  -window: Forces a window to be displayed.\n");
 	std::fprintf(stderr, "  -surfaceless: Disables showing a window.\n");
 	std::fprintf(stderr, "  -logfile <filename>: Writes emu log to filename.\n");
@@ -1650,8 +1650,7 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 
-				// The player's choice here. Without it the split is Auto, which in a replay (no controller) takes the
-				// game database's hint as on (Placement::DecideThread).
+				// The player's choice here. Without it the split is Auto, which in a replay (no controller) is off.
 				Console.WriteLn("GS multi-threading %s.", mode ? "on" : "off");
 				s_settings_interface.SetIntValue("EmuCore/GS", "GSSplitChoice", static_cast<int>(mode ? ThreadSetting::On : ThreadSetting::Off));
 				continue;

@@ -191,12 +191,11 @@ TEST(SettingsPrecedenceDrift, EverySpeedhackHasASettingsKey)
 // selectors with no setting and no UI, and three that only raise a recommendation and
 // write no config field. Anything else reaching this list is a setting that has gone
 // back to being silently overridden.
-TEST(SettingsPrecedenceDrift, OnlyTheSixUnsettableGraphicsFixesAndTheSplitHintLackAKey)
+TEST(SettingsPrecedenceDrift, OnlyTheSixUnsettableGraphicsFixesAndTheUnreadBackThreadLackAKey)
 {
 	using GSHWFixId = GameDatabaseSchema::GSHWFixId;
 	static constexpr GSHWFixId kExpected[] = {
-		// A hint to the thread placement, which weighs it against the player's GSSplitChoice itself; a game's Auto must
-		// not stand it aside.
+		// Not read at all: the thread placement turns the split on by measurement.
 		GSHWFixId::BackThread,
 		GSHWFixId::RecommendedBlendingLevel,
 		GSHWFixId::RecommendedAccurateAlphaTest,
@@ -336,9 +335,8 @@ TEST(SettingsPrecedenceApply, AClaimedGraphicsFixKeepsThePlayersValue)
 	EXPECT_EQ(gs.UserHacks_TextureInsideRt, GSTextureInRtMode::InsideTargets) << "unclaimed, so it still applies";
 }
 
-// The back thread is a hint to the thread placement, which tries the split first when the game runs below full speed:
-// the database turns nothing on at boot for it, and it never turns the split off.
-TEST(SettingsPrecedenceApply, TheDatabasesBackThreadIsAHintAndTurnsNothingOnAtBoot)
+// backThread is not read: the thread placement turns the split on by measurement. An entry turns nothing on or off.
+TEST(SettingsPrecedenceApply, TheDatabasesBackThreadTurnsNothingOn)
 {
 	GameDatabaseSchema::GameEntry entry;
 	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
@@ -348,16 +346,7 @@ TEST(SettingsPrecedenceApply, TheDatabasesBackThreadIsAHintAndTurnsNothingOnAtBo
 	entry.applyGSHardwareFixes(gs, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 	EXPECT_FALSE(gs.BackThread);
 	EXPECT_TRUE(GameDatabaseSchema::GameEntry::configMatchesHWFix(gs, GameDatabaseSchema::GSHWFixId::BackThread, 1))
-		<< "a hint sets nothing, so a player's setting overrides nothing";
-}
-
-TEST(SettingsPrecedenceApply, AConcurrentIopThreadAsksForAFifthPerformanceCore)
-{
-	// Where the split's hint is honoured (CanSplitGS), with the IOP thread running and not.
-	if (VMManager::Internal::GetPerformanceCoreCount() < 5)
-		EXPECT_FALSE(VMManager::Internal::CanSplitGS(true)) << "four performance cores are not enough with the IOP thread running";
-	if (VMManager::Internal::CanSplitGS(true))
-		EXPECT_TRUE(VMManager::Internal::CanSplitGS(false));
+		<< "it sets nothing, so a player's setting overrides nothing";
 }
 
 TEST(SettingsPrecedenceApply, TheDatabaseNeverTurnsAPlayersBackThreadOff)

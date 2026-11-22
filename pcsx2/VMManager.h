@@ -435,11 +435,6 @@ namespace VMManager
 		/// How many of them there are.
 		u32 GetPerformanceCoreCount();
 
-		/// Whether this host can run the GS back thread beside the EE, VU1 and GS front threads: at least four performance-tier
-		/// processors (five when the IOP thread runs concurrently) and a slower tier beside them. False where the cores
-		/// cannot be told apart (no capacity source).
-		bool CanSplitGS(bool iop_thread_threaded);
-
 		/// Whether the VU1 thread starts on under Auto: three or more cores (big cores on Apple).
 		bool VU1ThreadDefaultForHost();
 

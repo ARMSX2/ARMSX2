@@ -4978,19 +4978,6 @@ u32 VMManager::Internal::GetPerformanceCoreCount()
 	return static_cast<u32>(std::popcount(GetPerformanceCoreMask()));
 }
 
-bool VMManager::Internal::CanSplitGS(bool iop_thread_threaded)
-{
-#if defined(__linux__)
-	EnsureCPUInfoInitialized();
-	// EE, VU1, GS front and GS back, plus the IOP thread when it will run on a thread of its own (IopThread::GsSplitFits
-	// says why it takes a fifth core). The caller says whether it will: IopThread::ResolveMode gives Threaded, which
-	// the IOP setting alone does not decide.
-	return IopThread::GsSplitFits(GetPerformanceCoreCount(), cpuinfo_get_processors_count(), iop_thread_threaded);
-#else
-	return false;
-#endif
-}
-
 void VMManager::EnsureCPUInfoInitialized()
 {
 	std::call_once(s_processor_list_initialized, InitializeProcessorList);

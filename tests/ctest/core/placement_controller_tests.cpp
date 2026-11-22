@@ -87,7 +87,6 @@ namespace
 		bool waits = true;
 		/// The limiter holds the game at real time (false: no limit, a turbo target, fast-forward).
 		bool paced = true;
-		StructureHints hints;
 		std::vector<ControllerAction> log;
 		/// What the game measures under the plan in effect.
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
@@ -127,7 +126,6 @@ namespace
 			ctx.in_effect = in_effect;
 			ctx.waits_settable = waits;
 			ctx.held = held;
-			ctx.hints = hints;
 			const ControllerAction a = ctl.OnWindow(Window(), ctx);
 			Carry(a);
 			return a;
@@ -621,7 +619,6 @@ TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 	rig.limits = {};
 	rig.demand = NfsHp2Demand();
 	rig.fps_of = [](const Plan&) { return 41.0; };
-	rig.hints = {false, true};
 	const Plan iop_on = StandingLayout(rig.host, Fixed(true, false, true));
 	ASSERT_EQ(iop_on.Mask(Thread::IOP), 0x0Fu);
 	ASSERT_EQ(iop_on.Mask(Thread::VU1), 0xF0u);
@@ -1277,33 +1274,27 @@ TEST(PlacementChoice, ThePrecedenceTable)
 		std::optional<S> game;
 		std::optional<S> global;
 		std::optional<bool> database;
-		bool hint;
 		bool host_default;
-		bool hint_starts_on;
 		Choice limit;
 		bool start;
 		Src source;
 		bool over_database;
 	};
 	const Row rows[] = {
-		// what                                     imposs game     global   db        hint   host   replay  limit         start  source            over
-		{"impossible beats everything",             true,  S::On,   S::On,   true,     true,  true,  true,   Choice::Off,  false, Src::Impossible,  false},
-		{"the game's On beats the global Off",      false, S::On,   S::Off,  no_entry, false, false, false,  Choice::On,   true,  Src::PlayerGame,  false},
-		{"the game's Off beats the global On",      false, S::Off,  S::On,   no_entry, false, true,  false,  Choice::Off,  false, Src::PlayerGame,  false},
-		{"the game's Auto beats the global On",     false, S::Auto, S::On,   no_entry, false, false, false,  Choice::Free, false, Src::Chosen,      false},
-		{"the game's Auto, then the database",      false, S::Auto, S::On,   false,    false, true,  false,  Choice::Off,  false, Src::Database,    false},
-		{"no game key: the global On",              false, none,    S::On,   no_entry, false, false, false,  Choice::On,   true,  Src::PlayerGlobal, false},
-		{"the global Off beats the database On",    false, none,    S::Off,  true,     false, true,  false,  Choice::Off,  false, Src::PlayerGlobal, true},
-		{"the player's On over a database Off",     false, S::On,   none,    false,    false, false, false,  Choice::On,   true,  Src::PlayerGame,  true},
-		{"the player agrees with the database",     false, none,    S::Off,  false,    false, true,  false,  Choice::Off,  false, Src::PlayerGlobal, false},
-		{"Auto: the database forces off",           false, none,    S::Auto, false,    false, true,  false,  Choice::Off,  false, Src::Database,    false},
-		{"Auto: the database forces on",            false, none,    none,    true,     false, false, false,  Choice::On,   true,  Src::Database,    false},
-		{"Auto: the host's default, on",            false, none,    none,    no_entry, false, true,  false,  Choice::Free, true,  Src::Chosen,      false},
-		{"Auto: the host's default, off",           false, none,    none,    no_entry, false, false, false,  Choice::Free, false, Src::Chosen,      false},
-		{"Auto: a hint turns nothing on at boot",   false, none,    none,    no_entry, true,  false, false,  Choice::Free, false, Src::Chosen,      false},
-		{"Auto in a replay: a hint starts it on",   false, none,    none,    no_entry, true,  false, true,   Choice::Free, true,  Src::Chosen,      false},
-		{"a replay without a hint: the default",    false, none,    none,    no_entry, false, false, true,   Choice::Free, false, Src::Chosen,      false},
-		{"a replay's player choice still wins",     false, none,    S::Off,  no_entry, true,  false, true,   Choice::Off,  false, Src::PlayerGlobal, false},
+		// what                                     imposs game     global   db        host   limit         start  source            over
+		{"impossible beats everything",              true,  S::On,   S::On,   true,     true,  Choice::Off,  false, Src::Impossible,  false},
+		{"the game's On beats the global Off",       false, S::On,   S::Off,  no_entry, false, Choice::On,   true,  Src::PlayerGame,  false},
+		{"the game's Off beats the global On",       false, S::Off,  S::On,   no_entry, true,  Choice::Off,  false, Src::PlayerGame,  false},
+		{"the game's Auto beats the global On",      false, S::Auto, S::On,   no_entry, false, Choice::Free, false, Src::Chosen,      false},
+		{"the game's Auto, then the database",       false, S::Auto, S::On,   false,    true,  Choice::Off,  false, Src::Database,    false},
+		{"no game key: the global On",               false, none,    S::On,   no_entry, false, Choice::On,   true,  Src::PlayerGlobal,false},
+		{"the global Off beats the database On",     false, none,    S::Off,  true,     true,  Choice::Off,  false, Src::PlayerGlobal,true},
+		{"the player's On over a database Off",      false, S::On,   none,    false,    false, Choice::On,   true,  Src::PlayerGame,  true},
+		{"the player agrees with the database",      false, none,    S::Off,  false,    true,  Choice::Off,  false, Src::PlayerGlobal,false},
+		{"Auto: the database forces off",            false, none,    S::Auto, false,    true,  Choice::Off,  false, Src::Database,    false},
+		{"Auto: the database forces on",             false, none,    none,    true,     false, Choice::On,   true,  Src::Database,    false},
+		{"Auto: the host's default, on",             false, none,    none,    no_entry, true,  Choice::Free, true,  Src::Chosen,      false},
+		{"Auto: the host's default, off",            false, none,    none,    no_entry, false, Choice::Free, false, Src::Chosen,      false},
 	};
 	for (const Row& r : rows)
 	{
@@ -1312,9 +1303,7 @@ TEST(PlacementChoice, ThePrecedenceTable)
 		in.game = r.game;
 		in.global = r.global;
 		in.database = r.database;
-		in.hint = r.hint;
 		in.host_default = r.host_default;
-		in.hint_starts_on = r.hint_starts_on;
 		const ThreadDecision d = DecideThread(in);
 		EXPECT_EQ(d.limit, r.limit) << r.what;
 		EXPECT_EQ(d.start, r.start) << r.what;
@@ -1508,95 +1497,39 @@ TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 	EXPECT_EQ(FitPrime(stored, PrimeOf(host)), standing);
 }
 
-// --- the game database's hints ---
+// --- the game database ---
 
-namespace
+TEST(PlacementGameDb, OnlyAnEntryThatForcesIsRead)
 {
-	// After a state load the game runs below full speed: the first structural trial, with the hints given.
-	ControllerAction FirstStructuralTrial(const StructureHints& hints)
-	{
-		Rig rig;
-		rig.limits = {};
-		rig.fps_of = [](const Plan&) { return 40.0; };
-		rig.demand = SlowGsDemand();
-		rig.Begin(StandingLayout(rig.host, rig.limits));
-		ControllerContext ctx;
-		for (double t = 0; t < 10.0; t += 0.5)
-		{
-			ctx.host = rig.host;
-			ctx.limits = rig.limits;
-			ctx.in_effect = rig.in_effect;
-			ctx.waits_settable = true;
-			ctx.hints = hints;
-			const ControllerAction a = rig.ctl.OnWindow(rig.Window(), ctx);
-			if (a.kind == Kind::StartTrial)
-				return a;
-		}
-		return {};
-	}
-} // namespace
+	// iopThread: 1 and backThread: 1 are not read: the controller turns those threads on by measurement.
+	GameDatabaseSchema::GameEntry entry;
+	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
+	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
+	GameDbStructure db = ReadGameDbStructure(&entry);
+	EXPECT_FALSE(db.iop_thread.has_value());
+	EXPECT_FALSE(db.vu1_thread.has_value());
 
-TEST(PlacementHints, TheReliefOfASaturatedThreadComesBeforeAHint)
-{
-	// A slow game whose GS thread is saturated tries the split first, with or without a hint for either switch.
-	const ControllerAction plain = FirstStructuralTrial({});
-	ASSERT_EQ(plain.kind, Kind::StartTrial);
-	ASSERT_EQ(plain.trial, TrialKind::Structural);
+	GameDatabaseSchema::GameEntry off;
+	off.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
+	off.speedHacks.emplace_back(SpeedHack::MTVU, 0);
+	db = ReadGameDbStructure(&off);
+	ASSERT_TRUE(db.iop_thread.has_value());
+	EXPECT_FALSE(*db.iop_thread) << "an entry that keeps a title off the IOP thread stays forced";
+	ASSERT_TRUE(db.vu1_thread.has_value());
+	EXPECT_FALSE(*db.vu1_thread);
 
-	// The game's GS thread is saturated: the split relieves it and comes before a hint for the IOP thread.
-	const ControllerAction iop = FirstStructuralTrial({true, false});
-	ASSERT_EQ(iop.kind, Kind::StartTrial);
-	EXPECT_TRUE(iop.plan.gs_split);
-	EXPECT_FALSE(iop.plan.iop_thread);
-
-	const ControllerAction split = FirstStructuralTrial({false, true});
-	ASSERT_EQ(split.kind, Kind::StartTrial);
-	EXPECT_TRUE(split.plan.gs_split);
-	EXPECT_FALSE(split.plan.iop_thread) << "one switch at a time";
+	EXPECT_FALSE(ReadGameDbStructure(nullptr).iop_thread.has_value());
 }
 
-TEST(PlacementHints, AtFullSpeedAHintTurnsNothingOn)
+TEST(PlacementGameDb, AtFullSpeedNothingIsTurnedOn)
 {
 	Rig rig;
 	rig.limits = {};
 	rig.demand = LightDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
 	rig.Begin(StandingLayout(rig.host, rig.limits));
-	ControllerContext ctx;
-	for (double t = 0; t < 60.0; t += 0.5)
-	{
-		ctx.host = rig.host;
-		ctx.limits = rig.limits;
-		ctx.in_effect = rig.in_effect;
-		ctx.waits_settable = true;
-		ctx.hints = {true, true};
-		rig.Carry(rig.ctl.OnWindow(rig.Window(), ctx));
-	}
+	rig.FeedFor(60.0);
 	EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
 	EXPECT_FALSE(rig.in_effect.iop_thread);
 	EXPECT_FALSE(rig.in_effect.gs_split);
-}
-
-TEST(PlacementHints, AnEntryForcesOffAndHintsOnButNeverForcesOn)
-{
-	GameDatabaseSchema::GameEntry entry;
-	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
-	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
-	GameDbStructure db = ReadGameDbStructure(&entry, true);
-	EXPECT_FALSE(db.iop_thread.has_value()) << "a hint is not a forced value";
-	EXPECT_TRUE(db.hints.iop_thread);
-	EXPECT_TRUE(db.hints.gs_split);
-	EXPECT_FALSE(ReadGameDbStructure(&entry, false).hints.gs_split) << "no split hint where the host cannot split";
-
-	GameDatabaseSchema::GameEntry off;
-	off.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
-	off.speedHacks.emplace_back(SpeedHack::MTVU, 0);
-	db = ReadGameDbStructure(&off, true);
-	ASSERT_TRUE(db.iop_thread.has_value());
-	EXPECT_FALSE(*db.iop_thread) << "an entry that keeps a title off the IOP thread stays forced";
-	ASSERT_TRUE(db.vu1_thread.has_value());
-	EXPECT_FALSE(*db.vu1_thread);
-	EXPECT_FALSE(db.hints.iop_thread);
-
-	EXPECT_FALSE(ReadGameDbStructure(nullptr, true).hints.iop_thread);
 }
