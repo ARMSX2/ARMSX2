@@ -12,12 +12,12 @@ class RendererDefaultTest {
 
     @Test
     fun aNewInstallStartsOnVulkanWhereTheDeviceHasVulkan11() {
-        assertEquals("vulkan", ConfigStore.freshInstallSettings({ false }, hasVulkan11 = true).output.renderer)
+        assertEquals("vulkan", ConfigStore.freshInstallSettings(hasVulkan11 = true).output.renderer)
     }
 
     @Test
     fun aNewInstallWithoutVulkan11StartsOnAuto() {
-        assertEquals("auto", ConfigStore.freshInstallSettings({ false }, hasVulkan11 = false).output.renderer)
+        assertEquals("auto", ConfigStore.freshInstallSettings(hasVulkan11 = false).output.renderer)
     }
 
     @Test

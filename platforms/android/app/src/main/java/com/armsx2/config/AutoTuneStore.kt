@@ -54,10 +54,8 @@ object AutoTuneStore {
      */
     val levers: List<Lever> = listOf(
         Lever("EmuCore/GS", "upscale_multiplier", "upscaleFloat", Kind.FLOAT),
-        Lever("EmuCore/GS", "GSBackThreadMode", "gsBackThreadMode", Kind.INT),
         Lever("EmuCore/GS", "HWDownloadMode", "hardwareDownloadMode", Kind.INT),
         Lever("EmuCore/GS", "accurate_blending_unit", "accurateBlendingUnit", Kind.INT),
-        Lever("EmuCore/Speedhacks", "iopThread", "iopThread", Kind.BOOL),
         Lever("EmuCore/Speedhacks", "DynamicEECycleRate", "dynamicEeCycleRate", Kind.BOOL),
         Lever(DISPLAY_SCALE_SECTION, DISPLAY_SCALE_KEY, "hwScaler", Kind.INT),
     )

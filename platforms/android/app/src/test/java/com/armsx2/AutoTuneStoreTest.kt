@@ -28,9 +28,6 @@ class AutoTuneStoreTest {
         val resolution = Settings.merge(global, committed("EmuCore/GS", "upscale_multiplier", "2.000000"))
         assertEquals(2.0f, resolution.output.upscaleFloat, 0.0f)
 
-        val backThread = Settings.merge(global, committed("EmuCore/GS", "GSBackThreadMode", "1"))
-        assertEquals(1, backThread.display.gsBackThreadMode)
-
         val download = Settings.merge(global, committed("EmuCore/GS", "HWDownloadMode", "5"))
         assertEquals(5, download.graphics.hardwareDownloadMode)
 
@@ -40,9 +37,6 @@ class AutoTuneStoreTest {
         val displayScale = Settings.merge(global, committed("EmuCore/GS", "HWScaler", "2"))
         assertEquals(2, displayScale.output.hwScaler)
 
-        val iop = Settings.merge(global, committed("EmuCore/Speedhacks", "iopThread", "true"))
-        assertTrue(iop.cpu.iopThread)
-
         val governor = Settings.merge(global, committed("EmuCore/Speedhacks", "DynamicEECycleRate", "true"))
         assertTrue(governor.cpu.dynamicEeCycleRate)
     }
@@ -50,20 +44,21 @@ class AutoTuneStoreTest {
     @Test
     fun aCommittedValueSurvivesTheSparseDiff() {
         // What the app writes back to the store after an in-game save: only the fields that differ from global.
-        val tuned = Settings.merge(global, committed("EmuCore/Speedhacks", "iopThread", "true"))
+        val tuned = Settings.merge(global, committed("EmuCore/Speedhacks", "DynamicEECycleRate", "true"))
         val diff = Settings.diff(global, tuned)
-        assertTrue(diff.has("iopThread"))
+        assertTrue(diff.has("dynamicEeCycleRate"))
         assertEquals(1, diff.length())
     }
 
     @Test
     fun theLeverTableCoversTheCoreKeys() {
-        // pcsx2/AutoTune/AutoTuneStore.cpp KeyForLever names seven keys; each must have a field here.
+        // pcsx2/AutoTune/AutoTuneStore.cpp KeyForLever names five keys; each must have a field here. The thread
+        // settings are not among them: the core's thread placement owns those.
         val keys = AutoTuneStore.levers.map { it.section + "/" + it.key }.toSet()
         assertEquals(
             setOf(
-                "EmuCore/GS/upscale_multiplier", "EmuCore/GS/GSBackThreadMode", "EmuCore/GS/HWDownloadMode",
-                "EmuCore/GS/accurate_blending_unit", "EmuCore/Speedhacks/iopThread", "EmuCore/Speedhacks/DynamicEECycleRate",
+                "EmuCore/GS/upscale_multiplier", "EmuCore/GS/HWDownloadMode",
+                "EmuCore/GS/accurate_blending_unit", "EmuCore/Speedhacks/DynamicEECycleRate",
                 "EmuCore/GS/HWScaler",
             ),
             keys,
@@ -73,19 +68,19 @@ class AutoTuneStoreTest {
     @Test
     fun textTheCoreWritesParses() {
         // The core writes bools as true/false, ints as plain numbers and the resolution as a float with decimals.
-        assertEquals(true, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "iopThread" }, "true"))
-        assertEquals(false, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "iopThread" }, "false"))
+        assertEquals(true, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "DynamicEECycleRate" }, "true"))
+        assertEquals(false, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "DynamicEECycleRate" }, "false"))
         assertEquals(3, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "HWDownloadMode" }, "3"))
         assertEquals(1.5, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "upscale_multiplier" }, "1.500000"))
         assertEquals(2, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "HWScaler" }, "2"))
-        assertEquals(null, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "iopThread" }, "maybe"))
+        assertEquals(null, AutoTuneStore.jsonValue(AutoTuneStore.levers.first { it.key == "DynamicEECycleRate" }, "maybe"))
     }
 
     @Test
     fun anUnknownKeyIsNotWritten() {
         val overrides = JSONObject()
         assertFalse(AutoTuneStore.applyCommit(overrides, "EmuCore/GS", "TVShader", "1"))
-        assertFalse(AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "iopThread", "banana"))
+        assertFalse(AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "DynamicEECycleRate", "banana"))
         assertEquals(0, overrides.length())
     }
 
@@ -93,24 +88,24 @@ class AutoTuneStoreTest {
     fun resetRestoresAnOriginalValueAndDropsAnOverrideTheGameNeverHad() {
         val overrides = JSONObject()
         overrides.put("upscaleFloat", 2.0)
-        overrides.put("iopThread", true)
+        overrides.put("dynamicEeCycleRate", true)
         overrides.put("hostFs", true) // not auto-tune's: must not be touched
         val touched = AutoTuneStore.applyRestore(
             overrides,
             listOf(
                 // The game's file had the resolution (3x) before auto-tune lowered it: back to 3x.
                 AutoTuneStore.Restored("EmuCore/GS", "upscale_multiplier", "3"),
-                // It had no iopThread key (it followed global): the override goes.
-                AutoTuneStore.Restored("EmuCore/Speedhacks", "iopThread", null),
+                // It had no DynamicEECycleRate key (it followed global): the override goes.
+                AutoTuneStore.Restored("EmuCore/Speedhacks", "DynamicEECycleRate", null),
             ),
         )
         assertEquals(2, touched)
         assertEquals(3.0, overrides.getDouble("upscaleFloat"), 0.0)
-        assertFalse(overrides.has("iopThread"))
+        assertFalse(overrides.has("dynamicEeCycleRate"))
         assertTrue(overrides.getBoolean("hostFs"))
 
         val resolved = Settings.merge(global, overrides)
-        assertFalse(resolved.cpu.iopThread)
+        assertFalse(resolved.cpu.dynamicEeCycleRate)
         assertEquals(3.0f, resolved.output.upscaleFloat, 0.0f)
     }
 
@@ -142,7 +137,7 @@ class AutoTuneStoreTest {
     fun resetRemovesTheKeyWhenThePlayerHadNoOverrideOfTheirOwn() {
         val overrides = JSONObject()
         val priors = JSONObject()
-        assertTrue(AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "iopThread", "true", priors))
+        assertTrue(AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "DynamicEECycleRate", "true", priors))
         assertTrue(AutoTuneStore.applyCommit(overrides, "EmuCore/GS", "upscale_multiplier", "3.000000", priors))
         assertTrue(AutoTuneStore.applyCommit(overrides, "EmuCore/GS", "upscale_multiplier", "2.000000", priors))
         assertFalse("a second step of ours is not the player's value", priors.getJSONObject("upscaleFloat").has("prior"))
@@ -150,7 +145,7 @@ class AutoTuneStoreTest {
         val touched = AutoTuneStore.applyRestore(
             overrides,
             listOf(
-                AutoTuneStore.Restored("EmuCore/Speedhacks", "iopThread", null),
+                AutoTuneStore.Restored("EmuCore/Speedhacks", "DynamicEECycleRate", null),
                 AutoTuneStore.Restored("EmuCore/GS", "upscale_multiplier", null),
             ),
             priors,
@@ -207,7 +202,7 @@ class AutoTuneStoreTest {
     @Test
     fun resetOfAnAbsentOverrideChangesNothing() {
         val overrides = JSONObject()
-        val touched = AutoTuneStore.applyRestore(overrides, listOf(AutoTuneStore.Restored("EmuCore/Speedhacks", "iopThread", null)))
+        val touched = AutoTuneStore.applyRestore(overrides, listOf(AutoTuneStore.Restored("EmuCore/Speedhacks", "DynamicEECycleRate", null)))
         assertEquals(0, touched)
         assertEquals(0, overrides.length())
     }
@@ -219,7 +214,7 @@ class AutoTuneStoreTest {
         assertTrue(back.emuCore.autoTune)
         assertTrue(back.cpu.dynamicEeCycleRate)
         // Off by default, so a stored blob without the key (a save from before the switch) reads as off.
-        val old = Settings.fromJson(JSONObject().also { it.put("mtvu", true) })
+        val old = Settings.fromJson(JSONObject().also { it.put("vuAot", true) })
         assertFalse(old.emuCore.autoTune)
         assertFalse(old.cpu.dynamicEeCycleRate)
     }
@@ -231,8 +226,8 @@ class AutoTuneStoreTest {
         // core's base layer (that is why AutoTuneStore pushes it there on a commit and on a reset), and the display
         // resolution, which is the app's own surface and no setting of the core's at all.
         val sample = mapOf(
-            "upscale_multiplier" to "3", "GSBackThreadMode" to "1", "HWDownloadMode" to "5",
-            "accurate_blending_unit" to "0", "iopThread" to "true", "DynamicEECycleRate" to "true", "HWScaler" to "2",
+            "upscale_multiplier" to "3", "HWDownloadMode" to "5",
+            "accurate_blending_unit" to "0", "DynamicEECycleRate" to "true", "HWScaler" to "2",
         )
         val baseline = global.emittedKeys()
         for (lever in AutoTuneStore.levers) {
@@ -253,7 +248,7 @@ class AutoTuneStoreTest {
     @Test
     fun aResetThatRestoredTheResolutionPushesTheStoredOneBack() {
         val restored = listOf(
-            AutoTuneStore.Restored("EmuCore/Speedhacks", "iopThread", null),
+            AutoTuneStore.Restored("EmuCore/Speedhacks", "DynamicEECycleRate", null),
             AutoTuneStore.Restored("EmuCore/GS", "upscale_multiplier", null),
         )
         // The player's own 8x, back in the store: that is what the base layer has to hold again.
@@ -276,14 +271,14 @@ class AutoTuneStoreTest {
         val reply = AutoTuneStore.parseReset(
             listOf(
                 "1",
-                "restored", "EmuCore/Speedhacks", "iopThread", null,
+                "restored", "EmuCore/Speedhacks", "DynamicEECycleRate", null,
                 "restored", "EmuCore/GS", "HWDownloadMode", "2",
                 "absent", "EmuCore/GS", "upscale_multiplier", "3",
                 "changed", "EmuCore/GS", "accurate_blending_unit", "0",
             ),
         )
         assertTrue(reply.hadRecord)
-        assertEquals(listOf("iopThread" to null, "HWDownloadMode" to "2"), reply.restored.map { it.key to it.value })
+        assertEquals(listOf("DynamicEECycleRate" to null, "HWDownloadMode" to "2"), reply.restored.map { it.key to it.value })
         assertEquals(
             listOf(Triple("upscale_multiplier", "3", true), Triple("accurate_blending_unit", "0", false)),
             reply.leftAlone.map { Triple(it.key, it.written, it.absent) },
@@ -348,19 +343,19 @@ class AutoTuneStoreTest {
 
     @Test
     fun aRecordOfAKeyThatWasNeitherPutBackNorDecidedIsKept() {
-        val overrides = JSONObject().put("upscaleFloat", 8.0).put("iopThread", false)
+        val overrides = JSONObject().put("upscaleFloat", 8.0).put("dynamicEeCycleRate", false)
         val priors = JSONObject()
         AutoTuneStore.applyCommit(overrides, "EmuCore/GS", "upscale_multiplier", "3.000000", priors)
-        AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "iopThread", "true", priors)
+        AutoTuneStore.applyCommit(overrides, "EmuCore/Speedhacks", "DynamicEECycleRate", "true", priors)
 
         // The reply names the resolution with text that does not read as a number, so it cannot be compared with the
-        // store, and says nothing about the IOP thread.
+        // store, and says nothing about the EE governor.
         val applied = AutoTuneStore.applyReset(overrides, priors, leftAbsent("EmuCore/GS", "upscale_multiplier", "banana"))
 
         assertEquals(3.0, upscale(overrides), 0.0)
         assertEquals(1, applied.leftAlone)
         assertEquals(8.0, priors.getJSONObject("upscaleFloat").getDouble("prior"), 0.0)
-        assertEquals(false, priors.getJSONObject("iopThread").getBoolean("prior"))
+        assertEquals(false, priors.getJSONObject("dynamicEeCycleRate").getBoolean("prior"))
     }
 
     @Test
@@ -378,12 +373,12 @@ class AutoTuneStoreTest {
     @Test
     fun everyLeverComesBackAfterAKeepAndAnUnrelatedSaveWhateverTheWriterDid() {
         val player = mapOf<String, Any>(
-            "upscale_multiplier" to 8.0, "GSBackThreadMode" to 0, "HWDownloadMode" to 0,
-            "accurate_blending_unit" to 3, "iopThread" to false, "DynamicEECycleRate" to false, "HWScaler" to 3,
+            "upscale_multiplier" to 8.0, "HWDownloadMode" to 0,
+            "accurate_blending_unit" to 3, "DynamicEECycleRate" to false, "HWScaler" to 3,
         )
         val kept = mapOf(
-            "upscale_multiplier" to "3.000000", "GSBackThreadMode" to "1", "HWDownloadMode" to "5",
-            "accurate_blending_unit" to "0", "iopThread" to "true", "DynamicEECycleRate" to "true", "HWScaler" to "2",
+            "upscale_multiplier" to "3.000000", "HWDownloadMode" to "5",
+            "accurate_blending_unit" to "0", "DynamicEECycleRate" to "true", "HWScaler" to "2",
         )
         // Two global settings: the stock one, and one that already has the kept value. The app writes into the game's
         // file only the keys that differ from global, so the second drops every key.

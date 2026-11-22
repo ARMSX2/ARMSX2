@@ -1205,18 +1205,15 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             viewModel.updateSettings { it.copy(display = it.display.copy(useAngleOpenGL = on)) }
         }
     }
-    // GS Multi-threading (GV7 front/back split). Restart-required like the renderer /
-    // driver above, so it lives in the same group — hit Apply & Restart below to apply.
-    // Off (0) = single-threaded; on (any other value, written as 1) = GS rendering on a
-    // second thread.
-    MenuSwitchRow(
-        str("renderer.gsBackThread.label"),
-        settings.display.gsBackThreadMode != 0,
-        description = str("renderer.gsBackThread.description"),
-        field = "gsBackThreadMode",
-    ) { on ->
-        viewModel.updateSettings { it.copy(display = it.display.copy(gsBackThreadMode = if (on) 1 else 0)) }
-    }
+    // GS Multi-threading (the GS front/back split): Auto, On or Off.
+    HorizontalOptions(
+        title = str("renderer.gsBackThread.label"),
+        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
+        selected = settings.display.gsSplitChoice,
+        onSelect = { value -> viewModel.updateSettings { it.copy(display = it.display.copy(gsSplitChoice = value)) } },
+        field = "gsSplitChoice",
+        description = str("renderer.gsSplit.description"),
+    )
     // Coalesce Render Passes is deliberately NOT here. It only helps Dirge of Cerberus, and the
     // game database already turns it on for Dirge, so it lives in All Settings > Renderer >
     // advanced and nowhere a player tuning performance would reach for it.
@@ -1638,12 +1635,22 @@ private fun PerformancePane(state: EmulationMenuUiState, viewModel: EmulationMen
         onSelect = { value -> viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(eeFpuRoundMode = value)) } },
         field = "eeFpuRoundMode",
     )
-    MenuSwitchRow(str("perf.hack.mtvu"), settings.cpu.mtvu, field = "mtvu") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(mtvu = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.iopThread"), settings.cpu.iopThread, field = "iopThread") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(iopThread = it)) }
-    }
+    HorizontalOptions(
+        title = str("perf.hack.vu1Thread"),
+        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
+        selected = settings.cpu.vu1ThreadChoice,
+        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = value)) } },
+        field = "vu1ThreadChoice",
+        description = str("perf.hack.vu1Thread.desc"),
+    )
+    HorizontalOptions(
+        title = str("perf.hack.iopThread"),
+        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
+        selected = settings.cpu.iopThreadChoice,
+        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(iopThreadChoice = value)) } },
+        field = "iopThreadChoice",
+        description = str("perf.hack.iopThreadChoice.desc"),
+    )
     MenuSwitchRow(str("perf.hack.vuAot"), settings.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") {
         viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(vuAot = it)) }
     }
@@ -2446,6 +2453,7 @@ private fun <T> HorizontalOptions(
     selected: T,
     onSelect: (T) -> Unit,
     field: String? = null,
+    description: String? = null,
 ) {
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         val labels = options.map { it.second }
@@ -2461,6 +2469,15 @@ private fun <T> HorizontalOptions(
     }
     SectionCard(title, field) {
         HorizontalOptionRow(options, selected, keyPrefix = title, onSelect = onSelect)
+        if (description != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+            )
+        }
     }
 }
 

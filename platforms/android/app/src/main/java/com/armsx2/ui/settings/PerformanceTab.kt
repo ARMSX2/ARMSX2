@@ -22,6 +22,10 @@ import kotlin.math.roundToInt
  *  [com.armsx2.config.CpuSettings.iopThreadLag]; the others are the earlier choices. */
 internal val IOP_THREAD_LAG_CHOICES = listOf(4096, 6144, 12288, 24576, 4915200)
 
+/** The labels of a thread choice's picker, indexed by its value (Settings.THREAD_AUTO, THREAD_ON, THREAD_OFF). */
+@Composable
+internal fun threadChoiceOptions(): List<String> = listOf(str("common.auto"), str("common.on"), str("common.off"))
+
 /**
  * Performance section of the in-game settings overlay.
  *
@@ -84,7 +88,6 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 cpu = s.cpu.copy(
                     eeCycleRate = 0,
                     eeCycleSkip = 0,
-                    mtvu = true,
                     vu1Instant = true,
                     vuFlagHack = true,
                     intcStat = true,
@@ -110,7 +113,6 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 cpu = s.cpu.copy(
                     eeCycleRate = 0,
                     eeCycleSkip = 2,
-                    mtvu = true,
                     vu1Instant = true,
                     vuFlagHack = true,
                     intcStat = true,
@@ -124,13 +126,12 @@ fun PerformanceTab(state: MutableState<Settings>) {
                     accurateBlendingUnit = 1,
                 ),
             )
-            // Low-End = every cheap GPU/CPU lever, MTVU gated on core count. Built
-            // from the shared Settings.lowEndPreset so it matches the setup wizard.
+            // Low-End = every cheap GPU/CPU lever. Built from the shared Settings.lowEndPreset.
+            // None of the presets touch the thread choices; the core's thread placement owns them.
             val lowEnd = Settings.lowEndPreset(
                 s.copy(
                     cpu = s.cpu.copy(
                         eeCycleRate = 0,
-                        mtvu = true,
                         vu1Instant = true,
                         vuFlagHack = true,
                         intcStat = true,
@@ -138,7 +139,6 @@ fun PerformanceTab(state: MutableState<Settings>) {
                         fastCDVD = true,
                     ),
                 ),
-                mtvu = com.armsx2.DeviceTier.mtvuDefault(),
             )
             // -1 = no preset matches (custom): no segment highlighted.
             val idx = when (s) { safe -> 0; fast -> 1; lowEnd -> 2; else -> -1 }
@@ -454,8 +454,20 @@ fun PerformanceTab(state: MutableState<Settings>) {
         SettingsDivider()
         CollapsibleSection(str("perf.advancedSpeedhacks.title")) {
             Spacer(Modifier.height(8.dp))
-            ToggleRow(str("perf.hack.mtvu"), s.cpu.mtvu, description = str("perf.hack.mtvu.desc"), field = "mtvu") { apply(s.copy(cpu = s.cpu.copy(mtvu = it))) }
-            ToggleRow(str("perf.hack.iopThread"), s.cpu.iopThread, description = str("perf.hack.iopThread.desc"), field = "iopThread") { apply(s.copy(cpu = s.cpu.copy(iopThread = it))) }
+            SegmentedRow(
+                label = str("perf.hack.vu1Thread"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.cpu.vu1ThreadChoice,
+                description = str("perf.hack.vu1Thread.desc"),
+                field = "vu1ThreadChoice",
+            ) { apply(s.copy(cpu = s.cpu.copy(vu1ThreadChoice = it))) }
+            SegmentedRow(
+                label = str("perf.hack.iopThread"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.cpu.iopThreadChoice,
+                description = str("perf.hack.iopThreadChoice.desc"),
+                field = "iopThreadChoice",
+            ) { apply(s.copy(cpu = s.cpu.copy(iopThreadChoice = it))) }
             // The lag bound is advanced: only the usual choices are offered, and a value the file holds
             // that is not one of them shows the nearest (the core clamps it to 4096..9830400, two frames, anyway).
             val lagChoices = IOP_THREAD_LAG_CHOICES

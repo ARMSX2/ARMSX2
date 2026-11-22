@@ -126,7 +126,7 @@ private fun entryName(entry: GameDbOverrides.Entry): String {
         "vu1ClampMode" -> "perf.vu1Clamping.label"
         "mvuFlag" -> "perf.hack.vuFlagHack"
         "instantVU1" -> "perf.hack.instantVu1"
-        "mtvu" -> "perf.hack.mtvu"
+        "mtvu" -> "perf.hack.vu1Thread"
         "iopThread" -> "perf.hack.iopThread"
         "eeCycleRate" -> "perf.eeCycleRate.label"
         "FpuMul" -> "gamedb.name.fpuMul"
@@ -235,6 +235,9 @@ private fun entryValue(entry: GameDbOverrides.Entry): String {
         "hwDownloadMode" -> pick("Accurate", "Force Full", "No Readbacks", "Unsync", "Disabled", "Async")
         "cpuSpriteRenderBW" -> if (v <= 0) off else "${v * 64}px"
         "gpuPaletteConversion" -> when (v) { 0 -> off; 1 -> on; else -> str("gamedb.value.paletteWithFullPreload") }
+        // iopThread: 1 only tells the thread placement to try the thread first when the game runs
+        // slow; it turns nothing on at boot. iopThread: 0 forces it off.
+        "iopThread" -> if (v != 0) str("gamedb.value.iopThreadHint") else off
         "cpuSpriteRenderLevel", "gpuTargetCLUT", "skipDrawStart", "skipDrawEnd" -> v.toString()
         // Everything left is an on/off fix; the game fixes are only ever listed switched on.
         else -> if (v != 0) on else off

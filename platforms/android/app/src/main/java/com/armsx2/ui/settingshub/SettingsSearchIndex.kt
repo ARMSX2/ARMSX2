@@ -56,7 +56,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("perf.fix.extraXgkick", true, SettingsCategory.Advanced, listOf("perf.gamedbFixes.title")),
     SettingsSearchEntry("perf.fix.goemonTlb", true, SettingsCategory.Advanced, listOf("perf.gamedbFixes.title")),
     SettingsSearchEntry("perf.fix.vuSync", true, SettingsCategory.Advanced, listOf("perf.gamedbFixes.title")),
-    SettingsSearchEntry("perf.hack.mtvu", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),
+    SettingsSearchEntry("perf.hack.vu1Thread", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),
     SettingsSearchEntry("perf.hack.iopThread", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),
     SettingsSearchEntry("perf.hack.iopThreadLag", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),
     SettingsSearchEntry("perf.hack.vuAot", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),

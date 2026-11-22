@@ -3,7 +3,6 @@ package com.armsx2.config
 import com.armsx2.runtime.MainActivityRuntime
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -11,8 +10,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The IOP thread is off by default, and a save made while the lag defaulted to 24576 is moved to the one-frame default
- * once.
+ * The IOP thread choice is Auto by default, and a save made while the lag defaulted to 24576 is moved to the one-frame
+ * default once.
  *
  * The migration is tested against the store the app reads (SharedPreferences: `config.global` and the per-game
  * `config.game.<serial>` blobs), not the `armsx2-settings.json` mirror in the data folder, which [ConfigStore] only
@@ -22,8 +21,8 @@ class IopThreadLagMigrationTest {
     private lateinit var prefs: FakeSharedPreferences
 
     /** What Settings.toJson wrote while the lag default was 24576. */
-    private fun oldSave(lag: Int = 24576, iopThread: Boolean = false): String =
-        Settings().toJson().put("iopThread", iopThread).put("iopThreadLag", lag).toString()
+    private fun oldSave(lag: Int = 24576, iopThreadChoice: Int = Settings.THREAD_AUTO): String =
+        Settings().toJson().put("iopThreadChoice", iopThreadChoice).put("iopThreadLag", lag).toString()
 
     @Before
     fun freshStore() {
@@ -34,15 +33,15 @@ class IopThreadLagMigrationTest {
     // ---- the defaults
 
     @Test
-    fun theThreadIsOffAndTheLagIsOneFrameByDefault() {
-        assertFalse(Settings().cpu.iopThread)
+    fun theThreadIsAutoAndTheLagIsOneFrameByDefault() {
+        assertEquals(Settings.THREAD_AUTO, Settings().cpu.iopThreadChoice)
         assertEquals(4_915_200, Settings().cpu.iopThreadLag)
     }
 
     @Test
     fun aSettingsFileThatNamesNeitherKeyGetsTheDefaults() {
         val loaded = Settings.fromJson(JSONObject())
-        assertFalse(loaded.cpu.iopThread)
+        assertEquals(Settings.THREAD_AUTO, loaded.cpu.iopThreadChoice)
         assertEquals(4_915_200, loaded.cpu.iopThreadLag)
     }
 
@@ -70,10 +69,10 @@ class IopThreadLagMigrationTest {
 
     @Test
     fun onlyTheLagIsTouchedAndTheThreadSettingStaysWhateverItWas() {
-        for (thread in listOf(false, true)) {
-            val old = Settings.fromJson(JSONObject(oldSave(iopThread = thread)))
+        for (thread in listOf(Settings.THREAD_AUTO, Settings.THREAD_ON, Settings.THREAD_OFF)) {
+            val old = Settings.fromJson(JSONObject(oldSave(iopThreadChoice = thread)))
             val moved = ConfigStore.withIopThreadLagMigrated(old)
-            assertEquals(thread, moved.cpu.iopThread)
+            assertEquals(thread, moved.cpu.iopThreadChoice)
             assertEquals(old.copy(cpu = old.cpu.copy(iopThreadLag = 4_915_200)), moved)
         }
     }
@@ -88,17 +87,17 @@ class IopThreadLagMigrationTest {
 
         val stored = JSONObject(prefs.getString("config.global", null)!!)
         assertEquals(4_915_200, stored.getInt("iopThreadLag"))
-        assertFalse("the thread setting is not moved", stored.getBoolean("iopThread"))
+        assertEquals("the thread setting is not moved", Settings.THREAD_AUTO, stored.getInt("iopThreadChoice"))
         assertEquals(4_915_200, ConfigStore.loadGlobal().cpu.iopThreadLag)
         assertTrue(prefs.getBoolean("config.migrated.iopThreadLag", false))
     }
 
     @Test
     fun aThreadTheUserTurnedOnIsLeftOn() {
-        prefs.edit().putString("config.global", oldSave(iopThread = true)).apply()
+        prefs.edit().putString("config.global", oldSave(iopThreadChoice = Settings.THREAD_ON)).apply()
         ConfigStore.migrateIopThreadLag()
         val loaded = ConfigStore.loadGlobal()
-        assertTrue(loaded.cpu.iopThread)
+        assertEquals(Settings.THREAD_ON, loaded.cpu.iopThreadChoice)
         assertEquals(4_915_200, loaded.cpu.iopThreadLag)
     }
 
@@ -130,24 +129,24 @@ class IopThreadLagMigrationTest {
             // Pinned at the old default lag for this game.
             .putString("config.game.SLUS-20001", """{"iopThreadLag":24576}""")
             // A game that turned the thread on for itself.
-            .putString("config.game.SLUS-20002", """{"iopThread":true}""")
+            .putString("config.game.SLUS-20002", """{"iopThreadChoice":1}""")
             // A game with a blob that says nothing about the thread.
-            .putString("config.game.SLUS-20003", """{"mtvu":false}""")
+            .putString("config.game.SLUS-20003", """{"vu1ThreadChoice":2}""")
             .apply()
 
         ConfigStore.migrateIopThreadLag()
 
         // The blobs are byte for byte what they were.
         assertEquals("""{"iopThreadLag":24576}""", prefs.getString("config.game.SLUS-20001", null))
-        assertEquals("""{"iopThread":true}""", prefs.getString("config.game.SLUS-20002", null))
-        assertEquals("""{"mtvu":false}""", prefs.getString("config.game.SLUS-20003", null))
+        assertEquals("""{"iopThreadChoice":1}""", prefs.getString("config.game.SLUS-20002", null))
+        assertEquals("""{"vu1ThreadChoice":2}""", prefs.getString("config.game.SLUS-20003", null))
 
         // What each game runs with: its own choice where it made one, the new global lag where it did not.
         assertEquals(24576, ConfigStore.resolveForGame("SLUS-20001").cpu.iopThreadLag)
         assertEquals(4_915_200, ConfigStore.resolveForGame("SLUS-20002").cpu.iopThreadLag)
-        assertTrue(ConfigStore.resolveForGame("SLUS-20002").cpu.iopThread)
+        assertEquals(Settings.THREAD_ON, ConfigStore.resolveForGame("SLUS-20002").cpu.iopThreadChoice)
         assertEquals(4_915_200, ConfigStore.resolveForGame("SLUS-20003").cpu.iopThreadLag)
-        assertFalse(ConfigStore.resolveForGame("SLUS-20003").cpu.iopThread)
+        assertEquals(Settings.THREAD_AUTO, ConfigStore.resolveForGame("SLUS-20003").cpu.iopThreadChoice)
         assertEquals(4_915_200, ConfigStore.resolveForGame(null).cpu.iopThreadLag)
     }
 

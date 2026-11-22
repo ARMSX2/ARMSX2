@@ -60,6 +60,12 @@ object ConfigStore {
     internal const val BACKUP_FILENAME = "armsx2-settings.json"
     private fun keyForGame(serial: String) = "config.game.$serial"
 
+    /** Per-game fields no setting reads any more. An old blob can still hold them; the next
+     *  save of that game drops them instead of keeping them as the game's own. The thread
+     *  on/off switches became the Auto/On/Off choices under new names, so an old on/off is not
+     *  carried over. */
+    private val RETIRED_GAME_FIELDS = setOf("mtvu", "iopThread", "gsBackThreadMode")
+
     fun loadGlobal(): Settings {
         val raw = MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)
         var parsed = if (raw != null) {
@@ -199,7 +205,6 @@ object ConfigStore {
      */
     fun seedFreshInstallDefaults(
         context: android.content.Context,
-        iopThreadDefaultOn: (mtvu: Boolean) -> Boolean = { com.armsx2.DeviceTier.iopThreadDefault(it) },
         hasVulkan11: () -> Boolean = { deviceHasVulkan11(context) },
     ) {
         if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) != null) return
@@ -208,7 +213,7 @@ object ConfigStore {
         // on too many setups. Everyone starts on PCSX2's two-frame queue and can opt in from the
         // Performance tab. Settings.vsyncQueueSize already defaults to 2, so this just materialises
         // the global save that the rest of the config layer keys "is this a fresh install?" off.
-        saveGlobal(freshInstallSettings(iopThreadDefaultOn, hasVulkan11()))
+        saveGlobal(freshInstallSettings(hasVulkan11()))
     }
 
     /** Whether the system Vulkan driver reports version 1.1 or newer, the version the Vulkan renderer asks for.
@@ -218,20 +223,12 @@ object ConfigStore {
     }.getOrDefault(true)
 
     /**
-     * The settings a new install starts with: [Settings] defaults, with the IOP thread on where the device's performance
-     * tier is two or three cores ([com.armsx2.DeviceTier.iopThreadDefault]). The rule is [iopThreadDefaultOn], given the
-     * MTVU setting the install starts with. The renderer is the default Vulkan, or Auto on a device without Vulkan 1.1
-     * ([hasVulkan11] false), where an explicit Vulkan pick could not start a game.
+     * The settings a new install starts with: [Settings] defaults, with the renderer the default Vulkan, or Auto on a
+     * device without Vulkan 1.1 ([hasVulkan11] false), where an explicit Vulkan pick could not start a game.
      */
-    internal fun freshInstallSettings(iopThreadDefaultOn: (mtvu: Boolean) -> Boolean): Settings =
-        freshInstallSettings(iopThreadDefaultOn, hasVulkan11 = true)
-
-    internal fun freshInstallSettings(iopThreadDefaultOn: (mtvu: Boolean) -> Boolean, hasVulkan11: Boolean): Settings {
+    internal fun freshInstallSettings(hasVulkan11: Boolean): Settings {
         val defaults = Settings()
-        return defaults.copy(
-            cpu = defaults.cpu.copy(iopThread = iopThreadDefaultOn(defaults.cpu.mtvu)),
-            output = if (hasVulkan11) defaults.output else defaults.output.copy(renderer = "auto"),
-        )
+        return if (hasVulkan11) defaults else defaults.copy(output = defaults.output.copy(renderer = "auto"))
     }
 
     // Migration 1 (config.migrated.lowLatencyDefault) flipped existing capable devices ON. It is
@@ -309,14 +306,13 @@ object ConfigStore {
 
     /**
      * [settings] with an iopThreadLag of exactly [IOP_THREAD_LAG_OLD_DEFAULT] moved to the current default, one frame.
-     * Any other lag stays, and so does everything else: the IOP thread setting is off by default and is not touched.
+     * Any other lag stays, and so does everything else.
      * Returns [settings] itself when nothing changes.
      *
      * The old default cannot be told from a choice. Settings.toJson wrote every field, so a global save holds
      * iopThreadLag=24576 whether the player picked it or never touched it, and the player who did pick it is moved
      * with the rest, once. That is the accepted cost (the same as [migrateAffinityPerfCores]): after this has run, a
-     * lag the player picks, 24576 included, stays. The lag matters because a game the game database turns the IOP
-     * thread on for runs with the global lag.
+     * lag the player picks, 24576 included, stays.
      */
     internal fun withIopThreadLagMigrated(settings: Settings): Settings {
         if (settings.cpu.iopThreadLag != IOP_THREAD_LAG_OLD_DEFAULT) return settings
@@ -340,38 +336,6 @@ object ConfigStore {
         if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
         val global = loadGlobal()
         val migrated = withIopThreadLagMigrated(global)
-        if (migrated !== global) saveGlobal(migrated)
-    }
-
-    private const val KEY_IOP_THREAD_NARROW_TIER_MIGRATED = "config.migrated.iopThreadNarrowTier"
-
-    /**
-     * [settings] with the IOP thread turned on, when [hostDefaultsOn] says the thread now starts on for this device (two or
-     * three fast cores and the core can run it). A device where it does not keeps [settings] as they are, saved off or on,
-     * and so does one where it is saved on. Returns [settings] itself when nothing changes.
-     *
-     * The old default cannot be told from a choice: Settings.toJson wrote every field, so a global save holds
-     * iopThread=false whether the player turned it off or never touched it. The player who did turn it off on such a
-     * device is moved with the rest, once (the accepted cost, as in [migrateIopThreadLag]); after
-     * config.migrated.iopThreadNarrowTier is set, turning it off again is a choice that stays.
-     */
-    internal fun withIopThreadNarrowTierMigrated(settings: Settings, hostDefaultsOn: Boolean): Settings =
-        if (hostDefaultsOn && !settings.cpu.iopThread) settings.copy(cpu = settings.cpu.copy(iopThread = true)) else settings
-
-    /**
-     * One-time: on a device whose performance tier is two or three cores, moves the stored global IOP thread setting from
-     * off to on (see [withIopThreadNarrowTierMigrated]). Its mark is its own, apart from the lag move's. Like that one it
-     * works on `config.global` in SharedPreferences and leaves the per-game blobs alone: an iopThread in one is that game's
-     * own choice. [hostDefaultOn] is the device's answer for the stored MTVU setting; the app asks the core
-     * ([com.armsx2.DeviceTier.iopThreadDefault]), a test passes its own.
-     */
-    fun migrateIopThreadNarrowTier(hostDefaultOn: (mtvu: Boolean) -> Boolean = { com.armsx2.DeviceTier.iopThreadDefault(it) }) {
-        if (MainActivityRuntime.prefs.getBoolean(KEY_IOP_THREAD_NARROW_TIER_MIGRATED, false)) return
-        MainActivityRuntime.prefs.edit().putBoolean(KEY_IOP_THREAD_NARROW_TIER_MIGRATED, true).apply()
-        // A genuinely empty install has no save to move; a fresh install is seeded by seedFreshInstallDefaults.
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
-        val global = loadGlobal()
-        val migrated = withIopThreadNarrowTierMigrated(global, hostDefaultOn(global.cpu.mtvu))
         if (migrated !== global) saveGlobal(migrated)
     }
 
@@ -491,7 +455,7 @@ object ConfigStore {
             if (updated.emuCore.pineEnabled != global.emuCore.pineEnabled || updated.emuCore.pineSlot != global.emuCore.pineSlot)
                 saveGlobal(global.copy(emuCore = global.emuCore.copy(pineEnabled = updated.emuCore.pineEnabled, pineSlot = updated.emuCore.pineSlot)))
             val full = updated.toJson()
-            val existing = loadOverrides(serial)
+            val existing = loadOverrides(serial)?.apply { RETIRED_GAME_FIELDS.forEach { remove(it) } }
             val changedNow = LinkedHashSet<String>()
             previous?.let { Settings.diff(it, updated).keys().forEach { k -> changedNow.add(k) } }
             val overrides = if (previous != null) {

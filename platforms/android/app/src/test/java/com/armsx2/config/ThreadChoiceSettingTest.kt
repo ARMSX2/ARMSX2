@@ -1,0 +1,151 @@
+package com.armsx2.config
+
+import com.armsx2.navigation.SettingsCategory
+import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.settingshub.resetCategory
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The VU1 thread, the IOP thread and the GS split are Auto / On / Off choices (0 / 1 / 2), Auto by default. The core
+ * reads them from VU1ThreadChoice, IOPThreadChoice and GSSplitChoice. The on/off switches they replace are not carried
+ * over: an old save loads as Auto for all three.
+ */
+class ThreadChoiceSettingTest {
+    private lateinit var prefs: FakeSharedPreferences
+
+    private val auto = Settings.THREAD_AUTO
+    private val on = Settings.THREAD_ON
+    private val off = Settings.THREAD_OFF
+
+    private fun choices(vu1: Int, iop: Int, split: Int): Settings = Settings().let {
+        it.copy(
+            cpu = it.cpu.copy(vu1ThreadChoice = vu1, iopThreadChoice = iop),
+            display = it.display.copy(gsSplitChoice = split),
+        )
+    }
+
+    private fun Settings.threadChoices() = Triple(cpu.vu1ThreadChoice, cpu.iopThreadChoice, display.gsSplitChoice)
+
+    private val vu1Key = "EmuCore/Speedhacks/VU1ThreadChoice"
+    private val iopKey = "EmuCore/Speedhacks/IOPThreadChoice"
+    private val splitKey = "EmuCore/GS/GSSplitChoice"
+
+    @Before
+    fun freshStore() {
+        prefs = FakeSharedPreferences()
+        MainActivityRuntime.prefs = prefs
+    }
+
+    @Test
+    fun allThreeAreAutoByDefault() {
+        assertEquals(Triple(auto, auto, auto), Settings().threadChoices())
+        assertEquals(Triple(auto, auto, auto), Settings.fromJson(JSONObject()).threadChoices())
+        assertEquals(Triple(auto, auto, auto), ConfigStore.freshInstallSettings(hasVulkan11 = true).threadChoices())
+    }
+
+    @Test
+    fun anOldSaveWithTheOnOffSwitchesLoadsAsAuto() {
+        val old = Settings().toJson()
+            .put("mtvu", false)
+            .put("iopThread", true)
+            .put("gsBackThreadMode", 1)
+        assertEquals(Triple(auto, auto, auto), Settings.fromJson(old).threadChoices())
+
+        // The same for a game's own blob over a global that is still Auto.
+        val blob = JSONObject().put("mtvu", false).put("iopThread", true).put("gsBackThreadMode", 1)
+        assertEquals(Triple(auto, auto, auto), Settings.merge(Settings(), blob).threadChoices())
+    }
+
+    @Test
+    fun theSettingsFileKeepsEachChoice() {
+        val s = choices(off, on, on)
+        assertEquals(Triple(off, on, on), Settings.fromJson(JSONObject(s.toJson().toString())).threadChoices())
+        assertFalse(s.toJson().has("mtvu"))
+        assertFalse(s.toJson().has("iopThread"))
+        assertFalse(s.toJson().has("gsBackThreadMode"))
+    }
+
+    @Test
+    fun theCoreGetsTheNewKeysAsNumbersAndNoneOfTheOldOnes() {
+        val keys = choices(off, on, auto).emittedKeys()
+        assertEquals("2", keys[vu1Key])
+        assertEquals("1", keys[iopKey])
+        assertEquals("0", keys[splitKey])
+        assertFalse(keys.containsKey("EmuCore/Speedhacks/vuThread"))
+        assertFalse(keys.containsKey("EmuCore/Speedhacks/iopThread"))
+        assertFalse(keys.containsKey("EmuCore/GS/GSBackThreadMode"))
+    }
+
+    @Test
+    fun theChoicesAreReadBackFromTheNewKeysOnly() {
+        val ini = mapOf(vu1Key to "2", iopKey to "1", splitKey to "1")
+        assertEquals(Triple(off, on, on), Settings().readFromIni(ini).threadChoices())
+        val old = mapOf(
+            "EmuCore/Speedhacks/vuThread" to "false",
+            "EmuCore/Speedhacks/iopThread" to "true",
+            "EmuCore/GS/GSBackThreadMode" to "1",
+        )
+        assertEquals(Triple(auto, auto, auto), Settings().readFromIni(old).threadChoices())
+    }
+
+    @Test
+    fun aGameCanBeAutoUnderAGlobalOn() {
+        val global = choices(on, on, on)
+        val game = choices(auto, on, off)
+
+        val overrides = Settings.diff(global, game)
+        assertEquals(auto, overrides.getInt("vu1ThreadChoice"))
+        assertEquals(off, overrides.getInt("gsSplitChoice"))
+        assertFalse("the same as global, so not stored", overrides.has("iopThreadChoice"))
+        assertEquals(Triple(auto, on, off), Settings.merge(global, overrides).threadChoices())
+
+        // The game's file carries every key that differs from global's, so the per-game Auto reaches the core as an
+        // explicit 0 instead of being left to inherit global's On.
+        val baseline = global.emittedKeys()
+        val effective = Settings.merge(global, overrides).emittedKeys()
+        assertEquals("1", baseline[vu1Key])
+        assertEquals("0", effective[vu1Key])
+        assertEquals("2", effective[splitKey])
+        assertEquals(baseline[iopKey], effective[iopKey])
+    }
+
+    @Test
+    fun aGameSaveDropsTheOldSwitchesFromItsBlob() {
+        prefs.edit()
+            .putString("config.global", Settings().toJson().toString())
+            .putString("config.game.SLUS-20001", """{"mtvu":false,"iopThread":true,"gsBackThreadMode":1,"audioVolume":56}""")
+            .apply()
+
+        val resolved = ConfigStore.resolveForGame("SLUS-20001")
+        assertEquals(Triple(auto, auto, auto), resolved.threadChoices())
+        ConfigStore.save(SettingsScope.Game, "SLUS-20001", resolved)
+
+        val stored = JSONObject(prefs.getString("config.game.SLUS-20001", null)!!)
+        assertFalse(stored.has("mtvu"))
+        assertFalse(stored.has("iopThread"))
+        assertFalse(stored.has("gsBackThreadMode"))
+        assertEquals(56, stored.getInt("audioVolume"))
+    }
+
+    @Test
+    fun resetGivesAuto() {
+        val forced = choices(off, on, on)
+        val perf = forced.resetCategory(SettingsCategory.Performance)
+        assertEquals(auto, perf.cpu.vu1ThreadChoice)
+        assertEquals(auto, perf.cpu.iopThreadChoice)
+        assertEquals("the Performance tab does not own the GS split", on, perf.display.gsSplitChoice)
+        assertEquals(auto, forced.resetCategory(SettingsCategory.Graphics).display.gsSplitChoice)
+    }
+
+    @Test
+    fun aValueOutsideTheThreeIsSentAsTheNearestChoice() {
+        val keys = choices(7, -1, 3).emittedKeys()
+        assertEquals("2", keys[vu1Key])
+        assertEquals("0", keys[iopKey])
+        assertEquals("2", keys[splitKey])
+    }
+}

@@ -13,7 +13,7 @@ import org.junit.Test
  * entry applies when the core is skipping it.
  */
 class GameDbEntryStateTest {
-    private val key = "EmuCore/Speedhacks/vuThread"
+    private val key = "EmuCore/Speedhacks/vu1Instant"
 
     private fun entry(vararg keys: String, core: Boolean = true, userHack: Boolean = false) =
         GameDbOverrides.Entry(name = "e", value = 1, core = core, userHack = userHack, keys = keys.toList())
@@ -80,7 +80,7 @@ class GameDbEntryStateTest {
     @Test
     fun probeFindsTheKeyAFieldDrives() {
         val s = Settings()
-        val moved = GameDbOverrides.contendedKeysMovedBy("mtvu", s.toJson(), null, s.emittedKeys(), setOf(key))
+        val moved = GameDbOverrides.contendedKeysMovedBy("vu1Instant", s.toJson(), null, s.emittedKeys(), setOf(key))
         assertEquals(setOf(key), moved)
     }
 
@@ -109,7 +109,7 @@ class GameDbEntryStateTest {
         val json = s.toJson()
         val before = json.toString()
         GameDbOverrides.keysMovedByAny("vuClampMode", json, null, s.emittedKeys(), setOf(key))
-        GameDbOverrides.contendedKeysMovedBy("mtvu", json, null, s.emittedKeys(), setOf(key))
+        GameDbOverrides.contendedKeysMovedBy("vu1Instant", json, null, s.emittedKeys(), setOf(key))
         assertEquals(before, json.toString())
     }
 
@@ -130,7 +130,21 @@ class GameDbEntryStateTest {
 
     @Test
     fun aFlagEntryShowsOnOrOff() {
-        assertEquals(mapOf<String, Any>("mtvu" to false), shown(named("mtvu", 0)))
+        assertEquals(mapOf<String, Any>("vu1Instant" to false), shown(named("instantVU1", 0)))
+    }
+
+    @Test
+    fun theThreadEntriesLeaveTheRowOnThePlayersChoice() {
+        // The thread placement weighs mtvu and iopThread against the player's Auto/On/Off.
+        assertTrue(shown(named("mtvu", 0), named("iopThread", 1)).isEmpty())
+    }
+
+    @Test
+    fun probeFindsTheKeyOfAThreadChoice() {
+        val vu1 = "EmuCore/Speedhacks/VU1ThreadChoice"
+        val s = Settings()
+        val moved = GameDbOverrides.contendedKeysMovedBy("vu1ThreadChoice", s.toJson(), null, s.emittedKeys(), setOf(vu1))
+        assertEquals(setOf(vu1), moved)
     }
 
     @Test
@@ -180,7 +194,7 @@ class GameDbEntryStateTest {
     fun probeIgnoresKeysItWasNotAskedAbout() {
         val s = Settings()
         val moved = GameDbOverrides.contendedKeysMovedBy(
-            "mtvu", s.toJson(), null, s.emittedKeys(), setOf("EmuCore/GS/UserHacks_AutoFlushLevel"),
+            "vu1Instant", s.toJson(), null, s.emittedKeys(), setOf("EmuCore/GS/UserHacks_AutoFlushLevel"),
         )
         assertTrue(moved.isEmpty())
     }

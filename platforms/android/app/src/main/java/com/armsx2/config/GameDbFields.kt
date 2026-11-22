@@ -20,8 +20,9 @@ internal sealed class DbSets {
  * Left out, so the row keeps showing the player's value: entries with no setting in this app, the
  * blending cap that applies only where reading the frame being drawn is slow (device dependent),
  * entries whose values are not in their setting's units (trilinear filtering, CPU sprite size),
- * and entries the core applies only while the player's own value is still the default
- * (deinterlacing, hardware download mode).
+ * entries the core applies only while the player's own value is still the default
+ * (deinterlacing, hardware download mode), and the thread entries (mtvu, iopThread), which the
+ * core's thread placement weighs against the player's Auto/On/Off choice.
  */
 internal object GameDbFields {
     private fun exact(vararg pairs: Pair<String, String>): Map<String, DbSets> =
@@ -38,8 +39,6 @@ internal object GameDbFields {
         // Speed hacks.
         "mvuFlag" to "vuFlagHack",
         "instantVU1" to "vu1Instant",
-        "mtvu" to "mtvu",
-        "iopThread" to "iopThread",
         "eeCycleRate" to "eeCycleRate",
         // Game fixes.
         "GoemonTlb" to "gamefixGoemonTlb",
