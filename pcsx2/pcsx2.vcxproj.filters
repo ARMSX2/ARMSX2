@@ -1457,6 +1457,9 @@
     <ClCompile Include="PerformanceMetrics.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\HostView.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Input\InputSource.cpp">
       <Filter>Misc\Input</Filter>
     </ClCompile>
@@ -2436,6 +2439,9 @@
       <Filter>System\Ps2\GS\Renderers\Direct3D11</Filter>
     </ClInclude>
     <ClInclude Include="PerformanceMetrics.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\HostView.h">
       <Filter>System\Include</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\Vulkan\GSRunEmitterVK.h">
