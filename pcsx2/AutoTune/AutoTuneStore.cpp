@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "AutoTune/AutoTuneStore.h"
+#include "Placement/PlacementStore.h"
 
 #include "Host.h"
 
@@ -135,14 +136,26 @@ namespace
 		return a.lever == b.lever && std::fabs(a.value - b.value) < 1e-6;
 	}
 
-	// Rewrites the whole section from the two lists, or drops it when both are empty.
+	// Rewrites the Change and Rejected lines from the two lists. The other lines of the section (the version, the thread
+	// placement record) stay; the section goes when nothing else is left in it.
 	void WriteRecord(SettingsInterface& si, const std::vector<AutoTune::Change>& changes,
 		const std::vector<AutoTuneRejection>& rejected)
 	{
-		si.RemoveSection(AutoTune::kStoreSection);
-		if (changes.empty() && rejected.empty())
+		bool others = false;
+		for (const auto& [key, text] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (StartsWith(key, kChangePrefix) || StartsWith(key, kRejectedPrefix))
+				si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+			else if (key != AutoTune::kStoreVersionKey)
+				others = true;
+		}
+		if (changes.empty() && rejected.empty() && !others)
+		{
+			si.RemoveSection(AutoTune::kStoreSection);
 			return;
+		}
 
+		AutoTune::WriteStoreVersion(si);
 		for (size_t i = 0; i < changes.size(); i++)
 			si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}", kChangePrefix, i).c_str(), EncodeChange(changes[i]).c_str());
 		for (size_t i = 0; i < rejected.size(); i++)
@@ -238,6 +251,24 @@ namespace
 		}
 	}
 } // namespace
+
+int AutoTune::ReadStoreVersion(const SettingsInterface& si)
+{
+	const std::vector<std::pair<std::string, std::string>> lines = si.GetKeyValueList(kStoreSection);
+	if (lines.empty())
+		return 0;
+	for (const auto& [key, text] : lines)
+	{
+		if (key == kStoreVersionKey)
+			return std::max(1, std::atoi(text.c_str()));
+	}
+	return 1;
+}
+
+void AutoTune::WriteStoreVersion(SettingsInterface& si)
+{
+	si.SetIntValue(kStoreSection, kStoreVersionKey, kStoreVersion);
+}
 
 AutoTune::LeverKey AutoTune::KeyForLever(AutoTuneLever lever)
 {
@@ -452,6 +483,9 @@ std::vector<std::string> AutoTune::Describe(const SettingsInterface& si)
 		lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "{0}: {1} -> {2} ({3:+.0f}% speed)"), title, from,
 			DisplayValue(c.lever, c.value), c.gain * 100.0));
 	}
+
+	for (std::string& line : Placement::DescribeStoredPlans(si))
+		lines.push_back(std::move(line));
 
 	for (const AutoTuneRejection& r : ReadRejected(si))
 	{

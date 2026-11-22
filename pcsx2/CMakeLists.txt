@@ -129,6 +129,7 @@ set(pcsx2Sources
 	PerGameOverrides.cpp
 	Placement/Placement.cpp
 	Placement/PlacementApplier.cpp
+	Placement/PlacementStore.cpp
 	Placement/PlacementController.cpp
 	Placement/PlacementDemand.cpp
 	Placement/PlacementScore.cpp
@@ -249,6 +250,7 @@ set(pcsx2Headers
 	PerGameOverrides.h
 	Placement/Placement.h
 	Placement/PlacementApplier.h
+	Placement/PlacementStore.h
 	Placement/PlacementController.h
 	Placement/PlacementDemand.h
 	Placement/PlacementScore.h

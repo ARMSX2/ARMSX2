@@ -32,6 +32,15 @@ namespace AutoTune
 {
 	inline constexpr const char* kStoreSection = "AutoTune";
 
+	/// The record's schema. A section with no `Version` key is version 1: Change and Rejected lines only, read as they
+	/// always were. Version 2 adds the thread placement lines (Placement/PlacementStore.h). Every write of the record
+	/// sets it; a reader ignores keys it does not know, so a version 1 build reading a version 2 file still reads its
+	/// own lines (and drops the placement lines the next time it rewrites the section).
+	inline constexpr int kStoreVersion = 2;
+	inline constexpr const char* kStoreVersionKey = "Version";
+	/// The version the record says it is: 1 without a Version key, 0 when there is no record at all.
+	int ReadStoreVersion(const SettingsInterface& si);
+	void WriteStoreVersion(SettingsInterface& si);
 
 	struct LeverKey
 	{

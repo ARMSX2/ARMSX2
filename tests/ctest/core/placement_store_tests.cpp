@@ -1,0 +1,133 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The placement record in a game's settings (pcsx2/Placement/PlacementStore.h): a plan by class, per processor
+// layout, next to auto-tune's lines, cleared by auto-tune's reset.
+
+#include <gtest/gtest.h>
+
+#include "AutoTune/AutoTuneStore.h"
+#include "Placement/HostView.h"
+#include "Placement/Placement.h"
+#include "Placement/PlacementStore.h"
+
+#include "common/MemorySettingsInterface.h"
+
+#include <optional>
+#include <vector>
+
+using namespace Placement;
+
+namespace
+{
+	constexpr size_t Idx(Thread t) { return static_cast<size_t>(t); }
+
+	// SD865: 4 A55 (cpu0-3), 3 A77 (cpu4-6), the A77 prime (cpu7). Two classes: 0xF0, then 0x0F.
+	const std::vector<u32> kSd865 = {284, 284, 284, 284, 871, 871, 871, 1024};
+	// Retroid Duo: 3 A520, 4 A720, the prime. The foreground cpuset is cpu3-7.
+	const std::vector<u32> kDuo = {429, 429, 429, 854, 854, 854, 854, 1024};
+
+	HostView View(const std::vector<u32>& capacity, std::optional<u64> bound = std::nullopt)
+	{
+		return MakeHostView(bound, capacity, static_cast<u32>(capacity.size()));
+	}
+
+	Limits Fixed(bool iop, bool split, bool vu1)
+	{
+		const auto c = [](bool on) { return on ? Choice::On : Choice::Off; };
+		return {c(iop), c(split), c(vu1)};
+	}
+
+	// The standing layout with the GS front thread on the little cores.
+	Plan GsOnLittleCores(const HostView& host, const Limits& limits)
+	{
+		Plan plan = StandingLayout(host, limits);
+		plan.masks[Idx(Thread::GSFront)] = 0x0F;
+		return plan;
+	}
+} // namespace
+
+TEST(PlacementStore, APlanSurvivesTheRecordByClassNotByProcessor)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const Plan plan = GsOnLittleCores(host, Fixed(false, false, true));
+	const std::string text = EncodePlan(plan, classes);
+	EXPECT_EQ(text.find("0xf"), std::string::npos) << "masks are class bitsets: " << text;
+	const std::optional<Plan> back = DecodePlan(text, classes);
+	ASSERT_TRUE(back.has_value());
+	EXPECT_EQ(*back, plan);
+
+	EXPECT_FALSE(DecodePlan("iop=1 split=0", classes).has_value()) << "a line missing fields is refused";
+	EXPECT_FALSE(DecodePlan(text + " gs=4", classes).has_value()) << "a class the layout does not have is refused";
+}
+
+TEST(PlacementStore, TheStoredPlanIsThePlanAtTheSecondBoot)
+{
+	// First boot keeps a plan; the second reads it back for the same game and layout, and it is valid there.
+	MemorySettingsInterface game;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	Plan kept = StandingLayout(host, Fixed(true, false, true));
+	kept.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	WriteKeptPlan(game, sig, classes, kept);
+	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
+	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
+
+	const StoredRecord record = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(record.kept.has_value());
+	EXPECT_EQ(*record.kept, kept);
+	EXPECT_TRUE(IsValid(*record.kept, host, Fixed(true, false, true)));
+	EXPECT_EQ(record.rejected.size(), 1u) << "a loss is written once";
+	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
+}
+
+TEST(PlacementStore, AnotherProcessorLayoutDoesNotReuseTheRecord)
+{
+	// The Duo with all eight processors, then in the foreground cpuset of five.
+	const HostView all = View(kDuo);
+	const HostView five = View(kDuo, 0xF8);
+	ASSERT_NE(LayoutSignature(all), LayoutSignature(five));
+	EXPECT_EQ(LayoutSignature(five), "1024x1_854x4");
+
+	MemorySettingsInterface game;
+	WriteKeptPlan(game, LayoutSignature(all), DeriveClasses(all), StandingLayout(all, Fixed(false, false, true)));
+	EXPECT_FALSE(ReadStoredRecord(game, LayoutSignature(five), DeriveClasses(five)).kept.has_value());
+	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(all), DeriveClasses(all)).kept.has_value());
+}
+
+TEST(PlacementStore, AutoTunesOwnLinesLeaveThePlacementRecordAlone)
+{
+	MemorySettingsInterface game;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
+
+	AutoTune::Commit(game, AutoTuneLever::Resolution, 2.0, 0.1);
+	AutoTune::RecordRejected(game, {AutoTuneLever::Blending, 0.0});
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).kept.has_value());
+
+	// Reset auto-tune for this game clears it with the rest.
+	const AutoTune::ResetResult r = AutoTune::Reset(game);
+	EXPECT_TRUE(r.had_record);
+	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).kept.has_value());
+	EXPECT_TRUE(game.GetKeyValueList(AutoTune::kStoreSection).empty());
+
+	// A record with only placement lines is a record too.
+	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+}
+
+TEST(PlacementStore, ARecordWithoutAVersionIsVersionOne)
+{
+	MemorySettingsInterface game;
+	EXPECT_EQ(AutoTune::ReadStoreVersion(game), 0) << "no record at all";
+	AutoTune::RecordRejected(game, {AutoTuneLever::Blending, 0.0});
+	game.DeleteValue(AutoTune::kStoreSection, AutoTune::kStoreVersionKey);
+	EXPECT_EQ(AutoTune::ReadStoreVersion(game), 1) << "what an earlier build wrote";
+	AutoTune::Commit(game, AutoTuneLever::Resolution, 2.0, 0.1);
+	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion) << "any write sets it";
+	EXPECT_EQ(AutoTune::ReadRejected(game).size(), 1u) << "and reads the old lines as they were";
+}

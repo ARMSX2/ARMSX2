@@ -1,0 +1,243 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "Placement/PlacementStore.h"
+#include "AutoTune/AutoTuneStore.h"
+#include "Host.h"
+
+#include "common/SettingsInterface.h"
+
+#include "fmt/format.h"
+
+#include <algorithm>
+#include <charconv>
+#include <functional>
+#include <sstream>
+
+namespace Placement
+{
+	namespace
+	{
+		constexpr const char* kKeptPrefix = "Placement.";
+		constexpr const char* kRejectedPrefix = "PlacementRejected.";
+		constexpr std::array<const char*, kThreadCount> kMaskNames = {"ee", "gs", "gsback", "vu1m", "iopm"};
+
+		u32 ClassBits(u64 mask, const std::vector<ProcessorClass>& classes)
+		{
+			u32 bits = 0;
+			for (size_t c = 0; c < classes.size() && c < 32; c++)
+			{
+				if (mask & classes[c].mask)
+					bits |= 1u << c;
+			}
+			return bits;
+		}
+
+		std::optional<u64> MaskOfBits(u32 bits, const std::vector<ProcessorClass>& classes)
+		{
+			u64 mask = 0;
+			for (size_t c = 0; c < 32; c++)
+			{
+				if (!(bits & (1u << c)))
+					continue;
+				if (c >= classes.size())
+					return std::nullopt;
+				mask |= classes[c].mask;
+			}
+			return mask;
+		}
+
+		std::optional<u32> ParseHex(std::string_view text)
+		{
+			u32 v = 0;
+			const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), v, 16);
+			if (ec != std::errc() || ptr != text.data() + text.size() || text.empty())
+				return std::nullopt;
+			return v;
+		}
+
+		bool StartsWith(const std::string& s, const char* prefix)
+		{
+			return s.rfind(prefix, 0) == 0;
+		}
+
+		// Rewrites the layout's rejected lines from a list.
+		void WriteRejected(SettingsInterface& si, const std::string& signature, const std::vector<std::string>& lines)
+		{
+			const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
+			for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+			{
+				if (StartsWith(key, prefix.c_str()))
+					si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+			}
+			for (size_t i = 0; i < lines.size(); i++)
+				si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}", prefix, i).c_str(), lines[i].c_str());
+		}
+	} // namespace
+
+	std::string LayoutSignature(const HostView& host)
+	{
+		std::vector<u32> caps;
+		for (const Processor& p : host.processors)
+			caps.push_back(p.capacity);
+		std::sort(caps.begin(), caps.end(), std::greater<u32>());
+		std::string out;
+		for (size_t i = 0; i < caps.size();)
+		{
+			size_t j = i;
+			while (j < caps.size() && caps[j] == caps[i])
+				j++;
+			out += fmt::format("{}{}x{}", out.empty() ? "" : "_", caps[i], j - i);
+			i = j;
+		}
+		return out.empty() ? std::string("none") : out;
+	}
+
+	std::string EncodePlan(const Plan& plan, const std::vector<ProcessorClass>& classes)
+	{
+		std::string waits;
+		for (Wait w : plan.waits)
+			waits += (w == Wait::Spin) ? 's' : 'S';
+		std::string text = fmt::format("iop={} split={} vu1={}", plan.iop_thread ? 1 : 0, plan.gs_split ? 1 : 0, plan.vu1_thread ? 1 : 0);
+		for (size_t i = 0; i < kThreadCount; i++)
+			text += fmt::format(" {}={:x}", kMaskNames[i], ClassBits(plan.masks[i], classes));
+		text += fmt::format(" helpers={:x} waits={}", ClassBits(plan.helper_mask, classes), waits);
+		return text;
+	}
+
+	std::optional<Plan> DecodePlan(const std::string& text, const std::vector<ProcessorClass>& classes)
+	{
+		Plan plan;
+		u32 seen = 0; // one bit per field
+		std::istringstream in(text);
+		std::string field;
+		while (in >> field)
+		{
+			const size_t eq = field.find('=');
+			if (eq == std::string::npos)
+				return std::nullopt;
+			const std::string name = field.substr(0, eq);
+			const std::string value = field.substr(eq + 1);
+			const auto flag = [&](bool* out, u32 bit) {
+				if (value != "0" && value != "1")
+					return false;
+				*out = value == "1";
+				seen |= bit;
+				return true;
+			};
+			bool ok = true;
+			if (name == "iop")
+				ok = flag(&plan.iop_thread, 1u << 0);
+			else if (name == "split")
+				ok = flag(&plan.gs_split, 1u << 1);
+			else if (name == "vu1")
+				ok = flag(&plan.vu1_thread, 1u << 2);
+			else if (name == "waits")
+			{
+				if (value.size() != kWaitGroupCount)
+					return std::nullopt;
+				for (size_t g = 0; g < kWaitGroupCount; g++)
+				{
+					if (value[g] != 's' && value[g] != 'S')
+						return std::nullopt;
+					plan.waits[g] = value[g] == 'S' ? Wait::Sleep : Wait::Spin;
+				}
+				seen |= 1u << 3;
+			}
+			else
+			{
+				const std::optional<u32> bits = ParseHex(value);
+				if (!bits)
+					return std::nullopt;
+				const std::optional<u64> mask = MaskOfBits(*bits, classes);
+				if (!mask)
+					return std::nullopt;
+				if (name == "helpers")
+				{
+					plan.helper_mask = *mask;
+					seen |= 1u << 4;
+				}
+				else
+				{
+					const auto it = std::find_if(kMaskNames.begin(), kMaskNames.end(), [&](const char* n) { return name == n; });
+					if (it == kMaskNames.end())
+						return std::nullopt;
+					const size_t i = static_cast<size_t>(it - kMaskNames.begin());
+					plan.masks[i] = *mask;
+					seen |= 1u << (5 + i);
+				}
+			}
+			if (!ok)
+				return std::nullopt;
+		}
+		if (seen != (1u << (5 + kThreadCount)) - 1)
+			return std::nullopt;
+		return plan;
+	}
+
+	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes)
+	{
+		StoredRecord record;
+		const std::string kept_key = std::string(kKeptPrefix) + signature;
+		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (key == kept_key)
+				record.kept = DecodePlan(value, classes);
+			else if (StartsWith(key, rejected_prefix.c_str()))
+			{
+				if (std::optional<Plan> p = DecodePlan(value, classes))
+					record.rejected.push_back(*p);
+			}
+		}
+		return record;
+	}
+
+	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
+	{
+		AutoTune::WriteStoreVersion(si);
+		si.SetStringValue(AutoTune::kStoreSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
+	}
+
+	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
+	{
+		const std::string text = EncodePlan(plan, classes);
+		const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
+		std::vector<std::pair<size_t, std::string>> found;
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (!StartsWith(key, prefix.c_str()))
+				continue;
+			if (value == text)
+				return;
+			size_t index = 0;
+			const std::string_view tail = std::string_view(key).substr(prefix.size());
+			std::from_chars(tail.data(), tail.data() + tail.size(), index);
+			found.emplace_back(index, value);
+		}
+		std::sort(found.begin(), found.end());
+		std::vector<std::string> lines;
+		for (auto& f : found)
+			lines.push_back(std::move(f.second));
+		lines.push_back(text);
+		AutoTune::WriteStoreVersion(si);
+		WriteRejected(si, signature, lines);
+	}
+
+	std::vector<std::string> DescribeStoredPlans(const SettingsInterface& si)
+	{
+		std::vector<std::string> lines;
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (!StartsWith(key, kKeptPrefix))
+				continue;
+			const bool iop = value.find("iop=1") != std::string::npos;
+			const bool split = value.find("split=1") != std::string::npos;
+			const bool vu1 = value.find("vu1=1") != std::string::npos;
+			const auto word = [](bool on) { return on ? std::string(TRANSLATE_SV("AutoTune", "on")) : std::string(TRANSLATE_SV("AutoTune", "off")); };
+			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: IOP thread {1}, GS split {2}, VU1 thread {3}"),
+				key.substr(std::char_traits<char>::length(kKeptPrefix)), word(iop), word(split), word(vu1)));
+		}
+		return lines;
+	}
+} // namespace Placement
