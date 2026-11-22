@@ -185,10 +185,13 @@ namespace Placement
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
 			if (key == kept_key)
-				record.kept = DecodePlan(value, classes);
+			{
+				if (const std::optional<Plan> p = DecodePlan(value, classes))
+					record.kept = StandingMasks(*p, classes);
+			}
 			else if (losses && StartsWith(key, rejected_prefix.c_str()))
 			{
-				if (std::optional<Plan> p = DecodePlan(value, classes))
+				if (const std::optional<Plan> p = DecodePlan(value, classes); p && *p == StandingMasks(*p, classes))
 					record.rejected.push_back(*p);
 			}
 		}

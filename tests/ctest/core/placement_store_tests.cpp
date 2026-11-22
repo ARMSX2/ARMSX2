@@ -45,6 +45,14 @@ namespace
 		plan.masks[Idx(Thread::GSFront)] = 0x0F;
 		return plan;
 	}
+
+	// The standing layout with the GS thread's wait asleep: a loss of a free trial.
+	Plan GsSleeping(const HostView& host, const Limits& limits)
+	{
+		Plan plan = StandingLayout(host, limits);
+		plan.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+		return plan;
+	}
 } // namespace
 
 TEST(PlacementStore, APlanSurvivesTheRecordByClassNotByProcessor)
@@ -72,8 +80,8 @@ TEST(PlacementStore, TheStoredPlanIsThePlanAtTheSecondBoot)
 	Plan kept = StandingLayout(host, Fixed(true, false, true));
 	kept.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
 	WriteKeptPlan(game, sig, classes, kept);
-	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
-	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
+	AddRejectedPlan(game, sig, classes, GsSleeping(host, Fixed(false, false, true)));
+	AddRejectedPlan(game, sig, classes, GsSleeping(host, Fixed(false, false, true)));
 
 	const StoredRecord record = ReadStoredRecord(game, sig, classes);
 	ASSERT_TRUE(record.kept.has_value());
@@ -157,11 +165,11 @@ TEST(PlacementStore, LossesStoredByAVersionTwoRecordAreDropped)
 	EXPECT_TRUE(record.rejected.empty()) << "a version 2 loss is not read";
 
 	// A placement write upgrades the record without the old losses.
-	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
+	AddRejectedPlan(game, sig, classes, GsSleeping(host, Fixed(false, false, true)));
 	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
 	record = ReadStoredRecord(game, sig, classes);
 	ASSERT_EQ(record.rejected.size(), 1u);
-	EXPECT_EQ(record.rejected[0], GsOnLittleCores(host, Fixed(false, false, true)));
+	EXPECT_EQ(record.rejected[0], GsSleeping(host, Fixed(false, false, true)));
 
 	// So does one of auto-tune's own writes.
 	MemorySettingsInterface other = v2_record();
@@ -169,6 +177,36 @@ TEST(PlacementStore, LossesStoredByAVersionTwoRecordAreDropped)
 	EXPECT_EQ(AutoTune::ReadStoreVersion(other), AutoTune::kStoreVersion);
 	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).rejected.empty());
 	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).kept.has_value());
+}
+
+TEST(PlacementStore, AKeptPlanTakesTheStandingMasksAndALossOfAMaskTrialIsNotRead)
+{
+	// A record written while the controller still tried masks: a kept plan with the GS on the little cores, a loss of the
+	// same kind, and a structural loss. The kept plan comes back with the standing masks of its structure; the mask loss
+	// is dropped, since it would refuse its whole structure; the structural loss stays.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	Plan kept = GsOnLittleCores(host, Fixed(false, false, true));
+	kept.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	kept.prime = 0;
+	WriteKeptPlan(game, sig, classes, kept);
+	Plan mask_loss = GsOnLittleCores(host, Fixed(true, false, true));
+	mask_loss.prime = 0;
+	AddRejectedPlan(game, sig, classes, mask_loss);
+	Plan structural_loss = StandingLayout(host, Fixed(false, true, true));
+	structural_loss.prime = 0;
+	AddRejectedPlan(game, sig, classes, structural_loss);
+
+	const StoredRecord record = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(record.kept.has_value());
+	const Plan standing = StandingLayout(host, Fixed(false, false, true));
+	EXPECT_EQ(record.kept->masks, standing.masks);
+	EXPECT_EQ(record.kept->helper_mask, standing.helper_mask);
+	EXPECT_EQ(record.kept->waits, kept.waits);
+	ASSERT_EQ(record.rejected.size(), 1u);
+	EXPECT_TRUE(record.rejected[0].gs_split);
 }
 
 TEST(PlacementStore, ARecordFromBeforeTheIopThreadsWaitGroupReadsItAsSpinning)

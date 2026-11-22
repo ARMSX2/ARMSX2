@@ -15,7 +15,9 @@
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
 // WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin. The losses of
-// a version 2 record are not read (AutoTune::kStoreVersion).
+// a version 2 record are not read (AutoTune::kStoreVersion). A kept plan is read with the standing masks of its
+// structure (StandingMasks); a loss whose masks are not those was a trial of where threads run, which nothing makes
+// now, and is not read: kept, it would refuse its whole structure.
 //
 // Nothing here is in EmuCore: reading or writing it never touches a setting the recompilers or the renderer watch.
 // "Reset auto-tune for this game" removes the whole section, these lines with it.

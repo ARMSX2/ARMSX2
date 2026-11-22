@@ -113,8 +113,6 @@ namespace Placement
 	{
 		switch (kind)
 		{
-			case TrialKind::Mask:
-				return "mask";
 			case TrialKind::Structural:
 				return "structural";
 			case TrialKind::Free:
@@ -157,11 +155,6 @@ namespace Placement
 		for (size_t g = 0; g < kWaitGroupCount; g++)
 			d += a.waits[g] != b.waits[g];
 		return d;
-	}
-
-	bool PlacementController::DiffersOnlyInMasks(const Plan& a, const Plan& b)
-	{
-		return SameStructure(a, b) && a.waits == b.waits && a.masks != b.masks;
 	}
 
 	bool PlacementController::SamePlan(const Plan& a, const Plan& b)
@@ -241,9 +234,9 @@ namespace Placement
 		return m_policy.baseline_windows * (m_long_baseline ? 2 : 1);
 	}
 
-	bool PlacementController::BaselineTooNoisy(TrialKind kind, const Plan& plan, ControllerAction* out)
+	bool PlacementController::BaselineTooNoisy(const Plan& plan, ControllerAction* out)
 	{
-		const double floor = (kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
+		const double floor = m_policy.structural_bar;
 		const Summary b = Summarize(m_hist_fps);
 		const double bar = std::max(floor, m_policy.spread_factor * b.spread);
 		if (bar <= m_policy.bar_cap_factor * floor)
@@ -253,8 +246,8 @@ namespace Placement
 			m_long_baseline = true;
 			return true;
 		}
-		out->reason = fmt::format("not tried: the frame rate spreads {:.1f}% over {} windows, a bar of {:.1f}% against {:.1f}%: {} change {}",
-			b.spread * 100.0, m_hist_fps.size(), bar * 100.0, floor * 100.0, TrialKindName(kind), PlanText(plan));
+		out->reason = fmt::format("not tried: the frame rate spreads {:.1f}% over {} windows, a bar of {:.1f}% against {:.1f}%: structural change {}",
+			b.spread * 100.0, m_hist_fps.size(), bar * 100.0, floor * 100.0, PlanText(plan));
 		m_last_reason = out->reason;
 		m_long_baseline = false;
 		m_slow_streak = 0;
@@ -505,7 +498,7 @@ namespace Placement
 			if (!IsRejected(look.plan, m_current, m_rejected))
 			{
 				ControllerAction skip;
-				if (BaselineTooNoisy(look.kind, look.plan, &skip))
+				if (BaselineTooNoisy(look.plan, &skip))
 				{
 					if (m_long_baseline)
 						m_second_look = look;
@@ -531,11 +524,6 @@ namespace Placement
 
 		Demand d = *w.demand;
 		d.regime = headroom ? Regime::FullSpeedWithHeadroom : Regime::BelowFullSpeed;
-		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
-		if (ranked.empty())
-			return {};
-		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
-
 		const auto refused = [&](const Plan& p) {
 			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected);
 		};
@@ -547,7 +535,7 @@ namespace Placement
 				m_streak_plan = p;
 				m_streak = 1;
 			}
-			return m_streak >= m_policy.mask_streak;
+			return m_streak >= m_policy.free_streak;
 		};
 
 		if (!headroom)
@@ -582,7 +570,7 @@ namespace Placement
 						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
 							continue;
 						ControllerAction skip;
-						if (BaselineTooNoisy(TrialKind::Structural, c.plan, &skip))
+						if (BaselineTooNoisy(c.plan, &skip))
 						{
 							if (m_long_baseline)
 								m_opportunity = opportunity; // the door stays open for the longer baseline
@@ -598,33 +586,15 @@ namespace Placement
 				}
 			}
 
-			for (const Candidate& c : ranked)
-			{
-				if (!DiffersOnlyInMasks(c.plan, m_current) || refused(c.plan) || !c.score)
-					continue;
-				// The best mask-only candidate. It is tried only when the model prefers it clearly, and steadily.
-				if (c.score->frame_seconds < now.frame_seconds * (1.0 - m_policy.mask_margin) && streak(c.plan))
-				{
-					ControllerAction skip;
-					if (BaselineTooNoisy(TrialKind::Mask, c.plan, &skip))
-						return skip;
-					return StartTrial(TrialKind::Mask, c.plan,
-						fmt::format("predicted frame {:.2f} -> {:.2f} ms", now.frame_seconds * 1e3, c.score->frame_seconds * 1e3));
-				}
-				if (!(c.score->frame_seconds < now.frame_seconds * (1.0 - m_policy.mask_margin)))
-				{
-					m_streak_plan.reset();
-					m_streak = 0;
-				}
-				break;
-			}
 			return {};
 		}
 
-		// Full speed with headroom: one free change at a time, for less processor time, and only one the model says can
+		// Full speed with headroom: one wait group at a time, for less processor time, and only one the model says can
 		// save what the trial must show.
 		if (m_hist_cpu.size() < n)
 			return {};
+		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
+		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
 		const double must_save = m_policy.cpu_bar * Median(m_hist_cpu) * 1e-3;
 		for (const Candidate& c : ranked)
 		{
@@ -834,8 +804,7 @@ namespace Placement
 			a.after = m.median;
 			return a;
 		}
-		const double floor = (t.kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
-		double bar = std::max(floor, m_policy.spread_factor * b.spread);
+		double bar = std::max(m_policy.structural_bar, m_policy.spread_factor * b.spread);
 		double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
 		if (!t.first_look && std::fabs(gain - bar) <= m_policy.second_look_band)
 		{

@@ -14,12 +14,8 @@
 //   held       an AutoTune trial, the EE rate governor or the debug socket owns the measurements: no trial starts,
 //              and one in flight is undone without being remembered.
 //
-// Three kinds of trial, by what the change costs:
-//   mask        the masks only (free: one system call per thread). Below full speed, when the model has preferred
-//               the same candidate by more than mask_margin for mask_streak windows in a row. Kept when the median
-//               frame rate beats the baseline by more than the larger of mask_bar and twice the baseline's own
-//               window-to-window spread. A mask or structural result within second_look_band of its bar gets a
-//               second look (the plan before, a new baseline, the same trial) and is decided on the mean of the two.
+// Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
+// the standing layout's for the structure (Placement.h).
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
@@ -29,9 +25,13 @@
 //               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
 //               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
 //               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
-//               ranked order. Bar structural_bar.
+//               ranked order. Kept when the median frame rate beats the baseline by more than the larger of
+//               structural_bar and twice the baseline's own window-to-window spread. A result within second_look_band
+//               of its bar gets a second look (the plan before, a new baseline, the same trial) and is decided on the
+//               mean of the two.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
-//               real time: one mask or one wait group at a time, for less processor time. A candidate only where the
+//               real time: one wait group at a time, for less processor time, when the model has preferred the same
+//               candidate for free_streak windows in a row. A candidate only where the
 //               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
 //               spins less than that cannot save it. Kept when
 //               process CPU time per frame falls by cpu_bar and the longest frame per window rises by no more than
@@ -41,14 +41,14 @@
 //               itself) is the hitch and does not count against a sleeping wait.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
-// over 100%, a game at or above real time is at full speed: no structural or mask trial, and no free trial either,
+// over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
 // since its frame rate floats. Below real time it is below full speed as usual. A change between a paced and an
 // unpaced limiter cancels a trial in flight (not remembered) and starts the baseline again.
 //
 // A window in which the renderer stalled on pipeline compiles (and the one after it) counts for nothing: on a first
-// boot the compiles can outlast the boot's settle. A baseline whose spread would put a mask or structural trial's bar
-// over bar_cap_factor times the nominal one is doubled once, with the trial's measurement; still that noisy, the trial
-// is skipped without remembering anything.
+// boot the compiles can outlast the boot's settle. A baseline whose spread would put a structural trial's bar over
+// bar_cap_factor times the nominal one is doubled once, with the trial's measurement; still that noisy, the trial is
+// skipped without remembering anything.
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
@@ -96,18 +96,13 @@ namespace Placement
 		double full_speed_pct = 99.0;
 		uint32_t headroom_windows = 10;
 
-		/// A mask candidate must be predicted this much faster than the plan in effect, for this many windows in a row.
-		double mask_margin = 0.03;
-		uint32_t mask_streak = 4;
-		/// Bars on the measured frame rate.
-		double mask_bar = 0.03;
+		/// The bar on the measured frame rate of a structural trial.
 		double spread_factor = 2.0;
 		double structural_bar = 0.05;
-		/// A mask or structural result this close to its bar, either side, is not decided on one look: back to the plan
-		/// before, a new baseline, the same trial again, and the mean of the two gains against the mean of the two bars.
+		/// A structural result this close to its bar, either side, is not decided on one look: back to the plan before, a
+		/// new baseline, the same trial again, and the mean of the two gains against the mean of the two bars.
 		double second_look_band = 0.02;
-		/// A mask or structural trial whose bar would be over this many times its nominal bar (mask_bar, structural_bar)
-		/// is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
+		/// A structural trial whose bar would be over this many times structural_bar is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
 		/// still over, the trial is skipped and nothing is remembered, so a calmer scene or a later boot can try it.
 		double bar_cap_factor = 2.0;
 
@@ -117,6 +112,8 @@ namespace Placement
 		/// rate by the smallest bar.
 		double compile_stall_share = 0.02;
 
+		/// A free candidate must be the model's choice for this many windows in a row.
+		uint32_t free_streak = 4;
 		/// Bars on a free change at full speed.
 		double cpu_bar = 0.03;
 		double longest_frame_slack_ms = 1.0;
@@ -131,7 +128,6 @@ namespace Placement
 
 	enum class TrialKind : u8
 	{
-		Mask,
 		Structural,
 		Free,
 	};
@@ -226,7 +222,7 @@ namespace Placement
 		};
 
 		Kind kind = Kind::None;
-		TrialKind trial = TrialKind::Mask;
+		TrialKind trial = TrialKind::Structural;
 		Plan plan;
 		/// Undo: the plan that was tried.
 		Plan tried;
@@ -292,8 +288,6 @@ namespace Placement
 		static int StructuralDistance(const Plan& a, const Plan& b);
 		/// Thread masks and wait groups that differ (the helper mask follows the masks and is not counted).
 		static int FreeDistance(const Plan& a, const Plan& b);
-		/// Same structure and waits, different masks.
-		static bool DiffersOnlyInMasks(const Plan& a, const Plan& b);
 		/// The same plan apart from who owns the prime: the prime is the rule's, so a stored plan, which has none, is
 		/// the same plan as the one in effect with one.
 		static bool SamePlan(const Plan& a, const Plan& b);
@@ -308,7 +302,7 @@ namespace Placement
 
 		struct Trial
 		{
-			TrialKind kind = TrialKind::Mask;
+			TrialKind kind = TrialKind::Structural;
 			Plan plan;
 			Plan before;
 			double settle_left = 0;
@@ -334,7 +328,7 @@ namespace Placement
 		/// A trial whose first look was within second_look_band of its bar, to be tried again once a new baseline is in.
 		struct SecondLook
 		{
-			TrialKind kind = TrialKind::Mask;
+			TrialKind kind = TrialKind::Structural;
 			Plan plan;
 			double gain = 0;
 			double bar = 0;
@@ -352,9 +346,9 @@ namespace Placement
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
 		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
-		/// Whether the baseline in hand is too noisy to judge a mask or structural trial of `plan` against. True with
-		/// `out` empty while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
-		bool BaselineTooNoisy(TrialKind kind, const Plan& plan, ControllerAction* out);
+		/// Whether the baseline in hand is too noisy to judge a structural trial of `plan` against. True with `out` empty
+		/// while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
+		bool BaselineTooNoisy(const Plan& plan, ControllerAction* out);
 		size_t BaselineLength() const;
 		ControllerAction Judge();
 		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);

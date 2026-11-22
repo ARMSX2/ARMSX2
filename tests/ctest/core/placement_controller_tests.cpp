@@ -38,16 +38,6 @@ namespace
 		return {c(iop), c(split), c(vu1)};
 	}
 
-	// The standing layout with the GS front thread put on the little cores: a plan the model clearly says is slower, and
-	// one the planner no longer offers (a GS thread that one little core cannot carry); a game can still be found on it.
-	Plan GsOnLittleCores(const HostView& host, const Limits& limits)
-	{
-		Plan want = StandingLayout(host, limits);
-		want.masks[Idx(Thread::GSFront)] = 0x0F;
-		want.helper_mask = 0xFF; // both classes have a processor no hot thread holds
-		return want;
-	}
-
 	// A slow game whose GS thread is saturated (27 ms of the fastest core in a 30 ms frame) and whose EE needs 8.
 	Demand SlowGsDemand()
 	{
@@ -178,74 +168,6 @@ namespace
 	}
 } // namespace
 
-// ---- below full speed: masks ----
-
-TEST(PlacementController, AMaskTrialThatRaisesTheFrameRateIsKept)
-{
-	Rig rig;
-	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
-	rig.fps_of = [](const Plan& p) { return GsOnFastCores(p) ? 45.0 : 36.0; };
-	rig.Begin(slow);
-
-	const ControllerAction start = rig.FeedUntilAction();
-	ASSERT_EQ(start.kind, Kind::StartTrial);
-	EXPECT_EQ(start.trial, TrialKind::Mask) << "the structure is fixed, so only the masks can move";
-	EXPECT_TRUE(GsOnFastCores(start.plan));
-	EXPECT_DOUBLE_EQ(start.before, 36.0);
-	// Six seconds of settle after the boot, four windows of baseline, then the streak of four.
-	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Trial);
-
-	const ControllerAction keep = rig.FeedUntilAction();
-	ASSERT_EQ(keep.kind, Kind::Keep);
-	EXPECT_TRUE(keep.store);
-	EXPECT_EQ(keep.plan, start.plan);
-	EXPECT_NEAR(keep.after / keep.before - 1.0, 0.25, 1e-9);
-	EXPECT_TRUE(rig.ctl.Rejected().empty());
-	EXPECT_EQ(rig.ctl.Current(), start.plan);
-}
-
-TEST(PlacementController, AMaskTrialThatDoesNotBeatTheBarIsUndoneAndRemembered)
-{
-	Rig rig;
-	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
-	// +2%: under the 3% bar.
-	rig.fps_of = [](const Plan& p) { return GsOnFastCores(p) ? 36.72 : 36.0; };
-	rig.Begin(slow);
-
-	const ControllerAction start = rig.FeedUntilAction();
-	ASSERT_EQ(start.kind, Kind::StartTrial);
-	// Within two points of the bar: a second look first.
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
-	ASSERT_EQ(rig.FeedUntilAction().plan, start.plan);
-	const ControllerAction undo = rig.FeedUntilAction();
-	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.remembered);
-	EXPECT_EQ(undo.plan, slow) << "back to the plan before the trial";
-	EXPECT_EQ(undo.tried, start.plan);
-	EXPECT_DOUBLE_EQ(undo.bar, rig.ctl.GetPolicy().mask_bar);
-	ASSERT_EQ(rig.ctl.Rejected().size(), 1u);
-	EXPECT_EQ(rig.ctl.Rejected()[0], start.plan);
-}
-
-TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
-{
-	// A baseline that wanders by about 1.8% between windows needs a gain over 5.3% to count, not the 3% of a calm one.
-	Rig rig;
-	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
-	int n = 0;
-	rig.fps_of = [&](const Plan& p) {
-		const double wobble = (n++ % 2) ? 1.018 : 0.982;
-		return (GsOnFastCores(p) ? 37.08 : 36.0) * wobble; // +3%
-	};
-	rig.Begin(slow);
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
-	const ControllerAction undo = rig.FeedUntilAction();
-	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.remembered);
-	EXPECT_GT(undo.bar, 0.05);
-	EXPECT_LT(undo.bar, 2 * rig.ctl.GetPolicy().mask_bar);
-}
-
 namespace
 {
 	// A slow game on the standing layout whose structural trials all gain 8%. `base(k)` is the frame rate of window k
@@ -358,11 +280,34 @@ TEST(PlacementController, ABaselineTooNoisyEvenDoubledSkipsTheTrialAndRemembersN
 }
 
 
+TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
+{
+	// A baseline that wanders by about 3% between windows needs a gain over 8% to count, not the 5% of a calm one.
+	int n = 0;
+	NoisyStart s([](int) { return 40.0; });
+	s.rig.fps_of = [&](const Plan& p) {
+		const double wobble = (n++ % 2) ? 1.03 : 0.97;
+		return (PlacementController::StructuralDistance(p, s.standing) ? 42.8 : 40.0) * wobble; // +7%
+	};
+	ASSERT_EQ(s.Next().kind, Kind::StartTrial);
+	ControllerAction undo = s.Next();
+	if (undo.kind == Kind::Undo && !undo.remembered)
+	{
+		ASSERT_EQ(s.Next().kind, Kind::StartTrial) << "a second look";
+		undo = s.Next();
+	}
+	ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
+	EXPECT_TRUE(undo.remembered);
+	EXPECT_GT(undo.bar, s.rig.ctl.GetPolicy().structural_bar);
+	EXPECT_LT(undo.bar, s.rig.ctl.GetPolicy().bar_cap_factor * s.rig.ctl.GetPolicy().structural_bar);
+}
+
 TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
 {
 	Rig rig;
-	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
-	rig.Begin(slow);
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	rig.Begin(standing);
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
@@ -376,31 +321,32 @@ TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
 
 	// And a later session that reads the loss from the record does not try it either.
 	Rig again;
-	again.Begin(slow, {start.plan});
+	again.limits = {};
+	again.Begin(standing, {start.plan});
 	again.FeedFor(120.0);
 	for (const ControllerAction& a : again.log)
 		EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan == start.plan);
 }
 
-TEST(PlacementController, AMaskTrialNeedsTheModelToPreferItForAStreak)
+TEST(PlacementController, AFreeTrialNeedsTheModelToPreferItForAStreak)
 {
-	// The model prefers the GS on the fast cores, but the demand disappears every other window: the streak never
+	// At full speed the model prefers a sleeping wait, but the demand disappears every other window: the streak never
 	// reaches four, and nothing is tried.
 	Rig rig;
-	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
 	rig.FeedFor(6.0);
-	for (int i = 0; i < 40; i++)
+	for (int i = 0; i < 80; i++)
 	{
 		ControllerContext ctx;
 		ctx.host = rig.host;
 		ctx.limits = rig.limits;
 		ctx.in_effect = rig.in_effect;
+		ctx.waits_settable = true;
 		ControllerWindow w = rig.Window();
 		if (i % 2)
-		{
-			w.demand = SlowGsDemand();
 			w.demand->threads = {}; // nothing to tell the plans apart
-		}
 		rig.Carry(rig.ctl.OnWindow(w, ctx));
 	}
 	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
@@ -459,7 +405,7 @@ TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsFivePercent)
 	Rig rig;
 	rig.limits = {};
 	const Plan standing = StandingLayout(rig.host, rig.limits);
-	// The structural change gains 4%: a mask change would keep it, a structural one does not.
+	// The structural change gains 4%, under its 5% bar.
 	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 37.44 : 36.0; };
 	rig.Begin(standing);
 	const ControllerAction start = rig.FeedUntilAction();
@@ -886,14 +832,13 @@ TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryB
 TEST(PlacementSwitch, TheIopThreadGoesOnlyWhereOneProcessorOfItsClassCarriesIt)
 {
 	// The IOP's work measured on the EE thread: 700 ms of A73 work a second is 1170 on an A53, so the IOP thread may not go
-	// on the A53s alone; 200 may.
+	// on the A53s alone, and its standing place is the A53s, so it is not offered; 200 may.
 	const HostView mq65 = View(kMq65);
 	const Plan standing = StandingLayout(mq65, Fixed(false, false, true));
 	ASSERT_FALSE(standing.iop_thread);
 	const auto on_a53s = [](const Plan& p) { return p.iop_thread && p.Mask(Thread::IOP) == 0x0F; };
 	Demand d = Shape(40.0, 500, 600, 0, 400, 700);
-	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, d, {}, standing), on_a53s));
-	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), [](const Plan& p) { return p.iop_thread; })) << "it may go on the A73s";
+	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, d, {}, standing), [](const Plan& p) { return p.iop_thread; })) << "its standing class only";
 	d[Thread::IOP].work = At(200, 40.0);
 	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), on_a53s));
 }
@@ -922,6 +867,52 @@ TEST(PlacementController, ASleepIsTriedOnlyWhereTheGroupSpinsEnoughToClearTheBar
 		EXPECT_EQ(a.plan.WaitOf(WaitGroup::VU1ForWork), Wait::Spin) << a.reason;
 		EXPECT_EQ(a.plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep) << a.reason;
 	}
+}
+
+// ---- no trial moves a thread to another class ----
+
+namespace
+{
+	// The RG 55G1: six A55s (cpu0-5) and two A78s (cpu6-7).
+	const std::vector<u32> kRg55g1Caps = {439, 439, 439, 439, 439, 439, 1024, 1024};
+} // namespace
+
+TEST(PlacementController, AtFullSpeedNoTrialMovesAThreadToAnotherClass)
+{
+	// Burnout 3 and Shadow of the Colossus on the RG 55G1 at full speed: EE, GS and VU1 on the two A78s, so the model saw
+	// VU1 or the GS thread on the A55s as a saving, and the free trials that moved them there cost +48 to +70% CPU each,
+	// 14 of 14 lost. Only wait groups are tried now.
+	Rig rig;
+	rig.host = View(kRg55g1Caps);
+	rig.limits = Fixed(false, false, true);
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan&) { return 34.0; };
+	rig.demand = Shape(59.94, 520, 470, 0, 380, 0);
+	rig.demand[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = At(150, 59.94);
+	rig.demand[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = At(250, 59.94);
+	rig.demand[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = At(300, 59.94);
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	ASSERT_EQ(standing.Mask(Thread::VU1), 0xC0u);
+	rig.Begin(standing);
+	rig.FeedFor(240.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind == Kind::StartTrial)
+			EXPECT_EQ(a.plan.masks, standing.masks) << a.reason;
+	}
+}
+
+TEST(PlacementController, BelowFullSpeedNoTrialMovesAThreadToAnotherClass)
+{
+	// A slow game on a plan with the GS thread on the little cores, the structure fixed: nothing is tried.
+	Rig rig;
+	Plan slow = StandingLayout(rig.host, rig.limits);
+	slow.masks[Idx(Thread::GSFront)] = 0x0F;
+	slow.helper_mask = 0xFF;
+	rig.fps_of = [](const Plan& p) { return GsOnFastCores(p) ? 45.0 : 36.0; };
+	rig.Begin(slow);
+	rig.FeedFor(120.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
 }
 
 // ---- full speed: free changes ----
@@ -1215,7 +1206,8 @@ TEST(PlacementController, WithTheLimiterOffALateFrameDoesNotUndoAKeptSleep)
 TEST(PlacementController, AnAutoTuneTrialHoldsTheController)
 {
 	Rig rig;
-	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
 	rig.held = true;
 	rig.FeedFor(60.0);
 	EXPECT_TRUE(rig.log.empty());
@@ -1236,7 +1228,8 @@ TEST(PlacementController, AnAutoTuneTrialHoldsTheController)
 TEST(PlacementController, SomeoneElsesSettingsChangeCancelsATrial)
 {
 	Rig rig;
-	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
 	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
 	const std::optional<ControllerAction> undo = rig.ctl.OnDisturbance(Disturbance::SettingsChange);
 	ASSERT_TRUE(undo.has_value());
@@ -1248,7 +1241,8 @@ TEST(PlacementController, SomeoneElsesSettingsChangeCancelsATrial)
 TEST(PlacementController, UnusableWindowsCountForNothing)
 {
 	Rig rig;
-	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
 	ControllerContext ctx;
 	ctx.host = rig.host;
 	ctx.limits = rig.limits;

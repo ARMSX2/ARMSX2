@@ -7,7 +7,10 @@
 // clock, no globals, so a test describes a device and a game and checks the answer.
 //
 // The answer is a ranked list of plans, best first. The ranking only orders what to try; whoever
-// applies a plan keeps it or undoes it on what the device then measures.
+// applies a plan keeps it or undoes it on what the device then measures. A plan's masks follow from its
+// structure (StandingMasks): what is ranked and tried is the structure and the waits, never where a
+// thread runs. Trials that moved threads between classes won nothing anywhere they were measured and
+// lost every time on the RG 55G1, at 48 to 70% more processor time.
 //
 // Terms used below:
 //   allowed set   the processors of the process's cpuset now, which is what the kernel will grant. A
@@ -231,6 +234,10 @@ namespace Placement
 	/// frame for under 1% frame rate. The placement controller turns it on below full speed when the EE is saturated.
 	Plan StandingLayout(const HostView& host, const Limits& limits);
 
+	/// `plan` with the masks and the helpers' mask the standing layout gives its structure on `classes`, and no prime:
+	/// every plan the planner offers has them. A stored plan is read through this.
+	Plan StandingMasks(const Plan& plan, const std::vector<ProcessorClass>& classes);
+
 	/// Every rule a plan must keep, independent of demand: masks inside the allowed set and made of whole
 	/// classes, the limits kept, no thread on the EE thread's single processor, waits of absent threads at Spin, and a
 	/// prime only where the rule gives one, owned by a contender the plan has.
@@ -242,17 +249,13 @@ namespace Placement
 	/// With demand each plan is scored (PlacementScore.h). Below full speed: lower predicted frame time first,
 	/// and every wait spins. At full speed with headroom: plans predicted to make the frame first, then plans that
 	/// keep the IOP thread, GS split and VU1 thread of `current`, then lower processor time; only here do plans with
-	/// sleeping waits appear. Processor time is saved only through masks and waits, never by a structural change.
-	/// Ties go to the plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then
-	/// fewer threads whose mask spans classes, then fewer mask changes, then fewer wait changes.
+	/// sleeping waits appear. Processor time is saved only through waits, never by a structural change. Ties go to the
+	/// plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then fewer wait changes.
 	///
-	/// Every thread is kept where one processor can carry it. With demand, a plan that confines a thread to slower classes
-	/// than the fastest, where its work at that class's speed is more than one processor gives in the frame the game makes
-	/// now, is not a candidate: the RG 55G1's A55s (capacity 439 against 1024) cannot carry its GS front thread's 567 to
-	/// 976 ms of A78 work a second, and the hand-set plan that put it there lost 22 to 69%; VU1 on little cores lost 17
-	/// to 75% on every device. The same holds on the fastest class for a thread that takes over the work of a thread the
-	/// plan turns off: "VU1 thread off" put 50 to 90% of a core more on the EE thread and lost 5 to 69% on every slow game
-	/// measured. Without demand the EE, GS front, GS back and VU1 threads go on the fast classes only.
+	/// Every plan has the standing masks of its structure (StandingMasks). With demand, a plan where a thread's work at
+	/// the speed of its class is more than one processor gives in the frame the game makes now is not a candidate: the IOP
+	/// thread on the slower classes, and on the fastest class a thread that takes over the work of a thread the plan turns
+	/// off ("VU1 thread off" put 50 to 90% of a core more on the EE thread and lost 5 to 69% on every slow game measured).
 	///
 	/// Every plan carries the prime the rule gives it (FitPrime), owned by `current`'s owner where it has one: which
 	/// thread owns the prime is the placement controller's arbiter's to change, from the work it measures.
@@ -266,7 +269,8 @@ namespace Placement
 	/// The plans one structural switch (the IOP thread, the GS split or the VU1 thread turned on or off) away from
 	/// `current`, the plan the demand was measured under, lower predicted frame time first. Each is `current` with one
 	/// thread added or removed: every thread that exists in both keeps its mask and its waits, a removed thread's work
-	/// goes where the model puts it, and an added thread gets each mask RankPlans would offer it that keeps the rules
-	/// (IsValid, and a frame's threads where one processor carries them). The helper mask and the prime follow.
+	/// goes where the model puts it, and an added thread gets its standing mask, where it keeps the rules (IsValid, and
+	/// a frame's threads where one processor carries them). The helper mask and the prime follow. At most one plan per
+	/// switch.
 	std::vector<Candidate> RankSwitches(const HostView& host, const Demand& demand, const Limits& limits, const Plan& current);
 } // namespace Placement

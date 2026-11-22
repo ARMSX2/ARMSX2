@@ -9,7 +9,7 @@
 //                     plan or the controller's choice, inside what is allowed. With nothing stored and nothing tried
 //                     the VU1 thread under Auto starts as the host's default; the IOP thread and the split start off.
 //   OnVSync           once a window: builds the demand and the window, runs the controller, carries out its action.
-//                     A mask change is applied at once; a structural one through a settings apply, which takes the
+//                     A wait or prime change is applied at once; a structural one through a settings apply, which takes the
 //                     same road a settings change by the player takes (recompiler reset, IOP thread start or stop,
 //                     renderer reopen).
 //

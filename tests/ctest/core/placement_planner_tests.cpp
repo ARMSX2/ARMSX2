@@ -344,6 +344,34 @@ TEST(PlacementValidity, EveryCandidateOfEveryCaseIsValid)
 	}
 }
 
+TEST(PlacementValidity, EveryCandidateHasTheStandingMasksOfItsStructure)
+{
+	// Moving a thread to another class of processor won nothing anywhere it was tried with the limiter on and lost 14 of
+	// 14 trials on the RG 55G1 (VU1 or the GS thread on its A55s, +48 to +70% CPU). A plan's masks are the standing
+	// layout's for its structure; only the structure and the waits are ranked.
+	const std::optional<Demand> shapes[] = {std::nullopt, EeLimited(), GsLimited(), Light()};
+	for (const Case& c : Cases())
+	{
+		const auto standing_masks = [&](const Plan& p) {
+			Limits forced;
+			forced.iop_thread = p.iop_thread ? Choice::On : Choice::Off;
+			forced.gs_split = p.gs_split ? Choice::On : Choice::Off;
+			forced.vu1_thread = p.vu1_thread ? Choice::On : Choice::Off;
+			const Plan s = StandingLayout(c.view, forced);
+			return s.masks == p.masks && s.helper_mask == p.helper_mask;
+		};
+		for (const std::optional<Demand>& shape : shapes)
+		{
+			for (const Candidate& cand : RankPlans(c.view, shape, {}, std::nullopt))
+				EXPECT_TRUE(standing_masks(cand.plan)) << c.name << ": " << DescribePlan(cand.plan, std::nullopt);
+			if (!shape)
+				continue;
+			for (const Candidate& cand : RankSwitches(c.view, *shape, {}, StandingLayout(c.view, {})))
+				EXPECT_TRUE(standing_masks(cand.plan)) << c.name << ", switch: " << DescribePlan(cand.plan, std::nullopt);
+		}
+	}
+}
+
 TEST(PlacementValidity, AMaskOutsideTheAllowedSetIsInvalid)
 {
 	const HostView view = View(kSd865, 0xF0);
@@ -712,80 +740,6 @@ TEST(PlacementShapes, TiesGoToTheCurrentPlan)
 // ---------------------------------------------------------------------------------------------------------------------
 // 6. Measured facts: each test names the device, the title and the result it stands for
 
-TEST(PlacementMeasured, FiveBusyThreadsOnFourFastCoresAreSlowerThanFour)
-{
-	// SD865, God of War II, the IOP thread on a fast core: the GS split made it 11.8% slower.
-	const HostView view = View(kSd865);
-	Plan current = StandingLayout(view, {});
-	current.iop_thread = true;
-	current.masks[static_cast<size_t>(Thread::IOP)] = 0xF0;
-	const std::vector<Candidate> list = RankPlans(view, EeLimited(), {}, current);
-
-	auto all_on_fast = [](const Plan& p) {
-		for (u64 mask : p.masks)
-		{
-			if (mask && mask != 0xF0)
-				return false;
-		}
-		return p.iop_thread && p.vu1_thread;
-	};
-	const auto five = BestWhere(list, [&](const Plan& p) { return all_on_fast(p) && p.gs_split; });
-	const auto four = BestWhere(list, [&](const Plan& p) { return all_on_fast(p) && !p.gs_split; });
-	ASSERT_TRUE(five && four);
-	EXPECT_GT(five->score->frame_seconds, four->score->frame_seconds);
-	EXPECT_LT(RankWhere(list, [&](const Plan& p) { return all_on_fast(p) && !p.gs_split; }),
-		RankWhere(list, [&](const Plan& p) { return all_on_fast(p) && p.gs_split; }));
-
-	// And the first candidate never puts five spinning threads on the four fast cores.
-	const Plan& first = list.front().plan;
-	int on_fast = 0;
-	for (u64 mask : first.masks)
-		on_fast += mask == 0xF0;
-	EXPECT_LE(on_fast, 4);
-}
-
-TEST(PlacementMeasured, AFourthHotThreadFloatingOnTheRg55g1sTwoFastCoresIsSlower)
-{
-	// RG 55G1, God of War II, every thread left to the kernel: with the IOP thread floating as well, 47.0 fps against
-	// 53.4 to 55.0 with it pinned to the A55s (-15%).
-	const HostView view = View(kRg55g1);
-	Plan floating = StandingLayout(view, {Choice::On, Choice::Free, Choice::Free});
-	for (u64& mask : floating.masks)
-		mask = mask ? u64{0xFF} : 0;
-	floating.helper_mask = 0xFF;
-	ASSERT_TRUE(floating.iop_thread);
-	ASSERT_TRUE(IsValid(floating, view, {}));
-	const std::vector<Candidate> list = RankPlans(view, EeLimited(), {}, floating);
-
-	auto everything_floats = [](const Plan& p) {
-		for (u64 mask : p.masks)
-		{
-			if (mask && mask != 0xFF)
-				return false;
-		}
-		return p.vu1_thread && !p.gs_split;
-	};
-	const auto with_iop = BestWhere(list, [&](const Plan& p) { return everything_floats(p) && p.iop_thread; });
-	const auto iop_on_little = BestWhere(list, [&](const Plan& p) {
-		return p.iop_thread && p.Mask(Thread::IOP) == 0x3F && !p.gs_split && p.vu1_thread && p.Mask(Thread::EE) == 0xFF &&
-		       p.Mask(Thread::GSFront) == 0xFF && p.Mask(Thread::VU1) == 0xFF;
-	});
-	ASSERT_TRUE(with_iop && iop_on_little);
-	// The IOP's work back on the EE thread is not a candidate here (19 ms of EE work in a 21 ms frame cannot take 2.5
-	// more), so it is scored directly.
-	EXPECT_FALSE(BestWhere(list, [&](const Plan& p) { return everything_floats(p) && !p.iop_thread; }));
-	Plan folded = floating;
-	folded.iop_thread = false;
-	folded.masks[static_cast<size_t>(Thread::IOP)] = 0;
-	const Score without = ScorePlan(folded, DeriveClasses(view), EeLimited(), floating);
-	EXPECT_GT(with_iop->score->frame_seconds, without.frame_seconds);
-	EXPECT_GT(with_iop->score->frame_seconds, iop_on_little->score->frame_seconds);
-
-	// The first candidate leaves no hot thread to the kernel.
-	for (u64 mask : list.front().plan.masks)
-		EXPECT_NE(mask, 0xFFu);
-}
-
 TEST(PlacementMeasured, TheSplitWithTheIopThreadOffGainsOnAGsLimitedScene)
 {
 	// SD865, Sly 3, the IOP thread off and the split on: 16.72 to 12.78 ms.
@@ -953,79 +907,4 @@ TEST(PlacementIopWait, AtFullSpeedTheIopThreadsWatchMaySleepAndBelowItNever)
 	// Without an IOP thread the group stays at Spin in every plan.
 	for (const Candidate& c : RankPlans(view, Light(), {Choice::Off, Choice::Off, Choice::On}, std::nullopt))
 		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
-}
-
-// --- where one processor cannot carry a thread ---
-
-namespace
-{
-	// The RG 55G1 as the app reads it: cpu0-5 A55 at capacity 439, cpu6-7 A78 at 1024.
-	const Device kRg55g1App{"RG55G1 (app)", {{0, 6, 439}, {6, 2, 1024}}};
-
-	// A window at full speed whose threads did this much work with spin removed, ms a second, mostly on an A78.
-	Demand Measured(double ee, double gs, double vu1, Regime regime)
-	{
-		const double fps = 59.94;
-		Demand d;
-		d[Thread::EE].work = ee / 1000.0 / fps;
-		d[Thread::GSFront].work = gs / 1000.0 / fps;
-		d[Thread::VU1].work = vu1 / 1000.0 / fps;
-		d[Thread::IOP].work = 0.002;
-		d.ee_wait_share_gs = 0.1;
-		d.frame_seconds = 1.0 / fps;
-		d.budget_seconds = kNtscFrame;
-		d.regime = regime;
-		return d;
-	}
-
-	bool OnlySlow(u64 mask, u64 fastest) { return mask != 0 && !(mask & fastest); }
-} // namespace
-
-TEST(PlacementCarry, TheRg55g1sGsThreadIsNeverPutOnItsLittleCores)
-{
-	// GS front work measured mostly on an A78: Burnout 3 569, Shadow of the Colossus 567, God of War II 796, Sly 3 976 ms
-	// a second. At the A55s' capacity ratio (439/1024) even the least of them is 1.3 s of work a second for one A55, so
-	// no plan that keeps the GS front or back thread on the A55s is a candidate, whatever the model would make of it.
-	// The hand-set plan that did (EE and VU1 on the A78s, GS and IOP on the A55s) lost 22 to 69% on all four.
-	const HostView view = View(kRg55g1App);
-	const u64 fastest = 0xC0;
-	for (const double gs : {569.0, 567.0, 796.0, 976.0})
-	{
-		for (const Regime regime : {Regime::BelowFullSpeed, Regime::FullSpeedWithHeadroom})
-		{
-			const std::vector<Candidate> list = RankPlans(view, Measured(700, gs, 500, regime), {}, std::nullopt);
-			ASSERT_FALSE(list.empty());
-			for (const Candidate& c : list)
-			{
-				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::GSFront), fastest)) << gs;
-				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::GSBack), fastest)) << gs;
-				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::VU1), fastest)) << gs << ": 500 ms of VU1 work is 1.17 s on an A55";
-				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::EE), fastest));
-			}
-		}
-	}
-}
-
-TEST(PlacementCarry, AThreadLightEnoughForOneLittleCoreMayStillGoThere)
-{
-	// The rule is one processor's worth, not a ban: 150 ms of GS work a second is 0.35 s on an A55.
-	const HostView view = View(kRg55g1App);
-	bool offered = false;
-	for (const Candidate& c : RankPlans(view, Measured(700, 150, 120, Regime::BelowFullSpeed), {}, std::nullopt))
-		offered |= OnlySlow(c.plan.Mask(Thread::GSFront), 0xC0);
-	EXPECT_TRUE(offered);
-}
-
-TEST(PlacementCarry, WithoutDemandTheFourThreadsOfAFrameGoOnTheFastClassesOnly)
-{
-	for (const Device* device : {&kRg55g1App, &kSd865, &kMq65, &kRg477v, &kDuo})
-	{
-		const HostView view = View(*device);
-		const u64 fast = RankPlans(view, std::nullopt, {}, std::nullopt).front().plan.Mask(Thread::EE);
-		for (const Candidate& c : RankPlans(view, std::nullopt, {}, std::nullopt))
-		{
-			for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
-				EXPECT_EQ(c.plan.Mask(t) & ~fast, 0u) << device->name;
-		}
-	}
 }
