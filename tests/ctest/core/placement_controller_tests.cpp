@@ -210,6 +210,9 @@ TEST(PlacementController, AMaskTrialThatDoesNotBeatTheBarIsUndoneAndRemembered)
 
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
+	// Within two points of the bar: a second look first.
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
+	ASSERT_EQ(rig.FeedUntilAction().plan, start.plan);
 	const ControllerAction undo = rig.FeedUntilAction();
 	ASSERT_EQ(undo.kind, Kind::Undo);
 	EXPECT_TRUE(undo.remembered);
@@ -345,7 +348,12 @@ TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsFivePercent)
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.trial, TrialKind::Structural);
 
-	// 6 s of settle and 4 windows of measurement.
+	// 6 s of settle and 4 windows of measurement; within two points of the bar, so a second look, the same again.
+	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
+	const ControllerAction first = rig.FeedUntilAction(2.0);
+	ASSERT_EQ(first.kind, Kind::Undo);
+	EXPECT_FALSE(first.remembered);
+	ASSERT_EQ(rig.FeedUntilAction().plan, start.plan);
 	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
 	const ControllerAction undo = rig.FeedUntilAction(2.0);
 	ASSERT_EQ(undo.kind, Kind::Undo);
@@ -363,6 +371,69 @@ TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsFivePercent)
 				<< "a structural loss is remembered by its structure";
 		}
 	}
+}
+
+namespace
+{
+	// A structural trial on a slow game whose gain is `first`, then `second` at the next look; the actions, in order.
+	std::vector<ControllerAction> TwoLooks(double first, double second)
+	{
+		Rig rig;
+		rig.limits = {};
+		const Plan standing = StandingLayout(rig.host, rig.limits);
+		int looks = 0;
+		rig.fps_of = [&](const Plan& p) {
+			if (PlacementController::StructuralDistance(p, standing) == 0)
+				return 40.0;
+			return 40.0 * (1.0 + (looks <= 1 ? first : second));
+		};
+		rig.Begin(standing);
+		std::vector<ControllerAction> out;
+		for (int i = 0; i < 6; i++)
+		{
+			const ControllerAction a = rig.FeedUntilAction();
+			if (a.kind == Kind::None)
+				break;
+			if (a.kind == Kind::StartTrial)
+			{
+				if (a.trial != TrialKind::Structural)
+					break;
+				looks++;
+			}
+			out.push_back(a);
+			if (a.kind == Kind::Keep || (a.kind == Kind::Undo && a.remembered))
+				break;
+		}
+		return out;
+	}
+} // namespace
+
+TEST(PlacementController, AResultWithinTwoPointsOfTheBarGetsASecondLookAndTheMeanDecides)
+{
+	// NFS HP2 on the MQ65: the IOP thread on measured +4.6% in one run, rejected, and +5.3% in the next, kept.
+	std::vector<ControllerAction> a = TwoLooks(0.046, 0.053);
+	ASSERT_EQ(a.size(), 4u);
+	EXPECT_EQ(a[0].kind, Kind::StartTrial);
+	EXPECT_EQ(a[1].kind, Kind::Undo) << "back to the baseline for a second look";
+	EXPECT_FALSE(a[1].remembered);
+	EXPECT_EQ(a[2].kind, Kind::StartTrial);
+	EXPECT_EQ(a[2].plan, a[0].plan) << "the same trial again";
+	EXPECT_EQ(a[3].kind, Kind::Undo) << "the mean, 4.95%, is under the bar";
+	EXPECT_TRUE(a[3].remembered);
+
+	a = TwoLooks(0.046, 0.060);
+	ASSERT_EQ(a.size(), 4u);
+	EXPECT_EQ(a[3].kind, Kind::Keep) << "the mean, 5.3%, clears it";
+	EXPECT_NEAR(a[3].after / a[3].before - 1.0, 0.053, 1e-9);
+
+	// Far from the bar either way: decided at once.
+	a = TwoLooks(0.08, 0.08);
+	ASSERT_EQ(a.size(), 2u);
+	EXPECT_EQ(a[1].kind, Kind::Keep);
+	a = TwoLooks(-0.09, -0.09);
+	ASSERT_EQ(a.size(), 2u);
+	EXPECT_EQ(a[1].kind, Kind::Undo);
+	EXPECT_TRUE(a[1].remembered);
 }
 
 TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)

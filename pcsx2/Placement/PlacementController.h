@@ -18,7 +18,8 @@
 //   mask        the masks only (free: one system call per thread). Below full speed, when the model has preferred
 //               the same candidate by more than mask_margin for mask_streak windows in a row. Kept when the median
 //               frame rate beats the baseline by more than the larger of mask_bar and twice the baseline's own
-//               window-to-window spread.
+//               window-to-window spread. A mask or structural result within second_look_band of its bar gets a
+//               second look (the plan before, a new baseline, the same trial) and is decided on the mean of the two.
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a state load or scene break, or once
@@ -78,6 +79,9 @@ namespace Placement
 		double mask_bar = 0.03;
 		double spread_factor = 2.0;
 		double structural_bar = 0.05;
+		/// A mask or structural result this close to its bar, either side, is not decided on one look: back to the plan
+		/// before, a new baseline, the same trial again, and the mean of the two gains against the mean of the two bars.
+		double second_look_band = 0.02;
 
 		/// Bars on a free change at full speed.
 		double cpu_bar = 0.03;
@@ -252,6 +256,17 @@ namespace Placement
 			std::vector<double> cpu;
 			std::vector<double> longest;
 			bool late = false;
+			/// A second look: the gain and the bar of the first.
+			std::optional<std::pair<double, double>> first_look;
+		};
+
+		/// A trial whose first look was within second_look_band of its bar, to be tried again once a new baseline is in.
+		struct SecondLook
+		{
+			TrialKind kind = TrialKind::Mask;
+			Plan plan;
+			double gain = 0;
+			double bar = 0;
 		};
 
 		struct SleepRecord
@@ -292,6 +307,7 @@ namespace Placement
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;
+		std::optional<SecondLook> m_second_look;
 
 		// Watching: the last windows, and the streaks.
 		std::vector<double> m_hist_fps;

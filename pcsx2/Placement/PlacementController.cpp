@@ -171,6 +171,7 @@ namespace Placement
 		m_session_rejected.clear();
 		m_sleep.clear();
 		m_trial.reset();
+		m_second_look.reset();
 		m_clock = 0;
 		m_last_reason.clear();
 		m_opportunity = true;
@@ -218,6 +219,7 @@ namespace Placement
 		std::optional<ControllerAction> out;
 		if (m_trial)
 			out = UndoTrial(Forget::Nothing, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
+		m_second_look.reset(); // what it measured was another scene
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 			m_opportunity = true;
 		ResetPrimeArbiter();
@@ -394,7 +396,21 @@ namespace Placement
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
 		m_headroom_streak = (w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
 
-		if (m_hist_fps.size() < n || !w.demand)
+		if (m_hist_fps.size() < n)
+			return {};
+		if (m_second_look)
+		{
+			SecondLook look = *m_second_look;
+			m_second_look.reset();
+			if (!IsRejected(look.plan, m_current, m_rejected))
+			{
+				ControllerAction a = StartTrial(look.kind, look.plan,
+					fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
+				m_trial->first_look = std::make_pair(look.gain, look.bar);
+				return a;
+			}
+		}
+		if (!w.demand)
 			return {};
 
 		const bool headroom = m_headroom_streak >= m_policy.headroom_windows;
@@ -644,15 +660,31 @@ namespace Placement
 		const Summary b = Summarize(t.base_fps);
 		const Summary m = Summarize(t.fps);
 		const double floor = (t.kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
-		const double bar = std::max(floor, m_policy.spread_factor * b.spread);
-		const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
+		double bar = std::max(floor, m_policy.spread_factor * b.spread);
+		double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
+		if (!t.first_look && std::fabs(gain - bar) <= m_policy.second_look_band)
+		{
+			m_second_look = SecondLook{t.kind, t.plan, gain, bar};
+			ControllerAction a = UndoTrial(Forget::Nothing,
+				fmt::format("the {} change measured {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%): too close to call; a second look after a new baseline",
+					TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0));
+			a.before = b.median;
+			a.after = m.median;
+			a.bar = bar;
+			return a;
+		}
+		if (t.first_look)
+		{
+			gain = 0.5 * (gain + t.first_look->first);
+			bar = 0.5 * (bar + t.first_look->second);
+		}
 		if (gain > bar)
 		{
 			keep.before = b.median;
-			keep.after = m.median;
+			keep.after = b.median * (1.0 + gain);
 			keep.bar = bar;
-			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)", TrialKindName(t.kind),
-				b.median, m.median, gain * 100.0, bar * 100.0);
+			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)", TrialKindName(t.kind),
+				b.median, m.median, gain * 100.0, t.first_look ? " over two looks" : "", bar * 100.0);
 			m_last_reason = keep.reason;
 			m_current = t.plan;
 			m_trial.reset();
@@ -660,10 +692,11 @@ namespace Placement
 			ClearHistory();
 			return keep;
 		}
-		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)",
-														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0));
+		const bool two = t.first_look.has_value();
+		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)",
+														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, two ? " over two looks" : "", bar * 100.0));
 		a.before = b.median;
-		a.after = m.median;
+		a.after = b.median * (1.0 + gain);
 		a.bar = bar;
 		return a;
 	}
