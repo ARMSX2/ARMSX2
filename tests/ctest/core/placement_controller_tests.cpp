@@ -801,6 +801,32 @@ TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort
 	EXPECT_NE(undo.reason.find("not full speed"), std::string::npos) << undo.reason;
 }
 
+TEST(PlacementBottleneck, ASwitchThatLoadsTheSaturatedThreadIsNotTried)
+{
+	// God of War II on the RG 55G1, second boot, the IOP thread on and the split stored as a loss: at 90% speed with the
+	// EE thread at 86 to 89% of the frame and the GS thread at 93 to 96%, "IOP thread off" was tried, which puts the IOP's
+	// work on the saturated EE thread. It lost (+1.8%, and -1.2% over two looks) and paid a 150 to 164 ms frame at each
+	// of its four switches. A switch that moves work onto a saturated thread is not tried.
+	Rig rig;
+	rig.host = View(kRg55g1);
+	rig.limits = {};
+	rig.demand = Shape(54.6, 880, 900, 0, 500, 60);
+	rig.fps_of = [](const Plan&) { return 54.6; };
+	const Plan iop_on = StandingLayout(rig.host, {Choice::On, Choice::Off, Choice::Free});
+	ASSERT_TRUE(iop_on.iop_thread);
+	Plan split_lost = iop_on;
+	split_lost.gs_split = true;
+	rig.Begin(iop_on, {split_lost});
+	rig.FeedFor(120.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind != Kind::StartTrial)
+			continue;
+		EXPECT_TRUE(a.plan.iop_thread) << a.reason;
+		EXPECT_TRUE(a.plan.vu1_thread) << a.reason;
+	}
+}
+
 TEST(PlacementBottleneck, AShortfallWithoutASaturatedThreadOpensNothing)
 {
 	ShortOfFullSpeed g(59.9);

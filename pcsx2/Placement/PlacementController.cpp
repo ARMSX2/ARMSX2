@@ -606,6 +606,13 @@ namespace Placement
 				const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
 				const auto relieves_ee = [&](const Plan& p) { return ee_full && p.iop_thread && !m_current.iop_thread; };
 				const auto relieves_gs = [&](const Plan& p) { return gs_full && p.gs_split && !m_current.gs_split; };
+				// Turning the IOP or VU1 thread off puts its work on the EE thread, the split off puts the back thread's on
+				// the GS front: neither is tried while that thread is saturated.
+				const auto loads_saturated = [&](const Plan& p) {
+					const bool onto_ee = (m_current.iop_thread && !p.iop_thread) || (m_current.vu1_thread && !p.vu1_thread);
+					const bool onto_gs = m_current.gs_split && !p.gs_split;
+					return (ee_full && onto_ee) || (gs_full && onto_gs);
+				};
 				enum class Pass { Fuller, Other, Any };
 				for (const Pass pass : {Pass::Fuller, Pass::Other, Pass::Any})
 				{
@@ -614,7 +621,7 @@ namespace Placement
 						const bool ee_first = ee_share >= gs_share;
 						const bool fuller = ee_first ? relieves_ee(c.plan) : relieves_gs(c.plan);
 						const bool other = ee_first ? relieves_gs(c.plan) : relieves_ee(c.plan);
-						if (refused(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other))
+						if (refused(c.plan) || loads_saturated(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other))
 							continue;
 						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
 							continue;

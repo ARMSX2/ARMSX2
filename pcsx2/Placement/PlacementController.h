@@ -25,7 +25,8 @@
 //               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
 //               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
 //               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
-//               ranked order. Kept when the median frame rate beats the baseline by more than the larger of
+//               ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
+//               EE is saturated, the split off while the GS is) is not tried. Kept when the median frame rate beats the baseline by more than the larger of
 //               structural_bar and twice the baseline's own window-to-window spread. A result within second_look_band
 //               of its bar gets a second look (the plan before, a new baseline, the same trial) and is decided on the
 //               mean of the two.
