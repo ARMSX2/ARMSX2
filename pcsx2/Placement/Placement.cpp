@@ -161,6 +161,11 @@ namespace
 	/// classes, the IOP thread on the slow ones where they hold two processors or more, else on the fast ones; the helpers
 	/// where the hot threads are not. Every plan has these masks: the structure and the waits are what the controller
 	/// tries, never where a thread runs.
+	///
+	/// The fast classes are never given more hot threads than they have processors. Where the threads put there outnumber
+	/// them, those threads get the whole allowed set instead, as the kernel places unconfined threads. Confined, EE, GS and
+	/// VU1 on the RG 55G1's two A78s each waited 190 to 330 ms of every second for a processor (15 to 36 unconfined),
+	/// their longest frames were 34 to 83 ms against 27 to 50, and God of War II ran at 57.6 fps against 58.4.
 	Plan WithMasks(Plan plan, const std::vector<ProcessorClass>& classes)
 	{
 		const Sets sets = MakeSets(classes);
@@ -170,6 +175,9 @@ namespace
 		plan.masks[Idx(Thread::GSBack)] = plan.gs_split ? sets.fast : 0;
 		plan.masks[Idx(Thread::VU1)] = plan.vu1_thread ? sets.fast : 0;
 		plan.masks[Idx(Thread::IOP)] = plan.iop_thread ? (slow_free ? sets.slow : sets.fast) : 0;
+		const int on_fast = static_cast<int>(std::count(plan.masks.begin(), plan.masks.end(), sets.fast));
+		if (on_fast > Count(sets.fast))
+			std::replace(plan.masks.begin(), plan.masks.end(), sets.fast, sets.all);
 		plan.helper_mask = HelperMask(plan, classes);
 		return plan;
 	}
@@ -342,10 +350,11 @@ bool Placement::PrimeApplies(const Plan& plan, const PrimeSplit& split)
 {
 	if (split.prime == 0)
 		return false;
+	// Exactly as full: threads that outnumber the class are not confined to it (WithMasks), and the prime is not given.
 	int on_fast = 0;
 	for (u64 mask : plan.masks)
 		on_fast += (mask & split.prime) != 0;
-	return on_fast >= Count(split.prime | split.rest);
+	return on_fast == Count(split.prime | split.rest);
 }
 
 Placement::Plan Placement::FitPrime(Plan plan, const PrimeSplit& split, std::optional<Thread> owner)
@@ -576,9 +585,9 @@ std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, 
 		plan.prime_owner = Thread::EE;
 		plan.*sw.on = !(current.*sw.on);
 		plan.waits[static_cast<size_t>(sw.group)] = Wait::Spin;
-		// An added thread goes where the standing layout puts it.
-		plan.masks[Idx(sw.thread)] = WithMasks(plan, classes).masks[Idx(sw.thread)];
-		plan.helper_mask = HelperMask(plan, classes);
+		// Every thread goes where the standing layout puts it for the new structure: one thread more or less can take the
+		// frame threads over the fast classes' processor count or back under it.
+		plan = WithMasks(plan, classes);
 		if (!IsValidFor(plan, classes, limits) || !Carries(plan, classes, demand, current))
 			continue;
 		Entry e;

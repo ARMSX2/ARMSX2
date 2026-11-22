@@ -937,9 +937,9 @@ namespace
 
 TEST(PlacementController, AtFullSpeedNoTrialMovesAThreadToAnotherClass)
 {
-	// Burnout 3 and Shadow of the Colossus on the RG 55G1 at full speed: EE, GS and VU1 on the two A78s, so the model saw
-	// VU1 or the GS thread on the A55s as a saving, and the free trials that moved them there cost +48 to +70% CPU each,
-	// 14 of 14 lost. Only wait groups are tried now.
+	// Burnout 3 and Shadow of the Colossus on the RG 55G1 at full speed: EE, GS and VU1 were on the two A78s, so the model
+	// saw VU1 or the GS thread on the A55s as a saving, and the free trials that moved them there cost +48 to +70% CPU each,
+	// 14 of 14 lost. Only wait groups are tried now. The three threads outnumber the A78s and run on the whole set.
 	Rig rig;
 	rig.host = View(kRg55g1Caps);
 	rig.limits = Fixed(false, false, true);
@@ -950,7 +950,7 @@ TEST(PlacementController, AtFullSpeedNoTrialMovesAThreadToAnotherClass)
 	rig.demand[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = At(250, 59.94);
 	rig.demand[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = At(300, 59.94);
 	const Plan standing = StandingLayout(rig.host, rig.limits);
-	ASSERT_EQ(standing.Mask(Thread::VU1), 0xC0u);
+	ASSERT_EQ(standing.Mask(Thread::VU1), 0xFFu);
 	rig.Begin(standing);
 	rig.FeedFor(240.0);
 	for (const ControllerAction& a : rig.log)

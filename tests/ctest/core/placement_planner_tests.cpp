@@ -445,7 +445,7 @@ TEST(PlacementStanding, TheFirstCandidateWithoutDemandIsTheStandingLayout)
 		{"SD865", 0xF0, true, false, 0, 0x0F},
 		{"MQ65", 0xF0, true, false, 0, 0x0F},
 		{"RG477V", 0xF0, true, false, 0, 0x0F},
-		{"RG55G1", 0xC0, true, false, 0, 0x3F},
+		{"RG55G1", 0xFF, true, false, 0, 0x3F},
 		{"Duo", 0xF8, true, false, 0, 0x07},
 		{"Nova", 0xF8, true, false, 0, 0x07},
 		{"M2Max", 0xFF0, true, false, 0, 0x0F},
@@ -515,11 +515,68 @@ TEST(PlacementStanding, TheIopThreadStartsOffOnEveryLayout)
 		EXPECT_FALSE(standing.iop_thread) << device->name;
 		EXPECT_EQ(standing.vu1_thread, cpus.size() >= 3) << device->name;
 		EXPECT_FALSE(standing.gs_split) << device->name;
-		// The fast class is today's performance tier.
-		EXPECT_EQ(standing.Mask(Thread::EE), IopThread::PerformanceMask(cpus)) << device->name;
+		// The fast class is today's performance tier, unless it has fewer processors than the frame threads (the RG
+		// 55G1's two A78s against EE, GS and VU1): then the whole set.
+		const u64 fast = IopThread::PerformanceMask(cpus);
+		EXPECT_EQ(standing.Mask(Thread::EE), Count(fast) >= 3 ? fast : AllowedOf(View(*device))) << device->name;
 	}
 	// The MQ65 with two of its A73s online, where the old two-or-three-fast-cores rule was measured.
 	EXPECT_FALSE(StandingLayout(View(kMq65, 0x3F), {}).iop_thread);
+}
+
+TEST(PlacementStanding, AClassIsNeverGivenMoreFrameThreadsThanItHasProcessors)
+{
+	// Where the frame threads outnumber the fast classes' processors they are not confined there: they get the whole
+	// allowed set, as master leaves them. Confined, EE, GS and VU1 on the RG 55G1's two A78s each waited 190 to 330 ms of
+	// every second for a processor (unconfined by hand 15 to 36) and God of War II ran at 57.6 fps against 58.4. The
+	// prime rule applies only where they fit: a class exactly as full as it has processors.
+	const Device kOnePlusTwo{"1+2+4", {{0, 4, 300}, {4, 2, 870}, {6, 1, 1024}}};
+	struct Row
+	{
+		const char* name;
+		HostView view;
+		u64 frame[3]; // the EE's, GS's and VU1's mask with 2, 3 and 4 frame threads
+		u64 helpers[3];
+		u64 prime[3];
+	};
+	const Row rows[] = {
+		{"SD865", View(kSd865), {0xF0, 0xF0, 0xF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0x80}},
+		{"MQ65", View(kMq65), {0xF0, 0xF0, 0xF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
+		{"MQ65 cpu0-5", View(kMq65, 0x3F), {0x30, 0x3F, 0x3F}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
+		{"RG477V", View(kRg477v), {0xF0, 0xF0, 0xF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
+		{"RG55G1", View(kRg55g1), {0xC0, 0xFF, 0xFF}, {0x3F, 0x3F, 0x3F}, {0, 0, 0}},
+		{"Duo", View(kDuo), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0}},
+		{"Duo cpu3-7", View(kDuo, 0xF8), {0xF8, 0xF8, 0xF8}, {0xF8, 0xF8, 0xF8}, {0, 0, 0}},
+		{"Nova", View(kNova), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0}},
+		{"M2Max", View(kM2Max), {0xFF0, 0xFF0, 0xFF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
+		{"RK3562", View(kRk3562), {0x0F, 0x0F, 0x0F}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
+		{"1+2+4", View(kOnePlusTwo), {0x70, 0x70, 0x7F}, {0x0F, 0x0F, 0x0F}, {0, 0x40, 0}},
+	};
+	for (const Row& r : rows)
+	{
+		for (int hot = 2; hot <= 4; hot++)
+		{
+			Limits limits;
+			limits.iop_thread = Choice::Off;
+			limits.vu1_thread = hot >= 3 ? Choice::On : Choice::Off;
+			limits.gs_split = hot >= 4 ? Choice::On : Choice::Off;
+			const Plan plan = StandingLayout(r.view, limits);
+			const std::string what = std::string(r.name) + ", " + std::to_string(hot) + " frame threads";
+			EXPECT_EQ(plan.Mask(Thread::EE), r.frame[hot - 2]) << what;
+			EXPECT_EQ(plan.Mask(Thread::GSFront), r.frame[hot - 2]) << what;
+			EXPECT_EQ(plan.Mask(Thread::VU1), hot >= 3 ? r.frame[hot - 2] : 0) << what;
+			EXPECT_EQ(plan.Mask(Thread::GSBack), hot >= 4 ? r.frame[hot - 2] : 0) << what;
+			EXPECT_EQ(plan.helper_mask, r.helpers[hot - 2]) << what;
+			EXPECT_EQ(plan.prime, r.prime[hot - 2]) << what;
+			EXPECT_TRUE(IsValid(plan, r.view, limits)) << what;
+			// Every plan the planner offers has the same masks for the same structure.
+			for (const Candidate& c : RankPlans(r.view, std::nullopt, limits, std::nullopt))
+			{
+				if (c.plan.vu1_thread == plan.vu1_thread && c.plan.gs_split == plan.gs_split && !c.plan.iop_thread)
+					EXPECT_EQ(c.plan.Mask(Thread::EE), r.frame[hot - 2]) << what;
+			}
+		}
+	}
 }
 
 TEST(PlacementStanding, WithoutDemandTheRestFollowByHowLittleTheyChange)
@@ -627,15 +684,15 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 	// fast class, wherever there are four fast processors; on two, VU1 goes back to the EE thread so two threads have
 	// two processors. Light: the structure of the plan in effect (the standing layout) stays and every wait sleeps.
 	//
-	// The RG 55G1 rows are the model's own proposals: under the EE-limited shape it keeps the GS on the A78s with the EE
-	// and VU1 threads (it used to split the GS over the A55s, which no longer fits one A55: a hand-set plan like it lost
-	// 22 to 69%), and under the GS-limited shape it puts VU1 back on the EE thread and gives the GS thread the other A78.
-	// The IOP thread stays off there, as it starts.
+	// The RG 55G1 rows are the model's own proposals. EE, GS and VU1 outnumber its two A78s, so they run on the whole set,
+	// and the model puts the thread that does not fit on an A55 at an A55's speed: under the EE-limited shape it splits the
+	// GS so that each half is shorter there; under the GS-limited shape it puts VU1 back on the EE thread, which brings
+	// the two threads back onto the A78s. The IOP thread stays off there, as it starts.
 	const Shaped expected[] = {
 		{"SD865", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"MQ65", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"RG477V", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1", {false, false, true}, {false, false, false}, {false, false, true}},
+		{"RG55G1", {false, true, true}, {false, false, false}, {false, false, true}},
 		{"Duo", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"Nova", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"M2Max", {false, false, true}, {false, true, true}, {false, false, true}},
@@ -682,7 +739,9 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 			else
 			{
 				EXPECT_TRUE(PresentWaitsSleep(first)) << where;
-				EXPECT_EQ(first.Mask(Thread::EE) & ~fastest, 0u) << where;
+				// The fastest class alone, unless the frame threads outnumber the fast processors.
+				if (first.Mask(Thread::EE) != AllowedOf(view))
+					EXPECT_EQ(first.Mask(Thread::EE) & ~fastest, 0u) << where;
 			}
 		}
 	}

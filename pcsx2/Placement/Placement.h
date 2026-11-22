@@ -204,7 +204,7 @@ namespace Placement
 	/// The threads that may own the prime: the ones the frame can wait on.
 	bool IsPrimeContender(Thread t);
 
-	/// Whether `plan` gives the prime to a thread. With the fastest class as full of hot threads as it has processors
+	/// Whether `plan` gives the prime to a thread. With the fastest class exactly as full of hot threads as it has processors
 	/// (four on the SD865's four big cores: the GS split on), the kernel does not keep the busiest thread on the
 	/// prime; it trades it among them about a hundred times a second, and Spider-Man 3 then loses 16 to 21% of its
 	/// headroom. With fewer, the kernel's own balancing already puts the busiest thread there and pinning one cost
@@ -227,8 +227,10 @@ namespace Placement
 	/// The plan for a game with no measurements yet: EE and GS on the fastest classes (the fewest of them that
 	/// hold two processors), the VU1 thread beside them wherever the allowed set has two processors, the IOP thread and
 	/// the GS split only where forced, every wait spinning. A forced IOP thread goes on the slower classes where they hold
-	/// two processors or more, else beside the others. Helpers go where the hot threads are not; where every class holds
-	/// one, on the slower classes (with the IOP thread), and on the whole set only where there is one class.
+	/// two processors or more, else beside the others. Where the threads for the fastest classes outnumber their
+	/// processors (EE, GS and VU1 on the RG 55G1's two A78s) they get the whole allowed set instead. Helpers go where the
+	/// hot threads are not; where every class holds one, on the slower classes (with the IOP thread), and on the whole set
+	/// only where there is one class.
 	///
 	/// The IOP thread starts off on every layout, two fast cores included: on the RG 55G1 it cost 34 to 37% more CPU per
 	/// frame for under 1% frame rate. The placement controller turns it on below full speed when the EE is saturated.
@@ -268,9 +270,9 @@ namespace Placement
 
 	/// The plans one structural switch (the IOP thread, the GS split or the VU1 thread turned on or off) away from
 	/// `current`, the plan the demand was measured under, lower predicted frame time first. Each is `current` with one
-	/// thread added or removed: every thread that exists in both keeps its mask and its waits, a removed thread's work
-	/// goes where the model puts it, and an added thread gets its standing mask, where it keeps the rules (IsValid, and
-	/// a frame's threads where one processor carries them). The helper mask and the prime follow. At most one plan per
-	/// switch.
+	/// thread added or removed: every thread that exists in both keeps its waits, a removed thread's work goes where the
+	/// model puts it, and every thread gets the standing mask of the new structure, where it keeps the rules (IsValid,
+	/// and a frame's threads where one processor carries them). The helper mask and the prime follow. At most one plan
+	/// per switch.
 	std::vector<Candidate> RankSwitches(const HostView& host, const Demand& demand, const Limits& limits, const Plan& current);
 } // namespace Placement
