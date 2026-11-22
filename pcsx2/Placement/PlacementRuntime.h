@@ -88,7 +88,7 @@ namespace Placement
 	ThreadDecision DecideThread(const ThreadChoiceInputs& in);
 
 	/// The three decisions in effect, for the placement's log line and problem reports: "IOP thread on (player, this
-	/// game), GS split off (chosen), VU1 thread on (game database)".
+	/// game), GS split auto (chosen), VU1 thread on (game database)".
 	struct ThreadDecisions
 	{
 		ThreadDecision iop;

@@ -303,7 +303,7 @@ namespace Placement
 	std::string DescribeDecisions(const ThreadDecisions& d)
 	{
 		const auto one = [](const char* name, const ThreadDecision& t) {
-			return fmt::format("{} {} ({})", name, t.limit == Choice::Free ? "free" : (t.start ? "on" : "off"), ChoiceSourceText(t.source));
+			return fmt::format("{} {} ({})", name, t.limit == Choice::Free ? "auto" : (t.start ? "on" : "off"), ChoiceSourceText(t.source));
 		};
 		return fmt::format("{}, {}, {}", one("IOP thread", d.iop), one("GS split", d.split), one("VU1 thread", d.vu1));
 	}
@@ -452,8 +452,9 @@ namespace Placement
 			rt.stored_set_aside = false;
 			const StoredRecord& record = RecordFor(rt, signature, rt.classes);
 			rt.structure = record.kept ? std::optional<Structure>(StructureOf(*record.kept)) : std::nullopt;
-			SetDesiredPlan(record.kept);
-			if (record.kept)
+			const bool agrees = !record.kept || PlanAllowedBy(*record.kept, allowed);
+			SetDesiredPlan(agrees ? record.kept : std::nullopt);
+			if (record.kept && agrees)
 				Console.WriteLn("Placement: the stored plan for processors %s applies: %s", signature.c_str(), EncodePlan(*record.kept, rt.classes).c_str());
 			rt.active = false; // the controller starts over on the new record
 		}
@@ -469,7 +470,7 @@ namespace Placement
 			const bool agrees = PlanAllowedBy(as_plan, allowed);
 			if (!agrees && !rt.stored_set_aside)
 			{
-				Console.WriteLn("Placement: the plan in the record is not applied while a thread is forced against it (%s).", text.c_str());
+				Console.WriteLn("Placement: the stored plan is kept but not applied while a thread is forced against it (%s).", text.c_str());
 				SetDesiredPlan(std::nullopt);
 			}
 			else if (agrees && rt.stored_set_aside)

@@ -937,10 +937,10 @@ TEST(PlacementChoice, TheLogLineSaysWhoDecidedEachThread)
 	d.iop = {Choice::On, true, ChoiceSource::PlayerGame, true};
 	d.split = {Choice::Free, false, ChoiceSource::Chosen, false};
 	d.vu1 = {Choice::On, true, ChoiceSource::Database, false};
-	EXPECT_EQ(DescribeDecisions(d), "IOP thread on (player, this game), GS split free (chosen), VU1 thread on (game database)");
+	EXPECT_EQ(DescribeDecisions(d), "IOP thread on (player, this game), GS split auto (chosen), VU1 thread on (game database)");
 	d.iop = {Choice::Off, false, ChoiceSource::Impossible, false};
 	d.vu1 = {Choice::Off, false, ChoiceSource::PlayerGlobal, false};
-	EXPECT_EQ(DescribeDecisions(d), "IOP thread off (not possible here), GS split free (chosen), VU1 thread off (player)");
+	EXPECT_EQ(DescribeDecisions(d), "IOP thread off (not possible here), GS split auto (chosen), VU1 thread off (player)");
 }
 
 TEST(PlacementChoice, AStoredPlanIsAllowedOnlyWhereNoForcedThreadDisagrees)
