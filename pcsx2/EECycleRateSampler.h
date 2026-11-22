@@ -275,8 +275,20 @@ namespace EECycleRateSampler
 	//
 	// CPU thread only.
 
-	// Starts or stops counting for the tally. Idempotent.
-	void RequestTally(bool wanted);
+	// Who asks for the tally. Each asks and lets go on its own; the totals are kept while any of them asks.
+	enum class TallyClient : u8
+	{
+		AutoTune = 1 << 0,
+		Placement = 1 << 1, // the thread placement controller, which runs whether auto-tune is on or not
+	};
+
+	// Starts or stops counting for the tally on behalf of `client`. Idempotent per client.
+	void RequestTally(TallyClient client, bool wanted);
+
+	// The governor is live and gathering evidence for a step or measuring one it took: overload windows are being
+	// counted toward a step down, or it is in the cooldown after a step. Another tuner changing what the EE runs on
+	// now would be read as the step's effect. CPU thread.
+	bool GovernorMeasuring();
 
 	// The totals so far, since the VM started or since counting began, whichever is later. False
 	// when no tally is requested: the totals are not being kept and would read as zero waits.

@@ -205,6 +205,17 @@ namespace AutoTune
 	/// Once per frame, at vsync start.
 	void OnVSync();
 
+	/// One tuner at a time. The thread placement controller (Placement/PlacementRuntime.h) changed the plan: the windows
+	/// around it mean nothing, as after someone else's settings change. CPU thread.
+	void OnPlacementChanged();
+	/// A trial is being prepared, applied or measured: baselining, settling or measuring. The placement controller
+	/// starts nothing meanwhile, and auto-tune in turn treats the windows of a placement trial as unusable. CPU thread.
+	bool IsMeasuring();
+
+	/// Loads the running game's settings file, lets `edit` change it and saves it; false when the game has no file
+	/// name (no CRC) or it could not be saved. Shared with the placement record, which lives in the same section.
+	/// CPU thread.
+	bool EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit);
 
 	// The per-game record: any thread, no VM needed.
 

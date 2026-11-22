@@ -4,8 +4,10 @@
 #include "Placement/PlacementApplier.h"
 #include "Placement/HostView.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 
 #include "IopThread/IopThread.h"
+#include "PerformanceMetrics.h"
 #include "IopThread/IopThreadVm.h"
 #include "Config.h"
 
@@ -40,6 +42,8 @@ namespace Placement
 		std::vector<u32> s_capacity; // per processor, read once per VM
 		CgroupMounts s_mounts;
 		std::optional<Plan> s_plan;
+		std::optional<Plan> s_desired;
+		std::optional<HostView> s_host;
 		std::optional<u64> s_planned_bound;
 		std::array<u64, kThreadCount> s_granted = {};
 		std::string s_plan_text;
@@ -100,6 +104,19 @@ namespace Placement
 			std::erase_if(s_helpers_placed, [&](u32 tid) { return !seen.count(tid); });
 		}
 
+		// Android's performance hint session is given the threads the plan has: the ones that run all frame.
+		void HintThreadsLocked(const Plan& plan)
+		{
+			const std::array<u32, kThreadCount> tids = ThreadObserver::RegisteredThreads();
+			std::vector<int32_t> hinted;
+			for (size_t i = 0; i < kThreadCount; i++)
+			{
+				if (tids[i] != 0 && plan.masks[i] != 0)
+					hinted.push_back(static_cast<int32_t>(tids[i]));
+			}
+			PerformanceMetrics::AdpfSetThreads(hinted);
+		}
+
 		void ApplyMasksLocked(const Plan& plan)
 		{
 			const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
@@ -107,6 +124,21 @@ namespace Placement
 				s_granted[i] = ThreadObserver::SetThreadMask(static_cast<ThreadObserver::Role>(i), masks[i]).value_or(0);
 			PlaceGsFollowersLocked();
 			PlaceHelpersLocked(true);
+			HintThreadsLocked(plan);
+		}
+
+		void TakePlanLocked(const Plan& plan)
+		{
+			const bool changed = !s_plan || *s_plan != plan;
+			s_plan = plan;
+			ApplyMasksLocked(plan);
+			ApplyWaits(plan);
+			if (changed)
+			{
+				s_plan_text = DescribePlan(plan, s_planned_bound);
+				s_reapply_logged = false;
+				Console.WriteLn("Placement: %s", s_plan_text.c_str());
+			}
 		}
 
 		HostView ReadHostViewLocked(std::optional<u64>* bound)
@@ -122,7 +154,12 @@ namespace Placement
 			std::optional<u64> bound;
 			const HostView host = ReadHostViewLocked(&bound);
 			s_planned_bound = bound;
-			ApplyPlan(host, LimitsInEffect(), s_plan, std::nullopt);
+			s_host = host;
+			const Limits limits = LimitsInEffect();
+			if (s_desired && IsValid(*s_desired, host, limits))
+				TakePlanLocked(*s_desired);
+			else
+				ApplyPlan(host, limits, s_plan, std::nullopt);
 		}
 	} // namespace
 
@@ -179,17 +216,34 @@ namespace Placement
 		if (ranked.empty())
 			return current.value_or(Plan{});
 
-		const Plan& plan = ranked.front().plan;
-		const bool changed = !s_plan || *s_plan != plan;
-		s_plan = plan;
-		ApplyMasksLocked(plan);
-		if (changed)
-		{
-			s_plan_text = DescribePlan(plan, s_planned_bound);
-			s_reapply_logged = false;
-			Console.WriteLn("Placement: %s", s_plan_text.c_str());
-		}
+		const Plan plan = ranked.front().plan;
+		TakePlanLocked(plan);
 		return plan;
+	}
+
+	void SetDesiredPlan(const std::optional<Plan>& plan)
+	{
+		std::unique_lock lock(s_mutex);
+		s_desired = plan;
+		ReplanLocked();
+	}
+
+	std::optional<Plan> PlanInEffect()
+	{
+		std::unique_lock lock(s_mutex);
+		return s_plan;
+	}
+
+	std::optional<HostView> HostViewInEffect()
+	{
+		std::unique_lock lock(s_mutex);
+		return s_plan ? s_host : std::nullopt;
+	}
+
+	void ApplyWaits(const Plan& plan)
+	{
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+			SetWaitPolicy(static_cast<WaitGroup>(g), plan.waits[g]);
 	}
 
 	void Activate()
@@ -213,6 +267,8 @@ namespace Placement
 		}
 		s_active = false;
 		s_plan.reset();
+		s_desired.reset();
+		s_host.reset();
 		s_planned_bound.reset();
 		s_granted = {};
 		s_plan_text.clear();

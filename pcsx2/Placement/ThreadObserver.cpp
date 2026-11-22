@@ -7,6 +7,7 @@
 #include "Placement/WaitPolicy.h"
 
 #include "PerformanceMetrics.h"
+#include "Placement/PlacementRuntime.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "VU.h"
@@ -710,7 +711,16 @@ namespace ThreadObserver
 			return fmt::format("{{\"ok\":true,\"waits\":{}}}", WaitsJson());
 		}
 
+		if (w[0] == "controller" && w.size() <= 2)
+		{
+			if (w.size() == 2 && w[1] != "hold" && w[1] != "run")
+				return ErrorJson("controller [hold|run]");
+			if (w.size() == 2)
+				Placement::SetDebugHold(w[1] == "hold");
+			return fmt::format("{{\"ok\":true,\"controller\":{}}}", Placement::DescribeControllerJson());
+		}
+
 		return ErrorJson("commands: trace on|off, window, mask <thread> <hex>, helpers <hex>, clear [<thread>|helpers], "
-						 "wait <group|all> spin|sleep");
+						 "wait <group|all> spin|sleep, controller [hold|run]");
 	}
 } // namespace ThreadObserver

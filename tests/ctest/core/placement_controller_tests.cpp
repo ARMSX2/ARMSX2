@@ -10,6 +10,7 @@
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
+#include "Placement/PlacementRuntime.h"
 
 #include <functional>
 #include <optional>
@@ -541,4 +542,14 @@ TEST(PlacementController, UnusableWindowsCountForNothing)
 	for (int i = 0; i < 200; i++)
 		EXPECT_EQ(rig.ctl.OnWindow(w, ctx).kind, Kind::None);
 	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling);
+}
+
+// ---- may use ----
+
+TEST(PlacementMayUse, OnlyASwitchTurnedOffAgainstTheHostsDefaultIsALimit)
+{
+	EXPECT_EQ(MayUse(false, true), Choice::Off) << "the player turned off what this host would have on";
+	EXPECT_EQ(MayUse(false, false), Choice::Free) << "off at its default is the host's choice, not the player's";
+	EXPECT_EQ(MayUse(true, false), Choice::Free);
+	EXPECT_EQ(MayUse(true, true), Choice::Free);
 }

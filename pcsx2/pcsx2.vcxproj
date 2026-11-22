@@ -743,6 +743,7 @@
     <ClCompile Include="PerGameOverrides.cpp" />
     <ClCompile Include="Placement\Placement.cpp" />
     <ClCompile Include="Placement\PlacementApplier.cpp" />
+    <ClCompile Include="Placement\PlacementRuntime.cpp" />
     <ClCompile Include="Placement\PlacementStore.cpp" />
     <ClCompile Include="Placement\PlacementController.cpp" />
     <ClCompile Include="Placement\PlacementDemand.cpp" />
@@ -1323,6 +1324,7 @@
     <ClInclude Include="PerGameOverrides.h" />
     <ClInclude Include="Placement\Placement.h" />
     <ClInclude Include="Placement\PlacementApplier.h" />
+    <ClInclude Include="Placement\PlacementRuntime.h" />
     <ClInclude Include="Placement\PlacementStore.h" />
     <ClInclude Include="Placement\PlacementController.h" />
     <ClInclude Include="Placement\PlacementDemand.h" />

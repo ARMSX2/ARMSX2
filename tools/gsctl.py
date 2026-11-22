@@ -351,6 +351,8 @@ def main():
     q = th.add_parser("wait", help="hold a group of waits at spin or sleep until cleared; the plan does not move it")
     q.add_argument("group", choices=["eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "all"])
     q.add_argument("policy", choices=["spin", "sleep"])
+    q = th.add_parser("controller", help="the placement controller's state; hold freezes it, run lets it go")
+    q.add_argument("state", nargs="?", choices=["hold", "run"])
 
     args = ap.parse_args()
     if args.tcp:
@@ -425,6 +427,7 @@ def main():
                     "helpers": lambda: "helpers " + args.mask,
                     "clear": lambda: "clear" + (" " + args.what if args.what else ""),
                     "wait": lambda: "wait %s %s" % (args.group, args.policy),
+                    "controller": lambda: "controller" + (" " + args.state if args.state else ""),
                 }[args.threads_cmd]()
                 result = pine.threads(words)
                 print(json.dumps(result, indent=2))

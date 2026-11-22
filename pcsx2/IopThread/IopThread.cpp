@@ -5,7 +5,6 @@
 
 #include "IopThread/IopThread.h"
 
-#include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
 #include "common/Assertions.h"
 #include "common/FPControl.h"
@@ -230,7 +229,6 @@ namespace IopThread
 		// Per-thread setup, as in MTVU.cpp and MTGS.cpp.
 		Threading::SetNameOfCurrentThread(m_params.name);
 		ThreadObserver::ScopedThread observed(ThreadObserver::Role::IOP);
-		PerformanceMetrics::AdpfRegisterCallingThread();
 		PageFaultHandler::InstallSecondaryThread();
 		FPControlRegister::SetCurrent(m_params.fpcr);
 

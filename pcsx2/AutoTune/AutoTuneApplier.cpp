@@ -13,6 +13,7 @@
 #include "INISettingsInterface.h"
 #include "IopThread/IopThreadVm.h"
 #include "PerformanceMetrics.h"
+#include "Placement/PlacementRuntime.h"
 #include "VMManager.h"
 #include "Arcade/ArcadeInput.h"
 
@@ -432,15 +433,7 @@ namespace
 
 		bool EditGameFile(const std::function<void(SettingsInterface&)>& edit) override
 		{
-			const std::string path = RunningGameFilePath();
-			if (path.empty())
-				return false;
-
-			std::lock_guard lock(s_file_mutex);
-			INISettingsInterface ini(path);
-			ini.Load(); // a game with no file yet starts from an empty one
-			edit(ini);
-			return ini.Save();
+			return AutoTune::EditRunningGameFile(edit);
 		}
 
 		void ReloadGameSettings() override
@@ -560,7 +553,7 @@ namespace
 		m_controller.Reset();
 		// The waits and the dropped frames come from the governor's sampler, which only keeps them when asked.
 		// Asked before the baseline is read, so the first window is measured from a reading that was kept.
-		EECycleRateSampler::RequestTally(true);
+		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::AutoTune, true);
 		m_sampler.ResetLive();
 		m_session_timer.Reset();
 		OpenTrace();
@@ -577,7 +570,7 @@ namespace
 		m_applier.CancelTrial(apply);
 		m_controller.Reset();
 		m_trace.reset();
-		EECycleRateSampler::RequestTally(false);
+		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::AutoTune, false);
 		m_active = false;
 	}
 
@@ -593,7 +586,7 @@ namespace
 		}
 		m_controller.Reset();
 		m_trace.reset();
-		EECycleRateSampler::RequestTally(false);
+		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::AutoTune, false);
 		m_active = false;
 		m_pending_scene = m_pending_settings = m_pending_resume = false;
 	}
@@ -815,6 +808,10 @@ void AutoTune::OnVSync()
 	if (!rt.m_sampler.PollLive(&window))
 		return;
 
+	// The placement controller is measuring a plan of its own: this window is its, not a baseline of ours.
+	if (Placement::ControllerBusy())
+		window.usable = false;
+
 	// The steady-state checks that cost more than a flag read run once per window, not once per frame.
 	if (GSDumpReplayer::IsReplayingDump() || IopThread::CurrentVmConditions().ps1_mode)
 	{
@@ -823,6 +820,31 @@ void AutoTune::OnVSync()
 	}
 
 	rt.OnWindow(window);
+}
+
+void AutoTune::OnPlacementChanged()
+{
+	Rt().m_pending_settings = true;
+}
+
+bool AutoTune::IsMeasuring()
+{
+	const Runtime& rt = Rt();
+	return rt.m_active && rt.m_controller.GetPhase() != AutoTuneController::Phase::WarmUp &&
+	       rt.m_controller.GetPhase() != AutoTuneController::Phase::Watching;
+}
+
+bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit)
+{
+	const std::string path = RunningGameFilePath();
+	if (path.empty())
+		return false;
+
+	std::lock_guard lock(s_file_mutex);
+	INISettingsInterface ini(path);
+	ini.Load(); // a game with no file yet starts from an empty one
+	edit(ini);
+	return ini.Save();
 }
 
 AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
@@ -851,6 +873,7 @@ AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 			Runtime& rt = Rt();
 			rt.m_applier.CancelTrial(false);
 			rt.m_active = false; // starts over at the next vsync, reading the rejected steps from the cleaned file
+			Placement::ForgetStoredRecord(); // the section held the placement record too
 			AutoTune::ApplyScope applying;
 			VMManager::ReloadGameSettings();
 		});

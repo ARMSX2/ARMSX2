@@ -54,6 +54,19 @@ namespace Placement
 	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current,
 		const std::optional<Demand>& demand);
 
+	/// The plan the placement controller wants (PlacementRuntime). While it is valid for the processors and the threads
+	/// that exist, it is the plan applied, at every re-plan; otherwise the planner's first plan is, until the threads
+	/// it needs exist (an IOP thread that is starting, a GS back thread that waits for the renderer to reopen). Empty:
+	/// the planner's first plan. Applied at once when it is valid now.
+	void SetDesiredPlan(const std::optional<Plan>& plan);
+
+	/// The plan in effect and the host view it was made for; empty before a plan.
+	std::optional<Plan> PlanInEffect();
+	std::optional<HostView> HostViewInEffect();
+
+	/// Puts the plan's wait groups in effect (WaitPolicy.h). A policy the debug socket forces stays in effect over it.
+	void ApplyWaits(const Plan& plan);
+
 	/// VM boot: reads the host view and the limits in effect and applies a plan. From then on until Deactivate the
 	/// placement keeps itself current. Deactivate drops the plan and puts every thread back on the whole cpuset.
 	void Activate();

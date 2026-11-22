@@ -37,6 +37,7 @@
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
 #include "Placement/PlacementApplier.h"
+#include "Placement/PlacementRuntime.h"
 #include "Placement/ThreadObserver.h"
 #include "Placement/WaitPolicy.h"
 #include "R3000A.h"
@@ -495,7 +496,6 @@ bool VMManager::Internal::CPUThreadInitialize()
 	s_cpu_thread_id.store(std::this_thread::get_id(), std::memory_order_release);
 	PerformanceMetrics::SetCPUThread(Threading::ThreadHandle::GetForCallingThread());
 	ThreadObserver::RegisterCallingThread(ThreadObserver::Role::EE);
-	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: hint the EE thread's core (Android)
 
 	// On Win32, we have a bunch of things which use COM (e.g. SDL, XAudio2, etc).
 	// We need to initialize COM first, before anything else does, because otherwise they might
@@ -821,6 +821,8 @@ void VMManager::LoadSettings()
 	{
 		WarnAboutUnsafeSettings();
 		ApplyGameFixes();
+		// After the database: the IOP thread, the GS split and the VU1 thread as the thread placement decides them.
+		Placement::ResolveStructure(EmuConfig, *si);
 
 		// After the database, because a database cycle rate can change the answer. Logged once
 		// per apply; the governor resolves this itself every window without logging.
@@ -1114,6 +1116,7 @@ void VMManager::ApplySettings()
 	if (s_emulation_only_mode.load(std::memory_order_acquire))
 		ReleaseNonEssentialRuntimeResources(s_emulation_only_release_flags.load(std::memory_order_acquire));
 	AutoTune::OnSettingsApplied();
+	Placement::OnSettingsApplied();
 }
 
 void VMManager::ApplyCoreSettings()
@@ -1144,6 +1147,7 @@ void VMManager::ApplyCoreSettings()
 		LoadCoreSettings(*Host::GetSettingsInterface());
 		WarnAboutUnsafeSettings();
 		ApplyGameFixes();
+		Placement::ResolveStructure(EmuConfig, *Host::GetSettingsInterface());
 		EECycleRate::LogResolvedEligibility();
 	}
 
@@ -1151,6 +1155,7 @@ void VMManager::ApplyCoreSettings()
 	if (s_emulation_only_mode.load(std::memory_order_acquire))
 		ReleaseNonEssentialRuntimeResources(s_emulation_only_release_flags.load(std::memory_order_acquire));
 	AutoTune::OnSettingsApplied();
+	Placement::OnSettingsApplied();
 }
 
 bool VMManager::ReloadGameSettings()
@@ -2464,6 +2469,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	PerformanceMetrics::Clear();
 	AutoTune::OnVMStarted();
 	ThreadObserver::Start();
+	Placement::OnVMStarted();
 	return VMBootResult::StartupSuccess;
 }
 
@@ -2475,6 +2481,7 @@ void VMManager::Shutdown(bool save_resume_state)
 
 	// Empties and removes auto-tune's trial layer before anything below applies settings.
 	AutoTune::OnVMShutdown();
+	Placement::OnVMShutdown();
 	ThreadObserver::Stop();
 	Placement::Deactivate();
 
@@ -2666,6 +2673,7 @@ void VMManager::Reset()
 
 	ResetFrameLimiter();
 	AutoTune::OnSceneChanged();
+	Placement::OnSceneChanged();
 
 	// If we were paused, state won't be resetting, so don't flip back to running.
 	if (s_state.load(std::memory_order_acquire) == VMState::Resetting)
@@ -2775,6 +2783,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 
 	MemcardBusy::CheckSaveStateDependency();
 	AutoTune::OnSceneChanged();
+	Placement::OnSceneChanged();
 
 	// A state load replaces the guest wholesale, so every window of evidence about the one
 	// that was running describes a scene that is gone.
@@ -3948,6 +3957,7 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 		Color_StrongGreen, fmt::format("ELF {} with entry point at 0x{:08X} is executing.", s_elf_path, s_elf_entry_point));
 	s_elf_executed = true;
 	AutoTune::OnSceneChanged();
+	Placement::OnSceneChanged();
 
 	if (reset_speed_limiter)
 	{
@@ -3994,6 +4004,7 @@ void VMManager::Internal::VSyncOnCPUThread()
 	PollDiscordPresence();
 
 	AutoTune::OnVSync();
+	Placement::OnVSync();
 
 #if defined(__linux__)
 	// A syscall the system's seccomp filter refused returned ENOSYS to its caller (see PageFaultHandler::Install).

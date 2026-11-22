@@ -32,7 +32,9 @@ namespace
 	// away.
 	std::atomic<bool> s_measuring_waits{false};
 
-	// A consumer other than the governor (auto-tune) wants the totals in s_tally. CPU-thread owned.
+	// Consumers other than the governor (auto-tune, the placement controller) that want the totals in s_tally, one bit
+	// each (TallyClient), and whether any does. CPU-thread owned.
+	u8 s_tally_clients = 0;
 	bool s_tally_requested = false;
 
 	// Running totals for EECycleRateSampler::GetTally(). CPU-thread owned: BeginWait() hands out
@@ -544,12 +546,14 @@ void EECycleRateSampler::EndVU1Wait(u64 begin_ticks)
 	s_tally.NoteVU1Wait(begin_ticks, now);
 }
 
-void EECycleRateSampler::RequestTally(bool wanted)
+void EECycleRateSampler::RequestTally(TallyClient client, bool wanted)
 {
-	if (s_tally_requested == wanted)
+	const u8 bit = static_cast<u8>(client);
+	s_tally_clients = wanted ? (s_tally_clients | bit) : (s_tally_clients & ~bit);
+	if (s_tally_requested == (s_tally_clients != 0))
 		return;
 
-	s_tally_requested = wanted;
+	s_tally_requested = s_tally_clients != 0;
 	s_measuring_waits.store(s_active || s_tally_requested, std::memory_order_relaxed);
 
 	// What the frame in progress holds was gathered while nothing wanted it, or is about to
@@ -557,6 +561,14 @@ void EECycleRateSampler::RequestTally(bool wanted)
 	// belongs to it and is left alone.
 	if (!s_active)
 		ClearFrameInProgress();
+}
+
+bool EECycleRateSampler::GovernorMeasuring()
+{
+	if (!s_active || s_shadow)
+		return false;
+	const EECycleRateController::Snapshot snap = s_controller.GetSnapshot();
+	return snap.state == EECycleRateController::State::Cooldown || snap.overload_dwell > 0;
 }
 
 bool EECycleRateSampler::GetTally(EECycleRateTally* out)

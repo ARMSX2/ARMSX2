@@ -526,23 +526,23 @@ void PerformanceMetrics::SetCPUThread(Threading::ThreadHandle thread)
 	s_cpu_thread_handle = std::move(thread);
 }
 
-void PerformanceMetrics::AdpfRegisterCallingThread()
+void PerformanceMetrics::AdpfSetThreads(const std::vector<int32_t>& tids)
 {
 #if defined(__ANDROID__)
-	const int32_t tid = static_cast<int32_t>(syscall(SYS_gettid));
 	std::lock_guard<std::mutex> lock(s_adpf_mutex);
-	if (std::find(s_adpf_tids.begin(), s_adpf_tids.end(), tid) != s_adpf_tids.end())
+	if (tids == s_adpf_tids)
 		return;
-	s_adpf_tids.push_back(tid);
-	// The session's thread list is fixed at creation, so a newly-registered thread
-	// means the current session is missing it — drop it and let the next frame
-	// recreate it over the full set.
+	s_adpf_tids = tids;
+	// The session's thread list is fixed at creation: drop it and let the next frame
+	// recreate it over the new list.
 	if (s_adpf_session)
 	{
 		s_adpf.closeSession(s_adpf_session);
 		s_adpf_session = nullptr;
 	}
 	s_adpf_create_failed = false;
+#else
+	(void)tids;
 #endif
 }
 
