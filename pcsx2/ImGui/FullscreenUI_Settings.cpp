@@ -2721,11 +2721,18 @@ void FullscreenUI::DrawEmulationSettingsPage()
 	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_ARROW_TREND_DOWN, "EE Cycle Skipping"),
 		FSUI_CSTR("Makes the emulated Emotion Engine skip cycles. Helps a small subset of games like SOTC. Most of the time it's harmful to performance."), "EmuCore/Speedhacks", "EECycleSkip", 0,
 		ee_cycle_skip_settings, std::size(ee_cycle_skip_settings), true);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "Enable Multithreaded VU1 (MTVU)"),
-		FSUI_CSTR("Generally a speedup on CPUs with 4 or more cores. Safe for most games, but a few are incompatible and may hang."), "EmuCore/Speedhacks", "vuThread", false);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "Enable IOP Thread"),
-		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers and memory cards) on its own thread. On by default on CPUs with two or three fast cores, off on the others; the game database turns it on for a few games that need it. Used only on ARM64 CPUs with at least two fast cores and enough other cores for the rest of the emulator."),
-		"EmuCore/Speedhacks", "iopThread", false);
+	// Auto, On, Off: the values of ThreadSetting.
+	static constexpr const char* s_thread_choices[] = {
+		FSUI_NSTR("Auto"),
+		FSUI_NSTR("On"),
+		FSUI_NSTR("Off"),
+	};
+	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "VU1 Thread"),
+		FSUI_CSTR("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."),
+		"EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
+	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "IOP Thread"),
+		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each game by measuring; On and Off always apply."),
+		"EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_WAND_MAGIC, "Automatic Performance Tuning"),
 		FSUI_CSTR("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game."),
 		"EmuCore", "AutoTune", false);
@@ -3555,15 +3562,14 @@ void FullscreenUI::DrawGraphicsSettingsPage(SettingsInterface* bsi, bool show_ad
 				"EmuCore/GS", "HWDownloadMode", static_cast<int>(GSHardwareDownloadMode::Enabled), s_hw_download, std::size(s_hw_download),
 				true);
 		}
-		// An int list rather than a toggle: the key holds an integer (0 off, anything else on), and a
-		// toggle would write "true", which the integer read does not accept.
-		static constexpr const char* s_gs_multithreading[] = {
-			FSUI_NSTR("Disabled"),
-			FSUI_NSTR("Enabled"),
+		static constexpr const char* s_gs_split_choices[] = {
+			FSUI_NSTR("Auto"),
+			FSUI_NSTR("On"),
+			FSUI_NSTR("Off"),
 		};
 		DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_MICROCHIP, "GS Multi-threading"),
-			FSUI_CSTR("Runs GS rendering on a second thread. Helps heavy rendering such as high upscaling; if a game shows graphics glitches, turn it back off."),
-			"EmuCore/GS", "GSBackThreadMode", 0, s_gs_multithreading, std::size(s_gs_multithreading), true);
+			FSUI_CSTR("Splits GS rendering across two threads. Auto decides for each game by measuring; On and Off always apply."),
+			"EmuCore/GS", "GSSplitChoice", static_cast<int>(ThreadSetting::Auto), s_gs_split_choices, std::size(s_gs_split_choices), true);
 #if !defined(__APPLE__)
 		DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_EXPAND, "Allow Exclusive Fullscreen"),
 			FSUI_CSTR("Overrides the driver's heuristics for enabling exclusive fullscreen, or direct flip/scanout."), "EmuCore/GS",
