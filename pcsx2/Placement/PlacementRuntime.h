@@ -13,7 +13,9 @@
 //                     same road a settings change by the player takes (recompiler reset, IOP thread start or stop,
 //                     renderer reopen).
 //
-// What may be chosen: the game database's values for the three are forced. Each "may use" switch (MTVU, IOP thread,
+// What may be chosen: the game database's mtvu value and an iopThread: 0 are forced. Its iopThread: 1 and backThread: 1
+// are hints (ReadGameDbStructure): the structural change the controller tries first when the game is below full speed;
+// nothing is turned on at boot for one, and a stored plan still applies at boot. Each "may use" switch (MTVU, IOP thread,
 // GS multi-threading) is a limit only where the player moved it off its default for this host: off there means the
 // controller never turns that thread on. A switch at its default says nothing, since the default is the host's
 // choice and not the player's (the IOP thread and GS multi-threading start off on most devices).
@@ -27,17 +29,34 @@
 #pragma once
 
 #include "Placement/Placement.h"
+#include "Placement/PlacementController.h"
 
+#include <optional>
 #include <string>
 
 struct Pcsx2Config;
 class SettingsInterface;
+namespace GameDatabaseSchema
+{
+	struct GameEntry;
+}
 
 namespace Placement
 {
 	/// Whether the player's "may use" switch limits the controller: Off only where the player turned a thread off that
 	/// this host would have on.
 	Choice MayUse(bool setting, bool host_default);
+
+	/// What a game's database entry says about the structure. A value it forces: mtvu either way, iopThread: 0. What it
+	/// hints at: iopThread: 1, and backThread: 1 on a host that can split (`can_split`); a hint is tried first when the
+	/// game runs below full speed and turns nothing on at boot. Empty for a game with no entry.
+	struct GameDbStructure
+	{
+		std::optional<bool> iop_thread;
+		std::optional<bool> vu1_thread;
+		StructureHints hints;
+	};
+	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split);
 
 	/// At every settings load, after the game database, with the settings lock held (`si` is the layered settings).
 	void ResolveStructure(Pcsx2Config& config, const SettingsInterface& si);

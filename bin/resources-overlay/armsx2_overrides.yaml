@@ -625,7 +625,7 @@ SLUS-20686:
 # Retail GT4 serials only. Prologue, the demos, Tourist Trophy and the Nike editions are left out:
 # nobody has checked they make the same readback.
 # gsHWFixes replaces upstream's block, so upstream's GT4 fixes are restated beside it.
-# iopThread is set on every entry below (see the IOP thread block further down).
+# iopThread is hinted on every entry below (see the IOP thread block further down).
 SCUS-97328:            # Gran Turismo 4 (NTSC-U)
   gsHWFixes:
     autoFlush: 1
@@ -1318,10 +1318,14 @@ SLES-50672:
 # GS multi-threading (backThread) recommended for the titles whose frame is limited by the GS
 # thread. bmdhacks, 2026-10-19.
 #
-# What the fix does: backThread: 1 turns the GS back thread on for the game, only where the host
-# has at least four performance-tier cores and a slower tier beside them
-# (VMManager::Internal::CanSplitGS), and never turns it off. A player's own per-game
-# GSBackThreadMode claims the setting and the database stands aside.
+# What the entry does: backThread: 1 is a hint to the thread placement (pcsx2/Placement). It turns
+# nothing on at boot. When the game runs below full speed and the placement is due to try a change
+# of thread count, it tries the split first, keeps it only if the game is measurably faster, and
+# stores the result per game. It counts only where the host has at least four performance-tier
+# cores and a slower tier beside them (VMManager::Internal::CanSplitGS). It never turns the split
+# off. A player's own per-game GSBackThreadMode claims the setting and the database stands aside.
+# Measured on the SD865 at full speed: with the split forced on, Ratchet & Clank: Up Your Arsenal
+# took 7% more CPU per frame for the same frame rate, which is why it is no longer forced.
 #
 # Why these titles and not every game: the split moves the draw, texture-cache and driver half of
 # the GS work to a second thread. Where the GS thread is the limit that is a large win; where the
@@ -1430,18 +1434,22 @@ SCES-52456:
     recommendedAccurateAlphaTest: 1 # Fixes shadows and glasses alpha.
     backThread: 1 # GS thread is the limit in combat scenes; see the block above.
 
-# IOP thread (speedHacks.iopThread) recommended for Shadow of the Colossus, God of War, God of War II and
+# IOP thread (speedHacks.iopThread) hinted for Shadow of the Colossus, God of War, God of War II and
 # Gran Turismo 4.
 #
 # What the fix does: iopThread: 1 runs the PS2's I/O processor (SPU2 audio, disc, controllers, memory
 # cards) on its own host thread, a bounded number of EE cycles behind the EE, which takes that work off the
-# EE thread. It is a setting the game database can turn on, and a player's own per-game IOP Thread setting
-# claims it, so the database stands aside. IopThread::ResolveMode still turns it off by itself where it cannot
-# run: a host that is not ARM64, PS1 and arcade games, an IOP breakpoint, and a CPU without enough
-# performance-tier cores for the EE, GS, IOP and (with MTVU) VU1 threads plus two more cores for everything else.
+# EE thread. In the database it is a hint to the thread placement (pcsx2/Placement): it turns nothing on at
+# boot. When the game runs below full speed and the placement is due to try a change of thread count, it tries
+# the IOP thread first, keeps it only if the game is measurably faster, and stores the result per game.
+# iopThread: 0 still forces the thread off. A player's own per-game IOP Thread setting claims it, so the
+# database stands aside. IopThread::ResolveMode still turns it off by itself where it cannot run: a host that
+# is not ARM64, PS1 and arcade games, an IOP breakpoint, and a CPU without enough performance-tier cores for
+# the EE, GS, IOP and (with MTVU) VU1 threads plus two more cores for everything else.
 #
-# Cost: the thread waits by spinning, and in play on the Duo it used 0.93 to 0.98 of a performance core. That
-# is battery and heat for the gain below, which is why it is a per-title recommendation and not a default.
+# Cost: the thread waits by spinning, and in play on the Duo it used 0.93 to 0.98 of a performance core. At
+# full speed on the SD865, forced on, it cost Shadow of the Colossus and God of War II 23 to 26% more CPU per
+# frame for the same frame rate, which is why it is no longer forced on.
 #
 # Why these titles: on the two that were measured, the EE thread is saturated (0.98 of a core) on the
 # Retroid Pocket Duo with the thread off. Measured on the Duo (Snapdragon 7 Gen 4 class, Adreno 722,

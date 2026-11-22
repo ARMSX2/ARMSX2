@@ -11,6 +11,7 @@
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
 #include "Placement/PlacementRuntime.h"
+#include "GameDatabase.h"
 
 #include <functional>
 #include <optional>
@@ -690,4 +691,98 @@ TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 	EXPECT_TRUE(PlacementController::SamePlan(stored, standing));
 	EXPECT_TRUE(PlacementController::IsRejected(standing, standing, {stored}));
 	EXPECT_EQ(FitPrime(stored, PrimeOf(host)), standing);
+}
+
+// --- the game database's hints ---
+
+namespace
+{
+	// After a state load the game runs below full speed: the first structural trial, with the hints given.
+	ControllerAction FirstStructuralTrial(const StructureHints& hints)
+	{
+		Rig rig;
+		rig.limits = {};
+		rig.fps_of = [](const Plan&) { return 40.0; };
+		rig.demand = SlowGsDemand();
+		rig.Begin(StandingLayout(rig.host, rig.limits));
+		ControllerContext ctx;
+		for (double t = 0; t < 10.0; t += 0.5)
+		{
+			ctx.host = rig.host;
+			ctx.limits = rig.limits;
+			ctx.in_effect = rig.in_effect;
+			ctx.waits_settable = true;
+			ctx.hints = hints;
+			const ControllerAction a = rig.ctl.OnWindow(rig.Window(), ctx);
+			if (a.kind == Kind::StartTrial)
+				return a;
+		}
+		return {};
+	}
+} // namespace
+
+TEST(PlacementHints, BelowFullSpeedTheHintedSwitchIsTriedBeforeTheRankedOrder)
+{
+	// Without a hint the slow GS-limited game tries whatever ranks first one switch away. With the IOP thread hinted
+	// (Shadow of the Colossus, God of War II) it tries the IOP thread first; with the split hinted (Spider-Man 3, Sly 3,
+	// UYA) the split.
+	const ControllerAction plain = FirstStructuralTrial({});
+	ASSERT_EQ(plain.kind, Kind::StartTrial);
+	ASSERT_EQ(plain.trial, TrialKind::Structural);
+
+	const ControllerAction iop = FirstStructuralTrial({true, false});
+	ASSERT_EQ(iop.kind, Kind::StartTrial);
+	EXPECT_TRUE(iop.plan.iop_thread);
+	EXPECT_NE(iop.reason.find("hint"), std::string::npos) << iop.reason;
+
+	const ControllerAction split = FirstStructuralTrial({false, true});
+	ASSERT_EQ(split.kind, Kind::StartTrial);
+	EXPECT_TRUE(split.plan.gs_split);
+	EXPECT_FALSE(split.plan.iop_thread) << "one switch at a time";
+}
+
+TEST(PlacementHints, AtFullSpeedAHintTurnsNothingOn)
+{
+	Rig rig;
+	rig.limits = {};
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ControllerContext ctx;
+	for (double t = 0; t < 60.0; t += 0.5)
+	{
+		ctx.host = rig.host;
+		ctx.limits = rig.limits;
+		ctx.in_effect = rig.in_effect;
+		ctx.waits_settable = true;
+		ctx.hints = {true, true};
+		rig.Carry(rig.ctl.OnWindow(rig.Window(), ctx));
+	}
+	EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
+	EXPECT_FALSE(rig.in_effect.iop_thread);
+	EXPECT_FALSE(rig.in_effect.gs_split);
+}
+
+TEST(PlacementHints, AnEntryForcesOffAndHintsOnButNeverForcesOn)
+{
+	GameDatabaseSchema::GameEntry entry;
+	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
+	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
+	GameDbStructure db = ReadGameDbStructure(&entry, true);
+	EXPECT_FALSE(db.iop_thread.has_value()) << "a hint is not a forced value";
+	EXPECT_TRUE(db.hints.iop_thread);
+	EXPECT_TRUE(db.hints.gs_split);
+	EXPECT_FALSE(ReadGameDbStructure(&entry, false).hints.gs_split) << "no split hint where the host cannot split";
+
+	GameDatabaseSchema::GameEntry off;
+	off.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
+	off.speedHacks.emplace_back(SpeedHack::MTVU, 0);
+	db = ReadGameDbStructure(&off, true);
+	ASSERT_TRUE(db.iop_thread.has_value());
+	EXPECT_FALSE(*db.iop_thread) << "an entry that keeps a title off the IOP thread stays forced";
+	ASSERT_TRUE(db.vu1_thread.has_value());
+	EXPECT_FALSE(*db.vu1_thread);
+	EXPECT_FALSE(db.hints.iop_thread);
+
+	EXPECT_FALSE(ReadGameDbStructure(nullptr, true).hints.iop_thread);
 }

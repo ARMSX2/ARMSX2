@@ -333,9 +333,9 @@ TEST(SettingsPrecedenceApply, AClaimedGraphicsFixKeepsThePlayersValue)
 	EXPECT_EQ(gs.UserHacks_TextureInsideRt, GSTextureInRtMode::InsideTargets) << "unclaimed, so it still applies";
 }
 
-// The back thread is a recommendation: the database can turn the split on where the host has the cores for it, a player's
-// own setting for the game stands in its way, and it never turns the split off.
-TEST(SettingsPrecedenceApply, TheDatabaseTurnsTheBackThreadOnOnlyWhereTheHostCanSplit)
+// The back thread is a hint to the thread placement, which tries the split first when the game runs below full speed:
+// the database turns nothing on at boot for it, and it never turns the split off.
+TEST(SettingsPrecedenceApply, TheDatabasesBackThreadIsAHintAndTurnsNothingOnAtBoot)
 {
 	GameDatabaseSchema::GameEntry entry;
 	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
@@ -343,30 +343,26 @@ TEST(SettingsPrecedenceApply, TheDatabaseTurnsTheBackThreadOnOnlyWhereTheHostCan
 	Pcsx2Config::GSOptions gs;
 	gs.BackThread = false;
 	entry.applyGSHardwareFixes(gs, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-	EXPECT_EQ(gs.BackThread, VMManager::Internal::CanSplitGS()) << "on exactly when this host can run the split";
+	EXPECT_FALSE(gs.BackThread);
+	EXPECT_TRUE(GameDatabaseSchema::GameEntry::configMatchesHWFix(gs, GameDatabaseSchema::GSHWFixId::BackThread, 1))
+		<< "a hint sets nothing, so a player's setting overrides nothing";
 }
 
 TEST(SettingsPrecedenceApply, TheIopThreadAsksForAFifthPerformanceCoreOnlyOnAHostThatRunsIt)
 {
-	GameDatabaseSchema::GameEntry entry;
-	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
-
+	// Where the split's hint is honoured (CanSplitGS), with the IOP thread on and off.
 	const bool old_iop = EmuConfig.Speedhacks.iopThread;
 
 	EmuConfig.Speedhacks.iopThread = true;
 	// Whether the thread would run here: the host's own answer, with the setting on.
 	const bool thread_runs = IopThread::ResolveMode(EmuConfig, IopThread::CurrentHostInfo(), {}) == IopThreadMode::Threaded;
 	const bool can_split_with_setting = VMManager::Internal::CanSplitGS();
-	Pcsx2Config::GSOptions gs;
-	gs.BackThread = false;
-	entry.applyGSHardwareFixes(gs, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 
 	EmuConfig.Speedhacks.iopThread = false;
 	const bool can_split_without_setting = VMManager::Internal::CanSplitGS();
 
 	EmuConfig.Speedhacks.iopThread = old_iop;
 
-	EXPECT_EQ(gs.BackThread, can_split_with_setting);
 	if (!thread_runs)
 	{
 		// A host that cannot run the thread loses nothing to the setting being on.
@@ -402,9 +398,10 @@ TEST(SettingsPrecedenceApply, TheDatabaseNeverTurnsAPlayersBackThreadOff)
 	EXPECT_TRUE(gs.BackThread);
 }
 
-// The IOP thread is a speed hack the mobile overlay switches on for God of War, God of War II and Shadow of the
-// Colossus. The God of War II entries carry mvuFlag too, because an overlay speedHacks list replaces the upstream one.
-TEST(SettingsPrecedenceApply, TheDatabaseTurnsTheIopThreadOnAndKeepsTheEntrysOtherSpeedHacks)
+// The mobile overlay names the IOP thread for God of War, God of War II, Shadow of the Colossus and Gran Turismo 4. It is a
+// hint to the thread placement: nothing is turned on at boot for it. The God of War II entries carry mvuFlag too, because an
+// overlay speedHacks list replaces the upstream one, and that one still applies.
+TEST(SettingsPrecedenceApply, TheDatabasesIopThreadIsAHintAndTheEntrysOtherSpeedHacksApply)
 {
 	GameDatabaseSchema::GameEntry entry;
 	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
@@ -415,8 +412,15 @@ TEST(SettingsPrecedenceApply, TheDatabaseTurnsTheIopThreadOnAndKeepsTheEntrysOth
 	config.Speedhacks.vuFlagHack = true;
 	entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 
-	EXPECT_TRUE(config.Speedhacks.iopThread);
+	EXPECT_FALSE(config.Speedhacks.iopThread) << "a hint turns nothing on at boot";
 	EXPECT_FALSE(config.Speedhacks.vuFlagHack) << "the entry's other speed hack still applies";
+
+	// An entry that turns the thread off still forces it off, over a player's global setting.
+	GameDatabaseSchema::GameEntry off;
+	off.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
+	config.Speedhacks.iopThread = true;
+	off.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
+	EXPECT_FALSE(config.Speedhacks.iopThread);
 }
 
 TEST(SettingsPrecedenceApply, APlayersIopThreadSettingForTheGameKeepsTheDatabaseOut)

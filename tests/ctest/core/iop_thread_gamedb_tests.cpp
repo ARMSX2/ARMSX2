@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The game database entries that switch the IOP thread on for God of War, God of War II and Shadow of the Colossus,
+// The game database entries that name the IOP thread for God of War, God of War II and Shadow of the Colossus,
 // read from the real files: bin/resources/GameIndex.yaml with the ARMSX2 overlay (bin/resources-overlay/
 // armsx2_overrides.yaml) on top, the way a build that ships the overlay (Android, iOS, ARM64 Linux) loads them.
 //
@@ -14,6 +14,7 @@
 #include "GameDatabase.h"
 #include "IopThread/IopThreadMode.h"
 #include "PerGameOverrides.h"
+#include "Placement/PlacementRuntime.h"
 
 #include "common/MemorySettingsInterface.h"
 
@@ -139,8 +140,10 @@ TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 	EXPECT_FALSE(entry->gsHWFixes.empty());
 }
 
-TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnOverTheDefaultOfOff)
+TEST_F(IopThreadGameDb, TheEntryIsAHintAndTurnsNothingOnAtBoot)
 {
+	// At full speed on the SD865 the thread the entry used to force on cost 23 to 26% of the CPU per frame (Shadow of
+	// the Colossus, God of War II) for nothing. The entry is now the switch the placement tries first below full speed.
 	for (const char* serial : AllSerials())
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
@@ -149,7 +152,10 @@ TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnOverTheDefaultOfOff)
 		Pcsx2Config config;
 		config.Speedhacks.iopThread = false;
 		entry->applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-		EXPECT_TRUE(config.Speedhacks.iopThread) << serial;
+		EXPECT_FALSE(config.Speedhacks.iopThread) << serial;
+		const Placement::GameDbStructure db = Placement::ReadGameDbStructure(entry, true);
+		EXPECT_TRUE(db.hints.iop_thread) << serial;
+		EXPECT_FALSE(db.iop_thread.has_value()) << serial;
 	}
 }
 
@@ -171,15 +177,17 @@ TEST_F(IopThreadGameDb, APlayersPerGameOffStillWins)
 	}
 }
 
-TEST_F(IopThreadGameDb, TheHostRulesStillApplyToATitleTheEntryTurnsOn)
+TEST_F(IopThreadGameDb, TheHostRulesStillApplyWhenTheHintIsTried)
 {
 	const GameDatabaseSchema::GameEntry* entry = Entry("SCUS-97481");
 	ASSERT_NE(entry, nullptr);
 
+	// The placement tries the hint by turning the thread on in the configuration the VM runs with.
 	Pcsx2Config config;
 	config.Speedhacks.iopThread = false;
 	entry->applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-	ASSERT_TRUE(config.Speedhacks.iopThread);
+	ASSERT_TRUE(Placement::ReadGameDbStructure(entry, true).hints.iop_thread);
+	config.Speedhacks.iopThread = true;
 
 	// A host that can run it: the entry's thread is Threaded.
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(true, 8, 2), {}), IopThreadMode::Threaded); // RG 55G1

@@ -22,6 +22,7 @@
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
 //               renderer). Never two at once, never at full speed. Only after a state load or scene break, or once
 //               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
+//               A switch the game database hints at (StructureHints) is tried before the ranked order.
 //   free        at full speed with headroom (no late frame for headroom_windows): one mask or one wait group at a
 //               time, for less processor time. Kept when process CPU time per frame falls by cpu_bar and the longest
 //               frame per window rises by no more than longest_frame_slack_ms. A sleeping wait that brings a late
@@ -111,6 +112,14 @@ namespace Placement
 		std::optional<Demand> demand;
 	};
 
+	/// The structural changes the game database names for a game (iopThread: 1, backThread: 1). Below full speed, when a
+	/// structural trial is due, a hinted switch is tried before any other; nothing is turned on for a hint at boot.
+	struct StructureHints
+	{
+		bool iop_thread = false;
+		bool gs_split = false;
+	};
+
 	/// What the controller is told each call. It keeps none of it.
 	struct ControllerContext
 	{
@@ -123,6 +132,7 @@ namespace Placement
 		bool waits_settable = false;
 		/// Someone else owns the measurements now: an AutoTune trial, the EE governor, the debug socket.
 		bool held = false;
+		StructureHints hints;
 	};
 
 	enum class Disturbance : u8

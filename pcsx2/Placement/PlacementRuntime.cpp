@@ -68,6 +68,7 @@ namespace Placement
 			/// The controller's (or the stored plan's) structure; empty: leave the configuration as the settings made it.
 			std::optional<Structure> structure;
 			Limits allowed;
+			StructureHints hints;
 
 			PlacementController controller;
 			DemandModel model;
@@ -254,6 +255,31 @@ namespace Placement
 		return (!setting && host_default) ? Choice::Off : Choice::Free;
 	}
 
+	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split)
+	{
+		GameDbStructure out;
+		if (!game)
+			return out;
+		for (const auto& [hack, value] : game->speedHacks)
+		{
+			if (hack == SpeedHack::IOPThread)
+			{
+				if (value != 0)
+					out.hints.iop_thread = true;
+				else
+					out.iop_thread = false; // an entry that keeps a title off the IOP thread, for compatibility
+			}
+			else if (hack == SpeedHack::MTVU)
+				out.vu1_thread = value != 0;
+		}
+		for (const auto& [id, value] : game->gsHWFixes)
+		{
+			if (id == GameDatabaseSchema::GSHWFixId::BackThread && value != 0 && can_split)
+				out.hints.gs_split = true;
+		}
+		return out;
+	}
+
 	void ResolveStructure(Pcsx2Config& config, const SettingsInterface& si)
 	{
 		Runtime& rt = Rt();
@@ -263,25 +289,11 @@ namespace Placement
 		if (host.processors.empty())
 			return;
 
-		// What may be chosen.
-		const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(VMManager::GetDiscSerial());
-		std::optional<bool> db_iop, db_vu1, db_split;
-		if (game)
-		{
-			for (const auto& [hack, value] : game->speedHacks)
-			{
-				if (hack == SpeedHack::IOPThread)
-					db_iop = value != 0;
-				else if (hack == SpeedHack::MTVU)
-					db_vu1 = value != 0;
-			}
-			for (const auto& [id, value] : game->gsHWFixes)
-			{
-				// A recommendation the database applies only where the host has the cores for it (CanSplitGS).
-				if (id == GameDatabaseSchema::GSHWFixId::BackThread && value != 0 && config.GS.BackThread)
-					db_split = true;
-			}
-		}
+		// What may be chosen, and what the game database hints at.
+		const GameDbStructure db = ReadGameDbStructure(GameDatabase::findGame(VMManager::GetDiscSerial()), VMManager::Internal::CanSplitGS());
+		const std::optional<bool>& db_iop = db.iop_thread;
+		const std::optional<bool>& db_vu1 = db.vu1_thread;
+		rt.hints = db.hints;
 		const auto forced = [](const std::optional<bool>& v, Choice otherwise) {
 			return v ? (*v ? Choice::On : Choice::Off) : otherwise;
 		};
@@ -303,7 +315,7 @@ namespace Placement
 		back.vulkan = config.GS.Renderer == GSRendererType::VK ||
 		              (config.GS.Renderer == GSRendererType::Auto && GSGetCurrentRenderAPI() != RenderAPI::OpenGL);
 		back.download_mode = config.GS.HWDownloadMode;
-		allowed.gs_split = forced(db_split, MayUse(player_split, false));
+		allowed.gs_split = MayUse(player_split, false);
 		if (!GSDecideBackThread(back).on)
 			allowed.gs_split = Choice::Off;
 		rt.allowed = allowed;
@@ -463,6 +475,7 @@ namespace Placement
 		ctx.in_effect = in_effect;
 		ctx.waits_settable = true;
 		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring() || EECycleRateSampler::GovernorMeasuring();
+		ctx.hints = rt.hints;
 
 		Execute(rt, rt.controller.OnWindow(w, ctx));
 		PublishJson(rt);

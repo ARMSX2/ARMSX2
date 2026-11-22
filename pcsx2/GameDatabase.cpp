@@ -688,6 +688,15 @@ void GameDatabaseSchema::GameEntry::applyGameFixes(
 		if (!wanted(overrides.Has(it.first), Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second))
 			continue;
 
+		// iopThread: 1 is a hint to the thread placement (Placement/PlacementRuntime.h), which tries the IOP thread first
+		// when the game runs below full speed. Nothing is turned on at boot for it. iopThread: 0 still forces it off.
+		if (it.first == SpeedHack::IOPThread && it.second != 0)
+		{
+			if (!quiet)
+				Console.WriteLn("GameDB: The IOP thread is a hint for the thread placement");
+			continue;
+		}
+
 		// Legacy note - speedhacks are setup in the GameDB as integer values, but
 		// are effectively booleans like the gamefixes
 		config.Speedhacks.Set(it.first, it.second);
@@ -851,7 +860,8 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 			return (config.UserHacks_CPUCLUTRender == value);
 
 		case GSHWFixId::BackThread:
-			return (config.BackThread == (value != 0));
+			// A hint sets nothing, so there is nothing for a player's choice to override.
+			return true;
 
 		case GSHWFixId::GPUTargetCLUT:
 			return (static_cast<int>(config.UserHacks_GPUTargetCLUTMode) == value);
@@ -1118,11 +1128,13 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 
 			case GSHWFixId::BackThread:
 			{
-				// A recommendation, not an order: it can turn the split on, never off, and only on a host with the cores for it.
-				if (value != 0 && !config.BackThread && VMManager::Internal::CanSplitGS())
-					config.BackThread = true;
+				// backThread: 1 is a hint to the thread placement, which tries the split first when the game runs below
+				// full speed on a host with the cores for it; nothing is turned on at boot for it. It never turned the
+				// split off, and backThread: 0 still does nothing.
+				if (value != 0 && !quiet)
+					Console.WriteLn("GameDB: The GS split is a hint for the thread placement");
 			}
-			break;
+			continue; // nothing was enabled
 
 			case GSHWFixId::GPUTargetCLUT:
 			{

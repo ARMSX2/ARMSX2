@@ -425,14 +425,23 @@ namespace Placement
 			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while.
 			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows)
 			{
-				for (const Candidate& c : ranked)
+				// The game database's hint first: the best-ranked plan that turns the hinted thread on.
+				const auto hinted = [&](const Plan& p) {
+					return (ctx.hints.iop_thread && p.iop_thread && !m_current.iop_thread) ||
+					       (ctx.hints.gs_split && p.gs_split && !m_current.gs_split);
+				};
+				for (const bool hints_only : {true, false})
 				{
-					if (StructuralDistance(c.plan, m_current) != 1 || refused(c.plan))
-						continue;
-					if (!ctx.waits_settable && c.plan.waits != m_current.waits)
-						continue;
-					return StartTrial(TrialKind::Structural, c.plan,
-						fmt::format("{:.0f}% speed{}", speed, opportunity ? " after a break" : " for 2 s"));
+					for (const Candidate& c : ranked)
+					{
+						if (StructuralDistance(c.plan, m_current) != 1 || refused(c.plan) || (hints_only && !hinted(c.plan)))
+							continue;
+						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
+							continue;
+						return StartTrial(TrialKind::Structural, c.plan,
+							fmt::format("{:.0f}% speed{}{}", speed, opportunity ? " after a break" : " for 2 s",
+								hints_only ? ", the game database's hint" : ""));
+					}
 				}
 			}
 
