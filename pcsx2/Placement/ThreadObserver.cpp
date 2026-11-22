@@ -151,6 +151,9 @@ namespace ThreadObserver
 			std::vector<u32> class_capacity;
 			Placement::CgroupMounts cgroup_mounts;
 			std::array<Placement::LastCpuReader, kRoles> last_cpu;
+			std::array<Placement::ThreadReader, kRoles> readers;
+			Placement::ThreadReader self_reader;
+			Placement::ThreadReader main_reader;
 			std::array<Baseline, kRoles> base = {};
 			u64 last_frame = 0;
 			u64 self_cpu_ns = 0;
@@ -220,7 +223,7 @@ namespace ThreadObserver
 			st.last_frame = frame;
 			const float longest = PerformanceMetrics::TakeLongestFrameTime();
 
-			const Placement::ThreadView self = Placement::ReadThread(st.self_tid);
+			const Placement::ThreadView self = st.self_reader.Read(st.self_tid);
 			const u64 self_cpu = self.sched ? self.sched->run_ns : (self.stat ? Placement::TaskStatCpuNs(*self.stat) : 0);
 			const double self_ms = static_cast<double>(self_cpu - st.self_cpu_ns) / 1e6;
 			st.self_cpu_ns = self_cpu;
@@ -242,7 +245,7 @@ namespace ThreadObserver
 					continue;
 				}
 
-				const Placement::ThreadView v = Placement::ReadThread(s.tid);
+				const Placement::ThreadView v = st.readers[i].Read(s.tid);
 				allowed_now[i] = v.allowed;
 				const std::optional<u64> cpu_ns = v.sched ? std::optional<u64>(v.sched->run_ns) :
 				                                  v.stat  ? std::optional<u64>(Placement::TaskStatCpuNs(*v.stat)) :
@@ -294,7 +297,7 @@ namespace ThreadObserver
 			}
 
 			// The process's own mask, from its first thread.
-			const std::optional<u64> process_allowed = Placement::ReadThread(Placement::MainThreadId()).allowed;
+			const std::optional<u64> process_allowed = st.main_reader.Read(Placement::MainThreadId()).allowed;
 			// The widest set the kernel grants this process. Read each window: Android moves an app between
 			// cpusets as it comes and goes from the foreground.
 			const Placement::CpusetBound cpuset = Placement::ReadCpusetBound(st.cgroup_mounts);

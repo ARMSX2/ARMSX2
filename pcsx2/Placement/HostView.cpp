@@ -455,6 +455,57 @@ namespace Placement
 			close(m_fd);
 	}
 
+	ThreadReader::~ThreadReader()
+	{
+		Close();
+	}
+
+	void ThreadReader::Close()
+	{
+		for (int* fd : {&m_status, &m_schedstat, &m_stat})
+		{
+			if (*fd >= 0)
+				close(*fd);
+			*fd = -1;
+		}
+		m_tid = 0;
+	}
+
+	ThreadView ThreadReader::Read(u32 tid)
+	{
+		ThreadView out;
+		if (tid != m_tid)
+		{
+			Close();
+			if (tid == 0)
+				return out;
+			const auto open_task = [tid](const char* name) {
+				char path[64];
+				std::snprintf(path, sizeof(path), "/proc/self/task/%u/%s", tid, name);
+				return open(path, O_RDONLY | O_CLOEXEC);
+			};
+			m_status = open_task("status");
+			m_schedstat = open_task("schedstat");
+			m_stat = open_task("stat");
+			m_tid = tid;
+		}
+		// A thread that has exited reads nothing; the next thread in its place has a new id and is opened anew.
+		char buf[4096];
+		const auto read_fd = [&buf](int fd) -> std::string_view {
+			const ssize_t n = fd >= 0 ? pread(fd, buf, sizeof(buf) - 1, 0) : -1;
+			return n > 0 ? std::string_view(buf, static_cast<size_t>(n)) : std::string_view();
+		};
+		if (const std::string_view text = read_fd(m_status); !text.empty())
+			out.allowed = ParseCpusAllowed(text);
+		if (const std::string_view text = read_fd(m_schedstat); !text.empty())
+			out.sched = ParseSchedStat(text);
+		if (const std::string_view text = read_fd(m_stat); !text.empty())
+			out.stat = ParseTaskStat(text);
+		if (const u64 affinity = GetAffinity(tid))
+			out.affinity = affinity;
+		return out;
+	}
+
 	int LastCpuReader::Read(u32 tid)
 	{
 		if (tid != m_tid)
@@ -581,6 +632,17 @@ namespace Placement
 	}
 
 	LastCpuReader::~LastCpuReader() = default;
+
+	ThreadReader::~ThreadReader() = default;
+
+	void ThreadReader::Close()
+	{
+	}
+
+	ThreadView ThreadReader::Read(u32)
+	{
+		return {};
+	}
 
 	int LastCpuReader::Read(u32)
 	{

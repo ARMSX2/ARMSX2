@@ -106,6 +106,28 @@ namespace Placement
 	/// Reads every field of ThreadView for a thread of this process.
 	ThreadView ReadThread(u32 tid);
 
+	/// ReadThread for a reader that asks every window: the thread's status, schedstat and stat files stay
+	/// open and are read again from the start, which costs a quarter of reopening them on a little core.
+	/// A file that would not open (a kernel without schedstat) is not tried again for the same thread.
+	class ThreadReader
+	{
+	public:
+		ThreadReader() = default;
+		~ThreadReader();
+		ThreadReader(const ThreadReader&) = delete;
+		ThreadReader& operator=(const ThreadReader&) = delete;
+
+		ThreadView Read(u32 tid);
+
+	private:
+		void Close();
+
+		u32 m_tid = 0;
+		int m_status = -1;
+		int m_schedstat = -1;
+		int m_stat = -1;
+	};
+
 	/// Cpus_allowed alone: the mask the observation sampler compares with the plan.
 	std::optional<u64> ReadCpusAllowed(u32 tid);
 
