@@ -3056,8 +3056,6 @@ int main(int argc, char* argv[])
 	if (!GSRunner::ParseCommandLineArgs(argc, argv, params))
 		return EXIT_FAILURE;
 
-	// Before the CPU thread is started, and so before VMManager::Initialize calls
-	// SetEmuThreadAffinities for the first time.
 	ApplyAffinityMode();
 
 	// Emitting a console replay payload needs no VM, no GS device and no window: the

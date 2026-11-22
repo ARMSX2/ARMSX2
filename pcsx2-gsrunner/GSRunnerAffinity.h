@@ -11,16 +11,9 @@
 // Parsing for pcsx2-gsrunner's -affinity flag. Lives in its own header rather than in
 // Main.cpp so a test can call it; there is nothing else in here.
 //
-// The argument names one of VMManager::SetEmuThreadAffinities' thread-placement modes:
-//
-//   0  unpinned -- every emu thread gets an empty mask, which means "every processor"
-//   1-6 explicit per-core placements, one row per EE/VU/GS priority order
-//   7  Performance Cores -- confine the emu threads to the capacity-ranked big tier
-//
-// Out-of-range and malformed values are rejected rather than clamped. The mode decides
-// which cores the whole VM runs on, so a value that was quietly turned into a different
-// one would make a round claim a placement it never had -- which is the exact failure
-// this flag exists to stop.
+// The argument named one of the thread-placement modes that the placement plan replaced
+// (0 unpinned, 1-6 per-core orders, 7 Performance Cores). It is still parsed and written to
+// the stats JSON, and has no effect. Out-of-range and malformed values are rejected.
 namespace GSRunnerAffinity
 {
 	inline constexpr int MODE_MIN = 0;
