@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The game database entries that name the IOP thread for God of War, God of War II and Shadow of the Colossus,
-// read from the real files: bin/resources/GameIndex.yaml with the ARMSX2 overlay (bin/resources-overlay/
-// armsx2_overrides.yaml) on top, the way a build that ships the overlay (Android, iOS, ARM64 Linux) loads them.
+// The game database entries that name the IOP thread, read from the real files: bin/resources/GameIndex.yaml with
+// the ARMSX2 overlay (bin/resources-overlay/armsx2_overrides.yaml) on top, the way a build that ships the overlay
+// (Android, iOS, ARM64 Linux) loads them.
+//
+// God of War carries the entry. God of War II and Shadow of the Colossus used to and do not any more: at full speed
+// the forced thread cost about a quarter more CPU per frame, and the thread placement tries the IOP thread by
+// measurement where a game is slow. These tests keep both facts.
 //
 // Every retail serial of the three titles is listed here by hand. The demos and trials are left out on purpose.
 // Add a serial to the list when GameIndex.yaml gains a retail release of one of these games.
@@ -34,11 +38,12 @@ namespace
 		"SLPM-66167", "SLPM-67010", "SLPM-67011", "SLPM-67012"};
 
 	// God of War II keeps its upstream mvuFlag: 0 in the overlay, because an overlay speedHacks list replaces the upstream one.
+	// It has no IOP thread entry.
 	const std::vector<const char*> kGodOfWarII = {
 		"SCUS-97481", "SCES-54206", "SCAJ-20190", "SCAJ-30011", "SCKA-30006", "SCKA-30007",
 		"SLPM-67013", "SLPM-67017"};
 
-	// Shadow of the Colossus, including the two Korean releases ("Wander and the Colossus" in the database).
+	// Shadow of the Colossus, including the two Korean releases ("Wander and the Colossus" in the database). No IOP thread entry.
 	const std::vector<const char*> kShadowOfTheColossus = {
 		"SCUS-97472", "SCES-53326", "SCPS-15097", "SCPS-19320", "SCPS-19335", "SCKA-20061", "SCKA-20106"};
 
@@ -111,13 +116,31 @@ TEST_F(IopThreadGameDb, EveryRetailSerialOfTheThreeTitlesIsInTheDatabase)
 		EXPECT_NE(Entry(serial), nullptr) << serial;
 }
 
-TEST_F(IopThreadGameDb, EveryRetailSerialOfTheThreeTitlesAsksForTheIopThread)
+TEST_F(IopThreadGameDb, EveryGodOfWarSerialAsksForTheIopThread)
 {
-	for (const char* serial : AllSerials())
+	for (const char* serial : kGodOfWar)
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
 		EXPECT_EQ(SpeedHackValue(*entry, SpeedHack::IOPThread), std::optional<int>(1)) << serial;
+	}
+}
+
+TEST_F(IopThreadGameDb, GodOfWarIIAndShadowOfTheColossusHaveNoIopThreadEntry)
+{
+	for (const auto* list : {&kGodOfWarII, &kShadowOfTheColossus})
+	{
+		for (const char* serial : *list)
+		{
+			const GameDatabaseSchema::GameEntry* entry = Entry(serial);
+			ASSERT_NE(entry, nullptr) << serial;
+			EXPECT_FALSE(SpeedHackValue(*entry, SpeedHack::IOPThread).has_value()) << serial;
+
+			// Neither a hint to try the thread first nor a pin that keeps it off: the placement treats the title like any other.
+			const Placement::GameDbStructure db = Placement::ReadGameDbStructure(entry, true);
+			EXPECT_FALSE(db.hints.iop_thread) << serial;
+			EXPECT_FALSE(db.iop_thread.has_value()) << serial;
+		}
 	}
 }
 
@@ -131,20 +154,20 @@ TEST_F(IopThreadGameDb, GodOfWarIIKeepsItsUpstreamMvuFlag)
 	}
 }
 
-TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
+TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseIsTheUpstreamEntryAlone)
 {
-	// SCKA-20106 has an overlay entry of its own now. It names speedHacks only, so the graphics fixes the upstream file
-	// gives it must still be there.
+	// SCKA-20106 has no overlay entry: it had one only for the IOP thread. What the upstream file gives it is all it has.
 	const GameDatabaseSchema::GameEntry* entry = Entry("SCKA-20106");
 	ASSERT_NE(entry, nullptr);
 	EXPECT_FALSE(entry->gsHWFixes.empty());
+	EXPECT_TRUE(entry->speedHacks.empty());
 }
 
 TEST_F(IopThreadGameDb, TheEntryIsAHintAndTurnsNothingOnAtBoot)
 {
-	// At full speed on the SD865 the thread the entry used to force on cost 23 to 26% of the CPU per frame (Shadow of
+	// At full speed on the SD865 the thread the entry used to force on cost 23 to 26% more CPU per frame (Shadow of
 	// the Colossus, God of War II) for nothing. The entry is now the switch the placement tries first below full speed.
-	for (const char* serial : AllSerials())
+	for (const char* serial : kGodOfWar)
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
@@ -165,7 +188,7 @@ TEST_F(IopThreadGameDb, APlayersPerGameOffStillWins)
 	game_file.SetBoolValue("EmuCore/Speedhacks", "iopThread", false);
 	const PerGameOverrides overrides = ComputePerGameOverrides(game_file);
 
-	for (const char* serial : AllSerials())
+	for (const char* serial : kGodOfWar)
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
@@ -179,7 +202,7 @@ TEST_F(IopThreadGameDb, APlayersPerGameOffStillWins)
 
 TEST_F(IopThreadGameDb, TheHostRulesStillApplyWhenTheHintIsTried)
 {
-	const GameDatabaseSchema::GameEntry* entry = Entry("SCUS-97481");
+	const GameDatabaseSchema::GameEntry* entry = Entry("SCUS-97399");
 	ASSERT_NE(entry, nullptr);
 
 	// The placement tries the hint by turning the thread on in the configuration the VM runs with.
