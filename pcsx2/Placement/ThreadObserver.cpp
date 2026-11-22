@@ -4,6 +4,7 @@
 #include "Placement/ThreadObserver.h"
 #include "Placement/HostView.h"
 #include "Placement/PlacementApplier.h"
+#include "Placement/WaitPolicy.h"
 
 #include "PerformanceMetrics.h"
 
@@ -75,6 +76,18 @@ namespace ThreadObserver
 		std::string OptHex(const std::optional<u64>& mask)
 		{
 			return mask ? Hex(*mask) : std::string("null");
+		}
+
+		std::string WaitsJson()
+		{
+			std::string waits;
+			for (size_t g = 0; g < Placement::kWaitGroupCount; g++)
+			{
+				const Placement::WaitGroup group = static_cast<Placement::WaitGroup>(g);
+				waits += fmt::format("{}\"{}\":\"{}\"", g ? "," : "", Placement::WaitGroupName(group),
+					Placement::GetWaitPolicy(group) == Placement::Wait::Spin ? "spin" : "sleep");
+			}
+			return "{" + waits + "}";
 		}
 
 		std::string ErrorJson(std::string_view error)
@@ -308,11 +321,11 @@ namespace ThreadObserver
 			std::string record = fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
 				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
-				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\","
+				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},"
 				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				++st.seq, window_s * 1000.0, frames, window_s > 0 ? frames / window_s : 0.0, longest,
 				PerformanceMetrics::GetSpeed(), self_ms, OptHex(process_allowed), OptHex(cpuset.cpus), cpuset.file, Hex(helpers),
-				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), classes, threads);
+				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), WaitsJson(), classes, threads);
 
 			if (s_trace.load(std::memory_order_relaxed))
 				Console.WriteLn("Placement: %s", record.c_str());
@@ -477,6 +490,7 @@ namespace ThreadObserver
 			ClearForced(static_cast<Role>(i));
 		s_helpers_mask.store(0, std::memory_order_relaxed);
 		s_trace.store(false, std::memory_order_relaxed);
+		Placement::ResetWaitPolicy();
 	}
 
 	std::optional<u64> SetThreadMask(Role role, u64 mask)
@@ -589,6 +603,22 @@ namespace ThreadObserver
 			return "{\"ok\":true}";
 		}
 
-		return ErrorJson("commands: trace on|off, window, mask <thread> <hex>, helpers <hex>, clear [<thread>|helpers]");
+		if (w[0] == "wait" && w.size() == 3 && (w[2] == "spin" || w[2] == "sleep"))
+		{
+			const Placement::Wait wait = w[2] == "spin" ? Placement::Wait::Spin : Placement::Wait::Sleep;
+			if (w[1] == "all")
+			{
+				for (size_t g = 0; g < Placement::kWaitGroupCount; g++)
+					Placement::SetWaitPolicy(static_cast<Placement::WaitGroup>(g), wait);
+			}
+			else if (const std::optional<Placement::WaitGroup> group = Placement::ParseWaitGroup(w[1]))
+				Placement::SetWaitPolicy(*group, wait);
+			else
+				return ErrorJson("unknown wait group: eeongs, gsforwork, vu1forwork, gsback, limiter or all");
+			return fmt::format("{{\"ok\":true,\"waits\":{}}}", WaitsJson());
+		}
+
+		return ErrorJson("commands: trace on|off, window, mask <thread> <hex>, helpers <hex>, clear [<thread>|helpers], "
+						 "wait <group|all> spin|sleep");
 	}
 } // namespace ThreadObserver

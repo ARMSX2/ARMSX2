@@ -13,7 +13,8 @@
 // The five threads register here, and the placement (PlacementApplier.h) sets their masks through
 // SetThreadMask. The debug socket can force a thread's mask, or one mask on every other thread of
 // the process; a forced mask replaces the plan's, and the sampler puts it back each window if
-// anything else moved it.
+// anything else moved it. It can also set whether a group of waits spins or sleeps (WaitPolicy.h);
+// each window record carries every group's policy.
 
 #include "common/Pcsx2Defs.h"
 
@@ -58,7 +59,7 @@ namespace ThreadObserver
 	};
 
 	/// VM start and shutdown. Stop() also drops every forced mask and gives each thread back the
-	/// mask it had from the app.
+	/// mask it had from the app, and puts every wait group back to Spin.
 	void Start();
 	void Stop();
 
@@ -86,5 +87,6 @@ namespace ThreadObserver
 	///   mask <thread> <hex>       force a thread's mask
 	///   helpers <hex>             force every thread other than the five onto a mask
 	///   clear [<thread>|helpers]  drop forced masks (all of them with no argument)
+	///   wait <group|all> spin|sleep  set a wait group's policy: eeongs, gsforwork, vu1forwork, gsback, limiter
 	std::string HandleCommand(std::string_view command);
 } // namespace ThreadObserver
