@@ -9,6 +9,7 @@
 #include "Host.h"
 #include "IconsFontAwesome.h"
 #include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
 #include "VMManager.h"
 
 #include "common/FPControl.h"
@@ -150,6 +151,7 @@ void MTGS::ShutdownThread()
 void MTGS::ThreadEntryPoint()
 {
 	Threading::SetNameOfCurrentThread("GS");
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::GSFront);
 	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: hint the GS thread's core (Android)
 
 	// GS can hit SMC write traps when executing InitAndReadFIFO

@@ -12,6 +12,7 @@
 #include "ImGui/FullscreenUIShot.h"
 #include "MTGS.h"
 #include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
 #include "SaveState.h"
 #include "SIO/Pad/PadScript.h"
 #include "PINE.h"
@@ -237,6 +238,10 @@ namespace PINEServer
 		MsgPadScript = 0x1A, /**< [u8 action][u8 source][u32 len][bytes] action 0 stop, 1 start, 2 start at the next savestate load; source 0 text, 1 file path. */
 		MsgPadRecord = 0x1B, /**< [u8 action][u8 pad mask][u32 len][path] action 0 stop, 1 start, 2 start at the next savestate load; mask 0 is every DualShock 2. */
 		MsgPadStatus = 0x1C, /**< The frame count since the last savestate load, the script, the recording and the held pads. */
+
+		// Thread observation and forced placement (Placement/ThreadObserver.h). [u32 len][text]: "trace on|off",
+		// "window", "mask <thread> <hex>", "helpers <hex>", "clear [<thread>|helpers]". Replies [u32 size][JSON].
+		MsgPlacement = 0x1D,
 
 		MsgUnimplemented = 0xFF /**< Unimplemented IPC message. */
 	};
@@ -1395,6 +1400,15 @@ PINEServer::IPCBuffer PINEServer::ParseCommand(std::span<u8> buf, std::vector<u8
 			case MsgPadStatus:
 			{
 				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, PadScript::StatusJson())) [[unlikely]]
+					goto error;
+				break;
+			}
+			case MsgPlacement:
+			{
+				std::string text;
+				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &text)) [[unlikely]]
+					goto error;
+				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, ThreadObserver::HandleCommand(text))) [[unlikely]]
 					goto error;
 				break;
 			}

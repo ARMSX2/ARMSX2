@@ -36,6 +36,7 @@
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
+#include "Placement/ThreadObserver.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -500,6 +501,7 @@ bool VMManager::Internal::CPUThreadInitialize()
 	Threading::SetNameOfCurrentThread("CPU Thread");
 	s_cpu_thread_id.store(std::this_thread::get_id(), std::memory_order_release);
 	PerformanceMetrics::SetCPUThread(Threading::ThreadHandle::GetForCallingThread());
+	ThreadObserver::RegisterCallingThread(ThreadObserver::Role::EE);
 	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: hint the EE thread's core (Android)
 
 	// On Win32, we have a bunch of things which use COM (e.g. SDL, XAudio2, etc).
@@ -577,6 +579,7 @@ void VMManager::Internal::CPUThreadShutdown()
 	WaitForSaveStateFlush();
 
 	PerformanceMetrics::SetCPUThread(Threading::ThreadHandle());
+	ThreadObserver::UnregisterCallingThread(ThreadObserver::Role::EE);
 	PerformanceMetrics::AdpfShutdown(); // ADPF: close the hint session on VM shutdown (Android)
 
 	// On Android this runs at the end of every game, not once at app exit as on desktop, and the
@@ -2475,6 +2478,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 
 	PerformanceMetrics::Clear();
 	AutoTune::OnVMStarted();
+	ThreadObserver::Start();
 	return VMBootResult::StartupSuccess;
 }
 
@@ -2486,6 +2490,8 @@ void VMManager::Shutdown(bool save_resume_state)
 
 	// Empties and removes auto-tune's trial layer before anything below applies settings.
 	AutoTune::OnVMShutdown();
+	// Forced masks go before the placement below runs, so it places the threads as the app would.
+	ThreadObserver::Stop();
 
 	PerformanceMetrics::LogSessionSummary();
 	EECycleRateSampler::OnVMShutdown();
@@ -5163,7 +5169,7 @@ static void SetGSBackThreadAffinityLocked(u64 mask)
 	std::unique_lock lock(s_gs_back_thread_mutex);
 	s_gs_back_thread_affinity = mask;
 	if (s_gs_back_thread_handle)
-		s_gs_back_thread_handle.SetAffinity(mask);
+		s_gs_back_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSBack, mask));
 }
 
 u64 VMManager::Internal::RegisterGSBackThread(const Threading::ThreadHandle* handle)
@@ -5173,7 +5179,7 @@ u64 VMManager::Internal::RegisterGSBackThread(const Threading::ThreadHandle* han
 	// Applied even when 0: the new thread inherited the MTGS thread's mask, which may be a
 	// single core, and sharing that core would serialize the split again.
 	if (s_gs_back_thread_handle)
-		s_gs_back_thread_handle.SetAffinity(s_gs_back_thread_affinity);
+		s_gs_back_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSBack, s_gs_back_thread_affinity));
 	return s_gs_back_thread_affinity;
 }
 
@@ -5186,13 +5192,14 @@ void VMManager::Internal::SetGSBackThreadAffinity(u64 mask)
 // thread's own): the inputs of the back thread's placement.
 static void GetGSBackThreadPlacementInputs(u64* gs_mask, u64* occupied)
 {
-	const auto pinned = [](const Threading::ThreadHandle& h) -> u64 {
-		const u64 mask = h ? h.GetAffinity() : 0;
+	const auto pinned = [](ThreadObserver::Role role, const Threading::ThreadHandle& h) -> u64 {
+		const u64 mask = h ? ThreadObserver::AppView(role, h.GetAffinity()) : 0;
 		return (std::popcount(mask) == 1) ? mask : 0;
 	};
-	*gs_mask = MTGS::GetThreadHandle() ? MTGS::GetThreadHandle().GetAffinity() : 0;
-	*occupied = *gs_mask | pinned(s_vm_thread_handle) | pinned(vu1Thread.GetThreadHandle()) |
-	            pinned(IopThread::g_thread.GetThreadHandle());
+	*gs_mask = MTGS::GetThreadHandle() ? ThreadObserver::AppView(ThreadObserver::Role::GSFront, MTGS::GetThreadHandle().GetAffinity()) : 0;
+	*occupied = *gs_mask | pinned(ThreadObserver::Role::EE, s_vm_thread_handle) |
+	            pinned(ThreadObserver::Role::VU1, vu1Thread.GetThreadHandle()) |
+	            pinned(ThreadObserver::Role::IOP, IopThread::g_thread.GetThreadHandle());
 }
 
 u64 VMManager::Internal::PlaceGSBackThreadNearGSThread()
@@ -5271,7 +5278,7 @@ static void SetIopThreadAffinity(u64 mask)
 		mask = slow_cores;
 		INFO_LOG("IOP thread pinned outside the performance tier (mask 0x{:x})", mask);
 	}
-	IopThread::g_thread.GetThreadHandle().SetAffinity(mask);
+	IopThread::g_thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::IOP, mask));
 }
 
 // The prime core. On a part with one core clearly faster than the rest of its performance tier, the
@@ -5304,10 +5311,10 @@ static void ApplyPrimeOwnerLocked(int owner)
 	const u64 prime = s_prime_split.prime;
 	const u64 rest = s_prime_split.rest;
 	const auto mask_for = [&](int who) { return owner == who ? prime : rest; };
-	s_vm_thread_handle.SetAffinity(mask_for(IopThread::kPrimeEE));
+	s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, mask_for(IopThread::kPrimeEE)));
 	if (EmuConfig.Speedhacks.vuThread)
-		vu1Thread.GetThreadHandle().SetAffinity(mask_for(IopThread::kPrimeVU));
-	MTGS::GetThreadHandle().SetAffinity(mask_for(IopThread::kPrimeGSFront));
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, mask_for(IopThread::kPrimeVU)));
+	MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, mask_for(IopThread::kPrimeGSFront)));
 	SetGSBackThreadAffinityLocked(mask_for(IopThread::kPrimeGSBack));
 	if (IopThread::g_thread.IsRunning())
 		SetIopThreadAffinity(rest);
@@ -5318,10 +5325,10 @@ static void DisengagePrimeLocked()
 {
 	if (!s_prime_engaged)
 		return;
-	s_vm_thread_handle.SetAffinity(s_prime_baseline.ee);
+	s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, s_prime_baseline.ee));
 	if (EmuConfig.Speedhacks.vuThread)
-		vu1Thread.GetThreadHandle().SetAffinity(s_prime_baseline.vu);
-	MTGS::GetThreadHandle().SetAffinity(s_prime_baseline.front);
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, s_prime_baseline.vu));
+	MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, s_prime_baseline.front));
 	SetGSBackThreadAffinityLocked(s_prime_baseline.back);
 	if (IopThread::g_thread.IsRunning())
 		SetIopThreadAffinity(s_prime_baseline.iop);
@@ -5352,10 +5359,12 @@ void VMManager::Internal::UpdatePrimeCorePlacement(const IopThread::PrimeLoad& l
 
 	if (!s_prime_engaged)
 	{
-		s_prime_baseline.ee = s_vm_thread_handle.GetAffinity();
-		s_prime_baseline.vu = vu1Thread.GetThreadHandle().GetAffinity();
-		s_prime_baseline.front = MTGS::GetThreadHandle().GetAffinity();
-		s_prime_baseline.iop = IopThread::g_thread.IsRunning() ? IopThread::g_thread.GetThreadHandle().GetAffinity() : 0;
+		using ThreadObserver::AppView;
+		using ThreadObserver::Role;
+		s_prime_baseline.ee = AppView(Role::EE, s_vm_thread_handle.GetAffinity());
+		s_prime_baseline.vu = AppView(Role::VU1, vu1Thread.GetThreadHandle().GetAffinity());
+		s_prime_baseline.front = AppView(Role::GSFront, MTGS::GetThreadHandle().GetAffinity());
+		s_prime_baseline.iop = IopThread::g_thread.IsRunning() ? AppView(Role::IOP, IopThread::g_thread.GetThreadHandle().GetAffinity()) : 0;
 		s_prime_baseline.back = s_gs_back_thread_affinity;
 		s_prime_arbiter = {};
 		s_prime_engaged = true;
@@ -5407,9 +5416,9 @@ void VMManager::SetEmuThreadAffinities()
 	// place, and falls back to fully unpinned when it cannot resolve the tier at all.
 	if (g_android_affinity_mode == 0)
 	{
-		MTGS::GetThreadHandle().SetAffinity(0);
-		vu1Thread.GetThreadHandle().SetAffinity(0);
-		s_vm_thread_handle.SetAffinity(0);
+		MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, 0));
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, 0));
+		s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, 0));
 		SetIopThreadAffinity(0);
 		SetGSBackThreadAffinityLocked(0);
 		s_software_renderer_processor_list = {};
@@ -5422,9 +5431,9 @@ void VMManager::SetEmuThreadAffinities()
 	if (s_processor_list.empty())
 	{
 		// cpuinfo gave us nothing to place threads on — behave exactly like Disabled.
-		MTGS::GetThreadHandle().SetAffinity(0);
-		vu1Thread.GetThreadHandle().SetAffinity(0);
-		s_vm_thread_handle.SetAffinity(0);
+		MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, 0));
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, 0));
+		s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, 0));
 		SetIopThreadAffinity(0);
 		SetGSBackThreadAffinityLocked(0);
 		s_software_renderer_processor_list = {};
@@ -5453,9 +5462,9 @@ void VMManager::SetEmuThreadAffinities()
 		{
 			INFO_LOG("Affinity mode: Performance Cores (mask 0x{:x}, {} processors, mtvu={}, iop thread={})",
 				perf_mask, std::popcount(perf_mask), android_mtvu ? 1 : 0, iop_thread ? 1 : 0);
-			s_vm_thread_handle.SetAffinity(perf_mask);
-			MTGS::GetThreadHandle().SetAffinity(perf_mask);
-			vu1Thread.GetThreadHandle().SetAffinity(android_mtvu ? perf_mask : 0);
+			s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, perf_mask));
+			MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, perf_mask));
+			vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, android_mtvu ? perf_mask : 0));
 			SetIopThreadAffinity(perf_mask);
 			// The GS back thread (GS multi-threading) is busy 50-100% of the frame in GS-heavy
 			// titles, so it joins the tier only when the tier has a processor for it as well;
@@ -5485,9 +5494,9 @@ void VMManager::SetEmuThreadAffinities()
 		INFO_LOG("Affinity mode: Performance Cores unavailable (mask 0x{:x} covers {} of the {} "
 				 "threads to place) — leaving threads unpinned.",
 			perf_mask, std::popcount(perf_mask), threads_to_place);
-		MTGS::GetThreadHandle().SetAffinity(0);
-		vu1Thread.GetThreadHandle().SetAffinity(0);
-		s_vm_thread_handle.SetAffinity(0);
+		MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, 0));
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, 0));
+		s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, 0));
 		SetIopThreadAffinity(0);
 		SetGSBackThreadAffinityLocked(0);
 		s_software_renderer_processor_list = {};
@@ -5525,10 +5534,10 @@ void VMManager::SetEmuThreadAffinities()
 		g_android_affinity_mode, ee_rank, android_ee_affinity, vu_rank, gs_rank,
 		android_gs_affinity, ranks.iop, android_iop_affinity, android_mtvu ? 1 : 0);
 
-	s_vm_thread_handle.SetAffinity(android_ee_affinity);
-	MTGS::GetThreadHandle().SetAffinity(android_gs_affinity);
+	s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, android_ee_affinity));
+	MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, android_gs_affinity));
 	const u64 android_vu_affinity = android_mtvu ? affinity_for_rank(vu_rank) : 0;
-	vu1Thread.GetThreadHandle().SetAffinity(android_vu_affinity);
+	vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, android_vu_affinity));
 	SetIopThreadAffinity(android_iop_affinity);
 	const u64 android_gs_back_affinity = ChooseGSBackThreadAffinity(
 		android_gs_affinity, android_ee_affinity | android_gs_affinity | android_vu_affinity | android_iop_affinity);
@@ -5585,8 +5594,8 @@ void VMManager::SetEmuThreadAffinities()
 
 		if (was_pinned)
 		{
-			vu1Thread.GetThreadHandle().SetAffinity(0);
-			s_vm_thread_handle.SetAffinity(0);
+			vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, 0));
+			s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, 0));
 			SetIopThreadAffinity(0);
 		}
 		else if (GetIopThreadOutsideTierMask() != 0)
@@ -5621,7 +5630,7 @@ void VMManager::SetEmuThreadAffinities()
 #endif
 		}
 		if (gs_tier != 0 || was_pinned || s_gs_tier_confined)
-			MTGS::GetThreadHandle().SetAffinity(gs_tier);
+			MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, gs_tier));
 		SetGSBackThreadAffinityLocked(gs_tier);
 		s_gs_tier_confined = (gs_tier != 0);
 		return;
@@ -5638,22 +5647,22 @@ void VMManager::SetEmuThreadAffinities()
 
 	const u64 ee_affinity = static_cast<u64>(1) << ee_index;
 	INFO_LOG("  EE thread is on processor {} (0x{:x})", ee_index, ee_affinity);
-	s_vm_thread_handle.SetAffinity(ee_affinity);
+	s_vm_thread_handle.SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::EE, ee_affinity));
 
 	if (EmuConfig.Speedhacks.vuThread)
 	{
 		const u64 vu_affinity = static_cast<u64>(1) << vu_index;
 		INFO_LOG("  VU thread is on processor {} (0x{:x})", vu_index, vu_affinity);
-		vu1Thread.GetThreadHandle().SetAffinity(vu_affinity);
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, vu_affinity));
 	}
 	else
 	{
-		vu1Thread.GetThreadHandle().SetAffinity(0);
+		vu1Thread.GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::VU1, 0));
 	}
 
 	const u64 gs_affinity = static_cast<u64>(1) << gs_index;
 	INFO_LOG("  GS thread is on processor {} (0x{:x})", gs_index, gs_affinity);
-	MTGS::GetThreadHandle().SetAffinity(gs_affinity);
+	MTGS::GetThreadHandle().SetAffinity(ThreadObserver::PlaceMask(ThreadObserver::Role::GSFront, gs_affinity));
 
 	// A thread that exists but has no slot (Lockstep, or a list with none left) is released rather than left on the
 	// EE's processor, which it inherited.

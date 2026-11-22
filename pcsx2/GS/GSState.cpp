@@ -10,6 +10,7 @@
 #include "GS/GSUtil.h"
 #include "GS/GSVertexKick.h"
 #include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -921,6 +922,7 @@ void GSState::DrainBackQueue()
 void GSState::BackThreadLoop()
 {
 	Threading::SetNameOfCurrentThread("GS Back");
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::GSBack);
 
 	Threading::ThreadHandle handle(Threading::ThreadHandle::GetForCallingThread());
 

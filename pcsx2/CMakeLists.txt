@@ -125,6 +125,7 @@ set(pcsx2Sources
 	Pcsx2Config.cpp
 	PerformanceMetrics.cpp
 	Placement/HostView.cpp
+	Placement/ThreadObserver.cpp
 	PerGameOverrides.cpp
 	PrecompiledHeader.cpp
 	R3000A.cpp
@@ -238,6 +239,7 @@ set(pcsx2Headers
 	Patch.h
 	PerformanceMetrics.h
 	Placement/HostView.h
+	Placement/ThreadObserver.h
 	PerGameOverrides.h
 	PrecompiledHeader.h
 	R3000A.h

@@ -6,6 +6,7 @@
 #include "Gif_Unit.h"
 #include "MTVU.h"
 #include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
 #include "VMManager.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
@@ -149,6 +150,7 @@ void VU_Thread::Reset()
 void VU_Thread::ExecuteRingBuffer()
 {
 	Threading::SetNameOfCurrentThread("MTVU");
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::VU1);
 	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: MTVU is often the limiting CPU thread (Android)
 
 	for (;;)

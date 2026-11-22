@@ -135,6 +135,8 @@ namespace PerformanceMetrics
 	float GetAverageFrameTime();
 	float GetMinimumFrameTime();
 	float GetMaximumFrameTime();
+	/// The longest frame since the last call, in ms, for a reader with a window of its own.
+	float TakeLongestFrameTime();
 
 	double GetCPUThreadUsage();
 	double GetCPUThreadAverageTime();

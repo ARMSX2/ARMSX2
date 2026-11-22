@@ -1460,6 +1460,9 @@
     <ClCompile Include="Placement\HostView.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\ThreadObserver.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Input\InputSource.cpp">
       <Filter>Misc\Input</Filter>
     </ClCompile>
@@ -2442,6 +2445,9 @@
       <Filter>System\Include</Filter>
     </ClInclude>
     <ClInclude Include="Placement\HostView.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\ThreadObserver.h">
       <Filter>System\Include</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\Vulkan\GSRunEmitterVK.h">
