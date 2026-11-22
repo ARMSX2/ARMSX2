@@ -37,7 +37,7 @@ Examples:
     gsctl.py threads helpers 0x0f       # every other thread of the process onto one mask
     gsctl.py threads clear              # drop forced masks (or: clear ee, clear helpers)
     gsctl.py threads wait limiter sleep # a wait group spins or sleeps: eeongs, gsforwork,
-                                        #   vu1forwork, gsback, limiter, or all
+                                        #   vu1forwork, gsback, limiter, iopforwork, or all
     gsctl.py --tcp 28011 stats          # Android, after: adb forward tcp:28011 tcp:28011
 
 Pad scripts: lines of "<frame> <pad> <buttons> [<lx> <ly> <rx> <ry>]", "<frame> <pad>
@@ -347,9 +347,9 @@ def main():
     q = th.add_parser("clear", help="drop forced masks and wait policies: all of them, one thread's, the helpers', "
                                     "the waits', or one wait group's")
     q.add_argument("what", nargs="?", choices=["ee", "gs", "gsback", "vu1", "iop", "helpers", "waits",
-                                               "eeongs", "gsforwork", "vu1forwork", "limiter"])
+                                               "eeongs", "gsforwork", "vu1forwork", "limiter", "iopforwork"])
     q = th.add_parser("wait", help="hold a group of waits at spin or sleep until cleared; the plan does not move it")
-    q.add_argument("group", choices=["eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "all"])
+    q.add_argument("group", choices=["eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "iopforwork", "all"])
     q.add_argument("policy", choices=["spin", "sleep"])
     q = th.add_parser("controller", help="the placement controller's state; hold freezes it, run lets it go")
     q.add_argument("state", nargs="?", choices=["hold", "run"])
