@@ -578,15 +578,7 @@ TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 	Rig rig;
 	rig.host = View(kMq65);
 	rig.limits = {};
-	// Measured, the GS was 82.5% of the frame on a processor and 2.7% waiting for one, which no longer opens a trial
-	// (PlacementBottleneck.NfsHotPursuit2OnTheMq65HasNoSaturatedThreadByItsWork). Here the wait is counted as work, so
-	// that the switches are tried and their masks can be checked.
-	const auto demand = [] {
-		Demand d = NfsHp2Demand();
-		d[Thread::GSFront].work += d[Thread::GSFront].ready;
-		d[Thread::GSFront].ready = 0;
-		return d;
-	};
+	const auto demand = [] { return NfsHp2Demand(); };
 	rig.demand = demand();
 	rig.fps_of = [](const Plan&) { return 41.0; };
 	const Plan iop_on = StandingLayout(rig.host, Fixed(true, false, true));
@@ -735,13 +727,44 @@ TEST(PlacementBottleneck, SpiderMan3AtNightOnTheSd865TriesTheSplitFirst)
 	EXPECT_NE(a.reason.find("the GS is saturated"), std::string::npos) << a.reason;
 }
 
-TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65HasNoSaturatedThreadByItsWork)
+namespace
 {
-	// GS 842 ms/s of work and 21 waiting for a processor, EE 644 and 14. Counting the wait, the GS was 86% of the frame
-	// and the split was tried first, then the IOP thread, which won (+5.5% by hand, +5 to +8% by the controller; the split
-	// alone -0.7%). By its work alone the GS is 84%, under the saturation line: no structural trial opens.
-	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 644, 14, 842, 21, 347});
-	EXPECT_EQ(a.kind, Kind::None) << a.reason;
+	// Every structural trial started over `seconds` on a slow game of this shape, from the standing layout, with every
+	// switch free and every plan measuring `m.fps`: each trial loses and is remembered. `rejected` is what the record
+	// holds from earlier boots; `out_rejected` gets what it holds after.
+	std::vector<Plan> StructuralTrials(const std::vector<u32>& caps, const Measured& m, double seconds,
+		std::vector<Plan> rejected = {}, std::vector<Plan>* out_rejected = nullptr)
+	{
+		Rig rig;
+		rig.host = View(caps);
+		rig.limits = {};
+		rig.demand = Shape(m.fps, m.ee, m.gs, 0, m.vu1, 0);
+		rig.demand[Thread::EE].ready = At(m.ee_ready, m.fps);
+		rig.demand[Thread::GSFront].ready = At(m.gs_ready, m.fps);
+		rig.fps_of = [&](const Plan&) { return m.fps; };
+		rig.Begin(StandingLayout(rig.host, rig.limits), std::move(rejected));
+		rig.FeedFor(seconds);
+		std::vector<Plan> trials;
+		for (const ControllerAction& a : rig.log)
+		{
+			if (a.kind == Kind::StartTrial && a.trial == TrialKind::Structural)
+				trials.push_back(a.plan);
+		}
+		if (out_rejected)
+			*out_rejected = rig.ctl.Rejected();
+		return trials;
+	}
+} // namespace
+
+TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65TriesTheSplitThenTheIopThread)
+{
+	// GS 842 ms/s of work and 21 waiting for a processor, EE 660 and 14, at 68% speed. Neither thread is at the 0.85 line,
+	// and the IOP thread is worth +5 to +8% here (+5.5% by hand; the split alone -0.7%). Below full speed the line only
+	// orders the switches: the GS is the larger share, so the split first, then the IOP thread.
+	const std::vector<Plan> trials = StructuralTrials(kMq65, {40.76, 660, 14, 842, 21, 347}, 120.0);
+	ASSERT_GE(trials.size(), 2u);
+	EXPECT_TRUE(trials[0].gs_split && !trials[0].iop_thread);
+	EXPECT_TRUE(trials[1].iop_thread && !trials[1].gs_split);
 }
 
 TEST(PlacementBottleneck, ShadowOfTheColossusOnTheMq65IsEeBoundByTheMeasurement)
@@ -772,12 +795,23 @@ TEST(PlacementBottleneck, AThreadWaitingForAProcessorIsNotSaturatedByTheWait)
 	EXPECT_EQ(share[Idx(Thread::EE)].waiting, 0.0);
 }
 
-TEST(PlacementBottleneck, NoSaturatedThreadMeansNoStructuralTrial)
+TEST(PlacementBottleneck, ASlowGameLimitedElsewhereTriesEachSwitchOnceAndNeverAgain)
 {
-	// Below full speed with every frame thread at three quarters of the frame or less: the GPU or the pacing is the limit,
-	// and no thread count fixes it.
-	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 700, 10, 750, 10, 475});
-	EXPECT_EQ(a.kind, Kind::None) << a.reason;
+	// 60% speed with the EE and the GS each under half the frame: something else (the GPU, the pacing) is the limit. Each
+	// switch is tried once and lost; then nothing more this session, nor on a later boot from the same record.
+	const Measured slow{35.96, 450, 5, 480, 5, 300};
+	std::vector<Plan> record;
+	const std::vector<Plan> trials = StructuralTrials(kMq65, slow, 600.0, {}, &record);
+	ASSERT_EQ(trials.size(), 3u);
+	EXPECT_TRUE(trials[0].gs_split) << "the GS is the larger share";
+	EXPECT_TRUE(trials[1].iop_thread);
+	EXPECT_FALSE(trials[2].vu1_thread);
+	for (size_t i = 0; i < trials.size(); i++)
+	{
+		for (size_t j = i + 1; j < trials.size(); j++)
+			EXPECT_NE(trials[i], trials[j]);
+	}
+	EXPECT_TRUE(StructuralTrials(kMq65, slow, 600.0, record).empty()) << "a later boot tries nothing";
 }
 
 namespace

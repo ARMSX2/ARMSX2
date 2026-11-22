@@ -589,23 +589,25 @@ namespace Placement
 
 		if (!headroom)
 		{
-			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while.
-			// Only a full frame thread makes a shortfall one a thread count can fix.
+			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while. Under
+			// below_speed_pct any switch not yet tried may help, whatever the threads' shares: the shares only order the
+			// trials (NFS Hot Pursuit 2 on the MQ65, GS 84% and EE 66% of the frame, gained 5 to 8% from the IOP thread).
+			// The shortfall just under full speed counts only with a saturated thread (m_shortfall_seconds).
 			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), d);
 			const double ee_share = share[static_cast<size_t>(Thread::EE)].work;
 			const double gs_share = share[static_cast<size_t>(Thread::GSFront)].work;
 			const bool ee_full = ee_share >= m_policy.saturated_share;
 			const bool gs_full = gs_share >= m_policy.saturated_share;
 			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
-			if ((ee_full || gs_full) &&
-				((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall))
+			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall)
 			{
 				// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it
-				// measures is the switch's. First the switch that relieves the saturated thread, the more saturated one
-				// first; then the ranked order.
+				// measures is the switch's. First the switch that relieves the thread with the larger share (the IOP thread
+				// for the EE, the split for the GS), then the one for the other thread, then the ranked order. Each is tried
+				// once: a loss is remembered, and so is the plan a kept switch beat.
 				const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
-				const auto relieves_ee = [&](const Plan& p) { return ee_full && p.iop_thread && !m_current.iop_thread; };
-				const auto relieves_gs = [&](const Plan& p) { return gs_full && p.gs_split && !m_current.gs_split; };
+				const auto relieves_ee = [&](const Plan& p) { return p.iop_thread && !m_current.iop_thread; };
+				const auto relieves_gs = [&](const Plan& p) { return p.gs_split && !m_current.gs_split; };
 				// Turning the IOP or VU1 thread off puts its work on the EE thread, the split off puts the back thread's on
 				// the GS front: neither is tried while that thread is saturated.
 				const auto loads_saturated = [&](const Plan& p) {
@@ -634,11 +636,15 @@ namespace Placement
 						}
 						const bool relief = pass == Pass::Fuller || pass == Pass::Other;
 						const bool for_ee = relief && relieves_ee(c.plan);
+						const char* why = "";
+						if (relief && for_ee)
+							why = ee_full ? ": the EE is saturated, the IOP thread relieves it" : ": the IOP thread, for the EE";
+						else if (relief)
+							why = gs_full ? ": the GS is saturated, the split relieves it" : ": the split, for the GS";
 						return StartTrial(TrialKind::Structural, c.plan,
 							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
 								opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
-								share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0,
-								relief ? (for_ee ? ": the EE is saturated, the IOP thread relieves it" : ": the GS is saturated, the split relieves it") : ""));
+								share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
 					}
 				}
 			}

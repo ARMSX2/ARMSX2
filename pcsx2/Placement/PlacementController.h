@@ -20,12 +20,12 @@
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
 //               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
-//               in a row, and only while the EE or the GS thread is saturated (saturated_share, by its time on a
-//               processor): a shortfall with no full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
-//               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there may not be the
-//               bar to gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
-//               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
-//               ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
+//               in a row, whatever the threads' shares. A saturated thread (saturated_share, by its time on a
+//               processor) under full_speed_pct for shortfall_seconds opens the door too; from a baseline above
+//               below_speed_pct, where there may not be the bar to gain, the trial is kept when it reaches full speed
+//               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
+//               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
+//               then the one for the other, then the ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
 //               EE is saturated, the split off while the GS is) is not tried. Kept when, on two looks, the median
 //               frame rate beats the baseline by more than the larger of structural_bar and twice that baseline's own
 //               window-to-window spread: a first look that clears it gets a second (the plan before, a new baseline, the
@@ -87,11 +87,11 @@ namespace Placement
 
 		/// Under this speed a window is slow; this many slow windows in a row (2 s) open the door to a structural trial.
 		double below_speed_pct = 95.0;
-		/// A frame thread on a processor for this share of the frame or more is saturated: only a saturated EE or GS
-		/// thread opens the door to a structural trial, and the switch that relieves it (the IOP thread for the EE, the
-		/// split for the GS) is tried first. Time waiting for a processor is not counted: a thread runnable but starved
-		/// needs a processor, which no thread count gives it. Measured below full speed, a switch that won was relieving a
-		/// thread at 0.90 to 0.95 of work (Spider-Man 3's GS on the SD865 at night, God of War II's EE on the MQ65).
+		/// A frame thread on a processor for this share of the frame or more is saturated. A saturated EE or GS thread just
+		/// under full speed for shortfall_seconds opens the door to a structural trial, and no switch that adds work to
+		/// a saturated thread is tried. Time waiting for a processor is not counted: a thread runnable but starved needs a
+		/// processor, which no thread count gives it. Under below_speed_pct the door opens whatever the shares, which then
+		/// only order the trials.
 		double saturated_share = 0.85;
 		/// A saturated frame thread and a speed under full_speed_pct for this long (10 s) also open the door: a game at 96
 		/// to 98% has a shortfall a switch can close.
