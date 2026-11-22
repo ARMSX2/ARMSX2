@@ -3026,6 +3026,9 @@
     <ClCompile Include="Placement\PlacementApplier.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\PlacementController.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
     <ClCompile Include="Placement\PlacementDemand.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
@@ -3234,6 +3237,9 @@
       <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="Placement\PlacementApplier.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementController.h">
       <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="Placement\PlacementDemand.h">

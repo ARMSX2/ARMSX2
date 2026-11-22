@@ -1,0 +1,544 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The placement controller (pcsx2/Placement/PlacementController.h), by replaying scripted windows. Nothing here
+// touches a thread or the VM: the controller has no clock, so a test is a list of windows and the actions that
+// come back.
+
+#include <gtest/gtest.h>
+
+#include "Placement/HostView.h"
+#include "Placement/Placement.h"
+#include "Placement/PlacementController.h"
+
+#include <functional>
+#include <optional>
+#include <vector>
+
+using namespace Placement;
+
+namespace
+{
+	using Kind = ControllerAction::Kind;
+	constexpr size_t Idx(Thread t) { return static_cast<size_t>(t); }
+
+	// SD865: 4 A55 (cpu0-3), 3 A77 (cpu4-6), the A77 prime (cpu7). Two classes: 0xF0, then 0x0F.
+	const std::vector<u32> kSd865 = {284, 284, 284, 284, 871, 871, 871, 1024};
+
+	HostView View(const std::vector<u32>& capacity, std::optional<u64> bound = std::nullopt)
+	{
+		return MakeHostView(bound, capacity, static_cast<u32>(capacity.size()));
+	}
+
+	Limits Fixed(bool iop, bool split, bool vu1)
+	{
+		const auto c = [](bool on) { return on ? Choice::On : Choice::Off; };
+		return {c(iop), c(split), c(vu1)};
+	}
+
+	// The standing layout with the GS front thread put on the little cores: a plan the model clearly says is slower.
+	Plan GsOnLittleCores(const HostView& host, const Limits& limits)
+	{
+		const Plan standing = StandingLayout(host, limits);
+		for (const Candidate& c : RankPlans(host, std::nullopt, limits, std::nullopt))
+		{
+			Plan want = standing;
+			want.masks[Idx(Thread::GSFront)] = 0x0F;
+			if (c.plan.masks == want.masks && c.plan.iop_thread == want.iop_thread && c.plan.gs_split == want.gs_split &&
+				c.plan.vu1_thread == want.vu1_thread && c.plan.waits == want.waits)
+				return c.plan;
+		}
+		ADD_FAILURE() << "no such plan";
+		return standing;
+	}
+
+	// A slow game whose GS thread needs 10 ms of the fastest core per frame and whose EE needs 8.
+	Demand SlowGsDemand()
+	{
+		Demand d;
+		d[Thread::EE].work = 0.008;
+		d[Thread::GSFront].work = 0.010;
+		d[Thread::VU1].work = 0.004;
+		d.ee_wait_share_gs = 0.3;
+		d.frame_seconds = 0.030;
+		d.budget_seconds = 1.0 / 59.94;
+		return d;
+	}
+
+	// A light game at full speed.
+	Demand LightDemand()
+	{
+		Demand d;
+		d[Thread::EE].work = 0.004;
+		d[Thread::GSFront].work = 0.003;
+		d[Thread::VU1].work = 0.002;
+		d.frame_seconds = 1.0 / 59.94;
+		d.budget_seconds = 1.0 / 59.94;
+		return d;
+	}
+
+	struct Rig
+	{
+		HostView host = View(kSd865);
+		Limits limits = Fixed(false, false, true);
+		PlacementController ctl;
+		Plan in_effect;
+		bool held = false;
+		bool waits = true;
+		std::vector<ControllerAction> log;
+		/// What the game measures under the plan in effect.
+		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
+		std::function<double(const Plan&)> cpu_of = [](const Plan&) { return 40.0; };
+		std::function<bool(const Plan&)> late_of = [](const Plan&) { return false; };
+		Demand demand = SlowGsDemand();
+
+		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
+		{
+			in_effect = plan;
+			ctl.Begin(plan, std::move(rejected));
+		}
+
+		ControllerWindow Window() const
+		{
+			ControllerWindow w;
+			w.usable = true;
+			w.seconds = 0.5;
+			w.fps = fps_of(in_effect);
+			w.speed_pct = w.fps / 59.94 * 100.0;
+			w.late = late_of(in_effect);
+			w.longest_frame_ms = 1000.0 / w.fps;
+			w.cpu_ms_per_frame = cpu_of(in_effect);
+			w.demand = demand;
+			return w;
+		}
+
+		ControllerAction Feed()
+		{
+			ControllerContext ctx;
+			ctx.host = host;
+			ctx.limits = limits;
+			ctx.in_effect = in_effect;
+			ctx.waits_settable = waits;
+			ctx.held = held;
+			const ControllerAction a = ctl.OnWindow(Window(), ctx);
+			Carry(a);
+			return a;
+		}
+
+		void Carry(const ControllerAction& a)
+		{
+			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo)
+				in_effect = a.plan;
+			if (a.kind != Kind::None)
+				log.push_back(a);
+		}
+
+		// Feeds `seconds` of windows; the first action that came back, or None.
+		ControllerAction FeedFor(double seconds)
+		{
+			ControllerAction first;
+			for (double t = 0; t < seconds - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = Feed();
+				if (first.kind == Kind::None && a.kind != Kind::None)
+					first = a;
+			}
+			return first;
+		}
+
+		ControllerAction FeedUntilAction(double max_seconds = 60.0)
+		{
+			for (double t = 0; t < max_seconds - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = Feed();
+				if (a.kind != Kind::None)
+					return a;
+			}
+			return {};
+		}
+
+		size_t Count(Kind kind, std::optional<TrialKind> trial = std::nullopt) const
+		{
+			size_t n = 0;
+			for (const ControllerAction& a : log)
+				n += a.kind == kind && (!trial || a.trial == *trial);
+			return n;
+		}
+	};
+
+	bool GsOnFastCores(const Plan& p)
+	{
+		return p.Mask(Thread::GSFront) == 0xF0;
+	}
+} // namespace
+
+// ---- below full speed: masks ----
+
+TEST(PlacementController, AMaskTrialThatRaisesTheFrameRateIsKept)
+{
+	Rig rig;
+	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
+	rig.fps_of = [](const Plan& p) { return GsOnFastCores(p) ? 45.0 : 36.0; };
+	rig.Begin(slow);
+
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Mask) << "the structure is fixed, so only the masks can move";
+	EXPECT_TRUE(GsOnFastCores(start.plan));
+	EXPECT_DOUBLE_EQ(start.before, 36.0);
+	// Six seconds of settle after the boot, four windows of baseline, then the streak of four.
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Trial);
+
+	const ControllerAction keep = rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep);
+	EXPECT_TRUE(keep.store);
+	EXPECT_EQ(keep.plan, start.plan);
+	EXPECT_NEAR(keep.after / keep.before - 1.0, 0.25, 1e-9);
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
+	EXPECT_EQ(rig.ctl.Current(), start.plan);
+}
+
+TEST(PlacementController, AMaskTrialThatDoesNotBeatTheBarIsUndoneAndRemembered)
+{
+	Rig rig;
+	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
+	// +2%: under the 3% bar.
+	rig.fps_of = [](const Plan& p) { return GsOnFastCores(p) ? 36.72 : 36.0; };
+	rig.Begin(slow);
+
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.remembered);
+	EXPECT_EQ(undo.plan, slow) << "back to the plan before the trial";
+	EXPECT_EQ(undo.tried, start.plan);
+	EXPECT_DOUBLE_EQ(undo.bar, rig.ctl.GetPolicy().mask_bar);
+	ASSERT_EQ(rig.ctl.Rejected().size(), 1u);
+	EXPECT_EQ(rig.ctl.Rejected()[0], start.plan);
+}
+
+TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
+{
+	// A baseline that wanders by about 5% between windows needs a gain over 10% to count.
+	Rig rig;
+	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
+	int n = 0;
+	rig.fps_of = [&](const Plan& p) {
+		const double wobble = (n++ % 2) ? 1.05 : 0.95;
+		return (GsOnFastCores(p) ? 39.6 : 36.0) * wobble; // +10%, within twice the spread
+	};
+	rig.Begin(slow);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_GT(undo.bar, 0.05);
+}
+
+TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
+{
+	Rig rig;
+	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
+	rig.Begin(slow);
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
+
+	rig.FeedFor(120.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind == Kind::StartTrial && &a != &rig.log.front())
+			EXPECT_NE(a.plan, start.plan) << "a plan remembered as a loss came round again";
+	}
+
+	// And a later session that reads the loss from the record does not try it either.
+	Rig again;
+	again.Begin(slow, {start.plan});
+	again.FeedFor(120.0);
+	for (const ControllerAction& a : again.log)
+		EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan == start.plan);
+}
+
+TEST(PlacementController, AMaskTrialNeedsTheModelToPreferItForAStreak)
+{
+	// The model prefers the GS on the fast cores, but the demand disappears every other window: the streak never
+	// reaches four, and nothing is tried.
+	Rig rig;
+	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.FeedFor(6.0);
+	for (int i = 0; i < 40; i++)
+	{
+		ControllerContext ctx;
+		ctx.host = rig.host;
+		ctx.limits = rig.limits;
+		ctx.in_effect = rig.in_effect;
+		ControllerWindow w = rig.Window();
+		if (i % 2)
+		{
+			w.demand = SlowGsDemand();
+			w.demand->threads = {}; // nothing to tell the plans apart
+		}
+		rig.Carry(rig.ctl.OnWindow(w, ctx));
+	}
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+}
+
+// ---- structure ----
+
+TEST(PlacementController, AStructuralTrialIsRefusedAtFullSpeed)
+{
+	Rig rig;
+	rig.limits = {}; // every structural choice free
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(120.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
+	for (const ControllerAction& a : rig.log)
+		EXPECT_EQ(PlacementController::StructuralDistance(a.plan, StandingLayout(rig.host, rig.limits)), 0) << a.reason;
+
+	// A state load at full speed opens the door, and it stays shut.
+	rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	rig.FeedFor(30.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
+}
+
+TEST(PlacementController, AStructuralTrialComesAtAStateLoadAndChangesOneThingOnly)
+{
+	Rig rig;
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	// Fast enough while it watches, slow after the state load.
+	bool loaded = false;
+	rig.fps_of = [&](const Plan&) { return loaded ? 40.0 : 59.94; };
+	rig.demand = LightDemand();
+	rig.Begin(standing);
+	rig.held = true; // nothing tried while it plays at full speed
+	rig.FeedFor(20.0);
+	rig.held = false;
+	rig.Feed();
+	ASSERT_TRUE(rig.log.empty());
+
+	loaded = true;
+	rig.demand = SlowGsDemand();
+	EXPECT_FALSE(rig.ctl.OnDisturbance(Disturbance::SceneBreak).has_value());
+	// Six seconds of settle, then the four windows of the baseline.
+	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
+	const ControllerAction start = rig.FeedUntilAction(2.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+	EXPECT_EQ(PlacementController::StructuralDistance(start.plan, standing), 1) << "never two at once";
+	EXPECT_NE(start.reason.find("after a break"), std::string::npos) << start.reason;
+}
+
+TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsFivePercent)
+{
+	Rig rig;
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	// The structural change gains 4%: a mask change would keep it, a structural one does not.
+	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 37.44 : 36.0; };
+	rig.Begin(standing);
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_EQ(start.trial, TrialKind::Structural);
+
+	// 6 s of settle and 4 windows of measurement.
+	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
+	const ControllerAction undo = rig.FeedUntilAction(2.0);
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.remembered);
+	EXPECT_DOUBLE_EQ(undo.bar, rig.ctl.GetPolicy().structural_bar);
+
+	// The same switch is not tried again with other masks.
+	rig.FeedFor(120.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind == Kind::StartTrial && a.trial == TrialKind::Structural && a.plan != start.plan)
+		{
+			EXPECT_FALSE(a.plan.iop_thread == start.plan.iop_thread && a.plan.gs_split == start.plan.gs_split &&
+						 a.plan.vu1_thread == start.plan.vu1_thread)
+				<< "a structural loss is remembered by its structure";
+		}
+	}
+}
+
+TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)
+{
+	Rig rig;
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	rig.Begin(standing);
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.trial, TrialKind::Structural);
+	rig.in_effect = standing; // the applier could not hold the plan: the thread did not start
+	rig.FeedFor(6.0);
+	const ControllerAction undo = rig.FeedUntilAction(1.0);
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered) << "not written to the record: it says nothing about the game";
+	EXPECT_NE(undo.reason.find("did not take effect"), std::string::npos);
+}
+
+// ---- full speed: free changes ----
+
+TEST(PlacementController, AtFullSpeedASleepingWaitIsKeptForLessCpu)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) {
+		double cpu = 40.0;
+		for (Wait w : p.waits)
+			cpu -= (w == Wait::Sleep) ? 4.0 : 0.0;
+		return cpu;
+	};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Free);
+	EXPECT_EQ(PlacementController::FreeDistance(start.plan, rig.ctl.TrialPlan().value()), 0);
+	EXPECT_EQ(PlacementController::FreeDistance(start.plan, StandingLayout(rig.host, rig.limits)), 1) << "one change at a time";
+
+	const ControllerAction keep = rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep);
+	EXPECT_LT(keep.after, keep.before);
+}
+
+TEST(PlacementController, AFreeChangeThatSavesNothingIsUndone)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan&) { return 40.0; }; // the model says less, the device says the same
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.remembered);
+}
+
+TEST(PlacementController, ALateFrameUndoesASleepingWaitAtOnceAndItIsRetriedLater)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	const auto sleeps = [](const Plan& p) {
+		for (Wait w : p.waits)
+		{
+			if (w == Wait::Sleep)
+				return true;
+		}
+		return false;
+	};
+	rig.late_of = [&](const Plan& p) { return sleeps(p); };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+
+	ControllerAction start;
+	for (int i = 0; i < 200 && !(start.kind == Kind::StartTrial && sleeps(start.plan)); i++)
+		start = rig.Feed();
+	ASSERT_TRUE(sleeps(start.plan)) << "the trial is a sleeping wait";
+
+	// The first window under it is late: undone in that window, not remembered yet.
+	const ControllerAction undo = rig.Feed();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_FALSE(sleeps(undo.plan));
+
+	// Retried after 30 s, then 60 s; the third late frame makes it a loss.
+	size_t tries = 1;
+	bool remembered = false;
+	for (int i = 0; i < 600 && !remembered; i++)
+	{
+		const ControllerAction a = rig.Feed();
+		if (a.kind == Kind::StartTrial && a.plan == start.plan)
+			tries++;
+		if (a.kind == Kind::Undo && a.tried == start.plan && a.remembered)
+			remembered = true;
+	}
+	EXPECT_EQ(tries, rig.ctl.GetPolicy().sleep_max_failures);
+	EXPECT_TRUE(remembered);
+}
+
+TEST(PlacementController, AKeptSleepThatLaterBringsALateFrameGoesBackToSpinning)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.waits[0] == Wait::Sleep || p.waits[1] == Wait::Sleep || p.waits[2] == Wait::Sleep ||
+	                                                p.waits[3] == Wait::Sleep || p.waits[4] == Wait::Sleep ?
+	                                            30.0 :
+	                                            40.0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Keep);
+
+	// The scene gets heavier and a frame is late.
+	rig.late_of = [](const Plan&) { return true; };
+	const ControllerAction undo = rig.Feed();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.store) << "the spinning plan is the one stored now";
+	for (Wait w : undo.plan.waits)
+		EXPECT_EQ(w, Wait::Spin);
+}
+
+TEST(PlacementController, NoWaitChangeIsTriedWhileWaitsCannotBeSet)
+{
+	Rig rig;
+	rig.waits = false;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(60.0);
+	for (const ControllerAction& a : rig.log)
+		EXPECT_EQ(a.plan.waits, StandingLayout(rig.host, rig.limits).waits);
+}
+
+// ---- one tuner at a time ----
+
+TEST(PlacementController, AnAutoTuneTrialHoldsTheController)
+{
+	Rig rig;
+	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	rig.held = true;
+	rig.FeedFor(60.0);
+	EXPECT_TRUE(rig.log.empty());
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Held);
+
+	// Let go, it starts over with fresh windows and tries.
+	rig.held = false;
+	EXPECT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+
+	// Held in the middle of its own trial: undone, and not held against the plan.
+	rig.held = true;
+	const ControllerAction undo = rig.Feed();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
+}
+
+TEST(PlacementController, SomeoneElsesSettingsChangeCancelsATrial)
+{
+	Rig rig;
+	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const std::optional<ControllerAction> undo = rig.ctl.OnDisturbance(Disturbance::SettingsChange);
+	ASSERT_TRUE(undo.has_value());
+	EXPECT_EQ(undo->kind, Kind::Undo);
+	EXPECT_FALSE(undo->remembered);
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling);
+}
+
+TEST(PlacementController, UnusableWindowsCountForNothing)
+{
+	Rig rig;
+	rig.Begin(GsOnLittleCores(rig.host, rig.limits));
+	ControllerContext ctx;
+	ctx.host = rig.host;
+	ctx.limits = rig.limits;
+	ControllerWindow w = rig.Window();
+	w.usable = false;
+	for (int i = 0; i < 200; i++)
+		EXPECT_EQ(rig.ctl.OnWindow(w, ctx).kind, Kind::None);
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling);
+}

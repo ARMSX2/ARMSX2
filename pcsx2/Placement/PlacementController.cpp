@@ -1,0 +1,582 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "Placement/PlacementController.h"
+#include "Placement/PlacementApplier.h"
+#include "Placement/PlacementScore.h"
+
+#include "fmt/format.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Placement
+{
+	namespace
+	{
+		double Median(std::vector<double> v)
+		{
+			if (v.empty())
+				return 0;
+			std::sort(v.begin(), v.end());
+			const size_t n = v.size();
+			return (n % 2) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+		}
+
+		void PushBounded(std::vector<double>& v, double x, size_t n)
+		{
+			v.push_back(x);
+			if (v.size() > n)
+				v.erase(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() - n));
+		}
+
+		bool HasSleep(const Plan& plan)
+		{
+			return std::any_of(plan.waits.begin(), plan.waits.end(), [](Wait w) { return w == Wait::Sleep; });
+		}
+
+		Plan AllSpin(Plan plan)
+		{
+			plan.waits.fill(Wait::Spin);
+			return plan;
+		}
+
+		bool SameStructure(const Plan& a, const Plan& b)
+		{
+			return a.iop_thread == b.iop_thread && a.gs_split == b.gs_split && a.vu1_thread == b.vu1_thread;
+		}
+
+		std::string PlanText(const Plan& plan)
+		{
+			std::string waits;
+			for (Wait w : plan.waits)
+				waits += (w == Wait::Spin) ? 's' : 'S';
+			// The plan alone: the cpuset it was made for is the applier's to say.
+			std::string text = DescribePlan(plan, std::nullopt);
+			if (const size_t cut = text.find("; cpuset "); cut != std::string::npos)
+				text.resize(cut);
+			return text + "; waits " + waits;
+		}
+
+		const char* DisturbanceName(Disturbance d)
+		{
+			switch (d)
+			{
+				case Disturbance::Boot:
+					return "boot";
+				case Disturbance::SceneBreak:
+					return "scene break";
+				case Disturbance::SettingsChange:
+					return "settings change";
+				case Disturbance::LayoutChange:
+					return "processor layout change";
+			}
+			return "?";
+		}
+	} // namespace
+
+	const char* TrialKindName(TrialKind kind)
+	{
+		switch (kind)
+		{
+			case TrialKind::Mask:
+				return "mask";
+			case TrialKind::Structural:
+				return "structural";
+			case TrialKind::Free:
+				return "free";
+		}
+		return "?";
+	}
+
+	const char* PlacementController::StateName(State state)
+	{
+		switch (state)
+		{
+			case State::Settling:
+				return "settling";
+			case State::Watching:
+				return "watching";
+			case State::Trial:
+				return "trial";
+			case State::Held:
+				return "held";
+		}
+		return "?";
+	}
+
+	PlacementController::PlacementController(const ControllerPolicy& policy)
+		: m_policy(policy)
+	{
+	}
+
+	int PlacementController::StructuralDistance(const Plan& a, const Plan& b)
+	{
+		return (a.iop_thread != b.iop_thread) + (a.gs_split != b.gs_split) + (a.vu1_thread != b.vu1_thread);
+	}
+
+	int PlacementController::FreeDistance(const Plan& a, const Plan& b)
+	{
+		int d = 0;
+		for (size_t i = 0; i < kThreadCount; i++)
+			d += a.masks[i] != b.masks[i];
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+			d += a.waits[g] != b.waits[g];
+		return d;
+	}
+
+	bool PlacementController::DiffersOnlyInMasks(const Plan& a, const Plan& b)
+	{
+		return SameStructure(a, b) && a.waits == b.waits && a.masks != b.masks;
+	}
+
+	bool PlacementController::IsRejected(const Plan& plan, const Plan& current, const std::vector<Plan>& rejected)
+	{
+		for (const Plan& r : rejected)
+		{
+			if (r == plan)
+				return true;
+			if (!SameStructure(r, current) && SameStructure(r, plan))
+				return true;
+		}
+		return false;
+	}
+
+	PlacementController::Summary PlacementController::Summarize(const std::vector<double>& values)
+	{
+		Summary s;
+		s.median = Median(values);
+		if (values.size() < 2 || s.median <= 0)
+			return s;
+		// 1.4826 times the median absolute deviation is a standard deviation for a normal spread and ignores a hitch.
+		std::vector<double> dev;
+		for (double v : values)
+			dev.push_back(std::fabs(v - s.median));
+		s.spread = 1.4826 * Median(dev) / s.median;
+		return s;
+	}
+
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected)
+	{
+		m_current = in_effect;
+		m_rejected = std::move(rejected);
+		m_session_rejected.clear();
+		m_sleep.clear();
+		m_trial.reset();
+		m_clock = 0;
+		m_last_reason.clear();
+		m_opportunity = true;
+		EnterSettle(m_policy.settle_heavy_seconds);
+	}
+
+	void PlacementController::ClearHistory()
+	{
+		m_hist_fps.clear();
+		m_hist_speed.clear();
+		m_hist_cpu.clear();
+		m_hist_longest.clear();
+		m_slow_streak = 0;
+		m_headroom_streak = 0;
+		m_streak_plan.reset();
+		m_streak = 0;
+	}
+
+	void PlacementController::EnterSettle(double seconds)
+	{
+		m_state = State::Settling;
+		m_settle_left = seconds;
+		ClearHistory();
+	}
+
+	void PlacementController::NotePlanInEffect(const Plan& plan)
+	{
+		if (!m_trial)
+			m_current = plan;
+	}
+
+	std::optional<ControllerAction> PlacementController::OnDisturbance(Disturbance kind)
+	{
+		std::optional<ControllerAction> out;
+		if (m_trial)
+			out = UndoTrial(Forget::Nothing, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
+		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
+			m_opportunity = true;
+		EnterSettle(m_policy.settle_heavy_seconds);
+		return out;
+	}
+
+	ControllerAction PlacementController::StartTrial(TrialKind kind, const Plan& plan, std::string why)
+	{
+		Trial t;
+		t.kind = kind;
+		t.plan = plan;
+		t.before = m_current;
+		t.settle_left = (kind == TrialKind::Structural) ? m_policy.settle_heavy_seconds : m_policy.settle_seconds;
+		t.base_fps = m_hist_fps;
+		t.base_cpu = m_hist_cpu;
+		t.base_longest = m_hist_longest;
+		m_trial = std::move(t);
+		m_state = State::Trial;
+		m_streak_plan.reset();
+		m_streak = 0;
+
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::StartTrial;
+		a.trial = kind;
+		a.plan = plan;
+		a.before = (kind == TrialKind::Free) ? Median(m_trial->base_cpu) : Median(m_trial->base_fps);
+		a.reason = fmt::format("trying a {} change ({}): {}", TrialKindName(kind), why, PlanText(plan));
+		m_last_reason = a.reason;
+		return a;
+	}
+
+	ControllerAction PlacementController::UndoTrial(Forget forget, std::string reason)
+	{
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Undo;
+		a.trial = m_trial->kind;
+		a.plan = m_trial->before;
+		a.tried = m_trial->plan;
+		a.remembered = forget == Forget::Loss;
+		if (forget == Forget::Loss)
+			m_rejected.push_back(m_trial->plan);
+		else if (forget == Forget::Session)
+			m_session_rejected.push_back(m_trial->plan);
+		a.reason = std::move(reason);
+		m_last_reason = a.reason;
+
+		const bool heavy = m_trial->kind == TrialKind::Structural;
+		m_current = m_trial->before;
+		m_trial.reset();
+		EnterSettle(heavy ? m_policy.settle_heavy_seconds : m_policy.settle_seconds);
+		return a;
+	}
+
+	bool PlacementController::SleepRetryDue(const Plan& plan) const
+	{
+		for (const SleepRecord& r : m_sleep)
+		{
+			if (r.plan == plan)
+				return m_clock >= r.retry_at;
+		}
+		return true;
+	}
+
+	void PlacementController::NoteSleepFailure(const Plan& plan)
+	{
+		auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == plan; });
+		if (it == m_sleep.end())
+		{
+			m_sleep.push_back({plan, 0, 0});
+			it = m_sleep.end() - 1;
+		}
+		it->failures++;
+		it->retry_at = m_clock + m_policy.sleep_retry_seconds * std::ldexp(1.0, static_cast<int>(it->failures) - 1);
+	}
+
+	std::optional<ControllerAction> PlacementController::GuardSleep(const ControllerWindow& w)
+	{
+		if (!w.late || !HasSleep(m_current))
+			return std::nullopt;
+		NoteSleepFailure(m_current);
+		const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == m_current; });
+		const bool loss = it->failures >= m_policy.sleep_max_failures;
+
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Undo;
+		a.trial = TrialKind::Free;
+		a.tried = m_current;
+		a.plan = AllSpin(m_current);
+		a.remembered = loss;
+		a.store = true;
+		if (loss)
+			m_rejected.push_back(m_current);
+		a.reason = loss ? fmt::format("a sleeping wait brought a late frame for the {}th time; back to spinning for good", it->failures) :
+		                  fmt::format("a sleeping wait brought a late frame; back to spinning, retried in {:.0f} s", it->retry_at - m_clock);
+		m_last_reason = a.reason;
+		m_current = a.plan;
+		EnterSettle(m_policy.settle_seconds);
+		return a;
+	}
+
+	ControllerAction PlacementController::OnWindow(const ControllerWindow& w, const ControllerContext& ctx)
+	{
+		if (!w.usable)
+			return {};
+		m_clock += w.seconds;
+
+		if (ctx.held)
+		{
+			if (m_trial)
+				return UndoTrial(Forget::Nothing, "trial cancelled: another tuner is measuring");
+			if (m_state != State::Held)
+			{
+				m_state = State::Held;
+				ClearHistory();
+			}
+			return {};
+		}
+		if (m_state == State::Held)
+		{
+			// What the other tuner did is a settings change of its own and arrives as one; the windows are fresh.
+			m_state = State::Watching;
+			ClearHistory();
+		}
+
+		if (!m_trial && ctx.in_effect)
+			m_current = *ctx.in_effect;
+
+		if (!m_trial)
+		{
+			if (std::optional<ControllerAction> a = GuardSleep(w))
+				return *a;
+		}
+
+		switch (m_state)
+		{
+			case State::Settling:
+				m_settle_left -= w.seconds;
+				if (m_settle_left <= 1e-9)
+				{
+					m_state = State::Watching;
+					ClearHistory();
+				}
+				return {};
+			case State::Trial:
+				return StepTrial(w, ctx);
+			case State::Watching:
+				return Watch(w, ctx);
+			case State::Held:
+				break;
+		}
+		return {};
+	}
+
+	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
+	{
+		const size_t n = m_policy.baseline_windows;
+		PushBounded(m_hist_fps, w.fps, n);
+		PushBounded(m_hist_speed, w.speed_pct, n);
+		if (w.cpu_ms_per_frame)
+			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
+		PushBounded(m_hist_longest, w.longest_frame_ms, n);
+		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
+		m_headroom_streak = (w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
+
+		if (m_hist_fps.size() < n || !w.demand)
+			return {};
+
+		const bool headroom = m_headroom_streak >= m_policy.headroom_windows;
+		const double speed = Median(m_hist_speed);
+		const bool opportunity = m_opportunity;
+		m_opportunity = false; // the door a break opens lasts for its first baseline
+		if (!headroom && speed >= m_policy.full_speed_pct)
+			return {}; // at full speed with a late frame lately: nothing to gain, nothing to economise
+
+		Demand d = *w.demand;
+		d.regime = headroom ? Regime::FullSpeedWithHeadroom : Regime::BelowFullSpeed;
+		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
+		if (ranked.empty())
+			return {};
+		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
+
+		const auto refused = [&](const Plan& p) {
+			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected);
+		};
+		const auto streak = [&](const Plan& p) {
+			if (m_streak_plan && *m_streak_plan == p)
+				m_streak++;
+			else
+			{
+				m_streak_plan = p;
+				m_streak = 1;
+			}
+			return m_streak >= m_policy.mask_streak;
+		};
+
+		if (!headroom)
+		{
+			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while.
+			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows)
+			{
+				for (const Candidate& c : ranked)
+				{
+					if (StructuralDistance(c.plan, m_current) != 1 || refused(c.plan))
+						continue;
+					if (!ctx.waits_settable && c.plan.waits != m_current.waits)
+						continue;
+					return StartTrial(TrialKind::Structural, c.plan,
+						fmt::format("{:.0f}% speed{}", speed, opportunity ? " after a break" : " for 2 s"));
+				}
+			}
+
+			for (const Candidate& c : ranked)
+			{
+				if (!DiffersOnlyInMasks(c.plan, m_current) || refused(c.plan) || !c.score)
+					continue;
+				// The best mask-only candidate. It is tried only when the model prefers it clearly, and steadily.
+				if (c.score->frame_seconds < now.frame_seconds * (1.0 - m_policy.mask_margin) && streak(c.plan))
+				{
+					return StartTrial(TrialKind::Mask, c.plan,
+						fmt::format("predicted frame {:.2f} -> {:.2f} ms", now.frame_seconds * 1e3, c.score->frame_seconds * 1e3));
+				}
+				if (!(c.score->frame_seconds < now.frame_seconds * (1.0 - m_policy.mask_margin)))
+				{
+					m_streak_plan.reset();
+					m_streak = 0;
+				}
+				break;
+			}
+			return {};
+		}
+
+		// Full speed with headroom: one free change at a time, for less processor time.
+		if (m_hist_cpu.size() < n)
+			return {};
+		for (const Candidate& c : ranked)
+		{
+			if (StructuralDistance(c.plan, m_current) != 0 || FreeDistance(c.plan, m_current) != 1 || refused(c.plan) || !c.score)
+				continue;
+			if (c.plan.waits != m_current.waits && !ctx.waits_settable)
+				continue;
+			if (HasSleep(c.plan) && !SleepRetryDue(c.plan))
+				continue;
+			if (c.score->frame_seconds > d.budget_seconds || c.score->cpu_seconds >= now.cpu_seconds)
+				continue;
+			if (streak(c.plan))
+			{
+				return StartTrial(TrialKind::Free, c.plan,
+					fmt::format("predicted CPU {:.2f} -> {:.2f} ms per frame", now.cpu_seconds * 1e3, c.score->cpu_seconds * 1e3));
+			}
+			return {};
+		}
+		m_streak_plan.reset();
+		m_streak = 0;
+		return {};
+	}
+
+	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx)
+	{
+		Trial& t = *m_trial;
+		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
+		if (sleeping && w.late)
+		{
+			NoteSleepFailure(t.plan);
+			const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == t.plan; });
+			const bool loss = it->failures >= m_policy.sleep_max_failures;
+			return UndoTrial(loss ? Forget::Loss : Forget::Nothing,
+				loss ? std::string("a sleeping wait brought a late frame again; undone and remembered") :
+			           fmt::format("a sleeping wait brought a late frame; undone, retried in {:.0f} s", it->retry_at - m_clock));
+		}
+
+		if (t.settle_left > 1e-9)
+		{
+			t.settle_left -= w.seconds;
+			return {};
+		}
+
+		// The plan asked for is not the one running: a structural switch the VM refused (the renderer, the IOP mode).
+		if (ctx.in_effect && *ctx.in_effect != t.plan)
+			return UndoTrial(Forget::Session, "the plan did not take effect; abandoned for this session");
+
+		t.fps.push_back(w.fps);
+		if (w.cpu_ms_per_frame)
+			t.cpu.push_back(*w.cpu_ms_per_frame);
+		t.longest.push_back(w.longest_frame_ms);
+		t.late |= w.late;
+		if (t.fps.size() < m_policy.measure_windows)
+			return {};
+		return Judge();
+	}
+
+	ControllerAction PlacementController::Judge()
+	{
+		Trial& t = *m_trial;
+		ControllerAction keep;
+		keep.kind = ControllerAction::Kind::Keep;
+		keep.trial = t.kind;
+		keep.plan = t.plan;
+		keep.store = true;
+
+		if (t.kind == TrialKind::Free)
+		{
+			const double before = Median(t.base_cpu);
+			const double after = Median(t.cpu);
+			const double lb = Median(t.base_longest);
+			const double la = Median(t.longest);
+			const bool have = before > 0 && after > 0 && t.cpu.size() * 2 >= t.fps.size();
+			const double fall = have ? 1.0 - after / before : 0.0;
+			const double rise = la - lb;
+			if (have && fall >= m_policy.cpu_bar && rise <= m_policy.longest_frame_slack_ms && !t.late)
+			{
+				keep.before = before;
+				keep.after = after;
+				keep.bar = m_policy.cpu_bar;
+				keep.longest_before = lb;
+				keep.longest_after = la;
+				keep.reason = fmt::format("kept: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%), longest frame {:.2f} -> {:.2f} ms",
+					before, after, -fall * 100.0, lb, la);
+				m_last_reason = keep.reason;
+				m_current = t.plan;
+				m_trial.reset();
+				m_state = State::Watching;
+				ClearHistory();
+				return keep;
+			}
+			ControllerAction a = UndoTrial(Forget::Loss,
+				fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%), longest frame {:.2f} -> {:.2f} ms",
+					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, lb, la));
+			a.before = before;
+			a.after = after;
+			a.bar = m_policy.cpu_bar;
+			a.longest_before = lb;
+			a.longest_after = la;
+			return a;
+		}
+
+		const Summary b = Summarize(t.base_fps);
+		const Summary m = Summarize(t.fps);
+		const double floor = (t.kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
+		const double bar = std::max(floor, m_policy.spread_factor * b.spread);
+		const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
+		if (gain > bar)
+		{
+			keep.before = b.median;
+			keep.after = m.median;
+			keep.bar = bar;
+			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)", TrialKindName(t.kind),
+				b.median, m.median, gain * 100.0, bar * 100.0);
+			m_last_reason = keep.reason;
+			m_current = t.plan;
+			m_trial.reset();
+			m_state = State::Watching;
+			ClearHistory();
+			return keep;
+		}
+		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)",
+														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0));
+		a.before = b.median;
+		a.after = m.median;
+		a.bar = bar;
+		return a;
+	}
+
+	std::string PlacementController::DescribeJson() const
+	{
+		std::string rejected;
+		for (const Plan& r : m_rejected)
+			rejected += fmt::format("{}\"{}\"", rejected.empty() ? "" : ",", PlanText(r));
+		std::string trial = "null";
+		if (m_trial)
+		{
+			trial = fmt::format("{{\"kind\":\"{}\",\"plan\":\"{}\",\"settle_left\":{:.2f},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
+								"\"measured\":{},\"fps\":{:.2f},\"cpu_ms\":{:.3f}}}",
+				TrialKindName(m_trial->kind), PlanText(m_trial->plan), std::max(m_trial->settle_left, 0.0), Median(m_trial->base_fps),
+				Median(m_trial->base_cpu), m_trial->fps.size(), Median(m_trial->fps), Median(m_trial->cpu));
+		}
+		return fmt::format("{{\"state\":\"{}\",\"clock_s\":{:.1f},\"plan\":\"{}\",\"trial\":{},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
+						   "\"slow_streak\":{},\"headroom_streak\":{},\"rejected\":[{}],\"last\":\"{}\"}}",
+			StateName(m_state), m_clock, PlanText(m_current), trial, Median(m_hist_fps), Median(m_hist_cpu), m_slow_streak,
+			m_headroom_streak, rejected, m_last_reason);
+	}
+} // namespace Placement

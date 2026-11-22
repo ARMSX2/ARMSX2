@@ -1,0 +1,277 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Tries the planner's ranked plans on the running game and keeps what the device shows is better. Pure: no clock,
+// no I/O, no globals; time exists only as the seconds each window carries. The caller (PlacementRuntime) feeds one
+// window every half second with the context of the moment and carries out at most one action per call. Tests
+// replay recorded and scripted windows through it.
+//
+// States:
+//   settling   after boot, a state load, a scene break, someone else's settings change, or any plan change: the
+//              windows of the hitch are not measured.
+//   watching   the last baseline_windows usable windows are the baseline any trial is judged against.
+//   trial      a plan is applied; after its settle, measure_windows windows are measured and it is kept or undone.
+//   held       an AutoTune trial, the EE rate governor or the debug socket owns the measurements: no trial starts,
+//              and one in flight is undone without being remembered.
+//
+// Three kinds of trial, by what the change costs:
+//   mask        the masks only (free: one system call per thread). Below full speed, when the model has preferred
+//               the same candidate by more than mask_margin for mask_streak windows in a row. Kept when the median
+//               frame rate beats the baseline by more than the larger of mask_bar and twice the baseline's own
+//               window-to-window spread.
+//   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
+//               renderer). Never two at once, never at full speed. Only after a state load or scene break, or once
+//               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
+//   free        at full speed with headroom (no late frame for headroom_windows): one mask or one wait group at a
+//               time, for less processor time. Kept when process CPU time per frame falls by cpu_bar and the longest
+//               frame per window rises by no more than longest_frame_slack_ms. A sleeping wait that brings a late
+//               frame is undone at once, in its trial or later, and retried after sleep_retry_seconds, doubling, up
+//               to sleep_max_failures times; then it is remembered as a loss.
+//
+// A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
+// structure: the same switch is not tried again with other masks.
+
+#pragma once
+
+#include "Placement/Placement.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Placement
+{
+	struct ControllerPolicy
+	{
+		/// Settle after a mask or wait change: the partial window it lands in.
+		double settle_seconds = 1.0;
+		/// Settle after a structural change, and after boot or a state load: AutoTune's heavy settle, which covers
+		/// the recompilers refilling and a renderer reopen (1.5 to 2.5 s on the MQ65).
+		double settle_heavy_seconds = 6.0;
+
+		uint32_t baseline_windows = 4;
+		uint32_t measure_windows = 4;
+
+		/// Under this speed a window is slow; this many slow windows in a row (2 s) open the door to a structural trial.
+		double below_speed_pct = 95.0;
+		uint32_t below_windows = 4;
+		/// A window at this speed with no late frame counts toward headroom; this many in a row (5 s) is full speed
+		/// with headroom, where only free changes are tried.
+		double full_speed_pct = 99.0;
+		uint32_t headroom_windows = 10;
+
+		/// A mask candidate must be predicted this much faster than the plan in effect, for this many windows in a row.
+		double mask_margin = 0.03;
+		uint32_t mask_streak = 4;
+		/// Bars on the measured frame rate.
+		double mask_bar = 0.03;
+		double spread_factor = 2.0;
+		double structural_bar = 0.05;
+
+		/// Bars on a free change at full speed.
+		double cpu_bar = 0.03;
+		double longest_frame_slack_ms = 1.0;
+		double sleep_retry_seconds = 30.0;
+		uint32_t sleep_max_failures = 3;
+	};
+
+	enum class TrialKind : u8
+	{
+		Mask,
+		Structural,
+		Free,
+	};
+	const char* TrialKindName(TrialKind kind);
+
+	struct ControllerWindow
+	{
+		/// False while the window cannot say anything about steady play (paused, not at the nominal limiter, a dump).
+		bool usable = false;
+		double seconds = 0.5;
+		double speed_pct = 100.0;
+		double fps = 0;
+		/// Any frame in the window the limiter saw late.
+		bool late = false;
+		/// The longest frame in the window, ms; 0 when not known.
+		double longest_frame_ms = 0;
+		/// Processor time of the whole process per frame, ms.
+		std::optional<double> cpu_ms_per_frame;
+		/// The demand measured in this window under the plan in effect; empty when it could not be built.
+		std::optional<Demand> demand;
+	};
+
+	/// What the controller is told each call. It keeps none of it.
+	struct ControllerContext
+	{
+		HostView host;
+		/// What may be chosen: the game database's forced values and the "may use" switches.
+		Limits limits;
+		/// The plan the applier has in effect now (empty before the first plan).
+		std::optional<Plan> in_effect;
+		/// Wait policies can be set. While they cannot, no plan that changes a wait is tried.
+		bool waits_settable = false;
+		/// Someone else owns the measurements now: an AutoTune trial, the EE governor, the debug socket.
+		bool held = false;
+	};
+
+	enum class Disturbance : u8
+	{
+		Boot, // a VM started: settle, then a structural trial may follow
+		SceneBreak, // a state load, a reset, an ELF change
+		SettingsChange, // someone else applied settings
+		LayoutChange, // the allowed set changed: what was learned about the old one does not apply
+	};
+
+	struct ControllerAction
+	{
+		enum class Kind : u8
+		{
+			None,
+			StartTrial, // apply `plan`
+			Keep, // the trial plan stays; store `plan` as the game's plan for this layout
+			Undo, // apply `plan` (the plan before the trial); `remembered` says whether the tried plan is now a loss
+		};
+
+		Kind kind = Kind::None;
+		TrialKind trial = TrialKind::Mask;
+		Plan plan;
+		/// Undo: the plan that was tried.
+		Plan tried;
+		/// Undo: the tried plan is remembered as a loss (persisted).
+		bool remembered = false;
+		/// `plan` is the game's plan for this layout from now on: a Keep, or a kept sleeping wait put back to spinning.
+		bool store = false;
+		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
+		/// and the bar the relative change had to clear.
+		double before = 0;
+		double after = 0;
+		double bar = 0;
+		/// Free trials: the longest frame per window, median before and during, ms.
+		double longest_before = 0;
+		double longest_after = 0;
+		/// One line for the log.
+		std::string reason;
+	};
+
+	class PlacementController
+	{
+	public:
+		enum class State : u8
+		{
+			Settling,
+			Watching,
+			Trial,
+			Held,
+		};
+		static const char* StateName(State state);
+
+		explicit PlacementController(const ControllerPolicy& policy = ControllerPolicy());
+
+		const ControllerPolicy& GetPolicy() const { return m_policy; }
+
+		/// A new session on `in_effect`, with the losses already remembered for this game and layout.
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected);
+
+		/// One window. At most one action; the caller carries it out before the next call.
+		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
+
+		/// Something outside changed the situation. Returns an Undo when a trial was in flight (not remembered).
+		std::optional<ControllerAction> OnDisturbance(Disturbance kind);
+
+		/// The plan in effect changed by someone else (a settings apply replanned): the controller's view follows it.
+		void NotePlanInEffect(const Plan& plan);
+
+		State GetState() const { return m_state; }
+		bool TrialActive() const { return m_state == State::Trial; }
+		/// A trial is in flight: what AutoTune holds for.
+		bool Busy() const { return m_state == State::Trial; }
+		const Plan& Current() const { return m_current; }
+		std::optional<Plan> TrialPlan() const { return m_trial ? std::optional<Plan>(m_trial->plan) : std::nullopt; }
+		const std::vector<Plan>& Rejected() const { return m_rejected; }
+
+		/// The state for the debug socket and the log, as one JSON object.
+		std::string DescribeJson() const;
+
+		/// Whether `plan` is remembered as a loss: the same plan, or a loss with the same structure where that
+		/// structure differs from `current` (a structural switch is not retried with other masks).
+		static bool IsRejected(const Plan& plan, const Plan& current, const std::vector<Plan>& rejected);
+		/// Number of IOP thread, GS split, VU1 thread choices that differ.
+		static int StructuralDistance(const Plan& a, const Plan& b);
+		/// Thread masks and wait groups that differ (the helper mask follows the masks and is not counted).
+		static int FreeDistance(const Plan& a, const Plan& b);
+		/// Same structure and waits, different masks.
+		static bool DiffersOnlyInMasks(const Plan& a, const Plan& b);
+
+	private:
+		struct Summary
+		{
+			double median = 0;
+			double spread = 0; // window-to-window spread, relative to the median
+		};
+		static Summary Summarize(const std::vector<double>& values);
+
+		struct Trial
+		{
+			TrialKind kind = TrialKind::Mask;
+			Plan plan;
+			Plan before;
+			double settle_left = 0;
+			std::vector<double> base_fps;
+			std::vector<double> base_cpu;
+			std::vector<double> base_longest;
+			std::vector<double> fps;
+			std::vector<double> cpu;
+			std::vector<double> longest;
+			bool late = false;
+		};
+
+		struct SleepRecord
+		{
+			Plan plan;
+			uint32_t failures = 0;
+			double retry_at = 0; // m_clock seconds
+		};
+
+		void ClearHistory();
+		void EnterSettle(double seconds);
+		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
+		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx);
+		ControllerAction Judge();
+		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);
+		enum class Forget : u8
+		{
+			Nothing, // cancelled: may be tried again
+			Session, // not tried again this session (it did not take effect)
+			Loss, // remembered for good
+		};
+		ControllerAction UndoTrial(Forget forget, std::string reason);
+		/// A kept plan with a sleeping wait saw a late frame: back to spinning.
+		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
+		bool SleepRetryDue(const Plan& plan) const;
+		void NoteSleepFailure(const Plan& plan);
+
+		ControllerPolicy m_policy;
+		State m_state = State::Settling;
+		double m_settle_left = 0;
+		double m_clock = 0; // usable seconds since Begin
+		Plan m_current;
+		std::optional<Trial> m_trial;
+		std::vector<Plan> m_rejected;
+		/// Structural losses and session-only refusals (a trial that did not take effect).
+		std::vector<Plan> m_session_rejected;
+		std::vector<SleepRecord> m_sleep;
+
+		// Watching: the last windows, and the streaks.
+		std::vector<double> m_hist_fps;
+		std::vector<double> m_hist_speed;
+		std::vector<double> m_hist_cpu;
+		std::vector<double> m_hist_longest;
+		uint32_t m_slow_streak = 0;
+		uint32_t m_headroom_streak = 0;
+		/// Set by a boot or a scene break; a structural trial may follow while the game is below full speed.
+		bool m_opportunity = false;
+		std::optional<Plan> m_streak_plan;
+		uint32_t m_streak = 0;
+		std::string m_last_reason;
+	};
+} // namespace Placement
