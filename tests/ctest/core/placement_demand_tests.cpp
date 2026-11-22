@@ -39,6 +39,7 @@ namespace
 			if (mask & (u64{1} << cpu))
 				t.cpu_samples[cpu] = 10;
 		}
+		t.confined = true;
 		return t;
 	}
 
@@ -148,3 +149,26 @@ TEST(PlacementDemand, ALittleCoresSpeedIsCorrectedFromTheEmulatorsOwnThroughput)
 	EXPECT_NEAR(model.Learned().class_speed[1], 0.2, 0.02);
 }
 
+
+TEST(PlacementDemand, AWindowWhoseMaskSpannedClassesTeachesNoClassSpeed)
+{
+	// The same windows, but VU1's mask spanned both classes and its one sample a window happened to land where it ran:
+	// one moment says nothing about the whole window, so the little class keeps its capacity ratio.
+	DemandModel model;
+	const std::vector<ProcessorClass> classes = DeriveClasses(View(kSd865));
+	model.Reset(classes);
+	Plan floating = Sd865Plan(false, true);
+	floating.masks[Idx(Thread::VU1)] = 0xFF;
+	for (int i = 0; i < 20; i++)
+	{
+		DemandWindow w = Thirty();
+		w.threads[Idx(Thread::EE)] = Ran(100.0, 0.0, 0xF0);
+		const bool on_little = i % 2;
+		w.threads[Idx(Thread::VU1)] = Ran(on_little ? 500.0 : 100.0, 0.0, on_little ? 0x0F : 0xF0);
+		w.threads[Idx(Thread::VU1)].confined = false;
+		w.vu1_cycles = 2'000'000;
+		model.Observe(w, floating);
+	}
+	EXPECT_FALSE(model.Learned().class_speed_measured[1]);
+	EXPECT_NEAR(model.Learned().class_speed[1], 284.0 / 1024.0, 1e-9);
+}

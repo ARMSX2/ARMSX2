@@ -94,48 +94,8 @@ namespace Placement
 	/// the first `configured` processors when there is no table either. Processors 64 and up are dropped.
 	HostView MakeHostView(const std::optional<u64>& bound, const std::vector<u32>& capacity_of_cpu, u32 configured);
 
-	/// What one read of a thread returned. Each field is empty when its file could not be read.
-	struct ThreadView
-	{
-		std::optional<u64> allowed; ///< Cpus_allowed from status
-		std::optional<u64> affinity; ///< sched_getaffinity
-		std::optional<SchedStat> sched;
-		std::optional<TaskStat> stat;
-	};
-
-	/// Reads every field of ThreadView for a thread of this process.
-	ThreadView ReadThread(u32 tid);
-
-	/// ReadThread for a reader that asks every window: the thread's status, schedstat and stat files stay
-	/// open and are read again from the start, which costs a quarter of reopening them on a little core.
-	/// A file that would not open (a kernel without schedstat) is not tried again for the same thread.
-	class ThreadReader
-	{
-	public:
-		ThreadReader() = default;
-		~ThreadReader();
-		ThreadReader(const ThreadReader&) = delete;
-		ThreadReader& operator=(const ThreadReader&) = delete;
-
-		ThreadView Read(u32 tid);
-
-	private:
-		void Close();
-
-		u32 m_tid = 0;
-		int m_status = -1;
-		int m_schedstat = -1;
-		int m_stat = -1;
-	};
-
-	/// Cpus_allowed alone: the mask the observation sampler compares with the plan.
-	std::optional<u64> ReadCpusAllowed(u32 tid);
-
-	/// The last processor the thread ran on, or -1. One file read.
-	int ReadLastCpu(u32 tid);
-
-	/// The same, for a reader that asks fifty times a second: the thread's stat file stays open and
-	/// is read again from the start, which saves the open and close of every read.
+	/// The last processor the thread ran on, for a reader that asks several times a window: the thread's stat file
+	/// stays open and is read again from the start with pread. -1 when it cannot be read.
 	class LastCpuReader
 	{
 	public:
@@ -151,8 +111,73 @@ namespace Placement
 		int m_fd = -1;
 	};
 
-	/// Thread CPU time in nanoseconds from the stat fields, for kernels without schedstat.
-	u64 TaskStatCpuNs(const TaskStat& stat);
+	/// The thread's schedstat, kept open and read with pread. A thread whose file does not open (a kernel without
+	/// schedstat) is not tried again; a new thread id opens the file anew.
+	class SchedStatReader
+	{
+	public:
+		SchedStatReader() = default;
+		~SchedStatReader();
+		SchedStatReader(const SchedStatReader&) = delete;
+		SchedStatReader& operator=(const SchedStatReader&) = delete;
+
+		std::optional<SchedStat> Read(u32 tid);
+
+	private:
+		u32 m_tid = 0;
+		int m_fd = -1;
+	};
+
+	/// Processor time of a thread of this process in nanoseconds, from its CPU clock: one clock_gettime, no file,
+	/// and the same figure as schedstat's first field, so it is exact on kernels without schedstat. Empty when the
+	/// thread is gone or the clock cannot be read.
+	std::optional<u64> ThreadCpuNs(u32 tid);
+	/// The calling thread's processor time in nanoseconds, 0 where it cannot be read.
+	u64 CallingThreadCpuNs();
+
+	/// ReadCpusetBound for a reader that asks every window: /proc/self/cgroup and the cpuset file it leads to stay
+	/// open and are read with pread. The file is looked for again only when the cgroup text changes (Android moving
+	/// the app between cpusets) or the file stops giving a set. Allocates only then.
+	class CpusetReader
+	{
+	public:
+		CpusetReader() = default;
+		~CpusetReader();
+		CpusetReader(const CpusetReader&) = delete;
+		CpusetReader& operator=(const CpusetReader&) = delete;
+
+		void SetMounts(const CgroupMounts& mounts);
+		std::optional<u64> Read();
+		/// The file the last set came from; empty when none was found.
+		const std::string& File() const { return m_file; }
+
+	private:
+		void Locate();
+		std::optional<u64> ReadFile();
+
+		CgroupMounts m_mounts;
+		std::string m_cgroup_text;
+		std::string m_file;
+		int m_cgroup_fd = -1;
+		int m_fd = -1;
+	};
+
+	/// The thread ids of this process, for a reader that asks every window: /proc/self/task stays open and is read
+	/// again from the start into a list that keeps its storage.
+	class TaskLister
+	{
+	public:
+		TaskLister() = default;
+		~TaskLister();
+		TaskLister(const TaskLister&) = delete;
+		TaskLister& operator=(const TaskLister&) = delete;
+
+		const std::vector<u32>& List();
+
+	private:
+		int m_fd = -1;
+		std::vector<u32> m_tids;
+	};
 
 	/// Per-processor capacity: cpu_capacity, or cpufreq's cpuinfo_max_freq when no processor has
 	/// cpu_capacity. Indexed by processor number; empty when neither can be read.

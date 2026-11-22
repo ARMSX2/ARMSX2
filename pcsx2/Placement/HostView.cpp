@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -278,19 +279,6 @@ namespace Placement
 		return host;
 	}
 
-	u64 TaskStatCpuNs(const TaskStat& stat)
-	{
-#if defined(__linux__)
-		static const long ticks_per_second = sysconf(_SC_CLK_TCK);
-		if (ticks_per_second <= 0)
-			return 0;
-		return (stat.utime_ticks + stat.stime_ticks) * (1000000000ull / static_cast<u64>(ticks_per_second));
-#else
-		(void)stat;
-		return 0;
-#endif
-	}
-
 #if defined(__linux__)
 	namespace
 	{
@@ -329,9 +317,10 @@ namespace Placement
 
 	namespace
 	{
-		// The first readable file of `names`, in `dir` or the nearest ancestor of it below `root`.
-		std::optional<u64> ReadCpusetUp(const std::string& root, std::string dir, std::initializer_list<const char*> names,
-			std::string* file)
+		// The first file of `names` that gives a set, in `dir` or the nearest ancestor of it below `root`: its path and
+		// the set. Empty path when there is none.
+		std::string FindCpusetUp(const std::string& root, std::string dir, std::initializer_list<const char*> names,
+			std::optional<u64>* cpus)
 		{
 			for (;;)
 			{
@@ -342,14 +331,14 @@ namespace Placement
 					const int n = ReadSmallFile(path.c_str(), buf, sizeof(buf));
 					if (n < 0)
 						continue;
-					if (const std::optional<u64> cpus = ParseCpuList(std::string_view(buf, n)); cpus && *cpus != 0)
+					if (const std::optional<u64> set = ParseCpuList(std::string_view(buf, n)); set && *set != 0)
 					{
-						*file = path;
-						return cpus;
+						*cpus = set;
+						return path;
 					}
 				}
 				if (dir.size() <= root.size())
-					return std::nullopt;
+					return {};
 				const size_t slash = dir.rfind('/');
 				if (slash == std::string::npos || slash < root.size())
 					dir = root;
@@ -386,6 +375,26 @@ namespace Placement
 		return ParseMountInfo(text);
 	}
 
+	namespace
+	{
+		// The cpuset file this process's cgroup text leads to, and the set it gives.
+		std::string FindCpusetFile(const CgroupMounts& mounts, std::string_view cgroup_text, std::optional<u64>* cpus)
+		{
+			const CgroupPaths paths = ParseProcCgroup(cgroup_text);
+			// Android mounts v1 with noprefix, so its files have no "cpuset." in front.
+			if (paths.v1_cpuset && mounts.v1_cpuset)
+			{
+				std::string file = FindCpusetUp(*mounts.v1_cpuset, JoinCgroupPath(*mounts.v1_cpuset, *paths.v1_cpuset),
+					{"cpuset.effective_cpus", "effective_cpus", "cpuset.cpus", "cpus"}, cpus);
+				if (!file.empty())
+					return file;
+			}
+			if (paths.v2 && mounts.v2)
+				return FindCpusetUp(*mounts.v2, JoinCgroupPath(*mounts.v2, *paths.v2), {"cpuset.cpus.effective"}, cpus);
+			return {};
+		}
+	} // namespace
+
 	CpusetBound ReadCpusetBound(const CgroupMounts& mounts)
 	{
 		CpusetBound out;
@@ -393,117 +402,71 @@ namespace Placement
 		const int n = ReadSmallFile("/proc/self/cgroup", buf, sizeof(buf));
 		if (n <= 0)
 			return out;
-		const CgroupPaths paths = ParseProcCgroup(std::string_view(buf, n));
-		// Android mounts v1 with noprefix, so its files have no "cpuset." in front.
-		if (paths.v1_cpuset && mounts.v1_cpuset)
-		{
-			out.cpus = ReadCpusetUp(*mounts.v1_cpuset, JoinCgroupPath(*mounts.v1_cpuset, *paths.v1_cpuset),
-				{"cpuset.effective_cpus", "effective_cpus", "cpuset.cpus", "cpus"}, &out.file);
-			if (out.cpus)
-				return out;
-		}
-		if (paths.v2 && mounts.v2)
-			out.cpus = ReadCpusetUp(*mounts.v2, JoinCgroupPath(*mounts.v2, *paths.v2), {"cpuset.cpus.effective"}, &out.file);
+		out.file = FindCpusetFile(mounts, std::string_view(buf, n), &out.cpus);
 		return out;
 	}
 
-	ThreadView ReadThread(u32 tid)
+	CpusetReader::~CpusetReader()
 	{
-		ThreadView out;
-		char buf[4096];
-		int n = ReadTaskFile(tid, "status", buf, sizeof(buf));
-		if (n > 0)
-			out.allowed = ParseCpusAllowed(std::string_view(buf, n));
-		n = ReadTaskFile(tid, "schedstat", buf, sizeof(buf));
-		if (n > 0)
-			out.sched = ParseSchedStat(std::string_view(buf, n));
-		n = ReadTaskFile(tid, "stat", buf, sizeof(buf));
-		if (n > 0)
-			out.stat = ParseTaskStat(std::string_view(buf, n));
-		cpu_set_t set;
-		CPU_ZERO(&set);
-		if (sched_getaffinity(static_cast<pid_t>(tid), sizeof(set), &set) == 0)
+		for (const int fd : {m_cgroup_fd, m_fd})
 		{
-			u64 mask = 0;
-			for (u32 i = 0; i < 64; i++)
-				mask |= CPU_ISSET(i, &set) ? (u64(1) << i) : 0;
-			out.affinity = mask;
+			if (fd >= 0)
+				close(fd);
 		}
-		return out;
 	}
 
-	std::optional<u64> ReadCpusAllowed(u32 tid)
+	void CpusetReader::SetMounts(const CgroupMounts& mounts)
 	{
-		char buf[4096];
-		const int n = ReadTaskFile(tid, "status", buf, sizeof(buf));
-		return n > 0 ? ParseCpusAllowed(std::string_view(buf, n)) : std::nullopt;
+		m_mounts = mounts;
+		m_cgroup_text.clear();
 	}
 
-	int ReadLastCpu(u32 tid)
+	void CpusetReader::Locate()
 	{
-		char buf[1024];
-		const int n = ReadTaskFile(tid, "stat", buf, sizeof(buf));
+		if (m_fd >= 0)
+			close(m_fd);
+		m_fd = -1;
+		std::optional<u64> cpus;
+		m_file = FindCpusetFile(m_mounts, m_cgroup_text, &cpus);
+		if (!m_file.empty())
+			m_fd = open(m_file.c_str(), O_RDONLY | O_CLOEXEC);
+	}
+
+	std::optional<u64> CpusetReader::ReadFile()
+	{
+		char buf[512];
+		const ssize_t n = m_fd >= 0 ? pread(m_fd, buf, sizeof(buf), 0) : -1;
 		if (n <= 0)
-			return -1;
-		const std::optional<TaskStat> stat = ParseTaskStat(std::string_view(buf, n));
-		return stat ? stat->last_cpu : -1;
+			return std::nullopt;
+		const std::optional<u64> cpus = ParseCpuList(std::string_view(buf, static_cast<size_t>(n)));
+		return (cpus && *cpus != 0) ? cpus : std::nullopt;
+	}
+
+	std::optional<u64> CpusetReader::Read()
+	{
+		if (m_cgroup_fd < 0)
+			m_cgroup_fd = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+		char buf[4096];
+		const ssize_t n = m_cgroup_fd >= 0 ? pread(m_cgroup_fd, buf, sizeof(buf), 0) : -1;
+		if (n <= 0)
+			return std::nullopt;
+		const std::string_view text(buf, static_cast<size_t>(n));
+		if (m_fd < 0 || text != m_cgroup_text)
+		{
+			m_cgroup_text.assign(text);
+			Locate();
+		}
+		if (const std::optional<u64> cpus = ReadFile())
+			return cpus;
+		// The cgroup is the same but its file gives nothing now (the directory went away): look again once.
+		Locate();
+		return ReadFile();
 	}
 
 	LastCpuReader::~LastCpuReader()
 	{
 		if (m_fd >= 0)
 			close(m_fd);
-	}
-
-	ThreadReader::~ThreadReader()
-	{
-		Close();
-	}
-
-	void ThreadReader::Close()
-	{
-		for (int* fd : {&m_status, &m_schedstat, &m_stat})
-		{
-			if (*fd >= 0)
-				close(*fd);
-			*fd = -1;
-		}
-		m_tid = 0;
-	}
-
-	ThreadView ThreadReader::Read(u32 tid)
-	{
-		ThreadView out;
-		if (tid != m_tid)
-		{
-			Close();
-			if (tid == 0)
-				return out;
-			const auto open_task = [tid](const char* name) {
-				char path[64];
-				std::snprintf(path, sizeof(path), "/proc/self/task/%u/%s", tid, name);
-				return open(path, O_RDONLY | O_CLOEXEC);
-			};
-			m_status = open_task("status");
-			m_schedstat = open_task("schedstat");
-			m_stat = open_task("stat");
-			m_tid = tid;
-		}
-		// A thread that has exited reads nothing; the next thread in its place has a new id and is opened anew.
-		char buf[4096];
-		const auto read_fd = [&buf](int fd) -> std::string_view {
-			const ssize_t n = fd >= 0 ? pread(fd, buf, sizeof(buf) - 1, 0) : -1;
-			return n > 0 ? std::string_view(buf, static_cast<size_t>(n)) : std::string_view();
-		};
-		if (const std::string_view text = read_fd(m_status); !text.empty())
-			out.allowed = ParseCpusAllowed(text);
-		if (const std::string_view text = read_fd(m_schedstat); !text.empty())
-			out.sched = ParseSchedStat(text);
-		if (const std::string_view text = read_fd(m_stat); !text.empty())
-			out.stat = ParseTaskStat(text);
-		if (const u64 affinity = GetAffinity(tid))
-			out.affinity = affinity;
-		return out;
 	}
 
 	int LastCpuReader::Read(u32 tid)
@@ -525,6 +488,91 @@ namespace Placement
 			return -1;
 		const std::optional<TaskStat> stat = ParseTaskStat(std::string_view(buf, static_cast<size_t>(n)));
 		return stat ? stat->last_cpu : -1;
+	}
+
+	SchedStatReader::~SchedStatReader()
+	{
+		if (m_fd >= 0)
+			close(m_fd);
+	}
+
+	std::optional<SchedStat> SchedStatReader::Read(u32 tid)
+	{
+		if (tid != m_tid)
+		{
+			if (m_fd >= 0)
+				close(m_fd);
+			char path[64];
+			std::snprintf(path, sizeof(path), "/proc/self/task/%u/schedstat", tid);
+			m_fd = (tid != 0) ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+			m_tid = tid;
+		}
+		if (m_fd < 0)
+			return std::nullopt;
+		char buf[128];
+		const ssize_t n = pread(m_fd, buf, sizeof(buf), 0);
+		return n > 0 ? ParseSchedStat(std::string_view(buf, static_cast<size_t>(n))) : std::nullopt;
+	}
+
+	std::optional<u64> ThreadCpuNs(u32 tid)
+	{
+		if (tid == 0)
+			return std::nullopt;
+		// The kernel's clock id for a thread's CPU clock (what pthread_getcpuclockid returns for it): the thread id,
+		// inverted and shifted, with CPUCLOCK_SCHED (2) and the per-thread flag (4). Any thread of this process may
+		// read it.
+		const clockid_t clock = static_cast<clockid_t>((~static_cast<u32>(tid) << 3) | 6);
+		timespec ts = {};
+		if (clock_gettime(clock, &ts) != 0)
+			return std::nullopt;
+		return static_cast<u64>(ts.tv_sec) * 1000000000ull + static_cast<u64>(ts.tv_nsec);
+	}
+
+	u64 CallingThreadCpuNs()
+	{
+		timespec ts = {};
+		if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0)
+			return 0;
+		return static_cast<u64>(ts.tv_sec) * 1000000000ull + static_cast<u64>(ts.tv_nsec);
+	}
+
+	TaskLister::~TaskLister()
+	{
+		if (m_fd >= 0)
+			close(m_fd);
+	}
+
+	const std::vector<u32>& TaskLister::List()
+	{
+		m_tids.clear();
+		if (m_fd < 0)
+			m_fd = open("/proc/self/task", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (m_fd < 0 || lseek(m_fd, 0, SEEK_SET) != 0)
+			return m_tids;
+		// linux_dirent64, which not every libc declares.
+		struct Entry
+		{
+			u64 ino;
+			s64 off;
+			unsigned short reclen;
+			unsigned char type;
+			char name[1];
+		};
+		alignas(8) char buf[4096];
+		for (;;)
+		{
+			const long n = syscall(SYS_getdents64, m_fd, buf, sizeof(buf));
+			if (n <= 0)
+				break;
+			for (long pos = 0; pos < n;)
+			{
+				const Entry* e = reinterpret_cast<const Entry*>(buf + pos);
+				if (const auto tid = ParseNumber<u32>(e->name))
+					m_tids.push_back(*tid);
+				pos += e->reclen;
+			}
+		}
+		return m_tids;
 	}
 
 	u32 ConfiguredProcessorCount()
@@ -616,37 +664,47 @@ namespace Placement
 		return {};
 	}
 
-	ThreadView ReadThread(u32)
-	{
-		return {};
-	}
-
-	std::optional<u64> ReadCpusAllowed(u32)
-	{
-		return std::nullopt;
-	}
-
-	int ReadLastCpu(u32)
-	{
-		return -1;
-	}
-
 	LastCpuReader::~LastCpuReader() = default;
-
-	ThreadReader::~ThreadReader() = default;
-
-	void ThreadReader::Close()
-	{
-	}
-
-	ThreadView ThreadReader::Read(u32)
-	{
-		return {};
-	}
 
 	int LastCpuReader::Read(u32)
 	{
 		return -1;
+	}
+
+	SchedStatReader::~SchedStatReader() = default;
+
+	std::optional<SchedStat> SchedStatReader::Read(u32)
+	{
+		return std::nullopt;
+	}
+
+	std::optional<u64> ThreadCpuNs(u32)
+	{
+		return std::nullopt;
+	}
+
+	u64 CallingThreadCpuNs()
+	{
+		return 0;
+	}
+
+	CpusetReader::~CpusetReader() = default;
+
+	void CpusetReader::SetMounts(const CgroupMounts& mounts)
+	{
+		m_mounts = mounts;
+	}
+
+	std::optional<u64> CpusetReader::Read()
+	{
+		return std::nullopt;
+	}
+
+	TaskLister::~TaskLister() = default;
+
+	const std::vector<u32>& TaskLister::List()
+	{
+		return m_tids;
 	}
 
 	u32 ConfiguredProcessorCount()

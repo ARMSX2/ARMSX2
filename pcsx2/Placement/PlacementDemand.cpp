@@ -134,7 +134,11 @@ namespace Placement
 			fast[i] = raw[i] * speed;
 		}
 
-		LearnThroughput(Idx(Thread::EE), shares[Idx(Thread::EE)], raw[Idx(Thread::EE)], w.ee_cycles);
+		const auto learn = [&](size_t i, u64 cycles) {
+			if (w.threads[i].confined)
+				LearnThroughput(i, shares[i], raw[i], cycles);
+		};
+		learn(Idx(Thread::EE), w.ee_cycles);
 
 		Demand d;
 		// The IOP and VU1: their own thread's work, and what one second of it per cycle costs; or, on the EE thread, the
@@ -147,7 +151,7 @@ namespace Placement
 				d[t].known = true;
 				if (fast[i] > 0 && cycles > 0)
 					cost = Average(cost, fast[i] / static_cast<double>(cycles), kAverageWeight);
-				LearnThroughput(i, shares[i], raw[i], cycles);
+				learn(i, cycles);
 				return;
 			}
 			// The thread may exist without running (MTVU off) or in turns with the EE (Lockstep): what it did is the EE's.

@@ -75,10 +75,11 @@ namespace Placement
 	/// Plans again with the inputs of now and the plan in effect as `current`. Nothing happens while no VM runs.
 	void Replan();
 
-	/// Once a window, from the observation sampler: the bound read now and each thread's mask as the kernel reports
-	/// it. Re-plans or re-applies per CheckPlan, and puts the helpers' mask on threads that are new since the last
-	/// window.
-	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed);
+	/// Once a window, from the observation sampler: the bound and each thread's mask as the kernel reports them, empty
+	/// where not read this window. Re-plans or re-applies per CheckPlan; with `scan_helpers`, also puts the helpers'
+	/// mask on threads that are new since the last scan.
+	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed,
+		bool scan_helpers = true);
 
 	/// Puts every helper thread on the helpers' mask again (after the debug socket changed its forced helper mask).
 	void PlaceHelpers();

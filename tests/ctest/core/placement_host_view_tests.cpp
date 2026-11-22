@@ -7,6 +7,11 @@
 
 #include "Placement/HostView.h"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 namespace
 {
 	// The tail of /proc/self/status on the M2 (Fedora Asahi, 6.19), tabs as the kernel writes them.
@@ -217,25 +222,85 @@ TEST(PlacementHostView, CpusetBoundOfThisProcess)
 	const Placement::CpusetBound b = Placement::ReadCpusetBound(Placement::ReadCgroupMounts());
 	ASSERT_TRUE(b.cpus) << "no cpuset file found";
 	EXPECT_FALSE(b.file.empty());
-	const Placement::ThreadView v = Placement::ReadThread(Placement::CurrentThreadId());
-	ASSERT_TRUE(v.allowed);
-	EXPECT_EQ(*v.allowed & ~*b.cpus, 0u);
+	const u64 mask = Placement::GetAffinity(Placement::CurrentThreadId());
+	ASSERT_NE(mask, 0u);
+	EXPECT_EQ(mask & ~*b.cpus, 0u);
+}
+
+TEST(PlacementHostView, TheKeptOpenCpusetReaderAgreesWithTheOneShotRead)
+{
+	const Placement::CgroupMounts mounts = Placement::ReadCgroupMounts();
+	const Placement::CpusetBound once = Placement::ReadCpusetBound(mounts);
+	Placement::CpusetReader reader;
+	reader.SetMounts(mounts);
+	for (int i = 0; i < 3; i++)
+	{
+		EXPECT_EQ(reader.Read(), once.cpus);
+		EXPECT_EQ(reader.File(), once.file);
+	}
 }
 
 TEST(PlacementHostView, ReadsThisThread)
 {
 	const u32 tid = Placement::CurrentThreadId();
-	const Placement::ThreadView v = Placement::ReadThread(tid);
-	ASSERT_TRUE(v.allowed);
-	ASSERT_TRUE(v.affinity);
-	ASSERT_TRUE(v.stat);
-	EXPECT_NE(*v.allowed, 0u);
-	EXPECT_EQ(*v.affinity & ~*v.allowed, 0u);
-	EXPECT_GE(Placement::ReadLastCpu(tid), 0);
 	Placement::LastCpuReader reader;
 	EXPECT_GE(reader.Read(tid), 0);
 	EXPECT_GE(reader.Read(tid), 0);
 	EXPECT_EQ(reader.Read(0), -1);
-	EXPECT_EQ(Placement::GetAffinity(tid), *v.affinity);
+	EXPECT_NE(Placement::GetAffinity(tid), 0u);
+}
+
+TEST(PlacementHostView, AThreadsCpuClockCountsItsWorkFromAnotherThread)
+{
+	std::atomic<u32> tid{0};
+	std::atomic<bool> stop{false};
+	std::thread busy([&] {
+		tid.store(Placement::CurrentThreadId());
+		while (!stop.load(std::memory_order_relaxed))
+		{
+		}
+	});
+	while (tid.load() == 0)
+		std::this_thread::yield();
+	const std::optional<u64> a = Placement::ThreadCpuNs(tid.load());
+	std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	const std::optional<u64> b = Placement::ThreadCpuNs(tid.load());
+	Placement::SchedStatReader sched;
+	const std::optional<Placement::SchedStat> ss = sched.Read(tid.load());
+	stop = true;
+	busy.join();
+	ASSERT_TRUE(a && b);
+	// A spinning thread runs most of 30 ms; the clock is in nanoseconds, not 10 ms ticks.
+	EXPECT_GT(*b - *a, 5'000'000u);
+	EXPECT_NE((*b - *a) % 10'000'000u, 0u);
+	// Where schedstat exists its run time is the same clock.
+	if (ss)
+		EXPECT_GE(ss->run_ns + 1'000'000u, *a);
+	EXPECT_FALSE(Placement::ThreadCpuNs(0));
+	EXPECT_GT(Placement::CallingThreadCpuNs(), 0u);
+}
+
+TEST(PlacementHostView, TheTaskListerSeesThisThreadAndANewOne)
+{
+	Placement::TaskLister lister;
+	const u32 self = Placement::CurrentThreadId();
+	const std::vector<u32>& first = lister.List();
+	EXPECT_NE(std::find(first.begin(), first.end(), self), first.end());
+	EXPECT_EQ(Placement::ListTasks().size(), first.size());
+
+	std::atomic<u32> tid{0};
+	std::atomic<bool> stop{false};
+	std::thread other([&] {
+		tid.store(Placement::CurrentThreadId());
+		while (!stop.load())
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	});
+	while (tid.load() == 0)
+		std::this_thread::yield();
+	const std::vector<u32>& second = lister.List();
+	const bool seen = std::find(second.begin(), second.end(), tid.load()) != second.end();
+	stop = true;
+	other.join();
+	EXPECT_TRUE(seen);
 }
 #endif

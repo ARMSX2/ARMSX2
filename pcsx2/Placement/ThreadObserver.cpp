@@ -38,10 +38,13 @@ namespace ThreadObserver
 		constexpr size_t kRoles = static_cast<size_t>(Role::Count);
 		constexpr std::array<const char*, kRoles> kRoleNames = {"ee", "gs", "gsback", "vu1", "iop"};
 
-		// A sample every 20 ms, a window every 25 samples. The samples are not tied to the frame: a
-		// thread read at vsync has always just woken.
-		constexpr auto kSampleInterval = std::chrono::milliseconds(20);
-		constexpr u32 kSamplesPerWindow = 25;
+		// A window every 0.5 s, and the sampler wakes only then. Which class of processor a thread ran on needs a read
+		// only for a thread whose mask spans classes: a thread confined to one class can only have run there, and is
+		// credited with it without a read. A thread that spans classes has its last processor read once a window, an
+		// unbiased but coarse share (all or nothing per window); the demand model learns class speeds only from
+		// confined windows (ThreadWindow::confined). The wake is not tied to the frame: a thread read at vsync has
+		// always just woken.
+		constexpr auto kWindowInterval = std::chrono::milliseconds(500);
 		constexpr size_t kMaxClasses = 8;
 
 		// What a registered thread publishes about itself. Guarded by s_threads_mutex, which the
@@ -70,9 +73,46 @@ namespace ThreadObserver
 
 		std::atomic<bool> s_trace{false};
 
+		// Moves on whenever this process sets a mask on one of the five, so the sampler reads every mask again at its
+		// next window instead of waiting for the full one.
+		std::atomic<u32> s_mask_generation{0};
+
+		// Everything a window measured, kept as numbers; it becomes text only when a trace is on or the debug socket
+		// asks for it, so a window with the trace off formats nothing and allocates nothing.
+		struct ThreadDetail
+		{
+			u32 tid = 0;
+			bool have_base = false;
+			std::optional<double> cpu_ms;
+			double spin_ms = 0;
+			double work_ms = 0;
+			std::optional<double> runq_ms;
+			std::optional<u64> allowed;
+			u64 forced = 0;
+			bool put_back = false;
+			int last_cpu = -1;
+			bool confined = false;
+			u32 samples = 0;
+			std::array<u32, kMaxClasses + 1> class_samples = {};
+		};
+		struct WindowDetail
+		{
+			WindowRecord rec;
+			double speed = 0;
+			std::optional<u64> process_allowed;
+			std::optional<u64> cpuset;
+			std::string cpuset_file;
+			u64 helpers = 0;
+			bool helpers_forced = false;
+			std::array<double, Threading::kSpinGroups> spin_by_group_ms = {};
+			std::array<ThreadDetail, kRoles> threads = {};
+		};
+
 		std::mutex s_window_mutex;
-		std::string s_window; // the latest record, empty before the first
-		WindowRecord s_window_record;
+		WindowDetail s_window; // s_window.rec.seq is 0 before the first window
+		// The classes of every processor and each one's top capacity, set when the sampler starts.
+		std::vector<Placement::ProcessorClass> s_record_classes;
+		std::vector<u32> s_record_class_capacity;
 
 		std::mutex s_sampler_mutex;
 		std::condition_variable s_sampler_cv;
@@ -137,6 +177,7 @@ namespace ThreadObserver
 			const size_t i = static_cast<size_t>(role);
 			if (s_forced[i].exchange(0, std::memory_order_relaxed) == 0)
 				return;
+			s_mask_generation.fetch_add(1, std::memory_order_relaxed);
 			if (const u32 tid = TidOf(role))
 				Placement::SetAffinity(tid, AppMask(role));
 		}
@@ -157,6 +198,71 @@ namespace ThreadObserver
 		}
 
 		// --- the sampler, which runs on Linux and Android only ---
+		std::string FormatWindow(const WindowDetail& d, const std::vector<Placement::ProcessorClass>& classes,
+			const std::vector<u32>& class_capacity)
+		{
+			const WindowRecord& rec = d.rec;
+			const auto opt_ms = [](const std::optional<double>& v) { return v ? fmt::format("{:.3f}", *v) : std::string("null"); };
+			std::string threads;
+			for (size_t i = 0; i < kRoles; i++)
+			{
+				if (!threads.empty())
+					threads += ',';
+				threads += fmt::format("\"{}\":", kRoleNames[i]);
+				const ThreadDetail& t = d.threads[i];
+				if (t.tid == 0)
+				{
+					threads += "null";
+					continue;
+				}
+				std::string shares;
+				const size_t nclasses = std::min(classes.size(), kMaxClasses);
+				for (size_t c = 0; c < nclasses; c++)
+				{
+					if (c)
+						shares += ',';
+					shares += fmt::format("{:.3f}", t.samples ? static_cast<double>(t.class_samples[c]) / t.samples : 0.0);
+				}
+				threads += fmt::format(
+					"{{\"tid\":{},\"cpu_ms\":{},\"spin_ms\":{},\"work_ms\":{},\"runq_ms\":{},"
+					"\"allowed\":{},\"affinity\":{},\"forced\":{},\"put_back\":{},"
+					"\"last_cpu\":{},\"confined\":{},\"samples\":{},\"class_share\":[{}],\"unclassed_samples\":{}}}",
+					t.tid, t.have_base ? opt_ms(t.cpu_ms) : "null", t.have_base ? fmt::format("{:.3f}", t.spin_ms) : "null",
+					t.have_base && t.cpu_ms ? fmt::format("{:.3f}", t.work_ms) : "null", t.have_base ? opt_ms(t.runq_ms) : "null",
+					OptHex(t.allowed), OptHex(t.allowed), t.forced ? Hex(t.forced) : std::string("null"), t.put_back ? "true" : "false",
+					t.last_cpu, t.confined ? "true" : "false", t.samples, shares, t.class_samples[kMaxClasses]);
+			}
+
+			std::string class_text;
+			for (size_t c = 0; c < classes.size() && c < class_capacity.size(); c++)
+			{
+				if (c)
+					class_text += ',';
+				class_text += fmt::format("{{\"capacity\":{},\"cpus\":{}}}", class_capacity[c], Hex(classes[c].mask));
+			}
+
+			// Spin time of the five threads by wait group; the ungrouped sites (the EE's VU1 ring yield, the GS
+			// thread's Vulkan fence) are their own entry.
+			std::string by_group;
+			for (size_t g = 0; g < Threading::kSpinGroups; g++)
+			{
+				const char* name = g < Placement::kWaitGroupCount ? Placement::WaitGroupName(static_cast<Placement::WaitGroup>(g)) : "ungrouped";
+				by_group += fmt::format("{}\"{}\":{:.3f}", g ? "," : "", name, d.spin_by_group_ms[g]);
+			}
+
+			// The plan and the waits are the ones in effect when the record is written out.
+			return fmt::format(
+				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
+				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
+				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
+				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
+				"\"classes\":[{}],\"threads\":{{{}}}}}",
+				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
+				rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
+				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
+				Placement::ActivePlanText(), WaitsJson(), by_group, class_text, threads);
+		}
+
 #if defined(__linux__)
 
 		struct Baseline
@@ -168,35 +274,81 @@ namespace ThreadObserver
 			std::array<u64, Threading::kSpinGroups> group_spin_ns = {};
 		};
 
+		// Most of what a window costs is not the system calls themselves but running cold: one pass every half second
+		// finds the code, the data and the kernel's per-thread structures out of cache, so each call costs several
+		// microseconds on a little core. So a window makes as few as it can, and the ones that only catch rare events
+		// run every kFullWindowEvery windows (2 s):
+		//   every window   the wake (futex), the sampler's own and the process's CPU clocks, per registered thread one
+		//                  pread of schedstat (or, where the kernel has none, one clock_gettime on the thread's CPU
+		//                  clock), and the EE thread's mask (sched_getaffinity) as the sign that the masks moved
+		//   every 2 s      every other thread's mask and the process's, the cpuset bound (two preads), and the scan
+		//                  for new helper threads (lseek and getdents64 of /proc/self/task, a sched_setaffinity each)
+		// A window whose EE mask moved (Android resets every mask when it moves the app between cpusets), or after this
+		// process set a mask, does the 2 s part at once. Nothing is opened, allocated or formatted while the trace is
+		// off. A thread whose mask spans classes costs one more pread a window, of its stat file. Replayed on an A53 at
+		// 1.6 GHz with three to five hot threads, all of it comes to 0.3 to 0.4 ms of processor time a second; the
+		// build that woke every 20 ms and reopened its files each window replays at 6.9 there.
+		constexpr u32 kFullWindowEvery = 4;
+
 		struct SamplerState
 		{
-			// The planner's classes of every processor the system has, so a sample's class is the one a plan
-			// would name, and each class's top capacity for the record.
+			// The classes of every processor the system has, so a sample's class is the one a plan would name.
 			std::vector<Placement::ProcessorClass> classes;
-			std::vector<u32> class_capacity;
-			Placement::CgroupMounts cgroup_mounts;
+			Placement::CpusetReader cpuset;
 			std::array<Placement::LastCpuReader, kRoles> last_cpu;
-			std::array<Placement::ThreadReader, kRoles> readers;
-			Placement::ThreadReader self_reader;
-			Placement::ThreadReader main_reader;
+			std::array<Placement::SchedStatReader, kRoles> schedstat;
 			std::array<Baseline, kRoles> base = {};
+			// Per thread, from its mask at the last window: the one class it is confined to, or -1 when it spans
+			// classes (or is not known yet) and is sampled.
+			std::array<int, kRoles> confined = {-1, -1, -1, -1, -1};
+			std::array<int, kRoles> last_seen_cpu = {-1, -1, -1, -1, -1};
+			// Each thread's mask as last read, and the thread it was read for.
+			std::array<std::optional<u64>, kRoles> allowed = {};
+			std::array<u32, kRoles> allowed_tid = {};
+			u32 windows = 0;
+			u32 mask_generation = 0;
 			u64 last_frame = 0;
 			u64 self_cpu_ns = 0;
 			u64 process_cpu_ns = 0;
 			u64 ee_cycle = 0;
 			u64 vu1_cycle = 0;
 			u64 iop_cycle = 0;
-			u32 self_tid = 0;
+			u32 wakes = 0;
 			u64 seq = 0;
+			WindowDetail detail;
 			std::chrono::steady_clock::time_point window_start;
 		};
 
+		int ClassOf(const std::vector<Placement::ProcessorClass>& classes, size_t cpu)
+		{
+			for (size_t c = 0; c < classes.size() && c < kMaxClasses && cpu < 64; c++)
+			{
+				if (classes[c].mask & (u64(1) << cpu))
+					return static_cast<int>(c);
+			}
+			return static_cast<int>(kMaxClasses);
+		}
+
+		// The one class a mask lies inside, or -1.
+		int ConfinedClass(const std::vector<Placement::ProcessorClass>& classes, u64 mask)
+		{
+			if (mask == 0)
+				return -1;
+			for (size_t c = 0; c < classes.size() && c < kMaxClasses; c++)
+			{
+				if ((mask & ~classes[c].mask) == 0)
+					return static_cast<int>(c);
+			}
+			return -1;
+		}
+
+		// Reads the last processor of each thread that is not confined to one class.
 		void TakeSample(SamplerState& st)
 		{
 			const std::array<u32, kRoles> tids = HotTids();
 			std::array<int, kRoles> cpus;
 			for (size_t i = 0; i < kRoles; i++)
-				cpus[i] = st.last_cpu[i].Read(tids[i]);
+				cpus[i] = (tids[i] != 0 && st.confined[i] < 0) ? st.last_cpu[i].Read(tids[i]) : -1;
 
 			std::unique_lock lock(s_threads_mutex);
 			for (size_t i = 0; i < kRoles; i++)
@@ -205,14 +357,9 @@ namespace ThreadObserver
 				if (slot.tid == 0 || slot.tid != tids[i] || cpus[i] < 0)
 					continue;
 				const size_t cpu = static_cast<size_t>(cpus[i]);
-				size_t cls = kMaxClasses;
-				for (size_t c = 0; c < st.classes.size() && c < kMaxClasses && cpu < 64; c++)
-				{
-					if (st.classes[c].mask & (u64(1) << cpu))
-						cls = c;
-				}
+				st.last_seen_cpu[i] = cpus[i];
 				slot.samples++;
-				slot.class_samples[cls]++;
+				slot.class_samples[ClassOf(st.classes, cpu)]++;
 				if (cpu < Placement::kMaxProcessors)
 					slot.cpu_samples[cpu]++;
 			}
@@ -261,19 +408,17 @@ namespace ThreadObserver
 			st.last_frame = frame;
 			const float longest = PerformanceMetrics::TakeLongestFrameTime();
 
-			const Placement::ThreadView self = st.self_reader.Read(st.self_tid);
-			const u64 self_cpu = self.sched ? self.sched->run_ns : (self.stat ? Placement::TaskStatCpuNs(*self.stat) : 0);
-			const double self_ms = static_cast<double>(self_cpu - st.self_cpu_ns) / 1e6;
-			st.self_cpu_ns = self_cpu;
-
 			const auto ms = [](u64 ns) { return static_cast<double>(ns) / 1e6; };
 
-			WindowRecord rec;
-			std::array<double, Threading::kSpinGroups> rec_group_ms = {};
-			rec.seq = st.seq + 1;
+			WindowDetail& d = st.detail;
+			WindowRecord& rec = d.rec;
+			rec = {};
+			d.spin_by_group_ms = {};
+			rec.seq = ++st.seq;
 			rec.seconds = window_s;
 			rec.frames = frames;
 			rec.frame_ms_max = longest;
+			d.speed = PerformanceMetrics::GetSpeed();
 			{
 				timespec ts = {};
 				clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
@@ -294,118 +439,148 @@ namespace ThreadObserver
 				st.iop_cycle = iop;
 			}
 
-			std::string threads;
+			// The full window: every mask, the bound and the helpers. Also at once when the EE's mask moved.
+			bool full = (st.windows++ % kFullWindowEvery) == 0;
+			if (!full)
+			{
+				const size_t ee = static_cast<size_t>(Role::EE);
+				if (snap[ee].tid != 0)
+				{
+					const u64 mask = Placement::GetAffinity(snap[ee].tid);
+					full = st.allowed_tid[ee] != snap[ee].tid || !st.allowed[ee] || *st.allowed[ee] != mask;
+					st.allowed[ee] = mask ? std::optional<u64>(mask) : std::nullopt;
+					st.allowed_tid[ee] = snap[ee].tid;
+					allowed_now[ee] = st.allowed[ee];
+				}
+			}
+			if (const u32 gen = s_mask_generation.load(std::memory_order_relaxed); gen != st.mask_generation)
+			{
+				st.mask_generation = gen;
+				full = true;
+			}
+
 			for (size_t i = 0; i < kRoles; i++)
 			{
-				if (!threads.empty())
-					threads += ',';
-				threads += fmt::format("\"{}\":", kRoleNames[i]);
 				const Snapshot& s = snap[i];
 				Baseline& base = st.base[i];
 				Placement::ThreadWindow& tw = rec.threads[i];
+				ThreadDetail& td = d.threads[i];
+				td = {};
 				if (s.tid == 0)
 				{
 					base = {};
-					threads += "null";
+					st.confined[i] = -1;
+					st.last_seen_cpu[i] = -1;
 					continue;
 				}
 
-				const Placement::ThreadView v = st.readers[i].Read(s.tid);
-				allowed_now[i] = v.allowed;
-				const std::optional<u64> cpu_ns = v.sched ? std::optional<u64>(v.sched->run_ns) :
-				                                  v.stat  ? std::optional<u64>(Placement::TaskStatCpuNs(*v.stat)) :
-				                                            std::nullopt;
-				const std::optional<u64> wait_ns = v.sched ? std::optional<u64>(v.sched->wait_ns) : std::nullopt;
+				if (full || st.allowed_tid[i] != s.tid)
+				{
+					const u64 affinity = Placement::GetAffinity(s.tid);
+					st.allowed[i] = affinity ? std::optional<u64>(affinity) : std::nullopt;
+					st.allowed_tid[i] = s.tid;
+					allowed_now[i] = st.allowed[i];
+				}
+				const std::optional<u64> allowed = st.allowed[i];
+				// schedstat gives the run time and the run-queue delay in one read; without it, the thread's CPU clock.
+				const std::optional<Placement::SchedStat> sched = st.schedstat[i].Read(s.tid);
+				const std::optional<u64> cpu_ns = sched ? std::optional<u64>(sched->run_ns) : Placement::ThreadCpuNs(s.tid);
+				const std::optional<u64> wait_ns = sched ? std::optional<u64>(sched->wait_ns) : std::nullopt;
+
+				// Where the thread ran this window. Confined to one class, it can only have run there: every processor
+				// of its mask is credited with one sample, which gives that class all of the share and leaves which
+				// processor inside it to the kernel. Otherwise the samples read during the window stand.
+				td.samples = s.samples;
+				td.class_samples = s.class_samples;
+				tw.cpu_samples = s.cpu_samples;
+				const int confined = allowed ? ConfinedClass(st.classes, *allowed) : -1;
+				if (confined >= 0 && st.confined[i] >= 0)
+				{
+					tw.confined = true;
+					td.samples = 0;
+					td.class_samples = {};
+					tw.cpu_samples = {};
+					for (size_t cpu = 0; cpu < Placement::kMaxProcessors; cpu++)
+					{
+						if (*allowed & (u64(1) << cpu))
+						{
+							tw.cpu_samples[cpu] = 1;
+							td.samples++;
+						}
+					}
+					td.class_samples[static_cast<size_t>(confined)] = td.samples;
+					td.confined = true;
+				}
+				st.confined[i] = confined;
+				td.last_cpu = td.confined ? -1 : st.last_seen_cpu[i];
 
 				// A thread new in this window has nothing to subtract from yet.
-				const bool have_base = (base.tid == s.tid);
-				std::string cpu = "null", spin = "null", work = "null", runq = "null";
-				if (have_base)
+				td.tid = s.tid;
+				td.have_base = (base.tid == s.tid);
+				td.allowed = allowed;
+				td.forced = s_forced[i].load(std::memory_order_relaxed);
+				td.put_back = (put_back >> i) & 1;
+				if (td.have_base)
 				{
 					const u64 spin_d = s.spin_ns - base.spin_ns;
-					spin = fmt::format("{:.3f}", ms(spin_d));
 					tw.present = true;
 					tw.spin_ms = ms(spin_d);
+					td.spin_ms = tw.spin_ms;
 					for (size_t g = 0; g < Threading::kSpinGroups; g++)
 					{
 						tw.spin_by_group_ms[g] = ms(s.group_spin_ns[g] - base.group_spin_ns[g]);
-						rec_group_ms[g] += tw.spin_by_group_ms[g];
+						d.spin_by_group_ms[g] += tw.spin_by_group_ms[g];
 					}
-					tw.cpu_samples = s.cpu_samples;
 					if (cpu_ns)
 					{
 						const u64 cpu_d = *cpu_ns - base.cpu_ns;
 						tw.cpu_ms = ms(cpu_d);
-						cpu = fmt::format("{:.3f}", ms(cpu_d));
-						work = fmt::format("{:.3f}", ms(cpu_d > spin_d ? cpu_d - spin_d : 0));
+						td.cpu_ms = tw.cpu_ms;
+						td.work_ms = ms(cpu_d > spin_d ? cpu_d - spin_d : 0);
 					}
 					if (wait_ns)
 					{
-						runq = fmt::format("{:.3f}", ms(*wait_ns - base.wait_ns));
 						tw.runq_ms = ms(*wait_ns - base.wait_ns);
+						td.runq_ms = tw.runq_ms;
 					}
 				}
-				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns, s.group_spin_ns};
-
-				std::string shares;
-				const size_t nclasses = std::min(st.classes.size(), kMaxClasses);
-				for (size_t c = 0; c < nclasses; c++)
+				else
 				{
-					if (c)
-						shares += ',';
-					shares += fmt::format("{:.3f}", s.samples ? static_cast<double>(s.class_samples[c]) / s.samples : 0.0);
+					tw.cpu_samples = {};
 				}
-				const u64 forced = s_forced[i].load(std::memory_order_relaxed);
-				threads += fmt::format(
-					"{{\"tid\":{},\"cpu_ms\":{},\"spin_ms\":{},\"work_ms\":{},\"runq_ms\":{},"
-					"\"allowed\":{},\"affinity\":{},\"forced\":{},\"put_back\":{},"
-					"\"last_cpu\":{},\"samples\":{},\"class_share\":[{}],\"unclassed_samples\":{}}}",
-					s.tid, cpu, spin, work, runq, OptHex(v.allowed), OptHex(v.affinity),
-					forced ? Hex(forced) : std::string("null"), (put_back >> i) & 1 ? "true" : "false",
-					v.stat ? v.stat->last_cpu : -1, s.samples, shares, s.class_samples[kMaxClasses]);
+				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns, s.group_spin_ns};
 			}
 
-			std::string classes;
-			for (size_t c = 0; c < st.classes.size(); c++)
+			// The process's own mask, from its first thread, and the widest set the kernel grants this process: Android
+			// moves an app between cpusets as it comes and goes from the foreground. Between full windows the record
+			// keeps the last values read.
+			std::optional<u64> bound;
+			if (full)
 			{
-				if (c)
-					classes += ',';
-				classes += fmt::format("{{\"capacity\":{},\"cpus\":{}}}", st.class_capacity[c], Hex(st.classes[c].mask));
+				const u64 process_mask = Placement::GetAffinity(Placement::MainThreadId());
+				d.process_allowed = process_mask ? std::optional<u64>(process_mask) : std::nullopt;
+				bound = st.cpuset.Read();
+				d.cpuset = bound;
+				d.cpuset_file = st.cpuset.File();
 			}
+			// The placement plans again if the bound moved, and puts the plan back on a thread something moved. Masks
+			// and a bound not read this window are not compared.
+			Placement::OnWindow(bound, allowed_now, full);
+			d.helpers = Placement::HelperMask();
+			d.helpers_forced = s_helpers_mask.load(std::memory_order_relaxed) != 0;
 
-			// The process's own mask, from its first thread.
-			const std::optional<u64> process_allowed = st.main_reader.Read(Placement::MainThreadId()).allowed;
-			// The widest set the kernel grants this process. Read each window: Android moves an app between
-			// cpusets as it comes and goes from the foreground.
-			const Placement::CpusetBound cpuset = Placement::ReadCpusetBound(st.cgroup_mounts);
-			// The placement plans again if the bound moved, and puts the plan back on a thread something moved.
-			Placement::OnWindow(cpuset.cpus, allowed_now);
-			const u64 helpers = Placement::HelperMask();
-
-			// Spin time of the five threads by wait group; the ungrouped sites (the EE's VU1 ring yield, the GS
-			// thread's Vulkan fence, the IOP's waits) are their own entry.
-			std::string by_group;
-			for (size_t g = 0; g < Threading::kSpinGroups; g++)
-			{
-				const char* name = g < Placement::kWaitGroupCount ? Placement::WaitGroupName(static_cast<Placement::WaitGroup>(g)) : "ungrouped";
-				by_group += fmt::format("{}\"{}\":{:.3f}", g ? "," : "", name, rec_group_ms[g]);
-			}
-
-			std::string record = fmt::format(
-				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
-				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
-				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
-				"\"classes\":[{}],\"threads\":{{{}}}}}",
-				++st.seq, window_s * 1000.0, frames, window_s > 0 ? frames / window_s : 0.0, longest,
-				PerformanceMetrics::GetSpeed(), self_ms, OptHex(process_allowed), OptHex(cpuset.cpus), cpuset.file, Hex(helpers),
-				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), WaitsJson(), by_group, classes, threads);
+			// The sampler's own processor time over the window, everything above included. Read last.
+			const u64 self_cpu = Placement::CallingThreadCpuNs();
+			rec.sampler_cpu_ms = st.self_cpu_ns ? ms(self_cpu - st.self_cpu_ns) : 0.0;
+			rec.sampler_wakes = st.wakes;
+			st.self_cpu_ns = self_cpu;
+			st.wakes = 0;
 
 			if (s_trace.load(std::memory_order_relaxed))
-				Console.WriteLn("Placement: %s", record.c_str());
+				Console.WriteLn("Placement: %s", FormatWindow(d, st.classes, s_record_class_capacity).c_str());
 
 			std::unique_lock lock(s_window_mutex);
-			s_window = std::move(record);
-			s_window_record = rec;
+			s_window = d;
 		}
 
 		void SamplerMain()
@@ -415,44 +590,45 @@ namespace ThreadObserver
 			// Not on the processors of whichever emulation thread started it: the process's first
 			// thread has the mask the system gave the app.
 			SamplerState st;
-			st.self_tid = Placement::CurrentThreadId();
 			if (const u64 process_mask = Placement::GetAffinity(Placement::MainThreadId()))
-				Placement::SetAffinity(st.self_tid, process_mask);
+				Placement::SetAffinity(Placement::CurrentThreadId(), process_mask);
 			{
 				const std::vector<u32> capacity = Placement::ReadCpuCapacities();
 				st.classes = Placement::DeriveClasses(Placement::MakeHostView(std::nullopt, capacity, Placement::ConfiguredProcessorCount()));
+				std::vector<u32> class_capacity;
 				for (const Placement::ProcessorClass& c : st.classes)
 				{
 					u32 top = 0;
 					for (size_t cpu = 0; cpu < capacity.size() && cpu < 64; cpu++)
 						top = (c.mask & (u64(1) << cpu)) ? std::max(top, capacity[cpu]) : top;
-					st.class_capacity.push_back(top);
+					class_capacity.push_back(top);
 				}
+				std::unique_lock lock(s_window_mutex);
+				s_record_classes = st.classes;
+				s_record_class_capacity = std::move(class_capacity);
 			}
-			st.cgroup_mounts = Placement::ReadCgroupMounts();
+			st.cpuset.SetMounts(Placement::ReadCgroupMounts());
+			st.detail.cpuset_file.reserve(256);
 			st.last_frame = PerformanceMetrics::GetFrameNumber();
 			PerformanceMetrics::TakeLongestFrameTime();
+			st.self_cpu_ns = Placement::CallingThreadCpuNs();
 			st.window_start = std::chrono::steady_clock::now();
 
-			auto next = st.window_start + kSampleInterval;
-			u32 tick = 0;
+			auto next = st.window_start + kWindowInterval;
 			std::unique_lock lock(s_sampler_mutex);
 			for (;;)
 			{
 				if (s_sampler_cv.wait_until(lock, next, [] { return s_sampler_stop; }))
 					break;
 				lock.unlock();
+				st.wakes++;
 				TakeSample(st);
-				if (++tick == kSamplesPerWindow)
-				{
-					tick = 0;
-					CloseWindow(st);
-				}
+				CloseWindow(st);
 				// A late wake-up does not shorten the next interval to catch up.
-				next += kSampleInterval;
+				next += kWindowInterval;
 				const auto now = std::chrono::steady_clock::now();
 				if (next < now)
-					next = now + kSampleInterval;
+					next = now + kWindowInterval;
 				lock.lock();
 			}
 		}
@@ -544,8 +720,7 @@ namespace ThreadObserver
 		}
 		{
 			std::unique_lock lock(s_window_mutex);
-			s_window.clear();
-			s_window_record = {};
+			s_window = {};
 		}
 		s_sampler = std::thread(SamplerMain);
 #endif
@@ -572,9 +747,9 @@ namespace ThreadObserver
 	bool LatestWindow(WindowRecord* out)
 	{
 		std::unique_lock lock(s_window_mutex);
-		if (s_window_record.seq == 0)
+		if (s_window.rec.seq == 0)
 			return false;
-		*out = s_window_record;
+		*out = s_window.rec;
 		return true;
 	}
 
@@ -583,13 +758,15 @@ namespace ThreadObserver
 		const size_t i = static_cast<size_t>(role);
 		s_app_mask[i].store(mask, std::memory_order_relaxed);
 		s_app_placed[i].store(true, std::memory_order_relaxed);
+		s_mask_generation.fetch_add(1, std::memory_order_relaxed);
 		const u32 tid = TidOf(role);
 		if (tid == 0)
 			return std::nullopt;
 		const u64 forced = s_forced[i].load(std::memory_order_relaxed);
 		Placement::SetAffinity(tid, forced != 0 ? forced : mask);
 		// Read as the sampler reads it, so the two compare like with like.
-		return Placement::ReadCpusAllowed(tid);
+		const u64 granted = Placement::GetAffinity(tid);
+		return granted ? std::optional<u64>(granted) : std::nullopt;
 	}
 
 	std::array<u32, kRoles> RegisteredThreads()
@@ -616,6 +793,7 @@ namespace ThreadObserver
 	void ForceMask(Role role, u64 mask)
 	{
 		s_forced[static_cast<size_t>(role)].store(mask, std::memory_order_relaxed);
+		s_mask_generation.fetch_add(1, std::memory_order_relaxed);
 		if (const u32 tid = TidOf(role))
 			Placement::SetAffinity(tid, mask);
 	}
@@ -634,10 +812,18 @@ namespace ThreadObserver
 
 		if (w[0] == "window" && w.size() == 1)
 		{
-			std::unique_lock lock(s_window_mutex);
-			if (s_window.empty())
-				return ErrorJson("no window yet");
-			return fmt::format("{{\"ok\":true,\"window\":{}}}", s_window);
+			WindowDetail d;
+			std::vector<Placement::ProcessorClass> classes;
+			std::vector<u32> capacity;
+			{
+				std::unique_lock lock(s_window_mutex);
+				if (s_window.rec.seq == 0)
+					return ErrorJson("no window yet");
+				d = s_window;
+				classes = s_record_classes;
+				capacity = s_record_class_capacity;
+			}
+			return fmt::format("{{\"ok\":true,\"window\":{}}}", FormatWindow(d, classes, capacity));
 		}
 
 		if (w[0] == "mask" && w.size() == 3)
@@ -649,6 +835,7 @@ namespace ThreadObserver
 			if (!mask || *mask == 0)
 				return ErrorJson("bad mask");
 			s_forced[static_cast<size_t>(*role)].store(*mask, std::memory_order_relaxed);
+			s_mask_generation.fetch_add(1, std::memory_order_relaxed);
 			const u32 tid = TidOf(*role);
 			const bool applied = tid != 0 && Placement::SetAffinity(tid, *mask);
 			return fmt::format("{{\"ok\":true,\"thread\":\"{}\",\"tid\":{},\"mask\":{},\"applied\":{},\"readback\":{}}}",

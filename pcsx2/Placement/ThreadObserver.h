@@ -4,11 +4,12 @@
 #pragma once
 
 // Watches the emulation threads from a low-priority thread of its own while a VM runs. Every
-// 20 ms it reads the processor each thread last ran on; every 0.5 s it closes a window with,
-// per thread, CPU time, time spent spinning in waits, time spent runnable without a processor,
-// the processors the thread may use and the share of samples on each capacity class, plus the
-// frame rate and the longest frame. Nothing is logged unless a trace is asked for over the debug
-// socket.
+// 0.5 s it closes a window with, per thread, CPU time, time spent spinning in waits, time spent
+// runnable without a processor, the processors the thread may use and the share of the window on
+// each capacity class, plus the frame rate, the longest frame and its own processor time. A thread
+// confined to one class is credited with that class without a read; only a thread whose mask spans
+// classes has its last processor sampled, twice a window. Nothing is formatted or logged unless a
+// trace is asked for over the debug socket, or the socket asks for the record.
 //
 // The five threads register here, and the placement (PlacementApplier.h) sets their masks through
 // SetThreadMask. The debug socket can force a thread's mask, or one mask on every other thread of
@@ -98,6 +99,9 @@ namespace ThreadObserver
 		u64 ee_cycles = 0;
 		u64 vu1_cycles = 0;
 		u64 iop_cycles = 0;
+		/// The sampler thread's own processor time over the window, and how many times it woke in it.
+		double sampler_cpu_ms = 0;
+		u32 sampler_wakes = 0;
 		std::array<Placement::ThreadWindow, static_cast<size_t>(Role::Count)> threads{};
 	};
 	/// False before the first window of a VM.

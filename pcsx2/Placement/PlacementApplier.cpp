@@ -49,9 +49,17 @@ namespace Placement
 		std::string s_plan_text;
 		bool s_reapply_logged = false; // the first put-back under a plan is logged, the rest are not
 
-		// Helper threads already on the helpers' mask in effect, so a window only touches threads that are new.
+		// Helper threads already on the helpers' mask in effect, so a window only touches threads that are new. Sorted.
+		// The lister and both lists keep their storage, so a window that finds no new thread allocates nothing.
 		u64 s_helpers_placed_mask = 0;
-		std::unordered_set<u32> s_helpers_placed;
+		std::vector<u32> s_helpers_placed;
+		std::vector<u32> s_helpers_seen;
+		TaskLister s_tasks;
+
+		bool HelperPlaced(u32 tid)
+		{
+			return std::binary_search(s_helpers_placed.begin(), s_helpers_placed.end(), tid);
+		}
 		// Software renderer workers, which follow the GS front thread.
 		std::unordered_set<u32> s_gs_followers;
 
@@ -89,19 +97,18 @@ namespace Placement
 				s_helpers_placed_mask = mask;
 			}
 			const std::array<u32, kThreadCount> hot = ThreadObserver::RegisteredThreads();
-			std::unordered_set<u32> seen;
-			for (const u32 tid : ListTasks())
+			s_helpers_seen.clear();
+			for (const u32 tid : s_tasks.List())
 			{
 				if (std::find(hot.begin(), hot.end(), tid) != hot.end() || s_gs_followers.count(tid))
 					continue;
-				seen.insert(tid);
-				if (s_helpers_placed.count(tid))
-					continue;
-				SetAffinity(tid, mask);
-				s_helpers_placed.insert(tid);
+				s_helpers_seen.push_back(tid);
+				if (!HelperPlaced(tid))
+					SetAffinity(tid, mask);
 			}
-			// Forget threads that exited, so a reused thread id is placed again.
-			std::erase_if(s_helpers_placed, [&](u32 tid) { return !seen.count(tid); });
+			// Every helper seen is placed now; threads that exited drop out, so a reused thread id is placed again.
+			std::sort(s_helpers_seen.begin(), s_helpers_seen.end());
+			s_helpers_placed.swap(s_helpers_seen);
 		}
 
 		// Android's performance hint session is given the threads the plan has: the ones that run all frame.
@@ -282,7 +289,8 @@ namespace Placement
 		ReplanLocked();
 	}
 
-	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed)
+	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed,
+		bool scan_helpers)
 	{
 		std::unique_lock lock(s_mutex);
 		if (!s_active || !s_plan)
@@ -307,7 +315,8 @@ namespace Placement
 				ApplyMasksLocked(*s_plan);
 				return;
 			case Check::Keep:
-				PlaceHelpersLocked(false);
+				if (scan_helpers)
+					PlaceHelpersLocked(false);
 				return;
 		}
 	}
@@ -333,8 +342,8 @@ namespace Placement
 		// Before a plan there is no helpers' mask, and the thread still must not keep a mask it inherited: the cpuset.
 		const u64 mask = HelperMaskLocked();
 		SetAffinity(tid, mask ? mask : ~u64(0));
-		if (mask != 0 && mask == s_helpers_placed_mask)
-			s_helpers_placed.insert(tid);
+		if (mask != 0 && mask == s_helpers_placed_mask && !HelperPlaced(tid))
+			s_helpers_placed.insert(std::upper_bound(s_helpers_placed.begin(), s_helpers_placed.end(), tid), tid);
 	}
 
 	void FollowGSThread()
@@ -344,7 +353,8 @@ namespace Placement
 		if (tid == 0)
 			return;
 		s_gs_followers.insert(tid);
-		s_helpers_placed.erase(tid);
+		if (const auto it = std::lower_bound(s_helpers_placed.begin(), s_helpers_placed.end(), tid); it != s_helpers_placed.end() && *it == tid)
+			s_helpers_placed.erase(it);
 		if (const u64 mask = GsFollowerMaskLocked())
 			SetAffinity(tid, ThreadObserver::ForcedMask(ThreadObserver::Role::GSFront).value_or(mask));
 	}

@@ -44,8 +44,12 @@ namespace Placement
 		/// The same spin time by wait group (Placement::WaitGroup order), then the spin in no group.
 		std::array<double, kWaitGroupCount + 1> spin_by_group_ms{};
 		std::optional<double> runq_ms;
-		/// Samples of the processor the thread last ran on, by processor number.
+		/// Samples of the processor the thread last ran on, by processor number. A thread confined to one class has one
+		/// sample on each processor of its mask: the class is known, the processor inside it is the kernel's.
 		std::array<u16, kMaxProcessors> cpu_samples{};
+		/// The thread's mask kept it inside one class for the whole window, so where it ran is known exactly. A thread
+		/// whose mask spans classes has one sample a window, which says where it was at one moment.
+		bool confined = false;
 	};
 
 	/// One window, as the runtime gathers it.
@@ -82,7 +86,7 @@ namespace Placement
 	{
 	public:
 		/// The share of a thread's samples on one class above which a window counts as "ran on that class" for the
-		/// throughput correction.
+		/// throughput correction. Only a confined window counts at all: one sample says nothing about a whole window.
 		static constexpr double kOneClassShare = 0.9;
 		/// Weight of a new window in the running averages (throughput, cost per cycle).
 		static constexpr double kAverageWeight = 0.2;
