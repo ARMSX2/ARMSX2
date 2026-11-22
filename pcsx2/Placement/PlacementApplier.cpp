@@ -378,6 +378,23 @@ namespace Placement
 			s_helpers_placed.insert(std::upper_bound(s_helpers_placed.begin(), s_helpers_placed.end(), tid), tid);
 	}
 
+	bool LendCallingThreadsMask(u32 tid)
+	{
+		std::unique_lock lock(s_mutex);
+		if (!s_plan || tid == 0 || s_followers.count(tid))
+			return false;
+		const u64 mask = GetAffinity(CurrentThreadId());
+		return mask != 0 && SetAffinity(tid, mask);
+	}
+
+	void ReturnHelper(u32 tid)
+	{
+		std::unique_lock lock(s_mutex);
+		const u64 mask = HelperMaskLocked();
+		if (tid != 0 && mask != 0)
+			SetAffinity(tid, mask);
+	}
+
 	void FollowThread(Thread leader)
 	{
 		std::unique_lock lock(s_mutex);

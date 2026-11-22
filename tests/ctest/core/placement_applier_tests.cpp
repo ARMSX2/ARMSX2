@@ -3,17 +3,19 @@
 
 // The decisions of the placement applier (pcsx2/Placement/PlacementApplier.h) that do not touch a thread: which mask
 // each thread is given under a plan, when a window re-applies or re-plans, and what the applier asks for under a
-// cpuset. ApplyPlan itself sets the masks of the process's threads, so it is not called here; the one exception, on Linux,
-// is the test that the disc reader's thread gets the EE thread's mask and not the helpers'.
+// cpuset. ApplyPlan itself sets the masks of the process's threads, so it is not called here; the exceptions, on Linux,
+// are the tests of threads a frame thread waits on: the disc reader, and a compile worker running a job the GS needs.
 
 #include <gtest/gtest.h>
 
 #include "CDVD/FlatFileReader.h"
+#include "GS/GSCompileQueue.h"
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementApplier.h"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <fstream>
@@ -222,6 +224,51 @@ TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
 		EXPECT_NE(GetAffinity(tid) & ee, 0u);
 		if (HelperMask() & ~ee)
 			EXPECT_EQ(GetAffinity(tid) & HelperMask() & ~ee, 0u);
+	}
+	Deactivate();
+}
+
+TEST(PlacementApplier, ACompileWorkerTheGsThreadWaitsForRunsOnTheGsThreadsProcessorsForTheWait)
+{
+	// The GS thread waits for a pipeline a worker has started (GSDeviceVK::TakePrecompiledTFXPipeline): for that wait the
+	// worker runs where the waiter does, and goes back to the helpers after it.
+	Activate();
+	const std::optional<Plan> plan = PlanInEffect();
+	ASSERT_TRUE(plan.has_value());
+	const u64 frame = ThreadMasks(*plan)[Idx(Thread::GSFront)];
+	const u64 helpers = HelperMask();
+	{
+		GSCompileQueue queue;
+		queue.Start(1, "lend test");
+		std::atomic<u32> worker{0};
+		std::atomic<bool> release{false};
+		const GSCompileQueue::Ticket ticket = queue.Submit(GSCompileQueue::Priority::Now, [&]() {
+			worker.store(CurrentThreadId());
+			while (!release.load())
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		});
+		for (int i = 0; i < 1000 && worker.load() == 0; i++)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		ASSERT_NE(worker.load(), 0u);
+		EXPECT_EQ(GetAffinity(worker.load()) & ~helpers, 0u);
+
+		std::thread waiter([&]() {
+			SetAffinity(CurrentThreadId(), frame);
+			queue.Finish(ticket);
+		});
+		u64 during = 0;
+		for (int i = 0; i < 1000; i++)
+		{
+			during = GetAffinity(worker.load());
+			if ((during & ~frame) == 0)
+				break;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		release.store(true);
+		waiter.join();
+		EXPECT_EQ(during & ~frame, 0u);
+		EXPECT_EQ(GetAffinity(worker.load()) & ~helpers, 0u);
+		queue.Stop();
 	}
 	Deactivate();
 }

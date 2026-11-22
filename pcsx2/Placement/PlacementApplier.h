@@ -107,6 +107,12 @@ namespace Placement
 	void FollowThread(Thread leader);
 	void UnfollowThread();
 
+	/// A frame thread about to wait for work a helper has already started (a pipeline a compile worker is building) lends
+	/// it its own mask for the wait, so the wait lasts what the work takes on the frame thread's processors, not on the
+	/// helpers'. ReturnHelper puts it back on the helpers' mask. Lend returns false and changes nothing before a plan.
+	bool LendCallingThreadsMask(u32 tid);
+	void ReturnHelper(u32 tid);
+
 	class ScopedFollower
 	{
 	public:
