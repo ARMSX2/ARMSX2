@@ -85,6 +85,8 @@ namespace
 		Plan in_effect;
 		bool held = false;
 		bool waits = true;
+		/// The limiter holds the game at real time (false: no limit, a turbo target, fast-forward).
+		bool paced = true;
 		StructureHints hints;
 		std::vector<ControllerAction> log;
 		/// What the game measures under the plan in effect.
@@ -103,6 +105,7 @@ namespace
 		{
 			ControllerWindow w;
 			w.usable = true;
+			w.paced = paced;
 			w.seconds = 0.5;
 			w.fps = fps_of(in_effect);
 			w.speed_pct = w.fps / 59.94 * 100.0;
@@ -819,6 +822,131 @@ TEST(PlacementController, NoWaitChangeIsTriedWhileWaitsCannotBeSet)
 	rig.FeedFor(60.0);
 	for (const ControllerAction& a : rig.log)
 		EXPECT_EQ(a.plan.waits, StandingLayout(rig.host, rig.limits).waits);
+}
+
+// ---- the limiter's target ----
+
+TEST(PlacementPacing, SpeedIsReadAgainstRealTimeWhateverTheLimiterAimsFor)
+{
+	constexpr double ntsc = 59.94;
+
+	WindowSpeed s = ReadWindowSpeed(100.0, 1.0, ntsc);
+	EXPECT_TRUE(s.readable);
+	EXPECT_TRUE(s.paced);
+	EXPECT_NEAR(s.speed_pct, 100.0, 1e-9);
+	EXPECT_NEAR(s.fps, ntsc, 1e-9);
+	EXPECT_NEAR(s.budget_seconds, 1.0 / ntsc, 1e-12);
+
+	// NominalScalar 10, the way the device runs measured "limiter off": the game at 115% of real time is above it, not
+	// at 11.5% of a target it can never reach.
+	s = ReadWindowSpeed(115.0, 10.0, ntsc);
+	EXPECT_TRUE(s.readable);
+	EXPECT_FALSE(s.paced);
+	EXPECT_NEAR(s.speed_pct, 115.0, 1e-9);
+	EXPECT_NEAR(s.fps, 1.15 * ntsc, 1e-9);
+	EXPECT_NEAR(s.budget_seconds, 1.0 / ntsc, 1e-12) << "the frame for real time, not for ten times it";
+
+	// No limit (the unlimited limiter mode, a fast boot) and fast-forward (the turbo target).
+	for (const double target : {0.0, 2.0})
+	{
+		s = ReadWindowSpeed(130.0, target, ntsc);
+		EXPECT_TRUE(s.readable) << target;
+		EXPECT_FALSE(s.paced) << target;
+		EXPECT_NEAR(s.speed_pct, 130.0, 1e-9) << target;
+		EXPECT_NEAR(s.budget_seconds, 1.0 / ntsc, 1e-12) << target;
+	}
+	s = ReadWindowSpeed(80.0, 2.0, ntsc);
+	EXPECT_NEAR(s.speed_pct, 80.0, 1e-9) << "fast-forward on a game that cannot make real time";
+
+	// Sync to host moves a target of 1 to the display's rate: on that target is real time.
+	s = ReadWindowSpeed(100.1, 1.001, ntsc);
+	EXPECT_TRUE(s.paced);
+	EXPECT_NEAR(s.speed_pct, 100.0, 1e-9);
+	EXPECT_NEAR(s.budget_seconds, 1.0 / (ntsc * 1.001), 1e-12);
+
+	// Slow motion holds the game under real time: nothing to read.
+	EXPECT_FALSE(ReadWindowSpeed(50.0, 0.5, ntsc).readable);
+}
+
+TEST(PlacementController, WithTheLimiterOffAGameAboveRealTimeGetsNoTrial)
+{
+	// Spider-Man 3 on the SD865 with the limiter off ran at 100 to 120% of real time and the controller ran four
+	// structural trials. A game above real time is at full speed; its frame rate floats, so no free trial either.
+	Rig rig;
+	rig.limits = {};
+	rig.paced = false;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 69.0; }; // 115%
+	rig.late_of = [](const Plan&) { return true; }; // against a target of 10x every frame is late
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(120.0);
+	rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	rig.FeedFor(60.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+
+	// Without the late frames it would have headroom; still nothing, since processor time per frame at a floating
+	// frame rate says nothing.
+	rig.late_of = [](const Plan&) { return false; };
+	rig.FeedFor(120.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+}
+
+TEST(PlacementController, WithTheLimiterOffAGameBelowRealTimeIsBelowFullSpeed)
+{
+	Rig rig;
+	rig.limits = {};
+	rig.paced = false;
+	rig.fps_of = [](const Plan&) { return 40.0; }; // 67%
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+}
+
+TEST(PlacementController, AChangeOfTheLimitersTargetCancelsATrialAndStartsTheBaselineAgain)
+{
+	// The player holds fast-forward during a free trial at full speed: the trial is cancelled, not remembered, and nothing
+	// is tried while the limiter is off.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_EQ(start.trial, TrialKind::Free);
+
+	rig.paced = false;
+	rig.fps_of = [](const Plan&) { return 150.0; };
+	const ControllerAction undo = rig.Feed();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
+	EXPECT_EQ(rig.FeedFor(30.0).kind, Kind::None);
+
+	// Let go: after a fresh baseline the same trial may run again.
+	rig.paced = true;
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	const ControllerAction again = rig.FeedUntilAction();
+	ASSERT_EQ(again.kind, Kind::StartTrial);
+	EXPECT_EQ(again.plan, start.plan);
+}
+
+TEST(PlacementController, WithTheLimiterOffALateFrameDoesNotUndoAKeptSleep)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	Plan stored = StandingLayout(rig.host, rig.limits);
+	stored.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	rig.Begin(stored);
+	rig.FeedFor(10.0);
+	rig.paced = false;
+	rig.fps_of = [](const Plan&) { return 120.0; };
+	rig.late_of = [](const Plan&) { return true; };
+	rig.FeedFor(30.0);
+	for (const ControllerAction& a : rig.log)
+		EXPECT_NE(a.kind, Kind::Undo) << a.reason;
+	EXPECT_EQ(rig.in_effect.waits, stored.waits);
 }
 
 // ---- one tuner at a time ----

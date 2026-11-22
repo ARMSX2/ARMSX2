@@ -224,8 +224,13 @@ struct AutoTuneWindow
 	/// False while the window cannot say anything about steady play (paused, not at the nominal limiter,
 	/// frame advance, a GS dump).
 	bool usable = false;
+	/// The same without the limiter's part: true when only a turbo, slow-motion or unlimited target keeps the window
+	/// from being usable. The placement controller reads speed against real time and judges these windows itself.
+	bool steady = false;
 	double seconds = 0.5;
-	double speed_pct = 100.0; // percent of the nominal frame rate
+	double speed_pct = 100.0; // percent of the limiter's target
+	double console_speed_pct = 0.0; // percent of the console's frame rate, whatever the limiter aims for
+	double target_speed = 0.0; // the limiter's target when the window was read (VMManager::GetTargetSpeed())
 	double late_frame_ratio = 0.0; // late frames / frames at the limiter in this window
 	double ee_pct = 0.0; // the EE thread, percent of one core
 	double mtgs_pct = 0.0;

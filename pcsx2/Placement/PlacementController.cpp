@@ -75,6 +75,19 @@ namespace Placement
 		}
 	} // namespace
 
+	WindowSpeed ReadWindowSpeed(double console_speed_pct, double target_speed, double frame_rate)
+	{
+		WindowSpeed s;
+		s.paced = target_speed >= kPacedTargetLow && target_speed <= kPacedTargetHigh;
+		s.readable = s.paced || target_speed == 0 || target_speed > kPacedTargetHigh;
+		// On a paced limiter real time is its target (sync to host may have moved it off 1); otherwise the console's rate.
+		const double real_time = s.paced ? target_speed : 1.0;
+		s.speed_pct = console_speed_pct / real_time;
+		s.fps = console_speed_pct / 100.0 * frame_rate;
+		s.budget_seconds = frame_rate > 0 ? 1.0 / (frame_rate * real_time) : 0.0;
+		return s;
+	}
+
 	const char* TrialKindName(TrialKind kind)
 	{
 		switch (kind)
@@ -173,6 +186,7 @@ namespace Placement
 		m_trial.reset();
 		m_second_look.reset();
 		m_clock = 0;
+		m_paced.reset();
 		m_last_reason.clear();
 		m_opportunity = true;
 		ResetPrimeArbiter();
@@ -321,11 +335,18 @@ namespace Placement
 		return a;
 	}
 
-	ControllerAction PlacementController::OnWindow(const ControllerWindow& w, const ControllerContext& ctx)
+	ControllerAction PlacementController::OnWindow(const ControllerWindow& window, const ControllerContext& ctx)
 	{
-		if (!w.usable)
+		if (!window.usable)
 			return {};
-		m_clock += w.seconds;
+		m_clock += window.seconds;
+
+		// A late frame is one that missed the limiter's deadline. Without a limit, or at a turbo target the game cannot
+		// make, that says nothing about the plan.
+		ControllerWindow w = window;
+		w.late = w.late && w.paced;
+		const bool pacing_changed = m_paced.has_value() && *m_paced != w.paced;
+		m_paced = w.paced;
 
 		if (ctx.held)
 		{
@@ -343,6 +364,18 @@ namespace Placement
 			// What the other tuner did is a settings change of its own and arrives as one; the windows are fresh.
 			m_state = State::Watching;
 			ClearHistory();
+		}
+
+		if (pacing_changed)
+		{
+			// Frame rate and processor time per frame mean other things on either side of the change.
+			m_second_look.reset();
+			if (m_trial)
+				return UndoTrial(Forget::Nothing, "trial cancelled: the frame limiter's target changed");
+			if (m_state == State::Settling)
+				m_settle_left = std::max(m_settle_left, m_policy.settle_seconds);
+			else
+				EnterSettle(m_policy.settle_seconds);
 		}
 
 		if (!m_trial && ctx.in_effect)
@@ -394,7 +427,8 @@ namespace Placement
 			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
 		PushBounded(m_hist_longest, w.longest_frame_ms, n);
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
-		m_headroom_streak = (w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
+		// Headroom needs a paced limiter: free trials compare processor time per frame at a fixed frame rate.
+		m_headroom_streak = (w.paced && w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
 
 		if (m_hist_fps.size() < n)
 			return {};

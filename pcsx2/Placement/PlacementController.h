@@ -25,14 +25,20 @@
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a state load or scene break, or once
 //               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
 //               A switch the game database hints at (StructureHints) is tried before the ranked order.
-//   free        at full speed with headroom (no late frame for headroom_windows): one mask or one wait group at a
-//               time, for less processor time. A candidate only where the model predicts a saving of at least cpu_bar
-//               of the process CPU time per frame: a wait group that spins less than that cannot save it. Kept when
+//   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
+//               real time: one mask or one wait group at a time, for less processor time. A candidate only where the
+//               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
+//               spins less than that cannot save it. Kept when
 //               process CPU time per frame falls by cpu_bar and the longest frame per window rises by no more than
 //               longest_frame_slack_ms. A sleeping wait that brings a late frame is undone at once, in its trial or
 //               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
 //               frame in a window that is settling (after a boot, a state load, a structural switch or the change
 //               itself) is the hitch and does not count against a sleeping wait.
+//
+// Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
+// over 100%, a game at or above real time is at full speed: no structural or mask trial, and no free trial either,
+// since its frame rate floats. Below real time it is below full speed as usual. A change between a paced and an
+// unpaced limiter cancels a trial in flight (not remembered) and starts the baseline again.
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
@@ -103,11 +109,43 @@ namespace Placement
 	};
 	const char* TrialKindName(TrialKind kind);
 
+	/// A window's speed as the controller reads it. 100% is the game's real-time rate (its nominal frame rate), whatever
+	/// the frame limiter aims for: below that the game is below full speed, at or above it the game is at full speed.
+	struct WindowSpeed
+	{
+		/// False while the limiter holds the game under real time (slow motion, a nominal speed under 100%): the
+		/// window cannot show whether the game would make real time.
+		bool readable = false;
+		/// The limiter holds the game at real time, so at full speed the frame rate is fixed and the processor time per
+		/// frame of two plans can be compared. False with no limit, at a turbo or fast-forward target or a nominal speed
+		/// over 100%: there the frame rate floats with the plan and only the frame rate can be compared.
+		bool paced = false;
+		double speed_pct = 0;
+		double fps = 0;
+		/// The frame the game has to make for real time.
+		double budget_seconds = 0;
+	};
+
+	/// The limiter aims at real time while its target is within this band: sync to host moves a target of 1 inside it
+	/// to the display's rate, and 100% is then the target.
+	inline constexpr double kPacedTargetLow = 0.95;
+	inline constexpr double kPacedTargetHigh = 1.05;
+
+	/// `console_speed_pct` is PerformanceMetrics' speed (percent of the console's frame rate), `target_speed` the
+	/// limiter's (VMManager::GetTargetSpeed(): a multiple of the console's speed, 0 with no limit), `frame_rate` the
+	/// console's frame rate.
+	WindowSpeed ReadWindowSpeed(double console_speed_pct, double target_speed, double frame_rate);
+
 	struct ControllerWindow
 	{
-		/// False while the window cannot say anything about steady play (paused, not at the nominal limiter, a dump).
+		/// False while the window cannot say anything about steady play (paused, frame advance, a dump, a limiter
+		/// holding the game under real time).
 		bool usable = false;
+		/// The limiter holds the game at real time (WindowSpeed::paced). Free trials, judged on processor time per frame,
+		/// run only on paced windows; a late frame means something only there.
+		bool paced = true;
 		double seconds = 0.5;
+		/// Percent of real time (WindowSpeed::speed_pct).
 		double speed_pct = 100.0;
 		double fps = 0;
 		/// Any frame in the window the limiter saw late.
@@ -304,6 +342,8 @@ namespace Placement
 		Plan m_current;
 		std::optional<Trial> m_trial;
 		std::vector<Plan> m_rejected;
+		/// Whether the last usable window was paced; empty before the first.
+		std::optional<bool> m_paced;
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;

@@ -585,11 +585,15 @@ namespace Placement
 		rt.pending_scene = rt.pending_settings = false;
 		rt.controller.NotePlanInEffect(*in_effect);
 
+		// Speed against real time, not against the limiter's target: with the limiter off or at a turbo target a game
+		// at real time is at full speed.
+		const WindowSpeed speed = ReadWindowSpeed(atw.console_speed_pct, atw.target_speed, VMManager::GetFrameRate());
 		ControllerWindow w;
-		w.usable = atw.usable;
+		w.usable = atw.steady && speed.readable;
+		w.paced = speed.paced;
 		w.seconds = atw.seconds;
-		w.speed_pct = atw.speed_pct;
-		w.fps = atw.speed_pct / 100.0 * VMManager::GetFrameRate();
+		w.speed_pct = speed.speed_pct;
+		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
 
 		ThreadObserver::WindowRecord rec;
@@ -604,8 +608,7 @@ namespace Placement
 			dw.threads = rec.threads;
 			dw.seconds = rec.seconds;
 			dw.frames = static_cast<double>(rec.frames);
-			const double fps = VMManager::GetFrameRate() * VMManager::GetTargetSpeed();
-			dw.budget_seconds = fps > 0 ? 1.0 / fps : 0.0;
+			dw.budget_seconds = speed.budget_seconds;
 			dw.ee_wait_gs = atw.ee_wait_gs_ratio;
 			dw.ee_wait_vu1 = atw.ee_wait_vu1_ratio;
 			dw.ee_wait_iop = atw.ee_wait_iop_ratio;
