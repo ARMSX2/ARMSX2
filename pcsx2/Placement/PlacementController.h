@@ -22,9 +22,12 @@
 //               second look (the plan before, a new baseline, the same trial) and is decided on the mean of the two.
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
-//               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a state load or scene break, or once
-//               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
-//               A switch the game database hints at (StructureHints) is tried before the ranked order.
+//               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
+//               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
+//               in a row, and only while the EE or the GS thread is saturated (saturated_share): a shortfall with no
+//               full frame thread is not one a thread count fixes. The switch that relieves the saturated thread is
+//               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then a
+//               switch the game database hints at (StructureHints), then the ranked order. Bar structural_bar.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
 //               real time: one mask or one wait group at a time, for less processor time. A candidate only where the
 //               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
@@ -77,6 +80,11 @@ namespace Placement
 
 		/// Under this speed a window is slow; this many slow windows in a row (2 s) open the door to a structural trial.
 		double below_speed_pct = 95.0;
+		/// A frame thread busy or waiting for a processor for this share of the frame or more is saturated: only a
+		/// saturated EE or GS thread opens the door to a structural trial, and the switch that relieves it (the IOP
+		/// thread for the EE, the split for the GS) is tried first. Measured below full speed, a switch that won was
+		/// relieving a thread at 0.90 to 0.99 (Spider-Man 3's GS on the SD865 at night, God of War II's EE on the MQ65).
+		double saturated_share = 0.85;
 		uint32_t below_windows = 4;
 		/// A window at this speed with no late frame counts toward headroom; this many in a row (5 s) is full speed
 		/// with headroom, where only free changes are tried.
@@ -145,6 +153,10 @@ namespace Placement
 	/// to the display's rate, and 100% is then the target.
 	inline constexpr double kPacedTargetLow = 0.95;
 	inline constexpr double kPacedTargetHigh = 1.05;
+
+	/// The share of the frame each thread of `plan` was busy (work with spin removed) or waiting for a processor, on the
+	/// processors of its mask; `demand` was measured under `plan`. 0 for a thread the plan does not have.
+	std::array<double, kThreadCount> FrameShares(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand);
 
 	/// `console_speed_pct` is PerformanceMetrics' speed (percent of the console's frame rate), `target_speed` the
 	/// limiter's (VMManager::GetTargetSpeed(): a multiple of the console's speed, 0 with no limit), `frame_rate` the

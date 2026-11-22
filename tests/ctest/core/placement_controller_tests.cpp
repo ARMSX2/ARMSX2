@@ -48,12 +48,12 @@ namespace
 		return want;
 	}
 
-	// A slow game whose GS thread needs 10 ms of the fastest core per frame and whose EE needs 8.
+	// A slow game whose GS thread is saturated (27 ms of the fastest core in a 30 ms frame) and whose EE needs 8.
 	Demand SlowGsDemand()
 	{
 		Demand d;
 		d[Thread::EE].work = 0.008;
-		d[Thread::GSFront].work = 0.010;
+		d[Thread::GSFront].work = 0.027;
 		d[Thread::VU1].work = 0.004;
 		d.ee_wait_share_gs = 0.3;
 		d.frame_seconds = 0.030;
@@ -586,6 +586,7 @@ namespace
 		Demand d;
 		d[Thread::EE].work = 0.625 / fps;
 		d[Thread::GSFront].work = 0.825 / fps;
+		d[Thread::GSFront].ready = 0.027 / fps; // with its work, 85% of the frame: saturated
 		d[Thread::VU1].work = 0.499 * (0.5 + 0.5 * 611.0 / 1024.0) / fps;
 		d[Thread::IOP].work = 0.122 / fps;
 		d.ee_wait_share_gs = 0.25;
@@ -715,6 +716,84 @@ namespace
 		return false;
 	}
 } // namespace
+
+namespace
+{
+	// The first structural trial on a slow game of this shape, measured on the standing layout with every switch free.
+	// Work and ready time in ms per second, as the window records give them.
+	struct Measured
+	{
+		double fps;
+		double ee, ee_ready, gs, gs_ready, vu1;
+	};
+	ControllerAction FirstTrialOn(const std::vector<u32>& caps, const Measured& m)
+	{
+		Rig rig;
+		rig.host = View(caps);
+		rig.limits = {};
+		rig.demand = Shape(m.fps, m.ee, m.gs, 0, m.vu1, 0);
+		rig.demand[Thread::EE].ready = At(m.ee_ready, m.fps);
+		rig.demand[Thread::GSFront].ready = At(m.gs_ready, m.fps);
+		rig.fps_of = [&](const Plan&) { return m.fps; };
+		rig.Begin(StandingLayout(rig.host, rig.limits));
+		for (double t = 0; t < 30.0; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			if (a.kind == Kind::StartTrial)
+				return a;
+		}
+		return {};
+	}
+} // namespace
+
+// The shapes are the medians of the window records of the held first-boot runs (IOP thread off, split off).
+
+TEST(PlacementBottleneck, GodOfWarIiOnTheMq65TriesTheIopThreadFirst)
+{
+	// EE 948 ms/s of work and 40 of waiting for a processor: 99% of the frame. GS 72%. The IOP thread won +9 to +19%.
+	const ControllerAction a = FirstTrialOn(kMq65, {43.3, 948, 40, 711, 7, 707});
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_TRUE(a.plan.iop_thread);
+	EXPECT_FALSE(a.plan.gs_split);
+	EXPECT_NE(a.reason.find("the EE is saturated"), std::string::npos) << a.reason;
+}
+
+TEST(PlacementBottleneck, SpiderMan3AtNightOnTheSd865TriesTheSplitFirst)
+{
+	// GS 902 ms/s, EE 569: the GS thread is 90% of the frame at 92.6% speed. The split won +11%.
+	const ControllerAction a = FirstTrialOn(kSd865, {55.5, 569, 0, 902, 0, 664});
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_TRUE(a.plan.gs_split);
+	EXPECT_FALSE(a.plan.iop_thread);
+	EXPECT_NE(a.reason.find("the GS is saturated"), std::string::npos) << a.reason;
+}
+
+TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65IsGsBoundByTheMeasurement)
+{
+	// GS 842 + 21 ready (86%), EE 644 + 14 (66%). By the measurement the GS is the full thread, so the split comes first,
+	// although the IOP thread is what won here (+5.5% by hand, +5 to +8% by the controller; the split alone -0.7%). The
+	// split's loss is remembered and the IOP thread follows in the ranked order.
+	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 644, 14, 842, 21, 347});
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_TRUE(a.plan.gs_split);
+}
+
+TEST(PlacementBottleneck, ShadowOfTheColossusOnTheMq65IsEeBoundByTheMeasurement)
+{
+	// At 66.7% speed (20 internal frames a second, not its full rate): EE 915 + 10 (93%), GS 743 + 22 (77%). The EE is
+	// full, so the IOP thread is tried; it lost (+1.9%, +1.4%) and is remembered.
+	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 915, 10, 743, 22, 475});
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_TRUE(a.plan.iop_thread);
+}
+
+TEST(PlacementBottleneck, NoSaturatedThreadMeansNoStructuralTrial)
+{
+	// Below full speed with every frame thread at three quarters of the frame or less: the GPU or the pacing is the limit,
+	// and no thread count fixes it.
+	const ControllerAction a = FirstTrialOn(kMq65, {40.0, 700, 10, 750, 10, 475});
+	EXPECT_EQ(a.kind, Kind::None) << a.reason;
+}
 
 TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryBoth)
 {
@@ -1389,19 +1468,18 @@ namespace
 	}
 } // namespace
 
-TEST(PlacementHints, BelowFullSpeedTheHintedSwitchIsTriedBeforeTheRankedOrder)
+TEST(PlacementHints, TheReliefOfASaturatedThreadComesBeforeAHint)
 {
-	// Without a hint the slow GS-limited game tries whatever ranks first one switch away. With the IOP thread hinted
-	// (Shadow of the Colossus, God of War II) it tries the IOP thread first; with the split hinted (Spider-Man 3, Sly 3,
-	// UYA) the split.
+	// A slow game whose GS thread is saturated tries the split first, with or without a hint for either switch.
 	const ControllerAction plain = FirstStructuralTrial({});
 	ASSERT_EQ(plain.kind, Kind::StartTrial);
 	ASSERT_EQ(plain.trial, TrialKind::Structural);
 
+	// The game's GS thread is saturated: the split relieves it and comes before a hint for the IOP thread.
 	const ControllerAction iop = FirstStructuralTrial({true, false});
 	ASSERT_EQ(iop.kind, Kind::StartTrial);
-	EXPECT_TRUE(iop.plan.iop_thread);
-	EXPECT_NE(iop.reason.find("hint"), std::string::npos) << iop.reason;
+	EXPECT_TRUE(iop.plan.gs_split);
+	EXPECT_FALSE(iop.plan.iop_thread);
 
 	const ControllerAction split = FirstStructuralTrial({false, true});
 	ASSERT_EQ(split.kind, Kind::StartTrial);
