@@ -497,15 +497,23 @@ TEST(PlacementIopThread, UnderACpusetOfTheBigCoresTheIopThreadNeverLandsOnTheEes
 	// Colossus at 26% of full speed.
 	//
 	// The plan is made from the cpuset, so every mask the applier asks for lies inside it and the kernel grants it as
-	// asked; and no mask is one processor, so the collapse cannot happen.
+	// asked; and the one mask of one processor is the prime's (four hot threads on the four big cores), which no other
+	// thread may use, so the collapse cannot happen.
 	const u64 cpuset = 0xF0;
 	const Limits in_effect{Choice::On, Choice::Off, Choice::On};
 	const Plan plan = First(View(kSd865, cpuset), std::nullopt, std::nullopt, in_effect);
 	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+	ASSERT_EQ(plan.prime, 0x80u);
 	for (size_t t = 0; t < kThreadCount; t++)
 	{
 		EXPECT_EQ(Granted(masks[t], cpuset, cpuset), masks[t]) << "thread " << t;
-		EXPECT_GE(Count(masks[t]), 2) << "thread " << t;
+		if (static_cast<Thread>(t) == plan.prime_owner)
+			EXPECT_EQ(masks[t], plan.prime) << "thread " << t;
+		else if (plan.Has(static_cast<Thread>(t))) // a thread the plan does not have takes turns with the EE, on its mask
+		{
+			EXPECT_GE(Count(masks[t]), 2) << "thread " << t;
+			EXPECT_EQ(masks[t] & plan.prime, 0u) << "thread " << t << " may use the prime";
+		}
 	}
 	const u64 ee = Granted(masks[static_cast<size_t>(Thread::EE)], cpuset, cpuset);
 	const u64 iop = Granted(masks[static_cast<size_t>(Thread::IOP)], cpuset, ee);
@@ -784,4 +792,92 @@ TEST(PlacementMeasured, BelowFullSpeedEveryWaitSpins)
 	for (const Candidate& c : RankPlans(view, GsLimited(), {}, std::nullopt))
 		EXPECT_TRUE(AllSpin(c.plan));
 	EXPECT_TRUE(PresentWaitsSleep(First(view, Light())));
+}
+
+// --- the prime processor ---
+
+TEST(PlacementPrime, OnlyAPartWithOneClearlyFasterCoreInItsBigClassHasAPrime)
+{
+	EXPECT_EQ(PrimeOf(View(kSd865)).prime, 0x80u);
+	EXPECT_NEAR(PrimeOf(View(kSd865)).rest_speed, 871.0 / 1024.0, 1e-9);
+	EXPECT_EQ(PrimeOf(View(kSd865)).rest, 0x70u);
+	EXPECT_EQ(PrimeOf(View(kDuo)).prime, 0x80u);
+	// Dimensity 8300: its prime is 3% over the other three. The Duo's foreground cpuset without cpu7: four alike.
+	for (const HostView& view : {View(kRg477v), View(kDuo, 0x78), View(kMq65), View(kRg55g1), View(kM2Max), View(kRk3562),
+			 View(kSd865, 0x70), View(kSd865, 0xC0)})
+	{
+		EXPECT_EQ(PrimeOf(view).prime, 0u);
+		// Under every structure, with and without demand, no plan has a prime and no mask is one processor.
+		for (const Choice iop : {Choice::On, Choice::Off})
+		{
+			for (const Choice split : {Choice::On, Choice::Off})
+			{
+				const Limits limits{iop, split, Choice::On};
+				for (const Candidate& c : RankPlans(view, std::nullopt, limits, std::nullopt))
+				{
+					EXPECT_EQ(c.plan.prime, 0u);
+					for (const u64 mask : ThreadMasks(c.plan))
+						EXPECT_TRUE(Count(mask) >= 2 || Count(AllowedOf(view)) < 2);
+				}
+			}
+		}
+	}
+}
+
+TEST(PlacementPrime, WithTheSplitTheBigClassIsFullAndTheBackThreadHasThePrime)
+{
+	// Four hot threads on the SD865's four big cores: the kernel trades the busiest among them, so the prime is given.
+	const Plan plan = StandingLayout(View(kSd865), {Choice::Off, Choice::On, Choice::On});
+	ASSERT_EQ(plan.prime, 0x80u);
+	EXPECT_EQ(plan.prime_owner, Thread::GSBack);
+	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+	EXPECT_EQ(masks[static_cast<size_t>(Thread::GSBack)], 0x80u);
+	for (Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
+		EXPECT_EQ(masks[static_cast<size_t>(t)], 0x70u);
+	EXPECT_EQ(plan.helper_mask & 0x80u, 0u);
+	EXPECT_TRUE(IsValid(plan, View(kSd865), {Choice::Off, Choice::On, Choice::On}));
+	// A plan that gives the prime to a thread it does not have, or gives one where the rule gives none, is invalid.
+	Plan wrong = plan;
+	wrong.prime_owner = Thread::IOP;
+	EXPECT_FALSE(IsValid(wrong, View(kSd865), {Choice::Off, Choice::On, Choice::On}));
+	Plan three = StandingLayout(View(kSd865), {Choice::Off, Choice::Off, Choice::On});
+	three.prime = 0x80;
+	EXPECT_FALSE(IsValid(three, View(kSd865), {Choice::Off, Choice::Off, Choice::On}));
+}
+
+TEST(PlacementPrime, AThreeThreadLoadKeepsAllThreeOffEachOthersProcessor)
+{
+	// EE, GS and VU1 on the SD865, no split: three threads on four big cores, where the kernel already keeps each on a
+	// processor of its own and gives the busiest the prime. Pinning one there instead cost 10.5% (God of War II) and
+	// 21.5% (UYA) uncapped. So no plan for three has a prime, and every plan with one leaves its owner's processor to
+	// it alone.
+	const HostView view = View(kSd865);
+	const Limits three{Choice::Off, Choice::Off, Choice::On};
+	Demand ee_limited;
+	ee_limited[Thread::EE].work = 0.012;
+	ee_limited[Thread::GSFront].work = 0.006;
+	ee_limited[Thread::VU1].work = 0.007;
+	ee_limited.frame_seconds = 0.020;
+	ee_limited.budget_seconds = 1.0 / 59.94;
+	for (const std::optional<Demand>& demand : {std::optional<Demand>(), std::optional<Demand>(ee_limited)})
+	{
+		const Plan plan = RankPlans(view, demand, three, std::nullopt).front().plan;
+		EXPECT_EQ(plan.prime, 0u);
+		for (Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
+			EXPECT_EQ(ThreadMasks(plan)[static_cast<size_t>(t)], 0xF0u);
+	}
+	for (const Limits& limits : {Limits{Choice::Free, Choice::Free, Choice::Free}, Limits{Choice::On, Choice::On, Choice::On}})
+	{
+		for (const Candidate& c : RankPlans(view, ee_limited, limits, std::nullopt))
+		{
+			if (!c.plan.prime)
+				continue;
+			const std::array<u64, kThreadCount> masks = ProcessorMasks(c.plan);
+			for (size_t t = 0; t < kThreadCount; t++)
+			{
+				if (static_cast<Thread>(t) != c.plan.prime_owner && masks[t])
+					EXPECT_EQ(masks[t] & c.plan.prime, 0u);
+			}
+		}
+	}
 }

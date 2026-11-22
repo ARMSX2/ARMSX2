@@ -128,7 +128,7 @@ namespace
 
 		void Carry(const ControllerAction& a)
 		{
-			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo)
+			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime)
 				in_effect = a.plan;
 			if (a.kind != Kind::None)
 				log.push_back(a);
@@ -552,4 +552,142 @@ TEST(PlacementMayUse, OnlyASwitchTurnedOffAgainstTheHostsDefaultIsALimit)
 	EXPECT_EQ(MayUse(false, false), Choice::Free) << "off at its default is the host's choice, not the player's";
 	EXPECT_EQ(MayUse(true, false), Choice::Free);
 	EXPECT_EQ(MayUse(true, true), Choice::Free);
+}
+
+// --- the prime processor ---
+
+namespace
+{
+	// Work per frame in seconds from a thread's work in ms per second at 59.94 frames a second.
+	double PerFrame(double ms_per_s)
+	{
+		return ms_per_s / 1000.0 / 59.94;
+	}
+
+	Demand FrameDemand(double ee, double gs, double gsback, double vu1)
+	{
+		Demand d;
+		d[Thread::EE].work = PerFrame(ee);
+		d[Thread::GSFront].work = PerFrame(gs);
+		d[Thread::GSBack].work = PerFrame(gsback);
+		d[Thread::VU1].work = PerFrame(vu1);
+		d.frame_seconds = 1.0 / 59.94;
+		d.budget_seconds = 1.0 / 59.94;
+		return d;
+	}
+
+	// The SD865 with the GS split on and the controller at full speed with nothing to try: only the arbiter acts.
+	Rig SplitRig()
+	{
+		Rig rig;
+		rig.limits = Fixed(false, true, true);
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.late_of = [](const Plan&) { return true; }; // a late frame now and then: no free trial starts
+		return rig;
+	}
+
+	std::vector<ControllerAction> PrimeActions(const Rig& rig)
+	{
+		std::vector<ControllerAction> out;
+		for (const ControllerAction& a : rig.log)
+		{
+			if (a.kind == Kind::Prime)
+				out.push_back(a);
+		}
+		return out;
+	}
+} // namespace
+
+TEST(PlacementPrime, OnSpiderMan3sShapeTheGsBackThreadHasThePrime)
+{
+	// Spider-Man 3 on the SD865 with the split, as today's placement ran it (GS back alone on cpu7): work with spin
+	// removed, ms per second, EE 685, GS 405, GS back 685, VU1 768. Counted where each ran, on the prime the back
+	// thread's 685 is the most; VU1's 768 on an A77 is 653 on the prime.
+	Rig rig = SplitRig();
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	ASSERT_EQ(standing.prime, 0x80u);
+	EXPECT_EQ(standing.prime_owner, Thread::GSBack) << "with the split, the standing layout gives the back thread the prime";
+	rig.demand = FrameDemand(685, 405, 685, 768);
+	rig.Begin(standing);
+	rig.FeedFor(30.0);
+	EXPECT_TRUE(PrimeActions(rig).empty());
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
+	const std::array<u64, kThreadCount> masks = ProcessorMasks(rig.in_effect);
+	EXPECT_EQ(masks[Idx(Thread::GSBack)], 0x80u);
+	for (Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
+		EXPECT_EQ(masks[Idx(t)], 0x70u) << "the others share the rest of the big cores";
+}
+
+TEST(PlacementPrime, OnUyasShapeTheEeTakesThePrimeAtTheFirstWindow)
+{
+	// Ratchet & Clank: Up Your Arsenal on the SD865 with the split: EE 414, GS 220, GS back 352, VU1 276 ms per second,
+	// as measured with the EE on the prime. Under the standing layout (the back thread on the prime) the demand model
+	// reports the EE's A77 time, 414 / 0.85, and the back thread's prime time, 352 x 0.85.
+	Rig rig = SplitRig();
+	const double rest = 871.0 / 1024.0;
+	rig.demand = FrameDemand(414 / rest, 220 / rest, 352 * rest, 276 / rest);
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(30.0);
+	const std::vector<ControllerAction> prime = PrimeActions(rig);
+	ASSERT_EQ(prime.size(), 1u);
+	EXPECT_EQ(prime[0].plan.prime_owner, Thread::EE);
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
+	EXPECT_EQ(ProcessorMasks(rig.in_effect)[Idx(Thread::EE)], 0x80u);
+	EXPECT_EQ(ProcessorMasks(rig.in_effect)[Idx(Thread::GSBack)], 0x70u);
+}
+
+TEST(PlacementPrime, AChallengerTakesThePrimeOnlyAboveTheMarginForThreeWindowsInARow)
+{
+	// Work is in ms per second, so the margin, 10% of the frame, is 100.
+	Rig rig = SplitRig();
+	rig.demand = FrameDemand(500, 300, 600, 400);
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(5.0);
+	ASSERT_TRUE(PrimeActions(rig).empty()) << "the back thread is the busiest and was named";
+
+	// VU1 on an A77 at 0.85: 760 is 646 on the prime, 46 above the owner: under the margin, for good.
+	rig.demand = FrameDemand(500, 300, 600, 760);
+	rig.FeedFor(10.0);
+	EXPECT_TRUE(PrimeActions(rig).empty());
+
+	// 880 is 748 on the prime, 148 above: two windows of it and then one under the margin start the streak over.
+	rig.demand = FrameDemand(500, 300, 600, 880);
+	EXPECT_EQ(rig.Feed().kind, Kind::None);
+	EXPECT_EQ(rig.Feed().kind, Kind::None);
+	rig.demand = FrameDemand(500, 300, 600, 760);
+	EXPECT_EQ(rig.Feed().kind, Kind::None);
+	rig.demand = FrameDemand(500, 300, 600, 880);
+	EXPECT_EQ(rig.Feed().kind, Kind::None);
+	EXPECT_EQ(rig.Feed().kind, Kind::None);
+	const ControllerAction third = rig.Feed();
+	EXPECT_EQ(third.kind, Kind::Prime);
+	EXPECT_EQ(third.plan.prime_owner, Thread::VU1);
+}
+
+TEST(PlacementPrime, ThePrimeDoesNotMoveDuringATrialOrWhileHeld)
+{
+	Rig rig = SplitRig();
+	rig.demand = FrameDemand(500, 300, 600, 400);
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(5.0);
+	rig.held = true;
+	rig.demand = FrameDemand(900, 300, 400, 400);
+	rig.FeedFor(10.0);
+	EXPECT_TRUE(PrimeActions(rig).empty());
+	rig.held = false;
+	rig.FeedFor(5.0);
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
+}
+
+TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
+{
+	// The store writes masks by class, so a kept or rejected plan comes back without its prime. A rejected plan
+	// still matches the plan in effect with one.
+	const HostView host = View(kSd865);
+	const Plan standing = StandingLayout(host, Fixed(false, true, true));
+	Plan stored = standing;
+	stored.prime = 0;
+	EXPECT_TRUE(PlacementController::SamePlan(stored, standing));
+	EXPECT_TRUE(PlacementController::IsRejected(standing, standing, {stored}));
+	EXPECT_EQ(FitPrime(stored, PrimeOf(host)), standing);
 }

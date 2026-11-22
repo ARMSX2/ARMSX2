@@ -30,6 +30,12 @@
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
+//
+// The prime processor (Placement.h, PrimeApplies) is not tried: it goes to the busiest of the threads that can own it,
+// by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. The first window with
+// demand after a boot, a break or a structural change names the owner at once; after that a challenger takes it
+// when its work is above the owner's by prime_margin of the frame for prime_windows windows in a row, so two threads
+// about as busy do not trade it. Not during a trial and not while held.
 
 #pragma once
 
@@ -73,6 +79,11 @@ namespace Placement
 		double longest_frame_slack_ms = 1.0;
 		double sleep_retry_seconds = 30.0;
 		uint32_t sleep_max_failures = 3;
+
+		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
+		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3).
+		double prime_margin = 0.10;
+		uint32_t prime_windows = 3;
 	};
 
 	enum class TrialKind : u8
@@ -130,6 +141,7 @@ namespace Placement
 			StartTrial, // apply `plan`
 			Keep, // the trial plan stays; store `plan` as the game's plan for this layout
 			Undo, // apply `plan` (the plan before the trial); `remembered` says whether the tried plan is now a loss
+			Prime, // apply `plan`: the plan in effect with the prime processor given to another thread; not a trial, not stored
 		};
 
 		Kind kind = Kind::None;
@@ -201,6 +213,9 @@ namespace Placement
 		static int FreeDistance(const Plan& a, const Plan& b);
 		/// Same structure and waits, different masks.
 		static bool DiffersOnlyInMasks(const Plan& a, const Plan& b);
+		/// The same plan apart from who owns the prime: the prime is the rule's, so a stored plan, which has none, is
+		/// the same plan as the one in effect with one.
+		static bool SamePlan(const Plan& a, const Plan& b);
 
 	private:
 		struct Summary
@@ -249,6 +264,9 @@ namespace Placement
 		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
 		bool SleepRetryDue(const Plan& plan) const;
 		void NoteSleepFailure(const Plan& plan);
+		/// The prime arbiter, once a window outside a trial.
+		std::optional<ControllerAction> ArbitratePrime(const ControllerWindow& w, const ControllerContext& ctx);
+		void ResetPrimeArbiter();
 
 		ControllerPolicy m_policy;
 		State m_state = State::Settling;
@@ -273,5 +291,11 @@ namespace Placement
 		std::optional<Plan> m_streak_plan;
 		uint32_t m_streak = 0;
 		std::string m_last_reason;
+
+		// The prime arbiter: whether the owner was named since the last boot, break or structural change, and the
+		// challenger's streak.
+		bool m_prime_named = false;
+		std::optional<Thread> m_prime_challenger;
+		uint32_t m_prime_streak = 0;
 	};
 } // namespace Placement

@@ -103,20 +103,18 @@ namespace Placement
 
 		// The host view with the speeds the demand model learned in place of the capacity ratios, so the planner ranks
 		// with what the cores deliver. The classes stay the same classes (DemandModel caps a correction below the next
-		// class's speed).
+		// class's speed), and the processors inside a class keep their ratios to each other, so the prime stays the prime.
 		HostView CorrectedHost(const HostView& host, const DemandModel& model)
 		{
-			const std::vector<ProcessorClass> classes = model.CorrectedClasses();
-			u32 top = 0;
-			for (const Processor& p : host.processors)
-				top = std::max(top, p.capacity);
+			const std::vector<ProcessorClass> measured = DeriveClasses(host);
+			const std::vector<ProcessorClass> corrected = model.CorrectedClasses();
 			HostView out = host;
 			for (Processor& p : out.processors)
 			{
-				for (const ProcessorClass& c : classes)
+				for (size_t c = 0; c < measured.size() && c < corrected.size(); c++)
 				{
-					if (p.id < 64 && (c.mask & (u64{1} << p.id)) && p.capacity != 0)
-						p.capacity = std::max<u32>(1, static_cast<u32>(c.speed * top + 0.5));
+					if (p.id < 64 && (measured[c].mask & (u64{1} << p.id)) && p.capacity != 0 && measured[c].speed > 0)
+						p.capacity = std::max<u32>(1, static_cast<u32>(p.capacity * corrected[c].speed / measured[c].speed + 0.5));
 				}
 			}
 			return out;
@@ -187,6 +185,7 @@ namespace Placement
 			switch (a.kind)
 			{
 				case Kind::StartTrial:
+				case Kind::Prime:
 					Apply(rt, a.plan);
 					break;
 				case Kind::Keep:

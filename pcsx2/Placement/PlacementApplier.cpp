@@ -67,7 +67,11 @@ namespace Placement
 		{
 			if (const u64 forced = ThreadObserver::ForcedHelperMask())
 				return forced;
-			return s_plan ? s_plan->helper_mask : 0;
+			if (!s_plan)
+				return 0;
+			// The prime is its owner's alone, helpers included.
+			const u64 mask = s_plan->helper_mask;
+			return (mask & ~s_plan->prime) ? (mask & ~s_plan->prime) : mask;
 		}
 
 		u64 GsFollowerMaskLocked()
@@ -163,8 +167,11 @@ namespace Placement
 			s_planned_bound = bound;
 			s_host = host;
 			const Limits limits = LimitsInEffect();
-			if (s_desired && IsValid(*s_desired, host, limits))
-				TakePlanLocked(*s_desired);
+			// A desired plan from the store carries no prime: the rule gives it one for this host, owned as it was.
+			const std::optional<Thread> owner = (s_plan && s_plan->prime) ? std::optional<Thread>(s_plan->prime_owner) : std::nullopt;
+			const std::optional<Plan> desired = s_desired ? std::optional<Plan>(FitPrime(*s_desired, PrimeOf(host), owner)) : std::nullopt;
+			if (desired && IsValid(*desired, host, limits))
+				TakePlanLocked(*desired);
 			else
 				ApplyPlan(host, limits, s_plan, std::nullopt);
 		}
@@ -172,11 +179,12 @@ namespace Placement
 
 	std::array<u64, kThreadCount> ThreadMasks(const Plan& plan)
 	{
-		std::array<u64, kThreadCount> masks = plan.masks;
+		std::array<u64, kThreadCount> masks = ProcessorMasks(plan);
+		const u64 ee = masks[Idx(Thread::EE)];
 		for (u64& mask : masks)
 		{
 			if (mask == 0)
-				mask = plan.Mask(Thread::EE);
+				mask = ee;
 		}
 		return masks;
 	}
@@ -197,10 +205,13 @@ namespace Placement
 
 	std::string DescribePlan(const Plan& plan, const std::optional<u64>& bound)
 	{
-		return fmt::format("EE {} GS {} GSBack {} VU1 {} IOP {} helpers {}; IOP thread {}, GS split {}, VU1 thread {}; cpuset {}",
-			MaskText(plan.Mask(Thread::EE)), MaskText(plan.Mask(Thread::GSFront)), MaskText(plan.Mask(Thread::GSBack)),
-			MaskText(plan.Mask(Thread::VU1)), MaskText(plan.Mask(Thread::IOP)), MaskText(plan.helper_mask),
+		static constexpr std::array<const char*, kThreadCount> names = {"EE", "GS", "GSBack", "VU1", "IOP"};
+		const std::array<u64, kThreadCount> masks = ProcessorMasks(plan);
+		return fmt::format("EE {} GS {} GSBack {} VU1 {} IOP {} helpers {}; IOP thread {}, GS split {}, VU1 thread {}{}{}; cpuset {}",
+			MaskText(masks[Idx(Thread::EE)]), MaskText(masks[Idx(Thread::GSFront)]), MaskText(masks[Idx(Thread::GSBack)]),
+			MaskText(masks[Idx(Thread::VU1)]), MaskText(masks[Idx(Thread::IOP)]), MaskText(plan.helper_mask),
 			plan.iop_thread ? "on" : "off", plan.gs_split ? "on" : "off", plan.vu1_thread ? "on" : "off",
+			plan.prime ? ", prime " : "", plan.prime ? names[Idx(plan.prime_owner)] : "",
 			bound ? MaskText(*bound) : std::string("unread"));
 	}
 

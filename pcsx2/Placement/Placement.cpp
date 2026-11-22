@@ -269,6 +269,15 @@ namespace
 		return true;
 	}
 
+	/// A prime the plan has must be the one the rule gives, owned by a contender whose mask holds it.
+	bool PrimeIsValid(const Plan& plan, const PrimeSplit& split)
+	{
+		if (plan.prime == 0)
+			return true;
+		return plan.prime == split.prime && PrimeApplies(plan, split) && IsPrimeContender(plan.prime_owner) &&
+		       (plan.Mask(plan.prime_owner) & split.prime);
+	}
+
 	Plan StandingFor(const std::vector<ProcessorClass>& classes, const Limits& limits)
 	{
 		const Limits eff = Effective(limits, classes);
@@ -291,6 +300,113 @@ namespace
 		return plan;
 	}
 } // namespace
+
+Placement::PrimeSplit Placement::PrimeOf(const HostView& host)
+{
+	PrimeSplit split;
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	if (classes.empty() || classes.front().count < 3)
+		return split;
+	const u64 fast = classes.front().mask;
+	u32 top = 0;
+	for (const Processor& p : host.processors)
+		top = (p.id < 64 && (fast >> p.id & 1)) ? std::max(top, p.capacity) : top;
+	u64 at_top = 0;
+	u32 second = 0;
+	for (const Processor& p : host.processors)
+	{
+		if (p.id >= 64 || !(fast >> p.id & 1))
+			continue;
+		if (p.capacity == top)
+			at_top |= u64{1} << p.id;
+		else
+			second = std::max(second, p.capacity);
+	}
+	if (Count(at_top) != 1 || second == 0 || static_cast<double>(top) < static_cast<double>(second) * kPrimeCoreRatio)
+		return split;
+	split.prime = at_top;
+	split.rest = fast & ~at_top;
+	split.rest_speed = static_cast<double>(second) / static_cast<double>(top);
+	return split;
+}
+
+bool Placement::IsPrimeContender(Thread t)
+{
+	return t == Thread::EE || t == Thread::GSFront || t == Thread::GSBack || t == Thread::VU1;
+}
+
+bool Placement::PrimeApplies(const Plan& plan, const PrimeSplit& split)
+{
+	if (split.prime == 0)
+		return false;
+	int on_fast = 0;
+	for (u64 mask : plan.masks)
+		on_fast += (mask & split.prime) != 0;
+	return on_fast >= Count(split.prime | split.rest);
+}
+
+Placement::Plan Placement::FitPrime(Plan plan, const PrimeSplit& split, std::optional<Thread> owner)
+{
+	const auto eligible = [&](Thread t) { return IsPrimeContender(t) && (plan.Mask(t) & split.prime); };
+	if (!PrimeApplies(plan, split))
+	{
+		plan.prime = 0;
+		plan.prime_owner = Thread::EE;
+		return plan;
+	}
+	std::optional<Thread> chosen;
+	if (plan.prime == split.prime && eligible(plan.prime_owner))
+		chosen = plan.prime_owner;
+	else if (owner && eligible(*owner))
+		chosen = owner;
+	else
+	{
+		for (Thread t : {Thread::GSBack, Thread::EE, Thread::VU1, Thread::GSFront})
+		{
+			if (eligible(t))
+			{
+				chosen = t;
+				break;
+			}
+		}
+	}
+	plan.prime = chosen ? split.prime : 0;
+	plan.prime_owner = chosen.value_or(Thread::EE);
+	return plan;
+}
+
+std::array<u64, Placement::kThreadCount> Placement::ProcessorMasks(const Plan& plan)
+{
+	std::array<u64, kThreadCount> masks = plan.masks;
+	if (plan.prime == 0)
+		return masks;
+	for (size_t i = 0; i < kThreadCount; i++)
+	{
+		if (masks[i] == 0)
+			continue;
+		if (static_cast<Thread>(i) == plan.prime_owner)
+			masks[i] = plan.prime;
+		else if (masks[i] & ~plan.prime)
+			masks[i] &= ~plan.prime;
+	}
+	return masks;
+}
+
+std::array<double, Placement::kThreadCount> Placement::PrimeWork(const Plan& plan, const Demand& demand, const PrimeSplit& split)
+{
+	std::array<double, kThreadCount> work{};
+	for (size_t i = 0; i < kThreadCount; i++)
+	{
+		const Thread t = static_cast<Thread>(i);
+		if (!IsPrimeContender(t) || !plan.Has(t) || !(plan.Mask(t) & split.prime))
+			continue;
+		// The demand is in seconds on the fastest class, which counts the prime and the rest alike; a thread kept on
+		// the rest ran slower than the prime by rest_speed.
+		const bool on_rest = plan.prime != 0 && t != plan.prime_owner;
+		work[i] = demand[t].work * (on_rest ? split.rest_speed : 1.0);
+	}
+	return work;
+}
 
 std::vector<Placement::ProcessorClass> Placement::DeriveClasses(const HostView& host)
 {
@@ -340,12 +456,12 @@ std::vector<Placement::ProcessorClass> Placement::DeriveClasses(const HostView& 
 
 Placement::Plan Placement::StandingLayout(const HostView& host, const Limits& limits)
 {
-	return StandingFor(DeriveClasses(host), limits);
+	return FitPrime(StandingFor(DeriveClasses(host), limits), PrimeOf(host));
 }
 
 bool Placement::IsValid(const Plan& plan, const HostView& host, const Limits& limits)
 {
-	return IsValidFor(plan, DeriveClasses(host), limits);
+	return IsValidFor(plan, DeriveClasses(host), limits) && PrimeIsValid(plan, PrimeOf(host));
 }
 
 std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, const std::optional<Demand>& demand,
@@ -356,7 +472,9 @@ std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, con
 	if (classes.empty())
 		return out;
 
-	const Plan standing = StandingFor(classes, limits);
+	const PrimeSplit split = PrimeOf(host);
+	const std::optional<Thread> owner = (current && current->prime) ? std::optional<Thread>(current->prime_owner) : std::nullopt;
+	const Plan standing = FitPrime(StandingFor(classes, limits), split, owner);
 	const Plan measured_on = current.value_or(standing);
 	// Without demand there is nothing to measure a change against, so the reference is the standing layout.
 	const Plan& reference = demand ? measured_on : standing;
@@ -373,10 +491,10 @@ std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, con
 		if (!IsValidFor(plan, classes, limits))
 			continue;
 		Entry e;
-		e.candidate.plan = plan;
+		e.candidate.plan = FitPrime(plan, split, owner);
 		if (demand)
-			e.candidate.score = ScorePlan(plan, classes, *demand, measured_on);
-		e.distance = DistanceBetween(plan, reference, classes);
+			e.candidate.score = ScorePlan(e.candidate.plan, classes, *demand, measured_on);
+		e.distance = DistanceBetween(e.candidate.plan, reference, classes);
 		entries.push_back(e);
 	}
 

@@ -130,11 +130,19 @@ namespace Placement
 		return SameStructure(a, b) && a.waits == b.waits && a.masks != b.masks;
 	}
 
+	bool PlacementController::SamePlan(const Plan& a, const Plan& b)
+	{
+		Plan x = a, y = b;
+		x.prime = y.prime = 0;
+		x.prime_owner = y.prime_owner = Thread::EE;
+		return x == y;
+	}
+
 	bool PlacementController::IsRejected(const Plan& plan, const Plan& current, const std::vector<Plan>& rejected)
 	{
 		for (const Plan& r : rejected)
 		{
-			if (r == plan)
+			if (SamePlan(r, plan))
 				return true;
 			if (!SameStructure(r, current) && SameStructure(r, plan))
 				return true;
@@ -166,7 +174,15 @@ namespace Placement
 		m_clock = 0;
 		m_last_reason.clear();
 		m_opportunity = true;
+		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
+	}
+
+	void PlacementController::ResetPrimeArbiter()
+	{
+		m_prime_named = false;
+		m_prime_challenger.reset();
+		m_prime_streak = 0;
 	}
 
 	void PlacementController::ClearHistory()
@@ -190,8 +206,11 @@ namespace Placement
 
 	void PlacementController::NotePlanInEffect(const Plan& plan)
 	{
-		if (!m_trial)
-			m_current = plan;
+		if (m_trial)
+			return;
+		if (StructuralDistance(plan, m_current) != 0)
+			ResetPrimeArbiter();
+		m_current = plan;
 	}
 
 	std::optional<ControllerAction> PlacementController::OnDisturbance(Disturbance kind)
@@ -201,6 +220,7 @@ namespace Placement
 			out = UndoTrial(Forget::Nothing, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 			m_opportunity = true;
+		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
 		return out;
 	}
@@ -324,11 +344,17 @@ namespace Placement
 		}
 
 		if (!m_trial && ctx.in_effect)
+		{
+			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
+				ResetPrimeArbiter();
 			m_current = *ctx.in_effect;
+		}
 
 		if (!m_trial)
 		{
 			if (std::optional<ControllerAction> a = GuardSleep(w))
+				return *a;
+			if (std::optional<ControllerAction> a = ArbitratePrime(w, ctx))
 				return *a;
 		}
 
@@ -455,6 +481,67 @@ namespace Placement
 		return {};
 	}
 
+	std::optional<ControllerAction> PlacementController::ArbitratePrime(const ControllerWindow& w, const ControllerContext& ctx)
+	{
+		if (!w.demand || m_current.prime == 0)
+			return std::nullopt;
+		const PrimeSplit split = PrimeOf(ctx.host);
+		if (split.prime != m_current.prime)
+			return std::nullopt;
+		const std::array<double, kThreadCount> work = PrimeWork(m_current, *w.demand, split);
+		size_t best = kThreadCount;
+		for (size_t i = 0; i < kThreadCount; i++)
+		{
+			if (work[i] > 0 && (best == kThreadCount || work[i] > work[best]))
+				best = i;
+		}
+		if (best == kThreadCount)
+			return std::nullopt;
+		const Thread owner = m_current.prime_owner;
+		const Thread challenger = static_cast<Thread>(best);
+		const double frame = w.demand->frame_seconds > 0 ? w.demand->frame_seconds : w.demand->budget_seconds;
+
+		bool take = false;
+		if (!m_prime_named)
+		{
+			m_prime_named = true;
+			take = challenger != owner;
+		}
+		else if (challenger == owner || work[best] < work[static_cast<size_t>(owner)] + m_policy.prime_margin * frame)
+		{
+			m_prime_challenger.reset();
+			m_prime_streak = 0;
+		}
+		else
+		{
+			m_prime_streak = (m_prime_challenger == challenger) ? m_prime_streak + 1 : 1;
+			m_prime_challenger = challenger;
+			take = m_prime_streak >= m_policy.prime_windows;
+		}
+		if (!take)
+			return std::nullopt;
+
+		static constexpr std::array<const char*, kThreadCount> names = {"EE", "GS", "GS back", "VU1", "IOP"};
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Prime;
+		a.plan = m_current;
+		a.plan.prime_owner = challenger;
+		a.before = work[static_cast<size_t>(owner)] * 1e3;
+		a.after = work[best] * 1e3;
+		a.reason = fmt::format("the prime processor goes to the {} thread: {:.2f} ms of work a frame on it against the {} thread's {:.2f}",
+			names[best], a.after, names[static_cast<size_t>(owner)], a.before);
+		m_last_reason = a.reason;
+		m_current = a.plan;
+		m_prime_challenger.reset();
+		m_prime_streak = 0;
+		// The baseline was measured with the other owner. A heavy settle in progress keeps its length.
+		if (m_state == State::Settling)
+			m_settle_left = std::max(m_settle_left, m_policy.settle_seconds);
+		else
+			EnterSettle(m_policy.settle_seconds);
+		return a;
+	}
+
 	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx)
 	{
 		Trial& t = *m_trial;
@@ -476,7 +563,7 @@ namespace Placement
 		}
 
 		// The plan asked for is not the one running: a structural switch the VM refused (the renderer, the IOP mode).
-		if (ctx.in_effect && *ctx.in_effect != t.plan)
+		if (ctx.in_effect && !SamePlan(*ctx.in_effect, t.plan))
 			return UndoTrial(Forget::Session, "the plan did not take effect; abandoned for this session");
 
 		t.fps.push_back(w.fps);

@@ -142,9 +142,10 @@ namespace Placement
 
 	struct Plan
 	{
-		/// Per thread (indexed by Thread), the processors it may run on: always a whole class or a union of
-		/// classes, never a single processor unless the allowed set is one processor. 0 for a thread the plan
-		/// does not have (GS back without the split, VU1 or IOP on the EE thread).
+		/// Per thread (indexed by Thread), the class or union of classes it may run on, never a single processor
+		/// unless the allowed set is one processor. 0 for a thread the plan does not have (GS back without the split,
+		/// VU1 or IOP on the EE thread). The prime processor (below) is taken out of these when the plan has one:
+		/// ProcessorMasks gives what each thread is actually allowed.
 		std::array<u64, kThreadCount> masks{};
 		bool iop_thread = false;
 		bool gs_split = false;
@@ -153,6 +154,11 @@ namespace Placement
 		u64 helper_mask = 0;
 		/// Indexed by WaitGroup. A group whose thread the plan does not have is Spin.
 		std::array<Wait, kWaitGroupCount> waits{};
+		/// The prime processor (PrimeOf), given alone to `prime_owner`, the one single-processor mask a plan may have;
+		/// every other thread is kept off it. 0: no prime. Whether a plan has one is a rule (FitPrime), not a choice
+		/// the ranking makes.
+		u64 prime = 0;
+		Thread prime_owner = Thread::EE;
 
 		u64 Mask(Thread t) const { return masks[static_cast<size_t>(t)]; }
 		Wait WaitOf(WaitGroup g) const { return waits[static_cast<size_t>(g)]; }
@@ -174,6 +180,43 @@ namespace Placement
 		std::optional<Score> score;
 	};
 
+	/// A processor is the prime when it is the only one at the top capacity of the fastest class, the class has three
+	/// or more processors, and the prime is at least this much faster than the next of them: the SD865 (1024 against
+	/// 871) and the Duo with all eight allowed (1024 against 878). A Dimensity 8300 (1024 against 996) and the Duo's
+	/// foreground cpuset (cpu3-6, four alike) have none.
+	inline constexpr double kPrimeCoreRatio = 1.10;
+
+	struct PrimeSplit
+	{
+		u64 prime = 0; ///< one bit; 0 when the allowed set has no prime
+		u64 rest = 0; ///< the fastest class without the prime
+		double rest_speed = 0; ///< the next capacity of the class over the prime's
+	};
+	PrimeSplit PrimeOf(const HostView& host);
+
+	/// The threads that may own the prime: the ones the frame can wait on.
+	bool IsPrimeContender(Thread t);
+
+	/// Whether `plan` gives the prime to a thread. With the fastest class as full of hot threads as it has processors
+	/// (four on the SD865's four big cores: the GS split on), the kernel does not keep the busiest thread on the
+	/// prime; it trades it among them about a hundred times a second, and Spider-Man 3 then loses 16 to 21% of its
+	/// headroom. With fewer, the kernel's own balancing already puts the busiest thread there and pinning one cost
+	/// frame rate (EE on the prime without the split: -10.5% God of War II, -21.5% Ratchet & Clank UYA uncapped).
+	bool PrimeApplies(const Plan& plan, const PrimeSplit& split);
+
+	/// `plan` with its prime set or cleared by the rule above. The owner is the plan's own if it may own the prime,
+	/// else `owner`, else the standing choice: the GS back thread when the split is on (the GS-limited scenes the split
+	/// is for), the EE otherwise.
+	Plan FitPrime(Plan plan, const PrimeSplit& split, std::optional<Thread> owner = std::nullopt);
+
+	/// What each thread may run on under `plan`, indexed by Thread: its mask, with the prime taken out, and the prime
+	/// alone for its owner. 0 for a thread the plan does not have.
+	std::array<u64, kThreadCount> ProcessorMasks(const Plan& plan);
+
+	/// Each contender's work per frame from `demand` (measured under `plan`), in seconds on the prime: the owner ran
+	/// there, every other thread on the rest of the class at rest_speed. 0 for a thread that cannot own the prime.
+	std::array<double, kThreadCount> PrimeWork(const Plan& plan, const Demand& demand, const PrimeSplit& split);
+
 	/// The plan for a game with no measurements yet: EE and GS on the fastest classes (the fewest of them that
 	/// hold two processors), the VU1 thread beside them wherever the allowed set has two processors, the IOP on its
 	/// own thread only where the hot threads outnumber those fast processors and a slower class of two or more is
@@ -186,7 +229,8 @@ namespace Placement
 	Plan StandingLayout(const HostView& host, const Limits& limits);
 
 	/// Every rule a plan must keep, independent of demand: masks inside the allowed set and made of whole
-	/// classes, the limits kept, no thread on the EE thread's single processor, waits of absent threads at Spin.
+	/// classes, the limits kept, no thread on the EE thread's single processor, waits of absent threads at Spin, and a
+	/// prime only where the rule gives one, owned by a contender the plan has.
 	bool IsValid(const Plan& plan, const HostView& host, const Limits& limits);
 
 	/// The valid plans, best first.
@@ -198,6 +242,9 @@ namespace Placement
 	/// sleeping waits appear. Processor time is saved only through masks and waits, never by a structural change.
 	/// Ties go to the plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then
 	/// fewer threads whose mask spans classes, then fewer mask changes, then fewer wait changes.
+	///
+	/// Every plan carries the prime the rule gives it (FitPrime), owned by `current`'s owner where it has one: which
+	/// thread owns the prime is the placement controller's arbiter's to change, from the work it measures.
 	///
 	/// `current` is the plan in effect, which the demand was measured under; absent, the standing layout.
 	/// A choice forced On that no valid plan can hold (an IOP thread when the allowed set is one processor) is

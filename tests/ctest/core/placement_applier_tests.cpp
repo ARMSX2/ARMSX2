@@ -108,7 +108,8 @@ TEST(PlacementApplier, OnTheDuoEveryMaskTheApplierAsksForIsInsideTheForegroundCp
 {
 	// Measured on the Duo: the foreground cpuset is cpu3-7, and the placement this replaced asked for cpu0-2 for the
 	// IOP thread, which the kernel refused without a word. The plan is made from the cpuset, so under every structure
-	// the settings and game database can give, every mask the applier sets is inside it, and none is one processor.
+	// the settings and game database can give, every mask the applier sets is inside it, and none is one processor
+	// but the prime (cpu7), which only its owner may use.
 	const HostView host = MakeHostView(kDuoForeground, kDuoCapacity, 8);
 	for (const Choice iop : {Choice::On, Choice::Off})
 	{
@@ -123,11 +124,16 @@ TEST(PlacementApplier, OnTheDuoEveryMaskTheApplierAsksForIsInsideTheForegroundCp
 				EXPECT_EQ(plan.iop_thread, iop == Choice::On);
 				EXPECT_EQ(plan.gs_split, split == Choice::On);
 				EXPECT_EQ(plan.vu1_thread, vu1 == Choice::On);
-				for (const u64 mask : ThreadMasks(plan))
+				const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+				for (size_t t = 0; t < kThreadCount; t++)
 				{
+					const u64 mask = masks[t];
 					EXPECT_NE(mask, 0u);
 					EXPECT_EQ(mask & ~kDuoForeground, 0u);
-					EXPECT_GE(std::popcount(mask), 2);
+					if (plan.prime && mask == plan.prime)
+						EXPECT_TRUE(static_cast<Thread>(t) == plan.prime_owner || !plan.Has(static_cast<Thread>(t)));
+					else
+						EXPECT_GE(std::popcount(mask), 2);
 				}
 				EXPECT_NE(plan.helper_mask, 0u);
 				EXPECT_EQ(plan.helper_mask & ~kDuoForeground, 0u);
