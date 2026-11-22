@@ -3029,6 +3029,9 @@
     <ClCompile Include="Placement\PlacementScore.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\WaitPolicy.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
     <ClInclude Include="GS\GSBackQueue.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
@@ -3231,6 +3234,9 @@
       <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="Placement\PlacementScore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\WaitPolicy.h">
       <Filter>Misc</Filter>
     </ClInclude>
   </ItemGroup>

@@ -744,6 +744,7 @@
     <ClCompile Include="Placement\Placement.cpp" />
     <ClCompile Include="Placement\PlacementApplier.cpp" />
     <ClCompile Include="Placement\PlacementScore.cpp" />
+    <ClCompile Include="Placement\WaitPolicy.cpp" />
     <ClCompile Include="DebugTools\DisR3000A.cpp" />
     <ClCompile Include="DebugTools\DisR5900asm.cpp" />
     <ClCompile Include="DebugTools\DisVU0Micro.cpp" />
@@ -1320,6 +1321,7 @@
     <ClInclude Include="Placement\Placement.h" />
     <ClInclude Include="Placement\PlacementApplier.h" />
     <ClInclude Include="Placement\PlacementScore.h" />
+    <ClInclude Include="Placement\WaitPolicy.h" />
     <ClInclude Include="x86\iCore.h" />
   </ItemGroup>
   <ItemGroup>

@@ -130,6 +130,7 @@ set(pcsx2Sources
 	Placement/Placement.cpp
 	Placement/PlacementApplier.cpp
 	Placement/PlacementScore.cpp
+	Placement/WaitPolicy.cpp
 	PrecompiledHeader.cpp
 	R3000A.cpp
 	R3000AInterpreter.cpp
@@ -247,6 +248,7 @@ set(pcsx2Headers
 	Placement/Placement.h
 	Placement/PlacementApplier.h
 	Placement/PlacementScore.h
+	Placement/WaitPolicy.h
 	PrecompiledHeader.h
 	R3000A.h
 	R5900.h
