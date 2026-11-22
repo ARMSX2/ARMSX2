@@ -3020,6 +3020,12 @@
     <ClCompile Include="PerGameOverrides.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\Placement.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementScore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
     <ClInclude Include="GS\GSBackQueue.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
@@ -3213,6 +3219,12 @@
       <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="PerGameOverrides.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\Placement.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementScore.h">
       <Filter>Misc</Filter>
     </ClInclude>
   </ItemGroup>
