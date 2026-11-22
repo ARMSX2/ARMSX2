@@ -316,13 +316,13 @@ namespace Placement
 	}
 
 	std::optional<u64> OnWindow(const std::optional<u64>& file_bound, const std::array<std::optional<u64>, kThreadCount>& observed,
-		bool full)
+		bool full, bool probe)
 	{
 		std::unique_lock lock(s_mutex);
 		if (!s_active || !s_plan)
 			return file_bound;
-		// Only a full window reads the bound; where the file gives nothing, the probe stands in for it.
-		const std::optional<u64> bound = full ? ReadBoundLocked(file_bound, s_capacity) : std::nullopt;
+		// Only a full window reads the bound; where the file gives nothing, the probe stands in for it when asked.
+		const std::optional<u64> bound = (full && (file_bound || probe)) ? ReadBoundLocked(file_bound, s_capacity) : std::nullopt;
 		const bool scan_helpers = full;
 
 		// A forced thread is the debug socket's; it is not compared with the plan.

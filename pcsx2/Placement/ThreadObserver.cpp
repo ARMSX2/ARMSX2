@@ -281,14 +281,16 @@ namespace ThreadObserver
 		//   every window   the wake (futex), the sampler's own and the process's CPU clocks, per registered thread one
 		//                  pread of schedstat (or, where the kernel has none, one clock_gettime on the thread's CPU
 		//                  clock), and the EE thread's mask (sched_getaffinity) as the sign that the masks moved
-		//   every 2 s      every other thread's mask and the process's, the cpuset bound (two preads), and the scan
+		//   every 4 s      every other thread's mask and the process's, the cpuset bound (two preads), and the scan
 		//                  for new helper threads (lseek and getdents64 of /proc/self/task, a sched_setaffinity each)
 		// A window whose EE mask moved (Android resets every mask when it moves the app between cpusets), or after this
-		// process set a mask, does the 2 s part at once. Nothing is opened, allocated or formatted while the trace is
-		// off. A thread whose mask spans classes costs one more pread a window, of its stat file. Replayed on an A53 at
-		// 1.6 GHz with three to five hot threads, all of it comes to 0.3 to 0.4 ms of processor time a second; the
-		// build that woke every 20 ms and reopened its files each window replays at 6.9 there.
-		constexpr u32 kFullWindowEvery = 4;
+		// process set a mask, does the 4 s part at once. Where the cpuset file cannot be read (the RG 477V and RG 55G1
+		// deny it), the bound comes from the affinity probe, and only in such a window: a move between cpusets moves
+		// the masks, so a periodic window has nothing for the probe to find, and the file is not searched again (each
+		// denied open was logged, and the full windows cost 1.2 to 1.7 ms on the RG 55G1's A55s against 0.16 to 0.22
+		// for the others). Nothing is opened, allocated or formatted while the trace is off. A thread whose mask spans
+		// classes costs one more pread a window, of its stat file.
+		constexpr u32 kFullWindowEvery = 8;
 
 		struct SamplerState
 		{
@@ -439,25 +441,25 @@ namespace ThreadObserver
 				st.iop_cycle = iop;
 			}
 
-			// The full window: every mask, the bound and the helpers. Also at once when the EE's mask moved.
-			bool full = (st.windows++ % kFullWindowEvery) == 0;
-			if (!full)
+			// The full window: every mask, the bound and the helpers. Also at once when the EE's mask moved, and only then
+			// with the bound's probe.
+			const bool periodic = (st.windows++ % kFullWindowEvery) == 0;
+			bool moved = false;
+			const size_t ee = static_cast<size_t>(Role::EE);
+			if (snap[ee].tid != 0)
 			{
-				const size_t ee = static_cast<size_t>(Role::EE);
-				if (snap[ee].tid != 0)
-				{
-					const u64 mask = Placement::GetAffinity(snap[ee].tid);
-					full = st.allowed_tid[ee] != snap[ee].tid || !st.allowed[ee] || *st.allowed[ee] != mask;
-					st.allowed[ee] = mask ? std::optional<u64>(mask) : std::nullopt;
-					st.allowed_tid[ee] = snap[ee].tid;
-					allowed_now[ee] = st.allowed[ee];
-				}
+				const u64 mask = Placement::GetAffinity(snap[ee].tid);
+				moved = st.allowed_tid[ee] != snap[ee].tid || !st.allowed[ee] || *st.allowed[ee] != mask;
+				st.allowed[ee] = mask ? std::optional<u64>(mask) : std::nullopt;
+				st.allowed_tid[ee] = snap[ee].tid;
+				allowed_now[ee] = st.allowed[ee];
 			}
 			if (const u32 gen = s_mask_generation.load(std::memory_order_relaxed); gen != st.mask_generation)
 			{
 				st.mask_generation = gen;
-				full = true;
+				moved = true;
 			}
+			const bool full = periodic || moved;
 
 			for (size_t i = 0; i < kRoles; i++)
 			{
@@ -474,7 +476,7 @@ namespace ThreadObserver
 					continue;
 				}
 
-				if (full || st.allowed_tid[i] != s.tid)
+				if ((full && i != ee) || st.allowed_tid[i] != s.tid)
 				{
 					const u64 affinity = Placement::GetAffinity(s.tid);
 					st.allowed[i] = affinity ? std::optional<u64>(affinity) : std::nullopt;
@@ -564,9 +566,9 @@ namespace ThreadObserver
 			}
 			// The placement plans again if the bound moved, and puts the plan back on a thread something moved. Masks
 			// and a bound not read this window are not compared. Where the file gave nothing it probes for the bound.
-			const std::optional<u64> used = Placement::OnWindow(bound, allowed_now, full);
-			if (full)
-				d.cpuset = used;
+			const std::optional<u64> used = Placement::OnWindow(bound, allowed_now, full, moved);
+			if (used)
+				d.cpuset = used; // a window that read no bound keeps the last
 			d.helpers = Placement::HelperMask();
 			d.helpers_forced = s_helpers_mask.load(std::memory_order_relaxed) != 0;
 

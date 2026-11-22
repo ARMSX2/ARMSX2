@@ -81,11 +81,12 @@ namespace Placement
 	void Replan();
 
 	/// Once a window, from the observation sampler: the cpuset file's bound and each thread's mask as the kernel reports
-	/// them, empty where not read this window. On a `full` window the bound is read (the file's, or the probe's where the
-	/// file gave nothing) and the helpers' mask is put on threads that are new since the last scan. Re-plans or
-	/// re-applies per CheckPlan. Returns the bound it used, empty when none was read.
+	/// them, empty where not read this window. On a `full` window the bound is read and the helpers' mask is put on
+	/// threads that are new since the last scan. Where the file gave nothing the bound is the probe's, taken only with
+	/// `probe`: a move between cpusets moves the threads' masks too, so the sampler asks for it when a mask moved.
+	/// Re-plans or re-applies per CheckPlan. Returns the bound it used, empty when none was read.
 	std::optional<u64> OnWindow(const std::optional<u64>& file_bound, const std::array<std::optional<u64>, kThreadCount>& observed,
-		bool full = true);
+		bool full = true, bool probe = true);
 
 	/// The bound the plan would be made for now: the cpuset file's, or the probe's on the calling thread where the file
 	/// gives nothing (HostView.h, ChooseBound), with `capacity` the processors' capacities.

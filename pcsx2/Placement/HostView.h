@@ -173,6 +173,9 @@ namespace Placement
 		std::string m_file;
 		int m_cgroup_fd = -1;
 		int m_fd = -1;
+		/// The files were searched for m_cgroup_text. Where none could be read, they are not searched again until the
+		/// cgroup changes: on Android each failed open is a logged SELinux denial.
+		bool m_searched = false;
 	};
 
 	/// The thread ids of this process, for a reader that asks every window: /proc/self/task stays open and is read

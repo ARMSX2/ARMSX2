@@ -7,7 +7,11 @@
 
 #include "Placement/HostView.h"
 
+#include "fmt/format.h"
+
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -238,6 +242,36 @@ TEST(PlacementHostView, TheKeptOpenCpusetReaderAgreesWithTheOneShotRead)
 		EXPECT_EQ(reader.Read(), once.cpus);
 		EXPECT_EQ(reader.File(), once.file);
 	}
+}
+
+TEST(PlacementHostView, ACpusetFileThatCannotBeReadIsNotSearchedForAgain)
+{
+	// On the RG 477V and RG 55G1 the app may not read its cpuset file: every search tried four to eight paths, each a
+	// logged SELinux denial, twice every full window. Once nothing readable is found for the process's cgroup, the
+	// reader does not search again until the cgroup changes; the file appearing later is not seen.
+	namespace fs = std::filesystem;
+	const fs::path root = fs::temp_directory_path() / fmt::format("placement-cpuset-{}", Placement::CurrentThreadId());
+	fs::remove_all(root);
+	fs::create_directories(root);
+	Placement::CgroupMounts mounts;
+	mounts.v2 = root.string();
+	Placement::CpusetReader reader;
+	reader.SetMounts(mounts);
+	EXPECT_FALSE(reader.Read().has_value());
+
+	// The file appears where the search would have found it: the root of the hierarchy.
+	{
+		std::FILE* f = std::fopen((root / "cpuset.cpus.effective").c_str(), "w");
+		ASSERT_NE(f, nullptr);
+		std::fputs("0-3\n", f);
+		std::fclose(f);
+	}
+	EXPECT_FALSE(reader.Read().has_value()) << "searched again for the same cgroup";
+
+	// A new search (new mounts) finds it.
+	reader.SetMounts(mounts);
+	EXPECT_EQ(reader.Read(), std::optional<u64>(0xF));
+	fs::remove_all(root);
 }
 
 TEST(PlacementHostView, ReadsThisThread)

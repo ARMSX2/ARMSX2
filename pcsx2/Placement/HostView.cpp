@@ -454,6 +454,7 @@ namespace Placement
 	{
 		m_mounts = mounts;
 		m_cgroup_text.clear();
+		m_searched = false;
 	}
 
 	void CpusetReader::Locate()
@@ -486,11 +487,14 @@ namespace Placement
 		if (n <= 0)
 			return std::nullopt;
 		const std::string_view text(buf, static_cast<size_t>(n));
-		if (m_fd < 0 || text != m_cgroup_text)
+		if (!m_searched || text != m_cgroup_text)
 		{
 			m_cgroup_text.assign(text);
 			Locate();
+			m_searched = true;
 		}
+		if (m_fd < 0)
+			return std::nullopt; // nothing readable for this cgroup
 		if (const std::optional<u64> cpus = ReadFile())
 			return cpus;
 		// The cgroup is the same but its file gives nothing now (the directory went away): look again once.
