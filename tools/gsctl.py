@@ -30,6 +30,12 @@ Examples:
     gsctl.py pad script walk.pad --at-load && gsctl.py loadstate 1
     gsctl.py pad record /sdcard/Android/data/<app>/files/walk.pad --at-load
     gsctl.py pad status
+    gsctl.py threads window             # the latest 0.5 s record of the emulation threads
+    gsctl.py threads window --watch 0.5 # one record per line
+    gsctl.py threads trace on           # also write each record to the emulator log
+    gsctl.py threads mask ee 0x80       # force a thread's mask: ee, gs, gsback, vu1, iop
+    gsctl.py threads helpers 0x0f       # every other thread of the process onto one mask
+    gsctl.py threads clear              # drop forced masks (or: clear ee, clear helpers)
     gsctl.py --tcp 28011 stats          # Android, after: adb forward tcp:28011 tcp:28011
 
 Pad scripts: lines of "<frame> <pad> <buttons> [<lx> <ly> <rx> <ry>]", "<frame> <pad>
@@ -63,6 +69,7 @@ MSG_PAD_SET = 0x19
 MSG_PAD_SCRIPT = 0x1A
 MSG_PAD_RECORD = 0x1B
 MSG_PAD_STATUS = 0x1C
+MSG_PLACEMENT = 0x1D
 
 PAD_STOP, PAD_START, PAD_START_AT_LOAD = 0, 1, 2
 
@@ -223,6 +230,10 @@ class Pine:
     def pad_status(self):
         return self._json(MSG_PAD_STATUS)
 
+    def threads(self, command):
+        """'trace on|off', 'window', 'mask <thread> <hex>', 'helpers <hex>', 'clear [<thread>|helpers]'."""
+        return self._json(MSG_PLACEMENT, lp_string(command))
+
 
 def split_section_key(arg):
     """'EmuCore/GS/Key' or a separate section and key. Sections contain slashes."""
@@ -318,6 +329,21 @@ def main():
     q = pad.add_parser("wait", help="wait until the script has ended")
     q.add_argument("--poll", type=float, default=0.25, metavar="SECONDS")
 
+    p = sub.add_parser("threads", help="watch the emulation threads; force their masks")
+    th = p.add_subparsers(dest="threads_cmd", required=True)
+    q = th.add_parser("window", help="the latest window record")
+    q.add_argument("--watch", type=float, metavar="SECONDS",
+                   help="poll forever at this interval, one record per line, each window once")
+    q = th.add_parser("trace", help="write each window record to the emulator log, or stop")
+    q.add_argument("state", choices=["on", "off"])
+    q = th.add_parser("mask", help="force a thread's mask until cleared")
+    q.add_argument("thread", choices=["ee", "gs", "gsback", "vu1", "iop"])
+    q.add_argument("mask", help="hex processor mask, e.g. 0x80")
+    q = th.add_parser("helpers", help="force every thread other than the five onto one mask")
+    q.add_argument("mask", help="hex processor mask")
+    q = th.add_parser("clear", help="drop forced masks: all of them, one thread's, or the helpers'")
+    q.add_argument("what", nargs="?", choices=["ee", "gs", "gsback", "vu1", "iop", "helpers"])
+
     args = ap.parse_args()
     if args.tcp:
         args.slot = args.tcp
@@ -374,6 +400,27 @@ def main():
                 pine.load_state(args.state_slot)
             elif args.cmd == "savestate":
                 pine.save_state(args.state_slot)
+            elif args.cmd == "threads":
+                if args.threads_cmd == "window" and args.watch:
+                    last = None
+                    while True:
+                        result = pine.threads("window")
+                        seq = result.get("window", {}).get("seq")
+                        if seq != last:
+                            print(json.dumps(result), flush=True)
+                            last = seq
+                        time.sleep(args.watch)
+                words = {
+                    "window": lambda: "window",
+                    "trace": lambda: "trace " + args.state,
+                    "mask": lambda: "mask %s %s" % (args.thread, args.mask),
+                    "helpers": lambda: "helpers " + args.mask,
+                    "clear": lambda: "clear" + (" " + args.what if args.what else ""),
+                }[args.threads_cmd]()
+                result = pine.threads(words)
+                print(json.dumps(result, indent=2))
+                if result.get("ok") is False:
+                    return 1
             elif args.cmd == "pad":
                 result = run_pad(pine, args)
                 if result is not None:
