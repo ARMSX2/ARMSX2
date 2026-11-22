@@ -182,7 +182,9 @@ namespace ThreadObserver
 				Placement::SetAffinity(tid, AppMask(role));
 		}
 
-		// Puts forced masks back on threads something else moved. Returns a bit per role put back.
+		// Puts forced masks back on threads something else moved. Returns a bit per role put back. A mask that reads as
+		// part of the forced one is not moved: the kernel leaves out the processors core_ctl has paused, and setting it
+		// again would change nothing (PlacementApplier.h, CheckPlan).
 		u32 ReassertForced(const std::array<u32, kRoles>& tids)
 		{
 			u32 put_back = 0;
@@ -191,7 +193,8 @@ namespace ThreadObserver
 				const u64 forced = s_forced[i].load(std::memory_order_relaxed);
 				if (forced == 0 || tids[i] == 0)
 					continue;
-				if (Placement::GetAffinity(tids[i]) != forced && Placement::SetAffinity(tids[i], forced))
+				const u64 now = Placement::GetAffinity(tids[i]);
+				if ((now == 0 || (now & ~forced) != 0) && Placement::SetAffinity(tids[i], forced))
 					put_back |= 1u << i;
 			}
 			return put_back;
@@ -280,7 +283,9 @@ namespace ThreadObserver
 		// run every kFullWindowEvery windows (2 s):
 		//   every window   the wake (futex), the sampler's own and the process's CPU clocks, per registered thread one
 		//                  pread of schedstat (or, where the kernel has none, one clock_gettime on the thread's CPU
-		//                  clock), and the EE thread's mask (sched_getaffinity) as the sign that the masks moved
+		//                  clock), and the EE thread's mask (sched_getaffinity) as the sign that the masks moved: a class
+		//                  gained or lost (MaskMoved), not a processor core_ctl paused, which an unconfined EE thread's
+		//                  mask shows in most windows
 		//   every 4 s      every other thread's mask and the process's, the cpuset bound (two preads), and the scan
 		//                  for new helper threads (lseek and getdents64 of /proc/self/task, a sched_setaffinity each)
 		// A window whose EE mask moved (Android resets every mask when it moves the app between cpusets), or after this
@@ -449,7 +454,7 @@ namespace ThreadObserver
 			if (snap[ee].tid != 0)
 			{
 				const u64 mask = Placement::GetAffinity(snap[ee].tid);
-				moved = st.allowed_tid[ee] != snap[ee].tid || !st.allowed[ee] || *st.allowed[ee] != mask;
+				moved = st.allowed_tid[ee] != snap[ee].tid || !st.allowed[ee] || Placement::MaskMoved(*st.allowed[ee], mask, st.classes);
 				st.allowed[ee] = mask ? std::optional<u64>(mask) : std::nullopt;
 				st.allowed_tid[ee] = snap[ee].tid;
 				allowed_now[ee] = st.allowed[ee];

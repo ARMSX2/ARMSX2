@@ -96,6 +96,13 @@ namespace Placement
 	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe,
 		const std::optional<u64>& previous, const std::vector<u32>& capacity);
 
+	/// Whether a thread's mask, read `before` and `after` as the kernel reports it, moved in a way the placement has to
+	/// answer: a whole class gained or lost (Android's moves between cpusets, and its reset of every mask to the whole
+	/// cpuset). The kernel reports a mask without the processors core_ctl has paused, so an unconfined thread's mask reads
+	/// differently from one window to the next (the RG 55G1: 0xff, 0xcf, 0xdf, 0xef); a processor dropped or regained
+	/// inside a class the mask still holds is not a move. `classes` are the processor classes of the whole system.
+	bool MaskMoved(u64 before, u64 after, const std::vector<ProcessorClass>& classes);
+
 	std::optional<SchedStat> ParseSchedStat(std::string_view text);
 
 	/// The comm field (2) is in parentheses and may hold spaces and parentheses itself, so the

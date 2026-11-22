@@ -373,3 +373,25 @@ TEST(PlacementHostView, TheProbeReadsTheCpusetAndPutsTheThreadsMaskBack)
 		EXPECT_EQ(*probe & ~*file.cpus, 0u) << "and the kernel grants no more than the cpuset";
 }
 #endif
+
+TEST(PlacementHostView, AProcessorCoreCtlPausesInsideAClassIsNotAMovedMask)
+{
+	// The RG 55G1 with EE, GS and VU1 on the whole set: the kernel reported their mask as 0xff, 0xcf, 0xdf and 0xef from
+	// one window to the next as core_ctl paused and let go A55s, and every one of those windows was read in full and
+	// probed the bound (sampler 2.2 to 3.6 ms/s against 0.4 to 0.5 with the threads on the A78s).
+	const std::vector<Placement::ProcessorClass> classes =
+		Placement::DeriveClasses(Placement::MakeHostView(std::nullopt, {439, 439, 439, 439, 439, 439, 1024, 1024}, 8));
+	EXPECT_FALSE(Placement::MaskMoved(0xFF, 0xCF, classes));
+	EXPECT_FALSE(Placement::MaskMoved(0xCF, 0xDF, classes));
+	EXPECT_FALSE(Placement::MaskMoved(0xEF, 0xFF, classes));
+	EXPECT_FALSE(Placement::MaskMoved(0xC0, 0x80, classes)); // an A78 paused under a mask of the A78s
+	EXPECT_FALSE(Placement::MaskMoved(0x3F, 0x0F, classes));
+	// Android's moves between cpusets take or give whole classes, and its reset puts a thread on the whole cpuset.
+	EXPECT_TRUE(Placement::MaskMoved(0xC0, 0xFF, classes));
+	EXPECT_TRUE(Placement::MaskMoved(0xC0, 0xCF, classes));
+	EXPECT_TRUE(Placement::MaskMoved(0xFF, 0x0F, classes));
+	EXPECT_TRUE(Placement::MaskMoved(0x0F, 0xCF, classes));
+	EXPECT_TRUE(Placement::MaskMoved(0xFF, 0, classes));
+	EXPECT_TRUE(Placement::MaskMoved(0, 0xFF, classes));
+	EXPECT_FALSE(Placement::MaskMoved(0xFF, 0xFF, classes));
+}

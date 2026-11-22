@@ -278,6 +278,18 @@ namespace Placement
 		return bound;
 	}
 
+	bool MaskMoved(u64 before, u64 after, const std::vector<ProcessorClass>& classes)
+	{
+		// Each mask widened to the whole classes it touches: core_ctl's pauses then read as no change.
+		const auto classes_of = [&classes](u64 mask) {
+			u64 out = mask;
+			for (const ProcessorClass& c : classes)
+				out |= (c.mask & mask) ? c.mask : 0;
+			return out;
+		};
+		return classes_of(before) != classes_of(after);
+	}
+
 	HostView MakeHostView(const std::optional<u64>& bound, const std::vector<u32>& capacity_of_cpu, u32 configured)
 	{
 		u64 cpus = 0;
