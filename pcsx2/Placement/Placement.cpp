@@ -4,6 +4,8 @@
 #include "Placement/Placement.h"
 #include "Placement/PlacementScore.h"
 
+#include <array>
+
 #include <algorithm>
 #include <bit>
 
@@ -271,6 +273,48 @@ namespace
 		return true;
 	}
 
+	/// Whether the four threads that carry a frame are where a processor can carry them (RankPlans): without demand, on
+	/// the fast classes only; with it, not confined to slower classes whose speed leaves their measured work longer than
+	/// the frame.
+	bool Carries(const Plan& plan, const std::vector<ProcessorClass>& classes, const std::optional<Demand>& demand,
+		const Plan& measured_on)
+	{
+		const u64 fast = MakeSets(classes).fast;
+		const u64 fastest = classes.front().mask;
+		std::array<double, kThreadCount> work{};
+		if (demand)
+		{
+			work = PlanWork(plan, *demand, measured_on);
+			// How a split never measured would divide the GS work is a guess: each half is held to the whole of it.
+			if (plan.gs_split && !measured_on.gs_split)
+			{
+				const double gs = (*demand)[Thread::GSFront].work + (*demand)[Thread::GSBack].work;
+				work[static_cast<size_t>(Thread::GSFront)] = work[static_cast<size_t>(Thread::GSBack)] = gs;
+			}
+		}
+		const double frame = demand ? (demand->frame_seconds > 0 ? demand->frame_seconds : demand->budget_seconds) : 0.0;
+		for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+		{
+			const u64 mask = plan.Mask(t);
+			if (!mask)
+				continue;
+			if (!demand)
+			{
+				if (mask & ~fast)
+					return false;
+				continue;
+			}
+			if (mask & fastest)
+				continue;
+			double speed = 0;
+			for (const ProcessorClass& c : classes)
+				speed = (c.mask & mask) ? std::max(speed, c.speed) : speed;
+			if (speed <= 0 || (frame > 0 && work[static_cast<size_t>(t)] / speed > frame))
+				return false;
+		}
+		return true;
+	}
+
 	/// A prime the plan has must be the one the rule gives, owned by a contender whose mask holds it.
 	bool PrimeIsValid(const Plan& plan, const PrimeSplit& split)
 	{
@@ -490,7 +534,7 @@ std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, con
 	std::vector<Entry> entries;
 	for (const Plan& plan : Enumerate(classes, with_sleep))
 	{
-		if (!IsValidFor(plan, classes, limits))
+		if (!IsValidFor(plan, classes, limits) || !Carries(plan, classes, demand, measured_on))
 			continue;
 		Entry e;
 		e.candidate.plan = FitPrime(plan, split, owner);

@@ -567,14 +567,14 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 	// fast class, wherever there are four fast processors; on two, VU1 goes back to the EE thread so two threads have
 	// two processors. Light: the structure of the plan in effect (the standing layout) stays and every wait sleeps.
 	//
-	// The RG 55G1 rows are the model's own proposals and have not been measured: under the EE-limited shape it gives
-	// the two A78s to the EE and VU1 threads and splits the GS over the A55s, and under the GS-limited shape it puts VU1
-	// back on the EE thread and gives the GS thread the other A78.
+	// The RG 55G1 rows are the model's own proposals: under the EE-limited shape it keeps the GS on the A78s with the EE
+	// and VU1 threads (it used to split the GS over the A55s, which no longer fits one A55: a hand-set plan like it lost
+	// 22 to 69%), and under the GS-limited shape it puts VU1 back on the EE thread and gives the GS thread the other A78.
 	const Shaped expected[] = {
 		{"SD865", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"MQ65", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"RG477V", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1", {true, true, true}, {true, false, false}, {true, false, true}},
+		{"RG55G1", {true, false, true}, {true, false, false}, {true, false, true}},
 		{"Duo", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"Nova", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"M2Max", {false, false, true}, {false, true, true}, {false, false, true}},
@@ -913,4 +913,79 @@ TEST(PlacementIopWait, AtFullSpeedTheIopThreadsWatchMaySleepAndBelowItNever)
 	// Without an IOP thread the group stays at Spin in every plan.
 	for (const Candidate& c : RankPlans(view, Light(), {Choice::Off, Choice::Off, Choice::On}, std::nullopt))
 		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
+}
+
+// --- where one processor cannot carry a thread ---
+
+namespace
+{
+	// The RG 55G1 as the app reads it: cpu0-5 A55 at capacity 439, cpu6-7 A78 at 1024.
+	const Device kRg55g1App{"RG55G1 (app)", {{0, 6, 439}, {6, 2, 1024}}};
+
+	// A window at full speed whose threads did this much work with spin removed, ms a second, mostly on an A78.
+	Demand Measured(double ee, double gs, double vu1, Regime regime)
+	{
+		const double fps = 59.94;
+		Demand d;
+		d[Thread::EE].work = ee / 1000.0 / fps;
+		d[Thread::GSFront].work = gs / 1000.0 / fps;
+		d[Thread::VU1].work = vu1 / 1000.0 / fps;
+		d[Thread::IOP].work = 0.002;
+		d.ee_wait_share_gs = 0.1;
+		d.frame_seconds = 1.0 / fps;
+		d.budget_seconds = kNtscFrame;
+		d.regime = regime;
+		return d;
+	}
+
+	bool OnlySlow(u64 mask, u64 fastest) { return mask != 0 && !(mask & fastest); }
+} // namespace
+
+TEST(PlacementCarry, TheRg55g1sGsThreadIsNeverPutOnItsLittleCores)
+{
+	// GS front work measured mostly on an A78: Burnout 3 569, Shadow of the Colossus 567, God of War II 796, Sly 3 976 ms
+	// a second. At the A55s' capacity ratio (439/1024) even the least of them is 1.3 s of work a second for one A55, so
+	// no plan that keeps the GS front or back thread on the A55s is a candidate, whatever the model would make of it.
+	// The hand-set plan that did (EE and VU1 on the A78s, GS and IOP on the A55s) lost 22 to 69% on all four.
+	const HostView view = View(kRg55g1App);
+	const u64 fastest = 0xC0;
+	for (const double gs : {569.0, 567.0, 796.0, 976.0})
+	{
+		for (const Regime regime : {Regime::BelowFullSpeed, Regime::FullSpeedWithHeadroom})
+		{
+			const std::vector<Candidate> list = RankPlans(view, Measured(700, gs, 500, regime), {}, std::nullopt);
+			ASSERT_FALSE(list.empty());
+			for (const Candidate& c : list)
+			{
+				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::GSFront), fastest)) << gs;
+				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::GSBack), fastest)) << gs;
+				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::VU1), fastest)) << gs << ": 500 ms of VU1 work is 1.17 s on an A55";
+				EXPECT_FALSE(OnlySlow(c.plan.Mask(Thread::EE), fastest));
+			}
+		}
+	}
+}
+
+TEST(PlacementCarry, AThreadLightEnoughForOneLittleCoreMayStillGoThere)
+{
+	// The rule is one processor's worth, not a ban: 150 ms of GS work a second is 0.35 s on an A55.
+	const HostView view = View(kRg55g1App);
+	bool offered = false;
+	for (const Candidate& c : RankPlans(view, Measured(700, 150, 120, Regime::BelowFullSpeed), {}, std::nullopt))
+		offered |= OnlySlow(c.plan.Mask(Thread::GSFront), 0xC0);
+	EXPECT_TRUE(offered);
+}
+
+TEST(PlacementCarry, WithoutDemandTheFourThreadsOfAFrameGoOnTheFastClassesOnly)
+{
+	for (const Device* device : {&kRg55g1App, &kSd865, &kMq65, &kRg477v, &kDuo})
+	{
+		const HostView view = View(*device);
+		const u64 fast = RankPlans(view, std::nullopt, {}, std::nullopt).front().plan.Mask(Thread::EE);
+		for (const Candidate& c : RankPlans(view, std::nullopt, {}, std::nullopt))
+		{
+			for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+				EXPECT_EQ(c.plan.Mask(t) & ~fast, 0u) << device->name;
+		}
+	}
 }

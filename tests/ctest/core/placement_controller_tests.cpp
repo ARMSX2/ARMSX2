@@ -38,20 +38,14 @@ namespace
 		return {c(iop), c(split), c(vu1)};
 	}
 
-	// The standing layout with the GS front thread put on the little cores: a plan the model clearly says is slower.
+	// The standing layout with the GS front thread put on the little cores: a plan the model clearly says is slower, and
+	// one the planner no longer offers (a GS thread that one little core cannot carry); a game can still be found on it.
 	Plan GsOnLittleCores(const HostView& host, const Limits& limits)
 	{
-		const Plan standing = StandingLayout(host, limits);
-		for (const Candidate& c : RankPlans(host, std::nullopt, limits, std::nullopt))
-		{
-			Plan want = standing;
-			want.masks[Idx(Thread::GSFront)] = 0x0F;
-			if (c.plan.masks == want.masks && c.plan.iop_thread == want.iop_thread && c.plan.gs_split == want.gs_split &&
-				c.plan.vu1_thread == want.vu1_thread && c.plan.waits == want.waits)
-				return c.plan;
-		}
-		ADD_FAILURE() << "no such plan";
-		return standing;
+		Plan want = StandingLayout(host, limits);
+		want.masks[Idx(Thread::GSFront)] = 0x0F;
+		want.helper_mask = 0xFF; // both classes have a processor no hot thread holds
+		return want;
 	}
 
 	// A slow game whose GS thread needs 10 ms of the fastest core per frame and whose EE needs 8.

@@ -179,6 +179,11 @@ namespace
 	}
 } // namespace
 
+std::array<double, Placement::kThreadCount> Placement::PlanWork(const Plan& plan, const Demand& demand, const Plan& measured_on)
+{
+	return FoldWork(plan, demand, measured_on);
+}
+
 Placement::Score Placement::ScorePlan(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand,
 	const Plan& measured_on)
 {

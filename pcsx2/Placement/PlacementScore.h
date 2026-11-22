@@ -30,6 +30,9 @@
 
 namespace Placement
 {
+	/// Step 1 alone: each thread's work per frame under `plan`, in seconds on the fastest class.
+	std::array<double, kThreadCount> PlanWork(const Plan& plan, const Demand& demand, const Plan& measured_on);
+
 	/// `classes` are DeriveClasses of the allowed set; `measured_on` is the plan the demand was measured under.
 	Score ScorePlan(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand, const Plan& measured_on);
 } // namespace Placement

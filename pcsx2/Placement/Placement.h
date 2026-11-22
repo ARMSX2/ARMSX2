@@ -244,6 +244,13 @@ namespace Placement
 	/// Ties go to the plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then
 	/// fewer threads whose mask spans classes, then fewer mask changes, then fewer wait changes.
 	///
+	/// The EE, GS front, GS back and VU1 threads are each kept where one processor can carry them. With demand, a plan
+	/// that confines one of them to slower classes than the fastest, where its work at that class's speed is more than
+	/// one processor gives in the frame the game makes now, is not a candidate: the RG 55G1's A55s (capacity 439
+	/// against 1024) cannot carry its GS front thread's 567 to 976 ms of A78 work a second, and the hand-set plan that
+	/// put it there lost 22 to 69%; VU1 on little cores lost 17 to 75% on every device. Without demand those four go on
+	/// the fast classes only.
+	///
 	/// Every plan carries the prime the rule gives it (FitPrime), owned by `current`'s owner where it has one: which
 	/// thread owns the prime is the placement controller's arbiter's to change, from the work it measures.
 	///
