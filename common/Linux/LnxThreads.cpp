@@ -178,11 +178,9 @@ bool Threading::ThreadHandle::SetAffinity(u64 processor_mask) const
 	}
 	else
 	{
-		long num_processors = sysconf(_SC_NPROCESSORS_CONF);
-		for (long i = 0; i < num_processors; i++)
-		{
+		// Every processor the kernel can number: it keeps the ones the process's cpuset grants, so this is the cpuset.
+		for (u32 i = 0; i < CPU_SETSIZE; i++)
 			CPU_SET(i, &set);
-		}
 	}
 
 	return sched_setaffinity((pid_t)m_native_id, sizeof(set), &set) >= 0;
