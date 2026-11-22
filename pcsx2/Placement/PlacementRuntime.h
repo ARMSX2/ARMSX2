@@ -7,7 +7,7 @@
 //   ResolveStructure  at every settings load, after the game database: decides the IOP thread, the GS split and the
 //                     VU1 thread in the configuration the VM runs with (never in a settings file), from the stored
 //                     plan or the controller's choice, inside what is allowed. With nothing stored and nothing tried
-//                     a thread under Auto starts as the host's default.
+//                     the VU1 thread under Auto starts as the host's default; the IOP thread and the split start off.
 //   OnVSync           once a window: builds the demand and the window, runs the controller, carries out its action.
 //                     A mask change is applied at once; a structural one through a settings apply, which takes the
 //                     same road a settings change by the player takes (recompiler reset, IOP thread start or stop,
@@ -64,7 +64,7 @@ namespace Placement
 		std::optional<ThreadSetting> global;
 		/// A database entry that forces the thread on or off.
 		std::optional<bool> database;
-		/// What the thread starts as under Auto with nothing stored: the host's default.
+		/// What the thread starts as under Auto with nothing stored: the host's default. Only the VU1 thread has one.
 		bool host_default = false;
 	};
 

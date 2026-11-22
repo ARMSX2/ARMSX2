@@ -353,9 +353,8 @@ namespace
 		Plan plan;
 		plan.vu1_thread = eff.vu1_thread == Choice::On || (eff.vu1_thread == Choice::Free && allowed >= 2);
 		plan.gs_split = eff.gs_split == Choice::On;
-		const int hot = 2 + plan.vu1_thread + plan.gs_split;
 		const bool slow_free = Count(sets.slow) >= 2;
-		plan.iop_thread = eff.iop_thread == Choice::On || (eff.iop_thread == Choice::Free && hot > Count(sets.fast) && slow_free);
+		plan.iop_thread = eff.iop_thread == Choice::On;
 
 		plan.masks[Idx(Thread::EE)] = sets.fast;
 		plan.masks[Idx(Thread::GSFront)] = sets.fast;

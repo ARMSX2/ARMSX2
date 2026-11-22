@@ -417,7 +417,7 @@ TEST(PlacementStanding, TheFirstCandidateWithoutDemandIsTheStandingLayout)
 		{"SD865", 0xF0, true, false, 0, 0x0F},
 		{"MQ65", 0xF0, true, false, 0, 0x0F},
 		{"RG477V", 0xF0, true, false, 0, 0x0F},
-		{"RG55G1", 0xC0, true, true, 0x3F, 0x3F},
+		{"RG55G1", 0xC0, true, false, 0, 0x3F},
 		{"Duo", 0xF8, true, false, 0, 0x07},
 		{"Nova", 0xF8, true, false, 0, 0x07},
 		{"M2Max", 0xFF0, true, false, 0, 0x0F},
@@ -474,25 +474,24 @@ TEST(PlacementStanding, WithEveryClassHoldingAHotThreadTheHelpersShareTheSlowerC
 	EXPECT_EQ(one.helper_mask, 0x0Fu);
 }
 
-TEST(PlacementStanding, OnAnUnconfinedDeviceTheStructureIsMastersDefault)
+TEST(PlacementStanding, TheIopThreadStartsOffOnEveryLayout)
 {
-	// Master: MTVU on with three cores or more, the IOP thread on where IopThread::DefaultOnForHost says (a performance
-	// tier of two or three), the GS split off unless the game database asks.
+	// With nothing stored the IOP thread is off on every layout, two fast cores included: on the RG 55G1 (two A78s, six
+	// A55s) it cost 34 to 37% more CPU per frame for +0.7% and 0.0% frame rate in five forced pairs each of God of War II
+	// and Shadow of the Colossus. A saturated EE below full speed is what turns it on (PlacementController). The VU1
+	// thread is on with three processors or more, the GS split off.
 	for (const Device* device : {&kSd865, &kMq65, &kRg477v, &kRg55g1, &kDuo, &kNova, &kM2Max, &kRk3562})
 	{
 		const std::vector<IopThread::CpuCapacity> cpus = TodaysTable(*device);
-		const u32 cores = static_cast<u32>(cpus.size());
-		const bool mtvu = cores >= 3;
-		const IopThread::HostCpuInfo host = IopThread::MakeHostInfo(true, cores, IopThread::PerformanceMask(cpus));
-		const bool iop = IopThread::DefaultOnForHost(host, mtvu);
-
 		const Plan standing = StandingLayout(View(*device), {});
-		EXPECT_EQ(standing.vu1_thread, mtvu) << device->name;
-		EXPECT_EQ(standing.iop_thread, iop) << device->name;
+		EXPECT_FALSE(standing.iop_thread) << device->name;
+		EXPECT_EQ(standing.vu1_thread, cpus.size() >= 3) << device->name;
 		EXPECT_FALSE(standing.gs_split) << device->name;
 		// The fast class is today's performance tier.
 		EXPECT_EQ(standing.Mask(Thread::EE), IopThread::PerformanceMask(cpus)) << device->name;
 	}
+	// The MQ65 with two of its A73s online, where the old two-or-three-fast-cores rule was measured.
+	EXPECT_FALSE(StandingLayout(View(kMq65, 0x3F), {}).iop_thread);
 }
 
 TEST(PlacementStanding, WithoutDemandTheRestFollowByHowLittleTheyChange)
@@ -603,11 +602,12 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 	// The RG 55G1 rows are the model's own proposals: under the EE-limited shape it keeps the GS on the A78s with the EE
 	// and VU1 threads (it used to split the GS over the A55s, which no longer fits one A55: a hand-set plan like it lost
 	// 22 to 69%), and under the GS-limited shape it puts VU1 back on the EE thread and gives the GS thread the other A78.
+	// The IOP thread stays off there, as it starts.
 	const Shaped expected[] = {
 		{"SD865", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"MQ65", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"RG477V", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1", {true, false, true}, {true, false, false}, {true, false, true}},
+		{"RG55G1", {false, false, true}, {false, false, false}, {false, false, true}},
 		{"Duo", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"Nova", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"M2Max", {false, false, true}, {false, true, true}, {false, false, true}},
@@ -662,11 +662,12 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 
 TEST(PlacementShapes, AtFullSpeedNoStructuralChangeIsMadeToSaveProcessorTime)
 {
-	// The RG 55G1 at full speed with headroom, with its standing IOP thread on the A55s. Folding the IOP back into the
-	// EE thread would save the processor time of a thread that never sleeps, and the frame would still be made, but
-	// that is a structural change made only for cost. The first plan keeps the IOP thread and saves through its waits.
+	// The RG 55G1 at full speed with headroom, with the IOP thread on the A55s (a switch kept below full speed). Folding the
+	// IOP back into the EE thread would save the processor time of a thread that never sleeps, and the frame would still
+	// be made, but that is a structural change made only for cost. The first plan keeps the IOP thread and saves through
+	// its waits.
 	const HostView view = View(kRg55g1);
-	const Plan standing = StandingLayout(view, {});
+	const Plan standing = StandingLayout(view, {Choice::On, Choice::Free, Choice::Free});
 	ASSERT_TRUE(standing.iop_thread);
 	const std::vector<Candidate> list = RankPlans(view, Light(), {}, standing);
 	const Plan& first = list.front().plan;
@@ -748,7 +749,7 @@ TEST(PlacementMeasured, AFourthHotThreadFloatingOnTheRg55g1sTwoFastCoresIsSlower
 	// RG 55G1, God of War II, every thread left to the kernel: with the IOP thread floating as well, 47.0 fps against
 	// 53.4 to 55.0 with it pinned to the A55s (-15%).
 	const HostView view = View(kRg55g1);
-	Plan floating = StandingLayout(view, {});
+	Plan floating = StandingLayout(view, {Choice::On, Choice::Free, Choice::Free});
 	for (u64& mask : floating.masks)
 		mask = mask ? u64{0xFF} : 0;
 	floating.helper_mask = 0xFF;

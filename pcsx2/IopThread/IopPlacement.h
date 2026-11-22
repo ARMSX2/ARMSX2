@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The performance tier as ResolveMode, DefaultOnForHost and the game database's GS split rule read
-// it: which processors count as fast when deciding whether the IOP thread and the split are on.
+// The performance tier as ResolveMode reads it: which processors count as fast when deciding whether the IOP thread
+// can run here.
 // Where the threads then run is the placement planner's (Placement/Placement.h), not this file's.
 
 #pragma once

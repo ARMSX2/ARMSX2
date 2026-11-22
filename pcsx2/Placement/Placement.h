@@ -222,16 +222,13 @@ namespace Placement
 	std::array<double, kThreadCount> PrimeWork(const Plan& plan, const Demand& demand, const PrimeSplit& split);
 
 	/// The plan for a game with no measurements yet: EE and GS on the fastest classes (the fewest of them that
-	/// hold two processors), the VU1 thread beside them wherever the allowed set has two processors, the IOP on its
-	/// own thread only where the hot threads outnumber those fast processors and a slower class of two or more is
-	/// free for it, the GS split only where forced, every wait spinning. Helpers go where the hot threads are not; where
-	/// every class holds one, on the slower classes (with the IOP thread), and on the whole set only where there is one
-	/// class.
+	/// hold two processors), the VU1 thread beside them wherever the allowed set has two processors, the IOP thread and
+	/// the GS split only where forced, every wait spinning. A forced IOP thread goes on the slower classes where they hold
+	/// two processors or more, else beside the others. Helpers go where the hot threads are not; where every class holds
+	/// one, on the slower classes (with the IOP thread), and on the whole set only where there is one class.
 	///
-	/// The IOP rule is today's measured default in other words. Where the EE thread has a fast processor to itself
-	/// the IOP's work runs at full speed on it, and an IOP thread on a slow core never beat that (SD865, lags up
-	/// to 196608 cycles). Where EE, GS and VU1 already share too few fast processors, moving the IOP's work to an
-	/// idle slow core gained 3 to 15% (MQ65 with two fast cores online).
+	/// The IOP thread starts off on every layout, two fast cores included: on the RG 55G1 it cost 34 to 37% more CPU per
+	/// frame for under 1% frame rate. The placement controller turns it on below full speed when the EE is saturated.
 	Plan StandingLayout(const HostView& host, const Limits& limits);
 
 	/// Every rule a plan must keep, independent of demand: masks inside the allowed set and made of whole

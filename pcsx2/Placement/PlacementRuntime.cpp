@@ -380,7 +380,6 @@ namespace Placement
 		player(iop, config.Speedhacks.IOPThreadChoice, "EmuCore/Speedhacks", "IOPThreadChoice");
 		iop.impossible = IopThread::ResolveMode(probe, cpu, vm) == IopThreadMode::Off;
 		iop.database = db.iop_thread;
-		iop.host_default = IopThread::DefaultOnForHost(cpu, d.vu1.start);
 		d.iop = DecideThread(iop);
 		// Lockstep is the IOP thread's correctness reference for tests and debugging. The placement never chooses
 		// there: only a player's On runs it.
