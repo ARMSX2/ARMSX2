@@ -43,9 +43,14 @@ namespace Placement
 		return Detail::s_wait_policy[static_cast<size_t>(group)].load(std::memory_order_relaxed) == Wait::Spin;
 	}
 
+	/// The plan's policy for a group (Placement::ApplyWaits). A forced policy wins over it until released.
 	void SetWaitPolicy(WaitGroup group, Wait wait);
+	/// The policy in effect: the forced one if there is one, else the plan's.
 	Wait GetWaitPolicy(WaitGroup group);
-	/// Every group back to Spin, at VM shutdown.
+	/// The debug socket's: holds a group at `wait` whatever the plan says; empty releases it to the plan's.
+	void ForceWaitPolicy(WaitGroup group, std::optional<Wait> wait);
+	std::optional<Wait> ForcedWaitPolicy(WaitGroup group);
+	/// Every group back to Spin, forced ones released, at VM shutdown.
 	void ResetWaitPolicy();
 
 	/// "eeongs", "gsforwork", "vu1forwork", "gsback", "limiter": the names the debug socket and the record use.

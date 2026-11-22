@@ -9,6 +9,18 @@ namespace Placement
 	{
 		constexpr std::array<const char*, kWaitGroupCount> kWaitGroupNames = {
 			"eeongs", "gsforwork", "vu1forwork", "gsback", "limiter"};
+
+		// What the plan asked for and what the debug socket forces (0 none, else 1 + Wait). The sites read only the
+		// effective value, Detail::s_wait_policy, which every setter below writes.
+		constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_planned{};
+		constinit std::array<std::atomic<u8>, kWaitGroupCount> s_forced{};
+
+		void Publish(size_t i)
+		{
+			const u8 forced = s_forced[i].load(std::memory_order_relaxed);
+			const Wait wait = forced ? static_cast<Wait>(forced - 1) : s_planned[i].load(std::memory_order_relaxed);
+			Detail::s_wait_policy[i].store(wait, std::memory_order_relaxed);
+		}
 	}
 
 	namespace Detail
@@ -19,7 +31,22 @@ namespace Placement
 
 	void SetWaitPolicy(WaitGroup group, Wait wait)
 	{
-		Detail::s_wait_policy[static_cast<size_t>(group)].store(wait, std::memory_order_relaxed);
+		const size_t i = static_cast<size_t>(group);
+		s_planned[i].store(wait, std::memory_order_relaxed);
+		Publish(i);
+	}
+
+	void ForceWaitPolicy(WaitGroup group, std::optional<Wait> wait)
+	{
+		const size_t i = static_cast<size_t>(group);
+		s_forced[i].store(wait ? static_cast<u8>(static_cast<u8>(*wait) + 1) : u8{0}, std::memory_order_relaxed);
+		Publish(i);
+	}
+
+	std::optional<Wait> ForcedWaitPolicy(WaitGroup group)
+	{
+		const u8 forced = s_forced[static_cast<size_t>(group)].load(std::memory_order_relaxed);
+		return forced ? std::optional<Wait>(static_cast<Wait>(forced - 1)) : std::nullopt;
 	}
 
 	Wait GetWaitPolicy(WaitGroup group)
@@ -29,8 +56,12 @@ namespace Placement
 
 	void ResetWaitPolicy()
 	{
-		for (std::atomic<Wait>& w : Detail::s_wait_policy)
-			w.store(Wait::Spin, std::memory_order_relaxed);
+		for (size_t i = 0; i < kWaitGroupCount; i++)
+		{
+			s_planned[i].store(Wait::Spin, std::memory_order_relaxed);
+			s_forced[i].store(0, std::memory_order_relaxed);
+			Publish(i);
+		}
 	}
 
 	const char* WaitGroupName(WaitGroup group)

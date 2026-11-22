@@ -588,17 +588,25 @@ namespace ThreadObserver
 				s_helpers_mask.store(0, std::memory_order_relaxed);
 				Placement::PlaceHelpers();
 			}
+			if (w.size() == 1 || w[1] == "waits")
+			{
+				for (size_t g = 0; g < Placement::kWaitGroupCount; g++)
+					Placement::ForceWaitPolicy(static_cast<Placement::WaitGroup>(g), std::nullopt);
+			}
 			if (w.size() == 1)
 			{
 				for (size_t i = 0; i < kRoles; i++)
 					ClearForced(static_cast<Role>(i));
 			}
-			else if (w[1] != "helpers")
+			else if (w[1] != "helpers" && w[1] != "waits")
 			{
 				const std::optional<Role> role = ParseRole(w[1]);
-				if (!role)
-					return ErrorJson("unknown thread: ee, gs, gsback, vu1, iop or helpers");
-				ClearForced(*role);
+				if (const std::optional<Placement::WaitGroup> group = Placement::ParseWaitGroup(w[1]); !role && group)
+					Placement::ForceWaitPolicy(*group, std::nullopt);
+				else if (!role)
+					return ErrorJson("unknown: ee, gs, gsback, vu1, iop, helpers, waits or a wait group");
+				else
+					ClearForced(*role);
 			}
 			return "{\"ok\":true}";
 		}
@@ -609,10 +617,10 @@ namespace ThreadObserver
 			if (w[1] == "all")
 			{
 				for (size_t g = 0; g < Placement::kWaitGroupCount; g++)
-					Placement::SetWaitPolicy(static_cast<Placement::WaitGroup>(g), wait);
+					Placement::ForceWaitPolicy(static_cast<Placement::WaitGroup>(g), wait);
 			}
 			else if (const std::optional<Placement::WaitGroup> group = Placement::ParseWaitGroup(w[1]))
-				Placement::SetWaitPolicy(*group, wait);
+				Placement::ForceWaitPolicy(*group, wait);
 			else
 				return ErrorJson("unknown wait group: eeongs, gsforwork, vu1forwork, gsback, limiter or all");
 			return fmt::format("{{\"ok\":true,\"waits\":{}}}", WaitsJson());

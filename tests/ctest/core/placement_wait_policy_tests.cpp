@@ -82,6 +82,27 @@ TEST_F(WaitPolicyTest, ResetPutsEveryGroupBackToSpin)
 		EXPECT_TRUE(WaitSpins(static_cast<WaitGroup>(g)));
 }
 
+TEST_F(WaitPolicyTest, AForcedPolicyWinsOverThePlanUntilReleased)
+{
+	// The debug socket holds a group for a measurement; the plan applied meanwhile does not move it.
+	ForceWaitPolicy(WaitGroup::EEOnGS, Wait::Sleep);
+	SetWaitPolicy(WaitGroup::EEOnGS, Wait::Spin);
+	EXPECT_FALSE(WaitSpins(WaitGroup::EEOnGS));
+	EXPECT_EQ(ForcedWaitPolicy(WaitGroup::EEOnGS), Wait::Sleep);
+
+	// The plan's choice was kept underneath and comes back on release.
+	SetWaitPolicy(WaitGroup::EEOnGS, Wait::Sleep);
+	ForceWaitPolicy(WaitGroup::EEOnGS, Wait::Spin);
+	EXPECT_TRUE(WaitSpins(WaitGroup::EEOnGS));
+	ForceWaitPolicy(WaitGroup::EEOnGS, std::nullopt);
+	EXPECT_FALSE(WaitSpins(WaitGroup::EEOnGS));
+	EXPECT_FALSE(ForcedWaitPolicy(WaitGroup::EEOnGS).has_value());
+
+	ResetWaitPolicy();
+	EXPECT_TRUE(WaitSpins(WaitGroup::EEOnGS));
+	EXPECT_FALSE(ForcedWaitPolicy(WaitGroup::EEOnGS).has_value());
+}
+
 TEST_F(WaitPolicyTest, NamesRoundTrip)
 {
 	for (size_t g = 0; g < kWaitGroupCount; g++)

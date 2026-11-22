@@ -344,9 +344,11 @@ def main():
     q.add_argument("mask", help="hex processor mask, e.g. 0x80")
     q = th.add_parser("helpers", help="force every thread other than the five onto one mask")
     q.add_argument("mask", help="hex processor mask")
-    q = th.add_parser("clear", help="drop forced masks: all of them, one thread's, or the helpers'")
-    q.add_argument("what", nargs="?", choices=["ee", "gs", "gsback", "vu1", "iop", "helpers"])
-    q = th.add_parser("wait", help="make a group of waits spin before blocking, or block at once")
+    q = th.add_parser("clear", help="drop forced masks and wait policies: all of them, one thread's, the helpers', "
+                                    "the waits', or one wait group's")
+    q.add_argument("what", nargs="?", choices=["ee", "gs", "gsback", "vu1", "iop", "helpers", "waits",
+                                               "eeongs", "gsforwork", "vu1forwork", "limiter"])
+    q = th.add_parser("wait", help="hold a group of waits at spin or sleep until cleared; the plan does not move it")
     q.add_argument("group", choices=["eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "all"])
     q.add_argument("policy", choices=["spin", "sleep"])
 
