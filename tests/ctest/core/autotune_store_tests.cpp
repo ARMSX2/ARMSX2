@@ -498,31 +498,20 @@ TEST(AutoTuneManualChange, TheRecordOfWhatAutoTuneChangedIsKept)
 	EXPECT_EQ(game.GetFloatValue(GS, "upscale_multiplier", 0.0f), 4.0f);
 }
 
-TEST(AutoTuneStore, AThreadLeverAnOlderBuildKeptIsStillPutBackByAReset)
+TEST(AutoTuneStore, AThreadLeverAnOlderBuildKeptIsDropped)
 {
-	// What an earlier build wrote when it kept the IOP thread and found the GS back thread useless. Neither is a
-	// lever any more; the kept key still goes back, and the rejection is dropped since nothing would offer it.
+	// What an earlier build wrote when it kept the IOP thread and found the GS back thread useless. Neither is a lever
+	// any more, and the key it set is read no more, so neither line is read and the next write of the record drops them.
 	MemorySettingsInterface si;
 	si.SetBoolValue(SPEED, "iopThread", true);
 	si.SetStringValue(kStoreSection, "Change.0", "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1830");
 	si.SetStringValue(kStoreSection, "Rejected.0", "gs-back-thread@1");
 
-	const std::vector<Change> changes = ReadChanges(si);
-	ASSERT_EQ(changes.size(), 1u);
-	EXPECT_EQ(changes[0].lever, AutoTuneLever::Count);
-	EXPECT_EQ(changes[0].legacy_name, "iop-thread");
+	EXPECT_TRUE(ReadChanges(si).empty());
 	EXPECT_TRUE(ReadRejected(si).empty());
+	EXPECT_TRUE(Describe(si).empty());
 
-	const std::vector<std::string> lines = Describe(si);
-	ASSERT_EQ(lines.size(), 1u);
-	EXPECT_EQ(lines[0], "IOP thread: default -> on (+18% speed)");
-
-	// Rewriting the record keeps the line under its old name.
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.1);
-	ASSERT_EQ(ReadChanges(si).size(), 2u);
-	EXPECT_EQ(ReadChanges(si)[0].legacy_name, "iop-thread");
-
-	const ResetResult r = Reset(si);
-	EXPECT_EQ(r.restored.size(), 2u);
-	EXPECT_FALSE(si.ContainsValue(SPEED, "iopThread")) << "the key goes back to following the global setting";
+	ASSERT_EQ(ReadChanges(si).size(), 1u);
+	EXPECT_EQ(ReadChanges(si)[0].lever, AutoTuneLever::Resolution);
 }

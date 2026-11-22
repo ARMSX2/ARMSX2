@@ -21,28 +21,6 @@ namespace
 	constexpr const char* kChangePrefix = "Change.";
 	constexpr const char* kRejectedPrefix = "Rejected.";
 
-	// Levers an older build kept in a game's file. Their Change lines are read so that a reset still puts the key back;
-	// their Rejected lines are dropped, since nothing would offer them.
-	struct LegacyLever
-	{
-		const char* name;
-		const char* title;
-	};
-	constexpr LegacyLever kLegacyLevers[] = {
-		{"iop-thread", TRANSLATE_NOOP("AutoTune", "IOP thread")},
-		{"gs-back-thread", TRANSLATE_NOOP("AutoTune", "GS back thread")},
-	};
-
-	const LegacyLever* FindLegacy(const std::string& name)
-	{
-		for (const LegacyLever& l : kLegacyLevers)
-		{
-			if (name == l.name)
-				return &l;
-		}
-		return nullptr;
-	}
-
 	// Splits on a separator, keeping empty fields.
 	std::vector<std::string> Split(const std::string& text, char sep)
 	{
@@ -84,7 +62,7 @@ namespace
 
 	std::string EncodeChange(const AutoTune::Change& c)
 	{
-		return fmt::format("{}|{}|{}|{}|{}|{:.4f}", c.lever != AutoTuneLever::Count ? std::string(AutoTuneLeverName(c.lever)) : c.legacy_name,
+		return fmt::format("{}|{}|{}|{}|{}|{:.4f}", AutoTuneLeverName(c.lever),
 			c.section, c.key,
 			c.original ? ("=" + *c.original) : std::string("~"), c.value, c.gain);
 	}
@@ -94,15 +72,14 @@ namespace
 		const std::vector<std::string> f = Split(line, '|');
 		if (f.size() != 6)
 			return std::nullopt;
+		// An older build's iop-thread and gs-back-thread lines name no lever now: the thread placement owns those threads,
+		// and the keys they set are read no more.
 		const std::optional<AutoTuneLever> lever = AutoTuneLeverFromName(f[0].c_str());
-		const bool legacy = !lever && FindLegacy(f[0]);
-		if ((!lever && !legacy) || f[1].empty() || f[2].empty() || f[3].empty())
+		if (!lever || f[1].empty() || f[2].empty() || f[3].empty())
 			return std::nullopt;
 
 		AutoTune::Change c;
-		c.lever = lever.value_or(AutoTuneLever::Count);
-		if (legacy)
-			c.legacy_name = f[0];
+		c.lever = *lever;
 		c.section = f[1];
 		c.key = f[2];
 		if (f[3][0] == '=')
@@ -174,7 +151,6 @@ namespace
 				return fmt::format("{:g}x", *v);
 
 			case AutoTuneLever::EeGovernor:
-			case AutoTuneLever::Count: // a legacy lever: both were switches
 				return *v != 0.0 ? std::string(TRANSLATE_SV("AutoTune", "on")) : std::string(TRANSLATE_SV("AutoTune", "off"));
 
 			case AutoTuneLever::DownloadMode:
@@ -480,9 +456,7 @@ std::vector<std::string> AutoTune::Describe(const SettingsInterface& si)
 	for (const Change& c : ReadChanges(si))
 	{
 		const std::string from = c.original ? DisplayValue(c.lever, *c.original) : std::string(TRANSLATE_SV("AutoTune", "default"));
-		const LegacyLever* legacy = FindLegacy(c.legacy_name);
-		const std::string title = legacy ? std::string(Host::TranslateToStringView("AutoTune", legacy->title)) : LeverTitle(c.lever);
-		lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "{0}: {1} -> {2} ({3:+.0f}% speed)"), title, from,
+		lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "{0}: {1} -> {2} ({3:+.0f}% speed)"), LeverTitle(c.lever), from,
 			DisplayValue(c.lever, c.value), c.gain * 100.0));
 	}
 

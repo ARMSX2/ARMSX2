@@ -8,7 +8,7 @@
 //
 //   [AutoTune]
 //   Change.0 = resolution|EmuCore/GS|upscale_multiplier|=3|2|0.1210
-//   Change.1 = iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1830
+//   Change.1 = ee-governor|EmuCore/Speedhacks|DynamicEECycleRate|~|true|0.1830
 //   Rejected.0 = blending@0
 //
 // A Change line is `lever|section|key|original|new|gain`. The original is `=<text>` when the file had the
@@ -54,10 +54,7 @@ namespace AutoTune
 	/// One key auto-tune set in the game's file.
 	struct Change
 	{
-		/// Count for a line of a lever that no longer exists (the IOP thread and the GS back thread, which the thread
-		/// placement controller switches now): it is kept, under `legacy_name`, only so a reset can put its key back.
 		AutoTuneLever lever = AutoTuneLever::Count;
-		std::string legacy_name;
 		std::string section;
 		std::string key;
 		std::optional<std::string> original; // nullopt: the file did not have the key
