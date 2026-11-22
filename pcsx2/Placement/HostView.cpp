@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-namespace HostView
+namespace Placement
 {
 	namespace
 	{
@@ -259,28 +259,23 @@ namespace HostView
 		return out;
 	}
 
-	CapacityClasses MakeCapacityClasses(const std::vector<u32>& capacity_of_cpu)
+	HostView MakeHostView(const std::optional<u64>& bound, const std::vector<u32>& capacity_of_cpu, u32 configured)
 	{
-		CapacityClasses out;
-		for (const u32 c : capacity_of_cpu)
+		u64 cpus = 0;
+		if (bound)
+			cpus = *bound;
+		else
 		{
-			if (c != 0 && std::find(out.capacity.begin(), out.capacity.end(), c) == out.capacity.end())
-				out.capacity.push_back(c);
+			const size_t count = capacity_of_cpu.empty() ? configured : capacity_of_cpu.size();
+			cpus = count >= 64 ? ~u64(0) : ((u64(1) << count) - 1);
 		}
-		std::sort(out.capacity.begin(), out.capacity.end(), std::greater<u32>());
-		out.mask.assign(out.capacity.size(), 0);
-		out.class_of_cpu.assign(capacity_of_cpu.size(), -1);
-		for (size_t cpu = 0; cpu < capacity_of_cpu.size(); cpu++)
+		HostView host;
+		for (u32 cpu = 0; cpu < 64; cpu++)
 		{
-			const u32 c = capacity_of_cpu[cpu];
-			if (c == 0)
-				continue;
-			const size_t cls = std::find(out.capacity.begin(), out.capacity.end(), c) - out.capacity.begin();
-			out.class_of_cpu[cpu] = static_cast<s8>(cls);
-			if (cpu < 64)
-				out.mask[cls] |= u64(1) << cpu;
+			if (cpus & (u64(1) << cpu))
+				host.processors.push_back({cpu, cpu < capacity_of_cpu.size() ? capacity_of_cpu[cpu] : 0});
 		}
-		return out;
+		return host;
 	}
 
 	u64 TaskStatCpuNs(const TaskStat& stat)
@@ -474,10 +469,15 @@ namespace HostView
 		return stat ? stat->last_cpu : -1;
 	}
 
-	std::vector<u32> ReadCpuCapacities()
+	u32 ConfiguredProcessorCount()
 	{
 		const long configured = sysconf(_SC_NPROCESSORS_CONF);
-		const u32 count = configured > 0 ? static_cast<u32>(std::min<long>(configured, 64)) : 0;
+		return configured > 0 ? static_cast<u32>(std::min<long>(configured, 64)) : 0;
+	}
+
+	std::vector<u32> ReadCpuCapacities()
+	{
+		const u32 count = ConfiguredProcessorCount();
 		std::vector<u32> out(count, 0);
 		for (const char* node : {"cpu_capacity", "cpufreq/cpuinfo_max_freq"})
 		{
@@ -575,6 +575,11 @@ namespace HostView
 		return -1;
 	}
 
+	u32 ConfiguredProcessorCount()
+	{
+		return 0;
+	}
+
 	std::vector<u32> ReadCpuCapacities()
 	{
 		return {};
@@ -605,4 +610,4 @@ namespace HostView
 		return false;
 	}
 #endif
-} // namespace HostView
+} // namespace Placement

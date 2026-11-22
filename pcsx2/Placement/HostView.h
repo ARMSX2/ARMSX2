@@ -4,11 +4,15 @@
 #pragma once
 
 // What the kernel says about a thread of this process: the processors it may run on, how long it
-// waited on a run queue, which processor it last ran on, and how fast each processor is.
+// waited on a run queue, which processor it last ran on, and how fast each processor is. It also
+// builds the planner's input (Placement::HostView in Placement.h): the processors of the cpuset
+// bound, each with its capacity.
 //
 // The parsers are pure functions over the text of the /proc and /sys files, so they are tested on
 // any host with captured file contents. The readers exist on Linux and Android; elsewhere they
 // report that nothing could be read.
+
+#include "Placement/Placement.h"
 
 #include "common/Pcsx2Defs.h"
 
@@ -17,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace HostView
+namespace Placement
 {
 	/// /proc/<pid>/task/<tid>/schedstat: three numbers, the first two in nanoseconds.
 	struct SchedStat
@@ -85,15 +89,10 @@ namespace HostView
 	/// fields are counted from the last ')'.
 	std::optional<TaskStat> ParseTaskStat(std::string_view text);
 
-	/// Processors grouped by capacity, fastest class first. A processor whose capacity reads 0
-	/// has no class (-1).
-	struct CapacityClasses
-	{
-		std::vector<u32> capacity; ///< per class, descending
-		std::vector<u64> mask; ///< per class, the processors in it
-		std::vector<s8> class_of_cpu; ///< per processor
-	};
-	CapacityClasses MakeCapacityClasses(const std::vector<u32>& capacity_of_cpu);
+	/// The planner's input: every processor of `bound` with its capacity from `capacity_of_cpu` (indexed by
+	/// processor number; a processor past its end reads 0). Without a bound, every processor the table names, or
+	/// the first `configured` processors when there is no table either. Processors 64 and up are dropped.
+	HostView MakeHostView(const std::optional<u64>& bound, const std::vector<u32>& capacity_of_cpu, u32 configured);
 
 	/// What one read of a thread returned. Each field is empty when its file could not be read.
 	struct ThreadView
@@ -134,6 +133,9 @@ namespace HostView
 	/// cpu_capacity. Indexed by processor number; empty when neither can be read.
 	std::vector<u32> ReadCpuCapacities();
 
+	/// The number of processors the system is configured with (at most 64); 0 where it cannot be read.
+	u32 ConfiguredProcessorCount();
+
 	/// The thread ids of this process.
 	std::vector<u32> ListTasks();
 
@@ -147,4 +149,4 @@ namespace HostView
 	/// sched_getaffinity / sched_setaffinity on a thread of this process. Get returns 0 on failure.
 	u64 GetAffinity(u32 tid);
 	bool SetAffinity(u32 tid, u64 mask);
-} // namespace HostView
+} // namespace Placement

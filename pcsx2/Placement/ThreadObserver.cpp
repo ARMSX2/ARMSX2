@@ -129,15 +129,15 @@ namespace ThreadObserver
 				return 0;
 			const std::array<u32, kRoles> hot = HotTids();
 			u32 moved = 0;
-			for (const u32 tid : HostView::ListTasks())
+			for (const u32 tid : Placement::ListTasks())
 			{
 				if (IsHotThread(tid, hot))
 					continue;
-				const u64 now = HostView::GetAffinity(tid);
+				const u64 now = Placement::GetAffinity(tid);
 				if (now == s_helpers_mask)
 					continue;
 				s_helpers_before.try_emplace(tid, now);
-				moved += HostView::SetAffinity(tid, s_helpers_mask) ? 1 : 0;
+				moved += Placement::SetAffinity(tid, s_helpers_mask) ? 1 : 0;
 			}
 			return moved;
 		}
@@ -147,7 +147,7 @@ namespace ThreadObserver
 			if (s_helpers_mask == 0)
 				return;
 			const std::array<u32, kRoles> hot = HotTids();
-			for (const u32 tid : HostView::ListTasks())
+			for (const u32 tid : Placement::ListTasks())
 			{
 				if (IsHotThread(tid, hot))
 					continue;
@@ -155,7 +155,7 @@ namespace ThreadObserver
 				// A thread first seen with the forced mask was born under it and inherited it.
 				const u64 before = (it != s_helpers_before.end() && it->second != s_helpers_mask) ? it->second : s_helpers_default;
 				if (before != 0)
-					HostView::SetAffinity(tid, before);
+					Placement::SetAffinity(tid, before);
 			}
 			s_helpers_before.clear();
 			s_helpers_mask = 0;
@@ -169,7 +169,7 @@ namespace ThreadObserver
 			if (s_forced[i].exchange(0, std::memory_order_relaxed) == 0)
 				return;
 			if (const u32 tid = TidOf(role))
-				HostView::SetAffinity(tid, AppMask(role));
+				Placement::SetAffinity(tid, AppMask(role));
 		}
 
 		// Puts forced masks back on threads something else moved. Returns a bit per role put back.
@@ -181,7 +181,7 @@ namespace ThreadObserver
 				const u64 forced = s_forced[i].load(std::memory_order_relaxed);
 				if (forced == 0 || tids[i] == 0)
 					continue;
-				if (HostView::GetAffinity(tids[i]) != forced && HostView::SetAffinity(tids[i], forced))
+				if (Placement::GetAffinity(tids[i]) != forced && Placement::SetAffinity(tids[i], forced))
 					put_back |= 1u << i;
 			}
 			return put_back;
@@ -200,9 +200,12 @@ namespace ThreadObserver
 
 		struct SamplerState
 		{
-			HostView::CapacityClasses classes;
-			HostView::CgroupMounts cgroup_mounts;
-			std::array<HostView::LastCpuReader, kRoles> last_cpu;
+			// The planner's classes of every processor the system has, so a sample's class is the one a plan
+			// would name, and each class's top capacity for the record.
+			std::vector<Placement::ProcessorClass> classes;
+			std::vector<u32> class_capacity;
+			Placement::CgroupMounts cgroup_mounts;
+			std::array<Placement::LastCpuReader, kRoles> last_cpu;
 			std::array<Baseline, kRoles> base = {};
 			u64 last_frame = 0;
 			u64 self_cpu_ns = 0;
@@ -225,9 +228,14 @@ namespace ThreadObserver
 				if (slot.tid == 0 || slot.tid != tids[i] || cpus[i] < 0)
 					continue;
 				const size_t cpu = static_cast<size_t>(cpus[i]);
-				const s8 cls = (cpu < st.classes.class_of_cpu.size()) ? st.classes.class_of_cpu[cpu] : -1;
+				size_t cls = kMaxClasses;
+				for (size_t c = 0; c < st.classes.size() && c < kMaxClasses && cpu < 64; c++)
+				{
+					if (st.classes[c].mask & (u64(1) << cpu))
+						cls = c;
+				}
 				slot.samples++;
-				slot.class_samples[(cls >= 0 && static_cast<size_t>(cls) < kMaxClasses) ? cls : kMaxClasses]++;
+				slot.class_samples[cls]++;
 			}
 		}
 
@@ -274,8 +282,8 @@ namespace ThreadObserver
 			st.last_frame = frame;
 			const float longest = PerformanceMetrics::TakeLongestFrameTime();
 
-			const HostView::ThreadView self = HostView::ReadThread(st.self_tid);
-			const u64 self_cpu = self.sched ? self.sched->run_ns : (self.stat ? HostView::TaskStatCpuNs(*self.stat) : 0);
+			const Placement::ThreadView self = Placement::ReadThread(st.self_tid);
+			const u64 self_cpu = self.sched ? self.sched->run_ns : (self.stat ? Placement::TaskStatCpuNs(*self.stat) : 0);
 			const double self_ms = static_cast<double>(self_cpu - st.self_cpu_ns) / 1e6;
 			st.self_cpu_ns = self_cpu;
 
@@ -296,9 +304,9 @@ namespace ThreadObserver
 					continue;
 				}
 
-				const HostView::ThreadView v = HostView::ReadThread(s.tid);
+				const Placement::ThreadView v = Placement::ReadThread(s.tid);
 				const std::optional<u64> cpu_ns = v.sched ? std::optional<u64>(v.sched->run_ns) :
-				                                  v.stat  ? std::optional<u64>(HostView::TaskStatCpuNs(*v.stat)) :
+				                                  v.stat  ? std::optional<u64>(Placement::TaskStatCpuNs(*v.stat)) :
 				                                            std::nullopt;
 				const std::optional<u64> wait_ns = v.sched ? std::optional<u64>(v.sched->wait_ns) : std::nullopt;
 
@@ -321,7 +329,7 @@ namespace ThreadObserver
 				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns};
 
 				std::string shares;
-				const size_t nclasses = std::min(st.classes.capacity.size(), kMaxClasses);
+				const size_t nclasses = std::min(st.classes.size(), kMaxClasses);
 				for (size_t c = 0; c < nclasses; c++)
 				{
 					if (c)
@@ -339,18 +347,18 @@ namespace ThreadObserver
 			}
 
 			std::string classes;
-			for (size_t c = 0; c < st.classes.capacity.size(); c++)
+			for (size_t c = 0; c < st.classes.size(); c++)
 			{
 				if (c)
 					classes += ',';
-				classes += fmt::format("{{\"capacity\":{},\"cpus\":{}}}", st.classes.capacity[c], Hex(st.classes.mask[c]));
+				classes += fmt::format("{{\"capacity\":{},\"cpus\":{}}}", st.class_capacity[c], Hex(st.classes[c].mask));
 			}
 
 			// The process's own mask, from its first thread.
-			const std::optional<u64> process_allowed = HostView::ReadThread(HostView::MainThreadId()).allowed;
+			const std::optional<u64> process_allowed = Placement::ReadThread(Placement::MainThreadId()).allowed;
 			// The widest set the kernel grants this process. Read each window: Android moves an app between
 			// cpusets as it comes and goes from the foreground.
-			const HostView::CpusetBound cpuset = HostView::ReadCpusetBound(st.cgroup_mounts);
+			const Placement::CpusetBound cpuset = Placement::ReadCpusetBound(st.cgroup_mounts);
 
 			std::string record = fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
@@ -375,11 +383,21 @@ namespace ThreadObserver
 			// Not on the processors of whichever emulation thread started it: the process's first
 			// thread has the mask the system gave the app.
 			SamplerState st;
-			st.self_tid = HostView::CurrentThreadId();
-			if (const u64 process_mask = HostView::GetAffinity(HostView::MainThreadId()))
-				HostView::SetAffinity(st.self_tid, process_mask);
-			st.classes = HostView::MakeCapacityClasses(HostView::ReadCpuCapacities());
-			st.cgroup_mounts = HostView::ReadCgroupMounts();
+			st.self_tid = Placement::CurrentThreadId();
+			if (const u64 process_mask = Placement::GetAffinity(Placement::MainThreadId()))
+				Placement::SetAffinity(st.self_tid, process_mask);
+			{
+				const std::vector<u32> capacity = Placement::ReadCpuCapacities();
+				st.classes = Placement::DeriveClasses(Placement::MakeHostView(std::nullopt, capacity, Placement::ConfiguredProcessorCount()));
+				for (const Placement::ProcessorClass& c : st.classes)
+				{
+					u32 top = 0;
+					for (size_t cpu = 0; cpu < capacity.size() && cpu < 64; cpu++)
+						top = (c.mask & (u64(1) << cpu)) ? std::max(top, capacity[cpu]) : top;
+					st.class_capacity.push_back(top);
+				}
+			}
+			st.cgroup_mounts = Placement::ReadCgroupMounts();
 			st.last_frame = PerformanceMetrics::GetFrameNumber();
 			PerformanceMetrics::TakeLongestFrameTime();
 			st.window_start = std::chrono::steady_clock::now();
@@ -455,7 +473,7 @@ namespace ThreadObserver
 	void RegisterCallingThread(Role role)
 	{
 		const size_t i = static_cast<size_t>(role);
-		const u32 tid = HostView::CurrentThreadId();
+		const u32 tid = Placement::CurrentThreadId();
 		{
 			std::unique_lock lock(s_threads_mutex);
 			s_threads[i] = {};
@@ -463,7 +481,7 @@ namespace ThreadObserver
 			s_threads[i].spin = Threading::GetSpinCounterOfCallingThread();
 		}
 		if (const u64 forced = s_forced[i].load(std::memory_order_relaxed); forced != 0)
-			HostView::SetAffinity(tid, forced);
+			Placement::SetAffinity(tid, forced);
 	}
 
 	void UnregisterCallingThread(Role role)
@@ -556,10 +574,10 @@ namespace ThreadObserver
 				return ErrorJson("bad mask");
 			s_forced[static_cast<size_t>(*role)].store(*mask, std::memory_order_relaxed);
 			const u32 tid = TidOf(*role);
-			const bool applied = tid != 0 && HostView::SetAffinity(tid, *mask);
+			const bool applied = tid != 0 && Placement::SetAffinity(tid, *mask);
 			return fmt::format("{{\"ok\":true,\"thread\":\"{}\",\"tid\":{},\"mask\":{},\"applied\":{},\"readback\":{}}}",
 				RoleName(*role), tid, Hex(*mask), applied ? "true" : "false",
-				tid ? Hex(HostView::GetAffinity(tid)) : std::string("null"));
+				tid ? Hex(Placement::GetAffinity(tid)) : std::string("null"));
 		}
 
 		if (w[0] == "helpers" && w.size() == 2)
@@ -569,7 +587,7 @@ namespace ThreadObserver
 				return ErrorJson("bad mask");
 			std::unique_lock lock(s_helpers_mutex);
 			if (s_helpers_mask == 0)
-				s_helpers_default = HostView::GetAffinity(HostView::MainThreadId());
+				s_helpers_default = Placement::GetAffinity(Placement::MainThreadId());
 			s_helpers_mask = *mask;
 			const u32 moved = ApplyHelpersLocked();
 			return fmt::format("{{\"ok\":true,\"helpers\":{},\"moved\":{}}}", Hex(*mask), moved);
