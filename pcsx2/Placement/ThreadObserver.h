@@ -16,6 +16,8 @@
 // anything else moved it. It can also set whether a group of waits spins or sleeps (WaitPolicy.h);
 // each window record carries every group's policy.
 
+#include "Placement/PlacementDemand.h"
+
 #include "common/Pcsx2Defs.h"
 
 #include <array>
@@ -80,6 +82,26 @@ namespace ThreadObserver
 	/// Forces a thread's mask from inside the process, as the debug socket's "mask" does (pcsx2-gsrunner's
 	/// -gspin and -gsbackpin).
 	void ForceMask(Role role, u64 mask);
+
+	/// The latest window, as numbers: what the placement controller reads. Indexed by Role.
+	struct WindowRecord
+	{
+		u64 seq = 0;
+		double seconds = 0;
+		u64 frames = 0;
+		double frame_ms_max = 0;
+		/// Processor time of the whole process over the window.
+		double process_cpu_ms = 0;
+		/// Emulated cycles over the window. The VU1 and IOP counts are read while their threads write them: a count
+		/// is a relaxed load of a 64-bit word, never torn on the hosts that run this, and a window's figure is only
+		/// ever used as a rate.
+		u64 ee_cycles = 0;
+		u64 vu1_cycles = 0;
+		u64 iop_cycles = 0;
+		std::array<Placement::ThreadWindow, static_cast<size_t>(Role::Count)> threads{};
+	};
+	/// False before the first window of a VM.
+	bool LatestWindow(WindowRecord* out);
 
 	/// One command from the debug socket. Returns a JSON object.
 	///   trace on | trace off      log a window record each window

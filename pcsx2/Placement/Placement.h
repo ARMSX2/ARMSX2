@@ -104,6 +104,9 @@ namespace Placement
 		double work = 0;
 		/// Seconds per frame the thread was ready to run and had no processor.
 		double ready = 0;
+		/// False for the IOP or VU1 while it runs on the EE thread and its cost has never been measured on a thread of
+		/// its own: `work` is then 0 and the work is in the EE's figure, so giving it a thread only ties.
+		bool known = true;
 	};
 
 	/// What the game needs, measured over a window under `measured_on` (RankPlans' `current`).

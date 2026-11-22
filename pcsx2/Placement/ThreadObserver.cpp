@@ -7,6 +7,9 @@
 #include "Placement/WaitPolicy.h"
 
 #include "PerformanceMetrics.h"
+#include "R3000A.h"
+#include "R5900.h"
+#include "VU.h"
 
 #include "common/Console.h"
 #include "common/SpinTime.h"
@@ -22,6 +25,10 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#if defined(__linux__)
+#include <time.h>
+#endif
 
 namespace ThreadObserver
 {
@@ -46,6 +53,7 @@ namespace ThreadObserver
 			const std::array<std::atomic<u64>, Threading::kSpinGroups>* group_spin = nullptr;
 			u32 samples = 0;
 			std::array<u32, kMaxClasses + 1> class_samples = {}; // last entry: a processor with no class
+			std::array<u16, Placement::kMaxProcessors> cpu_samples = {};
 		};
 		std::mutex s_threads_mutex;
 		std::array<ThreadSlot, kRoles> s_threads;
@@ -63,6 +71,7 @@ namespace ThreadObserver
 
 		std::mutex s_window_mutex;
 		std::string s_window; // the latest record, empty before the first
+		WindowRecord s_window_record;
 
 		std::mutex s_sampler_mutex;
 		std::condition_variable s_sampler_cv;
@@ -172,6 +181,10 @@ namespace ThreadObserver
 			std::array<Baseline, kRoles> base = {};
 			u64 last_frame = 0;
 			u64 self_cpu_ns = 0;
+			u64 process_cpu_ns = 0;
+			u64 ee_cycle = 0;
+			u64 vu1_cycle = 0;
+			u64 iop_cycle = 0;
 			u32 self_tid = 0;
 			u64 seq = 0;
 			std::chrono::steady_clock::time_point window_start;
@@ -199,6 +212,8 @@ namespace ThreadObserver
 				}
 				slot.samples++;
 				slot.class_samples[cls]++;
+				if (cpu < Placement::kMaxProcessors)
+					slot.cpu_samples[cpu]++;
 			}
 		}
 
@@ -215,6 +230,7 @@ namespace ThreadObserver
 				std::array<u64, Threading::kSpinGroups> group_spin_ns;
 				u32 samples;
 				std::array<u32, kMaxClasses + 1> class_samples;
+				std::array<u16, Placement::kMaxProcessors> cpu_samples;
 			};
 			std::array<Snapshot, kRoles> snap;
 			{
@@ -226,9 +242,10 @@ namespace ThreadObserver
 					for (size_t g = 0; slot.group_spin && g < Threading::kSpinGroups; g++)
 						groups[g] = (*slot.group_spin)[g].load(std::memory_order_relaxed);
 					snap[i] = {slot.tid, slot.spin ? slot.spin->load(std::memory_order_relaxed) : 0, groups, slot.samples,
-						slot.class_samples};
+						slot.class_samples, slot.cpu_samples};
 					slot.samples = 0;
 					slot.class_samples = {};
+					slot.cpu_samples = {};
 				}
 			}
 
@@ -249,7 +266,32 @@ namespace ThreadObserver
 			st.self_cpu_ns = self_cpu;
 
 			const auto ms = [](u64 ns) { return static_cast<double>(ns) / 1e6; };
+
+			WindowRecord rec;
 			std::array<double, Threading::kSpinGroups> rec_group_ms = {};
+			rec.seq = st.seq + 1;
+			rec.seconds = window_s;
+			rec.frames = frames;
+			rec.frame_ms_max = longest;
+			{
+				timespec ts = {};
+				clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+				const u64 now_ns = static_cast<u64>(ts.tv_sec) * 1000000000ull + static_cast<u64>(ts.tv_nsec);
+				rec.process_cpu_ms = st.process_cpu_ns ? ms(now_ns - st.process_cpu_ns) : 0.0;
+				st.process_cpu_ns = now_ns;
+			}
+			{
+				const u64 ee = __atomic_load_n(&cpuRegs.cycle, __ATOMIC_RELAXED);
+				const u64 vu1 = __atomic_load_n(&VU1.cycle, __ATOMIC_RELAXED);
+				const u64 iop = __atomic_load_n(&psxRegs.cycle, __ATOMIC_RELAXED);
+				// A counter that went backwards was reset (a state load, a VM reset): no figure for this window.
+				rec.ee_cycles = ee >= st.ee_cycle ? ee - st.ee_cycle : 0;
+				rec.vu1_cycles = vu1 >= st.vu1_cycle ? vu1 - st.vu1_cycle : 0;
+				rec.iop_cycles = iop >= st.iop_cycle ? iop - st.iop_cycle : 0;
+				st.ee_cycle = ee;
+				st.vu1_cycle = vu1;
+				st.iop_cycle = iop;
+			}
 
 			std::string threads;
 			for (size_t i = 0; i < kRoles; i++)
@@ -259,6 +301,7 @@ namespace ThreadObserver
 				threads += fmt::format("\"{}\":", kRoleNames[i]);
 				const Snapshot& s = snap[i];
 				Baseline& base = st.base[i];
+				Placement::ThreadWindow& tw = rec.threads[i];
 				if (s.tid == 0)
 				{
 					base = {};
@@ -280,16 +323,26 @@ namespace ThreadObserver
 				{
 					const u64 spin_d = s.spin_ns - base.spin_ns;
 					spin = fmt::format("{:.3f}", ms(spin_d));
+					tw.present = true;
+					tw.spin_ms = ms(spin_d);
 					for (size_t g = 0; g < Threading::kSpinGroups; g++)
-						rec_group_ms[g] += ms(s.group_spin_ns[g] - base.group_spin_ns[g]);
+					{
+						tw.spin_by_group_ms[g] = ms(s.group_spin_ns[g] - base.group_spin_ns[g]);
+						rec_group_ms[g] += tw.spin_by_group_ms[g];
+					}
+					tw.cpu_samples = s.cpu_samples;
 					if (cpu_ns)
 					{
 						const u64 cpu_d = *cpu_ns - base.cpu_ns;
+						tw.cpu_ms = ms(cpu_d);
 						cpu = fmt::format("{:.3f}", ms(cpu_d));
 						work = fmt::format("{:.3f}", ms(cpu_d > spin_d ? cpu_d - spin_d : 0));
 					}
 					if (wait_ns)
+					{
 						runq = fmt::format("{:.3f}", ms(*wait_ns - base.wait_ns));
+						tw.runq_ms = ms(*wait_ns - base.wait_ns);
+					}
 				}
 				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns, s.group_spin_ns};
 
@@ -351,6 +404,7 @@ namespace ThreadObserver
 
 			std::unique_lock lock(s_window_mutex);
 			s_window = std::move(record);
+			s_window_record = rec;
 		}
 
 		void SamplerMain()
@@ -490,6 +544,7 @@ namespace ThreadObserver
 		{
 			std::unique_lock lock(s_window_mutex);
 			s_window.clear();
+			s_window_record = {};
 		}
 		s_sampler = std::thread(SamplerMain);
 #endif
@@ -511,6 +566,15 @@ namespace ThreadObserver
 		s_helpers_mask.store(0, std::memory_order_relaxed);
 		s_trace.store(false, std::memory_order_relaxed);
 		Placement::ResetWaitPolicy();
+	}
+
+	bool LatestWindow(WindowRecord* out)
+	{
+		std::unique_lock lock(s_window_mutex);
+		if (s_window_record.seq == 0)
+			return false;
+		*out = s_window_record;
+		return true;
 	}
 
 	std::optional<u64> SetThreadMask(Role role, u64 mask)
