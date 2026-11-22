@@ -42,8 +42,8 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 
 	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.eeCycleSkipping, "EmuCore/Speedhacks", "EECycleSkip", DEFAULT_EE_CYCLE_SKIP);
 
-	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.MTVU, "EmuCore/Speedhacks", "vuThread", false);
-	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.iopThread, "EmuCore/Speedhacks", "iopThread", false);
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.vu1Thread, "EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto));
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.iopThread, "EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Auto));
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.autoTune, "EmuCore", "AutoTune", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.threadPinning, "EmuCore", "EnableThreadPinning", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.fastCDVD, "EmuCore/Speedhacks", "fastCDVD", false);
@@ -79,9 +79,6 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		m_ui.cheats->hide();
 
 		connect(m_ui.resetAutoTune, &QPushButton::clicked, this, &EmulationSettingsWidget::onResetAutoTuneClicked);
-		// Changing the IOP thread turns auto-tune off for the game (QtHost::NoteGameSettingEdited), and its switch is on this page.
-		// The binder's own handler is connected first, so the file has the change by the time this runs.
-		connect(m_ui.iopThread, &QCheckBox::checkStateChanged, this, &EmulationSettingsWidget::refreshAutoTuneToggle);
 		updateAutoTuneSummary();
 	}
 	else
@@ -132,15 +129,12 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		tr("Sets the priority for specific threads in a specific order ignoring the system scheduler. "
 		   //: P-Core = Performance Core, E-Core = Efficiency Core. See if Intel has official translations for these terms.
 		   "May help CPUs with big (P) and little (E) cores (e.g., Intel 12th or newer generation CPUs or other vendors such as AMD)."));
-	dialog()->registerWidgetHelp(m_ui.MTVU, tr("Enable Multithreaded VU1 (MTVU1)"), tr("Checked"),
-		tr("Generally a speedup on CPUs with 4 or more cores. "
-		   "Safe for most games, but a few are incompatible and may hang."));
+	dialog()->registerWidgetHelp(m_ui.vu1Thread, tr("VU1 Thread"), tr("Auto"),
+		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."));
 	//: IOP = the PS2's I/O processor, which runs sound, disc access, controllers and memory cards.
-	dialog()->registerWidgetHelp(m_ui.iopThread, tr("Enable IOP Thread"), tr("Depends on the CPU"),
-		tr("Runs the PS2's I/O processor (sound, disc, controllers and memory cards) on its own thread. "
-		   "On by default on CPUs with two or three fast cores, off on the others; the game database turns it on for a few "
-		   "games that need it. It is used only on ARM64 CPUs with at least two fast cores and enough other cores for the "
-		   "rest of the emulator, and never for PS1 games, arcade games or while an IOP breakpoint is set."));
+	dialog()->registerWidgetHelp(m_ui.iopThread, tr("IOP Thread"), tr("Auto"),
+		tr("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each "
+		   "game by measuring; On and Off always apply."));
 	dialog()->registerWidgetHelp(m_ui.autoTune, tr("Automatic Performance Tuning"), tr("Unchecked"),
 		tr("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game. "
 		   "What it changed is listed in the game's properties, where it can also be reset."));
