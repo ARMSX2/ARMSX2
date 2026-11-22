@@ -69,7 +69,6 @@
 #include "pcsx2/GS/Renderers/OpenGL/GLContext.h"
 #endif
 #include "pcsx2/GSDumpReplayer.h"
-#include "pcsx2/GameDatabase.h"
 #include "pcsx2/GameList.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
@@ -79,7 +78,6 @@
 #include "pcsx2/ImGui/ImGuiManager.h"
 #include "pcsx2/Input/InputManager.h"
 #include "pcsx2/Placement/PlacementApplier.h"
-#include "pcsx2/Placement/PlacementRuntime.h"
 #include "pcsx2/Placement/ThreadObserver.h"
 #include "pcsx2/MTGS.h"
 #include "pcsx2/SIO/Pad/Pad.h"
@@ -189,10 +187,6 @@ static std::string s_gs_back_pin_applied("plan");
 
 // The placement plan the run ran under (Placement::DescribePlan), taken before the VM shuts down.
 static std::string s_placement_plan("none");
-
-// GSBackThreadMode was named on the command line (-backthread, -set or -ini), so the game database's split hint
-// does not apply (Host::OnGameChanged).
-static bool s_backthread_from_command_line = false;
 
 // The CPU set this process started with, captured before anything has pinned anything.
 // It is the reference that tells "nobody narrowed this thread" apart from "something
@@ -981,19 +975,6 @@ void Host::OnVMResumed()
 void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
 	const std::string& disc_serial, u32 disc_crc, u32 current_crc)
 {
-	// The game database's backThread: 1 is a hint the thread placement tries when the game runs below full speed. A
-	// replay has no placement controller, so the runner takes the hint as on where the host can split, unless the
-	// command line set the split itself. This runs after the dump's settings are applied and before the GS opens.
-	if (s_backthread_from_command_line || !GSDumpReplayer::IsReplayingDump() ||
-		s_settings_interface.GetIntValue("EmuCore/GS", "GSBackThreadMode", 0) != 0)
-		return;
-	const Placement::GameDbStructure db =
-		Placement::ReadGameDbStructure(GameDatabase::findGame(disc_serial), VMManager::Internal::CanSplitGS());
-	if (!db.hints.gs_split)
-		return;
-	Console.WriteLn(fmt::format("GS multi-threading on: the game database hints at it for {}.", disc_serial));
-	s_settings_interface.SetIntValue("EmuCore/GS", "GSBackThreadMode", 1);
-	VMManager::ApplySettings();
 }
 
 void Host::OnPerformanceMetricsUpdated()
@@ -1669,9 +1650,10 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 
+				// The player's choice here. Without it the split is Auto, which in a replay (no controller) takes the
+				// game database's hint as on (Placement::DecideThread).
 				Console.WriteLn("GS multi-threading %s.", mode ? "on" : "off");
-				s_settings_interface.SetIntValue("EmuCore/GS", "GSBackThreadMode", mode ? 1 : 0);
-				s_backthread_from_command_line = true;
+				s_settings_interface.SetIntValue("EmuCore/GS", "GSSplitChoice", static_cast<int>(mode ? ThreadSetting::On : ThreadSetting::Off));
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-swthreads"))
@@ -1738,7 +1720,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				for (const auto& [key, value] : si_ini.GetKeyValueList("EmuCore/GS"))
 				{
 					s_settings_interface.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
-					s_backthread_from_command_line |= key == "GSBackThreadMode";
 				}
 
 				continue;
@@ -1946,7 +1927,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				// Stored as a string; SettingsWrapper coerces on read, so this works for
 				// bool/int/float keys alike.
 				s_settings_interface.SetStringValue(section.c_str(), key.c_str(), value.c_str());
-				s_backthread_from_command_line |= section == "EmuCore/GS" && key == "GSBackThreadMode";
 				Console.WriteLn(fmt::format("Override: [{}] {} = {}", section, key, value));
 				continue;
 			}

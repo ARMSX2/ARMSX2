@@ -7,18 +7,19 @@
 //   ResolveStructure  at every settings load, after the game database: decides the IOP thread, the GS split and the
 //                     VU1 thread in the configuration the VM runs with (never in a settings file), from the stored
 //                     plan or the controller's choice, inside what is allowed. With nothing stored and nothing tried
-//                     the configuration is left as the settings and the game database made it.
+//                     a thread under Auto starts as the host's default.
 //   OnVSync           once a window: builds the demand and the window, runs the controller, carries out its action.
 //                     A mask change is applied at once; a structural one through a settings apply, which takes the
 //                     same road a settings change by the player takes (recompiler reset, IOP thread start or stop,
 //                     renderer reopen).
 //
-// What may be chosen: the game database's mtvu value and an iopThread: 0 are forced. Its iopThread: 1 and backThread: 1
-// are hints (ReadGameDbStructure): the structural change the controller tries first when the game is below full speed;
-// nothing is turned on at boot for one, and a stored plan still applies at boot. Each "may use" switch (MTVU, IOP thread,
-// GS multi-threading) is a limit only where the player moved it off its default for this host: off there means the
-// controller never turns that thread on. A switch at its default says nothing, since the default is the host's
-// choice and not the player's (the IOP thread and GS multi-threading start off on most devices).
+// Who decides each of the three threads (DecideThread), strongest first: something that makes the thread impossible here
+// (not ARM64, PS1 mode, a renderer or download mode that cannot split, too few processors) forces it off; then the
+// player's choice for the game; then the player's global choice; then a game database entry that forces it (mtvu, and
+// iopThread: 0); then Auto, where the controller chooses. The database's iopThread: 1 and backThread: 1 are hints
+// (ReadGameDbStructure): the structural change the controller tries first when the game is below full speed; nothing
+// is turned on at boot for one. A forced thread is never the subject of a trial, and a stored plan that disagrees with
+// a forced thread is not applied (the record is kept; it applies again under Auto).
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -31,11 +32,12 @@
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
 
+#include "Config.h"
+
 #include <optional>
 #include <string>
 
 struct Pcsx2Config;
-class SettingsInterface;
 namespace GameDatabaseSchema
 {
 	struct GameEntry;
@@ -43,9 +45,60 @@ namespace GameDatabaseSchema
 
 namespace Placement
 {
-	/// Whether the player's "may use" switch limits the controller: Off only where the player turned a thread off that
-	/// this host would have on.
-	Choice MayUse(bool setting, bool host_default);
+	/// Who decided one of the three threads.
+	enum class ChoiceSource : u8
+	{
+		Impossible, // this host, VM or renderer cannot have it: off
+		PlayerGame, // the player's choice in the game's settings
+		PlayerGlobal, // the player's global choice
+		Database, // a game database entry that forces it
+		Chosen, // Auto: the thread placement chooses
+	};
+	const char* ChoiceSourceText(ChoiceSource source);
+
+	struct ThreadChoiceInputs
+	{
+		bool impossible = false;
+		/// The game's settings file; empty where it has no key, and the global choice then applies.
+		std::optional<ThreadSetting> game;
+		/// The base settings; empty is Auto.
+		std::optional<ThreadSetting> global;
+		/// A database entry that forces the thread on or off.
+		std::optional<bool> database;
+		/// The database hints that the thread helps this game.
+		bool hint = false;
+		/// What the thread starts as under Auto with nothing stored: the host's default.
+		bool host_default = false;
+		/// No controller runs (a GS dump replay), so under Auto a hint starts the thread on.
+		bool hint_starts_on = false;
+	};
+
+	struct ThreadDecision
+	{
+		/// On and Off are forced: the controller never switches the thread. Free is Auto.
+		Choice limit = Choice::Free;
+		/// The value the VM starts with where no stored plan applies.
+		bool start = false;
+		ChoiceSource source = ChoiceSource::Chosen;
+		/// The player's choice is not what the database entry would force.
+		bool over_database = false;
+	};
+
+	/// The precedence for one thread, as the comment at the top of this file gives it.
+	ThreadDecision DecideThread(const ThreadChoiceInputs& in);
+
+	/// The three decisions in effect, for the placement's log line and problem reports: "IOP thread on (player, this
+	/// game), GS split off (chosen), VU1 thread on (game database)".
+	struct ThreadDecisions
+	{
+		ThreadDecision iop;
+		ThreadDecision split;
+		ThreadDecision vu1;
+	};
+	std::string DescribeDecisions(const ThreadDecisions& d);
+
+	/// The plan's three threads are each what the limits allow.
+	bool PlanAllowedBy(const Plan& plan, const Limits& limits);
 
 	/// What a game's database entry says about the structure. A value it forces: mtvu either way, iopThread: 0. What it
 	/// hints at: iopThread: 1, and backThread: 1 on a host that can split (`can_split`); a hint is tried first when the
@@ -58,8 +111,9 @@ namespace Placement
 	};
 	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split);
 
-	/// At every settings load, after the game database, with the settings lock held (`si` is the layered settings).
-	void ResolveStructure(Pcsx2Config& config, const SettingsInterface& si);
+	/// At every settings load, after the game database, with the settings lock held. Sets the three threads in
+	/// `config` (Speedhacks.vuThread, Speedhacks.iopThread, GS.BackThread) from the loaded choices.
+	void ResolveStructure(Pcsx2Config& config);
 
 	void OnVMStarted();
 	void OnVMShutdown();

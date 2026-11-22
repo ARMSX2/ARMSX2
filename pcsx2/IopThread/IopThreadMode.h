@@ -138,12 +138,10 @@ namespace IopThread
 	/// slower cores, in any case (SlowCoresMask in IopPlacement.h).
 	IopThreadMode ResolveMode(const Pcsx2Config& config, const HostCpuInfo& host, const VmConditions& vm);
 
-	/// Whether the iopThread setting should start on for this host: its performance tier holds between
-	/// kMinPerformanceCores and kMaxDefaultOnPerformanceCores cores, and ResolveMode would give Threaded with the setting
-	/// on (`mtvu` is the host's MTVU setting, which counts one more thread). False on a host ResolveMode can never run
-	/// the thread on, and on four or more fast cores. This is the one place the rule is written: the settings defaults
-	/// (SetHardwareDependentDefaultSettings, the Android app through NativeApp) and the one-time move of an existing
-	/// install ask it, and the tests describe devices to it.
+	/// Whether the IOP thread starts on for this host when the player leaves it at Auto and nothing is stored: its
+	/// performance tier holds between kMinPerformanceCores and kMaxDefaultOnPerformanceCores cores, and ResolveMode would
+	/// give Threaded with the setting on (`mtvu` is whether the VU1 thread runs, which counts one more thread). False on a
+	/// host ResolveMode can never run the thread on, and on four or more fast cores. Placement::ResolveStructure asks it.
 	bool DefaultOnForHost(const HostCpuInfo& host, bool mtvu);
 
 	/// The mode in effect. A plain variable, written on the CPU thread only, by ChooseMode(). The EE

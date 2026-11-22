@@ -685,17 +685,13 @@ void GameDatabaseSchema::GameEntry::applyGameFixes(
 	// TODO - config - this could be simplified with maps instead of bitfields and enums
 	for (const auto& it : speedHacks)
 	{
-		if (!wanted(overrides.Has(it.first), Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second))
+		// mtvu and iopThread belong to the thread placement (Placement::ResolveStructure), which weighs them against
+		// the player's choice: mtvu and iopThread: 0 force, iopThread: 1 is a hint.
+		if (it.first == SpeedHack::MTVU || it.first == SpeedHack::IOPThread)
 			continue;
 
-		// iopThread: 1 is a hint to the thread placement (Placement/PlacementRuntime.h), which tries the IOP thread first
-		// when the game runs below full speed. Nothing is turned on at boot for it. iopThread: 0 still forces it off.
-		if (it.first == SpeedHack::IOPThread && it.second != 0)
-		{
-			if (!quiet)
-				Console.WriteLn("GameDB: The IOP thread is a hint for the thread placement");
+		if (!wanted(overrides.Has(it.first), Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second))
 			continue;
-		}
 
 		// Legacy note - speedhacks are setup in the GameDB as integer values, but
 		// are effectively booleans like the gamefixes

@@ -184,19 +184,19 @@ TEST_F(IopThreadGameDb, TheEntryIsAHintAndTurnsNothingOnAtBoot)
 
 TEST_F(IopThreadGameDb, APlayersPerGameOffStillWins)
 {
-	MemorySettingsInterface game_file;
-	game_file.SetBoolValue("EmuCore/Speedhacks", "iopThread", false);
-	const PerGameOverrides overrides = ComputePerGameOverrides(game_file);
-
 	for (const char* serial : kGodOfWar)
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
 
-		Pcsx2Config config;
-		config.Speedhacks.iopThread = false;
-		entry->applyGameFixes(config, true, overrides, GameDatabaseSchema::ApplyMode::Hypothetical);
-		EXPECT_FALSE(config.Speedhacks.iopThread) << serial;
+		const Placement::GameDbStructure db = Placement::ReadGameDbStructure(entry, true);
+		Placement::ThreadChoiceInputs in;
+		in.game = ThreadSetting::Off;
+		in.database = db.iop_thread;
+		in.hint = db.hints.iop_thread;
+		const Placement::ThreadDecision d = Placement::DecideThread(in);
+		EXPECT_EQ(d.limit, Placement::Choice::Off) << serial;
+		EXPECT_EQ(d.source, Placement::ChoiceSource::PlayerGame) << serial;
 	}
 }
 

@@ -13,6 +13,7 @@
 #include "IopThread/IopLagRules.h"
 #include "IopThread/IopThreadMode.h"
 #include "PerGameOverrides.h"
+#include "Placement/PlacementRuntime.h"
 
 #include "common/MemorySettingsInterface.h"
 #include "common/SettingsWrapper.h"
@@ -532,7 +533,7 @@ TEST(IopThreadModeLag, TheSettingsFileIsClampedWhenItIsRead)
 TEST(IopThreadModeLag, ALagTheFileDoesNotNameIsTheDefault)
 {
 	MemorySettingsInterface si;
-	si.SetBoolValue("EmuCore/Speedhacks", "iopThread", true);
+	si.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::On));
 	EXPECT_EQ(LoadHacks(si).iopThreadLag, IopThread::kDefaultSettingLag);
 }
 
@@ -545,7 +546,7 @@ TEST(IopThreadModeLag, ALagTheFileNamesStaysWhateverTheDefaultIs)
 TEST(IopThreadSetting, TheKeysLiveInTheSpeedhacksSectionAndRoundTrip)
 {
 	Pcsx2Config::SpeedhackOptions hacks;
-	hacks.iopThread = true;
+	hacks.IOPThreadChoice = ThreadSetting::Off;
 	hacks.iopThreadLockstep = true;
 	hacks.iopThreadDeferSif = true;
 	hacks.iopThreadLag = 9000;
@@ -556,46 +557,50 @@ TEST(IopThreadSetting, TheKeysLiveInTheSpeedhacksSectionAndRoundTrip)
 		hacks.LoadSave(wrap);
 	}
 
-	bool enabled = false, lockstep = false, defer_sif = false;
+	int choice = 0;
+	bool lockstep = false, defer_sif = false;
 	s32 lag = 0;
-	ASSERT_TRUE(si.GetBoolValue("EmuCore/Speedhacks", "iopThread", &enabled));
+	ASSERT_TRUE(si.GetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", &choice));
 	ASSERT_TRUE(si.GetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", &lockstep));
 	ASSERT_TRUE(si.GetBoolValue("EmuCore/Speedhacks", "iopThreadDeferSif", &defer_sif));
 	ASSERT_TRUE(si.GetIntValue("EmuCore/Speedhacks", "iopThreadLag", &lag));
-	EXPECT_TRUE(enabled);
+	EXPECT_EQ(choice, static_cast<int>(ThreadSetting::Off));
 	EXPECT_TRUE(lockstep);
 	EXPECT_TRUE(defer_sif);
 	EXPECT_EQ(lag, 9000);
+	EXPECT_FALSE(si.ContainsValue("EmuCore/Speedhacks", "iopThread")) << "the resolved bit is not saved";
 
 	const Pcsx2Config::SpeedhackOptions loaded = LoadHacks(si);
-	EXPECT_TRUE(loaded.iopThread);
+	EXPECT_EQ(loaded.IOPThreadChoice, ThreadSetting::Off);
 	EXPECT_TRUE(loaded.iopThreadLockstep);
 	EXPECT_TRUE(loaded.iopThreadDeferSif);
 	EXPECT_EQ(loaded.iopThreadLag, 9000);
 }
 
-TEST(IopThreadSetting, TheKeysAreReadFromTheFile)
+TEST(IopThreadSetting, TheOldOnOffKeyIsNotRead)
 {
 	MemorySettingsInterface si;
 	si.SetBoolValue("EmuCore/Speedhacks", "iopThread", true);
+	si.SetBoolValue("EmuCore/Speedhacks", "vuThread", true);
 	si.SetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", true);
 	si.SetBoolValue("EmuCore/Speedhacks", "iopThreadDeferSif", true);
 	const Pcsx2Config::SpeedhackOptions hacks = LoadHacks(si);
-	EXPECT_TRUE(hacks.iopThread);
+	EXPECT_FALSE(hacks.iopThread);
+	EXPECT_FALSE(hacks.vuThread);
+	EXPECT_EQ(hacks.IOPThreadChoice, ThreadSetting::Auto);
+	EXPECT_EQ(hacks.VU1ThreadChoice, ThreadSetting::Auto);
 	EXPECT_TRUE(hacks.iopThreadLockstep);
 	EXPECT_TRUE(hacks.iopThreadDeferSif);
 }
 
-TEST(IopThreadSetting, ASetFlagThatTheFileLeavesOutStaysSetLikeTheOtherSpeedhacks)
+TEST(IopThreadSetting, AChoiceOutsideTheThreeIsAuto)
 {
-	// Every SettingsWrapBitBool key keeps the value it had when the key is missing. This is the
-	// behaviour of vuThread as well, and the reason a settings load starts from a fresh config.
-	Pcsx2Config::SpeedhackOptions hacks;
-	hacks.iopThread = true;
-	MemorySettingsInterface si;
-	SettingsLoadWrapper wrap(si);
-	hacks.LoadSave(wrap);
-	EXPECT_TRUE(hacks.iopThread);
+	for (const int value : {-1, 3, 200})
+	{
+		MemorySettingsInterface si;
+		si.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", value);
+		EXPECT_EQ(LoadHacks(si).IOPThreadChoice, ThreadSetting::Auto) << value;
+	}
 }
 
 TEST(IopThreadSetting, EachKeyTakesPartInEquality)
@@ -670,7 +675,7 @@ TEST(IopThreadGameDB, TheHackHasAnIniNameAndAGameDatabaseName)
 	const std::optional<SpeedHack> parsed = Pcsx2Config::SpeedhackOptions::ParseSpeedHackName("iopThread");
 	ASSERT_TRUE(parsed.has_value());
 	EXPECT_EQ(parsed.value(), SpeedHack::IOPThread);
-	EXPECT_STREQ(PerGameOverrideKeys::ForSpeedHack(SpeedHack::IOPThread), "iopThread");
+	EXPECT_STREQ(PerGameOverrideKeys::ForSpeedHack(SpeedHack::IOPThread), "IOPThreadChoice");
 }
 
 TEST(IopThreadGameDB, SetWritesTheEnableFlagOnly)
@@ -688,30 +693,33 @@ TEST(IopThreadGameDB, AnEntryCanOptATitleOut)
 {
 	GameDatabaseSchema::GameEntry entry;
 	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
+	const Placement::GameDbStructure db = Placement::ReadGameDbStructure(&entry, true);
+	ASSERT_TRUE(db.iop_thread.has_value());
+	EXPECT_FALSE(*db.iop_thread);
 
-	Pcsx2Config config = Requested(true, false, true);
-	ASSERT_EQ(ResolveMode(config, kSd865, {}), IopThreadMode::Threaded);
-
-	entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-
-	EXPECT_FALSE(config.Speedhacks.iopThread);
-	EXPECT_EQ(ResolveMode(config, kSd865, {}), IopThreadMode::Off);
+	Placement::ThreadChoiceInputs in;
+	in.database = db.iop_thread;
+	in.host_default = true;
+	const Placement::ThreadDecision d = Placement::DecideThread(in);
+	EXPECT_EQ(d.limit, Placement::Choice::Off);
+	EXPECT_FALSE(d.start);
+	EXPECT_EQ(d.source, Placement::ChoiceSource::Database);
 }
 
 TEST(IopThreadGameDB, APlayersPerGameChoiceBeatsTheEntry)
 {
-	GameDatabaseSchema::GameEntry entry;
-	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
-
 	MemorySettingsInterface game_file;
-	game_file.SetBoolValue("EmuCore/Speedhacks", "iopThread", true);
-	const PerGameOverrides ov = ComputePerGameOverrides(game_file);
-	ASSERT_TRUE(ov.Has(SpeedHack::IOPThread));
+	game_file.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::On));
+	ASSERT_TRUE(ComputePerGameOverrides(game_file).Has(SpeedHack::IOPThread));
 
-	Pcsx2Config config = Requested(true, false, true);
-	entry.applyGameFixes(config, true, ov, GameDatabaseSchema::ApplyMode::Hypothetical);
-
-	EXPECT_TRUE(config.Speedhacks.iopThread);
+	Placement::ThreadChoiceInputs in;
+	in.game = ThreadSetting::On;
+	in.database = false;
+	const Placement::ThreadDecision d = Placement::DecideThread(in);
+	EXPECT_EQ(d.limit, Placement::Choice::On);
+	EXPECT_TRUE(d.start);
+	EXPECT_EQ(d.source, Placement::ChoiceSource::PlayerGame);
+	EXPECT_TRUE(d.over_database);
 }
 
 TEST(IopThreadGameDB, OnlyTheEnableKeyIsClaimedByAPerGameFile)

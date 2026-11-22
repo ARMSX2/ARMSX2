@@ -191,10 +191,13 @@ TEST(SettingsPrecedenceDrift, EverySpeedhackHasASettingsKey)
 // selectors with no setting and no UI, and three that only raise a recommendation and
 // write no config field. Anything else reaching this list is a setting that has gone
 // back to being silently overridden.
-TEST(SettingsPrecedenceDrift, OnlyTheSixUnsettableGraphicsFixesLackAKey)
+TEST(SettingsPrecedenceDrift, OnlyTheSixUnsettableGraphicsFixesAndTheSplitHintLackAKey)
 {
 	using GSHWFixId = GameDatabaseSchema::GSHWFixId;
 	static constexpr GSHWFixId kExpected[] = {
+		// A hint to the thread placement, which weighs it against the player's GSSplitChoice itself; a game's Auto must
+		// not stand it aside.
+		GSHWFixId::BackThread,
 		GSHWFixId::RecommendedBlendingLevel,
 		GSHWFixId::RecommendedAccurateAlphaTest,
 		GSHWFixId::RecommendedHWAA1,
@@ -251,18 +254,18 @@ TEST(SettingsPrecedenceApply, AnUnclaimedCoreKnobStillTakesTheDatabaseValue)
 	GameDatabaseSchema::GameEntry entry;
 	entry.eeClampMode = static_cast<GameDatabaseSchema::ClampMode>(3);
 	entry.gameFixes.push_back(Fix_EETiming);
-	entry.speedHacks.emplace_back(SpeedHack::MTVU, 1);
+	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
 
 	Pcsx2Config config;
 	config.Cpu.Recompiler.SetEEClampMode(1);
 	config.Gamefixes.Set(Fix_EETiming, false);
-	config.Speedhacks.vuThread = false;
+	config.Speedhacks.vuFlagHack = true;
 
 	entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 
 	EXPECT_EQ(config.Cpu.Recompiler.GetEEClampMode(), 3u);
 	EXPECT_TRUE(config.Gamefixes.Get(Fix_EETiming));
-	EXPECT_TRUE(config.Speedhacks.vuThread);
+	EXPECT_FALSE(config.Speedhacks.vuFlagHack);
 }
 
 TEST(SettingsPrecedenceApply, AClaimedCoreKnobKeepsThePlayersValue)
@@ -270,24 +273,24 @@ TEST(SettingsPrecedenceApply, AClaimedCoreKnobKeepsThePlayersValue)
 	GameDatabaseSchema::GameEntry entry;
 	entry.eeClampMode = static_cast<GameDatabaseSchema::ClampMode>(3);
 	entry.gameFixes.push_back(Fix_EETiming);
-	entry.speedHacks.emplace_back(SpeedHack::MTVU, 1);
+	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
 
 	const PerGameOverrides ov = GameFile()
 									.Set("EmuCore/CPU/Recompiler", "fpuFullMode", false)
 									.Set("EmuCore/Gamefixes", "EETimingHack", false)
-									.Set("EmuCore/Speedhacks", "vuThread", false)
+									.Set("EmuCore/Speedhacks", "vuFlagHack", true)
 									.Overrides();
 
 	Pcsx2Config config;
 	config.Cpu.Recompiler.SetEEClampMode(1);
 	config.Gamefixes.Set(Fix_EETiming, false);
-	config.Speedhacks.vuThread = false;
+	config.Speedhacks.vuFlagHack = true;
 
 	entry.applyGameFixes(config, true, ov, GameDatabaseSchema::ApplyMode::Hypothetical);
 
 	EXPECT_EQ(config.Cpu.Recompiler.GetEEClampMode(), 1u);
 	EXPECT_FALSE(config.Gamefixes.Get(Fix_EETiming));
-	EXPECT_FALSE(config.Speedhacks.vuThread);
+	EXPECT_TRUE(config.Speedhacks.vuFlagHack);
 }
 
 // Claiming one setting must not cost the game every other fix it had. That was the
@@ -348,43 +351,13 @@ TEST(SettingsPrecedenceApply, TheDatabasesBackThreadIsAHintAndTurnsNothingOnAtBo
 		<< "a hint sets nothing, so a player's setting overrides nothing";
 }
 
-TEST(SettingsPrecedenceApply, TheIopThreadAsksForAFifthPerformanceCoreOnlyOnAHostThatRunsIt)
+TEST(SettingsPrecedenceApply, AConcurrentIopThreadAsksForAFifthPerformanceCore)
 {
-	// Where the split's hint is honoured (CanSplitGS), with the IOP thread on and off.
-	const bool old_iop = EmuConfig.Speedhacks.iopThread;
-
-	EmuConfig.Speedhacks.iopThread = true;
-	// Whether the thread would run here: the host's own answer, with the setting on.
-	const bool thread_runs = IopThread::ResolveMode(EmuConfig, IopThread::CurrentHostInfo(), {}) == IopThreadMode::Threaded;
-	const bool can_split_with_setting = VMManager::Internal::CanSplitGS();
-
-	EmuConfig.Speedhacks.iopThread = false;
-	const bool can_split_without_setting = VMManager::Internal::CanSplitGS();
-
-	EmuConfig.Speedhacks.iopThread = old_iop;
-
-	if (!thread_runs)
-	{
-		// A host that cannot run the thread loses nothing to the setting being on.
-		EXPECT_EQ(can_split_with_setting, can_split_without_setting);
-	}
-	else if (VMManager::Internal::GetPerformanceCoreCount() < 5)
-	{
-		// Four performance cores (the handhelds) are not enough with the IOP thread running; a host with five or more may split.
-		EXPECT_FALSE(can_split_with_setting);
-	}
-}
-
-TEST(SettingsPrecedenceApply, APlayersBackThreadSettingForTheGameKeepsTheDatabaseOut)
-{
-	GameDatabaseSchema::GameEntry entry;
-	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
-
-	Pcsx2Config::GSOptions gs;
-	gs.BackThread = false;
-	const PerGameOverrides ov = GameFile().Set("EmuCore/GS", "GSBackThreadMode", 0).Overrides();
-	entry.applyGSHardwareFixes(gs, ov, GameDatabaseSchema::ApplyMode::Hypothetical);
-	EXPECT_FALSE(gs.BackThread);
+	// Where the split's hint is honoured (CanSplitGS), with the IOP thread running and not.
+	if (VMManager::Internal::GetPerformanceCoreCount() < 5)
+		EXPECT_FALSE(VMManager::Internal::CanSplitGS(true)) << "four performance cores are not enough with the IOP thread running";
+	if (VMManager::Internal::CanSplitGS(true))
+		EXPECT_TRUE(VMManager::Internal::CanSplitGS(false));
 }
 
 TEST(SettingsPrecedenceApply, TheDatabaseNeverTurnsAPlayersBackThreadOff)
@@ -398,47 +371,30 @@ TEST(SettingsPrecedenceApply, TheDatabaseNeverTurnsAPlayersBackThreadOff)
 	EXPECT_TRUE(gs.BackThread);
 }
 
-// The mobile overlay names the IOP thread for God of War, God of War II, Shadow of the Colossus and Gran Turismo 4. It is a
-// hint to the thread placement: nothing is turned on at boot for it. The God of War II entries carry mvuFlag too, because an
-// overlay speedHacks list replaces the upstream one, and that one still applies.
-TEST(SettingsPrecedenceApply, TheDatabasesIopThreadIsAHintAndTheEntrysOtherSpeedHacksApply)
+// mtvu and iopThread belong to the thread placement (Placement::DecideThread weighs them against the player's choice), so
+// the database's apply leaves both threads alone and still applies the entry's other speed hacks.
+TEST(SettingsPrecedenceApply, TheDatabasesThreadEntriesAreLeftToThePlacementAndTheOtherSpeedHacksApply)
 {
-	GameDatabaseSchema::GameEntry entry;
-	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
-	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
+	for (const int value : {0, 1})
+	{
+		GameDatabaseSchema::GameEntry entry;
+		entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
+		entry.speedHacks.emplace_back(SpeedHack::IOPThread, value);
+		entry.speedHacks.emplace_back(SpeedHack::MTVU, value);
 
-	Pcsx2Config config;
-	config.Speedhacks.iopThread = false;
-	config.Speedhacks.vuFlagHack = true;
-	entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
+		for (const bool before : {false, true})
+		{
+			Pcsx2Config config;
+			config.Speedhacks.iopThread = before;
+			config.Speedhacks.vuThread = before;
+			config.Speedhacks.vuFlagHack = true;
+			entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 
-	EXPECT_FALSE(config.Speedhacks.iopThread) << "a hint turns nothing on at boot";
-	EXPECT_FALSE(config.Speedhacks.vuFlagHack) << "the entry's other speed hack still applies";
-
-	// An entry that turns the thread off still forces it off, over a player's global setting.
-	GameDatabaseSchema::GameEntry off;
-	off.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
-	config.Speedhacks.iopThread = true;
-	off.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-	EXPECT_FALSE(config.Speedhacks.iopThread);
-}
-
-TEST(SettingsPrecedenceApply, APlayersIopThreadSettingForTheGameKeepsTheDatabaseOut)
-{
-	GameDatabaseSchema::GameEntry entry;
-	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
-	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
-
-	// A player who turned the IOP thread off for this game (or on, to the same effect on the database) owns the key.
-	const PerGameOverrides ov = GameFile().Set("EmuCore/Speedhacks", "iopThread", false).Overrides();
-
-	Pcsx2Config config;
-	config.Speedhacks.iopThread = false;
-	config.Speedhacks.vuFlagHack = true;
-	entry.applyGameFixes(config, true, ov, GameDatabaseSchema::ApplyMode::Hypothetical);
-
-	EXPECT_FALSE(config.Speedhacks.iopThread);
-	EXPECT_FALSE(config.Speedhacks.vuFlagHack) << "claiming the IOP thread leaves the rest of the entry alone";
+			EXPECT_EQ(config.Speedhacks.iopThread, before) << "entry " << value;
+			EXPECT_EQ(config.Speedhacks.vuThread, before) << "entry " << value;
+			EXPECT_FALSE(config.Speedhacks.vuFlagHack) << "the entry's other speed hack still applies";
+		}
+	}
 }
 
 // ---------------------------------------------------------------- the copy filter

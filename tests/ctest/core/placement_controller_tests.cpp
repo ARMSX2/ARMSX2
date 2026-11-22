@@ -870,14 +870,112 @@ TEST(PlacementController, UnusableWindowsCountForNothing)
 	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling);
 }
 
-// ---- may use ----
+// ---- who decides a thread ----
 
-TEST(PlacementMayUse, OnlyASwitchTurnedOffAgainstTheHostsDefaultIsALimit)
+TEST(PlacementChoice, ThePrecedenceTable)
 {
-	EXPECT_EQ(MayUse(false, true), Choice::Off) << "the player turned off what this host would have on";
-	EXPECT_EQ(MayUse(false, false), Choice::Free) << "off at its default is the host's choice, not the player's";
-	EXPECT_EQ(MayUse(true, false), Choice::Free);
-	EXPECT_EQ(MayUse(true, true), Choice::Free);
+	using S = ThreadSetting;
+	using Src = ChoiceSource;
+	constexpr std::optional<S> none;
+	constexpr std::optional<bool> no_entry;
+	struct Row
+	{
+		const char* what;
+		bool impossible;
+		std::optional<S> game;
+		std::optional<S> global;
+		std::optional<bool> database;
+		bool hint;
+		bool host_default;
+		bool hint_starts_on;
+		Choice limit;
+		bool start;
+		Src source;
+		bool over_database;
+	};
+	const Row rows[] = {
+		// what                                     imposs game     global   db        hint   host   replay  limit         start  source            over
+		{"impossible beats everything",             true,  S::On,   S::On,   true,     true,  true,  true,   Choice::Off,  false, Src::Impossible,  false},
+		{"the game's On beats the global Off",      false, S::On,   S::Off,  no_entry, false, false, false,  Choice::On,   true,  Src::PlayerGame,  false},
+		{"the game's Off beats the global On",      false, S::Off,  S::On,   no_entry, false, true,  false,  Choice::Off,  false, Src::PlayerGame,  false},
+		{"the game's Auto beats the global On",     false, S::Auto, S::On,   no_entry, false, false, false,  Choice::Free, false, Src::Chosen,      false},
+		{"the game's Auto, then the database",      false, S::Auto, S::On,   false,    false, true,  false,  Choice::Off,  false, Src::Database,    false},
+		{"no game key: the global On",              false, none,    S::On,   no_entry, false, false, false,  Choice::On,   true,  Src::PlayerGlobal, false},
+		{"the global Off beats the database On",    false, none,    S::Off,  true,     false, true,  false,  Choice::Off,  false, Src::PlayerGlobal, true},
+		{"the player's On over a database Off",     false, S::On,   none,    false,    false, false, false,  Choice::On,   true,  Src::PlayerGame,  true},
+		{"the player agrees with the database",     false, none,    S::Off,  false,    false, true,  false,  Choice::Off,  false, Src::PlayerGlobal, false},
+		{"Auto: the database forces off",           false, none,    S::Auto, false,    false, true,  false,  Choice::Off,  false, Src::Database,    false},
+		{"Auto: the database forces on",            false, none,    none,    true,     false, false, false,  Choice::On,   true,  Src::Database,    false},
+		{"Auto: the host's default, on",            false, none,    none,    no_entry, false, true,  false,  Choice::Free, true,  Src::Chosen,      false},
+		{"Auto: the host's default, off",           false, none,    none,    no_entry, false, false, false,  Choice::Free, false, Src::Chosen,      false},
+		{"Auto: a hint turns nothing on at boot",   false, none,    none,    no_entry, true,  false, false,  Choice::Free, false, Src::Chosen,      false},
+		{"Auto in a replay: a hint starts it on",   false, none,    none,    no_entry, true,  false, true,   Choice::Free, true,  Src::Chosen,      false},
+		{"a replay without a hint: the default",    false, none,    none,    no_entry, false, false, true,   Choice::Free, false, Src::Chosen,      false},
+		{"a replay's player choice still wins",     false, none,    S::Off,  no_entry, true,  false, true,   Choice::Off,  false, Src::PlayerGlobal, false},
+	};
+	for (const Row& r : rows)
+	{
+		ThreadChoiceInputs in;
+		in.impossible = r.impossible;
+		in.game = r.game;
+		in.global = r.global;
+		in.database = r.database;
+		in.hint = r.hint;
+		in.host_default = r.host_default;
+		in.hint_starts_on = r.hint_starts_on;
+		const ThreadDecision d = DecideThread(in);
+		EXPECT_EQ(d.limit, r.limit) << r.what;
+		EXPECT_EQ(d.start, r.start) << r.what;
+		EXPECT_EQ(d.source, r.source) << r.what;
+		EXPECT_EQ(d.over_database, r.over_database) << r.what;
+	}
+}
+
+TEST(PlacementChoice, TheLogLineSaysWhoDecidedEachThread)
+{
+	ThreadDecisions d;
+	d.iop = {Choice::On, true, ChoiceSource::PlayerGame, true};
+	d.split = {Choice::Free, false, ChoiceSource::Chosen, false};
+	d.vu1 = {Choice::On, true, ChoiceSource::Database, false};
+	EXPECT_EQ(DescribeDecisions(d), "IOP thread on (player, this game), GS split free (chosen), VU1 thread on (game database)");
+	d.iop = {Choice::Off, false, ChoiceSource::Impossible, false};
+	d.vu1 = {Choice::Off, false, ChoiceSource::PlayerGlobal, false};
+	EXPECT_EQ(DescribeDecisions(d), "IOP thread off (not possible here), GS split free (chosen), VU1 thread off (player)");
+}
+
+TEST(PlacementChoice, AStoredPlanIsAllowedOnlyWhereNoForcedThreadDisagrees)
+{
+	Plan p;
+	p.iop_thread = true;
+	p.gs_split = false;
+	p.vu1_thread = true;
+	EXPECT_TRUE(PlanAllowedBy(p, {}));
+	EXPECT_TRUE(PlanAllowedBy(p, Fixed(true, false, true)));
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Off, Choice::Free, Choice::Free})) << "the IOP thread is forced off";
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::On, Choice::Free})) << "the split is forced on";
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::Free, Choice::Off})) << "the VU1 thread is forced off";
+}
+
+// A thread the player or the database forces is never the subject of a structural trial; the others still are.
+TEST(PlacementChoice, AForcedThreadIsNeverSwitchedByATrial)
+{
+	for (const Choice forced : {Choice::On, Choice::Off})
+	{
+		Rig rig;
+		rig.limits = {forced, Choice::Free, Choice::Free};
+		const Plan standing = StandingLayout(rig.host, rig.limits);
+		ASSERT_EQ(standing.iop_thread, forced == Choice::On);
+		rig.fps_of = [](const Plan&) { return 36.0; };
+		rig.Begin(standing);
+		for (int i = 0; i < 4; i++)
+		{
+			rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+			rig.FeedFor(40.0);
+		}
+		EXPECT_GT(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u) << "the free threads are still tried";
+		for (const ControllerAction& a : rig.log)
+			EXPECT_EQ(a.plan.iop_thread, forced == Choice::On) << a.reason;
+	}
 }
 
 // --- the prime processor ---

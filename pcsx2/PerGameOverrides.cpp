@@ -75,7 +75,6 @@ namespace
 		{"pcrtc_offsets", GSHWFixId::PCRTCOffsets, GSUserHackOverride::MaxCount},
 		{"pcrtc_overscan", GSHWFixId::PCRTCOverscan, GSUserHackOverride::MaxCount},
 		{"CoalesceRenderPasses", GSHWFixId::CoalesceRenderPasses, GSUserHackOverride::MaxCount},
-		{"GSBackThreadMode", GSHWFixId::BackThread, GSUserHackOverride::MaxCount},
 		{"TriFilter", GSHWFixId::TrilinearFiltering, GSUserHackOverride::MaxCount},
 		{"UserHacks_SkipDraw_Start", GSHWFixId::SkipDrawStart, GSUserHackOverride::MaxCount},
 		{"UserHacks_SkipDraw_End", GSHWFixId::SkipDrawEnd, GSUserHackOverride::MaxCount},
@@ -118,9 +117,9 @@ namespace
 	constexpr const char* s_speedhack_keys[static_cast<u32>(SpeedHack::MaxCount)] = {
 		"vuFlagHack", // SpeedHack::MVUFlag
 		"vu1Instant", // SpeedHack::InstantVU1
-		"vuThread", // SpeedHack::MTVU
+		"VU1ThreadChoice", // SpeedHack::MTVU
 		"EECycleRate", // SpeedHack::EECycleRate
-		"iopThread", // SpeedHack::IOPThread
+		"IOPThreadChoice", // SpeedHack::IOPThread
 		"DynamicEECycleRate", // SpeedHack::DynamicEECycleRate
 	};
 } // namespace

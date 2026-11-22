@@ -700,17 +700,12 @@ static constexpr const char* IOP_THREAD_LAG_MIGRATED_KEY = "IopThreadLagMigrated
 // has the same value, is the tight bound the lag rules use, and has to be free to move without moving this.
 static constexpr int IOP_THREAD_LAG_OLD_DEFAULT = 24576;
 
-// The same for the IOP thread default on a host with a narrow performance tier (IopThread::DefaultOnForHost).
-static constexpr const char* IOP_THREAD_NARROW_TIER_MIGRATED_KEY = "IopThreadNarrowTierMigrated";
+// The same for the three thread choices (VU1ThreadChoice, IOPThreadChoice, GSSplitChoice), which replaced the on/off
+// keys vuThread, iopThread and GSBackThreadMode. Those keys are dropped: most files hold the value a default wrote, not
+// one the player chose, and nobody is to stay forced by it. IopThreadNarrowTierMigrated marked a move of iopThread.
+static constexpr const char* THREAD_CHOICES_MIGRATED_KEY = "ThreadChoicesMigrated";
 
 bool VMManager::Internal::MigrateSettings(SettingsInterface& bsi)
-{
-	// The host is read only when the move that needs it has not run yet.
-	const bool host_needed = !bsi.GetBoolValue("UI", IOP_THREAD_NARROW_TIER_MIGRATED_KEY, false);
-	return MigrateSettings(bsi, host_needed ? IopThread::CurrentHostInfo() : IopThread::HostCpuInfo{});
-}
-
-bool VMManager::Internal::MigrateSettings(SettingsInterface& bsi, const IopThread::HostCpuInfo& host)
 {
 	bool changed = false;
 
@@ -724,15 +719,15 @@ bool VMManager::Internal::MigrateSettings(SettingsInterface& bsi, const IopThrea
 			bsi.SetIntValue("EmuCore/Speedhacks", "iopThreadLag", IopThread::kDefaultSettingLag);
 	}
 
-	if (!bsi.GetBoolValue("UI", IOP_THREAD_NARROW_TIER_MIGRATED_KEY, false))
+	if (!bsi.GetBoolValue("UI", THREAD_CHOICES_MIGRATED_KEY, false))
 	{
-		bsi.SetBoolValue("UI", IOP_THREAD_NARROW_TIER_MIGRATED_KEY, true);
+		bsi.SetBoolValue("UI", THREAD_CHOICES_MIGRATED_KEY, true);
 		changed = true;
 
-		// The file's own MTVU setting counts one more thread in the host rule, as it will when the file is loaded.
-		const bool mtvu = bsi.GetBoolValue("EmuCore/Speedhacks", "vuThread", false);
-		if (IopThread::DefaultOnForHost(host, mtvu) && !bsi.GetBoolValue("EmuCore/Speedhacks", "iopThread", false))
-			bsi.SetBoolValue("EmuCore/Speedhacks", "iopThread", true);
+		bsi.DeleteValue("EmuCore/Speedhacks", "vuThread");
+		bsi.DeleteValue("EmuCore/Speedhacks", "iopThread");
+		bsi.DeleteValue("EmuCore/GS", "GSBackThreadMode");
+		bsi.DeleteValue("UI", "IopThreadNarrowTierMigrated");
 	}
 
 	return changed;
@@ -778,7 +773,7 @@ void VMManager::SetDefaultSettings(
 		// The defaults just written are the current ones, so nothing in this file needs MigrateSettings. The
 		// host-dependent ones follow just below (SetHardwareDependentDefaultSettings).
 		si.SetBoolValue("UI", IOP_THREAD_LAG_MIGRATED_KEY, true);
-		si.SetBoolValue("UI", IOP_THREAD_NARROW_TIER_MIGRATED_KEY, true);
+		si.SetBoolValue("UI", THREAD_CHOICES_MIGRATED_KEY, true);
 
 		// Settings not part of the Pcsx2Config struct.
 		si.SetBoolValue("EmuCore", "EnableFastBoot", true);
@@ -822,7 +817,7 @@ void VMManager::LoadSettings()
 		WarnAboutUnsafeSettings();
 		ApplyGameFixes();
 		// After the database: the IOP thread, the GS split and the VU1 thread as the thread placement decides them.
-		Placement::ResolveStructure(EmuConfig, *si);
+		Placement::ResolveStructure(EmuConfig);
 
 		// After the database, because a database cycle rate can change the answer. Logged once
 		// per apply; the governor resolves this itself every window without logging.
@@ -901,15 +896,11 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	EmuConfig.GS.MaskUserHacks();
 	EmuConfig.GS.MaskUpscalingHacks();
 
-	// Force MTVU off when playing back GS dumps, it doesn't get used.
-	if (GSDumpReplayer::IsReplayingDump())
-		EmuConfig.Speedhacks.vuThread = false;
-
 	// DEBUG (ARM64): the microVU1-vs-interpreter shadow differential needs VU1 to run
 	// synchronously on the CPU thread, so force MTVU off when MVU_DIFF is set.
 	static const bool s_mvu_diff_env = (std::getenv("MVU_DIFF") != nullptr);
 	if (s_mvu_diff_env)
-		EmuConfig.Speedhacks.vuThread = false;
+		EmuConfig.Speedhacks.VU1ThreadChoice = ThreadSetting::Off;
 
 	// The 4 GB fastmem reservation can fail outright on a low VA device, and the
 	// INI still says fastmem is on, so every reload from here turns it back on
@@ -1147,7 +1138,7 @@ void VMManager::ApplyCoreSettings()
 		LoadCoreSettings(*Host::GetSettingsInterface());
 		WarnAboutUnsafeSettings();
 		ApplyGameFixes();
-		Placement::ResolveStructure(EmuConfig, *Host::GetSettingsInterface());
+		Placement::ResolveStructure(EmuConfig);
 		EECycleRate::LogResolvedEligibility();
 	}
 
@@ -4913,29 +4904,15 @@ void VMManager::SetHardwareDependentDefaultSettings(SettingsInterface& si)
 
 	Console.WriteLn(fmt::format("CPU cores count: {}", core_count));
 
-	const bool mtvu = (core_count >= 3);
-	if (mtvu)
-	{
-		Console.WriteLn("  Enabling MTVU.");
-		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", true);
-	}
-	else
-	{
-		Console.WriteLn("  Disabling MTVU.");
-		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", false);
-	}
-
-	// The IOP thread starts on where the performance tier is two or three cores (IopThread::DefaultOnForHost has the
-	// rule and the measurement behind it), and off everywhere else. The MTVU setting just chosen counts in it.
-	const IopThread::HostCpuInfo host = IopThread::CurrentHostInfo();
-	const bool iop_thread = IopThread::DefaultOnForHost(host, mtvu);
-	Console.WriteLn(fmt::format("  {} the IOP thread ({} performance cores of {}).", iop_thread ? "Enabling" : "Leaving off",
-		host.performance_cores, host.total_cores));
-	si.SetBoolValue("EmuCore/Speedhacks", "iopThread", iop_thread);
-
 	const int extra_threads = (core_count > 3) ? 3 : 2;
 	Console.WriteLn(fmt::format("  Setting Extra Software Rendering Threads to {}.", extra_threads));
 	si.SetIntValue("EmuCore/GS", "extrathreads", extra_threads);
+}
+
+bool VMManager::Internal::VU1ThreadDefaultForHost()
+{
+	VMManager::EnsureCPUInfoInitialized();
+	return cpuinfo_get_cores_count() >= 3;
 }
 
 #elif defined(__APPLE__)
@@ -4960,20 +4937,12 @@ static void InitializeProcessorList()
 
 void VMManager::SetHardwareDependentDefaultSettings(SettingsInterface& si)
 {
+}
+
+bool VMManager::Internal::VU1ThreadDefaultForHost()
+{
 	VMManager::EnsureCPUInfoInitialized();
-
-	Console.WriteLn("Detected %u big cores", s_big_cores);
-
-	if (s_big_cores >= 3)
-	{
-		Console.WriteLn("  So enabling MTVU.");
-		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", true);
-	}
-	else
-	{
-		Console.WriteLn("  So disabling MTVU.");
-		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", false);
-	}
+	return s_big_cores >= 3;
 }
 
 #else
@@ -4985,7 +4954,11 @@ static void InitializeProcessorList()
 
 void VMManager::SetHardwareDependentDefaultSettings(SettingsInterface& si)
 {
-	si.SetBoolValue("EmuCore/Speedhacks", "vuThread", true);
+}
+
+bool VMManager::Internal::VU1ThreadDefaultForHost()
+{
+	return true;
 }
 
 #endif
@@ -5005,18 +4978,13 @@ u32 VMManager::Internal::GetPerformanceCoreCount()
 	return static_cast<u32>(std::popcount(GetPerformanceCoreMask()));
 }
 
-bool VMManager::Internal::CanSplitGS()
+bool VMManager::Internal::CanSplitGS(bool iop_thread_threaded)
 {
 #if defined(__linux__)
 	EnsureCPUInfoInitialized();
 	// EE, VU1, GS front and GS back, plus the IOP thread when it will run on a thread of its own (IopThread::GsSplitFits
-	// says why it takes a fifth core). The setting being on is not enough: it can be on (a player turned it on, or
-	// the game database did) on a host ResolveMode can never give Threaded (not ARM64, fewer than two performance cores,
-	// too few cores in total), and there the thread never exists and must not cost the split a core. The VM conditions are left at their defaults: this is a
-	// question about the host. For an arcade title, or while an IOP breakpoint is set, the thread is Off for that VM
-	// and the split is withheld anyway, which errs on the side of the measured result.
-	const bool iop_thread_threaded =
-		IopThread::ResolveMode(EmuConfig, IopThread::CurrentHostInfo(), IopThread::VmConditions{}) == IopThreadMode::Threaded;
+	// says why it takes a fifth core). The caller says whether it will: IopThread::ResolveMode gives Threaded, which
+	// the IOP setting alone does not decide.
 	return IopThread::GsSplitFits(GetPerformanceCoreCount(), cpuinfo_get_processors_count(), iop_thread_threaded);
 #else
 	return false;

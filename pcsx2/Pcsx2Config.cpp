@@ -322,6 +322,12 @@ bool TraceLogFilters::operator!=(const TraceLogFilters& right) const
 	return !this->operator==(right);
 }
 
+// A value from a settings file that is not one of the three is Auto.
+static ThreadSetting ValidThreadSetting(ThreadSetting value)
+{
+	return static_cast<u8>(value) <= static_cast<u8>(ThreadSetting::Off) ? value : ThreadSetting::Auto;
+}
+
 static constexpr const char* s_speed_hack_names[] = {
 	"mvuFlag",
 	"instantVU1",
@@ -432,9 +438,9 @@ void Pcsx2Config::SpeedhackOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(IntcStat);
 	SettingsWrapBitBool(WaitLoop);
 	SettingsWrapBitBool(vuFlagHack);
-	SettingsWrapBitBool(vuThread);
+	SettingsWrapIntEnumEx(VU1ThreadChoice, "VU1ThreadChoice");
 	SettingsWrapBitBool(vu1Instant);
-	SettingsWrapBitBool(iopThread);
+	SettingsWrapIntEnumEx(IOPThreadChoice, "IOPThreadChoice");
 	SettingsWrapBitBool(iopThreadLockstep);
 	SettingsWrapBitBool(iopThreadDeferSif);
 	SettingsWrapEntry(iopThreadLag);
@@ -444,6 +450,8 @@ void Pcsx2Config::SpeedhackOptions::LoadSave(SettingsWrapper& wrap)
 	EECycleRate = std::clamp(EECycleRate, MIN_EE_CYCLE_RATE, MAX_EE_CYCLE_RATE);
 	EECycleSkip = std::min(EECycleSkip, MAX_EE_CYCLE_SKIP);
 	iopThreadLag = IopThread::ClampLag(iopThreadLag);
+	VU1ThreadChoice = ValidThreadSetting(VU1ThreadChoice);
+	IOPThreadChoice = ValidThreadSetting(IOPThreadChoice);
 }
 
 Pcsx2Config::ProfilerOptions::ProfilerOptions()
@@ -1220,9 +1228,8 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapIntEnumEx(TriFilter, "TriFilter");
 	SettingsWrapBitfieldEx(OverrideTextureBarriers, "OverrideTextureBarriers");
 	SettingsWrapIntEnumEx(DepthFeedbackMode, "DepthFeedbackMode");
-	// An integer on disk: 0 is off, any other value on. Older builds stored a four-way mode whose
-	// "on" value was 3, and the settings UIs bind the key as an integer.
-	BackThread = wrap.EntryBitfield(CURRENT_SETTINGS_SECTION, "GSBackThreadMode", BackThread ? 1 : 0, BackThread ? 1 : 0) != 0;
+	SettingsWrapIntEnumEx(SplitChoice, "GSSplitChoice");
+	SplitChoice = ValidThreadSetting(SplitChoice);
 
 	SettingsWrapBitfield(ShadeBoost_Brightness);
 	SettingsWrapBitfield(ShadeBoost_Contrast);

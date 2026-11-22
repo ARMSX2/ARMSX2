@@ -40,6 +40,7 @@ namespace Placement
 			bool iop = false;
 			bool split = false;
 			bool vu1 = false;
+			bool operator==(const Structure&) const = default;
 		};
 
 		Structure StructureOf(const Plan& p)
@@ -69,6 +70,10 @@ namespace Placement
 			std::optional<Structure> structure;
 			Limits allowed;
 			StructureHints hints;
+			/// DescribeDecisions of the last settings load, logged when it changes.
+			std::string decisions;
+			/// The stored plan was set aside because a forced thread disagrees with it.
+			bool stored_set_aside = false;
 
 			PlacementController controller;
 			DemandModel model;
@@ -249,9 +254,65 @@ namespace Placement
 		}
 	} // namespace
 
-	Choice MayUse(bool setting, bool host_default)
+	const char* ChoiceSourceText(ChoiceSource source)
 	{
-		return (!setting && host_default) ? Choice::Off : Choice::Free;
+		switch (source)
+		{
+			case ChoiceSource::Impossible: return "not possible here";
+			case ChoiceSource::PlayerGame: return "player, this game";
+			case ChoiceSource::PlayerGlobal: return "player";
+			case ChoiceSource::Database: return "game database";
+			case ChoiceSource::Chosen: return "chosen";
+		}
+		return "unknown";
+	}
+
+	ThreadDecision DecideThread(const ThreadChoiceInputs& in)
+	{
+		ThreadDecision d;
+		if (in.impossible)
+		{
+			d.limit = Choice::Off;
+			d.source = ChoiceSource::Impossible;
+			return d;
+		}
+
+		// A game's own Auto stands over a global On or Off: the game's key, when there is one, is the player's choice.
+		const ThreadSetting player = in.game.value_or(in.global.value_or(ThreadSetting::Auto));
+		if (player != ThreadSetting::Auto)
+		{
+			d.start = player == ThreadSetting::On;
+			d.limit = d.start ? Choice::On : Choice::Off;
+			d.source = in.game ? ChoiceSource::PlayerGame : ChoiceSource::PlayerGlobal;
+			d.over_database = in.database && *in.database != d.start;
+			return d;
+		}
+
+		if (in.database)
+		{
+			d.start = *in.database;
+			d.limit = d.start ? Choice::On : Choice::Off;
+			d.source = ChoiceSource::Database;
+			return d;
+		}
+
+		d.start = in.host_default || (in.hint_starts_on && in.hint);
+		return d;
+	}
+
+	std::string DescribeDecisions(const ThreadDecisions& d)
+	{
+		const auto one = [](const char* name, const ThreadDecision& t) {
+			return fmt::format("{} {} ({})", name, t.limit == Choice::Free ? "free" : (t.start ? "on" : "off"), ChoiceSourceText(t.source));
+		};
+		return fmt::format("{}, {}, {}", one("IOP thread", d.iop), one("GS split", d.split), one("VU1 thread", d.vu1));
+	}
+
+	bool PlanAllowedBy(const Plan& plan, const Limits& limits)
+	{
+		const auto permits = [](Choice c, bool on) { return c == Choice::Free || (c == Choice::On) == on; };
+		return permits(limits.iop_thread, plan.iop_thread) && permits(limits.gs_split, plan.gs_split) &&
+		       permits(limits.vu1_thread, plan.vu1_thread);
 	}
 
 	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game, bool can_split)
@@ -279,45 +340,103 @@ namespace Placement
 		return out;
 	}
 
-	void ResolveStructure(Pcsx2Config& config, const SettingsInterface& si)
+	void ResolveStructure(Pcsx2Config& config)
 	{
 		Runtime& rt = Rt();
-		if (GSDumpReplayer::IsReplayingDump())
-			return;
-		const HostView host = ReadHostNow();
-		if (host.processors.empty())
-			return;
+		const bool replay = GSDumpReplayer::IsReplayingDump();
 
-		// What may be chosen, and what the game database hints at.
-		const GameDbStructure db = ReadGameDbStructure(GameDatabase::findGame(VMManager::GetDiscSerial()), VMManager::Internal::CanSplitGS());
-		const std::optional<bool>& db_iop = db.iop_thread;
-		const std::optional<bool>& db_vu1 = db.vu1_thread;
-		rt.hints = db.hints;
-		const auto forced = [](const std::optional<bool>& v, Choice otherwise) {
-			return v ? (*v ? Choice::On : Choice::Off) : otherwise;
+		// The player's choice is the loaded value (the layered settings, after anything that forces it). The game's own
+		// file is told apart from the global settings only to say who chose.
+		const SettingsInterface* game_layer = Host::Internal::GetGameSettingsLayer();
+		const auto player = [&](ThreadChoiceInputs& in, ThreadSetting loaded, const char* section, const char* key) {
+			if (game_layer && game_layer->ContainsValue(section, key))
+				in.game = loaded;
+			else
+				in.global = loaded;
 		};
-		const bool player_vu1 = si.GetBoolValue("EmuCore/Speedhacks", "vuThread", false);
-		const bool player_iop = si.GetBoolValue("EmuCore/Speedhacks", "iopThread", false);
-		const bool player_split = si.GetIntValue("EmuCore/GS", "GSBackThreadMode", 0) != 0;
-		const bool vu1_default = ConfiguredProcessorCount() >= 3;
-		const IopThread::HostCpuInfo cpu = IopThread::CurrentHostInfo();
 
-		Limits allowed;
-		allowed.vu1_thread = forced(db_vu1, MayUse(player_vu1, vu1_default));
-		allowed.iop_thread = forced(db_iop, MayUse(player_iop, IopThread::DefaultOnForHost(cpu, vu1_default)));
-		const IopThread::VmConditions vm = IopThread::CurrentVmConditions();
-		if (!cpu.is_arm64 || config.Speedhacks.iopThreadLockstep || vm.ps1_mode || vm.arcade || vm.iop_breakpoints)
-			allowed.iop_thread = Choice::Off;
+		// The game database's forced values and hints count only where database fixes are on, as its other entries.
+		GameDbStructure db;
+		if (config.EnableGameFixes)
+			db = ReadGameDbStructure(GameDatabase::findGame(VMManager::GetDiscSerial()), true);
+
+		ThreadDecisions d;
+
+		ThreadChoiceInputs vu1;
+		player(vu1, config.Speedhacks.VU1ThreadChoice, "EmuCore/Speedhacks", "VU1ThreadChoice");
+		vu1.impossible = replay || !config.Cpu.Recompiler.EnableVU1;
+		vu1.database = db.vu1_thread;
+		vu1.host_default = VMManager::Internal::VU1ThreadDefaultForHost();
+		d.vu1 = DecideThread(vu1);
+
+		// The IOP thread is impossible where ResolveMode would refuse it with the setting on: the host, PS1 mode, an
+		// arcade title, an IOP breakpoint, a dump replay. The VU1 thread counts as it starts.
+		const IopThread::HostCpuInfo cpu = IopThread::CurrentHostInfo();
+		IopThread::VmConditions vm = IopThread::CurrentVmConditions();
+		vm.gs_dump_replay = replay;
+		Pcsx2Config probe;
+		probe.Speedhacks.iopThread = true;
+		probe.Speedhacks.iopThreadLockstep = config.Speedhacks.iopThreadLockstep;
+		probe.Speedhacks.vuThread = d.vu1.start;
+		ThreadChoiceInputs iop;
+		player(iop, config.Speedhacks.IOPThreadChoice, "EmuCore/Speedhacks", "IOPThreadChoice");
+		iop.impossible = IopThread::ResolveMode(probe, cpu, vm) == IopThreadMode::Off;
+		iop.database = db.iop_thread;
+		iop.hint = db.hints.iop_thread;
+		iop.host_default = IopThread::DefaultOnForHost(cpu, d.vu1.start);
+		d.iop = DecideThread(iop);
+		// Lockstep is the IOP thread's correctness reference for tests and debugging. The placement never chooses
+		// there: only a player's On runs it.
+		if (config.Speedhacks.iopThreadLockstep && d.iop.limit == Choice::Free)
+			d.iop = ThreadDecision{Choice::Off, false, ChoiceSource::Impossible, false};
+
 		GSBackThreadInputs back;
 		back.requested = true;
 		back.hardware_renderer = config.GS.Renderer != GSRendererType::SW && config.GS.Renderer != GSRendererType::Null;
 		back.vulkan = config.GS.Renderer == GSRendererType::VK ||
 		              (config.GS.Renderer == GSRendererType::Auto && GSGetCurrentRenderAPI() != RenderAPI::OpenGL);
 		back.download_mode = config.GS.HWDownloadMode;
-		allowed.gs_split = MayUse(player_split, false);
-		if (!GSDecideBackThread(back).on)
-			allowed.gs_split = Choice::Off;
+		probe.Speedhacks.iopThread = d.iop.start;
+		const bool iop_threaded = IopThread::ResolveMode(probe, cpu, vm) == IopThreadMode::Threaded;
+		db.hints.gs_split = db.hints.gs_split && VMManager::Internal::CanSplitGS(iop_threaded);
+		ThreadChoiceInputs split;
+		player(split, config.GS.SplitChoice, "EmuCore/GS", "GSSplitChoice");
+		split.impossible = !GSDecideBackThread(back).on;
+		split.hint = db.hints.gs_split;
+		split.hint_starts_on = replay; // a replay has no controller to try the hint
+		d.split = DecideThread(split);
+
+		config.Speedhacks.vuThread = d.vu1.start;
+		config.Speedhacks.iopThread = d.iop.start;
+		config.GS.BackThread = d.split.start;
+
+		const std::string text = DescribeDecisions(d);
+		if (text != rt.decisions)
+		{
+			rt.decisions = text;
+			Console.WriteLn("Placement: %s", text.c_str());
+			const auto warn = [](const char* name, const ThreadDecision& t) {
+				if (t.over_database)
+					Console.Warning("Placement: the %s is %s by the player's choice, against the game database's entry.", name, t.start ? "on" : "off");
+			};
+			warn("IOP thread", d.iop);
+			warn("GS split", d.split);
+			warn("VU1 thread", d.vu1);
+		}
+		SetDecisionsText(text);
+
+		if (replay)
+			return;
+		const HostView host = ReadHostNow();
+		if (host.processors.empty())
+			return;
+
+		Limits allowed;
+		allowed.iop_thread = d.iop.limit;
+		allowed.gs_split = d.split.limit;
+		allowed.vu1_thread = d.vu1.limit;
 		rt.allowed = allowed;
+		rt.hints = db.hints;
 
 		// A new game (or a boot): its stored plan for this layout, if any, is the start. Its masks go to the applier,
 		// which uses them once the threads they name exist. A layout change under a running game does not switch the
@@ -330,6 +449,7 @@ namespace Placement
 			rt.game_key = key;
 			rt.signature = signature;
 			rt.classes = DeriveClasses(host);
+			rt.stored_set_aside = false;
 			const StoredRecord& record = RecordFor(rt, signature, rt.classes);
 			rt.structure = record.kept ? std::optional<Structure>(StructureOf(*record.kept)) : std::nullopt;
 			SetDesiredPlan(record.kept);
@@ -338,7 +458,33 @@ namespace Placement
 			rt.active = false; // the controller starts over on the new record
 		}
 
-		const std::optional<Structure>& s = rt.structure;
+		// A structure the player or the database forces against is set aside whole: a mix of the forced thread and the
+		// rest of the plan was never measured. The record stays, and the plan applies again once nothing forces against it.
+		if (rt.structure)
+		{
+			Plan as_plan;
+			as_plan.iop_thread = rt.structure->iop;
+			as_plan.gs_split = rt.structure->split;
+			as_plan.vu1_thread = rt.structure->vu1;
+			const bool agrees = PlanAllowedBy(as_plan, allowed);
+			if (!agrees && !rt.stored_set_aside)
+			{
+				Console.WriteLn("Placement: the plan in the record is not applied while a thread is forced against it (%s).", text.c_str());
+				SetDesiredPlan(std::nullopt);
+			}
+			else if (agrees && rt.stored_set_aside)
+			{
+				const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
+				if (record.kept && StructureOf(*record.kept) == *rt.structure)
+				{
+					Console.WriteLn("Placement: nothing forces against the stored plan now; it applies again.");
+					SetDesiredPlan(record.kept);
+				}
+			}
+			rt.stored_set_aside = !agrees;
+		}
+
+		const std::optional<Structure> s = rt.stored_set_aside ? std::nullopt : rt.structure;
 		config.Speedhacks.iopThread = Decide(allowed.iop_thread, s ? std::optional<bool>(s->iop) : std::nullopt, config.Speedhacks.iopThread);
 		config.Speedhacks.vuThread = Decide(allowed.vu1_thread, s ? std::optional<bool>(s->vu1) : std::nullopt, config.Speedhacks.vuThread);
 		config.GS.BackThread = Decide(allowed.gs_split, s ? std::optional<bool>(s->split) : std::nullopt, config.GS.BackThread);

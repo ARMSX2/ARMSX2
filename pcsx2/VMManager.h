@@ -17,11 +17,6 @@
 
 enum class CDVD_SourceType : uint8_t;
 
-namespace IopThread
-{
-	struct HostCpuInfo;
-}
-
 namespace Threading
 {
 	class ThreadHandle;
@@ -368,19 +363,14 @@ namespace VMManager
 		///    the default holds it, and a game the game database turns the IOP thread on for runs with the global lag,
 		///    so a stale 24576 would keep costing it. A key the file does not have is not created, since a missing key
 		///    already loads as the new default, and any other lag stays as it is.
-		///  - on a host where the IOP thread now starts on (IopThread::DefaultOnForHost: two or three fast cores, and
-		///    ResolveMode can run it), iopThread = false, or no iopThread key at all, becomes true. The setting was off
-		///    by default before, so both are the stored default. A host with four or more fast cores, or one that cannot
-		///    run the thread, keeps what the file says.
-		/// After a mark is set the user's own choice for that setting stays, turning the thread off again included.
+		///  - the on/off keys vuThread, iopThread and GSBackThreadMode, which the three-way VU1ThreadChoice,
+		///    IOPThreadChoice and GSSplitChoice replaced, are deleted. Their values are not carried over: most were
+		///    written by a default, and a value nobody chose must not leave the thread forced. All three start at Auto.
+		/// After a mark is set the user's own choice for that setting stays.
 		///
 		/// This is for frontends that keep the settings in an ini file (Qt, the SDL handheld frontend). The Android app
-		/// keeps its own copy of the settings and moves it itself (ConfigStore.migrateIopThreadLag and
-		/// migrateIopThreadNarrowTier).
+		/// keeps its own copy of the settings and moves it itself (ConfigStore.migrateIopThreadLag).
 		bool MigrateSettings(SettingsInterface& bsi);
-
-		/// The same for a host the caller describes, so a test can say which device it is.
-		bool MigrateSettings(SettingsInterface& bsi, const IopThread::HostCpuInfo& host);
 
 		/// Loads early settings. Call once on startup.
 		void LoadStartupSettings();
@@ -446,9 +436,12 @@ namespace VMManager
 		u32 GetPerformanceCoreCount();
 
 		/// Whether this host can run the GS back thread beside the EE, VU1 and GS front threads: at least four performance-tier
-		/// processors (five when the IOP thread is asked for) and a slower tier beside them. False where the cores cannot be
-		/// told apart (no capacity source).
-		bool CanSplitGS();
+		/// processors (five when the IOP thread runs concurrently) and a slower tier beside them. False where the cores
+		/// cannot be told apart (no capacity source).
+		bool CanSplitGS(bool iop_thread_threaded);
+
+		/// Whether the VU1 thread starts on under Auto: three or more cores (big cores on Apple).
+		bool VU1ThreadDefaultForHost();
 
 		/// Diagnostic (OSD): where the EE/VU/GS threads, and the IOP thread while it runs, are actually
 		/// running (current core + affinity mask) plus the cpuinfo cluster/frequency topology. Used to see whether the

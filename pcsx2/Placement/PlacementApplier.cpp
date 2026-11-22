@@ -48,6 +48,7 @@ namespace Placement
 		// Per thread, the mask the plan set on it, 0 for a thread that was not there.
 		std::array<u64, kThreadCount> s_granted = {};
 		std::string s_plan_text;
+		std::string s_decisions_text;
 		bool s_reapply_logged = false; // the first put-back under a plan is logged, the rest are not
 
 		// Helper threads already on the helpers' mask in effect, so a window only touches threads that are new. Sorted.
@@ -149,7 +150,7 @@ namespace Placement
 			{
 				s_plan_text = DescribePlan(plan, s_planned_bound);
 				s_reapply_logged = false;
-				Console.WriteLn("Placement: %s", s_plan_text.c_str());
+				Console.WriteLn("Placement: %s; %s", s_plan_text.c_str(), s_decisions_text.c_str());
 			}
 		}
 
@@ -403,6 +404,14 @@ namespace Placement
 	std::string ActivePlanText()
 	{
 		std::unique_lock lock(s_mutex);
-		return s_plan_text.empty() ? std::string("none") : s_plan_text;
+		if (s_plan_text.empty())
+			return s_decisions_text.empty() ? std::string("none") : fmt::format("none; {}", s_decisions_text);
+		return s_decisions_text.empty() ? s_plan_text : fmt::format("{}; {}", s_plan_text, s_decisions_text);
+	}
+
+	void SetDecisionsText(const std::string& text)
+	{
+		std::unique_lock lock(s_mutex);
+		s_decisions_text = text;
 	}
 } // namespace Placement

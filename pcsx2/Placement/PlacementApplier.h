@@ -46,6 +46,9 @@ namespace Placement
 	/// The plan on one line: each thread's mask, the helpers' mask, the three structural bits and the bound.
 	std::string DescribePlan(const Plan& plan, const std::optional<u64>& bound);
 
+	/// Who decided the three threads (Placement::DescribeDecisions), added to the plan's log line and to ActivePlanText.
+	void SetDecisionsText(const std::string& text);
+
 	/// The structural choices in effect, as forced values. In this step the settings and the game database decide
 	/// them exactly as before, and the planner decides masks only: the IOP thread is On while a concurrent IOP
 	/// thread runs, the split while the GS back thread runs, the VU1 thread with MTVU.

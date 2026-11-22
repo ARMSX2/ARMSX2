@@ -742,7 +742,7 @@ TEST(AutoTuneTogether, AnEeBoundGameGetsTheGovernorAndKeepsItInTheFile)
 {
 	Game game;
 	game.governor_available = true;
-	game.fixture.env.game_file.SetBoolValue(SPEED, "iopThread", true); // the IOP thread is on already
+	game.fixture.env.game_file.SetIntValue(SPEED, "IOPThreadChoice", static_cast<int>(ThreadSetting::On)); // the IOP thread is on already
 
 	// The governor takes its time: it warms up for two seconds of game time, waits two windows, steps down,
 	// cools down for two more, and steps again. Nothing changes on the wall until about 12 s after the switch.
@@ -765,7 +765,7 @@ TEST(AutoTuneTogether, AnEeBoundGameGetsTheGovernorAndKeepsItInTheFile)
 
 	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue(SPEED, "DynamicEECycleRate", false), true) << "kept in the file";
 	EXPECT_FALSE(game.fixture.applier.TrialLayer()->ContainsValue(SPEED, "DynamicEECycleRate"));
-	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue(SPEED, "iopThread", false), true) << "the IOP thread was not touched";
+	EXPECT_EQ(game.fixture.env.game_file.GetIntValue(SPEED, "IOPThreadChoice", 0), static_cast<int>(ThreadSetting::On)) << "the IOP thread was not touched";
 	ASSERT_EQ(game.fixture.env.committed.size(), 1u);
 	EXPECT_EQ(std::get<1>(game.fixture.env.committed[0]), "DynamicEECycleRate");
 
@@ -783,7 +783,7 @@ TEST(AutoTuneTogether, AGovernorThatSettlesTooShortWouldHaveBeenRejected)
 	// what the longer settle is for.
 	Game game;
 	game.governor_available = true;
-	game.fixture.env.game_file.SetBoolValue(SPEED, "iopThread", true);
+	game.fixture.env.game_file.SetIntValue(SPEED, "IOPThreadChoice", static_cast<int>(ThreadSetting::On));
 
 	AutoTunePolicy hasty;
 	hasty.governor_settle_game_seconds = 0.0;

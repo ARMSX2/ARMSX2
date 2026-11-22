@@ -1323,7 +1323,7 @@ SLES-50672:
 # of thread count, it tries the split first, keeps it only if the game is measurably faster, and
 # stores the result per game. It counts only where the host has at least four performance-tier
 # cores and a slower tier beside them (VMManager::Internal::CanSplitGS). It never turns the split
-# off. A player's own per-game GSBackThreadMode claims the setting and the database stands aside.
+# off. A player's GS Multi-threading choice of On or Off, global or per game, stands over it.
 # Measured on the SD865 at full speed: with the split forced on, Ratchet & Clank: Up Your Arsenal
 # took 7% more CPU per frame for the same frame rate, which is why it is no longer forced.
 #
@@ -1447,8 +1447,8 @@ SCES-52456:
 # EE thread. In the database it is a hint to the thread placement (pcsx2/Placement): it turns nothing on at
 # boot. When the game runs below full speed and the placement is due to try a change of thread count, it tries
 # the IOP thread first, keeps it only if the game is measurably faster, and stores the result per game.
-# iopThread: 0 still forces the thread off. A player's own per-game IOP Thread setting claims it, so the
-# database stands aside. IopThread::ResolveMode still turns it off by itself where it cannot run: a host that
+# iopThread: 0 still forces the thread off, unless the player chose On or Off for the IOP Thread, globally or
+# per game; a choice of Auto leaves it to the database. IopThread::ResolveMode still turns it off by itself where it cannot run: a host that
 # is not ARM64, PS1 and arcade games, an IOP breakpoint, and a CPU without enough performance-tier cores for
 # the EE, GS, IOP and (with MTVU) VU1 threads plus two more cores for everything else.
 #

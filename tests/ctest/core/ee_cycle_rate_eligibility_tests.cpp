@@ -435,12 +435,13 @@ TEST(EECycleRateProvenance, AClaimedCycleRateLeavesNoDatabaseClaimBehind)
 TEST(EECycleRateProvenance, ADatabaseEntryWithoutACycleRateRecordsNothing)
 {
 	GameDatabaseSchema::GameEntry entry;
-	entry.speedHacks.emplace_back(SpeedHack::MTVU, 1);
+	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
 
 	Pcsx2Config config;
+	config.Speedhacks.vuFlagHack = true;
 	entry.applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
 
-	EXPECT_TRUE(config.Speedhacks.vuThread);
+	EXPECT_FALSE(config.Speedhacks.vuFlagHack);
 	EXPECT_FALSE(config.GameDBSetEECycleRate);
 }
 

@@ -1110,7 +1110,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               frame N, as a settings dialog does on a paused VM, and log the mode and the thread before and after as PAUSE-TOGGLE:.\n");
 	std::fprintf(stderr, "  --iop-min-slice N: Threaded IOP thread: S_min, the budget in EE cycles the IOP lets build up before it runs a\n");
 	std::fprintf(stderr, "               slice (design 5.3). Default 0 (run whenever there is budget). A measurement knob, not a setting.\n");
-	std::fprintf(stderr, "  --iop-lockstep-skew N: Lockstep IOP thread (iopThread and iopThreadLockstep on): keep the IOP N EE cycles behind the EE\n");
+	std::fprintf(stderr, "  --iop-lockstep-skew N: Lockstep IOP thread (IOPThreadChoice=1 and iopThreadLockstep on): keep the IOP N EE cycles behind the EE\n");
 	std::fprintf(stderr, "               at every handoff instead of catching it up, apply EE-to-IOP items when the IOP's clock reaches their stamp, and\n");
 	std::fprintf(stderr, "               defer EE-started SIF0/SIF1 pumps. 0 (default) is plain Lockstep. Deterministic. A test knob, not a setting;\n");
 	std::fprintf(stderr, "               not for runs that save or load states.\n");
@@ -1995,7 +1995,7 @@ void EERunner::SettingsOverride()
 		if (const char* e = std::getenv("EERUNNER_MTVU"))
 			live_mtvu = (e[0] != '0');
 	}
-	s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "vuThread", live_mtvu);
+	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(live_mtvu ? ThreadSetting::On : ThreadSetting::Off));
 
 	// vu-aot is on by default in the product; the runner starts with it off so the twin passes and the identity
 	// runs stay comparable. `--set EmuCore/CPU/Recompiler/EnableVUAot=true` (applied after this pinning) turns it
@@ -3800,25 +3800,35 @@ namespace mvu_test_hooks
 
 // --settings-churn: the settings change a pass applies every N frames. The settings the run began with
 // are remembered and put back at the start of each pass, so every pass sees the same sequence.
+static bool IopThreadChosenOn()
+{
+	return s_settings_interface.GetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", 0) == static_cast<int>(ThreadSetting::On);
+}
+
+static void ChooseIopThread(bool on)
+{
+	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(on ? ThreadSetting::On : ThreadSetting::Off));
+}
+
 static void ApplyChurnBaseline(bool restore)
 {
 	struct Base
 	{
-		bool lockstep, iop_thread, vuaot;
-		int lag;
+		bool lockstep, vuaot;
+		int iop_thread, lag;
 	};
 	static std::optional<Base> base;
 	if (!base)
 	{
 		base = Base{s_settings_interface.GetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", false),
-			s_settings_interface.GetBoolValue("EmuCore/Speedhacks", "iopThread", false),
 			s_settings_interface.GetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", false),
+			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", 0),
 			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "iopThreadLag", 6144)};
 	}
 	if (!restore)
 		return;
 	s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", base->lockstep);
-	s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThread", base->iop_thread);
+	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", base->iop_thread);
 	s_settings_interface.SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", base->vuaot);
 	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "iopThreadLag", base->lag);
 	VMManager::ApplySettings();
@@ -3831,16 +3841,16 @@ static void ApplySettingsChurn()
 	if (s_churn_kind == "lockstep")
 	{
 		const bool on = s_settings_interface.GetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", false);
-		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThread", !on);
+		ChooseIopThread(!on);
 		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", !on);
 	}
 	else if (s_churn_kind == "threaded")
 	{
-		const bool on = s_settings_interface.GetBoolValue("EmuCore/Speedhacks", "iopThread", false);
-		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThread", !on);
+		const bool on = IopThreadChosenOn();
+		ChooseIopThread(!on);
 		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", false);
 		if (s_stress)
-			Console.WriteLn(fmt::format("STRESS: settings change: iopThread {} -> {}", on ? "on" : "off", on ? "off" : "on"));
+			Console.WriteLn(fmt::format("STRESS: settings change: IOP thread {} -> {}", on ? "on" : "off", on ? "off" : "on"));
 	}
 	else if (s_churn_kind == "vuaot")
 	{
@@ -4382,7 +4392,7 @@ static int RunSpeedhackDiff()
 			s_settings_interface.SetBoolValue("EmuCore/Speedhacks", kKnobs[k].key, ((mask >> k) & 1u) != 0u);
 		// Force the excluded knobs to their neutral / off state so they never
 		// contaminate the differential.
-		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "vuThread", false);
+		s_settings_interface.SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Off));
 		s_settings_interface.SetIntValue("EmuCore/Speedhacks", "EECycleRate", 0);
 		s_settings_interface.SetIntValue("EmuCore/Speedhacks", "EECycleSkip", 0);
 		// Speedhacks bite the EE recompiler; run it (not interp) in every pass.
