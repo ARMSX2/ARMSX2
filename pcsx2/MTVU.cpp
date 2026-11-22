@@ -157,7 +157,10 @@ void VU_Thread::ExecuteRingBuffer()
 	for (;;)
 	{
 		if (Placement::WaitSpins(Placement::WaitGroup::VU1ForWork))
+		{
+			Placement::SpinIn group(Placement::WaitGroup::VU1ForWork);
 			semaEvent.WaitForWorkWithSpin();
+		}
 		else
 			semaEvent.WaitForWork();
 		if (m_shutdown_flag.load(std::memory_order_acquire))

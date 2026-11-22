@@ -3280,7 +3280,10 @@ void VMManager::Internal::Throttle(bool vsync_start)
 		ShortSpin();
 		spin_now = GetCPUTicks();
 	}
-	Threading::AddSpinTicks(spin_now - spin_begin);
+	{
+		Placement::SpinIn group(Placement::WaitGroup::FrameLimiter);
+		Threading::AddSpinTicks(spin_now - spin_begin);
+	}
 
 	if (!vsync_start)
 	{

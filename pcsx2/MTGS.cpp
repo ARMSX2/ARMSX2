@@ -371,6 +371,7 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
 	if (Placement::WaitSpins(Placement::WaitGroup::EEOnGS) && s_ee_read_spin.ShouldSpin())
 	{
+		Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
 		const u64 spin_begin = GetCPUTicks();
 		if (!s_sem_event.WaitForEmptyWithSpin())
 			pxFailRel("MTGS Thread Died");
@@ -427,6 +428,7 @@ void MTGS::MainLoop()
 			if (s_read_fifo_served && Placement::WaitSpins(Placement::WaitGroup::GSForWork) && s_gs_read_spin.ShouldSpin())
 			{
 				s_read_fifo_served = false;
+				Placement::SpinIn group(Placement::WaitGroup::GSForWork);
 				const u64 spin_begin = GetCPUTicks();
 				s_sem_event.WaitForWorkWithSpin();
 				s_gs_read_spin.Record(GetCPUTicks() - spin_begin);
@@ -565,7 +567,10 @@ void MTGS::MainLoop()
 						mtvu_lock.unlock();
 						// Wait for MTVU to complete vu1 program
 						if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
+						{
+							Placement::SpinIn group(Placement::WaitGroup::GSForWork);
 							vu1Thread.semaXGkick.WaitWithSpin();
+						}
 						else
 							vu1Thread.semaXGkick.Wait();
 						mtvu_lock.lock();
@@ -904,6 +909,7 @@ void MTGS::GenericStall(uint size)
 		{
 			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
 			SetEvent();
+			Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
 			const u64 spin_begin = GetCPUTicks();
 			while (true)
 			{

@@ -779,6 +779,7 @@ GSBackQueue::DrawNode* GSState::AcquireDrawNode()
 		if (m_chan->draw_arena.size() < GSBackQueue::Channel::kMaxDrawNodes)
 			break;
 
+		Placement::SpinIn group(Placement::WaitGroup::GSBack); // a full queue is rare: tagged either way
 		m_chan->space.Wait([this]() {
 			return m_chan->draw_free.Size() >= GSBackQueue::Channel::kDrawRefill;
 		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
@@ -832,6 +833,7 @@ GSBackQueue::PayloadNode* GSState::AcquirePayloadNode()
 		if (m_chan->payload_arena.size() < GSBackQueue::Channel::kMaxPayloadNodes)
 			break;
 
+		Placement::SpinIn group(Placement::WaitGroup::GSBack); // a full queue is rare: tagged either way
 		m_chan->space.Wait([this]() {
 			return m_chan->payload_free.Size() >= GSBackQueue::Channel::kPayloadRefill;
 		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
@@ -941,7 +943,10 @@ void GSState::BackThreadLoop()
 	for (;;)
 	{
 		if (Placement::WaitSpins(Placement::WaitGroup::GSBack))
+		{
+			Placement::SpinIn group(Placement::WaitGroup::GSBack);
 			m_chan->sema.WaitForWorkWithSpin();
+		}
 		else
 			m_chan->sema.WaitForWork();
 

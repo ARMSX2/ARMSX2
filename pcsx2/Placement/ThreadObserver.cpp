@@ -43,6 +43,7 @@ namespace ThreadObserver
 		{
 			u32 tid = 0;
 			const std::atomic<u64>* spin = nullptr;
+			const std::array<std::atomic<u64>, Threading::kSpinGroups>* group_spin = nullptr;
 			u32 samples = 0;
 			std::array<u32, kMaxClasses + 1> class_samples = {}; // last entry: a processor with no class
 		};
@@ -154,6 +155,7 @@ namespace ThreadObserver
 			u64 cpu_ns = 0;
 			u64 wait_ns = 0;
 			u64 spin_ns = 0;
+			std::array<u64, Threading::kSpinGroups> group_spin_ns = {};
 		};
 
 		struct SamplerState
@@ -210,6 +212,7 @@ namespace ThreadObserver
 			{
 				u32 tid;
 				u64 spin_ns;
+				std::array<u64, Threading::kSpinGroups> group_spin_ns;
 				u32 samples;
 				std::array<u32, kMaxClasses + 1> class_samples;
 			};
@@ -219,7 +222,11 @@ namespace ThreadObserver
 				for (size_t i = 0; i < kRoles; i++)
 				{
 					ThreadSlot& slot = s_threads[i];
-					snap[i] = {slot.tid, slot.spin ? slot.spin->load(std::memory_order_relaxed) : 0, slot.samples, slot.class_samples};
+					std::array<u64, Threading::kSpinGroups> groups = {};
+					for (size_t g = 0; slot.group_spin && g < Threading::kSpinGroups; g++)
+						groups[g] = (*slot.group_spin)[g].load(std::memory_order_relaxed);
+					snap[i] = {slot.tid, slot.spin ? slot.spin->load(std::memory_order_relaxed) : 0, groups, slot.samples,
+						slot.class_samples};
 					slot.samples = 0;
 					slot.class_samples = {};
 				}
@@ -242,6 +249,7 @@ namespace ThreadObserver
 			st.self_cpu_ns = self_cpu;
 
 			const auto ms = [](u64 ns) { return static_cast<double>(ns) / 1e6; };
+			std::array<double, Threading::kSpinGroups> rec_group_ms = {};
 
 			std::string threads;
 			for (size_t i = 0; i < kRoles; i++)
@@ -272,6 +280,8 @@ namespace ThreadObserver
 				{
 					const u64 spin_d = s.spin_ns - base.spin_ns;
 					spin = fmt::format("{:.3f}", ms(spin_d));
+					for (size_t g = 0; g < Threading::kSpinGroups; g++)
+						rec_group_ms[g] += ms(s.group_spin_ns[g] - base.group_spin_ns[g]);
 					if (cpu_ns)
 					{
 						const u64 cpu_d = *cpu_ns - base.cpu_ns;
@@ -281,7 +291,7 @@ namespace ThreadObserver
 					if (wait_ns)
 						runq = fmt::format("{:.3f}", ms(*wait_ns - base.wait_ns));
 				}
-				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns};
+				base = {s.tid, cpu_ns.value_or(0), wait_ns.value_or(0), s.spin_ns, s.group_spin_ns};
 
 				std::string shares;
 				const size_t nclasses = std::min(st.classes.size(), kMaxClasses);
@@ -318,14 +328,23 @@ namespace ThreadObserver
 			Placement::OnWindow(cpuset.cpus, allowed_now);
 			const u64 helpers = Placement::HelperMask();
 
+			// Spin time of the five threads by wait group; the ungrouped sites (the EE's VU1 ring yield, the GS
+			// thread's Vulkan fence, the IOP's waits) are their own entry.
+			std::string by_group;
+			for (size_t g = 0; g < Threading::kSpinGroups; g++)
+			{
+				const char* name = g < Placement::kWaitGroupCount ? Placement::WaitGroupName(static_cast<Placement::WaitGroup>(g)) : "ungrouped";
+				by_group += fmt::format("{}\"{}\":{:.3f}", g ? "," : "", name, rec_group_ms[g]);
+			}
+
 			std::string record = fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
 				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
-				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},"
+				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
 				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				++st.seq, window_s * 1000.0, frames, window_s > 0 ? frames / window_s : 0.0, longest,
 				PerformanceMetrics::GetSpeed(), self_ms, OptHex(process_allowed), OptHex(cpuset.cpus), cpuset.file, Hex(helpers),
-				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), WaitsJson(), classes, threads);
+				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), WaitsJson(), by_group, classes, threads);
 
 			if (s_trace.load(std::memory_order_relaxed))
 				Console.WriteLn("Placement: %s", record.c_str());
@@ -437,6 +456,7 @@ namespace ThreadObserver
 			s_threads[i] = {};
 			s_threads[i].tid = tid;
 			s_threads[i].spin = Threading::GetSpinCounterOfCallingThread();
+			s_threads[i].group_spin = Threading::GetGroupSpinCountersOfCallingThread();
 		}
 		// The thread inherited its creator's mask; it gets its own now if the placement has named one.
 		if (const u64 forced = s_forced[i].load(std::memory_order_relaxed); forced != 0)

@@ -24,6 +24,7 @@
 #include "Placement/Placement.h"
 
 #include "common/Pcsx2Defs.h"
+#include "common/SpinTime.h"
 
 #include <array>
 #include <atomic>
@@ -44,6 +45,18 @@ namespace Placement
 	}
 
 	/// The plan's policy for a group (Placement::ApplyWaits). A forced policy wins over it until released.
+	static_assert(kWaitGroupCount + 1 == Threading::kSpinGroups, "spin time is counted per wait group, then ungrouped");
+
+	/// Around a spinning wait of a group: its spin time counts toward the group (Threading::SpinGroupScope).
+	class SpinIn : public Threading::SpinGroupScope
+	{
+	public:
+		__forceinline_odr explicit SpinIn(WaitGroup group)
+			: Threading::SpinGroupScope(static_cast<u8>(group))
+		{
+		}
+	};
+
 	void SetWaitPolicy(WaitGroup group, Wait wait);
 	/// The policy in effect: the forced one if there is one, else the plan's.
 	Wait GetWaitPolicy(WaitGroup group);

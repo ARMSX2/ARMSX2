@@ -5,6 +5,8 @@
 #include "common/HostSys.h"
 
 thread_local constinit std::atomic<u64> Threading::t_spin_time_ns{0};
+thread_local constinit std::array<std::atomic<u64>, Threading::kSpinGroups> Threading::t_group_spin_ns{};
+thread_local constinit u8 Threading::t_spin_group = Threading::kSpinUngrouped;
 
 void Threading::AddSpinTicks(u64 ticks)
 {
@@ -16,4 +18,9 @@ void Threading::AddSpinTicks(u64 ticks)
 const std::atomic<u64>* Threading::GetSpinCounterOfCallingThread()
 {
 	return &t_spin_time_ns;
+}
+
+const std::array<std::atomic<u64>, Threading::kSpinGroups>* Threading::GetGroupSpinCountersOfCallingThread()
+{
+	return &t_group_spin_ns;
 }

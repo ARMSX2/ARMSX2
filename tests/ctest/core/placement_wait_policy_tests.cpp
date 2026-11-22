@@ -103,6 +103,22 @@ TEST_F(WaitPolicyTest, AForcedPolicyWinsOverThePlanUntilReleased)
 	EXPECT_FALSE(ForcedWaitPolicy(WaitGroup::EEOnGS).has_value());
 }
 
+TEST_F(WaitPolicyTest, SpinTimeIsCountedByTheGroupItWasSpentIn)
+{
+	const auto group = [](size_t g) { return Threading::t_group_spin_ns[g].load(std::memory_order_relaxed); };
+	const u64 limiter = group(static_cast<size_t>(WaitGroup::FrameLimiter));
+	const u64 ungrouped = group(Threading::kSpinUngrouped);
+	const u64 total = SpinNs();
+	{
+		SpinIn in(WaitGroup::FrameLimiter);
+		Threading::AddSpinTime(1000);
+	}
+	Threading::AddSpinTime(500);
+	EXPECT_EQ(group(static_cast<size_t>(WaitGroup::FrameLimiter)) - limiter, 1000u);
+	EXPECT_EQ(group(Threading::kSpinUngrouped) - ungrouped, 500u) << "outside a group's scope a spin is ungrouped";
+	EXPECT_EQ(SpinNs() - total, 1500u) << "the thread's total counts both";
+}
+
 TEST_F(WaitPolicyTest, NamesRoundTrip)
 {
 	for (size_t g = 0; g < kWaitGroupCount; g++)
