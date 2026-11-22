@@ -81,6 +81,7 @@ namespace
 		Plan in_effect;
 		bool held = false;
 		bool waits = true;
+		StructureHints hints;
 		std::vector<ControllerAction> log;
 		/// What the game measures under the plan in effect.
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
@@ -116,6 +117,7 @@ namespace
 			ctx.in_effect = in_effect;
 			ctx.waits_settable = waits;
 			ctx.held = held;
+			ctx.hints = hints;
 			const ControllerAction a = ctl.OnWindow(Window(), ctx);
 			Carry(a);
 			return a;
@@ -373,6 +375,117 @@ TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)
 	ASSERT_EQ(undo.kind, Kind::Undo);
 	EXPECT_FALSE(undo.remembered) << "not written to the record: it says nothing about the game";
 	EXPECT_NE(undo.reason.find("did not take effect"), std::string::npos);
+}
+
+namespace
+{
+	// MQ65: 4 A53 (cpu0-3, capacity 611), 4 A73 (cpu4-7, 1024). Layout 1024x4_611x4.
+	const std::vector<u32> kMq65 = {611, 611, 611, 611, 1024, 1024, 1024, 1024};
+
+	// Need for Speed: Hot Pursuit 2 on the MQ65 at 67% speed, as measured with today's placement: work with spin removed,
+	// ms per second on the A73s, EE 625, GS 825, VU1 499 (half of VU1's samples on the A53s, so counted at their speed
+	// for that half); the IOP thread's work on the A53s is about 200 ms per second, 122 in A73 seconds.
+	Demand NfsHp2Demand()
+	{
+		const double fps = 41.0;
+		Demand d;
+		d[Thread::EE].work = 0.625 / fps;
+		d[Thread::GSFront].work = 0.825 / fps;
+		d[Thread::VU1].work = 0.499 * (0.5 + 0.5 * 611.0 / 1024.0) / fps;
+		d[Thread::IOP].work = 0.122 / fps;
+		d.ee_wait_share_gs = 0.25;
+		d.ee_wait_share_vu1 = 0.05;
+		d.ee_wait_share_iop = 0.15;
+		d.frame_seconds = 1.0 / fps;
+		d.budget_seconds = 1.0 / 59.94;
+		return d;
+	}
+
+	// Every thread that `before` and `after` both have keeps its mask, and no frame thread is on the A53s alone.
+	void ExpectOnlyTheSwitchMoved(const Plan& before, const Plan& after, const std::string& why)
+	{
+		ASSERT_EQ(PlacementController::StructuralDistance(before, after), 1) << why;
+		for (size_t i = 0; i < kThreadCount; i++)
+		{
+			if (before.masks[i] && after.masks[i])
+				EXPECT_EQ(after.masks[i], before.masks[i]) << "thread " << i << " moved in the trial of a switch: " << why;
+		}
+		for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+			EXPECT_NE(after.Mask(t), 0x0Fu) << "a frame thread on the A53s: " << why;
+	}
+} // namespace
+
+TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
+{
+	// NFS HP2 kept the IOP thread on the A53s; the split's trial then also put VU1 on the A53s and the IOP thread on
+	// the A73s, lost 5.5%, and the split was stored as a loss (the EE waits on the IOP thread here, so the model liked the
+	// IOP thread on the A73s). The split with the IOP thread left on the A53s, set by hand, measured +5.5%.
+	Rig rig;
+	rig.host = View(kMq65);
+	rig.limits = {};
+	rig.demand = NfsHp2Demand();
+	rig.fps_of = [](const Plan&) { return 41.0; };
+	rig.hints = {false, true};
+	const Plan iop_on = StandingLayout(rig.host, Fixed(true, false, true));
+	ASSERT_EQ(iop_on.Mask(Thread::IOP), 0x0Fu);
+	ASSERT_EQ(iop_on.Mask(Thread::VU1), 0xF0u);
+	rig.Begin(iop_on);
+	rig.FeedFor(120.0);
+
+	bool split_tried = false;
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind != Kind::StartTrial || a.trial != TrialKind::Structural)
+			continue;
+		ExpectOnlyTheSwitchMoved(iop_on, a.plan, a.reason);
+		if (a.plan.gs_split)
+		{
+			split_tried = true;
+			EXPECT_EQ(a.plan.Mask(Thread::IOP), 0x0Fu) << a.reason;
+			EXPECT_NE(a.plan.Mask(Thread::GSBack) & 0xF0u, 0u) << "the back thread where one processor carries it: " << a.reason;
+		}
+	}
+	EXPECT_TRUE(split_tried);
+
+	// From the standing plan the same: every switch it tries moves nothing else.
+	Rig plain;
+	plain.host = rig.host;
+	plain.limits = {};
+	plain.demand = NfsHp2Demand();
+	plain.fps_of = [](const Plan&) { return 41.0; };
+	const Plan standing = StandingLayout(plain.host, plain.limits);
+	plain.Begin(standing);
+	plain.FeedFor(120.0);
+	EXPECT_GE(plain.Count(Kind::StartTrial, TrialKind::Structural), 1u);
+	for (const ControllerAction& a : plain.log)
+	{
+		if (a.kind == Kind::StartTrial && a.trial == TrialKind::Structural)
+			ExpectOnlyTheSwitchMoved(standing, a.plan, a.reason);
+	}
+}
+
+TEST(PlacementSwitch, EachSwitchTheControllerCanTryAddsOrRemovesOneThreadAndNothingElse)
+{
+	// The planner's list of switches, on the MQ65, the SD865 and the RG 55G1, from the standing layouts with and without
+	// the IOP thread.
+	for (const std::vector<u32>* caps : {&kMq65, &kSd865})
+	{
+		const HostView host = View(*caps);
+		for (const bool iop : {false, true})
+		{
+			Plan current = StandingLayout(host, Fixed(iop, false, true));
+			current.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+			const std::vector<Candidate> switches = RankSwitches(host, NfsHp2Demand(), {}, current);
+			ASSERT_FALSE(switches.empty());
+			for (const Candidate& c : switches)
+			{
+				ExpectOnlyTheSwitchMoved(current, c.plan, "planner");
+				EXPECT_EQ(c.plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep) << "a wait of a thread in both is kept";
+				EXPECT_TRUE(IsValid(c.plan, host, {}));
+				ASSERT_TRUE(c.score.has_value());
+			}
+		}
+	}
 }
 
 // ---- full speed: free changes ----

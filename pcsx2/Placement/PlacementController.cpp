@@ -430,16 +430,19 @@ namespace Placement
 			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while.
 			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows)
 			{
-				// The game database's hint first: the best-ranked plan that turns the hinted thread on.
+				// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it
+				// measures is the switch's. The game database's hint first: the best-ranked plan that turns the hinted
+				// thread on.
+				const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
 				const auto hinted = [&](const Plan& p) {
 					return (ctx.hints.iop_thread && p.iop_thread && !m_current.iop_thread) ||
 					       (ctx.hints.gs_split && p.gs_split && !m_current.gs_split);
 				};
 				for (const bool hints_only : {true, false})
 				{
-					for (const Candidate& c : ranked)
+					for (const Candidate& c : switches)
 					{
-						if (StructuralDistance(c.plan, m_current) != 1 || refused(c.plan) || (hints_only && !hinted(c.plan)))
+						if (refused(c.plan) || (hints_only && !hinted(c.plan)))
 							continue;
 						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
 							continue;

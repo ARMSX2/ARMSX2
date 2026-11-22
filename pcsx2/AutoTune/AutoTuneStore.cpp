@@ -267,6 +267,8 @@ int AutoTune::ReadStoreVersion(const SettingsInterface& si)
 
 void AutoTune::WriteStoreVersion(SettingsInterface& si)
 {
+	if (const int version = ReadStoreVersion(si); version == 2)
+		Placement::DropStoredLosses(si);
 	si.SetIntValue(kStoreSection, kStoreVersionKey, kStoreVersion);
 }
 

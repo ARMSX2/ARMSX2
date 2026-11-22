@@ -7,14 +7,15 @@
 // plan or from none:
 //
 //   [AutoTune]
-//   Version = 2
+//   Version = 3
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
 //
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
-// WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin.
+// WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin. The losses of
+// a version 2 record are not read (AutoTune::kStoreVersion).
 //
 // Nothing here is in EmuCore: reading or writing it never touches a setting the recompilers or the renderer watch.
 // "Reset auto-tune for this game" removes the whole section, these lines with it.
@@ -48,6 +49,9 @@ namespace Placement
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 	/// Idempotent.
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
+
+	/// Removes every layout's stored losses (AutoTune::kStoreVersion: version 2's are not evidence).
+	void DropStoredLosses(SettingsInterface& si);
 
 	/// One line per layout with a kept plan, for the per-game auto-tune list: the structure, in words.
 	std::vector<std::string> DescribeStoredPlans(const SettingsInterface& si);

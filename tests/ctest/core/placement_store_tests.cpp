@@ -132,6 +132,45 @@ TEST(PlacementStore, ARecordWithoutAVersionIsVersionOne)
 	EXPECT_EQ(AutoTune::ReadRejected(game).size(), 1u) << "and reads the old lines as they were";
 }
 
+TEST(PlacementStore, LossesStoredByAVersionTwoRecordAreDropped)
+{
+	// Version 2 builds tried a structural switch with other masks moved in the same trial (on the MQ65, frame threads on
+	// the A53s) and stored the loss against the switch. Those losses are not read, and go when the record is next written,
+	// whoever writes it. The kept plan stays.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const Plan kept = StandingLayout(host, Fixed(true, false, true));
+	const Plan lost = StandingLayout(host, Fixed(false, true, true));
+	const auto v2_record = [&] {
+		MemorySettingsInterface game;
+		WriteKeptPlan(game, sig, classes, kept);
+		AddRejectedPlan(game, sig, classes, lost);
+		game.SetIntValue(AutoTune::kStoreSection, AutoTune::kStoreVersionKey, 2);
+		return game;
+	};
+
+	MemorySettingsInterface game = v2_record();
+	StoredRecord record = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(record.kept.has_value());
+	EXPECT_EQ(*record.kept, kept);
+	EXPECT_TRUE(record.rejected.empty()) << "a version 2 loss is not read";
+
+	// A placement write upgrades the record without the old losses.
+	AddRejectedPlan(game, sig, classes, GsOnLittleCores(host, Fixed(false, false, true)));
+	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
+	record = ReadStoredRecord(game, sig, classes);
+	ASSERT_EQ(record.rejected.size(), 1u);
+	EXPECT_EQ(record.rejected[0], GsOnLittleCores(host, Fixed(false, false, true)));
+
+	// So does one of auto-tune's own writes.
+	MemorySettingsInterface other = v2_record();
+	AutoTune::RecordRejected(other, {AutoTuneLever::Blending, 0.0});
+	EXPECT_EQ(AutoTune::ReadStoreVersion(other), AutoTune::kStoreVersion);
+	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).rejected.empty());
+	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).kept.has_value());
+}
+
 TEST(PlacementStore, ARecordFromBeforeTheIopThreadsWaitGroupReadsItAsSpinning)
 {
 	// Five wait letters: written before WaitGroup::IOPForWork. The plan reads back with that group spinning, and is

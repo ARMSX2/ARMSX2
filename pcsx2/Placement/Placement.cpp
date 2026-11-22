@@ -176,6 +176,18 @@ namespace
 		return a.waits < b.waits;
 	}
 
+	/// The masks any thread but the EE may be given: the fast classes, the slow ones, the whole set; none empty or
+	/// equal to another.
+	std::vector<u64> Menu(const Sets& sets)
+	{
+		std::vector<u64> menu = {sets.fast};
+		if (sets.slow)
+			menu.push_back(sets.slow);
+		if (sets.all != sets.fast)
+			menu.push_back(sets.all);
+		return menu;
+	}
+
 	/// Every plan worth scoring, each once, in a fixed order: structure, then masks, then waits. Invalid ones are
 	/// dropped later.
 	std::vector<Plan> Enumerate(const std::vector<ProcessorClass>& classes, bool with_sleep)
@@ -183,14 +195,9 @@ namespace
 		// The EE thread is never put on the slow classes alone. A set that is empty or equal to another is left out.
 		const Sets sets = MakeSets(classes);
 		std::vector<u64> ee_menu = {sets.fast};
-		std::vector<u64> menu = {sets.fast};
-		if (sets.slow)
-			menu.push_back(sets.slow);
 		if (sets.all != sets.fast)
-		{
 			ee_menu.push_back(sets.all);
-			menu.push_back(sets.all);
-		}
+		const std::vector<u64> menu = Menu(sets);
 
 		std::vector<Plan> plans;
 		for (int bits = 0; bits < 8; bits++)
@@ -579,6 +586,66 @@ std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, con
 		return Closer(a.distance, b.distance);
 	});
 
+	out.reserve(entries.size());
+	for (Entry& e : entries)
+		out.push_back(std::move(e.candidate));
+	return out;
+}
+
+std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, const Demand& demand, const Limits& limits,
+	const Plan& current)
+{
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	std::vector<Candidate> out;
+	if (classes.empty())
+		return out;
+	const PrimeSplit split = PrimeOf(host);
+	const std::optional<Thread> owner = current.prime ? std::optional<Thread>(current.prime_owner) : std::nullopt;
+	const std::vector<u64> menu = Menu(MakeSets(classes));
+
+	struct Entry
+	{
+		Candidate candidate;
+		Distance distance;
+	};
+	std::vector<Entry> entries;
+	const struct
+	{
+		Thread thread;
+		WaitGroup group;
+		bool Plan::*on;
+	} switches[] = {
+		{Thread::IOP, WaitGroup::IOPForWork, &Plan::iop_thread},
+		{Thread::GSBack, WaitGroup::GSBack, &Plan::gs_split},
+		{Thread::VU1, WaitGroup::VU1ForWork, &Plan::vu1_thread},
+	};
+	for (const auto& sw : switches)
+	{
+		Plan base = current;
+		base.prime = 0;
+		base.prime_owner = Thread::EE;
+		base.*sw.on = !(current.*sw.on);
+		base.waits[static_cast<size_t>(sw.group)] = Wait::Spin;
+		const std::vector<u64> masks = (base.*sw.on) ? menu : std::vector<u64>{0};
+		for (u64 mask : masks)
+		{
+			Plan plan = base;
+			plan.masks[Idx(sw.thread)] = mask;
+			plan.helper_mask = HelperMask(plan, classes);
+			if (!IsValidFor(plan, classes, limits) || !Carries(plan, classes, demand, current))
+				continue;
+			Entry e;
+			e.candidate.plan = FitPrime(plan, split, owner);
+			e.candidate.score = ScorePlan(e.candidate.plan, classes, demand, current);
+			e.distance = DistanceBetween(e.candidate.plan, current, classes);
+			entries.push_back(e);
+		}
+	}
+	std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+		if (a.candidate.score->frame_seconds != b.candidate.score->frame_seconds)
+			return a.candidate.score->frame_seconds < b.candidate.score->frame_seconds;
+		return Closer(a.distance, b.distance);
+	});
 	out.reserve(entries.size());
 	for (Entry& e : entries)
 		out.push_back(std::move(e.candidate));

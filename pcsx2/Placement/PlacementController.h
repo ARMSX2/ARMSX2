@@ -20,7 +20,8 @@
 //               frame rate beats the baseline by more than the larger of mask_bar and twice the baseline's own
 //               window-to-window spread.
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
-//               renderer). Never two at once, never at full speed. Only after a state load or scene break, or once
+//               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
+//               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a state load or scene break, or once
 //               the game has been under below_speed_pct for below_windows windows in a row. Bar structural_bar.
 //               A switch the game database hints at (StructureHints) is tried before the ranked order.
 //   free        at full speed with headroom (no late frame for headroom_windows): one mask or one wait group at a

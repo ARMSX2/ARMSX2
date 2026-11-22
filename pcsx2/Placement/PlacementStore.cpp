@@ -181,11 +181,12 @@ namespace Placement
 		StoredRecord record;
 		const std::string kept_key = std::string(kKeptPrefix) + signature;
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
+		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
 			if (key == kept_key)
 				record.kept = DecodePlan(value, classes);
-			else if (StartsWith(key, rejected_prefix.c_str()))
+			else if (losses && StartsWith(key, rejected_prefix.c_str()))
 			{
 				if (std::optional<Plan> p = DecodePlan(value, classes))
 					record.rejected.push_back(*p);
@@ -202,6 +203,8 @@ namespace Placement
 
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
 	{
+		// First: an upgrade from version 2 drops the old losses, which must not be read back below.
+		AutoTune::WriteStoreVersion(si);
 		const std::string text = EncodePlan(plan, classes);
 		const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
 		std::vector<std::pair<size_t, std::string>> found;
@@ -221,8 +224,16 @@ namespace Placement
 		for (auto& f : found)
 			lines.push_back(std::move(f.second));
 		lines.push_back(text);
-		AutoTune::WriteStoreVersion(si);
 		WriteRejected(si, signature, lines);
+	}
+
+	void DropStoredLosses(SettingsInterface& si)
+	{
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (StartsWith(key, kRejectedPrefix))
+				si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+		}
 	}
 
 	std::vector<std::string> DescribeStoredPlans(const SettingsInterface& si)
