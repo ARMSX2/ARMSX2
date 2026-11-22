@@ -8,7 +8,7 @@ namespace Placement
 	namespace
 	{
 		constexpr std::array<const char*, kWaitGroupCount> kWaitGroupNames = {
-			"eeongs", "gsforwork", "vu1forwork", "gsback", "limiter"};
+			"eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "iopforwork"};
 
 		// What the plan asked for and what the debug socket forces (0 none, else 1 + Wait). The sites read only the
 		// effective value, Detail::s_wait_policy, which every setter below writes.

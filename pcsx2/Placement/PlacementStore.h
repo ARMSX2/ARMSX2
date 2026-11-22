@@ -8,13 +8,13 @@
 //
 //   [AutoTune]
 //   Version = 2
-//   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=sssss
-//   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=sssss
+//   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
+//   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
 //
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
-// WaitGroup order.
+// WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin.
 //
 // Nothing here is in EmuCore: reading or writing it never touches a setting the recompilers or the renderer watch.
 // "Reset auto-tune for this game" removes the whole section, these lines with it.

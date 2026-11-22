@@ -131,3 +131,17 @@ TEST(PlacementStore, ARecordWithoutAVersionIsVersionOne)
 	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion) << "any write sets it";
 	EXPECT_EQ(AutoTune::ReadRejected(game).size(), 1u) << "and reads the old lines as they were";
 }
+
+TEST(PlacementStore, ARecordFromBeforeTheIopThreadsWaitGroupReadsItAsSpinning)
+{
+	// Five wait letters: written before WaitGroup::IOPForWork. The plan reads back with that group spinning, and is
+	// written again with six.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::optional<Plan> old = DecodePlan("iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=sssSs", classes);
+	ASSERT_TRUE(old.has_value());
+	EXPECT_EQ(old->WaitOf(WaitGroup::GSBack), Wait::Sleep);
+	EXPECT_EQ(old->WaitOf(WaitGroup::IOPForWork), Wait::Spin);
+	EXPECT_NE(EncodePlan(*old, classes).find("waits=sssSss"), std::string::npos);
+	EXPECT_FALSE(DecodePlan("iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssss", classes).has_value());
+}

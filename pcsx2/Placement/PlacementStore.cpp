@@ -134,9 +134,10 @@ namespace Placement
 				ok = flag(&plan.vu1_thread, 1u << 2);
 			else if (name == "waits")
 			{
-				if (value.size() != kWaitGroupCount)
+				// A record written before the IOP thread's group existed has one letter fewer: that group spun.
+				if (value.size() != kWaitGroupCount && value.size() != kWaitGroupCount - 1)
 					return std::nullopt;
-				for (size_t g = 0; g < kWaitGroupCount; g++)
+				for (size_t g = 0; g < value.size(); g++)
 				{
 					if (value[g] != 's' && value[g] != 'S')
 						return std::nullopt;

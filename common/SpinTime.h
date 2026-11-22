@@ -23,7 +23,7 @@
 
 namespace Threading
 {
-	inline constexpr size_t kSpinGroups = 6; // five wait groups, then ungrouped
+	inline constexpr size_t kSpinGroups = 7; // six wait groups, then ungrouped
 	inline constexpr u8 kSpinUngrouped = kSpinGroups - 1;
 
 	extern thread_local constinit std::atomic<u64> t_spin_time_ns;

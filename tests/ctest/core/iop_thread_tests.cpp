@@ -21,6 +21,8 @@
 #include <gtest/gtest.h>
 
 #include "IopThread/IopThread.h"
+#include "Placement/WaitPolicy.h"
+#include "common/SpinTime.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2724,6 +2726,50 @@ namespace
 		Publish(500);
 		ASSERT_TRUE(WaitFor([&] { return thread->PublishedPos() >= 500; }, 2s)) << "the publish's own wake-up must reach a sleeping IOP";
 		EXPECT_GE(thread->GetStats().wakes_sent, 1u);
+	}
+
+	TEST_F(IopThreadObject, WhileItsWaitGroupSleepsTheIdleIopSleepsAfterAShortWatchAndAPublishStillWakesIt)
+	{
+		// The same watch of two seconds as above, but the IOP thread's wait group asleep: it watches at most
+		// kSleepingIdleWatchNs, then sleeps, and the EE's publish wakes it as before.
+		struct GroupAsleep
+		{
+			GroupAsleep() { Placement::ForceWaitPolicy(Placement::WaitGroup::IOPForWork, Placement::Wait::Sleep); }
+			~GroupAsleep() { Placement::ForceWaitPolicy(Placement::WaitGroup::IOPForWork, std::nullopt); }
+		} asleep;
+		Params p = BaseParams();
+		p.idle_spin_ns = 2'000'000'000;
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(p));
+		ASSERT_TRUE(WaitFor([&] { return thread->GetStats().parks >= 1 && thread->IsSleeping(); }, 1s))
+			<< "with its group asleep the IOP must not watch for idle_spin_ns";
+		Publish(500);
+		ASSERT_TRUE(WaitFor([&] { return thread->PublishedPos() >= 500; }, 2s)) << "the publish's own wake-up must reach a sleeping IOP";
+		EXPECT_GE(thread->GetStats().wakes_sent, 1u);
+	}
+
+	TEST_F(IopThreadObject, TheIdleWatchCountsAsTheIopThreadsWaitGroupsSpin)
+	{
+		// The watch is spin time of the IOPForWork group, so the window record says which group the IOP spent it in.
+		Params p = BaseParams();
+		p.idle_spin_ns = 200'000;
+		StopOnExit stop_on_exit(*thread);
+		std::atomic<const std::array<std::atomic<u64>, Threading::kSpinGroups>*> counters{nullptr};
+		const auto inner = p.run_slice;
+		p.run_slice = [&counters, inner](u64 from, u64 target) {
+			counters.store(Threading::GetGroupSpinCountersOfCallingThread());
+			return inner(from, target);
+		};
+		ASSERT_TRUE(thread->Start(p));
+		Publish(100);
+		ASSERT_TRUE(WaitFor([&] { return counters.load() != nullptr && thread->IsSleeping(); }, 2s));
+		// The watch is counted when the wait ends: wake it with work, and let it run that work.
+		const u64 parks = thread->GetStats().parks;
+		Publish(200);
+		ASSERT_TRUE(WaitFor([&] { return thread->PublishedPos() >= 200 && thread->GetStats().parks > parks; }, 2s));
+		const auto& groups = *counters.load();
+		EXPECT_GE(groups[static_cast<size_t>(Placement::WaitGroup::IOPForWork)].load(), 100'000u);
+		EXPECT_EQ(groups[Threading::kSpinUngrouped].load(), 0u);
 	}
 
 	// The handshake that keeps an EE publish and an IOP going to sleep from missing each other (IopThread.h,

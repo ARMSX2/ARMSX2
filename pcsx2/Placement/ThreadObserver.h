@@ -113,7 +113,8 @@ namespace ThreadObserver
 	///   mask <thread> <hex>       force a thread's mask
 	///   helpers <hex>             force every thread other than the five onto a mask
 	///   clear [<thread>|helpers|waits|<group>]  drop forced masks and wait policies (all of them with no argument)
-	///   wait <group|all> spin|sleep  force a wait group's policy: eeongs, gsforwork, vu1forwork, gsback, limiter
+	///   wait <group|all> spin|sleep  force a wait group's policy: eeongs, gsforwork, vu1forwork, gsback, limiter,
+	///                                iopforwork
 	///   controller [hold|run]     the placement controller's state; hold freezes it, run lets it go again
 	std::string HandleCommand(std::string_view command);
 } // namespace ThreadObserver

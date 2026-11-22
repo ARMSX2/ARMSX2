@@ -121,6 +121,8 @@ namespace
 			return plan.gs_split;
 		if (g == WaitGroup::VU1ForWork)
 			return plan.vu1_thread;
+		if (g == WaitGroup::IOPForWork)
+			return plan.iop_thread;
 		return true;
 	}
 

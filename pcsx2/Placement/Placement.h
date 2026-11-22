@@ -15,7 +15,7 @@
 //                 outside it is ever seen, so nothing outside it is ever chosen.
 //   class         processors of about the same speed, derived from their capacities (DeriveClasses).
 //   hot thread    EE, GS front, GS back, VU1, IOP: the threads that run all frame. The IOP thread
-//                 never sleeps while it waits for the EE, so it is always counted as busy.
+//                 is counted as busy while its idle watch spins (WaitGroup::IOPForWork).
 //   helper thread audio callback, compile workers, cache writer: placed off the hot threads' cores.
 //   demand        per thread, the seconds of work in a frame with spinning taken out, in seconds on
 //                 the fastest class of the allowed set.
@@ -42,7 +42,7 @@ namespace Placement
 	inline constexpr size_t kThreadCount = 5;
 
 	/// Wait sites grouped by who waits for what. Each group spins or sleeps on its own. The EE's waits
-	/// on the IOP are not here: they never sleep by design, which is why the IOP thread counts as busy.
+	/// on the IOP are not here: they never sleep by design.
 	enum class WaitGroup : u8
 	{
 		EEOnGS, // the EE waiting for the GS thread to drain or make room
@@ -50,8 +50,9 @@ namespace Placement
 		VU1ForWork, // the VU1 thread waiting for work
 		GSBack, // the GS back thread waiting for work and for queue space
 		FrameLimiter, // the EE thread waiting out the rest of the frame at full speed
+		IOPForWork, // the IOP thread, idle, watching for the EE to give it work
 	};
-	inline constexpr size_t kWaitGroupCount = 5;
+	inline constexpr size_t kWaitGroupCount = 6;
 
 	enum class Wait : u8
 	{

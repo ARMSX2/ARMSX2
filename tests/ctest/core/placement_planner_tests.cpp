@@ -202,7 +202,8 @@ namespace
 		for (size_t g = 0; g < kWaitGroupCount; g++)
 		{
 			const bool present = (g != static_cast<size_t>(WaitGroup::GSBack) || plan.gs_split) &&
-			                     (g != static_cast<size_t>(WaitGroup::VU1ForWork) || plan.vu1_thread);
+			                     (g != static_cast<size_t>(WaitGroup::VU1ForWork) || plan.vu1_thread) &&
+			                     (g != static_cast<size_t>(WaitGroup::IOPForWork) || plan.iop_thread);
 			if (present && plan.waits[g] != Wait::Sleep)
 				return false;
 		}
@@ -880,4 +881,36 @@ TEST(PlacementPrime, AThreeThreadLoadKeepsAllThreeOffEachOthersProcessor)
 			}
 		}
 	}
+}
+
+// --- the IOP thread's own wait ---
+
+TEST(PlacementIopWait, AtFullSpeedTheIopThreadsWatchMaySleepAndBelowItNever)
+{
+	// The IOP thread on the SD865's little cores, as the game database puts it for Shadow of the Colossus: at full
+	// speed it watched 157 to 237 ms a second there. At full speed with headroom a plan that differs only in that
+	// group sleeping is a candidate, and it is predicted to cost less processor time; below full speed none sleeps.
+	const HostView view = View(kSd865);
+	const Limits iop_on{Choice::On, Choice::Off, Choice::On};
+	const Plan spinning = First(view, std::nullopt, std::nullopt, iop_on);
+	ASSERT_TRUE(spinning.iop_thread);
+	Plan sleeping = spinning;
+	sleeping.waits[static_cast<size_t>(WaitGroup::IOPForWork)] = Wait::Sleep;
+	std::optional<Score> asleep, awake;
+	for (const Candidate& c : RankPlans(view, Light(), iop_on, spinning))
+	{
+		if (c.plan == sleeping)
+			asleep = c.score;
+		if (c.plan == spinning)
+			awake = c.score;
+	}
+	ASSERT_TRUE(asleep && awake) << "the sleeping IOP group is a candidate at full speed";
+	EXPECT_LT(asleep->cpu_seconds, awake->cpu_seconds);
+	EXPECT_LE(asleep->frame_seconds, kNtscFrame);
+	for (const Candidate& c : RankPlans(view, GsLimited(), iop_on, spinning))
+		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
+
+	// Without an IOP thread the group stays at Spin in every plan.
+	for (const Candidate& c : RankPlans(view, Light(), {Choice::Off, Choice::Off, Choice::On}, std::nullopt))
+		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
 }

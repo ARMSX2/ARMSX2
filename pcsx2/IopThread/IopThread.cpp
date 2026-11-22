@@ -6,6 +6,7 @@
 #include "IopThread/IopThread.h"
 
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "common/Assertions.h"
 #include "common/FPControl.h"
 #include "common/HostSys.h"
@@ -279,13 +280,15 @@ namespace IopThread
 	// The pacing loop has nothing to run. Watch the EE's words for idle_spin_ns: a publish stores to the
 	// watermark's line, which ends the WFE, and WorkAvailable() looks again. The EE sends no wake-up
 	// while the IOP watches, since `sleeping` is not set. After idle_spin_ns, sleep through the
-	// handshake. Returns with work available or after a wake-up.
+	// handshake. Returns with work available or after a wake-up. While the IOP's wait group sleeps the
+	// watch is kSleepingIdleWatchNs at most.
 	void Thread::IdleWait()
 	{
 		m_idle_waits.Add();
 		m_iop.idle.store(true, std::memory_order_relaxed);
 		const u64 begin = NowNs();
-		const u64 deadline = begin + m_idle_spin_ns;
+		const bool watch_long = Placement::WaitSpins(Placement::WaitGroup::IOPForWork);
+		const u64 deadline = begin + (watch_long ? m_idle_spin_ns : std::min<u64>(m_idle_spin_ns, kSleepingIdleWatchNs));
 		u64 watch_end = 0; // when the watch gave way to a sleep; 0 while it has not
 		for (;;)
 		{
@@ -314,6 +317,7 @@ namespace IopThread
 		const u64 end = NowNs();
 		m_idle_ns.Add(end - begin);
 		// The watch holds the core; the sleep after it does not.
+		Placement::SpinIn group(Placement::WaitGroup::IOPForWork);
 		Threading::AddSpinTime((watch_end != 0 ? watch_end : end) - begin);
 	}
 

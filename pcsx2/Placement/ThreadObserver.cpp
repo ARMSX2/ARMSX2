@@ -894,7 +894,7 @@ namespace ThreadObserver
 			else if (const std::optional<Placement::WaitGroup> group = Placement::ParseWaitGroup(w[1]))
 				Placement::ForceWaitPolicy(*group, wait);
 			else
-				return ErrorJson("unknown wait group: eeongs, gsforwork, vu1forwork, gsback, limiter or all");
+				return ErrorJson("unknown wait group: eeongs, gsforwork, vu1forwork, gsback, limiter, iopforwork or all");
 			return fmt::format("{{\"ok\":true,\"waits\":{}}}", WaitsJson());
 		}
 

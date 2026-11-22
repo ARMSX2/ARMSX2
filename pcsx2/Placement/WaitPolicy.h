@@ -17,6 +17,12 @@
 //   GSBack        the GS back thread waiting for work (GSState::BackThreadLoop), the GS front
 //                 thread waiting for a back-queue node (GSBackQueue::SpaceWait)
 //   FrameLimiter  VMManager::Internal::Throttle
+//   IOPForWork    the IOP thread's idle watch (IopThread::Thread::IdleWait): with nothing to run, it
+//                 watches the EE's watermark line before it sleeps in the kernel. Spin watches for the
+//                 thread's idle_spin_ns (500 us); Sleep watches only kSleepingIdleWatchNs (50 us), long
+//                 enough to cover the gap between two of the EE's publishes but not an EE stall.
+//                 The EE's own waits on the IOP (the lag spin, holds, a full queue) are in no group
+//                 and never sleep.
 //
 // A site reads its group with one relaxed load. A learnt per-site rule (MTGS's ReadSpinLearner)
 // still decides inside a spinning group and is not consulted in a sleeping one.
@@ -66,7 +72,8 @@ namespace Placement
 	/// Every group back to Spin, forced ones released, at VM shutdown.
 	void ResetWaitPolicy();
 
-	/// "eeongs", "gsforwork", "vu1forwork", "gsback", "limiter": the names the debug socket and the record use.
+	/// "eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "iopforwork": the names the debug socket and the
+	/// record use.
 	const char* WaitGroupName(WaitGroup group);
 	std::optional<WaitGroup> ParseWaitGroup(std::string_view name);
 } // namespace Placement

@@ -59,7 +59,7 @@ namespace
 			case Thread::VU1:
 				return plan.WaitOf(WaitGroup::VU1ForWork) == Wait::Spin;
 			case Thread::IOP:
-				return true;
+				return plan.WaitOf(WaitGroup::IOPForWork) == Wait::Spin;
 		}
 		return true;
 	}
