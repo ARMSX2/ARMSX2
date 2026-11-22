@@ -38,6 +38,7 @@
 #include "PerGameOverrides.h"
 #include "Placement/PlacementApplier.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -98,6 +99,7 @@
 #include <cstdlib>
 #include <vector>
 #include <fcntl.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 #endif
 
@@ -3173,6 +3175,12 @@ void VMManager::ResetFrameLimiter()
 	s_limiter_frame_start = GetCPUTicks();
 }
 
+#if defined(__linux__)
+// The EE thread's timer slack from before its frame limiter last slept to the deadline; 0 when the
+// limiter has not changed it.
+static thread_local unsigned long t_limiter_saved_slack = 0;
+#endif
+
 void VMManager::Internal::Throttle(bool vsync_start)
 {
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing)
@@ -3226,12 +3234,38 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// host-defined, so this has to divide by GetTickFrequency() rather than scale by a constant.
 	const s32 msec = static_cast<s32>((sDeltaTime * -1000) / static_cast<s64>(GetTickFrequency()));
 
-	// If any integer value of milliseconds exists, sleep it off.
-	// Prior comments suggested that 1-2 ms sleeps were inaccurate on some OSes;
-	// further testing suggests instead that this was utter bullshit.
-	if (msec > 1)
+	if (!Placement::WaitSpins(Placement::WaitGroup::FrameLimiter))
 	{
-		Threading::Sleep(msec - 1);
+		// Sleep to the deadline, and the spin below finds it passed. At a thread's default timer
+		// slack (50 us) a sleep of 2 to 14 ms wakes 55 us late at the median on the M2; at 1 us it
+		// wakes 5 us late (99th percentile 19 us). The lateness does not add up over frames: the
+		// next frame starts at uExpectedEnd, not at the wake-up. The slack goes back when the
+		// limiter spins again.
+#if defined(__linux__)
+		if (t_limiter_saved_slack == 0)
+		{
+			t_limiter_saved_slack = static_cast<unsigned long>(prctl(PR_GET_TIMERSLACK, 0UL, 0UL, 0UL, 0UL));
+			prctl(PR_SET_TIMERSLACK, 1000UL, 0UL, 0UL, 0UL);
+		}
+#endif
+		Threading::SleepUntil(uExpectedEnd);
+	}
+	else
+	{
+#if defined(__linux__)
+		if (t_limiter_saved_slack != 0) [[unlikely]]
+		{
+			prctl(PR_SET_TIMERSLACK, t_limiter_saved_slack, 0UL, 0UL, 0UL);
+			t_limiter_saved_slack = 0;
+		}
+#endif
+		// If any integer value of milliseconds exists, sleep it off.
+		// Prior comments suggested that 1-2 ms sleeps were inaccurate on some OSes;
+		// further testing suggests instead that this was utter bullshit.
+		if (msec > 1)
+		{
+			Threading::Sleep(msec - 1);
+		}
 	}
 
 	// Conversion to milliseconds loses some precision; after sleeping off whole milliseconds,
