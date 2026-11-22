@@ -36,6 +36,8 @@ Examples:
     gsctl.py threads mask ee 0x80       # force a thread's mask: ee, gs, gsback, vu1, iop
     gsctl.py threads helpers 0x0f       # every other thread of the process onto one mask
     gsctl.py threads clear              # drop forced masks (or: clear ee, clear helpers)
+    gsctl.py threads wait limiter sleep # a wait group spins or sleeps: eeongs, gsforwork,
+                                        #   vu1forwork, gsback, limiter, or all
     gsctl.py --tcp 28011 stats          # Android, after: adb forward tcp:28011 tcp:28011
 
 Pad scripts: lines of "<frame> <pad> <buttons> [<lx> <ly> <rx> <ry>]", "<frame> <pad>
@@ -231,7 +233,8 @@ class Pine:
         return self._json(MSG_PAD_STATUS)
 
     def threads(self, command):
-        """'trace on|off', 'window', 'mask <thread> <hex>', 'helpers <hex>', 'clear [<thread>|helpers]'."""
+        """'trace on|off', 'window', 'mask <thread> <hex>', 'helpers <hex>', 'clear [<thread>|helpers]',
+        'wait <group|all> spin|sleep'."""
         return self._json(MSG_PLACEMENT, lp_string(command))
 
 
@@ -329,7 +332,7 @@ def main():
     q = pad.add_parser("wait", help="wait until the script has ended")
     q.add_argument("--poll", type=float, default=0.25, metavar="SECONDS")
 
-    p = sub.add_parser("threads", help="watch the emulation threads; force their masks")
+    p = sub.add_parser("threads", help="watch the emulation threads; force their masks and wait policies")
     th = p.add_subparsers(dest="threads_cmd", required=True)
     q = th.add_parser("window", help="the latest window record")
     q.add_argument("--watch", type=float, metavar="SECONDS",
@@ -343,6 +346,9 @@ def main():
     q.add_argument("mask", help="hex processor mask")
     q = th.add_parser("clear", help="drop forced masks: all of them, one thread's, or the helpers'")
     q.add_argument("what", nargs="?", choices=["ee", "gs", "gsback", "vu1", "iop", "helpers"])
+    q = th.add_parser("wait", help="make a group of waits spin before blocking, or block at once")
+    q.add_argument("group", choices=["eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "all"])
+    q.add_argument("policy", choices=["spin", "sleep"])
 
     args = ap.parse_args()
     if args.tcp:
@@ -416,6 +422,7 @@ def main():
                     "mask": lambda: "mask %s %s" % (args.thread, args.mask),
                     "helpers": lambda: "helpers " + args.mask,
                     "clear": lambda: "clear" + (" " + args.what if args.what else ""),
+                    "wait": lambda: "wait %s %s" % (args.group, args.policy),
                 }[args.threads_cmd]()
                 result = pine.threads(words)
                 print(json.dumps(result, indent=2))
