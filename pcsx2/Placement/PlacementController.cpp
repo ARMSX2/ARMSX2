@@ -352,8 +352,13 @@ namespace Placement
 
 		if (!m_trial)
 		{
-			if (std::optional<ControllerAction> a = GuardSleep(w))
-				return *a;
+			// A late frame while settling is the hitch being settled (a boot, a state load, a structural switch), not
+			// the sleeping wait's doing.
+			if (m_state == State::Watching)
+			{
+				if (std::optional<ControllerAction> a = GuardSleep(w))
+					return *a;
+			}
 			if (std::optional<ControllerAction> a = ArbitratePrime(w, ctx))
 				return *a;
 		}
@@ -554,6 +559,12 @@ namespace Placement
 	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx)
 	{
 		Trial& t = *m_trial;
+		if (t.settle_left > 1e-9)
+		{
+			t.settle_left -= w.seconds;
+			return {};
+		}
+
 		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
 		if (sleeping && w.late)
 		{
@@ -563,12 +574,6 @@ namespace Placement
 			return UndoTrial(loss ? Forget::Loss : Forget::Nothing,
 				loss ? std::string("a sleeping wait brought a late frame again; undone and remembered") :
 			           fmt::format("a sleeping wait brought a late frame; undone, retried in {:.0f} s", it->retry_at - m_clock));
-		}
-
-		if (t.settle_left > 1e-9)
-		{
-			t.settle_left -= w.seconds;
-			return {};
 		}
 
 		// The plan asked for is not the one running: a structural switch the VM refused (the renderer, the IOP mode).

@@ -435,7 +435,8 @@ TEST(PlacementController, ALateFrameUndoesASleepingWaitAtOnceAndItIsRetriedLater
 		start = rig.Feed();
 	ASSERT_TRUE(sleeps(start.plan)) << "the trial is a sleeping wait";
 
-	// The first window under it is late: undone in that window, not remembered yet.
+	// Every window under it is late: undone in the first window after the change's own settle, not remembered yet.
+	EXPECT_EQ(rig.FeedFor(rig.ctl.GetPolicy().settle_seconds).kind, Kind::None) << "the change's own settle";
 	const ControllerAction undo = rig.Feed();
 	ASSERT_EQ(undo.kind, Kind::Undo);
 	EXPECT_FALSE(undo.remembered);
@@ -476,6 +477,46 @@ TEST(PlacementController, AKeptSleepThatLaterBringsALateFrameGoesBackToSpinning)
 	EXPECT_TRUE(undo.store) << "the spinning plan is the one stored now";
 	for (Wait w : undo.plan.waits)
 		EXPECT_EQ(w, Wait::Spin);
+}
+
+TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad)
+{
+	// God of War II on the SD865 booted on its stored plan with the GS-for-work group asleep, and the boot hitch a
+	// second later threw it away. Late frames while the controller settles are the hitch, not the sleep's.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	bool hitch = true;
+	rig.late_of = [&](const Plan&) { return hitch; };
+	Plan stored = StandingLayout(rig.host, rig.limits);
+	stored.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	rig.Begin(stored);
+
+	const auto undone = [&] {
+		for (const ControllerAction& a : rig.log)
+		{
+			if (a.kind == Kind::Undo && a.tried == stored)
+				return true;
+		}
+		return false;
+	};
+	rig.FeedFor(rig.ctl.GetPolicy().settle_heavy_seconds);
+	EXPECT_FALSE(undone()) << "a late frame during the boot's settle";
+	hitch = false;
+	rig.FeedFor(5.0);
+	EXPECT_FALSE(undone());
+	EXPECT_EQ(rig.in_effect.waits, stored.waits);
+
+	// A state load: the same.
+	hitch = true;
+	rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	rig.FeedFor(rig.ctl.GetPolicy().settle_heavy_seconds);
+	EXPECT_FALSE(undone()) << "a late frame during a state load's settle";
+
+	// Once settled, a late frame is the sleep's.
+	const ControllerAction a = rig.Feed();
+	EXPECT_EQ(a.kind, Kind::Undo);
+	EXPECT_EQ(a.tried, stored);
 }
 
 TEST(PlacementController, NoWaitChangeIsTriedWhileWaitsCannotBeSet)

@@ -27,7 +27,9 @@
 //               time, for less processor time. Kept when process CPU time per frame falls by cpu_bar and the longest
 //               frame per window rises by no more than longest_frame_slack_ms. A sleeping wait that brings a late
 //               frame is undone at once, in its trial or later, and retried after sleep_retry_seconds, doubling, up
-//               to sleep_max_failures times; then it is remembered as a loss.
+//               to sleep_max_failures times; then it is remembered as a loss. A late frame in a window that is
+//               settling (after a boot, a state load, a structural switch or the change itself) is the hitch and
+//               does not count against a sleeping wait.
 //
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
