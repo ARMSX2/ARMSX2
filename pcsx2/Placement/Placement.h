@@ -189,8 +189,9 @@ namespace Placement
 	///
 	/// Without demand the standing layout comes first and the rest follow by how little they change from it.
 	/// With demand each plan is scored (PlacementScore.h). Below full speed: lower predicted frame time first,
-	/// and every wait spins. At full speed with headroom: plans predicted to make the frame first, then lower
-	/// processor time; only here do plans with sleeping waits appear. Ties go to the plan with fewer structural
+	/// and every wait spins. At full speed with headroom: plans predicted to make the frame first, then plans that
+	/// keep the IOP thread, GS split and VU1 thread of `current`, then lower processor time; only here do plans with
+	/// sleeping waits appear. Processor time is saved only through masks and waits, never by a structural change. Ties go to the plan with fewer structural
 	/// changes (IOP thread, GS split, VU1 thread) from `current`, then fewer threads whose mask spans classes, then
 	/// fewer mask changes, then fewer wait changes.
 	///

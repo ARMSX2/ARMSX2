@@ -551,7 +551,7 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 {
 	// EE-limited: nothing to gain from a split, the structure stays. GS-limited: the split, without an IOP thread on the
 	// fast class, wherever there are four fast processors; on two, VU1 goes back to the EE thread so two threads have
-	// two processors. Light: the structure stays and every wait sleeps.
+	// two processors. Light: the structure of the plan in effect (the standing layout) stays and every wait sleeps.
 	//
 	// The RG 55G1 rows are the model's own proposals and have not been measured: under the EE-limited shape it gives
 	// the two A78s to the EE and VU1 threads and splits the GS over the A55s, and under the GS-limited shape it puts VU1
@@ -560,7 +560,7 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 		{"SD865", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"MQ65", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"RG477V", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1", {true, true, true}, {true, false, false}, {false, false, true}},
+		{"RG55G1", {true, true, true}, {true, false, false}, {true, false, true}},
 		{"Duo", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"Nova", {false, false, true}, {false, true, true}, {false, false, true}},
 		{"M2Max", {false, false, true}, {false, true, true}, {false, false, true}},
@@ -610,6 +610,39 @@ TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
 				EXPECT_EQ(first.Mask(Thread::EE) & ~fastest, 0u) << where;
 			}
 		}
+	}
+}
+
+TEST(PlacementShapes, AtFullSpeedNoStructuralChangeIsMadeToSaveProcessorTime)
+{
+	// The RG 55G1 at full speed with headroom, with its standing IOP thread on the A55s. Folding the IOP back into the
+	// EE thread would save the processor time of a thread that never sleeps, and the frame would still be made, but
+	// that is a structural change made only for cost. The first plan keeps the IOP thread and saves through its waits.
+	const HostView view = View(kRg55g1);
+	const Plan standing = StandingLayout(view, {});
+	ASSERT_TRUE(standing.iop_thread);
+	const std::vector<Candidate> list = RankPlans(view, Light(), {}, standing);
+	const Plan& first = list.front().plan;
+	EXPECT_TRUE(first.iop_thread);
+	EXPECT_FALSE(first.gs_split);
+	EXPECT_TRUE(first.vu1_thread);
+	EXPECT_TRUE(PresentWaitsSleep(first));
+
+	const auto cheaper = BestWhere(list, [](const Plan& p) { return !p.iop_thread && !p.gs_split && p.vu1_thread; });
+	ASSERT_TRUE(cheaper);
+	EXPECT_LE(cheaper->score->frame_seconds, kNtscFrame);
+	EXPECT_LT(cheaper->score->cpu_seconds, list.front().score->cpu_seconds);
+	EXPECT_LT(0u, RankWhere(list, [](const Plan& p) { return !p.iop_thread; }));
+	// Every plan that keeps the structure comes before any that changes it.
+	bool changed_seen = false;
+	for (const Candidate& c : list)
+	{
+		const bool same = c.plan.iop_thread == standing.iop_thread && c.plan.gs_split == standing.gs_split &&
+		                  c.plan.vu1_thread == standing.vu1_thread;
+		if (!same)
+			changed_seen = true;
+		else if (c.score->frame_seconds <= kNtscFrame)
+			EXPECT_FALSE(changed_seen);
 	}
 }
 

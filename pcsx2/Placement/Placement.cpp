@@ -392,7 +392,11 @@ std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, con
 				const bool tb = sb.frame_seconds <= budget;
 				if (ta != tb)
 					return ta;
-				// Two plans that both make the frame differ only in what they cost.
+				// Two plans that both make the frame differ only in what they cost, and processor time is saved only
+				// through masks and waits: a plan that keeps the IOP thread, GS split and VU1 thread as they are comes
+				// before one that changes them. A structural change at full speed is made only to make the frame.
+				if (ta && a.distance.structural != b.distance.structural)
+					return a.distance.structural < b.distance.structural;
 				if (ta && sa.cpu_seconds != sb.cpu_seconds)
 					return sa.cpu_seconds < sb.cpu_seconds;
 				if (ta)
