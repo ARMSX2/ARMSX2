@@ -58,6 +58,27 @@ namespace Placement
 			return text + "; waits " + waits;
 		}
 
+		/// What `tried` changes from `before`, in words: "the IOP thread on", "the frame limiter's wait asleep".
+		std::string ChangeText(const Plan& before, const Plan& tried)
+		{
+			static constexpr std::array<const char*, kWaitGroupCount> groups = {"the EE's wait on the GS", "the GS thread's wait for work",
+				"the VU1 thread's wait for work", "the GS back thread's waits", "the frame limiter's wait", "the IOP thread's watch for work"};
+			std::string text;
+			const auto add = [&](std::string part) { text += (text.empty() ? "" : ", ") + part; };
+			if (before.iop_thread != tried.iop_thread)
+				add(tried.iop_thread ? "the IOP thread on" : "the IOP thread off");
+			if (before.gs_split != tried.gs_split)
+				add(tried.gs_split ? "the GS split on" : "the GS split off");
+			if (before.vu1_thread != tried.vu1_thread)
+				add(tried.vu1_thread ? "the VU1 thread on" : "the VU1 thread off");
+			for (size_t g = 0; g < kWaitGroupCount; g++)
+			{
+				if (before.waits[g] != tried.waits[g])
+					add(fmt::format("{} {}", groups[g], tried.waits[g] == Wait::Sleep ? "asleep" : "spinning"));
+			}
+			return text.empty() ? std::string("the same plan") : text;
+		}
+
 		const char* DisturbanceName(Disturbance d)
 		{
 			switch (d)
@@ -328,7 +349,7 @@ namespace Placement
 			m_rejected.push_back(m_trial->plan);
 		else if (forget == Forget::Session)
 			m_session_rejected.push_back(m_trial->plan);
-		a.reason = std::move(reason);
+		a.reason = fmt::format("{}; tried: {}", reason, ChangeText(m_trial->before, m_trial->plan));
 		m_last_reason = a.reason;
 
 		const bool heavy = m_trial->kind == TrialKind::Structural;
@@ -396,6 +417,7 @@ namespace Placement
 			m_rejected.push_back(m_current);
 		a.reason = loss ? fmt::format("a sleeping wait brought a late frame for the {}th time; back to spinning for good", it->failures) :
 		                  fmt::format("a sleeping wait brought a late frame; back to spinning, retried in {:.0f} s", it->retry_at - m_clock);
+		a.reason += fmt::format("; tried: {}", ChangeText(a.plan, a.tried));
 		m_last_reason = a.reason;
 		m_current = a.plan;
 		EnterSettle(m_policy.settle_seconds);
@@ -782,9 +804,18 @@ namespace Placement
 				ClearHistory();
 				return keep;
 			}
-			ControllerAction a = UndoTrial(Forget::Loss,
-				fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%), longest frame {:.2f} -> {:.2f} ms",
-					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, lb, la));
+			std::string why;
+			if (!have)
+				why = "undone: no processor time measured";
+			else if (fall < m_policy.cpu_bar)
+				why = fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%), longest frame {:.2f} -> {:.2f} ms",
+					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, lb, la);
+			else if (rise > m_policy.longest_frame_slack_ms)
+				why = fmt::format("undone for the longest frame: {:.2f} -> {:.2f} ms, over the {:.1f} ms allowed (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)",
+					lb, la, m_policy.longest_frame_slack_ms, before, after, -fall * 100.0);
+			else
+				why = fmt::format("undone for a late frame (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)", before, after, -fall * 100.0);
+			ControllerAction a = UndoTrial(Forget::Loss, std::move(why));
 			a.before = before;
 			a.after = after;
 			a.bar = m_policy.cpu_bar;

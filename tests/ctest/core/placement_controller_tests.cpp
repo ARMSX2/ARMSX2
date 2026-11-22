@@ -13,6 +13,7 @@
 #include "Placement/PlacementRuntime.h"
 #include "GameDatabase.h"
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -84,6 +85,8 @@ namespace
 		std::function<bool(const Plan&)> late_of = [](const Plan&) { return false; };
 		/// The renderer's pipeline stall in the window, ms; called after fps_of for the same window.
 		std::function<double()> stall_of = [] { return 0.0; };
+		/// The longest frame in the window, ms; empty: the mean frame.
+		std::function<double(const Plan&)> longest_of;
 		Demand demand = SlowGsDemand();
 
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
@@ -102,7 +105,7 @@ namespace
 			w.speed_pct = w.fps / 59.94 * 100.0;
 			w.late = late_of(in_effect);
 			w.compile_stall_ms = stall_of();
-			w.longest_frame_ms = 1000.0 / w.fps;
+			w.longest_frame_ms = longest_of ? longest_of(in_effect) : 1000.0 / w.fps;
 			w.cpu_ms_per_frame = cpu_of(in_effect);
 			w.demand = demand;
 			return w;
@@ -981,6 +984,43 @@ TEST(PlacementController, AFreeChangeThatSavesNothingIsUndone)
 	const ControllerAction undo = rig.FeedUntilAction();
 	ASSERT_EQ(undo.kind, Kind::Undo);
 	EXPECT_TRUE(undo.remembered);
+}
+
+TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheChange)
+{
+	// Burnout 3 on the RG 55G1 and Spider-Man 3 on the SD865: "undone: CPU 34.34 -> 32.08 ms per frame (-6.6%, needs -3%),
+	// longest frame 19.38 -> 21.25 ms" reads like a pass. The saving cleared its bar; the longest frame rose over its
+	// 1 ms slack. The line says that, and names what was tried.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	const auto sleeps = [](const Plan& p) {
+		return std::any_of(p.waits.begin(), p.waits.end(), [](Wait w) { return w == Wait::Sleep; });
+	};
+	rig.cpu_of = [&](const Plan& p) { return sleeps(p) ? 36.0 : 40.0; };
+	rig.longest_of = [&](const Plan& p) { return sleeps(p) ? 19.0 : 16.7; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_EQ(undo.reason.find("needs"), std::string::npos) << undo.reason;
+	EXPECT_NE(undo.reason.find("longest frame"), std::string::npos) << undo.reason;
+	EXPECT_NE(undo.reason.find("over the 1.0 ms allowed"), std::string::npos) << undo.reason;
+	EXPECT_NE(undo.reason.find("tried: "), std::string::npos) << undo.reason;
+	EXPECT_NE(undo.reason.find("asleep"), std::string::npos) << undo.reason;
+}
+
+TEST(PlacementController, AStructuralUndoNamesTheSwitch)
+{
+	Rig rig;
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	const char* name = start.plan.iop_thread ? "tried: the IOP thread on" : start.plan.gs_split ? "tried: the GS split on" : "tried: the VU1 thread off";
+	EXPECT_NE(undo.reason.find(name), std::string::npos) << undo.reason;
 }
 
 TEST(PlacementController, ALateFrameUndoesASleepingWaitAtOnceAndItIsRetriedLater)
