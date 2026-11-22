@@ -1234,8 +1234,8 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 
 	Pcsx2Config::GSOptions old_config(std::move(GSConfig));
 	GSConfig = new_config;
-	// The resolved back-thread setting belongs to the open renderer. A changed request reopens it
-	// below (BackThread is a restart option), which resolves again.
+	// The resolved back-thread setting belongs to the open renderer. A changed request that decides
+	// differently reopens the renderer below, which resolves again.
 	GSConfig.BackThreadResolved = old_config.BackThreadResolved;
 	if (!g_gs_renderer)
 		return;
@@ -1262,14 +1262,16 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 	// the previous run's capped value and new_config carries none.
 	GSApplyCopyRoadBlendingCap(GSConfig);
 
-	// The download mode is an input to the back-thread decision, which only runs when a renderer
-	// opens. Reopen the renderer when a change would decide differently: Unsynchronized reads
-	// live GS memory from the EE thread, which a running back thread leaves behind.
-	if (GSConfig.HWDownloadMode != old_config.HWDownloadMode &&
+	// The back thread belongs to the renderer, not the device, and the decision on it only runs when
+	// a renderer opens. A changed request (the thread placement turning the split on or off), or a
+	// download mode change that would decide differently (Unsynchronized reads live GS memory from
+	// the EE thread, which a running back thread leaves behind), reopens the renderer on the device
+	// it has: the swapchain, the pipelines and the device's caches stay.
+	if ((GSConfig.BackThread != old_config.BackThread || GSConfig.HWDownloadMode != old_config.HWDownloadMode) &&
 		GSDecideBackThreadFor(GSConfig, GSCurrentRenderer).on != GSConfig.BackThreadResolved)
 	{
 		if (!GSreopen(false, true, GSCurrentRenderer, &old_config))
-			pxFailRel("Failed to reopen GS renderer for a download mode change");
+			pxFailRel("Failed to reopen GS renderer for a back thread change");
 
 		return;
 	}

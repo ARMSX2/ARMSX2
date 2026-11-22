@@ -986,8 +986,7 @@ bool Pcsx2Config::GSOptions::operator!=(const GSOptions& right) const
 bool Pcsx2Config::GSOptions::IsRestartOption(const char* ini_key)
 {
 	// INI key names for the fields compared in RestartOptionsAreEqual below; keep the
-	// two in sync. Names match the field names except BackThread, which is stored
-	// as "GSBackThreadMode".
+	// two in sync. Names match the field names.
 	static constexpr const char* keys[] = {
 		"Renderer",
 		"Adapter",
@@ -1002,7 +1001,6 @@ bool Pcsx2Config::GSOptions::IsRestartOption(const char* ini_key)
 		"ForceMaliFramebufferFetch",
 		"OverrideTextureBarriers",
 		"DepthFeedbackMode",
-		"GSBackThreadMode",
 		"HWAA1",
 		"ExclusiveFullscreenControl",
 	};
@@ -1032,7 +1030,6 @@ bool Pcsx2Config::GSOptions::RestartOptionsAreEqual(const GSOptions& right) cons
 		   OpEqu(ForceMaliFramebufferFetch) &&
 		   OpEqu(OverrideTextureBarriers) &&
 		   OpEqu(DepthFeedbackMode) &&
-		   OpEqu(BackThread) &&
 		   OpEqu(HWAA1) &&
 		   OpEqu(ExclusiveFullscreenControl);
 }
