@@ -10,7 +10,8 @@
 // applies a plan keeps it or undoes it on what the device then measures.
 //
 // Terms used below:
-//   allowed set   the processors the process may run on now (a cpuset, a launcher's pin). Nothing
+//   allowed set   the processors of the process's cpuset now, which is what the kernel will grant. A
+//                 taskset pin from whoever launched the app is not a bound and is not part of it. Nothing
 //                 outside it is ever seen, so nothing outside it is ever chosen.
 //   class         processors of about the same speed, derived from their capacities (DeriveClasses).
 //   hot thread    EE, GS front, GS back, VU1, IOP: the threads that run all frame. The IOP thread
@@ -64,7 +65,7 @@ namespace Placement
 		u32 capacity = 0; // cpu_capacity or any reading proportional to speed; only ratios matter
 	};
 
-	/// The processors the process may use now, each with its capacity.
+	/// The processors the kernel will grant the process now (its cpuset), each with its capacity.
 	struct HostView
 	{
 		std::vector<Processor> processors;
@@ -191,9 +192,9 @@ namespace Placement
 	/// With demand each plan is scored (PlacementScore.h). Below full speed: lower predicted frame time first,
 	/// and every wait spins. At full speed with headroom: plans predicted to make the frame first, then plans that
 	/// keep the IOP thread, GS split and VU1 thread of `current`, then lower processor time; only here do plans with
-	/// sleeping waits appear. Processor time is saved only through masks and waits, never by a structural change. Ties go to the plan with fewer structural
-	/// changes (IOP thread, GS split, VU1 thread) from `current`, then fewer threads whose mask spans classes, then
-	/// fewer mask changes, then fewer wait changes.
+	/// sleeping waits appear. Processor time is saved only through masks and waits, never by a structural change.
+	/// Ties go to the plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then
+	/// fewer threads whose mask spans classes, then fewer mask changes, then fewer wait changes.
 	///
 	/// `current` is the plan in effect, which the demand was measured under; absent, the standing layout.
 	/// A choice forced On that no valid plan can hold (an IOP thread when the allowed set is one processor) is

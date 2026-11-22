@@ -10,7 +10,7 @@
 // Groups:
 //   1. Classes: how the allowed set is cut into classes, and that nothing outside it is seen.
 //   2. Every candidate of every case is valid, and waits sleep only at full speed.
-//   3. The first candidate without demand, per device and confinement, and against master's defaults.
+//   3. The first candidate without demand, per device and cpuset, and against master's defaults.
 //   4. The IOP thread confined with the EE thread to one processor: today's placement against the planner's.
 //   5. The first candidate under three demand shapes (EE-limited, GS-limited, light with headroom).
 //   6. The measured facts the ranking has to reproduce, one test each.
@@ -156,6 +156,8 @@ namespace
 		HostView view;
 	};
 
+	// A case with a processor list names a cpuset: the processors the kernel will grant. The planner reads nothing else
+	// as a bound on where threads may run.
 	std::vector<Case> Cases()
 	{
 		return {
@@ -264,7 +266,7 @@ TEST(PlacementClasses, TheCutIsAtThreeQuartersOfTheClassesFastestProcessor)
 
 TEST(PlacementClasses, OnlyTheAllowedSetIsSeen)
 {
-	// Confined to cpu5-6 the SD865 is one class of two gold cores, and they are the fastest there is.
+	// In a cpuset of cpu5-6 the SD865 is one class of two gold cores, and they are the fastest there is.
 	const std::vector<ProcessorClass> classes = DeriveClasses(View(kSd865, 0x60));
 	ASSERT_EQ(classes.size(), 1u);
 	EXPECT_EQ(classes[0].mask, 0x60u);
@@ -648,8 +650,8 @@ TEST(PlacementShapes, AtFullSpeedNoStructuralChangeIsMadeToSaveProcessorTime)
 
 TEST(PlacementShapes, TiesGoToTheCurrentPlan)
 {
-	// Confined to cpu4-7, an EE-limited title gains nothing from the IOP thread the model can see (it has not been
-	// measured on its own thread), so on and off tie on frame time and the plan in effect stays.
+	// In a cpuset of cpu4-7, an EE-limited title gains nothing from the IOP thread the model can see (it has not
+	// been measured on its own thread), so on and off tie on frame time and the plan in effect stays.
 	const HostView view = View(kSd865, 0xF0);
 	Plan with_iop = StandingLayout(view, {});
 	with_iop.iop_thread = true;
@@ -747,8 +749,8 @@ TEST(PlacementMeasured, TheSplitWithTheIopThreadOffGainsOnAGsLimitedScene)
 
 TEST(PlacementMeasured, OnFiveEqualFastCoresTheCountIsFittedToFive)
 {
-	// The Duo in the foreground (cpu3-7) against the SD865 confined to its four big cores, the same game, measured with
-	// the IOP thread on a fast core: five threads on five, four on four.
+	// The Duo in the foreground (Android's top-app cpuset, cpu3-7) against the SD865 in a cpuset of its four big
+	// cores, the same game, measured with the IOP thread on a fast core: five threads on five, four on four.
 	Demand demand;
 	demand[Thread::EE].work = Ms(15);
 	demand[Thread::IOP].work = Ms(4);
@@ -773,8 +775,8 @@ TEST(PlacementMeasured, OnFiveEqualFastCoresTheCountIsFittedToFive)
 
 TEST(PlacementMeasured, BelowFullSpeedEveryWaitSpins)
 {
-	// Confined to cpu5-6, sleeping in waits cost Spider-Man 3 4.1% of its frame rate below full speed, and saved God of
-	// War II 10.3% of its processor time at full speed.
+	// In a cpuset of cpu5-6, sleeping in waits cost Spider-Man 3 4.1% of its frame rate below full speed, and saved
+	// God of War II 10.3% of its processor time at full speed.
 	const HostView view = View(kSd865, 0x60);
 	for (const Candidate& c : RankPlans(view, GsLimited(), {}, std::nullopt))
 		EXPECT_TRUE(AllSpin(c.plan));
