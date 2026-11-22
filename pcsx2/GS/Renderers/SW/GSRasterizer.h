@@ -208,7 +208,7 @@ protected:
 
 	GSRasterizerList(int threads);
 
-	static void OnWorkerStartup(int i, u64 affinity);
+	static void OnWorkerStartup(int i);
 	static void OnWorkerShutdown(int i);
 
 public:

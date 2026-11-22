@@ -926,15 +926,10 @@ void GSState::BackThreadLoop()
 
 	Threading::ThreadHandle handle(Threading::ThreadHandle::GetForCallingThread());
 
-	// VMManager places this thread next to the MTGS thread (see SetEmuThreadAffinities). The
-	// registration applies that placement now, including replacing the MTGS thread's mask this
-	// thread inherited, which may be a single core and would re-serialize the split.
-	const u64 placed = VMManager::Internal::RegisterGSBackThread(&handle);
+	// Registering above gave the thread its mask from the plan, replacing the MTGS thread's it inherited, and made the
+	// placement plan again with the split on.
 #if defined(__linux__)
-	Console.WriteLn("GS: back thread starts on CPU mask 0x%llx (0 = any; re-placed when thread affinities are applied); first ran on CPU %d.",
-		static_cast<unsigned long long>(placed), sched_getcpu());
-#else
-	Console.WriteLn("GS: back thread starts on CPU mask 0x%llx (0 = any; re-placed when thread affinities are applied).", static_cast<unsigned long long>(placed));
+	Console.WriteLn("GS: back thread first ran on CPU %d.", sched_getcpu());
 #endif
 
 	// Half the GS work runs here under the split, and the OSD's "GS" figure is the MTGS
@@ -958,8 +953,6 @@ void GSState::BackThreadLoop()
 		m_chan->space.NotifyIdle();
 	}
 
-	// Before the thread exits, so a placement change never targets a dead thread id.
-	VMManager::Internal::RegisterGSBackThread(nullptr);
 }
 
 void GSState::ExecRecordSlot(const GSBackQueue::RecordSlot& slot)

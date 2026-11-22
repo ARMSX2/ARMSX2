@@ -10,14 +10,15 @@
 // frame rate and the longest frame. Nothing is logged unless a trace is asked for over the debug
 // socket.
 //
-// The debug socket can also force a thread's mask, or one mask on every other thread of the
-// process. A forced mask replaces whatever the app's own placement asks for (VMManager routes
-// every placement of the five threads through GetForcedMask), and the sampler puts it back each
-// window if anything else moved it. Only the debug socket forces a mask; nothing else here
-// changes how a thread is placed.
+// The five threads register here, and the placement (PlacementApplier.h) sets their masks through
+// SetThreadMask. The debug socket can force a thread's mask, or one mask on every other thread of
+// the process; a forced mask replaces the plan's, and the sampler puts it back each window if
+// anything else moved it.
 
 #include "common/Pcsx2Defs.h"
 
+#include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -61,14 +62,23 @@ namespace ThreadObserver
 	void Start();
 	void Stop();
 
-	/// The app's placement asks for `mask` (0 = any processor) for this thread. Returns the mask to
-	/// apply: the forced one, if the debug socket set one, else `mask`.
-	u64 PlaceMask(Role role, u64 mask);
+	/// The placement's mask for this thread. Records it, so that a thread registering later and a
+	/// forced mask being cleared both get it, and applies it (or the forced mask) to the thread if it
+	/// is registered. Returns the thread's Cpus_allowed as the kernel then reports it, empty when there
+	/// is no thread or it cannot be read.
+	std::optional<u64> SetThreadMask(Role role, u64 mask);
 
-	/// For placement code that reads a thread's mask back to decide something: `actual` while the
-	/// thread is not forced, else the mask the app last asked for, so a forced mask does not leak into
-	/// the app's own decisions.
-	u64 AppView(Role role, u64 actual);
+	/// The thread ids of the five, 0 for one not registered.
+	std::array<u32, static_cast<size_t>(Role::Count)> RegisteredThreads();
+	bool IsRegistered(Role role);
+
+	/// What the debug socket forces, if anything. A forced helper mask of 0 is none.
+	std::optional<u64> ForcedMask(Role role);
+	u64 ForcedHelperMask();
+
+	/// Forces a thread's mask from inside the process, as the debug socket's "mask" does (pcsx2-gsrunner's
+	/// -gspin and -gsbackpin).
+	void ForceMask(Role role, u64 mask);
 
 	/// One command from the debug socket. Returns a JSON object.
 	///   trace on | trace off      log a window record each window

@@ -364,16 +364,6 @@ namespace IopThread
 			Cpu->Reset();
 	}
 
-	bool PlacesThread()
-	{
-		return g_thread.IsRunning() && g_thread.Mode() == IopThreadMode::Threaded;
-	}
-
-	u32 PlacementToken()
-	{
-		return g_thread.IsRunning() ? g_thread.StartCount() : 0;
-	}
-
 	void SyncThread()
 	{
 		if (g_thread.IsRunning())

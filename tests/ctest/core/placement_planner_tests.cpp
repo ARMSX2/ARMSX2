@@ -11,7 +11,8 @@
 //   1. Classes: how the allowed set is cut into classes, and that nothing outside it is seen.
 //   2. Every candidate of every case is valid, and waits sleep only at full speed.
 //   3. The first candidate without demand, per device and cpuset, and against master's defaults.
-//   4. The IOP thread confined with the EE thread to one processor: today's placement against the planner's.
+//   4. The IOP thread confined with the EE thread to one processor: the case the old placement produced, which the
+//      plan's masks cannot.
 //   5. The first candidate under three demand shapes (EE-limited, GS-limited, light with headroom).
 //   6. The measured facts the ranking has to reproduce, one test each.
 
@@ -21,6 +22,7 @@
 #include "IopThread/IopPlacement.h"
 #include "IopThread/IopThreadMode.h"
 #include "Placement/Placement.h"
+#include "Placement/PlacementApplier.h"
 
 #include <bit>
 #include <optional>
@@ -486,28 +488,29 @@ namespace
 	}
 } // namespace
 
-TEST(PlacementIopThread, TodaysPlacementPutsTheIopThreadOnTheEesCoreWhenConfinedToTheBigCores)
+TEST(PlacementIopThread, UnderACpusetOfTheBigCoresTheIopThreadNeverLandsOnTheEesProcessor)
 {
-	// The SD865 with the app in a cpuset of cpu4-7 and thread pinning on (its device INI). Today's code sees all eight
-	// processors: the EE thread takes the first of the ordered list (cpu7, the prime) and the IOP thread asks for the
-	// slow cores, which the cpuset refuses. Measured under ROCKNIX: Cpus_allowed_list 7 for both threads,
-	// both on cpu7 in every sample, God of War II at 41% and Shadow of the Colossus at 26% of full speed.
+	// The SD865 with the app in a cpuset of cpu4-7, MTVU and the IOP thread on. The placement this replaced saw all
+	// eight processors: it pinned the EE thread to cpu7, the first of its ordered list, and asked for the slow cores for
+	// the IOP thread, which the cpuset refused, so the IOP thread kept the EE's cpu7. Measured under ROCKNIX:
+	// Cpus_allowed_list 7 for both threads, both on cpu7 in every sample, God of War II at 41% and Shadow of the
+	// Colossus at 26% of full speed.
 	//
-	// This records today's behaviour: it holds now, and it is the case the planner test below must never produce. It
-	// goes when this planner replaces IopPlacement.
-	const std::vector<IopThread::CpuCapacity> cpus = TodaysTable(kSd865);
+	// The plan is made from the cpuset, so every mask the applier asks for lies inside it and the kernel grants it as
+	// asked; and no mask is one processor, so the collapse cannot happen.
 	const u64 cpuset = 0xF0;
-	const std::vector<u32> order = IopThread::OrderProcessors(cpus);
-	const IopThread::OrderedPlan pin = IopThread::PlanOrdered(order.size(), true, true);
-	const u64 ee = u64{1} << order[pin.ee];
-	const u64 tier = IopThread::PerformanceMask(cpus);
-	const u64 iop_request = IopThread::SlowCoresMask(tier, 0xFF, true);
-
-	const u64 ee_granted = Granted(ee, cpuset, cpuset);
-	const u64 iop_granted = Granted(iop_request, cpuset, ee_granted);
-	EXPECT_EQ(ee_granted, 0x80u);
-	EXPECT_EQ(iop_granted, ee_granted) << "today the IOP thread shares the EE thread's single processor";
-	EXPECT_EQ(Count(iop_granted), 1);
+	const Limits in_effect{Choice::On, Choice::Off, Choice::On};
+	const Plan plan = First(View(kSd865, cpuset), std::nullopt, std::nullopt, in_effect);
+	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+	for (size_t t = 0; t < kThreadCount; t++)
+	{
+		EXPECT_EQ(Granted(masks[t], cpuset, cpuset), masks[t]) << "thread " << t;
+		EXPECT_GE(Count(masks[t]), 2) << "thread " << t;
+	}
+	const u64 ee = Granted(masks[static_cast<size_t>(Thread::EE)], cpuset, cpuset);
+	const u64 iop = Granted(masks[static_cast<size_t>(Thread::IOP)], cpuset, ee);
+	EXPECT_NE(iop, ee & (~ee + 1)) << "the IOP thread shares the EE thread's single processor";
+	EXPECT_EQ(Granted(plan.helper_mask, cpuset, cpuset), plan.helper_mask);
 }
 
 TEST(PlacementIopThread, ThePlannerNeverPutsTheIopThreadOnTheEesProcessor)

@@ -19,7 +19,6 @@ enum class CDVD_SourceType : uint8_t;
 
 namespace IopThread
 {
-	struct PrimeLoad;
 	struct HostCpuInfo;
 }
 
@@ -405,11 +404,6 @@ namespace VMManager
 		/// registered, so startup/teardown and CPU-thread-less test harnesses stay unencumbered.
 		bool IsOnCPUThread();
 
-		/// Android: affinity mask of the performance ("big") CPU cluster hosting the
-		/// EE/VU/GS threads, so adjacent helper threads (e.g. the Oboe audio callback)
-		/// can pin onto the same cluster. Returns 0 when pinning is off / unresolved.
-		u64 GetPerformanceClusterAffinityMask();
-
 		/// Resets any state for hotkey-related VMs, called on VM startup.
 		void ResetVMHotkeyState();
 
@@ -442,35 +436,6 @@ namespace VMManager
 
 		/// Resets/clears all execution/code caches.
 		void ClearCPUExecutionCaches();
-
-		/// Called by the GS back thread (GS multi-threading) on itself when it starts, and with
-		/// nullptr just before it exits. Applies the placement SetEmuThreadAffinities chose for it,
-		/// and lets later placement changes reach it. Returns the mask applied; 0 = any processor.
-		u64 RegisterGSBackThread(const Threading::ThreadHandle* handle);
-
-		/// Overrides the GS back thread's placement until affinities are next applied; 0 = any
-		/// processor. For measurement tools.
-		void SetGSBackThreadAffinity(u64 mask);
-
-		/// Re-derives the GS back thread's placement from where the MTGS thread is allowed to run
-		/// now, for tools that move the MTGS thread themselves. Returns the mask applied.
-		u64 PlaceGSBackThreadNearGSThread();
-
-		/// Whether the placement the GS back thread would get now, given where the MTGS, EE, VU and IOP threads
-		/// are pinned, includes a processor one of them is pinned to. False when the threads are not pinned (the
-		/// scheduler decides, and there is nothing to say) and on platforms with no placement.
-		bool GSBackThreadWouldShareBusyCore();
-
-		/// Called about twice a second from the GS thread with each emulation thread's share of a processor over the
-		/// last window. While the GS back thread runs and the placement left the threads to the scheduler, the busiest
-		/// thread gets the prime core alone (see the prime core block in VMManager.cpp). A no-op everywhere else.
-		void UpdatePrimeCorePlacement(const IopThread::PrimeLoad& load);
-
-		/// For a host that places the threads itself (pcsx2-gsrunner -gspin / -gsbackpin): the arbiter steps aside.
-		void DisablePrimeCorePlacement();
-
-		/// Returns a list of processors in the system, suitable for pinning for the software renderer.
-		const std::vector<u32>& GetSoftwareRendererProcessorList();
 
 		/// The performance cores: every processor of at least 0.75 of the fastest one's capacity
 		/// (IopThread::PerformanceMask), one bit per processor number. 0 when the cores cannot be told apart or

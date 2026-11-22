@@ -128,6 +128,7 @@ set(pcsx2Sources
 	Placement/ThreadObserver.cpp
 	PerGameOverrides.cpp
 	Placement/Placement.cpp
+	Placement/PlacementApplier.cpp
 	Placement/PlacementScore.cpp
 	PrecompiledHeader.cpp
 	R3000A.cpp
@@ -244,6 +245,7 @@ set(pcsx2Headers
 	Placement/ThreadObserver.h
 	PerGameOverrides.h
 	Placement/Placement.h
+	Placement/PlacementApplier.h
 	Placement/PlacementScore.h
 	PrecompiledHeader.h
 	R3000A.h

@@ -432,6 +432,13 @@ namespace Placement
 		return out;
 	}
 
+	std::optional<u64> ReadCpusAllowed(u32 tid)
+	{
+		char buf[4096];
+		const int n = ReadTaskFile(tid, "status", buf, sizeof(buf));
+		return n > 0 ? ParseCpusAllowed(std::string_view(buf, n)) : std::nullopt;
+	}
+
 	int ReadLastCpu(u32 tid)
 	{
 		char buf[1024];
@@ -561,6 +568,11 @@ namespace Placement
 	ThreadView ReadThread(u32)
 	{
 		return {};
+	}
+
+	std::optional<u64> ReadCpusAllowed(u32)
+	{
+		return std::nullopt;
 	}
 
 	int ReadLastCpu(u32)

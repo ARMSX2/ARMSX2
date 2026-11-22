@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The decisions of the placement applier (pcsx2/Placement/PlacementApplier.h) that do not touch a thread: which mask
+// each thread is given under a plan, when a window re-applies or re-plans, and what the applier asks for under a
+// cpuset. ApplyPlan itself sets the masks of the process's threads, so it is not called here.
+
+#include <gtest/gtest.h>
+
+#include "Placement/HostView.h"
+#include "Placement/Placement.h"
+#include "Placement/PlacementApplier.h"
+
+#include <array>
+#include <bit>
+#include <optional>
+#include <vector>
+
+using namespace Placement;
+
+namespace
+{
+	constexpr size_t Idx(Thread t) { return static_cast<size_t>(t); }
+
+	// Retroid Duo: 3 A520 (cpu0-2), 4 A720 (cpu3-6), an A720 prime (cpu7), the table the planner tests use. In the
+	// foreground Android gives the app the cpuset cpu3-7.
+	const std::vector<u32> kDuoCapacity = {280, 280, 280, 878, 878, 878, 878, 1024};
+	constexpr u64 kDuoForeground = 0xF8;
+
+	// RG 477V (Dimensity 8300): 4 A520 (cpu0-3), 3 A715 (cpu4-6), an A715 prime (cpu7).
+	const std::vector<u32> kRg477vCapacity = {280, 280, 280, 280, 855, 855, 855, 1024};
+
+	std::array<u64, kThreadCount> Granted(u64 ee, u64 gs, u64 gsback, u64 vu1, u64 iop)
+	{
+		return {ee, gs, gsback, vu1, iop};
+	}
+
+	std::array<std::optional<u64>, kThreadCount> Observed(u64 ee, u64 gs, u64 gsback, u64 vu1, u64 iop)
+	{
+		const auto o = [](u64 m) { return m ? std::optional<u64>(m) : std::nullopt; };
+		return {o(ee), o(gs), o(gsback), o(vu1), o(iop)};
+	}
+} // namespace
+
+TEST(PlacementApplier, AThreadThePlanDoesNotHaveFollowsTheEe)
+{
+	// MTVU off and the IOP thread in Lockstep: both threads exist, and both do their work in turn with the EE thread.
+	Plan plan;
+	plan.masks[Idx(Thread::EE)] = 0xF0;
+	plan.masks[Idx(Thread::GSFront)] = 0xF0;
+	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+	EXPECT_EQ(masks[Idx(Thread::VU1)], 0xF0u);
+	EXPECT_EQ(masks[Idx(Thread::IOP)], 0xF0u);
+	EXPECT_EQ(masks[Idx(Thread::GSBack)], 0xF0u);
+	EXPECT_EQ(masks[Idx(Thread::GSFront)], 0xF0u);
+
+	plan.masks[Idx(Thread::IOP)] = 0x0F;
+	EXPECT_EQ(ThreadMasks(plan)[Idx(Thread::IOP)], 0x0Fu);
+}
+
+TEST(PlacementApplier, ANothingMovedWindowKeepsThePlan)
+{
+	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, granted, Observed(0xF0, 0xF0, 0, 0xF0, 0x0F)), Check::Keep);
+}
+
+TEST(PlacementApplier, TheRg477vComingBackFromTheBackgroundGetsThePlanAgain)
+{
+	// Measured on the RG 477V: in the background the app's cpuset is cpu0-3; back in the foreground every thread's
+	// mask reads cpu0-7 and the placement this replaced never set them again, so the IOP thread ran on the big cores.
+	// The plan in the foreground: EE, GS and VU1 on the big cores, IOP on the little ones.
+	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);
+
+	// The window in the background sees the bound change: the plan was made for other processors.
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0x0F}, granted, Observed(0x0F, 0x0F, 0, 0x0F, 0x0F)), Check::Replan);
+
+	// The window back in the foreground sees it change again, from the background plan's bound.
+	const auto background = Granted(0x0F, 0x0F, 0, 0x0F, 0x0F);
+	EXPECT_EQ(CheckPlan(u64{0x0F}, u64{0xFF}, background, Observed(0xFF, 0xFF, 0, 0xFF, 0xFF)), Check::Replan);
+
+	// A trip shorter than a window is seen only in the masks: the bound is the planned one and every mask is the
+	// whole cpuset. The plan is still valid inside the bound, so it is put back.
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, granted, Observed(0xFF, 0xFF, 0, 0xFF, 0xFF)), Check::Reapply);
+	// One thread is enough.
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, granted, Observed(0xF0, 0xF0, 0, 0xF0, 0xFF)), Check::Reapply);
+}
+
+TEST(PlacementApplier, AnUnreadableBoundIsNotAChangeButMovedMasksStillAre)
+{
+	// If the cpuset cannot be read from inside the app, the plan is made for every processor and only the masks say
+	// whether something moved.
+	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);
+	EXPECT_EQ(CheckPlan(std::nullopt, std::nullopt, granted, Observed(0xF0, 0xF0, 0, 0xF0, 0x0F)), Check::Keep);
+	EXPECT_EQ(CheckPlan(std::nullopt, std::nullopt, granted, Observed(0xFF, 0xF0, 0, 0xF0, 0x0F)), Check::Reapply);
+	// A bound that becomes readable is a change.
+	EXPECT_EQ(CheckPlan(std::nullopt, u64{0xF8}, granted, Observed(0xF0, 0xF0, 0, 0xF0, 0x0F)), Check::Replan);
+}
+
+TEST(PlacementApplier, AThreadThatIsNotThereOrWasNotReadIsNotCompared)
+{
+	// No GS back thread when the plan was applied (granted 0), and one that has started since: its mask is its
+	// registration's business. A thread whose status could not be read says nothing.
+	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, granted, Observed(0xF0, 0xF0, 0xFF, 0xF0, 0)), Check::Keep);
+}
+
+TEST(PlacementApplier, OnTheDuoEveryMaskTheApplierAsksForIsInsideTheForegroundCpuset)
+{
+	// Measured on the Duo: the foreground cpuset is cpu3-7, and the placement this replaced asked for cpu0-2 for the
+	// IOP thread, which the kernel refused without a word. The plan is made from the cpuset, so under every structure
+	// the settings and game database can give, every mask the applier sets is inside it, and none is one processor.
+	const HostView host = MakeHostView(kDuoForeground, kDuoCapacity, 8);
+	for (const Choice iop : {Choice::On, Choice::Off})
+	{
+		for (const Choice split : {Choice::On, Choice::Off})
+		{
+			for (const Choice vu1 : {Choice::On, Choice::Off})
+			{
+				const Limits limits{iop, split, vu1};
+				const std::vector<Candidate> ranked = RankPlans(host, std::nullopt, limits, std::nullopt);
+				ASSERT_FALSE(ranked.empty());
+				const Plan& plan = ranked.front().plan;
+				EXPECT_EQ(plan.iop_thread, iop == Choice::On);
+				EXPECT_EQ(plan.gs_split, split == Choice::On);
+				EXPECT_EQ(plan.vu1_thread, vu1 == Choice::On);
+				for (const u64 mask : ThreadMasks(plan))
+				{
+					EXPECT_NE(mask, 0u);
+					EXPECT_EQ(mask & ~kDuoForeground, 0u);
+					EXPECT_GE(std::popcount(mask), 2);
+				}
+				EXPECT_NE(plan.helper_mask, 0u);
+				EXPECT_EQ(plan.helper_mask & ~kDuoForeground, 0u);
+			}
+		}
+	}
+}
+
+TEST(PlacementApplier, TheRg477vInTheBackgroundIsPlannedOnTheLittleCores)
+{
+	const HostView host = MakeHostView(u64{0x0F}, kRg477vCapacity, 8);
+	const Limits limits{Choice::Off, Choice::Off, Choice::On};
+	const Plan plan = RankPlans(host, std::nullopt, limits, std::nullopt).front().plan;
+	for (const u64 mask : ThreadMasks(plan))
+		EXPECT_EQ(mask, 0x0Fu);
+}
+
+TEST(PlacementApplier, ThePlanLineNamesEveryMaskAndTheBound)
+{
+	Plan plan;
+	plan.masks[Idx(Thread::EE)] = 0xF0;
+	plan.masks[Idx(Thread::GSFront)] = 0xF0;
+	plan.masks[Idx(Thread::VU1)] = 0xF0;
+	plan.masks[Idx(Thread::IOP)] = 0x0F;
+	plan.vu1_thread = true;
+	plan.iop_thread = true;
+	plan.helper_mask = 0x0F;
+	EXPECT_EQ(DescribePlan(plan, u64{0xFF}),
+		"EE 0xf0 GS 0xf0 GSBack - VU1 0xf0 IOP 0xf helpers 0xf; IOP thread on, GS split off, VU1 thread on; cpuset 0xff");
+	EXPECT_EQ(DescribePlan(plan, std::nullopt).substr(DescribePlan(plan, std::nullopt).rfind(';')), "; cpuset unread");
+}

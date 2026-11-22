@@ -12,6 +12,7 @@
 #include "GSDumpReplayer.h"
 #include "Host.h"
 #include "INISettingsInterface.h"
+#include "Placement/PlacementApplier.h"
 #include "IopThread/IopThreadVm.h"
 #include "PerformanceMetrics.h"
 #include "VMManager.h"
@@ -657,7 +658,7 @@ namespace
 		// The placement is read off the topology, so it is only asked for when it matters: the thread is off and
 		// the setting would be granted.
 		s.gs_back_thread_allowed = GSDecideBackThread(back).on &&
-		                           (s.gs_back_thread_on || AutoTune::GsBackThreadOffered(back, VMManager::Internal::GSBackThreadWouldShareBusyCore()));
+		                           (s.gs_back_thread_on || AutoTune::GsBackThreadOffered(back, Placement::SplitWouldShareProcessors()));
 
 		s.download_mode = static_cast<int>(EmuConfig.GS.HWDownloadMode);
 		s.download_mode_forced = m_forced.download_mode;

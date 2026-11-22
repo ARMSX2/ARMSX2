@@ -742,6 +742,7 @@
     <ClCompile Include="vu_capture.cpp" />
     <ClCompile Include="PerGameOverrides.cpp" />
     <ClCompile Include="Placement\Placement.cpp" />
+    <ClCompile Include="Placement\PlacementApplier.cpp" />
     <ClCompile Include="Placement\PlacementScore.cpp" />
     <ClCompile Include="DebugTools\DisR3000A.cpp" />
     <ClCompile Include="DebugTools\DisR5900asm.cpp" />
@@ -1317,6 +1318,7 @@
     <ClInclude Include="VuEfuModel.h" />
     <ClInclude Include="PerGameOverrides.h" />
     <ClInclude Include="Placement\Placement.h" />
+    <ClInclude Include="Placement\PlacementApplier.h" />
     <ClInclude Include="Placement\PlacementScore.h" />
     <ClInclude Include="x86\iCore.h" />
   </ItemGroup>

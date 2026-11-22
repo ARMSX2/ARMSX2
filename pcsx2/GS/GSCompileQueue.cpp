@@ -3,6 +3,7 @@
 
 #include "GS/GSCompileQueue.h"
 #include "GS/GSShaderCompileIndicator.h"
+#include "Placement/PlacementApplier.h"
 
 #include "common/Threading.h"
 #include "common/Timer.h"
@@ -160,10 +161,9 @@ void GSCompileQueue::WorkerThread(std::string name)
 {
 	Threading::SetNameOfCurrentThread(name.c_str());
 	GSShaderCompileIndicator::t_background = true;
-	// A thread inherits its creator's affinity, and the GS thread may be pinned to one core.
-	const Threading::ThreadHandle self = Threading::ThreadHandle::GetForCallingThread();
-	self.SetAffinity(0);
-	self.SetNicePriority(5);
+	// A thread inherits its creator's mask, which is the GS thread's; this one is a helper.
+	Placement::PlaceCallingThreadAsHelper();
+	Threading::ThreadHandle::GetForCallingThread().SetNicePriority(5);
 
 	std::unique_lock lock(m_mutex);
 	for (;;)

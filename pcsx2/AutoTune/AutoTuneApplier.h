@@ -178,9 +178,8 @@ namespace AutoTune
 	GameDbForced ForcedByGameDb(const GameDatabaseSchema::GameEntry* entry);
 
 	/// Whether the GS back thread is worth offering as a lever: the setting would be granted for this renderer
-	/// and download mode (GSDecideBackThread), and the thread would not have to share a processor with another busy
-	/// emu thread (`would_share_busy_core`, VMManager::Internal::GSBackThreadWouldShareBusyCore). On a host with
-	/// four performance cores and the IOP thread on, the back thread lands on one of them and costs speed.
+	/// and download mode (GSDecideBackThread), and the plan with the split on would not put more busy threads than
+	/// processors where the back thread runs (`would_share_busy_core`, Placement::SplitWouldShareProcessors).
 	bool GsBackThreadOffered(const GSBackThreadInputs& inputs, bool would_share_busy_core);
 
 	/// What the setting would be granted for: the renderer kind, the API of the device that is open (not the

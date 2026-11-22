@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#pragma once
+
+// The one place that sets where the emulation threads run. ApplyPlan takes the host view (the cpuset bound and
+// each processor's capacity), the structural choices in effect as Limits, the plan in effect and, when there is
+// one, the measured demand; it asks the planner (Placement.h) and puts the first plan's masks on the EE, GS front,
+// GS back, VU1 and IOP threads and on every other thread of the process (the helpers). The debug socket's forced
+// masks (ThreadObserver) still win over the plan.
+//
+// It plans again when a VM boots, when settings are applied, when the IOP or GS back thread starts or stops, and
+// when the cpuset bound changes; it puts the plan back on a thread whose mask something else changed. Both of
+// the last two are seen by the observation sampler once a window. It runs whether AutoTune is on or off.
+
+#include "Placement/Placement.h"
+
+#include <array>
+#include <optional>
+#include <string>
+
+namespace Placement
+{
+	/// The mask each of the five threads gets under a plan, indexed by Thread. A thread the plan does not have can
+	/// still exist: the VU1 thread with MTVU off sleeps, and the IOP thread in Lockstep runs in turns with the EE.
+	/// Either does its work in turn with the EE thread, so it gets the EE's mask.
+	std::array<u64, kThreadCount> ThreadMasks(const Plan& plan);
+
+	enum class Check : u8
+	{
+		Keep,
+		Reapply, // a thread's mask moved inside an unchanged bound: put the plan back on it
+		Replan, // the bound changed: the plan was made for other processors
+	};
+
+	/// What to do after a window. `planned_bound` is the cpuset the plan was made for and `bound` the one read now,
+	/// each empty when it could not be read. `granted` is, per thread, what the kernel reported right after the plan
+	/// was applied (0 for a thread that was not there); `observed` is what it reports now (empty when not read).
+	/// Android resets every mask to the whole cpuset when it moves an app between cpusets, and moves it back without
+	/// changing the bound when the app returns to the foreground: that is a Reapply.
+	Check CheckPlan(const std::optional<u64>& planned_bound, const std::optional<u64>& bound,
+		const std::array<u64, kThreadCount>& granted, const std::array<std::optional<u64>, kThreadCount>& observed);
+
+	/// The plan on one line: each thread's mask, the helpers' mask, the three structural bits and the bound.
+	std::string DescribePlan(const Plan& plan, const std::optional<u64>& bound);
+
+	/// The structural choices in effect, as forced values. In this step the settings and the game database decide
+	/// them exactly as before, and the planner decides masks only: the IOP thread is On while a concurrent IOP
+	/// thread runs, the split while the GS back thread runs, the VU1 thread with MTVU.
+	Limits LimitsInEffect();
+
+	/// The only function that sets the masks of the EE, GS front, GS back, VU1, IOP and helper threads. Returns the
+	/// plan it applied, which is the planner's first; an empty host view applies nothing and returns `current`.
+	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current,
+		const std::optional<Demand>& demand);
+
+	/// VM boot: reads the host view and the limits in effect and applies a plan. From then on until Deactivate the
+	/// placement keeps itself current. Deactivate drops the plan and puts every thread back on the whole cpuset.
+	void Activate();
+	void Deactivate();
+
+	/// Plans again with the inputs of now and the plan in effect as `current`. Nothing happens while no VM runs.
+	void Replan();
+
+	/// Once a window, from the observation sampler: the bound read now and each thread's mask as the kernel reports
+	/// it. Re-plans or re-applies per CheckPlan, and puts the helpers' mask on threads that are new since the last
+	/// window.
+	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed);
+
+	/// Puts every helper thread on the helpers' mask again (after the debug socket changed its forced helper mask).
+	void PlaceHelpers();
+
+	/// The helpers' mask in effect, 0 before a plan.
+	u64 HelperMask();
+	/// For a thread that places itself when it starts: the helpers' mask, or the whole cpuset before a plan.
+	void PlaceCallingThreadAsHelper();
+
+	/// A software renderer worker does GS work: it follows the GS front thread's mask, and is not a helper.
+	void FollowGSThread();
+	void UnfollowGSThread();
+
+	/// Whether the GS split, started now, would put more busy threads on the GS back thread's processors than there
+	/// are processors: the first plan with the split on and the other choices as they are. AutoTune offers the split
+	/// only where it would not. False while no VM runs.
+	bool SplitWouldShareProcessors();
+
+	/// The cpuset bound the plan in effect was made for; empty before a plan or when it could not be read.
+	std::optional<u64> PlannedBound();
+
+	/// The plan in effect as DescribePlan writes it, or "none". For the problem report.
+	std::string ActivePlanText();
+} // namespace Placement

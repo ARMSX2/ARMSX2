@@ -106,6 +106,9 @@ namespace Placement
 	/// Reads every field of ThreadView for a thread of this process.
 	ThreadView ReadThread(u32 tid);
 
+	/// Cpus_allowed alone: the mask the observation sampler compares with the plan.
+	std::optional<u64> ReadCpusAllowed(u32 tid);
+
 	/// The last processor the thread ran on, or -1. One file read.
 	int ReadLastCpu(u32 tid);
 

@@ -142,13 +142,6 @@ namespace Native
 extern bool g_gs_android_prefer_vk;
 static const bool s_android_prefer_vk_init = []() { g_gs_android_prefer_vk = true; return true; }();
 
-// VMManager's Android thread placement mode (default 7, Performance Cores, set
-// by the app's settings). 0 is the unpinned mode: no mode picks cores for the
-// emu threads, matching the Linux build. Note that 0 sets every emu thread's
-// mask to all processors, which widens a mask inherited from taskset; pin
-// per thread once the VM is up.
-extern int g_android_affinity_mode;
-static const bool s_android_affinity_init = []() { g_android_affinity_mode = 0; return true; }();
 #endif
 
 namespace EERunner

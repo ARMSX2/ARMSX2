@@ -3,6 +3,7 @@
 
 #include "Placement/ThreadObserver.h"
 #include "Placement/HostView.h"
+#include "Placement/PlacementApplier.h"
 
 #include "PerformanceMetrics.h"
 
@@ -19,7 +20,6 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 namespace ThreadObserver
@@ -54,12 +54,8 @@ namespace ThreadObserver
 		std::array<std::atomic<u64>, kRoles> s_app_mask = {};
 		std::array<std::atomic<bool>, kRoles> s_app_placed = {};
 
-		// Every thread other than the five, forced onto one mask. The masks those threads had
-		// before are kept to give back.
-		std::mutex s_helpers_mutex;
-		u64 s_helpers_mask = 0;
-		u64 s_helpers_default = 0; // the process's mask before the first force, for threads born under it
-		std::unordered_map<u32, u64> s_helpers_before;
+		// Every thread other than the five, forced onto one mask; 0 = none, the plan's helper mask applies.
+		std::atomic<u64> s_helpers_mask{0};
 
 		std::atomic<bool> s_trace{false};
 
@@ -101,18 +97,6 @@ namespace ThreadObserver
 			return mask != 0 ? mask : ~u64(0);
 		}
 
-		// --- helper threads ---
-
-		bool IsHotThread(u32 tid, const std::array<u32, kRoles>& hot)
-		{
-			for (const u32 h : hot)
-			{
-				if (h == tid)
-					return true;
-			}
-			return false;
-		}
-
 		std::array<u32, kRoles> HotTids()
 		{
 			std::array<u32, kRoles> hot = {};
@@ -120,45 +104,6 @@ namespace ThreadObserver
 			for (size_t i = 0; i < kRoles; i++)
 				hot[i] = s_threads[i].tid;
 			return hot;
-		}
-
-		// Puts every thread other than the five on the helpers mask. Returns how many were moved.
-		u32 ApplyHelpersLocked()
-		{
-			if (s_helpers_mask == 0)
-				return 0;
-			const std::array<u32, kRoles> hot = HotTids();
-			u32 moved = 0;
-			for (const u32 tid : Placement::ListTasks())
-			{
-				if (IsHotThread(tid, hot))
-					continue;
-				const u64 now = Placement::GetAffinity(tid);
-				if (now == s_helpers_mask)
-					continue;
-				s_helpers_before.try_emplace(tid, now);
-				moved += Placement::SetAffinity(tid, s_helpers_mask) ? 1 : 0;
-			}
-			return moved;
-		}
-
-		void ClearHelpersLocked()
-		{
-			if (s_helpers_mask == 0)
-				return;
-			const std::array<u32, kRoles> hot = HotTids();
-			for (const u32 tid : Placement::ListTasks())
-			{
-				if (IsHotThread(tid, hot))
-					continue;
-				const auto it = s_helpers_before.find(tid);
-				// A thread first seen with the forced mask was born under it and inherited it.
-				const u64 before = (it != s_helpers_before.end() && it->second != s_helpers_mask) ? it->second : s_helpers_default;
-				if (before != 0)
-					Placement::SetAffinity(tid, before);
-			}
-			s_helpers_before.clear();
-			s_helpers_mask = 0;
 		}
 
 		// --- forced masks on the five ---
@@ -268,14 +213,7 @@ namespace ThreadObserver
 			for (size_t i = 0; i < kRoles; i++)
 				tids[i] = snap[i].tid;
 			const u32 put_back = ReassertForced(tids);
-			u32 helpers_moved = 0;
-			std::optional<u64> helpers;
-			{
-				std::unique_lock lock(s_helpers_mutex);
-				helpers_moved = ApplyHelpersLocked();
-				if (s_helpers_mask != 0)
-					helpers = s_helpers_mask;
-			}
+			std::array<std::optional<u64>, kRoles> allowed_now = {};
 
 			const u64 frame = PerformanceMetrics::GetFrameNumber();
 			const u64 frames = frame - st.last_frame;
@@ -305,6 +243,7 @@ namespace ThreadObserver
 				}
 
 				const Placement::ThreadView v = Placement::ReadThread(s.tid);
+				allowed_now[i] = v.allowed;
 				const std::optional<u64> cpu_ns = v.sched ? std::optional<u64>(v.sched->run_ns) :
 				                                  v.stat  ? std::optional<u64>(Placement::TaskStatCpuNs(*v.stat)) :
 				                                            std::nullopt;
@@ -359,15 +298,18 @@ namespace ThreadObserver
 			// The widest set the kernel grants this process. Read each window: Android moves an app between
 			// cpusets as it comes and goes from the foreground.
 			const Placement::CpusetBound cpuset = Placement::ReadCpusetBound(st.cgroup_mounts);
+			// The placement plans again if the bound moved, and puts the plan back on a thread something moved.
+			Placement::OnWindow(cpuset.cpus, allowed_now);
+			const u64 helpers = Placement::HelperMask();
 
 			std::string record = fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
 				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
-				"\"helpers\":{},"
-				"\"helpers_moved\":{},\"classes\":[{}],\"threads\":{{{}}}}}",
+				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\","
+				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				++st.seq, window_s * 1000.0, frames, window_s > 0 ? frames / window_s : 0.0, longest,
-				PerformanceMetrics::GetSpeed(), self_ms, OptHex(process_allowed), OptHex(cpuset.cpus), cpuset.file, OptHex(helpers),
-				helpers_moved, classes, threads);
+				PerformanceMetrics::GetSpeed(), self_ms, OptHex(process_allowed), OptHex(cpuset.cpus), cpuset.file, Hex(helpers),
+				s_helpers_mask.load(std::memory_order_relaxed) ? "true" : "false", Placement::ActivePlanText(), classes, threads);
 
 			if (s_trace.load(std::memory_order_relaxed))
 				Console.WriteLn("Placement: %s", record.c_str());
@@ -480,14 +422,24 @@ namespace ThreadObserver
 			s_threads[i].tid = tid;
 			s_threads[i].spin = Threading::GetSpinCounterOfCallingThread();
 		}
+		// The thread inherited its creator's mask; it gets its own now if the placement has named one.
 		if (const u64 forced = s_forced[i].load(std::memory_order_relaxed); forced != 0)
 			Placement::SetAffinity(tid, forced);
+		else if (s_app_placed[i].load(std::memory_order_relaxed))
+			Placement::SetAffinity(tid, AppMask(role));
+		// The IOP and GS back threads come and go with settings and renderers: the plan changes with them.
+		if (role == Role::IOP || role == Role::GSBack)
+			Placement::Replan();
 	}
 
 	void UnregisterCallingThread(Role role)
 	{
-		std::unique_lock lock(s_threads_mutex);
-		s_threads[static_cast<size_t>(role)] = {};
+		{
+			std::unique_lock lock(s_threads_mutex);
+			s_threads[static_cast<size_t>(role)] = {};
+		}
+		if (role == Role::IOP || role == Role::GSBack)
+			Placement::Replan();
 	}
 
 	void Start()
@@ -520,28 +472,50 @@ namespace ThreadObserver
 		}
 		for (size_t i = 0; i < kRoles; i++)
 			ClearForced(static_cast<Role>(i));
-		{
-			std::unique_lock lock(s_helpers_mutex);
-			ClearHelpersLocked();
-		}
+		s_helpers_mask.store(0, std::memory_order_relaxed);
 		s_trace.store(false, std::memory_order_relaxed);
 	}
 
-	u64 PlaceMask(Role role, u64 mask)
+	std::optional<u64> SetThreadMask(Role role, u64 mask)
 	{
 		const size_t i = static_cast<size_t>(role);
 		s_app_mask[i].store(mask, std::memory_order_relaxed);
 		s_app_placed[i].store(true, std::memory_order_relaxed);
+		const u32 tid = TidOf(role);
+		if (tid == 0)
+			return std::nullopt;
 		const u64 forced = s_forced[i].load(std::memory_order_relaxed);
-		return forced != 0 ? forced : mask;
+		Placement::SetAffinity(tid, forced != 0 ? forced : mask);
+		// Read as the sampler reads it, so the two compare like with like.
+		return Placement::ReadCpusAllowed(tid);
 	}
 
-	u64 AppView(Role role, u64 actual)
+	std::array<u32, kRoles> RegisteredThreads()
 	{
-		const size_t i = static_cast<size_t>(role);
-		if (s_forced[i].load(std::memory_order_relaxed) == 0)
-			return actual;
-		return s_app_mask[i].load(std::memory_order_relaxed);
+		return HotTids();
+	}
+
+	bool IsRegistered(Role role)
+	{
+		return TidOf(role) != 0;
+	}
+
+	std::optional<u64> ForcedMask(Role role)
+	{
+		const u64 forced = s_forced[static_cast<size_t>(role)].load(std::memory_order_relaxed);
+		return forced ? std::optional<u64>(forced) : std::nullopt;
+	}
+
+	u64 ForcedHelperMask()
+	{
+		return s_helpers_mask.load(std::memory_order_relaxed);
+	}
+
+	void ForceMask(Role role, u64 mask)
+	{
+		s_forced[static_cast<size_t>(role)].store(mask, std::memory_order_relaxed);
+		if (const u32 tid = TidOf(role))
+			Placement::SetAffinity(tid, mask);
 	}
 
 	std::string HandleCommand(std::string_view command)
@@ -585,20 +559,17 @@ namespace ThreadObserver
 			const std::optional<u64> mask = ParseMask(w[1]);
 			if (!mask || *mask == 0)
 				return ErrorJson("bad mask");
-			std::unique_lock lock(s_helpers_mutex);
-			if (s_helpers_mask == 0)
-				s_helpers_default = Placement::GetAffinity(Placement::MainThreadId());
-			s_helpers_mask = *mask;
-			const u32 moved = ApplyHelpersLocked();
-			return fmt::format("{{\"ok\":true,\"helpers\":{},\"moved\":{}}}", Hex(*mask), moved);
+			s_helpers_mask.store(*mask, std::memory_order_relaxed);
+			Placement::PlaceHelpers();
+			return fmt::format("{{\"ok\":true,\"helpers\":{}}}", Hex(*mask));
 		}
 
 		if (w[0] == "clear" && w.size() <= 2)
 		{
 			if (w.size() == 1 || w[1] == "helpers")
 			{
-				std::unique_lock lock(s_helpers_mutex);
-				ClearHelpersLocked();
+				s_helpers_mask.store(0, std::memory_order_relaxed);
+				Placement::PlaceHelpers();
 			}
 			if (w.size() == 1)
 			{

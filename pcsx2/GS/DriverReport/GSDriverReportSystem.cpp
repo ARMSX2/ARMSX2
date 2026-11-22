@@ -28,6 +28,7 @@
 #include <sys/system_properties.h>
 #endif
 
+#include "Placement/PlacementApplier.h"
 #include "Sha256.h"
 
 extern "C" int mali_kbase_probe(char* json, size_t cap);
@@ -1126,6 +1127,8 @@ namespace GSDriverReport
 #else
 		w.KeyBool("supported", false);
 #endif
+		// Where the emulation threads run decides much of a game's speed, and the plan changes by itself.
+		w.KeyString("placement", Placement::ActivePlanText());
 		w.EndObject();
 		return w.TakeString();
 	}

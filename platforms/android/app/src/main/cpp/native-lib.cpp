@@ -565,7 +565,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         // runVMThread below. Don't pre-force it here — that just confuses the
         // overlay's saved-state display.
         si.SetIntValue("EmuCore/GS", "VsyncEnable", false);
-        si.SetBoolValue("EmuCore", "EnableThreadPinning", true);
         si.SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
 
         // ensure all input sources are disabled, we're not using them
@@ -3721,15 +3720,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAutoRendererGpuStrings(
     g_gs_android_prefer_vk = GSUtil::AndroidAutoPrefersVulkan(vendor_str, renderer_str, version_str);
 }
 
-// Affinity Control Mode (VMManager.cpp). 0 = Disabled/scheduler-decides, 1-6 = explicit
-// EE/VU/GS priority orders, 7 = Performance Cores (the default). Out-of-range values fall back
-// to 0 rather than the default: a bad value means a bug upstream, so do the least. Read by SetEmuThreadAffinities when the VM
-// boots, so the app sets it before runVMThread; changing it takes effect on the next boot.
-extern int g_android_affinity_mode;
+// Affinity Control Mode: has no effect. The placement plan places the threads. The app still calls this before
+// runVMThread; the setting and this entry point go together with the Kotlin side.
 extern "C"
 JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_setAffinityMode(JNIEnv*, jclass, jint mode) {
-    g_android_affinity_mode = (mode < 0 || mode > 7) ? 0 : static_cast<int>(mode);
+Java_kr_co_iefriends_pcsx2_NativeApp_setAffinityMode(JNIEnv*, jclass, jint) {
 }
 
 // The IOP thread setting's default for this device (IopThread::DefaultOnForHost): on where the performance tier is two or

@@ -1,0 +1,333 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "Placement/PlacementApplier.h"
+#include "Placement/HostView.h"
+#include "Placement/ThreadObserver.h"
+
+#include "IopThread/IopThread.h"
+#include "IopThread/IopThreadVm.h"
+#include "Config.h"
+
+#include "common/Console.h"
+
+#include "fmt/format.h"
+
+#include <algorithm>
+#include <bit>
+#include <mutex>
+#include <unordered_map>
+#include <unordered_set>
+
+static_assert(static_cast<size_t>(ThreadObserver::Role::Count) == Placement::kThreadCount);
+static_assert(static_cast<size_t>(ThreadObserver::Role::IOP) == static_cast<size_t>(Placement::Thread::IOP));
+static_assert(static_cast<size_t>(ThreadObserver::Role::GSBack) == static_cast<size_t>(Placement::Thread::GSBack));
+
+namespace Placement
+{
+	namespace
+	{
+		constexpr size_t Idx(Thread t) { return static_cast<size_t>(t); }
+
+		std::string MaskText(u64 mask)
+		{
+			return mask ? fmt::format("0x{:x}", mask) : std::string("-");
+		}
+
+		// Everything below is guarded by s_mutex. Lock order: s_mutex, then ThreadObserver's own locks.
+		std::recursive_mutex s_mutex;
+		bool s_active = false;
+		std::vector<u32> s_capacity; // per processor, read once per VM
+		CgroupMounts s_mounts;
+		std::optional<Plan> s_plan;
+		std::optional<u64> s_planned_bound;
+		std::array<u64, kThreadCount> s_granted = {};
+		std::string s_plan_text;
+		bool s_reapply_logged = false; // the first put-back under a plan is logged, the rest are not
+
+		// Helper threads already on the helpers' mask in effect, so a window only touches threads that are new.
+		u64 s_helpers_placed_mask = 0;
+		std::unordered_set<u32> s_helpers_placed;
+		// Software renderer workers, which follow the GS front thread.
+		std::unordered_set<u32> s_gs_followers;
+
+		u64 HelperMaskLocked()
+		{
+			if (const u64 forced = ThreadObserver::ForcedHelperMask())
+				return forced;
+			return s_plan ? s_plan->helper_mask : 0;
+		}
+
+		u64 GsFollowerMaskLocked()
+		{
+			return s_plan ? ThreadMasks(*s_plan)[Idx(Thread::GSFront)] : 0;
+		}
+
+		void PlaceGsFollowersLocked()
+		{
+			if (const u64 mask = GsFollowerMaskLocked())
+			{
+				for (const u32 tid : s_gs_followers)
+					SetAffinity(tid, ThreadObserver::ForcedMask(ThreadObserver::Role::GSFront).value_or(mask));
+			}
+		}
+
+		// Every thread of the process other than the five and the GS followers is a helper. With `all`, every one of
+		// them is set again; otherwise only those not yet placed under the mask in effect.
+		void PlaceHelpersLocked(bool all)
+		{
+			const u64 mask = HelperMaskLocked();
+			if (mask == 0)
+				return;
+			if (all || mask != s_helpers_placed_mask)
+			{
+				s_helpers_placed.clear();
+				s_helpers_placed_mask = mask;
+			}
+			const std::array<u32, kThreadCount> hot = ThreadObserver::RegisteredThreads();
+			std::unordered_set<u32> seen;
+			for (const u32 tid : ListTasks())
+			{
+				if (std::find(hot.begin(), hot.end(), tid) != hot.end() || s_gs_followers.count(tid))
+					continue;
+				seen.insert(tid);
+				if (s_helpers_placed.count(tid))
+					continue;
+				SetAffinity(tid, mask);
+				s_helpers_placed.insert(tid);
+			}
+			// Forget threads that exited, so a reused thread id is placed again.
+			std::erase_if(s_helpers_placed, [&](u32 tid) { return !seen.count(tid); });
+		}
+
+		void ApplyMasksLocked(const Plan& plan)
+		{
+			const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+			for (size_t i = 0; i < kThreadCount; i++)
+				s_granted[i] = ThreadObserver::SetThreadMask(static_cast<ThreadObserver::Role>(i), masks[i]).value_or(0);
+			PlaceGsFollowersLocked();
+			PlaceHelpersLocked(true);
+		}
+
+		HostView ReadHostViewLocked(std::optional<u64>* bound)
+		{
+			*bound = ReadCpusetBound(s_mounts).cpus;
+			return MakeHostView(*bound, s_capacity, ConfiguredProcessorCount());
+		}
+
+		void ReplanLocked()
+		{
+			if (!s_active)
+				return;
+			std::optional<u64> bound;
+			const HostView host = ReadHostViewLocked(&bound);
+			s_planned_bound = bound;
+			ApplyPlan(host, LimitsInEffect(), s_plan, std::nullopt);
+		}
+	} // namespace
+
+	std::array<u64, kThreadCount> ThreadMasks(const Plan& plan)
+	{
+		std::array<u64, kThreadCount> masks = plan.masks;
+		for (u64& mask : masks)
+		{
+			if (mask == 0)
+				mask = plan.Mask(Thread::EE);
+		}
+		return masks;
+	}
+
+	Check CheckPlan(const std::optional<u64>& planned_bound, const std::optional<u64>& bound,
+		const std::array<u64, kThreadCount>& granted, const std::array<std::optional<u64>, kThreadCount>& observed)
+	{
+		// An unreadable bound is no evidence of a change: the thread masks then say whether anything moved.
+		if (bound && bound != planned_bound)
+			return Check::Replan;
+		for (size_t i = 0; i < kThreadCount; i++)
+		{
+			if (granted[i] != 0 && observed[i] && *observed[i] != granted[i])
+				return Check::Reapply;
+		}
+		return Check::Keep;
+	}
+
+	std::string DescribePlan(const Plan& plan, const std::optional<u64>& bound)
+	{
+		return fmt::format("EE {} GS {} GSBack {} VU1 {} IOP {} helpers {}; IOP thread {}, GS split {}, VU1 thread {}; cpuset {}",
+			MaskText(plan.Mask(Thread::EE)), MaskText(plan.Mask(Thread::GSFront)), MaskText(plan.Mask(Thread::GSBack)),
+			MaskText(plan.Mask(Thread::VU1)), MaskText(plan.Mask(Thread::IOP)), MaskText(plan.helper_mask),
+			plan.iop_thread ? "on" : "off", plan.gs_split ? "on" : "off", plan.vu1_thread ? "on" : "off",
+			bound ? MaskText(*bound) : std::string("unread"));
+	}
+
+	Limits LimitsInEffect()
+	{
+		const auto forced = [](bool on) { return on ? Choice::On : Choice::Off; };
+		Limits limits;
+		limits.iop_thread = forced(ThreadObserver::IsRegistered(ThreadObserver::Role::IOP) &&
+		                           IopThread::g_thread.Mode() == IopThreadMode::Threaded);
+		limits.gs_split = forced(ThreadObserver::IsRegistered(ThreadObserver::Role::GSBack));
+		limits.vu1_thread = forced(EmuConfig.Speedhacks.vuThread);
+		return limits;
+	}
+
+	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current,
+		const std::optional<Demand>& demand)
+	{
+		std::unique_lock lock(s_mutex);
+		const std::vector<Candidate> ranked = RankPlans(host, demand, limits, current);
+		if (ranked.empty())
+			return current.value_or(Plan{});
+
+		const Plan& plan = ranked.front().plan;
+		const bool changed = !s_plan || *s_plan != plan;
+		s_plan = plan;
+		ApplyMasksLocked(plan);
+		if (changed)
+		{
+			s_plan_text = DescribePlan(plan, s_planned_bound);
+			s_reapply_logged = false;
+			Console.WriteLn("Placement: %s", s_plan_text.c_str());
+		}
+		return plan;
+	}
+
+	void Activate()
+	{
+		std::unique_lock lock(s_mutex);
+		s_capacity = ReadCpuCapacities();
+		s_mounts = ReadCgroupMounts();
+		s_plan.reset();
+		s_active = true;
+		ReplanLocked();
+	}
+
+	void Deactivate()
+	{
+		std::unique_lock lock(s_mutex);
+		// Every thread back on the whole cpuset: the CPU and GS threads and the UI outlive the VM.
+		if (s_plan)
+		{
+			for (const u32 tid : ListTasks())
+				SetAffinity(tid, ~u64(0));
+		}
+		s_active = false;
+		s_plan.reset();
+		s_planned_bound.reset();
+		s_granted = {};
+		s_plan_text.clear();
+		s_helpers_placed.clear();
+		s_helpers_placed_mask = 0;
+	}
+
+	void Replan()
+	{
+		std::unique_lock lock(s_mutex);
+		ReplanLocked();
+	}
+
+	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed)
+	{
+		std::unique_lock lock(s_mutex);
+		if (!s_active || !s_plan)
+			return;
+
+		// A forced thread is the debug socket's; it is not compared with the plan.
+		std::array<u64, kThreadCount> granted = s_granted;
+		for (size_t i = 0; i < kThreadCount; i++)
+		{
+			if (ThreadObserver::ForcedMask(static_cast<ThreadObserver::Role>(i)))
+				granted[i] = 0;
+		}
+		switch (CheckPlan(s_planned_bound, bound, granted, observed))
+		{
+			case Check::Replan:
+				ReplanLocked();
+				return;
+			case Check::Reapply:
+				if (!s_reapply_logged)
+					Console.WriteLn("Placement: a thread's mask moved inside the same cpuset; the plan is put back.");
+				s_reapply_logged = true;
+				ApplyMasksLocked(*s_plan);
+				return;
+			case Check::Keep:
+				PlaceHelpersLocked(false);
+				return;
+		}
+	}
+
+	void PlaceHelpers()
+	{
+		std::unique_lock lock(s_mutex);
+		PlaceHelpersLocked(true);
+	}
+
+	u64 HelperMask()
+	{
+		std::unique_lock lock(s_mutex);
+		return HelperMaskLocked();
+	}
+
+	void PlaceCallingThreadAsHelper()
+	{
+		std::unique_lock lock(s_mutex);
+		const u32 tid = CurrentThreadId();
+		if (tid == 0)
+			return;
+		// Before a plan there is no helpers' mask, and the thread still must not keep a mask it inherited: the cpuset.
+		const u64 mask = HelperMaskLocked();
+		SetAffinity(tid, mask ? mask : ~u64(0));
+		if (mask != 0 && mask == s_helpers_placed_mask)
+			s_helpers_placed.insert(tid);
+	}
+
+	void FollowGSThread()
+	{
+		std::unique_lock lock(s_mutex);
+		const u32 tid = CurrentThreadId();
+		if (tid == 0)
+			return;
+		s_gs_followers.insert(tid);
+		s_helpers_placed.erase(tid);
+		if (const u64 mask = GsFollowerMaskLocked())
+			SetAffinity(tid, ThreadObserver::ForcedMask(ThreadObserver::Role::GSFront).value_or(mask));
+	}
+
+	void UnfollowGSThread()
+	{
+		std::unique_lock lock(s_mutex);
+		s_gs_followers.erase(CurrentThreadId());
+	}
+
+	bool SplitWouldShareProcessors()
+	{
+		std::unique_lock lock(s_mutex);
+		if (!s_active)
+			return false;
+		std::optional<u64> bound;
+		const HostView host = ReadHostViewLocked(&bound);
+		Limits limits = LimitsInEffect();
+		limits.gs_split = Choice::On;
+		const std::vector<Candidate> ranked = RankPlans(host, std::nullopt, limits, s_plan);
+		if (ranked.empty() || !ranked.front().plan.gs_split)
+			return true;
+		const Plan& plan = ranked.front().plan;
+		const u64 back = plan.Mask(Thread::GSBack);
+		int sharing = 0;
+		for (const u64 mask : plan.masks)
+			sharing += (mask != 0 && (mask & ~back) == 0) ? 1 : 0;
+		return sharing > std::popcount(back);
+	}
+
+	std::optional<u64> PlannedBound()
+	{
+		std::unique_lock lock(s_mutex);
+		return s_plan ? s_planned_bound : std::nullopt;
+	}
+
+	std::string ActivePlanText()
+	{
+		std::unique_lock lock(s_mutex);
+		return s_plan_text.empty() ? std::string("none") : s_plan_text;
+	}
+} // namespace Placement

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/GSCacheFile.h"
+#include "Placement/PlacementApplier.h"
 
 #include "BuildVersion.h"
 #include "ShaderCacheVersion.h"
@@ -1016,6 +1017,7 @@ namespace GSCacheFile
 	void PackWriter::Run()
 	{
 		Threading::SetNameOfCurrentThread("GS cache writer");
+		Placement::PlaceCallingThreadAsHelper();
 		Threading::ThreadHandle::GetForCallingThread().SetNicePriority(5);
 
 		static std::once_flag s_leftovers_once;
