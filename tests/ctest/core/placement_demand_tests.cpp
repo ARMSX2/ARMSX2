@@ -220,3 +220,35 @@ TEST(PlacementDemand, TheModelsProcessorTimeForThePlanInEffectIsTheGamesWorkAndS
 	asleep.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
 	EXPECT_NEAR(ScorePlan(asleep, classes, light, plan).cpu_seconds, light_cpu - 0.030 / 30, 1e-9);
 }
+
+TEST(PlacementDemand, ThreadsSharingTooFewProcessorsCostNoMoreProcessorTimeThanTheyUsed)
+{
+	// The RG 55G1: EE, GS and VU1 spinning on its two A78s. The model's processor time came out 20 to 26% over what the
+	// process measured (42.5 against 34.4 ms per frame on Burnout 3), because it counted the slowdown of three threads
+	// sharing two processors as processor time; sharing stretches a thread's wall time, not its processor time. It also
+	// made a sleeping wait there look like a saving of its whole share of that slowdown.
+	const HostView host = View({439, 439, 439, 439, 439, 439, 1024, 1024});
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	Plan plan;
+	plan.masks[Idx(Thread::EE)] = 0xC0;
+	plan.masks[Idx(Thread::GSFront)] = 0xC0;
+	plan.masks[Idx(Thread::VU1)] = 0xC0;
+	plan.vu1_thread = true;
+	plan.helper_mask = 0x3F;
+	DemandModel model;
+	model.Reset(classes);
+	DemandWindow w = Thirty();
+	w.threads[Idx(Thread::EE)] = Ran(180.0, 40.0, 0xC0);
+	w.threads[Idx(Thread::EE)].spin_by_group_ms[static_cast<size_t>(WaitGroup::FrameLimiter)] = 40.0;
+	w.threads[Idx(Thread::GSFront)] = Ran(160.0, 50.0, 0xC0);
+	w.threads[Idx(Thread::GSFront)].spin_by_group_ms[static_cast<size_t>(WaitGroup::GSForWork)] = 50.0;
+	w.threads[Idx(Thread::VU1)] = Ran(120.0, 40.0, 0xC0);
+	w.threads[Idx(Thread::VU1)].spin_by_group_ms[static_cast<size_t>(WaitGroup::VU1ForWork)] = 40.0;
+	const Demand d = *model.Observe(w, plan);
+	const double measured = (0.180 + 0.160 + 0.120) / 30;
+	EXPECT_NEAR(ScorePlan(plan, classes, d, plan).cpu_seconds, measured, 1e-9);
+
+	Plan asleep = plan;
+	asleep.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	EXPECT_NEAR(ScorePlan(asleep, classes, d, plan).cpu_seconds, measured - 0.050 / 30, 1e-9) << "a sleep saves its spin, no more";
+}
