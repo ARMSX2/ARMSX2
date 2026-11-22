@@ -441,6 +441,32 @@ TEST(PlacementStanding, TheFirstCandidateWithoutDemandIsTheStandingLayout)
 	}
 }
 
+TEST(PlacementStanding, WithEveryClassHoldingAHotThreadTheHelpersShareTheSlowerClass)
+{
+	// The SD865 with the IOP thread on (God of War II, Shadow of the Colossus): EE, GS and VU1 on the A77s, the IOP thread
+	// on the A55s. The helpers go on the A55s with the IOP thread, not on the big cores beside the frame's threads.
+	const auto on = [](bool iop, bool split) {
+		Limits l;
+		l.iop_thread = iop ? Choice::On : Choice::Off;
+		l.gs_split = split ? Choice::On : Choice::Off;
+		l.vu1_thread = Choice::On;
+		return l;
+	};
+	for (const Device* device : {&kSd865, &kMq65})
+	{
+		for (const bool split : {false, true})
+		{
+			const Plan plan = StandingLayout(View(*device), on(true, split));
+			ASSERT_TRUE(plan.iop_thread);
+			EXPECT_EQ(plan.Mask(Thread::IOP), 0x0Fu) << device->name;
+			EXPECT_EQ(plan.helper_mask, 0x0Fu) << device->name << (split ? " with the split" : "");
+		}
+	}
+	// With one class there is nowhere slower: the helpers take the whole set.
+	const Plan one = StandingLayout(View(kRk3562), on(true, false));
+	EXPECT_EQ(one.helper_mask, 0x0Fu);
+}
+
 TEST(PlacementStanding, OnAnUnconfinedDeviceTheStructureIsMastersDefault)
 {
 	// Master: MTVU on with three cores or more, the IOP thread on where IopThread::DefaultOnForHost says (a performance

@@ -86,8 +86,10 @@ namespace
 		return choice == Choice::Free || (choice == Choice::On) == on;
 	}
 
-	/// Classes no hot thread may use; failing that, classes holding fewer hot threads than processors; failing
-	/// that (or if what is found is one processor of several), the whole allowed set.
+	/// Classes no hot thread may use. Failing that, the slower classes (all but the fastest) that hold fewer hot threads
+	/// than processors, or all the slower classes when none does: the helpers share a slow class with the IOP thread
+	/// rather than sit beside the frame's threads on the fast one. With one class, or if what is found is one processor
+	/// of several, the whole allowed set.
 	u64 HelperMask(const Plan& plan, const std::vector<ProcessorClass>& classes)
 	{
 		u64 used = 0;
@@ -102,14 +104,19 @@ namespace
 		}
 		if (helpers == 0)
 		{
-			for (const ProcessorClass& c : classes)
+			u64 slower = 0;
+			for (size_t k = 1; k < classes.size(); k++)
 			{
+				const ProcessorClass& c = classes[k];
+				slower |= c.mask;
 				u32 threads = 0;
 				for (u64 mask : plan.masks)
 					threads += (mask & c.mask) ? 1 : 0;
 				if (threads < c.count)
 					helpers |= c.mask;
 			}
+			if (helpers == 0)
+				helpers = slower;
 		}
 		const u64 all = AllowedMask(classes);
 		if (helpers == 0 || (Count(helpers) == 1 && Count(all) > 1))

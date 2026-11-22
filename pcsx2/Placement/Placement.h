@@ -221,7 +221,9 @@ namespace Placement
 	/// The plan for a game with no measurements yet: EE and GS on the fastest classes (the fewest of them that
 	/// hold two processors), the VU1 thread beside them wherever the allowed set has two processors, the IOP on its
 	/// own thread only where the hot threads outnumber those fast processors and a slower class of two or more is
-	/// free for it, the GS split only where forced, every wait spinning. Helpers go where the hot threads are not.
+	/// free for it, the GS split only where forced, every wait spinning. Helpers go where the hot threads are not; where
+	/// every class holds one, on the slower classes (with the IOP thread), and on the whole set only where there is one
+	/// class.
 	///
 	/// The IOP rule is today's measured default in other words. Where the EE thread has a fast processor to itself
 	/// the IOP's work runs at full speed on it, and an IOP thread on a slow core never beat that (SD865, lags up
