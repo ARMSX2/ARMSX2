@@ -14,6 +14,7 @@
 #include "Config.h"
 #include "EECycleRateSampler.h"
 #include "GS/GS.h"
+#include "GS/GSCompileStats.h"
 #include "GS/Renderers/Common/GSBackThreadPolicy.h"
 #include "GameDatabase.h"
 #include "GSDumpReplayer.h"
@@ -83,6 +84,8 @@ namespace Placement
 			bool pending_scene = false;
 			bool pending_settings = false;
 			u64 last_record_seq = 0;
+			/// GSCompileStats' GS thread stall total at the last window.
+			u64 last_compile_stall_ns = 0;
 		};
 
 		Runtime& Rt()
@@ -184,7 +187,11 @@ namespace Placement
 		{
 			using Kind = ControllerAction::Kind;
 			if (a.kind == Kind::None)
+			{
+				if (!a.reason.empty())
+					Console.WriteLn("Placement: %s", a.reason.c_str());
 				return;
+			}
 			Console.WriteLn("Placement: %s", a.reason.c_str());
 			StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
 			switch (a.kind)
@@ -228,6 +235,7 @@ namespace Placement
 			rt.controller.Begin(*plan, RecordFor(rt, rt.signature, rt.classes).rejected);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
+			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
 			rt.pending_scene = rt.pending_settings = false;
 			rt.active = true;
 			Console.WriteLn("Placement: controller watching on processors %s; %zu plan(s) known not to help", rt.signature.c_str(),
@@ -595,6 +603,9 @@ namespace Placement
 		w.speed_pct = speed.speed_pct;
 		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
+		const u64 stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
+		w.compile_stall_ms = static_cast<double>(stall_ns - rt.last_compile_stall_ns) * 1e-6;
+		rt.last_compile_stall_ns = stall_ns;
 
 		ThreadObserver::WindowRecord rec;
 		if (ThreadObserver::LatestWindow(&rec) && rec.seq != rt.last_record_seq && rec.frames > 0)

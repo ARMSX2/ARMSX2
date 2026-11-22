@@ -187,6 +187,7 @@ namespace Placement
 		m_second_look.reset();
 		m_clock = 0;
 		m_paced.reset();
+		m_stall_last = false;
 		m_last_reason.clear();
 		m_opportunity = true;
 		ResetPrimeArbiter();
@@ -210,6 +211,34 @@ namespace Placement
 		m_headroom_streak = 0;
 		m_streak_plan.reset();
 		m_streak = 0;
+		m_long_baseline = false;
+	}
+
+	size_t PlacementController::BaselineLength() const
+	{
+		return m_policy.baseline_windows * (m_long_baseline ? 2 : 1);
+	}
+
+	bool PlacementController::BaselineTooNoisy(TrialKind kind, const Plan& plan, ControllerAction* out)
+	{
+		const double floor = (kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
+		const Summary b = Summarize(m_hist_fps);
+		const double bar = std::max(floor, m_policy.spread_factor * b.spread);
+		if (bar <= m_policy.bar_cap_factor * floor)
+			return false;
+		if (!m_long_baseline)
+		{
+			m_long_baseline = true;
+			return true;
+		}
+		out->reason = fmt::format("not tried: the frame rate spreads {:.1f}% over {} windows, a bar of {:.1f}% against {:.1f}%: {} change {}",
+			b.spread * 100.0, m_hist_fps.size(), bar * 100.0, floor * 100.0, TrialKindName(kind), PlanText(plan));
+		m_last_reason = out->reason;
+		m_long_baseline = false;
+		m_slow_streak = 0;
+		m_streak_plan.reset();
+		m_streak = 0;
+		return true;
 	}
 
 	void PlacementController::EnterSettle(double seconds)
@@ -251,6 +280,8 @@ namespace Placement
 		t.base_fps = m_hist_fps;
 		t.base_cpu = m_hist_cpu;
 		t.base_longest = m_hist_longest;
+		t.measure = m_policy.measure_windows * (m_long_baseline ? 2 : 1);
+		m_long_baseline = false;
 		m_trial = std::move(t);
 		m_state = State::Trial;
 		m_streak_plan.reset();
@@ -347,6 +378,9 @@ namespace Placement
 		w.late = w.late && w.paced;
 		const bool pacing_changed = m_paced.has_value() && *m_paced != w.paced;
 		m_paced = w.paced;
+		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3;
+		const bool hitch = stalled || m_stall_last;
+		m_stall_last = stalled;
 
 		if (ctx.held)
 		{
@@ -385,7 +419,7 @@ namespace Placement
 			m_current = *ctx.in_effect;
 		}
 
-		if (!m_trial)
+		if (!m_trial && !hitch)
 		{
 			// A late frame while settling is the hitch being settled (a boot, a state load, a structural switch), not
 			// the sleeping wait's doing.
@@ -409,9 +443,9 @@ namespace Placement
 				}
 				return {};
 			case State::Trial:
-				return StepTrial(w, ctx);
+				return StepTrial(w, ctx, hitch);
 			case State::Watching:
-				return Watch(w, ctx);
+				return hitch ? ControllerAction{} : Watch(w, ctx);
 			case State::Held:
 				break;
 		}
@@ -420,7 +454,7 @@ namespace Placement
 
 	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
 	{
-		const size_t n = m_policy.baseline_windows;
+		const size_t n = BaselineLength();
 		PushBounded(m_hist_fps, w.fps, n);
 		PushBounded(m_hist_speed, w.speed_pct, n);
 		if (w.cpu_ms_per_frame)
@@ -438,6 +472,13 @@ namespace Placement
 			m_second_look.reset();
 			if (!IsRejected(look.plan, m_current, m_rejected))
 			{
+				ControllerAction skip;
+				if (BaselineTooNoisy(look.kind, look.plan, &skip))
+				{
+					if (m_long_baseline)
+						m_second_look = look;
+					return skip;
+				}
 				ControllerAction a = StartTrial(look.kind, look.plan,
 					fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
 				m_trial->first_look = std::make_pair(look.gain, look.bar);
@@ -496,6 +537,13 @@ namespace Placement
 							continue;
 						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
 							continue;
+						ControllerAction skip;
+						if (BaselineTooNoisy(TrialKind::Structural, c.plan, &skip))
+						{
+							if (m_long_baseline)
+								m_opportunity = opportunity; // the door stays open for the longer baseline
+							return skip;
+						}
 						return StartTrial(TrialKind::Structural, c.plan,
 							fmt::format("{:.0f}% speed{}{}", speed, opportunity ? " after a break" : " for 2 s",
 								hints_only ? ", the game database's hint" : ""));
@@ -510,6 +558,9 @@ namespace Placement
 				// The best mask-only candidate. It is tried only when the model prefers it clearly, and steadily.
 				if (c.score->frame_seconds < now.frame_seconds * (1.0 - m_policy.mask_margin) && streak(c.plan))
 				{
+					ControllerAction skip;
+					if (BaselineTooNoisy(TrialKind::Mask, c.plan, &skip))
+						return skip;
 					return StartTrial(TrialKind::Mask, c.plan,
 						fmt::format("predicted frame {:.2f} -> {:.2f} ms", now.frame_seconds * 1e3, c.score->frame_seconds * 1e3));
 				}
@@ -612,7 +663,7 @@ namespace Placement
 		return a;
 	}
 
-	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx)
+	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch)
 	{
 		Trial& t = *m_trial;
 		if (t.settle_left > 1e-9)
@@ -622,7 +673,7 @@ namespace Placement
 		}
 
 		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
-		if (sleeping && w.late)
+		if (sleeping && w.late && !hitch)
 		{
 			NoteSleepFailure(t.plan);
 			const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == t.plan; });
@@ -636,12 +687,18 @@ namespace Placement
 		if (ctx.in_effect && !SamePlan(*ctx.in_effect, t.plan))
 			return UndoTrial(Forget::Session, "the plan did not take effect; abandoned for this session");
 
+		if (hitch)
+		{
+			if (++t.stalled >= t.measure)
+				return UndoTrial(Forget::Nothing, "trial cancelled: the renderer kept stalling on pipeline compiles");
+			return {};
+		}
 		t.fps.push_back(w.fps);
 		if (w.cpu_ms_per_frame)
 			t.cpu.push_back(*w.cpu_ms_per_frame);
 		t.longest.push_back(w.longest_frame_ms);
 		t.late |= w.late;
-		if (t.fps.size() < m_policy.measure_windows)
+		if (t.fps.size() < t.measure)
 			return {};
 		return Judge();
 	}

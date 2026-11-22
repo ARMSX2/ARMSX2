@@ -40,6 +40,11 @@
 // since its frame rate floats. Below real time it is below full speed as usual. A change between a paced and an
 // unpaced limiter cancels a trial in flight (not remembered) and starts the baseline again.
 //
+// A window in which the renderer stalled on pipeline compiles (and the one after it) counts for nothing: on a first
+// boot the compiles can outlast the boot's settle. A baseline whose spread would put a mask or structural trial's bar
+// over bar_cap_factor times the nominal one is doubled once, with the trial's measurement; still that noisy, the trial
+// is skipped without remembering anything.
+//
 // A plan that did worse is remembered as a loss and not tried again. A structural loss is remembered by its
 // structure: the same switch is not tried again with other masks.
 //
@@ -88,6 +93,16 @@ namespace Placement
 		/// A mask or structural result this close to its bar, either side, is not decided on one look: back to the plan
 		/// before, a new baseline, the same trial again, and the mean of the two gains against the mean of the two bars.
 		double second_look_band = 0.02;
+		/// A mask or structural trial whose bar would be over this many times its nominal bar (mask_bar, structural_bar)
+		/// is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
+		/// still over, the trial is skipped and nothing is remembered, so a calmer scene or a later boot can try it.
+		double bar_cap_factor = 2.0;
+
+		/// A window in which the renderer stalled on pipelines it did not have for more than this share of the window,
+		/// and the window after it (the stall's frames land in either), is the renderer's hitch: it is not in a baseline
+		/// or a measurement and a late frame in it is not a sleeping wait's. Under 2% of a window cannot move its frame
+		/// rate by the smallest bar.
+		double compile_stall_share = 0.02;
 
 		/// Bars on a free change at full speed.
 		double cpu_bar = 0.03;
@@ -152,6 +167,8 @@ namespace Placement
 		bool late = false;
 		/// The longest frame in the window, ms; 0 when not known.
 		double longest_frame_ms = 0;
+		/// Time the renderer's thread spent stalled waiting for pipelines it did not have (GSCompileStats), ms.
+		double compile_stall_ms = 0;
 		/// Processor time of the whole process per frame, ms.
 		std::optional<double> cpu_ms_per_frame;
 		/// The demand measured in this window under the plan in effect; empty when it could not be built.
@@ -294,6 +311,9 @@ namespace Placement
 			std::vector<double> cpu;
 			std::vector<double> longest;
 			bool late = false;
+			/// Windows to measure (doubled after a noisy baseline), and the stalled windows passed over so far.
+			uint32_t measure = 0;
+			uint32_t stalled = 0;
 			/// A second look: the gain and the bar of the first.
 			std::optional<std::pair<double, double>> first_look;
 		};
@@ -317,7 +337,11 @@ namespace Placement
 		void ClearHistory();
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
-		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx);
+		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
+		/// Whether the baseline in hand is too noisy to judge a mask or structural trial of `plan` against. True with
+		/// `out` empty while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
+		bool BaselineTooNoisy(TrialKind kind, const Plan& plan, ControllerAction* out);
+		size_t BaselineLength() const;
 		ControllerAction Judge();
 		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);
 		enum class Forget : u8
@@ -344,6 +368,10 @@ namespace Placement
 		std::vector<Plan> m_rejected;
 		/// Whether the last usable window was paced; empty before the first.
 		std::optional<bool> m_paced;
+		/// The last usable window had a renderer stall: this one is part of the same hitch.
+		bool m_stall_last = false;
+		/// The baseline was too noisy to judge a trial against and is being doubled.
+		bool m_long_baseline = false;
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;

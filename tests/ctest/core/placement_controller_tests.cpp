@@ -93,6 +93,8 @@ namespace
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
 		std::function<double(const Plan&)> cpu_of = [](const Plan&) { return 40.0; };
 		std::function<bool(const Plan&)> late_of = [](const Plan&) { return false; };
+		/// The renderer's pipeline stall in the window, ms; called after fps_of for the same window.
+		std::function<double()> stall_of = [] { return 0.0; };
 		Demand demand = SlowGsDemand();
 
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
@@ -110,6 +112,7 @@ namespace
 			w.fps = fps_of(in_effect);
 			w.speed_pct = w.fps / 59.94 * 100.0;
 			w.late = late_of(in_effect);
+			w.compile_stall_ms = stall_of();
 			w.longest_frame_ms = 1000.0 / w.fps;
 			w.cpu_ms_per_frame = cpu_of(in_effect);
 			w.demand = demand;
@@ -228,20 +231,134 @@ TEST(PlacementController, AMaskTrialThatDoesNotBeatTheBarIsUndoneAndRemembered)
 
 TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
 {
-	// A baseline that wanders by about 5% between windows needs a gain over 10% to count.
+	// A baseline that wanders by about 1.8% between windows needs a gain over 5.3% to count, not the 3% of a calm one.
 	Rig rig;
 	const Plan slow = GsOnLittleCores(rig.host, rig.limits);
 	int n = 0;
 	rig.fps_of = [&](const Plan& p) {
-		const double wobble = (n++ % 2) ? 1.05 : 0.95;
-		return (GsOnFastCores(p) ? 39.6 : 36.0) * wobble; // +10%, within twice the spread
+		const double wobble = (n++ % 2) ? 1.018 : 0.982;
+		return (GsOnFastCores(p) ? 37.08 : 36.0) * wobble; // +3%
 	};
 	rig.Begin(slow);
 	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
 	const ControllerAction undo = rig.FeedUntilAction();
 	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.remembered);
 	EXPECT_GT(undo.bar, 0.05);
+	EXPECT_LT(undo.bar, 2 * rig.ctl.GetPolicy().mask_bar);
 }
+
+namespace
+{
+	// A slow game on the standing layout whose structural trials all gain 8%. `base(k)` is the frame rate of window k
+	// (counted from Begin, 12 windows of boot settle first) under the standing layout.
+	struct NoisyStart
+	{
+		Rig rig;
+		Plan standing;
+		int k = 0;
+
+		explicit NoisyStart(std::function<double(int)> base)
+		{
+			rig.limits = {};
+			standing = StandingLayout(rig.host, rig.limits);
+			rig.fps_of = [this, base](const Plan& p) {
+				const double f = base(k++);
+				return PlacementController::StructuralDistance(p, standing) ? 43.2 : f;
+			};
+			rig.Begin(standing);
+		}
+
+		// Feeds until an action or a None that says something; the reasons of the Nones on the way go to `notes`.
+		ControllerAction Next(std::vector<std::string>* notes = nullptr, double max_seconds = 60.0)
+		{
+			for (double t = 0; t < max_seconds - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = rig.Feed();
+				if (a.kind != Kind::None)
+					return a;
+				if (!a.reason.empty() && notes)
+					notes->push_back(a.reason);
+			}
+			return {};
+		}
+	};
+} // namespace
+
+TEST(PlacementController, WindowsWithARendererStallAreNotInTheBaseline)
+{
+	// NFS HP2 and Shadow of the Colossus on the MQ65, first boot of a build: the renderer compiled pipelines for 6 to 8 s
+	// after the state load, past the boot's settle, and the windows of those stalls (frames of 105 to 170 ms, 48 to 53%
+	// speed against 66%) made the baseline's spread and bars of 12.7% and 23.4%. A window with a stall, and the one after
+	// it, are not the plan's: the baseline is the clean windows, and the bar is the nominal 5%.
+	NoisyStart s([](int k) {
+		static const double after_settle[] = {28.8, 44.0, 30.0, 42.0};
+		return (k >= 12 && k < 16) ? after_settle[k - 12] : 40.0;
+	});
+	s.rig.stall_of = [&] { return (s.k == 13 || s.k == 15) ? 120.0 : 0.0; }; // windows 12 and 14
+
+	const ControllerAction start = s.Next();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+	EXPECT_DOUBLE_EQ(start.before, 40.0) << "the baseline holds no stalled window";
+	EXPECT_NE(start.reason.find("after a break"), std::string::npos) << "the boot's door stays open past the stalls";
+
+	const ControllerAction keep = s.Next();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_DOUBLE_EQ(keep.bar, s.rig.ctl.GetPolicy().structural_bar);
+}
+
+TEST(PlacementController, AStallDuringATrialIsNotMeasuredAndManyCancelIt)
+{
+	NoisyStart s([](int) { return 40.0; });
+	const ControllerAction start = s.Next();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	// Past the trial's settle every window stalls: nothing is measured, and after as many skipped windows as a trial
+	// measures it is cancelled, not remembered.
+	s.rig.stall_of = [] { return 120.0; };
+	const ControllerAction undo = s.Next();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_TRUE(s.rig.ctl.Rejected().empty());
+}
+
+TEST(PlacementController, ANoisyBaselineIsDoubledOnceAndTheTrialWithIt)
+{
+	// Two windows of real noise right after the settle (a scene change, no stall): over four windows the bar would be
+	// 31%, which no switch can clear. Over eight it is calm again; the trial is measured over eight windows too.
+	NoisyStart s([](int k) { return k == 12 ? 31.7 : k == 13 ? 48.3 : 40.0; });
+	const ControllerAction start = s.Next();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(s.k, 20) << "12 windows of settle, then a baseline of 8";
+
+	const ControllerPolicy& policy = s.rig.ctl.GetPolicy();
+	const int settle = static_cast<int>(policy.settle_heavy_seconds / 0.5);
+	const int measure = static_cast<int>(2 * policy.measure_windows);
+	const ControllerAction keep = s.Next();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_EQ(s.k, 20 + settle + measure);
+	EXPECT_DOUBLE_EQ(keep.bar, policy.structural_bar);
+}
+
+TEST(PlacementController, ABaselineTooNoisyEvenDoubledSkipsTheTrialAndRemembersNothing)
+{
+	// A scene whose frame rate swings 12% window to window: no trial is run against it and nothing is stored, so a calmer
+	// scene can try it.
+	bool calm = false;
+	NoisyStart s([&](int k) { return calm ? 40.0 : (k % 2 ? 44.8 : 35.2); });
+	std::vector<std::string> notes;
+	EXPECT_EQ(s.Next(&notes, 60.0).kind, Kind::None);
+	EXPECT_EQ(s.rig.Count(Kind::StartTrial), 0u);
+	EXPECT_TRUE(s.rig.ctl.Rejected().empty());
+	ASSERT_FALSE(notes.empty());
+	EXPECT_NE(notes.front().find("not tried"), std::string::npos) << notes.front();
+
+	calm = true;
+	const ControllerAction start = s.Next();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+}
+
 
 TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
 {
