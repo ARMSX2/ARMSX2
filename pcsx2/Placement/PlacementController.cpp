@@ -197,6 +197,7 @@ namespace Placement
 		m_rejected = std::move(rejected);
 		m_session_rejected.clear();
 		m_sleep.clear();
+		m_spin_windows = m_spin_late = m_sleep_windows = m_sleep_late = 0;
 		m_trial.reset();
 		m_second_look.reset();
 		m_clock = 0;
@@ -359,10 +360,27 @@ namespace Placement
 		it->retry_at = m_clock + m_policy.sleep_retry_seconds;
 	}
 
+	bool PlacementController::LateAsWhileSpinning() const
+	{
+		if (m_spin_windows < m_policy.late_rate_windows || m_sleep_windows == 0)
+			return false;
+		const double spinning = static_cast<double>(m_spin_late) / m_spin_windows;
+		const double sleeping = static_cast<double>(m_sleep_late) / m_sleep_windows;
+		return sleeping <= m_policy.late_rate_factor * spinning;
+	}
+
 	std::optional<ControllerAction> PlacementController::GuardSleep(const ControllerWindow& w)
 	{
 		if (!w.late || !HasSleep(m_current))
 			return std::nullopt;
+		if (LateAsWhileSpinning())
+		{
+			ControllerAction a;
+			a.reason = fmt::format("a late frame under a sleeping wait, {} in {} windows asleep against {} in {} spinning: the game's; the sleep stays",
+				m_sleep_late, m_sleep_windows, m_spin_late, m_spin_windows);
+			m_last_reason = a.reason;
+			return a;
+		}
 		NoteSleepFailure(m_current);
 		const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == m_current; });
 		const bool loss = it->failures >= m_policy.sleep_max_failures;
@@ -435,6 +453,15 @@ namespace Placement
 			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
 				ResetPrimeArbiter();
 			m_current = *ctx.in_effect;
+		}
+
+		// The late-frame rates, over settled windows only: a hitch's late frames are nobody's.
+		const bool measuring = m_state == State::Watching || (m_state == State::Trial && m_trial->settle_left <= 1e-9);
+		if (w.paced && !hitch && measuring)
+		{
+			const bool sleeping = HasSleep(m_trial ? m_trial->plan : m_current);
+			(sleeping ? m_sleep_windows : m_spin_windows)++;
+			(sleeping ? m_sleep_late : m_spin_late) += w.late ? 1 : 0;
 		}
 
 		if (!m_trial && !hitch)
@@ -690,7 +717,7 @@ namespace Placement
 		}
 
 		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
-		if (sleeping && w.late && !hitch)
+		if (sleeping && w.late && !hitch && !LateAsWhileSpinning())
 		{
 			NoteSleepFailure(t.plan);
 			const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == t.plan; });
@@ -715,7 +742,7 @@ namespace Placement
 		if (w.cpu_ms_per_frame)
 			t.cpu.push_back(*w.cpu_ms_per_frame);
 		t.longest.push_back(w.longest_frame_ms);
-		t.late |= w.late;
+		t.late |= w.late && !LateAsWhileSpinning();
 		if (t.fps.size() < t.measure)
 			return {};
 		return Judge();

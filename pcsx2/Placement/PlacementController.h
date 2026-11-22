@@ -38,7 +38,10 @@
 //               longest_frame_slack_ms. A sleeping wait that brings a late frame is undone at once, in its trial or
 //               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
 //               frame in a window that is settling (after a boot, a state load, a structural switch or the change
-//               itself) is the hitch and does not count against a sleeping wait.
+//               itself) is the hitch and does not count against a sleeping wait. Nor does one the game makes while
+//               spinning too: once late_rate_windows windows have been seen with every wait spinning, a late frame
+//               under a sleep counts against it only where the share of late windows under sleeping waits is over
+//               late_rate_factor times the share while spinning.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -120,6 +123,10 @@ namespace Placement
 		double longest_frame_slack_ms = 1.0;
 		double sleep_retry_seconds = 60.0;
 		uint32_t sleep_max_failures = 2;
+		/// The late-frame rate while spinning is a reference once this many windows (30 s) of it are in, and a sleep is
+		/// blamed for a late frame only where its own rate is over this many times that.
+		uint32_t late_rate_windows = 60;
+		double late_rate_factor = 2.0;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3).
@@ -366,6 +373,8 @@ namespace Placement
 		ControllerAction UndoTrial(Forget forget, std::string reason);
 		/// A kept plan with a sleeping wait saw a late frame: back to spinning.
 		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
+		/// Late windows under sleeping waits are no more frequent than the game's own while every wait spins.
+		bool LateAsWhileSpinning() const;
 		bool SleepRetryDue(const Plan& plan) const;
 		void NoteSleepFailure(const Plan& plan);
 		/// The prime arbiter, once a window outside a trial.
@@ -388,6 +397,12 @@ namespace Placement
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;
+		/// Paced, settled windows this session and how many of them had a late frame, with every wait spinning and with
+		/// a sleeping wait.
+		uint32_t m_spin_windows = 0;
+		uint32_t m_spin_late = 0;
+		uint32_t m_sleep_windows = 0;
+		uint32_t m_sleep_late = 0;
 		std::optional<SecondLook> m_second_look;
 
 		// Watching: the last windows, and the streaks.

@@ -1053,6 +1053,31 @@ TEST(PlacementController, AKeptSleepThatLaterBringsALateFrameGoesBackToSpinning)
 		EXPECT_EQ(w, Wait::Spin);
 }
 
+TEST(PlacementController, ALateFrameTheGameMakesWhileSpinningTooDoesNotUndoASleep)
+{
+	// Spider-Man 3 on the Duo and Sly 3 on the RG 477V: a kept limiter sleep worth 4 to 11% CPU was undone by late frames
+	// at fixed moments of the scene (103 and 195 s; 30 and 114 s), stored as spinning after the second. The spinning runs
+	// have frames as late at the same moments. Here a frame is late once every 50 s whatever the waits: once the
+	// controller has seen the game spin for 30 s, a late frame at the rate it has while spinning is the game's.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	int k = 0;
+	rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(600.0);
+
+	size_t for_good = 0;
+	for (const ControllerAction& a : rig.log)
+		for_good += a.kind == Kind::Undo && a.remembered && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+	std::string all;
+	for (const ControllerAction& a : rig.log)
+		all += a.reason + "\n";
+	EXPECT_EQ(for_good, 0u) << all;
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the sleep is in effect at the end";
+}
+
 TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad)
 {
 	// God of War II on the SD865 booted on its stored plan with the GS-for-work group asleep, and the boot hitch a
