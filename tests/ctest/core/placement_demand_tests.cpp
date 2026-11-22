@@ -172,3 +172,51 @@ TEST(PlacementDemand, AWindowWhoseMaskSpannedClassesTeachesNoClassSpeed)
 	EXPECT_FALSE(model.Learned().class_speed_measured[1]);
 	EXPECT_NEAR(model.Learned().class_speed[1], 284.0 / 1024.0, 1e-9);
 }
+
+TEST(PlacementDemand, SpinIsKeptByWaitGroupForEachThreadThePlanHas)
+{
+	DemandModel model;
+	model.Reset(DeriveClasses(View(kSd865)));
+	DemandWindow w = Thirty();
+	w.threads[Idx(Thread::EE)] = Ran(300.0, 60.0, 0xF0);
+	w.threads[Idx(Thread::EE)].spin_by_group_ms[static_cast<size_t>(WaitGroup::FrameLimiter)] = 45.0;
+	w.threads[Idx(Thread::EE)].spin_by_group_ms[kWaitGroupCount] = 15.0; // in no group: the waits on the IOP
+	w.threads[Idx(Thread::GSFront)] = Ran(150.0, 30.0, 0xF0);
+	w.threads[Idx(Thread::GSFront)].spin_by_group_ms[static_cast<size_t>(WaitGroup::GSForWork)] = 30.0;
+	const std::optional<Demand> d = model.Observe(w, Sd865Plan(false, false));
+	ASSERT_TRUE(d.has_value());
+	EXPECT_NEAR((*d)[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)], 0.045 / 30, 1e-12);
+	EXPECT_NEAR((*d)[Thread::EE].spin[kWaitGroupCount], 0.015 / 30, 1e-12);
+	EXPECT_NEAR((*d)[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)], 0.030 / 30, 1e-12);
+	EXPECT_EQ((*d)[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)], 0.0) << "the plan has no VU1 thread";
+}
+
+TEST(PlacementDemand, TheModelsProcessorTimeForThePlanInEffectIsTheGamesWorkAndSpin)
+{
+	// The SD865, every wait spinning: the model said 66.73 ms of CPU per frame for every game (four threads, each busy
+	// the whole frame) where the devices measured 24 to 50. Its figure for the plan in effect is now the work and the
+	// spin measured, and a group set to sleep takes its spin off.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const Plan plan = Sd865Plan(false, true);
+	const auto game = [&](double ee_ms, double gs_ms, double vu1_ms, double gs_spin_ms) {
+		DemandModel model;
+		model.Reset(classes);
+		DemandWindow w = Thirty();
+		w.threads[Idx(Thread::EE)] = Ran(ee_ms, 0.0, 0xF0);
+		w.threads[Idx(Thread::GSFront)] = Ran(gs_ms + gs_spin_ms, gs_spin_ms, 0xF0);
+		w.threads[Idx(Thread::GSFront)].spin_by_group_ms[static_cast<size_t>(WaitGroup::GSForWork)] = gs_spin_ms;
+		w.threads[Idx(Thread::VU1)] = Ran(vu1_ms, 0.0, 0xF0);
+		return *model.Observe(w, plan);
+	};
+	const Demand light = game(120.0, 90.0, 60.0, 30.0);
+	const Demand heavy = game(240.0, 210.0, 150.0, 60.0);
+	const double light_cpu = ScorePlan(plan, classes, light, plan).cpu_seconds;
+	const double heavy_cpu = ScorePlan(plan, classes, heavy, plan).cpu_seconds;
+	EXPECT_NEAR(light_cpu, (0.120 + 0.090 + 0.060 + 0.030) / 30, 1e-9);
+	EXPECT_NEAR(heavy_cpu, (0.240 + 0.210 + 0.150 + 0.060) / 30, 1e-9);
+
+	Plan asleep = plan;
+	asleep.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	EXPECT_NEAR(ScorePlan(asleep, classes, light, plan).cpu_seconds, light_cpu - 0.030 / 30, 1e-9);
+}

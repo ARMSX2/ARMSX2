@@ -68,6 +68,10 @@ namespace
 		d[Thread::EE].work = 0.004;
 		d[Thread::GSFront].work = 0.003;
 		d[Thread::VU1].work = 0.002;
+		// The rest of the frame mostly in spinning waits: 4 to 8 ms per thread, against 40 ms of process CPU.
+		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = 0.008;
+		d[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = 0.006;
+		d[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = 0.004;
 		d.frame_seconds = 1.0 / 59.94;
 		d.budget_seconds = 1.0 / 59.94;
 		return d;

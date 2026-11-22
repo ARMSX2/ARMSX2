@@ -489,7 +489,8 @@ namespace Placement
 			if (streak(c.plan))
 			{
 				return StartTrial(TrialKind::Free, c.plan,
-					fmt::format("predicted CPU {:.2f} -> {:.2f} ms per frame", now.cpu_seconds * 1e3, c.score->cpu_seconds * 1e3));
+					fmt::format("the model's CPU for the emulation threads {:.2f} -> {:.2f} ms per frame, the process's measured {:.2f}",
+						now.cpu_seconds * 1e3, c.score->cpu_seconds * 1e3, w.cpu_ms_per_frame.value_or(0.0)));
 			}
 			return {};
 		}

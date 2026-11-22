@@ -143,6 +143,12 @@ namespace
 		d[Thread::IOP].work = Ms(1);
 		d[Thread::VU1].work = Ms(5);
 		d[Thread::GSFront].work = Ms(6);
+		// Each thread spends much of the rest of the frame spinning in its waits.
+		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = Ms(4);
+		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::EEOnGS)] = Ms(1);
+		d[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = Ms(6);
+		d[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = Ms(6);
+		d[Thread::IOP].spin[static_cast<size_t>(WaitGroup::IOPForWork)] = Ms(8);
 		d.ee_wait_share_gs = 0.05;
 		d.ee_wait_share_vu1 = 0.05;
 		d.ee_wait_share_iop = 0.01;

@@ -181,6 +181,11 @@ namespace Placement
 			d.threads[i].work /= w.frames;
 			const ThreadWindow& t = w.threads[i];
 			d.threads[i].ready = (t.present && t.runq_ms) ? *t.runq_ms / 1000.0 / w.frames : 0.0;
+			if (t.present && masks[i])
+			{
+				for (size_t g = 0; g < t.spin_by_group_ms.size(); g++)
+					d.threads[i].spin[g] = t.spin_by_group_ms[g] / 1000.0 / w.frames;
+			}
 		}
 
 		d.ee_wait_share_gs = w.ee_wait_gs.value_or(0.0);

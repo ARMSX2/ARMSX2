@@ -108,6 +108,9 @@ namespace Placement
 		/// False for the IOP or VU1 while it runs on the EE thread and its cost has never been measured on a thread of
 		/// its own: `work` is then 0 and the work is in the EE's figure, so giving it a thread only ties.
 		bool known = true;
+		/// Seconds per frame the thread spun, by wait group (WaitGroup order), the last entry in no group. 0 for a thread
+		/// the plan it was measured under did not have.
+		std::array<double, kWaitGroupCount + 1> spin{};
 	};
 
 	/// What the game needs, measured over a window under `measured_on` (RankPlans' `current`).

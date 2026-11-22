@@ -219,8 +219,21 @@ Placement::Score Placement::ScorePlan(const Plan& plan, const std::vector<Proces
 	const double frame = std::max(score.frame_seconds, Budget(demand));
 	for (size_t i = 0; i < kThreadCount; i++)
 	{
-		if (plan.masks[i])
+		if (!plan.masks[i])
+			continue;
+		if (!measured_on.masks[i])
+		{
 			score.cpu_seconds += m.spinning[i] ? frame : m.time[i];
+			continue;
+		}
+		double cpu = m.time[i];
+		const std::array<double, kWaitGroupCount + 1>& spin = demand.threads[i].spin;
+		for (size_t g = 0; g < spin.size(); g++)
+		{
+			if (g == kWaitGroupCount || plan.waits[g] == Wait::Spin)
+				cpu += spin[g];
+		}
+		score.cpu_seconds += cpu;
 	}
 	return score;
 }
