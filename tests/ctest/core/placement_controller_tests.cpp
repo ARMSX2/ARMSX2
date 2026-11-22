@@ -213,7 +213,7 @@ TEST(PlacementController, WindowsWithARendererStallAreNotInTheBaseline)
 	// NFS HP2 and Shadow of the Colossus on the MQ65, first boot of a build: the renderer compiled pipelines for 6 to 8 s
 	// after the state load, past the boot's settle, and the windows of those stalls (frames of 105 to 170 ms, 48 to 53%
 	// speed against 66%) made the baseline's spread and bars of 12.7% and 23.4%. A window with a stall, and the one after
-	// it, are not the plan's: the baseline is the clean windows, and the bar is the nominal 5%.
+	// it, are not the plan's: the baseline is the clean windows, and the bar is the nominal 3%.
 	NoisyStart s([](int k) {
 		static const double after_settle[] = {28.8, 44.0, 30.0, 42.0};
 		return (k >= 12 && k < 16) ? after_settle[k - 12] : 40.0;
@@ -226,9 +226,13 @@ TEST(PlacementController, WindowsWithARendererStallAreNotInTheBaseline)
 	EXPECT_DOUBLE_EQ(start.before, 40.0) << "the baseline holds no stalled window";
 	EXPECT_NE(start.reason.find("after a break"), std::string::npos) << "the boot's door stays open past the stalls";
 
+	const ControllerAction look = s.Next();
+	ASSERT_EQ(look.kind, Kind::Undo) << look.reason;
+	EXPECT_FALSE(look.remembered) << "a second look";
+	EXPECT_DOUBLE_EQ(look.bar, s.rig.ctl.GetPolicy().structural_bar);
+	ASSERT_EQ(s.Next().kind, Kind::StartTrial);
 	const ControllerAction keep = s.Next();
 	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
-	EXPECT_DOUBLE_EQ(keep.bar, s.rig.ctl.GetPolicy().structural_bar);
 }
 
 TEST(PlacementController, AStallDuringATrialIsNotMeasuredAndManyCancelIt)
@@ -257,10 +261,11 @@ TEST(PlacementController, ANoisyBaselineIsDoubledOnceAndTheTrialWithIt)
 	const ControllerPolicy& policy = s.rig.ctl.GetPolicy();
 	const int settle = static_cast<int>(policy.settle_heavy_seconds / 0.5);
 	const int measure = static_cast<int>(2 * policy.measure_windows);
-	const ControllerAction keep = s.Next();
-	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	const ControllerAction look = s.Next();
+	ASSERT_EQ(look.kind, Kind::Undo) << look.reason;
+	EXPECT_FALSE(look.remembered) << "a second look";
 	EXPECT_EQ(s.k, 20 + settle + measure);
-	EXPECT_DOUBLE_EQ(keep.bar, policy.structural_bar);
+	EXPECT_DOUBLE_EQ(look.bar, policy.structural_bar);
 }
 
 TEST(PlacementController, ABaselineTooNoisyEvenDoubledSkipsTheTrialAndRemembersNothing)
@@ -285,20 +290,15 @@ TEST(PlacementController, ABaselineTooNoisyEvenDoubledSkipsTheTrialAndRemembersN
 
 TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
 {
-	// A baseline that wanders by about 3% between windows needs a gain over 8% to count, not the 5% of a calm one.
+	// A baseline that wanders by about 1.5% between windows needs a gain over 4.4% to count, not the 3% of a calm one.
 	int n = 0;
 	NoisyStart s([](int) { return 40.0; });
 	s.rig.fps_of = [&](const Plan& p) {
-		const double wobble = (n++ % 2) ? 1.03 : 0.97;
-		return (PlacementController::StructuralDistance(p, s.standing) ? 42.8 : 40.0) * wobble; // +7%
+		const double wobble = (n++ % 2) ? 1.015 : 0.985;
+		return (PlacementController::StructuralDistance(p, s.standing) ? 41.6 : 40.0) * wobble; // +4%
 	};
 	ASSERT_EQ(s.Next().kind, Kind::StartTrial);
-	ControllerAction undo = s.Next();
-	if (undo.kind == Kind::Undo && !undo.remembered)
-	{
-		ASSERT_EQ(s.Next().kind, Kind::StartTrial) << "a second look";
-		undo = s.Next();
-	}
+	const ControllerAction undo = s.Next();
 	ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
 	EXPECT_TRUE(undo.remembered);
 	EXPECT_GT(undo.bar, s.rig.ctl.GetPolicy().structural_bar);
@@ -403,24 +403,19 @@ TEST(PlacementController, AStructuralTrialComesAtAStateLoadAndChangesOneThingOnl
 	EXPECT_NE(start.reason.find("after a break"), std::string::npos) << start.reason;
 }
 
-TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsFivePercent)
+TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsThreePercent)
 {
 	Rig rig;
 	rig.limits = {};
 	const Plan standing = StandingLayout(rig.host, rig.limits);
-	// The structural change gains 4%, under its 5% bar.
-	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 37.44 : 36.0; };
+	// The structural change gains 2.5%, under its 3% bar.
+	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 36.9 : 36.0; };
 	rig.Begin(standing);
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.trial, TrialKind::Structural);
 
-	// 6 s of settle and 4 windows of measurement; within two points of the bar, so a second look, the same again.
-	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
-	const ControllerAction first = rig.FeedUntilAction(2.0);
-	ASSERT_EQ(first.kind, Kind::Undo);
-	EXPECT_FALSE(first.remembered);
-	ASSERT_EQ(rig.FeedUntilAction().plan, start.plan);
+	// 6 s of settle and 4 windows of measurement, then a loss at once: a look under the bar decides.
 	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
 	const ControllerAction undo = rig.FeedUntilAction(2.0);
 	ASSERT_EQ(undo.kind, Kind::Undo);
@@ -475,28 +470,45 @@ namespace
 	}
 } // namespace
 
-TEST(PlacementController, AResultWithinTwoPointsOfTheBarGetsASecondLookAndTheMeanDecides)
+TEST(PlacementController, AStructuralGainIsKeptWhenTwoLooksBothClearThreePercent)
 {
-	// NFS HP2 on the MQ65: the IOP thread on measured +4.6% in one run, rejected, and +5.3% in the next, kept.
-	std::vector<ControllerAction> a = TwoLooks(0.046, 0.053);
+	// God of War II on the RG 55G1, master's IOP thread: +3.7% median over five pairs, ahead in 5 of 5. A 5% bar threw it
+	// away. Two looks each over 3% keep it.
+	std::vector<ControllerAction> a = TwoLooks(0.037, 0.037);
 	ASSERT_EQ(a.size(), 4u);
 	EXPECT_EQ(a[0].kind, Kind::StartTrial);
 	EXPECT_EQ(a[1].kind, Kind::Undo) << "back to the baseline for a second look";
 	EXPECT_FALSE(a[1].remembered);
 	EXPECT_EQ(a[2].kind, Kind::StartTrial);
 	EXPECT_EQ(a[2].plan, a[0].plan) << "the same trial again";
-	EXPECT_EQ(a[3].kind, Kind::Undo) << "the mean, 4.95%, is under the bar";
+	ASSERT_EQ(a[3].kind, Kind::Keep) << a[3].reason;
+	EXPECT_DOUBLE_EQ(a[3].bar, 0.03);
+	EXPECT_NEAR(a[3].after / a[3].before - 1.0, 0.037, 1e-9);
+}
+
+TEST(PlacementController, TheFirstLookAloneNoLongerKeepsAStructuralChange)
+{
+	// +8% and then +1%: the second look does not clear the bar, so it is a loss.
+	std::vector<ControllerAction> a = TwoLooks(0.08, 0.01);
+	ASSERT_EQ(a.size(), 4u);
+	EXPECT_EQ(a[1].kind, Kind::Undo);
+	EXPECT_FALSE(a[1].remembered) << "a first look that clears the bar is looked at again";
+	ASSERT_EQ(a[3].kind, Kind::Undo) << a[3].reason;
 	EXPECT_TRUE(a[3].remembered);
 
-	a = TwoLooks(0.046, 0.060);
-	ASSERT_EQ(a.size(), 4u);
-	EXPECT_EQ(a[3].kind, Kind::Keep) << "the mean, 5.3%, clears it";
-	EXPECT_NEAR(a[3].after / a[3].before - 1.0, 0.053, 1e-9);
-
-	// Far from the bar either way: decided at once.
+	// Clear twice, kept.
 	a = TwoLooks(0.08, 0.08);
+	ASSERT_EQ(a.size(), 4u);
+	EXPECT_EQ(a[3].kind, Kind::Keep);
+}
+
+TEST(PlacementController, AFirstLookUnderTheBarIsALossAtOnce)
+{
+	// Both looks have to clear the bar, so one that does not is decided.
+	std::vector<ControllerAction> a = TwoLooks(0.025, 0.10);
 	ASSERT_EQ(a.size(), 2u);
-	EXPECT_EQ(a[1].kind, Kind::Keep);
+	EXPECT_EQ(a[1].kind, Kind::Undo);
+	EXPECT_TRUE(a[1].remembered);
 	a = TwoLooks(-0.09, -0.09);
 	ASSERT_EQ(a.size(), 2u);
 	EXPECT_EQ(a[1].kind, Kind::Undo);
@@ -795,7 +807,7 @@ namespace
 TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedEeTriesTheIopThreadAfterTenSeconds)
 {
 	// At 96.9% the 2 s under 95% never comes. Ten seconds under 99% with the EE full do; the IOP thread brings it to
-	// 99.9%, +3.1%, under the 5% bar but full speed, and on a second look it is kept.
+	// 99.9%, +3.1%: full speed, which the baseline did not reach, and on a second look it is kept.
 	ShortOfFullSpeed g(59.9);
 	const ControllerPolicy& policy = g.rig.ctl.GetPolicy();
 	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.shortfall_seconds - 1.0).kind, Kind::None);
@@ -878,6 +890,8 @@ TEST(PlacementController, AKeptSwitchIsNotUndoneByATrialOfThePlanItBeat)
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_TRUE(start.plan.iop_thread) << start.reason;
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo) << "a second look";
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
 	const ControllerAction keep = rig.FeedUntilAction();
 	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
 	ASSERT_TRUE(keep.beaten.has_value());

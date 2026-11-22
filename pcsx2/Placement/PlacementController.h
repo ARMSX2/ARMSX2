@@ -22,14 +22,14 @@
 //               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
 //               in a row, and only while the EE or the GS thread is saturated (saturated_share, by its time on a
 //               processor): a shortfall with no full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
-//               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
-//               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
+//               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there may not be the
+//               bar to gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
 //               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then the
 //               ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
-//               EE is saturated, the split off while the GS is) is not tried. Kept when the median frame rate beats the baseline by more than the larger of
-//               structural_bar and twice the baseline's own window-to-window spread. A result within second_look_band
-//               of its bar gets a second look (the plan before, a new baseline, the same trial) and is decided on the
-//               mean of the two.
+//               EE is saturated, the split off while the GS is) is not tried. Kept when, on two looks, the median
+//               frame rate beats the baseline by more than the larger of structural_bar and twice that baseline's own
+//               window-to-window spread: a first look that clears it gets a second (the plan before, a new baseline, the
+//               same trial), and one that does not is a loss.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
 //               real time: one wait group at a time, for less processor time, when the model has preferred the same
 //               candidate for free_streak windows in a row. A candidate only where the
@@ -102,12 +102,10 @@ namespace Placement
 		double full_speed_pct = 99.0;
 		uint32_t headroom_windows = 10;
 
-		/// The bar on the measured frame rate of a structural trial.
+		/// The bar on the measured frame rate of a structural trial, on each of two looks. On master's profiled build the
+		/// IOP thread was worth +3.7% to God of War II on the RG 55G1, ahead in 5 of 5 pairs; a 5% bar threw it away.
 		double spread_factor = 2.0;
-		double structural_bar = 0.05;
-		/// A structural result this close to its bar, either side, is not decided on one look: back to the plan before, a
-		/// new baseline, the same trial again, and the mean of the two gains against the mean of the two bars.
-		double second_look_band = 0.02;
+		double structural_bar = 0.03;
 		/// A structural trial whose bar would be over this many times structural_bar is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
 		/// still over, the trial is skipped and nothing is remembered, so a calmer scene or a later boot can try it.
 		double bar_cap_factor = 2.0;
@@ -337,7 +335,7 @@ namespace Placement
 			/// Windows to measure (doubled after a noisy baseline), and the stalled windows passed over so far.
 			uint32_t measure = 0;
 			uint32_t stalled = 0;
-			/// A structural trial from a baseline above below_speed_pct, where 5% is more than there is to gain: kept when
+			/// A structural trial from a baseline above below_speed_pct, where the bar may be more than there is to gain: kept when
 			/// it reaches full_speed_pct and the baseline did not, on both looks.
 			bool to_full_speed = false;
 			std::vector<double> base_speed;
@@ -346,7 +344,7 @@ namespace Placement
 			std::optional<std::pair<double, double>> first_look;
 		};
 
-		/// A trial whose first look was within second_look_band of its bar, to be tried again once a new baseline is in.
+		/// A trial whose first look cleared its bar, to be tried again once a new baseline is in.
 		struct SecondLook
 		{
 			TrialKind kind = TrialKind::Structural;

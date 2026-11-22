@@ -836,8 +836,8 @@ namespace Placement
 		const Summary m = Summarize(t.fps);
 		if (t.to_full_speed)
 		{
-			// Above below_speed_pct there is not 5% to gain: the trial has to bring the game to full speed, which the
-			// baseline did not reach over as many windows, and do it on two looks.
+			// Above below_speed_pct there may not be the bar to gain: the trial has to bring the game to full speed, which
+			// the baseline did not reach over as many windows, and do it on two looks.
 			const double sb = Median(t.base_speed);
 			const double sm = Median(t.speed);
 			const bool reached = sm >= m_policy.full_speed_pct && sb < m_policy.full_speed_pct;
@@ -865,38 +865,38 @@ namespace Placement
 			a.after = m.median;
 			return a;
 		}
-		double bar = std::max(m_policy.structural_bar, m_policy.spread_factor * b.spread);
-		double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
-		if (!t.first_look && std::fabs(gain - bar) <= m_policy.second_look_band)
+		// Kept only when two looks, each against its own baseline, both clear the larger of structural_bar and twice that
+		// baseline's spread: one look that clears it is looked at again, one that does not is a loss.
+		const double bar = std::max(m_policy.structural_bar, m_policy.spread_factor * b.spread);
+		const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
+		if (gain > bar && !t.first_look)
 		{
 			m_second_look = SecondLook{t.kind, t.plan, gain, bar};
 			ControllerAction a = UndoTrial(Forget::Nothing,
-				fmt::format("the {} change measured {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%): too close to call; a second look after a new baseline",
+				fmt::format("the {} change measured {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%): a second look after a new baseline",
 					TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0));
 			a.before = b.median;
 			a.after = m.median;
 			a.bar = bar;
 			return a;
 		}
-		if (t.first_look)
-		{
-			gain = 0.5 * (gain + t.first_look->first);
-			bar = 0.5 * (bar + t.first_look->second);
-		}
+		const std::string first = t.first_look ?
+		                              fmt::format(", {:+.1f}% against {:.1f}% the first time", t.first_look->first * 100.0, t.first_look->second * 100.0) :
+		                              std::string();
 		if (gain > bar)
 		{
 			keep.before = b.median;
-			keep.after = b.median * (1.0 + gain);
+			keep.after = m.median;
 			keep.bar = bar;
-			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)", TrialKindName(t.kind),
-				b.median, m.median, gain * 100.0, t.first_look ? " over two looks" : "", bar * 100.0);
+			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{})", TrialKindName(t.kind),
+				b.median, m.median, gain * 100.0, bar * 100.0, first);
 			return KeepStructural(std::move(keep));
 		}
-		const bool two = t.first_look.has_value();
-		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%{}, bar {:.1f}%)",
-														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, two ? " over two looks" : "", bar * 100.0));
+		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{}{})",
+														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0,
+														  t.first_look ? " on the second look" : "", first));
 		a.before = b.median;
-		a.after = b.median * (1.0 + gain);
+		a.after = m.median;
 		a.bar = bar;
 		return a;
 	}
