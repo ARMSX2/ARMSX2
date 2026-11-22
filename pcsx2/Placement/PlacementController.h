@@ -25,7 +25,9 @@
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
 //               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
 //               in a row, and only while the EE or the GS thread is saturated (saturated_share): a shortfall with no
-//               full frame thread is not one a thread count fixes. The switch that relieves the saturated thread is
+//               full frame thread is not one a thread count fixes. A saturated thread under full_speed_pct for
+//               shortfall_seconds opens the door too; from a baseline above below_speed_pct, where there is not 5% to
+//               gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. The switch that relieves the saturated thread is
 //               tried first (the IOP thread for the EE, the split for the GS; the more saturated first), then a
 //               switch the game database hints at (StructureHints), then the ranked order. Bar structural_bar.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
@@ -85,6 +87,9 @@ namespace Placement
 		/// thread for the EE, the split for the GS) is tried first. Measured below full speed, a switch that won was
 		/// relieving a thread at 0.90 to 0.99 (Spider-Man 3's GS on the SD865 at night, God of War II's EE on the MQ65).
 		double saturated_share = 0.85;
+		/// A saturated frame thread and a speed under full_speed_pct for this long (10 s) also open the door: a game at 96
+		/// to 98% has a shortfall a switch can close.
+		double shortfall_seconds = 10.0;
 		uint32_t below_windows = 4;
 		/// A window at this speed with no late frame counts toward headroom; this many in a row (5 s) is full speed
 		/// with headroom, where only free changes are tried.
@@ -326,6 +331,11 @@ namespace Placement
 			/// Windows to measure (doubled after a noisy baseline), and the stalled windows passed over so far.
 			uint32_t measure = 0;
 			uint32_t stalled = 0;
+			/// A structural trial from a baseline above below_speed_pct, where 5% is more than there is to gain: kept when
+			/// it reaches full_speed_pct and the baseline did not, on both looks.
+			bool to_full_speed = false;
+			std::vector<double> base_speed;
+			std::vector<double> speed;
 			/// A second look: the gain and the bar of the first.
 			std::optional<std::pair<double, double>> first_look;
 		};
@@ -337,6 +347,7 @@ namespace Placement
 			Plan plan;
 			double gain = 0;
 			double bar = 0;
+			bool to_full_speed = false;
 		};
 
 		struct SleepRecord
@@ -395,6 +406,8 @@ namespace Placement
 		std::vector<double> m_hist_cpu;
 		std::vector<double> m_hist_longest;
 		uint32_t m_slow_streak = 0;
+		/// Seconds of windows in a row under full_speed_pct with a saturated frame thread.
+		double m_shortfall_seconds = 0;
 		uint32_t m_headroom_streak = 0;
 		/// Set by a boot or a scene break; a structural trial may follow while the game is below full speed.
 		bool m_opportunity = false;

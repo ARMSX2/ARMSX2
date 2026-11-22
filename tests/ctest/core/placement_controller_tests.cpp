@@ -795,6 +795,74 @@ TEST(PlacementBottleneck, NoSaturatedThreadMeansNoStructuralTrial)
 	EXPECT_EQ(a.kind, Kind::None) << a.reason;
 }
 
+namespace
+{
+	// The RG 55G1: six A55s and two A78s.
+	const std::vector<u32> kRg55g1 = {280, 280, 280, 280, 280, 280, 1024, 1024};
+
+	// God of War II on the RG 55G1 ran at 98% with the IOP thread on: without it, a game a little short of full speed
+	// with a saturated EE (940 ms/s of work and 20 of waiting for a processor). `with_iop` is its frame rate with the
+	// IOP thread.
+	struct ShortOfFullSpeed
+	{
+		Rig rig;
+		explicit ShortOfFullSpeed(double with_iop)
+		{
+			// The EE and the GS on the two A78s; the IOP thread free, the rest fixed.
+			rig.host = View(kRg55g1);
+			rig.limits = {Choice::Free, Choice::Off, Choice::Off};
+			rig.demand = Shape(58.1, 940, 600, 0, 0, 0);
+			rig.demand[Thread::EE].ready = At(20, 58.1);
+			rig.fps_of = [with_iop](const Plan& p) { return p.iop_thread ? with_iop : 58.1; }; // 96.9%
+			rig.Begin(StandingLayout(rig.host, Fixed(false, false, false)));
+		}
+	};
+} // namespace
+
+TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedEeTriesTheIopThreadAfterTenSeconds)
+{
+	// At 96.9% the 2 s under 95% never comes. Ten seconds under 99% with the EE full do; the IOP thread brings it to
+	// 99.9%, +3.1%, under the 5% bar but full speed, and on a second look it is kept.
+	ShortOfFullSpeed g(59.9);
+	const ControllerPolicy& policy = g.rig.ctl.GetPolicy();
+	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.shortfall_seconds - 1.0).kind, Kind::None);
+	const ControllerAction start = g.rig.FeedUntilAction(2.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+	EXPECT_TRUE(start.plan.iop_thread);
+	EXPECT_NE(start.reason.find("for 10 s"), std::string::npos) << start.reason;
+
+	const ControllerAction first = g.rig.FeedUntilAction();
+	ASSERT_EQ(first.kind, Kind::Undo) << first.reason;
+	EXPECT_FALSE(first.remembered) << "a second look first";
+	ASSERT_EQ(g.rig.FeedUntilAction().plan, start.plan);
+	const ControllerAction keep = g.rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_TRUE(keep.plan.iop_thread);
+}
+
+TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort)
+{
+	// +1.4% to 98.3%: not full speed, a loss.
+	ShortOfFullSpeed g(58.9);
+	const ControllerAction start = g.rig.FeedUntilAction(30.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_EQ(start.trial, TrialKind::Structural) << start.reason;
+	EXPECT_TRUE(start.plan.iop_thread);
+	const ControllerAction undo = g.rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_TRUE(undo.remembered) << undo.reason;
+	EXPECT_NE(undo.reason.find("not full speed"), std::string::npos) << undo.reason;
+}
+
+TEST(PlacementBottleneck, AShortfallWithoutASaturatedThreadOpensNothing)
+{
+	ShortOfFullSpeed g(59.9);
+	g.rig.demand = Shape(58.1, 700, 600, 0, 0, 0); // EE 70%, GS 60%
+	g.rig.FeedFor(60.0);
+	EXPECT_EQ(g.rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
+}
+
 TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryBoth)
 {
 	// God of War II on the MQ65 at 83%: EE 929, GS 810, VU1 791, IOP thread 311 ms of work a second. VU1's work on the EE

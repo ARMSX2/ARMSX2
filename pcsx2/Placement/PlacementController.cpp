@@ -229,6 +229,7 @@ namespace Placement
 		m_hist_cpu.clear();
 		m_hist_longest.clear();
 		m_slow_streak = 0;
+		m_shortfall_seconds = 0;
 		m_headroom_streak = 0;
 		m_streak_plan.reset();
 		m_streak = 0;
@@ -257,6 +258,7 @@ namespace Placement
 		m_last_reason = out->reason;
 		m_long_baseline = false;
 		m_slow_streak = 0;
+		m_shortfall_seconds = 0;
 		m_streak_plan.reset();
 		m_streak = 0;
 		return true;
@@ -301,6 +303,8 @@ namespace Placement
 		t.base_fps = m_hist_fps;
 		t.base_cpu = m_hist_cpu;
 		t.base_longest = m_hist_longest;
+		t.base_speed = m_hist_speed;
+		t.to_full_speed = kind == TrialKind::Structural && Median(m_hist_speed) >= m_policy.below_speed_pct;
 		t.measure = m_policy.measure_windows * (m_long_baseline ? 2 : 1);
 		m_long_baseline = false;
 		m_trial = std::move(t);
@@ -482,6 +486,13 @@ namespace Placement
 			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
 		PushBounded(m_hist_longest, w.longest_frame_ms, n);
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
+		if (w.demand)
+		{
+			const std::array<double, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), *w.demand);
+			const bool full = share[static_cast<size_t>(Thread::EE)] >= m_policy.saturated_share ||
+			                  share[static_cast<size_t>(Thread::GSFront)] >= m_policy.saturated_share;
+			m_shortfall_seconds = (full && w.speed_pct < m_policy.full_speed_pct) ? m_shortfall_seconds + w.seconds : 0.0;
+		}
 		// Headroom needs a paced limiter: free trials compare processor time per frame at a fixed frame rate.
 		m_headroom_streak = (w.paced && w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
 
@@ -501,8 +512,10 @@ namespace Placement
 					return skip;
 				}
 				ControllerAction a = StartTrial(look.kind, look.plan,
-					fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
+					look.to_full_speed ? std::string("a second look: it reached full speed the first time") :
+										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
 				m_trial->first_look = std::make_pair(look.gain, look.bar);
+				m_trial->to_full_speed = look.to_full_speed;
 				return a;
 			}
 		}
@@ -546,7 +559,9 @@ namespace Placement
 			const double gs_share = share[static_cast<size_t>(Thread::GSFront)];
 			const bool ee_full = ee_share >= m_policy.saturated_share;
 			const bool gs_full = gs_share >= m_policy.saturated_share;
-			if ((ee_full || gs_full) && ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows))
+			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
+			if ((ee_full || gs_full) &&
+				((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall))
 			{
 				// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it
 				// measures is the switch's. First the switch that relieves the saturated thread, the more saturated one
@@ -582,7 +597,7 @@ namespace Placement
 						const bool for_ee = relief && relieves_ee(c.plan);
 						return StartTrial(TrialKind::Structural, c.plan,
 							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%{}", speed,
-								opportunity ? " after a break" : " for 2 s", ee_share * 100.0, gs_share * 100.0,
+								opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
 								relief ? (for_ee ? ": the EE is saturated, the IOP thread relieves it" : ": the GS is saturated, the split relieves it") :
 										 (pass == Pass::Hint ? ", the game database's hint" : "")));
 					}
@@ -732,6 +747,7 @@ namespace Placement
 			return {};
 		}
 		t.fps.push_back(w.fps);
+		t.speed.push_back(w.speed_pct);
 		if (w.cpu_ms_per_frame)
 			t.cpu.push_back(*w.cpu_ms_per_frame);
 		t.longest.push_back(w.longest_frame_ms);
@@ -788,6 +804,42 @@ namespace Placement
 
 		const Summary b = Summarize(t.base_fps);
 		const Summary m = Summarize(t.fps);
+		if (t.to_full_speed)
+		{
+			// Above below_speed_pct there is not 5% to gain: the trial has to bring the game to full speed, which the
+			// baseline did not reach over as many windows, and do it on two looks.
+			const double sb = Median(t.base_speed);
+			const double sm = Median(t.speed);
+			const bool reached = sm >= m_policy.full_speed_pct && sb < m_policy.full_speed_pct;
+			const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
+			if (reached && !t.first_look)
+			{
+				m_second_look = SecondLook{t.kind, t.plan, gain, 0.0, true};
+				ControllerAction a = UndoTrial(Forget::Nothing,
+					fmt::format("the {} change brought {:.1f}% to {:.1f}% speed: full speed; a second look after a new baseline",
+						TrialKindName(t.kind), sb, sm));
+				a.before = b.median;
+				a.after = m.median;
+				return a;
+			}
+			if (reached)
+			{
+				keep.before = b.median;
+				keep.after = m.median;
+				keep.reason = fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm);
+				m_last_reason = keep.reason;
+				m_current = t.plan;
+				m_trial.reset();
+				m_state = State::Watching;
+				ClearHistory();
+				return keep;
+			}
+			ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.1f}% to {:.1f}% speed{}, not full speed",
+															  TrialKindName(t.kind), sb, sm, t.first_look ? " on the second look" : ""));
+			a.before = b.median;
+			a.after = m.median;
+			return a;
+		}
 		const double floor = (t.kind == TrialKind::Structural) ? m_policy.structural_bar : m_policy.mask_bar;
 		double bar = std::max(floor, m_policy.spread_factor * b.spread);
 		double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
