@@ -9,6 +9,7 @@
 #include "common/Assertions.h"
 #include "common/FPControl.h"
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 
 #include <algorithm>
 #include <chrono>
@@ -285,16 +286,18 @@ namespace IopThread
 		m_iop.idle.store(true, std::memory_order_relaxed);
 		const u64 begin = NowNs();
 		const u64 deadline = begin + m_idle_spin_ns;
+		u64 watch_end = 0; // when the watch gave way to a sleep; 0 while it has not
 		for (;;)
 		{
 			const u64 wm = m_ee.wm.load(std::memory_order_acquire);
 			if (WorkAvailable())
 				break;
-			if (NowNs() >= deadline)
+			if (const u64 now = NowNs(); now >= deadline)
 			{
 				m_sleep.sleeping.store(true, std::memory_order_seq_cst);
 				if (IopStoreLoadBarrier())
 				{
+					watch_end = now;
 					if (!WorkAvailable())
 					{
 						m_parks.Add();
@@ -308,7 +311,10 @@ namespace IopThread
 			WaitForLineChange(m_ee.wm, wm);
 		}
 		m_iop.idle.store(false, std::memory_order_relaxed);
-		m_idle_ns.Add(NowNs() - begin);
+		const u64 end = NowNs();
+		m_idle_ns.Add(end - begin);
+		// The watch holds the core; the sleep after it does not.
+		Threading::AddSpinTime((watch_end != 0 ? watch_end : end) - begin);
 	}
 
 	Thread::Plan Thread::MakePlan(u64 wm)
@@ -686,6 +692,7 @@ namespace IopThread
 		}
 		m_ee.spinning.store(false, std::memory_order_relaxed);
 		const u64 stall_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin).count());
+		Threading::AddSpinTime(stall_ns);
 		if (near_bound)
 		{
 			m_near_waits.Add();

@@ -14,6 +14,7 @@
 #include "common/FPControl.h"
 #include "common/HostSys.h"
 #include "common/ScopedGuard.h"
+#include "common/SpinTime.h"
 #include "common/StringUtil.h"
 #include "common/WrappedMemCopy.h"
 
@@ -896,6 +897,7 @@ void MTGS::GenericStall(uint size)
 		{
 			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
 			SetEvent();
+			const u64 spin_begin = GetCPUTicks();
 			while (true)
 			{
 				Threading::SpinWait();
@@ -909,6 +911,7 @@ void MTGS::GenericStall(uint size)
 				if (freeroom > size)
 					break;
 			}
+			Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
 		}
 
 		EECycleRateSampler::EndGSWait(wait_begin);

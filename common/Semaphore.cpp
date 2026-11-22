@@ -4,6 +4,7 @@
 #include "common/Threading.h"
 #include "common/Assertions.h"
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 
 #ifdef _WIN32
 #include "common/RedtapeWindows.h"
@@ -89,6 +90,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 		waited += ShortSpinOn(m_state, value);
 		value = m_state.load(std::memory_order_relaxed);
 	}
+	AddSpinTime(waited);
 	// Clear back to STATE_RUNNING_0 (but preserve waiting empty flag)
 	m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
 }
@@ -116,12 +118,16 @@ bool Threading::WorkSema::WaitForEmptyWithSpin()
 	while (true)
 	{
 		if (value < 0)
+		{
+			AddSpinTime(waited);
 			return !IsDead(value); // STATE_SLEEPING or STATE_SPINNING, queue is empty!
+		}
 		if (waited > SPIN_TIME_NS && m_state.compare_exchange_weak(value, value | STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire))
 			break;
 		waited += ShortSpinOn(m_state, value);
 		value = m_state.load(std::memory_order_acquire);
 	}
+	AddSpinTime(waited);
 	pxAssertMsg(!(value & STATE_FLAG_WAITING_EMPTY), "Multiple threads attempted to wait for empty (not currently supported)");
 	m_empty_sema.Wait();
 	return !IsDead(m_state.load(std::memory_order_relaxed));
@@ -153,6 +159,7 @@ void Threading::UserspaceSemaphore::WaitWithSpin()
 			if (m_counter.compare_exchange_weak(counter, counter - 1,
 				std::memory_order_acquire, std::memory_order_relaxed))
 			{
+				AddSpinTime(waited);
 				return;
 			}
 		}
@@ -161,6 +168,7 @@ void Threading::UserspaceSemaphore::WaitWithSpin()
 		waited += ShortSpinOn(m_counter, counter);
 		counter = m_counter.load(std::memory_order_relaxed);
 	}
+	AddSpinTime(waited);
 	// Spin window expired — block in the kernel (same as plain Wait()).
 	if (m_counter.fetch_sub(1, std::memory_order_acquire) <= 0)
 		m_sema.Wait();

@@ -69,6 +69,7 @@
 #include "common/ScopedGuard.h"
 #include "common/SettingsWrapper.h"
 #include "common/SmallString.h"
+#include "common/SpinTime.h"
 #include "common/StringUtil.h"
 #include "common/Threading.h"
 #include "common/Timer.h"
@@ -3251,8 +3252,15 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// spin the thread without sleeping until we finally reach our expected end time. Hint the
 	// spin with the calibrated pause bursts (pause on x86, isb on AArch64) instead of hammering
 	// the counter bare - the hint keeps the co-resident cores' throughput and cuts power.
-	while (GetCPUTicks() < uExpectedEnd)
+	// The spin's first and last clock reads are the loop's own, so timing it costs nothing.
+	const u64 spin_begin = GetCPUTicks();
+	u64 spin_now = spin_begin;
+	while (spin_now < uExpectedEnd)
+	{
 		ShortSpin();
+		spin_now = GetCPUTicks();
+	}
+	Threading::AddSpinTicks(spin_now - spin_begin);
 
 	if (!vsync_start)
 	{

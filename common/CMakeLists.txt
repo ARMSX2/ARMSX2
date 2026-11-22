@@ -33,6 +33,7 @@ target_sources(common PRIVATE
 	SettingsWrapper.cpp
 	SHA256.cpp
 	SmallString.cpp
+	SpinTime.cpp
 	StringUtil.cpp
 	TextureDecompress.cpp
 	Timer.cpp
@@ -60,6 +61,7 @@ target_sources(common PRIVATE
 	HostVFS.h
 	HashCombine.h
 	HostSys.h
+	SpinTime.h
 	HeterogeneousContainers.h
 	Image.h
 	LRUCache.h

@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "common/SpinTime.h"
+#include "common/HostSys.h"
+
+thread_local constinit std::atomic<u64> Threading::t_spin_time_ns{0};
+
+void Threading::AddSpinTicks(u64 ticks)
+{
+	const u64 freq = GetTickFrequency();
+	// Split so that ticks * 1e9 cannot overflow.
+	AddSpinTime((ticks / freq) * 1000000000ull + ((ticks % freq) * 1000000000ull) / freq);
+}
+
+const std::atomic<u64>* Threading::GetSpinCounterOfCallingThread()
+{
+	return &t_spin_time_ns;
+}

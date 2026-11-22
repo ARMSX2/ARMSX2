@@ -12,6 +12,7 @@
 #include "GS/Renderers/Common/GSVertex.h"
 
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 #include "common/Threading.h"
 
 #include <algorithm>
@@ -418,11 +419,17 @@ namespace GSBackQueue
 		template <typename Ready>
 		void Wait(Ready&& ready)
 		{
-			for (u32 spun = 0; spun < kSpinNs; spun += ShortSpin())
+			// ShortSpin() returns what it spun, so the spin is timed without a clock read.
+			u32 spun = 0;
+			for (; spun < kSpinNs; spun += ShortSpin())
 			{
 				if (ready())
+				{
+					Threading::AddSpinTime(spun);
 					return;
+				}
 			}
+			Threading::AddSpinTime(spun);
 
 			for (;;)
 			{

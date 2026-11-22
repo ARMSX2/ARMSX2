@@ -68,6 +68,7 @@ namespace
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 #include "common/ModuleMap.h"
 #include "common/Path.h"
 #include "common/ScopedGuard.h"
@@ -2406,10 +2407,14 @@ void GSDeviceVK::ExecuteCommandBuffer(WaitType wait_for_completion)
 		// Calibrate while we wait
 		if (m_wants_new_timestamp_calibration)
 			CalibrateSpinTimestamp();
-		if (wait_for_completion == WaitType::Spin)
+		if (wait_for_completion == WaitType::Spin &&
+			vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY)
 		{
-			while (vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY)
+			const u64 spin_begin = GetCPUTicks();
+			do
 				ShortSpin();
+			while (vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY);
+			Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
 		}
 		WaitForCommandBufferCompletion(current_frame);
 	}

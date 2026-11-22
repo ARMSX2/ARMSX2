@@ -10,6 +10,8 @@
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
 
+#include "common/SpinTime.h"
+
 #include <thread>
 
 VU_Thread vu1Thread;
@@ -247,6 +249,7 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 	// Hit on every VIF1 push, and almost always answered by one of the two breaks below,
 	// so the clock is not read until the first yield actually happens.
 	u64 wait_begin = 0;
+	u64 spin_begin = 0;
 	bool fresh = false;
 
 	for (;;)
@@ -279,6 +282,8 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 		{          // Let MTVU run to free up buffer space
 			if (wait_begin == 0)
 				wait_begin = EECycleRateSampler::BeginWait();
+			if (spin_begin == 0)
+				spin_begin = GetCPUTicks();
 			KickStart();
 			// Locking might trigger a full flush of the ring buffer. Yield
 			// will be more aggressive, and only flush the minimal size.
@@ -290,6 +295,8 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 
 	if (wait_begin != 0)
 		EECycleRateSampler::EndVU1Wait(wait_begin);
+	if (spin_begin != 0)
+		Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
 }
 
 // Makes sure theres enough room in the ring buffer to write a continuous 'size * sizeof(u32)'
