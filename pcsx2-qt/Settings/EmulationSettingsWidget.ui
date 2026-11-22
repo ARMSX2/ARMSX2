@@ -426,9 +426,9 @@
   <tabstop>slowMotionSpeed</tabstop>
   <tabstop>eeCycleRate</tabstop>
   <tabstop>eeCycleSkipping</tabstop>
-  <tabstop>MTVU</tabstop>
-  <tabstop>threadPinning</tabstop>
+  <tabstop>vu1Thread</tabstop>
   <tabstop>iopThread</tabstop>
+  <tabstop>threadPinning</tabstop>
   <tabstop>autoTune</tabstop>
   <tabstop>resetAutoTune</tabstop>
   <tabstop>cheats</tabstop>
