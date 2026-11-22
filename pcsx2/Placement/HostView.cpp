@@ -260,6 +260,24 @@ namespace Placement
 		return out;
 	}
 
+	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe,
+		const std::optional<u64>& previous, const std::vector<u32>& capacity)
+	{
+		if (file)
+			return file;
+		if (!probe || *probe == 0)
+			return std::nullopt;
+		if (!previous)
+			return probe;
+		u64 bound = *probe;
+		for (const ProcessorClass& c : DeriveClasses(MakeHostView(previous, capacity, static_cast<u32>(capacity.size()))))
+		{
+			if (c.mask & *probe)
+				bound |= c.mask;
+		}
+		return bound;
+	}
+
 	HostView MakeHostView(const std::optional<u64>& bound, const std::vector<u32>& capacity_of_cpu, u32 configured)
 	{
 		u64 cpus = 0;
@@ -404,6 +422,23 @@ namespace Placement
 			return out;
 		out.file = FindCpusetFile(mounts, std::string_view(buf, n), &out.cpus);
 		return out;
+	}
+
+	std::optional<u64> ProbeBoundByAffinity()
+	{
+		cpu_set_t saved;
+		CPU_ZERO(&saved);
+		if (sched_getaffinity(0, sizeof(saved), &saved) != 0)
+			return std::nullopt;
+		cpu_set_t all;
+		CPU_ZERO(&all);
+		for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
+			CPU_SET(cpu, &all);
+		if (sched_setaffinity(0, sizeof(all), &all) != 0)
+			return std::nullopt;
+		const u64 granted = GetAffinity(CurrentThreadId());
+		sched_setaffinity(0, sizeof(saved), &saved);
+		return granted ? std::optional<u64>(granted) : std::nullopt;
 	}
 
 	CpusetReader::~CpusetReader()
@@ -686,6 +721,11 @@ namespace Placement
 	u64 CallingThreadCpuNs()
 	{
 		return 0;
+	}
+
+	std::optional<u64> ProbeBoundByAffinity()
+	{
+		return std::nullopt;
 	}
 
 	CpusetReader::~CpusetReader() = default;

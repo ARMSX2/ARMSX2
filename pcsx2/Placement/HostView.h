@@ -83,6 +83,19 @@ namespace Placement
 	CpusetBound ReadCpusetBound(const CgroupMounts& mounts);
 	CgroupMounts ReadCgroupMounts();
 
+	/// The bound without a file, where the app cannot read its cpuset (the RG 477V and RG 55G1): the calling thread
+	/// asks for every processor and reads back what the kernel granted, which is the request intersected with the
+	/// cpuset, less any processor core_ctl has paused; then its mask is put back as it read before. Empty where either
+	/// call fails.
+	std::optional<u64> ProbeBoundByAffinity();
+
+	/// The bound to plan with. The cpuset file's when it gave one. Otherwise the probe's, except that a processor the
+	/// probe left out is kept when it was in `previous` and another processor of its class (from `capacity`) is still
+	/// in the probe: core_ctl pauses single processors and lets them go again, while Android's cpuset moves take or give
+	/// whole classes. Empty when neither gave anything.
+	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe,
+		const std::optional<u64>& previous, const std::vector<u32>& capacity);
+
 	std::optional<SchedStat> ParseSchedStat(std::string_view text);
 
 	/// The comm field (2) is in parentheses and may hold spaces and parentheses itself, so the

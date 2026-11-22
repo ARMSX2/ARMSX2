@@ -45,6 +45,7 @@ namespace Placement
 		std::optional<Plan> s_desired;
 		std::optional<HostView> s_host;
 		std::optional<u64> s_planned_bound;
+		// Per thread, the mask the plan set on it, 0 for a thread that was not there.
 		std::array<u64, kThreadCount> s_granted = {};
 		std::string s_plan_text;
 		bool s_reapply_logged = false; // the first put-back under a plan is logged, the rest are not
@@ -132,7 +133,7 @@ namespace Placement
 		{
 			const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
 			for (size_t i = 0; i < kThreadCount; i++)
-				s_granted[i] = ThreadObserver::SetThreadMask(static_cast<ThreadObserver::Role>(i), masks[i]).value_or(0);
+				s_granted[i] = ThreadObserver::SetThreadMask(static_cast<ThreadObserver::Role>(i), masks[i]) ? masks[i] : 0;
 			PlaceGsFollowersLocked();
 			PlaceHelpersLocked(true);
 			HintThreadsLocked(plan);
@@ -152,9 +153,16 @@ namespace Placement
 			}
 		}
 
+		// The cpuset file, or where it gives nothing, the probe on the calling thread (ChooseBound). Under s_mutex, so a
+		// probe never runs while the applier sets that thread's mask.
+		std::optional<u64> ReadBoundLocked(const std::optional<u64>& file, const std::vector<u32>& capacity)
+		{
+			return ChooseBound(file, file ? std::nullopt : ProbeBoundByAffinity(), s_planned_bound, capacity);
+		}
+
 		HostView ReadHostViewLocked(std::optional<u64>* bound)
 		{
-			*bound = ReadCpusetBound(s_mounts).cpus;
+			*bound = ReadBoundLocked(ReadCpusetBound(s_mounts).cpus, s_capacity);
 			return MakeHostView(*bound, s_capacity, ConfiguredProcessorCount());
 		}
 
@@ -190,14 +198,14 @@ namespace Placement
 	}
 
 	Check CheckPlan(const std::optional<u64>& planned_bound, const std::optional<u64>& bound,
-		const std::array<u64, kThreadCount>& granted, const std::array<std::optional<u64>, kThreadCount>& observed)
+		const std::array<u64, kThreadCount>& requested, const std::array<std::optional<u64>, kThreadCount>& observed)
 	{
 		// An unreadable bound is no evidence of a change: the thread masks then say whether anything moved.
 		if (bound && bound != planned_bound)
 			return Check::Replan;
 		for (size_t i = 0; i < kThreadCount; i++)
 		{
-			if (granted[i] != 0 && observed[i] && *observed[i] != granted[i])
+			if (requested[i] != 0 && observed[i] && (*observed[i] == 0 || (*observed[i] & ~requested[i]) != 0))
 				return Check::Reapply;
 		}
 		return Check::Keep;
@@ -300,12 +308,21 @@ namespace Placement
 		ReplanLocked();
 	}
 
-	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed,
-		bool scan_helpers)
+	std::optional<u64> ReadBound(const std::vector<u32>& capacity)
+	{
+		std::unique_lock lock(s_mutex);
+		return ReadBoundLocked(ReadCpusetBound(ReadCgroupMounts()).cpus, capacity);
+	}
+
+	std::optional<u64> OnWindow(const std::optional<u64>& file_bound, const std::array<std::optional<u64>, kThreadCount>& observed,
+		bool full)
 	{
 		std::unique_lock lock(s_mutex);
 		if (!s_active || !s_plan)
-			return;
+			return file_bound;
+		// Only a full window reads the bound; where the file gives nothing, the probe stands in for it.
+		const std::optional<u64> bound = full ? ReadBoundLocked(file_bound, s_capacity) : std::nullopt;
+		const bool scan_helpers = full;
 
 		// A forced thread is the debug socket's; it is not compared with the plan.
 		std::array<u64, kThreadCount> granted = s_granted;
@@ -318,18 +335,19 @@ namespace Placement
 		{
 			case Check::Replan:
 				ReplanLocked();
-				return;
+				return bound;
 			case Check::Reapply:
 				if (!s_reapply_logged)
 					Console.WriteLn("Placement: a thread's mask moved inside the same cpuset; the plan is put back.");
 				s_reapply_logged = true;
 				ApplyMasksLocked(*s_plan);
-				return;
+				return bound;
 			case Check::Keep:
 				if (scan_helpers)
 					PlaceHelpersLocked(false);
-				return;
+				return bound;
 		}
+		return bound;
 	}
 
 	void PlaceHelpers()

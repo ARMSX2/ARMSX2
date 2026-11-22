@@ -34,12 +34,14 @@ namespace Placement
 	};
 
 	/// What to do after a window. `planned_bound` is the cpuset the plan was made for and `bound` the one read now,
-	/// each empty when it could not be read. `granted` is, per thread, what the kernel reported right after the plan
-	/// was applied (0 for a thread that was not there); `observed` is what it reports now (empty when not read).
-	/// Android resets every mask to the whole cpuset when it moves an app between cpusets, and moves it back without
-	/// changing the bound when the app returns to the foreground: that is a Reapply.
+	/// each empty when it could not be read. `requested` is, per thread, the mask the plan set (0 for a thread that was
+	/// not there); `observed` is what the kernel reports now (empty when not read). Android resets every mask to the
+	/// whole cpuset when it moves an app between cpusets, and moves it back without changing the bound when the app
+	/// returns to the foreground: a mask with a processor outside the one set is a Reapply. A mask that reads as part of
+	/// the one set is not: the kernel reports a thread's mask without the processors core_ctl has paused (the RG 55G1
+	/// read a set 0x3f back as 0x2f, 0x1f, 0x0f), and setting it again would change nothing.
 	Check CheckPlan(const std::optional<u64>& planned_bound, const std::optional<u64>& bound,
-		const std::array<u64, kThreadCount>& granted, const std::array<std::optional<u64>, kThreadCount>& observed);
+		const std::array<u64, kThreadCount>& requested, const std::array<std::optional<u64>, kThreadCount>& observed);
 
 	/// The plan on one line: each thread's mask, the helpers' mask, the three structural bits and the bound.
 	std::string DescribePlan(const Plan& plan, const std::optional<u64>& bound);
@@ -75,11 +77,16 @@ namespace Placement
 	/// Plans again with the inputs of now and the plan in effect as `current`. Nothing happens while no VM runs.
 	void Replan();
 
-	/// Once a window, from the observation sampler: the bound and each thread's mask as the kernel reports them, empty
-	/// where not read this window. Re-plans or re-applies per CheckPlan; with `scan_helpers`, also puts the helpers'
-	/// mask on threads that are new since the last scan.
-	void OnWindow(const std::optional<u64>& bound, const std::array<std::optional<u64>, kThreadCount>& observed,
-		bool scan_helpers = true);
+	/// Once a window, from the observation sampler: the cpuset file's bound and each thread's mask as the kernel reports
+	/// them, empty where not read this window. On a `full` window the bound is read (the file's, or the probe's where the
+	/// file gave nothing) and the helpers' mask is put on threads that are new since the last scan. Re-plans or
+	/// re-applies per CheckPlan. Returns the bound it used, empty when none was read.
+	std::optional<u64> OnWindow(const std::optional<u64>& file_bound, const std::array<std::optional<u64>, kThreadCount>& observed,
+		bool full = true);
+
+	/// The bound the plan would be made for now: the cpuset file's, or the probe's on the calling thread where the file
+	/// gives nothing (HostView.h, ChooseBound), with `capacity` the processors' capacities.
+	std::optional<u64> ReadBound(const std::vector<u32>& capacity);
 
 	/// Puts every helper thread on the helpers' mask again (after the debug socket changed its forced helper mask).
 	void PlaceHelpers();

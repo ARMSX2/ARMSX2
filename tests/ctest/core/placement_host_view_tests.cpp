@@ -304,3 +304,38 @@ TEST(PlacementHostView, TheTaskListerSeesThisThreadAndANewOne)
 	EXPECT_TRUE(seen);
 }
 #endif
+
+TEST(PlacementHostView, TheCpusetFileWinsAndTheProbeStandsInWithoutIt)
+{
+	// RG 55G1: cpu0-5 at 439, cpu6-7 at 1024. RG 477V: cpu0-3 little, cpu4-6 big, cpu7 prime (one class with them).
+	const std::vector<u32> rg55g1 = {439, 439, 439, 439, 439, 439, 1024, 1024};
+	const std::vector<u32> rg477v = {280, 280, 280, 280, 855, 855, 855, 1024};
+	EXPECT_EQ(Placement::ChooseBound(u64{0xF8}, u64{0xFF}, std::nullopt, rg477v), std::optional<u64>(0xF8)) << "the file wins";
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, std::nullopt, rg477v), std::optional<u64>(0xFF));
+	EXPECT_FALSE(Placement::ChooseBound(std::nullopt, std::nullopt, u64{0xFF}, rg477v).has_value());
+	// core_ctl paused cpu4, then cpu4 and cpu5: the little class is still there, so the bound is not narrowed.
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xEF}, u64{0xFF}, rg55g1), std::optional<u64>(0xFF));
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xCF}, u64{0xFF}, rg55g1), std::optional<u64>(0xFF));
+	// Android moved the app to the background cpuset: the big class is gone, so the bound is the little cores.
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0x0F}, u64{0xFF}, rg477v), std::optional<u64>(0x0F));
+	// And back to the foreground.
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, u64{0x0F}, rg477v), std::optional<u64>(0xFF));
+}
+
+#if defined(__linux__)
+TEST(PlacementHostView, TheProbeReadsTheCpusetAndPutsTheThreadsMaskBack)
+{
+	const u32 self = Placement::CurrentThreadId();
+	const u64 before = Placement::GetAffinity(self);
+	const u64 narrow = before & (~before + 1); // one processor of it
+	ASSERT_TRUE(Placement::SetAffinity(self, narrow));
+	const std::optional<u64> probe = Placement::ProbeBoundByAffinity();
+	EXPECT_EQ(Placement::GetAffinity(self), narrow) << "the thread's own mask is put back";
+	ASSERT_TRUE(Placement::SetAffinity(self, before));
+	ASSERT_TRUE(probe.has_value());
+	EXPECT_EQ(*probe & before, before) << "the probe asks for more than the thread had";
+	const Placement::CpusetBound file = Placement::ReadCpusetBound(Placement::ReadCgroupMounts());
+	if (file.cpus)
+		EXPECT_EQ(*probe & ~*file.cpus, 0u) << "and the kernel grants no more than the cpuset";
+}
+#endif

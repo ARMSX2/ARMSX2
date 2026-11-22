@@ -85,6 +85,17 @@ TEST(PlacementApplier, TheRg477vComingBackFromTheBackgroundGetsThePlanAgain)
 	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, granted, Observed(0xF0, 0xF0, 0, 0xF0, 0xFF)), Check::Reapply);
 }
 
+TEST(PlacementApplier, AProcessorCoreCtlPausedIsNotAMovedMask)
+{
+	// Measured on the RG 55G1: a mask of cpu0-5 set on a thread read back as 0x2f, 0x1f and 0x0f as core_ctl paused
+	// little cores, and as 0x3f again when it let them go. Every one of those is the plan still in place; setting it
+	// again changes nothing, so it is not put back. A processor outside the mask set is.
+	const auto requested = Granted(0xC0, 0xC0, 0, 0xC0, 0x3F);
+	for (const u64 iop : {u64{0x3F}, u64{0x2F}, u64{0x1F}, u64{0x0F}})
+		EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, requested, Observed(0xC0, 0xC0, 0, 0x80, iop)), Check::Keep) << iop;
+	EXPECT_EQ(CheckPlan(u64{0xFF}, u64{0xFF}, requested, Observed(0xC0, 0xC0, 0, 0xC0, 0x7F)), Check::Reapply);
+}
+
 TEST(PlacementApplier, AnUnreadableBoundIsNotAChangeButMovedMasksStillAre)
 {
 	// If the cpuset cannot be read from inside the app, the plan is made for every processor and only the masks say

@@ -98,8 +98,7 @@ namespace Placement
 		HostView ReadHostNow()
 		{
 			static const std::vector<u32> capacity = ReadCpuCapacities();
-			static const CgroupMounts mounts = ReadCgroupMounts();
-			return MakeHostView(ReadCpusetBound(mounts).cpus, capacity, ConfiguredProcessorCount());
+			return MakeHostView(ReadBound(capacity), capacity, ConfiguredProcessorCount());
 		}
 
 		// The host view with the speeds the demand model learned in place of the capacity ratios, so the planner ranks

@@ -560,12 +560,13 @@ namespace ThreadObserver
 				const u64 process_mask = Placement::GetAffinity(Placement::MainThreadId());
 				d.process_allowed = process_mask ? std::optional<u64>(process_mask) : std::nullopt;
 				bound = st.cpuset.Read();
-				d.cpuset = bound;
-				d.cpuset_file = st.cpuset.File();
+				d.cpuset_file = bound ? st.cpuset.File() : std::string_view("probe");
 			}
 			// The placement plans again if the bound moved, and puts the plan back on a thread something moved. Masks
-			// and a bound not read this window are not compared.
-			Placement::OnWindow(bound, allowed_now, full);
+			// and a bound not read this window are not compared. Where the file gave nothing it probes for the bound.
+			const std::optional<u64> used = Placement::OnWindow(bound, allowed_now, full);
+			if (full)
+				d.cpuset = used;
 			d.helpers = Placement::HelperMask();
 			d.helpers_forced = s_helpers_mask.load(std::memory_order_relaxed) != 0;
 
