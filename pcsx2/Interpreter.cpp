@@ -694,15 +694,14 @@ static void intReset()
 	NoJITImprovements::ResetEEBlockCache();
 }
 
-// The event test instance for the IOP thread mode in effect. The interpreter reaches it through this
-// pointer, which the IOP thread code sets with the mode; the JIT has the address baked into its
-// dispatcher instead and pays no load.
-CpuEventTestFn g_intEventTestShared = &_cpuEventTest_Shared<IopThreadMode::Off>;
+// The event test instance for the IOP thread mode in effect. The interpreter's and the ARM64
+// recompiler's event tests reach it through this pointer, which the IOP thread code sets with the mode.
+CpuEventTestFn g_eventTestShared = &_cpuEventTest_Shared<IopThreadMode::Off>;
 
 void intEventTest()
 {
 	// Perform counters, ints, and IOP updates:
-	g_intEventTestShared();
+	g_eventTestShared();
 
 	// A relaxed load on every branch, and the acquire as a fence on the taken
 	// path: a relaxed load that reads the release store of `true` in

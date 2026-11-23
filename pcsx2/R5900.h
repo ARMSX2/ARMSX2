@@ -531,9 +531,9 @@ inline void _cpuEventTest_Shared()
 using CpuEventTestFn = void (*)();
 CpuEventTestFn cpuEventTestFor(IopThreadMode mode);
 
-/// The interpreter's event test calls this. It is the instance for the mode in effect; the IOP
-/// thread code sets it together with the mode.
-extern CpuEventTestFn g_intEventTestShared;
+/// The interpreter's and the ARM64 recompiler's event tests call this. It is the instance for the mode
+/// in effect; the IOP thread code sets it together with the mode.
+extern CpuEventTestFn g_eventTestShared;
 
 /// What the IOP does with a slice once the EE has settled its books: its CPU runs the budget if it
 /// has work, then its event test. In Lockstep the IOP thread runs this while the EE waits.

@@ -4028,11 +4028,29 @@ void VMManager::Internal::PollInputOnCPUThread()
 	}
 }
 
+bool VMManager::CpuChangeResetsCodeCaches(const Pcsx2Config& old_config, const Pcsx2Config& new_config)
+{
+	// No recompiled code depends on whether the IOP thread runs: the EE's event test calls the instance for the mode
+	// in effect (g_eventTestShared).
+	Pcsx2Config::SpeedhackOptions speedhacks = new_config.Speedhacks;
+	speedhacks.iopThread = old_config.Speedhacks.iopThread;
+	return !(new_config.Cpu == old_config.Cpu && new_config.Gamefixes == old_config.Gamefixes && speedhacks == old_config.Speedhacks &&
+			 new_config.Profiler == old_config.Profiler);
+}
+
 void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 {
 	if (EmuConfig.Cpu == old_config.Cpu && EmuConfig.Gamefixes == old_config.Gamefixes &&
 		EmuConfig.Speedhacks == old_config.Speedhacks && EmuConfig.Profiler == old_config.Profiler)
 	{
+		return;
+	}
+
+	if (!CpuChangeResetsCodeCaches(old_config, EmuConfig))
+	{
+		// The IOP thread on or off: it starts or stops, and the code, the governor's rate and the rest stay.
+		Console.WriteLn("Updating the IOP thread...");
+		IopThread::OnCpuConfigChanged();
 		return;
 	}
 
@@ -4043,8 +4061,7 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	// file it works on can disagree about what a slot holds.
 	eeFprSyncSlotFormat();
 
-	// The IOP thread mode may have changed, and the EE JIT's dispatcher is generated for the mode in
-	// effect, so it is chosen before the caches are reset below.
+	// The IOP thread mode may have changed with the rest.
 	IopThread::OnCpuConfigChanged();
 
 	vif1MtvuChanged(old_config.Cpu.Recompiler.EnableVU1 && old_config.Speedhacks.vuThread);

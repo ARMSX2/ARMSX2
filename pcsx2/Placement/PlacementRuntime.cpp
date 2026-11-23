@@ -183,8 +183,8 @@ namespace Placement
 			{
 				// A mask, wait or prime change leaves the EE cycle rate and the governor alone: the governor acts only
 				// once placement is done trying, and placement's settle holds it meanwhile. (A structural change goes
-				// through the settings apply above, and an IOP or VU1 switch resets the governor there with the EE's
-				// code caches.)
+				// through the settings apply above, and a VU1 switch resets the governor there with the EE's code
+				// caches.)
 				SetDesiredPlan(plan);
 			}
 			AutoTune::OnPlacementChanged();

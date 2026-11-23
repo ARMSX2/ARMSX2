@@ -287,7 +287,7 @@ namespace IopThread
 		void SetMode(IopThreadMode mode)
 		{
 			s_mode = mode;
-			g_intEventTestShared = cpuEventTestFor(mode);
+			g_eventTestShared = cpuEventTestFor(mode);
 		}
 
 		// Stops the thread. A Threaded thread leaves the IOP where it was, which the EE-side books (a savestate's

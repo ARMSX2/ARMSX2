@@ -93,6 +93,9 @@ using VMBootDoneCallback = std::function<void(VMBootResult result, const Error& 
 
 namespace VMManager
 {
+	/// Whether a change of the CPU settings from `old_config` to `new_config` throws the recompilers' code away.
+	bool CpuChangeResetsCodeCaches(const Pcsx2Config& old_config, const Pcsx2Config& new_config);
+
 	/// The number of usable save state slots.
 	static constexpr s32 NUM_SAVE_STATE_SLOTS = 10;
 	static constexpr u32 EMULATION_ONLY_RELEASE_PATCHES = (1u << 0);

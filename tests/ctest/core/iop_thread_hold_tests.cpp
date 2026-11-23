@@ -174,7 +174,7 @@ TEST(IopThreadPs1Switch, LockstepIsDemotedToOffAndTheThreadStops)
 		EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
 		EXPECT_FALSE(IopThread::g_thread.IsRunning());
 		EXPECT_FALSE(IopThread::LockstepActive());
-		EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+		EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 		// The hold the switch took is live for the reset that follows it.
 		EXPECT_EQ(IopThread::g_thread.HoldDepth(), 1u);
 	}
