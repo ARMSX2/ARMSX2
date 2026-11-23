@@ -2350,22 +2350,25 @@ TEST(PlacementController, AStallInsideASecondLookDoesNotDecideIt)
 	EXPECT_TRUE(g.rig.ctl.Rejected().size() == 1 && !g.rig.ctl.Rejected()[0].iop_thread) << "only the plan it beat";
 }
 
-TEST(PlacementController, ADecisiveFirstLookKeepsOnOneSwitch)
+TEST(PlacementController, AFirstLookFarOverTheBarIsNotKeptAlone)
 {
-	// The device check's first look, +14.9% against a 3% bar: kept at once, one switch and no off-on round trip, so the
-	// stall that came later had no second look to land in.
-	StallInSecondLook g(0.149);
-	ASSERT_EQ(g.rig.FeedUntilAction().kind, Kind::StartTrial);
-	const ControllerAction keep = g.rig.FeedUntilAction();
-	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
-	EXPECT_NE(keep.reason.find("on one look"), std::string::npos) << keep.reason;
-	EXPECT_EQ(g.rig.Count(Kind::StartTrial), 1u);
-	EXPECT_EQ(g.rig.Count(Kind::Undo), 0u);
+	// God of War II on the RG 55G1: the split's first look was +14.2%, nearly five bars, and it was kept on that look; the
+	// boot then ran 56.3 fps against master's 58.4. Every switch needs two looks that agree: here the second is -3.5%, so
+	// there is no verdict and nothing is kept or remembered.
+	std::vector<ControllerAction> a = TwoLooks(0.142, -0.035);
+	ASSERT_EQ(a.size(), 5u);
+	EXPECT_EQ(a[0].kind, Kind::StartTrial);
+	EXPECT_EQ(a[1].kind, Kind::Undo) << a[1].reason;
+	EXPECT_FALSE(a[1].remembered);
+	EXPECT_EQ(a[2].kind, Kind::StartTrial);
+	EXPECT_EQ(a[3].kind, Kind::Undo) << a[3].reason;
+	EXPECT_EQ(a[4].kind, Kind::None);
+	EXPECT_NE(a[4].reason.find("inconclusive"), std::string::npos) << a[4].reason;
 
-	// Just under three bars is not decisive: two looks.
-	std::vector<ControllerAction> a = TwoLooks(0.085, 0.085);
+	// Two such looks keep it, on the second.
+	a = TwoLooks(0.142, 0.142);
 	ASSERT_EQ(a.size(), 4u);
-	EXPECT_EQ(a[3].kind, Kind::Keep);
+	EXPECT_EQ(a[3].kind, Kind::Keep) << a[3].reason;
 }
 
 TEST(PlacementController, ALayoutChangeCancelsATrialInFlightAndStoresNothing)

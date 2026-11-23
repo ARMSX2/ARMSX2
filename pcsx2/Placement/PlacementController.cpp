@@ -1204,15 +1204,6 @@ namespace Placement
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
 
-		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0 && t.moved == 0)
-		{
-			keep.before = b.median;
-			keep.after = m.median;
-			keep.bar = bar;
-			keep.reason = fmt::format("kept the {} change on one look: {}, over {:.0f} times the bar with no window passed over",
-				TrialKindName(t.kind), figures, m_policy.decisive_factor);
-			return KeepStructural(std::move(keep));
-		}
 		if (!t.first_look)
 		{
 			br.look = 1;

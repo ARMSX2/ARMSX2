@@ -47,7 +47,6 @@
 //               more than the larger of structural_bar and twice that baseline's own window-to-window spread. Two wins
 //               keep the switch, two losses remember it as not helping, and a win and a loss in either order are
 //               inconclusive: undone, not remembered, and tried again after the cancel backoff below.
-//               A first look over decisive_factor times its bar with nothing passed over keeps at once.
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
 //               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
 //               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
@@ -128,11 +127,6 @@ namespace Placement
 		double full_speed_pct = 99.0;
 		uint32_t headroom_windows = 10;
 
-		/// A first look over decisive_factor times its bar, with no window passed over for a hitch or a moved guest load,
-		/// keeps the switch at once: one switch instead of three. On the fleet's paired looks a first look that far over
-		/// the bar always had a second over the bar too (God of War II MQ65 +15 to +22% then +11 to +15%, Spider-Man 3
-		/// SD865 +14.3% then +10.9%).
-		double decisive_factor = 3.0;
 		/// The bar on the measured frame rate of a structural trial, on each of two looks. On master's profiled build the
 		/// IOP thread was worth +3.7% to God of War II on the RG 55G1, ahead in 5 of 5 pairs; a 5% bar threw it away.
 		double spread_factor = 2.0;
