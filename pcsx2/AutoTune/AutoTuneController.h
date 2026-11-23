@@ -127,6 +127,10 @@ struct AutoTunePolicy
 	/// 1 over the number of vsyncs it draws in: NFS Hot Pursuit 2 draws every second vsync and reads 0.40 to 0.53 a window,
 	/// a game drawing every third reads 0.33. Games that do not read back read 0.00 in every window.
 	double gpu_waits_per_frame_stall = 0.2;
+	/// The download mode is offered, in any class, only where the GS thread waits on the GPU at least this often per
+	/// vsync: with no wait there is nothing for it to remove, and two of its steps can change the picture. One stray
+	/// readback in a streak of four windows reads about 0.01.
+	double download_waits_per_frame_min = 0.05;
 
 	double warmup_seconds = 10.0;
 	/// Time to ignore after a setting changes, before measuring. A resolution, blending or download mode change

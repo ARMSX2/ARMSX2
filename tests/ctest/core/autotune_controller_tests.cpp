@@ -57,6 +57,14 @@ namespace
 		return w;
 	}
 
+	// The same window from a game whose GS thread waits on a readback in every frame it draws, every second vsync: what
+	// the download mode is offered for.
+	AutoTuneWindow ReadingBack(AutoTuneWindow w)
+	{
+		w.gpu_waits_per_frame = 0.5;
+		return w;
+	}
+
 	class Rig
 	{
 	public:
@@ -467,13 +475,13 @@ TEST(AutoTuneController, GpuBoundTriesResolutionBeforeTheDownloadMode)
 {
 	Rig rig;
 	rig.state.resolution = 3.0;
-	EXPECT_EQ(rig.WarmAndTrigger(GpuBound(60.0)).lever, AutoTuneLever::Resolution);
+	EXPECT_EQ(rig.WarmAndTrigger(ReadingBack(GpuBound(60.0))).lever, AutoTuneLever::Resolution);
 
 	// With nothing to lower the download mode is next, while it reads back.
 	Rig rig2;
 	rig2.state.resolution = 1.0;
 	rig2.state.download_mode = AutoTuneDownloadMode::Accurate;
-	EXPECT_EQ(rig2.WarmAndTrigger(GpuBound(60.0)).lever, AutoTuneLever::DownloadMode);
+	EXPECT_EQ(rig2.WarmAndTrigger(ReadingBack(GpuBound(60.0))).lever, AutoTuneLever::DownloadMode);
 }
 
 TEST(AutoTuneController, WithNothingLeftForTheGsItIsExhausted)
@@ -490,7 +498,7 @@ TEST(AutoTuneController, DownloadModeStepsTowardFewerReadbacksOnlyWhileReadingBa
 		Rig rig;
 		rig.state.resolution = 1.0;
 		rig.state.download_mode = mode;
-		return rig.WarmAndTrigger(GpuBound(60.0));
+		return rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	};
 
 	AutoTuneAction a = first_target(AutoTuneDownloadMode::Accurate);
@@ -525,7 +533,7 @@ TEST(AutoTuneController, DownloadModeStepsOverARungThatDidNotHelp)
 		rig.state.download_mode = mode;
 		for (const int r : rejected)
 			rig.state.rejected.push_back({AutoTuneLever::DownloadMode, static_cast<double>(r)});
-		return rig.WarmAndTrigger(GpuBound(60.0));
+		return rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	};
 
 	// Asynchronous did nothing. The modes that stop reading back are not written off with it.
@@ -568,19 +576,19 @@ TEST(AutoTuneController, DownloadModeStepsOverARungThatWasRejectedThisSession)
 		static_cast<double>(AutoTuneDownloadMode::Disabled),
 	};
 
-	AutoTuneAction a = rig.WarmAndTrigger(GpuBound(60.0));
+	AutoTuneAction a = rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	for (const double mode : expected)
 	{
 		ASSERT_EQ(a.kind, Kind::StartTrial);
 		EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
 		EXPECT_EQ(a.value, mode);
 
-		a = rig.RunUntilAction(GpuBound(58.0));
+		a = rig.RunUntilAction(ReadingBack(GpuBound(58.0)));
 		ASSERT_EQ(a.kind, Kind::Revert);
 		EXPECT_TRUE(a.measured);
 
-		rig.FeedFor(GpuBound(60.0), 1.5);
-		a = rig.Trigger(GpuBound(60.0));
+		rig.FeedFor(ReadingBack(GpuBound(60.0)), 1.5);
+		a = rig.Trigger(ReadingBack(GpuBound(60.0)));
 	}
 
 	EXPECT_EQ(a.kind, Kind::Exhausted);
@@ -1022,10 +1030,10 @@ TEST(AutoTuneController, APlacementSwitchSettlesAsLongAsPlacementSettlesIt)
 	EXPECT_FALSE(rig.ctl.OnDisturbance(AutoTuneDisturbance::StructureChange).has_value());
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
 	EXPECT_FALSE(rig.ctl.Measuring()) << "the switch is placement's to measure";
-	EXPECT_EQ(rig.FeedFor(GpuBound(70.0), rig.ctl.GetPolicy().settle_heavy_seconds - 0.5).kind, Kind::None);
+	EXPECT_EQ(rig.FeedFor(ReadingBack(GpuBound(70.0)), rig.ctl.GetPolicy().settle_heavy_seconds - 0.5).kind, Kind::None);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
-	rig.Feed(GpuBound(70.0));
-	EXPECT_EQ(rig.Trigger(GpuBound(70.0)).kind, Kind::StartTrial);
+	rig.Feed(ReadingBack(GpuBound(70.0)));
+	EXPECT_EQ(rig.Trigger(ReadingBack(GpuBound(70.0))).kind, Kind::StartTrial);
 }
 
 namespace
@@ -1096,6 +1104,64 @@ TEST(AutoTuneController, AGameThatWaitsOnTheGpuEveryFrameItDrawsCrossesTheLineWi
 	rig.Feed(NfsShape(0.0));
 	rig.Feed(NfsShape(0.0));
 	EXPECT_EQ(rig.Feed(NfsShape(0.0)).kind, Kind::Unclassified);
+}
+
+TEST(AutoTuneController, TheDownloadModeIsOfferedOnlyWhereTheGsThreadWaitsOnReadbacks)
+{
+	// Spider-Man 3 on the SD865 in the night scene: the GS thread saturated, 95% speed, at 1x, and no wait on the GPU in
+	// any window. It kept No Readbacks from one look. With nothing waited on, the download mode has nothing to remove:
+	// the GS thread's class offers what is left, the blending's step to Minimum.
+	AutoTuneWindow spiderman = GsCpuBound(94.6);
+	spiderman.gpu_waits_per_frame = 0.0;
+	{
+		Rig rig;
+		rig.state.resolution = 1.0;
+		rig.state.blending_level = 1; // Basic
+		const AutoTuneAction a = rig.WarmAndTrigger(spiderman);
+		ASSERT_EQ(a.kind, Kind::StartTrial);
+		EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::GsCpu);
+		EXPECT_EQ(a.lever, AutoTuneLever::Blending);
+	}
+
+	// The same with the blending already at Minimum: nothing left, and the download mode is not written off. A stray wait
+	// (one in the four windows) does not open it either. Once the GS thread waits on readbacks, it is offered from the
+	// first rung.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	rig.state.blending_level = 0;
+	ASSERT_EQ(rig.WarmAndTrigger(spiderman).kind, Kind::Exhausted);
+	AutoTuneWindow stray = spiderman;
+	stray.gpu_waits_per_frame = 0.05;
+	rig.Feed(stray);
+	rig.Feed(spiderman);
+	rig.Feed(spiderman);
+	EXPECT_EQ(rig.Feed(spiderman).kind, Kind::None);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+	AutoTuneWindow waiting = spiderman;
+	waiting.gpu_waits_per_frame = 0.5;
+	const AutoTuneAction a = rig.Trigger(waiting);
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+	EXPECT_EQ(a.value, AutoTuneDownloadMode::Asynchronous);
+
+	// The GPU's class is the same: a busy GPU with no waits gets no download mode.
+	Rig gpu;
+	gpu.state.resolution = 1.0;
+	gpu.state.blending_level = 1;
+	EXPECT_EQ(gpu.WarmAndTrigger(GpuBound(70.0)).kind, Kind::Exhausted);
+
+	// NFS Hot Pursuit 2 once Asynchronous is kept: the waits fall to 0. A later slow stretch that names the GPU by the EE's
+	// wait for the GS does not get No Readbacks, which can change the picture, on top of it.
+	Rig nfs;
+	nfs.state.resolution = 1.0;
+	nfs.state.download_mode = AutoTuneDownloadMode::Asynchronous;
+	AutoTuneWindow after = NfsShape(0.0);
+	after.speed_pct = 90.0;
+	after.ee_wait_gs_ratio = 0.30;
+	const AutoTuneAction n = nfs.WarmAndTrigger(after);
+	EXPECT_EQ(n.bottleneck, AutoTuneBottleneck::Gpu);
+	EXPECT_EQ(n.kind, Kind::Exhausted);
+	EXPECT_EQ(nfs.Count(Kind::StartTrial), 0u);
 }
 
 TEST(AutoTuneController, AfterNothingToTryTheNextStreakIsDiagnosedAgainAtOnce)
@@ -2257,16 +2323,16 @@ TEST(AutoTuneOrder, FarBelowFullSpeedTheOrderIsBlendingDownloadResolution)
 	std::vector<double> download_modes;
 	for (int round = 0; round < 5; round++)
 	{
-		const AutoTuneAction start = rig.Trigger(Gpu(9.0));
+		const AutoTuneAction start = rig.Trigger(ReadingBack(Gpu(9.0)));
 		ASSERT_EQ(start.kind, Kind::StartTrial) << "round " << round;
 		tried.push_back(start.lever);
 		if (start.lever == AutoTuneLever::DownloadMode)
 			download_modes.push_back(start.value);
 		const double settle = 3.0;
-		rig.FeedFor(Gpu(9.0), settle);
-		const AutoTuneAction verdict = rig.RunUntilAction(Gpu(9.0));
+		rig.FeedFor(ReadingBack(Gpu(9.0)), settle);
+		const AutoTuneAction verdict = rig.RunUntilAction(ReadingBack(Gpu(9.0)));
 		ASSERT_EQ(verdict.kind, Kind::Revert);
-		rig.FeedFor(Gpu(9.0), settle);
+		rig.FeedFor(ReadingBack(Gpu(9.0)), settle);
 	}
 	// The download mode is three rungs, each tried although the one before did nothing, before the next lever.
 	const std::vector<AutoTuneLever> expected = {AutoTuneLever::Blending, AutoTuneLever::DownloadMode, AutoTuneLever::DownloadMode,

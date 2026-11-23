@@ -550,6 +550,9 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 		const std::optional<double> target = TargetFor(order[i], state, bottleneck);
 		if (!target || IsRejected(order[i], *target, state))
 			continue;
+		// No readback is being waited on: skipped for now, not written off.
+		if (order[i] == AutoTuneLever::DownloadMode && mean.gpu_waits_per_frame < m_policy.download_waits_per_frame_min)
+			continue;
 		// The governor is the last resort: its trial waits until thread placement has nothing left to try, or the
 		// governor would not move (EECycleRateEligibility::others_first) and the trial would measure nothing.
 		if (order[i] == AutoTuneLever::EeGovernor && !state.placement_done)

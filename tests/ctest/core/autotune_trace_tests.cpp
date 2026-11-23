@@ -88,9 +88,14 @@ namespace
 				ctl.OnWindow(good, state);
 		}
 
+		// The GS thread's waits on the GPU per vsync, for traces recorded before the column existed.
+		double gpu_waits_per_frame = 0.0;
+
 		AutoTuneAction Feed(const TraceWindow& t)
 		{
-			const AutoTuneAction a = ctl.OnWindow(ToWindow(t), state);
+			AutoTuneWindow w = ToWindow(t);
+			w.gpu_waits_per_frame = gpu_waits_per_frame;
+			const AutoTuneAction a = ctl.OnWindow(w, state);
 			fed++;
 			if (a.kind != Kind::None)
 			{
@@ -367,7 +372,10 @@ TEST(AutoTuneTrace, AReadbackStallGetsTheDownloadModeFirst)
 {
 	// OutRun 2006 on the MQ65: the EE waits on the GS 60% of the time while MTGS is at 61% and the GPU at 41%.
 	// That reads as the GPU, and a readback stall is cured by the download mode (Asynchronous). It goes first.
+	// The trace has no GPU-wait column; a readback stall that Asynchronous cures is one the GS thread waits on, so the
+	// windows are given what a game that reads back in each frame it draws counts.
 	TraceRig rig;
+	rig.gpu_waits_per_frame = 0.5;
 	rig.state.download_mode = AutoTuneDownloadMode::Accurate;
 	rig.state.blending_level = 1;
 	rig.WarmUp();
