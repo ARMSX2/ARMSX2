@@ -297,6 +297,8 @@ struct AutoTuneLeverState
 	/// The thread placement controller has the turn (Placement::HasTurn): its switches cost the game no accuracy and
 	/// go first. No diagnosis starts and a baseline being taken is dropped; a trial already in flight carries on.
 	bool placement_first = false;
+	/// The thread placement controller has nothing left to try this session (Placement::DoneTrying).
+	bool placement_done = true;
 };
 
 struct AutoTuneAction

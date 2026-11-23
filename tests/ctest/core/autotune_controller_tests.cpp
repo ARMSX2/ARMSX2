@@ -2555,6 +2555,27 @@ TEST(AutoTuneController, WhilePlacementHasTheTurnNoLeverTrialStarts)
 	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
 }
 
+TEST(AutoTuneController, TheGovernorLeverWaitsUntilPlacementHasNothingLeftToTry)
+{
+	// God of War II on the MQ65: auto-tune started its governor trial while placement's split was backing off, the
+	// governor would not move while placement had a switch left, and the trial was cancelled uncounted on every boot.
+	// The governor lever waits until placement is done trying; auto-tune does not call itself exhausted meanwhile.
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	rig.state.placement_done = false;
+	rig.WarmUp();
+	for (double t = 0; t < 60.0; t += 0.5)
+	{
+		const AutoTuneAction a = rig.Feed(EeBound(70.0));
+		EXPECT_EQ(a.kind, Kind::None) << static_cast<int>(a.kind);
+	}
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_FALSE(rig.ctl.LeavesTheRateToTheGovernor()) << "the governor's trial is still to come";
+
+	rig.state.placement_done = true;
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+}
+
 TEST(AutoTuneController, ATrialInFlightCarriesOnWhenPlacementTakesTheTurn)
 {
 	Rig rig;

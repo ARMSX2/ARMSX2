@@ -2482,28 +2482,82 @@ TEST(PlacementController, ATrialWindowWhoseGameWorkMovedDoesNotCount)
 	EXPECT_NE(look.reason.find("no gain on the first look"), std::string::npos) << look.reason;
 }
 
-TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBackoff)
+TEST(PlacementController, ASwitchBackingOffGivesUpTheTurn)
 {
-	// The owner's fight with the GS saturated: the split's second look is void. Before, the turn ended with the backoff
-	// and auto-tune went on to lower settings. The controller keeps the turn until the split is tried again, so auto-tune
-	// waits as it does for an untried switch.
+	// The split's second look is void and the split waits out its backoff. Nothing of placement's runs meanwhile, so
+	// auto-tune may run a lever trial: the turn is given up until the split's next look, and placement is not done
+	// trying either, so the EE governor still waits.
 	GsFight f;
 	ASSERT_EQ(f.rig.FeedUntilVerdict().kind, Kind::None);
 	size_t windows = 0, turn = 0;
+	bool tried_again = false;
 	for (double t = 0; t < 120.0; t += 0.5)
 	{
 		const ControllerAction a = f.rig.Feed();
 		if (a.kind == Kind::StartTrial)
 		{
 			EXPECT_TRUE(a.plan.gs_split);
+			EXPECT_TRUE(f.rig.ctl.HasTurn()) << "a look in flight has it";
+			tried_again = true;
 			break;
 		}
 		windows++;
 		turn += f.rig.ctl.HasTurn();
 		EXPECT_FALSE(f.rig.ctl.DoneTrying());
 	}
+	EXPECT_TRUE(tried_again);
 	EXPECT_GT(windows, 50u) << "the backoff ran";
-	EXPECT_EQ(turn, windows) << "the turn held through it";
+	EXPECT_LE(turn, 1u) << "the window that opens the next look at most";
+}
+
+TEST(PlacementController, APairOfLooksOnceStartedKeepsTheTurnPastItsAllowance)
+{
+	// Spider-Man 3 on the SD865, a second boot: placement's 138 s allowance ran out before the night scene gave it a
+	// switch to try, and auto-tune began a download-mode trial with the split's second look due. A pair of looks, once
+	// started, has the turn until its verdict.
+	Rig rig;
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 41.6 : 40.0; };
+	rig.Begin(standing);
+	rig.held = true;
+	rig.FeedFor(TurnSeconds(rig.ctl.GetPolicy()) + 10.0);
+	rig.held = false;
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo) << "the first look";
+	size_t windows = 0, turn = 0;
+	for (double t = 0; t < 60.0; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		if (a.kind == Kind::Keep)
+			break;
+		windows++;
+		turn += rig.ctl.HasTurn();
+	}
+	EXPECT_EQ(rig.log.back().kind, Kind::Keep) << rig.log.back().reason;
+	EXPECT_EQ(turn, windows);
+}
+
+TEST(PlacementController, WaitingForAQuietBaselineGivesUpTheTurn)
+{
+	// A scene whose frame rate swings 12% window to window: no look is run against it. Auto-tune may go meanwhile.
+	bool calm = false;
+	NoisyStart s([&](int k) { return calm ? 40.0 : (k % 2 ? 44.8 : 35.2); });
+	std::vector<std::string> notes;
+	EXPECT_EQ(s.Next(&notes, 30.0).kind, Kind::None);
+	ASSERT_FALSE(notes.empty());
+	size_t turn = 0;
+	for (int i = 0; i < 20; i++)
+	{
+		s.rig.Feed();
+		turn += s.rig.ctl.HasTurn();
+	}
+	EXPECT_EQ(turn, 0u);
+	EXPECT_FALSE(s.rig.ctl.DoneTrying()) << "the switch is still to try";
+
+	calm = true;
+	ASSERT_EQ(s.Next().kind, Kind::StartTrial);
+	EXPECT_TRUE(s.rig.ctl.HasTurn());
 }
 
 TEST(PlacementController, TheOwnersFightTurnsTheIopThreadOnOnceAndAStateLoadLeavesItOn)

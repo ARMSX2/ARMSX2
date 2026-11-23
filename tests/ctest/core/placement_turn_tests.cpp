@@ -174,6 +174,7 @@ namespace
 				st.ee_governor_on = governor_on;
 				st.ee_governor_eligible = true;
 				st.placement_first = placement.HasTurn();
+				st.placement_done = placement.DoneTrying();
 				if (governor_rejected)
 					st.rejected.push_back({AutoTuneLever::EeGovernor, 1.0});
 				const AutoTuneAction a = autotune.OnWindow(w, st);

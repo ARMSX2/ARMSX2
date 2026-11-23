@@ -624,6 +624,7 @@ namespace
 
 		s.rejected = m_applier.Rejections();
 		s.placement_first = Placement::HasTurn();
+		s.placement_done = Placement::DoneTrying();
 		return s;
 	}
 

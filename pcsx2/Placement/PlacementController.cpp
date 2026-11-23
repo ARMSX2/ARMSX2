@@ -280,7 +280,7 @@ namespace Placement
 		m_second_look.reset();
 		m_bracket.reset();
 		m_late_game_said = false;
-		m_relief_retry = false;
+		m_quiet_wait = false;
 		m_iop_rule = false;
 		m_clock = 0;
 		m_paced.reset();
@@ -337,6 +337,7 @@ namespace Placement
 			b.spread * 100.0, m_hist_fps.size(), bar * 100.0, floor * 100.0, PlanText(plan));
 		m_last_reason = out->reason;
 		m_long_baseline = false;
+		m_quiet_wait = true;
 		m_slow_streak = 0;
 		m_shortfall_seconds = 0;
 		m_streak_plan.reset();
@@ -373,6 +374,7 @@ namespace Placement
 		{
 			m_opportunity = true;
 			m_fresh_left = 0;
+			m_quiet_wait = false;
 		}
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
@@ -405,6 +407,7 @@ namespace Placement
 		t.to_full_speed = kind == TrialKind::Structural && Median(m_hist_speed) >= m_policy.below_speed_pct;
 		t.measure = m_policy.measure_windows * (m_long_baseline ? 2 : 1);
 		m_long_baseline = false;
+		m_quiet_wait = false;
 		m_trial = std::move(t);
 		m_state = State::Trial;
 		m_streak_plan.reset();
@@ -597,10 +600,11 @@ namespace Placement
 
 	bool PlacementController::HasTurn() const
 	{
-		if (m_trial)
+		// A pair of looks once started is finished, whatever the allowance.
+		if (m_trial || m_second_look || m_bracket)
 			return true;
-		return m_turn_left > 0 && (m_second_look.has_value() || m_bracket.has_value() ||
-		                              (m_slow_now && m_untried && (m_clock >= m_backoff_until || m_relief_retry)));
+		// Otherwise only with a look to run now: not while a switch backs off or the baseline is too noisy to judge one.
+		return m_turn_left > 0 && m_slow_now && m_untried && m_clock >= m_backoff_until && !m_quiet_wait;
 	}
 
 	bool PlacementController::DoneTrying() const
@@ -781,12 +785,6 @@ namespace Placement
 				d.regime = Regime::BelowFullSpeed;
 				const std::vector<SwitchChoice> order = SwitchOrder(ctx, d, share);
 				m_untried = !order.empty() || IopRule(ctx, d, share).has_value();
-				const bool gs_full = share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
-				// The split for a saturated GS, waiting out a backoff (the IOP thread for a saturated EE has no trial).
-				m_relief_retry = std::any_of(order.begin(), order.end(), [&](const SwitchChoice& sc) {
-					return sc.relief && !sc.for_ee && gs_full &&
-					       std::any_of(m_cancels.begin(), m_cancels.end(), [&](const auto& c) { return SamePlan(c.first, sc.plan); });
-				});
 			}
 		}
 		m_slow_now = w.speed_pct < m_policy.below_speed_pct || (w.speed_pct < m_policy.full_speed_pct && m_saturated_now);

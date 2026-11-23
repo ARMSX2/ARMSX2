@@ -14,15 +14,17 @@
 //   held       an AutoTune measurement or the debug socket owns the measurements: no trial starts, and one in flight
 //              is cancelled. A settle in progress runs on through a hold. The EE governor holds nobody.
 //
-// Who goes first below full speed (HasTurn): the switches. While one is untried for this game and layout, auto-tune
-// starts no lever trial, for at most TurnSeconds of play. The EE governor is the last resort: it waits until the
-// controller is done trying (DoneTrying) and auto-tune has nothing left.
+// Who goes first below full speed (HasTurn): the switches, while placement has a look to run now. While one is untried
+// for this game and layout and no backoff or noisy baseline holds it back, auto-tune starts no lever trial, for at most
+// TurnSeconds of play; a pair of looks once started keeps the turn to its verdict, past that allowance. During a backoff
+// or a wait for a quieter baseline auto-tune may run a lever trial, and placement's next look waits for its verdict
+// (held). The EE governor is the last resort: auto-tune's lever for it and the governor itself wait until the controller
+// is done trying (DoneTrying) and auto-tune has nothing left.
 //
 // A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls, the
 // game's own work moving), a void look and two looks that disagree are not remembered as a loss; no trial starts for
 // a backoff that doubles with each of them, and a plan that reaches max_cancels of them is not tried again that
-// session. While the split for a saturated GS is waiting out such a backoff the controller keeps the turn (HasTurn), so
-// auto-tune does not act on a measurement that said nothing.
+// session.
 //
 // A switch that comes to no verdict in a session (a void or cancelled look, two looks that disagree, gains too small to
 // keep on) is remembered with the session (UndecidedSwitch): how many sessions, and the number and sum of the gains of
@@ -434,10 +436,9 @@ namespace Placement
 		bool Busy() const { return m_state == State::Trial; }
 		/// The placement controller goes first: a trial is in flight, a second look or a bracket is due, or the game is below
 		/// full speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet
-		/// tried or remembered for this game and layout (or the IOP rule not yet applied) and either no cancel backoff running
-		/// or the split for a saturated GS waiting out its backoff after a cancel, a void look or two looks that disagreed. Adding a thread costs the game no
-		/// accuracy, so meanwhile auto-tune starts no lever trial. Bounded: outside a trial in flight, for at most TurnSeconds
-		/// of play since Begin.
+		/// tried or remembered for this game and layout (or the IOP rule not yet applied), no cancel backoff running and no
+		/// wait for a quieter baseline. Adding a thread costs the game no accuracy, so meanwhile auto-tune starts no lever
+		/// trial. Bounded: outside a pair of looks, for at most TurnSeconds of play since Begin.
 		bool HasTurn() const;
 		/// Nothing left for the EE governor to wait for: no trial, no second look or bracket due, no settle, and no switch it would try
 		/// now, or its turn used up. The governor is the last resort (EECycleRateEligibility::others_first).
@@ -668,8 +669,8 @@ namespace Placement
 		bool m_slow_now = false;
 		bool m_saturated_now = false;
 		bool m_untried = false;
-		/// The split for a saturated GS came to no verdict and waits for its backoff.
-		bool m_relief_retry = false;
+		/// The last door found the baseline too noisy to judge a switch against: nothing runs until a calmer one.
+		bool m_quiet_wait = false;
 		/// The IOP rule fired this session: it fires once, so a VM that does not start the thread is not asked again.
 		bool m_iop_rule = false;
 

@@ -540,6 +540,13 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 		const std::optional<double> target = TargetFor(order[i], state, bottleneck);
 		if (!target || IsRejected(order[i], *target, state))
 			continue;
+		// The governor is the last resort: its trial waits until thread placement has nothing left to try, or the
+		// governor would not move (EECycleRateEligibility::others_first) and the trial would measure nothing.
+		if (order[i] == AutoTuneLever::EeGovernor && !state.placement_done)
+		{
+			m_left_to_try = true;
+			continue;
+		}
 
 		// The windows that triggered this are the start of the baseline; the trial starts once it has the rest.
 		m_pending = Pending();
@@ -559,7 +566,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 	}
 
 	// Nothing left for this bottleneck. Said once; the session then stays quiet about it, for every class.
-	if (m_exhausted_said)
+	if (m_left_to_try || m_exhausted_said)
 		return action;
 	m_exhausted_said = true;
 	action.kind = AutoTuneAction::Kind::Exhausted;
