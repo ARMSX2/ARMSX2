@@ -555,6 +555,9 @@ namespace Placement
 		uint32_t m_sleep_late = 0;
 		std::optional<SecondLook> m_second_look;
 		std::optional<Bracket> m_bracket;
+		/// The late-frame line under a sleeping wait ("the game's; the sleep stays") was said since the verdict last
+		/// changed.
+		bool m_late_game_said = false;
 
 		/// The turn (HasTurn): seconds of it left since Begin, and what the last usable window said.
 		double m_turn_left = 0;

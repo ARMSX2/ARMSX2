@@ -2089,6 +2089,39 @@ TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBack
 	EXPECT_EQ(turn, windows) << "the turn held through it";
 }
 
+TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)
+{
+	// The RG 476H logged "a late frame under a sleeping wait ... the game's; the sleep stays" on every late window, 14
+	// times in 26 s. It is said when the verdict changes, not per window.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	int k = 0;
+	rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	size_t said = 0;
+	for (double t = 0; t < 600.0; t += 0.5)
+		said += rig.Feed().reason.find("the sleep stays") != std::string::npos;
+	EXPECT_EQ(said, 1u);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+}
+
+TEST(PlacementController, AFreeTrialNeedsABaselineWhoseCpuHolds)
+{
+	// The RG 476H kept a sleep on "CPU 34.89 -> 12.08 ms per frame (-65.4%)", the window it started on reading 14.35: a
+	// baseline whose processor time per frame swings that much cannot show a 3% saving, and no trial is started on it.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	int k = 0;
+	static const double swing[] = {14.35, 34.89, 45.0, 38.0};
+	rig.cpu_of = [&](const Plan&) { return swing[k++ % 4]; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(120.0);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+}
+
 namespace
 {
 	// God of War II on the MQ65, first boot r1a of the device check: 44 fps without the IOP thread, 50 to 54 with it. Inside

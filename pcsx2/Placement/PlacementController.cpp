@@ -235,6 +235,7 @@ namespace Placement
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
+		m_late_game_said = false;
 		m_relief_retry = false;
 		m_clock = 0;
 		m_paced.reset();
@@ -479,12 +480,17 @@ namespace Placement
 			return std::nullopt;
 		if (LateAsWhileSpinning())
 		{
+			// Said once until the verdict changes: the counts it carries are on the debug socket.
+			if (m_late_game_said)
+				return std::nullopt;
+			m_late_game_said = true;
 			ControllerAction a;
 			a.reason = fmt::format("a late frame under a sleeping wait, {} in {} windows asleep against {} in {} spinning: the game's; the sleep stays",
 				m_sleep_late, m_sleep_windows, m_spin_late, m_spin_windows);
 			m_last_reason = a.reason;
 			return a;
 		}
+		m_late_game_said = false;
 		NoteSleepFailure(m_current);
 		const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == m_current; });
 		const bool loss = it->failures >= m_policy.sleep_max_failures;
@@ -872,6 +878,13 @@ namespace Placement
 		// save what the trial must show.
 		if (m_hist_cpu.size() < n)
 			return {};
+		// A baseline whose processor time per frame spreads more than the bar allows cannot show a saving of cpu_bar.
+		if (std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) > m_policy.bar_cap_factor * m_policy.cpu_bar)
+		{
+			m_streak_plan.reset();
+			m_streak = 0;
+			return {};
+		}
 		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
 		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
 		const double must_save = m_policy.cpu_bar * Median(m_hist_cpu) * 1e-3;
