@@ -29,6 +29,7 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -211,14 +212,21 @@ namespace Placement
 					Apply(rt, a.plan);
 					break;
 				case Kind::Keep:
+					// The IOP rule keeps a plan it has not applied yet; a trial's kept plan is in effect already.
+					if (const std::optional<Plan> now = PlanInEffect(); !now || !PlacementController::SamePlan(*now, a.plan))
+						Apply(rt, a.plan);
 					record.kept = a.plan;
 					rt.structure = StructureOf(a.plan);
+					for (const Plan& d : a.dropped)
+						record.rejected.erase(std::remove(record.rejected.begin(), record.rejected.end(), d), record.rejected.end());
 					if (a.beaten)
 						record.rejected.push_back(*a.beaten);
 					SaveToRecord(rt, [&](SettingsInterface& si) {
 						WriteKeptPlan(si, rt.signature, rt.classes, a.plan);
 						if (a.beaten)
 							AddRejectedPlan(si, rt.signature, rt.classes, *a.beaten);
+						for (const Plan& d : a.dropped)
+							RemoveRejectedPlan(si, rt.signature, rt.classes, d);
 					});
 					break;
 				case Kind::Undo:
@@ -241,20 +249,6 @@ namespace Placement
 						SaveToRecord(rt, [&](SettingsInterface& si) { AddRejectedPlan(si, rt.signature, rt.classes, a.tried); });
 					}
 					break;
-				case Kind::Session:
-					// On for this session only: the structure follows it through later settings loads, the record keeps
-					// no plan, and a later boot starts from the stored record again. A trial cut short leaves it where it
-					// already is: nothing to apply, and auto-tune is not told of a change that did not happen.
-					if (const std::optional<Plan> now = PlanInEffect(); now && PlacementController::SamePlan(*now, a.plan))
-						rt.structure = StructureOf(a.plan);
-					else
-						Apply(rt, a.plan);
-					if (a.unjudged)
-					{
-						record.no_verdict++;
-						SaveToRecord(rt, [&](SettingsInterface& si) { WriteNoVerdictCount(si, rt.signature, record.no_verdict); });
-					}
-					break;
 				case Kind::None:
 					break;
 			}
@@ -270,7 +264,7 @@ namespace Placement
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, record.no_verdict, SpinLate{record.spin_late, record.spin_windows});
+			rt.controller.Begin(*plan, record.rejected, SpinLate{record.spin_late, record.spin_windows});
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -305,7 +299,7 @@ namespace Placement
 				Apply(rt, *before_trial);
 			if (!kept)
 				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.no_verdict, SpinLate{record.spin_late, record.spin_windows});
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, SpinLate{record.spin_late, record.spin_windows});
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
 				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));

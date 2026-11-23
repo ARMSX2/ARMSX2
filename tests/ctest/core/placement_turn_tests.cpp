@@ -226,7 +226,7 @@ namespace
 			const ControllerAction a = placement.OnWindow(w, ctx);
 			if (a.kind != Kind::None)
 				Note("placement: " + a.reason);
-			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime || a.kind == Kind::Session)
+			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime)
 				PlacementApplies(a.plan);
 		}
 

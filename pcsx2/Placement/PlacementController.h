@@ -21,15 +21,14 @@
 // A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls, the
 // game's own work moving), a void look and two looks that disagree are not remembered as a loss; no trial starts for
 // a backoff that doubles with each of them, and a plan that reaches max_cancels of them is not tried again that
-// session. While the switch that relieves a saturated thread is waiting out such a backoff the controller keeps the
-// turn (HasTurn), so auto-tune does not act on a measurement that said nothing.
+// session. While the split for a saturated GS is waiting out such a backoff the controller keeps the turn (HasTurn), so
+// auto-tune does not act on a measurement that said nothing.
 //
-// The exception is the IOP thread tried for a saturated EE below full speed: across the fleet it measured 0 to +18%
-// there and never a clean loss. When its looks end without a verdict (a cancel, a void look, two looks that disagree,
-// a bracket cut short) it is left on for the rest of the session (Kind::Session): not stored, not tried in reverse, and
-// auto-tune and the governor take their turns from there. Two clean losses still turn it off and store that. The
-// record counts such sessions; once it holds relief_without_trial_after of them, a later boot turns the IOP thread on
-// for its session at the first slowdown that opens the door, without looks.
+// The IOP thread for a saturated EE is a rule, not a trial (IopRule): the IOP thread always takes work off the EE
+// thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
+// and the IOP thread off, it is turned on in one switch and stored as the game's plan for this layout at once (a Keep
+// with no looks), before any other switch. A loss of it the record holds is dropped. Where the EE is not the saturated
+// thread the IOP thread is a trial like the others, in its place in the order. The IOP thread is never tried off.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -182,9 +181,6 @@ namespace Placement
 		/// count. The same margin auto-tune's check that the scene held uses (AutoTunePolicy::scene_shift_fraction).
 		double guest_margin = 0.10;
 
-		/// Sessions in the record whose IOP thread, tried for a saturated EE, was left on without a verdict; from this
-		/// many on, a later boot turns it on at the first slowdown without looks.
-		uint32_t relief_without_trial_after = 1;
 	};
 
 	/// How long the placement controller may hold auto-tune back, and keep the EE governor waiting, on one game and layout
@@ -322,11 +318,10 @@ namespace Placement
 		{
 			None,
 			StartTrial, // apply `plan`
-			Keep, // the trial plan stays; store `plan` as the game's plan for this layout
+			Keep, // `plan` stays (applied first where it is not in effect: the IOP rule); store it as the game's plan for this layout
 			Undo, // apply `plan` (the plan before the trial); `remembered` says whether the tried plan is now a loss
 			Prime, // apply `plan`: the plan in effect with the prime processor given to another thread; not a trial, not stored
 			Remember, // nothing to apply: `tried`, undone earlier, is now a loss (persisted when `remembered`)
-			Session, // apply `plan` for the rest of the session, not stored; `unjudged`: count it in the record
 		};
 
 		Kind kind = Kind::None;
@@ -340,8 +335,8 @@ namespace Placement
 		std::optional<Plan> beaten;
 		/// `plan` is the game's plan for this layout from now on: a Keep, or a kept sleeping wait put back to spinning.
 		bool store = false;
-		/// Session: the switch came to no verdict this session; the record counts the session.
-		bool unjudged = false;
+		/// Keep by the IOP rule: losses of its structure the record held, to remove from it.
+		std::vector<Plan> dropped;
 		/// The late-frame counts while spinning, to store beside a plan with a sleeping wait (a Keep, or the line that
 		/// says a late frame was the game's).
 		std::optional<SpinLate> spin_late;
@@ -373,10 +368,9 @@ namespace Placement
 
 		const ControllerPolicy& GetPolicy() const { return m_policy; }
 
-		/// A new session on `in_effect`, with the losses already remembered for this game and layout and the number of
-		/// earlier sessions whose relief switch for the EE was left on without a verdict.
+		/// A new session on `in_effect`, with the losses already remembered for this game and layout.
 		/// `spin_late` is what the record holds of the game's late frames while spinning.
-		void Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict = 0, SpinLate spin_late = {});
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
@@ -393,8 +387,8 @@ namespace Placement
 		bool Busy() const { return m_state == State::Trial; }
 		/// The placement controller goes first: a trial is in flight, a second look or a bracket is due, or the game is below
 		/// full speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet
-		/// tried or remembered for this game and layout and either no cancel backoff running or the switch that relieves the
-		/// saturated thread waiting out its backoff after a cancel, a void look or two looks that disagreed. Adding a thread costs the game no
+		/// tried or remembered for this game and layout (or the IOP rule not yet applied) and either no cancel backoff running
+		/// or the split for a saturated GS waiting out its backoff after a cancel, a void look or two looks that disagreed. Adding a thread costs the game no
 		/// accuracy, so meanwhile auto-tune starts no lever trial. Bounded: outside a trial in flight, for at most TurnSeconds
 		/// of play since Begin.
 		bool HasTurn() const;
@@ -469,8 +463,6 @@ namespace Placement
 			/// The baseline's guest load, and the trial windows passed over for a guest load off it.
 			std::vector<GuestLoad> base_guest;
 			uint32_t moved = 0;
-			/// The IOP thread tried for a saturated EE below full speed (HoldsRelief).
-			bool relief_ee = false;
 			/// A second look: what the first measured.
 			struct Look
 			{
@@ -490,7 +482,6 @@ namespace Placement
 			double bar = 0;
 			bool to_full_speed = false;
 			bool win = false;
-			bool relief_ee = false;
 		};
 
 		/// A look undone and waiting for the baseline after it: the look counts only when that baseline is within the
@@ -512,7 +503,6 @@ namespace Placement
 			/// Look 2 lost after a lost look 1: how the loss is remembered once the bracket holds, and what the line adds.
 			bool forget_for_good = true;
 			std::string note;
-			bool relief_ee = false;
 		};
 
 		struct SleepRecord
@@ -528,14 +518,15 @@ namespace Placement
 		std::string NoteCancel(const Plan& plan);
 		/// `g` is off the baseline `base` by more than the guest margin; `what` says which and by how much.
 		bool GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const;
-		/// A bracket due is dropped (a hold, a break): it says nothing, and counts as a cancel. A relief switch for the
-		/// EE is put back on at the next window that can carry it (m_hold_due).
+		/// A bracket due is dropped (a hold, a break): it says nothing, and counts as a cancel.
 		void DropBracket();
-		/// The IOP thread for a saturated EE came to no verdict: `plan` stays (applied) or goes back on (not applied)
-		/// for the session, and its reverse is not tried. `why` opens the line.
 		/// The trial in flight undone with no verdict and nothing noted: what it measured was another layout's.
 		ControllerAction DropTrial(std::string reason);
-		ControllerAction HoldRelief(const Plan& plan, const Plan& before, std::string why, bool applied, bool unjudged);
+		/// The plan in effect with the IOP thread added, where the EE thread is saturated, the IOP thread is off and may
+		/// be switched, and the rule has not fired yet this session; empty otherwise.
+		std::optional<Plan> IopRule(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const;
+		/// The rule fires: `plan` applied and stored, the record's losses of its structure dropped. `why` opens the line.
+		ControllerAction ApplyIopRule(const Plan& plan, const std::string& why);
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
 		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
@@ -607,19 +598,10 @@ namespace Placement
 		bool m_slow_now = false;
 		bool m_saturated_now = false;
 		bool m_untried = false;
-		/// The switch that relieves a saturated thread came to no verdict and waits for its backoff.
+		/// The split for a saturated GS came to no verdict and waits for its backoff.
 		bool m_relief_retry = false;
-		/// Earlier sessions of the record whose relief switch for the EE was left on without a verdict.
-		uint32_t m_no_verdict = 0;
-		/// The relief switch for the EE is on for this session without a verdict.
-		bool m_relief_held = false;
-		/// A dropped bracket of the relief switch for the EE: put it back on at the next window that can carry it.
-		struct HoldDue
-		{
-			Plan plan;
-			Plan before;
-		};
-		std::optional<HoldDue> m_hold_due;
+		/// The IOP rule fired this session: it fires once, so a VM that does not start the thread is not asked again.
+		bool m_iop_rule = false;
 
 		// Watching: the last windows, and the streaks.
 		std::vector<double> m_hist_fps;

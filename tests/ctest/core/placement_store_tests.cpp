@@ -266,26 +266,28 @@ TEST(PlacementStore, ARecordOfLossesOnlyIsDescribedSoTheResetIsOffered)
 	EXPECT_TRUE(AutoTune::Describe(game).empty());
 }
 
-TEST(PlacementStore, TheCountOfSessionsWithoutAVerdictIsReadBackPerLayoutAndResetWithTheRest)
+TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
 {
-	// Sessions whose IOP thread was left on without a verdict: a count per layout, read by the next boot, shown so the
-	// reset is offered, and removed by it.
+	// The IOP thread for a saturated EE is stored on, and a loss of it an older build stored goes from the record. An
+	// older build's PlacementNoVerdict line is not read and lists nothing.
 	const HostView host = View(kSd865);
-	const HostView duo = View(kDuo);
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
 	const std::string sig = LayoutSignature(host);
 	MemorySettingsInterface game;
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).no_verdict, 0u);
-	WriteNoVerdictCount(game, sig, 1);
-	WriteNoVerdictCount(game, sig, 2);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).no_verdict, 2u);
-	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).kept.has_value()) << "not a stored plan";
-	EXPECT_EQ(ReadStoredRecord(game, LayoutSignature(duo), DeriveClasses(duo)).no_verdict, 0u) << "another layout's own";
+	const Plan iop = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	const Plan split = StandingMasks(StandingLayout(host, Fixed(false, true, true)), classes);
+	AddRejectedPlan(game, sig, classes, split);
+	AddRejectedPlan(game, sig, classes, iop);
+	game.SetUIntValue(AutoTune::kStoreSection, ("PlacementNoVerdict." + sig).c_str(), 1);
+	RemoveRejectedPlan(game, sig, classes, iop);
+	StoredRecord r = ReadStoredRecord(game, sig, classes);
+	ASSERT_EQ(r.rejected.size(), 1u);
+	EXPECT_EQ(r.rejected[0], split);
+	RemoveRejectedPlan(game, sig, classes, iop);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).rejected.size(), 1u) << "nothing to remove";
 	const std::vector<std::string> lines = AutoTune::Describe(game);
 	ASSERT_EQ(lines.size(), 1u);
-	EXPECT_NE(lines[0].find("IOP thread on when the EE is saturated"), std::string::npos) << lines[0];
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).no_verdict, 0u);
+	EXPECT_NE(lines[0].find("1 plan(s) tried without benefit"), std::string::npos) << lines[0];
 }
 
 TEST(PlacementStore, TheSpinningLateFrameRateIsStoredBesideTheKeptPlan)

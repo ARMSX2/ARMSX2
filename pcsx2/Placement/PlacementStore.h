@@ -10,14 +10,12 @@
 //   Version = 3
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
-//   PlacementNoVerdict.1024x4_611x4 = 1
 //   PlacementSpinLate.1024x4_611x4 = 6/63
 //
 // PlacementSpinLate is the game's own late-frame rate while every wait spun (late windows / windows), stored with a
 // kept sleeping wait: a later boot that starts asleep judges a late frame against it from its first window. It has its
 // own key because a plan line with a field it does not know is not read.
-// PlacementNoVerdict counts the sessions whose IOP thread, tried for a saturated EE below full speed, came to no
-// verdict and was left on for the session (PlacementController, Kind::Session).
+// A PlacementNoVerdict line, which an earlier build wrote, is not read.
 //
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
@@ -53,8 +51,6 @@ namespace Placement
 	{
 		std::optional<Plan> kept;
 		std::vector<Plan> rejected;
-		/// Sessions whose relief switch for the EE was left on without a verdict.
-		u32 no_verdict = 0;
 		/// Late windows and windows while every wait spun.
 		u32 spin_late = 0;
 		u32 spin_windows = 0;
@@ -62,10 +58,11 @@ namespace Placement
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
-	void WriteNoVerdictCount(SettingsInterface& si, const std::string& signature, u32 count);
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows);
 	/// Idempotent.
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
+	/// Removes the loss that reads back as `plan`; nothing when there is none.
+	void RemoveRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 
 	/// Removes every layout's stored losses (AutoTune::kStoreVersion: version 2's are not evidence).
 	void DropStoredLosses(SettingsInterface& si);

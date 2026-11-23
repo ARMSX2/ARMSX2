@@ -234,13 +234,10 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict, SpinLate spin_late)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late)
 	{
 		m_current = in_effect;
 		m_rejected = std::move(rejected);
-		m_no_verdict = no_verdict;
-		m_relief_held = false;
-		m_hold_due.reset();
 		m_session_rejected.clear();
 		m_cancels.clear();
 		m_cancel_count = 0;
@@ -257,6 +254,7 @@ namespace Placement
 		m_bracket.reset();
 		m_late_game_said = false;
 		m_relief_retry = false;
+		m_iop_rule = false;
 		m_clock = 0;
 		m_paced.reset();
 		m_stall_last = false;
@@ -384,8 +382,6 @@ namespace Placement
 
 	ControllerAction PlacementController::UndoTrial(Forget forget, std::string reason)
 	{
-		if (forget == Forget::Cancelled && m_trial->relief_ee)
-			return HoldRelief(m_trial->plan, m_trial->before, std::move(reason), true, true);
 		ControllerAction a;
 		a.kind = ControllerAction::Kind::Undo;
 		a.trial = m_trial->kind;
@@ -447,40 +443,7 @@ namespace Placement
 			return;
 		const Bracket br = *m_bracket;
 		m_bracket.reset();
-		if (br.relief_ee)
-		{
-			m_hold_due = HoldDue{br.plan, br.before_plan};
-			m_last_reason = "the baseline after a look was cut short; the look is void";
-			return;
-		}
 		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(br.plan);
-	}
-
-	ControllerAction PlacementController::HoldRelief(const Plan& plan, const Plan& before, std::string why, bool applied, bool unjudged)
-	{
-		ControllerAction a;
-		a.kind = ControllerAction::Kind::Session;
-		a.trial = TrialKind::Structural;
-		a.plan = plan;
-		a.tried = plan;
-		a.unjudged = unjudged;
-		const char* how = !unjudged ? "on for this session, not stored" :
-		                  applied   ? "the IOP thread relieves the saturated EE, so it stays on for this session without a verdict, not stored" :
-		                              "the IOP thread relieves the saturated EE, so it goes back on for this session without a verdict, not stored";
-		a.reason = fmt::format("{}; {}; tried: {}", why, how, ChangeText(before, plan));
-		m_last_reason = a.reason;
-		// Its reverse is not tried this session: the structure without it is the plan it was tried against.
-		m_session_rejected.push_back(before);
-		m_relief_held = true;
-		m_trial.reset();
-		m_bracket.reset();
-		m_second_look.reset();
-		m_hold_due.reset();
-		if (StructuralDistance(plan, m_current) != 0)
-			ResetPrimeArbiter();
-		m_current = plan;
-		EnterSettle(applied ? m_policy.settle_seconds : m_policy.settle_heavy_seconds);
-		return a;
 	}
 
 	bool PlacementController::GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const
@@ -624,11 +587,11 @@ namespace Placement
 				Demand d = *w.demand;
 				d.regime = Regime::BelowFullSpeed;
 				const std::vector<SwitchChoice> order = SwitchOrder(ctx, d, share);
-				m_untried = !order.empty();
-				const bool ee_full = share[static_cast<size_t>(Thread::EE)].work >= m_policy.saturated_share;
+				m_untried = !order.empty() || IopRule(ctx, d, share).has_value();
 				const bool gs_full = share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
+				// The split for a saturated GS, waiting out a backoff (the IOP thread for a saturated EE has no trial).
 				m_relief_retry = std::any_of(order.begin(), order.end(), [&](const SwitchChoice& sc) {
-					return sc.relief && (sc.for_ee ? ee_full : gs_full) &&
+					return sc.relief && !sc.for_ee && gs_full &&
 					       std::any_of(m_cancels.begin(), m_cancels.end(), [&](const auto& c) { return SamePlan(c.first, sc.plan); });
 				});
 			}
@@ -738,9 +701,11 @@ namespace Placement
 			const bool onto_gs = m_current.gs_split && !p.gs_split;
 			return (ee_full && onto_ee) || (gs_full && onto_gs);
 		};
+		// The IOP thread is never tried off: under Auto it is on only where the rule below or a measured gain put it on,
+		// and turning it off only puts its work back on the EE thread.
 		const auto refused = [&](const Plan& p) {
 			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected) ||
-			       (m_bracket && SamePlan(m_bracket->plan, p));
+			       (m_bracket && SamePlan(m_bracket->plan, p)) || (m_current.iop_thread && !p.iop_thread);
 		};
 		// Why the switch for the fuller thread is not first, when it is not: said on the trial's line.
 		std::string fuller_note;
@@ -783,13 +748,48 @@ namespace Placement
 		return out;
 	}
 
+	std::optional<Plan> PlacementController::IopRule(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const
+	{
+		if (m_iop_rule || m_current.iop_thread || share[static_cast<size_t>(Thread::EE)].work < m_policy.saturated_share)
+			return std::nullopt;
+		// The same switch a trial would make (the plan in effect with the IOP thread added, where it fits), whatever the
+		// record says of it: the rule is not a measurement, and a loss of it is not evidence against it.
+		for (const Candidate& c : RankSwitches(ctx.host, d, ctx.limits, m_current))
+		{
+			if (c.plan.iop_thread && StructuralDistance(c.plan, m_current) == 1 && (ctx.waits_settable || c.plan.waits == m_current.waits))
+				return c.plan;
+		}
+		return std::nullopt;
+	}
+
+	ControllerAction PlacementController::ApplyIopRule(const Plan& plan, const std::string& why)
+	{
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Keep;
+		a.trial = TrialKind::Structural;
+		a.plan = plan;
+		a.store = true;
+		// A loss of this structure in the record, from a trial an older build made, goes.
+		const auto same_structure = [&](const Plan& p) { return StructuralDistance(p, plan) == 0; };
+		for (const Plan& r : m_rejected)
+		{
+			if (same_structure(r))
+				a.dropped.push_back(r);
+		}
+		m_rejected.erase(std::remove_if(m_rejected.begin(), m_rejected.end(), same_structure), m_rejected.end());
+		m_session_rejected.erase(std::remove_if(m_session_rejected.begin(), m_session_rejected.end(), same_structure), m_session_rejected.end());
+		a.reason = fmt::format("{}: the IOP thread relieves it, so it is turned on and stored without a trial{}; {}", why,
+			a.dropped.empty() ? "" : fmt::format(" (the record's {} loss(es) of it dropped)", a.dropped.size()), ChangeText(m_current, plan));
+		m_last_reason = a.reason;
+		m_iop_rule = true;
+		ResetPrimeArbiter();
+		m_current = plan;
+		EnterSettle(m_policy.settle_heavy_seconds);
+		return a;
+	}
+
 	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
 	{
-		if (m_hold_due)
-		{
-			const HoldDue h = *m_hold_due;
-			return HoldRelief(h.plan, h.before, "the look was cut short", false, true);
-		}
 		const size_t n = BaselineLength();
 		PushBounded(m_hist_fps, w.fps, n);
 		PushBounded(m_hist_speed, w.speed_pct, n);
@@ -831,23 +831,19 @@ namespace Placement
 				const std::string what = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%), so the "
 													 "scene changed under the trial; neither a loss nor a win",
 					br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0);
-				if (br.relief_ee)
-					return HoldRelief(br.plan, br.before_plan, what, false, true);
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
 				return a;
 			}
 			if (br.look == 1)
-				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.relief_ee};
+				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win};
 			else if (br.win != br.first_win)
 			{
 				// One look says the switch helps and the other that it does not: the scene, not the switch, may have made
 				// the difference. Not remembered either way; tried again after the backoff.
 				const std::string what = fmt::format("inconclusive: the two looks disagree ({} the first time, {} the second), so nothing is remembered",
 					br.first_win ? "a gain" : "no gain", br.win ? "a gain" : "no gain");
-				if (br.relief_ee)
-					return HoldRelief(br.plan, br.before_plan, what, false, true);
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
@@ -893,7 +889,6 @@ namespace Placement
 										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
 				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win};
 				m_trial->to_full_speed = look.to_full_speed;
-				m_trial->relief_ee = look.relief_ee;
 				return a;
 			}
 		}
@@ -937,17 +932,13 @@ namespace Placement
 			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
 			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall)
 			{
+				if (const std::optional<Plan> rule = IopRule(ctx, d, share))
+				{
+					return ApplyIopRule(*rule, fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame", speed,
+						opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0));
+				}
 				for (const SwitchChoice& sc : SwitchOrder(ctx, d, share))
 				{
-					const bool relief_ee = sc.relief && sc.for_ee && ee_full;
-					if (relief_ee && m_no_verdict >= m_policy.relief_without_trial_after)
-					{
-						return HoldRelief(sc.plan, m_current,
-							fmt::format("{:.0f}% speed with the EE thread {:.0f}% of the frame, and {} earlier session(s) of this game ended with no verdict on "
-										"the IOP thread, which relieves it: turned on without looks",
-								speed, ee_share * 100.0, m_no_verdict),
-							false, false);
-					}
 					ControllerAction skip;
 					if (BaselineTooNoisy(sc.plan, &skip))
 					{
@@ -966,7 +957,6 @@ namespace Placement
 						fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
 							opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
 							share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
-					m_trial->relief_ee = relief_ee;
 					return a;
 				}
 			}
@@ -1213,7 +1203,6 @@ namespace Placement
 		br.gain = gain;
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
-		br.relief_ee = t.relief_ee;
 
 		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0 && t.moved == 0)
 		{
@@ -1299,8 +1288,8 @@ namespace Placement
 				Median(m_trial->base_cpu), m_trial->fps.size(), Median(m_trial->fps), Median(m_trial->cpu));
 		}
 		return fmt::format("{{\"state\":\"{}\",\"clock_s\":{:.1f},\"plan\":\"{}\",\"trial\":{},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
-						   "\"slow_streak\":{},\"headroom_streak\":{},\"bracket\":{},\"relief_held\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
+						   "\"slow_streak\":{},\"headroom_streak\":{},\"bracket\":{},\"iop_rule\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
 			StateName(m_state), m_clock, PlanText(m_current), trial, Median(m_hist_fps), Median(m_hist_cpu), m_slow_streak,
-			m_headroom_streak, m_bracket ? "true" : "false", m_relief_held ? "true" : "false", HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
+			m_headroom_streak, m_bracket ? "true" : "false", m_iop_rule ? "true" : "false", HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
 	}
 } // namespace Placement
