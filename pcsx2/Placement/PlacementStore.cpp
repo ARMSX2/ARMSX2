@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <charconv>
 #include <functional>
+#include <map>
 #include <sstream>
 
 namespace Placement
@@ -252,6 +253,21 @@ namespace Placement
 			const auto word = [](bool on) { return on ? std::string(TRANSLATE_SV("AutoTune", "on")) : std::string(TRANSLATE_SV("AutoTune", "off")); };
 			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: IOP thread {1}, GS split {2}, VU1 thread {3}"),
 				key.substr(std::char_traits<char>::length(kKeptPrefix)), word(iop), word(split), word(vu1)));
+		}
+		// The losses too: a record that holds only those is still a record the reset removes, and the frontends offer the
+		// reset only where there is a line to show.
+		std::map<std::string, size_t> losses;
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (!StartsWith(key, kRejectedPrefix))
+				continue;
+			const std::string rest = key.substr(std::char_traits<char>::length(kRejectedPrefix));
+			losses[rest.substr(0, rest.rfind('.'))]++;
+		}
+		for (const auto& [layout, count] : losses)
+		{
+			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: {1} plan(s) tried without benefit"),
+				layout, count));
 		}
 		return lines;
 	}

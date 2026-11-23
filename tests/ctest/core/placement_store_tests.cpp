@@ -243,3 +243,25 @@ TEST(PlacementStore, ALossOfTheIopThreadOnTheSlowCoresDoesNotBlockItOnAFreeFastC
 	AddRejectedPlan(now, sig, classes, StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes));
 	EXPECT_EQ(ReadStoredRecord(now, sig, classes).rejected.size(), 1u);
 }
+
+TEST(PlacementStore, ARecordOfLossesOnlyIsDescribedSoTheResetIsOffered)
+{
+	// The three frontends offer "Reset auto-tune for this game" only where the record has a line to show. A game whose
+	// record holds only placement losses (God of War II on the RG 476H: "2 plan(s) known not to help", nothing kept)
+	// showed none, so the reset that removes them was not offered.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	AddRejectedPlan(game, sig, classes, StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes));
+	AddRejectedPlan(game, sig, classes, StandingMasks(StandingLayout(host, Fixed(false, true, true)), classes));
+	const std::vector<std::string> lines = AutoTune::Describe(game);
+	ASSERT_EQ(lines.size(), 1u);
+	EXPECT_NE(lines[0].find(sig), std::string::npos) << lines[0];
+	EXPECT_NE(lines[0].find("2 plan(s) tried without benefit"), std::string::npos) << lines[0];
+
+	// And the reset removes them with the rest of the section.
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).rejected.empty());
+	EXPECT_TRUE(AutoTune::Describe(game).empty());
+}
