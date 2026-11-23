@@ -1129,6 +1129,30 @@ TEST(PlacementController, AtFullSpeedASleepingWaitIsKeptForLessCpu)
 	EXPECT_LT(keep.after, keep.before);
 }
 
+TEST(PlacementController, NoFreeTrialBelowFullSpeed)
+{
+	// A free trial is judged on processor time per frame at a frame rate the limiter holds fixed. Below full speed the
+	// frame rate floats with the plan and there is no fixed rate to compare at, so none is tried: only after headroom
+	// windows at full speed with no late frame. (The free trials in the RG 476H log ran in a stretch at full speed.)
+	for (const double fps : {49.0, 54.5, 58.9})
+	{
+		Rig rig;
+		rig.limits = Fixed(false, false, true);
+		rig.demand = LightDemand();
+		rig.fps_of = [fps](const Plan&) { return fps; };
+		rig.Begin(StandingLayout(rig.host, rig.limits));
+		rig.FeedFor(300.0);
+		EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Free), 0u) << fps << " fps";
+	}
+	Rig full;
+	full.limits = Fixed(false, false, true);
+	full.demand = LightDemand();
+	full.fps_of = [](const Plan&) { return 59.94; };
+	full.Begin(StandingLayout(full.host, full.limits));
+	full.FeedFor(60.0);
+	EXPECT_GE(full.Count(Kind::StartTrial, TrialKind::Free), 1u) << "the same game at full speed tries one";
+}
+
 TEST(PlacementController, AFreeChangeThatSavesNothingIsUndone)
 {
 	Rig rig;
