@@ -14,6 +14,7 @@
 #include "GameDatabase.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -146,6 +147,20 @@ namespace
 					first = a;
 			}
 			return first;
+		}
+
+		// Feeds until a switch's verdict: kept, remembered as a loss (now or once a bracket holds), or no verdict (two
+		// looks that disagree, a void look). That action, or None.
+		ControllerAction FeedUntilVerdict(double max_seconds = 120.0)
+		{
+			for (double t = 0; t < max_seconds - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = Feed();
+				if (a.kind == Kind::Keep || a.kind == Kind::Remember || (a.kind == Kind::Undo && a.remembered) ||
+					a.reason.find("inconclusive") != std::string::npos || a.reason.find("is void") != std::string::npos)
+					return a;
+			}
+			return {};
 		}
 
 		ControllerAction FeedUntilAction(double max_seconds = 60.0)
@@ -303,9 +318,12 @@ TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
 	ASSERT_EQ(s.Next().kind, Kind::StartTrial);
 	const ControllerAction undo = s.Next();
 	ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
-	EXPECT_TRUE(undo.remembered);
+	EXPECT_FALSE(undo.remembered) << "a second look first";
 	EXPECT_GT(undo.bar, s.rig.ctl.GetPolicy().structural_bar);
 	EXPECT_LT(undo.bar, s.rig.ctl.GetPolicy().bar_cap_factor * s.rig.ctl.GetPolicy().structural_bar);
+	const ControllerAction verdict = s.rig.FeedUntilVerdict();
+	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+	EXPECT_TRUE(verdict.remembered);
 }
 
 TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
@@ -316,14 +334,11 @@ TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
 	rig.Begin(standing);
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
+	ASSERT_EQ(rig.FeedUntilVerdict().kind, Kind::Remember);
 
 	rig.FeedFor(120.0);
-	for (const ControllerAction& a : rig.log)
-	{
-		if (a.kind == Kind::StartTrial && &a != &rig.log.front())
-			EXPECT_NE(a.plan, start.plan) << "a plan remembered as a loss came round again";
-	}
+	EXPECT_EQ(std::count_if(rig.log.begin(), rig.log.end(), [&](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan == start.plan; }), 2)
+		<< "two looks, and a plan remembered as a loss does not come round again";
 
 	// And a later session that reads the loss from the record does not try it either.
 	Rig again;
@@ -418,12 +433,13 @@ TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsThreePercent
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.trial, TrialKind::Structural);
 
-	// 6 s of settle and 4 windows of measurement, then a loss at once: a look under the bar decides.
+	// 6 s of settle and 4 windows of measurement; a look under the bar gets a second, and two such looks are a loss.
 	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
 	const ControllerAction undo = rig.FeedUntilAction(2.0);
 	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.remembered);
+	EXPECT_FALSE(undo.remembered);
 	EXPECT_DOUBLE_EQ(undo.bar, rig.ctl.GetPolicy().structural_bar);
+	ASSERT_EQ(rig.FeedUntilVerdict().kind, Kind::Remember);
 
 	// The same switch is not tried again with other masks.
 	rig.FeedFor(120.0);
@@ -466,8 +482,14 @@ namespace
 				looks++;
 			}
 			out.push_back(a);
-			if (a.kind == Kind::Keep || (a.kind == Kind::Undo && a.remembered))
+			if (a.kind == Kind::Keep)
 				break;
+			if (looks == 2 && a.kind == Kind::Undo)
+			{
+				// The verdict of two looks waits for the baseline after the second.
+				out.push_back(rig.FeedUntilVerdict());
+				break;
+			}
 		}
 		return out;
 	}
@@ -489,34 +511,46 @@ TEST(PlacementController, AStructuralGainIsKeptWhenTwoLooksBothClearThreePercent
 	EXPECT_NEAR(a[3].after / a[3].before - 1.0, 0.037, 1e-9);
 }
 
-TEST(PlacementController, TheFirstLookAloneNoLongerKeepsAStructuralChange)
+TEST(PlacementController, TwoLooksThatDisagreeAreNotALoss)
 {
-	// +8% and then +1%: the second look does not clear the bar, so it is a loss.
-	std::vector<ControllerAction> a = TwoLooks(0.08, 0.01);
-	ASSERT_EQ(a.size(), 4u);
-	EXPECT_EQ(a[1].kind, Kind::Undo);
-	EXPECT_FALSE(a[1].remembered) << "a first look that clears the bar is looked at again";
-	ASSERT_EQ(a[3].kind, Kind::Undo) << a[3].reason;
-	EXPECT_TRUE(a[3].remembered);
+	// +8% and then +1%, or +1% and then +8%: one look says the switch helps, the other that it does not. The scene may
+	// have made the difference; inconclusive, undone and not remembered.
+	for (const auto& [first, second] : {std::pair{0.08, 0.01}, std::pair{0.01, 0.08}, std::pair{0.025, 0.10}})
+	{
+		std::vector<ControllerAction> a = TwoLooks(first, second);
+		ASSERT_EQ(a.size(), 5u) << first << " " << second;
+		EXPECT_EQ(a[1].kind, Kind::Undo);
+		EXPECT_FALSE(a[1].remembered) << "every first look is looked at again";
+		EXPECT_EQ(a[2].kind, Kind::StartTrial);
+		EXPECT_EQ(a[2].plan, a[0].plan);
+		ASSERT_EQ(a[3].kind, Kind::Undo) << a[3].reason;
+		EXPECT_FALSE(a[3].remembered) << a[3].reason;
+		EXPECT_EQ(a[4].kind, Kind::None);
+		EXPECT_NE(a[4].reason.find("inconclusive"), std::string::npos) << a[4].reason;
+	}
 
 	// Clear twice, kept.
-	a = TwoLooks(0.08, 0.08);
+	std::vector<ControllerAction> a = TwoLooks(0.08, 0.08);
 	ASSERT_EQ(a.size(), 4u);
 	EXPECT_EQ(a[3].kind, Kind::Keep);
 }
 
-TEST(PlacementController, AFirstLookUnderTheBarIsALossAtOnce)
+TEST(PlacementController, ALossNeedsTwoLooksThatAgree)
 {
-	// Both looks have to clear the bar, so one that does not is decided.
-	std::vector<ControllerAction> a = TwoLooks(0.025, 0.10);
-	ASSERT_EQ(a.size(), 2u);
+	// -9% twice, each against a baseline that held around it: remembered, once the baseline after the second look is in.
+	std::vector<ControllerAction> a = TwoLooks(-0.09, -0.09);
+	ASSERT_EQ(a.size(), 5u);
 	EXPECT_EQ(a[1].kind, Kind::Undo);
-	EXPECT_TRUE(a[1].remembered);
-	a = TwoLooks(-0.09, -0.09);
-	ASSERT_EQ(a.size(), 2u);
-	EXPECT_EQ(a[1].kind, Kind::Undo);
-	EXPECT_TRUE(a[1].remembered);
+	EXPECT_FALSE(a[1].remembered) << "a first look under the bar is looked at again";
+	EXPECT_EQ(a[2].kind, Kind::StartTrial);
+	EXPECT_EQ(a[3].kind, Kind::Undo);
+	EXPECT_FALSE(a[3].remembered) << "not before the baseline after it";
+	ASSERT_EQ(a[4].kind, Kind::Remember) << a[4].reason;
+	EXPECT_TRUE(a[4].remembered);
+	EXPECT_EQ(a[4].tried, a[0].plan);
+	EXPECT_NE(a[4].reason.find("no gain on two looks"), std::string::npos) << a[4].reason;
 }
+
 
 TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)
 {
@@ -763,6 +797,18 @@ namespace
 			*out_rejected = rig.ctl.Rejected();
 		return trials;
 	}
+
+	// The plans in the order they were first tried (each switch has two looks).
+	std::vector<Plan> Distinct(const std::vector<Plan>& trials)
+	{
+		std::vector<Plan> out;
+		for (const Plan& p : trials)
+		{
+			if (std::find(out.begin(), out.end(), p) == out.end())
+				out.push_back(p);
+		}
+		return out;
+	}
 } // namespace
 
 TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65TriesTheSplitThenTheIopThread)
@@ -770,7 +816,7 @@ TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65TriesTheSplitThenTheIopThread)
 	// GS 842 ms/s of work and 21 waiting for a processor, EE 660 and 14, at 68% speed. Neither thread is at the 0.85 line,
 	// and the IOP thread is worth +5 to +8% here (+5.5% by hand; the split alone -0.7%). Below full speed the line only
 	// orders the switches: the GS is the larger share, so the split first, then the IOP thread.
-	const std::vector<Plan> trials = StructuralTrials(kMq65, {40.76, 660, 14, 842, 21, 347}, 120.0);
+	const std::vector<Plan> trials = Distinct(StructuralTrials(kMq65, {40.76, 660, 14, 842, 21, 347}, 120.0));
 	ASSERT_GE(trials.size(), 2u);
 	EXPECT_TRUE(trials[0].gs_split && !trials[0].iop_thread);
 	EXPECT_TRUE(trials[1].iop_thread && !trials[1].gs_split);
@@ -848,10 +894,12 @@ TEST(PlacementBottleneck, AThreadWaitingForAProcessorIsNotSaturatedByTheWait)
 TEST(PlacementBottleneck, ASlowGameLimitedElsewhereTriesEachSwitchOnceAndNeverAgain)
 {
 	// 60% speed with the EE and the GS each under half the frame: something else (the GPU, the pacing) is the limit. Each
-	// switch is tried once and lost; then nothing more this session, nor on a later boot from the same record.
+	// switch gets its two looks and is lost; then nothing more this session, nor on a later boot from the same record.
 	const Measured slow{35.96, 450, 5, 480, 5, 300};
 	std::vector<Plan> record;
-	const std::vector<Plan> trials = StructuralTrials(kMq65, slow, 600.0, {}, &record);
+	const std::vector<Plan> all = StructuralTrials(kMq65, slow, 600.0, {}, &record);
+	EXPECT_EQ(all.size(), 6u);
+	const std::vector<Plan> trials = Distinct(all);
 	ASSERT_EQ(trials.size(), 3u);
 	EXPECT_TRUE(trials[0].gs_split) << "the GS is the larger share";
 	EXPECT_TRUE(trials[1].iop_thread);
@@ -920,8 +968,11 @@ TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort
 	EXPECT_TRUE(start.plan.iop_thread);
 	const ControllerAction undo = g.rig.FeedUntilAction();
 	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.remembered) << undo.reason;
+	EXPECT_FALSE(undo.remembered) << undo.reason;
 	EXPECT_NE(undo.reason.find("not full speed"), std::string::npos) << undo.reason;
+	const ControllerAction verdict = g.rig.FeedUntilVerdict();
+	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+	EXPECT_TRUE(verdict.remembered);
 }
 
 TEST(PlacementBottleneck, ASwitchThatLoadsTheSaturatedThreadIsNotTried)
@@ -1572,25 +1623,22 @@ TEST(PlacementController, ALossMeasuredUnderAGovernorsRateIsNotRemembered)
 	rig.Begin(StandingLayout(rig.host, rig.limits));
 	const ControllerAction start = rig.FeedUntilAction();
 	ASSERT_EQ(start.kind, Kind::StartTrial);
-	const ControllerAction undo = rig.FeedUntilAction();
-	ASSERT_EQ(undo.kind, Kind::Undo);
+	const ControllerAction undo = rig.FeedUntilVerdict();
+	ASSERT_EQ(undo.kind, Kind::Remember);
 	EXPECT_FALSE(undo.remembered) << undo.reason;
 	EXPECT_NE(undo.reason.find("under the player's"), std::string::npos) << undo.reason;
 	EXPECT_TRUE(rig.ctl.Rejected().empty());
 	rig.FeedFor(300.0);
-	for (const ControllerAction& a : rig.log)
-	{
-		if (&a != &rig.log.front() && a.kind == Kind::StartTrial)
-			EXPECT_NE(a.plan, start.plan) << "not again this session";
-	}
+	EXPECT_EQ(std::count_if(rig.log.begin(), rig.log.end(), [&](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan == start.plan; }), 2)
+		<< "its two looks, and not again this session";
 
 	// At the player's rate throughout the same loss is remembered.
 	Rig base;
 	base.limits = {};
 	base.Begin(StandingLayout(base.host, base.limits));
 	ASSERT_EQ(base.FeedUntilAction().kind, Kind::StartTrial);
-	const ControllerAction lost = base.FeedUntilAction();
-	ASSERT_EQ(lost.kind, Kind::Undo);
+	const ControllerAction lost = base.FeedUntilVerdict();
+	ASSERT_EQ(lost.kind, Kind::Remember);
 	EXPECT_TRUE(lost.remembered) << lost.reason;
 }
 
@@ -1895,4 +1943,158 @@ TEST(PlacementGameDb, AtFullSpeedNothingIsTurnedOn)
 	EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Structural), 0u);
 	EXPECT_FALSE(rig.in_effect.iop_thread);
 	EXPECT_FALSE(rig.in_effect.gs_split);
+}
+
+namespace
+{
+	// God of War II on the RG 476H in a fight (the owner's log, IOP thread on Auto): the EE thread 98 to 99% of the
+	// frame. The IOP thread's first look measured +7.5%; its second 54.26 -> 49.79 fps, and the baseline after the undo
+	// was 47.54: the scene got heavier during the second look. `heavier` is the frame rate of each plan from then on.
+	struct OwnersFight
+	{
+		Rig rig;
+
+		OwnersFight()
+		{
+			rig.host = View({336, 336, 336, 336, 869, 869, 869, 1024});
+			rig.limits = {};
+			rig.demand = Shape(52.7, 980, 770, 0, 650, 0);
+			rig.fps_of = [this](const Plan& p) {
+				switch (rig.Count(Kind::StartTrial))
+				{
+					case 0:
+						return 54.0;
+					case 1:
+						return p.iop_thread ? 58.05 : 54.26; // +7.5%; the baseline after it held
+					case 2:
+						return p.iop_thread ? 49.79 : 47.54; // -8.2% against 54.26, and the scene heavier after it
+					default:
+						return p.iop_thread ? 51.5 : 47.54; // in the heavier scene the IOP thread is worth +8.3%
+				}
+			};
+			rig.Begin(StandingLayout(rig.host, rig.limits));
+		}
+	};
+} // namespace
+
+TEST(PlacementController, ALookWhoseBaselineMovedAroundItIsVoid)
+{
+	OwnersFight f;
+	const ControllerAction first = f.rig.FeedUntilAction();
+	ASSERT_EQ(first.kind, Kind::StartTrial);
+	ASSERT_TRUE(first.plan.iop_thread) << first.reason;
+	const ControllerAction look1 = f.rig.FeedUntilAction();
+	ASSERT_EQ(look1.kind, Kind::Undo);
+	ASSERT_EQ(f.rig.FeedUntilAction().kind, Kind::StartTrial) << "the bracket of the first look held: a second look";
+	const ControllerAction look2 = f.rig.FeedUntilAction();
+	ASSERT_EQ(look2.kind, Kind::Undo) << look2.reason;
+	EXPECT_FALSE(look2.remembered) << look2.reason;
+
+	// 54.26 / 49.79 / 47.54: the baseline moved 12.4% around the second look, over its bar. Void: no loss, no win.
+	const ControllerAction verdict = f.rig.FeedUntilVerdict();
+	EXPECT_EQ(verdict.kind, Kind::None);
+	EXPECT_NE(verdict.reason.find("is void"), std::string::npos) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("54.26 -> 47.54"), std::string::npos) << verdict.reason;
+	EXPECT_TRUE(f.rig.ctl.Rejected().empty());
+
+	// The IOP thread is tried again after the backoff, before any other switch, and in the heavier scene it wins.
+	const ControllerAction again = f.rig.FeedUntilAction(60.0);
+	ASSERT_EQ(again.kind, Kind::StartTrial) << again.reason;
+	EXPECT_TRUE(again.plan.iop_thread);
+	EXPECT_FALSE(again.plan.gs_split);
+	const ControllerAction keep = f.rig.FeedUntilVerdict();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_TRUE(keep.plan.iop_thread);
+}
+
+TEST(PlacementController, AVoidLookOrTwoLooksThatDisagreeAreBoundedPerSession)
+{
+	// The scene gets 12% heavier during every second look: +7.5%, then -8.2%, then a baseline that moved. Each pair is
+	// void, at most max_cancels of them, then the switch is given up for the session and nothing is remembered.
+	OwnersFight f;
+	f.rig.fps_of = [&](const Plan& p) {
+		const size_t s = f.rig.Count(Kind::StartTrial);
+		const double base = 54.0 * std::pow(0.88, static_cast<double>(s / 2));
+		if (!p.iop_thread)
+			return base;
+		return (s % 2) ? base * 1.075 : 54.0 * std::pow(0.88, static_cast<double>((s - 1) / 2)) * 0.918;
+	};
+	f.rig.FeedFor(600.0);
+	const size_t iop_starts = std::count_if(f.rig.log.begin(), f.rig.log.end(),
+		[](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.iop_thread && !a.plan.gs_split; });
+	EXPECT_EQ(iop_starts, 2u * f.rig.ctl.GetPolicy().max_cancels) << "two looks a try, max_cancels tries";
+	EXPECT_TRUE(f.rig.ctl.Rejected().empty());
+}
+
+namespace
+{
+	// God of War II on the MQ65, first boot r1a of the device check: 44 fps without the IOP thread, 50 to 54 with it. Inside
+	// the second look a stall of unknown cause: four half-second windows at 36, 14, 34 and 40 fps whose longest frames were
+	// 108, 92, 49 and 42 ms. `first` is the gain the first look measures.
+	struct StallInSecondLook
+	{
+		Rig rig;
+		int measured = 0; // windows of the second look past its settle
+		explicit StallInSecondLook(double first)
+		{
+			rig.host = View(kMq65);
+			rig.limits = {};
+			rig.demand = Shape(44.0, 948, 711, 0, 707, 0);
+			static const double fps[] = {36, 14, 34, 40};
+			static const double longest[] = {108, 92, 49, 42};
+			const auto in_second_measure = [this] {
+				const std::optional<Plan> t = rig.ctl.TrialPlan();
+				return t && rig.Count(Kind::StartTrial) == 2 && rig.ctl.DescribeJson().find("\"settle_left\":0.00") != std::string::npos;
+			};
+			rig.fps_of = [this, first, in_second_measure](const Plan& p) {
+				if (!p.iop_thread)
+					return 44.0;
+				if (rig.Count(Kind::StartTrial) == 1)
+					return 44.0 * (1.0 + first);
+				if (in_second_measure() && measured < 4)
+					return fps[measured++];
+				return 51.0;
+			};
+			rig.longest_of = [this, in_second_measure](const Plan& p) {
+				if (p.iop_thread && in_second_measure() && measured >= 1 && measured <= 4)
+					return longest[measured - 1];
+				return 1000.0 / rig.fps_of(p) * 0 + 22.0;
+			};
+			rig.Begin(StandingLayout(rig.host, rig.limits));
+		}
+	};
+} // namespace
+
+TEST(PlacementController, AStallInsideASecondLookDoesNotDecideIt)
+{
+	// The device check stored the IOP thread as a loss on this (+14.9%, then -27.2%), and every later boot ran 12.6% under
+	// master. With a first look of +7%, the stall's windows (frames over four times the baseline's) and the window after
+	// each are passed over, the look reads the IOP thread's own frame rate, and it is kept.
+	StallInSecondLook g(0.07);
+	const ControllerAction start = g.rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_TRUE(start.plan.iop_thread);
+	const ControllerAction verdict = g.rig.FeedUntilVerdict();
+	ASSERT_EQ(verdict.kind, Kind::Keep) << verdict.reason;
+	EXPECT_TRUE(verdict.plan.iop_thread);
+	EXPECT_EQ(g.measured, 4) << "the stall happened inside the second look";
+	EXPECT_TRUE(g.rig.ctl.Rejected().size() == 1 && !g.rig.ctl.Rejected()[0].iop_thread) << "only the plan it beat";
+}
+
+TEST(PlacementController, ADecisiveFirstLookKeepsOnOneSwitch)
+{
+	// The device check's first look, +14.9% against a 3% bar: kept at once, one switch and no off-on round trip, so the
+	// stall that came later had no second look to land in.
+	StallInSecondLook g(0.149);
+	ASSERT_EQ(g.rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction keep = g.rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_NE(keep.reason.find("on one look"), std::string::npos) << keep.reason;
+	EXPECT_EQ(g.rig.Count(Kind::StartTrial), 1u);
+	EXPECT_EQ(g.rig.Count(Kind::Undo), 0u);
+
+	// Just under three bars is not decisive: two looks.
+	std::vector<ControllerAction> a = TwoLooks(0.085, 0.085);
+	ASSERT_EQ(a.size(), 4u);
+	EXPECT_EQ(a[3].kind, Kind::Keep);
 }

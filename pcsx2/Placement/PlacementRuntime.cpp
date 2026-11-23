@@ -230,6 +230,13 @@ namespace Placement
 						SaveToRecord(rt, [&](SettingsInterface& si) { WriteKeptPlan(si, rt.signature, rt.classes, a.plan); });
 					}
 					break;
+				case Kind::Remember:
+					if (a.remembered)
+					{
+						record.rejected.push_back(a.tried);
+						SaveToRecord(rt, [&](SettingsInterface& si) { AddRejectedPlan(si, rt.signature, rt.classes, a.tried); });
+					}
+					break;
 				case Kind::None:
 					break;
 			}

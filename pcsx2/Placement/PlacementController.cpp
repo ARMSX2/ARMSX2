@@ -234,6 +234,7 @@ namespace Placement
 		m_spin_windows = m_spin_late = m_sleep_windows = m_sleep_late = 0;
 		m_trial.reset();
 		m_second_look.reset();
+		m_bracket.reset();
 		m_clock = 0;
 		m_paced.reset();
 		m_stall_last = false;
@@ -314,6 +315,7 @@ namespace Placement
 		std::optional<ControllerAction> out;
 		if (m_trial)
 			out = UndoTrial(Forget::Cancelled, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
+		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 			m_opportunity = true;
@@ -365,23 +367,7 @@ namespace Placement
 		else if (forget == Forget::Session)
 			m_session_rejected.push_back(m_trial->plan);
 		else if (forget == Forget::Cancelled)
-		{
-			// A cancelled trial measured nothing and may be tried again, but not at once: what cancelled it may well
-			// cancel it again, and each try of a switch costs two hitches. The same plan cancelled max_cancels times is
-			// not tried again this session.
-			const auto same = [&](const std::pair<Plan, uint32_t>& c) { return SamePlan(c.first, m_trial->plan); };
-			auto it = std::find_if(m_cancels.begin(), m_cancels.end(), same);
-			if (it == m_cancels.end())
-				it = m_cancels.insert(m_cancels.end(), {m_trial->plan, 0});
-			const bool last = ++it->second >= m_policy.max_cancels;
-			if (last)
-				m_session_rejected.push_back(m_trial->plan);
-			const double wait = m_policy.cancel_backoff_seconds * std::pow(2.0, static_cast<double>(std::min<uint32_t>(m_cancel_count, 8)));
-			m_cancel_count++;
-			m_backoff_until = m_clock + wait;
-			reason += last ? fmt::format("; cancelled {} times, not tried again this session", it->second) :
-			                 fmt::format("; no trial for {:.0f} s", wait);
-		}
+			reason += NoteCancel(m_trial->plan);
 		a.reason = fmt::format("{}; tried: {}", reason, ChangeText(m_trial->before, m_trial->plan));
 		m_last_reason = a.reason;
 
@@ -392,16 +378,45 @@ namespace Placement
 		return a;
 	}
 
+	std::string PlacementController::NoteCancel(const Plan& plan)
+	{
+		// Nothing was measured to a verdict, so the plan may be tried again, but not at once: what cut it short may well
+		// do so again, and each look at a switch costs two hitches. A plan with max_cancels of these is not tried again
+		// this session.
+		const auto same = [&](const std::pair<Plan, uint32_t>& c) { return SamePlan(c.first, plan); };
+		auto it = std::find_if(m_cancels.begin(), m_cancels.end(), same);
+		if (it == m_cancels.end())
+			it = m_cancels.insert(m_cancels.end(), {plan, 0});
+		const bool last = ++it->second >= m_policy.max_cancels;
+		if (last)
+			m_session_rejected.push_back(plan);
+		const double wait = m_policy.cancel_backoff_seconds * std::pow(2.0, static_cast<double>(std::min<uint32_t>(m_cancel_count, 8)));
+		m_cancel_count++;
+		m_backoff_until = m_clock + wait;
+		return last ? fmt::format("; {} times without a verdict, not tried again this session", it->second) :
+		              fmt::format("; no trial for {:.0f} s", wait);
+	}
+
+	void PlacementController::DropBracket()
+	{
+		if (!m_bracket)
+			return;
+		const Plan plan = m_bracket->plan;
+		m_bracket.reset();
+		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(plan);
+	}
+
 	bool PlacementController::HasTurn() const
 	{
 		if (m_trial)
 			return true;
-		return m_turn_left > 0 && (m_second_look.has_value() || (m_slow_now && m_untried && m_clock >= m_backoff_until));
+		return m_turn_left > 0 && (m_second_look.has_value() || m_bracket.has_value() ||
+		                              (m_slow_now && m_untried && m_clock >= m_backoff_until));
 	}
 
 	bool PlacementController::DoneTrying() const
 	{
-		if (m_trial || m_second_look || m_state == State::Settling)
+		if (m_trial || m_second_look || m_bracket || m_state == State::Settling)
 			return false;
 		return !m_untried || m_turn_left <= 0;
 	}
@@ -483,7 +498,10 @@ namespace Placement
 		w.late = w.late && w.paced;
 		const bool pacing_changed = m_paced.has_value() && *m_paced != w.paced;
 		m_paced = w.paced;
-		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3 || w.ee_rate_changed;
+		// A frame far longer than the baseline's inside a structural look is a stall the plan did not make.
+		const double base_fps = (m_trial && m_trial->kind == TrialKind::Structural) ? Median(m_trial->base_fps) : 0.0;
+		const bool long_frame = base_fps > 0 && w.longest_frame_ms > m_policy.hitch_frame_factor * 1000.0 / base_fps;
+		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3 || w.ee_rate_changed || long_frame;
 		const bool hitch = stalled || m_stall_last;
 		m_stall_last = stalled;
 
@@ -504,7 +522,8 @@ namespace Placement
 			{
 				Demand d = *w.demand;
 				d.regime = Regime::BelowFullSpeed;
-				m_untried = !SwitchOrder(ctx, d, share).empty();
+				const std::vector<SwitchChoice> order = SwitchOrder(ctx, d, share);
+				m_untried = !order.empty();
 			}
 		}
 		m_slow_now = w.speed_pct < m_policy.below_speed_pct || (w.speed_pct < m_policy.full_speed_pct && m_saturated_now);
@@ -517,6 +536,7 @@ namespace Placement
 				return UndoTrial(Forget::Cancelled, "trial cancelled: another tuner is measuring");
 			if (m_state != State::Held)
 			{
+				DropBracket();
 				// A settle in progress runs on while held: the hitch it waits out is passing all the same.
 				if (m_state != State::Settling)
 					m_settle_left = 0;
@@ -537,6 +557,7 @@ namespace Placement
 		if (pacing_changed)
 		{
 			// Frame rate and processor time per frame mean other things on either side of the change.
+			DropBracket();
 			m_second_look.reset();
 			if (m_trial)
 				return UndoTrial(Forget::Cancelled, "trial cancelled: the frame limiter's target changed");
@@ -611,7 +632,8 @@ namespace Placement
 			return (ee_full && onto_ee) || (gs_full && onto_gs);
 		};
 		const auto refused = [&](const Plan& p) {
-			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected);
+			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected) ||
+			       (m_bracket && SamePlan(m_bracket->plan, p));
 		};
 		// Why the switch for the fuller thread is not first, when it is not: said on the trial's line.
 		std::string fuller_note;
@@ -676,6 +698,53 @@ namespace Placement
 
 		if (m_hist_fps.size() < n)
 			return {};
+		if (m_bracket)
+		{
+			// The baseline after a look: the look counts only if the game ran as it did in the baseline before it.
+			const Bracket br = *m_bracket;
+			m_bracket.reset();
+			const double after = Median(m_hist_fps);
+			const double moved = br.before > 0 ? after / br.before - 1.0 : 0.0;
+			if (std::fabs(moved) > br.bar)
+			{
+				ControllerAction a;
+				a.reason = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%), so the scene changed "
+									   "under the trial; neither a loss nor a win{}; tried: {}",
+					br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
+				m_last_reason = a.reason;
+				return a;
+			}
+			if (br.look == 1)
+				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win};
+			else if (br.win != br.first_win)
+			{
+				// One look says the switch helps and the other that it does not: the scene, not the switch, may have made
+				// the difference. Not remembered either way; tried again after the backoff.
+				ControllerAction a;
+				a.reason = fmt::format("inconclusive: the two looks disagree ({} the first time, {} the second), so nothing is remembered{}; tried: {}",
+					br.first_win ? "a gain" : "no gain", br.win ? "a gain" : "no gain", NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
+				m_last_reason = a.reason;
+				return a;
+			}
+			else
+			{
+				ControllerAction a;
+				a.kind = ControllerAction::Kind::Remember;
+				a.trial = br.kind;
+				a.plan = m_current;
+				a.tried = br.plan;
+				a.remembered = br.forget_for_good;
+				(br.forget_for_good ? m_rejected : m_session_rejected).push_back(br.plan);
+				a.before = br.before;
+				a.after = after;
+				a.bar = br.bar;
+				a.reason = fmt::format("{}: no gain on two looks, and the baseline held around the second ({:.2f} -> {:.2f} fps){}; tried: {}",
+					br.forget_for_good ? "remembered as not helping" : "given up for this session", br.before, after, br.note,
+					ChangeText(br.before_plan, br.plan));
+				m_last_reason = a.reason;
+				return a;
+			}
+		}
 		if (m_clock < m_backoff_until)
 			return {}; // a trial was cancelled lately
 		if (m_second_look)
@@ -692,9 +761,10 @@ namespace Placement
 					return skip;
 				}
 				ControllerAction a = StartTrial(look.kind, look.plan,
-					look.to_full_speed ? std::string("a second look: it reached full speed the first time") :
+					look.to_full_speed ? std::string(look.win ? "a second look: it reached full speed the first time" :
+																"a second look: it did not reach full speed the first time") :
 										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
-				m_trial->first_look = std::make_pair(look.gain, look.bar);
+				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win};
 				m_trial->to_full_speed = look.to_full_speed;
 				return a;
 			}
@@ -954,70 +1024,74 @@ namespace Placement
 
 		const Summary b = Summarize(t.base_fps);
 		const Summary m = Summarize(t.fps);
-		if (t.to_full_speed)
-		{
-			// Above below_speed_pct there may not be the bar to gain: the trial has to bring the game to full speed, which
-			// the baseline did not reach over as many windows, and do it on two looks.
-			const double sb = Median(t.base_speed);
-			const double sm = Median(t.speed);
-			const bool reached = sm >= m_policy.full_speed_pct && sb < m_policy.full_speed_pct;
-			const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
-			if (reached && !t.first_look)
-			{
-				m_second_look = SecondLook{t.kind, t.plan, gain, 0.0, true};
-				ControllerAction a = UndoTrial(Forget::Nothing,
-					fmt::format("the {} change brought {:.1f}% to {:.1f}% speed: full speed; a second look after a new baseline",
-						TrialKindName(t.kind), sb, sm));
-				a.before = b.median;
-				a.after = m.median;
-				return a;
-			}
-			if (reached)
-			{
-				keep.before = b.median;
-				keep.after = m.median;
-				keep.reason = fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm);
-				return KeepStructural(std::move(keep));
-			}
-			ControllerAction a = UndoTrial(LossOrSession(), fmt::format("undid the {} change: {:.1f}% to {:.1f}% speed{}, not full speed{}",
-															  TrialKindName(t.kind), sb, sm, t.first_look ? " on the second look" : "", OffBaseNote()));
-			a.before = b.median;
-			a.after = m.median;
-			return a;
-		}
-		// Kept only when two looks, each against its own baseline, both clear the larger of structural_bar and twice that
-		// baseline's spread: one look that clears it is looked at again, one that does not is a loss.
+		// A look wins when it clears the larger of structural_bar and twice its baseline's spread; from a baseline above
+		// below_speed_pct, where there may not be the bar to gain, when it brings the game to full speed and the baseline
+		// did not reach it over as many windows.
 		const double bar = std::max(m_policy.structural_bar, m_policy.spread_factor * b.spread);
 		const double gain = b.median > 0 ? m.median / b.median - 1.0 : 0.0;
-		if (gain > bar && !t.first_look)
-		{
-			m_second_look = SecondLook{t.kind, t.plan, gain, bar};
-			ControllerAction a = UndoTrial(Forget::Nothing,
-				fmt::format("the {} change measured {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%): a second look after a new baseline",
-					TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0));
+		const double sb = Median(t.base_speed);
+		const double sm = Median(t.speed);
+		const bool win = t.to_full_speed ? (sm >= m_policy.full_speed_pct && sb < m_policy.full_speed_pct) : gain > bar;
+		const std::string figures = t.to_full_speed ? fmt::format("{:.1f}% to {:.1f}% speed{}", sb, sm, win ? ", full speed" : ", not full speed") :
+		                                              fmt::format("{:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)", b.median, m.median, gain * 100.0, bar * 100.0);
+		const auto undo = [&](Forget forget, std::string reason) {
+			ControllerAction a = UndoTrial(forget, std::move(reason));
 			a.before = b.median;
 			a.after = m.median;
 			a.bar = bar;
 			return a;
-		}
-		const std::string first = t.first_look ?
-		                              fmt::format(", {:+.1f}% against {:.1f}% the first time", t.first_look->first * 100.0, t.first_look->second * 100.0) :
-		                              std::string();
-		if (gain > bar)
+		};
+		// The baseline after the undo closes the look's bracket: within the bar of the one before, or the look is void.
+		Bracket br;
+		br.kind = t.kind;
+		br.plan = t.plan;
+		br.before_plan = t.before;
+		br.before = b.median;
+		br.bar = bar;
+		br.win = win;
+		br.gain = gain;
+		br.look_bar = bar;
+		br.to_full_speed = t.to_full_speed;
+
+		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0)
 		{
 			keep.before = b.median;
 			keep.after = m.median;
 			keep.bar = bar;
-			keep.reason = fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{})", TrialKindName(t.kind),
-				b.median, m.median, gain * 100.0, bar * 100.0, first);
+			keep.reason = fmt::format("kept the {} change on one look: {}, over {:.0f} times the bar with no window passed over",
+				TrialKindName(t.kind), figures, m_policy.decisive_factor);
 			return KeepStructural(std::move(keep));
 		}
-		ControllerAction a = UndoTrial(LossOrSession(), fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{}{}){}",
-														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0,
-														  t.first_look ? " on the second look" : "", first, OffBaseNote()));
-		a.before = b.median;
-		a.after = m.median;
-		a.bar = bar;
+		if (!t.first_look)
+		{
+			br.look = 1;
+			ControllerAction a = undo(Forget::Nothing, fmt::format("the {} change measured {}: {} on the first look; a second look after a new baseline, "
+															 "which also checks that the scene held",
+														   TrialKindName(t.kind), figures, win ? "a gain" : "no gain"));
+			m_bracket = br;
+			return a;
+		}
+		const Trial::Look first = *t.first_look;
+		const std::string first_text = first.win ? std::string(" and a gain the first time") : std::string(" and no gain the first time");
+		if (win && first.win)
+		{
+			keep.before = b.median;
+			keep.after = m.median;
+			keep.bar = t.to_full_speed ? 0.0 : bar;
+			keep.reason = t.to_full_speed ?
+			                  fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm) :
+			                  fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%, {:+.1f}% against {:.1f}% the first time)",
+								  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0, first.gain * 100.0, first.bar * 100.0);
+			return KeepStructural(std::move(keep));
+		}
+		// A loss, or two looks that disagree: either way the verdict waits for the baseline after this look.
+		br.look = 2;
+		br.first_win = first.win;
+		br.forget_for_good = LossOrSession() == Forget::Loss;
+		br.note = OffBaseNote();
+		ControllerAction a = undo(Forget::Nothing, fmt::format("undid the {} change: {} on the second look{}; the verdict waits for the baseline after it",
+													   TrialKindName(t.kind), figures, first_text));
+		m_bracket = br;
 		return a;
 	}
 
@@ -1063,8 +1137,8 @@ namespace Placement
 				Median(m_trial->base_cpu), m_trial->fps.size(), Median(m_trial->fps), Median(m_trial->cpu));
 		}
 		return fmt::format("{{\"state\":\"{}\",\"clock_s\":{:.1f},\"plan\":\"{}\",\"trial\":{},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
-						   "\"slow_streak\":{},\"headroom_streak\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
+						   "\"slow_streak\":{},\"headroom_streak\":{},\"bracket\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
 			StateName(m_state), m_clock, PlanText(m_current), trial, Median(m_hist_fps), Median(m_hist_cpu), m_slow_streak,
-			m_headroom_streak, HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
+			m_headroom_streak, m_bracket ? "true" : "false", HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
 	}
 } // namespace Placement

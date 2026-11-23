@@ -18,9 +18,10 @@
 // starts no lever trial, for at most TurnSeconds of play. The EE governor is the last resort: it waits until the
 // controller is done trying (DoneTrying) and auto-tune has nothing left.
 //
-// A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls) is
-// not remembered as a loss; no trial starts for a backoff that doubles with each cancel, and a plan cancelled
-// max_cancels times is not tried again that session.
+// A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls), a
+// void look and two looks that disagree are not remembered as a loss; no trial starts for
+// a backoff that doubles with each of them, and a plan that reaches max_cancels of them is not tried again that
+// session.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -34,10 +35,16 @@
 //               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
 //               then the one for the other, then the ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
-//               EE is saturated, the split off while the GS is) is not tried. Kept when, on two looks, the median
-//               frame rate beats the baseline by more than the larger of structural_bar and twice that baseline's own
-//               window-to-window spread: a first look that clears it gets a second (the plan before, a new baseline, the
-//               same trial), and one that does not is a loss.
+//               EE is saturated, the split off while the GS is) is not tried. Every switch gets two looks (the plan
+//               before, a new baseline, the same trial). A look wins when the median frame rate beats its baseline by
+//               more than the larger of structural_bar and twice that baseline's own window-to-window spread. Two wins
+//               keep the switch, two losses remember it as not helping, and a win and a loss in either order are
+//               inconclusive: undone, not remembered, and tried again after the cancel backoff below.
+//               A first look over decisive_factor times its bar with nothing passed over keeps at once.
+//               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
+//               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
+//               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
+//               counts as a cancel. A loss is remembered only once the baseline after the second look agrees.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
 //               real time: one wait group at a time, for less processor time, when the model has preferred the same
 //               candidate for free_streak windows in a row. A candidate only where the
@@ -110,6 +117,11 @@ namespace Placement
 		double full_speed_pct = 99.0;
 		uint32_t headroom_windows = 10;
 
+		/// A first look over decisive_factor times its bar, with no window passed over for a hitch,
+		/// keeps the switch at once: one switch instead of three. On the fleet's paired looks a first look that far over
+		/// the bar always had a second over the bar too (God of War II MQ65 +15 to +22% then +11 to +15%, Spider-Man 3
+		/// SD865 +14.3% then +10.9%).
+		double decisive_factor = 3.0;
 		/// The bar on the measured frame rate of a structural trial, on each of two looks. On master's profiled build the
 		/// IOP thread was worth +3.7% to God of War II on the RG 55G1, ahead in 5 of 5 pairs; a 5% bar threw it away.
 		double spread_factor = 2.0;
@@ -123,6 +135,11 @@ namespace Placement
 		/// or a measurement and a late frame in it is not a sleeping wait's. Under 2% of a window cannot move its frame
 		/// rate by the smallest bar.
 		double compile_stall_share = 0.02;
+		/// A window of a structural trial's measurement whose longest frame is over this many times the baseline's frame
+		/// is a hitch the same way, and so is the window after it: one stall of unknown cause inside a 2 s look turned
+		/// +15% into -27% on the MQ65 (God of War II, the IOP thread). Not applied to free trials, whose longest frame
+		/// is part of the verdict.
+		double hitch_frame_factor = 4.0;
 
 		/// A free candidate must be the model's choice for this many windows in a row.
 		uint32_t free_streak = 4;
@@ -264,6 +281,7 @@ namespace Placement
 			Keep, // the trial plan stays; store `plan` as the game's plan for this layout
 			Undo, // apply `plan` (the plan before the trial); `remembered` says whether the tried plan is now a loss
 			Prime, // apply `plan`: the plan in effect with the prime processor given to another thread; not a trial, not stored
+			Remember, // nothing to apply: `tried`, undone earlier, is now a loss (persisted when `remembered`)
 		};
 
 		Kind kind = Kind::None;
@@ -321,13 +339,13 @@ namespace Placement
 		bool TrialActive() const { return m_state == State::Trial; }
 		/// A trial is in flight: what AutoTune holds for.
 		bool Busy() const { return m_state == State::Trial; }
-		/// The placement controller goes first: a trial is in flight, a second look is due, or the game is below full
-		/// speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet tried
-		/// or remembered for this game and layout and no cancel backoff running. Adding a thread costs the game no
+		/// The placement controller goes first: a trial is in flight, a second look or a bracket is due, or the game is below
+		/// full speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet
+		/// tried or remembered for this game and layout and no cancel backoff running. Adding a thread costs the game no
 		/// accuracy, so meanwhile auto-tune starts no lever trial. Bounded: outside a trial in flight, for at most TurnSeconds
 		/// of play since Begin.
 		bool HasTurn() const;
-		/// Nothing left for the EE governor to wait for: no trial, no second look, no settle, and no switch it would try
+		/// Nothing left for the EE governor to wait for: no trial, no second look or bracket due, no settle, and no switch it would try
 		/// now, or its turn used up. The governor is the last resort (EECycleRateEligibility::others_first).
 		bool DoneTrying() const;
 		const Plan& Current() const { return m_current; }
@@ -393,11 +411,17 @@ namespace Placement
 			bool base_lowered = false;
 			bool lowered = false;
 			std::vector<double> speed;
-			/// A second look: the gain and the bar of the first.
-			std::optional<std::pair<double, double>> first_look;
+			/// A second look: what the first measured.
+			struct Look
+			{
+				double gain = 0;
+				double bar = 0;
+				bool win = false;
+			};
+			std::optional<Look> first_look;
 		};
 
-		/// A trial whose first look cleared its bar, to be tried again once a new baseline is in.
+		/// A switch whose first look was valid, to be tried again once a new baseline is in.
 		struct SecondLook
 		{
 			TrialKind kind = TrialKind::Structural;
@@ -405,6 +429,28 @@ namespace Placement
 			double gain = 0;
 			double bar = 0;
 			bool to_full_speed = false;
+			bool win = false;
+		};
+
+		/// A look undone and waiting for the baseline after it: the look counts only when that baseline is within the
+		/// look's bar of the one before it.
+		struct Bracket
+		{
+			TrialKind kind = TrialKind::Structural;
+			Plan plan;
+			Plan before_plan;
+			double before = 0; // the baseline's median frame rate before the look
+			double bar = 0;
+			uint32_t look = 1;
+			bool win = false;
+			/// Look 2: what look 1 said.
+			bool first_win = false;
+			double gain = 0;
+			double look_bar = 0;
+			bool to_full_speed = false;
+			/// Look 2 lost after a lost look 1: how the loss is remembered once the bracket holds, and what the line adds.
+			bool forget_for_good = true;
+			std::string note;
 		};
 
 		struct SleepRecord
@@ -415,6 +461,11 @@ namespace Placement
 		};
 
 		void ClearHistory();
+		/// A trial, a look or a pair of looks of `plan` came to no verdict: the backoff, and the session's count for
+		/// the plan. Returns what the log line adds.
+		std::string NoteCancel(const Plan& plan);
+		/// A bracket due is dropped (a hold, a break): it says nothing, and counts as a cancel.
+		void DropBracket();
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
 		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
@@ -476,6 +527,7 @@ namespace Placement
 		uint32_t m_sleep_windows = 0;
 		uint32_t m_sleep_late = 0;
 		std::optional<SecondLook> m_second_look;
+		std::optional<Bracket> m_bracket;
 
 		/// The turn (HasTurn): seconds of it left since Begin, and what the last usable window said.
 		double m_turn_left = 0;
