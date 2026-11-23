@@ -293,6 +293,30 @@ namespace
 		{0.502, 69.8, 0.857, 39.7, 35.9, 91.9, 28.1, 0.0, 0.0, 0, 0.600, 9.49, 8.57, 21.96, 0.00},
 		{0.515, 71.3, 0.818, 40.3, 36.6, 94.1, 29.6, 0.0, 0.0, 0, 0.556, 9.43, 8.57, 22.03, 0.00},
 	};
+
+	// SD865 Spider-Man 3, the night scene, download mode Asynchronous, 1x, blending Basic: the GS thread saturated and no
+	// wait on the GPU in any window (the gpu_waits column read 0.00). The last row is where No Readbacks was tried; it was
+	// kept from one look (94.6% -> 100.1%) and saved to the game's settings.
+	const TraceWindow kSm3NightNoReadbacks[] = {
+		// seconds speed late   ee  mtgs  gsb mtvu  iop  gpu tmr wait_gs  ee_ms  gs_ms gsb_ms gpu_ms
+		{0.513, 97.6, 0.200, 66.7, 99.0, 0.0, 71.9, 0.0, 50.0, 1, 0.287, 11.40, 16.92, 0.00, 9.15},
+		{0.505, 99.1, 0.100, 67.9, 98.3, 0.0, 69.6, 0.0, 51.2, 1, 0.271, 11.43, 16.54, 0.00, 9.58},
+		{0.518, 96.7, 0.200, 64.4, 98.9, 0.0, 68.7, 0.0, 49.5, 1, 0.348, 11.11, 17.06, 0.00, 9.14},
+		{0.508, 95.3, 0.172, 65.6, 98.9, 0.0, 67.9, 0.0, 48.8, 1, 0.303, 11.49, 17.32, 0.00, 9.17},
+		{0.501, 93.3, 0.429, 60.7, 98.7, 0.0, 65.8, 0.0, 47.7, 1, 0.390, 10.85, 17.65, 0.00, 9.19},
+		{0.500, 93.4, 0.214, 61.4, 98.9, 0.0, 65.9, 0.0, 47.8, 1, 0.364, 10.97, 17.67, 0.00, 9.20},
+		{0.508, 92.0, 0.250, 60.2, 98.9, 0.0, 65.2, 0.0, 47.1, 1, 0.392, 10.92, 17.93, 0.00, 9.20},
+		{0.502, 96.4, 0.276, 61.8, 98.8, 0.0, 66.1, 0.0, 47.4, 1, 0.322, 10.70, 17.09, 0.00, 9.15},
+		{0.512, 94.6, 0.207, 60.6, 98.8, 0.0, 66.8, 0.0, 50.5, 1, 0.354, 10.68, 17.43, 0.00, 9.58},
+		{0.512, 94.4, 0.241, 60.7, 98.9, 0.0, 63.2, 0.0, 48.6, 1, 0.364, 10.73, 17.49, 0.00, 9.58},
+		{0.519, 90.0, 0.393, 56.9, 98.9, 0.0, 62.3, 0.0, 46.0, 1, 0.393, 10.54, 18.34, 0.00, 9.19},
+		{0.508, 98.5, 0.133, 65.0, 98.9, 0.0, 68.6, 0.0, 50.7, 1, 0.252, 11.01, 16.75, 0.00, 9.55},
+		{0.512, 94.5, 0.345, 60.6, 98.9, 0.0, 64.4, 0.0, 46.7, 1, 0.376, 10.71, 17.47, 0.00, 9.21},
+		{0.510, 94.8, 0.310, 62.7, 98.9, 0.0, 68.3, 0.0, 52.8, 1, 0.363, 11.03, 17.42, 0.00, 9.98},
+		{0.506, 95.6, 0.310, 61.3, 98.1, 0.0, 65.1, 0.0, 46.9, 1, 0.317, 10.70, 17.12, 0.00, 9.13},
+		{0.507, 92.1, 0.286, 59.6, 98.8, 0.0, 64.8, 0.0, 49.3, 1, 0.283, 10.81, 17.91, 0.00, 9.62},
+		{0.502, 96.5, 0.276, 62.4, 98.9, 0.0, 68.2, 0.0, 49.4, 1, 0.371, 10.79, 17.10, 0.00, 9.17},
+	};
 } // namespace
 
 TEST(AutoTuneTrace, TheGameGettingHeavierDuringATrialIsNotARememberedRejection)
@@ -391,6 +415,22 @@ TEST(AutoTuneTrace, AReadbackStallGetsTheDownloadModeFirst)
 	ASSERT_NE(keep, nullptr);
 	EXPECT_GT(keep->gain, 0.30);
 	EXPECT_EQ(rig.Count(Kind::StartTrial), 1u) << "and nothing else had to be tried first";
+}
+
+TEST(AutoTuneTrace, AGsThreadThatWaitsOnNoReadbackIsNotOfferedNoReadbacks)
+{
+	// The download mode has nothing to remove here. What the GS thread's class has left is the blending's step to Minimum.
+	TraceRig rig;
+	rig.state.download_mode = AutoTuneDownloadMode::Asynchronous;
+	rig.state.blending_level = 1;
+	rig.WarmUp();
+	rig.Feed(kSm3NightNoReadbacks);
+
+	const AutoTuneAction* start = rig.First(Kind::StartTrial);
+	ASSERT_NE(start, nullptr);
+	EXPECT_EQ(start->bottleneck, AutoTuneBottleneck::GsCpu);
+	EXPECT_EQ(start->lever, AutoTuneLever::Blending);
+	EXPECT_EQ(start->value, 0.0);
 }
 
 TEST(AutoTuneTrace, NothingLeftToTryIsSaidOnceEvenWhenTheClassFlipsNearTheSaturationLine)
