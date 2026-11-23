@@ -1154,6 +1154,7 @@ TEST(AutoTuneController, AnExternalSettingsChangeCancelsATrialAndSettles)
 	EXPECT_EQ(revert->kind, Kind::Revert);
 	EXPECT_FALSE(revert->measured);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_TRUE(rig.ctl.Measuring()) << "the settle after its own revert is auto-tune's";
 
 	// A second and a half of settle, then watching.
 	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 1.0).kind, Kind::None);
@@ -1172,6 +1173,10 @@ TEST(AutoTuneController, ASettingsChangeOutsideATrialJustSettles)
 
 	EXPECT_FALSE(rig.ctl.OnDisturbance(AutoTuneDisturbance::SettingsChange).has_value());
 	EXPECT_EQ(rig.ctl.BadStreak(), 0u);
+	// The windows after someone else's change are skipped, and are not a measurement of auto-tune's: the thread
+	// placement controller, whose trial it may be, is not held by them.
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_FALSE(rig.ctl.Measuring());
 	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 1.0).kind, Kind::None);
 	// 1.5 s of settle, then 4 bad windows to trigger.
 	rig.Feed(EeBound(70.0));

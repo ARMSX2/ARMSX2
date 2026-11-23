@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Who goes first on a slow game: the thread placement controller, the EE cycle-rate governor and auto-tune, run
+// together the way the runtime wires them (PlacementRuntime, EECycleRateSampler, AutoTuneApplier). Each controller is
+// pure; the rig below plays the VM between them: it applies what each asks for and tells the others what the
+// runtime tells them.
+
+#include <gtest/gtest.h>
+
+#include "AutoTune/AutoTuneController.h"
+#include "EECycleRateController.h"
+#include "Placement/HostView.h"
+#include "Placement/Placement.h"
+#include "Placement/PlacementController.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace Placement;
+
+namespace
+{
+	using Kind = ControllerAction::Kind;
+
+	// MQ65: 4 A53 (cpu0-3), 4 A73 (cpu4-7).
+	const std::vector<u32> kMq65 = {611, 611, 611, 611, 1024, 1024, 1024, 1024};
+
+	double At(double ms_per_s, double fps) { return ms_per_s / 1000.0 / fps; }
+
+	// The runtime's rules between the three, as PlacementRuntime::OnVSync, EECycleRateSampler::CloseWindow and
+	// AutoTune::OnVSync apply them.
+	bool AutoTuneMeasuring(const AutoTuneController& at)
+	{
+		return at.Measuring();
+	}
+	bool GovernorMeasuring(const EECycleRateController& gov)
+	{
+		const EECycleRateController::Snapshot s = gov.GetSnapshot();
+		return s.state == EECycleRateController::State::Cooldown || s.overload_dwell > 0;
+	}
+
+	// A game at 80% speed with its EE thread full (God of War II's shape on the MQ65: EE 95% of the frame). The IOP
+	// thread is worth +12%; each step the governor takes down the EE cycle rate is worth +8%. Below 95% the EE misses
+	// its deadline on 40% of its frames.
+	struct Game
+	{
+		HostView host = MakeHostView(std::nullopt, kMq65, 8);
+		Limits limits{};
+		PlacementController placement;
+		EECycleRateController governor;
+		AutoTuneController autotune;
+
+		bool autotune_on = false;
+		bool governor_on = false; // DynamicEECycleRate
+		/// Auto-tune's record says the governor did not help this game: it has no lever to try.
+		bool governor_rejected = false;
+		s8 rate = 0; // the EE cycle rate in effect; the player's is 0
+		Plan in_effect;
+		double clock = 0;
+
+		bool placement_disturbed = false;
+		bool autotune_disturbed = false;
+
+		struct Event
+		{
+			double t;
+			std::string what;
+		};
+		std::vector<Event> log;
+		/// Windows in which the governor moved the rate while a placement trial or its baseline was running.
+		int rate_moves_in_placement = 0;
+
+		Game()
+		{
+			in_effect = StandingLayout(host, Limits{Choice::Off, Choice::Off, Choice::On});
+			placement.Begin(in_effect, {});
+			governor.Reset(0);
+		}
+
+		double Speed() const
+		{
+			const double fps = 47.95 * (in_effect.iop_thread ? 1.12 : 1.0) * (1.0 + 0.08 * -rate);
+			return fps / 59.94 * 100.0;
+		}
+
+		void Note(const std::string& what) { log.push_back({clock, what}); }
+
+		// Settings applied that change the CPU configuration: the governor starts over at the player's rate.
+		void CpuSettingsApplied()
+		{
+			rate = 0;
+			governor.Reset(0);
+		}
+
+		void PlacementApplies(const Plan& plan)
+		{
+			const bool cpu = plan.iop_thread != in_effect.iop_thread || plan.vu1_thread != in_effect.vu1_thread;
+			const bool structural = PlacementController::StructuralDistance(plan, in_effect) != 0;
+			in_effect = plan;
+			// A structural change goes through ApplySettings (the CPU part resets the governor); a mask or wait change
+			// restarts the governor's evidence. Auto-tune is told either way.
+			if (cpu || !structural)
+				CpuSettingsApplied();
+			autotune_disturbed = true;
+		}
+
+		void AutoTuneApplies(bool governor_now)
+		{
+			const bool changed = governor_now != governor_on;
+			governor_on = governor_now;
+			if (changed)
+				CpuSettingsApplied();
+			placement_disturbed = true;
+		}
+
+		void Step()
+		{
+			clock += 0.5;
+			const double speed = Speed();
+			const bool slow = speed < 95.0;
+
+			// The governor's window: half a second of the game's time is longer on the wall below full speed, but one
+			// window a step is close enough here.
+			if (governor_on)
+			{
+				EECycleRateWindowSample s;
+				s.valid = true;
+				s.frames = 30;
+				s.target_seconds = 0.5 * speed / 100.0;
+				s.p90_active_ratio = static_cast<float>(100.0 / speed);
+				s.late_ratio = slow ? 0.4f : 0.0f;
+				s.own_time_ratio = 0.9f;
+				s.cpu_time_ratio = 1.0f;
+				s.blocked_ratio = 0.05f;
+				EECycleRateEligibility e;
+				e.enabled = true;
+				e.eligible = true;
+				e.baseline = 0;
+				const bool in_placement = placement.GetState() == PlacementController::State::Trial;
+				const EECycleRateDecision d = governor.Update(s, e);
+				if (d != EECycleRateDecision::None)
+				{
+					rate = governor.GetEffective();
+					Note("governor: rate " + std::to_string(rate));
+					rate_moves_in_placement += in_placement;
+				}
+			}
+
+			if (autotune_on)
+			{
+				if (autotune_disturbed)
+				{
+					if (std::optional<AutoTuneAction> a = autotune.OnDisturbance(AutoTuneDisturbance::SettingsChange); a && a->kind == AutoTuneAction::Kind::Revert)
+						AutoTuneApplies(false);
+					autotune_disturbed = false;
+				}
+				AutoTuneWindow w;
+				w.usable = !placement.Busy();
+				w.seconds = 0.5;
+				w.speed_pct = speed;
+				w.late_frame_ratio = slow ? 0.3 : 0.0;
+				w.ee_pct = 99.0;
+				w.mtgs_pct = 71.0;
+				w.ee_ms = 19.0;
+				w.mtgs_ms = 14.0;
+				w.ee_wait_gs_ratio = 0.05;
+				w.ee_wait_vu1_ratio = 0.02;
+				w.ee_wait_iop_ratio = 0.0;
+				AutoTuneLeverState st;
+				st.ee_governor_on = governor_on;
+				st.ee_governor_eligible = true;
+				if (governor_rejected)
+					st.rejected.push_back({AutoTuneLever::EeGovernor, 1.0});
+				const AutoTuneAction a = autotune.OnWindow(w, st);
+				if (a.kind == AutoTuneAction::Kind::StartTrial && a.lever == AutoTuneLever::EeGovernor)
+				{
+					Note("auto-tune: trying the governor");
+					AutoTuneApplies(true);
+				}
+				else if (a.kind == AutoTuneAction::Kind::Revert && a.lever == AutoTuneLever::EeGovernor)
+				{
+					Note("auto-tune: governor undone");
+					AutoTuneApplies(false);
+				}
+				else if (a.kind == AutoTuneAction::Kind::Keep)
+				{
+					Note("auto-tune: governor kept");
+					placement_disturbed = true;
+				}
+			}
+
+			if (placement_disturbed)
+			{
+				if (std::optional<ControllerAction> a = placement.OnDisturbance(Disturbance::SettingsChange))
+					PlacementApplies(a->plan);
+				placement_disturbed = false;
+			}
+			Demand d;
+			const double fps = speed * 59.94 / 100.0;
+			d[Thread::EE].work = At(950, fps);
+			d[Thread::GSFront].work = At(710, fps);
+			d[Thread::VU1].work = At(700, fps);
+			d[Thread::IOP].work = At(120, fps);
+			d.ee_wait_share_gs = 0.05;
+			d.frame_seconds = 1.0 / fps;
+			d.budget_seconds = 1.0 / 59.94;
+			ControllerWindow w;
+			w.usable = true;
+			w.seconds = 0.5;
+			w.speed_pct = speed;
+			w.fps = fps;
+			w.cpu_ms_per_frame = 40.0;
+			w.longest_frame_ms = 1000.0 / fps;
+			w.demand = d;
+			ControllerContext ctx;
+			ctx.host = host;
+			ctx.limits = limits;
+			ctx.in_effect = in_effect;
+			ctx.waits_settable = true;
+			ctx.held = (autotune_on && AutoTuneMeasuring(autotune)) || (governor_on && GovernorMeasuring(governor));
+			const ControllerAction a = placement.OnWindow(w, ctx);
+			if (a.kind != Kind::None)
+				Note("placement: " + a.reason);
+			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime)
+				PlacementApplies(a.plan);
+		}
+
+		void Run(double seconds)
+		{
+			for (double t = 0; t < seconds - 1e-9; t += 0.5)
+				Step();
+		}
+
+		std::string Log() const
+		{
+			std::string out;
+			for (const Event& e : log)
+				out += std::to_string(e.t) + " " + e.what + "\n";
+			return out;
+		}
+
+		bool IopTrialJudged() const
+		{
+			for (const Event& e : log)
+			{
+				if (e.what.find("placement: kept the structural change") == 0 && in_effect.iop_thread)
+					return true;
+				if (e.what.find("placement: undid the structural change") == 0 && e.what.find("the IOP thread on") != std::string::npos)
+					return true;
+			}
+			return false;
+		}
+	};
+} // namespace
+
+TEST(PlacementTurn, AutoTuneWatchingDoesNotCancelAPlacementTrialBySettlingAfterIt)
+{
+	// Auto-tune on with nothing left to try for an EE-bound game: it watches. A placement trial is a settings change to
+	// it, and the windows after it are a settle of someone else's change, not a measurement of its own.
+	Game g;
+	g.autotune_on = true;
+	g.governor_rejected = true;
+	g.Run(120.0);
+	EXPECT_TRUE(g.IopTrialJudged()) << g.Log();
+	EXPECT_TRUE(g.in_effect.iop_thread) << g.Log();
+	EXPECT_EQ(g.log.end(), std::find_if(g.log.begin(), g.log.end(), [](const Game::Event& e) {
+		return e.what.find("another tuner is measuring") != std::string::npos;
+	})) << g.Log();
+}

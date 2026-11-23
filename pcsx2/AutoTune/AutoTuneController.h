@@ -401,6 +401,10 @@ public:
 	Phase GetPhase() const { return m_phase; }
 	static const char* PhaseName(Phase phase);
 	bool TrialActive() const { return m_phase == Phase::SettlingTrial || m_phase == Phase::Measuring; }
+	/// A change of its own is being prepared, tried, measured or settled: what the thread placement controller holds for.
+	/// The settle after someone else's change (a placement switch, the player's settings) is not one: those windows are
+	/// skipped here, and the one who made the change is measuring them.
+	bool Measuring() const;
 	AutoTuneBottleneck LastBottleneck() const { return m_last_bottleneck; }
 	uint32_t BadStreak() const { return m_streak; }
 
@@ -472,6 +476,8 @@ private:
 	AutoTunePolicy m_policy;
 	Phase m_phase = Phase::WarmUp;
 	double m_phase_seconds = 0.0; // warm-up elapsed, or settle remaining
+	/// SettlingAfter follows a change auto-tune made (a keep, a revert), not someone else's.
+	bool m_settle_own = false;
 	uint32_t m_streak = 0;
 	std::vector<AutoTuneWindow> m_streak_windows;
 	Trial m_trial;

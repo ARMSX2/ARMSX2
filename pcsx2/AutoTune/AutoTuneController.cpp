@@ -174,10 +174,26 @@ bool AutoTuneController::IsBad(const AutoTuneWindow& w) const
 	return w.speed_pct < m_policy.bad_speed_pct || w.late_frame_ratio >= m_policy.late_frame_ratio_bad;
 }
 
+bool AutoTuneController::Measuring() const
+{
+	switch (m_phase)
+	{
+		case Phase::Baselining:
+		case Phase::SettlingTrial:
+		case Phase::Measuring:
+			return true;
+		case Phase::SettlingAfter:
+			return m_settle_own;
+		default:
+			return false;
+	}
+}
+
 void AutoTuneController::EnterSettle(Phase phase, double seconds)
 {
 	m_phase = phase;
 	m_phase_seconds = seconds;
+	m_settle_own = true;
 	m_streak = 0;
 	m_streak_windows.clear();
 }
@@ -891,12 +907,15 @@ std::optional<AutoTuneAction> AutoTuneController::OnDisturbance(AutoTuneDisturba
 	{
 		// Already settling: wait for whichever is longer.
 		m_phase_seconds = std::max(m_phase_seconds, m_policy.settle_seconds);
+		m_settle_own = m_settle_own || result.has_value();
 		m_streak = 0;
 		m_streak_windows.clear();
 	}
 	else if (m_phase != Phase::WarmUp)
 	{
+		// The settle is auto-tune's own only when it is undoing a trial here.
 		EnterSettle(Phase::SettlingAfter, m_policy.settle_seconds);
+		m_settle_own = result.has_value();
 	}
 
 	return result;

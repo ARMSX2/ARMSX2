@@ -830,8 +830,7 @@ void AutoTune::OnPlacementChanged()
 bool AutoTune::IsMeasuring()
 {
 	const Runtime& rt = Rt();
-	return rt.m_active && rt.m_controller.GetPhase() != AutoTuneController::Phase::WarmUp &&
-	       rt.m_controller.GetPhase() != AutoTuneController::Phase::Watching;
+	return rt.m_active && rt.m_controller.Measuring();
 }
 
 bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit)

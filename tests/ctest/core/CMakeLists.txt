@@ -22,6 +22,7 @@ add_pcsx2_test(core_test
 	placement_applier_tests.cpp
 	placement_store_tests.cpp
 	placement_controller_tests.cpp
+	placement_turn_tests.cpp
 	placement_demand_tests.cpp
 	iop_thread_metrics_tests.cpp
 	iop_thread_channels_tests.cpp
