@@ -576,18 +576,23 @@ std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, 
 		Distance distance;
 	};
 	std::vector<Entry> entries;
+	// The IOP and VU1 threads are never turned off: their work would go back on the EE thread. "VU1 thread off" lost 4
+	// to 69% on every game it was tried on and was never kept.
 	const struct
 	{
 		Thread thread;
 		WaitGroup group;
 		bool Plan::*on;
+		bool may_turn_off;
 	} switches[] = {
-		{Thread::IOP, WaitGroup::IOPForWork, &Plan::iop_thread},
-		{Thread::GSBack, WaitGroup::GSBack, &Plan::gs_split},
-		{Thread::VU1, WaitGroup::VU1ForWork, &Plan::vu1_thread},
+		{Thread::IOP, WaitGroup::IOPForWork, &Plan::iop_thread, false},
+		{Thread::GSBack, WaitGroup::GSBack, &Plan::gs_split, true},
+		{Thread::VU1, WaitGroup::VU1ForWork, &Plan::vu1_thread, false},
 	};
 	for (const auto& sw : switches)
 	{
+		if (current.*sw.on && !sw.may_turn_off)
+			continue;
 		Plan plan = current;
 		plan.prime = 0;
 		plan.prime_owner = Thread::EE;

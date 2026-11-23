@@ -934,12 +934,11 @@ TEST(PlacementBottleneck, ASlowGameLimitedElsewhereTriesEachSwitchOnceAndNeverAg
 	const Measured slow{35.96, 450, 5, 480, 5, 300};
 	std::vector<Plan> record;
 	const std::vector<Plan> all = StructuralTrials(kMq65, slow, 600.0, {}, &record);
-	EXPECT_EQ(all.size(), 6u);
+	EXPECT_EQ(all.size(), 4u);
 	const std::vector<Plan> trials = Distinct(all);
-	ASSERT_EQ(trials.size(), 3u);
+	ASSERT_EQ(trials.size(), 2u);
 	EXPECT_TRUE(trials[0].gs_split) << "the GS is the larger share";
 	EXPECT_TRUE(trials[1].iop_thread);
-	EXPECT_FALSE(trials[2].vu1_thread);
 	for (size_t i = 0; i < trials.size(); i++)
 	{
 		for (size_t j = i + 1; j < trials.size(); j++)
@@ -1092,23 +1091,29 @@ TEST(PlacementController, AKeptSwitchIsNotUndoneByATrialOfThePlanItBeat)
 	}
 }
 
-TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryBoth)
+TEST(PlacementSwitch, TheIopAndVu1ThreadsAreNeverOfferedOff)
 {
-	// God of War II on the MQ65 at 83%: EE 929, GS 810, VU1 791, IOP thread 311 ms of work a second. VU1's work on the EE
-	// thread would be 1720 ms a second of one A73: "VU1 thread off" lost 41 to 69% there. Folding the IOP thread back
-	// cannot fit either (1240).
+	// "VU1 thread off" lost every time it was tried, on every device (NFS Hot Pursuit 2 -4 to -21%, God of War II on the
+	// RG 55G1 -17 and -18%, Spider-Man 3 -8 to -10%, up to -69% on the MQ65), and was never kept. Turning the IOP thread
+	// off only puts its work back on the EE thread. Neither is a switch, on a heavy game or a light one where the EE
+	// thread could carry the work.
 	const HostView mq65 = View(kMq65);
 	const Plan gow2 = StandingLayout(mq65, Fixed(true, false, true));
-	const std::vector<Candidate> slow = RankSwitches(mq65, Shape(49.74, 929, 810, 0, 791, 311), {}, gow2);
-	EXPECT_FALSE(HasSwitch(slow, [](const Plan& p) { return !p.vu1_thread; }));
-	EXPECT_FALSE(HasSwitch(slow, [](const Plan& p) { return !p.iop_thread; }));
-	EXPECT_TRUE(HasSwitch(slow, [](const Plan& p) { return p.gs_split; })) << "turning a thread on is not held to this";
+	for (const Demand& d : {Shape(49.74, 929, 810, 0, 791, 311), Shape(40.0, 300, 300, 0, 200, 100)})
+	{
+		const std::vector<Candidate> list = RankSwitches(mq65, d, {}, gow2);
+		EXPECT_FALSE(HasSwitch(list, [](const Plan& p) { return !p.vu1_thread; }));
+		EXPECT_FALSE(HasSwitch(list, [](const Plan& p) { return !p.iop_thread; }));
+		EXPECT_TRUE(HasSwitch(list, [](const Plan& p) { return p.gs_split; }));
+	}
 
-	// A light game: the EE thread carries VU1's work and the IOP's.
-	const std::vector<Candidate> light = RankSwitches(mq65, Shape(40.0, 300, 300, 0, 200, 100), {}, gow2);
-	EXPECT_TRUE(HasSwitch(light, [](const Plan& p) { return !p.vu1_thread; }));
-	EXPECT_TRUE(HasSwitch(light, [](const Plan& p) { return !p.iop_thread; }));
+	// The VU1 thread on, where the standing plan has it off, is still a switch.
+	const Plan no_vu1 = StandingLayout(mq65, Fixed(false, false, false));
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, Shape(40.0, 300, 300, 0, 200, 100), {}, no_vu1), [](const Plan& p) { return p.vu1_thread; }));
+}
 
+TEST(PlacementSwitch, TheSplitIsTurnedOffOnlyWhereTheGsThreadCanCarryBoth)
+{
 	// Spider-Man 3 on the SD865 with the split: GS 405 and GS back 685 cannot go back on one thread.
 	const HostView sd865 = View(kSd865);
 	const Plan sm3 = StandingLayout(sd865, Fixed(false, true, true));

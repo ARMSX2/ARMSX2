@@ -28,7 +28,7 @@
 // thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
 // and the IOP thread off, it is turned on in one switch and stored as the game's plan for this layout at once (a Keep
 // with no looks), before any other switch. A loss of it the record holds is dropped. Where the EE is not the saturated
-// thread the IOP thread is a trial like the others, in its place in the order. The IOP thread is never tried off.
+// thread the IOP thread is a trial like the others, in its place in the order.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -41,8 +41,8 @@
 //               below_speed_pct, where there may not be the bar to gain, the trial is kept when it reaches full speed
 //               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
-//               then the one for the other, then the ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
-//               EE is saturated, the split off while the GS is) is not tried. Every switch gets two looks (the plan
+//               then the one for the other, then the ranked order. The IOP and VU1 threads are never tried off
+//               (RankSwitches), and the split is not tried off while the GS is saturated. Every switch gets two looks (the plan
 //               before, a new baseline, the same trial). A look wins when the median frame rate beats its baseline by
 //               more than the larger of structural_bar and twice that baseline's own window-to-window spread, and shows
 //               no gain at no_gain_share of that bar or less. Two wins keep the switch, two looks with no gain remember

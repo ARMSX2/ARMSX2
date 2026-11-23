@@ -269,8 +269,8 @@ namespace Placement
 	std::vector<Candidate> RankPlans(const HostView& host, const std::optional<Demand>& demand, const Limits& limits,
 		const std::optional<Plan>& current);
 
-	/// The plans one structural switch (the IOP thread, the GS split or the VU1 thread turned on or off) away from
-	/// `current`, the plan the demand was measured under, lower predicted frame time first. Each is `current` with one
+	/// The plans one structural switch (the IOP thread or the VU1 thread turned on, the GS split turned on or off) away
+	/// from `current`, the plan the demand was measured under, lower predicted frame time first. Each is `current` with one
 	/// thread added or removed: every thread that exists in both keeps its waits, a removed thread's work goes where the
 	/// model puts it, and every thread gets the standing mask of the new structure, where it keeps the rules (IsValid,
 	/// and a frame's threads where one processor carries them). The helper mask and the prime follow. At most one plan

@@ -693,24 +693,17 @@ namespace Placement
 		// remembered, and so is the plan a kept switch beat.
 		const double ee_share = share[static_cast<size_t>(Thread::EE)].work;
 		const double gs_share = share[static_cast<size_t>(Thread::GSFront)].work;
-		const bool ee_full = ee_share >= m_policy.saturated_share;
 		const bool gs_full = gs_share >= m_policy.saturated_share;
 		const bool ee_first = ee_share >= gs_share;
 		const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
 		const auto relieves_ee = [&](const Plan& p) { return p.iop_thread && !m_current.iop_thread; };
 		const auto relieves_gs = [&](const Plan& p) { return p.gs_split && !m_current.gs_split; };
-		// Turning the IOP or VU1 thread off puts its work on the EE thread, the split off puts the back thread's on the GS
-		// front: neither is tried while that thread is saturated.
-		const auto loads_saturated = [&](const Plan& p) {
-			const bool onto_ee = (m_current.iop_thread && !p.iop_thread) || (m_current.vu1_thread && !p.vu1_thread);
-			const bool onto_gs = m_current.gs_split && !p.gs_split;
-			return (ee_full && onto_ee) || (gs_full && onto_gs);
-		};
-		// The IOP thread is never tried off: under Auto it is on only where the rule below or a measured gain put it on,
-		// and turning it off only puts its work back on the EE thread.
+		// The split off puts the back thread's work on the GS front: not tried while that thread is saturated. (The IOP and
+		// VU1 threads are never switched off: RankSwitches.)
+		const auto loads_saturated = [&](const Plan& p) { return gs_full && m_current.gs_split && !p.gs_split; };
 		const auto refused = [&](const Plan& p) {
 			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected) ||
-			       (m_bracket && SamePlan(m_bracket->plan, p)) || (m_current.iop_thread && !p.iop_thread);
+			       (m_bracket && SamePlan(m_bracket->plan, p));
 		};
 		// Why the switch for the fuller thread is not first, when it is not: said on the trial's line.
 		std::string fuller_note;
