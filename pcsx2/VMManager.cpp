@@ -4031,9 +4031,12 @@ void VMManager::Internal::PollInputOnCPUThread()
 bool VMManager::CpuChangeResetsCodeCaches(const Pcsx2Config& old_config, const Pcsx2Config& new_config)
 {
 	// No recompiled code depends on whether the IOP thread runs: the EE's event test calls the instance for the mode
-	// in effect (g_eventTestShared).
+	// in effect (g_eventTestShared). Nor on whether the EE governor may act: the code is built from the effective rate
+	// and its window (EECycleRate::GetFloor, GetConfigured), and the governor moves the effective rate in the running
+	// code itself (EECycleRate::ApplyEffective).
 	Pcsx2Config::SpeedhackOptions speedhacks = new_config.Speedhacks;
 	speedhacks.iopThread = old_config.Speedhacks.iopThread;
+	speedhacks.DynamicEECycleRate = old_config.Speedhacks.DynamicEECycleRate;
 	return !(new_config.Cpu == old_config.Cpu && new_config.Gamefixes == old_config.Gamefixes && speedhacks == old_config.Speedhacks &&
 			 new_config.Profiler == old_config.Profiler);
 }
@@ -4049,8 +4052,18 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	if (!CpuChangeResetsCodeCaches(old_config, EmuConfig))
 	{
 		// The IOP thread on or off: it starts or stops, and the code, the governor's rate and the rest stay.
-		Console.WriteLn("Updating the IOP thread...");
-		IopThread::OnCpuConfigChanged();
+		if (EmuConfig.Speedhacks.iopThread != old_config.Speedhacks.iopThread)
+		{
+			Console.WriteLn("Updating the IOP thread...");
+			IopThread::OnCpuConfigChanged();
+		}
+		// The governor on or off: the player's rate back (patched in place, as the governor's own steps are) and the
+		// governor started afresh on the new setting. The code stays.
+		if (EmuConfig.Speedhacks.DynamicEECycleRate != old_config.Speedhacks.DynamicEECycleRate)
+		{
+			Console.WriteLn("Updating the EE cycle-rate governor...");
+			EECycleRateSampler::OnLifecycleReset("settings apply");
+		}
 		return;
 	}
 

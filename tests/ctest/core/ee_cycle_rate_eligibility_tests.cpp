@@ -18,6 +18,7 @@
 #include "Config.h"
 #include "GameDatabase.h"
 #include "PerGameOverrides.h"
+#include "VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
 
@@ -506,4 +507,28 @@ TEST(EECycleRateSettings, TheGovernorIsOffInAStockConfiguration)
 	EXPECT_FALSE(stock.DynamicEECycleRate);
 	EXPECT_TRUE(stock.DynamicEECycleRateTrace.empty());
 	EXPECT_FALSE(Pcsx2Config::SpeedhackOptions().DisableAll().DynamicEECycleRate);
+}
+
+TEST(EECycleRateSwitch, TurningTheGovernorOnOrOffKeepsTheCodeCaches)
+{
+	// Auto-tune's governor trial turns DynamicEECycleRate on and off. Each switch went through the full CPU settings
+	// change, which throws away the EE, IOP and VU code: a 267 to 280 ms frame on the MQ65. No recompiled code reads the
+	// setting. The EE charges and microVU0's cycle test are built from the effective rate and its window
+	// [GetFloor(), GetConfigured()], neither of which the setting moves, and the governor changes the effective rate
+	// itself while the game runs (EECycleRate::ApplyEffective).
+	const Pcsx2Config before;
+	Pcsx2Config after = before;
+	after.Speedhacks.DynamicEECycleRate = !before.Speedhacks.DynamicEECycleRate;
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(before, after));
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(after, before));
+
+	// With the IOP thread in the same apply: still no reset.
+	Pcsx2Config both = after;
+	both.Speedhacks.iopThread = !before.Speedhacks.iopThread;
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(before, both));
+
+	// The rate itself is baked into the code: a change of it still resets.
+	Pcsx2Config rate = after;
+	rate.Speedhacks.EECycleRate = static_cast<s8>(before.Speedhacks.EECycleRate - 1);
+	EXPECT_TRUE(VMManager::CpuChangeResetsCodeCaches(before, rate));
 }
