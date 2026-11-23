@@ -1406,6 +1406,83 @@ TEST(PlacementController, ALateFrameTheGameMakesWhileSpinningTooDoesNotUndoASlee
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the sleep is in effect at the end";
 }
 
+TEST(PlacementController, ASleepDroppedBeforeThereIsASpinningRateIsPutBackOnceTheRateSaysTheLateFrameIsTheGames)
+{
+	// Spider-Man 3 on the SD865 and the Duo, first boots: the limiter's sleep is kept early, and the night scene's own
+	// late frames, 104 s in, dropped it before the controller had 30 s of spinning to compare with; the boot stored all
+	// spinning. Here the game is late in one window in 17 from 100 s on, whatever the waits. The sleep is dropped at the
+	// first of them, the spinning rate is counted over the windows that follow, and the sleep goes back and is stored with
+	// that rate as soon as there is one.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	int k = 0;
+	rig.late_of = [&](const Plan&) { return ++k >= 200 && k % 17 == 0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+
+	double kept = -1, dropped = -1, back = -1;
+	std::optional<SpinLate> stored_rate;
+	size_t losses = 0;
+	for (double t = 0; t < 300.0; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		const bool sleep = a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+		if (a.kind == Kind::Keep && sleep && kept < 0)
+			kept = t;
+		else if (a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && dropped < 0)
+			dropped = t;
+		else if (a.kind == Kind::Keep && sleep && dropped >= 0 && back < 0)
+		{
+			back = t;
+			EXPECT_TRUE(a.store);
+			stored_rate = a.spin_late;
+		}
+		losses += a.remembered;
+	}
+	ASSERT_GE(kept, 0.0);
+	ASSERT_LT(kept, 30.0) << "kept early, before there is a spinning rate";
+	ASSERT_GE(dropped, 99.0);
+	ASSERT_GE(back, 0.0) << "the sleep goes back";
+	EXPECT_LT(back - dropped, 45.0) << "once the spinning count is in, not after a retry's wait";
+	ASSERT_TRUE(stored_rate.has_value());
+	EXPECT_GE(stored_rate->windows, rig.ctl.GetPolicy().late_rate_windows);
+	EXPECT_GT(stored_rate->late, 0u);
+	EXPECT_EQ(losses, 0u);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+}
+
+TEST(PlacementController, ASleepDroppedBeforeThereIsASpinningRateStaysOffWhenSpinningIsNotLate)
+{
+	// The same first boot, but the late frames come only under the sleep: once the game has spun twice as long as it slept
+	// per late frame with none, the sleep stays off, the rate is stored, and it counts as one failure (retried later as
+	// before).
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	int k = 0;
+	rig.late_of = [&](const Plan& p) { return ++k >= 200 && p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+
+	double dropped = -1;
+	std::optional<ControllerAction> verdict;
+	for (double t = 0; t < 400.0 && !verdict; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		if (a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && dropped < 0)
+			dropped = t;
+		else if (dropped >= 0 && a.spin_late)
+			verdict = a;
+	}
+	ASSERT_GE(dropped, 0.0);
+	ASSERT_TRUE(verdict.has_value());
+	EXPECT_EQ(verdict->kind, Kind::None) << verdict->reason;
+	EXPECT_GE(verdict->spin_late->windows, rig.ctl.GetPolicy().late_rate_windows);
+	EXPECT_EQ(verdict->spin_late->late, 0u);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+}
+
 TEST(PlacementController, AStoredSleepIsJudgedAgainstTheStoredSpinningRateFromTheFirstWindow)
 {
 	// A second boot on a kept limiter sleep never spins, so it never had the game's own late-frame rate to compare with:

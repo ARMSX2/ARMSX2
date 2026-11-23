@@ -68,7 +68,12 @@
 //               spinning too: once late_rate_windows windows have been seen with every wait spinning, a late frame
 //               under a sleep counts against it only where the share of late windows under sleeping waits is over
 //               late_rate_factor times the share while spinning. Those counts are stored with a kept sleep
-//               (SpinLate) and seed the next boot, which never spins and so could not measure them itself.
+//               (SpinLate) and seed the next boot, which never spins and so could not measure them itself. A sleep
+//               dropped for a late frame before there are late_rate_windows of spinning is not yet a failure: the
+//               windows that follow spin and are counted, and then it is judged: late as often while spinning, a kept
+//               sleep goes back (stored with the rate) and a trial's may be tried again; still not, once the game has
+//               spun late_rate_factor times as many windows as it slept per late frame, it is a failure as above. The
+//               rate is stored either way.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -563,6 +568,8 @@ namespace Placement
 		std::string OffBaseNote() const;
 		/// A kept plan with a sleeping wait saw a late frame: back to spinning.
 		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
+		/// A sleep dropped before there was a spinning rate, once there is one: put back, or a failure.
+		ControllerAction JudgeSleepProbe();
 		/// Late windows under sleeping waits are no more frequent than the game's own while every wait spins.
 		bool LateAsWhileSpinning() const;
 		bool SleepRetryDue(const Plan& plan) const;
@@ -587,6 +594,13 @@ namespace Placement
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;
+		/// A sleeping plan dropped for a late frame before there was a spinning rate, and whether it was the kept plan.
+		struct SleepProbe
+		{
+			Plan plan;
+			bool kept = false;
+		};
+		std::optional<SleepProbe> m_sleep_probe;
 		/// Trials cancelled this session, by plan; how many trials were cancelled in all; no trial starts before
 		/// m_backoff_until (m_clock seconds).
 		std::vector<std::pair<Plan, uint32_t>> m_cancels;

@@ -250,6 +250,7 @@ namespace Placement
 		m_turn_left = TurnSeconds(m_policy);
 		m_slow_now = m_saturated_now = m_untried = false;
 		m_sleep.clear();
+		m_sleep_probe.reset();
 		// A boot that starts on a kept sleep never spins: the rate it is judged against is the one stored with it.
 		m_spin_windows = spin_late.windows;
 		m_spin_late = std::min(spin_late.late, spin_late.windows);
@@ -537,25 +538,79 @@ namespace Placement
 			return a;
 		}
 		m_late_game_said = false;
-		NoteSleepFailure(m_current);
-		const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == m_current; });
-		const bool loss = it->failures >= m_policy.sleep_max_failures;
-
 		ControllerAction a;
 		a.kind = ControllerAction::Kind::Undo;
 		a.trial = TrialKind::Free;
 		a.tried = m_current;
 		a.plan = AllSpin(m_current);
-		a.remembered = loss;
 		a.store = true;
-		if (loss)
-			m_rejected.push_back(m_current);
-		a.reason = loss ? fmt::format("a sleeping wait brought a late frame for the {}th time; back to spinning for good", it->failures) :
-		                  fmt::format("a sleeping wait brought a late frame; back to spinning, retried in {:.0f} s", it->retry_at - m_clock);
+		if (m_spin_windows < m_policy.late_rate_windows)
+		{
+			// No spinning rate yet to tell the game's late frames from the sleep's: spin and count, then judge (JudgeSleepProbe).
+			m_sleep_probe = SleepProbe{m_current, true};
+			a.reason = fmt::format("a sleeping wait brought a late frame with {} windows of spinning to compare against; back to spinning until "
+			                       "there are {}, then judged",
+				m_spin_windows, m_policy.late_rate_windows);
+		}
+		else
+		{
+			NoteSleepFailure(m_current);
+			const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == m_current; });
+			a.remembered = it->failures >= m_policy.sleep_max_failures;
+			if (a.remembered)
+				m_rejected.push_back(m_current);
+			a.reason = a.remembered ? fmt::format("a sleeping wait brought a late frame for the {}th time; back to spinning for good", it->failures) :
+			                          fmt::format("a sleeping wait brought a late frame; back to spinning, retried in {:.0f} s", it->retry_at - m_clock);
+		}
 		a.reason += fmt::format("; tried: {}", ChangeText(a.plan, a.tried));
 		m_last_reason = a.reason;
 		m_current = a.plan;
 		EnterSettle(m_policy.settle_seconds);
+		return a;
+	}
+
+	ControllerAction PlacementController::JudgeSleepProbe()
+	{
+		const SleepProbe probe = *m_sleep_probe;
+		m_sleep_probe.reset();
+		const bool games = LateAsWhileSpinning();
+		const std::string counts = fmt::format("{} late in {} windows spinning against {} in {} asleep", m_spin_late, m_spin_windows, m_sleep_late,
+			m_sleep_windows);
+		ControllerAction a;
+		a.trial = TrialKind::Free;
+		a.spin_late = SpinLate{m_spin_late, m_spin_windows};
+		if (games && probe.kept && StructuralDistance(probe.plan, m_current) == 0)
+		{
+			a.kind = ControllerAction::Kind::Keep;
+			a.plan = m_current;
+			a.plan.waits = probe.plan.waits;
+			a.store = true;
+			a.reason = fmt::format("the spinning count is in, {}: the late frame was the game's, so the sleeping wait goes back; {}", counts,
+				ChangeText(m_current, a.plan));
+			m_current = a.plan;
+			m_late_game_said = false;
+			EnterSettle(m_policy.settle_seconds);
+		}
+		else if (games)
+		{
+			a.reason = fmt::format("the spinning count is in, {}: the late frame was the game's, so the sleeping wait may be tried again", counts);
+		}
+		else
+		{
+			NoteSleepFailure(probe.plan);
+			const auto it = std::find_if(m_sleep.begin(), m_sleep.end(), [&](const SleepRecord& r) { return r.plan == probe.plan; });
+			if (it->failures >= m_policy.sleep_max_failures)
+			{
+				m_rejected.push_back(probe.plan);
+				a.kind = ControllerAction::Kind::Remember;
+				a.plan = m_current;
+				a.tried = probe.plan;
+				a.remembered = true;
+			}
+			a.reason = fmt::format("the spinning count is in, {}: spinning is late less often, so the sleeping wait stays off{}", counts,
+				a.remembered ? " for good" : fmt::format(", retried in {:.0f} s", it->retry_at - m_clock));
+		}
+		m_last_reason = a.reason;
 		return a;
 	}
 
@@ -661,6 +716,13 @@ namespace Placement
 			// the sleeping wait's doing.
 			if (m_state == State::Watching)
 			{
+				// Back as soon as the spinning count says the late frame was the game's. Kept off only once the game has spun
+				// late_rate_factor times as many windows as it slept per late frame: at the sleeping rate that is two late
+				// frames while spinning, so a game that is rarely late has had the time to show it.
+				const double per_late = static_cast<double>(m_sleep_windows) / std::max<uint32_t>(m_sleep_late, 1);
+				if (m_sleep_probe && m_spin_windows >= m_policy.late_rate_windows &&
+					(LateAsWhileSpinning() || m_spin_windows >= m_policy.late_rate_factor * per_late))
+					return JudgeSleepProbe();
 				if (std::optional<ControllerAction> a = GuardSleep(w))
 					return *a;
 			}
@@ -976,8 +1038,8 @@ namespace Placement
 		}
 
 		// Full speed with headroom: one wait group at a time, for less processor time, and only one the model says can
-		// save what the trial must show.
-		if (m_hist_cpu.size() < n)
+		// save what the trial must show. Not while a dropped sleep waits for its verdict.
+		if (m_hist_cpu.size() < n || m_sleep_probe)
 			return {};
 		// A baseline whose processor time per frame spreads more than the bar allows cannot show a saving of cpu_bar.
 		if (std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) > m_policy.bar_cap_factor * m_policy.cpu_bar)
@@ -1088,6 +1150,13 @@ namespace Placement
 		}
 
 		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
+		if (sleeping && w.late && !hitch && !LateAsWhileSpinning() && m_spin_windows < m_policy.late_rate_windows)
+		{
+			m_sleep_probe = SleepProbe{t.plan, false};
+			return UndoTrial(Forget::Nothing, fmt::format("a sleeping wait brought a late frame with {} windows of spinning to compare against; "
+			                                              "undone, and judged once there are {}",
+				m_spin_windows, m_policy.late_rate_windows));
+		}
 		if (sleeping && w.late && !hitch && !LateAsWhileSpinning())
 		{
 			NoteSleepFailure(t.plan);
