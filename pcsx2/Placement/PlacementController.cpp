@@ -265,6 +265,7 @@ namespace Placement
 		m_stall_last = false;
 		m_last_reason.clear();
 		m_opportunity = true;
+		m_fresh_left = 0;
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
 	}
@@ -347,7 +348,10 @@ namespace Placement
 		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
+		{
 			m_opportunity = true;
+			m_fresh_left = 0;
+		}
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
 		return out;
@@ -812,6 +816,14 @@ namespace Placement
 			                  share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
 			m_shortfall_seconds = (full && w.speed_pct < m_policy.full_speed_pct) ? m_shortfall_seconds + w.seconds : 0.0;
 		}
+		if (m_fresh_left > 0)
+		{
+			// The baseline after a prime change: its windows open no door, not even a break's.
+			m_fresh_left--;
+			m_slow_streak = 0;
+			m_shortfall_seconds = 0;
+			m_opportunity = false;
+		}
 		// Headroom needs a paced limiter: free trials compare processor time per frame at a fixed frame rate.
 		m_headroom_streak = (w.paced && w.speed_pct >= m_policy.full_speed_pct && !w.late) ? m_headroom_streak + 1 : 0;
 
@@ -1020,13 +1032,16 @@ namespace Placement
 		const Thread challenger = static_cast<Thread>(best);
 		const double frame = w.demand->frame_seconds > 0 ? w.demand->frame_seconds : w.demand->budget_seconds;
 
+		// The first window after a boot, a break or a structural change names the owner at once, but only over the margin
+		// as well: the standing owner holds against a challenger about as busy.
+		const bool over_margin = challenger != owner && work[best] >= work[static_cast<size_t>(owner)] + m_policy.prime_margin * frame;
 		bool take = false;
 		if (!m_prime_named)
 		{
 			m_prime_named = true;
-			take = challenger != owner;
+			take = over_margin;
 		}
-		else if (challenger == owner || work[best] < work[static_cast<size_t>(owner)] + m_policy.prime_margin * frame)
+		else if (!over_margin)
 		{
 			m_prime_challenger.reset();
 			m_prime_streak = 0;
@@ -1053,11 +1068,13 @@ namespace Placement
 		m_current = a.plan;
 		m_prime_challenger.reset();
 		m_prime_streak = 0;
-		// The baseline was measured with the other owner. A heavy settle in progress keeps its length.
+		// The baseline was measured with the other owner. A heavy settle in progress keeps its length. A slowdown the new
+		// owner brings is not a door until a baseline under it is in.
 		if (m_state == State::Settling)
 			m_settle_left = std::max(m_settle_left, m_policy.settle_seconds);
 		else
 			EnterSettle(m_policy.settle_seconds);
+		m_fresh_left = static_cast<uint32_t>(BaselineLength());
 		return a;
 	}
 

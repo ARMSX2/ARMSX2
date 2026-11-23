@@ -2001,6 +2001,51 @@ TEST(PlacementPrime, AChallengerTakesThePrimeOnlyAboveTheMarginForThreeWindowsIn
 	EXPECT_EQ(third.plan.prime_owner, Thread::VU1);
 }
 
+TEST(PlacementPrime, TheFirstWindowAfterABootNeedsTheMarginToo)
+{
+	// Spider-Man 3 on the SD865, a third boot: the first window gave the prime to the VU1 thread on 11.34 against the GS
+	// back thread's 11.27 ms of work a frame, the game ran at 94% for 2 s, and that set off an IOP thread trial with
+	// 370 to 529 ms frames. VU1 812 ms a second on an A77 is 690 on the prime, against the back thread's 685: the
+	// standing owner keeps it.
+	Rig rig = SplitRig();
+	rig.demand = FrameDemand(685, 405, 685, 812);
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(30.0);
+	EXPECT_TRUE(PrimeActions(rig).empty()) << rig.log.front().reason;
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
+}
+
+TEST(PlacementPrime, AStructuralTrialAfterAPrimeChangeWaitsForAFreshBaseline)
+{
+	// A game at full speed whose prime changes hands (the EE well above the back thread, past the margin) and which runs
+	// at 94% under the new owner. The windows right after the change are its settle and a fresh baseline; only then do
+	// slow windows count toward a structural trial.
+	Rig rig = SplitRig();
+	rig.limits = {Choice::Free, Choice::On, Choice::On};
+	rig.fps_of = [](const Plan& p) { return p.prime_owner == Thread::EE ? 56.3 : 59.94; };
+	rig.demand = FrameDemand(500, 300, 600, 400);
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(20.0);
+	ASSERT_TRUE(rig.log.empty()) << rig.log.front().reason;
+
+	rig.demand = FrameDemand(900, 300, 600, 400); // the EE 900 on an A77, 765 on the prime: 165 above, for three windows
+	double at = -1, trial = -1;
+	for (double t = 0; t < 30.0; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		if (a.kind == Kind::Prime)
+			at = t;
+		// The EE is 90% of the frame: the IOP rule's switch, at the door a trial would take.
+		if ((a.kind == Kind::StartTrial || a.kind == Kind::Keep) && trial < 0)
+			trial = t;
+	}
+	ASSERT_GE(at, 0.0);
+	ASSERT_GE(trial, 0.0) << "the game is slow under the new owner: a switch comes in the end";
+	const ControllerPolicy& policy = rig.ctl.GetPolicy();
+	const double fresh = policy.settle_seconds + policy.baseline_windows * 0.5;
+	EXPECT_GE(trial - at, fresh + policy.below_windows * 0.5 - 1e-9) << "a fresh baseline, then the slow streak";
+}
+
 TEST(PlacementPrime, ThePrimeDoesNotMoveDuringATrialOrWhileHeld)
 {
 	Rig rig = SplitRig();

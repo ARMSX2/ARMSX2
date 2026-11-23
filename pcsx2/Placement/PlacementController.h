@@ -85,10 +85,12 @@
 // as a loss too, so the switch is not tried in reverse.
 //
 // The prime processor (Placement.h, PrimeApplies) is not tried: it goes to the busiest of the threads that can own it,
-// by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. The first window with
-// demand after a boot, a break or a structural change names the owner at once; after that a challenger takes it
-// when its work is above the owner's by prime_margin of the frame for prime_windows windows in a row, so two threads
-// about as busy do not trade it. Not during a trial and not while held.
+// by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. A challenger takes it from
+// the owner only when its work is above the owner's by prime_margin of the frame: at once in the first window with
+// demand after a boot, a break or a structural change, and after that for prime_windows windows in a row, so two
+// threads about as busy do not trade it. Not during a trial and not while held. After a change of owner the baseline
+// is taken again, and its windows open no door to a structural trial: a slowdown the new owner brings is measured on
+// a baseline of its own first.
 
 #pragma once
 
@@ -166,7 +168,10 @@ namespace Placement
 		double late_rate_factor = 2.0;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
-		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3).
+		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3); in the first
+		/// window after a boot, a break or a structural change, by this share at once. On Spider-Man 3 on the SD865 the
+		/// difference between the GS back and VU1 threads' work spreads 0.4 to 1.3% of the frame window to window and
+		/// sits at -8 to +15% scene to scene: a tenth of the frame is eight spreads, and a scene's own lead.
 		double prime_margin = 0.10;
 		uint32_t prime_windows = 3;
 
@@ -632,5 +637,7 @@ namespace Placement
 		bool m_prime_named = false;
 		std::optional<Thread> m_prime_challenger;
 		uint32_t m_prime_streak = 0;
+		/// Windows of the baseline after a prime change still to come: they count toward no door.
+		uint32_t m_fresh_left = 0;
 	};
 } // namespace Placement
