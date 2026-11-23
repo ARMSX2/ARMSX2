@@ -1073,6 +1073,31 @@ TEST(AutoTuneController, ASlowGameWhoseGsThreadWaitsForTheGpuEveryFrameIsAStallO
 	EXPECT_EQ(none.WarmAndTrigger(NfsShape(0.0)).kind, Kind::Unclassified);
 }
 
+TEST(AutoTuneController, AGameThatWaitsOnTheGpuEveryFrameItDrawsCrossesTheLineWithRoom)
+{
+	// The count is per vsync. NFS Hot Pursuit 2 draws a frame every second vsync and reads back once in each, so it reads
+	// 0.5, and its windows on the MQ65 ran 0.40 to 0.53. A game drawing every third vsync reads 0.33. Both are a stall on
+	// the GPU in every frame they draw, in every window.
+	for (const double waits : {0.40, 0.33})
+	{
+		Rig rig;
+		rig.state.resolution = 1.0;
+		const AutoTuneAction a = rig.WarmAndTrigger(NfsShape(waits));
+		ASSERT_EQ(a.kind, Kind::StartTrial) << waits << " waits per vsync";
+		EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Gpu) << waits;
+		EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode) << waits;
+	}
+
+	// A wait in one window of four (one stray readback in a window of 20 vsyncs) is not a stall on the GPU.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	rig.WarmUp();
+	rig.Feed(NfsShape(0.05));
+	rig.Feed(NfsShape(0.0));
+	rig.Feed(NfsShape(0.0));
+	EXPECT_EQ(rig.Feed(NfsShape(0.0)).kind, Kind::Unclassified);
+}
+
 TEST(AutoTuneController, AfterNothingToTryTheNextStreakIsDiagnosedAgainAtOnce)
 {
 	// "Nothing to try" is said once per half minute, but the next four bad windows are diagnosed again: a game that

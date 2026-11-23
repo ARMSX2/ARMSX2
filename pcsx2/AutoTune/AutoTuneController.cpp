@@ -299,9 +299,9 @@ AutoTuneBottleneck AutoTuneController::Classify(const AutoTuneWindow& m) const
 	if (m.ee_pct >= sat)
 		return AutoTuneBottleneck::Ee;
 
-	// Nothing saturated, and the GS thread blocks on the GPU in most frames: the frame runs the CPU's work and then the
-	// GPU's, one after the other. A stall on the GPU, whatever the EE's wait for the GS shows: on NFS Hot Pursuit 2 that
-	// wait is 15% or 21% of the EE's time depending on where the threads run.
+	// Nothing saturated, and the GS thread blocks on the GPU in the frames the game draws: such a frame runs the CPU's
+	// work and then the GPU's, one after the other. A stall on the GPU, whatever the EE's wait for the GS shows: on NFS
+	// Hot Pursuit 2 that wait is 15% or 21% of the EE's time depending on where the threads run.
 	if (m.gpu_waits_per_frame >= m_policy.gpu_waits_per_frame_stall)
 		return AutoTuneBottleneck::Gpu;
 

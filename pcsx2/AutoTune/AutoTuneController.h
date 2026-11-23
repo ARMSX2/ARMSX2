@@ -121,10 +121,12 @@ struct AutoTunePolicy
 	/// The same for the IOP thread: an EE that spends more than this share of its time waiting for the IOP
 	/// thread to catch up or to stop for a hold reads as saturated (it is spinning), but is bound by the IOP.
 	double ee_blocked_on_iop_ratio = 0.25;
-	/// A slow game whose GS thread blocks on the GPU out of turn in at least this share of its frames (a readback's
-	/// submit-and-wait) stalls on the GPU even when no thread and not the GPU reads busy: such a frame costs the CPU's time
-	/// plus the GPU's. NFS Hot Pursuit 2 reads back once a frame; the seven other titles of the ROCKNIX check none.
-	double gpu_waits_per_frame_stall = 0.5;
+	/// A slow game whose GS thread blocks on the GPU out of turn (a readback's submit-and-wait) at least this often per
+	/// vsync stalls on the GPU even when no thread and not the GPU reads busy: such a frame costs the CPU's time plus the
+	/// GPU's. The count is per vsync, not per frame the game draws, so a game that waits once in every frame it draws reads
+	/// 1 over the number of vsyncs it draws in: NFS Hot Pursuit 2 draws every second vsync and reads 0.40 to 0.53 a window,
+	/// a game drawing every third reads 0.33. Games that do not read back read 0.00 in every window.
+	double gpu_waits_per_frame_stall = 0.2;
 
 	double warmup_seconds = 10.0;
 	/// Time to ignore after a setting changes, before measuring. A resolution, blending or download mode change
@@ -254,8 +256,8 @@ struct AutoTuneWindow
 	std::optional<double> ee_wait_gs_ratio;
 	std::optional<double> ee_wait_vu1_ratio;
 	std::optional<double> ee_wait_iop_ratio;
-	/// How often a frame of the window had the GS thread block on the GPU out of turn (a readback's submit-and-wait, an
-	/// explicit sync; GSPerfMon::GpuBlockingWaits), per frame. 0 where the renderer does not count them.
+	/// How often the GS thread blocked on the GPU out of turn in the window (a readback's submit-and-wait, an explicit
+	/// sync; GSPerfMon::GpuBlockingWaits), per vsync. 0 where the renderer does not count them.
 	double gpu_waits_per_frame = 0.0;
 };
 
