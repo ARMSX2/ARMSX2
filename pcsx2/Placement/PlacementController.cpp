@@ -30,6 +30,20 @@ namespace Placement
 				v.erase(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() - n));
 		}
 
+		/// Processor time per frame over a stretch of windows: their total time over their total frames. A window with no
+		/// frame count weighs as one.
+		double TotalPerFrame(const std::vector<double>& per_frame, const std::vector<double>& frames)
+		{
+			double time = 0, count = 0;
+			for (size_t i = 0; i < per_frame.size(); i++)
+			{
+				const double f = (i < frames.size() && frames[i] > 0) ? frames[i] : 1.0;
+				time += per_frame[i] * f;
+				count += f;
+			}
+			return count > 0 ? time / count : 0.0;
+		}
+
 		bool HasSleep(const Plan& plan)
 		{
 			return std::any_of(plan.waits.begin(), plan.waits.end(), [](Wait w) { return w == Wait::Sleep; });
@@ -264,6 +278,7 @@ namespace Placement
 		m_hist_fps.clear();
 		m_hist_speed.clear();
 		m_hist_cpu.clear();
+		m_hist_cpu_frames.clear();
 		m_hist_longest.clear();
 		m_hist_lowered.clear();
 		m_hist_guest.clear();
@@ -342,6 +357,7 @@ namespace Placement
 		t.settle_left = (kind == TrialKind::Structural) ? m_policy.settle_heavy_seconds : m_policy.settle_seconds;
 		t.base_fps = m_hist_fps;
 		t.base_cpu = m_hist_cpu;
+		t.base_cpu_frames = m_hist_cpu_frames;
 		t.base_longest = m_hist_longest;
 		t.base_speed = m_hist_speed;
 		t.base_guest = m_hist_guest;
@@ -358,7 +374,7 @@ namespace Placement
 		a.kind = ControllerAction::Kind::StartTrial;
 		a.trial = kind;
 		a.plan = plan;
-		a.before = (kind == TrialKind::Free) ? Median(m_trial->base_cpu) : Median(m_trial->base_fps);
+		a.before = (kind == TrialKind::Free) ? TotalPerFrame(m_trial->base_cpu, m_trial->base_cpu_frames) : Median(m_trial->base_fps);
 		a.reason = fmt::format("trying a {} change ({}): {}", TrialKindName(kind), why, PlanText(plan));
 		m_last_reason = a.reason;
 		return a;
@@ -762,7 +778,10 @@ namespace Placement
 		PushBounded(m_hist_fps, w.fps, n);
 		PushBounded(m_hist_speed, w.speed_pct, n);
 		if (w.cpu_ms_per_frame)
+		{
 			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
+			PushBounded(m_hist_cpu_frames, w.cpu_frames, n);
+		}
 		PushBounded(m_hist_longest, w.longest_frame_ms, n);
 		PushBounded(m_hist_lowered, w.ee_rate_lowered ? 1.0 : 0.0, n);
 		if (w.guest)
@@ -952,7 +971,7 @@ namespace Placement
 		}
 		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
 		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
-		const double must_save = m_policy.cpu_bar * Median(m_hist_cpu) * 1e-3;
+		const double must_save = m_policy.cpu_bar * TotalPerFrame(m_hist_cpu, m_hist_cpu_frames) * 1e-3;
 		for (const Candidate& c : ranked)
 		{
 			if (StructuralDistance(c.plan, m_current) != 0 || FreeDistance(c.plan, m_current) != 1 || refused(c.plan) || !c.score)
@@ -1078,7 +1097,10 @@ namespace Placement
 		t.fps.push_back(w.fps);
 		t.speed.push_back(w.speed_pct);
 		if (w.cpu_ms_per_frame)
+		{
 			t.cpu.push_back(*w.cpu_ms_per_frame);
+			t.cpu_frames.push_back(w.cpu_frames);
+		}
 		t.longest.push_back(w.longest_frame_ms);
 		t.lowered |= w.ee_rate_lowered;
 		t.late |= w.late && !LateAsWhileSpinning();
@@ -1098,13 +1120,15 @@ namespace Placement
 
 		if (t.kind == TrialKind::Free)
 		{
-			const double before = Median(t.base_cpu);
-			const double after = Median(t.cpu);
+			const double before = TotalPerFrame(t.base_cpu, t.base_cpu_frames);
+			const double after = TotalPerFrame(t.cpu, t.cpu_frames);
 			const double lb = Median(t.base_longest);
 			const double la = Median(t.longest);
 			const bool have = before > 0 && after > 0 && t.cpu.size() * 2 >= t.fps.size();
 			const double fall = have ? 1.0 - after / before : 0.0;
 			const double rise = la - lb;
+			// The same figures as processors kept busy, which can be read against the thread usage of the performance log.
+			const std::string busy = fmt::format("{:.1f} -> {:.1f} processors busy", before * Median(t.base_fps) * 1e-3, after * Median(t.fps) * 1e-3);
 			if (have && fall >= m_policy.cpu_bar && rise <= m_policy.longest_frame_slack_ms && !t.late)
 			{
 				keep.before = before;
@@ -1112,8 +1136,8 @@ namespace Placement
 				keep.bar = m_policy.cpu_bar;
 				keep.longest_before = lb;
 				keep.longest_after = la;
-				keep.reason = fmt::format("kept: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%), longest frame {:.2f} -> {:.2f} ms",
-					before, after, -fall * 100.0, lb, la);
+				keep.reason = fmt::format("kept: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, {}), longest frame {:.2f} -> {:.2f} ms",
+					before, after, -fall * 100.0, busy, lb, la);
 				if (HasSleep(t.plan) && m_spin_windows > 0)
 					keep.spin_late = SpinLate{m_spin_late, m_spin_windows};
 				m_last_reason = keep.reason;
@@ -1127,8 +1151,8 @@ namespace Placement
 			if (!have)
 				why = "undone: no processor time measured";
 			else if (fall < m_policy.cpu_bar)
-				why = fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%), longest frame {:.2f} -> {:.2f} ms",
-					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, lb, la);
+				why = fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%, {}), longest frame {:.2f} -> {:.2f} ms",
+					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, busy, lb, la);
 			else if (rise > m_policy.longest_frame_slack_ms)
 				why = fmt::format("undone for the longest frame: {:.2f} -> {:.2f} ms, over the {:.1f} ms allowed (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)",
 					lb, la, m_policy.longest_frame_slack_ms, before, after, -fall * 100.0);

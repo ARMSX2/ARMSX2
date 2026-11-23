@@ -61,7 +61,7 @@
 //               candidate for free_streak windows in a row. A candidate only where the
 //               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
 //               spins less than that cannot save it. Kept when
-//               process CPU time per frame falls by cpu_bar and the longest frame per window rises by no more than
+//               process CPU time per frame (the stretch's total over its frames) falls by cpu_bar and the longest frame per window rises by no more than
 //               longest_frame_slack_ms. A sleeping wait that brings a late frame is undone at once, in its trial or
 //               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
 //               frame in a window that is settling (after a boot, a state load, a structural switch or the change
@@ -275,8 +275,11 @@ namespace Placement
 		/// The EE cycle rate changed during the window (the governor stepped, or gave a rate back): the window is a
 		/// hitch, as a renderer stall is, and so is the one after it.
 		bool ee_rate_changed = false;
-		/// Processor time of the whole process per frame, ms.
+		/// Processor time of the whole process per frame, ms, and the frames that figure is over (0: not known, counted
+		/// as one window). A stretch of windows is judged on its total time over its total frames: the kernel's counters
+		/// can deliver a busy thread's time in lumps, which leaves most windows low and a few high.
 		std::optional<double> cpu_ms_per_frame;
+		double cpu_frames = 0;
 		/// The demand measured in this window under the plan in effect; empty when it could not be built.
 		std::optional<Demand> demand;
 		/// The game's own work per frame over the window; empty when not counted.
@@ -445,9 +448,11 @@ namespace Placement
 			double settle_left = 0;
 			std::vector<double> base_fps;
 			std::vector<double> base_cpu;
+			std::vector<double> base_cpu_frames;
 			std::vector<double> base_longest;
 			std::vector<double> fps;
 			std::vector<double> cpu;
+			std::vector<double> cpu_frames;
 			std::vector<double> longest;
 			bool late = false;
 			/// Windows to measure (doubled after a noisy baseline), and the stalled windows passed over so far.
@@ -618,6 +623,7 @@ namespace Placement
 		std::vector<double> m_hist_fps;
 		std::vector<double> m_hist_speed;
 		std::vector<double> m_hist_cpu;
+		std::vector<double> m_hist_cpu_frames;
 		std::vector<double> m_hist_longest;
 		std::vector<double> m_hist_lowered; // 1 where the window ran under the player's EE cycle rate
 		std::vector<GuestLoad> m_hist_guest;

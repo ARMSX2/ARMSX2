@@ -646,7 +646,10 @@ namespace Placement
 			rt.last_record_seq = rec.seq;
 			w.longest_frame_ms = rec.frame_ms_max;
 			if (rec.process_cpu_ms > 0)
+			{
 				w.cpu_ms_per_frame = rec.process_cpu_ms / static_cast<double>(rec.frames);
+				w.cpu_frames = static_cast<double>(rec.frames);
+			}
 
 			DemandWindow dw;
 			dw.threads = rec.threads;

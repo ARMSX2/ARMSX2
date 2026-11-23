@@ -2262,6 +2262,31 @@ TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 }
 
+TEST(PlacementController, AFreeTrialIsJudgedOnItsTotalCpuNotTheMedianWindow)
+{
+	// The RG 476H kept a sleep on "CPU 34.89 -> 12.08 ms per frame (-65.4%)" while its threads were busy about 3.6
+	// cores: some 60 ms a frame. Processor time that reaches the counters in lumps reads low in most half-second
+	// windows and very high in a few; the median window then shows a saving the process never made. Here the trial
+	// costs what the baseline costs, 60 ms a frame, but three windows in four read 12 and the fourth 204.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	int k = 0;
+	rig.cpu_of = [&](const Plan& p) {
+		if (p.waits == StandingLayout(rig.host, rig.limits).waits)
+			return 60.0;
+		return (++k % 4 == 0) ? 204.0 : 12.0;
+	};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_EQ(start.trial, TrialKind::Free);
+	const ControllerAction verdict = rig.FeedUntilAction();
+	EXPECT_EQ(verdict.kind, Kind::Undo) << verdict.reason;
+	EXPECT_NEAR(verdict.after, 60.0, 1e-9) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("3.6 -> 3.6 processors busy"), std::string::npos) << "readable against the performance log: " << verdict.reason;
+}
+
 TEST(PlacementController, AFreeTrialNeedsABaselineWhoseCpuHolds)
 {
 	// The RG 476H kept a sleep on "CPU 34.89 -> 12.08 ms per frame (-65.4%)", the window it started on reading 14.35: a
