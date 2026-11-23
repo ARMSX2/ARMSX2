@@ -26,6 +26,7 @@ namespace Placement
 		constexpr const char* kSpinLatePrefix = "PlacementSpinLate.";
 		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
 		constexpr const char* kSleepProbePrefix = "PlacementSleepProbe.";
+		constexpr const char* kSleepOffPrefix = "PlacementSleepOff.";
 
 		const char* SwitchName(Thread t)
 		{
@@ -263,6 +264,41 @@ namespace Placement
 		}
 	} // namespace
 
+	namespace
+	{
+		// "ssssSs ssSsss": the waits of each plan judged, in WaitGroup order; empty when any entry does not read or has
+		// nothing asleep.
+		std::vector<std::array<Wait, kWaitGroupCount>> DecodeWaitsList(const std::string& value)
+		{
+			std::vector<std::array<Wait, kWaitGroupCount>> out;
+			std::istringstream in(value);
+			std::string word;
+			while (in >> word)
+			{
+				if (word.size() != kWaitGroupCount || word.find_first_not_of("sS") != std::string::npos || word.find('S') == std::string::npos)
+					return {};
+				std::array<Wait, kWaitGroupCount> waits;
+				for (size_t g = 0; g < kWaitGroupCount; g++)
+					waits[g] = word[g] == 'S' ? Wait::Sleep : Wait::Spin;
+				out.push_back(waits);
+			}
+			return out;
+		}
+
+		std::string EncodeWaitsList(const std::vector<std::array<Wait, kWaitGroupCount>>& list)
+		{
+			std::string out;
+			for (const std::array<Wait, kWaitGroupCount>& waits : list)
+			{
+				if (!out.empty())
+					out += ' ';
+				for (Wait w : waits)
+					out += w == Wait::Sleep ? 'S' : 's';
+			}
+			return out;
+		}
+	} // namespace
+
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes)
 	{
 		StoredRecord record;
@@ -271,6 +307,7 @@ namespace Placement
 		const std::string spin_late_key = std::string(kSpinLatePrefix) + signature;
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const std::string sleep_probe_key = std::string(kSleepProbePrefix) + signature;
+		const std::string sleep_off_key = std::string(kSleepOffPrefix) + signature;
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -300,6 +337,10 @@ namespace Placement
 			{
 				record.sleep_probe = DecodeSleepProbe(value, classes);
 			}
+			else if (key == sleep_off_key)
+			{
+				record.sleep_verdicts.off = DecodeWaitsList(value);
+			}
 			else if (StartsWith(key, undecided_prefix.c_str()))
 			{
 				if (const std::optional<Thread> t = SwitchOfName(std::string_view(key).substr(undecided_prefix.size())))
@@ -312,6 +353,21 @@ namespace Placement
 			{
 				if (const std::optional<Plan> p = DecodePlan(value, classes); p && *p == StandingMasks(*p, classes))
 					record.rejected.push_back(*p);
+			}
+		}
+		// A kept plan written before its sleep was ruled off is read with those groups spinning.
+		if (record.kept)
+		{
+			for (const std::array<Wait, kWaitGroupCount>& off : record.sleep_verdicts.off)
+			{
+				if (std::equal(off.begin(), off.end(), record.kept->waits.begin(), [](Wait o, Wait k) { return o != Wait::Sleep || k == Wait::Sleep; }))
+				{
+					for (size_t g = 0; g < kWaitGroupCount; g++)
+					{
+						if (off[g] == Wait::Sleep)
+							record.kept->waits[g] = Wait::Spin;
+					}
+				}
 			}
 		}
 		return record;
@@ -353,6 +409,18 @@ namespace Placement
 	void RemoveSleepProbe(SettingsInterface& si, const std::string& signature)
 	{
 		si.DeleteValue(AutoTune::kStoreSection, (std::string(kSleepProbePrefix) + signature).c_str());
+	}
+
+	void WriteSleepVerdicts(SettingsInterface& si, const std::string& signature, const SleepVerdicts& verdicts)
+	{
+		const std::string key = std::string(kSleepOffPrefix) + signature;
+		if (verdicts.off.empty())
+		{
+			si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+			return;
+		}
+		AutoTune::WriteStoreVersion(si);
+		si.SetStringValue(AutoTune::kStoreSection, key.c_str(), EncodeWaitsList(verdicts.off).c_str());
 	}
 
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows)

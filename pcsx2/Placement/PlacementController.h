@@ -73,19 +73,20 @@
 //               spins less than that cannot save it. Kept when
 //               process CPU time per frame (the stretch's total over its frames) falls by cpu_bar and the longest frame per window rises by no more than
 //               twice the baseline's spread of it, or longest_frame_slack_ms if that is more. A sleeping wait that brings a late frame is undone at once, in its trial or
-//               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
-//               frame in a window that is settling (after a boot, a state load, a structural switch or the change
-//               itself) is the hitch and does not count against a sleeping wait. Nor does one the game makes while
-//               spinning too: once late_rate_windows windows have been seen with every wait spinning, a late frame
-//               under a sleep counts against it only where the share of late windows under sleeping waits is over
-//               late_rate_factor times the share while spinning. Those counts are stored with a kept sleep
-//               (SpinLate) and seed the next boot, which never spins and so could not measure them itself. A sleep
-//               dropped for a late frame before there are late_rate_windows of spinning is not yet a failure: the
-//               windows that follow spin and are counted, and then it is judged: late as often while spinning, a kept
-//               sleep goes back (stored with the rate) and a trial's may be tried again; still not, once the game has
-//               spun late_rate_factor times as many windows as it slept per late frame, it is a failure as above. The
-//               rate is stored either way. Until then the counts are stored as they grow (SleepProbeState), and a
-//               boot that ends first hands them to the next, which spins and goes on counting to the verdict.
+//               later. A late frame in a window that is settling (after a boot, a state load, a structural switch or
+//               the change itself) is the hitch and does not count against a sleeping wait. Nor does one the game
+//               makes while spinning too: once late_rate_windows windows have been seen with every wait spinning, a
+//               late frame under a sleep counts against it only where the share of late windows under sleeping waits
+//               is over late_rate_factor times the share while spinning. Those counts are stored with a kept sleep
+//               (SpinLate) and seed the next boot, which never spins and so could not measure them itself. The sleep
+//               is to blame once the game has also spun late_rate_factor times as many windows as it slept per late
+//               frame: then it is ruled off (SleepVerdicts) for the game and layout, and no plan with those waits
+//               asleep is tried or kept again until the record is reset. A sleep dropped before the spinning count can
+//               say either is not yet judged: the windows that follow spin and are counted, and then it is judged: late
+//               as often while spinning, a kept sleep goes back (stored with the rate) and a trial's may be tried
+//               again; otherwise it is ruled off. The rate is stored either way. Until then the counts are stored as
+//               they grow (SleepProbeState), and a boot that ends first hands them to the next, which spins and goes
+//               on counting to the verdict.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -184,8 +185,6 @@ namespace Placement
 		/// The least a free change's longest frame per window may rise; more where the baseline's window maxima spread
 		/// more (twice their spread, as spread_factor does for the frame rate).
 		double longest_frame_slack_ms = 1.0;
-		double sleep_retry_seconds = 60.0;
-		uint32_t sleep_max_failures = 2;
 		/// The late-frame rate while spinning is a reference once this many windows (30 s) of it are in, and a sleep is
 		/// blamed for a late frame only where its own rate is over this many times that.
 		uint32_t late_rate_windows = 60;
@@ -372,6 +371,16 @@ namespace Placement
 		bool operator==(const SleepProbeState&) const = default;
 	};
 
+	/// Verdicts on sleeping waits that hold for the game and layout until the record is reset. Each entry is the waits of
+	/// the plan judged: the groups it had asleep.
+	struct SleepVerdicts
+	{
+		/// The spinning count said a late frame was the sleep's: no plan that has all of an entry's groups asleep is tried,
+		/// kept or put back.
+		std::vector<std::array<Wait, kWaitGroupCount>> off;
+		bool operator==(const SleepVerdicts&) const = default;
+	};
+
 	/// A structural switch that came to no verdict in an earlier session: a void or cancelled look, two looks that
 	/// disagree, or gains too small to keep on. Kept per game, layout and switch (PlacementStore), with the looks that
 	/// counted (not void, not cancelled): their number and the sum of their gains.
@@ -431,6 +440,8 @@ namespace Placement
 		/// the stored counts no longer apply), remove them.
 		std::optional<SleepProbeState> sleep_probe;
 		bool sleep_probe_done = false;
+		/// The sleep verdicts as the record should now hold them; empty when none changed.
+		std::optional<SleepVerdicts> sleep_verdicts;
 		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
 		/// and the bar the relative change had to clear.
 		double before = 0;
@@ -462,9 +473,10 @@ namespace Placement
 		/// A new session on `in_effect`, with the losses already remembered for this game and layout.
 		/// `spin_late` is what the record holds of the game's late frames while spinning, `undecided` its switches that
 		/// came to no verdict in earlier sessions.
-		/// `sleep_probe` is a dropped sleep whose verdict an earlier session did not reach.
+		/// `sleep_probe` is a dropped sleep whose verdict an earlier session did not reach, `sleep_verdicts` the verdicts
+		/// earlier sessions reached.
 		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {}, std::vector<UndecidedSwitch> undecided = {},
-			std::optional<SleepProbeState> sleep_probe = {});
+			std::optional<SleepProbeState> sleep_probe = {}, SleepVerdicts sleep_verdicts = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
@@ -605,13 +617,6 @@ namespace Placement
 			std::string note;
 		};
 
-		struct SleepRecord
-		{
-			Plan plan;
-			uint32_t failures = 0;
-			double retry_at = 0; // m_clock seconds
-		};
-
 		void ClearHistory();
 		/// A pair of looks has its verdict: auto-tune's turn begins, where it runs.
 		void PairEnded();
@@ -672,8 +677,13 @@ namespace Placement
 		ControllerAction JudgeSleepProbe();
 		/// Late windows under sleeping waits are no more frequent than the game's own while every wait spins.
 		bool LateAsWhileSpinning() const;
-		bool SleepRetryDue(const Plan& plan) const;
-		void NoteSleepFailure(const Plan& plan);
+		/// The spinning count is enough to blame the sleep: not late as while spinning, and the game has spun
+		/// late_rate_factor times as many windows as it slept per late frame.
+		bool SleepToBlame() const;
+		/// `plan` has asleep all the groups of a sleep ruled off.
+		bool SleepRuledOff(const Plan& plan) const;
+		/// `plan`'s sleep is ruled off for good; `a` carries the verdicts to store.
+		void RuleSleepOff(const Plan& plan, ControllerAction& a);
 		/// The prime arbiter, once a window outside a trial.
 		std::optional<ControllerAction> ArbitratePrime(const ControllerWindow& w, const ControllerContext& ctx);
 		void ResetPrimeArbiter();
@@ -693,7 +703,7 @@ namespace Placement
 		bool m_long_baseline = false;
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
-		std::vector<SleepRecord> m_sleep;
+		SleepVerdicts m_sleep_verdicts;
 		/// A sleeping plan dropped for a late frame before there was a spinning rate, and whether it was the kept plan.
 		struct SleepProbe
 		{

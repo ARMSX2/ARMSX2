@@ -21,6 +21,10 @@
 // wait dropped for a late frame whose verdict still waits for enough windows of spinning, with the counts so far: the next
 // boot goes on counting from them (PlacementController::SleepProbeState). The verdict removes it.
 //
+// PlacementSleepOff.<layout> = ssssSs ... is the waits of each plan whose sleep a late-frame verdict ruled off, in
+// WaitGroup order: no plan with all of an entry's groups asleep is tried or kept on that layout again
+// (PlacementController::SleepVerdicts), and a kept plan that has them is read with them spinning.
+//
 // PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a
 // switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its
 // looks decide it after the second such session (PlacementController).
@@ -67,6 +71,7 @@ namespace Placement
 		std::vector<UndecidedSwitch> undecided;
 		/// A dropped sleep still waiting for its verdict.
 		std::optional<SleepProbeState> sleep_probe;
+		SleepVerdicts sleep_verdicts;
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
@@ -74,6 +79,8 @@ namespace Placement
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows);
 	void WriteSleepProbe(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const SleepProbeState& probe);
 	void RemoveSleepProbe(SettingsInterface& si, const std::string& signature);
+	/// Writes the layout's sleep verdicts, replacing what it held.
+	void WriteSleepVerdicts(SettingsInterface& si, const std::string& signature, const SleepVerdicts& verdicts);
 	/// Writes the switch's line, replacing the one for the same thread.
 	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry);
 	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread);

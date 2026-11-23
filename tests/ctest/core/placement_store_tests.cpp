@@ -398,3 +398,47 @@ TEST(PlacementStore, ADroppedSleepsCountsAreStoredUntilTheVerdictAndTheResetClea
 	EXPECT_TRUE(AutoTune::Reset(game).had_record);
 	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value());
 }
+
+TEST(PlacementStore, ASleepRuledOffIsStoredForTheLayoutAndTheKeptPlanIsReadWithoutIt)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	Plan limiter = StandingLayout(host, Fixed(false, false, true));
+	limiter.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	SleepVerdicts verdicts;
+	verdicts.off.push_back(limiter.waits);
+	verdicts.off.push_back(GsSleeping(host, Fixed(false, false, true)).waits);
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
+	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_verdicts.off.empty())
+		<< "another layout's verdicts are its own";
+
+	// A kept plan that has a ruled-off sleep (written before the verdict) is read with that group spinning; other sleeps
+	// stay.
+	Plan kept = limiter;
+	kept.waits[static_cast<size_t>(WaitGroup::VU1ForWork)] = Wait::Sleep;
+	WriteKeptPlan(game, sig, classes, kept);
+	const StoredRecord r = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(r.kept.has_value());
+	EXPECT_EQ(r.kept->WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	EXPECT_EQ(r.kept->WaitOf(WaitGroup::VU1ForWork), Wait::Sleep);
+
+	// Written again, it replaces; an empty set removes the line; a malformed entry is not read.
+	verdicts.off.pop_back();
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
+	WriteSleepVerdicts(game, sig, SleepVerdicts{});
+	EXPECT_FALSE(game.ContainsValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str()));
+	for (const char* bad : {"ssssSx", "ssss", "ssssSs ssss"})
+	{
+		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str(), bad);
+		EXPECT_TRUE(ReadStoredRecord(game, sig, classes).sleep_verdicts.off.empty()) << bad;
+	}
+
+	// The reset clears them.
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).sleep_verdicts.off.empty());
+}

@@ -213,6 +213,11 @@ namespace Placement
 						RemoveSleepProbe(si, rt.signature);
 				});
 			}
+			if (a.sleep_verdicts)
+			{
+				RecordFor(rt, rt.signature, rt.classes).sleep_verdicts = *a.sleep_verdicts;
+				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSleepVerdicts(si, rt.signature, *a.sleep_verdicts); });
+			}
 			if (!a.undecided.empty())
 			{
 				StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
@@ -295,7 +300,7 @@ namespace Placement
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
 			rt.controller.Begin(*plan, record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided,
-				record.sleep_probe);
+				record.sleep_probe, record.sleep_verdicts);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -331,7 +336,7 @@ namespace Placement
 			if (!kept)
 				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
 			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided,
-				record.sleep_probe);
+				record.sleep_probe, record.sleep_verdicts);
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
 				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));
