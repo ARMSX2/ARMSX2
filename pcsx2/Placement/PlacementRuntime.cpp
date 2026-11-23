@@ -243,8 +243,12 @@ namespace Placement
 					break;
 				case Kind::Session:
 					// On for this session only: the structure follows it through later settings loads, the record keeps
-					// no plan, and a later boot starts from the stored record again.
-					Apply(rt, a.plan);
+					// no plan, and a later boot starts from the stored record again. A trial cut short leaves it where it
+					// already is: nothing to apply, and auto-tune is not told of a change that did not happen.
+					if (const std::optional<Plan> now = PlanInEffect(); now && PlacementController::SamePlan(*now, a.plan))
+						rt.structure = StructureOf(a.plan);
+					else
+						Apply(rt, a.plan);
 					if (a.unjudged)
 					{
 						record.no_verdict++;
