@@ -69,7 +69,7 @@
 //               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
 //               spins less than that cannot save it. Kept when
 //               process CPU time per frame (the stretch's total over its frames) falls by cpu_bar and the longest frame per window rises by no more than
-//               longest_frame_slack_ms. A sleeping wait that brings a late frame is undone at once, in its trial or
+//               twice the baseline's spread of it, or longest_frame_slack_ms if that is more. A sleeping wait that brings a late frame is undone at once, in its trial or
 //               later, and retried once after sleep_retry_seconds; a second late frame makes it a loss. A late
 //               frame in a window that is settling (after a boot, a state load, a structural switch or the change
 //               itself) is the hitch and does not count against a sleeping wait. Nor does one the game makes while
@@ -172,6 +172,8 @@ namespace Placement
 		uint32_t free_streak = 4;
 		/// Bars on a free change at full speed.
 		double cpu_bar = 0.03;
+		/// The least a free change's longest frame per window may rise; more where the baseline's window maxima spread
+		/// more (twice their spread, as spread_factor does for the frame rate).
 		double longest_frame_slack_ms = 1.0;
 		double sleep_retry_seconds = 60.0;
 		uint32_t sleep_max_failures = 2;

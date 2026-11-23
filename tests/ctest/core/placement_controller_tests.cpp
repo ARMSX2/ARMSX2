@@ -1429,6 +1429,37 @@ TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheCha
 	EXPECT_NE(undo.reason.find("asleep"), std::string::npos) << undo.reason;
 }
 
+TEST(PlacementController, AFreeTrialsLongestFrameAllowanceFollowsTheBaselinesOwnSpread)
+{
+	// Spider-Man 3 on the SD865 runs 30 ms frames whose longest frame per window moves by a millisecond or more on its
+	// own. A sleep that saved 5.5% of the CPU was rejected for good for 30.28 -> 31.86 ms against a fixed 1.0 ms. The
+	// allowance is now twice the baseline's own spread of the window maxima, as the frame-rate bar is, with 1.0 ms as
+	// the floor.
+	const auto sleeps = [](const Plan& p) {
+		return std::any_of(p.waits.begin(), p.waits.end(), [](Wait w) { return w == Wait::Sleep; });
+	};
+	const auto run = [&](std::vector<double> spinning, double rise) {
+		Rig rig;
+		rig.demand = LightDemand();
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [&](const Plan& p) { return sleeps(p) ? 38.7 : 40.9; };
+		size_t k = 0;
+		rig.longest_of = [&, spinning, rise](const Plan& p) { return spinning[k++ % spinning.size()] + (sleeps(p) ? rise : 0.0); };
+		rig.Begin(StandingLayout(rig.host, rig.limits));
+		EXPECT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+		return rig.FeedUntilAction();
+	};
+
+	// Maxima spreading 29 to 32 ms: about 1.5 ms of spread, so an allowance of about 3 ms. A rise of 1.6 ms is kept.
+	const ControllerAction wide = run({29.0, 31.0, 30.0, 32.0, 29.5, 31.5}, 1.6);
+	EXPECT_EQ(wide.kind, Kind::Keep) << wide.reason;
+
+	// Maxima that hold within a tenth of a millisecond: the floor of 1.0 ms stands, and the same rise is undone.
+	const ControllerAction calm = run({30.2, 30.3, 30.25, 30.3}, 1.6);
+	ASSERT_EQ(calm.kind, Kind::Undo) << calm.reason;
+	EXPECT_NE(calm.reason.find("over the 1.0 ms allowed"), std::string::npos) << calm.reason;
+}
+
 TEST(PlacementController, AStructuralUndoNamesTheSwitch)
 {
 	Rig rig;

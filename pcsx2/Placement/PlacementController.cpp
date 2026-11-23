@@ -1356,9 +1356,13 @@ namespace Placement
 			const bool have = before > 0 && after > 0 && t.cpu.size() * 2 >= t.fps.size();
 			const double fall = have ? 1.0 - after / before : 0.0;
 			const double rise = la - lb;
+			// The longest frame may rise by twice the baseline's own spread of it, as the frame-rate bar allows twice the
+			// spread of the rate, and by longest_frame_slack_ms at least.
+			const Summary ls = Summarize(t.base_longest);
+			const double allowed = std::max(m_policy.longest_frame_slack_ms, m_policy.spread_factor * ls.spread * ls.median);
 			// The same figures as processors kept busy, which can be read against the thread usage of the performance log.
 			const std::string busy = fmt::format("{:.1f} -> {:.1f} processors busy", before * Median(t.base_fps) * 1e-3, after * Median(t.fps) * 1e-3);
-			if (have && fall >= m_policy.cpu_bar && rise <= m_policy.longest_frame_slack_ms && !t.late)
+			if (have && fall >= m_policy.cpu_bar && rise <= allowed && !t.late)
 			{
 				keep.before = before;
 				keep.after = after;
@@ -1382,9 +1386,9 @@ namespace Placement
 			else if (fall < m_policy.cpu_bar)
 				why = fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%, {}), longest frame {:.2f} -> {:.2f} ms",
 					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, busy, lb, la);
-			else if (rise > m_policy.longest_frame_slack_ms)
+			else if (rise > allowed)
 				why = fmt::format("undone for the longest frame: {:.2f} -> {:.2f} ms, over the {:.1f} ms allowed (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)",
-					lb, la, m_policy.longest_frame_slack_ms, before, after, -fall * 100.0);
+					lb, la, allowed, before, after, -fall * 100.0);
 			else
 				why = fmt::format("undone for a late frame (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)", before, after, -fall * 100.0);
 			ControllerAction a = UndoTrial(LossOrSession(), std::move(why) + OffBaseNote());
