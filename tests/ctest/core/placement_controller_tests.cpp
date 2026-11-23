@@ -767,6 +767,47 @@ TEST(PlacementBottleneck, NfsHotPursuit2OnTheMq65TriesTheSplitThenTheIopThread)
 	EXPECT_TRUE(trials[1].iop_thread && !trials[1].gs_split);
 }
 
+namespace
+{
+	// The RG 476H (Unisoc T820) as its log names it, 1024x1_869x3_336x4: the A76 prime, three A76s, four A55s.
+	const std::vector<u32> kRg476h = {336, 336, 336, 336, 869, 869, 869, 1024};
+	// God of War II there at 88% speed: the EE thread 98% of the frame, the GS 77%.
+	const Measured kGow2Rg476h{52.7, 980, 10, 770, 0, 650};
+} // namespace
+
+TEST(PlacementBottleneck, GodOfWarIiOnTheRg476hTriesTheIopThreadFirst)
+{
+	const ControllerAction a = FirstTrialOn(kRg476h, kGow2Rg476h);
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_TRUE(a.plan.iop_thread) << a.reason;
+	EXPECT_FALSE(a.plan.gs_split) << a.reason;
+	EXPECT_NE(a.reason.find("the EE is saturated"), std::string::npos) << a.reason;
+}
+
+TEST(PlacementBottleneck, WhenTheFullerThreadsSwitchIsRememberedTheLineSaysSo)
+{
+	// The owner's log: every trial was "the split, for the GS" with the EE at 98%. From an empty record the IOP thread
+	// comes first (above); the split comes first only where the record holds the IOP thread as a loss, and the line says so.
+	const HostView host = View(kRg476h);
+	const Plan standing = StandingLayout(host, {});
+	Plan iop_lost = standing;
+	iop_lost.iop_thread = true;
+	iop_lost = StandingMasks(iop_lost, DeriveClasses(host));
+	const std::vector<Plan> trials = StructuralTrials(kRg476h, kGow2Rg476h, 30.0, {iop_lost});
+	ASSERT_FALSE(trials.empty());
+	EXPECT_TRUE(trials[0].gs_split);
+
+	Rig rig;
+	rig.host = host;
+	rig.limits = {};
+	rig.demand = Shape(kGow2Rg476h.fps, kGow2Rg476h.ee, kGow2Rg476h.gs, 0, kGow2Rg476h.vu1, 0);
+	rig.fps_of = [](const Plan&) { return kGow2Rg476h.fps; };
+	rig.Begin(standing, {iop_lost});
+	const ControllerAction a = rig.FeedUntilAction(30.0);
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_NE(a.reason.find("the EE thread is the fuller; the IOP thread is remembered as not helping"), std::string::npos) << a.reason;
+}
+
 TEST(PlacementBottleneck, ShadowOfTheColossusOnTheMq65IsEeBoundByTheMeasurement)
 {
 	// At 66.7% speed (20 internal frames a second, not its full rate): EE 915 + 10 (93%), GS 743 + 22 (77%). The EE is

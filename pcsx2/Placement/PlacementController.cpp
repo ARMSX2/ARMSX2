@@ -545,6 +545,72 @@ namespace Placement
 		return {};
 	}
 
+	std::vector<PlacementController::SwitchChoice> PlacementController::SwitchOrder(const ControllerContext& ctx, const Demand& d,
+		const std::array<FrameShare, kThreadCount>& share) const
+	{
+		// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it measures
+		// is the switch's. First the switch that relieves the thread with the larger share (the IOP thread for the EE, the
+		// split for the GS), then the one for the other thread, then the ranked order. Each is tried once: a loss is
+		// remembered, and so is the plan a kept switch beat.
+		const double ee_share = share[static_cast<size_t>(Thread::EE)].work;
+		const double gs_share = share[static_cast<size_t>(Thread::GSFront)].work;
+		const bool ee_full = ee_share >= m_policy.saturated_share;
+		const bool gs_full = gs_share >= m_policy.saturated_share;
+		const bool ee_first = ee_share >= gs_share;
+		const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
+		const auto relieves_ee = [&](const Plan& p) { return p.iop_thread && !m_current.iop_thread; };
+		const auto relieves_gs = [&](const Plan& p) { return p.gs_split && !m_current.gs_split; };
+		// Turning the IOP or VU1 thread off puts its work on the EE thread, the split off puts the back thread's on the GS
+		// front: neither is tried while that thread is saturated.
+		const auto loads_saturated = [&](const Plan& p) {
+			const bool onto_ee = (m_current.iop_thread && !p.iop_thread) || (m_current.vu1_thread && !p.vu1_thread);
+			const bool onto_gs = m_current.gs_split && !p.gs_split;
+			return (ee_full && onto_ee) || (gs_full && onto_gs);
+		};
+		const auto refused = [&](const Plan& p) {
+			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected);
+		};
+		// Why the switch for the fuller thread is not first, when it is not: said on the trial's line.
+		std::string fuller_note;
+		{
+			const auto fuller_switch = [&](const Plan& p) { return ee_first ? relieves_ee(p) : relieves_gs(p); };
+			const char* name = ee_first ? "the IOP thread" : "the split";
+			const auto it = std::find_if(switches.begin(), switches.end(), [&](const Candidate& c) { return fuller_switch(c.plan); });
+			if ((ee_first && m_current.iop_thread) || (!ee_first && m_current.gs_split))
+				fuller_note = fmt::format("{} is on already", name);
+			else if (it == switches.end())
+				fuller_note = fmt::format("{} is not possible or does not fit here", name);
+			else if (IsRejected(it->plan, m_current, m_rejected))
+				fuller_note = fmt::format("{} is remembered as not helping", name);
+			else if (IsRejected(it->plan, m_current, m_session_rejected))
+				fuller_note = fmt::format("{} is given up for this session", name);
+		}
+		std::vector<SwitchChoice> out;
+		enum class Pass { Fuller, Other, Any };
+		for (const Pass pass : {Pass::Fuller, Pass::Other, Pass::Any})
+		{
+			for (const Candidate& c : switches)
+			{
+				const bool fuller = ee_first ? relieves_ee(c.plan) : relieves_gs(c.plan);
+				const bool other = ee_first ? relieves_gs(c.plan) : relieves_ee(c.plan);
+				if (refused(c.plan) || loads_saturated(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other))
+					continue;
+				if (!ctx.waits_settable && c.plan.waits != m_current.waits)
+					continue;
+				if (std::any_of(out.begin(), out.end(), [&](const SwitchChoice& x) { return x.plan == c.plan; }))
+					continue;
+				SwitchChoice sc;
+				sc.plan = c.plan;
+				sc.relief = pass != Pass::Any;
+				sc.for_ee = sc.relief && relieves_ee(c.plan);
+				if (pass != Pass::Fuller)
+					sc.fuller_note = fuller_note;
+				out.push_back(sc);
+			}
+		}
+		return out;
+	}
+
 	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
 	{
 		const size_t n = BaselineLength();
@@ -629,51 +695,26 @@ namespace Placement
 			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
 			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall)
 			{
-				// The plan in effect with one thread added or removed: a trial of a switch moves nothing else, so what it
-				// measures is the switch's. First the switch that relieves the thread with the larger share (the IOP thread
-				// for the EE, the split for the GS), then the one for the other thread, then the ranked order. Each is tried
-				// once: a loss is remembered, and so is the plan a kept switch beat.
-				const std::vector<Candidate> switches = RankSwitches(ctx.host, d, ctx.limits, m_current);
-				const auto relieves_ee = [&](const Plan& p) { return p.iop_thread && !m_current.iop_thread; };
-				const auto relieves_gs = [&](const Plan& p) { return p.gs_split && !m_current.gs_split; };
-				// Turning the IOP or VU1 thread off puts its work on the EE thread, the split off puts the back thread's on
-				// the GS front: neither is tried while that thread is saturated.
-				const auto loads_saturated = [&](const Plan& p) {
-					const bool onto_ee = (m_current.iop_thread && !p.iop_thread) || (m_current.vu1_thread && !p.vu1_thread);
-					const bool onto_gs = m_current.gs_split && !p.gs_split;
-					return (ee_full && onto_ee) || (gs_full && onto_gs);
-				};
-				enum class Pass { Fuller, Other, Any };
-				for (const Pass pass : {Pass::Fuller, Pass::Other, Pass::Any})
+				for (const SwitchChoice& sc : SwitchOrder(ctx, d, share))
 				{
-					for (const Candidate& c : switches)
+					ControllerAction skip;
+					if (BaselineTooNoisy(sc.plan, &skip))
 					{
-						const bool ee_first = ee_share >= gs_share;
-						const bool fuller = ee_first ? relieves_ee(c.plan) : relieves_gs(c.plan);
-						const bool other = ee_first ? relieves_gs(c.plan) : relieves_ee(c.plan);
-						if (refused(c.plan) || loads_saturated(c.plan) || (pass == Pass::Fuller && !fuller) || (pass == Pass::Other && !other))
-							continue;
-						if (!ctx.waits_settable && c.plan.waits != m_current.waits)
-							continue;
-						ControllerAction skip;
-						if (BaselineTooNoisy(c.plan, &skip))
-						{
-							if (m_long_baseline)
-								m_opportunity = opportunity; // the door stays open for the longer baseline
-							return skip;
-						}
-						const bool relief = pass == Pass::Fuller || pass == Pass::Other;
-						const bool for_ee = relief && relieves_ee(c.plan);
-						const char* why = "";
-						if (relief && for_ee)
-							why = ee_full ? ": the EE is saturated, the IOP thread relieves it" : ": the IOP thread, for the EE";
-						else if (relief)
-							why = gs_full ? ": the GS is saturated, the split relieves it" : ": the split, for the GS";
-						return StartTrial(TrialKind::Structural, c.plan,
-							fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
-								opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
-								share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
+						if (m_long_baseline)
+							m_opportunity = opportunity; // the door stays open for the longer baseline
+						return skip;
 					}
+					std::string why;
+					if (sc.relief && sc.for_ee)
+						why = ee_full ? ": the EE is saturated, the IOP thread relieves it" : ": the IOP thread, for the EE";
+					else if (sc.relief)
+						why = gs_full ? ": the GS is saturated, the split relieves it" : ": the split, for the GS";
+					if (!sc.fuller_note.empty())
+						why += fmt::format(" ({} thread is the fuller; {})", ee_share >= gs_share ? "the EE" : "the GS", sc.fuller_note);
+					return StartTrial(TrialKind::Structural, sc.plan,
+						fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
+							opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
+							share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
 				}
 			}
 

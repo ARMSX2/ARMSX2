@@ -330,6 +330,19 @@ namespace Placement
 		};
 		static Summary Summarize(const std::vector<double>& values);
 
+		/// A switch the controller would try now, in the order it would try them (SwitchOrder).
+		struct SwitchChoice
+		{
+			Plan plan;
+			/// Tried for the fuller or the other thread's relief, not only by the ranked order; and whether for the EE.
+			bool relief = false;
+			bool for_ee = false;
+			/// Why the fuller thread's own switch is not this one (remembered as a loss, given up, does not fit).
+			std::string fuller_note;
+		};
+		/// The switches not yet tried or remembered, that move no work onto a saturated thread, in trial order.
+		std::vector<SwitchChoice> SwitchOrder(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const;
+
 		struct Trial
 		{
 			TrialKind kind = TrialKind::Structural;
