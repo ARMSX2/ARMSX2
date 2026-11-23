@@ -44,9 +44,10 @@
 //               then the one for the other, then the ranked order. A switch that moves work onto a saturated thread (the IOP or VU1 thread off while the
 //               EE is saturated, the split off while the GS is) is not tried. Every switch gets two looks (the plan
 //               before, a new baseline, the same trial). A look wins when the median frame rate beats its baseline by
-//               more than the larger of structural_bar and twice that baseline's own window-to-window spread. Two wins
-//               keep the switch, two losses remember it as not helping, and a win and a loss in either order are
-//               inconclusive: undone, not remembered, and tried again after the cancel backoff below.
+//               more than the larger of structural_bar and twice that baseline's own window-to-window spread, and shows
+//               no gain at no_gain_share of that bar or less. Two wins keep the switch, two looks with no gain remember
+//               it as not helping, and anything else (a win and no gain, or a gain under the bar) is inconclusive:
+//               undone, not remembered, and tried again after the cancel backoff below.
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
 //               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
 //               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
@@ -131,6 +132,12 @@ namespace Placement
 		/// IOP thread was worth +3.7% to God of War II on the RG 55G1, ahead in 5 of 5 pairs; a 5% bar threw it away.
 		double spread_factor = 2.0;
 		double structural_bar = 0.03;
+		/// A look shows no gain when it gains no more than this share of its bar; between that and the bar it is a gain too
+		/// small to keep on, and not a loss. Only two looks with no gain are a loss. A quarter of the bar is at most half the
+		/// baseline's own spread (the bar is twice it, or 3%), so a look under it is within the noise of nothing: the GS
+		/// split on games it does nothing for measured -0.1 to +0.4%. Every clean look of the IOP thread on NFS Hot Pursuit
+		/// 2 on the MQ65 gained 2 to 12%, against bars of 3 to 6%: over a quarter of the bar each time.
+		double no_gain_share = 0.25;
 		/// A structural trial whose bar would be over this many times structural_bar is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
 		/// still over, the trial is skipped and nothing is remembered, so a calmer scene or a later boot can try it.
 		double bar_cap_factor = 2.0;
@@ -463,6 +470,7 @@ namespace Placement
 				double gain = 0;
 				double bar = 0;
 				bool win = false;
+				bool no_gain = false;
 			};
 			std::optional<Look> first_look;
 		};
@@ -476,6 +484,7 @@ namespace Placement
 			double bar = 0;
 			bool to_full_speed = false;
 			bool win = false;
+			bool no_gain = false;
 		};
 
 		/// A look undone and waiting for the baseline after it: the look counts only when that baseline is within the
@@ -489,12 +498,15 @@ namespace Placement
 			double bar = 0;
 			uint32_t look = 1;
 			bool win = false;
+			bool no_gain = false;
 			/// Look 2: what look 1 said.
 			bool first_win = false;
+			bool first_no_gain = false;
 			double gain = 0;
 			double look_bar = 0;
 			bool to_full_speed = false;
-			/// Look 2 lost after a lost look 1: how the loss is remembered once the bracket holds, and what the line adds.
+			/// Look 2 showed no gain after look 1 showed none: how the loss is remembered once the bracket holds, and what the
+			/// line adds.
 			bool forget_for_good = true;
 			std::string note;
 		};

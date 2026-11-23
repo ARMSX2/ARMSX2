@@ -313,6 +313,7 @@ TEST(PlacementController, ABaselineTooNoisyEvenDoubledSkipsTheTrialAndRemembersN
 TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
 {
 	// A baseline that wanders by about 1.5% between windows needs a gain over 4.4% to count, not the 3% of a calm one.
+	// +4% twice is under that bar but well over a quarter of it: no verdict, not a loss.
 	int n = 0;
 	NoisyStart s([](int) { return 40.0; });
 	s.rig.fps_of = [&](const Plan& p) {
@@ -326,8 +327,9 @@ TEST(PlacementController, TheBarRisesWithTheBaselinesOwnSpread)
 	EXPECT_GT(undo.bar, s.rig.ctl.GetPolicy().structural_bar);
 	EXPECT_LT(undo.bar, s.rig.ctl.GetPolicy().bar_cap_factor * s.rig.ctl.GetPolicy().structural_bar);
 	const ControllerAction verdict = s.rig.FeedUntilVerdict();
-	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
-	EXPECT_TRUE(verdict.remembered);
+	EXPECT_EQ(verdict.kind, Kind::None) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("inconclusive"), std::string::npos) << verdict.reason;
+	EXPECT_TRUE(s.rig.ctl.Rejected().empty());
 }
 
 TEST(PlacementController, ARejectedPlanIsNotTriedAgain)
@@ -437,13 +439,17 @@ TEST(PlacementController, AStructuralTrialSettlesForTheHitchAndNeedsThreePercent
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.trial, TrialKind::Structural);
 
-	// 6 s of settle and 4 windows of measurement; a look under the bar gets a second, and two such looks are a loss.
+	// 6 s of settle and 4 windows of measurement; a look under the bar gets a second, and two such looks are not a keep.
+	// Over a quarter of the bar they are not a loss either.
 	EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
 	const ControllerAction undo = rig.FeedUntilAction(2.0);
 	ASSERT_EQ(undo.kind, Kind::Undo);
 	EXPECT_FALSE(undo.remembered);
 	EXPECT_DOUBLE_EQ(undo.bar, rig.ctl.GetPolicy().structural_bar);
-	ASSERT_EQ(rig.FeedUntilVerdict().kind, Kind::Remember);
+	const ControllerAction verdict = rig.FeedUntilVerdict();
+	EXPECT_EQ(verdict.kind, Kind::None) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("inconclusive"), std::string::npos) << verdict.reason;
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
 
 	// The same switch is not tried again with other masks.
 	rig.FeedFor(120.0);
@@ -555,6 +561,29 @@ TEST(PlacementController, ALossNeedsTwoLooksThatAgree)
 	EXPECT_NE(a[4].reason.find("no gain on two looks"), std::string::npos) << a[4].reason;
 }
 
+
+TEST(PlacementController, ALossNeedsTwoLooksThatEachShowNoGain)
+{
+	// NFS Hot Pursuit 2 on the MQ65 stored the IOP thread as not helping on two looks of +4.0% each, against bars raised to
+	// 4.0% and 5.9% by the game's own swings; every clean look of it gained 2 to 12%. A look under its bar but over a
+	// quarter of it is a gain too small to keep on, not a loss: two of them, or one with a gain over the bar, are no
+	// verdict, and nothing is remembered.
+	for (const auto& [first, second] : {std::pair{0.02, 0.025}, std::pair{0.035, 0.02}, std::pair{0.01, -0.01}})
+	{
+		std::vector<ControllerAction> a = TwoLooks(first, second);
+		ASSERT_EQ(a.size(), 5u) << first << " " << second;
+		EXPECT_EQ(a[3].kind, Kind::Undo);
+		EXPECT_FALSE(a[3].remembered);
+		EXPECT_EQ(a[4].kind, Kind::None) << first << " " << second << ": " << a[4].reason;
+		EXPECT_NE(a[4].reason.find("inconclusive"), std::string::npos) << a[4].reason;
+	}
+
+	// Under a quarter of the 3% bar both times (+0.5%, then -1%): no gain, remembered.
+	std::vector<ControllerAction> a = TwoLooks(0.005, -0.01);
+	ASSERT_EQ(a.size(), 5u);
+	ASSERT_EQ(a[4].kind, Kind::Remember) << a[4].reason;
+	EXPECT_TRUE(a[4].remembered);
+}
 
 TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)
 {
@@ -981,7 +1010,7 @@ TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedGsTriesTheSplitAfte
 
 TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort)
 {
-	// The split, +1.4% to 98.3%: not full speed, a loss.
+	// The split, +1.4% to 98.3%: not full speed, so not kept; a gain over a quarter of the bar, so not a loss either.
 	ShortOfFullSpeed g(58.9, true);
 	const ControllerAction start = g.rig.FeedUntilAction(30.0);
 	ASSERT_EQ(start.kind, Kind::StartTrial);
@@ -992,8 +1021,10 @@ TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort
 	EXPECT_FALSE(undo.remembered) << undo.reason;
 	EXPECT_NE(undo.reason.find("not full speed"), std::string::npos) << undo.reason;
 	const ControllerAction verdict = g.rig.FeedUntilVerdict();
-	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
-	EXPECT_TRUE(verdict.remembered);
+	EXPECT_EQ(verdict.kind, Kind::None) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("inconclusive"), std::string::npos) << verdict.reason;
+	EXPECT_FALSE(g.rig.in_effect.gs_split);
+	EXPECT_TRUE(g.rig.ctl.Rejected().empty());
 }
 
 TEST(PlacementBottleneck, ASwitchThatLoadsTheSaturatedThreadIsNotTried)

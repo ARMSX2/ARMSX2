@@ -93,6 +93,11 @@ namespace Placement
 			return text.empty() ? std::string("the same plan") : text;
 		}
 
+		const char* LookText(bool win, bool no_gain)
+		{
+			return win ? "a gain" : no_gain ? "no gain" : "a gain under the bar";
+		}
+
 		const char* DisturbanceName(Disturbance d)
 		{
 			switch (d)
@@ -837,13 +842,14 @@ namespace Placement
 				return a;
 			}
 			if (br.look == 1)
-				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win};
-			else if (br.win != br.first_win)
+				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
+			else if (!br.no_gain || !br.first_no_gain)
 			{
-				// One look says the switch helps and the other that it does not: the scene, not the switch, may have made
-				// the difference. Not remembered either way; tried again after the backoff.
-				const std::string what = fmt::format("inconclusive: the two looks disagree ({} the first time, {} the second), so nothing is remembered",
-					br.first_win ? "a gain" : "no gain", br.win ? "a gain" : "no gain");
+				// Not two looks with no gain (two wins were kept before the bracket): one look says the switch helps and the
+				// other that it does not, or a look gained under its bar. Not remembered either way; tried again after the
+				// backoff.
+				const std::string what = fmt::format("inconclusive: {} the first time, {} the second, so nothing is remembered",
+					LookText(br.first_win, br.first_no_gain), LookText(br.win, br.no_gain));
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
@@ -887,7 +893,7 @@ namespace Placement
 					look.to_full_speed ? std::string(look.win ? "a second look: it reached full speed the first time" :
 																"a second look: it did not reach full speed the first time") :
 										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
-				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win};
+				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win, look.no_gain};
 				m_trial->to_full_speed = look.to_full_speed;
 				return a;
 			}
@@ -1183,6 +1189,7 @@ namespace Placement
 		const double sb = Median(t.base_speed);
 		const double sm = Median(t.speed);
 		const bool win = t.to_full_speed ? (sm >= m_policy.full_speed_pct && sb < m_policy.full_speed_pct) : gain > bar;
+		const bool no_gain = !win && gain <= m_policy.no_gain_share * bar;
 		const std::string figures = t.to_full_speed ? fmt::format("{:.1f}% to {:.1f}% speed{}", sb, sm, win ? ", full speed" : ", not full speed") :
 		                                              fmt::format("{:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%)", b.median, m.median, gain * 100.0, bar * 100.0);
 		const auto undo = [&](Forget forget, std::string reason) {
@@ -1200,6 +1207,7 @@ namespace Placement
 		br.before = b.median;
 		br.bar = bar;
 		br.win = win;
+		br.no_gain = no_gain;
 		br.gain = gain;
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
@@ -1209,12 +1217,12 @@ namespace Placement
 			br.look = 1;
 			ControllerAction a = undo(Forget::Nothing, fmt::format("the {} change measured {}: {} on the first look; a second look after a new baseline, "
 															 "which also checks that the scene held",
-														   TrialKindName(t.kind), figures, win ? "a gain" : "no gain"));
+														   TrialKindName(t.kind), figures, LookText(win, no_gain)));
 			m_bracket = br;
 			return a;
 		}
 		const Trial::Look first = *t.first_look;
-		const std::string first_text = first.win ? std::string(" and a gain the first time") : std::string(" and no gain the first time");
+		const std::string first_text = fmt::format(" and {} the first time", LookText(first.win, first.no_gain));
 		if (win && first.win)
 		{
 			keep.before = b.median;
@@ -1226,9 +1234,10 @@ namespace Placement
 								  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0, first.gain * 100.0, first.bar * 100.0);
 			return KeepStructural(std::move(keep));
 		}
-		// A loss, or two looks that disagree: either way the verdict waits for the baseline after this look.
+		// A loss, or no verdict: either way it waits for the baseline after this look.
 		br.look = 2;
 		br.first_win = first.win;
+		br.first_no_gain = first.no_gain;
 		br.forget_for_good = LossOrSession() == Forget::Loss;
 		br.note = OffBaseNote();
 		ControllerAction a = undo(Forget::Nothing, fmt::format("undid the {} change: {} on the second look{}; the verdict waits for the baseline after it",
