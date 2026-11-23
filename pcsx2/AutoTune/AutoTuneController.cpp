@@ -935,19 +935,24 @@ std::optional<AutoTuneAction> AutoTuneController::OnDisturbance(AutoTuneDisturba
 		m_streak = 0;
 		m_streak_windows.clear();
 	}
-	else if (m_phase == Phase::SettlingAfter)
+	else
 	{
-		// Already settling: wait for whichever is longer.
-		m_phase_seconds = std::max(m_phase_seconds, m_policy.settle_seconds);
-		m_settle_own = m_settle_own || result.has_value();
-		m_streak = 0;
-		m_streak_windows.clear();
-	}
-	else if (m_phase != Phase::WarmUp)
-	{
-		// The settle is auto-tune's own only when it is undoing a trial here.
-		EnterSettle(Phase::SettlingAfter, m_policy.settle_seconds);
-		m_settle_own = result.has_value();
+		// A placement switch's windows are placement's for as long as it settles them, so no diagnosis reads them.
+		const double settle = kind == AutoTuneDisturbance::StructureChange ? m_policy.settle_heavy_seconds : m_policy.settle_seconds;
+		if (m_phase == Phase::SettlingAfter)
+		{
+			// Already settling: wait for whichever is longer.
+			m_phase_seconds = std::max(m_phase_seconds, settle);
+			m_settle_own = m_settle_own || result.has_value();
+			m_streak = 0;
+			m_streak_windows.clear();
+		}
+		else if (m_phase != Phase::WarmUp)
+		{
+			// The settle is auto-tune's own only when it is undoing a trial here.
+			EnterSettle(Phase::SettlingAfter, settle);
+			m_settle_own = result.has_value();
+		}
 	}
 
 	return result;

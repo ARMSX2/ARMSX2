@@ -1012,6 +1012,22 @@ TEST(AutoTuneController, SlowButUnexplainedIsReportedWithACooldown)
 	EXPECT_EQ(rig.FeedFor(w, 6.0).kind, Kind::Unclassified);
 }
 
+TEST(AutoTuneController, APlacementSwitchSettlesAsLongAsPlacementSettlesIt)
+{
+	// A thread placement switch (the IOP thread, the GS split) restarts the recompilers or reopens the renderer, and
+	// placement waits out 6 s after it. Auto-tune skipped only 1.5 s, so its diagnosis could read windows the switch
+	// still touched. It now waits as long, then takes its four windows.
+	Rig rig;
+	rig.WarmUp();
+	EXPECT_FALSE(rig.ctl.OnDisturbance(AutoTuneDisturbance::StructureChange).has_value());
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_FALSE(rig.ctl.Measuring()) << "the switch is placement's to measure";
+	EXPECT_EQ(rig.FeedFor(GpuBound(70.0), rig.ctl.GetPolicy().settle_heavy_seconds - 0.5).kind, Kind::None);
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	rig.Feed(GpuBound(70.0));
+	EXPECT_EQ(rig.Trigger(GpuBound(70.0)).kind, Kind::StartTrial);
+}
+
 TEST(AutoTuneController, AGainThatClearlyIsNotThereIsRevertedAndRemembered)
 {
 	Rig rig;

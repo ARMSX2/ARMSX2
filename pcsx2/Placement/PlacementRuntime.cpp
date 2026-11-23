@@ -187,7 +187,7 @@ namespace Placement
 				// caches.)
 				SetDesiredPlan(plan);
 			}
-			AutoTune::OnPlacementChanged();
+			AutoTune::OnPlacementChanged(structural);
 		}
 
 		void Execute(Runtime& rt, const ControllerAction& a)

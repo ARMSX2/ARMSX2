@@ -504,6 +504,7 @@ namespace
 		bool m_layer_installed = false;
 		bool m_pending_scene = false;
 		bool m_pending_settings = false;
+		bool m_pending_structure = false;
 		bool m_pending_resume = false;
 		// EECycleRate::GetTransitionCount() when the governor's trial began, to tell a trial in which it never acted.
 		uint32_t m_governor_transitions_at_trial = 0;
@@ -530,7 +531,7 @@ namespace
 
 	void Runtime::Begin()
 	{
-		m_pending_scene = m_pending_settings = m_pending_resume = false;
+		m_pending_scene = m_pending_settings = m_pending_structure = m_pending_resume = false;
 
 		std::vector<AutoTuneRejection> persisted;
 		if (const std::string path = RunningGameFilePath(); !path.empty() && FileSystem::FileExists(path.c_str()))
@@ -588,7 +589,7 @@ namespace
 		m_trace.reset();
 		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::AutoTune, false);
 		m_active = false;
-		m_pending_scene = m_pending_settings = m_pending_resume = false;
+		m_pending_scene = m_pending_settings = m_pending_structure = m_pending_resume = false;
 	}
 
 	void Runtime::Handle(const std::optional<AutoTuneAction>& action)
@@ -710,6 +711,10 @@ namespace
 			Handle(m_controller.OnDisturbance(AutoTuneDisturbance::SceneChange));
 			m_sampler.ResetLive();
 		}
+		else if (m_pending_structure)
+		{
+			Handle(m_controller.OnDisturbance(AutoTuneDisturbance::StructureChange));
+		}
 		else if (m_pending_settings)
 		{
 			Handle(m_controller.OnDisturbance(AutoTuneDisturbance::SettingsChange));
@@ -718,7 +723,7 @@ namespace
 		{
 			m_controller.OnDisturbance(AutoTuneDisturbance::Resumed);
 		}
-		m_pending_scene = m_pending_settings = m_pending_resume = false;
+		m_pending_scene = m_pending_settings = m_pending_structure = m_pending_resume = false;
 
 		const AutoTuneLeverState state = Gather();
 		AutoTuneAction action = m_controller.OnWindow(w, state);
@@ -824,9 +829,11 @@ void AutoTune::OnVSync()
 	rt.OnWindow(window);
 }
 
-void AutoTune::OnPlacementChanged()
+void AutoTune::OnPlacementChanged(bool structural)
 {
-	Rt().m_pending_settings = true;
+	Runtime& rt = Rt();
+	rt.m_pending_settings = true;
+	rt.m_pending_structure |= structural;
 }
 
 bool AutoTune::IsMeasuring()

@@ -206,8 +206,9 @@ namespace AutoTune
 	void OnVSync();
 
 	/// One tuner at a time. The thread placement controller (Placement/PlacementRuntime.h) changed the plan: the windows
-	/// around it mean nothing, as after someone else's settings change. CPU thread.
-	void OnPlacementChanged();
+	/// around it mean nothing, as after someone else's settings change, and after a `structural` switch for as long as
+	/// placement settles it. CPU thread.
+	void OnPlacementChanged(bool structural);
 	/// A change of auto-tune's own is being prepared, applied, measured or settled (AutoTuneController::Measuring). The
 	/// placement controller starts nothing meanwhile, and auto-tune in turn treats the windows of a placement trial as
 	/// unusable. CPU thread.
