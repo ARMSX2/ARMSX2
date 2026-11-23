@@ -46,7 +46,7 @@
 //               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
 //               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
 //               in a row, whatever the threads' shares. A saturated thread (saturated_share, by its time on a
-//               processor) under full_speed_pct for shortfall_seconds opens the door too; from a baseline above
+//               processor) under full_speed_pct for most of the last slow_span_seconds opens the door too; from a baseline above
 //               below_speed_pct, where there may not be the bar to gain, the trial is kept when it reaches full speed
 //               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
@@ -130,14 +130,19 @@ namespace Placement
 		/// Under this speed a window is slow; this many slow windows in a row (2 s) open the door to a structural trial.
 		double below_speed_pct = 95.0;
 		/// A frame thread on a processor for this share of the frame or more is saturated. A saturated EE or GS thread just
-		/// under full speed for shortfall_seconds opens the door to a structural trial, and no switch that adds work to
+		/// under full speed over slow_span_seconds opens the door to a structural trial, and no switch that adds work to
 		/// a saturated thread is tried. Time waiting for a processor is not counted: a thread runnable but starved needs a
 		/// processor, which no thread count gives it. Under below_speed_pct the door opens whatever the shares, which then
 		/// only order the trials.
 		double saturated_share = 0.85;
-		/// A saturated frame thread and a speed under full_speed_pct for this long (10 s) also open the door: a game at 96
-		/// to 98% has a shortfall a switch can close.
-		double shortfall_seconds = 10.0;
+		/// Over the last slow_span_seconds of windows, slow_span_share of them under full_speed_pct and slow_span_share of
+		/// them with a saturated frame thread, in a window whose frame thread is saturated, also open the door: a game at 93
+		/// to 99% has a shortfall a switch can close. Counted over the span, not in a row: God of War II on the RG 55G1
+		/// played 45 s at 93 to 99% with the EE at 85 to 93%, crossing 99% every few windows (77% of them under it) and
+		/// with one window in six reading the EE at under 40% (the thread's time arriving in lumps), and no door opened.
+		/// Sly 3 there, at 99.5% with the GS saturated, dips under 99% in at most 57% of any 20 s.
+		double slow_span_seconds = 20.0;
+		double slow_span_share = 0.75;
 		uint32_t below_windows = 4;
 		/// A window at this speed with no late frame counts toward headroom; this many in a row (5 s) is full speed
 		/// with headroom, where only free changes are tried.
@@ -598,6 +603,11 @@ namespace Placement
 		ControllerAction ApplyIopRule(const Plan& plan, const std::string& why);
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
+		/// The span door (slow_span_seconds): the span is full, slow_span_share of it short of full speed and with a
+		/// saturated frame thread, and this window's thread saturated.
+		bool ShortOverTheSpan(bool saturated_now) const;
+		/// "in 80% of the last 20 s", for the trial's line.
+		std::string SpanText() const;
 		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
 		/// Whether the baseline in hand is too noisy to judge a structural trial of `plan` against. True with `out` empty
 		/// while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
@@ -696,8 +706,15 @@ namespace Placement
 		std::vector<double> m_hist_lowered; // 1 where the window ran under the player's EE cycle rate
 		std::vector<GuestLoad> m_hist_guest;
 		uint32_t m_slow_streak = 0;
-		/// Seconds of windows in a row under full_speed_pct with a saturated frame thread.
-		double m_shortfall_seconds = 0;
+		/// The last slow_span_seconds of windows: each one's length, whether it was under full_speed_pct, and whether a frame
+		/// thread was saturated in it.
+		struct SpanWindow
+		{
+			double seconds = 0;
+			bool short_of_full = false;
+			bool saturated = false;
+		};
+		std::vector<SpanWindow> m_span;
 		uint32_t m_headroom_streak = 0;
 		/// Set by a boot or a scene break; a structural trial may follow while the game is below full speed.
 		bool m_opportunity = false;

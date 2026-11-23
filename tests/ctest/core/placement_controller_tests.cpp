@@ -1176,33 +1176,118 @@ namespace
 	};
 } // namespace
 
-TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedEeGetsTheIopThreadAfterTenSeconds)
+namespace
 {
-	// At 96.9% the 2 s under 95% never comes. Ten seconds under 99% with the EE full do: the IOP thread goes on by the
+	// Window records from the RG 55G1: speed (percent of real time) and the saturated thread's share of the frame
+	// (percent), one per 0.5 s window. God of War II, round 4's first boot, 17 to 62 s after the load: the EE at 85 to
+	// 93%, with about one window in six reading under 40% (the thread's time arriving in lumps).
+	const std::vector<std::pair<double, double>> kGow2Round4 = {
+		{87.8, 84}, {94.7, 93}, {93.3, 90}, {98.1, 39}, {97.0, 91}, {95.6, 37}, {98.0, 92}, {98.4, 93}, {98.4, 88}, {96.5, 87},
+		{100.1, 39}, {96.3, 91}, {96.5, 87}, {96.5, 89}, {101.4, 89}, {101.4, 89}, {98.9, 89}, {96.8, 92}, {99.7, 90}, {96.3, 91},
+		{94.5, 90}, {96.1, 91}, {94.4, 89}, {92.9, 90}, {95.7, 92}, {97.9, 91}, {101.7, 88}, {98.6, 90}, {99.8, 89}, {97.6, 38},
+		{96.6, 89}, {100.6, 89}, {101.6, 90}, {99.9, 90}, {101.4, 87}, {98.2, 89}, {99.8, 91}, {99.5, 89}, {93.1, 87}, {101.2, 92},
+		{92.7, 90}, {97.9, 93}, {93.1, 88}, {96.0, 39}, {94.3, 90}, {96.6, 90}, {100.3, 93}, {99.2, 92}, {98.3, 87}, {95.9, 39},
+		{96.5, 91}, {100.7, 88}, {98.4, 89}, {102.3, 87}, {99.6, 87}, {97.8, 86}, {100.7, 91}, {96.2, 88}, {96.9, 91}, {95.5, 37},
+		{95.4, 38}, {97.1, 90}, {93.2, 89}, {93.0, 85}, {95.6, 87}, {96.7, 89}, {96.2, 87}, {97.7, 90}, {97.8, 92}, {96.9, 39},
+		{98.9, 91}, {97.0, 89}, {97.0, 39}, {97.6, 38}, {98.0, 89}, {98.0, 92}, {98.6, 87}, {98.1, 91}, {97.8, 88}, {100.0, 38},
+		{93.3, 39}, {97.7, 39}, {95.2, 92}, {96.0, 88}, {94.6, 89}, {94.1, 89}, {98.4, 39}, {98.3, 89}, {96.5, 90}, {99.2, 92},
+	};
+	// Sly 3, 90 to 125 s into a long run: at full speed in all but name (99.5% median) with the GS at 87 to 99%.
+	const std::vector<std::pair<double, double>> kSly3TouchesTheLine = {
+		{98.9, 95}, {98.4, 95}, {99.3, 95}, {101.7, 94}, {95.7, 96}, {102.3, 96}, {99.2, 92}, {95.9, 96}, {102.5, 95}, {99.5, 93},
+		{97.6, 98}, {101.2, 93}, {94.2, 95}, {100.8, 97}, {98.8, 98}, {99.5, 95}, {95.6, 99}, {102.2, 98}, {99.8, 95}, {97.9, 97},
+		{98.7, 98}, {99.9, 97}, {98.8, 95}, {98.6, 98}, {98.9, 98}, {99.0, 98}, {98.7, 97}, {98.4, 97}, {97.8, 97}, {99.9, 97},
+		{103.5, 97}, {97.8, 95}, {93.9, 95}, {99.4, 98}, {102.2, 98}, {98.1, 94}, {96.6, 94}, {101.2, 98}, {102.7, 95}, {96.9, 95},
+		{98.9, 95}, {95.5, 93}, {102.2, 95}, {96.7, 95}, {98.5, 94}, {97.1, 96}, {100.7, 94}, {96.2, 92}, {99.2, 96}, {100.6, 97},
+		{101.7, 95}, {101.3, 97}, {101.4, 95}, {99.5, 95}, {101.0, 94}, {94.5, 93}, {94.5, 96}, {100.5, 99}, {102.9, 97}, {101.7, 95},
+		{100.5, 94}, {98.8, 91}, {94.5, 93}, {89.6, 87}, {96.1, 96}, {99.9, 97}, {101.4, 95}, {100.3, 93}, {97.3, 98}, {101.0, 95},
+	};
+
+	// The record on the RG 55G1, repeated: the frame rate is the record's speed, and the saturated thread's share is
+	// the record's under the plan in effect, from window `start` on. The switch, once on, takes the game to full speed.
+	// All actions.
+	std::vector<ControllerAction> Replay(const std::vector<std::pair<double, double>>& record, bool gs, double seconds, size_t start = 0)
+	{
+		Rig rig;
+		rig.host = View(kRg55g1);
+		rig.limits = gs ? Limits{Choice::Off, Choice::Free, Choice::Off} : Limits{Choice::Free, Choice::Off, Choice::Off};
+		const Plan standing = StandingLayout(rig.host, Fixed(false, false, false));
+		size_t k = start;
+		rig.fps_of = [&](const Plan& p) {
+			const std::pair<double, double> w = record[k % record.size()];
+			const double fps = (p.iop_thread || p.gs_split) ? 59.94 : w.first / 100.0 * 59.94;
+			const double other = 600.0;
+			const double full = w.second * 10.0;
+			rig.demand = gs ? Shape(fps, other, full, 0, 0, 0) : Shape(fps, full, other, 0, 0, 0);
+			k++;
+			return fps;
+		};
+		rig.Begin(standing);
+		rig.FeedFor(seconds);
+		return rig.log;
+	}
+} // namespace
+
+TEST(PlacementBottleneck, AGameThatKeepsCrossingTheLineWithASaturatedEeGetsTheIopRuleOverTheSpan)
+{
+	// God of War II on the RG 55G1, round 4: 240 s at 93 to 99% with the EE at 85 to 93% and no door, because the game
+	// never stayed under 95% for 2 s nor under 99% with the EE full for 10 s in a row. Counted over the span, the IOP rule
+	// fires: once the span has filled, in one switch, and nothing else is tried. The replay starts where the first
+	// baseline after the boot's settle is over 95%, as it was on the device: no door "after a break".
+	const std::vector<ControllerAction> log = Replay(kGow2Round4, false, 60.0, 10);
+	ASSERT_FALSE(log.empty());
+	const ControllerAction& keep = log.front();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_TRUE(keep.plan.iop_thread);
+	EXPECT_TRUE(keep.store);
+	EXPECT_NE(keep.reason.find("of the last 20 s"), std::string::npos) << keep.reason;
+	EXPECT_EQ(std::count_if(log.begin(), log.end(), [](const ControllerAction& a) { return a.kind == Kind::StartTrial; }), 0);
+}
+
+TEST(PlacementBottleneck, AGameThatOnlyTouchesTheLineOpensNoDoor)
+{
+	// Sly 3 on the RG 55G1 at 99.5% with the GS saturated dips under 99% in at most 57% of any 20 s: no trial. Nor a game
+	// at full speed that drops under 99% for a few seconds now and then.
+	for (const ControllerAction& a : Replay(kSly3TouchesTheLine, true, 240.0))
+		EXPECT_NE(a.kind, Kind::StartTrial) << a.reason;
+
+	std::vector<std::pair<double, double>> dips(80, {100.2, 92});
+	for (size_t i = 0; i < dips.size(); i += 16)
+		for (size_t j = i; j < i + 6 && j < dips.size(); j++)
+			dips[j] = {97.5, 92}; // 3 s under 99% every 8 s: 37% of the span
+	for (const ControllerAction& a : Replay(dips, false, 240.0))
+		EXPECT_NE(a.kind, Kind::Keep) << a.reason;
+	for (const ControllerAction& a : Replay(dips, true, 240.0))
+		EXPECT_NE(a.kind, Kind::StartTrial) << a.reason;
+}
+
+TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedEeGetsTheIopThreadOverTheSpan)
+{
+	// At 96.9% the 2 s under 95% never comes. The span under 99% with the EE full does: the IOP thread goes on by the
 	// rule, in one switch, stored.
 	ShortOfFullSpeed g(59.9);
 	const ControllerPolicy& policy = g.rig.ctl.GetPolicy();
-	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.shortfall_seconds - 1.0).kind, Kind::None);
+	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.slow_span_seconds - 1.0).kind, Kind::None);
 	const ControllerAction keep = g.rig.FeedUntilAction(2.0);
 	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
 	EXPECT_TRUE(keep.plan.iop_thread);
-	EXPECT_NE(keep.reason.find("for 10 s"), std::string::npos) << keep.reason;
+	EXPECT_NE(keep.reason.find("in 100% of the last 20 s"), std::string::npos) << keep.reason;
 	g.rig.FeedFor(120.0);
 	EXPECT_EQ(g.rig.Count(Kind::StartTrial), 0u);
 }
 
-TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedGsTriesTheSplitAfterTenSeconds)
+TEST(PlacementBottleneck, AGameAFewPercentShortWithASaturatedGsTriesTheSplitOverTheSpan)
 {
 	// The same with the GS full and the split: +3.1% to 99.9%, full speed, which the baseline did not reach; on a second
 	// look it is kept.
 	ShortOfFullSpeed g(59.9, true);
 	const ControllerPolicy& policy = g.rig.ctl.GetPolicy();
-	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.shortfall_seconds - 1.0).kind, Kind::None);
+	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds + policy.slow_span_seconds - 1.0).kind, Kind::None);
 	const ControllerAction start = g.rig.FeedUntilAction(2.0);
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	EXPECT_EQ(start.trial, TrialKind::Structural);
 	EXPECT_TRUE(start.plan.gs_split);
-	EXPECT_NE(start.reason.find("for 10 s"), std::string::npos) << start.reason;
+	EXPECT_NE(start.reason.find("of the last 20 s"), std::string::npos) << start.reason;
 
 	const ControllerAction first = g.rig.FeedUntilAction();
 	ASSERT_EQ(first.kind, Kind::Undo) << first.reason;

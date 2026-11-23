@@ -309,7 +309,7 @@ namespace Placement
 		m_hist_lowered.clear();
 		m_hist_guest.clear();
 		m_slow_streak = 0;
-		m_shortfall_seconds = 0;
+		m_span.clear();
 		m_headroom_streak = 0;
 		m_streak_plan.reset();
 		m_streak = 0;
@@ -339,7 +339,7 @@ namespace Placement
 		m_long_baseline = false;
 		m_quiet_wait = true;
 		m_slow_streak = 0;
-		m_shortfall_seconds = 0;
+		m_span.clear();
 		m_streak_plan.reset();
 		m_streak = 0;
 		return true;
@@ -989,6 +989,33 @@ namespace Placement
 		return a;
 	}
 
+	bool PlacementController::ShortOverTheSpan(bool saturated_now) const
+	{
+		// Only on a window whose own shares say saturated: they are the ones the rule and the trial order read.
+		if (!saturated_now)
+			return false;
+		double total = 0, short_of_full = 0, saturated = 0;
+		for (const SpanWindow& x : m_span)
+		{
+			total += x.seconds;
+			short_of_full += x.short_of_full ? x.seconds : 0.0;
+			saturated += x.saturated ? x.seconds : 0.0;
+		}
+		return total >= m_policy.slow_span_seconds - 1e-9 && short_of_full >= m_policy.slow_span_share * total - 1e-9 &&
+		       saturated >= m_policy.slow_span_share * total - 1e-9;
+	}
+
+	std::string PlacementController::SpanText() const
+	{
+		double total = 0, short_of_full = 0;
+		for (const SpanWindow& x : m_span)
+		{
+			total += x.seconds;
+			short_of_full += x.short_of_full ? x.seconds : 0.0;
+		}
+		return fmt::format(" in {:.0f}% of the last {:.0f} s", total > 0 ? 100.0 * short_of_full / total : 0.0, total);
+	}
+
 	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
 	{
 		const size_t n = BaselineLength();
@@ -1008,19 +1035,29 @@ namespace Placement
 				m_hist_guest.erase(m_hist_guest.begin(), m_hist_guest.begin() + static_cast<std::ptrdiff_t>(m_hist_guest.size() - n));
 		}
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
+		bool saturated_now = false;
 		if (w.demand)
 		{
 			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), *w.demand);
 			const bool full = share[static_cast<size_t>(Thread::EE)].work >= m_policy.saturated_share ||
 			                  share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
-			m_shortfall_seconds = (full && w.speed_pct < m_policy.full_speed_pct) ? m_shortfall_seconds + w.seconds : 0.0;
+			saturated_now = full;
+		}
+		m_span.push_back({w.seconds, w.speed_pct < m_policy.full_speed_pct, saturated_now});
+		double span_seconds = 0;
+		for (const SpanWindow& x : m_span)
+			span_seconds += x.seconds;
+		while (!m_span.empty() && span_seconds - m_span.front().seconds >= m_policy.slow_span_seconds - 1e-9)
+		{
+			span_seconds -= m_span.front().seconds;
+			m_span.erase(m_span.begin());
 		}
 		if (m_fresh_left > 0)
 		{
 			// The baseline after a prime change: its windows open no door, not even a break's.
 			m_fresh_left--;
 			m_slow_streak = 0;
-			m_shortfall_seconds = 0;
+			m_span.clear();
 			m_opportunity = false;
 		}
 		// Headroom needs a paced limiter: free trials compare processor time per frame at a fixed frame rate.
@@ -1140,19 +1177,19 @@ namespace Placement
 			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while. Under
 			// below_speed_pct any switch not yet tried may help, whatever the threads' shares: the shares only order the
 			// trials (NFS Hot Pursuit 2 on the MQ65, GS 84% and EE 66% of the frame, gained 5 to 8% from the IOP thread).
-			// The shortfall just under full speed counts only with a saturated thread (m_shortfall_seconds).
+			// The shortfall just under full speed counts only with a saturated thread, over the span (m_span).
 			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), d);
 			const double ee_share = share[static_cast<size_t>(Thread::EE)].work;
 			const double gs_share = share[static_cast<size_t>(Thread::GSFront)].work;
 			const bool ee_full = ee_share >= m_policy.saturated_share;
 			const bool gs_full = gs_share >= m_policy.saturated_share;
-			const bool shortfall = m_shortfall_seconds >= m_policy.shortfall_seconds - 1e-9;
+			const bool shortfall = ShortOverTheSpan(ee_full || gs_full);
 			if ((opportunity && speed < m_policy.below_speed_pct) || m_slow_streak >= m_policy.below_windows || shortfall)
 			{
 				if (const std::optional<Plan> rule = IopRule(ctx, d, share))
 				{
 					return ApplyIopRule(*rule, fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame", speed,
-						opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0));
+						opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : SpanText()), ee_share * 100.0));
 				}
 				for (const SwitchChoice& sc : SwitchOrder(ctx, d, share))
 				{
@@ -1175,7 +1212,7 @@ namespace Placement
 						why += fmt::format(" ({} thread is the fuller; {})", ee_share >= gs_share ? "the EE" : "the GS", sc.fuller_note);
 					ControllerAction a = StartTrial(TrialKind::Structural, sc.plan,
 						fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
-							opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
+							opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : SpanText()), ee_share * 100.0, gs_share * 100.0,
 							share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
 					return a;
 				}
