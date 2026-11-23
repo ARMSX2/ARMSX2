@@ -198,6 +198,12 @@ public:
 	// the same seam; the controller does not emit a decision from here.
 	void Reset(s8 baseline);
 
+	// A pause or a resume: the window in progress spans time the guest did not run, and the caller restores the
+	// baseline. Like Reset, except that the backoff stays (the next upshift's stretch, the downshift inhibit and how
+	// it grows): it was learned about the game, which a pause does not change. A state load, a reset or another game
+	// is a Reset.
+	void Restart(s8 baseline);
+
 	EECycleRateDecision Update(const EECycleRateWindowSample& sample, const EECycleRateEligibility& eligibility);
 
 	// The integration reports what it actually applied. The controller updates its

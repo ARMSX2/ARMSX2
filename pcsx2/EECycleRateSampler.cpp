@@ -653,26 +653,42 @@ void EECycleRateSampler::OnVMShutdown()
 	StartWindow();
 }
 
+namespace
+{
+	void LifecycleReset(const char* reason, bool keep_backoff)
+	{
+		if (!s_vm_started)
+			return;
+
+		// Give the player's rate back first. This is also the path an eligibility loss takes
+		// when it stops Throttle() from sampling at all - the limiter going unlimited means no
+		// window ever closes, so the controller's own RestoreBaseline would never be asked for.
+		// ApplyEffective is a no-op, with no cache reset, when we are already at the baseline.
+		EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), reason);
+
+		const EECycleRateEligibility eligibility = EECycleRate::ResolveEligibility();
+		RefreshActivation(eligibility);
+
+		FoldControllerCountsIntoSession();
+		if (keep_backoff)
+			s_controller.Restart(eligibility.baseline);
+		else
+			s_controller.Reset(eligibility.baseline);
+		s_have_last_window = false;
+		PublishOverlay();
+		StartWindow();
+		TraceLifecycle(reason);
+	}
+} // namespace
+
 void EECycleRateSampler::OnLifecycleReset(const char* reason)
 {
-	if (!s_vm_started)
-		return;
+	LifecycleReset(reason, false);
+}
 
-	// Give the player's rate back first. This is also the path an eligibility loss takes
-	// when it stops Throttle() from sampling at all - the limiter going unlimited means no
-	// window ever closes, so the controller's own RestoreBaseline would never be asked for.
-	// ApplyEffective is a no-op, with no cache reset, when we are already at the baseline.
-	EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), reason);
-
-	const EECycleRateEligibility eligibility = EECycleRate::ResolveEligibility();
-	RefreshActivation(eligibility);
-
-	FoldControllerCountsIntoSession();
-	s_controller.Reset(eligibility.baseline);
-	s_have_last_window = false;
-	PublishOverlay();
-	StartWindow();
-	TraceLifecycle(reason);
+void EECycleRateSampler::OnPauseChanged(bool paused)
+{
+	LifecycleReset(paused ? "paused" : "resumed", true);
 }
 
 bool EECycleRateSampler::GetLastWindow(LastWindow* out)

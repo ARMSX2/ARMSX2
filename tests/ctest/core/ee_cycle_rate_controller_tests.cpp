@@ -18,6 +18,7 @@
 #include <functional>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -385,6 +386,53 @@ TEST(EECycleRateControllerEffectiveness, AnIneffectiveStepIsGivenBackAndInhibits
 	EXPECT_EQ(c.Update(OverloadWindow(1.20f), e), Decision::None);
 	EXPECT_EQ(c.Update(OverloadWindow(1.20f), e), Decision::StepDown);
 	EXPECT_EQ(c.GetEffective(), -1);
+}
+
+TEST(EECycleRateControllerEffectiveness, APauseKeepsTheBackoffAStateLoadClearsIt)
+{
+	// An ineffective step is given back and inhibits the next one for ten seconds. A pause in that time used to reset
+	// the controller, and the step was taken again 1 s after the resume's warm-up: every pause bought another try.
+	const auto e = Eligible();
+	const auto ineffective = [&](EECycleRateController& c) {
+		c.Reset(0);
+		StepDownOnce(c, e, 1.20f);
+		c.OnApplied(-1);
+		FeedQuiet(c, DeadbandWindow(), e, kCooldownWindows);
+		ASSERT_EQ(c.Update(OverloadWindow(1.20f), e), Decision::None);
+		ASSERT_EQ(c.Update(OverloadWindow(1.20f), e), Decision::StepUp);
+		c.OnApplied(0);
+		ASSERT_DOUBLE_EQ(c.GetSnapshot().downshift_inhibit_seconds, 10.0);
+	};
+
+	EECycleRateController paused(Classic());
+	ineffective(paused);
+	paused.Restart(0);
+	EXPECT_EQ(paused.GetState(), State::Warmup);
+	EXPECT_EQ(paused.GetEffective(), 0);
+	EXPECT_DOUBLE_EQ(paused.GetSnapshot().downshift_inhibit_seconds, 10.0) << "the inhibit outlives the pause";
+	// The warm-up's windows drain the inhibit as any usable window does; it then still covers what is left of it.
+	FeedQuiet(paused, OverloadWindow(1.20f), e, kWarmupWindows);
+	FeedQuiet(paused, OverloadWindow(1.20f), e, kInhibitWindows - kWarmupWindows);
+	EXPECT_EQ(paused.GetEffective(), 0) << "no step down while inhibited";
+
+	// Once it has run out, a step down is taken again.
+	EXPECT_EQ(paused.Update(OverloadWindow(1.20f), e), Decision::None);
+	EXPECT_EQ(paused.Update(OverloadWindow(1.20f), e), Decision::StepDown);
+	// And the growth of the backoff stayed: this test policy caps it at one, so a second ineffective step now holds
+	// the rate for good, where a fresh controller would wait ten seconds again.
+	paused.OnApplied(-1);
+	FeedQuiet(paused, DeadbandWindow(), e, kCooldownWindows);
+	ASSERT_EQ(paused.Update(OverloadWindow(1.20f), e), Decision::None);
+	ASSERT_EQ(paused.Update(OverloadWindow(1.20f), e), Decision::StepUp);
+	EXPECT_TRUE(std::isinf(paused.GetSnapshot().downshift_inhibit_seconds));
+
+	EECycleRateController loaded(Classic());
+	ineffective(loaded);
+	loaded.Reset(0);
+	EXPECT_DOUBLE_EQ(loaded.GetSnapshot().downshift_inhibit_seconds, 0.0) << "a state load starts over";
+	WarmUp(loaded, e);
+	EXPECT_EQ(loaded.Update(OverloadWindow(1.20f), e), Decision::None);
+	EXPECT_EQ(loaded.Update(OverloadWindow(1.20f), e), Decision::StepDown);
 }
 
 TEST(EECycleRateControllerEffectiveness, AnIneffectiveSecondStepKeepsTheEffectiveFirstOne)

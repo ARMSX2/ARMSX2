@@ -212,10 +212,14 @@ namespace EECycleRateSampler
 
 	// Anything that makes the accumulated evidence a statement about a machine that no
 	// longer exists: VM reset, save-state load, settings apply, limiter-mode change,
-	// pause and resume, frame advance. Restores the configured selector - which is also
+	// frame advance. Restores the configured selector - which is also
 	// how an eligibility loss that stops Throttle() from sampling at all still gets its
 	// baseline back - and starts the window and the controller over.
 	void OnLifecycleReset(const char* reason);
+
+	// The VM paused or resumed: as OnLifecycleReset, except that the controller keeps its backoff
+	// (EECycleRateController::Restart).
+	void OnPauseChanged(bool paused);
 
 	// One paced segment of a frame, from VMManager::Internal::Throttle() before the
 	// limiter sleeps. The limiter waits twice per frame, so a frame is two segments: the

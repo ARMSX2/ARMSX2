@@ -371,7 +371,7 @@ void VMManager::SetState(VMState state)
 		}
 
 		// The window in progress spans a stretch of wall time the guest was not running for.
-		EECycleRateSampler::OnLifecycleReset(paused ? "paused" : "resumed");
+		EECycleRateSampler::OnPauseChanged(paused);
 
 		SPU2::SetOutputPaused(paused);
 		if (!paused)

@@ -44,6 +44,21 @@ void EECycleRateController::Reset(s8 baseline)
 	EnterWarmup();
 }
 
+void EECycleRateController::Restart(s8 baseline)
+{
+	m_baseline = ClampSelector(baseline);
+	m_effective = m_baseline;
+	ClearDwell();
+	ClearEffectiveness();
+	m_last_p90 = 0;
+	// Counters the caller folds into the session at every reset, not backoff.
+	m_transitions = 0;
+	m_ineffective_count = 0;
+	// The baseline coming back is not a step up the governor took.
+	m_up_since = -1.0;
+	EnterWarmup();
+}
+
 void EECycleRateController::OnApplied(s8 new_effective)
 {
 	m_effective = static_cast<s8>(std::clamp<int>(new_effective, GetFloor(), m_baseline));
