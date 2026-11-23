@@ -235,6 +235,7 @@ namespace Placement
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
+		m_relief_retry = false;
 		m_clock = 0;
 		m_paced.reset();
 		m_stall_last = false;
@@ -431,7 +432,7 @@ namespace Placement
 		if (m_trial)
 			return true;
 		return m_turn_left > 0 && (m_second_look.has_value() || m_bracket.has_value() ||
-		                              (m_slow_now && m_untried && m_clock >= m_backoff_until));
+		                              (m_slow_now && m_untried && (m_clock >= m_backoff_until || m_relief_retry)));
 	}
 
 	bool PlacementController::DoneTrying() const
@@ -544,6 +545,12 @@ namespace Placement
 				d.regime = Regime::BelowFullSpeed;
 				const std::vector<SwitchChoice> order = SwitchOrder(ctx, d, share);
 				m_untried = !order.empty();
+				const bool ee_full = share[static_cast<size_t>(Thread::EE)].work >= m_policy.saturated_share;
+				const bool gs_full = share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
+				m_relief_retry = std::any_of(order.begin(), order.end(), [&](const SwitchChoice& sc) {
+					return sc.relief && (sc.for_ee ? ee_full : gs_full) &&
+					       std::any_of(m_cancels.begin(), m_cancels.end(), [&](const auto& c) { return SamePlan(c.first, sc.plan); });
+				});
 			}
 		}
 		m_slow_now = w.speed_pct < m_policy.below_speed_pct || (w.speed_pct < m_policy.full_speed_pct && m_saturated_now);

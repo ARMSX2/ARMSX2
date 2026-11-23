@@ -21,7 +21,8 @@
 // A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls, the
 // game's own work moving), a void look and two looks that disagree are not remembered as a loss; no trial starts for
 // a backoff that doubles with each of them, and a plan that reaches max_cancels of them is not tried again that
-// session.
+// session. While the switch that relieves a saturated thread is waiting out such a backoff the controller keeps the
+// turn (HasTurn), so auto-tune does not act on a measurement that said nothing.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -361,7 +362,8 @@ namespace Placement
 		bool Busy() const { return m_state == State::Trial; }
 		/// The placement controller goes first: a trial is in flight, a second look or a bracket is due, or the game is below
 		/// full speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet
-		/// tried or remembered for this game and layout and no cancel backoff running. Adding a thread costs the game no
+		/// tried or remembered for this game and layout and either no cancel backoff running or the switch that relieves the
+		/// saturated thread waiting out its backoff after a cancel, a void look or two looks that disagreed. Adding a thread costs the game no
 		/// accuracy, so meanwhile auto-tune starts no lever trial. Bounded: outside a trial in flight, for at most TurnSeconds
 		/// of play since Begin.
 		bool HasTurn() const;
@@ -559,6 +561,8 @@ namespace Placement
 		bool m_slow_now = false;
 		bool m_saturated_now = false;
 		bool m_untried = false;
+		/// The switch that relieves a saturated thread came to no verdict and waits for its backoff.
+		bool m_relief_retry = false;
 
 		// Watching: the last windows, and the streaks.
 		std::vector<double> m_hist_fps;

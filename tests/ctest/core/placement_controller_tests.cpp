@@ -2065,6 +2065,30 @@ TEST(PlacementController, ATrialWindowWhoseGameWorkMovedDoesNotCount)
 	EXPECT_NE(look.reason.find("no gain on the first look"), std::string::npos) << look.reason;
 }
 
+TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBackoff)
+{
+	// The owner's fight: the IOP thread's second look is void. Before, the turn ended with the backoff and auto-tune went
+	// on to resolution 1x, readbacks off and blending minimum. Now the controller keeps the turn until the IOP thread is
+	// tried again, so auto-tune waits as it does for an untried switch.
+	OwnersFight f;
+	ASSERT_EQ(f.rig.FeedUntilVerdict().kind, Kind::None);
+	size_t windows = 0, turn = 0;
+	for (double t = 0; t < 120.0; t += 0.5)
+	{
+		const ControllerAction a = f.rig.Feed();
+		if (a.kind == Kind::StartTrial)
+		{
+			EXPECT_TRUE(a.plan.iop_thread);
+			break;
+		}
+		windows++;
+		turn += f.rig.ctl.HasTurn();
+		EXPECT_FALSE(f.rig.ctl.DoneTrying());
+	}
+	EXPECT_GT(windows, 50u) << "the backoff ran";
+	EXPECT_EQ(turn, windows) << "the turn held through it";
+}
+
 namespace
 {
 	// God of War II on the MQ65, first boot r1a of the device check: 44 fps without the IOP thread, 50 to 54 with it. Inside
