@@ -533,6 +533,8 @@ namespace Placement
 		void DropBracket();
 		/// The IOP thread for a saturated EE came to no verdict: `plan` stays (applied) or goes back on (not applied)
 		/// for the session, and its reverse is not tried. `why` opens the line.
+		/// The trial in flight undone with no verdict and nothing noted: what it measured was another layout's.
+		ControllerAction DropTrial(std::string reason);
 		ControllerAction HoldRelief(const Plan& plan, const Plan& before, std::string why, bool applied, bool unjudged);
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);

@@ -282,22 +282,33 @@ namespace Placement
 		}
 
 		// The processors the process may use changed (Android moved it between cpusets): the classes are others, and the
-		// plan for them is that layout's own.
+		// plan for them is that layout's own. The new layout's record applies in full, structure included, as at a boot:
+		// a structural difference goes through the settings apply, at the same point in the frame a trial's switch takes.
+		// A trial in flight is undone with nothing stored, and the controller starts over on the new record.
 		void ChangeLayout(Runtime& rt, const HostView& host, const Plan& in_effect)
 		{
-			if (std::optional<ControllerAction> a = rt.controller.OnDisturbance(Disturbance::LayoutChange))
-				Execute(rt, *a);
+			std::optional<Plan> before_trial;
+			if (std::optional<ControllerAction> a = rt.controller.OnDisturbance(Disturbance::LayoutChange); a && a->kind == ControllerAction::Kind::Undo)
+			{
+				Console.WriteLn("Placement: %s", a->reason.c_str());
+				before_trial = a->plan;
+			}
+			const std::string old_signature = rt.signature;
 			rt.signature = LayoutSignature(host);
 			rt.classes = DeriveClasses(host);
 			rt.model.Reset(rt.classes, true);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			// The structure is not switched for a layout change; a stored plan with the structure in effect is taken.
-			std::optional<Plan> desired;
-			if (record.kept && PlacementController::StructuralDistance(*record.kept, in_effect) == 0)
-				desired = record.kept;
-			SetDesiredPlan(desired);
+			const bool kept = record.kept && PlanAllowedBy(*record.kept, rt.allowed);
+			if (kept)
+				Apply(rt, *record.kept);
+			else if (before_trial)
+				Apply(rt, *before_trial);
+			if (!kept)
+				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
 			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.no_verdict, SpinLate{record.spin_late, record.spin_windows});
-			Console.WriteLn("Placement: processors now %s; %s", rt.signature.c_str(), desired ? "its stored plan applies" : "no stored plan for them");
+			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
+				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
+				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));
 		}
 	} // namespace
 
@@ -469,8 +480,8 @@ namespace Placement
 		rt.allowed = allowed;
 
 		// A new game (or a boot): its stored plan for this layout, if any, is the start. Its masks go to the applier,
-		// which uses them once the threads they name exist. A layout change under a running game does not switch the
-		// structure; OnVSync takes it (ChangeLayout).
+		// which uses them once the threads they name exist. A layout change under a running game is OnVSync's
+		// (ChangeLayout).
 		const std::string key = GameKey();
 		const std::string signature = LayoutSignature(host);
 		if (key != rt.game_key)

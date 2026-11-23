@@ -2374,3 +2374,28 @@ TEST(PlacementController, ADecisiveFirstLookKeepsOnOneSwitch)
 	ASSERT_EQ(a.size(), 4u);
 	EXPECT_EQ(a[3].kind, Kind::Keep);
 }
+
+TEST(PlacementController, ALayoutChangeCancelsATrialInFlightAndStoresNothing)
+{
+	// The processors the process may use changed during a trial: what the trial measured was the old layout's. It is
+	// undone with no verdict, nothing remembered, stored or counted, whatever the switch; the new layout's own record
+	// then starts the controller over.
+	const auto check = [](Rig& rig, const char* what) {
+		const Plan before = rig.in_effect;
+		const ControllerAction start = rig.FeedUntilAction();
+		ASSERT_EQ(start.kind, Kind::StartTrial) << what;
+		rig.FeedFor(3.0);
+		const std::optional<ControllerAction> a = rig.ctl.OnDisturbance(Disturbance::LayoutChange);
+		ASSERT_TRUE(a.has_value()) << what;
+		EXPECT_EQ(a->kind, Kind::Undo) << what << ": " << a->reason;
+		EXPECT_TRUE(PlacementController::SamePlan(a->plan, before)) << what << ": back to the plan before the trial";
+		EXPECT_FALSE(a->remembered) << what;
+		EXPECT_FALSE(a->store) << what;
+		EXPECT_FALSE(a->unjudged) << what;
+		EXPECT_TRUE(rig.ctl.Rejected().empty()) << what;
+	};
+	OwnersFight relief; // the IOP thread for a saturated EE
+	check(relief.rig, "IOP thread");
+	GsFight split; // the split for a saturated GS
+	check(split.rig, "GS split");
+}

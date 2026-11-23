@@ -337,7 +337,9 @@ namespace Placement
 	std::optional<ControllerAction> PlacementController::OnDisturbance(Disturbance kind)
 	{
 		std::optional<ControllerAction> out;
-		if (m_trial)
+		if (m_trial && kind == Disturbance::LayoutChange)
+			out = DropTrial(fmt::format("trial cancelled by a {}; nothing is stored", DisturbanceName(kind)));
+		else if (m_trial)
 			out = UndoTrial(Forget::Cancelled, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
 		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
@@ -403,6 +405,20 @@ namespace Placement
 		m_current = m_trial->before;
 		m_trial.reset();
 		EnterSettle(heavy ? m_policy.settle_heavy_seconds : m_policy.settle_seconds);
+		return a;
+	}
+
+	ControllerAction PlacementController::DropTrial(std::string reason)
+	{
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Undo;
+		a.trial = m_trial->kind;
+		a.plan = m_trial->before;
+		a.tried = m_trial->plan;
+		a.reason = fmt::format("{}; tried: {}", reason, ChangeText(m_trial->before, m_trial->plan));
+		m_last_reason = a.reason;
+		m_current = m_trial->before;
+		m_trial.reset();
 		return a;
 	}
 
