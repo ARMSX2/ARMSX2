@@ -702,6 +702,8 @@ namespace Placement
 		ctx.waits_settable = true;
 		// The EE governor holds nobody: it is the last resort and waits for the others (EECycleRateEligibility::others_first).
 		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring();
+		ctx.lever_tuner = AutoTune::IsActive();
+		ctx.lever_diagnoses = AutoTune::Diagnoses();
 
 		Execute(rt, rt.controller.OnWindow(w, ctx));
 		if (!rt.had_turn && rt.controller.HasTurn())

@@ -168,6 +168,7 @@ void AutoTuneController::Reset()
 	m_exhausted_said = false;
 	std::fill(std::begin(m_reported), std::end(m_reported), false);
 	m_unclassified_cooldown = 0.0;
+	m_diagnoses = 0;
 	m_last_bottleneck = AutoTuneBottleneck::None;
 }
 
@@ -443,6 +444,7 @@ bool AutoTuneController::CheapLeversHaveSomethingToGive(double speed_pct, const 
 
 AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 {
+	m_diagnoses++;
 	AutoTuneWindow mean;
 	mean.has_gpu_timer = m_streak_windows.front().has_gpu_timer;
 	double speed = 0, late = 0, ee = 0, mtgs = 0, gsb = 0, vu = 0, iop = 0, gpu = 0, gpu_waits = 0, wgs = 0, wvu = 0, wiop = 0;

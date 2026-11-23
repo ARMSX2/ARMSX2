@@ -77,6 +77,9 @@ namespace
 		Plan in_effect;
 		bool held = false;
 		bool waits = true;
+		/// Auto-tune runs, and how many diagnoses it has made.
+		bool lever_tuner = false;
+		uint32_t diagnoses = 0;
 		/// The EE cycle rate is under the player's in the next window.
 		std::function<bool()> rate_lowered = [] { return false; };
 		/// The limiter holds the game at real time (false: no limit, a turbo target, fast-forward).
@@ -129,6 +132,8 @@ namespace
 			ctx.in_effect = in_effect;
 			ctx.waits_settable = waits;
 			ctx.held = held;
+			ctx.lever_tuner = lever_tuner;
+			ctx.lever_diagnoses = diagnoses;
 			const ControllerAction a = ctl.OnWindow(Window(), ctx);
 			Carry(a);
 			return a;
@@ -789,6 +794,72 @@ TEST(PlacementUndecided, AVerdictRemovesTheSwitchsLine)
 	EXPECT_EQ(s2.log.back().kind, Kind::Keep) << s2.log.back().reason;
 	EXPECT_EQ(Trials(s2.log), 2u);
 	EXPECT_TRUE(s2.pool.empty());
+}
+
+namespace
+{
+	// A slow game whose GS split gains nothing and whose IOP thread gains 8%: the split is tried first and remembered
+	// as not helping after its two looks. Returns the rig just after that verdict.
+	struct AfterAPair
+	{
+		Rig rig;
+		explicit AfterAPair(bool lever_tuner)
+		{
+			rig.limits = {};
+			rig.lever_tuner = lever_tuner;
+			const Plan standing = StandingLayout(rig.host, rig.limits);
+			rig.fps_of = [standing](const Plan& p) { return p.iop_thread ? 43.2 : 40.0; };
+			rig.Begin(standing);
+			const ControllerAction verdict = rig.FeedUntilVerdict();
+			EXPECT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+			EXPECT_TRUE(verdict.tried.gs_split) << verdict.reason;
+		}
+
+		// Seconds until the next trial starts, up to `max_seconds`; -1 if none.
+		double UntilTrial(double max_seconds)
+		{
+			for (double t = 0; t < max_seconds - 1e-9; t += 0.5)
+			{
+				if (rig.Feed().kind == Kind::StartTrial)
+					return t;
+			}
+			return -1;
+		}
+	};
+} // namespace
+
+TEST(PlacementTurn, AfterEachPairOfLooksAutoTuneGetsOneLeverTrialFirst)
+{
+	// NFS Hot Pursuit 2: placement ran pair after pair and auto-tune's +40% lever waited until 137 to 183 s. Now after
+	// each finished pair placement gives up the turn until auto-tune has diagnosed the game once: a lever trial (it holds
+	// placement while it measures) or nothing to try.
+	AfterAPair lever(true);
+	EXPECT_FALSE(lever.rig.ctl.HasTurn());
+	EXPECT_EQ(lever.UntilTrial(3.0), -1) << "auto-tune has not looked yet";
+	lever.rig.diagnoses++;
+	lever.rig.held = true; // its lever trial
+	lever.rig.FeedFor(8.0);
+	lever.rig.held = false;
+	const double after_lever = lever.UntilTrial(20.0);
+	EXPECT_GE(after_lever, 0) << "then placement's next pair";
+	EXPECT_TRUE(lever.rig.in_effect.iop_thread);
+
+	// Auto-tune found nothing to try: placement goes on at once.
+	AfterAPair nothing(true);
+	nothing.rig.FeedFor(1.0);
+	nothing.rig.diagnoses++;
+	const double after_nothing = nothing.UntilTrial(20.0);
+	EXPECT_GE(after_nothing, 0);
+
+	// Without auto-tune nothing changes; and auto-tune that never looks holds placement up for yield_seconds at most.
+	AfterAPair alone(false);
+	const double without = alone.UntilTrial(20.0);
+	ASSERT_GE(without, 0);
+	EXPECT_LE(after_nothing + 1.0, without + 3.0);
+	AfterAPair silent(true);
+	const double capped = silent.UntilTrial(30.0);
+	EXPECT_GE(capped, silent.rig.ctl.GetPolicy().yield_seconds - 0.5);
+	EXPECT_LE(capped, silent.rig.ctl.GetPolicy().yield_seconds + 3.0);
 }
 
 TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)

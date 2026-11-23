@@ -367,3 +367,138 @@ TEST(PlacementTurn, TheGovernorWaitsForPlacementAndAutoTuneAndHoldsNeither)
 	for (const Game::Event& e : g.log)
 		EXPECT_EQ(e.what.find("another tuner is measuring"), std::string::npos) << g.Log();
 }
+
+namespace
+{
+	// NFS Hot Pursuit 2 on the MQ65, first boot with auto-tune on: 67% speed, the EE thread 66% of the frame, the GS
+	// thread 84%, nothing stored. The GS split costs 3%, the IOP thread gains 6%, and the download mode Asynchronous
+	// takes the game to full speed: the GS thread waits for a readback once a frame until then.
+	struct Nfs
+	{
+		HostView host = MakeHostView(std::nullopt, kMq65, 8);
+		PlacementController placement;
+		AutoTuneController autotune;
+		Plan in_effect;
+		int download = AutoTuneDownloadMode::Accurate;
+		std::vector<AutoTuneRejection> rejected;
+		double clock = 0;
+		double lever_at = -1;
+		bool placement_disturbed = false;
+		bool structure_changed = false;
+
+		Nfs()
+		{
+			in_effect = StandingLayout(host, {});
+			placement.Begin(in_effect, {});
+		}
+
+		double Fps() const
+		{
+			if (download != AutoTuneDownloadMode::Accurate)
+				return 59.94;
+			return 40.4 * (in_effect.gs_split ? 0.97 : 1.0) * (in_effect.iop_thread ? 1.06 : 1.0);
+		}
+
+		void Step()
+		{
+			clock += 0.5;
+			const double fps = Fps();
+			const double speed = fps / 59.94 * 100.0;
+
+			if (structure_changed)
+			{
+				if (std::optional<AutoTuneAction> a = autotune.OnDisturbance(AutoTuneDisturbance::StructureChange); a && a->kind == AutoTuneAction::Kind::Revert)
+				{
+					download = AutoTuneDownloadMode::Accurate;
+					placement_disturbed = true;
+				}
+				structure_changed = false;
+			}
+			AutoTuneWindow aw;
+			aw.usable = !placement.Busy();
+			aw.seconds = 0.5;
+			aw.speed_pct = speed;
+			aw.late_frame_ratio = speed < 95.0 ? 0.9 : 0.0;
+			aw.ee_pct = in_effect.iop_thread ? 56.5 : 66.5;
+			aw.mtgs_pct = 84.0;
+			aw.mtvu_pct = 37.0;
+			aw.gpu_pct = 37.0;
+			aw.has_gpu_timer = true;
+			aw.ee_ms = 16.0;
+			aw.mtgs_ms = 20.4;
+			aw.gpu_ms = 18.0;
+			aw.ee_wait_gs_ratio = in_effect.iop_thread ? 0.29 : 0.15;
+			aw.ee_wait_vu1_ratio = 0.0;
+			aw.ee_wait_iop_ratio = 0.0;
+			aw.gpu_waits_per_frame = download == AutoTuneDownloadMode::Accurate ? 1.0 : 0.0;
+			AutoTuneLeverState st;
+			st.download_mode = download;
+			st.rejected = rejected;
+			st.placement_first = placement.HasTurn();
+			st.placement_done = placement.DoneTrying();
+			const AutoTuneAction a = autotune.OnWindow(aw, st);
+			if (a.kind == AutoTuneAction::Kind::StartTrial && a.lever == AutoTuneLever::DownloadMode)
+			{
+				if (lever_at < 0)
+					lever_at = clock;
+				download = static_cast<int>(a.value);
+				placement_disturbed = true;
+			}
+			else if (a.kind == AutoTuneAction::Kind::Revert && a.lever == AutoTuneLever::DownloadMode)
+			{
+				download = AutoTuneDownloadMode::Accurate;
+				if (a.measured)
+					rejected.push_back({a.lever, a.value});
+				placement_disturbed = true;
+			}
+
+			if (placement_disturbed)
+			{
+				if (std::optional<ControllerAction> pa = placement.OnDisturbance(Disturbance::SettingsChange))
+					in_effect = pa->plan;
+				placement_disturbed = false;
+			}
+			Demand d;
+			d[Thread::EE].work = 0.66 / fps * (in_effect.iop_thread ? 0.85 : 1.0);
+			d[Thread::GSFront].work = 0.84 / fps;
+			d[Thread::VU1].work = 0.37 / fps;
+			d[Thread::IOP].work = in_effect.iop_thread ? 0.10 / fps : 0.0;
+			d.ee_wait_share_gs = 0.15;
+			d.frame_seconds = 1.0 / fps;
+			d.budget_seconds = 1.0 / 59.94;
+			ControllerWindow w;
+			w.usable = true;
+			w.seconds = 0.5;
+			w.speed_pct = speed;
+			w.fps = fps;
+			w.cpu_ms_per_frame = 40.0;
+			w.longest_frame_ms = 1000.0 / fps;
+			w.demand = d;
+			ControllerContext ctx;
+			ctx.host = host;
+			ctx.in_effect = in_effect;
+			ctx.waits_settable = true;
+			ctx.held = autotune.Measuring();
+			ctx.lever_tuner = true;
+			ctx.lever_diagnoses = autotune.Diagnoses();
+			const ControllerAction pa = placement.OnWindow(w, ctx);
+			if (pa.kind == Kind::StartTrial || pa.kind == Kind::Undo || pa.kind == Kind::Keep)
+			{
+				structure_changed = PlacementController::StructuralDistance(pa.plan, in_effect) != 0;
+				in_effect = pa.plan;
+			}
+		}
+	};
+} // namespace
+
+TEST(PlacementTurn, NfsHotPursuit2GetsItsDownloadModeAfterThePairInFront)
+{
+	// The ROCKNIX check had this lever at 137 and 183 s (master: 15 to 38 s). Now the GS thread's wait on the GPU names
+	// the stall with the IOP thread off, and auto-tune's turn comes after the first pair of looks.
+	Nfs g;
+	for (double t = 0; t < 120.0 && g.lever_at < 0; t += 0.5)
+		g.Step();
+	// The split's pair has its verdict at 40 s; auto-tune's four bad windows and four of baseline follow: 44 s.
+	ASSERT_GT(g.lever_at, 0);
+	EXPECT_NEAR(g.lever_at, 44.0, 1.0);
+}

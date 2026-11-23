@@ -282,6 +282,7 @@ namespace Placement
 		m_late_game_said = false;
 		m_quiet_wait = false;
 		m_iop_rule = false;
+		m_yield.reset();
 		m_clock = 0;
 		m_paced.reset();
 		m_stall_last = false;
@@ -370,6 +371,7 @@ namespace Placement
 			out = UndoTrial(Forget::Cancelled, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
 		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
+		m_yield.reset();
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 		{
 			m_opportunity = true;
@@ -607,11 +609,20 @@ namespace Placement
 		return check(g.gs_prims, &GuestLoad::gs_prims, "GS primitives") || check(g.vu1_programs, &GuestLoad::vu1_programs, "VU1 programs");
 	}
 
+	void PlacementController::PairEnded()
+	{
+		if (m_lever_tuner)
+			m_yield = Yield{m_policy.yield_seconds, m_lever_diagnoses, false};
+	}
+
 	bool PlacementController::HasTurn() const
 	{
 		// A pair of looks once started is finished, whatever the allowance.
 		if (m_trial || m_second_look || m_bracket)
 			return true;
+		// After a pair's verdict, auto-tune's turn.
+		if (m_yield)
+			return false;
 		// Otherwise only with a look to run now: not while a switch backs off or the baseline is too noisy to judge one.
 		return m_turn_left > 0 && m_slow_now && m_untried && m_clock >= m_backoff_until && !m_quiet_wait;
 	}
@@ -780,6 +791,20 @@ namespace Placement
 			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
 				ResetPrimeArbiter();
 			m_current = *ctx.in_effect;
+		}
+
+		// Auto-tune's turn after a pair: over once it has held placement and let go (its lever trial), once it has
+		// diagnosed without holding (nothing to try), or after yield_seconds.
+		m_lever_tuner = ctx.lever_tuner;
+		m_lever_diagnoses = ctx.lever_diagnoses;
+		if (m_yield)
+		{
+			if (!ctx.lever_tuner)
+				m_yield.reset();
+			else if (ctx.held)
+				m_yield->held = true;
+			else if (m_yield->held || ctx.lever_diagnoses != m_yield->diagnoses || (m_yield->left -= w.seconds) <= 1e-9)
+				m_yield.reset();
 		}
 
 		// The turn, from this window: below full speed, and a switch left to try. Counted down while it is held.
@@ -1098,6 +1123,7 @@ namespace Placement
 				// backoff.
 				const std::string what = fmt::format("inconclusive: {} the first time, {} the second, so nothing is remembered",
 					LookText(br.first_win, br.first_no_gain), LookText(br.win, br.no_gain));
+				PairEnded();
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
@@ -1105,6 +1131,7 @@ namespace Placement
 			}
 			else
 			{
+				PairEnded();
 				ControllerAction a;
 				a.kind = ControllerAction::Kind::Remember;
 				a.trial = br.kind;
@@ -1174,6 +1201,8 @@ namespace Placement
 
 		if (!headroom)
 		{
+			if (m_yield)
+				return {}; // auto-tune's turn after a pair
 			// A structural change only where its hitch is paid for: a break, or a game that has been slow for a while. Under
 			// below_speed_pct any switch not yet tried may help, whatever the threads' shares: the shares only order the
 			// trials (NFS Hot Pursuit 2 on the MQ65, GS 84% and EE 66% of the frame, gained 5 to 8% from the IOP thread).
@@ -1532,6 +1561,7 @@ namespace Placement
 	{
 		// The plan the switch beat is a loss: trying it again would be the switch in reverse, which was just measured.
 		keep.beaten = m_trial->before;
+		PairEnded();
 		m_rejected.push_back(m_trial->before);
 		PoolErase(m_trial->before, m_trial->plan);
 		m_last_reason = keep.reason;

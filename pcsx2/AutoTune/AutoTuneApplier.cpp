@@ -850,6 +850,16 @@ bool AutoTune::LeavesTheRateToTheGovernor()
 	return rt.m_active && rt.m_controller.LeavesTheRateToTheGovernor();
 }
 
+bool AutoTune::IsActive()
+{
+	return EmuConfig.AutoTune && Rt().m_active;
+}
+
+uint32_t AutoTune::Diagnoses()
+{
+	return Rt().m_controller.Diagnoses();
+}
+
 bool AutoTune::TrialInFlight()
 {
 	const Runtime& rt = Rt();

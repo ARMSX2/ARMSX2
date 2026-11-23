@@ -14,7 +14,9 @@
 //   held       an AutoTune measurement or the debug socket owns the measurements: no trial starts, and one in flight
 //              is cancelled. A settle in progress runs on through a hold. The EE governor holds nobody.
 //
-// Who goes first below full speed (HasTurn): the switches, while placement has a look to run now. While one is untried
+// Who goes first below full speed (HasTurn): the switches, while placement has a look to run now. After each pair of looks
+// that ends in a verdict, auto-tune (when it runs) has the turn until it has diagnosed the game once and measured the
+// lever it chose, if any, for at most yield_seconds: one lever trial between two of placement's. While one is untried
 // for this game and layout and no backoff or noisy baseline holds it back, auto-tune starts no lever trial, for at most
 // TurnSeconds of play; a pair of looks once started keeps the turn to its verdict, past that allowance. During a backoff
 // or a wait for a quieter baseline auto-tune may run a lever trial, and placement's next look waits for its verdict
@@ -208,6 +210,11 @@ namespace Placement
 		/// count. The same margin auto-tune's check that the scene held uses (AutoTunePolicy::scene_shift_fraction).
 		double guest_margin = 0.10;
 
+		/// After each pair of looks that ends in a verdict, with auto-tune running, no structural trial starts and the turn
+		/// is auto-tune's until it has diagnosed the game once (and measured the lever it chose, if any), for at most this
+		/// long: its 6 s settle after a switch and its 2 s slow streak, and slack.
+		double yield_seconds = 10.0;
+
 		/// A switch without a verdict in two sessions is decided from its pooled looks only with at least this many of
 		/// them; with fewer it is left as it stands and not tried again on that layout until the record is reset.
 		uint32_t pooled_min_looks = 2;
@@ -325,6 +332,9 @@ namespace Placement
 		bool waits_settable = false;
 		/// Someone else owns the measurements now: an AutoTune measurement, the debug socket.
 		bool held = false;
+		/// Auto-tune runs, and the number of diagnoses it has made this session (AutoTuneController::Diagnoses).
+		bool lever_tuner = false;
+		uint32_t lever_diagnoses = 0;
 	};
 
 	enum class Disturbance : u8
@@ -578,6 +588,8 @@ namespace Placement
 		};
 
 		void ClearHistory();
+		/// A pair of looks has its verdict: auto-tune's turn begins, where it runs.
+		void PairEnded();
 		ControllerAction Step(const ControllerWindow& window, const ControllerContext& ctx);
 		/// A look at the switch from `from` to `tried` came to no verdict: the session counts, and a valid look's gain.
 		void PoolLook(const Plan& from, const Plan& tried, std::optional<double> gain);
@@ -690,6 +702,18 @@ namespace Placement
 		bool m_quiet_wait = false;
 		/// The IOP rule fired this session: it fires once, so a VM that does not start the thread is not asked again.
 		bool m_iop_rule = false;
+		/// What the last window's context said of auto-tune; and the turn auto-tune has after a pair of looks ended in a
+		/// verdict (yield_seconds): what is left of it, auto-tune's diagnosis count when it began, and whether auto-tune
+		/// has held placement since.
+		bool m_lever_tuner = false;
+		uint32_t m_lever_diagnoses = 0;
+		struct Yield
+		{
+			double left = 0;
+			uint32_t diagnoses = 0;
+			bool held = false;
+		};
+		std::optional<Yield> m_yield;
 
 		/// Switches without a verdict: as the record holds them, updated as this session goes; which of them this
 		/// session has counted; and the writes for the next action to carry.

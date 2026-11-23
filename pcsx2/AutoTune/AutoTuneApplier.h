@@ -218,6 +218,10 @@ namespace AutoTune
 	bool LeavesTheRateToTheGovernor();
 	/// A trial of auto-tune's is applied and being settled or measured. CPU thread.
 	bool TrialInFlight();
+	/// Auto-tune is on and running for the game in the VM. CPU thread.
+	bool IsActive();
+	/// Diagnoses this session (AutoTuneController::Diagnoses). CPU thread.
+	uint32_t Diagnoses();
 
 	/// Loads the running game's settings file, lets `edit` change it and saves it; false when the game has no file
 	/// name (no CRC) or it could not be saved. Shared with the placement record, which lives in the same section.

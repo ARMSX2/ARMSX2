@@ -425,6 +425,9 @@ public:
 	bool LeavesTheRateToTheGovernor() const;
 	AutoTuneBottleneck LastBottleneck() const { return m_last_bottleneck; }
 	uint32_t BadStreak() const { return m_streak; }
+	/// Diagnoses made since Reset, whatever they found: the thread placement controller gives up its turn after a pair of
+	/// looks until this moves (or a lever trial of auto-tune's holds it).
+	uint32_t Diagnoses() const { return m_diagnoses; }
 
 	/// Which part of the emulator the averages of `w` point at. Exposed for the trace and the tests.
 	AutoTuneBottleneck Classify(const AutoTuneWindow& mean) const;
@@ -516,5 +519,6 @@ private:
 	bool m_exhausted_said = false;
 	bool m_reported[static_cast<size_t>(AutoTuneBottleneck::Count)] = {};
 	double m_unclassified_cooldown = 0.0;
+	uint32_t m_diagnoses = 0;
 	AutoTuneBottleneck m_last_bottleneck = AutoTuneBottleneck::None;
 };
