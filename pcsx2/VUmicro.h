@@ -183,6 +183,10 @@ extern void vu1ExecMicro(u32 addr);
 /// VU1 microprograms started since the VM began, with the VU1 thread or without: the game's own VU1 load, which the
 /// thread placement sampler reads once a window. Written by the EE thread only.
 extern u64 g_vu1_programs;
+/// VU1 cycles run by its microprograms, a running total, with the VU1 thread or without: VU1.cycle cannot be read
+/// for this, since the VU1 thread starts it at 0 for every program and without the thread it follows the EE's clock.
+/// Written by whichever thread runs VU1 programs (the VU1 thread, or the EE thread without it), never both at once.
+extern u64 g_vu1_cycles_run;
 extern void vu1Exec(VURegs* VU);
 extern void MTVUInterrupt();
 

@@ -185,6 +185,8 @@ void VU_Thread::ExecuteRingBuffer()
 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
 					CpuVU1->Execute(vu1RunCycles);
+					// VU1.cycle started at 0 above: it is now this program's length.
+					__atomic_store_n(&g_vu1_cycles_run, g_vu1_cycles_run + VU1.cycle, __ATOMIC_RELAXED);
 					gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
 					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);

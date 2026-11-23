@@ -258,12 +258,12 @@ namespace ThreadObserver
 			// The plan and the waits are the ones in effect when the record is written out.
 			return fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
-				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
+				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"ee_cycles\":{},\"vu1_cycles\":{},\"iop_cycles\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
 				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
 				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
 				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
-				rec.gs_prims, rec.vu1_programs, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
+				rec.gs_prims, rec.vu1_programs, rec.ee_cycles, rec.vu1_cycles, rec.iop_cycles, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
 				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
 				Placement::ActivePlanText(), WaitsJson(), by_group, class_text, threads);
 		}
@@ -439,7 +439,7 @@ namespace ThreadObserver
 			}
 			{
 				const u64 ee = __atomic_load_n(&cpuRegs.cycle, __ATOMIC_RELAXED);
-				const u64 vu1 = __atomic_load_n(&VU1.cycle, __ATOMIC_RELAXED);
+				const u64 vu1 = __atomic_load_n(&g_vu1_cycles_run, __ATOMIC_RELAXED);
 				const u64 iop = __atomic_load_n(&psxRegs.cycle, __ATOMIC_RELAXED);
 				// A counter that went backwards was reset (a state load, a VM reset): no figure for this window.
 				rec.ee_cycles = ee >= st.ee_cycle ? ee - st.ee_cycle : 0;
