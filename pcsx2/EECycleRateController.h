@@ -78,6 +78,11 @@ struct EECycleRateEligibility
 	// The configured selector. The floor is max(-3, baseline - max_steps_down) and
 	// the ceiling is the baseline itself.
 	s8 baseline = 0;
+
+	// The thread placement controller has the turn (Placement::HasTurn): a thread switch costs the game no
+	// accuracy and goes first. The governor counts no overload and takes no step, and a rate it had lowered is
+	// given back at once, so that the switch's baseline and trial both run at the player's rate.
+	bool yield = false;
 };
 
 enum class EECycleRateDecision : u8

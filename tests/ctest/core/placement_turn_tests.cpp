@@ -61,6 +61,8 @@ namespace
 		double clock = 0;
 
 		bool placement_disturbed = false;
+		/// The debug socket holds the placement controller.
+		bool debug_hold = false;
 		bool autotune_disturbed = false;
 
 		struct Event
@@ -138,7 +140,9 @@ namespace
 				e.enabled = true;
 				e.eligible = true;
 				e.baseline = 0;
-				const bool in_placement = placement.GetState() == PlacementController::State::Trial;
+				e.yield = placement.HasTurn();
+				// A placement trial, or the windows of its turn, which are its baselines.
+				const bool in_placement = placement.GetState() == PlacementController::State::Trial || placement.HasTurn();
 				const EECycleRateDecision d = governor.Update(s, e);
 				if (d != EECycleRateDecision::None)
 				{
@@ -171,6 +175,7 @@ namespace
 				AutoTuneLeverState st;
 				st.ee_governor_on = governor_on;
 				st.ee_governor_eligible = true;
+				st.placement_first = placement.HasTurn();
 				if (governor_rejected)
 					st.rejected.push_back({AutoTuneLever::EeGovernor, 1.0});
 				const AutoTuneAction a = autotune.OnWindow(w, st);
@@ -219,7 +224,7 @@ namespace
 			ctx.limits = limits;
 			ctx.in_effect = in_effect;
 			ctx.waits_settable = true;
-			ctx.held = (autotune_on && AutoTuneMeasuring(autotune)) || (governor_on && GovernorMeasuring(governor));
+			ctx.held = debug_hold || (autotune_on && AutoTuneMeasuring(autotune)) || (governor_on && GovernorMeasuring(governor));
 			const ControllerAction a = placement.OnWindow(w, ctx);
 			if (a.kind != Kind::None)
 				Note("placement: " + a.reason);
@@ -255,6 +260,31 @@ namespace
 	};
 } // namespace
 
+TEST(PlacementTurn, WithTheGovernorOnAnOverloadedGameTheIopThreadIsTriedFirst)
+{
+	// A second boot of a game whose record has the governor on (auto-tune kept it), and nothing stored for placement.
+	Game g;
+	g.governor_on = true;
+	g.Run(120.0);
+	EXPECT_TRUE(g.IopTrialJudged()) << g.Log();
+	EXPECT_TRUE(g.in_effect.iop_thread) << g.Log();
+	EXPECT_EQ(g.rate_moves_in_placement, 0) << g.Log();
+	EXPECT_LT(g.rate, 0) << "with every switch tried, the governor acts as before\n" << g.Log();
+}
+
+TEST(PlacementTurn, WithAutoTuneOnTheIopThreadIsTriedBeforeTheGovernor)
+{
+	// A first boot with auto-tune on: nothing stored, the governor off until auto-tune tries it.
+	Game g;
+	g.autotune_on = true;
+	g.Run(180.0);
+	EXPECT_TRUE(g.IopTrialJudged()) << g.Log();
+	EXPECT_TRUE(g.in_effect.iop_thread) << g.Log();
+	EXPECT_EQ(g.rate_moves_in_placement, 0) << g.Log();
+	EXPECT_TRUE(g.governor_on) << "then auto-tune tries the governor, and keeps it\n" << g.Log();
+	EXPECT_LT(g.rate, 0) << g.Log();
+}
+
 TEST(PlacementTurn, AutoTuneWatchingDoesNotCancelAPlacementTrialBySettlingAfterIt)
 {
 	// Auto-tune on with nothing left to try for an EE-bound game: it watches. A placement trial is a settings change to
@@ -268,4 +298,42 @@ TEST(PlacementTurn, AutoTuneWatchingDoesNotCancelAPlacementTrialBySettlingAfterI
 	EXPECT_EQ(g.log.end(), std::find_if(g.log.begin(), g.log.end(), [](const Game::Event& e) {
 		return e.what.find("another tuner is measuring") != std::string::npos;
 	})) << g.Log();
+}
+
+TEST(PlacementTurn, ARateTheGovernorLoweredIsGivenBackBeforeTheBaseline)
+{
+	// No switch may be tried at first (the player forced all three), so the governor lowers the rate. Then a switch
+	// becomes free (a new layout, the player's Auto): the governor gives the rate back before placement takes its
+	// baseline, so the switch is measured at the player's rate, where a later boot starts.
+	Game g;
+	g.governor_on = true;
+	g.limits = Limits{Choice::Off, Choice::Off, Choice::On};
+	g.Run(30.0);
+	ASSERT_LT(g.rate, 0) << g.Log();
+	g.limits = {};
+	g.placement.Begin(g.in_effect, {});
+	g.log.clear();
+	g.Run(20.0);
+	ASSERT_FALSE(g.log.empty());
+	EXPECT_EQ(g.log.front().what, "governor: rate 0") << g.Log();
+	const auto trial = std::find_if(g.log.begin(), g.log.end(), [](const Game::Event& e) { return e.what.find("placement: trying") == 0; });
+	ASSERT_NE(trial, g.log.end()) << g.Log();
+	EXPECT_NE(trial->what.find("IOP thread on"), std::string::npos) << g.Log();
+	EXPECT_EQ(g.rate_moves_in_placement, 1) << "the give-back only\n" << g.Log();
+}
+
+TEST(PlacementTurn, TheTurnIsBounded)
+{
+	// The placement controller is held all along (the debug socket), so its switches stay untried. It keeps the
+	// governor waiting for TurnSeconds of play, and no longer.
+	Game g;
+	g.governor_on = true;
+	g.debug_hold = true;
+	const double turn = TurnSeconds(g.placement.GetPolicy());
+	g.Run(turn + 20.0);
+	const auto step = std::find_if(g.log.begin(), g.log.end(), [](const Game::Event& e) { return e.what == "governor: rate -1"; });
+	ASSERT_NE(step, g.log.end()) << g.Log();
+	EXPECT_GE(step->t, turn) << g.Log();
+	EXPECT_LE(step->t, turn + 5.0) << g.Log();
+	EXPECT_FALSE(g.placement.HasTurn());
 }

@@ -14,6 +14,9 @@
 //   held       an AutoTune trial, the EE rate governor or the debug socket owns the measurements: no trial starts,
 //              and one in flight is cancelled. A settle in progress runs on through a hold.
 //
+// Who goes first below full speed (HasTurn): the switches. While one is untried for this game and layout, the EE
+// governor and auto-tune wait, for at most TurnSeconds of play; then they act as they would alone.
+//
 // A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls) is
 // not remembered as a loss; no trial starts for a backoff that doubles with each cancel, and a plan cancelled
 // max_cancels times is not tried again that session.
@@ -144,6 +147,12 @@ namespace Placement
 		double cancel_backoff_seconds = 30.0;
 		uint32_t max_cancels = 2;
 	};
+
+	/// How long the placement controller may hold the EE governor and auto-tune back on one game and layout
+	/// (PlacementController::HasTurn): each of the three switches tried on two looks, each look the slow streak that opens
+	/// the door, a doubled baseline, the heavy settle, a doubled measurement and the heavy settle after the undo, plus the
+	/// boot's settle. With the default policy, (2 + 4 + 6 + 4 + 6) x 2 x 3 + 6 = 138 s of play.
+	double TurnSeconds(const ControllerPolicy& policy);
 
 	enum class TrialKind : u8
 	{
@@ -304,6 +313,12 @@ namespace Placement
 		bool TrialActive() const { return m_state == State::Trial; }
 		/// A trial is in flight: what AutoTune holds for.
 		bool Busy() const { return m_state == State::Trial; }
+		/// The placement controller goes first: a trial is in flight, a second look is due, or the game is below full
+		/// speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet tried
+		/// or remembered for this game and layout and no cancel backoff running. Adding a thread costs the game no
+		/// accuracy, so meanwhile the EE governor lowers nothing (and gives a lowered rate back) and auto-tune starts no
+		/// lever trial. Bounded: outside a trial in flight, for at most TurnSeconds of play since Begin.
+		bool HasTurn() const;
 		const Plan& Current() const { return m_current; }
 		std::optional<Plan> TrialPlan() const { return m_trial ? std::optional<Plan>(m_trial->plan) : std::nullopt; }
 		const std::vector<Plan>& Rejected() const { return m_rejected; }
@@ -443,6 +458,12 @@ namespace Placement
 		uint32_t m_sleep_windows = 0;
 		uint32_t m_sleep_late = 0;
 		std::optional<SecondLook> m_second_look;
+
+		/// The turn (HasTurn): seconds of it left since Begin, and what the last usable window said.
+		double m_turn_left = 0;
+		bool m_slow_now = false;
+		bool m_saturated_now = false;
+		bool m_untried = false;
 
 		// Watching: the last windows, and the streaks.
 		std::vector<double> m_hist_fps;

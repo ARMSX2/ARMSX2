@@ -2530,3 +2530,38 @@ TEST(AutoTuneReplay, TheResolutionWalkStopsAtTheStepThatShowsNothingInsteadOfWal
 	for (const std::string& line : story)
 		EXPECT_TRUE(line != "try 4" && line != "try 3") << line;
 }
+
+TEST(AutoTuneController, WhilePlacementHasTheTurnNoLeverTrialStarts)
+{
+	// The thread placement controller goes first below full speed: no diagnosis, and a baseline being taken is dropped.
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	rig.WarmUp();
+	rig.state.placement_first = true;
+	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 60.0).kind, Kind::None);
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_FALSE(rig.ctl.Measuring());
+
+	rig.state.placement_first = false;
+	for (int i = 0; i < 5; i++)
+		rig.Feed(EeBound(70.0));
+	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Baselining);
+	rig.state.placement_first = true;
+	rig.Feed(EeBound(70.0));
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching) << "the baseline is dropped";
+
+	// Once placement steps aside, the governor is tried as before.
+	rig.state.placement_first = false;
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+}
+
+TEST(AutoTuneController, ATrialInFlightCarriesOnWhenPlacementTakesTheTurn)
+{
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
+	rig.state.ee_governor_on = true;
+	rig.state.placement_first = true;
+	const AutoTuneAction end = rig.RunUntilAction(EeBound(70.0));
+	EXPECT_TRUE(end.kind == Kind::Keep || end.kind == Kind::Revert);
+}

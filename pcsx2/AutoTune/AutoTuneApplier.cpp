@@ -623,6 +623,7 @@ namespace
 		}
 
 		s.rejected = m_applier.Rejections();
+		s.placement_first = Placement::HasTurn();
 		return s;
 	}
 

@@ -202,6 +202,14 @@ EECycleRateDecision EECycleRateController::Update(const EECycleRateWindowSample&
 		EnterWarmup();
 	}
 
+	if (eligibility.yield)
+	{
+		ClearDwell();
+		ClearEffectiveness();
+		if (m_effective != m_baseline)
+			return GoToBaseline(State::Cooldown);
+	}
+
 	// An unmeasurable window is no evidence either way: it cannot move the selector
 	// and advances no clock (warm-up, cooldown, downshift inhibit), but it does break
 	// a dwell run, since windows either side of a gap are not consecutive.
@@ -240,6 +248,9 @@ EECycleRateDecision EECycleRateController::Update(const EECycleRateWindowSample&
 
 		return EECycleRateDecision::None;
 	}
+
+	if (eligibility.yield)
+		return EECycleRateDecision::None;
 
 	// Runs before classification so an ineffective downshift is undone rather than
 	// followed by another one.

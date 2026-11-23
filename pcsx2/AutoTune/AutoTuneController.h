@@ -293,6 +293,10 @@ struct AutoTuneLeverState
 
 	/// Trials that did not help in an earlier session (the per-game file remembers them).
 	std::vector<AutoTuneRejection> rejected;
+
+	/// The thread placement controller has the turn (Placement::HasTurn): its switches cost the game no accuracy and
+	/// go first. No diagnosis starts and a baseline being taken is dropped; a trial already in flight carries on.
+	bool placement_first = false;
 };
 
 struct AutoTuneAction

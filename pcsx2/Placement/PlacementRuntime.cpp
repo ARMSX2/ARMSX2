@@ -82,6 +82,8 @@ namespace Placement
 			bool applying = false;
 			bool pending_scene = false;
 			bool pending_settings = false;
+			/// The controller has had the turn since Begin (said once in the log).
+			bool had_turn = false;
 			u64 last_record_seq = 0;
 			/// GSCompileStats' GS thread stall total at the last window.
 			u64 last_compile_stall_ns = 0;
@@ -242,6 +244,7 @@ namespace Placement
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
 			rt.pending_scene = rt.pending_settings = false;
+			rt.had_turn = false;
 			rt.active = true;
 			Console.WriteLn("Placement: controller watching on processors %s; %zu plan(s) known not to help", rt.signature.c_str(),
 				rt.controller.Rejected().size());
@@ -523,6 +526,12 @@ namespace Placement
 		return rt.active && rt.controller.Busy();
 	}
 
+	bool HasTurn()
+	{
+		const Runtime& rt = Rt();
+		return rt.active && rt.controller.HasTurn();
+	}
+
 	void ForgetStoredRecord()
 	{
 		Runtime& rt = Rt();
@@ -625,6 +634,12 @@ namespace Placement
 		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring() || EECycleRateSampler::GovernorMeasuring();
 
 		Execute(rt, rt.controller.OnWindow(w, ctx));
+		if (!rt.had_turn && rt.controller.HasTurn())
+		{
+			// Once a session: the turn follows the speed window by window, and the debug socket shows it live.
+			Console.WriteLn("Placement: below full speed with a thread switch untried; the EE cycle rate and auto-tune wait for it");
+			rt.had_turn = true;
+		}
 		PublishJson(rt);
 	}
 } // namespace Placement

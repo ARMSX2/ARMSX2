@@ -794,7 +794,7 @@ AutoTuneAction AutoTuneController::OnWindow(const AutoTuneWindow& w, const AutoT
 			return none;
 
 		case Phase::Watching:
-			if (!IsBad(w))
+			if (!IsBad(w) || state.placement_first)
 			{
 				m_streak = 0;
 				m_streak_windows.clear();
@@ -818,7 +818,7 @@ AutoTuneAction AutoTuneController::OnWindow(const AutoTuneWindow& w, const AutoT
 		case Phase::Baselining:
 			// The problem has to still be there: a window that is fine ends the diagnosis, and the next bad
 			// streak starts over.
-			if (!IsBad(w))
+			if (!IsBad(w) || state.placement_first)
 			{
 				m_phase = Phase::Watching;
 				m_phase_seconds = 0.0;

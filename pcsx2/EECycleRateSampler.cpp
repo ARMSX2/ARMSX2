@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "EECycleRateSampler.h"
+#include "Placement/PlacementRuntime.h"
 
 #include "BuildVersion.h"
 #include "Config.h"
@@ -388,6 +389,7 @@ namespace
 		// replay columns have to reproduce the decision column; the header's mode= says which
 		// kind of run it was.
 		EECycleRateEligibility fed = eligibility;
+		fed.yield = Placement::HasTurn();
 		if (s_shadow)
 		{
 			fed.enabled = true;
@@ -411,7 +413,8 @@ namespace
 					break;
 
 				case EECycleRateDecision::RestoreBaseline:
-					applied = EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), "the governor is no longer eligible");
+					applied = EECycleRate::ApplyEffective(EECycleRate::GetConfigured(),
+						fed.yield ? "thread placement goes first" : "the governor is no longer eligible");
 					break;
 
 				case EECycleRateDecision::None:

@@ -130,6 +130,14 @@ namespace Placement
 		return share;
 	}
 
+	double TurnSeconds(const ControllerPolicy& p)
+	{
+		constexpr double window = 0.5; // the caller's window
+		const double look = p.below_windows * window + 2.0 * p.baseline_windows * window + p.settle_heavy_seconds +
+		                    2.0 * p.measure_windows * window + p.settle_heavy_seconds;
+		return look * 2.0 * 3.0 + p.settle_heavy_seconds;
+	}
+
 	const char* TrialKindName(TrialKind kind)
 	{
 		switch (kind)
@@ -220,6 +228,8 @@ namespace Placement
 		m_cancels.clear();
 		m_cancel_count = 0;
 		m_backoff_until = 0;
+		m_turn_left = TurnSeconds(m_policy);
+		m_slow_now = m_saturated_now = m_untried = false;
 		m_sleep.clear();
 		m_spin_windows = m_spin_late = m_sleep_windows = m_sleep_late = 0;
 		m_trial.reset();
@@ -380,6 +390,13 @@ namespace Placement
 		return a;
 	}
 
+	bool PlacementController::HasTurn() const
+	{
+		if (m_trial)
+			return true;
+		return m_turn_left > 0 && (m_second_look.has_value() || (m_slow_now && m_untried && m_clock >= m_backoff_until));
+	}
+
 	bool PlacementController::SleepRetryDue(const Plan& plan) const
 	{
 		for (const SleepRecord& r : m_sleep)
@@ -461,6 +478,30 @@ namespace Placement
 		const bool hitch = stalled || m_stall_last;
 		m_stall_last = stalled;
 
+		if (!m_trial && ctx.in_effect)
+		{
+			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
+				ResetPrimeArbiter();
+			m_current = *ctx.in_effect;
+		}
+
+		// The turn, from this window: below full speed, and a switch left to try. Counted down while it is held.
+		if (w.demand)
+		{
+			const std::array<FrameShare, kThreadCount> share = FrameShares(m_current, DeriveClasses(ctx.host), *w.demand);
+			m_saturated_now = share[static_cast<size_t>(Thread::EE)].work >= m_policy.saturated_share ||
+			                  share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
+			if (!m_trial)
+			{
+				Demand d = *w.demand;
+				d.regime = Regime::BelowFullSpeed;
+				m_untried = !SwitchOrder(ctx, d, share).empty();
+			}
+		}
+		m_slow_now = w.speed_pct < m_policy.below_speed_pct || (w.speed_pct < m_policy.full_speed_pct && m_saturated_now);
+		if (HasTurn() && !(m_trial && m_trial->kind == TrialKind::Free))
+			m_turn_left = std::max(0.0, m_turn_left - w.seconds);
+
 		if (ctx.held)
 		{
 			if (m_trial)
@@ -494,13 +535,6 @@ namespace Placement
 				m_settle_left = std::max(m_settle_left, m_policy.settle_seconds);
 			else
 				EnterSettle(m_policy.settle_seconds);
-		}
-
-		if (!m_trial && ctx.in_effect)
-		{
-			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
-				ResetPrimeArbiter();
-			m_current = *ctx.in_effect;
 		}
 
 		// The late-frame rates, over settled windows only: a hitch's late frames are nobody's.
@@ -1003,8 +1037,8 @@ namespace Placement
 				Median(m_trial->base_cpu), m_trial->fps.size(), Median(m_trial->fps), Median(m_trial->cpu));
 		}
 		return fmt::format("{{\"state\":\"{}\",\"clock_s\":{:.1f},\"plan\":\"{}\",\"trial\":{},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
-						   "\"slow_streak\":{},\"headroom_streak\":{},\"rejected\":[{}],\"last\":\"{}\"}}",
+						   "\"slow_streak\":{},\"headroom_streak\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
 			StateName(m_state), m_clock, PlanText(m_current), trial, Median(m_hist_fps), Median(m_hist_cpu), m_slow_streak,
-			m_headroom_streak, rejected, m_last_reason);
+			m_headroom_streak, HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
 	}
 } // namespace Placement

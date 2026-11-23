@@ -853,3 +853,31 @@ TEST(EECycleRateControllerReplay, ARecordedWindowSequenceProducesTheRecordedDeci
 
 	std::filesystem::remove(path);
 }
+
+TEST(EECycleRateControllerYield, WhilePlacementHasTheTurnNothingIsLoweredAndALoweredRateIsGivenBack)
+{
+	EECycleRateController c;
+	c.Reset(0);
+	EECycleRateEligibility e = Eligible();
+	StepDownOnce(c, e, 1.40f);
+	ASSERT_EQ(c.GetEffective(), -1);
+
+	// The thread placement controller takes the turn: the rate goes back at once, with a cooldown (which holds the
+	// placement controller, so its baseline starts after the give-back).
+	e.yield = true;
+	ASSERT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::RestoreBaseline);
+	EXPECT_EQ(c.GetEffective(), 0);
+	EXPECT_EQ(c.GetState(), State::Cooldown);
+	EXPECT_TRUE(c.Measuring());
+	FeedQuiet(c, OverloadWindow(1.40f), e, kCooldownWindows);
+	for (int i = 0; i < 100; i++)
+	{
+		ASSERT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::None);
+		ASSERT_FALSE(c.Measuring()) << "window " << i;
+	}
+
+	// Placement steps aside: the governor acts as before.
+	e.yield = false;
+	EXPECT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::None);
+	EXPECT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::StepDown);
+}

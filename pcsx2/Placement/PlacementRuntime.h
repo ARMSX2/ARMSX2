@@ -119,6 +119,10 @@ namespace Placement
 	/// A placement trial is in flight. Auto-tune holds its own measurements meanwhile.
 	bool ControllerBusy();
 
+	/// The placement controller goes first (PlacementController::HasTurn): the EE governor lowers nothing and auto-tune
+	/// starts no lever trial meanwhile. CPU thread.
+	bool HasTurn();
+
 	/// "Reset auto-tune for this game" removed the record: the stored plan and what the controller learned go.
 	void ForgetStoredRecord();
 
