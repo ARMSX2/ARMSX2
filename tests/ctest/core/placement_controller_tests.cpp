@@ -76,6 +76,8 @@ namespace
 		Plan in_effect;
 		bool held = false;
 		bool waits = true;
+		/// The EE cycle rate is under the player's in the next window.
+		std::function<bool()> rate_lowered = [] { return false; };
 		/// The limiter holds the game at real time (false: no limit, a turbo target, fast-forward).
 		bool paced = true;
 		std::vector<ControllerAction> log;
@@ -108,6 +110,7 @@ namespace
 			w.longest_frame_ms = longest_of ? longest_of(in_effect) : 1000.0 / w.fps;
 			w.cpu_ms_per_frame = cpu_of(in_effect);
 			w.demand = demand;
+			w.ee_rate_lowered = rate_lowered();
 			return w;
 		}
 
@@ -1532,6 +1535,39 @@ TEST(PlacementController, ASettleRunsOnThroughAHold)
 	rig.held = false;
 	rig.Feed();
 	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling) << "the switch back is still settling";
+}
+
+TEST(PlacementController, ALossMeasuredUnderAGovernorsRateIsNotRemembered)
+{
+	// The governor had lowered the EE cycle rate for the baseline; the switch's settings apply gave it back, so the trial
+	// ran at the player's rate. Measured against a baseline at another rate, the loss is not a statement about the
+	// switch at the rate a later boot starts at: not stored, and not tried again this session.
+	Rig rig;
+	rig.limits = {};
+	rig.rate_lowered = [&] { return rig.ctl.GetState() != PlacementController::State::Trial; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered) << undo.reason;
+	EXPECT_NE(undo.reason.find("under the player's"), std::string::npos) << undo.reason;
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
+	rig.FeedFor(300.0);
+	for (const ControllerAction& a : rig.log)
+	{
+		if (&a != &rig.log.front() && a.kind == Kind::StartTrial)
+			EXPECT_NE(a.plan, start.plan) << "not again this session";
+	}
+
+	// At the player's rate throughout the same loss is remembered.
+	Rig base;
+	base.limits = {};
+	base.Begin(StandingLayout(base.host, base.limits));
+	ASSERT_EQ(base.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction lost = base.FeedUntilAction();
+	ASSERT_EQ(lost.kind, Kind::Undo);
+	EXPECT_TRUE(lost.remembered) << lost.reason;
 }
 
 TEST(PlacementController, SomeoneElsesSettingsChangeCancelsATrial)

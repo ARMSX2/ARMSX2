@@ -12,6 +12,7 @@
 #include "AutoTune/AutoTuneApplier.h"
 #include "AutoTune/AutoTuneSampler.h"
 #include "Config.h"
+#include "EECycleRate.h"
 #include "EECycleRateSampler.h"
 #include "GS/GS.h"
 #include "GS/GSCompileStats.h"
@@ -600,6 +601,7 @@ namespace Placement
 		w.speed_pct = speed.speed_pct;
 		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
+		w.ee_rate_lowered = EECycleRate::GetEffective() < EECycleRate::GetConfigured();
 		const u64 stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
 		w.compile_stall_ms = static_cast<double>(stall_ns - rt.last_compile_stall_ns) * 1e-6;
 		rt.last_compile_stall_ns = stall_ns;

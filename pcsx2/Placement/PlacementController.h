@@ -219,6 +219,10 @@ namespace Placement
 		double longest_frame_ms = 0;
 		/// Time the renderer's thread spent stalled waiting for pipelines it did not have (GSCompileStats), ms.
 		double compile_stall_ms = 0;
+		/// The EE cycle rate in effect was under the player's (the governor had lowered it). A trial whose baseline or
+		/// measurement had such a window is a statement about another rate than the one a later boot starts at: a
+		/// loss there is not remembered past the session.
+		bool ee_rate_lowered = false;
 		/// Processor time of the whole process per frame, ms.
 		std::optional<double> cpu_ms_per_frame;
 		/// The demand measured in this window under the plan in effect; empty when it could not be built.
@@ -378,6 +382,9 @@ namespace Placement
 			/// it reaches full_speed_pct and the baseline did not, on both looks.
 			bool to_full_speed = false;
 			std::vector<double> base_speed;
+			/// A window of the baseline, or of the measurement, ran with the EE cycle rate under the player's.
+			bool base_lowered = false;
+			bool lowered = false;
 			std::vector<double> speed;
 			/// A second look: the gain and the bar of the first.
 			std::optional<std::pair<double, double>> first_look;
@@ -420,6 +427,10 @@ namespace Placement
 			Loss, // remembered for good
 		};
 		ControllerAction UndoTrial(Forget forget, std::string reason);
+		/// The trial in flight saw the EE cycle rate under the player's: a loss is for this session only, and says so.
+		bool OffBase() const;
+		Forget LossOrSession() const;
+		std::string OffBaseNote() const;
 		/// A kept plan with a sleeping wait saw a late frame: back to spinning.
 		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
 		/// Late windows under sleeping waits are no more frequent than the game's own while every wait spins.
@@ -470,6 +481,7 @@ namespace Placement
 		std::vector<double> m_hist_speed;
 		std::vector<double> m_hist_cpu;
 		std::vector<double> m_hist_longest;
+		std::vector<double> m_hist_lowered; // 1 where the window ran under the player's EE cycle rate
 		uint32_t m_slow_streak = 0;
 		/// Seconds of windows in a row under full_speed_pct with a saturated frame thread.
 		double m_shortfall_seconds = 0;

@@ -256,6 +256,7 @@ namespace Placement
 		m_hist_speed.clear();
 		m_hist_cpu.clear();
 		m_hist_longest.clear();
+		m_hist_lowered.clear();
 		m_slow_streak = 0;
 		m_shortfall_seconds = 0;
 		m_headroom_streak = 0;
@@ -332,6 +333,7 @@ namespace Placement
 		t.base_cpu = m_hist_cpu;
 		t.base_longest = m_hist_longest;
 		t.base_speed = m_hist_speed;
+		t.base_lowered = std::any_of(m_hist_lowered.begin(), m_hist_lowered.end(), [](double x) { return x != 0; });
 		t.to_full_speed = kind == TrialKind::Structural && Median(m_hist_speed) >= m_policy.below_speed_pct;
 		t.measure = m_policy.measure_windows * (m_long_baseline ? 2 : 1);
 		m_long_baseline = false;
@@ -653,6 +655,7 @@ namespace Placement
 		if (w.cpu_ms_per_frame)
 			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
 		PushBounded(m_hist_longest, w.longest_frame_ms, n);
+		PushBounded(m_hist_lowered, w.ee_rate_lowered ? 1.0 : 0.0, n);
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
 		if (w.demand)
 		{
@@ -881,6 +884,7 @@ namespace Placement
 		if (w.cpu_ms_per_frame)
 			t.cpu.push_back(*w.cpu_ms_per_frame);
 		t.longest.push_back(w.longest_frame_ms);
+		t.lowered |= w.ee_rate_lowered;
 		t.late |= w.late && !LateAsWhileSpinning();
 		if (t.fps.size() < t.measure)
 			return {};
@@ -932,7 +936,7 @@ namespace Placement
 					lb, la, m_policy.longest_frame_slack_ms, before, after, -fall * 100.0);
 			else
 				why = fmt::format("undone for a late frame (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)", before, after, -fall * 100.0);
-			ControllerAction a = UndoTrial(Forget::Loss, std::move(why));
+			ControllerAction a = UndoTrial(LossOrSession(), std::move(why) + OffBaseNote());
 			a.before = before;
 			a.after = after;
 			a.bar = m_policy.cpu_bar;
@@ -968,8 +972,8 @@ namespace Placement
 				keep.reason = fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm);
 				return KeepStructural(std::move(keep));
 			}
-			ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.1f}% to {:.1f}% speed{}, not full speed",
-															  TrialKindName(t.kind), sb, sm, t.first_look ? " on the second look" : ""));
+			ControllerAction a = UndoTrial(LossOrSession(), fmt::format("undid the {} change: {:.1f}% to {:.1f}% speed{}, not full speed{}",
+															  TrialKindName(t.kind), sb, sm, t.first_look ? " on the second look" : "", OffBaseNote()));
 			a.before = b.median;
 			a.after = m.median;
 			return a;
@@ -1001,13 +1005,28 @@ namespace Placement
 				b.median, m.median, gain * 100.0, bar * 100.0, first);
 			return KeepStructural(std::move(keep));
 		}
-		ControllerAction a = UndoTrial(Forget::Loss, fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{}{})",
+		ControllerAction a = UndoTrial(LossOrSession(), fmt::format("undid the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%{}{}){}",
 														  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0,
-														  t.first_look ? " on the second look" : "", first));
+														  t.first_look ? " on the second look" : "", first, OffBaseNote()));
 		a.before = b.median;
 		a.after = m.median;
 		a.bar = bar;
 		return a;
+	}
+
+	bool PlacementController::OffBase() const
+	{
+		return m_trial && (m_trial->base_lowered || m_trial->lowered);
+	}
+
+	PlacementController::Forget PlacementController::LossOrSession() const
+	{
+		return OffBase() ? Forget::Session : Forget::Loss;
+	}
+
+	std::string PlacementController::OffBaseNote() const
+	{
+		return OffBase() ? std::string("; measured with the EE cycle rate under the player's, so not remembered past this session") : std::string();
 	}
 
 	ControllerAction PlacementController::KeepStructural(ControllerAction keep)
