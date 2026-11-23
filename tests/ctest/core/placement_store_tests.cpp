@@ -85,7 +85,7 @@ TEST(PlacementStore, TheStoredPlanIsThePlanAtTheSecondBoot)
 
 	const StoredRecord record = ReadStoredRecord(game, sig, classes);
 	ASSERT_TRUE(record.kept.has_value());
-	EXPECT_EQ(*record.kept, kept);
+	EXPECT_EQ(*record.kept, StandingMasks(kept, classes)) << "the plan without the prime, which the rule gives";
 	EXPECT_TRUE(IsValid(*record.kept, host, Fixed(true, false, true)));
 	EXPECT_EQ(record.rejected.size(), 1u) << "a loss is written once";
 	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
@@ -161,7 +161,7 @@ TEST(PlacementStore, LossesStoredByAVersionTwoRecordAreDropped)
 	MemorySettingsInterface game = v2_record();
 	StoredRecord record = ReadStoredRecord(game, sig, classes);
 	ASSERT_TRUE(record.kept.has_value());
-	EXPECT_EQ(*record.kept, kept);
+	EXPECT_EQ(*record.kept, StandingMasks(kept, classes)) << "the plan without the prime, which the rule gives";
 	EXPECT_TRUE(record.rejected.empty()) << "a version 2 loss is not read";
 
 	// A placement write upgrades the record without the old losses.
@@ -221,4 +221,25 @@ TEST(PlacementStore, ARecordFromBeforeTheIopThreadsWaitGroupReadsItAsSpinning)
 	EXPECT_EQ(old->WaitOf(WaitGroup::IOPForWork), Wait::Spin);
 	EXPECT_NE(EncodePlan(*old, classes).find("waits=sssSss"), std::string::npos);
 	EXPECT_FALSE(DecodePlan("iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssss", classes).has_value());
+}
+
+TEST(PlacementStore, ALossOfTheIopThreadOnTheSlowCoresDoesNotBlockItOnAFreeFastCore)
+{
+	// Builds before the IOP thread joined the frame threads on a free fast processor stored "IOP thread on" with the IOP
+	// thread on the little cores (on the RG 476H, likely one of the "2 plan(s) known not to help"). That is not the
+	// standing plan for the structure any more: the loss is dropped when read, and the switch can be tried as it is now.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	Plan old_iop_on = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	ASSERT_EQ(old_iop_on.Mask(Thread::IOP), 0xF0u);
+	old_iop_on.masks[static_cast<size_t>(Thread::IOP)] = 0x0F;
+	MemorySettingsInterface game;
+	AddRejectedPlan(game, sig, classes, old_iop_on);
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).rejected.empty());
+
+	// A loss of the plan as it is now stays.
+	MemorySettingsInterface now;
+	AddRejectedPlan(now, sig, classes, StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes));
+	EXPECT_EQ(ReadStoredRecord(now, sig, classes).rejected.size(), 1u);
 }

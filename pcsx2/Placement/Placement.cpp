@@ -158,9 +158,15 @@ namespace
 	}
 
 	/// The masks of the standing layout for the structure `plan` has: the EE, GS front, GS back and VU1 threads on the fast
-	/// classes, the IOP thread on the slow ones where they hold two processors or more, else on the fast ones; the helpers
-	/// where the hot threads are not. Every plan has these masks: the structure and the waits are what the controller
-	/// tries, never where a thread runs.
+	/// classes; the IOP thread with them where the fast classes have a processor no other frame thread needs (the frame
+	/// threads, the IOP thread counted, at most as many as their processors), else on the slow classes where they hold two
+	/// processors or more, else on the fast ones; the helpers where the hot threads are not. Every plan has these masks:
+	/// the structure and the waits are what the controller tries, never where a thread runs.
+	///
+	/// The IOP thread on a fast processor of its own: on the RG 476H (one A76 prime, three A76s, four A55s) the IOP
+	/// thread put on the A55s with the helpers ran at 83% of a core while EE, GS and VU1 left one A76 idle, and God of War
+	/// II still missed its deadline; on the MQ65 the one mask change the controller ever kept was NFS Hot Pursuit 2's IOP
+	/// thread from the A53s to the A73s (EE, GS and VU1 there, one A73 free), +6.2%.
 	///
 	/// The fast classes are never given more hot threads than they have processors. Where the threads put there outnumber
 	/// them, those threads get the whole allowed set instead, as the kernel places unconfined threads. Confined, EE, GS and
@@ -174,7 +180,9 @@ namespace
 		plan.masks[Idx(Thread::GSFront)] = sets.fast;
 		plan.masks[Idx(Thread::GSBack)] = plan.gs_split ? sets.fast : 0;
 		plan.masks[Idx(Thread::VU1)] = plan.vu1_thread ? sets.fast : 0;
-		plan.masks[Idx(Thread::IOP)] = plan.iop_thread ? (slow_free ? sets.slow : sets.fast) : 0;
+		const int frame_threads = 2 + (plan.gs_split ? 1 : 0) + (plan.vu1_thread ? 1 : 0);
+		const bool fast_room = frame_threads + 1 <= Count(sets.fast);
+		plan.masks[Idx(Thread::IOP)] = plan.iop_thread ? ((fast_room || !slow_free) ? sets.fast : sets.slow) : 0;
 		const int on_fast = static_cast<int>(std::count(plan.masks.begin(), plan.masks.end(), sets.fast));
 		if (on_fast > Count(sets.fast))
 			std::replace(plan.masks.begin(), plan.masks.end(), sets.fast, sets.all);

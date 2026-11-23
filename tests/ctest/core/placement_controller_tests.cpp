@@ -556,14 +556,20 @@ namespace
 		return d;
 	}
 
-	// Every thread that `before` and `after` both have keeps its mask, and no frame thread is on the A53s alone.
+	// Every thread that `before` and `after` both have keeps its mask, and no frame thread is on the A53s alone. The IOP
+	// thread is the exception: it is on the fast cores only while one is free, so a frame thread more or less can move it.
 	void ExpectOnlyTheSwitchMoved(const Plan& before, const Plan& after, const std::string& why)
 	{
 		ASSERT_EQ(PlacementController::StructuralDistance(before, after), 1) << why;
 		for (size_t i = 0; i < kThreadCount; i++)
 		{
-			if (before.masks[i] && after.masks[i])
+			if (before.masks[i] && after.masks[i] && i != Idx(Thread::IOP))
 				EXPECT_EQ(after.masks[i], before.masks[i]) << "thread " << i << " moved in the trial of a switch: " << why;
+		}
+		if (after.iop_thread)
+		{
+			const bool fast_free = 3 + after.gs_split + after.vu1_thread <= 4;
+			EXPECT_EQ(after.Mask(Thread::IOP), fast_free ? 0xF0u : 0x0Fu) << why;
 		}
 		for (Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
 			EXPECT_NE(after.Mask(t), 0x0Fu) << "a frame thread on the A53s: " << why;
@@ -572,9 +578,9 @@ namespace
 
 TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 {
-	// NFS HP2 kept the IOP thread on the A53s; the split's trial then also put VU1 on the A53s and the IOP thread on
-	// the A73s, lost 5.5%, and the split was stored as a loss (the EE waits on the IOP thread here, so the model liked the
-	// IOP thread on the A73s). The split with the IOP thread left on the A53s, set by hand, measured +5.5%.
+	// NFS HP2 kept the IOP thread; the split's trial then also put VU1 on the A53s and the IOP thread on the A73s, lost
+	// 5.5%, and the split was stored as a loss. The split with the IOP thread on the A53s, set by hand, measured +5.5%.
+	// The IOP thread is on the fourth A73 while one is free; the split takes it, and the IOP thread goes to the A53s.
 	Rig rig;
 	rig.host = View(kMq65);
 	rig.limits = {};
@@ -582,7 +588,7 @@ TEST(PlacementSwitch, OnTheMq65ATrialOfTheSplitKeepsEveryOtherThreadWhereItIs)
 	rig.demand = demand();
 	rig.fps_of = [](const Plan&) { return 41.0; };
 	const Plan iop_on = StandingLayout(rig.host, Fixed(true, false, true));
-	ASSERT_EQ(iop_on.Mask(Thread::IOP), 0x0Fu);
+	ASSERT_EQ(iop_on.Mask(Thread::IOP), 0xF0u);
 	ASSERT_EQ(iop_on.Mask(Thread::VU1), 0xF0u);
 	rig.Begin(iop_on);
 	rig.FeedFor(120.0);
@@ -1005,16 +1011,21 @@ TEST(PlacementSwitch, AThreadIsTurnedOffOnlyWhereTheThreadTakingItsWorkCanCarryB
 
 TEST(PlacementSwitch, TheIopThreadGoesOnlyWhereOneProcessorOfItsClassCarriesIt)
 {
-	// The IOP's work measured on the EE thread: 700 ms of A73 work a second is 1170 on an A53, so the IOP thread may not go
-	// on the A53s alone, and its standing place is the A53s, so it is not offered; 200 may.
+	// The IOP's work measured on the EE thread: 700 ms of A73 work a second is 1170 on an A53. With the split the four A73s
+	// hold four frame threads, the IOP thread's standing place is the A53s, and it may not go there alone: not offered;
+	// 200 may. Without the split an A73 is free and the IOP thread goes there whatever its work.
 	const HostView mq65 = View(kMq65);
-	const Plan standing = StandingLayout(mq65, Fixed(false, false, true));
-	ASSERT_FALSE(standing.iop_thread);
+	const Plan split = StandingLayout(mq65, Fixed(false, true, true));
+	ASSERT_FALSE(split.iop_thread);
 	const auto on_a53s = [](const Plan& p) { return p.iop_thread && p.Mask(Thread::IOP) == 0x0F; };
-	Demand d = Shape(40.0, 500, 600, 0, 400, 700);
-	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, d, {}, standing), [](const Plan& p) { return p.iop_thread; })) << "its standing class only";
+	Demand d = Shape(40.0, 500, 300, 300, 400, 700);
+	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, d, {}, split), [](const Plan& p) { return p.iop_thread; })) << "its standing class only";
 	d[Thread::IOP].work = At(200, 40.0);
-	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), on_a53s));
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, split), on_a53s));
+
+	const Plan standing = StandingLayout(mq65, Fixed(false, false, true));
+	d = Shape(40.0, 500, 600, 0, 400, 700);
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, d, {}, standing), [](const Plan& p) { return p.iop_thread && p.Mask(Thread::IOP) == 0xF0; }));
 }
 
 TEST(PlacementController, ASleepIsTriedOnlyWhereTheGroupSpinsEnoughToClearTheBar)

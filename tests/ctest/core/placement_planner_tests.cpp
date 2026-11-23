@@ -478,8 +478,9 @@ TEST(PlacementStanding, TheFirstCandidateWithoutDemandIsTheStandingLayout)
 
 TEST(PlacementStanding, WithEveryClassHoldingAHotThreadTheHelpersShareTheSlowerClass)
 {
-	// The SD865 with the IOP thread on (God of War II, Shadow of the Colossus): EE, GS and VU1 on the A77s, the IOP thread
-	// on the A55s. The helpers go on the A55s with the IOP thread, not on the big cores beside the frame's threads.
+	// The SD865 with the IOP thread on (God of War II, Shadow of the Colossus): EE, GS and VU1 on the A77s and the prime,
+	// and the IOP thread on the fourth fast processor; with the split it is the fifth frame thread and goes on the A55s.
+	// The helpers stay on the A55s, not on the big cores beside the frame's threads.
 	const auto on = [](bool iop, bool split) {
 		Limits l;
 		l.iop_thread = iop ? Choice::On : Choice::Off;
@@ -493,7 +494,7 @@ TEST(PlacementStanding, WithEveryClassHoldingAHotThreadTheHelpersShareTheSlowerC
 		{
 			const Plan plan = StandingLayout(View(*device), on(true, split));
 			ASSERT_TRUE(plan.iop_thread);
-			EXPECT_EQ(plan.Mask(Thread::IOP), 0x0Fu) << device->name;
+			EXPECT_EQ(plan.Mask(Thread::IOP), split ? 0x0Fu : 0xF0u) << device->name << (split ? " with the split" : "");
 			EXPECT_EQ(plan.helper_mask, 0x0Fu) << device->name << (split ? " with the split" : "");
 		}
 	}
@@ -575,6 +576,46 @@ TEST(PlacementStanding, AClassIsNeverGivenMoreFrameThreadsThanItHasProcessors)
 				if (c.plan.vu1_thread == plan.vu1_thread && c.plan.gs_split == plan.gs_split && !c.plan.iop_thread)
 					EXPECT_EQ(c.plan.Mask(Thread::EE), r.frame[hot - 2]) << what;
 			}
+		}
+	}
+}
+
+TEST(PlacementStanding, TheIopThreadJoinsTheFrameThreadsWhereAFastProcessorIsFree)
+{
+	// The IOP thread goes on the fast classes where the frame threads, the IOP thread counted, are no more than their
+	// processors; else on the slow classes (two processors or more), as before. On the RG 476H the IOP thread on the
+	// A55s ran at 83% of a core beside the helpers while one A76 had no frame thread.
+	const Device kRg476h{"RG476H", {{0, 4, 336}, {4, 3, 869}, {7, 1, 1024}}};
+	struct Row
+	{
+		const char* name;
+		HostView view;
+		u64 iop[3]; // the IOP thread's mask with 2, 3 and 4 other frame threads (EE, GS; with VU1; with the split too)
+		u64 frame[3];
+	};
+	const Row rows[] = {
+		{"RG476H", View(kRg476h), {0xF0, 0xF0, 0x0F}, {0xF0, 0xF0, 0xF0}},
+		{"MQ65", View(kMq65), {0xF0, 0xF0, 0x0F}, {0xF0, 0xF0, 0xF0}},
+		{"SD865", View(kSd865), {0xF0, 0xF0, 0x0F}, {0xF0, 0xF0, 0xF0}},
+		// Two A78s: EE and GS fill them, and with VU1 the frame threads are on the whole set already; the IOP thread stays
+		// on the A55s with the helpers.
+		{"RG55G1", View(kRg55g1), {0x3F, 0x3F, 0x3F}, {0xC0, 0xFF, 0xFF}},
+		{"Duo", View(kDuo), {0xF8, 0xF8, 0xF8}, {0xF8, 0xF8, 0xF8}},
+	};
+	for (const Row& r : rows)
+	{
+		for (int hot = 2; hot <= 4; hot++)
+		{
+			Limits limits;
+			limits.iop_thread = Choice::On;
+			limits.vu1_thread = hot >= 3 ? Choice::On : Choice::Off;
+			limits.gs_split = hot >= 4 ? Choice::On : Choice::Off;
+			const Plan plan = StandingLayout(r.view, limits);
+			const std::string what = std::string(r.name) + ", " + std::to_string(hot) + " other frame threads";
+			ASSERT_TRUE(plan.iop_thread) << what;
+			EXPECT_EQ(plan.Mask(Thread::IOP), r.iop[hot - 2]) << what;
+			EXPECT_EQ(plan.Mask(Thread::EE), r.frame[hot - 2]) << what;
+			EXPECT_TRUE(IsValid(plan, r.view, limits)) << what;
 		}
 	}
 }
