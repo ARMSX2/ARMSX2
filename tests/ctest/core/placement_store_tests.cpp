@@ -13,6 +13,7 @@
 
 #include "common/MemorySettingsInterface.h"
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -308,4 +309,53 @@ TEST(PlacementStore, TheSpinningLateFrameRateIsStoredBesideTheKeptPlan)
 	// A malformed value is not read.
 	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSpinLate." + sig).c_str(), "7/5");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).spin_windows, 0u);
+}
+
+TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheResetClearsIt)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	UndecidedSwitch iop{false, false, true, Thread::IOP, 2, 3, 0.0975};
+	const UndecidedSwitch split{true, false, true, Thread::GSBack, 1, 0, 0.0};
+	WriteUndecided(game, sig, iop);
+	WriteUndecided(game, sig, split);
+	StoredRecord r = ReadStoredRecord(game, sig, classes);
+	ASSERT_EQ(r.undecided.size(), 2u);
+	const auto find = [&](const StoredRecord& rec, Thread t) {
+		return std::find_if(rec.undecided.begin(), rec.undecided.end(), [&](const UndecidedSwitch& u) { return u.thread == t; });
+	};
+	ASSERT_NE(find(r, Thread::IOP), r.undecided.end());
+	const UndecidedSwitch read = *find(r, Thread::IOP);
+	EXPECT_EQ(read.sessions, 2u);
+	EXPECT_EQ(read.looks, 3u);
+	EXPECT_NEAR(read.gain_sum, 0.0975, 1e-9);
+	EXPECT_TRUE(!read.from_iop && !read.from_split && read.from_vu1);
+	EXPECT_EQ(*find(r, Thread::GSBack), split);
+
+	// One line per switch: written again, it replaces.
+	iop.sessions = 3;
+	WriteUndecided(game, sig, iop);
+	r = ReadStoredRecord(game, sig, classes);
+	EXPECT_EQ(r.undecided.size(), 2u);
+	EXPECT_EQ(find(r, Thread::IOP)->sessions, 3u);
+
+	// Another layout's record does not read it; a malformed line is not read.
+	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).undecided.empty());
+	game.SetStringValue(AutoTune::kStoreSection, ("PlacementUndecided." + sig + ".vu1").c_str(), "2/x/1.00 from 001");
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).undecided.size(), 2u);
+	game.DeleteValue(AutoTune::kStoreSection, ("PlacementUndecided." + sig + ".vu1").c_str());
+
+	RemoveUndecided(game, sig, Thread::GSBack);
+	r = ReadStoredRecord(game, sig, classes);
+	ASSERT_EQ(r.undecided.size(), 1u);
+	EXPECT_EQ(r.undecided[0].thread, Thread::IOP);
+
+	// Listed, so the reset is offered, and removed by it with the rest of the section.
+	const std::vector<std::string> lines = AutoTune::Describe(game);
+	ASSERT_EQ(lines.size(), 1u);
+	EXPECT_NE(lines[0].find("1 switch(es) without a verdict yet"), std::string::npos) << lines[0];
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).undecided.empty());
 }

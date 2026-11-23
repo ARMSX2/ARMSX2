@@ -93,6 +93,24 @@ namespace Placement
 			return text.empty() ? std::string("the same plan") : text;
 		}
 
+		/// The switch from `from` to `to`, one thread apart; empty otherwise.
+		std::optional<UndecidedSwitch> SwitchBetween(const Plan& from, const Plan& to)
+		{
+			if (PlacementController::StructuralDistance(from, to) != 1)
+				return std::nullopt;
+			UndecidedSwitch u;
+			u.from_iop = from.iop_thread;
+			u.from_split = from.gs_split;
+			u.from_vu1 = from.vu1_thread;
+			u.thread = from.iop_thread != to.iop_thread ? Thread::IOP : from.gs_split != to.gs_split ? Thread::GSBack : Thread::VU1;
+			return u;
+		}
+
+		bool SameSwitch(const UndecidedSwitch& a, const UndecidedSwitch& b)
+		{
+			return a.thread == b.thread && a.from_iop == b.from_iop && a.from_split == b.from_split && a.from_vu1 == b.from_vu1;
+		}
+
 		const char* LookText(bool win, bool no_gain)
 		{
 			return win ? "a gain" : no_gain ? "no gain" : "a gain under the bar";
@@ -239,8 +257,11 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late, std::vector<UndecidedSwitch> undecided)
 	{
+		m_undecided = std::move(undecided);
+		m_undecided_counted.clear();
+		m_undecided_writes.clear();
 		m_current = in_effect;
 		m_rejected = std::move(rejected);
 		m_session_rejected.clear();
@@ -355,6 +376,15 @@ namespace Placement
 		}
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
+		if (kind == Disturbance::LayoutChange)
+			m_undecided_writes.clear(); // nothing of the old layout's is stored
+		else if (!m_undecided_writes.empty())
+		{
+			if (!out)
+				out = ControllerAction{};
+			out->undecided = std::move(m_undecided_writes);
+			m_undecided_writes.clear();
+		}
 		return out;
 	}
 
@@ -403,7 +433,10 @@ namespace Placement
 		else if (forget == Forget::Session)
 			m_session_rejected.push_back(m_trial->plan);
 		else if (forget == Forget::Cancelled)
+		{
 			reason += NoteCancel(m_trial->plan);
+			PoolLook(m_trial->before, m_trial->plan, std::nullopt);
+		}
 		a.reason = fmt::format("{}; tried: {}", reason, ChangeText(m_trial->before, m_trial->plan));
 		m_last_reason = a.reason;
 
@@ -454,6 +487,94 @@ namespace Placement
 		const Bracket br = *m_bracket;
 		m_bracket.reset();
 		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(br.plan);
+		PoolLook(br.before_plan, br.plan, std::nullopt);
+	}
+
+	void PlacementController::PoolLook(const Plan& from, const Plan& tried, std::optional<double> gain)
+	{
+		const std::optional<UndecidedSwitch> key = SwitchBetween(from, tried);
+		if (!key)
+			return;
+		auto it = std::find_if(m_undecided.begin(), m_undecided.end(), [&](const UndecidedSwitch& u) { return u.thread == key->thread; });
+		const auto counted = [&] { return std::find(m_undecided_counted.begin(), m_undecided_counted.end(), key->thread) != m_undecided_counted.end(); };
+		if (it == m_undecided.end())
+			it = m_undecided.insert(m_undecided.end(), *key);
+		else if (!SameSwitch(*it, *key))
+		{
+			// The line is about the switch from another structure: this one starts over.
+			*it = *key;
+			m_undecided_counted.erase(std::remove(m_undecided_counted.begin(), m_undecided_counted.end(), key->thread), m_undecided_counted.end());
+		}
+		if (!counted())
+		{
+			it->sessions++;
+			m_undecided_counted.push_back(key->thread);
+		}
+		if (gain)
+		{
+			it->looks++;
+			it->gain_sum += *gain;
+		}
+		m_undecided_writes.push_back({*it, false});
+	}
+
+	void PlacementController::PoolErase(const Plan& from, const Plan& tried)
+	{
+		const std::optional<UndecidedSwitch> key = SwitchBetween(from, tried);
+		if (!key)
+			return;
+		const auto it = std::find_if(m_undecided.begin(), m_undecided.end(), [&](const UndecidedSwitch& u) { return SameSwitch(u, *key); });
+		if (it == m_undecided.end())
+			return;
+		m_undecided_writes.push_back({*it, true});
+		m_undecided.erase(it);
+	}
+
+	const UndecidedSwitch* PlacementController::PooledEnough(const Plan& tried) const
+	{
+		const std::optional<UndecidedSwitch> key = SwitchBetween(m_current, tried);
+		if (!key)
+			return nullptr;
+		const auto it = std::find_if(m_undecided.begin(), m_undecided.end(), [&](const UndecidedSwitch& u) { return SameSwitch(u, *key); });
+		if (it == m_undecided.end())
+			return nullptr;
+		const bool this_session = std::find(m_undecided_counted.begin(), m_undecided_counted.end(), key->thread) != m_undecided_counted.end();
+		return (it->sessions - (this_session ? 1u : 0u)) >= 2 ? &*it : nullptr;
+	}
+
+	ControllerAction PlacementController::DecidePooled(const Plan& tried, const UndecidedSwitch& u)
+	{
+		const double mean = u.looks ? u.gain_sum / u.looks : 0.0;
+		const std::string what = fmt::format("{} sessions without a verdict, {} look(s) averaging {:+.1f}%", u.sessions, u.looks, mean * 100.0);
+		ControllerAction a;
+		a.trial = TrialKind::Structural;
+		if (u.looks > 0 && mean >= m_policy.structural_bar)
+		{
+			a.kind = ControllerAction::Kind::Keep;
+			a.plan = tried;
+			a.store = true;
+			a.beaten = m_current;
+			a.reason = fmt::format("{}, over the {:.0f}% floor: kept without another look; {}", what, m_policy.structural_bar * 100.0,
+				ChangeText(m_current, tried));
+			m_rejected.push_back(m_current);
+			PoolErase(m_current, tried);
+			ResetPrimeArbiter();
+			m_current = tried;
+			EnterSettle(m_policy.settle_heavy_seconds);
+		}
+		else
+		{
+			a.kind = ControllerAction::Kind::Remember;
+			a.plan = m_current;
+			a.tried = tried;
+			a.remembered = true;
+			a.reason = fmt::format("{}, under the {:.0f}% floor: remembered as not helping; tried: {}", what, m_policy.structural_bar * 100.0,
+				ChangeText(m_current, tried));
+			m_rejected.push_back(tried);
+			PoolErase(m_current, tried);
+		}
+		m_last_reason = a.reason;
+		return a;
 	}
 
 	bool PlacementController::GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const
@@ -615,6 +736,14 @@ namespace Placement
 	}
 
 	ControllerAction PlacementController::OnWindow(const ControllerWindow& window, const ControllerContext& ctx)
+	{
+		ControllerAction a = Step(window, ctx);
+		a.undecided = std::move(m_undecided_writes);
+		m_undecided_writes.clear();
+		return a;
+	}
+
+	ControllerAction PlacementController::Step(const ControllerWindow& window, const ControllerContext& ctx)
 	{
 		if (!window.usable)
 			return {};
@@ -846,6 +975,7 @@ namespace Placement
 			a.dropped.empty() ? "" : fmt::format(" (the record's {} loss(es) of it dropped)", a.dropped.size()), ChangeText(m_current, plan));
 		m_last_reason = a.reason;
 		m_iop_rule = true;
+		PoolErase(m_current, plan);
 		ResetPrimeArbiter();
 		m_current = plan;
 		EnterSettle(m_policy.settle_heavy_seconds);
@@ -906,8 +1036,15 @@ namespace Placement
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
+				PoolLook(br.before_plan, br.plan, std::nullopt);
 				return a;
 			}
+			// The look counted: its gain goes to the switch's pool unless this is its verdict.
+			const bool loss = br.look == 2 && br.no_gain && br.first_no_gain && br.forget_for_good;
+			if (loss)
+				PoolErase(br.before_plan, br.plan);
+			else
+				PoolLook(br.before_plan, br.plan, br.gain);
 			if (br.look == 1)
 				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
 			else if (!br.no_gain || !br.first_no_gain)
@@ -1012,6 +1149,9 @@ namespace Placement
 				}
 				for (const SwitchChoice& sc : SwitchOrder(ctx, d, share))
 				{
+					// Two earlier sessions came to no verdict on it: their looks decide it, with no trial.
+					if (const UndecidedSwitch* u = PooledEnough(sc.plan))
+						return DecidePooled(sc.plan, *u);
 					ControllerAction skip;
 					if (BaselineTooNoisy(sc.plan, &skip))
 					{
@@ -1345,6 +1485,7 @@ namespace Placement
 		// The plan the switch beat is a loss: trying it again would be the switch in reverse, which was just measured.
 		keep.beaten = m_trial->before;
 		m_rejected.push_back(m_trial->before);
+		PoolErase(m_trial->before, m_trial->plan);
 		m_last_reason = keep.reason;
 		m_current = m_trial->plan;
 		m_trial.reset();

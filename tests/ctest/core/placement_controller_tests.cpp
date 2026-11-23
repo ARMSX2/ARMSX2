@@ -82,6 +82,8 @@ namespace
 		/// The limiter holds the game at real time (false: no limit, a turbo target, fast-forward).
 		bool paced = true;
 		std::vector<ControllerAction> log;
+		/// The record's switches without a verdict: given to Begin, and kept as the actions write them.
+		std::vector<UndecidedSwitch> pool;
 		/// What the game measures under the plan in effect.
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
 		std::function<double(const Plan&)> cpu_of = [](const Plan&) { return 40.0; };
@@ -97,7 +99,7 @@ namespace
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
 		{
 			in_effect = plan;
-			ctl.Begin(plan, std::move(rejected));
+			ctl.Begin(plan, std::move(rejected), {}, pool);
 		}
 
 		ControllerWindow Window() const
@@ -136,6 +138,12 @@ namespace
 		{
 			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime || a.kind == Kind::Keep)
 				in_effect = a.plan;
+			for (const UndecidedWrite& w : a.undecided)
+			{
+				pool.erase(std::remove_if(pool.begin(), pool.end(), [&](const UndecidedSwitch& u) { return u.thread == w.entry.thread; }), pool.end());
+				if (!w.erase)
+					pool.push_back(w.entry);
+			}
 			if (a.kind != Kind::None)
 				log.push_back(a);
 		}
@@ -583,6 +591,129 @@ TEST(PlacementController, ALossNeedsTwoLooksThatEachShowNoGain)
 	ASSERT_EQ(a.size(), 5u);
 	ASSERT_EQ(a[4].kind, Kind::Remember) << a[4].reason;
 	EXPECT_TRUE(a[4].remembered);
+}
+
+namespace
+{
+	// One session of a slow game on the standing layout, every switch free, starting from the record's switches without
+	// a verdict: the n-th structural look gains gains[n] (the last again after that). With `moved`, the game's own work
+	// moves in every trial window, so each trial is cancelled. The session ends at the first verdict or no verdict, or the
+	// first cancel.
+	struct Session
+	{
+		std::vector<ControllerAction> log;
+		std::vector<UndecidedSwitch> pool;
+		Plan standing;
+	};
+
+	Session RunSession(std::vector<UndecidedSwitch> pool, std::vector<double> gains, bool moved = false)
+	{
+		Rig rig;
+		rig.limits = {};
+		const Plan standing = StandingLayout(rig.host, rig.limits);
+		size_t looks = 0;
+		rig.fps_of = [&](const Plan& p) {
+			if (PlacementController::StructuralDistance(p, standing) == 0)
+				return 40.0;
+			return 40.0 * (1.0 + gains[std::min(std::max<size_t>(looks, 1), gains.size()) - 1]);
+		};
+		if (moved)
+		{
+			rig.guest_of = [&](const Plan&) {
+				const bool trial = rig.ctl.GetState() == PlacementController::State::Trial;
+				return std::optional<GuestLoad>(GuestLoad{trial ? 13000.0 : 10000.0, 120.0});
+			};
+		}
+		rig.pool = std::move(pool);
+		rig.Begin(standing);
+		for (double t = 0; t < 120.0; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			if (a.kind == Kind::StartTrial && a.trial == TrialKind::Structural)
+				looks++;
+			if (a.kind == Kind::Keep || a.kind == Kind::Remember || a.reason.find("inconclusive") != std::string::npos ||
+				a.reason.find("is void") != std::string::npos || a.reason.find("cancelled") != std::string::npos)
+				break;
+		}
+		return {rig.log, rig.pool, standing};
+	}
+
+	size_t Trials(const std::vector<ControllerAction>& log)
+	{
+		return std::count_if(log.begin(), log.end(), [](const ControllerAction& a) { return a.kind == Kind::StartTrial; });
+	}
+} // namespace
+
+TEST(PlacementUndecided, ASwitchWithoutAVerdictIsDecidedFromThePooledLooksAfterTwoSessions)
+{
+	// NFS Hot Pursuit 2 on the MQ65: its IOP thread trials came to no verdict boot after boot, and each boot paid for them
+	// again with 211 to 262 ms frames. Here a look of +4.5% and one of +2% against a 3% bar, two sessions running: the
+	// third session decides from the four looks, +3.25% on average, over the 3% floor: kept in one switch, no trial.
+	const Session s1 = RunSession({}, {0.045, 0.02});
+	ASSERT_EQ(s1.pool.size(), 1u);
+	EXPECT_EQ(s1.pool[0].sessions, 1u);
+	EXPECT_EQ(s1.pool[0].looks, 2u);
+	EXPECT_NEAR(s1.pool[0].gain_sum, 0.065, 1e-6);
+	EXPECT_EQ(Trials(s1.log), 2u);
+
+	const Session s2 = RunSession(s1.pool, {0.045, 0.02});
+	ASSERT_EQ(s2.pool.size(), 1u);
+	EXPECT_EQ(s2.pool[0].sessions, 2u);
+	EXPECT_EQ(s2.pool[0].looks, 4u);
+	EXPECT_EQ(Trials(s2.log), 2u) << "a second session still looks";
+
+	const Session s3 = RunSession(s2.pool, {0.045, 0.02});
+	ASSERT_FALSE(s3.log.empty());
+	const ControllerAction& keep = s3.log.front();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_TRUE(keep.store);
+	EXPECT_EQ(PlacementController::StructuralDistance(keep.plan, s3.standing), 1);
+	ASSERT_TRUE(keep.beaten.has_value());
+	EXPECT_EQ(Trials(s3.log), 0u);
+	EXPECT_TRUE(s3.pool.empty()) << "decided: the line goes";
+}
+
+TEST(PlacementUndecided, PooledLooksUnderTheFloorAreRememberedAsNotHelping)
+{
+	const Session s1 = RunSession({}, {0.02, 0.015});
+	const Session s2 = RunSession(s1.pool, {0.02, 0.015});
+	ASSERT_EQ(s2.pool.size(), 1u);
+	EXPECT_EQ(s2.pool[0].sessions, 2u);
+	const Session s3 = RunSession(s2.pool, {0.02, 0.015});
+	ASSERT_FALSE(s3.log.empty());
+	const ControllerAction& verdict = s3.log.front();
+	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+	EXPECT_TRUE(verdict.remembered);
+	EXPECT_EQ(PlacementController::StructuralDistance(verdict.tried, s3.standing), 1);
+	EXPECT_EQ(Trials(s3.log), 0u);
+	EXPECT_TRUE(s3.pool.empty());
+}
+
+TEST(PlacementUndecided, ACancelledTrialCountsTheSessionAndCarriesNoGain)
+{
+	// Each session's trial is cancelled (the game's own work moved): no look counts, but the sessions do. After two,
+	// with no gain to show, the switch is remembered as not helping.
+	const Session s1 = RunSession({}, {0.08}, true);
+	ASSERT_EQ(s1.pool.size(), 1u);
+	EXPECT_EQ(s1.pool[0].sessions, 1u);
+	EXPECT_EQ(s1.pool[0].looks, 0u);
+	const Session s2 = RunSession(s1.pool, {0.08}, true);
+	ASSERT_EQ(s2.pool.size(), 1u);
+	EXPECT_EQ(s2.pool[0].sessions, 2u);
+	const Session s3 = RunSession(s2.pool, {0.08}, true);
+	ASSERT_FALSE(s3.log.empty());
+	EXPECT_EQ(s3.log.front().kind, Kind::Remember) << s3.log.front().reason;
+}
+
+TEST(PlacementUndecided, AVerdictRemovesTheSwitchsLine)
+{
+	const Session s1 = RunSession({}, {0.045, 0.02});
+	ASSERT_EQ(s1.pool.size(), 1u);
+	const Session s2 = RunSession(s1.pool, {0.05, 0.05});
+	ASSERT_FALSE(s2.log.empty());
+	EXPECT_EQ(s2.log.back().kind, Kind::Keep) << s2.log.back().reason;
+	EXPECT_EQ(Trials(s2.log), 2u);
+	EXPECT_TRUE(s2.pool.empty());
 }
 
 TEST(PlacementController, AStructuralSwitchTheVmRefusedIsAbandonedForTheSession)

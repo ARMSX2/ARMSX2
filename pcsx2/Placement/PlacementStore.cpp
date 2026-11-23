@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <sstream>
@@ -22,6 +24,53 @@ namespace Placement
 		constexpr const char* kKeptPrefix = "Placement.";
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
 		constexpr const char* kSpinLatePrefix = "PlacementSpinLate.";
+		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
+
+		const char* SwitchName(Thread t)
+		{
+			switch (t)
+			{
+				case Thread::IOP:
+					return "iop";
+				case Thread::GSBack:
+					return "split";
+				case Thread::VU1:
+					return "vu1";
+				default:
+					return nullptr;
+			}
+		}
+
+		std::optional<Thread> SwitchOfName(std::string_view name)
+		{
+			for (const Thread t : {Thread::IOP, Thread::GSBack, Thread::VU1})
+			{
+				if (name == SwitchName(t))
+					return t;
+			}
+			return std::nullopt;
+		}
+
+		// "sessions/looks/gain sum in percent from <iop><split><vu1>": "2/3/9.75 from 001".
+		std::optional<UndecidedSwitch> DecodeUndecided(const std::string& text, Thread thread)
+		{
+			UndecidedSwitch u;
+			u.thread = thread;
+			unsigned sessions = 0, looks = 0;
+			double sum = 0;
+			char from[4] = {};
+			int used = 0;
+			if (std::sscanf(text.c_str(), "%u/%u/%lf from %3[01]%n", &sessions, &looks, &sum, from, &used) != 4 ||
+				static_cast<size_t>(used) != text.size() || std::strlen(from) != 3)
+				return std::nullopt;
+			u.sessions = sessions;
+			u.looks = looks;
+			u.gain_sum = sum / 100.0;
+			u.from_iop = from[0] == '1';
+			u.from_split = from[1] == '1';
+			u.from_vu1 = from[2] == '1';
+			return u;
+		}
 		constexpr std::array<const char*, kThreadCount> kMaskNames = {"ee", "gs", "gsback", "vu1m", "iopm"};
 
 		u32 ClassBits(u64 mask, const std::vector<ProcessorClass>& classes)
@@ -184,6 +233,7 @@ namespace Placement
 		const std::string kept_key = std::string(kKeptPrefix) + signature;
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string spin_late_key = std::string(kSpinLatePrefix) + signature;
+		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -209,6 +259,14 @@ namespace Placement
 					}
 				}
 			}
+			else if (StartsWith(key, undecided_prefix.c_str()))
+			{
+				if (const std::optional<Thread> t = SwitchOfName(std::string_view(key).substr(undecided_prefix.size())))
+				{
+					if (const std::optional<UndecidedSwitch> u = DecodeUndecided(value, *t))
+						record.undecided.push_back(*u);
+				}
+			}
 			else if (losses && StartsWith(key, rejected_prefix.c_str()))
 			{
 				if (const std::optional<Plan> p = DecodePlan(value, classes); p && *p == StandingMasks(*p, classes))
@@ -222,6 +280,24 @@ namespace Placement
 	{
 		AutoTune::WriteStoreVersion(si);
 		si.SetStringValue(AutoTune::kStoreSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
+	}
+
+	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry)
+	{
+		const char* name = SwitchName(entry.thread);
+		if (!name)
+			return;
+		AutoTune::WriteStoreVersion(si);
+		si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str(),
+			fmt::format("{}/{}/{:.2f} from {:d}{:d}{:d}", entry.sessions, entry.looks, entry.gain_sum * 100.0, entry.from_iop, entry.from_split,
+				entry.from_vu1)
+				.c_str());
+	}
+
+	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread)
+	{
+		if (const char* name = SwitchName(thread))
+			si.DeleteValue(AutoTune::kStoreSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str());
 	}
 
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows)
@@ -321,6 +397,19 @@ namespace Placement
 		for (const auto& [layout, count] : losses)
 		{
 			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: {1} plan(s) tried without benefit"),
+				layout, count));
+		}
+		std::map<std::string, size_t> undecided;
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (!StartsWith(key, kUndecidedPrefix))
+				continue;
+			const std::string rest = key.substr(std::char_traits<char>::length(kUndecidedPrefix));
+			undecided[rest.substr(0, rest.rfind('.'))]++;
+		}
+		for (const auto& [layout, count] : undecided)
+		{
+			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: {1} switch(es) without a verdict yet"),
 				layout, count));
 		}
 		return lines;

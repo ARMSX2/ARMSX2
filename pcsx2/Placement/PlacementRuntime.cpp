@@ -202,6 +202,25 @@ namespace Placement
 				record.spin_windows = a.spin_late->windows;
 				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSpinLate(si, rt.signature, a.spin_late->late, a.spin_late->windows); });
 			}
+			if (!a.undecided.empty())
+			{
+				StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
+				for (const UndecidedWrite& w : a.undecided)
+				{
+					std::erase_if(record.undecided, [&](const UndecidedSwitch& u) { return u.thread == w.entry.thread; });
+					if (!w.erase)
+						record.undecided.push_back(w.entry);
+				}
+				SaveToRecord(rt, [&](SettingsInterface& si) {
+					for (const UndecidedWrite& w : a.undecided)
+					{
+						if (w.erase)
+							RemoveUndecided(si, rt.signature, w.entry.thread);
+						else
+							WriteUndecided(si, rt.signature, w.entry);
+					}
+				});
+			}
 			if (a.kind == Kind::None)
 				return;
 			StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
@@ -264,7 +283,7 @@ namespace Placement
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, SpinLate{record.spin_late, record.spin_windows});
+			rt.controller.Begin(*plan, record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -299,7 +318,7 @@ namespace Placement
 				Apply(rt, *before_trial);
 			if (!kept)
 				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, SpinLate{record.spin_late, record.spin_windows});
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided);
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
 				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));

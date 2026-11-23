@@ -24,6 +24,12 @@
 // session. While the split for a saturated GS is waiting out such a backoff the controller keeps the turn (HasTurn), so
 // auto-tune does not act on a measurement that said nothing.
 //
+// A switch that comes to no verdict in a session (a void or cancelled look, two looks that disagree, gains too small to
+// keep on) is remembered with the session (UndecidedSwitch): how many sessions, and the number and sum of the gains of
+// its looks that counted. Void and cancelled looks count the session and carry no gain. At its door in a session after
+// the second such session, it is decided from those looks without a trial: kept, in one switch, where their mean clears
+// structural_bar, otherwise remembered as not helping. A verdict removes its line.
+//
 // The IOP thread for a saturated EE is a rule, not a trial (IopRule): the IOP thread always takes work off the EE
 // thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
 // and the IOP thread off, it is turned on in one switch and stored as the game's plan for this layout at once (a Keep
@@ -323,6 +329,31 @@ namespace Placement
 		uint32_t windows = 0;
 	};
 
+	/// A structural switch that came to no verdict in an earlier session: a void or cancelled look, two looks that
+	/// disagree, or gains too small to keep on. Kept per game, layout and switch (PlacementStore), with the looks that
+	/// counted (not void, not cancelled): their number and the sum of their gains.
+	struct UndecidedSwitch
+	{
+		/// The structure the switch was tried from.
+		bool from_iop = false;
+		bool from_split = false;
+		bool from_vu1 = false;
+		/// The thread switched: Thread::IOP, Thread::GSBack (the split) or Thread::VU1.
+		Thread thread = Thread::IOP;
+		uint32_t sessions = 0;
+		uint32_t looks = 0;
+		/// Sum of the looks' gains, as fractions of the baseline's frame rate.
+		double gain_sum = 0;
+		bool operator==(const UndecidedSwitch&) const = default;
+	};
+
+	/// A change to the record's undecided switches: `entry` written, or with `erase` its switch removed.
+	struct UndecidedWrite
+	{
+		UndecidedSwitch entry;
+		bool erase = false;
+	};
+
 	struct ControllerAction
 	{
 		enum class Kind : u8
@@ -351,6 +382,8 @@ namespace Placement
 		/// The late-frame counts while spinning, to store beside a plan with a sleeping wait (a Keep, or the line that
 		/// says a late frame was the game's).
 		std::optional<SpinLate> spin_late;
+		/// Switches without a verdict, as the record should now hold them.
+		std::vector<UndecidedWrite> undecided;
 		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
 		/// and the bar the relative change had to clear.
 		double before = 0;
@@ -380,14 +413,17 @@ namespace Placement
 		const ControllerPolicy& GetPolicy() const { return m_policy; }
 
 		/// A new session on `in_effect`, with the losses already remembered for this game and layout.
-		/// `spin_late` is what the record holds of the game's late frames while spinning.
-		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {});
+		/// `spin_late` is what the record holds of the game's late frames while spinning, `undecided` its switches that
+		/// came to no verdict in earlier sessions.
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {}, std::vector<UndecidedSwitch> undecided = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
 
 		/// Something outside changed the situation. Returns an Undo when a trial was in flight (not remembered).
 		std::optional<ControllerAction> OnDisturbance(Disturbance kind);
+
+		const std::vector<UndecidedSwitch>& Undecided() const { return m_undecided; }
 
 		/// The plan in effect changed by someone else (a settings apply replanned): the controller's view follows it.
 		void NotePlanInEffect(const Plan& plan);
@@ -529,6 +565,15 @@ namespace Placement
 		};
 
 		void ClearHistory();
+		ControllerAction Step(const ControllerWindow& window, const ControllerContext& ctx);
+		/// A look at the switch from `from` to `tried` came to no verdict: the session counts, and a valid look's gain.
+		void PoolLook(const Plan& from, const Plan& tried, std::optional<double> gain);
+		/// The switch has its verdict: its line goes.
+		void PoolErase(const Plan& from, const Plan& tried);
+		/// The pool of the switch to `tried` from the plan in effect, where two earlier sessions came to no verdict on it.
+		const UndecidedSwitch* PooledEnough(const Plan& tried) const;
+		/// The switch decided from its pool: kept where the looks' mean clears structural_bar, else remembered.
+		ControllerAction DecidePooled(const Plan& tried, const UndecidedSwitch& u);
 		/// A trial, a look or a pair of looks of `plan` came to no verdict: the backoff, and the session's count for
 		/// the plan. Returns what the log line adds.
 		std::string NoteCancel(const Plan& plan);
@@ -627,6 +672,12 @@ namespace Placement
 		bool m_relief_retry = false;
 		/// The IOP rule fired this session: it fires once, so a VM that does not start the thread is not asked again.
 		bool m_iop_rule = false;
+
+		/// Switches without a verdict: as the record holds them, updated as this session goes; which of them this
+		/// session has counted; and the writes for the next action to carry.
+		std::vector<UndecidedSwitch> m_undecided;
+		std::vector<Thread> m_undecided_counted;
+		std::vector<UndecidedWrite> m_undecided_writes;
 
 		// Watching: the last windows, and the streaks.
 		std::vector<double> m_hist_fps;

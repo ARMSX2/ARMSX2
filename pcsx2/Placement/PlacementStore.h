@@ -17,6 +17,10 @@
 // own key because a plan line with a field it does not know is not read.
 // A PlacementNoVerdict line, which an earlier build wrote, is not read.
 //
+// PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a
+// switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its
+// looks decide it after the second such session (PlacementController).
+//
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
@@ -31,6 +35,7 @@
 #pragma once
 
 #include "Placement/Placement.h"
+#include "Placement/PlacementController.h"
 
 #include <optional>
 #include <string>
@@ -54,11 +59,16 @@ namespace Placement
 		/// Late windows and windows while every wait spun.
 		u32 spin_late = 0;
 		u32 spin_windows = 0;
+		/// Switches that came to no verdict in earlier sessions.
+		std::vector<UndecidedSwitch> undecided;
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows);
+	/// Writes the switch's line, replacing the one for the same thread.
+	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry);
+	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread);
 	/// Idempotent.
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 	/// Removes the loss that reads back as `plan`; nothing when there is none.
