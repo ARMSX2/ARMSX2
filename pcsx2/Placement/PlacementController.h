@@ -30,7 +30,8 @@
 // keep on) is remembered with the session (UndecidedSwitch): how many sessions, and the number and sum of the gains of
 // its looks that counted. Void and cancelled looks count the session and carry no gain. At its door in a session after
 // the second such session, it is decided from those looks without a trial: kept, in one switch, where their mean clears
-// structural_bar, otherwise remembered as not helping. A verdict removes its line.
+// structural_bar, otherwise remembered as not helping. A verdict removes its line. With fewer than pooled_min_looks
+// looks there is no verdict: the switch is left as it stands, its line stays, and it is not tried on that layout again.
 //
 // The IOP thread for a saturated EE is a rule, not a trial (IopRule): the IOP thread always takes work off the EE
 // thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
@@ -201,6 +202,10 @@ namespace Placement
 		/// more than spread_factor times the baseline's own spread of it, is the game doing something else and does not
 		/// count. The same margin auto-tune's check that the scene held uses (AutoTunePolicy::scene_shift_fraction).
 		double guest_margin = 0.10;
+
+		/// A switch without a verdict in two sessions is decided from its pooled looks only with at least this many of
+		/// them; with fewer it is left as it stands and not tried again on that layout until the record is reset.
+		uint32_t pooled_min_looks = 2;
 
 	};
 

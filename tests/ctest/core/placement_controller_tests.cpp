@@ -691,8 +691,7 @@ TEST(PlacementUndecided, PooledLooksUnderTheFloorAreRememberedAsNotHelping)
 
 TEST(PlacementUndecided, ACancelledTrialCountsTheSessionAndCarriesNoGain)
 {
-	// Each session's trial is cancelled (the game's own work moved): no look counts, but the sessions do. After two,
-	// with no gain to show, the switch is remembered as not helping.
+	// Each session's trial is cancelled (the game's own work moved): no look counts, but the sessions do.
 	const Session s1 = RunSession({}, {0.08}, true);
 	ASSERT_EQ(s1.pool.size(), 1u);
 	EXPECT_EQ(s1.pool[0].sessions, 1u);
@@ -700,9 +699,85 @@ TEST(PlacementUndecided, ACancelledTrialCountsTheSessionAndCarriesNoGain)
 	const Session s2 = RunSession(s1.pool, {0.08}, true);
 	ASSERT_EQ(s2.pool.size(), 1u);
 	EXPECT_EQ(s2.pool[0].sessions, 2u);
-	const Session s3 = RunSession(s2.pool, {0.08}, true);
-	ASSERT_FALSE(s3.log.empty());
-	EXPECT_EQ(s3.log.front().kind, Kind::Remember) << s3.log.front().reason;
+	EXPECT_EQ(s2.pool[0].looks, 0u);
+}
+
+namespace
+{
+	// A session from the record's `pool` on a slow game whose every structural look gains 8%: the reasons said, the
+	// actions, and the pool at the end.
+	struct Door
+	{
+		std::vector<std::string> reasons;
+		std::vector<ControllerAction> log;
+		std::vector<UndecidedSwitch> pool;
+		Plan standing;
+	};
+
+	Door RunDoor(std::vector<UndecidedSwitch> pool, double seconds)
+	{
+		// The IOP thread held off, so the split is only ever tried from the standing structure.
+		Rig rig;
+		rig.limits = {Choice::Off, Choice::Free, Choice::Free};
+		const Plan standing = StandingLayout(rig.host, rig.limits);
+		rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 43.2 : 40.0; };
+		rig.pool = std::move(pool);
+		rig.Begin(standing);
+		Door d;
+		for (double t = 0; t < seconds; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			if (!a.reason.empty())
+				d.reasons.push_back(a.reason);
+		}
+		d.log = rig.log;
+		d.pool = rig.pool;
+		d.standing = standing;
+		return d;
+	}
+} // namespace
+
+TEST(PlacementUndecided, TwoSessionsWithFewerThanTwoCountedLooksLeaveTheSwitchAsItStands)
+{
+	// Spider-Man 3 on the SD865, 3 of 3 players: every first look at the split gained 7.2 to 8.5%, each was void because
+	// the scene came back toward 60 fps around it, the retries were cancelled, and the third boot stored a loss from a
+	// pool with no look in it. A pooled verdict needs two counted looks. With fewer, the switch is left as it stands, its
+	// line stays, it is not stored as a loss and it is not tried again on that layout.
+	UndecidedSwitch u;
+	u.thread = Thread::GSBack;
+	u.from_vu1 = true;
+	u.sessions = 2;
+	u.looks = 0;
+	for (const uint32_t looks : {0u, 1u})
+	{
+		u.looks = looks;
+		u.gain_sum = looks ? 0.075 : 0.0;
+		Rig probe;
+		probe.limits = {Choice::Off, Choice::Free, Choice::Free};
+		const Plan standing = StandingLayout(probe.host, probe.limits);
+		ASSERT_EQ(standing.vu1_thread, u.from_vu1);
+		ASSERT_EQ(standing.iop_thread, u.from_iop);
+		ASSERT_EQ(standing.gs_split, u.from_split);
+
+		for (int boot = 3; boot <= 4; boot++)
+		{
+			const Door d = RunDoor({u}, 120.0);
+			const auto said = std::find_if(d.reasons.begin(), d.reasons.end(),
+				[](const std::string& r) { return r.find("left as it stands") != std::string::npos; });
+			ASSERT_NE(said, d.reasons.end()) << looks << " look(s), boot " << boot;
+			EXPECT_NE(said->find("split"), std::string::npos) << *said;
+			for (const ControllerAction& a : d.log)
+			{
+				EXPECT_FALSE(a.kind == Kind::Remember && a.tried.gs_split) << a.reason;
+				EXPECT_FALSE(a.kind == Kind::Undo && a.remembered && a.tried.gs_split) << a.reason;
+				EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan.gs_split) << "not tried again: " << a.reason;
+				EXPECT_FALSE(a.kind == Kind::Keep && a.plan.gs_split) << a.reason;
+			}
+			const auto line = std::find_if(d.pool.begin(), d.pool.end(), [](const UndecidedSwitch& x) { return x.thread == Thread::GSBack; });
+			ASSERT_NE(line, d.pool.end()) << "the line stays: undecided, not a loss";
+			EXPECT_EQ(*line, u) << "and it is not counted again";
+		}
+	}
 }
 
 TEST(PlacementUndecided, AVerdictRemovesTheSwitchsLine)

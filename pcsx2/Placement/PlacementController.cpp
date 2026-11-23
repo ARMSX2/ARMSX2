@@ -551,7 +551,16 @@ namespace Placement
 		const std::string what = fmt::format("{} sessions without a verdict, {} look(s) averaging {:+.1f}%", u.sessions, u.looks, mean * 100.0);
 		ControllerAction a;
 		a.trial = TrialKind::Structural;
-		if (u.looks > 0 && mean >= m_policy.structural_bar)
+		if (u.looks < m_policy.pooled_min_looks)
+		{
+			// Too few looks to say anything: not a loss. The line stays, so every later session ends here too and the
+			// switch is not tried again on this layout until the record is reset.
+			a.reason = fmt::format("{}, under the {} needed for a verdict: left as it stands and not tried again on this layout until "
+			                       "the auto-tune record is reset; tried: {}",
+				what, m_policy.pooled_min_looks, ChangeText(m_current, tried));
+			m_session_rejected.push_back(tried);
+		}
+		else if (mean >= m_policy.structural_bar)
 		{
 			a.kind = ControllerAction::Kind::Keep;
 			a.plan = tried;
