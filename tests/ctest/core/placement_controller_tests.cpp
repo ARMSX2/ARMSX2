@@ -1353,6 +1353,70 @@ TEST(PlacementController, ALateFrameTheGameMakesWhileSpinningTooDoesNotUndoASlee
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the sleep is in effect at the end";
 }
 
+TEST(PlacementController, AStoredSleepIsJudgedAgainstTheStoredSpinningRateFromTheFirstWindow)
+{
+	// A second boot on a kept limiter sleep never spins, so it never had the game's own late-frame rate to compare with:
+	// the first late frame the game makes (here once every 50 s, whatever the waits) put the sleep back to spinning. The
+	// rate stored with the kept sleep (2 late windows in 100 spinning) is the reference from the first window.
+	struct Outcome
+	{
+		size_t undos = 0;
+		bool asleep = false;
+		bool said_with_rate = false;
+	};
+	const auto run = [](SpinLate stored_rate) {
+		Rig rig;
+		rig.demand = LightDemand();
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+		int k = 0;
+		rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
+		Plan stored = StandingLayout(rig.host, rig.limits);
+		stored.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+		rig.in_effect = stored;
+		rig.ctl.Begin(stored, {}, 0, stored_rate);
+		Outcome o;
+		for (double t = 0; t < 120.0; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			o.said_with_rate |= a.reason.find("the game's; the sleep stays") != std::string::npos && a.spin_late && a.spin_late->windows == 100;
+		}
+		o.undos = rig.Count(Kind::Undo);
+		o.asleep = rig.in_effect.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+		return o;
+	};
+	const Outcome without = run({});
+	EXPECT_GE(without.undos, 1u) << "with no stored rate the game's own late frame undoes the sleep";
+
+	const Outcome with = run({2, 100});
+	EXPECT_EQ(with.undos, 0u);
+	EXPECT_TRUE(with.asleep);
+	EXPECT_TRUE(with.said_with_rate) << "the verdict line carries the rate to store again";
+}
+
+TEST(PlacementController, AKeptSleepCarriesTheSpinningRateToStore)
+{
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction keep = [&] {
+		for (double t = 0; t < 120.0; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			if (a.kind == Kind::Keep)
+				return a;
+		}
+		return ControllerAction{};
+	}();
+	ASSERT_EQ(keep.kind, Kind::Keep);
+	ASSERT_EQ(keep.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	ASSERT_TRUE(keep.spin_late.has_value());
+	EXPECT_GT(keep.spin_late->windows, 0u);
+	EXPECT_EQ(keep.spin_late->late, 0u);
+}
+
 TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad)
 {
 	// God of War II on the SD865 booted on its stored plan with the GS-for-work group asleep, and the boot hitch a

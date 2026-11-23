@@ -220,7 +220,7 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict, SpinLate spin_late)
 	{
 		m_current = in_effect;
 		m_rejected = std::move(rejected);
@@ -234,7 +234,10 @@ namespace Placement
 		m_turn_left = TurnSeconds(m_policy);
 		m_slow_now = m_saturated_now = m_untried = false;
 		m_sleep.clear();
-		m_spin_windows = m_spin_late = m_sleep_windows = m_sleep_late = 0;
+		// A boot that starts on a kept sleep never spins: the rate it is judged against is the one stored with it.
+		m_spin_windows = spin_late.windows;
+		m_spin_late = std::min(spin_late.late, spin_late.windows);
+		m_sleep_windows = m_sleep_late = 0;
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
@@ -525,6 +528,7 @@ namespace Placement
 			ControllerAction a;
 			a.reason = fmt::format("a late frame under a sleeping wait, {} in {} windows asleep against {} in {} spinning: the game's; the sleep stays",
 				m_sleep_late, m_sleep_windows, m_spin_late, m_spin_windows);
+			a.spin_late = SpinLate{m_spin_late, m_spin_windows};
 			m_last_reason = a.reason;
 			return a;
 		}
@@ -1110,6 +1114,8 @@ namespace Placement
 				keep.longest_after = la;
 				keep.reason = fmt::format("kept: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%), longest frame {:.2f} -> {:.2f} ms",
 					before, after, -fall * 100.0, lb, la);
+				if (HasSleep(t.plan) && m_spin_windows > 0)
+					keep.spin_late = SpinLate{m_spin_late, m_spin_windows};
 				m_last_reason = keep.reason;
 				m_current = t.plan;
 				m_trial.reset();

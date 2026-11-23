@@ -192,13 +192,17 @@ namespace Placement
 		void Execute(Runtime& rt, const ControllerAction& a)
 		{
 			using Kind = ControllerAction::Kind;
-			if (a.kind == Kind::None)
+			if (!a.reason.empty())
+				Console.WriteLn("Placement: %s", a.reason.c_str());
+			if (a.spin_late && a.spin_late->windows > 0)
 			{
-				if (!a.reason.empty())
-					Console.WriteLn("Placement: %s", a.reason.c_str());
-				return;
+				StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
+				record.spin_late = a.spin_late->late;
+				record.spin_windows = a.spin_late->windows;
+				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSpinLate(si, rt.signature, a.spin_late->late, a.spin_late->windows); });
 			}
-			Console.WriteLn("Placement: %s", a.reason.c_str());
+			if (a.kind == Kind::None)
+				return;
 			StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
 			switch (a.kind)
 			{
@@ -262,7 +266,7 @@ namespace Placement
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, record.no_verdict);
+			rt.controller.Begin(*plan, record.rejected, record.no_verdict, SpinLate{record.spin_late, record.spin_windows});
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -288,7 +292,7 @@ namespace Placement
 			if (record.kept && PlacementController::StructuralDistance(*record.kept, in_effect) == 0)
 				desired = record.kept;
 			SetDesiredPlan(desired);
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.no_verdict);
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.no_verdict, SpinLate{record.spin_late, record.spin_windows});
 			Console.WriteLn("Placement: processors now %s; %s", rt.signature.c_str(), desired ? "its stored plan applies" : "no stored plan for them");
 		}
 	} // namespace

@@ -287,3 +287,23 @@ TEST(PlacementStore, TheCountOfSessionsWithoutAVerdictIsReadBackPerLayoutAndRese
 	EXPECT_TRUE(AutoTune::Reset(game).had_record);
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).no_verdict, 0u);
 }
+
+TEST(PlacementStore, TheSpinningLateFrameRateIsStoredBesideTheKeptPlan)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	const Plan sleeping = StandingMasks(GsSleeping(host, Fixed(false, false, true)), classes);
+	WriteKeptPlan(game, sig, classes, sleeping);
+	WriteSpinLate(game, sig, 6, 63);
+	const StoredRecord r = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(r.kept.has_value()) << "the plan line is unchanged, so a build without the rate still reads it";
+	EXPECT_EQ(*r.kept, sleeping);
+	EXPECT_EQ(r.spin_late, 6u);
+	EXPECT_EQ(r.spin_windows, 63u);
+
+	// A malformed value is not read.
+	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSpinLate." + sig).c_str(), "7/5");
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).spin_windows, 0u);
+}

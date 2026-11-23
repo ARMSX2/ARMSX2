@@ -68,7 +68,8 @@
 //               itself) is the hitch and does not count against a sleeping wait. Nor does one the game makes while
 //               spinning too: once late_rate_windows windows have been seen with every wait spinning, a late frame
 //               under a sleep counts against it only where the share of late windows under sleeping waits is over
-//               late_rate_factor times the share while spinning.
+//               late_rate_factor times the share while spinning. Those counts are stored with a kept sleep
+//               (SpinLate) and seed the next boot, which never spins and so could not measure them itself.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -304,6 +305,14 @@ namespace Placement
 		LayoutChange, // the allowed set changed: what was learned about the old one does not apply
 	};
 
+	/// Paced, settled windows with every wait spinning, and how many of them had a late frame: the game's own late-frame
+	/// rate, which a sleeping wait is judged against.
+	struct SpinLate
+	{
+		uint32_t late = 0;
+		uint32_t windows = 0;
+	};
+
 	struct ControllerAction
 	{
 		enum class Kind : u8
@@ -330,6 +339,9 @@ namespace Placement
 		bool store = false;
 		/// Session: the switch came to no verdict this session; the record counts the session.
 		bool unjudged = false;
+		/// The late-frame counts while spinning, to store beside a plan with a sleeping wait (a Keep, or the line that
+		/// says a late frame was the game's).
+		std::optional<SpinLate> spin_late;
 		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
 		/// and the bar the relative change had to clear.
 		double before = 0;
@@ -360,7 +372,8 @@ namespace Placement
 
 		/// A new session on `in_effect`, with the losses already remembered for this game and layout and the number of
 		/// earlier sessions whose relief switch for the EE was left on without a verdict.
-		void Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict = 0);
+		/// `spin_late` is what the record holds of the game's late frames while spinning.
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict = 0, SpinLate spin_late = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);

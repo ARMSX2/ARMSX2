@@ -22,6 +22,7 @@ namespace Placement
 		constexpr const char* kKeptPrefix = "Placement.";
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
 		constexpr const char* kNoVerdictPrefix = "PlacementNoVerdict.";
+		constexpr const char* kSpinLatePrefix = "PlacementSpinLate.";
 		constexpr std::array<const char*, kThreadCount> kMaskNames = {"ee", "gs", "gsback", "vu1m", "iopm"};
 
 		u32 ClassBits(u64 mask, const std::vector<ProcessorClass>& classes)
@@ -184,6 +185,7 @@ namespace Placement
 		const std::string kept_key = std::string(kKeptPrefix) + signature;
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string no_verdict_key = std::string(kNoVerdictPrefix) + signature;
+		const std::string spin_late_key = std::string(kSpinLatePrefix) + signature;
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -197,6 +199,23 @@ namespace Placement
 				u32 n = 0;
 				if (const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), n); ec == std::errc() && ptr == value.data() + value.size())
 					record.no_verdict = n;
+			}
+			else if (key == spin_late_key)
+			{
+				// "late/windows"
+				const size_t slash = value.find('/');
+				u32 late = 0, windows = 0;
+				const char* end = value.data() + value.size();
+				if (slash != std::string::npos)
+				{
+					const auto a = std::from_chars(value.data(), value.data() + slash, late);
+					const auto b = std::from_chars(value.data() + slash + 1, end, windows);
+					if (a.ec == std::errc() && a.ptr == value.data() + slash && b.ec == std::errc() && b.ptr == end && late <= windows)
+					{
+						record.spin_late = late;
+						record.spin_windows = windows;
+					}
+				}
 			}
 			else if (losses && StartsWith(key, rejected_prefix.c_str()))
 			{
@@ -217,6 +236,12 @@ namespace Placement
 	{
 		AutoTune::WriteStoreVersion(si);
 		si.SetUIntValue(AutoTune::kStoreSection, (std::string(kNoVerdictPrefix) + signature).c_str(), count);
+	}
+
+	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows)
+	{
+		AutoTune::WriteStoreVersion(si);
+		si.SetStringValue(AutoTune::kStoreSection, (std::string(kSpinLatePrefix) + signature).c_str(), fmt::format("{}/{}", late, windows).c_str());
 	}
 
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
