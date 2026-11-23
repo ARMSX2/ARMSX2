@@ -193,6 +193,14 @@ public:
 
 	const EECycleRatePolicy& GetPolicy() const { return m_policy; }
 
+	// The governor is gathering evidence for a step it can still take, or measuring one it took: overload windows
+	// counting toward a step down that the floor and the downshift inhibit allow, the cooldown after a step, or the
+	// windows that judge a step down. Another tuner changing what the EE runs on now would be read as the step's effect.
+	// At the floor, or during the inhibit, overload windows lead to no step and hold nobody. One hold is at most
+	// downshift_dwell windows, a cooldown and effectiveness_windows; a game that stays overloaded gets at most
+	// max_steps_down of them in a row before the floor, or one more for an ineffective step given back.
+	bool Measuring() const;
+
 	Snapshot GetSnapshot() const;
 
 	// Whether a window is measurable at all. Exposed so a trace writer can label a

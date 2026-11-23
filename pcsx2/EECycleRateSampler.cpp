@@ -567,8 +567,7 @@ bool EECycleRateSampler::GovernorMeasuring()
 {
 	if (!s_active || s_shadow)
 		return false;
-	const EECycleRateController::Snapshot snap = s_controller.GetSnapshot();
-	return snap.state == EECycleRateController::State::Cooldown || snap.overload_dwell > 0;
+	return s_controller.Measuring();
 }
 
 bool EECycleRateSampler::GetTally(EECycleRateTally* out)

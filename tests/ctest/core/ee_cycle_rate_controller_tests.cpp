@@ -230,6 +230,40 @@ TEST(EECycleRateControllerDownshift, RepeatedOverloadStopsAtTheFloor)
 	FeedQuiet(c, OverloadWindow(1.05f), e, 6);
 	EXPECT_EQ(c.GetEffective(), -2);
 	EXPECT_EQ(c.GetSnapshot().transitions, 2u);
+
+	// At the floor the overload windows still count, but toward no step: the governor measures nothing and holds no
+	// other tuner, however long the game stays overloaded.
+	EXPECT_GT(c.GetSnapshot().overload_dwell, 0u);
+	EXPECT_FALSE(c.Measuring());
+	for (int i = 0; i < 200; i++)
+	{
+		ASSERT_EQ(c.Update(OverloadWindow(1.05f), e), Decision::None);
+		ASSERT_FALSE(c.Measuring()) << "window " << i;
+	}
+}
+
+TEST(EECycleRateControllerDownshift, AStepAndItsJudgementAreMeasuring)
+{
+	const auto e = Eligible();
+	EECycleRateController c;
+	c.Reset(0);
+	EXPECT_FALSE(c.Measuring()) << "warm-up";
+	WarmUp(c, e);
+	EXPECT_FALSE(c.Measuring());
+	ASSERT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::None);
+	EXPECT_TRUE(c.Measuring()) << "an overload window toward a step";
+	ASSERT_EQ(c.Update(OverloadWindow(1.40f), e), Decision::StepDown);
+	for (int i = 0; i < kCooldownWindows; i++)
+	{
+		EXPECT_TRUE(c.Measuring()) << "cooldown " << i;
+		ASSERT_EQ(c.Update(DeadbandWindow(), e), Decision::None);
+	}
+	// The effectiveness windows judge the step: measuring until the verdict.
+	EXPECT_TRUE(c.Measuring());
+	ASSERT_EQ(c.Update(HeadroomWindow(1.0f), e), Decision::None);
+	EXPECT_TRUE(c.Measuring());
+	ASSERT_EQ(c.Update(DeadbandWindow(), e), Decision::None);
+	EXPECT_FALSE(c.Measuring());
 }
 
 TEST(EECycleRateControllerUpshift, FourHeadroomWindowsRestoreOneStep)
@@ -360,6 +394,8 @@ TEST(EECycleRateControllerEffectiveness, AnIneffectiveStepIsGivenBackAndInhibits
 	// whole thing is twenty windows and not twenty-four.
 	FeedQuiet(c, OverloadWindow(1.20f), e, kCooldownWindows);
 	EXPECT_EQ(c.GetState(), State::Observe);
+	// The overload windows of the inhibit lead to no step: nothing is held for them.
+	EXPECT_FALSE(c.Measuring());
 	FeedQuiet(c, OverloadWindow(1.20f), e, kInhibitWindows - kCooldownWindows);
 	EXPECT_EQ(c.GetEffective(), 0);
 	EXPECT_EQ(c.GetSnapshot().overload_dwell, 0u);

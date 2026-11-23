@@ -285,9 +285,9 @@ namespace EECycleRateSampler
 	// Starts or stops counting for the tally on behalf of `client`. Idempotent per client.
 	void RequestTally(TallyClient client, bool wanted);
 
-	// The governor is live and gathering evidence for a step or measuring one it took: overload windows are being
-	// counted toward a step down, or it is in the cooldown after a step. Another tuner changing what the EE runs on
-	// now would be read as the step's effect. CPU thread.
+	// The governor is live and gathering evidence for a step it can still take, or measuring one it took
+	// (EECycleRateController::Measuring). Another tuner changing what the EE runs on now would be read as the step's
+	// effect. CPU thread.
 	bool GovernorMeasuring();
 
 	// The totals so far, since the VM started or since counting began, whichever is later. False

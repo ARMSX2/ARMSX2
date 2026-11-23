@@ -67,6 +67,13 @@ EECycleRateController::Snapshot EECycleRateController::GetSnapshot() const
 	return s;
 }
 
+bool EECycleRateController::Measuring() const
+{
+	if (m_state == State::Cooldown || m_effectiveness_armed)
+		return true;
+	return m_state == State::Observe && m_overload_dwell > 0 && m_effective > GetFloor() && m_downshift_inhibit_seconds <= 0.0;
+}
+
 bool EECycleRateController::IsSampleUsable(const EECycleRateWindowSample& sample)
 {
 	if (!sample.valid || sample.frames == 0)

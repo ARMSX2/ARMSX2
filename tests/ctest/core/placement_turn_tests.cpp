@@ -11,6 +11,7 @@
 #include "AutoTune/AutoTuneController.h"
 #include "EECycleRateController.h"
 #include "Placement/HostView.h"
+#include "Placement/PlacementApplier.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
 
@@ -37,8 +38,7 @@ namespace
 	}
 	bool GovernorMeasuring(const EECycleRateController& gov)
 	{
-		const EECycleRateController::Snapshot s = gov.GetSnapshot();
-		return s.state == EECycleRateController::State::Cooldown || s.overload_dwell > 0;
+		return gov.Measuring();
 	}
 
 	// A game at 80% speed with its EE thread full (God of War II's shape on the MQ65: EE 95% of the frame). The IOP
