@@ -257,7 +257,8 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late, std::vector<UndecidedSwitch> undecided)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late, std::vector<UndecidedSwitch> undecided,
+		std::optional<SleepProbeState> sleep_probe)
 	{
 		m_undecided = std::move(undecided);
 		m_undecided_counted.clear();
@@ -276,6 +277,22 @@ namespace Placement
 		m_spin_windows = spin_late.windows;
 		m_spin_late = std::min(spin_late.late, spin_late.windows);
 		m_sleep_windows = m_sleep_late = 0;
+		// A dropped sleep an earlier session was still counting for: go on from its counts. It does not apply to a boot
+		// that starts asleep (something kept a sleep since), and its stored counts are then removed.
+		m_sleep_probe_unsaved = 0;
+		m_sleep_probe_stale = false;
+		if (sleep_probe && !HasSleep(in_effect))
+		{
+			m_sleep_probe = SleepProbe{sleep_probe->plan, sleep_probe->kept};
+			m_spin_windows = sleep_probe->spin.windows;
+			m_spin_late = std::min(sleep_probe->spin.late, sleep_probe->spin.windows);
+			m_sleep_windows = sleep_probe->sleep_windows;
+			m_sleep_late = std::min(sleep_probe->sleep_late, sleep_probe->sleep_windows);
+		}
+		else if (sleep_probe)
+		{
+			m_sleep_probe_stale = true;
+		}
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
@@ -759,11 +776,36 @@ namespace Placement
 		return a;
 	}
 
+	SleepProbeState PlacementController::SleepProbeNow() const
+	{
+		SleepProbeState p;
+		p.plan = m_sleep_probe->plan;
+		p.kept = m_sleep_probe->kept;
+		p.spin = SpinLate{m_spin_late, m_spin_windows};
+		p.sleep_late = m_sleep_late;
+		p.sleep_windows = m_sleep_windows;
+		return p;
+	}
+
 	ControllerAction PlacementController::OnWindow(const ControllerWindow& window, const ControllerContext& ctx)
 	{
+		const bool probing = m_sleep_probe.has_value();
 		ControllerAction a = Step(window, ctx);
 		a.undecided = std::move(m_undecided_writes);
 		m_undecided_writes.clear();
+
+		// A dropped sleep's counts go to the record when it is dropped and every sleep_probe_save_windows after, so a session
+		// that ends before the verdict hands them to the next; the verdict removes them.
+		if ((probing && !m_sleep_probe) || m_sleep_probe_stale)
+		{
+			a.sleep_probe_done = true;
+			m_sleep_probe_stale = false;
+		}
+		else if (m_sleep_probe && (!probing || m_sleep_probe_unsaved >= m_policy.sleep_probe_save_windows))
+		{
+			a.sleep_probe = SleepProbeNow();
+			m_sleep_probe_unsaved = 0;
+		}
 		return a;
 	}
 
@@ -869,6 +911,8 @@ namespace Placement
 			const bool sleeping = HasSleep(m_trial ? m_trial->plan : m_current);
 			(sleeping ? m_sleep_windows : m_spin_windows)++;
 			(sleeping ? m_sleep_late : m_spin_late) += w.late ? 1 : 0;
+			if (m_sleep_probe)
+				m_sleep_probe_unsaved++;
 		}
 
 		if (!m_trial && !hitch)

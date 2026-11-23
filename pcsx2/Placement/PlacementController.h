@@ -84,7 +84,8 @@
 //               windows that follow spin and are counted, and then it is judged: late as often while spinning, a kept
 //               sleep goes back (stored with the rate) and a trial's may be tried again; still not, once the game has
 //               spun late_rate_factor times as many windows as it slept per late frame, it is a failure as above. The
-//               rate is stored either way.
+//               rate is stored either way. Until then the counts are stored as they grow (SleepProbeState), and a
+//               boot that ends first hands them to the next, which spins and goes on counting to the verdict.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -189,6 +190,8 @@ namespace Placement
 		/// blamed for a late frame only where its own rate is over this many times that.
 		uint32_t late_rate_windows = 60;
 		double late_rate_factor = 2.0;
+		/// A dropped sleep waiting for its verdict has its counts stored every this many counted windows (10 s).
+		uint32_t sleep_probe_save_windows = 20;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3); in the first
@@ -351,6 +354,22 @@ namespace Placement
 	{
 		uint32_t late = 0;
 		uint32_t windows = 0;
+		bool operator==(const SpinLate&) const = default;
+	};
+
+	/// A sleeping wait dropped for a late frame before there were late_rate_windows of spinning to judge it by, with the
+	/// counts gathered since: the verdict waits for enough spinning, which can take longer than a session. Stored in the
+	/// game's record while it waits (PlacementStore), so the next boot goes on counting from here.
+	struct SleepProbeState
+	{
+		/// The plan with the sleeping wait that was dropped.
+		Plan plan;
+		/// It was the kept plan (dropped after being kept), not a trial's.
+		bool kept = false;
+		SpinLate spin;
+		uint32_t sleep_late = 0;
+		uint32_t sleep_windows = 0;
+		bool operator==(const SleepProbeState&) const = default;
 	};
 
 	/// A structural switch that came to no verdict in an earlier session: a void or cancelled look, two looks that
@@ -408,6 +427,10 @@ namespace Placement
 		std::optional<SpinLate> spin_late;
 		/// Switches without a verdict, as the record should now hold them.
 		std::vector<UndecidedWrite> undecided;
+		/// A dropped sleep's counts so far, to store while its verdict waits; `sleep_probe_done`: the verdict is in (or
+		/// the stored counts no longer apply), remove them.
+		std::optional<SleepProbeState> sleep_probe;
+		bool sleep_probe_done = false;
 		/// The figure the trial is judged on (frame rate, or ms of CPU per frame for a free change), before and during,
 		/// and the bar the relative change had to clear.
 		double before = 0;
@@ -439,7 +462,9 @@ namespace Placement
 		/// A new session on `in_effect`, with the losses already remembered for this game and layout.
 		/// `spin_late` is what the record holds of the game's late frames while spinning, `undecided` its switches that
 		/// came to no verdict in earlier sessions.
-		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {}, std::vector<UndecidedSwitch> undecided = {});
+		/// `sleep_probe` is a dropped sleep whose verdict an earlier session did not reach.
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SpinLate spin_late = {}, std::vector<UndecidedSwitch> undecided = {},
+			std::optional<SleepProbeState> sleep_probe = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
@@ -676,6 +701,10 @@ namespace Placement
 			bool kept = false;
 		};
 		std::optional<SleepProbe> m_sleep_probe;
+		/// Windows counted since the probe's counts were last handed out to store; a stored probe that no longer applies.
+		uint32_t m_sleep_probe_unsaved = 0;
+		bool m_sleep_probe_stale = false;
+		SleepProbeState SleepProbeNow() const;
 		/// Trials cancelled this session, by plan; how many trials were cancelled in all; no trial starts before
 		/// m_backoff_until (m_clock seconds).
 		std::vector<std::pair<Plan, uint32_t>> m_cancels;

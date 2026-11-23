@@ -1876,6 +1876,83 @@ TEST(PlacementController, ASleepDroppedBeforeThereIsASpinningRateStaysOffWhenSpi
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 }
 
+TEST(PlacementController, ADroppedSleepsCountsCarryOverToTheNextBootUntilTheVerdict)
+{
+	// Spider-Man 3 on the Duo: a boot on the stored limiter sleep is late once, 100 s in, with only a few windows of
+	// spinning stored. The sleep is dropped and the boot spins to count, but "kept off" needs twice as many spinning
+	// windows as it slept per late frame (about 380 here), and the boot ends 60 s later. The record then held the spinning
+	// plan and none of the counts, so the next boot tried the sleep again and repeated the drop. The counts are stored
+	// while the verdict waits, and the next boot goes on from them: it spins, tries no sleep, and reaches the verdict.
+	const auto make = [](Rig& rig) {
+		rig.demand = LightDemand();
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	};
+
+	Rig first;
+	make(first);
+	int k = 0;
+	first.late_of = [&](const Plan& p) { return ++k == 200 && p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
+	Plan asleep = StandingLayout(first.host, first.limits);
+	asleep.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	first.in_effect = asleep;
+	first.ctl.Begin(asleep, {}, SpinLate{0, 13});
+
+	std::optional<SleepProbeState> stored;
+	bool dropped = false;
+	for (double t = 0; t < 160.0; t += 0.5)
+	{
+		const ControllerAction a = first.Feed();
+		dropped |= a.kind == Kind::Undo && a.tried == asleep;
+		EXPECT_FALSE(a.sleep_probe_done) << "no verdict in the first boot";
+		if (a.sleep_probe)
+			stored = a.sleep_probe;
+	}
+	ASSERT_TRUE(dropped);
+	ASSERT_EQ(first.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	ASSERT_TRUE(stored.has_value()) << "the counts are stored while the verdict waits";
+	EXPECT_EQ(stored->plan, asleep);
+	EXPECT_TRUE(stored->kept);
+	EXPECT_EQ(stored->sleep_late, 1u);
+	EXPECT_GE(stored->sleep_windows, 150u);
+	EXPECT_GE(stored->spin.windows, 13u + 100u) << "the windows spun since the drop, saved at most 10 s ago";
+	EXPECT_EQ(stored->spin.late, 0u);
+
+	// The next boot: the spinning plan the first one stored, and the counts. Never late.
+	Rig second;
+	make(second);
+	second.late_of = [](const Plan&) { return false; };
+	const Plan spinning = first.in_effect;
+	second.in_effect = spinning;
+	second.ctl.Begin(spinning, {}, SpinLate{0, 13}, {}, stored);
+
+	std::optional<ControllerAction> verdict;
+	double at = -1;
+	for (double t = 0; t < 300.0 && !verdict; t += 0.5)
+	{
+		const ControllerAction a = second.Feed();
+		EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep) << "no sleep tried before the verdict, at " << t;
+		if (a.sleep_probe_done)
+		{
+			verdict = a;
+			at = t;
+		}
+	}
+	ASSERT_TRUE(verdict.has_value()) << "the verdict is reached in the second boot";
+	EXPECT_NE(verdict->reason.find("spinning is late less often"), std::string::npos) << verdict->reason;
+	ASSERT_TRUE(verdict->spin_late.has_value()) << "the rate is stored with the verdict";
+	EXPECT_GE(verdict->spin_late->windows, 2u * stored->sleep_windows);
+	EXPECT_LT(at, 2.0 * stored->sleep_windows * 0.5 - (stored->spin.windows - 13) * 0.5 + 15.0) << "it went on from the stored count";
+	EXPECT_FALSE(verdict->sleep_probe.has_value());
+
+	// A boot that starts asleep (a sleep was kept since) does not go on with the stored counts: they are removed.
+	Rig third;
+	make(third);
+	third.in_effect = asleep;
+	third.ctl.Begin(asleep, {}, SpinLate{0, 13}, {}, stored);
+	EXPECT_TRUE(third.Feed().sleep_probe_done);
+}
+
 TEST(PlacementController, AStoredSleepIsJudgedAgainstTheStoredSpinningRateFromTheFirstWindow)
 {
 	// A second boot on a kept limiter sleep never spins, so it never had the game's own late-frame rate to compare with:

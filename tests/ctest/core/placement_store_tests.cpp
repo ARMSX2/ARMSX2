@@ -359,3 +359,42 @@ TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheReset
 	EXPECT_TRUE(AutoTune::Reset(game).had_record);
 	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).undecided.empty());
 }
+
+TEST(PlacementStore, ADroppedSleepsCountsAreStoredUntilTheVerdictAndTheResetClearsThem)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	SleepProbeState probe;
+	probe.plan = StandingLayout(host, Fixed(false, false, true));
+	probe.plan.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	probe.kept = true;
+	probe.spin = SpinLate{0, 133};
+	probe.sleep_late = 1;
+	probe.sleep_windows = 178;
+	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
+	WriteSleepProbe(game, sig, classes, probe);
+	StoredRecord r = ReadStoredRecord(game, sig, classes);
+	ASSERT_TRUE(r.sleep_probe.has_value());
+	EXPECT_EQ(*r.sleep_probe, probe);
+	EXPECT_FALSE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_probe.has_value());
+
+	// Written again, it replaces; the verdict removes it.
+	probe.spin.windows = 153;
+	WriteSleepProbe(game, sig, classes, probe);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_probe->spin.windows, 153u);
+	RemoveSleepProbe(game, sig);
+	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value());
+
+	// A malformed line is not read.
+	for (const char* bad : {"0/133/1/178 kept", "0/133/2/1 kept iop=0", "0/133/1 kept iop=0", "x/133/1/178 trial iop=0", "0/133/1/178 maybe iop=0"})
+	{
+		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepProbe." + sig).c_str(), bad);
+		EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value()) << bad;
+	}
+
+	WriteSleepProbe(game, sig, classes, probe);
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value());
+}

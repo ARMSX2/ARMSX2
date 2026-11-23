@@ -25,6 +25,7 @@ namespace Placement
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
 		constexpr const char* kSpinLatePrefix = "PlacementSpinLate.";
 		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
+		constexpr const char* kSleepProbePrefix = "PlacementSleepProbe.";
 
 		const char* SwitchName(Thread t)
 		{
@@ -227,6 +228,41 @@ namespace Placement
 		return plan;
 	}
 
+	namespace
+	{
+		// "<spin late>/<spin windows>/<asleep late>/<asleep windows> <kept|trial> <plan>"; empty when any part does not read.
+		std::optional<SleepProbeState> DecodeSleepProbe(const std::string& value, const std::vector<ProcessorClass>& classes)
+		{
+			const size_t sp1 = value.find(' ');
+			const size_t sp2 = sp1 == std::string::npos ? std::string::npos : value.find(' ', sp1 + 1);
+			if (sp2 == std::string::npos)
+				return std::nullopt;
+			u32 n[4] = {};
+			const char* p = value.data();
+			const char* const end = value.data() + sp1;
+			for (int i = 0; i < 4; i++)
+			{
+				const auto r = std::from_chars(p, end, n[i]);
+				if (r.ec != std::errc() || (i < 3 ? (r.ptr == end || *r.ptr != '/') : r.ptr != end))
+					return std::nullopt;
+				p = r.ptr + 1;
+			}
+			const std::string_view tag = std::string_view(value).substr(sp1 + 1, sp2 - sp1 - 1);
+			if ((tag != "kept" && tag != "trial") || n[0] > n[1] || n[2] > n[3])
+				return std::nullopt;
+			const std::optional<Plan> plan = DecodePlan(value.substr(sp2 + 1), classes);
+			if (!plan)
+				return std::nullopt;
+			SleepProbeState probe;
+			probe.plan = *plan;
+			probe.kept = tag == "kept";
+			probe.spin = SpinLate{n[0], n[1]};
+			probe.sleep_late = n[2];
+			probe.sleep_windows = n[3];
+			return probe;
+		}
+	} // namespace
+
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes)
 	{
 		StoredRecord record;
@@ -234,6 +270,7 @@ namespace Placement
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string spin_late_key = std::string(kSpinLatePrefix) + signature;
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
+		const std::string sleep_probe_key = std::string(kSleepProbePrefix) + signature;
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -258,6 +295,10 @@ namespace Placement
 						record.spin_windows = windows;
 					}
 				}
+			}
+			else if (key == sleep_probe_key)
+			{
+				record.sleep_probe = DecodeSleepProbe(value, classes);
 			}
 			else if (StartsWith(key, undecided_prefix.c_str()))
 			{
@@ -298,6 +339,20 @@ namespace Placement
 	{
 		if (const char* name = SwitchName(thread))
 			si.DeleteValue(AutoTune::kStoreSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str());
+	}
+
+	void WriteSleepProbe(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const SleepProbeState& probe)
+	{
+		AutoTune::WriteStoreVersion(si);
+		si.SetStringValue(AutoTune::kStoreSection, (std::string(kSleepProbePrefix) + signature).c_str(),
+			fmt::format("{}/{}/{}/{} {} {}", probe.spin.late, probe.spin.windows, probe.sleep_late, probe.sleep_windows,
+				probe.kept ? "kept" : "trial", EncodePlan(probe.plan, classes))
+				.c_str());
+	}
+
+	void RemoveSleepProbe(SettingsInterface& si, const std::string& signature)
+	{
+		si.DeleteValue(AutoTune::kStoreSection, (std::string(kSleepProbePrefix) + signature).c_str());
 	}
 
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows)
