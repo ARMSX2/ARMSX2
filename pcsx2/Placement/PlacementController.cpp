@@ -217,6 +217,9 @@ namespace Placement
 		m_current = in_effect;
 		m_rejected = std::move(rejected);
 		m_session_rejected.clear();
+		m_cancels.clear();
+		m_cancel_count = 0;
+		m_backoff_until = 0;
 		m_sleep.clear();
 		m_spin_windows = m_spin_late = m_sleep_windows = m_sleep_late = 0;
 		m_trial.reset();
@@ -299,7 +302,7 @@ namespace Placement
 	{
 		std::optional<ControllerAction> out;
 		if (m_trial)
-			out = UndoTrial(Forget::Nothing, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
+			out = UndoTrial(Forget::Cancelled, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
 		m_second_look.reset(); // what it measured was another scene
 		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 			m_opportunity = true;
@@ -349,6 +352,24 @@ namespace Placement
 			m_rejected.push_back(m_trial->plan);
 		else if (forget == Forget::Session)
 			m_session_rejected.push_back(m_trial->plan);
+		else if (forget == Forget::Cancelled)
+		{
+			// A cancelled trial measured nothing and may be tried again, but not at once: what cancelled it may well
+			// cancel it again, and each try of a switch costs two hitches. The same plan cancelled max_cancels times is
+			// not tried again this session.
+			const auto same = [&](const std::pair<Plan, uint32_t>& c) { return SamePlan(c.first, m_trial->plan); };
+			auto it = std::find_if(m_cancels.begin(), m_cancels.end(), same);
+			if (it == m_cancels.end())
+				it = m_cancels.insert(m_cancels.end(), {m_trial->plan, 0});
+			const bool last = ++it->second >= m_policy.max_cancels;
+			if (last)
+				m_session_rejected.push_back(m_trial->plan);
+			const double wait = m_policy.cancel_backoff_seconds * std::pow(2.0, static_cast<double>(std::min<uint32_t>(m_cancel_count, 8)));
+			m_cancel_count++;
+			m_backoff_until = m_clock + wait;
+			reason += last ? fmt::format("; cancelled {} times, not tried again this session", it->second) :
+			                 fmt::format("; no trial for {:.0f} s", wait);
+		}
 		a.reason = fmt::format("{}; tried: {}", reason, ChangeText(m_trial->before, m_trial->plan));
 		m_last_reason = a.reason;
 
@@ -443,18 +464,23 @@ namespace Placement
 		if (ctx.held)
 		{
 			if (m_trial)
-				return UndoTrial(Forget::Nothing, "trial cancelled: another tuner is measuring");
+				return UndoTrial(Forget::Cancelled, "trial cancelled: another tuner is measuring");
 			if (m_state != State::Held)
 			{
+				// A settle in progress runs on while held: the hitch it waits out is passing all the same.
+				if (m_state != State::Settling)
+					m_settle_left = 0;
 				m_state = State::Held;
 				ClearHistory();
 			}
+			m_settle_left = std::max(0.0, m_settle_left - w.seconds);
 			return {};
 		}
 		if (m_state == State::Held)
 		{
-			// What the other tuner did is a settings change of its own and arrives as one; the windows are fresh.
-			m_state = State::Watching;
+			// What the other tuner did is a settings change of its own and arrives as one; the windows are fresh. What is
+			// left of a settle that began before the hold is waited out first.
+			m_state = (m_settle_left > 1e-9) ? State::Settling : State::Watching;
 			ClearHistory();
 		}
 
@@ -463,7 +489,7 @@ namespace Placement
 			// Frame rate and processor time per frame mean other things on either side of the change.
 			m_second_look.reset();
 			if (m_trial)
-				return UndoTrial(Forget::Nothing, "trial cancelled: the frame limiter's target changed");
+				return UndoTrial(Forget::Cancelled, "trial cancelled: the frame limiter's target changed");
 			if (m_state == State::Settling)
 				m_settle_left = std::max(m_settle_left, m_policy.settle_seconds);
 			else
@@ -540,6 +566,8 @@ namespace Placement
 
 		if (m_hist_fps.size() < n)
 			return {};
+		if (m_clock < m_backoff_until)
+			return {}; // a trial was cancelled lately
 		if (m_second_look)
 		{
 			SecondLook look = *m_second_look;
@@ -770,7 +798,7 @@ namespace Placement
 		if (hitch)
 		{
 			if (++t.stalled >= t.measure)
-				return UndoTrial(Forget::Nothing, "trial cancelled: the renderer kept stalling on pipeline compiles");
+				return UndoTrial(Forget::Cancelled, "trial cancelled: the renderer kept stalling on pipeline compiles");
 			return {};
 		}
 		t.fps.push_back(w.fps);

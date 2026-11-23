@@ -12,7 +12,11 @@
 //   watching   the last baseline_windows usable windows are the baseline any trial is judged against.
 //   trial      a plan is applied; after its settle, measure_windows windows are measured and it is kept or undone.
 //   held       an AutoTune trial, the EE rate governor or the debug socket owns the measurements: no trial starts,
-//              and one in flight is undone without being remembered.
+//              and one in flight is cancelled. A settle in progress runs on through a hold.
+//
+// A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls) is
+// not remembered as a loss; no trial starts for a backoff that doubles with each cancel, and a plan cancelled
+// max_cancels times is not tried again that session.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -132,6 +136,13 @@ namespace Placement
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3).
 		double prime_margin = 0.10;
 		uint32_t prime_windows = 3;
+
+		/// A trial cut short (another tuner, a scene break, a settings change, the limiter's target, renderer stalls)
+		/// measured nothing. No trial starts for cancel_backoff_seconds after the first cancel of a session, doubled
+		/// after each further one, and a plan cancelled max_cancels times is not tried again that session. A structural
+		/// trial costs two hitches, so cancelled switches cost a session at most 2 x max_cancels x 3 of them.
+		double cancel_backoff_seconds = 30.0;
+		uint32_t max_cancels = 2;
 	};
 
 	enum class TrialKind : u8
@@ -375,7 +386,8 @@ namespace Placement
 		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);
 		enum class Forget : u8
 		{
-			Nothing, // cancelled: may be tried again
+			Nothing, // undone before a second look: tried again after a new baseline
+			Cancelled, // cut short before its verdict: tried again after a backoff, at most max_cancels times a session
 			Session, // not tried again this session (it did not take effect)
 			Loss, // remembered for good
 		};
@@ -406,6 +418,11 @@ namespace Placement
 		/// Structural losses and session-only refusals (a trial that did not take effect).
 		std::vector<Plan> m_session_rejected;
 		std::vector<SleepRecord> m_sleep;
+		/// Trials cancelled this session, by plan; how many trials were cancelled in all; no trial starts before
+		/// m_backoff_until (m_clock seconds).
+		std::vector<std::pair<Plan, uint32_t>> m_cancels;
+		uint32_t m_cancel_count = 0;
+		double m_backoff_until = 0;
 		/// Paced, settled windows this session and how many of them had a late frame, with every wait spinning and with
 		/// a sleeping wait.
 		uint32_t m_spin_windows = 0;

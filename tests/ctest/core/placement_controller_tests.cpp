@@ -1420,6 +1420,68 @@ TEST(PlacementController, AnAutoTuneTrialHoldsTheController)
 	EXPECT_TRUE(rig.ctl.Rejected().empty());
 }
 
+TEST(PlacementController, ATrialCancelledAtOnceBacksOffAndIsNotTriedAThirdTime)
+{
+	// God of War II on the RG 476H: every trial was cancelled half a second after it started, and the same switch was
+	// tried again 3.5 s later, fifteen times in two minutes, each a renderer reopen and back. Here something holds the
+	// controller on the window after each trial starts, for ten minutes.
+	Rig rig;
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerPolicy& policy = rig.ctl.GetPolicy();
+	std::vector<double> starts;
+	double t = 0;
+	for (; t < 600.0; t += 0.5)
+	{
+		rig.held = rig.ctl.GetState() == PlacementController::State::Trial;
+		const ControllerAction a = rig.Feed();
+		if (a.kind == Kind::StartTrial)
+			starts.push_back(t);
+		if (a.kind == Kind::Undo)
+			EXPECT_FALSE(a.remembered) << a.reason;
+	}
+	rig.held = false;
+	// Each plan is cancelled at most twice, and there are at most three switches.
+	EXPECT_LE(starts.size(), 2u * 3u);
+	EXPECT_GE(starts.size(), 2u);
+	for (size_t i = 1; i < starts.size(); i++)
+		EXPECT_GE(starts[i] - starts[i - 1], policy.cancel_backoff_seconds) << "trial " << i;
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind != Kind::StartTrial)
+			continue;
+		const size_t same = std::count_if(rig.log.begin(), rig.log.end(), [&](const ControllerAction& b) {
+			return b.kind == Kind::StartTrial && PlacementController::SamePlan(a.plan, b.plan);
+		});
+		EXPECT_LE(same, policy.max_cancels) << a.reason;
+	}
+	EXPECT_TRUE(rig.ctl.Rejected().empty()) << "a cancelled trial is not a loss";
+}
+
+TEST(PlacementController, ASettleRunsOnThroughAHold)
+{
+	// A trial undone by a hold settles for the switch back; a hold of one window does not cut that short.
+	Rig rig;
+	rig.limits = {};
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerPolicy& policy = rig.ctl.GetPolicy();
+	rig.FeedFor(policy.settle_heavy_seconds - 0.5);
+	rig.held = true;
+	rig.Feed();
+	rig.held = false;
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Held);
+	rig.Feed();
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Watching) << "the boot's settle was over";
+
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	rig.held = true;
+	ASSERT_EQ(rig.Feed().kind, Kind::Undo);
+	rig.Feed();
+	rig.held = false;
+	rig.Feed();
+	EXPECT_EQ(rig.ctl.GetState(), PlacementController::State::Settling) << "the switch back is still settling";
+}
+
 TEST(PlacementController, SomeoneElsesSettingsChangeCancelsATrial)
 {
 	Rig rig;
