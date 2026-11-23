@@ -200,6 +200,8 @@ namespace PerformanceMetrics
 		float gs_ms = 0.0f;
 		float gs_back_ms = 0.0f;
 		float gpu_ms = 0.0f;
+		// Times the GS thread blocked on the GPU out of turn (GSPerfMon::GpuBlockingWaits), per frame of the window.
+		float gpu_waits_per_frame = 0.0f;
 	};
 
 	/// False when no window has been closed yet or the GS thread is in the middle of closing one (try again

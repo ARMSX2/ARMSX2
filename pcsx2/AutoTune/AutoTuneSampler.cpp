@@ -84,6 +84,7 @@ bool AutoTuneSampler::Poll(const PerformanceMetrics::WindowSnapshot& snap, const
 	w.mtgs_ms = snap.gs_ms;
 	w.gs_back_ms = snap.has_gs_back_thread ? snap.gs_back_ms : 0.0;
 	w.gpu_ms = snap.has_gpu_timer ? snap.gpu_ms : 0.0;
+	w.gpu_waits_per_frame = snap.gpu_waits_per_frame;
 
 	if (have_before && now.frames >= before.frames && now.overran_frames >= before.overran_frames)
 	{

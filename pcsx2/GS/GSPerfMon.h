@@ -95,6 +95,8 @@ protected:
 	/// Every primitive since the start, never reset: what the thread placement sampler reads as the game's GS load.
 	/// Written by the one thread that draws, read with a relaxed load from another.
 	u64 m_prims_total = 0;
+	/// Every GpuBlockingWaits since the start, never reset: what auto-tune reads per window. Same threads as above.
+	u64 m_gpu_waits_total = 0;
 
 public:
 	GSPerfMon();
@@ -110,8 +112,11 @@ public:
 		m_counters[c] += val;
 		if (c == Prim)
 			__atomic_store_n(&m_prims_total, m_prims_total + static_cast<u64>(val), __ATOMIC_RELAXED);
+		else if (c == GpuBlockingWaits)
+			__atomic_store_n(&m_gpu_waits_total, m_gpu_waits_total + static_cast<u64>(val), __ATOMIC_RELAXED);
 	}
 	u64 PrimsTotal() const { return __atomic_load_n(&m_prims_total, __ATOMIC_RELAXED); }
+	u64 GpuWaitsTotal() const { return __atomic_load_n(&m_gpu_waits_total, __ATOMIC_RELAXED); }
 	double GetCounter(counter_t c) { return m_counters[c]; }
 	double Get(counter_t c) { return m_stats[c]; }
 	void Update();

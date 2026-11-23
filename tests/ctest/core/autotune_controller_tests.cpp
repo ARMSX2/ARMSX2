@@ -1028,6 +1028,63 @@ TEST(AutoTuneController, APlacementSwitchSettlesAsLongAsPlacementSettlesIt)
 	EXPECT_EQ(rig.Trigger(GpuBound(70.0)).kind, Kind::StartTrial);
 }
 
+namespace
+{
+	// NFS Hot Pursuit 2 on the MQ65 with the IOP thread off, as the branch places its threads: 69% speed, the EE at 66%
+	// of a core, the GS thread at 84%, VU1 at 37%, the GPU at 37%, and the EE waiting for the GS 15% of its time, under
+	// the 25% that names a stall. The GS reads back from the GPU once a frame. Master's placement had the EE waiting 21%
+	// of its time and crossed 25% now and then; the download mode it then tried took the game from 67% to 97%.
+	AutoTuneWindow NfsShape(double gpu_waits_per_frame)
+	{
+		AutoTuneWindow w = Win(68.9);
+		w.late_frame_ratio = 0.9;
+		w.ee_pct = 66.5;
+		w.mtgs_pct = 83.7;
+		w.mtvu_pct = 37.1;
+		w.gpu_pct = 37.0;
+		w.has_gpu_timer = true;
+		w.ee_ms = 16.2;
+		w.mtgs_ms = 20.4;
+		w.gpu_ms = 18.0;
+		w.ee_wait_gs_ratio = 0.15;
+		w.ee_wait_vu1_ratio = 0.0;
+		w.ee_wait_iop_ratio = 0.0;
+		w.gpu_waits_per_frame = gpu_waits_per_frame;
+		return w;
+	}
+} // namespace
+
+TEST(AutoTuneController, ASlowGameWhoseGsThreadWaitsForTheGpuEveryFrameIsAStallOnTheGpu)
+{
+	// One wait of the GS thread on the GPU in a frame (a readback's submit-and-wait) makes the frame cost the CPU's time
+	// plus the GPU's: no thread or GPU reads busy, and the game is slow. That is the GPU's class, whose levers include the
+	// download mode.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	const AutoTuneAction a = rig.WarmAndTrigger(NfsShape(1.0));
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Gpu);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+	EXPECT_EQ(a.value, AutoTuneDownloadMode::Asynchronous);
+
+	// With no such wait it is still nothing auto-tune can name.
+	Rig none;
+	none.state.resolution = 1.0;
+	EXPECT_EQ(none.WarmAndTrigger(NfsShape(0.0)).kind, Kind::Unclassified);
+}
+
+TEST(AutoTuneController, AfterNothingToTryTheNextStreakIsDiagnosedAgainAtOnce)
+{
+	// "Nothing to try" is said once per half minute, but the next four bad windows are diagnosed again: a game that
+	// becomes GPU-bound two seconds later gets its trial then, not 30 s later.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	ASSERT_EQ(rig.WarmAndTrigger(NfsShape(0.0)).kind, Kind::Unclassified);
+	const AutoTuneAction a = rig.Trigger(NfsShape(1.0));
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+}
+
 TEST(AutoTuneController, AGainThatClearlyIsNotThereIsRevertedAndRemembered)
 {
 	Rig rig;

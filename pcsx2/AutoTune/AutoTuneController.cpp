@@ -298,6 +298,12 @@ AutoTuneBottleneck AutoTuneController::Classify(const AutoTuneWindow& m) const
 	if (m.ee_pct >= sat)
 		return AutoTuneBottleneck::Ee;
 
+	// Nothing saturated, and the GS thread blocks on the GPU in most frames: the frame runs the CPU's work and then the
+	// GPU's, one after the other. A stall on the GPU, whatever the EE's wait for the GS shows: on NFS Hot Pursuit 2 that
+	// wait is 15% or 21% of the EE's time depending on where the threads run.
+	if (m.gpu_waits_per_frame >= m_policy.gpu_waits_per_frame_stall)
+		return AutoTuneBottleneck::Gpu;
+
 	// Slow, nothing saturated, and no way to see the GPU or the EE's waits: what is left is the GPU.
 	if (!m.has_gpu_timer && !m.ee_wait_gs_ratio.has_value())
 		return AutoTuneBottleneck::Gpu;
@@ -439,7 +445,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 {
 	AutoTuneWindow mean;
 	mean.has_gpu_timer = m_streak_windows.front().has_gpu_timer;
-	double speed = 0, late = 0, ee = 0, mtgs = 0, gsb = 0, vu = 0, iop = 0, gpu = 0, wgs = 0, wvu = 0, wiop = 0;
+	double speed = 0, late = 0, ee = 0, mtgs = 0, gsb = 0, vu = 0, iop = 0, gpu = 0, gpu_waits = 0, wgs = 0, wvu = 0, wiop = 0;
 	size_t n_wgs = 0, n_wvu = 0, n_wiop = 0;
 	for (const AutoTuneWindow& w : m_streak_windows)
 	{
@@ -451,6 +457,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 		vu += w.mtvu_pct;
 		iop += w.iop_pct;
 		gpu += w.gpu_pct;
+		gpu_waits += w.gpu_waits_per_frame;
 		if (w.ee_wait_gs_ratio)
 		{
 			wgs += *w.ee_wait_gs_ratio;
@@ -476,6 +483,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 	mean.mtvu_pct = Mean(vu, n);
 	mean.iop_pct = Mean(iop, n);
 	mean.gpu_pct = Mean(gpu, n);
+	mean.gpu_waits_per_frame = Mean(gpu_waits, n);
 	if (n_wgs)
 		mean.ee_wait_gs_ratio = Mean(wgs, n_wgs);
 	if (n_wvu)

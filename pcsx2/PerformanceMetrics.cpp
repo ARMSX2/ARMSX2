@@ -15,6 +15,7 @@
 #include "PerformanceMetrics.h"
 
 #include "GS.h"
+#include "GS/GSPerfMon.h"
 #include "MTGS.h"
 #include "MTVU.h"
 #include "VMManager.h"
@@ -226,6 +227,9 @@ static float s_vu_thread_usage = 0.0f;
 static float s_vu_thread_time = 0.0f;
 static float s_iop_thread_usage = 0.0f;
 static float s_iop_thread_time = 0.0f;
+// GSPerfMon's running count of the GS thread's waits on the GPU at the last window's close, and the window's per frame.
+static u64 s_gpu_waits_at_window = 0;
+static float s_gpu_waits_per_frame = 0.0f;
 
 // Update() closes a window by writing a dozen statics. TryGetWindowSnapshot() reads them from another
 // thread, so the writer brackets its stores with this counter (odd while writing, even otherwise) and
@@ -305,6 +309,8 @@ void PerformanceMetrics::LogSessionSummary()
 
 void PerformanceMetrics::Reset()
 {
+	s_gpu_waits_at_window = g_perfmon.GpuWaitsTotal();
+	s_gpu_waits_per_frame = 0.0f;
 	s_frames_since_last_update = 0;
 	s_unskipped_frames_since_last_update = 0;
 	s_gs_framebuffer_blits_since_last_update = 0;
@@ -367,6 +373,11 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 	s_average_frame_time = std::exchange(s_average_frame_time_accumulator, 0.0f) / static_cast<float>(shown);
 	s_maximum_frame_time = std::exchange(s_maximum_frame_time_accumulator, 0.0f);
 	s_fps = static_cast<float>(s_frames_since_last_update) / time;
+	{
+		const u64 waits = g_perfmon.GpuWaitsTotal();
+		s_gpu_waits_per_frame = static_cast<float>(waits - s_gpu_waits_at_window) / static_cast<float>(std::max<u32>(s_frames_since_last_update, 1));
+		s_gpu_waits_at_window = waits;
+	}
 	s_avg_vps.UpdateAvgFPS(s_fps);
 	s_average_gpu_time = s_accumulated_gpu_time / static_cast<float>(shown);
 	s_average_gpu_vs_invocations = static_cast<double>(s_accumulated_gpu_vs_invocations) / static_cast<double>(shown);
@@ -505,6 +516,7 @@ bool PerformanceMetrics::TryGetWindowSnapshot(WindowSnapshot* out)
 	snap.gs_ms = static_cast<float>(s_gs_thread_time);
 	snap.gs_back_ms = static_cast<float>(s_gs_back_thread_time);
 	snap.gpu_ms = s_average_gpu_time;
+	snap.gpu_waits_per_frame = s_gpu_waits_per_frame;
 
 	std::atomic_thread_fence(std::memory_order_acquire);
 	if (s_window_seq.load(std::memory_order_relaxed) != before)
