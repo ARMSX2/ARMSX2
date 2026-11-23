@@ -81,7 +81,8 @@
 //               (SpinLate) and seed the next boot, which never spins and so could not measure them itself. The sleep
 //               is to blame once the game has also spun late_rate_factor times as many windows as it slept per late
 //               frame: then it is ruled off (SleepVerdicts) for the game and layout, and no plan with those waits
-//               asleep is tried or kept again until the record is reset. A sleep dropped before the spinning count can
+//               asleep is tried or kept again until the record is reset. A late frame the count says is the game's
+//               is final the same way: no late frame drops that sleep, or a trial of it, again. A sleep dropped before the spinning count can
 //               say either is not yet judged: the windows that follow spin and are counted, and then it is judged: late
 //               as often while spinning, a kept sleep goes back (stored with the rate) and a trial's may be tried
 //               again; otherwise it is ruled off. The rate is stored either way. Until then the counts are stored as
@@ -378,6 +379,9 @@ namespace Placement
 		/// The spinning count said a late frame was the sleep's: no plan that has all of an entry's groups asleep is tried,
 		/// kept or put back.
 		std::vector<std::array<Wait, kWaitGroupCount>> off;
+		/// The spinning count said a late frame under these sleeps was the game's: a plan whose sleeping groups are all
+		/// asleep in an entry is not dropped or undone for a late frame.
+		std::vector<std::array<Wait, kWaitGroupCount>> stays;
 		bool operator==(const SleepVerdicts&) const = default;
 	};
 
@@ -684,6 +688,10 @@ namespace Placement
 		bool SleepRuledOff(const Plan& plan) const;
 		/// `plan`'s sleep is ruled off for good; `a` carries the verdicts to store.
 		void RuleSleepOff(const Plan& plan, ControllerAction& a);
+		/// `plan` has a sleep, and every group it has asleep is asleep in a sleep judged to stay.
+		bool SleepStays(const Plan& plan) const;
+		/// A late frame under `plan`'s sleep was the game's, for good; `a` carries the verdicts to store.
+		void RuleSleepStays(const Plan& plan, ControllerAction& a);
 		/// The prime arbiter, once a window outside a trial.
 		std::optional<ControllerAction> ArbitratePrime(const ControllerWindow& w, const ControllerContext& ctx);
 		void ResetPrimeArbiter();
@@ -728,9 +736,6 @@ namespace Placement
 		uint32_t m_sleep_late = 0;
 		std::optional<SecondLook> m_second_look;
 		std::optional<Bracket> m_bracket;
-		/// The late-frame line under a sleeping wait ("the game's; the sleep stays") was said since the verdict last
-		/// changed.
-		bool m_late_game_said = false;
 
 		/// The turn (HasTurn): seconds of it left since Begin, and what the last usable window said.
 		double m_turn_left = 0;

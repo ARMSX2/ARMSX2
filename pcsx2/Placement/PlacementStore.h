@@ -24,6 +24,8 @@
 // PlacementSleepOff.<layout> = ssssSs ... is the waits of each plan whose sleep a late-frame verdict ruled off, in
 // WaitGroup order: no plan with all of an entry's groups asleep is tried or kept on that layout again
 // (PlacementController::SleepVerdicts), and a kept plan that has them is read with them spinning.
+// PlacementSleepStays.<layout> is the same for sleeps whose late frames the count said were the game's: a plan with no
+// other group asleep is not dropped for a late frame again.
 //
 // PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a
 // switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its

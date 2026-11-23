@@ -442,3 +442,33 @@ TEST(PlacementStore, ASleepRuledOffIsStoredForTheLayoutAndTheKeptPlanIsReadWitho
 	EXPECT_TRUE(AutoTune::Reset(game).had_record);
 	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).sleep_verdicts.off.empty());
 }
+
+TEST(PlacementStore, ASleepJudgedToStayIsStoredForTheLayout)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	Plan limiter = StandingLayout(host, Fixed(false, false, true));
+	limiter.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	SleepVerdicts verdicts;
+	verdicts.stays.push_back(limiter.waits);
+	verdicts.off.push_back(GsSleeping(host, Fixed(false, false, true)).waits);
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
+	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_verdicts.stays.empty());
+
+	// A kept plan with a sleep judged to stay is read as written.
+	WriteKeptPlan(game, sig, classes, limiter);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).kept->WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+
+	verdicts.stays.clear();
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_FALSE(game.ContainsValue(AutoTune::kStoreSection, ("PlacementSleepStays." + sig).c_str()));
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
+
+	verdicts.stays.push_back(limiter.waits);
+	WriteSleepVerdicts(game, sig, verdicts);
+	EXPECT_TRUE(AutoTune::Reset(game).had_record);
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, SleepVerdicts{});
+}

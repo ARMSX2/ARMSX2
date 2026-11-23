@@ -2063,6 +2063,56 @@ TEST(PlacementController, AStoredSleepIsJudgedAgainstTheStoredSpinningRateFromTh
 	EXPECT_TRUE(with.said_with_rate) << "the verdict line carries the rate to store again";
 }
 
+TEST(PlacementController, ASleepJudgedToStayIsNotDroppedForALateFrameOnThisBootOrALaterOne)
+{
+	// Shadow of the Colossus on the RG 55G1: "a late frame under a sleeping wait, 1 in 137 windows asleep against 2 in 162
+	// spinning: the game's; the sleep stays". Only the spinning count was stored, so a later boot started the asleep
+	// count from nothing, and a late frame in its first seconds read as one in a handful of windows asleep: the sleep
+	// was dropped for the same kind of frame. The verdict is final for the game and layout.
+	const auto make = [](Rig& rig, std::function<bool(int)> late_at) {
+		rig.demand = LightDemand();
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+		auto k = std::make_shared<int>(0);
+		rig.late_of = [k, late_at](const Plan&) { return late_at(++*k); };
+	};
+	const auto dropped = [](const Rig& rig) {
+		return std::count_if(rig.log.begin(), rig.log.end(), [](const ControllerAction& a) {
+			return a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+		});
+	};
+
+	Rig first;
+	make(first, [](int k) { return k % 100 == 0; });
+	Plan asleep = StandingLayout(first.host, first.limits);
+	asleep.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	first.in_effect = asleep;
+	first.ctl.Begin(asleep, {}, SpinLate{2, 100});
+	std::optional<SleepVerdicts> stored;
+	for (double t = 0; t < 120.0; t += 0.5)
+	{
+		const ControllerAction a = first.Feed();
+		if (a.sleep_verdicts)
+			stored = a.sleep_verdicts;
+	}
+	EXPECT_EQ(dropped(first), 0);
+	ASSERT_TRUE(stored.has_value()) << "the verdict is handed out to store";
+	ASSERT_EQ(stored->stays.size(), 1u);
+	EXPECT_EQ(stored->stays[0], asleep.waits);
+
+	// The next boot: late in three windows close together 10 s in, and then as before.
+	Rig second;
+	make(second, [](int k) { return k == 20 || k == 24 || k == 28 || k % 100 == 0; });
+	second.in_effect = asleep;
+	second.ctl.Begin(asleep, {}, SpinLate{2, 100}, {}, std::nullopt, *stored);
+	size_t said = 0;
+	for (double t = 0; t < 120.0; t += 0.5)
+		said += second.Feed().reason.find("the sleep stays") != std::string::npos;
+	EXPECT_EQ(dropped(second), 0);
+	EXPECT_EQ(said, 0u) << "the verdict is not said again";
+	EXPECT_EQ(second.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+}
+
 TEST(PlacementController, AKeptSleepCarriesTheSpinningRateToStore)
 {
 	Rig rig;
@@ -2991,7 +3041,7 @@ TEST(PlacementController, TheOwnersFightTurnsTheIopThreadOnOnceAndAStateLoadLeav
 TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)
 {
 	// The RG 476H logged "a late frame under a sleeping wait ... the game's; the sleep stays" on every late window, 14
-	// times in 26 s. It is said when the verdict changes, not per window.
+	// times in 26 s. It is said once, with the verdict, which is final: later late frames under the sleep say nothing.
 	Rig rig;
 	rig.demand = LightDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
@@ -3001,7 +3051,7 @@ TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)
 	rig.Begin(StandingLayout(rig.host, rig.limits));
 	size_t said = 0;
 	for (double t = 0; t < 600.0; t += 0.5)
-		said += rig.Feed().reason.find("the sleep stays") != std::string::npos;
+		said += rig.Feed().reason.find("the game's") != std::string::npos;
 	EXPECT_EQ(said, 1u);
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 }

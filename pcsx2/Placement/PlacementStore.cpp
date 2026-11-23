@@ -27,6 +27,7 @@ namespace Placement
 		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
 		constexpr const char* kSleepProbePrefix = "PlacementSleepProbe.";
 		constexpr const char* kSleepOffPrefix = "PlacementSleepOff.";
+		constexpr const char* kSleepStaysPrefix = "PlacementSleepStays.";
 
 		const char* SwitchName(Thread t)
 		{
@@ -308,6 +309,7 @@ namespace Placement
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const std::string sleep_probe_key = std::string(kSleepProbePrefix) + signature;
 		const std::string sleep_off_key = std::string(kSleepOffPrefix) + signature;
+		const std::string sleep_stays_key = std::string(kSleepStaysPrefix) + signature;
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -340,6 +342,10 @@ namespace Placement
 			else if (key == sleep_off_key)
 			{
 				record.sleep_verdicts.off = DecodeWaitsList(value);
+			}
+			else if (key == sleep_stays_key)
+			{
+				record.sleep_verdicts.stays = DecodeWaitsList(value);
 			}
 			else if (StartsWith(key, undecided_prefix.c_str()))
 			{
@@ -413,14 +419,18 @@ namespace Placement
 
 	void WriteSleepVerdicts(SettingsInterface& si, const std::string& signature, const SleepVerdicts& verdicts)
 	{
-		const std::string key = std::string(kSleepOffPrefix) + signature;
-		if (verdicts.off.empty())
-		{
-			si.DeleteValue(AutoTune::kStoreSection, key.c_str());
-			return;
-		}
-		AutoTune::WriteStoreVersion(si);
-		si.SetStringValue(AutoTune::kStoreSection, key.c_str(), EncodeWaitsList(verdicts.off).c_str());
+		const auto write = [&](const char* prefix, const std::vector<std::array<Wait, kWaitGroupCount>>& list) {
+			const std::string key = std::string(prefix) + signature;
+			if (list.empty())
+			{
+				si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+				return;
+			}
+			AutoTune::WriteStoreVersion(si);
+			si.SetStringValue(AutoTune::kStoreSection, key.c_str(), EncodeWaitsList(list).c_str());
+		};
+		write(kSleepOffPrefix, verdicts.off);
+		write(kSleepStaysPrefix, verdicts.stays);
 	}
 
 	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows)
