@@ -89,12 +89,12 @@ namespace Placement
 	/// call fails.
 	std::optional<u64> ProbeBoundByAffinity();
 
-	/// The bound to plan with. The cpuset file's when it gave one. Otherwise the probe's, except that a processor the
-	/// probe left out is kept when it was in `previous` and another processor of its class (from `capacity`) is still
-	/// in the probe: core_ctl pauses single processors and lets them go again, while Android's cpuset moves take or give
-	/// whole classes. Empty when neither gave anything.
-	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe,
-		const std::optional<u64>& previous, const std::vector<u32>& capacity);
+	/// The bound to plan with, the processors the process may be given whether or not core_ctl has paused them. The
+	/// cpuset file's when it gave one. Otherwise the probe's, widened to the whole of each processor class (from
+	/// `capacity`, which names every present processor) it touches: core_ctl pauses single processors and lets them go
+	/// again, while Android's cpuset moves take or give whole classes. So a pause, at boot or later, never changes the
+	/// bound, and a cpuset move still does. Empty when neither gave anything.
+	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe, const std::vector<u32>& capacity);
 
 	/// Whether a thread's mask, read `before` and `after` as the kernel reports it, moved in a way the placement has to
 	/// answer: a whole class gained or lost (Android's moves between cpusets, and its reset of every mask to the whole

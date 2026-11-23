@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include "Placement/HostView.h"
+#include "Placement/PlacementStore.h"
 
 #include "fmt/format.h"
 
@@ -344,16 +345,45 @@ TEST(PlacementHostView, TheCpusetFileWinsAndTheProbeStandsInWithoutIt)
 	// RG 55G1: cpu0-5 at 439, cpu6-7 at 1024. RG 477V: cpu0-3 little, cpu4-6 big, cpu7 prime (one class with them).
 	const std::vector<u32> rg55g1 = {439, 439, 439, 439, 439, 439, 1024, 1024};
 	const std::vector<u32> rg477v = {280, 280, 280, 280, 855, 855, 855, 1024};
-	EXPECT_EQ(Placement::ChooseBound(u64{0xF8}, u64{0xFF}, std::nullopt, rg477v), std::optional<u64>(0xF8)) << "the file wins";
-	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, std::nullopt, rg477v), std::optional<u64>(0xFF));
-	EXPECT_FALSE(Placement::ChooseBound(std::nullopt, std::nullopt, u64{0xFF}, rg477v).has_value());
+	EXPECT_EQ(Placement::ChooseBound(u64{0xF8}, u64{0xFF}, rg477v), std::optional<u64>(0xF8)) << "the file wins";
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, rg477v), std::optional<u64>(0xFF));
+	EXPECT_FALSE(Placement::ChooseBound(std::nullopt, std::nullopt, rg477v).has_value());
 	// core_ctl paused cpu4, then cpu4 and cpu5: the little class is still there, so the bound is not narrowed.
-	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xEF}, u64{0xFF}, rg55g1), std::optional<u64>(0xFF));
-	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xCF}, u64{0xFF}, rg55g1), std::optional<u64>(0xFF));
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xEF}, rg55g1), std::optional<u64>(0xFF));
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xCF}, rg55g1), std::optional<u64>(0xFF));
 	// Android moved the app to the background cpuset: the big class is gone, so the bound is the little cores.
-	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0x0F}, u64{0xFF}, rg477v), std::optional<u64>(0x0F));
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0x0F}, rg477v), std::optional<u64>(0x0F));
 	// And back to the foreground.
-	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, u64{0x0F}, rg477v), std::optional<u64>(0xFF));
+	EXPECT_EQ(Placement::ChooseBound(std::nullopt, u64{0xFF}, rg477v), std::optional<u64>(0xFF));
+}
+
+TEST(PlacementHostView, ACorePausedAtBootDoesNotChangeTheLayoutARecordIsStoredUnder)
+{
+	// The RG 55G1 at boot, with core_ctl holding two or one A55s paused: the probe reads 0xcf or 0xdf, and nothing has
+	// been read before. The bound is still the whole A55 class, so the layout is the one the record was stored under
+	// ("1024x2_439x6"), not "1024x2_439x4" or "_439x5", where no record is found.
+	const std::vector<u32> rg55g1 = {439, 439, 439, 439, 439, 439, 1024, 1024};
+	const auto signature = [&](const std::optional<u64>& bound) {
+		return Placement::LayoutSignature(Placement::MakeHostView(bound, rg55g1, 8));
+	};
+	for (const u64 probe : {u64{0xCF}, u64{0xDF}, u64{0xEF}, u64{0x8F}, u64{0xFF}})
+	{
+		const std::optional<u64> bound = Placement::ChooseBound(std::nullopt, probe, rg55g1);
+		EXPECT_EQ(bound, std::optional<u64>(0xFF)) << fmt::format("probe {:x}", probe);
+		EXPECT_EQ(signature(bound), "1024x2_439x6") << fmt::format("probe {:x}", probe);
+	}
+	// A cpuset that takes a whole class away still changes it: the background cpuset, A55s only.
+	EXPECT_EQ(signature(Placement::ChooseBound(std::nullopt, u64{0x0F}, rg55g1)), "439x6");
+	EXPECT_EQ(signature(Placement::ChooseBound(std::nullopt, u64{0xC0}, rg55g1)), "1024x2");
+
+	// The planner plans on the same set: with two A55s paused at boot its standing layout is the one it gives with none
+	// paused, and no mask in it is narrower than a class.
+	const Placement::Limits free_limits{};
+	const Placement::Plan paused = Placement::StandingLayout(
+		Placement::MakeHostView(Placement::ChooseBound(std::nullopt, u64{0xCF}, rg55g1), rg55g1, 8), free_limits);
+	const Placement::Plan all = Placement::StandingLayout(Placement::MakeHostView(u64{0xFF}, rg55g1, 8), free_limits);
+	EXPECT_EQ(paused.masks, all.masks);
+	EXPECT_EQ(paused.helper_mask, all.helper_mask);
 }
 
 #if defined(__linux__)

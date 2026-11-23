@@ -160,7 +160,7 @@ namespace Placement
 		// probe never runs while the applier sets that thread's mask.
 		std::optional<u64> ReadBoundLocked(const std::optional<u64>& file, const std::vector<u32>& capacity)
 		{
-			return ChooseBound(file, file ? std::nullopt : ProbeBoundByAffinity(), s_planned_bound, capacity);
+			return ChooseBound(file, file ? std::nullopt : ProbeBoundByAffinity(), capacity);
 		}
 
 		HostView ReadHostViewLocked(std::optional<u64>* bound)

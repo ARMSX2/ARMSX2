@@ -260,17 +260,15 @@ namespace Placement
 		return out;
 	}
 
-	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe,
-		const std::optional<u64>& previous, const std::vector<u32>& capacity)
+	std::optional<u64> ChooseBound(const std::optional<u64>& file, const std::optional<u64>& probe, const std::vector<u32>& capacity)
 	{
 		if (file)
 			return file;
 		if (!probe || *probe == 0)
 			return std::nullopt;
-		if (!previous)
-			return probe;
+		// The classes of every processor the capacity table names, paused or not.
 		u64 bound = *probe;
-		for (const ProcessorClass& c : DeriveClasses(MakeHostView(previous, capacity, static_cast<u32>(capacity.size()))))
+		for (const ProcessorClass& c : DeriveClasses(MakeHostView(std::nullopt, capacity, static_cast<u32>(capacity.size()))))
 		{
 			if (c.mask & *probe)
 				bound |= c.mask;
