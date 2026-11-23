@@ -90,6 +90,8 @@ namespace
 		std::function<double()> stall_of = [] { return 0.0; };
 		/// The longest frame in the window, ms; empty: the mean frame.
 		std::function<double(const Plan&)> longest_of;
+		/// The game's own work per frame in the window; empty: not counted.
+		std::function<std::optional<GuestLoad>(const Plan&)> guest_of;
 		Demand demand = SlowGsDemand();
 
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
@@ -112,6 +114,8 @@ namespace
 			w.cpu_ms_per_frame = cpu_of(in_effect);
 			w.demand = demand;
 			w.ee_rate_lowered = rate_lowered();
+			if (guest_of)
+				w.guest = guest_of(in_effect);
 			return w;
 		}
 
@@ -2024,6 +2028,41 @@ TEST(PlacementController, AVoidLookOrTwoLooksThatDisagreeAreBoundedPerSession)
 		[](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.iop_thread && !a.plan.gs_split; });
 	EXPECT_EQ(iop_starts, 2u * f.rig.ctl.GetPolicy().max_cancels) << "two looks a try, max_cancels tries";
 	EXPECT_TRUE(f.rig.ctl.Rejected().empty());
+}
+
+TEST(PlacementController, ATrialWindowWhoseGameWorkMovedDoesNotCount)
+{
+	// The trial's windows draw 30% more GS primitives a frame than the baseline's: the game is doing something else, so
+	// those windows say nothing about the switch. After as many as a look measures, the trial is cancelled, not a loss.
+	Rig rig;
+	rig.limits = {};
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 38.0 : 40.0; };
+	rig.guest_of = [&](const Plan&) {
+		const bool trial = rig.ctl.GetState() == PlacementController::State::Trial;
+		return std::optional<GuestLoad>(GuestLoad{trial ? 13000.0 : 10000.0, 120.0});
+	};
+	rig.Begin(standing);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo);
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_NE(undo.reason.find("the game's own work moved (GS primitives 13000 a frame against 10000"), std::string::npos) << undo.reason;
+	EXPECT_TRUE(rig.ctl.Rejected().empty());
+
+	// The same guest load as the baseline's (within 10%), and the -5% look counts.
+	Rig calm;
+	calm.limits = {};
+	calm.fps_of = rig.fps_of;
+	calm.guest_of = [&](const Plan&) {
+		const bool trial = calm.ctl.GetState() == PlacementController::State::Trial;
+		return std::optional<GuestLoad>(GuestLoad{trial ? 10800.0 : 10000.0, 120.0});
+	};
+	calm.Begin(standing);
+	ASSERT_EQ(calm.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction look = calm.FeedUntilAction();
+	ASSERT_EQ(look.kind, Kind::Undo);
+	EXPECT_NE(look.reason.find("no gain on the first look"), std::string::npos) << look.reason;
 }
 
 namespace

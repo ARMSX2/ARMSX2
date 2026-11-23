@@ -180,6 +180,9 @@ extern void vu0Finish();
 extern void vu1Finish(bool add_cycles);
 extern void vu1ResetRegs();
 extern void vu1ExecMicro(u32 addr);
+/// VU1 microprograms started since the VM began, with the VU1 thread or without: the game's own VU1 load, which the
+/// thread placement sampler reads once a window. Written by the EE thread only.
+extern u64 g_vu1_programs;
 extern void vu1Exec(VURegs* VU);
 extern void MTVUInterrupt();
 

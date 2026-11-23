@@ -258,6 +258,7 @@ namespace Placement
 		m_hist_cpu.clear();
 		m_hist_longest.clear();
 		m_hist_lowered.clear();
+		m_hist_guest.clear();
 		m_slow_streak = 0;
 		m_shortfall_seconds = 0;
 		m_headroom_streak = 0;
@@ -335,6 +336,7 @@ namespace Placement
 		t.base_cpu = m_hist_cpu;
 		t.base_longest = m_hist_longest;
 		t.base_speed = m_hist_speed;
+		t.base_guest = m_hist_guest;
 		t.base_lowered = std::any_of(m_hist_lowered.begin(), m_hist_lowered.end(), [](double x) { return x != 0; });
 		t.to_full_speed = kind == TrialKind::Structural && Median(m_hist_speed) >= m_policy.below_speed_pct;
 		t.measure = m_policy.measure_windows * (m_long_baseline ? 2 : 1);
@@ -404,6 +406,24 @@ namespace Placement
 		const Plan plan = m_bracket->plan;
 		m_bracket.reset();
 		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(plan);
+	}
+
+	bool PlacementController::GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const
+	{
+		const auto check = [&](double now, auto field, const char* name) {
+			std::vector<double> v;
+			for (const GuestLoad& b : base)
+				v.push_back(b.*field);
+			const Summary s = Summarize(v);
+			if (s.median <= 0)
+				return false;
+			const double margin = std::max(m_policy.guest_margin, m_policy.spread_factor * s.spread);
+			if (std::fabs(now / s.median - 1.0) <= margin)
+				return false;
+			*what = fmt::format("{} {:.0f} a frame against {:.0f}, over {:.0f}%", name, now, s.median, margin * 100.0);
+			return true;
+		};
+		return check(g.gs_prims, &GuestLoad::gs_prims, "GS primitives") || check(g.vu1_programs, &GuestLoad::vu1_programs, "VU1 programs");
 	}
 
 	bool PlacementController::HasTurn() const
@@ -685,6 +705,12 @@ namespace Placement
 			PushBounded(m_hist_cpu, *w.cpu_ms_per_frame, n);
 		PushBounded(m_hist_longest, w.longest_frame_ms, n);
 		PushBounded(m_hist_lowered, w.ee_rate_lowered ? 1.0 : 0.0, n);
+		if (w.guest)
+		{
+			m_hist_guest.push_back(*w.guest);
+			if (m_hist_guest.size() > n)
+				m_hist_guest.erase(m_hist_guest.begin(), m_hist_guest.begin() + static_cast<std::ptrdiff_t>(m_hist_guest.size() - n));
+		}
 		m_slow_streak = (w.speed_pct < m_policy.below_speed_pct) ? m_slow_streak + 1 : 0;
 		if (w.demand)
 		{
@@ -956,6 +982,14 @@ namespace Placement
 				return UndoTrial(Forget::Cancelled, "trial cancelled: the renderer kept stalling on pipeline compiles");
 			return {};
 		}
+		std::string what;
+		if (w.guest && !t.base_guest.empty() && GuestMoved(*w.guest, t.base_guest, &what))
+		{
+			// The game is doing other work than in the baseline: the window says nothing about the plan.
+			if (++t.moved >= t.measure)
+				return UndoTrial(Forget::Cancelled, fmt::format("trial cancelled: the game's own work moved ({}) in {} windows", what, t.moved));
+			return {};
+		}
 		t.fps.push_back(w.fps);
 		t.speed.push_back(w.speed_pct);
 		if (w.cpu_ms_per_frame)
@@ -1053,7 +1087,7 @@ namespace Placement
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
 
-		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0)
+		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0 && t.moved == 0)
 		{
 			keep.before = b.median;
 			keep.after = m.median;

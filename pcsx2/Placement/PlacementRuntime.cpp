@@ -645,6 +645,8 @@ namespace Placement
 			dw.vu1_cycles = rec.vu1_cycles;
 			dw.iop_cycles = rec.iop_cycles;
 			w.demand = rt.model.Observe(dw, *in_effect);
+			w.guest = GuestLoad{static_cast<double>(rec.gs_prims) / static_cast<double>(rec.frames),
+				static_cast<double>(rec.vu1_programs) / static_cast<double>(rec.frames)};
 		}
 
 		ControllerContext ctx;

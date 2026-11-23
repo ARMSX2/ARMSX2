@@ -46,8 +46,11 @@ void vu1Finish(bool add_cycles) {
 	}
 }
 
+u64 g_vu1_programs = 0;
+
 void vu1ExecMicro(u32 addr)
 {
+	__atomic_store_n(&g_vu1_programs, g_vu1_programs + 1, __ATOMIC_RELAXED);
 	if (THREAD_VU1) {
 		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 		// Okay this is a little bit of a hack, but with good reason.

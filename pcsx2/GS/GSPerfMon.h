@@ -92,6 +92,9 @@ protected:
 	clock_t m_lastframe = 0;
 	int m_count = 0;
 	int m_disp_fb_sprite_blits = 0;
+	/// Every primitive since the start, never reset: what the thread placement sampler reads as the game's GS load.
+	/// Written by the one thread that draws, read with a relaxed load from another.
+	u64 m_prims_total = 0;
 
 public:
 	GSPerfMon();
@@ -102,7 +105,13 @@ public:
 	int GetFrame() { return m_frame; }
 	void EndFrame(bool frame_only);
 
-	void Put(counter_t c, double val) { m_counters[c] += val; }
+	void Put(counter_t c, double val)
+	{
+		m_counters[c] += val;
+		if (c == Prim)
+			__atomic_store_n(&m_prims_total, m_prims_total + static_cast<u64>(val), __ATOMIC_RELAXED);
+	}
+	u64 PrimsTotal() const { return __atomic_load_n(&m_prims_total, __ATOMIC_RELAXED); }
 	double GetCounter(counter_t c) { return m_counters[c]; }
 	double Get(counter_t c) { return m_stats[c]; }
 	void Update();

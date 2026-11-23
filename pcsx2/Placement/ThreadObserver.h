@@ -99,6 +99,10 @@ namespace ThreadObserver
 		u64 ee_cycles = 0;
 		u64 vu1_cycles = 0;
 		u64 iop_cycles = 0;
+		/// What the game asked for over the window, counted where the work is handed out (Placement::GuestLoad):
+		/// GS primitives and VU1 microprograms started. Read as the cycle counts are.
+		u64 gs_prims = 0;
+		u64 vu1_programs = 0;
 		/// The sampler thread's own processor time over the window, and how many times it woke in it.
 		double sampler_cpu_ms = 0;
 		u32 sampler_wakes = 0;

@@ -18,8 +18,8 @@
 // starts no lever trial, for at most TurnSeconds of play. The EE governor is the last resort: it waits until the
 // controller is done trying (DoneTrying) and auto-tune has nothing left.
 //
-// A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls), a
-// void look and two looks that disagree are not remembered as a loss; no trial starts for
+// A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls, the
+// game's own work moving), a void look and two looks that disagree are not remembered as a loss; no trial starts for
 // a backoff that doubles with each of them, and a plan that reaches max_cancels of them is not tried again that
 // session.
 //
@@ -44,7 +44,10 @@
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
 //               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
 //               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
-//               counts as a cancel. A loss is remembered only once the baseline after the second look agrees.
+//               counts as a cancel. A loss is remembered only once the baseline after the second look agrees. A keep
+//               has no baseline after it; the game's own work per frame (GuestLoad) guards it instead: a trial window
+//               whose guest load is off its baseline's by more than guest_margin (or twice the baseline's spread of
+//               it) does not count, and a trial with measure_windows such windows is cancelled.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
 //               real time: one wait group at a time, for less processor time, when the model has preferred the same
 //               candidate for free_streak windows in a row. A candidate only where the
@@ -117,7 +120,7 @@ namespace Placement
 		double full_speed_pct = 99.0;
 		uint32_t headroom_windows = 10;
 
-		/// A first look over decisive_factor times its bar, with no window passed over for a hitch,
+		/// A first look over decisive_factor times its bar, with no window passed over for a hitch or a moved guest load,
 		/// keeps the switch at once: one switch instead of three. On the fleet's paired looks a first look that far over
 		/// the bar always had a second over the bar too (God of War II MQ65 +15 to +22% then +11 to +15%, Spider-Man 3
 		/// SD865 +14.3% then +10.9%).
@@ -164,6 +167,11 @@ namespace Placement
 		/// trial costs two hitches, so cancelled switches cost a session at most 2 x max_cancels x 3 of them.
 		double cancel_backoff_seconds = 30.0;
 		uint32_t max_cancels = 2;
+
+		/// A trial window whose game work per frame (GuestLoad) is off the baseline's median by more than this, or by
+		/// more than spread_factor times the baseline's own spread of it, is the game doing something else and does not
+		/// count. The same margin auto-tune's check that the scene held uses (AutoTunePolicy::scene_shift_fraction).
+		double guest_margin = 0.10;
 	};
 
 	/// How long the placement controller may hold auto-tune back, and keep the EE governor waiting, on one game and layout
@@ -219,6 +227,16 @@ namespace Placement
 	/// console's frame rate.
 	WindowSpeed ReadWindowSpeed(double console_speed_pct, double target_speed, double frame_rate);
 
+	/// What the game itself asked for per frame, counted where the work is handed out: the same whatever threads the
+	/// host runs it on, so a change of it is the scene and not the plan. 0 where the window had none.
+	struct GuestLoad
+	{
+		/// GS primitives drawn (GSState's count, before the renderer).
+		double gs_prims = 0;
+		/// VU1 microprograms started (each MSCAL, MSCALF or MSCNT the VIF hands VU1), with the VU1 thread or without.
+		double vu1_programs = 0;
+	};
+
 	struct ControllerWindow
 	{
 		/// False while the window cannot say anything about steady play (paused, frame advance, a dump, a limiter
@@ -248,6 +266,8 @@ namespace Placement
 		std::optional<double> cpu_ms_per_frame;
 		/// The demand measured in this window under the plan in effect; empty when it could not be built.
 		std::optional<Demand> demand;
+		/// The game's own work per frame over the window; empty when not counted.
+		std::optional<GuestLoad> guest;
 	};
 
 	/// What the controller is told each call. It keeps none of it.
@@ -411,6 +431,9 @@ namespace Placement
 			bool base_lowered = false;
 			bool lowered = false;
 			std::vector<double> speed;
+			/// The baseline's guest load, and the trial windows passed over for a guest load off it.
+			std::vector<GuestLoad> base_guest;
+			uint32_t moved = 0;
 			/// A second look: what the first measured.
 			struct Look
 			{
@@ -464,6 +487,8 @@ namespace Placement
 		/// A trial, a look or a pair of looks of `plan` came to no verdict: the backoff, and the session's count for
 		/// the plan. Returns what the log line adds.
 		std::string NoteCancel(const Plan& plan);
+		/// `g` is off the baseline `base` by more than the guest margin; `what` says which and by how much.
+		bool GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const;
 		/// A bracket due is dropped (a hold, a break): it says nothing, and counts as a cancel.
 		void DropBracket();
 		void EnterSettle(double seconds);
@@ -541,6 +566,7 @@ namespace Placement
 		std::vector<double> m_hist_cpu;
 		std::vector<double> m_hist_longest;
 		std::vector<double> m_hist_lowered; // 1 where the window ran under the player's EE cycle rate
+		std::vector<GuestLoad> m_hist_guest;
 		uint32_t m_slow_streak = 0;
 		/// Seconds of windows in a row under full_speed_pct with a saturated frame thread.
 		double m_shortfall_seconds = 0;

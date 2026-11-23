@@ -11,6 +11,8 @@
 #include "R3000A.h"
 #include "R5900.h"
 #include "VU.h"
+#include "VUmicro.h"
+#include "GS/GSPerfMon.h"
 
 #include "common/Console.h"
 #include "common/SpinTime.h"
@@ -256,12 +258,12 @@ namespace ThreadObserver
 			// The plan and the waits are the ones in effect when the record is written out.
 			return fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
-				"\"speed\":{:.1f},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
+				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
 				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
 				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
 				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
-				rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
+				rec.gs_prims, rec.vu1_programs, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
 				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
 				Placement::ActivePlanText(), WaitsJson(), by_group, class_text, threads);
 		}
@@ -320,6 +322,8 @@ namespace ThreadObserver
 			u64 ee_cycle = 0;
 			u64 vu1_cycle = 0;
 			u64 iop_cycle = 0;
+			u64 gs_prims = 0;
+			u64 vu1_programs = 0;
 			u32 wakes = 0;
 			u64 seq = 0;
 			WindowDetail detail;
@@ -444,6 +448,13 @@ namespace ThreadObserver
 				st.ee_cycle = ee;
 				st.vu1_cycle = vu1;
 				st.iop_cycle = iop;
+
+				const u64 prims = g_perfmon.PrimsTotal();
+				const u64 programs = __atomic_load_n(&g_vu1_programs, __ATOMIC_RELAXED);
+				rec.gs_prims = prims >= st.gs_prims ? prims - st.gs_prims : 0;
+				rec.vu1_programs = programs >= st.vu1_programs ? programs - st.vu1_programs : 0;
+				st.gs_prims = prims;
+				st.vu1_programs = programs;
 			}
 
 			// The full window: every mask, the bound and the helpers. Also at once when the EE's mask moved, and only then
