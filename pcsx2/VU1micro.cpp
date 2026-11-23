@@ -59,6 +59,18 @@ namespace
 	constexpr u64 kMaxProgramCycles = 1u << 24;
 } // namespace
 
+// Kept out of vu1ExecMicro and never inlined: a branch there changes that function's control flow, and with it the
+// profile-guided build's record for it.
+__noinline void vu1CountProgramStart()
+{
+	if (THREAD_VU1)
+		return;
+	if (VU1.cycle >= s_vu1_program_start && VU1.cycle - s_vu1_program_start <= kMaxProgramCycles)
+		__atomic_store_n(&g_vu1_cycles_run, g_vu1_cycles_run + (VU1.cycle - s_vu1_program_start), __ATOMIC_RELAXED);
+	// vu1ExecMicro sets VU1.cycle to this.
+	s_vu1_program_start = cpuRegs.cycle;
+}
+
 void vu1ExecMicro(u32 addr)
 {
 	__atomic_store_n(&g_vu1_programs, g_vu1_programs + 1, __ATOMIC_RELAXED);
@@ -80,10 +92,7 @@ void vu1ExecMicro(u32 addr)
 	vu1Finish(false);
 
 	VUM_LOG("vu1ExecMicro %x (count=%d)", addr, count++);
-	if (VU1.cycle >= s_vu1_program_start && VU1.cycle - s_vu1_program_start <= kMaxProgramCycles)
-		__atomic_store_n(&g_vu1_cycles_run, g_vu1_cycles_run + (VU1.cycle - s_vu1_program_start), __ATOMIC_RELAXED);
 	VU1.cycle = cpuRegs.cycle;
-	s_vu1_program_start = VU1.cycle;
 	VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 	VU0.VI[REG_VPU_STAT].UL |=  0x0100;
 	if ((s32)addr != -1) VU1.VI[REG_TPC].UL = addr & 0x7FF;
