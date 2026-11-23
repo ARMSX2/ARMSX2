@@ -409,6 +409,10 @@ public:
 	/// The settle after someone else's change (a placement switch, the player's settings) is not one: those windows are
 	/// skipped here, and the one who made the change is measuring them.
 	bool Measuring() const;
+	/// Auto-tune leaves the EE cycle rate to the governor: its last diagnosis found nothing left to try and it is not
+	/// preparing, measuring or settling a lever, or the lever in hand is the governor itself. The governor is the last
+	/// resort and acts only then (EECycleRateEligibility::others_first).
+	bool LeavesTheRateToTheGovernor() const;
 	AutoTuneBottleneck LastBottleneck() const { return m_last_bottleneck; }
 	uint32_t BadStreak() const { return m_streak; }
 
@@ -482,6 +486,9 @@ private:
 	double m_phase_seconds = 0.0; // warm-up elapsed, or settle remaining
 	/// SettlingAfter follows a change auto-tune made (a keep, a revert), not someone else's.
 	bool m_settle_own = false;
+	/// The last diagnosis found a lever (or none has been made yet this session), and the lever last tried.
+	bool m_left_to_try = true;
+	AutoTuneLever m_last_lever = AutoTuneLever::Count;
 	uint32_t m_streak = 0;
 	std::vector<AutoTuneWindow> m_streak_windows;
 	Trial m_trial;

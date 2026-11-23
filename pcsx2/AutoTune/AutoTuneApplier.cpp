@@ -834,6 +834,20 @@ bool AutoTune::IsMeasuring()
 	return rt.m_active && rt.m_controller.Measuring();
 }
 
+bool AutoTune::LeavesTheRateToTheGovernor()
+{
+	const Runtime& rt = Rt();
+	if (!EmuConfig.AutoTune)
+		return true;
+	return rt.m_active && rt.m_controller.LeavesTheRateToTheGovernor();
+}
+
+bool AutoTune::TrialInFlight()
+{
+	const Runtime& rt = Rt();
+	return rt.m_active && rt.m_controller.TrialActive();
+}
+
 bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit)
 {
 	const std::string path = RunningGameFilePath();

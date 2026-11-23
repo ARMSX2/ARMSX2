@@ -123,6 +123,10 @@ namespace Placement
 	/// starts no lever trial meanwhile. CPU thread.
 	bool HasTurn();
 
+	/// The placement controller has nothing left the EE governor must wait for (PlacementController::DoneTrying), or is
+	/// not running. CPU thread.
+	bool DoneTrying();
+
 	/// "Reset auto-tune for this game" removed the record: the stored plan and what the controller learned go.
 	void ForgetStoredRecord();
 

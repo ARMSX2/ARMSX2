@@ -161,6 +161,10 @@ namespace EECycleRateSampler
 		u64 cpu_time_delta = 0;
 		u64 cpu_time_frequency = 0;
 
+		// The wall time the window took, in the frame ticks' domain: its speed is the frames' target time over this.
+		// 0 when not known.
+		u64 wall_ticks = 0;
+
 		// A frame inside this window was not measurable - the limiter went unlimited or
 		// host-vsync paced, or execution was interrupted. The window is reported invalid
 		// rather than repaired, since a partial window is a different measurement.
@@ -284,11 +288,6 @@ namespace EECycleRateSampler
 
 	// Starts or stops counting for the tally on behalf of `client`. Idempotent per client.
 	void RequestTally(TallyClient client, bool wanted);
-
-	// The governor is live and gathering evidence for a step it can still take, or measuring one it took
-	// (EECycleRateController::Measuring). Another tuner changing what the EE runs on now would be read as the step's
-	// effect. CPU thread.
-	bool GovernorMeasuring();
 
 	// The totals so far, since the VM started or since counting began, whichever is later. False
 	// when no tally is requested: the totals are not being kept and would read as zero waits.

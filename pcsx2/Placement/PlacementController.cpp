@@ -399,6 +399,13 @@ namespace Placement
 		return m_turn_left > 0 && (m_second_look.has_value() || (m_slow_now && m_untried && m_clock >= m_backoff_until));
 	}
 
+	bool PlacementController::DoneTrying() const
+	{
+		if (m_trial || m_second_look || m_state == State::Settling)
+			return false;
+		return !m_untried || m_turn_left <= 0;
+	}
+
 	bool PlacementController::SleepRetryDue(const Plan& plan) const
 	{
 		for (const SleepRecord& r : m_sleep)
@@ -476,7 +483,7 @@ namespace Placement
 		w.late = w.late && w.paced;
 		const bool pacing_changed = m_paced.has_value() && *m_paced != w.paced;
 		m_paced = w.paced;
-		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3;
+		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3 || w.ee_rate_changed;
 		const bool hitch = stalled || m_stall_last;
 		m_stall_last = stalled;
 

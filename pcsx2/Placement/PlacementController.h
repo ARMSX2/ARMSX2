@@ -223,6 +223,9 @@ namespace Placement
 		/// measurement had such a window is a statement about another rate than the one a later boot starts at: a
 		/// loss there is not remembered past the session.
 		bool ee_rate_lowered = false;
+		/// The EE cycle rate changed during the window (the governor stepped, or gave a rate back): the window is a
+		/// hitch, as a renderer stall is, and so is the one after it.
+		bool ee_rate_changed = false;
 		/// Processor time of the whole process per frame, ms.
 		std::optional<double> cpu_ms_per_frame;
 		/// The demand measured in this window under the plan in effect; empty when it could not be built.
@@ -323,6 +326,9 @@ namespace Placement
 		/// accuracy, so meanwhile the EE governor lowers nothing (and gives a lowered rate back) and auto-tune starts no
 		/// lever trial. Bounded: outside a trial in flight, for at most TurnSeconds of play since Begin.
 		bool HasTurn() const;
+		/// Nothing left for the EE governor to wait for: no trial, no second look, no settle, and no switch it would try
+		/// now, or its turn used up. The governor is the last resort (EECycleRateEligibility::others_first).
+		bool DoneTrying() const;
 		const Plan& Current() const { return m_current; }
 		std::optional<Plan> TrialPlan() const { return m_trial ? std::optional<Plan>(m_trial->plan) : std::nullopt; }
 		const std::vector<Plan>& Rejected() const { return m_rejected; }

@@ -306,15 +306,15 @@ TEST(AutoTunePolicy, TheLightSettleIsOneAndAHalfSecondsAndTheHeavyOneIsStillSix)
 
 TEST(AutoTunePolicy, TheGovernorSettleFollowsTheGovernorsOwnPolicy)
 {
-	// 2 s warm-up + 2 steps x (2 windows of 0.5 s) + 1 cooldown of 2 s between them + 1 window of slack.
-	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(EECycleRatePolicy()), 6.5);
-	EXPECT_DOUBLE_EQ(AutoTunePolicy().governor_settle_game_seconds, 6.5);
+	// 2 s warm-up + 2 steps x (10 windows of 0.5 s) + 1 cooldown of 2 s between them + 1 window of slack.
+	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(EECycleRatePolicy()), 14.5);
+	EXPECT_DOUBLE_EQ(AutoTunePolicy().governor_settle_game_seconds, 14.5);
 
 	EECycleRatePolicy slower;
 	slower.warmup_seconds = 4.0;
 	slower.cooldown_seconds = 3.0;
 	slower.max_steps_down = 1;
-	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(slower), 4.0 + 1.0 + 0.0 + 0.5);
+	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(slower), 4.0 + 5.0 + 0.0 + 0.5);
 }
 
 TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpeed)
@@ -326,8 +326,8 @@ TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpe
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.lever, AutoTuneLever::EeGovernor);
 
-	// 6 s for the cache reset the switch causes + 6.5 s of game time at 70% (9.3 s) = 15.3 s.
-	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 15.0).kind, Kind::None);
+	// 6 s for the cache reset the switch causes + 14.5 s of game time at 70% (20.7 s) = 26.7 s.
+	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 26.5).kind, Kind::None);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	rig.FeedFor(EeBound(70.0), 1.0);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -335,20 +335,20 @@ TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpe
 
 TEST(AutoTuneController, ASlowerGameGivesTheGovernorMoreWallTimeButNeverWithoutLimit)
 {
-	// 40%: 6 + 6.5/0.4 = 22.25 s.
+	// 40%: 6 + 14.5/0.4 = 42.25 s.
 	Rig slow;
 	slow.state.ee_governor_eligible = true;
 	ASSERT_EQ(slow.WarmAndTrigger(EeBound(40.0)).lever, AutoTuneLever::EeGovernor);
-	slow.FeedFor(EeBound(40.0), 22.0);
+	slow.FeedFor(EeBound(40.0), 42.0);
 	EXPECT_EQ(slow.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	slow.FeedFor(EeBound(40.0), 1.0);
 	EXPECT_EQ(slow.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
-	// A game at 5% is assumed to run at 20%: 6 + 6.5/0.2 = 38.5 s, not 136 s.
+	// A game at 5% is assumed to run at 20%: 6 + 14.5/0.2 = 78.5 s, not 296 s.
 	Rig crawl;
 	crawl.state.ee_governor_eligible = true;
 	ASSERT_EQ(crawl.WarmAndTrigger(EeBound(5.0)).lever, AutoTuneLever::EeGovernor);
-	crawl.FeedFor(EeBound(5.0), 38.0);
+	crawl.FeedFor(EeBound(5.0), 78.0);
 	EXPECT_EQ(crawl.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	crawl.FeedFor(EeBound(5.0), 1.0);
 	EXPECT_EQ(crawl.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -360,7 +360,7 @@ TEST(AutoTuneController, AGovernorTrialMeasuresLongerThanOtherTrials)
 	Rig rig;
 	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
-	rig.FeedFor(EeBound(70.0), 15.5); // 31 windows: the 15.3 s settle, rounded up to whole windows
+	rig.FeedFor(EeBound(70.0), 27.0); // 54 windows: the 26.7 s settle, rounded up to whole windows
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
 	for (int i = 0; i < 7; i++)
@@ -1978,8 +1978,8 @@ TEST(AutoTuneScene, TheEeGovernorMayStepDownAndBackWithinATrial)
 		rig.Feed(EeBound(60.0));
 	ASSERT_EQ(rig.log.back().kind, Kind::StartTrial);
 	ASSERT_EQ(rig.log.back().lever, AutoTuneLever::EeGovernor);
-	// The settle of the governor: 6 s, and the 6.5 s of its own clocks at 60% speed, 16.8 s in all.
-	for (int i = 0; i < 34; i++)
+	// The settle of the governor: 6 s, and the 14.5 s of its own clocks at 60% speed, 30.2 s in all.
+	for (int i = 0; i < 61; i++)
 		rig.Feed(EeBound(60.0));
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
@@ -2564,4 +2564,32 @@ TEST(AutoTuneController, ATrialInFlightCarriesOnWhenPlacementTakesTheTurn)
 	rig.state.placement_first = true;
 	const AutoTuneAction end = rig.RunUntilAction(EeBound(70.0));
 	EXPECT_TRUE(end.kind == Kind::Keep || end.kind == Kind::Revert);
+}
+
+TEST(AutoTuneController, TheRateIsLeftToTheGovernorOnlyWhenNothingElseIsLeft)
+{
+	// The governor is the last resort: auto-tune holds it back until a diagnosis finds nothing left, except during
+	// auto-tune's own trial of the governor, which needs it to act.
+	Rig rig;
+	EXPECT_FALSE(rig.ctl.LeavesTheRateToTheGovernor()) << "no diagnosis yet";
+	rig.state.ee_governor_eligible = true;
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+	EXPECT_TRUE(rig.ctl.LeavesTheRateToTheGovernor()) << "its own trial of the governor";
+
+	// A GPU-bound game with a resolution step left: held back while it is tried.
+	Rig gpu;
+	gpu.state.resolution = 3.0;
+	gpu.WarmUp();
+	for (int i = 0; i < 5; i++)
+		gpu.Feed(GpuBound(70.0));
+	EXPECT_EQ(gpu.ctl.GetPhase(), AutoTuneController::Phase::Baselining);
+	EXPECT_FALSE(gpu.ctl.LeavesTheRateToTheGovernor());
+
+	// The governor already on and nothing else for the EE: after the diagnosis, left to the governor.
+	Rig ee;
+	ee.state.ee_governor_on = true;
+	ee.state.ee_governor_eligible = true;
+	ee.WarmAndTrigger(EeBound(70.0));
+	EXPECT_EQ(ee.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_TRUE(ee.ctl.LeavesTheRateToTheGovernor());
 }

@@ -85,6 +85,8 @@ namespace Placement
 			bool pending_settings = false;
 			/// The controller has had the turn since Begin (said once in the log).
 			bool had_turn = false;
+			/// EECycleRate::GetTransitionCount at the last window.
+			u32 last_rate_transitions = 0;
 			u64 last_record_seq = 0;
 			/// GSCompileStats' GS thread stall total at the last window.
 			u64 last_compile_stall_ns = 0;
@@ -178,9 +180,11 @@ namespace Placement
 			}
 			else
 			{
+				// A mask, wait or prime change leaves the EE cycle rate and the governor alone: the governor acts only
+				// once placement is done trying, and placement's settle holds it meanwhile. (A structural change goes
+				// through the settings apply above, and an IOP or VU1 switch resets the governor there with the EE's
+				// code caches.)
 				SetDesiredPlan(plan);
-				// The governor's windows straddle the change; it starts its evidence over.
-				EECycleRateSampler::OnLifecycleReset("thread placement changed");
 			}
 			AutoTune::OnPlacementChanged();
 		}
@@ -533,6 +537,12 @@ namespace Placement
 		return rt.active && rt.controller.HasTurn();
 	}
 
+	bool DoneTrying()
+	{
+		const Runtime& rt = Rt();
+		return !rt.active || rt.controller.DoneTrying();
+	}
+
 	void ForgetStoredRecord()
 	{
 		Runtime& rt = Rt();
@@ -602,6 +612,8 @@ namespace Placement
 		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
 		w.ee_rate_lowered = EECycleRate::GetEffective() < EECycleRate::GetConfigured();
+		w.ee_rate_changed = EECycleRate::GetTransitionCount() != rt.last_rate_transitions;
+		rt.last_rate_transitions = EECycleRate::GetTransitionCount();
 		const u64 stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
 		w.compile_stall_ms = static_cast<double>(stall_ns - rt.last_compile_stall_ns) * 1e-6;
 		rt.last_compile_stall_ns = stall_ns;
@@ -633,7 +645,8 @@ namespace Placement
 		ctx.limits = rt.allowed;
 		ctx.in_effect = in_effect;
 		ctx.waits_settable = true;
-		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring() || EECycleRateSampler::GovernorMeasuring();
+		// The EE governor holds nobody: it is the last resort and waits for the others (EECycleRateEligibility::others_first).
+		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring();
 
 		Execute(rt, rt.controller.OnWindow(w, ctx));
 		if (!rt.had_turn && rt.controller.HasTurn())
