@@ -11,11 +11,12 @@
 //              windows of the hitch are not measured.
 //   watching   the last baseline_windows usable windows are the baseline any trial is judged against.
 //   trial      a plan is applied; after its settle, measure_windows windows are measured and it is kept or undone.
-//   held       an AutoTune trial, the EE rate governor or the debug socket owns the measurements: no trial starts,
-//              and one in flight is cancelled. A settle in progress runs on through a hold.
+//   held       an AutoTune measurement or the debug socket owns the measurements: no trial starts, and one in flight
+//              is cancelled. A settle in progress runs on through a hold. The EE governor holds nobody.
 //
-// Who goes first below full speed (HasTurn): the switches. While one is untried for this game and layout, the EE
-// governor and auto-tune wait, for at most TurnSeconds of play; then they act as they would alone.
+// Who goes first below full speed (HasTurn): the switches. While one is untried for this game and layout, auto-tune
+// starts no lever trial, for at most TurnSeconds of play. The EE governor is the last resort: it waits until the
+// controller is done trying (DoneTrying) and auto-tune has nothing left.
 //
 // A cancelled trial (held, a scene break, someone else's settings change, the limiter's target, renderer stalls) is
 // not remembered as a loss; no trial starts for a backoff that doubles with each cancel, and a plan cancelled
@@ -148,7 +149,7 @@ namespace Placement
 		uint32_t max_cancels = 2;
 	};
 
-	/// How long the placement controller may hold the EE governor and auto-tune back on one game and layout
+	/// How long the placement controller may hold auto-tune back, and keep the EE governor waiting, on one game and layout
 	/// (PlacementController::HasTurn): each of the three switches tried on two looks, each look the slow streak that opens
 	/// the door, a doubled baseline, the heavy settle, a doubled measurement and the heavy settle after the undo, plus the
 	/// boot's settle. With the default policy, (2 + 4 + 6 + 4 + 6) x 2 x 3 + 6 = 138 s of play.
@@ -242,7 +243,7 @@ namespace Placement
 		std::optional<Plan> in_effect;
 		/// Wait policies can be set. While they cannot, no plan that changes a wait is tried.
 		bool waits_settable = false;
-		/// Someone else owns the measurements now: an AutoTune trial, the EE governor, the debug socket.
+		/// Someone else owns the measurements now: an AutoTune measurement, the debug socket.
 		bool held = false;
 	};
 
@@ -323,8 +324,8 @@ namespace Placement
 		/// The placement controller goes first: a trial is in flight, a second look is due, or the game is below full
 		/// speed (under below_speed_pct, or under full_speed_pct with a saturated frame thread) with a switch not yet tried
 		/// or remembered for this game and layout and no cancel backoff running. Adding a thread costs the game no
-		/// accuracy, so meanwhile the EE governor lowers nothing (and gives a lowered rate back) and auto-tune starts no
-		/// lever trial. Bounded: outside a trial in flight, for at most TurnSeconds of play since Begin.
+		/// accuracy, so meanwhile auto-tune starts no lever trial. Bounded: outside a trial in flight, for at most TurnSeconds
+		/// of play since Begin.
 		bool HasTurn() const;
 		/// Nothing left for the EE governor to wait for: no trial, no second look, no settle, and no switch it would try
 		/// now, or its turn used up. The governor is the last resort (EECycleRateEligibility::others_first).
