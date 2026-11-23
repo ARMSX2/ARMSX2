@@ -94,10 +94,10 @@ namespace
 		std::function<std::optional<GuestLoad>(const Plan&)> guest_of;
 		Demand demand = SlowGsDemand();
 
-		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
+		void Begin(const Plan& plan, std::vector<Plan> rejected = {}, uint32_t no_verdict = 0)
 		{
 			in_effect = plan;
-			ctl.Begin(plan, std::move(rejected));
+			ctl.Begin(plan, std::move(rejected), no_verdict);
 		}
 
 		ControllerWindow Window() const
@@ -134,7 +134,7 @@ namespace
 
 		void Carry(const ControllerAction& a)
 		{
-			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime)
+			if (a.kind == Kind::StartTrial || a.kind == Kind::Undo || a.kind == Kind::Prime || a.kind == Kind::Session)
 				in_effect = a.plan;
 			if (a.kind != Kind::None)
 				log.push_back(a);
@@ -160,7 +160,7 @@ namespace
 			for (double t = 0; t < max_seconds - 1e-9; t += 0.5)
 			{
 				const ControllerAction a = Feed();
-				if (a.kind == Kind::Keep || a.kind == Kind::Remember || (a.kind == Kind::Undo && a.remembered) ||
+				if (a.kind == Kind::Keep || a.kind == Kind::Remember || a.kind == Kind::Session || (a.kind == Kind::Undo && a.remembered) ||
 					a.reason.find("inconclusive") != std::string::npos || a.reason.find("is void") != std::string::npos)
 					return a;
 			}
@@ -1994,40 +1994,71 @@ TEST(PlacementController, ALookWhoseBaselineMovedAroundItIsVoid)
 	ASSERT_EQ(look2.kind, Kind::Undo) << look2.reason;
 	EXPECT_FALSE(look2.remembered) << look2.reason;
 
-	// 54.26 / 49.79 / 47.54: the baseline moved 12.4% around the second look, over its bar. Void: no loss, no win.
+	// 54.26 / 49.79 / 47.54: the baseline moved 12.4% around the second look, over its bar. Void: no loss, no win. The
+	// IOP thread relieves the saturated EE, so it goes back on for the session, not stored, and the record counts it.
 	const ControllerAction verdict = f.rig.FeedUntilVerdict();
-	EXPECT_EQ(verdict.kind, Kind::None);
+	ASSERT_EQ(verdict.kind, Kind::Session) << verdict.reason;
 	EXPECT_NE(verdict.reason.find("is void"), std::string::npos) << verdict.reason;
 	EXPECT_NE(verdict.reason.find("54.26 -> 47.54"), std::string::npos) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("goes back on for this session without a verdict"), std::string::npos) << verdict.reason;
+	EXPECT_TRUE(verdict.plan.iop_thread);
+	EXPECT_FALSE(verdict.plan.gs_split);
+	EXPECT_TRUE(verdict.unjudged);
 	EXPECT_TRUE(f.rig.ctl.Rejected().empty());
-
-	// The IOP thread is tried again after the backoff, before any other switch, and in the heavier scene it wins.
-	const ControllerAction again = f.rig.FeedUntilAction(60.0);
-	ASSERT_EQ(again.kind, Kind::StartTrial) << again.reason;
-	EXPECT_TRUE(again.plan.iop_thread);
-	EXPECT_FALSE(again.plan.gs_split);
-	const ControllerAction keep = f.rig.FeedUntilVerdict();
-	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
-	EXPECT_TRUE(keep.plan.iop_thread);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread);
 }
+
+namespace
+{
+	// The owner's fight with the GS saturated instead (GS 98% of the frame, EE 30%): the split relieves the GS, and its
+	// second look is void in the same way.
+	struct GsFight
+	{
+		Rig rig;
+
+		GsFight()
+		{
+			rig.host = View({336, 336, 336, 336, 869, 869, 869, 1024});
+			rig.limits = Fixed(false, false, true);
+			rig.limits.gs_split = Choice::Free;
+			rig.demand = Shape(52.7, 300, 980, 0, 650, 0);
+			rig.fps_of = [this](const Plan& p) {
+				switch (rig.Count(Kind::StartTrial))
+				{
+					case 0:
+						return 54.0;
+					case 1:
+						return p.gs_split ? 58.05 : 54.26;
+					case 2:
+						return p.gs_split ? 49.79 : 47.54;
+					default:
+						return p.gs_split ? 51.5 : 47.54;
+				}
+			};
+			rig.Begin(StandingLayout(rig.host, rig.limits));
+		}
+	};
+} // namespace
 
 TEST(PlacementController, AVoidLookOrTwoLooksThatDisagreeAreBoundedPerSession)
 {
 	// The scene gets 12% heavier during every second look: +7.5%, then -8.2%, then a baseline that moved. Each pair is
-	// void, at most max_cancels of them, then the switch is given up for the session and nothing is remembered.
-	OwnersFight f;
+	// void, at most max_cancels of them, then the switch is given up for the session and nothing is remembered. (The
+	// IOP thread for a saturated EE is left on at the first pair instead: AReliefSwitchWithoutAVerdictStaysOnForTheSession.)
+	GsFight f;
 	f.rig.fps_of = [&](const Plan& p) {
 		const size_t s = f.rig.Count(Kind::StartTrial);
 		const double base = 54.0 * std::pow(0.88, static_cast<double>(s / 2));
-		if (!p.iop_thread)
+		if (!p.gs_split)
 			return base;
 		return (s % 2) ? base * 1.075 : 54.0 * std::pow(0.88, static_cast<double>((s - 1) / 2)) * 0.918;
 	};
 	f.rig.FeedFor(600.0);
-	const size_t iop_starts = std::count_if(f.rig.log.begin(), f.rig.log.end(),
-		[](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.iop_thread && !a.plan.gs_split; });
-	EXPECT_EQ(iop_starts, 2u * f.rig.ctl.GetPolicy().max_cancels) << "two looks a try, max_cancels tries";
+	const size_t split_starts = std::count_if(f.rig.log.begin(), f.rig.log.end(),
+		[](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.gs_split; });
+	EXPECT_EQ(split_starts, 2u * f.rig.ctl.GetPolicy().max_cancels) << "two looks a try, max_cancels tries";
 	EXPECT_TRUE(f.rig.ctl.Rejected().empty());
+	EXPECT_EQ(f.rig.Count(Kind::Session), 0u);
 }
 
 TEST(PlacementController, ATrialWindowWhoseGameWorkMovedDoesNotCount)
@@ -2067,10 +2098,10 @@ TEST(PlacementController, ATrialWindowWhoseGameWorkMovedDoesNotCount)
 
 TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBackoff)
 {
-	// The owner's fight: the IOP thread's second look is void. Before, the turn ended with the backoff and auto-tune went
-	// on to resolution 1x, readbacks off and blending minimum. Now the controller keeps the turn until the IOP thread is
-	// tried again, so auto-tune waits as it does for an untried switch.
-	OwnersFight f;
+	// The owner's fight with the GS saturated: the split's second look is void. Before, the turn ended with the backoff
+	// and auto-tune went on to lower settings. The controller keeps the turn until the split is tried again, so auto-tune
+	// waits as it does for an untried switch.
+	GsFight f;
 	ASSERT_EQ(f.rig.FeedUntilVerdict().kind, Kind::None);
 	size_t windows = 0, turn = 0;
 	for (double t = 0; t < 120.0; t += 0.5)
@@ -2078,7 +2109,7 @@ TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBack
 		const ControllerAction a = f.rig.Feed();
 		if (a.kind == Kind::StartTrial)
 		{
-			EXPECT_TRUE(a.plan.iop_thread);
+			EXPECT_TRUE(a.plan.gs_split);
 			break;
 		}
 		windows++;
@@ -2087,6 +2118,66 @@ TEST(PlacementController, AReliefSwitchWithoutAVerdictKeepsTheTurnThroughItsBack
 	}
 	EXPECT_GT(windows, 50u) << "the backoff ran";
 	EXPECT_EQ(turn, windows) << "the turn held through it";
+}
+
+TEST(PlacementController, AReliefSwitchWithoutAVerdictStaysOnForTheSession)
+{
+	// The owner's fight: the IOP thread's second look is void. Below full speed with the EE saturated, the IOP thread
+	// measured 0 to +18% across the fleet and never a clean loss, so without a verdict it stays on for the session; nothing
+	// is stored, and it is not tried again.
+	OwnersFight f;
+	f.rig.FeedFor(300.0);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread) << "left on after the void look";
+	for (const Plan& r : f.rig.ctl.Rejected())
+		EXPECT_FALSE(r.iop_thread && !r.gs_split) << "the IOP thread is not stored as a loss (the split may be, tried later on top of it)";
+	for (const ControllerAction& a : f.rig.log)
+	{
+		EXPECT_NE(a.kind, Kind::Keep) << a.reason;
+		EXPECT_FALSE(a.kind == Kind::Undo && !a.plan.iop_thread && a.tried.iop_thread && a.remembered) << a.reason;
+	}
+	const size_t iop_starts = std::count_if(f.rig.log.begin(), f.rig.log.end(),
+		[](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.iop_thread && !a.plan.gs_split; });
+	EXPECT_EQ(iop_starts, 2u) << "two looks, then no retry";
+
+	// A trial cancelled in flight (a state load) leaves it on too, instead of undoing it.
+	OwnersFight g;
+	ASSERT_EQ(g.rig.FeedUntilAction().kind, Kind::StartTrial);
+	ASSERT_TRUE(g.rig.in_effect.iop_thread);
+	g.rig.FeedFor(3.0);
+	if (std::optional<ControllerAction> a = g.rig.ctl.OnDisturbance(Disturbance::SceneBreak))
+		g.rig.Carry(*a);
+	EXPECT_TRUE(g.rig.in_effect.iop_thread) << "a cancelled relief trial is not undone";
+	g.rig.FeedFor(120.0);
+	EXPECT_TRUE(g.rig.in_effect.iop_thread);
+}
+
+TEST(PlacementController, ALaterBootTurnsTheReliefOnWithoutLooksOnceASessionEndedWithoutAVerdict)
+{
+	// The record counts one session that left the IOP thread on without a verdict. The next boot starts without it (no
+	// plan is stored), and at the first slowdown with the EE saturated it goes on in one switch, with no looks.
+	OwnersFight f;
+	f.rig.Begin(f.rig.in_effect, {}, 1);
+	const ControllerAction a = f.rig.FeedUntilAction();
+	ASSERT_EQ(a.kind, Kind::Session) << a.reason;
+	EXPECT_TRUE(a.plan.iop_thread);
+	EXPECT_FALSE(a.unjudged) << "no looks, so nothing new to count";
+	EXPECT_NE(a.reason.find("turned on without looks"), std::string::npos) << a.reason;
+	f.rig.FeedFor(300.0);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(std::count_if(f.rig.log.begin(), f.rig.log.end(),
+				  [](const ControllerAction& x) { return x.kind == Kind::StartTrial && x.plan.iop_thread && !x.plan.gs_split; }),
+		0)
+		<< "no trial of the IOP thread";
+
+	// Without a count, two clean losses of the IOP thread for the saturated EE still turn it off and store it.
+	OwnersFight g;
+	g.rig.fps_of = [](const Plan& p) { return p.iop_thread ? 49.0 : 54.0; };
+	const ControllerAction verdict = g.rig.FeedUntilVerdict();
+	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+	EXPECT_TRUE(verdict.remembered);
+	EXPECT_TRUE(verdict.tried.iop_thread);
+	EXPECT_FALSE(g.rig.in_effect.iop_thread);
+	EXPECT_EQ(g.rig.Count(Kind::Session), 0u);
 }
 
 TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)

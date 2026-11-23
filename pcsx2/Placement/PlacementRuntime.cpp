@@ -237,6 +237,16 @@ namespace Placement
 						SaveToRecord(rt, [&](SettingsInterface& si) { AddRejectedPlan(si, rt.signature, rt.classes, a.tried); });
 					}
 					break;
+				case Kind::Session:
+					// On for this session only: the structure follows it through later settings loads, the record keeps
+					// no plan, and a later boot starts from the stored record again.
+					Apply(rt, a.plan);
+					if (a.unjudged)
+					{
+						record.no_verdict++;
+						SaveToRecord(rt, [&](SettingsInterface& si) { WriteNoVerdictCount(si, rt.signature, record.no_verdict); });
+					}
+					break;
 				case Kind::None:
 					break;
 			}
@@ -251,7 +261,8 @@ namespace Placement
 			rt.signature = LayoutSignature(*host);
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
-			rt.controller.Begin(*plan, RecordFor(rt, rt.signature, rt.classes).rejected);
+			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
+			rt.controller.Begin(*plan, record.rejected, record.no_verdict);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -277,7 +288,7 @@ namespace Placement
 			if (record.kept && PlacementController::StructuralDistance(*record.kept, in_effect) == 0)
 				desired = record.kept;
 			SetDesiredPlan(desired);
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected);
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.no_verdict);
 			Console.WriteLn("Placement: processors now %s; %s", rt.signature.c_str(), desired ? "its stored plan applies" : "no stored plan for them");
 		}
 	} // namespace

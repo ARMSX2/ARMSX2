@@ -21,6 +21,7 @@ namespace Placement
 	{
 		constexpr const char* kKeptPrefix = "Placement.";
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
+		constexpr const char* kNoVerdictPrefix = "PlacementNoVerdict.";
 		constexpr std::array<const char*, kThreadCount> kMaskNames = {"ee", "gs", "gsback", "vu1m", "iopm"};
 
 		u32 ClassBits(u64 mask, const std::vector<ProcessorClass>& classes)
@@ -182,6 +183,7 @@ namespace Placement
 		StoredRecord record;
 		const std::string kept_key = std::string(kKeptPrefix) + signature;
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
+		const std::string no_verdict_key = std::string(kNoVerdictPrefix) + signature;
 		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
 		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
 		{
@@ -189,6 +191,12 @@ namespace Placement
 			{
 				if (const std::optional<Plan> p = DecodePlan(value, classes))
 					record.kept = StandingMasks(*p, classes);
+			}
+			else if (key == no_verdict_key)
+			{
+				u32 n = 0;
+				if (const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), n); ec == std::errc() && ptr == value.data() + value.size())
+					record.no_verdict = n;
 			}
 			else if (losses && StartsWith(key, rejected_prefix.c_str()))
 			{
@@ -203,6 +211,12 @@ namespace Placement
 	{
 		AutoTune::WriteStoreVersion(si);
 		si.SetStringValue(AutoTune::kStoreSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
+	}
+
+	void WriteNoVerdictCount(SettingsInterface& si, const std::string& signature, u32 count)
+	{
+		AutoTune::WriteStoreVersion(si);
+		si.SetUIntValue(AutoTune::kStoreSection, (std::string(kNoVerdictPrefix) + signature).c_str(), count);
 	}
 
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
@@ -268,6 +282,13 @@ namespace Placement
 		{
 			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: {1} plan(s) tried without benefit"),
 				layout, count));
+		}
+		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		{
+			if (!StartsWith(key, kNoVerdictPrefix))
+				continue;
+			lines.push_back(fmt::format(TRANSLATE_FS("AutoTune", "Thread placement for processors {0}: IOP thread on when the EE is saturated"),
+				key.substr(std::char_traits<char>::length(kNoVerdictPrefix))));
 		}
 		return lines;
 	}

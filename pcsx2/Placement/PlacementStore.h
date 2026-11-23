@@ -10,6 +10,10 @@
 //   Version = 3
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
+//   PlacementNoVerdict.1024x4_611x4 = 1
+//
+// PlacementNoVerdict counts the sessions whose IOP thread, tried for a saturated EE below full speed, came to no
+// verdict and was left on for the session (PlacementController, Kind::Session).
 //
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
@@ -45,10 +49,13 @@ namespace Placement
 	{
 		std::optional<Plan> kept;
 		std::vector<Plan> rejected;
+		/// Sessions whose relief switch for the EE was left on without a verdict.
+		u32 no_verdict = 0;
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
+	void WriteNoVerdictCount(SettingsInterface& si, const std::string& signature, u32 count);
 	/// Idempotent.
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 

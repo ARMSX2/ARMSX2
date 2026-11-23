@@ -220,10 +220,13 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, uint32_t no_verdict)
 	{
 		m_current = in_effect;
 		m_rejected = std::move(rejected);
+		m_no_verdict = no_verdict;
+		m_relief_held = false;
+		m_hold_due.reset();
 		m_session_rejected.clear();
 		m_cancels.clear();
 		m_cancel_count = 0;
@@ -360,6 +363,8 @@ namespace Placement
 
 	ControllerAction PlacementController::UndoTrial(Forget forget, std::string reason)
 	{
+		if (forget == Forget::Cancelled && m_trial->relief_ee)
+			return HoldRelief(m_trial->plan, m_trial->before, std::move(reason), true, true);
 		ControllerAction a;
 		a.kind = ControllerAction::Kind::Undo;
 		a.trial = m_trial->kind;
@@ -405,9 +410,42 @@ namespace Placement
 	{
 		if (!m_bracket)
 			return;
-		const Plan plan = m_bracket->plan;
+		const Bracket br = *m_bracket;
 		m_bracket.reset();
-		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(plan);
+		if (br.relief_ee)
+		{
+			m_hold_due = HoldDue{br.plan, br.before_plan};
+			m_last_reason = "the baseline after a look was cut short; the look is void";
+			return;
+		}
+		m_last_reason = "the baseline after a look was cut short; the look is void" + NoteCancel(br.plan);
+	}
+
+	ControllerAction PlacementController::HoldRelief(const Plan& plan, const Plan& before, std::string why, bool applied, bool unjudged)
+	{
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Session;
+		a.trial = TrialKind::Structural;
+		a.plan = plan;
+		a.tried = plan;
+		a.unjudged = unjudged;
+		const char* how = !unjudged ? "on for this session, not stored" :
+		                  applied   ? "the IOP thread relieves the saturated EE, so it stays on for this session without a verdict, not stored" :
+		                              "the IOP thread relieves the saturated EE, so it goes back on for this session without a verdict, not stored";
+		a.reason = fmt::format("{}; {}; tried: {}", why, how, ChangeText(before, plan));
+		m_last_reason = a.reason;
+		// Its reverse is not tried this session: the structure without it is the plan it was tried against.
+		m_session_rejected.push_back(before);
+		m_relief_held = true;
+		m_trial.reset();
+		m_bracket.reset();
+		m_second_look.reset();
+		m_hold_due.reset();
+		if (StructuralDistance(plan, m_current) != 0)
+			ResetPrimeArbiter();
+		m_current = plan;
+		EnterSettle(applied ? m_policy.settle_seconds : m_policy.settle_heavy_seconds);
+		return a;
 	}
 
 	bool PlacementController::GuestMoved(const GuestLoad& g, const std::vector<GuestLoad>& base, std::string* what) const
@@ -711,6 +749,11 @@ namespace Placement
 
 	ControllerAction PlacementController::Watch(const ControllerWindow& w, const ControllerContext& ctx)
 	{
+		if (m_hold_due)
+		{
+			const HoldDue h = *m_hold_due;
+			return HoldRelief(h.plan, h.before, "the look was cut short", false, true);
+		}
 		const size_t n = BaselineLength();
 		PushBounded(m_hist_fps, w.fps, n);
 		PushBounded(m_hist_speed, w.speed_pct, n);
@@ -746,22 +789,28 @@ namespace Placement
 			const double moved = br.before > 0 ? after / br.before - 1.0 : 0.0;
 			if (std::fabs(moved) > br.bar)
 			{
+				const std::string what = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%), so the "
+													 "scene changed under the trial; neither a loss nor a win",
+					br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0);
+				if (br.relief_ee)
+					return HoldRelief(br.plan, br.before_plan, what, false, true);
 				ControllerAction a;
-				a.reason = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%), so the scene changed "
-									   "under the trial; neither a loss nor a win{}; tried: {}",
-					br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
+				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
 				return a;
 			}
 			if (br.look == 1)
-				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win};
+				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.relief_ee};
 			else if (br.win != br.first_win)
 			{
 				// One look says the switch helps and the other that it does not: the scene, not the switch, may have made
 				// the difference. Not remembered either way; tried again after the backoff.
+				const std::string what = fmt::format("inconclusive: the two looks disagree ({} the first time, {} the second), so nothing is remembered",
+					br.first_win ? "a gain" : "no gain", br.win ? "a gain" : "no gain");
+				if (br.relief_ee)
+					return HoldRelief(br.plan, br.before_plan, what, false, true);
 				ControllerAction a;
-				a.reason = fmt::format("inconclusive: the two looks disagree ({} the first time, {} the second), so nothing is remembered{}; tried: {}",
-					br.first_win ? "a gain" : "no gain", br.win ? "a gain" : "no gain", NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
+				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
 				return a;
 			}
@@ -805,6 +854,7 @@ namespace Placement
 										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
 				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win};
 				m_trial->to_full_speed = look.to_full_speed;
+				m_trial->relief_ee = look.relief_ee;
 				return a;
 			}
 		}
@@ -850,6 +900,15 @@ namespace Placement
 			{
 				for (const SwitchChoice& sc : SwitchOrder(ctx, d, share))
 				{
+					const bool relief_ee = sc.relief && sc.for_ee && ee_full;
+					if (relief_ee && m_no_verdict >= m_policy.relief_without_trial_after)
+					{
+						return HoldRelief(sc.plan, m_current,
+							fmt::format("{:.0f}% speed with the EE thread {:.0f}% of the frame, and {} earlier session(s) of this game ended with no verdict on "
+										"the IOP thread, which relieves it: turned on without looks",
+								speed, ee_share * 100.0, m_no_verdict),
+							false, false);
+					}
 					ControllerAction skip;
 					if (BaselineTooNoisy(sc.plan, &skip))
 					{
@@ -864,10 +923,12 @@ namespace Placement
 						why = gs_full ? ": the GS is saturated, the split relieves it" : ": the split, for the GS";
 					if (!sc.fuller_note.empty())
 						why += fmt::format(" ({} thread is the fuller; {})", ee_share >= gs_share ? "the EE" : "the GS", sc.fuller_note);
-					return StartTrial(TrialKind::Structural, sc.plan,
+					ControllerAction a = StartTrial(TrialKind::Structural, sc.plan,
 						fmt::format("{:.0f}% speed{}; the EE thread is {:.0f}% of the frame, the GS thread {:.0f}%, waiting for a processor {:.0f}% and {:.0f}%{}", speed,
 							opportunity ? " after a break" : (m_slow_streak >= m_policy.below_windows ? " for 2 s" : " for 10 s"), ee_share * 100.0, gs_share * 100.0,
 							share[static_cast<size_t>(Thread::EE)].waiting * 100.0, share[static_cast<size_t>(Thread::GSFront)].waiting * 100.0, why));
+					m_trial->relief_ee = relief_ee;
+					return a;
 				}
 			}
 
@@ -1106,6 +1167,7 @@ namespace Placement
 		br.gain = gain;
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
+		br.relief_ee = t.relief_ee;
 
 		if (!t.first_look && win && !t.to_full_speed && gain > m_policy.decisive_factor * bar && t.stalled == 0 && t.moved == 0)
 		{
@@ -1191,8 +1253,8 @@ namespace Placement
 				Median(m_trial->base_cpu), m_trial->fps.size(), Median(m_trial->fps), Median(m_trial->cpu));
 		}
 		return fmt::format("{{\"state\":\"{}\",\"clock_s\":{:.1f},\"plan\":\"{}\",\"trial\":{},\"baseline_fps\":{:.2f},\"baseline_cpu_ms\":{:.3f},"
-						   "\"slow_streak\":{},\"headroom_streak\":{},\"bracket\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
+						   "\"slow_streak\":{},\"headroom_streak\":{},\"bracket\":{},\"relief_held\":{},\"turn\":{},\"turn_left_s\":{:.1f},\"rejected\":[{}],\"last\":\"{}\"}}",
 			StateName(m_state), m_clock, PlanText(m_current), trial, Median(m_hist_fps), Median(m_hist_cpu), m_slow_streak,
-			m_headroom_streak, m_bracket ? "true" : "false", HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
+			m_headroom_streak, m_bracket ? "true" : "false", m_relief_held ? "true" : "false", HasTurn() ? "true" : "false", m_turn_left, rejected, m_last_reason);
 	}
 } // namespace Placement
