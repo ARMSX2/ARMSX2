@@ -1777,6 +1777,38 @@ TEST(PlacementController, AKeptSleepThatLaterBringsALateFrameGoesBackToSpinning)
 		EXPECT_EQ(w, Wait::Spin);
 }
 
+TEST(PlacementController, OnlyALateFrameAnOversleepCouldMakeCountsAgainstASleep)
+{
+	// Spider-Man 3 on the Duo draws every second vsync: its usual longest frame is 31.5 ms. A sleeping wait can stretch a
+	// frame by what it asked to sleep (at most one vsync, 16.7 ms) and the scheduler's wake-up latency, so a 46 ms frame
+	// (103 s into the scene) can be the sleep's, and a 144 ms frame (195 s) is a stall that counts for neither side.
+	Rig rig;
+	rig.demand = LightDemand();
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	double longest = 31.5;
+	rig.longest_of = [&](const Plan&) { return longest; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Keep);
+	ASSERT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	rig.FeedFor(20.0);
+
+	rig.late_of = [](const Plan&) { return true; };
+	longest = 144.0;
+	const ControllerAction stall = rig.Feed();
+	EXPECT_EQ(stall.kind, Kind::None) << stall.reason;
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+
+	rig.late_of = [](const Plan&) { return false; };
+	longest = 31.5;
+	rig.FeedFor(5.0);
+	rig.late_of = [](const Plan&) { return true; };
+	longest = 46.0;
+	const ControllerAction counted = rig.Feed();
+	EXPECT_EQ(counted.kind, Kind::Undo) << counted.reason;
+}
+
 TEST(PlacementController, ALateFrameTheGameMakesWhileSpinningTooDoesNotUndoASleep)
 {
 	// Spider-Man 3 on the Duo and Sly 3 on the RG 477V: a kept limiter sleep worth 4 to 11% CPU was undone by late frames

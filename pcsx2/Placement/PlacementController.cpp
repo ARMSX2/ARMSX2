@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Placement
 {
@@ -277,6 +278,7 @@ namespace Placement
 		m_spin_windows = spin_late.windows;
 		m_spin_late = std::min(spin_late.late, spin_late.windows);
 		m_sleep_windows = m_sleep_late = 0;
+		m_usual_longest.clear();
 		// A dropped sleep an earlier session was still counting for: go on from its counts. It does not apply to a boot
 		// that starts asleep (something kept a sleep since), and its stored counts are then removed.
 		m_sleep_probe_unsaved = 0;
@@ -712,9 +714,20 @@ namespace Placement
 		return sleeping <= m_policy.late_rate_factor * spinning;
 	}
 
-	std::optional<ControllerAction> PlacementController::GuardSleep(const ControllerWindow& w)
+	double PlacementController::OversleepBound(const ControllerWindow& w) const
 	{
-		if (!w.late || !HasSleep(m_current) || SleepStays(m_current))
+		// A sleeping wait wakes late by the scheduler's latency; at worst, for the limiter, after the whole of what it
+		// asked to sleep, which is at most one frame of its pace. So a frame it stretched is no longer than the usual one
+		// plus that frame plus the allowance. Until the usual frame is known, any frame may be the sleep's.
+		if (m_usual_longest.size() < 4 || w.fps <= 0 || w.speed_pct <= 0)
+			return std::numeric_limits<double>::infinity();
+		const double pace_ms = 10.0 * w.speed_pct / w.fps; // 1000 / (the console's frame rate x real time)
+		return Median(m_usual_longest) + pace_ms + m_policy.oversleep_allowance_ms;
+	}
+
+	std::optional<ControllerAction> PlacementController::GuardSleep(bool late)
+	{
+		if (!late || !HasSleep(m_current) || SleepStays(m_current))
 			return std::nullopt;
 		if (LateAsWhileSpinning())
 		{
@@ -918,15 +931,20 @@ namespace Placement
 				EnterSettle(m_policy.settle_seconds);
 		}
 
-		// The late-frame rates, over settled windows only: a hitch's late frames are nobody's.
+		// The late-frame rates, over settled windows only: a hitch's late frames are nobody's, and so are a stall's
+		// (OversleepBound).
 		const bool measuring = m_state == State::Watching || (m_state == State::Trial && m_trial->settle_left <= 1e-9);
-		if (w.paced && !hitch && measuring)
+		bool late = false;
+		if (w.paced && !hitch && measuring && (w.longest_frame_ms <= 0 || w.longest_frame_ms <= OversleepBound(w)))
 		{
+			late = w.late;
 			const bool sleeping = HasSleep(m_trial ? m_trial->plan : m_current);
 			(sleeping ? m_sleep_windows : m_spin_windows)++;
-			(sleeping ? m_sleep_late : m_spin_late) += w.late ? 1 : 0;
+			(sleeping ? m_sleep_late : m_spin_late) += late ? 1 : 0;
 			if (m_sleep_probe)
 				m_sleep_probe_unsaved++;
+			if (!late && w.longest_frame_ms > 0)
+				PushBounded(m_usual_longest, w.longest_frame_ms, m_policy.usual_windows);
 		}
 
 		if (!m_trial && !hitch)
@@ -938,7 +956,7 @@ namespace Placement
 				// Back as soon as the spinning count says the late frame was the game's; off once it blames the sleep.
 				if (m_sleep_probe && (LateAsWhileSpinning() || SleepToBlame()))
 					return JudgeSleepProbe();
-				if (std::optional<ControllerAction> a = GuardSleep(w))
+				if (std::optional<ControllerAction> a = GuardSleep(late))
 					return *a;
 			}
 			if (std::optional<ControllerAction> a = ArbitratePrime(w, ctx))
@@ -956,7 +974,7 @@ namespace Placement
 				}
 				return {};
 			case State::Trial:
-				return StepTrial(w, ctx, hitch);
+				return StepTrial(w, ctx, hitch, late);
 			case State::Watching:
 				return hitch ? ControllerAction{} : Watch(w, ctx);
 			case State::Held:
@@ -1407,7 +1425,7 @@ namespace Placement
 		return a;
 	}
 
-	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch)
+	ControllerAction PlacementController::StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch, bool late)
 	{
 		Trial& t = *m_trial;
 		if (t.settle_left > 1e-9)
@@ -1417,7 +1435,7 @@ namespace Placement
 		}
 
 		const bool sleeping = t.kind == TrialKind::Free && HasSleep(t.plan);
-		if (sleeping && w.late && !hitch && !LateAsWhileSpinning() && !SleepStays(t.plan))
+		if (sleeping && late && !LateAsWhileSpinning() && !SleepStays(t.plan))
 		{
 			if (SleepToBlame())
 			{
@@ -1462,7 +1480,7 @@ namespace Placement
 		}
 		t.longest.push_back(w.longest_frame_ms);
 		t.lowered |= w.ee_rate_lowered;
-		t.late |= w.late && !LateAsWhileSpinning() && !SleepStays(t.plan);
+		t.late |= (sleeping ? late : w.late) && !LateAsWhileSpinning() && !SleepStays(t.plan);
 		if (t.fps.size() < t.measure)
 			return {};
 		return Judge();

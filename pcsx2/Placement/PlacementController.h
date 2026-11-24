@@ -192,6 +192,13 @@ namespace Placement
 		double late_rate_factor = 2.0;
 		/// A dropped sleep waiting for its verdict has its counts stored every this many counted windows (10 s).
 		uint32_t sleep_probe_save_windows = 20;
+		/// A late frame counts for or against a sleeping wait only where an oversleep could have made it: its window's
+		/// longest frame no more than the usual one (the median of the last usual_windows counted windows without a late
+		/// frame), plus one frame of the limiter's pace (the most the limiter asks to sleep), plus this allowance for
+		/// the scheduler's wake-up latency: a woken thread can wait out one time slice of the thread on its processor,
+		/// 3 to 4 ms on eight processors. A longer frame is a stall, and its window counts for neither side.
+		double oversleep_allowance_ms = 4.0;
+		uint32_t usual_windows = 20;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3); in the first
@@ -654,7 +661,7 @@ namespace Placement
 		bool ShortOverTheSpan(bool saturated_now) const;
 		/// "in 80% of the last 20 s", for the trial's line.
 		std::string SpanText() const;
-		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch);
+		ControllerAction StepTrial(const ControllerWindow& w, const ControllerContext& ctx, bool hitch, bool late);
 		/// Whether the baseline in hand is too noisy to judge a structural trial of `plan` against. True with `out` empty
 		/// while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
 		bool BaselineTooNoisy(const Plan& plan, ControllerAction* out);
@@ -675,8 +682,10 @@ namespace Placement
 		bool OffBase() const;
 		Forget LossOrSession() const;
 		std::string OffBaseNote() const;
-		/// A kept plan with a sleeping wait saw a late frame: back to spinning.
-		std::optional<ControllerAction> GuardSleep(const ControllerWindow& w);
+		/// The longest frame a sleeping wait could have made in this window (oversleep_allowance_ms).
+		double OversleepBound(const ControllerWindow& w) const;
+		/// A kept plan with a sleeping wait saw a counted late frame: back to spinning.
+		std::optional<ControllerAction> GuardSleep(bool late);
 		/// A sleep dropped before there was a spinning rate, once there is one: put back, or a failure.
 		ControllerAction JudgeSleepProbe();
 		/// Late windows under sleeping waits are no more frequent than the game's own while every wait spins.
@@ -734,6 +743,8 @@ namespace Placement
 		uint32_t m_spin_late = 0;
 		uint32_t m_sleep_windows = 0;
 		uint32_t m_sleep_late = 0;
+		/// The longest frame of the last counted windows without a late frame.
+		std::vector<double> m_usual_longest;
 		std::optional<SecondLook> m_second_look;
 		std::optional<Bracket> m_bracket;
 
