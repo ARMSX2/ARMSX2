@@ -291,26 +291,6 @@ TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
 	EXPECT_NE(lines[0].find("1 plan(s) tried without benefit"), std::string::npos) << lines[0];
 }
 
-TEST(PlacementStore, TheSpinningLateFrameRateIsStoredBesideTheKeptPlan)
-{
-	const HostView host = View(kSd865);
-	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	const std::string sig = LayoutSignature(host);
-	MemorySettingsInterface game;
-	const Plan sleeping = StandingMasks(GsSleeping(host, Fixed(false, false, true)), classes);
-	WriteKeptPlan(game, sig, classes, sleeping);
-	WriteSpinLate(game, sig, 6, 63);
-	const StoredRecord r = ReadStoredRecord(game, sig, classes);
-	ASSERT_TRUE(r.kept.has_value()) << "the plan line is unchanged, so a build without the rate still reads it";
-	EXPECT_EQ(*r.kept, sleeping);
-	EXPECT_EQ(r.spin_late, 6u);
-	EXPECT_EQ(r.spin_windows, 63u);
-
-	// A malformed value is not read.
-	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSpinLate." + sig).c_str(), "7/5");
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).spin_windows, 0u);
-}
-
 TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheResetClearsIt)
 {
 	const HostView host = View(kSd865);
@@ -360,46 +340,7 @@ TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheReset
 	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).undecided.empty());
 }
 
-TEST(PlacementStore, ADroppedSleepsCountsAreStoredUntilTheVerdictAndTheResetClearsThem)
-{
-	const HostView host = View(kSd865);
-	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	const std::string sig = LayoutSignature(host);
-	MemorySettingsInterface game;
-	SleepProbeState probe;
-	probe.plan = StandingLayout(host, Fixed(false, false, true));
-	probe.plan.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	probe.kept = true;
-	probe.spin = SpinLate{0, 133};
-	probe.sleep_late = 1;
-	probe.sleep_windows = 178;
-	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
-	WriteSleepProbe(game, sig, classes, probe);
-	StoredRecord r = ReadStoredRecord(game, sig, classes);
-	ASSERT_TRUE(r.sleep_probe.has_value());
-	EXPECT_EQ(*r.sleep_probe, probe);
-	EXPECT_FALSE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_probe.has_value());
-
-	// Written again, it replaces; the verdict removes it.
-	probe.spin.windows = 153;
-	WriteSleepProbe(game, sig, classes, probe);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_probe->spin.windows, 153u);
-	RemoveSleepProbe(game, sig);
-	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value());
-
-	// A malformed line is not read.
-	for (const char* bad : {"0/133/1/178 kept", "0/133/2/1 kept iop=0", "0/133/1 kept iop=0", "x/133/1/178 trial iop=0", "0/133/1/178 maybe iop=0"})
-	{
-		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepProbe." + sig).c_str(), bad);
-		EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value()) << bad;
-	}
-
-	WriteSleepProbe(game, sig, classes, probe);
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).sleep_probe.has_value());
-}
-
-TEST(PlacementStore, ASleepRuledOffIsStoredForTheLayoutAndTheKeptPlanIsReadWithoutIt)
+TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 {
 	const HostView host = View(kSd865);
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
@@ -407,68 +348,44 @@ TEST(PlacementStore, ASleepRuledOffIsStoredForTheLayoutAndTheKeptPlanIsReadWitho
 	MemorySettingsInterface game;
 	Plan limiter = StandingLayout(host, Fixed(false, false, true));
 	limiter.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	SleepVerdicts verdicts;
-	verdicts.off.push_back(limiter.waits);
-	verdicts.off.push_back(GsSleeping(host, Fixed(false, false, true)).waits);
-	WriteSleepVerdicts(game, sig, verdicts);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
-	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_verdicts.off.empty())
-		<< "another layout's verdicts are its own";
+	const Plan gs = GsSleeping(host, Fixed(false, false, true));
 
-	// A kept plan that has a ruled-off sleep (written before the verdict) is read with that group spinning; other sleeps
-	// stay.
+	SleepCounts counts;
+	counts.spin = {2, 400};
+	counts.stretch_at = 512;
+	counts.sleeps.push_back({limiter.waits, {3, 900}, SleepVerdict::Undecided});
+	counts.sleeps.push_back({gs.waits, {0, 350}, SleepVerdict::Stays});
+	WriteSleepCounts(game, sig, counts);
+	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "2/400 512 ssssSs:3/900 sSssss:0/350:stays");
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, counts);
+	EXPECT_EQ(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleeps, SleepCounts{})
+		<< "another layout's counts are its own";
+
+	// A kept plan with a sleep ruled off (written before the verdict) is read with that group spinning; other sleeps stay.
+	counts.sleeps[0].verdict = SleepVerdict::Off;
+	WriteSleepCounts(game, sig, counts);
 	Plan kept = limiter;
 	kept.waits[static_cast<size_t>(WaitGroup::VU1ForWork)] = Wait::Sleep;
 	WriteKeptPlan(game, sig, classes, kept);
 	const StoredRecord r = ReadStoredRecord(game, sig, classes);
+	EXPECT_EQ(r.sleeps, counts);
 	ASSERT_TRUE(r.kept.has_value());
 	EXPECT_EQ(r.kept->WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 	EXPECT_EQ(r.kept->WaitOf(WaitGroup::VU1ForWork), Wait::Sleep);
 
-	// Written again, it replaces; an empty set removes the line; a malformed entry is not read.
-	verdicts.off.pop_back();
-	WriteSleepVerdicts(game, sig, verdicts);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
-	WriteSleepVerdicts(game, sig, SleepVerdicts{});
-	EXPECT_FALSE(game.ContainsValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str()));
-	for (const char* bad : {"ssssSx", "ssss", "ssssSs ssss"})
+	// A malformed line is not read at all; the lines of earlier builds are not read.
+	for (const char* bad : {"2/400", "5/4 0", "2/400 x", "2/400 0 ssssSs:3", "2/400 0 ssssSx:3/900", "2/400 0 ssssss:0/9", "2/400 0 ssssSs:3/900:maybe"})
 	{
-		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str(), bad);
-		EXPECT_TRUE(ReadStoredRecord(game, sig, classes).sleep_verdicts.off.empty()) << bad;
+		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str(), bad);
+		EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{}) << bad;
 	}
-
-	// The reset clears them.
-	WriteSleepVerdicts(game, sig, verdicts);
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).sleep_verdicts.off.empty());
-}
-
-TEST(PlacementStore, ASleepJudgedToStayIsStoredForTheLayout)
-{
-	const HostView host = View(kSd865);
-	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	const std::string sig = LayoutSignature(host);
-	MemorySettingsInterface game;
-	Plan limiter = StandingLayout(host, Fixed(false, false, true));
-	limiter.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	SleepVerdicts verdicts;
-	verdicts.stays.push_back(limiter.waits);
-	verdicts.off.push_back(GsSleeping(host, Fixed(false, false, true)).waits);
-	WriteSleepVerdicts(game, sig, verdicts);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
-	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleep_verdicts.stays.empty());
-
-	// A kept plan with a sleep judged to stay is read as written.
-	WriteKeptPlan(game, sig, classes, limiter);
+	game.DeleteValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str());
+	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSpinLate." + sig).c_str(), "6/63");
+	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str(), "ssssSs");
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{});
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).kept->WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 
-	verdicts.stays.clear();
-	WriteSleepVerdicts(game, sig, verdicts);
-	EXPECT_FALSE(game.ContainsValue(AutoTune::kStoreSection, ("PlacementSleepStays." + sig).c_str()));
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, verdicts);
-
-	verdicts.stays.push_back(limiter.waits);
-	WriteSleepVerdicts(game, sig, verdicts);
+	WriteSleepCounts(game, sig, counts);
 	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleep_verdicts, SleepVerdicts{});
+	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{});
 }

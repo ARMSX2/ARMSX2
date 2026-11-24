@@ -10,22 +10,14 @@
 //   Version = 3
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
-//   PlacementSpinLate.1024x4_611x4 = 6/63
+//   PlacementSleep.1024x4_611x4 = 0/400 512 ssssSs:2/900 sSssss:0/350:stays
 //
-// PlacementSpinLate is the game's own late-frame rate while every wait spun (late windows / windows), stored with a
-// kept sleeping wait: a later boot that starts asleep judges a late frame against it from its first window. It has its
-// own key because a plan line with a field it does not know is not read.
-// A PlacementNoVerdict line, which an earlier build wrote, is not read.
-//
-// PlacementSleepProbe.<layout> = <spin late>/<spin windows>/<asleep late>/<asleep windows> <kept|trial> <plan> is a sleeping
-// wait dropped for a late frame whose verdict still waits for enough windows of spinning, with the counts so far: the next
-// boot goes on counting from them (PlacementController::SleepProbeState). The verdict removes it.
-//
-// PlacementSleepOff.<layout> = ssssSs ... is the waits of each plan whose sleep a late-frame verdict ruled off, in
-// WaitGroup order: no plan with all of an entry's groups asleep is tried or kept on that layout again
-// (PlacementController::SleepVerdicts), and a kept plan that has them is read with them spinning.
-// PlacementSleepStays.<layout> is the same for sleeps whose late frames the count said were the game's: a plan with no
-// other group asleep is not dropped for a late frame again.
+// PlacementSleep.<layout> is the game's late frames on that layout, carried across boots (PlacementController::SleepCounts):
+// late windows / windows with every wait spinning, the counted windows when the last spinning stretch began, then for each
+// set of sleeping waits tried, its waits in WaitGroup order, its late windows / windows, and its verdict where it has one
+// (off: no plan with all of those groups asleep is tried or kept, and a kept plan that has them is read with them
+// spinning; stays: its late frames do not drop it). The PlacementSpinLate, PlacementSleepProbe, PlacementSleepOff and
+// PlacementSleepStays lines of earlier test builds are not read, nor is a PlacementNoVerdict line.
 //
 // PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a
 // switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its
@@ -66,23 +58,15 @@ namespace Placement
 	{
 		std::optional<Plan> kept;
 		std::vector<Plan> rejected;
-		/// Late windows and windows while every wait spun.
-		u32 spin_late = 0;
-		u32 spin_windows = 0;
+		SleepCounts sleeps;
 		/// Switches that came to no verdict in earlier sessions.
 		std::vector<UndecidedSwitch> undecided;
-		/// A dropped sleep still waiting for its verdict.
-		std::optional<SleepProbeState> sleep_probe;
-		SleepVerdicts sleep_verdicts;
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
-	void WriteSpinLate(SettingsInterface& si, const std::string& signature, u32 late, u32 windows);
-	void WriteSleepProbe(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const SleepProbeState& probe);
-	void RemoveSleepProbe(SettingsInterface& si, const std::string& signature);
-	/// Writes the layout's sleep verdicts, replacing what it held.
-	void WriteSleepVerdicts(SettingsInterface& si, const std::string& signature, const SleepVerdicts& verdicts);
+	/// Writes the layout's sleep counts, replacing what it held.
+	void WriteSleepCounts(SettingsInterface& si, const std::string& signature, const SleepCounts& counts);
 	/// Writes the switch's line, replacing the one for the same thread.
 	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry);
 	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread);

@@ -195,28 +195,10 @@ namespace Placement
 			using Kind = ControllerAction::Kind;
 			if (!a.reason.empty())
 				Console.WriteLn("Placement: %s", a.reason.c_str());
-			if (a.spin_late && a.spin_late->windows > 0)
+			if (a.sleep_counts)
 			{
-				StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-				record.spin_late = a.spin_late->late;
-				record.spin_windows = a.spin_late->windows;
-				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSpinLate(si, rt.signature, a.spin_late->late, a.spin_late->windows); });
-			}
-			if (a.sleep_probe || a.sleep_probe_done)
-			{
-				StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-				record.sleep_probe = a.sleep_probe;
-				SaveToRecord(rt, [&](SettingsInterface& si) {
-					if (a.sleep_probe)
-						WriteSleepProbe(si, rt.signature, rt.classes, *a.sleep_probe);
-					else
-						RemoveSleepProbe(si, rt.signature);
-				});
-			}
-			if (a.sleep_verdicts)
-			{
-				RecordFor(rt, rt.signature, rt.classes).sleep_verdicts = *a.sleep_verdicts;
-				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSleepVerdicts(si, rt.signature, *a.sleep_verdicts); });
+				RecordFor(rt, rt.signature, rt.classes).sleeps = *a.sleep_counts;
+				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSleepCounts(si, rt.signature, *a.sleep_counts); });
 			}
 			if (!a.undecided.empty())
 			{
@@ -299,8 +281,7 @@ namespace Placement
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided,
-				record.sleep_probe, record.sleep_verdicts);
+			rt.controller.Begin(*plan, record.rejected, record.sleeps, record.undecided);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
@@ -335,8 +316,7 @@ namespace Placement
 				Apply(rt, *before_trial);
 			if (!kept)
 				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, SpinLate{record.spin_late, record.spin_windows}, record.undecided,
-				record.sleep_probe, record.sleep_verdicts);
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.sleeps, record.undecided);
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
 				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));

@@ -1705,78 +1705,6 @@ TEST(PlacementController, AStructuralUndoNamesTheSwitch)
 	EXPECT_NE(undo.reason.find(name), std::string::npos) << undo.reason;
 }
 
-TEST(PlacementController, ALateFrameUndoesASleepingWaitAtOnceAndItIsNotTriedAgainOnceSpinningIsNotLate)
-{
-	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	const auto sleeps = [](const Plan& p) {
-		for (Wait w : p.waits)
-		{
-			if (w == Wait::Sleep)
-				return true;
-		}
-		return false;
-	};
-	rig.late_of = [&](const Plan& p) { return sleeps(p); };
-	rig.Begin(StandingLayout(rig.host, rig.limits));
-
-	ControllerAction start;
-	for (int i = 0; i < 200 && !(start.kind == Kind::StartTrial && sleeps(start.plan)); i++)
-		start = rig.Feed();
-	ASSERT_TRUE(sleeps(start.plan)) << "the trial is a sleeping wait";
-
-	// Every window under it is late: undone in the first window after the change's own settle, not remembered yet.
-	EXPECT_EQ(rig.FeedFor(rig.ctl.GetPolicy().settle_seconds).kind, Kind::None) << "the change's own settle";
-	const ControllerAction undo = rig.Feed();
-	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_FALSE(undo.remembered);
-	EXPECT_FALSE(sleeps(undo.plan));
-
-	// Spinning is never late: once the count says so the sleep stays off for good, with no retry. The other groups' sleeps
-	// are tried and ruled off the same way, each once.
-	std::optional<SleepVerdicts> verdicts;
-	std::vector<Plan> tried = {start.plan};
-	for (int i = 0; i < 600; i++)
-	{
-		const ControllerAction a = rig.Feed();
-		if (a.kind == Kind::StartTrial && sleeps(a.plan))
-		{
-			EXPECT_EQ(std::count(tried.begin(), tried.end(), a.plan), 0) << "tried again: " << a.reason;
-			tried.push_back(a.plan);
-		}
-		EXPECT_EQ(a.reason.find("retried"), std::string::npos) << a.reason;
-		if (a.sleep_verdicts)
-			verdicts = a.sleep_verdicts;
-	}
-	ASSERT_TRUE(verdicts.has_value());
-	ASSERT_GE(verdicts->off.size(), 1u);
-	EXPECT_EQ(verdicts->off[0], start.plan.waits);
-	EXPECT_EQ(verdicts->off.size(), tried.size());
-}
-
-TEST(PlacementController, AKeptSleepThatLaterBringsALateFrameGoesBackToSpinning)
-{
-	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan& p) { return p.waits[0] == Wait::Sleep || p.waits[1] == Wait::Sleep || p.waits[2] == Wait::Sleep ||
-	                                                p.waits[3] == Wait::Sleep || p.waits[4] == Wait::Sleep ?
-	                                            30.0 :
-	                                            40.0; };
-	rig.Begin(StandingLayout(rig.host, rig.limits));
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Keep);
-
-	// The scene gets heavier and a frame is late.
-	rig.late_of = [](const Plan&) { return true; };
-	const ControllerAction undo = rig.Feed();
-	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.store) << "the spinning plan is the one stored now";
-	for (Wait w : undo.plan.waits)
-		EXPECT_EQ(w, Wait::Spin);
-}
-
 TEST(PlacementController, OnlyALateFrameAnOversleepCouldMakeCountsAgainstASleep)
 {
 	// Spider-Man 3 on the Duo draws every second vsync: its usual longest frame is 31.5 ms. A sleeping wait can stretch a
@@ -1809,343 +1737,207 @@ TEST(PlacementController, OnlyALateFrameAnOversleepCouldMakeCountsAgainstASleep)
 	EXPECT_EQ(counted.kind, Kind::Undo) << counted.reason;
 }
 
-TEST(PlacementController, ALateFrameTheGameMakesWhileSpinningTooDoesNotUndoASleep)
+namespace
 {
-	// Spider-Man 3 on the Duo and Sly 3 on the RG 477V: a kept limiter sleep worth 4 to 11% CPU was undone by late frames
-	// at fixed moments of the scene (103 and 195 s; 30 and 114 s), stored as spinning after the second. The spinning runs
-	// have frames as late at the same moments. Here a frame is late once every 50 s whatever the waits: once the
-	// controller has seen the game spin for 30 s, a late frame at the rate it has while spinning is the game's.
-	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-	int k = 0;
-	rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
-	rig.Begin(StandingLayout(rig.host, rig.limits));
-	rig.FeedFor(600.0);
+	// A kept limiter sleep that saves 10% of the process's CPU, on a game at full speed.
+	Plan LimiterAsleep(Rig& rig)
+	{
+		rig.demand = LightDemand();
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+		Plan p = StandingLayout(rig.host, rig.limits);
+		p.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+		return p;
+	}
 
-	size_t for_good = 0;
-	for (const ControllerAction& a : rig.log)
-		for_good += a.kind == Kind::Undo && a.remembered && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
-	std::string all;
-	for (const ControllerAction& a : rig.log)
-		all += a.reason + "\n";
-	EXPECT_EQ(for_good, 0u) << all;
-	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the sleep is in effect at the end";
-}
+	void BeginOn(Rig& rig, const Plan& plan, const SleepCounts& counts)
+	{
+		rig.in_effect = plan;
+		rig.ctl.Begin(plan, {}, counts, rig.pool);
+	}
 
-TEST(PlacementController, ASleepDroppedBeforeThereIsASpinningRateIsPutBackOnceTheRateSaysTheLateFrameIsTheGames)
+	const SleepEntry* EntryOf(const SleepCounts& c, const Plan& plan)
+	{
+		for (const SleepEntry& e : c.sleeps)
+		{
+			if (e.waits == plan.waits)
+				return &e;
+		}
+		return nullptr;
+	}
+} // namespace
+
+TEST(PlacementController, AnUndecidedSleepsLateFrameBringsAStretchOfSpinningAndTheSleepGoesBack)
 {
-	// Spider-Man 3 on the SD865 and the Duo, first boots: the limiter's sleep is kept early, and the night scene's own
-	// late frames, 104 s in, dropped it before the controller had 30 s of spinning to compare with; the boot stored all
-	// spinning. Here the game is late in one window in 17 from 100 s on, whatever the waits. The sleep is dropped at the
-	// first of them, the spinning rate is counted over the windows that follow, and the sleep goes back and is stored with
-	// that rate as soon as there is one.
+	// Burnout 3 on the RG 55G1 lost a sleep it had kept for two boots to one late frame 12 s into the third, made by a
+	// screenshot. An undecided sleep is the default: a late frame drops it for 60 s of spinning to count the game's own
+	// late frames, and then it goes back. Not more than once in 5 min of play.
 	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-	int k = 0;
-	rig.late_of = [&](const Plan&) { return ++k >= 200 && k % 17 == 0; };
-	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const Plan asleep = LimiterAsleep(rig);
+	BeginOn(rig, asleep, {});
+	rig.FeedFor(30.0);
+	bool late_now = true;
+	rig.late_of = [&](const Plan&) { return std::exchange(late_now, false); };
+	const ControllerAction drop = rig.Feed();
+	ASSERT_EQ(drop.kind, Kind::Undo) << drop.reason;
+	EXPECT_FALSE(drop.store) << "the stored plan keeps the sleep, so a boot that ends now starts with it";
+	EXPECT_EQ(drop.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	EXPECT_NE(drop.reason.find("undecided"), std::string::npos) << drop.reason;
+	ASSERT_TRUE(drop.sleep_counts.has_value());
+	ASSERT_NE(EntryOf(*drop.sleep_counts, asleep), nullptr);
+	EXPECT_EQ(EntryOf(*drop.sleep_counts, asleep)->asleep.late, 1u);
 
-	double kept = -1, dropped = -1, back = -1;
-	std::optional<SpinLate> stored_rate;
-	size_t losses = 0;
-	for (double t = 0; t < 300.0; t += 0.5)
+	ControllerAction back;
+	double t = 0;
+	for (; t < 90.0 && back.kind == Kind::None; t += 0.5)
 	{
 		const ControllerAction a = rig.Feed();
-		const bool sleep = a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
-		if (a.kind == Kind::Keep && sleep && kept < 0)
-			kept = t;
-		else if (a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && dropped < 0)
-			dropped = t;
-		else if (a.kind == Kind::Keep && sleep && dropped >= 0 && back < 0)
-		{
-			back = t;
-			EXPECT_TRUE(a.store);
-			stored_rate = a.spin_late;
-		}
-		losses += a.remembered;
+		EXPECT_NE(a.kind, Kind::StartTrial) << "no trial during the stretch: " << a.reason;
+		if (a.kind != Kind::None)
+			back = a;
 	}
-	ASSERT_GE(kept, 0.0);
-	ASSERT_LT(kept, 30.0) << "kept early, before there is a spinning rate";
-	ASSERT_GE(dropped, 99.0);
-	ASSERT_GE(back, 0.0) << "the sleep goes back";
-	EXPECT_LT(back - dropped, 45.0) << "once the spinning count is in, not after a retry's wait";
-	ASSERT_TRUE(stored_rate.has_value());
-	EXPECT_GE(stored_rate->windows, rig.ctl.GetPolicy().late_rate_windows);
-	EXPECT_GT(stored_rate->late, 0u);
-	EXPECT_EQ(losses, 0u);
+	ASSERT_EQ(back.kind, Kind::Keep) << back.reason;
+	EXPECT_EQ(back.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	EXPECT_GE(t, 60.0);
+	EXPECT_LT(t, 65.0);
+	ASSERT_TRUE(back.sleep_counts.has_value());
+	EXPECT_GE(back.sleep_counts->spin.windows, rig.ctl.GetPolicy().stretch_windows);
+
+	// Another late frame within 5 min of play is counted and the sleep stays on.
+	late_now = true;
+	rig.FeedFor(60.0);
+	EXPECT_EQ(rig.Count(Kind::Undo), 1u);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	// After 5 min, one drops it again.
+	rig.FeedFor(240.0);
+	late_now = true;
+	EXPECT_EQ(rig.Feed().kind, Kind::Undo);
+}
+
+TEST(PlacementController, ASleepIsRuledOffOnlyOnThreeLateFramesAndThreeHundredWindowsEachSide)
+{
+	// Late in one window in 40 under the sleep, never while spinning: the stretches gather the spinning side, and the
+	// sleep is ruled off once both sides have 300 windows, with three late frames or more asleep. Never sooner.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	int k = 0;
+	rig.late_of = [&](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && ++k % 40 == 0; };
+	BeginOn(rig, asleep, {});
+	std::optional<ControllerAction> off;
+	size_t back = 0;
+	for (double t = 0; t < 1500.0 && !off; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		back += a.kind == Kind::Keep && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+		const SleepEntry* e = a.sleep_counts ? EntryOf(*a.sleep_counts, asleep) : nullptr;
+		if (e && e->verdict == SleepVerdict::Off)
+			off = a;
+		else if (e)
+			EXPECT_EQ(e->verdict, SleepVerdict::Undecided) << a.reason;
+	}
+	ASSERT_TRUE(off.has_value());
+	const SleepEntry& e = *EntryOf(*off->sleep_counts, asleep);
+	EXPECT_GE(e.asleep.late, 3u);
+	EXPECT_GE(e.asleep.windows, 300u);
+	EXPECT_GE(off->sleep_counts->spin.windows, 300u);
+	EXPECT_TRUE(off->store);
+	EXPECT_EQ(off->plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	EXPECT_GE(back, 2u) << "the sleep went back after each stretch until the verdict";
+
+	// Off for good: not tried again, on this boot or the next.
+	const size_t before = rig.log.size();
+	rig.FeedFor(300.0);
+	for (size_t i = before; i < rig.log.size(); i++)
+		EXPECT_FALSE(rig.log[i].kind == Kind::StartTrial && rig.log[i].plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep) << rig.log[i].reason;
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	Rig next;
+	LimiterAsleep(next);
+	BeginOn(next, StandingLayout(next.host, next.limits), *off->sleep_counts);
+	next.FeedFor(300.0);
+	for (const ControllerAction& a : next.log)
+		EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep) << a.reason;
+}
+
+TEST(PlacementController, ASleepWhoseLateFramesComeAsOftenWhileSpinningStaysForGood)
+{
+	// Spider-Man 3 on the Duo is late at the same moment of the scene spinning or asleep (master too). Here the game is
+	// late once in 60 windows whatever the waits: once both sides have 300 windows the sleep stays for good, and later
+	// late frames do not drop it.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	int k = 0;
+	rig.late_of = [&](const Plan&) { return ++k % 60 == 0; };
+	BeginOn(rig, asleep, {});
+	std::optional<ControllerAction> stays;
+	for (double t = 0; t < 1500.0 && !stays; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		const SleepEntry* e = a.sleep_counts ? EntryOf(*a.sleep_counts, asleep) : nullptr;
+		ASSERT_FALSE(e && e->verdict == SleepVerdict::Off) << a.reason;
+		if (e && e->verdict == SleepVerdict::Stays)
+			stays = a;
+	}
+	ASSERT_TRUE(stays.has_value());
+	EXPECT_GE(stays->sleep_counts->spin.windows, 300u);
+	EXPECT_GE(EntryOf(*stays->sleep_counts, asleep)->asleep.windows, 300u);
+	rig.FeedFor(60.0);
+	const size_t undos = rig.Count(Kind::Undo);
+	rig.FeedFor(600.0);
+	EXPECT_EQ(rig.Count(Kind::Undo), undos) << "no late frame drops it now";
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 }
 
-TEST(PlacementController, ASleepDroppedBeforeThereIsASpinningRateStaysOffWhenSpinningIsNotLate)
+TEST(PlacementController, BothCountsAreTheGamesAndABootStartsWithItsUndecidedSleepOn)
 {
-	// The same first boot, but the late frames come only under the sleep: once the game has spun twice as long as it slept
-	// per late frame with none, the sleep stays off for good and the rate is stored.
-	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-	int k = 0;
-	rig.late_of = [&](const Plan& p) { return ++k >= 200 && p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
-	rig.Begin(StandingLayout(rig.host, rig.limits));
-
-	double dropped = -1;
-	std::optional<ControllerAction> verdict;
-	for (double t = 0; t < 400.0 && !verdict; t += 0.5)
-	{
-		const ControllerAction a = rig.Feed();
-		if (a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && dropped < 0)
-			dropped = t;
-		else if (dropped >= 0 && a.spin_late)
-			verdict = a;
-	}
-	ASSERT_GE(dropped, 0.0);
-	ASSERT_TRUE(verdict.has_value());
-	EXPECT_EQ(verdict->kind, Kind::None) << verdict->reason;
-	EXPECT_GE(verdict->spin_late->windows, rig.ctl.GetPolicy().late_rate_windows);
-	EXPECT_EQ(verdict->spin_late->late, 0u);
-	ASSERT_TRUE(verdict->sleep_verdicts.has_value());
-	ASSERT_EQ(verdict->sleep_verdicts->off.size(), 1u);
-	EXPECT_EQ(verdict->sleep_verdicts->off[0][static_cast<size_t>(WaitGroup::FrameLimiter)], Wait::Sleep);
-	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
-}
-
-TEST(PlacementController, ADroppedSleepsCountsCarryOverToTheNextBootUntilTheVerdict)
-{
-	// Spider-Man 3 on the Duo: a boot on the stored limiter sleep is late once, 100 s in, with only a few windows of
-	// spinning stored. The sleep is dropped and the boot spins to count, but "kept off" needs twice as many spinning
-	// windows as it slept per late frame (about 380 here), and the boot ends 60 s later. The record then held the spinning
-	// plan and none of the counts, so the next boot tried the sleep again and repeated the drop. The counts are stored
-	// while the verdict waits, and the next boot goes on from them: it spins, tries no sleep, and reaches the verdict.
-	const auto make = [](Rig& rig) {
-		rig.demand = LightDemand();
-		rig.fps_of = [](const Plan&) { return 59.94; };
-		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-	};
-
+	// Burnout 3 on the RG 55G1, chain c2: the sleep kept in the first boot, nothing late in the second, one late frame 12 s
+	// into the third. The asleep count goes on from the earlier boots, so that frame is one in hundreds of windows, not
+	// one in 13: the sleep spins for a stretch and goes back.
 	Rig first;
-	make(first);
-	int k = 0;
-	first.late_of = [&](const Plan& p) { return ++k == 200 && p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
-	Plan asleep = StandingLayout(first.host, first.limits);
-	asleep.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	first.in_effect = asleep;
-	first.ctl.Begin(asleep, {}, SpinLate{0, 13});
-
-	std::optional<SleepProbeState> stored;
-	bool dropped = false;
-	for (double t = 0; t < 160.0; t += 0.5)
+	const Plan asleep = LimiterAsleep(first);
+	first.Begin(StandingLayout(first.host, first.limits));
+	std::optional<SleepCounts> counts;
+	std::optional<Plan> kept;
+	for (double t = 0; t < 120.0; t += 0.5)
 	{
 		const ControllerAction a = first.Feed();
-		dropped |= a.kind == Kind::Undo && a.tried == asleep;
-		EXPECT_FALSE(a.sleep_probe_done) << "no verdict in the first boot";
-		if (a.sleep_probe)
-			stored = a.sleep_probe;
+		if (a.sleep_counts)
+			counts = a.sleep_counts;
+		if (a.kind == Kind::Keep)
+			kept = a.plan;
 	}
-	ASSERT_TRUE(dropped);
-	ASSERT_EQ(first.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
-	ASSERT_TRUE(stored.has_value()) << "the counts are stored while the verdict waits";
-	EXPECT_EQ(stored->plan, asleep);
-	EXPECT_TRUE(stored->kept);
-	EXPECT_EQ(stored->sleep_late, 1u);
-	EXPECT_GE(stored->sleep_windows, 150u);
-	EXPECT_GE(stored->spin.windows, 13u + 100u) << "the windows spun since the drop, saved at most 10 s ago";
-	EXPECT_EQ(stored->spin.late, 0u);
+	ASSERT_TRUE(kept.has_value());
+	ASSERT_EQ(kept->waits, asleep.waits);
+	ASSERT_TRUE(counts.has_value());
 
-	// The next boot: the spinning plan the first one stored, and the counts. Never late.
 	Rig second;
-	make(second);
-	second.late_of = [](const Plan&) { return false; };
-	const Plan spinning = first.in_effect;
-	second.in_effect = spinning;
-	second.ctl.Begin(spinning, {}, SpinLate{0, 13}, {}, stored);
-
-	std::optional<ControllerAction> verdict;
-	double at = -1;
-	for (double t = 0; t < 300.0 && !verdict; t += 0.5)
+	LimiterAsleep(second);
+	BeginOn(second, *kept, *counts);
+	const uint32_t before = EntryOf(*counts, asleep)->asleep.windows;
+	for (double t = 0; t < 90.0; t += 0.5)
 	{
 		const ControllerAction a = second.Feed();
-		EXPECT_FALSE(a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep) << "no sleep tried before the verdict, at " << t;
-		if (a.sleep_probe_done)
-		{
-			verdict = a;
-			at = t;
-		}
+		if (a.sleep_counts)
+			counts = a.sleep_counts;
 	}
-	ASSERT_TRUE(verdict.has_value()) << "the verdict is reached in the second boot";
-	EXPECT_NE(verdict->reason.find("spinning is late less often"), std::string::npos) << verdict->reason;
-	ASSERT_TRUE(verdict->spin_late.has_value()) << "the rate is stored with the verdict";
-	EXPECT_GE(verdict->spin_late->windows, 2u * stored->sleep_windows);
-	EXPECT_LT(at, 2.0 * stored->sleep_windows * 0.5 - (stored->spin.windows - 13) * 0.5 + 15.0) << "it went on from the stored count";
-	EXPECT_FALSE(verdict->sleep_probe.has_value());
+	EXPECT_EQ(second.Count(Kind::Undo), 0u);
+	EXPECT_GE(EntryOf(*counts, asleep)->asleep.windows, before + 120u) << "the asleep count goes on from the record";
 
-	// A boot that starts asleep (a sleep was kept since) does not go on with the stored counts: they are removed.
 	Rig third;
-	make(third);
-	third.in_effect = asleep;
-	third.ctl.Begin(asleep, {}, SpinLate{0, 13}, {}, stored);
-	EXPECT_TRUE(third.Feed().sleep_probe_done);
+	LimiterAsleep(third);
+	BeginOn(third, *kept, *counts);
+	int k = 0;
+	third.late_of = [&](const Plan&) { return ++k == 25; };
+	const ControllerAction a = third.FeedUntilAction(20.0);
+	ASSERT_EQ(a.kind, Kind::Undo) << a.reason;
+	ASSERT_TRUE(a.sleep_counts.has_value());
+	EXPECT_EQ(EntryOf(*a.sleep_counts, asleep)->verdict, SleepVerdict::Undecided);
+	EXPECT_GE(EntryOf(*a.sleep_counts, asleep)->asleep.windows, 200u) << "this boot has counted 13";
+	EXPECT_FALSE(a.store);
+	third.FeedFor(70.0);
+	EXPECT_EQ(third.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 }
 
-TEST(PlacementController, ASleepRuledOffIsNotPutBackOnThisBootOrALaterOne)
-{
-	// Spider-Man 3 on the Duo: the limiter's sleep makes a late frame 104 s into the scene and spinning does not. The
-	// second boot went on from the stored counts and reached "spinning is late less often, so the sleeping wait stays
-	// off" 28 to 38 s in; the 60 s retry then put the sleep back just before the same frame, it was late again and was
-	// rejected after the second failure. In a chain whose first boot reached the verdict and ended, the second boot's
-	// free trial put the sleep back at 13 s. The verdict is final for the game and layout: no retry, no free trial,
-	// on this boot or a later one.
-	const auto make = [](Rig& rig) {
-		rig.demand = LightDemand();
-		rig.fps_of = [](const Plan&) { return 59.94; };
-		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 38.0 : 40.0; };
-		auto k = std::make_shared<int>(0);
-		rig.late_of = [k](const Plan& p) { return ++*k == 207 && p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
-	};
-	const auto limiter_asleep = [](const ControllerAction& a) {
-		return (a.kind == Kind::StartTrial || a.kind == Kind::Keep) && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
-	};
-
-	Rig first;
-	make(first);
-	Plan asleep = StandingLayout(first.host, first.limits);
-	asleep.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	const Plan spinning = StandingLayout(first.host, first.limits);
-	SleepProbeState probe;
-	probe.plan = asleep;
-	probe.kept = true;
-	probe.spin = SpinLate{0, 300};
-	probe.sleep_late = 1;
-	probe.sleep_windows = 178;
-	first.in_effect = spinning;
-	first.ctl.Begin(spinning, {}, SpinLate{0, 13}, {}, probe);
-
-	std::optional<SleepVerdicts> stored;
-	double at = -1;
-	for (double t = 0; t < 300.0; t += 0.5)
-	{
-		const ControllerAction a = first.Feed();
-		EXPECT_FALSE(limiter_asleep(a)) << "the limiter's sleep put back at " << t << ": " << a.reason;
-		if (a.sleep_verdicts)
-		{
-			stored = a.sleep_verdicts;
-			at = t;
-		}
-	}
-	ASSERT_TRUE(stored.has_value()) << "the verdict is handed out to store";
-	EXPECT_LT(at, 40.0);
-	ASSERT_EQ(stored->off.size(), 1u);
-	EXPECT_EQ(stored->off[0], asleep.waits);
-	EXPECT_EQ(first.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
-
-	// A later boot on the stored spinning plan, with the verdict and nothing else: no free trial of the sleep.
-	Rig second;
-	make(second);
-	second.in_effect = spinning;
-	second.ctl.Begin(spinning, {}, SpinLate{0, 356}, {}, std::nullopt, *stored);
-	for (double t = 0; t < 300.0; t += 0.5)
-	{
-		const ControllerAction a = second.Feed();
-		EXPECT_FALSE(limiter_asleep(a)) << "the limiter's sleep put back at " << t << ": " << a.reason;
-	}
-	EXPECT_EQ(second.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
-}
-
-TEST(PlacementController, AStoredSleepIsJudgedAgainstTheStoredSpinningRateFromTheFirstWindow)
-{
-	// A second boot on a kept limiter sleep never spins, so it never had the game's own late-frame rate to compare with:
-	// the first late frame the game makes (here once every 50 s, whatever the waits) put the sleep back to spinning. The
-	// rate stored with the kept sleep (2 late windows in 100 spinning) is the reference from the first window.
-	struct Outcome
-	{
-		size_t undos = 0;
-		bool asleep = false;
-		bool said_with_rate = false;
-	};
-	const auto run = [](SpinLate stored_rate) {
-		Rig rig;
-		rig.demand = LightDemand();
-		rig.fps_of = [](const Plan&) { return 59.94; };
-		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-		int k = 0;
-		rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
-		Plan stored = StandingLayout(rig.host, rig.limits);
-		stored.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-		rig.in_effect = stored;
-		rig.ctl.Begin(stored, {}, stored_rate);
-		Outcome o;
-		for (double t = 0; t < 120.0; t += 0.5)
-		{
-			const ControllerAction a = rig.Feed();
-			o.said_with_rate |= a.reason.find("the game's; the sleep stays") != std::string::npos && a.spin_late && a.spin_late->windows == 100;
-		}
-		o.undos = rig.Count(Kind::Undo);
-		o.asleep = rig.in_effect.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
-		return o;
-	};
-	const Outcome without = run({});
-	EXPECT_GE(without.undos, 1u) << "with no stored rate the game's own late frame undoes the sleep";
-
-	const Outcome with = run({2, 100});
-	EXPECT_EQ(with.undos, 0u);
-	EXPECT_TRUE(with.asleep);
-	EXPECT_TRUE(with.said_with_rate) << "the verdict line carries the rate to store again";
-}
-
-TEST(PlacementController, ASleepJudgedToStayIsNotDroppedForALateFrameOnThisBootOrALaterOne)
-{
-	// Shadow of the Colossus on the RG 55G1: "a late frame under a sleeping wait, 1 in 137 windows asleep against 2 in 162
-	// spinning: the game's; the sleep stays". Only the spinning count was stored, so a later boot started the asleep
-	// count from nothing, and a late frame in its first seconds read as one in a handful of windows asleep: the sleep
-	// was dropped for the same kind of frame. The verdict is final for the game and layout.
-	const auto make = [](Rig& rig, std::function<bool(int)> late_at) {
-		rig.demand = LightDemand();
-		rig.fps_of = [](const Plan&) { return 59.94; };
-		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
-		auto k = std::make_shared<int>(0);
-		rig.late_of = [k, late_at](const Plan&) { return late_at(++*k); };
-	};
-	const auto dropped = [](const Rig& rig) {
-		return std::count_if(rig.log.begin(), rig.log.end(), [](const ControllerAction& a) {
-			return a.kind == Kind::Undo && a.tried.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
-		});
-	};
-
-	Rig first;
-	make(first, [](int k) { return k % 100 == 0; });
-	Plan asleep = StandingLayout(first.host, first.limits);
-	asleep.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
-	first.in_effect = asleep;
-	first.ctl.Begin(asleep, {}, SpinLate{2, 100});
-	std::optional<SleepVerdicts> stored;
-	for (double t = 0; t < 120.0; t += 0.5)
-	{
-		const ControllerAction a = first.Feed();
-		if (a.sleep_verdicts)
-			stored = a.sleep_verdicts;
-	}
-	EXPECT_EQ(dropped(first), 0);
-	ASSERT_TRUE(stored.has_value()) << "the verdict is handed out to store";
-	ASSERT_EQ(stored->stays.size(), 1u);
-	EXPECT_EQ(stored->stays[0], asleep.waits);
-
-	// The next boot: late in three windows close together 10 s in, and then as before.
-	Rig second;
-	make(second, [](int k) { return k == 20 || k == 24 || k == 28 || k % 100 == 0; });
-	second.in_effect = asleep;
-	second.ctl.Begin(asleep, {}, SpinLate{2, 100}, {}, std::nullopt, *stored);
-	size_t said = 0;
-	for (double t = 0; t < 120.0; t += 0.5)
-		said += second.Feed().reason.find("the sleep stays") != std::string::npos;
-	EXPECT_EQ(dropped(second), 0);
-	EXPECT_EQ(said, 0u) << "the verdict is not said again";
-	EXPECT_EQ(second.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
-}
-
-TEST(PlacementController, AKeptSleepCarriesTheSpinningRateToStore)
+TEST(PlacementController, AKeptSleepCarriesTheCountsToStore)
 {
 	Rig rig;
 	rig.demand = LightDemand();
@@ -2163,9 +1955,11 @@ TEST(PlacementController, AKeptSleepCarriesTheSpinningRateToStore)
 	}();
 	ASSERT_EQ(keep.kind, Kind::Keep);
 	ASSERT_EQ(keep.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
-	ASSERT_TRUE(keep.spin_late.has_value());
-	EXPECT_GT(keep.spin_late->windows, 0u);
-	EXPECT_EQ(keep.spin_late->late, 0u);
+	ASSERT_TRUE(keep.sleep_counts.has_value());
+	EXPECT_GT(keep.sleep_counts->spin.windows, 0u);
+	EXPECT_EQ(keep.sleep_counts->spin.late, 0u);
+	ASSERT_NE(EntryOf(*keep.sleep_counts, keep.plan), nullptr);
+	EXPECT_GT(EntryOf(*keep.sleep_counts, keep.plan)->asleep.windows, 0u) << "the trial's windows are the sleep's";
 }
 
 TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad)
@@ -3082,8 +2876,8 @@ TEST(PlacementController, TheLateFrameLineUnderASleepIsSaidOncePerVerdict)
 	rig.late_of = [&](const Plan&) { return ++k % 100 == 0; };
 	rig.Begin(StandingLayout(rig.host, rig.limits));
 	size_t said = 0;
-	for (double t = 0; t < 600.0; t += 0.5)
-		said += rig.Feed().reason.find("the game's") != std::string::npos;
+	for (double t = 0; t < 1500.0; t += 0.5)
+		said += rig.Feed().reason.find("stays for good") != std::string::npos;
 	EXPECT_EQ(said, 1u);
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
 }
