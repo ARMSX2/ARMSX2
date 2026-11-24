@@ -3125,3 +3125,22 @@ TEST(PlacementIopRule, WithTheGsFullerTheIopThreadIsStillATrial)
 	EXPECT_TRUE(trials[0].gs_split && !trials[0].iop_thread);
 	EXPECT_TRUE(trials[1].iop_thread && !trials[1].gs_split);
 }
+
+TEST(PlacementController, TheBootLineNamesTheSleepVerdictsTheRecordHolds)
+{
+	// verify13 could not tell from a log what a boot started from: the record cannot be read from a shell on Android.
+	Plan limiter, gs;
+	limiter.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	gs.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	Plan vu1 = gs;
+	vu1.waits[static_cast<size_t>(WaitGroup::VU1ForWork)] = Wait::Sleep;
+	SleepCounts c;
+	EXPECT_EQ(DescribeSleepCounts(c), "none judged");
+	c.spin = {0, 400};
+	c.sleeps.push_back({limiter.waits, {3, 900}, SleepVerdict::Off});
+	c.sleeps.push_back({gs.waits, {0, 350}, SleepVerdict::Stays});
+	c.sleeps.push_back({vu1.waits, {1, 20}, SleepVerdict::Undecided});
+	EXPECT_EQ(DescribeSleepCounts(c), "the frame limiter's wait asleep ruled off (3 late in 900 windows asleep, 0 in 400 spinning); "
+	                                  "the GS thread's wait for work asleep ruled to stay (0 late in 350 windows asleep, 0 in 400 spinning); "
+	                                  "1 undecided");
+}

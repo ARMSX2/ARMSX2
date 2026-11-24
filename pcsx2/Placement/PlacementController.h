@@ -395,6 +395,10 @@ namespace Placement
 	/// The verdict the counts give for `asleep` against `spin` (Undecided where they are not enough).
 	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const LateCount& spin, const LateCount& asleep);
 
+	/// "the frame limiter's wait ruled off (3 late in 900 windows asleep, 0 in 400 spinning)", one part per entry with a
+	/// verdict, and how many are undecided; "none judged" when there is nothing.
+	std::string DescribeSleepCounts(const SleepCounts& counts);
+
 	/// A structural switch that came to no verdict in an earlier session: a void or cancelled look, two looks that
 	/// disagree, or gains too small to keep on. Kept per game, layout and switch (PlacementStore), with the looks that
 	/// counted (not void, not cancelled): their number and the sum of their gains.

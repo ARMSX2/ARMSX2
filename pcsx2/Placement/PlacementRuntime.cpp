@@ -288,8 +288,8 @@ namespace Placement
 			rt.pending_scene = rt.pending_settings = false;
 			rt.had_turn = false;
 			rt.active = true;
-			Console.WriteLn("Placement: controller watching on processors %s; %zu plan(s) known not to help", rt.signature.c_str(),
-				rt.controller.Rejected().size());
+			Console.WriteLn("Placement: controller watching on processors %s; %zu plan(s) known not to help; sleeping waits: %s", rt.signature.c_str(),
+				rt.controller.Rejected().size(), DescribeSleepCounts(record.sleeps).c_str());
 		}
 
 		// The processors the process may use changed (Android moved it between cpusets): the classes are others, and the

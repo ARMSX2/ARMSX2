@@ -646,6 +646,27 @@ namespace Placement
 		return SleepVerdict::Undecided;
 	}
 
+	std::string DescribeSleepCounts(const SleepCounts& counts)
+	{
+		std::string text;
+		size_t undecided = 0;
+		for (const SleepEntry& e : counts.sleeps)
+		{
+			if (e.verdict == SleepVerdict::Undecided)
+			{
+				undecided++;
+				continue;
+			}
+			Plan spin, asleep;
+			asleep.waits = e.waits;
+			text += fmt::format("{}{} {} ({} late in {} windows asleep, {} in {} spinning)", text.empty() ? "" : "; ", ChangeText(spin, asleep),
+				e.verdict == SleepVerdict::Off ? "ruled off" : "ruled to stay", e.asleep.late, e.asleep.windows, counts.spin.late, counts.spin.windows);
+		}
+		if (undecided)
+			text += fmt::format("{}{} undecided", text.empty() ? "" : "; ", undecided);
+		return text.empty() ? std::string("none judged") : text;
+	}
+
 	SleepEntry& PlacementController::EntryFor(const std::array<Wait, kWaitGroupCount>& waits)
 	{
 		for (SleepEntry& e : m_counts.sleeps)
