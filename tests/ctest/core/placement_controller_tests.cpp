@@ -13,8 +13,11 @@
 #include "Placement/PlacementRuntime.h"
 #include "GameDatabase.h"
 
+#include "fmt/format.h"
+
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -3143,4 +3146,192 @@ TEST(PlacementController, TheBootLineNamesTheSleepVerdictsTheRecordHolds)
 	EXPECT_EQ(DescribeSleepCounts(c), "the frame limiter's wait asleep ruled off (3 late in 900 windows asleep, 0 in 400 spinning); "
 	                                  "the GS thread's wait for work asleep ruled to stay (0 late in 350 windows asleep, 0 in 400 spinning); "
 	                                  "1 undecided");
+}
+
+// ---- the sleep verdicts replayed from the Android device chains at 636ecfdfb2 ----
+
+namespace
+{
+	// One title on one device: the CPU per frame with the limiter spinning and asleep, the usual longest frame, the
+	// boots of a chain (seconds each), and the longest frame of a window the limiter saw late at second `t` of boot `b`
+	// (0: not late), spinning or asleep.
+	struct DeviceChain
+	{
+		double cpu_spin = 0, cpu_sleep = 0;
+		double usual_ms = 0;
+		std::vector<double> boots;
+		std::function<double(size_t b, double t, bool asleep)> late_ms;
+	};
+
+	struct BootOutcome
+	{
+		bool start_asleep = false;
+		double asleep_s = 0;
+		std::string events;
+		SleepCounts counts;
+	};
+
+	bool LimiterSleeps(const Plan& p)
+	{
+		return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+	}
+
+	std::vector<BootOutcome> ReplayChain(const DeviceChain& c)
+	{
+		std::optional<Plan> kept;
+		SleepCounts counts;
+		std::vector<BootOutcome> out;
+		for (size_t b = 0; b < c.boots.size(); b++)
+		{
+			Rig rig;
+			rig.demand = LightDemand();
+			// Only the limiter spins enough to be offered, as on the Duo's later boots.
+			rig.demand[Thread::GSFront].spin = {};
+			rig.demand[Thread::VU1].spin = {};
+			rig.fps_of = [](const Plan&) { return 59.94; };
+			rig.cpu_of = [&](const Plan& p) { return LimiterSleeps(p) ? c.cpu_sleep : c.cpu_spin; };
+			double t = 0;
+			rig.late_of = [&](const Plan& p) { return c.late_ms(b, t, LimiterSleeps(p)) > 0; };
+			rig.longest_of = [&](const Plan& p) {
+				const double l = c.late_ms(b, t, LimiterSleeps(p));
+				return l > 0 ? l : c.usual_ms;
+			};
+			const Plan start = kept.value_or(StandingLayout(rig.host, rig.limits));
+			rig.in_effect = start;
+			rig.ctl.Begin(start, {}, counts, {});
+			BootOutcome o;
+			o.start_asleep = LimiterSleeps(start);
+			for (t = 0; t < c.boots[b] - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = rig.Feed();
+				o.asleep_s += LimiterSleeps(rig.in_effect) ? 0.5 : 0.0;
+				if (a.sleep_counts)
+					counts = *a.sleep_counts;
+				if (a.kind == Kind::Keep || (a.kind == Kind::Undo && a.store))
+					kept = a.plan;
+				if (!a.reason.empty() && (LimiterSleeps(a.plan) || LimiterSleeps(a.tried) || a.reason.find("late") != std::string::npos))
+					o.events += fmt::format("      {:6.1f} {}\n", t, a.reason);
+			}
+			o.counts = counts;
+			out.push_back(o);
+		}
+		return out;
+	}
+
+	std::string Describe(const char* name, const std::vector<BootOutcome>& boots)
+	{
+		std::string s = fmt::format("{}\n", name);
+		for (size_t b = 0; b < boots.size(); b++)
+		{
+			const BootOutcome& o = boots[b];
+			std::string verdict = "no limiter sleep tried";
+			for (const SleepEntry& e : o.counts.sleeps)
+			{
+				if (e.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] == Wait::Sleep)
+					verdict = fmt::format("{} late in {} asleep, {} in {} spinning: {}", e.asleep.late, e.asleep.windows, o.counts.spin.late,
+						o.counts.spin.windows, e.verdict == SleepVerdict::Off ? "ruled off" : e.verdict == SleepVerdict::Stays ? "stays" : "undecided");
+			}
+			s += fmt::format("  boot {:2}: starts {}, limiter asleep {:.0f} s; at the end {}\n{}", b + 1, o.start_asleep ? "asleep" : "spinning",
+				o.asleep_s, verdict, o.events);
+		}
+		return s;
+	}
+
+	SleepVerdict LimiterVerdict(const BootOutcome& o)
+	{
+		for (const SleepEntry& e : o.counts.sleeps)
+		{
+			if (e.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] == Wait::Sleep)
+				return e.verdict;
+		}
+		return SleepVerdict::Undecided;
+	}
+} // namespace
+
+TEST(PlacementDeviceChains, Burnout3OnTheRg55g1KeepsItsSleep)
+{
+	// Chain c2: the sleep kept in the first boot (120 s), the later boots 90 s; in the third, a 30.7 ms frame 12 s in
+	// (21 ms usual, 60 fps), made by the harness's screenshot. Then the same chain with that frame in every boot, asleep or
+	// spinning, as a player's notifications would make it.
+	DeviceChain c;
+	c.cpu_spin = 38.2;
+	c.cpu_sleep = 36.0;
+	c.usual_ms = 20.5;
+	c.boots = {120, 90, 90, 90, 90, 90, 90, 90, 90, 90};
+	c.late_ms = [](size_t b, double t, bool) { return b == 2 && t == 12.0 ? 30.7 : 0.0; };
+	const std::vector<BootOutcome> once = ReplayChain(c);
+	std::printf("%s", Describe("Burnout 3, RG 55G1, chain c2", once).c_str());
+	c.late_ms = [](size_t, double t, bool) { return t == 12.0 ? 30.7 : 0.0; };
+	const std::vector<BootOutcome> every = ReplayChain(c);
+	std::printf("%s", Describe("Burnout 3, RG 55G1, chain c2 with the screenshot's frame in every boot", every).c_str());
+	for (const std::vector<BootOutcome>* chain : {&once, &every})
+	{
+		for (size_t b = 1; b < chain->size(); b++)
+		{
+			EXPECT_TRUE((*chain)[b].start_asleep) << "boot " << b + 1;
+			EXPECT_GE((*chain)[b].asleep_s, 25.0) << "boot " << b + 1;
+			EXPECT_NE(LimiterVerdict((*chain)[b]), SleepVerdict::Off) << "boot " << b + 1;
+		}
+	}
+}
+
+TEST(PlacementDeviceChains, SpiderMan3OnTheDuo)
+{
+	// The night scene's frame 103 s in is late whatever the waits (master: 67, 46, 47 ms; every spinning boot of the
+	// branch reset its headroom there): 46 ms against the usual 31.5 (30 fps). Chain c1's first boot had a 64 ms frame
+	// there instead, a stall; chains c2 and c3 a 45 ms frame, counted. 128.5 s (57 to 67 ms) and 195 s (144 ms) are stalls.
+	// First boot 300 s, later ones 165 s; the four boots of the device chains, then on to 20.
+	for (const bool c1 : {true, false})
+	{
+		DeviceChain c;
+		c.cpu_spin = 38.4;
+		c.cpu_sleep = 36.5;
+		c.usual_ms = 31.5;
+		c.boots = std::vector<double>(20, 165.0);
+		c.boots[0] = 300.0;
+		c.late_ms = [c1](size_t b, double t, bool) {
+			if (t == 103.0)
+				return (c1 && b == 0) ? 64.4 : 46.0;
+			if (t == 128.5)
+				return 62.0;
+			if (t == 195.0)
+				return 144.0;
+			return 0.0;
+		};
+		const std::vector<BootOutcome> chain = ReplayChain(c);
+		std::printf("%s", Describe(c1 ? "Spider-Man 3, Duo, chain c1" : "Spider-Man 3, Duo, chains c2 and c3", chain).c_str());
+		for (size_t b = 1; b < 4; b++)
+		{
+			EXPECT_TRUE(chain[b].start_asleep) << "boot " << b + 1;
+			EXPECT_EQ(LimiterVerdict(chain[b]), SleepVerdict::Undecided) << "boot " << b + 1;
+		}
+	}
+}
+
+TEST(PlacementDeviceChains, ShadowOfTheColossusOnTheRg55g1)
+{
+	// Chain c1: the sleep kept in the first boot (120 s), a 51 ms frame at 57.5 s under it (35.5 usual, 30 fps); the later
+	// boots 90 s. The device record has that frame only under the sleep: here it comes in every boot and only asleep, the
+	// case most against the sleep.
+	DeviceChain c;
+	c.cpu_spin = 34.3;
+	c.cpu_sleep = 31.0;
+	c.usual_ms = 35.5;
+	c.boots = std::vector<double>(20, 90.0);
+	c.boots[0] = 120.0;
+	c.late_ms = [](size_t, double t, bool asleep) { return asleep && t == 57.5 ? 51.0 : 0.0; };
+	const std::vector<BootOutcome> chain = ReplayChain(c);
+	std::printf("%s", Describe("Shadow of the Colossus, RG 55G1, chain c1", chain).c_str());
+	EXPECT_EQ(LimiterVerdict(chain[0]), SleepVerdict::Undecided) << "not ruled off in the first boot";
+	EXPECT_TRUE(chain[1].start_asleep);
+	// A boot that ends 32 s into a stretch keeps in the record what the stretch counted, all but the last 10 s.
+	size_t stretches = 0;
+	for (size_t b = 1; b < chain.size(); b++)
+	{
+		if (chain[b].events.find("spinning for 60 s") == std::string::npos)
+			continue;
+		stretches++;
+		EXPECT_GE(chain[b].counts.spin.windows, chain[b - 1].counts.spin.windows + 40u) << "boot " << b + 1;
+	}
+	EXPECT_GE(stretches, 2u);
 }

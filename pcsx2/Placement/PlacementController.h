@@ -193,8 +193,9 @@ namespace Placement
 		/// counted play (5 min).
 		uint32_t stretch_windows = 120;
 		uint32_t stretch_every_windows = 600;
-		/// The counts are handed out to store at every event and every this many counted windows (60 s) besides.
-		uint32_t counts_save_windows = 120;
+		/// The counts are handed out to store at every event and every this many counted windows (10 s) besides: what a
+		/// boot counted after the last of them is lost when it ends.
+		uint32_t counts_save_windows = 20;
 		/// A late frame counts for or against a sleeping wait only where an oversleep could have made it: its window's
 		/// longest frame no more than the usual one (the median of the last usual_windows counted windows without a late
 		/// frame), plus one frame of the limiter's pace (the most the limiter asks to sleep), plus this allowance for
