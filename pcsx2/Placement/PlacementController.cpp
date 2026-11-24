@@ -710,15 +710,25 @@ namespace Placement
 		});
 	}
 
-	double PlacementController::OversleepBound(const ControllerWindow& w) const
+	double PlacementController::OversleepBound(const ControllerWindow& w, const Plan& plan) const
 	{
-		// A sleeping wait wakes late by the scheduler's latency; at worst, for the limiter, after the whole of what it
-		// asked to sleep, which is at most one frame of its pace. So a frame it stretched is no longer than the usual one
-		// plus that frame plus the allowance. Until the usual frame is known, any frame may be the sleep's.
+		// A sleeping wait can stretch a frame by no more than it slept in that frame, plus the scheduler's wake-up
+		// latency. The groups judged are the plan's sleeping ones; with none asleep, the limiter, whose sleep the spinning
+		// windows are the reference for. A frame of the game's spans this many frames of the limiter's pace, each with
+		// its sleeps. Until the usual frame is known, any frame may be the sleep's.
 		if (m_usual_longest.size() < 4 || w.fps <= 0 || w.speed_pct <= 0)
 			return std::numeric_limits<double>::infinity();
 		const double pace_ms = 10.0 * w.speed_pct / w.fps; // 1000 / (the console's frame rate x real time)
-		return Median(m_usual_longest) + pace_ms + m_policy.oversleep_allowance_ms;
+		const double usual = Median(m_usual_longest);
+		double slept = 0;
+		if (!w.slept_ms)
+			slept = pace_ms; // not measured: the most the limiter can ask for
+		else if (!HasSleep(plan))
+			slept = (*w.slept_ms)[static_cast<size_t>(WaitGroup::FrameLimiter)];
+		for (size_t g = 0; w.slept_ms && g < kWaitGroupCount; g++)
+			slept = plan.waits[g] == Wait::Sleep ? std::max(slept, (*w.slept_ms)[g]) : slept;
+		const double paces = std::max(1.0, std::round(usual / pace_ms));
+		return usual + paces * std::min(slept, pace_ms) + m_policy.oversleep_allowance_ms;
 	}
 
 	std::optional<ControllerAction> PlacementController::GuardSleep(bool late)
@@ -922,10 +932,10 @@ namespace Placement
 		// (OversleepBound).
 		const bool measuring = m_state == State::Watching || (m_state == State::Trial && m_trial->settle_left <= 1e-9);
 		bool late = false;
-		if (w.paced && !hitch && measuring && (w.longest_frame_ms <= 0 || w.longest_frame_ms <= OversleepBound(w)))
+		const Plan& plan = m_trial ? m_trial->plan : m_current;
+		if (w.paced && !hitch && measuring && (w.longest_frame_ms <= 0 || w.longest_frame_ms <= OversleepBound(w, plan)))
 		{
 			late = w.late;
-			const Plan& plan = m_trial ? m_trial->plan : m_current;
 			LateCount& c = HasSleep(plan) ? EntryFor(plan.waits).asleep : m_counts.spin;
 			c.windows++;
 			c.late += late ? 1 : 0;

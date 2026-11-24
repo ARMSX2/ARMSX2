@@ -198,9 +198,10 @@ namespace Placement
 		uint32_t counts_save_windows = 20;
 		/// A late frame counts for or against a sleeping wait only where an oversleep could have made it: its window's
 		/// longest frame no more than the usual one (the median of the last usual_windows counted windows without a late
-		/// frame), plus one frame of the limiter's pace (the most the limiter asks to sleep), plus this allowance for
-		/// the scheduler's wake-up latency: a woken thread can wait out one time slice of the thread on its processor,
-		/// 3 to 4 ms on eight processors. A longer frame is a stall, and its window counts for neither side.
+		/// frame) plus what the plan's sleeping waits slept in such a frame (ControllerWindow::slept_ms; the limiter's
+		/// with none asleep), plus this allowance for the scheduler's wake-up latency: a woken thread can wait out one
+		/// time slice of the thread on its processor, 3 to 4 ms on eight processors. A longer frame is a stall, and its
+		/// window counts for neither side.
 		double oversleep_allowance_ms = 4.0;
 		uint32_t usual_windows = 20;
 
@@ -314,6 +315,10 @@ namespace Placement
 		bool late = false;
 		/// The longest frame in the window, ms; 0 when not known.
 		double longest_frame_ms = 0;
+		/// For each wait group, per frame of the limiter's pace (a vsync), the most it can have slept in the window, ms:
+		/// the time its thread was neither on a processor nor waiting for one, plus the group's own spin (what it would
+		/// have slept while spinning). Empty when not measured.
+		std::optional<std::array<double, kWaitGroupCount>> slept_ms;
 		/// Time the renderer's thread spent stalled waiting for pipelines it did not have (GSCompileStats), ms.
 		double compile_stall_ms = 0;
 		/// The EE cycle rate in effect was under the player's (the governor had lowered it). A trial whose baseline or
@@ -680,7 +685,7 @@ namespace Placement
 		Forget LossOrSession() const;
 		std::string OffBaseNote() const;
 		/// The longest frame a sleeping wait could have made in this window (oversleep_allowance_ms).
-		double OversleepBound(const ControllerWindow& w) const;
+		double OversleepBound(const ControllerWindow& w, const Plan& plan) const;
 		/// A kept plan with a sleeping wait saw a counted late frame (`late`), or a spinning stretch is over.
 		std::optional<ControllerAction> GuardSleep(bool late);
 		/// The entry for `waits`, made where there is none.

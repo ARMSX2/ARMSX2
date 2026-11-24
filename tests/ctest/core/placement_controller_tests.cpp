@@ -101,6 +101,8 @@ namespace
 		std::function<double(const Plan&)> longest_of;
 		/// The game's own work per frame in the window; empty: not counted.
 		std::function<std::optional<GuestLoad>(const Plan&)> guest_of;
+		/// What each wait group can have slept per vsync, ms; empty: not measured.
+		std::optional<std::array<double, kWaitGroupCount>> slept_ms;
 		Demand demand = SlowGsDemand();
 
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
@@ -125,6 +127,7 @@ namespace
 			w.ee_rate_lowered = rate_lowered();
 			if (guest_of)
 				w.guest = guest_of(in_effect);
+			w.slept_ms = slept_ms;
 			return w;
 		}
 
@@ -1770,6 +1773,29 @@ namespace
 	}
 } // namespace
 
+TEST(PlacementController, ALateFrameCountsOnlyWithinWhatTheWaitReallySlept)
+{
+	// Spider-Man 3 on the Duo: the limiter sleeps about 4.2 ms a vsync, two vsyncs to the game's 30 fps frame. A 46 ms
+	// frame against the usual 31.5 is 14.5 ms over, more than 8.4 ms of sleep and a 4 ms wake-up allowance: not the
+	// sleep's. With 8 ms slept a vsync it could be.
+	for (const double slept : {4.2, 8.0})
+	{
+		Rig rig;
+		const Plan asleep = LimiterAsleep(rig);
+		rig.slept_ms.emplace();
+		rig.slept_ms->fill(slept);
+		double longest = 31.5;
+		rig.longest_of = [&](const Plan&) { return longest; };
+		BeginOn(rig, asleep, {});
+		rig.FeedFor(30.0);
+		bool late_now = true;
+		rig.late_of = [&](const Plan&) { return std::exchange(late_now, false); };
+		longest = 46.0;
+		const ControllerAction a = rig.Feed();
+		EXPECT_EQ(a.kind, slept < 5.0 ? Kind::None : Kind::Undo) << slept << ": " << a.reason;
+	}
+}
+
 TEST(PlacementController, AnUndecidedSleepsLateFrameBringsAStretchOfSpinningAndTheSleepGoesBack)
 {
 	// Burnout 3 on the RG 55G1 lost a sleep it had kept for two boots to one late frame 12 s into the third, made by a
@@ -3159,6 +3185,8 @@ namespace
 	{
 		double cpu_spin = 0, cpu_sleep = 0;
 		double usual_ms = 0;
+		/// What the limiter slept (or spun out) per vsync, ms, from the device's window records.
+		double slept_ms = 0;
 		std::vector<double> boots;
 		std::function<double(size_t b, double t, bool asleep)> late_ms;
 	};
@@ -3190,6 +3218,8 @@ namespace
 			rig.demand[Thread::VU1].spin = {};
 			rig.fps_of = [](const Plan&) { return 59.94; };
 			rig.cpu_of = [&](const Plan& p) { return LimiterSleeps(p) ? c.cpu_sleep : c.cpu_spin; };
+			rig.slept_ms.emplace();
+			rig.slept_ms->fill(c.slept_ms);
 			double t = 0;
 			rig.late_of = [&](const Plan& p) { return c.late_ms(b, t, LimiterSleeps(p)) > 0; };
 			rig.longest_of = [&](const Plan& p) {
@@ -3257,6 +3287,7 @@ TEST(PlacementDeviceChains, Burnout3OnTheRg55g1KeepsItsSleep)
 	c.cpu_spin = 38.2;
 	c.cpu_sleep = 36.0;
 	c.usual_ms = 20.5;
+	c.slept_ms = 7.2; // the EE's time off a processor plus the limiter's spin, per vsync (c2 boots 2 and 3)
 	c.boots = {120, 90, 90, 90, 90, 90, 90, 90, 90, 90};
 	c.late_ms = [](size_t b, double t, bool) { return b == 2 && t == 12.0 ? 30.7 : 0.0; };
 	const std::vector<BootOutcome> once = ReplayChain(c);
@@ -3279,7 +3310,7 @@ TEST(PlacementDeviceChains, SpiderMan3OnTheDuo)
 {
 	// The night scene's frame 103 s in is late whatever the waits (master: 67, 46, 47 ms; every spinning boot of the
 	// branch reset its headroom there): 46 ms against the usual 31.5 (30 fps). Chain c1's first boot had a 64 ms frame
-	// there instead, a stall; chains c2 and c3 a 45 ms frame, counted. 128.5 s (57 to 67 ms) and 195 s (144 ms) are stalls.
+	// there instead; chains c2 and c3 a 45 ms frame. 128.5 s (57 to 67 ms) and 195 s (144 ms) are stalls.
 	// First boot 300 s, later ones 165 s; the four boots of the device chains, then on to 20.
 	for (const bool c1 : {true, false})
 	{
@@ -3287,6 +3318,7 @@ TEST(PlacementDeviceChains, SpiderMan3OnTheDuo)
 		c.cpu_spin = 38.4;
 		c.cpu_sleep = 36.5;
 		c.usual_ms = 31.5;
+		c.slept_ms = 4.2; // 3.9 asleep, 4.6 spinning (c2 boots 1 and 2)
 		c.boots = std::vector<double>(20, 165.0);
 		c.boots[0] = 300.0;
 		c.late_ms = [c1](size_t b, double t, bool) {
@@ -3300,10 +3332,13 @@ TEST(PlacementDeviceChains, SpiderMan3OnTheDuo)
 		};
 		const std::vector<BootOutcome> chain = ReplayChain(c);
 		std::printf("%s", Describe(c1 ? "Spider-Man 3, Duo, chain c1" : "Spider-Man 3, Duo, chains c2 and c3", chain).c_str());
-		for (size_t b = 1; b < 4; b++)
+		// The limiter sleeps about 4.2 ms a vsync, two of them in a 30 fps frame: no oversleep stretches a frame by the 14
+		// to 15 ms the 103 s frame is over the usual one, so it is not the sleep's on either side.
+		for (size_t b = 1; b < chain.size(); b++)
 		{
 			EXPECT_TRUE(chain[b].start_asleep) << "boot " << b + 1;
-			EXPECT_EQ(LimiterVerdict(chain[b]), SleepVerdict::Undecided) << "boot " << b + 1;
+			EXPECT_NE(LimiterVerdict(chain[b]), SleepVerdict::Off) << "boot " << b + 1;
+			EXPECT_GE(chain[b].asleep_s, 164.0) << "boot " << b + 1;
 		}
 	}
 }
@@ -3317,6 +3352,7 @@ TEST(PlacementDeviceChains, ShadowOfTheColossusOnTheRg55g1)
 	c.cpu_spin = 34.3;
 	c.cpu_sleep = 31.0;
 	c.usual_ms = 35.5;
+	c.slept_ms = 7.5; // c1 boots 1 and 2
 	c.boots = std::vector<double>(20, 90.0);
 	c.boots[0] = 120.0;
 	c.late_ms = [](size_t, double t, bool asleep) { return asleep && t == 57.5 ? 51.0 : 0.0; };

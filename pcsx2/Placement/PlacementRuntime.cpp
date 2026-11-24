@@ -671,6 +671,24 @@ namespace Placement
 		{
 			rt.last_record_seq = rec.seq;
 			w.longest_frame_ms = rec.frame_ms_max;
+			// What each wait group can have slept per vsync: its thread's time off a processor and not waiting for one, plus
+			// the group's spin. That time also holds the thread's other blocking waits, so it is an upper bound.
+			static constexpr std::array<Thread, kWaitGroupCount> owner = {Thread::EE, Thread::GSFront, Thread::VU1, Thread::GSBack, Thread::EE, Thread::IOP};
+			std::array<double, kWaitGroupCount> slept{};
+			bool measured = true;
+			for (size_t g = 0; g < kWaitGroupCount; g++)
+			{
+				const ThreadWindow& t = rec.threads[static_cast<size_t>(owner[g])];
+				if (!t.present || !t.cpu_ms || !t.runq_ms)
+				{
+					measured = owner[g] != Thread::EE && measured;
+					continue;
+				}
+				const double off = std::max(0.0, rec.seconds * 1e3 - *t.cpu_ms - *t.runq_ms);
+				slept[g] = (off + t.spin_by_group_ms[g]) / static_cast<double>(rec.frames);
+			}
+			if (measured)
+				w.slept_ms = slept;
 			if (rec.process_cpu_ms > 0)
 			{
 				w.cpu_ms_per_frame = rec.process_cpu_ms / static_cast<double>(rec.frames);
