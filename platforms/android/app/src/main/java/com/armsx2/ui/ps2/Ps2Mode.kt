@@ -64,16 +64,19 @@ object Ps2Input {
 
     fun poll(): Ps2Button? = queue.poll()
     fun clear() = queue.clear()
-    fun press(b: Ps2Button) { queue.add(b) }
+    fun press(b: Ps2Button) { if (!Ps2Shutdown.running.value) queue.add(b) }
 
     /** A press from the screen (a hint tapped, Back): to PS2 Mode's screens, or to the main menu. */
     fun dispatch(b: Ps2Button) {
+        if (Ps2Shutdown.running.value) return
         if (Ps2Ui.takesPad()) Ps2Ui.handle(b) else queue.add(b)
     }
 
     /** True when the key was PS2 Mode's. */
     fun onKey(event: KeyEvent): Boolean {
         if (!Ps2Mode.active.value) return false
+        // The pad does nothing while PS2 Mode powers down.
+        if (Ps2Shutdown.running.value) return true
         // Out of a game, the menus; in one, only while PS2 Mode's in-game menu is up.
         if (MainActivityRuntime.eState.value != EmuState.STOPPED && !Ps2InGame.open.value) return false
         // An app screen in a panel takes its own keys, as it does outside PS2 Mode.

@@ -215,6 +215,10 @@ object WindowImpl {
                 // an `if` whose other arm is the setup wizard, so anything hosted here does not
                 // exist during setup, and the wizard's own prompt had nothing to render it.
 
+                // Leaving PS2 Mode: the PS2 powering down and ARMSX2's intro, over every screen,
+                // since PS2 Mode itself goes away behind it.
+                com.armsx2.ui.ps2.Ps2ShutdownOverlay()
+
                 // Transient top-left "Welcome Back!" banner (and any future brief note) — hosted
                 // here for the same reason as the keyboard: reachable above every surface.
                 com.armsx2.ui.WelcomeBannerOverlay(this)

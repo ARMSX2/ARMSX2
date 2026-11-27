@@ -74,7 +74,7 @@ fun Ps2Screen() {
         key(boot) {
             AndroidView(
                 factory = { ctx ->
-                    Ps2View(ctx, bios, onExit = { Ps2Mode.exit() }, onOpen = { i ->
+                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onOpen = { i ->
                         Ps2Ui.controller.roots.getOrNull(i)?.let { Ps2Ui.controller.open(it) }
                     })
                 },

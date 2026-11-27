@@ -261,7 +261,6 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private var selection = 0
     private var confirming = false
     private var confirmYes = false
-    private var exitAt = -1f
     private var lastTime = 0f
 
     /** The boot camera's roll for the frame being drawn. */
@@ -301,7 +300,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
                 Ps2Button.CROSS -> {
                     confirming = false
                     Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
-                    if (confirmYes) exitAt = lastTime
+                    if (confirmYes) onExit()
                 }
                 Ps2Button.CIRCLE -> { confirming = false; Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL) }
                 else -> {}
@@ -330,7 +329,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         hintAt(x, y)?.let { press(it); return }
         if (confirming) {
             when {
-                y in 244f..300f && x in 340f..432f -> { confirming = false; exitAt = lastTime }
+                y in 244f..300f && x in 340f..432f -> { confirming = false; onExit() }
                 else -> confirming = false
             }
             return
@@ -370,7 +369,6 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
             music?.let { musicTrack = Ps2Sound.play(it); musicStarted = true }
             if (t > FOG_IN + 1f) musicStarted = true // never start it late
         }
-        if (exitAt >= 0 && t - exitAt > 0.6f) { exitAt = -1f; onExit() }
 
         val f = t * FIELDS
         val room = sysRoom
@@ -397,11 +395,6 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         title(t)
         fade(t)
         if (f >= MENU_F) menu()
-        if (exitAt >= 0) {
-            val k = ((t - exitAt) / 0.6f).coerceIn(0f, 1f)
-            gl.sprite(0f, 0f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f * k)
-            gl.flush(0, Ps2Gl.Blend.ALPHA)
-        }
     }
 
     /**
