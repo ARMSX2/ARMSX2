@@ -2095,6 +2095,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "setup.step.bios.description" to "Pick a folder of PS2 BIOS files to start playing. Every BIOS inside is added, along with any matching .mec and .nvm files.",
     "setup.step.bios.title" to "BIOS Location",
     "bios.boot.title" to "Boot BIOS",
+    "ps2.mode" to "PS2 Mode",
+    "ps2.needsBios" to "PS2 Mode needs a PS2 BIOS.",
     "action.launchGame" to "Launch Game",
     "bios.perGame.menu" to "Per-game BIOS",
     "bios.thisGame" to "This game",

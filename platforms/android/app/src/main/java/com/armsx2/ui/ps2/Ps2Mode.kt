@@ -1,0 +1,90 @@
+package com.armsx2.ui.ps2
+
+import android.view.KeyEvent
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
+import com.armsx2.EmuState
+import com.armsx2.runtime.MainActivityRuntime
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/**
+ * PS2 Mode: the library replaced by the PS2's own menu software, rebuilt from the user's BIOS:
+ * its boot, the main menu, the Browser and System Configuration, with ARMSX2's settings.
+ *
+ * Entered from the drawer with the console's boot, and remembered: an app closed in PS2 Mode starts
+ * in it again, and the PS2 boot then plays in place of the app's own intro (BootSplashActivity reads
+ * [PREF_KEY]).
+ */
+object Ps2Mode {
+    /** In the "ARMSX2" preferences, which BootSplashActivity opens before the runtime exists. */
+    const val PREF_KEY = "ps2.mode.active"
+
+    /** PS2 Mode is shown in place of the library. */
+    val active = mutableStateOf(false)
+
+    /** Changes on every entry, so the boot plays again. */
+    val bootCount = mutableIntStateOf(0)
+
+    /** Restore the mode an earlier run was closed in. Once, at startup, before the first frame. */
+    fun load() {
+        val on = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
+        active.value = on
+        if (on) bootCount.intValue++
+    }
+
+    /** Into PS2 Mode, boot first. */
+    fun enter() {
+        Ps2Input.clear()
+        // Leaving PS2 Mode lands on the library, wherever it was entered from.
+        com.armsx2.navigation.UiNavigator.home()
+        active.value = true
+        bootCount.intValue++
+        MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, true) }
+    }
+
+    /** Back to the regular library. */
+    fun exit() {
+        active.value = false
+        Ps2Input.clear()
+        MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, false) }
+    }
+}
+
+/** A button press in PS2 terms; the GL thread takes them from [Ps2Input]. */
+enum class Ps2Button { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, TRIANGLE, SQUARE, START }
+
+/**
+ * Pad and keyboard input for PS2 Mode. The activity offers every key here first; while PS2 Mode is
+ * up and no game runs, presses become [Ps2Button]s queued for the menu, and the key goes no further.
+ */
+object Ps2Input {
+    private val queue = ConcurrentLinkedQueue<Ps2Button>()
+
+    fun poll(): Ps2Button? = queue.poll()
+    fun clear() = queue.clear()
+    fun press(b: Ps2Button) { queue.add(b) }
+
+    /** True when the key was PS2 Mode's. */
+    fun onKey(event: KeyEvent): Boolean {
+        if (!Ps2Mode.active.value) return false
+        if (MainActivityRuntime.eState.value != EmuState.STOPPED) return false
+        val b = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> Ps2Button.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> Ps2Button.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> Ps2Button.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Ps2Button.RIGHT
+            // Face buttons by position: bottom is Cross, right is Circle, top Triangle, left Square.
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> Ps2Button.CROSS
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK -> Ps2Button.CIRCLE
+            KeyEvent.KEYCODE_BUTTON_Y -> Ps2Button.TRIANGLE
+            KeyEvent.KEYCODE_BUTTON_X -> Ps2Button.SQUARE
+            KeyEvent.KEYCODE_BUTTON_START -> Ps2Button.START
+            else -> return false
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || b in REPEATS)) queue.add(b)
+        return true
+    }
+
+    private val REPEATS = setOf(Ps2Button.UP, Ps2Button.DOWN, Ps2Button.LEFT, Ps2Button.RIGHT)
+}

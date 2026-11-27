@@ -197,6 +197,7 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
         // Boot straight into the PS2 system BIOS with no disc — distinct from "BIOS Location"
         // below, which only points the emulator at your BIOS file.
         DrawerItem("bios.boot.title", "▶️", onAction = { MainActivityRuntime.startBios(); onDismiss() }),
+        DrawerItem("ps2.mode", "💿", onAction = { com.armsx2.ui.ps2.Ps2Mode.enter(); onDismiss() }),
         // Pick a file and run it, without it joining the library. Sits next to Boot BIOS because
         // both are "start something that is not a library entry".
         DrawerItem("action.launchGame", "📂", onAction = { MainActivityRuntime.promptLaunchGame(); onDismiss() }),
