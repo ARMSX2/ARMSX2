@@ -130,6 +130,12 @@ object I18n {
         tables[code] = map
     }
 
+    /** A key's text, or null when it is not a key any table has. */
+    fun find(key: String): String? {
+        if (current != "en") tables[current]?.get(key)?.let { if (it.isNotEmpty()) return it }
+        return EN[key]
+    }
+
     /** Look up a key. Falls back to the English string, then to the key itself. */
     fun get(key: String): String {
         if (current != "en") tables[current]?.get(key)?.let { if (it.isNotEmpty()) return it }
@@ -2097,6 +2103,18 @@ private val BASE_EN: Map<String, String> = mapOf(
     "bios.boot.title" to "Boot BIOS",
     "ps2.mode" to "PS2 Mode",
     "ps2.needsBios" to "PS2 Mode needs a PS2 BIOS.",
+    "ps2.browser" to "Browser",
+    "ps2.sysconf" to "System Configuration",
+    "ps2.version" to "Version Information",
+    "ps2.memoryCard" to "Memory Card",
+    "ps2.saves" to "saves",
+    "ps2.noSaves" to "No saves on this memory card.",
+    "ps2.noGames" to "No games in the library yet.",
+    "ps2.enter" to "Enter",
+    "ps2.options" to "Options",
+    "ps2.info" to "Info",
+    "ps2.empty" to "Nothing here.",
+    "ps2.bios" to "BIOS",
     "action.launchGame" to "Launch Game",
     "bios.perGame.menu" to "Per-game BIOS",
     "bios.thisGame" to "This game",

@@ -2240,5 +2240,19 @@
   "arcade.part.unpacked": "wêneyeke vekirî",
   "arcade.board.246": "System 246",
   "arcade.board.256": "System 256",
-  "arcade.board.super256": "Super System 256"
+  "arcade.board.super256": "Super System 256",
+  "ps2.mode": "Moda PS2",
+  "ps2.needsBios": "Moda PS2 BIOS-a PS2 hewce dike.",
+  "ps2.browser": "Gerok",
+  "ps2.sysconf": "Mîhengên Pergalê",
+  "ps2.version": "Agahiyên Guhertoyê",
+  "ps2.memoryCard": "Karta Bîrê",
+  "ps2.saves": "tomarkirin",
+  "ps2.noSaves": "Li ser vê karta bîrê tu tomarkirin tune ne.",
+  "ps2.noGames": "Hîn di pirtûkxaneyê de tu lîstik tune ne.",
+  "ps2.enter": "Têkeve",
+  "ps2.options": "Vebijark",
+  "ps2.info": "Agahî",
+  "ps2.empty": "Li vir tiştek tune.",
+  "ps2.bios": "BIOS"
 }

@@ -45,6 +45,7 @@ object Ps2Mode {
 
     /** Back to the regular library. */
     fun exit() {
+        Ps2Ui.controller.closeAll()
         active.value = false
         Ps2Input.clear()
         MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, false) }
@@ -65,10 +66,17 @@ object Ps2Input {
     fun clear() = queue.clear()
     fun press(b: Ps2Button) { queue.add(b) }
 
+    /** A press from the screen (a hint tapped, Back): to PS2 Mode's screens, or to the main menu. */
+    fun dispatch(b: Ps2Button) {
+        if (Ps2Ui.takesPad()) Ps2Ui.handle(b) else queue.add(b)
+    }
+
     /** True when the key was PS2 Mode's. */
     fun onKey(event: KeyEvent): Boolean {
         if (!Ps2Mode.active.value) return false
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) return false
+        // An app screen in a panel takes its own keys, as it does outside PS2 Mode.
+        if (Ps2Ui.panelOpen()) return false
         val b = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> Ps2Button.UP
             KeyEvent.KEYCODE_DPAD_DOWN -> Ps2Button.DOWN
@@ -82,7 +90,7 @@ object Ps2Input {
             KeyEvent.KEYCODE_BUTTON_START -> Ps2Button.START
             else -> return false
         }
-        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || b in REPEATS)) queue.add(b)
+        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || b in REPEATS)) dispatch(b)
         return true
     }
 

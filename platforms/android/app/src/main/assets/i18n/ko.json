@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "압축을 푼 이미지",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "PS2 모드",
+  "ps2.needsBios": "PS2 모드를 사용하려면 PS2 BIOS가 필요합니다.",
+  "ps2.browser": "브라우저",
+  "ps2.sysconf": "시스템 설정",
+  "ps2.version": "버전 정보",
+  "ps2.memoryCard": "메모리 카드",
+  "ps2.saves": "개의 저장 데이터",
+  "ps2.noSaves": "이 메모리 카드에 저장 데이터가 없습니다.",
+  "ps2.noGames": "아직 라이브러리에 게임이 없습니다.",
+  "ps2.enter": "결정",
+  "ps2.options": "옵션",
+  "ps2.info": "정보",
+  "ps2.empty": "여기에는 아무것도 없습니다.",
+  "ps2.bios": "BIOS"
 }

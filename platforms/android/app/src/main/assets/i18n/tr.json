@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "açılmış bir kalıp",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "PS2 Modu",
+  "ps2.needsBios": "PS2 Modu için bir PS2 BIOS'u gerekir.",
+  "ps2.browser": "Tarayıcı",
+  "ps2.sysconf": "Sistem Yapılandırması",
+  "ps2.version": "Sürüm Bilgisi",
+  "ps2.memoryCard": "Hafıza Kartı",
+  "ps2.saves": "kayıt",
+  "ps2.noSaves": "Bu hafıza kartında kayıt yok.",
+  "ps2.noGames": "Kütüphanede henüz oyun yok.",
+  "ps2.enter": "Gir",
+  "ps2.options": "Seçenekler",
+  "ps2.info": "Bilgi",
+  "ps2.empty": "Burada bir şey yok.",
+  "ps2.bios": "BIOS"
 }

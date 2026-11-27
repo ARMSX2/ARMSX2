@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "یک ایمیج از حالت فشرده خارج‌شده",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "حالت PS2",
+  "ps2.needsBios": "حالت PS2 به یک BIOS از PS2 نیاز دارد.",
+  "ps2.browser": "مرورگر",
+  "ps2.sysconf": "پیکربندی سیستم",
+  "ps2.version": "اطلاعات نسخه",
+  "ps2.memoryCard": "کارت حافظه",
+  "ps2.saves": "فایل ذخیره",
+  "ps2.noSaves": "هیچ فایل ذخیره‌ای روی این کارت حافظه نیست.",
+  "ps2.noGames": "هنوز هیچ بازی‌ای در کتابخانه نیست.",
+  "ps2.enter": "ورود",
+  "ps2.options": "گزینه‌ها",
+  "ps2.info": "اطلاعات",
+  "ps2.empty": "اینجا چیزی نیست.",
+  "ps2.bios": "BIOS"
 }

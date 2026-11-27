@@ -2240,5 +2240,19 @@
   "arcade.part.unpacked": "распакованный образ",
   "arcade.board.246": "System 246",
   "arcade.board.256": "System 256",
-  "arcade.board.super256": "Super System 256"
+  "arcade.board.super256": "Super System 256",
+  "ps2.mode": "Режим PS2",
+  "ps2.needsBios": "Для режима PS2 нужен BIOS PS2.",
+  "ps2.browser": "Браузер",
+  "ps2.sysconf": "Настройки системы",
+  "ps2.version": "Сведения о версии",
+  "ps2.memoryCard": "Карта памяти",
+  "ps2.saves": "сохранений",
+  "ps2.noSaves": "На этой карте памяти нет сохранений.",
+  "ps2.noGames": "В библиотеке пока нет игр.",
+  "ps2.enter": "Выбрать",
+  "ps2.options": "Параметры",
+  "ps2.info": "Инфо",
+  "ps2.empty": "Здесь ничего нет.",
+  "ps2.bios": "BIOS"
 }

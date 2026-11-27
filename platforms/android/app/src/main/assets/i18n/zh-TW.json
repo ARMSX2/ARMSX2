@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "已解壓縮的映像",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "PS2 模式",
+  "ps2.needsBios": "PS2 模式需要 PS2 BIOS。",
+  "ps2.browser": "瀏覽器",
+  "ps2.sysconf": "系統設定",
+  "ps2.version": "版本資訊",
+  "ps2.memoryCard": "記憶卡",
+  "ps2.saves": "個存檔",
+  "ps2.noSaves": "此記憶卡上沒有存檔。",
+  "ps2.noGames": "遊戲庫中還沒有遊戲。",
+  "ps2.enter": "確定",
+  "ps2.options": "選項",
+  "ps2.info": "資訊",
+  "ps2.empty": "這裡什麼都沒有。",
+  "ps2.bios": "BIOS"
 }

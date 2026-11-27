@@ -2241,5 +2241,19 @@
   "arcade.part.unpacked": "ảnh đã giải nén",
   "arcade.board.246": "System 246",
   "arcade.board.256": "System 256",
-  "arcade.board.super256": "Super System 256"
+  "arcade.board.super256": "Super System 256",
+  "ps2.mode": "Chế độ PS2",
+  "ps2.needsBios": "Chế độ PS2 cần BIOS của PS2.",
+  "ps2.browser": "Trình duyệt",
+  "ps2.sysconf": "Cấu hình hệ thống",
+  "ps2.version": "Thông tin phiên bản",
+  "ps2.memoryCard": "Thẻ nhớ",
+  "ps2.saves": "bản lưu",
+  "ps2.noSaves": "Không có bản lưu nào trên thẻ nhớ này.",
+  "ps2.noGames": "Chưa có trò chơi nào trong thư viện.",
+  "ps2.enter": "Chọn",
+  "ps2.options": "Tùy chọn",
+  "ps2.info": "Thông tin",
+  "ps2.empty": "Không có gì ở đây.",
+  "ps2.bios": "BIOS"
 }

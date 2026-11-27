@@ -2241,5 +2241,19 @@
   "arcade.part.unpacked": "解凍済みのイメージ",
   "arcade.board.246": "System 246",
   "arcade.board.256": "System 256",
-  "arcade.board.super256": "Super System 256"
+  "arcade.board.super256": "Super System 256",
+  "ps2.mode": "PS2モード",
+  "ps2.needsBios": "PS2モードにはPS2のBIOSが必要です。",
+  "ps2.browser": "ブラウザ",
+  "ps2.sysconf": "システム設定",
+  "ps2.version": "バージョン情報",
+  "ps2.memoryCard": "メモリーカード",
+  "ps2.saves": "件のセーブデータ",
+  "ps2.noSaves": "このメモリーカードにはセーブデータがありません。",
+  "ps2.noGames": "ライブラリにはまだゲームがありません。",
+  "ps2.enter": "決定",
+  "ps2.options": "オプション",
+  "ps2.info": "情報",
+  "ps2.empty": "ここには何もありません。",
+  "ps2.bios": "BIOS"
 }

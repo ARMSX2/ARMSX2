@@ -1,0 +1,418 @@
+package com.armsx2.ui.ps2
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.armsx2.GameInfo
+import com.armsx2.i18n.I18n
+import com.armsx2.i18n.str
+
+/** A choice offered on an item (what Triangle brings up), or a dialog's button. */
+class Ps2Option(val title: String, val action: () -> Unit)
+
+/** How a setting is changed: switched, picked from a list, or moved along a range. */
+sealed class Ps2Editor {
+    class Toggle(val get: () -> Boolean, val set: (Boolean) -> Unit) : Ps2Editor()
+
+    class Choice(val labels: List<String>, val get: () -> Int, val set: (Int) -> Unit) : Ps2Editor()
+
+    class Range(
+        val min: Float,
+        val max: Float,
+        val step: Float,
+        val get: () -> Float,
+        val set: (Float) -> Unit,
+        val format: (Float) -> String,
+    ) : Ps2Editor()
+}
+
+/** Something PS2 Mode lists: in System Configuration's lists, the Browser's rows, or an options list. */
+sealed class Ps2Node(val key: String, val title: String) {
+    /** Second line under the title (for a setting, its value). */
+    open val subtitle: String? get() = null
+
+    class Action(
+        key: String,
+        title: String,
+        private val sub: String? = null,
+        val options: List<Ps2Option> = emptyList(),
+        /** What it shows in the Browser (a save's icon), if anything. */
+        val art: Ps2Art? = null,
+        val onConfirm: () -> Unit,
+    ) : Ps2Node(key, title) {
+        override val subtitle: String? get() = sub
+    }
+
+    /**
+     * Opens a list of its own. A [live] list is read again as it is drawn, so it follows what it
+     * shows (a settings tab's rows appearing and going as they are set); [host] is composed out of
+     * sight while the list is open, for the settings tab whose rows the list shows ([Ps2Collector]).
+     */
+    class Folder(
+        key: String,
+        title: String,
+        private val sub: String? = null,
+        val live: Boolean = false,
+        val host: (@Composable () -> Unit)? = null,
+        val options: List<Ps2Option> = emptyList(),
+        val layout: Ps2Layout = Ps2Layout.LIST,
+        /** What it shows in the Browser (a memory card), or what its detail is of (a game). */
+        val art: Ps2Art? = null,
+        /** Run when its list is closed (a game's settings put the global scope back). */
+        val onClose: (() -> Unit)? = null,
+        val children: () -> List<Ps2Node>,
+    ) : Ps2Node(key, title) {
+        override val subtitle: String? get() = sub
+    }
+
+    /** Opens one of the app's own screens in a panel, for what is more than a list. */
+    class Panel(
+        key: String,
+        title: String,
+        private val sub: String? = null,
+        val content: @Composable (close: () -> Unit) -> Unit,
+    ) : Ps2Node(key, title) {
+        override val subtitle: String? get() = sub
+    }
+
+    class Setting(
+        key: String,
+        title: String,
+        val editor: Ps2Editor,
+        val value: () -> String,
+        val description: String? = null,
+        /** Who set it for this game: 0 nobody, 1 the game database, 2 the player (the settings screen's marks). */
+        val mark: Int = 0,
+        val options: List<Ps2Option> = emptyList(),
+    ) : Ps2Node(key, title) {
+        override val subtitle: String? get() = value()
+    }
+
+    /** A game in the Browser: Cross plays it, Triangle (or a long press) brings up its options. */
+    class Game(
+        val game: GameInfo,
+        title: String,
+        private val sub: String?,
+        val onLaunch: () -> Unit,
+        val onOptions: () -> Unit,
+    ) : Ps2Node(game.uri.toString(), title) {
+        override val subtitle: String? get() = sub
+    }
+}
+
+/**
+ * Where PS2 Mode is past its main menu: the lists open one inside another (the Browser, System
+ * Configuration and what they open), and the editor, options, panel or dialog on top. Everything
+ * here is snapshot state, so the screen redraws on any change and the pad, touch and code can all
+ * drive it.
+ */
+class Ps2Controller {
+    /**
+     * An open list. It keeps the folder it was opened from only until the menus are built again:
+     * reading [children] first finds the folder anew by its key, so a list follows what it shows
+     * without being closed and opened again.
+     */
+    class Level(node: Ps2Node, children: List<Ps2Node>, focus: Int, live: (() -> List<Ps2Node>)? = null) {
+        var node: Ps2Node = node
+            private set
+        private var fixed = children
+        private var live = live
+        internal var owner: Ps2Controller? = null
+        val children: List<Ps2Node>
+            get() {
+                owner?.refresh(this)
+                return own
+            }
+        internal val own: List<Ps2Node> get() = live?.invoke() ?: fixed
+        var focus by mutableIntStateOf(focus)
+
+        internal fun adopt(fresh: Ps2Node) {
+            if (fresh === node) return
+            // A list with a hidden host is filled by that host, which stays the one composed for
+            // this list: a fresh copy of the folder may be reading another collector, never filled.
+            if ((node as? Ps2Node.Folder)?.host != null) return
+            node = fresh
+            if (fresh is Ps2Node.Folder) {
+                if (fresh.live) live = fresh.children else { live = null; fixed = fresh.children() }
+            }
+        }
+    }
+
+    class Editing(val node: Ps2Node.Setting, choice: Int, value: Float) {
+        var choice by mutableIntStateOf(choice)
+        var value by mutableFloatStateOf(value)
+    }
+
+    class Options(val title: String, val options: List<Ps2Option>) {
+        var focus by mutableIntStateOf(0)
+    }
+
+    /** A question in the console's dialog: [message] over [buttons] side by side (Yes, No). */
+    class Dialog(val message: String, val buttons: List<Ps2Option>, focus: Int = 0, val onDismiss: (() -> Unit)? = null) {
+        var focus by mutableIntStateOf(focus)
+    }
+
+    /** Set by the screen each frame: the main menu's entries as they are now. */
+    internal var roots: List<Ps2Node> = emptyList()
+
+    val levels = mutableStateListOf<Level>()
+    var editing by mutableStateOf<Editing?>(null)
+    var options by mutableStateOf<Options?>(null)
+    var panel by mutableStateOf<Ps2Node.Panel?>(null)
+    var dialog by mutableStateOf<Dialog?>(null)
+
+    /** Set by an open panel with a layer of its own: Circle goes to it first; true when it took it. */
+    var panelBack: (() -> Boolean)? = null
+
+    /** Point [level] and the lists above it at the folders as the menus have them now. */
+    internal fun refresh(level: Level) {
+        val depth = levels.indexOf(level)
+        if (depth < 0) return
+        var list: List<Ps2Node> = roots
+        for (i in 0..depth) {
+            val l = levels[i]
+            val fresh = list.firstOrNull { it.key == l.node.key } ?: return
+            l.adopt(fresh)
+            if (i < depth) list = l.own
+        }
+    }
+
+    /** The item the cursor is on in the open list, or null on the main menu. */
+    fun focusedNode(): Ps2Node? {
+        val level = levels.lastOrNull() ?: return null
+        val children = level.children
+        return children.getOrNull(level.focus.coerceAtMost(children.lastIndex))
+    }
+
+    val busy: Boolean get() = editing != null || options != null || panel != null || dialog != null
+
+    /** Ask [message] with [yes] and [no], as the console asks before it formats or deletes. */
+    fun ask(message: String, yes: String = I18n.get("action.yes"), no: String = I18n.get("action.no"), focusNo: Boolean = true, onYes: () -> Unit) {
+        Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
+        dialog = Dialog(message, listOf(Ps2Option(yes, onYes), Ps2Option(no) {}), if (focusNo) 1 else 0)
+    }
+
+    /** Tell [message] with a single OK. */
+    fun tell(message: String, error: Boolean = true) {
+        Ps2Sounds.play(if (error) Ps2Sounds.Sfx.ERROR else Ps2Sounds.Sfx.DECIDE)
+        dialog = Dialog(message, listOf(Ps2Option(I18n.get("action.ok")) {}))
+    }
+
+    fun setFocus(index: Int) {
+        val level = levels.lastOrNull() ?: return
+        val i = index.coerceIn(0, (level.children.size - 1).coerceAtLeast(0))
+        if (i != level.focus) {
+            level.focus = i
+            Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+        }
+    }
+
+    /**
+     * The pad's directions. [columns] is how many items a row of the open list holds (the Browser
+     * lays its items out in rows; System Configuration's lists are one column).
+     */
+    fun move(dx: Int, dy: Int, columns: Int = 1) {
+        dialog?.let { d ->
+            val step = if (dx != 0) dx else dy
+            val next = (d.focus + step).coerceIn(0, (d.buttons.size - 1).coerceAtLeast(0))
+            if (next != d.focus) {
+                d.focus = next
+                Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+            }
+            return
+        }
+        options?.let { o ->
+            if (dy != 0) {
+                val next = (o.focus + dy).coerceIn(0, (o.options.size - 1).coerceAtLeast(0))
+                if (next != o.focus) {
+                    o.focus = next
+                    Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                }
+            }
+            return
+        }
+        editing?.let { e ->
+            when (val ed = e.node.editor) {
+                is Ps2Editor.Range -> {
+                    val delta = if (dx != 0) dx else -dy
+                    if (delta != 0) {
+                        val next = (e.value + delta * ed.step).coerceIn(ed.min, ed.max)
+                        if (next != e.value) {
+                            e.value = next
+                            ed.set(next)
+                            Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                        }
+                    }
+                }
+                is Ps2Editor.Choice, is Ps2Editor.Toggle -> {
+                    val count = if (ed is Ps2Editor.Choice) ed.labels.size else 2
+                    // The console changes a value with Left and Right ("< value >"); Up and Down too.
+                    val step = if (dx != 0) dx else dy
+                    if (step != 0) {
+                        val next = (e.choice + step).coerceIn(0, (count - 1).coerceAtLeast(0))
+                        if (next != e.choice) {
+                            e.choice = next
+                            Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        if (panel != null) return
+        val level = levels.lastOrNull() ?: return
+        if (columns > 1) {
+            val count = level.children.size
+            if (count == 0) return
+            val at = level.focus
+            val next = when {
+                dx != 0 -> at + dx
+                else -> at + dy * columns
+            }
+            if (next in 0 until count) setFocus(next)
+            return
+        }
+        if (dy != 0) setFocus(level.focus + dy)
+    }
+
+    fun confirm() {
+        dialog?.let { d ->
+            val pick = d.buttons.getOrNull(d.focus)
+            dialog = null
+            Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+            pick?.action?.invoke()
+            return
+        }
+        options?.let { o ->
+            val pick = o.options.getOrNull(o.focus)
+            options = null
+            Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+            pick?.action?.invoke()
+            return
+        }
+        editing?.let { e ->
+            when (val ed = e.node.editor) {
+                is Ps2Editor.Toggle -> ed.set(e.choice == 0)
+                is Ps2Editor.Choice -> ed.set(e.choice)
+                is Ps2Editor.Range -> ed.set(e.value)
+            }
+            editing = null
+            Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+            return
+        }
+        if (panel != null) return
+        open(focusedNode() ?: return)
+    }
+
+    /** Act on [node]: what Cross does on it. */
+    fun open(node: Ps2Node) {
+        when (node) {
+            is Ps2Node.Action -> {
+                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                node.onConfirm()
+            }
+            is Ps2Node.Folder -> {
+                if (node.live) {
+                    // Filled as its tab is composed, a frame from now.
+                    Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                    levels.add(Level(node, emptyList(), 0, node.children).also { it.owner = this })
+                    return
+                }
+                val children = node.children()
+                if (children.isEmpty()) {
+                    Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
+                    return
+                }
+                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                levels.add(Level(node, children, 0).also { it.owner = this })
+            }
+            is Ps2Node.Panel -> {
+                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                panel = node
+            }
+            is Ps2Node.Setting -> {
+                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                editing = when (val ed = node.editor) {
+                    is Ps2Editor.Toggle -> Editing(node, if (ed.get()) 0 else 1, 0f)
+                    is Ps2Editor.Choice -> Editing(node, ed.get().coerceIn(0, (ed.labels.size - 1).coerceAtLeast(0)), 0f)
+                    is Ps2Editor.Range -> Editing(node, 0, ed.get())
+                }
+            }
+            is Ps2Node.Game -> {
+                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                node.onLaunch()
+            }
+        }
+    }
+
+    /** Circle: the top thing open closes; false when nothing was open (the main menu is showing). */
+    fun back(): Boolean {
+        when {
+            dialog != null -> {
+                val d = dialog
+                dialog = null
+                d?.onDismiss?.invoke()
+            }
+            options != null -> options = null
+            // A range applies as it moves, so backing out keeps where it was left; a list applies
+            // only on Cross, so backing out is a cancel.
+            editing != null -> editing = null
+            panel != null -> if (panelBack?.invoke() != true) panel = null
+            levels.isNotEmpty() -> {
+                val closed = levels.removeAt(levels.lastIndex)
+                (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
+            }
+            else -> return false
+        }
+        Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL)
+        return true
+    }
+
+    /** Triangle: the focused item's options. */
+    fun openOptions() {
+        if (busy) return
+        val node = focusedNode()
+        val list = when (node) {
+            is Ps2Node.Game -> {
+                Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
+                node.onOptions()
+                return
+            }
+            is Ps2Node.Action -> node.options
+            is Ps2Node.Setting -> node.options
+            is Ps2Node.Folder -> node.options
+            else -> emptyList()
+        }
+        if (list.isEmpty()) {
+            Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
+            return
+        }
+        Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
+        options = Options(node!!.title, list)
+    }
+
+    fun closeAll() {
+        dialog?.let { d ->
+            dialog = null
+            d.onDismiss?.invoke()
+        }
+        options = null
+        editing = null
+        panel = null
+        while (levels.isNotEmpty()) {
+            val closed = levels.removeAt(levels.lastIndex)
+            (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
+        }
+    }
+
+    /** The layout of the open list, or null on the main menu. */
+    val layout: Ps2Layout? get() = (levels.lastOrNull()?.node as? Ps2Node.Folder)?.layout
+}
+
+/** On and Off as PS2 Mode words them. */
+@Composable
+fun ps2OnOff(): Pair<String, String> = str("common.on") to str("common.off")

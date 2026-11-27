@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "อิมเมจที่แตกไฟล์แล้ว",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "โหมด PS2",
+  "ps2.needsBios": "โหมด PS2 ต้องใช้ BIOS ของ PS2",
+  "ps2.browser": "เบราว์เซอร์",
+  "ps2.sysconf": "การกำหนดค่าระบบ",
+  "ps2.version": "ข้อมูลเวอร์ชัน",
+  "ps2.memoryCard": "เมมโมรีการ์ด",
+  "ps2.saves": "ข้อมูลเซฟ",
+  "ps2.noSaves": "ไม่มีข้อมูลเซฟในเมมโมรีการ์ดนี้",
+  "ps2.noGames": "ยังไม่มีเกมในคลัง",
+  "ps2.enter": "ตกลง",
+  "ps2.options": "ตัวเลือก",
+  "ps2.info": "ข้อมูล",
+  "ps2.empty": "ไม่มีอะไรที่นี่",
+  "ps2.bios": "BIOS"
 }

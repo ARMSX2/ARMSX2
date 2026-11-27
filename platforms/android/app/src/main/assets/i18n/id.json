@@ -2241,5 +2241,19 @@
   "arcade.part.unpacked": "image yang tidak dikompres",
   "arcade.board.246": "System 246",
   "arcade.board.256": "System 256",
-  "arcade.board.super256": "Super System 256"
+  "arcade.board.super256": "Super System 256",
+  "ps2.mode": "Mode PS2",
+  "ps2.needsBios": "Mode PS2 memerlukan BIOS PS2.",
+  "ps2.browser": "Browser",
+  "ps2.sysconf": "Konfigurasi Sistem",
+  "ps2.version": "Informasi Versi",
+  "ps2.memoryCard": "Kartu Memori",
+  "ps2.saves": "simpanan",
+  "ps2.noSaves": "Tidak ada simpanan di kartu memori ini.",
+  "ps2.noGames": "Belum ada game di pustaka.",
+  "ps2.enter": "Masuk",
+  "ps2.options": "Opsi",
+  "ps2.info": "Info",
+  "ps2.empty": "Tidak ada apa-apa di sini.",
+  "ps2.bios": "BIOS"
 }

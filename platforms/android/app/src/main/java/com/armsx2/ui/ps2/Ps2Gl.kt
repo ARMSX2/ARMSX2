@@ -215,13 +215,12 @@ internal class Ps2Gl {
 /**
  * The menu's ASCII font as the console draws it: FNTASCII's 32x40 cells, each glyph cut from half a
  * texel left of its ink to a texel and a half right of it and drawn 1:1, the next starting 3 pixels
- * before the last one ends; a space is 13.
+ * before the last one ends; a space is 13. Shared by the GL font and the Compose one, so both
+ * measure a string alike.
  */
-internal class Ps2Font(sheet: Ps2Texture) {
-    private val u0 = FloatArray(96)
-    private val u1 = FloatArray(96)
-    private val sheetW = sheet.width.toFloat()
-    private val sheetH = sheet.height.toFloat()
+class Ps2Glyphs(sheet: Ps2Texture) {
+    internal val u0 = FloatArray(96)
+    internal val u1 = FloatArray(96)
 
     init {
         for (c in 0 until 96) {
@@ -237,11 +236,34 @@ internal class Ps2Font(sheet: Ps2Texture) {
         }
     }
 
-    private fun index(ch: Char) = (ch.code - 0x20).takeIf { it in 0 until 96 } ?: ('?'.code - 0x20)
+    /** The sheet index of [ch], or -1 for a character the sheet does not have. */
+    fun index(ch: Char): Int = (ch.code - 0x20).takeIf { it in 0 until 95 } ?: -1
+
+    /** A glyph's drawn width at scale 1, in frame pixels. */
+    fun width(i: Int): Float = u1[i] - u0[i] + 1f
+
+    /** Width of [s] at [scale]; characters the sheet lacks count as [other] gives them. */
+    fun width(s: String, scale: Float = 1f, other: (Char) -> Float = { 13f }): Float {
+        var w = 0f
+        for (ch in s) {
+            val i = index(ch)
+            w += if (i >= 0) (width(i) - 3f) * scale else other(ch) * scale
+        }
+        return w + 3f * scale
+    }
+}
+
+/** [Ps2Glyphs] drawn by the GL scene. Characters the sheet lacks show as '?'. */
+internal class Ps2Font(sheet: Ps2Texture) {
+    private val glyphs = Ps2Glyphs(sheet)
+    private val sheetW = sheet.width.toFloat()
+    private val sheetH = sheet.height.toFloat()
+
+    private fun index(ch: Char) = glyphs.index(ch).takeIf { it >= 0 } ?: ('?'.code - 0x20)
 
     fun width(s: String, scale: Float = 1f): Float {
         var w = 0f
-        for (ch in s) w += (u1[index(ch)] - u0[index(ch)] + 1f - 3f) * scale
+        for (ch in s) w += (glyphs.width(index(ch)) - 3f) * scale
         return w + 3f * scale
     }
 
@@ -250,9 +272,9 @@ internal class Ps2Font(sheet: Ps2Texture) {
         var px = x
         for (ch in s) {
             val i = index(ch)
-            val w = (u1[i] - u0[i] + 1f) * scale
+            val w = glyphs.width(i) * scale
             val cy = (i / 8) * 40f
-            gl.sprite(px, y, px + w, y + 40f * scale, u0[i] / sheetW, (cy + 0.5f) / sheetH, u1[i] / sheetW, (cy + 39.5f) / sheetH, r, g, b, a)
+            gl.sprite(px, y, px + w, y + 40f * scale, glyphs.u0[i] / sheetW, (cy + 0.5f) / sheetH, glyphs.u1[i] / sheetW, (cy + 39.5f) / sheetH, r, g, b, a)
             px += w - 3f * scale + spacing
         }
     }

@@ -1,0 +1,151 @@
+package com.armsx2.ui.ps2
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.util.Log
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
+
+/**
+ * The BIOS font for PS2 Mode's Compose screens: FNTASCII as an image with its glyph boxes
+ * ([Ps2Glyphs]), so text measures and looks as in the GL scenes. A character the sheet lacks (any
+ * language's letters beyond ASCII) is drawn in the system's sans face the same way: a light fill
+ * inside a dark outline, sized to the sheet's letters.
+ */
+class Ps2ComposeFont(val image: ImageBitmap, val glyphs: Ps2Glyphs) {
+    /** The face for what the sheet lacks, at 1 frame pixel per unit; drawn scaled. */
+    private val other = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textSize = OTHER_SIZE
+    }
+
+    fun otherWidth(ch: Char): Float = other.measureText(ch.toString()) + 3f
+
+    /** Width of [text] in frame pixels at [scale]. */
+    fun width(text: String, scale: Float = 1f): Float = glyphs.width(text, scale) { otherWidth(it) }
+
+    internal fun otherPaint(): Paint = other
+
+    companion object {
+        /** The system face's size for a 40-pixel cell, and where its baseline sits in the cell. */
+        const val OTHER_SIZE = 26f
+        const val OTHER_BASELINE = 29f
+    }
+}
+
+/** What PS2 Mode's Compose screens need from the BIOS, read once when PS2 Mode starts. */
+object Ps2Assets {
+    val font = mutableStateOf<Ps2ComposeFont?>(null)
+
+    @Volatile private var loading = false
+
+    fun load(context: Context) {
+        if (font.value != null || loading) return
+        loading = true
+        Thread({
+            runCatching {
+                val file = activeBiosFile(context) ?: return@runCatching
+                val bios = Ps2Bios.open(file) ?: return@runCatching
+                val sheet = bios.asciiFont() ?: return@runCatching
+                val px = IntArray(sheet.width * sheet.height)
+                for (i in px.indices) {
+                    val r = sheet.rgba[i * 4].toInt() and 0xFF
+                    val g = sheet.rgba[i * 4 + 1].toInt() and 0xFF
+                    val b = sheet.rgba[i * 4 + 2].toInt() and 0xFF
+                    val a = sheet.rgba[i * 4 + 3].toInt() and 0xFF
+                    px[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                val bmp = Bitmap.createBitmap(px, sheet.width, sheet.height, Bitmap.Config.ARGB_8888)
+                val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet))
+                android.os.Handler(android.os.Looper.getMainLooper()).post { font.value = made }
+            }.onFailure { Log.w(Ps2View.TAG, "PS2 Mode font", it) }
+            loading = false
+        }, "ps2-assets").start()
+    }
+}
+
+/**
+ * Draws [text] with its top left at ([x], [y]) in frame pixels. [unit] is screen pixels per frame
+ * pixel; [color] tints the letters' fill (the outline stays dark), as the console's vertex colour
+ * does.
+ */
+fun DrawScope.ps2Text(
+    font: Ps2ComposeFont,
+    text: String,
+    x: Float,
+    y: Float,
+    unit: Float,
+    color: Color,
+    scale: Float = 1f,
+    alpha: Float = 1f,
+) {
+    if (alpha <= 0f) return
+    val tint = ColorFilter.tint(color, BlendMode.Modulate)
+    var px = x
+    for (ch in text) {
+        val i = font.glyphs.index(ch)
+        if (i >= 0) {
+            val w = font.glyphs.width(i)
+            val sx = font.glyphs.u0[i].roundToInt()
+            val sw = (font.glyphs.u1[i] - font.glyphs.u0[i]).roundToInt().coerceAtLeast(1)
+            val cy = (i / 8) * 40
+            drawImage(
+                font.image,
+                srcOffset = IntOffset(sx, cy),
+                srcSize = IntSize(sw, 40),
+                dstOffset = IntOffset((px * unit).roundToInt(), (y * unit).roundToInt()),
+                dstSize = IntSize((w * scale * unit).roundToInt().coerceAtLeast(1), (40f * scale * unit).roundToInt().coerceAtLeast(1)),
+                alpha = alpha,
+                colorFilter = tint,
+            )
+            px += (w - 3f) * scale
+        } else {
+            val paint = font.otherPaint()
+            val size = Ps2ComposeFont.OTHER_SIZE * scale * unit
+            val bx = (px + 1.5f * scale) * unit
+            val by = (y + Ps2ComposeFont.OTHER_BASELINE * scale) * unit
+            drawIntoCanvas { canvas ->
+                val stroke = Paint(paint).apply {
+                    textSize = size
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3f * scale * unit
+                    strokeJoin = Paint.Join.ROUND
+                    this.color = Color.Black.copy(alpha = alpha).toArgb()
+                }
+                val fill = Paint(paint).apply {
+                    textSize = size
+                    style = Paint.Style.FILL
+                    this.color = color.copy(alpha = alpha * color.alpha).toArgb()
+                }
+                canvas.nativeCanvas.drawText(ch.toString(), bx, by, stroke)
+                canvas.nativeCanvas.drawText(ch.toString(), bx, by, fill)
+            }
+            px += font.otherWidth(ch) * scale
+        }
+    }
+}
+
+/** [ps2Text] centred on [cx]. */
+fun DrawScope.ps2TextCentred(font: Ps2ComposeFont, text: String, cx: Float, y: Float, unit: Float, color: Color, scale: Float = 1f, alpha: Float = 1f) =
+    ps2Text(font, text, cx - font.width(text, scale) / 2f, y, unit, color, scale, alpha)
+
+/** [ps2Text] ending at [right]. */
+fun DrawScope.ps2TextRight(font: Ps2ComposeFont, text: String, right: Float, y: Float, unit: Float, color: Color, scale: Float = 1f, alpha: Float = 1f) =
+    ps2Text(font, text, right - font.width(text, scale), y, unit, color, scale, alpha)
+
+/** The point in screen pixels of frame point ([x], [y]). */
+fun ps2Point(x: Float, y: Float, unit: Float) = Offset(x * unit, y * unit)

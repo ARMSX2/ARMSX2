@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "صورة غير مضغوطة",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "وضع PS2",
+  "ps2.needsBios": "يحتاج وضع PS2 إلى BIOS لجهاز PS2.",
+  "ps2.browser": "المتصفح",
+  "ps2.sysconf": "إعدادات النظام",
+  "ps2.version": "معلومات الإصدار",
+  "ps2.memoryCard": "بطاقة الذاكرة",
+  "ps2.saves": "ملفات حفظ",
+  "ps2.noSaves": "لا توجد ملفات حفظ على بطاقة الذاكرة هذه.",
+  "ps2.noGames": "لا توجد ألعاب في المكتبة بعد.",
+  "ps2.enter": "دخول",
+  "ps2.options": "خيارات",
+  "ps2.info": "معلومات",
+  "ps2.empty": "لا يوجد شيء هنا.",
+  "ps2.bios": "BIOS"
 }

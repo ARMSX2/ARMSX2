@@ -2243,5 +2243,19 @@
  "arcade.part.unpacked": "uma imagem descompactada",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "Modo PS2",
+  "ps2.needsBios": "O Modo PS2 precisa de uma BIOS de PS2.",
+  "ps2.browser": "Navegador",
+  "ps2.sysconf": "Configuração do sistema",
+  "ps2.version": "Informações da versão",
+  "ps2.memoryCard": "Cartão de memória",
+  "ps2.saves": "jogos salvos",
+  "ps2.noSaves": "Nenhum jogo salvo neste cartão de memória.",
+  "ps2.noGames": "Ainda não há jogos na biblioteca.",
+  "ps2.enter": "Entrar",
+  "ps2.options": "Opções",
+  "ps2.info": "Info",
+  "ps2.empty": "Nada aqui.",
+  "ps2.bios": "BIOS"
 }

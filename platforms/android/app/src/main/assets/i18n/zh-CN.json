@@ -2241,5 +2241,19 @@
  "arcade.part.unpacked": "已解压的镜像",
  "arcade.board.246": "System 246",
  "arcade.board.256": "System 256",
- "arcade.board.super256": "Super System 256"
+ "arcade.board.super256": "Super System 256",
+  "ps2.mode": "PS2 模式",
+  "ps2.needsBios": "PS2 模式需要 PS2 BIOS。",
+  "ps2.browser": "浏览器",
+  "ps2.sysconf": "系统设置",
+  "ps2.version": "版本信息",
+  "ps2.memoryCard": "记忆卡",
+  "ps2.saves": "个存档",
+  "ps2.noSaves": "此记忆卡上没有存档。",
+  "ps2.noGames": "游戏库中还没有游戏。",
+  "ps2.enter": "确定",
+  "ps2.options": "选项",
+  "ps2.info": "信息",
+  "ps2.empty": "这里什么都没有。",
+  "ps2.bios": "BIOS"
 }
