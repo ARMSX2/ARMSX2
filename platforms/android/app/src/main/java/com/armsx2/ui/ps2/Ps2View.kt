@@ -652,27 +652,15 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
 
     private val rnd = java.util.Random()
 
-    /** Bunched in one to three groups when they arrive, as the BIOS varies it from boot to boot. */
-    private val groups = 1 + rnd.nextInt(3)
-    private val startPhase = FloatArray(7) { k -> TAU * (k * groups / 7) / groups - 0.04f * k }
-
-    /** One bunch takes about 6 s to spread evenly round the ring; two or three groups about 3. */
-    private val spreadFrom = if (groups == 1) 10.3f else 10.9f
-    private val spreadTime = if (groups == 1) 6.3f else 3.2f
+    /**
+     * The orbs ride one ring as the BIOS turns it: orb k at Theta + k psi round it, Theta the common
+     * spin and psi the spacing, which turns about 6 degrees a second, so the seven fall into three,
+     * four or five groups or spread evenly as psi passes 120, 90, 72 or 360 m / 7. Where psi starts
+     * is the look of this boot.
+     */
+    private val psi0 = rnd.nextFloat() * 360f
+    private val theta0 = rnd.nextFloat() * 360f
     private val flipPhase = rnd.nextFloat() * TAU
-
-    /** How far each orb moves along the ring to spread evenly round it, turned to sit nearest the groups. */
-    private val spreadBy = run {
-        var sx = 0f; var sy = 0f
-        for (k in 0 until 7) { val d = startPhase[k] - TAU * k / 7f; sx += cos(d); sy += sin(d) }
-        val base = atan2(sy, sx)
-        FloatArray(7) { k ->
-            var d = (base + TAU * k / 7f - startPhase[k]) % TAU
-            if (d > PI.toFloat()) d -= TAU
-            if (d < -PI.toFloat()) d += TAU
-            d
-        }
-    }
 
     /** Where each orb comes in from: off to the side and further away. */
     private val gatherFrom = Array(7) { k ->
@@ -690,67 +678,75 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private val orb = FloatArray(3)
 
     /**
-     * Orb [k] at [t] on the unit sphere's scale (x right, y down, z away). The ring flips about the
-     * horizontal axis while the orbs run round it; they ride it in their groups, then spread evenly.
-     * While gathering each swirls in from [gatherFrom].
+     * Orb [k] at [t] in the console's camera space ([orb] = x, y, z): on a ring through the hub whose
+     * normal turns about the scene's right-hand axis, its radius easing out to 16.85 after the orbs
+     * gather ([ringScale] shrinks it to System Configuration's hub). While gathering each swirls in
+     * from [gatherFrom].
      */
-    private fun orbAt(k: Int, t: Float) {
-        val spread = smooth((t - spreadFrom) / spreadTime)
-        val phi = ORB_SPEED * t + startPhase[k] + spreadBy[k] * spread
-        val flip = FLIP_SPEED * t + flipPhase
-        val ring = sin(phi)
-        var x = cos(phi)
-        var y = ring * cos(flip)
-        var z = ring * sin(flip)
+    private fun orbAt(k: Int, t: Float, ringScale: Float = 1f) {
+        val f = t * FIELDS
+        val r = (16.85f - 3.56f * exp(-(f - 552f) / 215f)) * ringScale
+        val flip = flipPhase + FLIP_RATE * f
+        val nx = cos(flip) * OE1[0] + sin(flip) * OE2[0]
+        val ny = cos(flip) * OE1[1] + sin(flip) * OE2[1]
+        val nz = cos(flip) * OE1[2] + sin(flip) * OE2[2]
+        // In the ring: u along the flip axis, w = n x u.
+        val wx = ny * OA[2] - nz * OA[1]; val wy = nz * OA[0] - nx * OA[2]; val wz = nx * OA[1] - ny * OA[0]
+        val th = (theta0 + THETA_RATE * f + k * (psi0 + PSI_RATE * f)) * DEG
+        val c = cos(th); val s = sin(th)
+        var x = r * (c * OA[0] + s * wx)
+        var y = r * (c * OA[1] + s * wy)
+        var z = r * (c * OA[2] + s * wz)
         val g = smooth((t - GATHER_FROM) / (GATHER_TO - GATHER_FROM))
         val away = (1f - g) * sqrt(1f - g)
         if (away > 0f) {
             val o = gatherFrom[k]
             val swirl = 1.4f * (1f - g)
             val sc = cos(swirl); val ss = sin(swirl)
-            x += (o[0] * sc - o[1] * ss) * away
-            y += (o[0] * ss + o[1] * sc) * away
-            z += o[2] * away
+            x += (o[0] * sc - o[1] * ss) * away * 16.85f
+            y += (o[0] * ss + o[1] * sc) * away * 16.85f
+            z += o[2] * away * 16.85f
         }
-        orb[0] = x; orb[1] = y; orb[2] = z
+        orb[0] = ORB_CX + x; orb[1] = ORB_CY + y; orb[2] = ORB_CZ + z
     }
 
     /**
      * The orbs as the menu draws them: each a line trail of its last 1.9 s, a soft glow (TEXOCRBL,
      * (48, 98, 128) at alpha 60) and a white heart (TEXOCRLE), all scaled for depth.
      */
-    private fun orbs(t: Float, cx: Float = ORB_X, cy: Float = ORB_Y, radius: Float = ORB_R, room: Int = 0) {
+    private fun orbs(t: Float, ringScale: Float = 1f, room: Int = 0) {
         val on = ((t - GATHER_FROM) / 0.4f).coerceIn(0f, 1f)
         val blue = smooth((t - 7.6f) / 1.65f)
         val trail = on * (0.25f + 0.75f * smooth((t - 8.6f) / 0.8f))
         for (k in 0 until 7) {
             val col = gatherColour[k]
             val r = col[0] + (48f - col[0]) * blue; val g = col[1] + (98f - col[1]) * blue; val b = col[2] + (128f - col[2]) * blue
+            // The trail: 48 segments 3 frames apart (2.4 s), each channel fading at its own rate, red
+            // as (1 - x)^4, green (1 - x)^2 and blue straight down, x = i / 43, as the BIOS colours it.
             var lx = 0f; var ly = 0f
+            var lr = 0f; var lg = 0f; var lb = 0f
             for (i in 0..48) {
-                val ti = t - i * 0.04f
+                val ti = t - i * 3f / FIELDS
                 if (ti < GATHER_FROM) break
-                orbAt(k, ti)
-                val d = ORB_DEPTH + orb[2]
-                val x = cx + radius * ORB_DEPTH * orb[0] / d
-                val y = cy + radius * ASPECT_ORB * ORB_DEPTH * orb[1] / d
-                if (i > 0) {
-                    val k0 = trail * (1f - (i - 1) / 48f); val k1 = trail * (1f - i / 48f)
-                    gl.line(lx, ly, x, y, r * k0, g * k0, b * k0, 128f, r * k1, g * k1, b * k1, 128f)
-                }
-                lx = x; ly = y
+                orbAt(k, ti, ringScale)
+                val x = 320f + 512f * orb[0] / orb[2]
+                val y = 224f + 481.40f * orb[1] / orb[2]
+                val fx = (1f - i / 43f).coerceAtLeast(0f)
+                val cr = r * fx * fx * fx * fx * trail; val cg = g * fx * fx * trail; val cb = b * fx * trail
+                if (i > 0) gl.line(lx, ly, x, y, lr, lg, lb, 128f, cr, cg, cb, 128f)
+                lx = x; ly = y; lr = cr; lg = cg; lb = cb
             }
         }
-        // In System Configuration the trails are drawn over what is there, their dark tails too.
-        gl.flush(0, if (room == 0) Ps2Gl.Blend.ADD else Ps2Gl.Blend.OPAQUE)
+        // The trails are drawn over what is there, as the BIOS draws them: crossing ones do not add up,
+        // and in System Configuration their dark tails darken the room.
+        gl.flush(0, Ps2Gl.Blend.OPAQUE)
         for (pass in 0..1) {
             for (k in 0 until 7) {
-                orbAt(k, t)
-                val d = ORB_DEPTH + orb[2]
-                if (d < 0.5f) continue
-                val s = ORB_DEPTH / d
-                val x = cx + radius * s * orb[0]
-                val y = cy + radius * ASPECT_ORB * s * orb[1]
+                orbAt(k, t, ringScale)
+                if (orb[2] < 5f) continue
+                val s = ORB_CZ / orb[2]
+                val x = 320f + 512f * orb[0] / orb[2]
+                val y = 224f + 481.40f * orb[1] / orb[2]
                 if (pass == 0) {
                     val col = gatherColour[k]
                     val r = col[0] + (48f - col[0]) * blue; val g = col[1] + (98f - col[1]) * blue; val b = col[2] + (128f - col[2]) * blue
@@ -809,7 +805,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
             val now = java.time.LocalTime.now()
             val clock = Ps2SysRoom.Clock(now.hour, now.minute, now.second + now.nano / 1e9f)
             room.draw(t * FIELDS, (t - roomEnteredAt) * FIELDS, clock, focus - roomFirst, slots, slotBlue) { intoCopy ->
-                orbs(t, HUB_X, HUB_Y, HUB_R, room = if (intoCopy) 2 else 1)
+                orbs(t, ringScale = HUB_RING, room = if (intoCopy) 2 else 1)
             }
             room.frame.bind()
             gl.sprite(0f, 0f, 640f, 52f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
@@ -922,23 +918,28 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
             intArrayOf(0, 2, 1, 3), intArrayOf(4, 5, 6, 7), // -z, +z
         )
 
-        /** System Configuration's hub, where the orbs circle smaller round the clock, and its five cube places. */
-        const val HUB_X = 268.1f
-        const val HUB_Y = 223.9f
-        const val HUB_R = 45f
+        /** System Configuration's five cube places. */
         const val ROOM_SLOTS = 5
 
         /** The console's fields a second: the BIOS's frame counter's rate. */
         const val FIELDS = 59.94f
 
-        /** The orbs' ring: centre and radius in frame pixels, depth in radii, speeds in radians a second. */
-        const val ORB_X = 268f
-        const val ORB_Y = 223f
-        const val ORB_R = 81f
-        const val ASPECT_ORB = 0.933f
-        const val ORB_DEPTH = 6.5f
-        const val ORB_SPEED = 2.7f
-        const val FLIP_SPEED = 1.96f
+        /**
+         * The orbs' ring in the console's camera space: its centre (the clock's hub), the axis its normal
+         * turns about (the scene's right) with two axes square to it, and its rates a frame: the flip
+         * (radians), the common spin and the spacing (degrees).
+         */
+        const val ORB_CX = -10.4411f
+        const val ORB_CY = -0.2276f
+        const val ORB_CZ = 102.9865f
+        val OA = floatArrayOf(0.98912f, -0.02416f, 0.14513f)
+        val OE1 = floatArrayOf(0.0239f, 0.99971f, 0.00351f)
+        val OE2 = floatArrayOf(-0.14517f, 0f, 0.98941f)
+        const val FLIP_RATE = -0.0315f
+        const val THETA_RATE = -2.22f
+        const val PSI_RATE = -0.103f
+        /** System Configuration's orbs circle the hub smaller: 45 frame pixels across its ring's radius. */
+        const val HUB_RING = 0.537f
 
         fun smooth(x: Float): Float { val c = x.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
 
