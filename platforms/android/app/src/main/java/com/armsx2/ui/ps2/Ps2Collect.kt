@@ -126,7 +126,8 @@ internal fun Ps2HiddenHost(content: @Composable () -> Unit) {
                 .requiredHeight(1200.dp)
                 .graphicsLayer { alpha = 0f },
         ) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
+            // The tab's file pickers open PS2 Mode's own browser (Ps2PickersFor).
+            Ps2PickersFor { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() } }
         }
     }
 }

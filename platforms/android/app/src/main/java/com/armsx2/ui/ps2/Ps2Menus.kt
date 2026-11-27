@@ -132,7 +132,7 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
                 context.contentResolver.takePersistableUriPermission(picked, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        val target = if (picked.scheme == "file") picked.path.orEmpty() else picked.toString()
+        val target = Ps2Picker.pathOf(context, picked) ?: picked.toString()
         val ok = runCatching { kr.co.iefriends.pcsx2.NativeApp.setElfDiscOverride(elf.uri.toString(), target) }.getOrDefault(false)
         controller.tell(I18n.get(if (ok) "games.elfDisc.set" else "games.elfDisc.failed"), error = !ok)
     }
@@ -292,7 +292,11 @@ internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List
         add(SettingsCategory.Advanced)
         add(SettingsCategory.Patches)
     }
-    return categories.map { c -> tab(c, categoryTitle(c)) }
+    // Patches and cheats are PS2 Mode's own list, for the game these settings are for.
+    return categories.map { c ->
+        if (c == SettingsCategory.Patches) Ps2Node.Action("tab.Patches", categoryTitle(c)) { Ps2Open.patches(game) }
+        else tab(c, categoryTitle(c))
+    }
 }
 
 /** A settings tab's own content, as the settings screen shows it for [category]. */

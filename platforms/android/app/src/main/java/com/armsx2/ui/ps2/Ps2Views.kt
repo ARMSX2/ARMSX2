@@ -66,6 +66,8 @@ private const val ROWS_BOTTOM = 382f
 /** A note in a list of rows: wrapped, in the console's quieter grey. */
 private const val NOTE_SCALE = 0.55f
 private const val NOTE_PITCH = 18f
+private const val NOTE_WIDTH = 340f
+private const val NOTE_TOP = 10f
 
 /** What one item takes in a list of rows: a row, or a note's wrapped lines. */
 private class RowBlock(val index: Int, val lines: List<String>?, val height: Float)
@@ -95,8 +97,10 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     val blocks = remember(items, font) {
         items.mapIndexed { i, item ->
             if (item is Ps2Node.Line) {
-                val lines = item.title.split('\n').flatMap { wrap(font, it, 520f, NOTE_SCALE).ifEmpty { listOf("") } }
-                RowBlock(i, lines, lines.size * NOTE_PITCH + 6f)
+                // Wrapped to the list's side of the screen, clear of the ring, with room above it
+                // for the full-size row before it, whose letters reach below its pitch.
+                val lines = item.title.split('\n').flatMap { wrap(font, it, NOTE_WIDTH, NOTE_SCALE).ifEmpty { listOf("") } }
+                RowBlock(i, lines, lines.size * NOTE_PITCH + NOTE_TOP + 4f)
             } else {
                 RowBlock(i, null, ROWS_PITCH)
             }
@@ -117,7 +121,8 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
     val description = when (node) {
         is Ps2Node.Setting -> node.description
-        is Ps2Node.Folder -> node.subtitle?.takeIf { it.length > 40 }
+        is Ps2Node.Action -> node.description ?: node.subtitle?.takeIf { it.length > 32 }
+        is Ps2Node.Folder -> node.subtitle?.takeIf { it.length > 32 }
         else -> null
     }
     val info = Ps2Ui.showInfo && description != null
@@ -178,7 +183,7 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             }
             if (info && node != null && description != null) {
                 ps2TextCentred(font, node.title, ROWS_TITLE_X, ROWS_TOP, unit, Ps2Colors.Selected, fitScale(font, node.title, 0.8f, 400f))
-                for ((k, line) in wrap(font, description, 400f, NOTE_SCALE).take(8).withIndex()) {
+                for ((k, line) in wrap(font, description, NOTE_WIDTH, NOTE_SCALE).take(9).withIndex()) {
                     ps2TextCentred(font, line, ROWS_TITLE_X, ROWS_TOP + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
                 }
             } else {
@@ -190,7 +195,7 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     val lines = b.lines
                     if (lines != null) {
                         for ((n, l) in lines.withIndex()) {
-                            val ly = y + n * NOTE_PITCH
+                            val ly = y + NOTE_TOP + n * NOTE_PITCH
                             if (ly < ROWS_TOP - 1f || ly > ROWS_BOTTOM - 12f) continue
                             ps2TextCentred(font, l, ROWS_TITLE_X, ly, unit, Ps2Colors.Dim, NOTE_SCALE)
                         }
@@ -466,7 +471,7 @@ internal fun Ps2KeyboardOverlay() {
             },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                drawRect(Color.Black.copy(alpha = 0.78f))
+                drawRect(Color.Black.copy(alpha = 0.9f))
                 val hint = kb.hint
                 ps2TextCentred(font, hint, 320f, 64f, unit, Ps2Colors.Title, fitScale(font, hint, 0.8f, 560f))
                 // The typed text on its band, its end always in sight.
@@ -672,5 +677,35 @@ fun Ps2Notify(key: String, title: String, message: String, ok: String, onOk: () 
         val d = Ps2Controller.Dialog(text, listOf(Ps2Option(ok) { k() }), focus = 0, onDismiss = { k() })
         c.dialog = d
         onDispose { if (c.dialog === d) c.dialog = null }
+    }
+}
+
+/**
+ * A list to choose one item from, opened as one of PS2 Mode's lists of rows while this is composed
+ * (the app's own pickers, in PS2 Mode); the chosen item reads "in use". Closing the list without a
+ * choice is [onDismiss]; the caller ends the picker by no longer composing it.
+ */
+@Composable
+fun Ps2PickList(key: String, title: String, items: List<Pair<String, Boolean>>, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val c = Ps2Ui.controller
+    val pick by rememberUpdatedState(onPick)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val active = I18n.get("backend.driver.active")
+    DisposableEffect(key) {
+        val picked = booleanArrayOf(false)
+        val folder = Ps2Node.Folder("pick.$key", title, layout = Ps2Layout.ROWS, onClose = { if (!picked[0]) dismiss() }) {
+            items.mapIndexed { i, (name, on) ->
+                Ps2Node.Action("pick.$key.$i", name, sub = if (on) active else null) {
+                    picked[0] = true
+                    pick(i)
+                }
+            }
+        }
+        c.open(folder)
+        onDispose {
+            picked[0] = true
+            val at = c.levels.indexOfFirst { it.node === folder }
+            if (at >= 0) c.closeTo(at)
+        }
     }
 }

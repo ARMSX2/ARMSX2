@@ -329,10 +329,12 @@ private fun MicTestRow(device: String) {
     }
 
     SettingsDivider()
+    // PS2 Mode: the level as a bar of marks under the item while the test runs.
+    val meter = if (testing) "|".repeat((level.coerceIn(0f, 1f) * 24).toInt()).padEnd(24, '.') else null
     MicActionRow(
         "audio.mic.test",
         str(if (testing) "audio.mic.test.stop" else "audio.mic.test"),
-        str(if (failed) "audio.mic.test.failed" else "audio.mic.test.description"),
+        meter ?: str(if (failed) "audio.mic.test.failed" else "audio.mic.test.description"),
         toggle,
     )
 
@@ -347,6 +349,11 @@ private fun MicTestRow(device: String) {
 /** A tappable label and subtitle, reachable with the pad like the shared rows. */
 @Composable
 private fun MicActionRow(controllerId: String, label: String, description: String, onClick: () -> Unit) {
+    // PS2 Mode: the action as an item, its words (and the test's level) as its value.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(controllerId, label, sub = description) { onClick() })
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()

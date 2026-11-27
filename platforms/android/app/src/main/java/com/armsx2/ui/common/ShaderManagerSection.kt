@@ -158,6 +158,81 @@ fun ShaderManagerSection() {
         }
     }
 
+    // PS2 Mode: the packs as one of its lists; a download or an import shows the console's bar.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val controller = com.armsx2.ui.ps2.Ps2Ui.controller
+        val picker = com.armsx2.ui.ps2.rememberPs2Picker()
+        val title = str("renderer.shaderPack.label")
+        val presetsWord = str("renderer.shaderPack.presets")
+        val none = str("renderer.shaderPack.noneInstalled")
+        val deleteWord = str("action.delete")
+        val downloadWord = str("backend.driver.download")
+        val importFolder = str("renderer.shaderPack.import.folder")
+        val importZip = str("renderer.shaderPack.import.zip")
+        val desc = str("renderer.shaderPack.description")
+        // The bar follows the work this section already tracks.
+        LaunchedEffect(busyId) {
+            if (busyId == null) return@LaunchedEffect
+            val p = controller.startProgress(title) { cancelFlag.set(true) }
+            try {
+                androidx.compose.runtime.snapshotFlow { Triple(downloaded, extracted, indexing) }.collect { (d, e, i) ->
+                    p.fraction = when {
+                        e != null && e.second > 0 -> e.first.toFloat() / e.second
+                        d != null && d.second > 0 -> d.first.toFloat() / d.second
+                        else -> -1f
+                    }
+                    p.detail = when {
+                        i -> null
+                        e != null -> "${e.first} / ${e.second}"
+                        d != null -> com.armsx2.ui.ps2.Ps2Picker.sizeText(d.first) + " / " + com.armsx2.ui.ps2.Ps2Picker.sizeText(d.second)
+                        else -> null
+                    }
+                }
+            } finally {
+                controller.finish(p)
+            }
+        }
+        LaunchedEffect(message) { message?.let { controller.tell(it, error = false); message = null } }
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Folder("shaderPacks", title, sub = desc, layout = com.armsx2.ui.ps2.Ps2Layout.ROWS, live = true) {
+                buildList {
+                    installed.forEach { pack ->
+                        add(
+                            com.armsx2.ui.ps2.Ps2Node.Action(
+                                "shaderPack.${pack.id}", pack.name, sub = "${pack.presetCount} $presetsWord",
+                                options = listOf(com.armsx2.ui.ps2.Ps2Option(deleteWord) {
+                                    controller.ask("$deleteWord\n${pack.name}", yes = deleteWord) {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { ShaderRepo.delete(pack) }
+                                            refreshInstalled()
+                                        }
+                                    }
+                                }),
+                            ) {},
+                        )
+                    }
+                    if (installed.isEmpty() && scanned) add(com.armsx2.ui.ps2.Ps2Node.Line("shaderPack.none", none, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                    add(
+                        com.armsx2.ui.ps2.Ps2Node.Folder("shaderPack.downloads", downloadWord, layout = com.armsx2.ui.ps2.Ps2Layout.ROWS) {
+                            ShaderRepo.baseSources().map { source ->
+                                com.armsx2.ui.ps2.Ps2Node.Action("shaderPack.remote.${source.id}", source.name, sub = source.description.takeIf { it.length <= 32 }) {
+                                    if (busyId == null) startDownload(source)
+                                }
+                            }
+                        },
+                    )
+                    add(com.armsx2.ui.ps2.Ps2Node.Action("shaderPack.import.folder", importFolder) {
+                        picker.folder(importFolder) { doc -> runImport { withContext(Dispatchers.IO) { ShaderRepo.importFromTree(context, doc.uri) } } }
+                    })
+                    add(com.armsx2.ui.ps2.Ps2Node.Action("shaderPack.import.zip", importZip) {
+                        picker.file(importZip, setOf("zip")) { uri -> runImport { withContext(Dispatchers.IO) { ShaderRepo.importFromZip(context, uri) } } }
+                    })
+                }
+            },
+        )
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(str("renderer.shaderPack.label"), str("renderer.shaderPack.description"))
 

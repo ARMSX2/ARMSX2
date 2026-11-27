@@ -81,8 +81,10 @@ object Ps2Input {
         if (com.armsx2.ui.home.LibraryKeyboard.visible.value) return false
         // A button being bound takes the key itself.
         Ps2Ui.controller.keyCapture?.let { capture -> if (capture(event)) return true }
-        // A hotkey being bound is taken further on, where the app binds hotkeys.
+        // A hotkey being bound is taken further on, where the app binds hotkeys; a pad button,
+        // stick direction or macro trigger being bound goes to the Controls tab that asked for it.
         if (com.armsx2.input.ControllerMappings.captureHotkey.value != null) return false
+        if (com.armsx2.input.ControllerMappings.padCapturing.value) return false
         val b = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> Ps2Button.UP
             KeyEvent.KEYCODE_DPAD_DOWN -> Ps2Button.DOWN
@@ -103,4 +105,18 @@ object Ps2Input {
     }
 
     private val REPEATS = setOf(Ps2Button.UP, Ps2Button.DOWN, Ps2Button.LEFT, Ps2Button.RIGHT)
+
+    /** PS2 Mode's menus take stick and HAT moves: it is up, out of a game, with no app screen over it. */
+    fun takesNav(): Boolean =
+        Ps2Mode.active.value && MainActivityRuntime.eState.value == EmuState.STOPPED && !Ps2Ui.panelOpen()
+
+    /** A stick or HAT move (held ones repeat from the caller), as the D-pad's press. */
+    fun nav(dx: Int, dy: Int) {
+        when {
+            dy < 0 -> dispatch(Ps2Button.UP)
+            dy > 0 -> dispatch(Ps2Button.DOWN)
+            dx < 0 -> dispatch(Ps2Button.LEFT)
+            dx > 0 -> dispatch(Ps2Button.RIGHT)
+        }
+    }
 }

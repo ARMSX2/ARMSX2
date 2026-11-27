@@ -54,6 +54,10 @@ fun RendererBackendSection(state: MutableState<Settings>) {
     }
 
     SettingsDivider()
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("backend.applyRestart", str("backend.applyRestart")) { MainActivityRuntime.restart() })
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.End,

@@ -679,6 +679,8 @@ internal fun clipboardText(context: Context): String? {
  */
 @Composable
 fun RemotePlayNoticeBanner() {
+    // PS2 Mode says it as one of its own notices.
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     val notice by RemotePlayHost.notice
 
     // Keyed on the notice, so a second one during the first restarts the clock.

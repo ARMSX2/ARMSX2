@@ -173,6 +173,9 @@ internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit)
     }
     // Report a problem and the prompts around it, in PS2 Mode's own screens.
     com.armsx2.ui.bugreport.Ps2ReportFlow(Ps2Ui.controller, inGame)
+    Ps2BannerNotices()
+    Ps2ShaderParams()
+    if (!inGame) Ps2DriverOffer()
     content()
     val font = Ps2Assets.font.value ?: return
     Ps2DialogLayer(font)
@@ -769,8 +772,8 @@ private fun Ps2DialogLayer(font: Ps2ComposeFont) {
                         }
                         c.back()
                     } else if (o != null) {
-                        val i = ((fy - 160f) / 32f).toInt()
-                        if (fx > 330f && fy >= 160f && i in o.options.indices) { o.focus = i; c.confirm() } else c.back()
+                        val i = optionsFirst(o) + ((fy - 160f) / 32f).toInt()
+                        if (fx > 330f && fy >= 160f && i in o.options.indices && i < optionsFirst(o) + OPTIONS_SHOWN) { o.focus = i; c.confirm() } else c.back()
                     }
                 }
             },
@@ -789,15 +792,27 @@ private fun Ps2DialogLayer(font: Ps2ComposeFont) {
                         x += font.width(l, 0.75f) + 30f
                     }
                 } else if (o != null) {
+                    // A window of the options, scrolling with the cursor when there are more than fit.
+                    val first = optionsFirst(o)
+                    val shown = min(OPTIONS_SHOWN, o.options.size)
                     drawRect(Color.Black.copy(alpha = 0.45f))
-                    drawRect(Color(0xFF101030).copy(alpha = 0.9f), Offset(330f * unit, 110f * unit), Size(290f * unit, (60f + o.options.size * 32f) * unit))
-                    ps2Text(font, o.title, 344f, 118f, unit, Ps2Colors.Title, 0.6f)
-                    for ((k, opt) in o.options.withIndex()) ps2Text(font, opt.title, 352f, 160f + k * 32f, unit, if (k == o.focus) Ps2Colors.Selected else Ps2Colors.Unselected, 0.7f)
+                    drawRect(Color(0xFF101030).copy(alpha = 0.9f), Offset(330f * unit, 110f * unit), Size(290f * unit, (60f + shown * 32f) * unit))
+                    ps2Text(font, o.title, 344f, 118f, unit, Ps2Colors.Title, fitScale(font, o.title, 0.6f, 262f))
+                    for (k in first until min(o.options.size, first + OPTIONS_SHOWN)) {
+                        val opt = o.options[k]
+                        ps2Text(font, opt.title, 352f, 160f + (k - first) * 32f, unit, if (k == o.focus) Ps2Colors.Selected else Ps2Colors.Unselected, fitScale(font, opt.title, 0.7f, 256f))
+                    }
+                    if (first > 0) drawPath(Path().apply { moveTo(600f * unit, 162f * unit); lineTo(612f * unit, 162f * unit); lineTo(606f * unit, 154f * unit); close() }, Color(0xFF9A9AA2))
+                    if (first + OPTIONS_SHOWN < o.options.size) drawPath(Path().apply { moveTo(600f * unit, (150f + shown * 32f) * unit); lineTo(612f * unit, (150f + shown * 32f) * unit); lineTo(606f * unit, (158f + shown * 32f) * unit); close() }, Color(0xFF9A9AA2))
                 }
             }
         }
     }
 }
+
+/** How many options the options list shows at once, and the first one shown for the cursor. */
+private const val OPTIONS_SHOWN = 7
+private fun optionsFirst(o: Ps2Controller.Options): Int = (o.focus - OPTIONS_SHOWN / 2).coerceIn(0, max(0, o.options.size - OPTIONS_SHOWN))
 
 private fun buttonsWidth(font: Ps2ComposeFont, labels: List<String>) = labels.sumOf { font.width(it, 0.75f).toDouble() }.toFloat() + 30f * (labels.size - 1)
 

@@ -117,7 +117,7 @@ object MenuSfx {
      * Returns how many clips were imported.
      */
     fun importFromTree(context: Context, treeUri: Uri): Int {
-        val tree = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
+        val tree = com.armsx2.ui.common.treeDocument(context, treeUri) ?: return 0
         var copied = 0
         val dir = sfxDir(context)
         tree.listFiles().forEach { doc ->

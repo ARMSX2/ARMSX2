@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.armsx2.i18n.I18n
 import java.io.File
@@ -36,20 +37,23 @@ class Ps2Picker internal constructor(
 ) {
     private enum class Mode { FILE, FOLDER, SAVE }
 
-    /** A file of [extensions] (any when empty, lower case, no dot); [onPick] gets it as a Uri. */
-    fun file(title: String, extensions: Set<String> = emptySet(), mime: Array<String> = arrayOf("*/*"), onPick: (Uri) -> Unit) =
+    /**
+     * A file of [extensions] (any when empty, lower case, no dot); [onPick] gets it as a content
+     * Uri that reads (and names itself) as a picked document does. [onCancel] when nothing is picked.
+     */
+    fun file(title: String, extensions: Set<String> = emptySet(), mime: Array<String> = arrayOf("*/*"), onCancel: () -> Unit = {}, onPick: (Uri) -> Unit) =
         askAllFiles {
-            browse(title, Mode.FILE, extensions, other = { openFile(mime) { it?.let(onPick) } }) { picked ->
+            browse(title, Mode.FILE, extensions, onCancel, other = { openFile(mime) { if (it != null) onPick(it) else onCancel() } }) { picked ->
                 picked.uri?.let(onPick)
             }
         }
 
     /** A folder; [onPick] gets it as a DocumentFile (a tree from the system's picker, a path otherwise). */
-    fun folder(title: String, onPick: (DocumentFile) -> Unit) =
+    fun folder(title: String, onCancel: () -> Unit = {}, onPick: (DocumentFile) -> Unit) =
         askAllFiles {
-            browse(title, Mode.FOLDER, emptySet(), other = {
+            browse(title, Mode.FOLDER, emptySet(), onCancel, other = {
                 openFolder { uri ->
-                    uri ?: return@openFolder
+                    if (uri == null) { onCancel(); return@openFolder }
                     runCatching {
                         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     }
@@ -59,22 +63,25 @@ class Ps2Picker internal constructor(
         }
 
     /** Where to write [name]: a folder is picked and the file made in it; [onPick] gets the new file's Uri. */
-    fun saveAs(title: String, name: String, mime: String = "application/octet-stream", onPick: (Uri) -> Unit) =
+    fun saveAs(title: String, name: String, mime: String = "application/octet-stream", onCancel: () -> Unit = {}, onPick: (Uri) -> Unit) =
         askAllFiles {
-            browse(title, Mode.SAVE, emptySet(), other = { createFile(name) { it?.let(onPick) } }) { picked ->
+            browse(title, Mode.SAVE, emptySet(), onCancel, other = { createFile(name) { if (it != null) onPick(it) else onCancel() } }) { picked ->
                 val dir = picked.doc ?: return@browse
-                val made = picked.file?.let { f -> Uri.fromFile(uniqueIn(f, name)) }
+                val made = picked.file?.let { f -> uniqueIn(f, name).let { runCatching { it.createNewFile() }; uriFor(it) } }
                     ?: runCatching { dir.createFile(mime, name)?.uri }.getOrNull()
-                made?.let(onPick)
+                if (made != null) onPick(made) else onCancel()
             }
         }
 
     /** What was picked: a file's Uri, or a folder (as a path when there is one). */
     private class Picked(val uri: Uri?, val doc: DocumentFile?, val file: File?)
 
-    private fun browse(title: String, mode: Mode, extensions: Set<String>, other: () -> Unit, onPick: (Picked) -> Unit) {
+    private fun browse(title: String, mode: Mode, extensions: Set<String>, onCancel: () -> Unit, other: () -> Unit, onPick: (Picked) -> Unit) {
         val depth = controller.levels.size
+        // Closing the browser's first list without a pick is a cancel; the lists closed for a pick are not.
+        var answered = false
         val done = { picked: Picked ->
+            answered = true
             controller.closeTo(depth)
             onPick(picked)
         }
@@ -82,11 +89,12 @@ class Ps2Picker internal constructor(
         val rootNodes = buildList<Ps2Node> {
             for (r in roots) add(dirNode("pick:${r.name}", r.name, r.entry, mode, extensions, done))
             add(Ps2Node.Action("pick:other", I18n.get("ps2.otherLocation")) {
+                answered = true
                 controller.closeTo(depth)
                 other()
             })
         }
-        controller.open(Ps2Node.Folder("pick", title, layout = Ps2Layout.ROWS) { rootNodes })
+        controller.open(Ps2Node.Folder("pick", title, layout = Ps2Layout.ROWS, onClose = { if (!answered) onCancel() }) { rootNodes })
     }
 
     private fun dirNode(key: String, where: String, dir: Entry, mode: Mode, extensions: Set<String>, done: (Picked) -> Unit): Ps2Node.Folder =
@@ -107,9 +115,12 @@ class Ps2Picker internal constructor(
             }
         }
 
+    /** A file by path as the content Uri the app's import code reads like a picked document. */
+    private fun uriFor(file: File): Uri = FileProvider.getUriForFile(context, authority(context), file)
+
     /** A place to browse: a path the app can read, or a folder it was given through the system's picker. */
-    private class Entry(val name: String, val isDir: Boolean, val size: Long, val file: File?, val tree: DocumentFile?) {
-        val uri: Uri? get() = file?.let { Uri.fromFile(it) } ?: tree?.uri
+    private inner class Entry(val name: String, val isDir: Boolean, val size: Long, val file: File?, val tree: DocumentFile?) {
+        val uri: Uri? get() = file?.let { uriFor(it) } ?: tree?.uri
         fun doc(): DocumentFile? = file?.let { DocumentFile.fromFile(it) } ?: tree
 
         /** Folders, then files, by name; hidden ones left out. */
@@ -171,6 +182,15 @@ class Ps2Picker internal constructor(
     }
 
     companion object {
+        private fun authority(context: Context) = context.packageName + ".ps2files"
+
+        /** The path of a file this browser handed over, for what is better opened by path (a game); else null. */
+        fun pathOf(context: Context, uri: Uri): String? = when {
+            uri.scheme == "file" -> uri.path
+            uri.authority == authority(context) -> uri.path?.removePrefix("/root")
+            else -> null
+        }
+
         /** The app may read any file by path (All files access granted). */
         fun canBrowse(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
 
@@ -225,4 +245,93 @@ fun rememberPs2Picker(): Ps2Picker {
 
 private object Ps2AllFiles {
     @Volatile var asked = false
+}
+
+/**
+ * The system's pickers for a settings tab composed out of sight while PS2 Mode is up: OpenDocument,
+ * OpenMultipleDocuments, OpenDocumentTree and CreateDocument open PS2 Mode's own browser, and its
+ * answer goes back to the tab as the system's would (nothing picked: null, as when the system's
+ * picker is backed out of). Any other request goes to the activity as it always does.
+ */
+internal class Ps2ResultRegistry(
+    private val real: androidx.activity.result.ActivityResultRegistry,
+    private val picker: Ps2Picker,
+) : androidx.activity.result.ActivityResultRegistry() {
+    private var next = 0
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <I, O> onLaunch(
+        requestCode: Int,
+        contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+        input: I,
+        options: androidx.core.app.ActivityOptionsCompat?,
+    ) {
+        val title = I18n.get("setup.button.choose")
+        when (contract) {
+            is ActivityResultContracts.OpenDocument ->
+                picker.file(title, extensionsFor(input as Array<String>), input, onCancel = { dispatchResult(requestCode, null) }) { dispatchResult(requestCode, it) }
+            is ActivityResultContracts.OpenMultipleDocuments ->
+                picker.file(title, extensionsFor(input as Array<String>), input, onCancel = { dispatchResult(requestCode, emptyList<Uri>()) }) { dispatchResult(requestCode, listOf(it)) }
+            is ActivityResultContracts.GetContent ->
+                picker.file(title, extensionsFor(arrayOf(input as String)), arrayOf(input), onCancel = { dispatchResult(requestCode, null) }) { dispatchResult(requestCode, it) }
+            is ActivityResultContracts.OpenDocumentTree ->
+                picker.folder(title, onCancel = { dispatchResult(requestCode, null) }) { dispatchResult(requestCode, it.uri) }
+            is ActivityResultContracts.CreateDocument ->
+                picker.saveAs(title, input as String, onCancel = { dispatchResult(requestCode, null) }) { dispatchResult(requestCode, it) }
+            else -> {
+                // Not a file request: the activity launches it, and its answer comes back here.
+                val key = "ps2.forward.${next++}"
+                val held = arrayOf<androidx.activity.result.ActivityResultLauncher<*>?>(null)
+                val launcher = real.register(key, contract) { result ->
+                    dispatchResult(requestCode, result)
+                    held[0]?.unregister()
+                }
+                held[0] = launcher
+                launcher.launch(input, options)
+            }
+        }
+    }
+
+    private companion object {
+        /** File name endings for the MIME types a picker was asked for; empty for "any file". */
+        fun extensionsFor(mime: Array<String>): Set<String> {
+            if (mime.isEmpty() || mime.any { it == "*/*" || it == "application/octet-stream" }) return emptySet()
+            val out = HashSet<String>()
+            for (m in mime) {
+                when {
+                    m.startsWith("image/") -> out += setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+                    m.startsWith("audio/") -> out += setOf("wav", "ogg", "mp3", "flac", "m4a", "aac", "opus")
+                    m.startsWith("video/") -> out += setOf("mp4", "mkv", "webm", "3gp")
+                    m == "application/zip" -> out += "zip"
+                    m == "application/json" -> out += "json"
+                    m.startsWith("text/") -> out += setOf("txt", "pnach", "cfg", "ini", "glsl", "slang", "slangp")
+                    else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(m)?.let { out += it }
+                }
+            }
+            return out
+        }
+    }
+}
+
+/**
+ * [content] with the system's file pickers it launches answered by PS2 Mode's browser
+ * ([Ps2ResultRegistry]): for settings tabs composed out of sight.
+ */
+@Composable
+internal fun Ps2PickersFor(content: @Composable () -> Unit) {
+    val owner = androidx.activity.compose.LocalActivityResultRegistryOwner.current
+    val picker = rememberPs2Picker()
+    if (owner == null) {
+        content()
+        return
+    }
+    val registry = remember(owner, picker) { Ps2ResultRegistry(owner.activityResultRegistry, picker) }
+    val wrapped = remember(registry) {
+        object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry: androidx.activity.result.ActivityResultRegistry get() = registry
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides wrapped) {
+        content()
+    }
 }

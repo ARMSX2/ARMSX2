@@ -210,6 +210,7 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 .controllerFocusable(
                     controllerId = "pad-edit-touch",
                     onConfirm = { com.armsx2.ui.InGameOverlay.editTouchLayout() },
+                    ps2Label = str("pad.editTouchLayout"),
                 )
                 .padding(horizontal = 6.dp),
             contentAlignment = Alignment.CenterStart,
@@ -407,6 +408,7 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                             NativeApp.testRumble(editPlayer.intValue)
                             com.armsx2.ui.ps2.ps2Toast(ctx, NativeApp.rumbleStatusForPort(editPlayer.intValue), long = true)
                         },
+                        ps2Label = if (editPlayer.intValue == 0) str("pad.testRumble.player1") else str("pad.testRumble.player2"),
                     )
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -443,7 +445,22 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     val turbo = remember(action.id, editPlayer.intValue, refreshToken.intValue) {
                         mutableStateOf(ControllerMappings.isTurboAction(action, editPlayer.intValue))
                     }
-                    Row(
+                    val ps2Turbo = com.armsx2.ui.ps2.LocalPs2Collector.current
+                    if (ps2Turbo != null) {
+                        val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+                        com.armsx2.ui.ps2.Ps2Collected(
+                            ps2Turbo,
+                            com.armsx2.ui.ps2.Ps2Node.Setting(
+                                "pad-turbo:${action.id}", "${action.label} · Turbo",
+                                com.armsx2.ui.ps2.Ps2Editor.Toggle({ turbo.value }) { nv ->
+                                    turbo.value = nv
+                                    ControllerMappings.setTurboAction(action, editPlayer.intValue, nv)
+                                },
+                                { if (turbo.value) on else off },
+                                description = "Turbo (rapid-fire while held)",
+                            ),
+                        )
+                    } else Row(
                         Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -475,7 +492,22 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     val latch = remember(action.id, editPlayer.intValue, refreshToken.intValue) {
                         mutableStateOf(ControllerMappings.isLatchAction(action, editPlayer.intValue))
                     }
-                    Row(
+                    val ps2Latch = com.armsx2.ui.ps2.LocalPs2Collector.current
+                    if (ps2Latch != null) {
+                        val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+                        com.armsx2.ui.ps2.Ps2Collected(
+                            ps2Latch,
+                            com.armsx2.ui.ps2.Ps2Node.Setting(
+                                "pad-latch:${action.id}", "${action.label} · Tap to hold",
+                                com.armsx2.ui.ps2.Ps2Editor.Toggle({ latch.value }) { nv ->
+                                    latch.value = nv
+                                    ControllerMappings.setLatchAction(action, editPlayer.intValue, nv)
+                                },
+                                { if (latch.value) on else off },
+                                description = "Tap to hold (press once to hold, again to release)",
+                            ),
+                        )
+                    } else Row(
                         Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -662,6 +694,7 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     .controllerFocusable(
                         controllerId = "pad-reset",
                         onConfirm = resetMappings,
+                        ps2Label = "${str("action.reset")} · ${str(if (editPlayer.intValue == 0) "pad.player1" else "pad.player2")}${if (editSerial != null) " · ${str("scope.game")}" else ""}",
                     )
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -700,6 +733,17 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     // the applied map once this bumps.
                     refreshToken.intValue++
                 }
+                // PS2 Mode: Cross applies the profile, Triangle deletes it.
+                com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+                    com.armsx2.ui.ps2.Ps2Collected(
+                        c,
+                        com.armsx2.ui.ps2.Ps2Node.Action(
+                            "pad-profile:$name", name,
+                            options = listOf(com.armsx2.ui.ps2.Ps2Option(str("action.delete")) { ControllerMappings.deleteProfile(name) }),
+                        ) { apply() },
+                    )
+                    return@forEach
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -737,7 +781,20 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
             Spacer(Modifier.height(4.dp))
             Text(str("pad.padProfiles.saveNewLabel"), color = Color(0xFFAAAAAA), fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
-            Row(
+            // PS2 Mode: the name is typed on the keyboard, then saved.
+            val ps2Profiles = com.armsx2.ui.ps2.LocalPs2Collector.current
+            if (ps2Profiles != null) {
+                val saveAs = str("pad.padProfiles.saveAs")
+                val placeholder = str("pad.padProfiles.namePlaceholder")
+                com.armsx2.ui.ps2.Ps2Collected(
+                    ps2Profiles,
+                    com.armsx2.ui.ps2.Ps2Node.Action("pad-profile-save", saveAs) {
+                        com.armsx2.ui.ps2.Ps2Ui.controller.type(placeholder) { typed ->
+                            if (typed.isNotBlank()) ControllerMappings.saveProfile(typed.trim(), editPlayer.intValue, liveEditSerial())
+                        }
+                    },
+                )
+            } else             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -942,6 +999,20 @@ private fun UsbPortPicker(
 ) {
     val open = androidx.compose.runtime.saveable.rememberSaveable(port) { mutableStateOf(false) }
     val toggle = { open.value = !open.value }
+    // PS2 Mode: the port's device as a choice.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val types = listOf(com.armsx2.input.UsbDevices.NONE) + devices.map { it.type }
+        val labels = listOf(str("pad.usb.none")) + devices.map { it.display }
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Setting(
+                "usb.port.$port", "${str("pad.usb.port")} ${port + 1}",
+                com.armsx2.ui.ps2.Ps2Editor.Choice(labels, { types.indexOf(current).coerceAtLeast(0) }) { i -> types.getOrNull(i)?.let(onPick) },
+                { labels.getOrElse(types.indexOf(current)) { current } },
+            ),
+        )
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1191,6 +1262,31 @@ private fun StickDirPickerRow(
         ControllerMappings.resetStickCode(leftStick, dir, player, serial)
         onChanged()
     }
+    // PS2 Mode: what the direction does, as a choice; Triangle puts it back to the stick.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val analog = str("pad.stickTarget.analogDefault")
+        val codes = listOf<Int?>(null) + ControllerMappings.stickTargets.map { it.code } +
+            ControllerMappings.hotkeysInDisplayOrder.map { ControllerMappings.stickCodeForHotkey(it) }
+        val labels = listOf(analog) + ControllerMappings.stickTargets.map { it.label } +
+            ControllerMappings.hotkeysInDisplayOrder.map { "Hotkey: ${it.label}" }
+        val at = if (code in 110..123) 0 else codes.indexOf(code).coerceAtLeast(0)
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Setting(
+                "stickdir:${if (leftStick) "l" else "r"}:${dir.id}",
+                "${str(if (leftStick) "pad.leftStick.label" else "pad.rightStick.label")}: ${dir.id.replaceFirstChar { it.uppercase() }}",
+                com.armsx2.ui.ps2.Ps2Editor.Choice(labels, { at }) { i ->
+                    val picked = codes.getOrNull(i)
+                    if (picked == null) ControllerMappings.resetStickCode(leftStick, dir, player, serial)
+                    else ControllerMappings.setCustomStickCode(leftStick, dir, picked, player, serial)
+                    onChanged()
+                },
+                { ControllerMappings.stickTargetLabel(code) },
+                options = listOf(com.armsx2.ui.ps2.Ps2Option(str("pad.action.clear")) { clear() }),
+            ),
+        )
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1318,6 +1414,11 @@ private fun StickTargetPickerDialog(
 /** Shared footer button for the pickers here and in ArcadeControlsSection. */
 @Composable
 internal fun PickerButton(label: String, id: String, onClick: () -> Unit) {
+    // PS2 Mode: an item named as the button is.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(id, label) { onClick() })
+        return
+    }
     Surface(
         onClick = onClick,
         modifier = Modifier.controllerFocusable(
@@ -1692,7 +1793,54 @@ internal fun MacrosSection(
             else buttons.joinToString(if (inOrder) " → " else " + ") { TouchControls.macroTargetFor(it)?.label ?: "?" }
             val physCode = TouchControls.macroPhysicalCode(mid)
             val capturingThis = macroCapture?.value == mid
-            Row(
+            // PS2 Mode: the macro as a list of its own: the buttons it presses (each switched on
+            // or off), and the controller button that fires it. Its speed and pressure follow.
+            val ps2Macro = com.armsx2.ui.ps2.LocalPs2Collector.current
+            if (ps2Macro != null) {
+                val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+                val bindWord = str("pad.action.bind")
+                val clearWord = str("pad.action.clear")
+                val pressWord = str("pad.pressControllerButton")
+                val notBound = str("pad.controller.notBound")
+                val intro = str("pad.macroConfig.intro")
+                com.armsx2.ui.ps2.Ps2Collected(
+                    ps2Macro,
+                    com.armsx2.ui.ps2.Ps2Node.Folder("pad-macro-${mid.name}", mid.label, sub = summary, layout = com.armsx2.ui.ps2.Ps2Layout.ROWS, live = true) {
+                        @Suppress("UNUSED_EXPRESSION") TouchControls.macroBindTick.value
+                        val codes = TouchControls.macroCodes(mid)
+                        buildList {
+                            if (physicalSupported) {
+                                val phys = TouchControls.macroPhysicalCode(mid)
+                                val armed = macroCapture?.value == mid
+                                add(
+                                    com.armsx2.ui.ps2.Ps2Node.Action(
+                                        "pad-macro-bind-${mid.name}", bindWord,
+                                        sub = when {
+                                            armed -> pressWord
+                                            phys != android.view.KeyEvent.KEYCODE_UNKNOWN -> ControllerMappings.labelForKey(phys)
+                                            else -> notBound
+                                        },
+                                        options = if (phys != android.view.KeyEvent.KEYCODE_UNKNOWN) listOf(com.armsx2.ui.ps2.Ps2Option(clearWord) { TouchControls.clearMacroPhysicalCode(mid) }) else emptyList(),
+                                    ) { onArmCapture?.invoke(mid) },
+                                )
+                            }
+                            add(com.armsx2.ui.ps2.Ps2Node.Line("pad-macro-intro", intro, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                            TouchControls.macroAssignableTargets.forEach { t ->
+                                add(
+                                    com.armsx2.ui.ps2.Ps2Node.Setting(
+                                        "pad-macro-${mid.name}.${t.code}", t.label,
+                                        com.armsx2.ui.ps2.Ps2Editor.Toggle({ t.code in TouchControls.macroCodes(mid) }) { want ->
+                                            val now = TouchControls.macroCodes(mid)
+                                            if ((t.code in now) != want) TouchControls.setMacroCodes(mid, if (want) now + t.code else now - t.code)
+                                        },
+                                        { if (t.code in codes) on else off },
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            } else Row(
                 Modifier
                     .fillMaxWidth()
                     .height(72.dp)
@@ -1914,6 +2062,18 @@ private fun PadBindingRow(
     onClick: () -> Unit,
     onClear: () -> Unit,
 ) {
+    // PS2 Mode: Cross listens for the button to use, Triangle clears it.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "pad:${action.id}", action.label,
+                sub = if (capturing) str("pad.pressButton") else ControllerMappings.labelForKey(physical),
+                options = if (!capturing && physical != android.view.KeyEvent.KEYCODE_UNKNOWN) listOf(com.armsx2.ui.ps2.Ps2Option(str("pad.action.clear")) { onClear() }) else emptyList(),
+            ) { onClick() },
+        )
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

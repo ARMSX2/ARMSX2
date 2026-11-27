@@ -3786,7 +3786,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.press()
                     KeyEvent.KEYCODE_BUTTON_X ->
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.backspace()
-                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK ->
+                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE ->
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.close()
                 }
             }
@@ -5299,6 +5299,8 @@ open class MainActivityRuntime : ComponentActivity() {
                 // already wins here for free.
                 modalNavMove(dx, dy)
             }
+            // PS2 Mode's menus, out of a game: the stick and a HAT D-pad move them as the D-pad keys do.
+            com.armsx2.ui.ps2.Ps2Input.takesNav() -> com.armsx2.ui.ps2.Ps2Input.nav(dx, dy)
             com.armsx2.ui.settingshub.SettingsSearch.visible.value -> {
                 // Settings-search result browse (keyboard dismissed): vertical list nav.
                 if (dy != 0) com.armsx2.ui.settingshub.SettingsSearch.move(if (dy < 0) -1 else 1)

@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.armsx2.BuildConfig
+import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.common.GlassPanel
@@ -88,6 +89,45 @@ fun UpdaterEntry() {
     // here and capture them (they run outside composition).
     val checkFailedPrefix = str("update.checkFailed")
     val downloadFailedPrefix = str("update.downloadFailed")
+
+    // PS2 Mode: the updater as one of its lists, its answer in the console's dialog.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val status = when (val s = state) {
+            is UpdateState.Checking -> str("update.checking")
+            is UpdateState.UpToDate -> if (IS_NIGHTLY) str("update.onNightly") else str("update.upToDate")
+            is UpdateState.Error -> s.msg
+            is UpdateState.Downloading -> "${str("update.downloading")} ${s.pct}%"
+            else -> "${str("update.currentVersion")}: ${BuildConfig.VERSION_NAME}"
+        }
+        val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+        val runCheck: () -> Unit = {
+            if (state !is UpdateState.Checking && state !is UpdateState.Downloading) scope.launch {
+                state = UpdateState.Checking
+                state = checkForUpdate(checkFailedPrefix)
+            }
+        }
+        val checkTitle = str("update.check")
+        val onLaunchTitle = str("update.checkOnLaunch")
+        val onLaunchDesc = str("update.checkOnLaunch.desc")
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Folder("update", str("update.title"), sub = status.takeIf { it.length <= 32 }, live = true) {
+                listOf(
+                    com.armsx2.ui.ps2.Ps2Node.Action("update.check", checkTitle, sub = status) { runCheck() },
+                    com.armsx2.ui.ps2.Ps2Node.Setting(
+                        "update.checkOnLaunch", onLaunchTitle,
+                        com.armsx2.ui.ps2.Ps2Editor.Toggle({ MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false) }) {
+                            MainActivityRuntime.prefs.edit().putBoolean("update.checkOnLaunch", it).apply()
+                        },
+                        { if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) on else off },
+                        description = onLaunchDesc,
+                    ),
+                )
+            },
+        )
+        Ps2UpdatePrompt(state, { state = it }, downloadFailedPrefix, later = false)
+        return
+    }
 
     GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         Column(Modifier.padding(4.dp)) {
@@ -212,6 +252,11 @@ fun AutoUpdateGate() {
         }
     }
 
+    // PS2 Mode asks in the console's dialog.
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        Ps2UpdatePrompt(state, { state = it }, I18n.get("update.downloadFailed"), later = true)
+        return
+    }
     val s = state
     if (s is UpdateState.Available || s is UpdateState.Downloading) {
         val avail = s as? UpdateState.Available
@@ -453,4 +498,46 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     context.startActivity(intent)
+}
+
+/**
+ * An update that was found, in PS2 Mode's dialog (its notes over Install and Cancel or Later), then
+ * the console's bar while it downloads; the installer itself is the system's.
+ */
+@Composable
+private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit, downloadFailedPrefix: String, later: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val controller = com.armsx2.ui.ps2.Ps2Ui.controller
+    LaunchedEffect(state is UpdateState.Available) {
+        val avail = state as? UpdateState.Available ?: return@LaunchedEffect
+        controller.dialog = com.armsx2.ui.ps2.Ps2Controller.Dialog(
+            "${I18n.get("update.available")}  ${avail.version}\n" + avail.notes.ifBlank { I18n.get("update.notesUnavailable") }.take(600),
+            listOf(
+                com.armsx2.ui.ps2.Ps2Option(I18n.get("update.install")) {
+                    scope.launch {
+                        try {
+                            downloadAndInstall(context, avail) { pct -> setState(UpdateState.Downloading(pct)) }
+                            setState(UpdateState.Idle)
+                        } catch (e: Exception) {
+                            setState(UpdateState.Error("$downloadFailedPrefix: ${e.message}"))
+                        }
+                    }
+                },
+                com.armsx2.ui.ps2.Ps2Option(I18n.get(if (later) "update.later" else "action.cancel")) { setState(UpdateState.Idle) },
+            ),
+            focus = 0,
+            onDismiss = { setState(UpdateState.Idle) },
+        )
+    }
+    LaunchedEffect(state is UpdateState.Downloading) {
+        if (state !is UpdateState.Downloading) return@LaunchedEffect
+        val p = controller.startProgress(I18n.get("update.downloading"))
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            controller.finish(p)
+        }
+    }
+    (state as? UpdateState.Downloading)?.let { d -> controller.progress?.fraction = d.pct / 100f }
 }

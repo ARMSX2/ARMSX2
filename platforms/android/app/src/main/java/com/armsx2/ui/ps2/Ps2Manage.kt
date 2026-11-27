@@ -217,10 +217,11 @@ internal fun ps2OpenUrl(context: Context, url: String) {
 @Composable
 internal fun ps2LaunchGameAction(): Ps2Node.Action {
     val picker = rememberPs2Picker()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val title = str("action.launchGame")
     return Ps2Node.Action("launchgame", title) {
         // The core opens a path as it is; a document as its content Uri.
-        picker.file(title) { uri -> MainActivityRuntime.launchGame(if (uri.scheme == "file") uri.path.orEmpty() else uri.toString(), null) }
+        picker.file(title) { uri -> MainActivityRuntime.launchGame(Ps2Picker.pathOf(context, uri) ?: uri.toString(), null) }
     }
 }
 

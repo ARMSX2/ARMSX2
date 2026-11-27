@@ -86,7 +86,7 @@ internal fun AutoTuneSection(state: MutableState<Settings>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
-                .controllerFocusable(controllerId = "autotune:reset", onConfirm = ask),
+                .controllerFocusable(controllerId = "autotune:reset", onConfirm = ask, ps2Label = str("autotune.reset.label")),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),

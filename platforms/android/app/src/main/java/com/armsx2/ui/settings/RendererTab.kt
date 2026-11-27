@@ -792,7 +792,7 @@ private fun TextureManagerRow() {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(rowAura())
-            .controllerFocusable("renderer.textureManager", RoundedCornerShape(16.dp), onConfirm = open)
+            .controllerFocusable("renderer.textureManager", RoundedCornerShape(16.dp), onConfirm = open, ps2Label = str("renderer.section.texturePacks"))
             .clickable(onClick = open)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
@@ -920,6 +920,10 @@ private fun OverlayArtSection() {
     // Result of the last import, so it can never be silent — a .cfg whose image didn't come with
     // it used to look identical to a successful import (nothing appeared, nothing was said).
     val status = remember { mutableStateOf("") }
+    // PS2 Mode has no line for it here: each result is said as one of its notices.
+    if (com.armsx2.ui.ps2.LocalPs2Collector.current != null) {
+        androidx.compose.runtime.LaunchedEffect(status.value) { if (status.value.isNotBlank()) com.armsx2.ui.ps2.Ps2Notices.show(status.value) }
+    }
     // MULTI-select, so a .cfg CAN be imported as a file: pick the cfg and its image(s) together in
     // one go. A single-document pick can't reach the cfg's siblings, which is why importing a lone
     // cfg silently produced nothing — but the fix for that is letting you select them both, not
@@ -1043,7 +1047,7 @@ private fun OverlayArtSection() {
                 .fillMaxWidth()
                 .padding(start = 14.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .controllerFocusable("renderer.overlayArt.dl.${entry.path}", RoundedCornerShape(12.dp), onConfirm = download)
+                .controllerFocusable("renderer.overlayArt.dl.${entry.path}", RoundedCornerShape(12.dp), onConfirm = download, ps2Label = entry.name)
                 .clickable { download() }
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             contentAlignment = Alignment.CenterStart,
@@ -1232,7 +1236,7 @@ private fun activeTextureSerial(): String? {
 }
 
 private fun importTexturePack(context: Context, uri: Uri, serial: String): Int {
-    val root = DocumentFile.fromTreeUri(context, uri) ?: return -1
+    val root = com.armsx2.ui.common.treeDocument(context, uri) ?: return -1
     val source = root.findFile("replacements")?.takeIf { it.isDirectory } ?: root
     val dest = File(MainActivityRuntime.assetCopyRoot(context), "textures/$serial/replacements")
     if (!dest.exists() && !dest.mkdirs())

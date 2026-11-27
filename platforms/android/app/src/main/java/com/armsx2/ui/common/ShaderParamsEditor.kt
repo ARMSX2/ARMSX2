@@ -162,7 +162,7 @@ object ShaderParamsEditor {
 
     fun valueOf(p: ShaderParam): Float = overrides.value[p.name] ?: p.initial
 
-    private fun commit(next: Map<String, Float>) {
+    internal fun commit(next: Map<String, Float>) {
         val req = request.value ?: return
         overrides.value = next
         req.onChange(next)
@@ -247,6 +247,8 @@ object ShaderParamsEditor {
  */
 @Composable
 fun ShaderParamsEditorHost() {
+    // In PS2 Mode the parameters are one of its own lists (Ps2ShaderParams).
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     val req = ShaderParamsEditor.request.value ?: return
     val context = LocalContext.current
     val listState = rememberLazyListState()

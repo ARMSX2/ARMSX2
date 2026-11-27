@@ -223,6 +223,18 @@ private fun ShaderParamPicker(
 
     val open: () -> Unit = { ShaderParamsEditor.open(preset, overrides, ::persist, onPresetChange) }
 
+    // PS2 Mode: an item that opens the parameters as its own list (Ps2ShaderParams).
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "shaderChain.params", str("renderer.shaderChain.params.label"),
+                sub = if (overrides.isEmpty()) null else str("renderer.shaderChain.params.countModified").format(overrides.size),
+            ) { open() },
+        )
+        return
+    }
+
     // Note what this row does NOT do: enumerate. The count of CHANGED parameters is just
     // the override map's size, and the total only matters once you're looking at the list —
     // so the (heavy) chain parse happens when the editor opens, not on every visit to this
@@ -286,6 +298,11 @@ private fun ShaderParamPicker(
 
 @Composable
 private fun ShaderPresetPicker(preset: String, onPresetChange: (String) -> Unit) {
+    // PS2 Mode: the presets as lists, a folder at a time.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        Ps2ShaderPresets(c, preset, onPresetChange)
+        return
+    }
     val context = LocalContext.current
     val expanded = remember { mutableStateOf(false) }
     val scan = remember { mutableStateOf<ShaderScan?>(null) }
@@ -709,4 +726,57 @@ private fun folderLabel(leaf: String): String {
             else token.replaceFirstChar { it.uppercase() }
         }
         .ifEmpty { leaf }
+}
+
+/**
+ * The shader presets as PS2 Mode lists ([com.armsx2.ui.ps2.Ps2Collector]): None, then the shader
+ * folder's own folders (each opening as a list of its own) and its presets, the one in use marked;
+ * Cross on a preset uses it. Scanned when first opened, as the inline picker scans.
+ */
+@Composable
+private fun Ps2ShaderPresets(c: com.armsx2.ui.ps2.Ps2Collector, preset: String, onPresetChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val scan = remember { mutableStateOf<ShaderScan?>(null) }
+    val scanning = remember { mutableStateOf(false) }
+    val title = str("renderer.shaderChain.preset.label")
+    val none = str("renderer.shaderChain.preset.none")
+    val active = str("backend.driver.active")
+    val scanningText = str("renderer.shaderChain.scanning")
+    val empty = str("renderer.shaderChain.empty")
+    val pass = str("renderer.shaderChain.pass")
+    val passes = str("renderer.shaderChain.passes")
+    fun folder(dir: ShaderDirectory): List<com.armsx2.ui.ps2.Ps2Node> = buildList {
+        dir.folders.forEach { f ->
+            add(com.armsx2.ui.ps2.Ps2Node.Folder("shader.dir.${f.key}", f.label, sub = "${f.count}", layout = com.armsx2.ui.ps2.Ps2Layout.ROWS) { folder(f) })
+        }
+        dir.presets.forEach { p ->
+            val count = when (p.passes) { null -> null; 1 -> "1 $pass"; else -> "${p.passes} $passes" }
+            add(com.armsx2.ui.ps2.Ps2Node.Action("shader.preset.${p.path}", p.label, sub = if (p.path == preset) active else count) { onPresetChange(p.path) })
+        }
+    }
+    val node = com.armsx2.ui.ps2.Ps2Node.Folder(
+        "shader.presets", title,
+        sub = if (preset.isBlank()) none else java.io.File(preset).nameWithoutExtension,
+        layout = com.armsx2.ui.ps2.Ps2Layout.ROWS, live = true,
+        host = {
+            LaunchedEffect(Unit) {
+                if (scan.value == null && !scanning.value) {
+                    scanning.value = true
+                    scan.value = withContext(Dispatchers.IO) { scanShaderPresets(context) }
+                    scanning.value = false
+                }
+            }
+        },
+    ) {
+        val root = scan.value?.root
+        buildList {
+            add(com.armsx2.ui.ps2.Ps2Node.Action("shader.none", none, sub = if (preset.isBlank()) active else null) { onPresetChange("") })
+            when {
+                root == null -> add(com.armsx2.ui.ps2.Ps2Node.Line("shader.scanning", scanningText, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                root.folders.isEmpty() && root.presets.isEmpty() -> add(com.armsx2.ui.ps2.Ps2Node.Line("shader.empty", empty + "\n" + scan.value?.dir.orEmpty(), com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                else -> addAll(folder(root))
+            }
+        }
+    }
+    com.armsx2.ui.ps2.Ps2Collected(c, node)
 }

@@ -595,12 +595,14 @@ internal fun Modifier.controllerFocusable(
     // False for a stop that should not draw the selection ring, such as the paragraphs of an
     // opened release on the news board, where the card itself carries it
     ring: Boolean = true,
+    // What the button is called in PS2 Mode's lists, for a button whose id is not its label's key.
+    ps2Label: String? = null,
 ): Modifier = composed {
     // In PS2 Mode (a settings tab composed for its lists, see Ps2Collector), a button is an item
     // that does what the button does, named as the button is: by its id, which for most buttons is
     // its label's key. One that is not named so is left out of the list.
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { collector ->
-        val label = controllerId?.let { com.armsx2.i18n.I18n.find(it) }
+        val label = ps2Label ?: controllerId?.let { com.armsx2.i18n.I18n.find(it) }
         if (label == null || onConfirm == null) return@composed Modifier
         val id = remember { Any() }
         val node = com.armsx2.ui.ps2.Ps2Node.Action("c$controllerId", label) { onConfirm() }

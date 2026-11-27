@@ -341,6 +341,8 @@ fun FriendsGlyphWithBadge(color: Color, glyphSize: androidx.compose.ui.unit.Text
  */
 @Composable
 fun FriendOnlineBanner() {
+    // PS2 Mode says it as one of its own notices.
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     val friend by DiscordPresence.justOnline
 
     // Keyed on the friend, so a second arrival during the first banner restarts the clock rather

@@ -48,6 +48,8 @@ sealed class Ps2Node(val key: String, val title: String) {
         val options: List<Ps2Option> = emptyList(),
         /** What it shows in the Browser (a save's icon), if anything. */
         val art: Ps2Art? = null,
+        /** What it does, at more length (Square shows it in a list of rows). */
+        val description: String? = null,
         val onConfirm: () -> Unit,
     ) : Ps2Node(key, title) {
         override val subtitle: String? get() = sub

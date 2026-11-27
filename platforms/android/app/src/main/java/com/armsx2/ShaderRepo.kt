@@ -260,7 +260,7 @@ object ShaderRepo {
      * Blocking. Call from Dispatchers.IO.
      */
     fun importFromTree(ctx: Context, treeUri: Uri): String? {
-        val tree = DocumentFile.fromTreeUri(ctx, treeUri) ?: return null
+        val tree = com.armsx2.ui.common.treeDocument(ctx, treeUri) ?: return null
         val id = importId(ctx, tree.name ?: "shader pack")
         val root = shadersRoot(ctx)
         val target = File(root, id)

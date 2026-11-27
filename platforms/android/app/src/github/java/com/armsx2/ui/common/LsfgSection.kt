@@ -276,6 +276,17 @@ fun LsfgSection(
 
 @Composable
 private fun LsfgDllRow(path: String, error: String?, onPick: () -> Unit) {
+    // PS2 Mode: the DLL as an item; Cross picks it in PS2 Mode's own browser.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "lsfg:dll", str("perf.lsfg.dll.label"),
+                sub = error ?: if (path.isBlank()) str("perf.lsfg.dll.none") else str("perf.lsfg.dll.selected"),
+            ) { onPick() },
+        )
+        return
+    }
     Surface(
         onClick = onPick,
         modifier = Modifier
@@ -329,6 +340,14 @@ private fun LsfgDllRow(path: String, error: String?, onPick: () -> Unit) {
  */
 @Composable
 private fun LsfgRequirementsDialog(onDismiss: () -> Unit, onAccept: () -> Unit) {
+    // PS2 Mode asks in the console's dialog.
+    if (com.armsx2.ui.ps2.LocalPs2Collector.current != null) {
+        com.armsx2.ui.ps2.Ps2Confirm(
+            "lsfg.requirements", str("perf.lsfg.requirements.title"), str("perf.lsfg.requirements.body"),
+            str("perf.lsfg.requirements.accept"), str("action.cancel"), onAccept, onDismiss,
+        )
+        return
+    }
     GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text(

@@ -111,6 +111,7 @@ fun AppTab() {
             modifier = Modifier.fillMaxWidth().controllerFocusable(
                 "app.myReports", RoundedCornerShape(20.dp),
                 onConfirm = { com.armsx2.ui.bugreport.BugReportFlow.showMyReports = true },
+                ps2Label = str("bugreport.myReports.title"),
             ),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
@@ -681,7 +682,46 @@ fun AppTab() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // PS2 Mode: what is on the panel as switches, then the order, each moved with Triangle.
+            val ps2 = com.armsx2.ui.ps2.LocalPs2Collector.current
+            if (ps2 != null) {
+                val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+                com.armsx2.ui.ps2.Ps2Collected(
+                    ps2,
+                    com.armsx2.ui.ps2.Ps2Node.Folder("secondScreen.layout", str("secondScreen.layout"), sub = str("secondScreen.layout.desc"), live = true) {
+                        @Suppress("UNUSED_EXPRESSION") com.armsx2.SecondScreenLayout.generation.intValue
+                        val now = com.armsx2.SecondScreenLayout.tiles()
+                        buildList {
+                            com.armsx2.SecondScreenTile.entries.forEach { tile ->
+                                add(
+                                    com.armsx2.ui.ps2.Ps2Node.Setting(
+                                        "secondScreen.tile.${tile.id}", I18n.get(tile.labelKey),
+                                        com.armsx2.ui.ps2.Ps2Editor.Toggle({ tile in com.armsx2.SecondScreenLayout.tiles() }) { want ->
+                                            if ((tile in com.armsx2.SecondScreenLayout.tiles()) != want) {
+                                                com.armsx2.SecondScreenLayout.toggle(tile)
+                                                com.armsx2.SecondScreen.rebuild()
+                                            }
+                                        },
+                                        { if (tile in com.armsx2.SecondScreenLayout.tiles()) on else off },
+                                    ),
+                                )
+                            }
+                            if (now.size > 1) now.forEachIndexed { index, tile ->
+                                add(
+                                    com.armsx2.ui.ps2.Ps2Node.Action(
+                                        "secondScreen.order.${tile.id}", "${index + 1}. ${I18n.get(tile.labelKey)}",
+                                        options = buildList {
+                                            if (index > 0) add(com.armsx2.ui.ps2.Ps2Option("\u25B2") { com.armsx2.SecondScreenLayout.move(tile, -1); com.armsx2.SecondScreen.rebuild() })
+                                            if (index < now.lastIndex) add(com.armsx2.ui.ps2.Ps2Option("\u25BC") { com.armsx2.SecondScreenLayout.move(tile, 1); com.armsx2.SecondScreen.rebuild() })
+                                        },
+                                    ) {},
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            if (ps2 == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.armsx2.SecondScreenTile.entries.forEach { tile ->
                     val toggle = {
                         com.armsx2.SecondScreenLayout.toggle(tile)
@@ -701,7 +741,7 @@ fun AppTab() {
                 }
             }
             // Order, one row per placed tile. Only shown once there is something to order.
-            if (placed.size > 1) {
+            if (placed.size > 1 && ps2 == null) {
                 placed.forEachIndexed { index, tile ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp),
