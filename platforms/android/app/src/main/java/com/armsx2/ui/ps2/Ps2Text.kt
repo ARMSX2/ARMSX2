@@ -54,6 +54,9 @@ object Ps2Assets {
     val buttons = mutableStateOf<ImageBitmap?>(null)
     /** FNTEXOSD: the OSD's symbols (the list's up/down marker among them). */
     val symbols = mutableStateOf<ImageBitmap?>(null)
+    /** TEXBNAV2 and TEXBNAV1: the Browser's orb, its glow and its white heart. */
+    val orbGlow = mutableStateOf<ImageBitmap?>(null)
+    val orbHeart = mutableStateOf<ImageBitmap?>(null)
 
     private fun image(t: Ps2Texture): ImageBitmap {
         val px = IntArray(t.width * t.height)
@@ -89,8 +92,10 @@ object Ps2Assets {
                 val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet))
                 val marks = bios.texture("TEXCMARU")?.let { image(it) }
                 val syms = bios.osdSymbols()?.let { image(it) }
+                val glow = bios.texture("TEXBNAV2")?.let { image(it) }
+                val heart = bios.texture("TEXBNAV1")?.let { image(it) }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    buttons.value = marks; symbols.value = syms; font.value = made
+                    buttons.value = marks; symbols.value = syms; orbGlow.value = glow; orbHeart.value = heart; font.value = made
                 }
             }.onFailure { Log.w(Ps2View.TAG, "PS2 Mode font", it) }
             loading = false

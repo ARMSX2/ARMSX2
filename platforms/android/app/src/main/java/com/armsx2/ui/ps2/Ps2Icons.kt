@@ -190,3 +190,23 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
 internal fun ps2CoversInfoNode(): Ps2Node.Folder = Ps2Node.Folder("coversinfo", I18n.get("memcard.info.title"), layout = Ps2Layout.TEXT) {
     ps2Paragraphs("coversinfo", I18n.get("memcard.info.body"))
 }
+
+/**
+ * The BIOS's own 3D icons (ICOIMAGE): the memory cards (ICOBPS2M, ICOBPS1M), the PocketStation, the
+ * discs and the "?" of a save with no icon, read from the user's BIOS once each and drawn like any
+ * save's icon.
+ */
+internal object Ps2BiosIcons {
+    private val cache = HashMap<String, MemcardCovers.Loaded>()
+
+    /** [yaw] holds the icon still at that turn (the cards face the viewer, as the BIOS stands them); null picks one. */
+    suspend fun load(context: android.content.Context, name: String, yaw: Float? = null): MemcardCovers.Loaded? = withContext(Dispatchers.IO) {
+        synchronized(cache) { cache[name] }?.let { return@withContext it }
+        val bios = activeBiosFile(context)?.let { Ps2Bios.open(it) } ?: return@withContext null
+        val icon = Ps2Icon.parse(bios.resource("ICOIMAGE", name)) ?: return@withContext null
+        val pose = if (yaw != null) Ps2IconRenderer.Pose(yaw, 0f) else Ps2IconRenderer.choosePose(icon, null, MemcardCovers.COVER_OPTIONS)
+        val loaded = MemcardCovers.Loaded(icon, null, pose)
+        synchronized(cache) { cache[name] = loaded }
+        loaded
+    }
+}

@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -262,16 +264,22 @@ internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): 
 
 // ---- the Browser ----
 
-/** The Browser's room: the black bars, and between them a grey lit from the top left. */
+/**
+ * The Browser's room as the BIOS draws it: one Gouraud quad over the frame, (172, 172, 172) at the
+ * top left, (82, 82, 72) top right, (122, 122, 122) bottom left and (42, 42, 32) bottom right, as two
+ * triangles; TEXBICHI's checker added eight times over it lifts it about four levels. Then the bars.
+ */
 private fun DrawScope.browserRoom(unit: Float, tint: Color? = null) {
     drawRect(Color.Black)
-    drawRect(
-        Brush.linearGradient(
-            listOf(Color(0xFFB4B4B2), Color(0xFF8A8A86), Color(0xFF3A3A30)),
-            start = Offset(0f, 56f * unit), end = Offset(640f * unit, 392f * unit),
-        ),
-        topLeft = Offset(0f, 56f * unit), size = Size(640f * unit, 336f * unit),
-    )
+    fun c(v: Int, b: Int = v) = android.graphics.Color.rgb(v + 4, v + 4, b + 4)
+    val w = 640f * unit; val h = 448f * unit
+    val pos = floatArrayOf(0f, 0f, w, 0f, 0f, h, w, 0f, 0f, h, w, h)
+    val col = intArrayOf(c(172), c(82, 72), c(122), c(82, 72), c(122), c(42, 32))
+    drawIntoCanvas { cv ->
+        cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
+    }
+    drawRect(Color.Black, size = Size(w, 56f * unit))
+    drawRect(Color.Black, topLeft = Offset(0f, 392f * unit), size = Size(w, h - 392f * unit))
     tint?.let { drawRect(it, topLeft = Offset(0f, 56f * unit), size = Size(640f * unit, 336f * unit)) }
 }
 
@@ -281,7 +289,7 @@ private fun DrawScope.browserRoom(unit: Float, tint: Color? = null) {
  * rows of icons the console shows a memory card's saves in.
  */
 private fun cellCentre(i: Int, top: Int, count: Int): Offset {
-    if (count <= Ps2Ui.GRID_COLUMNS) return Offset(320f + (i - (count - 1) / 2f) * 110f, 228f)
+    if (count <= Ps2Ui.GRID_COLUMNS) return Offset(320f + (i - (count - 1) / 2f) * CARD_PITCH, 240f)
     val col = i % Ps2Ui.GRID_COLUMNS
     val row = i / Ps2Ui.GRID_COLUMNS - top
     return Offset(320f + (col - 2) * 86f, 132f + row * 64f)
@@ -289,6 +297,9 @@ private fun cellCentre(i: Int, top: Int, count: Int): Offset {
 
 /** How large a cell is drawn: the one-row layout's are larger. */
 private fun cellScale(count: Int) = if (count <= Ps2Ui.GRID_COLUMNS) 1.35f else 1f
+
+/** The BIOS's memory cards stand 156 frame pixels apart (centres at 242 and 398 for two). */
+private const val CARD_PITCH = 156f
 
 private const val GRID_ROWS = 4
 
@@ -371,16 +382,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 ps2Text(font, "PS2", 24f, 54f, unit, Ps2Colors.Text, 0.6f)
             }
             focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRight(font, it.title, unit) }
-            // The focused item's light, under its icon.
-            val i = focus - first
-            if (focused != null && i in shown.indices) {
-                val p = cellCentre(focus, top[0], items.size)
-                val r = 44f * cellScale(items.size) * unit
-                drawCircle(
-                    Brush.radialGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0f)), center = Offset(p.x * unit, p.y * unit), radius = r),
-                    radius = r, center = Offset(p.x * unit, p.y * unit),
-                )
-            }
+
             // A list that is only a note (loading, nothing found) shows it where the icons would be.
             (items.singleOrNull() as? Ps2Node.Line)?.let { note ->
                 for ((k, line) in wrap(font, note.title, 460f, 0.7f).take(4).withIndex()) {
@@ -402,15 +404,63 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             val p = cellCentre(index, top[0], items.size)
             Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = cellScale(items.size))
         }
+        // The Browser's orb over the focused item, as the BIOS lays its light on the chosen card.
+        if (focused != null && focus - first in shown.indices) {
+            val p = cellCentre(focus, top[0], items.size)
+            Ps2BrowserOrb(p.x, p.y, unit)
+        }
     }
 }
+
+/**
+ * The orb the BIOS brings into the Browser: TEXBNAV2's glow and TEXBNAV1's heart added over the
+ * chosen item. It arrives the menu's blue and whitens to (118, 118, 118) over half a second while its
+ * glow opens from nothing to 111 frame pixels; moving the choice glides it to the next item.
+ */
+@Composable
+private fun Ps2BrowserOrb(x: Float, y: Float, unit: Float) {
+    val glow = Ps2Assets.orbGlow.value ?: return
+    val heart = Ps2Assets.orbHeart.value
+    var born by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var now by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { born = System.nanoTime(); while (true) { withFrameMillis { now = System.nanoTime() } } }
+    val px by animateFloatAsState(x, tween(250), label = "orbX")
+    val py by animateFloatAsState(y, tween(250), label = "orbY")
+    val frames = ((now - born).coerceAtLeast(0L) / 1e9f) * 59.94f
+    val size = orbGlowSize(frames)
+    val k = (frames / 30f).coerceIn(0f, 1f)
+    val r = (48f + (118f - 48f) * k) / 128f; val g = (98f + (118f - 98f) * k) / 128f; val b = (128f + (118f - 128f) * k) / 128f
+    val a = (60f + (128f - 60f) * k) / 128f
+    Canvas(Modifier.fillMaxSize()) {
+        val tint = ColorFilter.tint(Color(r.coerceAtMost(1f), g.coerceAtMost(1f), b.coerceAtMost(1f)), BlendMode.Modulate)
+        drawImage(glow, dstOffset = IntOffset(((px - size / 2f) * unit).roundToInt(), ((py - size / 2f) * unit).roundToInt()),
+            dstSize = IntSize((size * unit).roundToInt().coerceAtLeast(1), (size * unit).roundToInt().coerceAtLeast(1)),
+            alpha = a.coerceAtMost(1f), colorFilter = tint, blendMode = BlendMode.Plus)
+        if (heart != null) {
+            val hs = 4f
+            drawImage(heart, dstOffset = IntOffset(((px - hs / 2f) * unit).roundToInt(), ((py - hs / 2f) * unit).roundToInt()),
+                dstSize = IntSize((hs * unit).roundToInt().coerceAtLeast(1), (hs * unit).roundToInt().coerceAtLeast(1)),
+                alpha = a.coerceAtMost(1f), colorFilter = tint, blendMode = BlendMode.Plus)
+        }
+    }
+}
+
+/** The orb's glow across, frame pixels, [f] frames after it arrives: the BIOS's measured opening. */
+private fun orbGlowSize(f: Float): Float {
+    val t = (f / 6f).coerceAtLeast(0f)
+    val i = t.toInt()
+    if (i >= ORB_GROWTH.size - 1) return ORB_GROWTH.last()
+    return ORB_GROWTH[i] + (ORB_GROWTH[i + 1] - ORB_GROWTH[i]) * (t - i)
+}
+
+private val ORB_GROWTH = floatArrayOf(2f, 8f, 24f, 41f, 56f, 71f, 84f, 95f, 105f, 111f)
 
 /** Which cell a tap at frame (x, y) is on, or null. */
 private fun gridHit(x: Float, y: Float, top: Int, count: Int): Int? {
     if (y < 92f || y > 392f) return null
     if (count <= Ps2Ui.GRID_COLUMNS) {
-        val i = ((x - 320f) / 110f + (count - 1) / 2f + 0.5f).toInt()
-        return i.takeIf { it in 0 until count && abs(y - 228f) < 70f }
+        val i = ((x - 320f) / CARD_PITCH + (count - 1) / 2f + 0.5f).toInt()
+        return i.takeIf { it in 0 until count && abs(y - 240f) < 70f }
     }
     val col = ((x - 320f) / 86f + 2f + 0.5f).toInt()
     val row = ((y - 132f) / 64f + 0.5f).toInt()
@@ -462,7 +512,7 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
     when (node) {
         is Ps2Node.Game -> Ps2GameIcon(node.game.serial, node.title, focused, modifier)
         is Ps2Node.Folder -> when (val art = node.art) {
-            is Ps2Art.Card -> Ps2CardIcon(focused, modifier)
+            is Ps2Art.Card -> Ps2CardIcon(focused, Modifier.offset((x - 93f).framePx(unit), (y - 93f).framePx(unit)).size(186f.framePx(unit), 186f.framePx(unit)))
             is Ps2Art.Image -> Ps2Picture(art, modifier)
             is Ps2Art.Icon -> Ps2SaveIcon(art, focused, modifier)
             is Ps2Art.Game -> Ps2GameIcon(art.game.serial, node.title, focused, modifier)
@@ -516,17 +566,29 @@ internal fun Ps2GameIcon(serial: String?, title: String, focused: Boolean, modif
     }
 }
 
-/** A memory card as the Browser shows one: a dark card, its label recess and the edge's notch. */
+/**
+ * A memory card as the Browser shows one: the BIOS's own model of the card (ICOIMAGE's ICOBPS2M),
+ * still, tilted 45.86 degrees toward the viewer and turned to face it, as the BIOS draws its cards.
+ */
 @Composable
 internal fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val top = h * 0.3f
-        drawRect(if (focused) Color(0xFF404040) else Color(0xFF262626), Offset(w * 0.08f, top), Size(w * 0.84f, h * 0.52f))
-        drawRect(Color(0xFF101010), Offset(w * 0.2f, top + h * 0.3f), Size(w * 0.6f, h * 0.16f))
-        drawRect(Color(0xFF505050), Offset(w * 0.4f, top - h * 0.03f), Size(w * 0.2f, h * 0.05f))
-    }
+    // The renderer fits the card's turning circle to the cell; this cell makes the card 74 frame pixels across.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AnimatedPs2Icon(
+        key = "bios:ICOBPS2M",
+        load = { Ps2BiosIcons.load(context, "ICOBPS2M", yaw = 0f) },
+        options = CARD_OPTIONS,
+        aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
+        maxWidth = 200,
+        modifier = modifier,
+        animate = false,
+    )
 }
+
+/** The Browser's view of its cards: looking down on them 45.86 degrees, front on, nothing behind. */
+private val CARD_OPTIONS = com.armsx2.memcard.Ps2IconRenderer.Options(
+    yaw = 0f, time = 0f, background = false, anchorBottom = false, pitch = 0.8004f, fill = 0.9f,
+)
 
 /** A game with no memory card icon to show: a disc in its case, its title's first letters on it. */
 @Composable
