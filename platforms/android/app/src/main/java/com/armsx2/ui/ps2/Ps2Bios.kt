@@ -65,8 +65,10 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
     }
 
     /**
-     * The ASCII sheet (FNTASCII): 4-bit coverage, 256 wide, 32x40 cells, eight per row, characters
-     * 0x20..0x7F in order. Returned as an alpha-only RGBA image (white, coverage in alpha).
+     * The ASCII sheet (FNTASCII): 4-bit, 256 wide, 32x40 cells, eight per row, characters 0x20..0x7F
+     * in order. Each letter is a white fill (8..15) inside a solid outline (4) with a soft outer
+     * edge (1..3), so it comes out as the console draws it: white on a black outline, the fill
+     * tinted by the vertex colour.
      */
     fun asciiFont(): Ps2Texture? {
         val d = resource("FNTIMAGE", "FNTASCII") ?: return null
@@ -74,9 +76,11 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
         return Ps2Texture(w, h, ByteArray(w * h * 4).also { out ->
             for (i in 0 until w * h) {
                 val b = d[i shr 1].toInt() and 0xFF
-                val v = (if (i and 1 == 0) b and 15 else b shr 4) * 17
-                out[i * 4] = -1; out[i * 4 + 1] = -1; out[i * 4 + 2] = -1
-                out[i * 4 + 3] = v.toByte()
+                val v = if (i and 1 == 0) b and 15 else b shr 4
+                val lum = if (v <= 4) 0 else (v - 4) * 255 / 11
+                val alpha = if (v >= 4) 255 else v * 64
+                out[i * 4] = lum.toByte(); out[i * 4 + 1] = lum.toByte(); out[i * 4 + 2] = lum.toByte()
+                out[i * 4 + 3] = alpha.toByte()
             }
         })
     }

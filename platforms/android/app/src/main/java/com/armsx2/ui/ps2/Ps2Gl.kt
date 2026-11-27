@@ -4,6 +4,7 @@ import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.sqrt
 
 /**
  * Drawing in the PS2 menu's own terms: a 640x448 frame (the console's, at frame height), colours on
@@ -71,6 +72,20 @@ internal class Ps2Gl {
                r: Float, g: Float, b: Float, a: Float) {
         v(x0, y0, u0, v0, r, g, b, a); v(x1, y0, u1, v0, r, g, b, a); v(x0, y1, u0, v1, r, g, b, a)
         v(x1, y0, u1, v0, r, g, b, a); v(x0, y1, u0, v1, r, g, b, a); v(x1, y1, u1, v1, r, g, b, a)
+    }
+
+    /**
+     * A line as the GS draws one into a field, as a quad: a pixel across and a field row (two frame
+     * rows) deep, where GL's own lines are a single pixel on many GPUs. Colours per end.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, r0: Float, g0: Float, b0: Float, a0: Float,
+             r1: Float, g1: Float, b1: Float, a1: Float) {
+        val dx = x1 - x0; val dy = y1 - y0
+        val len = sqrt(dx * dx + dy * dy)
+        if (len < 1e-3f) return
+        val ox = -dy / len * 0.5f; val oy = dx / len
+        v(x0 + ox, y0 + oy, 0f, 0f, r0, g0, b0, a0); v(x1 + ox, y1 + oy, 0f, 0f, r1, g1, b1, a1); v(x0 - ox, y0 - oy, 0f, 0f, r0, g0, b0, a0)
+        v(x1 + ox, y1 + oy, 0f, 0f, r1, g1, b1, a1); v(x0 - ox, y0 - oy, 0f, 0f, r0, g0, b0, a0); v(x1 - ox, y1 - oy, 0f, 0f, r1, g1, b1, a1)
     }
 
     /** Draws the batch: with [tex] (0 = flat colour), [blend], and for the fixed blends the GS FIX (0..128). */
@@ -186,18 +201,21 @@ internal class Ps2Gl {
             in vec4 vCol;
             out vec4 o;
             void main() { o = clamp(texture(uTex, vUv) * vCol, 0.0, 1.0); }"""
+        // Untextured, the GS writes the vertex colour as it is: 255 is full there, so 128 on this
+        // scale is half. Alpha keeps the blend scale, 128 = 1.0.
         const val FS_COL = """#version 300 es
             precision mediump float;
             in vec2 vUv;
             in vec4 vCol;
             out vec4 o;
-            void main() { o = clamp(vCol, 0.0, 1.0); }"""
+            void main() { o = vec4(clamp(vCol.rgb * 0.5, 0.0, 1.0), clamp(vCol.a, 0.0, 1.0)); }"""
     }
 }
 
 /**
- * The menu's ASCII font as the console draws it: FNTASCII's 32x40 cells, each glyph cut to its ink
- * plus one pixel and drawn 1:1, the next starting 3 pixels before the last one ends; a space is 13.
+ * The menu's ASCII font as the console draws it: FNTASCII's 32x40 cells, each glyph cut from half a
+ * texel left of its ink to a texel and a half right of it and drawn 1:1, the next starting 3 pixels
+ * before the last one ends; a space is 13.
  */
 internal class Ps2Font(sheet: Ps2Texture) {
     private val u0 = FloatArray(96)
@@ -215,7 +233,7 @@ internal class Ps2Font(sheet: Ps2Texture) {
                 if (a > 0) { if (x < min) min = x; if (x > max) max = x }
             }
             if (max < 0) { u0[c] = cx + 0.5f; u1[c] = cx + 12.5f }
-            else { u0[c] = cx + min - 0.5f; u1[c] = cx + max + 0.5f }
+            else { u0[c] = cx + min - 0.5f; u1[c] = cx + max + 1.5f }
         }
     }
 
