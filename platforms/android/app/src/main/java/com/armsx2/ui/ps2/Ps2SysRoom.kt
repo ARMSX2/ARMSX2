@@ -12,24 +12,24 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * System Configuration's room drawn the way the BIOS draws it, pass for pass: a tunnel of TEXCKABE
- * whose radius swells in a travelling wave; a clock of twelve glass rods round a hub, the hour's rod
- * set apart and cut where the minutes fall, the wheel turning about that hour rod; the menu's orbs at
- * the hub; the rods' glow; five softening passes; then the five glass cubes, sharp, one per item shown.
+ * The OSD's stage, drawn the way the BIOS draws it, pass for pass, at the console's own 640 x 224
+ * field resolution: a tunnel of TEXCKABE whose radius swells in a travelling wave; in System
+ * Configuration a clock of twelve glass rods round a hub, the hour's rod set apart and cut where the
+ * minutes fall, the wheel turning about that hour rod; the menu's orbs at the hub; the rods' glow; the
+ * main menu's black veil with its soft round window; five softening passes; then the five glass cubes,
+ * sharp, one per item shown. The main menu is the same stage, its tunnel 40 levels darker, no rods,
+ * and the veil over all but the ring; System Configuration lifts the tunnel and draws the veil away.
  *
  * Everything sits in the console's camera space: frame x = 320 + 512 X / Z, frame y = 224 + 481.4 Y / Z.
  * Time is the BIOS's frame counter (59.94 a second); its cubes turn by that counter from boot.
  */
 internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
-    private val depth = gl.depthBuffer(640, 448)
-    /** The GS's frame, its untinted copy (0x1A40) and its scratch buffer (0x2300). */
-    val frame = Ps2Gl.Target(640, 448, depth)
-    private val copy = Ps2Gl.Target(640, 448, depth)
-    private val scratch = Ps2Gl.Target(640, 448, depth)
-    /**
-     * The softening passes' smaller buffer, 320 x 150: the BIOS's is 150 field lines, each shown as two
-     * frame rows, so as many rows here soften as much on screen.
-     */
+    private val depth = gl.depthBuffer(640, 224)
+    /** The GS's frame, its untinted copy (0x1A40) and its scratch buffer (0x2300), a field each. */
+    val frame = Ps2Gl.Target(640, 224, depth)
+    private val copy = Ps2Gl.Target(640, 224, depth)
+    private val scratch = Ps2Gl.Target(640, 224, depth)
+    /** The softening passes' smaller buffer, 320 x 150 as the BIOS's. */
     private val small = Ps2Gl.Target(320, 150)
 
     private fun tex(name: String, repeat: Boolean = true) = bios.texture(name)?.let { gl.texture(it, repeat = repeat) } ?: 0
@@ -43,31 +43,84 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     class Clock(val hour: Int, val minute: Int, val second: Float)
 
     /**
-     * Draws the room into [frame] for BIOS frame [f], [entered] frames after the room opened, showing
-     * [clock], with [focus] the focused cube's place (or -1) among [shown] cubes. [orbs] draws the
+     * What the stage shows this frame. [tunnel]: the tunnel is drawn, [lift] added to its colours
+     * (-40 in the main menu, 0 in System Configuration). [rods]: the clock's rods and their glow.
+     * [veil]: the main menu's black veil at that alpha outside its window (0 = none); [black]: the
+     * whole frame darkened at that alpha instead (the menu's fade from black). [cubes]: how many cube
+     * places are drawn, [focus] the focused one, [blue] each place's focus colour; [cubeScale] and
+     * [cubeShift] each place's size (1 = full) and sideways offset in camera units as they come and go.
+     */
+    class Stage {
+        var tunnel = true
+        var lift = 0f
+        var rods = true
+        var veil = 0f
+        var black = 0f
+        var cubes = 0
+        var focus = -1
+        val blue = FloatArray(5)
+        val cubeScale = FloatArray(5) { 1f }
+        val cubeShift = FloatArray(10)
+    }
+
+    /**
+     * Draws the stage into [frame] for BIOS frame [f], showing [clock], as [st] says. [orbs] draws the
      * menu's orbs into the current target: into the frame with the glow's own alpha, into the copy
      * with the copy's.
      */
-    fun draw(f: Float, entered: Float, clock: Clock, focus: Int, shown: Int, focusBlue: FloatArray, orbs: (copy: Boolean) -> Unit) {
+    fun draw(f: Float, clock: Clock, st: Stage, orbs: (copy: Boolean) -> Unit) {
         frame.bind()
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
         GLES30.glClearDepthf(0f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        val fade = smooth(entered / 40f)
-        tunnel(f, fade)
+        if (st.tunnel) tunnel(f, st.lift)
         // The untinted tunnel kept for the glass to look through; the frame itself tinted violet.
         copy.bind(); copyFrom(frame, ct24 = true)
         scratch.bind(); copyFrom(frame, ct24 = true)
         frame.bind(); copyFrom(copy, r = 55f, g = 40f, b = 60f)
-        rods(f, entered, clock, orbs)
-        glow(f)
+        if (st.rods) {
+            rods(f, clock, orbs)
+            glow(f)
+        } else {
+            drawOrbs(orbs)
+        }
+        frame.bind()
+        if (st.black > 0f) {
+            gl.gsprite(0f, 0f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, st.black)
+            gl.gflush(0, Ps2Gl.Gs.BLEND)
+        } else if (st.veil > 0f) {
+            veil(st.veil)
+        }
         soften()
-        cubes(f, focus, shown, focusBlue)
+        if (st.cubes > 0) cubes(f, st)
+    }
+
+    /**
+     * The main menu's veil: black over the whole frame but for a round window about the orbs'
+     * ring, clear inside 74 pixels of (266, 224) and reaching [alpha] at 111 (both 16-sided).
+     */
+    private fun veil(alpha: Float) {
+        fun ring(r: Float, k: Int, out: FloatArray) {
+            val a = (k % 16) * 22.5f * DEG
+            out[0] = VEIL_X + r * cos(a); out[1] = VEIL_Y + r * sin(a)
+        }
+        val i0 = FloatArray(2); val i1 = FloatArray(2); val o0 = FloatArray(2); val o1 = FloatArray(2)
+        val f0 = FloatArray(2); val f1 = FloatArray(2)
+        for (k in 0 until 16) {
+            ring(VEIL_IN, k, i0); ring(VEIL_IN, k + 1, i1); ring(VEIL_OUT, k, o0); ring(VEIL_OUT, k + 1, o1)
+            gl.g(i0[0], i0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f); gl.g(i1[0], i1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f); gl.g(o0[0], o0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
+            gl.g(i1[0], i1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f); gl.g(o0[0], o0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(o1[0], o1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
+            // Out to well past the frame's edges, all at the veil's full alpha.
+            ring(VEIL_FAR, k, f0); ring(VEIL_FAR, k + 1, f1)
+            gl.g(o0[0], o0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(o1[0], o1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f0[0], f0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
+            gl.g(o1[0], o1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f0[0], f0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f1[0], f1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
+        }
+        gl.gflush(0, Ps2Gl.Gs.BLEND)
     }
 
     // ---- the tunnel ----
 
-    private fun tunnel(f: Float, fade: Float) {
+    private fun tunnel(f: Float, lift: Float) {
         val wave = f - 900f
         val v0 = 188.2f + 0.07683f * (f - 1000f)
         fun ringR(k: Int) = 6000f + 300f * cos((TAU * (k + 0.019532f * wave) / 12.8f + 2.5906f).toDouble()).toFloat()
@@ -85,8 +138,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             val base = if (far) 40f else RING_BASE[k - FIRST_RING]
             val tint = if (far) 0f else RING_TINT[k - FIRST_RING]
             val lum = if (far) 40f else floor(base + 10f * cos(a))
-            val r = lum * fade
-            val g = (lum + tint) * fade
+            val r = max(0f, lum + lift)
+            val g = max(0f, lum + tint + lift)
             gl.g(320f + 512f * x / z, 224f + 481.40f * y / z, 0f, z, (24f * j) / 64f, (v0 + 12f * k) / 64f, r, g, g, 64f)
         }
         for (k in FIRST_RING until LAST_RING + 1) for (j in 0 until 16) {
@@ -114,7 +167,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * the axle it turns on, once a minute (6 degrees a second, face-on at :00 and :30). Each rod's
      * faces are built and drawn back to front, the orbs between those behind the hub and those before it.
      */
-    private fun rods(f: Float, entered: Float, clock: Clock, orbs: (Boolean) -> Unit) {
+    private fun rods(f: Float, clock: Clock, orbs: (Boolean) -> Unit) {
         val hourK = clock.hour % 12
         val split = 46f - 26f * (clock.minute + clock.second / 60f) / 60f
         // The wheel's own axes after the turn: up (12), right (3) and its normal.
@@ -311,17 +364,23 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     // ---- softening ----
 
     /**
-     * Five passes through the 320 x 150 field buffer and back, each 2 x 1 smaller than the last
-     * (the BIOS's own sizes), their bilinear filtering softening all but the cubes and the text.
+     * Five passes through the 320 x 150 buffer and back, each 2 x 1 smaller than the last (the BIOS's
+     * own sizes), their bilinear filtering softening all but the cubes and the text. The GS samples a
+     * pixel at its top-left corner and GL at its centre, so each pass's texture coordinates move back
+     * half a pixel's worth to read the same texels.
      */
     private fun soften() {
         for (i in 0 until 5) {
             val w = 319.25f - 2f * i; val h = 149.25f - i
             small.bind()
-            gl.gsprite(0f, 0f, w * 2f, h * 448f / 150f, 0.5f / 640f, 1f - 0.5f / 224f, 640.5f / 640f, 1f - 223.5f / 224f, 128f, 128f, 128f, 128f)
+            var du = 640f / w * 0.5f; var dv = 223f / h * 0.5f
+            gl.gsprite(0f, 0f, w * 2f, h * 448f / 150f, (0.5f - du) / 640f, 1f - (0.5f - dv) / 224f, (640.5f - du) / 640f, 1f - (223.5f - dv) / 224f,
+                128f, 128f, 128f, 128f)
             gl.gflush(frame.tex, Ps2Gl.Gs.OFF)
             frame.bind()
-            gl.gsprite(0f, 0f, 640f, 446f, 0.5f / 320f, 1f - 0.5f / 150f, (w + 0.5f) / 320f, 1f - (h + 0.5f) / 150f, 128f, 128f, 128f, 128f)
+            du = w / 640f * 0.5f; dv = h / 223f * 0.5f
+            gl.gsprite(0f, 0f, 640f, 446f, (0.5f - du) / 320f, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / 320f, 1f - (h + 0.5f - dv) / 150f,
+                128f, 128f, 128f, 128f)
             gl.gflush(small.tex, Ps2Gl.Gs.OFF)
         }
     }
@@ -335,14 +394,15 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * of a turn: back faces bent through the frame, the emboss, darkened into the copy with the back
      * faces cut black, the front faces through it, then the sheen and the composite onto the frame.
      */
-    private fun cubes(f: Float, focus: Int, shown: Int, blue: FloatArray) {
+    private fun cubes(f: Float, st: Stage) {
+        val shown = st.cubes
         scratch.bind()
-        for (slot in 0 until min(5, shown)) cube(f, slot, blue.getOrElse(slot) { 0f })
+        for (slot in 0 until min(5, shown)) { place(f, slot, st); cube(slot, st.blue[slot]) }
         // Sheen: TEXCREFA over each cube's front faces, then the scratch added into the copy, the copy onto the frame.
         scratch.bind()
         GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         for (slot in 0 until min(5, shown)) {
-            place(f, slot)
+            place(f, slot, st)
             for (face in 0 until 6) {
                 if (!cubeFacing(face)) continue
                 val idx = CUBE_FACES[face]
@@ -357,7 +417,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         gl.gflush(refa, Ps2Gl.Gs.OFF)
         // The same faces once more adding nothing but writing alpha 128: the mask the copy is laid on by.
         for (slot in 0 until min(5, shown)) {
-            place(f, slot)
+            place(f, slot, st)
             for (face in 0 until 6) {
                 if (!cubeFacing(face)) continue
                 val idx = CUBE_FACES[face]
@@ -378,18 +438,19 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     private fun nX(face: Int) = faceNormal[face * 3]
     private fun nY(face: Int) = faceNormal[face * 3 + 1]
 
-    private fun place(f: Float, slot: Int) {
+    private fun place(f: Float, slot: Int, st: Stage) {
         val a = ((30f * (f - 425f) + 7000f * slot) / 65536f) * TAU
         val c = cos(a); val s = sin(a)
         // Rx(a) Ry(a) Rz(a), row-major.
         val m00 = c * c; val m01 = -c * s; val m02 = s
         val m10 = s * s * c + c * s; val m11 = -s * s * s + c * c; val m12 = -s * c
         val m20 = -c * s * c + s * s; val m21 = c * s * s + s * c; val m22 = c * c
-        val px = CUBE_XY[slot * 2]; val py = CUBE_XY[slot * 2 + 1]
+        val px = CUBE_XY[slot * 2] + st.cubeShift[slot * 2]; val py = CUBE_XY[slot * 2 + 1] + st.cubeShift[slot * 2 + 1]
+        val half = CUBE_HALF * st.cubeScale[slot]
         for (i in 0 until 8) {
-            val lx = if (i and 4 != 0) CUBE_HALF else -CUBE_HALF
-            val ly = if (i and 2 != 0) CUBE_HALF else -CUBE_HALF
-            val lz = if (i and 1 != 0) CUBE_HALF else -CUBE_HALF
+            val lx = if (i and 4 != 0) half else -half
+            val ly = if (i and 2 != 0) half else -half
+            val lz = if (i and 1 != 0) half else -half
             cubeX[i] = px + m00 * lx + m01 * ly + m02 * lz
             cubeY[i] = py + m10 * lx + m11 * ly + m12 * lz
             cubeZ[i] = CUBE_Z + m20 * lx + m21 * ly + m22 * lz
@@ -417,8 +478,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         return abs(faceNormal[face * 3] * cx + faceNormal[face * 3 + 1] * cy + faceNormal[face * 3 + 2] * cz) / l
     }
 
-    private fun cube(f: Float, slot: Int, blue: Float) {
-        place(f, slot)
+    /** One cube, already [place]d. */
+    private fun cube(slot: Int, blue: Float) {
         fun face(face: Int, z: Float, r: Float, g: Float, b: Float, a: Float, refract: Boolean) {
             val idx = CUBE_FACES[face]
             for (s in QUAD) {
@@ -521,6 +582,13 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         /** The cubes' constant depths: their faces, and the back faces' black cut drawn one step further. */
         const val Z_FRONT = 0.5f
         const val Z_BACK = 0.5001f
+
+        /** The main menu's veil: its window's centre, where it starts to darken and where it is full, in frame pixels. */
+        const val VEIL_X = 266f
+        const val VEIL_Y = 224f
+        const val VEIL_IN = 74f
+        const val VEIL_OUT = 111f
+        const val VEIL_FAR = 2000f
 
         /** A quad's corners as two triangles. */
         val QUAD = intArrayOf(0, 1, 3, 1, 2, 3)

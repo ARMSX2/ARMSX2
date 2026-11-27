@@ -294,6 +294,9 @@ class Ps2Controller {
      */
     fun move(dx: Int, dy: Int, columns: Int = 1) {
         if (progress != null) return
+        // The console steps sideways with one sound and up and down with another; its Yes/No
+        // dialogs always step sideways.
+        Ps2Sounds.sideways = dx != 0 || dialog != null
         dialog?.let { d ->
             val step = if (dx != 0) dx else dy
             val next = (d.focus + step).coerceIn(0, (d.buttons.size - 1).coerceAtLeast(0))
@@ -418,7 +421,7 @@ class Ps2Controller {
             is Ps2Node.Folder -> {
                 if (node.live) {
                     // Filled as its tab is composed, a frame from now.
-                    Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                    Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
                     levels.add(Level(node, emptyList(), 0, node.children).also { it.owner = this })
                     return
                 }
@@ -427,7 +430,8 @@ class Ps2Controller {
                     Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
                     return
                 }
-                Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                // Opening a memory card in the Browser sweeps as the console's does.
+                Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
                 levels.add(Level(node, children, firstChoice(children, node.layout)).also { it.owner = this })
             }
             is Ps2Node.Panel -> {

@@ -253,6 +253,74 @@ object Ps2Sound {
         return toPcm(l, r)
     }
 
+    /**
+     * Effects from the SNDOSDD bank sounding together, each at its own level from the bank (not
+     * normalised, so one effect stays as loud against another as on the console): left and right
+     * mixes, or null if the bank has none of them.
+     */
+    fun mixEffects(hd: ByteArray, bd: ByteArray, indices: IntArray): Pair<FloatArray, FloatArray>? {
+        val chunk = Ps2Bios.u32(hd, 0x2C)
+        if (chunk <= 0 || chunk + 8 > hd.size) return null
+        val last = Ps2Bios.u32(hd, chunk + 4)
+        val total = (2.0 * RATE).toInt()
+        val l = FloatArray(total); val r = FloatArray(total)
+        val wl = FloatArray(total); val wr = FloatArray(total)
+        var any = false
+        for (index in indices) {
+            if (index !in 0..last) continue
+            val slot = chunk + 0x20 + 64 * index
+            for (k in 0 until 3) {
+                val v = slot + 20 * k
+                if (v + 20 > hd.size || (0 until 20).all { hd[v + it] == (-1).toByte() }) continue
+                val vl = (Ps2Bios.u16(hd, v) and 0x7FFF) / 32767f
+                val vr = (Ps2Bios.u16(hd, v + 2) and 0x7FFF) / 32767f
+                val pitch = Ps2Bios.u16(hd, v + 4)
+                val a1 = Ps2Bios.u16(hd, v + 8); val a2 = Ps2Bios.u16(hd, v + 10)
+                val rev = Ps2Bios.u16(hd, v + 14) and 0x80 != 0
+                val s = decode(bd, Ps2Bios.u32(hd, v + 16))
+                val env = envelope(a1, a2, if (s.loop >= 0) (0.3 * RATE).toInt() else total, total)
+                voice(s, pitch / 4096.0, env, vl, vr, l, r, 0)
+                if (rev) voice(s, pitch / 4096.0, env, vl, vr, wl, wr, 0)
+                any = true
+            }
+        }
+        if (!any) return null
+        reverb(wl, wr)
+        for (i in 0 until total) { l[i] += 0.35f * wl[i]; r[i] += 0.35f * wr[i] }
+        return l to r
+    }
+
+    /** The loudest sample of a mix. */
+    fun peak(mix: Pair<FloatArray, FloatArray>): Float {
+        var p = 0f
+        for (i in mix.first.indices) p = max(p, max(kotlin.math.abs(mix.first[i]), kotlin.math.abs(mix.second[i])))
+        return p
+    }
+
+    /** A mix as 16-bit stereo at [gain], its silent tail cut. */
+    fun toPcm(mix: Pair<FloatArray, FloatArray>, gain: Float): ShortArray {
+        val (l, r) = mix
+        var n = l.size
+        while (n > 1 && kotlin.math.abs(l[n - 1]) * gain < 1e-4f && kotlin.math.abs(r[n - 1]) * gain < 1e-4f) n--
+        return ShortArray(n * 2).also { o ->
+            for (i in 0 until n) {
+                o[i * 2] = (l[i] * gain * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                o[i * 2 + 1] = (r[i] * gain * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+        }
+    }
+
+    /** [pcm] (interleaved stereo at [RATE]) as a WAV file. */
+    fun writeWav(file: java.io.File, pcm: ShortArray) {
+        val data = pcm.size * 2
+        val b = java.nio.ByteBuffer.allocate(44 + data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()); b.putInt(36 + data); b.put("WAVE".toByteArray())
+        b.put("fmt ".toByteArray()); b.putInt(16); b.putShort(1); b.putShort(2); b.putInt(RATE); b.putInt(RATE * 4); b.putShort(4); b.putShort(16)
+        b.put("data".toByteArray()); b.putInt(data)
+        for (v in pcm) b.putShort(v)
+        file.writeBytes(b.array())
+    }
+
     /** A small Freeverb-style hall (comb and all-pass filters), in place. */
     private fun reverb(l: FloatArray, r: FloatArray) {
         val combs = intArrayOf(1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116)

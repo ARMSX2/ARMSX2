@@ -12,7 +12,15 @@ import kotlin.math.sqrt
  * triangles {x, y, u, v, r, g, b, a}; [flush] draws the batch with one texture and one blend.
  */
 internal class Ps2Gl {
-    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED }
+    /**
+     * [MASK] writes only the destination's alpha, from the texture's (an alpha mask laid on a face);
+     * [ADD_DEST] adds colour x the destination's alpha on the console's scale (128 = 1.0, so twice
+     * what GL reads), as the GS's (Cs - 0) x Ad + Cd does over such a mask.
+     *
+     * [ADD_GS] adds a texture whose alpha is on the console's scale ([Ps2Bios.textureGsAlpha], 128 =
+     * 1.0, up to nearly 2.0) as the GS adds it: colour x alpha, the alpha past 1.0 counted.
+     */
+    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST }
 
     private var texProg = 0
     private var colProg = 0
@@ -105,9 +113,13 @@ internal class Ps2Gl {
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
             }
+            Blend.ADD_GS -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
+            Blend.MASK -> { GLES30.glDisable(GLES30.GL_BLEND); GLES30.glColorMask(false, false, false, true) }
+            Blend.ADD_DEST -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_DST_ALPHA, GLES30.GL_ONE) }
         }
         val prog = if (tex != 0) texProg else colProg
         GLES30.glUseProgram(prog)
+        if (tex != 0) GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "uGs"), when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
         GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uMvp0"), mvp[0], mvp[1], mvp[2], mvp[3])
         GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uMvp1"), mvp[4], mvp[5], mvp[6], mvp[7])
         if (tex != 0) {
@@ -121,6 +133,7 @@ internal class Ps2Gl {
         GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, count * 4, buf)
         GLES30.glDrawArrays(mode, 0, count / 8)
         GLES30.glBindVertexArray(0)
+        if (blend == Blend.MASK) GLES30.glColorMask(true, true, true, true)
         count = 0
     }
 
@@ -318,14 +331,27 @@ internal class Ps2Gl {
                 vUv = aUv;
                 vCol = aCol;
             }"""
-        // GS MODULATE: texel x vertex colour, 128 = 1.0, so a colour above 128 brightens.
+        // GS MODULATE: texel x vertex colour, 128 = 1.0, so a colour above 128 brightens. With uGs
+        // the texel's alpha is on the console's scale (128 = 1.0) and the colour leaves premultiplied
+        // by the whole of it, for an additive blend.
         const val FS_TEX = """#version 300 es
             precision mediump float;
             uniform sampler2D uTex;
+            uniform int uGs;
             in vec2 vUv;
             in vec4 vCol;
             out vec4 o;
-            void main() { o = clamp(texture(uTex, vUv) * vCol, 0.0, 1.0); }"""
+            void main() {
+                vec4 t = texture(uTex, vUv);
+                if (uGs == 1) {
+                    float a = t.a * (255.0 / 128.0) * vCol.a;
+                    o = vec4(clamp(t.rgb * vCol.rgb, 0.0, 1.0) * a, 1.0);
+                } else if (uGs == 2) {
+                    o = vec4(clamp(t.rgb * vCol.rgb * (255.0 / 128.0), 0.0, 1.0), 1.0);
+                } else {
+                    o = clamp(t * vCol, 0.0, 1.0);
+                }
+            }"""
         // Untextured, the GS writes the vertex colour as it is: 255 is full there, so 128 on this
         // scale is half. Alpha keeps the blend scale, 128 = 1.0.
         const val FS_COL = """#version 300 es

@@ -44,7 +44,7 @@ fun Ps2Screen() {
         }
         return
     }
-    LaunchedEffect(Unit) { Ps2Assets.load(context) }
+    LaunchedEffect(Unit) { Ps2Assets.load(context); Ps2Sounds.load(context, bios) }
     // The library and the settings, loaded as the regular UI loads them: PS2 Mode can be the first
     // thing the app shows.
     val directories = MainActivityRuntime.romsDirs.value

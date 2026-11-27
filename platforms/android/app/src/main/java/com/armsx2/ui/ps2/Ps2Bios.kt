@@ -65,6 +65,32 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
     }
 
     /**
+     * A 32-bit texture with its alpha as stored, on the console's scale where 128 is 1.0: the orbs'
+     * glow and heart (TEXOCRBL, TEXOCRLE) reach 255, nearly 2.0, which [texture] would cut at 1.0.
+     */
+    fun textureGsAlpha(name: String): Ps2Texture? {
+        val d = resource("TEXIMAGE", name) ?: return null
+        val off = when {
+            d.size >= 24 && u32(d, 0) == 0x10 && u32(d, 4) == 4 -> 24
+            d.size == 16384 -> 0
+            else -> return texture(name)
+        }
+        val h = if (off == 24) (d.size - 24) / 256 else 64
+        return Ps2Texture(64, h, d.copyOfRange(off, off + 64 * h * 4))
+    }
+
+    /**
+     * An 8-bit texture as an alpha mask: black, each texel's value its alpha on the console's scale
+     * (128 = 1.0), as the boot's cube faces lay TEXOBLP and TEXOBLPR over their reflections.
+     */
+    fun alphaMask(name: String): Ps2Texture? {
+        val d = resource("TEXIMAGE", name) ?: return null
+        if (d.size != 4096 && d.size != 8192) return null
+        val h = d.size / 64
+        return Ps2Texture(64, h, ByteArray(64 * h * 4).also { out -> for (i in 0 until 64 * h) out[i * 4 + 3] = d[i] })
+    }
+
+    /**
      * The ASCII sheet (FNTASCII): 4-bit, 256 wide, 32x40 cells, eight per row, characters 0x20..0x7F
      * in order. Each letter is a white fill (8..15) inside a solid outline (4) with a soft outer
      * edge (1..3), so it comes out as the console draws it: white on a black outline, the fill

@@ -16,10 +16,12 @@ import android.view.TextureView
 import java.io.File
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -241,14 +243,16 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private val ok = bios != null
     private val fog = IntArray(3)
     private var stone = 0
+    private var bootMaskA = 0
+    private var bootMaskB = 0
     private var softDisc = 0
     private var hardDisc = 0
     private var buttons = 0
     private var fontTex = 0
     private var font: Ps2Font? = null
-    private val target = Ps2Gl.Target(640, 448)
-    private val scratch = Ps2Gl.Target(640, 448)
-    private val small = Ps2Gl.Target(320, 150)
+    /** The boot's frame and its glass's copy, a field each as the console draws them. */
+    private val target = Ps2Gl.Target(640, 224)
+    private val scratch = Ps2Gl.Target(640, 224)
 
     @Volatile private var music: ShortArray? = null
     private var musicTrack: AudioTrack? = null
@@ -268,7 +272,12 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         if (bios != null) {
             fun tex(name: String, repeat: Boolean = false) = bios.texture(name)?.let { gl.texture(it, repeat = repeat) } ?: 0
             fog[0] = tex("TEXOFOG4", true); fog[1] = tex("TEXOFOG2", true); fog[2] = tex("TEXOFOG1", true)
-            stone = tex("TEXOREF"); softDisc = tex("TEXOCRBL"); hardDisc = tex("TEXOCRLE")
+            stone = tex("TEXOREF", true)
+            bootMaskA = bios.alphaMask("TEXOBLP")?.let { gl.texture(it, repeat = true) } ?: 0
+            bootMaskB = bios.alphaMask("TEXOBLPR")?.let { gl.texture(it, repeat = true) } ?: 0
+            // The glow and the heart carry alpha past the GS's 1.0: kept as stored, added as the GS adds them.
+            softDisc = bios.textureGsAlpha("TEXOCRBL")?.let { gl.texture(it) } ?: 0
+            hardDisc = bios.textureGsAlpha("TEXOCRLE")?.let { gl.texture(it) } ?: 0
             buttons = tex("TEXCMARU")
             bios.asciiFont()?.let { sheet -> fontTex = gl.texture(sheet); font = Ps2Font(sheet) }
             Thread({
@@ -285,18 +294,29 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         if (lastTime < MENU_AT) return
         if (confirming) {
             when (b) {
-                Ps2Button.LEFT, Ps2Button.RIGHT, Ps2Button.UP, Ps2Button.DOWN -> confirmYes = !confirmYes
-                Ps2Button.CROSS -> { confirming = false; if (confirmYes) exitAt = lastTime }
-                Ps2Button.CIRCLE -> confirming = false
+                Ps2Button.LEFT, Ps2Button.RIGHT, Ps2Button.UP, Ps2Button.DOWN -> {
+                    confirmYes = !confirmYes
+                    Ps2Sounds.sideways = true; Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                }
+                Ps2Button.CROSS -> {
+                    confirming = false
+                    Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+                    if (confirmYes) exitAt = lastTime
+                }
+                Ps2Button.CIRCLE -> { confirming = false; Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL) }
                 else -> {}
             }
             return
         }
         when (b) {
-            Ps2Button.UP, Ps2Button.DOWN -> selection = 1 - selection
+            Ps2Button.UP, Ps2Button.DOWN -> {
+                selection = 1 - selection
+                Ps2Sounds.sideways = false; Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+            }
+            // Opening a screen plays Enter as it opens.
             Ps2Button.CROSS -> onOpen(selection)
             Ps2Button.TRIANGLE -> onOpen(2)
-            Ps2Button.CIRCLE -> { confirming = true; confirmYes = false }
+            Ps2Button.CIRCLE -> { confirming = true; confirmYes = false; Ps2Sounds.play(Ps2Sounds.Sfx.OPTION) }
             else -> {}
         }
     }
@@ -352,12 +372,17 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         }
         if (exitAt >= 0 && t - exitAt > 0.6f) { exitAt = -1f; onExit() }
 
-        target.bind()
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        if (ok) {
-            if (t >= FOG_IN && t < BLACK_TO) boot(t)
-            if (t >= GATHER_FROM) { orbs(t); soften() }
+        val f = t * FIELDS
+        val room = sysRoom
+        val onStage = ok && room != null && f >= ORBS_F
+        if (onStage) {
+            menuStage(f)
+            room!!.draw(f, clockNow(), stage) { intoCopy -> orbs(t, room = if (intoCopy) 2 else 1) }
+        } else {
+            target.bind()
+            GLES30.glClearColor(0f, 0f, 0f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            if (ok && t >= FOG_IN && t < BLACK_TO) boot(t)
         }
 
         // Present: the frame letterboxed 4:3, then the text and fades, which the console draws sharp.
@@ -367,11 +392,11 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val (vx, vy, vw, vh) = Ps2View.letterbox(w, h)
         GLES30.glViewport(vx, vy, vw, vh)
-        gl.blit(target, Ps2Gl.Blend.OPAQUE)
+        gl.blit(if (onStage) room!!.frame else target, Ps2Gl.Blend.OPAQUE)
         if (!ok) return
         title(t)
         fade(t)
-        if (t >= MENU_AT) menu()
+        if (f >= MENU_F) menu()
         if (exitAt >= 0) {
             val k = ((t - exitAt) / 0.6f).coerceIn(0f, 1f)
             gl.sprite(0f, 0f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f * k)
@@ -380,22 +405,51 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     }
 
     /**
-     * The main menu's ring of orbs on black with no menu under it: Version Information, and PS2
-     * Mode's other rows and pages, draw their text beside it.
+     * The main menu's stage at BIOS frame [f]: until the menu itself shows, the orbs come up under
+     * black that clears one level a frame from frame 426; from frame 555 the darkened tunnel and the
+     * veil with its window about the ring.
+     */
+    private fun menuStage(f: Float) {
+        stage.rods = false
+        stage.cubes = 0
+        stage.lift = -40f
+        if (f < MENU_F) {
+            stage.tunnel = false
+            stage.veil = 0f
+            stage.black = (128f - (f - BLACK_F)).coerceIn(0f, 128f)
+        } else {
+            stage.tunnel = true
+            stage.veil = 128f
+            stage.black = 0f
+        }
+    }
+
+    private val stage = Ps2SysRoom.Stage()
+
+    private fun clockNow(): Ps2SysRoom.Clock {
+        val now = java.time.LocalTime.now()
+        return Ps2SysRoom.Clock(now.hour, now.minute, now.second + now.nano / 1e9f)
+    }
+
+    /**
+     * The main menu's ring of orbs with no menu under it: Version Information, and PS2 Mode's other
+     * rows and pages, draw their text beside it.
      */
     fun orbScreen(t: Float, w: Int, h: Int) {
         lastTime = t
-        target.bind()
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        if (ok) { orbs(t); soften() }
+        val f = t * FIELDS
+        val room = sysRoom
+        if (ok && room != null) {
+            menuStage(max(f, MENU_F))
+            room.draw(f, clockNow(), stage) { intoCopy -> orbs(t, room = if (intoCopy) 2 else 1) }
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, w, h)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val (vx, vy, vw, vh) = Ps2View.letterbox(w, h)
         GLES30.glViewport(vx, vy, vw, vh)
-        gl.blit(target, Ps2Gl.Blend.OPAQUE)
+        if (room != null) gl.blit(room.frame, Ps2Gl.Blend.OPAQUE)
     }
 
     // ---- the boot ----
@@ -415,12 +469,29 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private fun py(x: Float, y: Float, z: Float) = 224f + (x * rs + y * rc) / z
 
     private fun boot(t: Float) {
+        val f = t * FIELDS
         val c = travel(t)
-        val roll = (-4.56f + 6957f * c) * DEG // the camera rolls as it flies
+        // The fog keeps its own depth scale; the roll is the one the cubes measure, from -4.56 degrees.
+        val roll = -4.56f * DEG + bootRoll(f)
         rc = cos(roll); rs = sin(roll)
         fogPlanes(t, c)
-        motes(t, c)
-        cubes(t, c)
+        lights(f)
+        bootCubes(f)
+    }
+
+    /**
+     * The boot camera, as the real BIOS's cubes place it: how far it has flown into the scene (in
+     * the cubes' units, half a cube's edge) and how far it has rolled (radians), both steady from
+     * frame 78 and rushing from frame 300.
+     */
+    private fun bootTravel(f: Float): Float {
+        val d = f - 78f; val r = max(0f, (f - 300f) / FIELDS)
+        return 0.010414f * d + 7.2e-6f * d * d + 5.0f * r * r
+    }
+
+    private fun bootRoll(f: Float): Float {
+        val r = max(0f, (f - 300f) / FIELDS)
+        return (0.05652f * (f - 78f) + 20.7f * r * r) * DEG
     }
 
     /**
@@ -463,163 +534,176 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     }
 
     /**
-     * A drifting light: a soft coloured glow (TEXOCRBL) round a small white heart, trailing a line of
-     * its last 1.3 s. Each sweeps slowly across the camera's space and keeps pace with the camera
-     * until the rush, when the camera overtakes it.
+     * The four drifting lights, where the real BIOS draws them frame by frame (their paths measured
+     * every 12 frames from frame 78, here run through a Catmull-Rom curve): each a soft TEXOCRBL glow
+     * of its colour round a small white one, both laid four times along its last four frames (alpha
+     * 4, 9, 14, 19 and 2, 4, 7, 9, newest brightest), over a trail of its places every 8 frames back,
+     * fading over 15 points. Glows add as the GS adds them; trails are drawn over what is there.
      */
-    private class Mote(
-        val r: Float, val g: Float, val b: Float, val from: Float, val depth: Float,
-        val x0: Float, val ax: Float, val wx: Float, val phx: Float,
-        val y0: Float, val ay: Float, val wy: Float, val phy: Float, val lag: Float = 0f,
-    )
-
-    private val moteList = listOf(
-        Mote(16f, 64f, 0f, 0.9f, 0.0095f, -0.2f, 1.45f, 0.55f, -2.56f, 0.32f, 0.12f, 0.5f, 0f),
-        Mote(48f, 0f, 0f, 1.6f, 0.0118f, 0.75f, 0.55f, 0.7f, -2.6f, -0.1f, 0.35f, 0.7f, -1.2f),
-        Mote(48f, 12f, 24f, 2.0f, 0.0108f, -0.35f, 1.15f, 0.5f, 1.6f, -0.4f, 0.15f, 0.6f, 0.5f),
-        Mote(28f, 14f, 56f, 2.4f, 0.0100f, 0.1f, 1.1f, 0.45f, -2.6f, 0.45f, 0.4f, 0.45f, 1.6f),
-        Mote(3f, 14f, 0f, 2.5f, 0.0095f, -0.2f, 1.45f, 0.55f, -2.56f, 0.32f, 0.12f, 0.5f, 0f, lag = 1.6f),
-    )
-
-    private fun moteX(m: Mote, t: Float) = m.x0 + m.ax * sin(m.wx * (t - m.lag) + m.phx)
-    private fun moteY(m: Mote, t: Float) = m.y0 + m.ay * sin(m.wy * (t - m.lag) + m.phy)
-
-    private fun motes(t: Float, c: Float) {
-        val passed = max(0f, c - travel(5f))
-        for (m in moteList) {
-            if (t < m.from) continue
-            val z = m.depth - passed
-            if (z < 0.0012f) continue
-            val on = ((t - m.from) / 0.4f).coerceIn(0f, 1f)
-            var lx = px(moteX(m, t), moteY(m, t), z); var ly = py(moteX(m, t), moteY(m, t), z)
-            for (i in 1..12) {
-                val ti = max(m.from, t - i * 0.11f)
-                val x = px(moteX(m, ti), moteY(m, ti), z); val y = py(moteX(m, ti), moteY(m, ti), z)
-                val k = on * (1f - (i - 1) / 12f); val k2 = on * (1f - i / 12f)
-                gl.line(lx, ly, x, y, m.r * k, m.g * k, m.b * k, 128f, m.r * k2, m.g * k2, m.b * k2, 128f)
-                lx = x; ly = y
+    private fun lights(f: Float) {
+        if (f < LIGHTS_F) return
+        val p = FloatArray(3)
+        for ((k, path) in LIGHT_PATHS.withIndex()) {
+            val col = LIGHT_COLOURS[k]
+            if (!lightAt(path, f, p)) continue
+            var lx = p[0]; var ly = p[1]
+            val points = min(15, 1 + ((f - LIGHTS_F) / 8f).toInt())
+            for (i in 1 until points) {
+                if (!lightAt(path, f - 8f * i, p)) break
+                val fade = 1f - i / 16f
+                val prev = 1f - (i - 1) / 16f
+                gl.v(lx, ly, 0f, 0f, col[0] * prev, col[1] * prev, col[2] * prev, 128f)
+                gl.v(p[0], p[1], 0f, 0f, col[0] * fade, col[1] * fade, col[2] * fade, 128f)
+                lx = p[0]; ly = p[1]
             }
         }
-        gl.flush(0, Ps2Gl.Blend.ADD)
-        for (m in moteList) {
-            if (t < m.from) continue
-            val z = m.depth - passed
-            if (z < 0.0012f) continue
-            val on = ((t - m.from) / 0.4f).coerceIn(0f, 1f)
-            val x = px(moteX(m, t), moteY(m, t), z); val y = py(moteX(m, t), moteY(m, t), z)
-            val gw = 0.13f / z; val gh = 0.118f / z
-            gl.sprite(x - gw, y - gh, x + gw, y + gh, 0f, 0f, 1f, 1f, m.r, m.g, m.b, 46f * on)
-            val cw = 0.04f / z; val ch = 0.037f / z
-            gl.sprite(x - cw, y - ch, x + cw, y + ch, 0f, 0f, 1f, 1f, 128f, 128f, 128f, 22f * on)
+        gl.flush(0, Ps2Gl.Blend.OPAQUE, mode = GLES30.GL_LINES)
+        for ((k, path) in LIGHT_PATHS.withIndex()) {
+            val col = LIGHT_COLOURS[k]
+            for (layer in 0 until 4) {
+                if (!lightAt(path, f - (3 - layer), p)) continue
+                val w = p[2] * 0.5f; val h = p[2] * 0.4565f
+                gl.sprite(p[0] - w, p[1] - h, p[0] + w, p[1] + h, 0f, 0f, 1f, 1f, col[0], col[1], col[2], GLOW_ALPHA[layer])
+                val hw = w * 0.312f; val hh = h * 0.312f
+                gl.sprite(p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh, 0f, 0f, 1f, 1f, 128f, 128f, 128f, HEART_ALPHA[layer])
+            }
         }
-        gl.flush(softDisc, Ps2Gl.Blend.ADD)
+        gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
     }
-
-    /** A glass cube where the BIOS puts it: camera-space centre and depth, and how it turns. */
-    private class Cube(val x: Float, val y: Float, val z: Float, ax: Float, ay: Float, az: Float, val spin: Float, val phase: Float) {
-        val axis = sqrt(ax * ax + ay * ay + az * az).let { floatArrayOf(ax / it, ay / it, az / it) }
-    }
-
-    private val cubeList = listOf(
-        Cube(1.986f, 0.265f, 0.01470f, 0.6f, 0.8f, 0.2f, 0.32f, 0.4f),
-        Cube(-0.499f, -0.584f, 0.01188f, -0.3f, 0.9f, 0.4f, 0.27f, 1.9f),
-        Cube(1.836f, -1.367f, 0.01115f, 0.9f, 0.2f, -0.4f, 0.24f, 0.9f),
-        Cube(-2.071f, -1.223f, 0.01055f, 0.2f, 0.5f, 0.85f, 0.30f, 2.6f),
-        Cube(-1.744f, 1.138f, 0.01013f, -0.7f, 0.4f, 0.6f, 0.26f, 1.3f),
-    )
-
-    private val cornerX = FloatArray(8)
-    private val cornerY = FloatArray(8)
-    private val faceN = Array(6) { FloatArray(3) }
-    private val faceFront = BooleanArray(6)
 
     /**
-     * The cubes are glass, as the BIOS draws them: the frame so far is copied, the far faces are
-     * drawn into the copy looking through to the frame (each shifted along its normal and tinted a
-     * little dark and blue), and the near faces are drawn into the frame looking through to the
-     * copy. Every face also carries TEXOREF as a reflection map, faintly.
+     * A light's place at frame [f] into [out] (x, y and glow size in frame pixels); false once it
+     * has left. Before the first measured frame the path runs on in a straight line.
      */
-    private fun cubes(t: Float, c: Float) {
-        for (cube in cubeList) {
-            val z = cube.z - c
-            if (z < 0.0015f) continue
-            if (!placeCube(cube, t, z)) continue
-            scratch.bind()
-            gl.blit(target, Ps2Gl.Blend.OPAQUE)
-            cubeFaces(front = false, tex = true)
-            gl.flush(target.tex, Ps2Gl.Blend.OPAQUE)
-            cubeFaces(front = false, tex = false)
-            gl.flush(stone, Ps2Gl.Blend.ADD_FIXED, fix = 42)
-            target.bind()
-            cubeFaces(front = true, tex = true)
-            gl.flush(scratch.tex, Ps2Gl.Blend.OPAQUE)
-            cubeFaces(front = true, tex = false)
-            gl.flush(stone, Ps2Gl.Blend.ADD_FIXED, fix = 64)
+    private fun lightAt(path: FloatArray, f: Float, out: FloatArray): Boolean {
+        val n = path.size / 3
+        val s = (f - LIGHT_FROM) / LIGHT_STEP
+        if (s > n - 1) return false
+        if (s < 0f) {
+            for (c in 0..2) out[c] = path[c] + (path[3 + c] - path[c]) * s
+            return true
         }
-    }
-
-    /** Projects [cube]'s corners and sorts its faces near and far; false if it is off the frame. */
-    private fun placeCube(cube: Cube, t: Float, z: Float): Boolean {
-        val m = rotation(cube.axis, cube.phase + cube.spin * t)
-        var minX = 1e9f; var maxX = -1e9f; var minY = 1e9f; var maxY = -1e9f
-        for (i in 0 until 8) {
-            val lx = if (i and 1 != 0) CUBE_HALF else -CUBE_HALF
-            val ly = if (i and 2 != 0) CUBE_HALF else -CUBE_HALF
-            val lz = if (i and 4 != 0) CUBE_HALF else -CUBE_HALF
-            val rx = m[0] * lx + m[1] * ly + m[2] * lz
-            val ry = m[3] * lx + m[4] * ly + m[5] * lz
-            val rz = m[6] * lx + m[7] * ly + m[8] * lz
-            val d = z + rz / FOCAL
-            cornerX[i] = px(cube.x + rx, cube.y + ry * ASPECT, d)
-            cornerY[i] = py(cube.x + rx, cube.y + ry * ASPECT, d)
-            minX = min(minX, cornerX[i]); maxX = max(maxX, cornerX[i]); minY = min(minY, cornerY[i]); maxY = max(maxY, cornerY[i])
-        }
-        if (maxX < 0f || minX > 640f || maxY < 0f || minY > 448f) return false
-        for (f in 0 until 6) {
-            val axis = f shr 1; val s = if (f and 1 == 0) -1f else 1f
-            val n = faceN[f]
-            n[0] = m[axis] * s; n[1] = m[3 + axis] * s; n[2] = m[6 + axis] * s
-            // Facing the camera when the normal points back along the ray to the face's centre.
-            val fx = cube.x / FOCAL + n[0] * CUBE_HALF / FOCAL
-            val fy = cube.y / FOCAL + n[1] * CUBE_HALF / FOCAL
-            val fz = z + n[2] * CUBE_HALF / FOCAL
-            faceFront[f] = n[0] * fx + n[1] * fy + n[2] * fz < 0f
+        val i = s.toInt().coerceAtMost(n - 2); val u = s - i
+        for (c in 0..2) {
+            val p0 = path[max(0, i - 1) * 3 + c]; val p1 = path[i * 3 + c]
+            val p2 = path[(i + 1) * 3 + c]; val p3 = path[min(n - 1, i + 2) * 3 + c]
+            out[c] = 0.5f * (2f * p1 + (p2 - p0) * u + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u * u + (3f * p1 - p0 - 3f * p2 + p3) * u * u * u)
         }
         return true
     }
 
+    private val corner = Array(8) { FloatArray(3) }
+    private val faceN = Array(6) { FloatArray(3) }
+    private val faceC = Array(6) { FloatArray(3) }
+    private val faceNear = BooleanArray(6)
+
     /**
-     * Queues the near or far faces: [tex] true for the look-through (screen position shifted 21
-     * pixels against the normal), false for the TEXOREF reflection (normal-mapped).
+     * The five glass cubes, fixed in the scene as the real BIOS's are (each spinning on its own axis)
+     * and seen by the flying, rolling camera, drawn pass for pass as the BIOS draws them: the frame
+     * copied; the far faces into the copy looking through to the frame (bent along each face's normal,
+     * tinted by how square it faces the eye), then the TEXOREF reflection twice, each time through an
+     * alpha mask (TEXOBLP, then TEXOBLPR); the near faces into the frame looking through the copy,
+     * with the reflection the same way, a little brighter.
      */
-    private fun cubeFaces(front: Boolean, tex: Boolean) {
-        for (f in 0 until 6) {
-            if (faceFront[f] != front) continue
-            val n = faceN[f]
-            // The normal in the frame's terms, rolled with the camera.
-            val nx = n[0] * rc - n[1] * rs
-            val ny = n[0] * rs + n[1] * rc
-            val light = 0.5f + 0.5f * (n[0] * LIGHT_X + n[1] * LIGHT_Y + n[2] * LIGHT_Z)
-            val idx = FACES[f]
+    private fun bootCubes(f: Float) {
+        val travel = bootTravel(f)
+        val roll = bootRoll(f)
+        val cr = cos(roll); val sr = sin(roll)
+        val spin = FloatArray(9); val m = FloatArray(9); val base = FloatArray(9)
+        for (cube in BOOT_CUBES) {
+            // Its turn: the spin since frame 78 after its pose then, in the scene; the camera's roll on top.
+            rotationOf(cube[3], cube[4], cube[5], base)
+            rotationOf(cube[6] * (f - 78f), cube[7] * (f - 78f), cube[8] * (f - 78f), spin)
+            multiply(spin, base, m)
+            val cz = cube[2] - travel
+            if (cz < 2.5f) continue
+            for (i in 0 until 8) {
+                val lx = if (i and 4 != 0) 1f else -1f; val ly = if (i and 2 != 0) 1f else -1f; val lz = if (i and 1 != 0) 1f else -1f
+                val wx = cube[0] + m[0] * lx + m[1] * ly + m[2] * lz
+                val wy = cube[1] + m[3] * lx + m[4] * ly + m[5] * lz
+                val wz = cube[2] + m[6] * lx + m[7] * ly + m[8] * lz
+                corner[i][0] = wx * cr - wy * sr; corner[i][1] = wx * sr + wy * cr; corner[i][2] = wz - travel
+            }
+            if (corner.any { it[2] < 1f }) continue
+            for (face in 0 until 6) {
+                val axis = face shr 1; val sg = if (face and 1 == 0) -1f else 1f
+                val nx = m[axis] * sg; val ny = m[3 + axis] * sg; val nz = m[6 + axis] * sg
+                faceN[face][0] = nx * cr - ny * sr; faceN[face][1] = nx * sr + ny * cr; faceN[face][2] = nz
+                var sx = 0f; var sy = 0f; var sz = 0f
+                for (c in CUBE_FACE_CORNERS[face]) { sx += corner[c][0]; sy += corner[c][1]; sz += corner[c][2] }
+                faceC[face][0] = sx / 4f; faceC[face][1] = sy / 4f; faceC[face][2] = sz / 4f
+                faceNear[face] = faceN[face][0] * faceC[face][0] + faceN[face][1] * faceC[face][1] + faceN[face][2] * faceC[face][2] < 0f
+            }
+            // The copy: the frame as it stands.
+            scratch.bind()
+            gl.blit(target, Ps2Gl.Blend.OPAQUE)
+            glassFaces(near = false)
+            target.bind()
+            glassFaces(near = true)
+        }
+    }
+
+    /** One side of a cube: the look-through, then the two masked reflections. */
+    private fun glassFaces(near: Boolean) {
+        // The look-through: into the copy from the frame for the far faces, into the frame from the copy for the near.
+        for (face in 0 until 6) {
+            if (faceNear[face] != near) continue
+            val n = faceN[face]; val c = faceC[face]
+            val cosv = abs(n[0] * c[0] + n[1] * c[1] + n[2] * c[2]) / sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+            val g = (1f - cosv) * (1f - cosv)
+            val tr = if (near) 128f else min(128f, 106f + 15f * g)
+            val tb = if (near) 128f else min(128f, 121f + 15f * g)
+            val dx = (if (near) -405f else -369f) * n[0] / c[2]
+            val dy = (if (near) -295.7f else -263.4f) * n[1] / c[2]
             for (k in STRIP) {
-                val i = idx[k]
-                val x = cornerX[i]; val y = cornerY[i]
-                if (tex) {
-                    val u = (x - 21f * nx) / 640f
-                    val v = 1f - (y - 21f * ny) / 448f
-                    if (front) gl.v(x, y, u, v, 128f, 128f, 128f, 128f)
-                    else {
-                        val tint = 106f + 13f * light
-                        gl.v(x, y, u, v, tint, tint, 121f + 7f * light, 128f)
-                    }
-                } else {
-                    val su = if (k and 1 != 0) 0.03f else -0.03f
-                    val sv = if (k >= 2) 0.03f else -0.03f
-                    val shade = if (front) 22f + 12f * light else 14f + 8f * light
-                    gl.v(x, y, 0.5f + 0.47f * nx + su, 0.5f + 0.47f * ny + sv, shade, shade, shade * 1.12f, 128f)
-                }
+                val p = corner[CUBE_FACE_CORNERS[face][k]]
+                val x = 320f + 512f * p[0] / p[2]; val y = 224f + 481.4f * p[1] / p[2]
+                gl.v(x, y, (x + dx) / 640f, 1f - (y + dy) / 448f, tr, tr, tb, 128f)
             }
         }
+        gl.flush(if (near) scratch.tex else target.tex, Ps2Gl.Blend.OPAQUE)
+        for (mask in 0..1) {
+            // The mask: the face's alpha from TEXOBLP (then TEXOBLPR), the whole texture across it.
+            for (face in 0 until 6) {
+                if (faceNear[face] != near) continue
+                for (k in STRIP) {
+                    val p = corner[CUBE_FACE_CORNERS[face][k]]
+                    gl.v(320f + 512f * p[0] / p[2], 224f + 481.4f * p[1] / p[2], (k and 1).toFloat(), (k shr 1).toFloat(), 128f, 128f, 128f, 128f)
+                }
+            }
+            gl.flush(if (mask == 0) bootMaskA else bootMaskB, Ps2Gl.Blend.MASK)
+            // The reflection through it: TEXOREF looked up by the face's normal and the eye's ray,
+            // faint, brighter toward the edge.
+            for (face in 0 until 6) {
+                if (faceNear[face] != near) continue
+                val n = faceN[face]; val c = faceC[face]
+                val cosv = abs(n[0] * c[0] + n[1] * c[1] + n[2] * c[2]) / sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+                val g = (1f - cosv) * (1f - cosv)
+                val lr = if (near) 11f + 6f * g else 7f + 4f * g
+                val lb = if (near) 12f + 7f * g else 8f + 5f * g
+                for (k in STRIP) {
+                    val p = corner[CUBE_FACE_CORNERS[face][k]]
+                    val len = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2])
+                    val vx = p[0] / len; val vy = p[1] / len
+                    val u = if (near) 63.98f + 64.2f * n[1] + 85.1f * vy else 64.09f - 32.75f * n[1] + 77.82f * vy
+                    val v = if (near) 64.02f + 66.19f * n[0] + 84.61f * vx else 63.87f - 33.53f * n[0] + 76.36f * vx
+                    gl.v(320f + 512f * p[0] / p[2], 224f + 481.4f * p[1] / p[2], u / 128f, v / 128f, lr, lr, lb, 128f)
+                }
+            }
+            gl.flush(stone, Ps2Gl.Blend.ADD_DEST)
+        }
+    }
+
+    /** The rotation by the vector (x, y, z) (its length the angle), row-major, into [out]. */
+    private fun rotationOf(x: Float, y: Float, z: Float, out: FloatArray) {
+        val a = sqrt(x * x + y * y + z * z)
+        if (a < 1e-9f) { out.fill(0f); out[0] = 1f; out[4] = 1f; out[8] = 1f; return }
+        val r = rotation(floatArrayOf(x / a, y / a, z / a), a)
+        r.copyInto(out)
+    }
+
+    private fun multiply(a: FloatArray, b: FloatArray, out: FloatArray) {
+        for (i in 0..2) for (j in 0..2) out[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
     }
 
     /** ARMSX2 where the BIOS shows its maker: centred on the same line, on its schedule and opacity. */
@@ -662,30 +746,34 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private val theta0 = rnd.nextFloat() * 360f
     private val flipPhase = rnd.nextFloat() * TAU
 
-    /** Where each orb comes in from: off to the side and further away. */
-    private val gatherFrom = Array(7) { k ->
-        val a = TAU * k / 7f + rnd.nextFloat() * 0.6f
-        val r = 2.0f + rnd.nextFloat() * 0.7f
-        floatArrayOf(r * cos(a), r * sin(a) * 0.8f, 1.6f + rnd.nextFloat() * 0.8f)
-    }
+    /**
+     * The size the ring settles to, which differs from boot to boot on the console as its pattern
+     * does: measured from 10.2 to 16.85 camera units across the real BIOS's runs.
+     */
+    private val ringSize = 10.2f + rnd.nextFloat() * 6.65f
 
-    /** Their colours while they gather, before all turn the menu's blue. */
+    /**
+     * Their colours as they come in (green, pale blue, magenta, red, cyan, blue, orange, as the BIOS
+     * draws them), each turning the menu's blue over frames 456-554.
+     */
     private val gatherColour = arrayOf(
-        floatArrayOf(11f, 120f, 30f), floatArrayOf(109f, 22f, 82f), floatArrayOf(120f, 72f, 20f), floatArrayOf(109f, 120f, 128f),
-        floatArrayOf(101f, 32f, 42f), floatArrayOf(15f, 118f, 90f), floatArrayOf(70f, 40f, 128f),
+        floatArrayOf(11f, 120f, 30f), floatArrayOf(109f, 120f, 128f), floatArrayOf(109f, 22f, 82f), floatArrayOf(109f, 22f, 30f),
+        floatArrayOf(11f, 120f, 128f), floatArrayOf(11f, 22f, 128f), floatArrayOf(109f, 75f, 30f),
     )
 
     private val orb = FloatArray(3)
 
     /**
      * Orb [k] at [t] in the console's camera space ([orb] = x, y, z): on a ring through the hub whose
-     * normal turns about the scene's right-hand axis, its radius easing out to 16.85 after the orbs
-     * gather ([ringScale] shrinks it to System Configuration's hub). While gathering each swirls in
-     * from [gatherFrom].
+     * normal turns about the scene's right-hand axis. The orbs come in on that same ring from far
+     * out, its radius falling from about 63 at frame 456 to the menu's by frame 540 (as the BIOS's
+     * gather measures, 22 frames a step of e), then easing on to this boot's own size.
      */
-    private fun orbAt(k: Int, t: Float, ringScale: Float = 1f) {
+    private fun orbAt(k: Int, t: Float) {
         val f = t * FIELDS
-        val r = (16.85f - 3.56f * exp(-(f - 552f) / 215f)) * ringScale
+        val start = min(13.3f, ringSize * 0.95f)
+        var r = ringSize - (ringSize - start) * exp(-(f - 552f) / 215f)
+        r += 50.4f * (start / 13.3f) * exp(-(f - 456f) / 22f)
         val flip = flipPhase + FLIP_RATE * f
         val nx = cos(flip) * OE1[0] + sin(flip) * OE2[0]
         val ny = cos(flip) * OE1[1] + sin(flip) * OE2[1]
@@ -694,55 +782,51 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         val wx = ny * OA[2] - nz * OA[1]; val wy = nz * OA[0] - nx * OA[2]; val wz = nx * OA[1] - ny * OA[0]
         val th = (theta0 + THETA_RATE * f + k * (psi0 + PSI_RATE * f)) * DEG
         val c = cos(th); val s = sin(th)
-        var x = r * (c * OA[0] + s * wx)
-        var y = r * (c * OA[1] + s * wy)
-        var z = r * (c * OA[2] + s * wz)
-        val g = smooth((t - GATHER_FROM) / (GATHER_TO - GATHER_FROM))
-        val away = (1f - g) * sqrt(1f - g)
-        if (away > 0f) {
-            val o = gatherFrom[k]
-            val swirl = 1.4f * (1f - g)
-            val sc = cos(swirl); val ss = sin(swirl)
-            x += (o[0] * sc - o[1] * ss) * away * 16.85f
-            y += (o[0] * ss + o[1] * sc) * away * 16.85f
-            z += o[2] * away * 16.85f
-        }
-        orb[0] = ORB_CX + x; orb[1] = ORB_CY + y; orb[2] = ORB_CZ + z
+        orb[0] = ORB_CX + r * (c * OA[0] + s * wx)
+        orb[1] = ORB_CY + r * (c * OA[1] + s * wy)
+        orb[2] = ORB_CZ + r * (c * OA[2] + s * wz)
     }
 
     /**
-     * The orbs as the menu draws them: each a line trail of its last 1.9 s, a soft glow (TEXOCRBL,
-     * (48, 98, 128) at alpha 60) and a white heart (TEXOCRLE), all scaled for depth.
+     * The orbs as the menu draws them: each a trail of 48 points (now, then every third frame back),
+     * a soft glow (TEXOCRBL, (48, 98, 128) at alpha 60) and a white heart (TEXOCRLE), scaled for
+     * depth. They come up over frames 420-464 in their own colours, which turn the menu's blue over
+     * frames 456-554. [room] 2 is the copy System Configuration's glass looks through: the glow at
+     * full alpha and the heart twice as bright.
      */
-    private fun orbs(t: Float, ringScale: Float = 1f, room: Int = 0) {
-        val on = ((t - GATHER_FROM) / 0.4f).coerceIn(0f, 1f)
-        val blue = smooth((t - 7.6f) / 1.65f)
-        val trail = on * (0.25f + 0.75f * smooth((t - 8.6f) / 0.8f))
+    private fun orbs(t: Float, room: Int = 0) {
+        val f = t * FIELDS
+        val on = ((f - ORBS_F) / (ORBS_FULL_F - ORBS_F)).coerceIn(0f, 1f)
+        val blue = ((f - BLUE_F0) / (BLUE_F1 - BLUE_F0)).coerceIn(0f, 1f)
+        // The trail's points after the live one are kept every third frame.
+        val kept = 3f * floor((f - 1f) / 3f)
         for (k in 0 until 7) {
             val col = gatherColour[k]
             val r = col[0] + (48f - col[0]) * blue; val g = col[1] + (98f - col[1]) * blue; val b = col[2] + (128f - col[2]) * blue
-            // The trail: 48 segments 3 frames apart (2.4 s), each channel fading at its own rate, red
-            // as (1 - x)^4, green (1 - x)^2 and blue straight down, x = i / 43, as the BIOS colours it.
             var lx = 0f; var ly = 0f
-            var lr = 0f; var lg = 0f; var lb = 0f
-            for (i in 0..48) {
-                val ti = t - i * 3f / FIELDS
-                if (ti < GATHER_FROM) break
-                orbAt(k, ti, ringScale)
+            for (i in 0 until 48) {
+                val fi = if (i == 0) f else kept - 3f * (i - 1)
+                if (fi < TRAIL_F) break
+                orbAt(k, fi / FIELDS)
                 val x = 320f + 512f * orb[0] / orb[2]
                 val y = 224f + 481.40f * orb[1] / orb[2]
-                val fx = (1f - i / 43f).coerceAtLeast(0f)
-                val cr = r * fx * fx * fx * fx * trail; val cg = g * fx * fx * trail; val cb = b * fx * trail
-                if (i > 0) gl.line(lx, ly, x, y, lr, lg, lb, 128f, cr, cg, cb, 128f)
-                lx = x; ly = y; lr = cr; lg = cg; lb = cb
+                if (i > 0) {
+                    // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2 and blue
+                    // straight down (x = i / 43), and a segment takes its older point's colour.
+                    val fx = (1f - i / 43f).coerceAtLeast(0f)
+                    val cr = floor(r * fx * fx * fx * fx); val cg = floor(g * fx * fx); val cb = floor(b * fx)
+                    gl.v(lx, ly, 0f, 0f, cr, cg, cb, 128f)
+                    gl.v(x, y, 0f, 0f, cr, cg, cb, 128f)
+                }
+                lx = x; ly = y
             }
         }
-        // The trails are drawn over what is there, as the BIOS draws them: crossing ones do not add up,
-        // and in System Configuration their dark tails darken the room.
-        gl.flush(0, Ps2Gl.Blend.OPAQUE)
+        // Drawn over what is there, as the BIOS draws them: crossing ones do not add up, and in
+        // System Configuration their dark tails darken the room.
+        gl.flush(0, Ps2Gl.Blend.OPAQUE, mode = GLES30.GL_LINES)
         for (pass in 0..1) {
             for (k in 0 until 7) {
-                orbAt(k, t, ringScale)
+                orbAt(k, t)
                 if (orb[2] < 5f) continue
                 val s = ORB_CZ / orb[2]
                 val x = 320f + 512f * orb[0] / orb[2]
@@ -758,17 +842,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
                     gl.sprite(x - half, y - half, x + half, y + half, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
                 }
             }
-            gl.flush(if (pass == 0) softDisc else hardDisc, Ps2Gl.Blend.ADD)
-        }
-    }
-
-    /** The menu softens everything but its text: five passes through a 320x150 copy and back. */
-    private fun soften() {
-        repeat(5) {
-            small.bind()
-            gl.blit(target, Ps2Gl.Blend.OPAQUE)
-            target.bind()
-            gl.blit(small, Ps2Gl.Blend.OPAQUE)
+            gl.flush(if (pass == 0) softDisc else hardDisc, Ps2Gl.Blend.ADD_GS)
         }
     }
 
@@ -785,6 +859,8 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     /**
      * System Configuration's room as the BIOS draws it behind its text ([Ps2SysRoom]), timed by the
      * frame counter from PS2 Mode's boot as the BIOS's is from its own, showing the device's clock.
+     * Opened from the main menu it comes up as the BIOS's does: the menu's darkened tunnel brightens
+     * and its veil clears while the rods show through, then the cubes grow in their places.
      */
     fun room(t: Float, dt: Float, w: Int, h: Int) {
         lastTime = t
@@ -802,11 +878,22 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
                 val want = if (roomFirst + i == focus) 1f else 0f
                 slotBlue[i] += (want - slotBlue[i]) * min(1f, dt / 0.08f)
             }
-            val now = java.time.LocalTime.now()
-            val clock = Ps2SysRoom.Clock(now.hour, now.minute, now.second + now.nano / 1e9f)
-            room.draw(t * FIELDS, (t - roomEnteredAt) * FIELDS, clock, focus - roomFirst, slots, slotBlue) { intoCopy ->
-                orbs(t, ringScale = HUB_RING, room = if (intoCopy) 2 else 1)
+            val e = (t - roomEnteredAt) * FIELDS
+            Ps2Room.roomFrames = e
+            stage.tunnel = true
+            stage.rods = true
+            stage.black = 0f
+            stage.lift = min(0f, -40f * (1f - e / Ps2Room.LIFT_TO))
+            stage.veil = max(0f, 128f * (1f - e / Ps2Room.VEIL_TO))
+            val grow = ((e - Ps2Room.CUBES_FROM) / (Ps2Room.CUBES_TO - Ps2Room.CUBES_FROM)).coerceIn(0f, 1f)
+            stage.cubes = if (grow > 0f) slots else 0
+            for (i in 0 until ROOM_SLOTS) {
+                stage.blue[i] = slotBlue[i]
+                stage.cubeScale[i] = grow
+                stage.cubeShift[i * 2] = 0f; stage.cubeShift[i * 2 + 1] = 0f
             }
+            stage.focus = focus - roomFirst
+            room.draw(t * FIELDS, clockNow(), stage) { intoCopy -> orbs(t, room = if (intoCopy) 2 else 1) }
             room.frame.bind()
             gl.sprite(0f, 0f, 640f, 52f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
             gl.sprite(0f, 392f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
@@ -883,9 +970,20 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         const val TITLE_FADE = 0.47f
         const val BLACK_FROM = 6.45f
         const val BLACK_TO = 7.0f
-        const val GATHER_FROM = 7.35f
-        const val GATHER_TO = 9.1f
-        const val MENU_AT = 9.25f
+
+        /**
+         * The menu's schedule in BIOS frames: the orbs come up over 420-464 with their trails from
+         * 432; black over them clears a level a frame from 426; their colours turn blue over 456-554;
+         * the menu, its tunnel and its veil show from 555.
+         */
+        const val ORBS_F = 420f
+        const val ORBS_FULL_F = 464f
+        const val TRAIL_F = 432f
+        const val BLACK_F = 426f
+        const val BLUE_F0 = 456f
+        const val BLUE_F1 = 554f
+        const val MENU_F = 555f
+        const val MENU_AT = MENU_F / 59.94f
 
         const val TAU = 6.2831855f
         const val DEG = 0.017453292f
@@ -901,21 +999,44 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         val FOG_U = floatArrayOf(30.79f, 29.75f, 28.89f, 28.20f, 27.68f, 27.33f)
         val FOG_DRIFT = floatArrayOf(-2.685f, -4.987f, -6.905f, -8.439f, -9.590f, -10.357f)
 
-        /** Cubes: half an edge in the camera's units, the camera's focal length in pixels, the light. */
-        const val CUBE_HALF = 0.30f
-        const val FOCAL = 520f
-        const val LIGHT_X = -0.45f
-        const val LIGHT_Y = -0.6f
-        const val LIGHT_Z = -0.66f
-
-        /** A quad's corners as two triangles. */
+        /** A quad's corners (a 2 x 2 grid) as two triangles. */
         val STRIP = intArrayOf(0, 1, 2, 1, 2, 3)
 
-        /** Each face's corners in strip order, wound outward. */
-        val FACES = arrayOf(
-            intArrayOf(0, 4, 2, 6), intArrayOf(1, 3, 5, 7), // -x, +x
-            intArrayOf(0, 1, 4, 5), intArrayOf(2, 6, 3, 7), // -y, +y
-            intArrayOf(0, 2, 1, 3), intArrayOf(4, 5, 6, 7), // -z, +z
+        /** Each cube face's corners as a 2 x 2 grid (corner bits: 4 = +x, 2 = +y, 1 = +z), faces -x, +x, -y, +y, -z, +z. */
+        val CUBE_FACE_CORNERS = arrayOf(
+            intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7),
+            intArrayOf(0, 1, 4, 5), intArrayOf(2, 3, 6, 7),
+            intArrayOf(0, 2, 4, 6), intArrayOf(1, 3, 5, 7),
+        )
+
+        /**
+         * The boot's five cubes as the real BIOS places them (half an edge = 1): centre in the scene
+         * (the camera's space at frame 78), the rotation vector of their pose then, and their spin
+         * a frame (radians, about an axis fixed in the scene).
+         */
+        val BOOT_CUBES = arrayOf(
+            floatArrayOf(7.1975f, 0.3382f, 26.8407f, -2.37568f, 1.96386f, 0.60242f, -0.0022071f, -0.0032583f, -0.0000283f),
+            floatArrayOf(-1.9691f, -2.0050f, 21.3078f, -0.02263f, 0.99514f, 0.40956f, -0.0038305f, 0.0020518f, 0.0002993f),
+            floatArrayOf(6.1240f, -5.8833f, 20.6767f, 1.13730f, 0.40922f, 0.79349f, 0.0054725f, -0.0010235f, 0.0014431f),
+            floatArrayOf(-8.0944f, -4.0565f, 19.7912f, -2.29832f, 1.55080f, 0.54820f, 0.0043531f, -0.0007983f, 0.0033700f),
+            floatArrayOf(-5.8945f, 4.9788f, 18.8256f, -0.20151f, -0.00232f, 1.45309f, 0.0027578f, 0.0029349f, 0.0033439f),
+        )
+
+        /** The lights show from frame 54 with the rest of the scene; their paths are measured every 12 frames from 78. */
+        const val LIGHTS_F = 54f
+        const val LIGHT_FROM = 78f
+        const val LIGHT_STEP = 12f
+        /** Their colours: green, magenta, red, blue. */
+        val LIGHT_COLOURS = arrayOf(floatArrayOf(16f, 64f, 0f), floatArrayOf(64f, 16f, 32f), floatArrayOf(64f, 0f, 0f), floatArrayOf(32f, 16f, 64f))
+        /** The four layers of a light, oldest first: the glow's alpha and the white heart's. */
+        val GLOW_ALPHA = floatArrayOf(4f, 9f, 14f, 19f)
+        val HEART_ALPHA = floatArrayOf(2f, 4f, 7f, 9f)
+        /** Each light's path: x, y (frame pixels) and glow width every 12 frames from frame 78, as the real BIOS draws them. */
+        val LIGHT_PATHS = arrayOf(
+            floatArrayOf(181.50f, 279.62f, 29.38f, 168.44f, 280.56f, 29.62f, 157.53f, 280.94f, 29.81f, 149.12f, 280.56f, 30.00f, 143.56f, 279.69f, 30.00f, 141.00f, 278.25f, 30.00f, 141.59f, 276.38f, 29.81f, 145.28f, 274.25f, 29.56f, 152.09f, 271.81f, 29.31f, 161.75f, 269.31f, 29.62f, 174.03f, 266.75f, 29.81f, 188.66f, 264.31f, 29.94f, 205.12f, 262.00f, 30.00f, 223.16f, 260.00f, 29.94f, 242.28f, 258.31f, 29.94f, 262.06f, 256.94f, 29.88f, 282.19f, 255.88f, 29.75f, 302.31f, 255.19f, 29.62f, 322.09f, 254.94f, 29.56f, 341.19f, 255.19f, 29.62f, 359.47f, 257.50f, 30.94f, 377.62f, 263.50f, 33.62f, 396.06f, 275.38f, 37.75f, 414.94f, 296.06f, 43.75f, 433.78f, 330.62f, 52.44f, 451.59f, 389.94f, 65.56f, 464.19f, 457.69f, 83.38f),
+            floatArrayOf(416.47f, 203.12f, 21.94f, 409.69f, 201.50f, 22.12f, 401.28f, 199.81f, 22.31f, 391.25f, 197.94f, 22.50f, 379.66f, 195.81f, 22.81f, 366.53f, 193.31f, 23.19f, 351.91f, 190.50f, 23.56f, 336.00f, 187.25f, 24.00f, 318.84f, 183.56f, 24.56f, 300.66f, 179.38f, 25.69f, 281.72f, 174.75f, 26.81f, 262.31f, 169.69f, 28.00f, 242.81f, 164.19f, 29.25f, 223.69f, 158.38f, 30.50f, 205.34f, 152.31f, 31.81f, 188.41f, 146.06f, 33.06f, 173.38f, 139.94f, 34.38f, 160.84f, 134.06f, 35.56f, 151.31f, 128.69f, 36.75f, 144.84f, 122.81f, 38.06f, 140.31f, 110.56f, 41.12f, 138.06f, 90.06f, 46.50f, 139.06f, 58.94f, 55.00f, 145.41f, 12.38f, 68.31f),
+            floatArrayOf(322.25f, 176.62f, 24.88f, 339.06f, 179.62f, 24.25f, 354.84f, 183.06f, 23.56f, 369.38f, 187.00f, 23.00f, 382.44f, 191.25f, 22.50f, 393.94f, 195.81f, 22.00f, 403.78f, 200.75f, 21.56f, 411.84f, 205.81f, 21.19f, 418.06f, 211.06f, 21.00f, 422.44f, 216.44f, 21.25f, 424.91f, 221.88f, 21.56f, 425.44f, 227.44f, 22.00f, 423.97f, 232.88f, 22.44f, 420.50f, 238.38f, 23.00f, 415.03f, 243.81f, 23.69f, 407.50f, 249.06f, 24.38f, 397.84f, 254.12f, 25.19f, 386.12f, 259.00f, 26.12f, 372.31f, 263.62f, 27.25f, 356.31f, 268.31f, 28.62f, 337.03f, 274.00f, 31.44f, 312.62f, 279.62f, 36.00f, 280.09f, 283.50f, 43.19f, 234.12f, 282.44f, 54.50f, 162.44f, 269.69f, 73.88f, 23.72f, 224.62f, 114.94f),
+            floatArrayOf(217.94f, 323.94f, 29.88f, 209.53f, 326.25f, 30.06f, 204.28f, 327.31f, 30.19f, 202.47f, 327.00f, 30.06f, 204.22f, 325.50f, 29.81f, 209.47f, 322.81f, 29.44f, 217.97f, 319.25f, 28.94f, 229.31f, 314.81f, 28.25f, 242.94f, 310.00f, 27.62f, 258.31f, 304.81f, 27.50f, 274.78f, 299.50f, 27.31f, 291.84f, 294.12f, 27.06f, 308.97f, 288.88f, 26.81f, 325.72f, 283.81f, 26.56f, 341.72f, 278.94f, 26.31f, 356.62f, 274.38f, 26.12f, 370.25f, 270.00f, 26.00f, 382.44f, 265.75f, 25.88f, 393.06f, 261.62f, 25.88f, 402.06f, 258.00f, 26.12f, 410.22f, 257.06f, 27.44f, 418.09f, 259.50f, 30.06f, 426.16f, 265.94f, 34.06f, 434.94f, 277.19f, 40.00f, 445.56f, 295.38f, 48.62f, 460.97f, 325.38f, 62.31f, 491.56f, 383.31f, 87.88f),
         )
 
         /** System Configuration's five cube places. */
@@ -938,10 +1059,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
         const val FLIP_RATE = -0.0315f
         const val THETA_RATE = -2.22f
         const val PSI_RATE = -0.103f
-        /** System Configuration's orbs circle the hub smaller: 45 frame pixels across its ring's radius. */
-        const val HUB_RING = 0.537f
 
-        fun smooth(x: Float): Float { val c = x.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
 
         /** Rotation by [angle] about the unit [axis], row-major. */
         fun rotation(axis: FloatArray, angle: Float): FloatArray {
