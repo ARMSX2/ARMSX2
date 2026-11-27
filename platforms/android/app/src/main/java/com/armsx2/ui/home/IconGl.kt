@@ -59,7 +59,7 @@ internal object IconGl {
     private var idle: EGLSurface = EGL14.EGL_NO_SURFACE
     private var failed = false
     private var program = 0
-    private var uYaw = 0; private var uPitch = 0; private var uCenter = 0; private var uFrame = 0
+    private var uYaw = 0; private var uPitch = 0; private var uCenter = 0; private var uFrame = 0; private var uPersp = 0
     private var uSize = 0; private var uDepth = 0; private var uLightMode = 0; private var uAmbient = 0
     private var uLightDir = 0; private var uLightColor = 0; private var uTex = 0
 
@@ -197,6 +197,7 @@ internal object IconGl {
         GLES30.glUniform3f(uFrame, f.scale, f.refY, f.baseY)
         GLES30.glUniform2f(uSize, w.toFloat(), h.toFloat())
         GLES30.glUniform1f(uDepth, f.depthRange)
+        GLES30.glUniform1f(uPersp, options.perspective)
         val sys = loaded.sys
         val floor = options.ambientFloor
         if (sys != null) {
@@ -267,6 +268,7 @@ internal object IconGl {
             GLES30.glUseProgram(program)
             uYaw = GLES30.glGetUniformLocation(program, "uYaw")
             uPitch = GLES30.glGetUniformLocation(program, "uPitch")
+            uPersp = GLES30.glGetUniformLocation(program, "uPersp")
             uCenter = GLES30.glGetUniformLocation(program, "uCenter")
             uFrame = GLES30.glGetUniformLocation(program, "uFrame")
             uSize = GLES30.glGetUniformLocation(program, "uSize")
@@ -341,6 +343,7 @@ uniform vec2 uCenter;
 uniform vec3 uFrame;
 uniform vec2 uSize;
 uniform float uDepth;
+uniform float uPersp;
 uniform int uLightMode;
 uniform vec3 uAmbient;
 uniform vec3 uLightDir[3];
@@ -355,6 +358,11 @@ void main() {
     float sx = uSize.x * 0.5 + rx * uFrame.x;
     float sy = uFrame.z + (aPos.y * uPitch.x - rz * uPitch.y - uFrame.y) * uFrame.x;
     float depth = aPos.y * uPitch.y + rz * uPitch.x;
+    if (uPersp > 0.0) {
+        float k = uPersp / max(uPersp + depth, 1e-3);
+        sx = uSize.x * 0.5 + (sx - uSize.x * 0.5) * k;
+        sy = uFrame.z + (sy - uFrame.z) * k;
+    }
     gl_Position = vec4(sx / uSize.x * 2.0 - 1.0, 1.0 - sy / uSize.y * 2.0, clamp(depth / uDepth, -1.0, 1.0), 1.0);
     vec3 n = vec3(aNormal.x * uYaw.x + aNormal.z * uYaw.y, aNormal.y, -aNormal.x * uYaw.y + aNormal.z * uYaw.x);
     float len = length(n);

@@ -587,7 +587,7 @@ internal fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
 
 /** The Browser's view of its cards: looking down on them 45.86 degrees, front on, nothing behind. */
 private val CARD_OPTIONS = com.armsx2.memcard.Ps2IconRenderer.Options(
-    yaw = 0f, time = 0f, background = false, anchorBottom = false, pitch = 0.8004f, fill = 0.9f,
+    yaw = 0f, time = 0f, background = false, anchorBottom = false, pitch = 0.8004f, fill = 0.9f, perspective = 20.4f,
 )
 
 /** A game with no memory card icon to show: a disc in its case, its title's first letters on it. */
