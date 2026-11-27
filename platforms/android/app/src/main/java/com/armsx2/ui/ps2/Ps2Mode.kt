@@ -53,7 +53,7 @@ object Ps2Mode {
 }
 
 /** A button press in PS2 terms; the GL thread takes them from [Ps2Input]. */
-enum class Ps2Button { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, TRIANGLE, SQUARE, START }
+enum class Ps2Button { UP, DOWN, LEFT, RIGHT, CROSS, CIRCLE, TRIANGLE, SQUARE, START, L1, R1 }
 
 /**
  * Pad and keyboard input for PS2 Mode. The activity offers every key here first; while PS2 Mode is
@@ -88,6 +88,8 @@ object Ps2Input {
             KeyEvent.KEYCODE_BUTTON_Y -> Ps2Button.TRIANGLE
             KeyEvent.KEYCODE_BUTTON_X -> Ps2Button.SQUARE
             KeyEvent.KEYCODE_BUTTON_START -> Ps2Button.START
+            KeyEvent.KEYCODE_BUTTON_L1 -> Ps2Button.L1
+            KeyEvent.KEYCODE_BUTTON_R1 -> Ps2Button.R1
             else -> return false
         }
         if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || b in REPEATS)) dispatch(b)

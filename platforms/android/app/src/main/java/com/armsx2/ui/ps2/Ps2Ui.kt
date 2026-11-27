@@ -78,8 +78,27 @@ object Ps2Ui {
             Ps2Button.TRIANGLE -> c.openOptions()
             Ps2Button.SQUARE -> showInfo = !showInfo
             Ps2Button.START -> {}
+            Ps2Button.L1 -> switchBrowserTab(0)
+            Ps2Button.R1 -> switchBrowserTab(1)
         }
         return true
+    }
+
+    /**
+     * The Browser's page: 0 the games, each by its memory card icon; 1 the memory cards in the
+     * slots, as the console's Browser shows them. Each page keeps where its cursor was.
+     */
+    var browserTab by androidx.compose.runtime.mutableIntStateOf(0)
+    private val tabFocus = IntArray(2)
+
+    fun switchBrowserTab(tab: Int) {
+        val c = controller
+        val level = c.levels.lastOrNull() ?: return
+        if (level.node.key != "browser" || c.busy || tab == browserTab) return
+        tabFocus[browserTab] = level.focus
+        browserTab = tab
+        level.focus = tabFocus[tab]
+        Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
     }
 
     /** Square in System Configuration: the focused setting's description in place of the list. */
@@ -238,6 +257,9 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
         if (focused is Ps2Node.Game) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    val isRoot = folder.key == "browser"
+    val tabNames = listOf(str("games.section.allGames"), str("memcard.title"))
+    var tabSpans by remember { androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(folder.key) {
@@ -245,6 +267,11 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
                         if (fy > 392f) { hintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                        // The page names along the top: a tap there turns to that page.
+                        if (isRoot && fy < 84f) {
+                            tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }
+                            return@detectTapGestures
+                        }
                         val hit = gridHit(fx, fy, top[0], items.size) ?: return@detectTapGestures
                         if (hit == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(hit)
                     },
@@ -270,6 +297,20 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                 drawCardGlyph(22f, 64f, 18f, unit)
                 ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text, 0.6f)
                 ps2Text(font, "${items.size} ${I18n.get("ps2.saves")}", 46f, 72f, unit, Ps2Colors.Dim, 0.45f)
+            } else if (isRoot) {
+                // The Browser's two pages along the top left, the open one lit, with L1 and R1 to turn.
+                var x = 24f
+                val spansNow = ArrayList<Pair<Float, Float>>()
+                drawShoulder("L1", x, 58f, unit, font)
+                x += 30f
+                for ((k, name) in tabNames.withIndex()) {
+                    val w = font.width(name, 0.6f)
+                    ps2Text(font, name, x, 54f, unit, if (k == Ps2Ui.browserTab) Ps2Colors.Text else Ps2Colors.Unselected, 0.6f)
+                    spansNow += x to x + w
+                    x += w + 18f
+                }
+                drawShoulder("R1", x - 6f, 58f, unit, font)
+                tabSpans = spansNow
             } else {
                 ps2Text(font, "PS2", 24f, 54f, unit, Ps2Colors.Text, 0.6f)
             }
@@ -284,7 +325,14 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     radius = r, center = Offset(p.x * unit, p.y * unit),
                 )
             }
-            if (items.isEmpty()) ps2TextCentred(font, I18n.get(if (card != null) "ps2.noSaves" else "ps2.noGames"), 320f, 205f, unit, Ps2Colors.Text, 0.8f)
+            if (items.isEmpty()) {
+                val empty = when {
+                    card != null -> "ps2.noSaves"
+                    isRoot && Ps2Ui.browserTab == 1 -> "memcard.empty"
+                    else -> "ps2.noGames"
+                }
+                ps2TextCentred(font, I18n.get(empty), 320f, 205f, unit, Ps2Colors.Text, 0.8f)
+            }
             spans = ps2Hints(font, hints, unit)
         }
         for ((j, node) in shown.withIndex()) {
@@ -313,6 +361,17 @@ private fun gridHit(x: Float, y: Float, top: Int, count: Int): Int? {
 private fun DrawScope.titleTopRight(font: Ps2ComposeFont, title: String, unit: Float) {
     val lines = wrap(font, title, 300f, 0.6f).take(2)
     for ((k, line) in lines.withIndex()) ps2TextRight(font, line, 616f, 54f + k * 18f, unit, Ps2Colors.Title, 0.6f)
+}
+
+/** A shoulder button's mark (L1, R1): its name in a small rounded box, as the console labels them. */
+private fun DrawScope.drawShoulder(name: String, x: Float, y: Float, unit: Float, font: Ps2ComposeFont) {
+    val w = 24f; val h = 14f
+    drawRoundRect(
+        Color(0xFF9A9AA0), topLeft = Offset(x * unit, y * unit), size = Size(w * unit, h * unit),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * unit, 4f * unit),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(1.4f * unit),
+    )
+    ps2TextCentred(font, name, x + w / 2f, y - 6f, unit, Ps2Colors.Text, 0.42f)
 }
 
 /** [text] broken into lines no wider than [width] frame pixels at [scale]. */

@@ -69,8 +69,9 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     val cardNodes = cards.value.map { card -> ps2CardNode(card) }
     val games = state.visibleGames
     val gameOptions = ps2GameOptionsOpener(home, controller, settings)
+    val tab = Ps2Ui.browserTab
     return Ps2Node.Folder("browser", str("ps2.browser"), layout = Ps2Layout.GRID) {
-        cardNodes + games.map { game ->
+        if (tab == 1) cardNodes else games.map { game ->
             Ps2Node.Game(
                 game = game,
                 title = game.displayTitle(forceEn),
