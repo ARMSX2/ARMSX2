@@ -32,14 +32,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** How a list is laid out: System Configuration's one item at a time, the Browser's rows of icons, or an item's detail. */
-enum class Ps2Layout { LIST, GRID, DETAIL }
+/**
+ * How a list is laid out: System Configuration's one item at a time, the Browser's rows of icons,
+ * an item's detail, Version Information's rows, or a page to read.
+ */
+enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT }
 
-/** What a Browser item shows: a game's icon, a memory card, or a save on a card. */
+/** What a Browser item shows: a game's icon, a memory card, a save on a card, or a picture. */
 sealed class Ps2Art {
     class Game(val game: GameInfo) : Ps2Art()
     class Card(val slot: Int, val file: File) : Ps2Art()
     class Save(val ref: MemcardCovers.SaveRef) : Ps2Art()
+
+    /** A picture (a save state's screenshot, a badge, an avatar); [load] runs off the main thread. */
+    class Image(val key: String, val load: suspend () -> android.graphics.Bitmap?) : Ps2Art()
+
+    /** A folder or a file, as the file browser marks them. */
+    object Dir : Ps2Art()
+    object Doc : Ps2Art()
+
+    /** A save's 3D icon, turning while chosen (the Icon Museum, Online Icons); [load] runs off the main thread. */
+    class Icon(val key: String, val load: suspend () -> MemcardCovers.Loaded?) : Ps2Art()
 }
 
 /** The memory cards in slots 1 and 2, as the global settings put them; a slot with no card file is left out. */
@@ -111,30 +124,27 @@ private fun ps2CardNode(card: Ps2Art.Card): Ps2Node.Folder {
 internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller, settings: SettingsViewModel): (GameInfo) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var elfFor by remember { mutableStateOf<GameInfo?>(null) }
-    var quickLoadFor by remember { mutableStateOf<GameInfo?>(null) }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { picked ->
-        val elf = elfFor
-        val iso = quickLoadFor
-        elfFor = null
-        quickLoadFor = null
-        if (picked == null) return@rememberLauncherForActivityResult
-        if (elf != null) {
+    val picker = rememberPs2Picker()
+    // An ELF's disc, picked in PS2 Mode's browser: the core keeps the Uri it is given.
+    val setElfDisc = { elf: GameInfo, picked: android.net.Uri ->
+        if (picked.scheme == "content") {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(picked, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val ok = runCatching { kr.co.iefriends.pcsx2.NativeApp.setElfDiscOverride(elf.uri.toString(), picked.toString()) }.getOrDefault(false)
-            controller.tell(I18n.get(if (ok) "games.elfDisc.set" else "games.elfDisc.failed"), error = !ok)
-        } else if (iso != null) {
-            controller.tell(I18n.get("games.quickLoad.working"), error = false)
-            scope.launch {
-                val outcome = withContext(Dispatchers.IO) { QuickLoadSetup.run(context, iso, picked) }
-                controller.tell(outcome, error = false)
-                home.refresh()
-            }
         }
+        val target = if (picked.scheme == "file") picked.path.orEmpty() else picked.toString()
+        val ok = runCatching { kr.co.iefriends.pcsx2.NativeApp.setElfDiscOverride(elf.uri.toString(), target) }.getOrDefault(false)
+        controller.tell(I18n.get(if (ok) "games.elfDisc.set" else "games.elfDisc.failed"), error = !ok)
+    }
+    val quickLoad = { iso: GameInfo, picked: android.net.Uri ->
+        scope.launch {
+            val p = controller.startProgress(I18n.get("games.quickLoad.working"))
+            val outcome = withContext(Dispatchers.IO) { QuickLoadSetup.run(context, iso, picked) }
+            controller.finish(p)
+            controller.tell(outcome, error = false)
+            home.refresh()
+        }
+        Unit
     }
     val gameSettings = ps2GameSettingsOpener(controller, settings)
     return { game ->
@@ -143,13 +153,12 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
         val actions = ArrayList<Ps2Node>()
         actions += Ps2Node.Action("play", I18n.get("action.play")) { home.launch(game) }
         if (SaveCatalogCache.hasSaves(context, game.serial)) {
-            actions += Ps2Node.Action("loadstate", I18n.get("games.loadState")) {
-                UiNavigator.navigate(AppRoute.SaveManager(focusSerial = game.serial))
-            }
+            actions += Ps2Node.Action("loadstate", I18n.get("games.loadState")) { Ps2Open.saveStates(game.serial) }
         }
         actions += Ps2Node.Action("settings", I18n.get("action.settings")) { gameSettings(game) }
-        actions += Ps2Node.Action("bios", I18n.get("bios.perGame.menu")) { UiNavigator.navigate(AppRoute.BiosManager(game)) }
-        actions += Ps2Node.Action("memcard", I18n.get("memcard.perGame.menu")) { UiNavigator.navigate(AppRoute.MemoryCardManager(game)) }
+        actions += Ps2Node.Action("bios", I18n.get("bios.perGame.menu")) { Ps2Open.bios(game) }
+        actions += Ps2Node.Action("memcard", I18n.get("memcard.perGame.menu")) { Ps2Open.memoryCards(game) }
+        actions += Ps2Node.Action("patches", I18n.get("patches.dialog.patchesAndCheats")) { Ps2Open.patches(game) }
         game.serial?.takeIf { it.isNotBlank() }?.let { serial ->
             actions += Ps2Node.Action("coverregion", I18n.get("games.overflow.coverRegion"), sub = coverRegionName(serial)) {
                 // Library -> Disc -> USA -> EUR -> Japan -> Library, as the library's menu cycles it.
@@ -180,15 +189,13 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
                     yes = I18n.get("games.quickLoad.continue"),
                     no = I18n.get("action.cancel"),
                 ) {
-                    quickLoadFor = game
-                    picker.launch(arrayOf("*/*"))
+                    picker.file(I18n.get("games.quickLoad")) { picked -> quickLoad(game, picked) }
                 }
             }
         }
         if (isElf) {
             actions += Ps2Node.Action("elfdisc", I18n.get("games.elfDisc")) {
-                elfFor = game
-                picker.launch(arrayOf("*/*"))
+                picker.file(I18n.get("games.elfDisc")) { picked -> setElfDisc(game, picked) }
             }
         }
         if (QuickLoadSetup.isInstalledElf(game)) {
@@ -330,28 +337,62 @@ internal fun ps2GameSettingsOpener(controller: Ps2Controller, settings: Settings
 }
 
 /**
- * System Configuration: every settings tab, then every screen of the app's own, as the regular UI's
- * drawer and settings have them. A screen that is more than a list opens as itself, in a panel.
+ * System Configuration: the library's options, every settings tab, then every screen of the app's
+ * own, as the regular UI's drawer and settings have them, each as PS2 Mode's own lists.
  */
 @Composable
 internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): Ps2Node.Folder {
+    val c = Ps2Ui.controller
     val tabs = ps2SettingsTabs(settings, null)
     val library = ps2LibraryNode(home)
-    fun screen(key: String, title: String, route: AppRoute) = Ps2Node.Action(key, title) { UiNavigator.navigate(route) }
+    val cards = ps2MemoryCardsOpener(c)
+    val states = ps2SaveStatesOpener(c)
+    val bios = ps2BiosOpener(c)
+    val patches = ps2PatchesOpener(c)
+    val controls = ps2ControlsNode(c)
+    val arcade = ps2ArcadeNode(c) { bios(null) }
+    val launch = ps2LaunchGameAction()
+    val exit = ps2ExitAppAction(c)
+    val textures = ps2TexturesNode(c)
+    val ra = ps2AchievementsNode(c)
+    val friends = ps2FriendsNode()
+    val remotePlay = ps2RemotePlayNode(c)
+    val news = ps2NewsNode()
+    val about = ps2AboutNode()
+    val report = ps2ReportAction(c)
+    val gameSettings = ps2GameSettingsOpener(c, settings)
+    Ps2Open.memoryCards = cards
+    Ps2Open.saveStates = states
+    Ps2Open.bios = bios
+    Ps2Open.patches = patches
+    // A sysconf item by its key (the routes the app navigates to land here).
+    Ps2Open.node = { key ->
+        (c.roots.getOrNull(1) as? Ps2Node.Folder)?.children()?.firstOrNull { it.key == key }?.let { c.open(it) }
+    }
+    Ps2Open.settings = { category, game -> if (game == null) Ps2Open.node("tab.${category.name}") else gameSettings(game) }
+    val biosTitle = str("setup.step.bios.title")
+    val cardsTitle = str("memcard.title")
+    val statesTitle = str("savestate.title.loadManage")
+    val patchesTitle = str("patches.dialog.patchesAndCheats")
+    val bootBios = str("bios.boot.title")
     val screens = listOf(
-        screen("bios", str("setup.step.bios.title"), AppRoute.BiosManager()),
-        screen("memcards", str("memcard.title"), AppRoute.MemoryCardManager()),
-        screen("states", str("savestate.title.loadManage"), AppRoute.SaveManager()),
-        screen("controllers", str("tab.controls"), AppRoute.ControllerManager),
-        screen("patches", str("patches.dialog.patchesAndCheats"), AppRoute.PatchManager),
-        screen("textures", str("renderer.section.texturePacks"), AppRoute.TextureManager),
-        screen("arcade", str("arcade.title"), AppRoute.Arcade),
-        screen("ra", str("ra.title"), AppRoute.Achievements),
-        screen("friends", str("friends.title"), AppRoute.Friends),
-        screen("remoteplay", str("remoteplay.title"), AppRoute.RemotePlay),
-        screen("news", str("news.title"), AppRoute.News),
-        screen("language", str("app.language"), AppRoute.Language),
-        screen("about", str("about.title"), AppRoute.About),
+        Ps2Node.Action("bios", biosTitle) { bios(null) },
+        Ps2Node.Action("memcards", cardsTitle) { cards(null) },
+        Ps2Node.Action("states", statesTitle) { states(null) },
+        controls,
+        Ps2Node.Action("patches", patchesTitle) { patches(null) },
+        textures,
+        arcade,
+        ra,
+        friends,
+        remotePlay,
+        news,
+        ps2LanguageNode(),
+        about,
+        report,
+        Ps2Node.Action("bootbios", bootBios) { com.armsx2.runtime.MainActivityRuntime.startBios() },
+        launch,
+        exit,
     )
     return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { listOf(library) + tabs + screens }
 }
@@ -364,6 +405,13 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
 @Composable
 private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
     val (on, off) = ps2OnOff()
+    val titles = {
+        home.state.value.allGames.mapNotNull { g ->
+            g.serial?.uppercase()?.let { it to g.displayTitle(EnglishTitles.enabled.value) }
+        }.toMap()
+    }
+    val museum = ps2MuseumNode(titles)
+    val online = ps2OnlineIconsNode(Ps2Ui.controller) { titles().keys }
     fun toggle(key: String, title: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key = key, title = title,
         editor = Ps2Editor.Toggle(get, set),
@@ -390,9 +438,9 @@ private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
             editor = Ps2Editor.Choice(spinLabels, { if (MemcardCovers.spin.value) 0 else 1 }) { i -> MemcardCovers.setSpin(i == 0) },
             value = { spinLabels[if (MemcardCovers.spin.value) 0 else 1] },
         ),
-        Ps2Node.Action("library.online", str("games.overflow.onlineIcons")) { com.armsx2.ui.home.MemcardIconViewerState.online.value = true },
-        Ps2Node.Action("library.museum", str("games.overflow.iconViewer")) { com.armsx2.ui.home.MemcardIconViewerState.open.value = true },
-        Ps2Node.Action("library.coversInfo", str("games.overflow.memcardInfo")) { com.armsx2.ui.home.MemcardIconViewerState.info.value = true },
+        online,
+        museum,
+        ps2CoversInfoNode(),
     )
     return Ps2Node.Folder("library", str("games.section.library")) { nodes }
 }

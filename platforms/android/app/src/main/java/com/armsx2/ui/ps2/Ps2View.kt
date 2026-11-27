@@ -132,9 +132,17 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 last = start
                 // System Configuration stands in its room, drawn here under its text; PS2 Mode's
                 // other screens cover the main menu while they are open: nothing to draw.
-                if (Ps2Room.kind == Ps2Room.Kind.SYSCONF && !Ps2Ui.panelOpen()) {
+                val kind = Ps2Room.kind
+                if (kind != Ps2Room.Kind.NONE && !Ps2Ui.panelOpen()) {
                     clock += dt
-                    runCatching { scene?.room(clock.toFloat(), dt.toFloat(), w, h) ?: blank() }.onFailure { Log.w(TAG, "room", it) }
+                    runCatching {
+                        val s = scene
+                        when {
+                            s == null -> blank()
+                            kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h)
+                            else -> s.orbScreen(clock.toFloat(), w, h)
+                        }
+                    }.onFailure { Log.w(TAG, "room", it) }
                     if (!EGL14.eglSwapBuffers(display, surface)) running = false
                     val left = 16L - (System.nanoTime() - start) / 1_000_000L
                     if (left > 1) runCatching { sleep(left) }
@@ -374,6 +382,25 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
             gl.sprite(0f, 0f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f * k)
             gl.flush(0, Ps2Gl.Blend.ALPHA)
         }
+    }
+
+    /**
+     * The main menu's ring of orbs on black with no menu under it: Version Information, and PS2
+     * Mode's other rows and pages, draw their text beside it.
+     */
+    fun orbScreen(t: Float, w: Int, h: Int) {
+        lastTime = t
+        target.bind()
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        if (ok) { orbs(t); soften() }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, w, h)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        val (vx, vy, vw, vh) = Ps2View.letterbox(w, h)
+        GLES30.glViewport(vx, vy, vw, vh)
+        gl.blit(target, Ps2Gl.Blend.OPAQUE)
     }
 
     // ---- the boot ----

@@ -77,6 +77,12 @@ object Ps2Input {
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) return false
         // An app screen in a panel takes its own keys, as it does outside PS2 Mode.
         if (Ps2Ui.panelOpen()) return false
+        // The app's keyboard takes the pad its own way while it is up (PS2 Mode only draws it).
+        if (com.armsx2.ui.home.LibraryKeyboard.visible.value) return false
+        // A button being bound takes the key itself.
+        Ps2Ui.controller.keyCapture?.let { capture -> if (capture(event)) return true }
+        // A hotkey being bound is taken further on, where the app binds hotkeys.
+        if (com.armsx2.input.ControllerMappings.captureHotkey.value != null) return false
         val b = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> Ps2Button.UP
             KeyEvent.KEYCODE_DPAD_DOWN -> Ps2Button.DOWN

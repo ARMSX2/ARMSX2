@@ -929,7 +929,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
         MenuAction(str("renderer.gsDump.label"), str("gsdump.quick.detail"), "⧉", null, key = "gsDump") {
             com.armsx2.ui.bugreport.askGsDumpChoice {
                 runCatching { kr.co.iefriends.pcsx2.NativeApp.captureGsDump(1) }
-                android.widget.Toast.makeText(context, gsDumpQueued, android.widget.Toast.LENGTH_LONG).show()
+                com.armsx2.ui.ps2.ps2Toast(context, gsDumpQueued, long = true)
                 viewModel.resume()
             }
         },

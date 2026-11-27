@@ -2115,6 +2115,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.info" to "Info",
     "ps2.empty" to "Nothing here.",
     "ps2.bios" to "BIOS",
+    "ps2.otherLocation" to "Other location",
+    "ps2.allFiles.ask" to "To browse every folder from here, ARMSX2 needs access to all files. Allow it now?",
     "action.launchGame" to "Launch Game",
     "bios.perGame.menu" to "Per-game BIOS",
     "bios.thisGame" to "This game",

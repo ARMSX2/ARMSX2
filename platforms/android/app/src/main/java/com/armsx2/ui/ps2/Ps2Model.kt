@@ -28,7 +28,13 @@ sealed class Ps2Editor {
         val set: (Float) -> Unit,
         val format: (Float) -> String,
     ) : Ps2Editor()
+
+    /** Typed on PS2 Mode's keyboard: [get] is what is there now, [set] takes what was typed. */
+    class Text(val get: () -> String, val set: (String) -> Unit, val password: Boolean = false) : Ps2Editor()
 }
+
+/** How a line of a page is drawn: a heading, body text, a quieter note, or a picture. */
+enum class Ps2LineStyle { HEADING, BODY, DIM, IMAGE }
 
 /** Something PS2 Mode lists: in System Configuration's lists, the Browser's rows, or an options list. */
 sealed class Ps2Node(val key: String, val title: String) {
@@ -64,10 +70,20 @@ sealed class Ps2Node(val key: String, val title: String) {
         val art: Ps2Art? = null,
         /** Run when its list is closed (a game's settings put the global scope back). */
         val onClose: (() -> Unit)? = null,
+        /** What the open list as a whole offers (New, Import): Triangle shows them with the focused item's. */
+        val tools: List<Ps2Option> = emptyList(),
         val children: () -> List<Ps2Node>,
     ) : Ps2Node(key, title) {
         override val subtitle: String? get() = sub
     }
+
+    /** A line of a page (News, About, a description): read, not chosen. [image] shows a picture. */
+    class Line(
+        key: String,
+        text: String,
+        val style: Ps2LineStyle = Ps2LineStyle.BODY,
+        val image: Ps2Art.Image? = null,
+    ) : Ps2Node(key, text)
 
     /** Opens one of the app's own screens in a panel, for what is more than a list. */
     class Panel(
@@ -156,6 +172,15 @@ class Ps2Controller {
         var focus by mutableIntStateOf(focus)
     }
 
+    /**
+     * Work under way, as the console shows a copy: [message] over a bar. [fraction] below zero is
+     * work whose length is unknown; [onCancel] lets Circle stop it.
+     */
+    class Progress(val message: String, val onCancel: (() -> Unit)? = null) {
+        var fraction by mutableFloatStateOf(-1f)
+        var detail by mutableStateOf<String?>(null)
+    }
+
     /** Set by the screen each frame: the main menu's entries as they are now. */
     internal var roots: List<Ps2Node> = emptyList()
 
@@ -164,6 +189,13 @@ class Ps2Controller {
     var options by mutableStateOf<Options?>(null)
     var panel by mutableStateOf<Ps2Node.Panel?>(null)
     var dialog by mutableStateOf<Dialog?>(null)
+    var progress by mutableStateOf<Progress?>(null)
+
+    /**
+     * A key wanted as it is, before any menu sees it (a button being bound): true when it was taken.
+     * Set and cleared by what asks for it.
+     */
+    @Volatile var keyCapture: ((android.view.KeyEvent) -> Boolean)? = null
 
     /** Set by an open panel with a layer of its own: Circle goes to it first; true when it took it. */
     var panelBack: (() -> Boolean)? = null
@@ -175,7 +207,9 @@ class Ps2Controller {
         var list: List<Ps2Node> = roots
         for (i in 0..depth) {
             val l = levels[i]
-            val fresh = list.firstOrNull { it.key == l.node.key } ?: return
+            // Only a list is taken for a list: an item that opened this one from outside the menus'
+            // tree (a screen's opener) may share its key, and is not what the level shows.
+            val fresh = list.firstOrNull { it.key == l.node.key }?.takeIf { it is Ps2Node.Folder || it.javaClass == l.node.javaClass } ?: return
             l.adopt(fresh)
             if (i < depth) list = l.own
         }
@@ -188,12 +222,50 @@ class Ps2Controller {
         return children.getOrNull(level.focus.coerceAtMost(children.lastIndex))
     }
 
-    val busy: Boolean get() = editing != null || options != null || panel != null || dialog != null
+    val busy: Boolean get() = editing != null || options != null || panel != null || dialog != null || keyboardUp || progress != null
+
+    /** The app's keyboard is up: it takes the pad, and PS2 Mode draws it in the console's style. */
+    val keyboardUp: Boolean get() = com.armsx2.ui.home.LibraryKeyboard.visible.value
+
+    /**
+     * Type text on the app's keyboard, drawn in the console's style: [title] over it, [initial] in
+     * it; [onDone] gets what was entered when Done is pressed, and nothing happens on Back.
+     */
+    fun type(title: String, initial: String = "", password: Boolean = false, onDone: (String) -> Unit) {
+        Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
+        com.armsx2.ui.home.LibraryKeyboard.open(
+            initial, onChange = {}, placeholder = title, punctuation = true, password = password, onDone = onDone,
+        )
+    }
+
+    /** Show [message] over a bar until [finish]; the returned progress takes the fraction done. */
+    fun startProgress(message: String, onCancel: (() -> Unit)? = null): Progress =
+        Progress(message, onCancel).also { progress = it }
+
+    /** Take [p] down, if it is still the one showing. */
+    fun finish(p: Progress) {
+        if (progress === p) progress = null
+    }
 
     /** Ask [message] with [yes] and [no], as the console asks before it formats or deletes. */
-    fun ask(message: String, yes: String = I18n.get("action.yes"), no: String = I18n.get("action.no"), focusNo: Boolean = true, onYes: () -> Unit) {
+    fun ask(
+        message: String,
+        yes: String = I18n.get("action.yes"),
+        no: String = I18n.get("action.no"),
+        focusNo: Boolean = true,
+        onNo: (() -> Unit)? = null,
+        onYes: () -> Unit,
+    ) {
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-        dialog = Dialog(message, listOf(Ps2Option(yes, onYes), Ps2Option(no) {}), if (focusNo) 1 else 0)
+        dialog = Dialog(message, listOf(Ps2Option(yes, onYes), Ps2Option(no) { onNo?.invoke() }), if (focusNo) 1 else 0, onDismiss = onNo)
+    }
+
+    /** Close the lists opened above [depth] (a picker's, once it has its answer). */
+    fun closeTo(depth: Int) {
+        while (levels.size > depth) {
+            val closed = levels.removeAt(levels.lastIndex)
+            (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
+        }
     }
 
     /** Tell [message] with a single OK. */
@@ -216,6 +288,7 @@ class Ps2Controller {
      * lays its items out in rows; System Configuration's lists are one column).
      */
     fun move(dx: Int, dy: Int, columns: Int = 1) {
+        if (progress != null) return
         dialog?.let { d ->
             val step = if (dx != 0) dx else dy
             val next = (d.focus + step).coerceIn(0, (d.buttons.size - 1).coerceAtLeast(0))
@@ -248,6 +321,7 @@ class Ps2Controller {
                         }
                     }
                 }
+                is Ps2Editor.Text -> {}
                 is Ps2Editor.Choice, is Ps2Editor.Toggle -> {
                     val count = if (ed is Ps2Editor.Choice) ed.labels.size else 2
                     // The console changes a value with Left and Right ("< value >"); Up and Down too.
@@ -276,10 +350,23 @@ class Ps2Controller {
             if (next in 0 until count) setFocus(next)
             return
         }
-        if (dy != 0) setFocus(level.focus + dy)
+        if (dy != 0) {
+            // A note between items is read, not chosen: the cursor steps over it (a page's lines are
+            // what it steps through, so there they count).
+            val children = level.children
+            if (layout == Ps2Layout.TEXT) { setFocus(level.focus + dy); return }
+            var i = level.focus + dy
+            while (i in children.indices && children[i] is Ps2Node.Line) i += dy
+            if (i in children.indices) setFocus(i)
+        }
     }
 
+    /** Where the cursor starts in [children]: on the first item that is not a note. */
+    private fun firstChoice(children: List<Ps2Node>, layout: Ps2Layout): Int =
+        if (layout == Ps2Layout.TEXT) 0 else children.indexOfFirst { it !is Ps2Node.Line }.coerceAtLeast(0)
+
     fun confirm() {
+        if (progress != null) return
         dialog?.let { d ->
             val pick = d.buttons.getOrNull(d.focus)
             dialog = null
@@ -299,6 +386,7 @@ class Ps2Controller {
                 is Ps2Editor.Toggle -> ed.set(e.choice == 0)
                 is Ps2Editor.Choice -> ed.set(e.choice)
                 is Ps2Editor.Range -> ed.set(e.value)
+                is Ps2Editor.Text -> {}
             }
             editing = null
             Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
@@ -328,20 +416,27 @@ class Ps2Controller {
                     return
                 }
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
-                levels.add(Level(node, children, 0).also { it.owner = this })
+                levels.add(Level(node, children, firstChoice(children, node.layout)).also { it.owner = this })
             }
             is Ps2Node.Panel -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
                 panel = node
             }
             is Ps2Node.Setting -> {
+                val ed = node.editor
+                if (ed is Ps2Editor.Text) {
+                    type(node.title, ed.get(), ed.password) { ed.set(it) }
+                    return
+                }
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
-                editing = when (val ed = node.editor) {
+                editing = when (ed) {
                     is Ps2Editor.Toggle -> Editing(node, if (ed.get()) 0 else 1, 0f)
                     is Ps2Editor.Choice -> Editing(node, ed.get().coerceIn(0, (ed.labels.size - 1).coerceAtLeast(0)), 0f)
                     is Ps2Editor.Range -> Editing(node, 0, ed.get())
+                    is Ps2Editor.Text -> return
                 }
             }
+            is Ps2Node.Line -> {}
             is Ps2Node.Game -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
                 node.onLaunch()
@@ -352,6 +447,12 @@ class Ps2Controller {
     /** Circle: the top thing open closes; false when nothing was open (the main menu is showing). */
     fun back(): Boolean {
         when {
+            progress != null -> {
+                val p = progress ?: return true
+                val cancel = p.onCancel ?: return true
+                progress = null
+                cancel()
+            }
             dialog != null -> {
                 val d = dialog
                 dialog = null
@@ -386,16 +487,22 @@ class Ps2Controller {
             is Ps2Node.Setting -> node.options
             is Ps2Node.Folder -> node.options
             else -> emptyList()
-        }
+        } + listTools()
         if (list.isEmpty()) {
             Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
             return
         }
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-        options = Options(node!!.title, list)
+        val title = node?.title?.takeIf { it.isNotEmpty() && list.size > listTools().size } ?: levels.lastOrNull()?.node?.title.orEmpty()
+        options = Options(title, list)
     }
 
+    /** What the open list as a whole offers. */
+    fun listTools(): List<Ps2Option> = (levels.lastOrNull()?.node as? Ps2Node.Folder)?.tools.orEmpty()
+
     fun closeAll() {
+        progress = null
+        if (keyboardUp) com.armsx2.ui.home.LibraryKeyboard.close()
         dialog?.let { d ->
             dialog = null
             d.onDismiss?.invoke()

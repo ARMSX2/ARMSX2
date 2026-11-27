@@ -59,7 +59,14 @@ object Ps2Ui {
     val controller = Ps2Controller()
 
     /** True when PS2 Mode's own screens (not the GL main menu) take the pad. */
-    fun takesPad(): Boolean = controller.levels.isNotEmpty() || controller.dialog != null || controller.options != null || controller.editing != null
+    fun takesPad(): Boolean = controller.levels.isNotEmpty() || controller.dialog != null || controller.options != null ||
+        controller.editing != null || controller.progress != null
+
+    /**
+     * How many of PS2 Mode's screen hosts are composed (the menus, the in-game menu). While one is,
+     * the app's prompts and notes go to PS2 Mode's dialog and notices instead of their own look.
+     */
+    val drawing = androidx.compose.runtime.mutableIntStateOf(0)
 
     /** True while an app screen is up in a panel: its own controls take the pad then. */
     fun panelOpen(): Boolean = com.armsx2.navigation.UiNavigator.route.value != com.armsx2.navigation.AppRoute.Home
@@ -134,22 +141,43 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     val sysconf = ps2SysconfNode(settings, home)
     val version = ps2VersionNode()
     c.roots = listOf(browser, sysconf, version)
-    // The settings tab behind each open list, composed out of sight so its rows reach the list.
-    for (level in c.levels) (level.node as? Ps2Node.Folder)?.host?.let { host -> androidx.compose.runtime.key(level.node.key) { Ps2HiddenHost { host() } } }
-    val font = Ps2Assets.font.value ?: return
-    val level = c.levels.lastOrNull() ?: run {
-        Ps2DialogLayer(font)
-        return
-    }
-    val folder = level.node as? Ps2Node.Folder
-    Ps2FrameBox { unit, _, _ ->
-        when (folder?.layout) {
-            Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
-            Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
-            else -> Ps2ListView(font, unit, level)
+    Ps2Layers {
+        // The settings tab behind each open list, composed out of sight so its rows reach the list.
+        for (level in c.levels) (level.node as? Ps2Node.Folder)?.host?.let { host -> androidx.compose.runtime.key(level.node.key) { Ps2HiddenHost { host() } } }
+        val font = Ps2Assets.font.value
+        val level = c.levels.lastOrNull()
+        if (font != null && level != null) {
+            val folder = level.node as? Ps2Node.Folder
+            Ps2FrameBox { unit, _, _ ->
+                when (folder?.layout) {
+                    Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
+                    Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
+                    Ps2Layout.ROWS -> Ps2RowsView(font, unit, level, folder)
+                    Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
+                    else -> Ps2ListView(font, unit, level)
+                }
+            }
         }
     }
+}
+
+/**
+ * PS2 Mode's layers over [content]: the options and the dialog, work under way, and notices; while
+ * composed, the app's prompts and notes come here ([Ps2Ui.drawing]).
+ */
+@Composable
+internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        Ps2Ui.drawing.intValue++
+        onDispose { Ps2Ui.drawing.intValue-- }
+    }
+    // Report a problem and the prompts around it, in PS2 Mode's own screens.
+    com.armsx2.ui.bugreport.Ps2ReportFlow(Ps2Ui.controller, inGame)
+    content()
+    val font = Ps2Assets.font.value ?: return
     Ps2DialogLayer(font)
+    Ps2ProgressLayer(font)
+    Ps2NoticeLayer(font)
 }
 
 // ---- hints ----
@@ -169,7 +197,8 @@ internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit
             Ps2Button.SQUARE -> 30f
             Ps2Button.CROSS -> 218f
             Ps2Button.CIRCLE -> 338f
-            Ps2Button.TRIANGLE -> 470f
+            // The console's last hint ends at 615 whatever its word (Version Information, the main menu).
+            Ps2Button.TRIANGLE -> 615f - 26f - font.width(h.label, scale)
             else -> 30f
         }
         ps2Glyph(h.button, x, y + 6f, 20f, unit)
@@ -201,7 +230,7 @@ internal fun DrawScope.ps2Glyph(b: Ps2Button, x: Float, y: Float, size: Float, u
 }
 
 /** The hint under a tap at frame x, or null. */
-private fun hintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): Ps2Button? =
+internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): Ps2Button? =
     spans.firstOrNull { x in (it.second - 10f)..(it.third + 10f) }?.first
 
 // ---- the Browser ----
@@ -254,7 +283,7 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     val hints = buildList {
         if (focused != null) add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, str("action.back")))
-        if (focused is Ps2Node.Game) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
+        if (ps2HasOptions(focused)) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val isRoot = folder.key == "browser"
@@ -266,7 +295,7 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                 detectTapGestures(
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
-                        if (fy > 392f) { hintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                        if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                         // The page names along the top: a tap there turns to that page.
                         if (isRoot && fy < 84f) {
                             tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }
@@ -314,7 +343,7 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             } else {
                 ps2Text(font, "PS2", 24f, 54f, unit, Ps2Colors.Text, 0.6f)
             }
-            focused?.let { titleTopRight(font, it.title, unit) }
+            focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRight(font, it.title, unit) }
             // The focused item's light, under its icon.
             val i = focus - first
             if (focused != null && i in shown.indices) {
@@ -324,6 +353,12 @@ private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     Brush.radialGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0f)), center = Offset(p.x * unit, p.y * unit), radius = r),
                     radius = r, center = Offset(p.x * unit, p.y * unit),
                 )
+            }
+            // A list that is only a note (loading, nothing found) shows it where the icons would be.
+            (items.singleOrNull() as? Ps2Node.Line)?.let { note ->
+                for ((k, line) in wrap(font, note.title, 460f, 0.7f).take(4).withIndex()) {
+                    ps2TextCentred(font, line, 320f, 196f + k * 24f, unit, Ps2Colors.Text, 0.7f)
+                }
             }
             if (items.isEmpty()) {
                 val empty = when {
@@ -398,24 +433,16 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
     val w = 58f * scale; val h = 80f * scale
     val modifier = Modifier.offset((x - w / 2f).framePx(unit), (y - h / 2f - 6f).framePx(unit)).size(w.framePx(unit), h.framePx(unit))
     when (node) {
-        is Ps2Node.Game -> {
-            val serial = node.game.serial
-            if (serial != null && MemcardCovers.coverFor(serial) != null) {
-                AnimatedPs2Icon(
-                    key = serial,
-                    load = { MemcardCovers.loadIcon(serial) },
-                    options = MemcardCovers.COVER_OPTIONS,
-                    aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
-                    maxWidth = 200,
-                    modifier = modifier,
-                    animate = focused,
-                )
-            } else {
-                Ps2DiscIcon(node.title, focused, modifier)
-            }
+        is Ps2Node.Game -> Ps2GameIcon(node.game.serial, node.title, focused, modifier)
+        is Ps2Node.Folder -> when (val art = node.art) {
+            is Ps2Art.Card -> Ps2CardIcon(focused, modifier)
+            is Ps2Art.Image -> Ps2Picture(art, modifier)
+            is Ps2Art.Icon -> Ps2SaveIcon(art, focused, modifier)
+            is Ps2Art.Game -> Ps2GameIcon(art.game.serial, node.title, focused, modifier)
+            // A game the library no longer has (its saves are still listed): a disc with its title.
+            else -> Ps2DiscIcon(node.title, focused, modifier)
         }
-        is Ps2Node.Folder -> if (node.art is Ps2Art.Card) Ps2CardIcon(focused, modifier)
-        is Ps2Node.Action -> (node.art as? Ps2Art.Save)?.let { save ->
+        is Ps2Node.Action -> if (node.art is Ps2Art.Image) Ps2Picture(node.art, modifier) else if (node.art is Ps2Art.Icon) Ps2SaveIcon(node.art, focused, modifier) else (node.art as? Ps2Art.Save)?.let { save ->
             AnimatedPs2Icon(
                 key = "save:${save.ref.card.path}/${save.ref.folder}",
                 load = { MemcardCovers.loadForViewer(save.ref) },
@@ -430,9 +457,41 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
     }
 }
 
+/** A save's 3D icon ([Ps2Art.Icon]), turning while chosen. */
+@Composable
+internal fun Ps2SaveIcon(art: Ps2Art.Icon, focused: Boolean, modifier: Modifier) {
+    AnimatedPs2Icon(
+        key = art.key,
+        load = art.load,
+        options = MemcardCovers.COVER_OPTIONS,
+        aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
+        maxWidth = 240,
+        modifier = modifier,
+        animate = focused,
+    )
+}
+
+/** A game in the Browser: its memory card icon (turning while chosen), else a disc with its title. */
+@Composable
+internal fun Ps2GameIcon(serial: String?, title: String, focused: Boolean, modifier: Modifier) {
+    if (serial != null && MemcardCovers.coverFor(serial) != null) {
+        AnimatedPs2Icon(
+            key = serial,
+            load = { MemcardCovers.loadIcon(serial) },
+            options = MemcardCovers.COVER_OPTIONS,
+            aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
+            maxWidth = 200,
+            modifier = modifier,
+            animate = focused,
+        )
+    } else {
+        Ps2DiscIcon(title, focused, modifier)
+    }
+}
+
 /** A memory card as the Browser shows one: a dark card, its label recess and the edge's notch. */
 @Composable
-private fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
+internal fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val top = h * 0.3f
@@ -444,7 +503,7 @@ private fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
 
 /** A game with no memory card icon to show: a disc in its case, its title's first letters on it. */
 @Composable
-private fun Ps2DiscIcon(title: String, focused: Boolean, modifier: Modifier) {
+internal fun Ps2DiscIcon(title: String, focused: Boolean, modifier: Modifier) {
     val font = Ps2Assets.font.value
     Canvas(modifier) {
         val w = size.width; val h = size.height
@@ -477,7 +536,7 @@ private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controlle
         Modifier.fillMaxSize().pointerInput(folder.key) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
-                if (fy > 392f) { hintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 if (fx < 330f) return@detectTapGestures
                 val i = first + ((fy - listTop) / 30f).toInt()
                 if (fy < listTop || i !in items.indices) return@detectTapGestures
@@ -495,7 +554,7 @@ private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controlle
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = Color(0xFF14146E).copy(alpha = 0.72f))
             val cx = 470f
-            game?.serial?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, 0.6f) }
+            (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
             for (k in first until min(items.size, first + window)) {
                 val node = items[k]
@@ -504,11 +563,27 @@ private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controlle
                 ps2TextCentred(font, node.title, cx, y, unit, col, 0.75f)
                 if (k == focus) node.subtitle?.let { ps2TextCentred(font, it, cx, y + 22f, unit, Ps2Colors.Dim, 0.5f) }
             }
-            spans = ps2Hints(font, listOf(Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")), Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back"))), unit)
+            spans = ps2Hints(
+                font,
+                buildList {
+                    add(Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")))
+                    add(Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back")))
+                    if (ps2HasOptions(items.getOrNull(focus))) add(Ps2Hint(Ps2Button.TRIANGLE, I18n.get("ps2.options")))
+                },
+                unit,
+            )
         }
         val serial = game?.serial
         val iconMod = Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit))
-        if (game != null && serial != null && MemcardCovers.coverFor(serial) != null) {
+        // A picture: the chosen item's own (a save state's screenshot), else the list's.
+        val picture = ((items.getOrNull(focus) as? Ps2Node.Action)?.art as? Ps2Art.Image) ?: (folder.art as? Ps2Art.Image)
+        if (picture != null) {
+            Ps2Picture(picture, Modifier.offset(30f.framePx(unit), 120f.framePx(unit)).size(270f.framePx(unit), 210f.framePx(unit)))
+        } else if (folder.art is Ps2Art.Card) {
+            Ps2CardIcon(true, iconMod)
+        } else if (folder.art is Ps2Art.Icon) {
+            Ps2SaveIcon(folder.art, true, iconMod)
+        } else if (game != null && serial != null && MemcardCovers.coverFor(serial) != null) {
             AnimatedPs2Icon(
                 key = "detail:$serial",
                 load = { MemcardCovers.loadIcon(serial) },
@@ -550,15 +625,14 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
         if (node is Ps2Node.Setting && node.description != null) add(Ps2Hint(Ps2Button.SQUARE, str("ps2.info")))
         add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, str("action.back")))
-        val hasOptions = when (node) { is Ps2Node.Setting -> node.options.isNotEmpty(); is Ps2Node.Action -> node.options.isNotEmpty(); else -> false }
-        if (hasOptions && editing == null) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
+        if (ps2HasOptions(node) && editing == null) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     Box(
         Modifier.fillMaxSize().pointerInput(level) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
-                if (fy > 392f) { hintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 val e = c.editing
                 if (e != null) {
                     // Editing: the left half steps back, the right half on, the value itself sets it.
@@ -650,6 +724,7 @@ private fun DrawScope.drawEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing,
             else arrows(font, labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < labels.lastIndex, cx, y, unit, scale)
         }
         is Ps2Editor.Range -> arrows(font, ed.format(e.value), e.value > ed.min, e.value < ed.max, cx, y, unit, scale)
+        is Ps2Editor.Text -> {}
     }
 }
 

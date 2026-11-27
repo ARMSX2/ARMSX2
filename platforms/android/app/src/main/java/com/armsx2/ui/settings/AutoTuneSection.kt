@@ -127,7 +127,7 @@ internal fun AutoTuneSection(state: MutableState<Settings>) {
                         outcome.leftAlone > 0 -> I18n.get("autotune.reset.doneLeftAlone").format(outcome.restored, outcome.leftAlone)
                         else -> I18n.get("autotune.reset.done").format(outcome.restored)
                     }
-                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, text, long = true)
                 }
             },
             onDismiss = { confirming = false },

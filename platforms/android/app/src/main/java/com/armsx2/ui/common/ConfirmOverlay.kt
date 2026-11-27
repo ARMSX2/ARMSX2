@@ -48,6 +48,11 @@ fun ConfirmOverlay(
     destructive: Boolean = false,
     idPrefix: String = "confirm",
 ) {
+    // In PS2 Mode the console's own dialog asks it.
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Confirm(idPrefix, title, message, confirmLabel, dismissLabel, onConfirm, onDismiss)
+        return
+    }
     val layer = "confirm-overlay:$idPrefix"
     PadModal(
         key = layer,
@@ -123,6 +128,10 @@ fun NotifyOverlay(
     buttonLabel: String = str("action.ok"),
     idPrefix: String = "notify",
 ) {
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Notify(idPrefix, title, message, buttonLabel, onDismiss)
+        return
+    }
     val layer = "notify-overlay:$idPrefix"
     val bodyScroll = rememberScrollState()
     PadModal(

@@ -661,7 +661,7 @@ internal fun copyText(context: Context, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("ARMSX2", text))
     // Android 13 and later confirm a copy themselves.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Toast.makeText(context, I18n.get("remoteplay.code.copied"), Toast.LENGTH_SHORT).show()
+        com.armsx2.ui.ps2.ps2Toast(context, I18n.get("remoteplay.code.copied"), long = false)
     }
 }
 

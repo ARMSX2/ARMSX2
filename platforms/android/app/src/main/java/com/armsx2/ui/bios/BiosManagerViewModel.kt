@@ -130,14 +130,17 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
      * Non-BIOS files are silently skipped (importFile validates via getBiosInfoFromFd); the existing
      * list + "Use selected" UI then lets the user choose between the imported BIOSes.
      */
-    fun importFolder(treeUri: Uri) {
+    fun importFolder(treeUri: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), treeUri))
+
+    /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
+    fun importFolder(source: DocumentFile?) {
         scope.launch {
             state.value = state.value.copy(busy = true, error = null)
             var sawPs1 = false
             val imported = withContext(Dispatchers.IO) {
                 val context = getApplication<Application>()
                 var count = 0
-                val children = DocumentFile.fromTreeUri(context, treeUri)?.listFiles()?.filter { it.isFile }.orEmpty()
+                val children = source?.listFiles()?.filter { it.isFile }.orEmpty()
                 // Remember what each BIOS was called in the source folder AND what it ended up
                 // called here: sanitising and de-duplication can rename it, and the siblings below
                 // are matched by stem, so they have to follow the name the file actually got.
@@ -232,7 +235,9 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun importFile(uri: Uri): Result<File> = runCatching {
         val context = getApplication<Application>()
-        val name = DocumentFile.fromSingleUri(context, uri)?.name?.takeIf(String::isNotBlank) ?: "bios.bin"
+        // A file picked by path (PS2 Mode's own browser) has its name in the path.
+        val name = (if (uri.scheme == "file") uri.lastPathSegment else DocumentFile.fromSingleUri(context, uri)?.name)
+            ?.takeIf(String::isNotBlank) ?: "bios.bin"
         // A companion (.mec/.nvm/.rom1/.rom2/.erom) is NOT a BIOS image, so the validation below
         // would reject it — which left anyone whose ROM2 didn't come across in a folder import with
         // no way to add it at all (#540). Accept it on its extension and copy it in verbatim; the

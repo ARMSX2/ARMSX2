@@ -399,19 +399,13 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     .background(rowAura())
                     .clickable {
                         NativeApp.testRumble(editPlayer.intValue)
-                        android.widget.Toast.makeText(
-                            ctx, NativeApp.rumbleStatusForPort(editPlayer.intValue),
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
+                        com.armsx2.ui.ps2.ps2Toast(ctx, NativeApp.rumbleStatusForPort(editPlayer.intValue), long = true)
                     }
                     .controllerFocusable(
                         controllerId = "pad-test-rumble",
                         onConfirm = {
                             NativeApp.testRumble(editPlayer.intValue)
-                            android.widget.Toast.makeText(
-                                ctx, NativeApp.rumbleStatusForPort(editPlayer.intValue),
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
+                            com.armsx2.ui.ps2.ps2Toast(ctx, NativeApp.rumbleStatusForPort(editPlayer.intValue), long = true)
                         },
                     )
                     .padding(horizontal = 6.dp),

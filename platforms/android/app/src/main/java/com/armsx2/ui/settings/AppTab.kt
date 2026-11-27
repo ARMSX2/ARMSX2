@@ -506,7 +506,7 @@ fun AppTab() {
                                 com.armsx2.BootIntro.SetResult.TOO_LARGE -> introTooLargeMsg
                                 com.armsx2.BootIntro.SetResult.UNREADABLE -> introUnreadableMsg
                             }
-                            android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            com.armsx2.ui.ps2.ps2Toast(appContext, msg, long = false)
                         }
                     }
                 }
@@ -960,12 +960,12 @@ fun AppTab() {
             ) { uri ->
                 if (uri != null) {
                     val n = com.armsx2.MenuSfx.importFromTree(appContext, uri)
-                    Toast.makeText(
+                    com.armsx2.ui.ps2.ps2Toast(
                         appContext,
                         if (n > 0) I18n.get("app.menuSfx.imported").format(n)
                         else I18n.get("app.menuSfx.importNone"),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                        long = true,
+                    )
                 }
             }
             val pack = com.armsx2.MenuSfx.packName.value
@@ -1160,7 +1160,7 @@ private fun BackupRestoreRows() {
                 busy = false
                 status = if (r.ok) I18n.get("app.backup.exported").replace("%s", r.detail)
                          else I18n.get("app.backup.failed").replace("%s", r.detail)
-                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
             }
         }
     }
@@ -1180,7 +1180,7 @@ private fun BackupRestoreRows() {
                 busy = false
                 status = if (r.ok) I18n.get("app.backup.imported").replace("%s", r.detail)
                          else I18n.get("app.backup.failed").replace("%s", r.detail)
-                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
                 // Preferences are read once at startup, so this process would keep serving the old
                 // values and then overwrite the restored XML on its next write. Restart to adopt.
                 if (r.ok) MainActivityRuntime.restartApp(context)
@@ -1280,6 +1280,6 @@ private fun clearAppCaches(context: android.content.Context): String {
     } else {
         I18n.get("app.clearCache.empty")
     }
-    Toast.makeText(context, summary, Toast.LENGTH_SHORT).show()
+    com.armsx2.ui.ps2.ps2Toast(context, summary, long = false)
     return summary
 }

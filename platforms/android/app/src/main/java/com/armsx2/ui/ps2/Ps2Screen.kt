@@ -82,62 +82,39 @@ fun Ps2Screen() {
             )
         }
         Ps2Overlay(home, settings)
-        Ps2RoutePanel()
-        Ps2IconScreens(home)
+        Ps2Routes()
     }
 }
 
 /**
- * Whatever the app navigates to while PS2 Mode is up (a game's save states from its options, a
- * screen from System Configuration, one screen opening another) shows in a panel; closing it comes
- * back to where PS2 Mode was.
+ * Wherever the app navigates while PS2 Mode is up (a settings tab's link, one screen opening
+ * another, a game's options), PS2 Mode opens its own screen for it instead, and the app's own
+ * navigation goes back home.
  */
 @Composable
-private fun Ps2RoutePanel() {
+private fun Ps2Routes() {
     val route = UiNavigator.route.value
-    if (route == AppRoute.Home) return
-    val back: () -> Unit = { UiNavigator.home() }
-    when (route) {
-        AppRoute.Home -> {}
-        // Settings opened from inside a screen (a tab's link, a screen's settings button): PS2
-        // Mode's own lists have them, so the panel shows that tab of the regular screen.
-        is AppRoute.Settings -> Ps2Panel(str("ps2.sysconf")) {
-            com.armsx2.ui.settingshub.SettingsScreen(initialCategory = route.category, game = route.game, onBack = back)
+    LaunchedEffect(route) {
+        if (route == AppRoute.Home) return@LaunchedEffect
+        UiNavigator.home()
+        when (route) {
+            AppRoute.Home -> {}
+            is AppRoute.Settings -> Ps2Open.settings(route.category, route.game)
+            is AppRoute.BiosManager -> Ps2Open.bios(route.game)
+            is AppRoute.MemoryCardManager -> Ps2Open.memoryCards(route.game)
+            is AppRoute.SaveManager -> Ps2Open.saveStates(route.focusSerial)
+            AppRoute.PatchManager -> Ps2Open.patches(null)
+            AppRoute.ControllerManager -> Ps2Open.node("controls")
+            AppRoute.TextureManager -> Ps2Open.node("textures")
+            AppRoute.Arcade -> Ps2Open.node("arcade")
+            AppRoute.Achievements -> Ps2Open.node("ra")
+            AppRoute.Language -> Ps2Open.node("language")
+            AppRoute.News -> Ps2Open.node("news")
+            AppRoute.Friends -> Ps2Open.node("friends")
+            AppRoute.RemotePlay -> Ps2Open.node("remoteplay")
+            AppRoute.About -> Ps2Open.node("about")
         }
-        is AppRoute.BiosManager -> Ps2Panel(str("setup.step.bios.title")) {
-            com.armsx2.ui.bios.BiosManagerScreen(onBack = back, game = route.game)
-        }
-        is AppRoute.MemoryCardManager -> Ps2Panel(str("memcard.title")) {
-            com.armsx2.ui.memorycards.MemoryCardScreen(onBack = back, game = route.game)
-        }
-        is AppRoute.SaveManager -> Ps2Panel(str("savestate.title.loadManage")) {
-            com.armsx2.ui.saves.SaveManagerScreen(onBack = back, focusSerial = route.focusSerial)
-        }
-        AppRoute.ControllerManager -> Ps2Panel(str("tab.controls")) { com.armsx2.ui.controls.ControllerManagerScreen(onBack = back) }
-        AppRoute.PatchManager -> Ps2Panel(str("patches.dialog.patchesAndCheats")) { com.armsx2.ui.patches.PatchManagerScreen(onBack = back) }
-        AppRoute.TextureManager -> Ps2Panel(str("renderer.section.texturePacks")) { com.armsx2.ui.textures.TextureManagerScreen(onBack = back) }
-        AppRoute.Arcade -> Ps2Panel(str("arcade.title")) { com.armsx2.ui.arcade.ArcadeScreen(onBack = back) }
-        AppRoute.Achievements -> Ps2Panel(str("ra.title")) { com.armsx2.ui.achievements.AchievementsScreen(onBack = back) }
-        AppRoute.Language -> Ps2Panel(str("app.language")) { com.armsx2.ui.language.LanguageScreen(onBack = back) }
-        AppRoute.News -> Ps2Panel(str("news.title")) { com.armsx2.ui.news.NewsScreen(onBack = back) }
-        AppRoute.Friends -> Ps2Panel(str("friends.title")) { com.armsx2.ui.friends.FriendsScreen(onBack = back) }
-        AppRoute.RemotePlay -> Ps2Panel(str("remoteplay.title")) { com.armsx2.remoteplay.RemotePlayScreen(onBack = back) }
-        AppRoute.About -> Ps2Panel(str("about.title")) { com.armsx2.ui.about.AboutScreen(onBack = back) }
     }
-}
-
-/** The library's icon screens (the Icon Museum, Online Icons, what Memory Card Covers are), over PS2 Mode. */
-@Composable
-private fun Ps2IconScreens(home: HomeViewModel) {
-    val state = com.armsx2.ui.home.MemcardIconViewerState
-    val titles = {
-        home.state.value.allGames.mapNotNull { g ->
-            g.serial?.uppercase()?.let { it to g.displayTitle(com.armsx2.EnglishTitles.enabled.value) }
-        }.toMap()
-    }
-    if (state.open.value) com.armsx2.ui.home.MemcardIconViewer(onClose = { state.open.value = false }, titles = titles)
-    if (state.info.value) com.armsx2.ui.home.MemcardCoversInfo(onClose = { state.info.value = false })
-    if (state.online.value) com.armsx2.ui.home.OnlineIconsBrowser(onClose = { state.online.value = false }, librarySerials = { titles().keys })
 }
 
 /**

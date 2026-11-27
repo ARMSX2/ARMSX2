@@ -84,7 +84,9 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun import(uri: Uri) {
         val context = getApplication<Application>()
-        val name = DocumentFile.fromSingleUri(context, uri)?.name?.ifBlank { null } ?: "Imported.ps2"
+        // A file picked by path (PS2 Mode's own browser) has its name in the path.
+        val name = (if (uri.scheme == "file") uri.lastPathSegment else DocumentFile.fromSingleUri(context, uri)?.name)
+            ?.ifBlank { null } ?: "Imported.ps2"
 
         // A FOLDER memory card is a directory of save folders plus a "_pcsx2_superblock"
         // marker, so it cannot travel as a single file — people share them zipped. The old
@@ -192,9 +194,10 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Import a folder memory card straight from a directory the user picks. */
-    fun importFolder(uri: Uri) {
-        val context = getApplication<Application>()
-        val source = DocumentFile.fromTreeUri(context, uri)
+    fun importFolder(uri: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), uri))
+
+    /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
+    fun importFolder(source: DocumentFile?) {
         if (source == null || !source.isDirectory) {
             state.value = state.value.copy(error = "Unable to open the selected folder.")
             return

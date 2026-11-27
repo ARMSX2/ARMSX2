@@ -241,17 +241,17 @@ private fun ReportRow(
 }
 
 /** Retry or Send now, off the main thread; says so if the files are gone. */
-private fun retryInBackground(scope: CoroutineScope, context: android.content.Context, localId: String) {
+internal fun retryInBackground(scope: CoroutineScope, context: android.content.Context, localId: String) {
     scope.launch {
         val result = withContext(Dispatchers.IO) { BugReport.retry(localId) }
         if (result == BugReport.RetryResult.GONE) {
-            Toast.makeText(context, I18n.get("bugreport.retry.gone"), Toast.LENGTH_LONG).show()
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("bugreport.retry.gone"), long = true)
         }
     }
 }
 
 @Composable
-private fun statusLabel(status: HistoryStatus, live: com.armsx2.bugreport.ReportProgress?): String = when (status) {
+internal fun statusLabel(status: HistoryStatus, live: com.armsx2.bugreport.ReportProgress?): String = when (status) {
     HistoryStatus.NOT_SENT -> str("bugreport.status.notSent")
     HistoryStatus.UPLOADING -> {
         val total = live?.total ?: 0L
@@ -270,10 +270,10 @@ private fun statusLabel(status: HistoryStatus, live: com.armsx2.bugreport.Report
  * stored English text is not shown.
  */
 @Composable
-private fun noteText(note: String): String? = note.takeIf { it.startsWith("bugreport.") }?.let { str(it) }
+internal fun noteText(note: String): String? = note.takeIf { it.startsWith("bugreport.") }?.let { str(it) }
 
 @Composable
-private fun kindLabel(wire: String): String = str(
+internal fun kindLabel(wire: String): String = str(
     when (ReportKind.fromWire(wire)) {
         ReportKind.CRASH -> "bugreport.kind.crash"
         ReportKind.GRAPHICS -> "bugreport.kind.graphics"

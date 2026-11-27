@@ -826,7 +826,7 @@ private fun TexturePackImportRow() {
     fun runImport(doCopy: (String) -> Int) {
         val serial = activeTextureSerial()
         if (serial == null) {
-            Toast.makeText(context, I18n.get("renderer.import.bootGameFirst"), Toast.LENGTH_LONG).show()
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.import.bootGameFirst"), long = true)
             return
         }
         scope.launch(Dispatchers.IO) {
@@ -837,7 +837,7 @@ private fun TexturePackImportRow() {
                 else
                     I18n.get("renderer.import.failed")
                 status.value = msg
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                com.armsx2.ui.ps2.ps2Toast(context, msg, long = true)
             }
         }
     }
@@ -1124,7 +1124,7 @@ private fun ClearShaderCacheRow() {
                 // A running renderer holds the caches open and would write its pipelines back after
                 // the files were deleted, so the clear waits until the game is shut down.
                 if (MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
-                    Toast.makeText(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), long = true)
                     return@clickable
                 }
                 val n = clearShaderCache(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
@@ -1132,7 +1132,7 @@ private fun ClearShaderCacheRow() {
                     "Cleared $n shader-cache file${if (n == 1) "" else "s"}. Restart the game to rebuild."
                 else
                     I18n.get("renderer.clearShaderCache.alreadyEmpty")
-                Toast.makeText(context, status.value, Toast.LENGTH_SHORT).show()
+                com.armsx2.ui.ps2.ps2Toast(context, status.value, long = false)
             }
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
@@ -1191,12 +1191,12 @@ private fun GsDumpCaptureRow() {
             .background(rowAura())
             .clickable {
                 if (MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED) {
-                    Toast.makeText(context, I18n.get("renderer.gsDump.startGameFirst"), Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.startGameFirst"), long = true)
                 } else {
                     // The same choice as the pause menu's: keep the dump, or send it with a report.
                     com.armsx2.ui.bugreport.askGsDumpChoice {
                         runCatching { NativeApp.captureGsDump(1) }
-                        Toast.makeText(context, I18n.get("renderer.gsDump.queued"), Toast.LENGTH_LONG).show()
+                        com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.queued"), long = true)
                     }
                 }
             }
