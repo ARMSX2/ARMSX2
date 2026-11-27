@@ -25,20 +25,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.memcard.MemcardCovers
 import com.armsx2.ui.home.AnimatedPs2Icon
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -84,7 +90,8 @@ object Ps2Ui {
             Ps2Button.CIRCLE -> c.back()
             Ps2Button.TRIANGLE -> c.openOptions()
             Ps2Button.SQUARE -> showInfo = !showInfo
-            Ps2Button.START -> {}
+            // Start closes the in-game menu, back to the game.
+            Ps2Button.START -> if (Ps2InGame.open.value) com.armsx2.ui.InGameOverlay.toggle()
             Ps2Button.L1 -> switchBrowserTab(0)
             Ps2Button.R1 -> switchBrowserTab(1)
         }
@@ -125,7 +132,13 @@ internal fun Ps2FrameBox(content: @Composable (unit: Float, frameW: Dp, frameH: 
         val fw = if (w / h > 4f / 3f) h * 4f / 3f else w
         val fh = fw * 3f / 4f
         val unit = with(LocalDensity.current) { fw.toPx() } / 640f
-        Box(Modifier.size(fw, fh)) { content(unit, fw, fh) }
+        // The console's 448 rows fill a 4:3 picture, so a frame pixel is 480/448 as tall as it is wide:
+        // everything here is laid out in square frame pixels and stretched as the GL frame is.
+        Box(Modifier.size(fw, fh)) {
+            Box(Modifier.size(fw, fh).graphicsLayer { scaleY = 480f / 448f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }) {
+                content(unit, fw, fh)
+            }
+        }
     }
 }
 
@@ -188,31 +201,42 @@ internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit)
 /** One button hint in the bottom bar: the BIOS's glyph and its word; tapping it presses the button. */
 internal class Ps2Hint(val button: Ps2Button, val label: String)
 
+/** The date and time in the top bar at the size the BIOS draws them (cells 32.5 rows of 40). */
+internal const val BAR_SCALE = 0.8125f
+
 /**
  * The console's hint row along the bottom bar. Each button keeps its own place, as the console puts
  * them (Square at the left, then Cross, Circle and Triangle); returns each hint's span for taps.
  */
-internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit: Float, y: Float = 398f): List<Triple<Ps2Button, Float, Float>> {
-    val scale = 0.8f
+internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit: Float, y: Float = 394f): List<Triple<Ps2Button, Float, Float>> {
+    // The BIOS's sizes: each mark 25 x 24 at its slot, its word at three quarters size 28 to the right.
+    val scale = 0.75f
     val spans = ArrayList<Triple<Ps2Button, Float, Float>>()
     for (h in hints) {
         val x = when (h.button) {
-            Ps2Button.SQUARE -> 30f
-            Ps2Button.CROSS -> 218f
-            Ps2Button.CIRCLE -> 338f
-            // The console's last hint ends at 615 whatever its word (Version Information, the main menu).
-            Ps2Button.TRIANGLE -> 615f - 26f - font.width(h.label, scale)
-            else -> 30f
+            Ps2Button.SQUARE -> 24f
+            Ps2Button.CROSS -> 213f
+            Ps2Button.CIRCLE -> 335f
+            Ps2Button.TRIANGLE -> 499f
+            else -> 24f
         }
-        ps2Glyph(h.button, x, y + 6f, 20f, unit)
-        ps2Text(font, h.label, x + 26f, y - 2f, unit, Ps2Colors.Text, scale)
-        spans += Triple(h.button, x, x + 26f + font.width(h.label, scale))
+        ps2Glyph(h.button, x, y + 6f, 25f, unit)
+        ps2Text(font, h.label, x + 28f, y, unit, Ps2Colors.Text, scale)
+        spans += Triple(h.button, x, x + 28f + font.width(h.label, scale))
     }
     return spans
 }
 
-/** A face button's mark as the console draws it: Cross blue, Circle red, Triangle green, Square pink. */
+/** A face button's mark from the BIOS's own TEXCMARU, [size] wide and a pixel less tall, its top left at (x, y). */
 internal fun DrawScope.ps2Glyph(b: Ps2Button, x: Float, y: Float, size: Float, unit: Float) {
+    val marks = Ps2Assets.buttons.value
+    val cell = when (b) { Ps2Button.SQUARE -> 0 to 0; Ps2Button.TRIANGLE -> 1 to 0; Ps2Button.CROSS -> 0 to 1; Ps2Button.CIRCLE -> 1 to 1; else -> null }
+    if (marks != null && cell != null) {
+        drawImage(marks, srcOffset = IntOffset(cell.first * 32, cell.second * 32), srcSize = IntSize(32, 32),
+            dstOffset = IntOffset((x * unit).roundToInt(), (y * unit).roundToInt()),
+            dstSize = IntSize((size * unit).roundToInt(), ((size - 1f) * unit).roundToInt()))
+        return
+    }
     val cx = (x + size / 2f) * unit; val cy = (y + size / 2f) * unit
     val r = size / 2f * unit * 0.72f
     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = size * unit * 0.14f)
@@ -269,7 +293,7 @@ private fun cellScale(count: Int) = if (count <= Ps2Ui.GRID_COLUMNS) 1.35f else 
 private const val GRID_ROWS = 4
 
 @Composable
-private fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
     val c = Ps2Ui.controller
     MemcardCovers.generation.intValue
     val items = level.children
@@ -525,7 +549,7 @@ internal fun Ps2DiscIcon(title: String, focused: Boolean, modifier: Modifier) {
 
 /** A game's detail, as the console shows a save's: the room dims blue, the icon large at the left, its options at the right. */
 @Composable
-private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
     val c = Ps2Ui.controller
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -541,8 +565,14 @@ private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controlle
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 if (fx < 330f) return@detectTapGestures
-                val i = first + ((fy - listTop) / 30f).toInt()
-                if (fy < listTop || i !in items.indices) return@detectTapGestures
+                var y = listTop
+                var i = -1
+                for (k in first until min(items.size, first + window)) {
+                    val h = if (k == focus && items[k].subtitle != null) 46f else 30f
+                    if (fy >= y && fy < y + h) { i = k; break }
+                    y += h
+                }
+                if (i !in items.indices) return@detectTapGestures
                 if (i == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(i)
             }
         }.pointerInput(folder.key) {
@@ -559,12 +589,15 @@ private fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controlle
             val cx = 470f
             (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
+            // The chosen item's second line sits under it, and the items after it make room.
+            var y = listTop
             for (k in first until min(items.size, first + window)) {
                 val node = items[k]
-                val y = listTop + (k - first) * 30f
                 val col = if (k == focus) Ps2Colors.Selected else Ps2Colors.Unselected
-                ps2TextCentred(font, node.title, cx, y, unit, col, 0.75f)
-                if (k == focus) node.subtitle?.let { ps2TextCentred(font, it, cx, y + 22f, unit, Ps2Colors.Dim, 0.5f) }
+                ps2TextCentred(font, node.title, cx, y, unit, col, fitScale(font, node.title, 0.75f, 280f))
+                val sub = if (k == focus) node.subtitle else null
+                if (sub != null) ps2TextCentred(font, sub, cx, y + 22f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.5f, 280f))
+                y += if (sub != null) 46f else 30f
             }
             spans = ps2Hints(
                 font,
@@ -669,14 +702,13 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             val now = java.util.Date(time.coerceAtLeast(1L))
             val date = clock.first.format(now)
             // The date as wide as the console draws it, the time at the same size at the right.
-            val barScale = 160f / font.width(date, 1f).coerceAtLeast(1f)
-            ps2Text(font, date, 25f, 16f, unit, Ps2Colors.Text, barScale)
-            ps2TextRight(font, clock.second.format(now), 615f, 16f, unit, Ps2Colors.Text, barScale)
+            ps2Text(font, date, 22f, 22f, unit, Ps2Colors.Text, BAR_SCALE)
+            ps2TextRight(font, clock.second.format(now), 620f, 22f, unit, Ps2Colors.Text, BAR_SCALE)
             // The console's text block: the list's name in yellow, the item in cyan with its marker,
             // the value under it, all at the menu's size and centred where its text is.
             val cx = 433f
             val fit = { text: String, max: Float -> min(1f, max / font.width(text, 1f).coerceAtLeast(1f)) }
-            ps2TextCentred(font, title, cx, 172f, unit, Ps2Colors.Title, fit(title, 380f))
+            ps2TextCentred(font, title, cx, 168f, unit, Ps2Colors.Title, fit(title, 380f))
             if (Ps2Ui.showInfo && node is Ps2Node.Setting && node.description != null) {
                 ps2TextCentred(font, node.title, cx, 214f, unit, Ps2Colors.Selected, fit(node.title, 380f) * 0.8f)
                 for ((k, line) in wrap(font, node.description, 380f, 0.55f).take(6).withIndex()) {
@@ -687,13 +719,12 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                 if (node != null) {
                     val nameCol = if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
                     val nameScale = fit(node.title, 330f)
-                    val markX = cx + font.width(node.title, nameScale) / 2f + 10f
-                    ps2TextCentred(font, node.title, cx, 222f, unit, nameCol, nameScale)
-                    if (node.title.isNotEmpty() && items.size > 1 && editing == null) drawUpDown(markX, 242f, unit)
+                    ps2TextCentred(font, node.title, cx, 216f, unit, nameCol, nameScale)
+                    if (node.title.isNotEmpty() && items.size > 1 && editing == null) drawUpDown(593f, 216f, unit)
                     when {
-                        editing != null && editing.node === node -> drawEditor(font, editing, cx, 255f, unit)
-                        node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 255f, unit, Ps2Colors.Text, fit(v, 380f)) }
-                        else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 255f, unit, Ps2Colors.Dim, min(0.75f, fit(v, 380f))) }
+                        editing != null && editing.node === node -> drawEditor(font, editing, cx, 252f, unit)
+                        node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Text, fit(v, 380f)) }
+                        else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Dim, min(0.75f, fit(v, 380f))) }
                     }
                     if (node is Ps2Node.Setting && node.mark != 0) {
                         drawCircle(if (node.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(node.title, nameScale) / 2f - 12f) * unit, 242f * unit))
@@ -707,8 +738,14 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     }
 }
 
-/** The console's up/down marker beside a list's focused item. */
+/** The console's up/down marker: FNTEXOSD's cell 20, grey at alpha 106, its top left at (x, y). */
 private fun DrawScope.drawUpDown(x: Float, y: Float, unit: Float) {
+    Ps2Assets.symbols.value?.let { sheet ->
+        drawImage(sheet, srcOffset = IntOffset(4 * 32 + 3, 40), srcSize = IntSize(26, 40),
+            dstOffset = IntOffset((x * unit).roundToInt(), (y * unit).roundToInt()), dstSize = IntSize((26f * unit).roundToInt(), (40f * unit).roundToInt()),
+            alpha = 106f / 128f, colorFilter = ColorFilter.tint(Ps2Colors.Text, BlendMode.Modulate))
+        return
+    }
     val col = Color(0xFFB4B4BE)
     val up = Path().apply { moveTo(x * unit, (y - 2f) * unit); lineTo((x + 18f) * unit, (y - 2f) * unit); lineTo((x + 9f) * unit, (y - 13f) * unit); close() }
     val down = Path().apply { moveTo(x * unit, (y + 2f) * unit); lineTo((x + 18f) * unit, (y + 2f) * unit); lineTo((x + 9f) * unit, (y + 13f) * unit); close() }
@@ -727,6 +764,7 @@ private fun DrawScope.drawEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing,
             else arrows(font, labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < labels.lastIndex, cx, y, unit, scale)
         }
         is Ps2Editor.Range -> arrows(font, ed.format(e.value), e.value > ed.min, e.value < ed.max, cx, y, unit, scale)
+        is Ps2Editor.Step -> arrows(font, e.node.value(), true, true, cx, y, unit, scale)
         is Ps2Editor.Text -> {}
     }
 }

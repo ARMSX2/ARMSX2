@@ -48,6 +48,9 @@ private const val ROWS_VALUE_LEFT = 457f
 private const val ROWS_TOP = 218f
 private const val ROWS_PITCH = 22f
 
+/** Version Information's lettering: three quarters of the main menu's (measured on the BIOS's own frames). */
+private const val ROWS_SCALE = 0.75f
+
 /** The console's grey for a row not chosen, and the light grey of the chosen row's value. */
 private val RowGrey = Color(0xFF585858)
 private val RowValue = Color(0xFFBABABA)
@@ -177,7 +180,7 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val title = folder.title
-            ps2TextCentred(font, title, ROWS_TITLE_X, ROWS_TITLE_Y, unit, Ps2Colors.Title, fitScale(font, title, 1f, 380f))
+            ps2TextCentred(font, title, ROWS_TITLE_X, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
             folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
                 ps2TextCentred(font, sub, ROWS_TITLE_X, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
             }
@@ -187,7 +190,7 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     ps2TextCentred(font, line, ROWS_TITLE_X, ROWS_TOP + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
                 }
             } else {
-                if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), ROWS_TITLE_X, ROWS_TOP, unit, RowGrey, 1f)
+                if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), ROWS_TITLE_X, ROWS_TOP, unit, RowGrey, ROWS_SCALE)
                 for ((k, b) in blocks.withIndex()) {
                     val y = ROWS_TOP + tops[k] - scroll[0]
                     if (y + b.height < ROWS_TOP - 1f || y > ROWS_BOTTOM - 4f) continue
@@ -204,20 +207,20 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     val on = b.index == focus
                     val nameCol = if (on) Ps2Colors.Selected else RowGrey
                     if (twoColumns) {
-                        val s = fitScale(font, item.title, 1f, 300f)
+                        val s = fitScale(font, item.title, ROWS_SCALE, 300f)
                         ps2TextRight(font, item.title, ROWS_NAME_RIGHT, y, unit, nameCol, s)
                         if (on && editing != null && editing.node === item) {
                             drawRowEditor(font, editing, y, unit)
                         } else {
                             values[b.index]?.let { v ->
-                                ps2Text(font, v, ROWS_VALUE_LEFT, y, unit, if (on) RowValue else RowGrey, fitScale(font, v, 1f, 616f - ROWS_VALUE_LEFT))
+                                ps2Text(font, v, ROWS_VALUE_LEFT, y, unit, if (on) RowValue else RowGrey, fitScale(font, v, ROWS_SCALE, 616f - ROWS_VALUE_LEFT))
                             }
                         }
                     } else {
-                        ps2TextCentred(font, item.title, ROWS_TITLE_X, y, unit, nameCol, fitScale(font, item.title, 1f, 380f))
+                        ps2TextCentred(font, item.title, ROWS_TITLE_X, y, unit, nameCol, fitScale(font, item.title, ROWS_SCALE, 380f))
                     }
                     if (item is Ps2Node.Setting && item.mark != 0) {
-                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((ROWS_VALUE_LEFT - 15f) * unit, (y + 15f) * unit))
+                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((ROWS_VALUE_LEFT - 15f) * unit, (y + 12f) * unit))
                     }
                 }
                 // More above or below: the console's up/down marks at the list's right.
@@ -235,12 +238,13 @@ private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editi
         is Ps2Editor.Toggle -> Triple(I18n.get(if (e.choice == 0) "common.on" else "common.off"), e.choice > 0, e.choice < 1)
         is Ps2Editor.Choice -> Triple(ed.labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < ed.labels.lastIndex)
         is Ps2Editor.Range -> Triple(ed.format(e.value), e.value > ed.min, e.value < ed.max)
+        is Ps2Editor.Step -> Triple(e.node.value(), true, true)
         is Ps2Editor.Text -> Triple("", false, false)
     }
     val x = ROWS_VALUE_LEFT + 14f
-    val s = fitScale(font, label, 1f, 616f - x - 18f)
+    val s = fitScale(font, label, ROWS_SCALE, 616f - x - 18f)
     ps2Text(font, label, x, y, unit, Ps2Colors.Choice, s)
-    val my = y + 15f
+    val my = y + 12f
     val w = font.width(label, s)
     val grey = Color(0xFFC8C8C8)
     if (left) drawPath(Path().apply { moveTo((x - 12f) * unit, my * unit); lineTo((x - 4f) * unit, (my - 6f) * unit); lineTo((x - 4f) * unit, (my + 6f) * unit); close() }, grey)

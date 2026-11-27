@@ -31,6 +31,9 @@ sealed class Ps2Editor {
 
     /** Typed on PS2 Mode's keyboard: [get] is what is there now, [set] takes what was typed. */
     class Text(val get: () -> String, val set: (String) -> Unit, val password: Boolean = false) : Ps2Editor()
+
+    /** Stepped in place (the quick menu's cycling rows): Left and Right step it at once, Cross closes it. */
+    class Step(val step: (Int) -> Unit) : Ps2Editor()
 }
 
 /** How a line of a page is drawn: a heading, body text, a quieter note, or a picture. */
@@ -324,6 +327,13 @@ class Ps2Controller {
                     }
                 }
                 is Ps2Editor.Text -> {}
+                is Ps2Editor.Step -> {
+                    val delta = if (dx != 0) dx else -dy
+                    if (delta != 0) {
+                        ed.step(delta)
+                        Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                    }
+                }
                 is Ps2Editor.Choice, is Ps2Editor.Toggle -> {
                     val count = if (ed is Ps2Editor.Choice) ed.labels.size else 2
                     // The console changes a value with Left and Right ("< value >"); Up and Down too.
@@ -388,7 +398,7 @@ class Ps2Controller {
                 is Ps2Editor.Toggle -> ed.set(e.choice == 0)
                 is Ps2Editor.Choice -> ed.set(e.choice)
                 is Ps2Editor.Range -> ed.set(e.value)
-                is Ps2Editor.Text -> {}
+                is Ps2Editor.Text, is Ps2Editor.Step -> {}
             }
             editing = null
             Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
@@ -435,6 +445,7 @@ class Ps2Controller {
                     is Ps2Editor.Toggle -> Editing(node, if (ed.get()) 0 else 1, 0f)
                     is Ps2Editor.Choice -> Editing(node, ed.get().coerceIn(0, (ed.labels.size - 1).coerceAtLeast(0)), 0f)
                     is Ps2Editor.Range -> Editing(node, 0, ed.get())
+                    is Ps2Editor.Step -> Editing(node, 0, 0f)
                     is Ps2Editor.Text -> return
                 }
             }

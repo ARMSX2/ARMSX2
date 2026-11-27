@@ -147,7 +147,9 @@ object WindowImpl {
             }
 
             if (overlayVisible.value) {
-                com.armsx2.ui.emulation.EmulationMenuScreen()
+                // PS2 Mode has its own in-game menu, in the console's style.
+                if (com.armsx2.ui.ps2.Ps2Mode.active.value) com.armsx2.ui.ps2.Ps2InGameMenu()
+                else com.armsx2.ui.emulation.EmulationMenuScreen()
             }
 
             // Full manager screen over the paused game; dismiss (back or the screen's

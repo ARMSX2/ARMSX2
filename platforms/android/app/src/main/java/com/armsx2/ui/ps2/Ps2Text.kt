@@ -50,6 +50,22 @@ class Ps2ComposeFont(val image: ImageBitmap, val glyphs: Ps2Glyphs) {
 /** What PS2 Mode's Compose screens need from the BIOS, read once when PS2 Mode starts. */
 object Ps2Assets {
     val font = mutableStateOf<Ps2ComposeFont?>(null)
+    /** TEXCMARU: the face buttons' marks in 32x32 quarters, Square and Triangle above Cross and Circle. */
+    val buttons = mutableStateOf<ImageBitmap?>(null)
+    /** FNTEXOSD: the OSD's symbols (the list's up/down marker among them). */
+    val symbols = mutableStateOf<ImageBitmap?>(null)
+
+    private fun image(t: Ps2Texture): ImageBitmap {
+        val px = IntArray(t.width * t.height)
+        for (i in px.indices) {
+            val r = t.rgba[i * 4].toInt() and 0xFF
+            val g = t.rgba[i * 4 + 1].toInt() and 0xFF
+            val b = t.rgba[i * 4 + 2].toInt() and 0xFF
+            val a = t.rgba[i * 4 + 3].toInt() and 0xFF
+            px[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        return Bitmap.createBitmap(px, t.width, t.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
 
     @Volatile private var loading = false
 
@@ -71,7 +87,11 @@ object Ps2Assets {
                 }
                 val bmp = Bitmap.createBitmap(px, sheet.width, sheet.height, Bitmap.Config.ARGB_8888)
                 val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet))
-                android.os.Handler(android.os.Looper.getMainLooper()).post { font.value = made }
+                val marks = bios.texture("TEXCMARU")?.let { image(it) }
+                val syms = bios.osdSymbols()?.let { image(it) }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    buttons.value = marks; symbols.value = syms; font.value = made
+                }
             }.onFailure { Log.w(Ps2View.TAG, "PS2 Mode font", it) }
             loading = false
         }, "ps2-assets").start()

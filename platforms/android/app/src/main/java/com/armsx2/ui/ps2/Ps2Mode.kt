@@ -74,7 +74,8 @@ object Ps2Input {
     /** True when the key was PS2 Mode's. */
     fun onKey(event: KeyEvent): Boolean {
         if (!Ps2Mode.active.value) return false
-        if (MainActivityRuntime.eState.value != EmuState.STOPPED) return false
+        // Out of a game, the menus; in one, only while PS2 Mode's in-game menu is up.
+        if (MainActivityRuntime.eState.value != EmuState.STOPPED && !Ps2InGame.open.value) return false
         // An app screen in a panel takes its own keys, as it does outside PS2 Mode.
         if (Ps2Ui.panelOpen()) return false
         // The app's keyboard takes the pad its own way while it is up (PS2 Mode only draws it).
@@ -108,7 +109,7 @@ object Ps2Input {
 
     /** PS2 Mode's menus take stick and HAT moves: it is up, out of a game, with no app screen over it. */
     fun takesNav(): Boolean =
-        Ps2Mode.active.value && MainActivityRuntime.eState.value == EmuState.STOPPED && !Ps2Ui.panelOpen()
+        Ps2Mode.active.value && (MainActivityRuntime.eState.value == EmuState.STOPPED || Ps2InGame.open.value) && !Ps2Ui.panelOpen()
 
     /** A stick or HAT move (held ones repeat from the caller), as the D-pad's press. */
     fun nav(dx: Int, dy: Int) {

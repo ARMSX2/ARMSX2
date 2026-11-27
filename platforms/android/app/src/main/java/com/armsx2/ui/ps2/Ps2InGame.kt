@@ -1,0 +1,427 @@
+package com.armsx2.ui.ps2
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.armsx2.i18n.I18n
+import com.armsx2.i18n.str
+import com.armsx2.remoteplay.RemotePlayHost
+import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.emulation.EmulationMenuTab
+import com.armsx2.ui.emulation.EmulationMenuViewModel
+import com.armsx2.ui.home.HomeViewModel
+import com.armsx2.ui.settingshub.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kr.co.iefriends.pcsx2.NativeApp
+import java.io.File
+
+/** PS2 Mode's in-game menu is up: it takes the pad while the game waits behind it. */
+object Ps2InGame {
+    val open = mutableStateOf(false)
+}
+
+private const val ROOT_KEY = "ingame"
+
+/**
+ * The quick menu as PS2 Mode shows it over a paused game: the game's memory card icon large at the
+ * left, as the Browser shows a game's detail, and what can be done at the right: resume, save and
+ * load states (each slot with its picture), fast forward, restart, the disc, the quick menu's own
+ * tabs (graphics, fixes, performance, controls, options, the on-screen display), achievements,
+ * friends and hosting Remote Play, the game's own settings, all of System Configuration, a GS dump,
+ * a problem report, an arcade cabinet's buttons, and closing the game. Circle backs out a list at a
+ * time; from the first it resumes the game.
+ */
+@Composable
+internal fun Ps2InGameMenu() {
+    val vm: EmulationMenuViewModel = viewModel()
+    val home: HomeViewModel = viewModel()
+    val settings: SettingsViewModel = viewModel()
+    val c = Ps2Ui.controller
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Ps2Assets.load(context) }
+    LaunchedEffect(Unit) { vm.load(null) }
+    // Back (the system's gesture or button) is the console's Circle.
+    androidx.activity.compose.BackHandler(enabled = true) { Ps2Input.dispatch(Ps2Button.CIRCLE) }
+    // The lists PS2 Mode had open before the game, kept for when it ends.
+    DisposableEffect(Unit) {
+        val kept = c.levels.toList()
+        c.levels.clear()
+        c.dialog = null
+        c.options = null
+        c.editing = null
+        Ps2InGame.open.value = true
+        onDispose {
+            Ps2InGame.open.value = false
+            c.dialog = null
+            c.options = null
+            c.editing = null
+            c.progress = null
+            c.levels.clear()
+            c.levels.addAll(kept)
+        }
+    }
+    val game = MainActivityRuntime.currentGame.value
+    val title = game?.displayTitle(com.armsx2.EnglishTitles.enabled.value) ?: str("games.info.inGameMenu.title")
+    val sysconf = ps2SysconfNode(settings, home)
+    val gameSettings = ps2GameSettingsOpener(c, settings)
+    val ra = ps2AchievementsNode(c)
+    val friends = ps2FriendsNode()
+    val hosting = ps2HostingNode(c)
+    val saveNode = ps2SaveSlotsNode(c, vm, save = true)
+    val loadNode = ps2SaveSlotsNode(c, vm, save = false)
+    val arcade = com.armsx2.ui.emulation.ps2ArcadeActions(vm)
+    val picker = rememberPs2Picker()
+    val (on, off) = ps2OnOff()
+    // The disc chooser, when the library holds the game's other discs.
+    val discs = com.armsx2.ui.emulation.DiscSwap.choices.value
+    if (discs != null) {
+        val inDrive = str("swapDisc.inDrive")
+        Ps2PickList(
+            "discs", str("action.swapDisc"),
+            discs.map { g ->
+                val n = g.fileName?.let { com.armsx2.ui.emulation.DiscSwap.number(it) }
+                (n?.let { I18n.get("swapDisc.discNumber").format(it) } ?: g.title) to com.armsx2.ui.emulation.DiscSwap.inDrive(g)
+            } + (str("swapDisc.browse") to false),
+            onPick = { i ->
+                val g = discs.getOrNull(i)
+                if (g != null) com.armsx2.ui.emulation.DiscSwap.choose(g) else {
+                    com.armsx2.ui.emulation.DiscSwap.close()
+                    picker.file(I18n.get("action.swapDisc")) { uri -> MainActivityRuntime.swapDiscTo(Ps2Picker.pathOf(context, uri) ?: uri.toString()) }
+                }
+            },
+            onDismiss = { com.armsx2.ui.emulation.DiscSwap.close() },
+        )
+        @Suppress("UNUSED_EXPRESSION") inDrive
+    }
+
+    fun tab(t: EmulationMenuTab): Ps2Node.Folder {
+        val collector = Ps2Collector(on, off)
+        return Ps2Node.Folder(
+            "ingame.tab.${t.name}", I18n.get(t.titleKey), live = true,
+            host = {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPs2Collector provides collector) {
+                    com.armsx2.ui.emulation.Ps2PauseTab(t, vm)
+                }
+            },
+        ) { collector.nodes }
+    }
+    val tabs = remember(on, off) { listOf(EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance, EmulationMenuTab.Controls, EmulationMenuTab.Options).map { tab(it) } }
+    val onScreen = remember(on, off) {
+        val collector = Ps2Collector(on, off)
+        Ps2Node.Folder(
+            "ingame.onscreen", I18n.get("tab.overlay"), live = true,
+            host = {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPs2Collector provides collector) {
+                    com.armsx2.ui.emulation.Ps2PauseTab(EmulationMenuTab.Session, vm)
+                }
+            },
+        ) { collector.nodes }
+    }
+    val resumeWord = str("action.resume")
+    val ffWord = str("action.fastForward")
+    val restartWord = str("memcard.restart")
+    val restartAsk = str("action.reset")
+    val swapWord = str("action.swapDisc")
+    val gsDumpWord = str("renderer.gsDump.label")
+    val gsDumpQueued = str("gsdump.quick.queued")
+    val reportWord = str("bugreport.menu.title")
+    val settingsWord = str("action.settings")
+    val closeWord = str("action.close")
+    val closeAsk = str("games.toolbar.exit")
+    val sysconfWord = str("ps2.sysconf")
+    val root = Ps2Node.Folder(ROOT_KEY, title, sub = game?.serial, layout = Ps2Layout.DETAIL, art = game?.let { Ps2Art.Game(it) }, live = true) {
+        buildList {
+            add(Ps2Node.Action("ingame.resume", resumeWord) { vm.resumeImmediately() })
+            add(saveNode)
+            add(loadNode)
+            add(Ps2Node.Action("ingame.ff", ffWord, sub = if (MainActivityRuntime.fastForwardToggleActive) on else off) {
+                MainActivityRuntime.instance?.toggleFastForward()
+                vm.resumeImmediately()
+            })
+            add(Ps2Node.Action("ingame.restart", restartWord) { c.ask("$restartWord?", yes = restartAsk) { MainActivityRuntime.restart() } })
+            add(Ps2Node.Action("ingame.disc", swapWord) { com.armsx2.ui.emulation.DiscSwap.open() })
+            addAll(arcade)
+            addAll(tabs)
+            add(onScreen)
+            add(ra)
+            add(friends)
+            add(hosting)
+            game?.let { g -> add(Ps2Node.Action("ingame.settings", settingsWord, sub = g.serial) { gameSettings(g) }) }
+            add(Ps2Node.Folder("ingame.sysconf", sysconfWord) { sysconf.children() })
+            add(Ps2Node.Action("ingame.gsdump", gsDumpWord) {
+                com.armsx2.ui.bugreport.askGsDumpChoice {
+                    runCatching { NativeApp.captureGsDump(1) }
+                    Ps2Notices.show(gsDumpQueued, long = true)
+                    vm.resumeImmediately()
+                }
+            })
+            add(Ps2Node.Action("ingame.report", reportWord) { com.armsx2.ui.bugreport.BugReportFlow.openInGame(context) })
+            add(Ps2Node.Action("ingame.close", closeWord, sub = title) { c.ask("$closeAsk?\n$title", yes = closeWord) { MainActivityRuntime.closeGame() } })
+        }
+    }
+    // The first list opens with the menu; closing it (Circle) resumes the game.
+    val opened = remember { booleanArrayOf(false) }
+    LaunchedEffect(Unit) {
+        c.roots = listOf(root)
+        c.open(root)
+        opened[0] = true
+    }
+    LaunchedEffect(c.levels.size) {
+        if (opened[0] && c.levels.isEmpty()) vm.resumeImmediately()
+    }
+    c.roots = listOf(root)
+    Ps2Layers(inGame = true) {
+        for (level in c.levels) (level.node as? Ps2Node.Folder)?.host?.let { host -> key(level.node.key) { Ps2HiddenHost { host() } } }
+        val font = Ps2Assets.font.value
+        val level = c.levels.lastOrNull()
+        // The game stays in sight behind the menu, darkened.
+        Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black.copy(alpha = 0.6f)) }
+        if (font != null && level != null) {
+            val folder = level.node as? Ps2Node.Folder
+            Ps2FrameBox { unit, _, _ ->
+                Box(Modifier.fillMaxSize()) {
+                    when (folder?.layout) {
+                        Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
+                        Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
+                        Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
+                        else -> Ps2RowsView(font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() })
+                    }
+                }
+            }
+        }
+    }
+    @Suppress("UNUSED_EXPRESSION") scope
+}
+
+/**
+ * The ten save state slots of the running game, each with its picture and when it was saved, as the
+ * Browser shows a game's detail. Saving asks before writing over a slot; loading resumes the game
+ * once the state is in. Load also offers the autosaves.
+ */
+@Composable
+private fun ps2SaveSlotsNode(c: Ps2Controller, vm: EmulationMenuViewModel, save: Boolean): Ps2Node.Folder {
+    val scope = rememberCoroutineScope()
+    var revision by remember { mutableIntStateOf(0) }
+    val title = str(if (save) "savestate.title.save" else "touch.stateAction.load")
+    val slotWord = str("memcard.slot1").substringBefore(' ')
+    val empty = str("savestate.slot.empty")
+    val autosave = str("savestate.autosave.title")
+    val autosaveOlder = str("savestate.autosave.older")
+    val overwrite = str("savestate.title.save")
+    val deleteWord = str("action.delete")
+    val deleteTitle = str("savestate.delete.title")
+    val deleteBody = str("savestate.delete.body")
+    val game = MainActivityRuntime.currentGame.value
+    // Which slots hold a state and when each was written, and which autosaves there are.
+    val slots by produceState(emptyMap<Int, Pair<String, Long>>(), revision) {
+        value = withContext(Dispatchers.IO) {
+            (0..9).mapNotNull { slot ->
+                val path = runCatching { NativeApp.getGamePathSlot(slot) }.getOrNull()
+                if (path.isNullOrBlank()) return@mapNotNull null
+                val f = File(path)
+                if (f.isFile) slot to (path to f.lastModified()) else null
+            }.toMap()
+        }
+    }
+    val autosaves by produceState(emptyList<Int>(), revision) {
+        value = if (save) emptyList() else withContext(Dispatchers.IO) {
+            if (!runCatching { NativeApp.hasAutosaveState() }.getOrDefault(false)) emptyList()
+            else listOf(1) + (2..MainActivityRuntime.AUTOSAVE_KEEP_MAX).filter { n -> runCatching { NativeApp.getAutosavePathAt(n) }.getOrNull() != null }
+        }
+    }
+
+    fun fail(load: Boolean) {
+        scope.launch {
+            val reason = withContext(Dispatchers.IO) {
+                val busy = !load && runCatching { NativeApp.isMemcardBusy() }.getOrDefault(false)
+                val hardcore = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false)
+                when {
+                    hardcore -> I18n.get("savestate.error.hardcore")
+                    busy -> I18n.get("savestate.error.memcardBusy")
+                    !load -> I18n.get("savestate.error.save")
+                    else -> I18n.get("savestate.error.load") + runCatching { NativeApp.getLastStateLoadError() }.getOrNull().orEmpty().trim().let { if (it.isEmpty()) "" else "\n$it" }
+                }
+            }
+            c.tell(reason)
+        }
+    }
+
+    fun run(slot: Int) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { if (save) NativeApp.saveStateToSlot(slot) else NativeApp.loadStateFromSlot(slot) }
+            revision++
+            if (ok) {
+                vm.setSaveSlot(slot)
+                vm.resumeImmediately()
+            } else fail(load = !save)
+        }
+    }
+
+    return Ps2Node.Folder(if (save) "ingame.save" else "ingame.load", title, sub = game?.serial, layout = Ps2Layout.DETAIL, art = game?.let { Ps2Art.Game(it) }, live = true) {
+        buildList {
+            autosaves.forEach { n ->
+                val path = runCatching { if (n == 1) NativeApp.getAutosavePathAt(1) else NativeApp.getAutosavePathAt(n) }.getOrNull()
+                add(
+                    Ps2Node.Action(
+                        "ingame.autosave.$n", if (n <= 1) autosave else autosaveOlder.format(n),
+                        art = path?.let { p -> Ps2Art.Image("state:$p:$revision") { statePicture(p) } },
+                    ) {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { if (n <= 1) NativeApp.loadAutosaveState() else NativeApp.loadAutosaveStateAt(n) }
+                            if (ok) vm.resumeImmediately() else fail(load = true)
+                        }
+                    },
+                )
+            }
+            for (slot in 0..9) {
+                val held = slots[slot]
+                add(
+                    Ps2Node.Action(
+                        "ingame.slot.$slot", "$slotWord ${slot + 1}",
+                        sub = held?.second?.let { com.armsx2.ui.saves.formatSlotStamp(it) } ?: empty,
+                        art = held?.first?.let { p -> Ps2Art.Image("state:$p:${held.second}") { statePicture(p) } },
+                        options = if (held != null) listOf(Ps2Option(deleteWord) {
+                            c.ask(deleteTitle + "\n" + deleteBody.format(slot + 1), yes = deleteWord) {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { runCatching { File(held.first).delete() } }
+                                    revision++
+                                }
+                            }
+                        }) else emptyList(),
+                    ) {
+                        when {
+                            save && held != null -> c.ask("$overwrite\n$slotWord ${slot + 1}", yes = overwrite) { run(slot) }
+                            save -> run(slot)
+                            held != null -> run(slot)
+                            else -> Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Hosting Remote Play over this game, as the in-game menu's Friends overlay offers it: on this
+ * Wi-Fi or by an invite online; the code to give, the friend's reply to paste, letting them in or
+ * not, and stopping.
+ */
+@Composable
+private fun ps2HostingNode(c: Ps2Controller): Ps2Node.Folder {
+    val context = LocalContext.current
+    val status by RemotePlayHost.status
+    val localNetwork = com.armsx2.remoteplay.rememberLocalNetworkAccess()
+    val title = str("remoteplay.title")
+    val explain = str("remoteplay.host.explain")
+    val wifi = str("remoteplay.host.wifi")
+    val invite = str("remoteplay.host.invite")
+    val waiting = str("remoteplay.host.waiting")
+    val address = str("remoteplay.host.address")
+    val connecting = str("remoteplay.host.connecting")
+    val playing = str("remoteplay.host.playing")
+    val stop = str("remoteplay.host.stop")
+    val lobbyCode = str("remoteplay.invite.lobbyCode")
+    val lobbyWaiting = str("remoteplay.invite.lobbyWaiting")
+    val share = str("remoteplay.code.share")
+    val copy = str("remoteplay.code.copy")
+    val paste = str("remoteplay.code.paste")
+    val preparing = str("remoteplay.invite.preparing")
+    val step1 = str("remoteplay.invite.step1")
+    val step2 = str("remoteplay.invite.step2")
+    val badReply = str("remoteplay.invite.badReply")
+    val cancel = str("remoteplay.invite.cancel")
+    val requestTitle = str("remoteplay.request.title")
+    val accept = str("remoteplay.request.accept")
+    val decline = str("remoteplay.request.decline")
+    // Someone asking to join: the console's dialog asks the host.
+    LaunchedEffect(status) {
+        val asking = status as? RemotePlayHost.Status.Asking ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        c.dialog = Ps2Controller.Dialog(
+            requestTitle.format(asking.viewer),
+            listOf(Ps2Option(accept) { RemotePlayHost.accept() }, Ps2Option(decline) { RemotePlayHost.decline() }),
+            focus = 1,
+            onDismiss = { RemotePlayHost.decline() },
+        )
+    }
+    val hostWifi = { localNetwork { allowed -> if (allowed) RemotePlayHost.startWifi(context) else RemotePlayHost.refuseLocalNetwork() } }
+    val hostInvite = { localNetwork { RemotePlayHost.createInvite(context) } }
+    return Ps2Node.Folder("ingame.hosting", title, layout = Ps2Layout.ROWS, live = true) {
+        buildList {
+            when (val s = RemotePlayHost.status.value) {
+                RemotePlayHost.Status.Off -> {
+                    add(Ps2Node.Line("rp.host.explain", explain, Ps2LineStyle.DIM))
+                    add(Ps2Node.Action("rp.host.wifi", wifi) { hostWifi() })
+                    add(Ps2Node.Action("rp.host.invite", invite) { hostInvite() })
+                }
+                is RemotePlayHost.Status.Waiting -> {
+                    add(Ps2Node.Line("rp.host.waiting", waiting, Ps2LineStyle.BODY))
+                    s.address?.let { add(Ps2Node.Line("rp.host.address", address.format(it), Ps2LineStyle.DIM)) }
+                    add(Ps2Node.Action("rp.host.invite", invite) { hostInvite() })
+                    add(Ps2Node.Action("rp.host.stop", stop) { RemotePlayHost.stop() })
+                }
+                is RemotePlayHost.Status.Inviting -> {
+                    val lobby = s.lobbyCode
+                    when {
+                        lobby != null -> {
+                            val shown = com.armsx2.remoteplay.RemotePlayLobby.display(lobby)
+                            add(Ps2Node.Action("rp.host.code", lobbyCode, sub = shown) {})
+                            add(Ps2Node.Action("rp.host.share", share) { com.armsx2.remoteplay.shareText(context, I18n.get("remoteplay.invite.lobbyShare").format(shown)) })
+                            add(Ps2Node.Action("rp.host.copy", copy) { com.armsx2.remoteplay.copyText(context, shown) })
+                            add(Ps2Node.Line("rp.host.lobbyWaiting", lobbyWaiting, Ps2LineStyle.DIM))
+                        }
+                        s.code == null -> add(Ps2Node.Line("rp.host.preparing", preparing, Ps2LineStyle.BODY))
+                        else -> {
+                            val code = s.code
+                            add(Ps2Node.Line("rp.host.step1", step1, Ps2LineStyle.DIM))
+                            add(Ps2Node.Action("rp.host.share", share) { com.armsx2.remoteplay.shareText(context, I18n.get("remoteplay.invite.share").format(code)) })
+                            add(Ps2Node.Action("rp.host.copy", copy) { com.armsx2.remoteplay.copyText(context, code) })
+                            add(Ps2Node.Line("rp.host.step2", step2, Ps2LineStyle.DIM))
+                            add(Ps2Node.Action("rp.host.paste", paste) {
+                                val reply = com.armsx2.remoteplay.clipboardText(context).orEmpty()
+                                if (!RemotePlayHost.acceptReply(reply)) c.tell(badReply)
+                            })
+                        }
+                    }
+                    add(Ps2Node.Action("rp.host.cancel", cancel) { RemotePlayHost.stop() })
+                }
+                is RemotePlayHost.Status.Connecting -> {
+                    add(Ps2Node.Line("rp.host.connecting", connecting.format(s.viewer), Ps2LineStyle.BODY))
+                    add(Ps2Node.Action("rp.host.stop", stop) { RemotePlayHost.stop() })
+                }
+                is RemotePlayHost.Status.Asking -> {
+                    add(Ps2Node.Action("rp.host.accept", accept, sub = s.viewer) { RemotePlayHost.accept() })
+                    add(Ps2Node.Action("rp.host.decline", decline) { RemotePlayHost.decline() })
+                }
+                is RemotePlayHost.Status.Playing -> {
+                    add(Ps2Node.Line("rp.host.playing", playing.format(s.viewer), Ps2LineStyle.BODY))
+                    add(Ps2Node.Action("rp.host.stop", stop) { RemotePlayHost.stop() })
+                }
+                is RemotePlayHost.Status.Failed -> {
+                    add(Ps2Node.Line("rp.host.failed", s.message, Ps2LineStyle.BODY))
+                    add(Ps2Node.Action("rp.host.wifi", wifi) { hostWifi() })
+                    add(Ps2Node.Action("rp.host.invite", invite) { hostInvite() })
+                }
+            }
+        }
+    }.also { @Suppress("UNUSED_EXPRESSION") status }
+}

@@ -70,9 +70,14 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
      * edge (1..3), so it comes out as the console draws it: white on a black outline, the fill
      * tinted by the vertex colour.
      */
-    fun asciiFont(): Ps2Texture? {
-        val d = resource("FNTIMAGE", "FNTASCII") ?: return null
-        val w = 256; val h = d.size * 2 / w
+    fun asciiFont(): Ps2Texture? = font4("FNTASCII", 256)
+
+    /** The OSD's symbol sheet (FNTEXOSD): 4-bit, 512 wide, the same 32x40 cells and shading, sixteen a row. */
+    fun osdSymbols(): Ps2Texture? = font4("FNTEXOSD", 512)
+
+    private fun font4(name: String, w: Int): Ps2Texture? {
+        val d = resource("FNTIMAGE", name) ?: return null
+        val h = d.size * 2 / w
         return Ps2Texture(w, h, ByteArray(w * h * 4).also { out ->
             for (i in 0 until w * h) {
                 val b = d[i shr 1].toInt() and 0xFF

@@ -124,8 +124,12 @@ internal class Ps2Gl {
         count = 0
     }
 
-    /** An offscreen 640x448 (or smaller) colour target, sampled linearly. */
-    class Target(val width: Int, val height: Int) {
+    /**
+     * An offscreen 640x448 (or smaller) colour target, sampled linearly. [depth], a depth
+     * renderbuffer of the same size, is shared by every target given it, as the GS has one Z buffer
+     * whichever frame buffer it draws into.
+     */
+    class Target(val width: Int, val height: Int, depth: Int = 0) {
         val tex: Int
         val fbo: Int
         init {
@@ -140,6 +144,7 @@ internal class Ps2Gl {
             GLES30.glGenFramebuffers(1, ids, 0); fbo = ids[0]
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex, 0)
+            if (depth != 0) GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, depth)
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -148,6 +153,126 @@ internal class Ps2Gl {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
             GLES30.glViewport(0, 0, width, height)
         }
+    }
+
+    // ---- The GS path: what the console's draws need that the simple batch above does not. ----
+
+    /**
+     * The GS blend equations the menu uses, Cv = (A - B) * C + D on 0..255 colours with 128 = 1.0:
+     * OFF writes the source; BLEND is (Cs - Cd) As + Cd; ADD is Cs As + Cd; SUB is Cd - Cs As; ADD_FIX is
+     * Cs FIX + Cd. The destination alpha always becomes the source alpha, as the GS writes it.
+     */
+    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX }
+
+    /** The GS depth test: none, ALWAYS (draws and writes Z), or GREATER (draws where Z is above the buffer's). */
+    enum class Zt { NONE, ALWAYS, GREATER }
+
+    private var gsProg = 0
+    private val gsFloats = FloatArray(10 * 3 * 8192)
+    private var gsCount = 0
+    private var gsVao = 0
+    private var gsVbo = 0
+    private val gsBuf: FloatBuffer = ByteBuffer.allocateDirect(gsFloats.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    /** A depth renderbuffer for [Target]s that share one Z buffer. */
+    fun depthBuffer(width: Int, height: Int): Int {
+        val ids = IntArray(1)
+        GLES30.glGenRenderbuffers(1, ids, 0)
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, ids[0])
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, width, height)
+        return ids[0]
+    }
+
+    /**
+     * One GS vertex: frame position, [z] the depth (0..1, larger nearer the GS's far end of its Z
+     * range as the console counts it), [w] the eye depth for perspective-correct texturing (1 for
+     * flat sprites), uv normalised, colour on the GS scale (128 = full for textures).
+     */
+    fun g(x: Float, y: Float, z: Float, w: Float, u: Float, v: Float, r: Float, gg: Float, b: Float, a: Float) {
+        if (gsCount + 10 > gsFloats.size) return
+        val f = gsFloats
+        f[gsCount++] = x * w; f[gsCount++] = y * w; f[gsCount++] = z; f[gsCount++] = w
+        f[gsCount++] = u; f[gsCount++] = v
+        f[gsCount++] = r / 128f; f[gsCount++] = gg / 128f; f[gsCount++] = b / 128f; f[gsCount++] = a / 128f
+    }
+
+    /**
+     * Draws the GS batch with [tex] (0 = untextured), [mode], [fix] for ADD_FIX; [ct24] samples [tex]
+     * as the GS reads a 24-bit frame (alpha 127 where the colour is not black, else 0, by TEXA);
+     * [zt] the depth test.
+     */
+    fun gflush(tex: Int, mode: Gs, fix: Int = 128, ct24: Boolean = false, zt: Zt = Zt.NONE) {
+        if (gsCount == 0) return
+        if (gsProg == 0) {
+            gsProg = program(GS_VS, GS_FS)
+            val ids = IntArray(1)
+            GLES30.glGenVertexArrays(1, ids, 0); gsVao = ids[0]
+            GLES30.glGenBuffers(1, ids, 0); gsVbo = ids[0]
+            GLES30.glBindVertexArray(gsVao)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gsVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, gsFloats.size * 4, null, GLES30.GL_STREAM_DRAW)
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 4, GLES30.GL_FLOAT, false, 40, 0)
+            GLES30.glEnableVertexAttribArray(1)
+            GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 40, 16)
+            GLES30.glEnableVertexAttribArray(2)
+            GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 40, 24)
+            GLES30.glBindVertexArray(0)
+        }
+        var premul = 0
+        GLES30.glBlendEquationSeparate(GLES30.GL_FUNC_ADD, GLES30.GL_FUNC_ADD)
+        when (mode) {
+            Gs.OFF -> GLES30.glDisable(GLES30.GL_BLEND)
+            Gs.BLEND -> {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
+            Gs.ADD -> {
+                premul = 1
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
+            Gs.SUB -> {
+                premul = 1
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendEquationSeparate(GLES30.GL_FUNC_REVERSE_SUBTRACT, GLES30.GL_FUNC_ADD)
+                GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
+            Gs.ADD_FIX -> {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
+                GLES30.glBlendFuncSeparate(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
+        }
+        when (zt) {
+            Zt.NONE -> GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            Zt.ALWAYS -> { GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDepthFunc(GLES30.GL_ALWAYS); GLES30.glDepthMask(true) }
+            Zt.GREATER -> { GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDepthFunc(GLES30.GL_GREATER); GLES30.glDepthMask(true) }
+        }
+        GLES30.glUseProgram(gsProg)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uMode"), if (tex == 0) 0 else if (ct24) 2 else 1)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uPremul"), premul)
+        if (tex != 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uTex"), 0)
+        }
+        gsBuf.clear(); gsBuf.put(gsFloats, 0, gsCount); gsBuf.position(0)
+        GLES30.glBindVertexArray(gsVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gsVbo)
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, gsCount * 4, gsBuf)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, gsCount / 10)
+        GLES30.glBindVertexArray(0)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendEquationSeparate(GLES30.GL_FUNC_ADD, GLES30.GL_FUNC_ADD)
+        gsCount = 0
+    }
+
+    /** A GS sprite in frame pixels, uv normalised, flat (w = 1). */
+    fun gsprite(x0: Float, y0: Float, x1: Float, y1: Float, u0: Float, v0: Float, u1: Float, v1: Float,
+                r: Float, gg: Float, b: Float, a: Float, z: Float = 0f) {
+        g(x0, y0, z, 1f, u0, v0, r, gg, b, a); g(x1, y0, z, 1f, u1, v0, r, gg, b, a); g(x0, y1, z, 1f, u0, v1, r, gg, b, a)
+        g(x1, y0, z, 1f, u1, v0, r, gg, b, a); g(x0, y1, z, 1f, u0, v1, r, gg, b, a); g(x1, y1, z, 1f, u1, v1, r, gg, b, a)
     }
 
     /** Draws [src] over the whole current target. Render-target textures are bottom-up in GL. */
@@ -209,6 +334,44 @@ internal class Ps2Gl {
             in vec4 vCol;
             out vec4 o;
             void main() { o = vec4(clamp(vCol.rgb * 0.5, 0.0, 1.0), clamp(vCol.a, 0.0, 1.0)); }"""
+        // Positions arrive multiplied by w, so uv interpolates perspective-correct as the GS's STQ does.
+        const val GS_VS = """#version 300 es
+            layout(location = 0) in vec4 aPos;
+            layout(location = 1) in vec2 aUv;
+            layout(location = 2) in vec4 aCol;
+            out vec2 vUv;
+            out vec4 vCol;
+            void main() {
+                float w = aPos.w;
+                gl_Position = vec4(aPos.x / 320.0 - w, w - aPos.y / 224.0, (aPos.z * 2.0 - 1.0) * w, w);
+                vUv = aUv;
+                vCol = aCol;
+            }"""
+        // uMode 0: the vertex colour as the GS writes it untextured (255 full); 1: MODULATE with the
+        // texture's own alpha; 2: MODULATE reading a 24-bit frame, alpha 127 unless the texel is black.
+        // uPremul folds the source alpha into the colour for the GS's additive and subtractive blends,
+        // whose alpha can exceed 1.
+        const val GS_FS = """#version 300 es
+            precision highp float;
+            uniform sampler2D uTex;
+            uniform int uMode;
+            uniform int uPremul;
+            in vec2 vUv;
+            in vec4 vCol;
+            out vec4 o;
+            void main() {
+                vec4 c;
+                if (uMode == 0) {
+                    c = vec4(vCol.rgb * 0.5, vCol.a);
+                } else {
+                    vec4 t = texture(uTex, vUv);
+                    if (uMode == 2) t.a = (t.r + t.g + t.b > 0.0) ? 127.0 / 128.0 : 0.0;
+                    c = t * vCol;
+                }
+                c.rgb = clamp(c.rgb, 0.0, 1.0);
+                if (uPremul == 1) c.rgb *= c.a;
+                o = vec4(clamp(c.rgb, 0.0, 1.0), clamp(c.a, 0.0, 1.0));
+            }"""
     }
 }
 
