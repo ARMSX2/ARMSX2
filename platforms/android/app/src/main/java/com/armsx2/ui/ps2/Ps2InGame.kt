@@ -51,9 +51,23 @@ object Ps2InGame {
      */
     internal var lastPath: List<Pair<String, Int>> = emptyList()
     internal var lastGame: String? = null
+
+    /**
+     * Back (the system's button or gesture) while the menu is up: a question, the options or a value
+     * being changed close as Circle closes them; otherwise the whole menu closes where it is, as
+     * Start closes it, and opens there again. Circle (B) still steps out a list at a time.
+     */
+    fun backKey() {
+        val c = Ps2Ui.controller
+        if (c.dialog != null || c.options != null || c.editing != null || c.progress != null) Ps2Input.dispatch(Ps2Button.CIRCLE)
+        else com.armsx2.ui.InGameOverlay.toggle()
+    }
 }
 
 private const val ROOT_KEY = "ingame"
+
+/** Where the game's icon ends on the in-game menu's lists (frame x). */
+private const val IN_GAME_ICON_RIGHT = 134f
 
 /**
  * The quick menu as PS2 Mode shows it over a paused game: the game's memory card icon large at the
@@ -74,8 +88,8 @@ internal fun Ps2InGameMenu() {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { Ps2Assets.load(context) }
     LaunchedEffect(Unit) { vm.load(null) }
-    // Back (the system's gesture or button) is the console's Circle.
-    androidx.activity.compose.BackHandler(enabled = true) { Ps2Input.dispatch(Ps2Button.CIRCLE) }
+    // Back (the system's gesture or button) closes the menu where it is ([Ps2InGame.backKey]).
+    androidx.activity.compose.BackHandler(enabled = true) { Ps2InGame.backKey() }
     // The lists PS2 Mode had open before the game, kept for when it ends.
     DisposableEffect(Unit) {
         val kept = c.levels.toList()
@@ -288,13 +302,16 @@ internal fun Ps2InGameMenu() {
                         Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
                         Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
                         else -> {
-                            Ps2RowsView(font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() })
-                            // The game's icon stays where the menu's first page shows it, on every
-                            // list opened from it, the rows beside it as they are beside the ring.
+                            // The game's icon stays on every list opened from the first page, smaller
+                            // at the left edge, and the rows' names keep to the right of it.
+                            Ps2RowsView(
+                                font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() },
+                                nameLeft = if (game != null) IN_GAME_ICON_RIGHT + 8f else 0f,
+                            )
                             if (game != null) Ps2GameArt(
                                 game, game.serial, title, true,
-                                Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit)),
-                                maxWidth = 400, key = "detail:${game.serial}",
+                                Modifier.offset(16f.framePx(unit), 150f.framePx(unit)).size((IN_GAME_ICON_RIGHT - 16f).framePx(unit), 164f.framePx(unit)),
+                                maxWidth = 300, key = "detail:${game.serial}",
                             )
                         }
                     }

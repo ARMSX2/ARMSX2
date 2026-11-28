@@ -731,7 +731,7 @@ internal object Ps2CardFlight {
 @Composable
 internal fun Ps2RoomBackdrop(art: Ps2Art?, unit: Float) {
     val margin = LocalPs2Margin.current
-    val backdrop = rememberPs2Backdrop(art)
+    val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(art) else null
     val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "roomBackdrop")
     val colour = rememberPs2RoomColor(art)
     Canvas(Modifier.fillMaxSize()) {
@@ -739,6 +739,13 @@ internal fun Ps2RoomBackdrop(art: Ps2Art?, unit: Float) {
         if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
     }
 }
+
+/**
+ * Whether a detail stands on its icon's own colours: with the Browser's default colour, as the
+ * console shows a save; with a colour of the player's (Dynamic, Color Cycle, their own), on the room
+ * in that colour, as the Browser's other pages are.
+ */
+internal fun ps2IconBackdrops(): Boolean = Ps2BrowserColor.mode.intValue == Ps2BrowserColor.DEFAULT
 
 /**
  * How a room is dimmed behind a detail: the console's deep blue over its grey room, or plain dark
@@ -1120,7 +1127,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         val margin = LocalPs2Margin.current
         // What is shown stands on its own icon's colours, as the console shows a save (and the Icon
         // Museum its icons), easing over as it changes; without an icon, the Browser's dimmed room.
-        val backdrop = rememberPs2Backdrop(folder.art)
+        val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(folder.art) else null
         val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "backdrop")
         val colour = rememberPs2RoomColor(folder.art)
         Canvas(Modifier.fillMaxSize()) {

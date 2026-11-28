@@ -83,6 +83,8 @@ private const val NOTE_WIDTH = 340f
 private val BESIDE_RING = RowsFrame(ROWS_TITLE_X, ROWS_NAME_RIGHT, ROWS_VALUE_LEFT, ROWS_TOP, ROWS_BOTTOM, RowGrey, RowValue)
 private val IN_BROWSER = RowsFrame(320f, 306f, 336f, 100f, ROWS_BOTTOM, Ps2Colors.Unselected, Ps2Colors.Text)
 private const val NOTE_TOP = 10f
+/** How far below a row's pitch top a tap is measured from (see Ps2RowsView's itemAt). */
+private const val TAP_DROP = 5f
 
 /** What one item takes in a list of rows: a row, or a note's wrapped lines. */
 private class RowBlock(val index: Int, val lines: List<String>?, val height: Float)
@@ -101,6 +103,8 @@ internal fun Ps2RowsView(
     inBrowser: Boolean = false,
     /** A list opened from the Browser: its room, the top bar and the list's name drawn here too. */
     ownRoom: Boolean = false,
+    /** How far left a row's name may reach (frame x): something stands left of the rows. */
+    nameLeft: Float = 0f,
     /** A tap above the rows (the Browser's page names), at frame x. */
     onTopTap: ((Float) -> Unit)? = null,
 ) {
@@ -158,9 +162,11 @@ internal fun Ps2RowsView(
         if (editing == null && ps2HasOptions(node)) add(Ps2Hint(Ps2Button.TRIANGLE, I18n.get("ps2.options")))
     }
     var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    // A row's letters sit below the top of its pitch, and a finger lands a little lower than the eye
+    // aims: the row under a tap is judged from a few pixels down, not from the pitch's top edge.
     fun itemAt(fy: Float): Int? {
-        val y = fy - g.top + scroll[0]
-        if (fy < g.top || fy > g.bottom) return null
+        val y = fy - g.top + scroll[0] - TAP_DROP
+        if (fy < g.top || fy > g.bottom + TAP_DROP) return null
         for ((k, b) in blocks.withIndex()) if (y >= tops[k] && y < tops[k] + b.height) return b.index
         return null
     }
@@ -246,7 +252,7 @@ internal fun Ps2RowsView(
                     val on = b.index == focus
                     val nameCol = if (on) Ps2Colors.Selected else g.name
                     if (twoColumns) {
-                        val s = fitScale(font, item.title, ROWS_SCALE, 300f)
+                        val s = fitScale(font, item.title, ROWS_SCALE, if (nameLeft > 0f) min(300f, g.nameRight - nameLeft) else 300f)
                         ps2TextRight(font, item.title, g.nameRight, y, unit, nameCol, s)
                         // By key: a live list builds its rows anew on every read, so the row being
                         // changed is never the same object as the one Cross opened.

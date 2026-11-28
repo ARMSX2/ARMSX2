@@ -105,6 +105,11 @@ object Ps2Input {
         // stick direction or macro trigger being bound goes to the Controls tab that asked for it.
         if (com.armsx2.input.ControllerMappings.captureHotkey.value != null) return false
         if (com.armsx2.input.ControllerMappings.padCapturing.value) return false
+        // The system's Back closes the in-game menu where it is; the pad's B stays Circle.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && Ps2InGame.open.value) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) Ps2InGame.backKey()
+            return true
+        }
         val b = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> Ps2Button.UP
             KeyEvent.KEYCODE_DPAD_DOWN -> Ps2Button.DOWN
