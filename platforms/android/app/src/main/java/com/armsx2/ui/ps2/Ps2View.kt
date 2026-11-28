@@ -26,6 +26,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -51,21 +52,17 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
      */
     private object Kept {
         private var session = -1
-        var seed = 0L
-            private set
         @Volatile var clock = 0.0
         @Volatile var selection = 0
 
         fun begin(session: Int) {
             if (this.session == session) return
             this.session = session
-            seed = System.nanoTime()
             clock = 0.0
             selection = 0
         }
     }
 
-    private val seed: Long
     private var keptClock: Double
         get() = Kept.clock
         set(v) { Kept.clock = v }
@@ -75,7 +72,6 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
 
     init {
         Kept.begin(Ps2Mode.bootCount.intValue)
-        seed = Kept.seed
         surfaceTextureListener = this
         isOpaque = true
     }
@@ -236,7 +232,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 gl.init()
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
-                scene = Ps2Scene(gl, bios, seed, keptSelection, keptClock, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
+                scene = Ps2Scene(gl, bios, keptSelection, keptClock, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
             }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
             var last = System.nanoTime()
             var clock = keptClock
@@ -415,12 +411,11 @@ private operator fun IntArray.component4() = this[3]
  * The boot is a camera flying forward and rolling through six fog planes, past five glass cubes and
  * a few drifting lights. It pops in at 0.9 s, shows ARMSX2 where the BIOS shows its maker, rushes
  * ahead from 5 s and fades to black over 6.45-7.0 s. Seven orbs then gather from 7.35 s and ride a
- * ring that flips about the horizontal axis; the menu itself appears at 9.25 s.
+ * ring the clock turns, as the BIOS's do; the menu itself appears at 9.25 s.
  */
 internal class Ps2Scene(
     private val gl: Ps2Gl,
     bios: Ps2Bios?,
-    seed: Long,
     keptSelection: Int,
     /** The session's clock when this scene starts: past the boot, the scene goes on rather than boots. */
     resumedAt: Double,
@@ -687,6 +682,7 @@ internal class Ps2Scene(
         prepare(w, h, scale)
         val f = t * FIELDS
         lastF = f
+        syncClock(f)
         if (arriveNext) { arriveNext = false; startArrive(f) }
         if (!musicStarted && t >= FOG_IN) {
             music?.let { musicTrack = Ps2Sound.play(it); musicStarted = true }
@@ -767,6 +763,7 @@ internal class Ps2Scene(
         prepare(w, h, scale)
         val f = max(t * FIELDS, MENU_F)
         lastF = f
+        syncClock(f)
         leaveAt = -1f
         arriveAt = -1f
         if (ok) Ps2Music.play(Ps2Music.Theme.MENU)
@@ -898,13 +895,20 @@ internal class Ps2Scene(
     }
 
     /**
-     * A light's place at frame [f] into [out] (x, y and glow size in frame pixels); false once it
-     * has left. Before the first measured frame the path runs on in a straight line.
+     * A light's place at frame [f] into [out] (x, y and glow size in frame pixels). Before the first
+     * measured frame and after the last the path runs on in a straight line.
      */
     private fun lightAt(path: FloatArray, f: Float, out: FloatArray): Boolean {
         val n = path.size / 3
         val s = (f - LIGHT_FROM) / LIGHT_STEP
-        if (s > n - 1) return false
+        if (s > n - 1) {
+            // Past its last measured place (it was coming past the camera at the screen's edge) the
+            // light runs on as it was going, off the screen as the BIOS's do into the fade; dropped
+            // there, two of them went out on screen just before it.
+            val e = s - (n - 1)
+            for (c in 0..2) out[c] = path[(n - 1) * 3 + c] + (path[(n - 1) * 3 + c] - path[(n - 2) * 3 + c]) * e
+            return true
+        }
         if (s < 0f) {
             for (c in 0..2) out[c] = path[c] + (path[3 + c] - path[c]) * s
             return true
@@ -1061,31 +1065,27 @@ internal class Ps2Scene(
 
     // ---- the orbs ----
 
-    private val rnd = java.util.Random(seed)
-
     /**
-     * The orbs ride one ring as the BIOS turns it: orb k at Theta + k psi round it, Theta the common
-     * spin and psi the spacing, which turns about 6 degrees a second, so the seven fall into three,
-     * four or five groups or spread evenly as psi passes 120, 90, 72 or 360 m / 7. Where psi starts
-     * is the look of this boot.
+     * The BIOS sets its orbs by the clock, so the ring's look is the time of day: here the device's,
+     * as the console's is the one its System Configuration keeps. [wallNow] is the time of day
+     * (seconds since local midnight) read at frame [wallF]; any other frame's is a 1 / [FIELDS]
+     * second step a frame from it, so a trail's older points are the orbs' places at their own times.
      */
-    private val psi0 = rnd.nextFloat() * 360f
-    private val theta0 = rnd.nextFloat() * 360f
-    private val flipPhase = rnd.nextFloat() * TAU
+    private var wallF = 0f
+    private var wallNow = 0.0
+
+    private fun syncClock(f: Float) {
+        wallF = f
+        wallNow = java.time.LocalTime.now().toNanoOfDay() / 1e9
+    }
 
     /**
-     * The size the ring settles to, which differs from boot to boot on the console as its pattern
-     * does: measured from 10.2 to 16.85 camera units across the real BIOS's runs.
-     */
-    private val ringSize = 10.2f + rnd.nextFloat() * 6.65f
-
-    /**
-     * Their colours as they come in (green, pale blue, magenta, red, cyan, blue, orange, as the BIOS
-     * draws them), each turning the menu's blue over frames 456-554.
+     * Their colours as they come in (orb k the BIOS's colour k: blue, green, cyan, red, magenta,
+     * orange and white), each turning the menu's blue over frames 456-554.
      */
     private val gatherColour = arrayOf(
-        floatArrayOf(11f, 120f, 30f), floatArrayOf(109f, 120f, 128f), floatArrayOf(109f, 22f, 82f), floatArrayOf(109f, 22f, 30f),
-        floatArrayOf(11f, 120f, 128f), floatArrayOf(11f, 22f, 128f), floatArrayOf(109f, 75f, 30f),
+        floatArrayOf(11f, 22f, 128f), floatArrayOf(11f, 120f, 30f), floatArrayOf(11f, 120f, 128f), floatArrayOf(109f, 22f, 30f),
+        floatArrayOf(109f, 22f, 82f), floatArrayOf(109f, 75f, 30f), floatArrayOf(109f, 120f, 128f),
     )
 
     /**
@@ -1094,35 +1094,63 @@ internal class Ps2Scene(
      * Browser; the boot's gather starts them a quarter of the way there ([gatherColour]).
      */
     private val pureColour = arrayOf(
-        floatArrayOf(0f, 127f, 1f), floatArrayOf(127f, 127f, 128f), floatArrayOf(127f, 0f, 68f), floatArrayOf(127f, 0f, 1f),
-        floatArrayOf(0f, 127f, 128f), floatArrayOf(0f, 0f, 128f), floatArrayOf(127f, 68f, 1f),
+        floatArrayOf(0f, 0f, 128f), floatArrayOf(0f, 127f, 1f), floatArrayOf(0f, 127f, 128f), floatArrayOf(127f, 0f, 1f),
+        floatArrayOf(127f, 0f, 68f), floatArrayOf(127f, 68f, 1f), floatArrayOf(127f, 127f, 128f),
     )
 
     private val orb = FloatArray(3)
 
     /**
-     * Orb [k] at BIOS frame [f] in the console's camera space ([orb] = x, y, z): on a ring through
-     * the hub whose normal turns about the scene's right-hand axis. The orbs come in on that same
-     * ring from far out, its radius falling from about 63 at frame 456 to the menu's by frame 540
-     * (as the BIOS's gather measures, 22 frames a step of e), then easing on to this boot's own size.
+     * Orb [k] at BIOS frame [f] in the console's camera space ([orb] = x, y, z), placed as the BIOS
+     * places it, from the clock: on a ring about the hub at (k + 21) times the seconds hand's angle
+     * round it, so the spacing between neighbours is the seconds hand itself (the seven bunch as a
+     * minute turns and fan out as it goes on); the ring flipped about its axis by the seconds hand
+     * (eased, a degree behind) less 1100 times the minute hand; that axis turned in the clock's face
+     * by the hour hand; the face square to the camera, which the BIOS tilts 0.031 about x and 0.145
+     * about y. The radius is 10 + 7.25 f3, f3 easing a 200th of the way a frame from 0 at frame 420
+     * toward the minute hand's turn (minutes / 60), so the ring grows through each hour and shrinks
+     * back as the next begins. The orbs come in on that same ring from far out, its radius falling
+     * from about 63 at frame 456 by frame 540 (as the BIOS's gather measures, 22 frames a step of e).
      * Back from the Browser the ring comes in from twice as deep, a step of e every 30 frames.
      */
     private fun orbAt(k: Int, f: Float) {
-        val start = min(13.3f, ringSize * 0.95f)
-        var r = ringSize - (ringSize - start) * exp(-(f - 552f) / 215f)
-        r += 50.4f * (start / 13.3f) * exp(-(f - 456f) / 22f)
-        val flip = flipPhase + FLIP_RATE * f
-        val nx = cos(flip) * OE1[0] + sin(flip) * OE2[0]
-        val ny = cos(flip) * OE1[1] + sin(flip) * OE2[1]
-        val nz = cos(flip) * OE1[2] + sin(flip) * OE2[2]
-        // In the ring: u along the flip axis, w = n x u.
-        val wx = ny * OA[2] - nz * OA[1]; val wy = nz * OA[0] - nx * OA[2]; val wz = nx * OA[1] - ny * OA[0]
-        val th = (theta0 + THETA_RATE * f + k * (psi0 + PSI_RATE * f)) * DEG
-        val c = cos(th); val s = sin(th)
+        val day = wallNow + (f - wallF) / FIELDS
+        val sec = ((day % 60.0) + 60.0) % 60.0
+        val minutes = (((day / 60.0) % 60.0) + 60.0) % 60.0
+        val hours = (((day / 3600.0) % 24.0) + 24.0) % 24.0
+        val secAngle = sec * (PI / 30.0)
+        val phi = (k + 21) * secAngle
+        val flip = secAngle - SECONDS_LAG - minutes * (PI / 30.0) * MINUTE_FLIP
+        val hour = hours * (PI / 6.0)
+        val r = ringRadius(f, minutes) + 50.4 * exp((456.0 - f) / 22.0)
+        // In the clock: (r sin phi sin flip, -r cos phi, r sin phi cos flip), the hour hand turning it.
+        val sp = kotlin.math.sin(phi); val cp = kotlin.math.cos(phi)
+        val qx = r * sp * kotlin.math.sin(flip); val qy = -r * cp; val qz = r * sp * kotlin.math.cos(flip)
+        val ch = kotlin.math.cos(hour); val sh = kotlin.math.sin(hour)
+        val wx = ch * qx - sh * qy; val wy = sh * qx + ch * qy
         val depth = if (arriveAt >= 0f && f >= arriveAt) 1f + BACK_DEPTH * exp(-(f - arriveAt) / BACK_DEPTH_TAU) else 1f
-        orb[0] = ORB_CX + r * (c * OA[0] + s * wx)
-        orb[1] = ORB_CY + r * (c * OA[1] + s * wy)
-        orb[2] = ORB_CZ * depth + r * (c * OA[2] + s * wz)
+        orb[0] = ORB_CX + (CAM[0] * wx + CAM[1] * wy + CAM[2] * qz).toFloat()
+        orb[1] = ORB_CY + (CAM[3] * wx + CAM[4] * wy + CAM[5] * qz).toFloat()
+        orb[2] = ORB_CZ * depth + (CAM[6] * wx + CAM[7] * wy + CAM[8] * qz).toFloat()
+    }
+
+    /**
+     * The ring's radius at frame [f], [minutes] the minute hand's (with its seconds): 10 + 7.25 f3,
+     * f3 easing from 0 at frame 420 toward minutes / 60; when the hour turned since, from where it
+     * had got to (the minutes all but 60) down toward the new hour's.
+     */
+    private fun ringRadius(f: Float, minutes: Double): Double {
+        val n = (f - RING_EASE_F).toDouble()
+        if (n <= 0.0) return 10.0
+        val target = minutes / 60.0
+        val sinceHour = minutes * 60.0 * FIELDS
+        val f3 = if (sinceHour < n) {
+            val atTurn = 1.0 - RING_EASE.pow(n - sinceHour)
+            atTurn * RING_EASE.pow(sinceHour) + target * (1.0 - RING_EASE.pow(sinceHour))
+        } else {
+            target * (1.0 - RING_EASE.pow(n))
+        }
+        return 10.0 + 7.25 * f3
     }
 
     /** Orb [k]'s place on its ring at frame [f] on screen: frame x, y and its size (1 at the hub's depth); false when behind the eye. */
@@ -1283,6 +1311,7 @@ internal class Ps2Scene(
         prepare(w, h, scale)
         val f = t * FIELDS
         lastF = f
+        syncClock(f)
         leaveAt = -1f
         arriveAt = -1f
         val room = sysRoom
@@ -1438,7 +1467,7 @@ internal class Ps2Scene(
         const val LEAVE_TAU = 16f
         const val LEAVE_ORBS = 132f
         const val LEAVE_OPEN = 134f
-        const val LEAVER = 5
+        const val LEAVER = 0
 
         /**
          * Back from the Browser, in frames: the orbs come in from 1.95 times as deep (closing a step
@@ -1514,19 +1543,24 @@ internal class Ps2Scene(
         const val FIELDS = 59.94f
 
         /**
-         * The orbs' ring in the console's camera space: its centre (the clock's hub), the axis its normal
-         * turns about (the scene's right) with two axes square to it, and its rates a frame: the flip
-         * (radians), the common spin and the spacing (degrees).
+         * The orbs' ring in the console's camera space: its centre (the clock's hub), and the camera's
+         * turn of the clock's face (the BIOS's camera, libvu0's: x by 0.031 then y by 0.145; this is
+         * that turn's inverse, row by row). The ring flips by 1100 minute hands; the seconds hand it
+         * flips by is eased (a tenth of the way a frame) and read a frame late, 1.015 degrees behind.
+         * The radius eases a 200th of the way a frame from frame 420.
          */
         const val ORB_CX = -10.4411f
         const val ORB_CY = -0.2276f
         const val ORB_CZ = 102.9865f
-        val OA = floatArrayOf(0.98912f, -0.02416f, 0.14513f)
-        val OE1 = floatArrayOf(0.0239f, 0.99971f, 0.00351f)
-        val OE2 = floatArrayOf(-0.14517f, 0f, 0.98941f)
-        const val FLIP_RATE = -0.0315f
-        const val THETA_RATE = -2.22f
-        const val PSI_RATE = -0.103f
+        val CAM: DoubleArray = run {
+            val c = kotlin.math.cos(0.031); val s = kotlin.math.sin(0.031)
+            val cb = kotlin.math.cos(0.145); val sb = kotlin.math.sin(0.145)
+            doubleArrayOf(cb, 0.0, -sb, sb * s, c, cb * s, sb * c, -s, cb * c)
+        }
+        const val MINUTE_FLIP = 1100.0
+        const val SECONDS_LAG = 1.015 * PI / 180.0
+        const val RING_EASE_F = 420f
+        const val RING_EASE = 0.995
 
 
         /** Rotation by [angle] about the unit [axis], row-major. */
