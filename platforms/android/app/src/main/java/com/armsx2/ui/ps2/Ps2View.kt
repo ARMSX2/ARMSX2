@@ -1300,12 +1300,14 @@ internal class Ps2Scene(
         // before this scene is told to draw the main menu, and that frame showed the whole room again
         // (its music starting) between the way out and the menu.
         val e = if (leaving || exitAt >= 0f) {
-            if (exitAt < 0f) { exitAt = t; Ps2Music.stop() }
+            if (exitAt < 0f) exitAt = t
             val x = (t - exitAt) * FIELDS
             if (leaving && x >= Ps2Room.EXIT) Ps2Room.exitDone = true
             (Ps2Room.EXIT - x).coerceAtLeast(0f)
         } else {
-            if (ok) Ps2Music.play(Ps2Music.Theme.CLOCK)
+            // The main menu's music goes on through System Configuration, as on the console: going
+            // between them never starts it again (only coming back from the Browser does).
+            if (ok) Ps2Music.play(Ps2Music.Theme.MENU)
             (t - roomEnteredAt) * FIELDS
         }
         if (room != null) {

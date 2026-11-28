@@ -24,7 +24,9 @@ object Ps2Sounds {
     /** Each sound PS2 Mode plays and the BIOS effects it is made of. */
     private val sounds = mapOf(
         "step" to intArrayOf(5), "side" to intArrayOf(6), "enter" to intArrayOf(4), "back" to intArrayOf(10),
-        "error" to intArrayOf(11), "card" to intArrayOf(4, 7, 8), "open" to intArrayOf(2, 3), "close" to intArrayOf(0, 1),
+        // A memory card entered: the BIOS's card branch plays effects 7 and 8 and nothing else (its
+        // code returns after them); Enter's 4 belongs to its other branches.
+        "error" to intArrayOf(11), "card" to intArrayOf(7, 8), "open" to intArrayOf(2, 3), "close" to intArrayOf(0, 1),
     )
 
     @Volatile private var pool: SoundPool? = null

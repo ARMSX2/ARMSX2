@@ -65,8 +65,9 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
     }
 
     /**
-     * A 32-bit texture with its alpha as stored, on the console's scale where 128 is 1.0: the orbs'
-     * glow and heart (TEXOCRBL, TEXOCRLE) reach 255, nearly 2.0, which [texture] would cut at 1.0.
+     * A 32-bit texture with its alpha as stored (0-255): the orbs' glow and heart (TEXOCRBL,
+     * TEXOCRLE). The GS sees half of it ([Ps2Gl.Blend.ADD_GS]): replayed so, the BIOS's frames come
+     * out as its own pictures; read as stored, the glows were twice as bright.
      */
     fun textureGsAlpha(name: String): Ps2Texture? {
         val d = resource("TEXIMAGE", name) ?: return null

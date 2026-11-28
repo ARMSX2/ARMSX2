@@ -47,8 +47,8 @@ internal class Ps2Gl {
      * [ADD_DEST] adds colour x the destination's alpha on the console's scale (128 = 1.0, so twice
      * what GL reads), as the GS's (Cs - 0) x Ad + Cd does over such a mask.
      *
-     * [ADD_GS] adds a texture whose alpha is on the console's scale ([Ps2Bios.textureGsAlpha], 128 =
-     * 1.0, up to nearly 2.0) as the GS adds it: colour x alpha, the alpha past 1.0 counted.
+     * [ADD_GS] adds a texture ([Ps2Bios.textureGsAlpha]) as the GS adds it: colour x the texel's
+     * alpha x the vertex's (128 = 1.0), the texel's read at half what is stored, as the GS sees it.
      */
     enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
 
@@ -433,8 +433,10 @@ internal class Ps2Gl {
                 vCol = aCol;
             }"""
         // GS MODULATE: texel x vertex colour, 128 = 1.0, so a colour above 128 brightens. With uGs
-        // the texel's alpha is on the console's scale (128 = 1.0) and the colour leaves premultiplied
-        // by the whole of it, for an additive blend.
+        // the colour leaves premultiplied by the texel's alpha times the vertex's, for an additive
+        // blend: the orbs' glow and heart, whose alpha the GS sees at half what the BIOS stores (their
+        // 254 is its 127, about 1.0). Read at the stored value, every glow was twice as strong as the
+        // BIOS's, and together they filled the ring with a white light.
         const val FS_TEX = """#version 300 es
             precision mediump float;
             uniform sampler2D uTex;
@@ -445,7 +447,7 @@ internal class Ps2Gl {
             void main() {
                 vec4 t = texture(uTex, vUv);
                 if (uGs == 1) {
-                    float a = t.a * (255.0 / 128.0) * vCol.a;
+                    float a = t.a * vCol.a;
                     o = vec4(clamp(t.rgb * vCol.rgb, 0.0, 1.0) * a, 1.0);
                 } else if (uGs == 2) {
                     o = vec4(clamp(t.rgb * vCol.rgb * (255.0 / 128.0), 0.0, 1.0), 1.0);

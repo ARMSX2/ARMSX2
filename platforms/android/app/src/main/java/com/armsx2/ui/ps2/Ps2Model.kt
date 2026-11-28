@@ -507,7 +507,12 @@ class Ps2Controller {
             // Out of the Browser to the main menu the way the BIOS goes: its light slides off as the
             // room goes dark, and the menu comes back after ([finishLeaving]).
             levels.size == 1 && levels[0].node.key == "browser" && !Ps2InGame.open.value -> {
-                if (leavingSince == 0L) leavingSince = System.nanoTime()
+                if (leavingSince == 0L) {
+                    leavingSince = System.nanoTime()
+                    // The music fades with the Browser and starts again with the main menu, as the
+                    // console's does when its Browser is left.
+                    Ps2Music.stop()
+                }
             }
             // Out of System Configuration the same way: its room plays its way in backwards, and the
             // main menu comes back when it is done ([finishLeaving]).
