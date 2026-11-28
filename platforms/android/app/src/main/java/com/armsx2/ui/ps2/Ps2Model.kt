@@ -419,6 +419,15 @@ class Ps2Controller {
                 node.onConfirm()
             }
             is Ps2Node.Folder -> {
+                // Into a memory card from the Browser's cards, as the BIOS goes: the card flies at you
+                // first, and its saves open after ([Ps2Ui.cardOpening]).
+                if (!silent && node.art is Ps2Art.Card && levels.lastOrNull()?.node?.key == "browser") {
+                    Ps2Sounds.play(Ps2Sounds.Sfx.OPEN_CARD)
+                    Ps2Ui.cardOpeningNode = node
+                    Ps2Ui.cardOpeningIndex = levels.last().focus
+                    Ps2Ui.cardOpening = System.nanoTime()
+                    return
+                }
                 if (node.live) {
                     // Filled as its tab is composed, a frame from now.
                     if (!silent) Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
@@ -488,6 +497,11 @@ class Ps2Controller {
             levels.isNotEmpty() -> {
                 val closed = levels.removeAt(levels.lastIndex)
                 (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
+                // Out of a memory card to the Browser's cards: the card flies back into its place.
+                if ((closed.node as? Ps2Node.Folder)?.art is Ps2Art.Card && levels.lastOrNull()?.node?.key == "browser") {
+                    Ps2Ui.cardClosingIndex = levels.last().focus
+                    Ps2Ui.cardClosing = System.nanoTime()
+                }
             }
             else -> return false
         }
@@ -537,6 +551,8 @@ class Ps2Controller {
 
     fun closeAll() {
         leavingSince = 0L
+        Ps2Ui.cardOpening = 0L
+        Ps2Ui.cardClosing = 0L
         progress = null
         if (keyboardUp) com.armsx2.ui.home.LibraryKeyboard.close()
         dialog?.let { d ->

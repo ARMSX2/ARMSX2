@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s از قبل این داده‌ها را دارد.",
   "ps2.cardUnsupported": "فایل‌های ذخیره را می‌توان روی کارت‌های حافظه ۸ مگابایتی کپی و حذف کرد.",
   "ps2.saveFailed": "کارت حافظه تغییر نکرد. همان‌طور که بود باقی ماند.",
-  "ps2.unformatted": "%s فرمت نشده است."
+  "ps2.unformatted": "%s فرمت نشده است.",
+  "ps2.browserArt": "نمایش مرورگر",
+  "ps2.browserArt.icons": "آیکون‌های کارت حافظه",
+  "ps2.browserArt.covers2d": "جلدها (دوبعدی)",
+  "ps2.browserArt.covers3d": "جلدها (سه‌بعدی)",
+  "ps2.music": "موسیقی",
+  "ps2.musicVolume": "صدای موسیقی"
 }

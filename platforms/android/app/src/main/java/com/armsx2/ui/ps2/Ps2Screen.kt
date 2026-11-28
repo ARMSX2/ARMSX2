@@ -76,8 +76,9 @@ fun Ps2Screen() {
                 factory = { ctx ->
                     Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onOpen = { i, silent ->
                         Ps2Ui.controller.roots.getOrNull(i)?.let { node ->
-                            // The Browser after the orbs have flown: it fades up from black, its Enter already heard.
-                            if (silent) Ps2Ui.browserEntry = System.nanoTime()
+                            // The Browser after the orbs have flown: it fades up from black on its first page,
+                            // the games, its Enter already heard.
+                            if (silent) { Ps2Ui.browserEntry = System.nanoTime(); Ps2Ui.browserTab = 0 }
                             Ps2Ui.controller.open(node, silent)
                         }
                     })

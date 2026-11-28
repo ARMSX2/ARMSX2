@@ -125,7 +125,7 @@ fun UpdaterEntry() {
                 )
             },
         )
-        Ps2UpdatePrompt(state, { state = it }, downloadFailedPrefix, later = false)
+        Ps2UpdatePrompt(state, { state = it }, downloadFailedPrefix, later = false, manual = true)
         return
     }
 
@@ -505,10 +505,29 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
  * the console's bar while it downloads; the installer itself is the system's.
  */
 @Composable
-private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit, downloadFailedPrefix: String, later: Boolean) {
+private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit, downloadFailedPrefix: String, later: Boolean, manual: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = com.armsx2.ui.ps2.Ps2Ui.controller
+    // Asked for by hand, the check shows it is working, and says what it found, in the console's
+    // bar and dialog: the list's own line alone was too quiet to notice.
+    LaunchedEffect(manual && state is UpdateState.Checking) {
+        if (!manual || state !is UpdateState.Checking) return@LaunchedEffect
+        val p = controller.startProgress(I18n.get("update.checking"))
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            controller.finish(p)
+        }
+    }
+    LaunchedEffect(state) {
+        if (!manual) return@LaunchedEffect
+        when (state) {
+            is UpdateState.UpToDate -> controller.tell(I18n.get(if (IS_NIGHTLY) "update.onNightly" else "update.upToDate"), error = false)
+            is UpdateState.Error -> controller.tell(state.msg)
+            else -> {}
+        }
+    }
     LaunchedEffect(state is UpdateState.Available) {
         val avail = state as? UpdateState.Available ?: return@LaunchedEffect
         controller.dialog = com.armsx2.ui.ps2.Ps2Controller.Dialog(

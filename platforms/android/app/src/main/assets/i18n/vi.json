@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s đã có dữ liệu này.",
   "ps2.cardUnsupported": "Có thể sao chép và xóa bản lưu trên thẻ nhớ 8 MB.",
   "ps2.saveFailed": "Không thể thay đổi thẻ nhớ. Thẻ vẫn như cũ.",
-  "ps2.unformatted": "%s chưa được định dạng."
+  "ps2.unformatted": "%s chưa được định dạng.",
+  "ps2.browserArt": "Trình duyệt hiển thị",
+  "ps2.browserArt.icons": "Biểu tượng thẻ nhớ",
+  "ps2.browserArt.covers2d": "Bìa (2D)",
+  "ps2.browserArt.covers3d": "Bìa (3D)",
+  "ps2.music": "Nhạc",
+  "ps2.musicVolume": "Âm lượng nhạc"
 }

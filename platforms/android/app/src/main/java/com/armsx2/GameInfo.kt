@@ -440,8 +440,14 @@ data class GameInfo(
      *  a cover you previously had is worse than simply not getting the regional one. */
     val discCoverUrl: String? get() = serial?.let { coverUrlFor(it) }
 
-    private fun coverUrlFor(s: String): String {
-        arcadeCoverUrl(s)?.let { return it }
+    /** [coverUrl] in a given style, whatever the library's (PS2 Mode's Browser picks its own). */
+    fun coverUrlAs(use3d: Boolean): String? = serial?.let { coverUrlFor(CoverRegionIndex.coverSerialFor(it) ?: it, use3d) }
+
+    /** [discCoverUrl] in a given style. */
+    fun discCoverUrlAs(use3d: Boolean): String? = serial?.let { coverUrlFor(it, use3d) }
+
+    private fun coverUrlFor(s: String, use3d: Boolean = CoverArtStyle.use3d.value): String {
+        arcadeCoverUrl(s, use3d)?.let { return it }
         val repo = when (platform) {
             GamePlatform.PS2 -> "ps2-covers"
             GamePlatform.PS1 -> "psx-covers"
@@ -449,7 +455,7 @@ data class GameInfo(
         // 3D cases live under covers/3d/*.png; flat 2D scans under
         // covers/default/*.jpg. Coil decodes by content, so the extension
         // mismatch on the cached file is fine.
-        return if (CoverArtStyle.use3d.value)
+        return if (use3d)
             "https://raw.githubusercontent.com/xlenore/$repo/main/covers/3d/$s.png"
         else
             "https://raw.githubusercontent.com/xlenore/$repo/main/covers/default/$s.jpg"
@@ -591,9 +597,9 @@ private val ARCADE_GAME_ID = Regex("NM\\d{5}")
 /** The cover URL of a Namco System 246/256 game (its NM game ID) in ARMSX2's arcade covers, in the
  *  chosen style (flat, or as a case like the PS2 ones). Null for any other serial. Friends' Discord rows
  *  use it too, so an arcade game looks the same there. */
-internal fun arcadeCoverUrl(serial: String): String? = when {
+internal fun arcadeCoverUrl(serial: String, use3d: Boolean = CoverArtStyle.use3d.value): String? = when {
     !ARCADE_GAME_ID.matches(serial) -> null
-    CoverArtStyle.use3d.value -> "$ARCADE_COVERS/3d/$serial.png"
+    use3d -> "$ARCADE_COVERS/3d/$serial.png"
     else -> "$ARCADE_COVERS/$serial.jpg"
 }
 

@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s enthält diese Daten bereits.",
   "ps2.cardUnsupported": "Spielstände lassen sich auf 8-MB-Memory-Cards kopieren und löschen.",
   "ps2.saveFailed": "Die Memory Card konnte nicht geändert werden. Sie ist unverändert.",
-  "ps2.unformatted": "%s ist nicht formatiert."
+  "ps2.unformatted": "%s ist nicht formatiert.",
+  "ps2.browserArt": "Im Browser",
+  "ps2.browserArt.icons": "Memory-Card-Symbole",
+  "ps2.browserArt.covers2d": "Cover (2D)",
+  "ps2.browserArt.covers3d": "Cover (3D)",
+  "ps2.music": "Musik",
+  "ps2.musicVolume": "Musiklautstärke"
 }

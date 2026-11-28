@@ -2267,5 +2267,11 @@
   "ps2.exists": "%sにはすでにこのデータがあります。",
   "ps2.cardUnsupported": "セーブデータのコピーと削除は8MBのメモリーカードで行えます。",
   "ps2.saveFailed": "メモリーカードを変更できませんでした。元のままです。",
-  "ps2.unformatted": "%sはフォーマットされていません。"
+  "ps2.unformatted": "%sはフォーマットされていません。",
+  "ps2.browserArt": "ブラウザの表示",
+  "ps2.browserArt.icons": "メモリーカードのアイコン",
+  "ps2.browserArt.covers2d": "パッケージ (2D)",
+  "ps2.browserArt.covers3d": "パッケージ (3D)",
+  "ps2.music": "音楽",
+  "ps2.musicVolume": "音楽の音量"
 }

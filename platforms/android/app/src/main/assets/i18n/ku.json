@@ -2266,5 +2266,11 @@
   "ps2.exists": "Ev dane jixwe li ser %s hene.",
   "ps2.cardUnsupported": "Tomarkirin li ser kartên bîrê yên 8 MB dikarin bên kopîkirin û jêbirin.",
   "ps2.saveFailed": "Karta bîrê nehat guhertin. Wekî berê ma.",
-  "ps2.unformatted": "%s nehatiye formatkirin."
+  "ps2.unformatted": "%s nehatiye formatkirin.",
+  "ps2.browserArt": "Gerok nîşan dide",
+  "ps2.browserArt.icons": "Îkonên karta bîrê",
+  "ps2.browserArt.covers2d": "Berg (2D)",
+  "ps2.browserArt.covers3d": "Berg (3D)",
+  "ps2.music": "Muzîk",
+  "ps2.musicVolume": "Dengê muzîkê"
 }

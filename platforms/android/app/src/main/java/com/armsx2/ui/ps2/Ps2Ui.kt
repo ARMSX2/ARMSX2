@@ -85,11 +85,24 @@ object Ps2Ui {
      */
     @Volatile var browserEntry = 0L
 
+    /**
+     * A memory card being flown into from the Browser's cards (System.nanoTime), and its place in
+     * the list; 0 when none. Its saves open when the flight is over ([cardEntry] then).
+     */
+    var cardOpening by androidx.compose.runtime.mutableLongStateOf(0L)
+    var cardOpeningIndex by androidx.compose.runtime.mutableIntStateOf(-1)
+    internal var cardOpeningNode: Ps2Node? = null
+    @Volatile var cardEntry = 0L
+
+    /** A card being flown back out of to the Browser's cards (System.nanoTime), and its place; 0 when none. */
+    var cardClosing by androidx.compose.runtime.mutableLongStateOf(0L)
+    var cardClosingIndex by androidx.compose.runtime.mutableIntStateOf(-1)
+
     /** A press for PS2 Mode's screens; true when it was used. */
     fun handle(b: Ps2Button): Boolean {
         val c = controller
-        // Nothing answers while the Browser goes back to the main menu.
-        if (c.leavingSince != 0L) return true
+        // Nothing answers while the Browser goes back to the main menu, or a card is flown into.
+        if (c.leavingSince != 0L || cardOpening != 0L) return true
         val cols = if (c.layout == Ps2Layout.GRID && c.dialog == null && c.options == null && c.editing == null) GRID_COLUMNS else 1
         when (b) {
             Ps2Button.UP -> c.move(0, -1, cols)
@@ -229,7 +242,7 @@ internal const val BAR_SCALE = 0.8125f
  * The console's hint row along the bottom bar. Each button keeps its own place, as the console puts
  * them (Square at the left, then Cross, Circle and Triangle); returns each hint's span for taps.
  */
-internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit: Float, y: Float = 394f): List<Triple<Ps2Button, Float, Float>> {
+internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit: Float, y: Float = 394f, alpha: Float = 1f): List<Triple<Ps2Button, Float, Float>> {
     // The BIOS's sizes: each mark 25 x 24 at its slot, its word at three quarters size 28 to the right.
     val scale = 0.75f
     val spans = ArrayList<Triple<Ps2Button, Float, Float>>()
@@ -241,21 +254,21 @@ internal fun DrawScope.ps2Hints(font: Ps2ComposeFont, hints: List<Ps2Hint>, unit
             Ps2Button.TRIANGLE -> 499f
             else -> 24f
         }
-        ps2Glyph(h.button, x, y + 6f, 25f, unit)
-        ps2Text(font, h.label, x + 28f, y, unit, Ps2Colors.Text, scale)
+        ps2Glyph(h.button, x, y + 6f, 25f, unit, alpha)
+        ps2Text(font, h.label, x + 28f, y, unit, Ps2Colors.Text.copy(alpha = alpha), scale)
         spans += Triple(h.button, x, x + 28f + font.width(h.label, scale))
     }
     return spans
 }
 
 /** A face button's mark from the BIOS's own TEXCMARU, [size] wide and a pixel less tall, its top left at (x, y). */
-internal fun DrawScope.ps2Glyph(b: Ps2Button, x: Float, y: Float, size: Float, unit: Float) {
+internal fun DrawScope.ps2Glyph(b: Ps2Button, x: Float, y: Float, size: Float, unit: Float, alpha: Float = 1f) {
     val marks = Ps2Assets.buttons.value
     val cell = when (b) { Ps2Button.SQUARE -> 0 to 0; Ps2Button.TRIANGLE -> 1 to 0; Ps2Button.CROSS -> 0 to 1; Ps2Button.CIRCLE -> 1 to 1; else -> null }
     if (marks != null && cell != null) {
         drawImage(marks, srcOffset = IntOffset(cell.first * 32, cell.second * 32), srcSize = IntSize(32, 32),
             dstOffset = IntOffset((x * unit).roundToInt(), (y * unit).roundToInt()),
-            dstSize = IntSize((size * unit).roundToInt(), ((size - 1f) * unit).roundToInt()))
+            dstSize = IntSize((size * unit).roundToInt(), ((size - 1f) * unit).roundToInt()), alpha = alpha)
         return
     }
     val cx = (x + size / 2f) * unit; val cy = (y + size / 2f) * unit
@@ -354,6 +367,46 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val isRoot = folder.key == "browser"
     val tabNames = listOf(str("games.section.allGames"), str("memcard.title"))
+    // A memory card flown into or back out of, in BIOS frames ([Ps2CardFlight]).
+    val opening = if (isRoot) Ps2Ui.cardOpening else 0L
+    val closing = if (isRoot) Ps2Ui.cardClosing else 0L
+    var flightNow by remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(opening, closing) {
+        if (opening == 0L && closing == 0L) return@LaunchedEffect
+        while (true) {
+            withFrameMillis { flightNow = System.nanoTime() }
+            if (opening != 0L && (flightNow - opening) / 1e9f * 59.94f >= Ps2CardFlight.IN) {
+                val node = Ps2Ui.cardOpeningNode
+                Ps2Ui.cardOpening = 0L
+                Ps2Ui.cardOpeningNode = null
+                Ps2Ui.cardEntry = System.nanoTime()
+                node?.let { c.open(it, silent = true) }
+                break
+            }
+            if (closing != 0L && (flightNow - closing) / 1e9f * 59.94f >= Ps2CardFlight.BACK) { Ps2Ui.cardClosing = 0L; break }
+        }
+    }
+    val inF = if (opening != 0L) (flightNow - opening).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
+    val backF = if (closing != 0L) (flightNow - closing).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
+    // A card's saves come up after the flight in: its mark grows at the top left, its name and saves after.
+    val entryF = if (card != null && Ps2Ui.cardEntry != 0L) (System.nanoTime() - Ps2Ui.cardEntry) / 1e9f * 59.94f else Float.MAX_VALUE
+    if (card != null && entryF < Ps2CardFlight.SHOWN) {
+        var tick by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(Ps2Ui.cardEntry) { while ((System.nanoTime() - Ps2Ui.cardEntry) / 1e9f * 59.94f < Ps2CardFlight.SHOWN) withFrameMillis { tick = it } }
+        @Suppress("UNUSED_EXPRESSION") tick
+    }
+    val chrome = when {
+        inF >= 0f -> Ps2CardFlight.chromeIn(inF)
+        backF >= 0f -> Ps2CardFlight.chromeBack(backF)
+        card != null -> ((entryF - 18f) / 12f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    val hintAlpha = when {
+        inF >= 0f -> Ps2CardFlight.chromeIn(inF)
+        backF >= 0f -> Ps2CardFlight.chromeBack(backF)
+        card != null -> ((entryF - 6f) / 3f).coerceIn(0f, 1f)
+        else -> 1f
+    }
     var tabSpans by remember { androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     Box(
         Modifier.fillMaxSize()
@@ -390,9 +443,14 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, margin = margin)
             if (card != null) {
-                drawCardGlyph(22f, 64f, 18f, unit)
-                ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text, 0.6f)
-                ps2Text(font, "${items.size} ${I18n.get("ps2.saves")}", 46f, 72f, unit, Ps2Colors.Dim, 0.45f)
+                // The card's mark grows from a point at the top left as the BIOS brings it, then its name.
+                val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
+                if (mark > 0f) drawCardGlyph(22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
+                ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
+                ps2Text(font, "${items.size} ${I18n.get("ps2.saves")}", 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
+            } else if (isRoot && chrome < 1f) {
+                // Flying into a card or back: the page names and the card's name are not there.
+                focused?.takeIf { it !is Ps2Node.Line && chrome > 0f }?.let { titleTopRightAlpha(font, it.title, unit, chrome) }
             } else if (isRoot) {
                 // The Browser's two pages along the top left, the open one lit, with L1 and R1 to turn.
                 var x = 24f
@@ -410,7 +468,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             } else {
                 ps2Text(font, "PS2", 24f, 54f, unit, Ps2Colors.Text, 0.6f)
             }
-            focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRight(font, it.title, unit) }
+            if (!(isRoot && chrome < 1f)) focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRightAlpha(font, it.title, unit, chrome) }
 
             // A list that is only a note (loading, nothing found) shows it where the icons would be.
             (items.singleOrNull() as? Ps2Node.Line)?.let { note ->
@@ -426,12 +484,33 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 }
                 ps2TextCentred(font, I18n.get(empty), 320f, 205f, unit, Ps2Colors.Text, 0.8f)
             }
-            spans = ps2Hints(font, hints, unit)
+            spans = ps2Hints(font, hints, unit, alpha = hintAlpha)
         }
+        // The saves fade in after the flight into their card.
+        val cellsAlpha = if (card != null) ((entryF - 6f) / 18f).coerceIn(0f, 1f) else 1f
         for ((j, node) in shown.withIndex()) {
             val index = first + j
             val p = cellCentre(index, top[0], items.size)
-            Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = cellScale(items.size))
+            val flight = when {
+                inF >= 0f -> Ps2CardFlight.cardIn(inF, index == Ps2Ui.cardOpeningIndex)
+                backF >= 0f -> Ps2CardFlight.cardBack(backF, index == Ps2Ui.cardClosingIndex)
+                else -> null
+            }
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    if (flight != null) {
+                        // About the cell's own centre, as the camera flies at it.
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(p.x / 640f, p.y / 480f)
+                        cameraDistance = 8f * density
+                        rotationX = flight[0]
+                        scaleX = flight[1]; scaleY = flight[1]
+                        translationX = flight[2] * unit; translationY = flight[3] * unit
+                        alpha = flight[4]
+                    } else if (cellsAlpha < 1f) alpha = cellsAlpha
+                },
+            ) {
+                Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = cellScale(items.size))
+            }
         }
         // The way in from the main menu and the way back out, in BIOS frames: in, the Browser
         // comes up from black over 89 frames; out, its light slides off to the right turning the
@@ -450,12 +529,74 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         val inFrames = if (entry != 0L) (now - entry).coerceAtLeast(0L) / 1e9f * 59.94f else Float.MAX_VALUE
         val outFrames = if (leaving != 0L) (now - leaving).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
         // The Browser's orb over the focused item, as the BIOS lays its light on the chosen card.
-        if (focused != null && focus - first in shown.indices) {
+        if (focused != null && focus - first in shown.indices && backF < 0f && (inF < 0f || inF < 8f)) {
             val p = cellCentre(focus, top[0], items.size)
-            Ps2BrowserOrb(p.x, p.y, unit, outFrames)
+            Box(Modifier.fillMaxSize().graphicsLayer { if (inF >= 0f) alpha = (1f - inF / 8f).coerceIn(0f, 1f) }) {
+                Ps2BrowserOrb(p.x, p.y, unit, outFrames)
+            }
         }
         val dark = max((1f - inFrames / BROWSER_IN).coerceIn(0f, 1f), ((outFrames - 8f) / (BROWSER_OUT - 8f)).coerceIn(0f, 1f))
         if (dark > 0f) Canvas(Modifier.fillMaxSize()) { ps2Dark(dark) }
+    }
+}
+
+/**
+ * Flying into a memory card from the Browser's cards and back out, as the BIOS's camera does, in BIOS
+ * frames (from its recording): in, the chosen card tilts flat toward the viewer, past edge-on, grows
+ * and sweeps up past the eye in 22 frames while the other cards drift off to the right, the orb and the
+ * names going; the card's saves then come up. Back, the room shows alone for 12 frames, then the card
+ * flies back down into its place over 24, and the orb comes up on it after.
+ */
+internal object Ps2CardFlight {
+    const val IN = 22f
+    const val BACK = 36f
+    /** Frames after the flight in until the card's page is fully up. */
+    const val SHOWN = 30f
+
+    private fun table(x: Float, xs: FloatArray, ys: FloatArray): Float {
+        if (x <= xs[0]) return ys[0]
+        for (i in 1 until xs.size) if (x <= xs[i]) {
+            val t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+            return ys[i - 1] + (ys[i] - ys[i - 1]) * t
+        }
+        return ys.last()
+    }
+
+    private val P = floatArrayOf(0f, 0.07f, 0.2f, 0.34f, 0.48f, 0.61f, 0.75f, 0.88f, 1f)
+    private val TILT = floatArrayOf(0f, 0f, 25f, 60f, 88f, 100f, 106f, 110f, 112f)
+    private val GROW = floatArrayOf(1f, 1f, 1.08f, 1.3f, 1.9f, 3f, 6f, 12f, 30f)
+    private val RISE = floatArrayOf(0f, 0f, 0f, 0f, 0f, -20f, -90f, -160f, -240f)
+    private val OTHER_GROW = floatArrayOf(1f, 1f, 1.02f, 1.05f, 1.25f, 1.45f, 1.6f, 1.65f, 1.7f)
+    private val OTHER_X = floatArrayOf(0f, 0f, 5f, 15f, 40f, 120f, 190f, 230f, 260f)
+    private val OTHER_Y = floatArrayOf(0f, 0f, 2f, 6f, 15f, 24f, 30f, 36f, 40f)
+
+    /** {tilt, scale, dx, dy, alpha} for a card at stage [p] (0 in its place, 1 past the eye). */
+    private fun at(p: Float, chosen: Boolean): FloatArray =
+        if (chosen) floatArrayOf(table(p, P, TILT), table(p, P, GROW), 0f, table(p, P, RISE), if (p > 0.9f) ((1f - p) / 0.1f).coerceIn(0f, 1f) else 1f)
+        else floatArrayOf(0f, table(p, P, OTHER_GROW), table(p, P, OTHER_X), table(p, P, OTHER_Y), 1f)
+
+    fun cardIn(f: Float, chosen: Boolean) = at((f / IN).coerceIn(0f, 1f), chosen)
+
+    /** Back out: nothing for 12 frames, then the chosen card flies back; the others are in place. */
+    fun cardBack(f: Float, chosen: Boolean): FloatArray =
+        if (!chosen) floatArrayOf(0f, 1f, 0f, 0f, if (f < 12f) 0f else 1f)
+        else if (f < 12f) floatArrayOf(0f, 1f, 0f, 0f, 0f)
+        else at((1f - (f - 12f) / 24f).coerceIn(0f, 1f), true)
+
+    /** The names and hints: going over frames 6-12 of the flight in, back over 24-36 of the flight back. */
+    fun chromeIn(f: Float) = (1f - (f - 6f) / 6f).coerceIn(0f, 1f)
+    fun chromeBack(f: Float) = ((f - 24f) / 12f).coerceIn(0f, 1f)
+}
+
+/** The room a detail stands in, on its own: [art]'s icon colours, else the Browser's dimmed room. */
+@Composable
+internal fun Ps2RoomBackdrop(art: Ps2Art?, unit: Float) {
+    val margin = LocalPs2Margin.current
+    val backdrop = rememberPs2Backdrop(art)
+    val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "roomBackdrop")
+    Canvas(Modifier.fillMaxSize()) {
+        browserRoom(unit, tint = Color(0xFF14146E).copy(alpha = 0.72f), margin = margin)
+        if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
     }
 }
 
@@ -538,9 +679,11 @@ private fun gridHit(x: Float, y: Float, top: Int, count: Int): Int? {
 }
 
 /** The focused item's name at the top right, yellow, on up to two lines. */
-private fun DrawScope.titleTopRight(font: Ps2ComposeFont, title: String, unit: Float) {
+private fun DrawScope.titleTopRight(font: Ps2ComposeFont, title: String, unit: Float) = titleTopRightAlpha(font, title, unit, 1f)
+
+private fun DrawScope.titleTopRightAlpha(font: Ps2ComposeFont, title: String, unit: Float, alpha: Float) {
     val lines = wrap(font, title, 300f, 0.6f).take(2)
-    for ((k, line) in lines.withIndex()) ps2TextRight(font, line, 616f, 54f + k * 18f, unit, Ps2Colors.Title, 0.6f)
+    for ((k, line) in lines.withIndex()) ps2TextRight(font, line, 616f, 54f + k * 18f, unit, Ps2Colors.Title.copy(alpha = alpha), 0.6f)
 }
 
 /** A shoulder button's mark (L1, R1): its name in a small rounded box, as the console labels them. */
@@ -578,13 +721,13 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
     val w = 58f * scale; val h = 80f * scale
     val modifier = Modifier.offset((x - w / 2f).framePx(unit), (y - h / 2f - 6f).framePx(unit)).size(w.framePx(unit), h.framePx(unit))
     when (node) {
-        is Ps2Node.Game -> Ps2GameIcon(node.game.serial, node.title, focused, modifier)
+        is Ps2Node.Game -> Ps2GameIcon(node.game, node.game.serial, node.title, focused, modifier)
         is Ps2Node.Folder -> when (val art = node.art) {
             is Ps2Art.Card -> Ps2CardIcon(focused, Modifier.offset((x - 93f).framePx(unit), (y - 93f).framePx(unit)).size(186f.framePx(unit), 186f.framePx(unit)))
             is Ps2Art.Image -> Ps2Picture(art, modifier)
             is Ps2Art.Icon -> Ps2SaveIcon(art, focused, modifier)
             is Ps2Art.Save -> Ps2SaveRefIcon(art, focused, modifier)
-            is Ps2Art.Game -> Ps2GameIcon(art.game.serial, node.title, focused, modifier)
+            is Ps2Art.Game -> Ps2GameIcon(art.game, art.game.serial, node.title, focused, modifier)
             // A game the library no longer has (its saves are still listed): a disc with its title.
             else -> Ps2DiscIcon(node.title, focused, modifier)
         }
@@ -625,21 +768,8 @@ internal fun Ps2SaveIcon(art: Ps2Art.Icon, focused: Boolean, modifier: Modifier)
 
 /** A game in the Browser: its memory card icon (turning while chosen), else a disc with its title. */
 @Composable
-internal fun Ps2GameIcon(serial: String?, title: String, focused: Boolean, modifier: Modifier) {
-    if (serial != null && MemcardCovers.coverFor(serial) != null) {
-        AnimatedPs2Icon(
-            key = serial,
-            load = { MemcardCovers.loadIcon(serial) },
-            options = MemcardCovers.COVER_OPTIONS,
-            aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
-            maxWidth = 200,
-            modifier = modifier,
-            animate = focused,
-        )
-    } else {
-        Ps2DiscIcon(title, focused, modifier)
-    }
-}
+internal fun Ps2GameIcon(game: com.armsx2.GameInfo?, serial: String?, title: String, focused: Boolean, modifier: Modifier) =
+    Ps2GameArt(game, serial, title, focused, modifier)
 
 /**
  * A memory card as the Browser shows one: the BIOS's own model of the card (ICOIMAGE's ICOBPS2M),
@@ -723,8 +853,13 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         },
     ) {
         val margin = LocalPs2Margin.current
+        // What is shown stands on its own icon's colours, as the console shows a save (and the Icon
+        // Museum its icons), easing over as it changes; without an icon, the Browser's dimmed room.
+        val backdrop = rememberPs2Backdrop(folder.art)
+        val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "backdrop")
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = Color(0xFF14146E).copy(alpha = 0.72f), margin = margin)
+            if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
             val cx = 470f
             (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
@@ -760,18 +895,8 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
             Ps2SaveIcon(folder.art, true, iconMod)
         } else if (folder.art is Ps2Art.Save) {
             Ps2SaveRefIcon(folder.art, true, iconMod, maxWidth = 400)
-        } else if (game != null && serial != null && MemcardCovers.coverFor(serial) != null) {
-            AnimatedPs2Icon(
-                key = "detail:$serial",
-                load = { MemcardCovers.loadIcon(serial) },
-                options = MemcardCovers.COVER_OPTIONS,
-                aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
-                maxWidth = 400,
-                modifier = iconMod,
-                animate = true,
-            )
         } else if (game != null) {
-            Ps2DiscIcon(folder.title, true, iconMod)
+            Ps2GameArt(game, serial, folder.title, true, iconMod, maxWidth = 400, key = "detail:$serial")
         }
     }
 }
@@ -815,10 +940,15 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 val e = c.editing
                 if (e != null) {
-                    // Editing: the left half steps back, the right half on, the value itself sets it.
+                    // Editing: a choice laid out in a row is chosen by its word; otherwise left of
+                    // the value steps back, right of it on (arrows included), and the value itself sets it.
+                    val spans = editorSpans(font, e, 433f)
+                    val hit = spans.indexOfFirst { fx in it.first..it.second }
                     when {
-                        fy in 250f..295f && abs(fx - 433f) < 60f -> c.confirm()
-                        fx < 433f -> c.move(-1, 0)
+                        spans.size > 1 && hit >= 0 && fy in 236f..300f -> { e.choice = hit; c.confirm() }
+                        spans.size == 1 && hit == 0 && fy in 236f..300f -> c.confirm()
+                        spans.size > 1 -> c.move(if (fx < 433f) -1 else 1, 0)
+                        fx < (spans.firstOrNull()?.first ?: 433f) -> c.move(-1, 0)
                         else -> c.move(1, 0)
                     }
                     return@detectTapGestures
@@ -833,8 +963,15 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             }
         }.pointerInput(level) {
             var dragged = 0f
-            detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
-                if (c.editing != null) return@detectDragGestures
+            var across = 0f
+            detectDragGestures(onDragStart = { dragged = 0f; across = 0f }) { _, d ->
+                // Editing, a finger drawn sideways moves the value a step every 14 frame pixels.
+                if (c.editing != null) {
+                    across += d.x / unit
+                    while (across >= 14f) { c.move(1, 0); across -= 14f }
+                    while (across <= -14f) { c.move(-1, 0); across += 14f }
+                    return@detectDragGestures
+                }
                 dragged += d.y / unit
                 while (dragged <= -34f) { c.move(0, 1); dragged += 34f }
                 while (dragged >= 34f) { c.move(0, -1); dragged -= 34f }
@@ -947,9 +1084,35 @@ private fun DrawScope.inlineChoices(font: Ps2ComposeFont, labels: List<String>, 
 private fun DrawScope.arrows(font: Ps2ComposeFont, value: String, left: Boolean, right: Boolean, cx: Float, y: Float, unit: Float, scale: Float) {
     val w = font.width(value, scale)
     ps2TextCentred(font, value, cx, y, unit, Ps2Colors.Choice, scale)
-    val my = y + 14f
-    if (left) drawPath(Path().apply { moveTo((cx - w / 2f - 22f) * unit, my * unit); lineTo((cx - w / 2f - 12f) * unit, (my - 7f) * unit); lineTo((cx - w / 2f - 12f) * unit, (my + 7f) * unit); close() }, Color(0xFFC8C8C8))
-    if (right) drawPath(Path().apply { moveTo((cx + w / 2f + 22f) * unit, my * unit); lineTo((cx + w / 2f + 12f) * unit, (my - 7f) * unit); lineTo((cx + w / 2f + 12f) * unit, (my + 7f) * unit); close() }, Color(0xFFC8C8C8))
+    // Finger-sized: 16 across and 22 tall, clear of the value.
+    val my = y + 16f
+    if (left) drawPath(Path().apply { moveTo((cx - w / 2f - 34f) * unit, my * unit); lineTo((cx - w / 2f - 16f) * unit, (my - 11f) * unit); lineTo((cx - w / 2f - 16f) * unit, (my + 11f) * unit); close() }, Color(0xFFC8C8C8))
+    if (right) drawPath(Path().apply { moveTo((cx + w / 2f + 34f) * unit, my * unit); lineTo((cx + w / 2f + 16f) * unit, (my - 11f) * unit); lineTo((cx + w / 2f + 16f) * unit, (my + 11f) * unit); close() }, Color(0xFFC8C8C8))
+}
+
+/**
+ * Where the editor's words sit across the frame, for touch: each choice of a row of choices, or the
+ * one value between the arrows; laid out as [drawEditor] lays them.
+ */
+private fun editorSpans(font: Ps2ComposeFont, e: Ps2Controller.Editing, cx: Float): List<Pair<Float, Float>> {
+    val scale = 1f
+    fun row(labels: List<String>): List<Pair<Float, Float>> {
+        val gap = 18f
+        val total = labels.sumOf { font.width(it, scale).toDouble() }.toFloat() + gap * (labels.size - 1)
+        var x = cx - total / 2f
+        return labels.map { l -> val w = font.width(l, scale); (x - gap / 2f to x + w + gap / 2f).also { x += w + gap } }
+    }
+    fun one(value: String): List<Pair<Float, Float>> { val w = font.width(value, scale); return listOf(cx - w / 2f to cx + w / 2f) }
+    return when (val ed = e.node.editor) {
+        is Ps2Editor.Toggle -> row(listOf(I18n.get("common.on"), I18n.get("common.off")))
+        is Ps2Editor.Choice -> {
+            val labels = ed.labels
+            if (labels.size <= 3 && font.width(labels.joinToString("   "), scale) < 340f) row(labels) else one(labels.getOrNull(e.choice).orEmpty())
+        }
+        is Ps2Editor.Range -> one(ed.format(e.value))
+        is Ps2Editor.Step -> one(e.node.value())
+        is Ps2Editor.Text -> emptyList()
+    }
 }
 
 // ---- dialogs and options ----

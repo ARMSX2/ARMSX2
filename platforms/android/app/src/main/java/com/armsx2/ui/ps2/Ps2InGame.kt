@@ -42,6 +42,13 @@ object Ps2InGame {
      * PS2 Mode's own; true when it did.
      */
     @Volatile var route: ((com.armsx2.ui.InGameScreen) -> Boolean)? = null
+
+    /**
+     * Where the menu was left, list by list (key and chosen row), for the game it was left in: it
+     * opens there again, as long as the same game is running.
+     */
+    internal var lastPath: List<Pair<String, Int>> = emptyList()
+    internal var lastGame: String? = null
 }
 
 private const val ROOT_KEY = "ingame"
@@ -210,12 +217,36 @@ internal fun Ps2InGameMenu() {
     DisposableEffect(Unit) { onDispose { Ps2InGame.route = null } }
     // The menu's own music, the BIOS's main theme, from its BIOS.
     LaunchedEffect(Unit) { activeBiosFile(context)?.let { Ps2Music.setBios(it) } }
-    // The first list opens with the menu; closing it (Circle) resumes the game.
+    // The first list opens with the menu, where it was left in this game; closing it (Circle)
+    // resumes the game.
     val opened = remember { booleanArrayOf(false) }
+    val gameKey = game?.uri?.toString()
     LaunchedEffect(Unit) {
         c.roots = listOf(root)
-        c.open(root)
+        c.open(root, silent = true)
+        val path = if (Ps2InGame.lastGame == gameKey) Ps2InGame.lastPath else emptyList()
+        // Each list after the first is found by its key in the one before; the walk stops at the
+        // first that is not there any more (a list that only shows in some states).
+        for ((depth, step) in path.withIndex()) {
+            val level = c.levels.getOrNull(depth) ?: break
+            if (level.node.key != step.first) break
+            // A settings tab's rows arrive as its tab is composed, a frame or two after it opens.
+            var wait = 0
+            while (level.children.isEmpty() && wait++ < 30) androidx.compose.runtime.withFrameNanos { }
+            level.focus = step.second.coerceIn(0, (level.children.size - 1).coerceAtLeast(0))
+            val next = path.getOrNull(depth + 1) ?: break
+            val child = level.children.firstOrNull { it.key == next.first } as? Ps2Node.Folder ?: break
+            c.open(child, silent = true)
+            if (c.levels.size != depth + 2) break
+        }
         opened[0] = true
+    }
+    // Where the menu is, kept as it moves.
+    androidx.compose.runtime.SideEffect {
+        if (opened[0] && c.levels.firstOrNull()?.node?.key == ROOT_KEY) {
+            Ps2InGame.lastPath = c.levels.map { it.node.key to it.focus }
+            Ps2InGame.lastGame = gameKey
+        }
     }
     LaunchedEffect(c.levels.size) {
         if (opened[0] && c.levels.isEmpty()) vm.resumeImmediately()
@@ -224,21 +255,17 @@ internal fun Ps2InGameMenu() {
     Ps2Layers(inGame = true) {
         for (level in c.levels) (level.node as? Ps2Node.Folder)?.host?.let { host -> key(level.node.key) { Ps2HiddenHost { host() } } }
         val font = Ps2Assets.font.value
-        val level = c.levels.lastOrNull()
-        // The whole screen is the menu's, as the console's own: black, and the PS2 menu's scene
-        // behind the lists that stand in it (the orbs, System Configuration's room).
+        // Only the menu's own lists: until its first is open, what PS2 Mode had open before the
+        // game (the Browser) is not shown for a frame.
+        val level = c.levels.lastOrNull()?.takeIf { c.levels.firstOrNull()?.node?.key == ROOT_KEY }
+        // The whole screen is the menu's, every list on the same backdrop: the game's own icon
+        // colours, as the Icon Museum shows an icon, else the Browser's dimmed room.
         Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black) }
-        val bios = remember { activeBiosFile(context) }
-        if (bios != null) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { ctx -> Ps2View(ctx, bios, onExit = {}, onOpen = { _, _ -> }) },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
         if (font != null && level != null) {
             val folder = level.node as? Ps2Node.Folder
             Ps2FrameBox { unit, _, _ ->
                 Box(Modifier.fillMaxSize()) {
+                    if (folder?.layout != Ps2Layout.DETAIL) Ps2RoomBackdrop(game?.let { Ps2Art.Game(it) }, unit)
                     when (folder?.layout) {
                         Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
                         Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)

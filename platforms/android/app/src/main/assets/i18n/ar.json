@@ -2267,5 +2267,11 @@
   "ps2.exists": "تحتوي %s على هذه البيانات بالفعل.",
   "ps2.cardUnsupported": "يمكن نسخ ملفات الحفظ وحذفها على بطاقات الذاكرة بسعة 8 ميغابايت.",
   "ps2.saveFailed": "تعذر تغيير بطاقة الذاكرة. بقيت كما كانت.",
-  "ps2.unformatted": "%s غير مهيأة."
+  "ps2.unformatted": "%s غير مهيأة.",
+  "ps2.browserArt": "يعرض المتصفح",
+  "ps2.browserArt.icons": "أيقونات بطاقة الذاكرة",
+  "ps2.browserArt.covers2d": "الأغلفة (ثنائية الأبعاد)",
+  "ps2.browserArt.covers3d": "الأغلفة (ثلاثية الأبعاد)",
+  "ps2.music": "الموسيقى",
+  "ps2.musicVolume": "مستوى صوت الموسيقى"
 }

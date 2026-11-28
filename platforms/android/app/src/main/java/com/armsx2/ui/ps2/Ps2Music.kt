@@ -17,10 +17,30 @@ import kotlin.math.tanh
  * Configuration's (SNDCLOKS) there; both on the SNDBOOT instrument bank, each an intro and then a
  * loop back to its loop mark for ever (NRPN 20 and 30, as the sequences carry them). A five-minute
  * loop is too long to render up front, so it is synthesised a block at a time on its own thread.
- * It stands in for the library music, so it follows that music's switch and volume.
+ * It has its own switch and volume, as PS2 Mode does not show the library music's.
  */
 object Ps2Music {
     enum class Theme(val resource: String) { MENU("SNDWARNS"), CLOCK("SNDCLOKS") }
+
+    private const val ENABLED_KEY = "ps2.music"
+    private const val VOLUME_KEY = "ps2.musicVolume"
+
+    /** PS2 Mode's own music switch and volume (System Configuration, Library): on, at half, to begin with. */
+    val enabled = androidx.compose.runtime.mutableStateOf(
+        runCatching { com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean(ENABLED_KEY, true) }.getOrDefault(true))
+    val volumePercent = androidx.compose.runtime.mutableIntStateOf(
+        runCatching { com.armsx2.runtime.MainActivityRuntime.prefs.getInt(VOLUME_KEY, 50) }.getOrDefault(50))
+
+    fun setEnabled(on: Boolean) {
+        enabled.value = on
+        com.armsx2.runtime.MainActivityRuntime.prefs.edit().putBoolean(ENABLED_KEY, on).apply()
+        if (!on) stop()
+    }
+
+    fun setVolume(percent: Int) {
+        volumePercent.intValue = percent.coerceIn(0, 100)
+        com.armsx2.runtime.MainActivityRuntime.prefs.edit().putInt(VOLUME_KEY, volumePercent.intValue).apply()
+    }
 
     @Volatile private var biosFile: File? = null
     private var player: Player? = null
@@ -33,7 +53,7 @@ object Ps2Music {
     @Synchronized
     fun play(theme: Theme) {
         val bios = biosFile ?: return
-        if (!com.armsx2.LibraryMusic.enabled.value) { stop(); return }
+        if (!enabled.value) { stop(); return }
         val now = player
         if (now != null && now.theme == theme && !now.ending) return
         now?.end()
@@ -196,6 +216,67 @@ object Ps2Music {
         fun r(x: Float) = right.run(x)
     }
 
+    /**
+     * The sequence played voice by voice, a sample at a time: notes start as the song reaches them
+     * and the song goes back to its loop mark at the loop's end. Each [step] gives the dry mix and
+     * what goes to the reverb.
+     */
+    private class Synth(
+        private val song: Song,
+        private val programs: Map<Int, Ps2Sound.Program>,
+        private val bd: ByteArray,
+        private val samples: HashMap<Int, Ps2Sound.Sample>,
+    ) {
+        private val rate = Ps2Sound.RATE
+        private val voices = ArrayList<Voice>()
+        private val loops = song.loopEnd > song.loopStart
+        private var t = 0.0
+        private var next = 0
+        val out = FloatArray(4)
+        /** False once a song with no loop has played out. */
+        var playing = true
+            private set
+
+        fun step() {
+            out[0] = 0f; out[1] = 0f; out[2] = 0f; out[3] = 0f
+            while (next < song.notes.size && song.notes[next].start <= t) {
+                val note = song.notes[next++]
+                val prog = programs[note.program] ?: continue
+                for (tone in prog.tones) {
+                    if (note.key !in tone.kmin..tone.kmax) continue
+                    val s = samples.getOrPut(tone.addr) { Ps2Sound.decode(bd, tone.addr) }
+                    val ratio = Ps2Sound.PS1_SCALE * 2.0.pow((note.key - tone.root + tone.fine / 128.0) / 12.0)
+                    val g = (note.vel / 127f) * (tone.vol / 127f) * (prog.vol / 127f) * (note.vol / 127f)
+                    val (pl, pr) = Ps2Sound.panGains(((tone.pan - 64) + (prog.pan - 64) + note.pan).toFloat())
+                    voices += Voice(s, ratio, pl * g, pr * g, tone.reverb, tone.adsr1, tone.adsr2, (note.length * rate).toInt())
+                }
+            }
+            var i = 0
+            while (i < voices.size) {
+                val v = voices[i]
+                val s = v.sample
+                val len = s.pcm.size
+                if (v.done || len < 2 || (s.loop < 0 && v.pos >= len - 1)) { voices.removeAt(i); continue }
+                var p = v.pos
+                if (s.loop >= 0 && p >= s.loop) p = s.loop + (p - s.loop) % max(1, len - s.loop)
+                val k = p.toInt(); val f = (p - k).toFloat()
+                val j = if (k + 1 >= len) (if (s.loop >= 0) s.loop else len - 1) else k + 1
+                val x = (s.pcm[k] * (1 - f) + s.pcm[j] * f) * v.env()
+                out[0] += x * v.gl; out[1] += x * v.gr
+                if (v.wet) { out[2] += x * v.gl; out[3] += x * v.gr }
+                v.pos += v.ratio
+                i++
+            }
+            t += 1.0 / rate
+            if (loops && t >= song.loopEnd) {
+                t = song.loopStart + (t - song.loopEnd)
+                next = song.notes.indexOfFirst { it.start >= song.loopStart }.coerceAtLeast(0)
+            } else if (!loops && t > song.end + 8.0) {
+                playing = false
+            }
+        }
+    }
+
     private class Player(val theme: Theme, val bios: File) : Thread("ps2-music") {
         @Volatile var ending = false
 
@@ -217,30 +298,23 @@ object Ps2Music {
             val song = parse(sq)
             if (song.notes.isEmpty()) return
             val samples = HashMap<Int, Ps2Sound.Sample>()
-            // How loud it gets: the most its notes add up to at once, each at its sample's peak, of
-            // which voices sounding together reach about half; scaled so that comes to 0.9, as the
-            // boot's music and the menu's sounds are.
-            val master = run {
-                val peaks = HashMap<Int, Float>()
-                val steps = ArrayList<Pair<Double, Float>>()
-                for (note in song.notes) {
-                    val prog = programs[note.program] ?: continue
-                    for (tone in prog.tones) {
-                        if (note.key !in tone.kmin..tone.kmax) continue
-                        val peak = peaks.getOrPut(tone.addr) {
-                            samples.getOrPut(tone.addr) { Ps2Sound.decode(bd, tone.addr) }.pcm.fold(0f) { m, v -> max(m, kotlin.math.abs(v)) }
-                        }
-                        val g = peak * (note.vel / 127f) * (tone.vol / 127f) * (prog.vol / 127f) * (note.vol / 127f)
-                        steps += note.start to g
-                        steps += (note.start + note.length + 0.3) to -g
-                    }
-                }
-                steps.sortBy { it.first }
-                var sum = 0f; var most = 0f
-                for ((_, g) in steps) { sum += g; most = max(most, sum) }
-                (0.9f / (0.55f * most).coerceAtLeast(0.05f)).coerceAtMost(4f)
-            }
             val rate = Ps2Sound.RATE
+            // How loud it is: its first 30 seconds played through once, unheard, and the mix scaled
+            // so its loudest moment comes to 0.9, as the boot's music and the menu's sounds are.
+            val master = run {
+                val probe = Synth(song, programs, bd, samples)
+                val reverb = Reverb()
+                var most = 1e-4f
+                var n = 0
+                while (n < rate * 30 && probe.playing && !ending) {
+                    probe.step()
+                    val o = probe.out
+                    most = max(most, max(kotlin.math.abs(o[0] + 0.45f * reverb.l(o[2])), kotlin.math.abs(o[1] + 0.45f * reverb.r(o[3]))))
+                    n++
+                }
+                (0.9f / most).coerceIn(0.25f, 12f)
+            }
+            if (ending) return
             val block = 1024
             val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
             val track = AudioTrack.Builder()
@@ -253,14 +327,9 @@ object Ps2Music {
                 .build()
             try {
                 track.play()
-                val voices = ArrayList<Voice>()
-                val l = FloatArray(block); val r = FloatArray(block)
-                val wl = FloatArray(block); val wr = FloatArray(block)
-                val pcm = ShortArray(block * 2)
+                val synth = Synth(song, programs, bd, samples)
                 val reverb = Reverb()
-                val loops = song.loopEnd > song.loopStart
-                var t = 0.0 // seconds into the song
-                var next = 0
+                val pcm = ShortArray(block * 2)
                 var gain = 0f
                 val fadeStep = 1f / (1.5f * rate) // a second and a half in or out
                 while (true) {
@@ -269,56 +338,19 @@ object Ps2Music {
                         while (!foreground && !ending) LockSupport.park(this)
                         track.play()
                     }
-                    java.util.Arrays.fill(l, 0f); java.util.Arrays.fill(r, 0f)
-                    java.util.Arrays.fill(wl, 0f); java.util.Arrays.fill(wr, 0f)
+                    val volume = volumePercent.intValue.coerceIn(0, 100) / 100f
                     for (n in 0 until block) {
-                        // Notes due now start; past the loop's end the song goes back to its mark.
-                        while (next < song.notes.size && song.notes[next].start <= t) {
-                            val note = song.notes[next++]
-                            val prog = programs[note.program] ?: continue
-                            for (tone in prog.tones) {
-                                if (note.key !in tone.kmin..tone.kmax) continue
-                                val s = samples.getOrPut(tone.addr) { Ps2Sound.decode(bd, tone.addr) }
-                                val ratio = Ps2Sound.PS1_SCALE * 2.0.pow((note.key - tone.root + tone.fine / 128.0) / 12.0)
-                                val g = (note.vel / 127f) * (tone.vol / 127f) * (prog.vol / 127f) * (note.vol / 127f)
-                                val (pl, pr) = Ps2Sound.panGains(((tone.pan - 64) + (prog.pan - 64) + note.pan).toFloat())
-                                voices += Voice(s, ratio, pl * g, pr * g, tone.reverb, tone.adsr1, tone.adsr2, (note.length * rate).toInt())
-                            }
-                        }
-                        var i = 0
-                        while (i < voices.size) {
-                            val v = voices[i]
-                            val s = v.sample
-                            val len = s.pcm.size
-                            if (v.done || len < 2 || (s.loop < 0 && v.pos >= len - 1)) { voices.removeAt(i); continue }
-                            var p = v.pos
-                            if (s.loop >= 0 && p >= s.loop) p = s.loop + (p - s.loop) % max(1, len - s.loop)
-                            val k = p.toInt(); val f = (p - k).toFloat()
-                            val j = if (k + 1 >= len) (if (s.loop >= 0) s.loop else len - 1) else k + 1
-                            val x = (s.pcm[k] * (1 - f) + s.pcm[j] * f) * v.env()
-                            l[n] += x * v.gl; r[n] += x * v.gr
-                            if (v.wet) { wl[n] += x * v.gl; wr[n] += x * v.gr }
-                            v.pos += v.ratio
-                            i++
-                        }
-                        t += 1.0 / rate
-                        if (loops && t >= song.loopEnd) {
-                            t = song.loopStart + (t - song.loopEnd)
-                            next = song.notes.indexOfFirst { it.start >= song.loopStart }.coerceAtLeast(0)
-                        } else if (!loops && t > song.end + 8.0) {
-                            return
-                        }
-                    }
-                    val volume = com.armsx2.LibraryMusic.volumePercent.value.coerceIn(0, 100) / 100f
-                    for (n in 0 until block) {
+                        synth.step()
+                        val o = synth.out
                         gain = if (ending) max(0f, gain - fadeStep) else min(1f, gain + fadeStep)
-                        val ol = tanh((l[n] + 0.45f * reverb.l(wl[n])) * master) * gain * volume
-                        val or = tanh((r[n] + 0.45f * reverb.r(wr[n])) * master) * gain * volume
+                        val ol = tanh((o[0] + 0.45f * reverb.l(o[2])) * master) * gain * volume
+                        val or = tanh((o[1] + 0.45f * reverb.r(o[3])) * master) * gain * volume
                         pcm[n * 2] = (ol * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                         pcm[n * 2 + 1] = (or * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                     }
                     track.write(pcm, 0, pcm.size)
                     if (ending && gain <= 0f) return
+                    if (!synth.playing) return
                 }
             } finally {
                 runCatching { track.pause(); track.flush(); track.release() }

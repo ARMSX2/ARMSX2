@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s上已有此数据。",
   "ps2.cardUnsupported": "可在 8 MB 记忆卡上复制和删除存档。",
   "ps2.saveFailed": "无法更改记忆卡。记忆卡保持原样。",
-  "ps2.unformatted": "%s尚未格式化。"
+  "ps2.unformatted": "%s尚未格式化。",
+  "ps2.browserArt": "浏览器显示",
+  "ps2.browserArt.icons": "记忆卡图标",
+  "ps2.browserArt.covers2d": "封面 (2D)",
+  "ps2.browserArt.covers3d": "封面 (3D)",
+  "ps2.music": "音乐",
+  "ps2.musicVolume": "音乐音量"
 }

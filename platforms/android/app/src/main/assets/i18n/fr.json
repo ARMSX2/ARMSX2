@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s contient déjà ces données.",
   "ps2.cardUnsupported": "Les sauvegardes peuvent être copiées et supprimées sur les cartes mémoire de 8 Mo.",
   "ps2.saveFailed": "La carte mémoire n'a pas pu être modifiée. Elle est restée telle quelle.",
-  "ps2.unformatted": "%s n'est pas formatée."
+  "ps2.unformatted": "%s n'est pas formatée.",
+  "ps2.browserArt": "Le Navigateur affiche",
+  "ps2.browserArt.icons": "Icônes de carte mémoire",
+  "ps2.browserArt.covers2d": "Jaquettes (2D)",
+  "ps2.browserArt.covers3d": "Jaquettes (3D)",
+  "ps2.music": "Musique",
+  "ps2.musicVolume": "Volume de la musique"
 }

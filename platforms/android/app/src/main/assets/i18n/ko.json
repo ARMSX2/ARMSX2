@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s에 이미 이 데이터가 있습니다.",
   "ps2.cardUnsupported": "세이브 데이터는 8MB 메모리 카드에서 복사하고 삭제할 수 있습니다.",
   "ps2.saveFailed": "메모리 카드를 변경하지 못했습니다. 원래 상태 그대로입니다.",
-  "ps2.unformatted": "%s이(가) 포맷되지 않았습니다."
+  "ps2.unformatted": "%s이(가) 포맷되지 않았습니다.",
+  "ps2.browserArt": "브라우저 표시",
+  "ps2.browserArt.icons": "메모리 카드 아이콘",
+  "ps2.browserArt.covers2d": "커버 (2D)",
+  "ps2.browserArt.covers3d": "커버 (3D)",
+  "ps2.music": "음악",
+  "ps2.musicVolume": "음악 볼륨"
 }

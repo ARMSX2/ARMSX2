@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s sudah memiliki data ini.",
   "ps2.cardUnsupported": "Simpanan dapat disalin dan dihapus pada kartu memori 8 MB.",
   "ps2.saveFailed": "Kartu memori tidak dapat diubah. Kartu tetap seperti semula.",
-  "ps2.unformatted": "%s belum diformat."
+  "ps2.unformatted": "%s belum diformat.",
+  "ps2.browserArt": "Browser menampilkan",
+  "ps2.browserArt.icons": "Ikon kartu memori",
+  "ps2.browserArt.covers2d": "Sampul (2D)",
+  "ps2.browserArt.covers3d": "Sampul (3D)",
+  "ps2.music": "Musik",
+  "ps2.musicVolume": "Volume musik"
 }

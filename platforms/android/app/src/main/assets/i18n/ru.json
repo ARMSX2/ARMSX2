@@ -2266,5 +2266,11 @@
   "ps2.exists": "На %s уже есть эти данные.",
   "ps2.cardUnsupported": "Сохранения можно копировать и удалять на картах памяти 8 МБ.",
   "ps2.saveFailed": "Не удалось изменить карту памяти. Она осталась без изменений.",
-  "ps2.unformatted": "%s не отформатирована."
+  "ps2.unformatted": "%s не отформатирована.",
+  "ps2.browserArt": "Браузер показывает",
+  "ps2.browserArt.icons": "Значки карты памяти",
+  "ps2.browserArt.covers2d": "Обложки (2D)",
+  "ps2.browserArt.covers3d": "Обложки (3D)",
+  "ps2.music": "Музыка",
+  "ps2.musicVolume": "Громкость музыки"
 }

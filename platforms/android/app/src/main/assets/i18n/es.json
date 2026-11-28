@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s ya tiene estos datos.",
   "ps2.cardUnsupported": "Las partidas se pueden copiar y eliminar en tarjetas de memoria de 8 MB.",
   "ps2.saveFailed": "No se pudo modificar la tarjeta de memoria. Sigue como estaba.",
-  "ps2.unformatted": "%s no está formateada."
+  "ps2.unformatted": "%s no está formateada.",
+  "ps2.browserArt": "El Navegador muestra",
+  "ps2.browserArt.icons": "Iconos de tarjeta de memoria",
+  "ps2.browserArt.covers2d": "Portadas (2D)",
+  "ps2.browserArt.covers3d": "Portadas (3D)",
+  "ps2.music": "Música",
+  "ps2.musicVolume": "Volumen de la música"
 }

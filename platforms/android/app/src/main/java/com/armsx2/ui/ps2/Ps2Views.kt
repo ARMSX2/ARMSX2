@@ -149,10 +149,14 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
                         if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
-                        if (c.editing != null) {
+                        val e = c.editing
+                        if (e != null) {
+                            // The value itself sets it; left of it (its arrow included) steps back,
+                            // right of it on.
+                            val (x0, x1) = rowEditorSpan(font, e)
                             when {
-                                fx < ROWS_VALUE_LEFT - 10f -> c.move(-1, 0)
-                                fx > ROWS_VALUE_LEFT + 150f -> c.move(1, 0)
+                                fx < x0 -> c.move(-1, 0)
+                                fx > x1 -> c.move(1, 0)
                                 else -> c.confirm()
                             }
                             return@detectTapGestures
@@ -170,8 +174,15 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             }
             .pointerInput(level) {
                 var dragged = 0f
-                detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
-                    if (c.editing != null) return@detectDragGestures
+                var across = 0f
+                detectDragGestures(onDragStart = { dragged = 0f; across = 0f }) { _, d ->
+                    // Editing, a finger drawn sideways moves the value a step every 14 frame pixels.
+                    if (c.editing != null) {
+                        across += d.x / unit
+                        while (across >= 14f) { c.move(1, 0); across -= 14f }
+                        while (across <= -14f) { c.move(-1, 0); across += 14f }
+                        return@detectDragGestures
+                    }
                     dragged += d.y / unit
                     while (dragged <= -ROWS_PITCH) { c.move(0, 1); dragged += ROWS_PITCH }
                     while (dragged >= ROWS_PITCH) { c.move(0, -1); dragged -= ROWS_PITCH }
@@ -232,6 +243,24 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
 }
 
+/** What a row's editor shows: the value, and whether it can step back and on. */
+private fun rowEditorValue(e: Ps2Controller.Editing): Triple<String, Boolean, Boolean> =
+    when (val ed = e.node.editor) {
+        is Ps2Editor.Toggle -> Triple(I18n.get(if (e.choice == 0) "common.on" else "common.off"), e.choice > 0, e.choice < 1)
+        is Ps2Editor.Choice -> Triple(ed.labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < ed.labels.lastIndex)
+        is Ps2Editor.Range -> Triple(ed.format(e.value), e.value > ed.min, e.value < ed.max)
+        is Ps2Editor.Step -> Triple(e.node.value(), true, true)
+        is Ps2Editor.Text -> Triple("", false, false)
+    }
+
+/** Where a row editor's value runs across the frame, for touch. */
+private fun rowEditorSpan(font: Ps2ComposeFont, e: Ps2Controller.Editing): Pair<Float, Float> {
+    val label = rowEditorValue(e).first
+    val x = ROWS_VALUE_LEFT + 22f
+    val w = font.width(label, fitScale(font, label, ROWS_SCALE, 616f - x - 26f))
+    return x to x + w
+}
+
 /** A setting being changed in a row: its value between arrows, in the choice blue. */
 private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing, y: Float, unit: Float) {
     val (label, left, right) = when (val ed = e.node.editor) {
@@ -241,14 +270,15 @@ private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editi
         is Ps2Editor.Step -> Triple(e.node.value(), true, true)
         is Ps2Editor.Text -> Triple("", false, false)
     }
-    val x = ROWS_VALUE_LEFT + 14f
-    val s = fitScale(font, label, ROWS_SCALE, 616f - x - 18f)
+    // Room for finger-sized arrows either side.
+    val x = ROWS_VALUE_LEFT + 22f
+    val s = fitScale(font, label, ROWS_SCALE, 616f - x - 26f)
     ps2Text(font, label, x, y, unit, Ps2Colors.Choice, s)
     val my = y + 12f
     val w = font.width(label, s)
     val grey = Color(0xFFC8C8C8)
-    if (left) drawPath(Path().apply { moveTo((x - 12f) * unit, my * unit); lineTo((x - 4f) * unit, (my - 6f) * unit); lineTo((x - 4f) * unit, (my + 6f) * unit); close() }, grey)
-    if (right) drawPath(Path().apply { moveTo((x + w + 12f) * unit, my * unit); lineTo((x + w + 4f) * unit, (my - 6f) * unit); lineTo((x + w + 4f) * unit, (my + 6f) * unit); close() }, grey)
+    if (left) drawPath(Path().apply { moveTo((x - 20f) * unit, my * unit); lineTo((x - 6f) * unit, (my - 9f) * unit); lineTo((x - 6f) * unit, (my + 9f) * unit); close() }, grey)
+    if (right) drawPath(Path().apply { moveTo((x + w + 20f) * unit, my * unit); lineTo((x + w + 6f) * unit, (my - 9f) * unit); lineTo((x + w + 6f) * unit, (my + 9f) * unit); close() }, grey)
 }
 
 private fun DrawScope.moreMark(x: Float, y: Float, up: Boolean, unit: Float) {

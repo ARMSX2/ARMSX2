@@ -89,8 +89,7 @@ fun Ps2ShutdownOverlay() {
 }
 
 /**
- * ARMSX2's intro, as BootSplashActivity plays it at launch: the bundled one cropped to fill the
- * screen, or the player's own shown whole.
+ * ARMSX2's intro, as BootSplashActivity plays it at launch: the whole video, fitted to the screen.
  */
 @Composable
 private fun Ps2IntroVideo(onDone: () -> Unit) {
@@ -127,7 +126,7 @@ private fun Ps2IntroVideo(onDone: () -> Unit) {
                                 setSurface(Surface(st))
                                 isLooping = false
                                 setOnPreparedListener {
-                                    scale(view, it, width, height, fill = custom == null)
+                                    scale(view, it, width, height)
                                     start()
                                 }
                                 setOnCompletionListener { onDone() }
@@ -141,8 +140,7 @@ private fun Ps2IntroVideo(onDone: () -> Unit) {
                     }
 
                     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                        val custom = com.armsx2.BootIntro.customFile(context).takeIf { it.length() > 0L }
-                        player?.let { scale(this@apply, it, width, height, fill = custom == null) }
+                        player?.let { scale(this@apply, it, width, height) }
                     }
 
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
@@ -154,8 +152,8 @@ private fun Ps2IntroVideo(onDone: () -> Unit) {
     )
 }
 
-/** Fill the view and crop the overflow ([fill]), or fit inside it, about the centre. */
-private fun scale(view: TextureView, mp: MediaPlayer, viewWidth: Int, viewHeight: Int, fill: Boolean) {
+/** The whole video inside the view, about its centre, as the app's own intro shows it (a VideoView fits it). */
+private fun scale(view: TextureView, mp: MediaPlayer, viewWidth: Int, viewHeight: Int, fill: Boolean = false) {
     val videoWidth = mp.videoWidth.takeIf { it > 0 } ?: return
     val videoHeight = mp.videoHeight.takeIf { it > 0 } ?: return
     if (viewWidth <= 0 || viewHeight <= 0) return

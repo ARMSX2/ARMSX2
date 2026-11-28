@@ -221,12 +221,7 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
                 if (!HomeShortcuts.pin(context, game)) controller.tell(I18n.get("games.addToHome.unsupported"))
             }
         }
-        if (home.state.value.recentGames.any { it.uri == game.uri }) {
-            actions += Ps2Node.Action("recent", I18n.get("games.removeRecent")) {
-                home.removeFromRecent(game)
-                controller.back()
-            }
-        }
+        // No Remove from Recently Played: PS2 Mode has no Recently Played row to take a game from.
         val isElf = game.uri.toString().endsWith(".elf", ignoreCase = true) || game.extension.equals("ELF", ignoreCase = true)
         if (!isElf && game.extension != com.armsx2.arcade.Arcade.BADGE) {
             actions += Ps2Node.Action("quickload", I18n.get("games.quickLoad")) {
@@ -472,6 +467,7 @@ private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
     val sortBy = str("textures.online.sort.label")
     val sortLabels = listOf(str("games.overflow.sortTitle"), str("games.overflow.sortRecent"))
     val spinLabels = listOf(str("games.overflow.iconMotion.spin"), str("games.overflow.iconMotion.noSpin"))
+    val artLabels = listOf(str("ps2.browserArt.icons"), str("ps2.browserArt.covers2d"), str("ps2.browserArt.covers3d"))
     val nodes = listOf(
         Ps2Node.Action("library.rescan", str("games.card.rescanRomsFolder")) { home.refresh() },
         Ps2Node.Setting(
@@ -489,6 +485,19 @@ private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
             key = "library.spin", title = str("games.overflow.iconMotion"),
             editor = Ps2Editor.Choice(spinLabels, { if (MemcardCovers.spin.value) 0 else 1 }) { i -> MemcardCovers.setSpin(i == 0) },
             value = { spinLabels[if (MemcardCovers.spin.value) 0 else 1] },
+        ),
+        // The BIOS's own music (the main theme, System Configuration's), with its own switch and volume.
+        toggle("library.music", str("ps2.music"), { Ps2Music.enabled.value }) { Ps2Music.setEnabled(it) },
+        Ps2Node.Setting(
+            key = "library.musicVolume", title = str("ps2.musicVolume"),
+            editor = Ps2Editor.Range(0f, 100f, 5f, { Ps2Music.volumePercent.intValue.toFloat() }, { Ps2Music.setVolume(Math.round(it)) }, { "${Math.round(it)}%" }),
+            value = { "${Ps2Music.volumePercent.intValue}%" },
+        ),
+        // What the Browser shows each game by: its memory card icon, or its cover, flat or as a case.
+        Ps2Node.Setting(
+            key = "library.browserArt", title = str("ps2.browserArt"),
+            editor = Ps2Editor.Choice(artLabels, { Ps2BrowserArt.mode.intValue }) { i -> Ps2BrowserArt.set(i) },
+            value = { artLabels[Ps2BrowserArt.mode.intValue.coerceIn(0, artLabels.size - 1)] },
         ),
         online,
         museum,

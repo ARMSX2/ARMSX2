@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s zaten bu verileri içeriyor.",
   "ps2.cardUnsupported": "Kayıtlar 8 MB hafıza kartlarında kopyalanıp silinebilir.",
   "ps2.saveFailed": "Hafıza kartı değiştirilemedi. Olduğu gibi duruyor.",
-  "ps2.unformatted": "%s biçimlendirilmemiş."
+  "ps2.unformatted": "%s biçimlendirilmemiş.",
+  "ps2.browserArt": "Tarayıcıda gösterilen",
+  "ps2.browserArt.icons": "Hafıza kartı simgeleri",
+  "ps2.browserArt.covers2d": "Kapaklar (2D)",
+  "ps2.browserArt.covers3d": "Kapaklar (3D)",
+  "ps2.music": "Müzik",
+  "ps2.musicVolume": "Müzik sesi"
 }

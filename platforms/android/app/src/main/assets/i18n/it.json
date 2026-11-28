@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s contiene già questi dati.",
   "ps2.cardUnsupported": "I salvataggi si possono copiare ed eliminare sulle memory card da 8 MB.",
   "ps2.saveFailed": "Non è stato possibile modificare la memory card. È rimasta com'era.",
-  "ps2.unformatted": "%s non è formattata."
+  "ps2.unformatted": "%s non è formattata.",
+  "ps2.browserArt": "Il Browser mostra",
+  "ps2.browserArt.icons": "Icone della memory card",
+  "ps2.browserArt.covers2d": "Copertine (2D)",
+  "ps2.browserArt.covers3d": "Copertine (3D)",
+  "ps2.music": "Musica",
+  "ps2.musicVolume": "Volume della musica"
 }

@@ -2267,5 +2267,11 @@
   "ps2.exists": "%s มีข้อมูลนี้อยู่แล้ว",
   "ps2.cardUnsupported": "คัดลอกและลบเซฟได้ในเมมโมรีการ์ดขนาด 8 MB",
   "ps2.saveFailed": "เปลี่ยนแปลงเมมโมรีการ์ดไม่ได้ การ์ดยังคงเหมือนเดิม",
-  "ps2.unformatted": "%s ยังไม่ได้ฟอร์แมต"
+  "ps2.unformatted": "%s ยังไม่ได้ฟอร์แมต",
+  "ps2.browserArt": "เบราว์เซอร์แสดง",
+  "ps2.browserArt.icons": "ไอคอนเมมโมรีการ์ด",
+  "ps2.browserArt.covers2d": "ปก (2D)",
+  "ps2.browserArt.covers3d": "ปก (3D)",
+  "ps2.music": "เพลง",
+  "ps2.musicVolume": "ระดับเสียงเพลง"
 }

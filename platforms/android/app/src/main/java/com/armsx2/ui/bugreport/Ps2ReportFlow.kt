@@ -130,12 +130,18 @@ internal fun Ps2ReportFlow(controller: Ps2Controller, inGame: Boolean) {
     val stage = BugReportFlow.stage
     LaunchedEffect(session, stage) {
         closeQuietly(FLOW_KEY)
-        if (session != null) controller.open(flowPage(controller, context, scope, session, stage) { quiet[0] })
+        if (session != null) {
+            controller.open(flowPage(controller, context, scope, session, stage) { quiet[0] })
+            focusFirstChoice(controller)
+        }
     }
     // Circle on a page steps back; with the flow still going, its page comes back for that screen.
     val open = controller.levels.any { it.node.key == FLOW_KEY }
     LaunchedEffect(session, open) {
-        if (session != null && !open && BugReportFlow.session === session) controller.open(flowPage(controller, context, scope, session, BugReportFlow.stage) { quiet[0] })
+        if (session != null && !open && BugReportFlow.session === session) {
+            controller.open(flowPage(controller, context, scope, session, BugReportFlow.stage) { quiet[0] })
+            focusFirstChoice(controller)
+        }
     }
     // What will be sent is worked out when the consent screen first shows.
     LaunchedEffect(session, stage) {
@@ -144,6 +150,24 @@ internal fun Ps2ReportFlow(controller: Ps2Controller, inGame: Boolean) {
             session.preparing = true
             try { withContext(Dispatchers.IO) { BugReport.prepare(session) } } finally { session.preparing = false }
         }
+    }
+}
+
+/**
+ * A page opens on its first choice (the description to type, the toggles), not on the words above
+ * it, so the pad is on something to press; the words stay in sight above it. The page's rows arrive
+ * a frame after it opens.
+ */
+private suspend fun focusFirstChoice(controller: Ps2Controller) {
+    var wait = 0
+    while (wait++ < 30) {
+        val level = controller.levels.lastOrNull()?.takeIf { it.node.key == FLOW_KEY } ?: return
+        val rows = level.children
+        if (rows.isNotEmpty()) {
+            level.focus = rows.indexOfFirst { it !is com.armsx2.ui.ps2.Ps2Node.Line }.coerceAtLeast(0)
+            return
+        }
+        androidx.compose.runtime.withFrameNanos { }
     }
 }
 
