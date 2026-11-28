@@ -7,9 +7,26 @@ package com.armsx2.ui.ps2
  * beside the main menu's ring of orbs on black. Set in one place, from the lists open ([Ps2Overlay]).
  */
 object Ps2Room {
-    enum class Kind { NONE, SYSCONF, ORBS }
+    enum class Kind { NONE, SYSCONF, ORBS, CARDS }
 
     @Volatile var kind = Kind.NONE
+
+    /**
+     * The Browser's memory cards ([Kind.CARDS]), drawn by the scene in 3D as the BIOS draws them
+     * ([Ps2CardStage]): each card's centre across at rest, the one flown into or out of, when the
+     * flight in or back started (System.nanoTime, or 0), and the room's colour (0 for the grey).
+     */
+    @Volatile var cardXs = FloatArray(0)
+    @Volatile var cardChosen = -1
+    @Volatile var cardOpenAt = 0L
+    @Volatile var cardCloseAt = 0L
+    @Volatile var roomColour = 0
+
+    /** BIOS frames since [start] (System.nanoTime): the card flight's clock, shared by the scene and the Browser. */
+    fun flightFrames(start: Long, now: Long = System.nanoTime()): Float = (now - start) / 1e9f * FIELDS
+
+    /** The scene has drawn the cards: the Browser's own room and cards stand aside for it. */
+    val cardsDrawn = androidx.compose.runtime.mutableStateOf(false)
 
     /**
      * Bumped when System Configuration is opened from the main menu: the room comes up as the BIOS

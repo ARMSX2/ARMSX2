@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
@@ -213,8 +214,10 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     // opened inside it (any settings list), the main menu's orbs beside other rows and pages, nothing
     // under the Browser's own rooms. Set here, for all of them, so it never drops between screens.
     val top = c.levels.lastOrNull()?.node as? Ps2Node.Folder
+    val cardsPage = top?.key == "browser" && Ps2Ui.browserTab == 1 && c.leavingSince == 0L
     val room = when {
         c.levels.isEmpty() -> Ps2Room.Kind.NONE
+        cardsPage -> Ps2Room.Kind.CARDS
         top?.layout == Ps2Layout.GRID || top?.layout == Ps2Layout.DETAIL || top?.layout == Ps2Layout.INFO -> Ps2Room.Kind.NONE
         c.levels.any { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.LIST } -> Ps2Room.Kind.SYSCONF
         else -> Ps2Room.Kind.ORBS
@@ -225,6 +228,7 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
         Ps2Room.kind = room
         Ps2Room.exiting = sysExiting
         if (!sysExiting) Ps2Room.exitDone = false
+        if (room != Ps2Room.Kind.CARDS && Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = false
     }
     Ps2Layers {
         // The settings tab behind each open list, composed out of sight so its rows reach the list.
@@ -442,7 +446,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         if (opening == 0L && closing == 0L) return@LaunchedEffect
         while (true) {
             withFrameMillis { flightNow = System.nanoTime() }
-            if (opening != 0L && (flightNow - opening) / 1e9f * 59.94f >= Ps2CardFlight.IN) {
+            if (opening != 0L && Ps2Room.flightFrames(opening, flightNow) >= Ps2CardFlight.IN) {
                 val node = Ps2Ui.cardOpeningNode
                 Ps2Ui.cardOpening = 0L
                 Ps2Ui.cardOpeningNode = null
@@ -450,11 +454,11 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 node?.let { c.open(it, silent = true) }
                 break
             }
-            if (closing != 0L && (flightNow - closing) / 1e9f * 59.94f >= Ps2CardFlight.BACK) { Ps2Ui.cardClosing = 0L; break }
+            if (closing != 0L && Ps2Room.flightFrames(closing, flightNow) >= Ps2CardFlight.BACK) { Ps2Ui.cardClosing = 0L; break }
         }
     }
-    val inF = if (opening != 0L) (flightNow - opening).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
-    val backF = if (closing != 0L) (flightNow - closing).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
+    val inF = if (opening != 0L) Ps2Room.flightFrames(opening, max(flightNow, opening)) else -1f
+    val backF = if (closing != 0L) Ps2Room.flightFrames(closing, max(flightNow, closing)) else -1f
     // A card's saves come up after the flight in: its mark grows at the top left, its name and saves after.
     val entryF = if (card != null && Ps2Ui.cardEntry != 0L) (System.nanoTime() - Ps2Ui.cardEntry) / 1e9f * 59.94f else Float.MAX_VALUE
     if (card != null && entryF < Ps2CardFlight.SHOWN) {
@@ -470,7 +474,8 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
     val hintAlpha = when {
         inF >= 0f -> Ps2CardFlight.chromeIn(inF)
-        backF >= 0f -> Ps2CardFlight.chromeBack(backF)
+        // Back, the BIOS shows its hints once the card has settled.
+        backF >= 0f -> ((backF - (Ps2CardFlight.BACK - 2f)) / 2f).coerceIn(0f, 1f)
         card != null -> ((entryF - 6f) / 3f).coerceIn(0f, 1f)
         else -> 1f
     }
@@ -508,8 +513,20 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     ) {
         val margin = LocalPs2Margin.current
         val roomColour = rememberPs2RoomColor(ps2ArtOf(focused))
+        // The Browser's memory cards are the scene's to draw (in 3D, as the BIOS draws them, and
+        // their flights): it is told where they stand and what is flying, and once it has drawn them
+        // the room and the cards here stand aside; the names, hints and orb stay.
+        val cardsByScene = isRoot && Ps2Ui.browserTab == 1 && items.isNotEmpty() && items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card }
+        if (cardsByScene) androidx.compose.runtime.SideEffect {
+            Ps2Room.cardXs = FloatArray(items.size) { cellCentre(it, 0, items.size, shape).x }
+            Ps2Room.cardChosen = if (Ps2Ui.cardOpening != 0L) Ps2Ui.cardOpeningIndex else Ps2Ui.cardClosingIndex
+            Ps2Room.cardOpenAt = Ps2Ui.cardOpening
+            Ps2Room.cardCloseAt = Ps2Ui.cardClosing
+            Ps2Room.roomColour = roomColour?.let { (it.toArgb() and 0xFFFFFF) or 0x01000000 } ?: 0
+        }
+        val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value
         Canvas(Modifier.fillMaxSize()) {
-            browserRoom(unit, margin = margin, colour = roomColour)
+            if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour)
             if (card != null) {
                 // The card's mark grows from a point at the top left as the BIOS brings it, then its name.
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
@@ -565,7 +582,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         }
         // The saves fade in after the flight into their card.
         val cellsAlpha = if (card != null) ((entryF - 6f) / 18f).coerceIn(0f, 1f) else 1f
-        if (!settingsPage) for ((j, node) in shown.withIndex()) {
+        if (!settingsPage && !sceneHasCards) for ((j, node) in shown.withIndex()) {
             val index = first + j
             val p = cellCentre(index, top[0], items.size, shape)
             val flight = when {
@@ -626,7 +643,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
  */
 internal object Ps2CardFlight {
     const val IN = 22f
-    const val BACK = 36f
+    const val BACK = Ps2CardStage.BACK
     /** Frames after the flight in until the card's page is fully up. */
     const val SHOWN = 30f
 
@@ -654,15 +671,20 @@ internal object Ps2CardFlight {
 
     fun cardIn(f: Float, chosen: Boolean) = at((f / IN).coerceIn(0f, 1f), chosen)
 
-    /** Back out: nothing for 12 frames, then the chosen card flies back; the others are in place. */
-    fun cardBack(f: Float, chosen: Boolean): FloatArray =
-        if (!chosen) floatArrayOf(0f, 1f, 0f, 0f, if (f < 12f) 0f else 1f)
-        else if (f < 12f) floatArrayOf(0f, 1f, 0f, 0f, 0f)
-        else at((1f - (f - 12f) / 24f).coerceIn(0f, 1f), true)
+    /** Back out: the room alone while the saves go, then the chosen card flies back; the others are in place. */
+    fun cardBack(f: Float, chosen: Boolean): FloatArray {
+        val wait = Ps2CardStage.BACK_WAIT
+        return if (f < wait) floatArrayOf(0f, 1f, 0f, 0f, 0f)
+        else if (!chosen) floatArrayOf(0f, 1f, 0f, 0f, 1f)
+        else at((1f - (f - wait) / Ps2CardStage.BACK_FLY).coerceIn(0f, 1f), true)
+    }
 
-    /** The names and hints: going over frames 6-12 of the flight in, back over 24-36 of the flight back. */
+    /**
+     * The names and hints: going over frames 6-12 of the flight in; back, the names as the card comes
+     * into sight (the BIOS's at its frame 27), the hints as it settles.
+     */
     fun chromeIn(f: Float) = (1f - (f - 6f) / 6f).coerceIn(0f, 1f)
-    fun chromeBack(f: Float) = ((f - 24f) / 12f).coerceIn(0f, 1f)
+    fun chromeBack(f: Float) = ((f - (Ps2CardStage.BACK_WAIT - 1f)) / 6f).coerceIn(0f, 1f)
 }
 
 /** The room a detail stands in, on its own: [art]'s icon colours, else the Browser's dimmed room. */

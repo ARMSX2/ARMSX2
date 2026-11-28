@@ -226,7 +226,7 @@ internal class Ps2Gl {
      * OFF writes the source; BLEND is (Cs - Cd) As + Cd; ADD is Cs As + Cd; SUB is Cd - Cs As; ADD_FIX is
      * Cs FIX + Cd. The destination alpha always becomes the source alpha, as the GS writes it.
      */
-    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX }
+    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX, LERP_FIX }
 
     /** The GS depth test: none, ALWAYS (draws and writes Z), or GREATER (draws where Z is above the buffer's). */
     enum class Zt { NONE, ALWAYS, GREATER }
@@ -313,6 +313,12 @@ internal class Ps2Gl {
                 GLES30.glEnable(GLES30.GL_BLEND)
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFuncSeparate(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
+            // (Cs - Cd) FIX + Cd: the frame moved toward the source by FIX.
+            Gs.LERP_FIX -> {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
+                GLES30.glBlendFuncSeparate(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA, GLES30.GL_ONE, GLES30.GL_ZERO)
             }
         }
         when (zt) {

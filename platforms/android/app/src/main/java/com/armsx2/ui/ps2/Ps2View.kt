@@ -269,6 +269,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                     when {
                         s == null -> blank()
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
+                        room && kind == Ps2Room.Kind.CARDS -> s.cards(w, h, scale)
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
                             if (covered) s.uncovered()
@@ -1172,6 +1173,24 @@ internal class Ps2Scene(
     // ---- System Configuration's room ----
 
     private val sysRoom = bios?.let { Ps2SysRoom(gl, it) }
+    private val cardStage = bios?.let { runCatching { Ps2CardStage(gl, it) }.getOrNull() }
+
+    /**
+     * The Browser's memory cards, drawn here in 3D as the BIOS draws them, at rest and flown into or
+     * back out of ([Ps2CardStage]); the Browser's names, hints and orb stay over them.
+     */
+    fun cards(w: Int, h: Int, scale: Float) {
+        prepare(w, h, scale)
+        val room = sysRoom
+        val stage = cardStage
+        if (room == null || stage == null || !stage.ready) { present(null, w, h); return }
+        val now = System.nanoTime()
+        val opening = Ps2Room.cardOpenAt.let { if (it == 0L) -1f else Ps2Room.flightFrames(it, now) }
+        val closing = Ps2Room.cardCloseAt.let { if (it == 0L) -1f else Ps2Room.flightFrames(it, now) }
+        stage.draw(room.frame, Ps2Room.cardXs, Ps2Room.cardChosen, opening, closing, Ps2Room.roomColour)
+        present(room.frame, w, h)
+        if (!Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = true
+    }
     private var roomEnteredAt = 0f
     private var roomToken = Ps2Room.entryToken
     /** When the way out to the main menu started (the scene's clock), or -1. */
