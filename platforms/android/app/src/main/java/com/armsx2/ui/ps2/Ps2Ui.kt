@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -233,7 +234,7 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
         else -> Ps2Room.Kind.ORBS
     }
     // System Configuration on its way out to the main menu: the scene plays it, the list fades with it.
-    val sysExiting = c.leavingSince != 0L && c.levels.singleOrNull()?.node?.key == "sysconf"
+    val sysExiting = c.leavingSince != 0L && c.levels.singleOrNull()?.node?.key?.let { it in Ps2Controller.ROOM_ROOTS } == true
     androidx.compose.runtime.SideEffect {
         Ps2Room.underBrowser = underBrowser
         Ps2Room.kind = room
@@ -425,7 +426,7 @@ private fun cellScale(count: Int) = if (count <= Ps2Ui.GRID_COLUMNS) 1.35f else 
 private const val CARD_PITCH = 156f
 
 @Composable
-internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder, backdrop: Boolean = false) {
     val c = Ps2Ui.controller
     MemcardCovers.generation.intValue
     val items = level.children
@@ -499,7 +500,8 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
     var tabSpans by remember { androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     Box(
-        Modifier.fillMaxSize()
+        // Under a save's Information it is only the room and its saves, taking no touches.
+        if (backdrop) Modifier.fillMaxSize() else Modifier.fillMaxSize()
             .pointerInput(folder.key) {
                 detectTapGestures(
                     onTap = { p ->
@@ -550,6 +552,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value
         Canvas(Modifier.fillMaxSize()) {
             if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour)
+            if (backdrop) return@Canvas
             ps2TopBar(font, unit)
             // Where the focused item's name may start: after the page names when they are there.
             var titleLeft = 316f
@@ -1166,43 +1169,98 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
 }
 
 /**
- * A save's Information, as the Browser shows it on Triangle: the save on its own icon's colours, its
- * icon large at the left, and at the right its name over where it is, what kind of data, its size,
- * when it was last written and whether it may be copied, each word over its value.
+ * A save's Information, as the Browser shows it on Triangle (laid out from the BIOS's own draws): the
+ * card's saves still behind it, softened by two of the GS's halving passes and washed with the save's
+ * own corner colours at the save's own opacity; the save's icon small beside its name, the name in
+ * yellow at full size on the two lines the save splits it into; under them the BIOS's five rows a
+ * size 0.69, each word ending at x 250 and its value starting at 268, 30 apart.
  */
 @Composable
 internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+    val c = Ps2Ui.controller
     val items = level.children
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    val save = folder.art as? Ps2Art.Save
+    val sys = rememberPs2IconSys(save)
+    // The page opened over a card's saves: that grid, drawn again under it.
+    val under = c.levels.getOrNull(c.levels.size - 2)?.takeIf { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
+    val density = LocalDensity.current
     Box(
         Modifier.fillMaxSize().pointerInput(folder.key) {
             detectTapGestures { p -> if (p.y / unit > 392f) ps2HintAt(spans, p.x / unit)?.let { Ps2Ui.handle(it) } }
         },
     ) {
         val margin = LocalPs2Margin.current
-        val backdrop = rememberPs2Backdrop(folder.art)
-        val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "infoBackdrop")
-        val colour = rememberPs2RoomColor(folder.art)
+        if (under != null) {
+            val rx = with(density) { (INFO_BLUR_X * unit).toDp() }
+            val ry = with(density) { (INFO_BLUR_Y * unit).toDp() }
+            Box(Modifier.fillMaxSize().blur(rx, ry, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)) {
+                Ps2GridView(font, unit, under, under.node as Ps2Node.Folder, backdrop = true)
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
-            browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
-            if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
+            if (under == null) browserRoom(unit, margin = margin)
+            sys?.let { infoWash(it, unit, margin) }
+            val m = margin * unit
+            drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 56f * unit))
+            drawRect(Color.Black, topLeft = Offset(-m, 392f * unit), size = Size(640f * unit + 2f * m, 56f * unit))
             ps2TopBar(font, unit)
-            val cx = 470f
-            val titleLines = wrap(font, folder.title, 260f, 0.7f).take(3)
-            for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 92f + k * 23f, unit, Ps2Colors.Title, 0.7f)
-            var y = 92f + titleLines.size * 23f + 14f
-            for (node in items) {
-                ps2TextCentred(font, node.title, cx, y, unit, Ps2Colors.Dim, fitScale(font, node.title, 0.45f, 270f))
+            val lines = sys?.titleLines?.takeIf { it.isNotEmpty() } ?: listOf(folder.title)
+            for ((k, line) in lines.take(2).withIndex()) {
+                ps2Text(font, line, INFO_VALUE_X, 93f + 34f * k, unit, INFO_TITLE, fitScale(font, line, 1f, 640f - 12f - INFO_VALUE_X))
+            }
+            for ((k, node) in items.withIndex()) {
+                val y = 167.125f + 30f * k
+                ps2TextRight(font, node.title, INFO_LABEL_RIGHT, y, unit, INFO_TEXT, fitScale(font, node.title, INFO_SCALE, INFO_LABEL_RIGHT - 12f))
                 val value = node.subtitle.orEmpty()
-                if (value.isNotEmpty()) ps2TextCentred(font, value, cx, y + 16f, unit, Ps2Colors.Text, fitScale(font, value, 0.55f, 270f))
-                y += 40f
+                if (value.isNotEmpty()) ps2Text(font, value, INFO_VALUE_X, y, unit, INFO_TEXT, fitScale(font, value, INFO_SCALE, 640f - 12f - INFO_VALUE_X))
             }
             spans = ps2Hints(font, listOf(Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back"))), unit)
         }
-        (folder.art as? Ps2Art.Save)?.let { save ->
-            Ps2SaveRefIcon(save, true, Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit)), maxWidth = 400)
+        // Small at the left of its name, about where the BIOS stands it (x 211, its foot near 152).
+        save?.let { Ps2SaveRefIcon(it, true, Modifier.offset(182f.framePx(unit), 72f.framePx(unit)).size(58f.framePx(unit), 80f.framePx(unit))) }
+    }
+}
+
+/** The Information page's text, as the BIOS colours it (GS 110, 110, 0 and 96 grey, 128 being 1.0). */
+private val INFO_TITLE = Color(110f / 128f, 110f / 128f, 0f)
+private val INFO_TEXT = Color(96f / 128f, 96f / 128f, 96f / 128f)
+private const val INFO_SCALE = 0.6875f
+private const val INFO_LABEL_RIGHT = 250f
+private const val INFO_VALUE_X = 268f
+/** The BIOS's two softening passes, as a blur radius in frame pixels: across, and down the field's doubled rows. */
+private const val INFO_BLUR_X = 2.5f
+private const val INFO_BLUR_Y = 5f
+
+/**
+ * The save's own colours over the page, corner by corner (upper left, upper right, lower left, lower
+ * right, as stored: 255 full), in the BIOS's two triangles, at the save's opacity: its
+ * (Cs - Cd) x FIX + Cd with FIX the save's 0-128 background alpha.
+ */
+private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, margin: Float) {
+    val a = (sys.backgroundAlpha / 128f).coerceIn(0f, 1f)
+    if (a <= 0f) return
+    val m = margin * unit
+    val l = -m; val r = 640f * unit + m; val b = 448f * unit
+    val alpha = (a * 255f).roundToInt() shl 24
+    val k = sys.backgroundRaw
+    val pos = floatArrayOf(l, 0f, r, 0f, l, b, r, 0f, l, b, r, b)
+    val col = intArrayOf(alpha or k[0], alpha or k[1], alpha or k[2], alpha or k[1], alpha or k[2], alpha or k[3])
+    drawIntoCanvas { cv ->
+        cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
+    }
+}
+
+/** A save's icon.sys, read off its card (its title's lines, its colours). */
+@Composable
+private fun rememberPs2IconSys(save: Ps2Art.Save?): com.armsx2.memcard.Ps2IconSys? {
+    val key = save?.let { "${it.ref.card.path}/${it.ref.folder}" }
+    val sys by androidx.compose.runtime.produceState<com.armsx2.memcard.Ps2IconSys?>(null, key) {
+        value = save?.let { s ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { MemcardCovers.loadForViewer(s.ref)?.sys }.getOrNull() }
         }
     }
+    return sys
 }
 
 // ---- System Configuration ----

@@ -21,19 +21,36 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 
 /**
- * The BIOS font for PS2 Mode's Compose screens: FNTASCII as an image with its glyph boxes
- * ([Ps2Glyphs]), so text measures and looks as in the GL scenes. A character the sheet lacks (any
- * language's letters beyond ASCII) is drawn in the system's sans face the same way: a light fill
- * inside a dark outline, sized to the sheet's letters.
+ * A symbol from the OSD's own sheet (FNTEXOSD) that a line of text can hold, as the BIOS writes them
+ * into its strings: its ink's span across a cell (or two), on [row]; set like a letter.
  */
-class Ps2ComposeFont(val image: ImageBitmap, val glyphs: Ps2Glyphs) {
+class Ps2Symbol(val u0: Float, val u1: Float, val row: Int) {
+    val width: Float get() = u1 - u0 + 1f
+}
+
+/**
+ * The BIOS font for PS2 Mode's Compose screens: FNTASCII as an image with its glyph boxes
+ * ([Ps2Glyphs]), so text measures and looks as in the GL scenes; the symbols the BIOS sets in its
+ * text ([symbol]: ® and the Memory Card's PS2 mark) from FNTEXOSD ([symbols]). A character neither
+ * has (any language's letters beyond ASCII) is drawn in the system's sans face the same way: a
+ * light fill inside a dark outline, sized to the sheet's letters.
+ */
+class Ps2ComposeFont(
+    val image: ImageBitmap,
+    val glyphs: Ps2Glyphs,
+    val symbols: ImageBitmap? = null,
+    private val symbolBoxes: Map<Char, Ps2Symbol> = emptyMap(),
+) {
     /** The face for what the sheet lacks, at 1 frame pixel per unit; drawn scaled. */
     private val other = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textSize = OTHER_SIZE
     }
 
-    fun otherWidth(ch: Char): Float = other.measureText(ch.toString()) + 3f
+    /** [ch] as one of the OSD sheet's symbols, if it is one and the sheet was read. */
+    fun symbol(ch: Char): Ps2Symbol? = if (symbols != null) symbolBoxes[ch] else null
+
+    fun otherWidth(ch: Char): Float = symbol(ch)?.let { it.width - 3f } ?: (other.measureText(ch.toString()) + 3f)
 
     /** Width of [text] in frame pixels at [scale]. */
     fun width(text: String, scale: Float = 1f): Float = glyphs.width(text, scale) { otherWidth(it) }
@@ -67,6 +84,32 @@ class Ps2ComposeFont(val image: ImageBitmap, val glyphs: Ps2Glyphs) {
     }
 
     companion object {
+        /** The BIOS's Memory Card mark, a small "(PS2)", written where its strings put \x07o016. */
+        const val PS2_MARK = '\uE010'
+
+        /**
+         * The symbols' boxes on FNTEXOSD (512 wide, 32 x 40 cells, sixteen a row), measured as
+         * [Ps2Glyphs] measures letters: ® in cell 4, the Memory Card mark across cells 16 and 17.
+         */
+        fun symbolBoxes(sheet: Ps2Texture): Map<Char, Ps2Symbol> {
+            fun box(x0: Int, cells: Int, row: Int): Ps2Symbol? {
+                var min = Int.MAX_VALUE; var max = -1
+                for (y in 0 until 40) for (x in 0 until 32 * cells) {
+                    val sx = x0 + x; val sy = row * 40 + y
+                    if (sx >= sheet.width || sy >= sheet.height) continue
+                    if ((sheet.rgba[(sy * sheet.width + sx) * 4 + 3].toInt() and 0xFF) > 0) {
+                        if (x < min) min = x
+                        if (x > max) max = x
+                    }
+                }
+                return if (max < 0) null else Ps2Symbol(x0 + min - 0.5f, x0 + max + 1.5f, row)
+            }
+            return buildMap {
+                box(4 * 32, 1, 0)?.let { put('\u00AE', it) }
+                box(0, 2, 1)?.let { put(PS2_MARK, it) }
+            }
+        }
+
         /** Where digits sit in a cell when the sheet cannot be read: about its baseline ([OTHER_BASELINE]). */
         private const val DIGIT_TOP = 9f
         private const val DIGIT_BOTTOM = 30f
@@ -118,9 +161,10 @@ object Ps2Assets {
                     px[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
                 }
                 val bmp = Bitmap.createBitmap(px, sheet.width, sheet.height, Bitmap.Config.ARGB_8888)
-                val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet))
+                val symSheet = bios.osdSymbols()
+                val syms = symSheet?.let { image(it) }
+                val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet), syms, symSheet?.let { Ps2ComposeFont.symbolBoxes(it) }.orEmpty())
                 val marks = bios.texture("TEXCMARU")?.let { image(it) }
-                val syms = bios.osdSymbols()?.let { image(it) }
                 val glow = bios.texture("TEXBNAV2")?.let { image(it) }
                 val heart = bios.texture("TEXBNAV1")?.let { image(it) }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -167,6 +211,19 @@ fun DrawScope.ps2Text(
                 colorFilter = tint,
             )
             px += (w - 3f) * scale
+        } else if (font.symbol(ch) != null) {
+            val sym = font.symbol(ch)!!
+            val sheet = font.symbols!!
+            drawImage(
+                sheet,
+                srcOffset = IntOffset(sym.u0.roundToInt(), sym.row * 40),
+                srcSize = IntSize((sym.u1 - sym.u0).roundToInt().coerceAtLeast(1), 40),
+                dstOffset = IntOffset((px * unit).roundToInt(), (y * unit).roundToInt()),
+                dstSize = IntSize((sym.width * scale * unit).roundToInt().coerceAtLeast(1), (40f * scale * unit).roundToInt().coerceAtLeast(1)),
+                alpha = alpha,
+                colorFilter = tint,
+            )
+            px += (sym.width - 3f) * scale
         } else {
             val paint = font.otherPaint()
             val size = Ps2ComposeFont.OTHER_SIZE * scale * unit

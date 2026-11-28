@@ -18,6 +18,10 @@ class Ps2IconSys(
     val iconNormal: String,
     val iconCopy: String,
     val iconDelete: String,
+    /** The title's two lines, split where the save says its second starts (the Browser's Information shows them so). */
+    val titleLines: List<String> = listOf(title),
+    /** The background colours as stored (0xRRGGBB), the values the BIOS gives the GS: 255 is full, not 128. */
+    val backgroundRaw: IntArray = background,
 ) {
     companion object {
         const val SIZE = 964
@@ -32,8 +36,15 @@ class Ps2IconSys(
                 (channel(o) shl 16) or (channel(o + 4) shl 8) or channel(o + 8)
             }
             fun vec(o: Int) = floatArrayOf(bb.getFloat(o), bb.getFloat(o + 4), bb.getFloat(o + 8))
+            fun raw(o: Int) = bb.getInt(o).coerceIn(0, 255)
+            val backgroundRaw = IntArray(4) { i ->
+                val o = 0x10 + i * 16
+                (raw(o) shl 16) or (raw(o + 4) shl 8) or raw(o + 8)
+            }
             return Ps2IconSys(
                 title = title(b),
+                titleLines = titleLines(b),
+                backgroundRaw = backgroundRaw,
                 background = background,
                 backgroundAlpha = bb.getInt(0x0C).coerceIn(0, 128),
                 lightDirections = Array(3) { vec(0x50 + it * 16) },
@@ -54,6 +65,19 @@ class Ps2IconSys(
         /** The title, in Shift-JIS on the card, usually full-width ("Ｓｐｉｄｅｒ－Ｍａｎ"). NFKC brings
          *  that back to ordinary text. The u16 at 0x06 is where the second line starts. */
         private fun title(b: ByteArray): String = runCatching {
+            val (first, second) = rawLines(b)
+            val joined = if (second.isBlank() || first.isBlank()) first + second else "$first $second"
+            java.text.Normalizer.normalize(joined, java.text.Normalizer.Form.NFKC).trim().replace(Regex("""\s+"""), " ")
+        }.getOrDefault("")
+
+        /** The title's lines as the save splits them, each brought back to ordinary text; one if the second is empty. */
+        private fun titleLines(b: ByteArray): List<String> = runCatching {
+            fun clean(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).trim().replace(Regex("""\s+"""), " ")
+            val (first, second) = rawLines(b)
+            listOf(clean(first), clean(second)).filter { it.isNotEmpty() }
+        }.getOrDefault(emptyList())
+
+        private fun rawLines(b: ByteArray): Pair<String, String> {
             // A zero byte ends it: no Shift-JIS character contains one, and some games leave junk
             // after the end (a Resident Evil 4 save does).
             var end = 0xC0
@@ -61,10 +85,7 @@ class Ps2IconSys(
             val raw = b.copyOfRange(0xC0, end)
             val split = (Ps2MemoryCard.u16(b, 0x06)).coerceIn(0, raw.size)
             val sjis = java.nio.charset.Charset.forName("Shift_JIS")
-            val first = String(raw, 0, split, sjis)
-            val second = String(raw, split, raw.size - split, sjis)
-            val joined = if (second.isBlank() || first.isBlank()) first + second else "$first $second"
-            java.text.Normalizer.normalize(joined, java.text.Normalizer.Form.NFKC).trim().replace(Regex("""\s+"""), " ")
-        }.getOrDefault("")
+            return String(raw, 0, split, sjis) to String(raw, split, raw.size - split, sjis)
+        }
     }
 }

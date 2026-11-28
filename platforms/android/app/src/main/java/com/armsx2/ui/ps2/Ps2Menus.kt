@@ -66,8 +66,8 @@ internal fun ps2SlotCards(context: Context): List<Ps2Art.Card> {
     )
 }
 
-/** "Memory Card (PS2)/1", as the console names a card in a slot. */
-internal fun ps2CardName(slot: Int) = "${I18n.get("ps2.memoryCard")} (PS2)/$slot"
+/** "Memory Card (PS2)/1", as the console names a card in a slot: its "(PS2)" the BIOS's own small mark. */
+internal fun ps2CardName(slot: Int) = "${I18n.get("ps2.memoryCard")} ${Ps2ComposeFont.PS2_MARK}/$slot"
 
 /**
  * The Browser: the memory cards in the slots, then every game the library shows, each by its
@@ -168,7 +168,7 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
                     Ps2Node.Action("info.location", locationWord, sub = ps2CardName(card.slot)) {},
                     Ps2Node.Action("info.type", typeWord, sub = info?.let { if (it.ps1) ps1Data else ps2Data }.orEmpty()) {},
                     Ps2Node.Action("info.size", sizeWord, sub = info?.let { kb.format("%,d".format(it.sizeKb)) }.orEmpty()) {},
-                    Ps2Node.Action("info.updated", updatedWord, sub = Ps2Clock.dateTime(ref.modified)) {},
+                    Ps2Node.Action("info.updated", updatedWord, sub = Ps2Clock.infoStamp(ref.modified)) {},
                     Ps2Node.Action("info.protection", protectWord, sub = info?.let { if (it.protected) protectedWord else notProtectedWord }.orEmpty()) {},
                 )
             }

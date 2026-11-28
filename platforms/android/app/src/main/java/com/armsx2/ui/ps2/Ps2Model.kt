@@ -514,9 +514,10 @@ class Ps2Controller {
                     Ps2Music.stop()
                 }
             }
-            // Out of System Configuration the same way: its room plays its way in backwards, and the
-            // main menu comes back when it is done ([finishLeaving]).
-            levels.size == 1 && levels[0].node.key == "sysconf" && !Ps2InGame.open.value -> {
+            // Out of System Configuration (and Version Information, which stands in its room) the
+            // same way: the room plays its way in backwards, and the main menu comes back when it is
+            // done ([finishLeaving]).
+            levels.size == 1 && levels[0].node.key in ROOM_ROOTS && !Ps2InGame.open.value -> {
                 if (leavingSince == 0L) leavingSince = System.nanoTime()
             }
             levels.isNotEmpty() -> {
@@ -537,11 +538,16 @@ class Ps2Controller {
     /** When the Browser started its way out to the main menu (System.nanoTime), or 0. */
     var leavingSince by mutableStateOf(0L)
 
+    companion object {
+        /** The main menu's screens that stand in System Configuration's room and leave it as it does. */
+        val ROOM_ROOTS = setOf("sysconf", "version")
+    }
+
     /** The Browser's (or System Configuration's) way out is over: it closes, and the main menu comes back. */
     fun finishLeaving() {
         if (leavingSince == 0L) return
         leavingSince = 0L
-        if (levels.size == 1 && (levels[0].node.key == "browser" || levels[0].node.key == "sysconf")) {
+        if (levels.size == 1 && (levels[0].node.key == "browser" || levels[0].node.key in ROOM_ROOTS)) {
             val closed = levels.removeAt(0)
             (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
         }

@@ -74,7 +74,7 @@ fun Ps2Screen() {
         key(boot) {
             AndroidView(
                 factory = { ctx ->
-                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onOpen = { i, silent ->
+                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onClose = { MainActivityRuntime.exitApp() }, onOpen = { i, silent ->
                         Ps2Ui.controller.roots.getOrNull(i)?.let { node ->
                             // The Browser after the orbs have flown: it fades up from black on its first page,
                             // the games, its Enter already heard.

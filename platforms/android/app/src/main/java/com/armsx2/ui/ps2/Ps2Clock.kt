@@ -55,8 +55,21 @@ object Ps2Clock {
         return "$h12:$ms ${if (h < 12) "AM" else "PM"}"
     }
 
-    /** A date and a time together, as the Browser's Information gives when a save was last written. */
+    /** A date and a time together, in the order and clock chosen. */
     fun dateTime(millis: Long): String = "${date(millis)}  ${time(millis)}"
+
+    /**
+     * When a save was last written, as the Browser's Information writes it whatever the notation:
+     * the BIOS's own "%04d/%02d/%02d  %2d:%02d:%02d" (its hour padded with a space), here in local time.
+     */
+    fun infoStamp(millis: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        return String.format(
+            java.util.Locale.US, "%04d/%02d/%02d  %2d:%02d:%02d",
+            c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH),
+            c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.SECOND),
+        )
+    }
 
     private fun stored(key: String): Int? =
         runCatching { MainActivityRuntime.prefs.takeIf { it.contains(key) }?.getInt(key, 0) }.getOrNull()

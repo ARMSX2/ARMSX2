@@ -48,12 +48,11 @@ internal class Ps2Gl {
      * what GL reads), as the GS's (Cs - 0) x Ad + Cd does over such a mask.
      *
      * [ADD_GS] adds a texture ([Ps2Bios.textureGsAlpha]) as the GS adds it: colour x the texel's
-     * alpha x the vertex's (128 = 1.0), the texel's read at half what is stored, as the GS sees it.
-     * [ADD_GS_WHOLE] is the same in the GS's own whole numbers: the filtered texel, the texel times
-     * the vertex colour and that times the alpha each cut down to a whole step, as the console cuts
-     * them (and PCSX2's shaders after it), so a glow's faint edge, under a step, adds nothing.
+     * alpha x the vertex's (128 = 1.0), the texel's read at half what is stored, as the GS sees it,
+     * each product cut down to a whole step as the console cuts them (and PCSX2's shaders after it),
+     * so a glow's faint edge, under a step, adds nothing.
      */
-    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, ADD_GS_WHOLE, MASK, ADD_DEST, ADD_COVER }
+    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
 
     private var texProg = 0
     private var colProg = 0
@@ -156,7 +155,7 @@ internal class Ps2Gl {
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
             }
-            Blend.ADD_GS, Blend.ADD_GS_WHOLE -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
+            Blend.ADD_GS -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
             Blend.MASK -> { GLES30.glDisable(GLES30.GL_BLEND); GLES30.glColorMask(false, false, false, true) }
             Blend.ADD_DEST -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_DST_ALPHA, GLES30.GL_ONE) }
             // An antialiased line as the GS blends it (AA1): its colour added whole, its alpha kept.
@@ -165,7 +164,7 @@ internal class Ps2Gl {
         val prog = if (tex != 0) texProg else colProg
         val loc = if (tex != 0) texLoc else colLoc
         GLES30.glUseProgram(prog)
-        if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; Blend.ADD_GS_WHOLE -> 3; else -> 0 })
+        if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
         // Frame x from [left] to [left] + [frameW] and y from 0 to 448 fill the target.
         GLES30.glUniform4f(loc[2], 2f / frameW, 0f, 0f, -640f / frameW)
         GLES30.glUniform4f(loc[3], 0f, -1f / 224f, 0f, 1f)
@@ -445,15 +444,14 @@ internal class Ps2Gl {
                 vUv = aUv;
                 vCol = aCol;
             }"""
-        // GS MODULATE: texel x vertex colour, 128 = 1.0, so a colour above 128 brightens. With uGs
+        // GS MODULATE: texel x vertex colour, 128 = 1.0, so a colour above 128 brightens. With uGs 1
         // the colour leaves premultiplied by the texel's alpha times the vertex's, for an additive
         // blend: the orbs' glow and heart, whose alpha the GS sees at half what the BIOS stores (their
-        // 254 is its 127, about 1.0). Read at the stored value, every glow was twice as strong as the
-        // BIOS's, and together they filled the ring with a white light. uGs 3 is that add in the GS's
-        // whole numbers (0-255, 128 = 1.0): the filtered texel, the texel x the vertex colour and that
-        // x the alpha each cut down to a step, as PCSX2's own shaders cut them (trunc(t * 255 + 0.05),
-        // trunc(C * T / 128)), so a glow fades out where the console's does. Kept fractional, the edge
-        // of every glow stayed on as a pale haze that the softening spread under the orbs.
+        // 254 is its 127, about 1.0); read at the stored value, every glow was twice as strong as the
+        // BIOS's. It is worked in the GS's whole numbers (0-255, 128 = 1.0): the filtered texel, the
+        // texel x the vertex colour and that x the alpha each cut down to a step, as PCSX2's own
+        // shaders cut them (trunc(t * 255 + 0.05), trunc(C * T / 128)), so a glow fades out where the
+        // console's does; kept fractional, the edge of every glow stayed on as a pale haze.
         const val FS_TEX = """#version 300 es
             precision mediump float;
             uniform highp sampler2D uTex;
@@ -464,9 +462,6 @@ internal class Ps2Gl {
             void main() {
                 highp vec4 t = texture(uTex, vUv);
                 if (uGs == 1) {
-                    float a = t.a * vCol.a;
-                    o = vec4(clamp(t.rgb * vCol.rgb, 0.0, 1.0) * a, 1.0);
-                } else if (uGs == 3) {
                     highp vec3 ct = floor(t.rgb * 255.0 + 0.05);
                     highp float at = floor(t.a * 127.5 + 0.05);
                     highp vec4 cv = floor(vCol * 128.0 + 0.5);

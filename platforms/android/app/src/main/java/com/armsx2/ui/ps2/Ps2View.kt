@@ -39,7 +39,13 @@ import kotlin.math.sqrt
  * orbs with their trails, softened, under the BIOS font.
  */
 @SuppressLint("ViewConstructor")
-class Ps2View(context: Context, private val biosFile: File?, private val onExit: () -> Unit, private val onOpen: (Int, Boolean) -> Unit) :
+class Ps2View(
+    context: Context,
+    private val biosFile: File?,
+    private val onExit: () -> Unit,
+    private val onClose: () -> Unit,
+    private val onOpen: (Int, Boolean) -> Unit,
+) :
     TextureView(context), TextureView.SurfaceTextureListener {
     private var thread: RenderThread? = null
 
@@ -232,7 +238,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 gl.init()
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
-                scene = Ps2Scene(gl, bios, keptSelection, keptClock, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
+                scene = Ps2Scene(gl, bios, keptSelection, keptClock, onExit = { post { onExit() } }, onClose = { post { onClose() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
             }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
             var last = System.nanoTime()
             var clock = keptClock
@@ -420,6 +426,7 @@ internal class Ps2Scene(
     /** The session's clock when this scene starts: past the boot, the scene goes on rather than boots. */
     resumedAt: Double,
     private val onExit: () -> Unit,
+    private val onClose: () -> Unit,
     private val onOpen: (Int, Boolean) -> Unit,
 ) {
     private val ok = bios != null
@@ -486,8 +493,9 @@ internal class Ps2Scene(
     private var selection = keptSelection
     /** The main menu's chosen row, kept by the view if the scene starts over. */
     val selected: Int get() = selection
-    private var confirming = false
-    private var confirmYes = false
+    /** Circle's way out, open in the menu's place, and its chosen row ([EXIT_ROWS]; Cancel first). */
+    private var exitMenu = false
+    private var exitChoice = EXIT_CANCEL
     /** The BIOS frame last drawn. */
     private var lastF = 0f
 
@@ -546,18 +554,17 @@ internal class Ps2Scene(
 
     fun press(b: Ps2Button) {
         if (!menuUp(lastF)) return
-        if (confirming) {
+        if (exitMenu) {
             when (b) {
-                Ps2Button.LEFT, Ps2Button.RIGHT, Ps2Button.UP, Ps2Button.DOWN -> {
-                    confirmYes = !confirmYes
-                    Ps2Sounds.sideways = true; Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                Ps2Button.UP, Ps2Button.DOWN -> {
+                    val next = (exitChoice + if (b == Ps2Button.UP) -1 else 1).coerceIn(0, EXIT_ROWS.size - 1)
+                    if (next != exitChoice) {
+                        exitChoice = next
+                        Ps2Sounds.sideways = false; Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                    }
                 }
-                Ps2Button.CROSS -> {
-                    confirming = false
-                    Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
-                    if (confirmYes) onExit()
-                }
-                Ps2Button.CIRCLE -> { confirming = false; Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL) }
+                Ps2Button.CROSS -> chooseExit(exitChoice)
+                Ps2Button.CIRCLE -> { exitMenu = false; Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL) }
                 else -> {}
             }
             return
@@ -574,23 +581,21 @@ internal class Ps2Scene(
                 startLeave(lastF)
             } else onOpen(selection, false)
             Ps2Button.TRIANGLE -> onOpen(2, false)
-            Ps2Button.CIRCLE -> { confirming = true; confirmYes = false; Ps2Sounds.play(Ps2Sounds.Sfx.OPTION) }
+            Ps2Button.CIRCLE -> { exitMenu = true; exitChoice = EXIT_CANCEL; Ps2Sounds.play(Ps2Sounds.Sfx.OPTION) }
             else -> {}
         }
     }
 
     /**
-     * A tap: on a hint, that button; on a menu row, that row, opened; on a dialog choice, that
-     * answer; anywhere else in a dialog, No.
+     * A tap: on a hint, that button; on a menu row, that row, opened; on a row of the way out, that
+     * row, chosen; anywhere else with the way out open, back to the menu.
      */
     fun tap(x: Float, y: Float) {
         if (!menuUp(lastF)) return
         hintAt(x, y)?.let { press(it); return }
-        if (confirming) {
-            when {
-                y in 244f..300f && x in 340f..432f -> { confirming = false; onExit() }
-                else -> confirming = false
-            }
+        if (exitMenu) {
+            val row = ((y - EXIT_TOP + 5f) / EXIT_PITCH).toInt().takeIf { y >= EXIT_TOP - 5f && it in EXIT_ROWS.indices }
+            if (row != null && x > 250f) chooseExit(row) else exitMenu = false
             return
         }
         val row = when (y) {
@@ -879,8 +884,9 @@ internal class Ps2Scene(
      * every 12 frames from frame 78, here run through a Catmull-Rom curve): each a soft TEXOCRBL glow
      * of its colour round a small white one, both laid four times along its last four frames (alpha
      * 4, 9, 14, 19 and 2, 4, 7, 9, newest brightest), over a trail of its places every 8 frames back,
-     * fading over 15 points. Glows add as the GS adds them; so do the trails, which the BIOS draws
-     * antialiased (the GS blends those by their coverage), so they lay their light over the fog.
+     * fading over 15 points. Glows add as the GS adds them, in its whole steps (so the faint layers
+     * fade out where the console's do); so do the trails, which the BIOS draws antialiased (the GS
+     * blends those by their coverage), so they lay their light over the fog.
      */
     private fun lights(f: Float) {
         if (f < LIGHTS_F) return
@@ -1275,11 +1281,11 @@ internal class Ps2Scene(
                 val s = p[2]; val x = p[0]; val y = p[1]
                 val glow = 31.5f * s
                 gl.sprite(x - glow, y - glow, x + glow, y + glow, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (intoCopy) 128f else 60f) * on)
-                gl.flush(softDisc, Ps2Gl.Blend.ADD_GS_WHOLE)
+                gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
                 val heart = 4.725f * s
                 val c = if (intoCopy) 255f else 128f
                 gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
-                gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS_WHOLE)
+                gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
                 // The glow's square takes in the heart's: both sprites' depth is 0.
                 gl.clearDepth(x - glow, y - glow, x + glow, y + glow)
             }
@@ -1401,8 +1407,8 @@ internal class Ps2Scene(
             f.draw(gl, label, x + 28f, 394f, 96f, 96f, 96f, 128f, 0.8f)
             hints += Triple(b, x, x + 28f + f.width(label, 0.8f))
         }
-        if (confirming) {
-            confirm(f)
+        if (exitMenu) {
+            exitRows(f)
             hint(Ps2Button.CROSS, "Enter", 213f)
             hint(Ps2Button.CIRCLE, "Back", 357f)
         } else {
@@ -1433,21 +1439,33 @@ internal class Ps2Scene(
         shownHints = hints
     }
 
-    /**
-     * "Exit PS2 Mode?" in the BIOS's dialog style, where the menu's rows were: the question, then
-     * Yes / No under it with the choice in cyan.
-     */
-    private fun confirm(f: Ps2Font) {
-        val q = "Exit PS2 Mode?"
-        f.draw(gl, q, 432f - f.width(q) / 2f, 196f, 100f, 100f, 100f, 128f)
-        val yes = "Yes"; val no = "No"
-        fun col(on: Boolean) = if (on) floatArrayOf(30f, 110f, 156f) else floatArrayOf(44f, 44f, 44f)
-        val cy = col(confirmYes); val cn = col(!confirmYes)
-        f.draw(gl, yes, 390f - f.width(yes) / 2f, 248f, cy[0], cy[1], cy[2], 128f)
-        f.draw(gl, no, 474f - f.width(no) / 2f, 248f, cn[0], cn[1], cn[2], 128f)
+    /** Circle's way out, where the menu's rows were and drawn as they are: the chosen row in cyan. */
+    private fun exitRows(f: Ps2Font) {
+        for ((i, s) in EXIT_ROWS.withIndex()) {
+            val x = 432f - f.width(s) / 2f
+            val y = EXIT_TOP + EXIT_PITCH * i
+            if (i == exitChoice) f.draw(gl, s, x, y, 30f, 110f, 156f, 128f) else f.draw(gl, s, x, y, 44f, 44f, 44f, 128f)
+        }
+    }
+
+    /** Leaves PS2 Mode, closes the app, or goes back to the menu, as [EXIT_ROWS] lists them. */
+    private fun chooseExit(row: Int) {
+        exitMenu = false
+        when (row) {
+            EXIT_MODE -> { Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE); onExit() }
+            EXIT_APP -> { Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE); onClose() }
+            else -> Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL)
+        }
     }
 
     private companion object {
+        /** Circle's way out on the main menu: leave PS2 Mode, close the app, or not. */
+        val EXIT_ROWS = arrayOf("Exit PS2 Mode", "Close ARMSX2", "Cancel")
+        const val EXIT_MODE = 0
+        const val EXIT_APP = 1
+        const val EXIT_CANCEL = 2
+        const val EXIT_TOP = 172f
+        const val EXIT_PITCH = 32f
         const val FOG_IN = 0.9f
         const val TITLE_IN = 1.68f
         const val TITLE_OUT = 3.22f
