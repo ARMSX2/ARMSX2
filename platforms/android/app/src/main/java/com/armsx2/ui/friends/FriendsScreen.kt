@@ -212,6 +212,9 @@ fun FriendsPanel(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    // Each row (or the line saying there are none) is a stop for the pad: the switch
+                    // above was the last one, so the pad stopped there and the list below it could
+                    // not be scrolled into sight.
                     if (friends.isEmpty()) {
                         // Empty is a real answer, not a failure — say which one it is, so
                         // nobody reads a blank list as the feature being broken.
@@ -219,9 +222,10 @@ fun FriendsPanel(modifier: Modifier = Modifier) {
                             str("friends.nobody"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.controllerFocusable("friends.list.empty").padding(vertical = 6.dp, horizontal = 4.dp),
                         )
                     } else {
-                        friends.forEach { friend -> FriendRow(friend) }
+                        friends.forEachIndexed { i, friend -> FriendRow(friend, Modifier.controllerFocusable("friends.list.$i")) }
                     }
                 }
             }
@@ -238,9 +242,9 @@ fun FriendsPanel(modifier: Modifier = Modifier) {
  * leaving a hole the width of a box art.
  */
 @Composable
-private fun FriendRow(friend: DiscordFriend) {
+private fun FriendRow(friend: DiscordFriend, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Avatar AND cover, never one instead of the other: the avatar is who they are and the
