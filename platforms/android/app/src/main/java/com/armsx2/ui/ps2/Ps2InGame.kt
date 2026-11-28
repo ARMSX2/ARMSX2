@@ -133,8 +133,11 @@ internal fun Ps2InGameMenu() {
 
     fun tab(t: EmulationMenuTab): Ps2Node.Folder {
         val collector = Ps2Collector(on, off)
+        // The quick menu's Settings tab is its options (volume, patches, cards); here it is called
+        // that, so it is not taken for the one way into the settings, System Configuration.
+        val name = if (t == EmulationMenuTab.Options) I18n.get("ps2.options") else I18n.get(t.titleKey)
         return Ps2Node.Folder(
-            "ingame.tab.${t.name}", I18n.get(t.titleKey), live = true,
+            "ingame.tab.${t.name}", name, live = true,
             host = {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPs2Collector provides collector) {
                     com.armsx2.ui.emulation.Ps2PauseTab(t, vm)
@@ -162,7 +165,8 @@ internal fun Ps2InGameMenu() {
     val gsDumpWord = str("renderer.gsDump.label")
     val gsDumpQueued = str("gsdump.quick.queued")
     val reportWord = str("bugreport.menu.title")
-    val settingsWord = str("action.settings")
+    val thisGameWord = str("ps2.thisGame")
+    val allGamesWord = str("games.section.allGames")
     val closeWord = str("action.close")
     val closeAsk = str("games.toolbar.exit")
     val sysconfWord = str("ps2.sysconf")
@@ -196,8 +200,16 @@ internal fun Ps2InGameMenu() {
             add(ra)
             add(friends)
             add(hosting)
-            game?.let { g -> add(Ps2Node.Action("ingame.settings", settingsWord, sub = g.serial) { gameSettings(g) }) }
-            add(Ps2Node.Folder("ingame.sysconf", sysconfWord) { sysconf.children() })
+            // One way into the settings, as the console has one: this game's, or every game's.
+            add(
+                if (game == null) Ps2Node.Folder("ingame.sysconf", sysconfWord) { sysconf.children() }
+                else Ps2Node.Folder("ingame.sysconf", sysconfWord, sub = game.serial) {
+                    listOf(
+                        Ps2Node.Action("ingame.sysconf.game", thisGameWord, sub = title) { gameSettings(game) },
+                        Ps2Node.Folder("ingame.sysconf.all", allGamesWord) { sysconf.children() },
+                    )
+                },
+            )
         }
     }
     // The quick menu's rows that open one of the app's screens open PS2 Mode's own list instead.

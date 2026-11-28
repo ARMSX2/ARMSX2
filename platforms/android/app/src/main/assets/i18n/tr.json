@@ -2306,5 +2306,6 @@
  "covers.source.desc": "Kapakların indirileceği yer: xlenore'un ps2-covers deposuyla aynı düzende bir GitHub deposu (owner/repo şeklinde) ya da içinde {serial} geçen bir adres. covers klasöründe seri numarası veya başlıkla adlandırılmış kapaklar önce kullanılır; 3D stil için adın sonuna _3d ekleyin.",
  "covers.source.invalid": "GitHub deposunu owner/repo şeklinde ya da içinde {serial} geçen bir http(s) adresi olarak girin.",
  "ps2.otherLocation": "Başka bir konum",
- "ps2.allFiles.ask": "Buradan tüm klasörlere göz atmak için ARMSX2'nin tüm dosyalara erişmesi gerekiyor. Şimdi izin verilsin mi?"
+ "ps2.allFiles.ask": "Buradan tüm klasörlere göz atmak için ARMSX2'nin tüm dosyalara erişmesi gerekiyor. Şimdi izin verilsin mi?",
+ "ps2.thisGame": "Bu Oyun"
 }

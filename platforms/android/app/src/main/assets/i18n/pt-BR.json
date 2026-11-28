@@ -2308,5 +2308,6 @@
  "covers.source.desc": "De onde as capas são baixadas: um repositório do GitHub organizado como o ps2-covers do xlenore, escrito como owner/repo, ou um endereço com {serial}. As capas da pasta covers com o nome do serial ou do título vêm primeiro; termine o nome com _3d para o estilo 3D.",
  "covers.source.invalid": "Informe um repositório do GitHub como owner/repo, ou um endereço http(s) com {serial}.",
  "ps2.otherLocation": "Outro local",
- "ps2.allFiles.ask": "Para navegar por qualquer pasta a partir daqui, o ARMSX2 precisa de acesso a todos os arquivos. Permitir agora?"
+ "ps2.allFiles.ask": "Para navegar por qualquer pasta a partir daqui, o ARMSX2 precisa de acesso a todos os arquivos. Permitir agora?",
+ "ps2.thisGame": "Este jogo"
 }

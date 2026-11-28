@@ -2306,5 +2306,6 @@
   "covers.source.desc": "Tempat sampul diunduh: repositori GitHub dengan susunan seperti ps2-covers milik xlenore, ditulis owner/repo, atau alamat yang berisi {serial}. Sampul di folder covers yang dinamai dengan serial atau judul dipakai lebih dulu; akhiri nama dengan _3d untuk gaya 3D.",
   "covers.source.invalid": "Isi repositori GitHub sebagai owner/repo, atau alamat http(s) yang berisi {serial}.",
   "ps2.otherLocation": "Lokasi lain",
-  "ps2.allFiles.ask": "Untuk menjelajahi semua folder dari sini, ARMSX2 memerlukan akses ke semua file. Izinkan sekarang?"
+  "ps2.allFiles.ask": "Untuk menjelajahi semua folder dari sini, ARMSX2 memerlukan akses ke semua file. Izinkan sekarang?",
+  "ps2.thisGame": "Game Ini"
 }

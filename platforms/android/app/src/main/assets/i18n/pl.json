@@ -2306,5 +2306,6 @@
  "covers.source.desc": "Skąd pobierane są okładki: repozytorium GitHub o układzie jak ps2-covers xlenore, podane jako owner/repo, albo adres zawierający {serial}. Okładki z folderu covers nazwane numerem seryjnym lub tytułem mają pierwszeństwo; dla stylu 3D zakończ nazwę na _3d.",
  "covers.source.invalid": "Podaj repozytorium GitHub jako owner/repo albo adres http(s) zawierający {serial}.",
  "ps2.otherLocation": "Inna lokalizacja",
- "ps2.allFiles.ask": "Aby przeglądać stąd każdy folder, ARMSX2 potrzebuje dostępu do wszystkich plików. Zezwolić teraz?"
+ "ps2.allFiles.ask": "Aby przeglądać stąd każdy folder, ARMSX2 potrzebuje dostępu do wszystkich plików. Zezwolić teraz?",
+ "ps2.thisGame": "Ta gra"
 }

@@ -2306,5 +2306,6 @@
  "covers.source.desc": "De dónde se descargan las portadas: un repositorio de GitHub organizado como ps2-covers de xlenore, escrito como owner/repo, o una dirección que contenga {serial}. Las portadas de la carpeta covers con el nombre del serial o del título tienen prioridad; termina el nombre en _3d para el estilo 3D.",
  "covers.source.invalid": "Escribe un repositorio de GitHub como owner/repo, o una dirección http(s) que contenga {serial}.",
  "ps2.otherLocation": "Otra ubicación",
- "ps2.allFiles.ask": "Para explorar cualquier carpeta desde aquí, ARMSX2 necesita acceso a todos los archivos. ¿Permitirlo ahora?"
+ "ps2.allFiles.ask": "Para explorar cualquier carpeta desde aquí, ARMSX2 necesita acceso a todos los archivos. ¿Permitirlo ahora?",
+ "ps2.thisGame": "Este juego"
 }

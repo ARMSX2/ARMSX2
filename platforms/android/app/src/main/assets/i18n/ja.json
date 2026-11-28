@@ -2306,5 +2306,6 @@
   "covers.source.desc": "カバーのダウンロード元です。xlenore の ps2-covers と同じ構成の GitHub リポジトリ (owner/repo の形式)、または {serial} を含むアドレスを指定します。covers フォルダにシリアル番号やタイトルの名前で置いたカバーが優先されます。3D スタイル用には名前の末尾に _3d を付けてください。",
   "covers.source.invalid": "GitHub リポジトリを owner/repo の形式で入力するか、{serial} を含む http(s) アドレスを入力してください。",
   "ps2.otherLocation": "その他の場所",
-  "ps2.allFiles.ask": "ここからすべてのフォルダを参照するには、ARMSX2 にすべてのファイルへのアクセスが必要です。今すぐ許可しますか?"
+  "ps2.allFiles.ask": "ここからすべてのフォルダを参照するには、ARMSX2 にすべてのファイルへのアクセスが必要です。今すぐ許可しますか?",
+  "ps2.thisGame": "このゲーム"
 }

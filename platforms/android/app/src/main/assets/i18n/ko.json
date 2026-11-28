@@ -2306,5 +2306,6 @@
  "covers.source.desc": "표지를 내려받을 곳입니다. xlenore의 ps2-covers와 같은 구조의 GitHub 저장소(owner/repo 형식) 또는 {serial}이 들어간 주소를 입력하세요. covers 폴더에 시리얼이나 제목 이름으로 넣은 표지가 먼저 쓰이며, 3D 스타일은 이름 끝에 _3d를 붙이세요.",
  "covers.source.invalid": "GitHub 저장소를 owner/repo 형식으로 입력하거나 {serial}이 들어간 http(s) 주소를 입력하세요.",
  "ps2.otherLocation": "다른 위치",
- "ps2.allFiles.ask": "여기서 모든 폴더를 탐색하려면 ARMSX2에 모든 파일에 대한 액세스 권한이 필요합니다. 지금 허용할까요?"
+ "ps2.allFiles.ask": "여기서 모든 폴더를 탐색하려면 ARMSX2에 모든 파일에 대한 액세스 권한이 필요합니다. 지금 허용할까요?",
+ "ps2.thisGame": "이 게임"
 }

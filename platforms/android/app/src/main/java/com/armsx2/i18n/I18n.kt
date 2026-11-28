@@ -2112,6 +2112,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.noGames" to "No games in the library yet.",
     "ps2.enter" to "Enter",
     "ps2.options" to "Options",
+    "ps2.thisGame" to "This Game",
     "ps2.info" to "Info",
     "ps2.empty" to "Nothing here.",
     "ps2.bios" to "BIOS",
