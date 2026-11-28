@@ -3133,7 +3133,13 @@ open class MainActivityRuntime : ComponentActivity() {
                 // than from the launch/stop call sites for the same reason as the effects
                 // around it — several paths reach each state and one of them always gets
                 // forgotten.
-                androidx.compose.runtime.LaunchedEffect(eState.value, com.armsx2.LibraryMusic.enabled.value) {
+                // PS2 Mode, and its way out, play the BIOS's own music (Ps2Music) in the library's place.
+                val ps2Music = com.armsx2.ui.ps2.Ps2Mode.active.value || com.armsx2.ui.ps2.Ps2Shutdown.running.value
+                androidx.compose.runtime.LaunchedEffect(eState.value, com.armsx2.LibraryMusic.enabled.value, ps2Music) {
+                    if (ps2Music) {
+                        com.armsx2.LibraryMusic.stop(this@MainActivityRuntime)
+                        return@LaunchedEffect
+                    }
                     if (eState.value == EmuState.STOPPED) {
                         // RETRY, don't fire once. LibraryMusic defers to whatever is already
                         // playing, and on a cold boot that is OUR OWN splash: boot_intro.mp4
@@ -3174,7 +3180,16 @@ open class MainActivityRuntime : ComponentActivity() {
                 // reach each state (back button, menu button, hotkey, dismissInGameScreen, a boot
                 // that force-closes the overlay) and hooking them individually always misses one.
                 val pauseMenuUp = WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null
-                androidx.compose.runtime.LaunchedEffect(pauseMenuUp, com.armsx2.PauseMusic.enabled.value) {
+                androidx.compose.runtime.LaunchedEffect(pauseMenuUp, com.armsx2.PauseMusic.enabled.value, ps2Music, eState.value) {
+                    if (ps2Music) {
+                        // PS2 Mode's in-game menu plays the BIOS's main theme; the game plays alone.
+                        com.armsx2.PauseMusic.stop()
+                        if (eState.value != EmuState.STOPPED) {
+                            if (pauseMenuUp) com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
+                            else com.armsx2.ui.ps2.Ps2Music.stop()
+                        }
+                        return@LaunchedEffect
+                    }
                     if (pauseMenuUp) {
                         // start() plays immediately now (no active-audio deference — the game's own
                         // stream stays open-but-silent behind the overlay). A couple of light
@@ -6254,6 +6269,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // effect would call start() and play the track on the OS home screen. setForeground(false)
         // also pauses whatever is currently playing.
         com.armsx2.PauseMusic.setForeground(false)
+        com.armsx2.ui.ps2.Ps2Music.setForeground(false)
         // Leaving the app (home / recents / slide-out) while a game is running:
         // open the pause OVERLAY instead of a silent pause. A bare pause left
         // users staring at a frozen game with no obvious way back — they had to
@@ -6329,6 +6345,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // menu is still up. The LaunchedEffect won't do it — the overlay states didn't change while
         // we were away, so it never re-runs — and start() no-ops until foreground is true again.
         com.armsx2.PauseMusic.setForeground(true)
+        com.armsx2.ui.ps2.Ps2Music.setForeground(true)
         if (WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null) {
             com.armsx2.PauseMusic.start(this)
         }

@@ -158,6 +158,8 @@ object PauseMusic {
      */
     fun start(context: Context) {
         if (!enabled.value || !foreground) return
+        // PS2 Mode's in-game menu plays the BIOS's main theme instead (Ps2Music).
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value) return
         if (player != null) {
             // Already have a player — paused in the background, or a fade-out we're interrupting by
             // reopening the menu. Cancel any ramp, make sure it's running, and go straight to full

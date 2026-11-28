@@ -43,6 +43,8 @@ object Ps2Shutdown {
     fun start() {
         if (running.value) return
         running.value = true
+        // The menu's music fades as its screen goes dark.
+        Ps2Music.stop()
     }
 }
 

@@ -150,6 +150,8 @@ object MenuSfx {
      *  callback. Throttled per event so a fast slider drag ticks rather than buzzes. */
     fun play(event: Event) {
         if (!enabled.value) return
+        // PS2 Mode's screens, and the app's own while PS2 Mode is up, sound as the BIOS's menus do.
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value) { com.armsx2.ui.ps2.Ps2Sounds.playFor(event); return }
         val p = pool ?: return
         val now = SystemClock.uptimeMillis()
         // NAV and SLIDER fire on every highlight move / value step — a longer floor keeps a fast

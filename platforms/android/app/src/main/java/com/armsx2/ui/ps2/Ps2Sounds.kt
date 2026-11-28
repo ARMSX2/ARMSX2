@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * them (as the OSD's code calls them): a step up or down is effect 5, a step sideways effect 6,
  * Enter 4, Back 10, an error 11, opening a memory card Enter with the 7 + 8 sweep, and System
  * Configuration's Display panel opens with 2 + 3 and closes with 0 + 1. The app's menu sound switch
- * and volume still apply; until the BIOS's sounds are ready, or without them, the app's own play.
+ * and volume still apply; the app's own sounds never play in PS2 Mode ([playFor]).
  */
 object Ps2Sounds {
     enum class Sfx { CURSOR, DECIDE, CANCEL, OPTION, ERROR, OPEN_CARD, PANEL_OPEN, PANEL_CLOSE }
@@ -73,21 +73,31 @@ object Ps2Sounds {
             Sfx.PANEL_OPEN -> "open"
             Sfx.PANEL_CLOSE -> "close"
         }
-        val p = pool
-        val id = ids[name]
-        if (p != null && id != null) {
-            val v = MenuSfx.volumePercent.value.coerceIn(0, 100) / 100f
-            p.play(id, v, v, 1, 0, 1f)
-            return
+        playNamed(name)
+    }
+
+    /**
+     * One of the app's own sounds while PS2 Mode is up, as the BIOS's: a step is a step, a choice
+     * Enter, a popup or the sleep chime the panel's sweeps, a slider or a page turned a step sideways.
+     */
+    fun playFor(event: MenuSfx.Event) {
+        val name = when (event) {
+            MenuSfx.Event.NAV -> if (sideways) "side" else "step"
+            MenuSfx.Event.SELECT, MenuSfx.Event.SUBMENU, MenuSfx.Event.MENU_OPEN, MenuSfx.Event.RESET,
+            MenuSfx.Event.TOGGLE_ON, MenuSfx.Event.TOGGLE_OFF -> "enter"
+            MenuSfx.Event.BACK -> "back"
+            MenuSfx.Event.SLIDER, MenuSfx.Event.PAGE -> "side"
+            MenuSfx.Event.POPUP_OPEN, MenuSfx.Event.WAKE -> "open"
+            MenuSfx.Event.POPUP_CLOSE, MenuSfx.Event.SLEEP -> "close"
         }
-        MenuSfx.play(
-            when (sfx) {
-                Sfx.CURSOR -> MenuSfx.Event.NAV
-                Sfx.DECIDE, Sfx.OPEN_CARD -> MenuSfx.Event.SELECT
-                Sfx.CANCEL -> MenuSfx.Event.BACK
-                Sfx.OPTION, Sfx.PANEL_OPEN -> MenuSfx.Event.POPUP_OPEN
-                Sfx.ERROR, Sfx.PANEL_CLOSE -> MenuSfx.Event.POPUP_CLOSE
-            },
-        )
+        playNamed(name)
+    }
+
+    /** Only ever the BIOS's own: until they are ready, nothing (never the app's sounds in PS2 Mode). */
+    private fun playNamed(name: String) {
+        val p = pool ?: return
+        val id = ids[name] ?: return
+        val v = MenuSfx.volumePercent.value.coerceIn(0, 100) / 100f
+        p.play(id, v, v, 1, 0, 1f)
     }
 }
