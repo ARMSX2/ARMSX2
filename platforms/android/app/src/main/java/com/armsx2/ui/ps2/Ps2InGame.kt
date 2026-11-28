@@ -1,6 +1,7 @@
 package com.armsx2.ui.ps2
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -17,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.armsx2.i18n.I18n
@@ -315,6 +318,7 @@ internal fun Ps2InGameMenu() {
                             )
                         }
                     }
+                    Ps2ResumeButton(font, unit)
                 }
             }
         }
@@ -536,3 +540,39 @@ private fun ps2HostingNode(c: Ps2Controller): Ps2Node.Folder {
         }
     }.also { @Suppress("UNUSED_EXPRESSION") status }
 }
+
+/**
+ * A way back to the game that asks for no button to be known: START Resume in the room's top left,
+ * on every list, closing the menu where it is when tapped (the pad's Start does the same).
+ */
+@Composable
+private fun Ps2ResumeButton(font: Ps2ComposeFont, unit: Float) {
+    val label = str("action.resume")
+    val badge = "START"
+    val badgeW = font.width(badge, RESUME_BADGE_SCALE) + 10f
+    val labelW = font.width(label, RESUME_SCALE)
+    val w = 6f + badgeW + 8f + labelW + 8f
+    val left = 16f; val top = 62f; val h = 30f
+    val mid = top + h / 2f
+    Canvas(Modifier.fillMaxSize()) {
+        drawRoundRect(
+            Color(0xFF9A9A9A),
+            topLeft = Offset((left + 6f) * unit, (mid - 8f) * unit),
+            size = androidx.compose.ui.geometry.Size(badgeW * unit, 16f * unit),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f * unit),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * unit),
+        )
+        // A cell's capitals sit about 19.5 of its 40 rows down: each word centred on the button's middle.
+        ps2Text(font, badge, left + 11f, mid - 19.5f * RESUME_BADGE_SCALE, unit, Ps2Colors.Text, RESUME_BADGE_SCALE)
+        ps2Text(font, label, left + 6f + badgeW + 8f, mid - 19.5f * RESUME_SCALE, unit, Ps2Colors.Text, RESUME_SCALE)
+    }
+    Box(
+        Modifier
+            .offset(left.framePx(unit), top.framePx(unit))
+            .size(w.framePx(unit), h.framePx(unit))
+            .pointerInput(Unit) { detectTapGestures { com.armsx2.ui.InGameOverlay.toggle() } },
+    )
+}
+
+private const val RESUME_SCALE = 0.7f
+private const val RESUME_BADGE_SCALE = 0.45f

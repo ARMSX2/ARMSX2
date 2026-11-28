@@ -49,6 +49,8 @@ private const val ROWS_NAME_RIGHT = 427f
 private const val ROWS_VALUE_LEFT = 457f
 private const val ROWS_TOP = 218f
 private const val ROWS_PITCH = 22f
+/** The rows' pitch while touch is in use: about 6 mm on a phone, where 22 is under 4. */
+private const val TOUCH_PITCH = 34f
 
 /** Version Information's lettering: three quarters of the main menu's (measured on the BIOS's own frames). */
 private const val ROWS_SCALE = 0.75f
@@ -123,7 +125,10 @@ internal fun Ps2RowsView(
     }
     val values = items.map { rowValue(it) }
     val twoColumns = values.any { !it.isNullOrEmpty() }
-    val blocks = remember(items, font) {
+    // Under a finger the rows open out to a pitch a fingertip can choose between; with the pad
+    // they keep the BIOS's own close one.
+    val pitch = if (com.armsx2.ui.common.PadInput.active.value) ROWS_PITCH else TOUCH_PITCH
+    val blocks = remember(items, font, pitch) {
         items.mapIndexed { i, item ->
             if (item is Ps2Node.Line) {
                 // Wrapped to the list's side of the screen, clear of the ring, with room above it
@@ -131,7 +136,7 @@ internal fun Ps2RowsView(
                 val lines = item.title.split('\n').flatMap { wrap(font, it, NOTE_WIDTH, NOTE_SCALE).ifEmpty { listOf("") } }
                 RowBlock(i, lines, lines.size * NOTE_PITCH + NOTE_TOP + 4f)
             } else {
-                RowBlock(i, null, ROWS_PITCH)
+                RowBlock(i, null, pitch)
             }
         }
     }
@@ -213,8 +218,8 @@ internal fun Ps2RowsView(
                         return@detectDragGestures
                     }
                     dragged += d.y / unit
-                    while (dragged <= -ROWS_PITCH) { c.move(0, 1); dragged += ROWS_PITCH }
-                    while (dragged >= ROWS_PITCH) { c.move(0, -1); dragged -= ROWS_PITCH }
+                    while (dragged <= -pitch) { c.move(0, 1); dragged += pitch }
+                    while (dragged >= pitch) { c.move(0, -1); dragged -= pitch }
                 }
             },
     ) {
