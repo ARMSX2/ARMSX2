@@ -99,11 +99,15 @@ object Ps2Input {
         if (Ps2Ui.takesPad()) Ps2Ui.handle(b) else queue.add(b)
     }
 
+    private fun isVolumeKey(code: Int) =
+        code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE
+
     /** True when the key was PS2 Mode's. */
     fun onKey(event: KeyEvent): Boolean {
         // The pad does nothing while PS2 Mode powers down: asked first, since PS2 Mode is already
-        // off behind the black and the intro, and the library there would take the presses.
-        if (Ps2Shutdown.running.value) return true
+        // off behind the black and the intro, and the library there would take the presses. The
+        // volume keys stay the system's, so the intro can be turned down.
+        if (Ps2Shutdown.running.value) return !isVolumeKey(event.keyCode)
         if (!Ps2Mode.active.value) return false
         // Out of a game, the menus; in one, only while PS2 Mode's in-game menu is up.
         if (MainActivityRuntime.eState.value != EmuState.STOPPED && !Ps2InGame.open.value) return false

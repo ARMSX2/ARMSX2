@@ -5324,6 +5324,9 @@ open class MainActivityRuntime : ComponentActivity() {
         // Mirror the key-event routing priority so the analog stick drives every
         // surface the D-pad does.
         when {
+            // PS2 Mode powering down: its keys are held back (Ps2Input.onKey), and so is the stick
+            // and a HAT D-pad, which would move the library's highlight behind the intro.
+            com.armsx2.ui.ps2.Ps2Shutdown.running.value -> Unit
             com.armsx2.ui.home.LibraryKeyboard.visible.value -> {
                 // Controller search keyboard owns the stick/HAT/D-pad while it's up
                 // (this is the RP6 path — its D-pad arrives here as a HAT axis).
