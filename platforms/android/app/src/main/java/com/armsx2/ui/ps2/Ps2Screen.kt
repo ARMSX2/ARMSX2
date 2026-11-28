@@ -44,7 +44,7 @@ fun Ps2Screen() {
         }
         return
     }
-    LaunchedEffect(Unit) { Ps2Assets.load(context); Ps2Sounds.load(context, bios) }
+    LaunchedEffect(Unit) { Ps2Assets.load(context); Ps2Sounds.load(context, bios); Ps2Music.setBios(bios) }
     // The library and the settings, loaded as the regular UI loads them: PS2 Mode can be the first
     // thing the app shows.
     val directories = MainActivityRuntime.romsDirs.value
@@ -74,8 +74,12 @@ fun Ps2Screen() {
         key(boot) {
             AndroidView(
                 factory = { ctx ->
-                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onOpen = { i ->
-                        Ps2Ui.controller.roots.getOrNull(i)?.let { Ps2Ui.controller.open(it) }
+                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onOpen = { i, silent ->
+                        Ps2Ui.controller.roots.getOrNull(i)?.let { node ->
+                            // The Browser after the orbs have flown: it fades up from black, its Enter already heard.
+                            if (silent) Ps2Ui.browserEntry = System.nanoTime()
+                            Ps2Ui.controller.open(node, silent)
+                        }
                     })
                 },
                 modifier = Modifier.fillMaxSize(),

@@ -79,9 +79,17 @@ object Ps2Ui {
     /** True while an app screen is up in a panel: its own controls take the pad then. */
     fun panelOpen(): Boolean = com.armsx2.navigation.UiNavigator.route.value != com.armsx2.navigation.AppRoute.Home
 
+    /**
+     * When the Browser was opened from the main menu, after the orbs flew (System.nanoTime): it
+     * fades up from black as the BIOS's does. 0 otherwise.
+     */
+    @Volatile var browserEntry = 0L
+
     /** A press for PS2 Mode's screens; true when it was used. */
     fun handle(b: Ps2Button): Boolean {
         val c = controller
+        // Nothing answers while the Browser goes back to the main menu.
+        if (c.leavingSince != 0L) return true
         val cols = if (c.layout == Ps2Layout.GRID && c.dialog == null && c.options == null && c.editing == null) GRID_COLUMNS else 1
         when (b) {
             Ps2Button.UP -> c.move(0, -1, cols)
@@ -137,15 +145,23 @@ internal fun Ps2FrameBox(content: @Composable (unit: Float, frameW: Dp, frameH: 
         val fw = if (w / h > 4f / 3f) h * 4f / 3f else w
         val fh = fw * 3f / 4f
         val unit = with(LocalDensity.current) { fw.toPx() } / 640f
+        // How far the screen goes past the console's 640 on each side, in frame pixels: the rooms
+        // are drawn out to the edges, as the GL scene's frame widens to fill the screen.
+        val margin = with(LocalDensity.current) { ((w - fw) / 2f).toPx() } / unit
         // The console's 448 rows fill a 4:3 picture, so a frame pixel is 480/448 as tall as it is wide:
         // everything here is laid out in square frame pixels and stretched as the GL frame is.
         Box(Modifier.size(fw, fh)) {
             Box(Modifier.size(fw, fh).graphicsLayer { scaleY = 480f / 448f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }) {
-                content(unit, fw, fh)
+                androidx.compose.runtime.CompositionLocalProvider(LocalPs2Margin provides margin.coerceAtLeast(0f)) {
+                    content(unit, fw, fh)
+                }
             }
         }
     }
 }
+
+/** How far past the console's 640 frame pixels the screen reaches on each side, in frame pixels. */
+internal val LocalPs2Margin = androidx.compose.runtime.compositionLocalOf { 0f }
 
 /** Frame pixels as Dp, for placing composables (icons) in the frame. */
 @Composable
@@ -272,18 +288,27 @@ internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): 
  * top left, (82, 82, 72) top right, (122, 122, 122) bottom left and (42, 42, 32) bottom right, as two
  * triangles; TEXBICHI's checker added eight times over it lifts it about four levels. Then the bars.
  */
-private fun DrawScope.browserRoom(unit: Float, tint: Color? = null) {
-    drawRect(Color.Black)
-    fun c(v: Int, b: Int = v) = android.graphics.Color.rgb(v + 4, v + 4, b + 4)
+private fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f) {
+    // The room's quad runs on past the frame's edges as its shading would, out to the screen's.
+    val m = margin * unit
+    drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 448f * unit))
+    fun shade(x: Float, l: Int, r: Int) = (l + (r - l) * x).toInt().coerceIn(0, 251)
+    val x0 = -margin / 640f; val x1 = 1f + margin / 640f
+    fun c(x: Float, top: Boolean): Int {
+        val v = if (top) shade(x, 172, 82) else shade(x, 122, 42)
+        val b = if (top) shade(x, 172, 72) else shade(x, 122, 32)
+        return android.graphics.Color.rgb(v + 4, v + 4, b + 4)
+    }
     val w = 640f * unit; val h = 448f * unit
-    val pos = floatArrayOf(0f, 0f, w, 0f, 0f, h, w, 0f, 0f, h, w, h)
-    val col = intArrayOf(c(172), c(82, 72), c(122), c(82, 72), c(122), c(42, 32))
+    val l = -m; val r = w + m
+    val pos = floatArrayOf(l, 0f, r, 0f, l, h, r, 0f, l, h, r, h)
+    val col = intArrayOf(c(x0, true), c(x1, true), c(x0, false), c(x1, true), c(x0, false), c(x1, false))
     drawIntoCanvas { cv ->
         cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
     }
-    drawRect(Color.Black, size = Size(w, 56f * unit))
-    drawRect(Color.Black, topLeft = Offset(0f, 392f * unit), size = Size(w, h - 392f * unit))
-    tint?.let { drawRect(it, topLeft = Offset(0f, 56f * unit), size = Size(640f * unit, 336f * unit)) }
+    drawRect(Color.Black, topLeft = Offset(l, 0f), size = Size(r - l, 56f * unit))
+    drawRect(Color.Black, topLeft = Offset(l, 392f * unit), size = Size(r - l, h - 392f * unit))
+    tint?.let { drawRect(it, topLeft = Offset(l, 56f * unit), size = Size(r - l, 336f * unit)) }
 }
 
 /**
@@ -361,8 +386,9 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 }
             },
     ) {
+        val margin = LocalPs2Margin.current
         Canvas(Modifier.fillMaxSize()) {
-            browserRoom(unit)
+            browserRoom(unit, margin = margin)
             if (card != null) {
                 drawCardGlyph(22f, 64f, 18f, unit)
                 ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text, 0.6f)
@@ -407,12 +433,39 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             val p = cellCentre(index, top[0], items.size)
             Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = cellScale(items.size))
         }
+        // The way in from the main menu and the way back out, in BIOS frames: in, the Browser
+        // comes up from black over 89 frames; out, its light slides off to the right turning the
+        // menu's blue while the room goes dark over 90, and the menu comes back at 98.
+        val entry = if (isRoot) Ps2Ui.browserEntry else 0L
+        val leaving = if (isRoot) c.leavingSince else 0L
+        var now by remember { mutableLongStateOf(System.nanoTime()) }
+        LaunchedEffect(entry, leaving) {
+            while (true) {
+                withFrameMillis { now = System.nanoTime() }
+                val inDone = entry == 0L || (now - entry) / 1e9f * 59.94f > BROWSER_IN
+                if (leaving != 0L && (now - leaving) / 1e9f * 59.94f >= BROWSER_OUT) { c.finishLeaving(); break }
+                if (inDone && leaving == 0L) break
+            }
+        }
+        val inFrames = if (entry != 0L) (now - entry).coerceAtLeast(0L) / 1e9f * 59.94f else Float.MAX_VALUE
+        val outFrames = if (leaving != 0L) (now - leaving).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
         // The Browser's orb over the focused item, as the BIOS lays its light on the chosen card.
         if (focused != null && focus - first in shown.indices) {
             val p = cellCentre(focus, top[0], items.size)
-            Ps2BrowserOrb(p.x, p.y, unit)
+            Ps2BrowserOrb(p.x, p.y, unit, outFrames)
         }
+        val dark = max((1f - inFrames / BROWSER_IN).coerceIn(0f, 1f), ((outFrames - 8f) / (BROWSER_OUT - 8f)).coerceIn(0f, 1f))
+        if (dark > 0f) Canvas(Modifier.fillMaxSize()) { ps2Dark(dark) }
     }
+}
+
+/** The Browser's fades, in BIOS frames: up from black on the way in, down to it on the way out. */
+private const val BROWSER_IN = 89f
+private const val BROWSER_OUT = 98f
+
+/** Black over the whole screen, past the frame's edges, at [alpha]. */
+internal fun DrawScope.ps2Dark(alpha: Float) {
+    drawRect(Color.Black.copy(alpha = alpha), topLeft = Offset(-size.width * 2f, -size.height), size = Size(size.width * 5f, size.height * 3f))
 }
 
 /**
@@ -421,17 +474,29 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
  * glow opens from nothing to 111 frame pixels; moving the choice glides it to the next item.
  */
 @Composable
-private fun Ps2BrowserOrb(x: Float, y: Float, unit: Float) {
+private fun Ps2BrowserOrb(x: Float, y: Float, unit: Float, leaving: Float = -1f) {
     val glow = Ps2Assets.orbGlow.value ?: return
     val heart = Ps2Assets.orbHeart.value
     var born by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { born = System.nanoTime(); while (true) { withFrameMillis { now = System.nanoTime() } } }
-    val px by animateFloatAsState(x, tween(250), label = "orbX")
-    val py by animateFloatAsState(y, tween(250), label = "orbY")
+    val px0 by animateFloatAsState(x, tween(250), label = "orbX")
+    val py0 by animateFloatAsState(y, tween(250), label = "orbY")
     val frames = ((now - born).coerceAtLeast(0L) / 1e9f) * 59.94f
-    val size = orbGlowSize(frames)
-    val k = (frames / 30f).coerceIn(0f, 1f)
+    var size = orbGlowSize(frames)
+    var k = (frames / 30f).coerceIn(0f, 1f)
+    var px = px0; var py = py0
+    if (leaving >= 0f) {
+        // Out to the main menu, as the BIOS's does from 6 frames after Circle: the light slides 260
+        // frame pixels right and 19 up, setting off and slowing as a spring would (24 frames a
+        // step of e), shrinks toward 75 across, and turns the menu's blue over 34 frames.
+        val s = (leaving - 6f).coerceAtLeast(0f)
+        val go = 1f - (1f + s / 24f) * kotlin.math.exp(-s / 24f)
+        px += 260f * go
+        py -= 18.7f * go
+        size = 75f + (size - 75f) * kotlin.math.exp(-s / 36f)
+        k = (1f - s / 34f).coerceIn(0f, 1f) * k
+    }
     val r = (48f + (118f - 48f) * k) / 128f; val g = (98f + (118f - 98f) * k) / 128f; val b = (128f + (118f - 128f) * k) / 128f
     val a = (60f + (128f - 60f) * k) / 128f
     Canvas(Modifier.fillMaxSize()) {
@@ -518,23 +583,30 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
             is Ps2Art.Card -> Ps2CardIcon(focused, Modifier.offset((x - 93f).framePx(unit), (y - 93f).framePx(unit)).size(186f.framePx(unit), 186f.framePx(unit)))
             is Ps2Art.Image -> Ps2Picture(art, modifier)
             is Ps2Art.Icon -> Ps2SaveIcon(art, focused, modifier)
+            is Ps2Art.Save -> Ps2SaveRefIcon(art, focused, modifier)
             is Ps2Art.Game -> Ps2GameIcon(art.game.serial, node.title, focused, modifier)
             // A game the library no longer has (its saves are still listed): a disc with its title.
             else -> Ps2DiscIcon(node.title, focused, modifier)
         }
         is Ps2Node.Action -> if (node.art is Ps2Art.Image) Ps2Picture(node.art, modifier) else if (node.art is Ps2Art.Icon) Ps2SaveIcon(node.art, focused, modifier) else (node.art as? Ps2Art.Save)?.let { save ->
-            AnimatedPs2Icon(
-                key = "save:${save.ref.card.path}/${save.ref.folder}",
-                load = { MemcardCovers.loadForViewer(save.ref) },
-                options = MemcardCovers.COVER_OPTIONS,
-                aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
-                maxWidth = 200,
-                modifier = modifier,
-                animate = focused,
-            )
+            Ps2SaveRefIcon(save, focused, modifier)
         }
         else -> {}
     }
+}
+
+/** A save on a memory card by its own 3D icon, turning while chosen. */
+@Composable
+internal fun Ps2SaveRefIcon(save: Ps2Art.Save, focused: Boolean, modifier: Modifier, maxWidth: Int = 200) {
+    AnimatedPs2Icon(
+        key = "save:${save.ref.card.path}/${save.ref.folder}",
+        load = { MemcardCovers.loadForViewer(save.ref) },
+        options = MemcardCovers.COVER_OPTIONS,
+        aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
+        maxWidth = maxWidth,
+        modifier = modifier,
+        animate = focused,
+    )
 }
 
 /** A save's 3D icon ([Ps2Art.Icon]), turning while chosen. */
@@ -619,10 +691,11 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val game = (folder.art as? Ps2Art.Game)?.game
-    val window = 7
-    val first = (focus - window / 2).coerceIn(0, max(0, items.size - window))
     val titleLines = wrap(font, folder.title, 260f, 0.8f).take(3)
     val listTop = 96f + 22f + titleLines.size * 26f + 30f
+    // As many rows as fit above the hint bar, with room for the chosen one's second line.
+    val window = ((380f - 16f - listTop) / 30f).toInt().coerceAtLeast(3)
+    val first = (focus - window / 2).coerceIn(0, max(0, items.size - window))
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     Box(
         Modifier.fillMaxSize().pointerInput(folder.key) {
@@ -649,8 +722,9 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
             }
         },
     ) {
+        val margin = LocalPs2Margin.current
         Canvas(Modifier.fillMaxSize()) {
-            browserRoom(unit, tint = Color(0xFF14146E).copy(alpha = 0.72f))
+            browserRoom(unit, tint = Color(0xFF14146E).copy(alpha = 0.72f), margin = margin)
             val cx = 470f
             (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
@@ -684,6 +758,8 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
             Ps2CardIcon(true, iconMod)
         } else if (folder.art is Ps2Art.Icon) {
             Ps2SaveIcon(folder.art, true, iconMod)
+        } else if (folder.art is Ps2Art.Save) {
+            Ps2SaveRefIcon(folder.art, true, iconMod, maxWidth = 400)
         } else if (game != null && serial != null && MemcardCovers.coverFor(serial) != null) {
             AnimatedPs2Icon(
                 key = "detail:$serial",

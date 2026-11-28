@@ -411,8 +411,8 @@ class Ps2Controller {
         open(focusedNode() ?: return)
     }
 
-    /** Act on [node]: what Cross does on it. */
-    fun open(node: Ps2Node) {
+    /** Act on [node]: what Cross does on it; [silent] when its sound has been played already. */
+    fun open(node: Ps2Node, silent: Boolean = false) {
         when (node) {
             is Ps2Node.Action -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
@@ -421,7 +421,7 @@ class Ps2Controller {
             is Ps2Node.Folder -> {
                 if (node.live) {
                     // Filled as its tab is composed, a frame from now.
-                    Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
+                    if (!silent) Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
                     levels.add(Level(node, emptyList(), 0, node.children).also { it.owner = this })
                     return
                 }
@@ -431,7 +431,7 @@ class Ps2Controller {
                     return
                 }
                 // Opening a memory card in the Browser sweeps as the console's does.
-                Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
+                if (!silent) Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
                 levels.add(Level(node, children, firstChoice(children, node.layout)).also { it.owner = this })
             }
             is Ps2Node.Panel -> {
@@ -480,6 +480,11 @@ class Ps2Controller {
             // only on Cross, so backing out is a cancel.
             editing != null -> editing = null
             panel != null -> if (panelBack?.invoke() != true) panel = null
+            // Out of the Browser to the main menu the way the BIOS goes: its light slides off as the
+            // room goes dark, and the menu comes back after ([finishLeaving]).
+            levels.size == 1 && levels[0].node.key == "browser" && !Ps2InGame.open.value -> {
+                if (leavingSince == 0L) leavingSince = System.nanoTime()
+            }
             levels.isNotEmpty() -> {
                 val closed = levels.removeAt(levels.lastIndex)
                 (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
@@ -488,6 +493,19 @@ class Ps2Controller {
         }
         Ps2Sounds.play(Ps2Sounds.Sfx.CANCEL)
         return true
+    }
+
+    /** When the Browser started its way out to the main menu (System.nanoTime), or 0. */
+    var leavingSince by mutableStateOf(0L)
+
+    /** The Browser's way out is over: it closes, and the main menu comes back. */
+    fun finishLeaving() {
+        if (leavingSince == 0L) return
+        leavingSince = 0L
+        if (levels.size == 1 && levels[0].node.key == "browser") {
+            val closed = levels.removeAt(0)
+            (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
+        }
     }
 
     /** Triangle: the focused item's options. */
@@ -518,6 +536,7 @@ class Ps2Controller {
     fun listTools(): List<Ps2Option> = (levels.lastOrNull()?.node as? Ps2Node.Folder)?.tools.orEmpty()
 
     fun closeAll() {
+        leavingSince = 0L
         progress = null
         if (keyboardUp) com.armsx2.ui.home.LibraryKeyboard.close()
         dialog?.let { d ->

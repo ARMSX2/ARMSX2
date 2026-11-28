@@ -24,13 +24,39 @@ import kotlin.math.sqrt
  * Time is the BIOS's frame counter (59.94 a second); its cubes turn by that counter from boot.
  */
 internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
-    private val depth = gl.depthBuffer(640, 224)
-    /** The GS's frame, its untinted copy (0x1A40) and its scratch buffer (0x2300), a field each. */
-    val frame = Ps2Gl.Target(640, 224, depth)
-    private val copy = Ps2Gl.Target(640, 224, depth)
-    private val scratch = Ps2Gl.Target(640, 224, depth)
-    /** The softening passes' smaller buffer, 320 x 150 as the BIOS's. */
-    private val small = Ps2Gl.Target(320, 150)
+    private var depth = 0
+    /**
+     * The GS's frame, its untinted copy (0x1A40) and its scratch buffer (0x2300), a field each
+     * across the whole frame, at the scene's scale ([resize]).
+     */
+    lateinit var frame: Ps2Gl.Target
+        private set
+    private lateinit var copy: Ps2Gl.Target
+    private lateinit var scratch: Ps2Gl.Target
+    /** The softening passes' smaller buffer: half the frame's width by 150 rows, as the BIOS's 320 x 150. */
+    private lateinit var small: Ps2Gl.Target
+    private var built = false
+
+    /** (Re)makes the targets for a field of [w] x [h] pixels, at the frame and scale [gl] has now. */
+    fun resize(w: Int, h: Int) {
+        if (built) {
+            frame.release(); copy.release(); scratch.release(); small.release()
+            gl.releaseDepth(depth)
+        }
+        depth = gl.depthBuffer(w, h)
+        frame = Ps2Gl.Target(w, h, depth)
+        copy = Ps2Gl.Target(w, h, depth)
+        scratch = Ps2Gl.Target(w, h, depth)
+        small = Ps2Gl.Target(maxOf(1, w / 2), maxOf(1, Math.round(150f * gl.scale)))
+        built = true
+    }
+
+    fun release() {
+        if (!built) return
+        frame.release(); copy.release(); scratch.release(); small.release()
+        gl.releaseDepth(depth)
+        built = false
+    }
 
     private fun tex(name: String, repeat: Boolean = true) = bios.texture(name)?.let { gl.texture(it, repeat = repeat) } ?: 0
     private val kabe = tex("TEXCKABE")
@@ -86,7 +112,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         }
         frame.bind()
         if (st.black > 0f) {
-            gl.gsprite(0f, 0f, 640f, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, st.black)
+            gl.gfull(0f, 0f, 0f, st.black)
             gl.gflush(0, Ps2Gl.Gs.BLEND)
         } else if (st.veil > 0f) {
             veil(st.veil)
@@ -151,7 +177,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
 
     /** A full-frame copy of [src] into the bound target, modulated by (r, g, b); [ct24] reads it as the GS's 24-bit frame. */
     private fun copyFrom(src: Ps2Gl.Target, r: Float = 128f, g: Float = 128f, b: Float = 128f, ct24: Boolean = false) {
-        gl.gsprite(0f, 0f, 640f, 448f, 0f, 1f, 1f, 0f, r, g, b, 128f)
+        gl.gfull(r, g, b, 128f)
         gl.gflush(src.tex, Ps2Gl.Gs.OFF, ct24 = ct24)
     }
 
@@ -298,8 +324,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             for (idx in QUAD) {
                 val x = fc.xs[idx]; val y = fc.ys[idx]; val z = fc.zs[idx]
                 val sx = 320f + 512f * x / z; val sy = 224f + 481.40f * y / z
-                val u = (sx - 1150f * fc.nx / z) / 640f
-                val v = 1f - (sy - 1040f * fc.ny / z) / 448f
+                val u = gl.su(sx - 1150f * fc.nx / z)
+                val v = gl.sv(sy - 1040f * fc.ny / z)
                 gl.g(sx, sy, 0f, 1f, u, v, r, g, b, 128f)
             }
         }
@@ -355,7 +381,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
                 gl.gflush(if (pass == 0) binv else bump, Ps2Gl.Gs.SUB)
             }
             frame.bind()
-            gl.gsprite(0f, 0f, 640f, 448f, 0f, 1f, 1f, 0f, 128f, 128f, 128f, 30f)
+            gl.gfull(128f, 128f, 128f, 30f)
             gl.gflush(scratch.tex, Ps2Gl.Gs.ADD)
         }
         rodFaces.clear()
@@ -370,16 +396,19 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * half a pixel's worth to read the same texels.
      */
     private fun soften() {
+        // In the BIOS's units: the frame's width, and the small buffer's (half of it); the texel
+        // shift is in target pixels, so at a higher scale it is that much smaller.
+        val fw = gl.frameW; val sw = fw / 2f; val x0 = gl.left; val n = gl.scale
         for (i in 0 until 5) {
-            val w = 319.25f - 2f * i; val h = 149.25f - i
+            val w = sw - 0.75f - 2f * i; val h = 149.25f - i
             small.bind()
-            var du = 640f / w * 0.5f; var dv = 223f / h * 0.5f
-            gl.gsprite(0f, 0f, w * 2f, h * 448f / 150f, (0.5f - du) / 640f, 1f - (0.5f - dv) / 224f, (640.5f - du) / 640f, 1f - (223.5f - dv) / 224f,
+            var du = fw / w * 0.5f / n; var dv = 223f / h * 0.5f / n
+            gl.gsprite(x0, 0f, x0 + w * 2f, h * 448f / 150f, (0.5f - du) / fw, 1f - (0.5f - dv) / 224f, (fw + 0.5f - du) / fw, 1f - (223.5f - dv) / 224f,
                 128f, 128f, 128f, 128f)
             gl.gflush(frame.tex, Ps2Gl.Gs.OFF)
             frame.bind()
-            du = w / 640f * 0.5f; dv = h / 223f * 0.5f
-            gl.gsprite(0f, 0f, 640f, 446f, (0.5f - du) / 320f, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / 320f, 1f - (h + 0.5f - dv) / 150f,
+            du = w / fw * 0.5f / n; dv = h / 223f * 0.5f / n
+            gl.gsprite(x0, 0f, x0 + fw, 446f, (0.5f - du) / sw, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / sw, 1f - (h + 0.5f - dv) / 150f,
                 128f, 128f, 128f, 128f)
             gl.gflush(small.tex, Ps2Gl.Gs.OFF)
         }
@@ -426,10 +455,10 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         }
         gl.gflush(0, Ps2Gl.Gs.ADD)
         copy.bind()
-        gl.gsprite(0f, 0f, 640f, 448f, 0f, 1f, 1f, 0f, 128f, 128f, 128f, 128f)
+        gl.gfull()
         gl.gflush(scratch.tex, Ps2Gl.Gs.ADD)
         frame.bind()
-        gl.gsprite(0f, 0f, 640f, 448f, 0f, 1f, 1f, 0f, 128f, 128f, 128f, 128f)
+        gl.gfull()
         gl.gflush(copy.tex, Ps2Gl.Gs.BLEND)
     }
 
@@ -485,8 +514,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             for (s in QUAD) {
                 val c = idx[s]
                 val sx = 320f + 512f * cubeX[c] / cubeZ[c]; val sy = 224f + 481.40f * cubeY[c] / cubeZ[c]
-                val u = if (refract) (sx - 22.5f * nX(face) + 6.1f) / 640f else 0f
-                val v = if (refract) 1f - (sy - 22.4f * nY(face)) / 448f else 0f
+                val u = if (refract) gl.su(sx - 22.5f * nX(face) + 6.1f) else 0f
+                val v = if (refract) gl.sv(sy - 22.4f * nY(face)) else 0f
                 gl.g(sx, sy, z, 1f, u, v, r, g, b, a)
             }
         }
@@ -519,7 +548,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         gl.gflush(0, Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
         // 5: the copy's left half added into the scratch.
         scratch.bind()
-        gl.gsprite(0f, 0f, 320f, 448f, 0f, 1f, 0.5f, 0f, 128f, 128f, 128f, 128f)
+        gl.gsprite(gl.left, 0f, 320f, 448f, 0f, 1f, gl.su(320f), 0f, 128f, 128f, 128f, 128f)
         gl.gflush(copy.tex, Ps2Gl.Gs.ADD)
         // 6-7: the front faces into the copy through the scratch, and the emboss again.
         copy.bind()
@@ -550,12 +579,16 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         const val TSX = -180.70f; const val TSY = 38.15f; const val TSZ = 1236.30f
         const val E1X = -0.00012f; const val E1Y = 0.99952f; const val E1Z = -0.0309f
         const val E2X = 0.9895f; const val E2Y = 0.00459f; const val E2Z = 0.14448f
-        const val FIRST_RING = -6
+        /**
+         * The rings drawn: the console's run from -6, which fills its 4:3 picture; three nearer ones
+         * carry the walls out to the edges of a wider screen, shaded on as the nearest are.
+         */
+        const val FIRST_RING = -9
         const val LAST_RING = 19
-        /** Each ring's brightness and its cyan, near to far, as the console shades them. */
-        val RING_BASE = floatArrayOf(172.0f, 157.0f, 143.0f, 129.0f, 121.0f, 114.0f, 100.0f, 93.0f, 85.03f, 78.0f, 78.0f, 71.0f, 64.0f, 64.0f,
+        /** Each ring's brightness and its cyan, near to far, as the console shades them (the first three carried on from them). */
+        val RING_BASE = floatArrayOf(214.0f, 200.0f, 186.0f, 172.0f, 157.0f, 143.0f, 129.0f, 121.0f, 114.0f, 100.0f, 93.0f, 85.03f, 78.0f, 78.0f, 71.0f, 64.0f, 64.0f,
             57.0f, 57.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f, 50.0f)
-        val RING_TINT = floatArrayOf(16f, 14f, 12f, 10f, 10f, 9f, 6f, 5f, 5f, 4f, 4f, 3f, 2f, 2f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val RING_TINT = floatArrayOf(22f, 20f, 18f, 16f, 14f, 12f, 10f, 10f, 9f, 6f, 5f, 5f, 4f, 4f, 3f, 2f, 2f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
 
         /** The clock's hub, and how fast the rods roll on their own axes (degrees a frame). */
         const val HUB_X = -10.44f; const val HUB_Y = -0.012f; const val HUB_Z = 102.985f

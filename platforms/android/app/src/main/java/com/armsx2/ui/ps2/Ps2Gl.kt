@@ -4,14 +4,44 @@ import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
  * Drawing in the PS2 menu's own terms: a 640x448 frame (the console's, at frame height), colours on
  * the GS scale where 128 is full, and the GS blend modes the menu uses. Everything is batched as
  * triangles {x, y, u, v, r, g, b, a}; [flush] draws the batch with one texture and one blend.
+ *
+ * The frame can be wider than the console's ([frameW]): the 640 pixels the BIOS composes stay in
+ * the middle and the scene goes on to the screen's edges, as the console's camera would see it with
+ * a wider picture. Render targets can be [scale] times the console's resolution; lines keep the
+ * console's width, a pixel across, as an upscaling emulator draws them.
  */
 internal class Ps2Gl {
+    /** The frame's width in frame pixels: 640 for 4:3, wider for a wider screen. */
+    var frameW = 640f
+        private set
+
+    /** Where the frame starts, in frame pixels (negative when it is wider than the console's). */
+    val left: Float get() = (640f - frameW) / 2f
+
+    /** Render targets' pixels to a console pixel. */
+    var scale = 1f
+        private set
+
+    /** Sets the frame for a [w] x [h] screen and the targets' [scale]. */
+    fun setFrame(w: Int, h: Int, scale: Float) {
+        // A frame row is 480 / 448 as tall as a frame pixel is wide, as the console's 448 rows fill a 4:3 picture.
+        frameW = if (h > 0) max(640f, 480f * w / h) else 640f
+        this.scale = scale
+    }
+
+    /** A target's u for frame x, across the whole frame. */
+    fun su(x: Float) = (x - left) / frameW
+
+    /** A target's v for frame y (render targets are bottom-up in GL). */
+    fun sv(y: Float) = 1f - y / 448f
+
     /**
      * [MASK] writes only the destination's alpha, from the texture's (an alpha mask laid on a face);
      * [ADD_DEST] adds colour x the destination's alpha on the console's scale (128 = 1.0, so twice
@@ -30,12 +60,19 @@ internal class Ps2Gl {
     private var count = 0
     private val buf: FloatBuffer = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-    /** Frame -> clip space for the current target (640x448, origin top left). */
-    private val mvp = floatArrayOf(1f / 320f, 0f, 0f, -1f, 0f, -1f / 224f, 0f, 1f)
+    /** Uniform locations, looked up once: per program, uTex, uGs, uMvp0, uMvp1. */
+    private val texLoc = IntArray(4)
+    private val colLoc = IntArray(4)
 
     fun init() {
         texProg = program(VS, FS_TEX)
         colProg = program(VS, FS_COL)
+        for ((prog, loc) in listOf(texProg to texLoc, colProg to colLoc)) {
+            loc[0] = GLES30.glGetUniformLocation(prog, "uTex")
+            loc[1] = GLES30.glGetUniformLocation(prog, "uGs")
+            loc[2] = GLES30.glGetUniformLocation(prog, "uMvp0")
+            loc[3] = GLES30.glGetUniformLocation(prog, "uMvp1")
+        }
         val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0); vao = ids[0]
         GLES30.glGenBuffers(1, ids, 0); vbo = ids[0]
@@ -84,7 +121,7 @@ internal class Ps2Gl {
 
     /**
      * A line as the GS draws one into a field, as a quad: a pixel across and a field row (two frame
-     * rows) deep, where GL's own lines are a single pixel on many GPUs. Colours per end.
+     * rows) deep, at any [scale], where GL's own lines are a single target pixel. Colours per end.
      */
     fun line(x0: Float, y0: Float, x1: Float, y1: Float, r0: Float, g0: Float, b0: Float, a0: Float,
              r1: Float, g1: Float, b1: Float, a1: Float) {
@@ -118,19 +155,23 @@ internal class Ps2Gl {
             Blend.ADD_DEST -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_DST_ALPHA, GLES30.GL_ONE) }
         }
         val prog = if (tex != 0) texProg else colProg
+        val loc = if (tex != 0) texLoc else colLoc
         GLES30.glUseProgram(prog)
-        if (tex != 0) GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "uGs"), when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
-        GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uMvp0"), mvp[0], mvp[1], mvp[2], mvp[3])
-        GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uMvp1"), mvp[4], mvp[5], mvp[6], mvp[7])
+        if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
+        // Frame x from [left] to [left] + [frameW] and y from 0 to 448 fill the target.
+        GLES30.glUniform4f(loc[2], 2f / frameW, 0f, 0f, -640f / frameW)
+        GLES30.glUniform4f(loc[3], 0f, -1f / 224f, 0f, 1f)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "uTex"), 0)
+            GLES30.glUniform1i(loc[0], 0)
         }
         buf.clear(); buf.put(floats, 0, count); buf.position(0)
         GLES30.glBindVertexArray(vao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, count * 4, buf)
+        // Fresh storage for every draw: writing into storage a draw still queued would make the
+        // driver copy it or wait for the GPU, a few hundred times a frame in System Configuration.
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, count * 4, buf, GLES30.GL_STREAM_DRAW)
         GLES30.glDrawArrays(mode, 0, count / 8)
         GLES30.glBindVertexArray(0)
         if (blend == Blend.MASK) GLES30.glColorMask(true, true, true, true)
@@ -138,9 +179,9 @@ internal class Ps2Gl {
     }
 
     /**
-     * An offscreen 640x448 (or smaller) colour target, sampled linearly. [depth], a depth
-     * renderbuffer of the same size, is shared by every target given it, as the GS has one Z buffer
-     * whichever frame buffer it draws into.
+     * An offscreen colour target of [width] x [height] pixels covering the whole frame, sampled
+     * linearly. [depth], a depth renderbuffer of the same size, is shared by every target given it,
+     * as the GS has one Z buffer whichever frame buffer it draws into.
      */
     class Target(val width: Int, val height: Int, depth: Int = 0) {
         val tex: Int
@@ -166,6 +207,11 @@ internal class Ps2Gl {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
             GLES30.glViewport(0, 0, width, height)
         }
+
+        fun release() {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+        }
     }
 
     // ---- The GS path: what the console's draws need that the simple batch above does not. ----
@@ -181,11 +227,14 @@ internal class Ps2Gl {
     enum class Zt { NONE, ALWAYS, GREATER }
 
     private var gsProg = 0
+    private val gsLoc = IntArray(4)
     private val gsFloats = FloatArray(10 * 3 * 8192)
     private var gsCount = 0
     private var gsVao = 0
     private var gsVbo = 0
     private val gsBuf: FloatBuffer = ByteBuffer.allocateDirect(gsFloats.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    fun releaseDepth(id: Int) = GLES30.glDeleteRenderbuffers(1, intArrayOf(id), 0)
 
     /** A depth renderbuffer for [Target]s that share one Z buffer. */
     fun depthBuffer(width: Int, height: Int): Int {
@@ -218,6 +267,10 @@ internal class Ps2Gl {
         if (gsCount == 0) return
         if (gsProg == 0) {
             gsProg = program(GS_VS, GS_FS)
+            gsLoc[0] = GLES30.glGetUniformLocation(gsProg, "uTex")
+            gsLoc[1] = GLES30.glGetUniformLocation(gsProg, "uMode")
+            gsLoc[2] = GLES30.glGetUniformLocation(gsProg, "uPremul")
+            gsLoc[3] = GLES30.glGetUniformLocation(gsProg, "uX")
             val ids = IntArray(1)
             GLES30.glGenVertexArrays(1, ids, 0); gsVao = ids[0]
             GLES30.glGenBuffers(1, ids, 0); gsVbo = ids[0]
@@ -263,17 +316,18 @@ internal class Ps2Gl {
             Zt.GREATER -> { GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDepthFunc(GLES30.GL_GREATER); GLES30.glDepthMask(true) }
         }
         GLES30.glUseProgram(gsProg)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uMode"), if (tex == 0) 0 else if (ct24) 2 else 1)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uPremul"), premul)
+        GLES30.glUniform1i(gsLoc[1], if (tex == 0) 0 else if (ct24) 2 else 1)
+        GLES30.glUniform1i(gsLoc[2], premul)
+        GLES30.glUniform2f(gsLoc[3], 2f / frameW, 640f / frameW)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(gsProg, "uTex"), 0)
+            GLES30.glUniform1i(gsLoc[0], 0)
         }
         gsBuf.clear(); gsBuf.put(gsFloats, 0, gsCount); gsBuf.position(0)
         GLES30.glBindVertexArray(gsVao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gsVbo)
-        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, gsCount * 4, gsBuf)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, gsCount * 4, gsBuf, GLES30.GL_STREAM_DRAW)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, gsCount / 10)
         GLES30.glBindVertexArray(0)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -288,9 +342,16 @@ internal class Ps2Gl {
         g(x1, y0, z, 1f, u1, v0, r, gg, b, a); g(x0, y1, z, 1f, u0, v1, r, gg, b, a); g(x1, y1, z, 1f, u1, v1, r, gg, b, a)
     }
 
+    /** A GS sprite over the whole frame, reading the whole of a full-frame target (uv bottom-up). */
+    fun gfull(r: Float = 128f, gg: Float = 128f, b: Float = 128f, a: Float = 128f) =
+        gsprite(left, 0f, left + frameW, 448f, 0f, 1f, 1f, 0f, r, gg, b, a)
+
+    /** An untextured sprite over the whole frame. */
+    fun fill(r: Float, g: Float, b: Float, a: Float) = sprite(left, 0f, left + frameW, 448f, 0f, 0f, 1f, 1f, r, g, b, a)
+
     /** Draws [src] over the whole current target. Render-target textures are bottom-up in GL. */
     fun blit(src: Target, blend: Blend, fix: Int = 128, r: Float = 128f, g: Float = 128f, b: Float = 128f, a: Float = 128f) {
-        sprite(0f, 0f, 640f, 448f, 0f, 1f, 1f, 0f, r, g, b, a)
+        sprite(left, 0f, left + frameW, 448f, 0f, 1f, 1f, 0f, r, g, b, a)
         flush(src.tex, blend, fix)
     }
 
@@ -365,11 +426,12 @@ internal class Ps2Gl {
             layout(location = 0) in vec4 aPos;
             layout(location = 1) in vec2 aUv;
             layout(location = 2) in vec4 aCol;
+            uniform vec2 uX;
             out vec2 vUv;
             out vec4 vCol;
             void main() {
                 float w = aPos.w;
-                gl_Position = vec4(aPos.x / 320.0 - w, w - aPos.y / 224.0, (aPos.z * 2.0 - 1.0) * w, w);
+                gl_Position = vec4(aPos.x * uX.x - w * uX.y, w - aPos.y / 224.0, (aPos.z * 2.0 - 1.0) * w, w);
                 vUv = aUv;
                 vCol = aCol;
             }"""
