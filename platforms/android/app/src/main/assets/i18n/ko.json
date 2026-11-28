@@ -2255,5 +2255,17 @@
   "ps2.options": "옵션",
   "ps2.info": "정보",
   "ps2.empty": "여기에는 아무것도 없습니다.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "복사",
+  "ps2.copyAsk": "이 데이터를 %s에 복사하시겠습니까?",
+  "ps2.deleteAsk": "이 데이터를 삭제하시겠습니까?",
+  "ps2.copying": "복사 중…",
+  "ps2.copied": "복사가 완료되었습니다.",
+  "ps2.deleting": "삭제 중…",
+  "ps2.deleted": "삭제가 완료되었습니다.",
+  "ps2.noSpace": "%s의 여유 공간이 부족합니다.",
+  "ps2.exists": "%s에 이미 이 데이터가 있습니다.",
+  "ps2.cardUnsupported": "세이브 데이터는 8MB 메모리 카드에서 복사하고 삭제할 수 있습니다.",
+  "ps2.saveFailed": "메모리 카드를 변경하지 못했습니다. 원래 상태 그대로입니다.",
+  "ps2.unformatted": "%s이(가) 포맷되지 않았습니다."
 }

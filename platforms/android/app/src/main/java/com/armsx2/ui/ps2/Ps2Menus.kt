@@ -78,8 +78,9 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     val state = home.state.value
     val forceEn = EnglishTitles.enabled.value
     val cards = remember { mutableStateOf<List<Ps2Art.Card>>(emptyList()) }
-    LaunchedEffect(Unit) { cards.value = withContext(Dispatchers.IO) { ps2SlotCards(context) } }
-    val cardNodes = cards.value.map { card -> ps2CardNode(card) }
+    val changes = Ps2Saves.changes.intValue
+    LaunchedEffect(changes) { cards.value = withContext(Dispatchers.IO) { ps2SlotCards(context) } }
+    val cardNodes = cards.value.map { card -> ps2CardNode(card, cards.value) }
     val games = state.visibleGames
     val gameOptions = ps2GameOptionsOpener(home, controller, settings)
     val tab = Ps2Ui.browserTab
@@ -96,21 +97,68 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     }
 }
 
-/** A memory card in the Browser: opens to its saves, newest first, each by its icon. */
+/**
+ * A memory card in the Browser: opens to its saves, newest first, each by its icon. A save opens to
+ * its detail, as the console's does: its icon large at the left, Copy (to the card in the other
+ * slot) and Delete at the right, each asked first.
+ */
 @Composable
-private fun ps2CardNode(card: Ps2Art.Card): Ps2Node.Folder {
+private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Folder {
     val context = LocalContext.current
-    val saves by produceState<List<MemcardCovers.SaveRef>?>(null, card.file) {
+    val c = Ps2Ui.controller
+    val scope = rememberCoroutineScope()
+    val changes = Ps2Saves.changes.intValue
+    val saves by produceState<List<MemcardCovers.SaveRef>?>(null, card.file, changes) {
         value = withContext(Dispatchers.IO) {
             runCatching { MemcardCovers.allSaves(context).filter { it.card == card.file } }.getOrDefault(emptyList())
         }
     }
+    val copyWord = str("ps2.copy")
+    val deleteWord = str("action.delete")
+    val other = slots.firstOrNull { it.slot != card.slot && it.file != card.file }
+    val dates = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+
+    /** Runs a change to the cards with the console's progress and its word on how it went. */
+    fun change(busy: String, done: String, target: Ps2Art.Card, work: () -> Ps2Saves.Result, after: () -> Unit) {
+        val p = c.startProgress(busy)
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { work() }
+            c.finish(p)
+            when (r) {
+                Ps2Saves.Result.OK -> { after(); c.tell(done, error = false) }
+                Ps2Saves.Result.NO_SPACE -> c.tell(I18n.get("ps2.noSpace").format(ps2CardName(target.slot)))
+                Ps2Saves.Result.EXISTS -> c.tell(I18n.get("ps2.exists").format(ps2CardName(target.slot)))
+                Ps2Saves.Result.UNFORMATTED -> c.tell(I18n.get("ps2.unformatted").format(ps2CardName(target.slot)))
+                Ps2Saves.Result.UNSUPPORTED -> c.tell(I18n.get("ps2.cardUnsupported"))
+                Ps2Saves.Result.FAILED -> c.tell(I18n.get("ps2.saveFailed"))
+            }
+        }
+    }
+
     return Ps2Node.Folder(
         "card${card.slot}", ps2CardName(card.slot),
         layout = Ps2Layout.GRID, art = card, live = true,
     ) {
         saves.orEmpty().map { ref ->
-            Ps2Node.Action("save:${ref.card.name}/${ref.folder}", ref.title.ifBlank { ref.folder }, sub = ref.serial, art = Ps2Art.Save(ref)) {}
+            val title = ref.title.ifBlank { ref.folder }
+            val key = "save:${ref.card.name}/${ref.folder}"
+            Ps2Node.Folder(key, title, sub = ref.serial ?: dates.format(java.util.Date(ref.modified)), layout = Ps2Layout.DETAIL, art = Ps2Art.Save(ref)) {
+                buildList {
+                    if (other != null) add(Ps2Node.Action("$key/copy", copyWord, sub = ps2CardName(other.slot)) {
+                        c.ask(I18n.get("ps2.copyAsk").format(ps2CardName(other.slot))) {
+                            change(I18n.get("ps2.copying"), I18n.get("ps2.copied"), other, { Ps2Saves.copy(context, card.file, ref.folder, other.file) }) {}
+                        }
+                    })
+                    add(Ps2Node.Action("$key/delete", deleteWord) {
+                        c.ask(I18n.get("ps2.deleteAsk")) {
+                            change(I18n.get("ps2.deleting"), I18n.get("ps2.deleted"), card, { Ps2Saves.delete(context, card.file, ref.folder) }) {
+                                // Back to the card's saves, the one deleted gone from them.
+                                c.closeTo(c.levels.size - 1)
+                            }
+                        }
+                    })
+                }
+            }
         }
     }
 }

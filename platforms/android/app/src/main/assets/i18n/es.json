@@ -2255,5 +2255,17 @@
   "ps2.options": "Opciones",
   "ps2.info": "Info",
   "ps2.empty": "No hay nada aquí.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Copiar",
+  "ps2.copyAsk": "¿Copiar estos datos a %s?",
+  "ps2.deleteAsk": "¿Eliminar estos datos?",
+  "ps2.copying": "Copiando…",
+  "ps2.copied": "Copia completada.",
+  "ps2.deleting": "Eliminando…",
+  "ps2.deleted": "Eliminación completada.",
+  "ps2.noSpace": "No hay suficiente espacio libre en %s.",
+  "ps2.exists": "%s ya tiene estos datos.",
+  "ps2.cardUnsupported": "Las partidas se pueden copiar y eliminar en tarjetas de memoria de 8 MB.",
+  "ps2.saveFailed": "No se pudo modificar la tarjeta de memoria. Sigue como estaba.",
+  "ps2.unformatted": "%s no está formateada."
 }

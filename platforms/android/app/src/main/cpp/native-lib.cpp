@@ -22,6 +22,7 @@
 #include "pcsx2/CDVD/IsoReader.h" // ISO extraction for host: quick-loading setups
 #include "pcsx2/CDVD/CDVD.h" // cdvdSaveNVRAM (flush BIOS NVM on background)
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "SIO/Memcard/MemoryCardFolder.h"
 #include "SIO/Sio.h" // MemcardBusy — save-state refusal reason
 #include "pcsx2/Patch.h"
 #include "pcsx2/R5900.h"
@@ -7663,4 +7664,57 @@ Java_kr_co_iefriends_pcsx2_NativeApp_zstdDecoderDecode(
 	if (zo.pos > 0)
 		env->SetByteArrayRegion(out, out_off, static_cast<jsize>(zo.pos), out_buf.data());
 	return static_cast<jint>(zo.pos);
+}
+
+
+// ---- PS2 Mode's Browser: copying and deleting a file memory card's saves ----
+//
+// A save is changed the way PCSX2's own card conversion moves a card between its two forms: the
+// 8 MB file card is turned into a folder card (each save a folder of files), the save's folder is
+// copied or removed there (by the Java side), and the folder card is turned back into a file card.
+// The card's file system is only ever written by the core's FolderMemoryCard, never by hand.
+
+// The 8 MB file memory card [p_file] as a folder card at [p_folder] (which must not exist yet).
+// False when the card is not an 8 MB card with ECC or could not be read. As the conversion does,
+// a dry run first, so a damaged card fails before anything is written.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_memcardFileToFolder(JNIEnv* env, jclass, jstring p_file, jstring p_folder) {
+    const std::string file = GetJavaString(env, p_file);
+    const std::string folder = GetJavaString(env, p_folder);
+    if (file.empty() || folder.empty())
+        return JNI_FALSE;
+    std::optional<std::vector<u8>> src = FileSystem::ReadBinaryFile(file.c_str());
+    if (!src.has_value() || src->size() != static_cast<size_t>(FolderMemoryCard::TotalSizeRaw))
+        return JNI_FALSE;
+    Pcsx2Config::McdOptions config;
+    config.Enabled = true;
+    config.Type = MemoryCardType::Folder;
+    FolderMemoryCard card;
+    for (int pass = 0; pass < 2; pass++) {
+        card.Open(folder, config, 0, false, "", pass == 0);
+        for (size_t a = 0; a < src->size(); a += FolderMemoryCard::PageSizeRaw)
+            card.Save(src->data() + a, static_cast<u32>(a), FolderMemoryCard::PageSizeRaw);
+        card.Close();
+    }
+    return JNI_TRUE;
+}
+
+// The folder card [p_folder] as an 8 MB file memory card, written to [p_file].
+extern "C" JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_memcardFolderToFile(JNIEnv* env, jclass, jstring p_folder, jstring p_file) {
+    const std::string folder = GetJavaString(env, p_folder);
+    const std::string file = GetJavaString(env, p_file);
+    if (file.empty() || folder.empty())
+        return JNI_FALSE;
+    Pcsx2Config::McdOptions config;
+    config.Enabled = true;
+    config.Type = MemoryCardType::Folder;
+    FolderMemoryCard card;
+    card.Open(folder, config, (8 * 1024 * 1024) / FolderMemoryCard::ClusterSize, false, "");
+    const size_t capacity = static_cast<size_t>(card.GetSizeInClusters()) * FolderMemoryCard::ClusterSizeRaw;
+    std::vector<u8> out(capacity);
+    for (size_t a = 0; a < capacity; a += FolderMemoryCard::PageSizeRaw)
+        card.Read(out.data() + a, static_cast<u32>(a), FolderMemoryCard::PageSizeRaw);
+    card.Close(false);
+    return FileSystem::WriteBinaryFile(file.c_str(), out.data(), out.size()) ? JNI_TRUE : JNI_FALSE;
 }

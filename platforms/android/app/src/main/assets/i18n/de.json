@@ -2255,5 +2255,17 @@
   "ps2.options": "Optionen",
   "ps2.info": "Info",
   "ps2.empty": "Hier ist nichts.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Kopieren",
+  "ps2.copyAsk": "Diese Daten nach %s kopieren?",
+  "ps2.deleteAsk": "Diese Daten löschen?",
+  "ps2.copying": "Wird kopiert…",
+  "ps2.copied": "Kopieren abgeschlossen.",
+  "ps2.deleting": "Wird gelöscht…",
+  "ps2.deleted": "Löschen abgeschlossen.",
+  "ps2.noSpace": "Auf %s ist nicht genug freier Speicher.",
+  "ps2.exists": "%s enthält diese Daten bereits.",
+  "ps2.cardUnsupported": "Spielstände lassen sich auf 8-MB-Memory-Cards kopieren und löschen.",
+  "ps2.saveFailed": "Die Memory Card konnte nicht geändert werden. Sie ist unverändert.",
+  "ps2.unformatted": "%s ist nicht formatiert."
 }

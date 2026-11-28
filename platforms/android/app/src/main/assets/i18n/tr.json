@@ -2255,5 +2255,17 @@
   "ps2.options": "Seçenekler",
   "ps2.info": "Bilgi",
   "ps2.empty": "Burada bir şey yok.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Kopyala",
+  "ps2.copyAsk": "Bu veriler şuraya kopyalansın mı: %s?",
+  "ps2.deleteAsk": "Bu veriler silinsin mi?",
+  "ps2.copying": "Kopyalanıyor…",
+  "ps2.copied": "Kopyalama tamamlandı.",
+  "ps2.deleting": "Siliniyor…",
+  "ps2.deleted": "Silme tamamlandı.",
+  "ps2.noSpace": "%s üzerinde yeterli boş alan yok.",
+  "ps2.exists": "%s zaten bu verileri içeriyor.",
+  "ps2.cardUnsupported": "Kayıtlar 8 MB hafıza kartlarında kopyalanıp silinebilir.",
+  "ps2.saveFailed": "Hafıza kartı değiştirilemedi. Olduğu gibi duruyor.",
+  "ps2.unformatted": "%s biçimlendirilmemiş."
 }

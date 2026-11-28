@@ -2255,5 +2255,17 @@
   "ps2.options": "Tùy chọn",
   "ps2.info": "Thông tin",
   "ps2.empty": "Không có gì ở đây.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Sao chép",
+  "ps2.copyAsk": "Sao chép dữ liệu này sang %s?",
+  "ps2.deleteAsk": "Xóa dữ liệu này?",
+  "ps2.copying": "Đang sao chép…",
+  "ps2.copied": "Đã sao chép xong.",
+  "ps2.deleting": "Đang xóa…",
+  "ps2.deleted": "Đã xóa xong.",
+  "ps2.noSpace": "Không đủ dung lượng trống trên %s.",
+  "ps2.exists": "%s đã có dữ liệu này.",
+  "ps2.cardUnsupported": "Có thể sao chép và xóa bản lưu trên thẻ nhớ 8 MB.",
+  "ps2.saveFailed": "Không thể thay đổi thẻ nhớ. Thẻ vẫn như cũ.",
+  "ps2.unformatted": "%s chưa được định dạng."
 }

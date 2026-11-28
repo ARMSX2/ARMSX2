@@ -2254,5 +2254,17 @@
   "ps2.options": "Vebijark",
   "ps2.info": "Agahî",
   "ps2.empty": "Li vir tiştek tune.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Kopî bike",
+  "ps2.copyAsk": "Van daneyan li %s kopî bike?",
+  "ps2.deleteAsk": "Van daneyan jê bibe?",
+  "ps2.copying": "Tê kopîkirin…",
+  "ps2.copied": "Kopîkirin qediya.",
+  "ps2.deleting": "Tê jêbirin…",
+  "ps2.deleted": "Jêbirin qediya.",
+  "ps2.noSpace": "Li ser %s cihê vala têrê nake.",
+  "ps2.exists": "Ev dane jixwe li ser %s hene.",
+  "ps2.cardUnsupported": "Tomarkirin li ser kartên bîrê yên 8 MB dikarin bên kopîkirin û jêbirin.",
+  "ps2.saveFailed": "Karta bîrê nehat guhertin. Wekî berê ma.",
+  "ps2.unformatted": "%s nehatiye formatkirin."
 }

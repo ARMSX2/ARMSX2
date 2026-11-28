@@ -2255,5 +2255,17 @@
   "ps2.options": "选项",
   "ps2.info": "信息",
   "ps2.empty": "这里什么都没有。",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "复制",
+  "ps2.copyAsk": "要将此数据复制到%s吗？",
+  "ps2.deleteAsk": "要删除此数据吗？",
+  "ps2.copying": "正在复制…",
+  "ps2.copied": "复制完成。",
+  "ps2.deleting": "正在删除…",
+  "ps2.deleted": "删除完成。",
+  "ps2.noSpace": "%s的可用空间不足。",
+  "ps2.exists": "%s上已有此数据。",
+  "ps2.cardUnsupported": "可在 8 MB 记忆卡上复制和删除存档。",
+  "ps2.saveFailed": "无法更改记忆卡。记忆卡保持原样。",
+  "ps2.unformatted": "%s尚未格式化。"
 }

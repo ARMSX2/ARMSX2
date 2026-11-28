@@ -2257,5 +2257,17 @@
   "ps2.options": "Opções",
   "ps2.info": "Info",
   "ps2.empty": "Nada aqui.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Copiar",
+  "ps2.copyAsk": "Copiar estes dados para %s?",
+  "ps2.deleteAsk": "Excluir estes dados?",
+  "ps2.copying": "Copiando…",
+  "ps2.copied": "Cópia concluída.",
+  "ps2.deleting": "Excluindo…",
+  "ps2.deleted": "Exclusão concluída.",
+  "ps2.noSpace": "Não há espaço livre suficiente em %s.",
+  "ps2.exists": "%s já tem estes dados.",
+  "ps2.cardUnsupported": "Os saves podem ser copiados e excluídos em memory cards de 8 MB.",
+  "ps2.saveFailed": "Não foi possível alterar o memory card. Ele continua como estava.",
+  "ps2.unformatted": "%s não está formatado."
 }

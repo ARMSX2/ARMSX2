@@ -2255,5 +2255,17 @@
   "ps2.options": "オプション",
   "ps2.info": "情報",
   "ps2.empty": "ここには何もありません。",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "コピー",
+  "ps2.copyAsk": "このデータを%sにコピーしますか？",
+  "ps2.deleteAsk": "このデータを削除しますか？",
+  "ps2.copying": "コピー中…",
+  "ps2.copied": "コピーが完了しました。",
+  "ps2.deleting": "削除中…",
+  "ps2.deleted": "削除が完了しました。",
+  "ps2.noSpace": "%sの空き容量が足りません。",
+  "ps2.exists": "%sにはすでにこのデータがあります。",
+  "ps2.cardUnsupported": "セーブデータのコピーと削除は8MBのメモリーカードで行えます。",
+  "ps2.saveFailed": "メモリーカードを変更できませんでした。元のままです。",
+  "ps2.unformatted": "%sはフォーマットされていません。"
 }

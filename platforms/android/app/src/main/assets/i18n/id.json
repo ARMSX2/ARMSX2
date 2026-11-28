@@ -2255,5 +2255,17 @@
   "ps2.options": "Opsi",
   "ps2.info": "Info",
   "ps2.empty": "Tidak ada apa-apa di sini.",
-  "ps2.bios": "BIOS"
+  "ps2.bios": "BIOS",
+  "ps2.copy": "Salin",
+  "ps2.copyAsk": "Salin data ini ke %s?",
+  "ps2.deleteAsk": "Hapus data ini?",
+  "ps2.copying": "Menyalin…",
+  "ps2.copied": "Penyalinan selesai.",
+  "ps2.deleting": "Menghapus…",
+  "ps2.deleted": "Penghapusan selesai.",
+  "ps2.noSpace": "Ruang kosong di %s tidak cukup.",
+  "ps2.exists": "%s sudah memiliki data ini.",
+  "ps2.cardUnsupported": "Simpanan dapat disalin dan dihapus pada kartu memori 8 MB.",
+  "ps2.saveFailed": "Kartu memori tidak dapat diubah. Kartu tetap seperti semula.",
+  "ps2.unformatted": "%s belum diformat."
 }
