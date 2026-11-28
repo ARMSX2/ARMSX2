@@ -3,6 +3,8 @@ package com.armsx2.ui.ps2
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -133,11 +135,8 @@ internal fun Ps2InGameMenu() {
 
     fun tab(t: EmulationMenuTab): Ps2Node.Folder {
         val collector = Ps2Collector(on, off)
-        // The quick menu's Settings tab is its options (volume, patches, cards); here it is called
-        // that, so it is not taken for the one way into the settings, System Configuration.
-        val name = if (t == EmulationMenuTab.Options) I18n.get("ps2.options") else I18n.get(t.titleKey)
         return Ps2Node.Folder(
-            "ingame.tab.${t.name}", name, live = true,
+            "ingame.tab.${t.name}", I18n.get(t.titleKey), live = true,
             host = {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPs2Collector provides collector) {
                     com.armsx2.ui.emulation.Ps2PauseTab(t, vm)
@@ -145,7 +144,9 @@ internal fun Ps2InGameMenu() {
             },
         ) { collector.nodes }
     }
-    val tabs = remember(on, off) { listOf(EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance, EmulationMenuTab.Controls, EmulationMenuTab.Options).map { tab(it) } }
+    // The quick menu's tabs but its Settings one (volume, patches, cards, a few switches): all of
+    // that is in System Configuration here, the one way into the settings.
+    val tabs = remember(on, off) { listOf(EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance, EmulationMenuTab.Controls).map { tab(it) } }
     val onScreen = remember(on, off) {
         val collector = Ps2Collector(on, off)
         Ps2Node.Folder(
@@ -286,7 +287,16 @@ internal fun Ps2InGameMenu() {
                         Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
                         Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
                         Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
-                        else -> Ps2RowsView(font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() })
+                        else -> {
+                            Ps2RowsView(font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() })
+                            // The game's icon stays where the menu's first page shows it, on every
+                            // list opened from it, the rows beside it as they are beside the ring.
+                            if (game != null) Ps2GameArt(
+                                game, game.serial, title, true,
+                                Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit)),
+                                maxWidth = 400, key = "detail:${game.serial}",
+                            )
+                        }
                     }
                 }
             }
