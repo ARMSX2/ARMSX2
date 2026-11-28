@@ -112,8 +112,18 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
             controller.finish(p)
         }
     }
+    // A download that fails while PS2 Mode is up says so, once: the failure is kept app-wide, and
+    // without this it was told again every time PS2 Mode set its lists up.
+    var downloading by remember { mutableStateOf(false) }
     LaunchedEffect(status) {
-        if (status is OnlineIcons.Status.Failed) controller.tell(I18n.get("onlineicons.failed").replace("%s", status.why))
+        when (status) {
+            is OnlineIcons.Status.Working -> downloading = true
+            is OnlineIcons.Status.Failed -> if (downloading) {
+                downloading = false
+                controller.tell(I18n.get("onlineicons.failed").replace("%s", status.why))
+            }
+            else -> downloading = false
+        }
     }
     val title = str("onlineicons.title")
     val filters = listOf(str("onlineicons.popular"), str("onlineicons.all"), str("onlineicons.myGames"), str("onlineicons.installed"))

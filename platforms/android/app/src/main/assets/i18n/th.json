@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "ปก (2D)",
   "ps2.browserArt.covers3d": "ปก (3D)",
   "ps2.music": "เพลง",
-  "ps2.musicVolume": "ระดับเสียงเพลง"
+  "ps2.musicVolume": "ระดับเสียงเพลง",
+  "ps2.freeSpace": "ว่าง %s KB"
 }

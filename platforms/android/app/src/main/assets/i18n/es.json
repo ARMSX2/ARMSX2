@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "Portadas (2D)",
   "ps2.browserArt.covers3d": "Portadas (3D)",
   "ps2.music": "Música",
-  "ps2.musicVolume": "Volumen de la música"
+  "ps2.musicVolume": "Volumen de la música",
+  "ps2.freeSpace": "%s KB libres"
 }

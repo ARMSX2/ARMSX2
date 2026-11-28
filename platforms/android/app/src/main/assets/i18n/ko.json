@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "커버 (2D)",
   "ps2.browserArt.covers3d": "커버 (3D)",
   "ps2.music": "음악",
-  "ps2.musicVolume": "음악 볼륨"
+  "ps2.musicVolume": "음악 볼륨",
+  "ps2.freeSpace": "남은 공간 %s KB"
 }

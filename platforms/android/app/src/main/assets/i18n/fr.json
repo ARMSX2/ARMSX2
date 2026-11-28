@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "Jaquettes (2D)",
   "ps2.browserArt.covers3d": "Jaquettes (3D)",
   "ps2.music": "Musique",
-  "ps2.musicVolume": "Volume de la musique"
+  "ps2.musicVolume": "Volume de la musique",
+  "ps2.freeSpace": "%s Ko libres"
 }

@@ -2135,6 +2135,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.browserArt.covers3d" to "Covers (3D)",
     "ps2.music" to "Music",
     "ps2.musicVolume" to "Music volume",
+    "ps2.freeSpace" to "%s KB free",
     "action.launchGame" to "Launch Game",
     "bios.perGame.menu" to "Per-game BIOS",
     "bios.thisGame" to "This game",

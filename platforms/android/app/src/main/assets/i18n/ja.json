@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "パッケージ (2D)",
   "ps2.browserArt.covers3d": "パッケージ (3D)",
   "ps2.music": "音楽",
-  "ps2.musicVolume": "音楽の音量"
+  "ps2.musicVolume": "音楽の音量",
+  "ps2.freeSpace": "空き容量 %s KB"
 }

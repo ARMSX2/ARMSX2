@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "Bìa (2D)",
   "ps2.browserArt.covers3d": "Bìa (3D)",
   "ps2.music": "Nhạc",
-  "ps2.musicVolume": "Âm lượng nhạc"
+  "ps2.musicVolume": "Âm lượng nhạc",
+  "ps2.freeSpace": "Còn trống %s KB"
 }

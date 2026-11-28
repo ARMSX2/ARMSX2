@@ -2272,5 +2272,6 @@
   "ps2.browserArt.covers2d": "Berg (2D)",
   "ps2.browserArt.covers3d": "Berg (3D)",
   "ps2.music": "Muzîk",
-  "ps2.musicVolume": "Dengê muzîkê"
+  "ps2.musicVolume": "Dengê muzîkê",
+  "ps2.freeSpace": "%s KB vala"
 }

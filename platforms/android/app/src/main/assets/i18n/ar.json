@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "الأغلفة (ثنائية الأبعاد)",
   "ps2.browserArt.covers3d": "الأغلفة (ثلاثية الأبعاد)",
   "ps2.music": "الموسيقى",
-  "ps2.musicVolume": "مستوى صوت الموسيقى"
+  "ps2.musicVolume": "مستوى صوت الموسيقى",
+  "ps2.freeSpace": "%s كيلوبايت متاحة"
 }

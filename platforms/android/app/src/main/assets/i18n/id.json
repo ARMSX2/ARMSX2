@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "Sampul (2D)",
   "ps2.browserArt.covers3d": "Sampul (3D)",
   "ps2.music": "Musik",
-  "ps2.musicVolume": "Volume musik"
+  "ps2.musicVolume": "Volume musik",
+  "ps2.freeSpace": "%s KB kosong"
 }

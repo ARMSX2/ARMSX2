@@ -2272,5 +2272,6 @@
   "ps2.browserArt.covers2d": "Обкладинки (2D)",
   "ps2.browserArt.covers3d": "Обкладинки (3D)",
   "ps2.music": "Музика",
-  "ps2.musicVolume": "Гучність музики"
+  "ps2.musicVolume": "Гучність музики",
+  "ps2.freeSpace": "Вільно: %s КБ"
 }

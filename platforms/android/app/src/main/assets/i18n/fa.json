@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "جلدها (دوبعدی)",
   "ps2.browserArt.covers3d": "جلدها (سه‌بعدی)",
   "ps2.music": "موسیقی",
-  "ps2.musicVolume": "صدای موسیقی"
+  "ps2.musicVolume": "صدای موسیقی",
+  "ps2.freeSpace": "%s کیلوبایت آزاد"
 }

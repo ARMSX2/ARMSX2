@@ -56,6 +56,9 @@ object Ps2MemoryCard {
     /** An open card. Its saves read their files from it, so use them before closing it. */
     interface Card : Closeable {
         fun saves(): List<Ps2Save>
+
+        /** The space left for saves, in KB, as the console counts it; null when it can't be read. */
+        fun freeKb(): Long? = null
     }
 
     fun open(file: File): Card? = runCatching {
@@ -69,6 +72,9 @@ object Ps2MemoryCard {
     /** The names of the save folders on [file]; opens the card and closes it again. */
     fun saveNames(file: File): List<String> = open(file)?.use { card -> card.saves().map { it.folder } }.orEmpty()
 
+    /** The space left on [file] for saves, in KB; opens the card and closes it again. */
+    fun freeKb(file: File): Long? = runCatching { open(file)?.use { it.freeKb() } }.getOrNull()
+
     /** A PCSX2 folder card: one directory per save, plus the core's own bookkeeping files. */
     private class FolderCard(private val dir: File) : Card {
         override fun saves(): List<Ps2Save> =
@@ -81,8 +87,26 @@ object Ps2MemoryCard {
                 )
             }
 
+        /**
+         * A folder card's space as the file card it stands for would have it: the 8 MB card's
+         * allocatable clusters less what its saves take (each file in whole 1 KB clusters, each
+         * folder's entries two to a cluster).
+         */
+        override fun freeKb(): Long {
+            fun used(d: File): Long {
+                val kids = d.listFiles()?.filterNot { it.name.startsWith("_pcsx2") }.orEmpty()
+                var n = (kids.size + 2 + 1L) / 2
+                for (k in kids) n += if (k.isDirectory) used(k) else (k.length() + 1023) / 1024
+                return n
+            }
+            return (FOLDER_ALLOC_CLUSTERS - used(dir)).coerceAtLeast(0)
+        }
+
         override fun close() = Unit
     }
+
+    /** An 8 MB card's allocatable clusters, as a formatted card's superblock gives them. */
+    private const val FOLDER_ALLOC_CLUSTERS = 8135L
 
     private class ImageCard(
         private val raf: RandomAccessFile,
@@ -90,6 +114,7 @@ object Ps2MemoryCard {
         private val pagesPerCluster: Int,
         private val clustersPerCard: Int,
         private val allocOffset: Int,
+        private val allocEnd: Int,
         private val rootCluster: Int,
         private val ifcList: IntArray,
     ) : Card {
@@ -182,6 +207,17 @@ object Ps2MemoryCard {
                 }
         }.getOrDefault(emptyList())
 
+        /** Clusters of the allocatable area whose FAT entry is not in use, in KB. */
+        override fun freeKb(): Long? {
+            if (allocEnd !in 1..clustersPerCard) return null
+            var free = 0L
+            for (rel in 0 until allocEnd) {
+                val e = fat(rel) ?: return null
+                if (e and 0x80000000.toInt() == 0) free++
+            }
+            return free * clusterSize / 1024
+        }
+
         override fun close() = raf.close()
 
         companion object {
@@ -209,6 +245,7 @@ object Ps2MemoryCard {
                         pagesPerCluster = ppc,
                         clustersPerCard = clusters,
                         allocOffset = u32(sb, 0x34),
+                        allocEnd = u32(sb, 0x38),
                         rootCluster = u32(sb, 0x3C),
                         ifcList = IntArray(32) { u32(sb, 0x50 + it * 4) },
                     )

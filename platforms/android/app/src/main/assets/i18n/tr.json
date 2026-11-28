@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "Kapaklar (2D)",
   "ps2.browserArt.covers3d": "Kapaklar (3D)",
   "ps2.music": "Müzik",
-  "ps2.musicVolume": "Müzik sesi"
+  "ps2.musicVolume": "Müzik sesi",
+  "ps2.freeSpace": "%s KB boş"
 }

@@ -2273,5 +2273,6 @@
   "ps2.browserArt.covers2d": "封面 (2D)",
   "ps2.browserArt.covers3d": "封面 (3D)",
   "ps2.music": "音樂",
-  "ps2.musicVolume": "音樂音量"
+  "ps2.musicVolume": "音樂音量",
+  "ps2.freeSpace": "可用空間 %s KB"
 }

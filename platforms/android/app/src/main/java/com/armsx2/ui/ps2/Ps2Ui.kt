@@ -359,6 +359,10 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     val shown = items.subList(min(first, items.size), min(first + GRID_ROWS * Ps2Ui.GRID_COLUMNS, items.size))
     val focused = items.getOrNull(focus)
     val card = folder.art as? Ps2Art.Card
+    // The card's free space under its name, as the console shows it; read again after a copy or delete.
+    val freeKb by androidx.compose.runtime.produceState<Long?>(null, card?.file, Ps2Saves.changes.intValue) {
+        value = card?.file?.let { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.armsx2.memcard.Ps2MemoryCard.freeKb(f) } }
+    }
     val hints = buildList {
         if (focused != null) add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, str("action.back")))
@@ -447,7 +451,8 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
                 if (mark > 0f) drawCardGlyph(22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
                 ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
-                ps2Text(font, "${items.size} ${I18n.get("ps2.saves")}", 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
+                val under = freeKb?.let { I18n.get("ps2.freeSpace").format("%,d".format(it)) } ?: "${items.size} ${I18n.get("ps2.saves")}"
+                ps2Text(font, under, 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
             } else if (isRoot && chrome < 1f) {
                 // Flying into a card or back: the page names and the card's name are not there.
                 focused?.takeIf { it !is Ps2Node.Line && chrome > 0f }?.let { titleTopRightAlpha(font, it.title, unit, chrome) }
