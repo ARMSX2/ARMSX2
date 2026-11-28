@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -287,17 +288,32 @@ fun ShaderParamsEditorHost() {
 
     BackHandler(enabled = true) { ShaderParamsEditor.back() }
 
-    Box(
+    // Over a game, opened from its menu: the list on the menu's side and the game in full view
+    // beside it, the quick menu standing aside, so each change shows on the frame as it is made
+    // (a paused frame is drawn again for it). With no game behind (Settings), the whole screen.
+    val overGame = com.armsx2.ui.WindowImpl.overlayVisible.value && com.armsx2.ui.WindowImpl.inGameScreen.value == null
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            // Not fully opaque: the point of tweaking a shader is watching the game change
-            // while you do it, so the frame stays visible behind the list.
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.82f))
             // Swallow taps so nothing behind reacts. No focusable/onPreviewKeyEvent — keys
             // arrive through MainActivityRuntime's routing chain (see the object's KDoc).
             .clickable(enabled = false) {},
     ) {
-        Column(Modifier.fillMaxSize()) {
+        val wide = maxWidth > maxHeight
+        val panel = when {
+            !overGame -> Modifier.fillMaxSize()
+            wide -> Modifier
+                .fillMaxHeight()
+                .width(minOf(maxWidth * 0.46f, 560.dp))
+                .align(if (com.armsx2.ui.QuickMenuSide.left.value) Alignment.CenterStart else Alignment.CenterEnd)
+            else -> Modifier.fillMaxWidth().fillMaxHeight(0.55f).align(Alignment.BottomCenter)
+        }
+        Column(
+            panel
+                // Not fully opaque: the point of tweaking a shader is watching the game change
+                // while you do it, so even full screen the frame shows through the list.
+                .background(MaterialTheme.colorScheme.background.copy(alpha = if (overGame) 0.9f else 0.82f)),
+        ) {
             Header(preset = req.preset)
             Box(
                 Modifier

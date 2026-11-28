@@ -7527,6 +7527,17 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setShaderChainParams(
     }
 
     GSDevice::SetShaderChainParams(std::move(preset), std::move(params));
+
+    // The values reach the screen with the next frame drawn. Paused behind the menu, no frame
+    // comes: draw the paused one again with them, on the CPU thread as this file's other ring
+    // pushes are, so a slider shows its change as it moves.
+    if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
+    {
+        Host::RunOnCPUThread([]() {
+            if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
+                MTGS::PresentCurrentFrame();
+        });
+    }
 }
 
 // ---- texture-pack tar+zstd streaming decoder ------------------------------------------------

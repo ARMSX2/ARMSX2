@@ -367,6 +367,21 @@ internal object SettingsControllerNav {
      *  make. */
     fun selectFirstInLayer(sfx: Boolean = false): Boolean = selectEdgeOfLayer(first = true, sfx = sfx)
 
+    /** Highlight the first item of the active layer whose top is in view between [top] and [bottom]
+     *  (root coordinates), else the first item. Stepping into a scrolled pane lands on what is
+     *  already on screen: its first row would scroll the page back up to it, losing the place the
+     *  pane was left at. */
+    fun selectFirstVisibleInLayer(top: Float, bottom: Float, sfx: Boolean = false): Boolean {
+        val ids = orderedIds()
+        val index = ids.indexOfFirst { id -> positions[id]?.first?.let { it >= top && it < bottom } == true }
+        if (index < 0) return selectEdgeOfLayer(first = true, sfx = sfx)
+        val changed = selectedId.value != ids[index]
+        selectedId.value = ids[index]
+        selectedIndex.intValue = index
+        if (changed && sfx) com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
+        return true
+    }
+
     /** True when a registered item in the active layer is currently highlighted —
      *  i.e. the registry "lane" owns D-pad focus (used by the home screen to split
      *  input between the cover grid and the toolbar/recents lane). */

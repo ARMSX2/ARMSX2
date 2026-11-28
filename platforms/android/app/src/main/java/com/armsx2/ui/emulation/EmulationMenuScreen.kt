@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
@@ -273,8 +274,11 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
         androidx.compose.runtime.SideEffect {
             EmulationMenuInputController.tabsHorizontal.value = compact
         }
+        // Shader Parameters open over the game: the menu and its shade stand aside so the game is in
+        // full view beside the editor, and come back as it closes, where they were.
+        val editorUp = com.armsx2.ui.common.ShaderParamsEditor.request.value != null
         AnimatedVisibility(
-            visible = shown && !peeking,
+            visible = shown && !peeking && !editorUp,
             enter = fadeIn(tween(190, easing = EaseOut)),
             exit = fadeOut(tween(190, easing = EaseIn)),
         ) {
@@ -308,7 +312,9 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             visible = shown,
             enter = slideInHorizontally(tween(320, easing = EaseOut), slideFrom),
             exit = slideOutHorizontally(tween(220, easing = EaseIn), slideFrom),
-            modifier = Modifier.align(if (menuLeft) Alignment.CenterStart else Alignment.CenterEnd),
+            modifier = Modifier
+                .align(if (menuLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                .graphicsLayer { alpha = if (editorUp) 0f else 1f },
         ) {
             if (compact) {
                 if (!peeking) Surface(
