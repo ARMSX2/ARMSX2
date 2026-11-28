@@ -58,6 +58,8 @@ object WindowImpl {
             com.armsx2.ui.common.ShaderParamsEditor.visible
 
     fun openInGameScreen(screen: InGameScreen) {
+        // PS2 Mode's in-game menu opens its own list for it, and stays up.
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value && com.armsx2.ui.ps2.Ps2InGame.route?.invoke(screen) == true) return
         overlayVisible.value = false
         inGameScreen.value = screen
     }

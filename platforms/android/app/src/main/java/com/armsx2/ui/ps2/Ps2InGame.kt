@@ -35,6 +35,13 @@ import java.io.File
 /** PS2 Mode's in-game menu is up: it takes the pad while the game waits behind it. */
 object Ps2InGame {
     val open = mutableStateOf(false)
+
+    /**
+     * While the in-game menu is up: opens PS2 Mode's own list for one of the app's in-game screens
+     * (a quick-menu row asking for Settings, Memory Cards, Patches and the like), so the menu stays
+     * PS2 Mode's own; true when it did.
+     */
+    @Volatile var route: ((com.armsx2.ui.InGameScreen) -> Boolean)? = null
 }
 
 private const val ROOT_KEY = "ingame"
@@ -88,6 +95,11 @@ internal fun Ps2InGameMenu() {
     val saveNode = ps2SaveSlotsNode(c, vm, save = true)
     val loadNode = ps2SaveSlotsNode(c, vm, save = false)
     val arcade = com.armsx2.ui.emulation.ps2ArcadeActions(vm)
+    val cards = ps2MemoryCardsOpener(c)
+    val patches = ps2PatchesOpener(c)
+    val controls = ps2ControlsNode(c)
+    val textures = ps2TexturesNode(c)
+    val settingTabs = ps2SettingsTabs(settings, game)
     val picker = rememberPs2Picker()
     val (on, off) = ps2OnOff()
     // The disc chooser, when the library holds the game's other discs.
@@ -177,6 +189,27 @@ internal fun Ps2InGameMenu() {
             add(Ps2Node.Action("ingame.close", closeWord, sub = title) { c.ask("$closeAsk?\n$title", yes = closeWord) { MainActivityRuntime.closeGame() } })
         }
     }
+    // The quick menu's rows that open one of the app's screens open PS2 Mode's own list instead.
+    androidx.compose.runtime.SideEffect {
+        Ps2InGame.route = { screen ->
+            fun tabNode(key: String) = settingTabs.firstOrNull { it.key == key }
+            when (screen) {
+                com.armsx2.ui.InGameScreen.Settings -> { if (game != null) gameSettings(game) else c.open(sysconf); true }
+                com.armsx2.ui.InGameScreen.Achievements -> { c.open(ra); true }
+                com.armsx2.ui.InGameScreen.Memcard -> { cards(game); true }
+                com.armsx2.ui.InGameScreen.Patches -> { patches(game); true }
+                com.armsx2.ui.InGameScreen.Controls -> { c.open(controls); true }
+                com.armsx2.ui.InGameScreen.Textures -> { c.open(textures); true }
+                com.armsx2.ui.InGameScreen.SaveState -> { c.open(saveNode); true }
+                com.armsx2.ui.InGameScreen.LoadState -> { c.open(loadNode); true }
+                com.armsx2.ui.InGameScreen.Hotkeys -> tabNode("tab.Hotkeys")?.let { c.open(it); true } ?: false
+                com.armsx2.ui.InGameScreen.Skins -> tabNode("tab.Skins")?.let { c.open(it); true } ?: false
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { Ps2InGame.route = null } }
+    // The menu's own music, the BIOS's main theme, from its BIOS.
+    LaunchedEffect(Unit) { activeBiosFile(context)?.let { Ps2Music.setBios(it) } }
     // The first list opens with the menu; closing it (Circle) resumes the game.
     val opened = remember { booleanArrayOf(false) }
     LaunchedEffect(Unit) {
@@ -192,8 +225,16 @@ internal fun Ps2InGameMenu() {
         for (level in c.levels) (level.node as? Ps2Node.Folder)?.host?.let { host -> key(level.node.key) { Ps2HiddenHost { host() } } }
         val font = Ps2Assets.font.value
         val level = c.levels.lastOrNull()
-        // The game stays in sight behind the menu, darkened.
-        Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black.copy(alpha = 0.6f)) }
+        // The whole screen is the menu's, as the console's own: black, and the PS2 menu's scene
+        // behind the lists that stand in it (the orbs, System Configuration's room).
+        Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black) }
+        val bios = remember { activeBiosFile(context) }
+        if (bios != null) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx -> Ps2View(ctx, bios, onExit = {}, onOpen = { _, _ -> }) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (font != null && level != null) {
             val folder = level.node as? Ps2Node.Folder
             Ps2FrameBox { unit, _, _ ->
