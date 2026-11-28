@@ -2631,9 +2631,13 @@ private fun MenuCycleRow(
     onStep: (Int) -> Unit,
 ) {
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        // The value read as it is now, not as it was when the row was handed over: PS2 Mode keeps
+        // the node a step began on while the row is being stepped, and showed its first value
+        // until Cross closed it.
+        val latest = androidx.compose.runtime.rememberUpdatedState(valueLabel)
         com.armsx2.ui.ps2.Ps2Collected(
             c,
-            com.armsx2.ui.ps2.Ps2Node.Setting("pause.cycle.$title", title, com.armsx2.ui.ps2.Ps2Editor.Step(onStep), { valueLabel }),
+            com.armsx2.ui.ps2.Ps2Node.Setting("pause.cycle.$title", title, com.armsx2.ui.ps2.Ps2Editor.Step(onStep), { latest.value }),
         )
         return
     }

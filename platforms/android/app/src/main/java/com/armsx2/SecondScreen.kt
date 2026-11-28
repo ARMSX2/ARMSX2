@@ -64,13 +64,16 @@ object SecondScreen {
 
     private val BG_TOP get() = themed(0xFF11151C.toInt()) { it.background }
     private val BG_BOTTOM get() = BG_TOP.darken(0.55f)
-    private val TILE_ACTION get() = themed(0xFF1B2331.toInt()) { it.surfaceVariant }
-    private val TILE_STAT get() = themed(0xFF141A23.toInt()) { it.surface }
-    private val BORDER get() = (themed(0xFFFFFFFF.toInt()) { it.outline } and 0x00FFFFFF) or 0x33000000
-    private val ACCENT get() = themed(0xFF7FB2FF.toInt()) { it.primary }
+    // In PS2 Mode the panel takes PS2 Mode's look instead (Ps2SecondScreen), as ARMSX3's takes the
+    // XMB's in XMB mode.
+    private fun ps2(): Boolean = com.armsx2.ui.ps2.Ps2SecondScreen.active()
+    private val TILE_ACTION get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.TILE_ACTION else themed(0xFF1B2331.toInt()) { it.surfaceVariant }
+    private val TILE_STAT get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.TILE_STAT else themed(0xFF141A23.toInt()) { it.surface }
+    private val BORDER get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.BORDER else (themed(0xFFFFFFFF.toInt()) { it.outline } and 0x00FFFFFF) or 0x33000000
+    private val ACCENT get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.ACCENT else themed(0xFF7FB2FF.toInt()) { it.primary }
     private val ACCENT_DIM get() = (ACCENT and 0x00FFFFFF) or 0x55000000
-    private val TEXT get() = themed(0xFFE6EAF0.toInt()) { it.onSurface }
-    private val TEXT_DIM get() = themed(0xFF9AA0A6.toInt()) { it.onSurfaceVariant }
+    private val TEXT get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.TEXT else themed(0xFFE6EAF0.toInt()) { it.onSurface }
+    private val TEXT_DIM get() = if (ps2()) com.armsx2.ui.ps2.Ps2SecondScreen.TEXT_DIM else themed(0xFF9AA0A6.toInt()) { it.onSurfaceVariant }
 
     // ---- Background choice (requested alongside the restyle) --------------------------------
     /** 0 = the theme's own ground, 1 = the library's backdrop darkened, 2 = solid black. */
@@ -394,10 +397,20 @@ object SecondScreen {
         /** Rows that only make sense with a game running; hidden in the library. */
         private val gameRows = mutableListOf<View>()
         private var ticking = false
+        /** Built in PS2 Mode's look; and the panel's ground, which PS2 Mode's Color Cycle turns. */
+        private val ps2 = ps2()
+        private var ground: View? = null
         private val tick = object : Runnable {
             override fun run() {
                 if (!ticking) return
+                if (ps2() != ps2) {
+                    // PS2 Mode came or went (or its letters were read) while it was up: built again in the other look.
+                    ticking = false
+                    handler.post { MainActivityRuntime.instance?.let { activity -> detach(); attach(activity) } }
+                    return
+                }
                 updateStats()
+                if (ps2) ground?.background?.invalidateSelf()
                 handler.postDelayed(this, TICK_MS)
             }
         }
@@ -425,6 +438,7 @@ object SecondScreen {
                 background = panelBackground(context)
                 setPadding(pad, pad, pad, pad)
             }
+            ground = rootView
 
             // ---- Top bar: clock left, battery right -------------------------------------------
             // A status strip rather than two grid cells. Same information, but it stops the
@@ -535,6 +549,7 @@ object SecondScreen {
                 tileViews[tile] = view
             }
             rootView.addView(grid, lp())
+            if (ps2) com.armsx2.ui.ps2.Ps2SecondScreen.dress(rootView, dp)
 
             // Scrollable, because the panel has no say in how tall it gets: the user picks how
             // many tiles are on it and how tall each one is, and a fixed root simply clipped
@@ -700,7 +715,7 @@ object SecondScreen {
          * second screens, where a gradient is just power spent on something nobody asked to see.
          */
         private fun panelBackground(context: Context): android.graphics.drawable.Drawable =
-            when (background.value) {
+            if (ps2) com.armsx2.ui.ps2.Ps2SecondScreen.Room() else when (background.value) {
                 BG_BLACK -> android.graphics.drawable.ColorDrawable(Color.BLACK)
                 BG_CUSTOM -> runCatching {
                     val uri = android.net.Uri.parse(backgroundUri.value ?: error("no image"))

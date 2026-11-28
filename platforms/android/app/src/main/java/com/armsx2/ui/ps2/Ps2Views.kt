@@ -86,7 +86,7 @@ private val BESIDE_RING = RowsFrame(ROWS_TITLE_X, ROWS_NAME_RIGHT, ROWS_VALUE_LE
 private val IN_BROWSER = RowsFrame(320f, 306f, 336f, 100f, ROWS_BOTTOM, Ps2Colors.Unselected, Ps2Colors.Text)
 private const val NOTE_TOP = 10f
 /** How far below a row's pitch top a tap is measured from (see Ps2RowsView's itemAt). */
-private const val TAP_DROP = 5f
+internal const val TAP_DROP = 5f
 
 /** What one item takes in a list of rows: a row, or a note's wrapped lines. */
 private class RowBlock(val index: Int, val lines: List<String>?, val height: Float)
@@ -167,9 +167,15 @@ internal fun Ps2RowsView(
         if (editing == null && ps2HasOptions(node)) add(Ps2Hint(Ps2Button.TRIANGLE, I18n.get("ps2.options")))
     }
     var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    // The touch handlers below are set up once per list and outlive this composition: they read the
+    // rows as they are now through this, not as they were when the list opened (after a scroll, or
+    // the pitch changing between pad and touch, taps were judged against old places: the wrong row,
+    // or none).
+    val now = androidx.compose.runtime.rememberUpdatedState(Triple(tops, blocks, items))
     // A row's letters sit below the top of its pitch, and a finger lands a little lower than the eye
     // aims: the row under a tap is judged from a few pixels down, not from the pitch's top edge.
     fun itemAt(fy: Float): Int? {
+        val (tops, blocks, _) = now.value
         val y = fy - g.top + scroll[0] - TAP_DROP
         if (fy < g.top || fy > g.bottom + TAP_DROP) return null
         for ((k, b) in blocks.withIndex()) if (y >= tops[k] && y < tops[k] + b.height) return b.index
@@ -196,7 +202,7 @@ internal fun Ps2RowsView(
                             return@detectTapGestures
                         }
                         val i = itemAt(fy) ?: return@detectTapGestures
-                        if (items.getOrNull(i) is Ps2Node.Line) return@detectTapGestures
+                        if (now.value.third.getOrNull(i) is Ps2Node.Line) return@detectTapGestures
                         if (i == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(i)
                     },
                     onLongPress = { p ->
@@ -218,8 +224,9 @@ internal fun Ps2RowsView(
                         return@detectDragGestures
                     }
                     dragged += d.y / unit
-                    while (dragged <= -pitch) { c.move(0, 1); dragged += pitch }
-                    while (dragged >= pitch) { c.move(0, -1); dragged -= pitch }
+                    val step = now.value.second.firstOrNull { it.lines == null }?.height ?: ROWS_PITCH
+                    while (dragged <= -step) { c.move(0, 1); dragged += step }
+                    while (dragged >= step) { c.move(0, -1); dragged -= step }
                 }
             },
     ) {

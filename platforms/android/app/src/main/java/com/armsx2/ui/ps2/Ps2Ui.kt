@@ -1095,32 +1095,42 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
     val game = (folder.art as? Ps2Art.Game)?.game
     val titleLines = wrap(font, folder.title, 260f, 0.8f).take(3)
     val listTop = 96f + 22f + titleLines.size * 26f + 30f
+    // Under a finger the rows open out, as Ps2RowsView's do; the pad keeps them close.
+    val pitch = if (com.armsx2.ui.common.PadInput.active.value) 30f else DETAIL_TOUCH_PITCH
     // As many rows as fit above the hint bar, with room for the chosen one's second line.
-    val window = ((380f - 16f - listTop) / 30f).toInt().coerceAtLeast(3)
+    val window = ((380f - 16f - listTop) / pitch).toInt().coerceAtLeast(3)
     val first = (focus - window / 2).coerceIn(0, max(0, items.size - window))
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    // The touch handlers are set up once per page and outlive this composition: they read the rows
+    // as they are now through this (after a scroll, or the pitch changing between pad and touch,
+    // taps were judged against old places: the wrong row, or none).
+    val now = androidx.compose.runtime.rememberUpdatedState(DetailRows(items, first, window, focus, listTop, pitch))
     Box(
         Modifier.fillMaxSize().pointerInput(folder.key) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 if (fx < 330f) return@detectTapGestures
-                var y = listTop
+                val r = now.value
+                // Judged on the letters, a few pixels below each row's pitch top (as Ps2RowsView's).
+                val ty = fy - TAP_DROP
+                var y = r.top
                 var i = -1
-                for (k in first until min(items.size, first + window)) {
-                    val h = if (k == focus && items[k].subtitle != null) 46f else 30f
-                    if (fy >= y && fy < y + h) { i = k; break }
+                for (k in r.first until min(r.items.size, r.first + r.window)) {
+                    val h = if (k == r.focus && r.items[k].subtitle != null) r.pitch + 16f else r.pitch
+                    if (ty >= y && ty < y + h) { i = k; break }
                     y += h
                 }
-                if (i !in items.indices) return@detectTapGestures
+                if (i !in r.items.indices) return@detectTapGestures
                 if (i == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(i)
             }
         }.pointerInput(folder.key) {
             var dragged = 0f
             detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
                 dragged += d.y / unit
-                while (dragged <= -30f) { c.move(0, 1); dragged += 30f }
-                while (dragged >= 30f) { c.move(0, -1); dragged -= 30f }
+                val step = now.value.pitch
+                while (dragged <= -step) { c.move(0, 1); dragged += step }
+                while (dragged >= step) { c.move(0, -1); dragged -= step }
             }
         },
     ) {
@@ -1145,7 +1155,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
                 ps2TextCentred(font, node.title, cx, y, unit, col, fitScale(font, node.title, 0.75f, 280f))
                 val sub = if (k == focus) node.subtitle else null
                 if (sub != null) ps2TextCentred(font, sub, cx, y + 22f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.5f, 280f))
-                y += if (sub != null) 46f else 30f
+                y += if (sub != null) pitch + 16f else pitch
             }
             spans = ps2Hints(
                 font,
@@ -1228,6 +1238,12 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         save?.let { Ps2SaveRefIcon(it, true, Modifier.offset(182f.framePx(unit), 72f.framePx(unit)).size(58f.framePx(unit), 80f.framePx(unit))) }
     }
 }
+
+/** Where a detail's rows stand this composition, for its touch handlers. */
+private class DetailRows(val items: List<Ps2Node>, val first: Int, val window: Int, val focus: Int, val top: Float, val pitch: Float)
+
+/** A detail's rows' pitch while touch is in use (30 for the pad). */
+private const val DETAIL_TOUCH_PITCH = 40f
 
 /** The Information page's text, as the BIOS colours it (GS 110, 110, 0 and 96 grey, 128 being 1.0). */
 private val INFO_TITLE = Color(110f / 128f, 110f / 128f, 0f)
