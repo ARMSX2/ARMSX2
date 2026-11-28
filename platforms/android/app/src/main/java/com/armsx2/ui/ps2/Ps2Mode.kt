@@ -45,10 +45,26 @@ object Ps2Mode {
 
     /** Back to the regular library. */
     fun exit() {
+        Ps2Music.stop()
         Ps2Ui.controller.closeAll()
         active.value = false
         Ps2Input.clear()
         MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, false) }
+    }
+}
+
+/**
+ * PS2 Mode's shape: widened to the screen's edges (the scene's camera seeing further to the sides),
+ * or the console's own 4:3 with bars at the sides. Browser > Settings and System Configuration.
+ */
+object Ps2Aspect {
+    private const val KEY = "ps2.aspect43"
+
+    val fourThree = mutableStateOf(runCatching { MainActivityRuntime.prefs.getBoolean(KEY, false) }.getOrDefault(false))
+
+    fun set(on: Boolean) {
+        fourThree.value = on
+        MainActivityRuntime.prefs.edit { putBoolean(KEY, on) }
     }
 }
 

@@ -464,6 +464,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     // (its settings page): they show what it shows, in its room.
     val screens = listOf(
         Ps2Node.Action("bios", biosTitle) { bios(null) },
+        Ps2Node.Action("memcards", str("memcard.title")) { cards(null) },
         controls,
         Ps2Node.Action("patches", patchesTitle) { patches(null) },
         arcade,
@@ -473,6 +474,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         news,
         ps2LanguageNode(),
     ) + notation + listOf(
+        ps2AspectNode("sysconf.aspect"),
         about,
         report,
         Ps2Node.Action("bootbios", bootBios) { com.armsx2.runtime.MainActivityRuntime.startBios() },
@@ -480,6 +482,18 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         exit,
     )
     return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { tabs + screens }
+}
+
+/** PS2 Mode's shape ([Ps2Aspect]): Full Screen or 4:3. */
+@Composable
+internal fun ps2AspectNode(key: String): Ps2Node.Setting {
+    val labels = listOf(str("ps2.aspect.full"), "4:3")
+    return Ps2Node.Setting(
+        key, str("ps2.aspect"),
+        Ps2Editor.Choice(labels, { if (Ps2Aspect.fourThree.value) 1 else 0 }) { i -> Ps2Aspect.set(i == 1) },
+        { labels[if (Ps2Aspect.fourThree.value) 1 else 0] },
+        description = str("ps2.aspect.desc"),
+    )
 }
 
 /**
@@ -548,6 +562,9 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
     val statesTitle = str("savestate.title.loadManage")
     val custom = Ps2BrowserColor.mode.intValue == Ps2BrowserColor.CUSTOM
     return buildList {
+        // Where everything else is, so no one looks for the emulator's own settings here.
+        add(Ps2Node.Line("browser.note", str("ps2.settingsNote"), Ps2LineStyle.DIM))
+        add(ps2AspectNode("browser.aspect"))
         // What the Browser shows each game by: its memory card icon, or its cover, flat or as a case.
         add(Ps2Node.Setting(
             key = "library.browserArt", title = browserArt,

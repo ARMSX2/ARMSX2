@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "Geschützt",
  "ps2.info.notProtected": "Nicht geschützt",
- "ps2.copyProtected": "Diese Daten sind geschützt und können nicht kopiert werden."
+ "ps2.copyProtected": "Diese Daten sind geschützt und können nicht kopiert werden.",
+ "ps2.aspect": "Seitenverhältnis",
+ "ps2.aspect.full": "Vollbild",
+ "ps2.aspect.desc": "Vollbild zieht den PS2-Modus bis an die Bildschirmränder. 4:3 behält die Form der Konsole, mit Balken an den Seiten.",
+ "ps2.settingsNote": "Die übrigen Einstellungen von ARMSX2 findest du in der Systemkonfiguration."
 }

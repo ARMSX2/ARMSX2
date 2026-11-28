@@ -57,12 +57,13 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
     val ready: Boolean get() = icon != null && tex != 0
 
     /**
-     * Draws the room and the cards into [frame] (its depth with it). [xs]: each card's centre at rest,
-     * frame pixels across; [chosen] the card flown into or out of; [opening] frames into the flight in
-     * (or below 0), [closing] frames into the flight back (or below 0); [colour] the Browser Color
-     * setting's light for the room (0 for the console's grey).
+     * Draws the room and the cards into [frame] (its depth with it). [xs], [ys]: each card's centre
+     * at rest in frame pixels (the BIOS's row is at y [ROW_Y]); [size] how large they stand (1 as the
+     * BIOS stands its cards; smaller in a grid of many); [chosen] the card flown into or out of;
+     * [opening] frames into the flight in (or below 0), [closing] frames into the flight back (or
+     * below 0); [colour] the Browser Color setting's light for the room (0 for the console's grey).
      */
-    fun draw(frame: Ps2Gl.Target, xs: FloatArray, chosen: Int, opening: Float, closing: Float, colour: Int) {
+    fun draw(frame: Ps2Gl.Target, xs: FloatArray, ys: FloatArray, size: Float, chosen: Int, opening: Float, closing: Float, colour: Int) {
         frame.bind()
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClearDepthf(0f)
@@ -91,6 +92,13 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
             // the motion since rest, mirrored for a chosen card on the right.
             pose(CHOSEN, 0f, false, m, t)
             t[0] = (xs[i] - 320f) * REST_Z / 512f
+            // Off the BIOS's row, or smaller (a grid of many cards): its own row and size at rest,
+            // easing into the BIOS's own flight as it comes at the eye, all of it there by the end.
+            val into = (k / LAST).coerceIn(0f, 1f)
+            val s = size + (1f - size) * into
+            if (s != 1f) for (j in 0 until 9) m[j] *= s
+            val dy = (ys.getOrNull(i) ?: ROW_Y) - ROW_Y
+            if (dy != 0f) t[1] += dy * t[2] / 481.4f * (1f - into)
             if (k > 0f) {
                 pose(table, k, chosenRight, m1, t1)
                 pose(table, 0f, chosenRight, m0, t0)
@@ -210,6 +218,8 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
         const val BACK_FLY = 23f
         const val BACK = BACK_WAIT + BACK_FLY
         private const val REST_Z = 160f
+        /** Where the Browser's one row of cards stands (frame y of their centres), as its layout puts it. */
+        const val ROW_Y = 240f
 
         /**
          * The haze over the cards (the BIOS's frames 952-969 of its flight in): from frame 8 its FIX

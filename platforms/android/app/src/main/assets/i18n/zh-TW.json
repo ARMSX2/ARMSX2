@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "受保護",
  "ps2.info.notProtected": "未保護",
- "ps2.copyProtected": "此資料受保護，無法複製。"
+ "ps2.copyProtected": "此資料受保護，無法複製。",
+ "ps2.aspect": "長寬比",
+ "ps2.aspect.full": "全螢幕",
+ "ps2.aspect.desc": "全螢幕會將 PS2 模式延伸到螢幕邊緣。4:3 保持主機原本的比例，兩側留邊。",
+ "ps2.settingsNote": "ARMSX2 的其他設定位於「系統設定」。"
 }

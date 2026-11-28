@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "受保护",
  "ps2.info.notProtected": "未保护",
- "ps2.copyProtected": "此数据受保护，无法复制。"
+ "ps2.copyProtected": "此数据受保护，无法复制。",
+ "ps2.aspect": "宽高比",
+ "ps2.aspect.full": "全屏",
+ "ps2.aspect.desc": "全屏会将 PS2 模式铺满到屏幕边缘。4:3 保持主机原本的比例，两侧留边。",
+ "ps2.settingsNote": "ARMSX2 的其余设置在「系统设置」中。"
 }

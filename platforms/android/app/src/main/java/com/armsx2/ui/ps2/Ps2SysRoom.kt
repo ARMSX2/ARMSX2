@@ -101,7 +101,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * menu's orbs into the current target: into the frame with the glow's own alpha, into the copy
      * with the copy's.
      */
-    fun draw(f: Float, clock: Clock, st: Stage, orbs: (copy: Boolean) -> Unit) {
+    fun draw(f: Float, clock: Clock, st: Stage, orbs: (frame: Ps2Gl.Target, copy: Ps2Gl.Target) -> Unit) {
         frame.bind()
         GLES30.glClearColor(0f, 0f, 0f, 0f)
         GLES30.glClearDepthf(0f)
@@ -200,7 +200,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * the axle it turns on, once a minute (6 degrees a second, face-on at :00 and :30). Each rod's
      * faces are built and drawn back to front, the orbs between those behind the hub and those before it.
      */
-    private fun rods(f: Float, clock: Clock, orbs: (Boolean) -> Unit) {
+    private fun rods(f: Float, clock: Clock, orbs: (Ps2Gl.Target, Ps2Gl.Target) -> Unit) {
         val hourK = clock.hour % 12
         val split = 46f - 26f * (clock.minute + clock.second / 60f) / 60f
         // The wheel's own axes after the turn: up (12), right (3) and its normal.
@@ -245,9 +245,12 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     private val wRight = FloatArray(3)
     private val wNormal = FloatArray(3)
 
-    private fun drawOrbs(orbs: (Boolean) -> Unit) {
-        frame.bind(); orbs(false)
-        copy.bind(); orbs(true)
+    private fun drawOrbs(orbs: (Ps2Gl.Target, Ps2Gl.Target) -> Unit) {
+        orbs(frame, copy)
+        // The orbs' depths go: the cubes after the softening keep the depth they were made with.
+        frame.bind()
+        GLES30.glClearDepthf(0f)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
     }
 
     /**

@@ -242,6 +242,9 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
             var clock = keptClock
             var covered = false
             var blanked = false
+            // Under the Browser (it comes back from black after it), and the card frames put on the screen.
+            var underBrowser = false
+            var cardFrames = 0
             while (running) {
                 if (paused) {
                     scene?.pauseAudio(true)
@@ -265,6 +268,9 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                         EGL14.eglSwapBuffers(display, surface)
                         blanked = true
                     }
+                    if (Ps2Room.underBrowser) underBrowser = true
+                    // Covered, its card frames are no longer on the screen: they count again from 0.
+                    cardFrames = 0
                     covered = true
                     runCatching { sleep(50) }
                     continue
@@ -273,6 +279,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 waitBeat()
                 if (!running || paused) continue
                 val start = System.nanoTime()
+                var drewCards = false
                 val dt = ((start - last) / 1e9).coerceIn(0.0, 0.1)
                 last = start
                 clock += dt
@@ -281,10 +288,13 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                     when {
                         s == null -> blank()
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
-                        room && kind == Ps2Room.Kind.CARDS -> s.cards(w, h, scale)
+                        room && kind == Ps2Room.Kind.CARDS -> { drewCards = s.cards(w, h, scale) }
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
-                            if (covered) s.uncovered()
+                            // Back from the Browser the menu comes up as the BIOS brings it then, from
+                            // now, whatever this scene saw of the way in (it may have been made since).
+                            if (covered) { if (underBrowser) s.backFromBrowser() else s.uncovered() }
+                            underBrowser = false
                             while (true) { val b = Ps2Input.poll() ?: break; s.press(b) }
                             while (true) { val t = taps.poll() ?: break; s.tap(t.first, t.second) }
                             s.frame(clock.toFloat(), dt.toFloat(), w, h, scale)
@@ -295,6 +305,11 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 keptClock = clock
                 scene?.let { keptSelection = it.selected }
                 if (!EGL14.eglSwapBuffers(display, surface)) running = false
+                // The Browser's cards stand aside for the scene's once two of its frames are on the
+                // screen: told at the first, they left a frame or two of black before it showed.
+                if (drewCards) {
+                    if (++cardFrames >= 2 && !Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = true
+                } else cardFrames = 0
                 adapt(System.nanoTime() - start)
             }
             scene?.release()
@@ -372,11 +387,17 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
          */
         fun letterbox(w: Int, h: Int): IntArray {
             val aspect = 4f / 3f
-            return if (w.toFloat() / h.coerceAtLeast(1) >= aspect) {
-                intArrayOf(0, 0, w, h)
-            } else {
-                val vh = (w / aspect).toInt()
-                intArrayOf(0, (h - vh) / 2, w, vh)
+            return when {
+                w.toFloat() / h.coerceAtLeast(1) < aspect -> {
+                    val vh = (w / aspect).toInt()
+                    intArrayOf(0, (h - vh) / 2, w, vh)
+                }
+                // The console's 4:3 asked for: a band in the middle, black at the sides.
+                Ps2Aspect.fourThree.value -> {
+                    val vw = (h * aspect).toInt()
+                    intArrayOf((w - vw) / 2, 0, vw, h)
+                }
+                else -> intArrayOf(0, 0, w, h)
             }
         }
     }
@@ -604,15 +625,30 @@ internal class Ps2Scene(
     fun release() {
         musicTrack?.let { runCatching { it.stop(); it.release() } }
         musicTrack = null
-        Ps2Music.stop()
+        // The view goes (a game takes the screen, the app goes behind another): the main theme holds
+        // its place, to go on from there when PS2 Mode shows again.
+        Ps2Music.hold()
         if (builtW >= 0) { target.release(); scratch.release() }
         sysRoom?.release()
     }
 
     /** The main menu is in sight again after a screen covered it: back from the Browser, it comes up again. */
     fun uncovered() {
-        if (leaveAt >= 0f) startArrive(lastF)
+        if (leaveAt >= 0f) arriveNext = true
     }
+
+    /**
+     * The Browser has closed: the menu comes up again from black, its orbs flying in, the one that
+     * left from the lower left, from the next frame drawn. Timed from the last frame drawn before the
+     * Browser covered it, it was long over after a while in the Browser (the orb already in its place),
+     * and a scene made while the Browser was up had no way in to come back from at all.
+     */
+    fun backFromBrowser() {
+        arriveNext = true
+    }
+
+    /** An arrival waiting for the next frame drawn. */
+    private var arriveNext = false
 
     private fun startLeave(f: Float) {
         leaveAt = f
@@ -651,6 +687,7 @@ internal class Ps2Scene(
         prepare(w, h, scale)
         val f = t * FIELDS
         lastF = f
+        if (arriveNext) { arriveNext = false; startArrive(f) }
         if (!musicStarted && t >= FOG_IN) {
             music?.let { musicTrack = Ps2Sound.play(it); musicStarted = true }
             if (t > FOG_IN + 1f) musicStarted = true // never start it late
@@ -667,7 +704,7 @@ internal class Ps2Scene(
         val onStage = ok && room != null && f >= ORBS_F
         if (onStage) {
             menuStage(f)
-            room!!.draw(f, clockNow(), stage) { intoCopy -> orbs(f, room = if (intoCopy) 2 else 1) }
+            room!!.draw(f, clockNow(), stage) { fr, cp -> orbs(f, fr, cp) }
         } else {
             target.bind()
             GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -736,7 +773,7 @@ internal class Ps2Scene(
         val room = sysRoom
         if (ok && room != null) {
             menuStage(f)
-            room.draw(f, clockNow(), stage) { intoCopy -> orbs(f, room = if (intoCopy) 2 else 1) }
+            room.draw(f, clockNow(), stage) { fr, cp -> orbs(f, fr, cp) }
         }
         present(if (ok) room?.frame else null, w, h)
     }
@@ -827,7 +864,8 @@ internal class Ps2Scene(
      * every 12 frames from frame 78, here run through a Catmull-Rom curve): each a soft TEXOCRBL glow
      * of its colour round a small white one, both laid four times along its last four frames (alpha
      * 4, 9, 14, 19 and 2, 4, 7, 9, newest brightest), over a trail of its places every 8 frames back,
-     * fading over 15 points. Glows add as the GS adds them; trails are drawn over what is there.
+     * fading over 15 points. Glows add as the GS adds them; so do the trails, which the BIOS draws
+     * antialiased (the GS blends those by their coverage), so they lay their light over the fog.
      */
     private fun lights(f: Float) {
         if (f < LIGHTS_F) return
@@ -845,7 +883,7 @@ internal class Ps2Scene(
                 lx = p[0]; ly = p[1]
             }
         }
-        gl.flush(0, Ps2Gl.Blend.OPAQUE)
+        gl.flush(0, Ps2Gl.Blend.ADD_COVER)
         for ((k, path) in LIGHT_PATHS.withIndex()) {
             val col = LIGHT_COLOURS[k]
             for (layer in 0 until 4) {
@@ -1143,14 +1181,19 @@ internal class Ps2Scene(
     private val orbC = FloatArray(3)
 
     /**
-     * The orbs as the menu draws them, orb by orb as the BIOS does: a trail of 48 points (now, then
-     * every third frame back) drawn over what is there, then a soft glow (TEXOCRBL, its colour at
-     * alpha 60) and a white heart (TEXOCRLE) added, scaled for depth; the next orb's trail can cross
-     * this one's light. Trails are lines a console pixel wide, however sharp the scene is drawn, and
-     * like the BIOS's they are softened with the room after. [room] 2 is the copy System
-     * Configuration's glass looks through: the glow at full alpha and the heart twice as bright.
+     * The orbs as the menu draws them, orb by orb as the BIOS does, each into the frame and then into
+     * the copy System Configuration's glass looks through. An orb's trail of 48 points (now, then
+     * every third frame back) is added to what is there: the BIOS draws it antialiased, and the GS
+     * blends such lines by their coverage, so a trail lays its light over the room and the orbs drawn
+     * before it. Drawn opaque, the dark tails cut black strokes through those orbs' glows and left
+     * their light beside each stroke. Trails are depth-tested as the BIOS's are (the nearer counted
+     * where they cross, a strip's joints once), and each orb's soft glow (TEXOCRBL, its colour at
+     * alpha 60) and white heart (TEXOCRLE), added after, clear the depth under them as its sprites at
+     * Z 0 do. In the copy the glow is at full alpha and the heart twice as bright, and a trail shows
+     * only where its orb's sprites cleared the depth. Trails are lines a console pixel wide, however
+     * sharp the scene is drawn, softened with the room after.
      */
-    private fun orbs(f: Float, room: Int = 0) {
+    private fun orbs(f: Float, frame: Ps2Gl.Target, copy: Ps2Gl.Target) {
         val on = orbsUp(f)
         if (on <= 0f) return
         // The trail's points after the live one are kept every third frame, from when the orbs came.
@@ -1159,35 +1202,40 @@ internal class Ps2Scene(
         val p = orbP; val col = orbC
         for (k in 0 until 7) {
             orbColour(k, f, col)
-            var lx = 0f; var ly = 0f
-            for (i in 0 until 48) {
-                val fi = if (i == 0) f else kept - 3f * (i - 1)
-                if (fi < from) break
-                if (!orbScreen(k, fi, p)) break
-                if (i > 0) {
-                    // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2, blue and the
-                    // alpha (from 64) straight down (x = i / 43), and a segment takes its older
-                    // point's colour, as the BIOS's flat-shaded lines do. The alpha matters where the
-                    // copy is laid over the room by it (System Configuration's glass): never above half.
-                    val fx = (1f - i / 43f).coerceAtLeast(0f)
-                    val cr = floor(col[0] * fx * fx * fx * fx); val cg = floor(col[1] * fx * fx); val cb = floor(col[2] * fx)
-                    val ca = floor(64f * fx)
-                    gl.line(lx, ly, p[0], p[1], cr, cg, cb, ca, cr, cg, cb, ca)
+            for (intoCopy in booleanArrayOf(false, true)) {
+                (if (intoCopy) copy else frame).bind()
+                var lx = 0f; var ly = 0f; var lz = 0f
+                for (i in 0 until 48) {
+                    val fi = if (i == 0) f else kept - 3f * (i - 1)
+                    if (fi < from) break
+                    if (!orbScreen(k, fi, p)) break
+                    // Nearer is deeper in the GS's Z, as its size on screen grows.
+                    val z = p[2] / (1f + p[2])
+                    if (i > 0) {
+                        // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2, blue and the
+                        // alpha (from 64) straight down (x = i / 43), and a segment takes its older
+                        // point's colour, as the BIOS's flat-shaded lines do. The alpha is what the
+                        // frame keeps (the glass lays the copy on by it), never above half.
+                        val fx = (1f - i / 43f).coerceAtLeast(0f)
+                        val cr = floor(col[0] * fx * fx * fx * fx); val cg = floor(col[1] * fx * fx); val cb = floor(col[2] * fx)
+                        val ca = floor(64f * fx)
+                        gl.gline(lx, ly, lz, p[0], p[1], z, cr, cg, cb, ca)
+                    }
+                    lx = p[0]; ly = p[1]; lz = z
                 }
-                lx = p[0]; ly = p[1]
+                gl.gflush(0, Ps2Gl.Gs.ADD_COVER, zt = Ps2Gl.Zt.GREATER)
+                if (!orbScreen(k, f, p)) continue
+                val s = p[2]; val x = p[0]; val y = p[1]
+                val glow = 31.5f * s
+                gl.sprite(x - glow, y - glow, x + glow, y + glow, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (intoCopy) 128f else 60f) * on)
+                gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
+                val heart = 4.6f * s
+                val c = if (intoCopy) 255f else 128f
+                gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
+                gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
+                // The glow's square takes in the heart's: both sprites' depth is 0.
+                gl.clearDepth(x - glow, y - glow, x + glow, y + glow)
             }
-            // Drawn over what is there, as the BIOS draws them: crossing ones do not add up, and in
-            // System Configuration their dark tails darken the room.
-            gl.flush(0, Ps2Gl.Blend.OPAQUE)
-            if (!orbScreen(k, f, p)) continue
-            val s = p[2]; val x = p[0]; val y = p[1]
-            val glow = 31.5f * s
-            gl.sprite(x - glow, y - glow, x + glow, y + glow, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (room == 2) 128f else 60f) * on)
-            gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
-            val heart = 4.6f * s
-            val c = if (room == 2) 255f else 128f
-            gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
-            gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
         }
     }
 
@@ -1200,18 +1248,18 @@ internal class Ps2Scene(
      * The Browser's memory cards, drawn here in 3D as the BIOS draws them, at rest and flown into or
      * back out of ([Ps2CardStage]); the Browser's names, hints and orb stay over them.
      */
-    fun cards(w: Int, h: Int, scale: Float) {
+    fun cards(w: Int, h: Int, scale: Float): Boolean {
         draws++
         prepare(w, h, scale)
         val room = sysRoom
         val stage = cardStage
-        if (room == null || stage == null || !stage.ready) { present(null, w, h); return }
+        if (room == null || stage == null || !stage.ready) { present(null, w, h); return false }
         val now = System.nanoTime()
         val opening = Ps2Room.cardOpenAt.let { if (it == 0L) -1f else Ps2Room.flightFrames(it, now) }
         val closing = Ps2Room.cardCloseAt.let { if (it == 0L) -1f else Ps2Room.flightFrames(it, now) }
-        stage.draw(room.frame, Ps2Room.cardXs, Ps2Room.cardChosen, opening, closing, Ps2Room.roomColour)
+        stage.draw(room.frame, Ps2Room.cardXs, Ps2Room.cardYs, Ps2Room.cardSize, Ps2Room.cardChosen, opening, closing, Ps2Room.roomColour)
         present(room.frame, w, h)
-        if (!Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = true
+        return true
     }
     private var roomEnteredAt = 0f
     private var roomToken = Ps2Room.entryToken
@@ -1284,7 +1332,7 @@ internal class Ps2Scene(
                 stage.cubeShift[i * 2] = 0f; stage.cubeShift[i * 2 + 1] = 0f
             }
             stage.focus = lit
-            room.draw(f, clockNow(), stage) { intoCopy -> orbs(f, room = if (intoCopy) 2 else 1) }
+            room.draw(f, clockNow(), stage) { fr, cp -> orbs(f, fr, cp) }
             room.frame.bind()
             // The bars above and below the room, across the whole frame.
             gl.sprite(gl.left, 0f, gl.left + gl.frameW, 52f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)

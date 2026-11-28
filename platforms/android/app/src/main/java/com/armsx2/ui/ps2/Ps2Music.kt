@@ -61,9 +61,22 @@ object Ps2Music {
         val bios = biosFile ?: return
         if (!enabled.value) { silence(); return }
         val now = player
-        if (now != null && now.theme == theme && !now.ending) return
+        if (now != null && now.theme == theme && !now.ending) {
+            // Held where it was (a game ran, the pause menu closed): it goes on from there.
+            if (now.holding) now.hold(false)
+            return
+        }
         now?.end()
         player = Player(theme, bios).also { it.start() }
+    }
+
+    /**
+     * Fades out and keeps its place, silent, to go on from there when its theme plays again: a game
+     * started or resumed, the pause menu opened again, the game left for the Browser.
+     */
+    @Synchronized
+    fun hold() {
+        player?.let { if (!it.ending && !it.holding) it.hold(true) }
     }
 
     /** Fades out and stops: no screen wants music now. */
@@ -290,11 +303,27 @@ object Ps2Music {
         }
     }
 
+    /** How long a hold waits before the music starts to fade (a pause menu closing as its game closes). */
+    private const val HOLD_GRACE_NS = 400_000_000L
+
     private class Player(val theme: Theme, val bios: File) : Thread("ps2-music") {
         @Volatile var ending = false
+        /**
+         * When it is to fade out and wait where the song is ([Ps2Music.hold]), System.nanoTime, or 0.
+         * A moment's grace first: a game closed from the pause menu closes the menu (hold) and then
+         * the game (play again), and the music should flow on through that, not dip.
+         */
+        @Volatile private var holdFrom = 0L
+        val holding: Boolean get() = holdFrom != 0L
+        private val held: Boolean get() = holdFrom != 0L && System.nanoTime() >= holdFrom
 
         fun end() {
             ending = true
+            LockSupport.unpark(this)
+        }
+
+        fun hold(on: Boolean) {
+            holdFrom = if (on) System.nanoTime() + HOLD_GRACE_NS else 0L
             LockSupport.unpark(this)
         }
 
@@ -351,11 +380,18 @@ object Ps2Music {
                         while (!foreground && !ending) LockSupport.park(this)
                         track.play()
                     }
+                    // Held: once faded out, the track waits where the song is until it is asked on.
+                    if (held && !ending && gain <= 0f) {
+                        track.pause()
+                        while (holding && !ending) LockSupport.park(this)
+                        if (ending) return
+                        track.play()
+                    }
                     val volume = volumePercent.intValue.coerceIn(0, 100) / 100f
                     for (n in 0 until block) {
                         synth.step()
                         val o = synth.out
-                        gain = if (ending) max(0f, gain - fadeStep) else min(1f, gain + fadeStep)
+                        gain = if (ending || held) max(0f, gain - fadeStep) else min(1f, gain + fadeStep)
                         val ol = tanh((o[0] + 0.45f * reverb.l(o[2])) * master) * gain * volume
                         val or = tanh((o[1] + 0.45f * reverb.r(o[3])) * master) * gain * volume
                         pcm[n * 2] = (ol * 32767f).toInt().coerceIn(-32768, 32767).toShort()

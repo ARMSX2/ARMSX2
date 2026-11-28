@@ -2296,5 +2296,9 @@
   "ps2.info.kb": "%s KB",
   "ps2.info.protected": "Được bảo vệ",
   "ps2.info.notProtected": "Không được bảo vệ",
-  "ps2.copyProtected": "Dữ liệu này được bảo vệ và không thể sao chép."
+  "ps2.copyProtected": "Dữ liệu này được bảo vệ và không thể sao chép.",
+  "ps2.aspect": "Tỷ lệ khung hình",
+  "ps2.aspect.full": "Toàn màn hình",
+  "ps2.aspect.desc": "Toàn màn hình mở rộng Chế độ PS2 ra tới mép màn hình. 4:3 giữ đúng tỉ lệ của máy, có viền ở hai bên.",
+  "ps2.settingsNote": "Các cài đặt khác của ARMSX2 nằm trong Cấu hình hệ thống."
 }

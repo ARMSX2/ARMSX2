@@ -2298,5 +2298,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "Protegido",
  "ps2.info.notProtected": "Sem proteção",
- "ps2.copyProtected": "Estes dados estão protegidos e não podem ser copiados."
+ "ps2.copyProtected": "Estes dados estão protegidos e não podem ser copiados.",
+ "ps2.aspect": "Proporção",
+ "ps2.aspect.full": "Tela cheia",
+ "ps2.aspect.desc": "Tela cheia estende o Modo PS2 até as bordas da tela. 4:3 mantém o formato do console, com faixas nas laterais.",
+ "ps2.settingsNote": "As demais configurações do ARMSX2 ficam em Configuração do sistema."
 }

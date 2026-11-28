@@ -2296,5 +2296,9 @@
   "ps2.info.kb": "%s KB",
   "ps2.info.protected": "保護あり",
   "ps2.info.notProtected": "保護なし",
-  "ps2.copyProtected": "このデータは保護されているため、コピーできません。"
+  "ps2.copyProtected": "このデータは保護されているため、コピーできません。",
+  "ps2.aspect": "アスペクト比",
+  "ps2.aspect.full": "フルスクリーン",
+  "ps2.aspect.desc": "フルスクリーンでは PS2モードを画面の端まで広げます。4:3 では本体本来の形のまま、左右に帯を表示します。",
+  "ps2.settingsNote": "ARMSX2 のその他の設定は「システム設定」にあります。"
 }

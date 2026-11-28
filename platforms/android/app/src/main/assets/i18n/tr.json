@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "Korumalı",
  "ps2.info.notProtected": "Korumasız",
- "ps2.copyProtected": "Bu veri korumalıdır ve kopyalanamaz."
+ "ps2.copyProtected": "Bu veri korumalıdır ve kopyalanamaz.",
+ "ps2.aspect": "En Boy Oranı",
+ "ps2.aspect.full": "Tam ekran",
+ "ps2.aspect.desc": "Tam ekran, PS2 Modu'nu ekranın kenarlarına kadar genişletir. 4:3, konsolun kendi oranını korur ve yanlarda bant bırakır.",
+ "ps2.settingsNote": "ARMSX2'nin diğer ayarları Sistem Yapılandırması'nda."
 }

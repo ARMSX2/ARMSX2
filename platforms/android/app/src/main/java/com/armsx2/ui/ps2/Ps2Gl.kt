@@ -50,7 +50,7 @@ internal class Ps2Gl {
      * [ADD_GS] adds a texture whose alpha is on the console's scale ([Ps2Bios.textureGsAlpha], 128 =
      * 1.0, up to nearly 2.0) as the GS adds it: colour x alpha, the alpha past 1.0 counted.
      */
-    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST }
+    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
 
     private var texProg = 0
     private var colProg = 0
@@ -156,6 +156,8 @@ internal class Ps2Gl {
             Blend.ADD_GS -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
             Blend.MASK -> { GLES30.glDisable(GLES30.GL_BLEND); GLES30.glColorMask(false, false, false, true) }
             Blend.ADD_DEST -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_DST_ALPHA, GLES30.GL_ONE) }
+            // An antialiased line as the GS blends it (AA1): its colour added whole, its alpha kept.
+            Blend.ADD_COVER -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO) }
         }
         val prog = if (tex != 0) texProg else colProg
         val loc = if (tex != 0) texLoc else colLoc
@@ -226,7 +228,7 @@ internal class Ps2Gl {
      * OFF writes the source; BLEND is (Cs - Cd) As + Cd; ADD is Cs As + Cd; SUB is Cd - Cs As; ADD_FIX is
      * Cs FIX + Cd. The destination alpha always becomes the source alpha, as the GS writes it.
      */
-    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX, LERP_FIX }
+    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX, LERP_FIX, ADD_COVER }
 
     /** The GS depth test: none, ALWAYS (draws and writes Z), or GREATER (draws where Z is above the buffer's). */
     enum class Zt { NONE, ALWAYS, GREATER }
@@ -314,6 +316,12 @@ internal class Ps2Gl {
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFuncSeparate(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
             }
+            // Cs + Cd, the destination alpha the source's: an antialiased line (AA1) as the GS blends
+            // it, by its coverage (whole inside the line) in place of its alpha.
+            Gs.ADD_COVER -> {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
             // (Cs - Cd) FIX + Cd: the frame moved toward the source by FIX.
             Gs.LERP_FIX -> {
                 GLES30.glEnable(GLES30.GL_BLEND)
@@ -344,6 +352,27 @@ internal class Ps2Gl {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glBlendEquationSeparate(GLES30.GL_FUNC_ADD, GLES30.GL_FUNC_ADD)
         gsCount = 0
+    }
+
+    /**
+     * A GS line as [line] draws it (a frame pixel across, a field row deep, at any scale), with a
+     * depth at each end for the GS's Z test; one colour, as a flat-shaded line takes its last vertex's.
+     */
+    fun gline(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, r: Float, gg: Float, b: Float, a: Float) {
+        val dx = x1 - x0; val dy = y1 - y0
+        val len = sqrt(dx * dx + dy * dy)
+        if (len < 1e-3f) return
+        val ox = -dy / len * 0.5f; val oy = dx / len
+        g(x0 + ox, y0 + oy, z0, 1f, 0f, 0f, r, gg, b, a); g(x1 + ox, y1 + oy, z1, 1f, 0f, 0f, r, gg, b, a); g(x0 - ox, y0 - oy, z0, 1f, 0f, 0f, r, gg, b, a)
+        g(x1 + ox, y1 + oy, z1, 1f, 0f, 0f, r, gg, b, a); g(x0 - ox, y0 - oy, z0, 1f, 0f, 0f, r, gg, b, a); g(x1 - ox, y1 - oy, z1, 1f, 0f, 0f, r, gg, b, a)
+    }
+
+    /** The depth set to 0 over a rectangle (frame pixels), the colour untouched: a GS sprite drawn at Z 0. */
+    fun clearDepth(x0: Float, y0: Float, x1: Float, y1: Float) {
+        gsprite(x0, y0, x1, y1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        GLES30.glColorMask(false, false, false, false)
+        gflush(0, Gs.OFF, zt = Zt.ALWAYS)
+        GLES30.glColorMask(true, true, true, true)
     }
 
     /** A GS sprite in frame pixels, uv normalised, flat (w = 1). */

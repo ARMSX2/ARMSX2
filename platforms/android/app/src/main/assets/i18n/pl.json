@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "Chroniony",
  "ps2.info.notProtected": "Niechroniony",
- "ps2.copyProtected": "Te dane są chronione i nie można ich skopiować."
+ "ps2.copyProtected": "Te dane są chronione i nie można ich skopiować.",
+ "ps2.aspect": "Proporcje obrazu",
+ "ps2.aspect.full": "Pełny ekran",
+ "ps2.aspect.desc": "Pełny ekran rozciąga Tryb PS2 do krawędzi ekranu. 4:3 zachowuje proporcje konsoli, z pasami po bokach.",
+ "ps2.settingsNote": "Pozostałe ustawienia ARMSX2 znajdziesz w Konfiguracji systemu."
 }

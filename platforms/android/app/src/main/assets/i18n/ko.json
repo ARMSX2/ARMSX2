@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "보호됨",
  "ps2.info.notProtected": "보호 안 됨",
- "ps2.copyProtected": "이 데이터는 보호되어 있어 복사할 수 없습니다."
+ "ps2.copyProtected": "이 데이터는 보호되어 있어 복사할 수 없습니다.",
+ "ps2.aspect": "화면비",
+ "ps2.aspect.full": "전체 화면",
+ "ps2.aspect.desc": "전체 화면은 PS2 모드를 화면 가장자리까지 넓힙니다. 4:3은 본체 원래 비율을 유지하고 양옆에 띠를 둡니다.",
+ "ps2.settingsNote": "ARMSX2의 나머지 설정은 시스템 설정에 있습니다."
 }

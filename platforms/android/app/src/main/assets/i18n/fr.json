@@ -2296,5 +2296,9 @@
   "ps2.info.kb": "%s Ko",
   "ps2.info.protected": "Protégé",
   "ps2.info.notProtected": "Non protégé",
-  "ps2.copyProtected": "Ces données sont protégées et ne peuvent pas être copiées."
+  "ps2.copyProtected": "Ces données sont protégées et ne peuvent pas être copiées.",
+  "ps2.aspect": "Format d'image",
+  "ps2.aspect.full": "Plein écran",
+  "ps2.aspect.desc": "Plein écran étend le Mode PS2 jusqu'aux bords de l'écran. 4:3 garde la forme de la console, avec des bandes sur les côtés.",
+  "ps2.settingsNote": "Les autres réglages d'ARMSX2 sont dans Configuration du système."
 }

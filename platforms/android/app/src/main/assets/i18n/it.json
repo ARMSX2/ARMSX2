@@ -2296,5 +2296,9 @@
  "ps2.info.kb": "%s KB",
  "ps2.info.protected": "Protetto",
  "ps2.info.notProtected": "Non protetto",
- "ps2.copyProtected": "Questi dati sono protetti e non possono essere copiati."
+ "ps2.copyProtected": "Questi dati sono protetti e non possono essere copiati.",
+ "ps2.aspect": "Rapporto d'aspetto",
+ "ps2.aspect.full": "Schermo intero",
+ "ps2.aspect.desc": "Schermo intero allarga la Modalità PS2 fino ai bordi dello schermo. 4:3 mantiene la forma della console, con bande ai lati.",
+ "ps2.settingsNote": "Le altre impostazioni di ARMSX2 sono in Configurazione del sistema."
 }

@@ -20,6 +20,9 @@ object Ps2Room {
      * flight in or back started (System.nanoTime, or 0), and the room's colour (0 for the grey).
      */
     @Volatile var cardXs = FloatArray(0)
+    @Volatile var cardYs = FloatArray(0)
+    /** How large the cards stand: 1 in the Browser's one row, smaller in a grid of many. */
+    @Volatile var cardSize = 1f
     @Volatile var cardChosen = -1
     @Volatile var cardOpenAt = 0L
     @Volatile var cardCloseAt = 0L

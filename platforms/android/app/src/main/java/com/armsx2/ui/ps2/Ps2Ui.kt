@@ -182,7 +182,7 @@ internal fun Ps2FrameBox(content: @Composable (unit: Float, frameW: Dp, frameH: 
         val unit = with(LocalDensity.current) { fw.toPx() } / 640f
         // How far the screen goes past the console's 640 on each side, in frame pixels: the rooms
         // are drawn out to the edges, as the GL scene's frame widens to fill the screen.
-        val margin = with(LocalDensity.current) { ((w - fw) / 2f).toPx() } / unit
+        val margin = if (Ps2Aspect.fourThree.value) 0f else with(LocalDensity.current) { ((w - fw) / 2f).toPx() } / unit
         // The console's 448 rows fill a 4:3 picture, so a frame pixel is 480/448 as tall as it is wide:
         // everything here is laid out in square frame pixels and stretched as the GL frame is.
         Box(Modifier.size(fw, fh)) {
@@ -214,7 +214,11 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     // opened inside it (any settings list), the main menu's orbs beside other rows and pages, nothing
     // under the Browser's own rooms. Set here, for all of them, so it never drops between screens.
     val top = c.levels.lastOrNull()?.node as? Ps2Node.Folder
-    val cardsPage = top?.key == "browser" && Ps2Ui.browserTab == 1 && c.leavingSince == 0L
+    // The Browser's memory cards, and any other grid of them (Memory Cards under its Settings), stand
+    // in the scene's 3D card room.
+    val cardsGrid = top?.layout == Ps2Layout.GRID && top.key != "browser" &&
+        c.levels.lastOrNull()?.children?.let { it.isNotEmpty() && it.all { n -> (n as? Ps2Node.Folder)?.art is Ps2Art.Card } } == true
+    val cardsPage = ((top?.key == "browser" && Ps2Ui.browserTab == 1) || cardsGrid) && c.leavingSince == 0L
     val underBrowser = c.levels.firstOrNull()?.node?.key == "browser"
     val anyList = c.levels.any { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.LIST }
     // A list of rows or a page opened from the Browser (Texture Packs, the icon screens' pages) stands
@@ -530,10 +534,15 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         // The Browser's memory cards are the scene's to draw (in 3D, as the BIOS draws them, and
         // their flights): it is told where they stand and what is flying, and once it has drawn them
         // the room and the cards here stand aside; the names, hints and orb stay.
-        val cardsByScene = isRoot && Ps2Ui.browserTab == 1 && items.isNotEmpty() && items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card }
+        // Any other grid of memory cards (Memory Cards under Settings) too: its shown cards, in their
+        // rows, smaller when there are more than one row holds.
+        val cardsByScene = (!isRoot || Ps2Ui.browserTab == 1) && items.isNotEmpty() && items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card }
         if (cardsByScene) androidx.compose.runtime.SideEffect {
-            Ps2Room.cardXs = FloatArray(items.size) { cellCentre(it, 0, items.size, shape).x }
-            Ps2Room.cardChosen = if (Ps2Ui.cardOpening != 0L) Ps2Ui.cardOpeningIndex else Ps2Ui.cardClosingIndex
+            val n = shown.size
+            Ps2Room.cardXs = FloatArray(n) { cellCentre(first + it, top[0], items.size, shape).x }
+            Ps2Room.cardYs = FloatArray(n) { cellCentre(first + it, top[0], items.size, shape).y }
+            Ps2Room.cardSize = if (items.size <= Ps2Ui.GRID_COLUMNS) 1f else 150f / 186f
+            Ps2Room.cardChosen = (if (Ps2Ui.cardOpening != 0L) Ps2Ui.cardOpeningIndex else Ps2Ui.cardClosingIndex) - first
             Ps2Room.cardOpenAt = Ps2Ui.cardOpening
             Ps2Room.cardCloseAt = Ps2Ui.cardClosing
             Ps2Room.roomColour = roomColour?.let { (it.toArgb() and 0xFFFFFF) or 0x01000000 } ?: 0
@@ -596,6 +605,16 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         if (settingsPage) {
             Ps2RowsView(font, unit, level, folder, inBrowser = true) { fx ->
                 tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }
+            }
+        }
+        // Over the scene's cards, which slots each is in, going and coming with the names in a flight.
+        val marksAlpha = min(chrome, hintAlpha)
+        if (sceneHasCards && !isRoot && marksAlpha > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = marksAlpha }) {
+            for ((j, node) in shown.withIndex()) {
+                val art = (node as? Ps2Node.Folder)?.art as? Ps2Art.Card ?: continue
+                if (art.slots.isEmpty()) continue
+                val p = cellCentre(first + j, top[0], items.size, shape)
+                Ps2CardSlots(art.slots, p.x, p.y + 40f, unit)
             }
         }
         // The saves fade in after the flight into their card.

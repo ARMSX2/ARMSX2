@@ -2296,5 +2296,9 @@
   "ps2.info.kb": "%s KB",
   "ps2.info.protected": "Diproteksi",
   "ps2.info.notProtected": "Tidak diproteksi",
-  "ps2.copyProtected": "Data ini diproteksi dan tidak dapat disalin."
+  "ps2.copyProtected": "Data ini diproteksi dan tidak dapat disalin.",
+  "ps2.aspect": "Rasio Aspek",
+  "ps2.aspect.full": "Layar penuh",
+  "ps2.aspect.desc": "Layar penuh melebarkan Mode PS2 sampai tepi layar. 4:3 mempertahankan bentuk asli konsol, dengan bilah di kedua sisi.",
+  "ps2.settingsNote": "Pengaturan ARMSX2 lainnya ada di Konfigurasi Sistem."
 }

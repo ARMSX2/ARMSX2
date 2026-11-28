@@ -3188,8 +3188,10 @@ open class MainActivityRuntime : ComponentActivity() {
                         com.armsx2.PauseMusic.stop()
                         if (eState.value != EmuState.STOPPED) {
                             ps2WasInGame[0] = true
+                            // It holds its place while the game plays, and goes on from there in the
+                            // pause menu and after the game, rather than starting over each time.
                             if (pauseMenuUp) com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
-                            else com.armsx2.ui.ps2.Ps2Music.stop()
+                            else com.armsx2.ui.ps2.Ps2Music.hold()
                         } else if (ps2WasInGame[0]) {
                             // Back from the game to the Browser: the main theme goes on, as it played
                             // before the game (the scene behind the Browser starts it only as it draws).
