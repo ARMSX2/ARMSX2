@@ -43,15 +43,39 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
     private var thread: RenderThread? = null
 
     /**
-     * What outlives the GL thread: Android can take the view's surface away and give it back (memory
-     * running low behind an opaque screen, the app in the background), and the scene goes on from
-     * where it was, same clock, same orbs, never its boot again.
+     * What outlives the GL thread and the view itself, for one PS2 Mode session: Android can take the
+     * view's surface away and give it back (memory running low behind an opaque screen, the app in
+     * the background), and a game run from the Browser takes the whole view down; either way the
+     * scene goes on from where it was, same clock, same orbs, never its boot again. Entering PS2
+     * Mode again ([Ps2Mode.bootCount]) is the console switched on: the boot plays.
      */
-    private val seed = System.nanoTime()
-    @Volatile private var keptClock = 0.0
-    @Volatile private var keptSelection = 0
+    private object Kept {
+        private var session = -1
+        var seed = 0L
+            private set
+        @Volatile var clock = 0.0
+        @Volatile var selection = 0
+
+        fun begin(session: Int) {
+            if (this.session == session) return
+            this.session = session
+            seed = System.nanoTime()
+            clock = 0.0
+            selection = 0
+        }
+    }
+
+    private val seed: Long
+    private var keptClock: Double
+        get() = Kept.clock
+        set(v) { Kept.clock = v }
+    private var keptSelection: Int
+        get() = Kept.selection
+        set(v) { Kept.selection = v }
 
     init {
+        Kept.begin(Ps2Mode.bootCount.intValue)
+        seed = Kept.seed
         surfaceTextureListener = this
         isOpaque = true
     }
@@ -213,7 +237,6 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
                 scene = Ps2Scene(gl, bios, seed, keptSelection, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
-                checkTextures("start")
             }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
             var last = System.nanoTime()
             var clock = keptClock
@@ -224,7 +247,6 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                     LockSupport.park(this)
                     last = System.nanoTime()
                     scene?.pauseAudio(false)
-                    if (!paused) checkTextures("resume")
                     continue
                 }
                 // System Configuration stands in its room, drawn here under its text; PS2 Mode's
@@ -249,7 +271,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
-                            if (covered) { s.uncovered(); checkTextures("uncovered") }
+                            if (covered) s.uncovered()
                             while (true) { val b = Ps2Input.poll() ?: break; s.press(b) }
                             while (true) { val t = taps.poll() ?: break; s.tap(t.first, t.second) }
                             s.frame(clock.toFloat(), dt.toFloat(), w, h, scale)
@@ -259,21 +281,11 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 covered = room && covered
                 keptClock = clock
                 scene?.let { keptSelection = it.selected }
-                // Every quarter of a minute too: what the driver shows must be what was given.
-                if (start - lastCheck > 15_000_000_000L) { lastCheck = start; checkTextures("periodic") }
                 if (!EGL14.eglSwapBuffers(display, surface)) running = false
                 adapt(System.nanoTime() - start)
             }
             scene?.release()
             teardown()
-        }
-
-        private var lastCheck = System.nanoTime()
-
-        /** The scene's images checked against what was uploaded, each time it could have been away. */
-        private fun checkTextures(why: String) {
-            val wrong = runCatching { gl.verifyTextures() }.getOrDefault(0)
-            if (wrong > 0) Log.w(TAG, "PS2 Mode: $wrong textures read back wrong ($why); uploaded again")
         }
 
         /** Frames that run past the beat for a second or so bring the scale down a step. */
@@ -290,6 +302,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
         private fun blank() {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, w, h)
+            GLES30.glColorMask(true, true, true, true)
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         }
@@ -331,6 +344,8 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
 
     internal companion object {
         const val TAG = "Ps2View"
+
+
         /** Frame pixels a finger moves before a touch counts as a drag, and per row it steps. */
         const val TOUCH_SLOP = 12f
         const val DRAG_STEP = 40f
@@ -414,8 +429,15 @@ internal class Ps2Scene(
     private fun present(src: Ps2Gl.Target?, w: Int, h: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, w, h)
+        GLES30.glColorMask(true, true, true, true)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        // The screen keeps the alpha of 1 it was cleared to: the scene's frames carry the GS's own
+        // alphas (the cubes' masks, the orbs' glow, the text's soft edges), and copied to the screen
+        // they made it see-through there, showing whatever was under the app (the last picture a game
+        // or the BIOS left on its surface) in the cubes and behind the orbs. Colour only from here on;
+        // the targets write alpha again as they are bound.
+        GLES30.glColorMask(true, true, true, false)
         val (vx, vy, vw, vh) = Ps2View.letterbox(w, h)
         GLES30.glViewport(vx, vy, vw, vh)
         if (src != null) gl.blit(src, Ps2Gl.Blend.OPAQUE)
@@ -1099,10 +1121,12 @@ internal class Ps2Scene(
     private val orbC = FloatArray(3)
 
     /**
-     * The orbs as the menu draws them: each a trail of 48 points (now, then every third frame back),
-     * a soft glow (TEXOCRBL, its colour at alpha 60) and a white heart (TEXOCRLE), scaled for depth.
-     * Trails are lines a console pixel wide, however sharp the scene is drawn. [room] 2 is the copy
-     * System Configuration's glass looks through: the glow at full alpha and the heart twice as bright.
+     * The orbs as the menu draws them, orb by orb as the BIOS does: a trail of 48 points (now, then
+     * every third frame back) drawn over what is there, then a soft glow (TEXOCRBL, its colour at
+     * alpha 60) and a white heart (TEXOCRLE) added, scaled for depth; the next orb's trail can cross
+     * this one's light. Trails are lines a console pixel wide, however sharp the scene is drawn, and
+     * like the BIOS's they are softened with the room after. [room] 2 is the copy System
+     * Configuration's glass looks through: the glow at full alpha and the heart twice as bright.
      */
     private fun orbs(f: Float, room: Int = 0) {
         val on = orbsUp(f)
@@ -1119,41 +1143,39 @@ internal class Ps2Scene(
                 if (fi < from) break
                 if (!orbScreen(k, fi, p)) break
                 if (i > 0) {
-                    // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2 and blue
-                    // straight down (x = i / 43), and a segment takes its older point's colour.
+                    // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2, blue and the
+                    // alpha (from 64) straight down (x = i / 43), and a segment takes its older
+                    // point's colour, as the BIOS's flat-shaded lines do. The alpha matters where the
+                    // copy is laid over the room by it (System Configuration's glass): never above half.
                     val fx = (1f - i / 43f).coerceAtLeast(0f)
                     val cr = floor(col[0] * fx * fx * fx * fx); val cg = floor(col[1] * fx * fx); val cb = floor(col[2] * fx)
-                    gl.line(lx, ly, p[0], p[1], cr, cg, cb, 128f, cr, cg, cb, 128f)
+                    val ca = floor(64f * fx)
+                    gl.line(lx, ly, p[0], p[1], cr, cg, cb, ca, cr, cg, cb, ca)
                 }
                 lx = p[0]; ly = p[1]
             }
-        }
-        // Drawn over what is there, as the BIOS draws them: crossing ones do not add up, and in
-        // System Configuration their dark tails darken the room.
-        gl.flush(0, Ps2Gl.Blend.OPAQUE)
-        for (pass in 0..1) {
-            for (k in 0 until 7) {
-                if (!orbScreen(k, f, p)) continue
-                val s = p[2]; val x = p[0]; val y = p[1]
-                if (pass == 0) {
-                    orbColour(k, f, col)
-                    val half = 31.5f * s
-                    gl.sprite(x - half, y - half, x + half, y + half, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (room == 2) 128f else 60f) * on)
-                } else {
-                    val half = 4.6f * s
-                    val c = if (room == 2) 255f else 128f
-                    gl.sprite(x - half, y - half, x + half, y + half, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
-                }
-            }
-            gl.flush(if (pass == 0) softDisc else hardDisc, Ps2Gl.Blend.ADD_GS)
+            // Drawn over what is there, as the BIOS draws them: crossing ones do not add up, and in
+            // System Configuration their dark tails darken the room.
+            gl.flush(0, Ps2Gl.Blend.OPAQUE)
+            if (!orbScreen(k, f, p)) continue
+            val s = p[2]; val x = p[0]; val y = p[1]
+            val glow = 31.5f * s
+            gl.sprite(x - glow, y - glow, x + glow, y + glow, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (room == 2) 128f else 60f) * on)
+            gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
+            val heart = 4.6f * s
+            val c = if (room == 2) 255f else 128f
+            gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
+            gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
         }
     }
 
     // ---- System Configuration's room ----
 
     private val sysRoom = bios?.let { Ps2SysRoom(gl, it) }
-    private var roomSeen = -1f
     private var roomEnteredAt = 0f
+    private var roomToken = Ps2Room.entryToken
+    /** When the way out to the main menu started (the scene's clock), or -1. */
+    private var exitAt = -1f
 
     /** How blue each cube place is, easing as the focus moves (the BIOS fades it in about 0.2 s). */
     private val slotBlue = FloatArray(ROOM_SLOTS)
@@ -1170,10 +1192,21 @@ internal class Ps2Scene(
         lastF = f
         leaveAt = -1f
         arriveAt = -1f
-        if (ok) Ps2Music.play(Ps2Music.Theme.CLOCK)
         val room = sysRoom
-        if (roomSeen < 0f || t - roomSeen > 0.25f) roomEnteredAt = t
-        roomSeen = t
+        // The entry plays when the room is opened from the main menu, not each time it is drawn again.
+        if (roomToken != Ps2Room.entryToken) { roomToken = Ps2Room.entryToken; roomEnteredAt = t }
+        // Out to the main menu: the entry backwards, its frames counted down to 0, the clock's music
+        // stopped as it starts; else the entry's frames counted up from when it opened.
+        val e = if (Ps2Room.exiting) {
+            if (exitAt < 0f) { exitAt = t; Ps2Music.stop() }
+            val x = (t - exitAt) * FIELDS
+            if (x >= Ps2Room.EXIT) Ps2Room.exitDone = true
+            (Ps2Room.EXIT - x).coerceAtLeast(0f)
+        } else {
+            exitAt = -1f
+            if (ok) Ps2Music.play(Ps2Music.Theme.CLOCK)
+            (t - roomEnteredAt) * FIELDS
+        }
         if (room != null) {
             val count = Ps2Room.count.coerceAtLeast(1)
             val focus = Ps2Room.focus.coerceIn(0, count - 1)
@@ -1184,7 +1217,6 @@ internal class Ps2Scene(
                 val want = if (i == lit) 1f else 0f
                 slotBlue[i] += (want - slotBlue[i]) * min(1f, dt / 0.08f)
             }
-            val e = (t - roomEnteredAt) * FIELDS
             Ps2Room.roomFrames = e
             stage.tunnel = true
             stage.rods = true

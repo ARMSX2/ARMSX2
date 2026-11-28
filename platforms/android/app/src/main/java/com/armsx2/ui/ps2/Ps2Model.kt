@@ -11,8 +11,11 @@ import com.armsx2.GameInfo
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 
-/** A choice offered on an item (what Triangle brings up), or a dialog's button. */
-class Ps2Option(val title: String, val action: () -> Unit)
+/**
+ * A choice offered on an item (what Triangle brings up), or a dialog's button. [direct]: when it is
+ * the only one, Triangle does it at once and its hint says what it is (a save's Information).
+ */
+class Ps2Option(val title: String, val direct: Boolean = false, val action: () -> Unit)
 
 /** How a setting is changed: switched, picked from a list, or moved along a range. */
 sealed class Ps2Editor {
@@ -262,7 +265,7 @@ class Ps2Controller {
         onYes: () -> Unit,
     ) {
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-        dialog = Dialog(message, listOf(Ps2Option(yes, onYes), Ps2Option(no) { onNo?.invoke() }), if (focusNo) 1 else 0, onDismiss = onNo)
+        dialog = Dialog(message, listOf(Ps2Option(yes, action = onYes), Ps2Option(no) { onNo?.invoke() }), if (focusNo) 1 else 0, onDismiss = onNo)
     }
 
     /** Close the lists opened above [depth] (a picker's, once it has its answer). */
@@ -317,7 +320,7 @@ class Ps2Controller {
             return
         }
         editing?.let { e ->
-            when (val ed = e.node.editor) {
+            when (val ed = live(e).editor) {
                 is Ps2Editor.Range -> {
                     val delta = if (dx != 0) dx else -dy
                     if (delta != 0) {
@@ -369,16 +372,26 @@ class Ps2Controller {
             // A note between items is read, not chosen: the cursor steps over it (a page's lines are
             // what it steps through, so there they count).
             val children = level.children
-            if (layout == Ps2Layout.TEXT) { setFocus(level.focus + dy); return }
             var i = level.focus + dy
             while (i in children.indices && children[i] is Ps2Node.Line) i += dy
             if (i in children.indices) setFocus(i)
+            // A page past its first or last item to act on (or with none): the rest of its text
+            // scrolls into sight, the cursor staying where it is.
+            else if (layout == Ps2Layout.TEXT) Ps2Ui.pageStep(level.node.key, dy)
         }
     }
 
-    /** Where the cursor starts in [children]: on the first item that is not a note. */
-    private fun firstChoice(children: List<Ps2Node>, layout: Ps2Layout): Int =
-        if (layout == Ps2Layout.TEXT) 0 else children.indexOfFirst { it !is Ps2Node.Line }.coerceAtLeast(0)
+    /**
+     * The setting being changed as the open list has it now. A live list builds its rows anew on
+     * every read (a settings tab's rows each time it recomposes), so the row Cross opened can hold
+     * what was current then: the change goes through the row as it is, found by its key.
+     */
+    private fun live(e: Editing): Ps2Node.Setting =
+        levels.lastOrNull()?.children?.firstOrNull { it.key == e.node.key } as? Ps2Node.Setting ?: e.node
+
+    /** Where the cursor starts in [children]: on the first item that is not a note (a page's first link). */
+    private fun firstChoice(children: List<Ps2Node>, @Suppress("UNUSED_PARAMETER") layout: Ps2Layout): Int =
+        children.indexOfFirst { it !is Ps2Node.Line }.coerceAtLeast(0)
 
     fun confirm() {
         if (progress != null) return
@@ -397,7 +410,7 @@ class Ps2Controller {
             return
         }
         editing?.let { e ->
-            when (val ed = e.node.editor) {
+            when (val ed = live(e).editor) {
                 is Ps2Editor.Toggle -> ed.set(e.choice == 0)
                 is Ps2Editor.Choice -> ed.set(e.choice)
                 is Ps2Editor.Range -> ed.set(e.value)
@@ -419,9 +432,11 @@ class Ps2Controller {
                 node.onConfirm()
             }
             is Ps2Node.Folder -> {
+                // A page opens at its top.
+                if (node.layout == Ps2Layout.TEXT) Ps2Ui.pageScroll.remove(node.key)
                 // Into a memory card from the Browser's cards, as the BIOS goes: the card flies at you
                 // first, and its saves open after ([Ps2Ui.cardOpening]).
-                if (!silent && node.art is Ps2Art.Card && levels.lastOrNull()?.node?.key == "browser") {
+                if (!silent && node.art is Ps2Art.Card && (levels.lastOrNull()?.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID) {
                     Ps2Sounds.play(Ps2Sounds.Sfx.OPEN_CARD)
                     Ps2Ui.cardOpeningNode = node
                     Ps2Ui.cardOpeningIndex = levels.last().focus
@@ -494,11 +509,16 @@ class Ps2Controller {
             levels.size == 1 && levels[0].node.key == "browser" && !Ps2InGame.open.value -> {
                 if (leavingSince == 0L) leavingSince = System.nanoTime()
             }
+            // Out of System Configuration the same way: its room plays its way in backwards, and the
+            // main menu comes back when it is done ([finishLeaving]).
+            levels.size == 1 && levels[0].node.key == "sysconf" && !Ps2InGame.open.value -> {
+                if (leavingSince == 0L) leavingSince = System.nanoTime()
+            }
             levels.isNotEmpty() -> {
                 val closed = levels.removeAt(levels.lastIndex)
                 (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
-                // Out of a memory card to the Browser's cards: the card flies back into its place.
-                if ((closed.node as? Ps2Node.Folder)?.art is Ps2Art.Card && levels.lastOrNull()?.node?.key == "browser") {
+                // Out of a memory card to the cards it was opened from: the card flies back into its place.
+                if ((closed.node as? Ps2Node.Folder)?.art is Ps2Art.Card && (levels.lastOrNull()?.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID) {
                     Ps2Ui.cardClosingIndex = levels.last().focus
                     Ps2Ui.cardClosing = System.nanoTime()
                 }
@@ -512,11 +532,11 @@ class Ps2Controller {
     /** When the Browser started its way out to the main menu (System.nanoTime), or 0. */
     var leavingSince by mutableStateOf(0L)
 
-    /** The Browser's way out is over: it closes, and the main menu comes back. */
+    /** The Browser's (or System Configuration's) way out is over: it closes, and the main menu comes back. */
     fun finishLeaving() {
         if (leavingSince == 0L) return
         leavingSince = 0L
-        if (levels.size == 1 && levels[0].node.key == "browser") {
+        if (levels.size == 1 && (levels[0].node.key == "browser" || levels[0].node.key == "sysconf")) {
             val closed = levels.removeAt(0)
             (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
         }
@@ -542,6 +562,7 @@ class Ps2Controller {
             return
         }
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
+        list.singleOrNull()?.takeIf { it.direct }?.let { it.action(); return }
         val title = node?.title?.takeIf { it.isNotEmpty() && list.size > listTools().size } ?: levels.lastOrNull()?.node?.title.orEmpty()
         options = Options(title, list)
     }

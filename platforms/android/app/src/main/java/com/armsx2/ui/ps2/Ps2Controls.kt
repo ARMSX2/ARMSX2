@@ -126,12 +126,13 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
 
     return Ps2Node.Folder("controls", title, layout = Ps2Layout.ROWS, live = true, host = { LaunchedEffect(Unit) { vm.refresh() } }) {
         val s = vm.state.value
-        val slotCount = if (s.multitap) PadRouter.MAX_PADS else 2
         buildList {
+            // Two maps are kept, Player 1's and Player 2's (Multitap's other players use Player 1's),
+            // so those are the two to edit, as the Controls screen offers them.
             add(
                 Ps2Node.Setting(
                     "controls.player", playerTitle,
-                    Ps2Editor.Choice((0 until slotCount).map { playerName(it) }, { vm.state.value.player }) { vm.setPlayer(it) },
+                    Ps2Editor.Choice(listOf(player1, player2), { vm.state.value.player.coerceIn(0, 1) }) { vm.setPlayer(it) },
                     { playerName(vm.state.value.player) },
                     description = playerDesc,
                 ),

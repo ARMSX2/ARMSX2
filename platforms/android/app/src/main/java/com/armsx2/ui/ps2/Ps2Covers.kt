@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -53,12 +54,97 @@ object Ps2BrowserArt {
 }
 
 /**
+ * The colour of the Browser's room (and the rooms the in-game menu and a game's detail stand in):
+ * the console's own grey, the chosen game's or save's icon colours (as the Icon Museum takes them),
+ * a slow cycle through every colour, or one set by its red, green and blue.
+ */
+object Ps2BrowserColor {
+    private const val KEY = "ps2.browserColor"
+    private const val KEY_RGB = "ps2.browserColor.rgb"
+    const val DEFAULT = 0
+    const val DYNAMIC = 1
+    const val CYCLE = 2
+    const val CUSTOM = 3
+
+    val mode = mutableIntStateOf(runCatching { MainActivityRuntime.prefs.getInt(KEY, DEFAULT) }.getOrDefault(DEFAULT))
+
+    /** The custom colour, 0xRRGGBB. */
+    val rgb = mutableIntStateOf(runCatching { MainActivityRuntime.prefs.getInt(KEY_RGB, 0x4A78E6) }.getOrDefault(0x4A78E6))
+
+    fun set(value: Int) {
+        mode.intValue = value.coerceIn(DEFAULT, CUSTOM)
+        MainActivityRuntime.prefs.edit { putInt(KEY, mode.intValue) }
+    }
+
+    /** One channel of the custom colour: [shift] 16 red, 8 green, 0 blue. */
+    fun channel(shift: Int): Int = (rgb.intValue shr shift) and 0xFF
+
+    fun setChannel(shift: Int, value: Int) {
+        val v = value.coerceIn(0, 255)
+        rgb.intValue = (rgb.intValue and (0xFF shl shift).inv()) or (v shl shift)
+        MainActivityRuntime.prefs.edit { putInt(KEY_RGB, rgb.intValue) }
+    }
+}
+
+/**
+ * The room's colour now, for a room showing [art] (the chosen item, for Dynamic): null for the
+ * console's grey. Dynamic eases from one item's colours to the next, keeping the last for an item
+ * with no icon; Cycle goes once round every hue in 40 seconds.
+ */
+@Composable
+internal fun rememberPs2RoomColor(art: Ps2Art?): Color? {
+    val mode = Ps2BrowserColor.mode.intValue
+    val backdrop = if (mode == Ps2BrowserColor.DYNAMIC) rememberPs2Backdrop(art) else null
+    val last = remember { intArrayOf(0) }
+    val cycle by produceState(0f, mode) {
+        if (mode != Ps2BrowserColor.CYCLE) return@produceState
+        val start = System.nanoTime()
+        while (true) androidx.compose.runtime.withFrameNanos { value = ((it - start) / 1e9f / 40f) % 1f }
+    }
+    val target: Color? = when (mode) {
+        Ps2BrowserColor.CUSTOM -> Color(0xFF000000.toInt() or Ps2BrowserColor.rgb.intValue)
+        Ps2BrowserColor.CYCLE -> Color.hsv(cycle * 360f, 0.55f, 1f)
+        Ps2BrowserColor.DYNAMIC -> {
+            val avg = remember(backdrop) { backdrop?.let { iconColour(it) } }
+            if (avg != null) last[0] = avg
+            if (last[0] != 0) Color(last[0]) else null
+        }
+        else -> null
+    }
+    if (target == null) return null
+    // Cycle moves every frame already; the others ease over as they change.
+    if (mode == Ps2BrowserColor.CYCLE) return target
+    val eased by androidx.compose.animation.animateColorAsState(target, tween(400), label = "roomColour")
+    return eased
+}
+
+/** An icon's background as one colour at full brightness (its hue and how deep it is), 0xAARRGGBB. */
+private fun iconColour(bitmap: ImageBitmap): Int? {
+    val px = IntArray(bitmap.width * bitmap.height)
+    runCatching { bitmap.readPixels(px) }.getOrElse { return null }
+    var r = 0L; var g = 0L; var b = 0L
+    for (c in px) { r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF }
+    val n = px.size.coerceAtLeast(1)
+    val ar = r / n; val ag = g / n; val ab = b / n
+    val top = maxOf(ar, ag, ab)
+    if (top < 8) return null
+    // Brought up to full light, so the room keeps the console's brightness in the icon's colour.
+    fun up(v: Long) = (v * 255 / top).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (up(ar) shl 16) or (up(ag) shl 8) or up(ab)
+}
+
+/**
  * A game in the Browser: its memory card icon (turning while chosen) when the Browser shows icons and
  * the game has one, else its cover in the style asked for (with no icon, the library's own style),
  * else a disc with its title.
  */
 @Composable
-internal fun Ps2GameArt(game: GameInfo?, serial: String?, title: String, focused: Boolean, modifier: Modifier, maxWidth: Int = 200, key: String? = null) {
+internal fun Ps2GameArt(
+    game: GameInfo?, serial: String?, title: String, focused: Boolean, modifier: Modifier,
+    maxWidth: Int = 200, key: String? = null,
+    /** Where a cover (or the disc standing in for one) goes, when not where an icon would. */
+    coverModifier: Modifier = modifier,
+) {
     val mode = Ps2BrowserArt.mode.intValue
     MemcardCovers.generation.intValue
     if (mode == Ps2BrowserArt.ICONS && serial != null && MemcardCovers.coverFor(serial) != null) {
@@ -80,10 +166,10 @@ internal fun Ps2GameArt(game: GameInfo?, serial: String?, title: String, focused
     }
     val url = game?.coverUrlAs(use3d)
     if (url == null) {
-        Ps2DiscIcon(title, focused, modifier)
+        Ps2DiscIcon(title, focused, coverModifier)
         return
     }
-    Ps2Cover(url, game.discCoverUrlAs(use3d), title, focused, modifier)
+    Ps2Cover(url, game.discCoverUrlAs(use3d), title, focused, coverModifier)
 }
 
 /** A cover from the cover repository: [url], else this disc's own [fallback], else a disc with its title. */

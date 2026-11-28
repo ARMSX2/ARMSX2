@@ -18,7 +18,7 @@ import java.io.File
  * written by the core.
  */
 internal object Ps2Saves {
-    enum class Result { OK, NO_SPACE, EXISTS, UNFORMATTED, UNSUPPORTED, FAILED }
+    enum class Result { OK, NO_SPACE, EXISTS, UNFORMATTED, UNSUPPORTED, PROTECTED, FAILED }
 
     /** Bumped after a change, so the Browser reads the cards again. */
     val changes = mutableIntStateOf(0)
@@ -42,6 +42,8 @@ internal object Ps2Saves {
 
     /** Copies save [folder] from card [from] to card [to]. Runs on a background thread. */
     fun copy(context: Context, from: File, folder: String, to: File): Result = work(context) { tmp ->
+        // A save its game marked protected is not copied, as the console refuses it.
+        if (Ps2MemoryCard.saveInfo(from, folder)?.protected == true) return@work Result.PROTECTED
         if (!formatted(to)) return@work Result.UNFORMATTED
         val src = open(from, File(tmp, "from")) ?: return@work Result.UNSUPPORTED
         val dst = open(to, File(tmp, "to")) ?: return@work Result.UNSUPPORTED

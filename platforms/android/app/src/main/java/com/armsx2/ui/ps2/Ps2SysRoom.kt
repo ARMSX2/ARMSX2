@@ -33,27 +33,34 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         private set
     private lateinit var copy: Ps2Gl.Target
     private lateinit var scratch: Ps2Gl.Target
-    /** The softening passes' smaller buffer: half the frame's width by 150 rows, as the BIOS's 320 x 150. */
+    /**
+     * The softening passes' buffers, at the console's own size whatever the scene's scale: the frame
+     * as one field ([mid], the frame's width by 224 rows) and the smaller buffer (half that width by
+     * 150 rows, as the BIOS's 320 x 150), so the passes blur as far as the BIOS's do.
+     */
+    private lateinit var mid: Ps2Gl.Target
     private lateinit var small: Ps2Gl.Target
     private var built = false
 
     /** (Re)makes the targets for a field of [w] x [h] pixels, at the frame and scale [gl] has now. */
     fun resize(w: Int, h: Int) {
         if (built) {
-            frame.release(); copy.release(); scratch.release(); small.release()
+            frame.release(); copy.release(); scratch.release(); mid.release(); small.release()
             gl.releaseDepth(depth)
         }
         depth = gl.depthBuffer(w, h)
         frame = Ps2Gl.Target(w, h, depth)
         copy = Ps2Gl.Target(w, h, depth)
         scratch = Ps2Gl.Target(w, h, depth)
-        small = Ps2Gl.Target(maxOf(1, w / 2), maxOf(1, Math.round(150f * gl.scale)))
+        val fieldW = maxOf(2, Math.round(gl.frameW))
+        mid = Ps2Gl.Target(fieldW, 224)
+        small = Ps2Gl.Target(maxOf(1, fieldW / 2), 150)
         built = true
     }
 
     fun release() {
         if (!built) return
-        frame.release(); copy.release(); scratch.release(); small.release()
+        frame.release(); copy.release(); scratch.release(); mid.release(); small.release()
         gl.releaseDepth(depth)
         built = false
     }
@@ -394,20 +401,39 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * own sizes), their bilinear filtering softening all but the cubes and the text. The GS samples a
      * pixel at its top-left corner and GL at its centre, so each pass's texture coordinates move back
      * half a pixel's worth to read the same texels.
+     *
+     * The passes run at the console's own size: the frame, drawn sharper at the scene's scale, is
+     * first brought down to one field (four bilinear taps a quarter each, so a line a console pixel
+     * wide keeps its weight), and the last pass goes straight back up into the frame. At the scene's
+     * scale itself they blurred that much less, and the orbs' trails stayed hard lines.
      */
     private fun soften() {
-        // In the BIOS's units: the frame's width, and the small buffer's (half of it); the texel
-        // shift is in target pixels, so at a higher scale it is that much smaller.
+        // In the BIOS's units: the frame's width, and the small buffer's (half of it).
         val fw = gl.frameW; val sw = fw / 2f; val x0 = gl.left; val n = gl.scale
+        mid.bind()
+        GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        // Each tap reads two of the scene's pixels across (bilinear), set (n - 2) / 2 of them either
+        // way of the field pixel's middle, so the four together cover the n x n that make it up
+        // (at a scale of 2 or less, one tap in the middle already does).
+        val t = max(0f, (n - 2f) / (2f * n))
+        for (k in 0 until 4) {
+            val ox = if (k and 1 == 0) -t else t; val oy = if (k and 2 == 0) -t else t
+            gl.gsprite(x0, 0f, x0 + fw, 448f, ox / fw, 1f - oy / 224f, (fw + ox) / fw, 1f - (224f + oy) / 224f, 128f, 128f, 128f, 128f)
+            gl.gflush(frame.tex, Ps2Gl.Gs.ADD_FIX, fix = 32)
+        }
         for (i in 0 until 5) {
             val w = sw - 0.75f - 2f * i; val h = 149.25f - i
             small.bind()
-            var du = fw / w * 0.5f / n; var dv = 223f / h * 0.5f / n
+            var du = fw / w * 0.5f; var dv = 223f / h * 0.5f
             gl.gsprite(x0, 0f, x0 + w * 2f, h * 448f / 150f, (0.5f - du) / fw, 1f - (0.5f - dv) / 224f, (fw + 0.5f - du) / fw, 1f - (223.5f - dv) / 224f,
                 128f, 128f, 128f, 128f)
-            gl.gflush(frame.tex, Ps2Gl.Gs.OFF)
-            frame.bind()
-            du = w / fw * 0.5f / n; dv = h / 223f * 0.5f / n
+            gl.gflush(mid.tex, Ps2Gl.Gs.OFF)
+            // Back into the field, and from the last pass into the frame at the scene's scale (its
+            // pixels that much smaller, so the half-pixel shift is too).
+            val last = i == 4
+            val m = if (last) n else 1f
+            if (last) frame.bind() else mid.bind()
+            du = w / fw * 0.5f / m; dv = h / 223f * 0.5f / m
             gl.gsprite(x0, 0f, x0 + fw, 446f, (0.5f - du) / sw, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / sw, 1f - (h + 0.5f - dv) / 150f,
                 128f, 128f, 128f, 128f)
             gl.gflush(small.tex, Ps2Gl.Gs.OFF)

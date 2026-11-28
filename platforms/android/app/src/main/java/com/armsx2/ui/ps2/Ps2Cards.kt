@@ -146,11 +146,20 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
         }
     }
 
+    /** The slots [item] is in: for the game this list is for, its own card where it has one, else the global. */
+    fun slotsOf(item: MemoryCardItem): List<Int> {
+        val serial = game?.serial?.takeIf { it.isNotBlank() }
+        return (1..2).filter { n ->
+            val own = serial?.let { vm.perGameCard(it, n) }.orEmpty()
+            if (own.isNotBlank()) own.equals(item.file.name, true) else if (n == 1) item.slot1 else item.slot2
+        }
+    }
+
     fun cardNode(item: MemoryCardItem): Ps2Node.Folder {
         val name = item.file.name
         return Ps2Node.Folder(
             "card.file:$name", name, sub = Ps2Picker.sizeText(item.size), layout = Ps2Layout.DETAIL,
-            art = Ps2Art.Card(0, item.file), live = true,
+            art = Ps2Art.Card(0, item.file, slotsOf(item)), live = true,
         ) {
             val g = game
             val serial = g?.serial?.takeIf { it.isNotBlank() }

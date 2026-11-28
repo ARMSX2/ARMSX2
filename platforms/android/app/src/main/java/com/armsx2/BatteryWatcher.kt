@@ -11,6 +11,7 @@ import com.armsx2.ui.WelcomeBanner
 /**
  * Warns once when the battery gets low or the pack gets hot during a session (requested by
  * BrianAR20: "low battery notification below 20%, and when battery temperature is above 35 C").
+ * Each warning has its own switch; the heat one starts off.
  *
  * Reads the sticky ACTION_BATTERY_CHANGED broadcast — no polling loop and no extra wakeups; the
  * system already sends this on every meaningful change. Warnings are EDGE-triggered with hysteresis
@@ -33,17 +34,25 @@ object BatteryWatcher {
     private const val HOT_REARM_C = 33
 
     private const val PREF_KEY = "battery.warnings"
+    private const val PREF_HEAT = "battery.heatWarnings"
 
     private var lowWarned = false
     private var hotWarned = false
     private var receiver: BroadcastReceiver? = null
 
-    /** Master switch (App settings). Default on; persisted like the other app-level toggles. */
+    /** The low-battery warning (App settings). Default on; persisted like the other app-level toggles. */
     val enabled = androidx.compose.runtime.mutableStateOf(true)
+
+    /**
+     * The heat warning, a switch of its own. Default off: many handhelds sit at 35 C in ordinary
+     * play, so it greeted players at nearly every start of the app.
+     */
+    val heatEnabled = androidx.compose.runtime.mutableStateOf(false)
 
     fun load() {
         runCatching {
             enabled.value = com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean(PREF_KEY, true)
+            heatEnabled.value = com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean(PREF_HEAT, false)
         }
     }
 
@@ -51,6 +60,14 @@ object BatteryWatcher {
         enabled.value = value
         runCatching {
             com.armsx2.runtime.MainActivityRuntime.prefs.edit().putBoolean(PREF_KEY, value).apply()
+        }
+    }
+
+    fun setHeat(value: Boolean) {
+        heatEnabled.value = value
+        if (!value) hotWarned = false
+        runCatching {
+            com.armsx2.runtime.MainActivityRuntime.prefs.edit().putBoolean(PREF_HEAT, value).apply()
         }
     }
 
@@ -80,7 +97,6 @@ object BatteryWatcher {
     }
 
     private fun handle(intent: Intent) {
-        if (!enabled.value) return
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
@@ -89,7 +105,7 @@ object BatteryWatcher {
         // EXTRA_TEMPERATURE is TENTHS of a degree Celsius (e.g. 352 = 35.2 C).
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
 
-        if (level in 0..Int.MAX_VALUE && scale > 0) {
+        if (enabled.value && level in 0..Int.MAX_VALUE && scale > 0) {
             val pct = level * 100 / scale
             when {
                 !charging && pct <= LOW_PCT && !lowWarned -> {
@@ -101,7 +117,7 @@ object BatteryWatcher {
             }
         }
 
-        if (tempTenths != Int.MIN_VALUE) {
+        if (heatEnabled.value && tempTenths != Int.MIN_VALUE) {
             val celsius = tempTenths / 10
             when {
                 celsius >= HOT_C && !hotWarned -> {

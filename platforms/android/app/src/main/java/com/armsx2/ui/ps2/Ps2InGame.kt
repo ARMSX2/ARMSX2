@@ -167,33 +167,37 @@ internal fun Ps2InGameMenu() {
     val closeAsk = str("games.toolbar.exit")
     val sysconfWord = str("ps2.sysconf")
     val root = Ps2Node.Folder(ROOT_KEY, title, sub = game?.serial, layout = Ps2Layout.DETAIL, art = game?.let { Ps2Art.Game(it) }, live = true) {
-        buildList {
-            add(Ps2Node.Action("ingame.resume", resumeWord) { vm.resumeImmediately() })
-            add(saveNode)
-            add(loadNode)
-            add(Ps2Node.Action("ingame.ff", ffWord, sub = if (MainActivityRuntime.fastForwardToggleActive) on else off) {
-                MainActivityRuntime.instance?.toggleFastForward()
+        // The quick menu's first tab, in the order the player has given it there (Arrange): its rows
+        // by the same keys, Load / Manage Saves as PS2 Mode's two lists, the on-screen card as its list.
+        val rows = LinkedHashMap<String, List<Ps2Node>>()
+        rows["resume"] = listOf(Ps2Node.Action("ingame.resume", resumeWord) { vm.resumeImmediately() })
+        rows["fastForward"] = listOf(Ps2Node.Action("ingame.ff", ffWord, sub = if (MainActivityRuntime.fastForwardToggleActive) on else off) {
+            MainActivityRuntime.instance?.toggleFastForward()
+            vm.resumeImmediately()
+        })
+        rows["restart"] = listOf(Ps2Node.Action("ingame.restart", restartWord) { c.ask("$restartWord?", yes = restartAsk) { MainActivityRuntime.restart() } })
+        rows["swapDisc"] = listOf(Ps2Node.Action("ingame.disc", swapWord) { com.armsx2.ui.emulation.DiscSwap.open() })
+        rows["gsDump"] = listOf(Ps2Node.Action("ingame.gsdump", gsDumpWord) {
+            com.armsx2.ui.bugreport.askGsDumpChoice {
+                runCatching { NativeApp.captureGsDump(1) }
+                Ps2Notices.show(gsDumpQueued, long = true)
                 vm.resumeImmediately()
-            })
-            add(Ps2Node.Action("ingame.restart", restartWord) { c.ask("$restartWord?", yes = restartAsk) { MainActivityRuntime.restart() } })
-            add(Ps2Node.Action("ingame.disc", swapWord) { com.armsx2.ui.emulation.DiscSwap.open() })
-            addAll(arcade)
+            }
+        })
+        rows["bugReport"] = listOf(Ps2Node.Action("ingame.report", reportWord) { com.armsx2.ui.bugreport.BugReportFlow.openInGame(context) })
+        for (a in arcade) rows[a.key.removePrefix("pause.action.")] = listOf(a)
+        rows["close"] = listOf(Ps2Node.Action("ingame.close", closeWord, sub = title) { c.ask("$closeAsk?\n$title", yes = closeWord) { MainActivityRuntime.closeGame() } })
+        rows["card.saveSlots"] = listOf(saveNode, loadNode)
+        rows["card.onScreen"] = listOf(onScreen)
+        buildList {
+            for (key in com.armsx2.ui.emulation.SessionOrder.ordered(rows.keys.toList())) rows[key]?.let { addAll(it) }
+            // Then the quick menu's other tabs, and PS2 Mode's own lists.
             addAll(tabs)
-            add(onScreen)
             add(ra)
             add(friends)
             add(hosting)
             game?.let { g -> add(Ps2Node.Action("ingame.settings", settingsWord, sub = g.serial) { gameSettings(g) }) }
             add(Ps2Node.Folder("ingame.sysconf", sysconfWord) { sysconf.children() })
-            add(Ps2Node.Action("ingame.gsdump", gsDumpWord) {
-                com.armsx2.ui.bugreport.askGsDumpChoice {
-                    runCatching { NativeApp.captureGsDump(1) }
-                    Ps2Notices.show(gsDumpQueued, long = true)
-                    vm.resumeImmediately()
-                }
-            })
-            add(Ps2Node.Action("ingame.report", reportWord) { com.armsx2.ui.bugreport.BugReportFlow.openInGame(context) })
-            add(Ps2Node.Action("ingame.close", closeWord, sub = title) { c.ask("$closeAsk?\n$title", yes = closeWord) { MainActivityRuntime.closeGame() } })
         }
     }
     // The quick menu's rows that open one of the app's screens open PS2 Mode's own list instead.

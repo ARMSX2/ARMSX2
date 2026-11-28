@@ -3180,13 +3180,21 @@ open class MainActivityRuntime : ComponentActivity() {
                 // reach each state (back button, menu button, hotkey, dismissInGameScreen, a boot
                 // that force-closes the overlay) and hooking them individually always misses one.
                 val pauseMenuUp = WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null
+                // Whether a game ran since PS2 Mode's music last played for its menus.
+                val ps2WasInGame = androidx.compose.runtime.remember { booleanArrayOf(false) }
                 androidx.compose.runtime.LaunchedEffect(pauseMenuUp, com.armsx2.PauseMusic.enabled.value, ps2Music, eState.value) {
                     if (ps2Music) {
                         // PS2 Mode's in-game menu plays the BIOS's main theme; the game plays alone.
                         com.armsx2.PauseMusic.stop()
                         if (eState.value != EmuState.STOPPED) {
+                            ps2WasInGame[0] = true
                             if (pauseMenuUp) com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
                             else com.armsx2.ui.ps2.Ps2Music.stop()
+                        } else if (ps2WasInGame[0]) {
+                            // Back from the game to the Browser: the main theme goes on, as it played
+                            // before the game (the scene behind the Browser starts it only as it draws).
+                            ps2WasInGame[0] = false
+                            com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
                         }
                         return@LaunchedEffect
                     }

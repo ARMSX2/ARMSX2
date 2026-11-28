@@ -1,15 +1,24 @@
 package com.armsx2.ui.ps2
 
 /**
- * What the GL scene draws behind PS2 Mode's Compose screens, set by the screen showing and read on
- * the GL thread: System Configuration's room turns its ring of cubes to the focused item; Version
- * Information's rows (and PS2 Mode's other lists of rows and pages) stand beside the main menu's
- * ring of orbs on black.
+ * What the GL scene draws behind PS2 Mode's Compose screens, read on the GL thread: System
+ * Configuration's room turns its ring of cubes to the focused item, and stays up for every list
+ * opened inside it; Version Information's rows (and PS2 Mode's other lists of rows and pages) stand
+ * beside the main menu's ring of orbs on black. Set in one place, from the lists open ([Ps2Overlay]).
  */
 object Ps2Room {
     enum class Kind { NONE, SYSCONF, ORBS }
 
     @Volatile var kind = Kind.NONE
+
+    /**
+     * Bumped when System Configuration is opened from the main menu: the room comes up as the BIOS
+     * brings it then, and only then (back from a list inside it, or after a game, it is already up).
+     */
+    @Volatile var entryToken = 0
+
+    /** The System Configuration list the entry last played for. */
+    @Volatile var enteredLevel: Any? = null
 
     /** How many items the open list has, and which is focused. */
     @Volatile var count = 1
@@ -20,6 +29,27 @@ object Ps2Room {
 
     /** Frames the GL scene has drawn of System Configuration's room since it opened: the text keeps time with it. */
     @Volatile var roomFrames = 0f
+
+    /** When System Configuration was last opened from the main menu (System.nanoTime). */
+    @Volatile var enteredAt = 0L
+
+    /**
+     * System Configuration on its way back to the main menu (set from the lists), and the scene
+     * having played the way out. The way out is the way in backwards, as the BIOS plays it: the
+     * scene counts [roomFrames] down from [EXIT] to 0 (the text fading out over its first 9, the
+     * cubes shrinking away over the next 40, the veil coming back over the last 80, the tunnel
+     * darkening over the last 40), and the main menu shows at 0.
+     */
+    @Volatile var exiting = false
+    @Volatile var exitDone = false
+    const val EXIT = 89f
+
+    /**
+     * System Configuration coming up from the main menu: the BIOS takes no presses until its text is
+     * there (it ignores them); a few seconds at most, should the scene not be drawing.
+     */
+    fun entering(): Boolean = kind == Kind.SYSCONF && !exiting && roomFrames < TEXT_TO &&
+        System.nanoTime() - enteredAt < 2_500_000_000L
 
     /** The console's fields a second: the BIOS's frame counter's rate. */
     const val FIELDS = 59.94f

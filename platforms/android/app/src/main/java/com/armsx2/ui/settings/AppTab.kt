@@ -866,6 +866,12 @@ fun AppTab() {
             description = str("app.batteryWarnings.desc"),
             onChange = { com.armsx2.BatteryWatcher.set(it) },
         )
+        ToggleRow(
+            label = str("app.heatWarnings"),
+            value = com.armsx2.BatteryWatcher.heatEnabled.value,
+            description = str("app.heatWarnings.desc"),
+            onChange = { com.armsx2.BatteryWatcher.setHeat(it) },
+        )
 
         // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
         RegularUiOnly {

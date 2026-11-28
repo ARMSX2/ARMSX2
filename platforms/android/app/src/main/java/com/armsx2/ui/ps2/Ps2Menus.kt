@@ -36,12 +36,13 @@ import java.io.File
  * How a list is laid out: System Configuration's one item at a time, the Browser's rows of icons,
  * an item's detail, Version Information's rows, or a page to read.
  */
-enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT }
+enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT, INFO }
 
 /** What a Browser item shows: a game's icon, a memory card, a save on a card, or a picture. */
 sealed class Ps2Art {
     class Game(val game: GameInfo) : Ps2Art()
-    class Card(val slot: Int, val file: File) : Ps2Art()
+    /** A memory card: [slot] the Browser's slot it stands in (0 for System Configuration's list), [slots] the slots it is in there. */
+    class Card(val slot: Int, val file: File, val slots: List<Int> = emptyList()) : Ps2Art()
     class Save(val ref: MemcardCovers.SaveRef) : Ps2Art()
 
     /** A picture (a save state's screenshot, a badge, an avatar); [load] runs off the main thread. */
@@ -83,16 +84,22 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     val cardNodes = cards.value.map { card -> ps2CardNode(card, cards.value) }
     val games = state.visibleGames
     val gameOptions = ps2GameOptionsOpener(home, controller, settings)
+    val browserSettings = ps2BrowserSettings(home, controller)
+    androidx.compose.runtime.SideEffect { Ps2Ui.browserSettingsNodes = browserSettings }
     val tab = Ps2Ui.browserTab
     return Ps2Node.Folder("browser", str("ps2.browser"), layout = Ps2Layout.GRID) {
-        if (tab == 1) cardNodes else games.map { game ->
-            Ps2Node.Game(
-                game = game,
-                title = game.displayTitle(forceEn),
-                sub = game.serial,
-                onLaunch = { home.launch(game) },
-                onOptions = { gameOptions(game) },
-            )
+        when (tab) {
+            1 -> cardNodes
+            2 -> browserSettings
+            else -> games.map { game ->
+                Ps2Node.Game(
+                    game = game,
+                    title = game.displayTitle(forceEn),
+                    sub = game.serial,
+                    onLaunch = { home.launch(game) },
+                    onOptions = { gameOptions(game) },
+                )
+            }
         }
     }
 }
@@ -116,7 +123,19 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
     val copyWord = str("ps2.copy")
     val deleteWord = str("action.delete")
     val other = slots.firstOrNull { it.slot != card.slot && it.file != card.file }
-    val dates = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+    // The Browser's Information on a save, as Triangle shows it: read from the card when asked for.
+    val infos = remember { androidx.compose.runtime.mutableStateMapOf<String, com.armsx2.memcard.Ps2MemoryCard.SaveInfo>() }
+    val infoWord = str("ps2.information")
+    val locationWord = str("ps2.info.location")
+    val typeWord = str("ps2.info.fileType")
+    val sizeWord = str("ps2.info.fileSize")
+    val updatedWord = str("ps2.info.lastUpdated")
+    val protectWord = str("ps2.info.protection")
+    val ps2Data = str("ps2.info.ps2Data")
+    val ps1Data = str("ps2.info.ps1Data")
+    val kb = str("ps2.info.kb")
+    val protectedWord = str("ps2.info.protected")
+    val notProtectedWord = str("ps2.info.notProtected")
 
     /** Runs a change to the cards with the console's progress and its word on how it went. */
     fun change(busy: String, done: String, target: Ps2Art.Card, work: () -> Ps2Saves.Result, after: () -> Unit) {
@@ -130,6 +149,7 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
                 Ps2Saves.Result.EXISTS -> c.tell(I18n.get("ps2.exists").format(ps2CardName(target.slot)))
                 Ps2Saves.Result.UNFORMATTED -> c.tell(I18n.get("ps2.unformatted").format(ps2CardName(target.slot)))
                 Ps2Saves.Result.UNSUPPORTED -> c.tell(I18n.get("ps2.cardUnsupported"))
+                Ps2Saves.Result.PROTECTED -> c.tell(I18n.get("ps2.copyProtected"))
                 Ps2Saves.Result.FAILED -> c.tell(I18n.get("ps2.saveFailed"))
             }
         }
@@ -142,7 +162,26 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
         saves.orEmpty().map { ref ->
             val title = ref.title.ifBlank { ref.folder }
             val key = "save:${ref.card.name}/${ref.folder}"
-            Ps2Node.Folder(key, title, sub = ref.serial ?: dates.format(java.util.Date(ref.modified)), layout = Ps2Layout.DETAIL, art = Ps2Art.Save(ref)) {
+            val infoPage = Ps2Node.Folder("$key/info", title, sub = ref.serial, layout = Ps2Layout.INFO, art = Ps2Art.Save(ref), live = true) {
+                val info = infos[key]
+                listOf(
+                    Ps2Node.Action("info.location", locationWord, sub = ps2CardName(card.slot)) {},
+                    Ps2Node.Action("info.type", typeWord, sub = info?.let { if (it.ps1) ps1Data else ps2Data }.orEmpty()) {},
+                    Ps2Node.Action("info.size", sizeWord, sub = info?.let { kb.format("%,d".format(it.sizeKb)) }.orEmpty()) {},
+                    Ps2Node.Action("info.updated", updatedWord, sub = Ps2Clock.dateTime(ref.modified)) {},
+                    Ps2Node.Action("info.protection", protectWord, sub = info?.let { if (it.protected) protectedWord else notProtectedWord }.orEmpty()) {},
+                )
+            }
+            val information = Ps2Option(infoWord, direct = true) {
+                if (infos[key] == null) scope.launch {
+                    withContext(Dispatchers.IO) { com.armsx2.memcard.Ps2MemoryCard.saveInfo(card.file, ref.folder) }?.let { infos[key] = it }
+                }
+                c.open(infoPage, silent = true)
+            }
+            Ps2Node.Folder(
+                key, title, sub = ref.serial ?: Ps2Clock.dateTime(ref.modified), layout = Ps2Layout.DETAIL, art = Ps2Art.Save(ref),
+                options = listOf(information), tools = listOf(information),
+            ) {
                 buildList {
                     if (other != null) add(Ps2Node.Action("$key/copy", copyWord, sub = ps2CardName(other.slot)) {
                         c.ask(I18n.get("ps2.copyAsk").format(ps2CardName(other.slot))) {
@@ -391,7 +430,6 @@ internal fun ps2GameSettingsOpener(controller: Ps2Controller, settings: Settings
 internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): Ps2Node.Folder {
     val c = Ps2Ui.controller
     val tabs = ps2SettingsTabs(settings, null)
-    val library = ps2LibraryNode(home)
     val cards = ps2MemoryCardsOpener(c)
     val states = ps2SaveStatesOpener(c)
     val bios = ps2BiosOpener(c)
@@ -400,7 +438,6 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     val arcade = ps2ArcadeNode(c) { bios(null) }
     val launch = ps2LaunchGameAction()
     val exit = ps2ExitAppAction(c)
-    val textures = ps2TexturesNode(c)
     val ra = ps2AchievementsNode(c)
     val friends = ps2FriendsNode()
     val remotePlay = ps2RemotePlayNode(c)
@@ -412,45 +449,70 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     Ps2Open.saveStates = states
     Ps2Open.bios = bios
     Ps2Open.patches = patches
-    // A sysconf item by its key (the routes the app navigates to land here).
+    // A sysconf item by its key (the routes the app navigates to land here), else one of the
+    // Browser's settings page (Texture Packs).
     Ps2Open.node = { key ->
-        (c.roots.getOrNull(1) as? Ps2Node.Folder)?.children()?.firstOrNull { it.key == key }?.let { c.open(it) }
+        ((c.roots.getOrNull(1) as? Ps2Node.Folder)?.children()?.firstOrNull { it.key == key }
+            ?: Ps2Ui.browserSettingsNodes.firstOrNull { it.key == key })?.let { c.open(it) }
     }
     Ps2Open.settings = { category, game -> if (game == null) Ps2Open.node("tab.${category.name}") else gameSettings(game) }
     val biosTitle = str("setup.step.bios.title")
-    val cardsTitle = str("memcard.title")
-    val statesTitle = str("savestate.title.loadManage")
     val patchesTitle = str("patches.dialog.patchesAndCheats")
     val bootBios = str("bios.boot.title")
+    val notation = ps2NotationNodes()
+    // Memory Cards, Load / Manage Saves, the icon screens and Texture Packs are the Browser's own
+    // (its settings page): they show what it shows, in its room.
     val screens = listOf(
         Ps2Node.Action("bios", biosTitle) { bios(null) },
-        Ps2Node.Action("memcards", cardsTitle) { cards(null) },
-        Ps2Node.Action("states", statesTitle) { states(null) },
         controls,
         Ps2Node.Action("patches", patchesTitle) { patches(null) },
-        textures,
         arcade,
         ra,
         friends,
         remotePlay,
         news,
         ps2LanguageNode(),
+    ) + notation + listOf(
         about,
         report,
         Ps2Node.Action("bootbios", bootBios) { com.armsx2.runtime.MainActivityRuntime.startBios() },
         launch,
         exit,
     )
-    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { listOf(library) + tabs + screens }
+    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { tabs + screens }
 }
 
 /**
- * The library's own options, as its menu has them: scanning the folders again, the order, the
- * titles shown, hidden and arcade-only games, how icons move, and the icon screens. How the
- * regular library looks (cover style, covers' region, its background) is left to it.
+ * Time Notation and Date Notation, as the console's System Configuration lists them: a 12 or 24
+ * hour clock, and the order of the date, for every date and time PS2 Mode shows ([Ps2Clock]).
  */
 @Composable
-private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
+private fun ps2NotationNodes(): List<Ps2Node> {
+    val clocks = listOf(str("ps2.clock12"), str("ps2.clock24"))
+    val dates = listOf("YYYY/MM/DD", "MM/DD/YYYY", "DD/MM/YYYY")
+    return listOf(
+        Ps2Node.Setting(
+            "sysconf.timeNotation", str("ps2.timeNotation"),
+            Ps2Editor.Choice(clocks, { Ps2Clock.time.intValue }) { Ps2Clock.setTime(it) },
+            { clocks[Ps2Clock.time.intValue.coerceIn(0, 1)] },
+        ),
+        Ps2Node.Setting(
+            "sysconf.dateNotation", str("ps2.dateNotation"),
+            Ps2Editor.Choice(dates, { Ps2Clock.date.intValue }) { Ps2Clock.setDate(it) },
+            { dates[Ps2Clock.date.intValue.coerceIn(0, 2)] },
+        ),
+    )
+}
+
+/**
+ * The Browser's settings page (its third, after the memory cards): what it shows each game by and
+ * in what colour, the library's own options as its menu has them (the order, the titles shown,
+ * hidden and arcade-only games, how icons move, scanning the folders again), the BIOS's music, and
+ * the screens that show what the Browser shows: Memory Cards, Load / Manage Saves, the icon screens
+ * and Texture Packs. How the regular library looks (its cover style, its background) is left to it.
+ */
+@Composable
+private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): List<Ps2Node> {
     val (on, off) = ps2OnOff()
     val titles = {
         home.state.value.allGames.mapNotNull { g ->
@@ -458,7 +520,9 @@ private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
         }.toMap()
     }
     val museum = ps2MuseumNode(titles)
-    val online = ps2OnlineIconsNode(Ps2Ui.controller) { titles().keys }
+    val online = ps2OnlineIconsNode(controller) { titles().keys }
+    val textures = ps2TexturesNode(controller)
+    val coversInfo = ps2CoversInfoNode()
     fun toggle(key: String, title: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key = key, title = title,
         editor = Ps2Editor.Toggle(get, set),
@@ -468,42 +532,70 @@ private fun ps2LibraryNode(home: HomeViewModel): Ps2Node.Folder {
     val sortLabels = listOf(str("games.overflow.sortTitle"), str("games.overflow.sortRecent"))
     val spinLabels = listOf(str("games.overflow.iconMotion.spin"), str("games.overflow.iconMotion.noSpin"))
     val artLabels = listOf(str("ps2.browserArt.icons"), str("ps2.browserArt.covers2d"), str("ps2.browserArt.covers3d"))
-    val nodes = listOf(
-        Ps2Node.Action("library.rescan", str("games.card.rescanRomsFolder")) { home.refresh() },
-        Ps2Node.Setting(
+    val colourLabels = listOf(str("ps2.color.default"), str("ps2.color.dynamic"), str("ps2.color.cycle"), str("app.theme.custom"))
+    val colourTitle = str("ps2.browserColor")
+    val channels = listOf(16 to str("app.theme.custom.r"), 8 to str("app.theme.custom.g"), 0 to str("app.theme.custom.b"))
+    val english = str("games.overflow.englishTitles")
+    val names = str("games.overflow.customNames")
+    val hidden = str("games.overflow.showHidden")
+    val arcadeOnly = str("games.overflow.arcadeOnly")
+    val motion = str("games.overflow.iconMotion")
+    val music = str("ps2.music")
+    val musicVolume = str("ps2.musicVolume")
+    val browserArt = str("ps2.browserArt")
+    val rescan = str("games.card.rescanRomsFolder")
+    val cardsTitle = str("memcard.title")
+    val statesTitle = str("savestate.title.loadManage")
+    val custom = Ps2BrowserColor.mode.intValue == Ps2BrowserColor.CUSTOM
+    return buildList {
+        // What the Browser shows each game by: its memory card icon, or its cover, flat or as a case.
+        add(Ps2Node.Setting(
+            key = "library.browserArt", title = browserArt,
+            editor = Ps2Editor.Choice(artLabels, { Ps2BrowserArt.mode.intValue }) { i -> Ps2BrowserArt.set(i) },
+            value = { artLabels[Ps2BrowserArt.mode.intValue.coerceIn(0, artLabels.size - 1)] },
+        ))
+        // Its room's colour, and with Custom, the colour's red, green and blue.
+        add(Ps2Node.Setting(
+            key = "browser.color", title = colourTitle,
+            editor = Ps2Editor.Choice(colourLabels, { Ps2BrowserColor.mode.intValue }) { i -> Ps2BrowserColor.set(i) },
+            value = { colourLabels[Ps2BrowserColor.mode.intValue.coerceIn(0, colourLabels.size - 1)] },
+        ))
+        if (custom) for ((shift, label) in channels) add(Ps2Node.Setting(
+            key = "browser.color.$shift", title = label,
+            editor = Ps2Editor.Range(0f, 255f, 5f, { Ps2BrowserColor.channel(shift).toFloat() }, { Ps2BrowserColor.setChannel(shift, Math.round(it)) }, { "${Math.round(it)}" }),
+            value = { "${Ps2BrowserColor.channel(shift)}" },
+        ))
+        add(Ps2Node.Setting(
+            key = "library.spin", title = motion,
+            editor = Ps2Editor.Choice(spinLabels, { if (MemcardCovers.spin.value) 0 else 1 }) { i -> MemcardCovers.setSpin(i == 0) },
+            value = { spinLabels[if (MemcardCovers.spin.value) 0 else 1] },
+        ))
+        add(Ps2Node.Setting(
             key = "library.sort", title = sortBy,
             editor = Ps2Editor.Choice(sortLabels, { if (home.state.value.sort == com.armsx2.ui.home.HomeSort.RecentlyPlayed) 1 else 0 }) { i ->
                 home.setSort(if (i == 1) com.armsx2.ui.home.HomeSort.RecentlyPlayed else com.armsx2.ui.home.HomeSort.Title)
             },
             value = { sortLabels[if (home.state.value.sort == com.armsx2.ui.home.HomeSort.RecentlyPlayed) 1 else 0] },
-        ),
-        toggle("library.english", str("games.overflow.englishTitles"), { EnglishTitles.enabled.value }) { EnglishTitles.set(it) },
-        toggle("library.names", str("games.overflow.customNames"), { com.armsx2.CustomNames.enabled.value }) { com.armsx2.CustomNames.set(it) },
-        toggle("library.hidden", str("games.overflow.showHidden"), { HiddenGames.showHidden.value }) { home.setShowHidden(it) },
-        toggle("library.arcade", str("games.overflow.arcadeOnly"), { com.armsx2.ArcadeOnly.enabled.value }) { home.setArcadeOnly(it) },
-        Ps2Node.Setting(
-            key = "library.spin", title = str("games.overflow.iconMotion"),
-            editor = Ps2Editor.Choice(spinLabels, { if (MemcardCovers.spin.value) 0 else 1 }) { i -> MemcardCovers.setSpin(i == 0) },
-            value = { spinLabels[if (MemcardCovers.spin.value) 0 else 1] },
-        ),
+        ))
+        add(toggle("library.english", english, { EnglishTitles.enabled.value }) { EnglishTitles.set(it) })
+        add(toggle("library.names", names, { com.armsx2.CustomNames.enabled.value }) { com.armsx2.CustomNames.set(it) })
+        add(toggle("library.hidden", hidden, { HiddenGames.showHidden.value }) { home.setShowHidden(it) })
+        add(toggle("library.arcade", arcadeOnly, { com.armsx2.ArcadeOnly.enabled.value }) { home.setArcadeOnly(it) })
         // The BIOS's own music (the main theme, System Configuration's), with its own switch and volume.
-        toggle("library.music", str("ps2.music"), { Ps2Music.enabled.value }) { Ps2Music.setEnabled(it) },
-        Ps2Node.Setting(
-            key = "library.musicVolume", title = str("ps2.musicVolume"),
+        add(toggle("library.music", music, { Ps2Music.enabled.value }) { Ps2Music.setEnabled(it) })
+        add(Ps2Node.Setting(
+            key = "library.musicVolume", title = musicVolume,
             editor = Ps2Editor.Range(0f, 100f, 5f, { Ps2Music.volumePercent.intValue.toFloat() }, { Ps2Music.setVolume(Math.round(it)) }, { "${Math.round(it)}%" }),
             value = { "${Ps2Music.volumePercent.intValue}%" },
-        ),
-        // What the Browser shows each game by: its memory card icon, or its cover, flat or as a case.
-        Ps2Node.Setting(
-            key = "library.browserArt", title = str("ps2.browserArt"),
-            editor = Ps2Editor.Choice(artLabels, { Ps2BrowserArt.mode.intValue }) { i -> Ps2BrowserArt.set(i) },
-            value = { artLabels[Ps2BrowserArt.mode.intValue.coerceIn(0, artLabels.size - 1)] },
-        ),
-        online,
-        museum,
-        ps2CoversInfoNode(),
-    )
-    return Ps2Node.Folder("library", str("games.section.library")) { nodes }
+        ))
+        add(Ps2Node.Action("library.rescan", rescan) { home.refresh() })
+        add(Ps2Node.Action("memcards", cardsTitle) { Ps2Open.memoryCards(null) })
+        add(Ps2Node.Action("states", statesTitle) { Ps2Open.saveStates(null) })
+        add(online)
+        add(museum)
+        add(textures)
+        add(coversInfo)
+    }
 }
 
 /**

@@ -88,14 +88,6 @@ internal class Ps2Gl {
         GLES30.glBindVertexArray(0)
     }
 
-    /**
-     * Every image uploaded, kept with the buffer it came from for the context's life: a driver that
-     * reads the buffer after the call still finds the image there, and [verifyTextures] can check
-     * the GPU holds what was given.
-     */
-    private class Upload(val id: Int, val image: Ps2Texture, val buffer: ByteBuffer)
-    private val uploads = ArrayList<Upload>()
-
     /** Uploads an RGBA image; [repeat] tiles it (the fog), else edges clamp. */
     fun texture(t: Ps2Texture, linear: Boolean = true, repeat: Boolean = false): Int {
         val ids = IntArray(1)
@@ -107,7 +99,6 @@ internal class Ps2Gl {
         // Fixed storage, then the image into it.
         GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, t.width, t.height)
         GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, bb)
-        uploads += Upload(ids[0], t, bb)
         val f = if (linear) GLES30.GL_LINEAR else GLES30.GL_NEAREST
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, f)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, f)
@@ -115,42 +106,6 @@ internal class Ps2Gl {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, w)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, w)
         return ids[0]
-    }
-
-    /**
-     * Reads every uploaded image back from the GPU and uploads again any that does not match what
-     * was given; how many were wrong. Some drivers have been seen to show other memory in place of an
-     * image (another app screen's pictures in the tunnel's texture) until the scene starts over.
-     */
-    fun verifyTextures(): Int {
-        if (uploads.isEmpty()) return 0
-        GLES30.glFinish()
-        val fbo = IntArray(1)
-        GLES30.glGenFramebuffers(1, fbo, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
-        var wrong = 0
-        for (u in uploads) {
-            val w = u.image.width; val h = u.image.height
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, u.id, 0)
-            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) continue
-            val back = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
-            GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, back)
-            val src = u.image.rgba
-            var same = true
-            var i = 0
-            while (i < src.size) { if (back.get(i) != src[i]) { same = false; break }; i += 1 }
-            if (!same) {
-                wrong++
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, u.id)
-                u.buffer.position(0)
-                GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-                GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, u.buffer)
-            }
-        }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glDeleteFramebuffers(1, fbo, 0)
-        return wrong
     }
 
     /** One vertex; colour on the GS scale (128 = full). */
@@ -254,6 +209,8 @@ internal class Ps2Gl {
         fun bind() {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
             GLES30.glViewport(0, 0, width, height)
+            // The screen is drawn colour only; a target takes the GS's alpha as well.
+            GLES30.glColorMask(true, true, true, true)
         }
 
         fun release() {

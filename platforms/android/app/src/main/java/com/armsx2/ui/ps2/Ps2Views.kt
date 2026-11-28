@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -55,6 +57,13 @@ private const val ROWS_SCALE = 0.75f
 private val RowGrey = Color(0xFF585858)
 private val RowValue = Color(0xFFBABABA)
 
+/**
+ * Where a list of rows sits and in what colours: beside the main menu's ring, as Version Information
+ * and PS2 Mode's other lists of rows; or across the middle of the Browser, its settings page, under
+ * its page names and in its lettering's colours on its lighter room.
+ */
+private class RowsFrame(val titleX: Float, val nameRight: Float, val valueLeft: Float, val top: Float, val bottom: Float, val name: Color, val value: Color)
+
 /** What a row shows at its right: a setting's value, else an item's second line. */
 private fun rowValue(node: Ps2Node): String? = when (node) {
     is Ps2Node.Setting -> node.value()
@@ -70,6 +79,9 @@ private const val ROWS_BOTTOM = 382f
 private const val NOTE_SCALE = 0.55f
 private const val NOTE_PITCH = 18f
 private const val NOTE_WIDTH = 340f
+
+private val BESIDE_RING = RowsFrame(ROWS_TITLE_X, ROWS_NAME_RIGHT, ROWS_VALUE_LEFT, ROWS_TOP, ROWS_BOTTOM, RowGrey, RowValue)
+private val IN_BROWSER = RowsFrame(320f, 306f, 336f, 100f, ROWS_BOTTOM, Ps2Colors.Unselected, Ps2Colors.Text)
 private const val NOTE_TOP = 10f
 
 /** What one item takes in a list of rows: a row, or a note's wrapped lines. */
@@ -83,13 +95,19 @@ private class RowBlock(val index: Int, val lines: List<String>?, val height: Flo
  * place of the rows.
  */
 @Composable
-internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+internal fun Ps2RowsView(
+    font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder,
+    /** The Browser's settings page: the rows across its middle under its page names, no title of their own. */
+    inBrowser: Boolean = false,
+    /** A tap above the rows (the Browser's page names), at frame x. */
+    onTopTap: ((Float) -> Unit)? = null,
+) {
+    val g = if (inBrowser) IN_BROWSER else BESIDE_RING
     val c = Ps2Ui.controller
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val node = items.getOrNull(focus)
     val editing = c.editing
-    Ps2RoomWhileShown(Ps2Room.Kind.ORBS)
     // A list filled as it opens may start on a note: the cursor goes to the first item to choose.
     if (node is Ps2Node.Line) {
         val first = items.indexOfFirst { it !is Ps2Node.Line }
@@ -114,7 +132,7 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     var acc = 0f
     for ((k, b) in blocks.withIndex()) { tops[k] = acc; acc += b.height }
     val total = acc
-    val room = ROWS_BOTTOM - ROWS_TOP
+    val room = g.bottom - g.top
     val scroll = remember(folder.key) { floatArrayOf(0f) }
     if (blocks.isNotEmpty()) {
         val ft = tops[focus]; val fb = ft + blocks[focus].height
@@ -137,8 +155,8 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
     var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     fun itemAt(fy: Float): Int? {
-        val y = fy - ROWS_TOP + scroll[0]
-        if (fy < ROWS_TOP || fy > ROWS_BOTTOM) return null
+        val y = fy - g.top + scroll[0]
+        if (fy < g.top || fy > g.bottom) return null
         for ((k, b) in blocks.withIndex()) if (y >= tops[k] && y < tops[k] + b.height) return b.index
         return null
     }
@@ -149,11 +167,12 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
                         if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                        if (onTopTap != null && fy < g.top - 8f) { onTopTap(fx); return@detectTapGestures }
                         val e = c.editing
                         if (e != null) {
                             // The value itself sets it; left of it (its arrow included) steps back,
                             // right of it on.
-                            val (x0, x1) = rowEditorSpan(font, e)
+                            val (x0, x1) = rowEditorSpan(font, e, g.valueLeft)
                             when {
                                 fx < x0 -> c.move(-1, 0)
                                 fx > x1 -> c.move(1, 0)
@@ -191,52 +210,54 @@ internal fun Ps2RowsView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val title = folder.title
-            ps2TextCentred(font, title, ROWS_TITLE_X, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
-            folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
-                ps2TextCentred(font, sub, ROWS_TITLE_X, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
+            if (!inBrowser) ps2TextCentred(font, title, g.titleX, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
+            if (!inBrowser) folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
+                ps2TextCentred(font, sub, g.titleX, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
             }
             if (info && node != null && description != null) {
-                ps2TextCentred(font, node.title, ROWS_TITLE_X, ROWS_TOP, unit, Ps2Colors.Selected, fitScale(font, node.title, 0.8f, 400f))
+                ps2TextCentred(font, node.title, g.titleX, g.top, unit, Ps2Colors.Selected, fitScale(font, node.title, 0.8f, 400f))
                 for ((k, line) in wrap(font, description, NOTE_WIDTH, NOTE_SCALE).take(9).withIndex()) {
-                    ps2TextCentred(font, line, ROWS_TITLE_X, ROWS_TOP + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
+                    ps2TextCentred(font, line, g.titleX, g.top + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
                 }
             } else {
-                if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), ROWS_TITLE_X, ROWS_TOP, unit, RowGrey, ROWS_SCALE)
+                if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), g.titleX, g.top, unit, g.name, ROWS_SCALE)
                 for ((k, b) in blocks.withIndex()) {
-                    val y = ROWS_TOP + tops[k] - scroll[0]
-                    if (y + b.height < ROWS_TOP - 1f || y > ROWS_BOTTOM - 4f) continue
+                    val y = g.top + tops[k] - scroll[0]
+                    if (y + b.height < g.top - 1f || y > g.bottom - 4f) continue
                     val item = items[b.index]
                     val lines = b.lines
                     if (lines != null) {
                         for ((n, l) in lines.withIndex()) {
                             val ly = y + NOTE_TOP + n * NOTE_PITCH
-                            if (ly < ROWS_TOP - 1f || ly > ROWS_BOTTOM - 12f) continue
-                            ps2TextCentred(font, l, ROWS_TITLE_X, ly, unit, Ps2Colors.Dim, NOTE_SCALE)
+                            if (ly < g.top - 1f || ly > g.bottom - 12f) continue
+                            ps2TextCentred(font, l, g.titleX, ly, unit, Ps2Colors.Dim, NOTE_SCALE)
                         }
                         continue
                     }
                     val on = b.index == focus
-                    val nameCol = if (on) Ps2Colors.Selected else RowGrey
+                    val nameCol = if (on) Ps2Colors.Selected else g.name
                     if (twoColumns) {
                         val s = fitScale(font, item.title, ROWS_SCALE, 300f)
-                        ps2TextRight(font, item.title, ROWS_NAME_RIGHT, y, unit, nameCol, s)
-                        if (on && editing != null && editing.node === item) {
-                            drawRowEditor(font, editing, y, unit)
+                        ps2TextRight(font, item.title, g.nameRight, y, unit, nameCol, s)
+                        // By key: a live list builds its rows anew on every read, so the row being
+                        // changed is never the same object as the one Cross opened.
+                        if (on && editing != null && editing.node.key == item.key) {
+                            drawRowEditor(font, editing, y, unit, g.valueLeft)
                         } else {
                             values[b.index]?.let { v ->
-                                ps2Text(font, v, ROWS_VALUE_LEFT, y, unit, if (on) RowValue else RowGrey, fitScale(font, v, ROWS_SCALE, 616f - ROWS_VALUE_LEFT))
+                                ps2Text(font, v, g.valueLeft, y, unit, if (on) g.value else g.name, fitScale(font, v, ROWS_SCALE, 616f - g.valueLeft))
                             }
                         }
                     } else {
-                        ps2TextCentred(font, item.title, ROWS_TITLE_X, y, unit, nameCol, fitScale(font, item.title, ROWS_SCALE, 380f))
+                        ps2TextCentred(font, item.title, g.titleX, y, unit, nameCol, fitScale(font, item.title, ROWS_SCALE, 380f))
                     }
                     if (item is Ps2Node.Setting && item.mark != 0) {
-                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((ROWS_VALUE_LEFT - 15f) * unit, (y + 12f) * unit))
+                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((g.valueLeft - 15f) * unit, (y + 12f) * unit))
                     }
                 }
                 // More above or below: the console's up/down marks at the list's right.
-                if (scroll[0] > 0.5f) moreMark(620f, ROWS_TOP + 6f, up = true, unit = unit)
-                if (scroll[0] < total - room - 0.5f) moreMark(620f, ROWS_BOTTOM - 8f, up = false, unit = unit)
+                if (scroll[0] > 0.5f) moreMark(620f, g.top + 6f, up = true, unit = unit)
+                if (scroll[0] < total - room - 0.5f) moreMark(620f, g.bottom - 8f, up = false, unit = unit)
             }
             spans = ps2Hints(font, hints, unit)
         }
@@ -254,15 +275,15 @@ private fun rowEditorValue(e: Ps2Controller.Editing): Triple<String, Boolean, Bo
     }
 
 /** Where a row editor's value runs across the frame, for touch. */
-private fun rowEditorSpan(font: Ps2ComposeFont, e: Ps2Controller.Editing): Pair<Float, Float> {
+private fun rowEditorSpan(font: Ps2ComposeFont, e: Ps2Controller.Editing, valueLeft: Float = ROWS_VALUE_LEFT): Pair<Float, Float> {
     val label = rowEditorValue(e).first
-    val x = ROWS_VALUE_LEFT + 22f
+    val x = valueLeft + 22f
     val w = font.width(label, fitScale(font, label, ROWS_SCALE, 616f - x - 26f))
     return x to x + w
 }
 
 /** A setting being changed in a row: its value between arrows, in the choice blue. */
-private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing, y: Float, unit: Float) {
+private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing, y: Float, unit: Float, valueLeft: Float = ROWS_VALUE_LEFT) {
     val (label, left, right) = when (val ed = e.node.editor) {
         is Ps2Editor.Toggle -> Triple(I18n.get(if (e.choice == 0) "common.on" else "common.off"), e.choice > 0, e.choice < 1)
         is Ps2Editor.Choice -> Triple(ed.labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < ed.labels.lastIndex)
@@ -271,7 +292,7 @@ private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editi
         is Ps2Editor.Text -> Triple("", false, false)
     }
     // Room for finger-sized arrows either side.
-    val x = ROWS_VALUE_LEFT + 22f
+    val x = valueLeft + 22f
     val s = fitScale(font, label, ROWS_SCALE, 616f - x - 26f)
     ps2Text(font, label, x, y, unit, Ps2Colors.Choice, s)
     val my = y + 12f
@@ -294,11 +315,15 @@ internal fun fitScale(font: Ps2ComposeFont, text: String, scale: Float, max: Flo
     return if (w <= max || w <= 0f) scale else scale * max / w
 }
 
-/** The GL scene draws [kind] behind the screen while it is shown. */
-@Composable
-internal fun Ps2RoomWhileShown(kind: Ps2Room.Kind) {
-    androidx.compose.runtime.SideEffect { Ps2Room.kind = kind }
-    DisposableEffect(Unit) { onDispose { if (Ps2Room.kind == kind) Ps2Room.kind = Ps2Room.Kind.NONE } }
+/** What Triangle's hint says on [node]: the one thing it does there when that is direct, else Options. */
+internal fun ps2OptionsLabel(node: Ps2Node?): String {
+    val own = when (node) {
+        is Ps2Node.Action -> node.options
+        is Ps2Node.Setting -> node.options
+        is Ps2Node.Folder -> node.options
+        else -> emptyList()
+    } + Ps2Ui.controller.listTools()
+    return own.singleOrNull()?.takeIf { it.direct }?.title ?: I18n.get("ps2.options")
 }
 
 /** Whether Triangle has anything to offer on [node] (its own options, or the open list's). */
@@ -333,7 +358,6 @@ internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     val c = Ps2Ui.controller
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    Ps2RoomWhileShown(Ps2Room.Kind.ORBS)
     val rows = remember(items, font) {
         val out = ArrayList<PageRow>()
         for ((i, node) in items.withIndex()) {
@@ -358,12 +382,24 @@ internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         }
         out
     }
-    // The page scrolls so the chosen item starts near the top, unless the page's end is already in sight.
+    // The page keeps where it was scrolled; moving to another item brings that item into sight, and
+    // past the first or last item the presses (or a finger) scroll the rest of the page.
     val total = rows.sumOf { it.height.toDouble() }.toFloat()
-    val before = rows.takeWhile { it.item < focus }.sumOf { it.height.toDouble() }.toFloat()
     val room = PAGE_BOTTOM - PAGE_TOP
-    val scroll = if (total <= room) 0f else min(max(0f, before - 24f), total - room)
     val node = items.getOrNull(focus)
+    val shownFocus = remember(folder.key) { intArrayOf(-1) }
+    var scroll = Ps2Ui.pageScroll[folder.key] ?: 0f
+    if (focus != shownFocus[0] && node != null && node !is Ps2Node.Line) {
+        val top = rows.takeWhile { it.item < focus }.sumOf { it.height.toDouble() }.toFloat()
+        val bottom = top + rows.filter { it.item == focus }.sumOf { it.height.toDouble() }.toFloat()
+        if (top < scroll) scroll = top - 8f
+        if (bottom > scroll + room) scroll = bottom - room + 8f
+    }
+    shownFocus[0] = focus
+    val end = remember(folder.key) { floatArrayOf(0f) }
+    end[0] = max(0f, total - room)
+    scroll = scroll.coerceIn(0f, end[0])
+    if (Ps2Ui.pageScroll[folder.key] != scroll) androidx.compose.runtime.SideEffect { Ps2Ui.pageScroll[folder.key] = scroll }
     val hints = buildList {
         if (node != null && node !is Ps2Node.Line) add(Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back")))
@@ -390,11 +426,10 @@ internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 }
             }
             .pointerInput(level) {
-                var dragged = 0f
-                detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
-                    dragged += d.y / unit
-                    while (dragged <= -40f) { c.move(0, 1); dragged += 40f }
-                    while (dragged >= 40f) { c.move(0, -1); dragged -= 40f }
+                // A finger moves the page with it.
+                detectDragGestures { _, d ->
+                    val now = Ps2Ui.pageScroll[folder.key] ?: 0f
+                    Ps2Ui.pageScroll[folder.key] = (now - d.y / unit).coerceIn(0f, end[0])
                 }
             },
     ) {
@@ -414,14 +449,21 @@ internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             if (scroll < total - room - 1f) moreMark(612f, PAGE_BOTTOM - 4f, up = false, unit = unit)
             spans = ps2Hints(font, hints, unit)
         }
-        // Pictures, in their rows.
-        var y = PAGE_TOP - scroll
-        for (r in rows) {
-            val img = r.image
-            if (img != null && y + r.height >= PAGE_TOP && y <= PAGE_BOTTOM) {
-                Ps2Picture(img, Modifier.offset(170f.framePx(unit), (y + 4f).framePx(unit)).size(300f.framePx(unit), (r.height - 8f).framePx(unit)))
+        // Pictures, in their rows, cut off at the page's edges as its text is: one half in sight
+        // never covers the hints below the page or the title above it.
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                clipRect(top = PAGE_TOP * unit, bottom = PAGE_BOTTOM * unit) { this@drawWithContent.drawContent() }
+            },
+        ) {
+            var y = PAGE_TOP - scroll
+            for (r in rows) {
+                val img = r.image
+                if (img != null && y + r.height >= PAGE_TOP && y <= PAGE_BOTTOM) {
+                    Ps2Picture(img, Modifier.offset(170f.framePx(unit), (y + 4f).framePx(unit)).size(300f.framePx(unit), (r.height - 8f).framePx(unit)))
+                }
+                y += r.height
             }
-            y += r.height
         }
     }
 }
@@ -456,12 +498,27 @@ internal fun ps2Paragraphs(key: String, text: String, style: Ps2LineStyle = Ps2L
 /** A picture ([Ps2Art.Image]) loaded off the main thread and kept while it is shown; nothing while it loads. */
 @Composable
 internal fun Ps2Picture(art: Ps2Art.Image, modifier: Modifier) {
-    val bitmap by produceState<Bitmap?>(null, art.key) {
-        value = withContext(Dispatchers.IO) { runCatching { art.load() }.getOrNull() }
+    // A grid's cells are reused as it scrolls: keyed by the picture, a cell never shows the picture
+    // it had a moment ago (every pack showing one game's cover) while its own loads.
+    androidx.compose.runtime.key(art.key) {
+        val bitmap by produceState(Ps2PictureCache.get(art.key), art.key) {
+            if (value == null) value = withContext(Dispatchers.IO) { runCatching { art.load() }.getOrNull() }?.also { Ps2PictureCache.put(art.key, it) }
+        }
+        // No early return inside key(): R8 cannot dex the marker the compiler leaves for it.
+        bitmap?.let { b ->
+            val image = remember(b) { b.asImageBitmap() }
+            Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit)
+        }
     }
-    val b = bitmap ?: return
-    val image = remember(b) { b.asImageBitmap() }
-    Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Fit)
+}
+
+/** Pictures already loaded, so scrolling back through a long grid shows them at once. */
+private object Ps2PictureCache {
+    private val cache = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    fun get(key: String): Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: Bitmap) { cache.put(key, bitmap) }
 }
 
 // ---- the keyboard ----

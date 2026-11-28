@@ -172,7 +172,8 @@ internal fun ps2TexturesNode(controller: Ps2Controller): Ps2Node.Folder {
                 c.tip?.takeIf { it.isNotBlank() }?.let { add(Ps2Node.Action("texpack.tip$i", "$tipWord: ${c.name}") { ps2OpenUrl(context, it) }) }
                 c.socials?.takeIf { it.isNotBlank() }?.let { add(Ps2Node.Action("texpack.socials$i", "$socialsWord: ${c.name}") { ps2OpenUrl(context, it) }) }
             }
-            if (pack.license.isNotBlank()) add(Ps2Node.Line("texpack.license", pack.license, Ps2LineStyle.DIM))
+            // The catalog's hosting note ("with the creator's approval") is the same on every pack; the
+            // regular texture screen leaves it out, and so does this page.
         }
     }
 

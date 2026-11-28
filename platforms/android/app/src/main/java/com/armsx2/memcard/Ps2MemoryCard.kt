@@ -52,6 +52,11 @@ object Ps2MemoryCard {
     private const val MODE_EXISTS = 0x8000
     private const val MODE_DIR = 0x0020
     private const val MODE_FILE = 0x0010
+    private const val MODE_PROTECTED = 0x0008
+    private const val MODE_PS1 = 0x1000
+
+    /** A save folder's attributes when its card has no record of them: there, readable, writable, a folder. */
+    private const val MODE_DEFAULT_DIR = 0x8427
 
     /** An open card. Its saves read their files from it, so use them before closing it. */
     interface Card : Closeable {
@@ -59,7 +64,26 @@ object Ps2MemoryCard {
 
         /** The space left for saves, in KB, as the console counts it; null when it can't be read. */
         fun freeKb(): Long? = null
+
+        /** What the Browser's Information shows of save [folder]; null when it can't be read. */
+        fun info(folder: String): SaveInfo? = null
     }
+
+    /**
+     * A save as the Browser's Information gives it: its size in KB as the card's file system
+     * counts it (each file in whole 1 KB clusters, its folder's entries two to a cluster), and its
+     * folder's attributes.
+     */
+    class SaveInfo(val sizeKb: Long, val mode: Int) {
+        /** Copying it is refused (a game set it so). */
+        val protected: Boolean get() = mode and MODE_PROTECTED != 0
+
+        /** PS1 data kept on a PS2 card. */
+        val ps1: Boolean get() = mode and MODE_PS1 != 0
+    }
+
+    /** What the Browser's Information shows of save [folder] on [file]; opens the card and closes it again. */
+    fun saveInfo(file: File, folder: String): SaveInfo? = runCatching { open(file)?.use { it.info(folder) } }.getOrNull()
 
     fun open(file: File): Card? = runCatching {
         when {
@@ -100,6 +124,25 @@ object Ps2MemoryCard {
                 return n
             }
             return (FOLDER_ALLOC_CLUSTERS - used(dir)).coerceAtLeast(0)
+        }
+
+        override fun info(folder: String): SaveInfo? {
+            val save = File(dir, folder).takeIf { it.isDirectory } ?: return null
+            fun clusters(d: File): Long {
+                val kids = d.listFiles()?.filterNot { it.name.startsWith("_pcsx2") }.orEmpty()
+                var n = (kids.size + 2 + 1L) / 2
+                for (k in kids) n += if (k.isDirectory) clusters(k) else (k.length() + 1023) / 1024
+                return n
+            }
+            // The core keeps each folder's own entry (its attributes first, little-endian) beside its files.
+            val meta = File(save, "_pcsx2_meta_directory")
+            val mode = runCatching {
+                if (!meta.isFile) null else meta.inputStream().use { input ->
+                    val b = ByteArray(4)
+                    if (input.read(b) == 4) u16(b, 0) else null
+                }
+            }.getOrNull() ?: MODE_DEFAULT_DIR
+            return SaveInfo(clusters(save), mode)
         }
 
         override fun close() = Unit
@@ -206,6 +249,15 @@ object Ps2MemoryCard {
                     )
                 }
         }.getOrDefault(emptyList())
+
+        override fun info(folder: String): SaveInfo? = runCatching {
+            val rootCount = entries(rootCluster, 1).firstOrNull()?.length ?: return null
+            val dir = entries(rootCluster, rootCount).drop(2)
+                .firstOrNull { it.mode and MODE_EXISTS != 0 && it.mode and MODE_DIR != 0 && it.name == folder } ?: return null
+            val files = entries(dir.cluster, dir.length).drop(2).filter { it.mode and MODE_EXISTS != 0 && it.mode and MODE_FILE != 0 }
+            val size = files.sumOf { (it.length + 1023L) / 1024L } + (dir.length + 1L) / 2L
+            SaveInfo(size, dir.mode)
+        }.getOrNull()
 
         /** Clusters of the allocatable area whose FAT entry is not in use, in KB. */
         override fun freeKb(): Long? {
