@@ -148,8 +148,8 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
         }
     }
 
-    fun achievements(): Ps2Node.Folder = Ps2Node.Folder(
-        "ra.list", listTitle, layout = Ps2Layout.GRID, live = true,
+    fun achievements(title: String = listTitle): Ps2Node.Folder = Ps2Node.Folder(
+        "ra.list", title, layout = Ps2Layout.GRID, live = true,
         tools = buildList {
             filters.forEachIndexed { i, name -> add(Ps2Option(name) { filter = i }) }
             vm.state.value.subsets.takeIf { it.size > 1 }?.forEach { sub -> add(Ps2Option(sub.title) { subset = sub.id }) }
@@ -215,7 +215,7 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
                 }.joinToString("  ")
                 add(Ps2Node.Action("ra.account", s.userName, sub = points) {})
                 if (s.richPresence.isNotBlank()) add(Ps2Node.Line("ra.presence", s.richPresence, Ps2LineStyle.DIM))
-                add(achievements().let { f -> Ps2Node.Folder(f.key, "${f.title} (${s.items.count { it.unlocked }}/${s.items.size})", layout = f.layout, live = true, tools = f.tools) { f.children() } })
+                add(achievements("$listTitle (${s.items.count { it.unlocked }}/${s.items.size})"))
                 if (s.items.isEmpty()) add(Ps2Node.Line("ra.none", noAchievements, Ps2LineStyle.DIM))
                 add(options())
                 add(library())

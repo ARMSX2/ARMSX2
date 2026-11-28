@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "یک مخزن GitHub به شکل owner/repo یا یک نشانی http(s) که {serial} در آن باشد وارد کنید.",
  "ps2.otherLocation": "مکان دیگر",
  "ps2.allFiles.ask": "برای مرور همه پوشه‌ها از اینجا، ARMSX2 به دسترسی به همه فایل‌ها نیاز دارد. اکنون اجازه می‌دهید؟",
- "ps2.thisGame": "این بازی"
+ "ps2.thisGame": "این بازی",
+ "ps2.biosUnreadable": "حالت PS2 نمی‌تواند منوهای این BIOS را بخواند. برای استفاده از حالت PS2 یک BIOS دیگر انتخاب کنید."
 }

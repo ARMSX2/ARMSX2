@@ -90,12 +90,19 @@ internal fun ps2MuseumNode(titles: () -> Map<String, String>): Ps2Node.Folder {
 internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () -> Collection<String>): Ps2Node.Folder {
     val generation = OnlineIcons.generation.intValue
     val status = OnlineIcons.status.value
-    var lists by remember { mutableStateOf<Boolean?>(null) }
+    var synced by remember { mutableStateOf<Boolean?>(null) }
     var filter by remember { mutableIntStateOf(1) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        lists = OnlineIcons.syncLists()
+        synced = OnlineIcons.syncLists()
         OnlineIcons.refreshPopular()
+    }
+    // The catalog, the icons in and the library's own, read off the main thread once each time they
+    // change: the list below is built again on every tick of a download's progress.
+    val known by androidx.compose.runtime.produceState<IconLists?>(null, generation, synced) {
+        value = withContext(Dispatchers.IO) {
+            IconLists(OnlineIcons.catalog(), OnlineIcons.installedHashes(), librarySerials().mapNotNullTo(HashSet()) { OnlineIcons.hashFor(it) })
+        }
     }
     // A download shows the console's bar; Circle cancels.
     LaunchedEffect(status is OnlineIcons.Status.Working) {
@@ -106,7 +113,7 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
                 if (st !is OnlineIcons.Status.Working) throw kotlinx.coroutines.CancellationException()
                 p.fraction = if (st.total > 0) st.done.toFloat() / st.total else -1f
                 p.detail = if (st.bytes) I18n.get("onlineicons.progress").replace("%1\$s", Ps2Picker.sizeText(st.done)).replace("%2\$s", Ps2Picker.sizeText(st.total))
-                else I18n.get("onlineicons.progressIcons").replace("%1\$s", "%,d".format(st.done)).replace("%2\$s", "%,d".format(st.total))
+                else I18n.get("onlineicons.progressIcons").replace("%1\$s", String.format(java.util.Locale.US, "%,d", st.done)).replace("%2\$s", String.format(java.util.Locale.US, "%,d", st.total))
             }
         } finally {
             controller.finish(p)
@@ -138,7 +145,7 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
     val get = str("textures.online.get")
     val remove = str("action.delete")
 
-    fun entryNode(e: OnlineIcons.Entry, installed: Boolean): Ps2Node.Folder {
+    fun entryNode(e: OnlineIcons.Entry): Ps2Node.Folder {
         val art = Ps2Art.Icon("online:${e.hash}") {
             val bytes = OnlineIcons.preview(e.hash) ?: return@Icon null
             withContext(Dispatchers.Default) {
@@ -150,7 +157,7 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
         }
         val sub = listOfNotNull(e.label.ifBlank { null }, e.contributors.takeIf { it.isNotBlank() }?.let { by.replace("%s", it) }).joinToString("  ")
         return Ps2Node.Folder("online:${e.hash}", e.title, sub = sub.ifBlank { null }, art = art, layout = Ps2Layout.DETAIL, live = true) {
-            val have = e.hash in OnlineIcons.installedHashes()
+            val have = e.hash in (known?.installed ?: OnlineIcons.installedHashes())
             listOf(
                 if (have) Ps2Node.Action("online.remove", remove) { OnlineIcons.uninstall(e.hash) }
                 else Ps2Node.Action("online.get", get) { OnlineIcons.install(listOf(e.hash)) },
@@ -172,10 +179,10 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
             add(Ps2Option(removeAll) { controller.ask(removeAll, yes = removeAll) { OnlineIcons.uninstallAll() } })
         },
     ) {
-        @Suppress("UNUSED_EXPRESSION") generation
-        val catalog = OnlineIcons.catalog()
-        val installed = OnlineIcons.installedHashes()
-        val mine = librarySerials().mapNotNullTo(HashSet()) { OnlineIcons.hashFor(it) }
+        val read = known
+        val catalog = read?.catalog.orEmpty()
+        val installed = read?.installed.orEmpty()
+        val mine = read?.mine.orEmpty()
         val bySerial = OnlineIcons.hashFor(query.trim().uppercase().replace('_', '-').replace(".", ""))
         val q = query.trim().lowercase()
         val matches = { e: OnlineIcons.Entry ->
@@ -188,10 +195,10 @@ internal fun ps2OnlineIconsNode(controller: Ps2Controller, librarySerials: () ->
             catalog.filter { e -> (filter == 1 || (filter == 2 && e.hash in mine) || (filter == 3 && e.hash in installed)) && matches(e) }
         }
         when {
-            lists == null && catalog.isEmpty() -> listOf(Ps2Node.Line("online.loading", loading, Ps2LineStyle.DIM))
+            known == null || (synced == null && catalog.isEmpty()) -> listOf(Ps2Node.Line("online.loading", loading, Ps2LineStyle.DIM))
             catalog.isEmpty() -> listOf(Ps2Node.Line("online.offline", offline, Ps2LineStyle.DIM))
             shown.isEmpty() -> listOf(Ps2Node.Line("online.none", none, Ps2LineStyle.DIM))
-            else -> shown.map { entryNode(it, it.hash in installed) }
+            else -> shown.map { entryNode(it) }
         }
     }
 }
@@ -220,3 +227,6 @@ internal object Ps2BiosIcons {
         loaded
     }
 }
+
+/** The Online Icons list's reads: the catalog, the icons installed and the library's games' icons. */
+private class IconLists(val catalog: List<OnlineIcons.Entry>, val installed: Set<String>, val mine: Set<String>)

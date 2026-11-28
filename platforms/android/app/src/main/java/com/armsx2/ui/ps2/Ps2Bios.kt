@@ -18,28 +18,33 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
 
     val valid: Boolean get() = "OSDSYS" in top && "TEXIMAGE" in top && "SNDIMAGE" in top
 
-    /** A packed entry of TEXIMAGE / FNTIMAGE / SNDIMAGE / ICOIMAGE, unpacked; null if absent. */
-    fun resource(archive: String, name: String): ByteArray? {
+    /**
+     * A packed entry of TEXIMAGE / FNTIMAGE / SNDIMAGE / ICOIMAGE, unpacked; null if absent or not
+     * readable. Every read here comes back null rather than throwing: a file laid out otherwise than
+     * expected is a missing picture, not a crash. The sound
+     * thread and the scene's read it at once, so the tables are built under a lock.
+     */
+    fun resource(archive: String, name: String): ByteArray? = runCatching {
         val arc = top[archive] ?: return null
-        val dir = archives.getOrPut(archive) { directory(rom, arc.first, arc.last + 1) }
+        val dir = synchronized(archives) { archives.getOrPut(archive) { directory(rom, arc.first, arc.last + 1) } }
         val r = dir[name] ?: return null
-        return unpack(rom, r.first, r.last + 1)
-    }
-
-    /** A top-level ROM file as stored. */
-    fun file(name: String): ByteArray? = top[name]?.let { rom.copyOfRange(it.first, it.last + 1) }
+        unpack(rom, r.first, r.last + 1)
+    }.getOrNull()
 
     /**
      * A boot, Browser or System Configuration texture (TEXO*, TEXB*, TEXC*) as RGBA8888. Alpha is
      * the console's 0..128 range doubled; textures without alpha are opaque.
      */
-    fun texture(name: String): Ps2Texture? {
+    fun texture(name: String): Ps2Texture? = runCatching { decode(name) }.getOrNull()
+
+    private fun decode(name: String): Ps2Texture? {
         val d = resource("TEXIMAGE", name) ?: return null
         val header = d.size >= 24 && u32(d, 0) == 0x10
         return when {
             header && u32(d, 4) == 2 -> {
                 // PSMCT16 (ABGR1555) after a 24-byte header that gives the size.
                 val w = u16(d, 16); val h = u16(d, 18)
+                if (24 + w * h * 2 > d.size) return null
                 Ps2Texture(w, h, ByteArray(w * h * 4).also { out ->
                     for (i in 0 until w * h) {
                         val p = u16(d, 24 + i * 2)
@@ -52,12 +57,13 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
             }
             // RGBA32 after the header. The header's size is the GS buffer's; the image is 64 wide.
             header && u32(d, 4) == 4 -> rgba32(d, 24, 64, (d.size - 24) / 256)
-            name == "TEXCKABE" -> rgb24(d, 64, 64)
-            name.startsWith("TEXCKLG") -> rgb24(d, 368, 125)
-            name == "TEXCKLFN" -> rgb24(d, 135, 97)
-            name == "TEXCKLFP" -> rgb24(d, 137, 117)
-            name.startsWith("TEXOPNG") -> gray4(d, 512, 128)
-            name == "TEXOSCE" -> gray8(d, 512, 64)
+            // Each at its known size; one too short for it is not one.
+            name == "TEXCKABE" -> if (d.size >= 64 * 64 * 3) rgb24(d, 64, 64) else null
+            name.startsWith("TEXCKLG") -> if (d.size >= 368 * 125 * 3) rgb24(d, 368, 125) else null
+            name == "TEXCKLFN" -> if (d.size >= 135 * 97 * 3) rgb24(d, 135, 97) else null
+            name == "TEXCKLFP" -> if (d.size >= 137 * 117 * 3) rgb24(d, 137, 117) else null
+            name.startsWith("TEXOPNG") -> if (d.size >= 512 * 128 / 2) gray4(d, 512, 128) else null
+            name == "TEXOSCE" -> if (d.size >= 512 * 64) gray8(d, 512, 64) else null
             d.size == 16384 -> rgba32(d, 0, 64, 64)
             d.size == 4096 || d.size == 8192 -> gray8(d, 64, d.size / 64)
             else -> null
@@ -69,7 +75,9 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
      * TEXOCRLE). The GS sees half of it ([Ps2Gl.Blend.ADD_GS]): replayed so, the BIOS's frames come
      * out as its own pictures; read as stored, the glows were twice as bright.
      */
-    fun textureGsAlpha(name: String): Ps2Texture? {
+    fun textureGsAlpha(name: String): Ps2Texture? = runCatching { gsAlpha(name) }.getOrNull()
+
+    private fun gsAlpha(name: String): Ps2Texture? {
         val d = resource("TEXIMAGE", name) ?: return null
         val off = when {
             d.size >= 24 && u32(d, 0) == 0x10 && u32(d, 4) == 4 -> 24
@@ -97,10 +105,10 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
      * edge (1..3), so it comes out as the console draws it: white on a black outline, the fill
      * tinted by the vertex colour.
      */
-    fun asciiFont(): Ps2Texture? = font4("FNTASCII", 256)
+    fun asciiFont(): Ps2Texture? = runCatching { font4("FNTASCII", 256) }.getOrNull()?.takeIf { it.height >= ASCII_ROWS }
 
     /** The OSD's symbol sheet (FNTEXOSD): 4-bit, 512 wide, the same 32x40 cells and shading, sixteen a row. */
-    fun osdSymbols(): Ps2Texture? = font4("FNTEXOSD", 512)
+    fun osdSymbols(): Ps2Texture? = runCatching { font4("FNTEXOSD", 512) }.getOrNull()
 
     private fun font4(name: String, w: Int): Ps2Texture? {
         val d = resource("FNTIMAGE", name) ?: return null
@@ -149,6 +157,9 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
     })
 
     companion object {
+        /** The ASCII sheet's rows: 96 characters, eight to a row of 40-pixel cells. */
+        private const val ASCII_ROWS = 12 * 40
+
         /** The BIOS file, or null if it isn't a PS2 BIOS this can read. */
         fun open(file: File): Ps2Bios? =
             runCatching { Ps2Bios(file.readBytes()).takeIf { it.valid } }.getOrNull()
@@ -176,8 +187,11 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
                 var i = 0
                 while (i < 30 && o < size) {
                     if ((flags ushr (31 - i)) and 1 == 0) {
+                        // Never past the entry: a short one ends here, and is refused below.
+                        if (p >= end) break
                         out[o++] = src[p++]
                     } else {
+                        if (p + 2 > end) break
                         val tok = ((src[p].toInt() and 0xFF) shl 8) or (src[p + 1].toInt() and 0xFF)
                         p += 2
                         val dist = (tok and mask) + 1
@@ -211,7 +225,9 @@ class Ps2Bios private constructor(private val rom: ByteArray) {
                 while (n < 10 && data[pos + n].toInt() != 0) n++
                 val name = String(data, pos, n, Charsets.ISO_8859_1)
                 val size = u32(data, pos + 12)
-                if (name != "-" && off + size <= to) out[name] = off until off + size
+                // A size past 2 GB reads negative: no table of this ROM's, read no further.
+                if (size < 0) break
+                if (name != "-" && off >= from && off + size <= to) out[name] = off until off + size
                 off += (size + 15) and 15.inv()
                 pos += 16
             }

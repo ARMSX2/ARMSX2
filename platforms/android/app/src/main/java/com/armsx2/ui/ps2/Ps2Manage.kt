@@ -237,11 +237,8 @@ internal fun ps2ExitAppAction(controller: Ps2Controller): Ps2Node.Action {
 
 /** Report a problem, as the drawer starts it; the flow shows in PS2 Mode's own screens. */
 @Composable
-internal fun ps2ReportAction(controller: Ps2Controller): Ps2Node.Action {
+internal fun ps2ReportAction(): Ps2Node.Action {
     val context = androidx.compose.ui.platform.LocalContext.current
     val title = str("bugreport.menu.title")
-    return Ps2Node.Action("report", title) {
-        com.armsx2.ui.bugreport.BugReportFlow.openGeneral(context)
-        @Suppress("UNUSED_EXPRESSION") controller
-    }
+    return Ps2Node.Action("report", title) { com.armsx2.ui.bugreport.BugReportFlow.openGeneral(context) }
 }

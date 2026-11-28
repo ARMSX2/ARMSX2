@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "GitHub 저장소를 owner/repo 형식으로 입력하거나 {serial}이 들어간 http(s) 주소를 입력하세요.",
  "ps2.otherLocation": "다른 위치",
  "ps2.allFiles.ask": "여기서 모든 폴더를 탐색하려면 ARMSX2에 모든 파일에 대한 액세스 권한이 필요합니다. 지금 허용할까요?",
- "ps2.thisGame": "이 게임"
+ "ps2.thisGame": "이 게임",
+ "ps2.biosUnreadable": "PS2 모드에서 이 BIOS의 메뉴를 읽을 수 없습니다. PS2 모드를 사용하려면 다른 BIOS를 선택하세요."
 }

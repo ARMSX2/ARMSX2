@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "ใส่คลัง GitHub ในรูปแบบ owner/repo หรือที่อยู่ http(s) ที่มี {serial} อยู่",
  "ps2.otherLocation": "ตำแหน่งอื่น",
  "ps2.allFiles.ask": "หากต้องการเรียกดูทุกโฟลเดอร์จากที่นี่ ARMSX2 ต้องได้รับสิทธิ์เข้าถึงไฟล์ทั้งหมด อนุญาตตอนนี้เลยไหม",
- "ps2.thisGame": "เกมนี้"
+ "ps2.thisGame": "เกมนี้",
+ "ps2.biosUnreadable": "โหมด PS2 อ่านเมนูใน BIOS นี้ไม่ได้ เลือก BIOS อื่นเพื่อใช้โหมด PS2"
 }

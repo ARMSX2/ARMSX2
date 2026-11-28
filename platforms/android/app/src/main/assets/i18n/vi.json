@@ -2307,5 +2307,6 @@
   "covers.source.invalid": "Nhập kho GitHub dạng owner/repo, hoặc một địa chỉ http(s) có chứa {serial}.",
   "ps2.otherLocation": "Vị trí khác",
   "ps2.allFiles.ask": "Để duyệt mọi thư mục từ đây, ARMSX2 cần quyền truy cập tất cả tệp. Cho phép ngay bây giờ?",
-  "ps2.thisGame": "Trò chơi này"
+  "ps2.thisGame": "Trò chơi này",
+  "ps2.biosUnreadable": "Chế độ PS2 không đọc được menu trong BIOS này. Hãy chọn BIOS khác để dùng Chế độ PS2."
 }

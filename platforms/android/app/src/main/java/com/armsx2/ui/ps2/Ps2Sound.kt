@@ -175,7 +175,7 @@ object Ps2Sound {
                 val type = sq[pos++].toInt() and 0xFF
                 when (type) {
                     0x51 -> { bpm = Ps2Bios.u16(sq, pos).coerceAtLeast(1); pos += 2 }
-                    0x2F -> break@loop
+                    // The end of the track (0x2F), and anything else: the song ends there.
                     else -> break@loop
                 }
             } else {
@@ -228,42 +228,12 @@ object Ps2Sound {
     }
 
     /**
-     * One menu effect from the SNDOSDD bank: the chunk offset at +0x2c points at {u32, u32 last index};
-     * effects sit in 64-byte slots from chunk + 0x20, up to three 20-byte voices each
-     * {u16 vol L, u16 vol R, u16 pitch (0x1000 = 48 kHz), u16, u16 ADSR1, u16 ADSR2, u16, u16 flags,
-     * u32 sample byte offset}.
-     */
-    fun renderEffect(hd: ByteArray, bd: ByteArray, index: Int): ShortArray? {
-        val chunk = Ps2Bios.u32(hd, 0x2C)
-        if (chunk <= 0 || chunk + 8 > hd.size) return null
-        val last = Ps2Bios.u32(hd, chunk + 4)
-        if (index !in 0..last) return null
-        val total = (1.6 * RATE).toInt()
-        val l = FloatArray(total); val r = FloatArray(total)
-        val wl = FloatArray(total); val wr = FloatArray(total)
-        val slot = chunk + 0x20 + 64 * index
-        for (k in 0 until 3) {
-            val v = slot + 20 * k
-            if (v + 20 > hd.size || (0 until 20).all { hd[v + it] == (-1).toByte() }) continue
-            val vl = (Ps2Bios.u16(hd, v) and 0x7FFF) / 32767f
-            val vr = (Ps2Bios.u16(hd, v + 2) and 0x7FFF) / 32767f
-            val pitch = Ps2Bios.u16(hd, v + 4)
-            val a1 = Ps2Bios.u16(hd, v + 8); val a2 = Ps2Bios.u16(hd, v + 10)
-            val rev = Ps2Bios.u16(hd, v + 14) and 0x80 != 0
-            val s = decode(bd, Ps2Bios.u32(hd, v + 16))
-            val env = envelope(a1, a2, if (s.loop >= 0) (0.3 * RATE).toInt() else total, total)
-            voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, l, r, 0)
-            if (rev) voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, wl, wr, 0)
-        }
-        reverb(wl, wr)
-        for (i in 0 until total) { l[i] += 0.35f * wl[i]; r[i] += 0.35f * wr[i] }
-        return toPcm(l, r)
-    }
-
-    /**
      * Effects from the SNDOSDD bank sounding together, each at its own level from the bank (not
      * normalised, so one effect stays as loud against another as on the console): left and right
-     * mixes, or null if the bank has none of them.
+     * mixes, or null if the bank has none of them. The chunk offset at +0x2c points at {u32, u32 last
+     * index}; effects sit in 64-byte slots from chunk + 0x20, up to three 20-byte voices each
+     * {u16 vol L, u16 vol R, u16 pitch (0x1000 = 48 kHz), u16, u16 ADSR1, u16 ADSR2, u16, u16 flags,
+     * u32 sample byte offset}.
      */
     fun mixEffects(hd: ByteArray, bd: ByteArray, indices: IntArray): Pair<FloatArray, FloatArray>? {
         val chunk = Ps2Bios.u32(hd, 0x2C)

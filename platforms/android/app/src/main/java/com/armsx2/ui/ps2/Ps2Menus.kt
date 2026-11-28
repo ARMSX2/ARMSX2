@@ -167,7 +167,7 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
                 listOf(
                     Ps2Node.Action("info.location", locationWord, sub = ps2CardName(card.slot)) {},
                     Ps2Node.Action("info.type", typeWord, sub = info?.let { if (it.ps1) ps1Data else ps2Data }.orEmpty()) {},
-                    Ps2Node.Action("info.size", sizeWord, sub = info?.let { kb.format("%,d".format(it.sizeKb)) }.orEmpty()) {},
+                    Ps2Node.Action("info.size", sizeWord, sub = info?.let { kb.format(String.format(java.util.Locale.US, "%,d", it.sizeKb)) }.orEmpty()) {},
                     Ps2Node.Action("info.updated", updatedWord, sub = Ps2Clock.infoStamp(ref.modified)) {},
                     Ps2Node.Action("info.protection", protectWord, sub = info?.let { if (it.protected) protectedWord else notProtectedWord }.orEmpty()) {},
                 )
@@ -247,7 +247,7 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
         actions += Ps2Node.Action("memcard", I18n.get("memcard.perGame.menu")) { Ps2Open.memoryCards(game) }
         actions += Ps2Node.Action("patches", I18n.get("patches.dialog.patchesAndCheats")) { Ps2Open.patches(game) }
         game.serial?.takeIf { it.isNotBlank() }?.let { serial ->
-            actions += Ps2Node.Action("coverregion", I18n.get("games.overflow.coverRegion"), sub = coverRegionName(serial)) {
+            actions += Ps2Node.Action("coverregion", I18n.get("games.overflow.coverRegion"), subNow = { coverRegionName(serial) }) {
                 // Library -> Disc -> USA -> EUR -> Japan -> Library, as the library's menu cycles it.
                 val pinned = CoverRegionIndex.regionFor(serial)
                 val next = when (pinned) { null -> 0; 3 -> null; else -> pinned + 1 }
@@ -304,9 +304,9 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
     }
 }
 
-/** Library -> Disc -> USA -> EUR -> Japan, the cover region pinned for [serial]. */
+/** Library -> Disc -> USA -> EUR -> Japan, the cover region pinned for [serial] (read as state, so its row follows a change). */
 private fun coverRegionName(serial: String): String = I18n.get(
-    when (CoverRegionIndex.regionFor(serial)) {
+    when (CoverRegionIndex.perGameGeneration.intValue.let { CoverRegionIndex.regionFor(serial) }) {
         1 -> "games.overflow.coverRegion.usa"
         2 -> "games.overflow.coverRegion.eur"
         3 -> "games.overflow.coverRegion.jpn"
@@ -332,13 +332,19 @@ private fun ps2CategoriesNode(game: GameInfo): Ps2Node.Folder {
     }
 }
 
-/** Whether a game has save states, read once per serial while PS2 Mode is up. */
-private object SaveCatalogCache {
+/**
+ * Whether a game has save states, read once per serial while PS2 Mode's screen is up: forgotten each
+ * time it comes back (from a game, where states are made), so Load State shows once there is one.
+ */
+internal object SaveCatalogCache {
     private val known = HashMap<String, Boolean>()
     fun hasSaves(context: Context, serial: String?): Boolean {
-        val key = serial.orEmpty()
-        return known.getOrPut(key) { runCatching { com.armsx2.ui.saves.SaveCatalog.hasSaves(context, serial) }.getOrDefault(false) }
+        val look = { runCatching { com.armsx2.ui.saves.SaveCatalog.hasSaves(context, serial) }.getOrDefault(false) }
+        if (serial.isNullOrBlank()) return look()
+        return known.getOrPut(serial) { look() }
     }
+
+    fun clear() = known.clear()
 }
 
 /**
@@ -408,16 +414,18 @@ private fun ps2TabContent(category: SettingsCategory, viewModel: SettingsViewMod
 @Composable
 internal fun ps2GameSettingsOpener(controller: Ps2Controller, settings: SettingsViewModel): (GameInfo) -> Unit {
     var game by remember { mutableStateOf<GameInfo?>(null) }
-    val tabs = ps2SettingsTabs(settings, game)
+    // Read live: the list opens before the game is set here, and its tabs (Info in place of General,
+    // the game's own patches) are the ones composed once it is.
+    val tabs = androidx.compose.runtime.rememberUpdatedState(ps2SettingsTabs(settings, game))
     val title = str("action.settings")
     return { g ->
         game = g
         settings.load(SettingsCategory.Performance, g)
         controller.open(
             Ps2Node.Folder(
-                "gamesettings:${g.uri}", title, sub = g.displayTitle(EnglishTitles.enabled.value),
+                "gamesettings:${g.uri}", title, sub = g.displayTitle(EnglishTitles.enabled.value), live = true,
                 onClose = { game = null; settings.load(SettingsCategory.General, null) },
-            ) { tabs },
+            ) { tabs.value },
         )
     }
 }
@@ -443,7 +451,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     val remotePlay = ps2RemotePlayNode(c)
     val news = ps2NewsNode()
     val about = ps2AboutNode()
-    val report = ps2ReportAction(c)
+    val report = ps2ReportAction()
     val gameSettings = ps2GameSettingsOpener(c, settings)
     Ps2Open.memoryCards = cards
     Ps2Open.saveStates = states

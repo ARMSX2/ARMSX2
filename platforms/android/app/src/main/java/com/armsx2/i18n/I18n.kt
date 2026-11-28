@@ -2103,6 +2103,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "bios.boot.title" to "Boot BIOS",
     "ps2.mode" to "PS2 Mode",
     "ps2.needsBios" to "PS2 Mode needs a PS2 BIOS.",
+    "ps2.biosUnreadable" to "PS2 Mode can't read the menus in this BIOS. Choose another BIOS to use PS2 Mode.",
     "ps2.browser" to "Browser",
     "ps2.sysconf" to "System Configuration",
     "ps2.version" to "Version Information",

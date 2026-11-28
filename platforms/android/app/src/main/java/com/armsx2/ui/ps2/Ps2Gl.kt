@@ -52,7 +52,7 @@ internal class Ps2Gl {
      * each product cut down to a whole step as the console cuts them (and PCSX2's shaders after it),
      * so a glow's faint edge, under a step, adds nothing.
      */
-    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
+    enum class Blend { OPAQUE, ALPHA, ADD_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
 
     private var texProg = 0
     private var colProg = 0
@@ -139,21 +139,15 @@ internal class Ps2Gl {
     }
 
     /** Draws the batch: with [tex] (0 = flat colour), [blend], and for the fixed blends the GS FIX (0..128). */
-    fun flush(tex: Int, blend: Blend, fix: Int = 128, mode: Int = GLES30.GL_TRIANGLES) {
+    fun flush(tex: Int, blend: Blend, fix: Int = 128) {
         if (count == 0) return
         when (blend) {
             Blend.OPAQUE -> GLES30.glDisable(GLES30.GL_BLEND)
             Blend.ALPHA -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA) }
-            Blend.ADD -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE) }
             Blend.ADD_FIXED -> {
                 GLES30.glEnable(GLES30.GL_BLEND)
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE)
-            }
-            Blend.FADE_FIXED -> {
-                GLES30.glEnable(GLES30.GL_BLEND)
-                GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
-                GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
             }
             Blend.ADD_GS -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
             Blend.MASK -> { GLES30.glDisable(GLES30.GL_BLEND); GLES30.glColorMask(false, false, false, true) }
@@ -179,7 +173,7 @@ internal class Ps2Gl {
         // Fresh storage for every draw: writing into storage a draw still queued would make the
         // driver copy it or wait for the GPU, a few hundred times a frame in System Configuration.
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, count * 4, buf, GLES30.GL_STREAM_DRAW)
-        GLES30.glDrawArrays(mode, 0, count / 8)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count / 8)
         GLES30.glBindVertexArray(0)
         if (blend == Blend.MASK) GLES30.glColorMask(true, true, true, true)
         count = 0
@@ -578,11 +572,7 @@ internal class Ps2Font(sheet: Ps2Texture) {
 
     private fun index(ch: Char) = glyphs.index(ch).takeIf { it >= 0 } ?: ('?'.code - 0x20)
 
-    fun width(s: String, scale: Float = 1f): Float {
-        var w = 0f
-        for (ch in s) w += (glyphs.width(index(ch)) - 3f) * scale
-        return w + 3f * scale
-    }
+    fun width(s: String, scale: Float = 1f): Float = glyphs.width(s, scale) { glyphs.width(index('?')) - 3f }
 
     /** Queues [s] at its top left (x, y), GS colour (r, g, b, a); the caller flushes with the sheet. */
     fun draw(gl: Ps2Gl, s: String, x: Float, y: Float, r: Float, g: Float, b: Float, a: Float, scale: Float = 1f, spacing: Float = 0f) {

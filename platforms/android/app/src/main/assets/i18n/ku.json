@@ -2306,5 +2306,6 @@
   "covers.source.invalid": "Depoyeke GitHub wek owner/repo binivîse, an navnîşaneke http(s) ku {serial} tê de ye.",
   "ps2.otherLocation": "Cihekî din",
   "ps2.allFiles.ask": "Ji bo ku ji vir li hemû peldankan bigere, ARMSX2 pêdivî bi gihîştina hemû pelan heye. Niha destûr bidî?",
-  "ps2.thisGame": "Ev Lîstik"
+  "ps2.thisGame": "Ev Lîstik",
+  "ps2.biosUnreadable": "Moda PS2 nikare menûyên vê BIOS-ê bixwîne. Ji bo bikaranîna Moda PS2, BIOS-eke din hilbijêre."
 }

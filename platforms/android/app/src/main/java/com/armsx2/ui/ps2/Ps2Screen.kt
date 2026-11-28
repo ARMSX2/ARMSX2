@@ -67,6 +67,9 @@ fun Ps2Screen() {
             },
         )
     }
+    // Back from a game (or in for the first time): which games have save states is read again.
+    LaunchedEffect(Unit) { SaveCatalogCache.clear() }
+    Ps2CustomCovers.Keep()
     androidx.compose.runtime.DisposableEffect(Unit) {
         // A game run from PS2 Mode takes the screen from it, but the game's menu is still PS2 Mode's:
         // the icons stay until PS2 Mode is left ([Ps2Mode.exit]), so that menu shows the game by its
@@ -77,7 +80,7 @@ fun Ps2Screen() {
         key(boot) {
             AndroidView(
                 factory = { ctx ->
-                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onClose = { MainActivityRuntime.exitApp() }, onOpen = { i, silent ->
+                    Ps2View(ctx, bios, onExit = { Ps2Shutdown.start() }, onClose = { MainActivityRuntime.exitApp() }, onUnreadable = { Ps2Mode.unreadable(ctx) }, onOpen = { i, silent ->
                         Ps2Ui.controller.roots.getOrNull(i)?.let { node ->
                             // The Browser after the orbs have flown: it fades up from black on its first page,
                             // the games, its Enter already heard.

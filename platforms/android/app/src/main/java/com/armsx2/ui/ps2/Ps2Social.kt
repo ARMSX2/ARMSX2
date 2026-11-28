@@ -157,11 +157,7 @@ internal fun ps2RemotePlayNode(controller: Ps2Controller): Ps2Node.Folder {
     }
 
     fun joinAddress(text: String) {
-        val value = text.trim()
-        if (value.isEmpty()) return
-        val colon = value.lastIndexOf(':')
-        val port = if (colon > 0) value.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } else null
-        val host = if (port != null) value.substring(0, colon) else value
+        val (host, port) = com.armsx2.remoteplay.remotePlayAddress(text) ?: return
         localNetwork { allowed ->
             if (!allowed) refused = true
             RemotePlayViewerActivity.start(context, host, port ?: RemotePlayProtocol.PORT, host)

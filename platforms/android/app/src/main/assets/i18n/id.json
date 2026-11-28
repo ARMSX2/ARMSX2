@@ -2307,5 +2307,6 @@
   "covers.source.invalid": "Isi repositori GitHub sebagai owner/repo, atau alamat http(s) yang berisi {serial}.",
   "ps2.otherLocation": "Lokasi lain",
   "ps2.allFiles.ask": "Untuk menjelajahi semua folder dari sini, ARMSX2 memerlukan akses ke semua file. Izinkan sekarang?",
-  "ps2.thisGame": "Game Ini"
+  "ps2.thisGame": "Game Ini",
+  "ps2.biosUnreadable": "Mode PS2 tidak dapat membaca menu di BIOS ini. Pilih BIOS lain untuk memakai Mode PS2."
 }

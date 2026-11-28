@@ -132,13 +132,16 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * The main menu's veil: black over the whole frame but for a round window about the orbs'
      * ring, clear inside 74 pixels of (266, 224) and reaching [alpha] at 111 (both 16-sided).
      */
+    /** The veil's corner points, kept from frame to frame. */
+    private val veilPts = Array(6) { FloatArray(2) }
+
     private fun veil(alpha: Float) {
         fun ring(r: Float, k: Int, out: FloatArray) {
             val a = (k % 16) * 22.5f * DEG
             out[0] = VEIL_X + r * cos(a); out[1] = VEIL_Y + r * sin(a)
         }
-        val i0 = FloatArray(2); val i1 = FloatArray(2); val o0 = FloatArray(2); val o1 = FloatArray(2)
-        val f0 = FloatArray(2); val f1 = FloatArray(2)
+        val i0 = veilPts[0]; val i1 = veilPts[1]; val o0 = veilPts[2]; val o1 = veilPts[3]
+        val f0 = veilPts[4]; val f1 = veilPts[5]
         for (k in 0 until 16) {
             ring(VEIL_IN, k, i0); ring(VEIL_IN, k + 1, i1); ring(VEIL_OUT, k, o0); ring(VEIL_OUT, k + 1, o1)
             gl.g(i0[0], i0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f); gl.g(i1[0], i1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f); gl.g(o0[0], o0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
@@ -196,9 +199,25 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     // ---- the clock's rods ----
 
     /** One rod's faces in camera space, with their outward normals, for the passes that follow. */
-    private class Face(val xs: FloatArray, val ys: FloatArray, val zs: FloatArray, val nx: Float, val ny: Float, val nz: Float, val hour: Int)
+    private class Face {
+        val xs = FloatArray(4); val ys = FloatArray(4); val zs = FloatArray(4)
+        var nx = 0f; var ny = 0f; var nz = 0f; var hour = 0
+    }
 
     private val faces = ArrayList<Face>(256)
+
+    /**
+     * The faces a frame makes (a few hundred, kept until its glow is drawn), made once and used
+     * again every frame: the room runs at the display's rate for as long as it is open.
+     */
+    private val facePool = ArrayList<Face>(512)
+    private var facesUsed = 0
+
+    private fun newFace(): Face = (facePool.getOrNull(facesUsed) ?: Face().also { facePool.add(it) }).also { facesUsed++ }
+
+    /** The rods in the order they are drawn, far first, and the order itself: made once. */
+    private class Rod(val k: Int) { var depth = 0f }
+    private val rodOrder = Array(12) { Rod(it) }
 
     /**
      * The clock's wheel for this frame: face-on along the tunnel's axis with 12 up, the hour's rod
@@ -224,15 +243,14 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         }
         turned(UP, wUp); turned(RIGHT, wRight); turned(NORMAL, wNormal)
         val roll = (40.184f + ROLL_RATE * (f - 900f)) * DEG
-        class Rod(val k: Int, val depth: Float)
-        val rods = ArrayList<Rod>(12)
-        for (k in 0 until 12) {
-            val a = k * 30f * DEG
-            rods.add(Rod(k, HUB_Z + 33f * (cos(a) * wUp[2] + sin(a) * wRight[2])))
+        for (rod in rodOrder) {
+            val a = rod.k * 30f * DEG
+            rod.depth = HUB_Z + 33f * (cos(a) * wUp[2] + sin(a) * wRight[2])
         }
-        rods.sortByDescending { it.depth }
+        java.util.Arrays.sort(rodOrder, FAR_FIRST)
+        facesUsed = 0
         var orbsDone = false
-        for (rod in rods) {
+        for (rod in rodOrder) {
             if (!orbsDone && rod.depth < HUB_Z) { drawOrbs(orbs); orbsDone = true }
             faces.clear()
             if (rod.k == hourK) {
@@ -282,7 +300,12 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             val e2x = d[0] - a[0]; val e2y = d[1] - a[1]; val e2z = d[2] - a[2]
             var nx = e1y * e2z - e1z * e2y; var ny = e1z * e2x - e1x * e2z; var nz = e1x * e2y - e1y * e2x
             val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-9f); nx /= l; ny /= l; nz /= l
-            faces.add(Face(floatArrayOf(a[0], b[0], c[0], d[0]), floatArrayOf(a[1], b[1], c[1], d[1]), floatArrayOf(a[2], b[2], c[2], d[2]), nx, ny, nz, hour))
+            val fc = newFace()
+            fc.xs[0] = a[0]; fc.xs[1] = b[0]; fc.xs[2] = c[0]; fc.xs[3] = d[0]
+            fc.ys[0] = a[1]; fc.ys[1] = b[1]; fc.ys[2] = c[1]; fc.ys[3] = d[1]
+            fc.zs[0] = a[2]; fc.zs[1] = b[2]; fc.zs[2] = c[2]; fc.zs[3] = d[2]
+            fc.nx = nx; fc.ny = ny; fc.nz = nz; fc.hour = hour
+            faces.add(fc)
         }
         for (j in 0 until 6) {
             corner(a0, 2.6f, j, q[0]); corner(a1, 2.6f, j, q[1]); corner(a1, 2.6f, j + 1, q[2]); corner(a0, 2.6f, j + 1, q[3])
@@ -319,6 +342,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     }
 
     private val amb = FloatArray(3)
+    /** A face's colour, filled for each face as it is drawn (read at once). */
+    private val faceRgb = FloatArray(3)
 
     /** One rod's four passes: back faces bent through the copy, the emboss, front faces onto the frame and the copy. */
     private fun drawRod(f: Float) {
@@ -332,7 +357,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             val c = abs(fc.nx * cx + fc.ny * cy + fc.nz * cz) / l
             val i = 4000f * (1f - c).pow(5)
             ambient(f, fc.hour, amb)
-            return floatArrayOf(min(255f, amb[0] + i), min(255f, amb[1] + i), min(255f, amb[2] + i))
+            faceRgb[0] = min(255f, amb[0] + i); faceRgb[1] = min(255f, amb[1] + i); faceRgb[2] = min(255f, amb[2] + i)
+            return faceRgb
         }
         // Each corner samples the buffer behind it moved against the face's normal, by 1/depth.
         fun emit(fc: Face, r: Float, g: Float, b: Float) {
@@ -344,7 +370,10 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
                 gl.g(sx, sy, 0f, 1f, u, v, r, g, b, 128f)
             }
         }
-        rodFaces.add(faces.filter { facing(it) })
+        val near = rodFaceLists.getOrNull(rodFaces.size) ?: ArrayList<Face>(64).also { rodFaceLists.add(it) }
+        near.clear()
+        for (fc in faces) if (facing(fc)) near.add(fc)
+        rodFaces.add(near)
         // Pass 1: the far faces into the scratch, through the untinted copy.
         scratch.bind()
         for (fc in faces) if (!facing(fc)) { val c = colour(fc); emit(fc, c[0], c[1], c[2]) }
@@ -365,10 +394,11 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
 
     /** Each drawn rod's near faces, for the glow. */
     private val rodFaces = ArrayList<List<Face>>(12)
+    private val rodFaceLists = ArrayList<ArrayList<Face>>(12)
 
     /** A face with a texture spread across it, 64 texels a side, shifted by [shift] texels, at grey [level]. */
     private fun faceUv(fc: Face, shift: Float, level: Float = 8f) {
-        val uv = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+        val uv = QUAD_UV
         for (idx in QUAD) {
             val x = fc.xs[idx]; val y = fc.ys[idx]; val z = fc.zs[idx]
             gl.g(320f + 512f * x / z, 224f + 481.40f * y / z, 0f, 1f, uv[idx * 2] + shift / 64f, uv[idx * 2 + 1] + shift / 64f, level, level, level, 128f)
@@ -500,6 +530,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     }
 
     private val faceNormal = FloatArray(18)
+    /** A cube face's glass colour, filled for each face as it is drawn. */
+    private val glassRgb = FloatArray(3)
 
     private fun nX(face: Int) = faceNormal[face * 3]
     private fun nY(face: Int) = faceNormal[face * 3 + 1]
@@ -521,10 +553,13 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             cubeY[i] = py + m10 * lx + m11 * ly + m12 * lz
             cubeZ[i] = CUBE_Z + m20 * lx + m21 * ly + m22 * lz
         }
-        val cols = arrayOf(floatArrayOf(m00, m10, m20), floatArrayOf(m01, m11, m21), floatArrayOf(m02, m12, m22))
         for (face in 0 until 6) {
             val axis = face shr 1; val sg = if (face and 1 == 0) -1f else 1f
-            faceNormal[face * 3] = cols[axis][0] * sg; faceNormal[face * 3 + 1] = cols[axis][1] * sg; faceNormal[face * 3 + 2] = cols[axis][2] * sg
+            // The rotation's column for the face's axis.
+            val cx = when (axis) { 0 -> m00; 1 -> m01; else -> m02 }
+            val cy = when (axis) { 0 -> m10; 1 -> m11; else -> m12 }
+            val cz = when (axis) { 0 -> m20; 1 -> m21; else -> m22 }
+            faceNormal[face * 3] = cx * sg; faceNormal[face * 3 + 1] = cy * sg; faceNormal[face * 3 + 2] = cz * sg
         }
     }
 
@@ -564,7 +599,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             out[1] = min(255f, 100f + 50f * blue + i)
             out[2] = min(255f, 100f + 100f * blue + i)
         }
-        val col = FloatArray(3)
+        val col = glassRgb
         // 1: back faces into the scratch, bent through the frame as it stands.
         scratch.bind()
         for (fc in 0 until 6) if (!cubeFacing(fc)) { glass(fc, col); face(fc, Z_FRONT, col[0], col[1], col[2], 128f, true) }
@@ -599,7 +634,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
 
     private fun cubeFaceUv(face: Int, shift: Float) {
         val idx = CUBE_FACES[face]
-        val uv = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+        val uv = QUAD_UV
         for (s in QUAD) {
             val c = idx[s]
             gl.g(320f + 512f * cubeX[c] / cubeZ[c], 224f + 481.40f * cubeY[c] / cubeZ[c], 0f, 1f,
@@ -662,13 +697,17 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
 
         /** A quad's corners as two triangles. */
         val QUAD = intArrayOf(0, 1, 3, 1, 2, 3)
+
+        /** A quad's corners' texture coordinates, a whole texture across it. */
+        val QUAD_UV = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+
+        /** Rods far first, by their depth; level ones in the clock's order, as a fresh sort of them would leave them. */
+        private val FAR_FIRST = Comparator<Rod> { a, b -> b.depth.compareTo(a.depth).takeIf { it != 0 } ?: a.k.compareTo(b.k) }
         /** Each cube face's corners (bit 2 = x, bit 1 = y, bit 0 = z), faces -x, +x, -y, +y, -z, +z. */
         val CUBE_FACES = arrayOf(
             intArrayOf(0, 1, 3, 2), intArrayOf(4, 6, 7, 5),
             intArrayOf(0, 4, 5, 1), intArrayOf(2, 3, 7, 6),
             intArrayOf(0, 2, 6, 4), intArrayOf(1, 5, 7, 3),
         )
-
-        fun smooth(x: Float): Float { val c = x.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
     }
 }

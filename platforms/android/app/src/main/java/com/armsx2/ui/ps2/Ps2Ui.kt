@@ -499,10 +499,13 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         else -> 1f
     }
     var tabSpans by remember { androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    // The touch handlers are set up once per list and outlive this composition: they read the cells
+    // as they are now through this (the Browser's pages share one list, and the games come in late).
+    val cells = androidx.compose.runtime.rememberUpdatedState(items.size to shape)
     Box(
         // Under a save's Information it is only the room and its saves, taking no touches.
         if (backdrop) Modifier.fillMaxSize() else Modifier.fillMaxSize()
-            .pointerInput(folder.key) {
+            .pointerInput(folder.key, unit) {
                 detectTapGestures(
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
@@ -512,17 +515,17 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                             tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }
                             return@detectTapGestures
                         }
-                        val hit = gridHit(fx, fy, top[0], items.size, shape) ?: return@detectTapGestures
+                        val hit = gridHit(fx, fy, top[0], cells.value.first, cells.value.second) ?: return@detectTapGestures
                         if (hit == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(hit)
                     },
                     onLongPress = { p ->
-                        val hit = gridHit(p.x / unit, p.y / unit, top[0], items.size, shape) ?: return@detectTapGestures
+                        val hit = gridHit(p.x / unit, p.y / unit, top[0], cells.value.first, cells.value.second) ?: return@detectTapGestures
                         c.setFocus(hit)
                         c.openOptions()
                     },
                 )
             }
-            .pointerInput(folder.key) {
+            .pointerInput(folder.key, unit) {
                 var dragged = 0f
                 detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
                     dragged += d.y / unit
@@ -532,7 +535,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             },
     ) {
         val margin = LocalPs2Margin.current
-        val roomColour = rememberPs2RoomColor(ps2ArtOf(focused))
+        val roomColour by rememberPs2RoomColor(ps2ArtOf(focused))
         // The Browser's memory cards are the scene's to draw (in 3D, as the BIOS draws them, and
         // their flights): it is told where they stand and what is flying, and once it has drawn them
         // the room and the cards here stand aside; the names, hints and orb stay.
@@ -547,10 +550,12 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             Ps2Room.cardChosen = (if (Ps2Ui.cardOpening != 0L) Ps2Ui.cardOpeningIndex else Ps2Ui.cardClosingIndex) - first
             Ps2Room.cardOpenAt = Ps2Ui.cardOpening
             Ps2Room.cardCloseAt = Ps2Ui.cardClosing
-            Ps2Room.roomColour = roomColour?.let { (it.toArgb() and 0xFFFFFF) or 0x01000000 } ?: 0
         }
         val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value
         Canvas(Modifier.fillMaxSize()) {
+            // The cards' room is the scene's, lit in this colour: handed over as it is drawn, so a
+            // colour that moves (Color Cycle) moves there too without this list composing again.
+            if (cardsByScene) Ps2Room.roomColour = roomColour?.let { (it.toArgb() and 0xFFFFFF) or 0x01000000 } ?: 0
             if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour)
             if (backdrop) return@Canvas
             ps2TopBar(font, unit)
@@ -561,7 +566,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
                 if (mark > 0f) drawCardGlyph(22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
                 ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
-                val under = freeKb?.let { I18n.get("ps2.freeSpace").format("%,d".format(it)) } ?: "${items.size} ${I18n.get("ps2.saves")}"
+                val under = freeKb?.let { I18n.get("ps2.freeSpace").format(String.format(java.util.Locale.US, "%,d", it)) } ?: "${items.size} ${I18n.get("ps2.saves")}"
                 ps2Text(font, under, 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
             } else if (isRoot && chrome < 1f) {
                 // Flying into a card or back: the page names and the card's name are not there.
@@ -733,7 +738,7 @@ internal fun Ps2RoomBackdrop(art: Ps2Art?, unit: Float) {
     val margin = LocalPs2Margin.current
     val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(art) else null
     val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "roomBackdrop")
-    val colour = rememberPs2RoomColor(art)
+    val colour by rememberPs2RoomColor(art)
     Canvas(Modifier.fillMaxSize()) {
         browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
         if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
@@ -782,7 +787,13 @@ private fun Ps2BrowserOrb(x: Float, y: Float, unit: Float, leaving: Float = -1f)
     val heart = Ps2Assets.orbHeart.value
     var born by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { born = System.nanoTime(); while (true) { withFrameMillis { now = System.nanoTime() } } }
+    // Frame by frame only while it opens (a second): settled, it moves only as the choice moves,
+    // which its glide below draws, or as it leaves, which its caller draws.
+    LaunchedEffect(Unit) {
+        born = System.nanoTime()
+        while ((System.nanoTime() - born) / 1e9f * 59.94f < ORB_OPENED) withFrameMillis { now = System.nanoTime() }
+        now = System.nanoTime()
+    }
     val px0 by animateFloatAsState(x, tween(250), label = "orbX")
     val py0 by animateFloatAsState(y, tween(250), label = "orbY")
     val frames = ((now - born).coerceAtLeast(0L) / 1e9f) * 59.94f
@@ -826,22 +837,23 @@ private fun orbGlowSize(f: Float): Float {
 
 private val ORB_GROWTH = floatArrayOf(2f, 8f, 24f, 41f, 56f, 71f, 84f, 95f, 105f, 111f)
 
+/** Frames until the orb has opened and whitened ([ORB_GROWTH] ends at 54, its colour at 30). */
+private const val ORB_OPENED = 60f
+
 /** Which cell a tap at frame (x, y) is on, or null. */
 private fun gridHit(x: Float, y: Float, top: Int, count: Int, shape: GridShape): Int? {
     if (y < 92f || y > 392f) return null
     if (count <= Ps2Ui.GRID_COLUMNS) {
-        val i = ((x - 320f) / CARD_PITCH + (count - 1) / 2f + 0.5f).toInt()
+        val i = kotlin.math.floor((x - 320f) / CARD_PITCH + (count - 1) / 2f + 0.5f).toInt()
         return i.takeIf { it in 0 until count && abs(y - 240f) < 70f }
     }
-    val col = ((x - 320f) / 86f + 2f + 0.5f).toInt()
-    val row = ((y - shape.first) / shape.pitch + 0.5f).toInt()
+    // Floored, not truncated: a tap just left of (or above) the first cell is on none.
+    val col = kotlin.math.floor((x - 320f) / 86f + 2f + 0.5f).toInt()
+    val row = kotlin.math.floor((y - shape.first) / shape.pitch + 0.5f).toInt()
     if (col !in 0 until Ps2Ui.GRID_COLUMNS || row !in 0 until shape.rows) return null
     val i = (top + row) * Ps2Ui.GRID_COLUMNS + col
     return i.takeIf { it < count }
 }
-
-/** The focused item's name at the top right, yellow, on up to two lines. */
-private fun DrawScope.titleTopRight(font: Ps2ComposeFont, title: String, unit: Float) = titleTopRightAlpha(font, title, unit, 1f)
 
 /**
  * The name on up to two lines between [left] and the frame's right edge (the Browser's page names
@@ -1038,11 +1050,6 @@ internal fun Ps2SaveIcon(art: Ps2Art.Icon, focused: Boolean, modifier: Modifier)
     )
 }
 
-/** A game in the Browser: its memory card icon (turning while chosen), else a disc with its title. */
-@Composable
-internal fun Ps2GameIcon(game: com.armsx2.GameInfo?, serial: String?, title: String, focused: Boolean, modifier: Modifier) =
-    Ps2GameArt(game, serial, title, focused, modifier)
-
 /**
  * A memory card as the Browser shows one: the BIOS's own model of the card (ICOIMAGE's ICOBPS2M),
  * still, tilted 45.86 degrees toward the viewer and turned to face it, as the BIOS draws its cards.
@@ -1106,7 +1113,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
     // taps were judged against old places: the wrong row, or none).
     val now = androidx.compose.runtime.rememberUpdatedState(DetailRows(items, first, window, focus, listTop, pitch))
     Box(
-        Modifier.fillMaxSize().pointerInput(folder.key) {
+        Modifier.fillMaxSize().pointerInput(folder.key, unit) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
@@ -1124,7 +1131,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
                 if (i !in r.items.indices) return@detectTapGestures
                 if (i == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(i)
             }
-        }.pointerInput(folder.key) {
+        }.pointerInput(folder.key, unit) {
             var dragged = 0f
             detectDragGestures(onDragStart = { dragged = 0f }) { _, d ->
                 dragged += d.y / unit
@@ -1139,7 +1146,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         // Museum its icons), easing over as it changes; without an icon, the Browser's dimmed room.
         val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(folder.art) else null
         val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "backdrop")
-        val colour = rememberPs2RoomColor(folder.art)
+        val colour by rememberPs2RoomColor(folder.art)
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
             if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
@@ -1203,7 +1210,7 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     val under = c.levels.getOrNull(c.levels.size - 2)?.takeIf { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
     val density = LocalDensity.current
     Box(
-        Modifier.fillMaxSize().pointerInput(folder.key) {
+        Modifier.fillMaxSize().pointerInput(folder.key, unit) {
             detectTapGestures { p -> if (p.y / unit > 392f) ps2HintAt(spans, p.x / unit)?.let { Ps2Ui.handle(it) } }
         },
     ) {
@@ -1326,7 +1333,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     Box(
-        Modifier.fillMaxSize().pointerInput(level) {
+        Modifier.fillMaxSize().pointerInput(level, unit) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
@@ -1353,7 +1360,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     else -> c.confirm()
                 }
             }
-        }.pointerInput(level) {
+        }.pointerInput(level, unit) {
             var dragged = 0f
             var across = 0f
             detectDragGestures(onDragStart = { dragged = 0f; across = 0f }) { _, d ->
@@ -1521,7 +1528,7 @@ private fun Ps2DialogLayer(font: Ps2ComposeFont) {
     if (d == null && o == null) return
     Ps2FrameBox { unit, _, _ ->
         Box(
-            Modifier.fillMaxSize().pointerInput(d, o) {
+            Modifier.fillMaxSize().pointerInput(d, o, unit) {
                 detectTapGestures { p ->
                     val fx = p.x / unit; val fy = p.y / unit
                     if (d != null) {
@@ -1588,21 +1595,3 @@ private fun buttonAt(font: Ps2ComposeFont, labels: List<String>, x: Float): Int?
 }
 
 // ---- panels ----
-
-/**
- * One of the app's own screens, in PS2 Mode's frame: the panel's name along the top in the BIOS
- * font, the screen itself under it, at full width, taking touch and the pad as it always does.
- */
-@Composable
-internal fun Ps2Panel(title: String, content: @Composable () -> Unit) {
-    val font = Ps2Assets.font.value
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF14143C), Color(0xFF06060F))))) {
-        Box(Modifier.fillMaxWidth().height(44.dp)) {
-            if (font != null) Canvas(Modifier.fillMaxSize()) {
-                val unit = size.height / 44f
-                ps2Text(font, title, 16f, 2f, unit, Ps2Colors.Title, 0.9f)
-            }
-        }
-        Box(Modifier.fillMaxSize()) { content() }
-    }
-}

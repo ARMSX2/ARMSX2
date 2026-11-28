@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.content.edit
 import com.armsx2.runtime.MainActivityRuntime
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * How PS2 Mode writes times and dates, as the console's System Configuration sets them: Time
@@ -32,30 +33,47 @@ object Ps2Clock {
         MainActivityRuntime.prefs.edit { putInt(KEY_DATE, date.intValue) }
     }
 
-    /** [millis] as a date in the order chosen, "2026/11/28" as the console writes it. */
+    /**
+     * [millis] as a date in the order chosen, "2026/11/28" as the console writes it. In the ASCII
+     * digits the BIOS's letters have, whatever the device's language writes numbers in; the top bar
+     * asks every frame, so the last answer is kept for its second.
+     */
     fun date(millis: Long): String {
+        val second = Math.floorDiv(millis, 1000L)
+        if (second == dateSecond && date.intValue == dateMode) return dateText
         val c = Calendar.getInstance().apply { timeInMillis = millis }
         val y = c.get(Calendar.YEAR)
-        val m = "%02d".format(c.get(Calendar.MONTH) + 1)
-        val d = "%02d".format(c.get(Calendar.DAY_OF_MONTH))
-        return when (date.intValue) {
+        val m = String.format(Locale.US, "%02d", c.get(Calendar.MONTH) + 1)
+        val d = String.format(Locale.US, "%02d", c.get(Calendar.DAY_OF_MONTH))
+        val text = when (date.intValue) {
             MDY -> "$m/$d/$y"
             DMY -> "$d/$m/$y"
             else -> "$y/$m/$d"
         }
+        dateSecond = second; dateMode = date.intValue; dateText = text
+        return text
     }
 
-    /** [millis] as the time of day: "20:08:42" on the 24 hour clock, "8:08:42 PM" on the 12, as the console writes them. */
+    /** [millis] as the time of day: "20:08:42" on the 24 hour clock, "8:08:42 PM" on the 12, as the console writes them (kept for its second, as [date]). */
     fun time(millis: Long): String {
+        val second = Math.floorDiv(millis, 1000L)
+        if (second == timeSecond && time.intValue == timeMode) return timeText
         val c = Calendar.getInstance().apply { timeInMillis = millis }
         val h = c.get(Calendar.HOUR_OF_DAY)
-        val ms = "%02d:%02d".format(c.get(Calendar.MINUTE), c.get(Calendar.SECOND))
-        if (time.intValue == H24) return "$h:$ms"
+        val ms = String.format(Locale.US, "%02d:%02d", c.get(Calendar.MINUTE), c.get(Calendar.SECOND))
         val h12 = if (h % 12 == 0) 12 else h % 12
-        return "$h12:$ms ${if (h < 12) "AM" else "PM"}"
+        val text = if (time.intValue == H24) "$h:$ms" else "$h12:$ms ${if (h < 12) "AM" else "PM"}"
+        timeSecond = second; timeMode = time.intValue; timeText = text
+        return text
     }
 
-    /** A date and a time together, in the order and clock chosen. */
+    private var dateSecond = Long.MIN_VALUE
+    private var dateMode = -1
+    private var dateText = ""
+    private var timeSecond = Long.MIN_VALUE
+    private var timeMode = -1
+    private var timeText = ""
+
     fun dateTime(millis: Long): String = "${date(millis)}  ${time(millis)}"
 
     /**

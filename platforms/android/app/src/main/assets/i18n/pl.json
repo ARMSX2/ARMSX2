@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "Podaj repozytorium GitHub jako owner/repo albo adres http(s) zawierający {serial}.",
  "ps2.otherLocation": "Inna lokalizacja",
  "ps2.allFiles.ask": "Aby przeglądać stąd każdy folder, ARMSX2 potrzebuje dostępu do wszystkich plików. Zezwolić teraz?",
- "ps2.thisGame": "Ta gra"
+ "ps2.thisGame": "Ta gra",
+ "ps2.biosUnreadable": "Tryb PS2 nie może odczytać menu tego BIOS-u. Wybierz inny BIOS, aby używać trybu PS2."
 }

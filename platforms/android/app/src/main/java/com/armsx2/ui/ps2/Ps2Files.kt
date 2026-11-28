@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,7 +117,9 @@ class Ps2Picker internal constructor(
         }
 
     /** A file by path as the content Uri the app's import code reads like a picked document. */
-    private fun uriFor(file: File): Uri = FileProvider.getUriForFile(context, authority(context), file)
+    // A file off the drives (none the browser lists) is handed over by its path instead.
+    private fun uriFor(file: File): Uri =
+        runCatching { FileProvider.getUriForFile(context, authority(context), file) }.getOrElse { Uri.fromFile(file) }
 
     /** A place to browse: a path the app can read, or a folder it was given through the system's picker. */
     private inner class Entry(val name: String, val isDir: Boolean, val size: Long, val file: File?, val tree: DocumentFile?) {
@@ -131,14 +134,40 @@ class Ps2Picker internal constructor(
                 file != null -> runCatching { file.listFiles()?.toList() }.getOrNull().orEmpty()
                     .filter { !it.name.startsWith(".") }
                     .map { Entry(it.name, it.isDirectory, if (it.isFile) it.length() else 0L, it, null) }
-                tree != null -> runCatching { tree.listFiles().toList() }.getOrDefault(emptyList())
-                    .filter { !(it.name ?: ".").startsWith(".") }
-                    .map { Entry(it.name.orEmpty(), it.isDirectory, it.length(), null, it) }
+                tree != null -> treeChildren(tree)
                 else -> emptyList()
             }
             return kids.filter { it.isDir }.sortedBy { it.name.lowercase() } + kids.filter { !it.isDir }.sortedBy { it.name.lowercase() }
         }
     }
+
+    /**
+     * A picked folder's contents in one query, names, kinds and sizes together: asked one file at a
+     * time (DocumentFile's way), a folder of 500 games made well over a thousand queries before it
+     * showed. Hidden ones left out.
+     */
+    private fun treeChildren(tree: DocumentFile): List<Entry> = runCatching {
+        val parent = tree.uri
+        val id = if (DocumentsContract.isDocumentUri(context, parent)) DocumentsContract.getDocumentId(parent)
+        else DocumentsContract.getTreeDocumentId(parent)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
+        )
+        val out = ArrayList<Entry>()
+        context.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(parent, id), columns, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val childId = c.getString(0) ?: continue
+                val name = c.getString(1) ?: continue
+                if (name.startsWith(".")) continue
+                val dir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                val size = if (c.isNull(3)) 0L else c.getLong(3)
+                val child = DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(parent, childId))
+                out += Entry(name, dir, size, null, child)
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
 
     private class Root(val name: String, val entry: Entry)
 
@@ -187,7 +216,8 @@ class Ps2Picker internal constructor(
         /** The path of a file this browser handed over, for what is better opened by path (a game); else null. */
         fun pathOf(context: Context, uri: Uri): String? = when {
             uri.scheme == "file" -> uri.path
-            uri.authority == authority(context) -> uri.path?.removePrefix("/root")
+            // Served as /storage/... its path is its own; "/root" was the whole-filesystem form before.
+            uri.authority == authority(context) -> uri.path?.let { if (it.startsWith("/root/")) it.removePrefix("/root") else it }
             else -> null
         }
 

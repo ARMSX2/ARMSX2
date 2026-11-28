@@ -53,6 +53,9 @@ object Ps2InGame {
      * opens there again, as long as the same game is running.
      */
     internal var lastPath: List<Pair<String, Int>> = emptyList()
+
+    /** Bumped when a state is saved or deleted from the menu: the slot lists read their slots again. */
+    internal val slotRevision = androidx.compose.runtime.mutableIntStateOf(0)
     internal var lastGame: String? = null
 
     /**
@@ -88,7 +91,6 @@ internal fun Ps2InGameMenu() {
     val settings: SettingsViewModel = viewModel()
     val c = Ps2Ui.controller
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { Ps2Assets.load(context) }
     LaunchedEffect(Unit) { vm.load(null) }
     // Back (the system's gesture or button) closes the menu where it is ([Ps2InGame.backKey]).
@@ -103,10 +105,16 @@ internal fun Ps2InGameMenu() {
         Ps2InGame.open.value = true
         onDispose {
             Ps2InGame.open.value = false
+            // What the menu had open is closed as Back closes it: a question still asked is answered
+            // no, and each list's own way out runs (a game's own settings put every game's back, so
+            // later changes are not saved to that game).
+            val asked = c.dialog
             c.dialog = null
+            asked?.onDismiss?.invoke()
             c.options = null
             c.editing = null
             c.progress = null
+            for (level in c.levels.asReversed().toList()) (level.node as? Ps2Node.Folder)?.onClose?.invoke()
             c.levels.clear()
             c.levels.addAll(kept)
         }
@@ -131,7 +139,6 @@ internal fun Ps2InGameMenu() {
     // The disc chooser, when the library holds the game's other discs.
     val discs = com.armsx2.ui.emulation.DiscSwap.choices.value
     if (discs != null) {
-        val inDrive = str("swapDisc.inDrive")
         Ps2PickList(
             "discs", str("action.swapDisc"),
             discs.map { g ->
@@ -147,7 +154,6 @@ internal fun Ps2InGameMenu() {
             },
             onDismiss = { com.armsx2.ui.emulation.DiscSwap.close() },
         )
-        @Suppress("UNUSED_EXPRESSION") inDrive
     }
 
     fun tab(t: EmulationMenuTab): Ps2Node.Folder {
@@ -323,7 +329,6 @@ internal fun Ps2InGameMenu() {
             }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") scope
 }
 
 /**
@@ -334,13 +339,13 @@ internal fun Ps2InGameMenu() {
 @Composable
 private fun ps2SaveSlotsNode(c: Ps2Controller, vm: EmulationMenuViewModel, save: Boolean): Ps2Node.Folder {
     val scope = rememberCoroutineScope()
-    var revision by remember { mutableIntStateOf(0) }
+    // One count for the Save and the Load lists: a state saved or deleted in one shows in the other.
+    var revision by Ps2InGame.slotRevision
     val title = str(if (save) "savestate.title.save" else "touch.stateAction.load")
     val slotWord = str("memcard.slot1").substringBefore(' ')
     val empty = str("savestate.slot.empty")
     val autosave = str("savestate.autosave.title")
     val autosaveOlder = str("savestate.autosave.older")
-    val overwrite = str("savestate.title.save")
     val deleteWord = str("action.delete")
     val deleteTitle = str("savestate.delete.title")
     val deleteBody = str("savestate.delete.body")
@@ -393,7 +398,7 @@ private fun ps2SaveSlotsNode(c: Ps2Controller, vm: EmulationMenuViewModel, save:
     return Ps2Node.Folder(if (save) "ingame.save" else "ingame.load", title, sub = game?.serial, layout = Ps2Layout.DETAIL, art = game?.let { Ps2Art.Game(it) }, live = true) {
         buildList {
             autosaves.forEach { n ->
-                val path = runCatching { if (n == 1) NativeApp.getAutosavePathAt(1) else NativeApp.getAutosavePathAt(n) }.getOrNull()
+                val path = runCatching { NativeApp.getAutosavePathAt(n) }.getOrNull()
                 add(
                     Ps2Node.Action(
                         "ingame.autosave.$n", if (n <= 1) autosave else autosaveOlder.format(n),
@@ -423,7 +428,7 @@ private fun ps2SaveSlotsNode(c: Ps2Controller, vm: EmulationMenuViewModel, save:
                         }) else emptyList(),
                     ) {
                         when {
-                            save && held != null -> c.ask("$overwrite\n$slotWord ${slot + 1}", yes = overwrite) { run(slot) }
+                            save && held != null -> c.ask("$title\n$slotWord ${slot + 1}", yes = title) { run(slot) }
                             save -> run(slot)
                             held != null -> run(slot)
                             else -> Ps2Sounds.play(Ps2Sounds.Sfx.ERROR)
@@ -467,16 +472,27 @@ private fun ps2HostingNode(c: Ps2Controller): Ps2Node.Folder {
     val requestTitle = str("remoteplay.request.title")
     val accept = str("remoteplay.request.accept")
     val decline = str("remoteplay.request.decline")
-    // Someone asking to join: the console's dialog asks the host.
+    // Someone asking to join: the console's dialog asks the host, once nothing else is being asked
+    // (it never takes another question's place); it goes when the request does, so Accept never
+    // answers a viewer who has given up.
+    val request = remember { arrayOfNulls<Ps2Controller.Dialog>(1) }
     LaunchedEffect(status) {
-        val asking = status as? RemotePlayHost.Status.Asking ?: return@LaunchedEffect
+        val asking = status as? RemotePlayHost.Status.Asking
+        if (asking == null) {
+            request[0]?.let { if (c.dialog === it) c.dialog = null }
+            request[0] = null
+            return@LaunchedEffect
+        }
         kotlinx.coroutines.delay(700)
-        c.dialog = Ps2Controller.Dialog(
+        while (c.dialog != null) kotlinx.coroutines.delay(100)
+        val d = Ps2Controller.Dialog(
             requestTitle.format(asking.viewer),
             listOf(Ps2Option(accept) { RemotePlayHost.accept() }, Ps2Option(decline) { RemotePlayHost.decline() }),
             focus = 1,
             onDismiss = { RemotePlayHost.decline() },
         )
+        request[0] = d
+        c.dialog = d
     }
     val hostWifi = { localNetwork { allowed -> if (allowed) RemotePlayHost.startWifi(context) else RemotePlayHost.refuseLocalNetwork() } }
     val hostInvite = { localNetwork { RemotePlayHost.createInvite(context) } }
@@ -538,7 +554,7 @@ private fun ps2HostingNode(c: Ps2Controller): Ps2Node.Folder {
                 }
             }
         }
-    }.also { @Suppress("UNUSED_EXPRESSION") status }
+    }
 }
 
 /**

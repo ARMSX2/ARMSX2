@@ -173,8 +173,12 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                 controller.back()
             })
             add(Ps2Node.Action("patches.editor.cancel", cancel) { controller.back() })
+            // The end of a long one (what was added last): a pasted file of thousands of lines was a
+            // list of thousands of rows, made again on every read.
             val lines = s.editorText.replace("\r", "").split('\n')
-            lines.forEachIndexed { i, l -> add(Ps2Node.Line("patches.editor.line$i", l.ifEmpty { " " }, Ps2LineStyle.DIM)) }
+            val from = (lines.size - EDITOR_LINES).coerceAtLeast(0)
+            if (from > 0) add(Ps2Node.Line("patches.editor.more", "...", Ps2LineStyle.DIM))
+            for (i in from until lines.size) add(Ps2Node.Line("patches.editor.line$i", lines[i].ifEmpty { " " }, Ps2LineStyle.DIM))
         }
     }
 
@@ -264,3 +268,6 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
         )
     }
 }
+
+/** How many of the cheat editor's last lines it lists. */
+private const val EDITOR_LINES = 200

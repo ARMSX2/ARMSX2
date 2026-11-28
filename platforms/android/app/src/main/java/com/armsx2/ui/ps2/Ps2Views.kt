@@ -111,7 +111,7 @@ internal fun Ps2RowsView(
     onTopTap: ((Float) -> Unit)? = null,
 ) {
     val g = if (inBrowser) IN_BROWSER else BESIDE_RING
-    val roomColour = if (ownRoom) rememberPs2RoomColor(null) else null
+    val roomColour by if (ownRoom) rememberPs2RoomColor(null) else NO_ROOM_COLOUR
     val margin = LocalPs2Margin.current
     val c = Ps2Ui.controller
     val items = level.children
@@ -128,7 +128,10 @@ internal fun Ps2RowsView(
     // Under a finger the rows open out to a pitch a fingertip can choose between; with the pad
     // they keep the BIOS's own close one.
     val pitch = if (com.armsx2.ui.common.PadInput.active.value) ROWS_PITCH else TOUCH_PITCH
-    val blocks = remember(items, font, pitch) {
+    // Kept while the notes read the same: a live list (a settings tab) gives new rows on every read,
+    // and keyed on them the notes were wrapped again, letter by letter, on every frame drawn.
+    val noteTexts = items.map { (it as? Ps2Node.Line)?.title }
+    val blocks = remember(noteTexts, font, pitch) {
         items.mapIndexed { i, item ->
             if (item is Ps2Node.Line) {
                 // Wrapped to the list's side of the screen, clear of the ring, with room above it
@@ -183,7 +186,7 @@ internal fun Ps2RowsView(
     }
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(level) {
+            .pointerInput(level, unit) {
                 detectTapGestures(
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
@@ -212,7 +215,7 @@ internal fun Ps2RowsView(
                     },
                 )
             }
-            .pointerInput(level) {
+            .pointerInput(level, unit) {
                 var dragged = 0f
                 var across = 0f
                 detectDragGestures(onDragStart = { dragged = 0f; across = 0f }) { _, d ->
@@ -311,13 +314,7 @@ private fun rowEditorSpan(font: Ps2ComposeFont, e: Ps2Controller.Editing, valueL
 
 /** A setting being changed in a row: its value between arrows, in the choice blue. */
 private fun DrawScope.drawRowEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing, y: Float, unit: Float, valueLeft: Float = ROWS_VALUE_LEFT) {
-    val (label, left, right) = when (val ed = e.node.editor) {
-        is Ps2Editor.Toggle -> Triple(I18n.get(if (e.choice == 0) "common.on" else "common.off"), e.choice > 0, e.choice < 1)
-        is Ps2Editor.Choice -> Triple(ed.labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < ed.labels.lastIndex)
-        is Ps2Editor.Range -> Triple(ed.format(e.value), e.value > ed.min, e.value < ed.max)
-        is Ps2Editor.Step -> Triple(e.node.value(), true, true)
-        is Ps2Editor.Text -> Triple("", false, false)
-    }
+    val (label, left, right) = rowEditorValue(e)
     // Room for finger-sized arrows either side.
     val x = valueLeft + 22f
     val s = fitScale(font, label, ROWS_SCALE, 616f - x - 26f)
@@ -387,11 +384,18 @@ internal fun Ps2TextView(
     inBrowser: Boolean = false,
 ) {
     val c = Ps2Ui.controller
-    val roomColour = if (inBrowser) rememberPs2RoomColor(null) else null
+    val roomColour by if (inBrowser) rememberPs2RoomColor(null) else NO_ROOM_COLOUR
     val margin = LocalPs2Margin.current
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    val rows = remember(items, font) {
+    // Kept while the page reads the same (a live page gives new items on every read; see Ps2RowsView).
+    val pageText = items.map { n ->
+        when (n) {
+            is Ps2Node.Line -> "L${n.style}|${n.image?.key}|${n.title}"
+            else -> "I|${n.title}|${n.subtitle}"
+        }
+    }
+    val rows = remember(pageText, font) {
         val out = ArrayList<PageRow>()
         for ((i, node) in items.withIndex()) {
             when {
@@ -433,6 +437,9 @@ internal fun Ps2TextView(
     end[0] = max(0f, total - room)
     scroll = scroll.coerceIn(0f, end[0])
     if (Ps2Ui.pageScroll[folder.key] != scroll) androidx.compose.runtime.SideEffect { Ps2Ui.pageScroll[folder.key] = scroll }
+    // The tap handler is set up once per page and outlives this composition: it reads the page's
+    // rows and scroll as they are now through this (after a scroll, taps were judged unscrolled).
+    val page = androidx.compose.runtime.rememberUpdatedState(Triple(rows, items, scroll))
     val hints = buildList {
         if (node != null && node !is Ps2Node.Line) add(Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back")))
@@ -441,15 +448,16 @@ internal fun Ps2TextView(
     var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(level) {
+            .pointerInput(level, unit) {
                 detectTapGestures { p ->
                     val fx = p.x / unit; val fy = p.y / unit
                     if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                     // A tap on an item to act on picks it (and a second tap acts); elsewhere the
                     // top half steps back through the page and the bottom half on.
-                    var y = PAGE_TOP - scroll
-                    for (r in rows) {
-                        if (fy in y..(y + r.height) && items.getOrNull(r.item) !is Ps2Node.Line) {
+                    val (pageRows, pageItems, pageScroll) = page.value
+                    var y = PAGE_TOP - pageScroll
+                    for (r in pageRows) {
+                        if (fy in y..(y + r.height) && pageItems.getOrNull(r.item) !is Ps2Node.Line) {
                             if (r.item == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(r.item)
                             return@detectTapGestures
                         }
@@ -458,7 +466,7 @@ internal fun Ps2TextView(
                     if (fy < 224f) c.move(0, -1) else c.move(0, 1)
                 }
             }
-            .pointerInput(level) {
+            .pointerInput(level, unit) {
                 // A finger moves the page with it.
                 detectDragGestures { _, d ->
                     val now = Ps2Ui.pageScroll[folder.key] ?: 0f
@@ -581,7 +589,7 @@ internal fun Ps2KeyboardOverlay() {
         val layout = remember(rows) { keyLayout(rows) }
         var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
         Box(
-            Modifier.fillMaxSize().pointerInput(rows) {
+            Modifier.fillMaxSize().pointerInput(rows, unit) {
                 detectTapGestures { p ->
                     val fx = p.x / unit; val fy = p.y / unit
                     if (fy > 392f) {
@@ -685,7 +693,7 @@ internal fun Ps2ProgressLayer(font: Ps2ComposeFont) {
     Ps2FrameBox { unit, _, _ ->
         var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
         Box(
-            Modifier.fillMaxSize().pointerInput(p) {
+            Modifier.fillMaxSize().pointerInput(p, unit) {
                 detectTapGestures { pt ->
                     if (pt.y / unit > 392f && ps2HintAt(spans, pt.x / unit) == Ps2Button.CIRCLE) Ps2Ui.controller.back()
                 }

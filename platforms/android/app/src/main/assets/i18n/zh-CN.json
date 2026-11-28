@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "请填写 owner/repo 形式的 GitHub 仓库，或包含 {serial} 的 http(s) 地址。",
  "ps2.otherLocation": "其他位置",
  "ps2.allFiles.ask": "要从这里浏览所有文件夹，ARMSX2 需要访问所有文件的权限。现在允许吗？",
- "ps2.thisGame": "此游戏"
+ "ps2.thisGame": "此游戏",
+ "ps2.biosUnreadable": "PS2 模式无法读取此 BIOS 中的菜单。请选择其他 BIOS 来使用 PS2 模式。"
 }

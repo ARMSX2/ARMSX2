@@ -56,9 +56,11 @@ sealed class Ps2Node(val key: String, val title: String) {
         val art: Ps2Art? = null,
         /** What it does, at more length (Square shows it in a list of rows). */
         val description: String? = null,
+        /** Its second line read as it is drawn, for one that the action itself changes. */
+        private val subNow: (() -> String?)? = null,
         val onConfirm: () -> Unit,
     ) : Ps2Node(key, title) {
-        override val subtitle: String? get() = sub
+        override val subtitle: String? get() = subNow?.invoke() ?: sub
     }
 
     /**
@@ -270,7 +272,8 @@ class Ps2Controller {
 
     /** Close the lists opened above [depth] (a picker's, once it has its answer). */
     fun closeTo(depth: Int) {
-        while (levels.size > depth) {
+        // Never below none (a change finishing after its lists were closed asks for depth -1).
+        while (levels.size > depth.coerceAtLeast(0)) {
             val closed = levels.removeAt(levels.lastIndex)
             (closed.node as? Ps2Node.Folder)?.onClose?.invoke()
         }
@@ -360,7 +363,8 @@ class Ps2Controller {
         if (columns > 1) {
             val count = level.children.size
             if (count == 0) return
-            val at = level.focus
+            // From where the cursor is drawn: the list may have shrunk under it (a save deleted, a game hidden).
+            val at = level.focus.coerceIn(0, count - 1)
             val next = when {
                 dx != 0 -> at + dx
                 else -> at + dy * columns
@@ -372,7 +376,8 @@ class Ps2Controller {
             // A note between items is read, not chosen: the cursor steps over it (a page's lines are
             // what it steps through, so there they count).
             val children = level.children
-            var i = level.focus + dy
+            // From where the cursor is drawn: a setting can hide rows under it.
+            var i = level.focus.coerceIn(0, (children.size - 1).coerceAtLeast(0)) + dy
             while (i in children.indices && children[i] is Ps2Node.Line) i += dy
             if (i in children.indices) setFocus(i)
             // A page past its first or last item to act on (or with none): the rest of its text
@@ -390,7 +395,7 @@ class Ps2Controller {
         levels.lastOrNull()?.children?.firstOrNull { it.key == e.node.key } as? Ps2Node.Setting ?: e.node
 
     /** Where the cursor starts in [children]: on the first item that is not a note (a page's first link). */
-    private fun firstChoice(children: List<Ps2Node>, @Suppress("UNUSED_PARAMETER") layout: Ps2Layout): Int =
+    private fun firstChoice(children: List<Ps2Node>): Int =
         children.indexOfFirst { it !is Ps2Node.Line }.coerceAtLeast(0)
 
     fun confirm() {
@@ -444,9 +449,11 @@ class Ps2Controller {
                     return
                 }
                 if (node.live) {
-                    // Filled as its tab is composed, a frame from now.
+                    // Filled as its tab is composed, a frame from now; a list that has its rows already
+                    // starts past a note at its top, as any other list does.
                     if (!silent) Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
-                    levels.add(Level(node, emptyList(), 0, node.children).also { it.owner = this })
+                    val first = firstChoice(runCatching { node.children() }.getOrDefault(emptyList()))
+                    levels.add(Level(node, emptyList(), first, node.children).also { it.owner = this })
                     return
                 }
                 val children = node.children()
@@ -456,7 +463,7 @@ class Ps2Controller {
                 }
                 // Opening a memory card in the Browser sweeps as the console's does.
                 if (!silent) Ps2Sounds.play(if (node.art is Ps2Art.Card) Ps2Sounds.Sfx.OPEN_CARD else Ps2Sounds.Sfx.DECIDE)
-                levels.add(Level(node, children, firstChoice(children, node.layout)).also { it.owner = this })
+                levels.add(Level(node, children, firstChoice(children)).also { it.owner = this })
             }
             is Ps2Node.Panel -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)

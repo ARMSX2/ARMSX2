@@ -18,7 +18,6 @@ import java.io.File
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -45,6 +44,8 @@ class Ps2View(
     private val onExit: () -> Unit,
     private val onClose: () -> Unit,
     private val onOpen: (Int, Boolean) -> Unit,
+    /** The BIOS could not be read as a PS2 menu (the scene could not be made from it). */
+    private val onUnreadable: () -> Unit = {},
 ) :
     TextureView(context), TextureView.SurfaceTextureListener {
     private var thread: RenderThread? = null
@@ -232,14 +233,20 @@ class Ps2View(
         }
 
         override fun run() {
-            if (!initEgl()) { Log.w(TAG, "EGL init failed"); return }
+            // A context half made is let go of, not left to the process.
+            if (!initEgl()) { Log.w(TAG, "EGL init failed"); teardown(); return }
             scale = startScale()
             runCatching {
                 gl.init()
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
+                if (biosFile != null && bios == null) error("not a BIOS PS2 Mode can read: ${biosFile.name}")
                 scene = Ps2Scene(gl, bios, keptSelection, keptClock, onExit = { post { onExit() } }, onClose = { post { onClose() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
-            }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
+            }.onFailure {
+                // Said, not left black: the screen would stay dark with no word of why.
+                Log.w(TAG, "PS2 Mode init failed", it)
+                post { onUnreadable() }
+            }
             var last = System.nanoTime()
             var clock = keptClock
             var covered = false
@@ -252,7 +259,8 @@ class Ps2View(
                     scene?.pauseAudio(true)
                     LockSupport.park(this)
                     last = System.nanoTime()
-                    scene?.pauseAudio(false)
+                    // Only when it really resumed: park can return early, still paused.
+                    if (!paused) scene?.pauseAudio(false)
                     continue
                 }
                 // System Configuration stands in its room, drawn here under its text; PS2 Mode's
@@ -542,7 +550,9 @@ internal class Ps2Scene(
             hardDisc = bios.textureGsAlpha("TEXOCRLE")?.let { gl.texture(it) } ?: 0
             buttons = tex("TEXCMARU")
             bios.asciiFont()?.let { sheet -> fontTex = gl.texture(sheet); font = Ps2Font(sheet) }
-            Thread({
+            // The boot's music, made only for a boot that will play it (a scene made again later,
+            // the Browser or a game handing the screen back, is past it).
+            if (!musicStarted) Thread({
                 runCatching {
                     val hd = bios.resource("SNDIMAGE", "SNDBOOTH"); val bd = bios.resource("SNDIMAGE", "SNDBOOTB")
                     val sq = bios.resource("SNDIMAGE", "SNDBOOTS")
@@ -690,7 +700,7 @@ internal class Ps2Scene(
         syncClock(f)
         if (arriveNext) { arriveNext = false; startArrive(f) }
         if (!musicStarted && t >= FOG_IN) {
-            music?.let { musicTrack = Ps2Sound.play(it); musicStarted = true }
+            music?.let { musicTrack = Ps2Sound.play(it); musicStarted = true; music = null }
             if (t > FOG_IN + 1f) musicStarted = true // never start it late
         }
         // The main theme from the menu on, as the boot's music ends.
@@ -1255,7 +1265,7 @@ internal class Ps2Scene(
         val p = orbP; val col = orbC
         for (k in 0 until 7) {
             orbColour(k, f, col)
-            for (intoCopy in booleanArrayOf(false, true)) {
+            for (intoCopy in FRAME_THEN_COPY) {
                 (if (intoCopy) copy else frame).bind()
                 var lx = 0f; var ly = 0f; var lz = 0f
                 for (i in 0 until 48) {
@@ -1412,8 +1422,7 @@ internal class Ps2Scene(
             hint(Ps2Button.CROSS, "Enter", 213f)
             hint(Ps2Button.CIRCLE, "Back", 357f)
         } else {
-            val items = arrayOf("Browser", "System Configuration")
-            for ((i, s) in items.withIndex()) {
+            for ((i, s) in MENU_ROWS.withIndex()) {
                 val w = f.width(s)
                 val y = 188f + 32f * i
                 if (i == selection) f.draw(gl, s, 432f - w / 2f, y, 30f, 110f, 156f, 128f)
@@ -1487,6 +1496,10 @@ internal class Ps2Scene(
         const val BLUE_F0 = 456f
         const val BLUE_F1 = 554f
         const val MENU_F = 555f
+
+        /** The main menu's two rows, and an orb drawn into the frame and then into the copy. */
+        val MENU_ROWS = arrayOf("Browser", "System Configuration")
+        val FRAME_THEN_COPY = booleanArrayOf(false, true)
 
         /** The menu's blue, which every orb settles to. */
         val MENU_BLUE = floatArrayOf(48f, 98f, 128f)

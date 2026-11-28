@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "GitHub deposunu owner/repo şeklinde ya da içinde {serial} geçen bir http(s) adresi olarak girin.",
  "ps2.otherLocation": "Başka bir konum",
  "ps2.allFiles.ask": "Buradan tüm klasörlere göz atmak için ARMSX2'nin tüm dosyalara erişmesi gerekiyor. Şimdi izin verilsin mi?",
- "ps2.thisGame": "Bu Oyun"
+ "ps2.thisGame": "Bu Oyun",
+ "ps2.biosUnreadable": "PS2 Modu bu BIOS'taki menüleri okuyamıyor. PS2 Modunu kullanmak için başka bir BIOS seçin."
 }

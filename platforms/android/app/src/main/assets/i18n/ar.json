@@ -2307,5 +2307,6 @@
  "covers.source.invalid": "اكتب مستودع GitHub بصيغة owner/repo، أو عنوان http(s) يحتوي على {serial}.",
  "ps2.otherLocation": "موقع آخر",
  "ps2.allFiles.ask": "لتصفح كل المجلدات من هنا، يحتاج ARMSX2 إلى إذن الوصول إلى جميع الملفات. هل تسمح بذلك الآن؟",
- "ps2.thisGame": "هذه اللعبة"
+ "ps2.thisGame": "هذه اللعبة",
+ "ps2.biosUnreadable": "لا يستطيع وضع PS2 قراءة القوائم في هذا الـ BIOS. اختر BIOS آخر لاستخدام وضع PS2."
 }

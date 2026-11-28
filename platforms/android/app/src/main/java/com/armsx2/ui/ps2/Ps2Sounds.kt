@@ -32,12 +32,16 @@ object Ps2Sounds {
     @Volatile private var pool: SoundPool? = null
     private val ids = ConcurrentHashMap<String, Int>()
     @Volatile private var loadedFrom: String? = null
+    @Volatile private var loadingFrom: String? = null
 
-    /** Renders the effects from [biosFile]'s sound bank once, in the background. */
+    /**
+     * Renders the effects from [biosFile]'s sound bank once, in the background. Counted as done only
+     * once they are in: a load that fails is tried again the next time PS2 Mode starts.
+     */
     fun load(context: Context, biosFile: File) {
         val key = biosFile.absolutePath + ":" + biosFile.length()
-        if (loadedFrom == key) return
-        loadedFrom = key
+        if (loadedFrom == key || loadingFrom == key) return
+        loadingFrom = key
         val app = context.applicationContext
         Thread({
             runCatching {
@@ -53,14 +57,21 @@ object Ps2Sounds {
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
                 ).build()
+                val fresh = HashMap<String, Int>()
                 for ((name, mix) in mixes) {
                     val f = File(dir, "$name.wav")
                     Ps2Sound.writeWav(f, Ps2Sound.toPcm(mix, gain))
-                    ids[name] = p.load(f.absolutePath, 1)
+                    fresh[name] = p.load(f.absolutePath, 1)
                 }
-                pool?.release()
+                // The new pool and its ids together, then the old pool goes.
+                val old = pool
                 pool = p
+                ids.clear()
+                ids.putAll(fresh)
+                old?.release()
+                loadedFrom = key
             }.onFailure { Log.w(Ps2View.TAG, "BIOS menu sounds", it) }
+            loadingFrom = null
         }, "ps2-sfx").start()
     }
 

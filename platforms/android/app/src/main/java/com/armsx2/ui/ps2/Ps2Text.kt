@@ -50,12 +50,21 @@ class Ps2ComposeFont(
     /** [ch] as one of the OSD sheet's symbols, if it is one and the sheet was read. */
     fun symbol(ch: Char): Ps2Symbol? = if (symbols != null) symbolBoxes[ch] else null
 
-    fun otherWidth(ch: Char): Float = symbol(ch)?.let { it.width - 3f } ?: (other.measureText(ch.toString()) + 3f)
+    fun otherWidth(ch: Char): Float = symbol(ch)?.let { it.width - 3f } ?: otherWidths.getOrPut(ch) { other.measureText(ch.toString()) + 3f }
+
+    /** The face's widths, measured once a letter (a CJK or Cyrillic line measures every letter on every wrap). */
+    private val otherWidths = HashMap<Char, Float>()
 
     /** Width of [text] in frame pixels at [scale]. */
     fun width(text: String, scale: Float = 1f): Float = glyphs.width(text, scale) { otherWidth(it) }
 
-    internal fun otherPaint(): Paint = other
+    /**
+     * The face's outline and fill, made once and set for each letter as it is drawn (always on the
+     * main thread): a line in another script made two of them for every letter on every frame.
+     */
+    internal val otherStroke = Paint(other).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    internal val otherFill = Paint(other).apply { style = Paint.Style.FILL }
+    internal val oneLetter = CharArray(1)
 
     /**
      * Where the digits' ink runs down a 40-row cell (its first row, and the row after its last), read
@@ -152,18 +161,9 @@ object Ps2Assets {
                 val file = activeBiosFile(context) ?: return@runCatching
                 val bios = Ps2Bios.open(file) ?: return@runCatching
                 val sheet = bios.asciiFont() ?: return@runCatching
-                val px = IntArray(sheet.width * sheet.height)
-                for (i in px.indices) {
-                    val r = sheet.rgba[i * 4].toInt() and 0xFF
-                    val g = sheet.rgba[i * 4 + 1].toInt() and 0xFF
-                    val b = sheet.rgba[i * 4 + 2].toInt() and 0xFF
-                    val a = sheet.rgba[i * 4 + 3].toInt() and 0xFF
-                    px[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
-                }
-                val bmp = Bitmap.createBitmap(px, sheet.width, sheet.height, Bitmap.Config.ARGB_8888)
                 val symSheet = bios.osdSymbols()
                 val syms = symSheet?.let { image(it) }
-                val made = Ps2ComposeFont(bmp.asImageBitmap(), Ps2Glyphs(sheet), syms, symSheet?.let { Ps2ComposeFont.symbolBoxes(it) }.orEmpty())
+                val made = Ps2ComposeFont(image(sheet), Ps2Glyphs(sheet), syms, symSheet?.let { Ps2ComposeFont.symbolBoxes(it) }.orEmpty())
                 val marks = bios.texture("TEXCMARU")?.let { image(it) }
                 val glow = bios.texture("TEXBNAV2")?.let { image(it) }
                 val heart = bios.texture("TEXBNAV1")?.let { image(it) }
@@ -171,6 +171,10 @@ object Ps2Assets {
                     buttons.value = marks; symbols.value = syms; orbGlow.value = glow; orbHeart.value = heart; font.value = made
                 }
             }.onFailure { Log.w(Ps2View.TAG, "PS2 Mode font", it) }
+            // No letters, no PS2 Mode: every screen of it writes in them.
+            if (font.value == null) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (font.value == null && Ps2Mode.active.value) Ps2Mode.unreadable(context)
+            }
             loading = false
         }, "ps2-assets").start()
     }
@@ -225,25 +229,22 @@ fun DrawScope.ps2Text(
             )
             px += (sym.width - 3f) * scale
         } else {
-            val paint = font.otherPaint()
             val size = Ps2ComposeFont.OTHER_SIZE * scale * unit
             val bx = (px + 1.5f * scale) * unit
             val by = (y + Ps2ComposeFont.OTHER_BASELINE * scale) * unit
             drawIntoCanvas { canvas ->
-                val stroke = Paint(paint).apply {
+                val stroke = font.otherStroke.apply {
                     textSize = size
-                    style = Paint.Style.STROKE
                     strokeWidth = 3f * scale * unit
-                    strokeJoin = Paint.Join.ROUND
                     this.color = Color.Black.copy(alpha = alpha).toArgb()
                 }
-                val fill = Paint(paint).apply {
+                val fill = font.otherFill.apply {
                     textSize = size
-                    style = Paint.Style.FILL
                     this.color = color.copy(alpha = alpha * color.alpha).toArgb()
                 }
-                canvas.nativeCanvas.drawText(ch.toString(), bx, by, stroke)
-                canvas.nativeCanvas.drawText(ch.toString(), bx, by, fill)
+                font.oneLetter[0] = ch
+                canvas.nativeCanvas.drawText(font.oneLetter, 0, 1, bx, by, stroke)
+                canvas.nativeCanvas.drawText(font.oneLetter, 0, 1, bx, by, fill)
             }
             px += font.otherWidth(ch) * scale
         }
@@ -258,5 +259,3 @@ fun DrawScope.ps2TextCentred(font: Ps2ComposeFont, text: String, cx: Float, y: F
 fun DrawScope.ps2TextRight(font: Ps2ComposeFont, text: String, right: Float, y: Float, unit: Float, color: Color, scale: Float = 1f, alpha: Float = 1f) =
     ps2Text(font, text, right - font.width(text, scale), y, unit, color, scale, alpha)
 
-/** The point in screen pixels of frame point ([x], [y]). */
-fun ps2Point(x: Float, y: Float, unit: Float) = Offset(x * unit, y * unit)

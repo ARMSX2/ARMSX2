@@ -52,7 +52,13 @@ internal object Ps2Saves {
         if (clusters(dst) + clusters(save) > CARD_CLUSTERS) return@work Result.NO_SPACE
         // A folder card is changed in place: it is kept as it was first.
         if (to.isDirectory && MemoryCardBackup.snapshot(context, to, MemoryCardBackup.Reason.MANUAL, null) == null) return@work Result.FAILED
-        if (!save.copyRecursively(File(dst, folder), overwrite = false)) return@work Result.FAILED
+        // A copy that stops partway (the storage full) leaves nothing of the save behind: half a save
+        // in a folder card is a broken save to its game, and the next try would find it there.
+        val copied = File(dst, folder)
+        if (!runCatching { save.copyRecursively(copied, overwrite = false) }.getOrDefault(false)) {
+            copied.deleteRecursively()
+            return@work Result.FAILED
+        }
         commit(context, to, dst, File(tmp, "out.ps2"), Result.NO_SPACE) { names -> folder in names }
     }
 
@@ -98,13 +104,18 @@ internal object Ps2Saves {
         if (!NativeApp.memcardFolderToFile(dir.absolutePath, out.absolutePath) || out.length() != CARD_BYTES) return Result.FAILED
         val names = Ps2MemoryCard.saveNames(out).toSet()
         if (!check(names)) return unlike
-        MemoryCardBackup.snapshot(context, card, MemoryCardBackup.Reason.MANUAL, null) ?: return Result.FAILED
+        val kept = MemoryCardBackup.snapshot(context, card, MemoryCardBackup.Reason.MANUAL, null) ?: return Result.FAILED
         // Written beside the card and renamed over it, so the card is never half written.
         val part = File(card.parentFile, card.name + ".part")
         return runCatching {
             out.copyTo(part, overwrite = true)
             if (!part.renameTo(card)) {
-                part.copyTo(card, overwrite = true)
+                // A rename refused (some SD card mounts): written over the card instead, and the card
+                // put back from the copy kept just now if that stops partway.
+                runCatching { part.copyTo(card, overwrite = true) }.onFailure {
+                    runCatching { MemoryCardBackup.restore(context, kept) }
+                    throw it
+                }
                 part.delete()
             }
             Result.OK

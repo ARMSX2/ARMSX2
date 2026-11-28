@@ -2307,5 +2307,6 @@
   "covers.source.invalid": "GitHub リポジトリを owner/repo の形式で入力するか、{serial} を含む http(s) アドレスを入力してください。",
   "ps2.otherLocation": "その他の場所",
   "ps2.allFiles.ask": "ここからすべてのフォルダを参照するには、ARMSX2 にすべてのファイルへのアクセスが必要です。今すぐ許可しますか?",
-  "ps2.thisGame": "このゲーム"
+  "ps2.thisGame": "このゲーム",
+  "ps2.biosUnreadable": "PS2モードはこのBIOSのメニューを読み込めません。PS2モードを使うには別のBIOSを選んでください。"
 }

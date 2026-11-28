@@ -131,17 +131,3 @@ internal fun Ps2HiddenHost(content: @Composable () -> Unit) {
         }
     }
 }
-
-/**
- * A settings tab as a PS2 Mode list of its own: [content] composed out of sight while the list is
- * open, its rows handed over (see [Ps2Collector]).
- */
-@Composable
-fun ps2TabFolder(key: String, title: String, sub: String? = null, content: @Composable () -> Unit): Ps2Node {
-    val (on, off) = ps2OnOff()
-    val collector = remember(key, on, off) { Ps2Collector(on, off) }
-    return Ps2Node.Folder(
-        key, title, sub, live = true,
-        host = { CompositionLocalProvider(LocalPs2Collector provides collector) { content() } },
-    ) { collector.nodes }
-}

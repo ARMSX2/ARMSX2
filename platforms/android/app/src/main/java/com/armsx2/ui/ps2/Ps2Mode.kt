@@ -43,6 +43,16 @@ object Ps2Mode {
         MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, true) }
     }
 
+    /**
+     * The BIOS could not be read as a PS2 menu (its scene, or its letters): said, and back to the
+     * library, where another BIOS can be chosen, never a black screen with no word of why.
+     */
+    fun unreadable(context: android.content.Context) {
+        if (!active.value) return
+        android.widget.Toast.makeText(context.applicationContext, com.armsx2.i18n.I18n.get("ps2.biosUnreadable"), android.widget.Toast.LENGTH_LONG).show()
+        exit()
+    }
+
     /** Back to the regular library. */
     fun exit() {
         Ps2Music.stop()
@@ -91,9 +101,10 @@ object Ps2Input {
 
     /** True when the key was PS2 Mode's. */
     fun onKey(event: KeyEvent): Boolean {
-        if (!Ps2Mode.active.value) return false
-        // The pad does nothing while PS2 Mode powers down.
+        // The pad does nothing while PS2 Mode powers down: asked first, since PS2 Mode is already
+        // off behind the black and the intro, and the library there would take the presses.
         if (Ps2Shutdown.running.value) return true
+        if (!Ps2Mode.active.value) return false
         // Out of a game, the menus; in one, only while PS2 Mode's in-game menu is up.
         if (MainActivityRuntime.eState.value != EmuState.STOPPED && !Ps2InGame.open.value) return false
         // An app screen in a panel takes its own keys, as it does outside PS2 Mode.

@@ -61,16 +61,23 @@ internal fun ps2TexturesNode(controller: Ps2Controller): Ps2Node.Folder {
             controller.finish(p)
         }
     }
+    // A finished download is told once: these stay set after it, and the list is composed again
+    // each time it is opened.
     val installed = TexturePackDownloads.installedCount.intValue
     LaunchedEffect(installed) {
-        if (installed > 0) {
+        if (installed > 0 && installed != Ps2TexturesTold.installed) {
+            Ps2TexturesTold.installed = installed
             installRevision++
             vm.onPackInstalled()
         }
     }
     val status = TexturePackDownloads.status.value
     LaunchedEffect(status) {
-        if (status.isNotBlank() && busy == null) controller.tell(status, error = false)
+        if (status.isBlank()) Ps2TexturesTold.status = ""
+        else if (busy == null && status != Ps2TexturesTold.status) {
+            Ps2TexturesTold.status = status
+            controller.tell(status, error = false)
+        }
     }
     val (on, off) = ps2OnOff()
     val title = str("renderer.section.texturePacks")
@@ -250,4 +257,10 @@ internal fun ps2TexturesNode(controller: Ps2Controller): Ps2Node.Folder {
 internal suspend fun netPicture(context: Context, url: String): Bitmap? {
     val request = ImageRequest.Builder(context).data(url).allowHardware(false).size(512).build()
     return (context.imageLoader.execute(request) as? SuccessResult)?.drawable?.toBitmap()
+}
+
+/** What the Textures list has already told of the downloads, so opening it again does not tell it twice. */
+private object Ps2TexturesTold {
+    var installed = 0
+    var status = ""
 }
