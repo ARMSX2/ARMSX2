@@ -2304,5 +2304,7 @@
  "covers.source": "封面來源",
  "covers.source.default": "預設 (xlenore)",
  "covers.source.desc": "封面的下載來源：與 xlenore 的 ps2-covers 結構相同的 GitHub 儲存庫（寫作 owner/repo），或包含 {serial} 的網址。covers 資料夾中以序號或標題命名的封面優先使用；名稱以 _3d 結尾的用於 3D 樣式。",
- "covers.source.invalid": "請填寫 owner/repo 形式的 GitHub 儲存庫，或包含 {serial} 的 http(s) 網址。"
+ "covers.source.invalid": "請填寫 owner/repo 形式的 GitHub 儲存庫，或包含 {serial} 的 http(s) 網址。",
+ "ps2.otherLocation": "其他位置",
+ "ps2.allFiles.ask": "要從這裡瀏覽所有資料夾，ARMSX2 需要存取所有檔案的權限。現在允許嗎？"
 }

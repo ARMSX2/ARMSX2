@@ -2304,5 +2304,7 @@
  "covers.source": "مصدر الأغلفة",
  "covers.source.default": "الافتراضي (xlenore)",
  "covers.source.desc": "المكان الذي تُنزَّل منه الأغلفة: مستودع GitHub منظم مثل ps2-covers الخاص بـ xlenore، يُكتب بصيغة owner/repo، أو عنوان يحتوي على {serial}. الأغلفة الموجودة في مجلد covers والمسماة بالرقم التسلسلي أو العنوان تأتي أولاً، وأضف _3d إلى آخر الاسم لنمط ثلاثي الأبعاد.",
- "covers.source.invalid": "اكتب مستودع GitHub بصيغة owner/repo، أو عنوان http(s) يحتوي على {serial}."
+ "covers.source.invalid": "اكتب مستودع GitHub بصيغة owner/repo، أو عنوان http(s) يحتوي على {serial}.",
+ "ps2.otherLocation": "موقع آخر",
+ "ps2.allFiles.ask": "لتصفح كل المجلدات من هنا، يحتاج ARMSX2 إلى إذن الوصول إلى جميع الملفات. هل تسمح بذلك الآن؟"
 }

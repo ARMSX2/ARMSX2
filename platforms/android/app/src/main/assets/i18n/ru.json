@@ -2303,5 +2303,7 @@
   "covers.source": "Источник обложек",
   "covers.source.default": "По умолчанию (xlenore)",
   "covers.source.desc": "Откуда скачиваются обложки: репозиторий GitHub с тем же устройством, что ps2-covers от xlenore, в виде owner/repo, или адрес, содержащий {serial}. Обложки из папки covers, названные по серийному номеру или названию, используются в первую очередь; для 3D-стиля добавьте _3d в конец имени.",
-  "covers.source.invalid": "Укажите репозиторий GitHub в виде owner/repo или адрес http(s), содержащий {serial}."
+  "covers.source.invalid": "Укажите репозиторий GitHub в виде owner/repo или адрес http(s), содержащий {serial}.",
+  "ps2.otherLocation": "Другое расположение",
+  "ps2.allFiles.ask": "Чтобы просматривать отсюда любые папки, ARMSX2 нужен доступ ко всем файлам. Разрешить сейчас?"
 }

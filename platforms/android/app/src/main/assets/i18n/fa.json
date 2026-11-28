@@ -2304,5 +2304,7 @@
  "covers.source": "منبع کاورها",
  "covers.source.default": "پیش‌فرض (xlenore)",
  "covers.source.desc": "جایی که کاورها از آن دانلود می‌شوند: یک مخزن GitHub با ساختاری مثل ps2-covers متعلق به xlenore، به شکل owner/repo، یا نشانی‌ای که {serial} در آن باشد. کاورهای پوشه covers که با سریال یا عنوان نام‌گذاری شده‌اند اولویت دارند؛ برای سبک سه‌بعدی، نام را با _3d تمام کنید.",
- "covers.source.invalid": "یک مخزن GitHub به شکل owner/repo یا یک نشانی http(s) که {serial} در آن باشد وارد کنید."
+ "covers.source.invalid": "یک مخزن GitHub به شکل owner/repo یا یک نشانی http(s) که {serial} در آن باشد وارد کنید.",
+ "ps2.otherLocation": "مکان دیگر",
+ "ps2.allFiles.ask": "برای مرور همه پوشه‌ها از اینجا، ARMSX2 به دسترسی به همه فایل‌ها نیاز دارد. اکنون اجازه می‌دهید؟"
 }

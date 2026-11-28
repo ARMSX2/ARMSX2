@@ -2304,5 +2304,7 @@
   "covers.source": "Source des jaquettes",
   "covers.source.default": "Par défaut (xlenore)",
   "covers.source.desc": "D'où les jaquettes sont téléchargées : un dépôt GitHub organisé comme ps2-covers de xlenore, écrit owner/repo, ou une adresse contenant {serial}. Les jaquettes du dossier covers nommées par numéro de série ou par titre passent en premier ; terminez le nom par _3d pour le style 3D.",
-  "covers.source.invalid": "Indiquez un dépôt GitHub sous la forme owner/repo, ou une adresse http(s) contenant {serial}."
+  "covers.source.invalid": "Indiquez un dépôt GitHub sous la forme owner/repo, ou une adresse http(s) contenant {serial}.",
+  "ps2.otherLocation": "Autre emplacement",
+  "ps2.allFiles.ask": "Pour parcourir tous les dossiers d'ici, ARMSX2 a besoin d'accéder à tous les fichiers. L'autoriser maintenant ?"
 }

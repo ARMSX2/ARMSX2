@@ -2304,5 +2304,7 @@
  "covers.source": "Cover-Quelle",
  "covers.source.default": "Standard (xlenore)",
  "covers.source.desc": "Woher Cover geladen werden: ein GitHub-Repository mit dem Aufbau von xlenores ps2-covers, angegeben als owner/repo, oder eine Adresse mit {serial}. Cover im Ordner covers, benannt nach Seriennummer oder Titel, haben Vorrang; hänge _3d an den Namen für den 3D-Stil an.",
- "covers.source.invalid": "Gib ein GitHub-Repository als owner/repo an oder eine http(s)-Adresse mit {serial}."
+ "covers.source.invalid": "Gib ein GitHub-Repository als owner/repo an oder eine http(s)-Adresse mit {serial}.",
+ "ps2.otherLocation": "Anderer Ort",
+ "ps2.allFiles.ask": "Um von hier aus jeden Ordner zu durchsuchen, braucht ARMSX2 Zugriff auf alle Dateien. Jetzt erlauben?"
 }

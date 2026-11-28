@@ -2304,5 +2304,7 @@
   "covers.source": "Nguồn ảnh bìa",
   "covers.source.default": "Mặc định (xlenore)",
   "covers.source.desc": "Nơi tải ảnh bìa: một kho GitHub có cấu trúc như ps2-covers của xlenore, viết dạng owner/repo, hoặc một địa chỉ có chứa {serial}. Ảnh bìa trong thư mục covers đặt tên theo mã số hoặc tên game sẽ được dùng trước; thêm _3d vào cuối tên cho kiểu 3D.",
-  "covers.source.invalid": "Nhập kho GitHub dạng owner/repo, hoặc một địa chỉ http(s) có chứa {serial}."
+  "covers.source.invalid": "Nhập kho GitHub dạng owner/repo, hoặc một địa chỉ http(s) có chứa {serial}.",
+  "ps2.otherLocation": "Vị trí khác",
+  "ps2.allFiles.ask": "Để duyệt mọi thư mục từ đây, ARMSX2 cần quyền truy cập tất cả tệp. Cho phép ngay bây giờ?"
 }
