@@ -42,6 +42,15 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
     TextureView(context), TextureView.SurfaceTextureListener {
     private var thread: RenderThread? = null
 
+    /**
+     * What outlives the GL thread: Android can take the view's surface away and give it back (memory
+     * running low behind an opaque screen, the app in the background), and the scene goes on from
+     * where it was, same clock, same orbs, never its boot again.
+     */
+    private val seed = System.nanoTime()
+    @Volatile private var keptClock = 0.0
+    @Volatile private var keptSelection = 0
+
     init {
         surfaceTextureListener = this
         isOpaque = true
@@ -203,10 +212,11 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 gl.init()
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
-                scene = Ps2Scene(gl, bios, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
+                scene = Ps2Scene(gl, bios, seed, keptSelection, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
+                checkTextures("start")
             }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
             var last = System.nanoTime()
-            var clock = 0.0
+            var clock = keptClock
             var covered = false
             while (running) {
                 if (paused) {
@@ -214,6 +224,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                     LockSupport.park(this)
                     last = System.nanoTime()
                     scene?.pauseAudio(false)
+                    if (!paused) checkTextures("resume")
                     continue
                 }
                 // System Configuration stands in its room, drawn here under its text; PS2 Mode's
@@ -238,7 +249,7 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
-                            if (covered) s.uncovered()
+                            if (covered) { s.uncovered(); checkTextures("uncovered") }
                             while (true) { val b = Ps2Input.poll() ?: break; s.press(b) }
                             while (true) { val t = taps.poll() ?: break; s.tap(t.first, t.second) }
                             s.frame(clock.toFloat(), dt.toFloat(), w, h, scale)
@@ -246,11 +257,23 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                     }
                 }.onFailure { Log.w(TAG, "frame", it) }
                 covered = room && covered
+                keptClock = clock
+                scene?.let { keptSelection = it.selected }
+                // Every quarter of a minute too: what the driver shows must be what was given.
+                if (start - lastCheck > 15_000_000_000L) { lastCheck = start; checkTextures("periodic") }
                 if (!EGL14.eglSwapBuffers(display, surface)) running = false
                 adapt(System.nanoTime() - start)
             }
             scene?.release()
             teardown()
+        }
+
+        private var lastCheck = System.nanoTime()
+
+        /** The scene's images checked against what was uploaded, each time it could have been away. */
+        private fun checkTextures(why: String) {
+            val wrong = runCatching { gl.verifyTextures() }.getOrDefault(0)
+            if (wrong > 0) Log.w(TAG, "PS2 Mode: $wrong textures read back wrong ($why); uploaded again")
         }
 
         /** Frames that run past the beat for a second or so bring the scale down a step. */
@@ -345,7 +368,14 @@ private operator fun IntArray.component4() = this[3]
  * ahead from 5 s and fades to black over 6.45-7.0 s. Seven orbs then gather from 7.35 s and ride a
  * ring that flips about the horizontal axis; the menu itself appears at 9.25 s.
  */
-internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExit: () -> Unit, private val onOpen: (Int, Boolean) -> Unit) {
+internal class Ps2Scene(
+    private val gl: Ps2Gl,
+    bios: Ps2Bios?,
+    seed: Long,
+    keptSelection: Int,
+    private val onExit: () -> Unit,
+    private val onOpen: (Int, Boolean) -> Unit,
+) {
     private val ok = bios != null
     private val fog = IntArray(3)
     private var stone = 0
@@ -395,7 +425,9 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
     private var musicTrack: AudioTrack? = null
     private var musicStarted = false
 
-    private var selection = 0
+    private var selection = keptSelection
+    /** The main menu's chosen row, kept by the view if the scene starts over. */
+    val selected: Int get() = selection
     private var confirming = false
     private var confirmYes = false
     /** The BIOS frame last drawn. */
@@ -947,7 +979,7 @@ internal class Ps2Scene(private val gl: Ps2Gl, bios: Ps2Bios?, private val onExi
 
     // ---- the orbs ----
 
-    private val rnd = java.util.Random()
+    private val rnd = java.util.Random(seed)
 
     /**
      * The orbs ride one ring as the BIOS turns it: orb k at Theta + k psi round it, Theta the common
