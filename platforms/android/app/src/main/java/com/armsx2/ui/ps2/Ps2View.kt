@@ -718,18 +718,21 @@ internal class Ps2Scene(
 
     /**
      * The main menu's stage at BIOS frame [f]: until the menu itself shows, the orbs come up under
-     * black that clears one level a frame from frame 426; from frame 555 the darkened tunnel and the
-     * veil with its window about the ring.
+     * black that clears one level a frame from frame 426; from frame 555 the veil with its window
+     * about the ring, over black. The BIOS's darkened tunnel (lift -40) shows through that window too
+     * dim to see; drawn here it came out a step or two brighter, a pale crescent under the orbs, so
+     * the menu at rest leaves it out. Back from System Configuration, which hands the menu its tunnel
+     * at -40, it fades to black first ([restFade]).
      */
     private fun menuStage(f: Float) {
         stage.rods = false
         stage.cubes = 0
         stage.lift = -40f
         when {
-            // Going into the Browser: the orbs alone on black once the room has gone.
+            // Going into the Browser: the orbs alone on black.
             leaveAt >= 0f -> {
                 val shown = f - leaveAt < LEAVE_ROOM
-                stage.tunnel = shown
+                stage.tunnel = false
                 stage.veil = if (shown) 128f else 0f
                 stage.black = 0f
             }
@@ -740,11 +743,26 @@ internal class Ps2Scene(
                 stage.black = (128f - (f - (if (arriveAt >= 0f) arriveAt else BLACK_F))).coerceIn(0f, 128f)
             }
             else -> {
-                stage.tunnel = true
+                val dark = restFade()
+                stage.tunnel = dark < 1f
+                stage.lift = -40f - 60f * dark
                 stage.veil = 128f
                 stage.black = 0f
             }
         }
+    }
+
+    /** The draw the menu was last at rest in, and when it came to rest back from System Configuration (0 if not). */
+    private var restDrawn = -10L
+    private var restFromRoomNs = 0L
+
+    /** How far the menu's tunnel has faded to black at rest: 1 at once, eased over [REST_FADE_S] when System Configuration hands back. */
+    private fun restFade(): Float {
+        if (restDrawn != draws - 1) restFromRoomNs = if (roomDrawn == draws - 1) System.nanoTime() else 0L
+        restDrawn = draws
+        if (restFromRoomNs == 0L) return 1f
+        val x = ((System.nanoTime() - restFromRoomNs) / 1e9f / REST_FADE_S).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
     }
 
     private val stage = Ps2SysRoom.Stage()
@@ -1446,6 +1464,8 @@ internal class Ps2Scene(
         const val ORBS_FULL_F = 464f
         const val TRAIL_F = 432f
         const val BLACK_F = 426f
+        /** How long the menu's tunnel takes to fade to black when System Configuration hands back (seconds). */
+        const val REST_FADE_S = 0.5f
         const val BLUE_F0 = 456f
         const val BLUE_F1 = 554f
         const val MENU_F = 555f
