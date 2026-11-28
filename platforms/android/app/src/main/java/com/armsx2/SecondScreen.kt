@@ -382,6 +382,7 @@ object SecondScreen {
             applyOsdRouting()
         }.onFailure {
             // Cold start: the host window isn't visible yet, so the system rejects the panel. Retry.
+            // Contributed by LuK1337 (PR #1088).
             if (retries++ < 20) handler.postDelayed({ refresh(context) }, 50)
         }.onSuccess { retries = 0 }
     }
