@@ -49,8 +49,11 @@ internal class Ps2Gl {
      *
      * [ADD_GS] adds a texture ([Ps2Bios.textureGsAlpha]) as the GS adds it: colour x the texel's
      * alpha x the vertex's (128 = 1.0), the texel's read at half what is stored, as the GS sees it.
+     * [ADD_GS_WHOLE] is the same in the GS's own whole numbers: the filtered texel, the texel times
+     * the vertex colour and that times the alpha each cut down to a whole step, as the console cuts
+     * them (and PCSX2's shaders after it), so a glow's faint edge, under a step, adds nothing.
      */
-    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, MASK, ADD_DEST, ADD_COVER }
+    enum class Blend { OPAQUE, ALPHA, ADD, ADD_FIXED, FADE_FIXED, ADD_GS, ADD_GS_WHOLE, MASK, ADD_DEST, ADD_COVER }
 
     private var texProg = 0
     private var colProg = 0
@@ -153,7 +156,7 @@ internal class Ps2Gl {
                 GLES30.glBlendColor(0f, 0f, 0f, fix / 128f)
                 GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
             }
-            Blend.ADD_GS -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
+            Blend.ADD_GS, Blend.ADD_GS_WHOLE -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE) }
             Blend.MASK -> { GLES30.glDisable(GLES30.GL_BLEND); GLES30.glColorMask(false, false, false, true) }
             Blend.ADD_DEST -> { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_DST_ALPHA, GLES30.GL_ONE) }
             // An antialiased line as the GS blends it (AA1): its colour added whole, its alpha kept.
@@ -162,7 +165,7 @@ internal class Ps2Gl {
         val prog = if (tex != 0) texProg else colProg
         val loc = if (tex != 0) texLoc else colLoc
         GLES30.glUseProgram(prog)
-        if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
+        if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; Blend.ADD_GS_WHOLE -> 3; else -> 0 })
         // Frame x from [left] to [left] + [frameW] and y from 0 to 448 fill the target.
         GLES30.glUniform4f(loc[2], 2f / frameW, 0f, 0f, -640f / frameW)
         GLES30.glUniform4f(loc[3], 0f, -1f / 224f, 0f, 1f)
@@ -234,7 +237,7 @@ internal class Ps2Gl {
     enum class Zt { NONE, ALWAYS, GREATER }
 
     private var gsProg = 0
-    private val gsLoc = IntArray(4)
+    private val gsLoc = IntArray(5)
     private val gsFloats = FloatArray(10 * 3 * 8192)
     private var gsCount = 0
     private var gsVao = 0
@@ -268,9 +271,9 @@ internal class Ps2Gl {
     /**
      * Draws the GS batch with [tex] (0 = untextured), [mode], [fix] for ADD_FIX; [ct24] samples [tex]
      * as the GS reads a 24-bit frame (alpha 127 where the colour is not black, else 0, by TEXA);
-     * [zt] the depth test.
+     * [zt] the depth test; [whole] cuts the texel and MODULATE down to whole steps as the GS does.
      */
-    fun gflush(tex: Int, mode: Gs, fix: Int = 128, ct24: Boolean = false, zt: Zt = Zt.NONE) {
+    fun gflush(tex: Int, mode: Gs, fix: Int = 128, ct24: Boolean = false, zt: Zt = Zt.NONE, whole: Boolean = false) {
         if (gsCount == 0) return
         if (gsProg == 0) {
             gsProg = program(GS_VS, GS_FS)
@@ -278,6 +281,7 @@ internal class Ps2Gl {
             gsLoc[1] = GLES30.glGetUniformLocation(gsProg, "uMode")
             gsLoc[2] = GLES30.glGetUniformLocation(gsProg, "uPremul")
             gsLoc[3] = GLES30.glGetUniformLocation(gsProg, "uX")
+            gsLoc[4] = GLES30.glGetUniformLocation(gsProg, "uWhole")
             val ids = IntArray(1)
             GLES30.glGenVertexArrays(1, ids, 0); gsVao = ids[0]
             GLES30.glGenBuffers(1, ids, 0); gsVbo = ids[0]
@@ -337,6 +341,7 @@ internal class Ps2Gl {
         GLES30.glUseProgram(gsProg)
         GLES30.glUniform1i(gsLoc[1], if (tex == 0) 0 else if (ct24) 2 else 1)
         GLES30.glUniform1i(gsLoc[2], premul)
+        GLES30.glUniform1i(gsLoc[4], if (whole) 1 else 0)
         GLES30.glUniform2f(gsLoc[3], 2f / frameW, 640f / frameW)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -436,19 +441,30 @@ internal class Ps2Gl {
         // the colour leaves premultiplied by the texel's alpha times the vertex's, for an additive
         // blend: the orbs' glow and heart, whose alpha the GS sees at half what the BIOS stores (their
         // 254 is its 127, about 1.0). Read at the stored value, every glow was twice as strong as the
-        // BIOS's, and together they filled the ring with a white light.
+        // BIOS's, and together they filled the ring with a white light. uGs 3 is that add in the GS's
+        // whole numbers (0-255, 128 = 1.0): the filtered texel, the texel x the vertex colour and that
+        // x the alpha each cut down to a step, as PCSX2's own shaders cut them (trunc(t * 255 + 0.05),
+        // trunc(C * T / 128)), so a glow fades out where the console's does. Kept fractional, the edge
+        // of every glow stayed on as a pale haze that the softening spread under the orbs.
         const val FS_TEX = """#version 300 es
             precision mediump float;
-            uniform sampler2D uTex;
+            uniform highp sampler2D uTex;
             uniform int uGs;
             in vec2 vUv;
             in vec4 vCol;
             out vec4 o;
             void main() {
-                vec4 t = texture(uTex, vUv);
+                highp vec4 t = texture(uTex, vUv);
                 if (uGs == 1) {
                     float a = t.a * vCol.a;
                     o = vec4(clamp(t.rgb * vCol.rgb, 0.0, 1.0) * a, 1.0);
+                } else if (uGs == 3) {
+                    highp vec3 ct = floor(t.rgb * 255.0 + 0.05);
+                    highp float at = floor(t.a * 127.5 + 0.05);
+                    highp vec4 cv = floor(vCol * 128.0 + 0.5);
+                    highp vec3 cs = min(floor(ct * cv.rgb / 128.0), vec3(255.0));
+                    highp float sa = floor(at * cv.a / 128.0);
+                    o = vec4(floor(cs * sa / 128.0) / 255.0, 1.0);
                 } else if (uGs == 2) {
                     o = vec4(clamp(t.rgb * vCol.rgb * (255.0 / 128.0), 0.0, 1.0), 1.0);
                 } else {
@@ -480,12 +496,14 @@ internal class Ps2Gl {
         // uMode 0: the vertex colour as the GS writes it untextured (255 full); 1: MODULATE with the
         // texture's own alpha; 2: MODULATE reading a 24-bit frame, alpha 127 unless the texel is black.
         // uPremul folds the source alpha into the colour for the GS's additive and subtractive blends,
-        // whose alpha can exceed 1.
+        // whose alpha can exceed 1. uWhole cuts the texel and MODULATE down to whole steps as the GS
+        // does (and PCSX2's shaders: trunc(t * 255 + 0.05), trunc(C * T / 128)).
         const val GS_FS = """#version 300 es
             precision highp float;
-            uniform sampler2D uTex;
+            uniform highp sampler2D uTex;
             uniform int uMode;
             uniform int uPremul;
+            uniform int uWhole;
             in vec2 vUv;
             in vec4 vCol;
             out vec4 o;
@@ -497,6 +515,7 @@ internal class Ps2Gl {
                     vec4 t = texture(uTex, vUv);
                     if (uMode == 2) t.a = (t.r + t.g + t.b > 0.0) ? 127.0 / 128.0 : 0.0;
                     c = t * vCol;
+                    if (uWhole == 1) c.rgb = floor(floor(t.rgb * 255.0 + 0.05) * floor(vCol.rgb * 128.0 + 0.5) / 128.0) / 255.0;
                 }
                 c.rgb = clamp(c.rgb, 0.0, 1.0);
                 if (uPremul == 1) c.rgb *= c.a;

@@ -409,6 +409,9 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * first brought down to one field (four bilinear taps a quarter each, so a line a console pixel
      * wide keeps its weight), and the last pass goes straight back up into the frame. At the scene's
      * scale itself they blurred that much less, and the orbs' trails stayed hard lines.
+     *
+     * Each pass keeps whole steps as the GS does, its filtered texel cut down, never rounded: ten
+     * cuts eat the faint edge of the orbs' glow, which rounded passes kept as a pale haze.
      */
     private fun soften() {
         // In the BIOS's units: the frame's width, and the small buffer's (half of it).
@@ -430,7 +433,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             var du = fw / w * 0.5f; var dv = 223f / h * 0.5f
             gl.gsprite(x0, 0f, x0 + w * 2f, h * 448f / 150f, (0.5f - du) / fw, 1f - (0.5f - dv) / 224f, (fw + 0.5f - du) / fw, 1f - (223.5f - dv) / 224f,
                 128f, 128f, 128f, 128f)
-            gl.gflush(mid.tex, Ps2Gl.Gs.OFF)
+            gl.gflush(mid.tex, Ps2Gl.Gs.OFF, whole = true)
             // Back into the field, and from the last pass into the frame at the scene's scale (its
             // pixels that much smaller, so the half-pixel shift is too).
             val last = i == 4
@@ -439,7 +442,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             du = w / fw * 0.5f / m; dv = h / 223f * 0.5f / m
             gl.gsprite(x0, 0f, x0 + fw, 446f, (0.5f - du) / sw, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / sw, 1f - (h + 0.5f - dv) / 150f,
                 128f, 128f, 128f, 128f)
-            gl.gflush(small.tex, Ps2Gl.Gs.OFF)
+            gl.gflush(small.tex, Ps2Gl.Gs.OFF, whole = true)
         }
     }
 

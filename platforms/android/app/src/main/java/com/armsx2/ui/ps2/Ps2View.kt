@@ -1216,10 +1216,11 @@ internal class Ps2Scene(
      * before it. Drawn opaque, the dark tails cut black strokes through those orbs' glows and left
      * their light beside each stroke. Trails are depth-tested as the BIOS's are (the nearer counted
      * where they cross, a strip's joints once), and each orb's soft glow (TEXOCRBL, its colour at
-     * alpha 60) and white heart (TEXOCRLE), added after, clear the depth under them as its sprites at
-     * Z 0 do. In the copy the glow is at full alpha and the heart twice as bright, and a trail shows
-     * only where its orb's sprites cleared the depth. Trails are lines a console pixel wide, however
-     * sharp the scene is drawn, softened with the room after.
+     * alpha 60) and white heart (TEXOCRLE, 0.15 of the glow across), added after in the GS's whole
+     * steps, clear the depth under them as its sprites at Z 0 do. In the copy the glow is at full
+     * alpha and the heart twice as bright, and a trail shows only where its orb's sprites cleared the
+     * depth. Trails are lines a console pixel wide, however sharp the scene is drawn, softened with
+     * the room after.
      */
     private fun orbs(f: Float, frame: Ps2Gl.Target, copy: Ps2Gl.Target) {
         val on = orbsUp(f)
@@ -1256,11 +1257,11 @@ internal class Ps2Scene(
                 val s = p[2]; val x = p[0]; val y = p[1]
                 val glow = 31.5f * s
                 gl.sprite(x - glow, y - glow, x + glow, y + glow, 0f, 0f, 1f, 1f, col[0], col[1], col[2], (if (intoCopy) 128f else 60f) * on)
-                gl.flush(softDisc, Ps2Gl.Blend.ADD_GS)
-                val heart = 4.6f * s
+                gl.flush(softDisc, Ps2Gl.Blend.ADD_GS_WHOLE)
+                val heart = 4.725f * s
                 val c = if (intoCopy) 255f else 128f
                 gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
-                gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
+                gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS_WHOLE)
                 // The glow's square takes in the heart's: both sprites' depth is 0.
                 gl.clearDepth(x - glow, y - glow, x + glow, y + glow)
             }
