@@ -119,6 +119,8 @@ private data class DrawerItem(
     // Overlay the live "friends online" count on this row's glyph. Only Friends uses it — the
     // point is to be visible from the drawer without opening the screen.
     val friendsBadge: Boolean = false,
+    // PS2 Mode shows the PS2 menu's ring of orbs in place of a glyph.
+    val ps2Orbs: Boolean = false,
 )
 
 @Composable
@@ -197,7 +199,7 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
         // Boot straight into the PS2 system BIOS with no disc — distinct from "BIOS Location"
         // below, which only points the emulator at your BIOS file.
         DrawerItem("bios.boot.title", "▶️", onAction = { MainActivityRuntime.startBios(); onDismiss() }),
-        DrawerItem("ps2.mode", "💿", onAction = { com.armsx2.ui.ps2.Ps2Mode.enter(); onDismiss() }),
+        DrawerItem("ps2.mode", "", onAction = { com.armsx2.ui.ps2.Ps2Mode.enter(); onDismiss() }, ps2Orbs = true),
         // Pick a file and run it, without it joining the library. Sits next to Boot BIOS because
         // both are "start something that is not a library entry".
         DrawerItem("action.launchGame", "📂", onAction = { MainActivityRuntime.promptLaunchGame(); onDismiss() }),
@@ -309,6 +311,7 @@ private fun DrawerSection(
             iconTint = item.iconTint,
             glyphIcon = item.glyphIcon,
             friendsBadge = item.friendsBadge,
+            ps2Orbs = item.ps2Orbs,
             selected = item.destination != null && sameDestination(selected, item.destination),
             onClick = { item.onAction?.invoke() ?: item.destination?.let(onNavigate) },
         )
@@ -326,6 +329,7 @@ private fun DrawerRow(
     iconTint: Color? = null,
     glyphIcon: Int? = null,
     friendsBadge: Boolean = false,
+    ps2Orbs: Boolean = false,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -345,7 +349,11 @@ private fun DrawerRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (glyphIcon != null) {
+            if (ps2Orbs) {
+                Box(Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
+                    com.armsx2.ui.ps2.Ps2OrbsIcon(Modifier.size(26.dp))
+                }
+            } else if (glyphIcon != null) {
                 Box(Modifier.width(32.dp)) {
                     com.armsx2.ui.common.GlyphSizedImage(glyph, 22.sp, painterResource(glyphIcon), FontWeight.Bold)
                 }
