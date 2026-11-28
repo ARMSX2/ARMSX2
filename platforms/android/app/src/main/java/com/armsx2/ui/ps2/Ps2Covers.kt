@@ -98,12 +98,17 @@ internal fun rememberPs2RoomColor(art: Ps2Art?): Color? {
     val last = remember { intArrayOf(0) }
     val cycle by produceState(0f, mode) {
         if (mode != Ps2BrowserColor.CYCLE) return@produceState
-        val start = System.nanoTime()
-        while (true) androidx.compose.runtime.withFrameNanos { value = ((it - start) / 1e9f / 40f) % 1f }
+        // Timed from the first frame's own clock: a frame's time can be a little before the
+        // System.nanoTime() read when this starts, and a hue below 0 is refused (it crashed).
+        var start = -1L
+        while (true) androidx.compose.runtime.withFrameNanos {
+            if (start < 0L) start = it
+            value = ((it - start).coerceAtLeast(0L) / 1e9f / 40f) % 1f
+        }
     }
     val target: Color? = when (mode) {
         Ps2BrowserColor.CUSTOM -> Color(0xFF000000.toInt() or Ps2BrowserColor.rgb.intValue)
-        Ps2BrowserColor.CYCLE -> Color.hsv(cycle * 360f, 0.55f, 1f)
+        Ps2BrowserColor.CYCLE -> Color.hsv((cycle * 360f).coerceIn(0f, 359.9f), 0.55f, 1f)
         Ps2BrowserColor.DYNAMIC -> {
             val avg = remember(backdrop) { backdrop?.let { iconColour(it) } }
             if (avg != null) last[0] = avg

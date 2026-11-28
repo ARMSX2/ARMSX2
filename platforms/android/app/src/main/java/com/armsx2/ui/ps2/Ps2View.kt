@@ -236,11 +236,12 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 gl.init()
                 biosFile?.let { Ps2Music.setBios(it) }
                 val bios = biosFile?.let { Ps2Bios.open(it) }
-                scene = Ps2Scene(gl, bios, seed, keptSelection, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
+                scene = Ps2Scene(gl, bios, seed, keptSelection, keptClock, onExit = { post { onExit() } }, onOpen = { i, silent -> post { onOpen(i, silent) } })
             }.onFailure { Log.w(TAG, "PS2 Mode init failed", it) }
             var last = System.nanoTime()
             var clock = keptClock
             var covered = false
+            var blanked = false
             while (running) {
                 if (paused) {
                     scene?.pauseAudio(true)
@@ -253,11 +254,22 @@ class Ps2View(context: Context, private val biosFile: File?, private val onExit:
                 // other screens cover the main menu while they are open: nothing to draw.
                 val kind = Ps2Room.kind
                 val room = kind != Ps2Room.Kind.NONE && !Ps2Ui.panelOpen()
-                if (!room && (Ps2Ui.takesPad() || Ps2Ui.panelOpen())) {
+                val inGame = Ps2InGame.open.value
+                if (!room && (Ps2Ui.takesPad() || Ps2Ui.panelOpen() || inGame)) {
+                    // Under the Browser (or with its lists held by the in-game menu) the scene's last
+                    // picture is never what shows next: the main menu comes back from black, a game
+                    // takes the screen. Kept, it showed for a frame or two as the Browser went (the
+                    // pink of its card room leaving it, the main menu as a game started): cleared once.
+                    if ((Ps2Room.underBrowser || inGame) && !blanked) {
+                        blank()
+                        EGL14.eglSwapBuffers(display, surface)
+                        blanked = true
+                    }
                     covered = true
                     runCatching { sleep(50) }
                     continue
                 }
+                blanked = false
                 waitBeat()
                 if (!running || paused) continue
                 val start = System.nanoTime()
@@ -389,6 +401,8 @@ internal class Ps2Scene(
     bios: Ps2Bios?,
     seed: Long,
     keptSelection: Int,
+    /** The session's clock when this scene starts: past the boot, the scene goes on rather than boots. */
+    resumedAt: Double,
     private val onExit: () -> Unit,
     private val onOpen: (Int, Boolean) -> Unit,
 ) {
@@ -446,7 +460,12 @@ internal class Ps2Scene(
 
     @Volatile private var music: ShortArray? = null
     private var musicTrack: AudioTrack? = null
-    private var musicStarted = false
+    /**
+     * The boot's music has had its moment: a scene made again after it (its view given back, or
+     * System Configuration's room drawn first) never plays it, as one that went on to the main menu
+     * from System Configuration did, the startup music sounding as the room went away.
+     */
+    private var musicStarted = resumedAt > FOG_IN + 1f
 
     private var selection = keptSelection
     /** The main menu's chosen row, kept by the view if the scene starts over. */
@@ -628,6 +647,7 @@ internal class Ps2Scene(
     }
 
     fun frame(t: Float, dt: Float, w: Int, h: Int, scale: Float) {
+        draws++
         prepare(w, h, scale)
         val f = t * FIELDS
         lastF = f
@@ -706,6 +726,7 @@ internal class Ps2Scene(
      * rows and pages, draw their text beside it.
      */
     fun orbScreen(t: Float, w: Int, h: Int, scale: Float) {
+        draws++
         prepare(w, h, scale)
         val f = max(t * FIELDS, MENU_F)
         lastF = f
@@ -1180,6 +1201,7 @@ internal class Ps2Scene(
      * back out of ([Ps2CardStage]); the Browser's names, hints and orb stay over them.
      */
     fun cards(w: Int, h: Int, scale: Float) {
+        draws++
         prepare(w, h, scale)
         val room = sysRoom
         val stage = cardStage
@@ -1195,6 +1217,9 @@ internal class Ps2Scene(
     private var roomToken = Ps2Room.entryToken
     /** When the way out to the main menu started (the scene's clock), or -1. */
     private var exitAt = -1f
+    /** Frames drawn, of any screen, and the one System Configuration's room was last drawn in. */
+    private var draws = 0L
+    private var roomDrawn = -10L
 
     /** How blue each cube place is, easing as the focus moves (the BIOS fades it in about 0.2 s). */
     private val slotBlue = FloatArray(ROOM_SLOTS)
@@ -1206,23 +1231,32 @@ internal class Ps2Scene(
      * and its veil clears while the rods show through, then the cubes grow in their places.
      */
     fun room(t: Float, dt: Float, w: Int, h: Int, scale: Float) {
+        draws++
         prepare(w, h, scale)
         val f = t * FIELDS
         lastF = f
         leaveAt = -1f
         arriveAt = -1f
         val room = sysRoom
+        // Drawn again after other screens, not on from the frame before: a new showing, any way out
+        // played before it over.
+        val fresh = roomDrawn != draws - 1
+        roomDrawn = draws
         // The entry plays when the room is opened from the main menu, not each time it is drawn again.
-        if (roomToken != Ps2Room.entryToken) { roomToken = Ps2Room.entryToken; roomEnteredAt = t }
+        if (roomToken != Ps2Room.entryToken) { roomToken = Ps2Room.entryToken; roomEnteredAt = t; exitAt = -1f }
+        val leaving = Ps2Room.exiting
+        if (fresh && !leaving) exitAt = -1f
         // Out to the main menu: the entry backwards, its frames counted down to 0, the clock's music
-        // stopped as it starts; else the entry's frames counted up from when it opened.
-        val e = if (Ps2Room.exiting) {
+        // stopped as it starts; else the entry's frames counted up from when it opened. Once started,
+        // the way out holds its end until the room is shown anew: the lists let go of it a frame
+        // before this scene is told to draw the main menu, and that frame showed the whole room again
+        // (its music starting) between the way out and the menu.
+        val e = if (leaving || exitAt >= 0f) {
             if (exitAt < 0f) { exitAt = t; Ps2Music.stop() }
             val x = (t - exitAt) * FIELDS
-            if (x >= Ps2Room.EXIT) Ps2Room.exitDone = true
+            if (leaving && x >= Ps2Room.EXIT) Ps2Room.exitDone = true
             (Ps2Room.EXIT - x).coerceAtLeast(0f)
         } else {
-            exitAt = -1f
             if (ok) Ps2Music.play(Ps2Music.Theme.CLOCK)
             (t - roomEnteredAt) * FIELDS
         }

@@ -215,16 +215,23 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     // under the Browser's own rooms. Set here, for all of them, so it never drops between screens.
     val top = c.levels.lastOrNull()?.node as? Ps2Node.Folder
     val cardsPage = top?.key == "browser" && Ps2Ui.browserTab == 1 && c.leavingSince == 0L
+    val underBrowser = c.levels.firstOrNull()?.node?.key == "browser"
+    val anyList = c.levels.any { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.LIST }
+    // A list of rows or a page opened from the Browser (Texture Packs, the icon screens' pages) stands
+    // in the Browser's room, as its grids do; a list of settings opened from it, in System Configuration's.
+    val browserPage = underBrowser && !anyList
     val room = when {
         c.levels.isEmpty() -> Ps2Room.Kind.NONE
         cardsPage -> Ps2Room.Kind.CARDS
         top?.layout == Ps2Layout.GRID || top?.layout == Ps2Layout.DETAIL || top?.layout == Ps2Layout.INFO -> Ps2Room.Kind.NONE
-        c.levels.any { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.LIST } -> Ps2Room.Kind.SYSCONF
+        anyList -> Ps2Room.Kind.SYSCONF
+        browserPage -> Ps2Room.Kind.NONE
         else -> Ps2Room.Kind.ORBS
     }
     // System Configuration on its way out to the main menu: the scene plays it, the list fades with it.
     val sysExiting = c.leavingSince != 0L && c.levels.singleOrNull()?.node?.key == "sysconf"
     androidx.compose.runtime.SideEffect {
+        Ps2Room.underBrowser = underBrowser
         Ps2Room.kind = room
         Ps2Room.exiting = sysExiting
         if (!sysExiting) Ps2Room.exitDone = false
@@ -242,8 +249,8 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
                     Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
                     Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
                     Ps2Layout.INFO -> Ps2InfoView(font, unit, level, folder)
-                    Ps2Layout.ROWS -> Ps2RowsView(font, unit, level, folder)
-                    Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
+                    Ps2Layout.ROWS -> Ps2RowsView(font, unit, level, folder, inBrowser = browserPage, ownRoom = browserPage)
+                    Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder, inBrowser = browserPage)
                     else -> Ps2ListView(font, unit, level)
                 }
             }
@@ -260,6 +267,13 @@ internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit)
     androidx.compose.runtime.DisposableEffect(Unit) {
         Ps2Ui.drawing.intValue++
         onDispose { Ps2Ui.drawing.intValue-- }
+    }
+    // The top bars' clock ([ps2TopBar]) ticks while PS2 Mode's screens are up.
+    LaunchedEffect(Unit) {
+        while (true) {
+            Ps2Now.millis.longValue = System.currentTimeMillis()
+            kotlinx.coroutines.delay(250)
+        }
     }
     // Report a problem and the prompts around it, in PS2 Mode's own screens.
     com.armsx2.ui.bugreport.Ps2ReportFlow(Ps2Ui.controller, inGame)
@@ -346,7 +360,7 @@ internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): 
  * [colour], the Browser Color setting's ([rememberPs2RoomColor]), lights it in that colour instead of
  * white, its shading kept.
  */
-private fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f, colour: Color? = null) {
+internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f, colour: Color? = null) {
     // The room's quad runs on past the frame's edges as its shading would, out to the screen's.
     val m = margin * unit
     drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 448f * unit))
@@ -527,6 +541,9 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value
         Canvas(Modifier.fillMaxSize()) {
             if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour)
+            ps2TopBar(font, unit)
+            // Where the focused item's name may start: after the page names when they are there.
+            var titleLeft = 316f
             if (card != null) {
                 // The card's mark grows from a point at the top left as the BIOS brings it, then its name.
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
@@ -551,13 +568,14 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 }
                 drawShoulder("R1", x - 6f, 58f, unit, font)
                 tabSpans = spansNow
+                titleLeft = x - 6f + 24f + 14f
             } else {
                 // Any other grid (System Configuration's Memory Cards, Load / Manage Saves, the icon
                 // screens) by its own name, where the Browser names its page.
                 ps2Text(font, folder.title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, folder.title, 0.6f, 280f))
             }
             if (settingsPage) return@Canvas
-            if (!(isRoot && chrome < 1f)) focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRightAlpha(font, it.title, unit, chrome) }
+            if (!(isRoot && chrome < 1f)) focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRightAlpha(font, it.title, unit, chrome, titleLeft) }
 
             // A list that is only a note (loading, nothing found) shows it where the icons would be.
             (items.singleOrNull() as? Ps2Node.Line)?.let { note ->
@@ -796,20 +814,105 @@ private fun gridHit(x: Float, y: Float, top: Int, count: Int, shape: GridShape):
 /** The focused item's name at the top right, yellow, on up to two lines. */
 private fun DrawScope.titleTopRight(font: Ps2ComposeFont, title: String, unit: Float) = titleTopRightAlpha(font, title, unit, 1f)
 
-private fun DrawScope.titleTopRightAlpha(font: Ps2ComposeFont, title: String, unit: Float, alpha: Float) {
-    val lines = wrap(font, title, 300f, 0.6f).take(2)
-    for ((k, line) in lines.withIndex()) ps2TextRight(font, line, 616f, 54f + k * 18f, unit, Ps2Colors.Title.copy(alpha = alpha), 0.6f)
+/**
+ * The name on up to two lines between [left] and the frame's right edge (the Browser's page names
+ * take the row's left), each line made smaller if one word alone is still too wide.
+ */
+private fun DrawScope.titleTopRightAlpha(font: Ps2ComposeFont, title: String, unit: Float, alpha: Float, left: Float = 316f) {
+    val width = (616f - left).coerceAtLeast(120f)
+    val lines = wrap(font, title, width, 0.6f)
+    val shown = if (lines.size <= 2) lines else listOf(lines[0], lines.drop(1).joinToString(" "))
+    for ((k, line) in shown.withIndex()) {
+        ps2TextRight(font, line, 616f, 54f + k * 18f, unit, Ps2Colors.Title.copy(alpha = alpha), fitScale(font, line, 0.6f, width))
+    }
 }
 
 /** A shoulder button's mark (L1, R1): its name in a small rounded box, as the console labels them. */
 private fun DrawScope.drawShoulder(name: String, x: Float, y: Float, unit: Float, font: Ps2ComposeFont) {
     val w = 24f; val h = 14f
+    val scale = 0.42f
     drawRoundRect(
         Color(0xFF9A9AA0), topLeft = Offset(x * unit, y * unit), size = Size(w * unit, h * unit),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * unit, 4f * unit),
         style = androidx.compose.ui.graphics.drawscope.Stroke(1.4f * unit),
     )
-    ps2TextCentred(font, name, x + w / 2f, y - 6f, unit, Ps2Colors.Text, 0.42f)
+    // Its letters' ink in the box's middle (they sat 5 pixels high, through its top edge).
+    val (inkTop, inkBottom) = font.digitRows
+    ps2TextCentred(font, name, x + w / 2f, y + h / 2f - (inkTop + inkBottom) / 2f * scale, unit, Ps2Colors.Text, scale)
+}
+
+/** The time the top bars show, ticked a few times a second while PS2 Mode's screens are up ([Ps2Overlay]). */
+internal object Ps2Now {
+    val millis = androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
+}
+
+/**
+ * The bar along the top as System Configuration has it, which the Browser's screens show too: the
+ * date at the left and the time at the right (as Time Notation and Date Notation have them), and
+ * between them the device's battery, its charge in a battery's outline and its percentage.
+ */
+internal fun DrawScope.ps2TopBar(font: Ps2ComposeFont, unit: Float, alpha: Float = 1f) {
+    if (alpha <= 0f) return
+    Ps2Clock.time.intValue; Ps2Clock.date.intValue
+    val now = Ps2Now.millis.longValue
+    val date = Ps2Clock.date(now)
+    val time = Ps2Clock.time(now)
+    ps2Text(font, date, 22f, 22f, unit, Ps2Colors.Text, BAR_SCALE, alpha)
+    ps2TextRight(font, time, 620f, 22f, unit, Ps2Colors.Text, BAR_SCALE, alpha)
+    val left = 22f + font.width(date, BAR_SCALE)
+    val right = 620f - font.width(time, BAR_SCALE)
+    ps2Battery(font, (left + right) / 2f, 22f, unit, alpha)
+}
+
+/**
+ * The battery between the date and the time, centred at [cx], its text's top at [y]: an outline in
+ * the lettering's grey with its dark edge, filled as far as the charge (red at a fifth or less),
+ * a bolt across it while charging, and the percentage after it in the bar's lettering.
+ */
+private fun DrawScope.ps2Battery(font: Ps2ComposeFont, cx: Float, y: Float, unit: Float, alpha: Float) {
+    val pct = com.armsx2.BatteryWatcher.percent.intValue
+    if (pct < 0) return
+    val charging = com.armsx2.BatteryWatcher.charging.value
+    val label = "$pct%"
+    val (inkTop, inkBottom) = font.digitRows
+    val mid = y + (inkTop + inkBottom) / 2f * BAR_SCALE
+    val h = (inkBottom - inkTop) * BAR_SCALE * 0.92f
+    val w = h * 1.9f
+    val nub = h * 0.16f
+    val gap = 7f
+    val total = w + nub + gap + font.width(label, BAR_SCALE)
+    val x0 = cx - total / 2f
+    val top = mid - h / 2f
+    val light = Ps2Colors.Text.copy(alpha = alpha)
+    val dark = Color(0xFF141414).copy(alpha = alpha)
+    val radius = androidx.compose.ui.geometry.CornerRadius(2.4f * unit, 2.4f * unit)
+    // The dark edge round the light outline, as the BIOS's letters have theirs.
+    drawRoundRect(dark, Offset(x0 * unit, top * unit), Size(w * unit, h * unit), radius, style = androidx.compose.ui.graphics.drawscope.Stroke(3.6f * unit))
+    drawRect(dark, Offset((x0 + w - 0.6f) * unit, (mid - h * 0.24f - 1f) * unit), Size((nub + 1.6f) * unit, (h * 0.48f + 2f) * unit))
+    drawRoundRect(light, Offset(x0 * unit, top * unit), Size(w * unit, h * unit), radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.7f * unit))
+    drawRect(light, Offset((x0 + w) * unit, (mid - h * 0.24f) * unit), Size(nub * unit, h * 0.48f * unit))
+    val inset = 3f
+    val fill = (w - 2f * inset) * pct / 100f
+    if (fill > 0f) {
+        val c = if (pct <= 20 && !charging) Color(0xFFFF6A6A) else Ps2Colors.Text
+        drawRect(c.copy(alpha = alpha), Offset((x0 + inset) * unit, (top + inset) * unit), Size(fill * unit, (h - 2f * inset) * unit))
+    }
+    if (charging) {
+        // A bolt across the middle, in the choice blue with the dark edge.
+        val bx = x0 + w / 2f; val bh = h * 0.78f; val bw = bh * 0.62f
+        val bolt = Path().apply {
+            moveTo((bx + bw * 0.15f) * unit, (mid - bh / 2f) * unit)
+            lineTo((bx - bw * 0.5f) * unit, (mid + bh * 0.08f) * unit)
+            lineTo((bx - bw * 0.02f) * unit, (mid + bh * 0.08f) * unit)
+            lineTo((bx - bw * 0.15f) * unit, (mid + bh / 2f) * unit)
+            lineTo((bx + bw * 0.5f) * unit, (mid - bh * 0.08f) * unit)
+            lineTo((bx + bw * 0.02f) * unit, (mid - bh * 0.08f) * unit)
+            close()
+        }
+        drawPath(bolt, dark, style = androidx.compose.ui.graphics.drawscope.Stroke(2.2f * unit))
+        drawPath(bolt, Ps2Colors.Choice.copy(alpha = alpha))
+    }
+    ps2Text(font, label, x0 + w + nub + gap, y, unit, Ps2Colors.Text, BAR_SCALE, alpha)
 }
 
 /** [text] broken into lines no wider than [width] frame pixels at [scale]. */
@@ -1001,6 +1104,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
             if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
+            ps2TopBar(font, unit)
             val cx = 470f
             (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
@@ -1063,6 +1167,7 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
             if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
+            ps2TopBar(font, unit)
             val cx = 470f
             val titleLines = wrap(font, folder.title, 260f, 0.7f).take(3)
             for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 92f + k * 23f, unit, Ps2Colors.Title, 0.7f)
@@ -1112,9 +1217,6 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     // and the main menu comes back when the scene has played the way out.
     val exiting = c.leavingSince != 0L && c.levels.size == 1
     val shown = sysconfEntry(entering, exiting)
-    // The clock in the top bar ticks on.
-    var time by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { while (true) { time = System.currentTimeMillis(); kotlinx.coroutines.delay(250) } }
     val title = c.levels.lastOrNull()?.node?.title.orEmpty()
     val hints = buildList {
         if (node is Ps2Node.Setting && node.description != null) add(Ps2Hint(Ps2Button.SQUARE, str("ps2.info")))
@@ -1169,15 +1271,10 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
         },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            // The bar along the top with the date and the time, as the console keeps them there.
-            // As System Configuration's Time Notation and Date Notation have them.
-            Ps2Clock.time.intValue; Ps2Clock.date.intValue
-            val now = time.coerceAtLeast(1L)
-            val date = Ps2Clock.date(now)
-            // The date as wide as the console draws it, the time at the same size at the right.
+            // The bar along the top with the date and the time, as the console keeps them there,
+            // and the battery between them.
             if (shown <= 0f) return@Canvas
-            ps2Text(font, date, 22f, 22f, unit, Ps2Colors.Text, BAR_SCALE, shown)
-            ps2TextRight(font, Ps2Clock.time(now), 620f, 22f, unit, Ps2Colors.Text, BAR_SCALE, shown)
+            ps2TopBar(font, unit, shown)
             // The console's text block: the list's name in yellow, the item in cyan with its marker,
             // the value under it, all at the menu's size and centred where its text is.
             val cx = 433f
@@ -1194,7 +1291,12 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     val nameCol = if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
                     val nameScale = fit(node.title, 330f)
                     ps2TextCentred(font, node.title, cx, 216f, unit, nameCol, nameScale, shown)
-                    if (node.title.isNotEmpty() && items.size > 1 && editing == null) drawUpDown(593f, 216f, unit, shown)
+                    if (node.title.isNotEmpty() && items.size > 1 && editing == null) {
+                        drawUpDown(593f, 216f, unit, shown)
+                        // Where in the list this is, under the marker, as the console numbers its
+                        // cards ("/1"): a long list stays findable one item at a time.
+                        ps2TextCentred(font, "${focus + 1}/${items.size}", 606f, 258f, unit, Ps2Colors.Dim, 0.5f, shown)
+                    }
                     when {
                         // By key: a live list builds its items anew on every read.
                         editing != null && editing.node.key == node.key -> drawEditor(font, editing, cx, 252f, unit)

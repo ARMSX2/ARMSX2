@@ -49,6 +49,10 @@ object BatteryWatcher {
      */
     val heatEnabled = androidx.compose.runtime.mutableStateOf(false)
 
+    /** The charge now, 0-100 (-1 until the first reading), and whether it is charging: PS2 Mode's top bar shows them. */
+    val percent = androidx.compose.runtime.mutableIntStateOf(-1)
+    val charging = androidx.compose.runtime.mutableStateOf(false)
+
     fun load() {
         runCatching {
             enabled.value = com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean(PREF_KEY, true)
@@ -104,6 +108,8 @@ object BatteryWatcher {
             status == BatteryManager.BATTERY_STATUS_FULL
         // EXTRA_TEMPERATURE is TENTHS of a degree Celsius (e.g. 352 = 35.2 C).
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        if (level >= 0 && scale > 0) percent.intValue = (level * 100 / scale).coerceIn(0, 100)
+        this.charging.value = charging
 
         if (enabled.value && level in 0..Int.MAX_VALUE && scale > 0) {
             val pct = level * 100 / scale

@@ -11,6 +11,9 @@ object Ps2Room {
 
     @Volatile var kind = Kind.NONE
 
+    /** The Browser is open, under whichever of its screens: the scene under it is kept black. */
+    @Volatile var underBrowser = false
+
     /**
      * The Browser's memory cards ([Kind.CARDS]), drawn by the scene in 3D as the BIOS draws them
      * ([Ps2CardStage]): each card's centre across at rest, the one flown into or out of, when the

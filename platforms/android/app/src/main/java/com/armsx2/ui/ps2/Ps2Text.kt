@@ -40,7 +40,36 @@ class Ps2ComposeFont(val image: ImageBitmap, val glyphs: Ps2Glyphs) {
 
     internal fun otherPaint(): Paint = other
 
+    /**
+     * Where the digits' ink runs down a 40-row cell (its first row, and the row after its last), read
+     * from the sheet once: marks drawn beside text (the battery, L1 and R1) are centred on it.
+     */
+    val digitRows: Pair<Float, Float> by lazy {
+        runCatching {
+            val w = image.width; val h = image.height
+            val px = IntArray(w * h)
+            image.readPixels(px)
+            var top = 40; var bottom = -1
+            for (ch in '0'..'9') {
+                val i = glyphs.index(ch)
+                if (i < 0) continue
+                val cx = (i % 8) * 32; val cy = (i / 8) * 40
+                for (yy in 0 until 40) for (xx in 0 until 32) {
+                    if (cy + yy >= h || cx + xx >= w) continue
+                    if (((px[(cy + yy) * w + cx + xx] ushr 24) and 0xFF) > 64) {
+                        if (yy < top) top = yy
+                        if (yy > bottom) bottom = yy
+                    }
+                }
+            }
+            if (bottom < top) DIGIT_TOP to DIGIT_BOTTOM else top.toFloat() to (bottom + 1).toFloat()
+        }.getOrDefault(DIGIT_TOP to DIGIT_BOTTOM)
+    }
+
     companion object {
+        /** Where digits sit in a cell when the sheet cannot be read: about its baseline ([OTHER_BASELINE]). */
+        private const val DIGIT_TOP = 9f
+        private const val DIGIT_BOTTOM = 30f
         /** The system face's size for a 40-pixel cell, and where its baseline sits in the cell. */
         const val OTHER_SIZE = 26f
         const val OTHER_BASELINE = 29f

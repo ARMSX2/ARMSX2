@@ -34,7 +34,9 @@ object Ps2Music {
     fun setEnabled(on: Boolean) {
         enabled.value = on
         com.armsx2.runtime.MainActivityRuntime.prefs.edit().putBoolean(ENABLED_KEY, on).apply()
-        if (!on) stop()
+        // Off silences what plays; on brings back what the screen showing asked for (the Browser's
+        // main theme), which nothing else would ask for again until another screen did.
+        if (!on) silence() else wanted?.let { play(it) }
     }
 
     fun setVolume(percent: Int) {
@@ -49,20 +51,31 @@ object Ps2Music {
     /** The BIOS whose music plays; PS2 Mode sets it as it starts. */
     fun setBios(file: File) { biosFile = file }
 
+    /** The theme the screen showing wants, music on or off (null: none, as after [stop]). */
+    @Volatile private var wanted: Theme? = null
+
     /** Plays [theme], fading over from whatever plays now; nothing changes if it already plays. */
     @Synchronized
     fun play(theme: Theme) {
+        wanted = theme
         val bios = biosFile ?: return
-        if (!enabled.value) { stop(); return }
+        if (!enabled.value) { silence(); return }
         val now = player
         if (now != null && now.theme == theme && !now.ending) return
         now?.end()
         player = Player(theme, bios).also { it.start() }
     }
 
-    /** Fades out and stops. */
+    /** Fades out and stops: no screen wants music now. */
     @Synchronized
     fun stop() {
+        wanted = null
+        silence()
+    }
+
+    /** Fades out what plays, keeping what is wanted for when the music is switched on again. */
+    @Synchronized
+    private fun silence() {
         player?.end()
         player = null
     }

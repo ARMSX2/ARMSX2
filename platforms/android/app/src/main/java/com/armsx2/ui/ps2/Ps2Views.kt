@@ -99,10 +99,14 @@ internal fun Ps2RowsView(
     font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder,
     /** The Browser's settings page: the rows across its middle under its page names, no title of their own. */
     inBrowser: Boolean = false,
+    /** A list opened from the Browser: its room, the top bar and the list's name drawn here too. */
+    ownRoom: Boolean = false,
     /** A tap above the rows (the Browser's page names), at frame x. */
     onTopTap: ((Float) -> Unit)? = null,
 ) {
     val g = if (inBrowser) IN_BROWSER else BESIDE_RING
+    val roomColour = if (ownRoom) rememberPs2RoomColor(null) else null
+    val margin = LocalPs2Margin.current
     val c = Ps2Ui.controller
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -210,6 +214,11 @@ internal fun Ps2RowsView(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val title = folder.title
+            if (ownRoom) {
+                browserRoom(unit, margin = margin, colour = roomColour)
+                ps2TopBar(font, unit)
+                ps2Text(font, title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, title, 0.6f, 560f))
+            }
             if (!inBrowser) ps2TextCentred(font, title, g.titleX, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
             if (!inBrowser) folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
                 ps2TextCentred(font, sub, g.titleX, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
@@ -354,8 +363,14 @@ private class PageRow(val item: Int, val text: String?, val image: Ps2Art.Image?
  * while chosen. The ring of orbs turns behind it, dimmed. Up and Down step through the page.
  */
 @Composable
-internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder) {
+internal fun Ps2TextView(
+    font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder,
+    /** A page opened from the Browser: in its room, dimmed as a detail is, under the top bar, named as its screens are. */
+    inBrowser: Boolean = false,
+) {
     val c = Ps2Ui.controller
+    val roomColour = if (inBrowser) rememberPs2RoomColor(null) else null
+    val margin = LocalPs2Margin.current
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val rows = remember(items, font) {
@@ -434,8 +449,14 @@ internal fun Ps2TextView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Color.Black.copy(alpha = 0.72f))
-            ps2TextCentred(font, folder.title, 320f, 40f, unit, Ps2Colors.Title, fitScale(font, folder.title, 0.9f, 560f))
+            if (inBrowser) {
+                browserRoom(unit, tint = detailShade(roomColour), margin = margin, colour = roomColour)
+                ps2TopBar(font, unit)
+                ps2Text(font, folder.title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, folder.title, 0.6f, 560f))
+            } else {
+                drawRect(Color.Black.copy(alpha = 0.72f))
+                ps2TextCentred(font, folder.title, 320f, 40f, unit, Ps2Colors.Title, fitScale(font, folder.title, 0.9f, 560f))
+            }
             var y = PAGE_TOP - scroll
             for (r in rows) {
                 if (y + r.height >= PAGE_TOP - 4f && y <= PAGE_BOTTOM && r.text != null) {
