@@ -558,6 +558,9 @@ object SecondScreen {
                     columnSpec = android.widget.GridLayout.spec(
                         android.widget.GridLayout.UNDEFINED, 1, 1f,
                     )
+                    rowSpec = android.widget.GridLayout.spec(
+                        android.widget.GridLayout.UNDEFINED, android.widget.GridLayout.TOP,
+                    )
                     val m = (dp * 4).toInt()
                     setMargins(m, m, m, m)
                 }
