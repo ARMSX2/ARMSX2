@@ -229,9 +229,10 @@ internal class Ps2Gl {
     /**
      * The GS blend equations the menu uses, Cv = (A - B) * C + D on 0..255 colours with 128 = 1.0:
      * OFF writes the source; BLEND is (Cs - Cd) As + Cd; ADD is Cs As + Cd; SUB is Cd - Cs As; ADD_FIX is
-     * Cs FIX + Cd. The destination alpha always becomes the source alpha, as the GS writes it.
+     * Cs FIX + Cd; DIM is BLEND with a black source, Cd (1 - As), cut down to a whole step as the GS
+     * cuts it. The destination alpha always becomes the source alpha, as the GS writes it.
      */
-    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX, LERP_FIX, ADD_COVER }
+    enum class Gs { OFF, BLEND, ADD, SUB, ADD_FIX, LERP_FIX, ADD_COVER, DIM }
 
     /** The GS depth test: none, ALWAYS (draws and writes Z), or GREATER (draws where Z is above the buffer's). */
     enum class Zt { NONE, ALWAYS, GREATER }
@@ -304,6 +305,13 @@ internal class Ps2Gl {
                 GLES30.glEnable(GLES30.GL_BLEND)
                 GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ONE, GLES30.GL_ZERO)
             }
+            // Cd (1 - As) less just under half a step, which GL's rounding then takes down to the
+            // step below, as the GS's own arithmetic does (PCSX2 offsets its blends by 124/256 so).
+            Gs.DIM -> {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendEquationSeparate(GLES30.GL_FUNC_REVERSE_SUBTRACT, GLES30.GL_FUNC_ADD)
+                GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ONE, GLES30.GL_ZERO)
+            }
             Gs.ADD -> {
                 premul = 1
                 GLES30.glEnable(GLES30.GL_BLEND)
@@ -341,7 +349,7 @@ internal class Ps2Gl {
         GLES30.glUseProgram(gsProg)
         GLES30.glUniform1i(gsLoc[1], if (tex == 0) 0 else if (ct24) 2 else 1)
         GLES30.glUniform1i(gsLoc[2], premul)
-        GLES30.glUniform1i(gsLoc[4], if (whole) 1 else 0)
+        GLES30.glUniform1i(gsLoc[4], if (mode == Gs.DIM) 2 else if (whole) 1 else 0)
         GLES30.glUniform2f(gsLoc[3], 2f / frameW, 640f / frameW)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -496,8 +504,9 @@ internal class Ps2Gl {
         // uMode 0: the vertex colour as the GS writes it untextured (255 full); 1: MODULATE with the
         // texture's own alpha; 2: MODULATE reading a 24-bit frame, alpha 127 unless the texel is black.
         // uPremul folds the source alpha into the colour for the GS's additive and subtractive blends,
-        // whose alpha can exceed 1. uWhole cuts the texel and MODULATE down to whole steps as the GS
-        // does (and PCSX2's shaders: trunc(t * 255 + 0.05), trunc(C * T / 128)).
+        // whose alpha can exceed 1. uWhole 1 cuts the texel and MODULATE down to whole steps as the GS
+        // does (and PCSX2's shaders: trunc(t * 255 + 0.05), trunc(C * T / 128)); 2 is DIM's source,
+        // the 124/256 of a step its blend takes away.
         const val GS_FS = """#version 300 es
             precision highp float;
             uniform highp sampler2D uTex;
@@ -517,6 +526,7 @@ internal class Ps2Gl {
                     c = t * vCol;
                     if (uWhole == 1) c.rgb = floor(floor(t.rgb * 255.0 + 0.05) * floor(vCol.rgb * 128.0 + 0.5) / 128.0) / 255.0;
                 }
+                if (uWhole == 2) c.rgb = vec3(124.0 / 65280.0);
                 c.rgb = clamp(c.rgb, 0.0, 1.0);
                 if (uPremul == 1) c.rgb *= c.a;
                 o = vec4(clamp(c.rgb, 0.0, 1.0), clamp(c.a, 0.0, 1.0));

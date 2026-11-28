@@ -120,7 +120,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         frame.bind()
         if (st.black > 0f) {
             gl.gfull(0f, 0f, 0f, st.black)
-            gl.gflush(0, Ps2Gl.Gs.BLEND)
+            gl.gflush(0, Ps2Gl.Gs.DIM)
         } else if (st.veil > 0f) {
             veil(st.veil)
         }
@@ -148,7 +148,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             gl.g(o0[0], o0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(o1[0], o1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f0[0], f0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
             gl.g(o1[0], o1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f0[0], f0[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha); gl.g(f1[0], f1[1], 0f, 1f, 0f, 0f, 0f, 0f, 0f, alpha)
         }
-        gl.gflush(0, Ps2Gl.Gs.BLEND)
+        gl.gflush(0, Ps2Gl.Gs.DIM)
     }
 
     // ---- the tunnel ----
@@ -179,13 +179,18 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             put(k, j); put(k, j + 1); put(k + 1, j)
             put(k, j + 1); put(k + 1, j); put(k + 1, j + 1)
         }
-        gl.gflush(kabe, Ps2Gl.Gs.OFF)
+        gl.gflush(kabe, Ps2Gl.Gs.OFF, whole = true)
     }
 
-    /** A full-frame copy of [src] into the bound target, modulated by (r, g, b); [ct24] reads it as the GS's 24-bit frame. */
+    /**
+     * A full-frame copy of [src] into the bound target, modulated by (r, g, b) in the GS's whole steps;
+     * [ct24] reads it as the GS's 24-bit frame. The menu's tunnel through the veil's window is a few
+     * steps bright, and the GS's cut of its violet tint (55, 40, 60) leaves it half that and violet,
+     * where a rounded tint left a grey-white crescent under the orbs.
+     */
     private fun copyFrom(src: Ps2Gl.Target, r: Float = 128f, g: Float = 128f, b: Float = 128f, ct24: Boolean = false) {
         gl.gfull(r, g, b, 128f)
-        gl.gflush(src.tex, Ps2Gl.Gs.OFF, ct24 = ct24)
+        gl.gflush(src.tex, Ps2Gl.Gs.OFF, ct24 = ct24, whole = true)
     }
 
     // ---- the clock's rods ----
