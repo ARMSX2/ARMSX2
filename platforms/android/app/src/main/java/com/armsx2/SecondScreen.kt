@@ -639,13 +639,6 @@ object SecondScreen {
         private var coverLabel: TextView? = null
 
         private fun buildCoverTile(): View {
-            val image = android.widget.ImageView(context).apply {
-                // FIT_CENTER, not CENTER_CROP. Box art is portrait and a grid cell is not, so
-                // cropping to fill ate the top and bottom of the cover -- the parts with the
-                // logo and the title on them. Fitting shows the whole cover and letterboxes it
-                // against the tile background instead.
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            }
             // A label UNDER the image rather than instead of it. With no game, or before the
             // fetch lands, an empty box is indistinguishable from a broken tile -- and this tile
             // is blank far more often than the text ones, because it depends on a download.
@@ -655,6 +648,19 @@ object SecondScreen {
                 textSize = 13f
                 maxLines = 3
                 text = I18n.get("secondScreen.tile.cover")
+            }
+            // Title is only a fallback: hidden whenever there is a cover to show.
+            val image = object : android.widget.ImageView(context) {
+                override fun setImageDrawable(d: android.graphics.drawable.Drawable?) {
+                    super.setImageDrawable(d)
+                    label.visibility = if (d == null) View.VISIBLE else View.GONE
+                }
+            }.apply {
+                // FIT_CENTER, not CENTER_CROP. Box art is portrait and a grid cell is not, so
+                // cropping to fill ate the top and bottom of the cover -- the parts with the
+                // logo and the title on them. Fitting shows the whole cover and letterboxes it
+                // against the tile background instead.
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             }
             coverImage = image
             coverLabel = label
