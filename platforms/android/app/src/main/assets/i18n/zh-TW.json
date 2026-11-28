@@ -2300,5 +2300,9 @@
  "ps2.aspect": "長寬比",
  "ps2.aspect.full": "全螢幕",
  "ps2.aspect.desc": "全螢幕會將 PS2 模式延伸到螢幕邊緣。4:3 保持主機原本的比例，兩側留邊。",
- "ps2.settingsNote": "ARMSX2 的其他設定位於「系統設定」。"
+ "ps2.settingsNote": "ARMSX2 的其他設定位於「系統設定」。",
+ "covers.source": "封面來源",
+ "covers.source.default": "預設 (xlenore)",
+ "covers.source.desc": "封面的下載來源：與 xlenore 的 ps2-covers 結構相同的 GitHub 儲存庫（寫作 owner/repo），或包含 {serial} 的網址。covers 資料夾中以序號或標題命名的封面優先使用；名稱以 _3d 結尾的用於 3D 樣式。",
+ "covers.source.invalid": "請填寫 owner/repo 形式的 GitHub 儲存庫，或包含 {serial} 的 http(s) 網址。"
 }

@@ -582,6 +582,20 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
             editor = Ps2Editor.Range(0f, 255f, 5f, { Ps2BrowserColor.channel(shift).toFloat() }, { Ps2BrowserColor.setChannel(shift, Math.round(it)) }, { "${Math.round(it)}" }),
             value = { "${Ps2BrowserColor.channel(shift)}" },
         ))
+        // Where covers come from (#1086): typed on the keyboard; Triangle goes back to xlenore's.
+        add(Ps2Node.Setting(
+            key = "library.coverSource", title = str("covers.source"),
+            editor = Ps2Editor.Text(
+                get = { com.armsx2.CoverSource.custom.value },
+                set = { v ->
+                    if (com.armsx2.CoverSource.valid(v)) com.armsx2.CoverSource.set(v)
+                    else controller.tell(I18n.get("covers.source.invalid"), error = true)
+                },
+            ),
+            value = { com.armsx2.CoverSource.custom.value.ifEmpty { I18n.get("covers.source.default") } },
+            description = str("covers.source.desc"),
+            options = listOf(Ps2Option(str("covers.source.default")) { com.armsx2.CoverSource.set("") }),
+        ))
         add(Ps2Node.Setting(
             key = "library.spin", title = motion,
             editor = Ps2Editor.Choice(spinLabels, { if (MemcardCovers.spin.value) 0 else 1 }) { i -> MemcardCovers.setSpin(i == 0) },

@@ -2300,5 +2300,9 @@
  "ps2.aspect": "Proporcje obrazu",
  "ps2.aspect.full": "Pełny ekran",
  "ps2.aspect.desc": "Pełny ekran rozciąga Tryb PS2 do krawędzi ekranu. 4:3 zachowuje proporcje konsoli, z pasami po bokach.",
- "ps2.settingsNote": "Pozostałe ustawienia ARMSX2 znajdziesz w Konfiguracji systemu."
+ "ps2.settingsNote": "Pozostałe ustawienia ARMSX2 znajdziesz w Konfiguracji systemu.",
+ "covers.source": "Źródło okładek",
+ "covers.source.default": "Domyślne (xlenore)",
+ "covers.source.desc": "Skąd pobierane są okładki: repozytorium GitHub o układzie jak ps2-covers xlenore, podane jako owner/repo, albo adres zawierający {serial}. Okładki z folderu covers nazwane numerem seryjnym lub tytułem mają pierwszeństwo; dla stylu 3D zakończ nazwę na _3d.",
+ "covers.source.invalid": "Podaj repozytorium GitHub jako owner/repo albo adres http(s) zawierający {serial}."
 }

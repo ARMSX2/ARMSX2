@@ -2300,5 +2300,9 @@
  "ps2.aspect": "نسبت تصویر",
  "ps2.aspect.full": "تمام صفحه",
  "ps2.aspect.desc": "تمام صفحه حالت PS2 را تا لبه‌های صفحه گسترش می‌دهد. 4:3 شکل خود کنسول را با نوار در دو طرف نگه می‌دارد.",
- "ps2.settingsNote": "بقیه تنظیمات ARMSX2 در پیکربندی سیستم است."
+ "ps2.settingsNote": "بقیه تنظیمات ARMSX2 در پیکربندی سیستم است.",
+ "covers.source": "منبع کاورها",
+ "covers.source.default": "پیش‌فرض (xlenore)",
+ "covers.source.desc": "جایی که کاورها از آن دانلود می‌شوند: یک مخزن GitHub با ساختاری مثل ps2-covers متعلق به xlenore، به شکل owner/repo، یا نشانی‌ای که {serial} در آن باشد. کاورهای پوشه covers که با سریال یا عنوان نام‌گذاری شده‌اند اولویت دارند؛ برای سبک سه‌بعدی، نام را با _3d تمام کنید.",
+ "covers.source.invalid": "یک مخزن GitHub به شکل owner/repo یا یک نشانی http(s) که {serial} در آن باشد وارد کنید."
 }

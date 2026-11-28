@@ -2300,5 +2300,9 @@
  "ps2.aspect": "화면비",
  "ps2.aspect.full": "전체 화면",
  "ps2.aspect.desc": "전체 화면은 PS2 모드를 화면 가장자리까지 넓힙니다. 4:3은 본체 원래 비율을 유지하고 양옆에 띠를 둡니다.",
- "ps2.settingsNote": "ARMSX2의 나머지 설정은 시스템 설정에 있습니다."
+ "ps2.settingsNote": "ARMSX2의 나머지 설정은 시스템 설정에 있습니다.",
+ "covers.source": "표지 출처",
+ "covers.source.default": "기본값 (xlenore)",
+ "covers.source.desc": "표지를 내려받을 곳입니다. xlenore의 ps2-covers와 같은 구조의 GitHub 저장소(owner/repo 형식) 또는 {serial}이 들어간 주소를 입력하세요. covers 폴더에 시리얼이나 제목 이름으로 넣은 표지가 먼저 쓰이며, 3D 스타일은 이름 끝에 _3d를 붙이세요.",
+ "covers.source.invalid": "GitHub 저장소를 owner/repo 형식으로 입력하거나 {serial}이 들어간 http(s) 주소를 입력하세요."
 }

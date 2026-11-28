@@ -739,7 +739,7 @@ internal fun creatorGroups(packs: List<TextureCatalog.Pack>): List<CreatorGroup>
 }
 
 /** The game's flat cover, from the same cover set as the library's covers. */
-internal fun packCoverUrl(serial: String) = "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/$serial.jpg"
+internal fun packCoverUrl(serial: String) = com.armsx2.CoverSource.ps2Url(serial, use3d = false)
 
 // A game's packs together, then by pack name; keys lower-cased so "Zelda" does not sort before
 // "ape escape". By serial, a multi-region pack sits under its lowest serial.

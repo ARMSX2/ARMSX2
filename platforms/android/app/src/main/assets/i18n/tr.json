@@ -2300,5 +2300,9 @@
  "ps2.aspect": "En Boy Oranı",
  "ps2.aspect.full": "Tam ekran",
  "ps2.aspect.desc": "Tam ekran, PS2 Modu'nu ekranın kenarlarına kadar genişletir. 4:3, konsolun kendi oranını korur ve yanlarda bant bırakır.",
- "ps2.settingsNote": "ARMSX2'nin diğer ayarları Sistem Yapılandırması'nda."
+ "ps2.settingsNote": "ARMSX2'nin diğer ayarları Sistem Yapılandırması'nda.",
+ "covers.source": "Kapak kaynağı",
+ "covers.source.default": "Varsayılan (xlenore)",
+ "covers.source.desc": "Kapakların indirileceği yer: xlenore'un ps2-covers deposuyla aynı düzende bir GitHub deposu (owner/repo şeklinde) ya da içinde {serial} geçen bir adres. covers klasöründe seri numarası veya başlıkla adlandırılmış kapaklar önce kullanılır; 3D stil için adın sonuna _3d ekleyin.",
+ "covers.source.invalid": "GitHub deposunu owner/repo şeklinde ya da içinde {serial} geçen bir http(s) adresi olarak girin."
 }

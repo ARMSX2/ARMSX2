@@ -2300,5 +2300,9 @@
  "ps2.aspect": "Rapporto d'aspetto",
  "ps2.aspect.full": "Schermo intero",
  "ps2.aspect.desc": "Schermo intero allarga la Modalità PS2 fino ai bordi dello schermo. 4:3 mantiene la forma della console, con bande ai lati.",
- "ps2.settingsNote": "Le altre impostazioni di ARMSX2 sono in Configurazione del sistema."
+ "ps2.settingsNote": "Le altre impostazioni di ARMSX2 sono in Configurazione del sistema.",
+ "covers.source": "Fonte delle copertine",
+ "covers.source.default": "Predefinita (xlenore)",
+ "covers.source.desc": "Da dove vengono scaricate le copertine: un repository GitHub organizzato come ps2-covers di xlenore, scritto owner/repo, oppure un indirizzo che contiene {serial}. Le copertine nella cartella covers chiamate col seriale o col titolo hanno la precedenza; termina il nome con _3d per lo stile 3D.",
+ "covers.source.invalid": "Indica un repository GitHub come owner/repo, oppure un indirizzo http(s) che contiene {serial}."
 }

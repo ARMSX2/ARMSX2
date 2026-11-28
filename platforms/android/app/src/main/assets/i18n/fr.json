@@ -2300,5 +2300,9 @@
   "ps2.aspect": "Format d'image",
   "ps2.aspect.full": "Plein écran",
   "ps2.aspect.desc": "Plein écran étend le Mode PS2 jusqu'aux bords de l'écran. 4:3 garde la forme de la console, avec des bandes sur les côtés.",
-  "ps2.settingsNote": "Les autres réglages d'ARMSX2 sont dans Configuration du système."
+  "ps2.settingsNote": "Les autres réglages d'ARMSX2 sont dans Configuration du système.",
+  "covers.source": "Source des jaquettes",
+  "covers.source.default": "Par défaut (xlenore)",
+  "covers.source.desc": "D'où les jaquettes sont téléchargées : un dépôt GitHub organisé comme ps2-covers de xlenore, écrit owner/repo, ou une adresse contenant {serial}. Les jaquettes du dossier covers nommées par numéro de série ou par titre passent en premier ; terminez le nom par _3d pour le style 3D.",
+  "covers.source.invalid": "Indiquez un dépôt GitHub sous la forme owner/repo, ou une adresse http(s) contenant {serial}."
 }

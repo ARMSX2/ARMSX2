@@ -2300,5 +2300,9 @@
  "ps2.aspect": "อัตราส่วนภาพ",
  "ps2.aspect.full": "เต็มจอ",
  "ps2.aspect.desc": "เต็มจอจะขยายโหมด PS2 ไปจนสุดขอบจอ ส่วน 4:3 จะคงสัดส่วนเดิมของเครื่อง โดยมีแถบด้านข้าง",
- "ps2.settingsNote": "การตั้งค่าอื่นๆ ของ ARMSX2 อยู่ใน การกำหนดค่าระบบ"
+ "ps2.settingsNote": "การตั้งค่าอื่นๆ ของ ARMSX2 อยู่ใน การกำหนดค่าระบบ",
+ "covers.source": "แหล่งที่มาของปก",
+ "covers.source.default": "ค่าเริ่มต้น (xlenore)",
+ "covers.source.desc": "แหล่งที่ดาวน์โหลดปก: คลัง GitHub ที่จัดแบบเดียวกับ ps2-covers ของ xlenore เขียนเป็น owner/repo หรือที่อยู่ที่มี {serial} อยู่ ปกในโฟลเดอร์ covers ที่ตั้งชื่อตามซีเรียลหรือชื่อเกมจะถูกใช้ก่อน และใส่ _3d ท้ายชื่อสำหรับแบบ 3D",
+ "covers.source.invalid": "ใส่คลัง GitHub ในรูปแบบ owner/repo หรือที่อยู่ http(s) ที่มี {serial} อยู่"
 }

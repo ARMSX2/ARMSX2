@@ -169,6 +169,16 @@ internal fun Ps2GameArt(
         Ps2BrowserArt.COVERS_3D -> true
         else -> CoverArtStyle.use3d.value
     }
+    // A cover of the player's own (the covers folder, by file name, serial or title) first, as the
+    // library shows it.
+    val context = LocalContext.current
+    val custom = if (game == null) null else remember(game.uri, use3d, com.armsx2.CustomCovers.version.value) {
+        com.armsx2.CustomCovers.matchIn(com.armsx2.CustomCovers.cached(context), game, use3d)?.let { android.net.Uri.fromFile(it).toString() }
+    }
+    if (custom != null) {
+        Ps2Cover(custom, null, title, focused, coverModifier)
+        return
+    }
     val url = game?.coverUrlAs(use3d)
     if (url == null) {
         Ps2DiscIcon(title, focused, coverModifier)

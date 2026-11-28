@@ -2299,5 +2299,9 @@
   "ps2.aspect": "Rêjeya wêneyê",
   "ps2.aspect.full": "Ekrana tevahî",
   "ps2.aspect.desc": "Ekrana tevahî Moda PS2 heta keviyên ekranê fireh dike. 4:3 şiklê konsolê diparêze, bi xetan li aliyan.",
-  "ps2.settingsNote": "Mîhengên din ên ARMSX2 di Mîhengên Pergalê de ne."
+  "ps2.settingsNote": "Mîhengên din ên ARMSX2 di Mîhengên Pergalê de ne.",
+  "covers.source": "Çavkaniya bergan",
+  "covers.source.default": "Standard (xlenore)",
+  "covers.source.desc": "Cihê ku berg jê têne daxistin: depoyeke GitHub wek ps2-covers ya xlenore, bi şiklê owner/repo, an navnîşaneke ku {serial} tê de ye. Bergên di peldanka covers de yên bi rêzejimar an sernavê hatine navkirin pêşî têne bikaranîn; ji bo şêwaza 3D navê bi _3d biqedîne.",
+  "covers.source.invalid": "Depoyeke GitHub wek owner/repo binivîse, an navnîşaneke http(s) ku {serial} tê de ye."
 }

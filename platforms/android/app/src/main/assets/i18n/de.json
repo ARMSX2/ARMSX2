@@ -2300,5 +2300,9 @@
  "ps2.aspect": "Seitenverhältnis",
  "ps2.aspect.full": "Vollbild",
  "ps2.aspect.desc": "Vollbild zieht den PS2-Modus bis an die Bildschirmränder. 4:3 behält die Form der Konsole, mit Balken an den Seiten.",
- "ps2.settingsNote": "Die übrigen Einstellungen von ARMSX2 findest du in der Systemkonfiguration."
+ "ps2.settingsNote": "Die übrigen Einstellungen von ARMSX2 findest du in der Systemkonfiguration.",
+ "covers.source": "Cover-Quelle",
+ "covers.source.default": "Standard (xlenore)",
+ "covers.source.desc": "Woher Cover geladen werden: ein GitHub-Repository mit dem Aufbau von xlenores ps2-covers, angegeben als owner/repo, oder eine Adresse mit {serial}. Cover im Ordner covers, benannt nach Seriennummer oder Titel, haben Vorrang; hänge _3d an den Namen für den 3D-Stil an.",
+ "covers.source.invalid": "Gib ein GitHub-Repository als owner/repo an oder eine http(s)-Adresse mit {serial}."
 }

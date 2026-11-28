@@ -1367,6 +1367,10 @@ fun HomeScreen(
         }
     }
 
+    if (com.armsx2.CoverSource.editing.value) {
+        CoverSourceSheet(onDismiss = { com.armsx2.CoverSource.editing.value = false })
+    }
+
     manageCategory?.let { category ->
         CategoryManageSheet(
             category = category,
@@ -1384,6 +1388,66 @@ fun HomeScreen(
                 manageCategory = null
             },
         )
+    }
+}
+
+/**
+ * Where covers are downloaded from (#1086): a GitHub repository laid out like xlenore's ps2-covers
+ * (owner/repo), or an address with {serial} in it; Default goes back to xlenore's.
+ */
+@Composable
+private fun CoverSourceSheet(onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(com.armsx2.CoverSource.custom.value) }
+    val ok = com.armsx2.CoverSource.valid(text)
+    com.armsx2.ui.common.PadModal(
+        key = "cover-source",
+        onDismiss = onDismiss,
+        alignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SectionTitle(str("covers.source"))
+                Text(
+                    str("covers.source.desc"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = !ok,
+                    placeholder = { Text("xlenore/ps2-covers") },
+                    supportingText = if (ok) null else ({ Text(str("covers.source.invalid")) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        com.armsx2.CoverSource.set("")
+                        onDismiss()
+                    }) { Text(str("covers.source.default")) }
+                    androidx.compose.material3.TextButton(
+                        enabled = ok,
+                        onClick = {
+                            com.armsx2.CoverSource.set(text)
+                            onDismiss()
+                        },
+                    ) { Text(str("action.save")) }
+                }
+            }
+        }
     }
 }
 
@@ -1834,6 +1898,17 @@ private fun LibraryOverflowMenu(
                 }
             }
         }
+        // Where covers come from (#1086): xlenore's, or another repository or address.
+        run {
+            val source = com.armsx2.CoverSource.custom.value
+            LibraryOverflowItem(
+                glyph = "\u2193",
+                label = str("covers.source"),
+                trailing = source.ifEmpty { str("covers.source.default") }.let { if (it.length > 20) it.take(19) + "\u2026" else it },
+            ) {
+                closeThen { com.armsx2.CoverSource.editing.value = true }
+            }
+        }
         LibraryOverflowItem(
             glyph = "A/あ",
             label = str("games.overflow.englishTitles"),
@@ -2244,7 +2319,7 @@ private fun GameCover(
     val coverRegion = com.armsx2.CoverRegionIndex.region.intValue
     val coverPins = com.armsx2.CoverRegionIndex.perGameGeneration.intValue
     val customCoverMap = LocalCustomCoverMap.current
-    val custom = remember(game.uri, customCoverMap) { CustomCovers.matchIn(customCoverMap, game) }
+    val custom = remember(game.uri, customCoverMap, CoverArtStyle.use3d.value) { CustomCovers.matchIn(customCoverMap, game) }
     // A save icon from the player's own memory cards, when Memory Card Covers is on. A cover set
     // by hand still wins; box art is what's left.
     val memcardOn = com.armsx2.memcard.MemcardCovers.enabled.value

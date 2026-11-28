@@ -2300,5 +2300,9 @@
   "ps2.aspect": "アスペクト比",
   "ps2.aspect.full": "フルスクリーン",
   "ps2.aspect.desc": "フルスクリーンでは PS2モードを画面の端まで広げます。4:3 では本体本来の形のまま、左右に帯を表示します。",
-  "ps2.settingsNote": "ARMSX2 のその他の設定は「システム設定」にあります。"
+  "ps2.settingsNote": "ARMSX2 のその他の設定は「システム設定」にあります。",
+  "covers.source": "カバーの取得元",
+  "covers.source.default": "既定 (xlenore)",
+  "covers.source.desc": "カバーのダウンロード元です。xlenore の ps2-covers と同じ構成の GitHub リポジトリ (owner/repo の形式)、または {serial} を含むアドレスを指定します。covers フォルダにシリアル番号やタイトルの名前で置いたカバーが優先されます。3D スタイル用には名前の末尾に _3d を付けてください。",
+  "covers.source.invalid": "GitHub リポジトリを owner/repo の形式で入力するか、{serial} を含む http(s) アドレスを入力してください。"
 }

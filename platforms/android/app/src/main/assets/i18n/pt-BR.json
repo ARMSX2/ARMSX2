@@ -2302,5 +2302,9 @@
  "ps2.aspect": "Proporção",
  "ps2.aspect.full": "Tela cheia",
  "ps2.aspect.desc": "Tela cheia estende o Modo PS2 até as bordas da tela. 4:3 mantém o formato do console, com faixas nas laterais.",
- "ps2.settingsNote": "As demais configurações do ARMSX2 ficam em Configuração do sistema."
+ "ps2.settingsNote": "As demais configurações do ARMSX2 ficam em Configuração do sistema.",
+ "covers.source": "Fonte das capas",
+ "covers.source.default": "Padrão (xlenore)",
+ "covers.source.desc": "De onde as capas são baixadas: um repositório do GitHub organizado como o ps2-covers do xlenore, escrito como owner/repo, ou um endereço com {serial}. As capas da pasta covers com o nome do serial ou do título vêm primeiro; termine o nome com _3d para o estilo 3D.",
+ "covers.source.invalid": "Informe um repositório do GitHub como owner/repo, ou um endereço http(s) com {serial}."
 }

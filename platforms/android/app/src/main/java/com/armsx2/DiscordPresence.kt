@@ -64,10 +64,7 @@ data class DiscordFriend(
      * this device's choice to make, not theirs.
      */
     val coverUrl: String? get() = serial.takeIf { it.isNotBlank() }?.let { s ->
-        arcadeCoverUrl(s) ?: if (CoverArtStyle.use3d.value)
-            "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/3d/$s.png"
-        else
-            "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/$s.jpg"
+        arcadeCoverUrl(s) ?: CoverSource.ps2Url(s, CoverArtStyle.use3d.value)
     }
 }
 
