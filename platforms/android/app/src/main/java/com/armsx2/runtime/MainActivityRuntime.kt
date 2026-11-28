@@ -2210,6 +2210,18 @@ open class MainActivityRuntime : ComponentActivity() {
 
             copyAssetAll(applicationContext, "resources")
 
+            // The pictures in resources/ (the fullscreen UI's icons and backgrounds) are the core's,
+            // not the player's: a .nomedia keeps them out of the phone's gallery. Only that folder:
+            // screenshots and covers stay in the gallery. The folder is scanned once as the file goes
+            // in, so pictures the gallery already listed leave it now rather than at its next scan.
+            runCatching {
+                val res = File(root, "resources")
+                val nomedia = File(res, ".nomedia")
+                if (res.isDirectory && !nomedia.exists() && nomedia.createNewFile()) {
+                    android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(res.absolutePath), null, null)
+                }
+            }
+
             // On any new install of the app, drop what GPU caches from before the stamped format left
             // (LegacyGpuCache). The current caches stay: each carries the stamps of what it depends on and
             // discards itself on a mismatch, so a wipe here only made every game compile everything again

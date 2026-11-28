@@ -7533,10 +7533,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setShaderChainParams(
     // pushes are, so a slider shows its change as it moves.
     if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
     {
-        Host::RunOnCPUThread([]() {
-            if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
-                MTGS::PresentCurrentFrame();
-        });
+        // One redraw waiting at a time: a dragged slider sends values faster than frames are drawn,
+        // and each queued a redraw of its own. The one waiting draws with the newest values, and a
+        // value that comes while it draws queues the next.
+        static std::atomic<bool> s_redraw_queued{false};
+        if (!s_redraw_queued.exchange(true))
+        {
+            Host::RunOnCPUThread([]() {
+                s_redraw_queued.store(false);
+                if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
+                    MTGS::PresentCurrentFrame();
+            });
+        }
     }
 }
 

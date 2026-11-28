@@ -377,13 +377,27 @@ private fun HostRow(host: RemotePlayHostInfo, onJoin: () -> Unit) {
 
 /** "192.168.1.20" or "192.168.1.20:38433". */
 private fun joinAddress(context: Context, text: String) {
-    val value = text.trim()
-    if (value.isEmpty()) return
-    val colon = value.lastIndexOf(':')
-    // A port out of range is no port: the address is tried on the usual one.
-    val port = if (colon > 0) value.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } else null
-    val host = if (port != null) value.substring(0, colon) else value
+    val (host, port) = remotePlayAddress(text) ?: return
     RemotePlayViewerActivity.start(context, host, port ?: RemotePlayProtocol.PORT, host)
+}
+
+/**
+ * A typed address as host and port: "192.168.1.20", "192.168.1.20:38433", "[fe80::1]:38433", or a
+ * bare IPv6 address (its colons are its own, not a port's). A port out of range is no port: the
+ * address is tried on the usual one. Null for nothing typed.
+ */
+internal fun remotePlayAddress(text: String): Pair<String, Int?>? {
+    val value = text.trim()
+    if (value.isEmpty()) return null
+    fun port(s: String) = s.toIntOrNull()?.takeIf { it in 1..65535 }
+    if (value.startsWith("[") && value.contains(']')) {
+        val end = value.indexOf(']')
+        return value.substring(1, end) to port(value.substring(end + 1).removePrefix(":"))
+    }
+    if (value.count { it == ':' } != 1) return value to null
+    val colon = value.indexOf(':')
+    val p = port(value.substring(colon + 1))
+    return (if (p != null) value.substring(0, colon) else value) to p
 }
 
 /** Hosting, in the in-game menu's Friends overlay. */
