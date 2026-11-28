@@ -368,7 +368,13 @@ object SecondScreen {
         }.getOrNull()
     }
 
-    private fun refresh(context: Context) {
+    private fun refresh(context: Context, retry: Boolean = false) {
+        // A fresh look (a display added, the app back in front) starts the retries below over, and
+        // leaves none of an earlier chain waiting.
+        if (!retry) {
+            handler.removeCallbacks(retryRefresh)
+            retries = 0
+        }
         if (!enabled.value || !foreground) { detach(); return }
         val target = secondaryDisplay(context)
         if (target == null) { detach(); return }
@@ -380,14 +386,22 @@ object SecondScreen {
             p.show()
             presentation = p
             applyOsdRouting()
-        }.onFailure {
+        }.onFailure { e ->
             // Cold start: the host window isn't visible yet, so the system rejects the panel. Retry.
-            // Contributed by LuK1337 (PR #1088).
-            if (retries++ < 20) handler.postDelayed({ refresh(context) }, 50)
+            // Contributed by LuK1337 (PR #1088). Each wait twice the last, 50 ms to 1.6 s (about three
+            // seconds in all), so a slow first frame is still caught without twenty quick tries.
+            if (retries < RETRY_MS.size) {
+                if (retries == 0) android.util.Log.w("ARMSX2", "second screen panel refused, retrying: ${e.message}")
+                retryContext = context.applicationContext
+                handler.postDelayed(retryRefresh, RETRY_MS[retries++])
+            }
         }.onSuccess { retries = 0 }
     }
 
     private var retries = 0
+    private var retryContext: Context? = null
+    private val retryRefresh = Runnable { retryContext?.let { refresh(it, retry = true) } }
+    private val RETRY_MS = longArrayOf(50, 100, 200, 400, 800, 1600)
 
     /** The panel itself. */
     private class Panel(context: Context, display: Display) : Presentation(context, display) {
