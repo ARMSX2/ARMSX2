@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.SystemClock
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.method.TransformationMethod
@@ -43,20 +44,29 @@ internal object Ps2SecondScreen {
 
     /**
      * The Browser's room as the panel's ground: the BIOS's grey lit from the top left (as
-     * [browserRoom] draws it), or that light in the Browser's colour when one is chosen (Color
-     * Cycle turning with time). Dynamic follows a chosen item, which the panel has none of: grey.
+     * [browserRoom] draws it), or that light in the Browser's colour as the menus take it: Dynamic's
+     * last (the chosen item's, the running game's), Color Cycle turning on the menus' own clock, or
+     * the player's own. A change eases over as the menus' rooms do.
      */
     class Room : Drawable() {
         private val paint = Paint()
+        /** The colour drawn, easing from [from] to [to] since [easeStart]; the console's grey is white here. */
+        private var from = WHITE
+        private var to = WHITE
+        private var easeStart = 0L
+        private val redraw = Runnable { invalidateSelf() }
 
         override fun draw(canvas: Canvas) {
-            val col = roomColour()
+            val now = SystemClock.uptimeMillis()
+            val target = roomColour() ?: WHITE
+            val cycling = Ps2BrowserColor.mode.intValue == Ps2BrowserColor.CYCLE
+            if (cycling) { from = target; to = target } else if (target != to) { from = colourAt(now); to = target; easeStart = now }
+            val col = colourAt(now)
             fun shade(x: Float, l: Int, r: Int) = (l + (r - l) * x).toInt().coerceIn(0, 251)
+            fun lit(level: Int, k: Int) = ((level + 4) * k / 255f).toInt().coerceIn(0, 255)
             fun corner(x: Float, top: Boolean): Int {
                 val v = if (top) shade(x, 172, 82) else shade(x, 122, 42)
                 val b = if (top) shade(x, 172, 72) else shade(x, 122, 32)
-                if (col == null) return Color.rgb(v + 4, v + 4, b + 4)
-                fun lit(level: Int, k: Int) = ((level + 4) * k / 255f).toInt().coerceIn(0, 255)
                 return Color.rgb(lit(v, (col shr 16) and 0xFF), lit(v, (col shr 8) and 0xFF), lit(b, col and 0xFF))
             }
             val l = bounds.left.toFloat(); val t = bounds.top.toFloat()
@@ -64,6 +74,20 @@ internal object Ps2SecondScreen {
             val pos = floatArrayOf(l, t, r, t, l, b, r, t, l, b, r, b)
             val cols = intArrayOf(corner(0f, true), corner(1f, true), corner(0f, false), corner(1f, true), corner(0f, false), corner(1f, false))
             canvas.drawVertices(Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, cols, 0, null, 0, 0, paint)
+            // Drawn again while the colour moves (the panel's own tick sees a setting change).
+            if (cycling || now - easeStart < EASE_MS) {
+                unscheduleSelf(redraw)
+                scheduleSelf(redraw, now + if (cycling) CYCLE_FRAME_MS else EASE_FRAME_MS)
+            }
+        }
+
+        private fun colourAt(now: Long): Int {
+            val x = ((now - easeStart) / EASE_MS.toFloat()).coerceIn(0f, 1f)
+            fun ch(shift: Int): Int {
+                val a = (from shr shift) and 0xFF
+                return (a + (((to shr shift) and 0xFF) - a) * x).roundToInt()
+            }
+            return (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
         }
 
         override fun setAlpha(alpha: Int) = Unit
@@ -75,12 +99,16 @@ internal object Ps2SecondScreen {
     /** The Browser's colour as 0xRRGGBB, or null for the BIOS's grey. */
     private fun roomColour(): Int? = when (Ps2BrowserColor.mode.intValue) {
         Ps2BrowserColor.CUSTOM -> Ps2BrowserColor.rgb.intValue
-        Ps2BrowserColor.CYCLE -> {
-            val hue = ((System.nanoTime() / 1e9 / 40.0) % 1.0).toFloat() * 360f
-            Color.HSVToColor(floatArrayOf(hue.coerceIn(0f, 359.9f), 0.55f, 1f)) and 0xFFFFFF
-        }
+        Ps2BrowserColor.CYCLE -> Color.HSVToColor(floatArrayOf(Ps2BrowserColor.cycleAt(System.nanoTime()) * 360f, 0.55f, 1f)) and 0xFFFFFF
+        Ps2BrowserColor.DYNAMIC -> Ps2BrowserColor.dynamicShown.takeIf { it >= 0 }
         else -> null
     }
+
+    /** The grey room is the room lit white; a change of colour eases over as long as the menus' (and is drawn at this pace). */
+    private const val WHITE = 0xFFFFFF
+    private const val EASE_MS = 400L
+    private const val EASE_FRAME_MS = 33L
+    private const val CYCLE_FRAME_MS = 66L
 
     /**
      * Every text on the panel in the BIOS's letters and every button as a PS2 Mode tile: walked once

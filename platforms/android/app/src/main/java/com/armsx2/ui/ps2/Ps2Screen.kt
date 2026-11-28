@@ -68,7 +68,10 @@ fun Ps2Screen() {
         )
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { com.armsx2.memcard.MemcardCovers.forPs2Mode.value = false }
+        // A game run from PS2 Mode takes the screen from it, but the game's menu is still PS2 Mode's:
+        // the icons stay until PS2 Mode is left ([Ps2Mode.exit]), so that menu shows the game by its
+        // icon and Dynamic lights its room in the icon's colours, as the Browser did.
+        onDispose { if (!Ps2Mode.active.value) com.armsx2.memcard.MemcardCovers.forPs2Mode.value = false }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(boot) {

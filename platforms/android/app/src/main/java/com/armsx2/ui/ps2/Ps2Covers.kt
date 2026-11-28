@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -84,6 +85,19 @@ object Ps2BrowserColor {
         rgb.intValue = (rgb.intValue and (0xFF shl shift).inv()) or (v shl shift)
         MainActivityRuntime.prefs.edit { putInt(KEY_RGB, rgb.intValue) }
     }
+
+    /**
+     * Where Color Cycle is at [nanos] (System.nanoTime()'s clock, as a frame's time is), 0..1: once
+     * round every hue in 40 seconds, on one clock for every screen, so the second screen's room
+     * turns with the menus'.
+     */
+    fun cycleAt(nanos: Long): Float = ((nanos / 1e9 / 40.0) % 1.0).toFloat().coerceIn(0f, 0.9997f)
+
+    /**
+     * The colour Dynamic last lit a room in, 0xRRGGBB (-1 before any): the second screen's room
+     * takes it, so it follows the Browser's choice and the running game as the menus do.
+     */
+    @Volatile var dynamicShown: Int = -1
 }
 
 /**
@@ -96,15 +110,11 @@ internal fun rememberPs2RoomColor(art: Ps2Art?): Color? {
     val mode = Ps2BrowserColor.mode.intValue
     val backdrop = if (mode == Ps2BrowserColor.DYNAMIC) rememberPs2Backdrop(art) else null
     val last = remember { intArrayOf(0) }
-    val cycle by produceState(0f, mode) {
+    val cycle by produceState(Ps2BrowserColor.cycleAt(System.nanoTime()), mode) {
         if (mode != Ps2BrowserColor.CYCLE) return@produceState
-        // Timed from the first frame's own clock: a frame's time can be a little before the
-        // System.nanoTime() read when this starts, and a hue below 0 is refused (it crashed).
-        var start = -1L
-        while (true) androidx.compose.runtime.withFrameNanos {
-            if (start < 0L) start = it
-            value = ((it - start).coerceAtLeast(0L) / 1e9f / 40f) % 1f
-        }
+        // On the clock itself, never a difference of two reads (a frame's time can be a little
+        // before a System.nanoTime() read, and a hue below 0 is refused: it crashed).
+        while (true) androidx.compose.runtime.withFrameNanos { value = Ps2BrowserColor.cycleAt(it) }
     }
     val target: Color? = when (mode) {
         Ps2BrowserColor.CUSTOM -> Color(0xFF000000.toInt() or Ps2BrowserColor.rgb.intValue)
@@ -117,6 +127,10 @@ internal fun rememberPs2RoomColor(art: Ps2Art?): Color? {
         else -> null
     }
     if (target == null) return null
+    if (mode == Ps2BrowserColor.DYNAMIC) {
+        val shown = target.toArgb() and 0xFFFFFF
+        androidx.compose.runtime.SideEffect { Ps2BrowserColor.dynamicShown = shown }
+    }
     // Cycle moves every frame already; the others ease over as they change.
     if (mode == Ps2BrowserColor.CYCLE) return target
     val eased by androidx.compose.animation.animateColorAsState(target, tween(400), label = "roomColour")

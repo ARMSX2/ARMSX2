@@ -48,6 +48,7 @@ object Ps2Mode {
         Ps2Music.stop()
         Ps2Ui.controller.closeAll()
         active.value = false
+        com.armsx2.memcard.MemcardCovers.forPs2Mode.value = false
         Ps2Input.clear()
         MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, false) }
     }
