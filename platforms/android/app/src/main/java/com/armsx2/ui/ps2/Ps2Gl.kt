@@ -446,11 +446,14 @@ internal class Ps2Gl {
         // texel x the vertex colour and that x the alpha each cut down to a step, as PCSX2's own
         // shaders cut them (trunc(t * 255 + 0.05), trunc(C * T / 128)), so a glow fades out where the
         // console's does; kept fractional, the edge of every glow stayed on as a pale haze.
+        // Its coordinates are highp: the whole frame is drawn to the screen through this (up to some
+        // 1900 pixels across), and a GPU that keeps mediump at 16 bits (Mali, PowerVR) placed each
+        // texel up to a pixel off, the picture shimmering; Adreno happened to keep them at 32.
         const val FS_TEX = """#version 300 es
             precision mediump float;
             uniform highp sampler2D uTex;
             uniform int uGs;
-            in vec2 vUv;
+            in highp vec2 vUv;
             in vec4 vCol;
             out vec4 o;
             void main() {
