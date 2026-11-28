@@ -20,12 +20,19 @@ import kotlin.math.sin
  */
 object Ps2Sound {
     const val RATE = 48000
+
+    /**
+     * The BIOS's sound driver keeps the PS1's pitch scale (0x1000 = 44.1 kHz) and converts every
+     * pitch to the SPU2's (0x1000 = 48 kHz) by x 44100 / 48000: a tone's root note, and an effect's
+     * stored pitch, play at 44.1 kHz.
+     */
+    const val PS1_SCALE = 44100.0 / 48000.0
     private val COEF = arrayOf(intArrayOf(0, 0), intArrayOf(60, 0), intArrayOf(115, -52), intArrayOf(98, -55), intArrayOf(122, -60))
 
-    private class Sample(val pcm: FloatArray, val loop: Int)  // loop < 0: one-shot
+    internal class Sample(val pcm: FloatArray, val loop: Int)  // loop < 0: one-shot
 
     /** ADPCM sample starting at byte [addr]; looped samples restart at their loop-start block. */
-    private fun decode(body: ByteArray, addr: Int): Sample {
+    internal fun decode(body: ByteArray, addr: Int): Sample {
         var out = FloatArray(28 * 256)
         var n = 0
         var s1 = 0; var s2 = 0; var loop = -1; var pos = addr
@@ -111,17 +118,17 @@ object Ps2Sound {
         }
     }
 
-    private fun panGains(p: Float): Pair<Float, Float> {
+    internal fun panGains(p: Float): Pair<Float, Float> {
         val a = p.coerceIn(0f, 127f) / 127f * (PI / 2)
         return Pair(cos(a).toFloat(), sin(a).toFloat())
     }
 
-    private class Tone(val root: Int, val fine: Int, val addr: Int, val adsr1: Int, val adsr2: Int,
+    internal class Tone(val root: Int, val fine: Int, val addr: Int, val adsr1: Int, val adsr2: Int,
                        val vol: Int, val pan: Int, val kmin: Int, val kmax: Int, val reverb: Boolean)
-    private class Program(val vol: Int, val pan: Int, val tones: List<Tone>)
+    internal class Program(val vol: Int, val pan: Int, val tones: List<Tone>)
 
     /** The music bank: program table at the u32 at +0x10; program p's offset at table+2+2p. */
-    private fun programs(hd: ByteArray): Map<Int, Program> {
+    internal fun programs(hd: ByteArray): Map<Int, Program> {
         val table = Ps2Bios.u32(hd, 0x10)
         val count = Ps2Bios.u16(hd, table)
         val out = HashMap<Int, Program>()
@@ -209,7 +216,7 @@ object Ps2Sound {
             if (start >= total) continue
             val offAt = (((if (n.off >= 0) n.off else end) - n.t) * RATE).toInt()
             val env = envelope(n.tone.adsr1, n.tone.adsr2, offAt, min(total - start, offAt + 8 * RATE))
-            val ratio = 2.0.pow((n.key - n.tone.root + n.tone.fine / 128.0) / 12.0)
+            val ratio = PS1_SCALE * 2.0.pow((n.key - n.tone.root + n.tone.fine / 128.0) / 12.0)
             val gain = (n.vel / 127f) * (n.tone.vol / 127f) * (n.prog.vol / 127f) * (n.vol / 127f)
             val (gl, gr) = panGains(((n.tone.pan - 64) + (n.prog.pan - 64) + n.pan).toFloat())
             voice(s, ratio, env, gl * gain, gr * gain, dryL, dryR, start)
@@ -245,8 +252,8 @@ object Ps2Sound {
             val rev = Ps2Bios.u16(hd, v + 14) and 0x80 != 0
             val s = decode(bd, Ps2Bios.u32(hd, v + 16))
             val env = envelope(a1, a2, if (s.loop >= 0) (0.3 * RATE).toInt() else total, total)
-            voice(s, pitch / 4096.0, env, vl, vr, l, r, 0)
-            if (rev) voice(s, pitch / 4096.0, env, vl, vr, wl, wr, 0)
+            voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, l, r, 0)
+            if (rev) voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, wl, wr, 0)
         }
         reverb(wl, wr)
         for (i in 0 until total) { l[i] += 0.35f * wl[i]; r[i] += 0.35f * wr[i] }
@@ -279,8 +286,8 @@ object Ps2Sound {
                 val rev = Ps2Bios.u16(hd, v + 14) and 0x80 != 0
                 val s = decode(bd, Ps2Bios.u32(hd, v + 16))
                 val env = envelope(a1, a2, if (s.loop >= 0) (0.3 * RATE).toInt() else total, total)
-                voice(s, pitch / 4096.0, env, vl, vr, l, r, 0)
-                if (rev) voice(s, pitch / 4096.0, env, vl, vr, wl, wr, 0)
+                voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, l, r, 0)
+                if (rev) voice(s, PS1_SCALE * pitch / 4096.0, env, vl, vr, wl, wr, 0)
                 any = true
             }
         }
