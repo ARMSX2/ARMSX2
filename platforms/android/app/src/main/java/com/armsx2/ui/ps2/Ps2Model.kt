@@ -37,6 +37,13 @@ sealed class Ps2Editor {
 
     /** Stepped in place (the quick menu's cycling rows): Left and Right step it at once, Cross closes it. */
     class Step(val step: (Int) -> Unit) : Ps2Editor()
+
+    /**
+     * Clock Adjustment: a date and time set field by field from [start], as the console's is (Left
+     * and Right between the fields, Up and Down to change one); Cross gives it to [set], Circle
+     * leaves it as it was. The value being set is [Ps2Clock.editing].
+     */
+    class Clock(val start: () -> Long, val set: (Long) -> Unit) : Ps2Editor()
 }
 
 /** How a line of a page is drawn: a heading, body text, a quieter note, or a picture. */
@@ -343,6 +350,21 @@ class Ps2Controller {
                         Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
                     }
                 }
+                is Ps2Editor.Clock -> {
+                    val fields = Ps2Clock.fields()
+                    if (dx != 0) {
+                        val next = (e.choice + dx).coerceIn(0, fields.lastIndex)
+                        if (next != e.choice) {
+                            e.choice = next
+                            Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                        }
+                    } else if (dy != 0 && Ps2Clock.editing.longValue != 0L) {
+                        // Up counts on, as the console's does.
+                        Ps2Clock.editing.longValue = Ps2Clock.step(Ps2Clock.editing.longValue, fields[e.choice.coerceIn(0, fields.lastIndex)], -dy)
+                        Ps2Now.millis.longValue = Ps2Clock.editing.longValue
+                        Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                    }
+                }
                 is Ps2Editor.Choice, is Ps2Editor.Toggle -> {
                     val count = if (ed is Ps2Editor.Choice) ed.labels.size else 2
                     // The console changes a value with Left and Right ("< value >"); Up and Down too.
@@ -419,9 +441,11 @@ class Ps2Controller {
                 is Ps2Editor.Toggle -> ed.set(e.choice == 0)
                 is Ps2Editor.Choice -> ed.set(e.choice)
                 is Ps2Editor.Range -> ed.set(e.value)
+                is Ps2Editor.Clock -> Ps2Clock.editing.longValue.takeIf { it != 0L }?.let { ed.set(it) }
                 is Ps2Editor.Text, is Ps2Editor.Step -> {}
             }
             editing = null
+            Ps2Clock.editing.longValue = 0L
             Ps2Sounds.play(Ps2Sounds.Sfx.DECIDE)
             return
         }
@@ -481,6 +505,11 @@ class Ps2Controller {
                     is Ps2Editor.Choice -> Editing(node, ed.get().coerceIn(0, (ed.labels.size - 1).coerceAtLeast(0)), 0f)
                     is Ps2Editor.Range -> Editing(node, 0, ed.get())
                     is Ps2Editor.Step -> Editing(node, 0, 0f)
+                    is Ps2Editor.Clock -> {
+                        Ps2Clock.editing.longValue = ed.start()
+                        Ps2Now.millis.longValue = Ps2Clock.editing.longValue
+                        Editing(node, 0, 0f)
+                    }
                     is Ps2Editor.Text -> return
                 }
             }
@@ -509,7 +538,10 @@ class Ps2Controller {
             options != null -> options = null
             // A range applies as it moves, so backing out keeps where it was left; a list applies
             // only on Cross, so backing out is a cancel.
-            editing != null -> editing = null
+            editing != null -> {
+                editing = null
+                Ps2Clock.editing.longValue = 0L
+            }
             panel != null -> if (panelBack?.invoke() != true) panel = null
             // Out of the Browser to the main menu the way the BIOS goes: its light slides off as the
             // room goes dark, and the menu comes back after ([finishLeaving]).
@@ -600,6 +632,7 @@ class Ps2Controller {
         }
         options = null
         editing = null
+        Ps2Clock.editing.longValue = 0L
         panel = null
         while (levels.isNotEmpty()) {
             val closed = levels.removeAt(levels.lastIndex)

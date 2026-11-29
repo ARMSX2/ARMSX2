@@ -2298,7 +2298,7 @@
   "ps2.copyProtected": "Ev dane parastî ne û nayên kopîkirin.",
   "ps2.aspect": "Rêjeya wêneyê",
   "ps2.aspect.full": "Ekrana tevahî",
-  "ps2.aspect.desc": "Ekrana tevahî Moda PS2 heta keviyên ekranê fireh dike. 4:3 şiklê konsolê diparêze, bi xetan li aliyan.",
+  "ps2.aspect.desc": "Ekrana tevahî bê xetên reş hemû ekranê tijî dike. Ekrana fireh Moda PS2 ber bi aliyan ve fireh dike û xetên konsolê li jor û jêr diparêze. 4:3 şiklê konsolê diparêze, bi xetan li aliyan.",
   "ps2.settingsNote": "Mîhengên din ên ARMSX2 di Mîhengên Pergalê de ne.",
   "covers.source": "Çavkaniya bergan",
   "covers.source.default": "Standard (xlenore)",
@@ -2307,5 +2307,10 @@
   "ps2.otherLocation": "Cihekî din",
   "ps2.allFiles.ask": "Ji bo ku ji vir li hemû peldankan bigere, ARMSX2 pêdivî bi gihîştina hemû pelan heye. Niha destûr bidî?",
   "ps2.thisGame": "Ev Lîstik",
-  "ps2.biosUnreadable": "Moda PS2 nikare menûyên vê BIOS-ê bixwîne. Ji bo bikaranîna Moda PS2, BIOS-eke din hilbijêre."
+  "ps2.biosUnreadable": "Moda PS2 nikare menûyên vê BIOS-ê bixwîne. Ji bo bikaranîna Moda PS2, BIOS-eke din hilbijêre.",
+  "ps2.aspect.wide": "Ekrana fireh",
+  "ps2.clockAdjust": "Eyarkirina saetê",
+  "ps2.clockAdjust.desc": "Saeta Moda PS2 bi xwe eyar dike: dîrok û dema li ser ekranên wê, û saeta vê odeyê ku çîva saetê tê de vêdikeve. Jor û Jêr qadekê diguherînin, Çep û Rast di navbera qadan de diçin, Xaç saetê eyar dike. Dema amûrê bi kar bîne vedigere saeta amûrê.",
+  "ps2.deviceTime": "Dema amûrê bi kar bîne",
+  "ps2.deviceTime.desc": "Vekirî: Moda PS2 dîrok û dema amûrê nîşan dide. Girtî: bi saeta ku di Eyarkirina saetê de hatiye eyarkirin dixebite. Eyarkirina saetê vê digire."
 }

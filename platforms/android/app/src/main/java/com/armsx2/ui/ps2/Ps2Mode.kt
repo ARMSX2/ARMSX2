@@ -69,13 +69,30 @@ object Ps2Mode {
  * or the console's own 4:3 with bars at the sides. Browser > Settings and System Configuration.
  */
 object Ps2Aspect {
-    private const val KEY = "ps2.aspect43"
+    /** The old on/off for 4:3, read once for a player who chose it before there were three shapes. */
+    private const val KEY_43 = "ps2.aspect43"
+    private const val KEY = "ps2.aspectMode"
 
-    val fourThree = mutableStateOf(runCatching { MainActivityRuntime.prefs.getBoolean(KEY, false) }.getOrDefault(false))
+    /** The whole screen, no bars: the rooms and scenes run on under the top bar and the hints and, on a screen taller than 4:3, above and below the BIOS's 448 rows. */
+    const val FULL = 0
+    /** As the BIOS lays its screens out: widened to the sides, its black strips above and below. */
+    const val WIDE = 1
+    /** The console's 4:3, black at the sides. */
+    const val FOUR_THREE = 2
 
-    fun set(on: Boolean) {
-        fourThree.value = on
-        MainActivityRuntime.prefs.edit { putBoolean(KEY, on) }
+    val mode = androidx.compose.runtime.mutableIntStateOf(
+        runCatching {
+            val p = MainActivityRuntime.prefs
+            p.getInt(KEY, -1).takeIf { it in FULL..FOUR_THREE } ?: if (p.getBoolean(KEY_43, false)) FOUR_THREE else FULL
+        }.getOrDefault(FULL),
+    )
+
+    val fourThree: Boolean get() = mode.intValue == FOUR_THREE
+    val full: Boolean get() = mode.intValue == FULL
+
+    fun set(value: Int) {
+        mode.intValue = value.coerceIn(FULL, FOUR_THREE)
+        MainActivityRuntime.prefs.edit { putInt(KEY, mode.intValue) }
     }
 }
 

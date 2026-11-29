@@ -23,6 +23,103 @@ object Ps2Clock {
     val time = mutableIntStateOf(stored(KEY_TIME) ?: if (device24h()) H24 else H12)
     val date = mutableIntStateOf(stored(KEY_DATE) ?: deviceOrder())
 
+    private const val KEY_DEVICE = "ps2.deviceTime"
+    private const val KEY_OFFSET = "ps2.clockOffset"
+
+    /** PS2 Mode keeps the device's time (as it does until Clock Adjustment sets its own). */
+    val deviceTime = androidx.compose.runtime.mutableStateOf(
+        runCatching { MainActivityRuntime.prefs.getBoolean(KEY_DEVICE, true) }.getOrDefault(true)
+    )
+
+    /** The clock Clock Adjustment set, as its difference from the device's time: it runs on from there as the console's does. */
+    private var offset = runCatching { MainActivityRuntime.prefs.getLong(KEY_OFFSET, 0L) }.getOrDefault(0L)
+
+    /**
+     * While Clock Adjustment is open, the date and time being set (0 when it is not): the top bar
+     * and System Configuration's clock show it, standing still, as the console's do.
+     */
+    val editing = androidx.compose.runtime.mutableLongStateOf(0L)
+
+    /** Now, on PS2 Mode's clock. */
+    fun now(): Long {
+        val e = editing.longValue
+        if (e != 0L) return e
+        return System.currentTimeMillis() + if (deviceTime.value) 0L else offset
+    }
+
+    /** Clock Adjustment: from now on the clock reads [millis] and runs on from it. */
+    fun set(millis: Long) {
+        offset = millis - System.currentTimeMillis()
+        deviceTime.value = false
+        MainActivityRuntime.prefs.edit { putLong(KEY_OFFSET, offset); putBoolean(KEY_DEVICE, false) }
+    }
+
+    /** Use Device Time: [on] follows the device's clock again; off goes back to the one last set. */
+    fun useDeviceTime(on: Boolean) {
+        deviceTime.value = on
+        MainActivityRuntime.prefs.edit { putBoolean(KEY_DEVICE, on) }
+    }
+
+    /** Clock Adjustment's fields in the order Date Notation writes the date, then the hour and the minute. */
+    enum class Field { YEAR, MONTH, DAY, HOUR, MINUTE }
+
+    fun fields(): List<Field> = when (date.intValue) {
+        MDY -> listOf(Field.MONTH, Field.DAY, Field.YEAR, Field.HOUR, Field.MINUTE)
+        DMY -> listOf(Field.DAY, Field.MONTH, Field.YEAR, Field.HOUR, Field.MINUTE)
+        else -> listOf(Field.YEAR, Field.MONTH, Field.DAY, Field.HOUR, Field.MINUTE)
+    }
+
+    /**
+     * [millis] with [field] stepped by [delta], round within its range as the console's are (the
+     * year from 2000 to 2099, as its clock counts); a day past the month's end comes back to it.
+     */
+    fun step(millis: Long, field: Field, delta: Int): Long {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        fun wrap(v: Int, lo: Int, hi: Int) = lo + Math.floorMod(v - lo, hi - lo + 1)
+        when (field) {
+            Field.YEAR -> c.set(Calendar.YEAR, wrap(c.get(Calendar.YEAR) + delta, 2000, 2099))
+            Field.MONTH -> {
+                val day = c.get(Calendar.DAY_OF_MONTH)
+                c.set(Calendar.DAY_OF_MONTH, 1)
+                c.set(Calendar.MONTH, wrap(c.get(Calendar.MONTH) + delta, 0, 11))
+                c.set(Calendar.DAY_OF_MONTH, minOf(day, c.getActualMaximum(Calendar.DAY_OF_MONTH)))
+            }
+            Field.DAY -> c.set(Calendar.DAY_OF_MONTH, wrap(c.get(Calendar.DAY_OF_MONTH) + delta, 1, c.getActualMaximum(Calendar.DAY_OF_MONTH)))
+            Field.HOUR -> c.set(Calendar.HOUR_OF_DAY, wrap(c.get(Calendar.HOUR_OF_DAY) + delta, 0, 23))
+            Field.MINUTE -> c.set(Calendar.MINUTE, wrap(c.get(Calendar.MINUTE) + delta, 0, 59))
+        }
+        // A year step from 29 February lands on the 28th rather than rolling into March.
+        if (field == Field.YEAR) c.set(Calendar.DAY_OF_MONTH, minOf(c.get(Calendar.DAY_OF_MONTH), c.getActualMaximum(Calendar.DAY_OF_MONTH)))
+        return c.timeInMillis
+    }
+
+    /**
+     * [millis] as Clock Adjustment shows it, each field on its own so the one being set can stand
+     * out: the date's three in Date Notation's order with their slashes, then the time as Time
+     * Notation writes it (its seconds at :00). [Part.field] is null for the separators.
+     */
+    class Part(val text: String, val field: Field?)
+
+    fun parts(millis: Long): List<Part> {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        val y = c.get(Calendar.YEAR).toString()
+        val m = String.format(Locale.US, "%02d", c.get(Calendar.MONTH) + 1)
+        val d = String.format(Locale.US, "%02d", c.get(Calendar.DAY_OF_MONTH))
+        val h = c.get(Calendar.HOUR_OF_DAY)
+        val min = String.format(Locale.US, "%02d", c.get(Calendar.MINUTE))
+        val out = ArrayList<Part>()
+        for ((k, f) in fields().take(3).withIndex()) {
+            if (k > 0) out += Part("/", null)
+            out += Part(when (f) { Field.YEAR -> y; Field.MONTH -> m; else -> d }, f)
+        }
+        out += Part("  ", null)
+        out += Part(if (time.intValue == H24) "$h" else "${if (h % 12 == 0) 12 else h % 12}", Field.HOUR)
+        out += Part(":", null)
+        out += Part(min, Field.MINUTE)
+        out += Part(if (time.intValue == H24) ":00" else ":00 ${if (h < 12) "AM" else "PM"}", null)
+        return out
+    }
+
     fun setTime(value: Int) {
         time.intValue = value.coerceIn(H12, H24)
         MainActivityRuntime.prefs.edit { putInt(KEY_TIME, time.intValue) }

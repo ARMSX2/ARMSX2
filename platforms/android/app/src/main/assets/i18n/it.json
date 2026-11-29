@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "Questi dati sono protetti e non possono essere copiati.",
  "ps2.aspect": "Rapporto d'aspetto",
  "ps2.aspect.full": "Schermo intero",
- "ps2.aspect.desc": "Schermo intero allarga la Modalità PS2 fino ai bordi dello schermo. 4:3 mantiene la forma della console, con bande ai lati.",
+ "ps2.aspect.desc": "Schermo intero riempie tutto lo schermo, senza bande nere. Panoramico allarga la Modalità PS2 ai lati e mantiene le bande della console sopra e sotto. 4:3 mantiene la forma della console, con bande ai lati.",
  "ps2.settingsNote": "Le altre impostazioni di ARMSX2 sono in Configurazione del sistema.",
  "covers.source": "Fonte delle copertine",
  "covers.source.default": "Predefinita (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "Altra posizione",
  "ps2.allFiles.ask": "Per sfogliare ogni cartella da qui, ARMSX2 ha bisogno dell'accesso a tutti i file. Consentirlo ora?",
  "ps2.thisGame": "Questo gioco",
- "ps2.biosUnreadable": "La modalità PS2 non riesce a leggere i menu di questo BIOS. Scegli un altro BIOS per usare la modalità PS2."
+ "ps2.biosUnreadable": "La modalità PS2 non riesce a leggere i menu di questo BIOS. Scegli un altro BIOS per usare la modalità PS2.",
+ "ps2.aspect.wide": "Panoramico",
+ "ps2.clockAdjust": "Regolazione orologio",
+ "ps2.clockAdjust.desc": "Regola l'orologio della Modalità PS2: la data e l'ora delle sue schermate e l'orologio di questa stanza, la cui barra dell'ora si illumina. Su e Giù cambiano un campo, Sinistra e Destra passano da un campo all'altro, Croce imposta l'orologio. Usa l'ora del dispositivo torna all'orologio del dispositivo.",
+ "ps2.deviceTime": "Usa l'ora del dispositivo",
+ "ps2.deviceTime.desc": "Sì: la Modalità PS2 mostra la data e l'ora del dispositivo. No: segue l'orologio impostato in Regolazione orologio. Impostare l'orologio lo disattiva."
 }

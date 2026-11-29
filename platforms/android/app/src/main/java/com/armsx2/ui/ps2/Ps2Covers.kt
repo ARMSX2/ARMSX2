@@ -312,15 +312,18 @@ private object Ps2BackdropCache {
  * [backdrop] over the whole screen (past the frame's [margin] on each side), at [alpha], with the
  * Browser's bars above and below.
  */
-internal fun DrawScope.ps2Backdrop(backdrop: ImageBitmap, unit: Float, margin: Float, alpha: Float = 1f) {
+internal fun DrawScope.ps2Backdrop(backdrop: ImageBitmap, unit: Float, margin: Float, alpha: Float = 1f, vmargin: Float = 0f) {
     val m = margin * unit
+    val vm = vmargin * unit
     val w = 640f * unit + 2f * m
     val h = 448f * unit
     drawImage(
         backdrop, srcOffset = IntOffset.Zero, srcSize = IntSize(backdrop.width, backdrop.height),
-        dstOffset = IntOffset((-m).toInt(), 0), dstSize = IntSize(w.toInt() + 1, h.toInt() + 1),
+        dstOffset = IntOffset((-m).toInt(), (-vm).toInt()), dstSize = IntSize(w.toInt() + 1, (h + 2f * vm).toInt() + 1),
         alpha = alpha, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
     )
+    // The BIOS's bars above and below, but in Full Screen, where the backdrop runs on under them.
+    if (Ps2Aspect.full) return
     drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(w, 56f * unit))
     drawRect(Color.Black, topLeft = Offset(-m, 392f * unit), size = Size(w, h - 392f * unit))
 }

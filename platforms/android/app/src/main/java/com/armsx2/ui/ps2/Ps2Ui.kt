@@ -183,12 +183,15 @@ internal fun Ps2FrameBox(content: @Composable (unit: Float, frameW: Dp, frameH: 
         val unit = with(LocalDensity.current) { fw.toPx() } / 640f
         // How far the screen goes past the console's 640 on each side, in frame pixels: the rooms
         // are drawn out to the edges, as the GL scene's frame widens to fill the screen.
-        val margin = if (Ps2Aspect.fourThree.value) 0f else with(LocalDensity.current) { ((w - fw) / 2f).toPx() } / unit
+        val margin = if (Ps2Aspect.fourThree) 0f else with(LocalDensity.current) { ((w - fw) / 2f).toPx() } / unit
+        // And how far above and below its 448 rows (a frame row 480 / 448 as tall as a pixel is wide),
+        // when Full Screen fills a screen taller than 4:3.
+        val vmargin = if (!Ps2Aspect.full) 0f else with(LocalDensity.current) { ((h - fh) / 2f).toPx() } / (unit * 480f / 448f)
         // The console's 448 rows fill a 4:3 picture, so a frame pixel is 480/448 as tall as it is wide:
         // everything here is laid out in square frame pixels and stretched as the GL frame is.
         Box(Modifier.size(fw, fh)) {
             Box(Modifier.size(fw, fh).graphicsLayer { scaleY = 480f / 448f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalPs2Margin provides margin.coerceAtLeast(0f)) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPs2Margin provides margin.coerceAtLeast(0f), LocalPs2VMargin provides vmargin.coerceAtLeast(0f)) {
                     content(unit, fw, fh)
                 }
             }
@@ -198,6 +201,9 @@ internal fun Ps2FrameBox(content: @Composable (unit: Float, frameW: Dp, frameH: 
 
 /** How far past the console's 640 frame pixels the screen reaches on each side, in frame pixels. */
 internal val LocalPs2Margin = androidx.compose.runtime.compositionLocalOf { 0f }
+
+/** How far past the console's 448 rows the screen reaches above and below, in frame rows (Full Screen on a tall screen). */
+internal val LocalPs2VMargin = androidx.compose.runtime.compositionLocalOf { 0f }
 
 /** Frame pixels as Dp, for placing composables (icons) in the frame. */
 @Composable
@@ -273,10 +279,13 @@ internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit)
         Ps2Ui.drawing.intValue++
         onDispose { Ps2Ui.drawing.intValue-- }
     }
+    // PS2 Mode's clock is made here, in the composition: its GL thread reads it too (the room's
+    // clock, the orbs), and a state object first made there could not be read by a composition.
+    remember { Ps2Clock.now() }
     // The top bars' clock ([ps2TopBar]) ticks while PS2 Mode's screens are up.
     LaunchedEffect(Unit) {
         while (true) {
-            Ps2Now.millis.longValue = System.currentTimeMillis()
+            Ps2Now.millis.longValue = Ps2Clock.now()
             kotlinx.coroutines.delay(250)
         }
     }
@@ -365,25 +374,39 @@ internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): 
  * [colour], the Browser Color setting's ([rememberPs2RoomColor]), lights it in that colour instead of
  * white, its shading kept.
  */
-internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f, colour: Color? = null) {
-    // The room's quad runs on past the frame's edges as its shading would, out to the screen's.
+internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f, colour: Color? = null, vmargin: Float = 0f) {
+    // The room's quad runs on past the frame's edges as its shading would, out to the screen's: to
+    // the sides, and in Full Screen above and below the 448 rows ([vmargin]).
     val m = margin * unit
-    drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 448f * unit))
+    val vm = vmargin * unit
+    drawRect(Color.Black, topLeft = Offset(-m, -vm), size = Size(640f * unit + 2f * m, 448f * unit + 2f * vm))
     fun shade(x: Float, l: Int, r: Int) = (l + (r - l) * x).toInt().coerceIn(0, 251)
     val x0 = -margin / 640f; val x1 = 1f + margin / 640f
-    fun c(x: Float, top: Boolean): Int {
-        val v = if (top) shade(x, 172, 82) else shade(x, 122, 42)
-        val b = if (top) shade(x, 172, 72) else shade(x, 122, 32)
+    fun level(x: Float, top: Boolean, blue: Boolean): Float =
+        if (blue) (if (top) shade(x, 172, 72) else shade(x, 122, 32)).toFloat()
+        else (if (top) shade(x, 172, 82) else shade(x, 122, 42)).toFloat()
+    // A row's level, run on above and below the 448 rows as it runs down them (t = row / 448).
+    fun c(x: Float, t: Float): Int {
+        fun at(blue: Boolean) = (level(x, true, blue) + (level(x, false, blue) - level(x, true, blue)) * t).toInt().coerceIn(0, 251)
+        val v = at(false); val b = at(true)
         if (colour == null) return android.graphics.Color.rgb(v + 4, v + 4, b + 4)
         fun lit(level: Int, k: Float) = ((level + 4) * k).toInt().coerceIn(0, 255)
         return android.graphics.Color.rgb(lit(v, colour.red), lit(v, colour.green), lit(b, colour.blue))
     }
     val w = 640f * unit; val h = 448f * unit
     val l = -m; val r = w + m
-    val pos = floatArrayOf(l, 0f, r, 0f, l, h, r, 0f, l, h, r, h)
-    val col = intArrayOf(c(x0, true), c(x1, true), c(x0, false), c(x1, true), c(x0, false), c(x1, false))
+    val t0 = -vmargin / 448f; val t1 = 1f + vmargin / 448f
+    val y0 = -vm; val y1 = h + vm
+    val pos = floatArrayOf(l, y0, r, y0, l, y1, r, y0, l, y1, r, y1)
+    val col = intArrayOf(c(x0, t0), c(x1, t0), c(x0, t1), c(x1, t0), c(x0, t1), c(x1, t1))
     drawIntoCanvas { cv ->
         cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
+    }
+    // The BIOS's black strips under the top bar and the hints, but in Full Screen, where the room
+    // runs on under them (and a detail's shade with it).
+    if (Ps2Aspect.full) {
+        tint?.let { drawRect(it, topLeft = Offset(l, y0), size = Size(r - l, y1 - y0)) }
+        return
     }
     drawRect(Color.Black, topLeft = Offset(l, 0f), size = Size(r - l, 56f * unit))
     drawRect(Color.Black, topLeft = Offset(l, 392f * unit), size = Size(r - l, h - 392f * unit))
@@ -535,6 +558,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             },
     ) {
         val margin = LocalPs2Margin.current
+        val vmargin = LocalPs2VMargin.current
         val roomColour by rememberPs2RoomColor(ps2ArtOf(focused))
         // The Browser's memory cards are the scene's to draw (in 3D, as the BIOS draws them, and
         // their flights): it is told where they stand and what is flying, and once it has drawn them
@@ -556,7 +580,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             // The cards' room is the scene's, lit in this colour: handed over as it is drawn, so a
             // colour that moves (Color Cycle) moves there too without this list composing again.
             if (cardsByScene) Ps2Room.roomColour = roomColour?.let { (it.toArgb() and 0xFFFFFF) or 0x01000000 } ?: 0
-            if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour)
+            if (!sceneHasCards) browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin)
             if (backdrop) return@Canvas
             ps2TopBar(font, unit)
             // Where the focused item's name may start: after the page names when they are there.
@@ -736,12 +760,13 @@ internal object Ps2CardFlight {
 @Composable
 internal fun Ps2RoomBackdrop(art: Ps2Art?, unit: Float) {
     val margin = LocalPs2Margin.current
+    val vmargin = LocalPs2VMargin.current
     val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(art) else null
     val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "roomBackdrop")
     val colour by rememberPs2RoomColor(art)
     Canvas(Modifier.fillMaxSize()) {
-        browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
-        if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
+        browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour, vmargin = vmargin)
+        if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit, vmargin)
     }
 }
 
@@ -882,9 +907,9 @@ private fun DrawScope.drawShoulder(name: String, x: Float, y: Float, unit: Float
     ps2TextCentred(font, name, x + w / 2f, y + h / 2f - (inkTop + inkBottom) / 2f * scale, unit, Ps2Colors.Text, scale)
 }
 
-/** The time the top bars show, ticked a few times a second while PS2 Mode's screens are up ([Ps2Overlay]). */
+/** The time the top bars show, on PS2 Mode's clock ([Ps2Clock.now]), ticked a few times a second while its screens are up ([Ps2Overlay]). */
 internal object Ps2Now {
-    val millis = androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
+    val millis = androidx.compose.runtime.mutableLongStateOf(Ps2Clock.now())
 }
 
 /**
@@ -1142,14 +1167,15 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         },
     ) {
         val margin = LocalPs2Margin.current
+        val vmargin = LocalPs2VMargin.current
         // What is shown stands on its own icon's colours, as the console shows a save (and the Icon
         // Museum its icons), easing over as it changes; without an icon, the Browser's dimmed room.
         val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(folder.art) else null
         val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "backdrop")
         val colour by rememberPs2RoomColor(folder.art)
         Canvas(Modifier.fillMaxSize()) {
-            browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour)
-            if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit)
+            browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour, vmargin = vmargin)
+            if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit, vmargin)
             ps2TopBar(font, unit)
             val cx = 470f
             (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
@@ -1215,6 +1241,7 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         },
     ) {
         val margin = LocalPs2Margin.current
+        val vmargin = LocalPs2VMargin.current
         if (under != null) {
             val rx = with(density) { (INFO_BLUR_X * unit).toDp() }
             val ry = with(density) { (INFO_BLUR_Y * unit).toDp() }
@@ -1223,11 +1250,13 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             }
         }
         Canvas(Modifier.fillMaxSize()) {
-            if (under == null) browserRoom(unit, margin = margin)
-            sys?.let { infoWash(it, unit, margin) }
+            if (under == null) browserRoom(unit, margin = margin, vmargin = vmargin)
+            sys?.let { infoWash(it, unit, margin, vmargin) }
             val m = margin * unit
-            drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 56f * unit))
-            drawRect(Color.Black, topLeft = Offset(-m, 392f * unit), size = Size(640f * unit + 2f * m, 56f * unit))
+            if (!Ps2Aspect.full) {
+                drawRect(Color.Black, topLeft = Offset(-m, 0f), size = Size(640f * unit + 2f * m, 56f * unit))
+                drawRect(Color.Black, topLeft = Offset(-m, 392f * unit), size = Size(640f * unit + 2f * m, 56f * unit))
+            }
             ps2TopBar(font, unit)
             val lines = sys?.titleLines?.takeIf { it.isNotEmpty() } ?: listOf(folder.title)
             for ((k, line) in lines.take(2).withIndex()) {
@@ -1267,14 +1296,15 @@ private const val INFO_BLUR_Y = 5f
  * right, as stored: 255 full), in the BIOS's two triangles, at the save's opacity: its
  * (Cs - Cd) x FIX + Cd with FIX the save's 0-128 background alpha.
  */
-private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, margin: Float) {
+private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, margin: Float, vmargin: Float = 0f) {
     val a = (sys.backgroundAlpha / 128f).coerceIn(0f, 1f)
     if (a <= 0f) return
     val m = margin * unit
-    val l = -m; val r = 640f * unit + m; val b = 448f * unit
+    val vm = vmargin * unit
+    val l = -m; val r = 640f * unit + m; val t = -vm; val b = 448f * unit + vm
     val alpha = (a * 255f).roundToInt() shl 24
     val k = sys.backgroundRaw
-    val pos = floatArrayOf(l, 0f, r, 0f, l, b, r, 0f, l, b, r, b)
+    val pos = floatArrayOf(l, t, r, t, l, b, r, t, l, b, r, b)
     val col = intArrayOf(alpha or k[0], alpha or k[1], alpha or k[2], alpha or k[1], alpha or k[2], alpha or k[3])
     drawIntoCanvas { cv ->
         cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
@@ -1326,7 +1356,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     val shown = sysconfEntry(entering, exiting)
     val title = c.levels.lastOrNull()?.node?.title.orEmpty()
     val hints = buildList {
-        if (node is Ps2Node.Setting && node.description != null) add(Ps2Hint(Ps2Button.SQUARE, str("ps2.info")))
+        if (editing == null && node is Ps2Node.Setting && node.description != null) add(Ps2Hint(Ps2Button.SQUARE, str("ps2.info")))
         add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, str("action.back")))
         if (ps2HasOptions(node) && editing == null) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
@@ -1338,6 +1368,16 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 val e = c.editing
+                if (e != null && e.node.editor is Ps2Editor.Clock) {
+                    // Setting the clock: a field picks it; above the value counts it on, below back.
+                    val hit = editorSpans(font, e, 433f).indexOfFirst { fx in it.first..it.second }
+                    when {
+                        fy < 236f -> c.move(0, -1)
+                        fy > 276f -> c.move(0, 1)
+                        hit >= 0 && hit != e.choice -> c.move(hit - e.choice, 0)
+                    }
+                    return@detectTapGestures
+                }
                 if (e != null) {
                     // Editing: a choice laid out in a row is chosen by its word; otherwise left of
                     // the value steps back, right of it on (arrows included), and the value itself sets it.
@@ -1364,6 +1404,17 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             var dragged = 0f
             var across = 0f
             detectDragGestures(onDragStart = { dragged = 0f; across = 0f }) { _, d ->
+                // Setting the clock: drawn up or down, the field counts on or back every 16 frame
+                // pixels; sideways, the next field every 40.
+                if (c.editing?.node?.editor is Ps2Editor.Clock) {
+                    dragged += d.y / unit
+                    while (dragged <= -16f) { c.move(0, -1); dragged += 16f }
+                    while (dragged >= 16f) { c.move(0, 1); dragged -= 16f }
+                    across += d.x / unit
+                    while (across >= 40f) { c.move(1, 0); across -= 40f }
+                    while (across <= -40f) { c.move(-1, 0); across += 40f }
+                    return@detectDragGestures
+                }
                 // Editing, a finger drawn sideways moves the value a step every 14 frame pixels.
                 if (c.editing != null) {
                     across += d.x / unit
@@ -1469,7 +1520,32 @@ private fun DrawScope.drawEditor(font: Ps2ComposeFont, e: Ps2Controller.Editing,
         }
         is Ps2Editor.Range -> arrows(font, ed.format(e.value), e.value > ed.min, e.value < ed.max, cx, y, unit, scale)
         is Ps2Editor.Step -> arrows(font, e.node.value(), true, true, cx, y, unit, scale)
+        is Ps2Editor.Clock -> clockFields(font, e, cx, y, unit, scale)
         is Ps2Editor.Text -> {}
+    }
+}
+
+/**
+ * Clock Adjustment being set, as the console shows it: the date and time with the field being set
+ * in the choice blue and the rest dim, and small marks above and below that field (for touch,
+ * where Up and Down count it).
+ */
+private fun DrawScope.clockFields(font: Ps2ComposeFont, e: Ps2Controller.Editing, cx: Float, y: Float, unit: Float, scale: Float) {
+    val millis = Ps2Clock.editing.longValue.takeIf { it != 0L } ?: return
+    val parts = Ps2Clock.parts(millis)
+    val field = Ps2Clock.fields().getOrNull(e.choice)
+    var x = cx - parts.sumOf { font.width(it.text, scale).toDouble() }.toFloat() / 2f
+    for (part in parts) {
+        val w = font.width(part.text, scale)
+        val chosen = part.field != null && part.field == field
+        ps2Text(font, part.text, x, y, unit, if (chosen) Ps2Colors.Choice else Ps2Colors.Unselected, scale)
+        if (chosen) {
+            val mx = x + w / 2f
+            val mark = Color(0xFFC8C8C8)
+            drawPath(Path().apply { moveTo(mx * unit, (y - 6f) * unit); lineTo((mx - 7f) * unit, (y + 1f) * unit); lineTo((mx + 7f) * unit, (y + 1f) * unit); close() }, mark)
+            drawPath(Path().apply { moveTo(mx * unit, (y + 40f) * unit); lineTo((mx - 7f) * unit, (y + 33f) * unit); lineTo((mx + 7f) * unit, (y + 33f) * unit); close() }, mark)
+        }
+        x += w
     }
 }
 
@@ -1513,6 +1589,19 @@ private fun editorSpans(font: Ps2ComposeFont, e: Ps2Controller.Editing, cx: Floa
         }
         is Ps2Editor.Range -> one(ed.format(e.value))
         is Ps2Editor.Step -> one(e.node.value())
+        is Ps2Editor.Clock -> {
+            // Each field's span, in the order [Ps2Clock.fields] counts them.
+            val millis = Ps2Clock.editing.longValue.takeIf { it != 0L } ?: return emptyList()
+            val parts = Ps2Clock.parts(millis)
+            var x = cx - parts.sumOf { font.width(it.text, scale).toDouble() }.toFloat() / 2f
+            val at = HashMap<Ps2Clock.Field, Pair<Float, Float>>()
+            for (part in parts) {
+                val w = font.width(part.text, scale)
+                part.field?.let { at[it] = (x - 4f) to (x + w + 4f) }
+                x += w
+            }
+            Ps2Clock.fields().mapNotNull { at[it] }
+        }
         is Ps2Editor.Text -> emptyList()
     }
 }

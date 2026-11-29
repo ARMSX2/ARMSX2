@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "Estos datos están protegidos y no se pueden copiar.",
  "ps2.aspect": "Relación de aspecto",
  "ps2.aspect.full": "Pantalla completa",
- "ps2.aspect.desc": "Pantalla completa extiende el Modo PS2 hasta los bordes de la pantalla. 4:3 mantiene la forma de la consola, con barras a los lados.",
+ "ps2.aspect.desc": "Pantalla completa llena toda la pantalla, sin barras negras. Panorámica extiende el Modo PS2 a los lados y mantiene las barras de la consola arriba y abajo. 4:3 mantiene la forma de la consola, con barras a los lados.",
  "ps2.settingsNote": "El resto de los ajustes de ARMSX2 están en Configuración del sistema.",
  "covers.source": "Origen de las portadas",
  "covers.source.default": "Predeterminado (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "Otra ubicación",
  "ps2.allFiles.ask": "Para explorar cualquier carpeta desde aquí, ARMSX2 necesita acceso a todos los archivos. ¿Permitirlo ahora?",
  "ps2.thisGame": "Este juego",
- "ps2.biosUnreadable": "El modo PS2 no puede leer los menús de esta BIOS. Elige otra BIOS para usar el modo PS2."
+ "ps2.biosUnreadable": "El modo PS2 no puede leer los menús de esta BIOS. Elige otra BIOS para usar el modo PS2.",
+ "ps2.aspect.wide": "Panorámica",
+ "ps2.clockAdjust": "Ajuste del reloj",
+ "ps2.clockAdjust.desc": "Ajusta el reloj propio del Modo PS2: la fecha y la hora de sus pantallas y el reloj de esta sala, cuya barra de la hora se ilumina. Arriba y Abajo cambian un campo, Izquierda y Derecha pasan de uno a otro, Equis ajusta el reloj. Usar la hora del dispositivo vuelve al reloj del dispositivo.",
+ "ps2.deviceTime": "Usar la hora del dispositivo",
+ "ps2.deviceTime.desc": "Sí: el Modo PS2 muestra la fecha y la hora del dispositivo. No: usa el reloj ajustado en Ajuste del reloj. Ajustar el reloj lo desactiva."
 }

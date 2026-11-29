@@ -25,14 +25,28 @@ internal class Ps2Gl {
     /** Where the frame starts, in frame pixels (negative when it is wider than the console's). */
     val left: Float get() = (640f - frameW) / 2f
 
+    /**
+     * The frame's height in frame rows: the console's 448, or more on a screen taller than 4:3 when
+     * PS2 Mode fills it ([Ps2Aspect.FULL]): the 448 rows the BIOS composes stay in the middle and the
+     * scene goes on above and below them, as [frameW] widens it to the sides.
+     */
+    var frameH = 448f
+        private set
+
+    /** Where the frame starts, in frame rows (negative when it is taller than the console's). */
+    val top: Float get() = (448f - frameH) / 2f
+
+    /** The render targets' rows to the frame's: a field, half of them, as the console draws. */
+    val fieldH: Float get() = frameH / 2f
+
     /** Render targets' pixels to a console pixel. */
     var scale = 1f
         private set
 
-    /** Sets the frame for a [w] x [h] screen and the targets' [scale]. */
-    fun setFrame(w: Int, h: Int, scale: Float) {
-        // A frame row is 480 / 448 as tall as a frame pixel is wide, as the console's 448 rows fill a 4:3 picture.
-        frameW = if (h > 0) max(640f, 480f * w / h) else 640f
+    /** Sets the frame for a [w] x [h] screen and the targets' [scale]; [tall] lets it reach above and below. */
+    fun setFrame(w: Int, h: Int, scale: Float, tall: Boolean = false) {
+        frameW = frameWidth(w, h)
+        frameH = if (tall) frameHeight(w, h) else 448f
         this.scale = scale
     }
 
@@ -40,7 +54,7 @@ internal class Ps2Gl {
     fun su(x: Float) = (x - left) / frameW
 
     /** A target's v for frame y (render targets are bottom-up in GL). */
-    fun sv(y: Float) = 1f - y / 448f
+    fun sv(y: Float) = 1f - (y - top) / frameH
 
     /**
      * [MASK] writes only the destination's alpha, from the texture's (an alpha mask laid on a face);
@@ -91,18 +105,21 @@ internal class Ps2Gl {
     }
 
     /** Uploads an RGBA image; [repeat] tiles it (the fog), else edges clamp. */
-    fun texture(t: Ps2Texture, linear: Boolean = true, repeat: Boolean = false): Int {
+    fun texture(t: Ps2Texture, linear: Boolean = true, repeat: Boolean = false, mipmap: Boolean = false): Int {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
         val bb = ByteBuffer.allocateDirect(t.rgba.size).order(ByteOrder.nativeOrder())
         bb.put(t.rgba).position(0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-        // Fixed storage, then the image into it.
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, t.width, t.height)
+        // Fixed storage, then the image into it ([mipmap]: its smaller levels too, for a texture
+        // the console samples trilinear as it recedes).
+        val levels = if (mipmap) 1 + (31 - Integer.numberOfLeadingZeros(maxOf(t.width, t.height))) else 1
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, levels, GLES30.GL_RGBA8, t.width, t.height)
         GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, bb)
+        if (mipmap) GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         val f = if (linear) GLES30.GL_LINEAR else GLES30.GL_NEAREST
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, f)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, if (mipmap) GLES30.GL_LINEAR_MIPMAP_LINEAR else f)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, f)
         val w = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, w)
@@ -159,9 +176,9 @@ internal class Ps2Gl {
         val loc = if (tex != 0) texLoc else colLoc
         GLES30.glUseProgram(prog)
         if (tex != 0) GLES30.glUniform1i(loc[1], when (blend) { Blend.ADD_GS -> 1; Blend.ADD_DEST -> 2; else -> 0 })
-        // Frame x from [left] to [left] + [frameW] and y from 0 to 448 fill the target.
+        // Frame x from [left] to [left] + [frameW] and y from [top] to [top] + [frameH] fill the target.
         GLES30.glUniform4f(loc[2], 2f / frameW, 0f, 0f, -640f / frameW)
-        GLES30.glUniform4f(loc[3], 0f, -1f / 224f, 0f, 1f)
+        GLES30.glUniform4f(loc[3], 0f, -2f / frameH, 0f, 1f + 2f * top / frameH)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
@@ -231,7 +248,7 @@ internal class Ps2Gl {
     enum class Zt { NONE, ALWAYS, GREATER }
 
     private var gsProg = 0
-    private val gsLoc = IntArray(5)
+    private val gsLoc = IntArray(6)
     private val gsFloats = FloatArray(10 * 3 * 8192)
     private var gsCount = 0
     private var gsVao = 0
@@ -276,6 +293,7 @@ internal class Ps2Gl {
             gsLoc[2] = GLES30.glGetUniformLocation(gsProg, "uPremul")
             gsLoc[3] = GLES30.glGetUniformLocation(gsProg, "uX")
             gsLoc[4] = GLES30.glGetUniformLocation(gsProg, "uWhole")
+            gsLoc[5] = GLES30.glGetUniformLocation(gsProg, "uY")
             val ids = IntArray(1)
             GLES30.glGenVertexArrays(1, ids, 0); gsVao = ids[0]
             GLES30.glGenBuffers(1, ids, 0); gsVbo = ids[0]
@@ -344,6 +362,7 @@ internal class Ps2Gl {
         GLES30.glUniform1i(gsLoc[2], premul)
         GLES30.glUniform1i(gsLoc[4], if (mode == Gs.DIM) 2 else if (whole) 1 else 0)
         GLES30.glUniform2f(gsLoc[3], 2f / frameW, 640f / frameW)
+        GLES30.glUniform2f(gsLoc[5], 2f / frameH, 1f + 2f * top / frameH)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
@@ -390,14 +409,14 @@ internal class Ps2Gl {
 
     /** A GS sprite over the whole frame, reading the whole of a full-frame target (uv bottom-up). */
     fun gfull(r: Float = 128f, gg: Float = 128f, b: Float = 128f, a: Float = 128f) =
-        gsprite(left, 0f, left + frameW, 448f, 0f, 1f, 1f, 0f, r, gg, b, a)
+        gsprite(left, top, left + frameW, top + frameH, 0f, 1f, 1f, 0f, r, gg, b, a)
 
     /** An untextured sprite over the whole frame. */
-    fun fill(r: Float, g: Float, b: Float, a: Float) = sprite(left, 0f, left + frameW, 448f, 0f, 0f, 1f, 1f, r, g, b, a)
+    fun fill(r: Float, g: Float, b: Float, a: Float) = sprite(left, top, left + frameW, top + frameH, 0f, 0f, 1f, 1f, r, g, b, a)
 
     /** Draws [src] over the whole current target. Render-target textures are bottom-up in GL. */
     fun blit(src: Target, blend: Blend, fix: Int = 128, r: Float = 128f, g: Float = 128f, b: Float = 128f, a: Float = 128f) {
-        sprite(left, 0f, left + frameW, 448f, 0f, 1f, 1f, 0f, r, g, b, a)
+        sprite(left, top, left + frameW, top + frameH, 0f, 1f, 1f, 0f, r, g, b, a)
         flush(src.tex, blend, fix)
     }
 
@@ -424,8 +443,14 @@ internal class Ps2Gl {
         return p
     }
 
-    private companion object {
-        const val VS = """#version 300 es
+    companion object {
+        /** The frame's width for a [w] x [h] screen: a frame row is 480 / 448 as tall as a frame pixel is wide, as the console's 448 rows fill a 4:3 picture. */
+        fun frameWidth(w: Int, h: Int): Float = if (h > 0) max(640f, 480f * w / h) else 640f
+
+        /** The frame's height for a [w] x [h] screen when it fills one taller than 4:3: whole rows, kept even, so a field is whole too. */
+        fun frameHeight(w: Int, h: Int): Float = if (w > 0) max(448f, 2f * kotlin.math.round(448f * 4f * h / (3f * w) / 2f)) else 448f
+
+        private const val VS = """#version 300 es
             layout(location = 0) in vec2 aPos;
             layout(location = 1) in vec2 aUv;
             layout(location = 2) in vec4 aCol;
@@ -449,7 +474,7 @@ internal class Ps2Gl {
         // Its coordinates are highp: the whole frame is drawn to the screen through this (up to some
         // 1900 pixels across), and a GPU that keeps mediump at 16 bits (Mali, PowerVR) placed each
         // texel up to a pixel off, the picture shimmering; Adreno happened to keep them at 32.
-        const val FS_TEX = """#version 300 es
+        private const val FS_TEX = """#version 300 es
             precision mediump float;
             uniform highp sampler2D uTex;
             uniform int uGs;
@@ -473,23 +498,24 @@ internal class Ps2Gl {
             }"""
         // Untextured, the GS writes the vertex colour as it is: 255 is full there, so 128 on this
         // scale is half. Alpha keeps the blend scale, 128 = 1.0.
-        const val FS_COL = """#version 300 es
+        private const val FS_COL = """#version 300 es
             precision mediump float;
             in vec2 vUv;
             in vec4 vCol;
             out vec4 o;
             void main() { o = vec4(clamp(vCol.rgb * 0.5, 0.0, 1.0), clamp(vCol.a, 0.0, 1.0)); }"""
         // Positions arrive multiplied by w, so uv interpolates perspective-correct as the GS's STQ does.
-        const val GS_VS = """#version 300 es
+        private const val GS_VS = """#version 300 es
             layout(location = 0) in vec4 aPos;
             layout(location = 1) in vec2 aUv;
             layout(location = 2) in vec4 aCol;
             uniform vec2 uX;
+            uniform vec2 uY;
             out vec2 vUv;
             out vec4 vCol;
             void main() {
                 float w = aPos.w;
-                gl_Position = vec4(aPos.x * uX.x - w * uX.y, w - aPos.y / 224.0, (aPos.z * 2.0 - 1.0) * w, w);
+                gl_Position = vec4(aPos.x * uX.x - w * uX.y, w * uY.y - aPos.y * uY.x, (aPos.z * 2.0 - 1.0) * w, w);
                 vUv = aUv;
                 vCol = aCol;
             }"""
@@ -499,7 +525,7 @@ internal class Ps2Gl {
         // whose alpha can exceed 1. uWhole 1 cuts the texel and MODULATE down to whole steps as the GS
         // does (and PCSX2's shaders: trunc(t * 255 + 0.05), trunc(C * T / 128)); 2 is DIM's source,
         // the 124/256 of a step its blend takes away.
-        const val GS_FS = """#version 300 es
+        private const val GS_FS = """#version 300 es
             precision highp float;
             uniform highp sampler2D uTex;
             uniform int uMode;

@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "此数据受保护，无法复制。",
  "ps2.aspect": "宽高比",
  "ps2.aspect.full": "全屏",
- "ps2.aspect.desc": "全屏会将 PS2 模式铺满到屏幕边缘。4:3 保持主机原本的比例，两侧留边。",
+ "ps2.aspect.desc": "全屏会铺满整个屏幕，没有黑边。宽屏会将 PS2 模式向两侧延伸，并保留主机上下的黑边。4:3 保持主机原本的比例，两侧留边。",
  "ps2.settingsNote": "ARMSX2 的其余设置在「系统设置」中。",
  "covers.source": "封面来源",
  "covers.source.default": "默认 (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "其他位置",
  "ps2.allFiles.ask": "要从这里浏览所有文件夹，ARMSX2 需要访问所有文件的权限。现在允许吗？",
  "ps2.thisGame": "此游戏",
- "ps2.biosUnreadable": "PS2 模式无法读取此 BIOS 中的菜单。请选择其他 BIOS 来使用 PS2 模式。"
+ "ps2.biosUnreadable": "PS2 模式无法读取此 BIOS 中的菜单。请选择其他 BIOS 来使用 PS2 模式。",
+ "ps2.aspect.wide": "宽屏",
+ "ps2.clockAdjust": "时钟调整",
+ "ps2.clockAdjust.desc": "设置 PS2 模式自己的时钟：屏幕上的日期和时间，以及这个房间里的时钟，对应小时的光棒会亮起。上下键修改数值，左右键切换项目，叉键确定。“使用设备时间”可恢复为设备的时钟。",
+ "ps2.deviceTime": "使用设备时间",
+ "ps2.deviceTime.desc": "开：PS2 模式显示设备的日期和时间。关：按照时钟调整中设置的时钟运行。设置时钟后会自动关闭此项。"
 }

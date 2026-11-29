@@ -70,6 +70,15 @@ object PlayTime {
     fun lastPlayedMillis(serial: String?): Long =
         serial?.takeIf { it.isNotEmpty() }?.let { MainActivityRuntime.prefs.getLong(LAST_PREFIX + it, 0L) } ?: 0L
 
+    /** Every game with play time recorded: its serial, the seconds played and when it was last played. */
+    fun allPlayed(): List<Triple<String, Long, Long>> = runCatching {
+        MainActivityRuntime.prefs.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(SECS_PREFIX)) return@mapNotNull null
+            val serial = key.removePrefix(SECS_PREFIX)
+            Triple(serial, (value as? Long) ?: 0L, lastPlayedMillis(serial))
+        }
+    }.getOrDefault(emptyList())
+
     /** Softcore and hardcore unlock counts against the set size. RetroAchievements tracks the two
      *  separately — a hardcore unlock requires save states, cheats and slow-motion to be off — and
      *  they are not interchangeable, so the library must not present one as the other. Hardcore

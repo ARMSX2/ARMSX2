@@ -2301,7 +2301,7 @@
  "ps2.copyProtected": "Estes dados estão protegidos e não podem ser copiados.",
  "ps2.aspect": "Proporção",
  "ps2.aspect.full": "Tela cheia",
- "ps2.aspect.desc": "Tela cheia estende o Modo PS2 até as bordas da tela. 4:3 mantém o formato do console, com faixas nas laterais.",
+ "ps2.aspect.desc": "Tela cheia preenche a tela inteira, sem faixas pretas. Widescreen estende o Modo PS2 para os lados e mantém as faixas do console em cima e embaixo. 4:3 mantém o formato do console, com faixas nas laterais.",
  "ps2.settingsNote": "As demais configurações do ARMSX2 ficam em Configuração do sistema.",
  "covers.source": "Fonte das capas",
  "covers.source.default": "Padrão (xlenore)",
@@ -2310,5 +2310,10 @@
  "ps2.otherLocation": "Outro local",
  "ps2.allFiles.ask": "Para navegar por qualquer pasta a partir daqui, o ARMSX2 precisa de acesso a todos os arquivos. Permitir agora?",
  "ps2.thisGame": "Este jogo",
- "ps2.biosUnreadable": "O Modo PS2 não consegue ler os menus desta BIOS. Escolha outra BIOS para usar o Modo PS2."
+ "ps2.biosUnreadable": "O Modo PS2 não consegue ler os menus desta BIOS. Escolha outra BIOS para usar o Modo PS2.",
+ "ps2.aspect.wide": "Widescreen",
+ "ps2.clockAdjust": "Ajuste do relógio",
+ "ps2.clockAdjust.desc": "Ajusta o relógio próprio do Modo PS2: a data e a hora nas suas telas e o relógio desta sala, cuja barra da hora se acende. Cima e Baixo mudam um campo, Esquerda e Direita passam de um campo a outro, X ajusta o relógio. Usar a hora do aparelho volta ao relógio do aparelho.",
+ "ps2.deviceTime": "Usar a hora do aparelho",
+ "ps2.deviceTime.desc": "Ligado: o Modo PS2 mostra a data e a hora do aparelho. Desligado: ele segue o relógio ajustado em Ajuste do relógio. Ajustar o relógio desliga esta opção."
 }

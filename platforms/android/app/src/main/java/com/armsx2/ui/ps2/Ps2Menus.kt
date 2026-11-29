@@ -468,6 +468,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     val patchesTitle = str("patches.dialog.patchesAndCheats")
     val bootBios = str("bios.boot.title")
     val notation = ps2NotationNodes()
+    val clock = ps2ClockNodes()
     // Memory Cards, Load / Manage Saves, the icon screens and Texture Packs are the Browser's own
     // (its settings page): they show what it shows, in its room.
     val screens = listOf(
@@ -489,17 +490,43 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         launch,
         exit,
     )
-    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { tabs + screens }
+    // Clock Adjustment first, as the console lists it.
+    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { clock + tabs + screens }
 }
 
-/** PS2 Mode's shape ([Ps2Aspect]): Full Screen or 4:3. */
+/**
+ * Clock Adjustment, the first of the console's System Configuration: the date and time PS2 Mode
+ * shows (its top bars, and this room's clock with its hour rod), set field by field and running on
+ * from there; and Use Device Time, which goes back to the device's own (as PS2 Mode starts).
+ */
+@Composable
+private fun ps2ClockNodes(): List<Ps2Node> {
+    val (on, off) = ps2OnOff()
+    return listOf(
+        Ps2Node.Setting(
+            "sysconf.clock", str("ps2.clockAdjust"),
+            // From the minute it is now, its seconds at 0, as the console starts it.
+            Ps2Editor.Clock({ Ps2Clock.now().let { it - Math.floorMod(it, 60_000L) } }) { Ps2Clock.set(it) },
+            { Ps2Clock.dateTime(Ps2Now.millis.longValue) },
+            description = str("ps2.clockAdjust.desc"),
+        ),
+        Ps2Node.Setting(
+            "sysconf.deviceTime", str("ps2.deviceTime"),
+            Ps2Editor.Toggle({ Ps2Clock.deviceTime.value }) { Ps2Clock.useDeviceTime(it) },
+            { if (Ps2Clock.deviceTime.value) on else off },
+            description = str("ps2.deviceTime.desc"),
+        ),
+    )
+}
+
+/** PS2 Mode's shape ([Ps2Aspect]): Full Screen, Widescreen (the BIOS's strips kept) or 4:3, in that order. */
 @Composable
 internal fun ps2AspectNode(key: String): Ps2Node.Setting {
-    val labels = listOf(str("ps2.aspect.full"), "4:3")
+    val labels = listOf(str("ps2.aspect.full"), str("ps2.aspect.wide"), "4:3")
     return Ps2Node.Setting(
         key, str("ps2.aspect"),
-        Ps2Editor.Choice(labels, { if (Ps2Aspect.fourThree.value) 1 else 0 }) { i -> Ps2Aspect.set(i == 1) },
-        { labels[if (Ps2Aspect.fourThree.value) 1 else 0] },
+        Ps2Editor.Choice(labels, { Ps2Aspect.mode.intValue }) { i -> Ps2Aspect.set(i) },
+        { labels[Ps2Aspect.mode.intValue.coerceIn(0, labels.lastIndex)] },
         description = str("ps2.aspect.desc"),
     )
 }

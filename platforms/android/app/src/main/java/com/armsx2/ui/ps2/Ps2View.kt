@@ -153,8 +153,9 @@ class Ps2View(
         val (vx, vy, vw, vh) = letterbox(width, height)
         // GL's viewport origin is bottom left; the view's is top left.
         val top = height - (vy + vh)
-        val fw = max(640f, 480f * vw / vh.coerceAtLeast(1))
-        return Pair((640f - fw) / 2f + (x - vx) / vw * fw, (y - top) / vh * 448f)
+        val fw = Ps2Gl.frameWidth(vw, vh)
+        val fh = if (Ps2Aspect.full) Ps2Gl.frameHeight(vw, vh) else 448f
+        return Pair((640f - fw) / 2f + (x - vx) / vw * fw, (448f - fh) / 2f + (y - top) / vh * fh)
     }
 
     private inner class RenderThread(private val st: SurfaceTexture, @Volatile private var w: Int, @Volatile private var h: Int) : Thread("ps2-gl") {
@@ -398,12 +399,15 @@ class Ps2View(
         fun letterbox(w: Int, h: Int): IntArray {
             val aspect = 4f / 3f
             return when {
+                // The whole screen, whatever its shape: the frame widens to a wide one and grows
+                // taller for a tall one ([Ps2Gl.frameHeight]).
+                Ps2Aspect.full -> intArrayOf(0, 0, w, h)
                 w.toFloat() / h.coerceAtLeast(1) < aspect -> {
                     val vh = (w / aspect).toInt()
                     intArrayOf(0, (h - vh) / 2, w, vh)
                 }
                 // The console's 4:3 asked for: a band in the middle, black at the sides.
-                Ps2Aspect.fourThree.value -> {
+                Ps2Aspect.fourThree -> {
                     val vw = (h * aspect).toInt()
                     intArrayOf((w - vw) / 2, 0, vw, h)
                 }
@@ -453,6 +457,7 @@ internal class Ps2Scene(
     private var builtW = -1
     private var builtH = -1
     private var builtScale = 0f
+    private var builtTall = false
 
     /**
      * Sets the frame for a [w] x [h] surface at [scale] times the console's resolution, and makes
@@ -460,15 +465,16 @@ internal class Ps2Scene(
      */
     private fun prepare(w: Int, h: Int, scale: Float) {
         val (_, _, vw, vh) = Ps2View.letterbox(w, h)
-        gl.setFrame(vw, vh, scale)
-        if (vw == builtW && vh == builtH && scale == builtScale) return
+        val tall = Ps2Aspect.full
+        gl.setFrame(vw, vh, scale, tall)
+        if (vw == builtW && vh == builtH && scale == builtScale && tall == builtTall) return
         if (builtW >= 0) { target.release(); scratch.release() }
         val tw = (gl.frameW * scale).roundToInt().coerceAtLeast(1)
-        val th = (224f * scale).roundToInt().coerceAtLeast(1)
+        val th = (gl.fieldH * scale).roundToInt().coerceAtLeast(1)
         target = Ps2Gl.Target(tw, th)
         scratch = Ps2Gl.Target(tw, th)
         sysRoom?.resize(tw, th)
-        builtW = vw; builtH = vh; builtScale = scale
+        builtW = vw; builtH = vh; builtScale = scale; builtTall = tall
     }
 
     /** Draws the frame on the screen: the whole surface, or the band [Ps2View.letterbox] gives a narrow one. */
@@ -782,8 +788,9 @@ internal class Ps2Scene(
 
     private val stage = Ps2SysRoom.Stage()
 
+    /** The time the room's clock shows: PS2 Mode's ([Ps2Clock.now]), or the one Clock Adjustment is setting. */
     private fun clockNow(): Ps2SysRoom.Clock {
-        val now = java.time.LocalTime.now()
+        val now = java.time.Instant.ofEpochMilli(Ps2Clock.now()).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
         return Ps2SysRoom.Clock(now.hour, now.minute, now.second + now.nano / 1e9f)
     }
 
@@ -830,6 +837,9 @@ internal class Ps2Scene(
         // The fog keeps its own depth scale; the roll is the one the cubes measure, from -4.56 degrees.
         val roll = -4.56f * DEG + bootRoll(f)
         rc = cos(roll); rs = sin(roll)
+        // The towers of the games played stand under the fog, drawn first as the BIOS draws them,
+        // seen by the cubes' camera.
+        towers?.let { val r = bootRoll(f); it.draw(f, bootTravel(f), cos(r), sin(r)) }
         fogPlanes(t, c)
         lights(f)
         bootCubes(f)
@@ -1100,8 +1110,8 @@ internal class Ps2Scene(
     // ---- the orbs ----
 
     /**
-     * The BIOS sets its orbs by the clock, so the ring's look is the time of day: here the device's,
-     * as the console's is the one its System Configuration keeps. [wallNow] is the time of day
+     * The BIOS sets its orbs by the clock, so the ring's look is the time of day: here PS2 Mode's
+     * ([Ps2Clock.now]), as the console's is the one its System Configuration keeps. [wallNow] is the time of day
      * (seconds since local midnight) read at frame [wallF]; any other frame's is a 1 / [FIELDS]
      * second step a frame from it, so a trail's older points are the orbs' places at their own times.
      */
@@ -1110,7 +1120,7 @@ internal class Ps2Scene(
 
     private fun syncClock(f: Float) {
         wallF = f
-        wallNow = java.time.LocalTime.now().toNanoOfDay() / 1e9
+        wallNow = java.time.Instant.ofEpochMilli(Ps2Clock.now()).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toNanoOfDay() / 1e9
     }
 
     /**
@@ -1305,6 +1315,7 @@ internal class Ps2Scene(
     // ---- System Configuration's room ----
 
     private val sysRoom = bios?.let { Ps2SysRoom(gl, it) }
+    private val towers = bios?.let { runCatching { Ps2Towers(gl, it) }.getOrNull() }
     private val cardStage = bios?.let { runCatching { Ps2CardStage(gl, it) }.getOrNull() }
 
     /**
@@ -1400,9 +1411,12 @@ internal class Ps2Scene(
             stage.focus = lit
             room.draw(f, clockNow(), stage) { fr, cp -> orbs(f, fr, cp) }
             room.frame.bind()
-            // The bars above and below the room, across the whole frame.
-            gl.sprite(gl.left, 0f, gl.left + gl.frameW, 52f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
-            gl.sprite(gl.left, 392f, gl.left + gl.frameW, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
+            // The bars above and below the room, across the whole frame; Full Screen keeps the room
+            // running on under the top bar and the hints instead.
+            if (!Ps2Aspect.full) {
+                gl.sprite(gl.left, 0f, gl.left + gl.frameW, 52f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
+                gl.sprite(gl.left, 392f, gl.left + gl.frameW, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
+            }
             gl.flush(0, Ps2Gl.Blend.OPAQUE)
         }
         present(room?.frame, w, h)

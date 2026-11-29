@@ -2299,7 +2299,7 @@
   "ps2.copyProtected": "Data ini diproteksi dan tidak dapat disalin.",
   "ps2.aspect": "Rasio Aspek",
   "ps2.aspect.full": "Layar penuh",
-  "ps2.aspect.desc": "Layar penuh melebarkan Mode PS2 sampai tepi layar. 4:3 mempertahankan bentuk asli konsol, dengan bilah di kedua sisi.",
+  "ps2.aspect.desc": "Layar penuh mengisi seluruh layar, tanpa bilah hitam. Layar lebar melebarkan Mode PS2 ke samping dan mempertahankan bilah konsol di atas dan bawah. 4:3 mempertahankan bentuk asli konsol, dengan bilah di kedua sisi.",
   "ps2.settingsNote": "Pengaturan ARMSX2 lainnya ada di Konfigurasi Sistem.",
   "covers.source": "Sumber sampul",
   "covers.source.default": "Bawaan (xlenore)",
@@ -2308,5 +2308,10 @@
   "ps2.otherLocation": "Lokasi lain",
   "ps2.allFiles.ask": "Untuk menjelajahi semua folder dari sini, ARMSX2 memerlukan akses ke semua file. Izinkan sekarang?",
   "ps2.thisGame": "Game Ini",
-  "ps2.biosUnreadable": "Mode PS2 tidak dapat membaca menu di BIOS ini. Pilih BIOS lain untuk memakai Mode PS2."
+  "ps2.biosUnreadable": "Mode PS2 tidak dapat membaca menu di BIOS ini. Pilih BIOS lain untuk memakai Mode PS2.",
+  "ps2.aspect.wide": "Layar lebar",
+  "ps2.clockAdjust": "Pengaturan Jam",
+  "ps2.clockAdjust.desc": "Mengatur jam milik Mode PS2: tanggal dan waktu di layarnya, serta jam di ruangan ini yang batang jamnya menyala. Atas dan Bawah mengubah kolom, Kiri dan Kanan berpindah antar kolom, Silang mengatur jam. Gunakan Waktu Perangkat kembali ke jam perangkat.",
+  "ps2.deviceTime": "Gunakan Waktu Perangkat",
+  "ps2.deviceTime.desc": "Aktif: Mode PS2 menampilkan tanggal dan waktu perangkat. Nonaktif: memakai jam yang diatur di Pengaturan Jam. Mengatur jam akan menonaktifkannya."
 }

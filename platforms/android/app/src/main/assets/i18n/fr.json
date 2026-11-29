@@ -2299,7 +2299,7 @@
   "ps2.copyProtected": "Ces données sont protégées et ne peuvent pas être copiées.",
   "ps2.aspect": "Format d'image",
   "ps2.aspect.full": "Plein écran",
-  "ps2.aspect.desc": "Plein écran étend le Mode PS2 jusqu'aux bords de l'écran. 4:3 garde la forme de la console, avec des bandes sur les côtés.",
+  "ps2.aspect.desc": "Plein écran remplit tout l'écran, sans bandes noires. Écran large étend le Mode PS2 sur les côtés et garde les bandes de la console en haut et en bas. 4:3 garde la forme de la console, avec des bandes sur les côtés.",
   "ps2.settingsNote": "Les autres réglages d'ARMSX2 sont dans Configuration du système.",
   "covers.source": "Source des jaquettes",
   "covers.source.default": "Par défaut (xlenore)",
@@ -2308,5 +2308,10 @@
   "ps2.otherLocation": "Autre emplacement",
   "ps2.allFiles.ask": "Pour parcourir tous les dossiers d'ici, ARMSX2 a besoin d'accéder à tous les fichiers. L'autoriser maintenant ?",
   "ps2.thisGame": "Ce jeu",
-  "ps2.biosUnreadable": "Le mode PS2 ne peut pas lire les menus de ce BIOS. Choisissez un autre BIOS pour utiliser le mode PS2."
+  "ps2.biosUnreadable": "Le mode PS2 ne peut pas lire les menus de ce BIOS. Choisissez un autre BIOS pour utiliser le mode PS2.",
+  "ps2.aspect.wide": "Écran large",
+  "ps2.clockAdjust": "Réglage de l'horloge",
+  "ps2.clockAdjust.desc": "Règle l'horloge propre au Mode PS2 : la date et l'heure de ses écrans, et l'horloge de cette salle, dont la barre de l'heure s'allume. Haut et Bas changent un champ, Gauche et Droite passent d'un champ à l'autre, Croix règle l'horloge. Utiliser l'heure de l'appareil revient à l'horloge de l'appareil.",
+  "ps2.deviceTime": "Utiliser l'heure de l'appareil",
+  "ps2.deviceTime.desc": "Oui : le Mode PS2 affiche la date et l'heure de l'appareil. Non : il suit l'horloge réglée dans Réglage de l'horloge. Régler l'horloge le désactive."
 }

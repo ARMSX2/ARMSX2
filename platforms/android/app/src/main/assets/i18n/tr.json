@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "Bu veri korumalıdır ve kopyalanamaz.",
  "ps2.aspect": "En Boy Oranı",
  "ps2.aspect.full": "Tam ekran",
- "ps2.aspect.desc": "Tam ekran, PS2 Modu'nu ekranın kenarlarına kadar genişletir. 4:3, konsolun kendi oranını korur ve yanlarda bant bırakır.",
+ "ps2.aspect.desc": "Tam ekran, siyah bant olmadan tüm ekranı doldurur. Geniş ekran, PS2 Modu'nu yanlara genişletir ve konsolun üst ve alt bantlarını korur. 4:3, konsolun kendi oranını korur ve yanlarda bant bırakır.",
  "ps2.settingsNote": "ARMSX2'nin diğer ayarları Sistem Yapılandırması'nda.",
  "covers.source": "Kapak kaynağı",
  "covers.source.default": "Varsayılan (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "Başka bir konum",
  "ps2.allFiles.ask": "Buradan tüm klasörlere göz atmak için ARMSX2'nin tüm dosyalara erişmesi gerekiyor. Şimdi izin verilsin mi?",
  "ps2.thisGame": "Bu Oyun",
- "ps2.biosUnreadable": "PS2 Modu bu BIOS'taki menüleri okuyamıyor. PS2 Modunu kullanmak için başka bir BIOS seçin."
+ "ps2.biosUnreadable": "PS2 Modu bu BIOS'taki menüleri okuyamıyor. PS2 Modunu kullanmak için başka bir BIOS seçin.",
+ "ps2.aspect.wide": "Geniş ekran",
+ "ps2.clockAdjust": "Saat Ayarı",
+ "ps2.clockAdjust.desc": "PS2 Modu'nun kendi saatini ayarlar: ekranlarındaki tarih ve saat ile bu odadaki saat, saat çubuğu yanar. Yukarı ve Aşağı bir alanı değiştirir, Sol ve Sağ alanlar arasında geçer, Çarpı saati ayarlar. Cihaz saatini kullan cihazın saatine geri döner.",
+ "ps2.deviceTime": "Cihaz saatini kullan",
+ "ps2.deviceTime.desc": "Açık: PS2 Modu cihazın tarih ve saatini gösterir. Kapalı: Saat Ayarı'nda ayarlanan saatle çalışır. Saati ayarlamak bunu kapatır."
 }

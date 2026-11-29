@@ -53,8 +53,8 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         copy = Ps2Gl.Target(w, h, depth)
         scratch = Ps2Gl.Target(w, h, depth)
         val fieldW = maxOf(2, Math.round(gl.frameW))
-        mid = Ps2Gl.Target(fieldW, 224)
-        small = Ps2Gl.Target(maxOf(1, fieldW / 2), 150)
+        mid = Ps2Gl.Target(fieldW, Math.round(gl.fieldH))
+        small = Ps2Gl.Target(maxOf(1, fieldW / 2), Math.round(smallRows()))
         built = true
     }
 
@@ -227,12 +227,23 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     private fun rods(f: Float, clock: Clock, orbs: (Ps2Gl.Target, Ps2Gl.Target) -> Unit) {
         val hourK = clock.hour % 12
         val split = 46f - 26f * (clock.minute + clock.second / 60f) / 60f
+        // The hands ease toward the time a tenth of the way a frame, as the BIOS's do: a degree
+        // behind as they run, and a quick swing when the time jumps (Clock Adjustment's).
+        val df = f - easedAt
+        if (easedHour.isNaN() || df < 0f || df > 600f) {
+            easedHour = hourK * 30f * DEG; easedTurn = -6f * clock.second * DEG
+        } else if (df > 0f) {
+            val k = 1f - 0.9f.pow(df)
+            easedHour = easeAngle(easedHour, hourK * 30f * DEG, k)
+            easedTurn = easeAngle(easedTurn, -6f * clock.second * DEG, k)
+        }
+        easedAt = f
         // The wheel's own axes after the turn: up (12), right (3) and its normal.
-        val ha = hourK * 30f * DEG
+        val ha = easedHour
         val ax = cos(ha) * UP[0] + sin(ha) * RIGHT[0]
         val ay = cos(ha) * UP[1] + sin(ha) * RIGHT[1]
         val az = cos(ha) * UP[2] + sin(ha) * RIGHT[2]
-        val turn = -6f * clock.second * DEG
+        val turn = easedTurn
         val ct = cos(turn); val st = sin(turn)
         fun turned(v: FloatArray, out: FloatArray) {
             val d = v[0] * ax + v[1] * ay + v[2] * az
@@ -267,6 +278,20 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
     private val wUp = FloatArray(3)
     private val wRight = FloatArray(3)
     private val wNormal = FloatArray(3)
+
+    /** The hands as drawn: the hour rod's direction and the wheel's turn about it (radians), as of frame [easedAt]. */
+    private var easedHour = Float.NaN
+    private var easedTurn = 0f
+    private var easedAt = 0f
+
+    /** [from] moved [k] of the way to [to], the shorter way round. */
+    private fun easeAngle(from: Float, to: Float, k: Float): Float {
+        val turn = 2f * PI.toFloat()
+        var d = (to - from) % turn
+        if (d > PI) d -= turn
+        if (d < -PI) d += turn
+        return from + d * k
+    }
 
     private fun drawOrbs(orbs: (Ps2Gl.Target, Ps2Gl.Target) -> Unit) {
         orbs(frame, copy)
@@ -449,8 +474,11 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
      * cuts eat the faint edge of the orbs' glow, which rounded passes kept as a pale haze.
      */
     private fun soften() {
-        // In the BIOS's units: the frame's width, and the small buffer's (half of it).
+        // In the BIOS's units: the frame's width, and the small buffer's (half of it). Down the frame,
+        // its rows from [Ps2Gl.top] (the console's 448, its field of 224 and the small buffer's 150,
+        // or as many more as a taller frame has, in the same proportion).
         val fw = gl.frameW; val sw = fw / 2f; val x0 = gl.left; val n = gl.scale
+        val fh = gl.frameH; val y0 = gl.top; val field = gl.fieldH; val sh = smallRows()
         mid.bind()
         GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         // Each tap reads two of the scene's pixels across (bilinear), set (n - 2) / 2 of them either
@@ -459,14 +487,14 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         val t = max(0f, (n - 2f) / (2f * n))
         for (k in 0 until 4) {
             val ox = if (k and 1 == 0) -t else t; val oy = if (k and 2 == 0) -t else t
-            gl.gsprite(x0, 0f, x0 + fw, 448f, ox / fw, 1f - oy / 224f, (fw + ox) / fw, 1f - (224f + oy) / 224f, 128f, 128f, 128f, 128f)
+            gl.gsprite(x0, y0, x0 + fw, y0 + fh, ox / fw, 1f - oy / field, (fw + ox) / fw, 1f - (field + oy) / field, 128f, 128f, 128f, 128f)
             gl.gflush(frame.tex, Ps2Gl.Gs.ADD_FIX, fix = 32)
         }
         for (i in 0 until 5) {
-            val w = sw - 0.75f - 2f * i; val h = 149.25f - i
+            val w = sw - 0.75f - 2f * i; val h = sh - 0.75f - i
             small.bind()
-            var du = fw / w * 0.5f; var dv = 223f / h * 0.5f
-            gl.gsprite(x0, 0f, x0 + w * 2f, h * 448f / 150f, (0.5f - du) / fw, 1f - (0.5f - dv) / 224f, (fw + 0.5f - du) / fw, 1f - (223.5f - dv) / 224f,
+            var du = fw / w * 0.5f; var dv = (field - 1f) / h * 0.5f
+            gl.gsprite(x0, y0, x0 + w * 2f, y0 + h * fh / sh, (0.5f - du) / fw, 1f - (0.5f - dv) / field, (fw + 0.5f - du) / fw, 1f - (field - 0.5f - dv) / field,
                 128f, 128f, 128f, 128f)
             gl.gflush(mid.tex, Ps2Gl.Gs.OFF, whole = true)
             // Back into the field, and from the last pass into the frame at the scene's scale (its
@@ -474,12 +502,15 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
             val last = i == 4
             val m = if (last) n else 1f
             if (last) frame.bind() else mid.bind()
-            du = w / fw * 0.5f / m; dv = h / 223f * 0.5f / m
-            gl.gsprite(x0, 0f, x0 + fw, 446f, (0.5f - du) / sw, 1f - (0.5f - dv) / 150f, (w + 0.5f - du) / sw, 1f - (h + 0.5f - dv) / 150f,
+            du = w / fw * 0.5f / m; dv = h / (field - 1f) * 0.5f / m
+            gl.gsprite(x0, y0, x0 + fw, y0 + fh - 2f, (0.5f - du) / sw, 1f - (0.5f - dv) / sh, (w + 0.5f - du) / sw, 1f - (h + 0.5f - dv) / sh,
                 128f, 128f, 128f, 128f)
             gl.gflush(small.tex, Ps2Gl.Gs.OFF, whole = true)
         }
     }
+
+    /** The small buffer's rows: the BIOS's 150 to a 448-row frame, as many more to a taller one. */
+    private fun smallRows(): Float = Math.round(150f * gl.frameH / 448f).toFloat()
 
     // ---- the cubes ----
 
@@ -620,7 +651,7 @@ internal class Ps2SysRoom(private val gl: Ps2Gl, private val bios: Ps2Bios) {
         gl.gflush(0, Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
         // 5: the copy's left half added into the scratch.
         scratch.bind()
-        gl.gsprite(gl.left, 0f, 320f, 448f, 0f, 1f, gl.su(320f), 0f, 128f, 128f, 128f, 128f)
+        gl.gsprite(gl.left, gl.top, 320f, gl.top + gl.frameH, 0f, 1f, gl.su(320f), 0f, 128f, 128f, 128f, 128f)
         gl.gflush(copy.tex, Ps2Gl.Gs.ADD)
         // 6-7: the front faces into the copy through the scratch, and the emboss again.
         copy.bind()

@@ -120,10 +120,13 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
         if (haze > 0f) {
             room(colour, -HAZE_DOWN, haze)
         }
-        // The bars above and below, as the Browser draws them over its room.
-        gl.gsprite(gl.left, 0f, gl.left + gl.frameW, 56f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
-        gl.gsprite(gl.left, 392f, gl.left + gl.frameW, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
-        gl.gflush(0, Ps2Gl.Gs.OFF)
+        // The bars above and below, as the Browser draws them over its room (none in Full Screen,
+        // where the room runs on under the top bar and the hints).
+        if (!Ps2Aspect.full) {
+            gl.gsprite(gl.left, 0f, gl.left + gl.frameW, 56f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
+            gl.gsprite(gl.left, 392f, gl.left + gl.frameW, 448f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 128f)
+            gl.gflush(0, Ps2Gl.Gs.OFF)
+        }
     }
 
     private val m = FloatArray(9)
@@ -200,9 +203,18 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
         }
         val tl = FloatArray(3); val tr = FloatArray(3); val bl = FloatArray(3); val br = FloatArray(3)
         corner(x0, true, tl); corner(x1, true, tr); corner(x0, false, bl); corner(x1, false, br)
+        // A frame taller than the console's 448 rows: the shading runs on above and below them as
+        // it runs down them.
+        val y0 = gl.top; val y1 = gl.top + gl.frameH
+        if (y0 != 0f || y1 != 448f) {
+            val t0 = y0 / 448f; val t1 = y1 / 448f
+            fun reach(a: FloatArray, b: FloatArray, t: Float) = FloatArray(3) { k -> (a[k] + (b[k] - a[k]) * t).coerceIn(0f, 255f) }
+            val ntl = reach(tl, bl, t0); val nbl = reach(tl, bl, t1); val ntr = reach(tr, br, t0); val nbr = reach(tr, br, t1)
+            ntl.copyInto(tl); nbl.copyInto(bl); ntr.copyInto(tr); nbr.copyInto(br)
+        }
         val l = gl.left; val r = gl.left + gl.frameW
-        gl.g(l, 0f, 0f, 1f, 0f, 0f, tl[0], tl[1], tl[2], 128f); gl.g(r, 0f, 0f, 1f, 0f, 0f, tr[0], tr[1], tr[2], 128f); gl.g(l, 448f, 0f, 1f, 0f, 0f, bl[0], bl[1], bl[2], 128f)
-        gl.g(r, 0f, 0f, 1f, 0f, 0f, tr[0], tr[1], tr[2], 128f); gl.g(l, 448f, 0f, 1f, 0f, 0f, bl[0], bl[1], bl[2], 128f); gl.g(r, 448f, 0f, 1f, 0f, 0f, br[0], br[1], br[2], 128f)
+        gl.g(l, y0, 0f, 1f, 0f, 0f, tl[0], tl[1], tl[2], 128f); gl.g(r, y0, 0f, 1f, 0f, 0f, tr[0], tr[1], tr[2], 128f); gl.g(l, y1, 0f, 1f, 0f, 0f, bl[0], bl[1], bl[2], 128f)
+        gl.g(r, y0, 0f, 1f, 0f, 0f, tr[0], tr[1], tr[2], 128f); gl.g(l, y1, 0f, 1f, 0f, 0f, bl[0], bl[1], bl[2], 128f); gl.g(r, y1, 0f, 1f, 0f, 0f, br[0], br[1], br[2], 128f)
         if (fix >= 0f) gl.gflush(0, Ps2Gl.Gs.LERP_FIX, fix = Math.round(fix)) else gl.gflush(0, Ps2Gl.Gs.OFF)
     }
 

@@ -1271,6 +1271,9 @@ open class MainActivityRuntime : ComponentActivity() {
             }
             currentGame.value = info
             launchedExternally = external
+            // Counted in the console's play history, as the console counts each disc it boots
+            // (PS2 Mode's startup builds its towers from it).
+            runCatching { com.armsx2.ui.ps2.Ps2History.record(info?.serial) }
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.

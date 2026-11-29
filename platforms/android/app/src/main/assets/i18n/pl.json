@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "Te dane są chronione i nie można ich skopiować.",
  "ps2.aspect": "Proporcje obrazu",
  "ps2.aspect.full": "Pełny ekran",
- "ps2.aspect.desc": "Pełny ekran rozciąga Tryb PS2 do krawędzi ekranu. 4:3 zachowuje proporcje konsoli, z pasami po bokach.",
+ "ps2.aspect.desc": "Pełny ekran wypełnia cały ekran, bez czarnych pasów. Panoramiczny rozciąga Tryb PS2 na boki i zostawia pasy konsoli u góry i u dołu. 4:3 zachowuje proporcje konsoli, z pasami po bokach.",
  "ps2.settingsNote": "Pozostałe ustawienia ARMSX2 znajdziesz w Konfiguracji systemu.",
  "covers.source": "Źródło okładek",
  "covers.source.default": "Domyślne (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "Inna lokalizacja",
  "ps2.allFiles.ask": "Aby przeglądać stąd każdy folder, ARMSX2 potrzebuje dostępu do wszystkich plików. Zezwolić teraz?",
  "ps2.thisGame": "Ta gra",
- "ps2.biosUnreadable": "Tryb PS2 nie może odczytać menu tego BIOS-u. Wybierz inny BIOS, aby używać trybu PS2."
+ "ps2.biosUnreadable": "Tryb PS2 nie może odczytać menu tego BIOS-u. Wybierz inny BIOS, aby używać trybu PS2.",
+ "ps2.aspect.wide": "Panoramiczny",
+ "ps2.clockAdjust": "Ustawienia zegara",
+ "ps2.clockAdjust.desc": "Ustawia własny zegar Trybu PS2: datę i godzinę na jego ekranach oraz zegar w tym pomieszczeniu, w którym zapala się pręt godziny. Góra i Dół zmieniają pole, Lewo i Prawo przechodzą między polami, Krzyżyk ustawia zegar. Użyj czasu urządzenia wraca do zegara urządzenia.",
+ "ps2.deviceTime": "Użyj czasu urządzenia",
+ "ps2.deviceTime.desc": "Wł.: Tryb PS2 pokazuje datę i godzinę urządzenia. Wył.: działa według zegara ustawionego w Ustawieniach zegara. Ustawienie zegara wyłącza tę opcję."
 }

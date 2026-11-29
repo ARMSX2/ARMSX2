@@ -2299,7 +2299,7 @@
   "ps2.copyProtected": "Dữ liệu này được bảo vệ và không thể sao chép.",
   "ps2.aspect": "Tỷ lệ khung hình",
   "ps2.aspect.full": "Toàn màn hình",
-  "ps2.aspect.desc": "Toàn màn hình mở rộng Chế độ PS2 ra tới mép màn hình. 4:3 giữ đúng tỉ lệ của máy, có viền ở hai bên.",
+  "ps2.aspect.desc": "Toàn màn hình lấp đầy cả màn hình, không có viền đen. Màn hình rộng mở rộng Chế độ PS2 sang hai bên và giữ viền của máy ở trên và dưới. 4:3 giữ đúng tỉ lệ của máy, có viền ở hai bên.",
   "ps2.settingsNote": "Các cài đặt khác của ARMSX2 nằm trong Cấu hình hệ thống.",
   "covers.source": "Nguồn ảnh bìa",
   "covers.source.default": "Mặc định (xlenore)",
@@ -2308,5 +2308,10 @@
   "ps2.otherLocation": "Vị trí khác",
   "ps2.allFiles.ask": "Để duyệt mọi thư mục từ đây, ARMSX2 cần quyền truy cập tất cả tệp. Cho phép ngay bây giờ?",
   "ps2.thisGame": "Trò chơi này",
-  "ps2.biosUnreadable": "Chế độ PS2 không đọc được menu trong BIOS này. Hãy chọn BIOS khác để dùng Chế độ PS2."
+  "ps2.biosUnreadable": "Chế độ PS2 không đọc được menu trong BIOS này. Hãy chọn BIOS khác để dùng Chế độ PS2.",
+  "ps2.aspect.wide": "Màn hình rộng",
+  "ps2.clockAdjust": "Chỉnh đồng hồ",
+  "ps2.clockAdjust.desc": "Chỉnh đồng hồ riêng của Chế độ PS2: ngày giờ trên các màn hình của nó và đồng hồ trong căn phòng này, nơi thanh của giờ hiện tại sáng lên. Lên và Xuống đổi một ô, Trái và Phải chuyển giữa các ô, X để đặt đồng hồ. Dùng giờ của thiết bị sẽ quay về đồng hồ của thiết bị.",
+  "ps2.deviceTime": "Dùng giờ của thiết bị",
+  "ps2.deviceTime.desc": "Bật: Chế độ PS2 hiển thị ngày giờ của thiết bị. Tắt: chạy theo đồng hồ đã đặt trong Chỉnh đồng hồ. Chỉnh đồng hồ sẽ tắt mục này."
 }

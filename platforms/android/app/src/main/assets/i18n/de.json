@@ -2299,7 +2299,7 @@
  "ps2.copyProtected": "Diese Daten sind geschützt und können nicht kopiert werden.",
  "ps2.aspect": "Seitenverhältnis",
  "ps2.aspect.full": "Vollbild",
- "ps2.aspect.desc": "Vollbild zieht den PS2-Modus bis an die Bildschirmränder. 4:3 behält die Form der Konsole, mit Balken an den Seiten.",
+ "ps2.aspect.desc": "Vollbild füllt den ganzen Bildschirm, ohne schwarze Balken. Breitbild zieht den PS2-Modus zu den Seiten und behält die Balken der Konsole oben und unten. 4:3 behält die Form der Konsole, mit Balken an den Seiten.",
  "ps2.settingsNote": "Die übrigen Einstellungen von ARMSX2 findest du in der Systemkonfiguration.",
  "covers.source": "Cover-Quelle",
  "covers.source.default": "Standard (xlenore)",
@@ -2308,5 +2308,10 @@
  "ps2.otherLocation": "Anderer Ort",
  "ps2.allFiles.ask": "Um von hier aus jeden Ordner zu durchsuchen, braucht ARMSX2 Zugriff auf alle Dateien. Jetzt erlauben?",
  "ps2.thisGame": "Dieses Spiel",
- "ps2.biosUnreadable": "Der PS2-Modus kann die Menüs in diesem BIOS nicht lesen. Wähle ein anderes BIOS, um den PS2-Modus zu nutzen."
+ "ps2.biosUnreadable": "Der PS2-Modus kann die Menüs in diesem BIOS nicht lesen. Wähle ein anderes BIOS, um den PS2-Modus zu nutzen.",
+ "ps2.aspect.wide": "Breitbild",
+ "ps2.clockAdjust": "Uhrzeit einstellen",
+ "ps2.clockAdjust.desc": "Stellt die eigene Uhr des PS2-Modus: Datum und Uhrzeit auf seinen Bildschirmen und die Uhr in diesem Raum, deren Stundenstab aufleuchtet. Oben und Unten ändern ein Feld, Links und Rechts wechseln zwischen den Feldern, Kreuz stellt die Uhr. Gerätezeit verwenden kehrt zur Uhr des Geräts zurück.",
+ "ps2.deviceTime": "Gerätezeit verwenden",
+ "ps2.deviceTime.desc": "An: Der PS2-Modus zeigt Datum und Uhrzeit des Geräts. Aus: Er läuft mit der Uhr, die unter Uhrzeit einstellen gestellt wurde. Das Stellen der Uhr schaltet dies aus."
 }

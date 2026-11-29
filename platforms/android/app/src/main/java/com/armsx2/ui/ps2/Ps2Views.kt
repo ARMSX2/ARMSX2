@@ -113,6 +113,7 @@ internal fun Ps2RowsView(
     val g = if (inBrowser) IN_BROWSER else BESIDE_RING
     val roomColour by if (ownRoom) rememberPs2RoomColor(null) else NO_ROOM_COLOUR
     val margin = LocalPs2Margin.current
+    val vmargin = LocalPs2VMargin.current
     val c = Ps2Ui.controller
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -236,7 +237,7 @@ internal fun Ps2RowsView(
         Canvas(Modifier.fillMaxSize()) {
             val title = folder.title
             if (ownRoom) {
-                browserRoom(unit, margin = margin, colour = roomColour)
+                browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin)
                 ps2TopBar(font, unit)
                 ps2Text(font, title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, title, 0.6f, 560f))
             }
@@ -301,6 +302,7 @@ private fun rowEditorValue(e: Ps2Controller.Editing): Triple<String, Boolean, Bo
         is Ps2Editor.Choice -> Triple(ed.labels.getOrNull(e.choice).orEmpty(), e.choice > 0, e.choice < ed.labels.lastIndex)
         is Ps2Editor.Range -> Triple(ed.format(e.value), e.value > ed.min, e.value < ed.max)
         is Ps2Editor.Step -> Triple(e.node.value(), true, true)
+        is Ps2Editor.Clock -> Triple(Ps2Clock.editing.longValue.takeIf { it != 0L }?.let { Ps2Clock.dateTime(it) }.orEmpty(), true, true)
         is Ps2Editor.Text -> Triple("", false, false)
     }
 
@@ -386,6 +388,7 @@ internal fun Ps2TextView(
     val c = Ps2Ui.controller
     val roomColour by if (inBrowser) rememberPs2RoomColor(null) else NO_ROOM_COLOUR
     val margin = LocalPs2Margin.current
+    val vmargin = LocalPs2VMargin.current
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     // Kept while the page reads the same (a live page gives new items on every read; see Ps2RowsView).
@@ -476,7 +479,7 @@ internal fun Ps2TextView(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             if (inBrowser) {
-                browserRoom(unit, tint = detailShade(roomColour), margin = margin, colour = roomColour)
+                browserRoom(unit, tint = detailShade(roomColour), margin = margin, colour = roomColour, vmargin = vmargin)
                 ps2TopBar(font, unit)
                 ps2Text(font, folder.title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, folder.title, 0.6f, 560f))
             } else {
