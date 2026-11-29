@@ -2364,5 +2364,6 @@
  "ps2.cd.changeCover": "Kapağı Değiştir",
  "ps2.cd.originalCover": "Orijinal Kapak",
  "app.bg.solid": "Düz renk arka plan",
- "app.bg.solid.desc": "Kitaplığı yalnızca Arka Plan Rengi ile doldurur, dalga ya da animasyon olmadan. RGB Döngüsü onu yine renkler arasında gezdirir. Özel bir arka plan resmi onun yerini alır."
+ "app.bg.solid.desc": "Kitaplığı yalnızca Arka Plan Rengi ile doldurur, dalga ya da animasyon olmadan. RGB Döngüsü onu yine renkler arasında gezdirir. Özel bir arka plan resmi onun yerini alır.",
+ "ps2.cd.nowPlaying": "Şimdi Çalıyor"
 }

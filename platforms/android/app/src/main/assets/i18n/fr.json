@@ -2364,5 +2364,6 @@
   "ps2.cd.changeCover": "Changer la pochette",
   "ps2.cd.originalCover": "Pochette d'origine",
   "app.bg.solid": "Arrière-plan de couleur unie",
-  "app.bg.solid.desc": "Remplit la bibliothèque de la seule couleur d'arrière-plan, sans vagues ni animation. Le cycle RGB la fait toujours varier entre les couleurs. Une image d'arrière-plan personnalisée prend sa place."
+  "app.bg.solid.desc": "Remplit la bibliothèque de la seule couleur d'arrière-plan, sans vagues ni animation. Le cycle RGB la fait toujours varier entre les couleurs. Une image d'arrière-plan personnalisée prend sa place.",
+  "ps2.cd.nowPlaying": "Lecture en cours"
 }

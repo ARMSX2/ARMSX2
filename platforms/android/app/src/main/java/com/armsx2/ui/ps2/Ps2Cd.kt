@@ -170,6 +170,10 @@ internal object Ps2Cd {
 
     private fun trackTitle(i: Int) = I18n.get("ps2.cd.track").format(i + 1)
 
+    /** The track playing (or paused) on the open CD, -1 when none is: the list marks it and names it. */
+    fun playingHere(): Int =
+        if (Ps2CdAudio.state.value != Ps2CdAudio.State.STOPPED && album != null && Ps2CdAudio.album.value?.key == album?.key) Ps2CdAudio.track.intValue else -1
+
     /** Track [i]'s own name on the open CD, for the small line under "Track N". */
     fun songTitle(i: Int): String? = tracks.getOrNull(i)?.let { Ps2Media.songTitle(it) }
 
@@ -195,6 +199,16 @@ internal object Ps2Cd {
 
     /** Cross on a track: the player comes in, and the track plays once the disc is up to speed, as the BIOS's does. */
     private fun play(context: android.content.Context, controller: Ps2Controller, album: Ps2Media.Album, list: List<Ps2Media.Item>, i: Int) {
+        // The track already playing (or paused) on this CD: the player comes back in and the song goes on,
+        // where pressing it again started it over.
+        if (Ps2CdAudio.state.value != Ps2CdAudio.State.STOPPED && Ps2CdAudio.album.value?.key == album.key && Ps2CdAudio.track.intValue == i) {
+            Ps2CdScene.playerTrack = i
+            Ps2CdScene.mode = Ps2CdScene.Mode.PLAYER
+            Ps2CdScene.switchAt = System.nanoTime()
+            controller.open(playerFolder(controller), silent = true)
+            controller.levels.lastOrNull()?.focus = Button.PLAY.ordinal
+            return
+        }
         Ps2CdAudio.stop()
         Ps2CdScene.resetTurn()
         Ps2CdScene.setTurning(false)
@@ -399,6 +413,7 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
         add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.cd.playOptions")))
     }
     val albumTitle = listFolder.title.ifBlank { str("ps2.cd.audioCd") }
+    val nowPlayingWord = str("ps2.cd.nowPlaying")
     val glow = Ps2Assets.orbGlow.value
     val buttons = Ps2Assets.cdButtons.value
     Box(
@@ -454,6 +469,28 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
                 ps2TextRight(font, I18n.get("ps2.cd.track").format(focus + 1), 618f, 54.6f, unit, CdColors.Title, 0.75f, la * 127f / 128f)
                 // The chosen track's own name, small, under it (the BIOS gives only the number).
                 Ps2Cd.songTitle(focus)?.let { name -> ps2TextRight(font, name, 618f, 76f, unit, CdColors.Text, fitScale(font, name, 0.45f, 260f), la * 127f / 128f) }
+                // Now Playing, on its own line in the band over the CD's name (the BIOS leaves it empty; black
+                // in 4:3), so it never meets the chosen track's name: the play (or pause) mark, the track,
+                // its name and how far in.
+                val playingNow = Ps2Cd.playingHere()
+                if (playingNow >= 0) {
+                    val secs = (Ps2CdAudio.poll() / 1000L).toInt()
+                    val line = listOfNotNull(
+                        nowPlayingWord, I18n.get("ps2.cd.track").format(playingNow + 1), Ps2Cd.songTitle(playingNow), "%02d:%02d".format(secs / 60, secs % 60),
+                    ).joinToString("  ")
+                    if (buttons != null) {
+                        val art = CD_BUTTONS[if (Ps2CdAudio.state.value == Ps2CdAudio.State.PAUSED) Ps2Cd.Button.PAUSE.ordinal else Ps2Cd.Button.PLAY.ordinal]
+                        val bw = art.u1 - art.u0; val bh = art.v1 - art.v0
+                        val sc = fitScale(font, line, 0.45f, NOW_PLAYING_WIDTH - bw * 10f / bh - 5f)
+                        // The mark grows and shrinks with the line and sits on its letters, which fill the
+                        // glyph cell (40 * sc tall) around 21 * sc down.
+                        val h = 22f * sc; val wd = bw * h / bh
+                        drawImage(buttons, IntOffset(art.u0.toInt(), art.v0.toInt()), IntSize(bw.roundToInt(), bh.roundToInt()),
+                            IntOffset((84f * unit).roundToInt(), ((NOW_PLAYING_Y + 21f * sc - h / 2f) * unit).roundToInt()), IntSize((wd * unit).roundToInt(), (h * unit).roundToInt()),
+                            alpha = la, colorFilter = ColorFilter.tint(CdColors.Cursor, BlendMode.Modulate))
+                        ps2Text(font, line, 84f + wd + 11f * sc, NOW_PLAYING_Y, unit, CdColors.Text, sc, la * 127f / 128f)
+                    } else ps2Text(font, line, 84f, NOW_PLAYING_Y, unit, CdColors.Text, fitScale(font, line, 0.45f, NOW_PLAYING_WIDTH), la * 127f / 128f)
+                }
                 val first = topRow[0] * cols
                 val last = minOf(n, first + cols * Ps2CdScene.MAX_ROWS)
                 val q = FloatArray(3); val s = FloatArray(2)
@@ -467,7 +504,11 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
                     Ps2CdScene.facePoint(i, topRow[0], n, upper = true, out = q)
                     Ps2CdScene.project(q[0], q[1], q[2], s)
                     val sc = Ps2CdScene.numberScale(q[2])
-                    ps2TextCentred(font, "${i + 1}", s[0], s[1] - 20f * sc, unit, CdColors.Text, sc, la * 100f / 128f)
+                    if (i == playingNow) {
+                        // The playing track's number in the cursor's cyan, coming and going as the BIOS's cursor does.
+                        val beat = sin(t / 1e9f * 59.94f / 69f * 2f * PI.toFloat())
+                        ps2TextCentred(font, "${i + 1}", s[0], s[1] - 20f * sc, unit, CdColors.Cursor, sc, la * ((107f + 96f * beat) / 128f).coerceIn(0.35f, 1f))
+                    } else ps2TextCentred(font, "${i + 1}", s[0], s[1] - 20f * sc, unit, CdColors.Text, sc, la * 100f / 128f)
                 }
                 // More rows below or above: the BIOS's blue marker.
                 if (last < n) cdArrow(320f, 355.25f, down = true, unit = unit, alpha = la)
@@ -536,6 +577,15 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
 private val CD_BAR_ICON = com.armsx2.memcard.Ps2IconRenderer.Options(
     yaw = 0f, time = 0f, background = false, anchorBottom = false, pitch = 0.8004f, fill = 0.9f, perspective = 20.4f,
 )
+
+/**
+ * The Now Playing line's glyph cell top: its letters (about 43 to 52 at full size) end inside the
+ * 56-pixel band over the CD's name, short of the name's own letters (from about 63).
+ */
+private const val NOW_PLAYING_Y = 38f
+
+/** The Now Playing line's room, from the CD's name to the right edge of "Track N" (84 to 618). */
+private const val NOW_PLAYING_WIDTH = 534f
 
 private fun lerpColour(a: Color, b: Color, t: Float) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
 

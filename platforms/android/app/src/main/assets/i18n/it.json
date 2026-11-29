@@ -2364,5 +2364,6 @@
  "ps2.cd.changeCover": "Cambia copertina",
  "ps2.cd.originalCover": "Copertina originale",
  "app.bg.solid": "Sfondo a tinta unita",
- "app.bg.solid.desc": "Riempie la libreria con il solo colore dello sfondo, senza onde né animazioni. Il ciclo RGB continua a farlo scorrere tra i colori. Un'immagine di sfondo personalizzata ne prende il posto."
+ "app.bg.solid.desc": "Riempie la libreria con il solo colore dello sfondo, senza onde né animazioni. Il ciclo RGB continua a farlo scorrere tra i colori. Un'immagine di sfondo personalizzata ne prende il posto.",
+ "ps2.cd.nowPlaying": "In riproduzione"
 }

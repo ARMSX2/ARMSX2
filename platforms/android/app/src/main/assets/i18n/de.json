@@ -2364,5 +2364,6 @@
  "ps2.cd.changeCover": "Cover ändern",
  "ps2.cd.originalCover": "Original-Cover",
  "app.bg.solid": "Einfarbiger Hintergrund",
- "app.bg.solid.desc": "Füllt die Bibliothek nur mit der Hintergrundfarbe, ohne Wellen oder Animation. Der RGB-Farbwechsel lässt sie weiterhin durch die Farben wandern. Ein eigenes Hintergrundbild hat Vorrang."
+ "app.bg.solid.desc": "Füllt die Bibliothek nur mit der Hintergrundfarbe, ohne Wellen oder Animation. Der RGB-Farbwechsel lässt sie weiterhin durch die Farben wandern. Ein eigenes Hintergrundbild hat Vorrang.",
+ "ps2.cd.nowPlaying": "Wird wiedergegeben"
 }

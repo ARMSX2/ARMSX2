@@ -2364,5 +2364,6 @@
   "ps2.cd.changeCover": "Ganti Sampul",
   "ps2.cd.originalCover": "Sampul Asli",
   "app.bg.solid": "Latar warna solid",
-  "app.bg.solid.desc": "Mengisi pustaka hanya dengan Warna Latar, tanpa gelombang atau animasi. Siklus RGB tetap menggesernya melalui warna-warna. Gambar latar kustom menggantikannya."
+  "app.bg.solid.desc": "Mengisi pustaka hanya dengan Warna Latar, tanpa gelombang atau animasi. Siklus RGB tetap menggesernya melalui warna-warna. Gambar latar kustom menggantikannya.",
+  "ps2.cd.nowPlaying": "Sedang Diputar"
 }

@@ -2363,5 +2363,6 @@
   "ps2.cd.changeCover": "Bergê Biguherîne",
   "ps2.cd.originalCover": "Bergê Resen",
   "app.bg.solid": "Paşxaneya yek reng",
-  "app.bg.solid.desc": "Pirtûkxaneyê tenê bi Rengê Paşxaneyê tije dike, bê pêl û anîmasyon. Çerxa RGB hîn jî wê di nav rengan de digerîne. Wêneyekî paşxaneyê yê taybet cihê wê digire."
+  "app.bg.solid.desc": "Pirtûkxaneyê tenê bi Rengê Paşxaneyê tije dike, bê pêl û anîmasyon. Çerxa RGB hîn jî wê di nav rengan de digerîne. Wêneyekî paşxaneyê yê taybet cihê wê digire.",
+  "ps2.cd.nowPlaying": "Niha Tê Lêdan"
 }

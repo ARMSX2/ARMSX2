@@ -2364,5 +2364,6 @@
  "ps2.cd.changeCover": "更改封面",
  "ps2.cd.originalCover": "原始封面",
  "app.bg.solid": "纯色背景",
- "app.bg.solid.desc": "只用背景颜色填充游戏库，没有波浪或动画。RGB 循环仍会让它在各种颜色间变化。自定义背景图片会取代它。"
+ "app.bg.solid.desc": "只用背景颜色填充游戏库，没有波浪或动画。RGB 循环仍会让它在各种颜色间变化。自定义背景图片会取代它。",
+ "ps2.cd.nowPlaying": "正在播放"
 }

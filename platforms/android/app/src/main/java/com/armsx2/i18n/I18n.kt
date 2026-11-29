@@ -2119,6 +2119,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.cd.covers" to "Album Covers",
     "ps2.cd.changeCover" to "Change Cover",
     "ps2.cd.originalCover" to "Original Cover",
+    "ps2.cd.nowPlaying" to "Now Playing",
     "ps2.dvd.screenMode" to "Screen Mode",
     "ps2.dvd.zoom" to "Zoom",
     "ps2.dvd.original" to "Original",

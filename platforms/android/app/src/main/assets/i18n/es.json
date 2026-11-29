@@ -2364,5 +2364,6 @@
  "ps2.cd.changeCover": "Cambiar portada",
  "ps2.cd.originalCover": "Portada original",
  "app.bg.solid": "Fondo de color sólido",
- "app.bg.solid.desc": "Rellena la biblioteca solo con el color de fondo, sin ondas ni animación. El ciclo RGB sigue recorriendo los colores. Una imagen de fondo personalizada ocupa su lugar."
+ "app.bg.solid.desc": "Rellena la biblioteca solo con el color de fondo, sin ondas ni animación. El ciclo RGB sigue recorriendo los colores. Una imagen de fondo personalizada ocupa su lugar.",
+ "ps2.cd.nowPlaying": "Reproduciendo"
 }

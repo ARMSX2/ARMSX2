@@ -233,12 +233,18 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
             val last = minOf(n, first + cols * Ps2CdScene.MAX_ROWS)
             Ps2CdScene.listTurn(m)
             val a = 128f * (1f - w)
+            // Album Covers: every track's cube wears the CD's picture too, as the player's does.
+            val art = coverTexture()
             for (i in first until last) {
                 Ps2CdScene.centre(i, top, n, c)
-                Ps2CdScene.colour(i, col)
-                cube(c, m, col, Ps2CdScene.HALF, a)
+                if (art != 0) {
+                    cube(c, m, NEUTRAL, Ps2CdScene.HALF, a, cover = true)
+                } else {
+                    Ps2CdScene.colour(i, col)
+                    cube(c, m, col, Ps2CdScene.HALF, a)
+                }
             }
-            gl.gflush(tex, if (a < 128f) Ps2Gl.Gs.BLEND else Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
+            gl.gflush(if (art != 0) art else tex, if (a < 128f) Ps2Gl.Gs.BLEND else Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
         }
         if (w > 0f) {
             val f = Ps2CdScene.switchFrames(now)
