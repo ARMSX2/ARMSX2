@@ -317,8 +317,9 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
                     Ps2Layout.CD, Ps2Layout.CD_PLAY -> Ps2CdView(font, unit)
                     Ps2Layout.DVD_SETUP -> Ps2DvdSetupView(font, unit, level)
                     Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
-                    Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
+                    Ps2Layout.DETAIL -> if (folder.art is Ps2Art.Save) Ps2SavePageView(font, unit, level, folder) else Ps2DetailView(font, unit, level, folder)
                     Ps2Layout.INFO -> Ps2InfoView(font, unit, level, folder)
+                    Ps2Layout.VERSION -> Ps2VersionView(font, unit, level, folder)
                     Ps2Layout.ROWS -> Ps2RowsView(font, unit, level, folder, inBrowser = browserPage, ownRoom = browserPage)
                     Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder, inBrowser = browserPage)
                     else -> Ps2ListView(font, unit, level)
@@ -542,6 +543,13 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     val freeKb by androidx.compose.runtime.produceState<Long?>(null, card?.file, Ps2Saves.changes.intValue) {
         value = card?.file?.let { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.armsx2.memcard.Ps2MemoryCard.freeKb(f) } }
     }
+    // A card with no file system says so under its name, and is asked about ([Ps2CardTask], Format).
+    val formatted by androidx.compose.runtime.produceState<Boolean?>(null, card?.file, Ps2Saves.changes.intValue) {
+        value = card?.file?.let { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Ps2Saves.formatted(f) } }
+    }
+    val formatTask = c.cardTask?.takeIf { it.kind == Ps2CardTask.Kind.FORMAT && it.pageKey == folder.key }
+    var taskNow by remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(formatTask) { if (formatTask != null) while (true) withFrameMillis { taskNow = System.nanoTime() } }
     val hints = buildList {
         if (focused != null) add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
         add(Ps2Hint(Ps2Button.CIRCLE, str("action.back")))
@@ -673,7 +681,12 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
                 if (mark > 0f) drawCardGlyph(22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
                 ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
-                val under = freeKb?.let { I18n.get("ps2.freeSpace").format(String.format(java.util.Locale.US, "%,d", it)) } ?: "${items.size} ${I18n.get("ps2.saves")}"
+                val under = when {
+                    // Unformatted until its Format is over, as the BIOS's header says (the change itself is quicker).
+                    formatted == false || (formatTask != null && formatTask.step != Ps2CardTask.Step.DONE) -> I18n.get("ps2.unformattedShort")
+                    freeKb != null -> I18n.get("ps2.freeSpace").format(String.format(java.util.Locale.US, "%,d", freeKb))
+                    else -> "${items.size} ${I18n.get("ps2.saves")}"
+                }
                 ps2Text(font, under, 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
             } else if (isRoot && chrome < 1f) {
                 // Flying into a card or back: the page names and the card's name are not there.
@@ -707,19 +720,23 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     ps2TextCentred(font, line, 320f, 196f + k * 24f, unit, Ps2Colors.Text, 0.7f)
                 }
             }
-            if (items.isEmpty()) {
+            if (formatTask != null) {
+                // Format now? and how it goes, in the card's page, as the BIOS asks.
+                formatLines(font, formatTask, unit, taskNow, Ps2Assets.orbGlow.value)
+            } else if (items.isEmpty() && !(card != null && formatted != true)) {
+                // An empty card says so in the BIOS's words; one not yet read, or not formatted, says nothing.
                 val empty = when {
-                    card != null -> "ps2.noSaves"
+                    card != null -> "ps2.noData"
                     isRoot && Ps2Ui.browserTab == 1 -> "memcard.empty"
                     else -> "ps2.noGames"
                 }
-                ps2TextCentred(font, I18n.get(empty), 320f, 205f, unit, Ps2Colors.Text, 0.8f)
+                ps2TextCentred(font, I18n.get(empty), 320f, if (card != null) 212f else 205f, unit, Ps2Colors.Text, 0.8f)
             }
             // What the list's player plays, under its items.
             folder.footnote?.let { note ->
                 for ((k, line) in wrap(font, note, 580f, 0.42f).take(2).withIndex()) ps2TextCentred(font, line, 320f, 362f + k * 15f, unit, Ps2Colors.Dim, 0.42f)
             }
-            spans = ps2Hints(font, hints, unit, alpha = hintAlpha)
+            spans = ps2Hints(font, formatTask?.hints(taskNow) ?: hints, unit, alpha = hintAlpha)
         }
         if (settingsPage) {
             Ps2RowsView(font, unit, level, folder, inBrowser = true) { fx ->
@@ -1432,7 +1449,7 @@ private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, 
 
 /** A save's icon.sys, read off its card (its title's lines, its colours). */
 @Composable
-private fun rememberPs2IconSys(save: Ps2Art.Save?): com.armsx2.memcard.Ps2IconSys? {
+internal fun rememberPs2IconSys(save: Ps2Art.Save?): com.armsx2.memcard.Ps2IconSys? {
     val key = save?.let { "${it.ref.card.path}/${it.ref.folder}" }
     val sys by androidx.compose.runtime.produceState<com.armsx2.memcard.Ps2IconSys?>(null, key) {
         value = save?.let { s ->

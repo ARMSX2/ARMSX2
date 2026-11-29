@@ -212,6 +212,9 @@ class Ps2Controller {
     var dialog by mutableStateOf<Dialog?>(null)
     var progress by mutableStateOf<Progress?>(null)
 
+    /** A Copy, Delete or Format asked and done in place on its page, as the BIOS does them; it takes the pad. */
+    internal var cardTask by mutableStateOf<Ps2CardTask?>(null)
+
     /**
      * A key wanted as it is, before any menu sees it (a button being bound): true when it was taken.
      * Set and cleared by what asks for it.
@@ -243,7 +246,7 @@ class Ps2Controller {
         return children.getOrNull(level.focus.coerceAtMost(children.lastIndex))
     }
 
-    val busy: Boolean get() = editing != null || options != null || panel != null || dialog != null || keyboardUp || progress != null
+    val busy: Boolean get() = editing != null || options != null || panel != null || dialog != null || keyboardUp || progress != null || cardTask != null
 
     /** The app's keyboard is up: it takes the pad, and PS2 Mode draws it in the console's style. */
     val keyboardUp: Boolean get() = com.armsx2.ui.home.LibraryKeyboard.visible.value
@@ -311,6 +314,7 @@ class Ps2Controller {
      */
     fun move(dx: Int, dy: Int, columns: Int = 1) {
         if (progress != null) return
+        cardTask?.let { it.move(this, dx); return }
         // The console steps sideways with one sound and up and down with another; its Yes/No
         // dialogs always step sideways.
         Ps2Sounds.sideways = dx != 0 || dialog != null
@@ -426,6 +430,7 @@ class Ps2Controller {
 
     fun confirm() {
         if (progress != null) return
+        cardTask?.let { it.confirm(this); return }
         dialog?.let { d ->
             val pick = d.buttons.getOrNull(d.focus)
             dialog = null
@@ -528,6 +533,8 @@ class Ps2Controller {
 
     /** Circle: the top thing open closes; false when nothing was open (the main menu is showing). */
     fun back(): Boolean {
+        // A Copy, Delete or Format answers Circle itself (it makes its own sound, or none while it runs).
+        cardTask?.let { it.back(this); return true }
         when {
             progress != null -> {
                 val p = progress ?: return true
@@ -583,8 +590,11 @@ class Ps2Controller {
     var leavingSince by mutableStateOf(0L)
 
     companion object {
-        /** The main menu's screens that stand in System Configuration's room and leave it as it does. */
-        val ROOM_ROOTS = setOf("sysconf", "version")
+        /**
+         * The main menu's screens that stand in System Configuration's room and leave it as it does.
+         * (Version Information stands beside the main menu's orbs, as the BIOS's, and closes at once.)
+         */
+        val ROOM_ROOTS = setOf("sysconf")
     }
 
     /** The Browser's (or System Configuration's) way out is over: it closes, and the main menu comes back. */

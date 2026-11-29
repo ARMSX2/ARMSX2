@@ -36,7 +36,7 @@ import java.io.File
  * How a list is laid out: System Configuration's one item at a time, the Browser's rows of icons,
  * an item's detail, Version Information's rows, or a page to read.
  */
-enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT, INFO, CD, CD_PLAY, DVD, DVD_SETUP }
+enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT, INFO, CD, CD_PLAY, DVD, DVD_SETUP, VERSION }
 
 /** What a Browser item shows: a game's icon, a memory card, a save on a card, or a picture. */
 sealed class Ps2Art {
@@ -142,28 +142,20 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
     val kb = str("ps2.info.kb")
     val protectedWord = str("ps2.info.protected")
     val notProtectedWord = str("ps2.info.notProtected")
-
-    /** Runs a change to the cards with the console's progress and its word on how it went. */
-    fun change(busy: String, done: String, target: Ps2Art.Card, work: () -> Ps2Saves.Result, after: () -> Unit) {
-        val p = c.startProgress(busy)
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { work() }
-            c.finish(p)
-            when (r) {
-                Ps2Saves.Result.OK -> { after(); c.tell(done, error = false) }
-                Ps2Saves.Result.NO_SPACE -> c.tell(I18n.get("ps2.noSpace").format(ps2CardName(target.slot)))
-                Ps2Saves.Result.EXISTS -> c.tell(I18n.get("ps2.exists").format(ps2CardName(target.slot)))
-                Ps2Saves.Result.UNFORMATTED -> c.tell(I18n.get("ps2.unformatted").format(ps2CardName(target.slot)))
-                Ps2Saves.Result.UNSUPPORTED -> c.tell(I18n.get("ps2.cardUnsupported"))
-                Ps2Saves.Result.PROTECTED -> c.tell(I18n.get("ps2.copyProtected"))
-                Ps2Saves.Result.FAILED -> c.tell(I18n.get("ps2.saveFailed"))
-            }
-        }
-    }
+    val cardKey = "card${card.slot}"
 
     return Ps2Node.Folder(
-        "card${card.slot}", ps2CardName(card.slot),
+        cardKey, ps2CardName(card.slot),
         layout = Ps2Layout.GRID, art = card, live = true,
+        // A card with no file system on it is asked about as it opens, as the BIOS asks: format it now?
+        onOpen = {
+            if (!Ps2Saves.formatted(card.file)) c.cardTask = Ps2CardTask(
+                Ps2CardTask.Kind.FORMAT, card, pageKey = cardKey,
+                work = { Ps2Saves.format(context, card.file) },
+                // No (or Circle) leaves the card, as the BIOS goes back to the cards.
+                onFinished = { r -> if (r == null && c.levels.lastOrNull()?.node?.key == cardKey) c.back() },
+            )
+        },
     ) {
         saves.orEmpty().map { ref ->
             val title = ref.title.ifBlank { ref.folder }
@@ -184,23 +176,26 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
                 }
                 c.open(infoPage, silent = true)
             }
+            // The save's page names the card it is on, as the BIOS's does ([Ps2SavePageView]).
             Ps2Node.Folder(
-                key, title, sub = ref.serial ?: Ps2Clock.dateTime(ref.modified), layout = Ps2Layout.DETAIL, art = Ps2Art.Save(ref),
+                key, title, sub = ps2CardName(card.slot), layout = Ps2Layout.DETAIL, art = Ps2Art.Save(ref),
                 options = listOf(information), tools = listOf(information),
             ) {
                 buildList {
-                    if (other != null) add(Ps2Node.Action("$key/copy", copyWord, sub = ps2CardName(other.slot)) {
-                        c.ask(I18n.get("ps2.copyAsk").format(ps2CardName(other.slot))) {
-                            change(I18n.get("ps2.copying"), I18n.get("ps2.copied"), other, { Ps2Saves.copy(context, card.file, ref.folder, other.file) }) {}
-                        }
+                    if (other != null) add(Ps2Node.Action("$key/copy", copyWord) {
+                        c.cardTask = Ps2CardTask(
+                            Ps2CardTask.Kind.COPY, card, pageKey = key, save = ref, target = other,
+                            exists = { Ps2Saves.has(other.file, ref.folder) },
+                            work = { overwrite -> Ps2Saves.copy(context, card.file, ref.folder, other.file, overwrite) },
+                        )
                     })
                     add(Ps2Node.Action("$key/delete", deleteWord) {
-                        c.ask(I18n.get("ps2.deleteAsk")) {
-                            change(I18n.get("ps2.deleting"), I18n.get("ps2.deleted"), card, { Ps2Saves.delete(context, card.file, ref.folder) }) {
-                                // Back to the card's saves, the one deleted gone from them.
-                                c.closeTo(c.levels.size - 1)
-                            }
-                        }
+                        c.cardTask = Ps2CardTask(
+                            Ps2CardTask.Kind.DELETE, card, pageKey = key, save = ref,
+                            work = { Ps2Saves.delete(context, card.file, ref.folder) },
+                            // Back to the card's saves, the one deleted gone from them.
+                            onFinished = { r -> if (r == Ps2Saves.Result.OK && c.levels.lastOrNull()?.node?.key == key) c.closeTo(c.levels.size - 1) },
+                        )
                     })
                 }
             }
@@ -671,8 +666,9 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
 }
 
 /**
- * Version Information, as Triangle on the main menu shows it: ARMSX2's version where the console
- * lists its own parts, the BIOS it booted, and About.
+ * Version Information, as Triangle on the main menu shows it, laid out as the BIOS's beside the orbs
+ * ([Ps2VersionView]): ARMSX2's own parts where the console lists its own (the console itself, the BIOS
+ * it booted), and About.
  */
 @Composable
 internal fun ps2VersionNode(): Ps2Node.Folder {
@@ -684,11 +680,12 @@ internal fun ps2VersionNode(): Ps2Node.Folder {
     val about = str("about.title")
     val title = str("ps2.version")
     val biosWord = str("ps2.bios")
-    return Ps2Node.Folder("version", title) {
+    val consoleWord = str("ps2.console")
+    return Ps2Node.Folder("version", title, layout = Ps2Layout.VERSION) {
         listOf(
-            Ps2Node.Action("version.app", "ARMSX2", sub = version) {},
+            Ps2Node.Action("version.app", consoleWord, sub = "ARMSX2 $version") {},
             Ps2Node.Action("version.bios", biosWord, sub = bios) {},
-            Ps2Node.Action("version.about", about) { UiNavigator.navigate(AppRoute.About) },
+            Ps2Node.Action(VERSION_ABOUT, about) { UiNavigator.navigate(AppRoute.About) },
         )
     }
 }

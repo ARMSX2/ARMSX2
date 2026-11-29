@@ -65,7 +65,7 @@ object Ps2InGame {
      */
     fun backKey() {
         val c = Ps2Ui.controller
-        if (c.dialog != null || c.options != null || c.editing != null || c.progress != null) Ps2Input.dispatch(Ps2Button.CIRCLE)
+        if (c.dialog != null || c.options != null || c.editing != null || c.progress != null || c.cardTask != null) Ps2Input.dispatch(Ps2Button.CIRCLE)
         else com.armsx2.ui.InGameOverlay.toggle()
     }
 }
@@ -102,6 +102,7 @@ internal fun Ps2InGameMenu() {
         c.dialog = null
         c.options = null
         c.editing = null
+        c.cardTask = null
         Ps2InGame.open.value = true
         onDispose {
             Ps2InGame.open.value = false
@@ -114,6 +115,7 @@ internal fun Ps2InGameMenu() {
             c.options = null
             c.editing = null
             c.progress = null
+            c.cardTask = null
             for (level in c.levels.asReversed().toList()) (level.node as? Ps2Node.Folder)?.onClose?.invoke()
             c.levels.clear()
             c.levels.addAll(kept)
@@ -308,7 +310,7 @@ internal fun Ps2InGameMenu() {
                     if (folder?.layout != Ps2Layout.DETAIL) Ps2RoomBackdrop(game?.let { Ps2Art.Game(it) }, unit)
                     when (folder?.layout) {
                         Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
-                        Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
+                        Ps2Layout.DETAIL -> if (folder.art is Ps2Art.Save) Ps2SavePageView(font, unit, level, folder) else Ps2DetailView(font, unit, level, folder)
                         Ps2Layout.TEXT -> Ps2TextView(font, unit, level, folder)
                         else -> {
                             // The game's icon stays on every list opened from the first page, smaller

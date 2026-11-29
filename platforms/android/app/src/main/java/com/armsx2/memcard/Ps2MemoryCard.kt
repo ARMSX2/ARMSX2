@@ -123,7 +123,7 @@ object Ps2MemoryCard {
                 for (k in kids) n += if (k.isDirectory) used(k) else (k.length() + 1023) / 1024
                 return n
             }
-            return (FOLDER_ALLOC_CLUSTERS - used(dir)).coerceAtLeast(0)
+            return (FOLDER_ALLOC_CLUSTERS - used(dir) - BIOS_UNCOUNTED_KB).coerceAtLeast(0)
         }
 
         override fun info(folder: String): SaveInfo? {
@@ -150,6 +150,12 @@ object Ps2MemoryCard {
 
     /** An 8 MB card's allocatable clusters, as a formatted card's superblock gives them. */
     private const val FOLDER_ALLOC_CLUSTERS = 8135L
+
+    /**
+     * What the BIOS leaves out when it counts an 8 MB card's free space: it shows 7,998 KB on a card it
+     * has just formatted, where 8,134 clusters are free, and the same 136 less on every card after.
+     */
+    private const val BIOS_UNCOUNTED_KB = 136L
 
     private class ImageCard(
         private val raf: RandomAccessFile,
@@ -259,7 +265,10 @@ object Ps2MemoryCard {
             SaveInfo(size, dir.mode)
         }.getOrNull()
 
-        /** Clusters of the allocatable area whose FAT entry is not in use, in KB. */
+        /**
+         * Clusters of the allocatable area whose FAT entry is not in use, in KB, as the BIOS shows them:
+         * on an 8 MB card it leaves [BIOS_UNCOUNTED_KB] of them out of its count.
+         */
         override fun freeKb(): Long? {
             if (allocEnd !in 1..clustersPerCard) return null
             var free = 0L
@@ -267,7 +276,8 @@ object Ps2MemoryCard {
                 val e = fat(rel) ?: return null
                 if (e and 0x80000000.toInt() == 0) free++
             }
-            return free * clusterSize / 1024
+            val kb = free * clusterSize / 1024
+            return if (allocEnd.toLong() == FOLDER_ALLOC_CLUSTERS) (kb - BIOS_UNCOUNTED_KB).coerceAtLeast(0) else kb
         }
 
         override fun close() = raf.close()
