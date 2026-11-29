@@ -656,7 +656,9 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             Ps2Room.cardOpenAt = Ps2Ui.cardOpening
             Ps2Room.cardCloseAt = Ps2Ui.cardClosing
         }
-        val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value
+        // Not while the Browser leaves: the scene's room has gone dark by then, and the cards and the
+        // room here fade out as on its other pages (the scene's last card frame could leave the flag set).
+        val sceneHasCards = cardsByScene && Ps2Room.cardsDrawn.value && c.leavingSince == 0L
         Canvas(Modifier.fillMaxSize()) {
             // The cards' room is the scene's, lit in this colour: handed over as it is drawn, so a
             // colour that moves (Color Cycle) moves there too without this list composing again.
@@ -737,8 +739,10 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         // The saves fade in after the flight into their card.
         val cellsAlpha = if (card != null) ((entryF - 6f) / 18f).coerceIn(0f, 1f) else 1f
         if (!settingsPage) for ((j, node) in shown.withIndex()) {
-            // The scene draws the cards once it has them; the discs beside them are drawn here.
-            if (sceneHasCards && (node as? Ps2Node.Folder)?.art !is Ps2Art.Disc) continue
+            // The scene draws the cards once it has them; the discs beside them are drawn here. The
+            // cards stay composed here unseen meanwhile, ready the moment the scene hands them back as
+            // the Browser leaves: composed only then, their icons came in a second late.
+            val hidden = sceneHasCards && (node as? Ps2Node.Folder)?.art !is Ps2Art.Disc
             val index = first + j
             val p = at(index)
             val flight = when {
@@ -748,7 +752,9 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             }
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    if (flight != null) {
+                    if (hidden) {
+                        alpha = 0f
+                    } else if (flight != null) {
                         // About the cell's own centre, as the camera flies at it.
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(p.x / 640f, p.y / 480f)
                         cameraDistance = 8f * density

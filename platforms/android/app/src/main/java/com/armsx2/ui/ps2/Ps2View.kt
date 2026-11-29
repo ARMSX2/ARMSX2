@@ -319,8 +319,11 @@ class Ps2View(
                 if (!EGL14.eglSwapBuffers(display, surface)) running = false
                 // The Browser's cards stand aside for the scene's once two of its frames are on the
                 // screen: told at the first, they left a frame or two of black before it showed.
+                // Only while the room is still the cards': a frame begun as theirs and finished after the
+                // room moved on (the Browser leaving) set it again once it had been cleared, and the
+                // Browser's own room then stood aside over a dark scene for the whole of its way out.
                 if (drewCards) {
-                    if (++cardFrames >= 2 && !Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = true
+                    if (++cardFrames >= 2 && !Ps2Room.cardsDrawn.value && Ps2Room.kind == Ps2Room.Kind.CARDS) Ps2Room.cardsDrawn.value = true
                 } else cardFrames = 0
                 adapt(System.nanoTime() - start)
             }

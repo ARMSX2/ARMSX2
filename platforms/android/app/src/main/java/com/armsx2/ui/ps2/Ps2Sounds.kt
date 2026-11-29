@@ -50,8 +50,13 @@ object Ps2Sounds {
                 val bd = bios.resource("SNDIMAGE", "SNDOSDDB") ?: return@runCatching
                 val mixes = sounds.mapNotNull { (name, fx) -> Ps2Sound.mixEffects(hd, bd, fx)?.let { name to it } }
                 if (mixes.isEmpty()) return@runCatching
-                // One gain for all, so each keeps its loudness against the others as on the console.
+                // One gain for all, so each keeps its loudness against the others as on the console;
+                // but a memory card's sweep, all between 250 and 500 Hz where a handheld's speakers
+                // give little (and some 4 dB under Enter to begin with), is lifted up to twice, short
+                // of clipping: it was barely heard.
                 val gain = 0.9f / mixes.maxOf { Ps2Sound.peak(it.second) }.coerceAtLeast(1e-6f)
+                val cardLift = mixes.firstOrNull { it.first == "card" }
+                    ?.let { (0.95f / (Ps2Sound.peak(it.second) * gain).coerceAtLeast(1e-6f)).coerceIn(1f, 2f) } ?: 1f
                 val dir = File(app.cacheDir, "ps2-sounds").apply { mkdirs() }
                 val p = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
@@ -60,7 +65,7 @@ object Ps2Sounds {
                 val fresh = HashMap<String, Int>()
                 for ((name, mix) in mixes) {
                     val f = File(dir, "$name.wav")
-                    Ps2Sound.writeWav(f, Ps2Sound.toPcm(mix, gain))
+                    Ps2Sound.writeWav(f, Ps2Sound.toPcm(mix, if (name == "card") gain * cardLift else gain))
                     fresh[name] = p.load(f.absolutePath, 1)
                 }
                 // The new pool and its ids together, then the old pool goes.
