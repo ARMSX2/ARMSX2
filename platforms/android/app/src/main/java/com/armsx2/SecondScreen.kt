@@ -558,6 +558,7 @@ object SecondScreen {
                     columnSpec = android.widget.GridLayout.spec(
                         android.widget.GridLayout.UNDEFINED, 1, 1f,
                     )
+                    // Contributed by LuK1337 (PR #1089).
                     rowSpec = android.widget.GridLayout.spec(
                         android.widget.GridLayout.UNDEFINED, android.widget.GridLayout.TOP,
                     )
@@ -650,6 +651,7 @@ object SecondScreen {
                 text = I18n.get("secondScreen.tile.cover")
             }
             // Title is only a fallback: hidden whenever there is a cover to show.
+            // Contributed by LuK1337 (PR #1090).
             val image = object : android.widget.ImageView(context) {
                 override fun setImageDrawable(d: android.graphics.drawable.Drawable?) {
                     super.setImageDrawable(d)
@@ -943,6 +945,7 @@ object SecondScreen {
                 val text: CharSequence? = when (tile) {
                     SecondScreenTile.TITLE -> title.ifBlank { I18n.get("secondScreen.tile.title") }
                     // FPS is meaningless with no VM — the reading would just sit at the last value.
+                    // The OSD's FPS, as it shows it. Contributed by LuK1337 (PR #1092).
                     SecondScreenTile.FPS -> {
                         val internalFps = runCatching { NativeApp.getInternalFPS() }.getOrDefault(0f)
                         when {

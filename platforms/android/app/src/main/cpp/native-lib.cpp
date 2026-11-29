@@ -1122,6 +1122,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getFPS(JNIEnv *env, jclass clazz) {
     return (jfloat)PerformanceMetrics::GetFPS();
 }
 
+// The FPS the OSD shows, for the second screen's FPS tile. Contributed by LuK1337 (PR #1092).
 extern "C"
 JNIEXPORT jfloat JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getInternalFPS(JNIEnv*, jclass) {
