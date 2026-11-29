@@ -943,9 +943,14 @@ object SecondScreen {
                 val text: CharSequence? = when (tile) {
                     SecondScreenTile.TITLE -> title.ifBlank { I18n.get("secondScreen.tile.title") }
                     // FPS is meaningless with no VM — the reading would just sit at the last value.
-                    SecondScreenTile.FPS ->
-                        if (inGame) "FPS\n" + String.format(java.util.Locale.US, "%.1f", fps)
-                        else "FPS\n—"
+                    SecondScreenTile.FPS -> {
+                        val internalFps = runCatching { NativeApp.getInternalFPS() }.getOrDefault(0f)
+                        when {
+                            !inGame -> "FPS\n—"
+                            internalFps < 0f -> "FPS\nN/A"
+                            else -> "FPS\n" + String.format(java.util.Locale.US, "%.2f", internalFps)
+                        }
+                    }
                     SecondScreenTile.SPEED -> {
                         val nominal = runCatching { NativeApp.getNominalFrameRate() }.getOrDefault(0f)
                         if (inGame && nominal > 1f) "SPEED\n" + (fps / nominal * 100f).toInt() + "%"
