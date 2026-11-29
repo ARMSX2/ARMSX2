@@ -568,9 +568,8 @@ private fun Ps2ResumeButton(font: Ps2ComposeFont, unit: Float) {
     val label = str("action.resume")
     val badge = "START"
     val badgeW = font.width(badge, RESUME_BADGE_SCALE) + 10f
-    val labelW = font.width(label, RESUME_SCALE)
-    val w = 6f + badgeW + 8f + labelW + 8f
-    val left = 16f; val top = 62f; val h = 30f
+    val w = resumeButtonWidth(font)
+    val left = RESUME_LEFT; val top = 62f; val h = 30f
     val mid = top + h / 2f
     Canvas(Modifier.fillMaxSize()) {
         drawRoundRect(
@@ -594,3 +593,13 @@ private fun Ps2ResumeButton(font: Ps2ComposeFont, unit: Float) {
 
 private const val RESUME_SCALE = 0.7f
 private const val RESUME_BADGE_SCALE = 0.45f
+private const val RESUME_LEFT = 16f
+
+private fun resumeButtonWidth(font: Ps2ComposeFont): Float =
+    6f + font.width("START", RESUME_BADGE_SCALE) + 10f + 8f + font.width(I18n.get("action.resume"), RESUME_SCALE) + 8f
+
+/**
+ * Where the in-game menu's START Resume button ends, in frame pixels: a list that names itself at
+ * the top left (a grid: the achievements, a card's saves) starts its name after it.
+ */
+internal fun ps2ResumeButtonRight(font: Ps2ComposeFont): Float = RESUME_LEFT + resumeButtonWidth(font)

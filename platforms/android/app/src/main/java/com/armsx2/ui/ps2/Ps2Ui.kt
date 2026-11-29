@@ -676,18 +676,20 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             ps2TopBar(font, unit)
             // Where the focused item's name may start: after the page names when they are there.
             var titleLeft = 316f
+            // In the in-game menu its START Resume button holds the top left: the list's name comes after it.
+            val nameShift = if (Ps2InGame.open.value) ps2ResumeButtonRight(font) + 12f - 24f else 0f
             if (card != null) {
                 // The card's mark grows from a point at the top left as the BIOS brings it, then its name.
                 val mark = ((entryF - 6f) / 15f).coerceIn(0f, 1f)
-                if (mark > 0f) drawCardGlyph(22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
-                ps2Text(font, ps2CardName(card.slot), 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
+                if (mark > 0f) drawCardGlyph(nameShift + 22f + 9f * (1f - mark), 64f + 7.7f * (1f - mark), 18f * mark, unit)
+                ps2Text(font, ps2CardName(card.slot), nameShift + 46f, 54f, unit, Ps2Colors.Text.copy(alpha = chrome), 0.6f)
                 val under = when {
                     // Unformatted until its Format is over, as the BIOS's header says (the change itself is quicker).
                     formatted == false || (formatTask != null && formatTask.step != Ps2CardTask.Step.DONE) -> I18n.get("ps2.unformattedShort")
                     freeKb != null -> I18n.get("ps2.freeSpace").format(String.format(java.util.Locale.US, "%,d", freeKb))
                     else -> "${items.size} ${I18n.get("ps2.saves")}"
                 }
-                ps2Text(font, under, 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
+                ps2Text(font, under, nameShift + 46f, 72f, unit, Ps2Colors.Dim.copy(alpha = chrome), 0.45f)
             } else if (isRoot && chrome < 1f) {
                 // Flying into a card or back: the page names and the card's name are not there.
                 focused?.takeIf { it !is Ps2Node.Line && chrome > 0f }?.let { titleTopRightAlpha(font, it.title, unit, chrome) }
@@ -709,7 +711,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             } else {
                 // Any other grid (System Configuration's Memory Cards, Load / Manage Saves, the icon
                 // screens) by its own name, where the Browser names its page.
-                ps2Text(font, folder.title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, folder.title, 0.6f, 280f))
+                ps2Text(font, folder.title, nameShift + 24f, 54f, unit, Ps2Colors.Text, fitScale(font, folder.title, 0.6f, (titleLeft - 12f - nameShift - 24f).coerceAtMost(280f)))
             }
             if (settingsPage) return@Canvas
             if (!(isRoot && chrome < 1f)) focused?.takeIf { it !is Ps2Node.Line }?.let { titleTopRightAlpha(font, it.title, unit, chrome, titleLeft) }
