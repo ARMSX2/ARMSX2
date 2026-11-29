@@ -2375,5 +2375,9 @@
  "ps2.keepCardIn": "Não remova o cartão de memória.",
  "ps2.formatDone": "Formatação concluída.",
  "ps2.unformattedShort": "Não formatado",
- "ps2.noData": "Não há dados."
+ "ps2.noData": "Não há dados.",
+ "ps2.menuStyle": "Estilo do menu",
+ "ps2.menuStyle.list": "Lista",
+ "ps2.menuStyle.original": "Original",
+ "ps2.menuStyle.desc": "Como Configuração do sistema mostra os ajustes. Lista mostra vários de uma vez, com o escolhido no meio. Original mostra um de cada vez, como o console."
 }

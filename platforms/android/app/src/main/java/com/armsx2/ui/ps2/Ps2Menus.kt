@@ -491,8 +491,22 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         launch,
         exit,
     )
-    // Clock Adjustment first, as the console lists it.
-    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { clock + tabs + screens }
+    // Menu Style first, so how the lists look is chosen before anything else; then Clock Adjustment, as
+    // the console lists it.
+    val style = ps2MenuStyleNode()
+    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { listOf(style) + clock + tabs + screens }
+}
+
+/** Menu Style: System Configuration's lists several settings at a time (List, the default) or one (Original). */
+@Composable
+private fun ps2MenuStyleNode(): Ps2Node {
+    val styles = listOf(str("ps2.menuStyle.list"), str("ps2.menuStyle.original"))
+    return Ps2Node.Setting(
+        "sysconf.menuStyle", str("ps2.menuStyle"),
+        Ps2Editor.Choice(styles, { if (Ps2ListStyle.list.value) 0 else 1 }) { Ps2ListStyle.set(it == 0) },
+        { styles[if (Ps2ListStyle.list.value) 0 else 1] },
+        description = str("ps2.menuStyle.desc"),
+    )
 }
 
 /**

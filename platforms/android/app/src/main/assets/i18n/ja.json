@@ -2373,5 +2373,9 @@
   "ps2.keepCardIn": "メモリーカードを抜かないでください。",
   "ps2.formatDone": "フォーマットが完了しました。",
   "ps2.unformattedShort": "未フォーマット",
-  "ps2.noData": "データがありません。"
+  "ps2.noData": "データがありません。",
+  "ps2.menuStyle": "メニュー表示",
+  "ps2.menuStyle.list": "リスト",
+  "ps2.menuStyle.original": "オリジナル",
+  "ps2.menuStyle.desc": "システム設定の項目の表示方法です。リストは複数の項目を同時に表示し、選んだ項目が中央に来ます。オリジナルは本体と同じく1項目ずつ表示します。"
 }

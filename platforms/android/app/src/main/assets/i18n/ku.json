@@ -2372,5 +2372,9 @@
   "ps2.keepCardIn": "Karta bîrê dernexe.",
   "ps2.formatDone": "Formatkirin qediya.",
   "ps2.unformattedShort": "Nehatiye formatkirin",
-  "ps2.noData": "Dane tune ne."
+  "ps2.noData": "Dane tune ne.",
+  "ps2.menuStyle": "Şêwaza menûyê",
+  "ps2.menuStyle.list": "Lîste",
+  "ps2.menuStyle.original": "Orîjînal",
+  "ps2.menuStyle.desc": "Awayê ku Mîhengên Pergalê mîhengên xwe nîşan dide. Lîste çend mîhengan bi hev re nîşan dide, ya hilbijartî di navîn de. Orîjînal yek bi yek nîşan dide, wek konsolê."
 }

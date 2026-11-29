@@ -2373,5 +2373,9 @@
   "ps2.keepCardIn": "Jangan lepaskan kartu memori.",
   "ps2.formatDone": "Pemformatan selesai.",
   "ps2.unformattedShort": "Belum diformat",
-  "ps2.noData": "Tidak ada data."
+  "ps2.noData": "Tidak ada data.",
+  "ps2.menuStyle": "Gaya Menu",
+  "ps2.menuStyle.list": "Daftar",
+  "ps2.menuStyle.original": "Asli",
+  "ps2.menuStyle.desc": "Cara Konfigurasi Sistem menampilkan pengaturannya. Daftar menampilkan beberapa sekaligus, yang dipilih di tengah. Asli menampilkan satu per satu, seperti konsolnya."
 }

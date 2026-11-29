@@ -2373,5 +2373,9 @@
  "ps2.keepCardIn": "请勿拔出记忆卡。",
  "ps2.formatDone": "格式化完成。",
  "ps2.unformattedShort": "未格式化",
- "ps2.noData": "没有数据。"
+ "ps2.noData": "没有数据。",
+ "ps2.menuStyle": "菜单样式",
+ "ps2.menuStyle.list": "列表",
+ "ps2.menuStyle.original": "原版",
+ "ps2.menuStyle.desc": "系统设置显示设置项的方式。列表一次显示多项，选中项居中。原版像主机一样一次显示一项。"
 }

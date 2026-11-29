@@ -2373,5 +2373,9 @@
   "ps2.keepCardIn": "Đừng rút thẻ nhớ.",
   "ps2.formatDone": "Định dạng hoàn tất.",
   "ps2.unformattedShort": "Chưa định dạng",
-  "ps2.noData": "Không có dữ liệu."
+  "ps2.noData": "Không có dữ liệu.",
+  "ps2.menuStyle": "Kiểu menu",
+  "ps2.menuStyle.list": "Danh sách",
+  "ps2.menuStyle.original": "Nguyên bản",
+  "ps2.menuStyle.desc": "Cách Cấu hình hệ thống hiển thị các cài đặt. Danh sách hiển thị nhiều mục cùng lúc, mục đang chọn ở giữa. Nguyên bản hiển thị từng mục một, như máy thật."
 }

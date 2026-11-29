@@ -2373,5 +2373,9 @@
  "ps2.keepCardIn": "메모리 카드를 빼지 마십시오.",
  "ps2.formatDone": "포맷이 완료되었습니다.",
  "ps2.unformattedShort": "포맷 안 됨",
- "ps2.noData": "데이터가 없습니다."
+ "ps2.noData": "데이터가 없습니다.",
+ "ps2.menuStyle": "메뉴 스타일",
+ "ps2.menuStyle.list": "목록",
+ "ps2.menuStyle.original": "오리지널",
+ "ps2.menuStyle.desc": "시스템 설정의 항목을 보여주는 방식입니다. 목록은 여러 항목을 한 번에 보여주며 선택한 항목이 가운데에 옵니다. 오리지널은 본체처럼 한 번에 하나씩 보여줍니다."
 }

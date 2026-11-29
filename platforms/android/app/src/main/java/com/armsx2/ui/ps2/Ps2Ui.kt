@@ -64,6 +64,23 @@ internal object Ps2Colors {
     val Choice = Color(0xFF4898FF)
 }
 
+/**
+ * Menu Style, System Configuration's first setting: its lists show several settings at once, the
+ * chosen one in the middle (List, the default), or one at a time as the console shows them (Original).
+ */
+internal object Ps2ListStyle {
+    private const val KEY = "ps2.sysconf.list"
+
+    val list = androidx.compose.runtime.mutableStateOf(
+        runCatching { com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean(KEY, true) }.getOrDefault(true),
+    )
+
+    fun set(on: Boolean) {
+        list.value = on
+        runCatching { com.armsx2.runtime.MainActivityRuntime.prefs.edit().putBoolean(KEY, on).apply() }
+    }
+}
+
 /** PS2 Mode past its main menu: the open list, and what pad presses do to it. */
 object Ps2Ui {
     val controller = Ps2Controller()
@@ -1463,6 +1480,29 @@ internal fun rememberPs2IconSys(save: Ps2Art.Save?): com.armsx2.memcard.Ps2IconS
 
 // ---- System Configuration ----
 
+/** How wide a setting's value may be, about x 433: it ends before the up/down marker and the count under it. */
+private const val VALUE_WIDTH = 300f
+
+/** Menu Style List: where a row's name stands, d rows from the cursor (d = -3..3), the chosen one at the console's place. */
+private val LIST_ROW_Y = floatArrayOf(64f, 112f, 160f, 216f, 290f, 338f, 386f)
+
+/** A row's place [d] rows from the cursor, between the table's places while the list glides. */
+private fun listRowY(d: Float): Float {
+    val x = (d + 3f).coerceIn(0f, 6f)
+    val i = x.toInt().coerceAtMost(5)
+    return LIST_ROW_Y[i] + (LIST_ROW_Y[i + 1] - LIST_ROW_Y[i]) * (x - i)
+}
+
+/** The row a tap at [fy] lands on, in rows from the cursor (-2 to 2), or null above the rows. */
+private fun listSlotAt(fy: Float): Int? = when {
+    fy < 104f -> null
+    fy < 156f -> -2
+    fy < 208f -> -1
+    fy < 284f -> 0
+    fy < 332f -> 1
+    else -> 2
+}
+
 @Composable
 private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level) {
     val c = Ps2Ui.controller
@@ -1500,12 +1540,21 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
         if (ps2HasOptions(node) && editing == null) add(Ps2Hint(Ps2Button.TRIANGLE, str("ps2.options")))
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+    // Menu Style List: the rows glide to the cursor (from where this list was, for each list opened).
+    val glider = remember(level) { androidx.compose.animation.core.Animatable(focus.toFloat()) }
+    LaunchedEffect(level, focus) { glider.animateTo(focus.toFloat(), tween(160)) }
     Box(
         Modifier.fillMaxSize().pointerInput(level, unit) {
             detectTapGestures { p ->
                 val fx = p.x / unit; val fy = p.y / unit
                 if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
                 val e = c.editing
+                if (e == null && Ps2ListStyle.list.value && !Ps2Ui.showInfo) {
+                    // A row is chosen by a tap, and the chosen one opened by another.
+                    val k = listSlotAt(fy) ?: return@detectTapGestures
+                    if (k == 0) c.confirm() else c.setFocus(level.focus + k)
+                    return@detectTapGestures
+                }
                 if (e != null && e.node.editor is Ps2Editor.Clock) {
                     // Setting the clock: a field picks it; above the value counts it on, below back.
                     val hit = editorSpans(font, e, 433f).indexOfFirst { fx in it.first..it.second }
@@ -1560,9 +1609,11 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     while (across <= -14f) { c.move(-1, 0); across += 14f }
                     return@detectDragGestures
                 }
+                // A row a step: the List style's rows stand further apart than the Original's marker.
+                val step = if (Ps2ListStyle.list.value) 50f else 34f
                 dragged += d.y / unit
-                while (dragged <= -34f) { c.move(0, 1); dragged += 34f }
-                while (dragged >= 34f) { c.move(0, -1); dragged -= 34f }
+                while (dragged <= -step) { c.move(0, 1); dragged += step }
+                while (dragged >= step) { c.move(0, -1); dragged -= step }
             }
         },
     ) {
@@ -1575,11 +1626,57 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             // the value under it, all at the menu's size and centred where its text is.
             val cx = 433f
             val fit = { text: String, max: Float -> min(1f, max / font.width(text, 1f).coerceAtLeast(1f)) }
-            ps2TextCentred(font, title, cx, 168f, unit, Ps2Colors.Title, fit(title, 380f), shown)
-            if (Ps2Ui.showInfo && node is Ps2Node.Setting && node.description != null) {
+            val info = Ps2Ui.showInfo && node is Ps2Node.Setting && node.description != null
+            val asList = Ps2ListStyle.list.value && !info && node != null
+            // Over a list, the list's name goes up above its rows.
+            ps2TextCentred(font, title, cx, if (asList) 72f else 168f, unit, Ps2Colors.Title, fit(title, 380f) * (if (asList) 0.75f else 1f), shown)
+            if (info && node != null) {
                 ps2TextCentred(font, node.title, cx, 214f, unit, Ps2Colors.Selected, fit(node.title, 380f) * 0.8f)
-                for ((k, line) in wrap(font, node.description, 380f, 0.55f).take(6).withIndex()) {
+                for ((k, line) in wrap(font, (node as Ps2Node.Setting).description.orEmpty(), 380f, 0.55f).take(6).withIndex()) {
                     ps2TextCentred(font, line, cx, 248f + k * 22f, unit, Ps2Colors.Text, 0.55f)
+                }
+            } else if (asList && node != null) {
+                // Menu Style List: the chosen setting where the console shows its one, the settings around
+                // it above and below, smaller and dimmer the further they are, gliding as the cursor moves.
+                val glide = glider.value
+                val first = (glide - 2.6f).toInt().coerceAtLeast(0)
+                val last = (glide + 2.6f).toInt().coerceAtMost(items.size - 1)
+                for (i in first..last) {
+                    val item = items[i]
+                    val d = i - glide
+                    val far = abs(d)
+                    if (far > 2.6f) continue
+                    val near = (1f - far).coerceIn(0f, 1f)
+                    val alpha = shown * when {
+                        far <= 1f -> 1f - 0.2f * far
+                        far <= 2f -> 0.8f - 0.35f * (far - 1f)
+                        else -> 0.45f * (1f - (far - 2f) / 0.6f)
+                    }
+                    val y = listRowY(d)
+                    val big = fit(item.title, 330f)
+                    val nameScale = min(0.62f, big) + (big - min(0.62f, big)) * near
+                    val chosen = i == focus && far < 0.5f
+                    val nameCol = if (!chosen) Ps2Colors.Dim else if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
+                    ps2TextCentred(font, item.title, cx, y, unit, nameCol, nameScale, alpha)
+                    val valueY = y + 26f + 10f * near
+                    when {
+                        chosen && editing != null && editing.node.key == item.key -> drawEditor(font, editing, cx, 252f, unit)
+                        item is Ps2Node.Setting -> item.value().let { v ->
+                            val vBig = fit(v, VALUE_WIDTH)
+                            ps2TextCentred(font, v, cx, valueY, unit, if (chosen) Ps2Colors.Text else Ps2Colors.Dim, min(0.48f, vBig) + (vBig - min(0.48f, vBig)) * near, alpha)
+                        }
+                        else -> item.subtitle?.let { v ->
+                            val vBig = min(0.75f, fit(v, VALUE_WIDTH))
+                            ps2TextCentred(font, v, cx, valueY, unit, Ps2Colors.Dim, min(0.45f, vBig) + (vBig - min(0.45f, vBig)) * near, alpha)
+                        }
+                    }
+                    if (chosen && item is Ps2Node.Setting && item.mark != 0) {
+                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(item.title, nameScale) / 2f - 12f) * unit, (y + 26f) * unit))
+                    }
+                }
+                if (items.size > 1 && editing == null) {
+                    drawUpDown(593f, 216f, unit, shown)
+                    ps2TextCentred(font, "${focus + 1}/${items.size}", 606f, 258f, unit, Ps2Colors.Dim, 0.5f, shown)
                 }
             } else {
                 // One item at a time, as the console shows them: its name, its marker and its value.
@@ -1596,8 +1693,8 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                     when {
                         // By key: a live list builds its items anew on every read.
                         editing != null && editing.node.key == node.key -> drawEditor(font, editing, cx, 252f, unit)
-                        node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Text, fit(v, 380f), shown) }
-                        else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Dim, min(0.75f, fit(v, 380f)), shown) }
+                        node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Text, fit(v, VALUE_WIDTH), shown) }
+                        else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Dim, min(0.75f, fit(v, VALUE_WIDTH)), shown) }
                     }
                     if (node is Ps2Node.Setting && node.mark != 0) {
                         drawCircle(if (node.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(node.title, nameScale) / 2f - 12f) * unit, 242f * unit))

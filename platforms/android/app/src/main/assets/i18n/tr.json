@@ -2373,5 +2373,9 @@
  "ps2.keepCardIn": "Hafıza kartını çıkarmayın.",
  "ps2.formatDone": "Biçimlendirme tamamlandı.",
  "ps2.unformattedShort": "Biçimlendirilmemiş",
- "ps2.noData": "Veri yok."
+ "ps2.noData": "Veri yok.",
+ "ps2.menuStyle": "Menü Stili",
+ "ps2.menuStyle.list": "Liste",
+ "ps2.menuStyle.original": "Orijinal",
+ "ps2.menuStyle.desc": "Sistem Yapılandırması ayarlarını nasıl gösterir. Liste birkaçını birden gösterir, seçili olan ortada. Orijinal, konsol gibi tek tek gösterir."
 }
