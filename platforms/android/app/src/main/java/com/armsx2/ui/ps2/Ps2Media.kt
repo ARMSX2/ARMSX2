@@ -144,8 +144,8 @@ internal object Ps2Media {
 
 /**
  * The CD Player's sound: an album played a track at a time through Android's own player, as the
- * console's CD player plays a disc: on through its tracks, in order, shuffled, or the order picked
- * in Program mode, each once or over again. The menu's music holds while a CD plays.
+ * console's CD player plays a disc: on through its tracks, in order or shuffled, once or over
+ * again. The menu's music holds while a CD plays.
  */
 internal object Ps2CdAudio {
     enum class State { STOPPED, PLAYING, PAUSED }
@@ -158,9 +158,6 @@ internal object Ps2CdAudio {
     val track = mutableIntStateOf(0)
     val repeat = mutableStateOf(Repeat.OFF)
     val shuffle = mutableStateOf(false)
-    /** Program mode's order (track indices), and whether it is on. */
-    val program = mutableStateOf<List<Int>>(emptyList())
-    val programOn = mutableStateOf(false)
     /** Repeat A-B: where A and B are in the track (milliseconds), -1 when not set. */
     val abStart = mutableLongStateOf(-1L)
     val abEnd = mutableLongStateOf(-1L)
@@ -181,7 +178,6 @@ internal object Ps2CdAudio {
     }
 
     private fun makeOrder(n: Int, first: Int): List<Int> = when {
-        programOn.value && program.value.any { it in 0 until n } -> program.value.filter { it in 0 until n }.let { if (first in it) it else listOf(first) + it }
         shuffle.value -> listOf(first) + (0 until n).filter { it != first }.shuffled()
         else -> (0 until n).toList()
     }
@@ -297,7 +293,7 @@ internal object Ps2CdAudio {
         }
     }
 
-    /** The order changed (Shuffle, Program): the next tracks follow it. */
+    /** The order changed (Shuffle): the next tracks follow it. */
     fun reorder() {
         order = makeOrder(tracks.value.size, track.intValue)
     }

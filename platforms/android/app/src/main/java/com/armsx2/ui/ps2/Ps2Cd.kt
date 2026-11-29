@@ -49,8 +49,7 @@ import kotlin.math.sin
  * and opens to the music as CDs (one for each folder of songs); a CD opens to its tracks as the BIOS
  * lists them (a cube for each, [Ps2CdStage]), and a track to the player, where the cube turns while
  * it plays. Cross on the player's buttons plays, pauses, stops and skips; Start plays or pauses, L1
- * and R1 step through the tracks; Triangle has the play options (Shuffle, Repeat, Repeat A-B,
- * Program).
+ * and R1 step through the tracks; Triangle has the play options (Shuffle, Repeat, Repeat A-B).
  */
 
 /** The BIOS's colours for the CD screens, off the GS's scale. */
@@ -162,12 +161,21 @@ internal object Ps2Cd {
         controller.open(playerFolder(controller), silent = true)
         controller.levels.lastOrNull()?.focus = Button.PLAY.ordinal
         val token = Ps2CdScene.switchAt
+        spinning = token
         kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-            // The BIOS's player starts the track 70 frames after the press.
+            // The BIOS's player starts the track 70 frames after the press, unless a button (Play,
+            // Pause, Stop, Start) took over meanwhile; Previous and Next pick the track it starts.
             delay((SPIN_UP / Ps2CdScene.FPS * 1000f).toLong())
-            if (Ps2CdScene.switchAt == token && Ps2CdScene.mode == Ps2CdScene.Mode.PLAYER) Ps2CdAudio.play(context, album, list, i)
+            if (spinning == token && Ps2CdScene.switchAt == token && Ps2CdScene.mode == Ps2CdScene.Mode.PLAYER &&
+                Ps2CdAudio.state.value == Ps2CdAudio.State.STOPPED) {
+                spinning = 0L
+                Ps2CdAudio.play(context, album, list, Ps2CdAudio.track.intValue.coerceIn(0, list.size - 1))
+            }
         }
     }
+
+    /** The press that is bringing the disc up to speed (its switch time), or 0: its track has not started yet. */
+    @Volatile private var spinning = 0L
 
     /** Frames from the press to the track playing: the BIOS's disc coming up to speed. */
     private const val SPIN_UP = 70f
@@ -189,6 +197,8 @@ internal object Ps2Cd {
     /** What a player button does. */
     fun press(b: Button) {
         val ctx = MainActivityRuntimeContext.get() ?: return
+        // Play, Pause or Stop while the disc comes up to speed: the button decides, not the wait.
+        if (b == Button.PLAY || b == Button.PAUSE || b == Button.STOP) spinning = 0L
         when (b) {
             Button.PREVIOUS -> { Ps2CdAudio.previous(); Ps2CdScene.playerTrack = Ps2CdAudio.track.intValue }
             Button.NEXT -> { Ps2CdAudio.next(); Ps2CdScene.playerTrack = Ps2CdAudio.track.intValue }
@@ -214,6 +224,7 @@ internal object Ps2Cd {
     /** Start in the CD screens: play, or pause what plays. */
     fun startButton() {
         val ctx = MainActivityRuntimeContext.get() ?: return
+        spinning = 0L
         if (Ps2CdAudio.state.value == Ps2CdAudio.State.PLAYING) Ps2CdAudio.pause() else playOrResume(ctx)
     }
 
@@ -224,28 +235,15 @@ internal object Ps2Cd {
         Ps2CdScene.playerTrack = Ps2CdAudio.track.intValue
     }
 
-    /**
-     * Triangle in the CD screens: the play options, worded with how each is set now (in the list, the
-     * chosen track can be added to the program first).
-     */
+    /** Triangle in the CD screens: the play options, worded with how each is set now. */
     fun showOptions(controller: Ps2Controller) {
         val level = controller.levels.lastOrNull() ?: return
         val inPlayer = (level.node as? Ps2Node.Folder)?.layout == Ps2Layout.CD_PLAY
-        val list = buildList {
-            if (!inPlayer) {
-                val i = level.focus
-                add(Ps2Option(I18n.get("ps2.cd.addToProgram").format(i + 1)) {
-                    Ps2CdAudio.program.value = Ps2CdAudio.program.value + i
-                    Ps2CdAudio.reorder()
-                })
-            }
-            addAll(playOptions(controller, inPlayer))
-        }
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-        controller.options = Ps2Controller.Options(I18n.get("ps2.cd.playOptions"), list)
+        controller.options = Ps2Controller.Options(I18n.get("ps2.cd.playOptions"), playOptions(inPlayer))
     }
 
-    private fun playOptions(controller: Ps2Controller, inPlayer: Boolean): List<Ps2Option> {
+    private fun playOptions(inPlayer: Boolean): List<Ps2Option> {
         fun onOff(on: Boolean) = I18n.get(if (on) "common.on" else "common.off")
         return listOf(
             Ps2Option(I18n.get("memcard.viewer.shuffle") + ": " + onOff(Ps2CdAudio.shuffle.value)) {
@@ -255,16 +253,7 @@ internal object Ps2Cd {
             Ps2Option(I18n.get("ps2.cd.repeat") + ": " + I18n.get(REPEAT_WORDS[Ps2CdAudio.repeat.value.ordinal])) {
                 Ps2CdAudio.repeat.value = Ps2CdAudio.Repeat.entries[(Ps2CdAudio.repeat.value.ordinal + 1) % 3]
             },
-        ) + (if (inPlayer) listOf(Ps2Option(I18n.get(abWord())) { Ps2CdAudio.markAb() }) else emptyList()) + listOf(
-            Ps2Option(I18n.get("ps2.cd.programMode") + ": " + onOff(Ps2CdAudio.programOn.value)) {
-                Ps2CdAudio.programOn.value = !Ps2CdAudio.programOn.value
-                Ps2CdAudio.reorder()
-                if (Ps2CdAudio.programOn.value && Ps2CdAudio.program.value.isEmpty()) controller.tell(I18n.get("ps2.cd.programEmpty"), error = false)
-            },
-        ) + (if (Ps2CdAudio.program.value.isNotEmpty()) listOf(Ps2Option(I18n.get("ps2.cd.clearProgram")) {
-            Ps2CdAudio.program.value = emptyList()
-            Ps2CdAudio.reorder()
-        }) else emptyList())
+        ) + (if (inPlayer) listOf(Ps2Option(I18n.get(abWord())) { Ps2CdAudio.markAb() }) else emptyList())
     }
 
     private fun abWord(): String = when {
@@ -280,7 +269,6 @@ internal object Ps2Cd {
         if (Ps2CdAudio.shuffle.value) add(I18n.get("memcard.viewer.shuffle"))
         if (Ps2CdAudio.repeat.value != Ps2CdAudio.Repeat.OFF) add(I18n.get("ps2.cd.repeat") + " " + I18n.get(REPEAT_WORDS[Ps2CdAudio.repeat.value.ordinal]))
         if (Ps2CdAudio.abStart.longValue >= 0L) add(if (Ps2CdAudio.abEnd.longValue >= 0L) "A-B" else "A-")
-        if (Ps2CdAudio.programOn.value && Ps2CdAudio.program.value.isNotEmpty()) add(I18n.get("ps2.cd.program"))
     }.joinToString("   ")
 }
 

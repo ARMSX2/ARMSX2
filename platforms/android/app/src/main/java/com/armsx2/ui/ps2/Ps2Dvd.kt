@@ -34,9 +34,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,7 +70,8 @@ internal object Ps2DvdSettings {
         }
     }
 
-    class Page(val title: String, val items: List<Item>)
+    /** A page of Setup: its name, its mark along the top ([DvdSetupMark]) and its settings. */
+    class Page(val title: String, val mark: Int, val items: List<Item>)
 
     val changes = mutableIntStateOf(0)
 
@@ -80,27 +79,19 @@ internal object Ps2DvdSettings {
     private const val OFF = "common.off"
     private const val ON = "common.on"
 
-    val menuLanguage = Item("menuLang", "ps2.dvd.menuLanguage", LANGS.dropLast(1), 0)
+    // The console's Setup has more (Menu and Subtitle Language, DNR, Outline Sharpening, Progressive,
+    // Custom Setup's Pause Mode and Parental Control, Digital Out, Dolby Digital, DTS): left out until
+    // they do something here.
     val audioLanguage = Item("audioLang", "ps2.dvd.audioLanguage", LANGS, 6)
-    val subtitleLanguage = Item("subLang", "ps2.dvd.subtitleLanguage", listOf(OFF) + LANGS.dropLast(1), 0)
     val tvType = Item("tvType", "ps2.dvd.tvType", listOf("16:9", "ps2.dvd.tv.letterbox", "ps2.dvd.tv.panscan"), 0)
-    val dnr = Item("dnr", "DNR", listOf(OFF, "1", "2", "3"), 0)
-    val sharpen = Item("sharpen", "ps2.dvd.sharpening", listOf(OFF, "1", "2", "3"), 0)
     val display = Item("display", "ps2.dvd.display", listOf(ON, OFF), 0)
-    val progressive = Item("progressive", "ps2.dvd.progressive", listOf(OFF, ON), 0)
-    val pauseMode = Item("pauseMode", "ps2.dvd.pauseMode", listOf("setup.aspect.auto", "ps2.dvd.frame"), 0)
-    val parental = Item("parental", "ps2.dvd.parental", listOf(OFF, "1", "2", "3", "4", "5", "6", "7", "8"), 0)
-    val optical = Item("optical", "ps2.dvd.digitalOut", listOf(ON, OFF), 0)
-    val dolby = Item("dolby", "Dolby Digital", listOf("Bitstream", "PCM"), 1)
-    val dts = Item("dts", "DTS", listOf(ON, OFF), 1)
     val autoAudio = Item("autoAudio", "ps2.dvd.autoAudio", listOf(ON, OFF), 0)
     val volume = Item("volume", "ps2.dvd.volume", listOf("fixes.opt.normal", "ps2.dvd.volMax"), 0)
 
     val pages = listOf(
-        Page("ps2.dvd.languageSetup", listOf(menuLanguage, audioLanguage, subtitleLanguage)),
-        Page("ps2.dvd.screenSetup", listOf(tvType, dnr, sharpen, display, progressive)),
-        Page("ps2.dvd.customSetup", listOf(pauseMode, parental)),
-        Page("ps2.dvd.audioSetup", listOf(optical, dolby, dts, autoAudio, volume)),
+        Page("ps2.dvd.languageSetup", DvdSetupMark.LANGUAGE, listOf(audioLanguage)),
+        Page("ps2.dvd.screenSetup", DvdSetupMark.SCREEN, listOf(tvType, display)),
+        Page("ps2.dvd.audioSetup", DvdSetupMark.AUDIO, listOf(autoAudio, volume)),
     )
 
     /** The page of Setup open. */
@@ -120,6 +111,7 @@ internal object Ps2DvdSettings {
 @Composable
 internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
     val context = LocalContext.current
+    remember { MainActivityRuntimeContext.set(context); 0 }
     val picker = rememberPs2Picker()
     val scope = rememberCoroutineScope()
     val changes = Ps2Media.changes.intValue
@@ -137,6 +129,7 @@ internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
     val loading = str("ps2.cd.loading")
     val added = Ps2Media.folders(Ps2Media.Kind.VIDEO)
     val tools = buildList {
+        addAll(Ps2Dvd.shaderOptions(controller))
         add(Ps2Option(setup) { Ps2Dvd.openSetup(controller) })
         add(Ps2Option(addFolder) { picker.folder(addFolder) { doc -> Ps2Media.addFolder(Ps2Media.Kind.VIDEO, doc) } })
         add(Ps2Option(importVideos) {
@@ -189,7 +182,23 @@ internal object Ps2Dvd {
 
     private var player: MediaPlayer? = null
     private var surface: Surface? = null
+    private var texture: SurfaceTexture? = null
     private var appContext: Context? = null
+
+    /** RetroArch Shaders on the video: a .slangp, or "" for none; kept for every video. */
+    val shader = mutableStateOf(runCatching { MainActivityRuntime.prefs.getString(SHADER_KEY, "") }.getOrNull().orEmpty())
+    private const val SHADER_KEY = "ps2.dvd.shader"
+    /** The shader would not start or run on this phone: the video plays without it until another is picked. */
+    private var shaderFailed = false
+
+    /**
+     * The shader's stage while one draws the video ([Ps2VideoShader]), and the stages still closing:
+     * the screen's surface takes one writer at a time, so a new one waits until they have let go.
+     */
+    private var stage: Ps2VideoShader.Stage? = null
+    private var stagesClosing = 0
+    private val onceFreeQueue = ArrayList<() -> Unit>()
+    private var starts = 0
     /** Where the video was when its screen went (the app to the background): it starts there again. */
     private var resumeAt = 0L
     private var resumePaused = false
@@ -236,35 +245,109 @@ internal object Ps2Dvd {
     }
 
     /** The screen's surface came: the video starts on it. */
-    fun attach(s: Surface) {
-        surface = s
+    fun attach(st: SurfaceTexture) {
+        texture = st
+        surface = Surface(st)
         start()
     }
 
-    fun detach() {
+    /**
+     * The screen's surface is going: the video stops where it is (and starts there again when it
+     * comes back). True when the texture may go at once; false while a shader stage still draws on
+     * it, and it is released once the stage has let go.
+     */
+    fun detach(st: SurfaceTexture): Boolean {
         if (player != null && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value }
-        release()
-        surface?.release()
+        val s = surface
         surface = null
+        texture = null
+        releasePlayer()
+        val held = stage != null || stagesClosing > 0
+        closeStage()
+        if (!held) { s?.release(); return true }
+        onceFree { s?.release(); st.release() }
+        return false
     }
+
+    /** Through RetroArch Shaders' [path] (or none, ""): the video starts again where it is, through it. */
+    fun setShader(path: String) {
+        shaderFailed = false
+        if (path == shader.value) return
+        shader.value = path
+        MainActivityRuntime.prefs.edit { putString(SHADER_KEY, path) }
+        if (player != null && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value; start() }
+    }
+
+    private fun closeStage() {
+        val st = stage ?: return
+        stage = null
+        stagesClosing++
+        st.close {
+            stagesClosing--
+            if (stagesClosing == 0) {
+                val waiting = onceFreeQueue.toList()
+                onceFreeQueue.clear()
+                waiting.forEach { it() }
+            }
+        }
+    }
+
+    /** [f] once no closing stage holds the screen's surface. */
+    private fun onceFree(f: () -> Unit) {
+        if (stagesClosing == 0) f() else onceFreeQueue += f
+    }
+
+    /** The shader stage would not run: on without it from where the video is. */
+    fun shaderBroke() {
+        if (stage == null) return
+        shaderFailed = true
+        say(I18n.get("ps2.dvd.shaderFailed"))
+        if (player != null) { resumeAt = poll(); resumePaused = !playing.value; start() }
+    }
+
+    /** True while a shader stage draws the video and has stopped being able to. */
+    fun stageFailed(): Boolean = stage?.failed == true
 
     private fun start() {
         val ctx = appContext ?: return
         val s = surface ?: return
         val item = current ?: return
-        release()
+        releasePlayer()
+        // The decoder is off the stage now; the stage lets go of the screen before the next one starts.
+        closeStage()
+        val token = ++starts
+        onceFree { if (token == starts && surface === s) begin(ctx, s, item) }
+    }
+
+    private fun begin(ctx: Context, s: Surface, item: Ps2Media.Item) {
         position.longValue = 0L
         duration.longValue = 0L
         val mp = MediaPlayer()
         runCatching {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
             if (item.id.startsWith("content:")) mp.setDataSource(ctx, Uri.parse(item.id)) else mp.setDataSource(item.id)
-            mp.setSurface(s)
             mp.setOnVideoSizeChangedListener { _, w, h -> videoW.intValue = w; videoH.intValue = h }
             val from = resumeAt; val held = resumePaused
             resumeAt = 0L; resumePaused = false
             mp.setOnPreparedListener {
                 duration.longValue = it.duration.toLong()
+                // Through the shader when one is picked: its stage opens at the video's size onto the
+                // screen, and the decoder writes into the stage; else straight onto the screen.
+                var out = s
+                val preset = shader.value
+                if (preset.isNotBlank() && !shaderFailed && Ps2VideoShader.available && it.videoWidth > 0 && it.videoHeight > 0) {
+                    val params = runCatching { com.armsx2.config.ConfigStore.loadGlobal().graphics.shaderChainParams[preset] }.getOrNull() ?: emptyMap()
+                    val opened = Ps2VideoShader.open(s, preset, params, it.videoWidth, it.videoHeight)
+                    if (opened != null) {
+                        opened.rotation(rotationOf(ctx, item))
+                        stage = opened
+                        out = opened.input
+                    } else {
+                        shaderFailed = true
+                        say(I18n.get("ps2.dvd.shaderFailed"))
+                    }
+                }
+                runCatching { it.setSurface(out) }
                 applyTracks(it)
                 applyVolume(it)
                 if (from > 0L) { runCatching { it.seekTo(from, MediaPlayer.SEEK_CLOSEST) }; position.longValue = from }
@@ -278,7 +361,7 @@ internal object Ps2Dvd {
         stopped.value = false
     }
 
-    /** The Setup's languages: the audio track and subtitles in the language asked for, when the video has them. */
+    /** The Setup's Audio Language: the audio track in that language, when the video has one. */
     private fun applyTracks(mp: MediaPlayer) {
         val tracks = runCatching { mp.trackInfo }.getOrNull() ?: return
         if (Ps2DvdSettings.autoAudio.get() == 0) {
@@ -286,15 +369,6 @@ internal object Ps2Dvd {
             Ps2DvdSettings.CODES[want]?.let { codes ->
                 tracks.indexOfFirst { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO && it.language.lowercase() in codes }
                     .takeIf { it >= 0 }?.let { runCatching { mp.selectTrack(it) } }
-            }
-        }
-        val sub = Ps2DvdSettings.subtitleLanguage.get()
-        if (sub > 0) {
-            val want = Ps2DvdSettings.subtitleLanguage.choices[sub]
-            Ps2DvdSettings.CODES[want]?.let { codes ->
-                tracks.indexOfFirst {
-                    (it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE || it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT) && it.language.lowercase() in codes
-                }.takeIf { it >= 0 }?.let { runCatching { mp.selectTrack(it) } }
             }
         }
     }
@@ -316,11 +390,25 @@ internal object Ps2Dvd {
         }
     }
 
-    private fun release() {
+    private fun releasePlayer() {
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
         playing.value = false
     }
+
+    /** The player and its shader stage stop. */
+    private fun release() {
+        releasePlayer()
+        closeStage()
+    }
+
+    /** The turn a video's frames need to stand upright (its rotation tag), in degrees. */
+    private fun rotationOf(context: Context, item: Ps2Media.Item): Int = runCatching {
+        MediaMetadataRetriever().use { m ->
+            if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
+            m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        }
+    }.getOrDefault(0)
 
     fun poll(): Long {
         val p = player ?: return position.longValue
@@ -376,44 +464,14 @@ internal object Ps2Dvd {
         }
     }
 
-    /** The next audio track the video has, as Triangle's Audio picks it. */
-    fun nextAudio() {
-        val p = player ?: return
-        val tracks = runCatching { p.trackInfo }.getOrNull() ?: return
-        val audio = tracks.indices.filter { tracks[it].trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO }
-        if (audio.size < 2) { say(I18n.get("ps2.dvd.oneAudio")); return }
-        val now = runCatching { p.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) }.getOrDefault(audio.first())
-        val next = audio[(audio.indexOf(now) + 1) % audio.size]
-        runCatching { p.selectTrack(next) }
-        val lang = tracks[next].language.takeIf { it.isNotBlank() && it != "und" } ?: "${audio.indexOf(next) + 1}"
-        say(I18n.get("ps2.dvd.audioTrack").format(lang))
-    }
 
-    /** Subtitles: the next track the video has, then off. */
-    fun nextSubtitle() {
-        val p = player ?: return
-        val tracks = runCatching { p.trackInfo }.getOrNull() ?: return
-        val subs = tracks.indices.filter { tracks[it].trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE || tracks[it].trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT }
-        if (subs.isEmpty()) { say(I18n.get("ps2.dvd.noSubtitles")); return }
-        val now = runCatching { p.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) }.getOrDefault(-1)
-        val at = subs.indexOf(now)
-        if (at == subs.size - 1) {
-            runCatching { p.deselectTrack(now) }
-            say(I18n.get("ps2.dvd.subtitlesOff"))
-        } else {
-            val next = subs[at + 1]
-            runCatching { p.selectTrack(next) }
-            val lang = tracks[next].language.takeIf { it.isNotBlank() && it != "und" } ?: "${at + 2}"
-            say(I18n.get("ps2.dvd.subtitleTrack").format(lang))
-        }
-    }
 
     /** A press on the video's screen. */
     fun handle(controller: Ps2Controller, b: Ps2Button) {
         val up = panel.value
         when (b) {
             Ps2Button.CROSS -> if (up) press(Control.entries[focus.intValue]) else showPanel()
-            Ps2Button.CIRCLE -> if (up) panel.value = false else controller.back()
+            Ps2Button.CIRCLE -> controller.back()
             Ps2Button.LEFT -> if (up) { focus.intValue = (focus.intValue - 1).coerceAtLeast(0); showPanel(); Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR) } else seekBy(-10_000)
             Ps2Button.RIGHT -> if (up) { focus.intValue = (focus.intValue + 1).coerceAtMost(Control.entries.size - 1); showPanel(); Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR) } else seekBy(10_000)
             Ps2Button.UP, Ps2Button.DOWN -> showPanel()
@@ -423,9 +481,7 @@ internal object Ps2Dvd {
             Ps2Button.SQUARE -> if (up) panel.value = false else showPanel()
             Ps2Button.TRIANGLE -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-                controller.options = Ps2Controller.Options(I18n.get("ps2.dvd.dvdVideo"), listOf(
-                    Ps2Option(I18n.get("tab.audio")) { nextAudio() },
-                    Ps2Option(I18n.get("ps2.dvd.subtitles")) { nextSubtitle() },
+                controller.options = Ps2Controller.Options(I18n.get("ps2.dvd.dvdVideo"), shaderOptions(controller) + listOf(
                     Ps2Option(I18n.get("ps2.dvd.tvType") + ": " + Ps2DvdSettings.word(Ps2DvdSettings.tvType.choices[Ps2DvdSettings.tvType.get()])) {
                         Ps2DvdSettings.tvType.set((Ps2DvdSettings.tvType.get() + 1) % Ps2DvdSettings.tvType.choices.size)
                     },
@@ -435,7 +491,24 @@ internal object Ps2Dvd {
         }
     }
 
-    /** The DVD player's Setup, as the console's: Language, Screen, Custom and Audio, L1 and R1 between them. */
+    /** RetroArch Shaders, where this build has them: the preset on the video, and its list to pick from. */
+    fun shaderOptions(controller: Ps2Controller): List<Ps2Option> {
+        if (!Ps2VideoShader.available) return emptyList()
+        val name = shader.value.takeIf { it.isNotBlank() }?.let { java.io.File(it).nameWithoutExtension } ?: I18n.get("renderer.shaderChain.preset.none")
+        return listOf(Ps2Option(I18n.get("renderer.shaderChain.label") + ": " + name) { openShaders(controller) })
+    }
+
+    /** The presets to pick from; a pick goes back to where the list was opened from. */
+    private fun openShaders(controller: Ps2Controller) {
+        val ctx = appContext ?: MainActivityRuntimeContext.get() ?: return
+        val depth = controller.levels.size
+        controller.open(com.armsx2.ui.common.Ps2ShaderBrowser.node(ctx, "dvd.shaders", { shader.value }) { path ->
+            setShader(path)
+            controller.closeTo(depth)
+        })
+    }
+
+    /** The DVD player's Setup, as the console's: its pages, L1 and R1 between them. */
     fun openSetup(controller: Ps2Controller) {
         Ps2DvdSettings.page.intValue = 0
         controller.open(setupFolder(), silent = false)
@@ -484,9 +557,9 @@ internal fun Ps2DvdScreen(font: Ps2ComposeFont) {
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { Ps2Dvd.attach(Surface(st)) }
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { Ps2Dvd.attach(st) }
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { Ps2Dvd.detach(); return true }
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = Ps2Dvd.detach(st)
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                         }
                     }
@@ -510,6 +583,7 @@ private fun Ps2DvdPanel(font: Ps2ComposeFont, unit: Float) {
     LaunchedEffect(Unit) {
         while (true) withFrameMillis {
             now = System.nanoTime()
+            if (Ps2Dvd.stageFailed()) Ps2Dvd.shaderBroke()
             // Untouched for four seconds while the video plays, the panel goes.
             if (Ps2Dvd.panel.value && Ps2Dvd.playing.value && c.options == null && (now - Ps2Dvd.panelAt.longValue) / 1e9f > 4f) Ps2Dvd.panel.value = false
         }
@@ -522,7 +596,7 @@ private fun Ps2DvdPanel(font: Ps2ComposeFont, unit: Float) {
         Ps2Hint(Ps2Button.TRIANGLE, str("ps2.dvd.menu")),
     )
     val margin = LocalPs2Margin.current
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+    Box(Modifier.fillMaxSize().pointerInput(unit) {
         detectTapGestures { p ->
             val fx = p.x / unit; val fy = p.y / unit
             if (!Ps2Dvd.panel.value) { Ps2Dvd.showPanel(); return@detectTapGestures }
@@ -622,76 +696,196 @@ internal fun Ps2DvdSetupView(font: Ps2ComposeFont, unit: Float, level: Ps2Contro
         Ps2Hint(Ps2Button.CROSS, str("ps2.enter")),
         Ps2Hint(Ps2Button.CIRCLE, str("action.back")),
     )
-    Box(Modifier.fillMaxSize().pointerInput(page) {
+    Box(Modifier.fillMaxSize().pointerInput(page, unit) {
         detectTapGestures { p ->
             val fx = p.x / unit; val fy = p.y / unit
             if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
-            if (fy in 40f..76f && fx in 40f..200f) { Ps2Dvd.setupPage(((fx - 40f) / 40f).toInt() - Ps2DvdSettings.page.intValue); return@detectTapGestures }
-            val row = ((fy - 150f) / 36f).toInt()
-            if (fy >= 150f && row in items.indices) { if (row == c.levels.last().focus) c.confirm() else c.setFocus(row) }
+            if (fy in 86f..118f && fx in 32f..(MARK_X + Ps2DvdSettings.pages.size * MARK_PITCH)) {
+                Ps2Dvd.setupPage(((fx - MARK_X + 2f) / MARK_PITCH).toInt().coerceIn(0, Ps2DvdSettings.pages.size - 1) - Ps2DvdSettings.page.intValue)
+                return@detectTapGestures
+            }
+            val row = ((fy - ROW_Y + 8f) / ROW_PITCH).toInt()
+            if (fy >= ROW_Y - 8f && row in items.indices) { if (row == c.levels.last().focus) c.confirm() else c.setFocus(row) }
         }
     }) {
         Canvas(Modifier.fillMaxSize()) {
             drawRect(Color.Black, Offset(-margin * unit, -200f * unit), Size((640f + 2f * margin) * unit, 900f * unit))
-            // The pages' marks.
-            for (k in 0 until 4) dvdTabMark(k, 56f + k * 40f, 58f, unit, if (k == page) Color(0xFFE0E0E0) else Color(0xFF606060))
-            ps2Text(font, I18n.get(Ps2DvdSettings.pages[page].title), 46f, 92f, unit, Color(0xFFE0E0E0), 0.7f)
+            // The pages' marks along the top, the open one blue, as the console's.
+            for ((k, pg) in Ps2DvdSettings.pages.withIndex()) DvdSetupMark.draw(this, pg.mark, MARK_X + k * MARK_PITCH, MARK_Y, unit, k == page)
+            ps2Text(font, "L1 / R1", MARK_X + Ps2DvdSettings.pages.size * MARK_PITCH + 10f, MARK_Y + 3f, unit, Color(0xFF505050), 0.45f)
+            ps2Text(font, I18n.get(Ps2DvdSettings.pages[page].title), 40f, 122f, unit, Color(0xFFD8D8D8), 0.75f)
             for ((i, node) in items.withIndex()) {
                 val s = node as? Ps2Node.Setting ?: continue
-                val y = 150f + i * 36f
+                val y = ROW_Y + i * ROW_PITCH
                 val chosen = i == focus
-                ps2Text(font, s.title, 60f, y, unit, if (chosen) Color(0xFF4898FF) else Color(0xFF9A9A9A), fitScale(font, s.title, 0.62f, 240f))
-                if (!(chosen && editing != null)) ps2Text(font, s.value(), 320f, y, unit, Color(0xFFBDBDBD), fitScale(font, s.value(), 0.62f, 260f))
+                ps2Text(font, s.title, 40f, y, unit, if (chosen) Color(0xFF4898FF) else Color(0xFF8C8C8C), fitScale(font, s.title, 0.65f, 190f))
+                if (!(chosen && editing != null)) ps2Text(font, s.value(), VALUE_X, y, unit, if (chosen) Color.White else Color(0xFFBDBDBD), fitScale(font, s.value(), 0.65f, 300f))
             }
-            // A setting being changed: its choices in the blue box beside it.
+            // A setting being changed: its choices in the blue box at its value, as the console's.
             val e = editing
             if (e != null) {
                 val ed = e.node.editor as? Ps2Editor.Choice
                 if (ed != null) {
-                    val y0 = 150f + focus * 36f - 4f
-                    val h = ed.labels.size * 30f + 12f
-                    val w = (ed.labels.maxOf { font.width(it, 0.62f) } + 36f).coerceAtLeast(140f)
-                    drawRect(Color(0xFF14146E), Offset(310f * unit, y0 * unit), Size(w * unit, h * unit))
-                    drawRect(Color(0xFF4060C0), Offset(310f * unit, y0 * unit), Size(w * unit, h * unit), style = Stroke(1.5f * unit))
+                    val y0 = ROW_Y + focus * ROW_PITCH - 4f
+                    val h = ed.labels.size * 30f + 10f
+                    val w = (ed.labels.maxOf { font.width(it, 0.65f) } + 30f).coerceAtLeast(110f)
+                    drawRect(Color(0xFF1C2478), Offset((VALUE_X - 10f) * unit, y0 * unit), Size(w * unit, h * unit))
                     for ((k, label) in ed.labels.withIndex()) {
-                        val ly = y0 + 6f + k * 30f
-                        if (k == e.choice) drawRect(Color(0xFF2A3CA8), Offset(314f * unit, (ly - 2f) * unit), Size((w - 8f) * unit, 28f * unit))
-                        ps2Text(font, label, 326f, ly, unit, if (k == e.choice) Color.White else Color(0xFFBDBDBD), 0.62f)
+                        val ly = y0 + 5f + k * 30f
+                        if (k == e.choice) drawRect(Color(0xFF3448C0), Offset((VALUE_X - 6f) * unit, (ly - 1f) * unit), Size((w - 8f) * unit, 28f * unit))
+                        ps2Text(font, label, VALUE_X, ly, unit, if (k == e.choice) Color.White else Color(0xFFAAAAAA), 0.65f)
                     }
                 }
             }
-            // L1 and R1 turn the pages, as the console's arrows do.
-            ps2Text(font, "L1 / R1", 470f, 58f, unit, Color(0xFF606060), 0.5f)
             spans = ps2Hints(font, hints, unit)
         }
     }
 }
 
-/** Setup's page marks: Language (speech), Screen (a set), Custom (a figure), Audio (a speaker). */
-private fun DrawScope.dvdTabMark(k: Int, x: Float, y: Float, unit: Float, colour: Color) {
-    val s = unit
-    when (k) {
-        0 -> {
-            drawRoundRect(colour, Offset((x - 12f) * s, (y - 9f) * s), Size(24f * s, 15f * s), androidx.compose.ui.geometry.CornerRadius(3f * s), style = Stroke(2f * s))
-            val tail = Path().apply { moveTo((x - 6f) * s, (y + 6f) * s); lineTo((x - 9f) * s, (y + 12f) * s); lineTo((x - 1f) * s, (y + 6f) * s) }
-            drawPath(tail, colour, style = Stroke(2f * s))
-        }
-        1 -> {
-            drawRect(colour, Offset((x - 13f) * s, (y - 9f) * s), Size(26f * s, 17f * s), style = Stroke(2f * s))
-            drawLine(colour, Offset((x - 6f) * s, (y + 12f) * s), Offset((x + 6f) * s, (y + 12f) * s), 2f * s)
-        }
-        2 -> {
-            drawCircle(colour, 4.5f * s, Offset(x * s, (y - 5f) * s), style = Stroke(2f * s))
-            val body = Path().apply { moveTo((x - 9f) * s, (y + 11f) * s); quadraticTo(x * s, (y - 4f) * s, (x + 9f) * s, (y + 11f) * s) }
-            drawPath(body, colour, style = Stroke(2f * s))
-        }
-        else -> {
-            val sp = Path().apply {
-                moveTo((x - 11f) * s, (y - 4f) * s); lineTo((x - 5f) * s, (y - 4f) * s); lineTo((x + 2f) * s, (y - 10f) * s)
-                lineTo((x + 2f) * s, (y + 10f) * s); lineTo((x - 5f) * s, (y + 4f) * s); lineTo((x - 11f) * s, (y + 4f) * s); close()
+/** Where Setup lays itself out on the frame, as the console's does: the marks, the rows and their values. */
+private const val MARK_X = 36f
+private const val MARK_Y = 92f
+private const val MARK_PITCH = 26f
+private const val ROW_Y = 196f
+private const val ROW_PITCH = 36f
+private const val VALUE_X = 245f
+
+/**
+ * Setup's page marks, drawn as the console's are: small pixel pictures (a page with an "A" for
+ * Language, a television for Screen, a speaker for Audio), grey, the open page's filled in blue
+ * with its detail dark. Each is 15 cells square, 1.3 frame pixels a cell.
+ */
+internal object DvdSetupMark {
+    const val LANGUAGE = 0
+    const val SCREEN = 1
+    const val AUDIO = 2
+
+    private const val CELL = 1.3f
+    private val GREY = Color(0xFF9C9C9C)
+    private val BLUE = Color(0xFF3550C8)
+    private val DARK = Color(0xFF0C0C30)
+
+    /** Grey, not chosen: '#' drawn. */
+    private val OUTLINE = arrayOf(
+        arrayOf(
+            ".##########....",
+            ".#........##...",
+            ".#........#.#..",
+            ".#........####.",
+            ".#....##.....#.",
+            ".#....##.....#.",
+            ".#...#..#....#.",
+            ".#...#..#....#.",
+            ".#..######...#.",
+            ".#..#....#...#.",
+            ".#.#......#..#.",
+            ".#.#......#..#.",
+            ".#...........#.",
+            ".#...........#.",
+            ".#############.",
+        ),
+        arrayOf(
+            "...............",
+            "...............",
+            ".#############.",
+            "##...........##",
+            "#.............#",
+            "#.............#",
+            "#.............#",
+            "#.............#",
+            "#.............#",
+            "#.............#",
+            "##...........##",
+            ".#############.",
+            "....#######....",
+            "...............",
+            "...............",
+        ),
+        arrayOf(
+            "...............",
+            ".....#.......#.",
+            "....##....#...#",
+            "...#.#.....#..#",
+            "####.#..#...#.#",
+            "#..#.#...#..#.#",
+            "#..#.#...#..#.#",
+            "#..#.#...#..#.#",
+            "#..#.#...#..#.#",
+            "####.#..#...#.#",
+            "...#.#.....#..#",
+            "....##....#...#",
+            ".....#.......#.",
+            "...............",
+            "...............",
+        ),
+    )
+
+    /** Chosen: '#' blue, 'd' dark. */
+    private val FILLED = arrayOf(
+        arrayOf(
+            ".##########....",
+            ".###########...",
+            ".############..",
+            ".#############.",
+            ".#####dd######.",
+            ".#####dd######.",
+            ".####d##d#####.",
+            ".####d##d#####.",
+            ".###dddddd####.",
+            ".###d####d####.",
+            ".##d######d###.",
+            ".##d######d###.",
+            ".#############.",
+            ".#############.",
+            ".#############.",
+        ),
+        arrayOf(
+            "...............",
+            "...............",
+            ".#############.",
+            "###############",
+            "##ddddddddddd##",
+            "##ddddddddddd##",
+            "##ddddddddddd##",
+            "##ddddddddddd##",
+            "##ddddddddddd##",
+            "##ddddddddddd##",
+            "###############",
+            ".#############.",
+            "....#######....",
+            "...............",
+            "...............",
+        ),
+        arrayOf(
+            "...............",
+            ".....#.......#.",
+            "....##....#...#",
+            "...###.....#..#",
+            "######..#...#.#",
+            "######...#..#.#",
+            "######...#..#.#",
+            "######...#..#.#",
+            "######...#..#.#",
+            "######..#...#.#",
+            "...###.....#..#",
+            "....##....#...#",
+            ".....#.......#.",
+            "...............",
+            "...............",
+        ),
+    )
+
+    fun draw(scope: DrawScope, mark: Int, x: Float, y: Float, unit: Float, open: Boolean) {
+        val rows = (if (open) FILLED else OUTLINE)[mark.coerceIn(0, 2)]
+        val c = CELL * unit
+        for ((r, line) in rows.withIndex()) for ((k, ch) in line.withIndex()) {
+            val colour = when (ch) {
+                '#' -> if (open) BLUE else GREY
+                'd' -> DARK
+                else -> continue
             }
-            drawPath(sp, colour, style = Stroke(2f * s))
-            drawArc(colour, -45f, 90f, false, Offset((x + 1f) * s, (y - 8f) * s), Size(14f * s, 16f * s), style = Stroke(2f * s))
+            // A hair over a cell, so neighbours meet without seams.
+            scope.drawRect(colour, Offset(x * unit + k * c, y * unit + r * c), Size(c + 0.6f, c + 0.6f))
         }
     }
 }

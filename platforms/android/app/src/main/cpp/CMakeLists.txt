@@ -434,6 +434,21 @@ if(ARMSX2_HAVE_LIBRASHADER)
 	target_link_libraries(emucore PRIVATE librashader)
 endif()
 
+# PS2 Mode's video shaders -> libps2video.so
+#
+# The DVD player's picture through a RetroArch (.slangp) shader chain: the decoder writes into an
+# image reader, Vulkan imports each frame's hardware buffer (YUV through a sampler conversion), and
+# librashader runs the chain onto the player's surface. Its own library on the system's Vulkan, as
+# it shares nothing with the core. Only with librashader: without it the library is not built, and
+# the player offers no shaders.
+if(ARMSX2_HAVE_LIBRASHADER)
+	add_library(ps2video SHARED ps2video/ps2_video_shader.cpp)
+	target_include_directories(ps2video PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps2video)
+	target_compile_features(ps2video PRIVATE cxx_std_20)
+	target_compile_options(ps2video PRIVATE -Wall)
+	target_link_libraries(ps2video PRIVATE librashader android nativewindow mediandk vulkan log)
+endif()
+
 # Same PCSX2_FLAGS reasoning as librashader directly above, and for the same reason: the
 # frame-generation hook lives in GS/Renderers/Vulkan/GSDeviceVK.cpp, which release builds
 # compile into the separate PCSX2_LTO target. A define placed on PCSX2 would never reach it,
