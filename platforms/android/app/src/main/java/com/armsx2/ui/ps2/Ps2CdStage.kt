@@ -35,6 +35,21 @@ internal object Ps2CdScene {
     /** The room's colour (the Browser Color setting), 0 for the console's grey. */
     @Volatile var roomColour = 0
 
+    /**
+     * The open CD's cover for the player's cube (Album Covers), square; null for the BIOS's own cube.
+     * [coverVersion] changes with it, so the stage makes its texture again.
+     */
+    @Volatile var cover: android.graphics.Bitmap? = null
+        private set
+    @Volatile var coverVersion = 0
+        private set
+
+    fun setCover(b: android.graphics.Bitmap?) {
+        if (b === cover) return
+        cover = b
+        coverVersion++
+    }
+
     /** How far the player's cube has turned, in BIOS frames of turning: it turns while a track plays. */
     @Volatile private var turnBase = 0f
     @Volatile private var turnSince = 0L
@@ -235,11 +250,40 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
                 c[0] = pc[0] / near; c[1] = pc[1] / near; c[2] = pc[2] / near
                 // Going back it stands square, as the BIOS's does from the press.
                 if (toPlayer) Ps2CdScene.playerTurn(Ps2CdScene.turnFrames(now), m) else identity(m)
-                Ps2CdScene.colour(Ps2CdScene.playerTrack, col)
-                cube(c, m, col, Ps2CdScene.PLAYER_HALF, 128f)
-                gl.gflush(tex, Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
+                // Album Covers: the CD's own picture on every face, its true colours under the BIOS's light.
+                val art = coverTexture()
+                if (art != 0) {
+                    cube(c, m, NEUTRAL, Ps2CdScene.PLAYER_HALF, 128f, cover = true)
+                    gl.gflush(art, Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
+                } else {
+                    Ps2CdScene.colour(Ps2CdScene.playerTrack, col)
+                    cube(c, m, col, Ps2CdScene.PLAYER_HALF, 128f)
+                    gl.gflush(tex, Ps2Gl.Gs.OFF, zt = Ps2Gl.Zt.GREATER)
+                }
             }
         }
+    }
+
+    private var coverTex = 0
+    private var coverSeen = 0
+
+    /** The cover's texture (mipmapped: it turns small and at a slant), made again here, on the scene's thread, when the cover changes; 0 for none. */
+    private fun coverTexture(): Int {
+        val v = Ps2CdScene.coverVersion
+        if (v != coverSeen) {
+            coverSeen = v
+            if (coverTex != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(coverTex), 0)
+                coverTex = 0
+            }
+            Ps2CdScene.cover?.let { b ->
+                val bmp = if (b.config == android.graphics.Bitmap.Config.ARGB_8888) b else b.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                val buf = java.nio.ByteBuffer.allocate(bmp.width * bmp.height * 4)
+                bmp.copyPixelsToBuffer(buf)
+                coverTex = gl.texture(Ps2Texture(bmp.width, bmp.height, buf.array()), mipmap = true)
+            }
+        }
+        return coverTex
     }
 
     private fun identity(m: FloatArray) {
@@ -254,7 +298,7 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
      * eye, each as the BIOS lays one (a 3 x 3 grid of points, eight triangles about the middle, the
      * whole texture across it), each point's colour [base] less its baked light ([LIGHT]).
      */
-    private fun cube(centre: FloatArray, m: FloatArray, base: FloatArray, h: Float, alpha: Float) {
+    private fun cube(centre: FloatArray, m: FloatArray, base: FloatArray, h: Float, alpha: Float, cover: Boolean = false) {
         for (i in 0 until 8) {
             val lx = if (i and 1 != 0) h else -h
             val ly = if (i and 2 != 0) h else -h
@@ -273,14 +317,15 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
             val fy = (corner[q[0] * 3 + 1] + corner[q[2] * 3 + 1]) * 0.5f
             val fz = (corner[q[0] * 3 + 2] + corner[q[2] * 3 + 2]) * 0.5f
             if (nx * fx + ny * fy + nz * fz >= 0f) continue
-            face(q, base, LIGHT[f], if (f == 0) UV_FRONT else UV_SIDE, alpha)
+            if (cover) face(q, base, LIGHT[f], if (COVER_FLIP[f]) UV_COVER_FLIPPED else UV_COVER, UV_COVER, alpha)
+            else (if (f == 0) UV_FRONT else UV_SIDE).let { uv -> face(q, base, LIGHT[f], uv, uv, alpha) }
         }
     }
 
     private val g = FloatArray(27)
 
-    /** One face over corners [q] (u along q0 to q1, v along q0 to q3), its 3 x 3 points and eight triangles. */
-    private fun face(q: IntArray, base: FloatArray, light: IntArray, uv: FloatArray, alpha: Float) {
+    /** One face over corners [q] (u along q0 to q1, v along q0 to q3), its 3 x 3 points and eight triangles; [us] and [vs] its columns' and rows' texture coordinates. */
+    private fun face(q: IntArray, base: FloatArray, light: IntArray, us: FloatArray, vs: FloatArray, alpha: Float) {
         for (j in 0 until 3) for (i in 0 until 3) {
             val u = i / 2f; val v = j / 2f
             for (k in 0 until 3) {
@@ -292,16 +337,16 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
         // Eight triangles about the middle (point 4), as the BIOS's.
         for (t in 0 until 8) {
             val a = RIM[t]; val bb = RIM[(t + 1) % 8]
-            vertex(a, base, light, uv, alpha); vertex(bb, base, light, uv, alpha); vertex(4, base, light, uv, alpha)
+            vertex(a, base, light, us, vs, alpha); vertex(bb, base, light, us, vs, alpha); vertex(4, base, light, us, vs, alpha)
         }
     }
 
-    private fun vertex(i: Int, base: FloatArray, light: IntArray, uv: FloatArray, alpha: Float) {
+    private fun vertex(i: Int, base: FloatArray, light: IntArray, us: FloatArray, vs: FloatArray, alpha: Float) {
         val x = g[i * 3]; val y = g[i * 3 + 1]; val z = g[i * 3 + 2]
         if (z < 1f) return
         Ps2CdScene.project(x, y, z, p)
         val l = light[i]
-        gl.g(p[0], p[1], (1f - z / 1024f).coerceIn(0f, 1f), z, uv[i % 3], uv[i / 3],
+        gl.g(p[0], p[1], (1f - z / 1024f).coerceIn(0f, 1f), z, us[i % 3], vs[i / 3],
             (base[0] + l).coerceIn(0f, 255f), (base[1] + l).coerceIn(0f, 255f), (base[2] + l).coerceIn(0f, 255f), alpha)
     }
 
@@ -385,5 +430,15 @@ internal class Ps2CdStage(private val gl: Ps2Gl, bios: Ps2Bios) {
         /** Texture coordinates of a face's columns and rows: the whole texture, held off its edge as the BIOS's. */
         val UV_FRONT = floatArrayOf(1.5f / 128f, 64f / 128f, 126.5f / 128f)
         val UV_SIDE = floatArrayOf(1f / 128f, 64f / 128f, 127f / 128f)
+
+        /**
+         * A cover across a whole face; u turned round on the top and the right side, whose u and v run
+         * so that the picture would read mirrored from outside (their u x v points out of the cube).
+         */
+        val UV_COVER = floatArrayOf(0f, 0.5f, 1f)
+        val UV_COVER_FLIPPED = floatArrayOf(1f, 0.5f, 0f)
+        val COVER_FLIP = booleanArrayOf(false, true, false, false, true, false)
+        /** A cover's own colours: GS 128 is one, the light taken off it as off the BIOS's cube. */
+        val NEUTRAL = floatArrayOf(128f, 128f, 128f)
     }
 }

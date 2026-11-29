@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "Głośność DVD",
  "ps2.dvd.volMax": "Maks.",
  "ps2.dvd.shaderFailed": "Shader nie działa z tym wideo, więc jest odtwarzane bez niego.",
- "ps2.browser.cardsMedia": "Karta pamięci/Multimedia"
+ "ps2.browser.cardsMedia": "Karta pamięci/Multimedia",
+ "ps2.cd.covers": "Okładki albumów",
+ "ps2.dvd.screenMode": "Tryb ekranu",
+ "ps2.dvd.zoom": "Powiększenie",
+ "ps2.dvd.original": "Oryginalny",
+ "ps2.dvd.fromBeginning": "Odtwórz od początku"
 }

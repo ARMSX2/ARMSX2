@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "بلندی صدای DVD",
  "ps2.dvd.volMax": "حداکثر",
  "ps2.dvd.shaderFailed": "شیدر روی این ویدیو اجرا نشد، پس بدون آن پخش می‌شود.",
- "ps2.browser.cardsMedia": "کارت حافظه/رسانه"
+ "ps2.browser.cardsMedia": "کارت حافظه/رسانه",
+ "ps2.cd.covers": "جلد آلبوم‌ها",
+ "ps2.dvd.screenMode": "حالت صفحه",
+ "ps2.dvd.zoom": "بزرگنمایی",
+ "ps2.dvd.original": "اصلی",
+ "ps2.dvd.fromBeginning": "پخش از ابتدا"
 }

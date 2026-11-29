@@ -2355,5 +2355,10 @@
   "ps2.dvd.volume": "Volume DVD",
   "ps2.dvd.volMax": "Maks",
   "ps2.dvd.shaderFailed": "Shader tidak bisa berjalan pada video ini, jadi video diputar tanpanya.",
-  "ps2.browser.cardsMedia": "Memory Card/Media"
+  "ps2.browser.cardsMedia": "Memory Card/Media",
+  "ps2.cd.covers": "Sampul Album",
+  "ps2.dvd.screenMode": "Mode Layar",
+  "ps2.dvd.zoom": "Perbesar",
+  "ps2.dvd.original": "Asli",
+  "ps2.dvd.fromBeginning": "Putar dari Awal"
 }

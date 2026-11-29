@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "مستوى صوت DVD",
  "ps2.dvd.volMax": "الأقصى",
  "ps2.dvd.shaderFailed": "تعذّر تشغيل المظلِّل على هذا الفيديو، لذا يُعرض بدونه.",
- "ps2.browser.cardsMedia": "بطاقة الذاكرة/الوسائط"
+ "ps2.browser.cardsMedia": "بطاقة الذاكرة/الوسائط",
+ "ps2.cd.covers": "أغلفة الألبومات",
+ "ps2.dvd.screenMode": "وضع الشاشة",
+ "ps2.dvd.zoom": "تكبير",
+ "ps2.dvd.original": "الأصلي",
+ "ps2.dvd.fromBeginning": "التشغيل من البداية"
 }

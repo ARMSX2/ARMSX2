@@ -80,7 +80,10 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
     val tracksWord = str("ps2.cd.trackCount")
     val loading = str("ps2.cd.loading")
     val added = Ps2Media.folders(Ps2Media.Kind.MUSIC)
+    val covers = Ps2Media.coversOn()
+    val coversWord = str("ps2.cd.covers") + ": " + str(if (covers) "common.on" else "common.off")
     val tools = buildList {
+        add(Ps2Option(coversWord) { Ps2Media.setCoversOn(!covers) })
         add(Ps2Option(addFolder) { picker.folder(addFolder) { doc -> Ps2Media.addFolder(Ps2Media.Kind.MUSIC, doc) } })
         add(Ps2Option(importSongs) {
             picker.file(importSongs, Ps2Media.AUDIO) { uri ->
@@ -96,12 +99,21 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
             })
         })
     }
-    return Ps2Node.Folder("disc.cd", title, art = Ps2Art.Disc("ICOBDISC"), layout = Ps2Layout.GRID, tools = tools, footnote = formats) {
+    // Read again each time the disc is opened, so songs copied in meanwhile are there (live: the list
+    // follows the reading as it lands).
+    return Ps2Node.Folder(
+        "disc.cd", title, art = Ps2Art.Disc("ICOBDISC"), layout = Ps2Layout.GRID, tools = tools, footnote = formats,
+        live = true, host = { LaunchedEffect(Unit) { Ps2Media.changes.intValue++ } },
+    ) {
         val list = albums ?: return@Folder listOf(Ps2Node.Line("cd.loading", loading))
         if (list.isEmpty()) listOf(Ps2Node.Line("cd.none", none))
         else list.map { album ->
+            // Album Covers: the CD's own picture in the disc's place, where it has one.
+            val cover = album.cover?.takeIf { covers }
             Ps2Node.Action(
-                "album:${album.key}", album.title, sub = tracksWord.format(album.tracks.size), art = Ps2Art.Disc("ICOBDISC"),
+                "album:${album.key}", album.title, sub = tracksWord.format(album.tracks.size),
+                art = if (cover != null) Ps2Art.Image("acover:$cover") { withContext(Dispatchers.IO) { Ps2Media.coverBitmap(context, cover, 256) } }
+                else Ps2Art.Disc("ICOBDISC"),
             ) { Ps2Cd.openAlbum(context, controller, album) }
         }
     }
@@ -122,6 +134,11 @@ internal object Ps2Cd {
         scope.launch {
             val list = withContext(Dispatchers.IO) { runCatching { Ps2Media.tracks(context, album) }.getOrDefault(album.tracks) }
             if (list.isEmpty()) { controller.tell(I18n.get("ps2.cd.none")); return@launch }
+            // Album Covers: the player's cube wears the CD's picture, cut square.
+            val art = album.cover?.takeIf { Ps2Media.coversOn() }?.let { c ->
+                withContext(Dispatchers.IO) { Ps2Media.coverBitmap(context, c, 512)?.let(::squareOf) }
+            }
+            Ps2CdScene.setCover(art)
             this@Ps2Cd.album = album
             tracks = list
             Ps2CdScene.mode = Ps2CdScene.Mode.LIST
@@ -136,11 +153,21 @@ internal object Ps2Cd {
 
     private fun trackTitle(i: Int) = I18n.get("ps2.cd.track").format(i + 1)
 
+    /** Track [i]'s own name on the open CD, for the small line under "Track N". */
+    fun songTitle(i: Int): String? = tracks.getOrNull(i)?.let { Ps2Media.songTitle(it) }
+
+    /** The middle square of [b], for a cube's face. */
+    private fun squareOf(b: android.graphics.Bitmap): android.graphics.Bitmap {
+        val side = minOf(b.width, b.height)
+        return if (b.width == b.height) b else android.graphics.Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+    }
+
     private fun listFolder(context: android.content.Context, controller: Ps2Controller, album: Ps2Media.Album, list: List<Ps2Media.Item>): Ps2Node.Folder =
         Ps2Node.Folder(
             "cd:${album.key}", album.title, layout = Ps2Layout.CD,
             onClose = {
                 Ps2CdAudio.shutdown()
+                Ps2CdScene.setCover(null)
                 Ps2CdScene.resetTurn()
                 Ps2CdScene.setTurning(false)
                 Ps2Music.play(Ps2Music.Theme.MENU)
@@ -408,6 +435,8 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
             if (la > 0f) {
                 ps2Text(font, albumTitle, 76f, 54.6f, unit, CdColors.Text, fitScale(font, albumTitle, 0.75f, 360f), la * 127f / 128f)
                 ps2TextRight(font, I18n.get("ps2.cd.track").format(focus + 1), 618f, 54.6f, unit, CdColors.Title, 0.75f, la * 127f / 128f)
+                // The chosen track's own name, small, under it (the BIOS gives only the number).
+                Ps2Cd.songTitle(focus)?.let { name -> ps2TextRight(font, name, 618f, 76f, unit, CdColors.Text, fitScale(font, name, 0.45f, 260f), la * 127f / 128f) }
                 val first = topRow[0] * cols
                 val last = minOf(n, first + cols * Ps2CdScene.MAX_ROWS)
                 val q = FloatArray(3); val s = FloatArray(2)
@@ -432,6 +461,11 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
                 val pos = Ps2CdAudio.poll()
                 val track = Ps2CdAudio.track.intValue
                 ps2TextCentred(font, I18n.get("ps2.cd.track").format(track + 1), 433.5f, 145f, unit, CdColors.Title, 1f, w * 127f / 128f)
+                // The song's own name, small, under the number.
+                // The playing CD's, else the open one's (the disc still spinning up has not started it).
+                (Ps2CdAudio.tracks.value.getOrNull(track)?.let { Ps2Media.songTitle(it) } ?: Ps2Cd.songTitle(track))?.let { name ->
+                    ps2TextCentred(font, name, 433.5f, 180f, unit, CdColors.Text, fitScale(font, name, 0.5f, 330f), w * 127f / 128f)
+                }
                 val secs = (pos / 1000L).toInt()
                 ps2TextCentred(font, I18n.get("ps2.cd.time").format(secs / 60, secs % 60), 439f, 217f, unit, CdColors.Text, 1f, w * 127f / 128f)
                 val modes = Ps2Cd.modes()

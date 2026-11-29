@@ -2354,5 +2354,10 @@
   "ps2.dvd.volume": "Громкость DVD",
   "ps2.dvd.volMax": "Макс.",
   "ps2.dvd.shaderFailed": "Шейдер не работает с этим видео, поэтому оно воспроизводится без него.",
-  "ps2.browser.cardsMedia": "Карта памяти/Медиа"
+  "ps2.browser.cardsMedia": "Карта памяти/Медиа",
+  "ps2.cd.covers": "Обложки альбомов",
+  "ps2.dvd.screenMode": "Режим экрана",
+  "ps2.dvd.zoom": "Масштаб",
+  "ps2.dvd.original": "Исходный",
+  "ps2.dvd.fromBeginning": "Воспроизвести с начала"
 }

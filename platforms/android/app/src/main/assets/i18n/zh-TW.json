@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "DVD 音量",
  "ps2.dvd.volMax": "最大",
  "ps2.dvd.shaderFailed": "此影片無法使用著色器，將不套用著色器播放。",
- "ps2.browser.cardsMedia": "記憶卡/媒體"
+ "ps2.browser.cardsMedia": "記憶卡/媒體",
+ "ps2.cd.covers": "專輯封面",
+ "ps2.dvd.screenMode": "畫面模式",
+ "ps2.dvd.zoom": "縮放",
+ "ps2.dvd.original": "原始",
+ "ps2.dvd.fromBeginning": "從頭播放"
 }

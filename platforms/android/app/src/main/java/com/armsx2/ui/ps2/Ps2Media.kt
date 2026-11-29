@@ -125,11 +125,95 @@ internal object Ps2Media {
     fun folderName(context: Context, id: String): String =
         if (id.startsWith("content:")) DocumentFile.fromTreeUri(context, Uri.parse(id))?.name ?: id else File(id).name
 
-    /** A file found: [id] its path or content Uri, [name] its file name, [folder] the folder it is in. */
-    class Item(val id: String, val name: String, val folder: String, val folderKey: String)
+    /**
+     * A file found: [id] its path or content Uri, [name] its file name, [folder] the folder it is in;
+     * [title] a song's own title from its tags, once its CD's tracks have been read.
+     */
+    class Item(val id: String, val name: String, val folder: String, val folderKey: String) {
+        @Volatile var title: String? = null
+    }
 
-    /** A CD: the songs of one folder. */
-    class Album(val key: String, val title: String, val tracks: List<Item>)
+    /** A CD: the songs of one folder; [cover] its picture (a file, a document, or "embedded:" a song's own), if it has one. */
+    class Album(val key: String, val title: String, val tracks: List<Item>, val cover: String? = null)
+
+    /** A song's name as the CD Player shows it: its own title, else its file name without a leading track number. */
+    fun songTitle(item: Item): String = item.title?.takeIf { it.isNotBlank() } ?: item.name.substringBeforeLast('.').let { n ->
+        n.replace(Regex("^\\d{1,3}\\s*[-._)]?\\s+"), "").ifBlank { n }
+    }
+
+    /** Album Covers: a CD's picture on it in the list and on the player's cube; on until switched off. */
+    fun coversOn(): Boolean = runCatching { MainActivityRuntime.prefs.getBoolean(COVERS_KEY, true) }.getOrDefault(true)
+
+    fun setCoversOn(on: Boolean) {
+        MainActivityRuntime.prefs.edit { putBoolean(COVERS_KEY, on) }
+        changes.intValue++
+    }
+
+    private const val COVERS_KEY = "ps2.cd.covers"
+    private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "bmp")
+    /** A cover's usual names, first found first; then a folder's only picture. */
+    private val COVER_NAMES = listOf("cover", "folder", "front", "album")
+    /** Whether a song holds a picture of its own, by its id, once looked at (that reads the song). */
+    private val embedded = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** [album]'s picture: one in its folder (cover, folder, front, album, album art, else its only one), else its first song's own. Blocking: IO thread. */
+    private fun findCover(context: Context, folderKey: String, tracks: List<Item>): String? {
+        val pictures: List<Pair<String, String>> = runCatching {
+            if (folderKey.startsWith("content:")) {
+                val tree = Uri.parse(folderKey.substringBeforeLast('#'))
+                val docId = folderKey.substringAfterLast('#')
+                val out = ArrayList<Pair<String, String>>()
+                context.contentResolver.query(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId),
+                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null, null, null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val n = c.getString(1) ?: continue
+                        if (extension(n) in PICTURES && !n.startsWith('.')) out += n to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)).toString()
+                    }
+                }
+                out
+            } else File(folderKey).listFiles()?.filter { it.isFile && !it.name.startsWith('.') && extension(it.name) in PICTURES }
+                ?.map { it.name to it.absolutePath }.orEmpty()
+        }.getOrDefault(emptyList())
+        fun base(n: String) = n.substringBeforeLast('.').lowercase()
+        for (name in COVER_NAMES) pictures.firstOrNull { base(it.first) == name }?.let { return it.second }
+        pictures.firstOrNull { base(it.first).startsWith("albumart") }?.let { return it.second }
+        if (pictures.size == 1) return pictures[0].second
+        // A song's own picture, as most players show it: the first one Android's reader can open.
+        val first = tracks.firstOrNull { !ffmpegOnly(it.name) } ?: return null
+        val has = embedded.getOrPut(first.id) {
+            runCatching {
+                withRetriever { m ->
+                    if (first.id.startsWith("content:")) m.setDataSource(context, Uri.parse(first.id)) else m.setDataSource(first.id)
+                    m.embeddedPicture != null
+                }
+            }.getOrDefault(false)
+        }
+        return if (has) "embedded:${first.id}" else null
+    }
+
+    /** A cover's picture, no bigger than [size] across. Blocking: IO thread. */
+    fun coverBitmap(context: Context, cover: String, size: Int): android.graphics.Bitmap? = runCatching {
+        val o = android.graphics.BitmapFactory.Options()
+        fun decode(opts: android.graphics.BitmapFactory.Options): android.graphics.Bitmap? = when {
+            cover.startsWith("embedded:") -> withRetriever { m ->
+                val id = cover.removePrefix("embedded:")
+                if (id.startsWith("content:")) m.setDataSource(context, Uri.parse(id)) else m.setDataSource(id)
+                m.embeddedPicture?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size, opts) }
+            }
+            cover.startsWith("content:") -> context.contentResolver.openInputStream(Uri.parse(cover))?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+            else -> android.graphics.BitmapFactory.decodeFile(cover, opts)
+        }
+        o.inJustDecodeBounds = true
+        decode(o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= size && o.outHeight / (sample * 2) >= size) sample *= 2
+        val bmp = decode(android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
+        val scale = size.toFloat() / maxOf(bmp.width, bmp.height)
+        if (scale >= 1f) bmp else android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
+    }.getOrNull()
 
     /** Every file of [kind] in its folder and the added ones. Blocking: IO thread. */
     fun scan(context: Context, kind: Kind): List<Item> {
@@ -176,21 +260,33 @@ internal object Ps2Media {
 
     /** The music as CDs, one per folder, in their names' order (the tracks still unordered: [tracks] orders them). */
     fun albums(context: Context): List<Album> =
-        scan(context, Kind.MUSIC).groupBy { it.folderKey }.map { (key, items) -> Album(key, items.first().folder, items) }
+        scan(context, Kind.MUSIC).groupBy { it.folderKey }.map { (key, items) -> Album(key, items.first().folder, items, findCover(context, key, items)) }
             .sortedBy { it.title.lowercase() }
 
-    /** A CD's tracks in their track numbers' order (read from the songs' tags), else their names'. Blocking: IO thread. */
+    /**
+     * A CD's tracks in their track numbers' order (read from the songs' tags), else their names', each
+     * with its own title read too ([Item.title]). Blocking: IO thread.
+     */
     fun tracks(context: Context, album: Album): List<Item> {
-        val numbered = album.tracks.map { it to trackNumber(context, it) }
+        val numbered = album.tracks.map { it to readTags(context, it) }
         return numbered.sortedWith(compareBy({ if (it.second > 0) it.second else Int.MAX_VALUE }, { it.first.name.lowercase() })).map { it.first }
     }
 
-    private fun trackNumber(context: Context, item: Item): Int = runCatching {
-        MediaMetadataRetriever().use { m ->
-            if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
-            m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0
+    /** [item]'s track number (0 for none), its title kept on it: Android's reader's tags, FFmpeg's for what only it reads. */
+    private fun readTags(context: Context, item: Item): Int {
+        if (ffmpegOnly(item.name)) {
+            val t = withPath(context, item.id) { Ps2FFmpeg.tags(it) } ?: return 0
+            item.title = t.first.ifBlank { null }
+            return t.second
         }
-    }.getOrDefault(0)
+        return runCatching {
+            withRetriever { m ->
+                if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
+                item.title = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.ifBlank { null }
+                m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0
+            }
+        }.getOrDefault(0)
+    }
 
     /** Copies [uri] into the [kind] folder; false when it could not be read or is not a kind it plays. */
     fun import(context: Context, kind: Kind, uri: Uri): Boolean = runCatching {
@@ -201,6 +297,19 @@ internal object Ps2Media {
         changes.intValue++
         true
     }.getOrDefault(false)
+}
+
+/**
+ * [block] with a MediaMetadataRetriever, released after. Not `use`: the retriever closes as an
+ * AutoCloseable only from Android 10, and the legacy build runs on 8.
+ */
+internal inline fun <T> withRetriever(block: (MediaMetadataRetriever) -> T): T {
+    val m = MediaMetadataRetriever()
+    try {
+        return block(m)
+    } finally {
+        runCatching { m.release() }
+    }
 }
 
 /**

@@ -2357,5 +2357,10 @@
  "ps2.dvd.volume": "Volume do DVD",
  "ps2.dvd.volMax": "Máx.",
  "ps2.dvd.shaderFailed": "O shader não funcionou neste vídeo, então ele é reproduzido sem ele.",
- "ps2.browser.cardsMedia": "Memory Card/Mídia"
+ "ps2.browser.cardsMedia": "Memory Card/Mídia",
+ "ps2.cd.covers": "Capas dos álbuns",
+ "ps2.dvd.screenMode": "Modo de tela",
+ "ps2.dvd.zoom": "Zoom",
+ "ps2.dvd.original": "Original",
+ "ps2.dvd.fromBeginning": "Reproduzir do início"
 }

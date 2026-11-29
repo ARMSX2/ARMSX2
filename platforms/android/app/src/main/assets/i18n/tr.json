@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "DVD Ses Düzeyi",
  "ps2.dvd.volMax": "En yüksek",
  "ps2.dvd.shaderFailed": "Gölgelendirici bu videoda çalışmadı, video onsuz oynatılıyor.",
- "ps2.browser.cardsMedia": "Hafıza Kartı/Medya"
+ "ps2.browser.cardsMedia": "Hafıza Kartı/Medya",
+ "ps2.cd.covers": "Albüm Kapakları",
+ "ps2.dvd.screenMode": "Ekran Modu",
+ "ps2.dvd.zoom": "Yakınlaştır",
+ "ps2.dvd.original": "Orijinal",
+ "ps2.dvd.fromBeginning": "Baştan Oynat"
 }

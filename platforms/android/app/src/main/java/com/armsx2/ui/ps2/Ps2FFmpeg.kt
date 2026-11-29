@@ -75,6 +75,14 @@ internal object Ps2FFmpeg {
     fun decodeSong(input: String, output: String): Boolean =
         loaded && runCatching { nativeDecodeSong(input, output) }.getOrDefault(false)
 
+    /** A song's own title and track number from its tags (blank and 0 where it has none); null when FFmpeg cannot read it. Blocking: IO thread. */
+    fun tags(path: String): Pair<String, Int>? {
+        if (!loaded) return null
+        val b = runCatching { nativeTags(path) }.getOrNull() ?: return null
+        val parts = String(b, Charsets.UTF_8).split('\u0000')
+        return parts.getOrElse(0) { "" }.trim() to (parts.getOrElse(1) { "" }.substringBefore('/').trim().toIntOrNull() ?: 0)
+    }
+
     /** How many sound streams FFmpeg finds in the film at [path]; -1 when it cannot read it. Blocking: IO thread. */
     fun audioStreams(path: String): Int = if (loaded) runCatching { nativeAudioStreams(path) }.getOrDefault(-1) else -1
 
@@ -103,4 +111,5 @@ internal object Ps2FFmpeg {
     @JvmStatic private external fun nativeDecodeSong(input: String, output: String): Boolean
     @JvmStatic private external fun nativeThumbnail(path: String, width: Int): IntArray?
     @JvmStatic private external fun nativeAudioStreams(path: String): Int
+    @JvmStatic private external fun nativeTags(path: String): ByteArray?
 }

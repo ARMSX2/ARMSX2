@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "DVD 음량",
  "ps2.dvd.volMax": "최대",
  "ps2.dvd.shaderFailed": "이 동영상에서는 셰이더를 쓸 수 없어 셰이더 없이 재생합니다.",
- "ps2.browser.cardsMedia": "메모리 카드/미디어"
+ "ps2.browser.cardsMedia": "메모리 카드/미디어",
+ "ps2.cd.covers": "앨범 커버",
+ "ps2.dvd.screenMode": "화면 모드",
+ "ps2.dvd.zoom": "확대",
+ "ps2.dvd.original": "원본",
+ "ps2.dvd.fromBeginning": "처음부터 재생"
 }

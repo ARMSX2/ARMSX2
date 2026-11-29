@@ -2355,5 +2355,10 @@
  "ps2.dvd.volume": "ระดับเสียงดีวีดี",
  "ps2.dvd.volMax": "สูงสุด",
  "ps2.dvd.shaderFailed": "เชดเดอร์ใช้กับวิดีโอนี้ไม่ได้ จึงเล่นโดยไม่ใช้เชดเดอร์",
- "ps2.browser.cardsMedia": "เมมโมรี่การ์ด/สื่อ"
+ "ps2.browser.cardsMedia": "เมมโมรี่การ์ด/สื่อ",
+ "ps2.cd.covers": "ปกอัลบั้ม",
+ "ps2.dvd.screenMode": "โหมดหน้าจอ",
+ "ps2.dvd.zoom": "ซูม",
+ "ps2.dvd.original": "ต้นฉบับ",
+ "ps2.dvd.fromBeginning": "เล่นตั้งแต่ต้น"
 }

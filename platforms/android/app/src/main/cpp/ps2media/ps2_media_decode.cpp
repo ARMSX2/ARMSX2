@@ -203,6 +203,28 @@ int audio_streams(const std::string& path) {
   return n;
 }
 
+// A song's own title and track number ("" where its tags have none), for the songs only FFmpeg reads
+// (WMA, AIFF), as "title\0track" in UTF-8: the CD Player lists them by these as Android's own reader
+// gives them for the rest.
+std::string tags(const std::string& path) {
+  AVFormatContext* fmt = nullptr;
+  if (ps2_media_io::open_input(&fmt, path) < 0) return {};
+  auto tag = [&](const AVDictionary* d, const char* key) {
+    const AVDictionaryEntry* e = av_dict_get(d, key, nullptr, 0);
+    return e != nullptr ? std::string(e->value) : std::string();
+  };
+  std::string title = tag(fmt->metadata, "title");
+  std::string track = tag(fmt->metadata, "track");
+  // Some containers keep their tags on the sound stream rather than the file.
+  for (unsigned i = 0; i < fmt->nb_streams && (title.empty() || track.empty()); ++i) {
+    if (fmt->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+    if (title.empty()) title = tag(fmt->streams[i]->metadata, "title");
+    if (track.empty()) track = tag(fmt->streams[i]->metadata, "track");
+  }
+  ps2_media_io::close_input(&fmt);
+  return title + std::string(1, '\0') + track;
+}
+
 std::string text(JNIEnv* env, jstring s) {
   if (s == nullptr) return {};
   const char* c = env->GetStringUTFChars(s, nullptr);
@@ -217,6 +239,15 @@ extern "C" {
 
 JNIEXPORT jboolean JNICALL Java_com_armsx2_ui_ps2_Ps2FFmpeg_nativeDecodeSong(JNIEnv* env, jclass, jstring in, jstring out) {
   return decode_song(text(env, in), text(env, out)) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Bytes rather than a String: tags may hold characters JNI's modified UTF-8 cannot carry.
+JNIEXPORT jbyteArray JNICALL Java_com_armsx2_ui_ps2_Ps2FFmpeg_nativeTags(JNIEnv* env, jclass, jstring path) {
+  const std::string t = tags(text(env, path));
+  if (t.empty()) return nullptr;
+  jbyteArray out = env->NewByteArray(static_cast<jsize>(t.size()));
+  if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(t.size()), reinterpret_cast<const jbyte*>(t.data()));
+  return out;
 }
 
 JNIEXPORT jint JNICALL Java_com_armsx2_ui_ps2_Ps2FFmpeg_nativeAudioStreams(JNIEnv* env, jclass, jstring path) {

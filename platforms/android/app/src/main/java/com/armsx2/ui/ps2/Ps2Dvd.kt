@@ -101,6 +101,35 @@ internal object Ps2DvdSettings {
     /** The page of Setup open. */
     val page = mutableIntStateOf(0)
 
+    /**
+     * XMB Mode's Screen Mode, kept for every video: 0 Normal (the picture as Setup's TV Type lays it),
+     * 1 Full Screen (stretched across), 2 Zoom (filled, its shape kept, the rest cut off), 3 Original
+     * (its own pixels, one to one). Within the area TV Type gives: the whole screen, or a 4:3 one.
+     */
+    fun screenMode(): Int = runCatching { MainActivityRuntime.prefs.getInt(SCREEN_KEY, 0) }.getOrDefault(0).coerceIn(0, 3)
+
+    fun setScreenMode(v: Int) {
+        MainActivityRuntime.prefs.edit { putInt(SCREEN_KEY, v) }
+        changes.intValue++
+    }
+
+    val SCREEN_MODES = listOf("fixes.opt.normal", "ps2.aspect.full", "ps2.dvd.zoom", "ps2.dvd.original")
+
+    /** XMB Mode's Aspect Ratio, kept for each video: 0 its own (Auto), 1 4:3, 2 16:9, 3 21:9. */
+    fun aspect(id: String): Int =
+        runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(ASPECT_KEY, "{}") ?: "{}").optInt(id) }.getOrDefault(0).coerceIn(0, 3)
+
+    fun setAspect(id: String, v: Int) {
+        val o = runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(ASPECT_KEY, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        if (v == 0) o.remove(id) else o.put(id, v)
+        MainActivityRuntime.prefs.edit { putString(ASPECT_KEY, o.toString()) }
+        changes.intValue++
+    }
+
+    val ASPECTS = listOf("fixes.opt.auto", "4:3", "16:9", "21:9")
+    private const val SCREEN_KEY = "ps2.dvd.screenMode"
+    private const val ASPECT_KEY = "ps2.dvd.aspect"
+
     /** A setting's word: a string key, or a word every language writes alike ("16:9", "DTS"). */
     fun word(s: String): String = if (s.contains('.') && !s.contains(' ') && !s.contains(':')) I18n.get(s) else s
 
@@ -109,6 +138,26 @@ internal object Ps2DvdSettings {
         "ps2.dvd.lang.en" to setOf("en", "eng"), "ps2.dvd.lang.fr" to setOf("fr", "fra", "fre"), "ps2.dvd.lang.de" to setOf("de", "deu", "ger"),
         "ps2.dvd.lang.it" to setOf("it", "ita"), "ps2.dvd.lang.es" to setOf("es", "spa"), "ps2.dvd.lang.ja" to setOf("ja", "jpn"),
     )
+}
+
+/**
+ * Where each video was left, kept between runs as XMB Mode keeps it: it picks up there next time.
+ * Within ten seconds of its start or fifteen of its end it starts from the beginning instead.
+ */
+internal object Ps2DvdResume {
+    private const val KEY = "ps2.dvd.resume"
+
+    fun at(id: String): Long =
+        runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(KEY, "{}") ?: "{}").optLong(id) }.getOrDefault(0L)
+
+    fun save(id: String, positionMs: Long, durationMs: Long) {
+        val o = runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(KEY, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        if (positionMs < 10_000L || (durationMs > 0L && positionMs > durationMs - 15_000L)) o.remove(id) else o.put(id, positionMs)
+        // The last 200 videos only.
+        val keys = o.keys().asSequence().toList()
+        if (keys.size > 200) keys.take(keys.size - 200).forEach { o.remove(it) }
+        MainActivityRuntime.prefs.edit { putString(KEY, o.toString()) }
+    }
 }
 
 /** The DVD Video disc in the Browser: the videos, each by a picture from it. */
@@ -152,7 +201,12 @@ internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
             })
         })
     }
-    return Ps2Node.Folder("disc.dvd", title, art = Ps2Art.Disc("ICOBDVDD"), layout = Ps2Layout.GRID, tools = tools, footnote = formats) {
+    // Read again each time the disc is opened, so videos copied in meanwhile are there (live: the list
+    // follows the reading as it lands).
+    return Ps2Node.Folder(
+        "disc.dvd", title, art = Ps2Art.Disc("ICOBDVDD"), layout = Ps2Layout.GRID, tools = tools, footnote = formats,
+        live = true, host = { LaunchedEffect(Unit) { Ps2Media.changes.intValue++ } },
+    ) {
         val list = videos ?: return@Folder listOf(Ps2Node.Line("dvd.loading", loading))
         if (list.isEmpty()) listOf(Ps2Node.Line("dvd.none", none))
         else list.mapIndexed { i, item ->
@@ -228,11 +282,11 @@ internal object Ps2Dvd {
             ?: if (Ps2FFmpeg.available) Ps2Media.withPath(context, item.id) { Ps2FFmpeg.thumbnail(it, 192) } else null
 
     private fun androidThumbnail(context: Context, item: Ps2Media.Item): android.graphics.Bitmap? = runCatching {
-        MediaMetadataRetriever().use { m ->
+        withRetriever { m ->
             if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
             val len = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val at = (len * 100L).coerceIn(0L, 60_000_000L)
-            val frame = m.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@use null
+            val frame = m.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@withRetriever null
             val w = 192; val h = (frame.height * w / frame.width.coerceAtLeast(1)).coerceAtLeast(1)
             android.graphics.Bitmap.createScaledBitmap(frame, w, h, true).also { if (it !== frame) frame.recycle() }
         }
@@ -243,12 +297,14 @@ internal object Ps2Dvd {
         appContext = context.applicationContext
         list = videos
         index.intValue = i
-        resumeAt = 0L; resumePaused = false
+        resumePaused = false
         stopped.value = false
         showPanel()
         focus.intValue = Control.PLAY.ordinal
+        pickUp()
         Ps2Music.hold()
         controller.open(Ps2Node.Folder("dvdplay", videos.getOrNull(i)?.name.orEmpty(), layout = Ps2Layout.DVD, onClose = {
+            rememberPlace()
             release()
             Ps2Music.play(Ps2Music.Theme.MENU)
         }) { listOf(Ps2Node.Action("dvd.video", "") {}) }, silent = true)
@@ -257,6 +313,30 @@ internal object Ps2Dvd {
     fun showPanel() {
         panel.value = true
         panelAt.longValue = System.nanoTime()
+    }
+
+    /** The video on now starts where it was left last time (Ps2DvdResume), and says so. */
+    private fun pickUp() {
+        resumeAt = current?.let { Ps2DvdResume.at(it.id) } ?: 0L
+        if (resumeAt > 0L) say(I18n.get("action.resume") + " " + clock(resumeAt))
+    }
+
+    /** Where the video is, kept for next time. */
+    private fun rememberPlace() {
+        val item = current ?: return
+        if ((player != null || ff != null) && !stopped.value) Ps2DvdResume.save(item.id, poll(), duration.longValue)
+    }
+
+    /** When the place was last kept while playing (System.nanoTime): every ten seconds, so a closed app loses little. */
+    private var keptAt = 0L
+
+    /** Play from Beginning: the video from its start, its place forgotten. */
+    private fun fromBeginning() {
+        current?.let { Ps2DvdResume.save(it.id, 0L, 0L) }
+        if (stopped.value || (player == null && ff == null)) {
+            resumeAt = 0L; resumePaused = false
+            start()
+        } else seekBy(-poll().toInt())
     }
 
     private fun say(text: String) {
@@ -278,7 +358,10 @@ internal object Ps2Dvd {
      * it, and it is released once the stage has let go.
      */
     fun detach(st: SurfaceTexture): Boolean {
-        if ((player != null || ff != null) && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value }
+        if ((player != null || ff != null) && !stopped.value) {
+            resumeAt = poll(); resumePaused = !playing.value
+            current?.let { Ps2DvdResume.save(it.id, resumeAt, duration.longValue) }
+        }
         val s = surface
         surface = null
         texture = null
@@ -514,6 +597,11 @@ internal object Ps2Dvd {
 
     /** Each frame while the video's screen is up: FFmpeg's player at the film's end, or its file gone. */
     fun tick() {
+        val now = System.nanoTime()
+        if (playing.value && now - keptAt > 10_000_000_000L) {
+            keptAt = now
+            rememberPlace()
+        }
         val f = ff ?: return
         when (f.player.state) {
             Ps2FFmpeg.Player.State.ENDED -> {
@@ -553,8 +641,12 @@ internal object Ps2Dvd {
 
     private fun onFinished() {
         playing.value = false
+        // Watched to its end: from the beginning next time.
+        current?.let { Ps2DvdResume.save(it.id, 0L, 0L) }
         if (index.intValue < list.size - 1) {
             index.intValue++
+            resumePaused = false
+            pickUp()
             start()
         } else {
             stopped.value = true
@@ -584,7 +676,7 @@ internal object Ps2Dvd {
 
     /** The turn a video's frames need to stand upright (its rotation tag), in degrees. */
     private fun rotationOf(context: Context, item: Ps2Media.Item): Int = runCatching {
-        MediaMetadataRetriever().use { m ->
+        withRetriever { m ->
             if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
             m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
         }
@@ -632,13 +724,17 @@ internal object Ps2Dvd {
     fun step(d: Int) {
         val to = index.intValue + d
         if (to !in list.indices) return
-        resumeAt = 0L; resumePaused = false
+        rememberPlace()
+        resumePaused = false
         index.intValue = to
+        pickUp()
         start()
         showPanel()
     }
 
     fun stop() {
+        // Stopped: from the beginning next time, as Play starts it again here.
+        current?.let { Ps2DvdResume.save(it.id, 0L, 0L) }
         release()
         stopped.value = true
         position.longValue = 0L
@@ -674,10 +770,26 @@ internal object Ps2Dvd {
             Ps2Button.SQUARE -> if (up) panel.value = false else showPanel()
             Ps2Button.TRIANGLE -> {
                 Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-                controller.options = Ps2Controller.Options(I18n.get("ps2.dvd.dvdVideo"), shaderOptions(controller) + listOf(
-                    Ps2Option(I18n.get("ps2.dvd.tvType") + ": " + Ps2DvdSettings.word(Ps2DvdSettings.tvType.choices[Ps2DvdSettings.tvType.get()])) {
-                        Ps2DvdSettings.tvType.set((Ps2DvdSettings.tvType.get() + 1) % Ps2DvdSettings.tvType.choices.size)
+                // XMB Mode's Screen Mode and Aspect Ratio, each pick the next one (TV Type stays in Setup).
+                val mode = Ps2DvdSettings.screenMode()
+                val id = current?.id
+                val aspect = id?.let { Ps2DvdSettings.aspect(it) } ?: 0
+                val modeWord = I18n.get("ps2.dvd.screenMode")
+                val aspectWord = I18n.get("ps2.aspect")
+                controller.options = Ps2Controller.Options(I18n.get("ps2.dvd.dvdVideo"), shaderOptions(controller) + listOfNotNull(
+                    Ps2Option(modeWord + ": " + Ps2DvdSettings.word(Ps2DvdSettings.SCREEN_MODES[mode])) {
+                        val next = (mode + 1) % Ps2DvdSettings.SCREEN_MODES.size
+                        Ps2DvdSettings.setScreenMode(next)
+                        say(modeWord + ": " + Ps2DvdSettings.word(Ps2DvdSettings.SCREEN_MODES[next]))
                     },
+                    id?.let {
+                        Ps2Option(aspectWord + ": " + Ps2DvdSettings.word(Ps2DvdSettings.ASPECTS[aspect])) {
+                            val next = (aspect + 1) % Ps2DvdSettings.ASPECTS.size
+                            Ps2DvdSettings.setAspect(it, next)
+                            say(aspectWord + ": " + Ps2DvdSettings.word(Ps2DvdSettings.ASPECTS[next]))
+                        }
+                    },
+                    Ps2Option(I18n.get("ps2.dvd.fromBeginning")) { fromBeginning() },
                     Ps2Option(I18n.get("games.toolbar.setup")) { openSetup(controller) },
                 ))
             }
@@ -733,22 +845,42 @@ internal object Ps2Dvd {
 @Composable
 internal fun Ps2DvdScreen(font: Ps2ComposeFont) {
     val tv = Ps2DvdSettings.tvType.get().also { Ps2DvdSettings.changes.intValue }
+    val mode = Ps2DvdSettings.screenMode()
+    val aspectMode = Ps2Dvd.current?.let { Ps2DvdSettings.aspect(it.id) } ?: 0
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val vw = Ps2Dvd.videoW.intValue; val vh = Ps2Dvd.videoH.intValue
         val sw = constraints.maxWidth.toFloat(); val sh = constraints.maxHeight.toFloat()
-        val aspect = if (vw > 0 && vh > 0) vw.toFloat() / vh else 16f / 9f
+        // The picture's shape: its own, or the Aspect Ratio set for it.
+        val aspect = when (aspectMode) {
+            1 -> 4f / 3f
+            2 -> 16f / 9f
+            3 -> 21f / 9f
+            else -> if (vw > 0 && vh > 0) vw.toFloat() / vh else 16f / 9f
+        }
         // The area the picture fills: the whole screen (16:9), or a 4:3 one in its middle.
         val (aw, ah) = if (tv == 0) sw to sh else {
             val w43 = minOf(sw, sh * 4f / 3f); w43 to w43 * 3f / 4f
         }
-        // Letter Box and wide fit the whole picture in; Pan Scan fills the 4:3 area, its sides cut.
-        val fill = tv == 2
-        val (pw, ph) = if ((aw / ah > aspect) xor fill) (ah * aspect) to ah else aw to (aw / aspect)
+        fun fit() = if (aw / ah > aspect) (ah * aspect) to ah else aw to (aw / aspect)
+        fun fill() = if (aw / ah > aspect) aw to (aw / aspect) else (ah * aspect) to ah
+        // Normal: as TV Type lays it (Letter Box and wide fit the whole picture in, Pan Scan fills the
+        // 4:3 area, its sides cut); Full Screen stretches it across; Zoom fills, its shape kept, the
+        // rest cut off; Original shows its own pixels one to one.
+        val (pw, ph) = when (mode) {
+            1 -> aw to ah
+            2 -> fill()
+            3 -> if (vh > 0) (vh * aspect) to vh.toFloat() else fit()
+            else -> if (tv == 2) fill() else fit()
+        }
         val density = LocalDensity.current
         Box(Modifier.size(with(density) { aw.toDp() }, with(density) { ah.toDp() }).clipToBounds(), contentAlignment = Alignment.Center) {
             AndroidView(
                 factory = { ctx ->
                     TextureView(ctx).apply {
+                        // Drawn over the screen's black rather than copied in: a shader's last pass may
+                        // leave its alpha unwritten (koko-aio's does), and a copied alpha of 0 shows on
+                        // the screen but comes out black in a screenshot. (As ARMSX3's XMB Mode has it.)
+                        isOpaque = false
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { Ps2Dvd.attach(st) }
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}

@@ -2355,5 +2355,10 @@
   "ps2.dvd.volume": "Âm lượng DVD",
   "ps2.dvd.volMax": "Tối đa",
   "ps2.dvd.shaderFailed": "Không thể dùng shader cho video này nên video được phát không có shader.",
-  "ps2.browser.cardsMedia": "Memory Card/Phương tiện"
+  "ps2.browser.cardsMedia": "Memory Card/Phương tiện",
+  "ps2.cd.covers": "Ảnh bìa album",
+  "ps2.dvd.screenMode": "Chế độ màn hình",
+  "ps2.dvd.zoom": "Thu phóng",
+  "ps2.dvd.original": "Gốc",
+  "ps2.dvd.fromBeginning": "Phát từ đầu"
 }
