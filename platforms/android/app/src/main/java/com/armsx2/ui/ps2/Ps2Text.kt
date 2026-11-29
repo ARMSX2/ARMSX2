@@ -138,6 +138,8 @@ object Ps2Assets {
     /** TEXBNAV2 and TEXBNAV1: the Browser's orb, its glow and its white heart. */
     val orbGlow = mutableStateOf<ImageBitmap?>(null)
     val orbHeart = mutableStateOf<ImageBitmap?>(null)
+    /** TEXBCDPB: the CD Player's buttons (play, stop, previous, pause, next, back, forward). */
+    val cdButtons = mutableStateOf<ImageBitmap?>(null)
 
     private fun image(t: Ps2Texture): ImageBitmap {
         val px = IntArray(t.width * t.height)
@@ -167,8 +169,9 @@ object Ps2Assets {
                 val marks = bios.texture("TEXCMARU")?.let { image(it) }
                 val glow = bios.texture("TEXBNAV2")?.let { image(it) }
                 val heart = bios.texture("TEXBNAV1")?.let { image(it) }
+                val cd = bios.texture("TEXBCDPB")?.let { image(it) }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    buttons.value = marks; symbols.value = syms; orbGlow.value = glow; orbHeart.value = heart; font.value = made
+                    buttons.value = marks; symbols.value = syms; orbGlow.value = glow; orbHeart.value = heart; cdButtons.value = cd; font.value = made
                 }
             }.onFailure { Log.w(Ps2View.TAG, "PS2 Mode font", it) }
             // No letters, no PS2 Mode: every screen of it writes in them.

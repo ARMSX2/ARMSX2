@@ -36,7 +36,7 @@ import java.io.File
  * How a list is laid out: System Configuration's one item at a time, the Browser's rows of icons,
  * an item's detail, Version Information's rows, or a page to read.
  */
-enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT, INFO }
+enum class Ps2Layout { LIST, GRID, DETAIL, ROWS, TEXT, INFO, CD, CD_PLAY, DVD, DVD_SETUP }
 
 /** What a Browser item shows: a game's icon, a memory card, a save on a card, or a picture. */
 sealed class Ps2Art {
@@ -54,6 +54,9 @@ sealed class Ps2Art {
 
     /** A save's 3D icon, turning while chosen (the Icon Museum, Online Icons); [load] runs off the main thread. */
     class Icon(val key: String, val load: suspend () -> MemcardCovers.Loaded?) : Ps2Art()
+
+    /** A disc in the Browser, by the BIOS's own model of it ([icon]: ICOBDISC an Audio CD, ICOBDVDD a DVD). */
+    class Disc(val icon: String) : Ps2Art()
 }
 
 /** The memory cards in slots 1 and 2, as the global settings put them; a slot with no card file is left out. */
@@ -82,6 +85,9 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     val changes = Ps2Saves.changes.intValue
     LaunchedEffect(changes) { cards.value = withContext(Dispatchers.IO) { ps2SlotCards(context) } }
     val cardNodes = cards.value.map { card -> ps2CardNode(card, cards.value) }
+    // Beside the memory cards, as a disc in the drive stands in the console's Browser: the Audio CD
+    // (the CD Player) and the DVD Video (the DVD player).
+    val discNodes = listOf(ps2AudioCdNode(controller), ps2DvdVideoNode(controller))
     val games = state.visibleGames
     val gameOptions = ps2GameOptionsOpener(home, controller, settings)
     val browserSettings = ps2BrowserSettings(home, controller)
@@ -89,7 +95,7 @@ internal fun ps2BrowserNode(home: HomeViewModel, controller: Ps2Controller, sett
     val tab = Ps2Ui.browserTab
     return Ps2Node.Folder("browser", str("ps2.browser"), layout = Ps2Layout.GRID) {
         when (tab) {
-            1 -> cardNodes
+            1 -> cardNodes + discNodes
             2 -> browserSettings
             else -> games.map { game ->
                 Ps2Node.Game(

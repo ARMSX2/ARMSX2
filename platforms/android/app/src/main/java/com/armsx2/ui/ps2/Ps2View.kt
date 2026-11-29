@@ -300,6 +300,7 @@ class Ps2View(
                         s == null -> blank()
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
                         room && kind == Ps2Room.Kind.CARDS -> { drewCards = s.cards(w, h, scale) }
+                        room && kind == Ps2Room.Kind.CD -> s.cd(w, h, scale)
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
                             // Back from the Browser the menu comes up as the BIOS brings it then, from
@@ -1312,6 +1313,7 @@ internal class Ps2Scene(
     private val sysRoom = bios?.let { Ps2SysRoom(gl, it) }
     private val towers = bios?.let { runCatching { Ps2Towers(gl, it) }.getOrNull() }
     private val cardStage = bios?.let { runCatching { Ps2CardStage(gl, it) }.getOrNull() }
+    private val cdStage = bios?.let { runCatching { Ps2CdStage(gl, it) }.getOrNull() }
 
     /**
      * The Browser's memory cards, drawn here in 3D as the BIOS draws them, at rest and flown into or
@@ -1329,6 +1331,16 @@ internal class Ps2Scene(
         stage.draw(room.frame, Ps2Room.cardXs, Ps2Room.cardYs, Ps2Room.cardSize, Ps2Room.cardChosen, opening, closing, Ps2Room.roomColour)
         present(room.frame, w, h)
         return true
+    }
+    /** The CD Player's room and its tracks' cubes ([Ps2CdStage]), under its Compose screen. */
+    fun cd(w: Int, h: Int, scale: Float) {
+        draws++
+        prepare(w, h, scale)
+        val room = sysRoom
+        val stage = cdStage
+        if (room == null || stage == null || !stage.ready) { present(null, w, h); return }
+        stage.draw(room.frame)
+        present(room.frame, w, h)
     }
     private var roomEnteredAt = 0f
     private var roomToken = Ps2Room.entryToken

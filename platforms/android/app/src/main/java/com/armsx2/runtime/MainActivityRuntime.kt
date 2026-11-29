@@ -6299,6 +6299,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // also pauses whatever is currently playing.
         com.armsx2.PauseMusic.setForeground(false)
         com.armsx2.ui.ps2.Ps2Music.setForeground(false)
+        com.armsx2.ui.ps2.Ps2CdAudio.setForeground(false)
         // Leaving the app (home / recents / slide-out) while a game is running:
         // open the pause OVERLAY instead of a silent pause. A bare pause left
         // users staring at a frozen game with no obvious way back — they had to
@@ -6375,6 +6376,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // we were away, so it never re-runs — and start() no-ops until foreground is true again.
         com.armsx2.PauseMusic.setForeground(true)
         com.armsx2.ui.ps2.Ps2Music.setForeground(true)
+        com.armsx2.ui.ps2.Ps2CdAudio.setForeground(true)
         if (WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null) {
             com.armsx2.PauseMusic.start(this)
         }

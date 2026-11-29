@@ -108,7 +108,35 @@ object Ps2Ui {
         if (c.leavingSince != 0L || cardOpening != 0L || Ps2Room.entering()) return true
         // A save's Information is read, not chosen from: Circle closes it.
         if (c.layout == Ps2Layout.INFO && c.dialog == null && b != Ps2Button.CIRCLE) return true
-        val cols = if (c.layout == Ps2Layout.GRID && !browserSettingsShown() && c.dialog == null && c.options == null && c.editing == null) GRID_COLUMNS else 1
+        val free = c.dialog == null && c.options == null && c.editing == null && c.progress == null
+        // A video playing takes the pad its own way (its panel, seeking, the next video).
+        if (c.layout == Ps2Layout.DVD && free) { Ps2Dvd.handle(c, b); return true }
+        if ((c.layout == Ps2Layout.CD || c.layout == Ps2Layout.CD_PLAY) && free) when (b) {
+            Ps2Button.TRIANGLE -> { Ps2Cd.showOptions(c); return true }
+            Ps2Button.START -> { Ps2Cd.startButton(); return true }
+            Ps2Button.L1 -> { Ps2Cd.step(-1); return true }
+            Ps2Button.R1 -> { Ps2Cd.step(1); return true }
+            Ps2Button.SQUARE -> return true
+            else -> {}
+        }
+        if (c.layout == Ps2Layout.DVD_SETUP && free) when (b) {
+            Ps2Button.L1, Ps2Button.LEFT -> { Ps2Dvd.setupPage(-1); return true }
+            Ps2Button.R1, Ps2Button.RIGHT -> { Ps2Dvd.setupPage(1); return true }
+            Ps2Button.SQUARE, Ps2Button.TRIANGLE, Ps2Button.START -> return true
+            else -> {}
+        }
+        // The memory cards with the discs under them, as the console's Browser stands them.
+        if (free && discPage() && b in setOf(Ps2Button.UP, Ps2Button.DOWN, Ps2Button.LEFT, Ps2Button.RIGHT)) {
+            discMove(b)
+            return true
+        }
+        val cols = when {
+            !free -> 1
+            c.layout == Ps2Layout.CD -> Ps2CdScene.columns(c.levels.lastOrNull()?.children?.size ?: 1)
+            c.layout == Ps2Layout.CD_PLAY -> Ps2Cd.Button.entries.size
+            c.layout == Ps2Layout.GRID && !browserSettingsShown() -> GRID_COLUMNS
+            else -> 1
+        }
         when (b) {
             Ps2Button.UP -> c.move(0, -1, cols)
             Ps2Button.DOWN -> c.move(0, 1, cols)
@@ -152,6 +180,31 @@ object Ps2Ui {
         browserTab = tab
         level.focus = tabFocus[tab]
         Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+    }
+
+    /** The Browser's memory card page with the discs on it: the cards in a row, the discs under them. */
+    fun discPage(): Boolean {
+        val level = controller.levels.lastOrNull() ?: return false
+        return level.node.key == "browser" && browserTab == 1 && level.children.any { (it as? Ps2Node.Folder)?.art is Ps2Art.Disc }
+    }
+
+    /** Each item's row and column on the disc page: the cards along the top, the discs under them. */
+    internal fun discCells(items: List<Ps2Node>): List<Pair<Int, Int>> {
+        var card = 0; var disc = 0
+        return items.map { n -> if ((n as? Ps2Node.Folder)?.art is Ps2Art.Disc) 1 to disc++ else 0 to card++ }
+    }
+
+    private fun discMove(b: Ps2Button) {
+        val level = controller.levels.lastOrNull() ?: return
+        val items = level.children
+        val cells = discCells(items)
+        val (r, col) = cells.getOrNull(level.focus) ?: return
+        val dx = if (b == Ps2Button.LEFT) -1 else if (b == Ps2Button.RIGHT) 1 else 0
+        val dy = if (b == Ps2Button.UP) -1 else if (b == Ps2Button.DOWN) 1 else 0
+        Ps2Sounds.sideways = dx != 0
+        val target = if (dx != 0) cells.indexOf(r to col + dx)
+        else cells.withIndex().filter { it.value.first == r + dy }.minByOrNull { abs(it.value.second - col) }?.index ?: -1
+        if (target >= 0) controller.setFocus(target)
     }
 
     /** How far each page ([Ps2Layout.TEXT]) is scrolled, by its list's key, in frame pixels. */
@@ -233,6 +286,8 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     val browserPage = underBrowser && !anyList
     val room = when {
         c.levels.isEmpty() -> Ps2Room.Kind.NONE
+        top?.layout == Ps2Layout.CD || top?.layout == Ps2Layout.CD_PLAY -> Ps2Room.Kind.CD
+        top?.layout == Ps2Layout.DVD || top?.layout == Ps2Layout.DVD_SETUP -> Ps2Room.Kind.NONE
         cardsPage -> Ps2Room.Kind.CARDS
         top?.layout == Ps2Layout.GRID || top?.layout == Ps2Layout.DETAIL || top?.layout == Ps2Layout.INFO -> Ps2Room.Kind.NONE
         anyList -> Ps2Room.Kind.SYSCONF
@@ -255,8 +310,12 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
         val level = c.levels.lastOrNull()
         if (font != null && level != null) {
             val folder = level.node as? Ps2Node.Folder
-            Ps2FrameBox { unit, _, _ ->
+            // A video plays across the whole screen, its panel in the frame over it.
+            if (folder?.layout == Ps2Layout.DVD) Ps2DvdScreen(font)
+            else Ps2FrameBox { unit, _, _ ->
                 when (folder?.layout) {
+                    Ps2Layout.CD, Ps2Layout.CD_PLAY -> Ps2CdView(font, unit)
+                    Ps2Layout.DVD_SETUP -> Ps2DvdSetupView(font, unit, level)
                     Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
                     Ps2Layout.DETAIL -> Ps2DetailView(font, unit, level, folder)
                     Ps2Layout.INFO -> Ps2InfoView(font, unit, level, folder)
@@ -442,6 +501,21 @@ private fun cellCentre(i: Int, top: Int, count: Int, shape: GridShape): Offset {
     return Offset(320f + (col - 2) * 86f, shape.first + row * shape.pitch)
 }
 
+/**
+ * The memory card page with the discs, as the console's Browser stands a disc in the drive under the
+ * cards: the cards 120 apart at the BIOS's 0.77 of their one-row size, the discs under them.
+ */
+private const val DISC_PAGE_CARD = 0.77f
+
+private fun discCentre(cell: Pair<Int, Int>): Offset =
+    if (cell.first == 0) Offset(260.5f + cell.second * 120f, 197f) else Offset(256f + cell.second * 120f, 281f)
+
+/** Which item a tap on the disc page is on. */
+private fun discHit(x: Float, y: Float, cells: List<Pair<Int, Int>>): Int? =
+    cells.indices.minByOrNull { val p = discCentre(cells[it]); abs(p.x - x) + abs(p.y - y) }?.takeIf {
+        val p = discCentre(cells[it]); abs(p.x - x) < 56f && abs(p.y - y) < 44f
+    }
+
 /** How large a cell is drawn: the one-row layout's are larger. */
 private fun cellScale(count: Int) = if (count <= Ps2Ui.GRID_COLUMNS) 1.35f else 1f
 
@@ -525,6 +599,11 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     // The touch handlers are set up once per list and outlive this composition: they read the cells
     // as they are now through this (the Browser's pages share one list, and the games come in late).
     val cells = androidx.compose.runtime.rememberUpdatedState(items.size to shape)
+    // The memory card page with the discs: the cards in a row, the discs under them, as the console's.
+    val discPage = isRoot && Ps2Ui.browserTab == 1 && items.any { (it as? Ps2Node.Folder)?.art is Ps2Art.Disc }
+    val discCells = if (discPage) Ps2Ui.discCells(items) else emptyList()
+    val discNow = androidx.compose.runtime.rememberUpdatedState(discCells)
+    fun at(i: Int): Offset = if (discPage) discCentre(discCells[i]) else cellCentre(i, top[0], items.size, shape)
     Box(
         // Under a save's Information it is only the room and its saves, taking no touches.
         if (backdrop) Modifier.fillMaxSize() else Modifier.fillMaxSize()
@@ -538,11 +617,11 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                             tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }
                             return@detectTapGestures
                         }
-                        val hit = gridHit(fx, fy, top[0], cells.value.first, cells.value.second) ?: return@detectTapGestures
+                        val hit = (if (discNow.value.isNotEmpty()) discHit(fx, fy, discNow.value) else gridHit(fx, fy, top[0], cells.value.first, cells.value.second)) ?: return@detectTapGestures
                         if (hit == c.levels.lastOrNull()?.focus) c.confirm() else c.setFocus(hit)
                     },
                     onLongPress = { p ->
-                        val hit = gridHit(p.x / unit, p.y / unit, top[0], cells.value.first, cells.value.second) ?: return@detectTapGestures
+                        val hit = (if (discNow.value.isNotEmpty()) discHit(p.x / unit, p.y / unit, discNow.value) else gridHit(p.x / unit, p.y / unit, top[0], cells.value.first, cells.value.second)) ?: return@detectTapGestures
                         c.setFocus(hit)
                         c.openOptions()
                     },
@@ -565,12 +644,14 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         // the room and the cards here stand aside; the names, hints and orb stay.
         // Any other grid of memory cards (Memory Cards under Settings) too: its shown cards, in their
         // rows, smaller when there are more than one row holds.
-        val cardsByScene = (!isRoot || Ps2Ui.browserTab == 1) && items.isNotEmpty() && items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card }
+        val cardsByScene = (!isRoot || Ps2Ui.browserTab == 1) && items.any { (it as? Ps2Node.Folder)?.art is Ps2Art.Card } &&
+            items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card || (discPage && (it as? Ps2Node.Folder)?.art is Ps2Art.Disc) }
         if (cardsByScene) androidx.compose.runtime.SideEffect {
-            val n = shown.size
-            Ps2Room.cardXs = FloatArray(n) { cellCentre(first + it, top[0], items.size, shape).x }
-            Ps2Room.cardYs = FloatArray(n) { cellCentre(first + it, top[0], items.size, shape).y }
-            Ps2Room.cardSize = if (items.size <= Ps2Ui.GRID_COLUMNS) 1f else 150f / 186f
+            // The scene draws the cards; on the disc page they come first, the discs (drawn here) after.
+            val n = if (discPage) discCells.count { it.first == 0 } else shown.size
+            Ps2Room.cardXs = FloatArray(n) { at(first + it).x }
+            Ps2Room.cardYs = FloatArray(n) { at(first + it).y }
+            Ps2Room.cardSize = if (discPage) DISC_PAGE_CARD else if (items.size <= Ps2Ui.GRID_COLUMNS) 1f else 150f / 186f
             Ps2Room.cardChosen = (if (Ps2Ui.cardOpening != 0L) Ps2Ui.cardOpeningIndex else Ps2Ui.cardClosingIndex) - first
             Ps2Room.cardOpenAt = Ps2Ui.cardOpening
             Ps2Room.cardCloseAt = Ps2Ui.cardClosing
@@ -632,6 +713,10 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 }
                 ps2TextCentred(font, I18n.get(empty), 320f, 205f, unit, Ps2Colors.Text, 0.8f)
             }
+            // What the list's player plays, under its items.
+            folder.footnote?.let { note ->
+                for ((k, line) in wrap(font, note, 580f, 0.42f).take(2).withIndex()) ps2TextCentred(font, line, 320f, 362f + k * 15f, unit, Ps2Colors.Dim, 0.42f)
+            }
             spans = ps2Hints(font, hints, unit, alpha = hintAlpha)
         }
         if (settingsPage) {
@@ -645,15 +730,17 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             for ((j, node) in shown.withIndex()) {
                 val art = (node as? Ps2Node.Folder)?.art as? Ps2Art.Card ?: continue
                 if (art.slots.isEmpty()) continue
-                val p = cellCentre(first + j, top[0], items.size, shape)
+                val p = at(first + j)
                 Ps2CardSlots(art.slots, p.x, p.y + 40f, unit)
             }
         }
         // The saves fade in after the flight into their card.
         val cellsAlpha = if (card != null) ((entryF - 6f) / 18f).coerceIn(0f, 1f) else 1f
-        if (!settingsPage && !sceneHasCards) for ((j, node) in shown.withIndex()) {
+        if (!settingsPage) for ((j, node) in shown.withIndex()) {
+            // The scene draws the cards once it has them; the discs beside them are drawn here.
+            if (sceneHasCards && (node as? Ps2Node.Folder)?.art !is Ps2Art.Disc) continue
             val index = first + j
-            val p = cellCentre(index, top[0], items.size, shape)
+            val p = at(index)
             val flight = when {
                 inF >= 0f -> Ps2CardFlight.cardIn(inF, index == Ps2Ui.cardOpeningIndex)
                 backF >= 0f -> Ps2CardFlight.cardBack(backF, index == Ps2Ui.cardClosingIndex)
@@ -672,7 +759,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     } else if (cellsAlpha < 1f) alpha = cellsAlpha
                 },
             ) {
-                Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = cellScale(items.size), tall = shape === TALL_ROWS)
+                Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = if (discPage) DISC_PAGE_CARD else cellScale(items.size), tall = shape === TALL_ROWS)
             }
         }
         // The way in from the main menu and the way back out, in BIOS frames: in, the Browser
@@ -693,7 +780,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         val outFrames = if (leaving != 0L) (now - leaving).coerceAtLeast(0L) / 1e9f * 59.94f else -1f
         // The Browser's orb over the focused item, as the BIOS lays its light on the chosen card.
         if (!settingsPage && focused != null && focus - first in shown.indices && backF < 0f && (inF < 0f || inF < 8f)) {
-            val p = cellCentre(focus, top[0], items.size, shape)
+            val p = at(focus)
             Box(Modifier.fillMaxSize().graphicsLayer { if (inF >= 0f) alpha = (1f - inF / 8f).coerceIn(0f, 1f) }) {
                 Ps2BrowserOrb(p.x, p.y, unit, outFrames)
             }
@@ -1019,9 +1106,12 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
     when (node) {
         is Ps2Node.Game -> Ps2GameArt(node.game, node.game.serial, node.title, focused, modifier, coverModifier = cover)
         is Ps2Node.Folder -> when (val art = node.art) {
+            // The BIOS's disc is 76 frame pixels across beside the cards.
+            is Ps2Art.Disc -> Ps2DiscArt(art, focused = false, x = x, y = y, unit = unit, box = if (scale < 1f) 117f else 70f * scale)
             is Ps2Art.Card -> {
-                // In a row of a few, as the Browser shows its cards; in tall rows, smaller, to fit them.
-                val box = if (tall) 150f else 186f
+                // In a row of a few, as the Browser shows its cards; in tall rows, smaller, to fit them;
+                // beside the discs, at the BIOS's size there.
+                val box = (if (tall) 150f else 186f) * (if (scale < 1f) scale else 1f)
                 Ps2CardIcon(focused, Modifier.offset((x - box / 2f).framePx(unit), (y - box / 2f).framePx(unit)).size(box.framePx(unit), box.framePx(unit)))
                 if (art.slots.isNotEmpty()) Ps2CardSlots(art.slots, x, y + box * 0.2f + 10f, unit)
             }
@@ -1032,8 +1122,16 @@ private fun Ps2Cell(node: Ps2Node, focused: Boolean, x: Float, y: Float, unit: F
             // A game the library no longer has (its saves are still listed): a disc with its title.
             else -> Ps2DiscIcon(node.title, focused, modifier)
         }
-        is Ps2Node.Action -> if (node.art is Ps2Art.Image) Ps2Picture(node.art, modifier) else if (node.art is Ps2Art.Icon) Ps2SaveIcon(node.art, focused, modifier) else (node.art as? Ps2Art.Save)?.let { save ->
-            Ps2SaveRefIcon(save, focused, modifier)
+        is Ps2Node.Action -> when (val art = node.art) {
+            // A video by a picture from it, wider than an icon.
+            is Ps2Art.Image -> if (art.key.startsWith("vthumb:")) {
+                val vw = 80f * scale; val vh = 46f * scale
+                Ps2Picture(art, Modifier.offset((x - vw / 2f).framePx(unit), (y + 30f - vh).framePx(unit)).size(vw.framePx(unit), vh.framePx(unit)))
+            } else Ps2Picture(art, modifier)
+            is Ps2Art.Icon -> Ps2SaveIcon(art, focused, modifier)
+            is Ps2Art.Save -> Ps2SaveRefIcon(art, focused, modifier)
+            is Ps2Art.Disc -> Ps2DiscArt(art, focused, x, y, unit, 70f * scale)
+            else -> {}
         }
         else -> {}
     }
@@ -1091,6 +1189,21 @@ internal fun Ps2CardIcon(focused: Boolean, modifier: Modifier) {
         maxWidth = 200,
         modifier = modifier,
         animate = false,
+    )
+}
+
+/** A disc as the Browser shows one: the BIOS's own model ([art]'s ICOIMAGE icon), lying as the cards do; turning while chosen in a list of CDs. */
+@Composable
+private fun Ps2DiscArt(art: Ps2Art.Disc, focused: Boolean, x: Float, y: Float, unit: Float, box: Float) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AnimatedPs2Icon(
+        key = "bios:${art.icon}",
+        load = { Ps2BiosIcons.load(context, art.icon, yaw = 0f) },
+        options = CARD_OPTIONS,
+        aspect = MemcardCovers.COVER_H.toFloat() / MemcardCovers.COVER_W,
+        maxWidth = 200,
+        modifier = Modifier.offset((x - box / 2f).framePx(unit), (y - box / 2f).framePx(unit)).size(box.framePx(unit), box.framePx(unit)),
+        animate = focused,
     )
 }
 

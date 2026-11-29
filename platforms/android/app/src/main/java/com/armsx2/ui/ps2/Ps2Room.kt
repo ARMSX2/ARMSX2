@@ -7,7 +7,7 @@ package com.armsx2.ui.ps2
  * beside the main menu's ring of orbs on black. Set in one place, from the lists open ([Ps2Overlay]).
  */
 object Ps2Room {
-    enum class Kind { NONE, SYSCONF, ORBS, CARDS }
+    enum class Kind { NONE, SYSCONF, ORBS, CARDS, CD }
 
     @Volatile var kind = Kind.NONE
 

@@ -89,6 +89,8 @@ sealed class Ps2Node(val key: String, val title: String) {
         val onClose: (() -> Unit)? = null,
         /** What the open list as a whole offers (New, Import): Triangle shows them with the focused item's. */
         val tools: List<Ps2Option> = emptyList(),
+        /** A line under a grid's items, read while it is open (what files a player plays). */
+        val footnote: String? = null,
         val children: () -> List<Ps2Node>,
     ) : Ps2Node(key, title) {
         override val subtitle: String? get() = sub
