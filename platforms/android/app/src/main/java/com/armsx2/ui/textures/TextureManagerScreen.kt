@@ -1,5 +1,6 @@
 package com.armsx2.ui.textures
 
+import com.armsx2.ui.common.FolderIcon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -74,7 +75,7 @@ fun TextureManagerScreen(onBack: () -> Unit, viewModel: TextureManagerViewModel 
                     // Providers label .tar.zst inconsistently (application/zstd, octet-stream, or
                     // nothing), so offer every file and let the installer read the format.
                     RoundAction("＋", str("action.import"), { archivePicker.launch(arrayOf("*/*")) }, controllerId = "textureMgr.top.import")
-                    RoundAction("🗀", str("action.importFolder"), { folderPicker.launch(null) }, controllerId = "textureMgr.top.folder")
+                    RoundAction("", str("action.importFolder"), { folderPicker.launch(null) }, controllerId = "textureMgr.top.folder", icon = { FolderIcon(it) })
                     RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "textureMgr.top.refresh")
                 },
             )
