@@ -695,7 +695,10 @@ object SecondScreen {
             // The label says what the tile IS while there is no picture, and what the GAME is
             // once there is a game but no art yet.
             coverLabel?.text = game?.title ?: I18n.get("secondScreen.tile.cover")
-            if (game == null) { view.setImageDrawable(null); return }
+            // The last game's cover goes at once: with the title shown only where there is no
+            // cover (PR #1090), it would otherwise stand for this game until this one's arrives.
+            view.setImageDrawable(null)
+            if (game == null) return
             val custom = runCatching { com.armsx2.CustomCovers.fileFor(context, game) }.getOrNull()
             if (custom != null) {
                 val bmp = runCatching {
