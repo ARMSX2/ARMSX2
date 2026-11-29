@@ -2354,5 +2354,6 @@
   "ps2.dvd.autoAudio": "音声トラック自動選択",
   "ps2.dvd.volume": "DVD音量",
   "ps2.dvd.volMax": "最大",
-  "ps2.dvd.shaderFailed": "この動画ではシェーダーを使えないため、シェーダーなしで再生します。"
+  "ps2.dvd.shaderFailed": "この動画ではシェーダーを使えないため、シェーダーなしで再生します。",
+  "ps2.browser.cardsMedia": "メモリーカード/メディア"
 }

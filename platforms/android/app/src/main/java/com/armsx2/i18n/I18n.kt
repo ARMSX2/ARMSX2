@@ -2113,6 +2113,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.media.importSongs" to "Import Songs",
     "ps2.media.importVideos" to "Import Videos",
     "ps2.media.removeFolder" to "Remove Folder",
+    "ps2.browser.cardsMedia" to "Memory Card/Media",
     "ps2.media.plays" to "Supported files: %s",
     "ps2.media.cantImport" to "That file could not be added.",
     "ps2.cd.none" to "No music yet. Press Triangle to add a folder of songs or import songs. Each folder plays as a CD.",

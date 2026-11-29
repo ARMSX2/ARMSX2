@@ -2356,5 +2356,6 @@
  "ps2.dvd.autoAudio": "Seleção automática de faixa de áudio",
  "ps2.dvd.volume": "Volume do DVD",
  "ps2.dvd.volMax": "Máx.",
- "ps2.dvd.shaderFailed": "O shader não funcionou neste vídeo, então ele é reproduzido sem ele."
+ "ps2.dvd.shaderFailed": "O shader não funcionou neste vídeo, então ele é reproduzido sem ele.",
+ "ps2.browser.cardsMedia": "Memory Card/Mídia"
 }

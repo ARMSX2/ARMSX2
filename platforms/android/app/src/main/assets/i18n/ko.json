@@ -2354,5 +2354,6 @@
  "ps2.dvd.autoAudio": "오디오 트랙 자동 선택",
  "ps2.dvd.volume": "DVD 음량",
  "ps2.dvd.volMax": "최대",
- "ps2.dvd.shaderFailed": "이 동영상에서는 셰이더를 쓸 수 없어 셰이더 없이 재생합니다."
+ "ps2.dvd.shaderFailed": "이 동영상에서는 셰이더를 쓸 수 없어 셰이더 없이 재생합니다.",
+ "ps2.browser.cardsMedia": "메모리 카드/미디어"
 }

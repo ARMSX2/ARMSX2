@@ -2354,5 +2354,6 @@
   "ps2.dvd.autoAudio": "Pilih Trek Audio Otomatis",
   "ps2.dvd.volume": "Volume DVD",
   "ps2.dvd.volMax": "Maks",
-  "ps2.dvd.shaderFailed": "Shader tidak bisa berjalan pada video ini, jadi video diputar tanpanya."
+  "ps2.dvd.shaderFailed": "Shader tidak bisa berjalan pada video ini, jadi video diputar tanpanya.",
+  "ps2.browser.cardsMedia": "Memory Card/Media"
 }

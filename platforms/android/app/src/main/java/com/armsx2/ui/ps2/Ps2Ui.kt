@@ -549,7 +549,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     }
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val isRoot = folder.key == "browser"
-    val tabNames = listOf(str("games.section.allGames"), str("memcard.title"), str("action.settings"))
+    val tabNames = listOf(str("games.section.allGames"), str("ps2.browser.cardsMedia"), str("action.settings"))
     // The Browser's settings page: its rows in place of the icons, under the same page names.
     val settingsPage = isRoot && Ps2Ui.browserTab == 2
     // A memory card flown into or back out of, in BIOS frames ([Ps2CardFlight]): the Browser's, or

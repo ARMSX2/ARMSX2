@@ -2354,5 +2354,6 @@
  "ps2.dvd.autoAudio": "Ses Parçası Otomatik Seçimi",
  "ps2.dvd.volume": "DVD Ses Düzeyi",
  "ps2.dvd.volMax": "En yüksek",
- "ps2.dvd.shaderFailed": "Gölgelendirici bu videoda çalışmadı, video onsuz oynatılıyor."
+ "ps2.dvd.shaderFailed": "Gölgelendirici bu videoda çalışmadı, video onsuz oynatılıyor.",
+ "ps2.browser.cardsMedia": "Hafıza Kartı/Medya"
 }

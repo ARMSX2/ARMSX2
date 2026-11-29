@@ -2354,5 +2354,6 @@
  "ps2.dvd.autoAudio": "自动选择音轨",
  "ps2.dvd.volume": "DVD 音量",
  "ps2.dvd.volMax": "最大",
- "ps2.dvd.shaderFailed": "此视频无法使用着色器，将不带着色器播放。"
+ "ps2.dvd.shaderFailed": "此视频无法使用着色器，将不带着色器播放。",
+ "ps2.browser.cardsMedia": "记忆卡/媒体"
 }

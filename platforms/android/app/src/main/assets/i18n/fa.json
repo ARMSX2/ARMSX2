@@ -2354,5 +2354,6 @@
  "ps2.dvd.autoAudio": "انتخاب خودکار تراک صوتی",
  "ps2.dvd.volume": "بلندی صدای DVD",
  "ps2.dvd.volMax": "حداکثر",
- "ps2.dvd.shaderFailed": "شیدر روی این ویدیو اجرا نشد، پس بدون آن پخش می‌شود."
+ "ps2.dvd.shaderFailed": "شیدر روی این ویدیو اجرا نشد، پس بدون آن پخش می‌شود.",
+ "ps2.browser.cardsMedia": "کارت حافظه/رسانه"
 }
