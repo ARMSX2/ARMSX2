@@ -2360,5 +2360,9 @@
   "ps2.dvd.screenMode": "画面モード",
   "ps2.dvd.zoom": "ズーム",
   "ps2.dvd.original": "オリジナル",
-  "ps2.dvd.fromBeginning": "最初から再生"
+  "ps2.dvd.fromBeginning": "最初から再生",
+  "ps2.cd.changeCover": "ジャケットを変更",
+  "ps2.cd.originalCover": "元のジャケット",
+  "app.bg.solid": "単色の背景",
+  "app.bg.solid.desc": "ライブラリを背景色だけで塗りつぶします。波もアニメーションもありません。RGBサイクルは引き続き色を変化させます。カスタム背景画像を設定している場合はそちらが表示されます。"
 }

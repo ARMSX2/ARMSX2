@@ -141,8 +141,10 @@ internal object Ps2DvdSettings {
 }
 
 /**
- * Where each video was left, kept between runs as XMB Mode keeps it: it picks up there next time.
- * Within ten seconds of its start or fifteen of its end it starts from the beginning instead.
+ * Where each video was left, kept between runs: it picks up there next time, however short it is or
+ * however little was seen (Stop keeps the place too). Only one watched to its end, or all but its last
+ * second, starts from the beginning again. (XMB Mode forgets the first ten seconds and the last
+ * fifteen, which a clip a few seconds long never got past.)
  */
 internal object Ps2DvdResume {
     private const val KEY = "ps2.dvd.resume"
@@ -152,7 +154,7 @@ internal object Ps2DvdResume {
 
     fun save(id: String, positionMs: Long, durationMs: Long) {
         val o = runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(KEY, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
-        if (positionMs < 10_000L || (durationMs > 0L && positionMs > durationMs - 15_000L)) o.remove(id) else o.put(id, positionMs)
+        if (positionMs < 1_000L || (durationMs > 0L && positionMs >= durationMs - 1_000L)) o.remove(id) else o.put(id, positionMs)
         // The last 200 videos only.
         val keys = o.keys().asSequence().toList()
         if (keys.size > 200) keys.take(keys.size - 200).forEach { o.remove(it) }
@@ -205,7 +207,7 @@ internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
     // follows the reading as it lands).
     return Ps2Node.Folder(
         "disc.dvd", title, art = Ps2Art.Disc("ICOBDVDD"), layout = Ps2Layout.GRID, tools = tools, footnote = formats,
-        live = true, host = { LaunchedEffect(Unit) { Ps2Media.changes.intValue++ } },
+        live = true, onOpen = { Ps2Media.changes.intValue++ },
     ) {
         val list = videos ?: return@Folder listOf(Ps2Node.Line("dvd.loading", loading))
         if (list.isEmpty()) listOf(Ps2Node.Line("dvd.none", none))
@@ -696,7 +698,10 @@ internal object Ps2Dvd {
         val p = player
         val f = ff
         when {
-            stopped.value || (p == null && f == null) -> start()
+            stopped.value || (p == null && f == null) -> {
+                if (stopped.value) { resumePaused = false; pickUp() }
+                start()
+            }
             f != null -> if (playing.value) { f.player.pause(); playing.value = false } else { f.player.play(); playing.value = true }
             playing.value -> { runCatching { p?.pause() }; playing.value = false }
             else -> { runCatching { p?.start() }; playing.value = true }
@@ -733,8 +738,9 @@ internal object Ps2Dvd {
     }
 
     fun stop() {
-        // Stopped: from the beginning next time, as Play starts it again here.
-        current?.let { Ps2DvdResume.save(it.id, 0L, 0L) }
+        // Stopped where it is, as a DVD player's Stop keeps the place: Play, or opening it again,
+        // picks up there (Play from Beginning starts it over).
+        rememberPlace()
         release()
         stopped.value = true
         position.longValue = 0L

@@ -2360,5 +2360,9 @@
   "ps2.dvd.screenMode": "Mode d'écran",
   "ps2.dvd.zoom": "Zoom",
   "ps2.dvd.original": "Original",
-  "ps2.dvd.fromBeginning": "Lire depuis le début"
+  "ps2.dvd.fromBeginning": "Lire depuis le début",
+  "ps2.cd.changeCover": "Changer la pochette",
+  "ps2.cd.originalCover": "Pochette d'origine",
+  "app.bg.solid": "Arrière-plan de couleur unie",
+  "app.bg.solid.desc": "Remplit la bibliothèque de la seule couleur d'arrière-plan, sans vagues ni animation. Le cycle RGB la fait toujours varier entre les couleurs. Une image d'arrière-plan personnalisée prend sa place."
 }

@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "Ekran Modu",
  "ps2.dvd.zoom": "Yakınlaştır",
  "ps2.dvd.original": "Orijinal",
- "ps2.dvd.fromBeginning": "Baştan Oynat"
+ "ps2.dvd.fromBeginning": "Baştan Oynat",
+ "ps2.cd.changeCover": "Kapağı Değiştir",
+ "ps2.cd.originalCover": "Orijinal Kapak",
+ "app.bg.solid": "Düz renk arka plan",
+ "app.bg.solid.desc": "Kitaplığı yalnızca Arka Plan Rengi ile doldurur, dalga ya da animasyon olmadan. RGB Döngüsü onu yine renkler arasında gezdirir. Özel bir arka plan resmi onun yerini alır."
 }

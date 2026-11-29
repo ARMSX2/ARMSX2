@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "Modo de pantalla",
  "ps2.dvd.zoom": "Zoom",
  "ps2.dvd.original": "Original",
- "ps2.dvd.fromBeginning": "Reproducir desde el principio"
+ "ps2.dvd.fromBeginning": "Reproducir desde el principio",
+ "ps2.cd.changeCover": "Cambiar portada",
+ "ps2.cd.originalCover": "Portada original",
+ "app.bg.solid": "Fondo de color sólido",
+ "app.bg.solid.desc": "Rellena la biblioteca solo con el color de fondo, sin ondas ni animación. El ciclo RGB sigue recorriendo los colores. Una imagen de fondo personalizada ocupa su lugar."
 }

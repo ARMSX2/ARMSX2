@@ -82,6 +82,16 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
     val added = Ps2Media.folders(Ps2Media.Kind.MUSIC)
     val covers = Ps2Media.coversOn()
     val coversWord = str("ps2.cd.covers") + ": " + str(if (covers) "common.on" else "common.off")
+    val changeCover = str("ps2.cd.changeCover")
+    val originalCover = str("ps2.cd.originalCover")
+    val cantCover = str("ps2.media.cantImport")
+    // Change Cover, as XMB Mode has it: a picture the album's cover (Album Covers comes on with it).
+    fun chooseCover(album: Ps2Media.Album) = picker.file(changeCover, setOf("jpg", "jpeg", "png", "webp"), arrayOf("image/*")) { uri ->
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { Ps2Media.setCover(context, album.key) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } }
+            if (!ok) controller.tell(cantCover) else if (!Ps2Media.coversOn()) Ps2Media.setCoversOn(true)
+        }
+    }
     val tools = buildList {
         add(Ps2Option(coversWord) { Ps2Media.setCoversOn(!covers) })
         add(Ps2Option(addFolder) { picker.folder(addFolder) { doc -> Ps2Media.addFolder(Ps2Media.Kind.MUSIC, doc) } })
@@ -100,20 +110,27 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
         })
     }
     // Read again each time the disc is opened, so songs copied in meanwhile are there (live: the list
-    // follows the reading as it lands).
+    // follows the reading as it lands). Not with a host: a list with one keeps the copy of the folder it
+    // opened with, and its options and covers would not change with Album Covers.
     return Ps2Node.Folder(
         "disc.cd", title, art = Ps2Art.Disc("ICOBDISC"), layout = Ps2Layout.GRID, tools = tools, footnote = formats,
-        live = true, host = { LaunchedEffect(Unit) { Ps2Media.changes.intValue++ } },
+        live = true, onOpen = { Ps2Media.changes.intValue++ },
     ) {
         val list = albums ?: return@Folder listOf(Ps2Node.Line("cd.loading", loading))
         if (list.isEmpty()) listOf(Ps2Node.Line("cd.none", none))
         else list.map { album ->
             // Album Covers: the CD's own picture in the disc's place, where it has one.
             val cover = album.cover?.takeIf { covers }
+            // Its own options: Change Cover, and Original Cover once one was given.
+            val chosen = album.cover?.contains("/ps2-cd-covers/") == true
             Ps2Node.Action(
                 "album:${album.key}", album.title, sub = tracksWord.format(album.tracks.size),
                 art = if (cover != null) Ps2Art.Image("acover:$cover") { withContext(Dispatchers.IO) { Ps2Media.coverBitmap(context, cover, 256) } }
                 else Ps2Art.Disc("ICOBDISC"),
+                options = listOfNotNull(
+                    Ps2Option(changeCover) { chooseCover(album) },
+                    if (chosen) Ps2Option(originalCover) { Ps2Media.clearCover(context, album.key) } else null,
+                ),
             ) { Ps2Cd.openAlbum(context, controller, album) }
         }
     }

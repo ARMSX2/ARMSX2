@@ -2360,5 +2360,9 @@
   "ps2.dvd.screenMode": "Chế độ màn hình",
   "ps2.dvd.zoom": "Thu phóng",
   "ps2.dvd.original": "Gốc",
-  "ps2.dvd.fromBeginning": "Phát từ đầu"
+  "ps2.dvd.fromBeginning": "Phát từ đầu",
+  "ps2.cd.changeCover": "Đổi ảnh bìa",
+  "ps2.cd.originalCover": "Ảnh bìa gốc",
+  "app.bg.solid": "Nền một màu",
+  "app.bg.solid.desc": "Tô thư viện chỉ bằng Màu nền, không có sóng hay hiệu ứng động. Chuyển màu RGB vẫn đổi màu cho nó. Ảnh nền tùy chỉnh sẽ thay thế nó."
 }

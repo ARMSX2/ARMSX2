@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "Modalità schermo",
  "ps2.dvd.zoom": "Zoom",
  "ps2.dvd.original": "Originale",
- "ps2.dvd.fromBeginning": "Riproduci dall'inizio"
+ "ps2.dvd.fromBeginning": "Riproduci dall'inizio",
+ "ps2.cd.changeCover": "Cambia copertina",
+ "ps2.cd.originalCover": "Copertina originale",
+ "app.bg.solid": "Sfondo a tinta unita",
+ "app.bg.solid.desc": "Riempie la libreria con il solo colore dello sfondo, senza onde né animazioni. Il ciclo RGB continua a farlo scorrere tra i colori. Un'immagine di sfondo personalizzata ne prende il posto."
 }

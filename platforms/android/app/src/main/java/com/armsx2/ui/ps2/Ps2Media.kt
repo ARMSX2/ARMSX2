@@ -151,13 +151,60 @@ internal object Ps2Media {
 
     private const val COVERS_KEY = "ps2.cd.covers"
     private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "bmp")
-    /** A cover's usual names, first found first; then a folder's only picture. */
-    private val COVER_NAMES = listOf("cover", "folder", "front", "album")
+    /** A cover's usual names, first found first; then Windows Media Player's AlbumArt_{GUID}, then the biggest picture. (As ARMSX3's XMB Mode picks.) */
+    private val COVER_NAMES = listOf("cover", "folder", "front", "album", "albumart", "albumartsmall")
+
+    /** Covers given with Change Cover, kept with the app (not the cache): <the album key's hash>-<time>.jpg. */
+    private fun chosenDir(context: Context) = File(context.filesDir, "ps2-cd-covers").apply { mkdirs() }
+
+    private fun hash(s: String) = java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+
+    /** The cover given to [albumKey] with Change Cover, if one was. */
+    fun chosenCover(context: Context, albumKey: String): File? {
+        val id = hash(albumKey)
+        return chosenDir(context).listFiles().orEmpty().filter { it.name.startsWith("$id-") && it.length() > 0 }.maxByOrNull { it.lastModified() }
+    }
+
+    /**
+     * Change Cover: [read]'s picture the cover of [albumKey], kept no larger than 1024 px; a file of its
+     * own each time, so nothing goes on showing the one before. Blocking: IO thread.
+     */
+    fun setCover(context: Context, albumKey: String, read: () -> ByteArray?): Boolean {
+        val bytes = runCatching { read() }.getOrNull() ?: return false
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1024) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return false
+        val id = hash(albumKey)
+        val dir = chosenDir(context)
+        val out = File(dir, "$id-${System.currentTimeMillis()}.jpg")
+        val tmp = File(out.path + ".tmp")
+        val saved = runCatching { tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } && tmp.renameTo(out) }.getOrDefault(false)
+        bmp.recycle()
+        if (!saved) { tmp.delete(); return false }
+        dir.listFiles().orEmpty().filter { it.name.startsWith("$id-") && it != out }.forEach { it.delete() }
+        changes.intValue++
+        return true
+    }
+
+    /** Original Cover: back to the one the album comes with. */
+    fun clearCover(context: Context, albumKey: String) {
+        val id = hash(albumKey)
+        chosenDir(context).listFiles().orEmpty().filter { it.name.startsWith("$id-") }.forEach { it.delete() }
+        changes.intValue++
+    }
     /** Whether a song holds a picture of its own, by its id, once looked at (that reads the song). */
     private val embedded = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
-    /** [album]'s picture: one in its folder (cover, folder, front, album, album art, else its only one), else its first song's own. Blocking: IO thread. */
+    /**
+     * [album]'s picture: one given with Change Cover; else one in its folder (by name, Album Art, else
+     * the biggest; not the pictures loose in the music folder itself, which is no album); else its
+     * first song's own. Blocking: IO thread.
+     */
     private fun findCover(context: Context, folderKey: String, tracks: List<Item>): String? {
+        chosenCover(context, folderKey)?.let { return it.absolutePath }
         val pictures: List<Pair<String, String>> = runCatching {
             if (folderKey.startsWith("content:")) {
                 val tree = Uri.parse(folderKey.substringBeforeLast('#'))
@@ -165,22 +212,26 @@ internal object Ps2Media {
                 val out = ArrayList<Pair<String, String>>()
                 context.contentResolver.query(
                     DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId),
-                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE),
                     null, null, null,
                 )?.use { c ->
+                    val sized = ArrayList<Pair<Long, Pair<String, String>>>()
                     while (c.moveToNext()) {
                         val n = c.getString(1) ?: continue
-                        if (extension(n) in PICTURES && !n.startsWith('.')) out += n to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)).toString()
+                        if (extension(n) in PICTURES && !n.startsWith('.')) sized += c.getLong(2) to (n to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)).toString())
                     }
+                    sized.sortedByDescending { it.first }.forEach { out += it.second }
                 }
                 out
-            } else File(folderKey).listFiles()?.filter { it.isFile && !it.name.startsWith('.') && extension(it.name) in PICTURES }
-                ?.map { it.name to it.absolutePath }.orEmpty()
+            } else if (File(folderKey).absolutePath == dir(context, Kind.MUSIC).absolutePath) emptyList()
+            else File(folderKey).listFiles()?.filter { it.isFile && !it.name.startsWith('.') && extension(it.name) in PICTURES && it.length() > 0 }
+                ?.sortedByDescending { it.length() }?.map { it.name to it.absolutePath }.orEmpty()
         }.getOrDefault(emptyList())
         fun base(n: String) = n.substringBeforeLast('.').lowercase()
         for (name in COVER_NAMES) pictures.firstOrNull { base(it.first) == name }?.let { return it.second }
         pictures.firstOrNull { base(it.first).startsWith("albumart") }?.let { return it.second }
-        if (pictures.size == 1) return pictures[0].second
+        // Any name will do: of a cover, a booklet page and a disc scan, the biggest is the likeliest front.
+        pictures.firstOrNull()?.let { return it.second }
         // A song's own picture, as most players show it: the first one Android's reader can open.
         val first = tracks.firstOrNull { !ffmpegOnly(it.name) } ?: return null
         val has = embedded.getOrPut(first.id) {

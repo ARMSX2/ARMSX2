@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "畫面模式",
  "ps2.dvd.zoom": "縮放",
  "ps2.dvd.original": "原始",
- "ps2.dvd.fromBeginning": "從頭播放"
+ "ps2.dvd.fromBeginning": "從頭播放",
+ "ps2.cd.changeCover": "變更封面",
+ "ps2.cd.originalCover": "原始封面",
+ "app.bg.solid": "純色背景",
+ "app.bg.solid.desc": "只用背景顏色填滿遊戲庫，沒有波浪或動畫。RGB 循環仍會讓它在各種顏色間變化。自訂背景圖片會取代它。"
 }

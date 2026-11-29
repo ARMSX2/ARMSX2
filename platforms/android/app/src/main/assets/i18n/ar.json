@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "وضع الشاشة",
  "ps2.dvd.zoom": "تكبير",
  "ps2.dvd.original": "الأصلي",
- "ps2.dvd.fromBeginning": "التشغيل من البداية"
+ "ps2.dvd.fromBeginning": "التشغيل من البداية",
+ "ps2.cd.changeCover": "تغيير الغلاف",
+ "ps2.cd.originalCover": "الغلاف الأصلي",
+ "app.bg.solid": "خلفية بلون واحد",
+ "app.bg.solid.desc": "املأ المكتبة بلون الخلفية وحده، بلا موجات ولا حركة. لا تزال دورة RGB تنقله بين الألوان. صورة الخلفية المخصصة تحل محله."
 }

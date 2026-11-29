@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "حالت صفحه",
  "ps2.dvd.zoom": "بزرگنمایی",
  "ps2.dvd.original": "اصلی",
- "ps2.dvd.fromBeginning": "پخش از ابتدا"
+ "ps2.dvd.fromBeginning": "پخش از ابتدا",
+ "ps2.cd.changeCover": "تغییر جلد",
+ "ps2.cd.originalCover": "جلد اصلی",
+ "app.bg.solid": "پس‌زمینه تک‌رنگ",
+ "app.bg.solid.desc": "کتابخانه را فقط با رنگ پس‌زمینه پر می‌کند، بدون موج یا انیمیشن. چرخه RGB همچنان آن را در میان رنگ‌ها می‌گرداند. تصویر پس‌زمینه سفارشی جای آن را می‌گیرد."
 }

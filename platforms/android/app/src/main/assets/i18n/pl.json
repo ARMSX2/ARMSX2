@@ -2360,5 +2360,9 @@
  "ps2.dvd.screenMode": "Tryb ekranu",
  "ps2.dvd.zoom": "Powiększenie",
  "ps2.dvd.original": "Oryginalny",
- "ps2.dvd.fromBeginning": "Odtwórz od początku"
+ "ps2.dvd.fromBeginning": "Odtwórz od początku",
+ "ps2.cd.changeCover": "Zmień okładkę",
+ "ps2.cd.originalCover": "Oryginalna okładka",
+ "app.bg.solid": "Jednolite tło",
+ "app.bg.solid.desc": "Wypełnia bibliotekę samym kolorem tła, bez fal i animacji. Cykl RGB nadal przesuwa go przez kolory. Własny obraz tła zajmuje jego miejsce."
 }

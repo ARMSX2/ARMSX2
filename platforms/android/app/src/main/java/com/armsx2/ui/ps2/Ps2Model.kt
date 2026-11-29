@@ -91,6 +91,8 @@ sealed class Ps2Node(val key: String, val title: String) {
         val tools: List<Ps2Option> = emptyList(),
         /** A line under a grid's items, read while it is open (what files a player plays). */
         val footnote: String? = null,
+        /** Run as its list is opened (a disc reading its folders again). */
+        val onOpen: (() -> Unit)? = null,
         val children: () -> List<Ps2Node>,
     ) : Ps2Node(key, title) {
         override val subtitle: String? get() = sub
@@ -463,6 +465,7 @@ class Ps2Controller {
                 node.onConfirm()
             }
             is Ps2Node.Folder -> {
+                node.onOpen?.invoke()
                 // A page opens at its top.
                 if (node.layout == Ps2Layout.TEXT) Ps2Ui.pageScroll.remove(node.key)
                 // Into a memory card from the Browser's cards, as the BIOS goes: the card flies at you

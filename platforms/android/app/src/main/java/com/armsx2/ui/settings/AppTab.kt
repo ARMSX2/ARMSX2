@@ -247,6 +247,14 @@ fun AppTab() {
                     description = str("app.bg.simple.desc"),
                     onChange = { com.armsx2.ui.home.LibraryBackground.setAnimated2D(it) },
                 )
+                // One plain colour, the one below, with nothing moving (issue #1094: the sliders only
+                // tinted the animated background, and a one-colour PNG was the way to a plain one).
+                ToggleRow(
+                    label = str("app.bg.solid"),
+                    value = com.armsx2.ui.home.LibraryBackground.solid.value,
+                    description = str("app.bg.solid.desc"),
+                    onChange = { com.armsx2.ui.home.LibraryBackground.setSolid(it) },
+                )
                 // Flurry: Calum Robinson's 2002 screensaver, ported from ARMSX3 and offered as the
                 // backdrop.
                 //

@@ -763,7 +763,11 @@ object SecondScreen {
                     )
                 }.getOrElse { themeGround() }
                 BG_LIBRARY -> runCatching {
-                    val art = androidx.core.content.ContextCompat.getDrawable(
+                    // A solid library background (issue #1094) is its colour here too.
+                    val art = if (com.armsx2.ui.home.LibraryBackground.solid.value) {
+                        val c = com.armsx2.ui.theme.LibraryBackgroundColorPreferences.color.value
+                        android.graphics.drawable.ColorDrawable(if (c == 0) com.armsx2.ui.theme.LibraryBackgroundColorPreferences.DefaultDisplayColor else c)
+                    } else androidx.core.content.ContextCompat.getDrawable(
                         context, com.armsx2.R.drawable.library_bg_xmb,
                     ) ?: throw IllegalStateException("no backdrop")
                     android.graphics.drawable.LayerDrawable(

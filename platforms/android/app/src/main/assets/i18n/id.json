@@ -2360,5 +2360,9 @@
   "ps2.dvd.screenMode": "Mode Layar",
   "ps2.dvd.zoom": "Perbesar",
   "ps2.dvd.original": "Asli",
-  "ps2.dvd.fromBeginning": "Putar dari Awal"
+  "ps2.dvd.fromBeginning": "Putar dari Awal",
+  "ps2.cd.changeCover": "Ganti Sampul",
+  "ps2.cd.originalCover": "Sampul Asli",
+  "app.bg.solid": "Latar warna solid",
+  "app.bg.solid.desc": "Mengisi pustaka hanya dengan Warna Latar, tanpa gelombang atau animasi. Siklus RGB tetap menggesernya melalui warna-warna. Gambar latar kustom menggantikannya."
 }
