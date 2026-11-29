@@ -839,7 +839,7 @@ internal class Ps2Scene(
         rc = cos(roll); rs = sin(roll)
         // The towers of the games played stand under the fog, drawn first as the BIOS draws them,
         // seen by the cubes' camera.
-        towers?.let { val r = bootRoll(f); it.draw(f, bootTravel(f), cos(r), sin(r)) }
+        towers?.let { val r = bootRoll(f); it.draw(bootTravel(f), cos(r), sin(r)) }
         fogPlanes(t, c)
         lights(f)
         bootCubes(f)

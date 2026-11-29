@@ -9,9 +9,11 @@ import kotlin.math.min
  *
  * Laid out as the OSD lays them: each of the history's 21 places owns six cells of a 14 x 9 grid;
  * a game's first tower stands in its first cell, and every tenth start from the 14th sets another of
- * its six going. A new game's block drops toward the ground over its first starts, lands at the
- * fifth and then rises a step a start to its full height at the 13th; each later tower grows a step
- * a start from the ground. Square towers of TEXOWAL0 panels, each face the whole texture, the top
+ * its six going. A new game's block hangs over its cell, a step lower with each start, stands on
+ * the ground from the fourth and then rises a step a start to its full height at the 13th; each
+ * later tower grows a step a start from the ground. Nothing moves but the camera: a hanging block
+ * is where the console's history puts it from the scene's first frame to its last, as the BIOS
+ * draws it. Square towers of TEXOWAL0 panels, each face the whole texture, the top
  * lit and the sides from half as bright at the top to black at the ground, in the cubes' scene and
  * camera (half a cube's edge = 1), where the BIOS's own frames put them.
  */
@@ -22,8 +24,8 @@ internal class Ps2Towers(private val gl: Ps2Gl, bios: Ps2Bios) {
         val cx: Float, val cy: Float,
         /** The top's depth with the block landed (g = 1), and the height of the block or tower. */
         val ground: Float, val length: Float,
-        /** How far a block still has to drop (0 for a standing tower), and its top's light (GS scale). */
-        val drop: Float, val light: Float,
+        /** How far a block hangs above the ground (0 for a standing tower), and its top's light (GS scale). */
+        val lift: Float, val light: Float,
     )
 
     private var towers: List<Tower> = emptyList()
@@ -60,11 +62,13 @@ internal class Ps2Towers(private val gl: Ps2Gl, bios: Ps2Bios) {
                 val ground = S * (6f * (Z0 + dz) + 30f - length) + DEPTH
                 // Its light: a share of full brightness for each cell, as tall as the tower is.
                 val r = ((a * 73 + b * 151 + 37) * 0x9E3779B1.toInt()).ushr(8) / 16777216f
-                out += Tower(cx, cy, ground, length, S * 30f * (1f - g), if (g < 1f) 64f * r + 24f else 255f * r * h + 4f)
+                // A new game's block hangs 15 (1 - g) of the OSD's units over where it will stand:
+                // 9 after one start, 6 after two, 3 after three, as the BIOS's frames measure it.
+                out += Tower(cx, cy, ground, length, S * 15f * (1f - g), if (g < 1f) 64f * r + 24f else 255f * r * h + 4f)
             }
         }
-        // Far tops first (a dropping block's half way down): nearer towers paint over them.
-        towers = out.sortedByDescending { it.ground - it.drop * 0.5f }
+        // Far tops first: nearer towers paint over them.
+        towers = out.sortedByDescending { it.ground - it.lift }
     }
 
     private val wx = FloatArray(8)
@@ -72,18 +76,16 @@ internal class Ps2Towers(private val gl: Ps2Gl, bios: Ps2Bios) {
     private val wz = FloatArray(8)
 
     /**
-     * Draws the towers into the bound target for boot frame [f], seen by the cubes' camera: flown
-     * [travel] into the scene and rolled by ([cr], [sr]).
+     * Draws the towers into the bound target, seen by the cubes' camera: flown [travel] into the
+     * scene and rolled by ([cr], [sr]).
      */
-    fun draw(f: Float, travel: Float, cr: Float, sr: Float) {
+    fun draw(travel: Float, cr: Float, sr: Float) {
         if (wall == 0) return
         build()
         if (towers.isEmpty()) return
-        // A new game's block drops to the ground over the scene's first seconds.
-        val fall = ((f - FALL_FROM) / (FALL_TO - FALL_FROM)).coerceIn(0f, 1f)
         val ux = UX; val uy = UY; val vx = VX; val vy = VY
         for (t in towers) {
-            val top = t.ground - t.drop * (1f - fall)
+            val top = t.ground - t.lift
             val base = top + S * t.length
             if (base - travel < NEAR) continue
             // Corners: bit 0 = +u, bit 1 = +v, bit 2 = the ground end; into the camera's space.
@@ -198,7 +200,7 @@ internal class Ps2Towers(private val gl: Ps2Gl, bios: Ps2Bios) {
             11f, 4f, 0f, -1.0834f, 11f, 5f, 0f, -0.3184f, 12f, 5f, 0f, -0.6371f,
         )
 
-        /** How far a new game's block has come down (G) and how tall a tower stands (H), by its count (0x289de0, 0x289e18). */
+        /** How far down a new game's block has come (G, 1 on the ground; it hangs 15 (1 - G) up) and how tall a tower stands (H), by its count (0x289de0, 0x289e18). */
         val G = floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)
         val H = floatArrayOf(0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f)
 
@@ -225,8 +227,5 @@ internal class Ps2Towers(private val gl: Ps2Gl, bios: Ps2Bios) {
         const val UV0 = 17f / 256f
         const val UV1 = 273f / 256f
         const val NEAR = 0.5f
-        /** A dropping block lands over these boot frames (half way down at 150, as the BIOS's are). */
-        const val FALL_FROM = 78f
-        const val FALL_TO = 222f
     }
 }
