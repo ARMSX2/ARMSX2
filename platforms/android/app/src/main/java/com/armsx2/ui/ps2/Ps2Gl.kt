@@ -392,14 +392,6 @@ internal class Ps2Gl {
         g(x1 + ox, y1 + oy, z1, 1f, 0f, 0f, r, gg, b, a); g(x0 - ox, y0 - oy, z0, 1f, 0f, 0f, r, gg, b, a); g(x1 - ox, y1 - oy, z1, 1f, 0f, 0f, r, gg, b, a)
     }
 
-    /** The depth set to 0 over a rectangle (frame pixels), the colour untouched: a GS sprite drawn at Z 0. */
-    fun clearDepth(x0: Float, y0: Float, x1: Float, y1: Float) {
-        gsprite(x0, y0, x1, y1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
-        GLES30.glColorMask(false, false, false, false)
-        gflush(0, Gs.OFF, zt = Zt.ALWAYS)
-        GLES30.glColorMask(true, true, true, true)
-    }
-
     /** A GS sprite in frame pixels, uv normalised, flat (w = 1). */
     fun gsprite(x0: Float, y0: Float, x1: Float, y1: Float, u0: Float, v0: Float, u1: Float, v1: Float,
                 r: Float, gg: Float, b: Float, a: Float, z: Float = 0f) {

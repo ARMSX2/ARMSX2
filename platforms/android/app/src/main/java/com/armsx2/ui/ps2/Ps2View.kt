@@ -1124,18 +1124,10 @@ internal class Ps2Scene(
     }
 
     /**
-     * Their colours as they come in (orb k the BIOS's colour k: blue, green, cyan, red, magenta,
-     * orange and white), each turning the menu's blue over frames 456-554.
-     */
-    private val gatherColour = arrayOf(
-        floatArrayOf(11f, 22f, 128f), floatArrayOf(11f, 120f, 30f), floatArrayOf(11f, 120f, 128f), floatArrayOf(109f, 22f, 30f),
-        floatArrayOf(109f, 22f, 82f), floatArrayOf(109f, 75f, 30f), floatArrayOf(109f, 120f, 128f),
-    )
-
-    /**
-     * Each orb's own colour, which the BIOS eases to the menu's blue (48, 98, 128) over 128 frames as
-     * the menu comes up from black: red, white, magenta and the rest as they come back from the
-     * Browser; the boot's gather starts them a quarter of the way there ([gatherColour]).
+     * Each orb's own colour (orb k the BIOS's colour k: blue, green, cyan, red, magenta, orange and
+     * white), which the BIOS takes in a straight line to the menu's blue (48, 98, 128) over 128
+     * frames: at the boot from frame 426 (so the orbs are a quarter of the way there as they come
+     * in), and back from the Browser as the menu comes up from black.
      */
     private val pureColour = arrayOf(
         floatArrayOf(0f, 0f, 128f), floatArrayOf(0f, 127f, 1f), floatArrayOf(0f, 127f, 128f), floatArrayOf(127f, 0f, 1f),
@@ -1238,7 +1230,7 @@ internal class Ps2Scene(
             // The one that leaves goes back to its own deep blue as it flies.
             leaveAt >= 0f -> if (k == LEAVER) mix(MENU_BLUE, pureColour[k], ((f - leaveAt - LEAVE_TEXT) / 128f).coerceIn(0f, 1f)) else MENU_BLUE.copyInto(out)
             arriveAt >= 0f -> mix(pureColour[k], MENU_BLUE, ((f - arriveAt) / 128f).coerceIn(0f, 1f))
-            else -> mix(gatherColour[k], MENU_BLUE, ((f - BLUE_F0) / (BLUE_F1 - BLUE_F0)).coerceIn(0f, 1f))
+            else -> mix(pureColour[k], MENU_BLUE, ((f - BLUE_F) / 128f).coerceIn(0f, 1f))
         }
     }
 
@@ -1251,52 +1243,57 @@ internal class Ps2Scene(
 
     private val orbP = FloatArray(3)
     private val orbC = FloatArray(3)
+    private val trailC = FloatArray(3)
 
     /**
      * The orbs as the menu draws them, orb by orb as the BIOS does, each into the frame and then into
-     * the copy System Configuration's glass looks through. An orb's trail of 48 points (now, then
+     * the copy System Configuration's glass looks through. An orb's trail of 49 points (now, then
      * every third frame back) is added to what is there: the BIOS draws it antialiased, and the GS
-     * blends such lines by their coverage, so a trail lays its light over the room and the orbs drawn
-     * before it. Drawn opaque, the dark tails cut black strokes through those orbs' glows and left
-     * their light beside each stroke. Trails are depth-tested as the BIOS's are (the nearer counted
-     * where they cross, a strip's joints once), and each orb's soft glow (TEXOCRBL, its colour at
-     * alpha 60) and white heart (TEXOCRLE, 0.15 of the glow across), added after in the GS's whole
-     * steps, clear the depth under them as its sprites at Z 0 do. In the copy the glow is at full
-     * alpha and the heart twice as bright, and a trail shows only where its orb's sprites cleared the
-     * depth. Trails are lines a console pixel wide, however sharp the scene is drawn, softened with
-     * the room after.
+     * blends such lines by their coverage, so a trail lays its light over the room, the orbs drawn
+     * before it and the other trails. Such a line never writes the depth (its coverage is never
+     * whole), so where trails cross or run together, as the seven do when the orbs bunch, every one
+     * of them adds its light: the deep blue band the BIOS shows. Each orb's soft glow (TEXOCRBL, its
+     * colour at alpha 60) and white heart (TEXOCRLE, 0.15 of the glow across) are added after in the
+     * GS's whole steps; in the copy the glow is at full alpha and the heart twice as bright. Trails
+     * are lines a console pixel wide, however sharp the scene is drawn, softened with the room after.
      */
     private fun orbs(f: Float, frame: Ps2Gl.Target, copy: Ps2Gl.Target) {
         val on = orbsUp(f)
         if (on <= 0f) return
-        // The trail's points after the live one are kept every third frame, from when the orbs came.
+        // The trail's points after the live one are kept every third frame, from when the orbs came:
+        // [count] of them so far, 48 at most.
         val kept = 3f * floor((f - 1f) / 3f)
         val from = if (arriveAt >= 0f) arriveAt else TRAIL_F
-        val p = orbP; val col = orbC
+        val count = if (kept < from) 0 else min(TRAIL_KEPT, (floor((kept - from) / 3f) + 1f).toInt())
+        // Each point fades with its place along the trail, 1 - i / fade, the fade 128/147 of the
+        // trail's points: a full trail (49) is gone 42.7 points back, a young one sooner, so a trail
+        // that has only just begun fades out short of where its orb came from, as the BIOS's do.
+        val fade = 128f / 147f * (count + 1)
+        val p = orbP; val col = orbC; val pc = trailC
         for (k in 0 until 7) {
             orbColour(k, f, col)
             for (intoCopy in FRAME_THEN_COPY) {
                 (if (intoCopy) copy else frame).bind()
-                var lx = 0f; var ly = 0f; var lz = 0f
-                for (i in 0 until 48) {
+                var lx = 0f; var ly = 0f
+                for (i in 0..count) {
                     val fi = if (i == 0) f else kept - 3f * (i - 1)
-                    if (fi < from) break
                     if (!orbScreen(k, fi, p)) break
-                    // Nearer is deeper in the GS's Z, as its size on screen grows.
-                    val z = p[2] / (1f + p[2])
                     if (i > 0) {
-                        // Each point fades with its age, red as (1 - x)^4, green (1 - x)^2, blue and the
-                        // alpha (from 64) straight down (x = i / 43), and a segment takes its older
-                        // point's colour, as the BIOS's flat-shaded lines do. The alpha is what the
-                        // frame keeps (the glass lays the copy on by it), never above half.
-                        val fx = (1f - i / 43f).coerceAtLeast(0f)
-                        val cr = floor(col[0] * fx * fx * fx * fx); val cg = floor(col[1] * fx * fx); val cb = floor(col[2] * fx)
+                        // Red as (1 - x)^4, green (1 - x)^2, blue and the alpha (from 64) straight down,
+                        // of the colour the orb had when the point was laid down (the BIOS keeps it
+                        // with the point); a segment takes its older point's colour, as the BIOS's
+                        // flat-shaded lines do. The alpha is what the frame keeps (the glass lays the
+                        // copy on by it), never above half.
+                        val fx = (1f - i / fade).coerceAtLeast(0f)
+                        if (fx <= 0f) break
+                        orbColour(k, fi, pc)
+                        val cr = floor(pc[0] * fx * fx * fx * fx); val cg = floor(pc[1] * fx * fx); val cb = floor(pc[2] * fx)
                         val ca = floor(64f * fx)
-                        gl.gline(lx, ly, lz, p[0], p[1], z, cr, cg, cb, ca)
+                        gl.gline(lx, ly, 0f, p[0], p[1], 0f, cr, cg, cb, ca)
                     }
-                    lx = p[0]; ly = p[1]; lz = z
+                    lx = p[0]; ly = p[1]
                 }
-                gl.gflush(0, Ps2Gl.Gs.ADD_COVER, zt = Ps2Gl.Zt.GREATER)
+                gl.gflush(0, Ps2Gl.Gs.ADD_COVER)
                 if (!orbScreen(k, f, p)) continue
                 val s = p[2]; val x = p[0]; val y = p[1]
                 val glow = 31.5f * s
@@ -1306,8 +1303,6 @@ internal class Ps2Scene(
                 val c = if (intoCopy) 255f else 128f
                 gl.sprite(x - heart, y - heart, x + heart, y + heart, 0f, 0f, 1f, 1f, c, c, c, 128f * on)
                 gl.flush(hardDisc, Ps2Gl.Blend.ADD_GS)
-                // The glow's square takes in the heart's: both sprites' depth is 0.
-                gl.clearDepth(x - glow, y - glow, x + glow, y + glow)
             }
         }
     }
@@ -1498,7 +1493,7 @@ internal class Ps2Scene(
 
         /**
          * The menu's schedule in BIOS frames: the orbs come up over 420-464 with their trails from
-         * 432; black over them clears a level a frame from 426; their colours turn blue over 456-554;
+         * 432; black over them clears a level a frame from 426; their colours turn blue over 426-554;
          * the menu, its tunnel and its veil show from 555.
          */
         const val ORBS_F = 420f
@@ -1507,9 +1502,10 @@ internal class Ps2Scene(
         const val BLACK_F = 426f
         /** How long the menu's tunnel takes to fade to black when System Configuration hands back (seconds). */
         const val REST_FADE_S = 0.5f
-        const val BLUE_F0 = 456f
-        const val BLUE_F1 = 554f
+        const val BLUE_F = 426f
         const val MENU_F = 555f
+        /** A trail's kept points behind the live one, at most (49 points, 48 lines). */
+        const val TRAIL_KEPT = 48
 
         /** The main menu's two rows, and an orb drawn into the frame and then into the copy. */
         val MENU_ROWS = arrayOf("Browser", "System Configuration")
