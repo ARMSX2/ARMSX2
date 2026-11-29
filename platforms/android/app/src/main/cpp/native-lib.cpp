@@ -1466,13 +1466,21 @@ static void ArcadeInsertCoin(u32 player) {
 
 // The switches this player's controls own in the current game: everything, except on a light gun
 // game, where the gun's sensor bit belongs to ACJV's aim code and the rest of the word is unwired.
+// Service is the player's there too (as ArcadeInput has it): it is the way through the test menus,
+// and left out, the in-game menu's Service never reached a gun game (Cobra's test menu could not be
+// moved through). With the Test switch on, the lever's Up and Down are also the player's: the
+// cabinet's select buttons for the test menu, never one of a gun's switches.
 static u16 ArcadeOwnedBits(u32 player) {
 	if (ACJV::GetMode() != JVS_MODE::LIGHTGUN)
 		return 0xFFFF;
 	const GunMapping& gm = ACJV::GetGunMapping();
 	const u16 start = (player == 0) ? gm.p1_start : gm.p2_start;
-	return static_cast<u16>(((player == 0) ? (gm.p1_trigger | gm.pedal) : gm.p2_trigger) |
-		(start ? start : static_cast<u16>(JVS_BTN_START)));
+	const u16 gun = static_cast<u16>(gm.sensor | gm.pedal | gm.p1_trigger | gm.p2_trigger | gm.link_2p);
+	u16 owned = static_cast<u16>(((player == 0) ? (gm.p1_trigger | gm.pedal) : gm.p2_trigger) |
+		(start ? start : static_cast<u16>(JVS_BTN_START)) | JVS_BTN_SERVICE);
+	if (ACJV::GetDIPSwitchState(0))
+		owned |= static_cast<u16>((JVS_BTN_UP | JVS_BTN_DOWN) & ~gun);
+	return owned;
 }
 
 static void ArcadeCommit(u32 player) {
@@ -1534,6 +1542,11 @@ static void ArcadeApplyPad(u32 player) {
 				bits |= trigger;
 			if (ArcadeHeld(p, GIB::Start))
 				bits |= start ? start : static_cast<u16>(JVS_BTN_START);
+			// The test menu's select buttons (they reach the board only while the Test switch is on).
+			if (ArcadeHeld(p, GIB::DPadUp))
+				bits |= JVS_BTN_UP;
+			if (ArcadeHeld(p, GIB::DPadDown))
+				bits |= JVS_BTN_DOWN;
 			const bool pedal = ArcadeHeld(p, GIB::L1) || ArcadeHeld(p, GIB::L2);
 			if (player == 0)
 			{
@@ -3129,6 +3142,15 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_arcadeToggleTest(JNIEnv*, jclass) {
     if (!VMManager::HasValidVM() || !Arcade::IsActive())
         return;
+    // A gun game's Up and Down reach the board only in the test menu (ArcadeOwnedBits): let go of them
+    // as the switch flips, so none stays held once they are no longer the pad's to release.
+    if (ACJV::GetMode() == JVS_MODE::LIGHTGUN) {
+        std::lock_guard<std::mutex> lk(s_pad_mutex);
+        const GunMapping& gm = ACJV::GetGunMapping();
+        const u16 gun = static_cast<u16>(gm.sensor | gm.pedal | gm.p1_trigger | gm.p2_trigger | gm.link_2p);
+        for (u32 player = 0; player < 2; player++)
+            ACJV::SetButtonState(player, static_cast<u16>((JVS_BTN_UP | JVS_BTN_DOWN) & ~gun), false);
+    }
     Host::RunOnCPUThread([]() {
         if (Arcade::IsActive())
             ACJV::ToggleDIPSwitchState(0);
