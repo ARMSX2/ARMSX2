@@ -1123,6 +1123,16 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getFPS(JNIEnv *env, jclass clazz) {
 
 extern "C"
 JNIEXPORT jfloat JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getInternalFPS(JNIEnv*, jclass) {
+    if (!VMManager::HasValidVM())
+        return 0.0f;
+    if (PerformanceMetrics::GetInternalFPSMethod() == PerformanceMetrics::InternalFPSMethod::None)
+        return -1.0f;
+    return static_cast<jfloat>(PerformanceMetrics::GetInternalFPS());
+}
+
+extern "C"
+JNIEXPORT jfloat JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getNominalFrameRate(JNIEnv*, jclass) {
     return VMManager::HasValidVM() ? static_cast<jfloat>(VMManager::GetFrameRate()) : 0.0f;
 }

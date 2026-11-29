@@ -367,6 +367,7 @@ public class NativeApp {
 	public static native String getGameSerial();
 	public static native String getGameCRC();
 	public static native float getFPS();
+	public static native float getInternalFPS();
 	/** Current game's nominal emulated refresh (~59.94 NTSC / 50 PAL), or 0 without a VM. */
 	public static native float getNominalFrameRate();
 
