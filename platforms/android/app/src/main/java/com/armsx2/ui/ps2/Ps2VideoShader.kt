@@ -55,10 +55,14 @@ internal object Ps2VideoShader {
         }
     }
 
-    /** A stage drawing onto [output] through [preset], [params] its settings as the game settings tune it. */
-    fun open(output: Surface, preset: String, params: Map<String, Float>, width: Int, height: Int): Stage? {
+    /**
+     * A stage drawing onto [output] through [preset], [params] its settings as the game settings tune
+     * it. [rgba] for FFmpeg's player ([Ps2FFmpeg]), which writes RGBA pictures with the CPU; Android's
+     * player hands over its decoder's own buffers.
+     */
+    fun open(output: Surface, preset: String, params: Map<String, Float>, width: Int, height: Int, rgba: Boolean = false): Stage? {
         if (!loaded) return null
-        val h = runCatching { nativeOpen(output, false, width, height) }.getOrDefault(0L)
+        val h = runCatching { nativeOpen(output, rgba, width, height) }.getOrDefault(0L)
         if (h == 0L) return null
         val input = nativeInput(h)
         if (input == null) {

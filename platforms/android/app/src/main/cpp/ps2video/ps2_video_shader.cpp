@@ -1,7 +1,8 @@
 // PS2 Mode's video shaders: a video's picture through a RetroArch (.slangp) shader chain, for the
 // DVD player. Ported from ARMSX3's XMB Mode video player.
 //
-// The decoder (Android's MediaPlayer) writes into an AImageReader rather than onto the screen.
+// The decoder (Android's MediaPlayer, or for what it cannot play FFmpeg's player in libps2media,
+// which writes RGBA with the CPU) writes into an AImageReader rather than onto the screen.
 // Each frame's AHardwareBuffer is imported into Vulkan, YUV through a sampler YCbCr conversion and
 // RGBA as it is, and drawn upright into an RGBA picture the size of the video. librashader runs
 // the chain from that picture onto the player's own surface.

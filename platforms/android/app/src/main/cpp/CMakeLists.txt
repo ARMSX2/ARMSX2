@@ -271,6 +271,11 @@ endif()
 # compiles out, so a missing Rust toolchain can never break the build.
 add_subdirectory(3rdparty/librashader)
 
+# FFmpeg for PS2 Mode's CD Player and DVD player only (libps2media.so below; the core links none of
+# it). Built from a pinned release at configure time and OPTIONAL in the same way: where it cannot
+# be built, ARMSX2_HAVE_FFMPEG stays off and the players play what Android's own player plays.
+add_subdirectory(3rdparty/ffmpeg)
+
 # LSFG: Lossless Scaling frame generation, github flavour only — ARMSX2_ENABLE_LSFG defaults
 # OFF and only the github flavour turns it on, so a play build compiles the feature out.
 #
@@ -447,6 +452,25 @@ if(ARMSX2_HAVE_LIBRASHADER)
 	target_compile_features(ps2video PRIVATE cxx_std_20)
 	target_compile_options(ps2video PRIVATE -Wall)
 	target_link_libraries(ps2video PRIVATE librashader android nativewindow mediandk vulkan log)
+endif()
+
+# PS2 Mode's media in what Android's own player cannot play -> libps2media.so
+#
+# The DVD player's films in AVI, WMV, VOB or with sound the phone has no decoder for (FFmpeg
+# decodes, the picture goes onto the player's surface and the sound to AAudio), the CD Player's
+# songs in ALAC, AIFF and WMA (decoded to a WAV it plays), and the video list's pictures of them.
+# Its own library so the core stays without FFmpeg; only with FFmpeg: without it the library is not
+# built and the players list only what Android plays. Weak symbols for the AAudio calls Android 8
+# lacks (guarded with __builtin_available), as cubeb has them.
+if(ARMSX2_HAVE_FFMPEG)
+	add_library(ps2media SHARED ps2media/ps2_media_player.cpp ps2media/ps2_media_decode.cpp)
+	target_include_directories(ps2media PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps2media)
+	target_compile_features(ps2media PRIVATE cxx_std_20)
+	target_compile_definitions(ps2media PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+	target_compile_options(ps2media PRIVATE -Wall -fvisibility=hidden -Werror=unguarded-availability)
+	target_link_libraries(ps2media PRIVATE ps2_ffmpeg aaudio android log)
+	# Only its JNI entry points exported: FFmpeg's and libc++'s own symbols stay inside it.
+	target_link_options(ps2media PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 endif()
 
 # Same PCSX2_FLAGS reasoning as librashader directly above, and for the same reason: the

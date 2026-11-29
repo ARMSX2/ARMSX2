@@ -45,7 +45,10 @@ import androidx.core.content.edit
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -57,7 +60,8 @@ import kotlin.math.sin
  * the videos (the videos folder in ARMSX2's data folder and the folders added to it), each by a
  * picture from it; a video plays across the whole screen with a control panel in the console's
  * style over it (the CD Player's buttons, the time, how far in), and the DVD player's Setup (Language,
- * Screen, Custom and Audio, as the console's DVD player has them) is under Triangle.
+ * Screen and Audio, as the console's DVD player has them) is under Triangle. What Android's own player
+ * cannot play, FFmpeg's does ([Ps2FFmpeg]).
  */
 
 /** The DVD player's Setup, kept between runs: each setting a choice, as the console's lists them. */
@@ -185,6 +189,18 @@ internal object Ps2Dvd {
     private var texture: SurfaceTexture? = null
     private var appContext: Context? = null
 
+    /**
+     * FFmpeg's player while it plays the video ([Ps2FFmpeg]), for what Android's own cannot: with the
+     * screen's surface it writes on itself ([surface], null when it writes into a shader [stage]). A
+     * surface written with the CPU stays tied to its writer until the surface itself goes, so whatever
+     * draws after gets a new one.
+     */
+    private class Ff(val player: Ps2FFmpeg.Player, val surface: Surface?, val stage: Ps2VideoShader.Stage?)
+    private var ff: Ff? = null
+    /** Whether Android's own player plays each video, by id, once found out (that reads the file). */
+    private val playsOnAndroid = HashMap<String, Boolean>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     /** RetroArch Shaders on the video: a .slangp, or "" for none; kept for every video. */
     val shader = mutableStateOf(runCatching { MainActivityRuntime.prefs.getString(SHADER_KEY, "") }.getOrNull().orEmpty())
     private const val SHADER_KEY = "ps2.dvd.shader"
@@ -192,11 +208,12 @@ internal object Ps2Dvd {
     private var shaderFailed = false
 
     /**
-     * The shader's stage while one draws the video ([Ps2VideoShader]), and the stages still closing:
-     * the screen's surface takes one writer at a time, so a new one waits until they have let go.
+     * The shader's stage while one draws the video ([Ps2VideoShader]), and the writers still letting go
+     * of the screen's surface (stages, FFmpeg's players, and one of those opening): the surface takes
+     * one writer at a time, so a new one waits until they have.
      */
     private var stage: Ps2VideoShader.Stage? = null
-    private var stagesClosing = 0
+    private var closing = 0
     private val onceFreeQueue = ArrayList<() -> Unit>()
     private var starts = 0
     /** Where the video was when its screen went (the app to the background): it starts there again. */
@@ -205,8 +222,12 @@ internal object Ps2Dvd {
 
     val current: Ps2Media.Item? get() = list.getOrNull(index.intValue)
 
-    /** A picture from [item], for its cell: a frame a tenth of the way in. Blocking: IO thread. */
-    fun thumbnail(context: Context, item: Ps2Media.Item): android.graphics.Bitmap? = runCatching {
+    /** A picture from [item], for its cell: a frame a tenth of the way in, FFmpeg's for what Android cannot read. Blocking: IO thread. */
+    fun thumbnail(context: Context, item: Ps2Media.Item): android.graphics.Bitmap? =
+        (if (Ps2Media.ffmpegOnly(item.name)) null else androidThumbnail(context, item))
+            ?: if (Ps2FFmpeg.available) Ps2Media.withPath(context, item.id) { Ps2FFmpeg.thumbnail(it, 192) } else null
+
+    private fun androidThumbnail(context: Context, item: Ps2Media.Item): android.graphics.Bitmap? = runCatching {
         MediaMetadataRetriever().use { m ->
             if (item.id.startsWith("content:")) m.setDataSource(context, Uri.parse(item.id)) else m.setDataSource(item.id)
             val len = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
@@ -257,12 +278,12 @@ internal object Ps2Dvd {
      * it, and it is released once the stage has let go.
      */
     fun detach(st: SurfaceTexture): Boolean {
-        if (player != null && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value }
+        if ((player != null || ff != null) && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value }
         val s = surface
         surface = null
         texture = null
         releasePlayer()
-        val held = stage != null || stagesClosing > 0
+        val held = stage != null || closing > 0
         closeStage()
         if (!held) { s?.release(); return true }
         onceFree { s?.release(); st.release() }
@@ -275,26 +296,50 @@ internal object Ps2Dvd {
         if (path == shader.value) return
         shader.value = path
         MainActivityRuntime.prefs.edit { putString(SHADER_KEY, path) }
-        if (player != null && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value; start() }
+        if ((player != null || ff != null) && !stopped.value) { resumeAt = poll(); resumePaused = !playing.value; start() }
     }
 
     private fun closeStage() {
         val st = stage ?: return
         stage = null
-        stagesClosing++
-        st.close {
-            stagesClosing--
-            if (stagesClosing == 0) {
-                val waiting = onceFreeQueue.toList()
-                onceFreeQueue.clear()
-                waiting.forEach { it() }
+        closing++
+        st.close { letGo() }
+    }
+
+    /**
+     * FFmpeg's player stopped and let go: then its stage, whose input it wrote into; and the screen's
+     * surface it wrote on with the CPU is made anew for whatever draws next.
+     */
+    private fun closeFf(f: Ff) {
+        closing++
+        f.player.close {
+            if (f.stage != null) {
+                if (stage === f.stage) stage = null
+                closing++
+                f.stage.close { letGo() }
             }
+            val old = f.surface
+            val t = texture
+            if (old != null && t != null && surface === old) {
+                surface = Surface(t)
+                old.release()
+            }
+            letGo()
         }
     }
 
-    /** [f] once no closing stage holds the screen's surface. */
+    /** A writer has let go of the screen's surface: once none holds it, what waited goes on. */
+    private fun letGo() {
+        closing--
+        if (closing > 0) return
+        val waiting = onceFreeQueue.toList()
+        onceFreeQueue.clear()
+        waiting.forEach { it() }
+    }
+
+    /** [f] once no closing writer holds the screen's surface. */
     private fun onceFree(f: () -> Unit) {
-        if (stagesClosing == 0) f() else onceFreeQueue += f
+        if (closing == 0) f() else onceFreeQueue += f
     }
 
     /** The shader stage would not run: on without it from where the video is. */
@@ -302,7 +347,7 @@ internal object Ps2Dvd {
         if (stage == null) return
         shaderFailed = true
         say(I18n.get("ps2.dvd.shaderFailed"))
-        if (player != null) { resumeAt = poll(); resumePaused = !playing.value; start() }
+        if (player != null || ff != null) { resumeAt = poll(); resumePaused = !playing.value; start() }
     }
 
     /** True while a shader stage draws the video and has stopped being able to. */
@@ -310,26 +355,46 @@ internal object Ps2Dvd {
 
     private fun start() {
         val ctx = appContext ?: return
-        val s = surface ?: return
+        if (surface == null) return
         val item = current ?: return
         releasePlayer()
         // The decoder is off the stage now; the stage lets go of the screen before the next one starts.
         closeStage()
         val token = ++starts
-        onceFree { if (token == starts && surface === s) begin(ctx, s, item) }
+        // The surface as it is then: FFmpeg's player letting go of it leaves a new one.
+        onceFree { if (token == starts) surface?.let { begin(ctx, it, item, token) } }
     }
 
-    private fun begin(ctx: Context, s: Surface, item: Ps2Media.Item) {
+    /** Which player: Android's for what the phone decodes, else FFmpeg's; found out once a video, off the main thread. */
+    private fun begin(ctx: Context, s: Surface, item: Ps2Media.Item, token: Int) {
         position.longValue = 0L
         duration.longValue = 0L
+        stopped.value = false
+        if (!Ps2FFmpeg.available) return beginAndroid(ctx, s, item)
+        playsOnAndroid[item.id]?.let { return if (it) beginAndroid(ctx, s, item) else beginFfmpeg(ctx, s, item, token) }
+        scope.launch {
+            val android = withContext(Dispatchers.IO) { Ps2Media.androidPlays(ctx, item) }
+            playsOnAndroid[item.id] = android
+            if (token != starts) return@launch
+            val now = surface ?: return@launch
+            if (android) beginAndroid(ctx, now, item) else beginFfmpeg(ctx, now, item, token)
+        }
+    }
+
+    private fun beginAndroid(ctx: Context, s: Surface, item: Ps2Media.Item) {
         val mp = MediaPlayer()
+        // Where to start, until it is taken: a start that fails hands it on to FFmpeg's player.
+        var from = resumeAt
+        var held = resumePaused
+        var prepared = false
         runCatching {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
             if (item.id.startsWith("content:")) mp.setDataSource(ctx, Uri.parse(item.id)) else mp.setDataSource(item.id)
             mp.setOnVideoSizeChangedListener { _, w, h -> videoW.intValue = w; videoH.intValue = h }
-            val from = resumeAt; val held = resumePaused
+            from = resumeAt; held = resumePaused
             resumeAt = 0L; resumePaused = false
             mp.setOnPreparedListener {
+                prepared = true
                 duration.longValue = it.duration.toLong()
                 // Through the shader when one is picked: its stage opens at the video's size onto the
                 // screen, and the decoder writes into the stage; else straight onto the screen.
@@ -354,11 +419,114 @@ internal object Ps2Dvd {
                 if (held) { playing.value = false; showPanel() } else { it.start(); playing.value = true }
             }
             mp.setOnCompletionListener { onFinished() }
-            mp.setOnErrorListener { _, _, _ -> playing.value = false; say(I18n.get("ps2.dvd.cantPlay")); true }
+            mp.setOnErrorListener { _, _, _ ->
+                if (Ps2FFmpeg.available && player === mp) {
+                    // Android's own player could not after all: FFmpeg's turn, from where it was.
+                    playsOnAndroid[item.id] = false
+                    resumeAt = if (prepared) poll() else from
+                    resumePaused = if (prepared) !playing.value else held
+                    start()
+                } else {
+                    playing.value = false
+                    say(I18n.get("ps2.dvd.cantPlay"))
+                }
+                true
+            }
             mp.prepareAsync()
-        }.onFailure { mp.release(); say(I18n.get("ps2.dvd.cantPlay")); return }
+        }.onFailure {
+            mp.release()
+            if (Ps2FFmpeg.available) {
+                playsOnAndroid[item.id] = false
+                resumeAt = from; resumePaused = held
+                start()
+            } else say(I18n.get("ps2.dvd.cantPlay"))
+            return
+        }
         player = mp
-        stopped.value = false
+    }
+
+    /**
+     * [item] in FFmpeg's player: through the shader's stage when one is picked (it writes RGBA into the
+     * stage's input), else straight onto the screen. Opened off the main thread, as it reads the file.
+     */
+    private fun beginFfmpeg(ctx: Context, s: Surface, item: Ps2Media.Item, token: Int) {
+        val from = resumeAt; val held = resumePaused
+        resumeAt = 0L; resumePaused = false
+        var out = s
+        var opened: Ps2VideoShader.Stage? = null
+        val preset = shader.value
+        if (preset.isNotBlank() && !shaderFailed && Ps2VideoShader.available) {
+            val params = runCatching { com.armsx2.config.ConfigStore.loadGlobal().graphics.shaderChainParams[preset] }.getOrNull() ?: emptyMap()
+            opened = Ps2VideoShader.open(s, preset, params, 0, 0, rgba = true)
+            if (opened != null) out = opened.input
+            else {
+                shaderFailed = true
+                say(I18n.get("ps2.dvd.shaderFailed"))
+            }
+        }
+        val languages = languages()
+        // Opening holds the screen's surface like a writer: one leaving meanwhile waits for it.
+        closing++
+        scope.launch {
+            // Not cancellable: a player opened as the video is left must still come back to be closed.
+            val p = withContext(Dispatchers.IO + NonCancellable) {
+                Ps2Media.withPath(ctx, item.id) { Ps2FFmpeg.open(it, out, from, languages) }
+            }
+            val f = p?.let { Ff(it, if (out === s) s else null, opened) }
+            when {
+                f == null -> {
+                    if (opened != null) {
+                        closing++
+                        opened.close { letGo() }
+                    }
+                    if (token == starts) {
+                        playing.value = false
+                        say(I18n.get("ps2.dvd.cantPlay"))
+                    }
+                }
+                // Left, or another video started, while it opened.
+                token != starts || surface !== s -> closeFf(f)
+                else -> {
+                    ff = f
+                    if (opened != null) stage = opened
+                    duration.longValue = f.player.duration
+                    val w = f.player.width; val h = f.player.height
+                    if (w > 0 && h > 0) { videoW.intValue = w; videoH.intValue = h }
+                    applyVolume(f.player)
+                    position.longValue = from
+                    if (held) {
+                        f.player.pause()
+                        playing.value = false
+                        showPanel()
+                    } else playing.value = true
+                }
+            }
+            letGo()
+        }
+    }
+
+    /** Setup's Audio Language as ISO 639 codes, for FFmpeg's pick of the sound; "" leaves it to the film. */
+    private fun languages(): String {
+        if (Ps2DvdSettings.autoAudio.get() != 0) return ""
+        val want = Ps2DvdSettings.audioLanguage.choices[Ps2DvdSettings.audioLanguage.get()]
+        return Ps2DvdSettings.CODES[want]?.joinToString(",").orEmpty()
+    }
+
+    /** Each frame while the video's screen is up: FFmpeg's player at the film's end, or its file gone. */
+    fun tick() {
+        val f = ff ?: return
+        when (f.player.state) {
+            Ps2FFmpeg.Player.State.ENDED -> {
+                releasePlayer()
+                onFinished()
+            }
+            Ps2FFmpeg.Player.State.FAILED -> {
+                releasePlayer()
+                stopped.value = true
+                say(I18n.get("ps2.dvd.cantPlay"))
+            }
+            else -> {}
+        }
     }
 
     /** The Setup's Audio Language: the audio track in that language, when the video has one. */
@@ -379,6 +547,10 @@ internal object Ps2Dvd {
         runCatching { mp.setVolume(v, v) }
     }
 
+    private fun applyVolume(p: Ps2FFmpeg.Player) {
+        p.volume(if (Ps2DvdSettings.volume.get() == 1) 100 else 80)
+    }
+
     private fun onFinished() {
         playing.value = false
         if (index.intValue < list.size - 1) {
@@ -391,8 +563,16 @@ internal object Ps2Dvd {
     }
 
     private fun releasePlayer() {
+        // A start still finding out its player, or opening FFmpeg's, was for what played before.
+        starts++
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
+        ff?.let { f ->
+            ff = null
+            // Its stage closes after it, not beside it.
+            if (f.stage != null && stage === f.stage) stage = null
+            closeFf(f)
+        }
         playing.value = false
     }
 
@@ -411,6 +591,10 @@ internal object Ps2Dvd {
     }.getOrDefault(0)
 
     fun poll(): Long {
+        ff?.let { f ->
+            if (playing.value) position.longValue = f.player.position
+            return position.longValue
+        }
         val p = player ?: return position.longValue
         if (playing.value) runCatching { position.longValue = p.currentPosition.toLong() }
         return position.longValue
@@ -418,15 +602,24 @@ internal object Ps2Dvd {
 
     fun playPause() {
         val p = player
+        val f = ff
         when {
-            p == null || stopped.value -> start()
-            playing.value -> { runCatching { p.pause() }; playing.value = false }
-            else -> { runCatching { p.start() }; playing.value = true }
+            stopped.value || (p == null && f == null) -> start()
+            f != null -> if (playing.value) { f.player.pause(); playing.value = false } else { f.player.play(); playing.value = true }
+            playing.value -> { runCatching { p?.pause() }; playing.value = false }
+            else -> { runCatching { p?.start() }; playing.value = true }
         }
         showPanel()
     }
 
     fun seekBy(ms: Int) {
+        ff?.let { f ->
+            val to = (poll() + ms).coerceIn(0L, (duration.longValue - 500L).coerceAtLeast(0L))
+            f.player.seek(to)
+            position.longValue = to
+            showPanel()
+            return
+        }
         val p = player ?: return
         runCatching {
             val to = (p.currentPosition + ms).coerceIn(0, (p.duration - 500).coerceAtLeast(0))
@@ -584,6 +777,7 @@ private fun Ps2DvdPanel(font: Ps2ComposeFont, unit: Float) {
         while (true) withFrameMillis {
             now = System.nanoTime()
             if (Ps2Dvd.stageFailed()) Ps2Dvd.shaderBroke()
+            Ps2Dvd.tick()
             // Untouched for four seconds while the video plays, the panel goes.
             if (Ps2Dvd.panel.value && Ps2Dvd.playing.value && c.options == null && (now - Ps2Dvd.panelAt.longValue) / 1e9f > 4f) Ps2Dvd.panel.value = false
         }

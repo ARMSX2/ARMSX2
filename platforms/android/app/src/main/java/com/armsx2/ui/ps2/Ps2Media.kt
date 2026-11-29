@@ -12,6 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import com.armsx2.runtime.MainActivityRuntime
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 
@@ -27,12 +30,70 @@ import java.io.File
 internal object Ps2Media {
     enum class Kind(val dir: String, val key: String) { MUSIC("music", "ps2.media.music"), VIDEO("videos", "ps2.media.video") }
 
-    /** The formats this build plays: those Android's own player reads on every phone. */
-    val AUDIO = linkedSetOf("mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "3gp", "amr", "awb", "mka", "weba", "mid", "midi", "xmf", "mxmf", "rtttl", "rtx", "ota", "imy")
-    val VIDEO = linkedSetOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "3g2", "ts", "m2ts", "mts", "mpg", "mpeg")
+    /** Songs and films in containers Android cannot read at all: FFmpeg's ([Ps2FFmpeg]), where this build has it. */
+    private val FFMPEG_AUDIO = listOf("aif", "aiff", "aifc", "wma")
+    private val FFMPEG_VIDEO = listOf("avi", "divx", "xvid", "vob", "wmv", "asf")
+
+    /**
+     * The formats this build plays: those Android's own player reads on every phone, and with FFmpeg
+     * the rest. A file Android reads but cannot decode (ALAC in an M4A, a film's DTS sound) goes to
+     * FFmpeg too, as the players find it.
+     */
+    val AUDIO: Set<String> = linkedSetOf("mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "3gp", "amr", "awb", "mka", "weba", "mid", "midi", "xmf", "mxmf", "rtttl", "rtx", "ota", "imy")
+        .apply { if (Ps2FFmpeg.available) addAll(FFMPEG_AUDIO) }
+    val VIDEO: Set<String> = linkedSetOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "3g2", "ts", "m2ts", "mts", "mpg", "mpeg")
+        .apply { if (Ps2FFmpeg.available) addAll(FFMPEG_VIDEO) }
 
     fun extension(name: String) = name.substringAfterLast('.', "").lowercase()
     fun plays(kind: Kind, name: String) = extension(name) in (if (kind == Kind.MUSIC) AUDIO else VIDEO)
+
+    /** A file only FFmpeg reads: straight to it, without asking Android's player first. */
+    fun ffmpegOnly(name: String) = Ps2FFmpeg.available && extension(name).let { it in FFMPEG_AUDIO || it in FFMPEG_VIDEO }
+
+    /**
+     * Whether Android's own player can play [item]: it reads the container and has a decoder for the
+     * picture's format and the first sound's. An M4A of ALAC reads but does not decode; an MKV of a
+     * film with DTS sound reads with the sound left out, which FFmpeg's count of sound streams shows.
+     * Blocking: IO thread. (As ARMSX3's XMB Mode decides it, and the sound left out besides.)
+     */
+    fun androidPlays(context: Context, item: Item): Boolean {
+        if (ffmpegOnly(item.name)) return false
+        val extractor = android.media.MediaExtractor()
+        return try {
+            if (item.id.startsWith("content:")) extractor.setDataSource(context, Uri.parse(item.id), null) else extractor.setDataSource(item.id)
+            val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { !it.isEncoder }.flatMap { it.supportedTypes.map(String::lowercase) }.toSet()
+            var video = false
+            var audio = false
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.lowercase() ?: continue
+                val isVideo = mime.startsWith("video/")
+                val isAudio = mime.startsWith("audio/")
+                if ((isVideo && !video) || (isAudio && !audio)) {
+                    if (mime !in decoders) return false
+                    if (isVideo) video = true else audio = true
+                }
+            }
+            // Read without its sound (no decoder for it here, so the reader dropped it): FFmpeg plays it with.
+            if (video && !audio && Ps2FFmpeg.available && (withPath(context, item.id) { Ps2FFmpeg.audioStreams(it) } ?: 0) > 0) return false
+            video || audio
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * [block] with a path FFmpeg can open for [id]: the file's own, or for a file in an added folder
+     * the descriptor its provider opens, as /proc/self/fd/N (FFmpeg reads a copy of it, so it may close
+     * after). Null when it cannot be opened. Blocking: IO thread.
+     */
+    fun <T> withPath(context: Context, id: String, block: (String) -> T): T? {
+        if (!id.startsWith("content:")) return block(id)
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(Uri.parse(id), "r") }.getOrNull() ?: return null
+        return try { block("/proc/self/fd/${pfd.fd}") } finally { runCatching { pfd.close() } }
+    }
 
     /** The formats as a menu lists them: "MP3, M4A, FLAC ...". */
     fun formatList(kind: Kind): String = (if (kind == Kind.MUSIC) AUDIO else VIDEO).joinToString(", ") { it.uppercase() }
@@ -143,9 +204,58 @@ internal object Ps2Media {
 }
 
 /**
+ * Songs Android cannot play itself (ALAC, AIFF, WMA), decoded once by FFmpeg ([Ps2FFmpeg]) to a WAV in
+ * the cache, which the CD Player plays in their place. The last few are kept and the rest deleted: a
+ * WAV is ten megabytes a minute. (As ARMSX3's XMB Mode keeps them.)
+ */
+internal object Ps2DecodedSongs {
+    private const val KEEP = 3
+
+    /** One decode at a time: a song asked for twice is decoded once, the second finding it done. */
+    val thread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "ps2-cd-decode") }.asCoroutineDispatcher()
+
+    private fun dir(context: Context) = File(context.cacheDir, "ps2-cd/decoded").apply { mkdirs() }
+
+    /** A song's size and time, so a changed file is decoded again: from the file, or for a document its provider. */
+    private fun stamp(context: Context, id: String): String =
+        if (!id.startsWith("content:")) File(id).let { "${it.length()}|${it.lastModified()}" }
+        else runCatching {
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            context.contentResolver.query(Uri.parse(id), columns, null, null, null)?.use { c ->
+                if (c.moveToFirst()) "${c.getLong(0)}|${c.getLong(1)}" else null
+            }
+        }.getOrNull().orEmpty()
+
+    private fun file(context: Context, id: String): File {
+        val key = java.security.MessageDigest.getInstance("SHA-1").digest("$id|${stamp(context, id)}".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(24)
+        return File(dir(context), "$key.wav")
+    }
+
+    /** [item]'s WAV, decoded now if it has not been; null when FFmpeg cannot play it either. Slow: on [thread]. */
+    fun decode(context: Context, item: Ps2Media.Item): File? {
+        val out = file(context, item.id)
+        if (out.length() > 44) {
+            out.setLastModified(System.currentTimeMillis())
+            return out
+        }
+        val tmp = File(out.path + ".tmp")
+        val ok = Ps2Media.withPath(context, item.id) { Ps2FFmpeg.decodeSong(it, tmp.path) } == true
+        if (!ok || !tmp.renameTo(out)) {
+            android.util.Log.w("Ps2DecodedSongs", "could not decode ${item.name}")
+            tmp.delete()
+            return null
+        }
+        dir(context).listFiles()?.filter { it.extension == "wav" }?.sortedByDescending { it.lastModified() }?.drop(KEEP)?.forEach { it.delete() }
+        return out
+    }
+}
+
+/**
  * The CD Player's sound: an album played a track at a time through Android's own player, as the
  * console's CD player plays a disc: on through its tracks, in order or shuffled, once or over
- * again. The menu's music holds while a CD plays.
+ * again. A song it cannot play is decoded by FFmpeg first ([Ps2DecodedSongs]), and the next such
+ * song while one plays. The menu's music holds while a CD plays.
  */
 internal object Ps2CdAudio {
     enum class State { STOPPED, PLAYING, PAUSED }
@@ -190,18 +300,83 @@ internal object Ps2CdAudio {
         position.longValue = 0L
         abStart.longValue = -1L
         abEnd.longValue = -1L
+        val token = ++starts
+        if (Ps2Media.ffmpegOnly(item.name) || item.id in needsDecode) {
+            startDecoded(ctx, item, token)
+            return
+        }
         val mp = MediaPlayer()
-        runCatching {
+        val played = runCatching {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             if (item.id.startsWith("content:")) mp.setDataSource(ctx, Uri.parse(item.id)) else mp.setDataSource(item.id)
             mp.setOnCompletionListener { onFinished() }
-            mp.setOnErrorListener { _, _, _ -> onFinished(); true }
+            mp.setOnErrorListener { _, _, _ ->
+                // An M4A of ALAC opens, then fails once it plays where the phone has no decoder for
+                // it: FFmpeg's turn, once a song, before it is given up on.
+                if (Ps2FFmpeg.available && player === mp && item.id !in needsDecode) {
+                    needsDecode += item.id
+                    start(index)
+                } else onFinished()
+                true
+            }
             mp.prepare()
             mp.start()
-        }.onFailure { mp.release(); state.value = State.STOPPED; return }
+        }.isSuccess
+        if (!played) {
+            mp.release()
+            // Read but not decodable here (ALAC in an M4A): FFmpeg's turn, and from the start next time.
+            if (Ps2FFmpeg.available) {
+                needsDecode += item.id
+                startDecoded(ctx, item, token)
+            } else state.value = State.STOPPED
+            return
+        }
         player = mp
         state.value = State.PLAYING
         Ps2Music.hold()
+        decodeNext()
+    }
+
+    /** Which start of a track is the latest: a song still decoding when another starts is not played. */
+    private var starts = 0
+    /** Songs Android's own player could not play after all, for FFmpeg from the start next time. */
+    private val needsDecode = HashSet<String>()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** [item] through FFmpeg: decoded to a WAV (at once when it has been before), then played as any song. */
+    private fun startDecoded(ctx: Context, item: Ps2Media.Item, token: Int) {
+        // The disc turns while the song is read, as the console's does while a disc spins up.
+        state.value = State.PLAYING
+        Ps2Music.hold()
+        scope.launch {
+            val wav = withContext(Ps2DecodedSongs.thread) { Ps2DecodedSongs.decode(ctx, item) }
+            if (token != starts) return@launch
+            val mp = MediaPlayer()
+            val played = wav != null && runCatching {
+                mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                mp.setDataSource(wav.path)
+                mp.setOnCompletionListener { onFinished() }
+                mp.setOnErrorListener { _, _, _ -> onFinished(); true }
+                mp.prepare()
+                mp.start()
+            }.isSuccess
+            if (!played) {
+                mp.release()
+                state.value = State.STOPPED
+                return@launch
+            }
+            player = mp
+            decodeNext()
+        }
+    }
+
+    /** The next track in the order, when FFmpeg plays it, decoded while this one plays: no gap between them. */
+    private fun decodeNext() {
+        val ctx = appContext ?: return
+        val at = order.indexOf(track.intValue)
+        val next = (order.getOrNull(at + 1) ?: order.firstOrNull().takeIf { repeat.value == Repeat.ALL })?.let { tracks.value.getOrNull(it) } ?: return
+        if (!Ps2Media.ffmpegOnly(next.name) && next.id !in needsDecode) return
+        scope.launch(Ps2DecodedSongs.thread) { Ps2DecodedSongs.decode(ctx, next) }
     }
 
     private fun onFinished() {
@@ -218,7 +393,12 @@ internal object Ps2CdAudio {
     }
 
     fun pause() {
-        val p = player ?: return
+        val p = player
+        if (p == null) {
+            // Still decoding: it does not start when done, and Play starts it again (decoded by then).
+            if (state.value == State.PLAYING) { starts++; state.value = State.PAUSED }
+            return
+        }
         if (state.value == State.PLAYING) { runCatching { p.pause() }; state.value = State.PAUSED }
     }
 
@@ -299,6 +479,8 @@ internal object Ps2CdAudio {
     }
 
     private fun release() {
+        // A song still decoding is not played once it is done.
+        starts++
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
     }
