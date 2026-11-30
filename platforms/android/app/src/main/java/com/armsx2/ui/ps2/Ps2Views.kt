@@ -807,6 +807,25 @@ fun Ps2Confirm(key: String, title: String, message: String, yes: String, no: Str
     }
 }
 
+/**
+ * A choice among a few answers ([com.armsx2.ui.common.ChoiceOverlay], or PS2 Mode's own screens) as
+ * the console's dialog, its buttons in the order given; Circle is [onDismiss].
+ */
+@Composable
+fun Ps2Choose(key: String, title: String, message: String, choices: List<Pair<String, () -> Unit>>, focus: Int, onDismiss: () -> Unit) {
+    val picks by rememberUpdatedState(choices)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val c = Ps2Ui.controller
+    DisposableEffect(key, title, message, choices.map { it.first }) {
+        val text = listOf(title, message).filter { it.isNotBlank() }.joinToString("\n")
+        Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
+        val buttons = picks.indices.map { i -> Ps2Option(picks[i].first) { picks.getOrNull(i)?.second?.invoke() } }
+        val d = Ps2Controller.Dialog(text, buttons, focus = focus.coerceIn(0, (buttons.size - 1).coerceAtLeast(0)), onDismiss = { dismiss() })
+        c.dialog = d
+        onDispose { if (c.dialog === d) c.dialog = null }
+    }
+}
+
 /** A notice the app raises ([com.armsx2.ui.common.NotifyOverlay]) as the console's dialog with one OK. */
 @Composable
 fun Ps2Notify(key: String, title: String, message: String, ok: String, onOk: () -> Unit) {

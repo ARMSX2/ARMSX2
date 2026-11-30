@@ -76,6 +76,64 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
     val good = str("memcard.backups.good")
     val suspect = str("memcard.backups.suspect")
     val (on, off) = ps2OnOff()
+    val cancel = str("action.cancel")
+    val clashTitle = str("memcard.import.clash.title")
+    val clashBody = str("memcard.import.clash.body")
+    val clashInGame = str("memcard.import.clash.inGame")
+    val replaceWord = str("memcard.import.replace")
+    val keepBoth = str("memcard.import.keepBoth")
+    val notNow = str("memcard.import.notNow")
+    val doneTitle = str("memcard.import.done")
+    val replacedTitle = str("memcard.import.replaced")
+    val backedUp = str("memcard.import.backedUp")
+    val useSlot = str("memcard.import.useSlot")
+    val inSlot = str("memcard.import.inSlot")
+    val ok = str("action.ok")
+
+    // An import named as a card already here: replace that one (backed up first) or keep both.
+    state.clash?.let { clash ->
+        val name = clash.existing.name
+        Ps2Choose(
+            "memcard-import-clash",
+            clashTitle.format(name),
+            (if (clash.canReplace) clashBody else clashInGame).format(name),
+            listOfNotNull(
+                if (clash.canReplace) replaceWord to {
+                    scope.launch {
+                        val p = controller.startProgress(replaceWord)
+                        withContext(Dispatchers.IO) { vm.replace(clash) }
+                        controller.finish(p)
+                    }
+                    Unit
+                } else null,
+                keepBoth to { vm.keepBoth(clash) },
+                cancel to { vm.dismissClash() },
+            ),
+            focus = if (clash.canReplace) 2 else 1,
+            onDismiss = { vm.dismissClash() },
+        )
+    }
+    // The card an import just added: games only read the slots, so offer them unless it is in one.
+    state.imported?.let { card ->
+        val name = card.file.name
+        val serial = game?.serial?.takeIf { it.isNotBlank() }
+        val head = (if (card.replaced) replacedTitle else doneTitle).format(name)
+        val backed = if (card.replaced) backedUp.format(backupsWord) else null
+        if (vm.inUse(name, serial)) {
+            Ps2Notify("memcard-imported", head, listOfNotNull(backed, inSlot).joinToString("\n"), ok) { vm.dismissImported() }
+        } else {
+            Ps2Choose(
+                "memcard-imported", head, listOfNotNull(backed, useSlot.format(slot1, slot2)).joinToString("\n"),
+                listOf(
+                    slot1 to { vm.useImported(card, 1, serial) },
+                    slot2 to { vm.useImported(card, 2, serial) },
+                    notNow to { vm.dismissImported() },
+                ),
+                focus = 0,
+                onDismiss = { vm.dismissImported() },
+            )
+        }
+    }
 
     fun create() {
         controller.type(nameLabel, "") { typed ->

@@ -185,7 +185,7 @@ fun NotifyOverlay(
  * A choice among a few answers, on the same card as [ConfirmOverlay]: [choices] left to right,
  * [focus] the one under the cursor at first (put the safe one there), [primary] tinted as the one
  * the prompt is about. The buttons wrap when a language's labels run long. Back, B or a tap outside
- * is [onDismiss].
+ * is [onDismiss]. In PS2 Mode the console's dialog asks it.
  */
 @Composable
 fun ChoiceOverlay(
@@ -197,6 +197,10 @@ fun ChoiceOverlay(
     focus: Int = 0,
     primary: Int = choices.lastIndex,
 ) {
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Choose(idPrefix, title, message, choices, focus, onDismiss)
+        return
+    }
     val layer = "choice-overlay:$idPrefix"
     val bodyScroll = rememberScrollState()
     PadModal(
