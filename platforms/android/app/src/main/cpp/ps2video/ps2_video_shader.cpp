@@ -238,7 +238,7 @@ class Stage {
 
   bool initVulkan() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "ARMSX3 video shaders";
+    app.pApplicationName = "ARMSX2 video shaders";
     app.apiVersion = VK_API_VERSION_1_1;
     const char* instExt[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -265,6 +265,15 @@ class Stage {
         return false;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+
+    // Vulkan 1.1's functions are looked up, not linked: the libvulkan of Android 8 and 9 has only
+    // 1.0's, so the build for them (minSdk 26) cannot link them. A GPU without 1.1 is passed over below.
+    const auto getFeatures2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+        vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"));
+    if (getFeatures2 == nullptr) {
+      LOGW("no Vulkan 1.1 (vkGetPhysicalDeviceFeatures2)");
+      return false;
     }
 
     uint32_t n = 0;
@@ -294,7 +303,7 @@ class Stage {
       VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
       VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
       features.pNext = &ycbcr;
-      vkGetPhysicalDeviceFeatures2(g, &features);
+      getFeatures2(g, &features);
       if (!ycbcr.samplerYcbcrConversion) continue;
       uint32_t q = 0;
       vkGetPhysicalDeviceQueueFamilyProperties(g, &q, nullptr);
@@ -333,7 +342,11 @@ class Stage {
     vkGetDeviceQueue(device_, family_, 0, &queue_);
     getAhbProperties_ = reinterpret_cast<PFN_vkGetAndroidHardwareBufferPropertiesANDROID>(
         vkGetDeviceProcAddr(device_, "vkGetAndroidHardwareBufferPropertiesANDROID"));
-    if (getAhbProperties_ == nullptr) return false;
+    createConversion_ = reinterpret_cast<PFN_vkCreateSamplerYcbcrConversion>(
+        vkGetDeviceProcAddr(device_, "vkCreateSamplerYcbcrConversion"));
+    destroyConversion_ = reinterpret_cast<PFN_vkDestroySamplerYcbcrConversion>(
+        vkGetDeviceProcAddr(device_, "vkDestroySamplerYcbcrConversion"));
+    if (getAhbProperties_ == nullptr || createConversion_ == nullptr || destroyConversion_ == nullptr) return false;
 
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -653,7 +666,7 @@ class Stage {
       cci.yChromaOffset = fp.suggestedYChromaOffset;
       cci.chromaFilter = filter;
       cci.forceExplicitReconstruction = VK_FALSE;
-      if (!check(vkCreateSamplerYcbcrConversion(device_, &cci, nullptr, &rd.conversion), "vkCreateSamplerYcbcrConversion"))
+      if (!check(createConversion_(device_, &cci, nullptr, &rd.conversion), "vkCreateSamplerYcbcrConversion"))
         return nullptr;
       convInfo.conversion = rd.conversion;
     }
@@ -769,7 +782,7 @@ class Stage {
     if (rd.pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device_, rd.pool, nullptr);
     if (rd.setLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device_, rd.setLayout, nullptr);
     if (rd.sampler != VK_NULL_HANDLE) vkDestroySampler(device_, rd.sampler, nullptr);
-    if (rd.conversion != VK_NULL_HANDLE) vkDestroySamplerYcbcrConversion(device_, rd.conversion, nullptr);
+    if (rd.conversion != VK_NULL_HANDLE) destroyConversion_(device_, rd.conversion, nullptr);
     rd = Reading{};
   }
 
@@ -1071,6 +1084,8 @@ class Stage {
   VkDevice device_ = VK_NULL_HANDLE;
   VkQueue queue_ = VK_NULL_HANDLE;
   PFN_vkGetAndroidHardwareBufferPropertiesANDROID getAhbProperties_ = nullptr;
+  PFN_vkCreateSamplerYcbcrConversion createConversion_ = nullptr;
+  PFN_vkDestroySamplerYcbcrConversion destroyConversion_ = nullptr;
   VkCommandPool pool_ = VK_NULL_HANDLE;
   VkCommandBuffer cmd_ = VK_NULL_HANDLE;
   VkFence fence_ = VK_NULL_HANDLE;
