@@ -263,11 +263,12 @@ internal class GatherWait(
 
 /**
  * The kinds of address a description offers, as "host 2, srflx 1": for the log, which says what
- * each side could be reached by when a connection does not come up.
+ * each side could be reached by when a connection does not come up. "router" is the port the
+ * host's router opened (RemotePlayUpnp marks it with a foundation starting "u").
  */
 internal fun candidateKinds(sdp: String): String =
     sdp.lineSequence().filter { it.startsWith("a=candidate:") }
-        .map { it.substringAfter(" typ ", "?").substringBefore(' ') }
+        .map { if (it.startsWith("a=candidate:u")) "router" else it.substringAfter(" typ ", "?").substringBefore(' ') }
         .groupingBy { it }.eachCount()
         .entries.joinToString(", ") { "${it.key} ${it.value}" }
         .ifEmpty { "none" }

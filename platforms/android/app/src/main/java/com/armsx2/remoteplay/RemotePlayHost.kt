@@ -44,6 +44,13 @@ private const val CONNECT_TIMEOUT_MS = 60_000L
 /** Online, how long an offer may wait for the address the internet sees this device by. */
 private const val ONLINE_GATHER_MS = 10_000L
 
+/**
+ * Online, how long an offer may wait for the host's router (UPnP), counted from when the search
+ * began. Without the port the router opens, a friend whose network lets nothing in never connects;
+ * the first search after the app starts takes about four seconds.
+ */
+private const val ROUTER_SEARCH_MS = 6_000L
+
 /** On the same Wi-Fi, how long a viewer that connected gets to answer the offer. */
 private const val WIFI_ANSWER_TIMEOUT_MS = 30_000L
 
@@ -615,7 +622,7 @@ private class HostSession(
                 send(description.description)
             } else {
                 thread(name = "rp-upnp-offer", isDaemon = true) {
-                    val sdp = router.addCandidates(description.description, 3_000)
+                    val sdp = router.addCandidates(description.description, ROUTER_SEARCH_MS)
                     main.post { if (!ended) send(sdp) }
                 }
             }
