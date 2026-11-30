@@ -41,9 +41,6 @@ private const val PLAYER_2_PORT = 1
 /** After the friend's answer arrives, how long the connection gets to come up. */
 private const val CONNECT_TIMEOUT_MS = 60_000L
 
-/** Online, how long an offer may wait for the address the internet sees this device by. */
-private const val ONLINE_GATHER_MS = 10_000L
-
 /**
  * Online, how long an offer may wait for the host's router (UPnP), counted from when the search
  * began. Without the port the router opens, a friend whose network lets nothing in never connects;
@@ -602,7 +599,7 @@ private class HostSession(
         val created = RemotePlayRtc.createFactory(context).also { rtc = it }
         val factory = created.factory
         Log.i(TAG, "video encoder: ${created.h264Encoder ?: "no hardware H.264, stock factories"}")
-        val wait = GatherWait(main, 4_000, if (online) ONLINE_GATHER_MS else 0L) {
+        val wait = GatherWait(main, 4_000) {
             val description = peer?.localDescription ?: return@GatherWait
             val send = { sdp: String ->
                 rpLog("host offer (${if (online) "online" else "Wi-Fi"}): ${candidateKinds(sdp)}")
@@ -633,8 +630,6 @@ private class HostSession(
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {
                 if (state == PeerConnection.IceGatheringState.COMPLETE) wait.gatheringComplete()
             }
-
-            override fun onIceCandidate(candidate: org.webrtc.IceCandidate) = wait.candidate(candidate)
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
                 main.post { onConnectionState(newState) }

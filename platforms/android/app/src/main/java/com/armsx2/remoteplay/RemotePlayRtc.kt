@@ -192,45 +192,21 @@ internal object RemotePlayRtc {
  * Waits for a local description to be complete. Offers and answers go out whole, candidates
  * included, so they wait for ICE gathering; STUN usually answers within a second, and after
  * [timeoutMs] whatever was gathered goes out anyway. Main thread; [onReady] runs at most once.
- *
- * Online ([internetMs] above [timeoutMs]) the address the internet sees (a server-reflexive
- * candidate, STUN's answer) is waited for up to [internetMs]: sent without it, a friend online has
- * only this device's local addresses to reach, none of which they can.
  */
-internal class GatherWait(
-    private val main: Handler,
-    private val timeoutMs: Long,
-    private val internetMs: Long = 0L,
-    private val onReady: () -> Unit,
-) {
+internal class GatherWait(private val main: Handler, private val timeoutMs: Long, private val onReady: () -> Unit) {
     private var localSet = false
     private var gathered = false
     private var timedOut = false
-    private var internet = false
-    private var longOut = false
     private var fired = false
     private val timeout = Runnable {
         timedOut = true
         check()
-    }
-    private val longTimeout = Runnable {
-        longOut = true
-        check()
-    }
-
-    /** A candidate gathered: one the internet sees this device by counts for an online wait. */
-    fun candidate(candidate: IceCandidate) {
-        if (" typ srflx" in candidate.sdp) main.post {
-            internet = true
-            check()
-        }
     }
 
     fun localDescriptionSet() {
         main.post {
             localSet = true
             main.postDelayed(timeout, timeoutMs)
-            if (internetMs > timeoutMs) main.postDelayed(longTimeout, internetMs)
             check()
         }
     }
@@ -246,17 +222,13 @@ internal class GatherWait(
         main.post {
             fired = true
             main.removeCallbacks(timeout)
-            main.removeCallbacks(longTimeout)
         }
     }
 
     private fun check() {
-        if (fired || !localSet) return
-        val ready = gathered || (timedOut && (internetMs <= timeoutMs || internet)) || longOut
-        if (!ready) return
+        if (fired || !localSet || !(gathered || timedOut)) return
         fired = true
         main.removeCallbacks(timeout)
-        main.removeCallbacks(longTimeout)
         onReady()
     }
 }

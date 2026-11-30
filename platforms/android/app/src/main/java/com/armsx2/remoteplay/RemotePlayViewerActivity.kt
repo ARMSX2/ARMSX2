@@ -97,9 +97,6 @@ private const val INVITE_CONNECT_TIMEOUT_MS = 5 * 60_000L
 /** With a lobby code the host collects the answer within a couple of seconds. */
 private const val LOBBY_CONNECT_TIMEOUT_MS = 60_000L
 
-/** Online, how long an answer may wait for the address the internet sees this device by. */
-private const val ONLINE_GATHER_MS = 10_000L
-
 /** Tap to reveal: how long the exit button stays, and how long the touch controls stay untouched. */
 private const val EXIT_SHOWN_MS = 4_000L
 private const val TOUCH_HIDE_MS = 15_000L
@@ -1208,7 +1205,7 @@ internal class ViewerSession(
         // Tells the host this device can play compressed audio (it can on any Android from 5).
         val audioFormat = if (OpusDecoder.available()) "opus" else "pcm"
 
-        val wait = GatherWait(main, 4_000, if (mode is ViewerMode.Wifi) 0L else ONLINE_GATHER_MS) {
+        val wait = GatherWait(main, 4_000) {
             val description = peer?.localDescription ?: return@GatherWait
             rpLog("viewer answer: ${candidateKinds(description.description)}")
             link?.send(
@@ -1224,8 +1221,6 @@ internal class ViewerSession(
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {
                 if (state == PeerConnection.IceGatheringState.COMPLETE) wait.gatheringComplete()
             }
-
-            override fun onIceCandidate(candidate: org.webrtc.IceCandidate) = wait.candidate(candidate)
 
             override fun onTrack(transceiver: RtpTransceiver) {
                 val track = transceiver.receiver.track() as? VideoTrack ?: return
