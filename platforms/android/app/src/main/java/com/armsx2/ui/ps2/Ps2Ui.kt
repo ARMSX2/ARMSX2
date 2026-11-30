@@ -649,6 +649,18 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     onTap = { p ->
                         val fx = p.x / unit; val fy = p.y / unit
                         if (fy > 392f) { ps2HintAt(spans, fx)?.let { Ps2Ui.handle(it) }; return@detectTapGestures }
+                        // Format now?: a tap on Yes or No chooses it, as on a save's page. Nothing else
+                        // on the page takes a touch while it asks.
+                        val format = c.cardTask?.takeIf { it.kind == Ps2CardTask.Kind.FORMAT && it.pageKey == folder.key }
+                        if (format != null) {
+                            val reach = FORMAT_CHOICE_DX + 68f
+                            if (format.step == Ps2CardTask.Step.ASK && fy in FORMAT_YES_NO_TOP - 8f..FORMAT_YES_NO_TOP + 34f && fx in 320f - reach..320f + reach) {
+                                val wantYes = fx < 320f
+                                if (format.yes != wantYes) c.move(if (wantYes) -1 else 1, 0)
+                                c.confirm()
+                            }
+                            return@detectTapGestures
+                        }
                         // The page names along the top: a tap there turns to that page.
                         if (isRoot && fy < 84f) {
                             tabSpans.indexOfFirst { fx in (it.first - 8f)..(it.second + 8f) }.takeIf { it >= 0 }?.let { Ps2Ui.switchBrowserTab(it) }

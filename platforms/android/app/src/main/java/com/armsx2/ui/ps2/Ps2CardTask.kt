@@ -443,6 +443,10 @@ private fun DrawScope.sideArrow(x: Float, cy: Float, left: Boolean, unit: Float)
 
 // ---- formatting a card ----
 
+/** Format now?'s Yes and No: their row, and how far each sits from the middle of the screen. */
+internal const val FORMAT_YES_NO_TOP = 254f
+internal const val FORMAT_CHOICE_DX = 42f
+
 /**
  * A card with no file system, as the BIOS takes it when it opens one: "Unformatted. Format now?" with
  * Yes and No (No first), then "Formatting... Do not remove memory card.", then "Formatting completed."
@@ -454,11 +458,11 @@ internal fun DrawScope.formatLines(font: Ps2ComposeFont, task: Ps2CardTask, unit
         Ps2CardTask.Step.ASK, Ps2CardTask.Step.OVERWRITE, Ps2CardTask.Step.DESTINATION -> {
             ps2TextCentred(font, I18n.get("ps2.unformattedNow"), cx, 176f, unit, Ps2Colors.Text, 0.8f)
             ps2TextCentred(font, I18n.get("ps2.formatNow"), cx, 209f, unit, Ps2Colors.Text, 0.8f)
-            val yesX = cx - 42f
-            val noX = cx + 42f
+            val yesX = cx - FORMAT_CHOICE_DX
+            val noX = cx + FORMAT_CHOICE_DX
             orb(glow, if (task.yes) yesX else noX, 271f, 58f, unit)
-            ps2TextCentred(font, I18n.get("action.yes"), yesX, 254f, unit, if (task.yes) Ps2Colors.Choice else Ps2Colors.Unselected, 0.8f)
-            ps2TextCentred(font, I18n.get("action.no"), noX, 254f, unit, if (!task.yes) Ps2Colors.Choice else Ps2Colors.Unselected, 0.8f)
+            ps2TextCentred(font, I18n.get("action.yes"), yesX, FORMAT_YES_NO_TOP, unit, if (task.yes) Ps2Colors.Choice else Ps2Colors.Unselected, 0.8f)
+            ps2TextCentred(font, I18n.get("action.no"), noX, FORMAT_YES_NO_TOP, unit, if (!task.yes) Ps2Colors.Choice else Ps2Colors.Unselected, 0.8f)
         }
         Ps2CardTask.Step.WORKING -> {
             ps2TextCentred(font, I18n.get("ps2.formattingNow"), cx, 206f, unit, Ps2Colors.Text, 0.8f)
