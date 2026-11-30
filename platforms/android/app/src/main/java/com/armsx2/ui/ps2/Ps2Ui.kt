@@ -366,16 +366,24 @@ internal fun Ps2Layers(inGame: Boolean = false, content: @Composable () -> Unit)
             kotlinx.coroutines.delay(250)
         }
     }
-    // Report a problem and the prompts around it, in PS2 Mode's own screens.
-    com.armsx2.ui.bugreport.Ps2ReportFlow(Ps2Ui.controller, inGame)
-    Ps2BannerNotices()
-    Ps2ShaderParams()
-    if (!inGame) Ps2DriverOffer()
-    content()
-    val font = Ps2Assets.font.value ?: return
-    Ps2DialogLayer(font)
-    Ps2ProgressLayer(font)
-    Ps2NoticeLayer(font)
+    // The console's screens are laid out as the console lays them out, left to right in any
+    // language: in Arabic or Persian a mirrored layout would carry their pictures and rows away
+    // from the text the console draws at fixed places.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+    ) {
+        // Report a problem and the prompts around it, in PS2 Mode's own screens.
+        com.armsx2.ui.bugreport.Ps2ReportFlow(Ps2Ui.controller, inGame)
+        Ps2BannerNotices()
+        Ps2ShaderParams()
+        if (!inGame) Ps2DriverOffer()
+        content()
+        Ps2Assets.font.value?.let { font ->
+            Ps2DialogLayer(font)
+            Ps2ProgressLayer(font)
+            Ps2NoticeLayer(font)
+        }
+    }
 }
 
 // ---- hints ----
