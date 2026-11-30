@@ -52,7 +52,8 @@ namespace
 	}
 
 	// Under s_mutex. The router found before when it still answers (the device may have moved to
-	// another network since), otherwise a new search, which takes about two seconds.
+	// another network since), otherwise a new search, which takes about four seconds: the router has
+	// two to answer, and two more of quiet end the search.
 	bool FindRouter()
 	{
 		if (s_found)
@@ -110,7 +111,7 @@ namespace
 } // namespace
 
 // This device's address on the router's network, or null when there is no router to open a port on
-// (or it has no public address of its own). Blocks for about two seconds the first time: call it off
+// (or it has no public address of its own). Blocks for about four seconds the first time: call it off
 // the main thread.
 extern "C" JNIEXPORT jstring JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_remotePlayUpnpPrepare(JNIEnv* env, jclass)
