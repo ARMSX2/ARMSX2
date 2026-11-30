@@ -2390,5 +2390,7 @@
   "memcard.import.useSlot": "Les jeux n'utilisent que les cartes de %1$s et %2$s. Mettez celle-ci dans un emplacement pour jouer avec ses sauvegardes.",
   "memcard.import.inSlot": "Elle est dans un emplacement, les jeux l'utilisent donc maintenant.",
   "memcard.import.notCard": "Ce fichier n'est pas une carte mémoire lisible par ARMSX2, rien n'a donc été remplacé.",
-  "memcard.import.cantReplace": "La carte existante n'a pas pu être remplacée, elle reste inchangée."
+  "memcard.import.cantReplace": "La carte existante n'a pas pu être remplacée, elle reste inchangée.",
+  "touch.editor.stickTapOff": "Toucher le stick L3/R3 désactivé",
+  "touch.editor.stickTapOn": "Toucher le stick L3/R3 activé"
 }

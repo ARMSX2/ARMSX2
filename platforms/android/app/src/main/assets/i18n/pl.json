@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "Gry używają tylko kart w %1$s i %2$s. Włóż tę kartę do slotu, aby grać z jej zapisami.",
  "memcard.import.inSlot": "Jest w slocie, więc gry już jej używają.",
  "memcard.import.notCard": "Ten plik nie jest kartą pamięci, którą ARMSX2 potrafi odczytać, więc niczego nie zastąpiono.",
- "memcard.import.cantReplace": "Nie udało się zastąpić obecnej karty, więc pozostała bez zmian."
+ "memcard.import.cantReplace": "Nie udało się zastąpić obecnej karty, więc pozostała bez zmian.",
+ "touch.editor.stickTapOff": "Stuknięcie drążka L3/R3 wyłączone",
+ "touch.editor.stickTapOn": "Stuknięcie drążka L3/R3 włączone"
 }

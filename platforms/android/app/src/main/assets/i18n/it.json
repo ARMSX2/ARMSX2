@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "I giochi usano solo le card in %1$s e %2$s. Mettila in uno slot per giocare con i suoi salvataggi.",
  "memcard.import.inSlot": "È in uno slot, quindi i giochi la usano già.",
  "memcard.import.notCard": "Quel file non è una memory card che ARMSX2 può leggere, quindi non è stato sostituito nulla.",
- "memcard.import.cantReplace": "Non è stato possibile sostituire la card esistente, quindi è rimasta invariata."
+ "memcard.import.cantReplace": "Non è stato possibile sostituire la card esistente, quindi è rimasta invariata.",
+ "touch.editor.stickTapOff": "Tocco levetta L3/R3 disattivato",
+ "touch.editor.stickTapOn": "Tocco levetta L3/R3 attivato"
 }

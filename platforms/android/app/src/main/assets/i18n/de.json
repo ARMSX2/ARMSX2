@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "Spiele nutzen nur die Karten in %1$s und %2$s. Stecke diese in einen Slot, um mit ihren Spielständen zu spielen.",
  "memcard.import.inSlot": "Sie steckt in einem Slot, Spiele nutzen sie jetzt.",
  "memcard.import.notCard": "Diese Datei ist keine Memory Card, die ARMSX2 lesen kann, daher wurde nichts ersetzt.",
- "memcard.import.cantReplace": "Die vorhandene Karte konnte nicht ersetzt werden und ist unverändert."
+ "memcard.import.cantReplace": "Die vorhandene Karte konnte nicht ersetzt werden und ist unverändert.",
+ "touch.editor.stickTapOff": "Stick antippen L3/R3 aus",
+ "touch.editor.stickTapOn": "Stick antippen L3/R3 ein"
 }

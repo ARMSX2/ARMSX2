@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "遊戲只會使用%1$s和%2$s中的卡。把這張卡放進插槽，就能用裡面的存檔繼續玩。",
  "memcard.import.inSlot": "它已在插槽中，遊戲現在會使用它。",
  "memcard.import.notCard": "這個檔案不是 ARMSX2 能讀取的記憶卡，所以沒有取代任何內容。",
- "memcard.import.cantReplace": "無法取代現有的卡，它維持不變。"
+ "memcard.import.cantReplace": "無法取代現有的卡，它維持不變。",
+ "touch.editor.stickTapOff": "輕點搖桿 L3/R3 關閉",
+ "touch.editor.stickTapOn": "輕點搖桿 L3/R3 開啟"
 }

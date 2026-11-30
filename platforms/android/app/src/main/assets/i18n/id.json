@@ -2390,5 +2390,7 @@
   "memcard.import.useSlot": "Game hanya memakai kartu di %1$s dan %2$s. Pasang kartu ini di salah satu slot untuk bermain dengan save-nya.",
   "memcard.import.inSlot": "Kartu ini ada di slot, jadi game sudah memakainya.",
   "memcard.import.notCard": "File itu bukan memory card yang bisa dibaca ARMSX2, jadi tidak ada yang diganti.",
-  "memcard.import.cantReplace": "Kartu yang ada tidak dapat diganti, jadi tetap seperti semula."
+  "memcard.import.cantReplace": "Kartu yang ada tidak dapat diganti, jadi tetap seperti semula.",
+  "touch.editor.stickTapOff": "Ketuk Stik L3/R3 Mati",
+  "touch.editor.stickTapOn": "Ketuk Stik L3/R3 Aktif"
 }

@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "الألعاب تستخدم فقط البطاقات في %1$s و%2$s. ضع هذه البطاقة في منفذ لتلعب بحفظها.",
  "memcard.import.inSlot": "إنها في منفذ، لذا تستخدمها الألعاب الآن.",
  "memcard.import.notCard": "هذا الملف ليس بطاقة ذاكرة يستطيع ARMSX2 قراءتها، لذا لم يتم استبدال شيء.",
- "memcard.import.cantReplace": "تعذر استبدال البطاقة الموجودة، لذا بقيت كما هي."
+ "memcard.import.cantReplace": "تعذر استبدال البطاقة الموجودة، لذا بقيت كما هي.",
+ "touch.editor.stickTapOff": "نقر العصا L3/R3 معطّل",
+ "touch.editor.stickTapOn": "نقر العصا L3/R3 مفعّل"
 }

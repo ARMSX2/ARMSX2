@@ -2392,5 +2392,7 @@
  "memcard.import.useSlot": "Os jogos só usam os memory cards em %1$s e %2$s. Coloque este em um slot para jogar com os saves dele.",
  "memcard.import.inSlot": "Ele está em um slot, então os jogos já o usam.",
  "memcard.import.notCard": "Esse arquivo não é um memory card que o ARMSX2 consiga ler, então nada foi substituído.",
- "memcard.import.cantReplace": "Não foi possível substituir o memory card existente, então ele continua igual."
+ "memcard.import.cantReplace": "Não foi possível substituir o memory card existente, então ele continua igual.",
+ "touch.editor.stickTapOff": "Toque no analógico L3/R3 desativado",
+ "touch.editor.stickTapOn": "Toque no analógico L3/R3 ativado"
 }

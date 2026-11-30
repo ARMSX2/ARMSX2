@@ -2306,6 +2306,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "touch.editor.discard" to "Discard",
     "touch.editor.floatingStickOff" to "Floating Stick Off",
     "touch.editor.floatingStickOn" to "Floating Stick On",
+    "touch.editor.stickTapOff" to "Stick Tap L3/R3 Off",
+    "touch.editor.stickTapOn" to "Stick Tap L3/R3 On",
     "touch.editor.fullHalfSticksOff" to "Half-Screen Sticks Off",
     "touch.editor.fullHalfSticksOn" to "Half-Screen Sticks On",
     "touch.editor.keepLeftStickOn" to "Left Stick: On-Screen",

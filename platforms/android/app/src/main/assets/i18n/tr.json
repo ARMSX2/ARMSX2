@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "Oyunlar yalnızca %1$s ve %2$s içindeki kartları kullanır. Kayıtlarıyla oynamak için bu kartı bir yuvaya takın.",
  "memcard.import.inSlot": "Bir yuvada takılı, yani oyunlar artık bunu kullanıyor.",
  "memcard.import.notCard": "Bu dosya ARMSX2'nin okuyabildiği bir hafıza kartı değil, bu yüzden hiçbir şey değiştirilmedi.",
- "memcard.import.cantReplace": "Mevcut kart değiştirilemedi, bu yüzden olduğu gibi kaldı."
+ "memcard.import.cantReplace": "Mevcut kart değiştirilemedi, bu yüzden olduğu gibi kaldı.",
+ "touch.editor.stickTapOff": "Çubuğa Dokun L3/R3 Kapalı",
+ "touch.editor.stickTapOn": "Çubuğa Dokun L3/R3 Açık"
 }

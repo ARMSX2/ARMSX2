@@ -2389,5 +2389,7 @@
   "memcard.import.useSlot": "Lîstik tenê kartên di %1$s û %2$s de bi kar tînin. Vê kartê têxe slotekê da ku bi tomarên wê bilîzî.",
   "memcard.import.inSlot": "Ew di slotekê de ye, ji ber vê lîstik niha wê bi kar tînin.",
   "memcard.import.notCard": "Ev pel ne karta bîrê ye ku ARMSX2 dikare bixwîne, ji ber vê tiştek nehat guhertin.",
-  "memcard.import.cantReplace": "Karta heyî nehat guhertin, ji ber vê wekî xwe ma."
+  "memcard.import.cantReplace": "Karta heyî nehat guhertin, ji ber vê wekî xwe ma.",
+  "touch.editor.stickTapOff": "Lêxistina stickê L3/R3: Girtî",
+  "touch.editor.stickTapOn": "Lêxistina stickê L3/R3: Vekirî"
 }

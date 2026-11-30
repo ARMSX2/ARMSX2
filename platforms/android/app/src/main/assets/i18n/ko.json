@@ -2390,5 +2390,7 @@
  "memcard.import.useSlot": "게임은 %1$s와 %2$s의 카드만 사용합니다. 저장 데이터로 플레이하려면 이 카드를 슬롯에 넣으세요.",
  "memcard.import.inSlot": "슬롯에 들어 있으므로 게임이 이제 이 카드를 사용합니다.",
  "memcard.import.notCard": "이 파일은 ARMSX2가 읽을 수 있는 메모리 카드가 아니므로 아무것도 바꾸지 않았습니다.",
- "memcard.import.cantReplace": "기존 카드를 바꿀 수 없어 그대로 두었습니다."
+ "memcard.import.cantReplace": "기존 카드를 바꿀 수 없어 그대로 두었습니다.",
+ "touch.editor.stickTapOff": "스틱 탭 L3/R3 끄기",
+ "touch.editor.stickTapOn": "스틱 탭 L3/R3 켜기"
 }
