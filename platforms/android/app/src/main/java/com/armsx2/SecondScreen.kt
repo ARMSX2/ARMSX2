@@ -581,6 +581,9 @@ object SecondScreen {
             setContentView(
                 android.widget.ScrollView(context).apply {
                     isFillViewport = true
+                    // Laid out the way ARMSX2's language reads, not the phone's (Armsx2LayoutDirection);
+                    // dressed as PS2 Mode, left to right as the console's screens are.
+                    layoutDirection = if (!ps2 && com.armsx2.i18n.I18n.isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
                     addView(
                         rootView,
                         android.widget.FrameLayout.LayoutParams(
