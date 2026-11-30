@@ -2377,5 +2377,18 @@
  "ps2.menuStyle": "菜单样式",
  "ps2.menuStyle.list": "列表",
  "ps2.menuStyle.original": "原版",
- "ps2.menuStyle.desc": "系统设置显示设置项的方式。列表一次显示多项，选中项居中。原版像主机一样一次显示一项。"
+ "ps2.menuStyle.desc": "系统设置显示设置项的方式。列表一次显示多项，选中项居中。原版像主机一样一次显示一项。",
+ "memcard.import.clash.title": "替换 %s？",
+ "memcard.import.clash.body": "已有一张名为 %s 的记忆卡。可以用导入的卡替换它，或者两张都保留并给导入的卡起个新名字。被替换的卡会先备份。",
+ "memcard.import.clash.inGame": "已有一张名为 %s 的记忆卡。要替换它请先停止游戏，或者两张都保留并给导入的卡起个新名字。",
+ "memcard.import.replace": "替换",
+ "memcard.import.keepBoth": "都保留",
+ "memcard.import.notNow": "以后再说",
+ "memcard.import.done": "已导入 %s",
+ "memcard.import.replaced": "已替换 %s",
+ "memcard.import.backedUp": "被替换的卡已备份在“%s”中。",
+ "memcard.import.useSlot": "游戏只使用%1$s和%2$s中的卡。把这张卡放进卡槽，就能用里面的存档继续玩。",
+ "memcard.import.inSlot": "它已在卡槽中，游戏现在会使用它。",
+ "memcard.import.notCard": "这个文件不是 ARMSX2 能读取的记忆卡，所以没有替换任何内容。",
+ "memcard.import.cantReplace": "无法替换现有的卡，它保持不变。"
 }

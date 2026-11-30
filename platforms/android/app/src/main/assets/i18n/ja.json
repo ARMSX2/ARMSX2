@@ -2377,5 +2377,18 @@
   "ps2.menuStyle": "メニュー表示",
   "ps2.menuStyle.list": "リスト",
   "ps2.menuStyle.original": "オリジナル",
-  "ps2.menuStyle.desc": "システム設定の項目の表示方法です。リストは複数の項目を同時に表示し、選んだ項目が中央に来ます。オリジナルは本体と同じく1項目ずつ表示します。"
+  "ps2.menuStyle.desc": "システム設定の項目の表示方法です。リストは複数の項目を同時に表示し、選んだ項目が中央に来ます。オリジナルは本体と同じく1項目ずつ表示します。",
+  "memcard.import.clash.title": "%s を置き換えますか？",
+  "memcard.import.clash.body": "%s という名前のメモリーカードがすでにあります。インポートしたカードで置き換えるか、両方残してインポートしたカードに新しい名前を付けます。置き換えるカードは先にバックアップされます。",
+  "memcard.import.clash.inGame": "%s という名前のメモリーカードがすでにあります。置き換えるにはゲームを終了してください。両方残してインポートしたカードに新しい名前を付けることもできます。",
+  "memcard.import.replace": "置き換える",
+  "memcard.import.keepBoth": "両方残す",
+  "memcard.import.notNow": "後で",
+  "memcard.import.done": "%s をインポートしました",
+  "memcard.import.replaced": "%s を置き換えました",
+  "memcard.import.backedUp": "置き換えられたカードは「%s」に保存されています。",
+  "memcard.import.useSlot": "ゲームが使うのは %1$s と %2$s のカードだけです。セーブデータで遊ぶには、このカードをスロットに入れてください。",
+  "memcard.import.inSlot": "スロットに入っているので、ゲームはこのカードを使います。",
+  "memcard.import.notCard": "このファイルは ARMSX2 で読めるメモリーカードではないため、何も置き換えていません。",
+  "memcard.import.cantReplace": "既存のカードを置き換えられなかったため、そのままです。"
 }

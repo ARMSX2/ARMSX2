@@ -2377,5 +2377,18 @@
   "ps2.menuStyle": "Kiểu menu",
   "ps2.menuStyle.list": "Danh sách",
   "ps2.menuStyle.original": "Nguyên bản",
-  "ps2.menuStyle.desc": "Cách Cấu hình hệ thống hiển thị các cài đặt. Danh sách hiển thị nhiều mục cùng lúc, mục đang chọn ở giữa. Nguyên bản hiển thị từng mục một, như máy thật."
+  "ps2.menuStyle.desc": "Cách Cấu hình hệ thống hiển thị các cài đặt. Danh sách hiển thị nhiều mục cùng lúc, mục đang chọn ở giữa. Nguyên bản hiển thị từng mục một, như máy thật.",
+  "memcard.import.clash.title": "Thay thế %s?",
+  "memcard.import.clash.body": "Đã có một memory card tên %s. Thay thế nó bằng thẻ vừa nhập, hoặc giữ cả hai và đặt tên mới cho thẻ vừa nhập. Thẻ bị thay thế sẽ được sao lưu trước.",
+  "memcard.import.clash.inGame": "Đã có một memory card tên %s. Dừng game để thay thế nó, hoặc giữ cả hai và đặt tên mới cho thẻ vừa nhập.",
+  "memcard.import.replace": "Thay thế",
+  "memcard.import.keepBoth": "Giữ cả hai",
+  "memcard.import.notNow": "Để sau",
+  "memcard.import.done": "Đã nhập %s",
+  "memcard.import.replaced": "Đã thay thế %s",
+  "memcard.import.backedUp": "Thẻ bị thay thế được sao lưu trong %s.",
+  "memcard.import.useSlot": "Game chỉ dùng thẻ ở %1$s và %2$s. Hãy đặt thẻ này vào một khe để chơi với các bản lưu của nó.",
+  "memcard.import.inSlot": "Thẻ đã ở trong một khe, nên game sẽ dùng nó.",
+  "memcard.import.notCard": "Tệp đó không phải memory card mà ARMSX2 đọc được, nên không có gì bị thay thế.",
+  "memcard.import.cantReplace": "Không thể thay thế thẻ hiện có, nên thẻ vẫn giữ nguyên."
 }

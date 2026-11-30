@@ -99,7 +99,7 @@ object MemoryCardBackup {
 
     enum class Health { GOOD, UNREADABLE, MISSING }
 
-    enum class Reason { SESSION, SAVE, MANUAL, PRE_RESTORE }
+    enum class Reason { SESSION, SAVE, MANUAL, PRE_RESTORE, PRE_IMPORT }
 
     data class Snapshot(
         val file: File,
@@ -514,5 +514,48 @@ object MemoryCardBackup {
         work.delete()
 
         return Outcome(true, "Restored ${snap.cardName} from ${snap.takenAtText}.")
+    }
+
+    // ---- replace (an import named as a card already here) ------------------------------------
+
+    enum class Swap { DONE, NOT_A_CARD, NO_BACKUP, FAILED }
+
+    /**
+     * Put the card read from [input] in place of the file card [live]: an import with the same name,
+     * typically a card exported from another phone landing on the empty one the first game made here.
+     * Taking [live]'s place (rather than landing beside it) keeps every slot that names it, so the
+     * games read the imported saves. Blocking; the caller must have the VM stopped, as for [restore].
+     *
+     * The import is staged outside the cards folder and must [verify] before anything is touched, and
+     * [live] is snapshotted first (PRE_IMPORT, kept even when it does not verify): replacing a card
+     * must never be the act that loses one. The swap goes through a sidelined copy, as [restore]'s does.
+     */
+    fun replace(context: Context, live: File, input: java.io.InputStream): Swap {
+        val work = File(backupsRoot(context), WORK_DIR).apply { mkdirs() }
+        val staging = File(work, live.name)
+        staging.deleteRecursively()
+        val copied = runCatching { staging.outputStream().use { input.copyTo(it) } }.isSuccess
+        if (!copied || verify(staging) != Health.GOOD) {
+            staging.delete()
+            return if (copied) Swap.NOT_A_CARD else Swap.FAILED
+        }
+        if (live.exists() && snapshot(context, live, Reason.PRE_IMPORT, game = null) == null) {
+            staging.delete()
+            return Swap.NO_BACKUP
+        }
+        val sidelined = File(work, "${live.name}.previous")
+        sidelined.deleteRecursively()
+        if (live.exists() && !live.renameTo(sidelined)) {
+            staging.delete()
+            return Swap.FAILED
+        }
+        if (!staging.renameTo(live)) {
+            sidelined.renameTo(live)
+            staging.delete()
+            return Swap.FAILED
+        }
+        sidelined.deleteRecursively()
+        work.delete()
+        return Swap.DONE
     }
 }

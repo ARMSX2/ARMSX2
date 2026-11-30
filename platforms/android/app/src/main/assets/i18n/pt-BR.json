@@ -2379,5 +2379,18 @@
  "ps2.menuStyle": "Estilo do menu",
  "ps2.menuStyle.list": "Lista",
  "ps2.menuStyle.original": "Original",
- "ps2.menuStyle.desc": "Como Configuração do sistema mostra os ajustes. Lista mostra vários de uma vez, com o escolhido no meio. Original mostra um de cada vez, como o console."
+ "ps2.menuStyle.desc": "Como Configuração do sistema mostra os ajustes. Lista mostra vários de uma vez, com o escolhido no meio. Original mostra um de cada vez, como o console.",
+ "memcard.import.clash.title": "Substituir %s?",
+ "memcard.import.clash.body": "Já existe um memory card chamado %s. Substitua-o pelo importado ou mantenha os dois e dê um novo nome ao importado. O memory card substituído é salvo em backup antes.",
+ "memcard.import.clash.inGame": "Já existe um memory card chamado %s. Pare o jogo para substituí-lo ou mantenha os dois e dê um novo nome ao importado.",
+ "memcard.import.replace": "Substituir",
+ "memcard.import.keepBoth": "Manter os dois",
+ "memcard.import.notNow": "Agora não",
+ "memcard.import.done": "%s importado",
+ "memcard.import.replaced": "%s substituído",
+ "memcard.import.backedUp": "O memory card substituído está salvo em %s.",
+ "memcard.import.useSlot": "Os jogos só usam os memory cards em %1$s e %2$s. Coloque este em um slot para jogar com os saves dele.",
+ "memcard.import.inSlot": "Ele está em um slot, então os jogos já o usam.",
+ "memcard.import.notCard": "Esse arquivo não é um memory card que o ARMSX2 consiga ler, então nada foi substituído.",
+ "memcard.import.cantReplace": "Não foi possível substituir o memory card existente, então ele continua igual."
 }

@@ -2376,5 +2376,18 @@
   "ps2.menuStyle": "Şêwaza menûyê",
   "ps2.menuStyle.list": "Lîste",
   "ps2.menuStyle.original": "Orîjînal",
-  "ps2.menuStyle.desc": "Awayê ku Mîhengên Pergalê mîhengên xwe nîşan dide. Lîste çend mîhengan bi hev re nîşan dide, ya hilbijartî di navîn de. Orîjînal yek bi yek nîşan dide, wek konsolê."
+  "ps2.menuStyle.desc": "Awayê ku Mîhengên Pergalê mîhengên xwe nîşan dide. Lîste çend mîhengan bi hev re nîşan dide, ya hilbijartî di navîn de. Orîjînal yek bi yek nîşan dide, wek konsolê.",
+  "memcard.import.clash.title": "%s biguherîne?",
+  "memcard.import.clash.body": "Kartek bîrê bi navê %s jixwe li vir e. Wê bi karta import kirî biguherîne, an jî herduyan bihêle û navekî nû bide karta import kirî. Berî guhertinê, paşgirek ji karta kevn tê çêkirin.",
+  "memcard.import.clash.inGame": "Kartek bîrê bi navê %s jixwe li vir e. Ji bo guhertinê lîstikê rawestîne, an jî herduyan bihêle û navekî nû bide karta import kirî.",
+  "memcard.import.replace": "Biguherîne",
+  "memcard.import.keepBoth": "Herduyan bihêle",
+  "memcard.import.notNow": "Ne niha",
+  "memcard.import.done": "%s hat import kirin",
+  "memcard.import.replaced": "%s hat guhertin",
+  "memcard.import.backedUp": "Karta ku hat guhertin di %s de hatiye parastin.",
+  "memcard.import.useSlot": "Lîstik tenê kartên di %1$s û %2$s de bi kar tînin. Vê kartê têxe slotekê da ku bi tomarên wê bilîzî.",
+  "memcard.import.inSlot": "Ew di slotekê de ye, ji ber vê lîstik niha wê bi kar tînin.",
+  "memcard.import.notCard": "Ev pel ne karta bîrê ye ku ARMSX2 dikare bixwîne, ji ber vê tiştek nehat guhertin.",
+  "memcard.import.cantReplace": "Karta heyî nehat guhertin, ji ber vê wekî xwe ma."
 }

@@ -2377,5 +2377,18 @@
  "ps2.menuStyle": "Styl menu",
  "ps2.menuStyle.list": "Lista",
  "ps2.menuStyle.original": "Oryginalny",
- "ps2.menuStyle.desc": "Sposób wyświetlania ustawień w: Konfiguracja systemu. Lista pokazuje kilka naraz, z wybranym pośrodku. Oryginalny pokazuje po jednym, jak konsola."
+ "ps2.menuStyle.desc": "Sposób wyświetlania ustawień w: Konfiguracja systemu. Lista pokazuje kilka naraz, z wybranym pośrodku. Oryginalny pokazuje po jednym, jak konsola.",
+ "memcard.import.clash.title": "Zastąpić %s?",
+ "memcard.import.clash.body": "Karta pamięci o nazwie %s już tu jest. Zastąp ją zaimportowaną kartą albo zachowaj obie i nadaj zaimportowanej nową nazwę. Zastępowana karta jest najpierw zapisywana w kopii zapasowej.",
+ "memcard.import.clash.inGame": "Karta pamięci o nazwie %s już tu jest. Zatrzymaj grę, aby ją zastąpić, albo zachowaj obie i nadaj zaimportowanej nową nazwę.",
+ "memcard.import.replace": "Zastąp",
+ "memcard.import.keepBoth": "Zachowaj obie",
+ "memcard.import.notNow": "Nie teraz",
+ "memcard.import.done": "Zaimportowano %s",
+ "memcard.import.replaced": "Zastąpiono %s",
+ "memcard.import.backedUp": "Zastąpiona karta jest w: %s.",
+ "memcard.import.useSlot": "Gry używają tylko kart w %1$s i %2$s. Włóż tę kartę do slotu, aby grać z jej zapisami.",
+ "memcard.import.inSlot": "Jest w slocie, więc gry już jej używają.",
+ "memcard.import.notCard": "Ten plik nie jest kartą pamięci, którą ARMSX2 potrafi odczytać, więc niczego nie zastąpiono.",
+ "memcard.import.cantReplace": "Nie udało się zastąpić obecnej karty, więc pozostała bez zmian."
 }

@@ -2377,5 +2377,18 @@
  "ps2.menuStyle": "메뉴 스타일",
  "ps2.menuStyle.list": "목록",
  "ps2.menuStyle.original": "오리지널",
- "ps2.menuStyle.desc": "시스템 설정의 항목을 보여주는 방식입니다. 목록은 여러 항목을 한 번에 보여주며 선택한 항목이 가운데에 옵니다. 오리지널은 본체처럼 한 번에 하나씩 보여줍니다."
+ "ps2.menuStyle.desc": "시스템 설정의 항목을 보여주는 방식입니다. 목록은 여러 항목을 한 번에 보여주며 선택한 항목이 가운데에 옵니다. 오리지널은 본체처럼 한 번에 하나씩 보여줍니다.",
+ "memcard.import.clash.title": "%s을(를) 바꿀까요?",
+ "memcard.import.clash.body": "%s 이름의 메모리 카드가 이미 있습니다. 가져온 카드로 바꾸거나, 둘 다 두고 가져온 카드에 새 이름을 붙일 수 있습니다. 바꾸는 카드는 먼저 백업됩니다.",
+ "memcard.import.clash.inGame": "%s 이름의 메모리 카드가 이미 있습니다. 바꾸려면 게임을 종료하세요. 둘 다 두고 가져온 카드에 새 이름을 붙일 수도 있습니다.",
+ "memcard.import.replace": "바꾸기",
+ "memcard.import.keepBoth": "둘 다 두기",
+ "memcard.import.notNow": "나중에",
+ "memcard.import.done": "%s을(를) 가져왔습니다",
+ "memcard.import.replaced": "%s을(를) 바꿨습니다",
+ "memcard.import.backedUp": "바뀐 카드는 %s에 저장되어 있습니다.",
+ "memcard.import.useSlot": "게임은 %1$s와 %2$s의 카드만 사용합니다. 저장 데이터로 플레이하려면 이 카드를 슬롯에 넣으세요.",
+ "memcard.import.inSlot": "슬롯에 들어 있으므로 게임이 이제 이 카드를 사용합니다.",
+ "memcard.import.notCard": "이 파일은 ARMSX2가 읽을 수 있는 메모리 카드가 아니므로 아무것도 바꾸지 않았습니다.",
+ "memcard.import.cantReplace": "기존 카드를 바꿀 수 없어 그대로 두었습니다."
 }

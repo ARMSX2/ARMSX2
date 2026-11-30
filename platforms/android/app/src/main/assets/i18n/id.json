@@ -2377,5 +2377,18 @@
   "ps2.menuStyle": "Gaya Menu",
   "ps2.menuStyle.list": "Daftar",
   "ps2.menuStyle.original": "Asli",
-  "ps2.menuStyle.desc": "Cara Konfigurasi Sistem menampilkan pengaturannya. Daftar menampilkan beberapa sekaligus, yang dipilih di tengah. Asli menampilkan satu per satu, seperti konsolnya."
+  "ps2.menuStyle.desc": "Cara Konfigurasi Sistem menampilkan pengaturannya. Daftar menampilkan beberapa sekaligus, yang dipilih di tengah. Asli menampilkan satu per satu, seperti konsolnya.",
+  "memcard.import.clash.title": "Ganti %s?",
+  "memcard.import.clash.body": "Memory card bernama %s sudah ada. Ganti dengan kartu yang diimpor, atau simpan keduanya dan beri nama baru untuk kartu yang diimpor. Kartu yang diganti dicadangkan lebih dulu.",
+  "memcard.import.clash.inGame": "Memory card bernama %s sudah ada. Hentikan game untuk menggantinya, atau simpan keduanya dan beri nama baru untuk kartu yang diimpor.",
+  "memcard.import.replace": "Ganti",
+  "memcard.import.keepBoth": "Simpan keduanya",
+  "memcard.import.notNow": "Nanti saja",
+  "memcard.import.done": "%s diimpor",
+  "memcard.import.replaced": "%s diganti",
+  "memcard.import.backedUp": "Kartu yang diganti dicadangkan di %s.",
+  "memcard.import.useSlot": "Game hanya memakai kartu di %1$s dan %2$s. Pasang kartu ini di salah satu slot untuk bermain dengan save-nya.",
+  "memcard.import.inSlot": "Kartu ini ada di slot, jadi game sudah memakainya.",
+  "memcard.import.notCard": "File itu bukan memory card yang bisa dibaca ARMSX2, jadi tidak ada yang diganti.",
+  "memcard.import.cantReplace": "Kartu yang ada tidak dapat diganti, jadi tetap seperti semula."
 }
