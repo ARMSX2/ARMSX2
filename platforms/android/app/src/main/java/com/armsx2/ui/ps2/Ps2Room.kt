@@ -28,6 +28,12 @@ object Ps2Room {
     @Volatile var cardCloseAt = 0L
     @Volatile var roomColour = 0
 
+    /**
+     * How far the room's haze covers the cards (0 to 1) for a dialog over them, as it covers them when
+     * one is flown into: the dialog stands in the room alone, never on a card or its name.
+     */
+    @Volatile var veil = 0f
+
     /** BIOS frames since [start] (System.nanoTime): the card flight's clock, shared by the scene and the Browser. */
     fun flightFrames(start: Long, now: Long = System.nanoTime()): Float = (now - start) / 1e9f * FIELDS
 

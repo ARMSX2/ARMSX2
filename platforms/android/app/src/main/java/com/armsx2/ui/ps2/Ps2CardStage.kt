@@ -116,7 +116,7 @@ internal class Ps2CardStage(private val gl: Ps2Gl, bios: Ps2Bios) {
             closing >= 0f -> if (closing < BACK_WAIT) HAZE_FULL else LAST * (1f - ((closing - BACK_WAIT) / BACK_FLY).coerceIn(0f, 1f))
             else -> 0f
         }
-        val haze = ((hk - HAZE_FROM) * HAZE_STEP).coerceIn(0f, 128f)
+        val haze = max(((hk - HAZE_FROM) * HAZE_STEP).coerceIn(0f, 128f), Ps2Room.veil.coerceIn(0f, 1f) * 128f)
         if (haze > 0f) {
             room(colour, -HAZE_DOWN, haze)
         }

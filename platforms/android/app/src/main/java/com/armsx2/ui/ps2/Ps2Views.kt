@@ -234,6 +234,7 @@ internal fun Ps2RowsView(
                 }
             },
     ) {
+        val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             val title = folder.title
             if (ownRoom) {
@@ -241,54 +242,56 @@ internal fun Ps2RowsView(
                 ps2TopBar(font, unit)
                 ps2Text(font, title, 24f, 54f, unit, Ps2Colors.Text, fitScale(font, title, 0.6f, 560f))
             }
-            if (!inBrowser) ps2TextCentred(font, title, g.titleX, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
-            if (!inBrowser) folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
-                ps2TextCentred(font, sub, g.titleX, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
-            }
-            if (info && node != null && description != null) {
-                ps2TextCentred(font, node.title, g.titleX, g.top, unit, Ps2Colors.Selected, fitScale(font, node.title, 0.8f, 400f))
-                for ((k, line) in wrap(font, description, NOTE_WIDTH, NOTE_SCALE).take(9).withIndex()) {
-                    ps2TextCentred(font, line, g.titleX, g.top + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
+            ps2Faded(1f - veil) {
+                if (!inBrowser) ps2TextCentred(font, title, g.titleX, ROWS_TITLE_Y + 4f, unit, Ps2Colors.Title, fitScale(font, title, ROWS_SCALE, 380f))
+                if (!inBrowser) folder.subtitle?.takeIf { it.length <= 40 }?.let { sub ->
+                    ps2TextCentred(font, sub, g.titleX, ROWS_TITLE_Y + 30f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.55f, 380f))
                 }
-            } else {
-                if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), g.titleX, g.top, unit, g.name, ROWS_SCALE)
-                for ((k, b) in blocks.withIndex()) {
-                    val y = g.top + tops[k] - scroll[0]
-                    if (y + b.height < g.top - 1f || y > g.bottom - 4f) continue
-                    val item = items[b.index]
-                    val lines = b.lines
-                    if (lines != null) {
-                        for ((n, l) in lines.withIndex()) {
-                            val ly = y + NOTE_TOP + n * NOTE_PITCH
-                            if (ly < g.top - 1f || ly > g.bottom - 12f) continue
-                            ps2TextCentred(font, l, g.titleX, ly, unit, Ps2Colors.Dim, NOTE_SCALE)
-                        }
-                        continue
+                if (info && node != null && description != null) {
+                    ps2TextCentred(font, node.title, g.titleX, g.top, unit, Ps2Colors.Selected, fitScale(font, node.title, 0.8f, 400f))
+                    for ((k, line) in wrap(font, description, NOTE_WIDTH, NOTE_SCALE).take(9).withIndex()) {
+                        ps2TextCentred(font, line, g.titleX, g.top + 30f + k * NOTE_PITCH, unit, Ps2Colors.Text, NOTE_SCALE)
                     }
-                    val on = b.index == focus
-                    val nameCol = if (on) Ps2Colors.Selected else g.name
-                    if (twoColumns) {
-                        val s = fitScale(font, item.title, ROWS_SCALE, if (nameLeft > 0f) min(300f, g.nameRight - nameLeft) else 300f)
-                        ps2TextRight(font, item.title, g.nameRight, y, unit, nameCol, s)
-                        // By key: a live list builds its rows anew on every read, so the row being
-                        // changed is never the same object as the one Cross opened.
-                        if (on && editing != null && editing.node.key == item.key) {
-                            drawRowEditor(font, editing, y, unit, g.valueLeft)
-                        } else {
-                            values[b.index]?.let { v ->
-                                ps2Text(font, v, g.valueLeft, y, unit, if (on) g.value else g.name, fitScale(font, v, ROWS_SCALE, 616f - g.valueLeft))
+                } else {
+                    if (items.isEmpty()) ps2TextCentred(font, I18n.get("ps2.empty"), g.titleX, g.top, unit, g.name, ROWS_SCALE)
+                    for ((k, b) in blocks.withIndex()) {
+                        val y = g.top + tops[k] - scroll[0]
+                        if (y + b.height < g.top - 1f || y > g.bottom - 4f) continue
+                        val item = items[b.index]
+                        val lines = b.lines
+                        if (lines != null) {
+                            for ((n, l) in lines.withIndex()) {
+                                val ly = y + NOTE_TOP + n * NOTE_PITCH
+                                if (ly < g.top - 1f || ly > g.bottom - 12f) continue
+                                ps2TextCentred(font, l, g.titleX, ly, unit, Ps2Colors.Dim, NOTE_SCALE)
                             }
+                            continue
                         }
-                    } else {
-                        ps2TextCentred(font, item.title, g.titleX, y, unit, nameCol, fitScale(font, item.title, ROWS_SCALE, 380f))
+                        val on = b.index == focus
+                        val nameCol = if (on) Ps2Colors.Selected else g.name
+                        if (twoColumns) {
+                            val s = fitScale(font, item.title, ROWS_SCALE, if (nameLeft > 0f) min(300f, g.nameRight - nameLeft) else 300f)
+                            ps2TextRight(font, item.title, g.nameRight, y, unit, nameCol, s)
+                            // By key: a live list builds its rows anew on every read, so the row being
+                            // changed is never the same object as the one Cross opened.
+                            if (on && editing != null && editing.node.key == item.key) {
+                                drawRowEditor(font, editing, y, unit, g.valueLeft)
+                            } else {
+                                values[b.index]?.let { v ->
+                                    ps2Text(font, v, g.valueLeft, y, unit, if (on) g.value else g.name, fitScale(font, v, ROWS_SCALE, 616f - g.valueLeft))
+                                }
+                            }
+                        } else {
+                            ps2TextCentred(font, item.title, g.titleX, y, unit, nameCol, fitScale(font, item.title, ROWS_SCALE, 380f))
+                        }
+                        if (item is Ps2Node.Setting && item.mark != 0) {
+                            drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((g.valueLeft - 15f) * unit, (y + 12f) * unit))
+                        }
                     }
-                    if (item is Ps2Node.Setting && item.mark != 0) {
-                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 3.5f * unit, Offset((g.valueLeft - 15f) * unit, (y + 12f) * unit))
-                    }
+                    // More above or below: the console's up/down marks at the list's right.
+                    if (scroll[0] > 0.5f) moreMark(620f, g.top + 6f, up = true, unit = unit)
+                    if (scroll[0] < total - room - 0.5f) moreMark(620f, g.bottom - 8f, up = false, unit = unit)
                 }
-                // More above or below: the console's up/down marks at the list's right.
-                if (scroll[0] > 0.5f) moreMark(620f, g.top + 6f, up = true, unit = unit)
-                if (scroll[0] < total - room - 0.5f) moreMark(620f, g.bottom - 8f, up = false, unit = unit)
             }
             spans = ps2Hints(font, hints, unit)
         }
@@ -477,6 +480,7 @@ internal fun Ps2TextView(
                 }
             },
     ) {
+        val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             if (inBrowser) {
                 browserRoom(unit, tint = detailShade(roomColour), margin = margin, colour = roomColour, vmargin = vmargin)
@@ -486,17 +490,19 @@ internal fun Ps2TextView(
                 drawRect(Color.Black.copy(alpha = 0.72f))
                 ps2TextCentred(font, folder.title, 320f, 40f, unit, Ps2Colors.Title, fitScale(font, folder.title, 0.9f, 560f))
             }
-            var y = PAGE_TOP - scroll
-            for (r in rows) {
-                if (y + r.height >= PAGE_TOP - 4f && y <= PAGE_BOTTOM && r.text != null) {
-                    val col = if (items.getOrNull(r.item) !is Ps2Node.Line && r.item == focus && r.scale > 0.6f) Ps2Colors.Selected else r.color
-                    if (r.centred) ps2TextCentred(font, r.text, 320f, y, unit, col, fitScale(font, r.text, r.scale, PAGE_WIDTH))
-                    else ps2Text(font, r.text, PAGE_LEFT, y, unit, col, r.scale)
+            ps2Faded(1f - veil) {
+                var y = PAGE_TOP - scroll
+                for (r in rows) {
+                    if (y + r.height >= PAGE_TOP - 4f && y <= PAGE_BOTTOM && r.text != null) {
+                        val col = if (items.getOrNull(r.item) !is Ps2Node.Line && r.item == focus && r.scale > 0.6f) Ps2Colors.Selected else r.color
+                        if (r.centred) ps2TextCentred(font, r.text, 320f, y, unit, col, fitScale(font, r.text, r.scale, PAGE_WIDTH))
+                        else ps2Text(font, r.text, PAGE_LEFT, y, unit, col, r.scale)
+                    }
+                    y += r.height
                 }
-                y += r.height
+                if (scroll > 0f) moreMark(612f, PAGE_TOP + 4f, up = true, unit = unit)
+                if (scroll < total - room - 1f) moreMark(612f, PAGE_BOTTOM - 4f, up = false, unit = unit)
             }
-            if (scroll > 0f) moreMark(612f, PAGE_TOP + 4f, up = true, unit = unit)
-            if (scroll < total - room - 1f) moreMark(612f, PAGE_BOTTOM - 4f, up = false, unit = unit)
             spans = ps2Hints(font, hints, unit)
         }
         // Pictures, in their rows, cut off at the page's edges as its text is: one half in sight

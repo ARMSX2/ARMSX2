@@ -543,6 +543,10 @@ private const val CARD_PITCH = 156f
 @Composable
 internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, folder: Ps2Node.Folder, backdrop: Boolean = false) {
     val c = Ps2Ui.controller
+    // Under a dialog the icons, the cards' slots and the orb fade out ([ps2Veil]); the scene's cards
+    // go under the room's haze.
+    val veil = ps2Veil()
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Ps2Room.veil = 0f } }
     MemcardCovers.generation.intValue
     val items = level.children
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -671,6 +675,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         // rows, smaller when there are more than one row holds.
         val cardsByScene = (!isRoot || Ps2Ui.browserTab == 1) && items.any { (it as? Ps2Node.Folder)?.art is Ps2Art.Card } &&
             items.all { (it as? Ps2Node.Folder)?.art is Ps2Art.Card || (discPage && (it as? Ps2Node.Folder)?.art is Ps2Art.Disc) }
+        androidx.compose.runtime.SideEffect { Ps2Room.veil = if (cardsByScene) veil else 0f }
         if (cardsByScene) androidx.compose.runtime.SideEffect {
             // The scene draws the cards; on the disc page they come first, the discs (drawn here) after.
             val n = if (discPage) discCells.count { it.first == 0 } else shown.size
@@ -736,7 +741,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             // A list that is only a note (loading, nothing found) shows it where the icons would be.
             (items.singleOrNull() as? Ps2Node.Line)?.let { note ->
                 for ((k, line) in wrap(font, note.title, 460f, 0.7f).take(4).withIndex()) {
-                    ps2TextCentred(font, line, 320f, 196f + k * 24f, unit, Ps2Colors.Text, 0.7f)
+                    ps2TextCentred(font, line, 320f, 196f + k * 24f, unit, Ps2Colors.Text.copy(alpha = 1f - veil), 0.7f)
                 }
             }
             if (formatTask != null) {
@@ -749,7 +754,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                     isRoot && Ps2Ui.browserTab == 1 -> "memcard.empty"
                     else -> "ps2.noGames"
                 }
-                ps2TextCentred(font, I18n.get(empty), 320f, if (card != null) 212f else 205f, unit, Ps2Colors.Text, 0.8f)
+                ps2TextCentred(font, I18n.get(empty), 320f, if (card != null) 212f else 205f, unit, Ps2Colors.Text.copy(alpha = 1f - veil), 0.8f)
             }
             // What the list's player plays, under its items.
             folder.footnote?.let { note ->
@@ -763,7 +768,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             }
         }
         // Over the scene's cards, which slots each is in, going and coming with the names in a flight.
-        val marksAlpha = min(chrome, hintAlpha)
+        val marksAlpha = min(chrome, hintAlpha) * (1f - veil)
         if (sceneHasCards && !isRoot && marksAlpha > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = marksAlpha }) {
             for ((j, node) in shown.withIndex()) {
                 val art = (node as? Ps2Node.Folder)?.art as? Ps2Art.Card ?: continue
@@ -774,7 +779,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         }
         // The saves fade in after the flight into their card.
         val cellsAlpha = if (card != null) ((entryF - 6f) / 18f).coerceIn(0f, 1f) else 1f
-        if (!settingsPage) for ((j, node) in shown.withIndex()) {
+        if (!settingsPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - veil }) { for ((j, node) in shown.withIndex()) {
             // The scene draws the cards once it has them; the discs beside them are drawn here. The
             // cards stay composed here unseen meanwhile, ready the moment the scene hands them back as
             // the Browser leaves: composed only then, their icons came in a second late.
@@ -803,7 +808,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
             ) {
                 Ps2Cell(node, focused = index == focus, x = p.x, y = p.y, unit = unit, scale = if (discPage) DISC_PAGE_CARD else cellScale(items.size), tall = shape === TALL_ROWS)
             }
-        }
+        } }
         // The way in from the main menu and the way back out, in BIOS frames: in, the Browser
         // comes up from black over 89 frames; out, its light slides off to the right turning the
         // menu's blue while the room goes dark over 90, and the menu comes back at 98.
@@ -823,7 +828,7 @@ internal fun Ps2GridView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         // The Browser's orb over the focused item, as the BIOS lays its light on the chosen card.
         if (!settingsPage && focused != null && focus - first in shown.indices && backF < 0f && (inF < 0f || inF < 8f)) {
             val p = at(focus)
-            Box(Modifier.fillMaxSize().graphicsLayer { if (inF >= 0f) alpha = (1f - inF / 8f).coerceIn(0f, 1f) }) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (if (inF >= 0f) (1f - inF / 8f).coerceIn(0f, 1f) else 1f) * (1f - veil) }) {
                 Ps2BrowserOrb(p.x, p.y, unit, outFrames)
             }
         }
@@ -883,6 +888,28 @@ internal object Ps2CardFlight {
      */
     fun chromeIn(f: Float) = (1f - (f - 6f) / 6f).coerceIn(0f, 1f)
     fun chromeBack(f: Float) = ((f - (Ps2CardStage.BACK_WAIT - 1f)) / 6f).coerceIn(0f, 1f)
+}
+
+/**
+ * How far a dialog has cleared the screen under it (0 to 1). The screen's own items, icons and names
+ * fade out under a dialog ([ps2Faded]) while its room, top bar and hints stay, so the dialog's words
+ * and buttons never sit on the screen's own (a card's labels under the dialog's Slot 1 and Slot 2, a
+ * page's chosen Delete beside the dialog's).
+ */
+@Composable
+internal fun ps2Veil(): Float {
+    val veil by animateFloatAsState(if (Ps2Ui.controller.dialog != null) 1f else 0f, tween(170), label = "veil")
+    return veil
+}
+
+/** [block] drawn at [alpha] as one layer: a screen's own items under a dialog ([ps2Veil]). */
+internal inline fun DrawScope.ps2Faded(alpha: Float, block: DrawScope.() -> Unit) {
+    if (alpha <= 0.001f) return
+    if (alpha >= 0.999f) { block(); return }
+    val canvas = drawContext.canvas
+    canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().also { it.alpha = alpha })
+    block()
+    canvas.restore()
 }
 
 /** The room a detail stands in, on its own: [art]'s icon colours, else the Browser's dimmed room. */
@@ -1328,22 +1355,25 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
         val backdrop = if (ps2IconBackdrops()) rememberPs2Backdrop(folder.art) else null
         val lit by animateFloatAsState(if (backdrop != null) 1f else 0f, tween(400), label = "backdrop")
         val colour by rememberPs2RoomColor(folder.art)
+        val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             browserRoom(unit, tint = detailShade(colour), margin = margin, colour = colour, vmargin = vmargin)
             if (backdrop != null && lit > 0f) ps2Backdrop(backdrop, unit, margin, lit, vmargin)
             ps2TopBar(font, unit)
             val cx = 470f
-            (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
-            for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
-            // The chosen item's second line sits under it, and the items after it make room.
-            var y = listTop
-            for (k in first until min(items.size, first + window)) {
-                val node = items[k]
-                val col = if (k == focus) Ps2Colors.Selected else Ps2Colors.Unselected
-                ps2TextCentred(font, node.title, cx, y, unit, col, fitScale(font, node.title, 0.75f, 280f))
-                val sub = if (k == focus) node.subtitle else null
-                if (sub != null) ps2TextCentred(font, sub, cx, y + 22f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.5f, 280f))
-                y += if (sub != null) pitch + 16f else pitch
+            ps2Faded(1f - veil) {
+                (game?.serial ?: folder.subtitle)?.let { ps2TextCentred(font, it, cx, 96f, unit, Ps2Colors.Text, fitScale(font, it, 0.6f, 280f)) }
+                for ((k, line) in titleLines.withIndex()) ps2TextCentred(font, line, cx, 118f + k * 26f, unit, Ps2Colors.Title, 0.8f)
+                // The chosen item's second line sits under it, and the items after it make room.
+                var y = listTop
+                for (k in first until min(items.size, first + window)) {
+                    val node = items[k]
+                    val col = if (k == focus) Ps2Colors.Selected else Ps2Colors.Unselected
+                    ps2TextCentred(font, node.title, cx, y, unit, col, fitScale(font, node.title, 0.75f, 280f))
+                    val sub = if (k == focus) node.subtitle else null
+                    if (sub != null) ps2TextCentred(font, sub, cx, y + 22f, unit, Ps2Colors.Dim, fitScale(font, sub, 0.5f, 280f))
+                    y += if (sub != null) pitch + 16f else pitch
+                }
             }
             spans = ps2Hints(
                 font,
@@ -1356,11 +1386,11 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
             )
         }
         val serial = game?.serial
-        val iconMod = Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit))
+        val iconMod = Modifier.offset(70f.framePx(unit), 110f.framePx(unit)).size(170f.framePx(unit), 236f.framePx(unit)).graphicsLayer { alpha = 1f - veil }
         // A picture: the chosen item's own (a save state's screenshot), else the list's.
         val picture = ((items.getOrNull(focus) as? Ps2Node.Action)?.art as? Ps2Art.Image) ?: (folder.art as? Ps2Art.Image)
         if (picture != null) {
-            Ps2Picture(picture, Modifier.offset(30f.framePx(unit), 120f.framePx(unit)).size(270f.framePx(unit), 210f.framePx(unit)))
+            Ps2Picture(picture, Modifier.offset(30f.framePx(unit), 120f.framePx(unit)).size(270f.framePx(unit), 210f.framePx(unit)).graphicsLayer { alpha = 1f - veil })
         } else if (folder.art is Ps2Art.Card) {
             Ps2CardIcon(true, iconMod)
         } else if (folder.art is Ps2Art.Icon) {
@@ -1404,6 +1434,7 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 Ps2GridView(font, unit, under, under.node as Ps2Node.Folder, backdrop = true)
             }
         }
+        val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             if (under == null) browserRoom(unit, margin = margin, vmargin = vmargin)
             sys?.let { infoWash(it, unit, margin, vmargin) }
@@ -1413,20 +1444,22 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
                 drawRect(Color.Black, topLeft = Offset(-m, 392f * unit), size = Size(640f * unit + 2f * m, 56f * unit))
             }
             ps2TopBar(font, unit)
-            val lines = sys?.titleLines?.takeIf { it.isNotEmpty() } ?: listOf(folder.title)
-            for ((k, line) in lines.take(2).withIndex()) {
-                ps2Text(font, line, INFO_VALUE_X, 93f + 34f * k, unit, INFO_TITLE, fitScale(font, line, 1f, 640f - 12f - INFO_VALUE_X))
-            }
-            for ((k, node) in items.withIndex()) {
-                val y = 167.125f + 30f * k
-                ps2TextRight(font, node.title, INFO_LABEL_RIGHT, y, unit, INFO_TEXT, fitScale(font, node.title, INFO_SCALE, INFO_LABEL_RIGHT - 12f))
-                val value = node.subtitle.orEmpty()
-                if (value.isNotEmpty()) ps2Text(font, value, INFO_VALUE_X, y, unit, INFO_TEXT, fitScale(font, value, INFO_SCALE, 640f - 12f - INFO_VALUE_X))
+            ps2Faded(1f - veil) {
+                val lines = sys?.titleLines?.takeIf { it.isNotEmpty() } ?: listOf(folder.title)
+                for ((k, line) in lines.take(2).withIndex()) {
+                    ps2Text(font, line, INFO_VALUE_X, 93f + 34f * k, unit, INFO_TITLE, fitScale(font, line, 1f, 640f - 12f - INFO_VALUE_X))
+                }
+                for ((k, node) in items.withIndex()) {
+                    val y = 167.125f + 30f * k
+                    ps2TextRight(font, node.title, INFO_LABEL_RIGHT, y, unit, INFO_TEXT, fitScale(font, node.title, INFO_SCALE, INFO_LABEL_RIGHT - 12f))
+                    val value = node.subtitle.orEmpty()
+                    if (value.isNotEmpty()) ps2Text(font, value, INFO_VALUE_X, y, unit, INFO_TEXT, fitScale(font, value, INFO_SCALE, 640f - 12f - INFO_VALUE_X))
+                }
             }
             spans = ps2Hints(font, listOf(Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back"))), unit)
         }
         // Small at the left of its name, about where the BIOS stands it (x 211, its foot near 152).
-        save?.let { Ps2SaveRefIcon(it, true, Modifier.offset(182f.framePx(unit), 72f.framePx(unit)).size(58f.framePx(unit), 80f.framePx(unit))) }
+        save?.let { Ps2SaveRefIcon(it, true, Modifier.offset(182f.framePx(unit), 72f.framePx(unit)).size(58f.framePx(unit), 80f.framePx(unit)).graphicsLayer { alpha = 1f - veil }) }
     }
 }
 
@@ -1617,6 +1650,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             }
         },
     ) {
+        val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             // The bar along the top with the date and the time, as the console keeps them there,
             // and the battery between them.
@@ -1628,79 +1662,81 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             val fit = { text: String, max: Float -> min(1f, max / font.width(text, 1f).coerceAtLeast(1f)) }
             val info = Ps2Ui.showInfo && node is Ps2Node.Setting && node.description != null
             val asList = Ps2ListStyle.list.value && !info && node != null
-            // Over a list, the list's name goes up above its rows.
-            ps2TextCentred(font, title, cx, if (asList) 72f else 168f, unit, Ps2Colors.Title, fit(title, 380f) * (if (asList) 0.75f else 1f), shown)
-            if (info && node != null) {
-                ps2TextCentred(font, node.title, cx, 214f, unit, Ps2Colors.Selected, fit(node.title, 380f) * 0.8f)
-                for ((k, line) in wrap(font, (node as Ps2Node.Setting).description.orEmpty(), 380f, 0.55f).take(6).withIndex()) {
-                    ps2TextCentred(font, line, cx, 248f + k * 22f, unit, Ps2Colors.Text, 0.55f)
-                }
-            } else if (asList && node != null) {
-                // Menu Style List: the chosen setting where the console shows its one, the settings around
-                // it above and below, smaller and dimmer the further they are, gliding as the cursor moves.
-                val glide = glider.value
-                val first = (glide - 2.6f).toInt().coerceAtLeast(0)
-                val last = (glide + 2.6f).toInt().coerceAtMost(items.size - 1)
-                for (i in first..last) {
-                    val item = items[i]
-                    val d = i - glide
-                    val far = abs(d)
-                    if (far > 2.6f) continue
-                    val near = (1f - far).coerceIn(0f, 1f)
-                    val alpha = shown * when {
-                        far <= 1f -> 1f - 0.2f * far
-                        far <= 2f -> 0.8f - 0.35f * (far - 1f)
-                        else -> 0.45f * (1f - (far - 2f) / 0.6f)
+            ps2Faded(1f - veil) {
+                // Over a list, the list's name goes up above its rows.
+                ps2TextCentred(font, title, cx, if (asList) 72f else 168f, unit, Ps2Colors.Title, fit(title, 380f) * (if (asList) 0.75f else 1f), shown)
+                if (info && node != null) {
+                    ps2TextCentred(font, node.title, cx, 214f, unit, Ps2Colors.Selected, fit(node.title, 380f) * 0.8f)
+                    for ((k, line) in wrap(font, (node as Ps2Node.Setting).description.orEmpty(), 380f, 0.55f).take(6).withIndex()) {
+                        ps2TextCentred(font, line, cx, 248f + k * 22f, unit, Ps2Colors.Text, 0.55f)
                     }
-                    val y = listRowY(d)
-                    val big = fit(item.title, 330f)
-                    val nameScale = min(0.62f, big) + (big - min(0.62f, big)) * near
-                    val chosen = i == focus && far < 0.5f
-                    val nameCol = if (!chosen) Ps2Colors.Dim else if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
-                    ps2TextCentred(font, item.title, cx, y, unit, nameCol, nameScale, alpha)
-                    val valueY = y + 26f + 10f * near
-                    when {
-                        chosen && editing != null && editing.node.key == item.key -> drawEditor(font, editing, cx, 252f, unit)
-                        item is Ps2Node.Setting -> item.value().let { v ->
-                            val vBig = fit(v, VALUE_WIDTH)
-                            ps2TextCentred(font, v, cx, valueY, unit, if (chosen) Ps2Colors.Text else Ps2Colors.Dim, min(0.48f, vBig) + (vBig - min(0.48f, vBig)) * near, alpha)
+                } else if (asList && node != null) {
+                    // Menu Style List: the chosen setting where the console shows its one, the settings around
+                    // it above and below, smaller and dimmer the further they are, gliding as the cursor moves.
+                    val glide = glider.value
+                    val first = (glide - 2.6f).toInt().coerceAtLeast(0)
+                    val last = (glide + 2.6f).toInt().coerceAtMost(items.size - 1)
+                    for (i in first..last) {
+                        val item = items[i]
+                        val d = i - glide
+                        val far = abs(d)
+                        if (far > 2.6f) continue
+                        val near = (1f - far).coerceIn(0f, 1f)
+                        val alpha = shown * when {
+                            far <= 1f -> 1f - 0.2f * far
+                            far <= 2f -> 0.8f - 0.35f * (far - 1f)
+                            else -> 0.45f * (1f - (far - 2f) / 0.6f)
                         }
-                        else -> item.subtitle?.let { v ->
-                            val vBig = min(0.75f, fit(v, VALUE_WIDTH))
-                            ps2TextCentred(font, v, cx, valueY, unit, Ps2Colors.Dim, min(0.45f, vBig) + (vBig - min(0.45f, vBig)) * near, alpha)
+                        val y = listRowY(d)
+                        val big = fit(item.title, 330f)
+                        val nameScale = min(0.62f, big) + (big - min(0.62f, big)) * near
+                        val chosen = i == focus && far < 0.5f
+                        val nameCol = if (!chosen) Ps2Colors.Dim else if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
+                        ps2TextCentred(font, item.title, cx, y, unit, nameCol, nameScale, alpha)
+                        val valueY = y + 26f + 10f * near
+                        when {
+                            chosen && editing != null && editing.node.key == item.key -> drawEditor(font, editing, cx, 252f, unit)
+                            item is Ps2Node.Setting -> item.value().let { v ->
+                                val vBig = fit(v, VALUE_WIDTH)
+                                ps2TextCentred(font, v, cx, valueY, unit, if (chosen) Ps2Colors.Text else Ps2Colors.Dim, min(0.48f, vBig) + (vBig - min(0.48f, vBig)) * near, alpha)
+                            }
+                            else -> item.subtitle?.let { v ->
+                                val vBig = min(0.75f, fit(v, VALUE_WIDTH))
+                                ps2TextCentred(font, v, cx, valueY, unit, Ps2Colors.Dim, min(0.45f, vBig) + (vBig - min(0.45f, vBig)) * near, alpha)
+                            }
+                        }
+                        if (chosen && item is Ps2Node.Setting && item.mark != 0) {
+                            drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(item.title, nameScale) / 2f - 12f) * unit, (y + 26f) * unit))
                         }
                     }
-                    if (chosen && item is Ps2Node.Setting && item.mark != 0) {
-                        drawCircle(if (item.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(item.title, nameScale) / 2f - 12f) * unit, (y + 26f) * unit))
-                    }
-                }
-                if (items.size > 1 && editing == null) {
-                    drawUpDown(593f, 216f, unit, shown)
-                    ps2TextCentred(font, "${focus + 1}/${items.size}", 606f, 258f, unit, Ps2Colors.Dim, 0.5f, shown)
-                }
-            } else {
-                // One item at a time, as the console shows them: its name, its marker and its value.
-                if (node != null) {
-                    val nameCol = if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
-                    val nameScale = fit(node.title, 330f)
-                    ps2TextCentred(font, node.title, cx, 216f, unit, nameCol, nameScale, shown)
-                    if (node.title.isNotEmpty() && items.size > 1 && editing == null) {
+                    if (items.size > 1 && editing == null) {
                         drawUpDown(593f, 216f, unit, shown)
-                        // Where in the list this is, under the marker, as the console numbers its
-                        // cards ("/1"): a long list stays findable one item at a time.
                         ps2TextCentred(font, "${focus + 1}/${items.size}", 606f, 258f, unit, Ps2Colors.Dim, 0.5f, shown)
                     }
-                    when {
-                        // By key: a live list builds its items anew on every read.
-                        editing != null && editing.node.key == node.key -> drawEditor(font, editing, cx, 252f, unit)
-                        node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Text, fit(v, VALUE_WIDTH), shown) }
-                        else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Dim, min(0.75f, fit(v, VALUE_WIDTH)), shown) }
-                    }
-                    if (node is Ps2Node.Setting && node.mark != 0) {
-                        drawCircle(if (node.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(node.title, nameScale) / 2f - 12f) * unit, 242f * unit))
-                    }
                 } else {
-                    ps2TextCentred(font, I18n.get("ps2.empty"), cx, 222f, unit, Ps2Colors.Dim, 0.8f)
+                    // One item at a time, as the console shows them: its name, its marker and its value.
+                    if (node != null) {
+                        val nameCol = if (editing != null) Ps2Colors.Text else Ps2Colors.Selected
+                        val nameScale = fit(node.title, 330f)
+                        ps2TextCentred(font, node.title, cx, 216f, unit, nameCol, nameScale, shown)
+                        if (node.title.isNotEmpty() && items.size > 1 && editing == null) {
+                            drawUpDown(593f, 216f, unit, shown)
+                            // Where in the list this is, under the marker, as the console numbers its
+                            // cards ("/1"): a long list stays findable one item at a time.
+                            ps2TextCentred(font, "${focus + 1}/${items.size}", 606f, 258f, unit, Ps2Colors.Dim, 0.5f, shown)
+                        }
+                        when {
+                            // By key: a live list builds its items anew on every read.
+                            editing != null && editing.node.key == node.key -> drawEditor(font, editing, cx, 252f, unit)
+                            node is Ps2Node.Setting -> node.value().let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Text, fit(v, VALUE_WIDTH), shown) }
+                            else -> node.subtitle?.let { v -> ps2TextCentred(font, v, cx, 252f, unit, Ps2Colors.Dim, min(0.75f, fit(v, VALUE_WIDTH)), shown) }
+                        }
+                        if (node is Ps2Node.Setting && node.mark != 0) {
+                            drawCircle(if (node.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(node.title, nameScale) / 2f - 12f) * unit, 242f * unit))
+                        }
+                    } else {
+                        ps2TextCentred(font, I18n.get("ps2.empty"), cx, 222f, unit, Ps2Colors.Dim, 0.8f)
+                    }
                 }
             }
             spans = if (shown >= 1f && !exiting) ps2Hints(font, hints, unit) else emptyList()
