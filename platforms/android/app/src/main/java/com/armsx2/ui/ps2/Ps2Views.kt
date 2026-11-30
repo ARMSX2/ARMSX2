@@ -594,71 +594,77 @@ internal fun Ps2KeyboardOverlay() {
     val shown = if (kb.password.value) "*".repeat(text.length) else text
     var blink by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { blink = System.currentTimeMillis(); delay(400) } }
-    Ps2FrameBox { unit, _, _ ->
-        val layout = remember(rows) { keyLayout(rows) }
-        var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
-        Box(
-            Modifier.fillMaxSize().pointerInput(rows, unit) {
-                detectTapGestures { p ->
-                    val fx = p.x / unit; val fy = p.y / unit
-                    if (fy > 392f) {
-                        when (ps2HintAt(spans, fx)) {
-                            Ps2Button.SQUARE -> kb.backspace()
-                            Ps2Button.CROSS -> kb.press()
-                            Ps2Button.CIRCLE -> kb.close()
-                            else -> {}
+    // Drawn over every screen rather than inside PS2 Mode's own (Ps2Layers), so held left to right
+    // here too: in Arabic or Persian its rows of keys came out reversed.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+    ) {
+        Ps2FrameBox { unit, _, _ ->
+            val layout = remember(rows) { keyLayout(rows) }
+            var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
+            Box(
+                Modifier.fillMaxSize().pointerInput(rows, unit) {
+                    detectTapGestures { p ->
+                        val fx = p.x / unit; val fy = p.y / unit
+                        if (fy > 392f) {
+                            when (ps2HintAt(spans, fx)) {
+                                Ps2Button.SQUARE -> kb.backspace()
+                                Ps2Button.CROSS -> kb.press()
+                                Ps2Button.CIRCLE -> kb.close()
+                                else -> {}
+                            }
+                            return@detectTapGestures
                         }
-                        return@detectTapGestures
+                        val hit = layout.firstOrNull { fx in it.x0..it.x1 && fy in it.y0..it.y1 } ?: return@detectTapGestures
+                        kb.row.intValue = hit.row
+                        kb.col.intValue = hit.col
+                        kb.pressKey(rows[hit.row][hit.col])
                     }
-                    val hit = layout.firstOrNull { fx in it.x0..it.x1 && fy in it.y0..it.y1 } ?: return@detectTapGestures
-                    kb.row.intValue = hit.row
-                    kb.col.intValue = hit.col
-                    kb.pressKey(rows[hit.row][hit.col])
-                }
-            },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(Color.Black.copy(alpha = 0.9f))
-                val hint = kb.hint
-                ps2TextCentred(font, hint, 320f, 64f, unit, Ps2Colors.Title, fitScale(font, hint, 0.8f, 560f))
-                // The typed text on its band, its end always in sight.
-                drawRect(Color(0xFF0E0E22), Offset(70f * unit, 104f * unit), Size(500f * unit, 38f * unit))
-                drawRect(Color(0xFF4A4A6A), Offset(70f * unit, 104f * unit), Size(500f * unit, 38f * unit), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * unit))
-                val scale = 0.75f
-                var visible = shown
-                while (visible.isNotEmpty() && font.width(visible, scale) > 470f) visible = visible.drop(1)
-                ps2Text(font, visible, 82f, 105f, unit, Color.White, scale)
-                if ((blink / 400) % 2 == 0L) {
-                    val cx = 82f + font.width(visible, scale) + 1f
-                    drawRect(Ps2Colors.Selected, Offset(cx * unit, 112f * unit), Size(2.5f * unit, 24f * unit))
-                }
-                val r = kb.row.intValue; val cc = kb.col.intValue
-                for (k in layout) {
-                    val key = rows[k.row][k.col]
-                    val on = k.row == r && k.col == cc
-                    val cx = (k.x0 + k.x1) / 2f; val cy = (k.y0 + k.y1) / 2f
-                    if (on) {
-                        val rad = max(k.x1 - k.x0, k.y1 - k.y0) * 0.75f * unit
-                        drawCircle(
-                            Brush.radialGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0f)), center = Offset(cx * unit, cy * unit), radius = rad),
-                            radius = rad, center = Offset(cx * unit, cy * unit),
-                        )
+                },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Color.Black.copy(alpha = 0.9f))
+                    val hint = kb.hint
+                    ps2TextCentred(font, hint, 320f, 64f, unit, Ps2Colors.Title, fitScale(font, hint, 0.8f, 560f))
+                    // The typed text on its band, its end always in sight.
+                    drawRect(Color(0xFF0E0E22), Offset(70f * unit, 104f * unit), Size(500f * unit, 38f * unit))
+                    drawRect(Color(0xFF4A4A6A), Offset(70f * unit, 104f * unit), Size(500f * unit, 38f * unit), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * unit))
+                    val scale = 0.75f
+                    var visible = shown
+                    while (visible.isNotEmpty() && font.width(visible, scale) > 470f) visible = visible.drop(1)
+                    ps2Text(font, visible, 82f, 105f, unit, Color.White, scale)
+                    if ((blink / 400) % 2 == 0L) {
+                        val cx = 82f + font.width(visible, scale) + 1f
+                        drawRect(Ps2Colors.Selected, Offset(cx * unit, 112f * unit), Size(2.5f * unit, 24f * unit))
                     }
-                    val label = kb.glyphOf(key)
-                    val lit = key == LibraryKeyboard.SHIFT && kb.shifted.value
-                    val col = when { on -> Ps2Colors.Selected; lit -> Ps2Colors.Choice; else -> Color(0xFF9A9A9A) }
-                    val s = fitScale(font, label, if (label.length > 1) 0.6f else 0.8f, k.x1 - k.x0 - 6f)
-                    ps2TextCentred(font, label, cx, cy - 20f * s, unit, col, s)
+                    val r = kb.row.intValue; val cc = kb.col.intValue
+                    for (k in layout) {
+                        val key = rows[k.row][k.col]
+                        val on = k.row == r && k.col == cc
+                        val cx = (k.x0 + k.x1) / 2f; val cy = (k.y0 + k.y1) / 2f
+                        if (on) {
+                            val rad = max(k.x1 - k.x0, k.y1 - k.y0) * 0.75f * unit
+                            drawCircle(
+                                Brush.radialGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0f)), center = Offset(cx * unit, cy * unit), radius = rad),
+                                radius = rad, center = Offset(cx * unit, cy * unit),
+                            )
+                        }
+                        val label = kb.glyphOf(key)
+                        val lit = key == LibraryKeyboard.SHIFT && kb.shifted.value
+                        val col = when { on -> Ps2Colors.Selected; lit -> Ps2Colors.Choice; else -> Color(0xFF9A9A9A) }
+                        val s = fitScale(font, label, if (label.length > 1) 0.6f else 0.8f, k.x1 - k.x0 - 6f)
+                        ps2TextCentred(font, label, cx, cy - 20f * s, unit, col, s)
+                    }
+                    spans = ps2Hints(
+                        font,
+                        listOf(
+                            Ps2Hint(Ps2Button.SQUARE, I18n.get("action.delete")),
+                            Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")),
+                            Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back")),
+                        ),
+                        unit,
+                    )
                 }
-                spans = ps2Hints(
-                    font,
-                    listOf(
-                        Ps2Hint(Ps2Button.SQUARE, I18n.get("action.delete")),
-                        Ps2Hint(Ps2Button.CROSS, I18n.get("ps2.enter")),
-                        Ps2Hint(Ps2Button.CIRCLE, I18n.get("action.back")),
-                    ),
-                    unit,
-                )
             }
         }
     }
