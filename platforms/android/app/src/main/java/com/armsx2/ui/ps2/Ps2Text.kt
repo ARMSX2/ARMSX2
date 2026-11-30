@@ -56,7 +56,19 @@ class Ps2ComposeFont(
     private val otherWidths = HashMap<Char, Float>()
 
     /** Width of [text] in frame pixels at [scale]. */
-    fun width(text: String, scale: Float = 1f): Float = glyphs.width(text, scale) { otherWidth(it) }
+    fun width(text: String, scale: Float = 1f): Float =
+        if (readsRtl(text)) lineWidth(text) * scale else glyphs.width(text, scale) { otherWidth(it) }
+
+    /**
+     * A line in a right-to-left script ([readsRtl]) measured whole in the system face, as [ps2Text]
+     * draws it: joined letters run narrower than the same letters set one by one. Kept per line, as
+     * the lists measure the same few lines every frame and wrapping measures each line's growing start.
+     */
+    private fun lineWidth(text: String): Float = lineWidths.getOrPut(text) { other.measureText(rtlLine(text)) + 3f }
+
+    private val lineWidths = object : LinkedHashMap<String, Float>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean = size > 512
+    }
 
     /**
      * The face's outline and fill, made once and set for each letter as it is drawn (always on the
@@ -127,6 +139,19 @@ class Ps2ComposeFont(
         const val OTHER_BASELINE = 29f
     }
 }
+
+/**
+ * Whether [text] holds letters of a right-to-left script (Arabic, Persian). Such a line goes to the
+ * system face whole ([ps2Text]): set letter by letter, as other scripts beyond ASCII are, it came out
+ * unjoined and in the order it is stored, which reads backwards.
+ */
+internal fun readsRtl(text: String): Boolean = text.any {
+    val d = Character.getDirectionality(it)
+    d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+}
+
+/** [text] as the system face draws it: the BIOS's Memory Card mark, a symbol of its own sheet, spelled out. */
+internal fun rtlLine(text: String): String = text.replace(Ps2ComposeFont.PS2_MARK.toString(), "(PS2)")
 
 /** What PS2 Mode's Compose screens need from the BIOS, read once when PS2 Mode starts. */
 object Ps2Assets {
@@ -199,6 +224,29 @@ fun DrawScope.ps2Text(
     alpha: Float = 1f,
 ) {
     if (alpha <= 0f) return
+    if (readsRtl(text)) {
+        // The whole line in the system face, through Android's text layout: its letters joined and
+        // the line laid out right to left (digits and Latin words in it as they read), in the same
+        // light fill inside a dark outline as the face's single letters below.
+        val size = Ps2ComposeFont.OTHER_SIZE * scale * unit
+        val bx = (x + 1.5f * scale) * unit
+        val by = (y + Ps2ComposeFont.OTHER_BASELINE * scale) * unit
+        val line = rtlLine(text)
+        drawIntoCanvas { canvas ->
+            val stroke = font.otherStroke.apply {
+                textSize = size
+                strokeWidth = 3f * scale * unit
+                this.color = Color.Black.copy(alpha = alpha).toArgb()
+            }
+            val fill = font.otherFill.apply {
+                textSize = size
+                this.color = color.copy(alpha = alpha * color.alpha).toArgb()
+            }
+            canvas.nativeCanvas.drawText(line, bx, by, stroke)
+            canvas.nativeCanvas.drawText(line, bx, by, fill)
+        }
+        return
+    }
     val tint = ColorFilter.tint(color, BlendMode.Modulate)
     var px = x
     for (ch in text) {
