@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -176,6 +177,43 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 true
             },
     ) {
+        // The Controls screen's Preview, from here too: where the controller's settings are is
+        // where it is looked for. Not over a game, whose menu has the Controls screen itself.
+        if (com.armsx2.runtime.MainActivityRuntime.currentGame.value == null) {
+            val openPreview = {
+                com.armsx2.ui.controls.ControllerManagerViewModel.openSection = com.armsx2.ui.controls.ControllerSection.Preview
+                com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.ControllerManager)
+            }
+            Surface(
+                onClick = openPreview,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                    .controllerFocusable("pad.preview", RoundedCornerShape(20.dp), onConfirm = openPreview),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier.size(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                            Text("🕹️", fontSize = 23.sp)
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(str("pad.preview.title"), style = MaterialTheme.typography.titleMedium)
+                        Text(str("pad.preview.description"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
+                }
+            }
+        }
         Text(
             str("pad.instruction.tapThenPress"),
             color = Color(0xFFBBBBBB),

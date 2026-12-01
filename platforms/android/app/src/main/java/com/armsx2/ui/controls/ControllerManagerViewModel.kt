@@ -29,8 +29,17 @@ data class ControllerManagerUiState(
 )
 
 class ControllerManagerViewModel(application: Application) : AndroidViewModel(application) {
-    var state = androidx.compose.runtime.mutableStateOf(ControllerManagerUiState())
+    var state = androidx.compose.runtime.mutableStateOf(ControllerManagerUiState(section = openSection ?: ControllerSection.Buttons))
         private set
+
+    init {
+        openSection = null
+    }
+
+    companion object {
+        /** The section the Controls screen opens on next (Settings > Controls' Controller Preview asks for its own). */
+        var openSection: ControllerSection? = null
+    }
 
     fun refresh() {
         state.value = state.value.copy(

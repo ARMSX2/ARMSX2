@@ -50,7 +50,11 @@ import com.armsx2.ui.settings.controllerFocusable
 @Composable
 fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerViewModel = viewModel()) {
     val state = viewModel.state.value
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+        // Opened for a section (Settings > Controls' Controller Preview): the view model may outlive one visit.
+        ControllerManagerViewModel.openSection?.let { viewModel.setSection(it); ControllerManagerViewModel.openSection = null }
+    }
     DisposableEffect(viewModel) { onDispose(viewModel::cancelCapture) }
 
     ArmsBackdrop {
