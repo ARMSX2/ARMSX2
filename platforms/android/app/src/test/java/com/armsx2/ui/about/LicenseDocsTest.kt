@@ -45,7 +45,7 @@ class LicenseDocsTest {
     @Test
     fun theAndroidListEndsWithTheApacheLicense() {
         val entries = LicenseDocs.parse(android.readText())
-        assertEquals(21, entries.size)
+        assertEquals(22, entries.size)
         assertEquals(entries.size, entries.map { it.id }.toSet().size)
         assertTrue(entries.all { it.preformatted && it.text.isNotBlank() })
         val apache = entries.last()
@@ -53,6 +53,10 @@ class LicenseDocsTest {
         assertTrue(apache.text.contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"))
         val webrtc = entries.single { it.id == "webrtc" }
         assertTrue(webrtc.text.startsWith("Copyright (c) 2011, The WebRTC project authors."))
+        // PS2 Mode's CD and DVD players' FFmpeg, by the license it is built under.
+        val ffmpeg = entries.single { it.id == "ffmpeg" }
+        assertEquals("FFmpeg", ffmpeg.name)
+        assertTrue(ffmpeg.text.contains("GNU Lesser General Public License"))
     }
 
     @Test
