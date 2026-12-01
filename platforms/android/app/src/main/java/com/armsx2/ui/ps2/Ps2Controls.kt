@@ -173,23 +173,19 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
 
 /**
  * Controller Preview as PS2 Mode lists it: the pad's name, the PS2 buttons it presses now (through
- * Player 1's mapping, named as Controls names them), where the sticks and the analog triggers stand,
- * and whether the preview keeps the pad from the menus (holding B hands it back). Open while its page
- * is: its host comes and goes with it. Contributed by JMaio (PR #1099).
+ * Player 1's mapping, named as Controls names them), and where the sticks and the analog triggers
+ * stand; the page has the pad until B is held, which leaves it. Open while its page is: its host comes
+ * and goes with it. Contributed by JMaio (PR #1099).
  */
 @Composable
 internal fun ps2PreviewNode(): Ps2Node.Folder {
-    val (on, off) = ps2OnOff()
     val title = str("pad.preview.title")
-    val desc = str("pad.preview.description")
     val noPad = str("pad.preview.noController")
     val connect = str("pad.preview.connectHint")
     val pressedWord = str("pad.preview.pressed")
     val noneWord = str("pad.gesture.none")
     val leftWord = str("pad.leftStick.label")
     val rightWord = str("pad.rightStick.label")
-    val capture = str("pad.preview.capture.label")
-    val captureDesc = str("pad.preview.capture.description")
     val holdB = str("pad.preview.holdB")
     fun stick(x: Float, y: Float) = String.format(java.util.Locale.US, "X %+.2f   Y %+.2f", x, y)
     fun trigger(v: Float) = if (v < 0f) "-" else String.format(java.util.Locale.US, "%.2f", v)
@@ -208,23 +204,16 @@ internal fun ps2PreviewNode(): Ps2Node.Folder {
         val name = s.deviceName.value
         val pressed = s.pressedTargets()
         val names = ControllerMappings.actions.filter { it.targetKeyCode in pressed }.joinToString(", ") { it.label }
+        // The pad's name, what it presses and where its sticks and triggers stand, all in the one
+        // screenful the pad can't scroll while the page has it; then the way out. Holding B leaves
+        // (it takes the pad until then), so there is no Capture switch here.
         buildList {
-            add(Ps2Node.Line("preview.desc", desc, Ps2LineStyle.DIM))
-            // The way out first, where it is read before the pad is taken.
-            if (s.captureInput.value) add(Ps2Node.Line("preview.holdB", holdB, Ps2LineStyle.DIM))
             add(Ps2Node.Action("preview.pad", name ?: noPad, sub = if (name == null) connect else null) {})
             add(Ps2Node.Action("preview.pressed", pressedWord, sub = names.ifEmpty { noneWord }) {})
             add(Ps2Node.Action("preview.left", leftWord, sub = stick(s.leftX.floatValue, s.leftY.floatValue)) {})
             add(Ps2Node.Action("preview.right", rightWord, sub = stick(s.rightX.floatValue, s.rightY.floatValue)) {})
             add(Ps2Node.Action("preview.triggers", "L2 / R2", sub = "${trigger(s.leftTrigger.floatValue)} / ${trigger(s.rightTrigger.floatValue)}") {})
-            add(
-                Ps2Node.Setting(
-                    "preview.capture", capture,
-                    Ps2Editor.Toggle({ s.captureInput.value }) { s.captureInput.value = it },
-                    { if (s.captureInput.value) on else off },
-                    description = captureDesc,
-                ),
-            )
+            add(Ps2Node.Line("preview.holdB", holdB, Ps2LineStyle.DIM))
         }
     }
 }
