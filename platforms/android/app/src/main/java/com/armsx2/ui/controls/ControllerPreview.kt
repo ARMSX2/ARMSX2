@@ -81,8 +81,24 @@ private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
             if (name == null) {
                 Text(str("pad.preview.connectHint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PadPicture(Modifier.fillMaxWidth().aspectRatio(2f))
-            PadReadings()
+            // Side by side where the screen is wide (a landscape handheld): the picture at full width
+            // ran past the bottom of the screen and the readings under it with it.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= 600.dp) {
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        PadPicture(Modifier.weight(0.62f).aspectRatio(2f))
+                        Box(Modifier.weight(0.38f)) { PadReadings() }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PadPicture(Modifier.fillMaxWidth().aspectRatio(2f))
+                        PadReadings()
+                    }
+                }
+            }
         }
     }
 }
