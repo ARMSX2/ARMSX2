@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "Bu dosya ARMSX2'nin okuyabildiği bir hafıza kartı değil, bu yüzden hiçbir şey değiştirilmedi.",
  "memcard.import.cantReplace": "Mevcut kart değiştirilemedi, bu yüzden olduğu gibi kaldı.",
  "touch.editor.stickTapOff": "Çubuğa Dokun L3/R3 Kapalı",
- "touch.editor.stickTapOn": "Çubuğa Dokun L3/R3 Açık"
+ "touch.editor.stickTapOn": "Çubuğa Dokun L3/R3 Açık",
+  "pad.section.preview": "Önizleme",
+  "pad.preview.title": "Kumanda Önizlemesi",
+  "pad.preview.description": "Düğmelere basın ve çubukları hareket ettirin; oyunlarınızın düğme eşlemenizle onları nasıl aldığını görün.",
+  "pad.preview.noController": "Kumanda algılanmadı.",
+  "pad.preview.connectHint": "Bir kumanda bağlayın ve bir düğmeye basın.",
+  "pad.preview.capture.label": "Girişi yakala",
+  "pad.preview.capture.description": "Açıkken kumanda, menülerde gezinmek yerine burada test edilir.",
+  "pad.preview.holdB": "Kumandayı menülerde yeniden kullanmak için B'yi iki saniye basılı tutun.",
+  "pad.preview.pressed": "Basılı",
+  "ps2.browser.leaveAsk": "Tarayıcıdan çıkılsın mı?",
+  "ps2.browser.leaveHint": "Bu soruyu Tarayıcı Ayarları'ndan kapatabilirsiniz.",
+  "ps2.browser.askLeave": "Çıkmadan Önce Sor",
+  "ps2.browser.askLeave.desc": "Tarayıcıdan ana menüye çıkmadan önce sorar."
 }

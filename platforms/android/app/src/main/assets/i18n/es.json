@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "Ese archivo no es una memory card que ARMSX2 pueda leer, así que no se reemplazó nada.",
  "memcard.import.cantReplace": "No se pudo reemplazar la memory card existente, así que sigue igual.",
  "touch.editor.stickTapOff": "Tocar joystick L3/R3 apagado",
- "touch.editor.stickTapOn": "Tocar joystick L3/R3 encendido"
+ "touch.editor.stickTapOn": "Tocar joystick L3/R3 encendido",
+  "pad.section.preview": "Vista previa",
+  "pad.preview.title": "Vista previa del mando",
+  "pad.preview.description": "Pulsa botones y mueve los sticks para verlos tal como los reciben tus juegos, con tu asignación de botones.",
+  "pad.preview.noController": "No se ha detectado ningún mando.",
+  "pad.preview.connectHint": "Conecta un mando y pulsa un botón.",
+  "pad.preview.capture.label": "Capturar entrada",
+  "pad.preview.capture.description": "Si está activado, el mando se prueba aquí en lugar de moverse por los menús.",
+  "pad.preview.holdB": "Mantén pulsado B dos segundos para volver a usar el mando en los menús.",
+  "pad.preview.pressed": "Pulsado",
+  "ps2.browser.leaveAsk": "¿Salir del navegador?",
+  "ps2.browser.leaveHint": "Puedes desactivar esta pregunta en los ajustes del navegador.",
+  "ps2.browser.askLeave": "Preguntar antes de salir",
+  "ps2.browser.askLeave.desc": "Pregunta antes de que salgas del navegador al menú principal."
 }

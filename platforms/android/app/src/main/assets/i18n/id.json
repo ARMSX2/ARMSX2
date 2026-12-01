@@ -2392,5 +2392,18 @@
   "memcard.import.notCard": "File itu bukan memory card yang bisa dibaca ARMSX2, jadi tidak ada yang diganti.",
   "memcard.import.cantReplace": "Kartu yang ada tidak dapat diganti, jadi tetap seperti semula.",
   "touch.editor.stickTapOff": "Ketuk Stik L3/R3 Mati",
-  "touch.editor.stickTapOn": "Ketuk Stik L3/R3 Aktif"
+  "touch.editor.stickTapOn": "Ketuk Stik L3/R3 Aktif",
+  "pad.section.preview": "Pratinjau",
+  "pad.preview.title": "Pratinjau Controller",
+  "pad.preview.description": "Tekan tombol dan gerakkan stik untuk melihatnya seperti yang diterima game Anda, melalui pemetaan tombol Anda.",
+  "pad.preview.noController": "Tidak ada controller yang terdeteksi.",
+  "pad.preview.connectHint": "Hubungkan controller dan tekan sebuah tombol.",
+  "pad.preview.capture.label": "Tangkap input",
+  "pad.preview.capture.description": "Saat aktif, controller diuji di sini, bukan untuk berpindah di menu.",
+  "pad.preview.holdB": "Tahan B selama dua detik untuk memakai controller di menu lagi.",
+  "pad.preview.pressed": "Ditekan",
+  "ps2.browser.leaveAsk": "Keluar dari Browser?",
+  "ps2.browser.leaveHint": "Anda dapat mematikan pertanyaan ini di Pengaturan Browser.",
+  "ps2.browser.askLeave": "Tanya Sebelum Keluar",
+  "ps2.browser.askLeave.desc": "Bertanya sebelum Anda keluar dari Browser ke menu utama."
 }

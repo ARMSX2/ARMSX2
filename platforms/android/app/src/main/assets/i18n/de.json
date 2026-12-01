@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "Diese Datei ist keine Memory Card, die ARMSX2 lesen kann, daher wurde nichts ersetzt.",
  "memcard.import.cantReplace": "Die vorhandene Karte konnte nicht ersetzt werden und ist unverändert.",
  "touch.editor.stickTapOff": "Stick antippen L3/R3 aus",
- "touch.editor.stickTapOn": "Stick antippen L3/R3 ein"
+ "touch.editor.stickTapOn": "Stick antippen L3/R3 ein",
+  "pad.section.preview": "Vorschau",
+  "pad.preview.title": "Controller-Vorschau",
+  "pad.preview.description": "Drücke Tasten und bewege die Sticks, um sie so zu sehen, wie deine Spiele sie über deine Tastenbelegung erhalten.",
+  "pad.preview.noController": "Kein Controller erkannt.",
+  "pad.preview.connectHint": "Schließe einen Controller an und drücke eine Taste.",
+  "pad.preview.capture.label": "Eingabe abfangen",
+  "pad.preview.capture.description": "Wenn aktiv, wird der Controller hier getestet, statt durch die Menüs zu navigieren.",
+  "pad.preview.holdB": "Halte B zwei Sekunden lang gedrückt, um den Controller wieder in den Menüs zu verwenden.",
+  "pad.preview.pressed": "Gedrückt",
+  "ps2.browser.leaveAsk": "Browser verlassen?",
+  "ps2.browser.leaveHint": "Du kannst diese Frage in den Browser-Einstellungen ausschalten.",
+  "ps2.browser.askLeave": "Vor dem Verlassen fragen",
+  "ps2.browser.askLeave.desc": "Fragt nach, bevor du den Browser zum Hauptmenü verlässt."
 }

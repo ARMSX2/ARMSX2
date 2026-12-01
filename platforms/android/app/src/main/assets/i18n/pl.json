@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "Ten plik nie jest kartą pamięci, którą ARMSX2 potrafi odczytać, więc niczego nie zastąpiono.",
  "memcard.import.cantReplace": "Nie udało się zastąpić obecnej karty, więc pozostała bez zmian.",
  "touch.editor.stickTapOff": "Stuknięcie drążka L3/R3 wyłączone",
- "touch.editor.stickTapOn": "Stuknięcie drążka L3/R3 włączone"
+ "touch.editor.stickTapOn": "Stuknięcie drążka L3/R3 włączone",
+  "pad.section.preview": "Podgląd",
+  "pad.preview.title": "Podgląd kontrolera",
+  "pad.preview.description": "Naciskaj przyciski i ruszaj gałkami, aby zobaczyć je tak, jak otrzymują je twoje gry, zgodnie z mapowaniem przycisków.",
+  "pad.preview.noController": "Nie wykryto kontrolera.",
+  "pad.preview.connectHint": "Podłącz kontroler i naciśnij przycisk.",
+  "pad.preview.capture.label": "Przechwytuj sterowanie",
+  "pad.preview.capture.description": "Gdy włączone, kontroler jest testowany tutaj zamiast poruszać się po menu.",
+  "pad.preview.holdB": "Przytrzymaj B przez dwie sekundy, aby znów używać kontrolera w menu.",
+  "pad.preview.pressed": "Wciśnięte",
+  "ps2.browser.leaveAsk": "Opuścić przeglądarkę?",
+  "ps2.browser.leaveHint": "To pytanie możesz wyłączyć w ustawieniach przeglądarki.",
+  "ps2.browser.askLeave": "Pytaj przed wyjściem",
+  "ps2.browser.askLeave.desc": "Pyta, zanim opuścisz przeglądarkę i wrócisz do menu głównego."
 }

@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "이 파일은 ARMSX2가 읽을 수 있는 메모리 카드가 아니므로 아무것도 바꾸지 않았습니다.",
  "memcard.import.cantReplace": "기존 카드를 바꿀 수 없어 그대로 두었습니다.",
  "touch.editor.stickTapOff": "스틱 탭 L3/R3 끄기",
- "touch.editor.stickTapOn": "스틱 탭 L3/R3 켜기"
+ "touch.editor.stickTapOn": "스틱 탭 L3/R3 켜기",
+  "pad.section.preview": "미리보기",
+  "pad.preview.title": "컨트롤러 미리보기",
+  "pad.preview.description": "버튼을 누르고 스틱을 움직이면 버튼 매핑을 거쳐 게임에 전달되는 그대로 보여 줍니다.",
+  "pad.preview.noController": "감지된 컨트롤러가 없습니다.",
+  "pad.preview.connectHint": "컨트롤러를 연결하고 버튼을 누르세요.",
+  "pad.preview.capture.label": "입력 캡처",
+  "pad.preview.capture.description": "켜져 있으면 메뉴를 이동하는 대신 여기서 컨트롤러를 테스트합니다.",
+  "pad.preview.holdB": "B를 2초 동안 누르고 있으면 메뉴에서 다시 컨트롤러를 사용할 수 있습니다.",
+  "pad.preview.pressed": "눌림",
+  "ps2.browser.leaveAsk": "브라우저를 나가시겠습니까?",
+  "ps2.browser.leaveHint": "이 질문은 브라우저 설정에서 끌 수 있습니다.",
+  "ps2.browser.askLeave": "나가기 전에 묻기",
+  "ps2.browser.askLeave.desc": "브라우저에서 메인 메뉴로 나가기 전에 묻습니다."
 }

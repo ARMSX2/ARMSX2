@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerMappings
+import com.armsx2.input.ControllerPreviewState
 import com.armsx2.input.PadRouter
 import com.armsx2.ui.controls.ControllerManagerViewModel
 
@@ -68,6 +69,7 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
     }
 
     fun playerName(p: Int) = when (p) { 0 -> player1; 1 -> player2; else -> players[p] }
+    val preview = ps2PreviewNode()
 
     fun bindings(): List<Ps2Node> {
         val s = vm.state.value
@@ -140,6 +142,7 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
             add(Ps2Node.Folder("controls.buttons", buttonsTitle, layout = Ps2Layout.ROWS, live = true) { listOf(Ps2Node.Line("controls.buttons.help", buttonsHelp, Ps2LineStyle.DIM)) + bindings() })
             add(Ps2Node.Folder("controls.profiles", profilesTitle, layout = Ps2Layout.ROWS, live = true) { profiles() })
             add(Ps2Node.Folder("controls.hotkeys", hotkeysTitle, layout = Ps2Layout.ROWS, live = true) { hotkeys() })
+            add(preview)
             add(toggle("controls.rumble", rumble, rumbleDesc, { vm.state.value.rumble }) { vm.setRumble(it) })
             add(toggle("controls.multitap", multitap, multitapDesc, { vm.state.value.multitap }) { vm.setMultitap(it) })
             add(toggle("controls.dpad", dpad, dpadDesc, { vm.state.value.dpadAsStick }) { vm.setDpadAsStick(it) })
@@ -164,6 +167,61 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
             add(Ps2Node.Action("controls.reset", "$resetWord  (${playerName(s.player)})") {
                 controller.ask("$resetWord\n${playerName(vm.state.value.player)}", yes = resetWord) { vm.resetPlayer() }
             })
+        }
+    }
+}
+
+/**
+ * Controller Preview as PS2 Mode lists it: the pad's name, the PS2 buttons it presses now (through
+ * Player 1's mapping, named as Controls names them), where the sticks and the analog triggers stand,
+ * and whether the preview keeps the pad from the menus (holding B hands it back). Open while its page
+ * is: its host comes and goes with it. Contributed by JMaio (PR #1099).
+ */
+@Composable
+private fun ps2PreviewNode(): Ps2Node.Folder {
+    val (on, off) = ps2OnOff()
+    val title = str("pad.preview.title")
+    val desc = str("pad.preview.description")
+    val noPad = str("pad.preview.noController")
+    val connect = str("pad.preview.connectHint")
+    val pressedWord = str("pad.preview.pressed")
+    val noneWord = str("pad.gesture.none")
+    val leftWord = str("pad.leftStick.label")
+    val rightWord = str("pad.rightStick.label")
+    val capture = str("pad.preview.capture.label")
+    val captureDesc = str("pad.preview.capture.description")
+    val holdB = str("pad.preview.holdB")
+    fun stick(x: Float, y: Float) = String.format(java.util.Locale.US, "X %+.2f   Y %+.2f", x, y)
+    fun trigger(v: Float) = if (v < 0f) "-" else String.format(java.util.Locale.US, "%.2f", v)
+    return Ps2Node.Folder(
+        "controls.preview", title, layout = Ps2Layout.ROWS, live = true,
+        host = {
+            DisposableEffect(Unit) {
+                ControllerPreviewState.open()
+                onDispose { ControllerPreviewState.close() }
+            }
+        },
+    ) {
+        val s = ControllerPreviewState
+        val name = s.deviceName.value
+        val pressed = s.pressedTargets()
+        val names = ControllerMappings.actions.filter { it.targetKeyCode in pressed }.joinToString(", ") { it.label }
+        buildList {
+            add(Ps2Node.Line("preview.desc", desc, Ps2LineStyle.DIM))
+            add(Ps2Node.Action("preview.pad", name ?: noPad, sub = if (name == null) connect else null) {})
+            add(Ps2Node.Action("preview.pressed", pressedWord, sub = names.ifEmpty { noneWord }) {})
+            add(Ps2Node.Action("preview.left", leftWord, sub = stick(s.leftX.floatValue, s.leftY.floatValue)) {})
+            add(Ps2Node.Action("preview.right", rightWord, sub = stick(s.rightX.floatValue, s.rightY.floatValue)) {})
+            add(Ps2Node.Action("preview.triggers", "L2 / R2", sub = "${trigger(s.leftTrigger.floatValue)} / ${trigger(s.rightTrigger.floatValue)}") {})
+            add(
+                Ps2Node.Setting(
+                    "preview.capture", capture,
+                    Ps2Editor.Toggle({ s.captureInput.value }) { s.captureInput.value = it },
+                    { if (s.captureInput.value) on else off },
+                    description = captureDesc,
+                ),
+            )
+            if (s.captureInput.value) add(Ps2Node.Line("preview.holdB", holdB, Ps2LineStyle.DIM))
         }
     }
 }

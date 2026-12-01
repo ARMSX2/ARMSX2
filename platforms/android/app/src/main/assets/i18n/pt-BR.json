@@ -2394,5 +2394,18 @@
  "memcard.import.notCard": "Esse arquivo não é um memory card que o ARMSX2 consiga ler, então nada foi substituído.",
  "memcard.import.cantReplace": "Não foi possível substituir o memory card existente, então ele continua igual.",
  "touch.editor.stickTapOff": "Toque no analógico L3/R3 desativado",
- "touch.editor.stickTapOn": "Toque no analógico L3/R3 ativado"
+ "touch.editor.stickTapOn": "Toque no analógico L3/R3 ativado",
+  "pad.section.preview": "Pré-visualização",
+  "pad.preview.title": "Pré-visualização do controle",
+  "pad.preview.description": "Pressione botões e mova os analógicos para vê-los como seus jogos os recebem, pelo seu mapeamento de botões.",
+  "pad.preview.noController": "Nenhum controle detectado.",
+  "pad.preview.connectHint": "Conecte um controle e pressione um botão.",
+  "pad.preview.capture.label": "Capturar entrada",
+  "pad.preview.capture.description": "Quando ativado, o controle é testado aqui em vez de navegar pelos menus.",
+  "pad.preview.holdB": "Segure B por dois segundos para usar o controle nos menus novamente.",
+  "pad.preview.pressed": "Pressionado",
+  "ps2.browser.leaveAsk": "Sair do navegador?",
+  "ps2.browser.leaveHint": "Você pode desativar esta pergunta nas configurações do navegador.",
+  "ps2.browser.askLeave": "Perguntar antes de sair",
+  "ps2.browser.askLeave.desc": "Pergunta antes de você sair do navegador para o menu principal."
 }

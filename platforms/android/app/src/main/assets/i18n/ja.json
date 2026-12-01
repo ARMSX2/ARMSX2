@@ -2392,5 +2392,18 @@
   "memcard.import.notCard": "このファイルは ARMSX2 で読めるメモリーカードではないため、何も置き換えていません。",
   "memcard.import.cantReplace": "既存のカードを置き換えられなかったため、そのままです。",
   "touch.editor.stickTapOff": "スティックタップで L3/R3 オフ",
-  "touch.editor.stickTapOn": "スティックタップで L3/R3 オン"
+  "touch.editor.stickTapOn": "スティックタップで L3/R3 オン",
+  "pad.section.preview": "プレビュー",
+  "pad.preview.title": "コントローラープレビュー",
+  "pad.preview.description": "ボタンを押したりスティックを動かしたりすると、ボタンマッピングを通してゲームに届くとおりに表示されます。",
+  "pad.preview.noController": "コントローラーが検出されません。",
+  "pad.preview.connectHint": "コントローラーを接続してボタンを押してください。",
+  "pad.preview.capture.label": "入力をキャプチャ",
+  "pad.preview.capture.description": "オンの間は、メニューを操作する代わりにここでコントローラーをテストします。",
+  "pad.preview.holdB": "Bを2秒間押し続けると、コントローラーでメニューを再び操作できます。",
+  "pad.preview.pressed": "押されている",
+  "ps2.browser.leaveAsk": "ブラウザを終了しますか？",
+  "ps2.browser.leaveHint": "この確認はブラウザの設定でオフにできます。",
+  "ps2.browser.askLeave": "終了前に確認",
+  "ps2.browser.askLeave.desc": "ブラウザからメインメニューに戻る前に確認します。"
 }

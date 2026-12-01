@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "این فایل کارت حافظه‌ای نیست که ARMSX2 بتواند بخواند، پس چیزی جایگزین نشد.",
  "memcard.import.cantReplace": "کارت موجود جایگزین نشد و بدون تغییر ماند.",
  "touch.editor.stickTapOff": "ضربه روی استیک L3/R3 خاموش",
- "touch.editor.stickTapOn": "ضربه روی استیک L3/R3 روشن"
+ "touch.editor.stickTapOn": "ضربه روی استیک L3/R3 روشن",
+  "pad.section.preview": "پیش‌نمایش",
+  "pad.preview.title": "پیش‌نمایش کنترلر",
+  "pad.preview.description": "دکمه‌ها را فشار دهید و استیک‌ها را حرکت دهید تا ببینید بازی‌هایتان با نقشه دکمه‌های شما آن‌ها را چگونه دریافت می‌کنند.",
+  "pad.preview.noController": "هیچ کنترلری شناسایی نشد.",
+  "pad.preview.connectHint": "یک کنترلر وصل کنید و یک دکمه را فشار دهید.",
+  "pad.preview.capture.label": "گرفتن ورودی",
+  "pad.preview.capture.description": "وقتی روشن است، کنترلر به‌جای جابه‌جایی در منوها، اینجا آزمایش می‌شود.",
+  "pad.preview.holdB": "دکمه B را دو ثانیه نگه دارید تا دوباره از کنترلر در منوها استفاده کنید.",
+  "pad.preview.pressed": "فشرده‌شده",
+  "ps2.browser.leaveAsk": "از مرورگر خارج می‌شوید؟",
+  "ps2.browser.leaveHint": "می‌توانید این پرسش را در تنظیمات مرورگر خاموش کنید.",
+  "ps2.browser.askLeave": "پرسیدن پیش از خروج",
+  "ps2.browser.askLeave.desc": "پیش از اینکه از مرورگر به منوی اصلی بروید، می‌پرسد."
 }

@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "هذا الملف ليس بطاقة ذاكرة يستطيع ARMSX2 قراءتها، لذا لم يتم استبدال شيء.",
  "memcard.import.cantReplace": "تعذر استبدال البطاقة الموجودة، لذا بقيت كما هي.",
  "touch.editor.stickTapOff": "نقر العصا L3/R3 معطّل",
- "touch.editor.stickTapOn": "نقر العصا L3/R3 مفعّل"
+ "touch.editor.stickTapOn": "نقر العصا L3/R3 مفعّل",
+  "pad.section.preview": "معاينة",
+  "pad.preview.title": "معاينة الذراع",
+  "pad.preview.description": "اضغط الأزرار وحرّك العصي لتراها كما تصل إلى ألعابك عبر خريطة الأزرار الخاصة بك.",
+  "pad.preview.noController": "لم يتم اكتشاف أي ذراع.",
+  "pad.preview.connectHint": "صِل ذراعًا واضغط زرًا.",
+  "pad.preview.capture.label": "التقاط الإدخال",
+  "pad.preview.capture.description": "عند تفعيله، يُختبر الذراع هنا بدلًا من التنقل في القوائم.",
+  "pad.preview.holdB": "اضغط مطولًا على B لمدة ثانيتين لاستخدام الذراع في القوائم مجددًا.",
+  "pad.preview.pressed": "مضغوط",
+  "ps2.browser.leaveAsk": "مغادرة المتصفح؟",
+  "ps2.browser.leaveHint": "يمكنك إيقاف هذا السؤال من إعدادات المتصفح.",
+  "ps2.browser.askLeave": "السؤال قبل المغادرة",
+  "ps2.browser.askLeave.desc": "يسأل قبل أن تغادر المتصفح إلى القائمة الرئيسية."
 }

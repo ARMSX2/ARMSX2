@@ -1,5 +1,7 @@
 package com.armsx2.input
 
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -9,14 +11,16 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 
 /**
- * Live snapshot of one physical controller, fed by MainActivityRuntime while the Controls
- * screen's Preview section is open.
+ * Live snapshot of one physical controller, fed by MainActivityRuntime while a Controller Preview
+ * is open: the Controls screen's Preview section, or PS2 Mode's under Controls.
  *
- * The settings screen is not the game: its frontend navigation consumes D-pad and stick
- * events, so the Preview section would either scroll away or never see a press. The runtime
- * therefore samples every pad event here BEFORE the navigation gates, and (when
- * [captureInput] is on) consumes it so the diagram can be tested without leaving the screen.
- * Purely observational from the app's point of view: nothing here changes how the pad plays.
+ * Contributed by JMaio (PR #1099).
+ *
+ * The menus take the pad, so the runtime samples every pad event here BEFORE PS2 Mode's menus and
+ * the frontend navigation see it, and while [captureInput] is on keeps it from them, so every button
+ * can be tried without moving through the menus. Holding B for two seconds hands the controller back
+ * to the menus ([captureInput] off); the system Back key always goes through. Nothing here changes
+ * how a game reads the pad.
  */
 object ControllerPreviewState {
     val active = mutableStateOf(false)
@@ -24,8 +28,6 @@ object ControllerPreviewState {
 
     val deviceId = mutableIntStateOf(-1)
     val deviceName = mutableStateOf<String?>(null)
-    val vendorId = mutableIntStateOf(0)
-    val productId = mutableIntStateOf(0)
 
     val leftX = mutableFloatStateOf(0f)
     val leftY = mutableFloatStateOf(0f)
@@ -37,32 +39,38 @@ object ControllerPreviewState {
     val hatX = mutableIntStateOf(0)
     val hatY = mutableIntStateOf(0)
 
-    /** Keyed by Android keycode; only held buttons are present. */
+    /** The physical keys held now, by Android keycode. */
     val buttons = mutableStateMapOf<Int, Boolean>()
-    /** Raw values for the axes this device actually reports. */
-    val rawAxes = mutableStateMapOf<Int, Float>()
-    val presentAxes = mutableStateOf<List<Int>>(emptyList())
 
-    private val RAW_AXES = intArrayOf(
-        MotionEvent.AXIS_X,
-        MotionEvent.AXIS_Y,
-        MotionEvent.AXIS_RX,
-        MotionEvent.AXIS_RY,
-        MotionEvent.AXIS_Z,
-        MotionEvent.AXIS_RZ,
-        MotionEvent.AXIS_LTRIGGER,
-        MotionEvent.AXIS_RTRIGGER,
-        MotionEvent.AXIS_BRAKE,
-        MotionEvent.AXIS_GAS,
-        MotionEvent.AXIS_HAT_X,
-        MotionEvent.AXIS_HAT_Y,
-    )
+    /** How long B is held before the pad goes back to the menus. */
+    private const val RELEASE_HOLD_MS = 2_000L
+    private val main = Handler(Looper.getMainLooper())
+    private val release = Runnable { if (active.value && buttons[KeyEvent.KEYCODE_BUTTON_B] == true) captureInput.value = false }
+
+    private val DPAD = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+
+    /** A preview opened: it listens and takes the pad, starting from the first pad connected. */
+    fun open() {
+        reset()
+        captureInput.value = true
+        active.value = true
+        PadRouter.connectedPads().firstOrNull()?.let { selectDevice(it.deviceId) }
+    }
+
+    /** The preview closed: the pad is the menus' again. */
+    fun close() {
+        active.value = false
+        reset()
+    }
 
     fun reset() {
+        main.removeCallbacks(release)
         deviceId.intValue = -1
         deviceName.value = null
-        vendorId.intValue = 0
-        productId.intValue = 0
+        clearInput()
+    }
+
+    private fun clearInput() {
         leftX.floatValue = 0f
         leftY.floatValue = 0f
         rightX.floatValue = 0f
@@ -72,23 +80,13 @@ object ControllerPreviewState {
         hatX.intValue = 0
         hatY.intValue = 0
         buttons.clear()
-        rawAxes.clear()
-        presentAxes.value = emptyList()
     }
 
-    /** Seed the name/axis list from a connected pad before it has sent anything. */
+    /** Seed the name from a connected pad before it has sent anything. */
     fun selectDevice(id: Int) {
         if (id < 0 || id == deviceId.intValue) return
         noteDevice(id)
-        leftX.floatValue = 0f
-        leftY.floatValue = 0f
-        rightX.floatValue = 0f
-        rightY.floatValue = 0f
-        leftTrigger.floatValue = -1f
-        rightTrigger.floatValue = -1f
-        hatX.intValue = 0
-        hatY.intValue = 0
-        buttons.clear()
+        clearInput()
     }
 
     fun onMotion(
@@ -110,39 +108,58 @@ object ControllerPreviewState {
         rightTrigger.floatValue = rt
         hatX.intValue = readHat(ev, MotionEvent.AXIS_HAT_X)
         hatY.intValue = readHat(ev, MotionEvent.AXIS_HAT_Y)
-        for (axis in presentAxes.value) {
-            val value = ev.getAxisValue(axis)
-            if (rawAxes[axis] != value) rawAxes[axis] = value
-        }
     }
 
     fun onKey(ev: KeyEvent, keyCode: Int) {
         if (!active.value || ev.deviceId < 0) return
         noteDevice(ev.deviceId)
         when (ev.action) {
-            KeyEvent.ACTION_DOWN -> buttons[keyCode] = true
-            KeyEvent.ACTION_UP -> buttons.remove(keyCode)
+            KeyEvent.ACTION_DOWN -> if (buttons[keyCode] != true) {
+                buttons[keyCode] = true
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                    main.removeCallbacks(release)
+                    main.postDelayed(release, RELEASE_HOLD_MS)
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                buttons.remove(keyCode)
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_B) main.removeCallbacks(release)
+            }
         }
+    }
+
+    /**
+     * The PS2 buttons pressed now as a game gets them: each held key through Player 1's mapping, the
+     * D-pad's hat as its four directions, and an analog trigger past halfway as L2 or R2.
+     */
+    fun pressedTargets(): Set<Int> {
+        val out = HashSet<Int>()
+        fun add(physical: Int) {
+            (ControllerMappings.targetForPhysical(physical) ?: physical.takeIf { it in DPAD })?.let(out::add)
+        }
+        buttons.keys.toList().forEach(::add)
+        val hx = hatX.intValue
+        val hy = hatY.intValue
+        if (hy < 0) add(KeyEvent.KEYCODE_DPAD_UP)
+        if (hy > 0) add(KeyEvent.KEYCODE_DPAD_DOWN)
+        if (hx < 0) add(KeyEvent.KEYCODE_DPAD_LEFT)
+        if (hx > 0) add(KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (leftTrigger.floatValue >= 0.5f) out += KeyEvent.KEYCODE_BUTTON_L2
+        if (rightTrigger.floatValue >= 0.5f) out += KeyEvent.KEYCODE_BUTTON_R2
+        return out
     }
 
     private fun noteDevice(id: Int) {
         if (id < 0 || id == deviceId.intValue) return
         deviceId.intValue = id
-        val dev = runCatching { InputDevice.getDevice(id) }.getOrNull()
-        deviceName.value = dev?.name ?: "Controller"
-        vendorId.intValue = dev?.vendorId ?: 0
-        productId.intValue = dev?.productId ?: 0
-        val axes = RAW_AXES.filter { dev?.getMotionRange(it) != null }
-        presentAxes.value = axes
-        rawAxes.clear()
-        axes.forEach { rawAxes[it] = 0f }
+        deviceName.value = runCatching { InputDevice.getDevice(id)?.name }.getOrNull() ?: "Controller"
     }
 
     private fun readHat(ev: MotionEvent, hatAxis: Int): Int {
         val hat = ev.getAxisValue(hatAxis)
         return when {
-            hat < 0f -> -1
-            hat > 0f -> 1
+            hat < -0.5f -> -1
+            hat > 0.5f -> 1
             else -> 0
         }
     }

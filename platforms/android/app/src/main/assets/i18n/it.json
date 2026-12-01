@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "Quel file non è una memory card che ARMSX2 può leggere, quindi non è stato sostituito nulla.",
  "memcard.import.cantReplace": "Non è stato possibile sostituire la card esistente, quindi è rimasta invariata.",
  "touch.editor.stickTapOff": "Tocco levetta L3/R3 disattivato",
- "touch.editor.stickTapOn": "Tocco levetta L3/R3 attivato"
+ "touch.editor.stickTapOn": "Tocco levetta L3/R3 attivato",
+  "pad.section.preview": "Anteprima",
+  "pad.preview.title": "Anteprima controller",
+  "pad.preview.description": "Premi i pulsanti e muovi gli stick per vederli come li ricevono i tuoi giochi, con la tua mappatura pulsanti.",
+  "pad.preview.noController": "Nessun controller rilevato.",
+  "pad.preview.connectHint": "Collega un controller e premi un pulsante.",
+  "pad.preview.capture.label": "Cattura input",
+  "pad.preview.capture.description": "Se attivo, il controller viene provato qui invece di muoversi tra i menu.",
+  "pad.preview.holdB": "Tieni premuto B per due secondi per usare di nuovo il controller nei menu.",
+  "pad.preview.pressed": "Premuto",
+  "ps2.browser.leaveAsk": "Uscire dal browser?",
+  "ps2.browser.leaveHint": "Puoi disattivare questa domanda nelle impostazioni del browser.",
+  "ps2.browser.askLeave": "Chiedi prima di uscire",
+  "ps2.browser.askLeave.desc": "Chiede conferma prima di lasciare il browser per il menu principale."
 }

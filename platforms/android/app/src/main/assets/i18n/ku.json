@@ -2391,5 +2391,18 @@
   "memcard.import.notCard": "Ev pel ne karta bîrê ye ku ARMSX2 dikare bixwîne, ji ber vê tiştek nehat guhertin.",
   "memcard.import.cantReplace": "Karta heyî nehat guhertin, ji ber vê wekî xwe ma.",
   "touch.editor.stickTapOff": "Lêxistina stickê L3/R3: Girtî",
-  "touch.editor.stickTapOn": "Lêxistina stickê L3/R3: Vekirî"
+  "touch.editor.stickTapOn": "Lêxistina stickê L3/R3: Vekirî",
+  "pad.section.preview": "Pêşdîtin",
+  "pad.preview.title": "Pêşdîtina Kontrolkerê",
+  "pad.preview.description": "Bişkojkan bitikîne û stickan bilivîne da ku wan wek ku lîstikên te digirin bibînî, bi nexşeya bişkojkên xwe.",
+  "pad.preview.noController": "Tu kontrolker nehat dîtin.",
+  "pad.preview.connectHint": "Kontrolkerekê girê bide û bişkojkekê bitikîne.",
+  "pad.preview.capture.label": "Têketinê bigire",
+  "pad.preview.capture.description": "Dema vekirî be, kontrolker li vir tê ceribandin, ne ku di menuyan de bigere.",
+  "pad.preview.holdB": "B-yê du çirkeyan bigire da ku kontrolkerê dîsa di menuyan de bi kar bînî.",
+  "pad.preview.pressed": "Tikandî",
+  "ps2.browser.leaveAsk": "Ji Gerokê derkevî?",
+  "ps2.browser.leaveHint": "Tu dikarî vê pirsê di mîhengên Gerokê de bigirî.",
+  "ps2.browser.askLeave": "Berî Derketinê Bipirse",
+  "ps2.browser.askLeave.desc": "Berî ku tu ji Gerokê derkevî û biçî menuya sereke, dipirse."
 }

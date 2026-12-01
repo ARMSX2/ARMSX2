@@ -2392,5 +2392,18 @@
   "memcard.import.notCard": "Ce fichier n'est pas une carte mémoire lisible par ARMSX2, rien n'a donc été remplacé.",
   "memcard.import.cantReplace": "La carte existante n'a pas pu être remplacée, elle reste inchangée.",
   "touch.editor.stickTapOff": "Toucher le stick L3/R3 désactivé",
-  "touch.editor.stickTapOn": "Toucher le stick L3/R3 activé"
+  "touch.editor.stickTapOn": "Toucher le stick L3/R3 activé",
+  "pad.section.preview": "Aperçu",
+  "pad.preview.title": "Aperçu de la manette",
+  "pad.preview.description": "Appuyez sur les boutons et bougez les sticks pour les voir tels que vos jeux les reçoivent, avec votre mappage des boutons.",
+  "pad.preview.noController": "Aucune manette détectée.",
+  "pad.preview.connectHint": "Branchez une manette et appuyez sur un bouton.",
+  "pad.preview.capture.label": "Capturer les entrées",
+  "pad.preview.capture.description": "Si activé, la manette est testée ici au lieu de naviguer dans les menus.",
+  "pad.preview.holdB": "Maintenez B deux secondes pour utiliser à nouveau la manette dans les menus.",
+  "pad.preview.pressed": "Appuyé",
+  "ps2.browser.leaveAsk": "Quitter le navigateur ?",
+  "ps2.browser.leaveHint": "Vous pouvez désactiver cette question dans les paramètres du navigateur.",
+  "ps2.browser.askLeave": "Demander avant de quitter",
+  "ps2.browser.askLeave.desc": "Demande avant que vous quittiez le navigateur pour le menu principal."
 }

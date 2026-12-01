@@ -3587,12 +3587,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 ),
             )
         }
-        // PS2 Mode's menus take the pad while it is up and no game runs.
-        if (com.armsx2.ui.ps2.Ps2Input.onKey(event)) return true
-        val kc = event.keyCode
-        // Controls-screen Preview: sample the press before any nav/capture path can act on it,
-        // and while capture is on keep the button from navigating the screen out from under the
-        // test. The system BACK key is left alone so there is always a controller way out.
+        // Controller Preview (the Controls screen's, or PS2 Mode's): sample the press before PS2
+        // Mode's menus or any nav/capture path can act on it, and while capture is on keep the
+        // button from the menus. The system BACK key is left alone, and holding B hands the pad
+        // back ([ControllerPreviewState]).
         if (ControllerPreviewState.active.value &&
             ControllerMappings.capturePadAction.value == null &&
             !ControllerMappings.padCapturing.value &&
@@ -3600,9 +3598,12 @@ open class MainActivityRuntime : ComponentActivity() {
             (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
                 event.isFromSource(InputDevice.SOURCE_JOYSTICK))
         ) {
-            ControllerPreviewState.onKey(event, kc)
-            if (ControllerPreviewState.captureInput.value && kc != KeyEvent.KEYCODE_BACK) return true
+            ControllerPreviewState.onKey(event, event.keyCode)
+            if (ControllerPreviewState.captureInput.value && event.keyCode != KeyEvent.KEYCODE_BACK) return true
         }
+        // PS2 Mode's menus take the pad while it is up and no game runs.
+        if (com.armsx2.ui.ps2.Ps2Input.onKey(event)) return true
+        val kc = event.keyCode
         if (kc != KeyEvent.KEYCODE_UNKNOWN) {
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> heldKeys.add(kc)
@@ -4897,16 +4898,16 @@ open class MainActivityRuntime : ComponentActivity() {
         // Controls-screen Preview: sample axes/sticks/triggers before the frontend-nav path
         // consumes the motion, and while capture is on keep the stick from scrolling the
         // settings list the diagram is being watched in.
+        // Only a pad's: a stylus hovering or a mouse would otherwise become the controller shown.
         if (ControllerPreviewState.active.value &&
             ControllerMappings.capturePadAction.value == null &&
             !ControllerMappings.padCapturing.value &&
-            ControllerMappings.captureHotkey.value == null
+            ControllerMappings.captureHotkey.value == null &&
+            (ev.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                ev.isFromSource(InputDevice.SOURCE_JOYSTICK))
         ) {
             notePreviewMotion(ev)
-            if (ControllerPreviewState.captureInput.value &&
-                (ev.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
-                    ev.isFromSource(InputDevice.SOURCE_JOYSTICK))
-            ) return true
+            if (ControllerPreviewState.captureInput.value) return true
         }
         // While (re)binding a pad button or a hotkey, the physical D-pad on many
         // handhelds (AYN Odin 3, RP6, etc.) arrives HERE as a HAT *axis*, never as

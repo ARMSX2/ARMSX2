@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "这个文件不是 ARMSX2 能读取的记忆卡，所以没有替换任何内容。",
  "memcard.import.cantReplace": "无法替换现有的卡，它保持不变。",
  "touch.editor.stickTapOff": "轻点摇杆 L3/R3 关闭",
- "touch.editor.stickTapOn": "轻点摇杆 L3/R3 开启"
+ "touch.editor.stickTapOn": "轻点摇杆 L3/R3 开启",
+  "pad.section.preview": "预览",
+  "pad.preview.title": "手柄预览",
+  "pad.preview.description": "按下按键、推动摇杆，即可看到游戏经由你的按键映射收到的输入。",
+  "pad.preview.noController": "未检测到手柄。",
+  "pad.preview.connectHint": "请连接手柄并按下任意按键。",
+  "pad.preview.capture.label": "捕获输入",
+  "pad.preview.capture.description": "开启时，手柄在此处测试，而不是在菜单中移动。",
+  "pad.preview.holdB": "按住 B 两秒，即可重新用手柄操作菜单。",
+  "pad.preview.pressed": "已按下",
+  "ps2.browser.leaveAsk": "离开浏览器？",
+  "ps2.browser.leaveHint": "你可以在浏览器设置中关闭此提示。",
+  "ps2.browser.askLeave": "离开前询问",
+  "ps2.browser.askLeave.desc": "在你离开浏览器返回主菜单前询问。"
 }

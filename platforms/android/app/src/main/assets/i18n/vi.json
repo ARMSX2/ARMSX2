@@ -2392,5 +2392,18 @@
   "memcard.import.notCard": "Tệp đó không phải memory card mà ARMSX2 đọc được, nên không có gì bị thay thế.",
   "memcard.import.cantReplace": "Không thể thay thế thẻ hiện có, nên thẻ vẫn giữ nguyên.",
   "touch.editor.stickTapOff": "Chạm cần L3/R3: tắt",
-  "touch.editor.stickTapOn": "Chạm cần L3/R3: bật"
+  "touch.editor.stickTapOn": "Chạm cần L3/R3: bật",
+  "pad.section.preview": "Xem trước",
+  "pad.preview.title": "Xem trước tay cầm",
+  "pad.preview.description": "Nhấn nút và gạt cần để thấy chúng đúng như game nhận được, qua cách gán nút của bạn.",
+  "pad.preview.noController": "Không phát hiện tay cầm.",
+  "pad.preview.connectHint": "Kết nối tay cầm và nhấn một nút.",
+  "pad.preview.capture.label": "Bắt tín hiệu đầu vào",
+  "pad.preview.capture.description": "Khi bật, tay cầm được thử tại đây thay vì di chuyển trong menu.",
+  "pad.preview.holdB": "Giữ B trong hai giây để dùng lại tay cầm trong menu.",
+  "pad.preview.pressed": "Đang nhấn",
+  "ps2.browser.leaveAsk": "Rời Trình duyệt?",
+  "ps2.browser.leaveHint": "Bạn có thể tắt câu hỏi này trong Cài đặt Trình duyệt.",
+  "ps2.browser.askLeave": "Hỏi trước khi rời",
+  "ps2.browser.askLeave.desc": "Hỏi trước khi bạn rời Trình duyệt về menu chính."
 }

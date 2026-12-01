@@ -2392,5 +2392,18 @@
  "memcard.import.notCard": "ไฟล์นี้ไม่ใช่เมมโมรี่การ์ดที่ ARMSX2 อ่านได้ จึงไม่มีการแทนที่ใดๆ",
  "memcard.import.cantReplace": "ไม่สามารถแทนที่การ์ดเดิมได้ การ์ดจึงยังเหมือนเดิม",
  "touch.editor.stickTapOff": "แตะอนาล็อกเป็น L3/R3: ปิด",
- "touch.editor.stickTapOn": "แตะอนาล็อกเป็น L3/R3: เปิด"
+ "touch.editor.stickTapOn": "แตะอนาล็อกเป็น L3/R3: เปิด",
+  "pad.section.preview": "ตัวอย่าง",
+  "pad.preview.title": "ตัวอย่างคอนโทรลเลอร์",
+  "pad.preview.description": "กดปุ่มและขยับสติ๊กเพื่อดูว่าเกมของคุณได้รับอย่างไร ผ่านการแมปปุ่มของคุณ",
+  "pad.preview.noController": "ไม่พบคอนโทรลเลอร์",
+  "pad.preview.connectHint": "เชื่อมต่อคอนโทรลเลอร์แล้วกดปุ่ม",
+  "pad.preview.capture.label": "จับอินพุต",
+  "pad.preview.capture.description": "เมื่อเปิดอยู่ คอนโทรลเลอร์จะถูกทดสอบที่นี่แทนการเลื่อนในเมนู",
+  "pad.preview.holdB": "กด B ค้างไว้สองวินาทีเพื่อใช้คอนโทรลเลอร์ในเมนูอีกครั้ง",
+  "pad.preview.pressed": "กดอยู่",
+  "ps2.browser.leaveAsk": "ออกจากเบราว์เซอร์หรือไม่?",
+  "ps2.browser.leaveHint": "คุณปิดคำถามนี้ได้ในการตั้งค่าของเบราว์เซอร์",
+  "ps2.browser.askLeave": "ถามก่อนออก",
+  "ps2.browser.askLeave.desc": "ถามก่อนที่คุณจะออกจากเบราว์เซอร์ไปยังเมนูหลัก"
 }
