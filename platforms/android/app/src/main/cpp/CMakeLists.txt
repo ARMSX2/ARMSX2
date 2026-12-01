@@ -504,9 +504,9 @@ if(ARMSX2_ENABLE_ZEROFG)
 		include(FetchContent)
 		FetchContent_Declare(zerofg
 			GIT_REPOSITORY https://github.com/hy300leosquizz-ctrl/ZeroFG.git
-			# 1.2.2 (the commit, as the tag can move): 1.2g, the host kit's displayed-present counter (the
+			# 1.2.2 plus its presenter adjustment (main, by commit: a tag can move): 1.2g, the host kit's displayed-present counter (the
 			# overlay's "Display" rate), the Advanced VTF Filter and the presenter's latency fixes.
-			GIT_TAG 7f7774937d338f91ffb383de3efecf30456e181b)
+			GIT_TAG 0fd38129319bad3452dd0e6a7bd1f77e0a11155f)
 		FetchContent_MakeAvailable(zerofg)
 		set(_zerofg_root "${zerofg_SOURCE_DIR}")
 	endif()
