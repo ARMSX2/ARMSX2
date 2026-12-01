@@ -59,6 +59,7 @@ import com.armsx2.MemoryCardBackup
 import com.armsx2.PlayTime
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerMappings
+import com.armsx2.input.ControllerPreviewState
 import com.armsx2.input.HotkeyHoldState
 import com.armsx2.input.SoftKeyboard
 import com.armsx2.runtime.MainActivityRuntime.Companion.internalBiosDir
@@ -3545,6 +3546,19 @@ open class MainActivityRuntime : ComponentActivity() {
             )
         }
         val kc = event.keyCode
+        // Controls-screen Preview: sample the press before any nav/capture path can act on it,
+        // and while capture is on keep the button from navigating the screen out from under the
+        // test. The system BACK key is left alone so there is always a controller way out.
+        if (ControllerPreviewState.active.value &&
+            ControllerMappings.capturePadAction.value == null &&
+            !ControllerMappings.padCapturing.value &&
+            ControllerMappings.captureHotkey.value == null &&
+            (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+        ) {
+            ControllerPreviewState.onKey(event, kc)
+            if (ControllerPreviewState.captureInput.value && kc != KeyEvent.KEYCODE_BACK) return true
+        }
         if (kc != KeyEvent.KEYCODE_UNKNOWN) {
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> heldKeys.add(kc)
@@ -4836,6 +4850,20 @@ open class MainActivityRuntime : ComponentActivity() {
         // feed the row. Pure observation — nothing is consumed, and the flag is only set while
         // those rows are on screen.
         if (ControllerMappings.triggerMonitorActive) noteTriggerLive(ev)
+        // Controls-screen Preview: sample axes/sticks/triggers before the frontend-nav path
+        // consumes the motion, and while capture is on keep the stick from scrolling the
+        // settings list the diagram is being watched in.
+        if (ControllerPreviewState.active.value &&
+            ControllerMappings.capturePadAction.value == null &&
+            !ControllerMappings.padCapturing.value &&
+            ControllerMappings.captureHotkey.value == null
+        ) {
+            notePreviewMotion(ev)
+            if (ControllerPreviewState.captureInput.value &&
+                (ev.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                    ev.isFromSource(InputDevice.SOURCE_JOYSTICK))
+            ) return true
+        }
         // While (re)binding a pad button or a hotkey, the physical D-pad on many
         // handhelds (AYN Odin 3, RP6, etc.) arrives HERE as a HAT *axis*, never as
         // a key in dispatchKeyEvent — so the capture (which only listens for key
@@ -5086,6 +5114,22 @@ open class MainActivityRuntime : ComponentActivity() {
             val slot = ControllerMappings.triggerLive[tier][if (left) 0 else 1]
             if (slot.intValue != pct) slot.intValue = pct
         }
+    }
+
+    /** Feed the Controls screen's Preview diagram. Reads the same resolved axes gameplay does,
+     *  so the picture shows what the pad actually sends: the right stick on RX/RY for a pad that
+     *  has no Z/RZ, and the triggers on whichever axis this device really uses. */
+    private fun notePreviewMotion(ev: MotionEvent) {
+        val (rightXAxis, rightYAxis) = rightStickAxes(ev.deviceId)
+        ControllerPreviewState.onMotion(
+            ev,
+            ev.getAxisValue(MotionEvent.AXIS_X),
+            ev.getAxisValue(MotionEvent.AXIS_Y),
+            ev.getAxisValue(rightXAxis),
+            ev.getAxisValue(rightYAxis),
+            triggerTravel(ev, left = true),
+            triggerTravel(ev, left = false),
+        )
     }
 
     /** True when this pad reports the [left]/right trigger as an ANALOG AXIS at all. False for
