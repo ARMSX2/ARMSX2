@@ -559,10 +559,12 @@ class Ps2Controller {
             // room goes dark, and the menu comes back after ([finishLeaving]).
             levels.size == 1 && levels[0].node.key == "browser" && !Ps2InGame.open.value -> {
                 if (leavingSince == 0L) {
-                    leavingSince = System.nanoTime()
-                    // The music fades with the Browser and starts again with the main menu, as the
-                    // console's does when its Browser is left.
-                    Ps2Music.stop()
+                    // Asked first unless Browser Settings has the question off; No (or Circle) stays.
+                    if (Ps2BrowserLeave.ask.value) {
+                        ask("${I18n.get("ps2.browser.leaveAsk")}\n${I18n.get("ps2.browser.leaveHint")}") { leaveBrowser() }
+                        return true
+                    }
+                    leaveBrowser()
                 }
             }
             // Out of System Configuration (and Version Information, which stands in its room) the
@@ -588,6 +590,13 @@ class Ps2Controller {
 
     /** When the Browser started its way out to the main menu (System.nanoTime), or 0. */
     var leavingSince by mutableStateOf(0L)
+
+    /** The Browser starts its way out. The music fades with it and starts again with the main menu, as the console's does. */
+    private fun leaveBrowser() {
+        if (leavingSince != 0L) return
+        leavingSince = System.nanoTime()
+        Ps2Music.stop()
+    }
 
     companion object {
         /**

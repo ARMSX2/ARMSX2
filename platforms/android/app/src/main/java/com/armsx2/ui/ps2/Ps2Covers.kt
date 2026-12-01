@@ -40,6 +40,18 @@ import kotlinx.coroutines.withContext
  * What the Browser shows a game by: its memory card icon (the default, as the console shows saves),
  * or its cover, flat or as a case. A game with no icon to show is shown by its cover either way.
  */
+/** Whether Circle out of the Browser asks first (Browser Settings, on unless turned off). */
+object Ps2BrowserLeave {
+    private const val KEY = "ps2.browser.askLeave"
+
+    val ask = androidx.compose.runtime.mutableStateOf(runCatching { MainActivityRuntime.prefs.getBoolean(KEY, true) }.getOrDefault(true))
+
+    fun set(on: Boolean) {
+        ask.value = on
+        MainActivityRuntime.prefs.edit { putBoolean(KEY, on) }
+    }
+}
+
 object Ps2BrowserArt {
     private const val KEY = "ps2.browserArt"
     const val ICONS = 0

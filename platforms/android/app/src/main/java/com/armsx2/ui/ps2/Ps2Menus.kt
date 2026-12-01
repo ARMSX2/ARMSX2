@@ -619,6 +619,13 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
         // Where everything else is, so no one looks for the emulator's own settings here.
         add(Ps2Node.Line("browser.note", str("ps2.settingsNote"), Ps2LineStyle.DIM))
         add(ps2AspectNode("browser.aspect"))
+        // Whether Circle out of the Browser asks first; the question says this is where it is turned off.
+        add(Ps2Node.Setting(
+            key = "browser.askLeave", title = str("ps2.browser.askLeave"),
+            editor = Ps2Editor.Toggle({ Ps2BrowserLeave.ask.value }) { Ps2BrowserLeave.set(it) },
+            value = { if (Ps2BrowserLeave.ask.value) on else off },
+            description = str("ps2.browser.askLeave.desc"),
+        ))
         // What the Browser shows each game by: its memory card icon, or its cover, flat or as a case.
         add(Ps2Node.Setting(
             key = "library.browserArt", title = browserArt,
