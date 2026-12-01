@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.armsx2.R
 import com.armsx2.i18n.str
+import com.armsx2.input.AxisMapping
+import com.armsx2.input.AxisResolver
 import com.armsx2.input.ControllerPreviewState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -99,6 +101,41 @@ private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
                     }
                 }
             }
+            AxisMappingReadings()
+        }
+    }
+}
+
+/** The axis each stick and trigger reads on this pad: the user's pick, or Auto and what it resolves to. */
+@Composable
+private fun AxisMappingReadings() {
+    val r = AxisMapping.resolve(ControllerPreviewState.deviceId.intValue)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(str("pad.section.axes"), style = MaterialTheme.typography.titleSmall)
+        Reading(str("pad.axes.leftStickX"), AxisMapping.display(AxisMapping.leftStickX(), r.leftX))
+        Reading(str("pad.axes.leftStickY"), AxisMapping.display(AxisMapping.leftStickY(), r.leftY))
+        Reading(str("pad.axes.rightStickX"), AxisMapping.display(AxisMapping.rightStickX(), r.rightX))
+        Reading(str("pad.axes.rightStickY"), AxisMapping.display(AxisMapping.rightStickY(), r.rightY))
+        Reading(str("pad.axes.leftTrigger"), AxisMapping.display(AxisMapping.leftTrigger(), r.leftTrigger))
+        Reading(str("pad.axes.rightTrigger"), AxisMapping.display(AxisMapping.rightTrigger(), r.rightTrigger))
+        val conflicts = AxisResolver.duplicates(r)
+        if (conflicts.isNotEmpty()) {
+            val labels = mapOf(
+                AxisResolver.Slot.LeftX to str("pad.axes.leftStickX"),
+                AxisResolver.Slot.LeftY to str("pad.axes.leftStickY"),
+                AxisResolver.Slot.RightX to str("pad.axes.rightStickX"),
+                AxisResolver.Slot.RightY to str("pad.axes.rightStickY"),
+                AxisResolver.Slot.LeftTrigger to str("pad.axes.leftTrigger"),
+                AxisResolver.Slot.RightTrigger to str("pad.axes.rightTrigger"),
+            )
+            val text = conflicts.joinToString("; ") { (axis, slots) ->
+                "${AxisMapping.axisName(axis)}: ${slots.joinToString(", ") { labels.getValue(it) }}"
+            }
+            Text(
+                String.format(str("pad.axes.conflict"), text),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
