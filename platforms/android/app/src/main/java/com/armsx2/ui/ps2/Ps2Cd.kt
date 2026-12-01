@@ -446,7 +446,7 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
         // Until the scene has its own CD room on the screen ([Ps2Room.cdDrawn]), the Browser's room,
         // which is the track list's, stands in for it: the switch left a frame or two of black.
         Canvas(Modifier.fillMaxSize()) {
-            if (!Ps2Room.cdDrawn.value) browserRoom(unit, margin = margin, vmargin = vmargin)
+            if (!Ps2Room.cdDrawn.value) browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin)
         }
         // The disc at the top left, as the BIOS lays its disc (ICOBDISC) by the CD's name.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - Ps2CdScene.playerWeight(now) }) {

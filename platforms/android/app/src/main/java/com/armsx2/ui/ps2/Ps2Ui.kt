@@ -331,10 +331,18 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
             // A video plays across the whole screen, its panel in the frame over it.
             if (folder?.layout == Ps2Layout.DVD) Ps2DvdScreen(font)
             else Ps2FrameBox { unit, _, _ ->
+                // A grid, and the same grid softened under a save's Information, are one composition:
+                // the saves' icons carry on under the page and back out of it (made anew, each icon's
+                // first frame was blank, and they flashed).
+                val gridUnder = if (folder?.layout == Ps2Layout.INFO) ps2InfoGrid(c) else null
+                val gridLevel = if (folder?.layout == Ps2Layout.GRID) level else gridUnder
+                if (gridLevel != null) androidx.compose.runtime.key(gridLevel) {
+                    Ps2GridSlot(font, unit, gridLevel, softened = gridUnder != null)
+                }
                 when (folder?.layout) {
                     Ps2Layout.CD, Ps2Layout.CD_PLAY -> Ps2CdView(font, unit)
                     Ps2Layout.DVD_SETUP -> Ps2DvdSetupView(font, unit, level)
-                    Ps2Layout.GRID -> Ps2GridView(font, unit, level, folder)
+                    Ps2Layout.GRID -> {}
                     Ps2Layout.DETAIL -> if (folder.art is Ps2Art.Save) Ps2SavePageView(font, unit, level, folder) else Ps2DetailView(font, unit, level, folder)
                     Ps2Layout.INFO -> Ps2InfoView(font, unit, level, folder)
                     Ps2Layout.VERSION -> Ps2VersionView(font, unit, level, folder)
@@ -1439,10 +1447,9 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val save = folder.art as? Ps2Art.Save
     val sys = rememberPs2IconSys(save)
-    // The page opened over a card's saves, from its grid or from a save's own page: that grid, drawn
-    // again under it.
-    val under = c.levels.dropLast(1).lastOrNull { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
-    val density = LocalDensity.current
+    // The page opened over a card's saves, from its grid or from a save's own page: that grid stands
+    // under it, softened ([Ps2GridSlot]); with none, the Browser's room.
+    val under = ps2InfoGrid(c)
     Box(
         Modifier.fillMaxSize().pointerInput(folder.key, unit) {
             detectTapGestures { p -> if (p.y / unit > 392f) ps2HintAt(spans, p.x / unit)?.let { Ps2Ui.handle(it) } }
@@ -1450,19 +1457,6 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     ) {
         val margin = LocalPs2Margin.current
         val vmargin = LocalPs2VMargin.current
-        if (under != null) {
-            // In Full Screen the room runs on past the 4:3 frame, where the softened grid (the frame's)
-            // stops: the room goes under it first, out to the screen's edges, in the grid's colour.
-            if (margin > 0f || vmargin > 0f) {
-                val roomColour by rememberPs2RoomColor(ps2ArtOf(under.children.getOrNull(under.focus)))
-                Canvas(Modifier.fillMaxSize()) { browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin) }
-            }
-            val rx = with(density) { (INFO_BLUR_X * unit).toDp() }
-            val ry = with(density) { (INFO_BLUR_Y * unit).toDp() }
-            Box(Modifier.fillMaxSize().blur(rx, ry, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)) {
-                Ps2GridView(font, unit, under, under.node as Ps2Node.Folder, backdrop = true)
-            }
-        }
         val veil = ps2Veil()
         Canvas(Modifier.fillMaxSize()) {
             if (under == null) browserRoom(unit, margin = margin, vmargin = vmargin)
@@ -1489,6 +1483,30 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         }
         // Small at the left of its name, about where the BIOS stands it (x 211, its foot near 152).
         save?.let { Ps2SaveRefIcon(it, true, Modifier.offset(182f.framePx(unit), 72f.framePx(unit)).size(58f.framePx(unit), 80f.framePx(unit)).graphicsLayer { alpha = 1f - veil }) }
+    }
+}
+
+/** The card's grid a save's Information stands on: the nearest grid under it, or null. */
+private fun ps2InfoGrid(c: Ps2Controller) = c.levels.dropLast(1).lastOrNull { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
+
+/**
+ * A grid on its own, or [softened] under a save's Information by the BIOS's two halving passes. In
+ * Full Screen the room runs on past the 4:3 frame, where the softened grid (the frame's) stops: the
+ * room goes under it, out to the screen's edges, in the grid's colour.
+ */
+@Composable
+private fun Ps2GridSlot(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.Level, softened: Boolean) {
+    val density = LocalDensity.current
+    val margin = LocalPs2Margin.current
+    val vmargin = LocalPs2VMargin.current
+    val roomColour by rememberPs2RoomColor(ps2ArtOf(level.children.getOrNull(level.focus)))
+    Canvas(Modifier.fillMaxSize()) {
+        if (softened && (margin > 0f || vmargin > 0f)) browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin)
+    }
+    val rx = with(density) { (INFO_BLUR_X * unit).toDp() }
+    val ry = with(density) { (INFO_BLUR_Y * unit).toDp() }
+    Box(Modifier.fillMaxSize().then(if (softened) Modifier.blur(rx, ry, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier)) {
+        Ps2GridView(font, unit, level, level.node as Ps2Node.Folder, backdrop = softened)
     }
 }
 
