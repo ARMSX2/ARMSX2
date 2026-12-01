@@ -157,6 +157,14 @@ object MemcardCovers {
         return Loaded(icon, sys, Ps2IconRenderer.choosePose(icon, sys, options))
     }
 
+    /** A save's icon.sys alone (its title's lines, its colours), whether or not its icon can be drawn.
+     *  Reads the card, so call it off the main thread. */
+    fun loadIconSys(ref: SaveRef): Ps2IconSys? = runCatching {
+        Ps2MemoryCard.open(ref.card)?.use { card ->
+            Ps2IconSys.parse(card.saves().firstOrNull { it.folder == ref.folder }?.read("icon.sys"))
+        }
+    }.getOrNull()
+
     private fun load(cardFile: File, folder: String, options: Ps2IconRenderer.Options): Loaded? = runCatching {
         Ps2MemoryCard.open(cardFile)?.use { card ->
             val save = card.saves().firstOrNull { it.folder == folder } ?: return@use null

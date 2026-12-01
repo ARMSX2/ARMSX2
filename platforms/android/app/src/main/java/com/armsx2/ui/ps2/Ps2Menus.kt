@@ -170,11 +170,15 @@ private fun ps2CardNode(card: Ps2Art.Card, slots: List<Ps2Art.Card>): Ps2Node.Fo
                     Ps2Node.Action("info.protection", protectWord, sub = info?.let { if (it.protected) protectedWord else notProtectedWord }.orEmpty()) {},
                 )
             }
+            // Its rows and its colours are read before it opens, so the page comes up whole; it opens
+            // only if the grid or the save's page it was asked from is still the one up.
             val information = Ps2Option(infoWord, direct = true) {
-                if (infos[key] == null) scope.launch {
-                    withContext(Dispatchers.IO) { com.armsx2.memcard.Ps2MemoryCard.saveInfo(card.file, ref.folder) }?.let { infos[key] = it }
+                scope.launch {
+                    if (infos[key] == null) withContext(Dispatchers.IO) { com.armsx2.memcard.Ps2MemoryCard.saveInfo(card.file, ref.folder) }?.let { infos[key] = it }
+                    withContext(Dispatchers.IO) { ps2PreloadIconSys(Ps2Art.Save(ref)) }
+                    val top = c.levels.lastOrNull()?.node?.key
+                    if (top == cardKey || top == key) c.open(infoPage, silent = true)
                 }
-                c.open(infoPage, silent = true)
             }
             // The save's page names the card it is on, as the BIOS's does ([Ps2SavePageView]).
             Ps2Node.Folder(

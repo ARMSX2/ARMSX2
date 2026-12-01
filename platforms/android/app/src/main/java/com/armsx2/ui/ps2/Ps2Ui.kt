@@ -1437,8 +1437,9 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
     var spans by remember { androidx.compose.runtime.mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val save = folder.art as? Ps2Art.Save
     val sys = rememberPs2IconSys(save)
-    // The page opened over a card's saves: that grid, drawn again under it.
-    val under = c.levels.getOrNull(c.levels.size - 2)?.takeIf { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
+    // The page opened over a card's saves, from its grid or from a save's own page: that grid, drawn
+    // again under it.
+    val under = c.levels.dropLast(1).lastOrNull { (it.node as? Ps2Node.Folder)?.layout == Ps2Layout.GRID }
     val density = LocalDensity.current
     Box(
         Modifier.fillMaxSize().pointerInput(folder.key, unit) {
@@ -1448,6 +1449,12 @@ internal fun Ps2InfoView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller
         val margin = LocalPs2Margin.current
         val vmargin = LocalPs2VMargin.current
         if (under != null) {
+            // In Full Screen the room runs on past the 4:3 frame, where the softened grid (the frame's)
+            // stops: the room goes under it first, out to the screen's edges, in the grid's colour.
+            if (margin > 0f || vmargin > 0f) {
+                val roomColour by rememberPs2RoomColor(ps2ArtOf(under.children.getOrNull(under.focus)))
+                Canvas(Modifier.fillMaxSize()) { browserRoom(unit, margin = margin, colour = roomColour, vmargin = vmargin) }
+            }
             val rx = with(density) { (INFO_BLUR_X * unit).toDp() }
             val ry = with(density) { (INFO_BLUR_Y * unit).toDp() }
             Box(Modifier.fillMaxSize().blur(rx, ry, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)) {
@@ -1519,16 +1526,37 @@ private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, 
     }
 }
 
-/** A save's icon.sys, read off its card (its title's lines, its colours). */
+/** A save's icon.sys, read off its card (its title's lines, its colours), whether or not its icon draws. */
 @Composable
 internal fun rememberPs2IconSys(save: Ps2Art.Save?): com.armsx2.memcard.Ps2IconSys? {
-    val key = save?.let { "${it.ref.card.path}/${it.ref.folder}" }
-    val sys by androidx.compose.runtime.produceState<com.armsx2.memcard.Ps2IconSys?>(null, key) {
-        value = save?.let { s ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { MemcardCovers.loadForViewer(s.ref)?.sys }.getOrNull() }
-        }
+    val key = save?.let { ps2IconSysKey(it) }
+    // Kept once read, so a page opened again (or read ahead, [ps2PreloadIconSys]) has it from its first frame.
+    val sys by androidx.compose.runtime.produceState(key?.let { Ps2IconSysCache.get(it) }, key) {
+        value = save?.let { s -> Ps2IconSysCache.get(ps2IconSysKey(s)) ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ps2PreloadIconSys(s) } }
     }
     return sys
+}
+
+/** Which save's icon.sys, and since which change to the cards (a copy over it could change it). */
+private fun ps2IconSysKey(save: Ps2Art.Save) = "${save.ref.card.path}/${save.ref.folder}#${Ps2Saves.changes.intValue}"
+
+/** Read [save]'s icon.sys into the cache ahead of its page. Reads the card: off the main thread. */
+internal fun ps2PreloadIconSys(save: Ps2Art.Save): com.armsx2.memcard.Ps2IconSys? {
+    val key = ps2IconSysKey(save)
+    Ps2IconSysCache.get(key)?.let { return it }
+    return MemcardCovers.loadIconSys(save.ref)?.also { Ps2IconSysCache.put(key, it) }
+}
+
+private object Ps2IconSysCache {
+    private val map = object : LinkedHashMap<String, com.armsx2.memcard.Ps2IconSys>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, com.armsx2.memcard.Ps2IconSys>?) = size > 64
+    }
+
+    @Synchronized fun get(key: String): com.armsx2.memcard.Ps2IconSys? = map[key]
+
+    @Synchronized fun put(key: String, sys: com.armsx2.memcard.Ps2IconSys) {
+        map[key] = sys
+    }
 }
 
 // ---- System Configuration ----
