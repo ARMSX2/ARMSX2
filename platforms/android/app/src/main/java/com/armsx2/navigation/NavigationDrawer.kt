@@ -396,6 +396,7 @@ private fun sameDestination(current: AppRoute, target: AppRoute): Boolean = when
     is AppRoute.MemoryCardManager -> current is AppRoute.MemoryCardManager
     is AppRoute.SaveManager -> current is AppRoute.SaveManager
     AppRoute.ControllerManager -> current is AppRoute.ControllerManager
+    AppRoute.ControllerPreview -> current is AppRoute.ControllerPreview
     AppRoute.PatchManager -> current is AppRoute.PatchManager
     AppRoute.TextureManager -> current is AppRoute.TextureManager
     AppRoute.Arcade -> current is AppRoute.Arcade

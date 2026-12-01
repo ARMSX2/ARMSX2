@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Schließe einen Controller an und drücke eine Taste.",
   "pad.preview.capture.label": "Eingabe abfangen",
   "pad.preview.capture.description": "Wenn aktiv, wird der Controller hier getestet, statt durch die Menüs zu navigieren.",
-  "pad.preview.holdB": "Halte B zwei Sekunden lang gedrückt, um den Controller wieder in den Menüs zu verwenden.",
+  "pad.preview.holdB": "Halte B (Kreis) zwei Sekunden lang gedrückt, um zu beenden.",
   "pad.preview.pressed": "Gedrückt",
   "ps2.browser.leaveAsk": "Browser verlassen?",
   "ps2.browser.leaveHint": "Du kannst diese Frage in den Browser-Einstellungen ausschalten.",

@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "請連接手把並按下任一按鍵。",
   "pad.preview.capture.label": "擷取輸入",
   "pad.preview.capture.description": "開啟時，手把會在此處測試，而不是在選單中移動。",
-  "pad.preview.holdB": "按住 B 兩秒，即可重新用手把操作選單。",
+  "pad.preview.holdB": "按住 B（圓圈）兩秒即可退出。",
   "pad.preview.pressed": "已按下",
   "ps2.browser.leaveAsk": "離開瀏覽器？",
   "ps2.browser.leaveHint": "你可以在瀏覽器設定中關閉此提示。",

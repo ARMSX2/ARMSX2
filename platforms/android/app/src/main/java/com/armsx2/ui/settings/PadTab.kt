@@ -177,13 +177,10 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 true
             },
     ) {
-        // The Controls screen's Preview, from here too: where the controller's settings are is
-        // where it is looked for. Not over a game, whose menu has the Controls screen itself.
+        // Controller Preview, a screen of its own: where the controller's settings are is where it is
+        // looked for. Not over a game.
         if (com.armsx2.runtime.MainActivityRuntime.currentGame.value == null) {
-            val openPreview = {
-                com.armsx2.ui.controls.ControllerManagerViewModel.openSection = com.armsx2.ui.controls.ControllerSection.Preview
-                com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.ControllerManager)
-            }
+            val openPreview = { com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.ControllerPreview) }
             Surface(
                 onClick = openPreview,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)

@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "เชื่อมต่อคอนโทรลเลอร์แล้วกดปุ่ม",
   "pad.preview.capture.label": "จับอินพุต",
   "pad.preview.capture.description": "เมื่อเปิดอยู่ คอนโทรลเลอร์จะถูกทดสอบที่นี่แทนการเลื่อนในเมนู",
-  "pad.preview.holdB": "กด B ค้างไว้สองวินาทีเพื่อใช้คอนโทรลเลอร์ในเมนูอีกครั้ง",
+  "pad.preview.holdB": "กด B (วงกลม) ค้างไว้สองวินาทีเพื่อออก",
   "pad.preview.pressed": "กดอยู่",
   "ps2.browser.leaveAsk": "ออกจากเบราว์เซอร์หรือไม่?",
   "ps2.browser.leaveHint": "คุณปิดคำถามนี้ได้ในการตั้งค่าของเบราว์เซอร์",

@@ -1300,7 +1300,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "pad.preview.connectHint" to "Connect a controller and press a button.",
     "pad.preview.capture.label" to "Capture input",
     "pad.preview.capture.description" to "While on, the controller is tested here instead of moving through the menus.",
-    "pad.preview.holdB" to "Hold B for two seconds to use the controller in the menus again.",
+    "pad.preview.holdB" to "Hold B (Circle) for two seconds to exit.",
     "pad.preview.pressed" to "Pressed",
     "pad.stickFeel.acceleration.description" to "Non-linear response curve: small tilts stay precise for aiming, full tilt ramps up to full speed. 0 = linear (off); higher = more curve.",
     "pad.stickFeel.acceleration.label" to "Acceleration",

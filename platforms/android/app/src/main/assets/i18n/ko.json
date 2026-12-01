@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "컨트롤러를 연결하고 버튼을 누르세요.",
   "pad.preview.capture.label": "입력 캡처",
   "pad.preview.capture.description": "켜져 있으면 메뉴를 이동하는 대신 여기서 컨트롤러를 테스트합니다.",
-  "pad.preview.holdB": "B를 2초 동안 누르고 있으면 메뉴에서 다시 컨트롤러를 사용할 수 있습니다.",
+  "pad.preview.holdB": "B(○)를 2초 동안 누르고 있으면 나갑니다.",
   "pad.preview.pressed": "눌림",
   "ps2.browser.leaveAsk": "브라우저를 나가시겠습니까?",
   "ps2.browser.leaveHint": "이 질문은 브라우저 설정에서 끌 수 있습니다.",

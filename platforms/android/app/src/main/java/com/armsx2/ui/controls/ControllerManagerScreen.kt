@@ -50,11 +50,7 @@ import com.armsx2.ui.settings.controllerFocusable
 @Composable
 fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerViewModel = viewModel()) {
     val state = viewModel.state.value
-    LaunchedEffect(Unit) {
-        viewModel.refresh()
-        // Opened for a section (Settings > Controls' Controller Preview): the view model may outlive one visit.
-        ControllerManagerViewModel.openSection?.let { viewModel.setSection(it); ControllerManagerViewModel.openSection = null }
-    }
+    LaunchedEffect(Unit) { viewModel.refresh() }
     DisposableEffect(viewModel) { onDispose(viewModel::cancelCapture) }
 
     ArmsBackdrop {
@@ -124,7 +120,6 @@ private fun ControllerOptions(
                 ChoiceRow(str("pad.section.buttonMapping"), state.section == ControllerSection.Buttons, { viewModel.setSection(ControllerSection.Buttons) }, Modifier.controllerFocusable("controls.section.buttons", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Buttons) }))
                 ChoiceRow(str("pad.section.padProfiles"), state.section == ControllerSection.Profiles, { viewModel.setSection(ControllerSection.Profiles) }, Modifier.controllerFocusable("controls.section.profiles", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Profiles) }))
                 ChoiceRow(str("tab.hotkeys"), state.section == ControllerSection.Hotkeys, { viewModel.setSection(ControllerSection.Hotkeys) }, Modifier.controllerFocusable("controls.section.hotkeys", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Hotkeys) }))
-                ChoiceRow(str("pad.section.preview"), state.section == ControllerSection.Preview, { viewModel.setSection(ControllerSection.Preview) }, Modifier.controllerFocusable("controls.section.preview", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Preview) }))
             }
             if (!compact) Spacer(Modifier.weight(1f))
             SettingSwitchRow(
@@ -188,18 +183,14 @@ private fun ControllerBindings(state: ControllerManagerUiState, viewModel: Contr
                 ControllerSection.Buttons -> str("pad.section.buttonMapping")
                 ControllerSection.Profiles -> str("pad.section.padProfiles")
                 ControllerSection.Hotkeys -> str("hotkeys.header")
-                ControllerSection.Preview -> str("pad.preview.title")
             },
             when (state.section) {
                 ControllerSection.Buttons -> str("pad.instruction.tapThenPress")
                 ControllerSection.Profiles -> str("pad.padProfiles.controlsInfo")
                 ControllerSection.Hotkeys -> str("hotkeys.help")
-                ControllerSection.Preview -> str("pad.preview.description")
             },
         )
-        if (state.section == ControllerSection.Preview) {
-            ControllerPreviewPanel(Modifier.fillMaxWidth())
-        } else if (state.section == ControllerSection.Profiles) {
+        if (state.section == ControllerSection.Profiles) {
             ProfilePanel(state, viewModel)
         } else if (state.section == ControllerSection.Buttons) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

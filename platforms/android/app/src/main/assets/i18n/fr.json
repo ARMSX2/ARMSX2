@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Branchez une manette et appuyez sur un bouton.",
   "pad.preview.capture.label": "Capturer les entrées",
   "pad.preview.capture.description": "Si activé, la manette est testée ici au lieu de naviguer dans les menus.",
-  "pad.preview.holdB": "Maintenez B deux secondes pour utiliser à nouveau la manette dans les menus.",
+  "pad.preview.holdB": "Maintenez B (Rond) deux secondes pour quitter.",
   "pad.preview.pressed": "Appuyé",
   "ps2.browser.leaveAsk": "Quitter le navigateur ?",
   "ps2.browser.leaveHint": "Vous pouvez désactiver cette question dans les paramètres du navigateur.",

@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Kết nối tay cầm và nhấn một nút.",
   "pad.preview.capture.label": "Bắt tín hiệu đầu vào",
   "pad.preview.capture.description": "Khi bật, tay cầm được thử tại đây thay vì di chuyển trong menu.",
-  "pad.preview.holdB": "Giữ B trong hai giây để dùng lại tay cầm trong menu.",
+  "pad.preview.holdB": "Giữ B (Tròn) trong hai giây để thoát.",
   "pad.preview.pressed": "Đang nhấn",
   "ps2.browser.leaveAsk": "Rời Trình duyệt?",
   "ps2.browser.leaveHint": "Bạn có thể tắt câu hỏi này trong Cài đặt Trình duyệt.",

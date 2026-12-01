@@ -19,6 +19,7 @@ sealed interface AppRoute {
     // library's long-press menu); null, from the drawer, opens at the top. It is the same list either way.
     data class SaveManager(val focusSerial: String? = null) : AppRoute
     data object ControllerManager : AppRoute
+    data object ControllerPreview : AppRoute
     data object PatchManager : AppRoute
     data object TextureManager : AppRoute
     data object Arcade : AppRoute
@@ -76,6 +77,10 @@ object UiNavigator {
             }
             AppRoute.About -> {
                 route.value = AppRoute.Settings(SettingsCategory.General)
+                return true
+            }
+            AppRoute.ControllerPreview -> {
+                route.value = AppRoute.Settings(SettingsCategory.Controls)
                 return true
             }
             AppRoute.Home -> Unit

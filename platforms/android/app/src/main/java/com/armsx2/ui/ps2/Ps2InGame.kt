@@ -278,7 +278,7 @@ internal fun Ps2InGameMenu() {
                 com.armsx2.ui.InGameScreen.Achievements -> { c.open(ra); true }
                 com.armsx2.ui.InGameScreen.Memcard -> { cards(game); true }
                 com.armsx2.ui.InGameScreen.Patches -> { patches(game); true }
-                com.armsx2.ui.InGameScreen.Controls -> { c.open(controls); true }
+                com.armsx2.ui.InGameScreen.Controls, com.armsx2.ui.InGameScreen.ControllerPreview -> { c.open(controls); true }
                 com.armsx2.ui.InGameScreen.Textures -> { c.open(textures); true }
                 com.armsx2.ui.InGameScreen.SaveState -> { c.open(saveNode); true }
                 com.armsx2.ui.InGameScreen.LoadState -> { c.open(loadNode); true }

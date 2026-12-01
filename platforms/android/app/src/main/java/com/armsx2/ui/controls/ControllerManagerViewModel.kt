@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ControllerSection { Buttons, Profiles, Hotkeys, Preview }
+enum class ControllerSection { Buttons, Profiles, Hotkeys }
 
 data class ControllerManagerUiState(
     val player: Int = 0,
@@ -29,17 +29,8 @@ data class ControllerManagerUiState(
 )
 
 class ControllerManagerViewModel(application: Application) : AndroidViewModel(application) {
-    var state = androidx.compose.runtime.mutableStateOf(ControllerManagerUiState(section = openSection ?: ControllerSection.Buttons))
+    var state = androidx.compose.runtime.mutableStateOf(ControllerManagerUiState())
         private set
-
-    init {
-        openSection = null
-    }
-
-    companion object {
-        /** The section the Controls screen opens on next (Settings > Controls' Controller Preview asks for its own). */
-        var openSection: ControllerSection? = null
-    }
 
     fun refresh() {
         state.value = state.value.copy(

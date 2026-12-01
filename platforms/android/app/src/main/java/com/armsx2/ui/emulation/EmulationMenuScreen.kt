@@ -1813,6 +1813,9 @@ private fun ControlsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
     }
     CompactAction(str("pad.controllerMapping"), "⌁", Modifier.fillMaxWidth(), viewModel::openControlsManager)
     Spacer(Modifier.height(6.dp))
+    // Only the preview, full-screen like Controller mapping: holding B (Circle) comes back here.
+    CompactAction(str("pad.preview.title"), "◉", Modifier.fillMaxWidth(), viewModel::openControllerPreview)
+    Spacer(Modifier.height(6.dp))
     CompactAction(str("pad.editTouchLayout"), "✥", Modifier.fillMaxWidth(), viewModel::editTouchControls)
     Spacer(Modifier.height(6.dp))
     // Sits with the touch layout because it's the same job: what the on-screen pad LOOKS

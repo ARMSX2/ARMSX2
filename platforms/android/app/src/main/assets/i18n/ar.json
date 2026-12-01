@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "صِل ذراعًا واضغط زرًا.",
   "pad.preview.capture.label": "التقاط الإدخال",
   "pad.preview.capture.description": "عند تفعيله، يُختبر الذراع هنا بدلًا من التنقل في القوائم.",
-  "pad.preview.holdB": "اضغط مطولًا على B لمدة ثانيتين لاستخدام الذراع في القوائم مجددًا.",
+  "pad.preview.holdB": "اضغط مطولًا على B (الدائرة) لمدة ثانيتين للخروج.",
   "pad.preview.pressed": "مضغوط",
   "ps2.browser.leaveAsk": "مغادرة المتصفح؟",
   "ps2.browser.leaveHint": "يمكنك إيقاف هذا السؤال من إعدادات المتصفح.",

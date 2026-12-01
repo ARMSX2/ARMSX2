@@ -27,7 +27,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import kotlinx.coroutines.flow.first
 
 /** A full manager screen shown as an overlay over the paused game (in-game menu). */
-enum class InGameScreen { Settings, Achievements, Memcard, Patches, Controls, Skins, Textures, SaveState, LoadState, Hotkeys }
+enum class InGameScreen { Settings, Achievements, Memcard, Patches, Controls, ControllerPreview, Skins, Textures, SaveState, LoadState, Hotkeys }
 
 object WindowImpl {
     val toolbarVisible = mutableStateOf(true)
@@ -176,6 +176,8 @@ object WindowImpl {
                             onBack = dismiss,
                         )
                         InGameScreen.Controls -> com.armsx2.ui.controls.ControllerManagerScreen(onBack = dismiss)
+                        // Over the game as on its own: the pad is the preview's until B is held, then back to the menu.
+                        InGameScreen.ControllerPreview -> com.armsx2.ui.controls.ControllerPreviewScreen(onBack = dismiss)
                         // Straight to the Skins tab of the real settings hub rather than a
                         // bespoke screen: it already has the scope plumbing, so opening it
                         // WITH the running game is what surfaces the per-game skin toggle.

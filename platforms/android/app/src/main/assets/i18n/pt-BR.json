@@ -2402,7 +2402,7 @@
   "pad.preview.connectHint": "Conecte um controle e pressione um botão.",
   "pad.preview.capture.label": "Capturar entrada",
   "pad.preview.capture.description": "Quando ativado, o controle é testado aqui em vez de navegar pelos menus.",
-  "pad.preview.holdB": "Segure B por dois segundos para usar o controle nos menus novamente.",
+  "pad.preview.holdB": "Segure B (Círculo) por dois segundos para sair.",
   "pad.preview.pressed": "Pressionado",
   "ps2.browser.leaveAsk": "Sair do navegador?",
   "ps2.browser.leaveHint": "Você pode desativar esta pergunta nas configurações do navegador.",

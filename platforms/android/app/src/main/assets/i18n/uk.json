@@ -2399,7 +2399,7 @@
   "pad.preview.connectHint": "Підключіть контролер і натисніть кнопку.",
   "pad.preview.capture.label": "Перехоплення вводу",
   "pad.preview.capture.description": "Коли ввімкнено, контролер перевіряється тут, а не переміщується меню.",
-  "pad.preview.holdB": "Утримуйте B дві секунди, щоб знову керувати меню контролером.",
+  "pad.preview.holdB": "Утримуйте B (Коло) дві секунди, щоб вийти.",
   "pad.preview.pressed": "Натиснуто",
   "ps2.browser.leaveAsk": "Вийти з браузера?",
   "ps2.browser.leaveHint": "Це запитання можна вимкнути в налаштуваннях браузера.",

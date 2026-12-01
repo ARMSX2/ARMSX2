@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Bir kumanda bağlayın ve bir düğmeye basın.",
   "pad.preview.capture.label": "Girişi yakala",
   "pad.preview.capture.description": "Açıkken kumanda, menülerde gezinmek yerine burada test edilir.",
-  "pad.preview.holdB": "Kumandayı menülerde yeniden kullanmak için B'yi iki saniye basılı tutun.",
+  "pad.preview.holdB": "Çıkmak için B'yi (Daire) iki saniye basılı tutun.",
   "pad.preview.pressed": "Basılı",
   "ps2.browser.leaveAsk": "Tarayıcıdan çıkılsın mı?",
   "ps2.browser.leaveHint": "Bu soruyu Tarayıcı Ayarları'ndan kapatabilirsiniz.",

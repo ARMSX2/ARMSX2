@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Podłącz kontroler i naciśnij przycisk.",
   "pad.preview.capture.label": "Przechwytuj sterowanie",
   "pad.preview.capture.description": "Gdy włączone, kontroler jest testowany tutaj zamiast poruszać się po menu.",
-  "pad.preview.holdB": "Przytrzymaj B przez dwie sekundy, aby znów używać kontrolera w menu.",
+  "pad.preview.holdB": "Przytrzymaj B (Kółko) przez dwie sekundy, aby wyjść.",
   "pad.preview.pressed": "Wciśnięte",
   "ps2.browser.leaveAsk": "Opuścić przeglądarkę?",
   "ps2.browser.leaveHint": "To pytanie możesz wyłączyć w ustawieniach przeglądarki.",

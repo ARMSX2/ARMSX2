@@ -115,7 +115,7 @@ private fun Ps2Routes() {
             is AppRoute.MemoryCardManager -> Ps2Open.memoryCards(route.game)
             is AppRoute.SaveManager -> Ps2Open.saveStates(route.focusSerial)
             AppRoute.PatchManager -> Ps2Open.patches(null)
-            AppRoute.ControllerManager -> Ps2Open.node("controls")
+            AppRoute.ControllerManager, AppRoute.ControllerPreview -> Ps2Open.node("controls")
             AppRoute.TextureManager -> Ps2Open.node("textures")
             AppRoute.Arcade -> Ps2Open.node("arcade")
             AppRoute.Achievements -> Ps2Open.node("ra")

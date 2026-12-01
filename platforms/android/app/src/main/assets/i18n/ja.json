@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "コントローラーを接続してボタンを押してください。",
   "pad.preview.capture.label": "入力をキャプチャ",
   "pad.preview.capture.description": "オンの間は、メニューを操作する代わりにここでコントローラーをテストします。",
-  "pad.preview.holdB": "Bを2秒間押し続けると、コントローラーでメニューを再び操作できます。",
+  "pad.preview.holdB": "B（○）を2秒間押し続けると終了します。",
   "pad.preview.pressed": "押されている",
   "ps2.browser.leaveAsk": "ブラウザを終了しますか？",
   "ps2.browser.leaveHint": "この確認はブラウザの設定でオフにできます。",

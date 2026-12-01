@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Collega un controller e premi un pulsante.",
   "pad.preview.capture.label": "Cattura input",
   "pad.preview.capture.description": "Se attivo, il controller viene provato qui invece di muoversi tra i menu.",
-  "pad.preview.holdB": "Tieni premuto B per due secondi per usare di nuovo il controller nei menu.",
+  "pad.preview.holdB": "Tieni premuto B (Cerchio) per due secondi per uscire.",
   "pad.preview.pressed": "Premuto",
   "ps2.browser.leaveAsk": "Uscire dal browser?",
   "ps2.browser.leaveHint": "Puoi disattivare questa domanda nelle impostazioni del browser.",

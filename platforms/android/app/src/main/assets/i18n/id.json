@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "Hubungkan controller dan tekan sebuah tombol.",
   "pad.preview.capture.label": "Tangkap input",
   "pad.preview.capture.description": "Saat aktif, controller diuji di sini, bukan untuk berpindah di menu.",
-  "pad.preview.holdB": "Tahan B selama dua detik untuk memakai controller di menu lagi.",
+  "pad.preview.holdB": "Tahan B (Lingkaran) selama dua detik untuk keluar.",
   "pad.preview.pressed": "Ditekan",
   "ps2.browser.leaveAsk": "Keluar dari Browser?",
   "ps2.browser.leaveHint": "Anda dapat mematikan pertanyaan ini di Pengaturan Browser.",

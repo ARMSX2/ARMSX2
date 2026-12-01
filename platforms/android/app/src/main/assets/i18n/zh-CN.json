@@ -2400,7 +2400,7 @@
   "pad.preview.connectHint": "请连接手柄并按下任意按键。",
   "pad.preview.capture.label": "捕获输入",
   "pad.preview.capture.description": "开启时，手柄在此处测试，而不是在菜单中移动。",
-  "pad.preview.holdB": "按住 B 两秒，即可重新用手柄操作菜单。",
+  "pad.preview.holdB": "按住 B（圆圈）两秒即可退出。",
   "pad.preview.pressed": "已按下",
   "ps2.browser.leaveAsk": "离开浏览器？",
   "ps2.browser.leaveHint": "你可以在浏览器设置中关闭此提示。",

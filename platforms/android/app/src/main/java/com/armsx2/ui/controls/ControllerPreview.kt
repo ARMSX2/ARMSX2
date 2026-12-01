@@ -30,8 +30,14 @@ import androidx.compose.ui.unit.dp
 import com.armsx2.R
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerPreviewState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.armsx2.ui.common.ArmsBackdrop
+import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.GlassPanel
-import com.armsx2.ui.common.SettingSwitchRow
+import com.armsx2.ui.common.RoundAction
 import com.armsx2.ui.touch.TouchButtonId
 import com.armsx2.ui.touch.drawableFor
 import com.armsx2.ui.touch.hasPressedSprite
@@ -39,18 +45,35 @@ import com.armsx2.ui.touch.skinKeyFor
 import com.armsx2.ui.touch.skinPainter
 
 /**
- * The Controls screen's Preview: the pad drawn with the on-screen controls' own art (the skin in use,
- * else the built-in sprites), each button lit as a game gets it through Player 1's mapping, pressed as
- * the on-screen controls show a press, and the sticks' thumbs where the sticks are.
+ * Controller Preview, a screen of its own (Settings > Controls): the pad drawn with the on-screen
+ * controls' own art (the skin in use, else the built-in sprites), each button lit as a game gets it
+ * through Player 1's mapping, pressed as the on-screen controls show a press, the sticks' thumbs where
+ * the sticks are, and the readings under it. The screen has the pad the whole time: holding B (Circle)
+ * for two seconds leaves it, as the line under its title says, and Back always does.
  *
  * Contributed by JMaio (PR #1099); drawn with ARMSX2's own pad art.
  */
 @Composable
-fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
+fun ControllerPreviewScreen(onBack: () -> Unit) {
     DisposableEffect(Unit) {
         ControllerPreviewState.open()
+        ControllerPreviewState.onHeld = onBack
         onDispose { ControllerPreviewState.close() }
     }
+    ArmsBackdrop {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArmsTopBar(
+                title = str("pad.preview.title"),
+                subtitle = str("pad.preview.holdB"),
+                leading = { RoundAction("←", str("action.back"), onBack) },
+            )
+            ControllerPreviewPanel(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
     GlassPanel(modifier, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val name = ControllerPreviewState.deviceName.value
@@ -59,12 +82,32 @@ fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
                 Text(str("pad.preview.connectHint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             PadPicture(Modifier.fillMaxWidth().aspectRatio(2f))
-            val capture = ControllerPreviewState.captureInput.value
-            SettingSwitchRow(str("pad.preview.capture.label"), str("pad.preview.capture.description"), capture, { ControllerPreviewState.captureInput.value = it })
-            if (capture) {
-                Text(str("pad.preview.holdB"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            PadReadings()
         }
+    }
+}
+
+/** The readings under the picture: the PS2 buttons pressed (named as Controls names them), both sticks, the analog triggers. */
+@Composable
+private fun PadReadings() {
+    val s = ControllerPreviewState
+    val pressed = s.pressedTargets()
+    val names = com.armsx2.input.ControllerMappings.actions.filter { it.targetKeyCode in pressed }.joinToString(", ") { it.label }
+    fun stick(x: Float, y: Float) = String.format(java.util.Locale.US, "X %+.2f   Y %+.2f", x, y)
+    fun trigger(v: Float) = if (v < 0f) "-" else String.format(java.util.Locale.US, "%.2f", v)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Reading(str("pad.preview.pressed"), names.ifEmpty { str("pad.gesture.none") })
+        Reading(str("pad.leftStick.label"), stick(s.leftX.floatValue, s.leftY.floatValue))
+        Reading(str("pad.rightStick.label"), stick(s.rightX.floatValue, s.rightY.floatValue))
+        Reading("L2 / R2", "${trigger(s.leftTrigger.floatValue)} / ${trigger(s.rightTrigger.floatValue)}")
+    }
+}
+
+@Composable
+private fun Reading(label: String, value: String) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.4f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.6f))
     }
 }
 
