@@ -178,7 +178,7 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
  * is: its host comes and goes with it. Contributed by JMaio (PR #1099).
  */
 @Composable
-private fun ps2PreviewNode(): Ps2Node.Folder {
+internal fun ps2PreviewNode(): Ps2Node.Folder {
     val (on, off) = ps2OnOff()
     val title = str("pad.preview.title")
     val desc = str("pad.preview.description")

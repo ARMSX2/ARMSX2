@@ -360,8 +360,11 @@ internal object SaveCatalogCache {
 internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List<Ps2Node> {
     val (on, off) = ps2OnOff()
     val collectors = remember(game?.uri, on, off) { HashMap<SettingsCategory, Ps2Collector>() }
+    // The Controls tab ends with the Controller Preview, as the Controls screen has it.
+    val preview = ps2PreviewNode()
     fun tab(category: SettingsCategory, title: String): Ps2Node {
         val collector = collectors.getOrPut(category) { Ps2Collector(on, off) }
+        val extra = if (category == SettingsCategory.Controls) preview else null
         return Ps2Node.Folder(
             key = "tab.${category.name}",
             title = title, live = true,
@@ -370,7 +373,7 @@ internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List
                     ps2TabContent(category, settings)
                 }
             },
-        ) { collector.nodes }
+        ) { collector.nodes.let { rows -> if (extra == null || rows.isEmpty()) rows else rows + extra } }
     }
     val categories = buildList {
         if (game == null) add(SettingsCategory.General) else add(SettingsCategory.Info)
