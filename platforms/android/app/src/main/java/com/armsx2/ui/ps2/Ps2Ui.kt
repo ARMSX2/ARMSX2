@@ -1591,8 +1591,12 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
     val focus = level.focus.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val node = items.getOrNull(focus)
     val editing = c.editing
+    // A settings tab's rows come from its hidden host, a frame after the tab opens. Until they do, the
+    // list keeps the layout it is about to have and the room's cubes stay as they were, so neither the
+    // tab's name nor the cubes jump for that frame.
+    val pending = items.isEmpty() && (level.node as? Ps2Node.Folder)?.host != null
     // The GL scene draws the room behind this text, its cubes turned to the focused item.
-    androidx.compose.runtime.SideEffect {
+    if (!pending) androidx.compose.runtime.SideEffect {
         Ps2Room.count = items.size.coerceAtLeast(1)
         Ps2Room.focus = focus
         Ps2Room.editing = editing != null
@@ -1709,7 +1713,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
             val cx = 433f
             val fit = { text: String, max: Float -> min(1f, max / font.width(text, 1f).coerceAtLeast(1f)) }
             val info = Ps2Ui.showInfo && node is Ps2Node.Setting && node.description != null
-            val asList = Ps2ListStyle.list.value && !info && node != null
+            val asList = Ps2ListStyle.list.value && !info && (node != null || pending)
             ps2Faded(1f - veil) {
                 // Over a list, the list's name goes up above its rows.
                 ps2TextCentred(font, title, cx, if (asList) 72f else 168f, unit, Ps2Colors.Title, fit(title, 380f) * (if (asList) 0.75f else 1f), shown)
@@ -1782,7 +1786,7 @@ private fun Ps2ListView(font: Ps2ComposeFont, unit: Float, level: Ps2Controller.
                         if (node is Ps2Node.Setting && node.mark != 0) {
                             drawCircle(if (node.mark == 1) Color(0xFF7FD4FF) else Color(0xFFFFC85A), 4f * unit, Offset((cx - font.width(node.title, nameScale) / 2f - 12f) * unit, 242f * unit))
                         }
-                    } else {
+                    } else if (!pending) {
                         ps2TextCentred(font, I18n.get("ps2.empty"), cx, 222f, unit, Ps2Colors.Dim, 0.8f)
                     }
                 }
