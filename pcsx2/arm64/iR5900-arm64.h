@@ -653,7 +653,10 @@ extern u32 pc;             // recompiler pc
 extern int g_branch;       // set for branch
 extern u32 target;         // branch target
 extern u32 s_nBlockCycles; // cycles of current block recompiling
-extern bool s_nBlockInterlocked; // Current block has VU0 interlocking
+// A branch emitter that restored s_nBlockCycles to its fork point by hand (a
+// swapped delay slot has no LoadBranchState) lets the second arm charge its
+// own exit.
+void recEeIssueForkRestored();
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // Interpreter fallback macros
@@ -892,7 +895,7 @@ void cop2EmitConditionalSync(bool interlock, void (*finishFunc)());
 // before any block compiles — called from _DynGen_Dispatchers.
 void cop2DynGenSyncStubs();
 
-// VU0 parked in a recognized wait loop, as the run-ahead sync stub tests it
+// VU0 parked in a recognized wait loop, as the COP2 sync stub tests it
 // (defined in microVU-arm64.cpp, which owns arming and disarming). Zero when
 // disarmed. Otherwise:
 //   bits  0-15: byte offset of VI[viA] in VURegs; bit 0 holds the loop's exit

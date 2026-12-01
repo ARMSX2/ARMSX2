@@ -35,6 +35,9 @@ object Ps2IconRenderer {
         /** How far the camera looks down on the icon, radians. The console's browser looks down on
          *  its icons (the tops of boxes show), about this much. */
         val pitch: Float = CAMERA_PITCH,
+        /** The eye's distance from the icon's centre in the icon's own units, for perspective; 0 draws
+         *  it flat-on (orthographic). The BIOS's Browser sees its memory cards from about 20.4. */
+        val perspective: Float = 0f,
     )
 
     const val CAMERA_PITCH = 0.3f
@@ -209,6 +212,11 @@ object Ps2IconRenderer {
             syy[v] = baseY + (y * cp - rz * sp - refY) * scale
             // Nearer the camera = less depth; the depth test keeps the larger value, so negate.
             sz[v] = -(y * sp + rz * cp)
+            if (options.perspective > 0f) {
+                val k = options.perspective / (options.perspective - sz[v]).coerceAtLeast(1e-3f)
+                sx[v] = w / 2f + (sx[v] - w / 2f) * k
+                syy[v] = baseY + (syy[v] - baseY) * k
+            }
 
             val n0 = icon.normals[v * 3]; val ny = icon.normals[v * 3 + 1]; val n2 = icon.normals[v * 3 + 2]
             val nx = n0 * cy + n2 * sy

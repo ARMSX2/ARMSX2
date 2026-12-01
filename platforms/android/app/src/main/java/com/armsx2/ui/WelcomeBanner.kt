@@ -39,6 +39,8 @@ object WelcomeBanner {
 
 @Composable
 fun WelcomeBannerOverlay(scope: BoxScope) {
+    // PS2 Mode says it as one of its own notices.
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     val msg = WelcomeBanner.text.value ?: return
     LaunchedEffect(WelcomeBanner.token.intValue) {
         delay(2600)

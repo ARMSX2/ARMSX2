@@ -112,6 +112,19 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
             </intent-filter>
+            <!-- Launchers send content:// URIs, which Android resolves to a MIME type.
+                 A filter without mimeType rejects typed intents, so match them here.
+                 Contributed by katsanva (PR #1069). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gzip" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -127,6 +140,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gzip" />
             </intent-filter>
         </activity>
 
@@ -149,6 +172,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gzip" />
             </intent-filter>
         </activity-alias>
 
@@ -239,6 +272,17 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:exported="false" />
+        <!-- Files picked in PS2 Mode's own file browser, handed to the app's import code as content
+             Uris, so their names and contents read as a picked document's do. Not exported. -->
+        <provider
+            android:name=".ui.ps2.Ps2FileProvider"
+            android:authorities="${applicationId}.ps2files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ps2_files" />
+        </provider>
     </application>
 
 

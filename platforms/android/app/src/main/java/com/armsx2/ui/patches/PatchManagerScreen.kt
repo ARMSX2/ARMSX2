@@ -1,5 +1,6 @@
 package com.armsx2.ui.patches
 
+import com.armsx2.ui.common.FolderIcon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -94,7 +95,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
                 leading = { RoundAction("←", str("action.back"), onBack, controllerId = "patches.top.back") },
                 actions = {
                     RoundAction("＋", str("action.import"), { picker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }, controllerId = "patches.top.import")
-                    RoundAction("🗀", str("patches.import.folder"), { folderPicker.launch(null) }, controllerId = "patches.top.folder")
+                    RoundAction("", str("patches.import.folder"), { folderPicker.launch(null) }, controllerId = "patches.top.folder", icon = { FolderIcon(it) })
                     RoundAction("✎", str("patches.editor.new"), viewModel::newEditor, controllerId = "patches.top.new")
                     RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "patches.top.refresh")
                 },

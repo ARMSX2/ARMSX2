@@ -233,6 +233,24 @@ internal class GatherWait(private val main: Handler, private val timeoutMs: Long
     }
 }
 
+/**
+ * The kinds of address a description offers, as "host 2, srflx 1": for the log, which says what
+ * each side could be reached by when a connection does not come up. "router" is the port the
+ * host's router opened (RemotePlayUpnp marks it with a foundation starting "u").
+ */
+internal fun candidateKinds(sdp: String): String =
+    sdp.lineSequence().filter { it.startsWith("a=candidate:") }
+        .map { if (it.startsWith("a=candidate:u")) "router" else it.substringAfter(" typ ", "?").substringBefore(' ') }
+        .groupingBy { it }.eachCount()
+        .entries.joinToString(", ") { "${it.key} ${it.value}" }
+        .ifEmpty { "none" }
+
+/** A remote play line in the app's log (the one a player saves and sends), and in logcat. */
+internal fun rpLog(line: String) {
+    android.util.Log.i("ARMSX2-RP", line)
+    runCatching { kr.co.iefriends.pcsx2.NativeApp.emulog("@@RP@@ $line") }
+}
+
 /** SdpObserver with nothing to do by default; failures go to [onFailure]. */
 internal open class SdpAdapter(private val onFailure: (String) -> Unit) : SdpObserver {
     override fun onCreateSuccess(description: SessionDescription) {}

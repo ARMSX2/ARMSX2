@@ -58,6 +58,15 @@ object MemcardCovers {
 
     val enabled = mutableStateOf(false)
 
+    /**
+     * PS2 Mode's Browser shows every game by its memory card icon whatever the library's own
+     * setting is, so while PS2 Mode is up the covers are kept as if they were on.
+     */
+    val forPs2Mode = mutableStateOf(false)
+
+    /** Covers are kept: the library shows them, or PS2 Mode is up. */
+    private val kept: Boolean get() = enabled.value || forPs2Mode.value
+
     /** Play the icon's animation ("Animated") rather than a still pose ("Still"). Each tile on
      *  screen draws its own frames. */
     val animate = mutableStateOf(true)
@@ -147,6 +156,14 @@ object MemcardCovers {
         val icon = Ps2Icon.parse(bytes.copyOfRange(Ps2IconSys.SIZE, bytes.size)) ?: return null
         return Loaded(icon, sys, Ps2IconRenderer.choosePose(icon, sys, options))
     }
+
+    /** A save's icon.sys alone (its title's lines, its colours), whether or not its icon can be drawn.
+     *  Reads the card, so call it off the main thread. */
+    fun loadIconSys(ref: SaveRef): Ps2IconSys? = runCatching {
+        Ps2MemoryCard.open(ref.card)?.use { card ->
+            Ps2IconSys.parse(card.saves().firstOrNull { it.folder == ref.folder }?.read("icon.sys"))
+        }
+    }.getOrNull()
 
     private fun load(cardFile: File, folder: String, options: Ps2IconRenderer.Options): Loaded? = runCatching {
         Ps2MemoryCard.open(cardFile)?.use { card ->
@@ -260,7 +277,7 @@ object MemcardCovers {
     }
 
     fun coverFor(serial: String?): File? =
-        if (!enabled.value || serial.isNullOrBlank()) null else bySerial[serial.uppercase()]
+        if (!kept || serial.isNullOrBlank()) null else bySerial[serial.uppercase()]
 
     class DiscGame(val serial: String, val uri: Uri)
 
@@ -268,7 +285,7 @@ object MemcardCovers {
      *  Cheap when nothing changed: it reads directories and save timestamps, and a cover is drawn
      *  once per save version. Then, for [games] with no save, runs [onlinePass] and [discPass]. */
     fun refresh(context: Context, games: List<DiscGame> = emptyList()) {
-        if (!enabled.value) return
+        if (!kept) return
         val app = context.applicationContext
         OnlineIcons.init(app)
         scope.launch {

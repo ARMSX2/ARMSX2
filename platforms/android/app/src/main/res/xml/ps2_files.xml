@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PS2 Mode's file browser reads any drive by path (All files access); a file it hands over is
+     served from that drive. Only the drives (everything under /storage), never the app's own data. -->
+<paths>
+    <root-path name="storage" path="/storage/" />
+</paths>

@@ -303,7 +303,7 @@ object ControllerSkinStore {
      *  Returns the new skin id, or null if nothing usable was found. IO — call off
      *  the main thread. */
     fun importFromTree(ctx: Context, treeUri: Uri): String? {
-        val tree = DocumentFile.fromTreeUri(ctx, treeUri) ?: return null
+        val tree = com.armsx2.ui.common.treeDocument(ctx, treeUri) ?: return null
         val files = tree.listFiles().filter { it.isFile && keyForFilename(it.name ?: "") != null }
         if (files.isEmpty()) return null
         val id = newId(ctx, tree.name ?: "skin")

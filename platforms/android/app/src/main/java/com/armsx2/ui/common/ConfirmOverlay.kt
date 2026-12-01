@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,11 @@ fun ConfirmOverlay(
     destructive: Boolean = false,
     idPrefix: String = "confirm",
 ) {
+    // In PS2 Mode the console's own dialog asks it.
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Confirm(idPrefix, title, message, confirmLabel, dismissLabel, onConfirm, onDismiss)
+        return
+    }
     val layer = "confirm-overlay:$idPrefix"
     PadModal(
         key = layer,
@@ -123,6 +130,10 @@ fun NotifyOverlay(
     buttonLabel: String = str("action.ok"),
     idPrefix: String = "notify",
 ) {
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Notify(idPrefix, title, message, buttonLabel, onDismiss)
+        return
+    }
     val layer = "notify-overlay:$idPrefix"
     val bodyScroll = rememberScrollState()
     PadModal(
@@ -164,6 +175,81 @@ fun NotifyOverlay(
                         container = MaterialTheme.colorScheme.primaryContainer,
                         content = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A choice among a few answers, on the same card as [ConfirmOverlay]: [choices] left to right,
+ * [focus] the one under the cursor at first (put the safe one there), [primary] tinted as the one
+ * the prompt is about. The buttons wrap when a language's labels run long. Back, B or a tap outside
+ * is [onDismiss]. In PS2 Mode the console's dialog asks it.
+ */
+@Composable
+fun ChoiceOverlay(
+    title: String,
+    message: String,
+    choices: List<Pair<String, () -> Unit>>,
+    onDismiss: () -> Unit,
+    idPrefix: String = "choice",
+    focus: Int = 0,
+    primary: Int = choices.lastIndex,
+) {
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        com.armsx2.ui.ps2.Ps2Choose(idPrefix, title, message, choices, focus, onDismiss)
+        return
+    }
+    val layer = "choice-overlay:$idPrefix"
+    val bodyScroll = rememberScrollState()
+    PadModal(
+        key = layer,
+        onDismiss = onDismiss,
+        initialFocusId = "$layer.$focus",
+        scrollState = bodyScroll,
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 420.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .heightIn(max = 340.dp)
+                        .verticalScroll(bodyScroll),
+                )
+                Spacer(Modifier.height(18.dp))
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    choices.forEachIndexed { i, (label, action) ->
+                        ConfirmButton(
+                            label = label,
+                            id = "$layer.$i",
+                            onClick = action,
+                            container = if (i == primary) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            content = if (i == primary) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

@@ -38,6 +38,12 @@ fun AppNavigation() {
     val route = UiNavigator.route.value
     val drawerOpen = UiNavigator.drawerOpen.value
 
+    // PS2 Mode stands in for the whole frontend, drawer included.
+    if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
+        com.armsx2.ui.ps2.Ps2Screen()
+        return
+    }
+
     BackHandler(enabled = true) { UiNavigator.back() }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -102,6 +108,9 @@ fun AppNavigation() {
                 is AppRoute.SaveManager ->
                     SaveManagerScreen(onBack = UiNavigator::home, focusSerial = destination.focusSerial)
                 AppRoute.ControllerManager -> ControllerManagerScreen(onBack = UiNavigator::home)
+                AppRoute.ControllerPreview -> com.armsx2.ui.controls.ControllerPreviewScreen(
+                    onBack = { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) },
+                )
                 AppRoute.PatchManager -> PatchManagerScreen(onBack = UiNavigator::home)
                 AppRoute.TextureManager -> TextureManagerScreen(onBack = UiNavigator::home)
                 AppRoute.Arcade -> ArcadeScreen(onBack = UiNavigator::home)

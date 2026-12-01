@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -253,6 +256,8 @@ fun RoundAction(
      *  Opt-in (null = today's touch-only behaviour): these live in top bars, and registering every
      *  one of them app-wide would reshuffle the nav order of screens that are already tuned. */
     controllerId: String? = null,
+    /** Drawn in place of [glyph] (in the glyph's colour) for a symbol no font can be trusted to have. */
+    icon: (@Composable (Color) -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -291,7 +296,11 @@ fun RoundAction(
         border = actionBorder,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
+            val inkColor = glyphColor
+                ?: if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            if (icon != null) {
+                icon(inkColor)
+            } else Text(
                 // Empirical nudge. Font metrics alone don't land these glyphs on the optical
                 // centre: arrows and symbols like ← ↺ ⌕ carry no descender, so their ink sits
                 // above the baseline-derived box centre and they read low once the box itself is
@@ -299,8 +308,7 @@ fun RoundAction(
                 // Tuned against the back arrow, which is the most-looked-at of the set.
                 modifier = Modifier.offset(y = (-1.5).dp),
                 text = glyph,
-                color = glyphColor
-                    ?: if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                color = inkColor,
                 fontSize = when {
                     glyph.length >= 3 -> 13.sp
                     glyph.length == 2 -> 18.sp
@@ -316,6 +324,32 @@ fun RoundAction(
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
             )
         }
+    }
+}
+
+/**
+ * A folder, drawn: the folder characters (🗀 and the like) are missing from many phones' fonts and
+ * came out as an empty box (Samsung's, ARMSX2 issue #1091).
+ */
+@Composable
+fun FolderIcon(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        val ox = (size.width - 24f * u) / 2f
+        val oy = (size.height - 24f * u) / 2f
+        fun p(x: Float, y: Float) = Offset(ox + x * u, oy + y * u)
+        val path = Path().apply {
+            moveTo(p(2.5f, 19f).x, p(2.5f, 19f).y)
+            lineTo(p(2.5f, 5f).x, p(2.5f, 5f).y)
+            lineTo(p(9f, 5f).x, p(9f, 5f).y)
+            lineTo(p(11f, 7.5f).x, p(11f, 7.5f).y)
+            lineTo(p(21.5f, 7.5f).x, p(21.5f, 7.5f).y)
+            lineTo(p(21.5f, 19f).x, p(21.5f, 19f).y)
+            close()
+            moveTo(p(2.5f, 10.5f).x, p(2.5f, 10.5f).y)
+            lineTo(p(21.5f, 10.5f).x, p(21.5f, 10.5f).y)
+        }
+        drawPath(path, color, style = Stroke(width = 2.2f * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
     }
 }
 
@@ -357,6 +391,8 @@ fun SearchField(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     selected: Boolean = false,
+    // Shown as a ✕ while there is a search, to end it in one tap.
+    onClear: (() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -378,7 +414,21 @@ fun SearchField(
                 fontSize = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (onClear != null && value.isNotEmpty()) {
+                val clearLabel = com.armsx2.i18n.str("games.search.clear")
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClear)
+                        .semantics { contentDescription = clearLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("✕", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }

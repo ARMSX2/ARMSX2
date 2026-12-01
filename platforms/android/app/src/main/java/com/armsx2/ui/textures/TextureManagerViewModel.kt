@@ -155,9 +155,10 @@ class TextureManagerViewModel(application: Application) : AndroidViewModel(appli
         state.value = state.value.copy(settings = updated)
     }
 
-    fun importFolder(uri: Uri) {
-        val context = getApplication<Application>()
-        val source = DocumentFile.fromTreeUri(context, uri)
+    fun importFolder(uri: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), uri))
+
+    /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
+    fun importFolder(source: DocumentFile?) {
         if (source == null) {
             state.value = state.value.copy(error = "Unable to open the selected folder.")
             return
@@ -196,7 +197,8 @@ class TextureManagerViewModel(application: Application) : AndroidViewModel(appli
      *  file's name, as for [importFolder]. */
     fun importArchive(uri: Uri) {
         val context = getApplication<Application>()
-        val name = DocumentFile.fromSingleUri(context, uri)?.name
+        // A file picked by path (PS2 Mode's own browser) has its name in the path.
+        val name = if (uri.scheme == "file") uri.lastPathSegment else DocumentFile.fromSingleUri(context, uri)?.name
         val serial = state.value.activeSerial
             ?.takeIf(String::isNotBlank)
             ?: name?.let(::normalizeSerial)

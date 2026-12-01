@@ -7,10 +7,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val armsx2NativeLibName = providers.gradleProperty("armsx2.nativeLibName").orElse("emucore_4k")
 val armsx2Pgo = providers.gradleProperty("armsx2.pgo").orElse("none") // none | generate | optimize
 val armsx2PgoProfile = providers.gradleProperty("armsx2.pgoProfile").orElse("") // abs path to merged .profdata (optimize)
-val armsx2HostPageSize = providers.gradleProperty("armsx2.hostPageSize").orElse("0x1000")
 // --- build target (baseline vs v8.2) -------------------------------------------------------
 // Two artifacts ship per release. The defaults here ARE the baseline build, so an unqualified
 // gradle invocation keeps producing exactly what it always did; the v8.2 target sets all three.
@@ -43,7 +41,7 @@ val armsx2RecTestHooks = providers.gradleProperty("armsx2.recTestHooks").orElse(
 val armsx2ApplicationId = providers.gradleProperty("armsx2.applicationId").orElse("com.armsx2")
 // Distribution channel, baked into BuildConfig so the app knows which release stream it belongs to
 // without guessing from the version string. "nightly" builds ship a distinct applicationId and
-// label (see ci-nightly-dualcore.sh) so they install alongside the stable app instead of replacing
+// label (see ci-nightly.sh) so they install alongside the stable app instead of replacing
 // it; the updater reads CHANNEL to decide whether to follow nightly or stable releases.
 val armsx2Channel = providers.gradleProperty("armsx2.channel").orElse("stable")
 // The commit this APK is built from, baked into BuildConfig.GIT_COMMIT so a problem report can name
@@ -84,26 +82,30 @@ if (armsx2SigningPropertiesFile.isFile && !armsx2PlaySigningReady) {
     throw GradleException("armsx2_keystore.properties is missing one or more required signing keys.")
 }
 
-// Runtime resources (GameDB, shaders, fonts, icons) have a single canonical copy
+// Runtime resources (fonts, icons, the controller DB) have a single canonical copy
 // at <repo>/bin/resources — the same tree the desktop/Linux build ships via
 // pcsx2_copy_runtime_resources. Rather than commit a third drifting copy under
-// src/main/assets, generate the APK's assets/resources from it at build time:
-// sync bin/resources (minus the Windows-only dx11 shaders the mobile backends
-// never compile) plus the canonical mobile GameDB overlay into a generated
-// assets root. Genuine Android-only extras (patches.zip) stay committed under
-// src/main/assets/resources and AGP merges the roots.
+// src/main/assets, generate the APK's assets/resources from it at build time.
+// The app copies assets/resources into the data folder for the core. Genuine
+// Android-only extras (patches.zip) stay committed under src/main/assets/resources
+// and AGP merges the roots.
+//
+// The GS shaders, the GameDB and the mobile GameDB overlay are compiled into the
+// core (ARMSX2_EMBED_RESOURCES), so they are left out here. GameIndex.yaml is
+// still packed, at the assets root where nothing copies it, for the app's own
+// reader (CoverRegionIndex).
 val generateSharedResources by tasks.registering(Sync::class) {
     val repoRoot = rootProject.layout.projectDirectory.dir("../..")
     from(repoRoot.dir("bin/resources")) {
-        // Windows-only DX11 shaders the mobile backends never compile. The path is
-        // shaders/dx11/ (relative to bin/resources), so "dx11/**" alone never matched.
-        exclude("**/dx11/**")
+        exclude("shaders/**")
+        exclude("GameIndex.yaml")
         // The desktop builds' emoji font. Nothing on Android loads it: the in-game overlay seeds
         // Roboto only (ImGuiManager::LoadFontData), and the app draws emoji with the system's font.
         exclude("fonts/Twemoji*")
+        into("resources")
     }
-    from(repoRoot.file("bin/resources-overlay/armsx2_overrides.yaml"))
-    into(layout.buildDirectory.dir("generated/sharedResources/resources"))
+    from(repoRoot.file("bin/resources/GameIndex.yaml"))
+    into(layout.buildDirectory.dir("generated/sharedResources"))
 }
 
 // The About screen's license texts. GPL.html and ThirdPartyLicenses.html are the files the desktop
@@ -231,8 +233,6 @@ android {
                     //   <unset>  -> normal release, LTO ON (unchanged).
                     val pgo = armsx2Pgo.get()
                     arguments += if (pgo == "generate") "-DLTO_PCSX2_CORE=OFF" else "-DLTO_PCSX2_CORE=ON"
-                    arguments += "-DARMSX2_EMUCORE_LIBRARY_NAME=${armsx2NativeLibName.get()}"
-                    arguments += "-DARMSX2_ANDROID_HOST_PAGE_SIZE=${armsx2HostPageSize.get()}"
                     val march = armsx2March.get().let { if (it.isBlank()) "" else " -march=$it" } +
                         armsx2MarchExtra.get().let { if (it.isBlank()) "" else " $it" }
                     arguments += "-DCMAKE_C_FLAGS=-O3 -g$march"
@@ -267,8 +267,6 @@ android {
                     // alone. Absent = Discord compiles out.
                     armsx2DiscordSdkDir?.let { arguments += "-DDISCORD_SDK_DIR=$it" }
                     arguments += "-DCMAKE_BUILD_TYPE=Debug"
-                    arguments += "-DARMSX2_EMUCORE_LIBRARY_NAME=${armsx2NativeLibName.get()}"
-                    arguments += "-DARMSX2_ANDROID_HOST_PAGE_SIZE=${armsx2HostPageSize.get()}"
                     val march = armsx2March.get().let { if (it.isBlank()) "" else " -march=$it" } +
                         armsx2MarchExtra.get().let { if (it.isBlank()) "" else " $it" }
                     arguments += "-DCMAKE_C_FLAGS=-O3 -g$march"

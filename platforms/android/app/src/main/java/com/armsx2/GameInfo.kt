@@ -25,6 +25,53 @@ object CoverArtStyle {
 }
 
 /**
+ * Where PS2 covers are downloaded from (issue #1086). Empty: xlenore's ps2-covers, as always. Else a
+ * GitHub repository laid out as xlenore's (covers/default/<serial>.jpg, covers/3d/<serial>.png), named
+ * "owner/repo" or "owner/repo@branch" (main when no branch is given), or a full http(s) address with
+ * {serial} in it, where {style} becomes default or 3d and {ext} jpg or png. PS1 games keep psx-covers.
+ */
+object CoverSource {
+    private const val KEY = "library.coverSource"
+    private val REPO = Regex("^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:@([A-Za-z0-9_./-]+))?$")
+
+    val custom = mutableStateOf("")
+
+    /** The library's sheet for it is open. */
+    val editing = mutableStateOf(false)
+
+    fun load() {
+        custom.value = runCatching { MainActivityRuntime.prefs.getString(KEY, "") }.getOrNull().orEmpty()
+    }
+
+    fun set(value: String) {
+        custom.value = value.trim()
+        MainActivityRuntime.prefs.edit().putString(KEY, custom.value).apply()
+    }
+
+    private fun template(v: String) = v.contains("{serial}") && (v.startsWith("https://") || v.startsWith("http://"))
+
+    /** Whether [value] is a source this understands (empty is the default). */
+    fun valid(value: String): Boolean = value.trim().let { it.isEmpty() || REPO.matches(it) || template(it) }
+
+    /** A PS2 cover's address in the source chosen, or null for the default's. */
+    fun url(serial: String, use3d: Boolean): String? {
+        val v = custom.value.trim()
+        if (v.isEmpty()) return null
+        REPO.matchEntire(v)?.let { m ->
+            val branch = m.groupValues[2].ifEmpty { "main" }
+            return "https://raw.githubusercontent.com/${m.groupValues[1]}/$branch/covers/" + if (use3d) "3d/$serial.png" else "default/$serial.jpg"
+        }
+        if (template(v)) return v.replace("{serial}", serial).replace("{style}", if (use3d) "3d" else "default").replace("{ext}", if (use3d) "png" else "jpg")
+        return null
+    }
+
+    /** A PS2 cover's address: the source chosen, else xlenore's. */
+    fun ps2Url(serial: String, use3d: Boolean): String = url(serial, use3d)
+        ?: if (use3d) "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/3d/$serial.png"
+        else "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/$serial.jpg"
+}
+
+/**
  * Show the romanised title for games whose real title isn't English (issue #338).
  *
  * Default OFF = show each game under its own name, which for a Japanese release is the
@@ -440,8 +487,16 @@ data class GameInfo(
      *  a cover you previously had is worse than simply not getting the regional one. */
     val discCoverUrl: String? get() = serial?.let { coverUrlFor(it) }
 
-    private fun coverUrlFor(s: String): String {
-        arcadeCoverUrl(s)?.let { return it }
+    /** [coverUrl] in a given style, whatever the library's (PS2 Mode's Browser picks its own). */
+    fun coverUrlAs(use3d: Boolean): String? = serial?.let { coverUrlFor(CoverRegionIndex.coverSerialFor(it) ?: it, use3d) }
+
+    /** [discCoverUrl] in a given style. */
+    fun discCoverUrlAs(use3d: Boolean): String? = serial?.let { coverUrlFor(it, use3d) }
+
+    private fun coverUrlFor(s: String, use3d: Boolean = CoverArtStyle.use3d.value): String {
+        arcadeCoverUrl(s, use3d)?.let { return it }
+        // The cover source the player chose (#1086), for PS2 games.
+        if (platform == GamePlatform.PS2) return CoverSource.ps2Url(s, use3d)
         val repo = when (platform) {
             GamePlatform.PS2 -> "ps2-covers"
             GamePlatform.PS1 -> "psx-covers"
@@ -449,7 +504,7 @@ data class GameInfo(
         // 3D cases live under covers/3d/*.png; flat 2D scans under
         // covers/default/*.jpg. Coil decodes by content, so the extension
         // mismatch on the cached file is fine.
-        return if (CoverArtStyle.use3d.value)
+        return if (use3d)
             "https://raw.githubusercontent.com/xlenore/$repo/main/covers/3d/$s.png"
         else
             "https://raw.githubusercontent.com/xlenore/$repo/main/covers/default/$s.jpg"
@@ -495,10 +550,11 @@ data class GameInfo(
 /**
  * User-supplied cover overrides for games the online repo can't match — homebrew,
  * ELF ports, obscure dumps with no serial. Stored as image files under
- * `<dataRoot>/covers/custom/`. A cover is matched case-insensitively (png / jpg /
- * jpeg / webp) by the game's serial, its ROM filename, OR its displayed title — so
- * dropping in a file named after the game just works, and the in-app picker writes
- * to the same folder. A custom cover always wins over the online repo cover.
+ * `<dataRoot>/covers/custom/` (the in-app picker writes there) or in `<dataRoot>/covers/` itself, as
+ * desktop PCSX2 keeps them (#1086). A cover is matched case-insensitively (png / jpg / jpeg / webp)
+ * by the game's ROM filename, its serial, OR its displayed title, so dropping in a file named after
+ * the game just works; with the 3D cover style, a name ending in _3d is taken first. A custom cover
+ * always wins over the online repo cover.
  */
 object CustomCovers {
     /** Bumped on set/remove so cover tiles re-resolve. */
@@ -532,20 +588,37 @@ object CustomCovers {
      *  cover tiles can resolve synchronously instead of each doing its own I/O
      *  during a scroll — which raced and mis-assigned covers across games. */
     fun loadAll(context: Context): Map<String, File> {
-        val files = dir(context).listFiles()?.filter { it.isFile && it.length() > 0L } ?: return emptyMap()
-        if (files.isEmpty()) return emptyMap()
-        val byStem = HashMap<String, File>(files.size)
-        for (f in files) byStem.putIfAbsent(f.nameWithoutExtension.lowercase(), f)
+        val byStem = HashMap<String, File>()
+        // The picker's folder first (its covers win), then the covers folder's own.
+        for (d in listOf(dir(context), coversRoot(context))) {
+            val files = d.listFiles()?.filter { it.isFile && it.length() > 0L && it.extension.lowercase() in IMAGES } ?: continue
+            for (f in files) byStem.putIfAbsent(f.nameWithoutExtension.lowercase(), f)
+        }
         return byStem
+    }
+
+    private val IMAGES = setOf("png", "jpg", "jpeg", "webp")
+
+    /** [loadAll], kept until a cover is set or removed: for screens that read it often (PS2 Mode's Browser). */
+    @Volatile private var cache: Pair<Int, Map<String, File>>? = null
+
+    fun cached(context: Context): Map<String, File> {
+        val v = version.value
+        cache?.takeIf { it.first == v }?.let { return it.second }
+        return loadAll(context).also { cache = v to it }
     }
 
     /** Resolve [game]'s cover against a preloaded [loadAll] map. No I/O.
      *  Look-up keys are run through the same [sanitize] the writer uses, so a
      *  title containing : / \ etc. (which [targetFor] wrote as '_') still
      *  resolves; sanitize is a no-op for clean keys. */
-    fun matchIn(map: Map<String, File>, game: GameInfo): File? {
+    fun matchIn(map: Map<String, File>, game: GameInfo, use3d: Boolean = CoverArtStyle.use3d.value): File? {
         if (map.isEmpty()) return null
-        for (k in keys(game)) map[sanitize(k).lowercase()]?.let { return it }
+        for (k in keys(game)) {
+            val key = sanitize(k).lowercase()
+            if (use3d) map[key + "_3d"]?.let { return it }
+            map[key]?.let { return it }
+        }
         return null
     }
 
@@ -591,9 +664,9 @@ private val ARCADE_GAME_ID = Regex("NM\\d{5}")
 /** The cover URL of a Namco System 246/256 game (its NM game ID) in ARMSX2's arcade covers, in the
  *  chosen style (flat, or as a case like the PS2 ones). Null for any other serial. Friends' Discord rows
  *  use it too, so an arcade game looks the same there. */
-internal fun arcadeCoverUrl(serial: String): String? = when {
+internal fun arcadeCoverUrl(serial: String, use3d: Boolean = CoverArtStyle.use3d.value): String? = when {
     !ARCADE_GAME_ID.matches(serial) -> null
-    CoverArtStyle.use3d.value -> "$ARCADE_COVERS/3d/$serial.png"
+    use3d -> "$ARCADE_COVERS/3d/$serial.png"
     else -> "$ARCADE_COVERS/$serial.jpg"
 }
 

@@ -204,7 +204,7 @@ object BugReportFlow {
 }
 
 /** Pauses and resumes the real game for the collector. */
-private object RuntimeGameControl : GameControl {
+internal object RuntimeGameControl : GameControl {
     override fun isPaused(): Boolean = MainActivityRuntime.eState.value == EmuState.PAUSED
 
     override fun resume() = MainActivityRuntime.resume()
@@ -231,6 +231,8 @@ private object RuntimeGameControl : GameControl {
  */
 @Composable
 fun BugReportFlowHost() {
+    // PS2 Mode draws the flow in the console's style while its screens are up (Ps2ReportFlow).
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     BugReportFlow.gsDumpChoice?.let { GsDumpChoiceModal(it) }
     BugReport.bootFailure?.let { BootFailureModal(it) }
     if (BugReportFlow.opening) OpeningModal()
@@ -483,7 +485,7 @@ private fun WorkingModal(localId: String) {
     val retry = {
         scope.launch {
             val result = withContext(Dispatchers.IO) { BugReport.retry(localId) }
-            if (result == BugReport.RetryResult.GONE) Toast.makeText(context, I18n.get("bugreport.retry.gone"), Toast.LENGTH_LONG).show()
+            if (result == BugReport.RetryResult.GONE) com.armsx2.ui.ps2.ps2Toast(context, I18n.get("bugreport.retry.gone"), long = true)
         }
         Unit
     }
@@ -690,13 +692,14 @@ private fun BootFailureModal(failure: BootFailure) {
  */
 @Composable
 fun CrashReportPrompt() {
+    if (com.armsx2.ui.ps2.ps2Showing()) return
     val pending = BugReport.pendingCrash ?: return
     val context = LocalContext.current
     val layer = "bugreport.crash"
     // Not now: the evidence stays, and the line below says where to find it.
     val notNow = {
         BugReport.pendingCrash = null
-        Toast.makeText(context, I18n.get("bugreport.crash.savedNote"), Toast.LENGTH_LONG).show()
+        com.armsx2.ui.ps2.ps2Toast(context, I18n.get("bugreport.crash.savedNote"), long = true)
     }
     FlowCard(layer = layer, onDismiss = notNow, initialFocusId = "$layer.send") {
         Title(str("bugreport.crash.title"))
@@ -871,7 +874,7 @@ internal fun ChoiceRow(id: String, label: String, detail: String?, selected: Boo
 internal fun copyCode(context: Context, code: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText("ARMSX2 report code", code))
-    Toast.makeText(context, I18n.get("bugreport.copied"), Toast.LENGTH_SHORT).show()
+    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("bugreport.copied"), long = false)
 }
 
 /**

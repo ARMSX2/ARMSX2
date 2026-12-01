@@ -240,6 +240,8 @@ object LibraryMusic {
      */
     fun start(context: Context, force: Boolean = false) {
         if (!enabled.value) return
+        // PS2 Mode plays the BIOS's own music instead.
+        if (ps2Plays()) return
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) return
         if (player != null) { resume(); return }
         val am = audioManager(context)
@@ -298,7 +300,7 @@ object LibraryMusic {
      * the library track goes on where it was.
      */
     fun playTheme(context: Context, track: Int) {
-        if (theme == track) return
+        if (theme == track || ps2Plays()) return
         theme = track
         crossTo(context)
     }
@@ -395,6 +397,9 @@ object LibraryMusic {
         applyLevels()
     }
 
+    /** PS2 Mode is up (or on its way out): its own music plays, never this. */
+    private fun ps2Plays(): Boolean = com.armsx2.ui.ps2.Ps2Mode.active.value || com.armsx2.ui.ps2.Ps2Shutdown.running.value
+
     /** Stop and release. Called when a game boots and when the toggle goes off. */
     fun stop(context: Context) {
         pausedForFocus = false
@@ -418,7 +423,7 @@ object LibraryMusic {
     }
 
     fun resume() {
-        if (!enabled.value) return
+        if (!enabled.value || ps2Plays()) return
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) return
         runCatching { player?.takeIf { !it.isPlaying }?.start() }
     }

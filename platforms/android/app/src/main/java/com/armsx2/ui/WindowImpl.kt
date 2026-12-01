@@ -27,7 +27,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import kotlinx.coroutines.flow.first
 
 /** A full manager screen shown as an overlay over the paused game (in-game menu). */
-enum class InGameScreen { Settings, Achievements, Memcard, Patches, Controls, Skins, Textures, SaveState, LoadState, Hotkeys }
+enum class InGameScreen { Settings, Achievements, Memcard, Patches, Controls, ControllerPreview, Skins, Textures, SaveState, LoadState, Hotkeys }
 
 object WindowImpl {
     val toolbarVisible = mutableStateOf(true)
@@ -58,6 +58,8 @@ object WindowImpl {
             com.armsx2.ui.common.ShaderParamsEditor.visible
 
     fun openInGameScreen(screen: InGameScreen) {
+        // PS2 Mode's in-game menu opens its own list for it, and stays up.
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value && com.armsx2.ui.ps2.Ps2InGame.route?.invoke(screen) == true) return
         overlayVisible.value = false
         inGameScreen.value = screen
     }
@@ -147,7 +149,9 @@ object WindowImpl {
             }
 
             if (overlayVisible.value) {
-                com.armsx2.ui.emulation.EmulationMenuScreen()
+                // PS2 Mode has its own in-game menu, in the console's style.
+                if (com.armsx2.ui.ps2.Ps2Mode.active.value) com.armsx2.ui.ps2.Ps2InGameMenu()
+                else com.armsx2.ui.emulation.EmulationMenuScreen()
             }
 
             // Full manager screen over the paused game; dismiss (back or the screen's
@@ -172,6 +176,8 @@ object WindowImpl {
                             onBack = dismiss,
                         )
                         InGameScreen.Controls -> com.armsx2.ui.controls.ControllerManagerScreen(onBack = dismiss)
+                        // Over the game as on its own: the pad is the preview's until B is held, then back to the menu.
+                        InGameScreen.ControllerPreview -> com.armsx2.ui.controls.ControllerPreviewScreen(onBack = dismiss)
                         // Straight to the Skins tab of the real settings hub rather than a
                         // bespoke screen: it already has the scope plumbing, so opening it
                         // WITH the running game is what surfaces the per-game skin toggle.
@@ -212,6 +218,10 @@ object WindowImpl {
                 // to setContent — see the comment there. Short version: this Box is one arm of
                 // an `if` whose other arm is the setup wizard, so anything hosted here does not
                 // exist during setup, and the wizard's own prompt had nothing to render it.
+
+                // Leaving PS2 Mode: the PS2 powering down and ARMSX2's intro, over every screen,
+                // since PS2 Mode itself goes away behind it.
+                com.armsx2.ui.ps2.Ps2ShutdownOverlay()
 
                 // Transient top-left "Welcome Back!" banner (and any future brief note) — hosted
                 // here for the same reason as the keyboard: reachable above every surface.

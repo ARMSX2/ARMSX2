@@ -198,11 +198,13 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      *
      * Requested by Fun (SD712).
      */
-    fun importFolder(tree: Uri) {
-        val context = getApplication<Application>()
+    fun importFolder(tree: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), tree))
+
+    /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
+    fun importFolder(root: DocumentFile?) {
         viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
-                runCatching { collectPnachFiles(context, tree) }.getOrDefault(emptyList())
+                runCatching { collectPnachFiles(root) }.getOrDefault(emptyList())
             }
             if (found.isEmpty()) {
                 state.value = state.value.copy(error = I18n.get("patches.import.noneFound"))
@@ -214,9 +216,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
 
     /** Depth-limited walk of a SAF tree for .pnach files. Bounded because a user can hand us their
      *  whole storage root by accident, and an unbounded walk of that is a hang. */
-    private fun collectPnachFiles(context: android.content.Context, tree: Uri): List<Uri> {
-        val root = DocumentFile.fromTreeUri(context, tree)
-            ?: return emptyList()
+    private fun collectPnachFiles(root: DocumentFile?): List<Uri> {
+        root ?: return emptyList()
         val out = ArrayList<Uri>()
         fun walk(dir: DocumentFile, depth: Int) {
             if (depth > MAX_IMPORT_DEPTH || out.size >= MAX_IMPORT_FILES) return
@@ -237,7 +238,9 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
 
     fun import(uri: Uri) {
         val context = getApplication<Application>()
-        val original = DocumentFile.fromSingleUri(context, uri)?.name?.takeIf(String::isNotBlank) ?: "imported.pnach"
+        // A file picked by path (PS2 Mode's own browser) has its name in the path.
+        val original = (if (uri.scheme == "file") uri.lastPathSegment else DocumentFile.fromSingleUri(context, uri)?.name)
+            ?.takeIf(String::isNotBlank) ?: "imported.pnach"
         val stem = original.substringBeforeLast('.')
         // The core only ever globs "<SERIAL>_<CRC>*.pnach" or "<CRC>*.pnach", case-SENSITIVELY
         // (FileSystem::FindFiles -> WildcardMatch defaults to case_sensitive=true). Copying the

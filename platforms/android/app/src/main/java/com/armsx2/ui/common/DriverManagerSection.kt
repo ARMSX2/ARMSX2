@@ -54,6 +54,11 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun DriverManagerSection() {
+    // PS2 Mode: the driver manager as one of its lists.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        Ps2DriverSection(c)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installed = remember { mutableStateListOf<CustomDriver.InstalledDriver>().apply { addAll(CustomDriver.listInstalled(context)) } }
@@ -305,6 +310,20 @@ private fun TurnipOptions() {
  */
 @Composable
 fun AngleDriverSection(useAngle: Boolean, onSelect: (Boolean) -> Unit) {
+    // PS2 Mode: the system GL driver or ANGLE, as one setting.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val labels = listOf(str("backend.driver.systemGl"), "ANGLE")
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Setting(
+                "driver.gl", str("backend.glDriver.label"),
+                com.armsx2.ui.ps2.Ps2Editor.Choice(labels, { if (useAngle) 1 else 0 }) { onSelect(it == 1) },
+                { labels[if (useAngle) 1 else 0] },
+                description = str("backend.glDriver.description"),
+            ),
+        )
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(str("backend.glDriver.label"), str("backend.glDriver.description"))
         DriverRow(
@@ -407,4 +426,141 @@ private fun selectDriver(id: String?) {
     // settings scope is Game) so a title can pin the driver it needs.
     MainActivityRuntime.customDriverId.value = id
     InGameOverlay.saveSettings(InGameOverlay.settingsState.value.copy(output = InGameOverlay.settingsState.value.output.copy(customDriverId = id ?: "")))
+}
+
+/**
+ * The Vulkan driver manager as a PS2 Mode list ([com.armsx2.ui.ps2.Ps2Collector]): the GPU and what
+ * suits it, the system driver and each installed one (Cross uses it, Triangle deletes it), the
+ * downloads by source (fetched when opened, each with the console's bar while it downloads), an
+ * import, and Turnip's options once a driver is installed. Selecting does what the regular list does.
+ */
+@Composable
+private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val controller = com.armsx2.ui.ps2.Ps2Ui.controller
+    val picker = com.armsx2.ui.ps2.rememberPs2Picker()
+    val installed = remember { mutableStateListOf<CustomDriver.InstalledDriver>().apply { addAll(CustomDriver.listInstalled(context)) } }
+    var remote by remember { mutableStateOf<List<CustomDriver.RemoteDriver>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val gpuModel = remember { com.armsx2.GpuInfo.rendererName() }
+    val gpuRec = remember(gpuModel) { com.armsx2.GpuInfo.recommendation(gpuModel) }
+    val title = str("backend.gpuDriver.label")
+    val active = str("backend.driver.active")
+    val gpuLine = str("backend.driver.gpuModel") + " " + (gpuModel ?: str("backend.driver.gpuUnknown")) + "\n" +
+        str("backend.driver.recommended") + " " + (gpuRec?.sourceLabel ?: str("backend.driver.recommendSystem")) +
+        (gpuRec?.reason?.let { "\n$it" } ?: "")
+    val systemTitle = str("backend.driver.systemVulkan")
+    val deleteWord = str("action.delete")
+    val downloadTitle = str("backend.driver.download")
+    val fetching = str("backend.driver.fetching")
+    val none = str("backend.driver.none")
+    val importTitle = str("backend.driver.import")
+    val installedOk = str("backend.driver.installedOk")
+    val importFailed = str("backend.driver.importFailed")
+    val downloadFailed = str("backend.driver.downloadFailed")
+    val installing = str("backend.driver.installing")
+    val switchMali = str("backend.driver.maliSx2Switch")
+    val maliNotSelected = str("backend.driver.maliSx2NotSelected")
+    val turnipTitle = str("backend.turnip.label")
+    val turnipDesc = str("backend.turnip.description")
+    val ubwc = str("backend.turnip.ubwcHint")
+    val ubwcDesc = str("backend.turnip.ubwcHint.desc")
+    val env = str("backend.turnip.env")
+    val envDesc = str("backend.turnip.env.desc")
+    val (on, off) = com.armsx2.ui.ps2.ps2OnOff()
+    fun refresh() { installed.clear(); installed.addAll(CustomDriver.listInstalled(context)) }
+    val settings = InGameOverlay.settingsState.value
+    val globalId = remember(settings) { com.armsx2.config.ConfigStore.loadGlobal().output.customDriverId }
+    val effectiveId = CustomDriver.effectiveId(settings.output.customDriverId, globalId, installed.map { it.id })
+    val mali = CustomDriver.maliSX2SwitchOffer(gpuModel, installed, effectiveId)
+
+    fun install(label: String, work: suspend () -> CustomDriver.InstalledDriver?, failed: String) {
+        scope.launch {
+            val p = controller.startProgress("$installing\n$label")
+            val d = withContext(Dispatchers.IO) { work() }
+            controller.finish(p)
+            if (d != null) {
+                refresh()
+                selectDriver(d.id)
+                controller.tell("$installedOk ${d.name}", error = false)
+            } else {
+                controller.tell(failed)
+            }
+        }
+    }
+
+    val node = com.armsx2.ui.ps2.Ps2Node.Folder("driver.manager", title, sub = installed.firstOrNull { it.id == effectiveId }?.name ?: systemTitle, live = true) {
+        buildList {
+            add(com.armsx2.ui.ps2.Ps2Node.Line("driver.gpu", gpuLine, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+            mali?.let { pack ->
+                add(com.armsx2.ui.ps2.Ps2Node.Action("driver.mali", switchMali, sub = maliNotSelected.format(CustomDriver.maliSX2Label(pack))) { selectDriver(pack.id) })
+            }
+            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.system", systemTitle, sub = if (effectiveId == null) active else null) { selectDriver(null) })
+            installed.forEach { d ->
+                add(
+                    com.armsx2.ui.ps2.Ps2Node.Action(
+                        "driver.${d.id}", d.name,
+                        sub = if (effectiveId == d.id) active else listOf(d.vendor, d.version).filter(String::isNotBlank).joinToString(" "),
+                        options = listOf(com.armsx2.ui.ps2.Ps2Option(deleteWord) {
+                            controller.ask("$deleteWord\n${d.name}", yes = deleteWord) { CustomDriver.delete(d); refresh() }
+                        }),
+                    ) { selectDriver(d.id) },
+                )
+            }
+            add(
+                com.armsx2.ui.ps2.Ps2Node.Folder(
+                    "driver.downloads", downloadTitle, live = true,
+                    host = {
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            if (remote == null && !loading) {
+                                loading = true
+                                remote = withContext(Dispatchers.IO) { runCatching { CustomDriver.fetchRemote(gpuModel) }.getOrDefault(emptyList()) }
+                                loading = false
+                            }
+                        }
+                    },
+                ) {
+                    val list = remote
+                    when {
+                        loading || list == null -> listOf(com.armsx2.ui.ps2.Ps2Node.Line("driver.fetching", fetching, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                        list.isEmpty() -> listOf(com.armsx2.ui.ps2.Ps2Node.Line("driver.none", none, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                        else -> list.groupBy { it.source }.map { (source, drivers) ->
+                            com.armsx2.ui.ps2.Ps2Node.Folder("driver.source.$source", source, sub = "${drivers.size}", layout = com.armsx2.ui.ps2.Ps2Layout.ROWS) {
+                                drivers.map { rd ->
+                                    com.armsx2.ui.ps2.Ps2Node.Action("driver.remote.${rd.id}", rd.title.ifBlank { rd.assetName }, sub = rd.tagName) {
+                                        install(rd.title.ifBlank { rd.assetName }, { CustomDriver.download(context, rd) }, downloadFailed)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.import", importTitle) {
+                picker.file(importTitle, setOf("zip")) { uri -> install(importTitle, { CustomDriver.installFromUri(context, uri) }, importFailed) }
+            })
+            if (installed.isNotEmpty()) {
+                add(
+                    com.armsx2.ui.ps2.Ps2Node.Folder("driver.turnip", turnipTitle, sub = turnipDesc) {
+                        listOf(
+                            com.armsx2.ui.ps2.Ps2Node.Setting(
+                                "driver.ubwc", ubwc,
+                                com.armsx2.ui.ps2.Ps2Editor.Toggle({ CustomDriver.ubwcFlagHint() }) { CustomDriver.setUbwcFlagHint(it) },
+                                { if (CustomDriver.ubwcFlagHint()) on else off },
+                                description = ubwcDesc,
+                            ),
+                            com.armsx2.ui.ps2.Ps2Node.Setting(
+                                "driver.env", env,
+                                com.armsx2.ui.ps2.Ps2Editor.Text({ CustomDriver.driverEnvText() }, { CustomDriver.setDriverEnvText(it) }),
+                                { CustomDriver.driverEnvText().replace('\n', ' ') },
+                                description = envDesc,
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+    com.armsx2.ui.ps2.Ps2Collected(c, node)
 }

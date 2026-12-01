@@ -50,7 +50,7 @@ struct EmulationOnlyGameView: View {
     @State private var appState = AppState.shared
     @State private var session = GameSession.shared
     @State private var settings = SettingsStore.shared
-    @State private var dynamicSettings = DynamicThumbstickSettings.shared
+    @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var touchActionSession = VirtualPadTouchActionSession()
 
     @ViewBuilder
@@ -120,7 +120,12 @@ struct EmulationOnlyGameView: View {
                     ZStack {
                         accessibleMetalSurface
                         if session.emulationOnlyPresentation.showsVirtualControls {
-                            retainedVirtualControls(isLandscape: true, screen: screen)
+                            retainedVirtualControls(
+                                isLandscape: true,
+                                screen: screen,
+                                fittedSnapshot: appState.hingePresent && usesLargeLayout(windowSize: screen)
+                                    ? (session.emulationOnlyPresentation.padLayoutSnapshot ?? PadLayoutStore.shared.snapshot()).inBook() : nil
+                            )
                                 .padding(padInsets)
                         }
                         dynamicCrosshairOverlay

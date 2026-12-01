@@ -54,9 +54,7 @@ enum DynamicThumbstickMath {
         let safeDeadZone = min(max(deadZone, 0), 0.95)
         let cappedDistance = min(rawDistance, maximumRadius)
         let normalizedDistance = cappedDistance / maximumRadius
-        // Input saturation and deadzone progression can use different radii.
-        // This preserves the larger movement area while letting the left stick
-        // reach its configured deadzone at the visible Maximum Radius.
+        // The deadzone ramps over its own radius, so it is reached at the visible Maximum Radius.
         let progressRadius = max(deadZoneProgressRadius ?? maximumRadius, 1)
         let deadZoneProgress = min(rawDistance / progressRadius, 1)
         let progressRadiusScale = min(progressRadius / maximumRadius, 1)
@@ -113,6 +111,8 @@ struct DynamicThumbstickView: View {
     var tapActionsEnabled = false
     var maximumTapDuration: TimeInterval = 0.30
     var tapTravelTolerance: CGFloat = 12
+    // Where a layout's floating stick rests, drawn as a faint ring while idle.
+    var home: CGPoint? = nil
     var onVector: (DynamicThumbstickVector) -> Void
     var onInteractionBegan: () -> Void = {}
     var onInteractionActivity: () -> Void = {}
@@ -135,6 +135,14 @@ struct DynamicThumbstickView: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                     .contentShape(Rectangle())
+
+                if !isActive, let home {
+                    Circle()
+                        .stroke(Color(white: 0.72).opacity(baseOpacity * 0.25), lineWidth: 1.5)
+                        .frame(width: radius * 2, height: radius * 2)
+                        .position(home)
+                        .allowsHitTesting(false)
+                }
 
                 if isActive {
                     DynamicThumbstickVisual(
@@ -582,7 +590,7 @@ final class SwipeCameraInputDriver: NSObject {
             return
         }
 
-        let settings = DynamicThumbstickSettings.shared
+        let settings = SettingsStore.shared.dynamicThumbsticks
         let sensitivity = settings.effectiveSwipeSensitivity(isAiming: isAiming)
         let degreesPerSecondX = Double(delta.width) * sensitivity.horizontal / deltaTime
         let degreesPerSecondY = Double(delta.height) * sensitivity.vertical / deltaTime
@@ -638,7 +646,7 @@ final class VirtualPadGyroscopeController {
 
     private func consume(x: Double, y: Double) {
         let raw = Self.screenRate(x: x, y: y, orientation: interfaceOrientation)
-        let settings = DynamicThumbstickSettings.shared
+        let settings = SettingsStore.shared.dynamicThumbsticks
         let retained = min(max(settings.gyroSmoothing, 0), 0.95)
         let blend = CGFloat(1 - retained)
         filteredRate = DynamicThumbstickVector(

@@ -54,6 +54,17 @@ fun RendererBackendSection(state: MutableState<Settings>) {
     }
 
     SettingsDivider()
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        // PS2 Mode: only while a game runs (its in-game menu). With no game running a driver or
+        // renderer change is already what the next game starts with, so there is nothing to restart.
+        if (MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
+            com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("backend.applyRestart", str("backend.applyRestart")) { MainActivityRuntime.restart() })
+        }
+        return
+    }
+    // Only while a game runs (Settings opened from its menu): with none running, a renderer or driver
+    // chosen here is simply what the next game starts with, and the button would start the emulator.
+    if (MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED) return
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.End,

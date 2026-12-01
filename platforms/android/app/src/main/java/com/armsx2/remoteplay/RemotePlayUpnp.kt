@@ -3,6 +3,7 @@
 
 package com.armsx2.remoteplay
 
+import android.os.SystemClock
 import android.util.Log
 import kr.co.iefriends.pcsx2.NativeApp
 import java.util.concurrent.CountDownLatch
@@ -28,8 +29,17 @@ internal class RemotePlayUpnp {
     // Router port for each local port opened this session. Guarded by this.
     private val opened = LinkedHashMap<Int, Int>()
 
-    /** Starts looking for the router (about two seconds) while WebRTC gathers its candidates. */
+    // When the search began (uptime): the offer's wait for the router counts from here.
+    @Volatile
+    private var startedAt = 0L
+
+    /**
+     * Starts looking for the router while WebRTC gathers its candidates. The first search after the
+     * app starts takes about four seconds (two for the router to answer, two more of quiet that end
+     * the search); later ones only check that the router found then still answers.
+     */
     fun start() {
+        startedAt = SystemClock.uptimeMillis()
         thread(name = "rp-upnp", isDaemon = true) {
             lanAddress = runCatching { NativeApp.remotePlayUpnpPrepare() }.getOrNull()
             found.countDown()
@@ -39,11 +49,19 @@ internal class RemotePlayUpnp {
     /**
      * Background thread: [sdp] with a router candidate after each of its UDP host candidates on the
      * router's network, or [sdp] as it was when there is no router, it refused, or the search is
-     * still going after [waitMs].
+     * still going [searchMs] after it began.
      */
-    fun addCandidates(sdp: String, waitMs: Long): String {
-        if (!found.await(waitMs, TimeUnit.MILLISECONDS)) return sdp
-        val lan = lanAddress ?: return sdp
+    fun addCandidates(sdp: String, searchMs: Long): String {
+        val left = startedAt + searchMs - SystemClock.uptimeMillis()
+        if (!found.await(left.coerceAtLeast(0L), TimeUnit.MILLISECONDS)) {
+            rpLog("host: still looking for a router after ${searchMs / 1000} s, the offer goes without its port")
+            return sdp
+        }
+        val lan = lanAddress
+        if (lan == null) {
+            rpLog("host: no router to open a port on")
+            return sdp
+        }
 
         var added = 0
         val lines = sdp.split("\r\n").flatMap { line ->
@@ -51,7 +69,10 @@ internal class RemotePlayUpnp {
             if (candidate != null) added++
             listOfNotNull(line, candidate)
         }
-        if (added == 0) return sdp
+        if (added == 0) {
+            rpLog("host: the router did not open a port")
+            return sdp
+        }
         Log.i(TAG, "remote play: offer carries the router's public address ($added candidate(s))")
         keepOpen()
         return lines.joinToString("\r\n")

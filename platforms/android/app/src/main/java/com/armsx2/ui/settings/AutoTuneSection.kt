@@ -86,7 +86,7 @@ internal fun AutoTuneSection(state: MutableState<Settings>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
-                .controllerFocusable(controllerId = "autotune:reset", onConfirm = ask),
+                .controllerFocusable(controllerId = "autotune:reset", onConfirm = ask, ps2Label = str("autotune.reset.label")),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
@@ -127,7 +127,7 @@ internal fun AutoTuneSection(state: MutableState<Settings>) {
                         outcome.leftAlone > 0 -> I18n.get("autotune.reset.doneLeftAlone").format(outcome.restored, outcome.leftAlone)
                         else -> I18n.get("autotune.reset.done").format(outcome.restored)
                     }
-                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, text, long = true)
                 }
             },
             onDismiss = { confirming = false },

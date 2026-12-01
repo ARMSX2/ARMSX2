@@ -174,7 +174,7 @@ fun InfoTab(game: GameInfo?) {
                     onClick = openRename,
                     // Every control on this tab needs a controller id or a pad user can't reach
                     // it at all — the registry only knows what registers itself.
-                    modifier = Modifier.controllerFocusable("info.customName", onConfirm = openRename),
+                    modifier = Modifier.controllerFocusable("info.customName", onConfirm = openRename, ps2Label = str(if (storedName != null) "info.customName.change" else "info.customName.set")),
                 ) { Text(str(if (storedName != null) "info.customName.change" else "info.customName.set")) }
                 if (storedName != null) {
                     val clearName = { CustomNames.setName(game.settingsKey, null) }
@@ -192,7 +192,7 @@ fun InfoTab(game: GameInfo?) {
                 val pickCover = { coverPicker.launch(arrayOf("image/*")) }
                 OutlinedButton(
                     onClick = pickCover,
-                    modifier = Modifier.controllerFocusable("info.cover", onConfirm = pickCover),
+                    modifier = Modifier.controllerFocusable("info.cover", onConfirm = pickCover, ps2Label = str("info.cover.label")),
                 ) { Text(str(if (hasCover) "info.changeCover" else "info.setCover")) }
                 if (hasCover) {
                     // Explicit Unit: CustomCovers.remove returns Boolean, so an inferred lambda
@@ -210,6 +210,13 @@ fun InfoTab(game: GameInfo?) {
 
 @Composable
 private fun InfoRow(label: String, value: String, clipboard: ClipboardManager) {
+    // PS2 Mode: a row of Version Information's kind; Cross copies the value.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("info:$label", label, sub = value, description = value.takeIf { it.length > 32 }) {
+            if (value != "—") clipboard.setText(AnnotatedString(value))
+        })
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,

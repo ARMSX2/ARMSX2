@@ -36,7 +36,7 @@ struct VirtualPadSettingsView: View {
     let onOpenPane: (SettingsPane) -> Void
 
     @State private var settings = SettingsStore.shared
-    @State private var dynamicSettings = DynamicThumbstickSettings.shared
+    @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var layoutPresets = PadLayoutPresetStore.shared
     @State private var skinLibrary = VPadSkinLibraryStore.shared
     @State private var showLayoutEditor = false
@@ -324,7 +324,7 @@ struct VirtualPadSettingsView: View {
         .onAppear(perform: refreshHardcoreAutomaticFireRestriction)
         .onReceive(
             NotificationCenter.default.publisher(
-                for: Notification.Name("ARMSX2RetroAchievementsStateChanged")
+                for: .ARMSX2RetroAchievementsStateChanged
             )
         ) { _ in
             refreshHardcoreAutomaticFireRestriction()
@@ -501,14 +501,15 @@ struct VirtualPadSettingsView: View {
             ]
         )
         .fullScreenCover(isPresented: $showLayoutEditor) {
-            PadLayoutEditView(
-                onDismiss: { showLayoutEditor = false },
+            PadEditorView(
                 context: PadLayoutEditorContext(
                     presetID: layoutPresets.globalPresetID,
                     gameIdentity: nil,
                     initialSnapshot: layoutPresets.effectiveSnapshot(for: nil)
-                )
+                ),
+                onDismiss: { showLayoutEditor = false }
             )
+            .appStatusBarHidden()
         }
     }
 
@@ -717,6 +718,6 @@ struct VirtualPadSettingsView: View {
     }
 
     private func refreshHardcoreAutomaticFireRestriction() {
-        automaticFireBlockedByHardcore = DynamicThumbstickSettings.automaticFireBlockedByHardcore()
+        automaticFireBlockedByHardcore = SettingsStore.DynamicThumbsticks.automaticFireBlockedByHardcore()
     }
 }

@@ -126,7 +126,7 @@ object OverlayRepo {
      * Returns how many files landed.
      */
     fun importTree(context: Context, treeUri: android.net.Uri): Int {
-        val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri) ?: return 0
+        val doc = com.armsx2.ui.common.treeDocument(context, treeUri) ?: return 0
         val dest = File(root(context), (doc.name ?: "overlay").replace(Regex("[^A-Za-z0-9._-]"), "_"))
             .apply { mkdirs() }
         var n = 0

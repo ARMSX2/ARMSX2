@@ -292,6 +292,17 @@ private fun RemoteSkinRow(
     installing: Boolean,
     onInstall: () -> Unit,
 ) {
+    // PS2 Mode: the skin as an item with its preview; Cross installs it.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "skin-dl-${skin.filePath}", skin.name,
+                sub = if (installing) str("skins.importing") else null,
+            ) { if (!installing) onInstall() },
+        )
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -371,6 +382,10 @@ private fun RemoteSkinRow(
 /** A full-width tappable action row, matching the Pad-tab reset-button style. */
 @Composable
 private fun ActionRow(label: String, controllerId: String, onClick: () -> Unit) {
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(controllerId, label) { onClick() })
+        return
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -395,6 +410,18 @@ private fun SkinRow(
     onSelect: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    // PS2 Mode: Cross uses the skin, Triangle deletes it.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                controllerId, name,
+                sub = if (selected) str("backend.driver.active") else null,
+                options = if (onDelete != null) listOf(com.armsx2.ui.ps2.Ps2Option(str("action.delete")) { onDelete() }) else emptyList(),
+            ) { onSelect() },
+        )
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

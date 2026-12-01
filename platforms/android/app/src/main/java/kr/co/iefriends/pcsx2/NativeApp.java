@@ -10,8 +10,6 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
-import android.system.Os;
-import android.system.OsConstants;
 import android.view.InputDevice;
 import android.view.Surface;
 
@@ -23,32 +21,19 @@ import java.io.File;
 import java.lang.ref.WeakReference;
 
 public class NativeApp {
+	// One core for every kernel page size: the core reads the page size when it loads.
 	static {
-		String libraryName = selectNativeLibraryName();
 		try {
-			System.loadLibrary(libraryName);
+			System.loadLibrary("emucore");
 			hasNoNativeBinary = false;
-			System.out.println("PCSX2_LOAD " + libraryName + " pageSize=" + getRuntimePageSize());
+			System.out.println("PCSX2_LOAD emucore");
 		} catch (UnsatisfiedLinkError e) {
 			hasNoNativeBinary = true;
-			System.err.println("PCSX2_LOAD_FAILED " + libraryName + ": " + e.getMessage());
+			System.err.println("PCSX2_LOAD_FAILED emucore: " + e.getMessage());
 		}
 	}
 
 	public static boolean hasNoNativeBinary;
-
-	private static long getRuntimePageSize() {
-		try {
-			long pageSize = Os.sysconf(OsConstants._SC_PAGESIZE);
-			return pageSize > 0 ? pageSize : 4096;
-		} catch (Throwable ignored) {
-			return 4096;
-		}
-	}
-
-	private static String selectNativeLibraryName() {
-		return getRuntimePageSize() >= 16384 ? "emucore_16k" : "emucore_4k";
-	}
 
 
 	protected static WeakReference<Context> mContext;
@@ -382,6 +367,7 @@ public class NativeApp {
 	public static native String getGameSerial();
 	public static native String getGameCRC();
 	public static native float getFPS();
+	public static native float getInternalFPS();
 	/** Current game's nominal emulated refresh (~59.94 NTSC / 50 PAL), or 0 without a VM. */
 	public static native float getNominalFrameRate();
 
@@ -699,6 +685,10 @@ public class NativeApp {
 	}
 
 	private static void rumblePlayer(int pad, int largeMotor, int smallMotor) {
+		float low = Math.max(0f, Math.min(1f, largeMotor / 255f));   // low-frequency / large
+		float high = Math.max(0f, Math.min(1f, smallMotor / 255f));  // high-frequency / small
+		// A DualShock 3 under the USB takeover has no Android input device, so it is found by port.
+		if (com.armsx2.input.UsbRumble.INSTANCE.rumbleDualShock3(pad, usbMotorLevel(low), usbMotorLevel(high))) return;
 		int devId = com.armsx2.input.PadRouter.INSTANCE.deviceIdForPort(pad);
 		// Nothing has claimed this slot yet: deal out the pads nobody has spoken for, rather
 		// than guessing. "The pad you last touched" names the SAME controller for every port,
@@ -713,8 +703,6 @@ public class NativeApp {
 		// A player with no controller and no touch controls has nothing to buzz.
 		final int touchPad = com.armsx2.ui.touch.TouchControls.playerPort;
 		if (devId < 0 && pad != touchPad) return;
-		float low = Math.max(0f, Math.min(1f, largeMotor / 255f));   // low-frequency / large
-		float high = Math.max(0f, Math.min(1f, smallMotor / 255f));  // high-frequency / small
 		vibratePlayer(pad, devId, low, high, RUMBLE_MS, pad == touchPad);
 	}
 
@@ -817,12 +805,7 @@ public class NativeApp {
 				// controller, the motors the input API offers for it are fiction; this is the
 				// hardware itself, and it carries BOTH motors independently.
 				com.armsx2.input.UsbRumble.Pad usb = com.armsx2.input.UsbRumble.INSTANCE.padFor(dev);
-				if (usb != null) {
-					float scale = (Float.isFinite(sHapticScale) && sHapticScale >= 0f) ? sHapticScale : 1f;
-					int l = Math.round(Math.min(1f, low * scale) * 255f);
-					int h = Math.round(Math.min(1f, high * scale) * 255f);
-					if (usb.rumble(Math.max(0, l), Math.max(0, h))) return false;
-				}
+				if (usb != null && usb.rumble(usbMotorLevel(low), usbMotorLevel(high))) return false;
 				drove = driveMotors(motorsOf(dev), low, high, combined, ms);
 			}
 
@@ -898,6 +881,12 @@ public class NativeApp {
 	 *  "Vibration Strength" slider tames or boosts all of it. Set from Kotlin
 	 *  (ControllerMappings.setHapticIntensity) live and at app start. */
 	public static volatile float sHapticScale = 1.0f;
+
+	/** A motor level 0..1 scaled by [sHapticScale], as the 0..255 a pad driven over USB takes. */
+	private static int usbMotorLevel(float level) {
+		float scale = (Float.isFinite(sHapticScale) && sHapticScale >= 0f) ? sHapticScale : 1f;
+		return Math.max(0, Math.round(Math.min(1f, level * scale) * 255f));
+	}
 
 	/** Opt back in to buzzing THIS device when an external controller exposes no motor.
 	 *  Default false, which is the #433 behaviour: a phone in a pocket must not buzz for a
@@ -1018,6 +1007,9 @@ public class NativeApp {
 	 *  for it (new VibratorManager + legacy API). Lets the Pad tab tell the user whether
 	 *  a missing rumble is a routing issue or the pad just isn't drivable by Android. */
 	public static String rumbleStatusForPort(int port) {
+		if (com.armsx2.input.UsbRumble.INSTANCE.drivesDualShock3(port)) {
+			return "Player " + (port + 1) + ": DualShock 3 (USB). Rumble OK (driven directly over USB, 2 motors)";
+		}
 		int devId = com.armsx2.input.PadRouter.INSTANCE.deviceIdForPort(port);
 		boolean mapped = devId >= 0;
 		if (devId < 0) devId = com.armsx2.input.PadRouter.INSTANCE.fallbackDeviceIdForPort(port);
@@ -1133,6 +1125,10 @@ public class NativeApp {
 	 *  fileType (File only): 1=8MB, 2=16MB, 3=32MB, 4=64MB. Returns success. */
 	public static native boolean createMemoryCard(String name, int type, int fileType);
 	public static native boolean isMemoryCard(String name);
+	/** An 8 MB file memory card as a folder card at [folder] (not there yet); false when it can't be read. */
+	public static native boolean memcardFileToFolder(String file, String folder);
+	/** A folder card as an 8 MB file memory card written to [file]. */
+	public static native boolean memcardFolderToFile(String folder, String file);
 
 	public static native void onNativeSurfaceCreated();
 	public static native void onNativeSurfaceChanged(Surface surface, int w, int h);

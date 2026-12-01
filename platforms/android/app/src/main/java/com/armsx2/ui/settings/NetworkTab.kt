@@ -433,6 +433,10 @@ private fun ActionRow(
         }
         Unit
     }
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(controllerId, label, description = description) { fire() })
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -470,6 +474,10 @@ private const val LAN_GAMES_URL =
  *  section reads consistently, but with no tap target, because these are computed, not chosen. */
 @Composable
 private fun ReadOnlyRow(label: String, value: String, description: String) {
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("network.ro:$label", label, sub = value, description = description) {})
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -529,6 +537,20 @@ private fun LocalLinkRow(
     // the "Use system keyboard" preference for touch users.
     val edit = {
         com.armsx2.ui.home.LibraryKeyboard.open(value, onChange, fieldLabel)
+    }
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        val notSet = str("network.localLink.notSet")
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Setting(
+                controllerId, label,
+                com.armsx2.ui.ps2.Ps2Editor.Text({ value }, onChange),
+                { value.ifEmpty { notSet } },
+                description = description,
+                options = if (onGenerate != null) listOf(com.armsx2.ui.ps2.Ps2Option(str("network.localLink.generate")) { onGenerate() }) else emptyList(),
+            ),
+        )
+        return
     }
     Column(
         Modifier
@@ -596,6 +618,10 @@ private fun EditableTextRow(
             fieldLabel,
         )
     }
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("network.field:$focusId", label, sub = value.ifEmpty { emptyText }) { edit() })
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -622,6 +648,10 @@ private fun EditableTextRow(
 /** Removes a DNS host entry. Same shape as the rows around it, in the error colour. */
 @Composable
 private fun HostRemoveRow(label: String, focusId: String, onRemove: () -> Unit) {
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("network.field:$focusId", label) { onRemove() })
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -643,6 +673,17 @@ private fun DeviceChooser(
     adapters: List<String>,
     onChange: (String) -> Unit,
 ) {
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Setting(
+                "network.device", str("network.ethernetDevice"),
+                com.armsx2.ui.ps2.Ps2Editor.Choice(adapters, { adapters.indexOf(selected).coerceAtLeast(0) }) { i -> adapters.getOrNull(i)?.let(onChange) },
+                { selected },
+            ),
+        )
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -686,6 +727,16 @@ private fun HddFileRow(fileName: String, onChange: (String) -> Unit, onReset: ()
     val fieldLabel = str("network.hddImage.fieldLabel")
     val edit = {
         com.armsx2.ui.home.LibraryKeyboard.open(fileName, { onChange(it.trim()) }, fieldLabel)
+    }
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "network.hddImage", str("network.hddImage.title"), sub = fileName,
+                options = listOf(com.armsx2.ui.ps2.Ps2Option(str("action.reset")) { onReset() }),
+            ) { edit() },
+        )
+        return
     }
     Box(
         Modifier

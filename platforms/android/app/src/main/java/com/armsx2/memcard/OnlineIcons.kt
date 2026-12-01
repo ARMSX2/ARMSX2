@@ -142,7 +142,7 @@ object OnlineIcons {
         cached?.takeIf { it.isFile }?.let { f ->
             runCatching { decode(f.inputStream(), MAX_ICON_BYTES.toLong()) }.getOrNull()?.let { return@withContext it }
         }
-        val compressed = fetchIcon(hash) ?: return@withContext null
+        val compressed = (fetchIcon(hash) as? Fetch.Got)?.bytes ?: return@withContext null
         val bytes = s.decodeChecked(hash, compressed) ?: return@withContext null
         cached?.let { f -> runCatching { f.parentFile?.mkdirs(); f.writeBytes(compressed) } }
         bytes
@@ -191,36 +191,75 @@ object OnlineIcons {
         launch { s -> installEach(s, hashes, report = true) }
     }
 
-    /** Fetches each icon not on the device yet, [PARALLEL] at a time, taking any a preview already
-     *  fetched from there, and when [report], tells the counter which arrived. Null when it went
-     *  well, else why not. */
+    /**
+     * Fetches each icon not on the device yet, [PARALLEL] at a time, taking any a preview already
+     * fetched from there, and when [report], tells the counter which arrived. Null when it went
+     * well, else why not.
+     *
+     * The server turns requests away (HTTP 429) when too many come at once: then every worker waits
+     * as long as it asks (Retry-After, else a doubling pause), fewer ask at a time from then on, and
+     * the icon is asked for again; the count goes on through all of it, so a long set never looks
+     * stuck at its end.
+     */
     private suspend fun installEach(s: OnlineIconStore, hashes: Collection<String>, report: Boolean): String? = coroutineScope {
         val todo = hashes.filterNot { s.isInstalled(it) }.distinct()
         val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
         val done = java.util.concurrent.atomic.AtomicInteger()
-        val failed = java.util.concurrent.atomic.AtomicInteger()
         val arrived = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val missed = java.util.concurrent.atomic.AtomicInteger()
+        // Until when every worker holds off (the server asked), and how many may ask at once.
+        val holdUntil = java.util.concurrent.atomic.AtomicLong(0L)
+        val allowed = java.util.concurrent.atomic.AtomicInteger(PARALLEL)
         status.value = Status.Working(0, todo.size.toLong(), bytes = false)
-        (1..PARALLEL).map {
+        (1..PARALLEL).map { worker ->
             async {
                 while (true) {
                     ensureActive()
+                    // A worker past the number allowed now sits out, without taking an icon.
+                    if (worker > allowed.get()) { kotlinx.coroutines.delay(400); if (queue.isEmpty()) break; continue }
                     val hash = queue.poll() ?: break
                     val cached = previewFile(hash)?.takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
-                    val ok = (cached != null && s.install(hash, cached)) || (fetchIcon(hash)?.let { s.install(hash, it) } == true)
-                    if (ok) arrived += hash else failed.incrementAndGet()
-                    previewFile(hash)?.delete()
+                    var ok = cached != null && s.install(hash, cached)
+                    var busy = 0
+                    var errors = 0
+                    while (!ok) {
+                        val wait = holdUntil.get() - System.currentTimeMillis()
+                        if (wait > 0) kotlinx.coroutines.delay(wait)
+                        when (val got = fetchIcon(hash)) {
+                            is Fetch.Got -> { ok = s.install(hash, got.bytes); break }
+                            is Fetch.Busy -> {
+                                if (++busy > 8) break
+                                val pause = got.retryAfterMs ?: (1_000L shl (busy - 1).coerceAtMost(5))
+                                holdUntil.accumulateAndGet(System.currentTimeMillis() + pause) { a, b -> maxOf(a, b) }
+                                allowed.updateAndGet { maxOf(2, it / 2) }
+                            }
+                            Fetch.Error -> { if (++errors > 1) break; kotlinx.coroutines.delay(1_000) }
+                            Fetch.Missing -> break
+                        }
+                    }
+                    if (ok) { arrived += hash; previewFile(hash)?.delete() } else missed.incrementAndGet()
                     val n = done.incrementAndGet()
-                    if (n % 16 == 0 || n == todo.size) status.value = Status.Working(n.toLong(), todo.size.toLong(), bytes = false)
+                    if (n % 8 == 0 || n == todo.size) status.value = Status.Working(n.toLong(), todo.size.toLong(), bytes = false)
                 }
             }
         }.awaitAll()
         if (report && arrived.isNotEmpty()) scope.launch { reportDownloads(arrived.toList()) }
         when {
-            todo.isNotEmpty() && failed.get() == todo.size -> "can't reach the icon server"
-            failed.get() > 0 -> "%d icons didn't download".format(failed.get())
+            todo.isNotEmpty() && missed.get() == todo.size -> "can't reach the icon server"
+            missed.get() > 0 -> "%d icons didn't download".format(missed.get())
             else -> null
         }
+    }
+
+    /** What asking the server for one icon brought. */
+    private sealed class Fetch {
+        class Got(val bytes: ByteArray) : Fetch()
+        /** Turned away for now (HTTP 429 or 503), with how long it asked to wait, if it said. */
+        class Busy(val retryAfterMs: Long?) : Fetch()
+        /** Not there (another HTTP status). */
+        object Missing : Fetch()
+        /** The connection failed. */
+        object Error : Fetch()
     }
 
     /** Today's most downloaded icons, most first, as the counter last said; null before it has. */
@@ -296,13 +335,18 @@ object OnlineIcons {
 
     private fun previewFile(hash: String): File? = previews?.let { File(it, "$hash.zst") }
 
-    private fun fetchIcon(hash: String): ByteArray? {
-        val conn = open(BASE + "icons/$hash.zst") ?: return null
+    private fun fetchIcon(hash: String): Fetch {
+        val conn = open(BASE + "icons/$hash.zst") ?: return Fetch.Error
         return try {
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) conn.inputStream.use { it.readBounded(MAX_ICON_BYTES) } else null
+            when (val code = conn.responseCode) {
+                HttpURLConnection.HTTP_OK -> Fetch.Got(conn.inputStream.use { it.readBounded(MAX_ICON_BYTES) })
+                429, HttpURLConnection.HTTP_UNAVAILABLE ->
+                    Fetch.Busy(conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0L, 60L)?.times(1000L))
+                else -> { Log.w(TAG, "fetch icon $hash: HTTP $code"); Fetch.Missing }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "fetch icon $hash", e)
-            null
+            Fetch.Error
         } finally {
             conn.disconnect()
         }

@@ -1,5 +1,6 @@
 package com.armsx2.ui.memorycards
 
+import com.armsx2.ui.common.FolderIcon
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -265,6 +267,53 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
             onDismiss = { restoreTarget = null },
         )
     }
+    // An import named as a card already here: replace that one (backed up first) or keep both.
+    state.clash?.let { clash ->
+        val name = clash.existing.name
+        val replace = {
+            scope.launch { withContext(Dispatchers.IO) { viewModel.replace(clash) } }
+            Unit
+        }
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = str("memcard.import.clash.title").format(name),
+            message = str(if (clash.canReplace) "memcard.import.clash.body" else "memcard.import.clash.inGame").format(name),
+            choices = listOfNotNull(
+                str("action.cancel") to viewModel::dismissClash,
+                str("memcard.import.keepBoth") to { viewModel.keepBoth(clash) },
+                if (clash.canReplace) str("memcard.import.replace") to replace else null,
+            ),
+            onDismiss = viewModel::dismissClash,
+            idPrefix = "memcard-import-clash",
+        )
+    }
+    // The card an import just added: games only read the slots, so offer them unless it is in one.
+    state.imported?.let { card ->
+        val name = card.file.name
+        val title = str(if (card.replaced) "memcard.import.replaced" else "memcard.import.done").format(name)
+        val backedUp = if (card.replaced) str("memcard.import.backedUp").format(str("memcard.backups")) else null
+        if (viewModel.inUse(name, serial)) {
+            com.armsx2.ui.common.NotifyOverlay(
+                title = title,
+                message = listOfNotNull(backedUp, str("memcard.import.inSlot")).joinToString("\n\n"),
+                onDismiss = viewModel::dismissImported,
+                idPrefix = "memcard-imported",
+            )
+        } else {
+            com.armsx2.ui.common.ChoiceOverlay(
+                title = title,
+                message = listOfNotNull(backedUp, str("memcard.import.useSlot").format(str("memcard.slot1"), str("memcard.slot2"))).joinToString("\n\n"),
+                choices = listOf(
+                    str("memcard.import.notNow") to viewModel::dismissImported,
+                    str("memcard.slot1") to { viewModel.useImported(card, 1, serial) },
+                    str("memcard.slot2") to { viewModel.useImported(card, 2, serial) },
+                ),
+                onDismiss = viewModel::dismissImported,
+                idPrefix = "memcard-imported",
+                focus = 1,
+                primary = 1,
+            )
+        }
+    }
     (state.error ?: state.message)?.let { message ->
         com.armsx2.ui.common.NotifyOverlay(
             title = if (state.error != null) str("memcard.title") else str("action.ok"),
@@ -297,7 +346,8 @@ private fun MemoryCardRow(
     ) {
         Column(Modifier.padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (item.file.isDirectory) "🗀" else "▤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium)
+                if (item.file.isDirectory) FolderIcon(MaterialTheme.colorScheme.primary, Modifier.size(30.dp))
+                else Text("▤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(item.file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

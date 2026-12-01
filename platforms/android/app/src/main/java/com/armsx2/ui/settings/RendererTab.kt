@@ -276,6 +276,19 @@ fun RendererTab(state: MutableState<Settings>) {
                     field = "customAspectRatio",
                 )
             }
+            // Vertical Stretch: with integer scaling and a wide ratio, fills the height the
+            // whole-number scale leaves, keeping the sharp scaling.
+            IntSliderRow(
+                label = str("renderer.stretchY.label"),
+                value = s.output.stretchY.coerceIn(10, 300),
+                min = 10,
+                max = 300,
+                description = str("renderer.stretchY.description"),
+                valueFormatter = { "$it%" },
+                onReset = if (s.output.stretchY != 100) { { apply(s.copy(output = s.output.copy(stretchY = 100))) } } else null,
+                onChange = { apply(s.copy(output = s.output.copy(stretchY = it))) },
+                field = "stretchY",
+            )
             SettingsDivider()
             // FMV Aspect Ratio override — applies only during FMVs/cutscenes; "Off" keeps
             // the aspect above. Handy for games that render FMVs at a different ratio.
@@ -616,6 +629,8 @@ fun RendererTab(state: MutableState<Settings>) {
                 onEnabledChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainEnabled = it))) },
                 onPresetChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainPreset = it))) },
                 onParamsChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainParams = it))) },
+                scale = s.graphics.shaderChainScale,
+                onScaleChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainScale = it))) },
             )
             SettingsDivider()
             // Where the presets above come from. Not a setting — it only puts files in
@@ -777,7 +792,7 @@ private fun TextureManagerRow() {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(rowAura())
-            .controllerFocusable("renderer.textureManager", RoundedCornerShape(16.dp), onConfirm = open)
+            .controllerFocusable("renderer.textureManager", RoundedCornerShape(16.dp), onConfirm = open, ps2Label = str("renderer.section.texturePacks"))
             .clickable(onClick = open)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
@@ -811,7 +826,7 @@ private fun TexturePackImportRow() {
     fun runImport(doCopy: (String) -> Int) {
         val serial = activeTextureSerial()
         if (serial == null) {
-            Toast.makeText(context, I18n.get("renderer.import.bootGameFirst"), Toast.LENGTH_LONG).show()
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.import.bootGameFirst"), long = true)
             return
         }
         scope.launch(Dispatchers.IO) {
@@ -822,7 +837,7 @@ private fun TexturePackImportRow() {
                 else
                     I18n.get("renderer.import.failed")
                 status.value = msg
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                com.armsx2.ui.ps2.ps2Toast(context, msg, long = true)
             }
         }
     }
@@ -905,6 +920,10 @@ private fun OverlayArtSection() {
     // Result of the last import, so it can never be silent — a .cfg whose image didn't come with
     // it used to look identical to a successful import (nothing appeared, nothing was said).
     val status = remember { mutableStateOf("") }
+    // PS2 Mode has no line for it here: each result is said as one of its notices.
+    if (com.armsx2.ui.ps2.LocalPs2Collector.current != null) {
+        androidx.compose.runtime.LaunchedEffect(status.value) { if (status.value.isNotBlank()) com.armsx2.ui.ps2.Ps2Notices.show(status.value) }
+    }
     // MULTI-select, so a .cfg CAN be imported as a file: pick the cfg and its image(s) together in
     // one go. A single-document pick can't reach the cfg's siblings, which is why importing a lone
     // cfg silently produced nothing — but the fix for that is letting you select them both, not
@@ -1028,7 +1047,7 @@ private fun OverlayArtSection() {
                 .fillMaxWidth()
                 .padding(start = 14.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .controllerFocusable("renderer.overlayArt.dl.${entry.path}", RoundedCornerShape(12.dp), onConfirm = download)
+                .controllerFocusable("renderer.overlayArt.dl.${entry.path}", RoundedCornerShape(12.dp), onConfirm = download, ps2Label = entry.name)
                 .clickable { download() }
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             contentAlignment = Alignment.CenterStart,
@@ -1109,7 +1128,7 @@ private fun ClearShaderCacheRow() {
                 // A running renderer holds the caches open and would write its pipelines back after
                 // the files were deleted, so the clear waits until the game is shut down.
                 if (MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
-                    Toast.makeText(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), long = true)
                     return@clickable
                 }
                 val n = clearShaderCache(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
@@ -1117,7 +1136,7 @@ private fun ClearShaderCacheRow() {
                     "Cleared $n shader-cache file${if (n == 1) "" else "s"}. Restart the game to rebuild."
                 else
                     I18n.get("renderer.clearShaderCache.alreadyEmpty")
-                Toast.makeText(context, status.value, Toast.LENGTH_SHORT).show()
+                com.armsx2.ui.ps2.ps2Toast(context, status.value, long = false)
             }
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
@@ -1176,12 +1195,12 @@ private fun GsDumpCaptureRow() {
             .background(rowAura())
             .clickable {
                 if (MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED) {
-                    Toast.makeText(context, I18n.get("renderer.gsDump.startGameFirst"), Toast.LENGTH_LONG).show()
+                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.startGameFirst"), long = true)
                 } else {
                     // The same choice as the pause menu's: keep the dump, or send it with a report.
                     com.armsx2.ui.bugreport.askGsDumpChoice {
                         runCatching { NativeApp.captureGsDump(1) }
-                        Toast.makeText(context, I18n.get("renderer.gsDump.queued"), Toast.LENGTH_LONG).show()
+                        com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.queued"), long = true)
                     }
                 }
             }
@@ -1217,7 +1236,7 @@ private fun activeTextureSerial(): String? {
 }
 
 private fun importTexturePack(context: Context, uri: Uri, serial: String): Int {
-    val root = DocumentFile.fromTreeUri(context, uri) ?: return -1
+    val root = com.armsx2.ui.common.treeDocument(context, uri) ?: return -1
     val source = root.findFile("replacements")?.takeIf { it.isDirectory } ?: root
     val dest = File(MainActivityRuntime.assetCopyRoot(context), "textures/$serial/replacements")
     if (!dest.exists() && !dest.mkdirs())

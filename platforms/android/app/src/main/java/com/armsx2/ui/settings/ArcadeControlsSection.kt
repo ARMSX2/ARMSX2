@@ -235,6 +235,11 @@ private fun ArcadeLayoutRows(gameId: String) {
 /** A row: a name, and what it is set to; [highlight] when the player changed it. */
 @Composable
 private fun ArcadeValueRow(label: String, value: String, highlight: Boolean, id: String, enabled: Boolean, onClick: () -> Unit) {
+    // PS2 Mode: the button and what it does, as a row of its list.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(id, label, sub = value) { if (enabled) onClick() })
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -285,6 +290,12 @@ private fun ArcadePicker(
     onDismiss: () -> Unit,
     extra: String?,
 ) {
+    // PS2 Mode: one of its own lists.
+    if (com.armsx2.ui.ps2.ps2Showing()) {
+        val entries = items.map { (name, value) -> name to selected(value) } + listOfNotNull(extra?.let { it to selected(null) })
+        com.armsx2.ui.ps2.Ps2PickList(layer, title, entries, onPick = { i -> onPick(items.getOrNull(i)?.second) }, onDismiss = onDismiss)
+        return
+    }
     // A plain scrolling Column, not a LazyColumn: the pad's navigation only knows composed rows.
     com.armsx2.ui.common.PadModal(key = layer, onDismiss = onDismiss) {
         Surface(

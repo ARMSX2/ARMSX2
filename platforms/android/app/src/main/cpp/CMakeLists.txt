@@ -271,6 +271,11 @@ endif()
 # compiles out, so a missing Rust toolchain can never break the build.
 add_subdirectory(3rdparty/librashader)
 
+# FFmpeg for PS2 Mode's CD Player and DVD player only (libps2media.so below; the core links none of
+# it). Built from a pinned release at configure time and OPTIONAL in the same way: where it cannot
+# be built, ARMSX2_HAVE_FFMPEG stays off and the players play what Android's own player plays.
+add_subdirectory(3rdparty/ffmpeg)
+
 # LSFG: Lossless Scaling frame generation, github flavour only — ARMSX2_ENABLE_LSFG defaults
 # OFF and only the github flavour turns it on, so a play build compiles the feature out.
 #
@@ -322,9 +327,7 @@ else()
 	message(STATUS "Discord Social SDK not supplied (DISCORD_SDK_DIR unset) — presence/friends compiled out")
 endif()
 
-set(ARMSX2_EMUCORE_LIBRARY_NAME "emucore_4k" CACHE STRING "Android emucore shared library target/output name")
-
-add_library(${ARMSX2_EMUCORE_LIBRARY_NAME} SHARED
+add_library(emucore SHARED
 	native-lib.cpp
 	remote_play.cpp
 	remote_play_upnp.cpp
@@ -346,11 +349,11 @@ if(NOT ARMSX2_ANDROID_MIN_API MATCHES "^[0-9]+$")
 	message(FATAL_ERROR "Cannot tell the minimum Android API (ANDROID_PLATFORM_LEVEL='${ANDROID_PLATFORM_LEVEL}'), so cannot choose the TLS model for the core")
 endif()
 if(ARMSX2_ANDROID_MIN_API LESS 29)
-	target_link_options(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE "-Wl,-plugin-opt=-emulated-tls")
+	target_link_options(emucore PRIVATE "-Wl,-plugin-opt=-emulated-tls")
 	# Fail the build rather than ship a core that cannot start on its own minimum Android version.
 	if(CMAKE_READELF)
-		add_custom_command(TARGET ${ARMSX2_EMUCORE_LIBRARY_NAME} POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -DREADELF=${CMAKE_READELF} -DLIB=$<TARGET_FILE:${ARMSX2_EMUCORE_LIBRARY_NAME}>
+		add_custom_command(TARGET emucore POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -DREADELF=${CMAKE_READELF} -DLIB=$<TARGET_FILE:emucore>
 				-DMIN_API=${ARMSX2_ANDROID_MIN_API} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckNoElfTls.cmake
 			VERBATIM)
 	endif()
@@ -364,13 +367,13 @@ endif()
 # feature shippable at all, and the linker is where that separation is actually enforced:
 #
 #   libarmsx2_discord.so  -> discord_partner_sdk   (loaded ONLY in the :discord process)
-#   libemucore_*.so       -> no Discord anything
+#   libemucore.so         -> no Discord anything
 #
 # discord_bridge.cpp includes no PCSX2 header, so this target needs none of PCSX2's include paths.
 # If it ever fails to build for want of one, that is the signal that something GPL crept in — fix
 # the include, do not add the path.
 #
-# Verify after any build:  llvm-readelf -d libemucore_4k.so | grep -i discord   (must be empty)
+# Verify after any build:  llvm-readelf -d libemucore.so | grep -i discord   (must be empty)
 if(ARMSX2_HAVE_DISCORD)
 	add_library(armsx2_discord SHARED discord_bridge.cpp)
 	target_link_libraries(armsx2_discord PRIVATE discord_partner_sdk log)
@@ -378,7 +381,7 @@ if(ARMSX2_HAVE_DISCORD)
 	set_target_properties(armsx2_discord PROPERTIES OUTPUT_NAME "armsx2_discord")
 endif()
 
-target_link_libraries(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE
+target_link_libraries(emucore PRIVATE
 	PCSX2
 	PCSX2_FLAGS
 	common
@@ -404,10 +407,10 @@ target_link_libraries(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE
 # libflurry.so is loaded by System.loadLibrary from Kotlin and never linked, so nothing else in
 # this build would make it. A missing .so stays invisible until someone switches the background
 # on and the view throws UnsatisfiedLinkError.
-add_dependencies(${ARMSX2_EMUCORE_LIBRARY_NAME} flurry)
-add_dependencies(${ARMSX2_EMUCORE_LIBRARY_NAME} savers)
+add_dependencies(emucore flurry)
+add_dependencies(emucore savers)
 
-target_include_directories(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE
+target_include_directories(emucore PRIVATE
 	"${ARMSX2_ROOT}"
 	"${ARMSX2_ROOT}/pcsx2"
 	# IconsFontAwesome.h, for the Discord bridge's OSD notification. Core sources include it bare
@@ -433,7 +436,41 @@ target_include_directories(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE
 if(ARMSX2_HAVE_LIBRASHADER)
 	target_link_libraries(PCSX2_FLAGS INTERFACE librashader)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_HAS_LIBRASHADER=1)
-	target_link_libraries(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE librashader)
+	target_link_libraries(emucore PRIVATE librashader)
+endif()
+
+# PS2 Mode's video shaders -> libps2video.so
+#
+# The DVD player's picture through a RetroArch (.slangp) shader chain: the decoder writes into an
+# image reader, Vulkan imports each frame's hardware buffer (YUV through a sampler conversion), and
+# librashader runs the chain onto the player's surface. Its own library on the system's Vulkan, as
+# it shares nothing with the core. Only with librashader: without it the library is not built, and
+# the player offers no shaders.
+if(ARMSX2_HAVE_LIBRASHADER)
+	add_library(ps2video SHARED ps2video/ps2_video_shader.cpp)
+	target_include_directories(ps2video PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps2video)
+	target_compile_features(ps2video PRIVATE cxx_std_20)
+	target_compile_options(ps2video PRIVATE -Wall)
+	target_link_libraries(ps2video PRIVATE librashader android nativewindow mediandk vulkan log)
+endif()
+
+# PS2 Mode's media in what Android's own player cannot play -> libps2media.so
+#
+# The DVD player's films in AVI, WMV, VOB or with sound the phone has no decoder for (FFmpeg
+# decodes, the picture goes onto the player's surface and the sound to AAudio), the CD Player's
+# songs in ALAC, AIFF and WMA (decoded to a WAV it plays), and the video list's pictures of them.
+# Its own library so the core stays without FFmpeg; only with FFmpeg: without it the library is not
+# built and the players list only what Android plays. Weak symbols for the AAudio calls Android 8
+# lacks (guarded with __builtin_available), as cubeb has them.
+if(ARMSX2_HAVE_FFMPEG)
+	add_library(ps2media SHARED ps2media/ps2_media_player.cpp ps2media/ps2_media_decode.cpp)
+	target_include_directories(ps2media PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps2media)
+	target_compile_features(ps2media PRIVATE cxx_std_20)
+	target_compile_definitions(ps2media PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+	target_compile_options(ps2media PRIVATE -Wall -fvisibility=hidden -Werror=unguarded-availability)
+	target_link_libraries(ps2media PRIVATE ps2_ffmpeg aaudio android log)
+	# Only its JNI entry points exported: FFmpeg's and libc++'s own symbols stay inside it.
+	target_link_options(ps2media PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 endif()
 
 # Same PCSX2_FLAGS reasoning as librashader directly above, and for the same reason: the

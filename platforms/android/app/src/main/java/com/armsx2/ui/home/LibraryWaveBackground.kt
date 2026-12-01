@@ -65,6 +65,30 @@ fun LibraryWaveBackground(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The library's background as one colour (issue #1094): the Background Color, the built-in blue when
+ * unset, or under RGB Cycle its hue drifting as the wave's does. Still otherwise: nothing redraws.
+ */
+@Composable
+fun LibrarySolidBackground(modifier: Modifier = Modifier) {
+    val colorArgb by LibraryBackgroundColorPreferences.color
+    val rgbCycle by LibraryBackgroundColorPreferences.rgbCycle
+    if (!rgbCycle) {
+        val fill = if (colorArgb == 0) DEFAULT_WAVE else Color(colorArgb)
+        Canvas(modifier) { drawRect(fill) }
+        return
+    }
+    val timeSec = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var start = 0L
+        withInfiniteAnimationFrameNanos { start = it }
+        while (true) {
+            withInfiniteAnimationFrameNanos { now -> timeSec.floatValue = (now - start) / 1_000_000_000f }
+        }
+    }
+    Canvas(modifier) { drawRect(Color.hsv(((timeSec.floatValue / 28f) * 360f) % 360f, 0.72f, 0.96f)) }
+}
+
 /** The built-in wave colour — matches XmbGlView.BG_BOT / LibraryBackgroundColorPreferences default. */
 private val DEFAULT_WAVE = Color(0xFF2E75F5)
 

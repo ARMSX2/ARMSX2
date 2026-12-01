@@ -26,11 +26,11 @@ struct GameListView: View {
     }
 
     @State private var appState = AppState.shared
-	@State private var settings = SettingsStore.shared
-	@State private var logoStore = ARMSX2LogoStore.shared
-	@State private var fileImporter = FileImportHandler.shared
-	@State private var coverStore = CoverStore.shared
-	@State private var externalLibrary = ExternalGameLibrary.shared
+    @State private var settings = SettingsStore.shared
+    @State private var logoStore = ARMSX2LogoStore.shared
+    @State private var fileImporter = FileImportHandler.shared
+    @State private var coverStore = CoverStore.shared
+    @State private var externalLibrary = ExternalGameLibrary.shared
     @Environment(\.menuTabIsActive) private var menuTabIsActive
     // controllerInput is nil under touch; this shared one only arbitrates the L2/R2 backdrop gesture.
     @Environment(\.menuControllerInputRouter)
@@ -400,11 +400,11 @@ struct GameListView: View {
             } message: {
                 Text("Use ${serial}, ${title}, or ${filetitle}. Default: \(CoverStore.defaultCoverURLTemplate)")
             }
-				.sheet(isPresented: $controller.showGameImporter) {
-					ImportDocumentPicker(
-						allowsMultipleSelection: true,
-						legacyDocumentTypes: ["public.item", "public.data", "public.content"]
-	                ) { result in
+                .sheet(isPresented: $controller.showGameImporter) {
+                    ImportDocumentPicker(
+                        allowedContentTypes: [.item, .data, .content],
+                        allowsMultipleSelection: true
+                    ) { result in
                     controller.showGameImporter = false
                     switch result {
                     case .success(let urls):
@@ -413,12 +413,12 @@ struct GameListView: View {
                         if !FileImportHandler.isUserCancelledPickerError(error) {
                             fileImporter.presentImportResult(FileImportHandler.failedGamePickerMessage(errorDescription: error.localizedDescription))
                         }
-					}
-				}
-			}
-			.sheet(isPresented: $controller.showCoverImporter) {
-				ImportDocumentPicker(
-					allowedContentTypes: CoverStore.coverContentTypes,
+                    }
+                }
+            }
+            .sheet(isPresented: $controller.showCoverImporter) {
+                ImportDocumentPicker(
+                    allowedContentTypes: CoverStore.coverContentTypes,
                     allowsMultipleSelection: controller.pendingCoverGameName == nil
                 ) { result in
                     controller.showCoverImporter = false
@@ -537,6 +537,24 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
+            .fullScreenCover(item: $controller.padLayoutEditorTarget) { game in
+                let identity = PadLayoutGameIdentity(serial: game.metadata[.serial], crc: game.metadata[.crc])
+                let serial = game.metadata[.serial]
+                PadEditorView(
+                    context: PadLayoutEditorContext.forGame(
+                        identity,
+                        fallbackSerial: serial,
+                        store: .shared,
+                        skinDescriptor: PadLayoutPresetStore.shared.effectiveSkinDescriptor(
+                            for: identity, fallbackSerial: serial, using: .shared
+                        )
+                    ),
+                    backdrop: .cover(game.coverURL),
+                    onDismiss: { controller.padLayoutEditorTarget = nil }
+                )
+                .environment(\.menuControllerInputRouter, controllerInput)
+                .appStatusBarHidden()
+            }
             .fullScreenCover(item: $controller.renameTarget) { game in
                 OrbitKeysKeyboardView(
                     title: settings.localized("Rename"),
@@ -586,7 +604,7 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
-			}
+            }
         let contextObservers = presentation
         .onChange(of: controllerInput.map(ObjectIdentifier.init), initial: true) { pushControllerContext() }
         .onChange(of: menuTabIsActive, initial: true) { pushControllerContext() }
@@ -620,7 +638,7 @@ struct GameListView: View {
             NotificationCenter.default.publisher(for: InitialContentBootstrap.didChangeNotification)
         ) { _ in library.handleInitialContentDidChange() }
         .onReceive(
-            NotificationCenter.default.publisher(for: NSNotification.Name("ARMSX2iOSReturnToMenu"))
+            NotificationCenter.default.publisher(for: .ARMSX2iOSReturnToMenu)
         ) { _ in
             pushControllerContext()
             controller.handleReturnToMenu()

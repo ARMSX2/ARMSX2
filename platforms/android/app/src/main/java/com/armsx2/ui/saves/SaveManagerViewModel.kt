@@ -109,7 +109,7 @@ class SaveManagerViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 val onResult = { ok: Boolean ->
                     // The manager is gone by the time a boot-time load fails, so say so on the game.
-                    if (!ok) Toast.makeText(getApplication(), I18n.get("savestate.error.load"), Toast.LENGTH_LONG).show()
+                    if (!ok) com.armsx2.ui.ps2.ps2Toast(getApplication(), I18n.get("savestate.error.load"), long = true)
                 }
                 val queued = if (autosave != null) {
                     MainActivityRuntime.launchGameFromAutosave(game, autosave, onResult)

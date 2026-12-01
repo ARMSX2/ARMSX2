@@ -41,6 +41,13 @@ private const val PLAYER_2_PORT = 1
 /** After the friend's answer arrives, how long the connection gets to come up. */
 private const val CONNECT_TIMEOUT_MS = 60_000L
 
+/**
+ * Online, how long an offer may wait for the host's router (UPnP), counted from when the search
+ * began. Without the port the router opens, a friend whose network lets nothing in never connects;
+ * the first search after the app starts takes about four seconds.
+ */
+private const val ROUTER_SEARCH_MS = 6_000L
+
 /** On the same Wi-Fi, how long a viewer that connected gets to answer the offer. */
 private const val WIFI_ANSWER_TIMEOUT_MS = 30_000L
 
@@ -415,7 +422,10 @@ private class HostSession(
     }
 
     private val connectTimeout = Runnable {
-        if (!connectedOnce) finish(I18n.get("remoteplay.timeout.host"))
+        if (!connectedOnce) {
+            rpLog("host: no connection ${CONNECT_TIMEOUT_MS / 1000} s after the answer")
+            finish(I18n.get("remoteplay.timeout.host"))
+        }
     }
 
     // Same Wi-Fi: a viewer that connected and then never answered (gone from the network, or
@@ -562,6 +572,7 @@ private class HostSession(
                 answered = true
                 viewer = message.optString("name").ifBlank { viewer }.take(40)
                 opusAudio = online && message.optString("audio") == "opus"
+                rpLog("host got the answer: ${candidateKinds(message.optString("sdp"))}")
                 RemotePlayHost.report(RemotePlayHost.Status.Connecting(viewer))
                 pc.setRemoteDescription(
                     SdpAdapter { error -> fail("answer: $error") },
@@ -591,9 +602,12 @@ private class HostSession(
         val wait = GatherWait(main, 4_000) {
             val description = peer?.localDescription ?: return@GatherWait
             val send = { sdp: String ->
+                rpLog("host offer (${if (online) "online" else "Wi-Fi"}): ${candidateKinds(sdp)}")
                 link.send(
                     RemotePlayRtc.sdpMessage("offer", sdp)
                         .put("v", RemotePlayProtocol.VERSION)
+                        // When it was made, so the friend's log says how long it waited for them.
+                        .put("at", System.currentTimeMillis())
                         .put("game", game.take(80))
                         .put("serial", RemotePlayCore.runningSerial())
                         .put("party", partyId)
@@ -605,7 +619,7 @@ private class HostSession(
                 send(description.description)
             } else {
                 thread(name = "rp-upnp-offer", isDaemon = true) {
-                    val sdp = router.addCandidates(description.description, 3_000)
+                    val sdp = router.addCandidates(description.description, ROUTER_SEARCH_MS)
                     main.post { if (!ended) send(sdp) }
                 }
             }
@@ -660,6 +674,7 @@ private class HostSession(
 
     private fun onConnectionState(state: PeerConnection.PeerConnectionState) {
         if (ended) return
+        if (!connectedOnce || state != PeerConnection.PeerConnectionState.CONNECTED) rpLog("host connection: $state")
         when (state) {
             PeerConnection.PeerConnectionState.CONNECTED -> {
                 connectedOnce = true

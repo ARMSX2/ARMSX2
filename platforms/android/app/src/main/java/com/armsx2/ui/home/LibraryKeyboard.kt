@@ -58,8 +58,18 @@ object LibraryKeyboard {
     /** Live buffer, seeded from the current query on open; every edit pushes to onChange. */
     val text = mutableStateOf("")
     private var onChange: (String) -> Unit = {}
+
+    /** Given what was typed when Done is pressed (not when the keyboard is closed any other way). */
+    private var onDone: ((String) -> Unit)? = null
+
+    /** What is typed is shown as dots (a password). */
+    val password = mutableStateOf(false)
+
     /** Empty-buffer hint; caller-set so the same keyboard serves library + settings search. */
     private val placeholder = mutableStateOf("Search games…")
+
+    /** The hint shown while nothing is typed: what the text is for. */
+    val hint: String get() = placeholder.value
 
     // Special keys carry multi-char labels; letter keys are single chars.
     const val SPACE = "space"
@@ -147,9 +157,13 @@ object LibraryKeyboard {
         placeholder: String = "Search games…",
         punctuation: Boolean = false,
         systemKeyboard: Boolean = false,
+        password: Boolean = false,
+        onDone: ((String) -> Unit)? = null,
     ) {
         text.value = initial
         this.onChange = onChange
+        this.onDone = onDone
+        this.password.value = password
         this.placeholder.value = placeholder
         this.punctuation.value = punctuation
         onSymbols.value = false
@@ -158,6 +172,11 @@ object LibraryKeyboard {
         refreshUseSystemIme()
         systemImeForced = systemKeyboard
         if (systemKeyboard) useSystemIme.value = true
+        // PS2 Mode draws these keys in the console's style; the phone's keyboard has no place there.
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
+            systemImeForced = true
+            useSystemIme.value = false
+        }
         row.intValue = 0
         col.intValue = 0
         shifted.value = false
@@ -166,6 +185,7 @@ object LibraryKeyboard {
 
     fun close() {
         visible.value = false
+        onDone = null
         if (systemImeForced) {
             systemImeForced = false
             refreshUseSystemIme()
@@ -203,7 +223,13 @@ object LibraryKeyboard {
             SPACE -> text.value + " "
             BACKSPACE -> text.value.dropLast(1)
             CLEAR -> ""
-            DONE -> { close(); return }
+            DONE -> {
+                val done = onDone
+                onDone = null
+                close()
+                done?.invoke(text.value)
+                return
+            }
             else -> text.value + (if (shifted.value) key.uppercase() else key)
         }
         text.value = next
@@ -220,7 +246,7 @@ object LibraryKeyboard {
         else -> 1f
     }
 
-    private fun glyphOf(key: String): String = when (key) {
+    internal fun glyphOf(key: String): String = when (key) {
         SPACE -> "Space"
         BACKSPACE -> "⌫"
         CLEAR -> "Clear"
@@ -233,6 +259,10 @@ object LibraryKeyboard {
     @Composable
     fun Overlay(scope: BoxScope) {
         if (!visible.value) return
+        if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
+            com.armsx2.ui.ps2.Ps2KeyboardOverlay()
+            return
+        }
         with(scope) {
         // Dim the library behind, and swallow stray taps so they don't hit covers.
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)).clickable(enabled = false) {})

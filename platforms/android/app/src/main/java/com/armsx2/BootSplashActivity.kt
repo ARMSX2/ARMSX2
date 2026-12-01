@@ -40,7 +40,9 @@ class BootSplashActivity : ComponentActivity() {
         preview = intent?.getBooleanExtra(BootIntro.EXTRA_PREVIEW, false) == true
         val prefs = getSharedPreferences("ARMSX2", MODE_PRIVATE)
         val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", true)
-        if (!preview && (!bootLogoEnabled || playedThisProcess)) {
+        // PS2 Mode plays the console's own boot instead.
+        val ps2Mode = prefs.getBoolean(com.armsx2.ui.ps2.Ps2Mode.PREF_KEY, false)
+        if (!preview && (!bootLogoEnabled || playedThisProcess || ps2Mode)) {
             launchMainAndFinish()
             return
         }

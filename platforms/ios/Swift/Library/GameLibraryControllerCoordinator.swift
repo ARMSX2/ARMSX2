@@ -30,9 +30,10 @@ final class GameLibraryControllerCoordinator {
     var selectedCoverPhotoItem: PhotosPickerItem?
     var gameInfoTarget: ISOEntry?
     var gameSettingsTarget: ISOEntry?
+    var padLayoutEditorTarget: ISOEntry?
     var gameSettingsStartsInShaders = false
     var preparedGameSettingsID: String?
-    var preparedGameSettings: [String: Any]?
+    var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
     var discLinkTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
@@ -125,7 +126,7 @@ final class GameLibraryControllerCoordinator {
             return settings.localized("Boot BIOS")
         }
         if let entry = library.games.first(where: { $0.bootName == name || $0.name == name }) {
-            let title = entry.metadata["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = entry.metadata[.title]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return title.isEmpty ? GameListView.cleanGameFileName(entry.name) : title
         }
         return GameListView.cleanGameFileName(name)
@@ -348,6 +349,7 @@ final class GameLibraryControllerCoordinator {
             || showBackgroundAssetError
             || gameInfoTarget != nil
             || gameSettingsTarget != nil
+            || padLayoutEditorTarget != nil
             || renameTarget != nil
             || discLinkTarget != nil
             || cheatsManagerTarget != nil
@@ -358,13 +360,14 @@ final class GameLibraryControllerCoordinator {
             || deferredControllerContextMenuSelection != nil
     }
 
-    /// Per-game settings owns a shared accessibility session and must remain
-    /// routable. The other library presentations are driven by the custom
+    /// Per-game settings and the pad editor own their controller focus and must
+    /// remain routable. The other library presentations are driven by the custom
     /// command listener or native UIKit and therefore capture the retained
     /// library explicitly.
     var manuallyCapturedControllerPresentationActive: Bool {
         nonContextControllerNavigationPresentationActive
             && gameSettingsTarget == nil
+            && padLayoutEditorTarget == nil
     }
 
     var controllerNavigationPresentationActive: Bool {
@@ -465,6 +468,7 @@ final class GameLibraryControllerCoordinator {
         // Leave the retained library completely passive underneath their
         // presentation so one button press cannot trigger two actions.
         if gameSettingsTarget != nil
+            || padLayoutEditorTarget != nil
             || cheatsManagerTarget != nil {
             return
         }

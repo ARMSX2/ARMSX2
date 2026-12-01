@@ -143,6 +143,8 @@ fun ShaderChainSection(
     onEnabledChange: (Boolean) -> Unit,
     onPresetChange: (String) -> Unit,
     onParamsChange: (Map<String, Map<String, Float>>) -> Unit,
+    scale: Int,
+    onScaleChange: (Int) -> Unit,
 ) {
     ToggleRow(
         str("renderer.shaderChain.label"),
@@ -162,9 +164,35 @@ fun ShaderChainSection(
         // section would be a row that opens onto an empty list.
         if (preset.isNotBlank()) {
             SettingsDivider()
+            ShaderScaleRow(scale, onScaleChange)
+            SettingsDivider()
             ShaderParamPicker(preset, params, onParamsChange, onPresetChange)
         }
     }
+}
+
+/** What Shader Resolution offers, in percent of full size; see Settings.shaderChainScale. */
+private val SHADER_SCALES = listOf(100, 75, 67, 50)
+
+/**
+ * The share of full size the chain runs at, the game's picture going in and the chain's coming
+ * out, before it is scaled up to the screen. Saved through the caller's tier like the rows above;
+ * the renderer reads it each frame.
+ */
+@Composable
+private fun ShaderScaleRow(scale: Int, onScaleChange: (Int) -> Unit) {
+    val change = androidx.compose.runtime.rememberUpdatedState(onScaleChange)
+    // A value set by hand in a config file shows as the nearest choice at or below it.
+    val index = SHADER_SCALES.indexOf(scale).takeIf { it >= 0 }
+        ?: SHADER_SCALES.indexOfFirst { it <= scale }.takeIf { it >= 0 }
+        ?: SHADER_SCALES.lastIndex
+    com.armsx2.ui.settings.SegmentedRow(
+        label = str("renderer.shaderChain.scale.label"),
+        options = SHADER_SCALES.map { "$it%" },
+        selectedIndex = index,
+        description = str("renderer.shaderChain.scale.description"),
+        field = "shaderChainScale",
+    ) { i -> change.value(SHADER_SCALES[i]) }
 }
 
 /**
@@ -194,6 +222,18 @@ private fun ShaderParamPicker(
     }
 
     val open: () -> Unit = { ShaderParamsEditor.open(preset, overrides, ::persist, onPresetChange) }
+
+    // PS2 Mode: an item that opens the parameters as its own list (Ps2ShaderParams).
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(
+            c,
+            com.armsx2.ui.ps2.Ps2Node.Action(
+                "shaderChain.params", str("renderer.shaderChain.params.label"),
+                sub = if (overrides.isEmpty()) null else str("renderer.shaderChain.params.countModified").format(overrides.size),
+            ) { open() },
+        )
+        return
+    }
 
     // Note what this row does NOT do: enumerate. The count of CHANGED parameters is just
     // the override map's size, and the total only matters once you're looking at the list —
@@ -258,6 +298,11 @@ private fun ShaderParamPicker(
 
 @Composable
 private fun ShaderPresetPicker(preset: String, onPresetChange: (String) -> Unit) {
+    // PS2 Mode: the presets as lists, a folder at a time.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        Ps2ShaderPresets(c, preset, onPresetChange)
+        return
+    }
     val context = LocalContext.current
     val expanded = remember { mutableStateOf(false) }
     val scan = remember { mutableStateOf<ShaderScan?>(null) }
@@ -681,4 +726,104 @@ private fun folderLabel(leaf: String): String {
             else token.replaceFirstChar { it.uppercase() }
         }
         .ifEmpty { leaf }
+}
+
+/**
+ * The shader presets as PS2 Mode lists ([com.armsx2.ui.ps2.Ps2Collector]): None, then the shader
+ * folder's own folders (each opening as a list of its own) and its presets, the one in use marked;
+ * Cross on a preset uses it. Scanned when first opened, as the inline picker scans.
+ */
+@Composable
+private fun Ps2ShaderPresets(c: com.armsx2.ui.ps2.Ps2Collector, preset: String, onPresetChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val scan = remember { mutableStateOf<ShaderScan?>(null) }
+    val scanning = remember { mutableStateOf(false) }
+    val title = str("renderer.shaderChain.preset.label")
+    val none = str("renderer.shaderChain.preset.none")
+    val active = str("backend.driver.active")
+    val scanningText = str("renderer.shaderChain.scanning")
+    val empty = str("renderer.shaderChain.empty")
+    val pass = str("renderer.shaderChain.pass")
+    val passes = str("renderer.shaderChain.passes")
+    fun folder(dir: ShaderDirectory): List<com.armsx2.ui.ps2.Ps2Node> = buildList {
+        dir.folders.forEach { f ->
+            add(com.armsx2.ui.ps2.Ps2Node.Folder("shader.dir.${f.key}", f.label, sub = "${f.count}", layout = com.armsx2.ui.ps2.Ps2Layout.ROWS) { folder(f) })
+        }
+        dir.presets.forEach { p ->
+            val count = when (p.passes) { null -> null; 1 -> "1 $pass"; else -> "${p.passes} $passes" }
+            add(com.armsx2.ui.ps2.Ps2Node.Action("shader.preset.${p.path}", p.label, sub = if (p.path == preset) active else count) { onPresetChange(p.path) })
+        }
+    }
+    val node = com.armsx2.ui.ps2.Ps2Node.Folder(
+        "shader.presets", title,
+        sub = if (preset.isBlank()) none else java.io.File(preset).nameWithoutExtension,
+        layout = com.armsx2.ui.ps2.Ps2Layout.ROWS, live = true,
+        host = {
+            LaunchedEffect(Unit) {
+                if (scan.value == null && !scanning.value) {
+                    scanning.value = true
+                    scan.value = withContext(Dispatchers.IO) { scanShaderPresets(context) }
+                    scanning.value = false
+                }
+            }
+        },
+    ) {
+        val root = scan.value?.root
+        buildList {
+            add(com.armsx2.ui.ps2.Ps2Node.Action("shader.none", none, sub = if (preset.isBlank()) active else null) { onPresetChange("") })
+            when {
+                root == null -> add(com.armsx2.ui.ps2.Ps2Node.Line("shader.scanning", scanningText, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                root.folders.isEmpty() && root.presets.isEmpty() -> add(com.armsx2.ui.ps2.Ps2Node.Line("shader.empty", empty + "\n" + scan.value?.dir.orEmpty(), com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                else -> addAll(folder(root))
+            }
+        }
+    }
+    com.armsx2.ui.ps2.Ps2Collected(c, node)
+}
+
+/**
+ * The shader presets as a PS2 Mode list for a player rather than a game (the DVD player's
+ * RetroArch Shaders): None, then the shader folder's own folders (each a list of its own) and its
+ * presets, the one in use marked Active. Cross on one gives it to [onPick]. Scanned when first
+ * opened (its hidden host runs the scan), and kept for the run.
+ */
+internal object Ps2ShaderBrowser {
+    private val scan = mutableStateOf<ShaderScan?>(null)
+
+    fun node(context: Context, key: String, current: () -> String, onPick: (String) -> Unit): com.armsx2.ui.ps2.Ps2Node.Folder {
+        val title = com.armsx2.i18n.I18n.get("renderer.shaderChain.label")
+        val none = com.armsx2.i18n.I18n.get("renderer.shaderChain.preset.none")
+        val active = com.armsx2.i18n.I18n.get("backend.driver.active")
+        val pass = com.armsx2.i18n.I18n.get("renderer.shaderChain.pass")
+        val passes = com.armsx2.i18n.I18n.get("renderer.shaderChain.passes")
+        fun folder(dir: ShaderDirectory): List<com.armsx2.ui.ps2.Ps2Node> = buildList {
+            dir.folders.forEach { f ->
+                add(com.armsx2.ui.ps2.Ps2Node.Folder("$key.dir.${f.key}", f.label, sub = "${f.count}", layout = com.armsx2.ui.ps2.Ps2Layout.ROWS) { folder(f) })
+            }
+            dir.presets.forEach { p ->
+                val count = when (p.passes) { null -> null; 1 -> "1 $pass"; else -> "${p.passes} $passes" }
+                add(com.armsx2.ui.ps2.Ps2Node.Action("$key.preset.${p.path}", p.label, sub = if (p.path == current()) active else count) { onPick(p.path) })
+            }
+        }
+        return com.armsx2.ui.ps2.Ps2Node.Folder(
+            key, title,
+            layout = com.armsx2.ui.ps2.Ps2Layout.ROWS, live = true,
+            host = {
+                val ctx = LocalContext.current
+                LaunchedEffect(Unit) {
+                    if (scan.value == null) scan.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { scanShaderPresets(ctx) }
+                }
+            },
+        ) {
+            val root = scan.value?.root
+            buildList {
+                add(com.armsx2.ui.ps2.Ps2Node.Action("$key.none", none, sub = if (current().isBlank()) active else null) { onPick("") })
+                when {
+                    root == null -> add(com.armsx2.ui.ps2.Ps2Node.Line("$key.scanning", com.armsx2.i18n.I18n.get("renderer.shaderChain.scanning"), com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                    root.folders.isEmpty() && root.presets.isEmpty() -> add(com.armsx2.ui.ps2.Ps2Node.Line("$key.empty", com.armsx2.i18n.I18n.get("renderer.shaderChain.empty") + "\n" + scan.value?.dir.orEmpty(), com.armsx2.ui.ps2.Ps2LineStyle.DIM))
+                    else -> addAll(folder(root))
+                }
+            }
+        }
+    }
 }

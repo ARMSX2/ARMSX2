@@ -76,22 +76,19 @@ object UiScale {
 }
 
 /** Wrap [content] so its `dp` + `sp` scale by the user's UI border / font scales.
- *  A no-op (no extra provider) at the default 1.0/1.0 so nothing changes unless the
- *  user adjusts the sliders. Touch within the wrapped UI stays correct — Compose maps
- *  it through the provided density consistently. */
+ *  At the default 1.0/1.0 the density passed down is the one given. Touch within the wrapped UI
+ *  stays correct: Compose maps it through the provided density consistently. */
 @Composable
 fun ScaledUi(content: @Composable () -> Unit) {
     val base = LocalDensity.current
     val b = UiScale.borderScale.value
     val f = UiScale.fontScale.value
-    if (b == 1.0f && f == 1.0f) {
-        content()
-    } else {
-        // dp scales by `b` (density). Text px = density*fontScale*sp, so to make the
-        // font scale by exactly `f` independent of the border scale, divide it back
-        // out: fontScale = base.fontScale * f / b → net text scale = b * (f/b) = f.
-        CompositionLocalProvider(
-            LocalDensity provides Density(base.density * b, base.fontScale * f / b),
-        ) { content() }
-    }
+    // dp scales by `b` (density). Text px = density*fontScale*sp, so to make the
+    // font scale by exactly `f` independent of the border scale, divide it back
+    // out: fontScale = base.fontScale * f / b → net text scale = b * (f/b) = f.
+    // One provider whatever the scales: content() under two different branches would be
+    // thrown away and built again each time a slider crossed 100%, every screen's state with it
+    // (PS2 Mode's scene restarted from its boot).
+    val density = if (b == 1.0f && f == 1.0f) base else Density(base.density * b, base.fontScale * f / b)
+    CompositionLocalProvider(LocalDensity provides density) { content() }
 }

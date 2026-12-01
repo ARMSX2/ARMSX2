@@ -64,7 +64,7 @@ struct PerGameSettingsPanel: View {
 
     init(
         game: ISOEntry,
-        preloadedSettings: [String: Any]? = nil,
+        preloadedSettings: [ARMSX2PerGameKey: Any]? = nil,
         savesToRunningGame: Bool = false,
         initiallySelectsGameController: Bool = false,
         initiallySelectsShaders: Bool = false,
@@ -266,10 +266,8 @@ struct PerGameSettingsPanel: View {
         }
         .interactiveDismissDisabled(draft.hasPendingChanges)
         .fullScreenCover(isPresented: $showPadLayoutEditor) {
-            PadLayoutEditView(
-                onDismiss: { showPadLayoutEditor = false },
-                context: perGamePadLayoutEditorContext
-            )
+            PadEditorView(context: perGamePadLayoutEditorContext, backdrop: .cover(game.coverURL)) { showPadLayoutEditor = false }
+                .appStatusBarHidden()
         }
         .sheet(item: $shaderPresetRequest, onDismiss: {
             if !draft.perGameShaderPresetRef.isEmpty, ShaderPresetLibrary.resolve(draft.perGameShaderPresetRef) == nil {
@@ -726,12 +724,9 @@ struct PerGameSettingsPanel: View {
     }
 
     private var perGamePadLayoutEditorContext: PadLayoutEditorContext {
-        let preset = layoutPresets.effectivePreset(for: draft.padLayoutIdentity)
-        let editablePresetID = draft.padLayoutIdentity.flatMap { layoutPresets.presetID(for: $0) }
-        return PadLayoutEditorContext(
-            presetID: editablePresetID,
-            gameIdentity: draft.padLayoutIdentity,
-            initialSnapshot: preset?.snapshot,
+        PadLayoutEditorContext.forGame(
+            draft.padLayoutIdentity,
+            store: layoutPresets,
             skinDescriptor: layoutPresets.effectiveSkinDescriptor(for: draft.padLayoutIdentity, using: skinLibrary)
         )
     }
