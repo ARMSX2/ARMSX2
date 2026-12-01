@@ -319,6 +319,7 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
         Ps2Room.exiting = sysExiting
         if (!sysExiting) Ps2Room.exitDone = false
         if (room != Ps2Room.Kind.CARDS && Ps2Room.cardsDrawn.value) Ps2Room.cardsDrawn.value = false
+        if (room != Ps2Room.Kind.CD && Ps2Room.cdDrawn.value) Ps2Room.cdDrawn.value = false
     }
     Ps2Layers {
         // The settings tab behind each open list, composed out of sight so its rows reach the list.

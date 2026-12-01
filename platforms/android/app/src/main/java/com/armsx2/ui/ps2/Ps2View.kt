@@ -255,6 +255,7 @@ class Ps2View(
             // Under the Browser (it comes back from black after it), and the card frames put on the screen.
             var underBrowser = false
             var cardFrames = 0
+            var cdFrames = 0
             while (running) {
                 if (paused) {
                     scene?.pauseAudio(true)
@@ -291,6 +292,7 @@ class Ps2View(
                 if (!running || paused) continue
                 val start = System.nanoTime()
                 var drewCards = false
+                var drewCd = false
                 val dt = ((start - last) / 1e9).coerceIn(0.0, 0.1)
                 last = start
                 clock += dt
@@ -300,7 +302,7 @@ class Ps2View(
                         s == null -> blank()
                         room && kind == Ps2Room.Kind.SYSCONF -> s.room(clock.toFloat(), dt.toFloat(), w, h, scale)
                         room && kind == Ps2Room.Kind.CARDS -> { drewCards = s.cards(w, h, scale) }
-                        room && kind == Ps2Room.Kind.CD -> s.cd(w, h, scale)
+                        room && kind == Ps2Room.Kind.CD -> { drewCd = s.cd(w, h, scale) }
                         room -> s.orbScreen(clock.toFloat(), w, h, scale)
                         else -> {
                             // Back from the Browser the menu comes up as the BIOS brings it then, from
@@ -325,6 +327,11 @@ class Ps2View(
                 if (drewCards) {
                     if (++cardFrames >= 2 && !Ps2Room.cardsDrawn.value && Ps2Room.kind == Ps2Room.Kind.CARDS) Ps2Room.cardsDrawn.value = true
                 } else cardFrames = 0
+                // The same for the CD Player's room: the CD screen draws the Browser's room until
+                // two of the scene's own frames of it are on the screen (it went black in between).
+                if (drewCd) {
+                    if (++cdFrames >= 2 && !Ps2Room.cdDrawn.value && Ps2Room.kind == Ps2Room.Kind.CD) Ps2Room.cdDrawn.value = true
+                } else cdFrames = 0
                 adapt(System.nanoTime() - start)
             }
             scene?.release()
@@ -1336,14 +1343,16 @@ internal class Ps2Scene(
         return true
     }
     /** The CD Player's room and its tracks' cubes ([Ps2CdStage]), under its Compose screen. */
-    fun cd(w: Int, h: Int, scale: Float) {
+    /** The CD Player's room and cubes; false when the stage could not draw them (nothing of the BIOS's). */
+    fun cd(w: Int, h: Int, scale: Float): Boolean {
         draws++
         prepare(w, h, scale)
         val room = sysRoom
         val stage = cdStage
-        if (room == null || stage == null || !stage.ready) { present(null, w, h); return }
+        if (room == null || stage == null || !stage.ready) { present(null, w, h); return false }
         stage.draw(room.frame)
         present(room.frame, w, h)
+        return true
     }
     private var roomEnteredAt = 0f
     private var roomToken = Ps2Room.entryToken

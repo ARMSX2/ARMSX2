@@ -406,6 +406,7 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
     val ox by animateFloatAsState(orbP[0], tween(200), label = "cdOrbX")
     val oy by animateFloatAsState(orbP[1], tween(200), label = "cdOrbY")
     val margin = LocalPs2Margin.current
+    val vmargin = LocalPs2VMargin.current
     var spans by remember { mutableStateOf<List<Triple<Ps2Button, Float, Float>>>(emptyList()) }
     val hints = buildList {
         add(Ps2Hint(Ps2Button.CROSS, str("ps2.enter")))
@@ -442,6 +443,11 @@ internal fun Ps2CdView(font: Ps2ComposeFont, unit: Float) {
             }
         },
     ) {
+        // Until the scene has its own CD room on the screen ([Ps2Room.cdDrawn]), the Browser's room,
+        // which is the track list's, stands in for it: the switch left a frame or two of black.
+        Canvas(Modifier.fillMaxSize()) {
+            if (!Ps2Room.cdDrawn.value) browserRoom(unit, margin = margin, vmargin = vmargin)
+        }
         // The disc at the top left, as the BIOS lays its disc (ICOBDISC) by the CD's name.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - Ps2CdScene.playerWeight(now) }) {
             AnimatedPs2Icon(

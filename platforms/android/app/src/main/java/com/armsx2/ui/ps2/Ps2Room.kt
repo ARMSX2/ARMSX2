@@ -40,6 +40,9 @@ object Ps2Room {
     /** The scene has drawn the cards: the Browser's own room and cards stand aside for it. */
     val cardsDrawn = androidx.compose.runtime.mutableStateOf(false)
 
+    /** The scene has drawn the CD Player's room: the CD screen's own stand-in room stands aside for it. */
+    val cdDrawn = androidx.compose.runtime.mutableStateOf(false)
+
     /**
      * Bumped when System Configuration is opened from the main menu: the room comes up as the BIOS
      * brings it then, and only then (back from a list inside it, or after a game, it is already up).
