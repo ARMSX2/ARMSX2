@@ -2405,5 +2405,6 @@
   "ps2.browser.leaveAsk": "Rời Trình duyệt?",
   "ps2.browser.leaveHint": "Bạn có thể tắt câu hỏi này trong Cài đặt Trình duyệt.",
   "ps2.browser.askLeave": "Hỏi trước khi rời",
-  "ps2.browser.askLeave.desc": "Hỏi trước khi bạn rời Trình duyệt về menu chính."
+  "ps2.browser.askLeave.desc": "Hỏi trước khi bạn rời Trình duyệt về menu chính.",
+  "ps2.ingame.transparent": "Trong suốt"
 }

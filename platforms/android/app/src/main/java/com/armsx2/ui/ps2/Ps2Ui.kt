@@ -460,6 +460,7 @@ internal fun ps2HintAt(spans: List<Triple<Ps2Button, Float, Float>>, x: Float): 
  * white, its shading kept.
  */
 internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Float = 0f, colour: Color? = null, vmargin: Float = 0f) {
+    if (Ps2InGame.bareNow) return
     // The room's quad runs on past the frame's edges as its shading would, out to the screen's: to
     // the sides, and in Full Screen above and below the 448 rows ([vmargin]).
     val m = margin * unit

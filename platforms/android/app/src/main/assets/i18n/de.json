@@ -2405,5 +2405,6 @@
   "ps2.browser.leaveAsk": "Browser verlassen?",
   "ps2.browser.leaveHint": "Du kannst diese Frage in den Browser-Einstellungen ausschalten.",
   "ps2.browser.askLeave": "Vor dem Verlassen fragen",
-  "ps2.browser.askLeave.desc": "Fragt nach, bevor du den Browser zum Hauptmenü verlässt."
+  "ps2.browser.askLeave.desc": "Fragt nach, bevor du den Browser zum Hauptmenü verlässt.",
+  "ps2.ingame.transparent": "Transparent"
 }

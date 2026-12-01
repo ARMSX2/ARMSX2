@@ -2405,5 +2405,6 @@
   "ps2.browser.leaveAsk": "Quitter le navigateur ?",
   "ps2.browser.leaveHint": "Vous pouvez désactiver cette question dans les paramètres du navigateur.",
   "ps2.browser.askLeave": "Demander avant de quitter",
-  "ps2.browser.askLeave.desc": "Demande avant que vous quittiez le navigateur pour le menu principal."
+  "ps2.browser.askLeave.desc": "Demande avant que vous quittiez le navigateur pour le menu principal.",
+  "ps2.ingame.transparent": "Transparent"
 }

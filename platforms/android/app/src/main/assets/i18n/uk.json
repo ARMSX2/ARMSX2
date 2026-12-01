@@ -2404,5 +2404,6 @@
   "ps2.browser.leaveAsk": "Вийти з браузера?",
   "ps2.browser.leaveHint": "Це запитання можна вимкнути в налаштуваннях браузера.",
   "ps2.browser.askLeave": "Питати перед виходом",
-  "ps2.browser.askLeave.desc": "Питає, перш ніж ви вийдете з браузера в головне меню."
+  "ps2.browser.askLeave.desc": "Питає, перш ніж ви вийдете з браузера в головне меню.",
+  "ps2.ingame.transparent": "Прозорий"
 }

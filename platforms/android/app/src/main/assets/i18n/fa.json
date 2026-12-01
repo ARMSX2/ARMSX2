@@ -2405,5 +2405,6 @@
   "ps2.browser.leaveAsk": "از مرورگر خارج می‌شوید؟",
   "ps2.browser.leaveHint": "می‌توانید این پرسش را در تنظیمات مرورگر خاموش کنید.",
   "ps2.browser.askLeave": "پرسیدن پیش از خروج",
-  "ps2.browser.askLeave.desc": "پیش از اینکه از مرورگر به منوی اصلی بروید، می‌پرسد."
+  "ps2.browser.askLeave.desc": "پیش از اینکه از مرورگر به منوی اصلی بروید، می‌پرسد.",
+  "ps2.ingame.transparent": "شفاف"
 }

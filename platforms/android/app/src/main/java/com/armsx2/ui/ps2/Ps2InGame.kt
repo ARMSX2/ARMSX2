@@ -41,6 +41,19 @@ import java.io.File
 object Ps2InGame {
     val open = mutableStateOf(false)
 
+    private const val BARE_KEY = "ps2.ingame.transparent"
+
+    /** Transparent: the menu over the paused game with no background of its own (its icon, names and rows stay). */
+    val bare = mutableStateOf(runCatching { MainActivityRuntime.prefs.getBoolean(BARE_KEY, false) }.getOrDefault(false))
+
+    fun setBare(on: Boolean) {
+        bare.value = on
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(BARE_KEY, on).apply() }
+    }
+
+    /** True while the menu is up with Transparent on: the rooms and backdrops it would draw are left out. */
+    val bareNow: Boolean get() = open.value && bare.value
+
     /**
      * While the in-game menu is up: opens PS2 Mode's own list for one of the app's in-game screens
      * (a quick-menu row asking for Settings, Memory Cards, Patches and the like), so the menu stays
@@ -186,6 +199,7 @@ internal fun Ps2InGameMenu() {
     val resumeWord = str("action.resume")
     val ffWord = str("action.fastForward")
     val restartWord = str("memcard.restart")
+    val transparentWord = str("ps2.ingame.transparent")
     val restartAsk = str("action.reset")
     val swapWord = str("action.swapDisc")
     val gsDumpWord = str("renderer.gsDump.label")
@@ -206,6 +220,8 @@ internal fun Ps2InGameMenu() {
             vm.resumeImmediately()
         })
         rows["restart"] = listOf(Ps2Node.Action("ingame.restart", restartWord) { c.ask("$restartWord?", yes = restartAsk) { MainActivityRuntime.restart() } })
+        // Under Restart (a row added after one keeps to it in an arranged order): the menu's background off or on.
+        rows["transparent"] = listOf(Ps2Node.Action("ingame.transparent", transparentWord, sub = if (Ps2InGame.bare.value) on else off) { Ps2InGame.setBare(!Ps2InGame.bare.value) })
         rows["swapDisc"] = listOf(Ps2Node.Action("ingame.disc", swapWord) { com.armsx2.ui.emulation.DiscSwap.open() })
         rows["gsDump"] = listOf(Ps2Node.Action("ingame.gsdump", gsDumpWord) {
             com.armsx2.ui.bugreport.askGsDumpChoice {
@@ -302,7 +318,7 @@ internal fun Ps2InGameMenu() {
         val level = c.levels.lastOrNull()?.takeIf { c.levels.firstOrNull()?.node?.key == ROOT_KEY }
         // The whole screen is the menu's, every list on the same backdrop: the game's own icon
         // colours, as the Icon Museum shows an icon, else the Browser's dimmed room.
-        Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black) }
+        Canvas(Modifier.fillMaxSize()) { if (!Ps2InGame.bareNow) drawRect(Color.Black) }
         if (font != null && level != null) {
             val folder = level.node as? Ps2Node.Folder
             Ps2FrameBox { unit, _, _ ->

@@ -325,6 +325,7 @@ private object Ps2BackdropCache {
  * Browser's bars above and below.
  */
 internal fun DrawScope.ps2Backdrop(backdrop: ImageBitmap, unit: Float, margin: Float, alpha: Float = 1f, vmargin: Float = 0f) {
+    if (Ps2InGame.bareNow) return
     val m = margin * unit
     val vm = vmargin * unit
     val w = 640f * unit + 2f * m
