@@ -198,6 +198,8 @@ internal fun ps2PreviewNode(): Ps2Node.Folder {
         host = {
             DisposableEffect(Unit) {
                 ControllerPreviewState.open()
+                // Without touch, holding B is the way out: it leaves this page, as Circle would.
+                ControllerPreviewState.onHeld = { Ps2Ui.controller.back() }
                 onDispose { ControllerPreviewState.close() }
             }
         },
@@ -208,6 +210,8 @@ internal fun ps2PreviewNode(): Ps2Node.Folder {
         val names = ControllerMappings.actions.filter { it.targetKeyCode in pressed }.joinToString(", ") { it.label }
         buildList {
             add(Ps2Node.Line("preview.desc", desc, Ps2LineStyle.DIM))
+            // The way out first, where it is read before the pad is taken.
+            if (s.captureInput.value) add(Ps2Node.Line("preview.holdB", holdB, Ps2LineStyle.DIM))
             add(Ps2Node.Action("preview.pad", name ?: noPad, sub = if (name == null) connect else null) {})
             add(Ps2Node.Action("preview.pressed", pressedWord, sub = names.ifEmpty { noneWord }) {})
             add(Ps2Node.Action("preview.left", leftWord, sub = stick(s.leftX.floatValue, s.leftY.floatValue)) {})
@@ -221,7 +225,6 @@ internal fun ps2PreviewNode(): Ps2Node.Folder {
                     description = captureDesc,
                 ),
             )
-            if (s.captureInput.value) add(Ps2Node.Line("preview.holdB", holdB, Ps2LineStyle.DIM))
         }
     }
 }

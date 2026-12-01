@@ -45,7 +45,22 @@ object ControllerPreviewState {
     /** How long B is held before the pad goes back to the menus. */
     private const val RELEASE_HOLD_MS = 2_000L
     private val main = Handler(Looper.getMainLooper())
-    private val release = Runnable { if (active.value && buttons[KeyEvent.KEYCODE_BUTTON_B] == true) captureInput.value = false }
+
+    /** Run once a hold has handed the pad back: PS2 Mode's page closes itself with it. */
+    @Volatile var onHeld: (() -> Unit)? = null
+
+    /** The key being held to hand the pad back. */
+    private var heldKey = KeyEvent.KEYCODE_UNKNOWN
+    private val release = Runnable {
+        if (active.value && buttons[heldKey] == true) {
+            captureInput.value = false
+            onHeld?.invoke()
+        }
+    }
+
+    /** B, or whatever this player has mapped to Circle: the menus' back. */
+    private fun isBack(keyCode: Int) =
+        keyCode == KeyEvent.KEYCODE_BUTTON_B || ControllerMappings.targetForPhysical(keyCode) == KeyEvent.KEYCODE_BUTTON_B
 
     private val DPAD = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
 
@@ -60,6 +75,7 @@ object ControllerPreviewState {
     /** The preview closed: the pad is the menus' again. */
     fun close() {
         active.value = false
+        onHeld = null
         reset()
     }
 
@@ -116,14 +132,15 @@ object ControllerPreviewState {
         when (ev.action) {
             KeyEvent.ACTION_DOWN -> if (buttons[keyCode] != true) {
                 buttons[keyCode] = true
-                if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (captureInput.value && isBack(keyCode)) {
+                    heldKey = keyCode
                     main.removeCallbacks(release)
                     main.postDelayed(release, RELEASE_HOLD_MS)
                 }
             }
             KeyEvent.ACTION_UP -> {
                 buttons.remove(keyCode)
-                if (keyCode == KeyEvent.KEYCODE_BUTTON_B) main.removeCallbacks(release)
+                if (keyCode == heldKey) main.removeCallbacks(release)
             }
         }
     }
