@@ -120,6 +120,7 @@ private fun ControllerOptions(
                 ChoiceRow(str("pad.section.buttonMapping"), state.section == ControllerSection.Buttons, { viewModel.setSection(ControllerSection.Buttons) }, Modifier.controllerFocusable("controls.section.buttons", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Buttons) }))
                 ChoiceRow(str("pad.section.padProfiles"), state.section == ControllerSection.Profiles, { viewModel.setSection(ControllerSection.Profiles) }, Modifier.controllerFocusable("controls.section.profiles", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Profiles) }))
                 ChoiceRow(str("tab.hotkeys"), state.section == ControllerSection.Hotkeys, { viewModel.setSection(ControllerSection.Hotkeys) }, Modifier.controllerFocusable("controls.section.hotkeys", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Hotkeys) }))
+                ChoiceRow(str("pad.section.axes"), state.section == ControllerSection.Axes, { viewModel.setSection(ControllerSection.Axes) }, Modifier.controllerFocusable("controls.section.axes", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Axes) }))
             }
             if (!compact) Spacer(Modifier.weight(1f))
             SettingSwitchRow(
@@ -183,14 +184,18 @@ private fun ControllerBindings(state: ControllerManagerUiState, viewModel: Contr
                 ControllerSection.Buttons -> str("pad.section.buttonMapping")
                 ControllerSection.Profiles -> str("pad.section.padProfiles")
                 ControllerSection.Hotkeys -> str("hotkeys.header")
+                ControllerSection.Axes -> str("pad.section.axes")
             },
             when (state.section) {
                 ControllerSection.Buttons -> str("pad.instruction.tapThenPress")
                 ControllerSection.Profiles -> str("pad.padProfiles.controlsInfo")
                 ControllerSection.Hotkeys -> str("hotkeys.help")
+                ControllerSection.Axes -> str("pad.axes.description")
             },
         )
-        if (state.section == ControllerSection.Profiles) {
+        if (state.section == ControllerSection.Axes) {
+            AxisMappingPanel(Modifier.fillMaxWidth())
+        } else if (state.section == ControllerSection.Profiles) {
             ProfilePanel(state, viewModel)
         } else if (state.section == ControllerSection.Buttons) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +277,7 @@ private fun ProfilePanel(state: ControllerManagerUiState, viewModel: ControllerM
 }
 
 @Composable
-private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 54.dp),
