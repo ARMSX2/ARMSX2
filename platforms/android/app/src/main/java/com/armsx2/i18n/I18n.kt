@@ -1302,6 +1302,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "pad.axes.leftTrigger" to "Left Trigger",
     "pad.axes.rightTrigger" to "Right Trigger",
     "pad.axes.resetAll" to "Reset all to Auto",
+    "pad.axes.conflict" to "Same axis used twice: %1\$s. Pick different axes.",
     "pad.section.playerRumble" to "Player & Rumble",
     "pad.section.preview" to "Preview",
     "pad.preview.title" to "Controller Preview",
