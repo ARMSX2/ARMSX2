@@ -2406,5 +2406,6 @@
   "ps2.browser.leaveHint": "この確認はブラウザの設定でオフにできます。",
   "ps2.browser.askLeave": "終了前に確認",
   "ps2.browser.askLeave.desc": "ブラウザからメインメニューに戻る前に確認します。",
-  "ps2.ingame.transparent": "透明"
+  "ps2.ingame.transparent": "透明",
+  "ps2.ingame.icon": "アイコン"
 }

@@ -2406,5 +2406,6 @@
   "ps2.browser.leaveHint": "Anda dapat mematikan pertanyaan ini di Pengaturan Browser.",
   "ps2.browser.askLeave": "Tanya Sebelum Keluar",
   "ps2.browser.askLeave.desc": "Bertanya sebelum Anda keluar dari Browser ke menu utama.",
-  "ps2.ingame.transparent": "Transparan"
+  "ps2.ingame.transparent": "Transparan",
+  "ps2.ingame.icon": "Ikon"
 }

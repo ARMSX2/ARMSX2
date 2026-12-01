@@ -2406,5 +2406,6 @@
   "ps2.browser.leaveHint": "يمكنك إيقاف هذا السؤال من إعدادات المتصفح.",
   "ps2.browser.askLeave": "السؤال قبل المغادرة",
   "ps2.browser.askLeave.desc": "يسأل قبل أن تغادر المتصفح إلى القائمة الرئيسية.",
-  "ps2.ingame.transparent": "شفاف"
+  "ps2.ingame.transparent": "شفاف",
+  "ps2.ingame.icon": "الأيقونة"
 }

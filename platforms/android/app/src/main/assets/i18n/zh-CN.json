@@ -2406,5 +2406,6 @@
   "ps2.browser.leaveHint": "你可以在浏览器设置中关闭此提示。",
   "ps2.browser.askLeave": "离开前询问",
   "ps2.browser.askLeave.desc": "在你离开浏览器返回主菜单前询问。",
-  "ps2.ingame.transparent": "透明"
+  "ps2.ingame.transparent": "透明",
+  "ps2.ingame.icon": "图标"
 }

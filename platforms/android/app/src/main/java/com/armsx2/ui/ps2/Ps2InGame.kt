@@ -54,6 +54,19 @@ object Ps2InGame {
     /** True while the menu is up with Transparent on: the rooms and backdrops it would draw are left out. */
     val bareNow: Boolean get() = open.value && bare.value
 
+    private const val ICON_KEY = "ps2.ingame.icon"
+
+    /** Icon: the game's memory card icon on the menu's pages, or none (the rows keep their places). */
+    val icon = mutableStateOf(runCatching { MainActivityRuntime.prefs.getBoolean(ICON_KEY, true) }.getOrDefault(true))
+
+    fun setIcon(on: Boolean) {
+        icon.value = on
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(ICON_KEY, on).apply() }
+    }
+
+    /** Whether a page shows the game's icon: always outside the menu, inside it as Icon says. */
+    val showsIcon: Boolean get() = !open.value || icon.value
+
     /**
      * While the in-game menu is up: opens PS2 Mode's own list for one of the app's in-game screens
      * (a quick-menu row asking for Settings, Memory Cards, Patches and the like), so the menu stays
@@ -200,6 +213,7 @@ internal fun Ps2InGameMenu() {
     val ffWord = str("action.fastForward")
     val restartWord = str("memcard.restart")
     val transparentWord = str("ps2.ingame.transparent")
+    val iconWord = str("ps2.ingame.icon")
     val restartAsk = str("action.reset")
     val swapWord = str("action.swapDisc")
     val gsDumpWord = str("renderer.gsDump.label")
@@ -222,6 +236,7 @@ internal fun Ps2InGameMenu() {
         rows["restart"] = listOf(Ps2Node.Action("ingame.restart", restartWord) { c.ask("$restartWord?", yes = restartAsk) { MainActivityRuntime.restart() } })
         // Under Restart (a row added after one keeps to it in an arranged order): the menu's background off or on.
         rows["transparent"] = listOf(Ps2Node.Action("ingame.transparent", transparentWord, sub = if (Ps2InGame.bare.value) on else off) { Ps2InGame.setBare(!Ps2InGame.bare.value) })
+        rows["icon"] = listOf(Ps2Node.Action("ingame.icon", iconWord, sub = if (Ps2InGame.icon.value) on else off) { Ps2InGame.setIcon(!Ps2InGame.icon.value) })
         rows["swapDisc"] = listOf(Ps2Node.Action("ingame.disc", swapWord) { com.armsx2.ui.emulation.DiscSwap.open() })
         rows["gsDump"] = listOf(Ps2Node.Action("ingame.gsdump", gsDumpWord) {
             com.armsx2.ui.bugreport.askGsDumpChoice {
@@ -333,9 +348,9 @@ internal fun Ps2InGameMenu() {
                             // at the left edge, and the rows' names keep to the right of it.
                             Ps2RowsView(
                                 font, unit, level, folder ?: Ps2Node.Folder(level.node.key, level.node.title) { emptyList() },
-                                nameLeft = if (game != null) IN_GAME_ICON_RIGHT + 8f else 0f,
+                                nameLeft = if (game != null && Ps2InGame.icon.value) IN_GAME_ICON_RIGHT + 8f else 0f,
                             )
-                            if (game != null) Ps2GameArt(
+                            if (game != null && Ps2InGame.icon.value) Ps2GameArt(
                                 game, game.serial, title, true,
                                 Modifier.offset(16f.framePx(unit), 150f.framePx(unit)).size((IN_GAME_ICON_RIGHT - 16f).framePx(unit), 164f.framePx(unit)),
                                 maxWidth = 300, key = "detail:${game.serial}",

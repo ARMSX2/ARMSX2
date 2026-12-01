@@ -2143,6 +2143,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.browser.askLeave" to "Ask Before Leaving",
     "ps2.browser.askLeave.desc" to "Asks before you leave the Browser for the main menu.",
     "ps2.ingame.transparent" to "Transparent",
+    "ps2.ingame.icon" to "Icon",
     "ps2.cd.covers" to "Album Covers",
     "ps2.cd.changeCover" to "Change Cover",
     "ps2.cd.originalCover" to "Original Cover",

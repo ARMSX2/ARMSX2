@@ -1427,7 +1427,7 @@ internal fun Ps2DetailView(font: Ps2ComposeFont, unit: Float, level: Ps2Controll
             Ps2SaveIcon(folder.art, true, iconMod)
         } else if (folder.art is Ps2Art.Save) {
             Ps2SaveRefIcon(folder.art, true, iconMod, maxWidth = 400)
-        } else if (game != null) {
+        } else if (game != null && Ps2InGame.showsIcon) {
             Ps2GameArt(game, serial, folder.title, true, iconMod, maxWidth = 400, key = "detail:$serial")
         }
     }

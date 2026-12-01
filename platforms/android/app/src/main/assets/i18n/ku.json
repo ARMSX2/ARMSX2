@@ -2405,5 +2405,6 @@
   "ps2.browser.leaveHint": "Tu dikarî vê pirsê di mîhengên Gerokê de bigirî.",
   "ps2.browser.askLeave": "Berî Derketinê Bipirse",
   "ps2.browser.askLeave.desc": "Berî ku tu ji Gerokê derkevî û biçî menuya sereke, dipirse.",
-  "ps2.ingame.transparent": "Zelal"
+  "ps2.ingame.transparent": "Zelal",
+  "ps2.ingame.icon": "Îkon"
 }

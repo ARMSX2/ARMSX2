@@ -2406,5 +2406,6 @@
   "ps2.browser.leaveHint": "Bu soruyu Tarayıcı Ayarları'ndan kapatabilirsiniz.",
   "ps2.browser.askLeave": "Çıkmadan Önce Sor",
   "ps2.browser.askLeave.desc": "Tarayıcıdan ana menüye çıkmadan önce sorar.",
-  "ps2.ingame.transparent": "Şeffaf"
+  "ps2.ingame.transparent": "Şeffaf",
+  "ps2.ingame.icon": "Simge"
 }
