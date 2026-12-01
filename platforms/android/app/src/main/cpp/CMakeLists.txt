@@ -512,7 +512,7 @@ if(ARMSX2_ENABLE_ZEROFG)
 	endif()
 	target_link_libraries(PCSX2_FLAGS INTERFACE zerofg)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_HAS_ZEROFG=1)
-	target_link_libraries(${ARMSX2_EMUCORE_LIBRARY_NAME} PRIVATE zerofg)
+	target_link_libraries(emucore PRIVATE zerofg)
 
 	# The presenter side: the standalone's portable host kit (host/portable), which builds the
 	# ZeroFG Independent Presenter and handoff unchanged. Only GSZeroFG.cpp sees its headers (it tests
