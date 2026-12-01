@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ControllerSection { Buttons, Profiles, Hotkeys }
+enum class ControllerSection { Buttons, Profiles, Hotkeys, Axes }
 
 data class ControllerManagerUiState(
     val player: Int = 0,
