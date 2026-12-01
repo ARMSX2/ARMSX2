@@ -3108,7 +3108,12 @@ void VMManager::UpdateTargetSpeed()
 	s_target_speed_synced_to_host = false;
 	s_use_vsync_for_timing = false;
 
-	if (EmuConfig.EmulationSpeed.SyncToHostRefreshRate)
+	// ZeroFG syncs to the host refresh on its own: at one output per refresh (x2 on 60 Hz) a guest at 59.94 Hz slides the
+	// generated pair's phase across a whole vsync every few seconds against a ~60.1 Hz panel (Resident Evil 4 on the Adreno
+	// 840: Real age p50/p99 79-101/90-114 ms, 74-85/82-92 synced). Paced by sleep then: ZeroFG's presenter owns the panel's
+	// vsync, not the GS.
+	const bool zerofg_sync = EmuConfig.GS.ZeroFGEnabled;
+	if (EmuConfig.EmulationSpeed.SyncToHostRefreshRate || zerofg_sync)
 	{
 		// TODO: This is accessing GS thread state.. I _think_ it should be okay, but I still hate it.
 		// We can at least avoid the query in the first place if we're not using sync to host.
@@ -3119,8 +3124,8 @@ void VMManager::UpdateTargetSpeed()
 			s_target_speed_can_sync_to_host = (host_to_guest_ratio >= 0.95f && host_to_guest_ratio <= 1.05f);
 			s_target_speed_synced_to_host = (s_target_speed_can_sync_to_host && target_speed == 1.0f);
 			target_speed = s_target_speed_synced_to_host ? host_to_guest_ratio : target_speed;
-			s_use_vsync_for_timing = (s_target_speed_synced_to_host && !EmuConfig.GS.SkipDuplicateFrames && EmuConfig.GS.VsyncEnable &&
-									  EmuConfig.EmulationSpeed.UseVSyncForTiming);
+			s_use_vsync_for_timing = (s_target_speed_synced_to_host && !zerofg_sync && !EmuConfig.GS.SkipDuplicateFrames &&
+									  EmuConfig.GS.VsyncEnable && EmuConfig.EmulationSpeed.UseVSyncForTiming);
 
 			Console.WriteLn("Refresh rate: Host=%fhz Guest=%fhz Ratio=%f - %s %s",
 				host_refresh_rate.value(), frame_rate, host_to_guest_ratio,
@@ -4062,6 +4067,11 @@ void VMManager::CheckForGSConfigChanges(const Pcsx2Config& old_config)
 		// Still need to update target speed, because of sync-to-host-refresh.
 		UpdateTargetSpeed();
 		MTGS::UpdateVSyncMode();
+	}
+	else if (EmuConfig.GS.ZeroFGEnabled != old_config.GS.ZeroFGEnabled)
+	{
+		// ZeroFG syncs to the host refresh on its own (UpdateTargetSpeed).
+		UpdateTargetSpeed();
 	}
 
 	MTGS::ApplySettings();
