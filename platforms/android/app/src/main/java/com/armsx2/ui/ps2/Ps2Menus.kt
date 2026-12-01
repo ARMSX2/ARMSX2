@@ -489,9 +489,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         friends,
         remotePlay,
         news,
-        ps2LanguageNode(),
-    ) + notation + listOf(
-        ps2AspectNode("sysconf.aspect"),
+    ) + listOf(
         about,
         report,
         Ps2Node.Action("bootbios", bootBios) { com.armsx2.runtime.MainActivityRuntime.startBios() },
@@ -499,9 +497,10 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
         exit,
     )
     // Menu Style first, so how the lists look is chosen before anything else; then Clock Adjustment, as
-    // the console lists it.
+    // the console lists it, with how the time and the date read and the screen's shape under it.
     val style = ps2MenuStyleNode()
-    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { listOf(style) + clock + tabs + screens }
+    val shape = ps2AspectNode("sysconf.aspect")
+    return Ps2Node.Folder("sysconf", str("ps2.sysconf")) { listOf(style) + clock + notation + shape + tabs + screens }
 }
 
 /** Menu Style: System Configuration's lists several settings at a time (List, the default) or one (Original). */

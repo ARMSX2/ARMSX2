@@ -119,7 +119,7 @@ private fun Ps2Routes() {
             AppRoute.TextureManager -> Ps2Open.node("textures")
             AppRoute.Arcade -> Ps2Open.node("arcade")
             AppRoute.Achievements -> Ps2Open.node("ra")
-            AppRoute.Language -> Ps2Open.node("language")
+            AppRoute.Language -> Ps2Ui.controller.open(ps2LanguageNode())
             AppRoute.News -> Ps2Open.node("news")
             AppRoute.Friends -> Ps2Open.node("friends")
             AppRoute.RemotePlay -> Ps2Open.node("remoteplay")
