@@ -111,9 +111,7 @@ private fun GpuPs2Icon(
     animate: Boolean,
     onFirstFrame: () -> Unit,
 ) {
-    val loaded by produceState<MemcardCovers.Loaded?>(null, key) {
-        value = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }
-    }
+    val loaded by produceState(LoadedIcons.get(key), key) { value = LoadedIcons.load(key, load) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(visible) { IconGl.setVisible(visible) }
@@ -163,7 +161,7 @@ private fun SoftwarePs2Icon(
     LaunchedEffect(key, size, moving, spinning) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
         if (!moving && frame != null) return@LaunchedEffect
-        val loaded = withContext(Dispatchers.IO) { load() } ?: return@LaunchedEffect
+        val loaded = LoadedIcons.load(key, load) ?: return@LaunchedEffect
         val w = min(size.width, maxWidth)
         val h = (w * aspect).toInt().coerceAtLeast(1)
         val bitmaps = arrayOf(
@@ -223,3 +221,27 @@ private fun SoftwarePs2Icon(
 private const val FRAME_MS = 42L // about 24 frames a second
 // Radians per second: a full turn every six seconds.
 private const val TURN_PER_SECOND = (2.0 * PI / 6.0).toFloat()
+
+/**
+ * Icons once loaded, kept a while by their key (and the covers' generation, so new art is read anew):
+ * an icon drawn again, as a card's saves are under a save's Information, shows at once instead of
+ * reading its card again. An icon is a few hundred KB at most; read-only once loaded.
+ */
+internal object LoadedIcons {
+    private val map = object : LinkedHashMap<String, MemcardCovers.Loaded>(48, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MemcardCovers.Loaded>?) = size > 48
+    }
+
+    private fun keyOf(key: Any) = "$key#${MemcardCovers.generation.intValue}"
+
+    @Synchronized
+    fun get(key: Any): MemcardCovers.Loaded? = map[keyOf(key)]
+
+    suspend fun load(key: Any, load: suspend () -> MemcardCovers.Loaded?): MemcardCovers.Loaded? {
+        get(key)?.let { return it }
+        val k = keyOf(key)
+        val loaded = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() } ?: return null
+        synchronized(this) { map[k] = loaded }
+        return loaded
+    }
+}
