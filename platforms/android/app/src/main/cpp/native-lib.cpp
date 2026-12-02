@@ -4115,6 +4115,13 @@ bool FileSystem::CreateFileViaJava(const char* path)
     return CallJavaFileBooleanMethod(s_createFilePath_mid, path);
 }
 
+// A pause asked for while a game is still starting (the in-game menu opened the moment it boots, the
+// app sent to the background): there is no valid VM until Initialize() returns, so pause() dropped
+// it and the game ran on behind the menu. Kept here, and applied as the VM is first set running;
+// resume() drops it.
+static std::atomic<bool> s_vm_booting{false};
+static std::atomic<bool> s_pause_after_boot{false};
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
@@ -4210,6 +4217,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
     GSDumpReplayer::SetIsDumpRunner(false);
 
     Error boot_error;
+    s_pause_after_boot.store(false, std::memory_order_release);
+    s_vm_booting.store(true, std::memory_order_release);
     BeginBootReports(BootReportPhase::VMInit);
     const VMBootResult boot_result = VMManager::Initialize(boot_params, &boot_error);
     std::string boot_reports = EndBootReports();
@@ -4253,6 +4262,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
         GSSetPresentCapSuspended(false);
         VMState _vmState = VMState::Running;
         VMManager::SetState(_vmState);
+        // A pause asked for while it booted (s_pause_after_boot). From here pause() finds a valid VM.
+        s_vm_booting.store(false, std::memory_order_release);
+        if (s_pause_after_boot.exchange(false, std::memory_order_acq_rel))
+            VMManager::SetPaused(true);
         ////
         while (true) {
             if (s_stop_requested.load(std::memory_order_acquire)) {
@@ -4301,6 +4314,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
     }
     else
     {
+        s_vm_booting.store(false, std::memory_order_release);
+        s_pause_after_boot.store(false, std::memory_order_release);
         Console.Error("@@ANDROID_VM_INIT_FAILED@@ result=%d error=%s",
             static_cast<int>(boot_result), boot_error.GetDescription().c_str());
         // A render device that fails to open leaves only "Failed to initialize GS." in boot_error;
@@ -4321,7 +4336,15 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_pause(JNIEnv *env, jclass clazz) {
     if (!VMManager::HasValidVM())
-        return;
+    {
+        // Still booting: kept, and applied as the VM is first set running (s_pause_after_boot).
+        if (s_vm_booting.load(std::memory_order_acquire))
+            s_pause_after_boot.store(true, std::memory_order_release);
+        // The boot may have finished in between, after it looked: then this pause goes the usual way
+        // below (which does nothing to a VM that is already paused).
+        if (!VMManager::HasValidVM())
+            return;
+    }
 
     const VMState state = VMManager::GetState();
     if (state == VMState::Running)
@@ -4385,6 +4408,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_pause(JNIEnv *env, jclass clazz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_resume(JNIEnv *env, jclass clazz) {
+    // A pause still waiting on the boot is called off (the menu closed before the game was up).
+    s_pause_after_boot.store(false, std::memory_order_release);
     if (!VMManager::HasValidVM())
         return;
 
