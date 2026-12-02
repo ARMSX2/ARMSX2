@@ -12,6 +12,9 @@
 #include "ImGui/ImGuiFullscreen_Keyboard.h"
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
+#ifdef __ANDROID__
+#include "VMManager.h"
+#endif
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -738,7 +741,13 @@ void ImGuiFullscreen::EndLayout()
 	ImVec2 position(horizontal_pos, notification_vertical_pos * ImGui::GetIO().DisplaySize.y +
 											 ((notification_vertical_pos >= 0.5f) ? -notification_margin : notification_margin));
 	DrawProgressDialogs(position, spacing);
-	DrawNotifications(position, spacing);
+#ifdef __ANDROID__
+	// Paused, the app's own menu is over the game. Behind a see-through one the Odin 3's display
+	// scrambled the notifications' badges and text into strips (screen recordings showed them
+	// whole), so they wait until the game runs again.
+	if (VMManager::GetState() != VMState::Paused)
+#endif
+		DrawNotifications(position, spacing);
 	DrawToast();
 
 	PopResetLayout();
