@@ -235,9 +235,11 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
         0, 0, // L2/R2 handled as analog
         PadDualshock2::Inputs::PAD_START, PadDualshock2::Inputs::PAD_SELECT,
         PadDualshock2::Inputs::PAD_L3, PadDualshock2::Inputs::PAD_R3,
+        PadDualshock2::Inputs::PAD_PRESSURE,
     };
+    static_assert(std::size(ps2Buttons) == ARMSX2_GAMEPAD_MAPPING_COUNT);
 
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
         const int sdlBtn = s_buttonMap[i];
         if (sdlBtn < 0)
             continue;
@@ -254,6 +256,11 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
         const u32 macro_bit = ARMSX2ControllerMacroBitForSDLButton(sdl_button);
         if (macro_bit != 0)
             pressed = (gameplay_macro_input_mask & macro_bit) != 0;
+
+        // Every Set of the modifier rescales all held buttons in the core.
+        if (ps2Button == PadDualshock2::Inputs::PAD_PRESSURE &&
+            (pad->GetRawInput(ps2Button) != 0) == pressed)
+            continue;
 
         if (pressed)
             pad->Set(ps2Button, 1.0f);

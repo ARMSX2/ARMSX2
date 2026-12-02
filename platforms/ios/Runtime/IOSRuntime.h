@@ -106,14 +106,15 @@ extern UIViewController* __unsafe_unretained s_sdlRootVC;
 // ARMSX2_MAX_IOS_GAMEPADS is a header constant so every TU sees the same array bound.
 // ---------------------------------------------------------------------------
 inline constexpr unsigned int ARMSX2_MAX_IOS_GAMEPADS = 4;
+inline constexpr int ARMSX2_GAMEPAD_MAPPING_COUNT = 17;
 struct SDL_Gamepad;
 extern SDL_Gamepad* s_gamepads[ARMSX2_MAX_IOS_GAMEPADS];
 
 extern bool g_touchPadState[64];
 extern std::atomic<bool> s_captureMode;
 extern std::atomic<int>  s_capturedButton;
-extern int s_buttonMap[16];
-extern const int s_defaultMap[16];
+extern int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT];
+extern const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT];
 
 // Gamepad helpers.
 void ARMSX2RefreshIOSGamepads();

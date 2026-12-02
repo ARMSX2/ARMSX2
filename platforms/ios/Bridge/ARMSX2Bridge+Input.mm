@@ -155,7 +155,7 @@
 }
 
 + (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton {
-    if (ps2Index >= 0 && ps2Index < 16) {
+    if (ps2Index >= 0 && ps2Index < ARMSX2_GAMEPAD_MAPPING_COUNT) {
         s_buttonMap[ps2Index] = sdlButton;
         // Persist to INI
         if (ARMSX2HasBaseSettings()) {
@@ -168,22 +168,12 @@
 }
 
 + (int)getButtonMapping:(int)ps2Index {
-    if (ps2Index >= 0 && ps2Index < 16) return s_buttonMap[ps2Index];
+    if (ps2Index >= 0 && ps2Index < ARMSX2_GAMEPAD_MAPPING_COUNT) return s_buttonMap[ps2Index];
     return -1;
 }
 
 + (void)resetButtonMappings {
-    static const int defMap[16] = {
-        SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-        SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-        SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
-        SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
-        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-        -1, -1,
-        SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
-        SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
-    };
-    for (int i = 0; i < 16; i++) s_buttonMap[i] = defMap[i];
+    std::copy_n(s_defaultMap, ARMSX2_GAMEPAD_MAPPING_COUNT, s_buttonMap);
     if (ARMSX2HasBaseSettings()) {
         ARMSX2EditBaseSettings([](SettingsInterface& si) { si.RemoveSection("ARMSX2iOS/GamepadMapping"); });
         Host::CommitBaseSettingChanges();
