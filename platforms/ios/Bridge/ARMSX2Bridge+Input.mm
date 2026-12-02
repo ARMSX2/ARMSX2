@@ -39,6 +39,7 @@
         PadDualshock2::Inputs::PAD_SELECT,   // Select
         PadDualshock2::Inputs::PAD_L3,       // L3
         PadDualshock2::Inputs::PAD_R3,       // R3
+        PadDualshock2::Inputs::PAD_PRESSURE, // Pressure
     };
 
     if ((int)button < (int)(sizeof(buttonMap)/sizeof(buttonMap[0]))) {

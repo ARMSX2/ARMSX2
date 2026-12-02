@@ -265,6 +265,7 @@ struct PadBtn: View {
         case .select: return "Select"
         case .L3: return "L3"
         case .R3: return "R3"
+        case .pressure: return "Pressure Modifier"
         @unknown default: return label
         }
     }

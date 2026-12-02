@@ -630,6 +630,9 @@ struct VirtualControllerView: View {
             if isVisible("r3") {
                 placedPadButton(id: "r3", label: "R3", w: 36, h: 36, btn: .R3, landscape: true, areaW: w, areaH: h)
             }
+            if isVisible("pressure") {
+                placedPadButton(id: "pressure", label: "P½", w: 36, h: 36, btn: .pressure, landscape: true, areaW: w, areaH: h)
+            }
         }
     }
 
@@ -706,6 +709,9 @@ struct VirtualControllerView: View {
                 }
                 if isVisible("r3") {
                     placedPadButton(id: "r3", label: "R3", w: 36, h: 36, btn: .R3, landscape: false, areaW: cW, areaH: cH)
+                }
+                if isVisible("pressure") {
+                    placedPadButton(id: "pressure", label: "P½", w: 36, h: 36, btn: .pressure, landscape: false, areaW: cW, areaH: cH)
                 }
             }
         }

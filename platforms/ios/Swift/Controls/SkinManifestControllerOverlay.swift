@@ -225,6 +225,7 @@ private struct SkinManifestButtonView: View {
         case .select: return "SEL"
         case .L3: return "L3"
         case .R3: return "R3"
+        case .pressure: return "P½"
         @unknown default: return ""
         }
     }
@@ -247,6 +248,7 @@ private struct SkinManifestButtonView: View {
         case .select: return "Select"
         case .L3: return "L3"
         case .R3: return "R3"
+        case .pressure: return "Pressure Modifier"
         @unknown default: return symbol
         }
     }
