@@ -23,6 +23,7 @@ private let ps2Buttons: [PS2Button] = [
     PS2Button(id: 13, name: "Select"),
     PS2Button(id: 14, name: "L3"),
     PS2Button(id: 15, name: "R3"),
+    PS2Button(id: 16, name: "Pressure Modifier"),
 ]
 
 private let multitapModes: [(id: Int, title: String)] = [
@@ -40,6 +41,7 @@ private func multitapModeTitle(_ id: Int) -> String {
 // SDL_GamepadButton → display name (matches SDL3 enum order)
 private func sdlButtonName(_ idx: Int) -> String {
     switch idx {
+    case -1: return "None"
     case 0:  return "A / Cross"
     case 1:  return "B / Circle"
     case 2:  return "X / Square"

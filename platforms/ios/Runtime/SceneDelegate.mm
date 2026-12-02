@@ -255,7 +255,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         s_secrets_settings_interface->Load();
         Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface);
     // Load gamepad button mapping from INI
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
             char key[32]; snprintf(key, sizeof(key), "Button%d", i);
             int val = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", key, s_defaultMap[i]);
             s_buttonMap[i] = val;
@@ -289,6 +289,9 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     }
     if (!Host::ContainsBaseSettingValue("ARMSX2iOS/Gamepad", "MultitapMode")) {
         Host::SetBaseIntSettingValue("ARMSX2iOS/Gamepad", "MultitapMode", 0);
+    }
+    if (!Host::ContainsBaseSettingValue("Pad1", "PressureModifier")) {
+        Host::SetBaseFloatSettingValue("Pad1", "PressureModifier", 0.5f);
     }
     {
         auto lock = Host::GetSettingsLock();

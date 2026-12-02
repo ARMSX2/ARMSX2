@@ -205,12 +205,12 @@ extern "C" void ARMSX2_PostEmulationOnlyStartupReady(void)
     });
 }
 
-// Gamepad button mapping — 16 PS2 buttons → SDL_GamepadButton
+// Gamepad button mapping — PS2 buttons → SDL_GamepadButton
 std::atomic<bool> s_captureMode{false};
 std::atomic<int>  s_capturedButton{-1};
 
 // Default mapping: PS2 index → SDL_GamepadButton
-int s_buttonMap[16] = {
+int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
     SDL_GAMEPAD_BUTTON_DPAD_UP,        // 0  PAD_UP
     SDL_GAMEPAD_BUTTON_DPAD_DOWN,      // 1  PAD_DOWN
     SDL_GAMEPAD_BUTTON_DPAD_LEFT,      // 2  PAD_LEFT
@@ -227,8 +227,9 @@ int s_buttonMap[16] = {
     SDL_GAMEPAD_BUTTON_BACK,           // 13 PAD_SELECT
     SDL_GAMEPAD_BUTTON_LEFT_STICK,     // 14 PAD_L3
     SDL_GAMEPAD_BUTTON_RIGHT_STICK,    // 15 PAD_R3
+    -1,                                // 16 PAD_PRESSURE
 };
-const int s_defaultMap[16] = {
+const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
     SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
     SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
     SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
@@ -237,6 +238,7 @@ const int s_defaultMap[16] = {
     -1, -1,
     SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
     SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+    -1,
 };
 
 #pragma mark - View controllers & render-view glue
