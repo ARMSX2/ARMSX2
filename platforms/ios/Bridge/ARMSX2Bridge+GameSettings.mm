@@ -281,7 +281,8 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         si.ContainsValue("ARMSX2iOS/UI", "InvertLeftStickX") ||
         si.ContainsValue("ARMSX2iOS/UI", "InvertLeftStickY") ||
         si.ContainsValue("ARMSX2iOS/UI", "InvertRightStickX") ||
-        si.ContainsValue("ARMSX2iOS/UI", "InvertRightStickY");
+        si.ContainsValue("ARMSX2iOS/UI", "InvertRightStickY") ||
+        si.ContainsValue("Pad1", "PressureModifier");
 
     result[ARMSX2PerGameKeyEnabled] = @(hasKnownOverride);
     // StandardVolume only. Falling back to FastForwardVolume made the main slider show an

@@ -125,7 +125,7 @@ struct PadTab: View {
                             "Reset All Virtual Pad Overrides?"
                         ),
                         confirmationMessage: SettingsStore.shared.localized(
-                            "This returns the layout, skin, and stick inversion settings for this game to their global values."
+                            "This returns the layout, skin, stick inversion and pressure modifier settings for this game to their global values."
                         ),
                         completionMessage: SettingsStore.shared.localized(
                             "Overrides Restored"
@@ -137,6 +137,8 @@ struct PadTab: View {
                         for key in inversionKeys {
                             clearInversionOverride(key)
                         }
+                        pressureDraft = -1
+                        clearPressureOverride()
                     }
                 } else {
                     Text("Start this game once before choosing a custom layout or skin.")
