@@ -285,6 +285,7 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
         si.DeleteValue("ARMSX2iOS/UI", "InvertLeftStickY");
         si.DeleteValue("ARMSX2iOS/UI", "InvertRightStickX");
         si.DeleteValue("ARMSX2iOS/UI", "InvertRightStickY");
+        si.DeleteValue("Pad1", "PressureModifier");
         si.RemoveEmptySections();
     }
 
