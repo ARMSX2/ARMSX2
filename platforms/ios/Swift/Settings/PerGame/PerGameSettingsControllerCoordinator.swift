@@ -418,6 +418,7 @@ final class PerGameSettingsControllerCoordinator {
                 order += SettingsStore.Controller.stickInversionKeys.map {
                     "per-game.pad.inversion.\($0)"
                 }
+                order.append("per-game.pad.pressure-modifier")
             }
             return order
 
