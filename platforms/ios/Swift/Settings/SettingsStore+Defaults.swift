@@ -260,6 +260,7 @@ extension SettingsStore {
         controller.increaseRumbleDurationAndInterpolation = true
         controller.hapticFeedback = true
         controller.gameRumbleStrength = 1
+        controller.pressureModifier = 0.5
         controller.uiRumbleStrength = 0.5
         controller.dpadDiagonalsEnabled = true
         controller.faceComboZonesEnabled = true
