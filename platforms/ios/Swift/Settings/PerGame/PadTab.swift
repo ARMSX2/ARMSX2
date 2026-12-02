@@ -16,6 +16,9 @@ struct PadTab: View {
     @State private var inversionDrafts: [String: Int] = [:]
     private let inversionKeys = SettingsStore.Controller.stickInversionKeys
     private let inversionSection = "ARMSX2iOS/UI"
+    @State private var pressureDraft = -1
+    private let pressureSection = "Pad1"
+    private let pressureKey = "PressureModifier"
 
     var body: some View {
         PerGameTab(title: "Virtual Pad") {
@@ -168,9 +171,34 @@ struct PadTab: View {
                 } footer: {
                     Text("Overrides the global stick inversion for this game only. Everything on this page saves as you change it, so Save and Cancel don't apply here.")
                 }
+
+                Section {
+                    let selection = Binding<Int>(
+                        get: { pressureDraft },
+                        set: { applyPressureOverride($0) }
+                    )
+                    Picker("Strength", selection: selection) {
+                        ForEach(pressureControllerOptions, id: \.id) { option in
+                            Text(option.title).tag(option.id)
+                        }
+                    }
+                    .controllerAccessibilityOptionsPickerTarget(
+                        id: "per-game.pad.pressure-modifier",
+                        label: "Pressure Modifier Strength",
+                        selection: selection,
+                        options: pressureControllerOptions
+                    )
+                } header: {
+                    Text("Pressure Modifier")
+                } footer: {
+                    Text("Overrides the global strength for this game only.")
+                }
             }
         }
-        .onAppear { loadInversionDrafts() }
+        .onAppear {
+            loadInversionDrafts()
+            loadPressureDraft()
+        }
     }
 
     private func inversionLabel(for key: String) -> String {
@@ -197,6 +225,12 @@ struct PadTab: View {
 
     private var inversionControllerOptions: [(id: Int, title: String)] {
         [(-1, "Use Global"), (0, "Off"), (1, "On")]
+    }
+
+    private var pressureControllerOptions: [(id: Int, title: String)] {
+        let global = Int((SettingsStore.shared.controller.pressureModifier * 100).rounded())
+        return [(-1, "Use Global (\(global)%)")]
+            + stride(from: 10, through: 90, by: 5).map { ($0, "\($0)%") }
     }
 
     private func loadInversionDrafts() {
@@ -248,6 +282,30 @@ struct PadTab: View {
         if savesToRunningGame {
             SettingsStore.shared.controller.reloadStickInversionOverrides()
         }
+    }
+
+    private func loadPressureDraft() {
+        guard ARMSX2Bridge.hasPerGameINIValue(pressureSection, key: pressureKey, forISO: targetISO) else {
+            pressureDraft = -1
+            return
+        }
+        let value = ARMSX2Bridge.getPerGameINIFloat(pressureSection, key: pressureKey, defaultValue: 0.5, forISO: targetISO)
+        pressureDraft = Int((min(max(value, 0.1), 0.9) * 20).rounded()) * 5
+    }
+
+    // No reload call: every per-game INI write reloads the running game's settings,
+    // and with them Pad::LoadConfig.
+    private func applyPressureOverride(_ percent: Int) {
+        pressureDraft = percent
+        if percent == -1 {
+            clearPressureOverride()
+        } else {
+            ARMSX2Bridge.setPerGameINIFloat(pressureSection, key: pressureKey, value: Float(percent) / 100, forISO: targetISO)
+        }
+    }
+
+    private func clearPressureOverride() {
+        ARMSX2Bridge.deletePerGameINIValue(pressureSection, key: pressureKey, forISO: targetISO)
     }
 
     private var globalLayoutDisplayName: String {
