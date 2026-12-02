@@ -159,9 +159,9 @@ final class PadLayoutStore {
 
     nonisolated static let perButtonIDs = ["triangle", "circle", "square", "cross", "up", "down", "left", "right"]
     nonisolated static let clusterMembers = ["dpad": ["up", "down", "left", "right"], "action": ["triangle", "circle", "square", "cross"]]
-    nonisolated static let groupIDs = ["dpad", "action", "l1", "l2", "r1", "r2", "lstick", "rstick", "select", "start", "l3", "r3"]
-    // A tap on the stick already clicks it, so the buttons stay out of the way until shown.
-    nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3"]
+    nonisolated static let groupIDs = ["dpad", "action", "l1", "l2", "r1", "r2", "lstick", "rstick", "select", "start", "l3", "r3", "pressure"]
+    // A stick tap already clicks L3 and R3 and the pressure modifier is an extra, so all three stay hidden until shown.
+    nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3", "pressure"]
 
     var portrait: [String: PadGroupPosition] = [:]
     var landscape: [String: PadGroupPosition] = [:]
@@ -193,6 +193,7 @@ final class PadLayoutStore {
         "rstick": PadGroupPosition(x: 0.72, y: 0.78, scale: 1.0),
         "l3":     PadGroupPosition(x: 0.10, y: 0.78, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.90, y: 0.78, scale: 1.0),
+        "pressure": PadGroupPosition(x: 0.55, y: 0.44, scale: 1.0),
     ]
 
     // Landscape: relative to full screen — positions kept well inside safe area
@@ -210,6 +211,7 @@ final class PadLayoutStore {
         "rstick": PadGroupPosition(x: 0.68, y: 0.86, scale: 1.0),
         "l3":     PadGroupPosition(x: 0.26, y: 0.69, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.68, y: 0.69, scale: 1.0),
+        "pressure": PadGroupPosition(x: 0.68, y: 0.50, scale: 1.0),
     ]
 
     init() {

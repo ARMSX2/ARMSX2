@@ -40,6 +40,7 @@ enum ControllerAsset {
         case .select:   return "ic_controller_select_button.png"
         case .L3:       return "ic_controller_l3_button.png"
         case .R3:       return "ic_controller_r3_button.png"
+        case .pressure: return ""
         @unknown default:
             return ""
         }

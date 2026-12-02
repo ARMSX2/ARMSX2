@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
     ARMSX2PadButtonSelect,
     ARMSX2PadButtonL3,
     ARMSX2PadButtonR3,
+    ARMSX2PadButtonPressure,
 };
 
 @interface ARMSX2SaveStateSlotInfo : NSObject
