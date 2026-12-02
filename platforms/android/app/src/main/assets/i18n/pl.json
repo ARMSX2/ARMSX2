@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "Pytaj przed wyjściem",
   "ps2.browser.askLeave.desc": "Pyta, zanim opuścisz przeglądarkę i wrócisz do menu głównego.",
   "ps2.ingame.transparent": "Przezroczysty",
-  "ps2.ingame.icon": "Ikona"
+  "ps2.ingame.icon": "Ikona",
+  "ps2.media.cantDelete": "Nie udało się tego usunąć."
 }

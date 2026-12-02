@@ -2409,5 +2409,6 @@
   "ps2.browser.askLeave": "Perguntar antes de sair",
   "ps2.browser.askLeave.desc": "Pergunta antes de você sair do navegador para o menu principal.",
   "ps2.ingame.transparent": "Transparente",
-  "ps2.ingame.icon": "Ícone"
+  "ps2.ingame.icon": "Ícone",
+  "ps2.media.cantDelete": "Não foi possível excluir."
 }

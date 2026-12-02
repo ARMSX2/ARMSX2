@@ -85,6 +85,19 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
     val changeCover = str("ps2.cd.changeCover")
     val originalCover = str("ps2.cd.originalCover")
     val cantCover = str("ps2.media.cantImport")
+    val deleteWord = str("action.delete")
+    val cantDelete = str("ps2.media.cantDelete")
+    // Delete, asked as the console asks before it deletes a save: the CD's songs (Import's copies), and
+    // the cover given to it once they are all gone.
+    fun deleteAlbum(album: Ps2Media.Album) =
+        controller.ask("$deleteWord\n${album.title}\n${tracksWord.format(album.tracks.size)}", yes = deleteWord) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    Ps2Media.delete(context, Ps2Media.Kind.MUSIC, album.tracks).also { if (it) Ps2Media.clearCover(context, album.key) }
+                }
+                if (!ok) controller.tell(cantDelete)
+            }
+        }
     // Change Cover, as XMB Mode has it: a picture the album's cover (Album Covers comes on with it).
     fun chooseCover(album: Ps2Media.Album) = picker.file(changeCover, setOf("jpg", "jpeg", "png", "webp"), arrayOf("image/*")) { uri ->
         scope.launch {
@@ -121,7 +134,8 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
         else list.map { album ->
             // Album Covers: the CD's own picture in the disc's place, where it has one.
             val cover = album.cover?.takeIf { covers }
-            // Its own options: Change Cover, and Original Cover once one was given.
+            // Its own options: Change Cover, Original Cover once one was given, and Delete for Import's
+            // copies (an added folder's songs are the user's own: Remove Folder takes the folder away).
             val chosen = album.cover?.contains("/ps2-cd-covers/") == true
             Ps2Node.Action(
                 "album:${album.key}", album.title, sub = tracksWord.format(album.tracks.size),
@@ -130,6 +144,7 @@ internal fun ps2AudioCdNode(controller: Ps2Controller): Ps2Node.Folder {
                 options = listOfNotNull(
                     Ps2Option(changeCover) { chooseCover(album) },
                     if (chosen) Ps2Option(originalCover) { Ps2Media.clearCover(context, album.key) } else null,
+                    if (album.owned) Ps2Option(deleteWord) { deleteAlbum(album) } else null,
                 ),
             ) { Ps2Cd.openAlbum(context, controller, album) }
         }
@@ -141,9 +156,9 @@ internal object Ps2Cd {
     /** The player's buttons, left to right, as the BIOS lays them out. */
     enum class Button { PREVIOUS, BACK, FORWARD, NEXT, PLAY, PAUSE, STOP }
 
-    /** The CD whose tracks are open, so the player can show it. */
+    /** The CD whose tracks are open, so the player can show it; its tracks as the list shows them (a deleted one goes). */
     private var album: Ps2Media.Album? = null
-    private var tracks: List<Ps2Media.Item> = emptyList()
+    private var tracks by mutableStateOf<List<Ps2Media.Item>>(emptyList())
 
     /** Reads [album]'s tracks (their numbers' order) and opens them as the BIOS lists a CD's. */
     fun openAlbum(context: android.content.Context, controller: Ps2Controller, album: Ps2Media.Album) {
@@ -164,7 +179,7 @@ internal object Ps2Cd {
             Ps2CdScene.topRow = 0
             // The menu's music gives way to the CD.
             Ps2Music.hold()
-            controller.open(listFolder(context, controller, album, list), silent = true)
+            controller.open(listFolder(context, controller, album), silent = true)
         }
     }
 
@@ -183,9 +198,10 @@ internal object Ps2Cd {
         return if (b.width == b.height) b else android.graphics.Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
     }
 
-    private fun listFolder(context: android.content.Context, controller: Ps2Controller, album: Ps2Media.Album, list: List<Ps2Media.Item>): Ps2Node.Folder =
+    private fun listFolder(context: android.content.Context, controller: Ps2Controller, album: Ps2Media.Album): Ps2Node.Folder =
         Ps2Node.Folder(
-            "cd:${album.key}", album.title, layout = Ps2Layout.CD,
+            // Live: a track deleted leaves the list at once.
+            "cd:${album.key}", album.title, layout = Ps2Layout.CD, live = true,
             onClose = {
                 Ps2CdAudio.shutdown()
                 Ps2CdScene.setCover(null)
@@ -194,7 +210,7 @@ internal object Ps2Cd {
                 Ps2Music.play(Ps2Music.Theme.MENU)
             },
         ) {
-            list.indices.map { i -> Ps2Node.Action("track:$i", trackTitle(i)) { play(context, controller, album, list, i) } }
+            tracks.indices.map { i -> Ps2Node.Action("track:$i", trackTitle(i)) { play(context, controller, album, tracks, i) } }
         }
 
     /** Cross on a track: the player comes in, and the track plays once the disc is up to speed, as the BIOS's does. */
@@ -293,12 +309,43 @@ internal object Ps2Cd {
         Ps2CdScene.playerTrack = Ps2CdAudio.track.intValue
     }
 
-    /** Triangle in the CD screens: the play options, worded with how each is set now. */
+    /**
+     * Triangle in the CD screens: the play options, worded with how each is set now; on the list, Delete
+     * too for a track Import copied in.
+     */
     fun showOptions(controller: Ps2Controller) {
         val level = controller.levels.lastOrNull() ?: return
         val inPlayer = (level.node as? Ps2Node.Folder)?.layout == Ps2Layout.CD_PLAY
+        val item = if (inPlayer) null else tracks.getOrNull(level.focus)
+        val delete = item?.takeIf { it.owned }?.let { listOf(Ps2Option(I18n.get("action.delete")) { deleteTrack(controller, it) }) }.orEmpty()
         Ps2Sounds.play(Ps2Sounds.Sfx.OPTION)
-        controller.options = Ps2Controller.Options(I18n.get("ps2.cd.playOptions"), playOptions(inPlayer))
+        controller.options = Ps2Controller.Options(I18n.get("ps2.cd.playOptions"), playOptions(inPlayer) + delete)
+    }
+
+    /**
+     * Delete on a track, asked as the console asks before it deletes a save: the song (Import's copy)
+     * leaves the CD, which closes once it has none. If it was playing, the player stops.
+     */
+    private fun deleteTrack(controller: Ps2Controller, item: Ps2Media.Item) {
+        val word = I18n.get("action.delete")
+        controller.ask("$word\n${Ps2Media.songTitle(item)}", yes = word) {
+            val ctx = MainActivityRuntimeContext.get() ?: return@ask
+            val key = album?.key
+            if (Ps2CdAudio.album.value?.key == key && Ps2CdAudio.track.intValue == tracks.indexOf(item)) Ps2CdAudio.stop()
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                val ok = withContext(Dispatchers.IO) { Ps2Media.delete(ctx, Ps2Media.Kind.MUSIC, listOf(item)) }
+                if (!ok) { controller.tell(I18n.get("ps2.media.cantDelete")); return@launch }
+                val i = tracks.indexOf(item)
+                if (i < 0) return@launch
+                if (Ps2CdAudio.album.value?.key == key) Ps2CdAudio.drop(i)
+                tracks = tracks.filterIndexed { j, _ -> j != i }
+                val list = controller.levels.lastOrNull()?.takeIf { it.node.key == "cd:$key" } ?: return@launch
+                if (tracks.isEmpty()) {
+                    if (key != null) withContext(Dispatchers.IO) { Ps2Media.clearCover(ctx, key) }
+                    controller.back()
+                } else list.focus = list.focus.coerceAtMost(tracks.size - 1)
+            }
+        }
     }
 
     private fun playOptions(inPlayer: Boolean): List<Ps2Option> {

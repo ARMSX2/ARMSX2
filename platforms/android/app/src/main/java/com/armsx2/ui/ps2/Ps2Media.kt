@@ -127,14 +127,19 @@ internal object Ps2Media {
 
     /**
      * A file found: [id] its path or content Uri, [name] its file name, [folder] the folder it is in;
-     * [title] a song's own title from its tags, once its CD's tracks have been read.
+     * [owned] when it is in ARMSX2's own folder (what Import copied in), which Delete may remove: an
+     * added folder's files are the user's own. [title] a song's own title from its tags, once its
+     * CD's tracks have been read.
      */
-    class Item(val id: String, val name: String, val folder: String, val folderKey: String) {
+    class Item(val id: String, val name: String, val folder: String, val folderKey: String, val owned: Boolean = false) {
         @Volatile var title: String? = null
     }
 
     /** A CD: the songs of one folder; [cover] its picture (a file, a document, or "embedded:" a song's own), if it has one. */
-    class Album(val key: String, val title: String, val tracks: List<Item>, val cover: String? = null)
+    class Album(val key: String, val title: String, val tracks: List<Item>, val cover: String? = null) {
+        /** Its songs are Import's copies, which Delete may remove. */
+        val owned: Boolean get() = tracks.isNotEmpty() && tracks.all { it.owned }
+    }
 
     /** A song's name as the CD Player shows it: its own title, else its file name without a leading track number. */
     fun songTitle(item: Item): String = item.title?.takeIf { it.isNotBlank() } ?: item.name.substringBeforeLast('.').let { n ->
@@ -269,23 +274,24 @@ internal object Ps2Media {
     /** Every file of [kind] in its folder and the added ones. Blocking: IO thread. */
     fun scan(context: Context, kind: Kind): List<Item> {
         val out = ArrayList<Item>()
-        walkFile(dir(context, kind), kind, out, 0)
+        // ARMSX2's own folder first: a file it holds is Import's copy, even inside an added folder.
+        walkFile(dir(context, kind), kind, out, 0, owned = true)
         for (f in folders(kind)) {
             if (f.startsWith("content:")) {
                 val tree = Uri.parse(f)
                 runCatching { walkTree(context, tree, DocumentsContract.getTreeDocumentId(tree), folderName(context, f), kind, out, 0) }
-            } else walkFile(File(f), kind, out, 0)
+            } else walkFile(File(f), kind, out, 0, owned = false)
         }
         return out.distinctBy { it.id }
     }
 
-    private fun walkFile(dir: File, kind: Kind, out: MutableList<Item>, depth: Int) {
+    private fun walkFile(dir: File, kind: Kind, out: MutableList<Item>, depth: Int, owned: Boolean) {
         if (depth > 6) return
         val list = dir.listFiles() ?: return
         for (f in list.sortedBy { it.name.lowercase() }) {
             if (f.name.startsWith('.')) continue
-            if (f.isDirectory) walkFile(f, kind, out, depth + 1)
-            else if (plays(kind, f.name)) out += Item(f.absolutePath, f.name, dir.name, dir.absolutePath)
+            if (f.isDirectory) walkFile(f, kind, out, depth + 1, owned)
+            else if (plays(kind, f.name)) out += Item(f.absolutePath, f.name, dir.name, dir.absolutePath, owned)
         }
     }
 
@@ -348,6 +354,33 @@ internal object Ps2Media {
         changes.intValue++
         true
     }.getOrDefault(false)
+
+    /**
+     * Delete: [items] gone from the [kind] folder, and a folder in it they leave holding nothing but
+     * pictures (an album's cover) with them. Only Import's copies: a file outside that folder (an
+     * added folder's are the user's own) is left alone. False when one would not go. Blocking: IO thread.
+     */
+    fun delete(context: Context, kind: Kind, items: List<Item>): Boolean {
+        val root = runCatching { dir(context, kind).canonicalFile }.getOrNull() ?: return false
+        fun inside(f: File) = f.path.startsWith(root.path + File.separator)
+        var all = true
+        for (item in items) {
+            val f = if (item.id.startsWith("content:")) null else runCatching { File(item.id).canonicalFile }.getOrNull()
+            if (f == null || !inside(f)) { all = false; continue }
+            if (!f.delete() && f.exists()) { all = false; continue }
+            // Its album's folder once no song is left in it (the music folder itself stays).
+            var parent = f.parentFile
+            while (parent != null && inside(parent)) {
+                val left = parent.listFiles() ?: break
+                if (left.any { it.isDirectory || extension(it.name) !in PICTURES }) break
+                left.forEach { it.delete() }
+                if (!parent.delete()) break
+                parent = parent.parentFile
+            }
+        }
+        changes.intValue++
+        return all
+    }
 }
 
 /**
@@ -636,6 +669,20 @@ internal object Ps2CdAudio {
     /** The order changed (Shuffle): the next tracks follow it. */
     fun reorder() {
         order = makeOrder(tracks.value.size, track.intValue)
+    }
+
+    /**
+     * Track [index] of the CD in the player was deleted: the others keep their places in the order,
+     * and the player stops if it was the one playing.
+     */
+    fun drop(index: Int) {
+        val list = tracks.value
+        if (index !in list.indices) return
+        if (index == track.intValue) stop()
+        tracks.value = list.filterIndexed { i, _ -> i != index }
+        if (track.intValue > index) track.intValue -= 1
+        track.intValue = track.intValue.coerceIn(0, (tracks.value.size - 1).coerceAtLeast(0))
+        order = order.filter { it != index }.map { if (it > index) it - 1 else it }
     }
 
     private fun release() {

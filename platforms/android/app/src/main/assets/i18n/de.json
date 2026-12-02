@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "Vor dem Verlassen fragen",
   "ps2.browser.askLeave.desc": "Fragt nach, bevor du den Browser zum Hauptmenü verlässt.",
   "ps2.ingame.transparent": "Transparent",
-  "ps2.ingame.icon": "Symbol"
+  "ps2.ingame.icon": "Symbol",
+  "ps2.media.cantDelete": "Das konnte nicht gelöscht werden."
 }

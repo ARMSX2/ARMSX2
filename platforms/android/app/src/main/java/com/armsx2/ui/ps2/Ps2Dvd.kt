@@ -152,6 +152,9 @@ internal object Ps2DvdResume {
     fun at(id: String): Long =
         runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(KEY, "{}") ?: "{}").optLong(id) }.getOrDefault(0L)
 
+    /** A video deleted: nothing to pick up. */
+    fun forget(id: String) = save(id, 0L, 0L)
+
     fun save(id: String, positionMs: Long, durationMs: Long) {
         val o = runCatching { org.json.JSONObject(MainActivityRuntime.prefs.getString(KEY, "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
         if (positionMs < 1_000L || (durationMs > 0L && positionMs >= durationMs - 1_000L)) o.remove(id) else o.put(id, positionMs)
@@ -182,7 +185,17 @@ internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
     val formats = I18n.get("ps2.media.plays").format(Ps2Media.formatList(Ps2Media.Kind.VIDEO))
     val none = str("ps2.dvd.none")
     val loading = str("ps2.cd.loading")
+    val deleteWord = str("action.delete")
+    val cantDelete = str("ps2.media.cantDelete")
     val added = Ps2Media.folders(Ps2Media.Kind.VIDEO)
+    // Delete, asked as the console asks before it deletes a save: the video (Import's copy) and where it was left.
+    fun deleteVideo(item: Ps2Media.Item) =
+        controller.ask("$deleteWord\n${item.name.substringBeforeLast('.')}", yes = deleteWord) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { Ps2Media.delete(context, Ps2Media.Kind.VIDEO, listOf(item)) }
+                if (ok) Ps2DvdResume.forget(item.id) else controller.tell(cantDelete)
+            }
+        }
     val tools = buildList {
         addAll(Ps2Dvd.shaderOptions(controller))
         add(Ps2Option(setup) { Ps2Dvd.openSetup(controller) })
@@ -212,8 +225,10 @@ internal fun ps2DvdVideoNode(controller: Ps2Controller): Ps2Node.Folder {
         val list = videos ?: return@Folder listOf(Ps2Node.Line("dvd.loading", loading))
         if (list.isEmpty()) listOf(Ps2Node.Line("dvd.none", none))
         else list.mapIndexed { i, item ->
+            // Delete for Import's copies: an added folder's videos are the user's own (Remove Folder takes the folder away).
             Ps2Node.Action(
                 "video:${item.id}", item.name.substringBeforeLast('.'), sub = item.folder,
+                options = if (item.owned) listOf(Ps2Option(deleteWord) { deleteVideo(item) }) else emptyList(),
                 art = Ps2Art.Image("vthumb:${item.id}") { Ps2Dvd.thumbnail(context, item) },
             ) { Ps2Dvd.open(context, controller, list, i) }
         }

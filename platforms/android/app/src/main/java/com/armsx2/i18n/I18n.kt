@@ -2173,6 +2173,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.dvd.fromBeginning" to "Play from Beginning",
     "ps2.media.plays" to "Supported files: %s",
     "ps2.media.cantImport" to "That file could not be added.",
+    "ps2.media.cantDelete" to "That could not be deleted.",
     "ps2.cd.none" to "No music yet. Press Triangle to add a folder of songs or import songs. Each folder plays as a CD.",
     "ps2.cd.trackCount" to "%d tracks",
     "ps2.cd.loading" to "Loading…",

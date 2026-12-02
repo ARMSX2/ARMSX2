@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "Çıkmadan Önce Sor",
   "ps2.browser.askLeave.desc": "Tarayıcıdan ana menüye çıkmadan önce sorar.",
   "ps2.ingame.transparent": "Şeffaf",
-  "ps2.ingame.icon": "Simge"
+  "ps2.ingame.icon": "Simge",
+  "ps2.media.cantDelete": "Silinemedi."
 }

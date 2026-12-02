@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "나가기 전에 묻기",
   "ps2.browser.askLeave.desc": "브라우저에서 메인 메뉴로 나가기 전에 묻습니다.",
   "ps2.ingame.transparent": "투명",
-  "ps2.ingame.icon": "아이콘"
+  "ps2.ingame.icon": "아이콘",
+  "ps2.media.cantDelete": "삭제할 수 없습니다."
 }

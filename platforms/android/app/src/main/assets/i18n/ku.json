@@ -2406,5 +2406,6 @@
   "ps2.browser.askLeave": "Berî Derketinê Bipirse",
   "ps2.browser.askLeave.desc": "Berî ku tu ji Gerokê derkevî û biçî menuya sereke, dipirse.",
   "ps2.ingame.transparent": "Zelal",
-  "ps2.ingame.icon": "Îkon"
+  "ps2.ingame.icon": "Îkon",
+  "ps2.media.cantDelete": "Nekarî wê jê bibe."
 }

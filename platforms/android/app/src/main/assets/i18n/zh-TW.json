@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "離開前詢問",
   "ps2.browser.askLeave.desc": "在你離開瀏覽器返回主選單前詢問。",
   "ps2.ingame.transparent": "透明",
-  "ps2.ingame.icon": "圖示"
+  "ps2.ingame.icon": "圖示",
+  "ps2.media.cantDelete": "無法刪除。"
 }

@@ -2406,5 +2406,6 @@
   "ps2.browser.askLeave": "Спрашивать перед выходом",
   "ps2.browser.askLeave.desc": "Спрашивает, прежде чем вы выйдете из браузера в главное меню.",
   "ps2.ingame.transparent": "Прозрачный",
-  "ps2.ingame.icon": "Значок"
+  "ps2.ingame.icon": "Значок",
+  "ps2.media.cantDelete": "Не удалось удалить."
 }

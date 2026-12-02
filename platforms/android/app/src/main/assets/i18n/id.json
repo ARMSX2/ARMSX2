@@ -2407,5 +2407,6 @@
   "ps2.browser.askLeave": "Tanya Sebelum Keluar",
   "ps2.browser.askLeave.desc": "Bertanya sebelum Anda keluar dari Browser ke menu utama.",
   "ps2.ingame.transparent": "Transparan",
-  "ps2.ingame.icon": "Ikon"
+  "ps2.ingame.icon": "Ikon",
+  "ps2.media.cantDelete": "Tidak bisa menghapusnya."
 }
