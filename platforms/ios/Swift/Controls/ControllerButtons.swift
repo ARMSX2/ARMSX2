@@ -220,7 +220,8 @@ struct PadButtonFace: View {
                 ARMSX2SkinMaskPressEffect(button: button, skin: padSkin, descriptor: padSkinDescriptor, color: .white, isPressed: isPressed, opacity: padUsesFullSkin ? padOpacity * 0.75 : padOpacity)
             }
 
-            if !padUsesFullSkin {
+            // A full-screen skin draws the other buttons in its art and has none for P½.
+            if !padUsesFullSkin || button == .pressure {
                 ControllerAssetImage(
                     fileName: ControllerAsset.fileName(for: button),
                     fallback: label,

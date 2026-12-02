@@ -12,7 +12,9 @@ struct ControllerAssetImage: View {
     var descriptor: VPadSkinDescriptor? = nil
 
     var body: some View {
-        if skin == .crispVector {
+        if fileName.isEmpty {
+            CircleLabelGlyph(label: fallback)
+        } else if skin == .crispVector {
             ControllerVectorGlyph(
                 fileName: fileName,
                 fallback: fallback,
