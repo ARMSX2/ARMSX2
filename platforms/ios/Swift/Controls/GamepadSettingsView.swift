@@ -91,6 +91,7 @@ struct GamepadSettingsView: View {
             "settings.game-controller.mapping.\($0.id)"
         }
         order += [
+            "settings.game-controller.pressure-modifier",
             "settings.game-controller.invert-left-horizontal",
             "settings.game-controller.invert-left-vertical",
             "settings.game-controller.invert-right-horizontal",
@@ -262,6 +263,12 @@ struct GamepadSettingsView: View {
                 ForEach(ps2Buttons) { btn in
                     mappingRow(btn)
                 }
+                NumberRow(
+                    .pressureModifier,
+                    value: Bindable(settings.controller).pressureModifier,
+                    settings: settings
+                )
+                .controllerAccessibilityTargetID("settings.game-controller.pressure-modifier")
             } header: {
                 Text(settings.localized("Button Mapping"))
             } footer: {

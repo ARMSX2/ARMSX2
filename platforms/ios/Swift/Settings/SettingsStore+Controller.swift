@@ -79,6 +79,10 @@ extension SettingsStore.Controller {
         section: "ARMSX2iOS/UI", key: "GameRumbleStrength", default: 1,
         suppressible: false,
         codec: .float)
+    static let _pressureModifierConfig = Setting<Float>(
+        section: "Pad1", key: "PressureModifier", default: 0.5,
+        suppressible: false,
+        codec: .float)
     static let _uiRumbleStrengthConfig = Setting<Float>(
         section: "ARMSX2iOS/UI", key: "UIRumbleStrength", default: 0.5,
         suppressible: false,

@@ -88,6 +88,12 @@ extension NumberSetting {
         step: 0.01, default: 1,
         hint: "100% preserves the original game rumble. 200% applies 2x strength.")
 
+    static let pressureModifier = NumberSetting(
+        "Pressure Modifier Strength",
+        in: 0.1...0.9, format: .unitPercent,
+        step: 0.05, default: 0.5,
+        hint: "Buttons press at this strength while the pressure modifier is held.")
+
     static let gameControllerDeadZone = NumberSetting(
         "Dead Zone", in: 0...0.25, format: .unitPercent,
         step: 0.01, default: 0.15,

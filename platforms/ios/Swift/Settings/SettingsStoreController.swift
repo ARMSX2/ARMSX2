@@ -32,6 +32,19 @@ extension SettingsStore {
                 commit(Self._gameRumbleStrengthConfig, gameRumbleStrength)
             }
         }
+        var pressureModifier: Float = 0.5 {
+            didSet {
+                let clamped = min(max(pressureModifier, 0.1), 0.9)
+                guard clamped == pressureModifier else {
+                    pressureModifier = clamped
+                    return
+                }
+                commit(Self._pressureModifierConfig, pressureModifier)
+                if !suppressINIWrites {
+                    SettingsStore.shared.requestGraphicsApplyGuarded()
+                }
+            }
+        }
         var uiRumbleStrength: Float = 0.5 {
             didSet {
                 let clamped = min(max(uiRumbleStrength, 0), 1)
@@ -176,6 +189,7 @@ extension SettingsStore {
             padOpacity = Self._padOpacityConfig.load()
             hapticFeedback = Self._hapticFeedbackConfig.load()
             gameRumbleStrength = Self._gameRumbleStrengthConfig.load()
+            pressureModifier = Self._pressureModifierConfig.load()
             uiRumbleStrength = Self._uiRumbleStrengthConfig.load()
             phoneRumbleStrength = Self._phoneRumbleStrengthConfig.load()
             increaseRumbleDurationAndInterpolation = Self._increaseRumbleDurationAndInterpolationConfig.load()
