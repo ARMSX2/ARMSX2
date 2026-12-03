@@ -1019,9 +1019,10 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             title = str("overlay.master.label"),
             valueLabel = com.armsx2.ui.InGameOverlay.osdModeLabel(osdModes[osdModeIndex]),
         ) { step ->
+            // From the mode as it is now: a step can run before this card is composed again.
             val size = osdModes.size
-            val next = ((osdModeIndex + step) % size + size) % size
-            com.armsx2.ui.InGameOverlay.setOsdMode(osdModes[next])
+            val now = osdModes.indexOf(com.armsx2.ui.InGameOverlay.osdMode.value).coerceAtLeast(0)
+            com.armsx2.ui.InGameOverlay.setOsdMode(osdModes[((now + step) % size + size) % size])
         }
         Spacer(Modifier.height(6.dp))
         // The second-screen panel, one tap away. Docked to a monitor over USB-C it goes to the
@@ -1064,9 +1065,11 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             valueLabel = str(com.armsx2.ui.settings.OSD_COLOR_LABEL_KEYS[osdColorIndex]),
             field = "osdColor",
         ) { step ->
-            val size = com.armsx2.ui.settings.OSD_COLORS.size
-            val next = ((osdColorIndex + step) % size + size) % size
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdColor = com.armsx2.ui.settings.OSD_COLORS[next])) }
+            viewModel.updateSettings { s ->
+                val colors = com.armsx2.ui.settings.OSD_COLORS
+                val now = colors.indexOf(s.osd.osdColor).coerceAtLeast(0)
+                s.copy(osd = s.osd.copy(osdColor = colors[((now + step) % colors.size + colors.size) % colors.size]))
+            }
         }
         // Where the stats block sits, cycled in place. In the quick menu and not only in All
         // Settings because the moment you want to move the OSD is the moment it is covering
@@ -1078,9 +1081,11 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             valueLabel = str(com.armsx2.ui.settings.OSD_POSITION_LABEL_KEYS[osdPosIndex]),
             field = "osdPosition",
         ) { step ->
-            val size = com.armsx2.ui.settings.OSD_POSITIONS.size
-            val next = ((osdPosIndex + step) % size + size) % size
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdPosition = com.armsx2.ui.settings.OSD_POSITIONS[next])) }
+            viewModel.updateSettings { s ->
+                val positions = com.armsx2.ui.settings.OSD_POSITIONS
+                val now = positions.indexOf(s.osd.osdPosition).coerceAtLeast(0)
+                s.copy(osd = s.osd.copy(osdPosition = positions[((now + step) % positions.size + positions.size) % positions.size]))
+            }
         }
         // Which edge this very panel docks to. Cycling it while the panel is open moves the
         // panel under your thumb, which is the only way to judge the choice.
@@ -1088,7 +1093,7 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         MenuCycleRow(
             title = str("overlay.quickMenuSide.label"),
             valueLabel = str(if (menuSide) "overlay.quickMenuSide.left" else "overlay.quickMenuSide.right"),
-        ) { _ -> com.armsx2.ui.QuickMenuSide.set(!menuSide) }
+        ) { _ -> com.armsx2.ui.QuickMenuSide.set(!com.armsx2.ui.QuickMenuSide.left.value) }
     }
 }
 
@@ -2636,11 +2641,14 @@ private fun MenuCycleRow(
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         // The value read as it is now, not as it was when the row was handed over: PS2 Mode keeps
         // the node a step began on while the row is being stepped, and showed its first value
-        // until Cross closed it.
+        // until Cross closed it. The step is the latest one for the same reason: the first one's
+        // value went with it, so each step went from there (the OSD row only ever reached the
+        // modes either side of the one it began on).
         val latest = androidx.compose.runtime.rememberUpdatedState(valueLabel)
+        val latestStep = androidx.compose.runtime.rememberUpdatedState(onStep)
         com.armsx2.ui.ps2.Ps2Collected(
             c,
-            com.armsx2.ui.ps2.Ps2Node.Setting("pause.cycle.$title", title, com.armsx2.ui.ps2.Ps2Editor.Step(onStep), { latest.value }),
+            com.armsx2.ui.ps2.Ps2Node.Setting("pause.cycle.$title", title, com.armsx2.ui.ps2.Ps2Editor.Step { latestStep.value(it) }, { latest.value }),
         )
         return
     }
