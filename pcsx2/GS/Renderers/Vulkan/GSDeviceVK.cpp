@@ -11,6 +11,7 @@
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/HW/GSDrawRow.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
+#include "GS/Renderers/Vulkan/VKPresentThread.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKCalibratedTimestamps.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -1840,6 +1841,10 @@ void GSDeviceVK::WaitForFenceCounter(u64 fence_counter)
 void GSDeviceVK::WaitForGPUIdle()
 {
 	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
+	// Frame generation's present thread goes idle first: vkDeviceWaitIdle wants no queue in use on another thread, and
+	// a swap chain rebuilt after this must not have presents pending.
+	VKPresentThread::Flush();
+	std::lock_guard queue_lock(VKPresentThread::QueueMutex());
 	vkDeviceWaitIdle(m_device);
 }
 
@@ -2219,7 +2224,10 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// on the write-combined road -- each of these calls returns on a compare.
 	FlushStreamRingWrites();
 
-	res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+	{
+		std::lock_guard queue_lock(VKPresentThread::QueueMutex());
+		res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+	}
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
@@ -2259,7 +2267,12 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 
 		const bool stats = VKSwapChain::IsPresentStatsEnabled();
 		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
-		res = vkQueuePresentKHR(m_present_queue, &present_info);
+		// Frame generation's present thread may still hold earlier frames of this swap chain: they go out first.
+		VKPresentThread::Flush();
+		{
+			std::lock_guard queue_lock(VKPresentThread::QueueMutex());
+			res = vkQueuePresentKHR(m_present_queue, &present_info);
+		}
 		if (stats)
 		{
 			const double present_elapsed_ms =
@@ -3074,7 +3087,10 @@ void GSDeviceVK::SubmitSpinCommand(u32 index, u32 cycles)
 		submit_info.pWaitSemaphores = &resources.semaphore;
 		submit_info.pWaitDstStageMask = sema_waits;
 	}
-	vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	{
+		std::lock_guard queue_lock(VKPresentThread::QueueMutex());
+		vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	}
 	resources.in_progress = true;
 	resources.cycles = cycles;
 }

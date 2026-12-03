@@ -22,6 +22,7 @@
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/GSTextureVK.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
+#include "GS/Renderers/Vulkan/VKPresentThread.h"
 
 #include "imgui.h"
 
@@ -866,9 +867,14 @@ namespace GSLsfg
 
 		// Everything below is destroyed immediately rather than through PCSX2's deferred path, so
 		// the device has to be idle first. FrameGen's destructor idles as well; this covers our
-		// own command buffer and semaphores, which it knows nothing about.
+		// own command buffer and semaphores, which it knows nothing about. The present thread puts out what it holds
+		// first: its presents wait on this slot ring's semaphores.
+		VKPresentThread::Stop();
 		if (s_vk_device != VK_NULL_HANDLE)
+		{
+			std::lock_guard queue_lock(VKPresentThread::QueueMutex());
 			vkDeviceWaitIdle(s_vk_device);
+		}
 
 		s_frame_gen.reset();
 		s_allocator.reset();
@@ -1091,6 +1097,12 @@ namespace GSLsfg
 		// and both were reliably fatal on the first frame that recorded a real dispatch chain.
 		const u32 slot_index = static_cast<u32>(s_frame_index % s_slots.size());
 		FrameSlot& slot = s_slots[slot_index];
+		// The previous frame's presents go out before this frame acquires anything. Its GPU work finished a frame ago, so
+		// this is near free, and it bounds what the app holds unpresented: the swap chain allows imageCount - minImageCount
+		// + 1 acquired images (3 of 5 here), and the previous job's generated and real images still held by the thread,
+		// plus this frame's acquires, plus the GS's acquire after it, ran past that (vkAcquireNextImageKHR timing out after
+		// 2 s, the surface recreated in a loop). This frame's own present wait still happens on the present thread.
+		VKPresentThread::WaitPending(0);
 		if (slot.submitted)
 		{
 			// Bounded rather than UINT64_MAX: a lost surface must not wedge the GS thread. If it
@@ -1320,7 +1332,12 @@ namespace GSLsfg
 		submit.pSignalSemaphores = slot.done_sems.data();
 
 		// The fence is what lets this slot be reused safely N frames from now.
-		if (vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence) != VK_SUCCESS)
+		VkResult submitted;
+		{
+			std::lock_guard queue_lock(VKPresentThread::QueueMutex());
+			submitted = vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence);
+		}
+		if (submitted != VK_SUCCESS)
 			return false;
 		slot.submitted = true;
 		slot.timed = s_query_pool != VK_NULL_HANDLE;
@@ -1330,28 +1347,30 @@ namespace GSLsfg
 		// 4. Generated frames first — they sit between the previous real frame and this one, so
 		//    they display first. Presents issued on one queue are processed in call order, which
 		//    is what puts them on screen in that order without a semaphore between them.
-		u32 presented_generated = 0;
+		//
+		//    The presents themselves go to VKPresentThread. On Turnip / KGSL vkQueuePresentKHR waits on the CPU
+		//    for the GPU work its semaphores wait on, so presenting here held the GS thread 12-17 ms per present
+		//    and slowed the game (Adreno 840, Resident Evil 4: 30 -> 21 fps, almost no generated frames shown).
+		//    The thread waits for this submission's fence, then presents in the same order.
+		static_assert(VKPresentThread::MAX_PRESENTS >= VideoCore::FrameGen::MAX_GENERATIONS + 1);
+		VKPresentThread::Start(s_vk_device);
+		VKPresentThread::Job job;
+		job.swap_chain = swap_chain;
+		job.queue = present_queue;
+		job.fence = slot.fence;
 		for (size_t i = 0; i < acquired; i++)
 		{
-			const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &slot.done_sems[i], 1,
-				swap_chain->GetSwapChainPtr(), &acquired_index[i], nullptr};
-			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
-			// failure broke nothing visible and made the overlay lie: the generated frame reached
-			// the screen, we stopped counting, and the display rate read exactly the real rate
-			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
-			// different transform), so it fired every frame.
-			const VkResult pres = vkQueuePresentKHR(present_queue, &present);
-			if (pres != VK_SUCCESS && pres != VK_SUBOPTIMAL_KHR)
-				break;
-			presented_generated++;
+			job.images[job.count] = acquired_index[i];
+			job.waits[job.count++] = slot.done_sems[i];
 		}
-
 		// 5. The real frame goes out last, after whatever generated frames made it.
-		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
-			&slot.done_sems[acquired], 1, swap_chain->GetSwapChainPtr(), &real_index, nullptr};
+		job.images[job.count] = real_index;
+		job.waits[job.count++] = slot.done_sems[acquired];
 		swap_chain->ResetImageAcquireResult();
-		vkQueuePresentKHR(present_queue, &present);
-		NoteFramesDisplayed(1, presented_generated);
+		VKPresentThread::Push(job);
+		// The generated frames the thread presented so far (the previous frame's, finished before this frame
+		// acquired): the rate is the same, one frame later.
+		NoteFramesDisplayed(1, VKPresentThread::TakePresentedGenerated());
 		return true;
 	}
 } // namespace GSLsfg

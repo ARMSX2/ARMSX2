@@ -5,6 +5,7 @@
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
+#include "GS/Renderers/Vulkan/VKPresentThread.h"
 #include "VMManager.h"
 
 #include "common/Assertions.h"
@@ -735,6 +736,8 @@ bool VKSwapChain::SurfaceListsNoFormats(VkSurfaceKHR surface)
 
 bool VKSwapChain::CreateSwapChain()
 {
+	// Frame generation's present thread must have put out every frame of the old swap chain before it is retired.
+	VKPresentThread::Flush();
 	// Select swap chain format
 	std::optional<VkSurfaceFormatKHR> surface_format = SelectSurfaceFormat(m_surface);
 
@@ -1126,6 +1129,7 @@ void VKSwapChain::DestroySwapChainImages()
 
 void VKSwapChain::DestroySwapChain()
 {
+	VKPresentThread::Flush();
 	DestroySwapChainImages();
 
 	if (m_swap_chain == VK_NULL_HANDLE)
@@ -1297,6 +1301,7 @@ bool VKSwapChain::RecreateSurface(const WindowInfo& new_wi)
 
 void VKSwapChain::DestroySurface()
 {
+	VKPresentThread::Flush();
 	if (m_surface == VK_NULL_HANDLE)
 		return;
 
