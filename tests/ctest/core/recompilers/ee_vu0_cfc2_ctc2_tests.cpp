@@ -15,6 +15,7 @@
 // flagged.
 
 #include "harness/EeRecTestHarness.h"
+#include "harness/MicroVu0Scope.h"
 
 #include "VU.h"
 
@@ -424,8 +425,10 @@ TEST(EeVu0WaitRelease, LoopReadsTheInputWrittenBeforeTheRelease)
 // the input: the game's ground, grass and sea were drawn from the next batch's
 // data and came out flat grey-blue.
 //
-// JIT only, for the reason given above.
-TEST(EeVu0WaitRelease, MBitLoopReadsTheInputWrittenBeforeTheRelease)
+// EE JIT only, for the reason given above. The game showed the bug with VU0 on
+// microVU, so the test runs once with VU0 on the interpreter and once on
+// microVU.
+static void MBitLoopReadsTheInputWrittenBeforeTheRelease()
 {
 	constexpr u32 kUpperNop = 0x000002FFu;
 	constexpr u32 kLowerNop = 0x8000033Cu;
@@ -463,6 +466,17 @@ TEST(EeVu0WaitRelease, MBitLoopReadsTheInputWrittenBeforeTheRelease)
 	EXPECT_EQ(h.GetGpr64Jit(r_t2), kFirst) << "VU0 read the input written after the release";
 	EXPECT_EQ(h.GetGprUpper64Jit(r_t2), kFirst);
 	EXPECT_EQ(h.GetVu0ViJit(REG_VPU_STAT) & 1, 0u);
+}
+
+TEST(EeVu0WaitRelease, MBitLoopReadsTheInputWrittenBeforeTheRelease)
+{
+	MBitLoopReadsTheInputWrittenBeforeTheRelease();
+}
+
+TEST(EeVu0WaitRelease, MicroVu0MBitLoopReadsTheInputWrittenBeforeTheRelease)
+{
+	ScopedMicroVu0 vu0;
+	MBitLoopReadsTheInputWrittenBeforeTheRelease();
 }
 
 } // namespace recompiler_tests

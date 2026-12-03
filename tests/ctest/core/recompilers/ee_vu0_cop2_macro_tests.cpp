@@ -19,6 +19,7 @@
 // microprogram via SeedVu0Microprogram + verify post-state.
 
 #include "harness/EeRecTestHarness.h"
+#include "harness/MicroVu0Scope.h"
 
 #include "VU.h"
 #include "VUmicro.h"
@@ -34,6 +35,11 @@ bool mVUTestProbe_VIPoolUsable(int hostreg, bool cop2mode);
 
 // The interpreter's sync, defined in VU0.cpp (vu0SyncThin is in VUmicro.h).
 void vu0Sync();
+
+namespace mvu_test_hooks
+{
+	u64 GetVu0ExecuteCount();
+} // namespace mvu_test_hooks
 
 namespace recompiler_tests {
 
@@ -2467,7 +2473,11 @@ TEST(EeVu0SyncThin, LargeDeltaPassesThrough)
 // An M-bit ends a VU0 run early, for the interlocked transfers that wait on
 // it. A sync waits on nothing: both engines' syncs run VU0 on past the M-bit
 // to the EE's clock.
-static void SyncRunsPastAnMBit(void (*sync)())
+//
+// microVU tests its cycle budget only where a block ends, so it runs the
+// straight-line tail after the copy on to the E-bit within the same grant;
+// stops_mid_block is false for it.
+static void SyncRunsPastAnMBit(void (*sync)(), bool stops_mid_block = true)
 {
 	constexpr u32 kBase = 0x200;
 	EeRecTestHarness h;
@@ -2491,7 +2501,8 @@ static void SyncRunsPastAnMBit(void (*sync)())
 	sync();
 
 	EXPECT_EQ(VU0.cycle, cpuRegs.cycle) << "VU0 stopped short of the EE's clock";
-	EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 1, 1u);
+	if (stops_mid_block)
+		EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 1, 1u);
 	EXPECT_EQ(VU0.VF[10].UL[0], 1u);
 	EXPECT_EQ(VU0.VF[10].UL[3], 4u);
 }
@@ -2504,6 +2515,17 @@ TEST(EeVu0SyncThin, RunsPastAnMBitToTheEeClock)
 TEST(EeVu0SyncThin, InterpreterSyncRunsPastAnMBitToTheEeClock)
 {
 	SyncRunsPastAnMBit(vu0Sync);
+}
+
+// microVU0's Execute clears the M-flag on entry and its block sets it again
+// when the run ends at the M-bit; the sync reads it after each Execute.
+TEST(EeVu0SyncThin, MicroVu0RunsPastAnMBitToTheEeClock)
+{
+	ScopedMicroVu0 vu0;
+	const u64 executes = mvu_test_hooks::GetVu0ExecuteCount();
+	SyncRunsPastAnMBit(vu0SyncThin, false);
+	EXPECT_GE(mvu_test_hooks::GetVu0ExecuteCount() - executes, 2u)
+		<< "the sync made a single Execute call: VU0 has to stop at the M-bit and the sync go on past it";
 }
 
 // =========================================================================
