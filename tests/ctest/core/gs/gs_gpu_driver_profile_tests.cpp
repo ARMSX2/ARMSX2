@@ -543,20 +543,41 @@ TEST(GSGpuDriverProfile, OnlyTurnipKeepsOneSamplingCallPerRun)
 
 // ---------------------------------------------------------------------------------------------
 // The Adreno 650 under Turnip stalls when a run draw samples many textures through the filtered sampler; there the run
-// program fetches single-level textures. Measured only there: the 613 and the 722 under Turnip did not stall, so they
-// keep the sampler, as does every other driver.
+// program fetches single-level textures. The 613 and the 722 under Turnip did not stall, so they keep the sampler. The
+// other Adreno 6xx parts under Turnip fetch too: their GPU-loss rate rose with the run draws, and they run the 650's
+// driver paths. Every other driver keeps the sampler.
 
-TEST(GSGpuDriverProfile, OnlyTurnipOnTheAdreno650FetchesInRuns)
+TEST(GSGpuDriverProfile, TurnipOnAdreno6xxExceptThe613FetchesInRuns)
 {
 	const auto fetches = [](const GpuProfileSelection& sel) { return sel.driver.HasBug(DriverBug::StallsOnFilteredRunSampling); };
-	EXPECT_TRUE(fetches(ResolveAdrenoVK("Adreno (TM) 650", kTurnipDriverId, "turnip", PackVulkanVersion(26, 1, 2))));
-	EXPECT_TRUE(fetches(ResolveAdrenoVK("Turnip Adreno (TM) 650", kTurnipDriverId, "turnip", PackVulkanVersion(26, 3, 0))));
-	EXPECT_FALSE(fetches(ResolveAdrenoVK("Adreno (TM) 613", kTurnipDriverId, "turnip", PackVulkanVersion(26, 1, 2))));
-	EXPECT_FALSE(fetches(ResolveAdrenoVK("Adreno (TM) 660", kTurnipDriverId, "turnip", PackVulkanVersion(26, 1, 2))));
-	EXPECT_FALSE(fetches(ResolveAdrenoVK("Adreno (TM) 722", kTurnipDriverId, "turnip", PackVulkanVersion(26, 1, 2))));
-	EXPECT_FALSE(fetches(ResolveAdrenoVK("Adreno (TM) 740", kTurnipDriverId, "turnip", PackVulkanVersion(26, 2, 99))));
-	EXPECT_FALSE(fetches(
-		ResolveAdrenoVK("Adreno (TM) 650", kQualcommProprietaryDriverId, "Qualcomm", 0x801EA000u)));
+	const auto turnip = [](const char* name, u32 major = 26, u32 minor = 1, u32 patch = 2) {
+		return ResolveAdrenoVK(name, kTurnipDriverId, "turnip", PackVulkanVersion(major, minor, patch));
+	};
+
+	// The measured part, then every other 6xx model the tables name. 612 and 615 sit either side of the 613, 695 is
+	// the top of the table.
+	EXPECT_TRUE(fetches(turnip("Adreno (TM) 650")));
+	EXPECT_TRUE(fetches(turnip("Turnip Adreno (TM) 650", 26, 3, 0)));
+	for (const char* name : {"Adreno (TM) 605", "Adreno (TM) 610", "Adreno (TM) 612", "Adreno (TM) 615", "Adreno (TM) 616",
+			 "Adreno (TM) 618", "Adreno (TM) 619", "Adreno (TM) 620", "Adreno (TM) 630", "Adreno (TM) 640",
+			 "Adreno (TM) 642", "Adreno (TM) 643", "Adreno (TM) 644", "Adreno (TM) 660", "Adreno (TM) 675",
+			 "Adreno (TM) 680", "Adreno (TM) 685", "Adreno (TM) 690", "Adreno (TM) 695"})
+	{
+		EXPECT_TRUE(fetches(turnip(name))) << name;
+	}
+
+	// The 613 ran clean, and the 7xx and 8xx parts are not 6xx.
+	for (const char* name : {"Adreno (TM) 613", "Adreno (TM) 702", "Adreno (TM) 722", "Adreno (TM) 740", "Adreno (TM) 750",
+			 "Adreno (TM) 830"})
+	{
+		EXPECT_FALSE(fetches(turnip(name, 26, 2, 99))) << name;
+	}
+
+	// The stock Qualcomm driver and the Mali drivers keep the sampler.
+	for (const char* name : {"Adreno (TM) 610", "Adreno (TM) 640", "Adreno (TM) 650", "Adreno (TM) 660"})
+	{
+		EXPECT_FALSE(fetches(ResolveAdrenoVK(name, kQualcommProprietaryDriverId, "Qualcomm", 0x801EA000u))) << name;
+	}
 	EXPECT_FALSE(fetches(ResolveMaliVK("Mali-G615 MC6", PackVulkanVersion(44, 1, 0))));
 	EXPECT_FALSE(fetches(ResolveMaliVK("Mali-G57 MC2", PackVulkanVersion(44, 1, 0))));
 }

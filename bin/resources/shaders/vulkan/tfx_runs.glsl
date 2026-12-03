@@ -166,7 +166,8 @@ uint fld(uint v, int s, int n)
 #endif
 
 #ifdef RUN_FETCH
-// The GPU stalls when a run draw samples many textures through the filtered sampler (the Adreno 650 under Turnip);
+// The GPU stalls when a run draw samples many textures through the filtered sampler (measured on the Adreno 650 under
+// Turnip, applied to the other Adreno 6xx parts but the 613);
 // fetching avoids the sampler. A small row past its group's bound on sampled textures (GSRunsPolicy::PlaceRow), whose
 // texture has one level, is filtered here from texelFetch on level 0, with the sampler's address modes and filter. The filter is the Adreno 650's
 // as far as it was measured (one level off on about 2% of channel samples):
