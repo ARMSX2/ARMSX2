@@ -533,6 +533,15 @@ namespace
 		EXPECT_GT(cov.pending_escape, 0);
 	}
 
+	// The address increment of a macroblock_escape decides whether the DC predictors reset, so a state saved
+	// between the escape and the rest of the increment has to keep it.
+	TEST(IpuResume, IdecResumesAfterALoadBetweenAMacroblockEscapeAndTheIncrement)
+	{
+		Coverage cov;
+		CheckEveryStall(Command::Idec, true, StateFrom::ThisBuild, cov);
+		EXPECT_GT(cov.after_mba_escape, 0);
+	}
+
 	// A state saved by an older build with a coefficient pending carries no table entry. It loads and runs on;
 	// a pending level 1 code comes back exactly.
 	TEST(IpuResume, AnOlderStateWithACoefficientPendingResumes)
