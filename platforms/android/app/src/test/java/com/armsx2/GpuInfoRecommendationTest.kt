@@ -8,14 +8,15 @@ import org.junit.Test
 
 class GpuInfoRecommendationTest {
     // The driver settings page recommends our Turnip on every Adreno 6xx and 7xx and on the 8xx parts its device table
-    // lists (810, 829, 830, 840), the range the first-run setup offers it on (CustomDriver.isArmsx2TurnipPart), so a
+    // lists (810, 825, 829, 830, 840, 845, 850), the range the first-run setup offers it on (CustomDriver.isArmsx2TurnipPart), so a
     // player is told the same thing in both places.
     @Test
     fun ourTurnipIsRecommendedOnAdreno6xx7xxAndTheListed8xx() {
         for (r in listOf(
             "Adreno (TM) 610", "Adreno (TM) 618", "Adreno (TM) 650", "Adreno (TM) 660", "Adreno (TM) 690",
             "Adreno (TM) 702", "Adreno (TM) 730", "Adreno (TM) 740", "Adreno (TM) 750",
-            "Adreno (TM) 810", "Adreno (TM) 829", "Adreno (TM) 830", "Adreno (TM) 840",
+            "Adreno (TM) 810", "Adreno (TM) 825", "Adreno (TM) 829", "Adreno (TM) 830", "Adreno (TM) 840",
+            "Adreno (TM) 845", "Adreno (TM) 850",
         )) {
             assertEquals(r, "ARMSX2 Turnip", GpuInfo.recommendation(r)?.sourceLabel)
             assertTrue(r, CustomDriver.isArmsx2TurnipPart(r))
@@ -40,8 +41,8 @@ class GpuInfoRecommendationTest {
     @Test
     fun otherNumbersFrom800UpStayOnStevenMXZsGen8Turnip() {
         for (r in listOf(
-            "Adreno (TM) 812", "Adreno (TM) 825", "Adreno (TM) 845", "Adreno (TM) 850",
-            "Adreno (TM) 900", "Adreno (TM) 8300", "Adreno (TM) 6500",
+            "Adreno (TM) 812", "Adreno (TM) 820", "Adreno (TM) 855",
+            "Adreno (TM) 900", "Adreno (TM) 8300", "Adreno (TM) 8500", "Adreno (TM) 6500",
         )) {
             assertEquals(r, "StevenMXZ · Adreno-Tools", GpuInfo.recommendation(r)?.sourceLabel)
             assertFalse(r, CustomDriver.isArmsx2TurnipPart(r))

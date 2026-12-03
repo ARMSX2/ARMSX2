@@ -180,11 +180,11 @@ object CustomDriver {
         return renderer.replaceRange(number.range.first - 1, number.range.last + 1, model.toString())
     }
 
-    /** Adreno 6xx and 7xx, and the 8xx parts our Turnip's device table lists: 810, 829, 830 and 840.
-     *  On any other 8xx number (825, 845, 850) the pack finds no device it knows and Vulkan has no
+    /** Adreno 6xx and 7xx, and the 8xx parts our Turnip's device table lists: 810, 825, 829, 830, 840,
+     *  845 and 850. On any other 8xx number (812) the pack finds no device it knows and Vulkan has no
      *  GPU, so those parts are not offered it. Of the listed 8xx parts only the 830 has been run.
      *  GL_RENDERER reads like "Adreno (TM) 740", or a marketing name ([withAdrenoModelNumber]). */
-    private val ADRENO_ARMSX2_TURNIP = Regex("""Adreno\D*([67]\d\d|8(?:10|29|30|40))(?!\d)""", RegexOption.IGNORE_CASE)
+    private val ADRENO_ARMSX2_TURNIP = Regex("""Adreno\D*([67]\d\d|8(?:10|25|29|30|40|45|50))(?!\d)""", RegexOption.IGNORE_CASE)
     internal fun isArmsx2TurnipPart(renderer: String?): Boolean {
         val r = withAdrenoModelNumber(renderer) ?: return false
         return ADRENO_ARMSX2_TURNIP.containsMatchIn(r)
