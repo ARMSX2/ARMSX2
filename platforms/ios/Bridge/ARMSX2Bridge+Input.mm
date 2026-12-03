@@ -44,7 +44,8 @@
 
     if ((int)button < (int)(sizeof(buttonMap)/sizeof(buttonMap[0]))) {
         u32 idx = buttonMap[(int)button];
-        pad->Set(idx, pressed ? 1.0f : 0.0f);
+        if (idx != PadDualshock2::Inputs::PAD_PRESSURE || (pad->GetRawInput(idx) != 0) != pressed)
+            pad->Set(idx, pressed ? 1.0f : 0.0f);
         // Update touch state so PumpMessagesOnCPUThread doesn't override
         if (idx < 64) g_touchPadState[idx] = pressed;
     }
