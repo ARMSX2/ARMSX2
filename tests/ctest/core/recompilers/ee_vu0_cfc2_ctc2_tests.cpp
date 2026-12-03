@@ -414,4 +414,55 @@ TEST(EeVu0WaitRelease, LoopReadsTheInputWrittenBeforeTheRelease)
 	EXPECT_EQ(h.GetVu0ViJit(REG_VPU_STAT) & 1, 0u);
 }
 
+// Crash Twinsanity's VU0 copy loop has the same shape, with the M-bit on the
+// wait loop's branch: VU0 stores vf1..vf8 once the EE releases it, and the EE
+// loads the next batch into vf1..vf8 a few cycles after the release.
+//
+// An M-bit ends a VU0 run early, so that an interlocked transfer waiting on
+// VU0 can go on; VU0 itself does not stop there. A sync that left VU0 at the
+// M-bit, short of the EE's clock, let the EE's next write land before VU0 used
+// the input: the game's ground, grass and sea were drawn from the next batch's
+// data and came out flat grey-blue.
+//
+// JIT only, for the reason given above.
+TEST(EeVu0WaitRelease, MBitLoopReadsTheInputWrittenBeforeTheRelease)
+{
+	constexpr u32 kUpperNop = 0x000002FFu;
+	constexpr u32 kLowerNop = 0x8000033Cu;
+	constexpr u32 kBase = 0x200;
+	constexpr u64 kFirst = 0x1111111111111111ull;
+	constexpr u64 kSecond = 0x2222222222222222ull;
+
+	EeRecTestHarness h;
+	h.EnableVu0Capture();
+	h.EnableCop1();
+	h.SeedVu0Microprogram(kBase, {
+		vu::MBit(vu::VuOp{vu::VIBNE_L(vu::vi::vi1, vu::vi::vi0, -1), kUpperNop}), // wait while vi1 != 0
+		vu::VuOp{kLowerNop, kUpperNop},
+		vu::VuOp{vu::VMOVE_L(vu::mask::xyzw, vu::vf::vf10, vu::vf::vf1), kUpperNop},
+		vu::EBitNopPair(),
+		vu::NopPair(),
+	});
+	h.SeedVu0Vi(1, 1);
+	h.SeedVu0Vi(REG_TPC, kBase / 8);
+	h.SeedVu0Vi(REG_VPU_STAT, 1);
+	vuRegs[0].flags = 0;
+	vuRegs[0].cycle = cpuRegs.cycle;
+	h.SetGpr128(r_t0, kFirst, kFirst);
+	h.SetGpr128(r_t1, kSecond, kSecond);
+
+	h.LoadProgram({
+		QMTC2(r_t0, 1),
+		CTC2(0, 1),
+		NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP,
+		QMTC2(r_t1, 1),
+		QMFC2_I(r_t2, 10),
+	});
+	h.RunJitNoDiff();
+
+	EXPECT_EQ(h.GetGpr64Jit(r_t2), kFirst) << "VU0 read the input written after the release";
+	EXPECT_EQ(h.GetGprUpper64Jit(r_t2), kFirst);
+	EXPECT_EQ(h.GetVu0ViJit(REG_VPU_STAT) & 1, 0u);
+}
+
 } // namespace recompiler_tests

@@ -5,7 +5,7 @@
 //
 // Both engines grant VU0 exactly the EE cycles since its last sync: the
 // interpreter's transfer ops through vu0Sync() (VU0.cpp), the arm64 JIT's
-// sync sites through vu0SyncThin() (iCOP2-arm64.cpp). A non-interlocked
+// sync sites through vu0SyncThin() (VU0.cpp). A non-interlocked
 // transfer leaves a program that needs more than that running; an interlocked
 // one runs it to its E-bit.
 //

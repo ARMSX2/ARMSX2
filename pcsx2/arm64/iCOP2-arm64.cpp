@@ -1384,34 +1384,22 @@ void endMacroOp_arm64(int mode)
 extern void _vu0FinishMicro();
 extern void _vu0WaitMicro();
 
-// VE-08: thin sync helpers for the rec-emitted COP2 sync sites below.
-// Non-static so the recompiler tests can pin the contract.
-//
-// The emitted site (cop2EmitConditionalSync) has already
+// Every COP2 sync site calls vu0SyncThin (VU0.cpp), the interpreter's
+// vu0Sync minus its wrapper. The emitted site (cop2EmitConditionalSync) has
+// already
 //   (a) checked VPU_STAT bit 0 (Tbz — kills the VU0-idle calls before they
 //       get here; the generic _vu0run re-check is dropped), and
 //   (b) flushed the absolute cpuRegs.cycle (armFlushCycleDelta).
 // EE rec is running by construction — only rec-emitted code reaches these —
 // so _vu0run's interp-only intUpdateCPUCycles probe is dead here too.
 //
-// Shape mirrors AetherSX2's unified vuSync(cpu, interlocked): a bare delta
-// clamp + CpuVU0->Execute in tail position, no frame, no EmuConfig load
-// (SD865 locked-60: aether's vuSync runs 0.22 Mcyc/f where our generic
-// _vu0run specialization paid 0.60 for the same payload).
-//
-// The dispatch decisions are _vu0run's sync path's: a negative delta runs
-// nothing, any other runs exactly the delta, 0 included. VU0 never runs past
-// the EE's clock: a VU0 program waiting on a register the EE writes would
-// spend cycles beyond it in its wait loop before the write that follows, and
-// see the write late. Pinned by EeVu0SyncThin.* and EeVu0WaitRelease.*.
-
-// Exact catch-up for every COP2 sync site — vu0Sync minus the wrapper.
-void vu0SyncThin()
-{
-	const s32 runCycles = static_cast<s32>(static_cast<s64>(cpuRegs.cycle - VU0.cycle));
-	if (runCycles >= 0)
-		CpuVU0->Execute(runCycles);
-}
+// A sync runs VU0 exactly to the EE's clock: a negative delta runs nothing,
+// any other runs exactly the delta, 0 included, and an M-bit does not cut the
+// run short. VU0 never runs past the EE's clock: a VU0 program waiting on a
+// register the EE writes would spend cycles beyond it in its wait loop before
+// the write that follows, and see the write late. Nor does it stop short at an
+// M-bit: the EE's next write would land before VU0 used the value it replaces.
+// Pinned by EeVu0SyncThin.* and EeVu0WaitRelease.*.
 
 // SL-2: seam preparation for the conditional VU0 sync below — the retain
 // variant of iFlushCall(FLUSH_FREE_XMM | FLUSH_FREE_VU0) these sites used to

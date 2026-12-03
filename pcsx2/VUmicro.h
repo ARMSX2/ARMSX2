@@ -173,6 +173,7 @@ extern void vu0ResetRegs();
 extern void vu0ExecMicro(u32 addr);
 extern void vu0Exec(VURegs* VU);
 extern void _vu0FinishMicro();
+extern void vu0SyncThin();
 extern void vu0Finish();
 
 // VU1

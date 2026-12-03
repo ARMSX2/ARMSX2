@@ -32,8 +32,8 @@
 // outside namespace recompiler_tests.
 bool mVUTestProbe_VIPoolUsable(int hostreg, bool cop2mode);
 
-// VE-08: thin rec-only sync helpers, defined in arm64/iCOP2-arm64.cpp.
-void vu0SyncThin();
+// The interpreter's sync, defined in VU0.cpp (vu0SyncThin is in VUmicro.h).
+void vu0Sync();
 
 namespace recompiler_tests {
 
@@ -2462,6 +2462,48 @@ TEST(EeVu0SyncThin, LargeDeltaPassesThrough)
 	SyncThinFixture f(5000);
 	vu0SyncThin();
 	EXPECT_EQ(f.mock.lastCycles, 5000u);
+}
+
+// An M-bit ends a VU0 run early, for the interlocked transfers that wait on
+// it. A sync waits on nothing: both engines' syncs run VU0 on past the M-bit
+// to the EE's clock.
+static void SyncRunsPastAnMBit(void (*sync)())
+{
+	constexpr u32 kBase = 0x200;
+	EeRecTestHarness h;
+	h.EnableVu0Capture();
+	h.SeedVu0Microprogram(kBase, {
+		MBit(VuOp{VIBNE_L(vi::vi1, vi::vi0, -1), 0x000002FFu}), // a released wait loop
+		NopPair(),
+		VuOp{VMOVE_L(mask::xyzw, vf::vf10, vf::vf1), 0x000002FFu},
+		NopPair(), NopPair(), NopPair(), NopPair(), NopPair(), NopPair(),
+		EBitNopPair(),
+		NopPair(),
+	});
+	h.SeedVu0VfBits(1, 1, 2, 3, 4);
+	h.SeedVu0Vi(1, 0);
+	h.SeedVu0Vi(REG_TPC, kBase / 8);
+	h.SeedVu0Vi(REG_VPU_STAT, 1);
+	VU0.flags = 0;
+	cpuRegs.cycle = 0x100000;
+	VU0.cycle = cpuRegs.cycle - 6;
+
+	sync();
+
+	EXPECT_EQ(VU0.cycle, cpuRegs.cycle) << "VU0 stopped short of the EE's clock";
+	EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 1, 1u);
+	EXPECT_EQ(VU0.VF[10].UL[0], 1u);
+	EXPECT_EQ(VU0.VF[10].UL[3], 4u);
+}
+
+TEST(EeVu0SyncThin, RunsPastAnMBitToTheEeClock)
+{
+	SyncRunsPastAnMBit(vu0SyncThin);
+}
+
+TEST(EeVu0SyncThin, InterpreterSyncRunsPastAnMBitToTheEeClock)
+{
+	SyncRunsPastAnMBit(vu0Sync);
 }
 
 // =========================================================================
