@@ -62,6 +62,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
+import com.armsx2.ui.common.detachedFromParent
 import com.armsx2.ui.touch.RemotePlayTouchControls
 import com.armsx2.ui.touch.clearRemotePlayPadSink
 import com.armsx2.ui.touch.setRemotePlayPadSink
@@ -343,7 +344,7 @@ class RemotePlayViewerActivity : ComponentActivity() {
                             // A view of its own when the renderer takes over from the plain one.
                             key(view) {
                                 AndroidView(
-                                    factory = { view },
+                                    factory = { view.detachedFromParent() },
                                     modifier = if (aspect != null) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize(),
                                 )
                             }

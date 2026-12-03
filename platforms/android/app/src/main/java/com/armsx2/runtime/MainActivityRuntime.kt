@@ -67,6 +67,7 @@ import com.armsx2.runtime.MainActivityRuntime.Companion.romsDirs
 import com.armsx2.ui.Colors
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.WindowImpl
+import com.armsx2.ui.common.detachedFromParent
 import compose.icons.LineAwesomeIcons
 import compose.icons.lineawesomeicons.Android
 import kotlinx.coroutines.CoroutineScope
@@ -3362,7 +3363,7 @@ open class MainActivityRuntime : ComponentActivity() {
                                 resume()
                             }
                         }
-                        AndroidView(factory = { surface.value!! }, modifier = Modifier
+                        AndroidView(factory = { surface.value!!.detachedFromParent() }, modifier = Modifier
                             // Drop the surface from the focus system while ANY
                             // Compose frontend surface (pause overlay, in-game
                             // manager/Save-Load screen, library) is open, or while
