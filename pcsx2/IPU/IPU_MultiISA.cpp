@@ -1134,7 +1134,6 @@ __fi static void finishmpeg2sliceIDEC()
 __ri static bool mpeg2sliceIDEC()
 {
 	u16 code;
-	static bool ready_to_decode = true;
 	switch (ipu_cmd.pos[0])
 	{
 	case 0:
@@ -1268,19 +1267,16 @@ __ri static bool mpeg2sliceIDEC()
 					ipu_dither(rgb32, rgb16, decoder.dte);
 					decoder.SetOutputTo(rgb16);
 				}
+
+				// Wait as long as the decode takes, then send the macroblock.
+				IPUCoreStatus.WaitingOnIPUFrom = false;
+				IPUCoreStatus.WaitingOnIPUTo = false;
+				IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
 				ipu_cmd.pos[1] = 2;
-				[[fallthrough]];
+				return false;
+
 			case 2:
 			{
-				if (ready_to_decode == true)
-				{
-					ready_to_decode = false;
-					IPUCoreStatus.WaitingOnIPUFrom = false;
-					IPUCoreStatus.WaitingOnIPUTo = false;
-					IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
-					ipu_cmd.pos[1] = 2;
-					return false;
-				}
 				pxAssert(decoder.ipu0_data > 0);
 				uint read = ipu_fifo.out.write((u32*)decoder.GetIpuDataPtr(), decoder.ipu0_data);
 				decoder.AdvanceIpuDataBy(read);
@@ -1304,7 +1300,6 @@ __ri static bool mpeg2sliceIDEC()
 
 			// pos[3] is 0 after the six blocks. Here it adds up the macroblock_escape codes read so far.
 			case 3:
-				ready_to_decode = true;
 				while (1)
 				{
 					if (!GETWORD())
@@ -1429,7 +1424,6 @@ finish_idec:
 __fi static bool mpeg2_slice()
 {
 	int DCT_offset, DCT_stride;
-	static bool ready_to_decode = true;
 
 	macroblock_8& mb8 = decoder.mb8;
 	macroblock_16& mb16 = decoder.mb16;
@@ -1683,19 +1677,16 @@ __fi static bool mpeg2_slice()
 		coded_block_pattern = decoder.coded_block_pattern;
 
 		decoder.SetOutputTo(mb16);
-		[[fallthrough]];
+
+		// Wait as long as the decode takes, then send the macroblock.
+		IPUCoreStatus.WaitingOnIPUFrom = false;
+		IPUCoreStatus.WaitingOnIPUTo = false;
+		IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
+		ipu_cmd.pos[0] = 3;
+		return false;
+
 	case 3:
 	{
-		if (ready_to_decode == true)
-		{
-			ipu_cmd.pos[0] = 3;
-			ready_to_decode = false;
-			IPUCoreStatus.WaitingOnIPUFrom = false;
-			IPUCoreStatus.WaitingOnIPUTo = false;
-			IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
-			return false;
-		}
-
 		pxAssert(decoder.ipu0_data > 0);
 		uint read = ipu_fifo.out.write((u32*)decoder.GetIpuDataPtr(), decoder.ipu0_data);
 		decoder.AdvanceIpuDataBy(read);
@@ -1767,7 +1758,6 @@ __fi static bool mpeg2_slice()
 		break;
 	}
 
-	ready_to_decode = true;
 	return true;
 }
 

@@ -542,6 +542,46 @@ namespace
 		EXPECT_GT(cov.after_mba_escape, 0);
 	}
 
+	// Before sending a macroblock the IPU waits as long as decoding it takes. A state saved during that wait sends
+	// the macroblock on the first call after a load, without waiting again.
+	TEST(IpuResume, AStateSavedInTheDecodeWaitSendsOnTheFirstCall)
+	{
+		for (const Command cmd : {Command::BdecIntra, Command::BdecNonIntra, Command::Idec})
+		{
+			const Stream s = (cmd == Command::Idec) ? IdecStream(7, false, 0) : BdecStream(7, cmd == Command::BdecIntra, 0);
+			const std::vector<u128> want = DecodeWhole(s, cmd);
+
+			ResetIpu();
+			Decode d{&s};
+			Start(d, cmd);
+			int waits = 0;
+			for (int calls = 0; calls < 1000 && ipuRegs.ctrl.BUSY; calls++)
+			{
+				Feed(d, s.in.size());
+				const size_t before = d.out.size();
+				MULTI_ISA_SELECT(IPUWorker)();
+				Drain(d);
+				const bool at_send = (cmd == Command::Idec) ? ipu_cmd.pos[1] == 2 : ipu_cmd.pos[0] == 3;
+				if (!ipuRegs.ctrl.BUSY || !at_send || d.out.size() != before)
+					continue;
+
+				waits++;
+				Snapshot snap;
+				Save(snap);
+				DecodeOtherVideo();
+				Load(snap);
+
+				Feed(d, s.in.size());
+				MULTI_ISA_SELECT(IPUWorker)();
+				Drain(d);
+				EXPECT_GT(d.out.size(), before) << "wait " << waits << ": nothing sent on the first call after the load";
+			}
+			EXPECT_FALSE(ipuRegs.ctrl.BUSY);
+			EXPECT_GT(waits, 0);
+			EXPECT_TRUE(SameOutput(d.out, want));
+		}
+	}
+
 	// A state saved by an older build with a coefficient pending carries no table entry. It loads and runs on;
 	// a pending level 1 code comes back exactly.
 	TEST(IpuResume, AnOlderStateWithACoefficientPendingResumes)
