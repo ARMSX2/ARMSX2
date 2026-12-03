@@ -12569,12 +12569,15 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 	const auto b = [](bool v, u32 shift) -> u64 { return static_cast<u64>(v) << shift; };
 	const auto fbits = [](float v) -> u64 { return std::bit_cast<u32>(v); };
 
-	// Registers, masked to the fields the derivation reads (no addresses or buffer widths).
+	// Registers, masked to the fields the derivation reads (no addresses or buffer widths). Each field has bits of its
+	// own: a field that runs into the next one makes draws that differ in the second share an entry. Word 1: TEST 0-31,
+	// FRAME.PSM 32-37, ZBUF.PSM 38-43 (six bits, 0x30 set unless FRAME is a Z format), PRIM 44-54, PABE 55, CLAMP 56,
+	// DTHE 57, SCANMSK 58-59, FBA 60, ZBUF.ZMSK 61.
 	r.w[0] = m_context->ALPHA.U64;
 	r.w[1] = c.TEST.U32[0] | (static_cast<u64>(c.FRAME.PSM) << 32) | (static_cast<u64>(c.ZBUF.PSM) << 38) |
-	         b(c.ZBUF.ZMSK, 42) | b(c.FRAME.FBP == c.ZBUF.ZBP, 43) | (static_cast<u64>(PRIM->U32[0] & 0x7FF) << 44) |
-	         b(env.PABE.PABE, 55) | b(env.COLCLAMP.CLAMP, 56) | b(env.DTHE.DTHE, 57) | (static_cast<u64>(env.SCANMSK.MSK) << 58) |
-	         b(m_context->FBA.FBA, 60);
+	         (static_cast<u64>(PRIM->U32[0] & 0x7FF) << 44) | b(env.PABE.PABE, 55) | b(env.COLCLAMP.CLAMP, 56) |
+	         b(env.DTHE.DTHE, 57) | (static_cast<u64>(env.SCANMSK.MSK) << 58) | b(m_context->FBA.FBA, 60) |
+	         b(c.ZBUF.ZMSK, 61);
 	r.w[2] = c.FRAME.FBMSK | (static_cast<u64>(c.TEXA.U32[0] & 0x80FF) << 32) | (static_cast<u64>(c.TEXA.U32[1] & 0xFF) << 48);
 	r.w[3] = c.TEX0.U64 & ~((0x3FFFull) | (0x3Full << 14) | (0x3FFFull << 37) | (0x7ull << 61)); // not TBP0, TBW, CBP, CLD
 	r.w[4] = c.CLAMP.U64;
@@ -13020,6 +13023,7 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 	}
 	stats.entries_raw_alpha += m_alpha_read_raw;
 	stats.entries_value_care += care != 0;
+	stats.reg_states = m_states.RegCount();
 	GSDrawRows::CopyBlock<sizeof(StateBody)>(&m_states.Body(ei), &fresh);
 	return ok;
 }

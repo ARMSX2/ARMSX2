@@ -10,6 +10,7 @@
 #include "gs_hw_draw_harness.h"
 #include "GS/Renderers/HW/GSDrawRow.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -108,24 +109,99 @@ namespace
 				{
 					const u8 alpha = (i % 3 == 0) ? 0x80 : (i % 3 == 1) ? 0x40 : 0xC0;
 					Draw(10 + i * 30, alpha, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0, 1 + (i & 3));
-					const CaptureDevice& d = *m_device;
-					Snap s;
-					std::memset(&s, 0, sizeof(s));
-					s.draws = d.m_draws;
-					s.ps = d.m_ps;
-					s.cb_ps = d.m_cb_ps;
-					s.cb_vs = d.m_cb_vs;
-					s.blend = d.m_blend;
-					s.colormask = d.m_colormask;
-					s.depth = d.m_depth;
-					s.alpha_test = d.m_alpha_test;
-					s.destination_alpha = d.m_destination_alpha;
-					s.one_barrier = d.m_require_one_barrier;
-					s.full_barrier = d.m_require_full_barrier;
-					out.push_back(s);
+					out.push_back(Take());
 				}
 			}
 			return out;
+		}
+
+		/// What the device was handed for the last draw.
+		Snap Take() const
+		{
+			const CaptureDevice& d = *m_device;
+			Snap s;
+			std::memset(&s, 0, sizeof(s));
+			s.draws = d.m_draws;
+			s.ps = d.m_ps;
+			s.cb_ps = d.m_cb_ps;
+			s.cb_vs = d.m_cb_vs;
+			s.blend = d.m_blend;
+			s.colormask = d.m_colormask;
+			s.depth = d.m_depth;
+			s.alpha_test = d.m_alpha_test;
+			s.destination_alpha = d.m_destination_alpha;
+			s.one_barrier = d.m_require_one_barrier;
+			s.full_barrier = d.m_require_full_barrier;
+			return s;
+		}
+
+		/// An untextured triangle with the depth test GEQUAL, so that a depth buffer is bound whether or not the
+		/// draw writes depth.
+		void DrawZ(bool zmsk)
+		{
+			Packet p;
+			Environment(p, kFBP, PSMCT32);
+			GIFReg r = {};
+			r.U64 = 0;
+			r.ZBUF.ZBP = 0x100;
+			r.ZBUF.PSM = PSMZ24;
+			r.ZBUF.ZMSK = zmsk;
+			p.Reg(GIF_A_D_REG_ZBUF_1, r);
+			r.U64 = 0;
+			r.TEST.ZTE = 1;
+			r.TEST.ZTST = ZTST_GEQUAL;
+			p.Reg(GIF_A_D_REG_TEST_1, r);
+			p.Vertex(10 * 16, 16 * 16, 0x1000, 0, 0);
+			p.Vertex(200 * 16, 20 * 16, 0x2000, 0, 0);
+			p.Vertex(30 * 16, 180 * 16, 0x3000, 0, 0);
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_TRIANGLELIST;
+			prim.IIP = 1;
+			p.Send(*m_gs, prim);
+		}
+
+		/// `draws` run with every draw derived, with the table on, and in check mode, each on a fresh renderer: the
+		/// table on must hand the device what the derivation does, and check mode must find no entry that differs.
+		/// Returns the derived arm's snapshots and leaves the table-on arm's register state count in `reg_states`.
+		template <typename Draws>
+		std::vector<Snap> ExpectTableExact(const Draws& draws, u32& reg_states)
+		{
+			const auto run = [&]() {
+				std::vector<Snap> out;
+				draws([&]() { out.push_back(Take()); });
+				return out;
+			};
+			Restart();
+			GSDrawRows::s_mode = GSDrawRows::Mode::Off;
+			const std::vector<Snap> derived = run();
+
+			Restart();
+			GSDrawRows::s_mode = GSDrawRows::Mode::On;
+			GSDrawRows::s_stats = false;
+			GSDrawRows::stats = {};
+			const std::vector<Snap> taken = run();
+			reg_states = GSDrawRows::stats.reg_states;
+
+			EXPECT_EQ(derived.size(), taken.size());
+			for (size_t i = 0; i < std::min(derived.size(), taken.size()); i++)
+			{
+				const Snap& a = derived[i];
+				const Snap& b = taken[i];
+				EXPECT_EQ(a.draws, b.draws) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.ps, &b.ps, sizeof(a.ps))) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.blend, &b.blend, sizeof(a.blend))) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.colormask, &b.colormask, sizeof(a.colormask))) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.depth, &b.depth, sizeof(a.depth))) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.cb_ps, &b.cb_ps, sizeof(a.cb_ps))) << "draw " << i;
+				EXPECT_TRUE(SameBytes(&a.cb_vs, &b.cb_vs, sizeof(a.cb_vs))) << "draw " << i;
+			}
+
+			Restart();
+			GSDrawRows::s_mode = GSDrawRows::Mode::Check;
+			GSDrawRows::stats = {};
+			run();
+			EXPECT_EQ(GSDrawRows::stats.check_mismatches, 0u);
+			return derived;
 		}
 
 		void TearDown() override
@@ -258,4 +334,29 @@ TEST_F(GSStateTableDraw, ADrawThatFirstWritesAChannelIsNotARow)
 	// The first draw to write alpha is not.
 	draw(0u);
 	EXPECT_EQ(GSDrawRows::stats.rows, rows);
+}
+
+// Two draws that differ only in ZBUF.ZMSK are two register states: an entry made by a draw that writes no depth must
+// not be taken by one that does, nor the other way round.
+TEST_F(GSStateTableDraw, DrawsThatDifferOnlyInTheDepthWriteMaskDoNotShareAnEntry)
+{
+	GSConfig.UpscaleMultiplier = 1.0f;
+	BringUp();
+	for (const bool first_masked : {true, false})
+	{
+		u32 reg_states = 0;
+		const std::vector<Snap> derived = ExpectTableExact(
+			[&](const auto& take) {
+				for (int i = 0; i < 4; i++)
+				{
+					DrawZ(((i & 1) == 0) == first_masked);
+					take();
+				}
+			},
+			reg_states);
+		ASSERT_EQ(derived.size(), 4u);
+		for (size_t i = 0; i < derived.size(); i++)
+			EXPECT_EQ(static_cast<bool>(derived[i].depth.zwe), ((i & 1) == 0) != first_masked) << "draw " << i << " first_masked " << first_masked;
+		EXPECT_EQ(reg_states, 2u) << "first_masked " << first_masked;
+	}
 }
