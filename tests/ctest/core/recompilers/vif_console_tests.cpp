@@ -477,4 +477,13 @@ TEST_F(VifConsole, V45SetsTheRowInModes2And3)
 	RunConsoleCases(kV45, kM3P | kFILL | kV3N | kEND, kV23, kPAST);
 }
 
+// In mode 3 the console sets the row of a write-protected lane to the value,
+// though it does not write the lane. Row- and column-masked lanes leave their
+// rows.
+TEST_F(VifConsole, Mode3SetsTheRowOfAProtectedLane)
+{
+	using namespace vif_console;
+	RunConsoleCases(kM3P, kFILL | kV3N | kEND, kV23, kPAST);
+}
+
 } // namespace

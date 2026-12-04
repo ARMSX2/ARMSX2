@@ -127,6 +127,7 @@ VifUnpackNEON_Dynarec::VifUnpackNEON_Dynarec(const nVifStruct& vif_, const nVifB
 	usn = (vB.upkType >> 5) & 1;
 	doMask = (vB.upkType >> 4) & 1;
 	doMode = vB.mode & 3;
+	protSetsRow = doMode == 3;
 	IsAligned = vB.aligned;
 	vCL = 0;
 }
@@ -191,49 +192,40 @@ void VifUnpackNEON_Dynarec::doMaskWrite(const vixl::aarch64::VRegister& regX) co
 		mVUmergeRegs(regX, armQRegister(xmmCol0.GetCode() + cc), m3);
 	}
 
-	if (doMode)
+	// Lanes written with the value (neither row, column nor protected), and the
+	// lanes whose row the value sets: the data lanes in modes 2 and 3, and in
+	// mode 3 the protected lanes too.
+	const u32 m5 = doMask ? (~(m2 | m3 | m4) & 0xf) : 0xf;
+	const u32 setRow = ((doMode >= 2) ? m5 : 0) | ((doMask && protSetsRow) ? m4 : 0);
+
+	if (doMode == 1 || doMode == 2)
 	{
-		u32 m5 = ~(m2 | m3 | m4) & 0xf;
-
-		if (!doMask)
-			m5 = 0xf;
-
-		if (m5 < 0xf)
+		if (m5 == 0xf)
+		{
+			armAsm->Add(regX.V4S(), regX.V4S(), xmmRow.V4S());
+		}
+		else if (m5)
 		{
 			armAsm->Movi(xmmTemp.V4S(), 0);
-			if (doMode == 3)
-			{
-				mVUmergeRegs(xmmRow, regX, m5);
-			}
-			else
-			{
-				mVUmergeRegs(xmmTemp, xmmRow, m5);
-				armAsm->Add(regX.V4S(), regX.V4S(), xmmTemp.V4S());
-				if (doMode == 2)
-					mVUmergeRegs(xmmRow, regX, m5);
-			}
-		}
-		else
-		{
-			if (doMode == 3)
-			{
-				armAsm->Mov(xmmRow, regX);
-			}
-			else
-			{
-				armAsm->Add(regX.V4S(), regX.V4S(), xmmRow.V4S());
-				if (doMode == 2)
-				{
-					armAsm->Mov(xmmRow, regX);
-				}
-			}
+			mVUmergeRegs(xmmTemp, xmmRow, m5);
+			armAsm->Add(regX.V4S(), regX.V4S(), xmmTemp.V4S());
 		}
 	}
 
+	if (setRow == 0xf)
+		armAsm->Mov(xmmRow, regX);
+	else if (setRow)
+		mVUmergeRegs(xmmRow, regX, setRow);
+
 	if (doMask && m4)
-		maskedVecWrite(regX, dstIndirect, m4 ^ 0xf);
+	{
+		if (m4 != 0xf)
+			maskedVecWrite(regX, dstIndirect, m4 ^ 0xf);
+	}
 	else
+	{
 		armAsm->Str(regX, dstIndirect);
+	}
 }
 
 void VifUnpackNEON_Dynarec::writeBackRow() const
@@ -318,12 +310,15 @@ void VifUnpackNEON_Dynarec::ProcessMasks()
 	const int cc = std::min(vCL, 3);
 	const u32 full_mask = (vB.mask >> (cc * 8)) & 0xff;
 	const u32 rowcol_mask = ((full_mask >> 1) | full_mask) & 0x55; // Rows or Cols being written instead of data, or protected.
+	const u32 prot_mask = (full_mask >> 1) & full_mask & 0x55;
 
-	// Every channel is write protected for this cycle, no need to process anything.
-	skipProcessing = full_mask == 0xff;
+	// Every channel is write protected for this cycle, no need to process
+	// anything, unless mode 3 sets the protected rows.
+	skipProcessing = full_mask == 0xff && !protSetsRow;
 
-	// All channels are masked, no reason to process anything here.
-	inputMasked = rowcol_mask == 0x55;
+	// No channel takes the data, no reason to unpack it. In mode 3 a protected
+	// channel takes it into its row.
+	inputMasked = rowcol_mask == 0x55 && !(protSetsRow && prot_mask);
 }
 
 // The rows of a straight copy, in the order CompileRoutine collected them.

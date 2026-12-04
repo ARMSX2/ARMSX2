@@ -21,7 +21,11 @@ static __fi u32 setVifRow(vifStruct& vif, u32 reg, u32 data) {
 
 // cycle derives from vif.cl
 // mode derives from vifRegs.mode
-template< uint idx, uint mode, bool doMask >
+// protSetsRow: a write-protected lane sets its row to the value (mode 3). The
+// console does so for every format with one protected lane; for V4-5 with a
+// row or column lane next to the protected one it set the row to 0 instead (and
+// with X row-masked wrote 0 to Y), which this does not follow: no rule was found.
+template< uint idx, uint mode, bool doMask, bool protSetsRow = (mode == 3) >
 static __ri void writeXYZW(u32 offnum, u32 &dest, u32 data) {
 	int n = 0;
 
@@ -54,7 +58,10 @@ static __ri void writeXYZW(u32 offnum, u32 &dest, u32 data) {
 			break;
 		case 1: dest = vif.MaskRow._u32[offnum]; break;
 		case 2: dest = vif.MaskCol._u32[std::min(vif.cl,3)]; break;
-		case 3: break;
+		case 3:
+			if (protSetsRow)
+				setVifRow(vif, offnum, data);
+			break;
 	}
 }
 #define tParam idx,mode,doMask
@@ -101,12 +108,13 @@ template< uint idx, uint mode, bool doMask >
 static void UNPACK_V4_5(u32 *dest, const u32* src)
 {
 	constexpr uint m = (mode >= 2) ? 3 : 0;
+	constexpr bool p = (mode == 3);
 	u32 data = *src;
 
-	writeXYZW<idx,m,doMask>(OFFSET_X, *(dest+0),	((data & 0x001f) << 3));
-	writeXYZW<idx,m,doMask>(OFFSET_Y, *(dest+1),	((data & 0x03e0) >> 2));
-	writeXYZW<idx,m,doMask>(OFFSET_Z, *(dest+2),	((data & 0x7c00) >> 7));
-	writeXYZW<idx,m,doMask>(OFFSET_W, *(dest+3),	((data & 0x8000) >> 8));
+	writeXYZW<idx,m,doMask,p>(OFFSET_X, *(dest+0),	((data & 0x001f) << 3));
+	writeXYZW<idx,m,doMask,p>(OFFSET_Y, *(dest+1),	((data & 0x03e0) >> 2));
+	writeXYZW<idx,m,doMask,p>(OFFSET_Z, *(dest+2),	((data & 0x7c00) >> 7));
+	writeXYZW<idx,m,doMask,p>(OFFSET_W, *(dest+3),	((data & 0x8000) >> 8));
 }
 
 static void UNPACK_INVALID(u32* dest, const u32* src)
