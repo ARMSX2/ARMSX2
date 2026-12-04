@@ -271,6 +271,20 @@ protected:
 	static void AdvanceRows()
 	{
 		Feed({StCycl(1, 1), kStRow, 1, 2, 3, 4, StMod(2), UnpackV4_32(0), 10, 20, 30, 40});
+
+		// With MTVU on the unpack has to have run on the VU1 thread, leaving the
+		// two copies apart; otherwise both arms run the same code and every
+		// comparison here passes without testing anything.
+		vu1Thread.WaitVU();
+		const u128 ee = vif1.MaskRow;
+		const u128 vu = vu1Thread.vif.MaskRow;
+		const bool mtvu = EmuConfig.Speedhacks.vuThread;
+		for (u32 i = 0; i < 4; i++)
+		{
+			EXPECT_EQ(ee._u32[i], mtvu ? i + 1 : 11 * (i + 1)) << "vif1 R" << i;
+			if (mtvu)
+				EXPECT_EQ(vu._u32[i], 11 * (i + 1)) << "VU1 thread R" << i;
+		}
 	}
 
 	bool m_vu_thread = false;
@@ -459,7 +473,7 @@ TEST_F(VifRows, SwitchingMtvuCarriesTheAdvancedRows)
 		vu1Thread.WaitVU();
 		EmuConfig.Speedhacks.vuThread = mtvu_after;
 		vif1MtvuChanged(mtvu_before);
-		resetNewVif(1); // ClearCPUExecutionCaches does this in the settings path.
+		dVifReset(1); // As ClearCPUExecutionCaches does after the hook in the settings path.
 		Feed({UnpackV4_32(1), 1, 1, 1, 1});
 		return Read();
 	};
