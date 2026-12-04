@@ -663,6 +663,7 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 		listed(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) &&
 		SupportsExtension(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME, false) &&
 		SupportsExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, false);
+	m_optional_extensions.vk_google_display_timing = SupportsExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, false);
 #endif
 
 	return true;

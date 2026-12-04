@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <mutex>
 
 #ifdef ARMSX2_HAS_LSFG
@@ -419,6 +420,143 @@ namespace GSLsfg
 		u32 s_gpu_log_windows = 0;
 
 		u64 s_frame_index = 0;
+
+		// Pacing. Under FIFO the generated frames and the real one go out on consecutive refreshes,
+		// so where the panel refreshes more than twice per game frame (a 30 fps game on a 120 Hz
+		// panel) they showed for one refresh and three. Each present now carries a desired display
+		// time on an even grid: the real frames one game frame apart, the generated ones evenly
+		// between. SurfaceFlinger holds a buffer until its time.
+		//
+		// The grid sits `lead` after the frame is handed over. It has to cover LSFG's GPU work and
+		// the compositor's own delay, or every time is already gone when the buffer is looked at
+		// and the frames go out back to back as before. Both differ by device and by game, so lead
+		// is learned from the display's report of past frames, judged over a window of them so a
+		// single hitch moves nothing: many frames shown more than a refresh late raise it by a
+		// refresh; otherwise it comes down by the time most frames sat finished before the
+		// compositor took them (presentMargin), keeping half a refresh in hand.
+		u64 s_pace_last_ns = 0;        // when the previous real frame was handed over
+		double s_pace_period_ns = 0.0; // smoothed time between real frames; 0 = not paced
+		u64 s_pace_real_ns = 0;        // desired display time given to the previous real frame
+		u32 s_pace_id = 0;             // presentID of the last timed present
+		u64 s_pace_refresh_ns = 0;     // the panel's refresh period
+		u64 s_pace_lead_ns = 0;
+		static constexpr u32 kPaceWindow = 120;
+		u64 s_pace_margin[kPaceWindow];    // presentMargin of the window's frames
+		u32 s_pace_window_n = 0, s_pace_window_late = 0;
+		u32 s_pace_late = 0, s_pace_seen = 0; // for the log line
+		u64 s_pace_log_ns = 0, s_pace_log_margin = 0;
+
+		u64 MonotonicNs()
+		{
+			// The clock desiredPresentTime is in.
+			timespec ts;
+			clock_gettime(CLOCK_MONOTONIC, &ts);
+			return static_cast<u64>(ts.tv_sec) * 1000000000ull + static_cast<u64>(ts.tv_nsec);
+		}
+
+		void ResetPacing()
+		{
+			s_pace_last_ns = 0;
+			s_pace_period_ns = 0.0;
+			s_pace_real_ns = 0;
+			s_pace_refresh_ns = 0;
+			s_pace_lead_ns = 0;
+			s_pace_window_n = s_pace_window_late = 0;
+			s_pace_late = s_pace_seen = 0;
+			s_pace_log_ns = s_pace_log_margin = 0;
+		}
+
+		/// Reads back when earlier timed presents reached the screen and moves lead to match.
+		void LearnLead(VkSwapchainKHR swap_chain, u64 now)
+		{
+			static constexpr u64 kMaxLeadNs = 100'000'000;
+			VkPastPresentationTimingGOOGLE past[16];
+			u32 count = static_cast<u32>(std::size(past));
+			const VkResult res = vkGetPastPresentationTimingGOOGLE(s_vk_device, swap_chain, &count, past);
+			if (res != VK_SUCCESS && res != VK_INCOMPLETE)
+				return;
+			for (u32 i = 0; i < count; i++)
+			{
+				const VkPastPresentationTimingGOOGLE& t = past[i];
+				if (t.desiredPresentTime == 0 || t.actualPresentTime == 0)
+					continue;
+				s_pace_seen++;
+				// Shown on the first refresh at or after its time is on time.
+				const s64 late = static_cast<s64>(t.actualPresentTime - t.desiredPresentTime);
+				if (late > static_cast<s64>(s_pace_refresh_ns + 1'000'000))
+				{
+					s_pace_late++;
+					s_pace_window_late++;
+				}
+				s_pace_margin[s_pace_window_n++] = t.presentMargin;
+				if (s_pace_window_n < kPaceWindow)
+					continue;
+
+				// One window: a tenth of the frames, the ones with least to spare, set the margin.
+				std::sort(s_pace_margin, s_pace_margin + kPaceWindow);
+				const u64 margin = s_pace_margin[kPaceWindow / 10];
+				s_pace_log_margin = margin;
+				if (s_pace_window_late > kPaceWindow / 50)
+					s_pace_lead_ns += s_pace_refresh_ns;
+				else if (margin > s_pace_refresh_ns / 2)
+					s_pace_lead_ns -= std::min<u64>(margin - s_pace_refresh_ns / 2, std::min<u64>(s_pace_lead_ns, 4'000'000));
+				else if (margin == 0)
+					s_pace_lead_ns -= std::min<u64>(s_pace_lead_ns, 500'000); // no margin reported: walk down until late
+				s_pace_lead_ns = std::clamp(s_pace_lead_ns, s_pace_refresh_ns, kMaxLeadNs);
+				s_pace_window_n = s_pace_window_late = 0;
+			}
+			if (now - s_pace_log_ns >= 10'000'000'000ull)
+			{
+				if (s_pace_log_ns != 0)
+					Console.WriteLn("LSFG pacing: lead %.1f ms, margin %.1f ms, refresh %.2f ms, %u of %u frames late.",
+						s_pace_lead_ns / 1e6, s_pace_log_margin / 1e6, s_pace_refresh_ns / 1e6, s_pace_late, s_pace_seen);
+				s_pace_log_ns = now;
+				s_pace_late = s_pace_seen = 0;
+			}
+		}
+
+		/// Desired display times for this frame's `count` presents, the last being the real frame.
+		/// False when the frame is not paced (the first frame, after a pause or a hitch).
+		bool PaceFrame(VkSwapchainKHR swap_chain, u32 count, u64* times)
+		{
+			const u64 now = MonotonicNs();
+			if (s_pace_refresh_ns == 0)
+			{
+				VkRefreshCycleDurationGOOGLE refresh = {};
+				if (vkGetRefreshCycleDurationGOOGLE(s_vk_device, swap_chain, &refresh) != VK_SUCCESS ||
+					refresh.refreshDuration == 0)
+					return false;
+				s_pace_refresh_ns = refresh.refreshDuration;
+				s_pace_lead_ns = 3 * s_pace_refresh_ns;
+			}
+			LearnLead(swap_chain, now);
+
+			const u64 interval = s_pace_last_ns ? now - s_pace_last_ns : 0;
+			s_pace_last_ns = now;
+			if (interval < 4'000'000 || interval > 100'000'000)
+			{
+				s_pace_period_ns = 0.0;
+				s_pace_real_ns = 0;
+				return false;
+			}
+			s_pace_period_ns = s_pace_period_ns > 0.0 ?
+				s_pace_period_ns + (static_cast<double>(interval) - s_pace_period_ns) / 8.0 :
+				static_cast<double>(interval);
+
+			const double step = s_pace_period_ns / count;
+			const double aim = static_cast<double>(now + s_pace_lead_ns);
+			double first = s_pace_real_ns ? static_cast<double>(s_pace_real_ns) + step : 0.0;
+			// Already past, or a whole game frame ahead: start the grid again from now. A frame that
+			// is merely close keeps its time; if it misses, it slips one refresh and the grid holds.
+			if (first < static_cast<double>(now) || first > aim + s_pace_period_ns)
+				first = aim;
+			else
+				first += (aim - first) / 16.0; // follow the game's clock and lead slowly
+			for (u32 i = 0; i < count; i++)
+				times[i] = static_cast<u64>(first + step * i);
+			s_pace_real_ns = times[count - 1];
+			return true;
+		}
 
 		// The one-second display-rate window. Reset with everything else in Shutdown so a stale
 		// number cannot outlive the session it came from.
@@ -898,6 +1036,7 @@ namespace GSLsfg
 		s_fps_window_start = 0;
 		s_fps_real = 0;
 		s_fps_generated = 0;
+		ResetPacing();
 	}
 
 	bool Initialize(VKSwapChain* swap_chain, u32 multiplier)
@@ -1336,10 +1475,20 @@ namespace GSLsfg
 		// 4. Generated frames first — they sit between the previous real frame and this one, so
 		//    they display first. Presents issued on one queue are processed in call order, which
 		//    is what puts them on screen in that order without a semaphore between them.
+		u64 times[VideoCore::FrameGen::MAX_GENERATIONS + 1] = {};
+		const bool paced = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing &&
+			vkGetRefreshCycleDurationGOOGLE && vkGetPastPresentationTimingGOOGLE &&
+			PaceFrame(swap_chain->GetSwapChain(), static_cast<u32>(acquired) + 1u, times);
+		VkPresentTimeGOOGLE present_time = {};
+		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+		const void* present_next = paced ? &present_times : nullptr;
+
 		u32 presented_generated = 0;
 		for (size_t i = 0; i < acquired; i++)
 		{
-			const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &slot.done_sems[i], 1,
+			present_time.presentID = ++s_pace_id;
+			present_time.desiredPresentTime = times[i];
+			const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1, &slot.done_sems[i], 1,
 				swap_chain->GetSwapChainPtr(), &acquired_index[i], nullptr};
 			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
 			// failure broke nothing visible and made the overlay lie: the generated frame reached
@@ -1352,8 +1501,11 @@ namespace GSLsfg
 			presented_generated++;
 		}
 
-		// 5. The real frame goes out last, after whatever generated frames made it.
-		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
+		// 5. The real frame goes out last, after whatever generated frames made it. If one failed,
+		//    the real frame keeps its time: the grid stays even and the slot simply shows longer.
+		present_time.presentID = ++s_pace_id;
+		present_time.desiredPresentTime = times[acquired];
+		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1,
 			&slot.done_sems[acquired], 1, swap_chain->GetSwapChainPtr(), &real_index, nullptr};
 		swap_chain->ResetImageAcquireResult();
 		vkQueuePresentKHR(present_queue, &present);

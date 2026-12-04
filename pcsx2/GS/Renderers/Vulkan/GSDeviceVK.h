@@ -95,6 +95,9 @@ public:
 		/// VK_ANDROID_external_memory_android_hardware_buffer with VK_EXT_queue_family_foreign:
 		/// remote play's frames go to the video encoder as shared buffers (GSRemotePlay.h).
 		bool vk_android_external_memory_ahb : 1;
+		/// VK_GOOGLE_display_timing, which Android's loader offers on every driver: LSFG gives each
+		/// of its presents a desired display time so the frames are evenly spaced (GSLsfg.cpp).
+		bool vk_google_display_timing : 1;
 		/// VK_EXT_descriptor_indexing with non-uniform sampled-image indexing, runtime arrays and partially bound
 		/// bindings: the run program (GSRunEmitterVK) samples each merged row's own texture from one array. Requested
 		/// wherever the driver has all three features.

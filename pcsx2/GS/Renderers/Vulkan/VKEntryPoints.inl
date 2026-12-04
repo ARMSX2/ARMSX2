@@ -253,6 +253,10 @@ VULKAN_DEVICE_ENTRY_POINT(vkReleaseSwapchainImagesEXT, false)
 // VK_KHR_swapchain_maintenance1
 VULKAN_DEVICE_ENTRY_POINT(vkReleaseSwapchainImagesKHR, false)
 
+// VK_GOOGLE_display_timing
+VULKAN_DEVICE_ENTRY_POINT(vkGetRefreshCycleDurationGOOGLE, false)
+VULKAN_DEVICE_ENTRY_POINT(vkGetPastPresentationTimingGOOGLE, false)
+
 // VK_EXT_device_fault
 VULKAN_DEVICE_ENTRY_POINT(vkGetDeviceFaultInfoEXT, false)
 
