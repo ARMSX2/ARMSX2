@@ -51,7 +51,7 @@ namespace GSLsfg
 		// the UI only needs a recent value, never a synchronised one.
 		std::atomic<bool> s_caps_known{false};
 		std::atomic<bool> s_is_vulkan{false};
-		std::atomic<u32> s_adreno_generation{0};
+		std::atomic<bool> s_gpu_supported{false};
 
 		// Sticky: a device that failed to initialise once will fail the same way every frame,
 		// and retrying inside the present path would turn one bad init into a per-frame stall.
@@ -85,10 +85,10 @@ namespace GSLsfg
 		std::string s_failure_reason;
 	} // namespace
 
-	void NoteRendererCapability(bool is_vulkan, u32 adreno_generation)
+	void NoteRendererCapability(bool is_vulkan, bool gpu_supported)
 	{
 		s_is_vulkan.store(is_vulkan, std::memory_order_relaxed);
-		s_adreno_generation.store(adreno_generation, std::memory_order_relaxed);
+		s_gpu_supported.store(gpu_supported, std::memory_order_relaxed);
 		s_caps_known.store(true, std::memory_order_release);
 	}
 
@@ -162,11 +162,8 @@ namespace GSLsfg
 			// VkDevice, and there is no equivalent path for the GLES backend.
 			if (!s_is_vulkan.load(std::memory_order_relaxed))
 				return Unavailable::NotVulkan;
-			// Adreno 7xx or newer, or a 6xx on Turnip (GSDeviceVK reports 6 only for that
-			// pairing). Asked of the resolved architecture rather than a GL_RENDERER substring
-			// search, for the same reason the Mali workarounds moved into the driver database: a
-			// parsed generation can say "7xx and up", a substring cannot.
-			if (s_adreno_generation.load(std::memory_order_relaxed) < 6)
+			// Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2; GSDeviceVK decides.
+			if (!s_gpu_supported.load(std::memory_order_relaxed))
 				return Unavailable::GpuUnsupported;
 		}
 
@@ -197,7 +194,7 @@ namespace GSLsfg
 			case Unavailable::Available: return "available";
 			case Unavailable::NotCompiledIn: return "not included in this build";
 			case Unavailable::NotVulkan: return "requires the Vulkan renderer";
-			case Unavailable::GpuUnsupported: return "requires an Adreno 7xx or newer GPU, or an Adreno 6xx on Turnip";
+			case Unavailable::GpuUnsupported: return "requires an Adreno 7xx or newer GPU, an Adreno 6xx on Turnip, or a Mali GPU on malisx2";
 			case Unavailable::NoDll: return "no Lossless.dll selected";
 			case Unavailable::DllUnreadable: return "the selected file is not a readable DLL";
 			case Unavailable::InitFailed: return "frame generation failed to start on this device";

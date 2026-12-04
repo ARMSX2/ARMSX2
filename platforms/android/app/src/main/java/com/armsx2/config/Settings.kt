@@ -787,8 +787,8 @@ data class GraphicsSettings(
     /** EmuCore/GS/LsfgEnabled + /LsfgMultiplier + /LsfgDllPath — LSFG frame generation,
      *  inserted into the Vulkan present path. Off unless the user both enables it AND
      *  supplies their own Lossless.dll: the interpolation shaders are read out of that
-     *  file at runtime and nothing about them ships with ARMSX2. Vulkan + Adreno 7xx and
-     *  newer only, and absent entirely from the Play build. [lsfgMultiplier] is frames
+     *  file at runtime and nothing about them ships with ARMSX2. Vulkan on an Adreno 7xx or
+     *  newer, an Adreno 6xx on Turnip, or a Mali on malisx2, and absent entirely from the Play build. [lsfgMultiplier] is frames
      *  DISPLAYED per frame rendered, so 2 means one interpolated frame between each pair. */
     val lsfgEnabled: Boolean = false,
     val lsfgMultiplier: Int = 2,
