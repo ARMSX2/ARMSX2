@@ -4012,6 +4012,8 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	// effect, so it is chosen before the caches are reset below.
 	IopThread::OnCpuConfigChanged();
 
+	vif1MtvuChanged(old_config.Cpu.Recompiler.EnableVU1 && old_config.Speedhacks.vuThread);
+
 	// The VU program cache toggle (EnableVUProgramCache, and EnableVUAot, which
 	// turns the cache on) is picked up by the mVUreset that ClearCPUExecutionCaches
 	// triggers below — recording and the disk cache are re-synced there from the

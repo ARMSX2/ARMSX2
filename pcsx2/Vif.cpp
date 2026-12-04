@@ -40,6 +40,22 @@ static void vif1RowsFromVU1Thread()
 	vif1.MaskRow = vu1Thread.vif.MaskRow;
 }
 
+void vif1MtvuChanged(bool was_mtvu)
+{
+	if (was_mtvu == THREAD_VU1)
+		return;
+	if (THREAD_VU1)
+	{
+		// The ring orders this before the first unpack on the VU1 thread.
+		vu1Thread.WriteRow(vif1);
+	}
+	else
+	{
+		vu1Thread.WaitVU();
+		vif1.MaskRow = vu1Thread.vif.MaskRow;
+	}
+}
+
 bool SaveStateBase::vif0Freeze()
 {
 	if (!FreezeTag("VIF0dma"))

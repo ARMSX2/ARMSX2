@@ -449,4 +449,31 @@ TEST_F(VifRows, SaveLoadRoundTripKeepsAdvancedRows)
 	ExpectSame(off, on);
 }
 
+// MTVU switched on or off between two unpacks, as a settings change does: the
+// second unpack starts from the rows the first one made.
+TEST_F(VifRows, SwitchingMtvuCarriesTheAdvancedRows)
+{
+	auto run = [](bool mtvu_before, bool mtvu_after) {
+		BeginArm(mtvu_before);
+		AdvanceRows();
+		vu1Thread.WaitVU();
+		EmuConfig.Speedhacks.vuThread = mtvu_after;
+		vif1MtvuChanged(mtvu_before);
+		resetNewVif(1); // ClearCPUExecutionCaches does this in the settings path.
+		Feed({UnpackV4_32(1), 1, 1, 1, 1});
+		return Read();
+	};
+	const Outcome off = run(false, false);
+	ExpectQw(off, 1, {12, 23, 34, 45});
+	ExpectRow(off, {12, 23, 34, 45});
+	{
+		SCOPED_TRACE("MTVU switched on");
+		ExpectSame(off, run(false, true));
+	}
+	{
+		SCOPED_TRACE("MTVU switched off");
+		ExpectSame(off, run(true, false));
+	}
+}
+
 } // namespace
