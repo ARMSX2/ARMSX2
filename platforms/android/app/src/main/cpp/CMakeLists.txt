@@ -505,8 +505,9 @@ if(ARMSX2_ENABLE_ZEROFG)
 		FetchContent_Declare(zerofg
 			GIT_REPOSITORY https://github.com/hy300leosquizz-ctrl/ZeroFG.git
 			# 1.2.2 plus its presenter adjustment (main, by commit: a tag can move): 1.2g, the host kit's displayed-present counter (the
-			# overlay's "Display" rate), the Advanced VTF Filter and the presenter's latency fixes.
-			GIT_TAG 0fd38129319bad3452dd0e6a7bd1f77e0a11155f)
+			# overlay's "Display" rate), the Advanced VTF Filter and the presenter's latency fixes; then the vsync quantizer's phase
+			# restarting on a refresh change (thermal 120 -> 60 Hz).
+			GIT_TAG 9b9990acc69cff68965db41e65aecad1cdb5c6be)
 		FetchContent_MakeAvailable(zerofg)
 		set(_zerofg_root "${zerofg_SOURCE_DIR}")
 	endif()
