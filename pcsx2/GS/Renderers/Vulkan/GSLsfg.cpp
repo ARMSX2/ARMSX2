@@ -53,8 +53,10 @@ namespace GSLsfg
 		std::atomic<bool> s_is_vulkan{false};
 		std::atomic<bool> s_gpu_supported{false};
 
-		// Sticky: a device that failed to initialise once will fail the same way every frame,
-		// and retrying inside the present path would turn one bad init into a per-frame stall.
+		// Sticky for the device: a device that failed to initialise once will fail the same way
+		// every frame, and retrying inside the present path would turn one bad init into a
+		// per-frame stall. A new device (another driver, a restarted renderer) clears it in
+		// NoteRendererCapability.
 		std::atomic<bool> s_init_failed{false};
 
 		// The structural PE check reads the file, and GetUnavailableReason() runs once per frame
@@ -89,6 +91,13 @@ namespace GSLsfg
 	{
 		s_is_vulkan.store(is_vulkan, std::memory_order_relaxed);
 		s_gpu_supported.store(gpu_supported, std::memory_order_relaxed);
+		// A new device gets a fresh attempt: the last failure may have been the old driver's.
+		s_init_failed.store(false, std::memory_order_relaxed);
+		s_no_shaders.store(false, std::memory_order_relaxed);
+		{
+			std::unique_lock failure_lock(s_failure_mutex);
+			s_failure_reason.clear();
+		}
 		s_caps_known.store(true, std::memory_order_release);
 	}
 
