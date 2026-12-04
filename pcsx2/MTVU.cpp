@@ -7,6 +7,7 @@
 #include "MTVU.h"
 #include "PerformanceMetrics.h"
 #include "VMManager.h"
+#include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
 
 #include <thread>
@@ -543,6 +544,23 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 	WriteRegs(&_vifRegs);
 	Write(size);
 	Write(data, size);
+	m_notify_pending = true;
+}
+
+void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* data, u32 size, u32 tail0, u32 tail1)
+{
+	MTVU_LOG("MTVU - VifUnpack!");
+	u32 vif_copy_size = (u32)((uptr)&_vif.StructEnd - (uptr)&_vif.tag);
+	ReserveSpace(1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + size_u32(size) + 2);
+	Write(MTVU_VIF_UNPACK);
+	Write(&_vif.tag, vif_copy_size);
+	WriteRegs(&_vifRegs);
+	Write(size + 8);
+	Write(data, size);
+	u32* const tail = GetWritePtr();
+	tail[0] = tail0;
+	tail[1] = tail1;
+	m_write_pos += 2;
 	m_notify_pending = true;
 }
 

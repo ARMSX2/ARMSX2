@@ -23,7 +23,9 @@ alignas(16) extern const u8 nVifT[16];
 // Array sub-dimension order: [vifidx] [mode] (VN * VL * USN * doMask)
 alignas(16) extern const UNPACKFUNCTYPE VIFfuncTable[2][4][(4 * 4 * 2 * 2)];
 
-_vifT extern int  nVifUnpack (const u8* data);
+// readsPast: V3, whose W lane can read the stream word after the data.
+template <int idx, bool readsPast> extern int nVifUnpack(const u8* data);
+extern void vifFillFromDataEnd(u8* buf, u32 end, u32 upk);
 extern void resetNewVif(int idx);
 
 template< int idx >

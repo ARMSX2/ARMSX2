@@ -879,12 +879,15 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 
 		u32 bSize;
 		Freeze(bSize);
-		if (bSize > sizeof(nVif[idx].buffer))
+		// The first part of an unpack split across transfers: less than the
+		// largest unpack, 256 quadwords.
+		if (bSize >= 256 * 16)
 		{
 			Error::SetStringFmt(error, "Legacy VIF{} unpack buffer is implausibly large ({} bytes).", idx, bSize);
 			return false;
 		}
 		nVif[idx].bSize = bSize;
+		nVif[idx].slow = 1; // the unpack under way, if any, takes the path that handles every case
 		FreezeMem(nVif[idx].buffer, bSize);
 		return IsOkay();
 	};

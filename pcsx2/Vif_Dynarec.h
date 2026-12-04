@@ -21,9 +21,14 @@ _vifT extern void dVifUnpack(const u8* data, bool isFill);
 struct nVifStruct
 {
 	// Buffer for partial transfers (should always be first to ensure alignment)
-	// Maximum buffer size is 256 (vifRegs.Num max range) * 16 (quadword)
-	alignas(16) u8 buffer[256*16];
+	// Maximum buffer size is 256 (vifRegs.Num max range) * 16 (quadword), plus
+	// the two words an unpack can read past its data.
+	alignas(16) u8 buffer[256*16 + 16];
 	u32            bSize; // Size of 'buffer'
+	// Set by the unpack's setup for filling writes, which read past their data:
+	// nVifUnpack tests it with bSize in one load, so the other unpacks pay
+	// nothing for the words after the data.
+	u32            slow;
 
 	// VIF0 or VIF1 - provided for debugging helpfulness only, and is generally unused.
 	// (templates are used for most or all VIF indexing)

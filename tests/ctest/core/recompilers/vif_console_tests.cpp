@@ -486,4 +486,14 @@ TEST_F(VifConsole, Mode3SetsTheRowOfAProtectedLane)
 	RunConsoleCases(kM3P, kFILL | kV3N | kEND, kV23, kPAST);
 }
 
+// An unpack reads up to two stream words past its data (V3's W lane, a
+// fill's next element). Under MTVU they travel with the data to the VU1
+// thread. When the data ends the DMA transfer, the console's fill reads the
+// end of the data again, not the memory after the transfer.
+TEST_F(VifConsole, WordsAfterTheDataReachTheVu1Thread)
+{
+	using namespace vif_console;
+	RunConsoleCases(kPAST | kEND, kFILL | kV3N, kV23);
+}
+
 } // namespace

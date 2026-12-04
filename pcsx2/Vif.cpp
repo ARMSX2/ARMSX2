@@ -69,6 +69,8 @@ bool SaveStateBase::vif0Freeze()
 
 	Freeze(nVif[0].bSize);
 	FreezeMem(nVif[0].buffer, nVif[0].bSize);
+	if (IsLoading())
+		nVif[0].slow = 1; // not saved; the unpack under way, if any, takes the path that handles every case
 
 	return IsOkay();
 }
@@ -87,6 +89,8 @@ bool SaveStateBase::vif1Freeze()
 
 	Freeze(nVif[1].bSize);
 	FreezeMem(nVif[1].buffer, nVif[1].bSize);
+	if (IsLoading())
+		nVif[1].slow = 1; // not saved; the unpack under way, if any, takes the path that handles every case
 
 	return IsOkay();
 }

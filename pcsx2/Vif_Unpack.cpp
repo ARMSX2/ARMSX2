@@ -233,12 +233,14 @@ _vifT void vifUnpackSetup(const u32 *data) {
 
 	if (wl <= vifXRegs.cycle.cl) { //Skipping write
 		vifX.tag.size = ((vifNum * gsize) + 3) / 4;
+		nVif[idx].slow = 0;
 	}
 	else { //Filling write
 		int n = vifXRegs.cycle.cl * (vifNum / wl) +
 		        _limit(vifNum % wl, vifXRegs.cycle.cl);
 
 		vifX.tag.size = ((n * gsize) + 3) >> 2;
+		nVif[idx].slow = 1;
 	}
 
 	u32 addr = vifXRegs.code;
@@ -326,6 +328,7 @@ void resetNewVif(int idx)
 
 	nVif[idx].idx   = idx;
 	nVif[idx].bSize = 0;
+	nVif[idx].slow = 0;
 	std::memset(nVif[idx].buffer, 0, sizeof(nVif[idx].buffer));
 
 	if (CanUseVifDynarec())
@@ -342,7 +345,115 @@ static __fi u8* getVUptr(uint idx, int offset)
 }
 
 
-_vifT int nVifUnpack(const u8* data)
+// V3 and filling writes read up to two words past an unpack's data: V3's W
+// lane is the next field when it lies in the element's 64-bit unit, and a
+// filling write takes the first two components of the next, unconsumed
+// element. On the console both read the stream as it arrives, padding in the
+// data's last word included.
+//
+// Captured, normal-mode DMA: when the unpack's last write is a fill whose next
+// element would begin past the end of the transfer, the VIF does not wait for
+// more data and does not read past the transfer; the fill reads as if the next
+// element began two components (V2, V4), one component (V3, S) or two bytes
+// (V4-5) before the end of the data (all 13 formats, the data ending at a
+// 64-bit boundary). When the next element begins inside the padding of the
+// data's last word, the fill reads the padding as usual (V3-16, V3-8, V2-8,
+// S-8 captured), and so does V3's W.
+//
+// Beyond the capture: the emulator takes the end of every transfer it is
+// handed as such an end. That covers each chain tag's data (REF with the
+// UNPACK in the tag included), TTE tag words, each half of an MFIFO wrap and
+// each FIFO write, where the console may have the next data in its FIFO. The
+// console also repeated the end of the data mid-transfer when the next
+// quadword had not yet arrived, a timing race the emulator does not model.
+//
+// This puts those bytes at the end of the data, `end` bytes into `buf`,
+// followed by zeros; `buf` must hold 8 bytes past `end`.
+void vifFillFromDataEnd(u8* buf, u32 end, u32 upk)
+{
+	const u32 vl = upk & 3;
+	const u32 vn = (upk >> 2) & 3;
+	const u32 back = (vl == 3) ? 2 : ((4u >> vl) << (vn & 1));
+	if (end < back)
+		return;
+	u8 bytes[8] = {};
+	std::memcpy(bytes, buf + end - back, back);
+	std::memcpy(buf + end, bytes, sizeof(bytes));
+}
+
+// Where the data of an unpack ends when its last write is a fill whose next
+// element would begin past the end of the transfer (`bytes` of data, padding
+// included, end it); 0 otherwise.
+static u32 vifTransferEndFill(const vifStruct& vif, const VIFregisters& vifRegs, uint wl, u32 bytes)
+{
+	uint num = (vifRegs.code >> 16) & 0xff;
+	if (!num)
+		num = 256;
+	const uint cl = vifRegs.cycle.cl;
+	const uint r = num % wl;
+	if (r != 0 && r <= cl)
+		return 0; // the last write is data
+	const uint n = cl * (num / wl) + std::min(r, cl);
+	const u32 end = n * nVifT[vif.cmd & 0x0f];
+	return (end == bytes) ? end : 0; // else it begins in the padding, which the transfer holds
+}
+
+// The unpack of a full transfer that reads past its data (V3, filling
+// writes) or whose data was gathered from earlier transfers. Out of line, so
+// that the other unpacks run as they did before V3's W lane and the fills
+// followed the console: V3 and fill unpacks need the words after the data,
+// which the transfer may not hold, and a last fill whose next element would
+// begin past the end of the transfer reads the end of the data instead.
+template <int idx>
+static __noinline void nVifUnpackTail(const u8* data, s32 size, u32 rest, bool isFill, uint wl)
+{
+	nVifStruct&   v       = nVif[idx];
+	vifStruct&    vif     = GetVifX;
+	VIFregisters& vifRegs = vifXRegs;
+
+	const u32* const after = reinterpret_cast<const u32*>(data + size);
+	u32 tail[2] = {rest ? after[0] : 0u, rest >= 2 ? after[1] : 0u};
+
+	if (v.bSize) // Last transfer was partial
+	{
+		memcpy(&v.buffer[v.bSize], data, size);
+		v.bSize += size;
+		size = v.bSize;
+		data = v.buffer;
+
+		vif.cl = 0;
+		vifRegs.num = (vifXRegs.code >> 16) & 0xff; // grab NUM form the original VIFcode input.
+		if (!vifRegs.num)
+			vifRegs.num = 256;
+	}
+
+	// The data goes in the buffer, followed by the words after it, when it was
+	// gathered there or a last fill reads past the end of the transfer.
+	const u32 fill_end = (isFill && !rest) ? vifTransferEndFill(vif, vifRegs, wl, size) : 0;
+	if (data == v.buffer || fill_end)
+	{
+		if (data != v.buffer)
+			memcpy(v.buffer, data, size);
+		data = v.buffer;
+		memcpy(&v.buffer[size], tail, sizeof(tail));
+		if (fill_end)
+			vifFillFromDataEnd(v.buffer, fill_end, vif.cmd);
+		memcpy(tail, &v.buffer[size], sizeof(tail));
+	}
+
+	if (!idx || !THREAD_VU1)
+	{
+		if (CanUseVifDynarec())
+			dVifUnpack<idx>(data, isFill);
+		else
+			_nVifUnpack(idx, data, vifRegs.mode, isFill);
+	}
+	else
+		vu1Thread.VifUnpack(vif, vifRegs, data, size, tail[0], tail[1]);
+}
+
+template <int idx, bool readsPast>
+int nVifUnpack(const u8* data)
 {
 	nVifStruct&   v       = nVif[idx];
 	vifStruct&    vif     = GetVifX;
@@ -355,28 +466,30 @@ _vifT int nVifUnpack(const u8* data)
 
 	if (ret == vif.tag.size) // Full Transfer
 	{
-		if (v.bSize) // Last transfer was partial
-		{
-			memcpy(&v.buffer[v.bSize], data, size);
-			v.bSize += size;
-			size = v.bSize;
-			data = v.buffer;
-
-			vif.cl = 0;
-			vifRegs.num = (vifXRegs.code >> 16) & 0xff; // grab NUM form the original VIFcode input.
-			if (!vifRegs.num)
-				vifRegs.num = 256;
-		}
-
-		if (!idx || !THREAD_VU1)
+		// Filling writes read up to two words past the data and may read past
+		// the end of the transfer (see vifFillFromDataEnd), and gathered data
+		// is not where it lies: one load tests both. V3, which reads at most
+		// the words after the data, is its own instance (readsPast).
+		static_assert(offsetof(nVifStruct, slow) == offsetof(nVifStruct, bSize) + 4 && offsetof(nVifStruct, bSize) % 8 == 0);
+		u64 gathered_or_slow;
+		std::memcpy(&gathered_or_slow, &v.bSize, sizeof(gathered_or_slow));
+		if (gathered_or_slow) [[unlikely]]
+			nVifUnpackTail<idx>(data, size, vif.vifpacketsize - ret, isFill, wl);
+		else if (!idx || !THREAD_VU1)
 		{
 			if (CanUseVifDynarec())
 				dVifUnpack<idx>(data, isFill);
 			else
 				_nVifUnpack(idx, data, vifRegs.mode, isFill);
 		}
+		else if constexpr (readsPast)
+		{
+			const u32 rest = vif.vifpacketsize - ret;
+			const u32* const after = reinterpret_cast<const u32*>(data + size);
+			vu1Thread.VifUnpack(vif, vifRegs, data, size, rest ? after[0] : 0u, rest >= 2 ? after[1] : 0u);
+		}
 		else
-			vu1Thread.VifUnpack(vif, vifRegs, (u8*)data, size);
+			vu1Thread.VifUnpack(vif, vifRegs, data, size);
 
 		vif.pass     = 0;
 		vif.tag.size = 0;
@@ -410,8 +523,10 @@ _vifT int nVifUnpack(const u8* data)
 	return ret;
 }
 
-template int nVifUnpack<0>(const u8* data);
-template int nVifUnpack<1>(const u8* data);
+template int nVifUnpack<0, false>(const u8* data);
+template int nVifUnpack<1, false>(const u8* data);
+template int nVifUnpack<0, true>(const u8* data);
+template int nVifUnpack<1, true>(const u8* data);
 
 // This is used by the interpreted SSE unpacks only.  Recompiled SSE unpacks
 // and the interpreted C unpacks use the vif.MaskRow/MaskCol members directly.
