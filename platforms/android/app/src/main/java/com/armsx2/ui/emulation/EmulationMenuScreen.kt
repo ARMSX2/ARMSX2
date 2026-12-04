@@ -1088,12 +1088,15 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             }
         }
         // Which edge this very panel docks to. Cycling it while the panel is open moves the
-        // panel under your thumb, which is the only way to judge the choice.
-        val menuSide by com.armsx2.ui.QuickMenuSide.left
-        MenuCycleRow(
-            title = str("overlay.quickMenuSide.label"),
-            valueLabel = str(if (menuSide) "overlay.quickMenuSide.left" else "overlay.quickMenuSide.right"),
-        ) { _ -> com.armsx2.ui.QuickMenuSide.set(!com.armsx2.ui.QuickMenuSide.left.value) }
+        // panel under your thumb, which is the only way to judge the choice. PS2 Mode's menu
+        // docks to no edge, so it leaves the row out.
+        com.armsx2.ui.settings.RegularUiOnly {
+            val menuSide by com.armsx2.ui.QuickMenuSide.left
+            MenuCycleRow(
+                title = str("overlay.quickMenuSide.label"),
+                valueLabel = str(if (menuSide) "overlay.quickMenuSide.left" else "overlay.quickMenuSide.right"),
+            ) { _ -> com.armsx2.ui.QuickMenuSide.set(!com.armsx2.ui.QuickMenuSide.left.value) }
+        }
     }
 }
 

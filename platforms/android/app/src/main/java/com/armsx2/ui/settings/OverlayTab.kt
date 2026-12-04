@@ -125,14 +125,17 @@ fun OverlayTab(state: MutableState<Settings>) {
         )
 
         // Quick-menu handedness. A plain pref, not a Settings field — see QuickMenuSide.
-        val menuLeft = com.armsx2.ui.QuickMenuSide.left
-        SegmentedRow(
-            label = str("overlay.quickMenuSide.label"),
-            options = listOf(str("overlay.quickMenuSide.left"), str("overlay.quickMenuSide.right")),
-            selectedIndex = if (menuLeft.value) 0 else 1,
-            description = str("overlay.quickMenuSide.description"),
-            onChange = { com.armsx2.ui.QuickMenuSide.set(it == 0) },
-        )
+        // PS2 Mode's in-game menu has no side to dock to, so its lists leave this out.
+        RegularUiOnly {
+            val menuLeft = com.armsx2.ui.QuickMenuSide.left
+            SegmentedRow(
+                label = str("overlay.quickMenuSide.label"),
+                options = listOf(str("overlay.quickMenuSide.left"), str("overlay.quickMenuSide.right")),
+                selectedIndex = if (menuLeft.value) 0 else 1,
+                description = str("overlay.quickMenuSide.description"),
+                onChange = { com.armsx2.ui.QuickMenuSide.set(it == 0) },
+            )
+        }
         SettingsDivider()
 
         // Interface scaling sizes the regular UI's chrome and text; PS2 Mode draws the console's
