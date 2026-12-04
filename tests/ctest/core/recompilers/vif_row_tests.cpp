@@ -19,6 +19,7 @@
 #include "Hw.h"
 #include "MTVU.h"
 #include "Memory.h"
+#include "SaveState.h"
 #include "VUmicro.h"
 #include "Vif.h"
 #include "Vif_Dma.h"
@@ -88,6 +89,43 @@ struct Outcome
 	std::array<u32, 16> mem{};
 	Quad row{};
 	Quad col{};
+};
+
+// A save-state stream over a plain buffer that exposes the VIF1 and MTVU
+// blocks alone, in the order a full save state has them.
+class VifMtvuBlocks final : public SaveStateBase
+{
+public:
+	VifMtvuBlocks(VmStateBuffer& buf, bool saving)
+		: SaveStateBase(buf)
+		, m_saving(saving)
+	{
+	}
+
+	bool FreezeBoth() { return vif1Freeze() && mtvuFreeze(); }
+
+	void FreezeMem(void* data, int size) override
+	{
+		if (!size)
+			return;
+		if (m_saving)
+		{
+			if (static_cast<u32>(m_idx + size) > m_memory.size())
+				m_memory.resize(static_cast<u32>(m_idx + size));
+			std::memcpy(&m_memory[m_idx], data, size);
+		}
+		else
+		{
+			ASSERT_LE(static_cast<u32>(m_idx + size), m_memory.size());
+			std::memcpy(data, &m_memory[m_idx], size);
+		}
+		m_idx += size;
+	}
+
+	bool IsSaving() const override { return m_saving; }
+
+private:
+	bool m_saving;
 };
 
 class VifRows : public ::testing::Test
@@ -372,6 +410,42 @@ TEST_F(VifRows, StrowAfterDifferenceModeUnpack)
 
 	ExpectQw(off, 1, {6, 7, 8, 9});
 	ExpectRow(off, {6, 7, 8, 9});
+	ExpectSame(off, on);
+}
+
+// A save state taken after a mode 2 unpack, loaded, and the stream carried on:
+// the rows the unpack made survive the round trip.
+TEST_F(VifRows, SaveLoadRoundTripKeepsAdvancedRows)
+{
+	auto run = [](bool mtvu) {
+		BeginArm(mtvu);
+		AdvanceRows();
+
+		// Saving and loading drain VU1 first (VMManager pauses, PreLoadPrep).
+		vu1Thread.WaitVU();
+		SaveStateBase::VmStateBuffer block;
+		{
+			VifMtvuBlocks saver(block, true);
+			EXPECT_TRUE(saver.FreezeBoth());
+		}
+
+		// Something else runs between the save and the load.
+		Feed({kStRow, 0xDEAD0000u, 0xDEAD0001u, 0xDEAD0002u, 0xDEAD0003u});
+
+		vu1Thread.WaitVU();
+		{
+			VifMtvuBlocks loader(block, false);
+			EXPECT_TRUE(loader.FreezeBoth());
+		}
+
+		Feed({UnpackV4_32(1), 1, 1, 1, 1});
+		return Read();
+	};
+	const Outcome off = run(false);
+	const Outcome on = run(true);
+
+	ExpectQw(off, 1, {12, 23, 34, 45});
+	ExpectRow(off, {12, 23, 34, 45});
 	ExpectSame(off, on);
 }
 
