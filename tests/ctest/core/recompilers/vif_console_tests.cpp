@@ -200,4 +200,165 @@ TEST_F(VifConsole, ResetClearsMarkDetect)
 	}
 }
 
+// STROW and STCOL whose data is split across two DMA transfers. While the VIF
+// waits for the rest NUM reads 1, and the data words land two at a time: R0
+// and R1 (C0 and C1) once both have arrived, then R2 and R3. A lone first or
+// third word waits for its partner.
+TEST_F(VifConsole, RowAndColumnDataLandsInPairs)
+{
+	constexpr Quad kB2 = {0x50000005u, 0x60000006u, 0x70000007u, 0x80000008u};
+	struct Case
+	{
+		const char* name;
+		bool col;
+		u32 lead_nops; // NOPs before the STROW/STCOL code in the first transfer
+		u32 first_words; // words of the first transfer, padded to a quadword with NOPs
+		Quad at_gap; // the register set at the gap; the other set keeps its STROW/STCOL values
+	};
+	const Case cases[] = {
+		{"strow-p0", false, 0, 4, {kB2[0], kB2[1], 0x30000003u, 0x40000004u}},
+		{"strow-p2", false, 2, 4, {0x10000001u, 0x20000002u, 0x30000003u, 0x40000004u}},
+		{"strow-p3", false, 3, 4, {0x10000001u, 0x20000002u, 0x30000003u, 0x40000004u}},
+		{"strow-split", false, 1, 4, {kB2[0], kB2[1], 0x30000003u, 0x40000004u}},
+		{"stcol-p1", true, 1, 4, {kB2[0], kB2[1], 0xC1000003u, 0xC1000004u}},
+		{"stcol-p0", true, 0, 4, {kB2[0], kB2[1], 0xC1000003u, 0xC1000004u}},
+		{"stcol-split", true, 2, 4, {0xC1000001u, 0xC1000002u, 0xC1000003u, 0xC1000004u}},
+	};
+	for (const VifSetup& v : {kVif1, kVif0})
+	{
+		for (const Case& c : cases)
+		{
+			for (const bool mtvu : {false, true})
+			{
+				SCOPED_TRACE(testing::Message() << c.name << ", VIF" << v.idx << (mtvu ? ", MTVU on" : ", MTVU off"));
+				BeginArm(mtvu);
+				const Quad& own = c.col ? v.stcol : v.strow;
+				Quad at_gap = c.at_gap;
+				for (u32 i = 0; i < 4; i++)
+				{
+					if (at_gap[i] != kB2[i])
+						at_gap[i] = own[i];
+				}
+				Transfer(v.idx, {StCycl(1, 1), StMod(0), kStMask, 0,
+									kStRow, v.strow[0], v.strow[1], v.strow[2], v.strow[3],
+									kStCol, v.stcol[0], v.stcol[1], v.stcol[2], v.stcol[3], 0, 0});
+
+				// A row moved by a difference-mode unpack before the STROW keeps
+				// its moved value until its own pair arrives.
+				std::vector<u32> words(c.lead_nops, 0);
+				words.push_back(c.col ? kStCol : kStRow);
+				for (u32 i = 0; words.size() < c.first_words; i++)
+					words.push_back(kB2[i]);
+				const u32 sent = static_cast<u32>(words.size()) - c.lead_nops - 1;
+				Transfer(v.idx, words);
+				EXPECT_EQ(memRead32(v.idx ? VIF1_NUM : VIF0_NUM), 1u) << "NUM while waiting";
+				ExpectQuad(c.col ? Cols(v.idx) : Rows(v.idx), at_gap, c.col ? "C at the gap" : "R at the gap");
+				ExpectQuad(c.col ? Rows(v.idx) : Cols(v.idx), c.col ? v.strow : v.stcol, c.col ? "R at the gap" : "C at the gap");
+
+				std::vector<u32> rest(kB2.begin() + sent, kB2.end());
+				while (rest.size() % 4)
+					rest.push_back(0);
+				Transfer(v.idx, rest);
+				EXPECT_EQ(memRead32(v.idx ? VIF1_NUM : VIF0_NUM), 0u) << "NUM after";
+				ExpectQuad(c.col ? Cols(v.idx) : Rows(v.idx), kB2, "after");
+				ExpectQuad(c.col ? Rows(v.idx) : Cols(v.idx), c.col ? v.strow : v.stcol, "other set after");
+			}
+		}
+	}
+}
+
+// Under MTVU, an unpack in difference mode moves VIF1's rows on the VU1
+// thread. A STROW split after its first pair then shows R0 and R1 new and R2
+// and R3 as the unpack left them.
+TEST_F(VifConsole, RowPairsKeepRowsAnUnpackMoved)
+{
+	for (const VifSetup& v : {kVif1, kVif0})
+	{
+		for (const bool mtvu : {false, true})
+		{
+			SCOPED_TRACE(testing::Message() << "VIF" << v.idx << (mtvu ? ", MTVU on" : ", MTVU off"));
+			BeginArm(mtvu);
+			Transfer(v.idx, {StCycl(1, 1), StMod(2), kStRow, 1, 2, 3, 4, 0x6C010000u | v.dest_qw, 10, 20, 30, 40, 0});
+			Transfer(v.idx, {0, kStRow, 0x55, 0x66});
+			ExpectQuad(Rows(v.idx), {0x55, 0x66, 33, 44}, "R at the gap");
+			Transfer(v.idx, {0x77, 0x88, 0, 0});
+			ExpectQuad(Rows(v.idx), {0x55, 0x66, 0x77, 0x88}, "R after");
+		}
+	}
+}
+
+// A STROW whose first pair lands before the rest of its data does not wait
+// for the VU1 thread. The difference-mode unpack before it is still queued, not
+// run (nothing has woken the VU1 thread), so a wait would have run it: its
+// destination must still hold the sentinel after the first transfer. In ring
+// order the pair lands after the unpack moved the rows, and changes only R0
+// and R1.
+TEST_F(VifConsole, SplitRowDoesNotWaitForTheVu1Thread)
+{
+	BeginArm(true);
+	Transfer(1, {StCycl(1, 1), StMod(2), kStRow, 1, 2, 3, 4, 0x6C010000u | kVif1.dest_qw, 10, 20, 30, 40, 0, 0, 0, 0});
+	Transfer(1, {0, kStRow, 0x55, 0x66});
+	EXPECT_EQ(reinterpret_cast<const volatile u32*>(VU1.Mem)[kVif1.dest_qw * 4], kSentinel)
+		<< "the EE thread waited for the VU1 thread at the gap";
+	Transfer(1, {0x77, 0x88, 0, 0});
+	ExpectQuad(MemQw(1, kVif1.dest_qw), {11, 22, 33, 44}, "qw");
+	ExpectQuad(Rows(1), {0x55, 0x66, 0x77, 0x88}, "R after");
+
+	BeginArm(true);
+	Transfer(1, {StCycl(1, 1), StMod(2), kStRow, 1, 2, 3, 4, 0x6C010000u | kVif1.dest_qw, 10, 20, 30, 40, 0, 0, 0, 0});
+	Transfer(1, {0, kStRow, 0x55, 0x66});
+	ExpectQuad(Rows(1), {0x55, 0x66, 33, 44}, "R at the gap");
+}
+
+// A save state from a build that wrote each STROW word as it arrived, taken
+// with the first word of a pair in and its partner still to come: the held
+// word is not in the state (bSize 0), the register has it.
+TEST_F(VifConsole, StateFromAnOlderBuildMidStrowKeepsItsFirstWord)
+{
+	for (const bool mtvu : {false, true})
+	{
+		SCOPED_TRACE(mtvu ? "MTVU on" : "MTVU off");
+		BeginArm(mtvu);
+		Transfer(1, {StCycl(1, 1), StMod(0), kStRow, 1, 2, 3, 4});
+		Transfer(1, {0, 0, kStRow, 0x55});
+		// What that build's state held at this point.
+		vu1Thread.WaitVU();
+		std::memset(nVif[1].buffer, 0xEE, 16);
+		nVif[1].bSize = 0;
+		vif1.MaskRow._u32[0] = 0x55;
+		vu1Thread.WriteRow(vif1);
+		Transfer(1, {0x66, 0x77, 0x88, 0});
+		ExpectQuad(Rows(1), {0x55, 0x66, 0x77, 0x88}, "R after");
+	}
+}
+
+// FBRST.RST while a STROW or an UNPACK waits for the rest of its data
+// abandons it: the words that had arrived are not taken as the start of the
+// next command's data. (What the console does with the abandoned words was not
+// captured; an UNPACK in mode 0 after the reset writing exactly its own data
+// holds whatever it is.)
+TEST_F(VifConsole, ResetAbandonsDataThatWasWaiting)
+{
+	for (const VifSetup& v : {kVif1, kVif0})
+	{
+		for (const bool split_unpack : {false, true})
+		{
+			for (const bool mtvu : {false, true})
+			{
+				SCOPED_TRACE(testing::Message() << "VIF" << v.idx << (split_unpack ? ", split UNPACK" : ", split STROW")
+												<< (mtvu ? ", MTVU on" : ", MTVU off"));
+				BeginArm(mtvu);
+				Transfer(v.idx, {StCycl(1, 1), StMod(0), 0, 0});
+				if (split_unpack)
+					Transfer(v.idx, {0, 0x6C020000u | v.dest_qw, 0xAAAA0001u, 0xAAAA0002u});
+				else
+					Transfer(v.idx, {0, 0, kStRow, 0xAAAA0001u});
+				memWrite32(v.idx ? VIF1_FBRST : VIF0_FBRST, 1);
+				Transfer(v.idx, {0, 0, 0, 0x6C010000u | v.dest_qw, 0x100, 0x200, 0x300, 0x400});
+				ExpectQuad(MemQw(v.idx, v.dest_qw), {0x100, 0x200, 0x300, 0x400}, "qw");
+			}
+		}
+	}
+}
+
 } // namespace

@@ -144,6 +144,9 @@ public:
 	void WriteCol(vifStruct& _vif);
 
 	void WriteRow(vifStruct& _vif);
+	// Row words `lane` and `lane + 1` (lane 0 or 2): a STROW pair that lands
+	// before the rest of its data.
+	void WriteRowPair(u32 lane, u32 w0, u32 w1);
 
 private:
 	void ExecuteRingBuffer();

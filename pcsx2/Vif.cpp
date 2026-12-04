@@ -155,6 +155,9 @@ __fi void vif0FBRST(u32 value)
 		vif0.MaskCol._u64[1] = SaveCol._u64[1];
 		vif0.MaskRow._u64[0] = SaveRow._u64[0];
 		vif0.MaskRow._u64[1] = SaveRow._u64[1];
+		// An UNPACK, STROW or STCOL waiting for the rest of its data is
+		// abandoned with the data that had arrived.
+		nVif[0].bSize = 0;
 		vif0ch.qwc = 0; //?
 		cpuRegs.interrupt &= ~1; //Stop all vif0 DMA's
 		psHu64(VIF0_FIFO) = 0;
@@ -254,6 +257,9 @@ __fi void vif1FBRST(u32 value)
 		vif1.MaskCol._u64[1] = SaveCol._u64[1];
 		vif1.MaskRow._u64[0] = SaveRow._u64[0];
 		vif1.MaskRow._u64[1] = SaveRow._u64[1];
+		// An UNPACK, STROW or STCOL waiting for the rest of its data is
+		// abandoned with the data that had arrived.
+		nVif[1].bSize = 0;
 
 
 		GUNIT_WARN(Color_Red, "VIF FBRST Reset MSK = %x", vif1Regs.mskpath3);

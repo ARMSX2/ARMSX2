@@ -23,6 +23,7 @@ enum MTVU_EVENT
 	MTVU_VU_WRITE_DATA,  // Write to VU data-mem
 	MTVU_VIF_WRITE_COL,  // Write to Vif col reg
 	MTVU_VIF_WRITE_ROW,  // Write to Vif row reg
+	MTVU_VIF_WRITE_ROW_PAIR, // Write two words of the Vif row reg
 	MTVU_VIF_UNPACK,     // Execute Vif Unpack
 	MTVU_NULL_PACKET,    // Go back to beginning of buffer
 	MTVU_RESET
@@ -200,6 +201,13 @@ void VU_Thread::ExecuteRingBuffer()
 				case MTVU_VIF_WRITE_ROW:
 					Read(&vif.MaskRow, sizeof(vif.MaskRow));
 					break;
+				case MTVU_VIF_WRITE_ROW_PAIR:
+				{
+					const u32 lane = Read() & 2;
+					vif.MaskRow._u32[lane] = Read();
+					vif.MaskRow._u32[lane + 1] = Read();
+					break;
+				}
 				case MTVU_VIF_UNPACK:
 				{
 					u32 vif_copy_size = static_cast<u32>((uptr)&vif.StructEnd - (uptr)&vif.tag);
@@ -575,5 +583,16 @@ void VU_Thread::WriteRow(vifStruct& _vif)
 	ReserveSpace(1 + size_u32(sizeof(_vif.MaskRow)));
 	Write(MTVU_VIF_WRITE_ROW);
 	Write(&_vif.MaskRow, sizeof(_vif.MaskRow));
+	m_notify_pending = true;
+}
+
+void VU_Thread::WriteRowPair(u32 lane, u32 w0, u32 w1)
+{
+	MTVU_LOG("MTVU - WriteRowPair!");
+	ReserveSpace(4);
+	Write(MTVU_VIF_WRITE_ROW_PAIR);
+	Write(lane);
+	Write(w0);
+	Write(w1);
 	m_notify_pending = true;
 }

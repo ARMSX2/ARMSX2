@@ -595,30 +595,72 @@ vifOp(vifCode_Offset)
 	return 1;
 }
 
+// STROW and STCOL data lands in the register two words at a time, as on the
+// console: words 0 and 1 once both have arrived, then 2 and 3. A word whose
+// partner is still to come (the data split across DMA transfers) waits in the
+// partial-transfer buffer, which no unpack is using while the VIF is inside a
+// STROW or STCOL, and is not visible. NUM reads 1 until all four words are in.
 template <int idx>
-static __fi int _vifCode_STColRow(const u32* data, u32* pmem2)
+static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 {
 	vifStruct& vifX = GetVifX;
+	nVifStruct& v = nVif[idx];
+	u32* const held = reinterpret_cast<u32*>(v.buffer);
 
 	const int ret = std::min(4 - vifX.tag.addr, vifX.vifpacketsize);
 	pxAssume(vifX.tag.addr < 4);
 	pxAssume(ret > 0);
 
-	switch (ret)
+	if (ret == 4) [[likely]] // all four words in this transfer
 	{
-		case 4:
-			pmem2[3] = data[3];
-			[[fallthrough]];
-		case 3:
-			pmem2[2] = data[2];
-			[[fallthrough]];
-		case 2:
-			pmem2[1] = data[1];
-			[[fallthrough]];
-		case 1:
-			pmem2[0] = data[0];
-			break;
-			jNO_DEFAULT
+		std::memcpy(reg, data, 16);
+		if (idx)
+		{
+			if (row)
+				vu1Thread.WriteRow(vifX);
+			else
+				vu1Thread.WriteCol(vifX);
+		}
+		vifX.tag.addr = 4;
+		vifX.tag.size = 0;
+		vifX.pass = 0;
+		vifX.cmd = 0;
+		vifXRegs.num = 0;
+		return 4;
+	}
+
+	const int first = vifX.tag.addr;
+	const int end = first + ret;
+
+	for (int n = first; n < end; n++)
+	{
+		if (!(n & 1))
+			continue;
+		// The pair's first word arrived in an earlier transfer and waited. A
+		// save state from a build that wrote each word as it arrived has no
+		// held word (bSize 0); the register already has it.
+		const u32 w0 = (n != first) ? data[n - 1 - first] : (v.bSize == 4) ? held[0] : reg[n - 1];
+		reg[n - 1] = w0;
+		reg[n] = data[n - first];
+		// Under MTVU the VU1 thread holds VIF1's rows, which a difference-mode
+		// unpack queued before this STROW may still move: the pair goes to it as
+		// a ring item, after that unpack, and changes only these two words.
+		if (idx)
+		{
+			if (row)
+				vu1Thread.WriteRowPair(n - 1, reg[n - 1], reg[n]);
+			else
+				vu1Thread.WriteCol(vifX);
+		}
+	}
+	if (end & 1)
+	{
+		held[0] = data[ret - 1];
+		v.bSize = 4;
+	}
+	else
+	{
+		v.bSize = 0;
 	}
 
 	vifX.tag.addr += ret;
@@ -627,9 +669,8 @@ static __fi int _vifCode_STColRow(const u32* data, u32* pmem2)
 	{
 		vifX.pass = 0;
 		vifX.cmd = 0;
+		vifXRegs.num = 0;
 	}
-
-
 
 	return ret;
 }
@@ -642,14 +683,12 @@ vifOp(vifCode_STCol)
 		vifX.tag.addr = 0;
 		vifX.tag.size = 4;
 		vifX.pass = 1;
+		vifXRegs.num = 1;
 		return 1;
 	}
 	pass2
 	{
-		const u32 ret = _vifCode_STColRow<idx>(data, &vifX.MaskCol._u32[vifX.tag.addr]);
-		if (idx && vifX.tag.size == 0)
-			vu1Thread.WriteCol(vifX);
-		return ret;
+		return _vifCode_STColRow<idx>(data, vifX.MaskCol._u32, false);
 	}
 	pass3 { VifCodeLog("STCol"); }
 	return 0;
@@ -663,14 +702,12 @@ vifOp(vifCode_STRow)
 		vifX.tag.addr = 0;
 		vifX.tag.size = 4;
 		vifX.pass = 1;
+		vifXRegs.num = 1;
 		return 1;
 	}
 	pass2
 	{
-		const u32 ret = _vifCode_STColRow<idx>(data, &vifX.MaskRow._u32[vifX.tag.addr]);
-		if (idx && vifX.tag.size == 0)
-			vu1Thread.WriteRow(vifX);
-		return ret;
+		return _vifCode_STColRow<idx>(data, vifX.MaskRow._u32, true);
 	}
 	pass3 { VifCodeLog("STRow"); }
 	return 1;
