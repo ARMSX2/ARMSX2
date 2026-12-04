@@ -1197,16 +1197,27 @@ object ControllerMappings {
         // no spare button has nothing to give it; bound to a two-button combo, this one costs no
         // button at all. Appended last for the persisted-by-ordinal reason above.
         PRESSURE_MOD_TOGGLE("pad.pressuremodtoggle.keycode", "Pressure Modifier (toggle)"),
+        // Close Game and Close Game & Quit without their question, for players who want to leave
+        // at once. The two above keep asking: a stray press of a button bound to one (a child's
+        // Back) would lose unsaved progress. Appended last for the persisted-by-ordinal reason above.
+        CLOSE_GAME_NOW("pad.closegamenow.keycode", "Close Game (no confirm)"),
+        QUIT_APP_NOW("pad.quitappnow.keycode", "Close Game & Quit (no confirm)"),
     }
 
     /**
      * The hotkeys in the order the screens list them. The enum's order is persisted (ordinals,
      * append only), so a later addition lands at the end even when it belongs beside an older
-     * one: the Pressure Modifier toggle sat far below the hold binding it pairs with.
+     * one: the Pressure Modifier toggle beside the hold binding, each no-confirm close beside the
+     * close that asks.
      */
     val hotkeysInDisplayOrder: List<SysHotkey> by lazy {
-        val out = SysHotkey.entries.filter { it != SysHotkey.PRESSURE_MOD_TOGGLE }.toMutableList()
-        out.add(out.indexOf(SysHotkey.PRESSURE_MOD) + 1, SysHotkey.PRESSURE_MOD_TOGGLE)
+        val placed = listOf(
+            SysHotkey.PRESSURE_MOD to SysHotkey.PRESSURE_MOD_TOGGLE,
+            SysHotkey.CLOSE_GAME to SysHotkey.CLOSE_GAME_NOW,
+            SysHotkey.QUIT_APP to SysHotkey.QUIT_APP_NOW,
+        )
+        val out = SysHotkey.entries.filter { hk -> placed.none { it.second == hk } }.toMutableList()
+        for ((after, hk) in placed) out.add(out.indexOf(after) + 1, hk)
         out
     }
 
