@@ -4,9 +4,10 @@
 // The VIF row (R0-R3) and column (C0-C3) registers of both VIFs.
 //
 // Only VIFcodes set them: STROW and STCOL write all four words, and UNPACK in
-// modes 2 and 3 moves the rows. The console ignores EE stores to them. The
-// expected values in the EeStore tests are what an SCPH-30001 wrote and read
-// back for the same command streams and stores (two byte-identical runs).
+// modes 2 and 3 moves the rows. The console ignores EE stores to them, and to
+// MODE, CYCLE and MASK. The expected values in the EeStoresTo* tests are what
+// an SCPH-30001 wrote and read back for the same command streams and stores
+// (two byte-identical runs).
 //
 // With MTVU on there are two copies of VIF1's rows and columns: vif1 on the EE
 // thread and vu1Thread.vif on the VU1 thread, which runs VIF1's unpacks. Every
@@ -318,6 +319,40 @@ TEST_F(VifRows, EeStoresToRowLeaveDifferenceModeOnStrow)
 			Feed(c.v.idx, {StMod(2), UnpackV4_32(c.v.dest_qw), kD0[0], kD0[1], kD0[2], kD0[3]});
 			ExpectQwEq(c.v.idx, c.v.dest_qw, c.result);
 			ExpectRowsAndCols(c.v, c.result, c.v.stcol);
+		}
+	}
+}
+
+// EE stores of MODE 1, CYCLE CL 2 WL 4 and MASK 0x55, then a masked unpack of
+// two quadwords. The registers read back what STMOD, STCYCL and STMASK set
+// (mode 0, CL 1 WL 1, MASK 0) and the unpack writes the data unchanged.
+TEST_F(VifRows, EeStoresToModeCycleMaskAreIgnored)
+{
+	for (const VifSetup& v : {kVif1, kVif0})
+	{
+		const u32 mode = v.idx ? VIF1_MODE : VIF0_MODE;
+		const u32 cycle = v.idx ? VIF1_CYCLE : VIF0_CYCLE;
+		const u32 mask = v.idx ? VIF1_MASK : VIF0_MASK;
+		auto expect_regs = [&]() {
+			EXPECT_EQ(memRead32(mode), 0u) << "VIF" << v.idx << " MODE";
+			EXPECT_EQ(memRead32(cycle), 0x101u) << "VIF" << v.idx << " CYCLE";
+			EXPECT_EQ(memRead32(mask), 0u) << "VIF" << v.idx << " MASK";
+		};
+		for (const bool mtvu : {false, true})
+		{
+			SCOPED_TRACE(testing::Message() << "VIF" << v.idx << (mtvu ? ", MTVU on" : ", MTVU off"));
+			BeginArm(mtvu);
+			Feed(v.idx, Prologue(v));
+			memWrite32(mode, 1);
+			memWrite32(cycle, 0x0402);
+			memWrite32(mask, 0x55);
+			expect_regs();
+
+			Feed(v.idx, {UnpackV4_32(v.dest_qw, 2, true), kD0[0], kD0[1], kD0[2], kD0[3], kD1[0], kD1[1], kD1[2], kD1[3]});
+			ExpectQwEq(v.idx, v.dest_qw, kD0);
+			ExpectQwEq(v.idx, v.dest_qw + 1, kD1);
+			expect_regs();
+			ExpectRowsAndCols(v, v.strow, v.stcol);
 		}
 	}
 }

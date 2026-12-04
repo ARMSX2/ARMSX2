@@ -366,9 +366,15 @@ _vifT __fi bool vifWrite32(u32 mem, u32 value)
 			return false;
 
 		case caseVif(ERR):
-		case caseVif(MODE):
 			// standard register writes -- handled by caller.
 			break;
+
+		// The console ignores EE stores to MODE, CYCLE and MASK. Only STMOD,
+		// STCYCL and STMASK set them.
+		case caseVif(MODE):
+		case caseVif(CYCLE):
+		case caseVif(MASK):
+			return false;
 
 		// The console ignores EE stores to the row and column registers. Only
 		// STROW, STCOL and UNPACK in modes 2 and 3 change them.
