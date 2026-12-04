@@ -34,6 +34,7 @@
 
 extern void (*g_eeHarnessEventTestHook)();
 extern bool recEeBlockIsLoopResident(u32 pc_query);
+extern bool recEeBlockHostInfo(u32 pc_query, uptr* fnptr, u32* host_size, uptr* lut_fnptr);
 
 using namespace recompiler_tests;
 using namespace mips;
@@ -703,4 +704,43 @@ TEST(EeVu0Cop2FlagRun, ExactModeOverflowInTheRun)
 	EXPECT_EQ(h.GetGprJit(reg::t2) & 0x208u, 0x200u) << "STATUS keeps OS, drops O";
 	for (u32 r : {reg::t0, reg::t1, reg::t2, reg::t3})
 		EXPECT_EQ(h.GetGprJit(r), h.GetGprInterp(r)) << "r" << r;
+}
+
+// The shape: a run of FMACs with the flag hack off writes MAC and STATUS once,
+// not once per FMAC.
+TEST(EeVu0Cop2FlagRun, RunWritesMacAndStatusOnce)
+{
+	ScopedFlagHack sh(false);
+	EeRecTestHarness h;
+	Seed(h);
+	h.LoadProgram({
+		SignZero(), NoFlags(), AllZero(), SignZero(8),
+		NoFlags(9), AllZero(10), SignZero(11), NoFlags(12),
+	});
+	h.Run();
+	ExpectFinal(h, 0x00, 0x0C0, 0xFFF);
+
+	uptr fn = 0, lut = 0;
+	u32 size = 0;
+	ASSERT_TRUE(recEeBlockHostInfo(kPc, &fn, &size, &lut));
+	const auto offset = [](const void* p) {
+		return static_cast<u32>(reinterpret_cast<const u8*>(p) - reinterpret_cast<const u8*>(&VU0));
+	};
+	const u32 macOff = offset(&VU0.VI[REG_MAC_FLAG]);
+	const u32 statusOff = offset(&VU0.VI[REG_STATUS_FLAG]);
+	// STR (immediate, unsigned offset) of a W or an S register off x24 (&VU0).
+	const auto isStore32To = [](u32 w, u32 off) {
+		const u32 base = (w & 0xFFC003E0u);
+		const bool str32 = base == (0xB9000000u | (24u << 5)) || base == (0xBD000000u | (24u << 5));
+		return str32 && ((w >> 10) & 0xFFF) * 4 == off;
+	};
+	u32 macStores = 0, statusStores = 0;
+	const u32* code = reinterpret_cast<const u32*>(fn);
+	for (u32 i = 0; i < size / 4; i++)
+	{
+		macStores += isStore32To(code[i], macOff);
+		statusStores += isStore32To(code[i], statusOff);
+	}
+	EXPECT_EQ(macStores, 1u) << "stores to VI[MAC] in a block of eight FMACs";
+	EXPECT_EQ(statusStores, 1u) << "stores to VI[STATUS] in a block of eight FMACs";
 }

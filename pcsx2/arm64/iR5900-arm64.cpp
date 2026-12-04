@@ -745,6 +745,10 @@ void recEmitEretTargetCheck(u32 eret_pc)
 
 void iFlushCall(int flushtype)
 {
+	// A run of COP2 FMACs keeps MAC/STATUS in caller-saved q21/q22, and every
+	// way out of a block comes through here: write the run to VU0 first.
+	cop2FlagRunClose();
+
 	// EP-2b: the COP2 VF residency cache lives in caller-saved q16-q20 and
 	// never survives a C-call seam — write back dirty slots and invalidate
 	// before anything else. Every block tail also funnels through here; the
@@ -2031,6 +2035,7 @@ u32 recEeBlockContinuationSites(u32 pc_query, u32* out, u32 out_len)
 // move-cycle handling needed). Phase B reloads S0 pins the body displaced.
 static void _eeLoopReconcileBackedge()
 {
+	cop2FlagRunClose();
 	cop2VfCacheFlush();
 	_flushConstRegs(false);
 
@@ -3182,6 +3187,8 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	// corrupt or be corrupted by the cache.
 	if (!cop2OpPreservesVfCache(cpuRegs.code))
 		cop2VfCacheFlush();
+	if (cop2FlagRunClosesBefore(cpuRegs.code))
+		cop2FlagRunClose();
 
 	if (!delayslot)
 	{

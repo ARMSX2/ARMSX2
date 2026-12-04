@@ -279,8 +279,8 @@ struct tlbs
 // COP2 macro-mode rec constants + scratch (arm64 EE recompiler; emitters in
 // iCOP2-arm64.cpp). Rec-private, NOT savestate-serialized; the constant
 // entries are (re)written by cop2RecWritePackConstants() at every
-// recResetRaw. denormStatusFlag is block-transient scratch: re-seeded from
-// VU0.VI[REG_STATUS_FLAG] by every flag-updating macro op before it is read.
+// recResetRaw. denormStatusFlag is the divide-unit ops' per-op scratch:
+// re-seeded from VU0.VI[REG_STATUS_FLAG] by each of them before it is read.
 struct EeCop2RecState
 {
 	alignas(16) u32 maxFloat[4];      // +FLT_MAX per lane (clamp upper bound)
@@ -291,6 +291,8 @@ struct EeCop2RecState
 	alignas(16) u32 bandFs[4];        // short-tail band operands and product
 	alignas(16) u32 bandFt[4];        // (block-transient)
 	alignas(16) u32 bandProduct[4];
+	alignas(16) u16 flagNibbleMask[8];    // MAC nibbles, twice (COP2 flag run close)
+	alignas(16) u16 flagNibbleWeights[8]; // their STATUS bits: current, then sticky
 	u32 denormStatusFlag;             // denormalized status-flag scratch
 };
 

@@ -22,6 +22,7 @@
 #include "arm64/iR5900-arm64.h"
 #include "arm64/EeFpuModelCall-arm64.h"
 
+#include <bit>
 #include <cfloat>
 
 namespace a64 = vixl::aarch64;
@@ -482,6 +483,13 @@ static void emitIslandEnter(IslandFrame& f, int vecEnd)
 	{
 		if (arm64neon[i].inuse)
 			f.fprs[f.nfpr++] = static_cast<u8>(i);
+	}
+	// An open COP2 flag run lives in two reserved registers the allocator does
+	// not see; the callee spares them only under the attribute.
+	if (!EEFPU_MODEL_CALL_SPARES_MOST)
+	{
+		for (u32 mask = cop2FlagRunLiveNeonMask(); mask != 0; mask &= mask - 1)
+			f.fprs[f.nfpr++] = static_cast<u8>(std::countr_zero(mask));
 	}
 
 	f.frame = (f.ngpr * 8 + f.nfpr * 16 + 15u) & ~15u;

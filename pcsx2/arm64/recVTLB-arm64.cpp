@@ -232,6 +232,9 @@ static void vtlbGetLiveRegisterMasks(u32& gpr_bitmask, u32& fpr_bitmask)
 	// were compiled without re-materialization.
 	if (cop2ClampConstsValid())
 		fpr_bitmask |= (1u << NEON_RESERVED_COP2_CLAMPMAX) | (1u << NEON_RESERVED_COP2_CLAMPMIN);
+
+	// An open COP2 flag run's q21/q22 (cop2FlagRunClose).
+	fpr_bitmask |= cop2FlagRunLiveNeonMask();
 }
 
 // Emit a single fastmem load instruction and register backpatch info.

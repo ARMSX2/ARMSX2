@@ -165,6 +165,16 @@ static constexpr u32 NEON_RESERVED_EEFPU_UNSCALE = 11;
 static constexpr u32 NEON_RESERVED_COP2_CLAMPMAX = 25;
 static constexpr u32 NEON_RESERVED_COP2_CLAMPMIN = 26;
 
+// q21/q22 carry a run of COP2 macro FMACs' MAC and STATUS bits between the
+// FMACs and the point where the run is written to VU0 (cop2FlagRunClose in
+// iCOP2-arm64.cpp): q21 the OR of every FMAC's weighted flag lanes so far,
+// q22 the last FMAC's. Out of the allocator's pool, like q25/q26. They are
+// caller-saved: every C call closes the run first, and the fastmem fault
+// thunk saves them while a run is open (vtlbGetLiveRegisterMasks). Macro-mode
+// microVU emitters stay in q0-q3.
+static constexpr u32 NEON_RESERVED_COP2_FLAGRUN_ALL = 21;
+static constexpr u32 NEON_RESERVED_COP2_FLAGRUN_LAST = 22;
+
 // x86 type aliases — used by shared analysis code (iR5900Analysis.cpp)
 #define XMMTYPE_TEMP    NEONTYPE_TEMP
 #define XMMTYPE_GPRREG  NEONTYPE_GPRREG

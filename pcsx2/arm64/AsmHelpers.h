@@ -332,12 +332,14 @@ static constexpr u32 armPackLaneWeight(int lane, u32 keepMask, bool reverse, int
 // in ascending order — 4, 8, 12 — and a skipped one leaves its nibble holding
 // whatever the previous insert shifted through. The weight vector clears that.
 //
-// Emits 6 insns + the weight load, 8 with vExactZero, 9 with vOverflow.
+// armEmitPackSignZeroLanes stops before the horizontal add: it leaves each
+// lane's weighted bits in `vZero`, whose four lanes sum (and OR) to the MAC
+// value. Emits 4 insns + the weight load, 6 with vExactZero, 7 with vOverflow;
+// armEmitPackSignZeroBits adds the ADDV and the FMOV.
 template <typename LoadWeightsFn>
-__fi static void armEmitPackSignZeroBits(const vixl::aarch64::Register& dst,
-	const vixl::aarch64::VRegister& src, const vixl::aarch64::VRegister& vSign,
-	const vixl::aarch64::VRegister& vZero, const vixl::aarch64::VRegister& weights,
-	LoadWeightsFn&& load_weights,
+__fi static void armEmitPackSignZeroLanes(const vixl::aarch64::VRegister& src,
+	const vixl::aarch64::VRegister& vSign, const vixl::aarch64::VRegister& vZero,
+	const vixl::aarch64::VRegister& weights, LoadWeightsFn&& load_weights,
 	const vixl::aarch64::VRegister& vExactZero = vixl::aarch64::NoVReg,
 	const vixl::aarch64::VRegister& vOverflow = vixl::aarch64::NoVReg)
 {
@@ -352,6 +354,17 @@ __fi static void armEmitPackSignZeroBits(const vixl::aarch64::Register& dst,
 		armAsm->Sli(vZero.V4S(), vOverflow.V4S(), 12); // [31:12] = overflow
 	load_weights(weights);
 	armAsm->And(vZero.V16B(), vZero.V16B(), weights.V16B());
+}
+
+template <typename LoadWeightsFn>
+__fi static void armEmitPackSignZeroBits(const vixl::aarch64::Register& dst,
+	const vixl::aarch64::VRegister& src, const vixl::aarch64::VRegister& vSign,
+	const vixl::aarch64::VRegister& vZero, const vixl::aarch64::VRegister& weights,
+	LoadWeightsFn&& load_weights,
+	const vixl::aarch64::VRegister& vExactZero = vixl::aarch64::NoVReg,
+	const vixl::aarch64::VRegister& vOverflow = vixl::aarch64::NoVReg)
+{
+	armEmitPackSignZeroLanes(src, vSign, vZero, weights, load_weights, vExactZero, vOverflow);
 	armAsm->Addv(vixl::aarch64::VRegister(vZero.GetCode(), 32), vZero.V4S());
 	armAsm->Fmov(dst, vixl::aarch64::VRegister(vZero.GetCode(), 32));
 }

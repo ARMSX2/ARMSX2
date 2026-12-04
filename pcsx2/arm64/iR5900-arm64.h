@@ -923,12 +923,29 @@ struct Cop2VfCacheState
 		u32 lastUse;
 	} slot[5];
 	u32 tick;
+	// The COP2 flag run (cop2FlagRunClose in iCOP2-arm64.cpp) rides in the
+	// same state, so branch forks and side exits snapshot it with the cache.
+	// cop2VfCacheFlush leaves it alone; cop2VfCacheReset closes it.
+	bool flagRunOpen;
 };
 void cop2VfCacheReset();                              // block start: clear state (no emission)
 void cop2VfCacheFlush();                              // emit dirty writebacks + invalidate
 Cop2VfCacheState cop2VfCacheGetState();               // fork-tail peek support
 void cop2VfCacheSetState(const Cop2VfCacheState&);
 bool cop2OpPreservesVfCache(u32 code);                // classifier for recompileNextInstruction
+
+// A run of COP2 macro FMACs keeps MAC and STATUS in q21/q22 and writes them to
+// VU0 when it closes. cop2FlagRunClose emits that write when a run is open,
+// using only q21/q22 and [RSTATE]/[RVU0] (no GPR, no NZCV), so it may be
+// emitted inside any instruction: iFlushCall, the VU0 sync seam and the loop
+// back-edge call it, and recompileNextInstruction calls it before every
+// instruction cop2FlagRunClosesBefore names (other readers and writers of MAC
+// and STATUS, and the stores that can start VU0). cop2FlagRunLiveNeonMask is
+// the q21/q22 bits while a run is open, for code that saves live registers
+// around a call it emits itself.
+void cop2FlagRunClose();
+bool cop2FlagRunClosesBefore(u32 code);
+u32 cop2FlagRunLiveNeonMask();
 
 // SL-13: compile-time validity of the q25/q26 clamp-constant broadcasts
 // (defined in iCOP2-arm64.cpp — see cop2EnsureClampConsts for the full
