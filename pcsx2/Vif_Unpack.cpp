@@ -94,16 +94,19 @@ static void UNPACK_V4(u32* dest, const T* src)
 	writeXYZW<tParam>(OFFSET_W, *(dest+3), *(src+3));
 }
 
-// V4_5 unpacks do not support the MODE register, and act as mode==0 always.
-template< uint idx, bool doMask >
+// V4-5 never adds the row. On the console mode 1 writes the value as mode 0
+// does, and modes 2 and 3 both write the value and set the row to it, as
+// mode 3 does.
+template< uint idx, uint mode, bool doMask >
 static void UNPACK_V4_5(u32 *dest, const u32* src)
 {
+	constexpr uint m = (mode >= 2) ? 3 : 0;
 	u32 data = *src;
 
-	writeXYZW<idx,0,doMask>(OFFSET_X, *(dest+0),	((data & 0x001f) << 3));
-	writeXYZW<idx,0,doMask>(OFFSET_Y, *(dest+1),	((data & 0x03e0) >> 2));
-	writeXYZW<idx,0,doMask>(OFFSET_Z, *(dest+2),	((data & 0x7c00) >> 7));
-	writeXYZW<idx,0,doMask>(OFFSET_W, *(dest+3),	((data & 0x8000) >> 8));
+	writeXYZW<idx,m,doMask>(OFFSET_X, *(dest+0),	((data & 0x001f) << 3));
+	writeXYZW<idx,m,doMask>(OFFSET_Y, *(dest+1),	((data & 0x03e0) >> 2));
+	writeXYZW<idx,m,doMask>(OFFSET_Z, *(dest+2),	((data & 0x7c00) >> 7));
+	writeXYZW<idx,m,doMask>(OFFSET_W, *(dest+3),	((data & 0x8000) >> 8));
 }
 
 static void UNPACK_INVALID(u32* dest, const u32* src)
@@ -136,29 +139,29 @@ static void UNPACK_INVALID(u32* dest, const u32* src)
 	(UNPACKFUNCTYPE)_unpk(usn,16)	UNPACK_##vt<idx, mode, doMask, usn##16>, \
 	(UNPACKFUNCTYPE)_unpk(usn,8)	UNPACK_##vt<idx, mode, doMask, usn##8> \
 
-#define UnpackV4_5set(idx, doMask) \
-	(UNPACKFUNCTYPE)_unpk(u,32) UNPACK_V4_5<idx, doMask> \
+#define UnpackV4_5set(idx, mode, doMask) \
+	(UNPACKFUNCTYPE)_unpk(u,32) UNPACK_V4_5<idx, mode, doMask> \
 
 #define UnpackModeSet(idx, mode) \
 	UnpackFuncSet( S,  idx, mode, s, 0 ), _unpk_invalid,  \
 	UnpackFuncSet( V2, idx, mode, s, 0 ), _unpk_invalid,  \
 	UnpackFuncSet( V4, idx, mode, s, 0 ), _unpk_invalid,  \
-	UnpackFuncSet( V4, idx, mode, s, 0 ), UnpackV4_5set(idx, 0), \
+	UnpackFuncSet( V4, idx, mode, s, 0 ), UnpackV4_5set(idx, mode, 0), \
  \
 	UnpackFuncSet( S,  idx, mode, s, 1 ), _unpk_invalid,  \
 	UnpackFuncSet( V2, idx, mode, s, 1 ), _unpk_invalid,  \
 	UnpackFuncSet( V4, idx, mode, s, 1 ), _unpk_invalid,  \
-	UnpackFuncSet( V4, idx, mode, s, 1 ), UnpackV4_5set(idx, 1), \
+	UnpackFuncSet( V4, idx, mode, s, 1 ), UnpackV4_5set(idx, mode, 1), \
  \
 	UnpackFuncSet( S,  idx, mode, u, 0 ), _unpk_invalid,  \
 	UnpackFuncSet( V2, idx, mode, u, 0 ), _unpk_invalid,  \
 	UnpackFuncSet( V4, idx, mode, u, 0 ), _unpk_invalid,  \
-	UnpackFuncSet( V4, idx, mode, u, 0 ), UnpackV4_5set(idx, 0), \
+	UnpackFuncSet( V4, idx, mode, u, 0 ), UnpackV4_5set(idx, mode, 0), \
  \
 	UnpackFuncSet( S,  idx, mode, u, 1 ), _unpk_invalid,  \
 	UnpackFuncSet( V2, idx, mode, u, 1 ), _unpk_invalid,  \
 	UnpackFuncSet( V4, idx, mode, u, 1 ), _unpk_invalid,  \
-	UnpackFuncSet( V4, idx, mode, u, 1 ), UnpackV4_5set(idx, 1)
+	UnpackFuncSet( V4, idx, mode, u, 1 ), UnpackV4_5set(idx, mode, 1)
 
 alignas(16) const UNPACKFUNCTYPE VIFfuncTable[2][4][4 * 4 * 2 * 2] =
 {
@@ -253,6 +256,10 @@ template void vifUnpackSetup<0>(const u32 *data);
 template void vifUnpackSetup<1>(const u32 *data);
 
 alignas(16) nVifStruct nVif[2];
+
+#ifdef PCSX2_RECOMPILER_TESTS
+bool g_vif_test_c_unpack = false;
+#endif
 
 // Interpreter-style SSE unpacks.  Array layout matches the interpreter C unpacks.
 //  ([USN][Masking][Unpack Type]) [curCycle]

@@ -384,7 +384,10 @@ void VifUnpackNEON_Dynarec::CompileRoutine()
 	const int skipSize = blockSize - cycleSize;
 
 	uint vNum = vB.num ? vB.num : 256;
-	doMode = (upkNum == 0xf) ? 0 : doMode; // V4_5 has no mode feature.
+	// V4-5 never adds the row: mode 1 acts as mode 0, and modes 2 and 3 both
+	// set the row to the value, as mode 3 does.
+	if (upkNum == 0xf)
+		doMode = (doMode >= 2) ? 3 : 0;
 	UnpkNoOfIterations = 0;
 	VIF_LOG("Compiling new block, unpack number %x, mode %x, masking %x, vNum %x", upkNum, doMode, doMask, vNum);
 
@@ -542,6 +545,14 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	//);
 
 	// Seach in cache before trying to compile the block
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (g_vif_test_c_unpack)
+	{
+		_nVifUnpack(idx, data, vifRegs.mode, isFill);
+		return;
+	}
+#endif
+
 	nVifBlock* b = v.vifBlocks.find(block);
 	if (!b) [[unlikely]]
 	{

@@ -46,6 +46,12 @@ alignas(16) extern u32      nVifMask[3][4][4];         // [MaskNumber][CycleNumb
 
 static constexpr bool newVifDynaRec = 1; // Use code in Vif_Dynarec.inl
 
+#ifdef PCSX2_RECOMPILER_TESTS
+// Tests set this to send every unpack through the C unpacker, the path an
+// unpack takes when it would run past the end of VU data memory.
+extern bool g_vif_test_c_unpack;
+#endif
+
 /// Generated VIF unpackers share the VM executable-code allocation.  The
 /// interpreter-only iOS path deliberately leaves that allocation absent, so
 /// every VIF dispatch site must use this capability check before touching a

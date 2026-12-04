@@ -17,9 +17,13 @@
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
 
+#include "vif_console_cases.h"
+
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 #include <gtest/gtest.h>
 
@@ -81,6 +85,7 @@ protected:
 	void TearDown() override
 	{
 		vu1Thread.WaitVU();
+		g_vif_test_c_unpack = false;
 		EmuConfig.Speedhacks.vuThread = m_vu_thread;
 		EmuConfig.Cpu.Recompiler.EnableVU1 = m_rec_vu1;
 		vu1Thread.Reset();
@@ -138,6 +143,109 @@ protected:
 		for (u32 i = 0; i < 4; i++)
 			q[i] = idx ? vifRead32<1>(VIF1_COL0 + i * 0x10) : vifRead32<0>(VIF0_COL0 + i * 0x10);
 		return q;
+	}
+
+	// Runs one console case and returns a line per word that differs from the
+	// console: the 16 quadwords at the case's destination, and R0-R3/C0-C3.
+	static std::vector<std::string> RunConsoleCase(const vif_console::Case& c, bool mtvu, bool c_unpack)
+	{
+		using namespace vif_console;
+		BeginArm(mtvu);
+		g_vif_test_c_unpack = c_unpack;
+		for (u32 s = c.first_step; s < c.first_step + c.steps; s++)
+		{
+			const Step& st = kSteps[s];
+			switch (st.op)
+			{
+				case kPacket:
+				case kPacketThenGap:
+				{
+					std::vector<u32> words(&kPool[st.a], &kPool[st.a] + st.words);
+					std::vector<u32> after;
+					if (st.op == kPacketThenGap)
+						after.assign(&kPool[st.a + st.words], &kPool[st.a + st.words] + 4);
+					Transfer(st.vif, std::move(words), std::move(after));
+					break;
+				}
+				case kStore:
+					memWrite32(st.a, st.b);
+					break;
+				case kFbrst:
+					memWrite32(st.vif ? VIF1_FBRST : VIF0_FBRST, st.a);
+					break;
+			}
+		}
+		vu1Thread.WaitVU();
+		g_vif_test_c_unpack = false;
+
+		std::vector<std::string> bad;
+		char line[96];
+		const u32 base = c.vif ? 0x100 : 0x40;
+		const u8* mem = c.vif ? VU1.Mem : VU0.Mem;
+		for (u32 k = 0; k < 16; k++)
+		{
+			Quad want = {kSentinel, kSentinel, kSentinel, kSentinel};
+			for (u32 q = c.first_qw; q < c.first_qw + c.qws; q++)
+			{
+				if (kQws[q].qw == k)
+					std::memcpy(want.data(), kQws[q].v, 16);
+			}
+			Quad got;
+			std::memcpy(got.data(), mem + (base + k) * 16, 16);
+			for (u32 l = 0; l < 4; l++)
+			{
+				if (got[l] == want[l])
+					continue;
+				std::snprintf(line, sizeof(line), "qw %03X.%c emulator %08X console %08X", base + k, "xyzw"[l], got[l], want[l]);
+				bad.emplace_back(line);
+			}
+		}
+		const Quad row = Rows(c.vif);
+		const Quad col = Cols(c.vif);
+		for (u32 l = 0; l < 4; l++)
+		{
+			if (row[l] != c.row[l])
+			{
+				std::snprintf(line, sizeof(line), "R%u emulator %08X console %08X", l, row[l], c.row[l]);
+				bad.emplace_back(line);
+			}
+			if (col[l] != c.col[l])
+			{
+				std::snprintf(line, sizeof(line), "C%u emulator %08X console %08X", l, col[l], c.col[l]);
+				bad.emplace_back(line);
+			}
+		}
+		return bad;
+	}
+
+	// Runs every console case that exercises one of `rules` and none of
+	// `skip`, in every arm: the unpack dynarec and the C unpacker, and for
+	// VIF1 each with MTVU off and on. `skip_c` adds rules the C unpacker does
+	// not have yet, `skip_mtvu` rules MTVU does not.
+	static void RunConsoleCases(u32 rules, u32 skip, u32 skip_c = 0, u32 skip_mtvu = 0)
+	{
+		u32 ran = 0;
+		for (const vif_console::Case& c : vif_console::kCases)
+		{
+			if (!(c.exercises & rules) || (c.exercises & skip))
+				continue;
+			for (const bool c_unpack : {false, true})
+			{
+				for (const bool mtvu : {false, true})
+				{
+					if ((mtvu && !c.vif) || (c_unpack && (c.exercises & skip_c)) || (mtvu && (c.exercises & skip_mtvu)))
+						continue;
+					const std::vector<std::string> bad = RunConsoleCase(c, mtvu, c_unpack);
+					ran++;
+					for (const std::string& b : bad)
+					{
+						ADD_FAILURE() << c.name << " (VIF" << int(c.vif) << (c_unpack ? ", C unpacker" : ", dynarec")
+									  << (mtvu ? ", MTVU on" : "") << "): " << b;
+					}
+				}
+			}
+		}
+		EXPECT_GT(ran, 0u) << "no case ran";
 	}
 
 	static Quad MemQw(u32 idx, u32 qw)
@@ -359,6 +467,14 @@ TEST_F(VifConsole, ResetAbandonsDataThatWasWaiting)
 			}
 		}
 	}
+}
+
+// V4-5 never adds the row. In modes 2 and 3 the console writes the value and
+// sets the row to it; mode 1 writes the value and leaves the row.
+TEST_F(VifConsole, V45SetsTheRowInModes2And3)
+{
+	using namespace vif_console;
+	RunConsoleCases(kV45, kM3P | kFILL | kV3N | kEND, kV23, kPAST);
 }
 
 } // namespace
