@@ -13979,7 +13979,6 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 			g_gs_device->DrawRow(m_conf, m_states.Device(m_draw_entry));
 		else
 			g_gs_device->RenderHW(m_conf);
-		g_gs_device->RenderHW(m_conf);
 		ZeroFGHudSidePass(rt, tex);
 	}
 	else
