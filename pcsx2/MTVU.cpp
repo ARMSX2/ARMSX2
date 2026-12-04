@@ -121,6 +121,7 @@ void VU_Thread::Reset()
 	vuCycleIdx = 0;
 	m_ato_write_pos = 0;
 	m_write_pos = 0;
+	m_notify_pending = false;
 	m_ato_read_pos = 0;
 	m_read_pos = 0;
 	std::memset(&vif, 0, sizeof(vif));
@@ -429,6 +430,7 @@ void VU_Thread::Apply_MTVUChanges(u32 interrupts)
 
 void VU_Thread::KickStart()
 {
+	m_notify_pending = false;
 	semaEvent.NotifyOfWork();
 }
 
@@ -440,6 +442,9 @@ bool VU_Thread::IsDone()
 void VU_Thread::WaitVU()
 {
 	MTVU_LOG("MTVU - WaitVU!");
+	// WaitForEmpty takes an idle VU thread as an empty ring, so it must have been told about
+	// everything written.
+	FlushKick();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
 	semaEvent.WaitForEmpty();
 	EECycleRateSampler::EndVU1Wait(wait_begin);
@@ -482,7 +487,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 	Write(size);
 	Write(data, size);
 	CommitWritePos();
-	KickStart();
+	m_notify_pending = true;
 }
 
 void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)
@@ -494,7 +499,7 @@ void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)
 	Write(size);
 	Write(data, size);
 	CommitWritePos();
-	KickStart();
+	m_notify_pending = true;
 }
 
 void VU_Thread::WriteDataMem(u32 vu_data_addr, const void* data, u32 size)
@@ -506,7 +511,7 @@ void VU_Thread::WriteDataMem(u32 vu_data_addr, const void* data, u32 size)
 	Write(size);
 	Write(data, size);
 	CommitWritePos();
-	KickStart();
+	m_notify_pending = true;
 }
 
 void VU_Thread::WriteCol(vifStruct& _vif)
@@ -516,7 +521,7 @@ void VU_Thread::WriteCol(vifStruct& _vif)
 	Write(MTVU_VIF_WRITE_COL);
 	Write(&_vif.MaskCol, sizeof(_vif.MaskCol));
 	CommitWritePos();
-	KickStart();
+	m_notify_pending = true;
 }
 
 void VU_Thread::WriteRow(vifStruct& _vif)
@@ -526,5 +531,5 @@ void VU_Thread::WriteRow(vifStruct& _vif)
 	Write(MTVU_VIF_WRITE_ROW);
 	Write(&_vif.MaskRow, sizeof(_vif.MaskRow));
 	CommitWritePos();
-	KickStart();
+	m_notify_pending = true;
 }

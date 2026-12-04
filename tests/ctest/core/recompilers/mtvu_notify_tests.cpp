@@ -70,4 +70,35 @@ TEST_F(MtvuNotify, WaitVuSeesDataWrittenToAnIdleVuThread)
 	}
 }
 
+// A data write alone leaves an idle VU1 thread asleep: data items are
+// notified with the next program launch, wait or event test, not one by one.
+TEST_F(MtvuNotify, DataWriteAloneDoesNotWakeAnIdleVuThread)
+{
+	*reinterpret_cast<u32*>(&VU1.Mem[kAddr]) = 0;
+	LetVuThreadSleep();
+	const u32 value = 0x5EEDBEEFu;
+	vu1Thread.WriteDataMem(kAddr, &value, sizeof(value));
+	std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	EXPECT_FALSE(vu1Thread.IsDone()) << "the VU1 thread was woken by a data write";
+	vu1Thread.WaitVU();
+	EXPECT_EQ(ReadMem(), value);
+}
+
+// FlushKick wakes an idle VU1 thread for work written before it, without a
+// wait on the EE side.
+TEST_F(MtvuNotify, FlushKickWakesAnIdleVuThread)
+{
+	*reinterpret_cast<u32*>(&VU1.Mem[kAddr]) = 0;
+	LetVuThreadSleep();
+	const u32 value = 0x600DF00Du;
+	vu1Thread.WriteDataMem(kAddr, &value, sizeof(value));
+	vu1Thread.FlushKick();
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (!vu1Thread.IsDone() && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::yield();
+	ASSERT_TRUE(vu1Thread.IsDone()) << "the VU1 thread did not drain its ring after FlushKick";
+	vu1Thread.WaitVU();
+	EXPECT_EQ(ReadMem(), value);
+}
+
 } // namespace

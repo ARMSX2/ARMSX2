@@ -633,7 +633,12 @@ __fi void _cpuEventTest_Shared()
 	if (VU0.VI[REG_VPU_STAT].UL & 0x1)
 		CpuVU0->ExecuteBlock();
 	if (THREAD_VU1)
+	{
+		// The DMA work above queues VIF1 data for the VU thread without notifying it; notify once
+		// for all of it before returning to guest code.
+		vu1Thread.FlushKick();
 		vu1Thread.Get_MTVUChanges();
+	}
 	else if (VU0.VI[REG_VPU_STAT].UL & 0x100)
 		CpuVU1->ExecuteBlock();
 
