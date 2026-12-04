@@ -1160,6 +1160,12 @@ VkResult VKSwapChain::AcquireNextImage()
 	// Use a different semaphore for each image.
 	m_current_semaphore = (m_current_semaphore + 1) % static_cast<u32>(m_semaphores.size());
 
+	// Acquire and present on one swap chain must not overlap (the swap chain is externally synchronized in both), and
+	// frame generation's present thread may still be presenting the previous frame's images: they go out first. Not
+	// under QueueMutex: an acquire can wait for an image that only those presents give back. Their GPU work finished
+	// before the thread presents them, so in steady state this waits for the presents alone.
+	VKPresentThread::Flush();
+
 	const bool stats = s_stats_enabled.load(std::memory_order_relaxed);
 	const Common::Timer::Value t_start = stats ? Common::Timer::GetCurrentValue() : 0;
 	// ★ Bounded, NOT UINT64_MAX. On Android the surface can be destroyed under us (background,

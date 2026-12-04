@@ -18,8 +18,9 @@ class VKSwapChain;
 /// while the GS thread records, submits and goes on.
 ///
 /// On Adreno the graphics and present queue are one VkQueue, which Vulkan wants used by one thread at a time: every
-/// submit and present on the GS device takes QueueMutex(), and whatever presents on its own, idles the device or retires
-/// the swap chain calls Flush() first.
+/// submit and present on the GS device takes QueueMutex(), and whatever presents on its own, acquires a swap chain image
+/// (acquire and present on one swap chain must not overlap), idles the device or retires the swap chain calls Flush()
+/// first. Frame generation's own acquires come after WaitPending(0) at the start of its frame.
 namespace VKPresentThread
 {
 	inline constexpr u32 MAX_PRESENTS = 4;
