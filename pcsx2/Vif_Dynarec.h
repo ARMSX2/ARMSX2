@@ -14,7 +14,9 @@ typedef void (*nVifrecCall)(uptr dest, uptr src);
 extern void _nVifUnpack(int idx, const u8* data, uint mode, bool isFill);
 extern void dVifReset(int idx);
 extern void dVifRelease(int idx);
+#if defined(_M_X86)
 extern void VifUnpackSSE_Init();
+#endif
 
 _vifT extern void dVifUnpack(const u8* data, bool isFill);
 
@@ -46,8 +48,11 @@ struct nVifStruct
 extern void resetNewVif(int idx);
 
 alignas(16) extern nVifStruct nVif[2];
+#if defined(_M_X86)
+// The x86 build's generated interpreter unpackers.
 alignas(16) extern nVifCall nVifUpk[(2 * 2 * 16) * 4]; // ([USN][Masking][Unpack Type]) [curCycle]
 alignas(16) extern u32      nVifMask[3][4][4];         // [MaskNumber][CycleNumber][Vector]
+#endif
 
 static constexpr bool newVifDynaRec = 1; // Use code in Vif_Dynarec.inl
 

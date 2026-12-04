@@ -78,16 +78,21 @@ namespace HostMemoryMap
 	static constexpr u32 mVU1recOffset = mVU0recOffset + mVU0recSize;
 	static constexpr u32 mVU1recSize = 0x4000000;
 
+#if defined(_M_X86)
 	// SSE-optimized VIF unpack functions (1mb)
 	static constexpr u32 VIFUnpackRecOffset = mVU1recOffset + mVU1recSize;
 	static constexpr u32 VIFUnpackRecSize = 0x100000;
 
 	// Software Renderer JIT buffer (64mb)
 	static constexpr u32 SWrecOffset = VIFUnpackRecOffset + VIFUnpackRecSize;
+#else
+	// Software Renderer JIT buffer (64mb)
+	static constexpr u32 SWrecOffset = mVU1recOffset + mVU1recSize;
+#endif
 	static constexpr u32 SWrecSize = 0x04000000;
 
 	// Overall size.
-	static constexpr u32 CodeSize = SWrecOffset + SWrecSize; // 305 mb
+	static constexpr u32 CodeSize = SWrecOffset + SWrecSize; // 305 mb (x86), 304 mb
 } // namespace HostMemoryMap
 
 
@@ -153,8 +158,10 @@ namespace SysMemory
 	__fi static u8* GetVU0RecEnd() { return GetCodePtr(HostMemoryMap::mVU0recOffset + HostMemoryMap::mVU0recSize); }
 	__fi static u8* GetVU1Rec() { return GetCodePtr(HostMemoryMap::mVU1recOffset); }
 	__fi static u8* GetVU1RecEnd() { return GetCodePtr(HostMemoryMap::mVU1recOffset + HostMemoryMap::mVU1recSize); }
+#if defined(_M_X86)
 	__fi static u8* GetVIFUnpackRec() { return GetCodePtr(HostMemoryMap::VIFUnpackRecOffset); }
 	__fi static u8* GetVIFUnpackRecEnd() { return GetCodePtr(HostMemoryMap::VIFUnpackRecOffset + HostMemoryMap::VIFUnpackRecSize); }
+#endif
 	__fi static u8* GetSWRec() { return GetCodePtr(HostMemoryMap::SWrecOffset); }
 	__fi static u8* GetSWRecEnd() { return GetCodePtr(HostMemoryMap::SWrecOffset + HostMemoryMap::SWrecSize); }
 

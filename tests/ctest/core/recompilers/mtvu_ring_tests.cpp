@@ -144,13 +144,6 @@ protected:
 		m_mem1 = std::make_unique<u8[]>(VU1_MEMSIZE);
 		std::memcpy(m_mem1.get(), VU1.Mem, VU1_MEMSIZE);
 
-		static bool unpackers_ready = false;
-		if (!unpackers_ready)
-		{
-			VifUnpackSSE_Init();
-			unpackers_ready = true;
-		}
-
 		EmuConfig.Cpu.Recompiler.EnableVU1 = true;
 		EmuConfig.Speedhacks.vuThread = true;
 		// A launch must not mark VU1 busy, or the next MSCAL would stall the stream; and a busy

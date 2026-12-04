@@ -260,26 +260,6 @@ void VifUnpackNEON_Dynarec::ModUnpack(int upknum, bool PostOp)
 			}
 			break;
 
-		case 8:
-			if (PostOp)
-			{
-				UnpkLoopIteration++;
-				UnpkLoopIteration = UnpkLoopIteration & 0x1;
-			}
-			break;
-		case 9:
-			if (!PostOp)
-			{
-				UnpkLoopIteration++;
-			}
-			break;
-		case 10:
-			if (!PostOp)
-			{
-				UnpkLoopIteration++;
-			}
-			break;
-
 		case 12:
 			break;
 		case 13:
@@ -517,9 +497,9 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	// Warning the order of data in hash_key/key0/key1 depends on the nVifBlock struct
 	u32 hash_key = (u32)(upkType & 0xFF) << 8 | (vifRegs.num & 0xFF);
 
-	u32 key1 = ((u32)vifRegs.cycle.wl << 24) | ((u32)vifRegs.cycle.cl << 16) | ((u32)(vif.start_aligned & 0xFF) << 8) | ((u32)vifRegs.mode & 0xFF);
-	if ((upkType & 0xf) != 9)
-		key1 &= 0xFFFF01FF;
+	// Only the data's position in its 64-bit unit (start_aligned's low bit)
+	// changes the code.
+	u32 key1 = ((u32)vifRegs.cycle.wl << 24) | ((u32)vifRegs.cycle.cl << 16) | ((u32)(vif.start_aligned & 1) << 8) | ((u32)vifRegs.mode & 0xFF);
 
 	// Zero out the mask parameter if it's unused -- games leave random junk
 	// values here which cause false recblock cache misses.

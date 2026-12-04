@@ -268,8 +268,6 @@ namespace RecCrashReport
 				case Area::Vu1Shared:
 				case Area::Vu1Blocks:
 					return {HostMemoryMap::mVU1recOffset, HostMemoryMap::mVU1recSize};
-				case Area::VifUnpack:
-					return {HostMemoryMap::VIFUnpackRecOffset, HostMemoryMap::VIFUnpackRecSize};
 				case Area::SwRenderer:
 					return {HostMemoryMap::SWrecOffset, HostMemoryMap::SWrecSize};
 				default:
@@ -562,8 +560,6 @@ namespace RecCrashReport
 			w.area = Part(pc, l.vu_blocks_start[0], 0, 0, Area::Vu0Shared, Area::Vu0Blocks, Area::Vu0Blocks, Area::Vu0Blocks);
 		else if (in(HostMemoryMap::mVU1recOffset, HostMemoryMap::mVU1recSize))
 			w.area = Part(pc, l.vu_blocks_start[1], 0, 0, Area::Vu1Shared, Area::Vu1Blocks, Area::Vu1Blocks, Area::Vu1Blocks);
-		else if (in(HostMemoryMap::VIFUnpackRecOffset, HostMemoryMap::VIFUnpackRecSize))
-			w.area = Area::VifUnpack;
 		else
 			w.area = Area::SwRenderer;
 		w.region_offset = off - RegionOf(w.area).offset;
@@ -593,8 +589,6 @@ namespace RecCrashReport
 			case Area::Vu1Shared:
 			case Area::Vu1Blocks:
 				return "microVU1";
-			case Area::VifUnpack:
-				return "VIF unpack functions";
 			case Area::SwRenderer:
 				return "GS software renderer";
 			default:

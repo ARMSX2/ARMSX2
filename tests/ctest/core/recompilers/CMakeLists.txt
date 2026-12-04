@@ -110,6 +110,7 @@ add_pcsx2_test(recompiler_tests
 	ee_timer_count_read_race_tests.cpp
 	vtlb_get_guest_address_tests.cpp
 	vif_unpack_dynarec_tests.cpp
+	vif_unpack_sweep_tests.cpp
 	ee_vu0_cop2_maxmini_conv_tests.cpp
 	ee_vu0_cop2_madd_clamp_tests.cpp
 	ee_vu0_cop2_sub_mul_clamp_tests.cpp

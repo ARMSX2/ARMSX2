@@ -334,8 +334,8 @@ add_library(emucore SHARED
 )
 
 # Android before 10 (API 29) has no ELF TLS. Its linker ignores R_AARCH64_TLSDESC, so the descriptor
-# stays zero and the first thread_local access calls address 0 (armSetAsmPtr in VifUnpackSSE_Init,
-# at every game start). A build whose minimum API is below 29 must use emulated TLS.
+# stays zero and the first thread_local access calls address 0 (the JIT's first armSetAsmPtr, at
+# every game start). A build whose minimum API is below 29 must use emulated TLS.
 #
 # The compiler already chooses emulated TLS for API 26, but the core reaches this link as ThinLTO
 # bitcode (PCSX2_LTO), and this link line carries no -flto. Without it the clang driver does not

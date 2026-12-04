@@ -150,14 +150,6 @@ protected:
 		std::memcpy(m_mem0.get(), VU0.Mem, VU0_MEMSIZE);
 		std::memcpy(m_mem1.get(), VU1.Mem, VU1_MEMSIZE);
 
-		// The unpack falls back to the generated interpreter unpackers in some
-		// cases; VMManager makes them at start-up and this harness does not.
-		static bool unpackers_ready = false;
-		if (!unpackers_ready)
-		{
-			VifUnpackSSE_Init();
-			unpackers_ready = true;
-		}
 	}
 
 	void TearDown() override

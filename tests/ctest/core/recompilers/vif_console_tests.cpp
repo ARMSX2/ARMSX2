@@ -38,6 +38,7 @@ constexpr u32 kStMask = 0x20000000u;
 constexpr u32 kStRow = 0x30000000u;
 constexpr u32 kStCol = 0x31000000u;
 constexpr u32 kSentinel = 0xDEADBEEFu;
+constexpr u32 kEveryCase = ~0u;
 
 struct VifSetup
 {
@@ -74,12 +75,6 @@ protected:
 		std::memcpy(m_mem0.get(), VU0.Mem, VU0_MEMSIZE);
 		std::memcpy(m_mem1.get(), VU1.Mem, VU1_MEMSIZE);
 
-		static bool unpackers_ready = false;
-		if (!unpackers_ready)
-		{
-			VifUnpackSSE_Init();
-			unpackers_ready = true;
-		}
 	}
 
 	void TearDown() override
@@ -227,7 +222,7 @@ protected:
 		u32 ran = 0;
 		for (const vif_console::Case& c : vif_console::kCases)
 		{
-			if (!(c.exercises & rules) || (c.exercises & skip))
+			if ((rules != kEveryCase && !(c.exercises & rules)) || (c.exercises & skip))
 				continue;
 			for (const bool c_unpack : {false, true})
 			{
@@ -505,6 +500,22 @@ TEST_F(VifConsole, FillWritesHoldThePairOfTheNextElement)
 {
 	using namespace vif_console;
 	RunConsoleCases(kFILL, kV3N, kV23);
+}
+
+// V2 writes (x, y, x, w): w is y when y lies in x's 64-bit unit of the stream,
+// else 0. V3's W is the next component-sized field of the stream when it lies
+// in the 64-bit unit of the element's last byte, else 0. For V3-16 and V3-8
+// the pattern repeats every four and eight elements.
+TEST_F(VifConsole, V2AndV3WLaneFollowTheStreamsUnits)
+{
+	using namespace vif_console;
+	RunConsoleCases(kV3N | kV23, 0);
+}
+
+// Every captured case, in every arm.
+TEST_F(VifConsole, EveryCapturedCase)
+{
+	RunConsoleCases(kEveryCase, 0);
 }
 
 } // namespace

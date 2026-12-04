@@ -3659,7 +3659,9 @@ void VMManager::InitializeCPUProviders()
 	CpuMicroVU0.Reserve();
 	CpuMicroVU1.Reserve();
 
+#if defined(_M_X86)
 	VifUnpackSSE_Init();
+#endif
 	s_cpu_providers_initialized = true;
 }
 

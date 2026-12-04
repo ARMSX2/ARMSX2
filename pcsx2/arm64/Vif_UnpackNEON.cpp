@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "Vif_UnpackNEON.h"
-#include "common/Perf.h"
 
 namespace a64 = vixl::aarch64;
 
@@ -214,13 +213,22 @@ void VifUnpackNEON_Base::xUPK_V2_8() const
 	}
 }
 
+// V3's W lane on the console is the next component-sized field of the stream
+// when it lies in the 64-bit unit of the element's last byte, else 0. The
+// position is known when the block is compiled, so each element is a load
+// and, where the next field starts a new unit, a zeroed lane.
+bool VifUnpackNEON_Base::V3KeepsW(int cs) const
+{
+	return ((SrcUnitPos() + 3 * cs) & 7) != 0;
+}
+
 void VifUnpackNEON_Base::xUPK_V3_32() const
 {
 	if (IsInputMasked())
 		return;
 
 	armAsm->Ldr(destReg, srcIndirect);
-	if (UnpkLoopIteration != IsAligned)
+	if (!V3KeepsW(4))
 		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
@@ -230,15 +238,8 @@ void VifUnpackNEON_Base::xUPK_V3_16() const
 		return;
 
 	xPMOVXX16(destReg);
-
-	//With V3-16, it takes the first vector from the next position as the W vector
-	//However - IF the end of this iteration of the unpack falls on a quadword boundary, W becomes 0
-	//IsAligned is the position through the current QW in the vif packet
-	//Iteration counts where we are in the packet.
-	int result = (((UnpkLoopIteration / 4) + 1 + (4 - IsAligned)) & 0x3);
-
-	if ((UnpkLoopIteration & 0x1) == 0 && result == 0)
-		armAsm->Ins(destReg.V4S(), 3, a64::wzr); //zero last word on QW boundary if whole 32bit word is used - tested on ps2
+	if (!V3KeepsW(2))
+		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
 void VifUnpackNEON_Base::xUPK_V3_8() const
@@ -247,7 +248,7 @@ void VifUnpackNEON_Base::xUPK_V3_8() const
 		return;
 
 	xPMOVXX8(destReg);
-	if (UnpkLoopIteration != IsAligned)
+	if (!V3KeepsW(1))
 		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
@@ -417,78 +418,4 @@ void VifUnpackNEON_Base::xFill(int upknum) const
 		armAsm->Dup(destReg.V4S(), destReg.V4S(), 0);
 	else
 		armAsm->Dup(destReg.V2D(), destReg.V2D(), 0);
-}
-
-// =====================================================================================================
-//  VifUnpackSSE_Simple
-// =====================================================================================================
-
-VifUnpackNEON_Simple::VifUnpackNEON_Simple(bool usn_, bool domask_, int curCycle_)
-{
-	curCycle = curCycle_;
-	usn = usn_;
-	doMask = domask_;
-	IsAligned = true;
-}
-
-void VifUnpackNEON_Simple::doMaskWrite(const vixl::aarch64::VRegister& regX) const
-{
-	armAsm->Ldr(a64::q7, dstIndirect);
-
-	int offX = std::min(curCycle, 3);
-	armMoveAddressToReg(RXVIXLSCRATCH, nVifMask);
-	armAsm->Ldr(a64::q29, a64::MemOperand(RXVIXLSCRATCH, reinterpret_cast<const u8*>(nVifMask[0][offX]) - reinterpret_cast<const u8*>(nVifMask)));
-	armAsm->Ldr(a64::q30, a64::MemOperand(RXVIXLSCRATCH, reinterpret_cast<const u8*>(nVifMask[1][offX]) - reinterpret_cast<const u8*>(nVifMask)));
-	armAsm->Ldr(a64::q31, a64::MemOperand(RXVIXLSCRATCH, reinterpret_cast<const u8*>(nVifMask[2][offX]) - reinterpret_cast<const u8*>(nVifMask)));
-	armAsm->And(regX.V16B(), regX.V16B(), a64::q29.V16B());
-	armAsm->And(a64::q7.V16B(), a64::q7.V16B(), a64::q30.V16B());
-	armAsm->Orr(regX.V16B(), regX.V16B(), a64::q31.V16B());
-	armAsm->Orr(regX.V16B(), regX.V16B(), a64::q7.V16B());
-	armAsm->Str(regX, dstIndirect);
-}
-
-// ecx = dest, edx = src
-static void nVifGen(int usn, int mask, int curCycle)
-{
-
-	int usnpart = usn * 2 * 16;
-	int maskpart = mask * 16;
-
-	VifUnpackNEON_Simple vpugen(!!usn, !!mask, curCycle);
-
-	for (int i = 0; i < 16; ++i)
-	{
-		nVifCall& ucall(nVifUpk[((usnpart + maskpart + i) * 4) + curCycle]);
-		ucall = NULL;
-		if (nVifT[i] == 0)
-			continue;
-
-		ucall = (nVifCall)armStartBlock();
-		vpugen.xUnpack(i);
-		vpugen.xMovDest();
-		armAsm->Ret();
-		armEndBlock();
-	}
-}
-
-void VifUnpackSSE_Init()
-{
-	DevCon.WriteLn("Generating NEON-optimized unpacking functions for VIF interpreters...");
-
-	HostSys::BeginCodeWrite();
-	armSetAsmPtr(SysMemory::GetVIFUnpackRec(), SysMemory::GetVIFUnpackRecEnd() - SysMemory::GetVIFUnpackRec(), nullptr);
-
-	for (int a = 0; a < 2; a++)
-	{
-		for (int b = 0; b < 2; b++)
-		{
-			for (int c = 0; c < 4; c++)
-			{
-				nVifGen(a, b, c);
-			}
-		}
-	}
-
-	Perf::any.Register(SysMemory::GetVIFUnpackRec(), armGetAsmPtr() - SysMemory::GetVIFUnpackRec(), "VIF Unpack");
-	HostSys::EndCodeWrite();
 }

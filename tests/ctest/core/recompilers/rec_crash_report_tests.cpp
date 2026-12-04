@@ -296,7 +296,6 @@ TEST(RecCrashReport, PcsAreSortedIntoTheRecompilersAndTheirParts)
 	EXPECT_EQ(area(l.vu_blocks_start[0]), Area::Vu0Blocks);
 	EXPECT_EQ(area(kBase + HostMemoryMap::mVU1recOffset), Area::Vu1Shared);
 	EXPECT_EQ(area(l.vu_blocks_start[1] + 0x100), Area::Vu1Blocks);
-	EXPECT_EQ(area(kBase + HostMemoryMap::VIFUnpackRecOffset), Area::VifUnpack);
 	EXPECT_EQ(area(kBase + HostMemoryMap::SWrecOffset + 0x10), Area::SwRenderer);
 
 	// The address in the bug reports: the second huge-page mapping

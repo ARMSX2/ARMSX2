@@ -182,7 +182,6 @@ namespace RecCrashReport
 		Vu0Blocks,
 		Vu1Shared,
 		Vu1Blocks,
-		VifUnpack,
 		SwRenderer,
 	};
 

@@ -78,30 +78,11 @@ protected:
 	virtual void xUPK_V4_8() const;
 	virtual void xUPK_V4_5() const;
 
+	// Whether V3's W lane takes the field after an element of cs-byte components.
+	bool V3KeepsW(int cs) const;
+
 	// Byte position in its 64-bit unit of the stream of the source operand.
 	int SrcUnitPos() const { return ((IsAligned & 1) * 4 + static_cast<int>(srcIndirect.GetOffset())) & 7; }
-};
-
-// --------------------------------------------------------------------------------------
-//  VifUnpackSSE_Simple
-// --------------------------------------------------------------------------------------
-class VifUnpackNEON_Simple : public VifUnpackNEON_Base
-{
-	typedef VifUnpackNEON_Base _parent;
-
-public:
-	int curCycle;
-
-public:
-	VifUnpackNEON_Simple(bool usn_, bool domask_, int curCycle_);
-	virtual ~VifUnpackNEON_Simple() = default;
-
-	virtual bool IsWriteProtectedOp() const { return false; }
-	virtual bool IsInputMasked() const { return false; }
-	virtual bool IsUnmaskedOp() const { return !doMask; }
-
-protected:
-	virtual void doMaskWrite(const vixl::aarch64::VRegister& regX) const;
 };
 
 // --------------------------------------------------------------------------------------
