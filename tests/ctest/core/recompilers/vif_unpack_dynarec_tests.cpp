@@ -186,10 +186,32 @@ void ReferenceUnpack(const UnpackCase& c, const u8* data)
 	// _nVifUnpackLoop indexes [idx][doMode ? mode : 0][...]; with doMode being
 	// !!mode that is just mode.
 	const UNPACKFUNCTYPE ft = VIFfuncTable[c.idx][regs.mode & 3][(usn * 2 * 16) + upkNum];
+	const UNPACKFUNCTYPE ftV4_32 = VIFfuncTable[c.idx][regs.mode & 3][(usn * 2 * 16) + (upkNum & 0x10) + 12];
+	const u8* const start = data;
 
 	do
 	{
-		ft(VuPtr(c.idx, vif.tag.addr), data);
+		if (isFill && vif.cl >= regs.cycle.cl && (upkNum & 0x0f) != 0x0f)
+		{
+			// The console's filling write: (a, b, a, b) from the next element,
+			// b zeroed when it starts the next 64-bit unit of the stream; S
+			// repeats a.
+			const u32 vl = upkNum & 3, vn = (upkNum >> 2) & 3, cs = 4 >> vl;
+			auto comp = [&](const u8* p) -> u32 {
+				if (vl == 0) { u32 v; std::memcpy(&v, p, 4); return v; }
+				if (vl == 1) { u16 v; std::memcpy(&v, p, 2); return usn ? v : static_cast<u32>(static_cast<s32>(static_cast<s16>(v))); }
+				return usn ? *p : static_cast<u32>(static_cast<s32>(static_cast<s8>(*p)));
+			};
+			const u32 pos = ((c.start_aligned & 1) * 4 + static_cast<u32>(data - start)) & 7;
+			const u32 a = comp(data);
+			const u32 b = vn == 0 ? a : ((pos + cs) < 8 ? comp(data + cs) : 0);
+			const u32 v[4] = {a, b, a, b};
+			ftV4_32(VuPtr(c.idx, vif.tag.addr), v);
+		}
+		else
+		{
+			ft(VuPtr(c.idx, vif.tag.addr), data);
+		}
 
 		vif.tag.addr += 16;
 		--regs.num;
@@ -522,6 +544,29 @@ TEST(VifUnpackWrap, OversizedTransferFallsBackToInterpreter)
 	ExpectMemEqual(c, expected, dyn, "dynarec wrap fallback");
 }
 
+// MASK applies only with the UNPACK m bit set, filling writes included, so a
+// fill without it must not key its compiled block on whatever MASK holds:
+// the second unpack below, MASK changed, reuses the first one's block.
+TEST(VifUnpackKey, AFillWithoutTheMBitIgnoresMask)
+{
+	ASSERT_TRUE(recompiler_tests::RecompilerTestEnvironment::IsReady());
+	EnsureVifUnpackReady();
+
+	UnpackCase c{"fill_nomask", 1, V4_32, false, 0, 8, 1, 2, 0, 0x12345678u, 0x000, 0};
+	const std::vector<u8> data = MakeSourceData(static_cast<size_t>(c.num) * nVifT[V4_32]);
+
+	FillVuMemPattern(c.idx);
+	SeedVifState(c);
+	resetNewVif(c.idx);
+	dVifUnpack<1>(data.data(), ComputeIsFill(c));
+	const uptr after_first = reinterpret_cast<uptr>(nVif[c.idx].recWritePtr);
+
+	c.mask = 0x9ABCDEF0u;
+	SeedVifState(c);
+	dVifUnpack<1>(data.data(), ComputeIsFill(c));
+	EXPECT_EQ(reinterpret_cast<uptr>(nVif[c.idx].recWritePtr), after_first) << "the fill compiled a second block for another MASK";
+}
+
 // A cycle whose four lanes are all write-protected has nothing to store, and the
 // compiler drops the whole body for it rather than emitting a store of no lanes.
 // The differential case above (mask_all_protect) would pass either way, since a
@@ -673,19 +718,20 @@ TEST(VifUnpackCopyShape, ASkipLeavesEveryRowSingle)
 	EXPECT_EQ(4u, s.str);
 }
 
-TEST(VifUnpackCopyShape, AFillPairsOnlyWhereTheSourceAlsoSteps)
+TEST(VifUnpackCopyShape, AFillIsNotACopyRow)
 {
 	ASSERT_TRUE(recompiler_tests::RecompilerTestEnvironment::IsReady());
 	EnsureVifUnpackReady();
 
-	// cl=2, wl=4: two rows read new data, two repeat the last source quadword.
-	// Rows (dst,src) are (0,0) (16,16) (32,32) (48,32) (64,32) (80,48) (96,64)
-	// (112,64) — only two adjacent pairs step by 16 in both.
+	// cl=2, wl=4: two rows read new data, two are filling writes. The data rows
+	// (dst,src) are (0,0) (16,16) (64,32) (80,48) and pair up. A filling write
+	// is not a copy (it holds two components of the next element twice): a
+	// 64-bit load, a duplicate and a single quadword store.
 	const RoutineShape s = CompileAndDecode({"fill", 1, V4_32, false, 0, 8, 2, 4, 0, 0, 0x000, 0});
 
 	EXPECT_EQ(2u, s.ldp);
 	EXPECT_EQ(2u, s.stp);
-	EXPECT_EQ(4u, s.ldr) << "a repeated source was folded into a pair";
+	EXPECT_EQ(0u, s.ldr) << "a filling write loaded a whole quadword";
 	EXPECT_EQ(4u, s.str);
 }
 

@@ -357,6 +357,68 @@ void VifUnpackNEON_Base::xUnpack(int upknum) const
 	}
 }
 
+// A filling write (CL < WL) on the console holds (a, b, a, b): a is the next,
+// unconsumed element's first component, b its second when that lies in the
+// same 64-bit unit of the stream, else 0. S writes a to all four lanes, and
+// V4-5 decodes the next element as data. The position in the unit is known
+// when the block is compiled, so each fill is a fixed load and a shuffle.
+void VifUnpackNEON_Base::xFill(int upknum) const
+{
+	if (IsInputMasked())
+		return;
+
+	const int vl = upknum & 3;
+	const int vn = (upknum >> 2) & 3;
+	if (vl == 3)
+	{
+		xUPK_V4_5();
+		return;
+	}
+
+	const int cs = 4 >> vl;
+	const bool pair = vn != 0 && (SrcUnitPos() + cs) < 8;
+	switch (vl)
+	{
+		case 0:
+			if (pair)
+				armAsm->Ldr(destReg.D(), srcIndirect);
+			else
+				armAsm->Ldr(destReg.S(), srcIndirect);
+			break;
+		case 1:
+			if (pair)
+				armAsm->Ldr(destReg.S(), srcIndirect);
+			else
+				armAsm->Ldr(destReg.H(), srcIndirect);
+			if (usn)
+				armAsm->Ushll(destReg.V4S(), destReg.V4H(), 0);
+			else
+				armAsm->Sshll(destReg.V4S(), destReg.V4H(), 0);
+			break;
+		default:
+			if (pair)
+				armAsm->Ldr(destReg.H(), srcIndirect);
+			else
+				armAsm->Ldr(destReg.B(), srcIndirect);
+			if (usn)
+			{
+				armAsm->Ushll(destReg.V8H(), destReg.V8B(), 0);
+				armAsm->Ushll(destReg.V4S(), destReg.V4H(), 0);
+			}
+			else
+			{
+				armAsm->Sshll(destReg.V8H(), destReg.V8B(), 0);
+				armAsm->Sshll(destReg.V4S(), destReg.V4H(), 0);
+			}
+			break;
+	}
+
+	if (vn == 0)
+		armAsm->Dup(destReg.V4S(), destReg.V4S(), 0);
+	else
+		armAsm->Dup(destReg.V2D(), destReg.V2D(), 0);
+}
+
 // =====================================================================================================
 //  VifUnpackSSE_Simple
 // =====================================================================================================

@@ -581,6 +581,31 @@ static void setMasks(const vifStruct& vif, const VIFregisters& v)
 // a crap?  Really? :p
 //
 
+// What a filling write holds before mode and mask: (a, b, a, b), a the next
+// element's first component, b its second when that lies in the same 64-bit
+// unit of the stream (`pos` is the element's byte position in its unit), else
+// 0. S gives (a, a, a, a).
+static void vifFillValues(u32* out, const u8* src, u32 upk, bool usn, u32 pos)
+{
+	const u32 vl = upk & 3;
+	const u32 vn = (upk >> 2) & 3;
+	const u32 cs = 4 >> vl;
+	auto comp = [&](const u8* p) -> u32 {
+		switch (vl)
+		{
+			case 0: { u32 v; std::memcpy(&v, p, 4); return v; }
+			case 1: { u16 v; std::memcpy(&v, p, 2); return usn ? v : static_cast<u32>(static_cast<s32>(static_cast<s16>(v))); }
+			default: return usn ? *p : static_cast<u32>(static_cast<s32>(static_cast<s8>(*p)));
+		}
+	};
+	const u32 a = comp(src);
+	const u32 b = (vn == 0) ? a : ((pos + cs) < 8 ? comp(src + cs) : 0);
+	out[0] = a;
+	out[1] = b;
+	out[2] = a;
+	out[3] = b;
+}
+
 // size - size of the packet fragment incoming from DMAC.
 template <int idx, bool doMode, bool isFill>
 __ri void _nVifUnpackLoop(const u8* data)
@@ -612,6 +637,13 @@ __ri void _nVifUnpackLoop(const u8* data)
 		&nVifUpk[((usn * 2 * 16) + upkNum) * (4 * 1)] : nullptr;
 	const UNPACKFUNCTYPE ft = VIFfuncTable[idx][doMode ? vifRegs.mode : 0][((usn * 2 * 16) + upkNum)];
 
+	// A fill write goes through V4-32 with the same mode and mask; V4-5 decodes
+	// its next element as data.
+	const bool fillAsV45 = (upkNum & 0xf) == 0xf;
+	const UNPACKFUNCTYPE ftFill = VIFfuncTable[idx][doMode ? vifRegs.mode : 0][(usn * 2 * 16) + (upkNum & 0x10) + 12];
+	const u8* const start = data;
+	const u32 startPos = (vif.start_aligned & 1) * 4;
+
 	pxAssume(vif.cl == 0);
 	//pxAssume (vifRegs.cycle.wl > 0);
 
@@ -619,7 +651,13 @@ __ri void _nVifUnpackLoop(const u8* data)
 	{
 		u8* dest = getVUptr(idx, vif.tag.addr);
 
-		if (!useGeneratedModeZero)
+		if (isFill && vif.cl >= vifRegs.cycle.cl && !fillAsV45)
+		{
+			alignas(16) u32 fill[4];
+			vifFillValues(fill, data, upkNum, usn, (startPos + static_cast<u32>(data - start)) & 7);
+			ftFill(dest, fill);
+		}
+		else if (!useGeneratedModeZero)
 		{
 			ft(dest, data);
 		}

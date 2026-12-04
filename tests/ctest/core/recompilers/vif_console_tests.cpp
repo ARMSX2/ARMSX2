@@ -496,4 +496,15 @@ TEST_F(VifConsole, WordsAfterTheDataReachTheVu1Thread)
 	RunConsoleCases(kPAST | kEND, kFILL | kV3N, kV23);
 }
 
+// A filling write (CL < WL) holds (a, b, a, b) from the next, unconsumed
+// element: a its first component, b its second when that lies in the same
+// 64-bit unit of the stream, else 0 (S: a in all four lanes). Mode and mask
+// apply to it as to data. After data that ends the DMA transfer it reads the
+// end of the data again.
+TEST_F(VifConsole, FillWritesHoldThePairOfTheNextElement)
+{
+	using namespace vif_console;
+	RunConsoleCases(kFILL, kV3N, kV23);
+}
+
 } // namespace

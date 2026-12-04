@@ -323,8 +323,8 @@ void VifUnpackNEON_Dynarec::ProcessMasks()
 
 // The rows of a straight copy, in the order CompileRoutine collected them.
 // Adjacent rows that step one quadword in both operands go out as a pair; a
-// fill's repeated source and a skip's gap break the run and leave the rows
-// either side of it on the single form. The pair form's offset field reaches
+// skip's gap, or the filling writes between the rows (which are not copies),
+// break the run and leave the rows either side of it on the single form. The pair form's offset field reaches
 // 1008 bytes off the base, an eighth of what a 256-row unpack spans, so a base
 // that has run out of reach is stepped on. Nothing reads the two bases after
 // the routine's `ret`, and a straight copy is the whole of the routine.
@@ -424,13 +424,8 @@ void VifUnpackNEON_Dynarec::CompileRoutine()
 		}
 		else if (isFill)
 		{
-			if (straight_copy)
-				copy_rows.emplace_back(dstIndirect.GetOffset(), srcIndirect.GetOffset());
-			else
-			{
-				xUnpack(upkNum);
-				xMovDest();
-			}
+			xFill(upkNum);
+			xMovDest();
 
 			// dstIndirect += 16;
 			dstIndirect = armOffsetMemOperand(dstIndirect, 16);
@@ -509,7 +504,8 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	VIFregisters& vifRegs = MTVU_VifXRegs;
 
 	const u8 upkType = (vif.cmd & 0x1f) | (vif.usn << 5);
-	const int doMask = isFill ? 1 : (vif.cmd & 0x10);
+	// MASK applies only with the UNPACK m bit set, fills included.
+	const int doMask = vif.cmd & 0x10;
 
 	nVifBlock block;
 

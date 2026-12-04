@@ -48,6 +48,7 @@ public:
 	virtual ~VifUnpackNEON_Base() = default;
 
 	virtual void xUnpack(int upktype) const;
+	void xFill(int upktype) const;
 	virtual bool IsWriteProtectedOp() const = 0;
 	virtual bool IsInputMasked() const = 0;
 	virtual bool IsUnmaskedOp() const = 0;
@@ -76,6 +77,9 @@ protected:
 	virtual void xUPK_V4_16() const;
 	virtual void xUPK_V4_8() const;
 	virtual void xUPK_V4_5() const;
+
+	// Byte position in its 64-bit unit of the stream of the source operand.
+	int SrcUnitPos() const { return ((IsAligned & 1) * 4 + static_cast<int>(srcIndirect.GetOffset())) & 7; }
 };
 
 // --------------------------------------------------------------------------------------
@@ -156,12 +160,4 @@ protected:
 	virtual void doMaskWrite(const vixl::aarch64::VRegister& regX) const;
 	void SetMasks(int cS) const;
 	void writeBackRow() const;
-
-	static VifUnpackNEON_Dynarec FillingWrite(const VifUnpackNEON_Dynarec& src)
-	{
-		VifUnpackNEON_Dynarec fillingWrite(src);
-		fillingWrite.doMask = true;
-		fillingWrite.doMode = 0;
-		return fillingWrite;
-	}
 };
