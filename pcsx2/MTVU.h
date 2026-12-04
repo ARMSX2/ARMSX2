@@ -25,6 +25,7 @@ class VU_Thread final {
 	alignas(__cachelinesize) std::atomic<int> m_ato_write_pos;    // Only modified by EE thread
 	alignas(__cachelinesize) int  m_read_pos; // temporary read pos (local to the VU thread)
 	int  m_write_pos; // temporary write pos (local to the EE thread)
+	int  m_cached_read_pos = 0; // EE thread: the VU thread's read position as last read
 	// EE thread only: the ring holds items written since the VU thread was last notified.
 	bool m_notify_pending = false;
 	Threading::WorkSema semaEvent;
@@ -71,9 +72,9 @@ public:
 	// Get MTVU to start processing its packets if it isn't already
 	void KickStart();
 
-	// Notifies the VU thread if anything was written since the last notify. Data items (unpacks,
-	// micro and data memory writes, row and column writes) do not notify on their own; this,
-	// a program launch or a wait does it for them.
+	// Publishes the write position and notifies the VU thread if anything was written since the
+	// last notify. Data items (unpacks, micro and data memory writes, row and column writes) do
+	// neither on their own; this, a program launch, a wait or a full ring does it for them.
 	__fi void FlushKick()
 	{
 		if (m_notify_pending)
