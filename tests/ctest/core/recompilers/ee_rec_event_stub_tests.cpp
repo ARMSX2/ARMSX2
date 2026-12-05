@@ -18,9 +18,9 @@
 // the tests put their work inside recEventTest through a test hook: one reads
 // GPR memory there, as a savestate save does, and one raises an interrupt
 // there, so the guest handler, running as JIT code, reads every pin. All nine
-// pins are dirty when the stub runs. The shape tests count the stub's pin
-// stores and reloads and check that a recompiler reset regenerates the stub
-// byte for byte.
+// pins are dirty when the stub runs. The shape test counts the stub's pin
+// stores and reloads. (A reset made in place under recompiled code no longer
+// returns into the regenerated stub, so its bytes need not repeat.)
 
 #include "harness/EeRecTestHarness.h"
 
@@ -350,31 +350,6 @@ TEST(EeRecEventStub, StoresEveryPinAndReloadsOnlyCallerSavedPins)
 	const PinTraffic t = CountPinTraffic(begin, end);
 	EXPECT_EQ(t.stores, static_cast<u32>(std::size(kEEPinTable)));
 	EXPECT_EQ(t.loads, CallerSavedPins());
-}
-
-// recEventTest can reset the recompiler in place and return into the
-// regenerated stub at the same offset, so a regeneration must emit the stub
-// byte for byte.
-TEST(EeRecEventStub, ResetRegeneratesTheStubByteForByte)
-{
-	EeRecTestHarness h;
-	h.LoadProgram({NOP});
-	h.Run();
-	const u8* begin;
-	const u8* end;
-	EventStubRange(&begin, &end);
-	ASSERT_LT(begin, end);
-	const std::vector<u8> before(begin, end);
-
-	recCpu.Reset(); // not executing, so this regenerates the dispatchers now
-	h.Run();
-
-	const u8* begin2;
-	const u8* end2;
-	EventStubRange(&begin2, &end2);
-	EXPECT_EQ(begin2, begin);
-	ASSERT_EQ(end2, end);
-	EXPECT_EQ(std::memcmp(begin2, before.data(), before.size()), 0);
 }
 
 // The tests above name the nine pinned guest registers by number

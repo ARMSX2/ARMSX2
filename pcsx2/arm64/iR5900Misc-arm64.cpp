@@ -122,10 +122,14 @@ void recSYSCALL()
 		const u8 call = v1 < 0 ? static_cast<u8>(0u - static_cast<u32>(v1)) : g_cpuConstRegs[3].UC[0];
 		if (Interp::SyscallReadsOnlyCallNumber(call))
 		{
+			recSyscallPushPair(pc);
 			recBranchCallNoGprWrite(Interp::SYSCALL, 1u << 3);
 			return;
 		}
 	}
+	// A call into the kernel: its ERET returns to pc (the next instruction)
+	// through the pair pushed here.
+	recSyscallPushPair(pc);
 	recBranchCall(Interp::SYSCALL);
 }
 

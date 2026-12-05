@@ -83,10 +83,10 @@ void recJR()
 	if (!swapped)
 		recompileNextInstruction(true, false);
 
-	// JR $ra is the ABI return idiom — pop the call-ret ring and RET so the
-	// hardware RAS (pushed by the paired call-site BL) predicts the target.
-	// Emit-gated off under GoemonTlbHack: SetBranchReg compares V2P-translated
-	// targets there, which can never match the virtual frame RAs.
+	// JR $ra is the ABI return idiom — pop the top call pair and RET so the
+	// core's return predictor (pushed by the paired call-site BL) predicts
+	// the target. Emit-gated off under GoemonTlbHack: SetBranchReg compares
+	// V2P-translated targets there, which can never match the virtual keys.
 	if (rs == 31 && !EmuConfig.Gamefixes.GoemonTlbHack)
 		SetBranchReg(EEBranchRegMode::Return, 0, wbreg, jump_pc, rs);
 	else
@@ -135,10 +135,10 @@ void recJALR()
 	if (!swapped)
 		recompileNextInstruction(true, false);
 
-	// JALR linking into $ra is the ABI indirect-call idiom — push a call-ret
-	// frame and transfer via BL so the callee's return RETs to our landing.
-	// Other link registers don't pair with the JR-$ra pop, so they take the
-	// plain jump (their returns just compare-miss if the callee uses jr $ra).
+	// JALR linking into $ra is the ABI indirect-call idiom — push a call pair
+	// and transfer via BL so the callee's return RETs to our landing. Other
+	// link registers don't pair with the JR-$ra pop, so they take the plain
+	// jump (a JR $ra in such a callee just misses).
 	if (rd == 31 && !EmuConfig.Gamefixes.GoemonTlbHack)
 		SetBranchReg(EEBranchRegMode::Call, newpc, wbreg, jump_pc, rs);
 	else

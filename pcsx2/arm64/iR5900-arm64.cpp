@@ -252,6 +252,12 @@ static constexpr s32 kExecuteBlockSafetyCap = 1 << 20;
 // Wait-loop detection verdict for the most recently analysed block —
 // non-static: read by the AX-07 detector tests via extern.
 bool g_eeRecLastBlockFF = false;
+// The next recRecompile resets the code region first, as a full cache does.
+static bool s_testResetAtNextCompile = false;
+// Guest cycles between harness event tests. 0 (the default) makes every
+// block tail an event test; more lets block-to-block paths such as a return
+// to its call pair's landing run as they do in a game.
+static u32 s_harnessEventSpacing = 0;
 #endif
 
 // Self-modifying code detection. Sized for the 128 MB map (Ps2MemSize::TotalRam), as on x86; a 32 MB
@@ -300,6 +306,56 @@ static const void* DispatchBlockDiscard = nullptr;
 static const void* DispatchPageReset = nullptr;
 static const void* UnmappedRecLUTPage = nullptr;
 static const void* RecErrorExit = nullptr;
+
+// Call pairs on the host stack; the notes are above emitCallPairPush.
+static constexpr u64 kHostStackSentinelKey = 1;
+static constexpr u32 kHostStackDepthBound = 16 * 1024;
+static constexpr u32 kReturnMissScanPairs = 8;
+// The sentinel pair's landing. Taken only if a word-aligned target equals key
+// 1, which cannot happen; it stops through recError if it ever does.
+static const void* StackBaseStub = nullptr;
+// Where a JR $ra and an ERET go when the top pair's key is not their target.
+static const void* ReturnMissJr = nullptr;
+static const void* ReturnMissEret = nullptr;
+// EnterRecompiledCode from an empty pair stack at the existing base, for C
+// code that has just reset the code region underneath recompiled code.
+static const void* ReenterRecompiledCode = nullptr;
+[[noreturn]] static void recReenterAtStackBase();
+
+#ifdef PCSX2_RECOMPILER_TESTS
+// Test builds count entries to the two ReturnMiss stubs, the matches they find
+// below the top pair, and the deepest stack the event stub has had to empty,
+// so tests can tell a return that took its pair from one that missed. Only
+// the cold stubs carry the counting code.
+enum : u32
+{
+	kCountReturnMissJr,
+	kCountReturnMissEret,
+	kCountReturnMissFound,
+	kCountDeepestReset, // bytes below the base, a maximum, not a count
+	kCountReturnMissSlots,
+};
+static u64 s_returnMissCounts[kCountReturnMissSlots];
+void recEeReturnMissCounts(u64* jr_misses, u64* eret_misses, u64* found_below, u64* deepest_reset_bytes)
+{
+	*jr_misses = s_returnMissCounts[kCountReturnMissJr];
+	*eret_misses = s_returnMissCounts[kCountReturnMissEret];
+	*found_below = s_returnMissCounts[kCountReturnMissFound];
+	*deepest_reset_bytes = s_returnMissCounts[kCountDeepestReset];
+}
+void recEeResetReturnMissCounts()
+{
+	std::fill(std::begin(s_returnMissCounts), std::end(s_returnMissCounts), 0);
+}
+// Clobbers addr and val.
+static void emitCountReturnMiss(u32 slot, const a64::Register& addr, const a64::Register& val)
+{
+	armMoveAddressToReg(addr, &s_returnMissCounts[slot]);
+	armAsm->Ldr(val, a64::MemOperand(addr));
+	armAsm->Add(val, val, 1);
+	armAsm->Str(val, a64::MemOperand(addr));
+}
+#endif
 
 // B.cond and CBZ reach ±1MB. The dispatchers are generated at the base of a
 // code cache tens of megabytes deep, so past its first megabyte the event
@@ -386,6 +442,8 @@ static void recEventTest()
 	{
 		if (g_eeHarnessEventTestHook)
 			g_eeHarnessEventTestHook();
+		if (s_harnessEventSpacing)
+			cpuRegs.nextEventCycle = cpuRegs.cycle + s_harnessEventSpacing;
 		if (harnessShouldExit())
 			recExitExecution();
 	}
@@ -395,6 +453,9 @@ static void recEventTest()
 	{
 		eeRecNeedsReset = false;
 		recResetRaw();
+		// The landings of every pair on the host stack were in the code just
+		// discarded. DispatcherEvent stored the pins and the cycle count.
+		recReenterAtStackBase();
 	}
 }
 
@@ -426,6 +487,140 @@ static bool harnessShouldExit()
 	return elapsed >= static_cast<u64>(g_eeHarnessCycleBudget);
 }
 #endif
+
+// Set when recRecompile resets the code region before compiling: the pairs
+// on the host stack are dead, so the dispatcher must not return into it.
+static bool s_recompileResetInPlace = false;
+
+// JITCompile's callee.
+static void recRecompileFromDispatcher(const u32 startpc)
+{
+	recRecompile(startpc);
+	if (s_recompileResetInPlace)
+	{
+		s_recompileResetInPlace = false;
+		// JITCompile stored the pins and the cycle count before the call.
+		recReenterAtStackBase();
+	}
+}
+
+[[noreturn]] static void recReenterAtStackBase()
+{
+	reinterpret_cast<void (*)()>(const_cast<void*>(ReenterRecompiledCode))();
+	pxFailRel("ReenterRecompiledCode returned");
+	std::abort();
+}
+
+// The sentinel pair, written at sp. Clobbers x8 and x17.
+static void emitWriteSentinelAtSp()
+{
+	armAsm->Mov(RXSCRATCH, kHostStackSentinelKey);
+	armMoveAddressToReg(RSCRATCHADDR, StackBaseStub);
+	armAsm->Stp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::sp));
+}
+
+static const void* _DynGen_StackBaseStub()
+{
+	u8* retval = armGetCurrentCodePointer();
+	// RecErrorExit is generated later in the same pass; read it at run time.
+	armMoveAddressToReg(RSCRATCHADDR, &RecErrorExit);
+	armAsm->Ldr(RSCRATCHADDR, a64::MemOperand(RSCRATCHADDR));
+	armAsm->Mov(a64::w1, 0);
+	armAsm->Mov(a64::w2, 0);
+	armAsm->Mov(RWARG1, kRecErrorUnalignedJump);
+	armAsm->Br(RSCRATCHADDR);
+	return retval;
+}
+
+// The body shared by the two ReturnMiss entries. On entry the top pair is the
+// one that did not match (the JR entry pushed it back; an ERET never popped
+// it), w0 is the target, and cpuRegs.pc holds it too. Looks at up to
+// kReturnMissScanPairs pairs below the top, stopping at the sentinel by
+// address. On a match every pair above it is dropped, each with one RET so the
+// core's return predictor stays in step with the stack, and the match is
+// taken. Otherwise a JR $ra drops the top pair (the stack heals by one level
+// a return) and leaves with RET into the dispatcher, which consumes the
+// dropped pair's prediction; an ERET drops nothing (it is a return from an
+// interrupt or a thread switch: the pairs are someone else's) and leaves with
+// B. Dropping costs a code whose JR $ra is not a return (Jak 3's process
+// switches) more misses, as each return above it then misses in turn, but
+// measured faster in EE cycles than dropping nothing.
+static void emitReturnMissBody(bool from_jr)
+{
+	const a64::Register base = a64::x9;
+	const a64::Register cursor = a64::x10;
+	const a64::Register left = a64::w1;
+	const a64::Register key = a64::w2;
+	a64::Label scan, found, nomatch, drop, take;
+
+	armAsm->Ldr(base, armCpuRegMem(&_cpuRegistersPack.eeHostStackBase));
+	armAsm->Add(cursor, a64::sp, 16);
+	armAsm->Mov(left, kReturnMissScanPairs);
+	armAsm->Bind(&scan);
+	armAsm->Cmp(cursor, base);
+	armAsm->B(&nomatch, a64::hs); // at the sentinel
+	armAsm->Ldr(key, a64::MemOperand(cursor));
+	armAsm->Cmp(key, a64::w0);
+	armAsm->B(&found, a64::eq);
+	armAsm->Add(cursor, cursor, 16);
+	armAsm->Subs(left, left, 1);
+	armAsm->B(&scan, a64::ne);
+
+	armAsm->Bind(&nomatch);
+	if (from_jr)
+	{
+		a64::Label at_base;
+		armAsm->Mov(a64::x10, a64::sp);
+		armAsm->Cmp(a64::x10, base);
+		armAsm->B(&at_base, a64::hs); // only the sentinel: nothing to drop
+		armAsm->Add(a64::sp, a64::sp, 16);
+		armMoveAddressToReg(RSCRATCHADDR, DispatcherReg);
+		armAsm->Ret(RSCRATCHADDR); // the dropped pair's BL is consumed here
+		armAsm->Bind(&at_base);
+	}
+	armEmitJmp(DispatcherReg);
+
+	armAsm->Bind(&found);
+#ifdef PCSX2_RECOMPILER_TESTS
+	emitCountReturnMiss(kCountReturnMissFound, a64::x1, a64::x2);
+#endif
+	armAsm->Bind(&drop);
+	armAsm->Mov(RXSCRATCH, a64::sp);
+	armAsm->Cmp(RXSCRATCH, cursor);
+	armAsm->B(&take, a64::hs);
+	armAsm->Add(a64::sp, a64::sp, 16);
+	{
+		a64::Label next;
+		armAsm->Adr(RSCRATCHADDR, &next);
+		armAsm->Ret(RSCRATCHADDR);
+		armAsm->Bind(&next);
+	}
+	armAsm->B(&drop);
+	armAsm->Bind(&take);
+	armAsm->Ldp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::sp, 16, a64::PostIndex));
+	armAsm->Ret(RSCRATCHADDR);
+}
+
+// Both entries are reached by B. A JR $ra has popped the pair, which is still
+// in x8 (key) and x17 (landing), and pushes it back first; that also restores
+// the sentinel when the stack was empty. An ERET has popped nothing.
+static void _DynGen_ReturnMiss()
+{
+	ReturnMissJr = armGetCurrentCodePointer();
+#ifdef PCSX2_RECOMPILER_TESTS
+	emitCountReturnMiss(kCountReturnMissJr, a64::x9, a64::x10);
+#endif
+	armAsm->Stp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::sp, -16, a64::PreIndex));
+	armAsm->Ldr(a64::w0, armCpuRegMem(&cpuRegs.pc));
+	emitReturnMissBody(true);
+
+	ReturnMissEret = armGetCurrentCodePointer();
+#ifdef PCSX2_RECOMPILER_TESTS
+	emitCountReturnMiss(kCountReturnMissEret, a64::x9, a64::x10);
+#endif
+	armAsm->Ldr(a64::w0, armCpuRegMem(&cpuRegs.pc));
+	emitReturnMissBody(false);
+}
 
 // ARM64 EE dispatcher — same two-level LUT as IOP but using cpuRegs.pc
 static const void* _DynGen_DispatcherReg()
@@ -466,7 +661,7 @@ static const void* _DynGen_JITCompile()
 
 	armFlushEEGPRPins(); // lazy-dirty seam: compile-time hooks read guest GPRs
 	armAsm->Ldr(RWARG1, armCpuRegMem(&cpuRegs.pc));
-	armEmitCall((void*)recRecompile);
+	armEmitCall((void*)recRecompileFromDispatcher);
 
 	armReloadCycleDelta();
 	// Compile-time hooks (EntryPointCompilingOnCPUThread → game starting /
@@ -480,7 +675,40 @@ static const void* _DynGen_JITCompile()
 
 static const void* _DynGen_DispatcherEvent()
 {
+	// Out of line ahead of the entry, since the stub falls through into
+	// DispatcherReg: put sp back on the base and rewrite the sentinel, which a
+	// signal frame may have overwritten while sp was above it.
+	a64::Label checked;
+	u8* const reset = armGetCurrentCodePointer();
+	armAsm->Ldr(RSCRATCHADDR, armCpuRegMem(&_cpuRegistersPack.eeHostStackBase));
+#ifdef PCSX2_RECOMPILER_TESTS
+	// The depth being emptied, kept as a maximum (negative when sp was above
+	// the base, which never wins).
+	armAsm->Mov(a64::x8, a64::sp);
+	armAsm->Sub(a64::x8, RSCRATCHADDR, a64::x8);
+	armMoveAddressToReg(a64::x9, &s_returnMissCounts[kCountDeepestReset]);
+	armAsm->Ldr(a64::x10, a64::MemOperand(a64::x9));
+	armAsm->Cmp(a64::x8, a64::x10);
+	armAsm->Csel(a64::x10, a64::x8, a64::x10, a64::gt);
+	armAsm->Str(a64::x10, a64::MemOperand(a64::x9));
+#endif
+	armAsm->Mov(a64::sp, RSCRATCHADDR);
+	emitWriteSentinelAtSp();
+	armAsm->B(&checked);
+
 	u8* retval = armGetCurrentCodePointer();
+	// The pair stack's bounds, before any C call: sp above the base (a JR $ra
+	// popped the sentinel just before its event check) or more than
+	// kHostStackDepthBound below it (calls that never return, or return
+	// through other code) empties the stack. One unsigned compare of
+	// sp - limit against the bound covers both. The bound holds at fired event
+	// tests only; see the call-pair notes for the real ceiling.
+	armAsm->Ldr(RSCRATCHADDR, armCpuRegMem(&_cpuRegistersPack.eeHostStackLimit));
+	armAsm->Sub(RSCRATCHADDR, a64::sp, RSCRATCHADDR);
+	armAsm->Cmp(RSCRATCHADDR, kHostStackDepthBound);
+	armEmitCondBranch(a64::hi, reset);
+	armAsm->Bind(&checked);
+
 	// Flush pinned cycle delta for recEventTest (it reads cpuRegs.cycle for
 	// counter / interrupt scheduling), then re-derive — the event test both
 	// modifies cpuRegs.cycle (e.g. fast-forwarding to nextEventCycle) and
@@ -497,21 +725,30 @@ static const void* _DynGen_DispatcherEvent()
 	// also requests an exit, so recEventTest leaves through recExitExecution
 	// and EnterRecompiledCode reloads every pin on the way back in. The
 	// callee-saved pins are still in their registers; reload only the ones
-	// the call destroyed. The stub's bytes stay a compile-time constant,
-	// which an in-place reset from recEventTest relies on: it returns into
-	// the regenerated copy at the same offset.
+	// the call destroyed. (An in-place reset from recEventTest does not
+	// return here; it re-enters through ReenterRecompiledCode.)
 	armReloadEEClobberedPins();
 	return retval; // falls through to DispatcherReg
 }
 
 static const void* _DynGen_EnterRecompiledCode()
 {
+	// ReenterRecompiledCode: called from C running under recompiled code that
+	// has just reset the code region. Every frame below the pair stack's base
+	// is abandoned (nothing returns into them; the way out stays the longjmp
+	// to recExecute's frame, above the base), and the entry below starts again
+	// on the same base with an empty stack. x20 may not hold RSTATE here.
+	ReenterRecompiledCode = armGetCurrentCodePointer();
+	armMoveAddressToReg(RSCRATCHADDR, &_cpuRegistersPack.eeHostStackBase);
+	armAsm->Ldr(RSCRATCHADDR, a64::MemOperand(RSCRATCHADDR));
+	armAsm->Add(a64::sp, RSCRATCHADDR, 16);
+
 	u8* retval = armGetCurrentCodePointer();
 
 	// We never return through this function — we exit via fastjmp_jmp (longjmp).
 	// fastjmp_set/fastjmp_jmp save and restore callee-saved registers, so we
-	// don't need armBeginStackFrame. Just align the stack (AArch64 requires
-	// 16-byte alignment). Match x86 pattern: only adjust SP, don't save regs.
+	// don't need armBeginStackFrame. The 16 bytes reserved here hold the
+	// sentinel pair at the base of the pair stack.
 	armAsm->Sub(a64::sp, a64::sp, 16);
 
 	// Park PS2 FPU clamp constants in callee-saved scalar NEON registers.
@@ -546,6 +783,13 @@ static const void* _DynGen_EnterRecompiledCode()
 	// `Ldr/Str ..., [RSTATE, #offsetof(...)]` instead of materializing the
 	// full address each time.
 	armMoveAddressToReg(RSTATE, &cpuRegs);
+
+	// An empty pair stack: the sentinel at sp, which is the base.
+	armAsm->Mov(RSCRATCHADDR, a64::sp);
+	armAsm->Str(RSCRATCHADDR, armCpuRegMem(&_cpuRegistersPack.eeHostStackBase));
+	armAsm->Sub(RSCRATCHADDR, RSCRATCHADDR, kHostStackDepthBound);
+	armAsm->Str(RSCRATCHADDR, armCpuRegMem(&_cpuRegistersPack.eeHostStackLimit));
+	emitWriteSentinelAtSp();
 
 	// Load pinned cycle delta into RECCYCLE (cycle - nextEventCycle; see
 	// iR5900-arm64.h). The convention is that RECCYCLE holds the delta for
@@ -662,8 +906,16 @@ static void _DynGen_Dispatchers()
 {
 	const u8* start = armGetCurrentCodePointer();
 
+	// Call sites take a pair's key from $ra's pin (emitCallPairPush). vixl's
+	// registers are not constexpr, so the pin table cannot be checked by a
+	// static_assert; this runs at every generation instead.
+	const a64::Register* ra_pin = armEEPinForGPR(31);
+	pxAssertRel(ra_pin && ra_pin->GetCode() == REEPIN_RA.GetCode(), "call pairs take their key from $ra's pin in REEPIN_RA");
+
+	StackBaseStub = _DynGen_StackBaseStub(); // before anything writes a sentinel
 	DispatcherEvent = _DynGen_DispatcherEvent();
-	DispatcherReg = _DynGen_DispatcherReg();
+	DispatcherReg = _DynGen_DispatcherReg(); // DispatcherEvent falls into it
+	_DynGen_ReturnMiss();
 #if FPU_GUARD_MASK_STUB
 	g_fpuGuardMaskStub = _DynGen_FpuGuardMaskStub();
 #endif
@@ -1661,66 +1913,176 @@ void armAssertRawGPRPtrCoherent(const void* field)
 //  Branch handling
 // =====================================================================================================
 
-// Call-ret shadow-stack ring (P2-2; FEX-Emu design, adapted). Frames are
-// {u64 guest return PC, u64 host landing}; the landing sits right after the
-// call site's BL, so a matching guest JR-$ra can RET to it and the hardware
-// return-address stack — pushed by that BL — predicts the transfer.
+// Call pairs on the host stack. A guest call (JAL, JALR with rd $ra, a taken
+// BxxAL, SYSCALL) pushes the 16-byte pair {guest return pc, host landing} on
+// the stack of the thread running recompiled code, then transfers with BL, so
+// the core's return predictor gets the matching entry. The landing is the
+// instruction after that BL: a linked B to the return pc's block. A guest
+// JR $ra (and ERET) pops the top pair and, when its key equals the target,
+// returns to the landing with RET.
 //
-// Ring instead of FEX's guard-page stack: eeCallRetOff is 16 bits wide and
-// the ring is 64KB, so over/underflow simply cycles it — no bounds checks, no
-// SIGSEGV recentering (our PageFaultHandler interface exposes no ucontext),
-// and net push/pop imbalance (interpreter-path calls, exceptions, thread
-// switches) degrades to compare-misses that re-sync within one call depth.
+// The stack between eeHostStackBase and sp holds nothing but these pairs;
+// C code and signal frames live below sp as always. At the base sits a
+// sentinel pair, key 1, which no word-aligned target equals.
 //
-// Consuming a frame is correct whenever its guestRA matches the live target:
-// the landing's B is linked to that same PC, and Remove() keeps dead block
-// entries resolving via redirect stubs, so stale-but-matching frames stay
-// VALID across every recClear. Only recResetRaw (code cache rewind) dangles
-// host pointers — it sentinel-fills the ring (guestRA=1 can never match an
-// alignment-checked target; the compare fails before the landing is used).
-namespace
+// Taking a pair whose key equals the target is correct whoever pushed it and
+// whatever has happened since: its landing is a B linked to exactly that pc,
+// and Remove() keeps a removed block's entry and its incoming links
+// resolving through the dispatcher, from the pc the return already stored.
+// So tail calls, interrupts, guest thread switches and code clears need
+// nothing of their own. A miss goes to ReturnMiss, which looks up to eight
+// pairs further down for the target and cuts the stack back to it (a kernel
+// handler that ERETs past its own frames does this), and otherwise leaves
+// through the dispatcher, a JR $ra dropping the top pair and an ERET nothing.
+// Pairs nobody returns through are cleared that way, by a later cut-back, or
+// by the depth bound.
+//
+// What does need care:
+//  - A JR $ra pops before its event check, so an event taken there runs with
+//    the pair already gone. On an empty stack that pop takes the sentinel and
+//    leaves sp 16 bytes above the base. The event stub therefore checks sp
+//    before it calls C and puts it back on the base when it is above it, or
+//    more than kHostStackDepthBound (16 KB) below it.
+//  - That bound is enforced only where an event test fires. Between two, guest
+//    code can push one pair per call block, and every call block charges at
+//    least one cycle, so the most it can add is the event horizon in cycles
+//    (eeWaitCycles, 3,072) times 16 bytes: 48 KB. The pairs therefore never
+//    take more than 64 KB of the thread's stack, and C code called under the
+//    blocks runs at most that much deeper.
+//  - A branch-and-link whose target is its own return address (`bgezal $zero`
+//    to the next instruction but one, to read the pc) never returns through
+//    JR $ra, so it pushes no pair.
+//  - Resetting the code region frees every landing. recResetRaw run in place
+//    under recompiled code (recEventTest, recRecompile) does not return into
+//    it: it re-enters through ReenterRecompiledCode, which starts again from
+//    an empty stack. Every other way out (exit, savestate load, stop) is a
+//    longjmp, and the next entry writes a fresh sentinel.
+//
+// (Under GoemonTlbHack no site pushes or pops: SetBranchReg compares
+// V2P-translated targets there, which never equal the virtual return pcs.
+// Gamefix changes reset the recompiler, so the emit-time choice is sound.)
+
+// Push {return_pc, landing}. Emitted after the tail flush and before the
+// event check, so the pair is on the stack on every path that reaches the
+// callee. When $ra's pin already holds return_pc (the link is a known
+// constant the flush has materialised there) it is the key; otherwise the
+// key is built in x8. Clobbers x8 and x17.
+static void emitCallPairPush(u32 return_pc, a64::Label* landing, bool key_in_ra_pin)
 {
-	constexpr u32 kEECallRetRingBytes = 0x10000; // 4096 x 16-byte frames
-	constexpr u64 kEECallRetSentinelRA = 1;
-	static_assert(kEECallRetRingBytes == (1u << 16),
-		"the emitted push and pop wrap the offset in its own 16 bits");
-
-	alignas(16) u8 s_eeCallRetRing[kEECallRetRingBytes];
-
-	void eeCallRetResetRing()
-	{
-		u64* p = reinterpret_cast<u64*>(s_eeCallRetRing);
-		for (size_t i = 0; i < kEECallRetRingBytes / 8; i += 2)
-		{
-			p[i] = kEECallRetSentinelRA;
-			p[i + 1] = 0;
-		}
-		_cpuRegistersPack.eeCallRetBase = reinterpret_cast<u64>(s_eeCallRetRing);
-		_cpuRegistersPack.eeCallRetOff = 0;
-	}
-
-	// (Push/pop emission is gated off at the recJAL/recJALR/recJR call sites
-	// under GoemonTlbHack: SetBranchReg compares V2P-translated targets
-	// there, which can never match the virtual frame RAs. Gamefix flips
-	// reset the rec, so emit-time gating is sound.)
-
-	// {guestRA, landing} frame push. Emitted between the tail flush and the
-	// event check: the frame must exist on EVERY downstream path (an event
-	// detour still reaches the callee, whose eventual return must find a
-	// balanced ring). Clobbers x8/x9/x10/x17; all dead post-flush, and the
-	// tier-2 pins (x11-x13) are untouched.
-	void emitCallRetPush(u32 return_pc, a64::Label* landing)
-	{
+	const a64::Register key = key_in_ra_pin ? REEPIN_RA : RXSCRATCH;
+	if (!key_in_ra_pin)
 		armAsm->Mov(RXSCRATCH, return_pc);
-		armAsm->Adr(RSCRATCHADDR, landing);
-		armAsm->Ldr(a64::x9, armCpuRegMem(&_cpuRegistersPack.eeCallRetBase));
-		armAsm->Ldrh(a64::w10, armCpuRegMem(&_cpuRegistersPack.eeCallRetOff));
-		armAsm->Sub(a64::w10, a64::w10, 16);
-		armAsm->Strh(a64::w10, armCpuRegMem(&_cpuRegistersPack.eeCallRetOff));
-		armAsm->Add(a64::x9, a64::x9, a64::Operand(a64::w10, a64::UXTH));
-		armAsm->Stp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::x9));
+	armAsm->Adr(RSCRATCHADDR, landing);
+	armAsm->Stp(key, RSCRATCHADDR, a64::MemOperand(a64::sp, -16, a64::PreIndex));
+}
+
+// A block ended by an interpreter call that takes part in the pair stack: a
+// SYSCALL pushes its pair before the call, an ERET pops one in the block's
+// tail. Set by recSYSCALL/recERET, read and cleared by the g_branch == 2 tail.
+enum class EeBlockEndPair : u8
+{
+	None,
+	Syscall,
+	Eret,
+};
+static EeBlockEndPair s_blockEndPair = EeBlockEndPair::None;
+static u32 s_syscallReturnPc = 0;
+static std::unique_ptr<a64::Label> s_syscallLanding;
+
+// Neither is ever reached in a delay slot: a branch-class op there (SYSCALL
+// and ERET included) runs through the interpreter (recompileNextInstruction).
+void recSyscallPushPair(u32 return_pc)
+{
+	if (EmuConfig.Gamefixes.GoemonTlbHack)
+		return;
+	s_blockEndPair = EeBlockEndPair::Syscall;
+	s_syscallReturnPc = return_pc;
+	s_syscallLanding = std::make_unique<a64::Label>();
+	emitCallPairPush(return_pc, s_syscallLanding.get(), false);
+}
+
+void recEretPopPair()
+{
+	if (EmuConfig.Gamefixes.GoemonTlbHack)
+		return;
+	s_blockEndPair = EeBlockEndPair::Eret;
+}
+
+// The g_branch == 2 tail, in two halves around its event check. cpuRegs.pc
+// is the target the interpreter left. Both kinds settle the stack before the
+// check, so an event taken there leaves it balanced, and compare again after
+// it (the check only sets flags and branches, so w0 and x8 survive it).
+//
+// SYSCALL: the interpreter either raised the exception (pc is a vector; the
+// kernel's ERET takes the pair) or finished the call itself (pc is the return
+// pc: the pair is popped here and the block goes straight to its landing).
+//
+// ERET: the top pair is popped only when its key is the target. An ERET that
+// finds another pair is a return from an interrupt or a thread switch, and
+// ReturnMissEret looks further down without having taken anything.
+static void emitBlockEndPairBeforeEventCheck()
+{
+	if (s_blockEndPair == EeBlockEndPair::Syscall)
+	{
+		a64::Label raised;
+		armAsm->Ldr(a64::w0, armCpuRegMem(&cpuRegs.pc));
+		armAsm->Mov(RWSCRATCH, s_syscallReturnPc);
+		armAsm->Cmp(a64::w0, RWSCRATCH);
+		armAsm->B(&raised, a64::ne);
+		armAsm->Add(a64::sp, a64::sp, 16);
+		armAsm->Bind(&raised);
 	}
-} // namespace
+	else if (s_blockEndPair == EeBlockEndPair::Eret)
+	{
+		a64::Label other;
+		armAsm->Ldr(a64::w0, armCpuRegMem(&cpuRegs.pc));
+		armAsm->Ldp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::sp));
+		armAsm->Cmp(RWSCRATCH, a64::w0);
+		armAsm->B(&other, a64::ne);
+		armAsm->Add(a64::sp, a64::sp, 16);
+		armAsm->Bind(&other);
+	}
+}
+
+static void emitBlockEndPairAfterEventCheck()
+{
+	const EeBlockEndPair kind = s_blockEndPair;
+	s_blockEndPair = EeBlockEndPair::None;
+	if (kind == EeBlockEndPair::Syscall)
+	{
+		armAsm->Cmp(a64::w0, RWSCRATCH);
+		armAsm->B(s_syscallLanding.get(), a64::eq);
+		armEmitCall(DispatcherReg);
+		armAsm->Bind(s_syscallLanding.get());
+		{
+			a64::SingleEmissionCheckScope guard(armAsm);
+			u8* patch_site = armGetCurrentCodePointer();
+			armAsm->b(int64_t{0}); // placeholder; recBlocks.Link will overwrite
+			recBlocks.Link(HWADDR(s_syscallReturnPc), patch_site);
+		}
+		s_syscallLanding.reset();
+	}
+	else if (kind == EeBlockEndPair::Eret)
+	{
+		a64::Label miss;
+		armAsm->Cmp(RWSCRATCH, a64::w0);
+		armAsm->B(&miss, a64::ne);
+		armAsm->Ret(RSCRATCHADDR);
+		armAsm->Bind(&miss);
+		armEmitJmp(ReturnMissEret);
+	}
+	else
+	{
+		armEmitJmp(DispatcherReg);
+	}
+}
+
+// Whether $ra's pin will hold `return_pc` once the tail flush has run: the
+// link was recorded as a constant and nothing in the delay slot replaced it.
+static bool callPairKeyInRaPin(u32 return_pc)
+{
+	return GPR_IS_CONST1(31) && g_cpuConstRegs[31].UD[0] == static_cast<u64>(return_pc);
+}
 
 // Reach a veneer keeps in hand for the block emitted after it: B.cond's ±1MB
 // less twice the 64KB of overhang armSetAsmPtr grants a compile.
@@ -1835,6 +2197,8 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 	if (parked)
 		arm64gprs[wbreg].mode &= ~MODE_WRITE;
 
+	const bool key_in_ra_pin = mode == EEBranchRegMode::Call && callPairKeyInRaPin(call_return_pc);
+
 	// Flush all GPR/NEON/constant allocations FIRST, while host registers
 	// still hold correct guest values. iFlushCall writes back delay slot
 	// results (like addiu sp) before the branch target is loaded into w0.
@@ -1842,8 +2206,8 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 
 	// The tail reads the target wherever it already is — the parked register or
 	// w0 — rather than funnelling it through w0 first. Nothing below writes an
-	// allocatable register before it's read: the ring and event-check code use
-	// x8/x9/x10/x17, all carved out of the allocator pool.
+	// allocatable register before it's read: the pair and event-check code use
+	// x8 and x17, both carved out of the allocator pool.
 	if (parked)
 	{
 		// iFlushCall allocates no registers, so the released slot still holds
@@ -1855,7 +2219,6 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 		armLoadEERegPtr(a64::w0, &cpuRegs.pcWriteback);
 	}
 	const a64::Register target_w = parked ? armWRegister(wbreg) : a64::w0;
-	const a64::Register target_x = parked ? armXRegister(wbreg) : a64::x0;
 
 	// GoemonTlbHack: recJR/recJALR store the raw virtual register target; the
 	// JIT dispatches in physical space, so translate it before use. Mirrors
@@ -1866,7 +2229,7 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 	// vtlb_V2P preserves callee-saved x25 (RECCYCLE) per AAPCS64, so the
 	// C-call needs no extra save. w0 (== RWARG1) already holds the virtual
 	// target and receives the translated paddr. (Call/Return modes are
-	// emit-gated off under this hack — see eeCallRetActive.)
+	// emit-gated off under this hack — see the call-pair notes.)
 	if (EmuConfig.Gamefixes.GoemonTlbHack)
 	{
 		pxAssert(mode == EEBranchRegMode::Jump);
@@ -1878,7 +2241,6 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 		armReloadEEClobberedPins();
 	}
 	const a64::Register& branch_w = EmuConfig.Gamefixes.GoemonTlbHack ? a64::w0 : target_w;
-	const a64::Register& branch_x = EmuConfig.Gamefixes.GoemonTlbHack ? a64::x0 : target_x;
 
 	// Store to cpuRegs.pc
 	armAsm->Str(branch_w, armCpuRegMem(&cpuRegs.pc));
@@ -1890,44 +2252,34 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 
 	if (mode == EEBranchRegMode::Return)
 	{
-		// Guest JR-$ra: pop a frame — ALWAYS, before the event check, so an
-		// event detour (which still reaches the return target through the
-		// dispatcher) leaves the ring balanced. Frame regs survive the event
-		// check below: it is flags-only (Adds/Cmp + b.ge).
-		armAsm->Ldr(a64::x9, armCpuRegMem(&_cpuRegistersPack.eeCallRetBase));
-		// The Ldrh zero-extends, so this reads the frame at the offset as it
-		// stands; only the incremented value below has to be narrowed again.
-		armAsm->Ldrh(a64::w10, armCpuRegMem(&_cpuRegistersPack.eeCallRetOff));
-		armAsm->Add(a64::x9, a64::x9, a64::x10);
-		armAsm->Ldp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::x9));
-		armAsm->Add(a64::w10, a64::w10, 16);
-		armAsm->Strh(a64::w10, armCpuRegMem(&_cpuRegistersPack.eeCallRetOff));
+		// Guest JR $ra: pop the top pair before the event check, so an event
+		// taken here (which still reaches the target, through the dispatcher)
+		// leaves the stack balanced. On an empty stack this pops the sentinel
+		// and the event stub puts sp back. The pair survives the event check,
+		// which only sets flags and branches.
+		armAsm->Ldp(RXSCRATCH, RSCRATCHADDR, a64::MemOperand(a64::sp, 16, a64::PostIndex));
 
 		emitCycleUpdateAndEventCheck();
 
-		// Hit: RET to the frame's landing — paired with the pushing BL, the
-		// hardware RAS predicts it. Miss: STILL exit via RET (into the
-		// dispatcher) so the hardware RAS pops in lockstep with the software
-		// ring — a plain B here would leave the paired RAS entry unpopped
-		// and desync every subsequent return (the FEX detail our first
-		// sketch got wrong).
+		// Hit: RET to the landing, which the core predicts from the pushing
+		// BL. Keys are compared in 32 bits: a key taken from $ra's pin may be
+		// sign-extended.
 		a64::Label miss;
-		armAsm->Cmp(RXSCRATCH, branch_x);
+		armAsm->Cmp(RWSCRATCH, branch_w);
 		armAsm->B(&miss, a64::ne);
 		armAsm->Ret(RSCRATCHADDR);
 
 		armAsm->Bind(&miss);
-		armMoveAddressToReg(RSCRATCHADDR, DispatcherReg);
-		armAsm->Ret(RSCRATCHADDR);
+		armEmitJmp(ReturnMissJr);
 	}
 	else if (mode == EEBranchRegMode::Call)
 	{
-		// Guest JALR-rd31: push the frame (before the event check — the
-		// callee is reached either way and its return must pop this frame),
-		// then transfer with a BL through the shared dispatcher. The BL
-		// pushes the hardware RAS entry the callee's RET will consume.
+		// Guest JALR with rd $ra: push the pair (before the event check — the
+		// callee is reached either way and its return must find it), then
+		// transfer with a BL through the shared dispatcher. The BL gives the
+		// core's return predictor the entry the callee's RET will consume.
 		a64::Label landing;
-		emitCallRetPush(call_return_pc, &landing);
+		emitCallPairPush(call_return_pc, &landing, key_in_ra_pin);
 
 		emitCycleUpdateAndEventCheck();
 
@@ -2191,11 +2543,19 @@ void SetBranchImm(u32 imm)
 	}
 }
 
-// recJAL tail: SetBranchImm's shape plus a call-ret frame push, a BL-form
-// link to the callee (hardware RAS push), and a linked landing at the
-// return PC. See the call-ret ring comment block above SetBranchReg.
+// recJAL tail (and a taken BxxAL's): SetBranchImm's shape plus a call pair
+// push, a BL-form link to the callee (the return predictor's push), and a
+// linked landing at the return PC. See the call-pair notes above
+// emitCallPairPush.
 void SetBranchImmCall(u32 imm, u32 return_pc)
 {
+	// A call to its own return address only reads the pc: no return will take
+	// a pair, so leave none behind.
+	if (imm == return_pc)
+	{
+		SetBranchImm(imm);
+		return;
+	}
 	recEeIssueChargeExit(imm);
 	// A WaitLoop-FF-shaped block wants the fast-forward path, and a
 	// self-spinning JAL never returns anyway — keep the plain tail.
@@ -2213,13 +2573,14 @@ void SetBranchImmCall(u32 imm, u32 return_pc)
 	armAsm->Mov(RWSCRATCH, imm);
 	armAsm->Str(RWSCRATCH, armCpuRegMem(&cpuRegs.pc));
 
+	const bool key_in_ra_pin = callPairKeyInRaPin(return_pc);
 	iFlushCall(FLUSH_EVERYTHING);
 
 	// Push before the event check: an event detour still reaches the callee
 	// (via DispatcherEvent → DispatcherReg), whose eventual return must find
-	// this frame. Only the hardware-RAS pairing is lost on that rare path.
+	// this pair. Only the return predictor's pairing is lost on that path.
 	a64::Label landing;
-	emitCallRetPush(return_pc, &landing);
+	emitCallPairPush(return_pc, &landing, key_in_ra_pin);
 
 	emitCycleUpdateAndEventCheck();
 
@@ -4026,10 +4387,10 @@ static void recResetRaw()
 	if (s_reservedRam != Ps2MemSize::ExposedRam)
 		recReserveRAM();
 
-	// The code-cache rewind below dangles every host landing pointer in the
-	// call-ret ring — sentinel-fill so no stale frame can match. (recClear
-	// needs nothing: dead block entries keep resolving via redirect stubs.)
-	eeCallRetResetRing();
+	// The code-cache rewind below frees every landing a call pair on the host
+	// stack points at. Run in place under recompiled code, the callers do not
+	// return into it (recEventTest, recRecompileFromDispatcher); every other
+	// caller runs with no recompiled code on the stack.
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	s_loopResidentBlocks.clear();
@@ -4576,7 +4937,7 @@ s32 recEeExecuteBlock(s32 cycles, u32 park_pc)
 	g_eeHarnessCycleStart = cpuRegs.cycle;
 	eeRecExitRequested.store(false, std::memory_order_relaxed);
 
-	cpuRegs.nextEventCycle = cpuRegs.cycle;
+	cpuRegs.nextEventCycle = cpuRegs.cycle + s_harnessEventSpacing;
 
 	if (!fastjmp_set(&m_SetJmp_StateCheck))
 	{
@@ -4586,6 +4947,22 @@ s32 recEeExecuteBlock(s32 cycles, u32 park_pc)
 	g_eeHarnessActive = false;
 
 	return static_cast<s32>(cpuRegs.cycle - g_eeHarnessCycleStart);
+}
+
+// The two in-place code region resets, for the pair stack tests: the one a
+// fastmem fault thunk requests, which the next event test performs, and the
+// one a full cache makes recRecompile perform before it compiles.
+void recEeRequestCodeReset()
+{
+	eeRecNeedsReset = true;
+}
+void recEeResetAtNextCompile()
+{
+	s_testResetAtNextCompile = true;
+}
+void recEeSetHarnessEventSpacing(u32 cycles)
+{
+	s_harnessEventSpacing = cycles;
 }
 
 // Test-harness link introspection. Forwards to Arm64BaseBlocks::IsLinked,
@@ -4879,10 +5256,19 @@ static void recRecompile(const u32 startpc)
 	if (HWADDR(startpc) == VMManager::Internal::GetCurrentELFEntryPoint())
 		VMManager::Internal::EntryPointCompilingOnCPUThread();
 
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (s_testResetAtNextCompile)
+	{
+		s_testResetAtNextCompile = false;
+		eeRecNeedsReset = true;
+	}
+#endif
+
 	if (eeRecNeedsReset)
 	{
 		eeRecNeedsReset = false;
 		recResetRaw();
+		s_recompileResetInPlace = true;
 	}
 
 	armSetAsmPtr(recPtr, recPtrEnd - recPtr + _64kb, &s_eeConstantPool);
@@ -4906,6 +5292,8 @@ static void recRecompile(const u32 startpc)
 	s_pCurBlockEx = recBlocks.New(HWADDR(startpc), block_fnptr);
 
 	g_branch = 0;
+	s_blockEndPair = EeBlockEndPair::None;
+	s_syscallLanding.reset();
 	cop2VfCacheReset();
 	cop2ClampConstsInvalidate(); // SL-13: q25/q26 state unknown at block entry
 
@@ -5567,6 +5955,7 @@ StartRecomp:
 		// cut here; one ended by an interpreter call charged it there.
 		recEeIssueChargeCut(pc);
 		iFlushCall(FLUSH_EVERYTHING);
+		emitBlockEndPairBeforeEventCheck();
 
 		if (s_nBlockCycles < 8)
 		{
@@ -5577,7 +5966,7 @@ StartRecomp:
 		else
 			emitCycleUpdateAndEventCheck();
 
-		armEmitJmp(DispatcherReg);
+		emitBlockEndPairAfterEventCheck();
 	}
 	else
 	{

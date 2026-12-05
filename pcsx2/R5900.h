@@ -301,19 +301,18 @@ struct cpuRegistersPack
 	alignas(16) cpuRegisters cpuRegs;
 	alignas(16) fpuRegisters fpuRegs;
 
-	// EE call-ret shadow-stack ring (arm64 EE recompiler, EE_CALLRET_STACK;
-	// see iR5900-arm64.cpp). Lives in the pack so JIT block tails reach both
-	// fields with single [RSTATE, #imm] accesses. Prediction-only state: NOT
-	// savestate-serialized (Freeze(cpuRegs) covers cpuRegisters alone) and
-	// reset by recResetRaw. eeCallRetOff is a byte offset into the ring,
-	// 16-aligned; the ring is exactly 64KB, so the field's own width is the
-	// wrap and the emitted code needs no mask. x86 builds carry the bytes and
-	// never touch them.
-	alignas(16) u64 eeCallRetBase;
-	u16 eeCallRetOff;
+	// The arm64 EE recompiler's call pairs live on the host stack of the thread
+	// running it (see the call-pair notes in iR5900-arm64.cpp). These two
+	// fields bound that stack: eeHostStackBase is the address of the sentinel
+	// pair at its base, eeHostStackLimit the lowest stack pointer the event
+	// stub accepts before it empties the stack. Both are written on every
+	// entry into recompiled code. Not savestate state. x86 builds carry the
+	// bytes and never touch them.
+	alignas(16) u64 eeHostStackBase;
+	u64 eeHostStackLimit;
 
 	// COP2 macro-mode constants/scratch — in the pack for the same reason as
-	// the call-ret fields: one [RSTATE, #imm] instruction per access from
+	// the host stack fields: one [RSTATE, #imm] instruction per access from
 	// emitted code, instead of a 3-insn absolute-address materialization per
 	// use (the JIT cache is too far from the data segment for adrp to reach).
 	// x86 builds carry the bytes and never touch them.

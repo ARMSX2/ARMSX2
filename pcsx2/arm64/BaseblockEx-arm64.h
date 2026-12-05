@@ -107,7 +107,7 @@ protected:
 
 	// Link sites are 4-byte-aligned instruction addresses, so bit 0 of the
 	// stored uptr is free: it tags the site's branch form. Untagged = B,
-	// tagged = BL (call-ret stack call sites — the BL pushes the hardware
+	// tagged = BL (call pair sites — the BL pushes the hardware
 	// return-address stack so the callee's paired RET predicts).
 	static constexpr uptr kLinkSiteCallBit = 1;
 
