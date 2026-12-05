@@ -1106,7 +1106,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  --pad-script <file>: in a --liverun, play this pad script (SIO/Pad/PadScript.h), frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --pad-record <file>: in a --liverun, record the pad input as a pad script, frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --frame-hashes <file>: in a --liverun, write one line per frame: frame, EE cycle, hashes of the EE registers,\n");
-	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory. Two runs from one state compare line by line.\n");
+	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0 registers. Two runs compare line by line.\n");
 	std::fprintf(stderr, "  --iop-assert-log: an IOP thread ownership assert (a Devel build's IOP_SIDE_ASSERT/EE_SIDE_ASSERT) logs\n");
 	std::fprintf(stderr, "               the first violation at each site and the run goes on, instead of stopping at the first. The\n");
 	std::fprintf(stderr, "               IOPTHREAD: line at the end of the run says how many there were.\n");
@@ -5533,10 +5533,14 @@ static void WriteFrameHashes(std::FILE* out, u32 frame)
 	const u64 iop_ram = iopMem ? XXH3_64bits(iopMem->Main, Ps2MemSize::IopRam) : 0;
 	const u64 vu0 = XXH3_64bits_withSeed(VU0.Mem, VU0_MEMSIZE, XXH3_64bits(VU0.Micro, VU0_PROGSIZE));
 	const u64 vu1 = XXH3_64bits_withSeed(VU1.Mem, VU1_MEMSIZE, XXH3_64bits(VU1.Micro, VU1_PROGSIZE));
-	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx\n", frame,
+	// VU0's register file, flags, flag instances, Q and P with their pending values, its clock and its run
+	// flags: everything in VURegs ahead of the memory pointers.
+	const u64 vu0_regs = XXH3_64bits(&VU0, offsetof(VURegs, Mem));
+	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx %016llx\n", frame,
 		static_cast<unsigned long long>(cpuRegs.cycle), static_cast<unsigned long long>(regs),
 		static_cast<unsigned long long>(ee_ram), static_cast<unsigned long long>(iop_ram),
-		static_cast<unsigned long long>(vu0), static_cast<unsigned long long>(vu1));
+		static_cast<unsigned long long>(vu0), static_cast<unsigned long long>(vu1),
+		static_cast<unsigned long long>(vu0_regs));
 }
 
 static int RunLiveRun()
@@ -5577,7 +5581,7 @@ static int RunLiveRun()
 			Console.ErrorFmt("liverun: --frame-hashes: {}", error.GetDescription());
 			return EXIT_FAILURE;
 		}
-		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem\n");
+		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem vu0_regs\n");
 	}
 
 	if (!VMManager::LoadState(s_savestate_path.c_str(), &error))
