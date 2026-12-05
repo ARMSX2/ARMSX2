@@ -278,7 +278,7 @@ static void mVUTBit()
 
 static void mVUEBit()
 {
-	vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUEBit, std::memory_order_release);
+	vu1Thread.CountVU1End();
 }
 
 static inline u32 branchAddr(const mV)

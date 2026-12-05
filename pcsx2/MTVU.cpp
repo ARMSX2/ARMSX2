@@ -67,9 +67,19 @@ bool SaveStateBase::mtvuFreeze()
 		Freeze(v);
 	}
 
+	// The word holds the E bit when an end is pending that the EE has not taken in, as it did
+	// when E-bit ends were flagged in it. An end is pending only while VPU_STAT's VU1 half is
+	// set; with it clear the next look would have taken the end in with no effect.
 	u32 gsInterrupts = vu1Thread.mtvuInterrupts.load();
+	if (IsSaving() && (VU0.VI[REG_VPU_STAT].UL & 0xFF00) && vu1Thread.m_ato_ends.load() != vu1Thread.m_ends_seen)
+		gsInterrupts |= VU_Thread::InterruptFlagVUEBit;
 	Freeze(gsInterrupts);
-	vu1Thread.mtvuInterrupts.store(gsInterrupts);
+	if (!IsSaving())
+	{
+		if (gsInterrupts & VU_Thread::InterruptFlagVUEBit)
+			vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load() - 1;
+		vu1Thread.mtvuInterrupts.store(gsInterrupts & ~VU_Thread::InterruptFlagVUEBit);
+	}
 	u64 gsSignal = vu1Thread.gsSignal.load();
 	Freeze(gsSignal);
 	vu1Thread.gsSignal.store(gsSignal);
@@ -127,6 +137,8 @@ void VU_Thread::Reset()
 	for (size_t i = 0; i < 4; ++i)
 		vu1Thread.vuCycles[i] = 0;
 	vu1Thread.mtvuInterrupts = 0;
+	m_ato_ends = 0;
+	m_ends_seen = 0;
 }
 
 void VU_Thread::ExecuteRingBuffer()
@@ -430,22 +442,26 @@ void VU_Thread::Apply_MTVUChanges(u32 interrupts)
 		const u32 labelData = (u32)label;
 		GSSIGLBLID.LBLID = (GSSIGLBLID.LBLID & ~labelMsk) | (labelData & labelMsk);
 	}
-	if (interrupts & InterruptFlagVUEBit)
-	{
-		mtvuInterrupts.fetch_and(~InterruptFlagVUEBit, std::memory_order_relaxed);
-
-		if(INSTANT_VU1)
-			VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
-		//DevCon.Warning("E-Bit registered %x", VU0.VI[REG_VPU_STAT].UL);
-	}
 	if (interrupts & InterruptFlagVUTBit)
 	{
 		mtvuInterrupts.fetch_and(~InterruptFlagVUTBit, std::memory_order_relaxed);
+		// Ends counted so far come before the stop, so they do not clear it.
+		ReadVU1Ends();
 		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 		VU0.VI[REG_VPU_STAT].UL |= 0x0400;
 		//DevCon.Warning("T-Bit registered %x", VU0.VI[REG_VPU_STAT].UL);
 		hwIntcIrq(7);
 	}
+}
+
+void VU_Thread::ReadVU1Ends()
+{
+	const u32 ends = m_ato_ends.load(std::memory_order_acquire);
+	if (ends == m_ends_seen)
+		return;
+	m_ends_seen = ends;
+	if (INSTANT_VU1)
+		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 }
 
 void VU_Thread::KickStart()
@@ -488,14 +504,22 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 	CommitWritePos();
 	gifUnit.TransferGSPacketData(GIF_TRANS_MTVU, NULL, 0);
 	KickStart();
-	u32 cycles = std::max(Get_vuCycles(), 4u);
-	u32 skip_cycles = std::min(cycles, 3000u);
-	cpuRegs.cycle += skip_cycles * EmuConfig.Speedhacks.EECycleSkip;
-	VU0.cycle += skip_cycles * EmuConfig.Speedhacks.EECycleSkip;
+	// The VU thread's cycle counts are read only when they are used: by the cycle skip, and with
+	// Instant VU1 off, to schedule the end.
+	u32 cycles = 0;
+	if (EmuConfig.Speedhacks.EECycleSkip || !INSTANT_VU1) [[unlikely]]
+	{
+		cycles = std::max(Get_vuCycles(), 4u);
+		const u32 skip_cycles = std::min(cycles, 3000u);
+		cpuRegs.cycle += skip_cycles * EmuConfig.Speedhacks.EECycleSkip;
+		VU0.cycle += skip_cycles * EmuConfig.Speedhacks.EECycleSkip;
+	}
 	Get_MTVUChanges();
 
 	if (!INSTANT_VU1)
 	{
+		// Setting busy: take in the ends so far, as the look above would have with VPU_STAT set.
+		ReadVU1Ends();
 		VU0.VI[REG_VPU_STAT].UL |= 0x100;
 		CPU_INT(VU_MTVU_BUSY, cycles);
 	}

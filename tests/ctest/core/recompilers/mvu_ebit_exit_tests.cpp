@@ -3,14 +3,15 @@
 
 // The E-bit program end under MTVU.
 //
-// A VU1 microprogram that ends on the E bit has to raise
-// VU_Thread::InterruptFlagVUEBit on its way out, or the EE side never learns
-// the program finished. The recompiler emits that raise only when MTVU is on,
+// A VU1 microprogram that ends on the E bit has to count the end
+// (VU_Thread::CountVU1End) on its way out, or the EE side never learns the
+// program finished. The recompiler emits that count only when MTVU is on,
 // and every other test in this suite runs with vuThread pinned off — where the
-// raise is not emitted at all and its absence changes no architectural state,
+// count is not emitted at all and its absence changes no architectural state,
 // so no JIT-vs-interp diff here can reach it. This runs a VU1 E-bit program
-// with MTVU on and reads the interrupt word back, and again with MTVU off,
-// where the same program must leave it alone.
+// with MTVU on and reads the count back, and again with MTVU off, where the
+// same program must leave it alone. mtvu_end_tests checks what the EE does
+// with the count.
 
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuTestHarness.h"
@@ -34,10 +35,10 @@ inline VuOp UpperOnly(u32 upper)
 	return IBit(VuOp{VLitZero(), upper});
 }
 
-// Runs a two-pair VU1 program ending on the E bit and answers the interrupt
-// word the JIT pass left behind. The first run is what compiles the program;
-// the word is cleared after it so only the JIT's own pass is read back.
-u32 EbitRunInterrupts(bool mtvu)
+// Runs a two-pair VU1 program ending on the E bit and answers how many ends
+// the JIT pass counted. The first run is what compiles the program; the
+// count is taken after it so only the JIT's own pass is read back.
+u32 EbitRunEnds(bool mtvu)
 {
 	const bool savedThread = EmuConfig.Speedhacks.vuThread;
 	EmuConfig.Speedhacks.vuThread = mtvu;
@@ -51,33 +52,32 @@ u32 EbitRunInterrupts(bool mtvu)
 	});
 	h.RunNoDiff();
 
-	vu1Thread.mtvuInterrupts.store(0, std::memory_order_relaxed);
+	const u32 before = vu1Thread.m_ato_ends.load(std::memory_order_relaxed);
 	h.RunJitPreserveBlockCache();
-	const u32 raised = vu1Thread.mtvuInterrupts.load(std::memory_order_relaxed);
+	const u32 counted = vu1Thread.m_ato_ends.load(std::memory_order_relaxed) - before;
 
 	EmuConfig.Speedhacks.vuThread = savedThread;
-	return raised;
+	return counted;
 }
 
 } // namespace
 
-TEST(MvuEbitExit, Vu1ProgramEndRaisesTheMtvuInterrupt)
+TEST(MvuEbitExit, Vu1ProgramEndIsCounted)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
 
-	const u32 savedInterrupts = vu1Thread.mtvuInterrupts.load(std::memory_order_relaxed);
-	const u32 withMtvu = EbitRunInterrupts(true);
-	const u32 withoutMtvu = EbitRunInterrupts(false);
-	vu1Thread.mtvuInterrupts.store(savedInterrupts, std::memory_order_relaxed);
+	const u32 withMtvu = EbitRunEnds(true);
+	const u32 withoutMtvu = EbitRunEnds(false);
 
-	EXPECT_NE(withMtvu & VU_Thread::InterruptFlagVUEBit, 0u)
-		<< "the E-bit end left without raising the interrupt: under MTVU the "
-		   "EE never learns the microprogram finished.";
+	EXPECT_EQ(withMtvu, 1u)
+		<< "the E-bit end was not counted once: under MTVU the EE never learns "
+		   "the microprogram finished.";
 
-	// MTVU is the switch, and nothing else in the run raises this bit — without
-	// this arm a stray raise anywhere would satisfy the one above.
-	EXPECT_EQ(withoutMtvu & VU_Thread::InterruptFlagVUEBit, 0u)
-		<< "an E-bit end raised the MTVU interrupt with MTVU off.";
+	// MTVU is the switch, and nothing else in the run counts an end — without
+	// this arm a stray count anywhere would satisfy the one above.
+	EXPECT_EQ(withoutMtvu, 0u) << "an E-bit end was counted with MTVU off.";
+	EXPECT_EQ(vu1Thread.mtvuInterrupts.load(std::memory_order_relaxed) & VU_Thread::InterruptFlagVUEBit, 0u)
+		<< "an E-bit end still raises the flag the EE tests on every event test.";
 }
 
 } // namespace recompiler_tests

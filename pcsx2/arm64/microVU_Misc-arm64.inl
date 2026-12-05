@@ -332,7 +332,7 @@ static void mVUTBit()
 
 static void mVUEBit()
 {
-	vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUEBit, std::memory_order_release);
+	vu1Thread.CountVU1End();
 }
 
 // Transform VI register address to valid VU0/VU1 memory pointer offset.

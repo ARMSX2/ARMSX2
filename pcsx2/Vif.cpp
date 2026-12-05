@@ -53,6 +53,8 @@ void vif1MtvuChanged(bool was_mtvu)
 	{
 		vu1Thread.WaitVU();
 		vif1.MaskRow = vu1Thread.vif.MaskRow;
+		// Without MTVU nothing else takes in the VU thread's program ends.
+		vu1Thread.ReadVU1Ends();
 	}
 }
 
