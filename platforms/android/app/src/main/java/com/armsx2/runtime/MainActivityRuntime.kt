@@ -1300,7 +1300,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
             pendingAutoLoadOnBoot = prefs.getBoolean("autoLoadOnBoot", false)
-            m_szGamefile = bootPath
+            // The core opens paths and documents, not file:// links, which another app may send.
+            m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {
                 if (eState.value != EmuState.STOPPED || vmStopInProgress || vmRunLoopActive) {
                     vmRestartAfterStop = true
