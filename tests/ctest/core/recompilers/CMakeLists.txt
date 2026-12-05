@@ -68,6 +68,7 @@ add_pcsx2_test(recompiler_tests
 	vif_row_tests.cpp
 	mtvu_notify_tests.cpp
 	mtvu_ring_tests.cpp
+	mtvu_end_tests.cpp
 	ee_rec_cycle_rate_tests.cpp
 	ee_rec_delay_slot_bracket_tests.cpp
 	ee_rec_divide_charge_tests.cpp
