@@ -1306,7 +1306,8 @@ open class MainActivityRuntime : ComponentActivity() {
         /**
          * What a launch boots, and the game it runs as. A playlist (.m3u, see M3uPlaylist) boots
          * its first disc: a library entry carries its discs from the scan, and a playlist opened on
-         * its own (the file picker, another app) is read here when it has a path the app may read.
+         * its own (the file picker, another app) is read here: by its path when the app may read it
+         * (All files access), else through a games folder the app was given that holds it.
          * Anything else boots as it is.
          */
         private fun playlistLaunch(uri: String, info: GameInfo?): Pair<String, GameInfo?> {
@@ -1317,20 +1318,23 @@ open class MainActivityRuntime : ComponentActivity() {
             }
             if (!playlists.isPlaylistName(uri)) return uri to info
             val file = playlists.devicePath(uri)?.let(::File)?.takeIf { it.isFile && it.canRead() }
-            val discs = file?.let(playlists::rawDiscs).orEmpty()
+            val discs = file?.let(playlists::rawDiscs)?.map(Uri::fromFile)?.takeIf { it.isNotEmpty() }
+                ?: instance?.let { playlists.grantedDiscs(it, uri) }?.map { it.uri }.orEmpty()
             val first = discs.firstOrNull()
-            if (file == null || first == null) {
+            if (first == null) {
                 println("@@ANDROID_PLAYLIST@@ unread uri=${uri.take(200)}")
                 return uri to info
             }
-            println("@@ANDROID_PLAYLIST@@ boot discs=${discs.size} first=${first.path.take(200)} (opened on its own)")
-            val game = (externalGameInfo(first.path) ?: GameInfo(uri = Uri.fromFile(first), title = "", serial = null)).copy(
-                uri = info?.uri ?: Uri.fromFile(file),
-                title = file.nameWithoutExtension,
+            val bootPath = playlists.launchPath(first)
+            println("@@ANDROID_PLAYLIST@@ boot discs=${discs.size} first=${bootPath.take(200)} (opened on its own)")
+            val name = uri.toUri().lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+            val game = (externalGameInfo(bootPath) ?: GameInfo(uri = first, title = "", serial = null)).copy(
+                uri = info?.uri ?: file?.let(Uri::fromFile) ?: uri.toUri(),
+                title = name.substringBeforeLast('.'),
                 extension = playlists.EXTENSION.uppercase(),
-                discs = discs.map(Uri::fromFile),
+                discs = discs,
             )
-            return first.path to game
+            return bootPath to game
         }
 
         private fun launchPendingExternalGameIfReady() {

@@ -1,6 +1,8 @@
 package com.armsx2.data.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -46,5 +48,32 @@ class M3uPlaylistTest {
     fun aPlaylistWithNoDiscFoundListsNone() {
         val list = File(tmp.newFolder("empty"), "None.m3u").apply { writeText("# nothing\nnot-here.iso\n") }
         assertEquals(emptyList<File>(), M3uPlaylist.rawDiscs(list))
+    }
+
+    /** Without All files access a playlist is read through a granted games folder, found by its
+     *  storage document id: the path's, inverting devicePath. */
+    @Test
+    fun theDocumentIdOfAPath() {
+        assertEquals("primary:Download/ps2/Game.m3u", M3uPlaylist.documentIdOfPath("/storage/emulated/0/Download/ps2/Game.m3u"))
+        assertEquals("primary:Game.m3u", M3uPlaylist.documentIdOfPath("/sdcard/Game.m3u"))
+        assertEquals("1A2B-3C4D:PS2/Game.m3u", M3uPlaylist.documentIdOfPath("/storage/1A2B-3C4D/PS2/Game.m3u"))
+        assertEquals(null, M3uPlaylist.documentIdOfPath("/storage/emulated/10/Game.m3u"))
+        assertEquals(null, M3uPlaylist.documentIdOfPath("/data/local/tmp/Game.m3u"))
+    }
+
+    @Test
+    fun theFolderOfADocument() {
+        assertEquals("primary:Download/ps2", M3uPlaylist.parentId("primary:Download/ps2/Game.m3u"))
+        assertEquals("primary:", M3uPlaylist.parentId("primary:Game.m3u"))
+        assertEquals(null, M3uPlaylist.parentId("primary:"))
+    }
+
+    @Test
+    fun aGrantedFolderHoldsWholeNamesOnly() {
+        assertTrue(M3uPlaylist.holds("primary:ROMs", "primary:ROMs"))
+        assertTrue(M3uPlaylist.holds("primary:ROMs", "primary:ROMs/ps2"))
+        assertFalse(M3uPlaylist.holds("primary:ROMs", "primary:ROMs2/ps2"))
+        assertTrue(M3uPlaylist.holds("1A2B-3C4D:", "1A2B-3C4D:ps2"))
+        assertFalse(M3uPlaylist.holds("primary:ROMs/ps2", "primary:ROMs"))
     }
 }

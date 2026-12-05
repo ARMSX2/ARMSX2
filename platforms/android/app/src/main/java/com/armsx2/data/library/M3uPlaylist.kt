@@ -1,6 +1,8 @@
 package com.armsx2.data.library
 
+import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
@@ -76,7 +78,12 @@ internal object M3uPlaylist {
      * [listed] is [folder]'s children with their names, already read by the scan. A path from
      * the root of the device is not followed: a picked folder only reaches what is inside it.
      */
-    fun documentDiscs(folder: DocumentFile, listed: List<Pair<DocumentFile, String>>, text: String): List<DocumentFile> =
+    fun documentDiscs(
+        folder: DocumentFile,
+        listed: List<Pair<DocumentFile, String>>,
+        text: String,
+        parent: (DocumentFile) -> DocumentFile? = { it.parentFile },
+    ): List<DocumentFile> =
         lines(text).mapNotNull { line ->
             if (line.startsWith("/")) return@mapNotNull null
             resolve(
@@ -85,10 +92,77 @@ internal object M3uPlaylist {
                     if (dir === folder) listed
                     else runCatching { dir.listFiles().mapNotNull { child -> child.name?.let { child to it } } }.getOrDefault(emptyList())
                 },
-                parent = { it.parentFile },
+                parent = parent,
                 isFile = { it.isFile },
             )
         }.distinctBy { it.uri }
+
+    /**
+     * The discs of a playlist opened on its own that has no path the app may read (no All files
+     * access, which no Play build has), read through a games folder the app was given that holds
+     * it, as the library reads it. Empty when no such folder holds it.
+     */
+    fun grantedDiscs(context: Context, location: String): List<DocumentFile> {
+        val id = storageDocumentId(location) ?: return emptyList()
+        val folderId = parentId(id) ?: return emptyList()
+        val tree = runCatching { context.contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
+            .filter { it.isReadPermission && it.uri.authority == STORAGE && DocumentsContract.isTreeUri(it.uri) }
+            .map { it.uri }
+            .firstOrNull { holds(DocumentsContract.getTreeDocumentId(it), folderId) }
+            ?: return emptyList()
+        val treeId = DocumentsContract.getTreeDocumentId(tree)
+        fun document(documentId: String): DocumentFile? =
+            DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(tree, documentId))
+        val text = runCatching {
+            context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                ?.use { it.readBytes().decodeToString() }
+        }.getOrNull() ?: return emptyList()
+        val folder = document(folderId) ?: return emptyList()
+        val listed = runCatching { folder.listFiles().mapNotNull { child -> child.name?.let { child to it } } }
+            .getOrDefault(emptyList())
+        return documentDiscs(folder, listed, text, parent = { dir ->
+            dir.parentFile ?: runCatching { DocumentsContract.getDocumentId(dir.uri) }.getOrNull()
+                ?.let(::parentId)?.takeIf { holds(treeId, it) }?.let(::document)
+        })
+    }
+
+    private const val STORAGE = "com.android.externalstorage.documents"
+
+    /** The shared-storage document id of [location] ("primary:Download/Game.m3u"), from a path,
+     *  a file URI or a storage document. Null for anything else. */
+    private fun storageDocumentId(location: String): String? {
+        if (location.startsWith("content:")) {
+            val uri = runCatching { Uri.parse(location) }.getOrNull() ?: return null
+            if (uri.authority != STORAGE) return null
+            return runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+        }
+        return devicePath(location)?.let(::documentIdOfPath)
+    }
+
+    /** The document id of a shared-storage [path]: the inverse of [devicePath]. */
+    internal fun documentIdOfPath(path: String): String? {
+        for (primary in listOf("/storage/emulated/0/", "/sdcard/")) {
+            if (path.startsWith(primary)) return "primary:" + path.removePrefix(primary)
+        }
+        val inStorage = path.removePrefix("/storage/").takeIf { it != path } ?: return null
+        val volume = inStorage.substringBefore('/')
+        val rest = inStorage.substringAfter('/', "")
+        if (volume.isEmpty() || volume == "emulated" || volume == "self" || rest.isEmpty()) return null
+        return "$volume:$rest"
+    }
+
+    /** The folder holding the document [id]: "primary:Download" for "primary:Download/Game.m3u",
+     *  and the volume root "primary:" for "primary:Download". Null for a volume root. */
+    internal fun parentId(id: String): String? = when {
+        '/' in id -> id.substringBeforeLast('/')
+        ':' in id && !id.endsWith(":") -> id.substringBefore(':') + ":"
+        else -> null
+    }
+
+    /** Whether the granted folder [treeId] holds the document [id] (or is it). Whole names
+     *  only: "primary:ROMs" holds "primary:ROMs/ps2", not "primary:ROMs2". */
+    internal fun holds(treeId: String, id: String): Boolean =
+        id == treeId || id.startsWith(if (treeId.endsWith(":") || treeId.endsWith("/")) treeId else "$treeId/")
 
     /** What the core opens for [uri]: a file's path, or the document's URI. */
     fun launchPath(uri: Uri): String = if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
@@ -103,7 +177,7 @@ internal object M3uPlaylist {
         return when (uri.scheme) {
             "file" -> uri.path
             "content" -> runCatching {
-                if (uri.authority != "com.android.externalstorage.documents") return@runCatching null
+                if (uri.authority != STORAGE) return@runCatching null
                 val parts = android.provider.DocumentsContract.getDocumentId(uri).split(":", limit = 2)
                 if (parts.size != 2) return@runCatching null
                 if (parts[0] == "primary") "/storage/emulated/0/${parts[1]}" else "/storage/${parts[0]}/${parts[1]}"
