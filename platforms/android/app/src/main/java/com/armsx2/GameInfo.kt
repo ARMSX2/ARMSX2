@@ -454,6 +454,9 @@ data class GameInfo(
     /** GameDB `name-en` — the romanised title, present only where the original isn't
      *  English. Its presence is exactly how we know [title] is non-English. */
     val titleEn: String = "",
+    /** A playlist's discs (.m3u, see M3uPlaylist), in order; empty for anything else. Launching
+     *  the playlist boots the first, and Swap Disc offers them all. */
+    val discs: List<Uri> = emptyList(),
 ) {
     /** The title to show. Mirrors GameList.h's `GetTitle(force_en)`: the original unless
      *  English is asked for AND a separate English title exists. */

@@ -267,7 +267,8 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
         }
         // No Remove from Recently Played: PS2 Mode has no Recently Played row to take a game from.
         val isElf = game.uri.toString().endsWith(".elf", ignoreCase = true) || game.extension.equals("ELF", ignoreCase = true)
-        if (!isElf && game.extension != com.armsx2.arcade.Arcade.BADGE) {
+        // Not for a playlist: it sets up one disc, and a playlist is a set of them.
+        if (!isElf && game.extension != com.armsx2.arcade.Arcade.BADGE && game.discs.isEmpty()) {
             actions += Ps2Node.Action("quickload", I18n.get("games.quickLoad")) {
                 val need = android.text.format.Formatter.formatShortFileSize(context, QuickLoadSetup.estimatedBytes(context, game))
                 val free = android.text.format.Formatter.formatShortFileSize(context, QuickLoadSetup.freeBytes())

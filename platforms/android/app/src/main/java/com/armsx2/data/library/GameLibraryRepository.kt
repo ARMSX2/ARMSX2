@@ -27,6 +27,8 @@ import java.io.File
 class GameLibraryRepository(private val context: Context) {
     private val gameExtensions = setOf(
         "iso", "chd", "cso", "zso", "gz", "bin", "mdf", "img", "nrg", "dump", "elf", Arcade.EXTENSION,
+        // A multi-disc playlist, listed in place of its discs (see M3uPlaylist).
+        M3uPlaylist.EXTENSION,
     )
 
     // Recent-games export runs off the launch/UI thread; exportLock serialises the file
@@ -67,6 +69,9 @@ class GameLibraryRepository(private val context: Context) {
                             // old cache degrades to the previous behaviour until a rescan.
                             titleSort = item.optString("titleSort"),
                             titleEn = item.optString("titleEn"),
+                            discs = item.optJSONArray("discs")
+                                ?.let { discs -> List(discs.length()) { discs.getString(it).toUri() } }
+                                .orEmpty(),
                         ),
                     )
                 }
@@ -100,6 +105,8 @@ class GameLibraryRepository(private val context: Context) {
                 DocumentFile.fromTreeUri(context, uri)?.let { scanDocumentTree(it, collected, 0, maxDepth) }
             }
         }
+        // The discs a playlist lists are reached through it.
+        collected.keys.removeAll(collected.values.flatMapTo(HashSet()) { game -> game.discs.map(Uri::toString) })
         collected.values.sortedBy { it.title.lowercase() }.also { saveCache(directories, withoutSubfolders, it) }
     }
 
@@ -207,6 +214,7 @@ class GameLibraryRepository(private val context: Context) {
         val children = runCatching { directory.listFiles() }.getOrNull() ?: return
         // Every name is a provider query, so each child's is asked for once.
         val names = children.associateWith { it.name }
+        val named by lazy { children.mapNotNull { child -> names[child]?.let { child to it } } }
         val arcade = ArcadeClaims(children.filter { Arcade.isAcGameName(names[it]) && !it.isDirectory }
             .associate { it.uri.toString() to Arcade.read(context, it.uri.toString()) })
         // Arcade games kept as their own files: an image named after its game is the game, and nothing of
@@ -235,6 +243,14 @@ class GameLibraryRepository(private val context: Context) {
                 val game = arcade.games[file.uri.toString()]
                 if (game != null && !treeHasMedia(game, children, names)) return@forEach
                 output.putIfAbsent(file.uri.toString(), createArcadeGame(file.uri, name, game))
+                return@forEach
+            }
+            if (extension == M3uPlaylist.EXTENSION) {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(file.uri)?.use { it.readBytes().decodeToString() }
+                }.getOrNull() ?: return@forEach
+                val discs = M3uPlaylist.documentDiscs(directory, named, text)
+                addPlaylist(file.uri, name, discs.map { it.uri }, discs.firstOrNull()?.let { probeDocument(it.uri) }, output)
                 return@forEach
             }
             val probe = if (extension in probeExtensions) probeDocument(file.uri) else null
@@ -281,9 +297,31 @@ class GameLibraryRepository(private val context: Context) {
                 output.putIfAbsent(uri.toString(), createArcadeGame(uri, file.name, game))
                 return@forEach
             }
+            if (extension == M3uPlaylist.EXTENSION) {
+                val discs = M3uPlaylist.rawDiscs(file)
+                addPlaylist(uri, file.name, discs.map(Uri::fromFile), discs.firstOrNull()?.let(::probeRaw), output)
+                return@forEach
+            }
             val probe = if (extension in probeExtensions) probeRaw(file) else null
             output.putIfAbsent(uri.toString(), createGame(uri, file.name, extension, probe))
         }
+    }
+
+    /**
+     * A playlist's own entry: named after the playlist, and identified by its first disc, whose
+     * [firstProbe] gives the serial (see M3uPlaylist). A playlist none of whose discs is found is
+     * left out, as it could not boot.
+     */
+    private fun addPlaylist(uri: Uri, name: String, discs: List<Uri>, firstProbe: String?, output: MutableMap<String, GameInfo>) {
+        if (discs.isEmpty()) {
+            println("@@ANDROID_PLAYLIST@@ skipped name=$name reason=no_disc_found")
+            return
+        }
+        val game = createGame(uri, name, M3uPlaylist.EXTENSION, firstProbe)
+        output.putIfAbsent(
+            uri.toString(),
+            game.copy(title = name.substringBeforeLast('.'), titleSort = "", titleEn = "", discs = discs),
+        )
     }
 
     private fun createGame(uri: Uri, name: String, extension: String, rawProbe: String?): GameInfo {
@@ -441,6 +479,7 @@ class GameLibraryRepository(private val context: Context) {
                 put("platform", game.platform.key)
                 put("titleSort", game.titleSort)
                 put("titleEn", game.titleEn)
+                if (game.discs.isNotEmpty()) put("discs", JSONArray(game.discs.map(Uri::toString)))
             })
         }
         MainActivityRuntime.prefs.edit {
@@ -457,8 +496,8 @@ class GameLibraryRepository(private val context: Context) {
     private companion object {
         /** Bumped when a scan finds different games in the same folders. 2: arcade games kept as their
          *  own files (ArcadeFiles), and their sets no longer listed as PS2 games.
-         *  3: gzip images probed for their serial. */
-        const val SCAN_RULES = 3
+         *  3: gzip images probed for their serial. 4: .m3u playlists, in place of the discs they list. */
+        const val SCAN_RULES = 4
 
         const val MaxScanDepth = 12
         val probeExtensions = setOf("iso", "bin", "chd", "gz", "img", "mdf", "nrg", "dump")

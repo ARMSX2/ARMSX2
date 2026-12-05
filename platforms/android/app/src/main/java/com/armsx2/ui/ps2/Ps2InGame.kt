@@ -170,8 +170,7 @@ internal fun Ps2InGameMenu() {
         Ps2PickList(
             "discs", str("action.swapDisc"),
             discs.map { g ->
-                val n = g.fileName?.let { com.armsx2.ui.emulation.DiscSwap.number(it) }
-                (n?.let { I18n.get("swapDisc.discNumber").format(it) } ?: g.title) to com.armsx2.ui.emulation.DiscSwap.inDrive(g)
+                com.armsx2.ui.emulation.DiscSwap.label(g) to com.armsx2.ui.emulation.DiscSwap.inDrive(g)
             } + (str("swapDisc.browse") to false),
             onPick = { i ->
                 val g = discs.getOrNull(i)

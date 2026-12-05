@@ -1280,16 +1280,18 @@ open class MainActivityRuntime : ComponentActivity() {
                 pendingLaunch.value = uri to info
                 return
             }
-            currentGame.value = info
+            // A playlist boots its first disc, and stays the current game for Swap Disc.
+            val (bootPath, game) = playlistLaunch(uri, info)
+            currentGame.value = game
             launchedExternally = external
             // Counted in the console's play history, as the console counts each disc it boots
             // (PS2 Mode's startup builds its towers from it).
-            runCatching { com.armsx2.ui.ps2.Ps2History.record(info?.serial) }
+            runCatching { com.armsx2.ui.ps2.Ps2History.record(game?.serial) }
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
             pendingAutoLoadOnBoot = prefs.getBoolean("autoLoadOnBoot", false)
-            m_szGamefile = uri
+            m_szGamefile = bootPath
             synchronized(vmLifecycleLock) {
                 if (eState.value != EmuState.STOPPED || vmStopInProgress || vmRunLoopActive) {
                     vmRestartAfterStop = true
@@ -1299,6 +1301,36 @@ open class MainActivityRuntime : ComponentActivity() {
                 start()
             else
                 stop(restartAfterStop = true)
+        }
+
+        /**
+         * What a launch boots, and the game it runs as. A playlist (.m3u, see M3uPlaylist) boots
+         * its first disc: a library entry carries its discs from the scan, and a playlist opened on
+         * its own (the file picker, another app) is read here when it has a path the app may read.
+         * Anything else boots as it is.
+         */
+        private fun playlistLaunch(uri: String, info: GameInfo?): Pair<String, GameInfo?> {
+            val playlists = com.armsx2.data.library.M3uPlaylist
+            info?.discs?.firstOrNull()?.let { first ->
+                println("@@ANDROID_PLAYLIST@@ boot discs=${info.discs.size} first=${first.toString().take(200)}")
+                return playlists.launchPath(first) to info
+            }
+            if (!playlists.isPlaylistName(uri)) return uri to info
+            val file = playlists.devicePath(uri)?.let(::File)?.takeIf { it.isFile && it.canRead() }
+            val discs = file?.let(playlists::rawDiscs).orEmpty()
+            val first = discs.firstOrNull()
+            if (file == null || first == null) {
+                println("@@ANDROID_PLAYLIST@@ unread uri=${uri.take(200)}")
+                return uri to info
+            }
+            println("@@ANDROID_PLAYLIST@@ boot discs=${discs.size} first=${first.path.take(200)} (opened on its own)")
+            val game = (externalGameInfo(first.path) ?: GameInfo(uri = Uri.fromFile(first), title = "", serial = null)).copy(
+                uri = info?.uri ?: Uri.fromFile(file),
+                title = file.nameWithoutExtension,
+                extension = playlists.EXTENSION.uppercase(),
+                discs = discs.map(Uri::fromFile),
+            )
+            return first.path to game
         }
 
         private fun launchPendingExternalGameIfReady() {

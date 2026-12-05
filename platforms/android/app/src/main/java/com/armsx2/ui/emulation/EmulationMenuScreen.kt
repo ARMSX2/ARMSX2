@@ -2194,7 +2194,7 @@ private fun DiscChoiceRow(game: com.armsx2.GameInfo, id: String) {
             Column(Modifier.weight(1f)) {
                 val file = game.fileName.orEmpty()
                 Text(
-                    DiscSwap.number(file)?.let { str("swapDisc.discNumber").format(it) } ?: game.title,
+                    DiscSwap.label(game),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
