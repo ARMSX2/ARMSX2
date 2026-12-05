@@ -20,7 +20,10 @@ static void TestClearVUs(u32 madr, u32 qwc, bool isWrite)
 
 		if ((madr < 0x11008000) && (VU0.VI[REG_VPU_STAT].UL & 0x1))
 		{
-			_vu0FinishMicro();
+			// VU0's program is run to its end here, but the EE is not held for
+			// it: on the console the transfer does not wait for VU0, and the
+			// CHCR write that starts it returns at once.
+			vu0Finish();
 			//Catch up VU1 too
 			CpuVU1->ExecuteBlock(0);
 		}

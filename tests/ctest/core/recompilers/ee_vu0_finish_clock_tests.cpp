@@ -12,12 +12,20 @@
 // end: VU0 ends long before the EE's clock, and the op must not move Count.
 // Before the end: VU0's program ends after the EE's clock, and the op holds
 // the EE to it. Both engines, VU0 on the interpreter and on microVU.
+//
+// A scratchpad transfer into VU0 data memory started while VU0 runs does not
+// hold the EE at all on the console: the CHCR write returns at once and the
+// transfer ends while VU0's program goes on.
 
 #include "harness/EeRecTestHarness.h"
 #include "harness/MicroVu0Scope.h"
 
+#include "Hardware.h"
+#include "Memory.h"
 #include "R5900.h"
 #include "VU.h"
+
+#include <cstring>
 
 #include <gtest/gtest.h>
 
@@ -94,7 +102,54 @@ void ExpectHoldToTheEnd(u32 op)
 	EXPECT_EQ(c.interp, c.jit) << "both engines must land on the same EE clock";
 }
 
+// A fromSPR transfer of 4 qwords from scratchpad 0x2000 into VU0 data memory
+// at qword 0xF0, started by its CHCR write with VU0 set up as above: the EE
+// clock across the write.
+s64 SprToVu0ClockStep(u32 nop_pairs, u32 behind)
+{
+	EeRecTestHarness h;
+	h.EnableVu0Capture();
+	ConstructBehindVu0(h, nop_pairs, behind);
+	CpuVU0->Clear(0, VU0_PROGSIZE); // microVU compiles the program seeded here, not one from an earlier call
+	for (u32 i = 0; i < 16; i++)
+		psSu32(0x2000 + i * 4) = 0x5A5A0000u | i;
+	std::memset(vuRegs[0].Mem + 0xF00, 0, 64);
+	psHu32(DMAC_CTRL) = 1; // DMAE
+	psHu32(DMAC_ENABLER) = 0;
+	psHu32(DMAC_RBOR) = 0;
+	psHu32(DMAC_RBSR) = 0;
+	psHu32(D8_CHCR) = 0;
+	psHu32(D8_QWC) = 4;
+	psHu32(D8_MADR) = 0x11004F00u;
+	psHu32(D8_SADR) = 0x2000;
+	const u64 before = cpuRegs.cycle;
+	memWrite32(D8_CHCR, 0x100); // STR, normal mode, from scratchpad
+	const s64 step = static_cast<s64>(cpuRegs.cycle - before);
+	EXPECT_EQ(std::memcmp(vuRegs[0].Mem + 0xF00, &psSu32(0x2000), 64), 0) << "the transfer reaches VU0 data memory";
+	// The transfer's end is an event; this test stops before it.
+	cpuClearInt(DMAC_FROM_SPR);
+	psHu32(D8_CHCR) = 0;
+	return step;
+}
+
+void ExpectSprDoesNotHold()
+{
+	EXPECT_EQ(SprToVu0ClockStep(4, 400), 0) << "past the program's end: the EE clock stays";
+	EXPECT_EQ(SprToVu0ClockStep(60, 10), 0) << "before the program's end: the EE is not held";
+}
+
 } // namespace
+
+TEST(EeVu0FinishClock, SprTransferToVu0DoesNotHoldTheEe)
+{
+	ExpectSprDoesNotHold();
+}
+
+TEST(EeVu0FinishClock, SprTransferToVu0DoesNotHoldTheEeMicroVu0)
+{
+	ScopedMicroVu0 vu0;
+	ExpectSprDoesNotHold();
+}
 
 TEST(EeVu0FinishClock, MacroOpPastTheEndDoesNotMoveTheClockBack)
 {
