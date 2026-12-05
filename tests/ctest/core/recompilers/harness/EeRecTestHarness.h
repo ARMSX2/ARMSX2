@@ -171,6 +171,14 @@ public:
 	// calls return the expected value regardless.
 	void RunInterpOnly();
 
+	// Raise both legs' limits (the JIT's guest cycles, the interpreter's
+	// instructions) for a program longer than the defaults allow.
+	void SetBudget(s32 cycles, u32 instructions)
+	{
+		cycle_budget_ = cycles;
+		max_instructions_ = instructions;
+	}
+
 	// ---- Post-run accessors ----
 
 	u64 GetGpr64Interp(u32 reg_idx) const;
@@ -360,6 +368,8 @@ private:
 	// divides (37 cycles each) need more than 1024.
 	static constexpr s32 kCycleBudget = 8192;
 	static constexpr u32 kMaxInstructions = 2048;
+	s32 cycle_budget_ = kCycleBudget;
+	u32 max_instructions_ = kMaxInstructions;
 
 	void LoadProgramImpl(std::initializer_list<u32> instructions, bool append_term);
 	void SeedEntryState();

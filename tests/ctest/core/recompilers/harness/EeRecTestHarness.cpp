@@ -391,14 +391,14 @@ void EeRecTestHarness::SeedEntryState()
 
 void EeRecTestHarness::StepInterpUntilParkedOrTimeout()
 {
-	for (u32 i = 0; i < kMaxInstructions; ++i)
+	for (u32 i = 0; i < max_instructions_; ++i)
 	{
 		if (cpuRegs.pc == kParkingPc)
 			return;
 		intCpu.Step();
 	}
 	ADD_FAILURE() << "EeRecTestHarness exhausted instruction budget ("
-	              << kMaxInstructions << "); PC=0x" << std::hex << cpuRegs.pc
+	              << max_instructions_ << "); PC=0x" << std::hex << cpuRegs.pc
 	              << " never reached parking lot 0x" << kParkingPc;
 }
 
@@ -449,7 +449,7 @@ void EeRecTestHarness::Run(RunMode mode)
 	// EPC from the wrong pc convention. Mirror production for the JIT leg;
 	// the environment's default (&intCpu) is restored for the interp oracle.
 	Cpu = &recCpu;
-	recEeExecuteBlock(kCycleBudget, kParkingPc);
+	recEeExecuteBlock(cycle_budget_, kParkingPc);
 	Cpu = &intCpu;
 	if (capture_vu1_)
 		FireVif1Pass(/*jit=*/true);
@@ -568,7 +568,7 @@ void EeRecTestHarness::RunJitNoDiff(RunMode mode)
 
 	const ScopedEeFpcr fpcr_guard; // production FP environment — see Run()
 	Cpu = &recCpu; // active-provider invariant — see note in Run()
-	recEeExecuteBlock(kCycleBudget, kParkingPc);
+	recEeExecuteBlock(cycle_budget_, kParkingPc);
 	Cpu = &intCpu;
 	jit_snapshot_ = EeSnapshot::Capture(mem_windows_);
 	if (capture_vu0_)
