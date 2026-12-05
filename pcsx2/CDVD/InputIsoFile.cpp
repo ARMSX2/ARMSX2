@@ -202,7 +202,7 @@ bool InputIsoFile::Open(std::string srcfile, Error* error)
 
 	if (!Detect())
 	{
-		Error::SetStringFmt(error, "Unable to identify the ISO image type for '{}'", Path::GetFileName(m_filename));
+		Error::SetStringFmt(error, "Unable to identify the ISO image type for '{}'", Path::GetDisplayFileName(m_filename));
 		Close();
 		return false;
 	}

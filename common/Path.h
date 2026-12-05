@@ -57,6 +57,10 @@ namespace Path
 	/// Returns the filename component of a filename.
 	std::string_view GetFileName(const std::string_view path);
 
+	/// Returns the file name to show the user for a path: GetFileName, except that for an Android
+	/// content:// URI it is the name inside the URI's encoded document id.
+	std::string GetDisplayFileName(const std::string_view path);
+
 	/// Returns the file title (less the extension and path) from a filename.
 	std::string_view GetFileTitle(const std::string_view path);
 

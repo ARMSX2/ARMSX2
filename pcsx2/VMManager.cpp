@@ -1570,7 +1570,7 @@ void VMManager::UpdateDiscDetails(bool booting)
 	}
 
 	Console.WriteLn(Color_StrongGreen,
-		fmt::format("Disc changed to {}.", Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))));
+		fmt::format("Disc changed to {}.", Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Name: {}", s_title));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Serial: {}", s_disc_serial));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Version: {}", s_disc_version));
@@ -2245,7 +2245,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	if (!DoCDVDopen(&cdvd_error))
 	{
 		Error::SetStringFmt(error, TRANSLATE_FS("VMManager", "Failed to open CDVD '{}': {}."),
-			Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType())),
+			Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType())),
 			cdvd_error.GetDescription());
 		return VMBootResult::StartupFailure;
 	}
@@ -3326,7 +3326,7 @@ bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 		{
 			Host::AddIconOSDMessage("ChangeDisc", ICON_FA_COMPACT_DISC,
 				fmt::format(TRANSLATE_FS("VMManager", "Disc changed to '{}'."),
-					Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))),
+					Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))),
 				Host::OSD_INFO_DURATION);
 		}
 	}
@@ -3335,7 +3335,7 @@ bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 		Host::AddIconOSDMessage("ChangeDisc", ICON_FA_COMPACT_DISC,
 			fmt::format(
 				TRANSLATE_FS("VMManager", "Failed to open new disc image '{}'. Reverting to old image.\nError was: {}"),
-				Path::GetFileName(path), error.GetDescription()),
+				Path::GetDisplayFileName(path), error.GetDescription()),
 			Host::OSD_ERROR_DURATION);
 		CDVDsys_ChangeSource(old_type);
 		if (!old_path.empty())

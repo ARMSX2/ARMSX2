@@ -641,6 +641,26 @@ std::string_view Path::GetFileName(const std::string_view path)
 	return path.substr(pos);
 }
 
+std::string Path::GetDisplayFileName(const std::string_view path)
+{
+	// A content:// URI ends in its document id, still encoded: the file "primary:PS2/Game (Disc 2).iso"
+	// ends the URI as "primary%3APS2%2FGame%20(Disc%202).iso". The name follows the id's last '/',
+	// or the volume's ':' for a file at the root of the volume.
+	if (path.starts_with("content://"))
+	{
+		const std::string id = URLDecode(GetFileName(path));
+		std::string::size_type pos = id.rfind('/');
+		if (pos == std::string::npos)
+			pos = id.find(':');
+		if (pos == std::string::npos)
+			return id;
+		if (pos + 1 < id.length())
+			return id.substr(pos + 1);
+	}
+
+	return std::string(GetFileName(path));
+}
+
 std::string_view Path::GetFileTitle(const std::string_view path)
 {
 	const std::string_view filename(GetFileName(path));
@@ -893,45 +913,36 @@ std::string Path::URLEncode(std::string_view str)
 
 std::string Path::URLDecode(std::string_view str)
 {
+	const auto hex = [](char c) -> int {
+		if (c >= '0' && c <= '9')
+			return c - '0';
+		if (c >= 'a' && c <= 'f')
+			return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F')
+			return c - 'A' + 10;
+		return -1;
+	};
+
 	std::string ret;
 	ret.reserve(str.length());
 
-	for (size_t i = 0, l = str.size(); i < l; i++)
+	// A '+' stays a '+' (in a path it is not a space), and a '%' without two hex digits after it stays as it is.
+	for (size_t i = 0; i < str.length(); i++)
 	{
-		const char c = str[i];
-		if (c == '+')
+		const int high = (str[i] == '%' && i + 2 < str.length()) ? hex(str[i + 1]) : -1;
+		const int low = (high >= 0) ? hex(str[i + 2]) : -1;
+		if (low >= 0)
 		{
-			ret.push_back(c);
-		}
-		else if (c == '%')
-		{
-			if ((i + 2) >= str.length())
-				break;
-
-			const char clower = str[i + 1];
-			const char cupper = str[i + 2];
-			const unsigned char lower =
-				(clower >= '0' && clower <= '9') ?
-					static_cast<unsigned char>(clower - '0') :
-					((clower >= 'a' && clower <= 'f') ?
-							static_cast<unsigned char>(clower - 'a') :
-							((clower >= 'A' && clower <= 'F') ? static_cast<unsigned char>(clower - 'A') : 0));
-			const unsigned char upper =
-				(cupper >= '0' && cupper <= '9') ?
-					static_cast<unsigned char>(cupper - '0') :
-					((cupper >= 'a' && cupper <= 'f') ?
-							static_cast<unsigned char>(cupper - 'a') :
-							((cupper >= 'A' && cupper <= 'F') ? static_cast<unsigned char>(cupper - 'A') : 0));
-			const char dch = static_cast<char>(lower | (upper << 4));
-			ret.push_back(dch);
+			ret.push_back(static_cast<char>((high << 4) | low));
+			i += 2;
 		}
 		else
 		{
-			ret.push_back(c);
+			ret.push_back(str[i]);
 		}
 	}
 
-	return std::string(str);
+	return ret;
 }
 
 std::string Path::CreateFileURL(std::string_view path)

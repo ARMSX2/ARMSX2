@@ -306,7 +306,7 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 			if (parent_chd)
 			{
 				Console.WriteLn(
-					fmt::format("Using parent CHD '{}' from cache for '{}'.", Path::GetFileName(filename_to_open), Path::GetFileName(filename)));
+					fmt::format("Using parent CHD '{}' from cache for '{}'.", Path::GetDisplayFileName(filename_to_open), Path::GetDisplayFileName(filename)));
 			}
 		}
 
@@ -362,7 +362,7 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 			parent_chd = OpenCHD(fd.FileName, std::move(parent_fp), error, recursion_level + 1);
 			if (parent_chd)
 			{
-				Console.WriteLn(fmt::format("Using parent CHD '{}' for '{}'.", Path::GetFileName(fd.FileName), Path::GetFileName(filename)));
+				Console.WriteLn(fmt::format("Using parent CHD '{}' for '{}'.", Path::GetDisplayFileName(fd.FileName), Path::GetDisplayFileName(filename)));
 				break;
 			}
 		}

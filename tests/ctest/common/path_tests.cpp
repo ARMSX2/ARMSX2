@@ -181,6 +181,33 @@ TEST(Path, GetFileName)
 #endif
 }
 
+TEST(Path, URLDecode)
+{
+	ASSERT_EQ(Path::URLDecode(""), "");
+	ASSERT_EQ(Path::URLDecode("foo"), "foo");
+	ASSERT_EQ(Path::URLDecode("primary%3APS2%2FGame%20(Disc%202).iso"), "primary:PS2/Game (Disc 2).iso");
+	ASSERT_EQ(Path::URLDecode("%3a%2f%C3%A9"), ":/\xC3\xA9");
+	ASSERT_EQ(Path::URLDecode("a+b"), "a+b");
+	ASSERT_EQ(Path::URLDecode("100%"), "100%");
+	ASSERT_EQ(Path::URLDecode("%2"), "%2");
+	ASSERT_EQ(Path::URLDecode("%zz%41"), "%zzA");
+}
+
+TEST(Path, GetDisplayFileName)
+{
+	ASSERT_EQ(Path::GetDisplayFileName("/storage/emulated/0/PS2/Game (Disc 2).iso"), "Game (Disc 2).iso");
+	ASSERT_EQ(Path::GetDisplayFileName("Game.iso"), "Game.iso");
+	ASSERT_EQ(Path::GetDisplayFileName(
+				  "content://com.android.externalstorage.documents/tree/primary%3APS2/document/primary%3APS2%2FDiscs%2FGame%20(Disc%202).iso"),
+		"Game (Disc 2).iso");
+	ASSERT_EQ(Path::GetDisplayFileName("content://com.android.externalstorage.documents/document/1A2B-3C4D%3AGame.chd"), "Game.chd");
+	ASSERT_EQ(Path::GetDisplayFileName("content://com.android.externalstorage.documents/document/primary%3AGame%3A%20Part%202.iso"),
+		"Game: Part 2.iso");
+	ASSERT_EQ(Path::GetDisplayFileName("content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2FGame.iso"),
+		"Game.iso");
+	ASSERT_EQ(Path::GetDisplayFileName("content://com.example.provider/document/1234"), "1234");
+}
+
 TEST(Path, GetFileTitle)
 {
 	ASSERT_EQ(Path::GetFileTitle(""), "");
