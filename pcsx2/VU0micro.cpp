@@ -21,8 +21,9 @@ void vu0ResetRegs()
 
 static __fi u32 vu0DenormalizeMicroStatus(u32 nstatus)
 {
-	// from mVUallocSFLAGd()
-	return ((nstatus >> 3) & 0x18u) | ((nstatus >> 11) & 0x1800u) | ((nstatus >> 14) & 0x3cf0000u);
+	// mVUallocSFLAGd's layout: sticky Z S down to bits 3-4, current Z S up to
+	// 11-12, current U O I D up to 16-19 and sticky U O I D up to 22-25
+	return ((nstatus >> 3) & 0x18u) | ((nstatus << 11) & 0x1800u) | ((nstatus << 14) & 0x3cf0000u);
 }
 
 static __fi void vu0SetMicroFlags(u32* flags, u32 value)
