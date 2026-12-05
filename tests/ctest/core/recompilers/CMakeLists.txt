@@ -150,6 +150,7 @@ add_pcsx2_test(recompiler_tests
 	ee_vu0_qmfc2_qmtc2_tests.cpp
 	ee_vu0_noninterlocked_sync_tests.cpp
 	ee_vu0_parked_sync_tests.cpp
+	ee_vu0_finish_clock_tests.cpp
 	vu0_start_status_flag_tests.cpp
 	ee_vu0_cop2_transfer_residency_tests.cpp
 	ee_vu0_cop2_clamp_residency_tests.cpp
