@@ -884,6 +884,7 @@
  "games.toast.backgroundReset": "Kitaplık arka planı sıfırlandı",
  "games.toast.chooseFolderFirst": "Önce bir oyun klasörü seçin",
  "games.toast.couldntLoadElf": "ELF yüklenemedi",
+ "games.toast.playlistUnreachable": "Bu oynatma listesinin disklerine erişilemiyor. Klasörünü oyun klasörlerinize ekleyin.",
  "games.toast.scanAlreadyRunning": "Kitaplık taraması zaten çalışıyor",
  "games.toast.scanningLibrary": "Kitaplık taranıyor...",
  "games.toolbar.auto": "Otomatik",

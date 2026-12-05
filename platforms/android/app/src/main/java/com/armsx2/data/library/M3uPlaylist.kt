@@ -100,24 +100,25 @@ internal object M3uPlaylist {
     /**
      * The discs of a playlist opened on its own that has no path the app may read (no All files
      * access, which no Play build has), read through a games folder the app was given that holds
-     * it, as the library reads it. Empty when no such folder holds it.
+     * it, as the library reads it. Null when no such folder holds it (or it cannot be read through
+     * one); empty when it is read and no disc it lists exists.
      */
-    fun grantedDiscs(context: Context, location: String): List<DocumentFile> {
-        val id = storageDocumentId(location) ?: return emptyList()
-        val folderId = parentId(id) ?: return emptyList()
+    fun grantedDiscs(context: Context, location: String): List<DocumentFile>? {
+        val id = storageDocumentId(location) ?: return null
+        val folderId = parentId(id) ?: return null
         val tree = runCatching { context.contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
             .filter { it.isReadPermission && it.uri.authority == STORAGE && DocumentsContract.isTreeUri(it.uri) }
             .map { it.uri }
             .firstOrNull { holds(DocumentsContract.getTreeDocumentId(it), folderId) }
-            ?: return emptyList()
+            ?: return null
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         fun document(documentId: String): DocumentFile? =
             DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(tree, documentId))
         val text = runCatching {
             context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
                 ?.use { it.readBytes().decodeToString() }
-        }.getOrNull() ?: return emptyList()
-        val folder = document(folderId) ?: return emptyList()
+        }.getOrNull() ?: return null
+        val folder = document(folderId) ?: return null
         val listed = runCatching { folder.listFiles().mapNotNull { child -> child.name?.let { child to it } } }
             .getOrDefault(emptyList())
         return documentDiscs(folder, listed, text, parent = { dir ->

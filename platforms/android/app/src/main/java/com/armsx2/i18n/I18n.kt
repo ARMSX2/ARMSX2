@@ -936,6 +936,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "games.toast.backgroundReset" to "Library background reset",
     "games.toast.chooseFolderFirst" to "Choose a game folder first",
     "games.toast.couldntLoadElf" to "Couldn't load ELF",
+    "games.toast.playlistUnreachable" to "This playlist's discs cannot be reached. Add its folder to your game folders.",
     "games.toast.scanAlreadyRunning" to "Library scan already running",
     "games.toast.scanningLibrary" to "Scanning library...",
     "games.toolbar.auto" to "Auto",

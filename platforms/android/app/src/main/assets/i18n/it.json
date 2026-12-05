@@ -879,6 +879,7 @@
  "games.toast.backgroundReset": "Sfondo libreria reimpostato",
  "games.toast.chooseFolderFirst": "Scegli prima una cartella di giochi",
  "games.toast.couldntLoadElf": "Impossibile caricare l'ELF",
+ "games.toast.playlistUnreachable": "Impossibile raggiungere i dischi di questa playlist. Aggiungi la sua cartella alle tue cartelle dei giochi.",
  "games.toast.scanAlreadyRunning": "Scansione libreria già in corso",
  "games.toast.scanningLibrary": "Scansione libreria...",
  "games.toolbar.auto": "Auto",

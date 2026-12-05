@@ -937,6 +937,7 @@
   "games.toast.backgroundReset": "Vegerandina paşxaneya pirtûkxaneyê",
   "games.toast.chooseFolderFirst": "Pêşî peldankek lîstikê hilbijêrin",
   "games.toast.couldntLoadElf": "Nekarî ELF bar bike",
+  "games.toast.playlistUnreachable": "Dîskên vê lîsteya lêdanê nayên gihîştin. Peldanka wê li peldankên lîstikên xwe zêde bike.",
   "games.toast.scanAlreadyRunning": "Îskandina pirtûkxaneyê jixwe dimeşe",
   "games.toast.scanningLibrary": "Pirtûkxane dikole...",
   "games.toolbar.auto": "Auto",

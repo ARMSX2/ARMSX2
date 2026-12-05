@@ -937,6 +937,7 @@
   "games.toast.backgroundReset": "Сброс фона библиотеки",
   "games.toast.chooseFolderFirst": "Сначала выберите папку с игрой",
   "games.toast.couldntLoadElf": "Не удалось загрузить ELF.",
+  "games.toast.playlistUnreachable": "Диски этого плейлиста недоступны. Добавьте его папку в ваши папки с играми.",
   "games.toast.scanAlreadyRunning": "Сканирование библиотеки уже запущено",
   "games.toast.scanningLibrary": "Сканирование библиотеки...",
   "games.toolbar.auto": "Авто",

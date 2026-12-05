@@ -884,6 +884,7 @@
  "games.toast.backgroundReset": "تمت إعادة تعيين خلفية المكتبة",
  "games.toast.chooseFolderFirst": "اختر مجلد ألعاب أولاً",
  "games.toast.couldntLoadElf": "تعذّر تحميل ELF",
+ "games.toast.playlistUnreachable": "تعذّر الوصول إلى أقراص قائمة التشغيل هذه. أضف مجلدها إلى مجلدات ألعابك.",
  "games.toast.scanAlreadyRunning": "فحص المكتبة قيد التشغيل بالفعل",
  "games.toast.scanningLibrary": "جارٍ فحص المكتبة...",
  "games.toolbar.auto": "تلقائي",

@@ -886,6 +886,7 @@
  "games.toast.backgroundReset": "已重設遊戲庫背景",
  "games.toast.chooseFolderFirst": "請先選擇遊戲資料夾",
  "games.toast.couldntLoadElf": "無法載入 ELF",
+ "games.toast.playlistUnreachable": "無法存取此播放清單的光碟。請將其所在資料夾加入遊戲資料夾。",
  "games.toast.scanAlreadyRunning": "遊戲庫掃描已在執行中",
  "games.toast.scanningLibrary": "掃描遊戲庫中...",
  "games.toolbar.auto": "自動",

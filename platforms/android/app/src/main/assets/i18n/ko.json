@@ -884,6 +884,7 @@
  "games.toast.backgroundReset": "라이브러리 배경을 초기화했습니다",
  "games.toast.chooseFolderFirst": "먼저 게임 폴더를 선택하세요",
  "games.toast.couldntLoadElf": "ELF를 불러올 수 없습니다",
+ "games.toast.playlistUnreachable": "이 재생 목록의 디스크에 접근할 수 없습니다. 재생 목록이 있는 폴더를 게임 폴더에 추가하세요.",
  "games.toast.scanAlreadyRunning": "라이브러리 스캔이 이미 실행 중입니다",
  "games.toast.scanningLibrary": "라이브러리 스캔 중...",
  "games.toolbar.auto": "자동",

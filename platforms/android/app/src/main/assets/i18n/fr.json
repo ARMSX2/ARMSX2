@@ -879,6 +879,7 @@
   "games.toast.backgroundReset": "Arrière-plan de bibliothèque réinitialisé",
   "games.toast.chooseFolderFirst": "Choisissez d'abord un dossier de jeux",
   "games.toast.couldntLoadElf": "Impossible de charger l'ELF",
+  "games.toast.playlistUnreachable": "Les disques de cette playlist sont inaccessibles. Ajoutez son dossier à vos dossiers de jeux.",
   "games.toast.scanAlreadyRunning": "Analyse de la bibliothèque déjà en cours",
   "games.toast.scanningLibrary": "Analyse de la bibliothèque...",
   "games.toolbar.auto": "Auto",

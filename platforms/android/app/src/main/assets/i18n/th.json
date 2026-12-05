@@ -884,6 +884,7 @@
  "games.toast.backgroundReset": "รีเซ็ตพื้นหลังคลังเกมแล้ว",
  "games.toast.chooseFolderFirst": "เลือกโฟลเดอร์เกมก่อน",
  "games.toast.couldntLoadElf": "โหลด ELF ไม่ได้",
+ "games.toast.playlistUnreachable": "เข้าถึงแผ่นของเพลย์ลิสต์นี้ไม่ได้ เพิ่มโฟลเดอร์ของเพลย์ลิสต์ลงในโฟลเดอร์เกมของคุณ",
  "games.toast.scanAlreadyRunning": "การสแกนคลังเกมกำลังทำงานอยู่แล้ว",
  "games.toast.scanningLibrary": "กำลังสแกนคลังเกม...",
  "games.toolbar.auto": "อัตโนมัติ",

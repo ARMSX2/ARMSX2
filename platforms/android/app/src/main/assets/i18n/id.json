@@ -884,6 +884,7 @@
   "games.toast.backgroundReset": "Latar pustaka direset",
   "games.toast.chooseFolderFirst": "Pilih folder game dulu",
   "games.toast.couldntLoadElf": "Tidak bisa memuat ELF",
+  "games.toast.playlistUnreachable": "Disc dari playlist ini tidak dapat dijangkau. Tambahkan foldernya ke folder game Anda.",
   "games.toast.scanAlreadyRunning": "Pemindaian pustaka sudah berjalan",
   "games.toast.scanningLibrary": "Memindai pustaka...",
   "games.toolbar.auto": "Auto",

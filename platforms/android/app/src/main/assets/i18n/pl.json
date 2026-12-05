@@ -884,6 +884,7 @@
  "games.toast.backgroundReset": "Zresetowano tło biblioteki",
  "games.toast.chooseFolderFirst": "Najpierw wybierz folder gier",
  "games.toast.couldntLoadElf": "Nie udało się załadować ELF",
+ "games.toast.playlistUnreachable": "Płyty z tej playlisty są niedostępne. Dodaj jej folder do swoich folderów z grami.",
  "games.toast.scanAlreadyRunning": "Skanowanie biblioteki już trwa",
  "games.toast.scanningLibrary": "Skanowanie biblioteki...",
  "games.toolbar.auto": "Auto",

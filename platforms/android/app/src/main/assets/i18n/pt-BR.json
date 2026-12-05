@@ -390,6 +390,7 @@
  "games.toast.backgroundReset": "Plano de fundo da biblioteca redefinido",
  "games.toast.chooseFolderFirst": "Escolha uma pasta de jogos primeiro",
  "games.toast.couldntLoadElf": "Não foi possível carregar o ELF",
+ "games.toast.playlistUnreachable": "Não é possível acessar os discos desta playlist. Adicione a pasta dela às suas pastas de jogos.",
  "games.toast.scanAlreadyRunning": "O escaneamento da biblioteca já está em andamento",
  "games.toast.scanningLibrary": "Escaneando biblioteca...",
  "games.toolbar.auto": "Automático",

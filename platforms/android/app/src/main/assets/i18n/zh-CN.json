@@ -886,6 +886,7 @@
  "games.toast.backgroundReset": "已重置游戏库背景",
  "games.toast.chooseFolderFirst": "请先选择游戏文件夹",
  "games.toast.couldntLoadElf": "无法加载 ELF",
+ "games.toast.playlistUnreachable": "无法访问此播放列表的光盘。请将其所在文件夹添加到游戏文件夹。",
  "games.toast.scanAlreadyRunning": "游戏库扫描已在运行",
  "games.toast.scanningLibrary": "扫描游戏库中...",
  "games.toolbar.auto": "自动",

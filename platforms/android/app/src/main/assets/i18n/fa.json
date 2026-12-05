@@ -938,6 +938,7 @@
  "games.toast.backgroundReset": "بازنشانی پس‌زمینه کتابخانه",
  "games.toast.chooseFolderFirst": "ابتدا یک پوشه بازی را انتخاب کنید",
  "games.toast.couldntLoadElf": "ELF بارگیری نشد",
+ "games.toast.playlistUnreachable": "به دیسک‌های این فهرست پخش دسترسی نیست. پوشه آن را به پوشه‌های بازی خود اضافه کنید.",
  "games.toast.scanAlreadyRunning": "اسکن کتابخانه از قبل در حال اجرا است",
  "games.toast.scanningLibrary": "در حال اسکن کتابخانه...",
  "games.toolbar.auto": "خودکار",
