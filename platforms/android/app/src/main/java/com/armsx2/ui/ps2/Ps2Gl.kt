@@ -248,7 +248,7 @@ internal class Ps2Gl {
     enum class Zt { NONE, ALWAYS, GREATER }
 
     private var gsProg = 0
-    private val gsLoc = IntArray(6)
+    private val gsLoc = IntArray(7)
     private val gsFloats = FloatArray(10 * 3 * 8192)
     private var gsCount = 0
     private var gsVao = 0
@@ -294,6 +294,7 @@ internal class Ps2Gl {
             gsLoc[3] = GLES30.glGetUniformLocation(gsProg, "uX")
             gsLoc[4] = GLES30.glGetUniformLocation(gsProg, "uWhole")
             gsLoc[5] = GLES30.glGetUniformLocation(gsProg, "uY")
+            gsLoc[6] = GLES30.glGetUniformLocation(gsProg, "uDepth")
             val ids = IntArray(1)
             GLES30.glGenVertexArrays(1, ids, 0); gsVao = ids[0]
             GLES30.glGenBuffers(1, ids, 0); gsVbo = ids[0]
@@ -363,6 +364,8 @@ internal class Ps2Gl {
         GLES30.glUniform1i(gsLoc[4], if (mode == Gs.DIM) 2 else if (whole) 1 else 0)
         GLES30.glUniform2f(gsLoc[3], 2f / frameW, 640f / frameW)
         GLES30.glUniform2f(gsLoc[5], 2f / frameH, 1f + 2f * top / frameH)
+        // With no depth test the depth is never read or written, so it stays off the clip planes (GS_VS).
+        GLES30.glUniform1f(gsLoc[6], if (zt == Zt.NONE) 0f else 1f)
         if (tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
@@ -497,17 +500,22 @@ internal class Ps2Gl {
             out vec4 o;
             void main() { o = vec4(clamp(vCol.rgb * 0.5, 0.0, 1.0), clamp(vCol.a, 0.0, 1.0)); }"""
         // Positions arrive multiplied by w, so uv interpolates perspective-correct as the GS's STQ does.
+        // Only a draw that tests depth (uDepth 1) takes the GS's z; the rest sit mid-range. At z 0 a
+        // vertex lies exactly on the near clip plane, and where w is not 1 a GPU whose divide by w is
+        // not exact (Mali) can put it a hair behind: every triangle it is in is then clipped whole
+        // (its other corners lie on the plane too), a black hole in the tunnel's walls.
         private const val GS_VS = """#version 300 es
             layout(location = 0) in vec4 aPos;
             layout(location = 1) in vec2 aUv;
             layout(location = 2) in vec4 aCol;
             uniform vec2 uX;
             uniform vec2 uY;
+            uniform float uDepth;
             out vec2 vUv;
             out vec4 vCol;
             void main() {
                 float w = aPos.w;
-                gl_Position = vec4(aPos.x * uX.x - w * uX.y, w * uY.y - aPos.y * uY.x, (aPos.z * 2.0 - 1.0) * w, w);
+                gl_Position = vec4(aPos.x * uX.x - w * uX.y, w * uY.y - aPos.y * uY.x, (aPos.z * 2.0 - 1.0) * uDepth * w, w);
                 vUv = aUv;
                 vCol = aCol;
             }"""
