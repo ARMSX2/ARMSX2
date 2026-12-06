@@ -316,14 +316,23 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 template< uint page >
 __fi u32 dmacRead32( u32 mem )
 {
-	// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
-	if ((CHECK_OPHFLAGHACK) && (page << 12) == (mem & (0xf << 12)) && (mem == GIF_STAT))
+	if ((page << 12) == (mem & (0xf << 12)) && (mem == GIF_STAT))
 	{
-		static unsigned counter = 1;
-		if (++counter == 8)
-			counter = 2;
-		// Set OPH and APATH from counter, cycling paths and alternating OPH
-		return (gifRegs.stat._u32 & ~(7 << 9)) | ((counter & 1) ? (counter << 9) : 0);
+		// P2Q and P3Q are the GIF unit's own record of a refused path 2 or 3 transfer. The
+		// register never shows them: on an SCPH-30001 a path 2 or path 3 transfer that waits
+		// leaves both clear (its data shows in FQC). P1Q does show for a waiting path 1.
+		const u32 stat = gifRegs.stat._u32 & ~((1u << 6) | (1u << 7));
+
+		// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
+		if (CHECK_OPHFLAGHACK)
+		{
+			static unsigned counter = 1;
+			if (++counter == 8)
+				counter = 2;
+			// Set OPH and APATH from counter, cycling paths and alternating OPH
+			return (stat & ~(7 << 9)) | ((counter & 1) ? (counter << 9) : 0);
+		}
+		return stat;
 	}
 
 	return psHu32(mem);

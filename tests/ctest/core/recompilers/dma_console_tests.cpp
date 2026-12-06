@@ -382,4 +382,109 @@ TEST_F(DmaConsole, Vif1FqcStaysNearEmptyInNormalMode)
 	EXPECT_EQ(memRead32(D1_QWC), 0u);
 }
 
+// ---------------------------------------------------------------------------
+//  GIF_STAT P2Q and P3Q while a path waits
+// ---------------------------------------------------------------------------
+
+// A path 2 DIRECT packet of `nloop` IMAGE qwords through a VIF1 normal-mode
+// transfer at `first_qw`. Returns the transfer's length in qwords.
+u32 BuildDirect(u32 first_qw, u32 nloop)
+{
+	u32* c = reinterpret_cast<u32*>(eeMem->Main + kChainBase + first_qw * 16);
+	c[0] = kVifNop;
+	c[1] = kVifNop;
+	c[2] = kVifNop;
+	c[3] = VifDirect(1 + nloop);
+	u32* t = c + 4;
+	t[0] = nloop | (1u << 15);
+	t[1] = 2u << 26; // IMAGE
+	t[2] = 0;
+	t[3] = 0;
+	for (u32 i = 0; i < nloop; i++)
+		for (u32 w = 0; w < 4; w++)
+			c[8 + i * 4 + w] = 0x40000000u | (i << 2) | w;
+	return 2 + nloop;
+}
+
+// Console: path 3 sends a 2048-qword IMAGE with IMT=0; a path 2 DIRECT kicked
+// meanwhile waits for the end of path 3's packet, and GIF_STAT never shows P2Q.
+TEST_F(DmaConsole, AWaitingPath2DoesNotSetP2Q)
+{
+	const u32 p3 = BuildGifPacket(0, 2048, true);
+	const u32 p2 = BuildDirect(4096, 9);
+	const u64 kick = cpuRegs.cycle;
+	KickGifNormal(0, p3);
+	bool kicked = false;
+	const auto s = Run(kick, 400000,
+		[&](const Sample& x) { return kicked && !Str(x.d1_chcr) && !Str(x.d2_chcr); },
+		[&](u32 t) { if (t == 100) { KickVifNormal(4096, p2); kicked = true; } });
+	u32 acc = 0;
+	for (const Sample& x : s)
+		acc |= x.gif_stat;
+	EXPECT_EQ(acc & kGifStatP2Q, 0u) << "GIF_STAT read P2Q set while path 2 waited";
+	EXPECT_EQ(acc & kGifStatP3Q, 0u) << "GIF_STAT read P3Q set";
+	// Path 3's packet went to the GS before any of path 2's.
+	ASSERT_FALSE(m_packets.empty());
+	u32 last3 = 0, first2 = ~0u;
+	for (u32 i = 0; i < m_packets.size(); i++)
+	{
+		if (m_packets[i].path == GIF_PATH_3)
+			last3 = i;
+		if (m_packets[i].path == GIF_PATH_2 && first2 == ~0u)
+			first2 = i;
+	}
+	EXPECT_NE(first2, ~0u) << "path 2 never sent its packet";
+	EXPECT_LT(last3, first2) << "path 2 got in before path 3's packet ended";
+}
+
+// Console: a path 3 packet of 9 qwords kicked while path 2 holds the GIF
+// waits for path 2's packet to end; GIF_STAT never shows P3Q, and FQC holds
+// the waiting packet's 9 qwords. Here path 2 holds the GIF across two VIF1
+// transfers: the first ends inside the DIRECT packet.
+TEST_F(DmaConsole, AWaitingPath3DoesNotSetP3Q)
+{
+	const u32 p2 = BuildDirect(0, 2048);
+	const u32 split = 1024;
+	const u32 p3 = BuildGifPacket(4096, 8, true);
+	const u64 kick = cpuRegs.cycle;
+	KickVifNormal(0, split);
+	u32 phase = 0;
+	u32 fqc_waiting = 0;
+	const auto s = Run(kick, 400000,
+		[&](const Sample& x) { return phase == 3 && !Str(x.d1_chcr) && !Str(x.d2_chcr); },
+		[&](u32 t) {
+			if (phase == 0 && !Str(memRead32(D1_CHCR)))
+			{
+				KickGifNormal(4096, p3);
+				phase = 1;
+			}
+			else if (phase == 1)
+			{
+				fqc_waiting = (memRead32(GIF_STAT) >> 24) & 0x1F;
+				phase = 2;
+			}
+			else if (phase == 2 && t > 2000)
+			{
+				KickVifNormal(split, p2 - split);
+				phase = 3;
+			}
+		});
+	u32 acc = 0;
+	for (const Sample& x : s)
+		acc |= x.gif_stat;
+	EXPECT_EQ(acc & kGifStatP3Q, 0u) << "GIF_STAT read P3Q set while path 3 waited";
+	EXPECT_EQ(acc & kGifStatP2Q, 0u) << "GIF_STAT read P2Q set";
+	EXPECT_EQ(fqc_waiting, 9u) << "FQC while path 3 waits";
+	u32 first3 = ~0u, last2 = 0;
+	for (u32 i = 0; i < m_packets.size(); i++)
+	{
+		if (m_packets[i].path == GIF_PATH_2)
+			last2 = i;
+		if (m_packets[i].path == GIF_PATH_3 && first3 == ~0u)
+			first3 = i;
+	}
+	EXPECT_NE(first3, ~0u) << "path 3 never sent its packet";
+	EXPECT_LT(last2, first3) << "path 3 got in before path 2's packet ended";
+}
+
 } // namespace
