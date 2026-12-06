@@ -524,8 +524,13 @@ void dmaVIF1()
 		vif1.done = false;
 	}
 
+	// A VIF that is decoding keeps up with the DMAC and the FIFO stays empty (FQC 0 throughout a
+	// normal or chain transfer, measured on an SCPH-30001). It fills only while the VIF waits.
 	if (vif1ch.chcr.DIR)
-		vif1Regs.stat.FQC = std::min((u32)0x10, vif1ch.qwc);
+	{
+		const bool vif_waits = vif1.waitforvu || vif1Regs.stat.VGW || vif1Regs.stat.test(VIF1_STAT_VSS | VIF1_STAT_VIS | VIF1_STAT_VFS);
+		vif1Regs.stat.FQC = vif_waits ? std::min((u32)0x10, vif1ch.qwc) : 0;
+	}
 
 	// Check VIF isn't stalled before starting the loop.
 	// Batman Vengence does something stupid and instead of cancelling a stall it tries to restart VIF, THEN check the stall

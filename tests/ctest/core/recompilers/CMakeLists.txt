@@ -67,6 +67,7 @@ add_pcsx2_test(recompiler_tests
 	ee_event_test_quiet_path_tests.cpp
 	mtvu_savestate_load_tests.cpp
 	vif_console_tests.cpp
+	dma_console_tests.cpp
 	vif_row_tests.cpp
 	mtvu_notify_tests.cpp
 	mtvu_ring_tests.cpp
