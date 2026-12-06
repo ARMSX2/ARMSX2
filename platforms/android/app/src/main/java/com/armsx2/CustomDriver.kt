@@ -150,8 +150,9 @@ object CustomDriver {
 
     // Our own Turnip: Mesa with the ARMSX2 driver patches, built as adrenotools packs.
     // The emulator recognises these builds by the `(git-axfl<N>-…)` token in
-    // driverInfo and takes the barrier-less in-pass read road on Adreno 650 and up
-    // (6xx only) under one of them (GSGPUDriverProfile.cpp). One release per pack, so the
+    // driverInfo and takes the barrier-less in-pass read road on Adreno 6xx gen2 and later
+    // (Mesa's generations; the 640 and up, and the 621 and 623) under one of them
+    // (GSGPUDriverProfile.cpp). One release per pack, so the
     // release name is the row title.
     // Listed on Adreno only: it is a Qualcomm driver and loads on nothing else. The first-run
     // setup offers it on Adreno 6xx, 7xx and the listed 8xx parts only ([setupSource]).

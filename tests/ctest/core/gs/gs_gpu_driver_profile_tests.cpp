@@ -1038,10 +1038,12 @@ TEST(GSGpuDriverProfile, ATaggedTurnipOnAdreno7xxMakesNoOrderingClaim)
 // The older a6xx parts. On an Adreno 610 (MQ65) a generation-1 build renders the declared road
 // differently from run to run -- 5 of 24 dumps, visible in
 // play on Metal Gear Solid 3 -- while the same build's copy road and stock Turnip are stable. So
-// the fact covers the class it was measured correct on, the 650 and up, and nothing below it.
-TEST(GSGpuDriverProfile, ATaggedTurnipBelowTheAdreno650ClassMakesNoOrderingClaim)
+// the fact stays off every part Mesa's freedreno table files as a6xx gen1 or gen1_low.
+TEST(GSGpuDriverProfile, ATaggedTurnipOnAnA6xxGen1PartMakesNoOrderingClaim)
 {
-	for (const char* device : {"Adreno (TM) 610", "Adreno (TM) 618", "Adreno (TM) 630", "Adreno (TM) 640"})
+	for (const char* device : {"Adreno (TM) 605", "Adreno (TM) 608", "Adreno (TM) 610", "Adreno (TM) 612",
+			 "Adreno (TM) 613", "Adreno (TM) 615", "Adreno (TM) 616", "Adreno (TM) 618", "Adreno (TM) 619",
+			 "Adreno (TM) 620", "Adreno (TM) 630"})
 	{
 		const GpuProfileSelection sel = ResolveAdrenoVKWithInfo(device, kTurnipDriverId,
 			"turnip", PackVulkanVersion(26, 1, 2), kFixedTurnipDriverInfo);
@@ -1050,9 +1052,26 @@ TEST(GSGpuDriverProfile, ATaggedTurnipBelowTheAdreno650ClassMakesNoOrderingClaim
 		EXPECT_EQ(sel.driver.declared_loop_fix_generation, 1u) << device;
 		EXPECT_FALSE(OrdersDeclaredLoop(sel)) << device;
 	}
+}
 
-	EXPECT_TRUE(OrdersDeclaredLoop(ResolveAdrenoVKWithInfo("Adreno (TM) 660", kTurnipDriverId,
-		"turnip", PackVulkanVersion(26, 1, 2), kFixedTurnipDriverInfo)));
+// The fact follows Mesa's generation, not the model number. The Adreno 644 (Snapdragon 7 Gen 1) is
+// a6xx gen4 like the 660 and sits below 650 by number only; a bound at 650 put it on the copy road.
+TEST(GSGpuDriverProfile, ATaggedTurnipOnAnA6xxGen2OrLaterPartOrdersTheDeclaredLoop)
+{
+	for (const char* device : {"Adreno (TM) 621", "Adreno (TM) 623", "Adreno (TM) 640", "Adreno (TM) 643",
+			 "Adreno (TM) 644", "Turnip Adreno (TM) 644", "Adreno (TM) 650", "Adreno (TM) 660",
+			 "Adreno (TM) 663", "Adreno (TM) 680", "Adreno (TM) 690"})
+	{
+		const GpuProfileSelection sel = ResolveAdrenoVKWithInfo(device, kTurnipDriverId,
+			"turnip", PackVulkanVersion(27, 0, 0), "Mesa 27.0.0-devel (git-axfl3-007)");
+
+		EXPECT_EQ(sel.gpu.architecture, MobileGpuArchitecture::Adreno6xx) << device;
+		EXPECT_TRUE(OrdersDeclaredLoop(sel)) << device;
+	}
+
+	// The same parts on stock Turnip still make no claim.
+	EXPECT_FALSE(OrdersDeclaredLoop(ResolveAdrenoVKWithInfo("Adreno (TM) 644", kTurnipDriverId,
+		"turnip", PackVulkanVersion(27, 0, 0), kStockTurnipDriverInfo)));
 }
 
 // A non-Turnip driver reporting the tag. It cannot happen -- the blob has no Mesa git sha - so if
@@ -1241,7 +1260,7 @@ TEST(GSGpuDriverProfile, TurnipOnAdreno613TakesTheDestinationAlphaLoopOnly)
 	}
 }
 
-// The other a6xx parts below 650, and every a7xx part, do not take it.
+// The other a6xx parts, and every a7xx part, do not take it.
 TEST(GSGpuDriverProfile, TheDestinationAlphaLoopIsThe613sAlone)
 {
 	for (const char* device_name : {"Adreno (TM) 610", "Adreno (TM) 618", "Adreno (TM) 619", "Adreno (TM) 630",

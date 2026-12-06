@@ -4782,7 +4782,8 @@ void GSDeviceVK::LogResolvedFeatures(const GSSelfReadRoadDecision& road, bool de
 			fix_generation, m_device_driver_properties.driverInfo,
 			GetMobileDriverProfile().orders_declared_feedback_loop ?
 				"TRUSTED" :
-				"NOT trusted on this part -- generation 1 covers Turnip on Adreno 650-699, "
+				"NOT trusted on this part -- generation 1 covers Turnip on Adreno 6xx gen2 and later "
+				"(621, 623, 640, 643, 644, 650, 660, 663, 680, 690), "
 				"generation 2 adds Adreno 730 and up");
 	}
 	// Printed whenever the profile carries the rule, in effect or not.

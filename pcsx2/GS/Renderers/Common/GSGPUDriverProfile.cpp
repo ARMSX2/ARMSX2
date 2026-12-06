@@ -366,8 +366,9 @@ static constexpr bool PrefersDeclaredLoopWithBarriers(MobileGpuArchitecture arch
 // self-read (the preference of the 7xx and 8xx parts) rendered Black, OutRun, Katamari and Shadow of the Colossus
 // differently from run to run on this part, with the barriers kept; the copy road was stable.
 //
-// Not in the list: the 610 and the other parts below 650, which have not been run on this road, and the
-// 650 and up, which take the ordering fact with a tagged build and the copy road without one.
+// Not in the list: the 610 and the other gen1 parts, which have not been run on this road, and the gen2
+// and later parts (TrustsGeneration1OrderingOnA6xx), which take the ordering fact with a tagged build and
+// the copy road without one.
 static constexpr bool PrefersDestinationAlphaLoopOnA6xx(u16 model)
 {
 	return model == 613;
@@ -381,10 +382,31 @@ static constexpr bool PrefersDestinationAlphaLoopOnA6xx(u16 model)
 // Splashdown render differently from the barrier-kept frames and differently from run to run. With the
 // barriers kept the frames are stable. It reproduced on two driver builds, so it is the part and not one
 // build; the cause is not known. The 722 therefore keeps our barriers under a generation-2 tag. The
-// Adreno 610 behaved the same under the generation-1 build, hence the 650 bound on that claim.
+// Adreno 610 behaved the same under the generation-1 build, hence the bound on that claim below.
 static constexpr bool TrustsGeneration2OrderingOnA7xx(u16 model)
 {
 	return model >= 730;
+}
+
+// The Adreno 6xx parts on which a generation-1 Turnip build is trusted to order the declared loop: the
+// ones Mesa's freedreno table files as a6xx gen2, gen3 or gen4. Measured correct on the 650 (gen3). The
+// 610 (gen1_low) renders the declared road differently from run to run, so gen1 and gen1_low stay on
+// the copy road: 605, 608, 610, 612, 613, 615, 616, 618, 619, 620 and 630.
+//
+// The bound follows the generation, not the model number: the 644 (Snapdragon 7 Gen 1, "A662" in
+// kgsl) and the 643 are gen4 like the 660, and the 621 and 623 are gen3 like the 650. The driver change
+// behind generation 1 emits for every CHIP == A6XX part. Only the 650 has been run; the rest are in as
+// its generation siblings.
+static constexpr bool TrustsGeneration1OrderingOnA6xx(u16 model)
+{
+	switch (model)
+	{
+		case 621: case 623: case 640: case 643: case 644: case 650:
+		case 660: case 663: case 680: case 690:
+			return true;
+		default:
+			return false;
+	}
 }
 
 static MobileGpuDriver DetectDriver(const GpuProfileSelection& selection,
@@ -781,9 +803,9 @@ MobileDriverProfile ResolveDriverProfile(const GpuProfileSelection& selection,
 	// unmeasured driver keeps its current road.
 	//
 	// Ordering: Turnip with a fix-generation tag. Generation 1 changes emission for A6XX only, so it
-	// is trusted on Adreno 6xx at 650 and up; on Adreno 610 the declared road renders inconsistently
-	// run to run while the copy road is stable, so parts below 650 keep their barriers and copy
-	// road. Generation 2 adds the A7XX half (the per-overlap prim mode and the per-draw flush for a
+	// is trusted on the Adreno 6xx parts TrustsGeneration1OrderingOnA6xx names, Mesa's a6xx gen2 and
+	// later; on Adreno 610 the declared road renders inconsistently run to run while the copy road is
+	// stable, so the gen1 parts keep their barriers and copy road. Generation 2 adds the A7XX half (the per-overlap prim mode and the per-draw flush for a
 	// declared loop) and is trusted on the parts TrustsGeneration2OrderingOnA7xx names, the 730 and
 	// up. The 722 is on the declared-loop preference below but not here: without our barriers it renders
 	// unstably. A Qualcomm driver cannot carry a Mesa git tag.
@@ -791,7 +813,7 @@ MobileDriverProfile ResolveDriverProfile(const GpuProfileSelection& selection,
 	const bool tagged_turnip_vk = (context.api == MobileGpuApi::Vulkan) && (profile.driver == MobileGpuDriver::MesaTurnip);
 	const bool a6xx_fix = (profile.declared_loop_fix_generation >= 1) &&
 		                  (selection.gpu.architecture == MobileGpuArchitecture::Adreno6xx) &&
-		                  (selection.gpu.model_number >= 650);
+		                  TrustsGeneration1OrderingOnA6xx(selection.gpu.model_number);
 	const bool a7xx_fix = (profile.declared_loop_fix_generation >= 2) &&
 		                  (selection.gpu.architecture == MobileGpuArchitecture::Adreno7xx) &&
 		                  TrustsGeneration2OrderingOnA7xx(selection.gpu.model_number);
