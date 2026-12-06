@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,7 +98,17 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
     // refresh button bumps so that set is fetched again too.
     var openGame by rememberSaveable { mutableStateOf<String?>(null) }
     var setRefresh by remember { mutableIntStateOf(0) }
-    val closeGame = { openGame = null }
+    // Opening a game hands the pad's selection to its set's back button, and closing it hands it
+    // back to the game's row. Left alone, the row going away passed it to the first control on the
+    // screen, and the page scrolled back to the top to show it.
+    val openSet = { serial: String ->
+        padSelectOnArrival("ra.libraryGame.back")
+        openGame = serial
+    }
+    val closeGame = {
+        openGame?.let { padSelectOnArrival("ra.libraryGame.$it") }
+        openGame = null
+    }
     // Back, from the pad, the system or the top bar, closes an open game's list before the screen.
     DisposableEffect(openGame) {
         val nav = com.armsx2.navigation.UiNavigator
@@ -105,48 +119,59 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
     // The library's list only shows with no game loaded; one starting takes that list away.
     LaunchedEffect(state.gameLoaded) { if (state.gameLoaded) openGame = null }
 
+    // Side by side, the options and the list each scroll on their own, so a long game list does not
+    // carry the options away with it. One above the other, the page scrolls.
+    val pageScroll = rememberScrollState()
+    val optionsScroll = rememberScrollState()
+    val listScroll = rememberScrollState()
+    val gameScroll = rememberScrollState()
     ArmsBackdrop {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            ArmsTopBar(
-                title = "RetroAchievements",
-                leading = { RoundAction("←", str("action.back"), { if (openGame != null) closeGame() else onBack() }) },
-                actions = {
-                    if (state.loggedIn) {
-                        if (state.avatarUrl.isNotBlank()) {
-                            AsyncImage(
-                                state.avatarUrl,
-                                state.userName,
-                                Modifier.size(34.dp).clip(CircleShape),
-                                contentScale = ContentScale.Crop,
-                            )
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val sideBySide = state.loggedIn && maxWidth >= 820.dp
+            // The pad's Up/Down stay in their column there, and Left/Right go across.
+            if (sideBySide) com.armsx2.ui.settings.ColumnControllerNav(strict = true)
+            Column(Modifier.fillMaxSize().then(if (sideBySide) Modifier else Modifier.verticalScroll(pageScroll))) {
+                ArmsTopBar(
+                    title = "RetroAchievements",
+                    leading = { RoundAction("←", str("action.back"), { if (openGame != null) closeGame() else onBack() }) },
+                    actions = {
+                        if (state.loggedIn) {
+                            if (state.avatarUrl.isNotBlank()) {
+                                AsyncImage(
+                                    state.avatarUrl,
+                                    state.userName,
+                                    Modifier.size(34.dp).clip(CircleShape),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                            // Both totals: hardcore points (red) and softcore points (blue), then
+                            // RetroPoints (white, as RA shows them) when a Web API key is set.
+                            StatusChip("${state.score} HC", Danger)
+                            StatusChip("${state.softcoreScore} SC")
+                            val retroPoints = com.armsx2.RaLibrary.retroPoints.longValue
+                            LaunchedEffect(Unit) { com.armsx2.RaLibrary.refreshRetroPoints() }
+                            if (retroPoints >= 0) StatusChip("$retroPoints RetroPoints", Color.White)
+                            RoundAction("↻", str("games.card.refresh"), {
+                                viewModel.refresh()
+                                com.armsx2.RaLibrary.refreshRetroPoints(force = true)
+                                if (openGame != null) setRefresh++
+                            })
                         }
-                        // Both totals: hardcore points (red) and softcore points (blue), then
-                        // RetroPoints (white, as RA shows them) when a Web API key is set.
-                        StatusChip("${state.score} HC", Danger)
-                        StatusChip("${state.softcoreScore} SC")
-                        val retroPoints = com.armsx2.RaLibrary.retroPoints.longValue
-                        LaunchedEffect(Unit) { com.armsx2.RaLibrary.refreshRetroPoints() }
-                        if (retroPoints >= 0) StatusChip("$retroPoints RetroPoints", Color.White)
-                        RoundAction("↻", str("games.card.refresh"), {
-                            viewModel.refresh()
-                            com.armsx2.RaLibrary.refreshRetroPoints(force = true)
-                            if (openGame != null) setRefresh++
-                        })
-                    }
-                },
-            )
-            if (!state.loggedIn) {
-                LoginPanel(state.loading, viewModel::login, Modifier.fillMaxWidth())
-            } else {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val compact = maxWidth < 820.dp
+                    },
+                )
+                if (!state.loggedIn) {
+                    LoginPanel(state.loading, viewModel::login, Modifier.fillMaxWidth())
+                } else {
                     // Beside the options: the running game's set, or with no game the library's
                     // progress, where a game opens to its whole set.
                     val list: @Composable (Modifier) -> Unit = { m ->
-                        if (state.gameLoaded) AchievementList(state, m)
-                        else LibraryProgressList(openGame, { openGame = it }, setRefresh, m)
+                        if (state.gameLoaded) AchievementList(state, if (sideBySide) m.verticalScroll(gameScroll) else m)
+                        else LibraryProgressList(
+                            openGame, openSet, closeGame, setRefresh,
+                            if (sideBySide) listScroll else pageScroll, ownScroll = sideBySide, m,
+                        )
                     }
-                    if (compact) {
+                    if (!sideBySide) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                             AchievementAccount(state, viewModel, Modifier.fillMaxWidth(), compact = true)
                             Spacer(Modifier.height(10.dp))
@@ -154,10 +179,10 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
                         }
                     } else {
                         Row(
-                            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                            Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            AchievementAccount(state, viewModel, Modifier.width(286.dp), compact = false)
+                            AchievementAccount(state, viewModel, Modifier.width(286.dp), compact = false, scroll = optionsScroll)
                             list(Modifier.weight(1f))
                         }
                     }
@@ -191,18 +216,32 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
     }
 }
 
+/** With the pad driving, select [id] as soon as it is drawn. Drops the selection meanwhile, so the
+ *  control that goes away does not hand it to the first one on the screen. */
+private fun padSelectOnArrival(id: String) {
+    if (!com.armsx2.ui.common.PadInput.active.value) return
+    val nav = com.armsx2.ui.settings.SettingsControllerNav
+    nav.clearSelection()
+    nav.focusWhenRegistered(null, id)
+}
+
 @Composable
 private fun AchievementAccount(
     state: AchievementsUiState,
     viewModel: AchievementsViewModel,
     modifier: Modifier,
     compact: Boolean,
+    // Beside the list, the options scroll inside their panel; above it, with the page.
+    scroll: ScrollState? = null,
 ) {
     val soundPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) viewModel.setUnlockSound(uri) }
     GlassPanel(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            scroll?.let { Modifier.verticalScroll(it) } ?: Modifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(state.userName.ifBlank { str("ra.account.signedIn") }, str("ra.options.header"), Modifier.weight(1f))
                 // The running game's count; from the library there is no game to count.
@@ -481,7 +520,8 @@ private fun AchievementList(state: AchievementsUiState, modifier: Modifier) {
             EmptyState(str("ra.status.noAchievements.title"), str("ra.status.noAchievements.body"), modifier = Modifier.fillMaxWidth().height(220.dp))
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                shown.forEach { item -> AchievementRow(item) }
+                // Stops for the pad, so it can walk down a set longer than the screen.
+                shown.forEach { item -> AchievementRow(item, focusId = "ra.ach.${item.id}") }
             }
         }
     }
@@ -817,8 +857,12 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
 @Composable
 private fun LibraryProgressList(
     openSerial: String?,
-    onOpen: (String?) -> Unit,
+    onOpen: (String) -> Unit,
+    onClose: () -> Unit,
     refresh: Int,
+    // The scroll the list sits in: its own beside the options ([ownScroll]), else the page's.
+    scroll: ScrollState,
+    ownScroll: Boolean,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -828,12 +872,23 @@ private fun LibraryProgressList(
     }
     val revision = com.armsx2.PlayTime.revision.value
     val rows = remember(games, revision) { games?.let(com.armsx2.RaLibrary::libraryProgress).orEmpty() }
+    // Where the list stood when a game opened, so that closing the game comes back to the same place.
+    var openedAt by remember { mutableStateOf<Int?>(null) }
     val open = openSerial?.let { serial -> rows.firstOrNull { it.first.serial == serial } }
     if (open != null) {
-        LibraryGameSet(open.first, open.second, refresh, { onOpen(null) }, modifier)
+        // Beside the options a set scrolls on its own, from its top.
+        val setScroll = remember(open.first.serial) { ScrollState(0) }
+        LibraryGameSet(open.first, open.second, refresh, onClose, if (ownScroll) modifier.verticalScroll(setScroll) else modifier)
         return
     }
-    Column(modifier) {
+    openedAt?.let { at ->
+        LaunchedEffect(at) {
+            withFrameNanos { } // the list laid out again first
+            scroll.scrollTo(at)
+            openedAt = null
+        }
+    }
+    Column(if (ownScroll) modifier.verticalScroll(scroll) else modifier) {
         SectionTitle(str("ra.library.header"), rows.size.toString())
         Spacer(Modifier.height(10.dp))
         when {
@@ -844,7 +899,12 @@ private fun LibraryProgressList(
                 modifier = Modifier.fillMaxWidth().height(220.dp),
             )
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { (game, progress) -> LibraryGameRow(game, progress) { onOpen(game.serial) } }
+                rows.forEach { (game, progress) ->
+                    LibraryGameRow(game, progress) {
+                        openedAt = scroll.value
+                        game.serial?.let(onOpen)
+                    }
+                }
             }
         }
     }
@@ -913,8 +973,12 @@ private fun LibraryGameSet(
     val set = com.armsx2.RaLibrary.gameSets[serial]
     val items = (set as? com.armsx2.RaLibrary.GameSet.Loaded)?.items
     var filter by rememberSaveable(serial) { mutableStateOf(AchFilter.ALL) }
+    // Under the options (a narrow screen), the page is still where the list was: bring the set's
+    // head into view. Beside them, the set's own scroll already starts at its top.
+    val head = remember { BringIntoViewRequester() }
+    LaunchedEffect(serial) { runCatching { head.bringIntoView() } }
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.bringIntoViewRequester(head), verticalAlignment = Alignment.CenterVertically) {
             RoundAction("←", str("action.back"), onClose, controllerId = "ra.libraryGame.back")
             Spacer(Modifier.width(12.dp))
             SectionTitle(

@@ -234,6 +234,11 @@ internal object SettingsControllerNav {
      *  with the selection. A count, so two such screens overlapping in a transition cannot switch
      *  it off for each other. */
     internal var columnScreens = 0
+
+    /** How many of those keep Up/Down in the column even at its end (RetroAchievements: its options
+     *  and its game list scroll apart, and stepping off the end of one into the other read as the
+     *  pad wandering). Left/Right still cross. */
+    internal var strictColumnScreens = 0
     val selectedIndex = mutableIntStateOf(-1)
     val scrollVelocity = mutableFloatStateOf(0f)
 
@@ -431,14 +436,15 @@ internal object SettingsControllerNav {
         val columns = columnScreens > 0 && activeLayer == null
         // In a column layout, Up/Down look in the selection's own column first: the controls whose
         // width overlaps its width. Only when that column has nothing more that way do they look
-        // everywhere, as before, so a column's end is never a dead end.
+        // everywhere, as before, so a column's end is never a dead end; on a strict screen it is.
         val curWidth = curId?.let { widths[it] } ?: 0f
         val inColumn = { id: String, p: Pair<Float, Float> ->
             val w = widths[id] ?: 0f
             p.second < cx + curWidth && cx < p.second + w
         }
+        val strict = columns && strictColumnScreens > 0 && dy != 0
         val target = (if (columns && dy != 0) spatialTarget(dx, dy, cy, cx, rowTol, all.filter { (id, p) -> inColumn(id, p) }) else null)
-            ?: spatialTarget(dx, dy, cy, cx, rowTol, all)
+            ?: (if (strict) null else spatialTarget(dx, dy, cy, cx, rowTol, all))
             // Left/Right with nothing level with the selection: in a column layout, the nearest
             // control that way, the closest in height first.
             ?: if (columns && dx != 0) {
@@ -583,12 +589,17 @@ internal fun ControllerAutoScroll(scroll: ScrollState) {
 }
 
 /** Marks the calling screen as laid out in side-by-side columns for the controller, for as long as
- *  it is composed (see [SettingsControllerNav.columnScreens]). */
+ *  it is composed (see [SettingsControllerNav.columnScreens]). [strict]: Up/Down never leave the
+ *  column (see [SettingsControllerNav.strictColumnScreens]). */
 @Composable
-internal fun ColumnControllerNav() {
-    DisposableEffect(Unit) {
+internal fun ColumnControllerNav(strict: Boolean = false) {
+    DisposableEffect(strict) {
         SettingsControllerNav.columnScreens++
-        onDispose { SettingsControllerNav.columnScreens-- }
+        if (strict) SettingsControllerNav.strictColumnScreens++
+        onDispose {
+            SettingsControllerNav.columnScreens--
+            if (strict) SettingsControllerNav.strictColumnScreens--
+        }
     }
 }
 
