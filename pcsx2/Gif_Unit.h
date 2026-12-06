@@ -210,6 +210,16 @@ namespace gif_test_hooks
 	// When true, Gif_Unit::checkPaths(p1=true, ...) reports path 1 as busy.
 	// Used by EeVu1Vif's Mscalf-stall test to force the GIF-busy code path.
 	extern bool g_force_path1_busy;
+
+	// When non-null, every completed GS packet is recorded here (its path and
+	// size in bytes) instead of going to MTGS, so a test sees the order in
+	// which the GIF unit granted the paths without a GS thread.
+	struct GsPacket
+	{
+		u32 path;
+		u32 size;
+	};
+	extern std::vector<GsPacket>* g_gs_packet_sink;
 }
 #endif
 
@@ -622,6 +632,13 @@ struct Gif_Unit
 	// Adds a finished GS Packet to the MTGS ring buffer
 	__fi void AddCompletedGSPacket(GS_Packet& gsPack, GIF_PATH path)
 	{
+#ifdef PCSX2_RECOMPILER_TESTS
+		if (gif_test_hooks::g_gs_packet_sink)
+		{
+			gif_test_hooks::g_gs_packet_sink->push_back({static_cast<u32>(path), gsPack.size});
+			return;
+		}
+#endif
 		if (gsPack.size == ~0u)
 			Gif_AddGSPacketMTVU(gsPack, path);
 		else
