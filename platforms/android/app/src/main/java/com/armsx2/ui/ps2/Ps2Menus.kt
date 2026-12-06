@@ -455,7 +455,7 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     val arcade = ps2ArcadeNode(c) { bios(null) }
     val launch = ps2LaunchGameAction()
     val exit = ps2ExitAppAction(c)
-    val ra = ps2AchievementsNode(c)
+    val ra = ps2AchievementsNode(c, home)
     val friends = ps2FriendsNode()
     val remotePlay = ps2RemotePlayNode(c)
     val news = ps2NewsNode()

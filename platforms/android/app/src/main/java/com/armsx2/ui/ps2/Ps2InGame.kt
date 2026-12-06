@@ -151,7 +151,7 @@ internal fun Ps2InGameMenu() {
     val title = game?.displayTitle(com.armsx2.EnglishTitles.enabled.value) ?: str("games.info.inGameMenu.title")
     val sysconf = ps2SysconfNode(settings, home)
     val gameSettings = ps2GameSettingsOpener(c, settings)
-    val ra = ps2AchievementsNode(c)
+    val ra = ps2AchievementsNode(c, home)
     val friends = ps2FriendsNode()
     val hosting = ps2HostingNode(c)
     val saveNode = ps2SaveSlotsNode(c, vm, save = true)

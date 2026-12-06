@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,14 +31,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.withLink
@@ -54,8 +59,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.armsx2.GameInfo
 import com.armsx2.i18n.str
+import com.armsx2.ui.common.AchievementProgressLabel
 import com.armsx2.ui.common.ArmsBackdrop
+import com.armsx2.ui.common.CompletedSoftcoreColor
+import com.armsx2.ui.common.GameCoverArt
+import com.armsx2.ui.common.MasteredHardcoreColor
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.EmptyState
 import com.armsx2.ui.common.GlassPanel
@@ -67,7 +77,9 @@ import com.armsx2.ui.settings.controllerFocusable
 import com.armsx2.ui.theme.Danger
 import androidx.compose.ui.graphics.Color
 import com.armsx2.ui.theme.Success
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = viewModel()) {
@@ -78,12 +90,26 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
             delay(3000)
         }
     }
+    // A library game whose whole set is open beside the options (its serial), and a count the
+    // refresh button bumps so that set is fetched again too.
+    var openGame by rememberSaveable { mutableStateOf<String?>(null) }
+    var setRefresh by remember { mutableIntStateOf(0) }
+    val closeGame = { openGame = null }
+    // Back, from the pad, the system or the top bar, closes an open game's list before the screen.
+    DisposableEffect(openGame) {
+        val nav = com.armsx2.navigation.UiNavigator
+        if (openGame != null) nav.innerBack = closeGame
+        onDispose { if (nav.innerBack === closeGame) nav.innerBack = null }
+    }
+    androidx.activity.compose.BackHandler(enabled = openGame != null, onBack = closeGame)
+    // The library's list only shows with no game loaded; one starting takes that list away.
+    LaunchedEffect(state.gameLoaded) { if (state.gameLoaded) openGame = null }
 
     ArmsBackdrop {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ArmsTopBar(
                 title = "RetroAchievements",
-                leading = { RoundAction("←", str("action.back"), onBack) },
+                leading = { RoundAction("←", str("action.back"), { if (openGame != null) closeGame() else onBack() }) },
                 actions = {
                     if (state.loggedIn) {
                         if (state.avatarUrl.isNotBlank()) {
@@ -104,6 +130,7 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
                         RoundAction("↻", str("games.card.refresh"), {
                             viewModel.refresh()
                             com.armsx2.RaLibrary.refreshRetroPoints(force = true)
+                            if (openGame != null) setRefresh++
                         })
                     }
                 },
@@ -113,11 +140,17 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
             } else {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val compact = maxWidth < 820.dp
+                    // Beside the options: the running game's set, or with no game the library's
+                    // progress, where a game opens to its whole set.
+                    val list: @Composable (Modifier) -> Unit = { m ->
+                        if (state.gameLoaded) AchievementList(state, m)
+                        else LibraryProgressList(openGame, { openGame = it }, setRefresh, m)
+                    }
                     if (compact) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                             AchievementAccount(state, viewModel, Modifier.fillMaxWidth(), compact = true)
                             Spacer(Modifier.height(10.dp))
-                            AchievementList(state, Modifier.fillMaxWidth())
+                            list(Modifier.fillMaxWidth())
                         }
                     } else {
                         Row(
@@ -125,7 +158,7 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             AchievementAccount(state, viewModel, Modifier.width(286.dp), compact = false)
-                            AchievementList(state, Modifier.weight(1f))
+                            list(Modifier.weight(1f))
                         }
                     }
                 }
@@ -172,7 +205,8 @@ private fun AchievementAccount(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(state.userName.ifBlank { str("ra.account.signedIn") }, str("ra.options.header"), Modifier.weight(1f))
-                StatusChip("${state.items.count { it.unlocked }} / ${state.items.size}")
+                // The running game's count; from the library there is no game to count.
+                if (state.gameLoaded) StatusChip("${state.items.count { it.unlocked }} / ${state.items.size}")
             }
             LibraryProgressSection()
             // Everything below is a standard setting: in-game it is this game's own, which
@@ -775,10 +809,167 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
     }
 }
 
+/**
+ * The list beside the options when no game is loaded: every library game with achievement progress
+ * on record (synced with the Web API key, or captured while playing), counted as the library's own
+ * cards count it. A game opens to its whole set.
+ */
 @Composable
-private fun AchievementRow(item: AchievementItem) {
+private fun LibraryProgressList(
+    openSerial: String?,
+    onOpen: (String?) -> Unit,
+    refresh: Int,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    var games by remember { mutableStateOf<List<GameInfo>?>(null) }
+    LaunchedEffect(Unit) {
+        games = withContext(Dispatchers.IO) { com.armsx2.RaLibrary.cachedLibrary(context) }
+    }
+    val revision = com.armsx2.PlayTime.revision.value
+    val rows = remember(games, revision) { games?.let(com.armsx2.RaLibrary::libraryProgress).orEmpty() }
+    val open = openSerial?.let { serial -> rows.firstOrNull { it.first.serial == serial } }
+    if (open != null) {
+        LibraryGameSet(open.first, open.second, refresh, { onOpen(null) }, modifier)
+        return
+    }
+    Column(modifier) {
+        SectionTitle(str("ra.library.header"), rows.size.toString())
+        Spacer(Modifier.height(10.dp))
+        when {
+            games == null -> Unit
+            rows.isEmpty() -> EmptyState(
+                str("ra.library.empty.title"),
+                str("ra.library.empty.body"),
+                modifier = Modifier.fillMaxWidth().height(220.dp),
+            )
+            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { (game, progress) -> LibraryGameRow(game, progress) { onOpen(game.serial) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryGameRow(game: GameInfo, progress: com.armsx2.PlayTime.Progress, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(17.dp)
     Surface(
-        Modifier.fillMaxWidth(),
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().controllerFocusable("ra.libraryGame.${game.serial}", shape, onConfirm = onOpen),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            GameCoverArt(game, Modifier.width(44.dp).aspectRatio(0.72f))
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    game.displayTitle(com.armsx2.EnglishTitles.enabled.value),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The bar follows the figure the label leads with: hardcore once there is any.
+                val lead = if (progress.hardcore > 0) progress.hardcore else progress.softcore
+                LinearProgressIndicator(
+                    progress = { lead.toFloat() / progress.total },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                    color = when {
+                        progress.masteredHardcore -> MasteredHardcoreColor
+                        progress.hardcore == 0 && progress.masteredSoftcore -> CompletedSoftcoreColor
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AchievementProgressLabel(progress)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * One library game's whole set, fetched from RetroAchievements with the Web API key: every
+ * achievement with its badge, which the player has and since when. Laid out as the running game's
+ * list is, filters included.
+ */
+@Composable
+private fun LibraryGameSet(
+    game: GameInfo,
+    progress: com.armsx2.PlayTime.Progress,
+    refresh: Int,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    val serial = game.serial.orEmpty()
+    // The refresh count when the game was opened: a press of refresh after that fetches again.
+    val openedAt = remember(serial) { refresh }
+    LaunchedEffect(serial, refresh) { com.armsx2.RaLibrary.loadGameSet(game, force = refresh != openedAt) }
+    val retry = { com.armsx2.RaLibrary.loadGameSet(game, force = true) }
+    val set = com.armsx2.RaLibrary.gameSets[serial]
+    val items = (set as? com.armsx2.RaLibrary.GameSet.Loaded)?.items
+    var filter by rememberSaveable(serial) { mutableStateOf(AchFilter.ALL) }
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RoundAction("←", str("action.back"), onClose, controllerId = "ra.libraryGame.back")
+            Spacer(Modifier.width(12.dp))
+            SectionTitle(
+                game.displayTitle(com.armsx2.EnglishTitles.enabled.value),
+                str("ra.library.header"),
+                Modifier.weight(1f),
+            )
+            if (items != null) {
+                StatusChip("${items.count { it.unlocked }} / ${items.size}")
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AchievementProgressLabel(progress)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val boxed = Modifier.fillMaxWidth().height(240.dp)
+        when {
+            items != null && items.isEmpty() ->
+                EmptyState(str("ra.status.noAchievements.title"), str("ra.status.noAchievements.body"), modifier = boxed)
+            items != null -> {
+                AchievementFilterTabs(filter, items, onSelect = { filter = it })
+                Spacer(Modifier.height(10.dp))
+                val shown = when (filter) {
+                    AchFilter.ALL -> items
+                    AchFilter.UNLOCKED -> items.filter { it.unlocked }
+                    AchFilter.LOCKED -> items.filter { !it.unlocked }
+                    AchFilter.MISSABLE -> items.filter { it.type == 1 }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Stops for the pad, so it can walk down a set longer than the screen.
+                    shown.forEach { item -> AchievementRow(item, focusId = "ra.libraryAch.${item.id}") }
+                }
+            }
+            set === com.armsx2.RaLibrary.GameSet.NeedKey ->
+                EmptyState(str("ra.library.apiKey"), str("ra.library.needKey"), str("games.card.refresh"), retry, boxed)
+            set === com.armsx2.RaLibrary.GameSet.Failed ->
+                EmptyState(str("ra.library.loadFailed"), str("ra.library.loadFailed.body"), str("games.card.refresh"), retry, boxed)
+            else -> Box(boxed, contentAlignment = Alignment.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(str("ra.status.loading.title"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AchievementRow(item: AchievementItem, focusId: String? = null) {
+    Surface(
+        Modifier.fillMaxWidth().then(
+            if (focusId != null) Modifier.controllerFocusable(focusId, RoundedCornerShape(17.dp)) else Modifier,
+        ),
         shape = RoundedCornerShape(17.dp),
         color = if (item.unlocked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (item.unlocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
@@ -796,6 +987,7 @@ private fun AchievementRow(item: AchievementItem) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.progress.isNotBlank()) Text(item.progress, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                else if (item.unlockedOn.isNotBlank()) Text(item.unlockedOn, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // Type badge beside the points — restores the "Missable"/Progression/Win pill lost

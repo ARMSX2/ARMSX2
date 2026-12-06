@@ -65,9 +65,20 @@ object UiNavigator {
 
     fun home() = navigate(AppRoute.Home)
 
+    /**
+     * A step back inside the current screen, taken before leaving it: a list the screen opened
+     * within itself (a game's achievements on the RetroAchievements screen). The screen sets it
+     * while that list is open and clears it when it closes or leaves.
+     */
+    var innerBack: (() -> Unit)? = null
+
     fun back(): Boolean {
         if (drawerOpen.value) {
             drawerOpen.value = false
+            return true
+        }
+        innerBack?.let {
+            it()
             return true
         }
         when (val current = route.value) {

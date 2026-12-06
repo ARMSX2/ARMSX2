@@ -37,7 +37,15 @@ data class AchievementItem(
     // Drives the type badge on each row — the "Missable" pill was lost in the 2026-07 UI
     // rebuild (b970da7e) when this field was dropped from the model; native still emits it.
     val type: Int = 0,
+    // "Unlocked Mar 12, 2016" for one the player has, when the date is known; else empty.
+    val unlockedOn: String = "",
 )
+
+/** "Unlocked Mar 12, 2016": [date] in the user's own date style. */
+internal fun unlockedOnText(date: java.util.Date): String = runCatching {
+    com.armsx2.i18n.I18n.get("ra.library.unlockedOn")
+        .format(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(date))
+}.getOrDefault("")
 
 /** An RA subset (base set or a bonus subset) for the achievements tab selector. */
 data class Subset(
@@ -63,6 +71,8 @@ data class AchievementsUiState(
     val enabled: Boolean = true,
     // True when this screen edits a game's own settings rather than the global ones.
     val perGame: Boolean = false,
+    // A game is loaded, so the list beside the options is its set; with none, it is the library's.
+    val gameLoaded: Boolean = false,
     // The game's title, for the scope line; empty in global scope.
     val scopeTitle: String = "",
     // True when the game has RetroAchievements settings of its own, i.e. "use global" would do something.
@@ -320,6 +330,7 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
             subsets = parseSubsets(json),
             enabled = cfg.emuCore.achievements.enabled,
             perGame = serial != null,
+            gameLoaded = MainActivityRuntime.eState.value != EmuState.STOPPED,
             scopeTitle = if (serial != null) MainActivityRuntime.currentGame.value?.title.orEmpty() else "",
             hasGameOverrides = gameOverrides != null && Settings.ACHIEVEMENTS_KEYS.any(gameOverrides::has),
             notifications = cfg.emuCore.achievements.notifications,
@@ -439,6 +450,9 @@ fun parseAchievementItems(json: String): List<AchievementItem> {
                     subsetId = item.optInt("subsetId"),
                     primed = item.optBoolean("primed"),
                     type = item.optInt("type"),
+                    // Unix seconds, 0 while locked or when the server gave no date.
+                    unlockedOn = item.optLong("unlockTime").takeIf { it > 0 && item.optBoolean("unlocked") }
+                        ?.let { unlockedOnText(java.util.Date(it * 1000)) }.orEmpty(),
                 ),
             )
         }

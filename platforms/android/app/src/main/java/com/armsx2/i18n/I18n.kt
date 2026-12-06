@@ -407,6 +407,13 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ra.library.sync" to "Sync library",
     "ra.library.syncing" to "Syncing…",
     "ra.library.notReady" to "Sign in and scan your library first.",
+    "ra.library.empty.title" to "No progress yet",
+    "ra.library.empty.body" to "Sync your library, or play a game that has achievements, to see its progress here.",
+    "ra.library.needKey" to "Enter your Web API key to see every achievement in this game.",
+    "ra.library.loadFailed" to "Could not load the achievements",
+    "ra.library.loadFailed.body" to "Check your connection and your Web API key, then refresh.",
+    // %s is the date, in the user's own date style.
+    "ra.library.unlockedOn" to "Unlocked %s",
     "app.backup.export" to "Back up app data",
     "app.backup.export.desc" to "Save states, memory cards, artwork, per-game settings, controller profiles, patches and all settings into one .zip. Games and BIOS are not included.",
     "app.backup.import" to "Restore app data",

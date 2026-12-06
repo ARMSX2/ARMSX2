@@ -8,21 +8,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.armsx2.EnglishTitles
+import com.armsx2.GameInfo
+import com.armsx2.PlayTime
 import com.armsx2.RaLibrary
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.ui.achievements.AchievementItem
 import com.armsx2.ui.achievements.AchievementsViewModel
+import com.armsx2.ui.home.HomeViewModel
 
 /**
  * RetroAchievements as PS2 Mode lists: signing in on the keyboard (name, then password), the
  * account with its points, every option of the achievements screen, the game's achievements as
  * their badges in the Browser's room (each opening as a page), and library progress with its Web
- * API key. It is the achievements screen's own view model, so it signs in, saves and polls as that
- * screen does.
+ * API key. With no game loaded, the games of the library with progress stand in the game's place,
+ * each opening to its whole set. It is the achievements screen's own view model, so it signs in,
+ * saves and polls as that screen does.
  */
 @Composable
-internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
+internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel): Ps2Node.Folder {
     val vm: AchievementsViewModel = viewModel()
     val context = LocalContext.current
     val picker = rememberPs2Picker()
@@ -77,6 +82,10 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
     val libSyncing = str("ra.library.syncing")
     val libHelp = str("ra.library.keyHelp").format(str("ra.library.keyHelp.link"))
     val libHelpLink = str("ra.library.keyHelp.link")
+    val libEmpty = str("ra.library.empty.body")
+    val libNeedKey = str("ra.library.needKey")
+    val libFailed = str("ra.library.loadFailed")
+    val libLoading = str("ra.status.loading.title")
     val unlockSound = str("ra.options.unlockSound")
     val unlockSoundDefault = str("ra.options.unlockSound.default")
     val resetWord = str("action.reset")
@@ -142,10 +151,17 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
                 "${item.points} pts",
                 typeNames[item.type],
                 item.progress.takeIf { it.isNotBlank() },
-                I18n.get(if (item.unlocked) "ra.filter.unlocked" else "ra.filter.locked"),
+                item.unlockedOn.ifBlank { I18n.get(if (item.unlocked) "ra.filter.unlocked" else "ra.filter.locked") },
             )
             add(Ps2Node.Line("ra.ach.facts", facts.joinToString("   "), Ps2LineStyle.DIM))
         }
+    }
+
+    fun filtered(items: List<AchievementItem>): List<AchievementItem> = when (filter) {
+        1 -> items.filter { it.unlocked }
+        2 -> items.filter { !it.unlocked }
+        3 -> items.filter { it.type == 1 }
+        else -> items
     }
 
     fun achievements(title: String = listTitle): Ps2Node.Folder = Ps2Node.Folder(
@@ -159,16 +175,51 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
         val subs = s.subsets
         val chosenSubset = subs.firstOrNull { it.id == subset }?.id ?: subs.firstOrNull()?.id ?: 0
         val bySubset = if (subs.size > 1) s.items.filter { it.subsetId == chosenSubset } else s.items
-        val shown = when (filter) {
-            1 -> bySubset.filter { it.unlocked }
-            2 -> bySubset.filter { !it.unlocked }
-            3 -> bySubset.filter { it.type == 1 }
-            else -> bySubset
-        }
-        shown.map { achievementPage(it) }
+        filtered(bySubset).map { achievementPage(it) }
     }
 
-    fun library(): Ps2Node.Folder = Ps2Node.Folder("ra.library", libHeader, layout = Ps2Layout.ROWS, live = true) {
+    /** "12/40", or "10/40 HC +2 SC" with hardcore unlocks: the library's count, in PS2 Mode's letters. */
+    fun progressText(p: PlayTime.Progress): String = when {
+        p.hardcore <= 0 -> "${p.softcore}/${p.total}"
+        p.softcore > p.hardcore -> "${p.hardcore}/${p.total} HC +${p.softcore - p.hardcore} SC"
+        else -> "${p.hardcore}/${p.total} HC"
+    }
+
+    /** A library game's whole set, fetched from RetroAchievements as its list opens. */
+    fun librarySet(game: GameInfo, progress: PlayTime.Progress): Ps2Node.Folder {
+        val serial = game.serial.orEmpty()
+        return Ps2Node.Folder(
+            "ra.libset:$serial", game.displayTitle(EnglishTitles.enabled.value), sub = progressText(progress),
+            art = Ps2Art.Game(game), layout = Ps2Layout.GRID, live = true,
+            tools = filters.mapIndexed { i, name -> Ps2Option(name) { filter = i } } +
+                Ps2Option(I18n.get("games.card.refresh")) { RaLibrary.loadGameSet(game, force = true) },
+            onOpen = { RaLibrary.loadGameSet(game) },
+        ) {
+            // Anything but the set is a note, which the grid shows where the badges would be.
+            fun note(text: String) = listOf(Ps2Node.Line("ra.libset.note", text, Ps2LineStyle.DIM))
+            when (val set = RaLibrary.gameSets[serial]) {
+                is RaLibrary.GameSet.Loaded ->
+                    if (set.items.isEmpty()) note(noAchievements)
+                    else filtered(set.items).map { achievementPage(it) }.ifEmpty { note(noAchievements) }
+                RaLibrary.GameSet.NeedKey -> note(libNeedKey)
+                RaLibrary.GameSet.Failed -> note(libFailed)
+                else -> note(libLoading)
+            }
+        }
+    }
+
+    /** With no game loaded: the library's games with progress, as the achievements screen lists them. */
+    fun libraryGames(): Ps2Node.Folder {
+        val rows = RaLibrary.libraryProgress(home.state.value.allGames)
+        return Ps2Node.Folder("ra.libgames", "$libHeader (${rows.size})", layout = Ps2Layout.GRID, live = true) {
+            val now = RaLibrary.libraryProgress(home.state.value.allGames)
+            if (now.isEmpty()) listOf(Ps2Node.Line("ra.libgames.none", libEmpty, Ps2LineStyle.DIM))
+            else now.map { (game, progress) -> librarySet(game, progress) }
+        }
+    }
+
+    // The Web API key and the sync. Named for the sync, since the progress itself is listed apart.
+    fun library(): Ps2Node.Folder = Ps2Node.Folder("ra.library", libSync, layout = Ps2Layout.ROWS, live = true) {
         val syncing = RaLibrary.syncing.value
         val result = RaLibrary.lastResult.value
         buildList {
@@ -215,8 +266,12 @@ internal fun ps2AchievementsNode(controller: Ps2Controller): Ps2Node.Folder {
                 }.joinToString("  ")
                 add(Ps2Node.Action("ra.account", s.userName, sub = points) {})
                 if (s.richPresence.isNotBlank()) add(Ps2Node.Line("ra.presence", s.richPresence, Ps2LineStyle.DIM))
-                add(achievements("$listTitle (${s.items.count { it.unlocked }}/${s.items.size})"))
-                if (s.items.isEmpty()) add(Ps2Node.Line("ra.none", noAchievements, Ps2LineStyle.DIM))
+                if (s.gameLoaded) {
+                    add(achievements("$listTitle (${s.items.count { it.unlocked }}/${s.items.size})"))
+                    if (s.items.isEmpty()) add(Ps2Node.Line("ra.none", noAchievements, Ps2LineStyle.DIM))
+                } else {
+                    add(libraryGames())
+                }
                 add(options())
                 add(library())
                 add(Ps2Node.Action("ra.refresh", I18n.get("games.card.refresh")) { vm.refresh(); RaLibrary.refreshRetroPoints(force = true) })

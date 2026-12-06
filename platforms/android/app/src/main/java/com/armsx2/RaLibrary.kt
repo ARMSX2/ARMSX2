@@ -2,6 +2,7 @@ package com.armsx2
 
 import android.content.Context
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.achievements.AchievementItem
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,9 @@ import java.net.URL
  * Result: two network requests for an entire library, and a game with a set but no unlocks correctly
  * shows 0/N instead of nothing.
  *
+ * A game's whole set (every achievement, and which the player has) comes from
+ * `API_GetGameInfoAndUserProgress`, one request for the one game opened ([loadGameSet]).
+ *
  * Needs the user's RA **web API key**, which is a different credential from the emulator login token
  * (RA exposes it on the site's settings page). Without one this does nothing and the library falls
  * back to what was captured while playing.
@@ -36,8 +40,14 @@ import java.net.URL
 object RaLibrary {
     private const val PS2_CONSOLE_ID = 21           // rc_consoles.h: RC_CONSOLE_PLAYSTATION_2
     private const val API = "https://retroachievements.org/API"
+    private const val MEDIA = "https://media.retroachievements.org"
     private const val CATALOG_FILE = "ra_ps2_catalog.json"
     private const val HASH_PREFIX = "ra.hash."
+    private const val GAME_ID_PREFIX = "ra.gameId."
+    /** The last answer for each game set opened, per player: shown when the network is not there. */
+    private const val SETS_DIR = "ra_sets"
+    /** A set opened again within this long shows what was fetched instead of asking again. */
+    private const val SET_FRESH_MS = 5L * 60 * 1000
     private const val PROGRESS_PAGE = 500           // API max per page
 
     private const val KEY_WEB_API_KEY = "ra.webApiKey"
@@ -122,10 +132,52 @@ object RaLibrary {
 
     private fun pathsAndSerials(games: List<GameInfo>): List<Pair<String, String>> = games.mapNotNull { g ->
         val serial = g.serial?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        val path = runCatching { DiscIdentity.nativePath(g.uri) }.getOrNull()
-            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val path = hashPath(g) ?: return@mapNotNull null
         path to serial
     }
+
+    /** The disc hashed for [game]. For a playlist, its first disc: RetroAchievements knows a game
+     *  by its discs' hashes, and the core cannot read a playlist as a disc. */
+    private fun hashPath(game: GameInfo): String? =
+        runCatching { DiscIdentity.nativePath(game.discs.firstOrNull() ?: game.uri) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+
+    /** The library as last scanned, for a screen with no game list of its own. Blocking. */
+    fun cachedLibrary(context: Context): List<GameInfo> =
+        runCatching { com.armsx2.data.library.GameLibraryRepository(context).loadCached().games }
+            .getOrDefault(emptyList())
+
+    /**
+     * The games of [games] with achievement progress on record, synced or captured while playing,
+     * one a serial: the most recently played first, then by title.
+     */
+    fun libraryProgress(games: List<GameInfo>): List<Pair<GameInfo, PlayTime.Progress>> {
+        val revision = PlayTime.revision.value
+        val englishTitles = EnglishTitles.enabled.value
+        // PS2 Mode reads its lists as it draws them, so the same answer is kept until the library,
+        // the recorded figures or the title language change.
+        progressMemo?.let { if (it.games === games && it.revision == revision && it.english == englishTitles) return it.rows }
+        val seen = HashSet<String>()
+        val rows = games.mapNotNull { g ->
+            val serial = g.serial?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (!seen.add(serial)) return@mapNotNull null
+            PlayTime.achievements(serial)?.let { g to it }
+        }.sortedWith(
+            compareByDescending<Pair<GameInfo, PlayTime.Progress>> { PlayTime.lastPlayedMillis(it.first.serial) }
+                .thenBy { it.first.displayTitle(englishTitles).lowercase() },
+        )
+        progressMemo = ProgressMemo(games, revision, englishTitles, rows)
+        return rows
+    }
+
+    private class ProgressMemo(
+        val games: List<GameInfo>,
+        val revision: Int,
+        val english: Boolean,
+        val rows: List<Pair<GameInfo, PlayTime.Progress>>,
+    )
+
+    @Volatile private var progressMemo: ProgressMemo? = null
 
     /** Manual "sync now", which ignores the interval and fetches RetroPoints too. False when it
      *  cannot run: not signed in, or no key. A library not handed over yet this run (the library
@@ -143,10 +195,7 @@ object RaLibrary {
         syncing.value = true
         kotlin.concurrent.thread(isDaemon = true, name = "ra-library-sync") {
             if (useCachedLibrary && lastKnownGames.isEmpty()) {
-                lastKnownGames = pathsAndSerials(
-                    runCatching { com.armsx2.data.library.GameLibraryRepository(context).loadCached().games }
-                        .getOrDefault(emptyList()),
-                )
+                lastKnownGames = pathsAndSerials(cachedLibrary(context))
             }
             val games = lastKnownGames
             if (games.isEmpty()) {
@@ -192,6 +241,7 @@ object RaLibrary {
             // Hashing reads the disc, so remember it per serial — the image does not change.
             val hash = cachedHash(serial) ?: hashAndCache(serial, path) ?: return@forEachIndexed
             val gameId = catalog.hashToGame[hash] ?: return@forEachIndexed
+            rememberGameId(serial, gameId)
             val total = catalog.gameToTotal[gameId] ?: return@forEachIndexed
             if (total <= 0) return@forEachIndexed
             // Absent from the progress list simply means nothing earned yet: 0 of N, not "unknown".
@@ -273,6 +323,155 @@ object RaLibrary {
         }
         return out
     }
+
+    // ---- one game's whole set ---------------------------------------------------------------
+
+    /** A game's whole achievement set as RetroAchievements reports it for the signed-in player. */
+    sealed class GameSet {
+        object Loading : GameSet()
+        /** No Web API key, so there is nothing to ask with. */
+        object NeedKey : GameSet()
+        object Failed : GameSet()
+        /** [fetchedAt] 0 for a copy kept from an earlier answer, shown while offline. */
+        class Loaded(val items: List<AchievementItem>, val fetchedAt: Long) : GameSet()
+    }
+
+    /** The sets opened this run, by serial. Snapshot state, so a screen showing one follows its fetch. */
+    val gameSets = androidx.compose.runtime.mutableStateMapOf<String, GameSet>()
+
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    /**
+     * Fetches [game]'s whole set for the signed-in player, unless a copy fetched in the last few
+     * minutes is here already and not [force]. One request for the game opened, never one a game
+     * for the library. The RetroAchievements game is found by the disc's hash, as the sync finds
+     * it; a disc no sync has matched yet is hashed here. Call on the main thread.
+     */
+    fun loadGameSet(game: GameInfo, force: Boolean = false) {
+        val serial = game.serial?.takeIf { it.isNotBlank() } ?: return
+        val current = gameSets[serial]
+        if (current === GameSet.Loading) return
+        if (!force && current is GameSet.Loaded && current.fetchedAt > 0 &&
+            System.currentTimeMillis() - current.fetchedAt < SET_FRESH_MS) return
+        if (!configured()) {
+            gameSets[serial] = GameSet.NeedKey
+            return
+        }
+        val context = MainActivityRuntime.instance?.applicationContext ?: return
+        // A refresh keeps the list on screen; only an empty one shows the wait.
+        if (current !is GameSet.Loaded) gameSets[serial] = GameSet.Loading
+        val path = hashPath(game)
+        val key = webApiKey
+        val user = userName
+        kotlin.concurrent.thread(isDaemon = true, name = "ra-game-set") {
+            val fetched = runCatching { fetchGameSet(context, serial, path, user, key) }.getOrNull()
+            mainHandler.post { gameSets[serial] = fetched ?: (current as? GameSet.Loaded) ?: GameSet.Failed }
+        }
+    }
+
+    private fun fetchGameSet(context: Context, serial: String, path: String?, user: String, key: String): GameSet? {
+        val id = gameIdFor(context, serial, path, user, key) ?: return null
+        val file = File(
+            File(MainActivityRuntime.assetCopyRoot(context), SETS_DIR),
+            user.lowercase().filter { it.isLetterOrDigit() } + "_$id.json",
+        )
+        val body = get("$API/API_GetGameInfoAndUserProgress.php?g=$id&u=${enc(user)}&y=${enc(key)}")
+        val items = body?.let(::parseGameSet)
+        if (body != null && items != null) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                file.writeText(body)
+            }
+            // The library's count for this game follows what was just read.
+            if (items.isNotEmpty()) {
+                PlayTime.recordAchievements(
+                    serial,
+                    items.count { it.unlockedMask > 0 },
+                    items.count { (it.unlockedMask and 2) != 0 },
+                    items.size,
+                )
+            }
+            return GameSet.Loaded(items, System.currentTimeMillis())
+        }
+        // Offline, the copy kept from last time beats nothing.
+        val kept = runCatching { file.readText() }.getOrNull()?.let(::parseGameSet) ?: return null
+        return GameSet.Loaded(kept, 0L)
+    }
+
+    /** The RetroAchievements game id of [serial]: remembered from a sync or an earlier look, else
+     *  found by the disc's hash in the PS2 catalogue. */
+    private fun gameIdFor(context: Context, serial: String, path: String?, user: String, key: String): Int? {
+        cachedGameId(serial).takeIf { it > 0 }?.let { return it }
+        // Hashing points the core's disc reader at the image, which it refuses while a game runs.
+        val hash = cachedHash(serial)
+            ?: path?.takeIf { MainActivityRuntime.eState.value == EmuState.STOPPED }?.let { hashAndCache(serial, it) }
+            ?: return null
+        val id = loadOrFetchCatalog(context, user, key)?.hashToGame?.get(hash) ?: return null
+        rememberGameId(serial, id)
+        return id
+    }
+
+    private fun cachedGameId(serial: String): Int =
+        runCatching { MainActivityRuntime.prefs.getInt(GAME_ID_PREFIX + serial, 0) }.getOrDefault(0)
+
+    private fun rememberGameId(serial: String, id: Int) {
+        if (cachedGameId(serial) == id) return
+        runCatching { MainActivityRuntime.prefs.edit().putInt(GAME_ID_PREFIX + serial, id).apply() }
+    }
+
+    /**
+     * The achievements of an `API_GetGameInfoAndUserProgress` answer in the set's own order, null
+     * for an answer that is not one (a refusal, an error page).
+     */
+    internal fun parseGameSet(body: String): List<AchievementItem>? = runCatching {
+        val root = JSONObject(body)
+        if (!root.has("Achievements")) return@runCatching null
+        // A set with achievements is an object keyed by id; an empty one comes as [].
+        val list = when (val raw = root.opt("Achievements")) {
+            is JSONObject -> raw.keys().asSequence().mapNotNull { raw.optJSONObject(it) }.toList()
+            is JSONArray -> (0 until raw.length()).mapNotNull { raw.optJSONObject(it) }
+            else -> emptyList()
+        }
+        list.sortedWith(compareBy({ it.optInt("DisplayOrder") }, { it.optInt("ID") })).map { a ->
+            val earned = text(a, "DateEarned")
+            val earnedHardcore = text(a, "DateEarnedHardcore")
+            // rc_client's bits, as the running game's list has them: 1 softcore, 2 hardcore. A
+            // hardcore unlock counts as softcore too.
+            val mask = (if (earned != null || earnedHardcore != null) 1 else 0) or
+                (if (earnedHardcore != null) 2 else 0)
+            val badge = text(a, "BadgeName")
+            AchievementItem(
+                id = a.optInt("ID"),
+                title = text(a, "Title").orEmpty(),
+                description = text(a, "Description").orEmpty(),
+                points = a.optInt("Points"),
+                unlocked = mask != 0,
+                unlockedMask = mask,
+                progress = "",
+                // The grey badge for one still locked, as the running game's list shows it.
+                iconUrl = badge?.let { "$MEDIA/Badge/$it${if (mask != 0) "" else "_lock"}.png" }.orEmpty(),
+                type = when (text(a, "type")) {
+                    "missable" -> 1
+                    "progression" -> 2
+                    "win_condition" -> 3
+                    else -> 0
+                },
+                unlockedOn = (earnedHardcore ?: earned)?.let(::siteDate)
+                    ?.let { com.armsx2.ui.achievements.unlockedOnText(it) }.orEmpty(),
+            )
+        }
+    }.getOrNull()
+
+    /** A string field, or null when absent, JSON null or empty (optString would give "null"). */
+    private fun text(o: JSONObject, name: String): String? =
+        if (o.isNull(name)) null else o.optString(name).takeIf { it.isNotEmpty() }
+
+    /** The site's date and time ("2016-03-12 17:47:29", UTC). */
+    private fun siteDate(stamp: String): java.util.Date? = runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .parse(stamp)
+    }.getOrNull()
 
     // ---- hashing ----------------------------------------------------------------------------
 
