@@ -193,6 +193,11 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "HWAccurateAlphaTest", default: false,
         suppressible: false,
         codec: .bool)
+    static let _hwAA1Config = Setting<Bool>(
+        section: "EmuCore/GS", key: "HWAA1", default: false,
+        suppressible: false,
+        bootOnly: true,
+        codec: .bool)
     static let _textureInsideRtConfig = Setting<Int>(
         section: "EmuCore/GS", key: "UserHacks_TextureInsideRt", default: 0,
         suppressible: false,

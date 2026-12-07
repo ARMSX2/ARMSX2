@@ -3659,6 +3659,65 @@
         }
       }
     },
+    "The PS2's own edge smoothing. A few games need it to look right, but it can make games much slower." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنعيم الحواف الأصلي في PS2. تحتاجه بعض الألعاب لتظهر بشكل صحيح، لكنه قد يجعل الألعاب أبطأ بكثير."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die eigene Kantenglättung der PS2. Einige Spiele brauchen sie für ein richtiges Bild, sie kann Spiele aber viel langsamer machen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El suavizado de bordes propio de la PS2. Algunos juegos lo necesitan para verse bien, pero puede hacer que vayan mucho más lentos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lissage des bords propre à la PS2. Quelques jeux en ont besoin pour s'afficher correctement, mais il peut beaucoup ralentir les jeux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La levigatura dei bordi propria della PS2. Alcuni giochi ne hanno bisogno per apparire correttamente, ma può rallentare molto i giochi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2本来の輪郭のアンチエイリアスです。正しく表示するために必要なゲームも一部ありますが、動作がかなり遅くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2 자체의 가장자리 안티앨리어싱입니다. 일부 게임은 올바르게 표시하려면 필요하지만, 게임이 훨씬 느려질 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A suavização de bordas do próprio PS2. Alguns jogos precisam dela para aparecer corretamente, mas ela pode deixar os jogos muito mais lentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2 自带的边缘平滑。少数游戏需要它才能正确显示，但可能会让游戏慢很多。"
+          }
+        }
+      }
+    },
     "The RetroAchievements account name and token are removed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50811,61 +50870,61 @@
         }
       }
     },
-    "Most changes work when you save. Renderer, CPU, Sync to Host Refresh and texture packs need a game restart." : {
+    "Most changes work when you save. Renderer, AA1, CPU, Sync to Host Refresh and texture packs need a game restart." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُطبَّق معظم التغييرات عند الحفظ. العارض والمعالج وSync to Host Refresh وحزم الخامات تتطلب إعادة تشغيل اللعبة."
+            "value" : "تُطبَّق معظم التغييرات عند الحفظ. العارض وAA1 والمعالج وSync to Host Refresh وحزم الخامات تتطلب إعادة تشغيل اللعبة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das meiste gilt beim Speichern. Renderer, CPU, Sync to Host Refresh und Texturpakete brauchen einen Spielneustart."
+            "value" : "Das meiste gilt beim Speichern. Renderer, AA1, CPU, Sync to Host Refresh und Texturpakete brauchen einen Spielneustart."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Casi todo se aplica al guardar. Renderizador, CPU, Sync to Host Refresh y texturas requieren reiniciar el juego."
+            "value" : "Casi todo se aplica al guardar. Renderizador, AA1, CPU, Sync to Host Refresh y texturas requieren reiniciar el juego."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La plupart des changements s'appliquent à l'enregistrement. Rendu, CPU, Sync to Host Refresh et packs de textures exigent de redémarrer le jeu."
+            "value" : "La plupart des changements s'appliquent à l'enregistrement. Rendu, AA1, CPU, Sync to Host Refresh et packs de textures exigent de redémarrer le jeu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quasi tutto vale al salvataggio. Renderer, CPU, Sync to Host Refresh e texture richiedono il riavvio del gioco."
+            "value" : "Quasi tutto vale al salvataggio. Renderer, AA1, CPU, Sync to Host Refresh e texture richiedono il riavvio del gioco."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "多くの変更は保存で反映されます。レンダラー、CPU、Sync to Host Refresh、テクスチャパックはゲームの再起動が必要です。"
+            "value" : "多くの変更は保存で反映されます。レンダラー、AA1、CPU、Sync to Host Refresh、テクスチャパックはゲームの再起動が必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "대부분 저장하면 적용됩니다. 렌더러, CPU, Sync to Host Refresh, 텍스처 팩은 게임 재시작이 필요합니다."
+            "value" : "대부분 저장하면 적용됩니다. 렌더러, AA1, CPU, Sync to Host Refresh, 텍스처 팩은 게임 재시작이 필요합니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A maioria vale ao salvar. Renderizador, CPU, Sync to Host Refresh e texturas exigem reiniciar o jogo."
+            "value" : "A maioria vale ao salvar. Renderizador, AA1, CPU, Sync to Host Refresh e texturas exigem reiniciar o jogo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "多数更改保存即生效。渲染器、CPU、Sync to Host Refresh 和纹理包需要重启游戏。"
+            "value" : "多数更改保存即生效。渲染器、AA1、CPU、Sync to Host Refresh 和纹理包需要重启游戏。"
           }
         }
       }
@@ -51460,61 +51519,61 @@
         }
       }
     },
-    "Saved. Renderer, CPU, Sync to Host Refresh and texture packs need a game restart." : {
+    "Saved. Renderer, AA1, CPU, Sync to Host Refresh and texture packs need a game restart." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تم الحفظ. العارض والمعالج وSync to Host Refresh وحزم الخامات تتطلب إعادة تشغيل اللعبة."
+            "value" : "تم الحفظ. العارض وAA1 والمعالج وSync to Host Refresh وحزم الخامات تتطلب إعادة تشغيل اللعبة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gespeichert. Renderer, CPU, Sync to Host Refresh und Texturpakete brauchen einen Spielneustart."
+            "value" : "Gespeichert. Renderer, AA1, CPU, Sync to Host Refresh und Texturpakete brauchen einen Spielneustart."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardado. Renderizador, CPU, Sync to Host Refresh y texturas requieren reiniciar el juego."
+            "value" : "Guardado. Renderizador, AA1, CPU, Sync to Host Refresh y texturas requieren reiniciar el juego."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistré. Rendu, CPU, Sync to Host Refresh et packs de textures exigent de redémarrer le jeu."
+            "value" : "Enregistré. Rendu, AA1, CPU, Sync to Host Refresh et packs de textures exigent de redémarrer le jeu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salvato. Renderer, CPU, Sync to Host Refresh e texture richiedono il riavvio del gioco."
+            "value" : "Salvato. Renderer, AA1, CPU, Sync to Host Refresh e texture richiedono il riavvio del gioco."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存しました。レンダラー、CPU、Sync to Host Refresh、テクスチャパックはゲームの再起動が必要です。"
+            "value" : "保存しました。レンダラー、AA1、CPU、Sync to Host Refresh、テクスチャパックはゲームの再起動が必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "저장했습니다. 렌더러, CPU, Sync to Host Refresh, 텍스처 팩은 게임 재시작이 필요합니다."
+            "value" : "저장했습니다. 렌더러, AA1, CPU, Sync to Host Refresh, 텍스처 팩은 게임 재시작이 필요합니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salvo. Renderizador, CPU, Sync to Host Refresh e texturas exigem reiniciar o jogo."
+            "value" : "Salvo. Renderizador, AA1, CPU, Sync to Host Refresh e texturas exigem reiniciar o jogo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存。渲染器、CPU、Sync to Host Refresh 和纹理包需要重启游戏。"
+            "value" : "已保存。渲染器、AA1、CPU、Sync to Host Refresh 和纹理包需要重启游戏。"
           }
         }
       }

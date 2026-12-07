@@ -71,7 +71,7 @@ struct GraphicsSettingsView: View {
                 SettingsLink(.graphicsScreen, id: "settings.graphics.screen", value: "7")
                 SettingsLink(.graphicsQuality, id: "settings.graphics.quality", value: "6")
                 SettingsLink(.upscalingHacks, id: "settings.graphics.upscaling-hacks", value: "11")
-                SettingsLink(.hardwareFixes, id: "settings.graphics.hardware-fixes", value: "19")
+                SettingsLink(.hardwareFixes, id: "settings.graphics.hardware-fixes", value: "20")
             }
 
             SettingsGroup {

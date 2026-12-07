@@ -193,6 +193,8 @@ struct GraphicsTab: View {
             PerGameNote("Most games should use Automatic or Default.", warning: true)
             PerGamePicker("Accurate Alpha Test", id: "per-game.graphics.accurate-alpha-test",
                           selection: $draft.perGameAAT, isOn: settings.hwAccurateAlphaTest)
+            PerGamePicker("AA1", id: "per-game.graphics.aa1", selection: $draft.perGameAA1, isOn: settings.hwAA1)
+            if let note = draft.restartNote { PerGameNote(note) }
             PerGamePicker("Texture Inside RT", id: "per-game.graphics.texture-inside-rt",
                           selection: $draft.perGameTextureInsideRt, global: settings.textureInsideRt,
                           options: SettingsOptions.textureInsideRT)

@@ -133,6 +133,7 @@ extension SettingsStore {
         skipDrawEnd = 0
         // GS hardware fixes
         hwAccurateAlphaTest = false
+        hwAA1 = false
         textureInsideRt = 0
         limit24BitDepth = 0
         nativeScaling = 0

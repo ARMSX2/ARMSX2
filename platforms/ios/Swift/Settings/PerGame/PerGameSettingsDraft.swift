@@ -72,6 +72,7 @@ final class PerGameSettingsDraft {
     // -1 is the same as all games.
     var perGameFixes: [String: Int]
     var perGameAAT: Int
+    var perGameAA1: Int
     var perGameTextureInsideRt: Int
     var perGameDisableDepth: Int
     var perGameRenderer: Int
@@ -191,6 +192,8 @@ final class PerGameSettingsDraft {
         perGameFixes = loadedFixes
         let hasPerGameAAT = Self.boolValue(info[.hasPerGameAAT], defaultValue: false)
         perGameAAT = hasPerGameAAT ? Self.intValue(info[.perGameAAT], defaultValue: 0) : -1
+        let hasPerGameAA1 = Self.boolValue(info[.hasPerGameAA1], defaultValue: false)
+        perGameAA1 = hasPerGameAA1 ? Self.intValue(info[.perGameAA1], defaultValue: 0) : -1
         let hasPerGameTextureInsideRt = Self.boolValue(info[.hasPerGameTextureInsideRt], defaultValue: false)
         perGameTextureInsideRt = hasPerGameTextureInsideRt ? Self.intValue(info[.perGameTextureInsideRt], defaultValue: 0) : -1
         perGameDisableDepth = Self.boolValue(info[.hasPerGameDisableDepth], defaultValue: false) ? (Self.boolValue(info[.perGameDisableDepth], defaultValue: false) ? 1 : 0) : Self.useGlobalSentinel
@@ -313,6 +316,7 @@ final class PerGameSettingsDraft {
         hasher.combine(enableGameFixes)
         hasher.combine(enableGameDBHardwareFixes)
         hasher.combine(perGameAAT)
+        hasher.combine(perGameAA1)
         hasher.combine(perGameTextureInsideRt)
         hasher.combine(perGameDisableDepth)
         hasher.combine(perGameRenderer)

@@ -4339,9 +4339,12 @@ void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	// GSreopen would recreate the Metal device under the running game, so a
-	// renderer change brought in by a reload waits for the next boot.
+	// renderer or AA1 change brought in by a reload waits for the next boot.
 	if (MTGS::IsOpen())
+	{
 		EmuConfig.GS.Renderer = old_config.GS.Renderer;
+		EmuConfig.GS.HWAA1 = old_config.GS.HWAA1;
+	}
 #endif
 
 	if (HasValidVM())

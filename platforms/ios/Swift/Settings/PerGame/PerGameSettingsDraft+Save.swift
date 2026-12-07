@@ -6,7 +6,7 @@ import Foundation
 extension PerGameSettingsDraft {
     var postSaveMessage: String {
         settings.localized(savesToRunningGame
-            ? "Saved. Renderer, CPU, Sync to Host Refresh and texture packs need a game restart."
+            ? "Saved. Renderer, AA1, CPU, Sync to Host Refresh and texture packs need a game restart."
             : "Saved. Changes work the next time you start this game.")
     }
 
