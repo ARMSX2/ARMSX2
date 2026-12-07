@@ -1,4 +1,4 @@
-// GamepadSettingsView.swift — Virtual pad + controller mapping
+// GamepadSettingsView.swift — controller mapping, macros and local multiplayer
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -69,10 +69,14 @@ struct GamepadSettingsView: View {
         rightInstantDeadzoneEnabled: Bool
     ) -> [String] {
         var order = [
-                "settings.game-controller.controller-macros",
-                "settings.game-controller.dead-zone",
-                "settings.game-controller.left-instant-deadzone",
-            ]
+            "settings.game-controller.controller-macros",
+            "settings.game-controller.invert-left-horizontal",
+            "settings.game-controller.invert-left-vertical",
+            "settings.game-controller.invert-right-horizontal",
+            "settings.game-controller.invert-right-vertical",
+            "settings.game-controller.dead-zone",
+            "settings.game-controller.left-instant-deadzone",
+        ]
         if leftInstantDeadzoneEnabled {
             order.append("settings.game-controller.left-negative-deadzone")
         }
@@ -81,26 +85,19 @@ struct GamepadSettingsView: View {
             order.append("settings.game-controller.right-negative-deadzone")
         }
         order += [
-                "settings.game-controller.game-rumble-strength",
-                "settings.game-controller.ui-rumble-strength",
-                "settings.game-controller.test-rumble",
-                "settings.game-controller.reset",
-                "settings.game-controller.local-multiplayer",
-            ]
-        order += ps2Buttons.map {
-            "settings.game-controller.mapping.\($0.id)"
-        }
+            "settings.game-controller.game-rumble-strength",
+            "settings.game-controller.ui-rumble-strength",
+            "settings.game-controller.test-rumble",
+            "settings.game-controller.local-multiplayer",
+        ]
+        order += ps2Buttons.map { "settings.game-controller.mapping.\($0.id)" }
         order += [
             "settings.game-controller.pressure-modifier",
-            "settings.game-controller.invert-left-horizontal",
-            "settings.game-controller.invert-left-vertical",
-            "settings.game-controller.invert-right-horizontal",
-            "settings.game-controller.invert-right-vertical",
+            "settings.game-controller.reset",
         ]
         return order
     }
 
-    let onOpenPane: (SettingsPane) -> Void
     private let presentsLinkedPanesModally: Bool
 
     @State private var settings = SettingsStore.shared
@@ -115,7 +112,6 @@ struct GamepadSettingsView: View {
         onOpenPane: @escaping (SettingsPane) -> Void = { _ in }
     ) {
         self.presentsLinkedPanesModally = presentsLinkedPanesModally
-        self.onOpenPane = onOpenPane
     }
 
     private var activeControllerTargetOrder: [String] {
@@ -128,181 +124,28 @@ struct GamepadSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                linkedPaneRow(
-                    .controllerMacros,
-                    id: "settings.game-controller.controller-macros"
-                ) {
-                    Label(
-                        settings.localized("Controller Macros"),
-                        systemImage: "command"
-                    )
+        // The per-game panel owns the order of the form it shows.
+        SettingsForm(order: presentsLinkedPanesModally ? [] : activeControllerTargetOrder) {
+            SettingsGroup {
+                if presentsLinkedPanesModally {
+                    SettingsNote("For all games. Changes apply at once.", warning: true)
                 }
-            } footer: {
-                Text(settings.localized(
-                    "Customize two-button shortcuts used while emulation is running."
-                ))
+                linkedPaneRow(.controllerMacros, id: "settings.game-controller.controller-macros",
+                              line: "Two-button shortcuts.")
             }
 
-            Section {
-                NumberRow(
-                    .gameControllerDeadZone,
-                    value: Bindable(settings.controller).gameControllerDeadZone,
-                    settings: settings
-                )
-                .controllerAccessibilityTargetID("settings.game-controller.dead-zone")
+            inversionSection
+            deadZoneSection
+            rumbleSection
 
-                gamepadToggle(
-                    "Left Thumbstick Instant Deadzone",
-                    id: "settings.game-controller.left-instant-deadzone",
-                    isOn: Bindable(settings.controller).gameControllerLeftInstantDeadzoneEnabled
-                )
-                if settings.controller.gameControllerLeftInstantDeadzoneEnabled {
-                    NumberRow(
-                        .gameControllerLeftNegativeDeadzone,
-                        value: Bindable(settings.controller).gameControllerLeftNegativeDeadzone,
-                        settings: settings
-                    )
-                    .controllerAccessibilityTargetID("settings.game-controller.left-negative-deadzone")
-                }
-
-                gamepadToggle(
-                    "Right Thumbstick Instant Deadzone",
-                    id: "settings.game-controller.right-instant-deadzone",
-                    isOn: Bindable(settings.controller).gameControllerRightInstantDeadzoneEnabled
-                )
-                if settings.controller.gameControllerRightInstantDeadzoneEnabled {
-                    NumberRow(
-                        .gameControllerRightNegativeDeadzone,
-                        value: Bindable(settings.controller).gameControllerRightNegativeDeadzone,
-                        settings: settings
-                    )
-                    .controllerAccessibilityTargetID("settings.game-controller.right-negative-deadzone")
-                }
-            } header: {
-                Text(settings.localized("Instant Deadzone"))
-            } footer: {
-                Text(settings.localized("Dead Zone filters stick drift. Instant deadzones add the selected minimum output only after real controller movement."))
+            SettingsGroup {
+                linkedPaneRow(.localMultiplayer, id: "settings.game-controller.local-multiplayer",
+                              line: "3 or 4 players.",
+                              value: multitapModeTitle(settings.controller.controllerMultitapMode))
             }
 
-            Section {
-                NumberRow(
-                    .gameRumbleStrength,
-                    value: Bindable(settings.controller).gameRumbleStrength,
-                    settings: settings
-                )
-                .controllerAccessibilityTargetID(
-                    "settings.game-controller.game-rumble-strength"
-                )
-
-                NumberRow(
-                    .uiRumbleStrength,
-                    value: uiRumbleStrengthDisplayBinding,
-                    settings: settings
-                )
-                .controllerAccessibilityTargetID(
-                    "settings.game-controller.ui-rumble-strength"
-                )
-
-                Button {
-                    ARMSX2Bridge.testControllerRumble()
-                    statusMessage = settings.localized("Controller rumble test sent.")
-                } label: {
-                    Label(settings.localized("Test Controller Rumble"), systemImage: "waveform.path")
-                }
-                .controllerAccessibilityActionTarget(
-                    id: "settings.game-controller.test-rumble",
-                    label: settings.localized("Test Controller Rumble")
-                ) {
-                    ARMSX2Bridge.testControllerRumble()
-                    statusMessage = settings.localized("Controller rumble test sent.")
-                }
-
-                ConfirmedSettingsResetButton(
-                    settings.localized("Reset to Default"),
-                    confirmationTitle: settings.localized("Reset Controller Mapping?"),
-                    confirmationMessage: settings.localized("This restores every controller button mapping to its default assignment."),
-                    completionMessage: settings.localized("Defaults Restored"),
-                    controllerTargetID: "settings.game-controller.reset"
-                ) {
-                    ARMSX2Bridge.resetButtonMappings()
-                    mappingVersion += 1
-                }
-                .uiCriticalForegroundStyle()
-            } header: {
-                Text(settings.localized("Tools"))
-            } footer: {
-                if let statusMessage {
-                    Text(statusMessage)
-                }
-            }
-
-            Section {
-                linkedPaneRow(
-                    .localMultiplayer,
-                    id: "settings.game-controller.local-multiplayer"
-                ) {
-                    Label {
-                        HStack {
-                            Text(settings.localized("Local Multiplayer"))
-                            Spacer()
-                            Text(settings.localized(multitapModeTitle(settings.controller.controllerMultitapMode)))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "person.3")
-                    }
-                }
-            } footer: {
-                Text(settings.localized("Configure multitap for 3-4 local controllers."))
-            }
-
-            Section {
-                ForEach(ps2Buttons) { btn in
-                    mappingRow(btn)
-                }
-                NumberRow(
-                    .pressureModifier,
-                    value: Bindable(settings.controller).pressureModifier,
-                    settings: settings
-                )
-                .controllerAccessibilityTargetID("settings.game-controller.pressure-modifier")
-            } header: {
-                Text(settings.localized("Button Mapping"))
-            } footer: {
-                Text(settings.localized("Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable)."))
-            }
-
-            Section {
-                gamepadToggle(
-                    "Invert Left Horizontal",
-                    id: "settings.game-controller.invert-left-horizontal",
-                    isOn: Bindable(settings.controller).invertLeftStickX
-                )
-                gamepadToggle(
-                    "Invert Left Vertical",
-                    id: "settings.game-controller.invert-left-vertical",
-                    isOn: Bindable(settings.controller).invertLeftStickY
-                )
-                gamepadToggle(
-                    "Invert Right Horizontal",
-                    id: "settings.game-controller.invert-right-horizontal",
-                    isOn: Bindable(settings.controller).invertRightStickX
-                )
-                gamepadToggle(
-                    "Invert Right Vertical (Camera)",
-                    id: "settings.game-controller.invert-right-vertical",
-                    isOn: Bindable(settings.controller).invertRightStickY
-                )
-            } header: {
-                Text(settings.localized("Stick Inversion"))
-            } footer: {
-                Text(settings.localized("Flips connected-controller stick axes. The same global inversion choices are shared with Virtual Pad."))
-            }
+            mappingSection
         }
-        .controllerAccessibilityTargetOrder(activeControllerTargetOrder)
         .navigationTitle(settings.localized("Game Controller"))
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
@@ -310,6 +153,92 @@ struct GamepadSettingsView: View {
         }
         .sheet(item: $presentedPane) { pane in
             GamepadLinkedSettingsSheet(pane: pane)
+        }
+    }
+
+    private var inversionSection: some View {
+        SettingsGroup("Stick Inversion") {
+            SettingsToggle("Invert Left Horizontal", id: "settings.game-controller.invert-left-horizontal",
+                           isOn: Bindable(settings.controller).invertLeftStickX,
+                           info: "Flips connected-controller stick axes. The same global inversion choices are shared with Virtual Pad.",
+                           default: false)
+            SettingsToggle("Invert Left Vertical", id: "settings.game-controller.invert-left-vertical",
+                           isOn: Bindable(settings.controller).invertLeftStickY, default: false)
+            SettingsToggle("Invert Right Horizontal", id: "settings.game-controller.invert-right-horizontal",
+                           isOn: Bindable(settings.controller).invertRightStickX, default: false)
+            SettingsToggle("Invert Right Vertical (Camera)", id: "settings.game-controller.invert-right-vertical",
+                           isOn: Bindable(settings.controller).invertRightStickY, default: false)
+        }
+    }
+
+    private var deadZoneSection: some View {
+        SettingsGroup("Instant Deadzone") {
+            NumberRow(.gameControllerDeadZone, value: Bindable(settings.controller).gameControllerDeadZone,
+                      settings: settings)
+                .settingsRow("settings.game-controller.dead-zone", line: "Raise it if the camera drifts.",
+                             info: "Dead Zone filters stick drift. Instant deadzones add the selected minimum output only after real controller movement.")
+
+            SettingsToggle("Left Thumbstick Instant Deadzone", id: "settings.game-controller.left-instant-deadzone",
+                           isOn: Bindable(settings.controller).gameControllerLeftInstantDeadzoneEnabled,
+                           default: false)
+            if settings.controller.gameControllerLeftInstantDeadzoneEnabled {
+                NumberRow(.gameControllerLeftNegativeDeadzone,
+                          value: Bindable(settings.controller).gameControllerLeftNegativeDeadzone,
+                          settings: settings)
+                    .settingsRow("settings.game-controller.left-negative-deadzone")
+            }
+
+            SettingsToggle("Right Thumbstick Instant Deadzone", id: "settings.game-controller.right-instant-deadzone",
+                           isOn: Bindable(settings.controller).gameControllerRightInstantDeadzoneEnabled,
+                           default: false)
+            if settings.controller.gameControllerRightInstantDeadzoneEnabled {
+                NumberRow(.gameControllerRightNegativeDeadzone,
+                          value: Bindable(settings.controller).gameControllerRightNegativeDeadzone,
+                          settings: settings)
+                    .settingsRow("settings.game-controller.right-negative-deadzone")
+            }
+        }
+    }
+
+    private var rumbleSection: some View {
+        SettingsGroup("Feedback") {
+            NumberRow(.gameRumbleStrength, value: Bindable(settings.controller).gameRumbleStrength,
+                      settings: settings)
+                .settingsRow("settings.game-controller.game-rumble-strength")
+            NumberRow(.uiRumbleStrength, value: uiRumbleStrengthDisplayBinding, settings: settings)
+                .settingsRow("settings.game-controller.ui-rumble-strength")
+            SettingsButton("Test Controller Rumble", id: "settings.game-controller.test-rumble",
+                           icon: "waveform.path") {
+                ARMSX2Bridge.testControllerRumble()
+                statusMessage = settings.localized("Controller rumble test sent.")
+            }
+            if let statusMessage {
+                SettingsNote(statusMessage)
+            }
+        }
+    }
+
+    private var mappingSection: some View {
+        SettingsGroup("Button Mapping") {
+            SettingsLabel("Tap a row, then press a button.",
+                          info: "Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable).")
+            ForEach(ps2Buttons) { btn in
+                mappingRow(btn)
+            }
+            NumberRow(.pressureModifier, value: Bindable(settings.controller).pressureModifier,
+                      settings: settings)
+                .settingsRow("settings.game-controller.pressure-modifier")
+            ConfirmedSettingsResetButton(
+                settings.localized("Reset Button Mapping"),
+                confirmationTitle: settings.localized("Reset Controller Mapping?"),
+                confirmationMessage: settings.localized("This restores every controller button mapping to its default assignment."),
+                completionMessage: settings.localized("Defaults Restored"),
+                controllerTargetID: "settings.game-controller.reset"
+            ) {
+                ARMSX2Bridge.resetButtonMappings()
+                mappingVersion += 1
+            }
+            .uiCriticalForegroundStyle()
         }
     }
 
@@ -324,50 +253,14 @@ struct GamepadSettingsView: View {
     }
 
     @ViewBuilder
-    private func linkedPaneRow<Label: View>(
-        _ pane: SettingsPane,
-        id: String,
-        @ViewBuilder label: () -> Label
-    ) -> some View {
+    private func linkedPaneRow(_ pane: SettingsPane, id: String, line: String, value: String? = nil) -> some View {
         if presentsLinkedPanesModally {
-            Button {
-                presentedPane = pane
-            } label: {
-                label()
-            }
-            .buttonStyle(.plain)
-            .controllerAccessibilityActionTarget(
-                id: id,
-                label: settings.localized(pane.title)
-            ) {
+            SettingsButton(pane.title, id: id, icon: pane.icon, line: value ?? line) {
                 presentedPane = pane
             }
         } else {
-            NavigationLink(value: pane) {
-                label()
-            }
-            .controllerAccessibilityActionTarget(
-                id: id,
-                label: settings.localized(pane.title)
-            ) {
-                onOpenPane(pane)
-            }
+            SettingsLink(pane, id: id, line: line, value: value, icon: pane.icon)
         }
-    }
-
-    @ViewBuilder
-    private func gamepadToggle(
-        _ title: String,
-        id: String,
-        isOn: Binding<Bool>
-    ) -> some View {
-        let localizedTitle = settings.localized(title)
-        Toggle(localizedTitle, isOn: isOn)
-            .controllerAccessibilityToggleTarget(
-                id: id,
-                label: localizedTitle,
-                isOn: isOn
-            )
     }
 
     @ViewBuilder
@@ -404,7 +297,10 @@ struct GamepadSettingsView: View {
         ) {
             toggleCapture(for: btn.id)
         }
-        .listRowBackground(isCapturing ? Color.orange.opacity(0.15) : nil)
+        .listRowBackground(ZStack {
+            SettingsCardBackground(rowID: "settings.game-controller.mapping.\(btn.id)")
+            Color.orange.opacity(isCapturing ? 0.25 : 0)
+        })
     }
 
     private func toggleCapture(for ps2Index: Int) {
@@ -510,6 +406,7 @@ private struct GamepadLinkedSettingsSheet: View {
                 close()
                 return true
             },
+            onContextMenu: SettingsNavigator.shared.showFocusedInfo,
             usesExplicitTargetGeometryOnly: true,
             preservesFocusDuringRightStickScrolling: false,
             focusScrollBehavior: .maintainWithinViewport,
@@ -538,57 +435,27 @@ struct ControllerMacrosSettingsView: View {
     @State private var settings = SettingsStore.shared
 
     var body: some View {
-        Form {
+        SettingsForm(order: Self.controllerTargetOrder) {
             ForEach(ControllerMacroAction.allCases) { action in
-                Section {
-                    Picker(
-                        settings.localized("First Button"),
-                        selection: buttonBinding(for: action, first: true)
-                    ) {
-                        ForEach(ControllerMacroButton.allCases) { button in
-                            Text(settings.localized(button.title)).tag(button)
-                        }
-                    }
-                    .controllerAccessibilityOptionsPickerTarget(
-                        id: "controller.macros.\(action.rawValue).first",
-                        label: settings.localized("\(action.title) First Button"),
-                        selection: buttonBinding(for: action, first: true),
-                        options: ControllerMacroButton.allCases.map {
-                            (id: $0, title: settings.localized($0.title))
-                        }
-                    )
-
-                    Picker(
-                        settings.localized("Second Button"),
-                        selection: buttonBinding(for: action, first: false)
-                    ) {
-                        ForEach(ControllerMacroButton.allCases) { button in
-                            Text(settings.localized(button.title)).tag(button)
-                        }
-                    }
-                    .controllerAccessibilityOptionsPickerTarget(
-                        id: "controller.macros.\(action.rawValue).second",
-                        label: settings.localized("\(action.title) Second Button"),
-                        selection: buttonBinding(for: action, first: false),
-                        options: ControllerMacroButton.allCases.map {
-                            (id: $0, title: settings.localized($0.title))
-                        }
-                    )
-
+                SettingsGroup(action.title, note: action.detail) {
+                    SettingsPicker("First Button", id: "controller.macros.\(action.rawValue).first",
+                                   selection: buttonBinding(for: action, first: true),
+                                   options: ControllerMacroButton.allCases.map { ($0, $0.title) },
+                                   default: action.defaultBinding.first)
+                    SettingsPicker("Second Button", id: "controller.macros.\(action.rawValue).second",
+                                   selection: buttonBinding(for: action, first: false),
+                                   options: ControllerMacroButton.allCases.map { ($0, $0.title) },
+                                   default: action.defaultBinding.second)
                     HStack {
                         Text(settings.localized("Current Shortcut"))
                         Spacer()
                         Text(settings.controller.controllerMacroBinding(for: action).title)
                             .foregroundStyle(.secondary)
                     }
-                } header: {
-                    Text(settings.localized(action.title))
-                } footer: {
-                    Text(settings.localized(action.detail))
                 }
             }
 
-            Section {
+            SettingsGroup {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Controller Macros"),
                     confirmationTitle: settings.localized("Reset Controller Macros?"),
@@ -601,7 +468,6 @@ struct ControllerMacrosSettingsView: View {
                 .uiCriticalForegroundStyle()
             }
         }
-        .controllerAccessibilityTargetOrder(Self.controllerTargetOrder)
         .navigationTitle(settings.localized("Controller Macros"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -647,40 +513,24 @@ struct LocalMultiplayerSettingsView: View {
     @State private var settings = SettingsStore.shared
 
     var body: some View {
-        Form {
-            Section {
-                Picker(settings.localized("Multitap Mode"), selection: Bindable(settings.controller).controllerMultitapMode) {
-                    ForEach(multitapModes, id: \.id) { mode in
-                        Text(settings.localized(mode.title)).tag(mode.id)
-                    }
-                }
-                .controllerAccessibilityOptionsPickerTarget(
-                    id: "settings.local-multiplayer.multitap-mode",
-                    label: settings.localized("Multitap Mode"),
+        SettingsForm(order: Self.controllerTargetOrder) {
+            SettingsGroup("Multitap", note: "Restart the game to apply.") {
+                SettingsPicker(
+                    "Multitap Mode", id: "settings.local-multiplayer.multitap-mode",
                     selection: Bindable(settings.controller).controllerMultitapMode,
-                    options: multitapModes.map {
-                        (id: $0.id, title: settings.localized($0.title))
-                    }
+                    options: multitapModes,
+                    line: "Auto turns multitap on for 3 or more controllers.",
+                    info: "Disabled maps controllers 1-2 to normal PS2 ports. Port 1 Multitap maps controllers 1-4 to 1A/1B/1C/1D. Port 2 Multitap keeps controller 1 on Port 1 and maps controllers 2-4 to Port 2 multitap slots.",
+                    default: 0
                 )
-
                 HStack {
                     Text(settings.localized("Current Mode"))
                     Spacer()
                     Text(settings.localized(multitapModeTitle(settings.controller.controllerMultitapMode)))
                         .foregroundStyle(.secondary)
                 }
-            } header: {
-                Text(settings.localized("Multitap"))
-            } footer: {
-                Text(settings.localized("Auto enables Port 1 multitap when 3 or more controllers are detected before boot. Manual modes take effect on the next boot/reset."))
-            }
-
-            Section(settings.localized("Controller Mapping")) {
-                Text(settings.localized("Disabled maps controllers 1-2 to normal PS2 ports. Port 1 Multitap maps controllers 1-4 to 1A/1B/1C/1D. Port 2 Multitap keeps controller 1 on Port 1 and maps controllers 2-4 to Port 2 multitap slots."))
-                    .foregroundStyle(.secondary)
             }
         }
-        .controllerAccessibilityTargetOrder(Self.controllerTargetOrder)
         .navigationTitle(settings.localized("Local Multiplayer"))
         .navigationBarTitleDisplayMode(.inline)
     }

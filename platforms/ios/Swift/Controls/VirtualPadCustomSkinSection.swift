@@ -4,8 +4,6 @@
 import SwiftUI
 
 struct VirtualPadCustomSkinSection: View {
-    let onOpenPane: (SettingsPane) -> Void
-    let selectSkin: @MainActor (String) -> Void
     @Binding var showSkinImporter: Bool
     @Binding var skinPendingRename: VPadSkinDescriptor?
     @Binding var skinRenameDraft: String
@@ -15,39 +13,22 @@ struct VirtualPadCustomSkinSection: View {
     @State private var skinLibrary = VPadSkinLibraryStore.shared
 
     var body: some View {
-        Section(settings.localized("Custom Skin")) {
-            controllerToggle(
-                settings.localized("Automatic Download Custom Skin"),
-                isOn: Bindable(settings.controller).automaticDownloadCustomSkin
+        SettingsGroup("Custom Skin") {
+            SettingsToggle(
+                "Automatic Download Custom Skin", id: "settings.virtual-pad.auto-download",
+                isOn: Bindable(settings.controller).automaticDownloadCustomSkin,
+                line: "Gets a matching skin for new games.",
+                info: "When a newly added game's serial matches the community catalog, its custom skin and recommended layout are downloaded automatically. You choose whether to apply them when launching the game.",
+                default: false
             )
-            Text(settings.localized("When a newly added game's serial matches the community catalog, its custom skin and recommended layout are downloaded automatically. You choose whether to apply them when launching the game."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Button {
-                showSkinImporter = true
-            } label: {
-                Label(settings.localized("Import Skin"), systemImage: "paintpalette")
-            }
-            .controllerAccessibilityActionTarget(id: settings.localized("Import Skin"), label: settings.localized("Import Skin")) {
-                showSkinImporter = true
-            }
-
-            NavigationLink(value: SettingsPane.skinBrowser) {
-                Label("Browse Skins", systemImage: "square.grid.2x2")
-            }
-            .controllerAccessibilityActionTarget(
-                id: settings.localized("Browse Skins"),
-                label: settings.localized("Browse Skins")
+            SettingsButton(
+                "Import Skin", id: "settings.virtual-pad.import-skin", icon: "paintpalette",
+                info: "Import PNG, JPG or WebP button images, a full controller image, or a zipped skin pack. Name button files cross, circle, square, triangle, up, down, left, right, L1, R1, L2, R2, start, select, analog_base or analog_stick."
             ) {
-                onOpenPane(.skinBrowser)
+                showSkinImporter = true
             }
+            SettingsLink(.skinBrowser, id: "settings.virtual-pad.browse-skins", icon: "square.grid.2x2")
 
-            Text("Import loose PNG/JPG/WebP button images, a full portrait/landscape controller image, or a zipped skin pack. Button files can be named cross, circle, square, triangle, up, down, left, right, L1, R1, L2, R2, start, select, analog_base, or analog_stick.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if !skinLibrary.importedDescriptors.isEmpty {
                 ForEach(skinLibrary.importedDescriptors) { skin in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -61,7 +42,7 @@ struct VirtualPadCustomSkinSection: View {
                         Spacer()
                         Menu {
                             Button {
-                                selectSkin(skin.id)
+                                selectVirtualPadSkin(id: skin.id)
                             } label: {
                                 Label("Set as Global Default", systemImage: "checkmark.circle")
                             }
@@ -82,7 +63,6 @@ struct VirtualPadCustomSkinSection: View {
                         .controllerAccessibilityMenuTarget(id: "vpad.skin.\(skin.id)", label: skin.displayName)
                     }
                 }
-            }
         }
     }
 }

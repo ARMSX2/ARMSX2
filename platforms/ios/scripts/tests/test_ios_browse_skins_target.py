@@ -18,9 +18,8 @@ class BrowseSkinsIsATarget(unittest.TestCase):
     def setUpClass(cls):
         cls.page = without_comments(read(VIRTUAL_PAD) + read(CUSTOM_SKIN))
 
-    def test_the_link_opens_its_pane_as_an_action_target(self):
-        self.assertIn(".controllerAccessibilityActionTarget(", self.page)
-        self.assertIn("onOpenPane(.skinBrowser)", self.page)
+    def test_the_link_is_the_shared_row_with_its_own_target(self):
+        self.assertIn("SettingsLink(.skinBrowser", self.page)
         self.assertNotIn('.controllerAccessibilityTargetID(settings.localized("Browse Skins"))', self.page)
 
 
