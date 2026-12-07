@@ -275,7 +275,7 @@ public:
 #if PCSX2_HAS_METALFX
 	API_AVAILABLE(macos(13.0), ios(16.0)) MRCOwned<id<MTLFXSpatialScaler>> m_mfx_spatial;
 	int m_mfx_in_w = 0, m_mfx_in_h = 0, m_mfx_out_w = 0, m_mfx_out_h = 0;
-	MTLPixelFormat m_mfx_in_fmt = MTLPixelFormatInvalid, m_mfx_out_fmt = MTLPixelFormatInvalid;
+	MTLPixelFormat m_mfx_in_fmt = MTLPixelFormatInvalid;
 #endif
 	std::vector<MRCOwned<id<MTLRenderPipelineState>>> m_convert_pipeline;
 	MRCOwned<id<MTLRenderPipelineState>> m_present_pipeline[static_cast<int>(PresentShader::Count)];
@@ -439,14 +439,11 @@ public:
 
 	bool DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, const std::array<u32, NUM_CAS_CONSTANTS>& constants) override;
 
-	/// (Re)builds m_mfx_spatial when the src/dst size or format changes. Returns false on failure.
-	/// On simulator builds (PCSX2_HAS_METALFX=0) this is a no-op stub returning false.
 #if PCSX2_HAS_METALFX
-	API_AVAILABLE(macos(13.0), ios(16.0)) bool EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex);
-#else
-	bool EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex);
+	/// (Re)builds m_mfx_spatial and m_mfx_output when a size or the input format changes. Returns false on failure.
+	API_AVAILABLE(macos(13.0), ios(16.0)) bool EnsureMetalFXSpatial(GSTexture* sTex, int width, int height);
+	bool DoMetalFXSpatial(GSTexture* sTex, int width, int height) override;
 #endif
-	bool DoMetalFXSpatial(GSTexture* sTex, GSTexture* dTex) override;
 
 	MRCOwned<id<MTLFunction>> LoadShader(NSString* name);
 	MRCOwned<id<MTLRenderPipelineState>> MakePipeline(MTLRenderPipelineDescriptor* desc, id<MTLFunction> vertex, id<MTLFunction> fragment, NSString* name);

@@ -13,6 +13,10 @@
 #include <optional>
 #include <vector>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 // Macro used for removing some of the redtape involved in defining bitfield/union helpers.
 //
 #define BITFIELD32() \
@@ -511,6 +515,16 @@ enum class GSUpscaler : u8
 	SGSREdge,      ///< SGSR's edge-direction variant: same pass, directional Lanczos, dearer.
 };
 
+/// How large a picture MetalFX makes, as a share of the size on screen. Its cost follows that size.
+/// Persisted as an integer under the INI key MetalFXQuality; append, never renumber.
+enum class GSMetalFXQuality : u8
+{
+	Sharpest, ///< 100% per side.
+	Balanced, ///< 85%.
+	Coolest,  ///< 70%.
+	MaxCount
+};
+
 /// Generates larger copies of game textures on the CPU, in the background, and feeds them to the
 /// renderer the way a texture pack would. Persisted as an integer under the INI key
 /// TextureUpscale; append, never renumber.
@@ -895,6 +909,11 @@ struct Pcsx2Config
 		static constexpr FMVAspectRatioSwitchType DEFAULT_FMV_ASPECT_RATIO = FMVAspectRatioSwitchType::Off;
 		static constexpr GSCASMode DEFAULT_CAS_MODE = GSCASMode::Disabled;
 		static constexpr GSUpscaler DEFAULT_UPSCALER = GSUpscaler::Off;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+		static constexpr GSMetalFXQuality DEFAULT_METALFX_QUALITY = GSMetalFXQuality::Balanced;
+#else
+		static constexpr GSMetalFXQuality DEFAULT_METALFX_QUALITY = GSMetalFXQuality::Sharpest;
+#endif
 
 		static constexpr float DEFAULT_UPSCALE_MULTIPLIER = 1.0f;
 		static constexpr AccBlendLevel DEFAULT_BLENDING_ACCURACY = AccBlendLevel::Basic;
@@ -1079,6 +1098,7 @@ struct Pcsx2Config
 		GSHardwareDownloadMode HWDownloadMode = GSHardwareDownloadMode::Enabled;
 		GSCASMode CASMode = DEFAULT_CAS_MODE;
 		GSUpscaler Upscaler = DEFAULT_UPSCALER;
+		GSMetalFXQuality MetalFXQuality = DEFAULT_METALFX_QUALITY;
 		u8 Dithering = 2;
 		u8 MaxAnisotropy = 0;
 		u8 TVShader = 0;

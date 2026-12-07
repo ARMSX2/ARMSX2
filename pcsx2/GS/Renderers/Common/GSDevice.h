@@ -1879,9 +1879,9 @@ protected:
 	/// Applies CAS and writes to the destination texture, which should be a shader writeable texture.
 	virtual bool DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, const std::array<u32, NUM_CAS_CONSTANTS>& constants) = 0;
 
-	/// Upscales sTex into dTex using a backend-specific spatial upscaler (MetalFX on Metal).
-	/// Base implementation is a no-op; only the Metal backend overrides it.
-	virtual bool DoMetalFXSpatial(GSTexture* sTex, GSTexture* dTex) { return false; }
+	/// Upscales sTex to width x height with MetalFX, into m_mfx_output, which it makes itself because
+	/// the scaler says what usage that texture needs. Only the Metal backend overrides it.
+	virtual bool DoMetalFXSpatial(GSTexture* sTex, int width, int height) { return false; }
 
 	/// Resolves FSR1 shader includes for the specified source, and prepends the #version line
 	/// plus the FSR_PASS_EASU gate. The pass cannot be a specialization constant: it decides
@@ -2405,11 +2405,12 @@ public:
 
 	void CAS(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect, bool sharpen_only);
 
-	/// Spatially upscales the merged display texture (MetalFX) to the draw-rect size, rewriting
-	/// tex/src_rect/src_uv to point at the upscaled result, mirroring CAS().
-	void MetalFXUpscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect);
+	/// Upscales the merged display texture with MetalFX to the draw-rect size times
+	/// GSConfig.MetalFXQuality, and points tex/src_rect at the result. src_uv stays right, as the
+	/// whole texture is scaled. Returns false, changing nothing, when tex is not smaller than that.
+	bool MetalFXUpscale(GSTexture*& tex, GSVector4i& src_rect, const GSVector4& draw_rect);
 
-	/// Same contract as MetalFXUpscale(), via FSR1's two compute passes.
+	/// Upscales to the draw-rect size via FSR1's two compute passes, rewriting tex/src_rect/src_uv like CAS().
 	void FSR1Upscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect);
 
 	/// Same contract again, via SGSR's single compute pass. Cheaper than FSR1 on mobile, which is
