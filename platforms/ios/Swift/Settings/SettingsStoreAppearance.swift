@@ -23,41 +23,11 @@ extension SettingsStore {
         var clearLiquidGlassUI: Bool = true {
             didSet {
                 UserDefaults.standard.set(clearLiquidGlassUI, forKey: "ARMSX2iOSClearLiquidGlassUI")
-                if !clearLiquidGlassUI && clearLiquidGlassUISubSettings {
-                    clearLiquidGlassUISubSettings = false
-                }
             }
         }
-        var clearLiquidGlassUISubSettings: Bool = true {
+        var darkSettingsRows: Bool = false {
             didSet {
-                UserDefaults.standard.set(
-                    clearLiquidGlassUISubSettings,
-                    forKey: "ARMSX2iOSClearLiquidGlassUISubSettings"
-                )
-            }
-        }
-        var clearLiquidGlassUIQuickMenu: Bool = false {
-            didSet {
-                UserDefaults.standard.set(
-                    clearLiquidGlassUIQuickMenu,
-                    forKey: "ARMSX2iOSClearLiquidGlassUIQuickMenu"
-                )
-            }
-        }
-        var clearLiquidGlassUIPerGameSettingsLibrary: Bool = false {
-            didSet {
-                UserDefaults.standard.set(
-                    clearLiquidGlassUIPerGameSettingsLibrary,
-                    forKey: "ARMSX2iOSClearLiquidGlassUIPerGameSettingsLibrary"
-                )
-            }
-        }
-        var clearLiquidGlassUIPerGameSettingsEmulation: Bool = false {
-            didSet {
-                UserDefaults.standard.set(
-                    clearLiquidGlassUIPerGameSettingsEmulation,
-                    forKey: "ARMSX2iOSClearLiquidGlassUIPerGameSettingsEmulation"
-                )
+                UserDefaults.standard.set(darkSettingsRows, forKey: "ARMSX2iOSDarkSettingsRows")
             }
         }
         static let perGameLivePreviewDurationRange: ClosedRange<Double> = 2...10
@@ -499,34 +469,10 @@ extension SettingsStore {
                 loadedDynamicAppearance.save()
             }
             dynamicAppearancePreferences = loadedDynamicAppearance
-            let storedClearGlass = UserDefaults.standard.object(
+            clearLiquidGlassUI = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSClearLiquidGlassUI"
             ) as? Bool ?? true
-            clearLiquidGlassUI = storedClearGlass
-            // New in this release, so an upgrade starts from the main toggle.
-            clearLiquidGlassUISubSettings = UserDefaults.standard.object(
-                forKey: "ARMSX2iOSClearLiquidGlassUISubSettings"
-            ) as? Bool ?? storedClearGlass
-            clearLiquidGlassUIQuickMenu = UserDefaults.standard.object(
-                forKey: "ARMSX2iOSClearLiquidGlassUIQuickMenu"
-            ) as? Bool ?? false
-            let perGameRegularGlassMigrationKey =
-                "ARMSX2iOSPerGameSettingsRegularGlassMigrationV1"
-            if !UserDefaults.standard.bool(forKey: perGameRegularGlassMigrationKey) {
-                // Restore the earlier regular (non-clear) Liquid Glass presentation
-                // once for existing installs as well as new ones. Users can still
-                // opt into Clear independently afterward.
-                clearLiquidGlassUIPerGameSettingsLibrary = false
-                clearLiquidGlassUIPerGameSettingsEmulation = false
-                UserDefaults.standard.set(true, forKey: perGameRegularGlassMigrationKey)
-            } else {
-                clearLiquidGlassUIPerGameSettingsLibrary = UserDefaults.standard.object(
-                    forKey: "ARMSX2iOSClearLiquidGlassUIPerGameSettingsLibrary"
-                ) as? Bool ?? false
-                clearLiquidGlassUIPerGameSettingsEmulation = UserDefaults.standard.object(
-                    forKey: "ARMSX2iOSClearLiquidGlassUIPerGameSettingsEmulation"
-                ) as? Bool ?? false
-            }
+            darkSettingsRows = UserDefaults.standard.bool(forKey: "ARMSX2iOSDarkSettingsRows")
             temporalSaveStateToLivePreviewChanges = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSTemporalSaveStateToLivePreviewChanges"
             ) as? Bool ?? true

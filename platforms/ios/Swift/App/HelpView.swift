@@ -35,23 +35,23 @@ private let helpData: [HelpSection] = [
     HelpSection(title: "Settings Guide", icon: "gearshape", items: [
         HelpItem(
             question: "EE / IOP / VU0 / VU1 (JIT vs Interpreter)",
-            answer: "JIT (Recompiler) is much faster. Interpreter is slower but more stable. If a game crashes or behaves incorrectly, try switching individual components to Interpreter. Changes take effect on next boot."
+            answer: "Settings > Emulator > CPU. JIT (Recompiler) is much faster. Interpreter is slower but more stable. If a game crashes or behaves incorrectly, try switching single parts to Interpreter. Restart the game to apply."
         ),
         HelpItem(
             question: "Fast Boot",
-            answer: "Skips the PS2 BIOS intro and boots the game directly. Some games require this OFF to initialize correctly (e.g. missing 3D graphics)."
+            answer: "Settings > Emulator. Skips the PS2 BIOS intro and boots the game directly. Some games require this OFF to initialize correctly (e.g. missing 3D graphics)."
         ),
         HelpItem(
             question: "Fastmem",
-            answer: "Speeds up EE memory access via direct mapping. Disable if 3D graphics are broken. Requires app restart."
+            answer: "Settings > Emulator > CPU. Speeds up EE memory access via direct mapping. Turn it off if 3D graphics are broken. Restart the game to apply."
         ),
         HelpItem(
-            question: "VU1 Thread",
-            answer: "Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply."
+            question: "MTVU",
+            answer: "Settings > Emulator > Speedhacks. Offloads VU1 processing to a separate thread. Improves performance on multi-core devices, but may cause instability in some games."
         ),
         HelpItem(
             question: "Internal Resolution",
-            answer: "0.25x, 0.5x, and 0.75x are performance modes for heavy games. 1x is native PS2 resolution. 2x and higher look sharper but significantly increase GPU load."
+            answer: "Settings > Graphics. 0.25x, 0.5x, and 0.75x are performance modes for heavy games. 1x is native PS2 resolution. 2x and higher look sharper but significantly increase GPU load."
         ),
         HelpItem(
             question: "Texture packs",
@@ -59,29 +59,29 @@ private let helpData: [HelpSection] = [
         ),
         HelpItem(
             question: "Frame Limiter",
-            answer: "Limits display presentation to the selected FPS target while CPU, audio, and game timing remain at 100%. Turning it off presents every available frame and can increase heat and battery use."
+            answer: "Settings > Frame Pacing. Limits display presentation to the selected FPS target while CPU, audio, and game timing remain at 100%. Turning it off presents every available frame and can increase heat and battery use."
         ),
         HelpItem(
             question: "Patches and cheats",
-            answer: "Enable GameDB patches for built-in compatibility fixes. PNACH cheats can be imported from the in-game quick menu; ARMSX2 iOS renames them to the current game's Serial_CRC.pnach and keeps // comments compatible with the core parser."
+            answer: "GameDB fixes for single games are under Settings > Emulator > Game Fixes. The patch and cheat switches are under Settings > Emulator. PNACH cheats can be imported from the in-game quick menu; ARMSX2 iOS renames them to the current game's Serial_CRC.pnach and keeps // comments compatible with the core parser."
         ),
         HelpItem(
             question: "Memory cards",
-            answer: "The Memory Cards settings page can create 8 MB, 16 MB, 32 MB, 64 MB, or folder memory cards, then assign them to Slot 1 or Slot 2. Slot changes apply on next boot."
+            answer: "The Memory Cards settings page can create 8 MB, 16 MB, 32 MB, 64 MB, or folder memory cards, then assign them to Slot 1 or Slot 2. Restart the game to apply."
         ),
         HelpItem(
             question: "RetroAchievements",
             answer: "Enable RetroAchievements from Settings, then log in with your RetroAchievements account. The status panel shows whether the client is active, which game is being tracked, achievement progress, points, leaderboards, and rich presence. Hardcore mode is core-enforced and can restrict cheats, save states, and other non-hardcore features."
         ),
         HelpItem(
-            question: "VSync Queue Size",
-            answer: "Number of pre-rendered frames. Higher values reduce frame drops but increase input latency. Default: 4."
+            question: "Queue Size",
+            answer: "Settings > Frame Pacing. Number of pre-rendered frames. Higher values reduce frame drops but increase input latency. Default: 4."
         ),
     ]),
     HelpSection(title: "Overlay", icon: "speedometer", items: [
         HelpItem(
             question: "Overlay presets",
-            answer: "OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full enables the Android-style diagnostic set including GS stats, settings, inputs, frame times, version, and hardware info."
+            answer: "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full enables the Android-style diagnostic set including GS stats, settings, inputs, frame times, version, and hardware info."
         ),
         HelpItem(
             question: "In-game toggle",
@@ -157,9 +157,9 @@ struct HelpView: View {
         .navigationSplitViewStyle(.balanced)
         .containerBackground(backgroundActive ? Color.clear : Color(uiColor: .systemGroupedBackground), for: .navigation)
 #else
-        List {
+        SettingsForm(order: Self.controllerTargetOrder) {
             ForEach(helpData) { section in
-                Section {
+                SettingsGroup(section.title) {
                     ForEach(section.items) { item in
                         DisclosureGroup(isExpanded: expandedBinding(for: item)) {
                             Text(settings.localized(item.answer))
@@ -177,42 +177,19 @@ struct HelpView: View {
                                     toggle(item)
                                 }
                         }
-                        .controllerAccessibilityTargetID(Self.targetID(item))
+                        .settingsRow(Self.targetID(item))
                     }
-                } header: {
-                    Label(settings.localized(section.title), systemImage: section.icon)
                 }
             }
 
-            Section {
-                HStack {
-                    Text(settings.localized("Version"))
-                    Spacer()
-                    Text(ARMSX2Bridge.buildVersion())
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
-                Button {
-                    copyTroubleshootingInfo()
-                } label: {
-                    Label(settings.localized("Copy Troubleshooting Info"), systemImage: "doc.on.doc")
-                }
-                .controllerAccessibilityActionTarget(
-                    id: "settings.help.copy-troubleshooting",
-                    label: settings.localized("Copy Troubleshooting Info")
-                ) {
-                    copyTroubleshootingInfo()
-                }
+            SettingsGroup {
+                SettingsButton("Copy Troubleshooting Info", id: "settings.help.copy-troubleshooting",
+                               icon: "doc.on.doc", action: copyTroubleshootingInfo)
                 if let copyStatusMessage {
-                    Text(settings.localized(copyStatusMessage))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingsNote(copyStatusMessage)
                 }
-            } header: {
-                Label(settings.localized("About"), systemImage: "info.circle")
             }
         }
-        .controllerAccessibilityTargetOrder(Self.controllerTargetOrder)
         .navigationTitle(settings.localized("Help"))
         .navigationBarTitleDisplayMode(.inline)
 #endif

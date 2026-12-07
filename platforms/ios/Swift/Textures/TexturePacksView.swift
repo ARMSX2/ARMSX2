@@ -27,15 +27,15 @@ struct TexturePacksView<Options: View>: View {
 
     var body: some View {
         let running = ARMSX2Bridge.currentTextureSerial()
-        Form {
+        page {
             if serial == nil && !running.isEmpty {
-                Section {
+                card {
                     LabeledContent(settings.localized("Now Running"), value: running)
                 }
             }
 
             // Buttons and sheets, not links and a toolbar: the wide per-game panel has no navigation stack.
-            Section {
+            card(note: "Importing a pack turns replacement textures on for all games.") {
                 Button {
                     showCatalog = true
                 } label: {
@@ -61,7 +61,7 @@ struct TexturePacksView<Options: View>: View {
                 .disabled(importing)
             }
 
-            Section {
+            card {
                 if importing {
                     ProgressView(settings.localized("Installing..."))
                         .frame(maxWidth: .infinity)
@@ -84,8 +84,6 @@ struct TexturePacksView<Options: View>: View {
         .navigationTitle(settings.localized("Texture Packs"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
-        // Without a declared order, focus would stay on a removed pack's button.
-        .controllerAccessibilityTargetOrder(packTargets)
         .onChange(of: packTargets, initial: true) { _, targets in controllerTargets = targets }
         .sheet(isPresented: $showCatalog, onDismiss: { Task { await reload() } }) {
             NavigationStack {
@@ -109,6 +107,30 @@ struct TexturePacksView<Options: View>: View {
                         fail(error.localizedDescription)
                     }
                 }
+            }
+        }
+    }
+
+    // One game's panel keeps its own look, so only the Settings page gets the dark cards.
+    @ViewBuilder
+    private func page(@ViewBuilder _ content: @escaping () -> some View) -> some View {
+        // Without a declared order, focus would stay on a removed pack's button.
+        if serial == nil {
+            SettingsForm(order: packTargets + TextureReplacementSettings.order, content: content)
+        } else {
+            Form(content: content)
+                .controllerAccessibilityTargetOrder(packTargets)
+        }
+    }
+
+    @ViewBuilder
+    private func card(note: String? = nil, @ViewBuilder _ content: @escaping () -> some View) -> some View {
+        if serial == nil {
+            SettingsGroup(note: note, content: content)
+        } else {
+            Section {
+                content()
+                if let note { PerGameNote(note) }
             }
         }
     }
@@ -217,115 +239,74 @@ struct TexturePacksView<Options: View>: View {
 struct TextureReplacementSettings: View {
     @State private var settings = SettingsStore.shared
 
+    static let order = [
+        "settings.textures.load-replacement-textures",
+        "settings.textures.async-loading",
+        "settings.textures.precache-textures",
+        "settings.textures.preloading",
+        "settings.textures.dump-replaceable-textures",
+        "settings.textures.dump-mipmaps",
+        "settings.textures.dump-during-fmv",
+        "settings.textures.dump-direct-textures",
+        "settings.textures.dump-palette-textures",
+    ]
+
     var body: some View {
-        Section(settings.localized("Texture Replacement")) {
-            Toggle(settings.localized("Load Replacement Textures"), isOn: $settings.loadTextureReplacements)
-            Text(settings.localized("Loads PNG or DDS texture packs from Documents/textures/[Game Serial]/replacements/. Texture packs use app storage and may be large. Requires restart."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Toggle(settings.localized("Async Loading"), isOn: $settings.loadTextureReplacementsAsync)
+        SettingsGroup("Texture Replacement", note: "Restart the game to apply.") {
+            SettingsToggle("Load Replacement Textures", id: "settings.textures.load-replacement-textures",
+                           isOn: $settings.loadTextureReplacements, line: "Use installed texture packs.",
+                           info: "Loads PNG or DDS texture packs from Documents/textures/[Game Serial]/replacements/. Texture packs use app storage and may be large.",
+                           default: false)
+            SettingsToggle("Async Loading", id: "settings.textures.async-loading",
+                           isOn: $settings.loadTextureReplacementsAsync, line: "Shorter pauses while textures load.",
+                           info: "Loads replacement textures in the background to reduce boot stalls.", default: true)
                 .disabled(!settings.loadTextureReplacements)
-            Text(settings.localized("Loads replacement textures in the background to reduce boot stalls."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Toggle(settings.localized("Precache Textures"), isOn: $settings.precacheTextureReplacements)
+            SettingsToggle("Precache Textures", id: "settings.textures.precache-textures",
+                           isOn: $settings.precacheTextureReplacements, line: "Faster in-game, uses more memory.",
+                           info: "Loads all replacements when the game starts. Faster in-game, but uses more RAM.",
+                           default: false)
                 .disabled(!settings.loadTextureReplacements)
-            Text(settings.localized("Loads all replacements when the game starts. Faster in-game, but uses more RAM."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Picker(settings.localized("Texture Preloading"), selection: $settings.texturePreloading) {
-                Text(settings.localized("Off")).tag(0)
-                Text(settings.localized("Partial")).tag(1)
-                Text(settings.localized("Full")).tag(2)
-            }
-            .controllerAccessibilityOptionsPickerTarget(
-                label: settings.localized("Texture Preloading"),
-                selection: $settings.texturePreloading,
-                options: [
-                    (0, settings.localized("Off")),
-                    (1, settings.localized("Partial")),
-                    (2, settings.localized("Full")),
-                ]
-            )
-            Text(settings.localized("Core texture preloading mode. Full can improve replacement behavior but may increase memory use."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            SettingsPicker("Texture Preloading", id: "settings.textures.preloading",
+                           selection: $settings.texturePreloading,
+                           options: [(0, "Off"), (1, "Partial"), (2, "Full")],
+                           info: "Core texture preloading mode. Full can improve replacement behavior but may increase memory use.",
+                           default: 2)
             if settings.loadTextureReplacements && (settings.precacheTextureReplacements || settings.texturePreloading > 0) {
-                Text(settings.localized("Large texture packs can use a lot of RAM when preload/precache is active and may cause stalls or crashes."))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                SettingsNote("Large texture packs can use a lot of RAM when preload/precache is active and may cause stalls or crashes.", warning: true)
             }
         }
 
-        Section(settings.localized("Texture Dumping")) {
-            Toggle(settings.localized("Dump Replaceable Textures"), isOn: $settings.dumpReplaceableTextures)
-                .controllerAccessibilityToggleTarget(
-                    id: "settings.textures.dump-replaceable-textures",
-                    label: settings.localized("Dump Replaceable Textures"),
-                    isOn: $settings.dumpReplaceableTextures
-                )
-            Text(settings.localized("Writes discovered textures to Documents/textures/[Game Serial]/dumps/. This can heavily reduce performance and grow app storage quickly."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        SettingsGroup("Texture Dumping") {
+            SettingsToggle("Dump Replaceable Textures", id: "settings.textures.dump-replaceable-textures",
+                           isOn: $settings.dumpReplaceableTextures, line: "For people who make texture packs.",
+                           info: "Writes discovered textures to Documents/textures/[Game Serial]/dumps/. This can heavily reduce performance and grow app storage quickly.",
+                           default: false)
             if settings.dumpReplaceableTextures {
-                Text(settings.localized("Texture dumping can heavily slow games and create very large dump folders. Turn it off after collecting the textures you need."))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                SettingsNote("Texture dumping can heavily slow games and create very large dump folders. Turn it off after collecting the textures you need.", warning: true)
             }
-
-            textureDumpToggle(
-                "Dump Mipmaps",
-                id: "settings.textures.dump-mipmaps",
-                value: textureDumpBinding(\.dumpReplaceableMipmaps)
-            )
-            textureDumpToggle(
-                "Dump During FMV",
-                id: "settings.textures.dump-during-fmv",
-                value: textureDumpBinding(\.dumpTexturesWithFMVActive)
-            )
-            textureDumpToggle(
-                "Dump Direct Textures",
-                id: "settings.textures.dump-direct-textures",
-                value: textureDumpBinding(\.dumpDirectTextures)
-            )
-            textureDumpToggle(
-                "Dump Palette Textures",
-                id: "settings.textures.dump-palette-textures",
-                value: textureDumpBinding(\.dumpPaletteTextures)
-            )
+            dumpToggle("Dump Mipmaps", id: "settings.textures.dump-mipmaps", \.dumpReplaceableMipmaps, default: false)
+            dumpToggle("Dump During FMV", id: "settings.textures.dump-during-fmv", \.dumpTexturesWithFMVActive, default: false)
+            dumpToggle("Dump Direct Textures", id: "settings.textures.dump-direct-textures", \.dumpDirectTextures, default: true)
+            dumpToggle("Dump Palette Textures", id: "settings.textures.dump-palette-textures", \.dumpPaletteTextures, default: true)
         }
     }
 
-    private func textureDumpBinding(
-        _ keyPath: ReferenceWritableKeyPath<SettingsStore, Bool>
-    ) -> Binding<Bool> {
-        Binding(
+    // Dimmed, not disabled: a disabled row leaves the controller graph and strands focus on the
+    // switch above it.
+    private func dumpToggle(
+        _ title: String,
+        id: String,
+        _ keyPath: ReferenceWritableKeyPath<SettingsStore, Bool>,
+        default defaultValue: Bool
+    ) -> some View {
+        SettingsToggle(title, id: id, isOn: Binding(
             get: { settings[keyPath: keyPath] },
             set: { newValue in
                 guard settings.dumpReplaceableTextures else { return }
                 settings[keyPath: keyPath] = newValue
             }
-        )
-    }
-
-    private func textureDumpToggle(
-        _ title: String,
-        id: String,
-        value: Binding<Bool>
-    ) -> some View {
-        Toggle(settings.localized(title), isOn: value)
-            .controllerAccessibilityToggleTarget(
-                id: id,
-                label: settings.localized(title),
-                isOn: value
-            )
-            // Keep dependent rows in the controller graph even while their
-            // master switch is off. A disabled row disappears from the graph
-            // and used to strand focus at Dump Replaceable Textures.
-            .opacity(settings.dumpReplaceableTextures ? 1 : 0.5)
+        ), default: defaultValue)
+        .opacity(settings.dumpReplaceableTextures ? 1 : 0.5)
     }
 }
 

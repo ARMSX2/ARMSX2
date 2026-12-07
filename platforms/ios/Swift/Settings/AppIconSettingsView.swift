@@ -70,28 +70,22 @@ struct AppIconSettingsView: View {
     private var inExportMode: Bool { AppInstallEnvironment.isLikelyExternalContainer }
 
     var body: some View {
-        Form {
+        SettingsForm(order: controllerTargetOrder) {
             if inExportMode {
-                Section {
+                SettingsGroup {
                     externalContainerNotice
                 }
 
-                Section {
+                SettingsGroup(note: "How to use this icon: save the exported image, then create or edit a LiveContainer Home Screen shortcut and choose it as the shortcut’s icon. The App Switcher may still show LiveContainer.") {
                     iconRows
-                } footer: {
-                    Text(settings.localized("How to use this icon: save the exported image, then create or edit a LiveContainer Home Screen shortcut and choose it as the shortcut’s icon. The App Switcher may still show LiveContainer."))
                 }
             } else if UIApplication.shared.supportsAlternateIcons {
-                Section {
+                SettingsGroup(note: "The Home Screen icon updates after switching. iOS may take a moment to refresh.") {
                     iconRows
-                } footer: {
-                    Text(settings.localized("The Home Screen icon updates after switching. iOS may take a moment to refresh."))
                 }
             } else {
-                Section {
-                    Text(settings.localized("Alternate app icons aren’t supported on this device."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                SettingsGroup {
+                    SettingsNote("Alternate app icons aren’t supported on this device.")
                 }
             }
 
@@ -142,8 +136,18 @@ struct AppIconSettingsView: View {
         )
     }
 
+    private static func targetID(_ option: AppIconOption) -> String {
+        "settings.app-icon.\(option.id ?? "default")"
+    }
+
+    private var controllerTargetOrder: [String] {
+        (inExportMode || UIApplication.shared.supportsAlternateIcons ? AppIconOption.allOptions.map(Self.targetID) : [])
+            + ["settings.app-icon.import-logo"]
+            + (logoStore.hasLogo ? ["settings.app-icon.delete-logo"] : [])
+    }
+
     private var logoSection: some View {
-        Section {
+        SettingsGroup("Logo", note: "The optional logo.png replaces Boot BIOS in the Games toolbar and is also used by the ARMSX2 Logo dynamic-background effect.") {
             if let image = logoStore.image {
                 HStack(spacing: 14) {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -183,6 +187,7 @@ struct AppIconSettingsView: View {
                 MenuAudioPackManager.shared.playEvent(.contextMenu)
                 showLogoImporter = true
             }
+            .settingsRow("settings.app-icon.import-logo")
 
             if logoStore.hasLogo {
                 Button(role: .destructive) {
@@ -195,11 +200,8 @@ struct AppIconSettingsView: View {
                 ) {
                     deleteLogo()
                 }
+                .settingsRow("settings.app-icon.delete-logo")
             }
-        } header: {
-            Text(settings.localized("Logo"))
-        } footer: {
-            Text(settings.localized("The optional logo.png replaces Boot BIOS in the Games toolbar and is also used by the ARMSX2 Logo dynamic-background effect."))
         }
     }
 
@@ -245,6 +247,7 @@ struct AppIconSettingsView: View {
             ? "Exports this icon for a Home Screen shortcut."
             : "Sets this as the app icon."))
         .accessibilityAddTraits(currentIcon == option.id && !inExportMode ? .isSelected : [])
+        .settingsRow(Self.targetID(option))
     }
 
     @ViewBuilder

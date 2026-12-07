@@ -24,7 +24,7 @@ class NoJITThemeRespectsTheUpgrader(unittest.TestCase):
         for direct in ("$settings.dynamicBackgroundsEnabled",
                        "Bindable(settings.appearance).dynamicBackgroundsEnabled"):
             self.assertNotIn(direct, dynamic, "Use Dynamic Background binds straight to the setting again")
-        toggle = dynamic[dynamic.index("Toggle(isOn: Binding("):]
+        toggle = dynamic[dynamic.index("isOn: Binding("):]
         self.assertRegex(toggle[:400], r"beginCustomThemeEditing\(\)\s+settings\.appearance\.dynamicBackgroundsEnabled",
                          "the toggle does not mark the appearance before it changes")
 

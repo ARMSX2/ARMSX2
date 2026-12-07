@@ -64,9 +64,9 @@ struct RetroAchievementsSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle(settings.localized("Enable RetroAchievements"), isOn: Binding(
+        SettingsForm(order: controllerTargetOrder) {
+            SettingsGroup("RetroAchievements") {
+                SettingsToggle("Enable RetroAchievements", id: "settings.achievements.enabled", isOn: Binding(
                     get: { achievementsEnabled },
                     set: { newValue in
                         guard achievementsSupported || !newValue else {
@@ -80,21 +80,16 @@ struct RetroAchievementsSettingsView: View {
                         ARMSX2Bridge.setRetroAchievementsEnabled(newValue)
                         refreshSoon()
                     }
-                ))
-                .controllerAccessibilityTargetID("settings.achievements.enabled")
+                ), line: "Trophies for PS2 games, with a free account.",
+                   info: achievementsSupported ? "Uses the same achievements core as ARMSX2 Android. Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : nil,
+                   default: false)
 
                 statusRow("Client", value: bool(.active) ? "Active" : "Inactive")
                 statusRow("Account", value: accountSummary, localizeValue: !hasStoredAccount)
-            } header: {
-                Text(settings.localized("RetroAchievements"))
-            } footer: {
-                Text(settings.localized(achievementsSupported ?
-                    "Uses the same achievements core as ARMSX2 Android. Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." :
-                    unavailableMessage))
             }
 
             if achievementsSupported {
-                Section(settings.localized("Account")) {
+                SettingsGroup("Account") {
                     if hasStoredAccount {
                         statusRow("User", value: displayName, localizeValue: false)
                         if bool(.loggedIn) {
@@ -110,33 +105,26 @@ struct RetroAchievementsSettingsView: View {
                             statusRow("Session", value: settings.localized("Not connected — log in again"))
                         }
 
-                        Button(role: .destructive) {
+                        SettingsButton("Log Out", id: "settings.achievements.logout", role: .destructive) {
                             ARMSX2Bridge.logoutRetroAchievements()
                             refreshSoon()
-                        } label: {
-                            Text(settings.localized("Log Out"))
                         }
-                        .controllerAccessibilityTargetID("settings.achievements.logout")
 
                         if !bool(.loggedIn) {
-                            Button(action: openLogin) {
-                                Text(settings.localized(loggingIn ? "Logging In..." : "Log In Again"))
-                            }
-                            .controllerAccessibilityTargetID("settings.achievements.login-again")
-                            .disabled(!achievementsEnabled || loggingIn)
+                            SettingsButton(loggingIn ? "Logging In..." : "Log In Again",
+                                           id: "settings.achievements.login-again", action: openLogin)
+                                .disabled(!achievementsEnabled || loggingIn)
                         }
                     } else {
-                        Button(action: openLogin) {
-                            Text(settings.localized(loggingIn ? "Logging In..." : "Log In"))
-                        }
-                        .controllerAccessibilityTargetID("settings.achievements.login")
-                        .disabled(!achievementsEnabled || loggingIn)
+                        SettingsButton(loggingIn ? "Logging In..." : "Log In",
+                                       id: "settings.achievements.login", action: openLogin)
+                            .disabled(!achievementsEnabled || loggingIn)
                     }
                 }
 
-                Section {
+                SettingsGroup("Modes") {
                     if hardcoreSupported {
-                        Toggle(settings.localized("Hardcore Mode"), isOn: Binding(
+                        SettingsToggle("Hardcore Mode", id: "settings.achievements.hardcore", isOn: Binding(
                             get: { hardcoreEnabled },
                             set: { newValue in
                                 if newValue {
@@ -145,8 +133,9 @@ struct RetroAchievementsSettingsView: View {
                                     showingHardcoreDisableConfirm = true
                                 }
                             }
-                        ))
-                        .controllerAccessibilityTargetID("settings.achievements.hardcore")
+                        ), line: "No cheats and no loading save states.",
+                           info: "Hardcore blocks cheat engines, PNACH cheat imports, slowdown, frame advance, and save-state loading. Turning Hardcore on during a running game applies after a full reset.",
+                           default: false)
                         .controllerPrompt(
                             settings.localized("Turn off Hardcore Mode?"),
                             isPresented: $showingHardcoreDisableConfirm,
@@ -162,44 +151,35 @@ struct RetroAchievementsSettingsView: View {
                         statusRow("Hardcore Status", value: hardcoreStatus)
                     }
 
-                    Toggle(settings.localized("Achievement Notifications"), isOn: Binding(
+                    SettingsToggle("Achievement Notifications", id: "settings.achievements.notifications", isOn: Binding(
                         get: { notificationsEnabled },
                         set: { newValue in
                             notificationsEnabled = newValue
                             ARMSX2Bridge.setRetroAchievementsNotifications(newValue)
                             refreshSoon()
                         }
-                    ))
-                    .controllerAccessibilityTargetID("settings.achievements.notifications")
+                    ), default: true)
 
-                    Toggle(settings.localized("Leaderboard Notifications"), isOn: Binding(
+                    SettingsToggle("Leaderboard Notifications", id: "settings.achievements.leaderboards", isOn: Binding(
                         get: { leaderboardNotificationsEnabled },
                         set: { newValue in
                             leaderboardNotificationsEnabled = newValue
                             ARMSX2Bridge.setRetroAchievementsLeaderboards(newValue)
                             refreshSoon()
                         }
-                    ))
-                    .controllerAccessibilityTargetID("settings.achievements.leaderboards")
+                    ), default: true)
 
-                    Toggle(settings.localized("In-Game Overlays"), isOn: Binding(
+                    SettingsToggle("In-Game Overlays", id: "settings.achievements.overlays", isOn: Binding(
                         get: { overlaysEnabled },
                         set: { newValue in
                             overlaysEnabled = newValue
                             ARMSX2Bridge.setRetroAchievementsOverlays(newValue)
                             refreshSoon()
                         }
-                    ))
-                    .controllerAccessibilityTargetID("settings.achievements.overlays")
-                } header: {
-                    Text(settings.localized("Modes"))
-                } footer: {
-                    if hardcoreSupported {
-                        Text(settings.localized("Hardcore blocks cheat engines, PNACH cheat imports, slowdown, frame advance, and save-state loading. Turning Hardcore on during a running game applies after a full reset."))
-                    }
+                    ), default: true)
                 }
 
-                Section(settings.localized("Current Game")) {
+                SettingsGroup("Current Game") {
                     if bool(.hasActiveGame) {
                         statusRow("Title", value: string(.gameTitle, fallback: settings.localized("Unknown Game")), localizeValue: false)
                         statusRow("Game ID", value: "\(int(.gameId))", localizeValue: false)
@@ -221,29 +201,23 @@ struct RetroAchievementsSettingsView: View {
                             statusRow("Rich Presence", value: string(.richPresence, fallback: settings.localized("Active")), localizeValue: false)
                         }
                     } else {
-                        Text(settings.localized("Boot a game while RetroAchievements is enabled to see game progress here."))
-                            .foregroundStyle(.secondary)
+                        SettingsNote("Boot a game while RetroAchievements is enabled to see game progress here.")
                     }
                 }
             } else {
-                Section(settings.localized("Status")) {
+                SettingsGroup("Status") {
                     statusRow("Status", value: "Temporarily Unavailable")
-                    Text(settings.localized(unavailableMessage))
-                        .foregroundStyle(.secondary)
-                    Button(settings.localized("Why is RetroAchievements unavailable?")) {
+                    SettingsNote(unavailableMessage, warning: true)
+                    SettingsButton("Why is RetroAchievements unavailable?", id: "settings.achievements.unavailable") {
                         showMessage(title: "RetroAchievements", body: unavailableMessage)
                     }
-                    .controllerAccessibilityTargetID("settings.achievements.unavailable")
                 }
             }
 
-            Section {
-                Text(settings.localized("Per-game RetroAchievements overrides can be set from the per-game settings panel."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            SettingsGroup {
+                SettingsNote("You can set these per game in a game's own settings.")
             }
         }
-        .controllerAccessibilityTargetOrder(controllerTargetOrder)
         .navigationTitle(settings.localized("RetroAchievements"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: refresh)

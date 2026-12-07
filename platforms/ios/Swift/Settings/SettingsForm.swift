@@ -27,6 +27,7 @@ struct SettingsForm<Content: View>: View {
     private var form: some View {
         ScrollViewReader { proxy in
             Form(content: content)
+                .listRowSpacing(SettingsCardBackground.rowSpacing)
                 .scrollContentBackground(.hidden)
                 .task(id: navigator.target) {
                     guard let target = navigator.target else { return }
@@ -39,7 +40,7 @@ struct SettingsForm<Content: View>: View {
     }
 }
 
-/// One dark card with an optional title above it.
+/// Rows that belong together, with an optional title above them.
 struct SettingsGroup<Content: View>: View {
     private let title: String?
     private let note: String?
@@ -97,14 +98,42 @@ struct SettingsNote: View {
             .foregroundStyle(warning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
             .opacity(warning ? 1 : SettingsCardBackground.quietText)
             .fixedSize(horizontal: false, vertical: true)
+            .listRowBackground(SettingsCardBackground(isPlain: !warning))
     }
 }
 
+@available(iOS 26.0, *)
+private struct SettingsRowGlass: UIViewRepresentable {
+    let isClear: Bool
+
+    // UIKit glass, because the page's GlassEffectContainer would melt SwiftUI glass rows together.
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView()
+        view.cornerConfiguration = .corners(radius: .fixed(26))
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        guard context.coordinator.isClear != isClear else { return }
+        context.coordinator.isClear = isClear
+        view.effect = UIGlassEffect(style: isClear ? .clear : .regular)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator { var isClear: Bool? }
+}
+
 struct SettingsCardBackground: View {
-    /// Keeps small text above 4.5:1 on the card, even over a white background.
+    /// Keeps small text above 4.5:1 on a dark row, even over a white background.
     static let quietText = 0.82
+    static let rowSpacing: CGFloat = 10
 
     var rowID: String?
+    /// Text without a setting gets no glass row of its own.
+    var isPlain = false
+    @Environment(\.clearLiquidGlassUIEnabled) private var clearGlass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.uiAccentColour) private var accentColour
 
@@ -112,22 +141,29 @@ struct SettingsCardBackground: View {
         rowID != nil && SettingsNavigator.shared.target == rowID
     }
 
+    @ViewBuilder private var surface: some View {
+        if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
+            OverlayTheme.scrimBase.opacity(reduceTransparency ? 1 : 0.78)
+        } else if isPlain {
+            Color.clear
+        } else if #available(iOS 26.0, *) {
+            SettingsRowGlass(isClear: clearGlass)
+        } else {
+            Rectangle().fill(clearGlass ? .ultraThinMaterial : .regularMaterial)
+        }
+    }
+
     var body: some View {
-        OverlayTheme.scrimBase
-            .opacity(reduceTransparency ? 1 : 0.78)
+        surface
             .overlay(accentColour.opacity(isTarget ? 0.3 : 0))
             .animation(.easeOut(duration: 0.3), value: isTarget)
     }
 }
 
 extension View {
-    /// Card look for the rows of a Section that needs its own header. Everything else uses
-    /// SettingsGroup. The header stays outside: it sits on the page, not on the dark card.
+    /// Row look for a Section that needs its own header. Everything else uses SettingsGroup.
     func settingsCardRows() -> some View {
-        contextMenuPanelTextAppearance()
-            .environment(\.colorScheme, .dark)
-            .listRowBackground(SettingsCardBackground())
-            .listRowSeparatorTint(.white.opacity(0.18))
+        modifier(SettingsCardRows())
     }
 
     /// Keeps a page transparent above RootView's moving background.
@@ -136,5 +172,23 @@ extension View {
             .background(Color.clear)
             .clearNavigationContainerBackground()
             .toolbarBackground(.hidden, for: .navigationBar)
+    }
+}
+
+private struct SettingsCardRows: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        Group {
+            if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
+                content
+                    .contextMenuPanelTextAppearance()
+                    .environment(\.colorScheme, .dark)
+            } else {
+                content
+            }
+        }
+        .listRowBackground(SettingsCardBackground())
+        .listRowSeparator(.hidden)
     }
 }

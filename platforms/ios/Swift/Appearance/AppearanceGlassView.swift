@@ -4,9 +4,16 @@
 import SwiftUI
 
 struct AppearanceGlassView: View {
+    @State private var settings = SettingsStore.shared
+
     var body: some View {
-        SettingsForm {}
-            .navigationTitle(SettingsStore.shared.localized("Glass and Status Bar"))
-            .navigationBarTitleDisplayMode(.inline)
+        SettingsForm(order: AppearanceSettingsView.glassOrder) {
+            AppearanceInterfaceSections()
+        }
+        .navigationTitle(settings.localized("Glass and Status Bar"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            ThemeGalleryStore.shared.preserveCustomTheme(settings.appearance)
+        }
     }
 }

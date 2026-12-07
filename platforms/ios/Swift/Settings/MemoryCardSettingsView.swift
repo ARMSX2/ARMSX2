@@ -22,85 +22,51 @@ struct MemoryCardSettingsView: View {
     private let cardSizes = [8, 16, 32, 64]
     private let pathLikeCharacters: [Character] = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
 
+    private static func exportID(_ card: String) -> String { "settings.memory-cards.export.\(card)" }
+    private static func deleteID(_ card: String) -> String { "settings.memory-cards.delete.\(card)" }
+
+    private var controllerTargetOrder: [String] {
+        ["settings.memory-cards.slot1", "settings.memory-cards.slot2", "settings.memory-cards.folder"]
+            + (createFolderCard ? [] : ["settings.memory-cards.size"])
+            + ["settings.memory-cards.create"]
+            + availableCards.flatMap { [Self.exportID($0), Self.deleteID($0)] }
+            + ["settings.memory-cards.import"]
+    }
+
     var body: some View {
-        Form {
-            Section(settings.localized("Directory")) {
-                Text(ARMSX2Bridge.memoryCardDirectory())
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+        SettingsForm(order: controllerTargetOrder) {
+            SettingsGroup("Assigned Cards", note: "Restart the game to apply.") {
+                SettingsPicker("Slot 1", id: "settings.memory-cards.slot1",
+                               selection: $slot1Card, options: cardPickerOptions)
+                    .onChange(of: slot1Card) { _, newValue in
+                        ARMSX2Bridge.setMemoryCard(name: newValue, forSlot: 1, enabled: !newValue.isEmpty)
+                    }
+                SettingsPicker("Slot 2", id: "settings.memory-cards.slot2",
+                               selection: $slot2Card, options: cardPickerOptions)
+                    .onChange(of: slot2Card) { _, newValue in
+                        ARMSX2Bridge.setMemoryCard(name: newValue, forSlot: 2, enabled: !newValue.isEmpty)
+                    }
             }
 
-            Section(settings.localized("Assigned Cards")) {
-                Picker(settings.localized("Slot 1"), selection: $slot1Card) {
-                    Text(settings.localized("Unplugged")).tag("")
-                    ForEach(availableCards, id: \.self) { card in
-                        Text(card).tag(card)
-                    }
-                }
-                .controllerAccessibilityOptionsPickerTarget(
-                    label: settings.localized("Slot 1"),
-                    selection: $slot1Card,
-                    options: cardPickerOptions
-                )
-                .onChange(of: slot1Card) { _, newValue in
-                    ARMSX2Bridge.setMemoryCard(name: newValue, forSlot: 1, enabled: !newValue.isEmpty)
-                }
-
-                Picker(settings.localized("Slot 2"), selection: $slot2Card) {
-                    Text(settings.localized("Unplugged")).tag("")
-                    ForEach(availableCards, id: \.self) { card in
-                        Text(card).tag(card)
-                    }
-                }
-                .controllerAccessibilityOptionsPickerTarget(
-                    label: settings.localized("Slot 2"),
-                    selection: $slot2Card,
-                    options: cardPickerOptions
-                )
-                .onChange(of: slot2Card) { _, newValue in
-                    ARMSX2Bridge.setMemoryCard(name: newValue, forSlot: 2, enabled: !newValue.isEmpty)
-                }
-
-                Text(settings.localized("Slot changes take effect on the next VM boot."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
+            SettingsGroup("Create Memory Card") {
                 TextField(settings.localized("Card name"), text: $newCardName)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
-                Toggle(settings.localized("Folder Memory Card"), isOn: $createFolderCard)
+                SettingsToggle("Folder Memory Card", id: "settings.memory-cards.folder", isOn: $createFolderCard,
+                               line: "Handy for one game's saves.",
+                               info: "File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behavior and are useful for game-specific saves.")
 
                 if !createFolderCard {
-                    Picker(settings.localized("Size"), selection: $newCardSizeMB) {
-                        ForEach(cardSizes, id: \.self) { size in
-                            Text("\(size) MB").tag(size)
-                        }
-                    }
-                    .controllerAccessibilityOptionsPickerTarget(
-                        label: settings.localized("Size"),
-                        selection: $newCardSizeMB,
-                        options: cardSizes.map {
-                            (id: $0, title: "\($0) MB")
-                        }
-                    )
+                    SettingsPicker("Size", id: "settings.memory-cards.size", selection: $newCardSizeMB,
+                                   options: cardSizes.map { (id: $0, title: "\($0) MB") })
                 }
 
-                Button {
-                    createCard()
-                } label: {
-                    Label(settings.localized(createFolderCard ? "Create Folder Card" : "Create Card"), systemImage: "memorychip")
-                }
-            } header: {
-                Text(settings.localized("Create Memory Card"))
-            } footer: {
-                Text(settings.localized("File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behavior and are useful for game-specific saves."))
+                SettingsButton(createFolderCard ? "Create Folder Card" : "Create Card",
+                               id: "settings.memory-cards.create", icon: "memorychip", action: createCard)
             }
 
-            Section(settings.localized("Available Cards")) {
+            SettingsGroup("Available Cards") {
                 if availableCards.isEmpty {
                     Text(settings.localized("No cards found."))
                         .foregroundStyle(.secondary)
@@ -118,6 +84,7 @@ struct MemoryCardSettingsView: View {
                             }
                             .buttonStyle(.borderless)
                             .controllerAccessibilityActionTarget(
+                                id: Self.exportID(card),
                                 label: settings.localized("Export") + " " + card
                             ) {
                                 pendingExportCard = card
@@ -130,6 +97,7 @@ struct MemoryCardSettingsView: View {
                             }
                             .buttonStyle(.borderless)
                             .controllerAccessibilityActionTarget(
+                                id: Self.deleteID(card),
                                 label: settings.localized("Delete") + " " + card
                             ) {
                                 pendingDeleteCard = card
@@ -139,16 +107,11 @@ struct MemoryCardSettingsView: View {
                 }
             }
 
-            Section {
-                Button {
+            SettingsGroup("Import") {
+                SettingsButton("Import Card from ZIP", id: "settings.memory-cards.import", icon: "doc.zipper",
+                               line: "Takes the first .ps2 file in the archive.") {
                     showZipImportPicker = true
-                } label: {
-                    Label(settings.localized("Import Card from ZIP"), systemImage: "doc.zipper")
                 }
-            } header: {
-                Text(settings.localized("Import"))
-            } footer: {
-                Text(settings.localized("Import a memory card from a .zip archive. The first .ps2 file inside the archive is extracted into the memory-card directory."))
             }
         }
         .navigationTitle(settings.localized("Memory Cards"))
@@ -212,7 +175,7 @@ struct MemoryCardSettingsView: View {
     }
 
     private var cardPickerOptions: [(id: String, title: String)] {
-        [("", settings.localized("Unplugged"))]
+        [(id: "", title: "Unplugged")]
             + availableCards.map { (id: $0, title: $0) }
     }
 

@@ -141,11 +141,17 @@ extension PerGamePicker where Value == Int {
 @MainActor
 enum PerGameText {
     static func same(_ value: String) -> String {
-        String(format: SettingsStore.shared.localized("Same (%@)"), value)
+        String(format: SettingsStore.shared.localized("Same (%@)"), short(value))
     }
 
     static func allGames(_ value: String) -> String {
-        String(format: SettingsStore.shared.localized("All games: %@"), value)
+        String(format: SettingsStore.shared.localized("All games: %@"), short(value))
+    }
+
+    /// "1x Native (512x448)" does not fit beside the title.
+    private static func short(_ value: String) -> String {
+        guard value.hasSuffix(")"), let end = value.range(of: " (", options: .backwards) else { return value }
+        return String(value[..<end.lowerBound])
     }
 }
 

@@ -47,7 +47,10 @@ struct BackgroundAssetRow: View {
                 Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
             }
             .frame(minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .controllerAccessibilityActionTarget(id: nil, label: title, action: action)
     }
 
     @ViewBuilder

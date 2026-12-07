@@ -15,7 +15,7 @@ extension GameLibraryControllerCoordinator {
                     : "Set New Per-Game Custom Skin?"
             )
         case .restart:
-            return settings.localized("Restart VM?")
+            return settings.localized("Restart game?")
         case .stop:
             return settings.localized("Stop Emulation?")
         case .deleteGameData:

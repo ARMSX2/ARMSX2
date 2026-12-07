@@ -5,19 +5,30 @@ import SwiftUI
 
 struct AppearanceColourSections: View, AppearanceSettingsEditing {
     typealias PresentedControllerColour = AppearanceSettingsView.PresentedControllerColour
+    enum Part { case accent, text, focus }
+
     @State private var settings = SettingsStore.shared
+    let part: Part
     @Binding var presentedControllerColour: PresentedControllerColour?
 
     var body: some View {
-        Section {
-            colourPicker(
-                "Accent Colour", id: "accent-colour",
-                selection: accentPaletteBinding, options: paletteOptions,
-                custom: .accent, preview: settings.appearance.controllerNavigationAccentColor
-            )
+        switch part {
+        case .accent: accentRow
+        case .text: textRows
+        case .focus: focusRows
         }
+    }
 
-        Section {
+    private var accentRow: some View {
+        colourPicker(
+            "Accent Colour", id: "accent-colour",
+            selection: accentPaletteBinding, options: paletteOptions,
+            custom: .accent, preview: settings.appearance.controllerNavigationAccentColor
+        )
+    }
+
+    private var textRows: some View {
+        SettingsGroup(note: "Readable colours for labels, titles, icons and menus.") {
             colourPicker(
                 "Text Colour", id: "text-colour",
                 selection: textPaletteBinding, options: optionalPaletteOptions,
@@ -112,7 +123,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 default: 0,
                 settings: settings
             )
-            .appearanceControllerListRow(
+            .settingsRow(
                 "settings.appearance.text-shadow-strength"
             )
 
@@ -121,16 +132,12 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 selection: textShadowPaletteBinding, options: paletteOptions,
                 custom: .textShadow, preview: settings.appearance.controllerTextAppearance.normalShadowColor
             )
-        } header: {
-            Label(
-                settings.localized("Text & Icons Colour"),
-                systemImage: "textformat"
-            )
-        } footer: {
-            Text(settings.localized("Set readable colours for labels, supporting text, titles, icons, menus, and their shared shadow."))
         }
+    }
 
-        Section {
+    @ViewBuilder
+    private var focusRows: some View {
+        SettingsGroup("UI Focus Box") {
             colourPicker(
                 "Text Focus Colour", id: "focused-text-colour",
                 selection: focusedTextPaletteBinding, options: paletteOptions,
@@ -149,7 +156,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 default: 0.1,
                 settings: settings
             )
-            .appearanceControllerListRow(
+            .settingsRow(
                 "settings.appearance.focused-text-shadow-strength"
             )
 
@@ -159,80 +166,22 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 custom: .focusedTextShadow, preview: settings.appearance.controllerTextAppearance.focusedShadowColor
             )
 
-            Toggle(
-                isOn: manualBinding(
-                    for: \.appearance.controllerNavigationDepthEffectEnabled
-                )
-            ) {
-                Label(
-                    settings.localized(
-                        "Controller Navigation Depth Effect"
-                    ),
-                    systemImage: "square.3.layers.3d"
-                )
-            }
-            .appearanceControllerListRow(
-                "settings.appearance.controller-navigation-depth-effect"
-            )
-
-            Picker(
-                selection: manualBinding(for: \.appearance.controllerFocusBoxStyle)
-            ) {
-                ForEach(ControllerFocusBoxStyle.allCases) { style in
-                    Text(settings.localized(style.title)).tag(style)
-                }
-            } label: {
-                Label(
-                    settings.localized("UI Focus Box"),
-                    systemImage: "viewfinder"
-                )
-            }
-            .buttonStyle(.plain)
-            .controllerAccessibilityOptionsPickerTarget(
-                id: nil,
-                label: settings.localized("UI Focus Box"),
-                selection: manualBinding(for: \.appearance.controllerFocusBoxStyle),
-                options: ControllerFocusBoxStyle.allCases.map {
-                    (id: $0, title: settings.localized($0.title))
-                }
-            )
-            .appearanceControllerListRow(
-                "settings.appearance.focus-box-style"
-            )
-
-            Picker(
-                selection: manualBinding(
-                    for: \.appearance.controllerNavigationFocusAnimation
-                )
-            ) {
-                ForEach(ControllerNavigationFocusTravelStyle.allCases) { animation in
-                    Text(settings.localized(animation.title)).tag(animation)
-                }
-            } label: {
-                Label(
-                    settings.localized("Navigation Focus Animation"),
-                    systemImage: "arrow.triangle.swap"
-                )
-            }
-            .buttonStyle(.plain)
-            .controllerAccessibilityOptionsPickerTarget(
-                id: nil,
-                label: settings.localized("Navigation Focus Animation"),
-                selection: manualBinding(
-                    for: \.appearance.controllerNavigationFocusAnimation
-                ),
-                options: ControllerNavigationFocusTravelStyle.allCases.map {
-                    (id: $0, title: settings.localized($0.title))
-                }
-            )
-            .appearanceControllerListRow(
-                "settings.appearance.navigation-focus-animation"
-            )
+            SettingsToggle("Controller Navigation Depth Effect",
+                           id: "settings.appearance.controller-navigation-depth-effect",
+                           isOn: manualBinding(for: \.appearance.controllerNavigationDepthEffectEnabled),
+                           default: true)
+            SettingsPicker("UI Focus Box", id: "settings.appearance.focus-box-style",
+                           selection: manualBinding(for: \.appearance.controllerFocusBoxStyle),
+                           options: ControllerFocusBoxStyle.allCases.map { (id: $0, title: $0.title) })
+            SettingsPicker("Navigation Focus Animation", id: "settings.appearance.navigation-focus-animation",
+                           selection: manualBinding(for: \.appearance.controllerNavigationFocusAnimation),
+                           options: ControllerNavigationFocusTravelStyle.allCases.map { (id: $0, title: $0.title) },
+                           default: .easeInOut)
 
             NavigationFocusAnimationPreview(
                 animation: settings.appearance.controllerNavigationFocusAnimation
             )
-            .appearanceControllerListRow(
+            .settingsRow(
                 "settings.appearance.navigation-focus-animation-preview"
             )
 
@@ -253,7 +202,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 default: 1,
                 settings: settings
             )
-            .appearanceControllerListRow(
+            .settingsRow(
                 "settings.appearance.focus-box-animation-speed"
             )
             .disabled(!settings.appearance.controllerFocusBoxStyle.isAnimated)
@@ -268,7 +217,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 default: 1,
                 settings: settings
             )
-            .appearanceControllerListRow(
+            .settingsRow(
                 "settings.appearance.focus-box-glow"
             )
 
@@ -286,28 +235,11 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
             }
             .padding(.vertical, 8)
             .accessibilityHidden(true)
-            .gameCardTintMenuBackgroundListRow(true)
-        } header: {
-            Label(
-                settings.localized("UI Focus Box"),
-                systemImage: "viewfinder"
-            )
-        } footer: {
-            Text(settings.localized("Customize focused text, its shadow, the focus outline, movement animation, speed, glow, and the optional depth layer behind Liquid Glass."))
         }
 
-        Section {
-            Toggle(
-                isOn: manualBinding(for: \.appearance.focusOrbsEnabled)
-            ) {
-                Label(
-                    settings.localized("Focus Orbs"),
-                    systemImage: "circle.hexagongrid.fill"
-                )
-            }
-            .appearanceControllerListRow(
-                "settings.appearance.focus-orbs"
-            )
+        SettingsGroup("Orbs") {
+            SettingsToggle("Focus Orbs", id: "settings.appearance.focus-orbs",
+                           isOn: manualBinding(for: \.appearance.focusOrbsEnabled), default: false)
 
             colourPicker(
                 "Orbs Colours", id: "focus-orb-colours",
@@ -315,13 +247,6 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 custom: .orbs, preview: settings.appearance.controllerOrbColors.first ?? .blue
             )
             .disabled(!settings.appearance.focusOrbsEnabled)
-        } header: {
-            Label(
-                settings.localized("Orbs"),
-                systemImage: "circle.hexagongrid.fill"
-            )
-        } footer: {
-            Text(settings.localized("Enable the ambient focus orbs manually and choose their palette independently from the focus box."))
         }
     }
 
@@ -442,7 +367,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 { presentedControllerColour = target }
             }
         )
-        .appearanceControllerListRow("settings.appearance.\(id)")
+        .settingsRow("settings.appearance.\(id)")
     }
 
     private func paletteBinding(

@@ -69,6 +69,37 @@ enum DynamicWallpaperResolution: String, CaseIterable, Identifiable, Hashable, S
     }
 }
 
+enum UIRefreshChoice: String, CaseIterable, Sendable {
+    case battery
+    case balanced
+    case smooth
+
+    var title: String {
+        switch self {
+        case .battery: return "Battery"
+        case .balanced: return "Balanced"
+        case .smooth: return "Smooth"
+        }
+    }
+
+    var rates: Rates {
+        switch self {
+        case .battery:
+            return Rates(display: 60, touch: 30, controller: 30, effects: 15, background: 15, particles: 15, faceButtons: 15)
+        case .balanced:
+            return Rates(display: 60, touch: 60, controller: 60, effects: 30, background: 15, particles: 15, faceButtons: 30)
+        case .smooth:
+            return Rates(display: 120, touch: 120, controller: 120, effects: 60, background: 60, particles: 60, faceButtons: 60)
+        }
+    }
+
+    struct Rates {
+        let display, touch, controller, effects, background, particles, faceButtons: Double
+
+        var all: [Double] { [display, touch, controller, effects, background, particles, faceButtons] }
+    }
+}
+
 struct UIFrameRateConfiguration: Equatable, Sendable {
     let displayMaximum: Double
     let touchNavigation: Double
@@ -82,6 +113,8 @@ struct UIFrameRateConfiguration: Equatable, Sendable {
     let dynamicFaceButtonResolution: DynamicWallpaperResolution
     let dynamicFaceButtonAmount: Double
     let usesOriginalFullQualityLiveWallpapers: Bool
+    /// Full Quality's own cadence, which only Balanced leaves in charge.
+    let usesOriginalCadence: Bool
 
     var dynamicWallpaperRenderScale: Double {
         usesOriginalFullQualityLiveWallpapers
@@ -158,7 +191,7 @@ struct UIFrameRateConfiguration: Equatable, Sendable {
         maximum: Double? = nil
     ) -> Double {
         let requested: Double
-        if usesOriginalFullQualityLiveWallpapers {
+        if usesOriginalCadence {
             switch domain {
             case .touchNavigation, .controllerNavigation,
                  .controllerEffects:
@@ -209,39 +242,11 @@ struct UIFrameRateConfiguration: Equatable, Sendable {
 final class UIFrameRateSettings {
     static let shared = UIFrameRateSettings()
 
-    static let displayRefreshRateRange: ClosedRange<Double> = 30...120
-    static let navigationRange: ClosedRange<Double> = 30...120
-    static let effectRange: ClosedRange<Double> = 15...60
-    static let dynamicRange: ClosedRange<Double> = 15...120
     static let dynamicParticleAmountRange: ClosedRange<Double> = 0.25...1.0
     static let dynamicFaceButtonAmountRange: ClosedRange<Double> = 0.25...2.0
 
-    var displayRefreshRateFramesPerSecond: Double {
-        didSet {
-            persist(
-                displayRefreshRateFramesPerSecond,
-                key: Keys.displayRefreshRate,
-                range: Self.displayRefreshRateRange
-            )
-        }
-    }
-    var touchNavigationFramesPerSecond: Double {
-        didSet { persist(touchNavigationFramesPerSecond, key: Keys.touchNavigation, range: Self.navigationRange) }
-    }
-    var controllerNavigationFramesPerSecond: Double {
-        didSet { persist(controllerNavigationFramesPerSecond, key: Keys.controllerNavigation, range: Self.navigationRange) }
-    }
-    var controllerEffectsFramesPerSecond: Double {
-        didSet { persist(controllerEffectsFramesPerSecond, key: Keys.controllerEffects, range: Self.effectRange) }
-    }
-    var dynamicBackgroundFramesPerSecond: Double {
-        didSet { persist(dynamicBackgroundFramesPerSecond, key: Keys.dynamicBackground, range: Self.dynamicRange) }
-    }
-    var dynamicParticleFramesPerSecond: Double {
-        didSet { persist(dynamicParticleFramesPerSecond, key: Keys.dynamicParticles, range: Self.effectRange) }
-    }
-    var dynamicFaceButtonFramesPerSecond: Double {
-        didSet { persist(dynamicFaceButtonFramesPerSecond, key: Keys.dynamicFaceButtons, range: Self.effectRange) }
+    var refreshChoice: UIRefreshChoice {
+        didSet { UserDefaults.standard.set(refreshChoice.rawValue, forKey: Keys.refreshChoice) }
     }
     var dynamicWallpaperResolution: DynamicWallpaperResolution {
         didSet {
@@ -314,13 +319,6 @@ final class UIFrameRateSettings {
         return max(30, UIApplication.shared.appScreen.maximumFramesPerSecond)
     }
 
-    var effectiveDisplayRefreshRate: Double {
-        min(
-            displayRefreshRateFramesPerSecond,
-            Double(displayMaximumFramesPerSecond)
-        )
-    }
-
     func wallpaperResolutionTitle(
         _ resolution: DynamicWallpaperResolution
     ) -> String {
@@ -341,21 +339,23 @@ final class UIFrameRateSettings {
         let originalQuality = usesOriginalFullQualityLiveWallpapers
             && !usingLightweightLiveWallpaperQuality
             && lightweightLiveWallpaperOverrideCount == 0
+        let rates = refreshChoice.rates
+        let originalCadence = originalQuality && refreshChoice == .balanced
+        let screenMaximum = Double(displayMaximumFramesPerSecond)
         return UIFrameRateConfiguration(
-            displayMaximum: originalQuality
-                ? Double(displayMaximumFramesPerSecond)
-                : effectiveDisplayRefreshRate,
-            touchNavigation: touchNavigationFramesPerSecond,
-            controllerNavigation: controllerNavigationFramesPerSecond,
-            controllerEffects: controllerEffectsFramesPerSecond,
-            dynamicBackground: dynamicBackgroundFramesPerSecond,
-            dynamicParticles: dynamicParticleFramesPerSecond,
-            dynamicFaceButtons: dynamicFaceButtonFramesPerSecond,
+            displayMaximum: originalCadence ? screenMaximum : min(rates.display, screenMaximum),
+            touchNavigation: rates.touch,
+            controllerNavigation: rates.controller,
+            controllerEffects: rates.effects,
+            dynamicBackground: rates.background,
+            dynamicParticles: rates.particles,
+            dynamicFaceButtons: rates.faceButtons,
             dynamicWallpaperResolution: dynamicWallpaperResolution,
             dynamicParticleAmount: dynamicParticleAmount,
             dynamicFaceButtonResolution: dynamicFaceButtonResolution,
             dynamicFaceButtonAmount: dynamicFaceButtonAmount,
-            usesOriginalFullQualityLiveWallpapers: originalQuality
+            usesOriginalFullQualityLiveWallpapers: originalQuality,
+            usesOriginalCadence: originalCadence
         )
     }
 
@@ -373,13 +373,7 @@ final class UIFrameRateSettings {
     }
 
     func resetToDefaults() {
-        displayRefreshRateFramesPerSecond = 60
-        touchNavigationFramesPerSecond = 60
-        controllerNavigationFramesPerSecond = 60
-        controllerEffectsFramesPerSecond = 30
-        dynamicBackgroundFramesPerSecond = 15
-        dynamicParticleFramesPerSecond = 15
-        dynamicFaceButtonFramesPerSecond = 30
+        refreshChoice = .balanced
         dynamicWallpaperResolution = .sixth
         dynamicParticleAmount = 0.5
         dynamicFaceButtonResolution = .performance
@@ -392,13 +386,14 @@ final class UIFrameRateSettings {
     }
 
     private enum Keys {
-        static let displayRefreshRate = "ARMSX2iOSDisplayRefreshRate"
-        static let touchNavigation = "ARMSX2iOSTouchNavigationFPS"
-        static let controllerNavigation = "ARMSX2iOSControllerNavigationFPS"
-        static let controllerEffects = "ARMSX2iOSControllerEffectsFPS"
-        static let dynamicBackground = "ARMSX2iOSDynamicBackgroundFPS"
-        static let dynamicParticles = "ARMSX2iOSDynamicParticleFPS"
-        static let dynamicFaceButtons = "ARMSX2iOSDynamicFaceButtonFPS"
+        static let refreshChoice = "ARMSX2iOSRefreshChoice"
+        // The seven sliders before the choice, read once to pick it.
+        static let oldRates = [
+            "ARMSX2iOSDisplayRefreshRate", "ARMSX2iOSTouchNavigationFPS",
+            "ARMSX2iOSControllerNavigationFPS", "ARMSX2iOSControllerEffectsFPS",
+            "ARMSX2iOSDynamicBackgroundFPS", "ARMSX2iOSDynamicParticleFPS",
+            "ARMSX2iOSDynamicFaceButtonFPS",
+        ]
         static let dynamicWallpaperResolution = "ARMSX2iOSDynamicWallpaperResolution"
         static let dynamicParticleAmount = "ARMSX2iOSDynamicParticleAmount"
         static let dynamicFaceButtonResolution =
@@ -415,34 +410,13 @@ final class UIFrameRateSettings {
 
     private init() {
         let defaults = UserDefaults.standard
-        displayRefreshRateFramesPerSecond = Self.load(
-            defaults, key: Keys.displayRefreshRate,
-            fallback: 60, range: Self.displayRefreshRateRange
-        )
-        touchNavigationFramesPerSecond = Self.load(
-            defaults, key: Keys.touchNavigation,
-            fallback: 60, range: Self.navigationRange
-        )
-        controllerNavigationFramesPerSecond = Self.load(
-            defaults, key: Keys.controllerNavigation,
-            fallback: 60, range: Self.navigationRange
-        )
-        controllerEffectsFramesPerSecond = Self.load(
-            defaults, key: Keys.controllerEffects,
-            fallback: 30, range: Self.effectRange
-        )
-        dynamicBackgroundFramesPerSecond = Self.load(
-            defaults, key: Keys.dynamicBackground,
-            fallback: 15, range: Self.dynamicRange
-        )
-        dynamicParticleFramesPerSecond = Self.load(
-            defaults, key: Keys.dynamicParticles,
-            fallback: 15, range: Self.effectRange
-        )
-        dynamicFaceButtonFramesPerSecond = Self.load(
-            defaults, key: Keys.dynamicFaceButtons,
-            fallback: 30, range: Self.effectRange
-        )
+        if let stored = UIRefreshChoice(rawValue: defaults.string(forKey: Keys.refreshChoice) ?? "") {
+            refreshChoice = stored
+        } else {
+            let migrated = Self.refreshChoice(fromSliders: defaults)
+            refreshChoice = migrated
+            defaults.set(migrated.rawValue, forKey: Keys.refreshChoice)
+        }
         dynamicWallpaperResolution = DynamicWallpaperResolution(
             rawValue: defaults.string(forKey: Keys.dynamicWallpaperResolution) ?? ""
         ) ?? .sixth
@@ -466,6 +440,19 @@ final class UIFrameRateSettings {
         asksBeforeControllerNavigation = defaults.object(forKey: Keys.askController) as? Bool ?? true
         asksBeforeTouchNavigation = defaults.object(forKey: Keys.askTouch) as? Bool ?? true
         changesThemeWithTriggers = defaults.object(forKey: Keys.themeTriggers) as? Bool ?? false
+    }
+
+    private static func refreshChoice(fromSliders defaults: UserDefaults) -> UIRefreshChoice {
+        // Full Quality overrode the sliders, so whatever they held was never seen.
+        guard defaults.object(forKey: Keys.originalFullQualityLiveWallpapers) as? Bool == false else {
+            return .balanced
+        }
+        let differences = zip(Keys.oldRates, UIRefreshChoice.balanced.rates.all).map { key, balanced in
+            (defaults.object(forKey: key) as? Double ?? balanced) - balanced
+        }
+        if differences.allSatisfy({ $0 <= 0 }), differences.contains(where: { $0 < 0 }) { return .battery }
+        if differences.allSatisfy({ $0 >= 0 }), differences.contains(where: { $0 > 0 }) { return .smooth }
+        return .balanced
     }
 
     private static func load(
@@ -501,7 +488,8 @@ private struct UIFrameRateConfigurationEnvironmentKey: EnvironmentKey {
         dynamicParticleAmount: 0.5,
         dynamicFaceButtonResolution: .performance,
         dynamicFaceButtonAmount: 0.75,
-        usesOriginalFullQualityLiveWallpapers: true
+        usesOriginalFullQualityLiveWallpapers: true,
+        usesOriginalCadence: true
     )
 }
 
