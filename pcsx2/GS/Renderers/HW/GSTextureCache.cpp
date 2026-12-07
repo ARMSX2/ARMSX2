@@ -2682,7 +2682,7 @@ GSTextureCache::Target* GSTextureCache::FrontDrawTarget(const GIFRegTEX0& TEX0, 
 
 GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type,
 	bool used, u32 fbmask, bool preload, bool preserve_rgb, bool preserve_alpha, const GSVector4i draw_rect,
-	bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* ds, int offset)
+	bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* held, int offset)
 {
 	// The lean path: where the front target answers, the walk would return it with only these three writes.
 	Target* const front = FrontDrawTarget(TEX0, scale, type, preserve_rgb || preserve_alpha, draw_rect);
@@ -2694,12 +2694,12 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 		return front;
 	}
 	return LookupDrawTargetWalk(TEX0, size, scale, type, used, fbmask, preload, preserve_rgb, preserve_alpha, draw_rect,
-		is_shuffle, possible_clear, preserve_scale, src, ds, offset);
+		is_shuffle, possible_clear, preserve_scale, src, held, offset);
 }
 
 GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type,
 	bool used, u32 fbmask, bool preload, bool preserve_rgb, bool preserve_alpha, const GSVector4i draw_rect,
-	bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* ds, int offset)
+	bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* held, int offset)
 {
 	const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
 	const u32 bp = TEX0.TBP0;
@@ -2741,7 +2741,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 					if ((!(valid_mask & GSUtil::GetChannelMask(TEX0.PSM)) || (!is_shuffle && TEX0.TBW < (t->m_TEX0.TBW / 2))) || 
 						(!is_shuffle && GSLocalMemory::m_psm[t->m_TEX0.PSM].bpp != GSLocalMemory::m_psm[TEX0.PSM].bpp))
 					{
-						if (!preserve_rgb && !preserve_alpha && (!src || src->m_from_target != t) && (valid_mask & GSUtil::GetChannelMask(TEX0.PSM)))
+						if (t != held && !preserve_rgb && !preserve_alpha && (!src || src->m_from_target != t) && (valid_mask & GSUtil::GetChannelMask(TEX0.PSM)))
 						{
 							InvalidateSourcesFromTarget(t);
 							i = list->erase(i);
@@ -2829,7 +2829,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 
 					break;
 				}
-				else if (!(src && src->m_from_target == t))
+				else if (t != held && !(src && src->m_from_target == t))
 				{
 					GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to change in target", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
 					InvalidateSourcesFromTarget(t);
@@ -2864,7 +2864,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				const bool is_aligned_ok = widthpage_offset == 0 || ((min_rect.width() <= static_cast<int>((t->m_TEX0.TBW - widthpage_offset) * 64) && (t->m_TEX0.TBW == TEX0.TBW || TEX0.TBW == 1)) && bp >= t->m_TEX0.TBP0);
 				const bool no_target_or_newer = (!new_dst || ((GSRendererHW::GetInstance()->s_n - new_dst->m_last_draw) < (GSRendererHW::GetInstance()->s_n - t->m_last_draw)));
 				const bool width_match = (t->m_TEX0.TBW == TEX0.TBW || (TEX0.TBW == 1 && draw_rect.w <= GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs.y));
-				const bool ds_offset = !ds || offset != 0;
+				const bool ds_offset = !held || offset != 0;
 				const bool is_double_buffer = TEX0.TBP0 == ((((t->EndBlock() + 1) - t->m_TEX0.TBP0) / 2) + t->m_TEX0.TBP0);
 				const bool source_match = src && src->m_TEX0.TBP0 <= bp && src->EndBlock() > bp && src->m_TEX0.TBW == TEX0.TBW && src->m_from_target && src->m_from_target == t && t->Inside(bp, TEX0.TBW, TEX0.PSM, min_rect);
 				const bool was_used_last_draw = t->m_last_draw == (GSRendererHW::GetInstance()->s_n - 1);
@@ -2875,7 +2875,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				{
 					// If it overlaps but the target is huge and the Z isn't offset, we need to split the buffer, so let's shrink this one down.
 					// 896 is just 448 * 2,just gives the buffer chance to be larger than normal, in case they do something like 640x640, or something ridiculous.
-					if (!is_shuffle && (ds && offset == 0 && (t->m_valid.w >= 896) && ((((t->EndBlock() + 1) - t->m_TEX0.TBP0) >> 1) + t->m_TEX0.TBP0) <= bp))
+					if (!is_shuffle && (held && offset == 0 && (t->m_valid.w >= 896) && ((((t->EndBlock() + 1) - t->m_TEX0.TBP0) >> 1) + t->m_TEX0.TBP0) <= bp))
 					{
 						const u32 local_offset = (((bp - t->m_TEX0.TBP0) >> 5) / std::max(t->m_TEX0.TBW, 1U)) * s_psm.pgs.y;
 						if ((new_dst = CreateTarget(TEX0, GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), rescaler.m_scale, type, true, fbmask, false, false, preserve_rgb || preserve_alpha, GSVector4i::zero(), src)))
@@ -2922,7 +2922,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 						{
 							if (iteration == 0)
 							{
-								if (TryRebaseTargetForOverwrite(t, TEX0, draw_rect, src, ds, widthpage_offset, is_shuffle))
+								if (TryRebaseTargetForOverwrite(t, TEX0, draw_rect, src, held, widthpage_offset, is_shuffle))
 								{
 									++i;
 									continue;
@@ -2949,7 +2949,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 					const bool all_dirty = dirty_rect.eq(t->m_valid);
 
 
-					if (!is_shuffle && !dirty_rect.rempty() && (!preserve_alpha && !preserve_rgb) && (GSRendererHW::GetInstance()->s_n - 3) > t->m_last_draw)
+					if (t != held && !is_shuffle && !dirty_rect.rempty() && (!preserve_alpha && !preserve_rgb) && (GSRendererHW::GetInstance()->s_n - 3) > t->m_last_draw)
 					{
 						GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to dirty areas not preserved (Likely change in target)", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
 						InvalidateSourcesFromTarget(t);
@@ -2999,7 +2999,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 	if (dst)
 	{
 		dst = ProcessTargetAfterLookup(rescaler, dst, TEX0, size, type, used, fbmask, false, preload, preserve_rgb,
-			preserve_alpha, draw_rect, is_shuffle, possible_clear, preserve_scale, src, ds, offset);
+			preserve_alpha, draw_rect, is_shuffle, possible_clear, preserve_scale, src, held, offset);
 	}
 	else if (!GSConfig.UserHacks_DisableDepthSupport)
 	{
@@ -3022,7 +3022,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				}
 				// If the format is completely different, but it's the same location, it's likely just overwriting it, so get rid.
 				// Make sure it's not currently in use, that could be bad.
-				if (!is_shuffle && (!ds || (ds != t)) &&
+				if (!is_shuffle && t != held &&
 					t->m_TEX0.TBW != TEX0.TBW && TEX0.TBW != 1 && !preserve_rgb && min_rect.w > GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs.y)
 				{
 					if (src && src->m_target && src->m_from_target == t && src->m_target_direct)
@@ -3059,8 +3059,8 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 						}
 					}
 
-					// Probably an old target, get rid of it.
-					if (remove_target)
+					// Probably an old target, get rid of it, unless this draw holds it.
+					if (remove_target && t != held)
 					{
 						// DT Racer hits this path and causes a crash when RT in RT is disabled,
 						// so let's make sure source and target texture isn't linked/shared before deleting the target.

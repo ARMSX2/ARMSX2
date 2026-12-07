@@ -115,6 +115,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_texture_cache_move_tests.cpp
 	gs_read_stash_tests.cpp
 	gs_depth_format_move_tests.cpp
+	gs_shared_address_target_tests.cpp
 	gs_target_update_tests.cpp
 	gs_target_rebase_tests.cpp
 	gs_target_rebase_integration_tests.cpp
