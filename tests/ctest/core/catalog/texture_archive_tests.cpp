@@ -167,6 +167,39 @@ TEST(TextureArchivePath, SafeRelativePathRefusesAnythingThatLeavesTheFolder)
 	EXPECT_FALSE(Path_::IsSafeRelativePath("./a.png"));
 }
 
+#ifdef _WIN32
+TEST(TextureArchivePath, SafeRelativePathRefusesWhatWindowsWouldNotCreateAsSpelled)
+{
+	// Device names, with or without an extension, in any case, in any component.
+	EXPECT_FALSE(Path_::IsSafeRelativePath("nul.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("NUL"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a/Con.dds"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("aux/a.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("prn.tar.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("COM1.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("lpt9.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("com\xC2\xB9.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("CON .png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("conin$.png"));
+
+	// Names Win32 would shorten or cannot hold.
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a./b.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a /b.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a.png "));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a?.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a|b.png"));
+	EXPECT_FALSE(Path_::IsSafeRelativePath("a\tb.png"));
+
+	// Names that only start like a device are ordinary files.
+	EXPECT_TRUE(Path_::IsSafeRelativePath("console.png"));
+	EXPECT_TRUE(Path_::IsSafeRelativePath("null.png"));
+	EXPECT_TRUE(Path_::IsSafeRelativePath("com10.png"));
+	EXPECT_TRUE(Path_::IsSafeRelativePath("lpt.png"));
+	EXPECT_TRUE(Path_::IsSafeRelativePath("auxiliary/a.png"));
+	EXPECT_TRUE(Path_::IsSafeRelativePath("0123abcd-00000000.png"));
+}
+#endif
+
 TEST(TarZstdExtractor, WritesTexturesAndSkipsEverythingElse)
 {
 	ScopedTempDir temp;
