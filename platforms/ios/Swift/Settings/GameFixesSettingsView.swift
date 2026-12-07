@@ -6,15 +6,18 @@ import SwiftUI
 struct GameFixesSettingsView: View {
     @State private var settings = SettingsStore.shared
 
-    private static let order = [
-        "settings.emulator.gamedb-automatic-fixes",
-        "settings.emulator.gamedb-core-fixes",
-        "settings.emulator.gamedb-graphics-fixes",
-        "settings.emulator.gamedb-pnach-patches",
-    ] + SettingsStore.gameFixOptions.map { "settings.emulator.game-fix.\($0.key)" }
+    private var order: [String] {
+        [
+            "settings.emulator.gamedb-automatic-fixes",
+            "settings.emulator.gamedb-core-fixes",
+            "settings.emulator.gamedb-graphics-fixes",
+            "settings.emulator.gamedb-pnach-patches",
+        ] + (settings.enableGameFixes
+            ? SettingsStore.gameFixOptions.map { "settings.emulator.game-fix.\($0.key)" } : [])
+    }
 
     var body: some View {
-        SettingsForm(order: Self.order) {
+        SettingsForm(order: order) {
             SettingsGroup("Game Database", note: "Restart the game to apply.") {
                 SettingsToggle("GameDB Automatic Fixes", id: "settings.emulator.gamedb-automatic-fixes",
                                isOn: Binding(

@@ -300,7 +300,7 @@ struct SettingsRootView: View {
             // Long lazy Lists use the ordered target graph; each root row has one full-row
             // target, so no second focusable control comes from the Button style.
             usesExplicitTargetGeometryOnly: navigationPath.isEmpty
-                || navigationPath.last == .audio,
+                || navigationPath.last == .menuSounds,
             // Root Settings and every destination use the Emulator-style
             // direct UIKit scroll path. Focus travels naturally between a
             // guarded top edge and the tab-bar-safe bottom edge.
