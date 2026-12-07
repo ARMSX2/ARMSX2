@@ -27,6 +27,7 @@ class VU_Thread final {
 	// The EE's own fields get a line apart from m_read_pos, which the VU thread moves on every item it reads.
 	alignas(__cachelinesize) int  m_write_pos; // temporary write pos (local to the EE thread)
 	int  m_cached_read_pos = 0; // EE thread: the VU thread's read position as last read
+	int  m_reserved_end = 0; // EE thread: the ring is known free from m_write_pos up to here
 	// EE thread only: the ring holds items written since the VU thread was last notified.
 	bool m_notify_pending = false;
 	Threading::WorkSema semaEvent;
@@ -156,6 +157,12 @@ private:
 
 	void WaitOnSize(s32 size, bool before_wrap = false);
 	void ReserveSpace(s32 size);
+	// Makes room for an item: free without a look at the read position while the last reservation lasts.
+	__fi void Reserve(s32 size)
+	{
+		if (m_write_pos + size > m_reserved_end) [[unlikely]]
+			ReserveSpace(size);
+	}
 
 	s32 GetReadPos();
 	s32 GetWritePos();

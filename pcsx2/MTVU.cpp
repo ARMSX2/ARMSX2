@@ -131,6 +131,7 @@ void VU_Thread::Reset()
 	m_ato_write_pos = 0;
 	m_write_pos = 0;
 	m_cached_read_pos = 0;
+	m_reserved_end = 0;
 	m_notify_pending = false;
 	m_ato_read_pos = 0;
 	m_read_pos = 0;
@@ -253,9 +254,10 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 		// Load the shared read position only when the last copy shows too little room. A copy
 		// taken in an earlier lap can look like one in the current lap, so "the reader only moves
 		// forward" is not enough. What keeps a stale copy safe: the writer reloads it before it
-		// comes within size + 4096 words of it, and two lap ends differ by less than one item (a
-		// lap ends when the next item does not fit), so with no item over 4096 words (asserted in
-		// ReserveSpace) the writer always reloads before it can carry the copy into a new lap.
+		// comes within size + 4096 words of it, and two lap ends differ by less than one reservation
+		// (a lap ends when the next reservation does not fit), so with no reservation over 4096
+		// words (asserted in ReserveSpace) the writer always reloads before it can carry the copy
+		// into a new lap.
 		s32 readPos = m_cached_read_pos;
 		if (fresh)
 			readPos = m_cached_read_pos = GetReadPos();
@@ -290,16 +292,19 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 		EECycleRateSampler::EndVU1Wait(wait_begin);
 }
 
-// Makes sure theres enough room in the ring buffer
-// to write a continuous 'size * sizeof(u32)' bytes
+// Makes sure theres enough room in the ring buffer to write a continuous 'size * sizeof(u32)'
+// bytes. It reserves at least 1024 words, so the items that follow (an UNPACK record is about 17
+// words and its data) find their room by one compare in Reserve, without a look at the VU thread's
+// read position on each one. A reservation is never over 4096 words, for WaitOnSize's margin.
 void VU_Thread::ReserveSpace(s32 size)
 {
 	pxAssert(m_write_pos < buffer_size);
 	pxAssert(size <= _4kb); // WaitOnSize's cached read position needs items within its margin.
 	pxAssert(size < buffer_size);
 	pxAssert(size > 0);
+	const s32 want = std::max(size, static_cast<s32>(_1kb));
 
-	if (m_write_pos + size > (buffer_size - 1))
+	if (m_write_pos + want > (buffer_size - 1))
 	{
 		WaitOnSize(1, true); // Size of MTVU_NULL_PACKET
 		Write(MTVU_NULL_PACKET);
@@ -308,7 +313,8 @@ void VU_Thread::ReserveSpace(s32 size)
 		CommitWritePos();
 	}
 
-	WaitOnSize(size);
+	WaitOnSize(want);
+	m_reserved_end = m_write_pos + want;
 }
 
 // Use this when reading read_pos from ee thread
@@ -502,7 +508,7 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 {
 	MTVU_LOG("MTVU - ExecuteVU!");
 	Get_MTVUChanges(); // Clear any pending interrupts
-	ReserveSpace(5);
+	Reserve(5);
 	Write(MTVU_VU_EXECUTE);
 	Write(vu_addr);
 	Write(vif_top);
@@ -538,7 +544,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 {
 	MTVU_LOG("MTVU - VifUnpack!");
 	u32 vif_copy_size = (u32)((uptr)&_vif.StructEnd - (uptr)&_vif.tag);
-	ReserveSpace(1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + size_u32(size));
+	Reserve(1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + size_u32(size));
 	Write(MTVU_VIF_UNPACK);
 	Write(&_vif.tag, vif_copy_size);
 	WriteRegs(&_vifRegs);
@@ -551,7 +557,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 {
 	MTVU_LOG("MTVU - VifUnpack!");
 	u32 vif_copy_size = (u32)((uptr)&_vif.StructEnd - (uptr)&_vif.tag);
-	ReserveSpace(1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + size_u32(size) + 2);
+	Reserve(1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + size_u32(size) + 2);
 	Write(MTVU_VIF_UNPACK);
 	Write(&_vif.tag, vif_copy_size);
 	WriteRegs(&_vifRegs);
@@ -567,7 +573,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)
 {
 	MTVU_LOG("MTVU - WriteMicroMem!");
-	ReserveSpace(3 + size_u32(size));
+	Reserve(3 + size_u32(size));
 	Write(MTVU_VU_WRITE_MICRO);
 	Write(vu_micro_addr);
 	Write(size);
@@ -578,7 +584,7 @@ void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)
 void VU_Thread::WriteDataMem(u32 vu_data_addr, const void* data, u32 size)
 {
 	MTVU_LOG("MTVU - WriteDataMem!");
-	ReserveSpace(3 + size_u32(size));
+	Reserve(3 + size_u32(size));
 	Write(MTVU_VU_WRITE_DATA);
 	Write(vu_data_addr);
 	Write(size);
@@ -589,7 +595,7 @@ void VU_Thread::WriteDataMem(u32 vu_data_addr, const void* data, u32 size)
 void VU_Thread::WriteCol(vifStruct& _vif)
 {
 	MTVU_LOG("MTVU - WriteCol!");
-	ReserveSpace(1 + size_u32(sizeof(_vif.MaskCol)));
+	Reserve(1 + size_u32(sizeof(_vif.MaskCol)));
 	Write(MTVU_VIF_WRITE_COL);
 	Write(&_vif.MaskCol, sizeof(_vif.MaskCol));
 	m_notify_pending = true;
@@ -598,7 +604,7 @@ void VU_Thread::WriteCol(vifStruct& _vif)
 void VU_Thread::WriteRow(vifStruct& _vif)
 {
 	MTVU_LOG("MTVU - WriteRow!");
-	ReserveSpace(1 + size_u32(sizeof(_vif.MaskRow)));
+	Reserve(1 + size_u32(sizeof(_vif.MaskRow)));
 	Write(MTVU_VIF_WRITE_ROW);
 	Write(&_vif.MaskRow, sizeof(_vif.MaskRow));
 	m_notify_pending = true;
@@ -607,7 +613,7 @@ void VU_Thread::WriteRow(vifStruct& _vif)
 void VU_Thread::WriteRowPair(u32 lane, u32 w0, u32 w1)
 {
 	MTVU_LOG("MTVU - WriteRowPair!");
-	ReserveSpace(4);
+	Reserve(4);
 	Write(MTVU_VIF_WRITE_ROW_PAIR);
 	Write(lane);
 	Write(w0);
