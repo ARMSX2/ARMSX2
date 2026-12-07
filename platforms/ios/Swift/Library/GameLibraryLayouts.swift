@@ -107,6 +107,7 @@ struct GameLibraryListLayout: View {
                         )
                 }
             }
+            .environment(\.defaultMinListRowHeight, 0)
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollIndicators(.hidden)
             .modifier(GameLibraryListTopEdgeEffectModifier())
