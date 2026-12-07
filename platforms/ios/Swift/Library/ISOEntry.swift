@@ -47,6 +47,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
     var isFavorite: Bool
     var isExternal: Bool = false
     var sourceName: String? = nil
+    let hasOwnSettings: Bool
     let displayName: String
     let sizeLabel: String
     let regionFlag: String?
@@ -63,6 +64,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         isFavorite: Bool,
         isExternal: Bool = false,
         sourceName: String? = nil,
+        hasOwnSettings: Bool = false,
         displayNameOverride: String? = nil
     ) {
         self.name = name
@@ -75,6 +77,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         self.isFavorite = isFavorite
         self.isExternal = isExternal
         self.sourceName = sourceName
+        self.hasOwnSettings = hasOwnSettings
         let fallbackDisplayName = URL(fileURLWithPath: name)
             .deletingPathExtension()
             .lastPathComponent

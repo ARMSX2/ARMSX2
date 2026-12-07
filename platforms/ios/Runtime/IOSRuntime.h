@@ -136,6 +136,8 @@ void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si);
 bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason);
 // Clears the blend deinterlace that older builds stamped into per-game files. Runs once.
 void ARMSX2MigratePerGameDeinterlaceBlend(SettingsInterface* si);
+// Null is no longer offered, so a game saved with it would boot to a black screen for good.
+void ARMSX2ReplacePerGameNullRenderer();
 void ARMSX2MigrateJITScriptProtocolForIOS(SettingsInterface* si, const char* reason);
 void ARMSX2IOSSanitizeFolderSettings(SettingsInterface* si, const std::string& dataRoot,
                                      const char* reason);

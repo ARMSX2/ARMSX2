@@ -85,9 +85,7 @@ struct PerGameSettingsPanel: View {
         _draft = State(initialValue: PerGameSettingsDraft(
             game: game,
             preloadedSettings: preloadedSettings,
-            savesToRunningGame: savesToRunningGame,
-            initiallySelectsGameController: initiallySelectsGameController,
-            initiallySelectsShaders: initiallySelectsShaders
+            savesToRunningGame: savesToRunningGame
         ))
         _livePreview = State(initialValue: PerGameLivePreviewSession(
             draft: _draft.wrappedValue,
@@ -101,15 +99,18 @@ struct PerGameSettingsPanel: View {
         ))
     }
 
-    /// Turns the master toggle off and saves, which deletes every per-game key. The Virtual Pad
-    /// layout, skin and stick inversion are saved outside that path, so they are cleared here.
+    /// Works at once, without Save. The pad layout and skin live outside the game's file.
     private func resetAllOverrides() {
+        livePreview.livePreviewTask?.cancel()
+        guard draft.resetAll() else { return }
         if let padLayoutIdentity = draft.padLayoutIdentity {
             layoutPresets.clearVPadOverrides(for: padLayoutIdentity)
         }
-        draft.clearStickInversionOverrides()
-        draft.enabled = false
-        save()
+        if let livePreviewToken = livePreview.livePreviewToken {
+            ARMSX2Bridge.refreshPerGameLivePreviewBaseline(token: livePreviewToken, afterSave: true)
+        }
+        markSaved(message: draft.postResetMessage)
+        showSaveConfirmation()
     }
 
     var body: some View {
@@ -181,6 +182,7 @@ struct PerGameSettingsPanel: View {
                 priority: 220,
                 orbStyle: .plain,
                 onBack: handleSharedControllerBack,
+                onContextMenu: SettingsNavigator.shared.showFocusedInfo,
                 directionalLinks: controller.perGameControllerDirectionalLinks,
                 prioritizesDirectionalLinks: true,
                 confinesHorizontalFocusMovement: true,
@@ -241,6 +243,7 @@ struct PerGameSettingsPanel: View {
         .onChange(of: draft.hasPendingChanges) { _, pending in
             if pending {
                 saveFeedbackVisible = false
+                draft.statusMessage = nil
             }
         }
         .onChange(of: controller.activeControllerAlertKind) { previous, kind in
@@ -299,39 +302,6 @@ struct PerGameSettingsPanel: View {
             )
             .appStatusBarHidden()
         }
-        .confirmationDialog(settings.localized("Reset all per-game overrides?"),
-                            isPresented: nativeControllerDialogBinding($controller.showResetAllConfirmation),
-                            titleVisibility: .visible) {
-            Button(settings.localized("Reset All"), role: .destructive) {
-                resetAllOverrides()
-            }
-            Button(settings.localized("Cancel"), role: .cancel) {}
-        } message: {
-            Text(settings.localized("All per-game overrides for this title are removed; global settings apply on the next boot or reset."))
-        }
-        .confirmationDialog(settings.localized("Discard your changes?"),
-                            isPresented: nativeControllerDialogBinding($controller.showDiscardConfirmation),
-                            titleVisibility: .visible) {
-            Button(settings.localized("Apply Changes")) {
-                applyChangesAndDismiss()
-            }
-            Button(settings.localized("Discard Changes"), role: .destructive) {
-                discardChangesAndDismiss()
-            }
-            Button(settings.localized("Keep Editing"), role: .cancel) {}
-        } message: {
-            Text(settings.localized("You have unsaved per-game settings changes."))
-        }
-        .confirmationDialog(settings.localized("Clear Per-Game Frame Pacing?"),
-                            isPresented: nativeControllerDialogBinding($controller.showFramePacingResetConfirmation),
-            titleVisibility: .visible) {
-            Button(settings.localized("Clear"), role: .destructive) {
-                draft.clearFramePacingOverrides()
-            }
-            Button(settings.localized("Cancel"), role: .cancel) {}
-        } message: {
-            Text(settings.localized("This removes your overrides for this game. It will use your global Frame Pacing settings."))
-        }
     }
 
     @ViewBuilder
@@ -365,12 +335,7 @@ struct PerGameSettingsPanel: View {
                                     .ignoresSafeArea()
                             }
                             .navigationTitle(
-                                settings.localized(
-                                    initiallySelectsShaders
-                                        && category == .graphics
-                                        ? "Shaders"
-                                        : category.titleKey
-                                )
+                                settings.localized(category.titleKey)
                             )
                             .navigationBarTitleDisplayMode(.inline)
                             .navigationBarBackButtonHidden(true)
@@ -463,7 +428,7 @@ struct PerGameSettingsPanel: View {
     private var landscapeHeader: some View {
         HStack(spacing: 8) {
             perGameDetailBackButton
-            Image(systemName: draft.enabled ? "slider.horizontal.3" : "power")
+            Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 18))
                 .foregroundStyle(accentColour)
             Text(settings.localized(panelTitleKey))
@@ -527,7 +492,6 @@ struct PerGameSettingsPanel: View {
             category: category,
             draft: draft,
             controller: controller,
-            initiallySelectsShaders: initiallySelectsShaders,
             showPadLayoutEditor: $showPadLayoutEditor,
             showCheatsManager: $showCheatsManager,
             shaderPresetRequest: $shaderPresetRequest
@@ -610,34 +574,20 @@ struct PerGameSettingsPanel: View {
             controller.dismissControllerAlert(kind)
             return true
         }
-        if controller.controllerColumn == .detail {
-            controller.selectedControllerDetail = nil
-            return true
+        if !controller.goBack() {
+            attemptCancel(playsSemanticAudio: false)
         }
-        attemptCancel(playsSemanticAudio: false)
         return true
     }
 
     private func navigateBack(playsSemanticAudio: Bool) {
-        if controller.selectedControllerDetail != nil {
-            controller.returnToControllerCategories(playsSemanticAudio: playsSemanticAudio)
-        } else {
+        guard controller.goBack() else {
             attemptCancel(playsSemanticAudio: playsSemanticAudio)
+            return
         }
-    }
-
-    private func nativeControllerDialogBinding(
-        _ source: Binding<Bool>
-    ) -> Binding<Bool> {
-        Binding(
-            get: { false },
-            set: { presented in
-                if !presented,
-                   controllerInput?.hasConnectedController != true {
-                    source.wrappedValue = false
-                }
-            }
-        )
+        if playsSemanticAudio {
+            MenuAudioPackManager.shared.playEvent(.return)
+        }
     }
 
     private func performControllerAlertAction(
@@ -660,7 +610,7 @@ struct PerGameSettingsPanel: View {
         case (.discardChanges, "discard"):
             discardChangesAndDismiss()
         case (.clearFramePacing, "clear"):
-            draft.clearFramePacingOverrides()
+            draft.selectFramePacingPreset(-1)
         default:
             break
         }
@@ -739,12 +689,16 @@ struct PerGameSettingsPanel: View {
         if let livePreviewToken = livePreview.livePreviewToken {
             ARMSX2Bridge.refreshPerGameLivePreviewBaseline(token: livePreviewToken, afterSave: true)
         }
-        draft.statusMessage = draft.postSaveMessage
-        draft.savedFingerprint = draft.perGameFingerprint()
-        livePreview.lastPreviewedFingerprint = draft.perGameLivePreviewFingerprint()
+        markSaved(message: draft.postSaveMessage)
         if showsConfirmation {
             showSaveConfirmation()
         }
+    }
+
+    private func markSaved(message: String) {
+        draft.statusMessage = message
+        draft.savedFingerprint = draft.perGameFingerprint()
+        livePreview.lastPreviewedFingerprint = draft.perGameLivePreviewFingerprint()
     }
 
     @MainActor

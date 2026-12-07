@@ -371,14 +371,6 @@ final class AutomaticCustomSkinManager {
             crc = (gameSettings[.crc] as? String) ?? crc
             identity = PadLayoutGameIdentity(serial: serial, crc: crc)
         }
-        // The master toggle is part of the core per-game INI. Layout and skin
-        // assignments live in the iOS preset library keyed by runtime identity.
-        ARMSX2Bridge.setPerGameINIBool(
-            "ARMSX2iOS/PerGame",
-            key: "Enabled",
-            value: true,
-            forISO: isoName
-        )
         if let identity {
             apply(acceptedProposal, to: identity, using: skinLibrary)
         }

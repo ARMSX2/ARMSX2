@@ -155,6 +155,7 @@ struct GameLibraryScannedRecord: Sendable {
     let size: UInt64
     let modificationDate: Date?
     let favorite: Bool
+    let hasOwnSettings: Bool
     let metadata: [ARMSX2GameLibraryKey: String]
     let shouldStoreMetadata: Bool
 
@@ -233,6 +234,9 @@ enum GameLibraryBackgroundScanner {
                     size: size,
                     modificationDate: modificationDate,
                     favorite: ARMSX2Bridge.isFavorite(bootName),
+                    hasOwnSettings: ARMSX2Bridge.hasOwnSettings(
+                        forSerial: metadata[.serial] ?? "", crc: metadata[.crc] ?? ""
+                    ),
                     metadata: metadata,
                     shouldStoreMetadata: shouldStoreMetadata
                 )

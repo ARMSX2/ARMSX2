@@ -141,6 +141,7 @@ struct GameLibraryCoverFlowCard: View {
                                     ? "\(game.name.pathExtensionLabel)  \(game.sizeLabel)  \(style.externalLabel)"
                                     : "\(game.name.pathExtensionLabel)  \(game.sizeLabel)"
                             )
+                            GameOwnSettingsMark(game: game)
                             if !style.hideRegionFlag,
                                let flag = game.regionFlag {
                                 Text(flag).accessibilityLabel(
@@ -218,6 +219,7 @@ struct GameLibraryCoverFlowCard: View {
             actions.handleGameContextMenuLongPress(for: game)
         }
         .accessibilityLabel(game.displayName)
+        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

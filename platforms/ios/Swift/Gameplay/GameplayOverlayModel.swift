@@ -194,7 +194,7 @@ final class GameplayOverlayModel {
                 reportRequest = ReportSheetRequest(sessionID: id, pausedFramePNG: png)
             }
         case .speed, .saveStates, .retroAchievements, .padLayout, .resetROM,
-             .changeDisc:
+             .clearCache, .changeDisc:
             overlayRoute = .pausedPresenting(destination)
         }
     }

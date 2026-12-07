@@ -30,6 +30,7 @@ struct GameLibraryCardStyle: Equatable {
     let singleLineGameNames: Bool
     let runningLabel: String
     let externalLabel: String
+    let ownSettingsLabel: String
     let regionLabel: String
     let addToFavoritesLabel: String
     let removeFromFavoritesLabel: String
@@ -40,6 +41,18 @@ struct GameLibraryCardStyle: Equatable {
 
     var gameNameLineLimit: Int {
         singleLineGameNames ? 1 : 2
+    }
+}
+
+/// The small mark on a game that has settings of its own. VoiceOver reads it from the card.
+struct GameOwnSettingsMark: View {
+    let game: ISOEntry
+
+    var body: some View {
+        if game.hasOwnSettings {
+            Image(systemName: "slider.horizontal.3")
+                .accessibilityHidden(true)
+        }
     }
 }
 
