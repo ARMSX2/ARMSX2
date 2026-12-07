@@ -59,6 +59,9 @@ namespace Catalog::TextureArchivePath
 
 	/// True for a path that can be joined onto a destination folder without leaving it: no empty,
 	/// "." or ".." component and nothing that is absolute (also "C:" style components on Windows).
+	/// On Windows it also refuses what Win32 would not create as spelled: DOS device names (CON,
+	/// NUL, COM1, ... with any extension), components ending in a dot or a space, and control
+	/// characters or <>"|?*.
 	/// Applied to the result of ReplacementRelativePath(), since stripping a wrapper can expose
 	/// components that were harmless where they stood (a backslash turns into a separator).
 	bool IsSafeRelativePath(std::string_view path);

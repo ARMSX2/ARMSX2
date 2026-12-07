@@ -180,6 +180,39 @@ namespace Catalog::TextureArchivePath
 			}
 			return true;
 		}
+
+		// A component Windows does not keep as spelled. Win32 drops trailing dots and spaces ("a." and
+		// "a " are "a", which slips past CollisionKey), reserves the DOS device names whatever their
+		// extension ("NUL.png" is the null device, "COM1.png" a serial port, not a file in the pack),
+		// and has no file names with control characters or <>"|?* in them.
+		[[maybe_unused]] bool IsWindowsUnsafeComponent(std::string_view part)
+		{
+			if (part.empty() || part.back() == '.' || part.back() == ' ')
+				return true;
+			for (const char c : part)
+			{
+				if (static_cast<u8>(c) < 0x20 || std::string_view("<>\"|?*").find(c) != std::string_view::npos)
+					return true;
+			}
+
+			// The device name is the part before the first dot, trailing spaces ignored ("CON .png").
+			std::string_view stem = part.substr(0, part.find('.'));
+			while (!stem.empty() && stem.back() == ' ')
+				stem.remove_suffix(1);
+			const std::string lower = AsciiLowerCopy(stem);
+			if (lower == "con" || lower == "prn" || lower == "aux" || lower == "nul" || lower == "conin$" || lower == "conout$")
+				return true;
+			if (lower.size() >= 4 && (StartsWith(lower, "com") || StartsWith(lower, "lpt")))
+			{
+				// COM0-9 and LPT0-9, and the superscript digits Windows also accepts there (U+00B9, U+00B2, U+00B3).
+				const std::string_view digit = std::string_view(lower).substr(3);
+				if (digit.size() == 1 && digit[0] >= '0' && digit[0] <= '9')
+					return true;
+				if (digit == "\xC2\xB9" || digit == "\xC2\xB2" || digit == "\xC2\xB3")
+					return true;
+			}
+			return false;
+		}
 	} // namespace
 
 	std::optional<std::string> ValidateTarPath(std::string_view raw)
@@ -228,6 +261,8 @@ namespace Catalog::TextureArchivePath
 				return false;
 #ifdef _WIN32
 			if (part.find_first_of(":\\") != std::string_view::npos)
+				return false;
+			if (IsWindowsUnsafeComponent(part))
 				return false;
 #endif
 		}
