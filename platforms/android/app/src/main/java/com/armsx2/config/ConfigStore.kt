@@ -57,7 +57,7 @@ object ConfigStore {
     private const val KEY_FOLDER_RECONCILE = "config.migrated.folderReconcile"
     // Mirror of the settings, written INTO the data folder so a later fresh install that
     // reuses the same folder can restore them (SharedPreferences don't survive uninstall).
-    private const val BACKUP_FILENAME = "armsx2-settings.json"
+    internal const val BACKUP_FILENAME = "armsx2-settings.json"
     private fun keyForGame(serial: String) = "config.game.$serial"
 
     fun loadGlobal(): Settings {
@@ -392,6 +392,29 @@ object ConfigStore {
 
     fun clearOverrides(serial: String) {
         MainActivityRuntime.prefs.edit { remove(keyForGame(serial)) }
+        writeBackupMirror()
+    }
+
+    /** Every game's own settings, by the key each is stored under. */
+    fun allOverrides(): Map<String, JSONObject> = buildMap {
+        for ((k, v) in MainActivityRuntime.prefs.all) {
+            if (!k.startsWith("config.game.") || v !is String) continue
+            runCatching { JSONObject(v) }.getOrNull()?.let { put(k.removePrefix("config.game."), it) }
+        }
+    }
+
+    /**
+     * Each of [games] stored in place of that game's own settings (an empty set clears them), and
+     * [global] in place of the global settings when given: an import, in one write. The sets have to
+     * be ones [Settings.merge] reads, which is what [GameSettingsTransfer] checks.
+     */
+    fun importSettings(games: Map<String, JSONObject>, global: Settings? = null) {
+        MainActivityRuntime.prefs.edit {
+            for ((key, settings) in games) {
+                if (settings.length() == 0) remove(keyForGame(key)) else putString(keyForGame(key), settings.toString())
+            }
+            if (global != null) putString(KEY_GLOBAL, global.toJson().toString())
+        }
         writeBackupMirror()
     }
 

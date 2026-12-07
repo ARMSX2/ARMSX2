@@ -2276,6 +2276,10 @@ data class Settings(
          *  put one game back on the global settings. */
         val ACHIEVEMENTS_KEYS: List<String> = listOf("achievementsEnabled", "achievementsHardcore", "achievementsNotifications", "achievementsLeaderboardNotifications", "achievementsOverlays", "achievementsLbOverlays", "achievementsSoundEffects", "achievementsEncoreMode", "achievementsSpectatorMode", "achievementsUnofficialTestMode", "achievementsNotificationsDuration", "achievementsLeaderboardsDuration", "achievementsNotificationPosition", "achievementsOverlayPosition", "achievementsNotificationScale")
 
+        /** Fields the whole process shares, so no game has its own: [merge] always takes the global
+         *  value and [diff] never writes them. */
+        val PROCESS_WIDE_KEYS: Set<String> = setOf("pineEnabled", "pineSlot")
+
         /** One per-game INI export at a time. The native side streams it through a single
          *  begin/put/commit state, and a game launch stages one on the launch thread while the UI
          *  thread can be saving settings. */

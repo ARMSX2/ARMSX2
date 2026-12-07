@@ -1249,6 +1249,7 @@ private fun BackupRestoreRows() {
 
     BackupActionRow("💾", "app.backup.export", "app.backup.export.desc", status, busy, doExport)
     BackupActionRow("📥", "app.backup.import", "app.backup.import.desc", "", busy, doImport)
+    GameSettingsTransferRows(busy)
 
     // Factory reset. Sits with Backup/Restore because Export is the thing to do first — the
     // prompt says so. Routed through GlobalConfirm rather than a local overlay: this row is
@@ -1264,6 +1265,152 @@ private fun BackupRestoreRows() {
         }
     }
     BackupActionRow("♻️", "app.reset", "app.reset.desc", "", busy, doReset)
+}
+
+/** Every game's own settings to and from one file, to carry them into another install, such as a
+ *  nightly beside a stable build. The backup above restores this same install. See
+ *  [com.armsx2.config.GameSettingsTransfer]. */
+@Composable
+private fun GameSettingsTransferRows(backupBusy: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    // While asking how much to export: the number of games with their own settings.
+    var exportAsk by remember { mutableStateOf<Int?>(null) }
+    var exportGlobal by remember { mutableStateOf(false) }
+    var plan by remember { mutableStateOf<com.armsx2.config.GameSettingsTransfer.Plan?>(null) }
+    val failed = { e: Throwable -> I18n.get("app.gameSettings.failed").replace("%s", e.message ?: e.javaClass.simpleName) }
+
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        val withGlobal = exportGlobal
+        scope.launch(Dispatchers.IO) {
+            val message = runCatching {
+                val games = context.contentResolver.openOutputStream(uri)?.use {
+                    com.armsx2.GameSettingsFiles.export(context, it, withGlobal)
+                } ?: error("could not open the file")
+                I18n.get("app.gameSettings.exported").replace("%d", games.toString())
+            }.getOrElse(failed)
+            withContext(Dispatchers.Main) {
+                busy = false
+                com.armsx2.ui.ps2.ps2Toast(context, message, long = true)
+            }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch(Dispatchers.IO) {
+            val reading = runCatching { com.armsx2.GameSettingsFiles.read(context, uri) }
+            withContext(Dispatchers.Main) {
+                busy = false
+                reading.fold(
+                    onSuccess = { r ->
+                        r.plan?.let { plan = it }
+                        r.problem?.let { com.armsx2.ui.ps2.ps2Toast(context, I18n.get(it.messageKey), long = true) }
+                    },
+                    onFailure = { com.armsx2.ui.ps2.ps2Toast(context, failed(it), long = true) },
+                )
+            }
+        }
+    }
+
+    val idle = !busy && !backupBusy
+    val doExport = {
+        if (idle) {
+            val games = com.armsx2.GameSettingsFiles.gamesWithSettings()
+            if (games == 0) {
+                com.armsx2.ui.ps2.ps2Toast(context, I18n.get("app.gameSettings.none"))
+            } else {
+                exportAsk = games
+            }
+        }
+    }
+    val doImport = { if (idle) importer.launch(arrayOf("application/json", "application/zip", "*/*")) }
+    BackupActionRow("📤", "app.gameSettings.export", "app.gameSettings.export.desc", "", !idle, doExport)
+    BackupActionRow("🎮", "app.gameSettings.import", "app.gameSettings.import.desc", "", !idle, doImport)
+
+    exportAsk?.let { games ->
+        val save = { withGlobal: Boolean ->
+            exportAsk = null
+            exportGlobal = withGlobal
+            exporter.launch(com.armsx2.GameSettingsFiles.suggestedName())
+        }
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = str("app.gameSettings.export"),
+            message = str("app.gameSettings.exportMessage").replace("%d", games.toString()),
+            choices = listOf(
+                str("action.cancel") to { exportAsk = null },
+                str("app.gameSettings.gamesOnly") to { save(false) },
+                str("app.gameSettings.withGlobal") to { save(true) },
+            ),
+            onDismiss = { exportAsk = null },
+            idPrefix = "gameSettingsExport",
+            focus = 1,
+            primary = 1,
+        )
+    }
+
+    plan?.let { p ->
+        val message = com.armsx2.config.GameSettingsTransfer.describe(p, I18n::get)
+        val run = { withGlobal: Boolean ->
+            plan = null
+            busy = true
+            scope.launch(Dispatchers.IO) {
+                val result = runCatching { com.armsx2.GameSettingsFiles.apply(p, withGlobal) }
+                withContext(Dispatchers.Main) {
+                    busy = false
+                    if (result.isSuccess) com.armsx2.GameSettingsFiles.refreshShownSettings(p, withGlobal)
+                    com.armsx2.ui.ps2.ps2Toast(context, result.fold({ I18n.get("app.gameSettings.imported") }, failed), long = true)
+                }
+            }
+            Unit
+        }
+        when {
+            // Nothing in the file can be stored here: say what was left out, and why.
+            p.applied.isEmpty() && p.global == null -> com.armsx2.ui.common.NotifyOverlay(
+                title = str("app.gameSettings.import"),
+                message = message,
+                onDismiss = { plan = null },
+                idPrefix = "gameSettingsImport",
+            )
+            // Only the global settings can be stored, so that is the one import offered.
+            p.applied.isEmpty() -> com.armsx2.ui.common.ConfirmOverlay(
+                title = str("app.gameSettings.importTitle"),
+                message = message,
+                onConfirm = { run(true) },
+                onDismiss = { plan = null },
+                confirmLabel = str("app.gameSettings.withGlobal"),
+                idPrefix = "gameSettingsImport",
+            )
+            p.global != null -> com.armsx2.ui.common.ChoiceOverlay(
+                title = str("app.gameSettings.importTitle"),
+                message = message,
+                choices = listOf(
+                    str("action.cancel") to { plan = null },
+                    str("app.gameSettings.gamesOnly") to { run(false) },
+                    str("app.gameSettings.withGlobal") to { run(true) },
+                ),
+                onDismiss = { plan = null },
+                idPrefix = "gameSettingsImport",
+                focus = 0,
+                primary = 1,
+            )
+            else -> com.armsx2.ui.common.ConfirmOverlay(
+                title = str("app.gameSettings.importTitle"),
+                message = message,
+                onConfirm = { run(false) },
+                onDismiss = { plan = null },
+                confirmLabel = str("action.import"),
+                idPrefix = "gameSettingsImport",
+            )
+        }
+    }
 }
 
 @Composable
