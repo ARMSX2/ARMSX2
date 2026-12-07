@@ -466,6 +466,7 @@ struct SettingsRootView: View {
             priority: 80,
             orbStyle: .plain,
             onBack: handleControllerBack,
+            onContextMenu: SettingsNavigator.shared.showFocusedInfo,
             onPreviousTab: onPreviousControllerTab,
             onNextTab: onNextControllerTab,
             onBoundary: onControllerBoundary,
@@ -567,42 +568,9 @@ struct SettingsRootView: View {
         .accessibilityHidden(true)
     }
 
+    /// Each page publishes its own order through SettingsForm.
     private var settingsControllerTargetOrder: [String]? {
-        guard let pane = navigationPath.last else {
-            return rootControllerTargetOrder
-        }
-        // Appearance is a long lazy Form; publish its graph before the first row mounts.
-        if pane == .appearance {
-            return AppearanceSettingsView.controllerTargetOrder
-        }
-        if pane == .audio {
-            return AudioSettingsView.controllerTargetOrder
-        }
-        if pane == .gameController {
-            return GamepadSettingsView.controllerTargetOrder(
-                leftInstantDeadzoneEnabled:
-                    settings.controller.gameControllerLeftInstantDeadzoneEnabled,
-                rightInstantDeadzoneEnabled:
-                    settings.controller.gameControllerRightInstantDeadzoneEnabled
-            )
-        }
-        if pane == .controllerMacros {
-            return ControllerMacrosSettingsView.controllerTargetOrder
-        }
-        if pane == .customSkin {
-            // A seed for the deep link until the Virtual Pad Form publishes its own order.
-            return [settings.localized("Automatic Download Custom Skin")]
-        }
-        if pane == .network {
-            return NetworkSettingsView.controllerTargetOrder
-        }
-        if pane == .help {
-            return HelpView.controllerTargetOrder
-        }
-        if pane == .overlay {
-            return OverlaySettingsView.controllerTargetOrder
-        }
-        return nil
+        navigationPath.isEmpty ? rootControllerTargetOrder : nil
     }
 
     private func scheduleControllerDestinationEntry() {
@@ -669,7 +637,7 @@ struct SettingsRootView: View {
     private func presentedSettingsDetail(
         for pane: SettingsPane?
     ) -> some View {
-        settingsDetail(for: pane)
+        SettingsDestination(pane: pane)
             // One inset for every page instead of a spacer in each; the nested scroll view
             // reads it, so the last row settles above the tab bar.
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -678,91 +646,26 @@ struct SettingsRootView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .modifier(
-                SettingsDetailClearLiquidGlassModifier(
-                    decoratesRows: pane != .appearance,
-                    // Shaders always uses Clear Liquid Glass. Its Form cells
-                    // previously remained opaque because this destination was
-                    // explicitly excluded from the shared row installer.
-                    isClear: pane == .shaders
-                        || settings.appearance.clearLiquidGlassUISubSettings
-                )
-            )
-            .environment(
-                \.clearLiquidGlassUIEnabled,
-                pane == .shaders || settings.appearance.clearLiquidGlassUISubSettings
-            )
+            .settingsPageSurface()
+            .environment(\.openSettingsPane, openPane)
     }
 
-    private func openPane(_ pane: SettingsPane) {
-        guard navigationPath.last != pane else { return }
-        navigationPath.append(pane)
-    }
-
-    @ViewBuilder
-    private func settingsDetail(for pane: SettingsPane?) -> some View {
-        switch pane {
-        case .language:
-            LanguageSettingsView()
-        case .appearance:
-            AppearanceSettingsView()
-        case .appIcon:
-            AppIconSettingsView()
-        case .emulator:
-            EmulatorSettingsView()
-        case .graphics:
-            GraphicsSettingsView()
-        case .shaders:
-            ShaderSettingsView()
-        case .texturePacks:
-            TexturePacksView { TextureReplacementSettings() }
-        case .framePacing:
-            FramePacingSettingsView()
-        case .audio:
-            AudioSettingsView()
-        case .network:
-            NetworkSettingsView()
-        case .memoryCards:
-            MemoryCardSettingsView()
-        case .storage:
-            StorageSettingsView()
-        case .diagnostics:
-            DiagnosticsView()
-        case .settingsPresets:
-            SettingsPresetsView()
-        case .retroAchievements:
-            RetroAchievementsSettingsView()
-        case .customSkin:
-            VirtualPadSettingsView(onOpenPane: openPane)
-        case .overlay:
-            OverlaySettingsView()
-        case .gameController:
-            GamepadSettingsView(onOpenPane: openPane)
-        case .controllerMacros:
-            ControllerMacrosSettingsView()
-        case .localMultiplayer:
-            LocalMultiplayerSettingsView()
-        case .virtualPad:
-            VirtualPadSettingsView(onOpenPane: openPane)
-        case .help:
-            HelpView()
-        case .licenses:
-            LicenseView()
-        case .about:
-            SettingsAboutView()
-        case .skinBrowser:
-            SkinBrowserView()
-        case .none:
-            VStack(spacing: 12) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 42))
-                    .foregroundStyle(.secondary)
-                Text(settings.localized("Select a setting"))
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func openPane(_ pane: SettingsPane, at row: String?) {
+        if let row {
+            SettingsNavigator.shared.jump(to: row)
+            controllerInput?.rememberNavigationFocusKey(
+                ControllerAccessibilityNavigationSession.explicitKey(row),
+                forScope: "settings.detail.\(pane.rawValue)"
+            )
         }
+#if targetEnvironment(macCatalyst)
+        selectedPane = pane
+#else
+        if let index = navigationPath.firstIndex(of: pane) {
+            navigationPath.removeSubrange((index + 1)...)
+        } else {
+            navigationPath.append(pane)
+        }
+#endif
     }
 }

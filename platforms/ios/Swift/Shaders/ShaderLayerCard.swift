@@ -123,33 +123,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                 .transition(.opacity)
             }
         }
-        // Own the glass surface inside the stable card identity: a Form cell
-        // resized by the accordion can lose its row decorator for a frame, so
-        // this surface stays mounted while the parameters change.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .glassSurface(
-            clear: true,
-            forceClear: true,
-            materializeTransition: false,
-            cornerRadius: 16
-        )
-        .background {
-            SettingsOwnedClearGlassMarker()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .listRowInsets(
-            EdgeInsets(
-                top: 6,
-                leading: 12,
-                bottom: 6,
-                trailing: 12
-            )
-        )
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
     }
 
     private func shaderPassRow(_ pass: ShaderPassDescriptor) -> some View {

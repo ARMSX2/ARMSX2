@@ -173,7 +173,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                 workspaceActionsSection
 
                 if showsExtra {
-                    Section(settings.localized("Extra")) {
+                    SettingsGroup("Extra") {
                         Toggle(
                             settings.localized("Show Filenames"),
                             isOn: touchShowsFilenamesBinding
@@ -224,7 +224,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     }
 
     private var workspaceActionsSection: some View {
-        Section {
+        SettingsGroup {
             HStack(spacing: 12) {
                 Button {
                     performTouchAction(.activate) {
@@ -273,52 +273,55 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     @ViewBuilder
     private var activeShadersSection: some View {
         Section {
-            if passLibrary.isLoading {
-                HStack { Spacer(); ProgressView(); Spacer() }
-            } else if passLibrary.layers.isEmpty {
-                Text(settings.localized(
-                    activePresetToken.isEmpty
-                        ? "Choose a preset or add a shader."
-                        : "This preset does not declare any shader passes."
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            } else {
-                ForEach(passLibrary.layers) { layer in
-                    ShaderLayerCard(
-                        layer: layer,
-                        model: model,
-                        host: host,
-                        params: params,
-                        showsFilenames: showsFilenames,
-                        controllerInput: controllerInput,
-                        parameters: parameters(for:),
-                        onShare: shareLayer
-                    )
-                        .id(layerScrollAnchorID(layer.id))
+            Group {
+                if passLibrary.isLoading {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                } else if passLibrary.layers.isEmpty {
+                    Text(settings.localized(
+                        activePresetToken.isEmpty
+                            ? "Choose a preset or add a shader."
+                            : "This preset does not declare any shader passes."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else {
+                    ForEach(passLibrary.layers) { layer in
+                        ShaderLayerCard(
+                            layer: layer,
+                            model: model,
+                            host: host,
+                            params: params,
+                            showsFilenames: showsFilenames,
+                            controllerInput: controllerInput,
+                            parameters: parameters(for:),
+                            onShare: shareLayer
+                        )
+                            .id(layerScrollAnchorID(layer.id))
+                    }
                 }
-            }
 
-            Button {
-                performTouchAction(.submenu) {
+                Button {
+                    performTouchAction(.submenu) {
+                        addLayerRequest = ShaderLayerBrowserRequest()
+                    }
+                } label: {
+                    Label(
+                        settings.localized("Add Shader"),
+                        systemImage: "plus.circle.fill"
+                    )
+                    .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .controllerAccessibilityActionTarget(
+                    id: "shader-workspace.add-layer",
+                    label: settings.localized("Add Shader")
+                ) {
                     addLayerRequest = ShaderLayerBrowserRequest()
                 }
-            } label: {
-                Label(
-                    settings.localized("Add Shader"),
-                    systemImage: "plus.circle.fill"
-                )
-                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .controllerAccessibilityActionTarget(
-                id: "shader-workspace.add-layer",
-                label: settings.localized("Add Shader")
-            ) {
-                addLayerRequest = ShaderLayerBrowserRequest()
-            }
+            .settingsCardRows()
         } header: {
             HStack(spacing: 12) {
-                Text(settings.localized("Enabled Shaders"))
+                SettingsGroupTitle("Enabled Shaders")
                 Spacer(minLength: 12)
                 Toggle(
                     settings.localized("Shaders"),
@@ -339,7 +342,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
 
     private func passContent(_ pass: ShaderPassDescriptor) -> some View {
         Form {
-            Section(settings.localized("Parameters")) {
+            SettingsGroup("Parameters") {
                 if params.isLoading {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 } else if parameters(for: pass).isEmpty {
@@ -362,7 +365,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
             }
 
             if !params.params.isEmpty {
-                Section {
+                SettingsGroup {
                     Button {
                         saveRequest = ShaderPresetSaveRequest(
                             token: activePresetToken,

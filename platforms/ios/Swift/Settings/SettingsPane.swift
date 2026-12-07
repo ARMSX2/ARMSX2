@@ -27,13 +27,38 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case licenses
     case about
     case skinBrowser
+    case speedhacks
+    case gameFixes
+    case cpu
+    case emulationOnly
+    case jitStatus
+    case graphicsScreen
+    case graphicsQuality
+    case upscalingHacks
+    case hardwareFixes
+    case virtualPadSkins
+    case virtualPadButtons
+    case virtualPadDynamic
+    case menuSounds
+    case appearanceBackground
+    case appearanceThemes
+    case appearanceColours
+    case appearanceGlass
+    case appearanceNavigation
 
     var id: String { rawValue }
 
+    /// Opened from another page instead of the main list.
+    private static let subpages: Set<SettingsPane> = [
+        .skinBrowser, .controllerMacros, .speedhacks, .gameFixes, .cpu, .emulationOnly, .jitStatus,
+        .graphicsScreen, .graphicsQuality, .upscalingHacks, .hardwareFixes,
+        .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic, .menuSounds,
+        .appearanceBackground, .appearanceThemes, .appearanceColours, .appearanceGlass,
+        .appearanceNavigation,
+    ]
+
     static var rootCases: [SettingsPane] {
-        allCases.filter {
-            $0 != .skinBrowser && $0 != .controllerMacros
-        }
+        allCases.filter { !subpages.contains($0) }
     }
 
     var title: String {
@@ -88,6 +113,42 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "About"
         case .skinBrowser:
             return "Browse Skins"
+        case .speedhacks:
+            return "Speedhacks"
+        case .gameFixes:
+            return "Game Fixes"
+        case .cpu:
+            return "CPU"
+        case .emulationOnly:
+            return "Emulation-Only Mode"
+        case .jitStatus:
+            return "JIT Status"
+        case .graphicsScreen:
+            return "Screen"
+        case .graphicsQuality:
+            return "Renderer and Quality"
+        case .upscalingHacks:
+            return "Upscaling Hacks"
+        case .hardwareFixes:
+            return "Hardware Fixes"
+        case .virtualPadSkins:
+            return "Skins and Layouts"
+        case .virtualPadButtons:
+            return "Buttons and Sticks"
+        case .virtualPadDynamic:
+            return "Dynamic Controls"
+        case .menuSounds:
+            return "Menu Sounds"
+        case .appearanceBackground:
+            return "Background Options"
+        case .appearanceThemes:
+            return "My Themes"
+        case .appearanceColours:
+            return "Text and Icon Colours"
+        case .appearanceGlass:
+            return "Glass and Status Bar"
+        case .appearanceNavigation:
+            return "Controller Navigation"
         }
     }
 
@@ -143,6 +204,42 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "info.circle"
         case .skinBrowser:
             return "square.grid.2x2"
+        case .speedhacks:
+            return "hare"
+        case .gameFixes:
+            return "bandage"
+        case .cpu:
+            return "cpu"
+        case .emulationOnly:
+            return "rectangle.slash"
+        case .jitStatus:
+            return "bolt.horizontal.circle"
+        case .graphicsScreen:
+            return "tv"
+        case .graphicsQuality:
+            return "paintbrush"
+        case .upscalingHacks:
+            return "arrow.up.left.and.arrow.down.right"
+        case .hardwareFixes:
+            return "wrench.and.screwdriver"
+        case .virtualPadSkins:
+            return "paintpalette"
+        case .virtualPadButtons:
+            return "dpad"
+        case .virtualPadDynamic:
+            return "hand.draw"
+        case .menuSounds:
+            return "music.note"
+        case .appearanceBackground:
+            return "photo"
+        case .appearanceThemes:
+            return "square.and.arrow.up"
+        case .appearanceColours:
+            return "textformat"
+        case .appearanceGlass:
+            return "sparkles.rectangle.stack"
+        case .appearanceNavigation:
+            return "gamecontroller"
         }
     }
 }
