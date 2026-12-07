@@ -119,7 +119,9 @@ struct SettingsLink: View {
     private let line: String?
     private let value: String?
     private let row: String?
+    private let icon: String?
     @Environment(\.openSettingsPane) private var openSettingsPane
+    @Environment(\.uiAccentColour) private var accentColour
 
     init(
         _ pane: SettingsPane,
@@ -127,7 +129,8 @@ struct SettingsLink: View {
         title: String? = nil,
         line: String? = nil,
         value: String? = nil,
-        row: String? = nil
+        row: String? = nil,
+        icon: String? = nil
     ) {
         self.pane = pane
         self.id = id
@@ -135,11 +138,18 @@ struct SettingsLink: View {
         self.line = line
         self.value = value
         self.row = row
+        self.icon = icon
     }
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
+                if let icon {
+                    Image(systemName: icon)
+                        .foregroundStyle(accentColour)
+                        .frame(width: 28)
+                        .accessibilityHidden(true)
+                }
                 SettingsRowText(title: title, line: line)
                 Spacer(minLength: 0)
                 if let value { SettingsRowValue(value) }
@@ -148,7 +158,7 @@ struct SettingsLink: View {
                     .opacity(0.6)
                     .accessibilityHidden(true)
             }
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
         }
         .buttonStyle(.plain)
         .controllerAccessibilityActionTarget(
@@ -200,7 +210,7 @@ struct SettingsButton: View {
                     SettingsRowText(title: title, line: line, titleColour: colour)
                     Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
             }
             .buttonStyle(.plain)
             SettingsInfoButton(title: title, text: info)
@@ -236,6 +246,9 @@ struct SettingsLabel: View {
 }
 
 private struct SettingsRowText: View {
+    /// A plain button only takes taps on its label, this reaches the edge of the row.
+    static let tapMargin: CGFloat = -12
+
     let title: String
     let line: String?
     var changed = false

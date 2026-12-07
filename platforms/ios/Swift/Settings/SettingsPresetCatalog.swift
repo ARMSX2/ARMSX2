@@ -3,6 +3,76 @@
 
 import Foundation
 
+/// The only settings a preset changes, apart from Default.
+struct PresetPicture: Equatable {
+    var resolution: Float = 1
+    var fxaa = false
+    var casMode = 0
+    var upscaler = 0
+    var shaders = false
+    var tvShader = 0
+
+    /// One "Internal Resolution: 3x → 1x" line per difference.
+    @MainActor
+    func changes(to new: PresetPicture) -> [String] {
+        func title<ID: Equatable>(_ id: ID, in options: [(id: ID, title: String)]) -> String {
+            options.first { $0.id == id }?.title ?? "\(id)"
+        }
+        var lines: [String] = []
+        if new.resolution != resolution {
+            lines.append(presetChange("Internal Resolution", title(resolution, in: UpscaleOptions.all),
+                                      title(new.resolution, in: UpscaleOptions.all)))
+        }
+        if new.fxaa != fxaa {
+            lines.append(presetChange("FXAA", onOff(fxaa), onOff(new.fxaa)))
+        }
+        if new.casMode != casMode {
+            lines.append(presetChange("CAS Sharpening", onOff(casMode > 0), onOff(new.casMode > 0)))
+        }
+        if new.upscaler != upscaler {
+            lines.append(presetChange("Spatial Upscaler", title(upscaler, in: SettingsOptions.upscaler),
+                                      title(new.upscaler, in: SettingsOptions.upscaler)))
+        }
+        if new.shaders != shaders {
+            lines.append(presetChange("Shaders", onOff(shaders), onOff(new.shaders)))
+        }
+        if new.tvShader != tvShader {
+            lines.append(presetChange("TV/CRT Shader", title(tvShader, in: SettingsOptions.tvShader),
+                                      title(new.tvShader, in: SettingsOptions.tvShader)))
+        }
+        return lines
+    }
+}
+
+/// One line of the question a preset asks first.
+@MainActor
+func presetChange(_ title: String, _ old: String, _ new: String) -> String {
+    let settings = SettingsStore.shared
+    return String(format: settings.localized("%1$@: %2$@ → %3$@"),
+                  settings.localized(title), settings.localized(old), settings.localized(new))
+}
+
+func onOff(_ value: Bool) -> String { value ? "On" : "Off" }
+
+extension SettingsStore {
+    var presetPicture: PresetPicture {
+        get {
+            PresetPicture(resolution: upscaleMultiplier, fxaa: fxaa, casMode: casMode, upscaler: upscaler,
+                          shaders: shaderChainEnabled, tvShader: tvShader)
+        }
+        set {
+            // Only what differs: each of these writes can make the renderer reload.
+            let old = presetPicture
+            if newValue.resolution != old.resolution { upscaleMultiplier = newValue.resolution }
+            if newValue.fxaa != old.fxaa { fxaa = newValue.fxaa }
+            if newValue.casMode != old.casMode { casMode = newValue.casMode }
+            if newValue.upscaler != old.upscaler { upscaler = newValue.upscaler }
+            if newValue.shaders != old.shaders { shaderChainEnabled = newValue.shaders }
+            if newValue.tvShader != old.tvShader { tvShader = newValue.tvShader }
+        }
+    }
+}
+
 enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
     case defaultPreset = "Default"
     case ultraQuality = "Ultra Quality"
@@ -11,67 +81,45 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
     case performance = "Performance"
     case ultraPerformance = "Ultra Performance"
 
+    static let resetMessage = "This resets every setting: emulator, graphics, audio, controls, pad layout, appearance, network and language. Games, BIOS files, memory cards, skins, saved themes and accounts stay."
+
     var id: String { rawValue }
 
     var summary: String {
         switch self {
-        case .defaultPreset:
-            return "Restores ARMSX2 settings to their original defaults."
-        case .ultraQuality:
-            return "Uses 2x internal resolution with FXAA and CAS Sharpening for maximum image quality."
-        case .highQuality:
-            return "Uses native internal resolution with FXAA and CAS Sharpening."
-        case .highQuality30FPS:
-            return "Uses the High Quality configuration and enables OPH Flag Hack for demanding 30 FPS games."
-        case .performance:
-            return "Uses native internal resolution without FXAA or CAS Sharpening to reduce GPU load."
-        case .ultraPerformance:
-            return "Uses the Performance configuration with Emulation-Only Mode. Intended for low-end devices."
+        case .defaultPreset: "Resets all settings."
+        case .ultraQuality: "2x resolution, smooth edges, sharpening."
+        case .highQuality: "1x resolution, smooth edges, sharpening."
+        case .highQuality30FPS: "1.5x resolution, for games that run at 30 FPS."
+        case .performance: "At most 1x resolution, all effects off."
+        case .ultraPerformance: "At most 0.75x resolution, all effects off."
         }
     }
 
-    var detail: String {
+    func picture(from current: PresetPicture) -> PresetPicture {
         switch self {
-        case .defaultPreset:
-            return "Default restores emulator, graphics, audio, frame pacing, overlay, controller, Virtual Pad, layout, network, appearance, and Dynamic Control settings. Imported games, BIOS files, memory cards, skins, presets, and account data are preserved."
-        case .ultraQuality:
-            return "Ultra Quality enables Fast Boot, PNACH Cheats, Widescreen Patches, Fast CDVD, FXAA, CAS Sharpening, and the background in Settings; sets Internal Resolution to 2x (1024x896) and Queue Size to 2. OPH Flag Hack and Emulation-Only Mode are disabled. The selected Virtual Pad skin is preserved."
-        case .highQuality:
-            return "High Quality uses the Ultra Quality settings, including the background in Settings, with Internal Resolution set to 1x Native (512x448). The selected Virtual Pad skin is preserved."
-        case .highQuality30FPS:
-            return "High Quality 30 FPS uses the High Quality graphics and emulation settings, enables OPH Flag Hack, and disables the background in Settings. It does not change the frame-limiter target or the selected Virtual Pad skin."
-        case .performance:
-            return "Performance uses the High Quality settings with FXAA, CAS Sharpening, and the background in Settings disabled. The selected Virtual Pad skin is preserved."
-        case .ultraPerformance:
-            return "Ultra Performance uses the Performance settings, disables the background in Settings, and enables Emulation-Only Mode. This preset is intended for low-end devices and requires an external controller when Virtual Control Layout unloading is enabled. The selected Virtual Pad skin is preserved."
+        case .defaultPreset: PresetPicture()
+        case .ultraQuality: Self.quality(current, resolution: 2)
+        case .highQuality: Self.quality(current, resolution: 1)
+        case .highQuality30FPS: Self.quality(current, resolution: 1.5)
+        // Never up: somebody below the limit would get a slower game.
+        case .performance: PresetPicture(resolution: min(current.resolution, 1))
+        case .ultraPerformance: PresetPicture(resolution: min(current.resolution, 0.75))
         }
     }
 
-    var preservesVirtualPadSkin: Bool {
-        self != .defaultPreset
+    private static func quality(_ current: PresetPicture, resolution: Float) -> PresetPicture {
+        var picture = current
+        picture.resolution = resolution
+        picture.fxaa = true
+        if picture.casMode == 0 { picture.casMode = 1 }
+        return picture
     }
 
+    /// Default resets far more than the picture, so it never counts as active.
     @MainActor
-    func isActive(
-        settings: SettingsStore = .shared,
-        skinLibrary: VPadSkinLibraryStore = .shared
-    ) -> Bool {
-        let configuration = self.configuration
-        let settingsMatch = settings.fastBoot == configuration.fastBoot &&
-            settings.enableCheats == configuration.enableCheats &&
-            settings.enableWidescreenPatches == configuration.enableWidescreenPatches &&
-            settings.fastCDVD == configuration.fastCDVD &&
-            settings.fxaa == configuration.fxaa &&
-            (settings.casMode > 0) == configuration.casSharpening &&
-            settings.vsyncQueueSize == configuration.vsyncQueueSize &&
-            settings.upscaleMultiplier == configuration.upscaleMultiplier &&
-            settings.gameFixEnabled("OPHFlagHack") == configuration.ophFlagHack &&
-            settings.emulationOnlyModeEnabled == configuration.emulationOnlyMode &&
-            settings.appearance.backgroundEnabledInSettings == configuration.showBackgroundInSettings
-        guard settingsMatch else { return false }
-        guard self == .defaultPreset else { return true }
-        return skinLibrary.selectedSkinID == VirtualPadSkin.armsx2Refresh.descriptorID &&
-            settings.controller.virtualPadSkin == .armsx2Refresh
+    func isActive(settings: SettingsStore = .shared) -> Bool {
+        self != .defaultPreset && picture(from: settings.presetPicture) == settings.presetPicture
     }
 
     @MainActor
@@ -86,97 +134,44 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
             ARMSX2Bridge.flushINISettings()
             return
         }
+        settings.presetPicture = picture(from: settings.presetPicture)
+    }
+}
 
-        let configuration = self.configuration
-        settings.fastBoot = configuration.fastBoot
-        settings.enableCheats = configuration.enableCheats
-        settings.enableWidescreenPatches = configuration.enableWidescreenPatches
-        settings.fastCDVD = configuration.fastCDVD
-        settings.fxaa = configuration.fxaa
-        settings.casMode = configuration.casSharpening ? 1 : 0
-        settings.vsyncQueueSize = configuration.vsyncQueueSize
-        settings.upscaleMultiplier = configuration.upscaleMultiplier
-        settings.setGameFix("OPHFlagHack", configuration.ophFlagHack)
-        settings.emulationOnlyModeEnabled = configuration.emulationOnlyMode
-        settings.appearance.backgroundEnabledInSettings = configuration.showBackgroundInSettings
+/// Built-in presets named by imported files, waiting for the player's yes.
+struct FoundPresets {
+    let settings: [BuiltInSettingsPreset]
+    let dynamicControls: [BuiltInDynamicControlPreset]
+
+    init(named names: Set<String> = []) {
+        let names = Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        settings = BuiltInSettingsPreset.allCases.filter { names.contains($0.rawValue.lowercased()) }
+        dynamicControls = BuiltInDynamicControlPreset.allCases.filter { names.contains($0.rawValue.lowercased()) }
     }
 
-    private var configuration: Configuration {
-        switch self {
-        case .defaultPreset:
-            // Only isActive reads this; apply() short-circuits into resetAllDefaults. So it has to
-            // describe what that reset actually leaves behind, and it had drifted on two counts.
-            return Configuration(
-                fastBoot: false,
-                enableCheats: false,
-                enableWidescreenPatches: false,
-                fastCDVD: false,
-                fxaa: false,
-                casSharpening: false,
-                vsyncQueueSize: 4,
-                upscaleMultiplier: 1,
-                ophFlagHack: false,
-                emulationOnlyMode: false,
-                showBackgroundInSettings: true
-            )
-        case .ultraQuality:
-            var configuration = qualityConfiguration(upscaleMultiplier: 2)
-            configuration.showBackgroundInSettings = true
-            return configuration
-        case .highQuality:
-            var configuration = qualityConfiguration(upscaleMultiplier: 1)
-            configuration.showBackgroundInSettings = true
-            return configuration
-        case .highQuality30FPS:
-            var configuration = qualityConfiguration(upscaleMultiplier: 1)
-            configuration.ophFlagHack = true
-            return configuration
-        case .performance:
-            var configuration = qualityConfiguration(upscaleMultiplier: 1)
-            configuration.fxaa = false
-            configuration.casSharpening = false
-            return configuration
-        case .ultraPerformance:
-            var configuration = configurationForPerformance
-            configuration.emulationOnlyMode = true
-            return configuration
+    var isEmpty: Bool { settings.isEmpty && dynamicControls.isEmpty }
+    var resetsEverything: Bool { settings.contains(.defaultPreset) }
+
+    /// What the player is asked about, with `old` as the picture before and `start` as the one
+    /// these presets begin from.
+    @MainActor
+    func changes(from old: PresetPicture, startingAt start: PresetPicture) -> [String] {
+        let store = SettingsStore.shared
+        let end = settings.reduce(start) { $1.picture(from: $0) }
+        var lines: [String] = []
+        if resetsEverything { lines.append(store.localized(BuiltInSettingsPreset.resetMessage)) }
+        lines += old.changes(to: end)
+        // Default puts the Dynamic Controls back as well, so a match now says nothing then.
+        lines += dynamicControls.filter { resetsEverything || !$0.isActive() }.map {
+            String(format: store.localized("Dynamic Controls preset: %@"), store.localized($0.rawValue))
         }
+        return lines
     }
 
-    private var configurationForPerformance: Configuration {
-        var configuration = qualityConfiguration(upscaleMultiplier: 1)
-        configuration.fxaa = false
-        configuration.casSharpening = false
-        return configuration
-    }
-
-    private func qualityConfiguration(upscaleMultiplier: Float) -> Configuration {
-        Configuration(
-            fastBoot: true,
-            enableCheats: true,
-            enableWidescreenPatches: true,
-            fastCDVD: true,
-            fxaa: true,
-            casSharpening: true,
-            vsyncQueueSize: 2,
-            upscaleMultiplier: upscaleMultiplier,
-            ophFlagHack: false,
-            emulationOnlyMode: false
-        )
-    }
-
-    private struct Configuration {
-        var fastBoot: Bool
-        var enableCheats: Bool
-        var enableWidescreenPatches: Bool
-        var fastCDVD: Bool
-        var fxaa: Bool
-        var casSharpening: Bool
-        var vsyncQueueSize: Int
-        var upscaleMultiplier: Float
-        var ophFlagHack: Bool
-        var emulationOnlyMode: Bool
-        var showBackgroundInSettings = false
+    @MainActor
+    func apply() {
+        settings.forEach { $0.apply() }
+        dynamicControls.forEach { $0.apply() }
     }
 }
 

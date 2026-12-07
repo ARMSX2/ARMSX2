@@ -4,9 +4,88 @@
 import SwiftUI
 
 struct CPUSettingsView: View {
+    @State private var settings = SettingsStore.shared
+
+    private static let order = [
+        "settings.emulator.ee-core",
+        "settings.emulator.iop-core",
+        "settings.emulator.vu0-core",
+        "settings.emulator.vu1-core",
+        "settings.emulator.jit-status",
+        "settings.emulator.vu1-interpreter-preset",
+        "settings.emulator.full-interpreter-preset",
+        "settings.emulator.ee-fpu-round",
+        "settings.emulator.vu0-round",
+        "settings.emulator.vu1-round",
+        "settings.emulator.ee-clamp",
+        "settings.emulator.vu-clamp",
+        "settings.emulator.fastmem",
+        "settings.emulator.host-filesystem",
+    ]
+
     var body: some View {
-        SettingsForm {}
-            .navigationTitle(SettingsStore.shared.localized("CPU"))
-            .navigationBarTitleDisplayMode(.inline)
+        SettingsForm(order: Self.order) {
+            SettingsGroup("CPU Recompiler", note: "Restart the game to apply.") {
+                SettingsToggle("EE Core", id: "settings.emulator.ee-core", isOn: Binding(
+                    get: { settings.eeCoreType != 1 },
+                    set: { settings.eeCoreType = $0 ? 2 : 1 }
+                ), value: settings.eeCoreType != 1 ? "ARM64 JIT" : "Interpreter", default: true)
+                SettingsToggle("IOP", id: "settings.emulator.iop-core", isOn: $settings.iopRecompiler,
+                               value: settings.iopRecompiler ? "JIT" : "Interpreter", default: true)
+                SettingsToggle("VU0", id: "settings.emulator.vu0-core", isOn: $settings.vu0Recompiler,
+                               value: settings.vu0Recompiler ? "JIT" : "Interpreter", default: true)
+                SettingsToggle("VU1", id: "settings.emulator.vu1-core", isOn: $settings.vu1Recompiler,
+                               value: settings.vu1Recompiler ? "JIT" : "Interpreter", default: true)
+                SettingsLink(.jitStatus, id: "settings.emulator.jit-status")
+            }
+
+            SettingsGroup("Compatibility", note: "Restart the game to apply.") {
+                SettingsButton("Use VU1 Interpreter Preset", id: "settings.emulator.vu1-interpreter-preset",
+                               line: "Try this first when a game crashes or looks wrong.") {
+                    settings.applyVU1CompatibilityPreset()
+                }
+                SettingsButton("Use Full Interpreter Preset", id: "settings.emulator.full-interpreter-preset",
+                               line: "Much slower. For finding the cause of a problem.") {
+                    settings.applyFullInterpreterPreset()
+                }
+            }
+
+            SettingsGroup("Advanced CPU", note: "Restart the game to apply.") {
+                SettingsNote("Can fix one game and break another.", warning: true)
+                modePicker("EE FPU Round Mode", id: "ee-fpu-round", selection: $settings.eeFpuRoundMode,
+                           labels: SettingsStore.roundModeLabels, default: 3)
+                modePicker("VU0 Round Mode", id: "vu0-round", selection: $settings.vu0RoundMode,
+                           labels: SettingsStore.roundModeLabels, default: 3)
+                modePicker("VU1 Round Mode", id: "vu1-round", selection: $settings.vu1RoundMode,
+                           labels: SettingsStore.roundModeLabels, default: 3)
+                modePicker("EE Clamp Mode", id: "ee-clamp", selection: $settings.eeClampMode,
+                           labels: SettingsStore.eeClampModeLabels, default: 1)
+                modePicker("VU Clamp Mode", id: "vu-clamp", selection: $settings.vuClampMode,
+                           labels: SettingsStore.vuClampModeLabels, default: 1)
+            }
+
+            SettingsGroup("Memory", note: "Restart the game to apply.") {
+                SettingsToggle("Fastmem", id: "settings.emulator.fastmem", isOn: $settings.fastmem,
+                               line: "Turn off if 3D graphics are broken.", default: true)
+                SettingsToggle("Enable Host Filesystem", id: "settings.emulator.host-filesystem",
+                               isOn: $settings.hostFilesystem, line: "For homebrew, not for USB drives.",
+                               info: "Lets PS2 homebrew and ELF tools open files through the host: device.",
+                               default: false)
+            }
+        }
+        .navigationTitle(settings.localized("CPU"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func modePicker(
+        _ title: String,
+        id: String,
+        selection: Binding<Int>,
+        labels: [String],
+        default defaultValue: Int
+    ) -> some View {
+        SettingsPicker(title, id: "settings.emulator.\(id)", selection: selection,
+                       options: labels.enumerated().map { (id: $0.offset, title: $0.element) },
+                       default: defaultValue)
     }
 }

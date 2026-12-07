@@ -1,12 +1,54 @@
-// SpeedhacksSettingsView.swift — speedhacks
+// SpeedhacksSettingsView.swift — trades accuracy for speed
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
 
 struct SpeedhacksSettingsView: View {
+    @State private var settings = SettingsStore.shared
+
+    private static let order = [
+        "settings.emulator.ee-cycle-rate",
+        "settings.emulator.ee-cycle-skip",
+        "settings.emulator.mtvu",
+        "settings.emulator.vu1-instant",
+        "settings.emulator.vu-flag-hack",
+        "settings.emulator.wait-loop-detection",
+        "settings.emulator.intc-stat-hack",
+        "settings.emulator.fast-cdvd",
+    ]
+
     var body: some View {
-        SettingsForm {}
-            .navigationTitle(SettingsStore.shared.localized("Speedhacks"))
-            .navigationBarTitleDisplayMode(.inline)
+        SettingsForm(order: Self.order) {
+            SettingsGroup(note: "Restart the game to apply.") {
+                SettingsNote("Change one at a time and test your game.")
+                SettingsPicker("EE Cycle Rate", id: "settings.emulator.ee-cycle-rate",
+                               selection: $settings.eeCycleRate,
+                               options: SettingsStore.eeCycleRateRange.map {
+                                   (id: $0, title: $0 > 0 ? "+\($0)" : "\($0)")
+                               },
+                               line: "0 is normal. Lower is lighter, higher is riskier.", default: 0)
+                SettingsPicker("EE Cycle Skip", id: "settings.emulator.ee-cycle-skip",
+                               selection: $settings.eeCycleSkip,
+                               options: (0...3).map { (id: $0, title: "\($0)") },
+                               line: "Faster, but can break a game's timing.", default: 0)
+                SettingsToggle("MTVU", id: "settings.emulator.mtvu", isOn: $settings.mtvu,
+                               line: "Runs VU1 on its own thread. Faster in most games.",
+                               info: "On by default. Turn it off for a game that hangs or shows glitches.",
+                               default: true)
+                SettingsToggle("VU1 Instant", id: "settings.emulator.vu1-instant", isOn: $settings.vu1Instant,
+                               info: "On by default. Turn it off for a game that hangs or shows glitches.",
+                               default: true)
+                SettingsToggle("VU Flag Hack", id: "settings.emulator.vu-flag-hack", isOn: $settings.vuFlagHack,
+                               line: "Faster, can break some games.", default: true)
+                SettingsToggle("Wait Loop Detection", id: "settings.emulator.wait-loop-detection",
+                               isOn: $settings.waitLoop, line: "Safe, saves a little power.", default: true)
+                SettingsToggle("INTC Stat Hack", id: "settings.emulator.intc-stat-hack",
+                               isOn: $settings.intcStat, line: "Safe, saves a little power.", default: true)
+                SettingsToggle("Fast CDVD", id: "settings.emulator.fast-cdvd", isOn: $settings.fastCDVD,
+                               line: "Faster loading. Rarely causes problems.", default: false)
+            }
+        }
+        .navigationTitle(settings.localized("Speedhacks"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

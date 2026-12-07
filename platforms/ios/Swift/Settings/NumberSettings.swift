@@ -23,15 +23,18 @@ extension NumberSetting {
 
     /// A stepper: fifteen contiguous values, and people come here wanting an exact one.
     static let vsyncQueueSize = NumberSetting(
-        "Queue Size", in: SettingsStore.vsyncQueueRange, style: .stepper, default: 8)
+        "Queue Size", in: SettingsStore.vsyncQueueRange, style: .stepper,
+        default: SettingsStore.optimalFramePacing.vsyncQueueSize)
 
     static let audioBufferMs = NumberSetting(
         "Buffer Size", in: SettingsStore.audioBufferMsRange, format: .milliseconds,
-        detents: [10, 20, 30, 50, 75, 100, 150, 200], default: 50)
+        detents: [10, 20, 30, 50, 75, 100, 150, 200],
+        default: SettingsStore.optimalFramePacing.audioBufferMs)
 
     static let audioOutputLatencyMs = NumberSetting(
         "Output Latency", in: SettingsStore.audioOutputLatencyMsRange, format: .milliseconds,
-        detents: [5, 10, 15, 20, 30, 50, 100, 200], default: 20)
+        detents: [5, 10, 15, 20, 30, 50, 100, 200],
+        default: SettingsStore.optimalFramePacing.audioOutputLatencyMs)
 
     static let emulatorVolume = NumberSetting(
         "Emulator Volume", in: SettingsStore.emulatorVolumeRange, format: .percent,

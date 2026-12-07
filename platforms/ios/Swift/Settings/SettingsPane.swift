@@ -17,7 +17,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case diagnostics
     case settingsPresets
     case retroAchievements
-    case customSkin
     case overlay
     case gameController
     case controllerMacros
@@ -25,7 +24,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case virtualPad
     case help
     case licenses
-    case about
     case skinBrowser
     case speedhacks
     case gameFixes
@@ -48,17 +46,40 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Opened from another page instead of the main list.
-    private static let subpages: Set<SettingsPane> = [
-        .skinBrowser, .controllerMacros, .speedhacks, .gameFixes, .cpu, .emulationOnly, .jitStatus,
-        .graphicsScreen, .graphicsQuality, .upscalingHacks, .hardwareFixes,
-        .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic, .menuSounds,
-        .appearanceBackground, .appearanceThemes, .appearanceColours, .appearanceGlass,
-        .appearanceNavigation,
+    /// The cards of the main list, top to bottom.
+    static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
+        (nil, [.language]),
+        ("Playing", [.settingsPresets, .emulator, .graphics, .framePacing, .audio, .overlay]),
+        ("Controls", [.virtualPad, .gameController]),
+        ("Look", [.appearance, .shaders, .texturePacks]),
+        ("Games and Saves", [.memoryCards, .retroAchievements, .storage, .network]),
+        ("Help", [.help, .diagnostics, .jitStatus]),
+        ("App", [.appIcon, .licenses]),
     ]
 
-    static var rootCases: [SettingsPane] {
-        allCases.filter { !subpages.contains($0) }
+    static var rootCases: [SettingsPane] { rootGroups.flatMap(\.panes) }
+
+    /// The page with the link to this one, nil for a page in the main list.
+    var parent: SettingsPane? {
+        switch self {
+        case .speedhacks, .gameFixes, .cpu, .emulationOnly:
+            return .emulator
+        case .graphicsScreen, .graphicsQuality, .upscalingHacks, .hardwareFixes:
+            return .graphics
+        case .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic:
+            return .virtualPad
+        case .skinBrowser:
+            return .virtualPadSkins
+        case .controllerMacros, .localMultiplayer:
+            return .gameController
+        case .menuSounds:
+            return .audio
+        case .appearanceBackground, .appearanceThemes, .appearanceColours, .appearanceGlass,
+             .appearanceNavigation:
+            return .appearance
+        default:
+            return nil
+        }
     }
 
     var title: String {
@@ -93,8 +114,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Settings Presets"
         case .retroAchievements:
             return "RetroAchievements"
-        case .customSkin:
-            return "Custom Skin"
         case .overlay:
             return "Overlay (OSD)"
         case .gameController:
@@ -109,8 +128,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Help"
         case .licenses:
             return "Licenses & Credits"
-        case .about:
-            return "About"
         case .skinBrowser:
             return "Browse Skins"
         case .speedhacks:
@@ -184,8 +201,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "slider.horizontal.3"
         case .retroAchievements:
             return "trophy"
-        case .customSkin:
-            return "paintpalette"
         case .overlay:
             return "text.below.photo"
         case .gameController:
@@ -200,8 +215,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "questionmark.circle"
         case .licenses:
             return "doc.text"
-        case .about:
-            return "info.circle"
         case .skinBrowser:
             return "square.grid.2x2"
         case .speedhacks:

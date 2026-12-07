@@ -1,48 +1,50 @@
-// FramePacingSettingsView.swift — consolidated Frame Pacing surface (presets + individual controls)
+// FramePacingSettingsView.swift — frame pacing presets, individual controls and base rates
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
 
 struct FramePacingSettingsView: View {
     @State private var settings = SettingsStore.shared
-    @State private var presetDetailsTarget: FramePacingPreset?
+    @Environment(\.uiAccentColour) private var accentColour
 
     var body: some View {
-        Form {
-            if settings.framePacingPreset == .custom {
-                Text(settings.localized("You've changed individual settings. Pick a preset to return to its values."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section {
+        SettingsForm(order: order) {
+            SettingsGroup("Preset") {
+                if settings.framePacingPreset == .custom {
+                    SettingsNote("You've changed individual settings. Pick a preset to return to its values.")
+                }
                 ForEach(FramePacingPreset.allCases) { preset in
                     presetRow(preset)
                 }
-            } header: {
-                Text(settings.localized("Preset"))
             }
 
-            Section {
-                frameLimiterRows
-
+            SettingsGroup("Individual Settings") {
+                SettingsToggle("Frame Limiter", id: "settings.frame-pacing.limiter",
+                               isOn: $settings.frameLimiterEnabled, default: true)
+                if settings.frameLimiterEnabled {
+                    NumberRow(.targetFPS, value: $settings.targetFPS, settings: settings)
+                        .settingsRow("settings.frame-pacing.target-fps",
+                                     info: "Changes how often the picture updates. The game keeps its normal speed.")
+                } else {
+                    SettingsNote("Limiter is OFF. Games can run above normal speed and may draw more power.",
+                                 warning: true)
+                }
                 NumberRow(.vsyncQueueSize, value: $settings.vsyncQueueSize, settings: settings)
-
-                Toggle(settings.localized("Sync to Host Refresh"), isOn: $settings.syncToHostRefresh)
-                Text(settings.localized("Sync to Host Refresh needs a restart to take effect."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
+                    .settingsRow("settings.frame-pacing.queue-size", line: "Lower responds faster, higher is smoother.")
+                SettingsToggle("Sync to Host Refresh", id: "settings.frame-pacing.sync-to-host-refresh",
+                               isOn: $settings.syncToHostRefresh, line: "Restart the game to apply.", default: false)
                 NumberRow(.audioBufferMs, value: $settings.audioBufferMs, settings: settings)
-
-                NumberRow(.audioOutputLatencyMs, value: $settings.audioOutputLatencyMs,
-                          settings: settings)
-            } header: {
-                Text(settings.localized("Individual Settings"))
+                    .settingsRow("settings.frame-pacing.audio-buffer")
+                NumberRow(.audioOutputLatencyMs, value: $settings.audioOutputLatencyMs, settings: settings)
+                    .settingsRow("settings.frame-pacing.audio-latency")
             }
 
-            Section {
+            SettingsGroup("Base Rates", note: "Frame rates of US/Japan and European games.") {
+                baseRate("NTSC Base Rate", settings.ntscFramerate)
+                baseRate("PAL Base Rate", settings.palFramerate)
+            }
+
+            SettingsGroup {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Frame Pacing to Defaults"),
                     confirmationTitle: settings.localized("Reset Frame Pacing?"),
@@ -58,90 +60,50 @@ struct FramePacingSettingsView: View {
         }
         .navigationTitle(settings.localized("Frame Pacing"))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $presetDetailsTarget) { preset in
-            PresetDetailsSheet(preset: preset)
-        }
     }
 
-    @ViewBuilder
-    private var frameLimiterRows: some View {
-        Toggle(settings.localized("Enable Limiter"), isOn: $settings.frameLimiterEnabled)
-
-        if settings.frameLimiterEnabled {
-            NumberRow(.targetFPS, value: $settings.targetFPS, settings: settings)
-        } else {
-            Text(settings.localized("Limiter is OFF. Games can run above normal speed and may draw more power."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+    private var order: [String] {
+        FramePacingPreset.allCases.map(rowID) + ["settings.frame-pacing.limiter"]
+            + (settings.frameLimiterEnabled ? ["settings.frame-pacing.target-fps"] : [])
+            + [
+                "settings.frame-pacing.queue-size",
+                "settings.frame-pacing.sync-to-host-refresh",
+                "settings.frame-pacing.audio-buffer",
+                "settings.frame-pacing.audio-latency",
+                "settings.frame-pacing.reset-defaults",
+            ]
     }
 
-    @ViewBuilder
+    private func rowID(_ preset: FramePacingPreset) -> String { "settings.frame-pacing.preset.\(preset.label)" }
+
+    private func baseRate(_ title: String, _ rate: Float) -> some View {
+        LabeledContent(settings.localized(title), value: String(format: "%.2f FPS", rate))
+    }
+
     private func presetRow(_ preset: FramePacingPreset) -> some View {
-        Button {
-            settings.framePacingPreset = preset
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(settings.localized(preset.label))
-                        .font(.body)
-                        .controllerFocusedTextColor()
-                    Text(settings.localized(preset.caption))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        let isSelected = settings.framePacingPreset == preset
+        return HStack(spacing: 10) {
+            Button {
+                settings.framePacingPreset = preset
+            } label: {
+                HStack(spacing: 10) {
+                    SettingsLabel(preset.label, line: preset.caption)
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(accentColour)
+                            .accessibilityHidden(true)
+                    }
                 }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    presetDetailsTarget = preset
-                } label: {
-                    Image(systemName: "info.circle")
-                }
-                .accessibilityLabel(settings.localized("Preset details"))
-                .buttonStyle(.borderless)
-                .controllerAccessibilityActionTarget(
-                    label: settings.localized("Preset details")
-                ) {
-                    presetDetailsTarget = preset
-                }
-
-                if settings.framePacingPreset == preset {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityHidden(true)
-                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .frame(minHeight: 44)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            SettingsInfoButton(title: preset.label, text: preset.details)
         }
-        .buttonStyle(.plain)
-        .controllerAccessibilityActionTarget(
-            label: settings.localized(preset.label)
-        ) {
+        .controllerAccessibilityActionTarget(label: settings.localized(preset.label)) {
             settings.framePacingPreset = preset
         }
-    }
-
-}
-
-private struct PresetDetailsSheet: View {
-    let preset: FramePacingPreset
-    private var settings: SettingsStore { SettingsStore.shared }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(settings.localized(preset.details))
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-            }
-            .navigationTitle(settings.localized(preset.label))
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium])
+        .settingsRow(rowID(preset))
     }
 }
 

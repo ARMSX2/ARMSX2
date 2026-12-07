@@ -18,8 +18,12 @@ extension SettingsStore {
     // Read live: the store and the runtime speed paths both write NominalScalar.
     static var storedNominalScalar: Float { ARMSX2Bridge.getINIFloat("Framerate", key: "NominalScalar", defaultValue: 1.0) }
 
+    static let optimalFramePacing = FramePacingPresetValues(
+        vsyncQueueSize: 4, audioOutputLatencyMs: 15, audioBufferMs: 50,
+        targetFPS: 60, syncToHostRefresh: false, frameLimiterEnabled: true)
+
     static let framePacingPresetTable: [FramePacingPreset: FramePacingPresetValues] = [
-        .optimal:      .init(vsyncQueueSize: 4, audioOutputLatencyMs: 15, audioBufferMs:  50, targetFPS: 60, syncToHostRefresh: false, frameLimiterEnabled: true),
+        .optimal:      optimalFramePacing,
         .smooth:       .init(vsyncQueueSize: 8, audioOutputLatencyMs: 20, audioBufferMs:  75, targetFPS: 60, syncToHostRefresh: false, frameLimiterEnabled: true),
         .lowLatency:   .init(vsyncQueueSize: 2, audioOutputLatencyMs: 10, audioBufferMs:  30, targetFPS: 60, syncToHostRefresh: false, frameLimiterEnabled: true),
         .batterySaver: .init(vsyncQueueSize: 8, audioOutputLatencyMs: 30, audioBufferMs: 100, targetFPS: 45, syncToHostRefresh: false, frameLimiterEnabled: true),

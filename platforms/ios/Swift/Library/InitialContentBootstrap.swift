@@ -3,6 +3,12 @@
 
 import Foundation
 
+/// What a scan imported, plus the presets it found. Those wait for the player's yes.
+struct FolderScanResult {
+    let message: String
+    var presets = FoundPresets()
+}
+
 @MainActor
 @Observable
 final class InitialContentBootstrap {
@@ -28,9 +34,9 @@ final class InitialContentBootstrap {
     /// Saves the access granted by UIDocumentPickerViewController and immediately
     /// scans the selected ARMSX2 root for BIOS, games, presets, skins, plus
     /// PRESETS/logo.png and PRESETS/audiopack.zip.
-    func selectARMSX2Folder(_ url: URL) async -> String {
+    func selectARMSX2Folder(_ url: URL) async -> FolderScanResult {
         guard !isRunning else {
-            return "The selected ARMSX2 folder is already being scanned."
+            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
         }
         isRunning = true
         defer { isRunning = false }
@@ -71,17 +77,17 @@ final class InitialContentBootstrap {
                 accessing ? 1 : 0,
                 error.localizedDescription
             )
-            return "ARMSX2 folder access failed: \(error.localizedDescription)"
+            return FolderScanResult(message: "ARMSX2 folder access failed: \(error.localizedDescription)")
         }
     }
 
     /// Resolves the saved bookmark and scans while its security scope is active.
-    func scanSelectedFolder() async -> String {
+    func scanSelectedFolder() async -> FolderScanResult {
         guard !isRunning else {
-            return "The selected ARMSX2 folder is already being scanned."
+            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
         }
         guard let bookmarkData = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
-            return "Select the ARMSX2 folder first."
+            return FolderScanResult(message: "Select the ARMSX2 folder first.")
         }
 
         isRunning = true
@@ -123,7 +129,7 @@ final class InitialContentBootstrap {
             return await importContents(from: rootURL, importsLogoAndAudioPack: false)
         } catch {
             NSLog("[ARMSX2 iOS Folder] bookmark scan failed error=%@", error.localizedDescription)
-            return "The saved ARMSX2 folder could not be opened. Select it again to renew access.\n\(error.localizedDescription)"
+            return FolderScanResult(message: "The saved ARMSX2 folder could not be opened. Select it again to renew access.\n\(error.localizedDescription)")
         }
     }
 
@@ -166,7 +172,7 @@ final class InitialContentBootstrap {
     private func importContents(
         from rootDirectory: URL,
         importsLogoAndAudioPack: Bool
-    ) async -> String {
+    ) async -> FolderScanResult {
         let biosDirectory = URL(
             fileURLWithPath: ARMSX2Bridge.biosDirectory(),
             isDirectory: true
@@ -188,7 +194,7 @@ final class InitialContentBootstrap {
         // folder, so no view exists to receive the change notification. Keep
         // the shared library invalidated until the tab mounts again.
         BIOSLibraryState.shared.markNeedsRefresh()
-        let appliedPresets = applyPresetFiles(named: preparation.presetNames)
+        let presets = FoundPresets(named: preparation.presetNames)
         // A rescan must not bring back a removed logo or reset the menu sounds.
         let logoImport = importLogoImage(
             importsLogoAndAudioPack ? preparation.logoImage : nil
@@ -229,7 +235,7 @@ final class InitialContentBootstrap {
             logoImport.imported ? 1 : 0,
             audioPackImport.found ? 1 : 0,
             audioPackImport.imported ? 1 : 0,
-            appliedPresets.joined(separator: ", ")
+            (presets.settings.map(\.rawValue) + presets.dynamicControls.map(\.rawValue)).joined(separator: ", ")
         )
 
         var summary = [
@@ -242,11 +248,6 @@ final class InitialContentBootstrap {
         if gameImport.failed > 0 {
             summary.append("Games that could not be imported: \(gameImport.failed).")
         }
-        if !appliedPresets.isEmpty {
-            summary.append("Presets applied: \(appliedPresets.joined(separator: ", ")).")
-        } else {
-            summary.append("No matching built-in preset files were found.")
-        }
         if skinImport.failed > 0 {
             summary.append("Skins that could not be imported: \(skinImport.failed).")
         }
@@ -254,27 +255,19 @@ final class InitialContentBootstrap {
             summary.append("Default skin and layout: \(selectedDefaultName).")
         }
         guard importsLogoAndAudioPack else {
-            return summary.joined(separator: "\n")
+            return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
         }
         if logoImport.imported {
             summary.append("Logo: PRESETS/logo.png imported.")
         } else if let errorDescription = logoImport.errorDescription {
             summary.append("Logo could not be imported: \(errorDescription)")
-        } else if logoImport.found {
-            summary.append("Logo: PRESETS/logo.png is unchanged since the last import.")
-        } else {
-            summary.append("No PRESETS/logo.png was found.")
         }
         if audioPackImport.imported {
             summary.append("Audio pack: PRESETS/audiopack.zip imported.")
         } else if let errorDescription = audioPackImport.errorDescription {
             summary.append("Audio pack could not be imported: \(errorDescription)")
-        } else if audioPackImport.found {
-            summary.append("Audio pack: PRESETS/audiopack.zip is unchanged since the last import.")
-        } else {
-            summary.append("No audiopack.zip was found.")
         }
-        return summary.joined(separator: "\n")
+        return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
     }
 
     private func importLogoImage(_ sourceURL: URL?) -> InitialLogoImportResult {
@@ -330,23 +323,6 @@ final class InitialContentBootstrap {
         let currentDefault = ARMSX2Bridge.defaultBIOSName()
         guard !validBIOSes.contains(where: { $0.fileName == currentDefault }) else { return }
         ARMSX2Bridge.setDefaultBIOS(firstValidBIOS.fileName)
-    }
-
-    private func applyPresetFiles(named normalizedNames: Set<String>) -> [String] {
-        var applied: [String] = []
-
-        for preset in BuiltInSettingsPreset.allCases
-        where normalizedNames.contains(InitialContentFileInstaller.normalizedPresetName(preset.rawValue)) {
-            preset.apply()
-            applied.append(preset.rawValue)
-        }
-
-        for preset in BuiltInDynamicControlPreset.allCases
-        where normalizedNames.contains(InitialContentFileInstaller.normalizedPresetName(preset.rawValue)) {
-            preset.apply()
-            applied.append(preset.rawValue)
-        }
-        return applied
     }
 
     // Lost folder access asks the player to pick the folder again, and that must not
