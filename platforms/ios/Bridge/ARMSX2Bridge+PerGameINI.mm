@@ -65,7 +65,7 @@ static void ARMSX2SetPatchEnableListForIdentity(NSArray<NSString*>* values, cons
         si.SetStringList(section.UTF8String ?: "", key.UTF8String ?: "", list);
 
     // Left over from the old per-game switch, it would keep this game's cheats off.
-    if ([section isEqualToString:@"Cheats"] && !si.GetBoolValue("EmuCore", "EnableCheats", true))
+    if (!list.empty() && [section isEqualToString:@"Cheats"] && !si.GetBoolValue("EmuCore", "EnableCheats", true))
         si.DeleteValue("EmuCore", "EnableCheats");
 
     Error error;

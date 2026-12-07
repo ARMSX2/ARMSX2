@@ -318,6 +318,7 @@ struct SettingsInfoButton: View {
     @Environment(\.controllerAccessibilityTargetFocused) private var isFocused
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.uiContentTextColour) private var textColour
 
     var body: some View {
         if let text {
@@ -331,7 +332,7 @@ struct SettingsInfoButton: View {
                         Image(systemName: "info.circle")
                     }
                 }
-                .foregroundStyle(accentColour)
+                .foregroundStyle(textColour)
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle().inset(by: -6))
             }

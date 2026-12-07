@@ -126,7 +126,7 @@ extension NumberSetting {
     static let skipDrawStart = NumberSetting(
         "Skipdraw Start", in: SettingsStore.skipDrawRange, style: .field, default: 0)
     static let skipDrawEnd = NumberSetting(
-        "Skipdraw End", in: SettingsStore.skipDrawRange, style: .field, default: 0)
+        "Skipdraw End", in: SettingsStore.skipDrawRange, style: .field)
     static let cpuSpriteRenderBw = NumberSetting(
         "CPU Sprite Render BW", in: SettingsStore.cpuSpriteRenderBwRange, style: .field, default: 0)
 }
