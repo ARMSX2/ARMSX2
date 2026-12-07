@@ -54,5 +54,6 @@ void ARMSX2StoreDerivedPerGameHackClaims(INISettingsInterface& si);
 BOOL ARMSX2PerGameIdentityForISO(NSString* isoName, std::string* serial, u32* crc);
 BOOL ARMSX2PerGameIdentityForCurrentGame(std::string* serial, u32* crc);
 std::string ARMSX2PerGameSettingsPath(const std::string& serial, u32 crc);
+bool ARMSX2LoadPerGameSettingsForWrite(INISettingsInterface& si);
 BOOL ARMSX2IsArchiveJunkName(NSString* name);
 void ARMSX2RequestPerGameSettingsReload();

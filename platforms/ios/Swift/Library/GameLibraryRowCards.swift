@@ -72,6 +72,7 @@ struct GameLibraryTouchRow: View {
                                     systemImage: "externaldrive"
                                 )
                             }
+                            GameOwnSettingsMark(game: game)
                             if !style.hideRegionFlag, let flag = game.regionFlag {
                                 Text(flag).accessibilityLabel(
                                     style.regionLabel
@@ -116,6 +117,7 @@ struct GameLibraryTouchRow: View {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .accessibilityLabel(game.displayName)
+        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry
@@ -206,6 +208,7 @@ struct GameLibraryControllerRow: View {
                             if game.isExternal {
                                 Label(style.externalLabel, systemImage: "externaldrive")
                             }
+                            GameOwnSettingsMark(game: game)
                             if !style.hideRegionFlag, let flag = game.regionFlag {
                                 Text(flag).accessibilityLabel(style.regionLabel)
                             }
@@ -254,6 +257,7 @@ struct GameLibraryControllerRow: View {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .accessibilityLabel(game.displayName)
+        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
         .observeGameLibraryCardLongPress(
             onTouchBegan: actions.suppressThemeShortcutForGameCardTouch
         ) {

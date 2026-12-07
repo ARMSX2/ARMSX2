@@ -469,7 +469,23 @@ BOOL ARMSX2PerGameIdentityForCurrentGame(std::string* serial, u32* crc)
 std::string ARMSX2PerGameSettingsPath(const std::string& serial, u32 crc)
 {
     FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), false);
-    return VMManager::GetGameSettingsPath(serial, crc);
+    const std::string path = VMManager::GetGameSettingsPath(serial, crc);
+    if (!serial.empty() && !FileSystem::FileExists(path.c_str())) {
+        // The core falls back to an old <CRC>.ini, and a new serial file would hide it.
+        std::string crcPath = VMManager::GetGameSettingsPath({}, crc);
+        if (FileSystem::FileExists(crcPath.c_str()))
+            return crcPath;
+    }
+    return path;
+}
+
+// Saving a file that could not be read would replace it with only the new keys.
+bool ARMSX2LoadPerGameSettingsForWrite(INISettingsInterface& si)
+{
+    if (si.Load() || !FileSystem::FileExists(si.GetFileName().c_str()))
+        return true;
+    NSLog(@"[ARMSX2Bridge] Game settings not saved, cannot read %@", ARMSX2NSStringFromStdString(si.GetFileName()));
+    return false;
 }
 
 BOOL ARMSX2IsArchiveJunkName(NSString* name)

@@ -7,7 +7,7 @@ private struct PerGameShaderCatalogRequest: Identifiable {
     let id = "per-game-shader-catalog"
 }
 
-/// Three states, not the global section's two: Use Global, Off, and a preset of this game's own.
+/// Three states, not the global section's two: Same, Off, and a preset of this game's own.
 /// The preset row is a Button and not a link, because the wide panel has no navigation stack.
 struct PerGameShaderSection: View {
     let enabled: Bool
@@ -21,36 +21,12 @@ struct PerGameShaderSection: View {
     @State private var catalogRequest: PerGameShaderCatalogRequest?
 
     var body: some View {
-        Section {
-            Picker(settings.localized("Shaders"), selection: $chain) {
-                Text(settings.localized("Use Global")).tag(-1)
-                Text(settings.localized("Off")).tag(0)
-                Text(settings.localized("On")).tag(1)
-            }
-            .controllerAccessibilityOptionsPickerTarget(
-                id: "per-game.graphics.shader-chain",
-                label: settings.localized("Shader Chain"),
-                selection: $chain,
-                options: [
-                    (-1, settings.localized("Use Global")),
-                    (0, settings.localized("Off")),
-                    (1, settings.localized("On")),
-                ]
-            )
-            .disabled(!enabled)
+        PerGameGroup("Shaders", note: "Slider values belong to the preset, so games on the same preset share them.") {
+            PerGamePicker("Shaders", id: "per-game.graphics.shader-chain", selection: $chain,
+                          isOn: settings.shaderChainEnabled)
+                .disabled(!enabled)
 
-            Button {
-                catalogRequest = PerGameShaderCatalogRequest()
-            } label: {
-                Label(
-                    settings.localized("Download Shaders"),
-                    systemImage: "arrow.down.circle"
-                )
-            }
-            .controllerAccessibilityActionTarget(
-                id: "per-game.graphics.download-shaders",
-                label: settings.localized("Download Shaders")
-            ) {
+            PerGameButton("Download Shaders", id: "per-game.graphics.download-shaders", icon: "arrow.down.circle") {
                 catalogRequest = PerGameShaderCatalogRequest()
             }
             .sheet(item: $catalogRequest) { _ in
@@ -87,25 +63,12 @@ struct PerGameShaderSection: View {
                 .disabled(!enabled)
 
                 if showsClearPresetAction, !presetRef.isEmpty {
-                    Button(role: .destructive) {
-                        presetRef = ""
-                    } label: {
-                        Text(settings.localized("Clear Preset"))
-                    }
-                    .controllerAccessibilityActionTarget(
-                        id: "per-game.graphics.clear-shader-preset",
-                        label: settings.localized("Clear Preset")
-                    ) {
+                    PerGameButton("Clear Preset", id: "per-game.graphics.clear-shader-preset", role: .destructive) {
                         presetRef = ""
                     }
                     .disabled(!enabled)
-                    .foregroundStyle(.red)
                 }
             }
-        } header: {
-            Text(settings.localized("Shaders"))
-        } footer: {
-            Text(settings.localized("Use Global follows the Shaders page. Off turns shaders off for this game only. Slider values belong to the preset, so games on the same preset share them."))
         }
     }
 

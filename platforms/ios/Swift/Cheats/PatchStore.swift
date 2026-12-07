@@ -48,7 +48,7 @@ final class PatchStore {
 
         var message: String {
             switch self {
-            case .success: return "Patch installed. Some changes apply after restarting the game."
+            case .success: return "Patch installed. Some changes apply after you restart the game."
             case .invalid(let reason): return "This is not a valid patch: \(reason)"
             case .blockedByHardcore: return "Enabling cheats and patches is blocked while RetroAchievements Hardcore Mode is enabled."
             case .noIdentity: return "ARMSX2 could not find a safe patch location for this game."
@@ -322,16 +322,6 @@ final class PatchStore {
             return
         }
 
-        // Per-game patch keys are written to the game INI regardless of the master
-        // overrides toggle. Block the write when overrides are off so stale keys
-        // don't linger and apply on the next boot.
-        if launchContext == .inGame,
-           !ARMSX2Bridge.getPerGameINIBoolForCurrentGame("ARMSX2iOS/PerGame", key: "Enabled", defaultValue: false)
-        {
-            applyFeedback("Per-game overrides are off — enable them in Per-Game Settings to save cheats for this game.", kind: .error)
-            return
-        }
-
         var names = enableList(forISO: isoName, isCheat: entry.isCheat)
         if let index = names.firstIndex(where: { $0.caseInsensitiveCompare(entry.name) == .orderedSame }) {
             names.remove(at: index)
@@ -363,13 +353,6 @@ final class PatchStore {
 
     func setAllNamedEntries(enabled: Bool) {
         guard canManageInstalledFiles else { return }
-
-        if enabled, launchContext == .inGame,
-           !ARMSX2Bridge.getPerGameINIBoolForCurrentGame("ARMSX2iOS/PerGame", key: "Enabled", defaultValue: false)
-        {
-            applyFeedback("Per-game overrides are off — enable them in Per-Game Settings to save cheats for this game.", kind: .error)
-            return
-        }
 
         let hcBlocks = Self.hardcoreBlocksPnachContent()
         let existingPatch = enabled ? enableList(forISO: isoName, isCheat: false) : []
@@ -589,7 +572,7 @@ final class PatchStore {
         }
         let result = messages.isEmpty ? "No patches imported." : messages.joined(separator: "\n")
         applyFeedback(
-            anySuccess ? "Import complete.\n\(result)\nSome changes apply after restarting the game." : result,
+            anySuccess ? "Import complete.\n\(result)\nSome changes apply after you restart the game." : result,
             kind: anySuccess ? .success : .error
         )
         return result

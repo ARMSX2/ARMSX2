@@ -9,7 +9,6 @@
 #include "PerGameOverrides.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
-#include "common/FileSystem.h"
 #include "common/Error.h"
 
 #include <vector>
@@ -27,8 +26,7 @@ static NSArray<NSString*>* ARMSX2PatchEnableListForIdentity(const std::string& s
     if (serial.empty() || crc == 0)
         return @[];
 
-    const std::string settingsPath = VMManager::GetGameSettingsPath(serial, crc);
-    INISettingsInterface si(settingsPath);
+    INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
     if (!si.Load())
         return @[];
 
@@ -49,10 +47,9 @@ static void ARMSX2SetPatchEnableListForIdentity(NSArray<NSString*>* values, cons
     if (serial.empty() || crc == 0)
         return;
 
-    FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), false);
-    const std::string settingsPath = VMManager::GetGameSettingsPath(serial, crc);
-    INISettingsInterface si(settingsPath);
-    si.Load();
+    INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
+    if (!ARMSX2LoadPerGameSettingsForWrite(si))
+        return;
 
     std::vector<std::string> list;
     list.reserve(values.count);
@@ -95,7 +92,8 @@ static void ARMSX2MutatePerGameINI(NSString* isoName, NSString* section, NSStrin
     if (!ARMSX2PerGameIdentityForISO(isoName, &serial, &crc))
         return;
     INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
-    si.Load();
+    if (!ARMSX2LoadPerGameSettingsForWrite(si))
+        return;
     mutate(si);
     ARMSX2SyncClaimsIfPinnedHackKey(si, section, key);
     Error error;

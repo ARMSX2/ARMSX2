@@ -268,7 +268,7 @@ static NSArray<NSString*>* ARMSX2SupportedAudioPackRoles()
         const std::string serial = VMManager::GetDiscSerial();
         const u32 crc = VMManager::GetDiscCRC();
         if (crc != 0) {
-            INISettingsInterface si(VMManager::GetGameSettingsPath(serial, crc));
+            INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
             if (si.Load() &&
                 (si.ContainsValue("SPU2/Output", "StandardVolume") ||
                  si.ContainsValue("SPU2/Output", "FastForwardVolume"))) {

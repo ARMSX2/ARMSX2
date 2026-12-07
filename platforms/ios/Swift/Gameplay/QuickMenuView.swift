@@ -34,7 +34,6 @@ struct QuickMenuView: View {
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void
-    let onClearCache: () -> Void
     let onBackToMenu: () -> Void
     let onStop: () -> Void
     let onResume: () -> Void
@@ -215,6 +214,7 @@ struct QuickMenuView: View {
         case .retroAchievements: ControllerTargetID.retroAchievements
         case .padLayout: ControllerTargetID.editPadLayout
         case .resetROM: ControllerTargetID.resetROM
+        case .clearCache: ControllerTargetID.clearCache
         case .changeDisc: ControllerTargetID.changeDisc
         case .reportProblem: ControllerTargetID.reportProblem
         }
@@ -300,7 +300,7 @@ struct QuickMenuView: View {
         } else if matches("Reset ROM") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
-            onClearCache()
+            onOpen(.clearCache)
         } else if matches("Back to Menu") {
             onBackToMenu()
         } else {
@@ -673,7 +673,7 @@ struct QuickMenuView: View {
             }
             .accessibilityHint(
                 settings.localized(
-                    "Open this game's controller settings with per-game overrides enabled"
+                    "Controller settings for all games"
                 )
             )
         }
@@ -738,9 +738,10 @@ struct QuickMenuView: View {
             OverlayActionRow(
                 controllerNavigationID: ControllerTargetID.clearCache,
                 label: settings.localized("Clear Current Game Cache"),
-                systemImage: "trash.slash",
-                action: onClearCache
-            )
+                systemImage: "trash.slash"
+            ) {
+                onOpen(.clearCache)
+            }
         }
         OverlayActionRow(
             controllerNavigationID: ControllerTargetID.backToMenu,

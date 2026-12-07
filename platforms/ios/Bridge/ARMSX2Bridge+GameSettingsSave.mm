@@ -4,21 +4,149 @@
 #import "ARMSX2BridgeInternal.h"
 
 #include "Config.h"
-#include "VMManager.h"
+#include "AutoTune/AutoTuneApplier.h"
+#include "PerGameOverrides.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "common/FileSystem.h"
 #include "common/Error.h"
 
 #include "IOSRuntime.h"
 
+#include <algorithm>
 #include <cstdio>
-#include <limits>
+#include <iterator>
+#include <string_view>
 
-static constexpr int ARMSX2UseGlobalIntSentinel = -1;
-// "Use global" markers. Out of band for their ranges: upscale is positive, the int keys start
-// at 0, AspectRatio uses an empty string.
-static constexpr float ARMSX2UseGlobalFloatSentinel = -1.0f;
-static constexpr int ARMSX2TriFilterUseGlobalSentinel = std::numeric_limits<int>::min();
+struct ARMSX2PerGameINIKey {
+    const char* section;
+    const char* key;
+};
+
+// Every key a row in the per-game panel can write. Reset All deletes them, and one of them
+// present means the game has its own settings.
+static constexpr ARMSX2PerGameINIKey kARMSX2PerGameSettingKeys[] = {
+    {"EmuCore", "EnableFastBoot"},
+    {"EmuCore", "EnableGameFixes"},
+    {"EmuCore", "EnableWideScreenPatches"},
+    {"EmuCore", "EnableNoInterlacingPatches"},
+    {"EmuCore/CPU", "FPU.Roundmode"},
+    {"EmuCore/CPU", "VU0.Roundmode"},
+    {"EmuCore/CPU", "VU1.Roundmode"},
+    {"EmuCore/CPU/Recompiler", "EnableEE"},
+    {"EmuCore/CPU/Recompiler", "EnableIOP"},
+    {"EmuCore/CPU/Recompiler", "EnableVU0"},
+    {"EmuCore/CPU/Recompiler", "EnableVU1"},
+    {"EmuCore/CPU/Recompiler", "fpuOverflow"},
+    {"EmuCore/CPU/Recompiler", "fpuExtraOverflow"},
+    {"EmuCore/CPU/Recompiler", "fpuFullMode"},
+    {"EmuCore/CPU/Recompiler", "vu0Overflow"},
+    {"EmuCore/CPU/Recompiler", "vu0ExtraOverflow"},
+    {"EmuCore/CPU/Recompiler", "vu0SignOverflow"},
+    {"EmuCore/CPU/Recompiler", "vu1Overflow"},
+    {"EmuCore/CPU/Recompiler", "vu1ExtraOverflow"},
+    {"EmuCore/CPU/Recompiler", "vu1SignOverflow"},
+    {"EmuCore/Speedhacks", "EECycleRate"},
+    {"EmuCore/Speedhacks", "EECycleSkip"},
+    {"EmuCore/Speedhacks", "vuThread"},
+    {"EmuCore/Gamefixes", "VuAddSubHack"},
+    {"EmuCore/Gamefixes", "XgKickHack"},
+    {"EmuCore/Gamefixes", "EETimingHack"},
+    {"EmuCore/Gamefixes", "InstantDMAHack"},
+    {"EmuCore/Gamefixes", "SoftwareRendererFMVHack"},
+    {"EmuCore/Gamefixes", "SkipMPEGHack"},
+    {"EmuCore/Gamefixes", "OPHFlagHack"},
+    {"EmuCore/Gamefixes", "DMABusyHack"},
+    {"EmuCore/Gamefixes", "VIF1StallHack"},
+    {"EmuCore/Gamefixes", "GIFFIFOHack"},
+    {"EmuCore/Gamefixes", "GoemonTlbHack"},
+    {"EmuCore/Gamefixes", "IbitHack"},
+    {"EmuCore/Gamefixes", "VUSyncHack"},
+    {"EmuCore/Gamefixes", "VUOverflowHack"},
+    {"EmuCore/Gamefixes", "BlitInternalFPSHack"},
+    {"EmuCore/Gamefixes", "FullVU0SyncHack"},
+    {"EmuCore/GS", "upscale_multiplier"},
+    {"EmuCore/GS", "AspectRatio"},
+    {"EmuCore/GS", "filter"},
+    {"EmuCore/GS", "hw_mipmap"},
+    {"EmuCore/GS", "accurate_blending_unit"},
+    {"EmuCore/GS", "deinterlace_mode"},
+    {"EmuCore/GS", "TriFilter"},
+    {"EmuCore/GS", "Renderer"},
+    {"EmuCore/GS", "Upscaler"},
+    {"EmuCore/GS", "fxaa"},
+    {"EmuCore/GS", "CASMode"},
+    {"EmuCore/GS", "CASSharpness"},
+    {"EmuCore/GS", "ShadeBoost"},
+    {"EmuCore/GS", "ShadeBoost_Brightness"},
+    {"EmuCore/GS", "ShadeBoost_Contrast"},
+    {"EmuCore/GS", "ShadeBoost_Saturation"},
+    {"EmuCore/GS", "ShadeBoost_Gamma"},
+    {"EmuCore/GS", "TVShader"},
+    {"EmuCore/GS", "ShaderChainEnabled"},
+    {"EmuCore/GS", "ShaderChainPresetRef"},
+    {"EmuCore/GS", "ShaderChainPreset"},
+    {"EmuCore/GS", "MaxAnisotropy"},
+    {"EmuCore/GS", "dithering_ps2"},
+    {"EmuCore/GS", "pcrtc_offsets"},
+    {"EmuCore/GS", "pcrtc_overscan"},
+    {"EmuCore/GS", "pcrtc_antiblur"},
+    {"EmuCore/GS", "disable_interlace_offset"},
+    {"EmuCore/GS", "IntegerScaling"},
+    {"EmuCore/GS", "SkipDuplicateFrames"},
+    {"EmuCore/GS", "HWAccurateAlphaTest"},
+    {"EmuCore/GS", "HWDownloadMode"},
+    {"EmuCore/GS", "UserHacks"},
+    {"EmuCore/GS", "UserHacks_HalfPixelOffset"},
+    {"EmuCore/GS", "UserHacks_round_sprite_offset"},
+    {"EmuCore/GS", "UserHacks_align_sprite_X"},
+    {"EmuCore/GS", "UserHacks_merge_pp_sprite"},
+    {"EmuCore/GS", "UserHacks_ForceEvenSpritePosition"},
+    {"EmuCore/GS", "UserHacks_TCOffsetX"},
+    {"EmuCore/GS", "UserHacks_TCOffsetY"},
+    {"EmuCore/GS", "UserHacks_SkipDraw_Start"},
+    {"EmuCore/GS", "UserHacks_SkipDraw_End"},
+    {"EmuCore/GS", "UserHacks_TextureInsideRt"},
+    {"EmuCore/GS", "UserHacks_DisableDepthSupport"},
+    {"EmuCore/GS", "UserHacks_CPUCLUTRender"},
+    {"EmuCore/GS", "UserHacks_GPUTargetCLUTMode"},
+    {"EmuCore/GS", "LoadTextureReplacements"},
+    {"EmuCore/GS", "LoadTextureReplacementsAsync"},
+    {"EmuCore/GS", "PrecacheTextureReplacements"},
+    {"EmuCore/GS", "VsyncQueueSize"},
+    {"EmuCore/GS", "SyncToHostRefreshRate"},
+    {"SPU2/Output", "StandardVolume"},
+    {"SPU2/Output", "FastForwardVolume"},
+    {"SPU2/Output", "BufferMS"},
+    {"SPU2/Output", "OutputLatencyMS"},
+    {"Framerate", "NominalScalar"},
+    {"ARMSX2iOS/FramePacing", "Preset"},
+    {"ARMSX2iOS/FramePacing", "TargetFPS"},
+    {"Achievements", "Enabled"},
+    {"Achievements", "ChallengeMode"},
+    {"ARMSX2iOS/UI", "InvertLeftStickX"},
+    {"ARMSX2iOS/UI", "InvertLeftStickY"},
+    {"ARMSX2iOS/UI", "InvertRightStickX"},
+    {"ARMSX2iOS/UI", "InvertRightStickY"},
+    {"Pad1", "PressureModifier"},
+};
+
+// Settings without a row, or that only go with one. Reset All deletes these too.
+static constexpr ARMSX2PerGameINIKey kARMSX2PerGameResetOnlyKeys[] = {
+    {"ARMSX2iOS/PerGame", "Enabled"},
+    {"ARMSX2iOS/PerGame", "ManualMTVU"},
+    {"ARMSX2iOS/PerGame", "ManualMTVUVersion"},
+    {"ARMSX2iOS/FramePacing", "DynamicResolution"},
+    {"EmuCore", "EnablePatches"},
+    {"EmuCore", "AutoTune"},
+    // Older builds saved the EE Core choice in these two, which the core never read.
+    {"EmuCore/CPU", "CoreType"},
+    {"EmuCore/CPU", "UseArm64Dynarec"},
+    {"EmuCore/GS", "UserHackOverrides"},
+    {"EmuCore/GS", "GSBackThreadMode"},
+    {"EmuCore/GS", "HWScaler"},
+    {"EmuCore/Speedhacks", "iopThread"},
+    {"EmuCore/Speedhacks", "DynamicEECycleRate"},
+};
 
 // Older builds stamped deinterlace_mode 7 into every per-game file with overrides on. Nobody
 // picked that deliberately, Blend BFF was offered as 6, so drop it and let Automatic apply again.
@@ -54,254 +182,125 @@ void ARMSX2MigratePerGameDeinterlaceBlend(SettingsInterface* si)
     std::fflush(stderr);
 }
 
-static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
-                                                u32 crc,
-                                                NSDictionary<NSString*, id>* s)
+void ARMSX2ReplacePerGameNullRenderer()
 {
-    BOOL enabled = [s[ARMSX2PerGameKeyEnabled] boolValue];
-    float upscaleMultiplier = s[ARMSX2PerGameKeyUpscaleMultiplier] ? [s[ARMSX2PerGameKeyUpscaleMultiplier] floatValue] : ARMSX2UseGlobalFloatSentinel;
-    NSString* aspectRatio = [s[ARMSX2PerGameKeyAspectRatio] isKindOfClass:NSString.class] ? s[ARMSX2PerGameKeyAspectRatio] : @"";
-    int textureFiltering = s[ARMSX2PerGameKeyTextureFiltering] ? [s[ARMSX2PerGameKeyTextureFiltering] intValue] : ARMSX2UseGlobalIntSentinel;
-    int hardwareMipmapping = s[ARMSX2PerGameKeyHardwareMipmapping] ? [s[ARMSX2PerGameKeyHardwareMipmapping] intValue] : ARMSX2UseGlobalIntSentinel;
-    int blendingAccuracy = s[ARMSX2PerGameKeyBlendingAccuracy] ? [s[ARMSX2PerGameKeyBlendingAccuracy] intValue] : ARMSX2UseGlobalIntSentinel;
-    int interlaceMode = s[ARMSX2PerGameKeyInterlaceMode] ? [s[ARMSX2PerGameKeyInterlaceMode] intValue] : ARMSX2UseGlobalIntSentinel;
-    int trilinearFiltering = s[ARMSX2PerGameKeyTrilinearFiltering] ? [s[ARMSX2PerGameKeyTrilinearFiltering] intValue] : ARMSX2TriFilterUseGlobalSentinel;
-    int halfPixelOffset = s[ARMSX2PerGameKeyHalfPixelOffset] ? [s[ARMSX2PerGameKeyHalfPixelOffset] intValue] : ARMSX2UseGlobalIntSentinel;
-    int roundSprite = s[ARMSX2PerGameKeyRoundSprite] ? [s[ARMSX2PerGameKeyRoundSprite] intValue] : ARMSX2UseGlobalIntSentinel;
-    int alignSprite = s[ARMSX2PerGameKeyAlignSprite] ? [s[ARMSX2PerGameKeyAlignSprite] intValue] : ARMSX2UseGlobalIntSentinel;
-    int mergeSprite = s[ARMSX2PerGameKeyMergeSprite] ? [s[ARMSX2PerGameKeyMergeSprite] intValue] : ARMSX2UseGlobalIntSentinel;
-    int wildArmsOffset = s[ARMSX2PerGameKeyWildArmsOffset] ? [s[ARMSX2PerGameKeyWildArmsOffset] intValue] : ARMSX2UseGlobalIntSentinel;
-    BOOL textureOffsetXOverride = [s[ARMSX2PerGameKeyHasTextureOffsetXOverride] boolValue];
-    int textureOffsetX = [s[ARMSX2PerGameKeyTextureOffsetX] intValue];
-    BOOL textureOffsetYOverride = [s[ARMSX2PerGameKeyHasTextureOffsetYOverride] boolValue];
-    int textureOffsetY = [s[ARMSX2PerGameKeyTextureOffsetY] intValue];
-    BOOL skipDrawStartOverride = [s[ARMSX2PerGameKeyHasSkipDrawStartOverride] boolValue];
-    int skipDrawStart = [s[ARMSX2PerGameKeySkipDrawStart] intValue];
-    BOOL skipDrawEndOverride = [s[ARMSX2PerGameKeyHasSkipDrawEndOverride] boolValue];
-    int skipDrawEnd = [s[ARMSX2PerGameKeySkipDrawEnd] intValue];
-    BOOL volumeOverride = [s[ARMSX2PerGameKeyHasVolumeOverride] boolValue];
-    int volumePercent = s[ARMSX2PerGameKeyVolumePercent] ? [s[ARMSX2PerGameKeyVolumePercent] intValue] : ARMSX2DefaultAudioVolumePercent;
-    int eeCoreType = s[ARMSX2PerGameKeyEeCoreType] ? [s[ARMSX2PerGameKeyEeCoreType] intValue] : 2;
-    BOOL eeCycleRateOverride = [s[ARMSX2PerGameKeyHasEECycleRateOverride] boolValue];
-    int eeCycleRate = [s[ARMSX2PerGameKeyEeCycleRate] intValue];
-    BOOL fastBootOverride = [s[ARMSX2PerGameKeyHasFastBootOverride] boolValue];
-    BOOL fastBoot = [s[ARMSX2PerGameKeyFastBoot] boolValue];
-    BOOL enableCheats = [s[ARMSX2PerGameKeyEnableCheats] boolValue];
-    BOOL enablePatches = s[ARMSX2PerGameKeyEnablePatches] ? [s[ARMSX2PerGameKeyEnablePatches] boolValue] : YES;
-    BOOL enableGameFixes = s[ARMSX2PerGameKeyEnableGameFixes] ? [s[ARMSX2PerGameKeyEnableGameFixes] boolValue] : YES;
-    BOOL enableGameDBHardwareFixes = s[ARMSX2PerGameKeyEnableGameDBHardwareFixes] ? [s[ARMSX2PerGameKeyEnableGameDBHardwareFixes] boolValue] : YES;
+    FileSystem::FindResultsArray files;
+    FileSystem::FindFiles(EmuFolders::GameSettings.c_str(), "*.ini",
+        FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
 
-    FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), false);
-    if (enableCheats && (ARMSX2RetroAchievementsHardcoreActive() || EmuConfig.Achievements.HardcoreMode)) {
-        ARMSX2LogRetroAchievementsHardcoreBlock("per_game_enable_cheats");
-        enableCheats = NO;
+    for (const FILESYSTEM_FIND_DATA& fd : files) {
+        INISettingsInterface si(fd.FileName);
+        if (!si.Load() || si.GetIntValue("EmuCore/GS", "Renderer", -1) != static_cast<int>(GSRendererType::Null))
+            continue;
+        si.SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::Metal));
+        si.Save();
     }
+}
 
-    const std::string settingsPath = VMManager::GetGameSettingsPath(serial, crc);
-    INISettingsInterface si(settingsPath);
-    si.Load();
+static bool ARMSX2HasPerGameSettingKey(const INISettingsInterface& si)
+{
+    return std::any_of(std::begin(kARMSX2PerGameSettingKeys), std::end(kARMSX2PerGameSettingKeys),
+        [&si](const ARMSX2PerGameINIKey& entry) { return si.ContainsValue(entry.section, entry.key); });
+}
 
-    // The old MTVU switch's keys. Nothing reads them now; the VU1 thread's per-game choice is
-    // VU1ThreadChoice, written with the other per-game INI keys.
-    si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
-    si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
-    si.DeleteValue("EmuCore/Speedhacks", "vuThread");
-
-    if (enabled) {
-        si.SetBoolValue("ARMSX2iOS/PerGame", "Enabled", true);
-        // Only write what was actually overridden. Copying the global in froze it against later
-        // edits, and for deinterlace_mode invented a value the global INI never held.
-        if (upscaleMultiplier <= ARMSX2UseGlobalFloatSentinel)
-            si.DeleteValue("EmuCore/GS", "upscale_multiplier");
-        else
-            si.SetFloatValue("EmuCore/GS", "upscale_multiplier", upscaleMultiplier);
-        if (aspectRatio.length == 0)
-            si.DeleteValue("EmuCore/GS", "AspectRatio");
-        else
-            si.SetStringValue("EmuCore/GS", "AspectRatio", aspectRatio.UTF8String);
-        if (textureFiltering == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "filter");
-        else
-            si.SetIntValue("EmuCore/GS", "filter", textureFiltering);
-        if (hardwareMipmapping == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "hw_mipmap");
-        else
-            si.SetBoolValue("EmuCore/GS", "hw_mipmap", hardwareMipmapping != 0);
-        if (blendingAccuracy == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "accurate_blending_unit");
-        else
-            si.SetIntValue("EmuCore/GS", "accurate_blending_unit", blendingAccuracy);
-        if (interlaceMode == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "deinterlace_mode");
-        else
-            si.SetIntValue("EmuCore/GS", "deinterlace_mode", interlaceMode);
-        if (trilinearFiltering == ARMSX2TriFilterUseGlobalSentinel)
-            si.DeleteValue("EmuCore/GS", "TriFilter");
-        else
-            si.SetIntValue("EmuCore/GS", "TriFilter", ARMSX2ClampInt(trilinearFiltering, -1, 2));
-
-        if (halfPixelOffset == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "UserHacks_HalfPixelOffset");
-        else
-            si.SetIntValue("EmuCore/GS", "UserHacks_HalfPixelOffset", ARMSX2ClampInt(halfPixelOffset, 0, 5));
-
-        if (roundSprite == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "UserHacks_round_sprite_offset");
-        else
-            si.SetIntValue("EmuCore/GS", "UserHacks_round_sprite_offset", ARMSX2ClampInt(roundSprite, 0, 2));
-
-        if (alignSprite == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "UserHacks_align_sprite_X");
-        else
-            si.SetBoolValue("EmuCore/GS", "UserHacks_align_sprite_X", alignSprite != 0);
-
-        if (mergeSprite == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "UserHacks_merge_pp_sprite");
-        else
-            si.SetBoolValue("EmuCore/GS", "UserHacks_merge_pp_sprite", mergeSprite != 0);
-
-        if (wildArmsOffset == ARMSX2UseGlobalIntSentinel)
-            si.DeleteValue("EmuCore/GS", "UserHacks_ForceEvenSpritePosition");
-        else
-            si.SetBoolValue("EmuCore/GS", "UserHacks_ForceEvenSpritePosition", wildArmsOffset != 0);
-
-        if (textureOffsetXOverride)
-            si.SetIntValue("EmuCore/GS", "UserHacks_TCOffsetX", ARMSX2ClampInt(textureOffsetX, -4096, 4096));
-        else
-            si.DeleteValue("EmuCore/GS", "UserHacks_TCOffsetX");
-
-        if (textureOffsetYOverride)
-            si.SetIntValue("EmuCore/GS", "UserHacks_TCOffsetY", ARMSX2ClampInt(textureOffsetY, -4096, 4096));
-        else
-            si.DeleteValue("EmuCore/GS", "UserHacks_TCOffsetY");
-
-        // Derived from the keys just written, so the GameDB stops writing them for
-        // this game. The core folds the global claims back in at load.
-        ARMSX2StoreDerivedPerGameHackClaims(si);
-
-        if (skipDrawStartOverride)
-            si.SetIntValue("EmuCore/GS", "UserHacks_SkipDraw_Start", ARMSX2ClampInt(skipDrawStart, 0, 5000));
-        else
-            si.DeleteValue("EmuCore/GS", "UserHacks_SkipDraw_Start");
-
-        if (skipDrawEndOverride)
-            si.SetIntValue("EmuCore/GS", "UserHacks_SkipDraw_End", ARMSX2ClampInt(skipDrawEnd, 0, 5000));
-        else
-            si.DeleteValue("EmuCore/GS", "UserHacks_SkipDraw_End");
-
-        // StandardVolume only. The audio tab owns FastForwardVolume and writes it later in the
-        // same save, so touching it here just meant last writer won.
-        if (volumeOverride)
-            si.SetIntValue("SPU2/Output", "StandardVolume", ARMSX2ClampInt(volumePercent, 0, ARMSX2DefaultAudioVolumePercent));
-        else
-            si.DeleteValue("SPU2/Output", "StandardVolume");
-
-        // No use-global marker on these, so compare against the global and write nothing when
-        // they agree.
-        const auto writeIfDifferent = [&si](const char* section, const char* key, bool value, bool global_value) {
-            if (value == global_value)
-                si.DeleteValue(section, key);
-            else
-                si.SetBoolValue(section, key, value);
-        };
-        const bool globalEnableCheats = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore", "EnableCheats", false) : false;
-        const bool globalEnablePatches = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore", "EnablePatches", true) : true;
-        const bool globalEnableGameFixes = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore", "EnableGameFixes", true) : true;
-        const bool globalUserHacks = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore/GS", "UserHacks", false) : false;
-        const bool globalEnableEE = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableEE", true) : true;
-        writeIfDifferent("EmuCore", "EnableCheats", enableCheats, globalEnableCheats);
-        writeIfDifferent("EmuCore", "EnablePatches", enablePatches, globalEnablePatches);
-        writeIfDifferent("EmuCore", "EnableGameFixes", enableGameFixes, globalEnableGameFixes);
-        writeIfDifferent("EmuCore/GS", "UserHacks", !enableGameDBHardwareFixes, globalUserHacks);
-        writeIfDifferent("EmuCore/CPU/Recompiler", "EnableEE", eeCoreType != 1, globalEnableEE);
-        // Older builds saved the EE Core choice in these two keys, which the core never read.
-        si.DeleteValue("EmuCore/CPU", "CoreType");
-        si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
-
-        if (eeCycleRateOverride) {
-            int clampedEECycleRate = ARMSX2ClampInt(eeCycleRate, -3, 3);
-            if (ARMSX2RetroAchievementsHardcoreActive() && clampedEECycleRate < 0) {
-                ARMSX2LogRetroAchievementsHardcoreBlock("per_game_ee_underclock");
-                clampedEECycleRate = 0;
-            }
-            si.SetIntValue("EmuCore/Speedhacks", "EECycleRate", clampedEECycleRate);
-        } else {
-            si.DeleteValue("EmuCore/Speedhacks", "EECycleRate");
-        }
-
-        if (fastBootOverride)
-            si.SetBoolValue("EmuCore", "EnableFastBoot", fastBoot);
-        else
-            si.DeleteValue("EmuCore", "EnableFastBoot");
+static void ARMSX2SetPerGameINIValue(INISettingsInterface& si, const char* section, const char* key, id value)
+{
+    if (value == NSNull.null) {
+        si.DeleteValue(section, key);
+    } else if ([value isKindOfClass:NSString.class]) {
+        si.SetStringValue(section, key, [value UTF8String]);
+    } else if (CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+        si.SetBoolValue(section, key, [value boolValue]);
+    } else if (CFNumberIsFloatType((__bridge CFNumberRef)value)) {
+        si.SetFloatValue(section, key, [value floatValue]);
     } else {
-        si.DeleteValue("ARMSX2iOS/PerGame", "Enabled");
-        si.DeleteValue("EmuCore/GS", "upscale_multiplier");
-        si.DeleteValue("EmuCore/GS", "AspectRatio");
-        si.DeleteValue("EmuCore/GS", "filter");
-        si.DeleteValue("EmuCore/GS", "hw_mipmap");
-        si.DeleteValue("EmuCore/GS", "accurate_blending_unit");
-        si.DeleteValue("EmuCore/GS", "deinterlace_mode");
-        si.DeleteValue("EmuCore/GS", "TriFilter");
-        si.DeleteValue("EmuCore/GS", "UserHacks_HalfPixelOffset");
-        si.DeleteValue("EmuCore/GS", "UserHacks_round_sprite_offset");
-        si.DeleteValue("EmuCore/GS", "UserHacks_align_sprite_X");
-        si.DeleteValue("EmuCore/GS", "UserHacks_merge_pp_sprite");
-        si.DeleteValue("EmuCore/GS", "UserHacks_ForceEvenSpritePosition");
-        si.DeleteValue("EmuCore/GS", "UserHacks_TCOffsetX");
-        si.DeleteValue("EmuCore/GS", "UserHacks_TCOffsetY");
-        si.DeleteValue("EmuCore/GS", "UserHacks_SkipDraw_Start");
-        si.DeleteValue("EmuCore/GS", "UserHacks_SkipDraw_End");
-        si.DeleteValue("EmuCore", "EnableCheats");
-        si.DeleteValue("EmuCore", "EnablePatches");
-        si.DeleteValue("EmuCore", "EnableGameFixes");
-        si.DeleteValue("EmuCore/GS", "UserHacks");
-        si.DeleteValue("EmuCore/GS", "UserHackOverrides");
-        si.DeleteValue("EmuCore/CPU", "CoreType");
-        si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
-        si.DeleteValue("EmuCore/CPU/Recompiler", "EnableEE");
-        si.DeleteValue("EmuCore/Speedhacks", "EECycleRate");
-        si.DeleteValue("EmuCore", "EnableFastBoot");
-        si.DeleteValue("SPU2/Output", "StandardVolume");
-        si.DeleteValue("SPU2/Output", "FastForwardVolume");
-        // hasKnownOverride counts these and the pad tab writes them without consulting the master
-        // toggle, so not clearing them let a flipped stick latch overrides on.
-        si.DeleteValue("ARMSX2iOS/UI", "InvertLeftStickX");
-        si.DeleteValue("ARMSX2iOS/UI", "InvertLeftStickY");
-        si.DeleteValue("ARMSX2iOS/UI", "InvertRightStickX");
-        si.DeleteValue("ARMSX2iOS/UI", "InvertRightStickY");
-        si.DeleteValue("Pad1", "PressureModifier");
-        si.RemoveEmptySections();
+        int number = [value intValue];
+        if (std::string_view(section) == "EmuCore/Speedhacks" && std::string_view(key) == "EECycleRate" &&
+            number < 0 && ARMSX2RetroAchievementsHardcoreActive()) {
+            ARMSX2LogRetroAchievementsHardcoreBlock("per_game_ee_underclock");
+            number = 0;
+        }
+        si.SetIntValue(section, key, number);
     }
+}
 
+static BOOL ARMSX2SavePerGameSettings(INISettingsInterface& si, NSString* isoName)
+{
     Error error;
-    const bool saved = si.Save(&error);
-    NSLog(@"[ARMSX2Bridge] Game settings %@ serial=%@ crc=%08X path=%@ result=%d",
-          enabled ? @"saved" : @"cleared", ARMSX2NSStringFromStdString(serial),
-          crc, ARMSX2NSStringFromStdString(settingsPath), saved ? 1 : 0);
-    if (!saved)
+    if (!si.Save(&error)) {
         NSLog(@"[ARMSX2Bridge] Game settings save error: %@", ARMSX2NSStringFromStdString(error.GetDescription()));
+        return NO;
+    }
+    if (isoName.length == 0 || ARMSX2PathIsRunningDisc(ARMSX2ResolveISOPath(isoName)))
+        ARMSX2RequestPerGameSettingsReload();
+    return YES;
 }
 
 @implementation ARMSX2Bridge (GameSettingsSave)
 
-+ (void)setGameSettings:(nonnull NSDictionary<ARMSX2PerGameKey, id> *)settings forISO:(nullable NSString *)isoName {
++ (BOOL)applyPerGameChanges:(nonnull NSDictionary<NSString *, id> *)changes forISO:(nullable NSString *)isoName {
     std::string serial;
     u32 crc = 0;
-    if (!ARMSX2PerGameIdentityForISO(isoName, &serial, &crc)) {
-        NSLog(@"[ARMSX2Bridge] Game settings save rejected for %@", isoName ?: @"current game");
-        return;
-    }
+    if (!ARMSX2PerGameIdentityForISO(isoName, &serial, &crc))
+        return NO;
+    INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
+    if (!ARMSX2LoadPerGameSettingsForWrite(si))
+        return NO;
 
-    ARMSX2WriteGameSettingsForIdentity(serial, crc, settings);
-
-    if (isoName.length == 0 || ARMSX2PathIsRunningDisc(ARMSX2ResolveISOPath(isoName))) {
-        ARMSX2RequestPerGameSettingsReload();
+    bool claimsChanged = false;
+    for (NSString* name in changes) {
+        NSArray<NSString*>* parts = [name componentsSeparatedByString:@"\n"];
+        if (parts.count != 2)
+            continue;
+        const char* section = parts[0].UTF8String;
+        const char* key = parts[1].UTF8String;
+        ARMSX2SetPerGameINIValue(si, section, key, changes[name]);
+        claimsChanged |= PerGameOverrideKeys::ClaimsAGameDBSetting(section, key);
     }
+    if (claimsChanged)
+        ARMSX2StoreDerivedPerGameHackClaims(si);
+
+    // Nothing reads this any more. Older versions clear the whole game without it.
+    if (ARMSX2HasPerGameSettingKey(si))
+        si.SetBoolValue("ARMSX2iOS/PerGame", "Enabled", true);
+    else
+        si.DeleteValue("ARMSX2iOS/PerGame", "Enabled");
+    si.RemoveEmptySections();
+    return ARMSX2SavePerGameSettings(si, isoName);
+}
+
++ (BOOL)resetGameSettingsForISO:(nullable NSString *)isoName {
+    std::string serial;
+    u32 crc = 0;
+    if (!ARMSX2PerGameIdentityForISO(isoName, &serial, &crc))
+        return NO;
+
+    // First, because it puts back what the game had before auto-tune, and that has to go too.
+    AutoTune::ResetForGame(serial, crc);
+
+    const std::string path = ARMSX2PerGameSettingsPath(serial, crc);
+    if (!FileSystem::FileExists(path.c_str()))
+        return YES;
+    INISettingsInterface si(path);
+    if (!ARMSX2LoadPerGameSettingsForWrite(si))
+        return NO;
+    for (const ARMSX2PerGameINIKey& entry : kARMSX2PerGameSettingKeys)
+        si.DeleteValue(entry.section, entry.key);
+    for (const ARMSX2PerGameINIKey& entry : kARMSX2PerGameResetOnlyKeys)
+        si.DeleteValue(entry.section, entry.key);
+    // Cheats stay as they are, so an On stays. An Off is left over from the old switch.
+    if (!si.GetBoolValue("EmuCore", "EnableCheats", true))
+        si.DeleteValue("EmuCore", "EnableCheats");
+    si.RemoveEmptySections();
+    return ARMSX2SavePerGameSettings(si, isoName);
+}
+
++ (BOOL)hasOwnSettingsForSerial:(nullable NSString *)serial crc:(nullable NSString *)crcString {
+    unsigned int crc = 0;
+    if (crcString.length == 0 || ![[NSScanner scannerWithString:crcString] scanHexInt:&crc] || crc == 0)
+        return NO;
+    INISettingsInterface si(ARMSX2PerGameSettingsPath(serial.UTF8String ?: "", crc));
+    return si.Load() && ARMSX2HasPerGameSettingKey(si);
 }
 
 @end

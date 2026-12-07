@@ -105,7 +105,7 @@ struct CheatsInstalledSection: View {
         } header: {
             Text(settings.localized("Installed"))
         } footer: {
-            Text(settings.localized("Some changes only take effect after restarting the game."))
+            Text(settings.localized("Some changes apply after you restart the game."))
         }
     }
 

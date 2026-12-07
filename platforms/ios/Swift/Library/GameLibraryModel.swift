@@ -192,6 +192,7 @@ final class GameLibraryModel {
                         isFavorite: record.favorite,
                         isExternal: record.external,
                         sourceName: record.source,
+                        hasOwnSettings: record.hasOwnSettings,
                         displayNameOverride: displayName
                     )
                 )

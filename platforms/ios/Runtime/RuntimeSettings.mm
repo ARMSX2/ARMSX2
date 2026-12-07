@@ -21,6 +21,7 @@
 #include "pcsx2/SIO/Memcard/MemoryCardFile.h"
 #include "pcsx2/VMManager.h"
 
+#import "ARMSX2BridgeInternal.h"
 #include "IOSRuntime.h"
 
 void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si)
@@ -170,7 +171,7 @@ bool ARMSX2ResolveFastBootForISO(const std::string& isoPath)
         return globalFastBoot;
 
     const std::string serial = (entry.type == GameList::EntryType::ELF) ? std::string() : entry.serial;
-    INISettingsInterface si(VMManager::GetGameSettingsPath(serial, entry.crc));
+    INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, entry.crc));
     if (!si.Load())
         return globalFastBoot;
 

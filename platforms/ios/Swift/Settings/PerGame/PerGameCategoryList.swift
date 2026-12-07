@@ -30,6 +30,7 @@ struct PerGameCategoryList: View {
                         CategoryRailLabel(
                             title: settings.localized(category.titleKey),
                             systemImage: category.systemImage,
+                            count: controller.draft.changedCount(on: category),
                             selected: selected
                         )
                     }
@@ -65,7 +66,7 @@ struct PerGameCategoryList: View {
 
     private var portraitCategoryMenu: some View {
         Form {
-            Section {
+            PerGameGroup {
                 ForEach(PerGameSettingsCategory.allCases) { category in
                     Button {
                         controller.enterControllerDetail(category)
@@ -76,6 +77,7 @@ struct PerGameCategoryList: View {
                                 systemImage: category.systemImage
                             )
                             Spacer(minLength: 8)
+                            PerGameChangeCount(count: controller.draft.changedCount(on: category))
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(accentColour)
@@ -111,6 +113,7 @@ struct PerGameCategoryList: View {
 private struct CategoryRailLabel: View {
     let title: String
     let systemImage: String
+    let count: Int
     let selected: Bool
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.controllerTextAppearance) private var textAppearance
@@ -130,6 +133,7 @@ private struct CategoryRailLabel: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            PerGameChangeCount(count: count)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: 40)

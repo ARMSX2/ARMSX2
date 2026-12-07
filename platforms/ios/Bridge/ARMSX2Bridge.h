@@ -218,7 +218,12 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 
 @interface ARMSX2Bridge (GameSettingsSave)
 
-+ (void)setGameSettings:(nonnull NSDictionary<ARMSX2PerGameKey, id> *)settings forISO:(nullable NSString *)isoName NS_SWIFT_NAME(setGameSettings(_:forISO:));
+// Keys are "section\nkey", the same as in the perGameINI snapshot. NSNull deletes the key.
+// Every other key in the file stays. NO when nothing was saved.
++ (BOOL)applyPerGameChanges:(nonnull NSDictionary<NSString *, id> *)changes forISO:(nullable NSString *)isoName NS_SWIFT_NAME(applyPerGameChanges(_:forISO:));
++ (BOOL)resetGameSettingsForISO:(nullable NSString *)isoName NS_SWIFT_NAME(resetGameSettings(forISO:));
+// Reads only the settings file, so the library scan can call it off the main thread.
++ (BOOL)hasOwnSettingsForSerial:(nullable NSString *)serial crc:(nullable NSString *)crc NS_SWIFT_NAME(hasOwnSettings(forSerial:crc:));
 
 @end
 

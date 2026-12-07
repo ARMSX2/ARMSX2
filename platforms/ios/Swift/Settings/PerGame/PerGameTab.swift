@@ -4,19 +4,124 @@
 import SwiftUI
 
 struct PerGameTab<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
+    let page: PerGameSettingsCategory
+    let draft: PerGameSettingsDraft
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         Form {
-            content
+            PerGamePageStatus(page: page, draft: draft)
+            content()
         }
         .perGameRightStickScroll()
         .scrollContentBackground(.hidden)
         .background(Color.clear)
-        .navigationTitle(title)
+        .navigationTitle(SettingsStore.shared.localized(page.titleKey))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+    }
+}
+
+/// Takes no room unless something stops the player from saving. General also shows the result of a save.
+struct PerGamePageStatus: View {
+    let page: PerGameSettingsCategory
+    let draft: PerGameSettingsDraft
+
+    var body: some View {
+        if !draft.hasGameSettingsIdentity {
+            PerGameGroup {
+                PerGameNote("Start this game once before saving its settings.", warning: true)
+            }
+        } else if let statusMessage = draft.statusMessage, page == .general || draft.hasPendingChanges {
+            PerGameGroup {
+                PerGameNote(statusMessage, warning: draft.hasPendingChanges)
+            }
+        }
+    }
+}
+
+/// The panel sits over a running game and has to stay compact, so it does not use the cards and
+/// two-line rows of the Settings tab.
+struct PerGameGroup<Content: View>: View {
+    private let title: String?
+    private let note: String?
+    private let content: () -> Content
+
+    init(_ title: String? = nil, note: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.note = note
+        self.content = content
+    }
+
+    var body: some View {
+        Section {
+            content()
+            if let note { PerGameNote(note) }
+        } header: {
+            if let title { Text(SettingsStore.shared.localized(title)) }
+        }
+    }
+}
+
+struct PerGameNote: View {
+    private let text: String
+    private let warning: Bool
+
+    init(_ text: String, warning: Bool = false) {
+        self.text = text
+        self.warning = warning
+    }
+
+    var body: some View {
+        Text(SettingsStore.shared.localized(text))
+            .font(.caption)
+            .foregroundStyle(warning ? AnyShapeStyle(OverlayTheme.warm) : AnyShapeStyle(.secondary))
+    }
+}
+
+struct PerGameButton: View {
+    private let title: String
+    private let id: String
+    private let icon: String?
+    private let role: ButtonRole?
+    private let action: () -> Void
+
+    init(_ title: String, id: String, icon: String? = nil, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.id = id
+        self.icon = icon
+        self.role = role
+        self.action = action
+    }
+
+    var body: some View {
+        let label = SettingsStore.shared.localized(title)
+        Button(role: role, action: action) {
+            if let icon {
+                Label(label, systemImage: icon)
+            } else {
+                Text(label)
+            }
+        }
+        .controllerAccessibilityActionTarget(id: id, label: label, action: action)
+    }
+}
+
+struct PerGameToggle: View {
+    private let title: String
+    private let id: String
+    @Binding private var isOn: Bool
+
+    init(_ title: String, id: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.id = id
+        self._isOn = isOn
+    }
+
+    var body: some View {
+        let label = SettingsStore.shared.localized(title)
+        Toggle(label, isOn: $isOn)
+            .controllerAccessibilityToggleTarget(id: id, label: label, isOn: $isOn)
     }
 }
 

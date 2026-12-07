@@ -137,12 +137,11 @@ final class PerGameSettingsControllerCoordinator {
         selectedControllerDetail = category
     }
 
-    func returnToControllerCategories(playsSemanticAudio: Bool) {
-        guard selectedControllerDetail != nil else { return }
-        if playsSemanticAudio {
-            MenuAudioPackManager.shared.playEvent(.return)
-        }
+    /// Back to the list. False when only closing the panel is left.
+    func goBack() -> Bool {
+        guard selectedControllerDetail != nil else { return false }
         selectedControllerDetail = nil
+        return true
     }
 
     private var activePerGameContentOrder: [String] {
@@ -234,12 +233,11 @@ final class PerGameSettingsControllerCoordinator {
     private func perGameDetailControllerTargetOrder(
         _ category: PerGameSettingsCategory
     ) -> [String] {
+        // Without an identity the rows that end up in the game's file are disabled.
+        let editable = draft.hasGameSettingsIdentity
         switch category {
         case .general:
-            var order = ["per-game.general.use-overrides"]
-            if draft.hasGameSettingsIdentity {
-                order.append("per-game.general.reset-all")
-            }
+            var order = editable ? ["per-game.general.reset-all"] : []
             order.append("per-game.general.live-preview")
             if settings.appearance.temporalSaveStateToLivePreviewChanges {
                 order.append("per-game.general.live-preview-circle-exit")
@@ -248,102 +246,14 @@ final class PerGameSettingsControllerCoordinator {
             return order
 
         case .graphics:
-            guard draft.enabled else {
-                return ["per-game.graphics.download-shaders"]
-            }
-            if initiallySelectsShaders {
-                var order = ["per-game.graphics.shader-chain"]
-                order.append("per-game.graphics.download-shaders")
-                if draft.perGameShaderChain == 1 {
-                    order.append("per-game.graphics.shader-preset")
-                    if !draft.perGameShaderPresetRef.isEmpty {
-                        order.append(
-                            "per-game.graphics.clear-shader-preset"
-                        )
-                    }
-                }
-                return order
-            }
-            var order = [
-                "per-game.graphics.renderer",
-                "per-game.graphics.gs-split",
-                "per-game.graphics.internal-resolution",
-            ]
-            if settings.isMetalFXAvailable {
-                order.append("per-game.graphics.spatial-upscaler")
-            }
-            order += [
-                "per-game.graphics.aspect-ratio",
-                "per-game.graphics.texture-filtering",
-                "per-game.graphics.hardware-mipmapping",
-                "per-game.graphics.blending-accuracy",
-                "per-game.graphics.deinterlace",
-                "per-game.graphics.fxaa",
-                "per-game.graphics.dithering",
-                "per-game.graphics.tv-crt-shader",
-                "per-game.graphics.cas-sharpening",
-                "per-game.graphics.max-anisotropy",
-                "per-game.graphics.cas-sharpness",
-                "per-game.graphics.screen-offsets",
-                "per-game.graphics.integer-scaling",
-                "per-game.graphics.skip-duplicate-frames",
-                "per-game.graphics.show-overscan",
-                "per-game.graphics.anti-blur",
-                "per-game.graphics.disable-interlace-offset",
-                "per-game.graphics.shade-boost",
-                "per-game.graphics.shade-boost-brightness",
-                "per-game.graphics.shade-boost-contrast",
-                "per-game.graphics.shade-boost-saturation",
-                "per-game.graphics.shade-boost-gamma",
-            ]
-            order.append("per-game.graphics.shader-chain")
-            order.append("per-game.graphics.download-shaders")
-            if draft.perGameShaderChain == 1 {
-                order.append("per-game.graphics.shader-preset")
-                if !draft.perGameShaderPresetRef.isEmpty {
-                    order.append("per-game.graphics.clear-shader-preset")
-                }
-            }
-            order += [
-                "per-game.graphics.trilinear-filtering",
-                "per-game.graphics.half-pixel-offset",
-                "per-game.graphics.round-sprite",
-                "per-game.graphics.align-sprite",
-                "per-game.graphics.merge-sprite",
-                "per-game.graphics.wild-arms-offset",
-                "per-game.graphics.texture-offset-x-override",
-            ]
-            if draft.textureOffsetXOverride {
-                order.append("per-game.graphics.texture-offset-x")
-            }
-            order.append("per-game.graphics.texture-offset-y-override")
-            if draft.textureOffsetYOverride {
-                order.append("per-game.graphics.texture-offset-y")
-            }
-            if !draft.enableGameDBHardwareFixes {
-                order.append("per-game.graphics.skipdraw-start-override")
-                if draft.skipDrawStartOverride {
-                    order.append("per-game.graphics.skipdraw-start")
-                }
-                order.append("per-game.graphics.skipdraw-end-override")
-                if draft.skipDrawEndOverride {
-                    order.append("per-game.graphics.skipdraw-end")
-                }
-            }
-            order += [
-                "per-game.graphics.hardware-download-mode",
-                "per-game.graphics.disable-depth-emulation",
-                "per-game.graphics.cpu-clut-render",
-                "per-game.graphics.gpu-target-clut",
-            ]
-            return order
+            return editable ? graphicsRowOrder : []
 
         case .framePacing:
-            guard draft.enabled else { return [] }
+            guard editable else { return [] }
             return [
                 "per-game.frame-pacing.preset",
                 "per-game.frame-pacing.frame-limiter",
-                "per-game.frame-pacing.target-fps",
+            ] + (draft.frameLimiterOn ? ["per-game.frame-pacing.target-fps"] : []) + [
                 "per-game.frame-pacing.vsync-queue",
                 "per-game.frame-pacing.sync-host-refresh",
                 "per-game.frame-pacing.audio-buffer",
@@ -352,43 +262,29 @@ final class PerGameSettingsControllerCoordinator {
             ]
 
         case .audio:
-            guard draft.enabled else { return [] }
-            var order = ["per-game.audio.custom-volume"]
-            if draft.volumeOverride {
-                order.append("per-game.audio.emulator-volume")
-            }
-            order.append("per-game.audio.fast-forward-volume")
-            return order
+            guard editable else { return [] }
+            return [
+                "per-game.audio.emulator-volume",
+                "per-game.audio.fast-forward-volume",
+            ]
 
         case .cpu:
-            guard draft.enabled else { return [] }
-            var order = [
+            guard editable else { return [] }
+            return [
+                "per-game.cpu.fast-boot",
+                "per-game.cpu.ee-cycle-rate",
+                "per-game.cpu.ee-cycle-skip",
+                "per-game.cpu.mtvu",
                 "per-game.cpu.ee-core",
-                "per-game.cpu.vu1-thread",
                 "per-game.cpu.iop-recompiler",
                 "per-game.cpu.vu0-recompiler",
                 "per-game.cpu.vu1-recompiler",
-                "per-game.cpu.ee-cycle-rate",
-            ]
-            if draft.eeCycleRate != PerGameSettingsDraft.eeCycleRateUseGlobalSentinel {
-                order.append("per-game.cpu.reset-ee-cycle-rate")
-            }
-            order.append("per-game.cpu.ee-cycle-skip")
-            if draft.eeCycleSkip != -1 {
-                order.append("per-game.cpu.reset-ee-cycle-skip")
-            }
-            order.append("per-game.cpu.fast-boot")
-            if draft.fastBoot != PerGameSettingsDraft.fastBootUseGlobalSentinel {
-                order.append("per-game.cpu.reset-fast-boot")
-            }
-            order += [
                 "per-game.cpu.ee-fpu-round",
                 "per-game.cpu.vu0-round",
                 "per-game.cpu.vu1-round",
                 "per-game.cpu.ee-clamp",
                 "per-game.cpu.vu-clamp",
             ]
-            return order
 
         case .gameController:
             return GamepadSettingsView.controllerTargetOrder(
@@ -410,12 +306,10 @@ final class PerGameSettingsControllerCoordinator {
                 }
                 order += [
                     "per-game.pad.edit-layout",
-                    "per-game.pad.reset-layout",
-                    "per-game.pad.reset-skin",
                     "per-game.pad.reset-all",
                 ]
             }
-            if draft.hasGameSettingsIdentity {
+            if editable {
                 order += SettingsStore.Controller.stickInversionKeys.map {
                     "per-game.pad.inversion.\($0)"
                 }
@@ -424,41 +318,105 @@ final class PerGameSettingsControllerCoordinator {
             return order
 
         case .fixes:
-            guard draft.enabled else { return [] }
+            guard editable else { return [] }
             return [
-                "per-game.fixes.accurate-alpha-test",
-                "per-game.fixes.texture-inside-rt",
-            ] + SettingsStore.gameFixOptions.map {
-                "per-game.fixes.\($0.key)"
-            }
+                "per-game.fixes.core-fixes",
+                "per-game.fixes.graphics-fixes",
+            ] + (draft.coreFixesOn ? SettingsStore.gameFixOptions.map { "per-game.fixes.\($0.key)" } : [])
 
         case .textures:
-            guard draft.enabled else { return textureControllerTargets }
-            return textureControllerTargets + [
+            return textureControllerTargets + (editable ? [
                 "per-game.textures.load-replacement-textures",
                 "per-game.textures.async-loading",
                 "per-game.textures.precache-textures",
-            ]
+            ] : [])
 
         case .cheats:
-            var order = ["per-game.cheats.manager"]
-            if draft.enabled {
-                order += [
-                    "per-game.cheats.core-fixes",
-                    "per-game.cheats.graphics-fixes",
-                    "per-game.cheats.widescreen",
-                    "per-game.cheats.no-interlace",
-                ]
-            }
-            return order
+            return ["per-game.cheats.manager"] + (editable ? [
+                "per-game.cheats.widescreen",
+                "per-game.cheats.no-interlace",
+            ] : [])
 
         case .retroAchievements:
-            guard draft.enabled else { return [] }
+            guard editable else { return [] }
             return [
                 "per-game.retro.enabled",
                 "per-game.retro.hardcore",
             ]
         }
+    }
+
+    private var graphicsRowOrder: [String] {
+        var order = ["per-game.graphics.internal-resolution"]
+        if settings.isMetalFXAvailable {
+            order.append("per-game.graphics.spatial-upscaler")
+        }
+        order += [
+            "per-game.graphics.aspect-ratio",
+            "per-game.graphics.texture-filtering",
+            "per-game.graphics.fxaa",
+            "per-game.graphics.cas-sharpening",
+        ]
+        if draft.showsCASSharpness {
+            order.append("per-game.graphics.cas-sharpness")
+        }
+        order.append("per-game.graphics.shade-boost")
+        if draft.showsShadeBoostRows {
+            order += [
+                "per-game.graphics.shade-boost-brightness",
+                "per-game.graphics.shade-boost-contrast",
+                "per-game.graphics.shade-boost-saturation",
+                "per-game.graphics.shade-boost-gamma",
+            ]
+        }
+        order += [
+            "per-game.graphics.tv-crt-shader",
+            "per-game.graphics.shader-chain",
+            "per-game.graphics.download-shaders",
+        ]
+        if draft.perGameShaderChain == 1 {
+            order.append("per-game.graphics.shader-preset")
+            if !draft.perGameShaderPresetRef.isEmpty {
+                order.append("per-game.graphics.clear-shader-preset")
+            }
+        }
+        order += [
+            "per-game.graphics.deinterlace",
+            "per-game.graphics.screen-offsets",
+            "per-game.graphics.show-overscan",
+            "per-game.graphics.anti-blur",
+            "per-game.graphics.disable-interlace-offset",
+            "per-game.graphics.skip-duplicate-frames",
+            "per-game.graphics.integer-scaling",
+            "per-game.graphics.renderer",
+            "per-game.graphics.blending-accuracy",
+            "per-game.graphics.dithering",
+            "per-game.graphics.hardware-mipmapping",
+            "per-game.graphics.max-anisotropy",
+            "per-game.graphics.trilinear-filtering",
+            "per-game.graphics.half-pixel-offset",
+            "per-game.graphics.round-sprite",
+            "per-game.graphics.align-sprite",
+            "per-game.graphics.merge-sprite",
+            "per-game.graphics.wild-arms-offset",
+            "per-game.graphics.texture-offset-x",
+            "per-game.graphics.texture-offset-y",
+        ]
+        if !draft.graphicsFixesOn {
+            order += [
+                "per-game.graphics.skipdraw-start",
+                "per-game.graphics.skipdraw-end",
+            ]
+        }
+        order += [
+            "per-game.graphics.accurate-alpha-test",
+            "per-game.graphics.texture-inside-rt",
+            "per-game.graphics.cpu-clut-render",
+            "per-game.graphics.gpu-target-clut",
+            "per-game.graphics.hardware-download-mode",
+            "per-game.graphics.disable-depth-emulation",
+        ]
+        return order
     }
 
     private var perGamePadHasLinkedLayout: Bool {
@@ -532,11 +490,11 @@ final class PerGameSettingsControllerCoordinator {
     ) -> String {
         switch kind {
         case .resetAll:
-            settings.localized("Reset all per-game overrides?")
+            settings.localized("Reset this game?")
         case .discardChanges:
             settings.localized("Discard your changes?")
         case .clearFramePacing:
-            settings.localized("Clear Per-Game Frame Pacing?")
+            settings.localized("Reset Frame Pacing?")
         }
     }
 
@@ -545,11 +503,11 @@ final class PerGameSettingsControllerCoordinator {
     ) -> String {
         switch kind {
         case .resetAll:
-            settings.localized("All per-game overrides for this title are removed; global settings apply on the next boot or reset.")
+            settings.localized("This game goes back to your settings for all games. Its pad layout, skin and stick settings are reset too. Cheats stay as they are.")
         case .discardChanges:
-            settings.localized("You have unsaved per-game settings changes.")
+            settings.localized("Your changes to this game are not saved yet.")
         case .clearFramePacing:
-            settings.localized("This removes your overrides for this game. It will use your global Frame Pacing settings.")
+            settings.localized("This game goes back to your Frame Pacing for all games.")
         }
     }
 
@@ -590,7 +548,7 @@ final class PerGameSettingsControllerCoordinator {
                 cancel,
                 .init(
                     id: "clear",
-                    title: settings.localized("Clear"),
+                    title: settings.localized("Reset"),
                     isDestructive: true
                 ),
             ]

@@ -265,6 +265,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         ARMSX2MigrateJITScriptProtocolForIOS(s_settings_interface, "scene-connect");
     }
     ARMSX2MigratePerGameDeinterlaceBlend(s_settings_interface);
+    ARMSX2ReplacePerGameNullRenderer();
     // One-time migration for existing INI (runs once, then conditions are false)
     if (!Host::ContainsBaseSettingValue("SPU2/Output", "Backend")) {
         Host::SetBaseStringSettingValue("SPU2/Output", "Backend", "SDL");

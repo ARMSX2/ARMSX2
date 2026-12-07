@@ -109,10 +109,6 @@ struct GameplayOverlayHost: View {
                     onOpen: { destination in
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
-                    onClearCache: {
-                        overlay.overlayRoute = .hidden
-                        overlay.clearCurrentGameCache(gameMenuAvailable: gameMenuAvailable)
-                    },
                     onBackToMenu: {
                         session.returnToMenu()
                         // The game stays open behind the menu, and the app can be closed from there.
@@ -245,7 +241,23 @@ struct GameplayOverlayHost: View {
                     )
                 }
             case .resetROM:
-                runtimeResetROMAlert
+                runtimeConfirmation(
+                    "Reset ROM?",
+                    message: "Restart the current game? Unsaved progress will be lost.",
+                    confirm: "Reset ROM",
+                    scopeKey: "runtime.reset-rom-confirmation",
+                    action: overlay.resetCurrentROM
+                )
+            case .clearCache:
+                runtimeConfirmation(
+                    "Clear this game's cache?",
+                    message: "Removes files the app made for this game. Saves, states and settings stay.",
+                    confirm: "Clear Cache",
+                    scopeKey: "runtime.clear-cache-confirmation"
+                ) {
+                    overlay.overlayRoute = .hidden
+                    overlay.clearCurrentGameCache(gameMenuAvailable: gameMenuAvailable)
+                }
             case .speed where appState.hingePartiallyOpen:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     SpeedControlPanel(settings: settings, onClose: { overlay.overlayRoute = .paused })
@@ -296,20 +308,24 @@ struct GameplayOverlayHost: View {
         }
     }
 
-    private var runtimeResetROMAlert: some View {
+    private func runtimeConfirmation(
+        _ title: String,
+        message: String,
+        confirm: String,
+        scopeKey: String,
+        action: @escaping () -> Void
+    ) -> some View {
         ControllerNavigationAlert(
-            title: settings.localized("Reset ROM?"),
-            message: settings.localized(
-                "Restart the current game? Unsaved progress will be lost."
-            ),
+            title: settings.localized(title),
+            message: settings.localized(message),
             actions: [
                 .init(
                     id: "cancel",
                     title: settings.localized("Cancel")
                 ),
                 .init(
-                    id: "reset",
-                    title: settings.localized("Reset ROM"),
+                    id: "confirm",
+                    title: settings.localized(confirm),
                     isDestructive: true
                 ),
             ],
@@ -318,7 +334,7 @@ struct GameplayOverlayHost: View {
                 if index == 0 {
                     overlay.overlayRoute = .paused
                 } else {
-                    overlay.resetCurrentROM()
+                    action()
                 }
             },
             onDismiss: {
@@ -327,7 +343,7 @@ struct GameplayOverlayHost: View {
         )
         .controllerAccessibilityNavigation(
             controllerInput: controllerInput,
-            scopeKey: "runtime.reset-rom-confirmation",
+            scopeKey: scopeKey,
             priority: 320,
             orbStyle: .plain,
             onBack: {

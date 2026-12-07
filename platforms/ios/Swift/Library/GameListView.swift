@@ -135,6 +135,7 @@ struct GameListView: View {
             singleLineGameNames: controller.singleLineGameNames,
             runningLabel: settings.localized("Running"),
             externalLabel: settings.localized("External"),
+            ownSettingsLabel: settings.localized("Has its own settings"),
             regionLabel: settings.localized("Region"),
             addToFavoritesLabel: settings.localized("Add to favorites"),
             removeFromFavoritesLabel: settings.localized("Remove from favorites"),
@@ -519,6 +520,7 @@ struct GameListView: View {
                 onDismiss: {
                     controller.gameSettingsStartsInShaders = false
                     controller.releasePreparedGameSettings()
+                    library.loadGames()
                 }
             ) { game in
                 LibraryPerGameSettingsOverlay(
