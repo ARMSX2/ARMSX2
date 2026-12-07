@@ -15,6 +15,7 @@
 
 #include "common/FastJmp.h"
 
+#include <atomic>
 #include <float.h>
 
 using namespace R5900;		// for OPCODE and OpcodeImpl
@@ -57,11 +58,14 @@ void intIssuePathBreak()
 	intIssueEndPath(R5900::Issue::Exit::None);
 }
 static std::string disOut;
-static bool intExitExecution = false;
+// Set by intSafeExitExecution (Cpu->ExitExecution), which hosts call from any
+// thread, and taken on the CPU thread by intEventTest after the next branch.
+static std::atomic<bool> intExitRequested{false};
 static fastjmp_buf intJmpBuf;
 static u32 intLastBranchTo;
 
 void intEventTest();
+[[noreturn]] static void intExitExecution();
 
 // Charge raw block cycles for a syscall handler the interpreter
 // SKIPPED (FlushCache/iFlushCache under g_skip_flushcache_syscall), mirroring the
@@ -169,7 +173,10 @@ void intBreakpoint(bool memcheck)
 
 	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE);
 	VMManager::SetPaused(true);
-	Cpu->ExitExecution();
+	// Stop before the instruction at the breakpoint runs. This is the CPU
+	// thread inside intExecute or intStep, so it can leave at once;
+	// Cpu->ExitExecution would only stop after the next branch.
+	intExitExecution();
 }
 
 void intMemcheck(u32 op, u32 bits, bool store)
@@ -697,27 +704,35 @@ void intEventTest()
 	// Perform counters, ints, and IOP updates:
 	g_intEventTestShared();
 
-	if (intExitExecution)
+	// A relaxed load on every branch, and the acquire as a fence on the taken
+	// path: a relaxed load that reads the release store of `true` in
+	// intSafeExitExecution, followed by an acquire fence, synchronizes with
+	// that store. `false` is stored only by this thread.
+	if (intExitRequested.load(std::memory_order_relaxed)) [[unlikely]]
 	{
-		intExitExecution = false;
-		if (CHECK_EEREC)
-			writebackCache();
-		fastjmp_jmp(&intJmpBuf, 1);
+		std::atomic_thread_fence(std::memory_order_acquire);
+		intExitRequested.store(false, std::memory_order_relaxed);
+		intExitExecution();
 	}
 }
 
+// Leaves intExecute (or intStep) through intJmpBuf. Only the CPU thread may
+// call it, and only from inside one of those two, which arm the buffer.
+[[noreturn]] static void intExitExecution()
+{
+	if (CHECK_EEREC)
+		writebackCache();
+	fastjmp_jmp(&intJmpBuf, 1);
+}
+
+// Cpu->ExitExecution. Callable from any thread, and while the CPU thread is
+// outside intExecute: it only sets the request, which intEventTest takes after
+// the next branch, with the instruction and its delay slot complete. A request
+// made outside intExecute stays set, and the next intExecute leaves at its
+// first event test, as the recompiler does.
 static void intSafeExitExecution()
 {
-	// If we're currently processing events, we can't safely jump out of the interpreter here, because we'll
-	// leave things in an inconsistent state. So instead, we flag it for exiting once cpuEventTest() returns.
-	if (eeEventTestIsActive)
-		intExitExecution = true;
-	else
-	{
-		if (CHECK_EEREC)
-			writebackCache();
-		fastjmp_jmp(&intJmpBuf, 1);
-	}
+	intExitRequested.store(true, std::memory_order_release);
 }
 
 static void intCancelInstruction()
