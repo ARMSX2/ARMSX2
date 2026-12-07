@@ -796,10 +796,10 @@ static void CalculateSideBySideRects(s32 window_width, s32 window_height, const 
 
 /// Draws [current] at [draw_rect], or at both eye rects while side-by-side VR is on.
 static void PresentFrameRects(GSTexture* current, const GSVector4i& src_rect, const GSVector4& src_uv,
-	const GSVector4& draw_rect, bool is_progressive, float shader_time)
+	const GSVector4& draw_rect, bool is_progressive, float shader_time, bool force_linear = false)
 {
 	const PresentShader shader = s_tv_shader_indices[GSConfig.TVShader];
-	const Filter filter = BilnIf(GSConfig.LinearPresent != GSPostBilinearMode::Off);
+	const Filter filter = BilnIf(force_linear || GSConfig.LinearPresent != GSPostBilinearMode::Off);
 	if (!s_sbs_vr)
 	{
 		g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect, shader, shader_time, filter);
@@ -1292,6 +1292,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		GSVector4i src_rect;
 		GSVector4 src_uv, draw_rect;
 		GSTexture* current = g_gs_device->GetCurrent();
+		bool metalfx_ran = false;
 		if (current && !blank_frame)
 		{
 #ifdef ENABLE_VULKAN
@@ -1332,22 +1333,18 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				GetVideoMode() == GSVideoMode::SDTV_480P);
 			s_last_draw_rect = draw_rect;
 
-			// MetalFX spatial upscale runs before CAS/present, and only when actually upscaling
-			// (source smaller than the on-screen draw rect). CAS can still sharpen afterward.
+			// MetalFX spatial upscale runs before CAS/present. CAS can still sharpen afterward.
 			if (GSConfig.Upscaler == GSUpscaler::MetalFXSpatial)
 			{
 				static bool mfx_log_once = false;
 				if (g_gs_device->Features().metalfx_spatial)
 				{
-					const int draw_w = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
-					const int draw_h = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
-					if (current->GetWidth() < draw_w && current->GetHeight() < draw_h)
-						g_gs_device->MetalFXUpscale(current, src_rect, src_uv, draw_rect);
+					metalfx_ran = g_gs_device->MetalFXUpscale(current, src_rect, draw_rect);
 				}
 				else if (!mfx_log_once)
 				{
 					Host::AddIconOSDMessage("MetalFXUnsupported", ICON_FA_TRIANGLE_EXCLAMATION,
-						TRANSLATE_SV("GS", "MetalFX upscaling is not available on this system (requires a Metal GPU on macOS 13 or newer)."),
+						TRANSLATE_SV("GS", "MetalFX upscaling is not available on this system (requires a supported GPU and macOS 13 or iOS 16 or newer)."),
 						10.0f);
 					mfx_log_once = true;
 				}
@@ -1404,8 +1401,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				static bool cas_log_once = false;
 				if (g_gs_device->Features().cas_sharpening)
 				{
-					// sharpen only if the IR is higher than the display resolution
-					const bool sharpen_only = (GSConfig.CASMode == GSCASMode::SharpenOnly ||
+					// sharpen only if the IR is higher than the display resolution, or MetalFX did the resize
+					const bool sharpen_only = (metalfx_ran || GSConfig.CASMode == GSCASMode::SharpenOnly ||
 					                           (current->GetWidth() > pres_size.x &&
 					                            current->GetHeight() > pres_size.y));
 					g_gs_device->CAS(current, src_rect, src_uv, draw_rect, sharpen_only);
@@ -1436,7 +1433,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				const u64 current_time = Common::Timer::GetCurrentValue();
 				const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
 
-				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time);
+				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time,
+					metalfx_ran && GSConfig.MetalFXQuality != GSMetalFXQuality::Sharpest);
 				// This condition IS "the GS produced a frame this vsync" — every other present
 				// path either has no output to draw or redraws the previous one. Frame generation
 				// reads it so it does not interpolate motion into frames the game never drew.

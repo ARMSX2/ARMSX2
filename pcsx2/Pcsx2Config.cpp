@@ -917,6 +917,7 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(HWDownloadMode) &&
 		OpEqu(CASMode) &&
 		OpEqu(Upscaler) &&
+		OpEqu(MetalFXQuality) &&
 		OpEqu(Dithering) &&
 		OpEqu(MaxAnisotropy) &&
 		OpEqu(SWExtraThreads) &&
@@ -1202,6 +1203,13 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapIntEnumEx(HWDownloadMode, "HWDownloadMode");
 	SettingsWrapIntEnumEx(CASMode, "CASMode");
 	SettingsWrapIntEnumEx(Upscaler, "Upscaler");
+	{
+		int quality = static_cast<int>(MetalFXQuality);
+		SettingsWrapEntryEx(quality, "MetalFXQuality");
+		if (quality < 0 || quality >= static_cast<int>(GSMetalFXQuality::MaxCount))
+			quality = static_cast<int>(DEFAULT_METALFX_QUALITY);
+		MetalFXQuality = static_cast<GSMetalFXQuality>(quality);
+	}
 	SettingsWrapBitfieldEx(CAS_Sharpness, "CASSharpness");
 	// Bitfield, not Entry: FSR_Sharpness is a u8, same as CAS_Sharpness above.
 	SettingsWrapBitfieldEx(FSR_Sharpness, "FSRSharpness");

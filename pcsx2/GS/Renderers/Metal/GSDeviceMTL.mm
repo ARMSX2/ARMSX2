@@ -974,19 +974,14 @@ bool GSDeviceMTL::DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, con
 }}
 
 #if PCSX2_HAS_METALFX
-bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex)
+bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, int width, int height)
 { @autoreleasepool {
-	id<MTLTexture> src = static_cast<GSTextureMTL*>(sTex)->GetTexture();
-	id<MTLTexture> dst = static_cast<GSTextureMTL*>(dTex)->GetTexture();
 	const int in_w = sTex->GetWidth(), in_h = sTex->GetHeight();
-	const int out_w = dTex->GetWidth(), out_h = dTex->GetHeight();
-	const MTLPixelFormat in_fmt = [src pixelFormat];
-	const MTLPixelFormat out_fmt = [dst pixelFormat];
+	const MTLPixelFormat in_fmt = [static_cast<GSTextureMTL*>(sTex)->GetTexture() pixelFormat];
 
 	// Reuse the cached scaler if the size/format key is unchanged (creation is expensive).
-	if (m_mfx_spatial && m_mfx_in_w == in_w && m_mfx_in_h == in_h &&
-	    m_mfx_out_w == out_w && m_mfx_out_h == out_h &&
-	    m_mfx_in_fmt == in_fmt && m_mfx_out_fmt == out_fmt)
+	if (m_mfx_spatial && m_mfx_output && m_mfx_in_w == in_w && m_mfx_in_h == in_h &&
+	    m_mfx_out_w == width && m_mfx_out_h == height && m_mfx_in_fmt == in_fmt)
 	{
 		return true;
 	}
@@ -994,10 +989,10 @@ bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex)
 	MTLFXSpatialScalerDescriptor* desc = [[MTLFXSpatialScalerDescriptor alloc] init];
 	desc.inputWidth = in_w;
 	desc.inputHeight = in_h;
-	desc.outputWidth = out_w;
-	desc.outputHeight = out_h;
+	desc.outputWidth = width;
+	desc.outputHeight = height;
 	desc.colorTextureFormat = in_fmt;
-	desc.outputTextureFormat = out_fmt;
+	desc.outputTextureFormat = ConvertPixelFormat(GSTexture::Format::Color);
 	// GS display output is already tonemapped/sRGB-ish, so treat it as perceptual.
 	desc.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;
 
@@ -1009,44 +1004,43 @@ bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex)
 		return false;
 	}
 
-	m_mfx_in_w = in_w; m_mfx_in_h = in_h;
-	m_mfx_out_w = out_w; m_mfx_out_h = out_h;
-	m_mfx_in_fmt = in_fmt; m_mfx_out_fmt = out_fmt;
-	return true;
-}}
-#else
-bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, GSTexture* dTex)
-{
-	// Statically compiled out on the iOS Simulator (PCSX2_HAS_METALFX=0).
-	(void)sTex; (void)dTex;
-	return false;
-}
-#endif
-
-bool GSDeviceMTL::DoMetalFXSpatial(GSTexture* sTex, GSTexture* dTex)
-{
-#if PCSX2_HAS_METALFX
-	@autoreleasepool {
-		if (@available(macOS 13.0, iOS 16.0, *))
-		{
-			if (!EnsureMetalFXSpatial(sTex, dTex))
-				return false;
-
-			g_perfmon.Put(GSPerfMon::TextureCopies, 1);
-			EndRenderPass(); // MetalFX manages its own encoder; must not be inside one.
-			[m_mfx_spatial setColorTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture()];
-			[m_mfx_spatial setOutputTexture:static_cast<GSTextureMTL*>(dTex)->GetTexture()];
-			[m_mfx_spatial encodeToCommandBuffer:GetRenderCmdBuf()];
-			return true;
-		}
+	// ShaderWrite turns off lossless compression on some GPUs, so only when the scaler asks for it.
+	const MTLTextureUsage usage = [m_mfx_spatial outputTextureUsage];
+	delete m_mfx_output;
+	m_mfx_output = CreateSurface((usage & MTLTextureUsageShaderWrite) ? GSTexture::ShaderWriteTarget : GSTexture::RenderTarget,
+		width, height, 1, GSTexture::Format::Color);
+	if (!m_mfx_output)
+	{
+		Console.Error("Failed to allocate MetalFX output texture.");
 		return false;
 	}
-#else
-	// Statically compiled out on the iOS Simulator (PCSX2_HAS_METALFX=0).
-	(void)sTex; (void)dTex;
+
+	Console.WriteLnFmt("MetalFX: {}x{} -> {}x{}, output usage {}", in_w, in_h, width, height, static_cast<u32>(usage));
+	m_mfx_in_w = in_w; m_mfx_in_h = in_h;
+	m_mfx_out_w = width; m_mfx_out_h = height;
+	m_mfx_in_fmt = in_fmt;
+	return true;
+}}
+
+bool GSDeviceMTL::DoMetalFXSpatial(GSTexture* sTex, int width, int height)
+{ @autoreleasepool {
+	if (@available(macOS 13.0, iOS 16.0, *))
+	{
+		if (!EnsureMetalFXSpatial(sTex, width, height))
+			return false;
+
+		g_perfmon.Put(GSPerfMon::TextureCopies, 1);
+		EndRenderPass(); // MetalFX manages its own encoder; must not be inside one.
+		[m_mfx_spatial setColorTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture()];
+		[m_mfx_spatial setOutputTexture:static_cast<GSTextureMTL*>(m_mfx_output)->GetTexture()];
+		[m_mfx_spatial encodeToCommandBuffer:GetRenderCmdBuf()];
+		// A new render target starts with a pending clear, which must not run over the picture.
+		m_mfx_output->SetState(GSTexture::State::Dirty);
+		return true;
+	}
 	return false;
+}}
 #endif
-}
 
 MRCOwned<id<MTLFunction>> GSDeviceMTL::LoadShader(NSString* name)
 {

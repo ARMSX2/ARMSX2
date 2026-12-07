@@ -1836,36 +1836,36 @@ void GSDevice::CAS(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, con
 	src_uv = GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
 }
 
-void GSDevice::MetalFXUpscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect)
+bool GSDevice::MetalFXUpscale(GSTexture*& tex, GSVector4i& src_rect, const GSVector4& draw_rect)
 {
+	static constexpr std::array<float, static_cast<size_t>(GSMetalFXQuality::MaxCount)> scales = {1.0f, 0.85f, 0.7f};
+	const float scale = scales[static_cast<size_t>(GSConfig.MetalFXQuality)];
+	const float target_width = std::ceil((draw_rect.z - draw_rect.x) * scale);
+	const float target_height = std::ceil((draw_rect.w - draw_rect.y) * scale);
+
+	// The whole texture, not src_rect: a shader pack's picture is already screen sized, and the
+	// trimmed edges would make it look smaller.
+	if (src_rect.rempty() || tex->GetWidth() >= target_width || tex->GetHeight() >= target_height)
+		return false;
+
+	const float scale_x = target_width / static_cast<float>(src_rect.width());
+	const float scale_y = target_height / static_cast<float>(src_rect.height());
+	const float width = std::round(static_cast<float>(tex->GetWidth()) * scale_x);
+	const float height = std::round(static_cast<float>(tex->GetHeight()) * scale_y);
+	if (std::max(width, height) > static_cast<float>(m_max_texture_size))
+		return false;
+
 	FlushDeferredDraws();
-	const int dst_width = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
-	const int dst_height = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
-	if (dst_width <= 0 || dst_height <= 0)
-		return;
-
-	GSTexture* src_tex = tex;
-	if (!m_mfx_output || m_mfx_output->GetWidth() != dst_width || m_mfx_output->GetHeight() != dst_height)
-	{
-		delete m_mfx_output;
-		m_mfx_output = CreateSurface(GSTexture::ShaderWriteTexture, dst_width, dst_height, 1, GSTexture::Format::Color);
-		if (!m_mfx_output)
-		{
-			Console.Error("Failed to allocate MetalFX output texture.");
-			return;
-		}
-	}
-
-	if (!DoMetalFXSpatial(src_tex, m_mfx_output))
+	if (!DoMetalFXSpatial(tex, static_cast<int>(width), static_cast<int>(height)))
 	{
 		// leave textures intact if we failed
 		Console.Warning("Applying MetalFX spatial upscale failed.");
-		return;
+		return false;
 	}
 
 	tex = m_mfx_output;
-	src_rect = GSVector4i(0, 0, dst_width, dst_height);
-	src_uv = GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
+	src_rect = GSVector4i(GSVector4(src_rect) * GSVector4(scale_x, scale_y, scale_x, scale_y), false);
+	return true;
 }
 
 void GSDevice::FSR1Upscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect)
