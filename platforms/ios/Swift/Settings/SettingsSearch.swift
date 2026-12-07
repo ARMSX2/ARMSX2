@@ -10,7 +10,6 @@ struct SettingsSearchEntry {
     /// One localizable text with commas, such as "blurry, sharp, pixelated".
     let words: String
 
-    /// A row that can be hidden passes the id of the switch that shows it.
     init(_ title: String, _ pane: SettingsPane, row: String, words: String = "") {
         self.title = title
         self.pane = pane
@@ -23,12 +22,11 @@ struct SettingsSearchEntry {
 enum SettingsSearch {
     static var all: [SettingsSearchEntry] { rootPages + emulation + controls + look + pages }
 
-    /// An empty row opens the page at the top.
     private static let rootPages = SettingsPane.rootCases.map {
         SettingsSearchEntry($0.title, $0, row: "")
     }
 
-    /// Every typed word has to match, in English or the app language. Title hits come first.
+    /// Every typed word has to match, in English or the app language. Expert pages come last.
     static func results(for query: String) -> [SettingsSearchEntry] {
         let typed = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !typed.isEmpty else { return [] }
@@ -45,6 +43,8 @@ enum SettingsSearch {
                 wordHits.append(entry)
             }
         }
-        return titleHits + wordHits
+        let common = wordHits.filter { SettingsPane.rootCases.contains($0.pane) }
+        let expert = wordHits.filter { !SettingsPane.rootCases.contains($0.pane) }
+        return titleHits + common + expert
     }
 }

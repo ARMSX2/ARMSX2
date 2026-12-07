@@ -44,7 +44,6 @@ struct PresetPicture: Equatable {
     }
 }
 
-/// One line of the question a preset asks first.
 @MainActor
 func presetChange(_ title: String, _ old: String, _ new: String) -> String {
     let settings = SettingsStore.shared

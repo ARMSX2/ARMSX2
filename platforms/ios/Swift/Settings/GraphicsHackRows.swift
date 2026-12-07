@@ -32,7 +32,6 @@ struct GraphicsHackNote: View {
 
     static func rowID(_ key: String) -> String { "settings.graphics.hack.\(key)" }
 
-    /// The controller ids of a hack row and of the button that can sit under it.
     @MainActor
     static func order(_ key: String) -> [String] {
         showsButton(key) ? [rowID(key), buttonID(key)] : [rowID(key)]
@@ -82,8 +81,6 @@ struct GraphicsHackNote: View {
 }
 
 extension View {
-    /// The core re-snapshots after every apply and on a game change, since that is
-    /// when the masks and the database have finished arguing.
     func refreshesGraphicsHackStatus() -> some View {
         onAppear { SettingsStore.shared.refreshGraphicsHackStatus() }
             .onReceive(NotificationCenter.default.publisher(for: .ARMSX2GraphicsHackStateChanged)) { _ in
