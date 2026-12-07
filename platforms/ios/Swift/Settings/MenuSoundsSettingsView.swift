@@ -195,12 +195,12 @@ struct MenuSoundsSettingsView: View {
                 }
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
-                    id: Self.soundTarget(sound, "play"), label: settings.localized("Play \(sound.displayName)"),
+                    id: Self.soundTarget(sound, "play"), label: soundText("Play %@", sound),
                     activationFeedback: .silent
                 ) { previewSound(sound) }
                 .disabled(!audioPack.hasSound(sound))
                 .accessibilityLabel(
-                    settings.localized("Play \(sound.displayName)")
+                    soundText("Play %@", sound)
                 )
 
                 Button {
@@ -216,14 +216,14 @@ struct MenuSoundsSettingsView: View {
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
                     id: Self.soundTarget(sound, "choose"),
-                    label: settings.localized("Choose \(sound.displayName) Audio"),
+                    label: soundText("Choose %@ Audio", sound),
                     activationFeedback: .silent
                 ) {
                     presentAudioFilePicker(.custom(sound))
                 }
                 .disabled(audioPack.isWorking)
                 .accessibilityLabel(
-                    settings.localized("Choose \(sound.displayName) Audio")
+                    soundText("Choose %@ Audio", sound)
                 )
 
                 Button(role: .destructive) {
@@ -234,13 +234,13 @@ struct MenuSoundsSettingsView: View {
                 }
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
-                    id: Self.soundTarget(sound, "delete"), label: settings.localized("Delete \(sound.displayName) Audio")
+                    id: Self.soundTarget(sound, "delete"), label: soundText("Delete %@ Audio", sound)
                 ) { removeCustomSound(sound) }
                 .disabled(
                     audioPack.isWorking || !audioPack.customSounds.contains(sound)
                 )
                 .accessibilityLabel(
-                    settings.localized("Delete \(sound.displayName) Audio")
+                    soundText("Delete %@ Audio", sound)
                 )
             }
 
@@ -256,7 +256,7 @@ struct MenuSoundsSettingsView: View {
                     step: 0.01
                 )
                 .accessibilityLabel(
-                    settings.localized("\(sound.displayName) Volume")
+                    soundText("%@ Volume", sound)
                 )
                 .accessibilityValue(
                     volumeDescription(audioPack.volume(for: sound))
@@ -268,7 +268,7 @@ struct MenuSoundsSettingsView: View {
                     .frame(width: 42, alignment: .trailing)
             }
             .controllerAccessibilityAdjustableTarget(
-                id: Self.soundTarget(sound, "volume"), label: settings.localized("\(sound.displayName) Volume"),
+                id: Self.soundTarget(sound, "volume"), label: soundText("%@ Volume", sound),
                 value: volumeDescription(audioPack.volume(for: sound)),
                 onActivate: { previewSound(sound) },
                 onIncrement: {
@@ -438,6 +438,10 @@ struct MenuSoundsSettingsView: View {
                 )
             }
         }
+    }
+
+    private func soundText(_ format: String, _ sound: MenuAudioPackManager.Sound) -> String {
+        String(format: settings.localized(format), sound.displayName)
     }
 
     private func volumeDescription(_ volume: Double) -> String {
