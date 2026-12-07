@@ -40,6 +40,14 @@ namespace Catalog
 		return TrimEnd(TrimStart(s));
 	}
 
+	/// The line as the core's pnach loader reads it (Patch::TrimPatchLine): trimmed, with everything
+	/// from the first "//" on dropped, so `[Infinite Health] // by someone` is a section header and
+	/// `comment=Infinite Health // v2` describes it as "Infinite Health".
+	static std::string_view StripComment(std::string_view trimmed_line)
+	{
+		return Trim(trimmed_line.substr(0, trimmed_line.find("//")));
+	}
+
 	/// `key = value` with the key matched case-insensitively and exactly (so "comments=" is not
 	/// "comment="). Returns the trimmed value, or an empty view if the line is not that key or
 	/// the value is blank.
@@ -98,7 +106,7 @@ namespace Catalog
 				end++;
 			pos = end + 1;
 
-			const std::string_view trimmed = Trim(line);
+			const std::string_view trimmed = StripComment(Trim(line));
 
 			if (file.game_title.empty())
 				file.game_title = std::string(KeyValue(trimmed, "gametitle"));
