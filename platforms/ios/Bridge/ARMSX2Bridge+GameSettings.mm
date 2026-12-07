@@ -331,6 +331,9 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         const bool hasPerGameUpscaler = si.ContainsValue("EmuCore/GS", "Upscaler");
         result[ARMSX2PerGameKeyHasPerGameUpscaler] = @(hasPerGameUpscaler);
         result[ARMSX2PerGameKeyPerGameUpscaler] = @(hasPerGameUpscaler ? si.GetIntValue("EmuCore/GS", "Upscaler", 0) : 0);
+        const bool hasPerGameMetalFXQuality = si.ContainsValue("EmuCore/GS", "MetalFXQuality");
+        result[ARMSX2PerGameKeyHasPerGameMetalFXQuality] = @(hasPerGameMetalFXQuality);
+        result[ARMSX2PerGameKeyPerGameMetalFXQuality] = @(hasPerGameMetalFXQuality ? si.GetIntValue("EmuCore/GS", "MetalFXQuality", 1) : 1);
 
         const bool hasPerGameMaxAnisotropy = si.ContainsValue("EmuCore/GS", "MaxAnisotropy");
         result[ARMSX2PerGameKeyHasPerGameMaxAnisotropy] = @(hasPerGameMaxAnisotropy);

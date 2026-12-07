@@ -36887,124 +36887,6 @@
         }
       }
     },
-    "Sharper at little cost." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "وضوح أكثر بتكلفة قليلة."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schärfer bei geringen Kosten."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más nítido con poco coste."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus net à moindre coût."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Più nitido a basso costo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "少ない負荷で鮮明に。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "적은 부담으로 더 선명하게."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mais nítido com pouco custo."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "低开销提升清晰度。"
-          }
-        }
-      }
-    },
-    "MetalFX scales the picture up to your screen. That costs less than a higher Internal Resolution." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يكبّر MetalFX الصورة إلى حجم شاشتك، بتكلفة أقل من رفع الدقة الداخلية."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX skaliert das Bild auf deinen Bildschirm. Das kostet weniger als eine höhere interne Auflösung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX escala la imagen a tu pantalla. Cuesta menos que subir la resolución interna."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX agrandit l'image à la taille de l'écran, pour moins cher qu'une résolution interne plus haute."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX ingrandisce l'immagine fino allo schermo. Costa meno di una risoluzione interna più alta."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFXは映像を画面サイズに拡大します。内部解像度を上げるより軽いです。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX가 화면 크기로 확대합니다. 내부 해상도를 올리는 것보다 부담이 적습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O MetalFX amplia a imagem até a sua tela. Custa menos que uma resolução interna maior."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MetalFX 将画面放大到屏幕尺寸，开销低于提高内部分辨率。"
-          }
-        }
-      }
-    },
     "Effects" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52636,6 +52518,478 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@音量"
+          }
+        }
+      }
+    },
+    "MetalFX Quality" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جودة MetalFX"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX-Qualität"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calidad de MetalFX"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualité MetalFX"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualità MetalFX"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFXの品質"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX 품질"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualidade do MetalFX"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX 质量"
+          }
+        }
+      }
+    },
+    "Sharpest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأوضح"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Am schärfsten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más nítido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le plus net"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più nitido"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最も鮮明"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 선명"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais nítido"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最清晰"
+          }
+        }
+      }
+    },
+    "Coolest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأبرد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Am kühlsten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más fresco"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le plus frais"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più fresco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最も低発熱"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "발열 최소"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais frio"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低发热"
+          }
+        }
+      }
+    },
+    "Lower is cooler but softer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأقل أبرد لكنه أقل حدة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niedriger ist kühler, aber weicher."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más bajo calienta menos, pero se ve más suave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus bas chauffe moins, mais l'image est plus douce."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più basso scalda meno, ma è più morbido."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低いほど発熱は減り、映像は柔らかくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "낮을수록 덜 뜨겁지만 화면이 부드러워집니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais baixo esquenta menos, mas fica mais suave."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "越低越凉，但画面越柔和。"
+          }
+        }
+      }
+    },
+    "Sharper than plain scaling." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أوضح من التكبير العادي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schärfer als einfache Skalierung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más nítido que el escalado normal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus net qu'un simple agrandissement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più nitido del ridimensionamento semplice."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通常の拡大より鮮明です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반 확대보다 선명합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais nítido que a ampliação comum."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比普通缩放更清晰。"
+          }
+        }
+      }
+    },
+    "MetalFX enlarges the picture for your screen. That is extra work and can make your device warmer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يكبّر MetalFX الصورة لشاشتك. هذا عمل إضافي وقد يزيد من حرارة جهازك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX vergrößert das Bild für deinen Bildschirm. Das ist zusätzliche Arbeit und kann dein Gerät wärmer machen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX amplía la imagen para tu pantalla. Es trabajo extra y puede calentar más el dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX agrandit l'image pour votre écran. C'est du travail en plus, et l'appareil peut chauffer davantage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX ingrandisce l'immagine per il tuo schermo. È lavoro in più e può scaldare di più il dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFXは映像を画面に合わせて拡大します。処理が増えるため、本体が熱くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX가 화면에 맞게 영상을 확대합니다. 추가 작업이라 기기가 더 뜨거워질 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O MetalFX amplia a imagem para a sua tela. É trabalho extra e pode esquentar mais o aparelho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX 会为你的屏幕放大画面。这会增加运算量，可能让设备更热。"
+          }
+        }
+      }
+    },
+    "How large a picture MetalFX makes. Sharpest fills every pixel of your screen. Balanced and Coolest make a smaller picture, which is less work." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حجم الصورة التي ينشئها MetalFX. «الأوضح» يملأ كل بكسل في شاشتك. «متوازن» و«الأبرد» ينشئان صورة أصغر، وهذا عمل أقل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie groß das Bild ist, das MetalFX erzeugt. „Am schärfsten“ füllt jeden Pixel deines Bildschirms. „Ausgewogen“ und „Am kühlsten“ erzeugen ein kleineres Bild, das ist weniger Arbeit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El tamaño de la imagen que crea MetalFX. Más nítido llena cada píxel de la pantalla. Equilibrado y Más fresco crean una imagen más pequeña, que es menos trabajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La taille de l'image créée par MetalFX. Le plus net remplit chaque pixel de l'écran. Équilibré et Le plus frais créent une image plus petite, donc moins de travail."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La dimensione dell'immagine creata da MetalFX. Più nitido riempie ogni pixel dello schermo. Bilanciato e Più fresco creano un'immagine più piccola, quindi meno lavoro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFXが作る映像の大きさです。「最も鮮明」は画面の全ピクセルを使います。「バランス」と「最も低発熱」は小さめの映像を作るため、処理が軽くなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX가 만드는 화면의 크기입니다. '가장 선명'은 화면의 모든 픽셀을 채웁니다. '균형'과 '발열 최소'는 더 작은 화면을 만들어 작업이 줄어듭니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O tamanho da imagem que o MetalFX cria. Mais nítido preenche cada pixel da tela. Equilibrado e Mais frio criam uma imagem menor, o que dá menos trabalho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetalFX 生成画面的大小。“最清晰”会填满屏幕的每个像素。“均衡”和“最低发热”生成较小的画面，运算量更少。"
+          }
+        }
+      }
+    },
+    "At this Internal Resolution, MetalFX may have no effect at this quality." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند هذه الدقة الداخلية، قد لا يكون لـ MetalFX أي تأثير بهذه الجودة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei dieser internen Auflösung hat MetalFX mit dieser Qualität möglicherweise keine Wirkung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con esta resolución interna, MetalFX puede no tener efecto con esta calidad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À cette résolution interne, MetalFX peut n'avoir aucun effet avec cette qualité."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A questa risoluzione interna, MetalFX potrebbe non avere effetto con questa qualità."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この内部解像度では、この品質のMetalFXは効果がない場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 내부 해상도에서는 이 품질의 MetalFX가 효과가 없을 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nesta resolução interna, o MetalFX pode não ter efeito com esta qualidade."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此内部渲染分辨率下，该质量的 MetalFX 可能没有效果。"
           }
         }
       }

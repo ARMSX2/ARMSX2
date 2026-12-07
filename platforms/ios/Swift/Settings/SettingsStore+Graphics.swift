@@ -53,6 +53,7 @@ extension SettingsStore {
     var isMetalFXAvailable: Bool {
         ARMSX2Bridge.isMetalFXSupported()
     }
+    var usesMetalFX: Bool { isMetalFXAvailable && upscaler == 1 }
 }
 
 extension SettingsStore {
@@ -242,6 +243,10 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "Upscaler", default: 0,
         suppressible: false,
         codec: .int)
+    static let _metalFXQualityConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "MetalFXQuality", default: 1,
+        suppressible: false,
+        codec: .int(in: 0...2))
     static let _pcrtcOffsetsConfig = Setting<Bool>(
         section: "EmuCore/GS", key: "pcrtc_offsets", default: false,
         suppressible: false,

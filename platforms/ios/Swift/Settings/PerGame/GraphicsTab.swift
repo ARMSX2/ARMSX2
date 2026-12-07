@@ -52,6 +52,15 @@ struct GraphicsTab: View {
                               selection: $draft.perGameUpscaler, global: settings.upscaler,
                               options: SettingsOptions.upscaler)
             }
+            if draft.showsMetalFXQuality {
+                PerGamePicker("MetalFX Quality", id: "per-game.graphics.metalfx-quality",
+                              selection: $draft.perGameMetalFXQuality, global: settings.metalFXQuality,
+                              options: SettingsOptions.metalFXQuality)
+            }
+            if draft.usesMetalFX {
+                if !draft.metalFXHasEffect { PerGameNote(SettingsOptions.metalFXNoEffect) }
+                sharpening
+            }
             PerGamePicker("Aspect Ratio", id: "per-game.graphics.aspect-ratio",
                           selection: $draft.aspectRatio, same: "",
                           global: Self.aspectNames[settings.aspectRatio] ?? "", options: Self.aspectOptions)
@@ -61,16 +70,20 @@ struct GraphicsTab: View {
         }
     }
 
+    @ViewBuilder private var sharpening: some View {
+        PerGamePicker("CAS Sharpening", id: "per-game.graphics.cas-sharpening",
+                      selection: $draft.perGameCASMode, isOn: settings.casMode > 0)
+        if draft.showsCASSharpness {
+            NumberOverrideRow(.casSharpness, id: "per-game.graphics.cas-sharpness",
+                              value: $draft.perGameCASSharpness, global: settings.casSharpness)
+        }
+    }
+
     private var effects: some View {
         PerGameGroup("Effects") {
             PerGamePicker("FXAA", id: "per-game.graphics.fxaa", selection: $draft.perGameFXAA,
                           isOn: settings.fxaa)
-            PerGamePicker("CAS Sharpening", id: "per-game.graphics.cas-sharpening",
-                          selection: $draft.perGameCASMode, isOn: settings.casMode > 0)
-            if draft.showsCASSharpness {
-                NumberOverrideRow(.casSharpness, id: "per-game.graphics.cas-sharpness",
-                                  value: $draft.perGameCASSharpness, global: settings.casSharpness)
-            }
+            if !draft.usesMetalFX { sharpening }
             PerGamePicker("Shade Boost", id: "per-game.graphics.shade-boost", selection: $draft.perGameShadeBoost,
                           isOn: settings.shadeBoost)
             if draft.showsShadeBoostRows {
@@ -205,7 +218,21 @@ struct GraphicsTab: View {
 }
 
 extension PerGameSettingsDraft {
+    var usesMetalFX: Bool {
+        settings.isMetalFXAvailable && (perGameUpscaler == -1 ? settings.upscaler : perGameUpscaler) == 1
+    }
+
+    var metalFXHasEffect: Bool {
+        SettingsOptions.metalFXHasEffect(
+            resolution: upscaleMultiplier == -1 ? settings.upscaleMultiplier : upscaleMultiplier,
+            quality: perGameMetalFXQuality == -1 ? settings.metalFXQuality : perGameMetalFXQuality)
+    }
+
     // A value the game already has stays visible while its switch is off.
+    var showsMetalFXQuality: Bool {
+        usesMetalFX || (settings.isMetalFXAvailable && perGameMetalFXQuality != -1)
+    }
+
     var showsCASSharpness: Bool {
         (perGameCASMode == -1 ? settings.casMode : perGameCASMode) > 0 || perGameCASSharpness != -1
     }

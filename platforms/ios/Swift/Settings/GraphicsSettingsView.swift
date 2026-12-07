@@ -21,9 +21,21 @@ struct GraphicsSettingsView: View {
                 if settings.isMetalFXAvailable {
                     SettingsPicker("Spatial Upscaler", id: "settings.graphics.upscaler",
                                    selection: $settings.upscaler, options: SettingsOptions.upscaler,
-                                   line: "Sharper at little cost.",
-                                   info: "MetalFX scales the picture up to your screen. That costs less than a higher Internal Resolution.",
+                                   line: "Sharper than plain scaling.",
+                                   info: "MetalFX enlarges the picture for your screen. That is extra work and can make your device warmer.",
                                    default: 0)
+                }
+                if settings.usesMetalFX {
+                    SettingsPicker("MetalFX Quality", id: "settings.graphics.metalfx-quality",
+                                   selection: $settings.metalFXQuality, options: SettingsOptions.metalFXQuality,
+                                   line: "Lower is cooler but softer.",
+                                   info: "How large a picture MetalFX makes. Sharpest fills every pixel of your screen. Balanced and Coolest make a smaller picture, which is less work.",
+                                   default: 1)
+                    if !SettingsOptions.metalFXHasEffect(resolution: settings.upscaleMultiplier,
+                                                         quality: settings.metalFXQuality) {
+                        SettingsNote(SettingsOptions.metalFXNoEffect)
+                    }
+                    sharpening
                 }
                 SettingsPicker("Aspect Ratio", id: "settings.graphics.aspect-ratio",
                                selection: $settings.aspectRatio, options: SettingsOptions.aspectRatio, default: 1)
@@ -35,14 +47,7 @@ struct GraphicsSettingsView: View {
             SettingsGroup("Effects") {
                 SettingsToggle("FXAA", id: "settings.graphics.fxaa", isOn: $settings.fxaa,
                                line: "Smooths edges, slightly softer.", default: false)
-                SettingsToggle("CAS Sharpening", id: "settings.graphics.cas", isOn: Binding(
-                    get: { settings.casMode > 0 },
-                    set: { settings.casMode = $0 ? 1 : 0 }
-                ), line: "Sharpens the picture.", default: false)
-                if settings.casMode > 0 {
-                    NumberRow(.casSharpness, value: $settings.casSharpness, settings: settings)
-                        .settingsRow("settings.graphics.cas-sharpness")
-                }
+                if !settings.usesMetalFX { sharpening }
                 SettingsToggle("Shade Boost", id: "settings.graphics.shade-boost", isOn: $settings.shadeBoost,
                                line: "Brightness, contrast, colour.", default: false)
                 if settings.shadeBoost {
@@ -86,16 +91,32 @@ struct GraphicsSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    // Under MetalFX while that is on, with the other effects otherwise.
+    @ViewBuilder private var sharpening: some View {
+        SettingsToggle("CAS Sharpening", id: "settings.graphics.cas", isOn: Binding(
+            get: { settings.casMode > 0 },
+            set: { settings.casMode = $0 ? 1 : 0 }
+        ), line: "Sharpens the picture.", default: false)
+        if settings.casMode > 0 {
+            NumberRow(.casSharpness, value: $settings.casSharpness, settings: settings)
+                .settingsRow("settings.graphics.cas-sharpness")
+        }
+    }
+
+    private var sharpeningOrder: [String] {
+        ["settings.graphics.cas"] + (settings.casMode > 0 ? ["settings.graphics.cas-sharpness"] : [])
+    }
+
     private var order: [String] {
         var order = ["settings.graphics.resolution"]
         if settings.isMetalFXAvailable { order.append("settings.graphics.upscaler") }
+        if settings.usesMetalFX { order += ["settings.graphics.metalfx-quality"] + sharpeningOrder }
         order += [
             "settings.graphics.aspect-ratio",
             "settings.graphics.texture-filtering",
             "settings.graphics.fxaa",
-            "settings.graphics.cas",
         ]
-        if settings.casMode > 0 { order.append("settings.graphics.cas-sharpness") }
+        if !settings.usesMetalFX { order += sharpeningOrder }
         order.append("settings.graphics.shade-boost")
         if settings.shadeBoost {
             order += [

@@ -327,6 +327,7 @@ final class SettingsStore {
     var hardwareDownloadMode: Int = 0 { didSet { commit(Self._hardwareDownloadModeConfig, hardwareDownloadMode) } }
     var tvShader: Int = 0 { didSet { commit(Self._tvShaderConfig, tvShader) } }
     var upscaler: Int = 0 { didSet { commit(Self._upscalerConfig, upscaler) } }
+    var metalFXQuality: Int = 1 { didSet { commit(Self._metalFXQualityConfig, metalFXQuality) } }
 
     /// What the running game really has, keyed by INI key. The INI is what the player
     /// asked for; between the two sit the two mask passes and the GameDB, and only the
@@ -624,6 +625,7 @@ final class SettingsStore {
         hardwareDownloadMode = Self._hardwareDownloadModeConfig.load()
         tvShader = Self._tvShaderConfig.load()
         upscaler = Self._upscalerConfig.load()
+        metalFXQuality = Self._metalFXQualityConfig.load()
         gsBoolHacks = Self.loadGSBoolHacks()
         pcrtcOffsets = Self._pcrtcOffsetsConfig.load()
         pcrtcOverscan = Self._pcrtcOverscanConfig.load()

@@ -145,6 +145,7 @@ extension SettingsStore {
         hardwareDownloadMode = 0
         tvShader = 0
         upscaler = 0
+        metalFXQuality = 1
         // Defaults hand the hacks back to the game database, so the claim goes with them.
         for option in Self.gsBoolHackOptions {
             setGSBoolHack(option.key, false)
