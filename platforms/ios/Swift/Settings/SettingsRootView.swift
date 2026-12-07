@@ -20,11 +20,6 @@ private extension View {
 }
 
 struct SettingsRootView: View {
-    /// Real content before Language gives ScrollViewReader enough range to
-    /// place the first focusable row inside the protected top corridor when
-    /// control enters from the persistent bottom tab bar.
-    private static let topNavigationFocusClearance: CGFloat = 96
-
     let resetToRootRequest: Int
     let onNavigationPathActivityChanged: (Bool) -> Void
     let controllerInput: MenuControllerInputRouter?
@@ -111,17 +106,6 @@ struct SettingsRootView: View {
 
             // Stays mounted under a pushed page, so Back returns to the same spot.
             List {
-            // A landscape phone has no room for it: it pushed Language to the bottom.
-            if controllerInput != nil, verticalSizeClass != .compact {
-                Color.clear
-                    .frame(height: Self.topNavigationFocusClearance)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-
             if showsPageOwnedLargeTitle {
                 EmbeddedMenuLargeTitle(title: settings.localized("Settings"))
                     .listRowInsets(EdgeInsets())
