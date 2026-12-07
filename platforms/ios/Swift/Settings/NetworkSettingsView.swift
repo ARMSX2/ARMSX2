@@ -97,6 +97,7 @@ struct NetworkSettingsView: View {
             }
         }
         .navigationTitle(settings.localized("Network"))
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             loadNetworkAdaptersIfNeeded()
             loadHosts()

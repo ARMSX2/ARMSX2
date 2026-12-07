@@ -17,6 +17,7 @@ struct LanguageSettingsView: View {
             }
         }
         .navigationTitle(settings.localized("Language"))
+        .navigationBarTitleDisplayMode(.inline)
         .navigationBarTitleDisplayMode(.large)
     }
 }
