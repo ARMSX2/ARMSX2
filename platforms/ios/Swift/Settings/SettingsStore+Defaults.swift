@@ -8,8 +8,8 @@ extension SettingsStore {
     func resetAudioDefaults() {
         emulatorVolumePercent = Self.defaultEmulatorVolumePercent
         audioTimeStretch = true
-        audioBufferMs = 50
-        audioOutputLatencyMs = 20
+        audioBufferMs = Self.optimalFramePacing.audioBufferMs
+        audioOutputLatencyMs = Self.optimalFramePacing.audioOutputLatencyMs
         audioFastForwardVolume = 100
         audioSwapChannels = false
     }

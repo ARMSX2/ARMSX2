@@ -39,8 +39,6 @@ struct SettingsDestination: View {
             SettingsPresetsView()
         case .retroAchievements:
             RetroAchievementsSettingsView()
-        case .customSkin:
-            VirtualPadSettingsView(onOpenPane: openPane)
         case .overlay:
             OverlaySettingsView()
         case .gameController:
@@ -55,8 +53,6 @@ struct SettingsDestination: View {
             HelpView()
         case .licenses:
             LicenseView()
-        case .about:
-            SettingsAboutView()
         case .skinBrowser:
             SkinBrowserView()
         case .speedhacks:

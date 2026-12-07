@@ -4,7 +4,7 @@ import unittest
 from ios_source import ROOT, block, bridge_text, store_text, swift
 
 
-GRAPHICS_VIEW = swift("GraphicsSettingsView.swift")
+HACK_VIEWS = [swift("UpscalingHacksSettingsView.swift"), swift("HardwareFixesSettingsView.swift")]
 STORE_GRAPHICS = swift("SettingsStore+Graphics.swift")
 OVERRIDES = ROOT / "pcsx2/PerGameOverrides.cpp"
 
@@ -15,7 +15,7 @@ PINNED_KEYS = re.compile(r'\{"([\w_]+)", GSHWFixId::\w+, GSUserHackOverride::(?!
 class HackClaimPlumbing(unittest.TestCase):
     def setUp(self):
         self.bridge = bridge_text()
-        self.view = GRAPHICS_VIEW.read_text()
+        self.view = "".join(path.read_text() for path in HACK_VIEWS)
         self.store = store_text()
         self.store_graphics = STORE_GRAPHICS.read_text()
         self.overrides = OVERRIDES.read_text()

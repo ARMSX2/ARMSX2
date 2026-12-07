@@ -10,34 +10,12 @@ enum SettingsStaticInfo {
     static let buildVersion = ARMSX2Bridge.buildVersion()
 }
 
-private struct ControllerSettingsDestinationModifier: ViewModifier {
-    let pane: SettingsPane
-    @Binding var path: [SettingsPane]
-
-    func body(content: Content) -> some View {
-        content
-            .id("settings.root.\(pane.rawValue)")
-            .controllerAccessibilityActionTarget(
-                id: "settings.root.\(pane.rawValue)",
-                label: pane.title
-            ) {
-                guard path.last != pane else { return }
-                path.append(pane)
-            }
-    }
-}
-
 private extension View {
-    func controllerSettingsDestination(
-        _ pane: SettingsPane,
-        path: Binding<[SettingsPane]>
-    ) -> some View {
-        modifier(
-            ControllerSettingsDestinationModifier(
-                pane: pane,
-                path: path
-            )
-        )
+    /// NavigationStack keeps the pages under the top one, so a controller must not reach them.
+    func controllerNavigation(covered: Bool) -> some View {
+        transformEnvironment(\.controllerAccessibilityNavigationActive) { isActive in
+            if covered { isActive = false }
+        }
     }
 }
 
@@ -58,14 +36,11 @@ struct SettingsRootView: View {
     @State private var rootNeedsControllerReentry = false
     @State private var jitAvailable = false
     @State private var noJITFallbackActive = false
-    @State private var hasLoadedJITStatus = false
-    @State private var stikDebugOpenFailed = false
-    @State private var stikDebugOpenInProgress = false
+    @State private var searchQuery = ""
+    @State private var searchResults: [SettingsSearchEntry] = []
     @Binding private var navigationPath: [SettingsPane]
     // Remembered for this launch only, so Settings opens at the top after a relaunch.
     @State private var rememberedRootPaneRawValue = ""
-    @State private var rememberedRootScrollPositionID = ""
-    @State private var rootScrollPositionID: String?
     @Environment(\.menuTabIsActive) private var menuTabIsActive
     /// Clearance above RootView's tab bar, the same for the root List and every pushed page.
     @Environment(\.menuTabBarContentMargin) private var tabBarContentMargin
@@ -101,8 +76,7 @@ struct SettingsRootView: View {
     }
 
     private var showsPageOwnedLargeTitle: Bool {
-        navigationPath.isEmpty
-            && verticalSizeClass != .compact
+        verticalSizeClass != .compact
             && UIDevice.current.userInterfaceIdiom == .phone
     }
 
@@ -135,9 +109,7 @@ struct SettingsRootView: View {
             )
             .opacity(backgroundConfigured ? 1 : 0)
 
-            // NavigationStack keeps the root alive under a pushed page, so the List is removed,
-            // not hidden, or its rows, probes and collection view stay mounted behind it.
-            if navigationPath.isEmpty {
+            // Stays mounted under a pushed page, so Back returns to the same spot.
             List {
             // A landscape phone has no room for it: it pushed Language to the bottom.
             if controllerInput != nil, verticalSizeClass != .compact {
@@ -157,164 +129,31 @@ struct SettingsRootView: View {
                     .listRowBackground(Color.clear)
             }
 
-            Section {
-                NavigationLink(value: SettingsPane.language) {
-                    Label(settings.localized("Language"), systemImage: "globe")
-                }
-                .controllerSettingsDestination(.language, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.appearance) {
-                    Label(settings.localized("Appearance"), systemImage: "paintpalette")
-                }
-                .controllerSettingsDestination(.appearance, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.appIcon) {
-                    Label(settings.localized("App Icon"), systemImage: "app.badge")
-                }
-                .controllerSettingsDestination(.appIcon, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            } header: {
-                Text(settings.localized("Interface"))
+            SettingsGroup {
+                SettingsSearchField(query: $searchQuery)
             }
 
-            Section(settings.localized("Emulation")) {
-                NavigationLink(value: SettingsPane.emulator) {
-                    Label(settings.localized("Emulator"), systemImage: "cpu")
-                }
-                .controllerSettingsDestination(.emulator, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.graphics) {
-                    Label(settings.localized("Graphics"), systemImage: "paintbrush")
-                }
-                .controllerSettingsDestination(.graphics, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.shaders) {
-                    Label(settings.localized("Shaders"), systemImage: "camera.filters")
-                }
-                .controllerSettingsDestination(.shaders, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.texturePacks) {
-                    Label(settings.localized("Texture Packs"), systemImage: "photo.stack")
-                }
-                .controllerSettingsDestination(.texturePacks, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.framePacing) {
-                    Label(settings.localized("Frame Pacing"), systemImage: "speedometer")
-                }
-                .controllerSettingsDestination(.framePacing, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.audio) {
-                    Label(settings.localized("Audio"), systemImage: "speaker.wave.2")
-                }
-                .controllerSettingsDestination(.audio, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            }
-
-            Section(settings.localized("Input")) {
-                NavigationLink(value: SettingsPane.gameController) {
-                    Label(settings.localized("Game Controller"), systemImage: "gamecontroller")
-                }
-                .controllerSettingsDestination(.gameController, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.virtualPad) {
-                    Label(settings.localized("Virtual Pad"), systemImage: "hand.draw")
-                }
-                .controllerSettingsDestination(.virtualPad, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.localMultiplayer) {
-                    Label(settings.localized("Local Multiplayer"), systemImage: "person.3")
-                }
-                .controllerSettingsDestination(.localMultiplayer, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            }
-
-            Section(settings.localized("Storage & Memory")) {
-                NavigationLink(value: SettingsPane.memoryCards) {
-                    Label(settings.localized("Memory Cards"), systemImage: "memorychip")
-                }
-                .controllerSettingsDestination(.memoryCards, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.storage) {
-                    Label(settings.localized("Storage"), systemImage: "internaldrive")
-                }
-                .controllerSettingsDestination(.storage, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.diagnostics) {
-                    Label(settings.localized("Diagnostics"), systemImage: "stethoscope")
-                }
-                .controllerSettingsDestination(.diagnostics, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.network) {
-                    Label(settings.localized("Network"), systemImage: "network")
-                }
-                .controllerSettingsDestination(.network, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            }
-
-            Section(settings.localized("Features")) {
-                NavigationLink(value: SettingsPane.settingsPresets) {
-                    Label(settings.localized("Settings Presets"), systemImage: "slider.horizontal.3")
-                }
-                .controllerSettingsDestination(.settingsPresets, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.retroAchievements) {
-                    Label(settings.localized("RetroAchievements"), systemImage: "trophy")
-                }
-                .controllerSettingsDestination(.retroAchievements, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.customSkin) {
-                    Label(
-                        settings.localized("Custom Skin"),
-                        systemImage: "paintpalette"
-                    )
-                }
-                .controllerSettingsDestination(.customSkin, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-                NavigationLink(value: SettingsPane.overlay) {
-                    Label(settings.localized("Overlay (OSD)"), systemImage: "text.below.photo")
-                }
-                .controllerSettingsDestination(.overlay, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            }
-
-            SettingsJITStatusSection(
-                jitAvailable: jitAvailable,
-                noJITFallbackActive: noJITFallbackActive,
-                backgroundActive: backgroundActive,
-                stikDebugOpenFailed: $stikDebugOpenFailed,
-                stikDebugOpenInProgress: $stikDebugOpenInProgress,
-                refreshJITStatus: refreshJITStatus
-            )
-
-            Section {
-                NavigationLink(value: SettingsPane.licenses) {
-                    Label(settings.localized("Licenses & Credits"), systemImage: "doc.text")
-                }
-                .controllerSettingsDestination(.licenses, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-            }
-
-            Section(settings.localized("About")) {
-                NavigationLink(value: SettingsPane.about) {
-                    HStack {
-                        Text(settings.localized("Version"))
-                        Spacer()
-                        Text(SettingsStaticInfo.buildVersion)
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
+            if isSearching {
+                SettingsSearchResults(results: searchResults)
+            } else {
+                ForEach(SettingsPane.rootGroups, id: \.panes) { group in
+                    SettingsGroup(group.title) {
+                        ForEach(group.panes) { pane in
+                            SettingsLink(
+                                pane,
+                                id: Self.rootControllerID(pane),
+                                value: rootValue(for: pane),
+                                icon: pane.icon
+                            )
+                        }
+                        if group.panes.contains(.licenses) {
+                            versionRow
+                        }
                     }
                 }
-                .controllerSettingsDestination(.about, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
-
-                NavigationLink(value: SettingsPane.help) {
-                    Label(settings.localized("Help"), systemImage: "questionmark.circle")
-                }
-                .controllerSettingsDestination(.help, path: $navigationPath)
-                .gameCardTintMenuBackgroundListRow(backgroundActive)
             }
 
-            // A real row, not a margin UIKit could absorb, so Help settles above the tab bar.
+            // A real row, not a margin UIKit could absorb, so the last row settles above the tab bar.
             Color.clear
                 .frame(height: tabBarContentMargin)
                 .listRowInsets(EdgeInsets())
@@ -323,15 +162,16 @@ struct SettingsRootView: View {
                 .accessibilityHidden(true)
         }
         // The tail row clears the tab bar. Zero keeps RootView's library margin
-        // from adding a second, empty scroll range below Help.
+        // from adding a second, empty scroll range below it.
         .contentMargins(.bottom, 0, for: .scrollContent)
         .scrollDisabled(false)
         .scrollBounceBehavior(.always)
-        .scrollPosition(id: $rootScrollPositionID, anchor: .top)
-        .onChange(of: rootScrollPositionID) { _, _ in
-            // Set by finger and controller scrolling alike, so restoring it ignores input mode.
-            rememberRootScrollPositionIfAvailable()
+        .scrollDismissesKeyboard(.immediately)
+        .onChange(of: searchQuery) { _, query in
+            searchResults = SettingsSearch.results(for: query)
         }
+        .environment(\.openSettingsPane, openPane)
+        .controllerNavigation(covered: !navigationPath.isEmpty)
         .scrollContentBackground(backgroundActive ? .hidden : .automatic)
         .background {
             settingsRightStickScrollTarget(
@@ -343,9 +183,8 @@ struct SettingsRootView: View {
             if menuTabIsActive {
                 refreshJITStatus()
             }
-            // The root List is deliberately dismantled while a destination is
-            // pushed. Re-enter only after the replacement List has appeared;
-            // the path change can precede registration of its row probes.
+            // The path change can precede registration of the row probes, so
+            // enter again once the List is back on screen.
             if rootNeedsControllerReentry && navigationPath.isEmpty {
                 rootNeedsControllerReentry = false
                 scheduleControllerDestinationEntry()
@@ -362,12 +201,11 @@ struct SettingsRootView: View {
             }
         }
 #endif
-            }
         }
         .stableMenuContentGlassContainer()
         .clearNavigationContainerBackground()
         .navigationTitle(
-            showsPageOwnedLargeTitle || verticalSizeClass == .compact
+            (showsPageOwnedLargeTitle && navigationPath.isEmpty) || verticalSizeClass == .compact
                 ? ""
                 : settings.localized("Settings")
         )
@@ -390,21 +228,8 @@ struct SettingsRootView: View {
         .safeAreaInset(edge: .top) {
             Color.clear.frame(height: 6)
         }
-        .onChange(of: menuTabIsActive) { _, isActive in
-            if isActive,
-               rootScrollPositionID == nil,
-               !rememberedRootScrollPositionID.isEmpty {
-                rootScrollPositionID = rememberedRootScrollPositionID
-            } else if !isActive {
-                rememberRootScrollPositionIfAvailable()
-                rememberControllerRootFocusIfAvailable()
-            }
-        }
         .navigationDestination(for: SettingsPane.self) { pane in
-            // Earlier pages in a deep path keep their route for Back but are dismantled until
-            // they are on top again (Game Controller under Controller Macros, for example).
-            if navigationPath.last == pane {
-                presentedSettingsDetail(for: pane)
+            presentedSettingsDetail(for: pane)
                 // The safe area spacer already clears the tab bar.
                 .contentMargins(.bottom, 0, for: .scrollContent)
                 .background {
@@ -416,11 +241,8 @@ struct SettingsRootView: View {
                         )
                     }
                 }
-            } else {
-                Color.clear
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+                // A page sliding out counts as covered too.
+                .controllerNavigation(covered: navigationPath.last != pane)
         }
         }
         .onChange(of: resetToRootRequest) { _, _ in
@@ -435,13 +257,10 @@ struct SettingsRootView: View {
             // Read from the route: the List can drop its focused probe before the session sees
             // the scope change, which could leave Language remembered instead of the pane.
             if previousPath.isEmpty, let selectedPane = currentPath.first {
-                rememberRootScrollPositionIfAvailable()
                 rememberedRootPaneRawValue = selectedPane.rawValue
                 rootNeedsControllerReentry = true
             }
-            if currentPath.isEmpty,
-               menuTabIsActive,
-               !hasLoadedJITStatus {
+            if currentPath.isEmpty, menuTabIsActive {
                 refreshJITStatus()
             }
             onNavigationPathActivityChanged(!currentPath.isEmpty)
@@ -454,8 +273,6 @@ struct SettingsRootView: View {
             }
         }
         .onDisappear {
-            rememberRootScrollPositionIfAvailable()
-            rememberControllerRootFocusIfAvailable()
             controllerDestinationEntryTask?.cancel()
             controllerDestinationEntryTask = nil
         }
@@ -473,22 +290,22 @@ struct SettingsRootView: View {
             boundaryRules: [
                 ControllerAccessibilityBoundaryRule(
                     direction: .up,
-                    fromLabel: "settings.root.language",
+                    fromLabel: rootControllerTargetOrder[0],
                     requiresFreshPress: navigationPath.isEmpty
                 ),
                 ControllerAccessibilityBoundaryRule(
                     direction: .down,
-                    fromLabel: "settings.root.help",
+                    fromLabel: rootControllerTargetOrder.last ?? "",
                     requiresFreshPress: navigationPath.isEmpty
                 ),
             ],
-            // Wrap only after a fresh Up press at Language. Held traversal
-            // stops at both endpoints; Help's next Down enters the tab bar.
-            directionalLinks: navigationPath.isEmpty ? [
+            // Wrap only after a fresh Up press at the search field. Held traversal
+            // stops at both endpoints; Down on the last row enters the tab bar.
+            directionalLinks: navigationPath.isEmpty && rootControllerTargetOrder.count > 1 ? [
                 ControllerAccessibilityDirectionalLink(
-                    fromLabel: "settings.root.language",
+                    fromLabel: rootControllerTargetOrder[0],
                     direction: .up,
-                    toLabel: "settings.root.help"
+                    toLabel: rootControllerTargetOrder.last ?? ""
                 ),
             ] : [],
             wrapsAtListEnds: !navigationPath.isEmpty,
@@ -517,34 +334,18 @@ struct SettingsRootView: View {
         return "settings.root"
     }
 
-    private func rememberRootScrollPositionIfAvailable() {
-        guard let positionID = rootScrollPositionID,
-              positionID.hasPrefix("settings.root.") else { return }
-        rememberedRootScrollPositionID = positionID
-    }
-
-    private func rememberControllerRootFocusIfAvailable() {
-        guard let key = controllerInput?.rememberedNavigationFocusKey(
-            forScope: "settings.root"
-        ), key.hasPrefix("settings.root.") else { return }
-        let rawValue = String(key.dropFirst("settings.root.".count))
-        guard SettingsPane(rawValue: rawValue) != nil else { return }
-        rememberedRootPaneRawValue = rawValue
-    }
-
     private var settingsPreferredInitialFocusLabel: String? {
-        if navigationPath.isEmpty {
-            if let exactTarget = controllerInput?.rememberedNavigationFocusKey(
-                forScope: "settings.root"
-            ) {
-                return exactTarget
-            }
-            return rememberedRootPane.map { "settings.root.\($0.rawValue)" }
-        }
-        if navigationPath.last == .customSkin {
-            return settings.localized("Automatic Download Custom Skin")
-        }
-        return nil
+        guard navigationPath.isEmpty else { return nil }
+        let order = rootControllerTargetOrder
+        // The remembered row can be gone: a search result, after the search was cleared.
+        return [
+            controllerInput?.rememberedNavigationFocusKey(forScope: "settings.root")
+                .map(ControllerAccessibilityNavigationSession.navigationID),
+            rememberedRootPane.map(Self.rootControllerID),
+        ]
+        .compactMap { $0 }
+        .first(where: order.contains)
+            ?? order.first { $0 != SettingsSearchField.controllerID }
     }
 
     /// Settings Lists and destination Forms are implemented by private UIKit
@@ -589,40 +390,52 @@ struct SettingsRootView: View {
         }
     }
 
+    private var isSearching: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private static func rootControllerID(_ pane: SettingsPane) -> String {
+        "settings.root.\(pane.rawValue)"
+    }
+
     private var rootControllerTargetOrder: [String] {
-        var result = [
-            "settings.root.language",
-            "settings.root.appearance",
-            "settings.root.appIcon",
-            "settings.root.emulator",
-            "settings.root.graphics",
-        ]
-        result.append("settings.root.shaders")
-        result.append("settings.root.texturePacks")
-        result.append(contentsOf: [
-            "settings.root.framePacing",
-            "settings.root.audio",
-            "settings.root.gameController",
-            "settings.root.virtualPad",
-            "settings.root.localMultiplayer",
-            "settings.root.memoryCards",
-            "settings.root.storage",
-            "settings.root.diagnostics",
-            "settings.root.network",
-            "settings.root.settingsPresets",
-            "settings.root.retroAchievements",
-            "settings.root.customSkin",
-            "settings.root.overlay",
-            "settings.root.open-stik-debug",
-            "settings.root.licenses",
-            "settings.root.help",
-        ])
-        return result
+        [SettingsSearchField.controllerID] + (isSearching
+            ? searchResults.indices.map(SettingsSearchResults.controllerID)
+            : SettingsPane.rootCases.map(Self.rootControllerID))
+    }
+
+    private func rootValue(for pane: SettingsPane) -> String? {
+        switch pane {
+        case .framePacing:
+            return settings.framePacingPreset.label
+        case .jitStatus:
+            if noJITFallbackActive { return "Off" }
+            return jitAvailable ? "On" : "Not detected"
+        default:
+            return nil
+        }
+    }
+
+    private var versionRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle")
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            SettingsLabel("Version")
+            Text(SettingsStaticInfo.buildVersion)
+                .font(.caption)
+                .opacity(SettingsCardBackground.quietText)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @MainActor
     private func handleControllerBack() -> Bool {
-        guard !navigationPath.isEmpty else { return false }
+        if navigationPath.isEmpty {
+            guard isSearching else { return false }
+            searchQuery = ""
+            return true
+        }
         navigationPath.removeLast()
         return true
     }
@@ -630,7 +443,6 @@ struct SettingsRootView: View {
     private func refreshJITStatus() {
         jitAvailable = ARMSX2Bridge.isJITAvailable()
         noJITFallbackActive = ARMSX2Bridge.isNoJITFallbackActive()
-        hasLoadedJITStatus = true
     }
 
     @ViewBuilder

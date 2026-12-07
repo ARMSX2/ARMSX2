@@ -41,6 +41,7 @@ private struct SettingsPresetsMessage: Identifiable {
     let id = UUID()
     let title: String
     let text: String
+    var actions: [ControllerPrompt.Action]?
 }
 
 /// Plain system folder picker. The selected URL is forwarded unchanged so its
@@ -90,19 +91,17 @@ private struct ARMSX2FolderPicker: UIViewControllerRepresentable {
 
 struct SettingsPresetsView: View {
     @State private var settings = SettingsStore.shared
-    @State private var skinLibrary = VPadSkinLibraryStore.shared
     @State private var folderAccess = InitialContentBootstrap.shared
     @State private var presentedSheet: SettingsPresetsSheet?
     @State private var message: SettingsPresetsMessage?
-    @State private var isResetSettingsConfirmationPresented = false
     @State private var exportDocument = SettingsPresetDocument(data: Data())
     @State private var isExportingPreset = false
 
     var body: some View {
-        Form {
-            folderAccessSection
+        SettingsForm(order: order) {
             devicePresetsSection
             presetFilesSection
+            folderAccessSection
         }
         .navigationTitle(settings.localized("Settings Presets"))
         .navigationBarTitleDisplayMode(.inline)
@@ -135,12 +134,7 @@ struct SettingsPresetsView: View {
                     text: "The current preset settings were exported as an .ini file."
                 )
             case .failure(let error):
-                if !FileImportHandler.isUserCancelledPickerError(error) {
-                    message = SettingsPresetsMessage(
-                        title: "Preset Export Failed",
-                        text: error.localizedDescription
-                    )
-                }
+                showUnlessCancelled(error, title: "Preset Export Failed")
             }
         }
         .controllerPrompt(
@@ -150,168 +144,92 @@ struct SettingsPresetsView: View {
                 set: { if !$0 { message = nil } }
             ),
             message: settings.localized(message?.text ?? ""),
-            actions: [.ok]
-        )
-        .controllerPrompt(
-            settings.localized("Reset Settings?"),
-            isPresented: $isResetSettingsConfirmationPresented,
-            message: settings.localized("This will reset all settings to their original values."),
-            actions: [
-                .cancel,
-                .init(title: settings.localized("Reset Settings"), isDestructive: true) {
-                    BuiltInSettingsPreset.defaultPreset.apply(
-                        settings: settings,
-                        skinLibrary: skinLibrary
-                    )
-                    let completion = settings.localized("All Settings Restored")
-                    announceSettingsResetSuccess(completion)
-                    message = SettingsPresetsMessage(
-                        title: "Settings Restored",
-                        text: "All emulator settings were restored to their original values."
-                    )
-                },
-            ]
+            actions: message?.actions ?? [.ok]
         )
     }
 
-    private var folderAccessSection: some View {
-        Section {
-            HStack {
-                Label(
-                    settings.localized("ARMSX2 Folder"),
-                    systemImage: folderAccess.hasSelectedFolder ? "folder.fill.badge.checkmark" : "folder"
-                )
-                Spacer()
-                Text(folderAccess.selectedFolderName ?? settings.localized("Not Selected"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Button {
-                presentedSheet = .folderPicker
-            } label: {
-                Label(
-                    settings.localized(folderAccess.hasSelectedFolder
-                        ? "Change ARMSX2 Folder"
-                        : "Select ARMSX2 Folder"),
-                    systemImage: "folder.badge.plus"
-                )
-            }
-
-            if folderAccess.hasSelectedFolder {
-                Button {
-                    scanSelectedFolder()
-                } label: {
-                    HStack {
-                        Label(settings.localized("Scan Selected Folder"), systemImage: "arrow.clockwise")
-                        Spacer()
-                        if folderAccess.isRunning {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(folderAccess.isRunning)
-
-                Button(role: .destructive) {
-                    folderAccess.removeSelectedFolder()
-                    message = SettingsPresetsMessage(
-                        title: "Folder Access Removed",
-                        text: "ARMSX2 will no longer use the saved permission for that folder."
-                    )
-                } label: {
-                    Label(settings.localized("Remove Folder Access"), systemImage: "folder.badge.minus")
-                }
-            }
-        } header: {
-            Text(settings.localized("ARMSX2 Import Folder"))
-        } footer: {
-            Text(settings.localized("Selecting the ARMSX2 folder checks its BIOS, GAMES, PRESETS, and SKINS folders. PRESETS/logo.png becomes the Games logo, and PRESETS/audiopack.zip becomes the UI audio pack. ZIP skins are imported, newly imported games receive missing covers, and a skin ZIP whose name starts with 1 becomes the default skin and layout. The saved permission is not scanned again on app launch; use Scan Selected Folder when you want to check it again. Existing imported files are not overwritten."))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    private var order: [String] {
+        BuiltInSettingsPreset.allCases.map(rowID) + [
+            "settings.presets.export",
+            "settings.presets.import",
+            "settings.presets.select-folder",
+        ] + (folderAccess.hasSelectedFolder
+            ? ["settings.presets.scan-folder", "settings.presets.remove-folder"] : [])
     }
+
+    private func rowID(_ preset: BuiltInSettingsPreset) -> String { "settings.presets.\(preset.rawValue)" }
 
     private var devicePresetsSection: some View {
-        Section {
+        SettingsGroup("Device Presets") {
             ForEach(BuiltInSettingsPreset.allCases) { preset in
+                let isActive = preset.isActive(settings: settings)
                 Button {
-                    if preset == .defaultPreset {
-                        isResetSettingsConfirmationPresented = true
-                    } else {
-                        preset.apply(settings: settings, skinLibrary: skinLibrary)
-                    }
+                    ask(preset)
                 } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(settings.localized(preset.rawValue))
-                                .font(.body.weight(.semibold))
-                                .controllerFocusedTextColor()
-                            Text(settings.localized(preset.summary))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .layoutPriority(1)
-
-                        Spacer()
-
-                        if preset.isActive(settings: settings, skinLibrary: skinLibrary) {
+                    HStack(spacing: 10) {
+                        SettingsLabel(preset.rawValue, line: preset.summary)
+                        if isActive {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                                .fixedSize()
-                        } else {
-                            Image(systemName: "chevron.forward")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .fixedSize()
+                                .accessibilityHidden(true)
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .controllerAccessibilityActionTarget(
-                    label: settings.localized(preset.rawValue)
-                ) {
-                    if preset == .defaultPreset {
-                        isResetSettingsConfirmationPresented = true
-                    } else {
-                        preset.apply(settings: settings, skinLibrary: skinLibrary)
-                    }
+                .accessibilityAddTraits(isActive ? .isSelected : [])
+                .controllerAccessibilityActionTarget(label: settings.localized(preset.rawValue)) {
+                    ask(preset)
                 }
+                .settingsRow(rowID(preset))
             }
-        } header: {
-            Text(settings.localized("Device Presets"))
-        } footer: {
-            Text(BuiltInSettingsPreset.allCases.map { settings.localized($0.detail) }.joined(separator: "\n\n") + " " + settings.localized("Default restores global settings; other presets change only their listed settings."))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote("A check mark means your picture already matches. You see what changes before anything happens.")
         }
     }
 
     private var presetFilesSection: some View {
-        Section {
-            Button {
+        SettingsGroup("Preset Files") {
+            SettingsButton("Export Current Preset", id: "settings.presets.export", icon: "square.and.arrow.up",
+                           info: "Saves Fast Boot, cheats, widescreen, Fast CDVD, FXAA, CAS, aspect ratio, Queue Size and the button skin as an .ini file.") {
                 exportDocument = SettingsPresetDocument(
                     data: SettingsPresetFile.exportData(name: "ARMSX2 Custom Preset", settings: settings)
                 )
                 isExportingPreset = true
-            } label: {
-                Label(settings.localized("Export Current Preset"), systemImage: "square.and.arrow.up")
             }
-
-            Button {
+            SettingsButton("Import Preset", id: "settings.presets.import", icon: "square.and.arrow.down",
+                           line: "Asks before it changes anything.") {
                 presentedSheet = .presetImporter
-            } label: {
-                Label(settings.localized("Import Preset"), systemImage: "square.and.arrow.down")
             }
-        } header: {
-            Text(settings.localized("Preset Files"))
-        } footer: {
-            Text(settings.localized("Preset files use the .ini extension. Export saves the settings managed by this screen. Import validates and applies only recognized values; unknown keys are ignored."))
+        }
+    }
+
+    private var folderAccessSection: some View {
+        SettingsGroup("ARMSX2 Import Folder") {
+            SettingsLabel("ARMSX2 Folder", line: folderAccess.selectedFolderName ?? "Not Selected")
+                .accessibilityElement(children: .combine)
+            SettingsButton(folderAccess.hasSelectedFolder ? "Change ARMSX2 Folder" : "Select ARMSX2 Folder",
+                           id: "settings.presets.select-folder", icon: "folder.badge.plus",
+                           line: "Imports BIOS files, games, skins and presets.",
+                           info: "Looks in the BIOS, GAMES, PRESETS and SKINS folders. PRESETS/logo.png becomes the Games logo and PRESETS/audiopack.zip the menu sounds. New games get covers. A skin ZIP that starts with 1 becomes the default skin. Existing files are not overwritten.") {
+                presentedSheet = .folderPicker
+            }
+            if folderAccess.hasSelectedFolder {
+                SettingsButton("Scan Selected Folder", id: "settings.presets.scan-folder", icon: "arrow.clockwise",
+                               action: scanSelectedFolder)
+                    .disabled(folderAccess.isRunning)
+                SettingsButton("Remove Folder Access", id: "settings.presets.remove-folder",
+                               icon: "folder.badge.minus", role: .destructive) {
+                    folderAccess.removeSelectedFolder()
+                    message = SettingsPresetsMessage(
+                        title: "Folder Access Removed",
+                        text: "ARMSX2 will no longer use the saved permission for that folder."
+                    )
+                }
+            }
+            if folderAccess.isRunning {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 
@@ -323,34 +241,78 @@ struct SettingsPresetsView: View {
         return Array(Set(types))
     }
 
+    private func ask(_ preset: BuiltInSettingsPreset) {
+        if preset == .defaultPreset {
+            message = SettingsPresetsMessage(
+                title: "Reset Settings?",
+                text: BuiltInSettingsPreset.resetMessage,
+                actions: [
+                    .cancel,
+                    .init(title: settings.localized("Reset Settings"), isDestructive: true) {
+                        preset.apply()
+                        announceSettingsResetSuccess(settings.localized("All Settings Restored"))
+                    },
+                ]
+            )
+            return
+        }
+        let current = settings.presetPicture
+        ask(title: String(format: settings.localized("Use %@?"), settings.localized(preset.rawValue)),
+            changes: current.changes(to: preset.picture(from: current))) {
+            preset.apply()
+        }
+    }
+
+    /// One question for everything, since a second prompt would replace the first.
+    private func ask(
+        title: String,
+        intro: String? = nil,
+        changes: [String],
+        isDestructive: Bool = false,
+        apply: @escaping @MainActor () -> Void
+    ) {
+        let lines = changes.isEmpty ? [settings.localized("Your settings already match.")] : changes
+        message = SettingsPresetsMessage(
+            title: title,
+            text: ([intro].compactMap { $0 } + [lines.joined(separator: "\n")]).joined(separator: "\n\n"),
+            actions: changes.isEmpty ? [.ok] : [
+                .cancel,
+                .init(title: settings.localized("Apply"), isDestructive: isDestructive) {
+                    apply()
+                    announceSettingsResetSuccess(settings.localized("Preset applied"))
+                },
+            ]
+        )
+    }
+
     private func handleFolderPickerResult(_ result: Result<URL, Error>) {
         presentedSheet = nil
         switch result {
         case .success(let url):
             Task { @MainActor in
-                let resultMessage = await folderAccess.selectARMSX2Folder(url)
-                message = SettingsPresetsMessage(
-                    title: "ARMSX2 Folder",
-                    text: resultMessage
-                )
+                show(await folderAccess.selectARMSX2Folder(url))
             }
         case .failure(let error):
-            if !FileImportHandler.isUserCancelledPickerError(error) {
-                message = SettingsPresetsMessage(
-                    title: "Folder Selection Failed",
-                    text: error.localizedDescription
-                )
-            }
+            showUnlessCancelled(error, title: "Folder Selection Failed")
         }
     }
 
     private func scanSelectedFolder() {
         Task { @MainActor in
-            let resultMessage = await folderAccess.scanSelectedFolder()
-            message = SettingsPresetsMessage(
-                title: "ARMSX2 Folder",
-                text: resultMessage
-            )
+            show(await folderAccess.scanSelectedFolder())
+        }
+    }
+
+    private func show(_ scan: FolderScanResult) {
+        let current = settings.presetPicture
+        let changes = scan.presets.changes(from: current, startingAt: current)
+        guard !changes.isEmpty else {
+            message = SettingsPresetsMessage(title: "ARMSX2 Folder", text: scan.message)
+            return
+        }
+        ask(title: "Apply the presets in this folder?", intro: scan.message, changes: changes,
+            isDestructive: scan.presets.resetsEverything) {
+            scan.presets.apply()
         }
     }
 
@@ -361,12 +323,7 @@ struct SettingsPresetsView: View {
             guard let url = urls.first else { return }
             importPreset(at: url)
         case .failure(let error):
-            if !FileImportHandler.isUserCancelledPickerError(error) {
-                message = SettingsPresetsMessage(
-                    title: "Preset Import Failed",
-                    text: error.localizedDescription
-                )
-            }
+            showUnlessCancelled(error, title: "Preset Import Failed")
         }
     }
 
@@ -388,48 +345,26 @@ struct SettingsPresetsView: View {
         }
 
         do {
-            let selectedSkinID = skinLibrary.selectedSkinID
-            let selectedVirtualPadSkin = settings.controller.virtualPadSkin
-            let data = try Data(contentsOf: url)
-            let outcome = try SettingsPresetFile.importData(
-                data,
-                fallbackName: stem,
-                settings: settings,
-                skinLibrary: skinLibrary
-            )
-            var builtInNames = applyBuiltInPresets(named: stem)
-            if outcome.name.caseInsensitiveCompare(stem) != .orderedSame {
-                for name in applyBuiltInPresets(named: outcome.name)
-                where !builtInNames.contains(name) {
-                    builtInNames.append(name)
-                }
+            let file = try SettingsPresetFile.read(Data(contentsOf: url), fallbackName: stem)
+            let presets = FoundPresets(named: [stem, file.name])
+            ask(title: String(format: settings.localized("Use %@?"), file.name),
+                changes: file.changes(with: presets), isDestructive: presets.resetsEverything) {
+                file.apply(with: presets)
             }
-            let preservesVirtualPadSkin = builtInNames.contains { name in
-                BuiltInSettingsPreset(rawValue: name)?.preservesVirtualPadSkin == true
-            }
-            if preservesVirtualPadSkin {
-                skinLibrary.selectSkin(id: selectedSkinID)
-                settings.controller.virtualPadSkin = selectedVirtualPadSkin
-            }
-            let builtInSuffix = builtInNames.isEmpty
-                ? ""
-                : " Applied built-in preset: \(builtInNames.joined(separator: ", "))."
-            message = SettingsPresetsMessage(
-                title: "Preset Imported",
-                text: "Applied \(outcome.appliedFieldCount) settings from \(outcome.name).\(builtInSuffix)"
-            )
         } catch SettingsPresetFileError.noSupportedSettings {
-            let builtInNames = applyBuiltInPresets(named: stem)
-            if builtInNames.isEmpty {
+            let presets = FoundPresets(named: [stem])
+            guard !presets.isEmpty else {
                 message = SettingsPresetsMessage(
                     title: "Preset Import Failed",
                     text: SettingsPresetFileError.noSupportedSettings.localizedDescription
                 )
-            } else {
-                message = SettingsPresetsMessage(
-                    title: "Preset Imported",
-                    text: "Applied built-in preset: \(builtInNames.joined(separator: ", "))."
-                )
+                return
+            }
+            let current = settings.presetPicture
+            ask(title: String(format: settings.localized("Use %@?"), stem),
+                changes: presets.changes(from: current, startingAt: current),
+                isDestructive: presets.resetsEverything) {
+                presets.apply()
             }
         } catch {
             message = SettingsPresetsMessage(
@@ -439,22 +374,8 @@ struct SettingsPresetsView: View {
         }
     }
 
-    private func applyBuiltInPresets(named name: String) -> [String] {
-        let normalizedName = name
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        var applied: [String] = []
-
-        for preset in BuiltInSettingsPreset.allCases
-        where preset.rawValue.lowercased() == normalizedName {
-            preset.apply(settings: settings, skinLibrary: skinLibrary)
-            applied.append(preset.rawValue)
-        }
-        for preset in BuiltInDynamicControlPreset.allCases
-        where preset.rawValue.lowercased() == normalizedName {
-            preset.apply()
-            applied.append(preset.rawValue)
-        }
-        return applied
+    private func showUnlessCancelled(_ error: Error, title: String) {
+        guard !FileImportHandler.isUserCancelledPickerError(error) else { return }
+        message = SettingsPresetsMessage(title: title, text: error.localizedDescription)
     }
 }

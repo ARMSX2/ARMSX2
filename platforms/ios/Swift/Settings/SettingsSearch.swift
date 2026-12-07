@@ -21,7 +21,12 @@ struct SettingsSearchEntry {
 
 @MainActor
 enum SettingsSearch {
-    static var all: [SettingsSearchEntry] { emulation + controls + look + pages }
+    static var all: [SettingsSearchEntry] { rootPages + emulation + controls + look + pages }
+
+    /// An empty row opens the page at the top.
+    private static let rootPages = SettingsPane.rootCases.map {
+        SettingsSearchEntry($0.title, $0, row: "")
+    }
 
     /// Every typed word has to match, in English or the app language. Title hits come first.
     static func results(for query: String) -> [SettingsSearchEntry] {

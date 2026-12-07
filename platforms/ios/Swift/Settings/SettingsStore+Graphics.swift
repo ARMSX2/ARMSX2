@@ -41,7 +41,7 @@ extension SettingsStore {
 
     static func supportedIOSRenderer(_ value: Int) -> Int {
         switch value {
-        case 17, 13, 11:
+        case 17, 13:
             return value
         default:
             return 17

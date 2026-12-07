@@ -24,7 +24,6 @@ class SettingsFocusPerLaunch(unittest.TestCase):
         settings = without_comments(read(SETTINGS))
         self.assertNotIn("ARMSX2iOSSettingsRememberedRoot", settings)
         self.assertIn("@State private var rememberedRootPaneRawValue", settings)
-        self.assertIn("@State private var rememberedRootScrollPositionID", settings)
 
 
 if __name__ == "__main__":

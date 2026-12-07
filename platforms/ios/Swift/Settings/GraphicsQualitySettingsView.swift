@@ -1,12 +1,66 @@
-// GraphicsQualitySettingsView.swift — renderer and picture quality
+// GraphicsQualitySettingsView.swift — renderer choice and rendering accuracy
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
 
 struct GraphicsQualitySettingsView: View {
+    @State private var settings = SettingsStore.shared
+    @State private var session = GameSession.shared
+
+    private static let order = [
+        "settings.graphics.renderer",
+        "settings.graphics.gs-multi-threading",
+        "settings.graphics.blending",
+        "settings.graphics.dithering",
+        "settings.graphics.mipmapping",
+        "settings.graphics.anisotropy",
+    ]
+
+    // Returning to the menu only pauses the VM, so a game can still be loaded
+    // while this screen is open. Switching renderer then sends the next settings
+    // apply through a full GS teardown under that game.
+    private var gameIsLoaded: Bool {
+        session.runningGameName != nil
+    }
+
+    private var rendererLine: String {
+#if targetEnvironment(macCatalyst)
+        "The Mac version needs Metal."
+#else
+        "Metal is fast. Software is slow, for testing."
+#endif
+    }
+
     var body: some View {
-        SettingsForm {}
-            .navigationTitle(SettingsStore.shared.localized("Renderer and Quality"))
-            .navigationBarTitleDisplayMode(.inline)
+        SettingsForm(order: Self.order) {
+            SettingsGroup("Renderer", note: "Restart the game to apply.") {
+                SettingsPicker("Renderer", id: "settings.graphics.renderer", selection: $settings.renderer,
+                               options: SettingsOptions.renderer, line: rendererLine, default: 17)
+                    .disabled(gameIsLoaded)
+                if gameIsLoaded {
+                    SettingsNote("Close the running game to change the renderer.", warning: true)
+                }
+                SettingsToggle("GS Multi-threading", id: "settings.graphics.gs-multi-threading", isOn: Binding(
+                    get: { settings.backThreadMode != 0 },
+                    set: { settings.backThreadMode = $0 ? 1 : 0 }
+                ), line: "Only works with the Software renderer.", default: false)
+            }
+
+            SettingsGroup("Quality") {
+                SettingsPicker("Blending Accuracy", id: "settings.graphics.blending",
+                               selection: $settings.blendingAccuracy, options: SettingsOptions.blendingAccuracy,
+                               line: "Higher fixes see-through effects, but is slower.", default: 1)
+                SettingsPicker("Dithering", id: "settings.graphics.dithering", selection: $settings.dithering,
+                               options: SettingsOptions.dithering, default: 2)
+                SettingsToggle("Hardware Mipmapping", id: "settings.graphics.mipmapping",
+                               isOn: $settings.hardwareMipmapping,
+                               line: "Leave on unless textures shimmer or show stripes.", default: true)
+                SettingsPicker("Max Anisotropy", id: "settings.graphics.anisotropy",
+                               selection: $settings.maxAnisotropy, options: SettingsOptions.maxAnisotropy,
+                               line: "Sharper ground in the distance.", default: 0)
+            }
+        }
+        .navigationTitle(settings.localized("Renderer and Quality"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

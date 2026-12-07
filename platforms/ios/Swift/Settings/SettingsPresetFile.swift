@@ -3,9 +3,24 @@
 
 import Foundation
 
-struct SettingsPresetImportOutcome: Sendable {
+/// A preset file that was read but not applied yet.
+struct SettingsPresetImport {
     let name: String
-    let appliedFieldCount: Int
+    fileprivate let values: ParsedSettings
+
+    @MainActor
+    func changes(with presets: FoundPresets) -> [String] {
+        let old = SettingsStore.shared.presetPicture
+        let fileLines = presets.resetsEverything
+            ? [] : values.changes(includesSkin: presets.settings.isEmpty)
+        return fileLines + presets.changes(from: old, startingAt: values.picture(from: old))
+    }
+
+    @MainActor
+    func apply(with presets: FoundPresets) {
+        values.apply(includesSkin: presets.settings.isEmpty)
+        presets.apply()
+    }
 }
 
 enum SettingsPresetFileError: LocalizedError {
@@ -68,13 +83,7 @@ enum SettingsPresetFile {
         return Data(text.utf8)
     }
 
-    @MainActor
-    static func importData(
-        _ data: Data,
-        fallbackName: String,
-        settings: SettingsStore = .shared,
-        skinLibrary: VPadSkinLibraryStore = .shared
-    ) throws -> SettingsPresetImportOutcome {
+    static func read(_ data: Data, fallbackName: String) throws -> SettingsPresetImport {
         guard let text = String(data: data, encoding: .utf8) ??
                 String(data: data, encoding: .ascii) else {
             throw SettingsPresetFileError.unreadableText
@@ -90,12 +99,11 @@ enum SettingsPresetFile {
         guard values.fieldCount > 0 else {
             throw SettingsPresetFileError.noSupportedSettings
         }
-        values.apply(settings: settings, skinLibrary: skinLibrary)
 
         let declaredName = ini.value(section: "Preset", key: "Name")?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let name = declaredName?.isEmpty == false ? declaredName! : fallbackName
-        return SettingsPresetImportOutcome(name: name, appliedFieldCount: values.fieldCount)
+        return SettingsPresetImport(name: name, values: values)
     }
 
     private static func encode(_ value: Bool) -> String {
@@ -103,7 +111,7 @@ enum SettingsPresetFile {
     }
 }
 
-private struct ParsedSettings {
+fileprivate struct ParsedSettings {
     var fastBoot: Bool?
     var enableCheats: Bool?
     var widescreenPatches: Bool?
@@ -180,19 +188,58 @@ private struct ParsedSettings {
         }
     }
 
+    func picture(from current: PresetPicture) -> PresetPicture {
+        var picture = current
+        if let fxaa { picture.fxaa = fxaa }
+        if let casMode { picture.casMode = casMode }
+        return picture
+    }
+
+    /// Everything but FXAA and CAS, which `picture` covers.
     @MainActor
-    func apply(settings: SettingsStore, skinLibrary: VPadSkinLibraryStore) {
+    func changes(includesSkin: Bool) -> [String] {
+        let settings = SettingsStore.shared
+        var lines: [String] = []
+        func add(_ title: String, _ old: Bool, _ new: Bool?) {
+            if let new, new != old { lines.append(presetChange(title, onOff(old), onOff(new))) }
+        }
+        add("Fast Boot", settings.fastBoot, fastBoot)
+        add("Enable PNACH Cheats", settings.enableCheats, enableCheats)
+        add("Widescreen Patches", settings.enableWidescreenPatches, widescreenPatches)
+        add("Fast CDVD", settings.fastCDVD, fastCDVD)
+        if let casSharpness, casSharpness != settings.casSharpness {
+            lines.append(presetChange("CAS Sharpness", "\(settings.casSharpness)", "\(casSharpness)"))
+        }
+        if let aspectRatio, aspectRatio != settings.aspectRatio {
+            func title(_ id: Int) -> String {
+                SettingsOptions.aspectRatio.first { $0.id == id }?.title ?? "\(id)"
+            }
+            lines.append(presetChange("Aspect Ratio", title(settings.aspectRatio), title(aspectRatio)))
+        }
+        if let queueSize, queueSize != settings.vsyncQueueSize {
+            lines.append(presetChange("Queue Size", "\(settings.vsyncQueueSize)", "\(queueSize)"))
+        }
+        if includesSkin, let buttonSkin,
+           VPadSkinLibraryStore.shared.selectedSkinID != buttonSkin.descriptorID {
+            lines.append(presetChange("Button Skin", VPadSkinLibraryStore.shared.selectedDescriptor.displayName,
+                                      buttonSkin.label))
+        }
+        return lines
+    }
+
+    @MainActor
+    func apply(includesSkin: Bool) {
+        let settings = SettingsStore.shared
+        settings.presetPicture = picture(from: settings.presetPicture)
         if let fastBoot { settings.fastBoot = fastBoot }
         if let enableCheats { settings.enableCheats = enableCheats }
         if let widescreenPatches { settings.enableWidescreenPatches = widescreenPatches }
         if let fastCDVD { settings.fastCDVD = fastCDVD }
-        if let fxaa { settings.fxaa = fxaa }
-        if let casMode { settings.casMode = casMode }
         if let casSharpness { settings.casSharpness = casSharpness }
         if let aspectRatio { settings.aspectRatio = aspectRatio }
         if let queueSize { settings.vsyncQueueSize = queueSize }
-        if let buttonSkin {
-            skinLibrary.selectSkin(id: buttonSkin.descriptorID)
+        if includesSkin, let buttonSkin {
+            VPadSkinLibraryStore.shared.selectSkin(id: buttonSkin.descriptorID)
             settings.controller.virtualPadSkin = buttonSkin
         }
     }
