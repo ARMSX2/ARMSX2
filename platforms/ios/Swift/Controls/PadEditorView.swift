@@ -110,10 +110,10 @@ struct PadEditorView: View {
             ZStack(alignment: .top) {
                 OverlayTheme.scrimBase.opacity(backdrop == .pausedGame ? 0 : 1).ignoresSafeArea()
                 if editing != windowSlot {
-                    preview(editing, screen: screen)
+                    preview(editing, geo, screen: screen)
                 } else if windowSlot.isLandscape {
                     PadEditorGameArea(backdrop: backdrop, outlined: false).ignoresSafeArea()
-                    measured(padArea(landscape: true, fit: nil, largeLayout: usesLargeLayout(windowSize: screen)))
+                    measured(padArea(landscape: true, side: landscapePadSide(geo, screen: screen), largeLayout: usesLargeLayout(windowSize: screen)))
                         .padding(landscapePadInsets(geo, screen: screen))
                         .ignoresSafeArea()
                 } else {
@@ -261,21 +261,15 @@ struct PadEditorView: View {
     private func portraitCanvas(_ geo: GeometryProxy, largeLayout: Bool) -> some View {
         let deckHeight = geo.size.height + geo.safeAreaInsets.bottom
         let fold = geo.activeFold(book: false)
-        let key = [geo.size.width, geo.size.height, fold?.minY, fold?.height, CGFloat(editor.refitGeneration)]
-        let live = portraitGameSplit(
-            geo,
-            deckHeight: deckHeight,
-            fold: fold,
-            refitting: AppState.shared.hingePresent ? editor.renderSnapshot : nil,
-            analogStickScale: settings.controller.analogStickScale
-        )
+        let live = portraitSplit(width: geo.size.width, deckHeight: deckHeight, bottom: geo.safeAreaInsets.bottom, fold: fold)
+        let key = splitKey(live, [geo.size.width, geo.size.height, fold?.minY, fold?.height])
         let split = heldSplit.flatMap { $0.key == key ? ($0.gameHeight, $0.fit) : nil } ?? (live.gameHeight, live.fit)
         return VStack(spacing: 0) {
             PadEditorGameArea(backdrop: backdrop, labelTop: barFrame.maxY).frame(height: split.0)
             if let fold { scrim.frame(height: fold.height) }
             ZStack {
                 Color.black
-                measured(padArea(landscape: false, fit: split.1, largeLayout: largeLayout))
+                measured(padArea(landscape: false, bottom: geo.safeAreaInsets.bottom, fit: split.1, largeLayout: largeLayout))
             }
         }
         .ignoresSafeArea([.container, .keyboard], edges: .bottom)
@@ -288,23 +282,45 @@ struct PadEditorView: View {
         OverlayTheme.scrimBase.opacity(reduceTransparency ? 0.8 : 0.6)
     }
 
-    private func preview(_ slot: PadEditorSlot, screen: CGSize) -> some View {
-        let pad = PadEditorPreview<EmptyView>.padSize(slot, screen: screen)
+    private var shownSkin: VPadSkinDescriptor? {
+        overridingSkin == nil ? context.skinDescriptor : VPadSkinLibraryStore.defaultDescriptor
+    }
+
+    private func portraitSplit(width: CGFloat, deckHeight: CGFloat, bottom: CGFloat, fold: CGRect?) -> (gameHeight: CGFloat, fit: PadPortraitFit?) {
+        let split = portraitGameSplit(
+            width: width, deckHeight: deckHeight, bottomInset: bottom, fold: fold,
+            layout: editor.stored, skin: shownSkin, analogStickScale: settings.controller.analogStickScale
+        )
+        return (split.gameHeight, split.fit)
+    }
+
+    /// Only a fitted split is held through an edit, so any other is in the key itself.
+    private func splitKey(_ live: (gameHeight: CGFloat, fit: PadPortraitFit?), _ area: [CGFloat?]) -> [CGFloat?] {
+        area + [CGFloat(editor.refitGeneration), live.fit == nil ? live.gameHeight : nil]
+    }
+
+    private func preview(_ slot: PadEditorSlot, _ geo: GeometryProxy, screen: CGSize) -> some View {
+        let long = max(screen.width, screen.height), short = min(screen.width, screen.height)
+        let insets = geo.safeAreaInsets, side = max(insets.leading, insets.trailing)
+        // Turning a phone takes the camera's inset from the top to both sides; an iPad's insets stay.
+        let turns = UIDevice.current.userInterfaceIdiom == .phone && insets.bottom > 0
+        let bottom = turns ? max(insets.bottom, 34) : insets.bottom
+        let deckHeight = long - (turns ? max(insets.top, side) : insets.top)
+        let live = slot.isLandscape ? (gameHeight: 0, fit: nil) : portraitSplit(width: short, deckHeight: deckHeight, bottom: bottom, fold: nil)
+        let key = splitKey(live, [short, deckHeight])
+        // Held as the canvas holds it.
+        let split = heldSplit.flatMap { $0.key == key ? ($0.gameHeight, $0.fit) : nil } ?? (live.gameHeight, live.fit)
+        let pad = slot.isLandscape ? CGSize(width: long, height: short) : CGSize(width: short, height: deckHeight - split.0)
         let scale = PadEditorPreview<EmptyView>.scale(pad, screen: screen)
-        // Duo portrait play fits the layout to its deck, so this preview fits it too, held as the canvas holds it.
-        let key: [CGFloat?] = [pad.width, pad.height, nil, nil, CGFloat(editor.refitGeneration)]
-        let live = AppState.shared.hingePresent && slot == .portrait
-            ? PadPortraitFit(envelope: editor.renderSnapshot.portraitEnvelope(analogStickScale: analogStickScale), deck: pad, barBase: 0)
-            : nil
         return measured(PadEditorPreview(slot: slot, pad: pad, scale: scale) {
-            padArea(landscape: slot.isLandscape, fit: heldSplit?.key == key ? heldSplit?.fit : live,
+            padArea(landscape: slot.isLandscape, side: !slot.isLandscape ? 0 : turns ? max(insets.top, side) : side, bottom: bottom, fit: split.1,
                     largeLayout: usesLargeLayout(windowSize: screen), scale: scale)
         })
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(scrim)
         .ignoresSafeArea()
         .onChange(of: key, initial: true) {
-            heldSplit = (key, 0, live)
+            heldSplit = (key, live.gameHeight, live.fit)
         }
     }
 
@@ -313,16 +329,24 @@ struct PadEditorView: View {
         pad.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { padFrame = $0 }
     }
 
-    private func padArea(landscape: Bool, fit: PadPortraitFit?, largeLayout: Bool, scale: CGFloat = 1) -> some View {
+    /// `side` and `bottom` are the safe area insets the pad reaches into.
+    private func padArea(
+        landscape: Bool, side: CGFloat = 0, bottom: CGFloat = 0, fit: PadPortraitFit? = nil, largeLayout: Bool, scale: CGFloat = 1
+    ) -> some View {
         GeometryReader { pad in
+            let placesButtons = ControllerAsset.placesButtons(shownSkin, isLandscape: landscape)
+            let isBuiltIn = editor.stored.isDefault(landscape: landscape) && !placesButtons
+            let builtIn = PadDefaultLayout(size: pad.size, side: side, bottom: bottom, landscape: landscape, stickScale: analogStickScale)
+            let defaults = placesButtons ? (landscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait)
+                : fit.map { PadDefaultLayout.reference(deckWidth: pad.size.width / $0.scale, stickScale: analogStickScale) } ?? builtIn.positions
             ZStack {
                 // In try mode the pad is drawn as play draws it and takes touches, which the bridge mutes.
                 VirtualControllerView(
                     isLandscape: landscape,
                     layoutSnapshot: editor.trying ? editor.shownSnapshot() : editor.drawnSnapshot(),
-                    skinDescriptor: overridingSkin == nil ? context.skinDescriptor : VPadSkinLibraryStore.defaultDescriptor,
+                    skinDescriptor: shownSkin,
                     largeLayout: largeLayout,
-                    fitScale: fit?.scale
+                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil)
                 )
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
@@ -333,7 +357,7 @@ struct PadEditorView: View {
             .onChange(
                 of: PadArea(
                     size: pad.size, fit: fit, analogStickScale: analogStickScale,
-                    fold: scale < 1 ? nil : pad.activeFold(book: true), scale: scale
+                    fold: scale < 1 ? nil : pad.activeFold(book: true), scale: scale, defaults: defaults
                 ),
                 initial: true
             ) { _, area in

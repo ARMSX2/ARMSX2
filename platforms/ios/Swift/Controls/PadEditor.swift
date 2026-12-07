@@ -29,6 +29,8 @@ struct PadArea: Equatable {
     var fold: CGRect?
     /// Screen points per pad point, under 1 in an orientation preview.
     var scale: CGFloat = 1
+    /// The built-in pad's rows here, which an orientation without rows plays and a reset piece goes back to.
+    var defaults: [String: PadGroupPosition] = [:]
 }
 
 enum PadEditorSlot: String, CaseIterable, Identifiable {
@@ -112,7 +114,9 @@ final class PadEditor {
         if let selected = selection, !pieces.contains(selected) { selection = nil }
     }
 
-    var renderSnapshot: PadLayoutSnapshot { slot == .book ? draft.inBook() : draft }
+    /// The draft as this slot stores it, with no rows while it follows the built-in pad.
+    var stored: PadLayoutSnapshot { slot == .book ? draft.inBook() : draft }
+    var renderSnapshot: PadLayoutSnapshot { stored.filled(area.defaults, landscape: slot.isLandscape) }
 
     /// The snapshot as play lays it out in the area, fitted on the Duo's portrait deck.
     func shownSnapshot() -> PadLayoutSnapshot {
@@ -186,18 +190,23 @@ final class PadEditor {
         write(partner, mirrored)
     }
 
-    /// Nil drops the entry, so the piece follows its default or group again.
+    /// Nil drops a button's entry, so it follows its group again.
     func write(_ id: String, _ p: PadGroupPosition?) {
         let perButton = Self.isPerButton(id)
+        // The first edit stores every piece as drawn, and book's starts as a copy of landscape.
+        let drawn = renderSnapshot
+        // A step that changes nothing is no edit.
+        guard perButton || p != (slot.isLandscape ? drawn.landscape : drawn.portrait)[id] else { return }
         switch slot {
         case .portrait:
+            draft.portrait = drawn.portrait
             if perButton { draft.perButtonPortrait[id] = p } else { draft.portrait[id] = p }
         case .landscape:
+            draft.landscape = drawn.landscape
             if perButton { draft.perButtonLandscape[id] = p } else { draft.landscape[id] = p }
         case .book:
-            // Book starts as a copy of landscape on its first edit.
-            if draft.book == nil { draft.book = draft.landscape }
-            if draft.perButtonBook == nil { draft.perButtonBook = draft.perButtonLandscape }
+            draft.book = drawn.landscape
+            draft.perButtonBook = drawn.perButtonLandscape
             if perButton { draft.perButtonBook?[id] = p } else { draft.book?[id] = p }
         }
     }
@@ -541,13 +550,21 @@ final class PadEditor {
     /// True while `id` sits at its built-in place and size, or follows its group.
     func isDefault(_ id: String) -> Bool {
         guard let stored = position(of: id) else { return true }
-        return !Self.isPerButton(id) && stored == (slot.isLandscape ? PadLayoutStore.defaultLandscape : PadLayoutStore.defaultPortrait)[id]
+        return area.defaults[id].map(stored.isNear) ?? false
     }
 
     func resetPiece(_ id: String) {
         guard !isDefault(id) else { return }
         record()
-        write(id, nil)
+        write(id, area.defaults[id])
+        followDefault()
+    }
+
+    /// Drops the rows once every piece is back at its default. An edited landscape would play in an emptied book.
+    func followDefault() {
+        let now = slice
+        guard (now.perButton ?? [:]).isEmpty, (now.groups ?? [:]).keys.allSatisfy(isDefault), slot != .book || isDefault(.landscape) else { return }
+        slice = defaultSlice(slot)
     }
 
     /// L3 and R3 start hidden, so only a hide the player made counts here.
@@ -575,19 +592,10 @@ final class PadEditor {
 
     /// Book has no layout of its own until edited, and plays landscape's.
     private func defaultSlice(_ s: PadEditorSlot) -> PadSlotSlice {
-        switch s {
-        case .portrait: return PadSlotSlice(groups: PadLayoutStore.defaultPortrait, perButton: [:])
-        case .landscape: return PadSlotSlice(groups: PadLayoutStore.defaultLandscape, perButton: [:])
-        case .book: return PadSlotSlice(groups: nil, perButton: nil)
-        }
+        s == .book ? PadSlotSlice() : PadSlotSlice(groups: [:], perButton: [:])
     }
 
-    func isDefault(_ s: PadEditorSlot) -> Bool {
-        let current = slice(of: s)
-        guard s != .book else { return current.groups == nil && current.perButton == nil }
-        let defaults = s == .portrait ? PadLayoutStore.defaultPortrait : PadLayoutStore.defaultLandscape
-        return (current.perButton ?? [:]).isEmpty && (current.groups ?? [:]).allSatisfy { defaults[$0.key] == $0.value }
-    }
+    func isDefault(_ s: PadEditorSlot) -> Bool { slice(of: s) == defaultSlice(s) }
 
     var isAllDefault: Bool { PadEditorSlot.allCases.allSatisfy(isDefault) && !visibilityChanged }
 

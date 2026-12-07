@@ -13,27 +13,74 @@ extension View {
     }
 }
 
-/// The portrait game height, and with `refitting` (the Duo) the pad layout fitted to the deck below.
-/// The outer screen's game gives up height so the pad keeps `PadPortraitFit.outerMinimumScale`.
+/// A layout ready to draw in its area.
+struct PadPlacement {
+    var layout: PadLayoutSnapshot
+    /// Set where the pad is sized for its area, so stick badges and touch areas follow.
+    var scale: CGFloat?
+}
+
+/// The portrait game height and the pad in the deck below, which the Duo fits any layout to.
+/// The game gives up height so that a fitted or built-in pad keeps `PadPortraitFit.outerMinimumScale`.
 @MainActor
 func portraitGameSplit(
-    _ geo: GeometryProxy,
+    width: CGFloat,
     deckHeight: CGFloat,
+    bottomInset: CGFloat,
     fold: CGRect?,
-    refitting snapshot: PadLayoutSnapshot?,
+    layout: PadLayoutSnapshot?,
+    skin: VPadSkinDescriptor?,
     analogStickScale: Float
-) -> (gameHeight: CGFloat, fitted: PadLayoutSnapshot?, fit: PadPortraitFit?) {
-    let barBase = geo.safeAreaInsets.bottom - GameplayControllerShortcutHelpOverlay.homeIndicatorSink(geo.safeAreaInsets.bottom)
+) -> (gameHeight: CGFloat, pad: PadPlacement?, fit: PadPortraitFit?) {
+    let barBase = bottomInset - GameplayControllerShortcutHelpOverlay.homeIndicatorSink(bottomInset)
     let stickScale = CGFloat(SettingsStore.clampedAnalogStickScale(analogStickScale))
-    let envelope = snapshot?.portraitEnvelope(analogStickScale: stickScale)
-    let padFloor = envelope.map {
-        max(0, deckHeight - ($0.height * PadPortraitFit.outerMinimumScale + PadPortraitFit.topGap + barBase))
-    } ?? .infinity
-    let gameHeight = fold?.minY ?? min(geo.size.width * 3 / 4, deckHeight * 0.6, padFloor)
-    let deck = CGSize(width: geo.size.width, height: deckHeight - gameHeight - (fold?.height ?? 0))
-    let fit = envelope.flatMap { PadPortraitFit(envelope: $0, deck: deck, barBase: barBase) }
-    let fitted = fit.flatMap { snapshot?.fittedToPortraitDeck($0, size: deck, analogStickScale: stickScale) } ?? snapshot
-    return (gameHeight, fitted, fit)
+    let isBuiltIn = layout?.isDefault(landscape: false) == true && !ControllerAsset.placesButtons(skin, isLandscape: false)
+    func reference(_ layout: PadLayoutSnapshot, deckWidth: CGFloat) -> PadLayoutSnapshot {
+        isBuiltIn ? layout.filled(PadDefaultLayout.reference(deckWidth: deckWidth, stickScale: stickScale), landscape: false) : layout
+    }
+    let envelope = AppState.shared.hingePresent
+        ? layout.map { reference($0, deckWidth: PadPortraitFit.referenceDeckWidth).portraitEnvelope(analogStickScale: stickScale) } : nil
+    let padFloor = envelope.map { $0.height * PadPortraitFit.outerMinimumScale + PadPortraitFit.topGap + barBase }
+        ?? (isBuiltIn ? PadDefaultLayout.minimumDeckHeight(bottom: bottomInset) : -.infinity)
+    let gameHeight = fold?.minY ?? min(width * 3 / 4, deckHeight * 0.6, max(0, deckHeight - padFloor))
+    let deck = CGSize(width: width, height: deckHeight - gameHeight - (fold?.height ?? 0))
+    guard let layout else { return (gameHeight, nil, nil) }
+    guard let envelope else {
+        guard isBuiltIn else { return (gameHeight, PadPlacement(layout: layout), nil) }
+        let pad = PadDefaultLayout(size: deck, bottom: bottomInset, landscape: false, stickScale: stickScale)
+        return (gameHeight, PadPlacement(layout: layout.filled(pad.positions, landscape: false), scale: pad.scale), nil)
+    }
+    let fit = PadPortraitFit(envelope: envelope, deck: deck, barBase: barBase)
+    let stored = reference(layout, deckWidth: width / (fit?.scale ?? 1))
+    let fitted = fit.map { stored.fittedToPortraitDeck($0, size: deck, analogStickScale: stickScale) } ?? stored
+    return (gameHeight, PadPlacement(layout: fitted, scale: fit?.scale ?? 1), fit)
+}
+
+/// The pad over a landscape window, which the Duo's inner screen plays from its book layout.
+@MainActor
+func landscapePad(
+    _ geo: GeometryProxy,
+    screen: CGSize,
+    layout: PadLayoutSnapshot,
+    skin: VPadSkinDescriptor?,
+    analogStickScale: Float
+) -> PadPlacement {
+    let layout = PadEditorSlot.forWindow(screen) == .book ? layout.inBook() : layout
+    guard layout.isDefault(landscape: true), !ControllerAsset.placesButtons(skin, isLandscape: true) else { return PadPlacement(layout: layout) }
+    let insets = landscapePadInsets(geo, screen: screen)
+    let pad = PadDefaultLayout(
+        size: CGSize(width: screen.width - insets.leading - insets.trailing, height: screen.height),
+        side: landscapePadSide(geo, screen: screen),
+        landscape: true,
+        stickScale: CGFloat(SettingsStore.clampedAnalogStickScale(analogStickScale))
+    )
+    return PadPlacement(layout: layout.filled(pad.positions, landscape: true), scale: pad.scale)
+}
+
+/// The safe area at the sides that still reaches into the landscape pad.
+@MainActor
+func landscapePadSide(_ geo: GeometryProxy, screen: CGSize) -> CGFloat {
+    PadEditorSlot.forWindow(screen) == .book ? 0 : max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
 }
 
 /// The Duo's inner screen keeps the landscape pad and menu button inside the safe area.
@@ -90,12 +137,13 @@ struct EmulationOnlyGameView: View {
                     VStack(spacing: 0) {
                         let deckHeight = screen.height - geometry.safeAreaInsets.top
                         let fold = geometry.activeFold(book: false)
-                        let (gameHeight, fittedSnapshot, fit) = portraitGameSplit(
-                            geometry,
+                        let (gameHeight, pad, _) = portraitGameSplit(
+                            width: geometry.size.width,
                             deckHeight: deckHeight,
+                            bottomInset: geometry.safeAreaInsets.bottom,
                             fold: fold,
-                            refitting: appState.hingePresent
-                                ? session.emulationOnlyPresentation.padLayoutSnapshot ?? PadLayoutStore.shared.snapshot() : nil,
+                            layout: padLayout,
+                            skin: session.emulationOnlyPresentation.padSkinDescriptor,
                             analogStickScale: settings.controller.analogStickScale
                         )
                         accessibleMetalSurface
@@ -108,7 +156,7 @@ struct EmulationOnlyGameView: View {
 
                         ZStack {
                             Color.black
-                            retainedVirtualControls(isLandscape: false, screen: screen, fittedSnapshot: fittedSnapshot, fitScale: fittedSnapshot == nil ? nil : fit?.scale ?? 1)
+                            if let pad { retainedVirtualControls(pad, isLandscape: false, screen: screen) }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -120,12 +168,14 @@ struct EmulationOnlyGameView: View {
                     ZStack {
                         accessibleMetalSurface
                         if session.emulationOnlyPresentation.showsVirtualControls {
-                            retainedVirtualControls(
-                                isLandscape: true,
+                            let pad = landscapePad(
+                                geometry,
                                 screen: screen,
-                                fittedSnapshot: appState.hingePresent && usesLargeLayout(windowSize: screen)
-                                    ? (session.emulationOnlyPresentation.padLayoutSnapshot ?? PadLayoutStore.shared.snapshot()).inBook() : nil
+                                layout: padLayout,
+                                skin: session.emulationOnlyPresentation.padSkinDescriptor,
+                                analogStickScale: settings.controller.analogStickScale
                             )
+                            retainedVirtualControls(pad, isLandscape: true, screen: screen)
                                 .padding(padInsets)
                         }
                         dynamicCrosshairOverlay
@@ -144,14 +194,18 @@ struct EmulationOnlyGameView: View {
             .accessibilityAddTraits(.isImage)
     }
 
-    private func retainedVirtualControls(isLandscape: Bool, screen: CGSize, fittedSnapshot: PadLayoutSnapshot? = nil, fitScale: CGFloat? = nil) -> some View {
+    private var padLayout: PadLayoutSnapshot {
+        session.emulationOnlyPresentation.padLayoutSnapshot ?? PadLayoutStore.shared.snapshot()
+    }
+
+    private func retainedVirtualControls(_ pad: PadPlacement, isLandscape: Bool, screen: CGSize) -> some View {
         VirtualControllerView(
             isLandscape: isLandscape,
-            layoutSnapshot: fittedSnapshot ?? session.emulationOnlyPresentation.padLayoutSnapshot,
+            layoutSnapshot: pad.layout,
             skinDescriptor: session.emulationOnlyPresentation.padSkinDescriptor,
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
-            fitScale: fitScale
+            fitScale: pad.scale
         )
         .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
     }

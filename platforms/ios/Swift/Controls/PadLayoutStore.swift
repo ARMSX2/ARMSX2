@@ -53,6 +53,16 @@ struct PadGroupPosition: Codable, Equatable {
         self.hitScaleY = hitScaleY
     }
 
+    /// The same place and size, as closely as the INI's Float keeps them.
+    func matches(_ other: PadGroupPosition) -> Bool {
+        zip([x, y, scaleX, scaleY, hitScaleX, hitScaleY], [other.x, other.y, other.scaleX, other.scaleY, other.hitScaleX, other.hitScaleY])
+            .allSatisfy { abs($0 - $1) < 0.001 }
+    }
+
+    func isNear(_ other: PadGroupPosition) -> Bool {
+        matches(other) && opacity == other.opacity && floating == other.floating && zone == other.zone
+    }
+
     // Files written before per-piece opacity and floating sticks lack those keys.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -163,6 +173,7 @@ final class PadLayoutStore {
     // A stick tap already clicks L3 and R3 and the pressure modifier is an extra, so all three stay hidden until shown.
     nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3", "pressure"]
 
+    // An orientation with no rows plays `PadDefaultLayout`.
     var portrait: [String: PadGroupPosition] = [:]
     var landscape: [String: PadGroupPosition] = [:]
 
@@ -176,11 +187,12 @@ final class PadLayoutStore {
     // Absent key means visible (default). Stored globally, not per-orientation.
     var controlVisibility: [String: Bool] = [:]
 
-    // MARK: - Default positions (derived from current hardcoded layout)
+    // MARK: - The default before `PadDefaultLayout`
+    // Saved layouts fill their missing rows from it, and skins that place the buttons themselves were drawn for it.
 
     // Portrait: relative to controller area (0.0-1.0)
     // U002: action x adjusted from 0.88/0.92 to 0.85/0.88 to prevent ○ button clipping
-    nonisolated static let defaultPortrait: [String: PadGroupPosition] = [
+    nonisolated static let oldPortrait: [String: PadGroupPosition] = [
         "l2":     PadGroupPosition(x: 0.16, y: 0.06, scale: 1.0),
         "l1":     PadGroupPosition(x: 0.16, y: 0.14, scale: 1.0),
         "r2":     PadGroupPosition(x: 0.84, y: 0.06, scale: 1.0),
@@ -198,7 +210,7 @@ final class PadLayoutStore {
 
     // Landscape: relative to full screen — positions kept well inside safe area
     // to avoid clipping on notch/Dynamic Island devices
-    nonisolated static let defaultLandscape: [String: PadGroupPosition] = [
+    nonisolated static let oldLandscape: [String: PadGroupPosition] = [
         "dpad":   PadGroupPosition(x: 0.14, y: 0.72, scale: 1.0),
         "action": PadGroupPosition(x: 0.84, y: 0.72, scale: 1.0),
         "l2":     PadGroupPosition(x: 0.14, y: 0.22, scale: 1.0),
@@ -215,70 +227,13 @@ final class PadLayoutStore {
     ]
 
     init() {
-        portrait = Self.defaultPortrait
-        landscape = Self.defaultLandscape
         load()
-    }
-
-    func position(for id: String, landscape isLandscape: Bool) -> PadGroupPosition {
-        let dict = isLandscape ? landscape : portrait
-        let defaults = isLandscape ? Self.defaultLandscape : Self.defaultPortrait
-        return dict[id] ?? defaults[id] ?? PadGroupPosition(x: 0.5, y: 0.5, scale: 1.0)
-    }
-
-    // MARK: - Per-button position lookup
-
-    /// Returns the position for an individual button.
-    /// If a per-button override exists, it is returned.
-    /// Otherwise, the default is computed from the legacy group position using
-    /// the same offset math as the current grouped layout.
-    func perButtonPosition(for id: String, landscape: Bool, areaW: CGFloat, areaH: CGFloat) -> PadGroupPosition {
-        let dict = landscape ? perButtonLandscape : perButtonPortrait
-        if let pos = dict[id] {
-            return pos
-        }
-        let groupID = (id == "triangle" || id == "circle" || id == "square" || id == "cross") ? "action" : "dpad"
-        let groupPos = position(for: groupID, landscape: landscape)
-        return defaultPerButtonPosition(for: id, groupPos: groupPos, isLandscape: landscape, areaW: areaW, areaH: areaH)
-    }
-
-    private func defaultPerButtonPosition(for id: String, groupPos: PadGroupPosition, isLandscape: Bool, areaW: CGFloat, areaH: CGFloat) -> PadGroupPosition {
-        let offset = VirtualPadButtonOffset.offset(for: id, isLandscape: isLandscape)
-        let scaledOffsetX = offset.width * groupPos.scaleX
-        let scaledOffsetY = offset.height * groupPos.scaleY
-        var p = PadGroupPosition(
-            x: groupPos.x + scaledOffsetX / areaW,
-            y: groupPos.y + scaledOffsetY / areaH,
-            scaleX: groupPos.scaleX,
-            scaleY: groupPos.scaleY,
-            hitScaleX: groupPos.hitScaleX,
-            hitScaleY: groupPos.hitScaleY
-        )
-        p.opacity = groupPos.opacity
-        return p
     }
 
     nonisolated static func groupID(for perButtonID: String) -> String {
         if ["triangle", "circle", "square", "cross"].contains(perButtonID) { return "action" }
         if ["up", "down", "left", "right"].contains(perButtonID) { return "dpad" }
         return perButtonID
-    }
-
-    func groupID(for perButtonID: String) -> String {
-        Self.groupID(for: perButtonID)
-    }
-
-    // MARK: - Visibility helpers
-
-    /// Returns whether a control or button is visible.
-    /// If an explicit per-button key exists, it wins.
-    /// Otherwise, fall back to the group visibility (default: visible, except `hiddenByDefault`).
-    func isControlVisible(_ id: String) -> Bool {
-        if let explicit = controlVisibility[id] {
-            return explicit
-        }
-        let group = groupID(for: id)
-        return controlVisibility[group] ?? !Self.hiddenByDefault.contains(group)
     }
 
     func resetControlVisibility() {
@@ -348,7 +303,7 @@ final class PadLayoutStore {
         writePositions(perButtonBook, section: "ARMSX2iOS/PadLayout/PerButtonBook", ids: Self.perButtonIDs)
         // Visibility: `0` = hidden, `1` = visible. Absent means visible (default).
         for id in Self.groupIDs {
-            let isVisible = isControlVisible(id)
+            let isVisible = snapshot().isControlVisible(id)
             ARMSX2Bridge.setINIFloat("ARMSX2iOS/PadLayout/ControlVisibility", key: id, value: isVisible ? 1.0 : 0.0)
         }
         for id in Self.perButtonIDs {
@@ -524,8 +479,8 @@ final class PadLayoutStore {
     }
 
     func resetAll() {
-        portrait = Self.defaultPortrait
-        landscape = Self.defaultLandscape
+        portrait.removeAll()
+        landscape.removeAll()
         perButtonPortrait.removeAll()
         perButtonLandscape.removeAll()
         book = nil
