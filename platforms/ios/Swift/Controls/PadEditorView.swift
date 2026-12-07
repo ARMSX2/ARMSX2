@@ -104,7 +104,8 @@ struct PadEditorView: View {
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             )
-            let windowSlot = PadEditorSlot.forWindow(screen)
+            // A cover is laid out at no size first. Taken for portrait, that canvas would report its area after the landscape one.
+            let windowSlot = screen == .zero ? editor.slot : PadEditorSlot.forWindow(screen)
             let editing = pickedSlot ?? windowSlot
             ZStack(alignment: .top) {
                 OverlayTheme.scrimBase.opacity(backdrop == .pausedGame ? 0 : 1).ignoresSafeArea()
@@ -132,8 +133,9 @@ struct PadEditorView: View {
                 }
             }
             .coordinateSpace(.named(Self.rootSpace))
-            // No mask that follows the hint: one that changes mid-touch cancels the drag that first touch starts.
-            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in dismissHint() })
+            // Off under a card, where it keeps touches from the orientation picker. It can't follow the hint instead: a mask
+            // that changes mid-touch cancels the drag that first touch starts.
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in dismissHint() }, including: drop == nil ? .all : .subviews)
             .onChange(of: editor.selection) { _, selection in
                 if selection != nil { dismissHint() }
                 panelFocused = false
