@@ -65,6 +65,7 @@ add_pcsx2_test(recompiler_tests
 	ee_rec_cop0_tests.cpp
 	ee_event_gate_tests.cpp
 	ee_event_test_quiet_path_tests.cpp
+	ee_int_exit_request_tests.cpp
 	mtvu_savestate_load_tests.cpp
 	vif_console_tests.cpp
 	dma_console_tests.cpp
