@@ -8,7 +8,7 @@ from ios_source import SWIFT, block, read, swift, without_comments
 # Still native on purpose: these already switch to a controller alert themselves or ask for text.
 NATIVE = {
     "PerGameSettingsPanel.swift", "CheatsPatchesManagerView.swift", "GameListView.swift",
-    "BIOSListView.swift", "StorageSettingsView.swift", "VirtualPadSettingsView.swift",
+    "BIOSListView.swift", "StorageSettingsView.swift", "VirtualPadSkinsPage.swift",
     "PadEditorView.swift",
 }
 

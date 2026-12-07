@@ -7,11 +7,42 @@ struct VirtualPadThumbstickSections: View {
     @State private var settings = SettingsStore.shared
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
 
+    static func order(_ dynamic: SettingsStore.DynamicThumbsticks) -> [String] {
+        let prefix = "settings.virtual-pad."
+        var order: [String] = []
+        let actions = { (side: String, enabled: Bool) in
+            let id = prefix + side + "-actions"
+            return [id] + (enabled ? [id + "/aim", id + "/fire", id + "/holdFire"] : [])
+        }
+        if dynamic.dynamicThumbsticks { order += actions("left", dynamic.leftThumbstickActionsEnabled) }
+        if dynamic.swipeCamera || dynamic.dynamicThumbsticks {
+            order += actions("right", dynamic.rightThumbstickActionsEnabled)
+        }
+        order.append(prefix + "crosshair")
+        if dynamic.dynamicCrosshairEnabled {
+            if dynamic.swipeCamera {
+                order.append(prefix + "crosshair-swipe")
+                if dynamic.showCrosshairWhileHoldingSwipe { order.append(prefix + "crosshair-delay") }
+            }
+            order += ["crosshair-size", "crosshair-opacity", "crosshair-type", "crosshair-animation"].map { prefix + $0 }
+        }
+        if dynamic.dynamicThumbsticks {
+            order += ["stick-radius", "stick-dead-zone", "stick-opacity", "base-opacity", "trail-opacity",
+                      "activation-haptics"].map { prefix + $0 }
+        }
+        if dynamic.gyroscopeCamera {
+            order += ["gyro-sensitivity", "gyro-acceleration", "gyro-smoothing", "gyro-dead-zone", "gyro-maximum-rate",
+                      "gyro-invert-horizontal", "gyro-invert-vertical"].map { prefix + $0 }
+        }
+        return order
+    }
+
     var body: some View {
         if dynamicSettings.dynamicThumbsticks {
-            thumbstickActionButtonsSection(
-                title: settings.localized("Action Buttons Left Thumbstick"),
-                toggleTitle: settings.localized("Dynamic Actions in Left Thumbstick"),
+            actionButtonsSection(
+                title: "Action Buttons Left Thumbstick",
+                toggleTitle: "Dynamic Actions in Left Thumbstick",
+                id: "settings.virtual-pad.left-actions",
                 isEnabled: $dynamicSettings.leftThumbstickActionsEnabled,
                 aim: $dynamicSettings.leftAimButton,
                 fire: $dynamicSettings.leftFireButton,
@@ -20,9 +51,10 @@ struct VirtualPadThumbstickSections: View {
         }
 
         if dynamicSettings.swipeCamera || dynamicSettings.dynamicThumbsticks {
-            thumbstickActionButtonsSection(
-                title: settings.localized("Action Buttons Right Thumbstick"),
-                toggleTitle: settings.localized("Dynamic Actions in Right Thumbstick"),
+            actionButtonsSection(
+                title: "Action Buttons Right Thumbstick",
+                toggleTitle: "Dynamic Actions in Right Thumbstick",
+                id: "settings.virtual-pad.right-actions",
                 isEnabled: $dynamicSettings.rightThumbstickActionsEnabled,
                 aim: $dynamicSettings.rightAimButton,
                 fire: $dynamicSettings.rightFireButton,
@@ -30,174 +62,142 @@ struct VirtualPadThumbstickSections: View {
             )
         }
 
-        Section {
-            controllerToggle(
-                settings.localized("Dynamic Aiming Crosshair"),
-                isOn: $dynamicSettings.dynamicCrosshairEnabled
+        crosshairSection
+        if dynamicSettings.dynamicThumbsticks { feelSection }
+        if dynamicSettings.gyroscopeCamera { gyroSection }
+    }
+
+    private var crosshairSection: some View {
+        SettingsGroup("Dynamic Crosshair") {
+            SettingsToggle(
+                "Dynamic Aiming Crosshair", id: "settings.virtual-pad.crosshair",
+                isOn: $dynamicSettings.dynamicCrosshairEnabled,
+                info: "The crosshair appears while Aim Mode is active and can remain visible while holding Swipe Camera. The hide delay controls how long it stays after the swipe ends. Every animation follows live swipe, thumbstick, and gyroscope direction and speed, then reacts separately to single shots and automatic fire.",
+                default: false
             )
             if dynamicSettings.dynamicCrosshairEnabled {
-                controllerToggle(
-                    settings.localized("Show Crosshair While Holding Swipe"),
-                    isOn: $dynamicSettings.showCrosshairWhileHoldingSwipe
-                )
-                .disabled(!dynamicSettings.swipeCamera)
-
-                if dynamicSettings.showCrosshairWhileHoldingSwipe {
-                    DynamicControlSlider(
-                        title: "Crosshair Hide Delay",
-                        value: $dynamicSettings.swipeCrosshairHideDelay,
-                        range: 0...3,
-                        step: 0.1,
-                        format: .seconds
-                    )
-                    .disabled(!dynamicSettings.swipeCamera)
+                if dynamicSettings.swipeCamera {
+                    SettingsToggle("Show Crosshair While Holding Swipe", id: "settings.virtual-pad.crosshair-swipe",
+                                   isOn: $dynamicSettings.showCrosshairWhileHoldingSwipe, default: false)
+                    if dynamicSettings.showCrosshairWhileHoldingSwipe {
+                        DynamicControlSlider(
+                            title: "Crosshair Hide Delay", id: "settings.virtual-pad.crosshair-delay",
+                            value: $dynamicSettings.swipeCrosshairHideDelay,
+                            range: 0...3, step: 0.1, format: .seconds, defaultValue: 0.5
+                        )
+                    }
                 }
 
                 DynamicControlSlider(
-                    title: "Crosshair Size",
+                    title: "Crosshair Size", id: "settings.virtual-pad.crosshair-size",
                     value: $dynamicSettings.dynamicCrosshairSize,
-                    range: 12...120,
-                    step: 1,
-                    format: .points
+                    range: 12...120, step: 1, format: .points, defaultValue: 32
                 )
                 DynamicControlSlider(
-                    title: "Crosshair Opacity",
+                    title: "Crosshair Opacity", id: "settings.virtual-pad.crosshair-opacity",
                     value: $dynamicSettings.dynamicCrosshairOpacity,
-                    range: 0.10...1,
-                    step: 0.05,
-                    format: .unitPercent
+                    range: 0.10...1, step: 0.05, format: .unitPercent, defaultValue: 0.70
                 )
-                controllerPicker(
-                    settings.localized("Crosshair Type"),
-                    selection: $dynamicSettings.dynamicCrosshairType,
-                    options: DynamicCrosshairType.allCases.map { ($0, settings.localized($0.title)) }
-                )
-                controllerPicker(
-                    settings.localized("Crosshair Animation"),
-                    selection: $dynamicSettings.dynamicCrosshairAnimation,
-                    options: DynamicCrosshairAnimation.allCases.map { ($0, settings.localized($0.title)) }
-                )
-            }
-        } header: {
-            Text(settings.localized("Dynamic Crosshair"))
-        } footer: {
-            Text(settings.localized("The crosshair appears while Aim Mode is active and can remain visible while holding Swipe Camera. The hide delay controls how long it stays after the swipe ends. Every animation follows live swipe, thumbstick, and gyroscope direction and speed, then reacts separately to single shots and automatic fire."))
-        }
-
-        if dynamicSettings.dynamicThumbsticks {
-            Section {
-                DynamicControlSlider(
-                    title: "Maximum Radius",
-                    value: $dynamicSettings.thumbstickRadius,
-                    range: 40...60,
-                    step: 1,
-                    format: .points
-                )
-                DynamicControlSlider(
-                    title: "Dead Zone",
-                    value: $dynamicSettings.deadZone,
-                    range: 0...0.25,
-                    step: 0.01,
-                    format: .unitPercent
-                )
-                DynamicControlSlider(
-                    title: "Thumbstick Opacity",
-                    value: $dynamicSettings.thumbstickOpacity,
-                    range: 0...1,
-                    step: 0.01,
-                    format: .unitPercent
-                )
-                DynamicControlSlider(
-                    title: "Base Opacity",
-                    value: $dynamicSettings.baseOpacity,
-                    range: 0...1,
-                    step: 0.01,
-                    format: .unitPercent
-                )
-                DynamicControlSlider(
-                    title: "Trail Opacity",
-                    value: $dynamicSettings.trailOpacity,
-                    range: 0...1,
-                    step: 0.01,
-                    format: .unitPercent
-                )
-                controllerToggle(settings.localized("Activation Haptics"), isOn: $dynamicSettings.activationHaptics)
-            } header: {
-                Text(settings.localized("Dynamic Thumbstick Feel"))
-            } footer: {
-                Text(settings.localized("The compact base stays at the initial touch point. Dead zone begins at 0% and progressively reaches the selected value as the stick moves outward. Analog output saturates at the selected radius while the nub and seven-dot trail continue following overdrag."))
-            }
-        }
-
-        if dynamicSettings.gyroscopeCamera {
-            Section {
-                DynamicControlSlider(
-                    title: "Gyro Sensitivity",
-                    value: $dynamicSettings.gyroSensitivity,
-                    range: 0.5...4.0,
-                    step: 0.1,
-                    format: .multiplier.decimals(1)
-                )
-                DynamicControlSlider(
-                    title: "Gyro Acceleration",
-                    value: $dynamicSettings.gyroAcceleration,
-                    range: 0...2,
-                    step: 0.05,
-                    format: .unitPercent
-                )
-                DynamicControlSlider(
-                    title: "Gyro Smoothing",
-                    value: $dynamicSettings.gyroSmoothing,
-                    range: 0...0.95,
-                    step: 0.05,
-                    format: .unitPercent
-                )
-                DynamicControlSlider(
-                    title: "Gyro Dead Zone",
-                    value: $dynamicSettings.gyroDeadZone,
-                    range: 0...0.25,
-                    step: 0.01,
-                    format: .radiansPerSecond
-                )
-                DynamicControlSlider(
-                    title: "Maximum Gyro Rate",
-                    value: $dynamicSettings.gyroMaximumRate,
-                    range: 1...12,
-                    step: 0.5,
-                    format: .radiansPerSecond.decimals(1)
-                )
-                controllerToggle(settings.localized("Invert Gyro Horizontal"), isOn: $dynamicSettings.invertGyroHorizontal)
-                controllerToggle(settings.localized("Invert Gyro Vertical"), isOn: $dynamicSettings.invertGyroVertical)
-            } header: {
-                Text(settings.localized("Gyroscope"))
-            } footer: {
-                Text(settings.localized("Gyroscope input is active only while the virtual controller is on screen. If the sensor is unavailable, the selected touch camera continues working normally."))
+                SettingsPicker("Crosshair Type", id: "settings.virtual-pad.crosshair-type",
+                               selection: $dynamicSettings.dynamicCrosshairType,
+                               options: DynamicCrosshairType.allCases.map { ($0, $0.title) },
+                               default: .fourBoxes)
+                SettingsPicker("Crosshair Animation", id: "settings.virtual-pad.crosshair-animation",
+                               selection: $dynamicSettings.dynamicCrosshairAnimation,
+                               options: DynamicCrosshairAnimation.allCases.map { ($0, $0.title) },
+                               default: .reactive)
             }
         }
     }
 
-    @ViewBuilder
-    private func thumbstickActionButtonsSection(
+    private var feelSection: some View {
+        SettingsGroup("Dynamic Thumbstick Feel") {
+            DynamicControlSlider(
+                title: "Maximum Radius", id: "settings.virtual-pad.stick-radius",
+                value: $dynamicSettings.thumbstickRadius,
+                range: 40...60, step: 1, format: .points, defaultValue: 52,
+                info: "The compact base stays at the initial touch point. Dead zone begins at 0% and progressively reaches the selected value as the stick moves outward. Analog output saturates at the selected radius while the nub and seven-dot trail continue following overdrag."
+            )
+            DynamicControlSlider(
+                title: "Dead Zone", id: "settings.virtual-pad.stick-dead-zone",
+                value: $dynamicSettings.deadZone,
+                range: 0...0.25, step: 0.01, format: .unitPercent, defaultValue: 0.08
+            )
+            DynamicControlSlider(
+                title: "Thumbstick Opacity", id: "settings.virtual-pad.stick-opacity",
+                value: $dynamicSettings.thumbstickOpacity,
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.72
+            )
+            DynamicControlSlider(
+                title: "Base Opacity", id: "settings.virtual-pad.base-opacity",
+                value: $dynamicSettings.baseOpacity,
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.20
+            )
+            DynamicControlSlider(
+                title: "Trail Opacity", id: "settings.virtual-pad.trail-opacity",
+                value: $dynamicSettings.trailOpacity,
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.10
+            )
+            SettingsToggle("Activation Haptics", id: "settings.virtual-pad.activation-haptics",
+                           isOn: $dynamicSettings.activationHaptics, default: true)
+        }
+    }
+
+    private var gyroSection: some View {
+        SettingsGroup("Gyroscope") {
+            DynamicControlSlider(
+                title: "Gyro Sensitivity", id: "settings.virtual-pad.gyro-sensitivity",
+                value: $dynamicSettings.gyroSensitivity,
+                range: 0.5...4.0, step: 0.1, format: .multiplier.decimals(1), defaultValue: 1.5,
+                info: "Gyroscope input is active only while the virtual controller is on screen. If the sensor is unavailable, the selected touch camera continues working normally."
+            )
+            DynamicControlSlider(
+                title: "Gyro Acceleration", id: "settings.virtual-pad.gyro-acceleration",
+                value: $dynamicSettings.gyroAcceleration,
+                range: 0...2, step: 0.05, format: .unitPercent, defaultValue: 0.35
+            )
+            DynamicControlSlider(
+                title: "Gyro Smoothing", id: "settings.virtual-pad.gyro-smoothing",
+                value: $dynamicSettings.gyroSmoothing,
+                range: 0...0.95, step: 0.05, format: .unitPercent, defaultValue: 0.72
+            )
+            DynamicControlSlider(
+                title: "Gyro Dead Zone", id: "settings.virtual-pad.gyro-dead-zone",
+                value: $dynamicSettings.gyroDeadZone,
+                range: 0...0.25, step: 0.01, format: .radiansPerSecond, defaultValue: 0.03
+            )
+            DynamicControlSlider(
+                title: "Maximum Gyro Rate", id: "settings.virtual-pad.gyro-maximum-rate",
+                value: $dynamicSettings.gyroMaximumRate,
+                range: 1...12, step: 0.5, format: .radiansPerSecond.decimals(1), defaultValue: 6
+            )
+            SettingsToggle("Invert Gyro Horizontal", id: "settings.virtual-pad.gyro-invert-horizontal",
+                           isOn: $dynamicSettings.invertGyroHorizontal, default: false)
+            SettingsToggle("Invert Gyro Vertical", id: "settings.virtual-pad.gyro-invert-vertical",
+                           isOn: $dynamicSettings.invertGyroVertical, default: false)
+        }
+    }
+
+    private func actionButtonsSection(
         title: String,
         toggleTitle: String,
+        id: String,
         isEnabled: Binding<Bool>,
         aim: Binding<VirtualPadActionButton>,
         fire: Binding<VirtualPadActionButton>,
         holdFire: Binding<VirtualPadActionButton>
     ) -> some View {
-        Section {
-            controllerToggle(toggleTitle, isOn: isEnabled)
+        SettingsGroup(title) {
+            SettingsToggle(toggleTitle, id: id, isOn: isEnabled, default: false)
             if isEnabled.wrappedValue {
-                let options = VirtualPadActionButton.allCases.map { (id: $0, title: settings.localized($0.title)) }
-                controllerPicker(settings.localized("Aim (Hold Thumbstick)"), selection: aim,
-                                 options: options, id: toggleTitle + "/aim")
-                controllerPicker(settings.localized("Fire (Tap Thumbstick)"), selection: fire,
-                                 options: options, id: toggleTitle + "/fire")
-                controllerPicker(settings.localized("Hold Fire (Fast Tap Thumbstick)"), selection: holdFire,
-                                 options: options, id: toggleTitle + "/holdFire")
+                let options = VirtualPadActionButton.allCases.map { (id: $0, title: $0.title) }
+                SettingsPicker("Aim (Hold Thumbstick)", id: id + "/aim", selection: aim,
+                               options: options, default: .rightShoulder)
+                SettingsPicker("Fire (Tap Thumbstick)", id: id + "/fire", selection: fire,
+                               options: options, default: .faceLeft)
+                SettingsPicker("Hold Fire (Fast Tap Thumbstick)", id: id + "/holdFire", selection: holdFire,
+                               options: options, default: .faceLeft)
             }
-        } header: {
-            Text(title)
         }
     }
 }

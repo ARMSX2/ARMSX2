@@ -1,11 +1,10 @@
-// VirtualPadLayoutSection.swift — pad layouts on the Virtual Pad page
+// VirtualPadLayoutSection.swift — saved pad layouts and the layouts file warning
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
 
 struct VirtualPadLayoutSection: View {
     let exportLayout: @MainActor (PadLayoutPreset) -> Void
-    @Binding var showLayoutEditor: Bool
     @Binding var showLayoutImporter: Bool
     @Binding var layoutPendingRename: PadLayoutPreset?
     @Binding var layoutRenameDraft: String
@@ -15,46 +14,13 @@ struct VirtualPadLayoutSection: View {
     @State private var layoutPresets = PadLayoutPresetStore.shared
 
     var body: some View {
-        Section(settings.localized("Layout")) {
-            if let notice = unreadableFileNotice {
-                Label {
-                    Text(notice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(OverlayTheme.warm)
-                }
-            }
+        SettingsGroup("Layout") {
+            PadLayoutFileNotice()
 
-            controllerPicker(settings.localized("Default VPad Layout"), selection: Binding<String?>(
-                get: { layoutPresets.globalPresetID },
-                set: { layoutPresets.globalPresetID = $0 }
-            ), options: [(nil as String?, settings.localized("Current Layout"))]
-                + layoutPresets.presets.map { (Optional($0.id), $0.displayName) })
-
-            Button {
-                showLayoutEditor = true
-            } label: {
-                Label(settings.localized("Edit Layout"), systemImage: "square.resize")
-            }
-            .controllerAccessibilityActionTarget(id: settings.localized("Edit Layout"), label: settings.localized("Edit Layout")) {
-                showLayoutEditor = true
-            }
-            Text(settings.localized("Drag buttons to move them. Pinch or drag the corner to resize."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(settings.localized("Simple custom pad skins show behind the buttons in Edit Layout. Advanced skin packages can include their own PS2 control layout. Non-PS2 Delta/Manic skins are not converted automatically."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Button {
-                showLayoutImporter = true
-            } label: {
-                Label("Import Layout", systemImage: "square.and.arrow.down")
-            }
-            .controllerAccessibilityActionTarget(id: settings.localized("Import Layout"), label: settings.localized("Import Layout")) {
+            SettingsButton(
+                "Import Layout", id: "settings.virtual-pad.import-layout", icon: "square.and.arrow.down",
+                info: "Simple custom pad skins show behind the buttons in Edit Layout. Advanced skin packages can include their own PS2 control layout. Non-PS2 Delta/Manic skins are not converted automatically."
+            ) {
                 showLayoutImporter = true
             }
 
@@ -100,6 +66,17 @@ struct VirtualPadLayoutSection: View {
                     }
                 }
             }
+        }
+    }
+}
+
+struct PadLayoutFileNotice: View {
+    @State private var settings = SettingsStore.shared
+    @State private var layoutPresets = PadLayoutPresetStore.shared
+
+    var body: some View {
+        if let notice = unreadableFileNotice {
+            SettingsNote(notice, warning: true)
         }
     }
 
