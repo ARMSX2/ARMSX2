@@ -143,7 +143,9 @@ struct ShaderChainSection: View {
     }
 
     private var chainSection: some View {
-        Section {
+        SettingsGroup(
+            note: "Filters like CRT scanlines or LCD grids, drawn over the game. The first frame can stutter while one loads."
+        ) {
             Button {
                 performTouchAction(.submenu) {
                     browseRequest = ShaderPresetBrowserRequest()
@@ -295,13 +297,13 @@ struct ShaderChainSection: View {
                 }
                 .foregroundStyle(.red)
             }
-        } footer: {
-            Text(localized("Filters like CRT scanlines or LCD grids, drawn over the game. The first frame can stutter while one loads."))
         }
     }
 
     private var parameterSection: some View {
-        Section {
+        SettingsGroup(
+            "Parameters", note: "Changes show right away. Save as New Preset keeps them in My Presets. A saved preset stops working if you delete the shader it came from."
+        ) {
             if params.isLoading {
                 ProgressView(localized("Reading parameters..."))
             }
@@ -352,10 +354,6 @@ struct ShaderChainSection: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-        } header: {
-            Text(localized("Parameters"))
-        } footer: {
-            Text(localized("Changes show right away. Save as New Preset keeps them in My Presets. A saved preset stops working if you delete the shader it came from."))
         }
     }
 

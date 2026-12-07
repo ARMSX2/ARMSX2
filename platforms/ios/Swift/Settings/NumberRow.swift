@@ -114,6 +114,7 @@ struct NumberRow: View {
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @Environment(\.controllerAccessibilityInheritedTargetID)
     private var inheritedControllerTargetID
+    @Environment(\.settingsRowDetails) private var details
     // A disabled Text does not dim on its own, so the skipdraw and texture offset fields have been
     // sitting there fully tinted and boxed while doing nothing at all.
     @Environment(\.isEnabled) private var isEnabled
@@ -284,8 +285,12 @@ struct NumberRow: View {
 
     private var header: some View {
         HStack(spacing: rowStyle.horizontalSpacing) {
-            label
+            VStack(alignment: .leading, spacing: 2) {
+                label
+                if let line = details.line { SettingsRowLine(line) }
+            }
             Spacer(minLength: rowStyle.horizontalSpacing)
+            SettingsInfoButton(title: title, text: details.info)
             // Inboard of the number, so the number stays the last thing in every row and lines
             // up with the track's upper bound underneath. Kept in the layout when hidden, or the
             // value jumps as the reset arrow comes and goes while you drag past the default.
