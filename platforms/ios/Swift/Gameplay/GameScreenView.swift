@@ -59,7 +59,7 @@ struct GameScreenView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // The window. A keyboard shrinks the safe region until iPad portrait reads wide.
+            // The window.
             let screen = CGSize(
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
@@ -157,8 +157,7 @@ struct GameScreenView: View {
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                         }
                     }
-                    // `.keyboard` too: gameplay must not move when an overlay raises one.
-                    .ignoresSafeArea([.container, .keyboard], edges: .bottom)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     // Black fills the top safe area the game stays out of. The root is black only after a boot.
                     .background(Color.black.ignoresSafeArea())
                 }
@@ -167,6 +166,8 @@ struct GameScreenView: View {
             // Off the safe region, not the preference: the status bar moves one, not the other.
             .onChange(of: geo.size) { _, _ in syncFullscreenStateFromWindow() }
         }
+        // Gameplay must not move when an overlay raises a keyboard.
+        .ignoresSafeArea(.keyboard)
         // An overlay owns focus; the pad and menu button under it stay out of reach.
         .accessibilityHidden(overlay.overlayRoute != .hidden)
         .onPreferenceChange(GameScreenSizePreferenceKey.self) { size in

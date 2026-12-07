@@ -78,7 +78,7 @@ struct EmulationOnlyGameView: View {
 
     private var retainedGameplayView: some View {
         GeometryReader { geometry in
-            // Same screen-not-safe-region measurement as the full game screen, same reason.
+            // The window.
             let screen = CGSize(
                 width: geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing,
                 height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
@@ -112,7 +112,7 @@ struct EmulationOnlyGameView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .ignoresSafeArea([.container, .keyboard], edges: .bottom)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     // Same top safe-area strip as the full game screen, same reason.
                     .background(Color.black.ignoresSafeArea())
                 } else {
@@ -134,6 +134,7 @@ struct EmulationOnlyGameView: View {
                 }
             }
         }
+        .ignoresSafeArea(.keyboard)
     }
 
     private var accessibleMetalSurface: some View {
