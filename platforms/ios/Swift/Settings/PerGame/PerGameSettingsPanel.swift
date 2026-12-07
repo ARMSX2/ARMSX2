@@ -229,6 +229,7 @@ struct PerGameSettingsPanel: View {
             \.clearLiquidGlassUIEnabled,
             false
         )
+        .environment(\.usesPerGamePanelRows, true)
         .environment(\.menuControllerInputRouter, controllerInput)
         // Embedded portrait pages need a local scheme; the gameplay scene can override a preference.
         .environment(\.colorScheme, .dark)

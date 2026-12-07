@@ -10,6 +10,7 @@ struct SettingsSearchField: View {
     @State private var settings = SettingsStore.shared
     @State private var showsKeyboard = false
     @Environment(\.menuControllerInputRouter) private var controllerInput
+    @Environment(\.uiContentTextColour) private var textColour
 
     var body: some View {
         HStack(spacing: 10) {
@@ -31,7 +32,7 @@ struct SettingsSearchField: View {
                     settings.localized("Search Settings"),
                     text: $query,
                     prompt: Text(settings.localized("Search Settings"))
-                        .foregroundStyle(.white.opacity(SettingsCardBackground.quietText))
+                        .foregroundStyle(textColour.opacity(SettingsCardBackground.quietText))
                 )
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)

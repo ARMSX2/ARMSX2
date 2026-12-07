@@ -34,6 +34,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .settingsMenuTint()
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

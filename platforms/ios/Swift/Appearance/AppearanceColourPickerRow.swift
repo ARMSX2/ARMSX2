@@ -55,6 +55,7 @@ struct AppearanceColourPickerRow<Value: Hashable>: View {
                 }
             }
             .pickerStyle(.menu)
+            .settingsMenuTint()
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
             .controllerAccessibilityOptionsPickerTarget(
