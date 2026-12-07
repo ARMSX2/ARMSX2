@@ -79,7 +79,24 @@ class EmulationSurface(context: Context) :
         reportActualDisplayRefreshRate()
         applyFrameRatePreference()
         pushDisplayCutoutInset(width, height)
+        pushCameraRotation()
         NativeApp.onNativeSurfaceChanged(holder.surface, width, height)
+    }
+
+    /**
+     * Tell the EyeToy's camera how the screen is turned (cam-android.cpp). A camera built into the
+     * device turns with it, so its picture is turned back by this. Sent from here on creation and
+     * every rotation, and from onDisplayChanged for the half turn between the two landscapes,
+     * which changes no size.
+     */
+    private fun pushCameraRotation() {
+        val degrees = when (runCatching { currentDisplay()?.rotation }.getOrNull()) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        runCatching { NativeApp.setCameraDisplayRotation(degrees) }
     }
 
     /**
@@ -121,6 +138,7 @@ class EmulationSurface(context: Context) :
     override fun onDisplayChanged(displayId: Int) {
         if (displayId != currentDisplay()?.displayId) return
         reportActualDisplayRefreshRate()
+        pushCameraRotation()
     }
 
     /**

@@ -58,6 +58,14 @@
          hardware its permissions imply unless that hardware is declared optional. A game just hears
          nothing on a device with no microphone. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- CAMERA is for the emulated EyeToy, which sees through one of the device's cameras
+         (pcsx2/USB/usb-eyetoy/cam-android.cpp). It is only *requested* when a game turns the EyeToy
+         on, or from the EyeToy's settings (input/EyeToyCamera.kt). CAMERA implies a camera with
+         autofocus, so both are declared optional for the same reason as the microphone: an EyeToy
+         on a device with no camera just shows no picture. build-play-aab.sh checks all three. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />

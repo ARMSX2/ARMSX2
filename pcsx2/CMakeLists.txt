@@ -1059,6 +1059,17 @@ elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS")
 	list(APPEND pcsx2USBHeaders
 		USB/usb-eyetoy/cam-macos.h
 	)
+elseif(ANDROID AND NOT ENABLE_LIBRETRO)
+	# The app's EyeToy sees through the device's camera (the NDK's camera2). The libretro
+	# core keeps the no-op backend: the frontend owns the camera there.
+	list(APPEND pcsx2USBSources
+		USB/usb-eyetoy/cam-android.cpp
+	)
+	list(APPEND pcsx2USBHeaders
+		USB/usb-eyetoy/cam-android.h
+		USB/usb-eyetoy/cam-android-util.h
+	)
+	target_link_libraries(PCSX2_FLAGS INTERFACE camera2ndk mediandk)
 else()
 	list(APPEND pcsx2USBSources
 		USB/usb-eyetoy/cam-noop.cpp

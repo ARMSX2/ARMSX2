@@ -1016,6 +1016,71 @@ private fun UsbDeviceSection(refreshToken: MutableState<Int>) {
             }
             // Aiming is the one thing a button bridge cannot provide, so the gun gets its own note.
             if (current == "guncon2") HelpText(str("pad.lightgun.help"))
+            if (current == com.armsx2.input.EyeToyCamera.TYPE) EyeToyCameraRows(port)
+        }
+    }
+}
+
+/**
+ * The camera an EyeToy on [port] sees through, and the camera permission while it is not held.
+ * Android asks for the permission when a game turns the EyeToy on; these rows give it ahead of
+ * time, or open Android's own page once the prompt has been dismissed twice and no longer shows.
+ */
+@Composable
+private fun EyeToyCameraRows(port: Int) {
+    val context = LocalContext.current
+    val allowed = remember { mutableStateOf(com.armsx2.input.EyeToyCamera.granted(context)) }
+    val picked = remember(port) { mutableStateOf(com.armsx2.input.EyeToyCamera.picked(port)) }
+    // Listed off the main thread, as it asks Android's camera service about each camera.
+    val cameras = remember { mutableStateOf<List<com.armsx2.input.EyeToyCamera.Camera>?>(null) }
+    val listing = remember { mutableIntStateOf(0) }
+    LaunchedEffect(listing.intValue) {
+        cameras.value = withContext(Dispatchers.IO) { com.armsx2.input.EyeToyCamera.list() }
+    }
+    // Back from the permission prompt or Android's settings, or with a USB camera plugged in
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        allowed.value = com.armsx2.input.EyeToyCamera.granted(context)
+        listing.intValue++
+    }
+    val requestPermission = com.armsx2.input.rememberPermissionAccess(com.armsx2.input.EyeToyCamera.PERMISSION)
+
+    val list = cameras.value ?: return
+    if (list.isEmpty()) {
+        // PS2 Mode leaves help text out, so there the note is the camera's own item.
+        com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+            com.armsx2.ui.ps2.Ps2Collected(
+                c,
+                com.armsx2.ui.ps2.Ps2Node.Action("pad.eyetoy.camera.$port", str("pad.eyetoy.camera"), sub = str("pad.eyetoy.noCamera")) {},
+            )
+            return
+        }
+        HelpText(str("pad.eyetoy.noCamera"))
+        return
+    }
+
+    val labels = com.armsx2.input.EyeToyCamera.labels(list, str("pad.eyetoy.front"), str("pad.eyetoy.back"), str("pad.eyetoy.usb"))
+    val current = com.armsx2.input.EyeToyCamera.effective(list, picked.value)
+    SegmentedGridRow(
+        label = str("pad.eyetoy.camera"),
+        options = labels,
+        selectedIndex = list.indexOf(current).coerceAtLeast(0),
+        columns = list.size.coerceIn(1, 3),
+        description = str("pad.eyetoy.camera.description"),
+        onChange = { i ->
+            list.getOrNull(i)?.let {
+                com.armsx2.input.EyeToyCamera.pick(port, it.id)
+                picked.value = it.id
+            }
+        },
+    )
+
+    if (!allowed.value) {
+        SettingsDivider()
+        DescribedActionRow("pad.eyetoy.allow.$port", str("pad.eyetoy.allow"), str("pad.eyetoy.allow.description")) {
+            requestPermission { allowed.value = it }
+        }
+        DescribedActionRow("pad.eyetoy.settings.$port", str("pad.eyetoy.settings"), str("pad.eyetoy.settings.description")) {
+            com.armsx2.input.openAppSettings(context)
         }
     }
 }

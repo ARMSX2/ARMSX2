@@ -22,6 +22,7 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2387,6 +2388,13 @@ open class MainActivityRuntime : ComponentActivity() {
             } catch (_: Exception) { }
         }
     }
+
+    /**
+     * The camera permission, asked for when a game starts an EyeToy without it (EyeToyCamera.wanted).
+     * Nothing to do with the answer: the camera keeps trying to open while the game has it on, so
+     * it comes up within a second of the permission being given.
+     */
+    val cameraPermissionAction = registerForActivityResult(RequestPermission()) { }
 
     init {
         instance = this

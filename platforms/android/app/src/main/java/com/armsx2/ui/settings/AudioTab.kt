@@ -1,16 +1,10 @@
 package com.armsx2.ui.settings
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,18 +19,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.armsx2.config.Settings
 import com.armsx2.i18n.str
 import com.armsx2.input.MicDevices
-import com.armsx2.input.rememberRecordAudioAccess
+import com.armsx2.input.Microphone
+import com.armsx2.input.openAppSettings
+import com.armsx2.input.rememberPermissionAccess
 import com.armsx2.ui.InGameOverlay
 import kr.co.iefriends.pcsx2.NativeApp
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +171,7 @@ private fun MicrophoneSection(s: Settings, apply: (Settings) -> Unit) {
         devices = MicDevices.list(context)
     }
 
-    val requestPermission = rememberRecordAudioAccess()
+    val requestPermission = rememberPermissionAccess(Microphone.PERMISSION)
 
     SettingsDivider()
     SegmentedGridRow(
@@ -197,17 +190,12 @@ private fun MicrophoneSection(s: Settings, apply: (Settings) -> Unit) {
 
     if (!allowed) {
         SettingsDivider()
-        MicActionRow("audio.mic.allow", str("audio.mic.allow"), str("audio.mic.allow.description")) {
+        DescribedActionRow("audio.mic.allow", str("audio.mic.allow"), str("audio.mic.allow.description")) {
             requestPermission { allowed = it }
         }
         // Android stops showing the prompt once it has been dismissed twice
-        MicActionRow("audio.mic.settings", str("audio.mic.settings"), str("audio.mic.settings.description")) {
-            runCatching {
-                context.startActivity(
-                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+        DescribedActionRow("audio.mic.settings", str("audio.mic.settings"), str("audio.mic.settings.description")) {
+            openAppSettings(context)
         }
     }
 
@@ -331,7 +319,7 @@ private fun MicTestRow(device: String) {
     SettingsDivider()
     // PS2 Mode: the level as a bar of marks under the item while the test runs.
     val meter = if (testing) "|".repeat((level.coerceIn(0f, 1f) * 24).toInt()).padEnd(24, '.') else null
-    MicActionRow(
+    DescribedActionRow(
         "audio.mic.test",
         str(if (testing) "audio.mic.test.stop" else "audio.mic.test"),
         meter ?: str(if (failed) "audio.mic.test.failed" else "audio.mic.test.description"),
@@ -343,31 +331,5 @@ private fun MicTestRow(device: String) {
             progress = { level },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp).height(10.dp),
         )
-    }
-}
-
-/** A tappable label and subtitle, reachable with the pad like the shared rows. */
-@Composable
-private fun MicActionRow(controllerId: String, label: String, description: String, onClick: () -> Unit) {
-    // PS2 Mode: the action as an item, its words (and the test's level) as its value.
-    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
-        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(controllerId, label, sub = description) { onClick() })
-        return
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(rowAura())
-            .clickable(onClick = onClick)
-            .controllerFocusable(controllerId, onConfirm = onClick)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column {
-            Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        }
     }
 }

@@ -433,6 +433,7 @@ namespace usb_eyetoy
 		videodev->HostDevice(USB::GetConfigString(si, port, TypeName(), "device_name"));
 
 		EYETOYState* s = new EYETOYState();
+		s->port = port;
 		s->subtype = subtype;
 		s->desc.full = &s->desc_dev;
 		s->desc.str = desc_strings;
@@ -514,7 +515,23 @@ namespace usb_eyetoy
 
 	void EyeToyWebCamDevice::UpdateSettings(USBDevice* dev, SettingsInterface& si) const
 	{
-		// TODO: Update device name
+		EYETOYState* s = USB_CONTAINER_OF(dev, EYETOYState, dev);
+		std::string name = USB::GetConfigString(si, s->port, TypeName(), "device_name");
+		if (name == s->videodev->HostDevice())
+			return;
+
+		// A camera the game has on switches now. One it has not started yet is picked up when it does.
+		Console.WriteLn("EyeToy : video device changed to '%s'", name.c_str());
+		if (s->hw_camera_running)
+		{
+			s->videodev->Close();
+			s->videodev->HostDevice(std::move(name));
+			open_camera(s);
+		}
+		else
+		{
+			s->videodev->HostDevice(std::move(name));
+		}
 	}
 
 	std::span<const char*> EyeToyWebCamDevice::SubTypes() const

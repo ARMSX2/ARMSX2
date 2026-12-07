@@ -833,6 +833,35 @@ fun HelpText(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A tappable label with a line under it saying what it does, reachable with the pad like the
+ * other rows: the microphone's and the EyeToy camera's permission rows, the microphone test.
+ */
+@Composable
+internal fun DescribedActionRow(controllerId: String, label: String, description: String, onClick: () -> Unit) {
+    // PS2 Mode: the action as an item, its words (the microphone test's level) as its value.
+    com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
+        com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action(controllerId, label, sub = description) { onClick() })
+        return
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(rowAura())
+            .clickable(onClick = onClick)
+            .controllerFocusable(controllerId, onConfirm = onClick)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
+}
+
 /** Toggle row — label on left, status text on right. Tapping anywhere
  *  on the row flips the value via [onChange]. */
 @Composable

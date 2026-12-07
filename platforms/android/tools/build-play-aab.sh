@@ -127,6 +127,20 @@ matches "android.hardware.microphone" "$MANIFEST"
 if [[ $MATCHES -eq 0 ]]; then
 	echo "  !! FATAL: RECORD_AUDIO without an optional android.hardware.microphone (Play would drop every device with no microphone)" >&2; exit 1
 else echo "  optional OK"; fi
+echo "-- CAMERA must be PRESENT (the emulated EyeToy sees through the device's camera) --"
+matches "android.permission.CAMERA" "$MANIFEST"
+if [[ $MATCHES -eq 0 ]]; then
+	echo "  !! FATAL: CAMERA missing from play AAB (the EyeToy camera regressed)" >&2; exit 1
+else echo "  present OK"; fi
+echo "-- the camera must be OPTIONAL (CAMERA implies a camera with autofocus) --"
+# As with the microphone: Play would require both features CAMERA implies. The autofocus one names
+# itself; the plain one is a prefix of it, so it is what is left once the autofocus ones are counted
+# out. grep exits 1 on no match, which here is a count of 0, not a failure.
+CAMERA_ALL=$( { LC_ALL=C grep -a -o -e "android.hardware.camera" "$MANIFEST" || [[ $? -eq 1 ]]; } | wc -l)
+CAMERA_AF=$( { LC_ALL=C grep -a -o -e "android.hardware.camera.autofocus" "$MANIFEST" || [[ $? -eq 1 ]]; } | wc -l)
+if [[ $CAMERA_AF -eq 0 || $CAMERA_ALL -le $CAMERA_AF ]]; then
+	echo "  !! FATAL: CAMERA without an optional android.hardware.camera and android.hardware.camera.autofocus (Play would drop every device with no camera)" >&2; exit 1
+else echo "  optional OK"; fi
 echo "-- no frame-generation code in the core (github flavour only) --"
 # There is no separate libarmsx2_lsfg.so any more: frame generation is compiled into the core
 # itself, gated on ARMSX2_ENABLE_LSFG which the play flavour sets to OFF. So the check moved

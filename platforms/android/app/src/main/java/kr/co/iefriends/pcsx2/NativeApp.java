@@ -274,6 +274,33 @@ public class NativeApp {
 	/** Pick a subtype for whatever device is in {@code port}; devices without subtypes ignore it. */
 	public static native void usbSetDeviceSubtype(int port, int subtype);
 
+	// ---- EyeToy camera (Controls, USB Devices) ---------------------------------
+
+	/** The device's cameras as one {@code "<camera id>\t<facing>"} per line, the facing numbered as
+	 *  camera2 numbers it (0 front, 1 back, 2 external). Read by EyeToyCamera. */
+	public static native String eyeToyCameras();
+
+	/** The camera id the EyeToy on {@code port} sees through, empty for the default. */
+	public static native String usbEyeToyCamera(int port);
+
+	/** Store the camera for the EyeToy on {@code port}; an EyeToy in a running game switches to it. */
+	public static native void usbSetEyeToyCamera(int port, String id);
+
+	/** The screen's turn from the device's natural orientation, in degrees, which a built-in
+	 *  camera's picture is turned back by. Pushed by EmulationSurface. */
+	public static native void setCameraDisplayRotation(int degrees);
+
+	/** Called from native (the camera's own thread) when a game starts the EyeToy and the camera
+	 *  permission is not held: the app asks for it. Nothing may escape: native makes no exception
+	 *  check beyond clearing one. */
+	public static void onEyeToyCameraWanted() {
+		try {
+			com.armsx2.input.EyeToyCamera.INSTANCE.wanted();
+		} catch (Throwable t) {
+			android.util.Log.e("ARMSX2", "onEyeToyCameraWanted failed", t);
+		}
+	}
+
 	// ---- Microphone (Audio settings) -------------------------------------------
 
 	/** The phone's microphones as one {@code "<Android device id>\t<name>"} per line, where the name is

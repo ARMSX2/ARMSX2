@@ -54,6 +54,7 @@
 #include "USB/USB.h"
 #include "USB/deviceproxy.h"
 #include "USB/usb-mic/audiodev-oboe.h" // Android microphone capture (Audio settings, Microphone)
+#include "USB/usb-eyetoy/cam-android.h" // Android EyeToy camera (Controls, USB Devices)
 #include "DEV9/ACJV.h"
 #include "DEV9/ACSRAM.h"
 #include "common/ARCADE.h"
@@ -203,6 +204,7 @@ static jmethodID  s_onPadRumble_mid  = nullptr;
 static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
 static jmethodID  s_onAutoTuneDisplayScale_mid = nullptr;
+static jmethodID  s_onEyeToyCameraWanted_mid = nullptr;
 // NativeApp's file helpers, which the native file system layer calls from any thread.
 static jmethodID  s_openContentUri_mid = nullptr;
 static jmethodID  s_createDirectoryPath_mid = nullptr;
@@ -432,6 +434,7 @@ static void AndroidOnAutoTuneCommitted(const char* section, const char* key, std
 static int AndroidDisplayScalerGet();
 static int AndroidDisplayScalerBaseShortSide();
 static void AndroidDisplayScalerSet(int value);
+static void AndroidEyeToyCameraWanted();
 static const AutoTune::DisplayScaler s_android_display_scaler = {
     &AndroidDisplayScalerGet, &AndroidDisplayScalerBaseShortSide, &AndroidDisplayScalerSet};
 
@@ -457,6 +460,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         s_onAutoTuneCommitted_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneCommitted",
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
         s_onAutoTuneDisplayScale_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneDisplayScale", "(I)V");
+        s_onEyeToyCameraWanted_mid = env->GetStaticMethodID(s_NativeApp_class, "onEyeToyCameraWanted", "()V");
 
         const auto bind_file_helper = [env](const char* name, const char* sig) {
             jmethodID mid = env->GetStaticMethodID(s_NativeApp_class, name, sig);
@@ -488,6 +492,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     g_android_before_game_settings_load = &AndroidWriteStagedGameIni;
     AutoTune::g_on_committed = &AndroidOnAutoTuneCommitted;
     AutoTune::g_display_scaler = &s_android_display_scaler;
+    usb_eyetoy::android_api::SetAccessWantedCallback(&AndroidEyeToyCameraWanted);
     EmuFolders::AppRoot = _szPath;
     EmuFolders::DataRoot = _szPath;
     EmuFolders::SetResourcesDirectory();
@@ -2873,6 +2878,98 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbSetDeviceSubtype(JNIEnv* env, jclass, ji
     lock.unlock();
     RebuildUsbGenericBinds(static_cast<u32>(port));
     ApplyUsbPortsToRunningVM();
+}
+
+// The device's cameras, for the EyeToy's camera picker (EyeToyCamera.kt): one "<camera id>\t<facing>" per
+// line, the facing numbered as camera2 numbers it (0 front, 1 back, 2 external).
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_eyeToyCameras(JNIEnv* env, jclass) {
+    std::string out;
+    for (const usb_eyetoy::android_api::CameraInfo& camera : usb_eyetoy::android_api::ListCameras())
+    {
+        out += camera.id;
+        out.push_back('\t');
+        out += std::to_string(camera.facing);
+        out.push_back('\n');
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
+// The camera the EyeToy on [port] sees through: its camera2 id, empty for the default.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_usbEyeToyCamera(JNIEnv* env, jclass, jint port) {
+    std::string id;
+    if (port >= 0 && port <= 1)
+    {
+        auto lock = Host::GetSettingsLock();
+        if (SettingsInterface* si = Host::Internal::GetBaseSettingsLayer())
+            id = USB::GetConfigString(*si, static_cast<u32>(port), "webcam", "device_name");
+    }
+    return env->NewStringUTF(id.c_str());
+}
+
+// Stores the camera for the EyeToy on [port]. An EyeToy in a running game switches to it at once
+// (EyeToyWebCamDevice::UpdateSettings).
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_usbSetEyeToyCamera(JNIEnv* env, jclass, jint port, jstring j_id) {
+    if (port < 0 || port > 1)
+        return;
+    const std::string id = GetJavaString(env, j_id);
+    {
+        auto lock = Host::GetSettingsLock();
+        SettingsInterface* si = Host::Internal::GetBaseSettingsLayer();
+        if (!si)
+            return;
+        si->SetStringValue(USB::GetConfigSection(port).c_str(), USB::GetConfigSubKey("webcam", "device_name").c_str(),
+            id.c_str());
+        si->Save();
+    }
+    Host::RunOnCPUThread([]() {
+        if (!VMManager::HasValidVM())
+            return;
+        // No port changes device, so each device only reads its settings again.
+        const Pcsx2Config old_config(EmuConfig);
+        USB::CheckForConfigChanges(old_config);
+    });
+}
+
+// The screen's turn from the device's natural orientation in degrees, which a built-in camera's
+// picture is turned back by (EmulationSurface).
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_setCameraDisplayRotation(JNIEnv*, jclass, jint degrees) {
+    usb_eyetoy::android_api::SetDisplayRotation(degrees);
+}
+
+// A game started the EyeToy and the app does not hold the camera permission, so it asks for it
+// (EyeToyCamera.wanted). Called from the camera's own thread.
+static void AndroidEyeToyCameraWanted()
+{
+    if (!s_jvm || !s_NativeApp_class || !s_onEyeToyCameraWanted_mid)
+        return;
+
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+            return;
+        attached = true;
+    } else if (status != JNI_OK) {
+        return;
+    }
+
+    env->CallStaticVoidMethod(s_NativeApp_class, s_onEyeToyCameraWanted_mid);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
+    if (attached)
+        s_jvm->DetachCurrentThread();
 }
 
 // The phone's microphones, for the one picked in Audio settings: one "<Android device id>\t<name>" per
