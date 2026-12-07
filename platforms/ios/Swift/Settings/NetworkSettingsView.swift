@@ -27,10 +27,13 @@ struct NetworkSettingsView: View {
     ]
 
     var body: some View {
-        Form {
-            Section(settings.localized("PS2 HDD")) {
-                Toggle(settings.localized("Enable DEV9 Virtual HDD"), isOn: Bindable(settings.network).dev9HddEnabled)
-                    .controllerAccessibilityTargetID("settings.network.hdd-enabled")
+        SettingsForm(order: Self.controllerTargetOrder) {
+            SettingsGroup("PS2 HDD", note: "Restart the game to apply.") {
+                SettingsToggle("Enable DEV9 Virtual HDD", id: "settings.network.hdd-enabled",
+                               isOn: Bindable(settings.network).dev9HddEnabled,
+                               line: "For games that want a PS2 hard drive.",
+                               info: "If a compatible HDD image is present in app storage, games that expect an internal hard drive can use it. The image is kept out of iCloud backups.",
+                               default: false)
 
                 HStack {
                     Text(settings.localized("Image"))
@@ -40,62 +43,32 @@ struct NetworkSettingsView: View {
                         .font(.caption)
                 }
 
-                Button(settings.localized("Use Default HDD Image")) {
+                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd") {
                     settings.network.dev9HddFile = "DEV9hdd.raw"
                 }
-                .controllerAccessibilityTargetID("settings.network.default-hdd")
-
-                Text(settings.localized("If a compatible HDD image is present in app storage, games that expect an internal hard drive can use it. Requires a VM restart. The image is kept out of iCloud backups."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
-            Section(settings.localized("Online / Ethernet")) {
-                Toggle(settings.localized("Enable DEV9 Ethernet"), isOn: Bindable(settings.network).dev9EthernetEnabled)
-                    .controllerAccessibilityTargetID("settings.network.ethernet-enabled")
-
-                Group {
-                    HStack {
-                        Text(settings.localized("Mode"))
-                        Spacer()
-                        Text(settings.localized("Sockets"))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Picker(settings.localized("Adapter"), selection: Bindable(settings.network).dev9EthDevice) {
-                        ForEach(networkAdapters, id: \.self) { adapter in
-                            Text(adapter).tag(adapter)
-                        }
-                    }
-                    .controllerAccessibilityOptionsPickerTarget(
-                        id: "settings.network.adapter",
-                        label: settings.localized("Adapter"),
-                        selection: Bindable(settings.network).dev9EthDevice,
-                        options: networkAdapters.map {
-                            (id: $0, title: $0)
-                        }
-                    )
-
-                    Toggle(settings.localized("Log DHCP"), isOn: Bindable(settings.network).dev9EthLogDHCP)
-                        .controllerAccessibilityTargetID("settings.network.log-dhcp")
-                    Toggle(settings.localized("Log DNS"), isOn: Bindable(settings.network).dev9EthLogDNS)
-                        .controllerAccessibilityTargetID("settings.network.log-dns")
-                }
-                // Ethernet options may be prepared before the adapter is
-                // enabled. Disabling this Group made the focus graph end at
-                // Enable DEV9 Ethernet.
-
-                Text(settings.localized("Sockets is the iOS-safe DEV9 Ethernet mode exposed here. PCAP bridged/switched modes are compiled out of this iOS build, so they are intentionally not selectable until a real iOS backend exists."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            // The rows below stay enabled while Ethernet is off: disabling them made the focus
+            // graph end at Enable DEV9 Ethernet.
+            SettingsGroup("Online / Ethernet", note: "Restart the game to apply.") {
+                SettingsToggle("Enable DEV9 Ethernet", id: "settings.network.ethernet-enabled",
+                               isOn: Bindable(settings.network).dev9EthernetEnabled,
+                               line: "For online and LAN play.", default: false)
+                SettingsPicker("Adapter", id: "settings.network.adapter",
+                               selection: Bindable(settings.network).dev9EthDevice,
+                               options: networkAdapters.map { (id: $0, title: $0) }, default: "Auto")
+                SettingsToggle("Log DHCP", id: "settings.network.log-dhcp",
+                               isOn: Bindable(settings.network).dev9EthLogDHCP, default: false)
+                SettingsToggle("Log DNS", id: "settings.network.log-dns",
+                               isOn: Bindable(settings.network).dev9EthLogDNS, default: false)
             }
 
-            Section(settings.localized("DNS")) {
+            SettingsGroup("DNS") {
                 dnsRow("DNS1", id: "settings.network.dns1", mode: Bindable(settings.network).dev9DNS1Mode, address: Bindable(settings.network).dev9DNS1)
                 dnsRow("DNS2", id: "settings.network.dns2", mode: Bindable(settings.network).dev9DNS2Mode, address: Bindable(settings.network).dev9DNS2)
             }
 
-            Section(settings.localized("Internal DNS")) {
+            SettingsGroup("Internal DNS", note: "Maps a hostname to an IP. Set a DNS mode to Internal to use these entries.") {
                 ForEach(hosts) { host in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -114,22 +87,13 @@ struct NetworkSettingsView: View {
                 }
                 .onDelete { hosts.remove(atOffsets: $0) }
 
-                Button {
+                SettingsButton("Add Host", id: "settings.network.add-host", icon: "plus") {
                     hosts.append(DEV9Host(url: "", desc: "", address: "0.0.0.0", enabled: true))
-                } label: {
-                    Label(settings.localized("Add Host"), systemImage: "plus")
                 }
-                .controllerAccessibilityTargetID("settings.network.add-host")
-
-                Text(settings.localized("Maps a hostname to an IP. Set a DNS mode to Internal to use these entries."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
-            Section(settings.localized("Tester Notes")) {
-                Text(settings.localized("Games still need their in-game PS2 network setup. After changing DEV9 settings, use Reset ROM or restart the VM before testing."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            SettingsGroup("Good to know") {
+                SettingsNote("Games still need their own PS2 network setup in their menus.")
             }
         }
         .navigationTitle(settings.localized("Network"))
@@ -169,21 +133,9 @@ struct NetworkSettingsView: View {
 
     @ViewBuilder
     private func dnsRow(_ label: String, id: String, mode: Binding<String>, address: Binding<String>) -> some View {
-        Picker(label, selection: mode) {
-            Text(settings.localized("Auto")).tag("Auto")
-            Text(settings.localized("Manual")).tag("Manual")
-            Text(settings.localized("Internal")).tag("Internal")
-        }
-        .controllerAccessibilityOptionsPickerTarget(
-            id: id,
-            label: label,
-            selection: mode,
-            options: [
-                ("Auto", settings.localized("Auto")),
-                ("Manual", settings.localized("Manual")),
-                ("Internal", settings.localized("Internal")),
-            ]
-        )
+        SettingsPicker(label, id: id, selection: mode,
+                       options: [(id: "Auto", title: "Auto"), (id: "Manual", title: "Manual"), (id: "Internal", title: "Internal")],
+                       default: "Auto")
         ipRow(label + " " + settings.localized("Address"), address)
             .disabled(mode.wrappedValue != "Manual")
     }

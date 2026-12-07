@@ -185,10 +185,7 @@ extension SettingsStore {
         appearance.backgroundEnabledInSettings = true
 
         appearance.clearLiquidGlassUI = true
-        appearance.clearLiquidGlassUISubSettings = true
-        appearance.clearLiquidGlassUIQuickMenu = false
-        appearance.clearLiquidGlassUIPerGameSettingsLibrary = false
-        appearance.clearLiquidGlassUIPerGameSettingsEmulation = false
+        appearance.darkSettingsRows = false
         appearance.gameCardZoomAnimationEnabled = true
         appearance.favoriteGlowingEffectEnabled = false
         appearance.gameMenuCoverColoursEnabled = true

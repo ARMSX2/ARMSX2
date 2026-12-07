@@ -291,129 +291,109 @@ struct StorageSettingsView: View {
 
     var body: some View {
         ZStack {
-            Form {
-                Section(settings.localized("Usage")) {
-                LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
-                LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
-                LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
-                LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
-                LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
+            SettingsForm(order: controllerTargetOrder) {
+                SettingsGroup("Usage") {
+                    LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
+                    LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
+                    LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
+                    LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
+                    LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
 
-                Button {
-                    Task { @MainActor in await refreshReport() }
-                } label: {
-                    Label(settings.localized("Refresh Storage Usage"), systemImage: "arrow.clockwise")
+                    SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {
+                        Task { @MainActor in await refreshReport() }
+                    }
+                    .disabled(isWorking)
                 }
-                .controllerAccessibilityTargetID("settings.storage.refresh")
-                .disabled(isWorking)
-            }
 
-                Section {
-                Button {
-                    showExternalGameFilePicker = true
-                } label: {
-                    Label(settings.localized("Add External Game File"), systemImage: "doc.badge.plus")
-                }
-                .controllerAccessibilityTargetID("settings.storage.add-file")
+                SettingsGroup(
+                    "External Games",
+                    note: "Removing an entry here does not delete the game."
+                ) {
+                    SettingsButton("Add External Game File", id: "settings.storage.add-file", icon: "doc.badge.plus",
+                                   info: "USB/SSD folders can be scanned and played directly. Removing an entry only removes ARMSX2's bookmark and does not delete the game.") {
+                        showExternalGameFilePicker = true
+                    }
 
-                Button {
-                    showExternalFolderPicker = true
-                } label: {
-                    Label(settings.localized("Add External Game Folder"), systemImage: "externaldrive.badge.plus")
-                }
-                .controllerAccessibilityTargetID("settings.storage.add-folder")
+                    SettingsButton("Add External Game Folder", id: "settings.storage.add-folder", icon: "externaldrive.badge.plus") {
+                        showExternalFolderPicker = true
+                    }
 
-                if externalLibrary.directories.isEmpty {
-                    ContentUnavailableView(
-                        settings.localized("No External Games"),
-                        systemImage: "externaldrive",
-                        description: Text(settings.localized("Add a folder or game file from Files to play without copying it into ARMSX2."))
-                    )
-                    .frame(maxWidth: .infinity)
-                } else {
-                    ForEach(externalLibrary.directories) { location in
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: location.isDirectory ? "externaldrive" : "doc")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(location.displayName)
-                                    .font(.body.weight(.medium))
-                                Text(location.path)
-                                    .font(.caption)
+                    if externalLibrary.directories.isEmpty {
+                        ContentUnavailableView(
+                            settings.localized("No External Games"),
+                            systemImage: "externaldrive",
+                            description: Text(settings.localized("Add a folder or game file from Files to play without copying it into ARMSX2."))
+                        )
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        ForEach(externalLibrary.directories) { location in
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: location.isDirectory ? "externaldrive" : "doc")
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                    .textSelection(.enabled)
-                            }
+                                    .frame(width: 24)
 
-                            Spacer()
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(location.displayName)
+                                        .font(.body.weight(.medium))
+                                    Text(location.path)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                        .textSelection(.enabled)
+                                }
 
-                            Button(role: .destructive) {
-                                externalLibrary.removeDirectory(id: location.id)
-                            } label: {
-                                Image(systemName: "trash")
+                                Spacer()
+
+                                Button(role: .destructive) {
+                                    externalLibrary.removeDirectory(id: location.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .controllerAccessibilityActionTarget(
+                                    id: "settings.storage.remove.\(location.id)",
+                                    label: settings.localized("Remove") + " " + location.displayName
+                                ) {
+                                    externalLibrary.removeDirectory(id: location.id)
+                                }
                             }
-                            .buttonStyle(.borderless)
-                            .controllerAccessibilityActionTarget(
-                                id: "settings.storage.remove.\(location.id)",
-                                label: settings.localized("Remove") + " " + location.displayName
-                            ) {
-                                externalLibrary.removeDirectory(id: location.id)
-                            }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
-            } header: {
-                Text(settings.localized("External Games"))
-            } footer: {
-                Text(settings.localized("USB/SSD folders can be scanned and played directly. Removing an entry only removes ARMSX2's bookmark and does not delete the game."))
-            }
 
-                Section(settings.localized("Cleanup")) {
-                Button(role: .destructive) {
-                    pendingAction = .appCache
-                } label: {
-                    Label(settings.localized("Clear App Cache"), systemImage: "trash")
-                }
-                .controllerAccessibilityTargetID("settings.storage.clear-cache")
-                .disabled(isWorking)
+                SettingsGroup("Cleanup") {
+                    SettingsButton("Clear App Cache", id: "settings.storage.clear-cache", icon: "trash",
+                                   line: "Also empties the emulator cache.", role: .destructive) {
+                        pendingAction = .appCache
+                    }
+                    .disabled(isWorking)
 
-                Button(role: .destructive) {
-                    pendingAction = .textureDumps
-                } label: {
-                    Label(settings.localized("Clear Texture Dumps"), systemImage: "photo.stack")
-                }
-                .controllerAccessibilityTargetID("settings.storage.clear-textures")
-                .disabled(isWorking)
+                    SettingsButton("Clear Texture Dumps", id: "settings.storage.clear-textures", icon: "photo.stack",
+                                   role: .destructive) {
+                        pendingAction = .textureDumps
+                    }
+                    .disabled(isWorking)
 
-                Button(role: .destructive) {
-                    pendingAction = .diagnosticLogs
-                } label: {
-                    Label(settings.localized("Clear Diagnostic Logs"), systemImage: "doc.text.magnifyingglass")
-                }
-                .controllerAccessibilityTargetID("settings.storage.clear-logs")
-                .disabled(isWorking)
+                    SettingsButton("Clear Diagnostic Logs", id: "settings.storage.clear-logs",
+                                   icon: "doc.text.magnifyingglass", role: .destructive) {
+                        pendingAction = .diagnosticLogs
+                    }
+                    .disabled(isWorking)
 
-                Button(role: .destructive) {
-                    pendingAction = .allGenerated
-                } label: {
-                    Label(settings.localized("Clear All Generated Files"), systemImage: "externaldrive.badge.xmark")
-                }
-                .controllerAccessibilityTargetID("settings.storage.clear-all")
-                .disabled(isWorking)
+                    SettingsButton("Clear All Generated Files", id: "settings.storage.clear-all",
+                                   icon: "externaldrive.badge.xmark", role: .destructive) {
+                        pendingAction = .allGenerated
+                    }
+                    .disabled(isWorking)
 
-                if isWorking {
-                    ProgressView(settings.localized("Cleaning..."))
-                }
+                    if isWorking {
+                        ProgressView(settings.localized("Cleaning..."))
+                    }
 
-                Text(settings.localized("This never removes imported games, BIOS files, save states, memory cards, covers, settings, PNACH files, or replacement texture packs."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    SettingsNote("This never removes imported games, BIOS files, save states, memory cards, covers, settings, PNACH files, or replacement texture packs.")
                 }
             }
-            .controllerAccessibilityTargetOrder(controllerTargetOrder)
 
             if showsExternalGamesControllerAlert,
                let externalActionMessage {

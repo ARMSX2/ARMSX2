@@ -18,13 +18,8 @@ extension EnvironmentValues {
 /// Puts every app-owned overlay on the Quick Menu's Regular or Clear glass. Only the material
 /// is shared; geometry and interaction stay with each surface.
 private struct QuickMenuLiquidGlassConfigurationModifier: ViewModifier {
-    @State private var settings = SettingsStore.shared
-
     func body(content: Content) -> some View {
-        content.environment(
-            \.clearLiquidGlassUIEnabled,
-            settings.appearance.clearLiquidGlassUIQuickMenu
-        )
+        content.environment(\.clearLiquidGlassUIEnabled, false)
     }
 }
 

@@ -15,12 +15,10 @@ struct DiagnosticsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
+        SettingsForm(order: controllerTargetOrder) {
+            SettingsGroup("Sessions", note: "Tap a session to report it. The last 10 launches are kept.") {
                 if rows.isEmpty {
-                    Text(settings.localized("No sessions yet."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingsNote("No sessions yet.")
                 }
                 ForEach(rows) { row in
                     Button {
@@ -28,27 +26,16 @@ struct DiagnosticsView: View {
                     } label: {
                         sessionLabel(row)
                     }
-                    .controllerAccessibilityTargetID("settings.diagnostics.session.\(row.id)")
+                    .settingsRow("settings.diagnostics.session.\(row.id)")
                 }
-            } header: {
-                Text(settings.localized("Sessions"))
-            } footer: {
-                Text(settings.localized("Tap a session to report it. The last 10 launches are kept."))
             }
 
-            Section {
-                Toggle(settings.localized("Verbose logging"), isOn: verboseBinding)
-                    .toggleStyle(.switch)
-                    .controllerAccessibilityToggleTarget(
-                        id: "settings.diagnostics.verbose",
-                        label: settings.localized("Verbose logging"),
-                        isOn: verboseBinding
-                    )
-            } footer: {
-                Text(settings.localized("Slows games and writes more detail to emulog.txt until you turn it off."))
+            SettingsGroup {
+                SettingsToggle("Verbose logging", id: "settings.diagnostics.verbose", isOn: verboseBinding,
+                               line: "Slows games and writes more detail to emulog.txt until you turn it off.",
+                               default: false)
             }
         }
-        .controllerAccessibilityTargetOrder(controllerTargetOrder)
         .navigationTitle(settings.localized("Diagnostics"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $reportRequest) { ReportSheet(request: $0) }

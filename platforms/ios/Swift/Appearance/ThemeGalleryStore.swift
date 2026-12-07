@@ -146,6 +146,7 @@ struct AppearanceThemeSnapshot: Codable {
     var backgroundEnabledInBIOS: Bool
     var backgroundEnabledInSettings: Bool
     var clearLiquidGlassUI: Bool
+    // Older builds need these four to read a theme file, so they are still written.
     var clearLiquidGlassUISubSettings: Bool
     var clearLiquidGlassUIQuickMenu: Bool
     var clearLiquidGlassUIPerGameSettingsLibrary: Bool
@@ -197,10 +198,10 @@ struct AppearanceThemeSnapshot: Codable {
         backgroundEnabledInBIOS = settings.backgroundEnabledInBIOS
         backgroundEnabledInSettings = settings.backgroundEnabledInSettings
         clearLiquidGlassUI = settings.clearLiquidGlassUI
-        clearLiquidGlassUISubSettings = settings.clearLiquidGlassUISubSettings
-        clearLiquidGlassUIQuickMenu = settings.clearLiquidGlassUIQuickMenu
-        clearLiquidGlassUIPerGameSettingsLibrary = settings.clearLiquidGlassUIPerGameSettingsLibrary
-        clearLiquidGlassUIPerGameSettingsEmulation = settings.clearLiquidGlassUIPerGameSettingsEmulation
+        clearLiquidGlassUISubSettings = settings.clearLiquidGlassUI
+        clearLiquidGlassUIQuickMenu = false
+        clearLiquidGlassUIPerGameSettingsLibrary = false
+        clearLiquidGlassUIPerGameSettingsEmulation = false
         controllerCustomThemeBase = settings.controllerCustomThemeBase
         controllerRoleCustomColors = settings.controllerRoleCustomColors
         gameLibraryViewOptions = GameLibraryViewOptionsSnapshot()
@@ -251,10 +252,6 @@ struct AppearanceThemeSnapshot: Codable {
             settings.backgroundEnabledInBIOS = backgroundEnabledInBIOS
             settings.backgroundEnabledInSettings = backgroundEnabledInSettings
             settings.clearLiquidGlassUI = clearLiquidGlassUI
-            settings.clearLiquidGlassUISubSettings = clearLiquidGlassUISubSettings
-            settings.clearLiquidGlassUIQuickMenu = clearLiquidGlassUIQuickMenu
-            settings.clearLiquidGlassUIPerGameSettingsLibrary = clearLiquidGlassUIPerGameSettingsLibrary
-            settings.clearLiquidGlassUIPerGameSettingsEmulation = clearLiquidGlassUIPerGameSettingsEmulation
             settings.controllerCustomThemeBase = controllerCustomThemeBase
             settings.controllerRoleCustomColors = controllerRoleCustomColors
             settings.controllerUIThemePreset = controllerUIThemePreset

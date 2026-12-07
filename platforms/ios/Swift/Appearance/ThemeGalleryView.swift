@@ -321,7 +321,7 @@ struct ThemeGalleryView: View {
                 options: ControllerNavigationFocusTravelStyle.allCases.map { (id: $0, title: $0.title) }
             )
             Toggle("Orbs", isOn: designBinding(\.appearance.focusOrbsEnabled, title: "Orbs"))
-            Toggle("Clear Liquid Glass UI", isOn: designBinding(\.appearance.clearLiquidGlassUI, title: "Clear Liquid Glass UI"))
+            Toggle("Clear Glass", isOn: designBinding(\.appearance.clearLiquidGlassUI, title: "Clear Glass"))
         }
         .pickerStyle(.menu)
     }

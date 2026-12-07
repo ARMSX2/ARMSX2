@@ -150,6 +150,7 @@ struct SettingsRootView: View {
         // The bar above the list is empty on a portrait phone, so the title takes its place.
         .contentMargins(.top, showsPageOwnedLargeTitle ? -22 : nil, for: .scrollContent)
         .listSectionSpacing(16)
+        .listRowSpacing(SettingsCardBackground.rowSpacing)
         .contentMargins(.bottom, 0, for: .scrollContent)
         .scrollDisabled(false)
         .scrollBounceBehavior(.always)

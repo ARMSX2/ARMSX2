@@ -447,14 +447,6 @@ extension View {
             )
         )
     }
-
-    /// Keeps the logical controller ID on the outer `Form` row. Appearance
-    /// rows add their own glass wrapper, so an ID attached before that wrapper
-    /// cannot reliably materialize an offscreen lazy row for `scrollTo`.
-    func appearanceControllerListRow(_ navigationID: String) -> some View {
-        gameCardTintMenuBackgroundListRow(true)
-            .controllerAccessibilityTargetID(navigationID)
-    }
 }
 
 /// Compact touch controls for stepping through a value without opening its

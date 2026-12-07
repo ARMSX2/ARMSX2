@@ -1,25 +1,22 @@
-"""Clear Liquid Glass on the Settings pages starts from the main toggle on upgrade."""
+"""The one Clear Glass switch keeps what the player chose with the old main toggle."""
 
-import re
 import unittest
 
 from ios_source import read, swift, without_comments
 
 
 class ClearGlassUpgrade(unittest.TestCase):
-    """The sub-settings key is new, so every upgrade loaded it as true, and a player who
-    had Clear Liquid Glass off got clear glass on every Settings page."""
+    """Five switches became one. A player who had Clear Liquid Glass off must not get clear
+    menus back."""
 
-    def test_the_sub_key_defaults_to_the_main_toggle(self):
+    def test_the_switch_loads_the_old_main_key(self):
         store = without_comments(read(swift("SettingsStoreAppearance.swift")))
-        main = re.search(r'let (\w+) = UserDefaults\.standard\.object\(\s*'
-                         r'forKey: "ARMSX2iOSClearLiquidGlassUI"\s*\) as\? Bool \?\? true', store)
-        self.assertIsNotNone(main, "the stored main toggle is not read before the sub-settings key")
-        sub = re.search(r'clearLiquidGlassUISubSettings = UserDefaults\.standard\.object\(\s*'
-                        r'forKey: "ARMSX2iOSClearLiquidGlassUISubSettings"\s*\) as\? Bool \?\? '
-                        + main.group(1) + r'\b', store)
-        self.assertIsNotNone(sub, "a missing sub-settings key no longer defaults to the main toggle")
-        self.assertLess(main.start(), sub.start())
+        self.assertRegex(store, r'clearLiquidGlassUI = UserDefaults\.standard\.object\(\s*'
+                                r'forKey: "ARMSX2iOSClearLiquidGlassUI"\s*\) as\? Bool \?\? true')
+
+    def test_the_menus_follow_it(self):
+        root = without_comments(read(swift("RootView.swift")))
+        self.assertIn(".environment(\\.clearLiquidGlassUIEnabled, settings.appearance.clearLiquidGlassUI)", root)
 
 
 if __name__ == "__main__":

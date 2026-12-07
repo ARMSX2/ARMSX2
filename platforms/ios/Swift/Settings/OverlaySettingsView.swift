@@ -28,94 +28,57 @@ struct OverlaySettingsView: View {
     ]
 
     var body: some View {
-        Form {
-            Section(settings.localized("Performance Overlay")) {
+        SettingsForm(order: Self.controllerTargetOrder) {
+            SettingsGroup("Performance Overlay") {
                 Picker(settings.localized("Preset"), selection: $settings.osdPreset) {
                     ForEach(OsdPreset.allCases, id: \.self) { preset in
                         Text(settings.localized(preset.label)).tag(preset)
                     }
                 }
+                .pickerStyle(.segmented)
                 .controllerAccessibilityOptionsPickerTarget(
-                    id: "overlay.preset",
                     label: settings.localized("Preset"),
                     selection: $settings.osdPreset,
                     options: OsdPreset.allCases.map {
                         (id: $0, title: settings.localized($0.label))
                     }
                 )
-                .pickerStyle(.segmented)
+                .settingsRow("overlay.preset")
 
-                Picker(settings.localized("Position"), selection: $settings.osdPerformancePosition) {
-                    Text(settings.localized("Hidden")).tag(0)
-                    Text(settings.localized("Top Left")).tag(1)
-                    Text(settings.localized("Top Right")).tag(3)
-                }
-                .controllerAccessibilityOptionsPickerTarget(
-                    id: "overlay.position",
-                    label: settings.localized("Position"),
-                    selection: $settings.osdPerformancePosition,
-                    options: [
-                        (0, settings.localized("Hidden")),
-                        (1, settings.localized("Top Left")),
-                        (3, settings.localized("Top Right")),
-                    ]
-                )
+                SettingsPicker("Position", id: "overlay.position", selection: $settings.osdPerformancePosition,
+                               options: [(0, "Hidden"), (1, "Top Left"), (3, "Top Right")],
+                               default: SettingsStore.defaultOsdPerformancePosition)
             }
 
-            Section {
-                Toggle(settings.localized("On-screen Notifications"), isOn: $settings.osdShowMessages)
-                    .controllerAccessibilityToggleTarget(
-                        id: "overlay.notifications",
-                        label: settings.localized("On-screen Notifications"),
-                        isOn: $settings.osdShowMessages
-                    )
-                Text(settings.localized("Shows transient in-game messages such as shader compilation, save states, and settings-applied notices. Turn off to hide them. Critical errors and alerts are not affected."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text(settings.localized("Notifications"))
+            SettingsGroup("Notifications") {
+                SettingsToggle("On-screen Notifications", id: "overlay.notifications", isOn: $settings.osdShowMessages,
+                               line: "Short messages while you play.",
+                               info: "Shows transient in-game messages such as shader compilation, save states, and settings-applied notices. Turn off to hide them. Critical errors and alerts are not affected.",
+                               default: true)
             }
 
-            Section(settings.localized("Displayed Items")) {
-                Toggle(settings.localized("Show FPS"), isOn: $settings.osdShowFPS)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-fps", label: settings.localized("Show FPS"), isOn: $settings.osdShowFPS)
-                Toggle(settings.localized("Show VPS"), isOn: $settings.osdShowVPS)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-vps", label: settings.localized("Show VPS"), isOn: $settings.osdShowVPS)
-                Toggle(settings.localized("Show Speed"), isOn: $settings.osdShowSpeed)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-speed", label: settings.localized("Show Speed"), isOn: $settings.osdShowSpeed)
-                Toggle(settings.localized("Show CPU"), isOn: $settings.osdShowCPU)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-cpu", label: settings.localized("Show CPU"), isOn: $settings.osdShowCPU)
-                Toggle(settings.localized("Show GPU"), isOn: $settings.osdShowGPU)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-gpu", label: settings.localized("Show GPU"), isOn: $settings.osdShowGPU)
-                Toggle(settings.localized("Show Resolution"), isOn: $settings.osdShowResolution)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-resolution", label: settings.localized("Show Resolution"), isOn: $settings.osdShowResolution)
-                Toggle(settings.localized("Show GS Stats"), isOn: $settings.osdShowGSStats)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-gs-stats", label: settings.localized("Show GS Stats"), isOn: $settings.osdShowGSStats)
-                Toggle(settings.localized("Show Indicators"), isOn: $settings.osdShowIndicators)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-indicators", label: settings.localized("Show Indicators"), isOn: $settings.osdShowIndicators)
-                Toggle(settings.localized("Show Settings"), isOn: $settings.osdShowSettings)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-settings", label: settings.localized("Show Settings"), isOn: $settings.osdShowSettings)
-                Toggle(settings.localized("Show Inputs"), isOn: $settings.osdShowInputs)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-inputs", label: settings.localized("Show Inputs"), isOn: $settings.osdShowInputs)
-                Toggle(settings.localized("Show Frame Times"), isOn: $settings.osdShowFrameTimes)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-frame-times", label: settings.localized("Show Frame Times"), isOn: $settings.osdShowFrameTimes)
-                Toggle(settings.localized("Show Version"), isOn: $settings.osdShowVersion)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-version", label: settings.localized("Show Version"), isOn: $settings.osdShowVersion)
-                Toggle(settings.localized("Show Hardware Info"), isOn: $settings.osdShowHardwareInfo)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-hardware-info", label: settings.localized("Show Hardware Info"), isOn: $settings.osdShowHardwareInfo)
-                Toggle(settings.localized("Show Texture Replacements"), isOn: $settings.osdShowTextureReplacements)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-texture-replacements", label: settings.localized("Show Texture Replacements"), isOn: $settings.osdShowTextureReplacements)
-                Toggle(settings.localized("Show Device Stats"), isOn: $settings.osdShowDeviceStats)
-                    .controllerAccessibilityToggleTarget(id: "overlay.show-device-stats", label: settings.localized("Show Device Stats"), isOn: $settings.osdShowDeviceStats)
-            }
-
-            Section(settings.localized("Notes")) {
-                Text(settings.localized("Device Stats adds battery, iOS heat state, Low Power Mode, and emulator RAM usage. iOS does not expose exact CPU/GPU temperatures, so Heat is an OS-reported warning level rather than a thermometer reading."))
-                    .foregroundStyle(.secondary)
+            SettingsGroup("Displayed Items") {
+                SettingsToggle("Show FPS", id: "overlay.show-fps", isOn: $settings.osdShowFPS)
+                SettingsToggle("Show VPS", id: "overlay.show-vps", isOn: $settings.osdShowVPS)
+                SettingsToggle("Show Speed", id: "overlay.show-speed", isOn: $settings.osdShowSpeed)
+                SettingsToggle("Show CPU", id: "overlay.show-cpu", isOn: $settings.osdShowCPU)
+                SettingsToggle("Show GPU", id: "overlay.show-gpu", isOn: $settings.osdShowGPU)
+                SettingsToggle("Show Resolution", id: "overlay.show-resolution", isOn: $settings.osdShowResolution)
+                SettingsToggle("Show GS Stats", id: "overlay.show-gs-stats", isOn: $settings.osdShowGSStats)
+                SettingsToggle("Show Indicators", id: "overlay.show-indicators", isOn: $settings.osdShowIndicators)
+                SettingsToggle("Show Settings", id: "overlay.show-settings", isOn: $settings.osdShowSettings)
+                SettingsToggle("Show Inputs", id: "overlay.show-inputs", isOn: $settings.osdShowInputs)
+                SettingsToggle("Show Frame Times", id: "overlay.show-frame-times", isOn: $settings.osdShowFrameTimes)
+                SettingsToggle("Show Version", id: "overlay.show-version", isOn: $settings.osdShowVersion)
+                SettingsToggle("Show Hardware Info", id: "overlay.show-hardware-info", isOn: $settings.osdShowHardwareInfo)
+                SettingsToggle("Show Texture Replacements", id: "overlay.show-texture-replacements",
+                               isOn: $settings.osdShowTextureReplacements, default: false)
+                SettingsToggle("Show Device Stats", id: "overlay.show-device-stats", isOn: $settings.osdShowDeviceStats,
+                               line: "Battery, heat and memory use.",
+                               info: "Device Stats adds battery, iOS heat state, Low Power Mode, and emulator RAM usage. iOS does not expose exact CPU/GPU temperatures, so Heat is an OS-reported warning level rather than a thermometer reading.")
             }
         }
         .navigationTitle(settings.localized("Overlay"))
         .navigationBarTitleDisplayMode(.inline)
-        .controllerAccessibilityTargetOrder(Self.controllerTargetOrder)
     }
 }
