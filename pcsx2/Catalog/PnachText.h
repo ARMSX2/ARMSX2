@@ -45,6 +45,9 @@ namespace Catalog
 
 	/// Splits .pnach text into sections. Accepts "\n", "\r\n" and "\r" line endings and a leading
 	/// UTF-8 byte order mark. Never fails: text that is not a pnach file just has no sections.
+	/// Like the core's loader, "//" starts a comment that runs to the end of the line: it does not
+	/// stop a line from being a `[Section]` header and is not part of a name or a value. Bodies
+	/// keep the comments as written.
 	PnachFile ParsePnach(std::string_view text);
 
 	/// The text of a .pnach file after adding the given section bodies.
