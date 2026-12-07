@@ -207,19 +207,16 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
             Host::GetBaseBoolSettingValue("EmuCore", "EnableGameFixes", true) : true;
         const bool globalUserHacks = ARMSX2HasBaseSettings() ?
             Host::GetBaseBoolSettingValue("EmuCore/GS", "UserHacks", false) : false;
-        const int globalEECoreType = ARMSX2HasBaseSettings() ?
-            Host::GetBaseIntSettingValue("EmuCore/CPU", "CoreType", 2) : 2;
+        const bool globalEnableEE = ARMSX2HasBaseSettings() ?
+            Host::GetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableEE", true) : true;
         writeIfDifferent("EmuCore", "EnableCheats", enableCheats, globalEnableCheats);
         writeIfDifferent("EmuCore", "EnablePatches", enablePatches, globalEnablePatches);
         writeIfDifferent("EmuCore", "EnableGameFixes", enableGameFixes, globalEnableGameFixes);
         writeIfDifferent("EmuCore/GS", "UserHacks", !enableGameDBHardwareFixes, globalUserHacks);
-        if (eeCoreType == globalEECoreType) {
-            si.DeleteValue("EmuCore/CPU", "CoreType");
-            si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
-        } else {
-            si.SetIntValue("EmuCore/CPU", "CoreType", eeCoreType);
-            si.SetBoolValue("EmuCore/CPU", "UseArm64Dynarec", eeCoreType == 2);
-        }
+        writeIfDifferent("EmuCore/CPU/Recompiler", "EnableEE", eeCoreType != 1, globalEnableEE);
+        // Older builds saved the EE Core choice in these two keys, which the core never read.
+        si.DeleteValue("EmuCore/CPU", "CoreType");
+        si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
         const bool globalMTVU = ARMSX2HasBaseSettings() ?
             Host::GetBaseBoolSettingValue("EmuCore/Speedhacks", "vuThread", true) : true;
         if (mtvu == globalMTVU) {
@@ -272,6 +269,7 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
         si.DeleteValue("EmuCore/GS", "UserHackOverrides");
         si.DeleteValue("EmuCore/CPU", "CoreType");
         si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
+        si.DeleteValue("EmuCore/CPU/Recompiler", "EnableEE");
         si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
         si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
         si.DeleteValue("EmuCore/Speedhacks", "vuThread");

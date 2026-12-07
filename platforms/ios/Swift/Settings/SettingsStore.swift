@@ -25,6 +25,8 @@ final class SettingsStore {
             guard !suppressINIWrites else { return }
             ARMSX2Bridge.setINIInt("EmuCore/CPU", key: "CoreType", value: Int32(eeCoreType))
             ARMSX2Bridge.setINIBool("EmuCore/CPU", key: "UseArm64Dynarec", value: eeCoreType == 2)
+            // The core only looks at EnableEE. It never reads the two keys above.
+            ARMSX2Bridge.setINIBool("EmuCore/CPU/Recompiler", key: "EnableEE", value: eeCoreType != 1)
         }
     }
     var iopRecompiler: Bool = true { didSet { commit(Self._iopRecompilerConfig, iopRecompiler) } }
@@ -504,7 +506,7 @@ final class SettingsStore {
         ShaderPresetLibrary.repairSavedReferences()
         Self.migrateShaderChainSelectionV1()
 
-        eeCoreType = Int(ARMSX2Bridge.getINIInt("EmuCore/CPU", key: "CoreType", defaultValue: 2))
+        eeCoreType = ARMSX2Bridge.getINIBool("EmuCore/CPU/Recompiler", key: "EnableEE", defaultValue: true) ? 2 : 1
         iopRecompiler = Self._iopRecompilerConfig.load()
         vu0Recompiler = Self._vu0RecompilerConfig.load()
         vu1Recompiler = Self._vu1RecompilerConfig.load()

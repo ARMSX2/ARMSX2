@@ -149,10 +149,14 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
 
     setIntIfNeeded("EmuCore/CPU", "CoreType", 2);
     setBoolIfNeeded("EmuCore/CPU", "UseArm64Dynarec", true);
-    setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableEE", true);
-    setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableIOP", true);
-    setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableVU0", true);
-    setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableVU1", true);
+    // July 2026 builds saved all four as off when JIT was missing. The EE Core switch also sets CoreType
+    // to 1, so EE off with any other CoreType came from one of those builds.
+    if (!enableEE) {
+        setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableEE", true);
+        setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableIOP", true);
+        setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableVU0", true);
+        setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableVU1", true);
+    }
     if (!manualFastmem)
         setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableFastmem", true);
     if (staleManualMTVUOff) {

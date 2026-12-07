@@ -61,7 +61,7 @@ static NSMutableDictionary<NSString*, id>* ARMSX2BuildGlobalGameSettingsResult()
         globalEnablePatches = si.GetBoolValue("EmuCore", "EnablePatches", true);
         globalEnableGameFixes = si.GetBoolValue("EmuCore", "EnableGameFixes", true);
         globalEnableGameDBHardwareFixes = !si.GetBoolValue("EmuCore/GS", "UserHacks", false);
-        globalEECoreType = si.GetIntValue("EmuCore/CPU", "CoreType", 2);
+        globalEECoreType = si.GetBoolValue("EmuCore/CPU/Recompiler", "EnableEE", true) ? 2 : 1;
         globalMTVU = si.GetBoolValue("EmuCore/Speedhacks", "vuThread", true);
         globalEECycleRate = ARMSX2ClampInt(si.GetIntValue("EmuCore/Speedhacks", "EECycleRate", 0), -3, 3);
         globalFastBoot = si.GetBoolValue("EmuCore", "EnableFastBoot", si.GetBoolValue("GameISO", "FastBoot", false));
@@ -271,8 +271,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         si.ContainsValue("EmuCore", "EnablePatches") ||
         si.ContainsValue("EmuCore", "EnableGameFixes") ||
         si.ContainsValue("EmuCore/GS", "UserHacks") ||
-        si.ContainsValue("EmuCore/CPU", "CoreType") ||
-        si.ContainsValue("EmuCore/CPU", "UseArm64Dynarec") ||
+        si.ContainsValue("EmuCore/CPU/Recompiler", "EnableEE") ||
         si.ContainsValue("EmuCore/Speedhacks", "vuThread") ||
         si.ContainsValue("EmuCore/Speedhacks", "EECycleRate") ||
         si.ContainsValue("EmuCore", "EnableFastBoot") ||
@@ -331,7 +330,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     result[ARMSX2PerGameKeyEnablePatches] = @(si.GetBoolValue("EmuCore", "EnablePatches", [result[ARMSX2PerGameKeyEnablePatches] boolValue]));
     result[ARMSX2PerGameKeyEnableGameFixes] = @(si.GetBoolValue("EmuCore", "EnableGameFixes", [result[ARMSX2PerGameKeyEnableGameFixes] boolValue]));
     result[ARMSX2PerGameKeyEnableGameDBHardwareFixes] = @(!si.GetBoolValue("EmuCore/GS", "UserHacks", ![result[ARMSX2PerGameKeyEnableGameDBHardwareFixes] boolValue]));
-    result[ARMSX2PerGameKeyEeCoreType] = @(si.GetIntValue("EmuCore/CPU", "CoreType", [result[ARMSX2PerGameKeyEeCoreType] intValue]));
+    result[ARMSX2PerGameKeyEeCoreType] = @(si.GetBoolValue("EmuCore/CPU/Recompiler", "EnableEE", [result[ARMSX2PerGameKeyEeCoreType] intValue] != 1) ? 2 : 1);
     result[ARMSX2PerGameKeyMtvu] = @(si.GetBoolValue("EmuCore/Speedhacks", "vuThread", [result[ARMSX2PerGameKeyMtvu] boolValue]));
     result[ARMSX2PerGameKeyHasEECycleRateOverride] = @(si.ContainsValue("EmuCore/Speedhacks", "EECycleRate"));
     result[ARMSX2PerGameKeyEeCycleRate] = @(ARMSX2ClampInt(si.GetIntValue("EmuCore/Speedhacks", "EECycleRate", [result[ARMSX2PerGameKeyEeCycleRate] intValue]), -3, 3));
