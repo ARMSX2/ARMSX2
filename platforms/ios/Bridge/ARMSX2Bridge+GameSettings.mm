@@ -296,6 +296,9 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         const bool hasPerGameAAT = si.ContainsValue("EmuCore/GS", "HWAccurateAlphaTest");
         result[ARMSX2PerGameKeyHasPerGameAAT] = @(hasPerGameAAT);
         result[ARMSX2PerGameKeyPerGameAAT] = @((hasPerGameAAT && si.GetBoolValue("EmuCore/GS", "HWAccurateAlphaTest", false)) ? 1 : 0);
+        const bool hasPerGameAA1 = si.ContainsValue("EmuCore/GS", "HWAA1");
+        result[ARMSX2PerGameKeyHasPerGameAA1] = @(hasPerGameAA1);
+        result[ARMSX2PerGameKeyPerGameAA1] = @((hasPerGameAA1 && si.GetBoolValue("EmuCore/GS", "HWAA1", false)) ? 1 : 0);
 
         const bool hasPerGameTextureInsideRt = si.ContainsValue("EmuCore/GS", "UserHacks_TextureInsideRt");
         result[ARMSX2PerGameKeyHasPerGameTextureInsideRt] = @(hasPerGameTextureInsideRt);

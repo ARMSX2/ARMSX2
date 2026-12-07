@@ -95,6 +95,7 @@ static constexpr ARMSX2PerGameINIKey kARMSX2PerGameSettingKeys[] = {
     {"EmuCore/GS", "IntegerScaling"},
     {"EmuCore/GS", "SkipDuplicateFrames"},
     {"EmuCore/GS", "HWAccurateAlphaTest"},
+    {"EmuCore/GS", "HWAA1"},
     {"EmuCore/GS", "HWDownloadMode"},
     {"EmuCore/GS", "UserHacks"},
     {"EmuCore/GS", "UserHacks_HalfPixelOffset"},

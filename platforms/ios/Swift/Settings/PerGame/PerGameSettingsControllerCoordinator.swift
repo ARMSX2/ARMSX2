@@ -413,6 +413,7 @@ final class PerGameSettingsControllerCoordinator {
         }
         order += [
             "per-game.graphics.accurate-alpha-test",
+            "per-game.graphics.aa1",
             "per-game.graphics.texture-inside-rt",
             "per-game.graphics.cpu-clut-render",
             "per-game.graphics.gpu-target-clut",

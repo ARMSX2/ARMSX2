@@ -150,6 +150,8 @@ extension SettingsSearch {
               words: "shadows, missing textures, glitch"),
         .init("Accurate Alpha Test", .hardwareFixes, row: "settings.graphics.accurate-alpha-test",
               words: "shadows, missing textures, glitch"),
+        .init("AA1", .hardwareFixes, row: "settings.graphics.aa1",
+              words: "blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Texture Inside RT", .hardwareFixes, row: "settings.graphics.hack.UserHacks_TextureInsideRt",
               words: "shadows, missing textures, glitch"),
         .init("Limit 24-Bit Depth", .hardwareFixes, row: "settings.graphics.hack.UserHacks_Limit24BitDepth",

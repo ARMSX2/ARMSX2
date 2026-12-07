@@ -315,6 +315,7 @@ final class SettingsStore {
 
     // ── GS Hardware Fixes (EmuCore/GS) ──
     var hwAccurateAlphaTest: Bool = false { didSet { commit(Self._hwAccurateAlphaTestConfig, hwAccurateAlphaTest) } }
+    var hwAA1: Bool = false { didSet { commit(Self._hwAA1Config, hwAA1) } }
     var textureInsideRt: Int = 0 { didSet { commit(Self._textureInsideRtConfig, textureInsideRt) } }
     var limit24BitDepth: Int = 0 { didSet { commit(Self._limit24BitDepthConfig, limit24BitDepth) } }
     var nativeScaling: Int = 0 { didSet { commit(Self._nativeScalingConfig, nativeScaling) } }
@@ -613,6 +614,7 @@ final class SettingsStore {
         dumpDirectTextures = Self._dumpDirectTexturesConfig.load()
         dumpPaletteTextures = Self._dumpPaletteTexturesConfig.load()
         hwAccurateAlphaTest = Self._hwAccurateAlphaTestConfig.load()
+        hwAA1 = Self._hwAA1Config.load()
         textureInsideRt = Self._textureInsideRtConfig.load()
         limit24BitDepth = Self._limit24BitDepthConfig.load()
         nativeScaling = Self._nativeScalingConfig.load()

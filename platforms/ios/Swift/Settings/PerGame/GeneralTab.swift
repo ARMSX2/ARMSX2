@@ -14,7 +14,7 @@ struct GeneralTab: View {
             PerGameGroup {
                 identity
                 PerGameNote(draft.savesToRunningGame
-                    ? "Most changes work when you save. Renderer, CPU, Sync to Host Refresh and texture packs need a game restart."
+                    ? "Most changes work when you save. Renderer, AA1, CPU, Sync to Host Refresh and texture packs need a game restart."
                     : "Changes work the next time you start this game.")
                 PerGameButton("Reset All", id: "per-game.general.reset-all", icon: "arrow.counterclockwise", role: .destructive) {
                     showResetAllConfirmation = true

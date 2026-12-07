@@ -228,6 +228,7 @@ struct PerGameOverride {
         int(.graphics, "EmuCore/GS", "UserHacks_SkipDraw_End", \.skipDrawEnd),
 
         bool(.graphics, "EmuCore/GS", "HWAccurateAlphaTest", \.perGameAAT),
+        bool(.graphics, "EmuCore/GS", "HWAA1", \.perGameAA1),
         int(.graphics, "EmuCore/GS", "UserHacks_TextureInsideRt", \.perGameTextureInsideRt),
         int(.graphics, "EmuCore/GS", "UserHacks_CPUCLUTRender", \.perGameCPUCLUT),
         int(.graphics, "EmuCore/GS", "UserHacks_GPUTargetCLUTMode", \.perGameGPUTargetCLUT),
