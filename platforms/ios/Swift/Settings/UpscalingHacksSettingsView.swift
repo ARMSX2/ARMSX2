@@ -104,8 +104,8 @@ struct UpscalingHacksSettingsView: View {
             + [
                 "settings.graphics.texture-offset-x",
                 "settings.graphics.texture-offset-y",
-                "settings.graphics.skipdraw-start",
-                "settings.graphics.skipdraw-end",
             ]
+            + (settings.enableGameDBHardwareFixes
+                ? [] : ["settings.graphics.skipdraw-start", "settings.graphics.skipdraw-end"])
     }
 }

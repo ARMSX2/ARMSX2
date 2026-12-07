@@ -473,7 +473,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 
     removePath(Patch::GetPnachFilename(entry.serial, entry.crc, true));
     removePath(Patch::GetPnachFilename(entry.serial, entry.crc, false));
-    removePath(VMManager::GetGameSettingsPath(entry.serial, entry.crc));
+    removePath(ARMSX2PerGameSettingsPath(entry.serial, entry.crc));
 
     NSArray<NSString*>* tokens = ARMSX2GameDataTokensForEntry(isoName, entry);
     removed += ARMSX2RemoveMatchingGeneratedFiles(ARMSX2NSStringFromStdString(EmuFolders::Cache), tokens);
