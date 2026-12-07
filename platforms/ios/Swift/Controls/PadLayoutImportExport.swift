@@ -54,7 +54,7 @@ enum PadLayoutImportExport {
         s.perButtonLandscape = clampPositions(snapshot.perButtonLandscape)
         s.book = snapshot.book.map(clampPositions)
         s.perButtonBook = snapshot.perButtonBook.map(clampPositions)
-        return s
+        return s.upgraded()
     }
 
     private static func clampPositions(_ positions: [String: PadGroupPosition]) -> [String: PadGroupPosition] {

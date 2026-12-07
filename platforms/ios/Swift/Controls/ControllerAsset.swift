@@ -304,6 +304,13 @@ enum ControllerAsset {
         return nil
     }
 
+    /// True where the skin's own picture or manifest places the buttons, which the built-in pad must not move.
+    static func placesButtons(_ descriptor: VPadSkinDescriptor?, isLandscape: Bool) -> Bool {
+        let descriptor = descriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
+        return descriptor.source == .imported && descriptor.manifestVersion == 2
+            || gameplayFullSkinImage(descriptor: descriptor, isLandscape: isLandscape) != nil
+    }
+
     static func gameplayFullSkinImage(
         descriptor: VPadSkinDescriptor,
         isLandscape: Bool,

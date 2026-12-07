@@ -22,7 +22,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
 
     func position(for id: String, landscape isLandscape: Bool) -> PadGroupPosition {
         let dict = isLandscape ? landscape : portrait
-        let defaults = isLandscape ? PadLayoutStore.defaultLandscape : PadLayoutStore.defaultPortrait
+        let defaults = isLandscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait
         return dict[id] ?? defaults[id] ?? PadGroupPosition(x: 0.5, y: 0.5, scale: 1.0)
     }
 
@@ -96,6 +96,20 @@ struct PadLayoutSnapshot: Codable, Equatable {
         return buttons + groups
     }
 
+    /// True while no other control's own touch area reaches R1's. The face buttons' combo surface still can.
+    func r1StandsClear(size: CGSize, analogStickScale: CGFloat) -> Bool {
+        let pieces = controlGeometries(size: size, landscape: false, analogStickScale: analogStickScale)
+        guard let r1 = pieces.first(where: { $0.id == "r1" })?.hitFrame.insetBy(dx: 1, dy: 1) else { return false }
+        return !pieces.contains { $0.id != "r1" && $0.hitFrame.intersects(r1) }
+    }
+
+    /// True where the No JIT label would cover a landscape control from its usual place beside the pause button.
+    func reachesNoJITLabel(size: CGSize, analogStickScale: CGFloat) -> Bool {
+        let label = CGRect(x: size.width - 114, y: 16, width: 56, height: 28)
+        return controlGeometries(size: size, landscape: true, analogStickScale: analogStickScale)
+            .contains { $0.visibleFrame.intersects(label) }
+    }
+
     func portraitEnvelope(analogStickScale: CGFloat) -> (top: CGFloat, height: CGFloat) {
         let reference = CGSize(width: PadPortraitFit.referenceDeckWidth, height: PadPortraitFit.referenceDeckHeight)
         let geometries = controlGeometries(size: reference, landscape: false, analogStickScale: analogStickScale)
@@ -144,6 +158,7 @@ extension PadLayoutSnapshot {
         controlVisibility = try c.decode([String: Bool].self, forKey: .controlVisibility)
         book = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .book)
         perButtonBook = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .perButtonBook)
+        self = upgraded()
     }
 }
 

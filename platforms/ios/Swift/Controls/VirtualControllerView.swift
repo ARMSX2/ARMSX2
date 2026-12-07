@@ -12,17 +12,16 @@ struct VirtualControllerView: View {
     @State private var settings = SettingsStore.shared
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var skinLibrary = VPadSkinLibraryStore.shared
-    @State private var layout = PadLayoutStore.shared
     @State private var swipeInput = SwipeCameraInputDriver()
     @State private var gyroscopeInput = VirtualPadGyroscopeController()
     @State private var ownedTouchActionSession = VirtualPadTouchActionSession()
     @State private var inputSessionGeneration = 0
     var isLandscape: Bool = false
-    var layoutSnapshot: PadLayoutSnapshot? = nil
+    let layoutSnapshot: PadLayoutSnapshot
     var skinDescriptor: VPadSkinDescriptor? = nil
     var touchActionSession: VirtualPadTouchActionSession? = nil
     var largeLayout = false
-    /// The scale of a layout fitted to the portrait deck, which keeps skins and touch areas inside it.
+    /// The scale of a layout sized for its area, which keeps skins and touch areas inside a portrait deck.
     /// Sticks get it through their layout scale, the L3/R3 badge from here.
     var fitScale: CGFloat? = nil
 
@@ -169,16 +168,15 @@ struct VirtualControllerView: View {
     }
 
     private func pos(_ id: String, landscape: Bool) -> PadGroupPosition {
-        layoutSnapshot?.position(for: id, landscape: landscape) ?? layout.position(for: id, landscape: landscape)
+        layoutSnapshot.position(for: id, landscape: landscape)
     }
 
     private func perButtonPos(_ id: String, landscape: Bool, w: CGFloat, h: CGFloat) -> PadGroupPosition {
-        layoutSnapshot?.perButtonPosition(for: id, landscape: landscape, areaW: w, areaH: h)
-            ?? layout.perButtonPosition(for: id, landscape: landscape, areaW: w, areaH: h)
+        layoutSnapshot.perButtonPosition(for: id, landscape: landscape, areaW: w, areaH: h)
     }
 
     private func isVisible(_ id: String) -> Bool {
-        layoutSnapshot?.isControlVisible(id) ?? layout.isControlVisible(id)
+        layoutSnapshot.isControlVisible(id)
     }
 
     /// The widest circle around `center` that stays below a fitted portrait deck's top edge, which borders the game.
@@ -668,6 +666,8 @@ struct VirtualControllerView: View {
                 }
                 if isVisible("r1") {
                     placedPadButton(id: "r1", label: "R1", w: 100, h: 30, btn: .R1, landscape: false, areaW: cW, areaH: cH)
+                        // Above the face buttons' combo surface, which can reach into it.
+                        .zIndex(layoutSnapshot.r1StandsClear(size: cGeo.size, analogStickScale: CGFloat(settings.controller.analogStickScale)) ? 1 : 0)
                 }
                 if isVisible("select") {
                     placedPadButton(id: "select", label: "SEL", w: 42, h: 22, btn: .select, landscape: false, areaW: cW, areaH: cH)

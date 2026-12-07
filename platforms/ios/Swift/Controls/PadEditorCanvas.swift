@@ -308,13 +308,6 @@ struct PadEditorPreview<Content: View>: View {
     let scale: CGFloat
     @ViewBuilder let content: Content
 
-    /// The pad area that orientation plays in on this screen; a portrait game takes the top as with no fold.
-    static func padSize(_ slot: PadEditorSlot, screen: CGSize) -> CGSize {
-        let long = max(screen.width, screen.height), short = min(screen.width, screen.height)
-        guard !slot.isLandscape else { return CGSize(width: long, height: short) }
-        return CGSize(width: short, height: long - min(short * 3 / 4, long * 0.6))
-    }
-
     static func scale(_ pad: CGSize, screen: CGSize) -> CGFloat {
         guard pad.width > 0, pad.height > 0 else { return 1 }
         return max(0.1, min((screen.width - 48) / pad.width, (screen.height - 48) / pad.height, 1))
@@ -326,7 +319,7 @@ struct PadEditorPreview<Content: View>: View {
             .scaleEffect(scale)
             .frame(width: pad.width * scale, height: pad.height * scale)
             .overlay { Rectangle().strokeBorder(OverlayTheme.separator, lineWidth: 1).allowsHitTesting(false) }
-            .overlay(alignment: .topLeading) {
+            .overlay(alignment: .top) {
                 Text(String(format: SettingsStore.shared.localized("%@ preview"), slot.title))
                     .font(.caption)
                     .foregroundStyle(OverlayTheme.textPrimary)
@@ -410,23 +403,22 @@ extension PadEditor {
         func piece(_ id: String) -> String { joined.contains(PadLayoutStore.groupID(for: id)) ? PadLayoutStore.groupID(for: id) : id }
         var pairs: [(String, String)] = []
         for (index, a) in shown.enumerated() {
-            for b in shown[(index + 1)...] where hitGroup(a.id) != hitGroup(b.id) && Self.clash(a, b) && !defaultShoulders(a.id, b.id) {
+            for b in shown[(index + 1)...] where hitGroup(a.id) != hitGroup(b.id) && Self.clash(a, b) {
                 let pair = (piece(a.id), piece(b.id))
+                if bothBuiltIn(pair.0, pair.1) { continue }
                 if !pairs.contains(where: { $0 == pair }) { pairs.append(pair) }
             }
         }
         return pairs
     }
 
-    // The built-in L1/L2 and R1/R2 touch areas meet, so that pair warns only once one of them is moved or resized.
-    private func defaultShoulders(_ a: String, _ b: String) -> Bool {
+    /// Two pieces left where the built-in pad puts them never warn, though their touch areas meet on the Duo's small
+    /// portrait pad. The L1/L2 and R1/R2 of the pad before it meet everywhere.
+    private func bothBuiltIn(_ a: String, _ b: String) -> Bool {
         let pair = [a, b].sorted()
-        guard pair == ["l1", "l2"] || pair == ["r1", "r2"] else { return false }
-        let defaults = slot.isLandscape ? PadLayoutStore.defaultLandscape : PadLayoutStore.defaultPortrait
-        return pair.allSatisfy { id in
-            guard var stored = position(of: id), let builtIn = defaults[id] else { return true }
-            stored.opacity = builtIn.opacity
-            return stored == builtIn
+        let old = slot.isLandscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait
+        return [area.defaults, pair == ["l1", "l2"] || pair == ["r1", "r2"] ? old : [:]].contains { rows in
+            pair.allSatisfy { id in rows[id].map(resolved(id).matches) ?? false }
         }
     }
 

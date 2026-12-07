@@ -37,6 +37,7 @@ extension PadEditor {
         guard let members = PadLayoutStore.clusterMembers[cluster], isSplit(cluster) else { return }
         record()
         for member in members { write(member, nil) }
+        followDefault()
         selection = cluster
     }
 }
