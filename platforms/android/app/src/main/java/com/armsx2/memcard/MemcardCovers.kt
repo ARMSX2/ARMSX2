@@ -360,6 +360,7 @@ object MemcardCovers {
         discJob = scope.launch {
             val icons = File(app.cacheDir, DISC_ICON_DIR).apply { mkdirs() }
             val coversDir = File(app.cacheDir, DISC_COVER_DIR).apply { mkdirs() }
+            val shapes = IconShapes.load(app)
             var changed = false
             var lastShown = System.nanoTime()
             val covers = HashMap(discCovers)
@@ -374,15 +375,24 @@ object MemcardCovers {
                 // Keyed by DISC_SEARCH_VERSION so a better search retries discs that found nothing.
                 val none = File(icons, "$key.none$DISC_SEARCH_VERSION")
                 if (none.isFile) continue
+                val judge = shapes?.takeIf { it.knows(serial) }?.let { s -> { icon: ByteArray -> s.judge(serial, icon) } }
+                // A disc searched before it could tell may have given another game's icon: search again.
+                if (judge != null && icn.isFile &&
+                    runCatching { judge(icn.readBytes()) }.getOrNull() == IconShapes.Verdict.OTHER_GAME
+                ) {
+                    Log.i(TAG, "$serial: the icon from its disc is another game's, searching again")
+                    icn.delete()
+                    File(coversDir, "${serial}_$key.png").delete()
+                }
                 if (!icn.isFile) {
-                    val found = runCatching { findOnDisc(app, game.uri) }
+                    val found = runCatching { findOnDisc(app, game.uri, judge) }
                         .onFailure { Log.w(TAG, "disc ${game.uri}", it) }.getOrNull()
                     if (found == null) {
                         icons.listFiles { f -> f.name.startsWith("$key.none") }?.forEach { it.delete() }
                         runCatching { none.createNewFile() }
                         continue
                     }
-                    Log.i(TAG, "$serial: icon on its disc, ${found.where}")
+                    Log.i(TAG, "$serial: icon on its disc, ${found.where} (${found.verdict.name.lowercase()})")
                     val tmp = File(icons, "$key.tmp")
                     tmp.writeBytes(found.icon)
                     if (!tmp.renameTo(icn)) { tmp.delete(); continue }
@@ -418,11 +428,11 @@ object MemcardCovers {
         withContext(Dispatchers.Main) { generation.intValue++ }
     }
 
-    private fun findOnDisc(app: Context, uri: Uri): DiscIcons.Found? {
+    private fun findOnDisc(app: Context, uri: Uri, judge: ((ByteArray) -> IconShapes.Verdict)?): DiscIcons.Found? {
         val pfd = app.contentResolver.openFileDescriptor(uri, "r") ?: return null
         val stream = FileInputStream(pfd.fileDescriptor)
         val disc = DiscImage.open(ChannelSource(stream.channel) { stream.close(); pfd.close() }) ?: return null
-        return disc.use { DiscIcons.find(it) }
+        return disc.use { DiscIcons.find(it, judge = judge) }
     }
 
     // A disc is known by where it is; the renderer's version is in it so a change redraws.
