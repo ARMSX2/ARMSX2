@@ -7,6 +7,7 @@ struct SettingsForm<Content: View>: View {
     private let order: [String]
     private let content: () -> Content
     private var navigator: SettingsNavigator { .shared }
+    @Environment(\.usesPerGamePanelRows) private var usesPanelRows
 
     /// `order` holds the controller ids of the visible rows, top to bottom. Leave it empty where
     /// the screen around the form owns the order, as the per-game panel does.
@@ -27,7 +28,7 @@ struct SettingsForm<Content: View>: View {
     private var form: some View {
         ScrollViewReader { proxy in
             Form(content: content)
-                .listRowSpacing(SettingsCardBackground.rowSpacing)
+                .listRowSpacing(usesPanelRows ? nil : SettingsCardBackground.rowSpacing)
                 .scrollContentBackground(.hidden)
                 .task(id: navigator.target) {
                     guard let target = navigator.target else { return }
@@ -98,7 +99,7 @@ struct SettingsNote: View {
             .foregroundStyle(warning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
             .opacity(warning ? 1 : SettingsCardBackground.quietText)
             .fixedSize(horizontal: false, vertical: true)
-            .listRowBackground(SettingsCardBackground(isPlain: !warning))
+            .settingsRowBackground(isPlain: !warning)
     }
 }
 
@@ -160,7 +161,40 @@ struct SettingsCardBackground: View {
     }
 }
 
+private struct SettingsRowBackground: ViewModifier {
+    let rowID: String?
+    let isPlain: Bool
+    let isCapturing: Bool
+    @Environment(\.usesPerGamePanelRows) private var usesPanelRows
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
+            if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain) }
+            Color.orange.opacity(isCapturing ? 0.25 : 0)
+        })
+    }
+}
+
+private struct UsesPerGamePanelRowsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// One game's panel keeps the system's joined rows, so more of them fit while playing.
+    var usesPerGamePanelRows: Bool {
+        get { self[UsesPerGamePanelRowsKey.self] }
+        set { self[UsesPerGamePanelRowsKey.self] = newValue }
+    }
+}
+
 extension View {
+    /// `isCapturing` turns a button mapping row orange while it waits for a press.
+    func settingsRowBackground(
+        rowID: String? = nil, isPlain: Bool = false, isCapturing: Bool = false
+    ) -> some View {
+        modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isCapturing: isCapturing))
+    }
+
     /// Row look for a Section that needs its own header. Everything else uses SettingsGroup.
     func settingsCardRows() -> some View {
         modifier(SettingsCardRows())
@@ -177,10 +211,13 @@ extension View {
 
 private struct SettingsCardRows: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.usesPerGamePanelRows) private var usesPanelRows
 
     func body(content: Content) -> some View {
         Group {
-            if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
+            if usesPanelRows {
+                content
+            } else if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
                 content
                     .contextMenuPanelTextAppearance()
                     .environment(\.colorScheme, .dark)
@@ -188,7 +225,7 @@ private struct SettingsCardRows: ViewModifier {
                 content
             }
         }
-        .listRowBackground(SettingsCardBackground())
-        .listRowSeparator(.hidden)
+        .settingsRowBackground()
+        .listRowSeparator(usesPanelRows ? .automatic : .hidden)
     }
 }

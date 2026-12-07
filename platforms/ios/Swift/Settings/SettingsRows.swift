@@ -46,7 +46,7 @@ struct SettingsToggle: View {
         .controllerAccessibilityToggleTarget(
             id: id, label: SettingsStore.shared.localized(title), isOn: $isOn
         )
-        .listRowBackground(SettingsCardBackground(rowID: id))
+        .settingsRowBackground(rowID: id)
     }
 }
 
@@ -98,6 +98,7 @@ struct SettingsPicker<Value: Hashable>: View {
                 }
             }
             .pickerStyle(.menu)
+            .settingsMenuTint()
             .labelsHidden()
             .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
         }
@@ -107,7 +108,7 @@ struct SettingsPicker<Value: Hashable>: View {
             selection: $selection,
             options: localizedOptions
         )
-        .listRowBackground(SettingsCardBackground(rowID: id))
+        .settingsRowBackground(rowID: id)
     }
 }
 
@@ -164,7 +165,7 @@ struct SettingsLink: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: open
         )
-        .listRowBackground(SettingsCardBackground(rowID: id))
+        .settingsRowBackground(rowID: id)
     }
 
     private func open() { openSettingsPane(pane, row) }
@@ -218,7 +219,7 @@ struct SettingsButton: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: action
         )
-        .listRowBackground(SettingsCardBackground(rowID: id))
+        .settingsRowBackground(rowID: id)
     }
 }
 
@@ -370,7 +371,18 @@ extension View {
     /// Goes last on a NumberRow or a custom row. Only NumberRow draws `line` and `info`.
     func settingsRow(_ id: String, line: String? = nil, info: String? = nil) -> some View {
         environment(\.settingsRowDetails, SettingsRowDetails(line: line, info: info))
-            .listRowBackground(SettingsCardBackground(rowID: id))
+            .settingsRowBackground(rowID: id)
             .controllerAccessibilityTargetID(id)
     }
+}
+
+private struct SettingsMenuTint: ViewModifier {
+    @Environment(\.uiContentTextColour) private var colour
+
+    func body(content: Content) -> some View { content.tint(colour) }
+}
+
+extension View {
+    /// Text colour for a menu's chosen value: the accent colour gets lost on clear glass.
+    func settingsMenuTint() -> some View { modifier(SettingsMenuTint()) }
 }

@@ -297,10 +297,9 @@ struct GamepadSettingsView: View {
         ) {
             toggleCapture(for: btn.id)
         }
-        .listRowBackground(ZStack {
-            SettingsCardBackground(rowID: "settings.game-controller.mapping.\(btn.id)")
-            Color.orange.opacity(isCapturing ? 0.25 : 0)
-        })
+        .settingsRowBackground(
+            rowID: "settings.game-controller.mapping.\(btn.id)", isCapturing: isCapturing
+        )
     }
 
     private func toggleCapture(for ps2Index: Int) {

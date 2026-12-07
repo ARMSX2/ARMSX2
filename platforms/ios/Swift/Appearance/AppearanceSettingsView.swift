@@ -128,6 +128,7 @@ struct AppearanceSettingsView: View {
                 Text(settings.localized("Theme Presets"))
             }
             .pickerStyle(.menu)
+            .settingsMenuTint()
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
 
