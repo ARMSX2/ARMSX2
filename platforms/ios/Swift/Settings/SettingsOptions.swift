@@ -1,7 +1,7 @@
 // SettingsOptions.swift — option lists shared by the global settings screens and the per-game tabs.
 // SPDX-License-Identifier: GPL-3.0+
 
-import Foundation
+import UIKit
 
 /// One list per setting, so a global screen and its per-game tab cannot say different things.
 /// UpscaleOptions did this for internal resolution after its two copies drifted; these are the rest.
@@ -51,6 +51,22 @@ enum SettingsOptions {
     static let upscaler: [(id: Int, title: String)] = [
         (0, "Off (Bilinear)"), (1, "MetalFX Spatial")
     ]
+
+    static let metalFXQuality: [(id: Int, title: String)] = [
+        (0, "Sharpest"), (1, "Balanced"), (2, "Coolest")
+    ]
+
+    static let metalFXNoEffect = "At this Internal Resolution, MetalFX may have no effect at this quality."
+
+    /// Whether a usual 640x448 game is still smaller than the picture MetalFX would make of it, at 4:3
+    /// in landscape. The shares are those of GSDevice::MetalFXUpscale.
+    @MainActor
+    static func metalFXHasEffect(resolution: Float, quality: Int) -> Bool {
+        let screen = UIApplication.shared.appScreen.nativeBounds.size
+        let share: CGFloat = quality == 0 ? 1 : quality == 2 ? 0.7 : 0.85
+        let height = min(screen.width, screen.height) * share
+        return 448 * CGFloat(resolution) < height && 640 * CGFloat(resolution) < height * 4 / 3
+    }
 
     static let aspectRatio: [(id: Int, title: String)] = [
         (1, "Auto 4:3 / 3:2 (Default)"), (2, "4:3"), (3, "16:9 (Widescreen)"), (4, "10:7"),

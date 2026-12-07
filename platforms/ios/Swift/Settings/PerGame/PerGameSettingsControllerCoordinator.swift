@@ -351,15 +351,18 @@ final class PerGameSettingsControllerCoordinator {
         if settings.isMetalFXAvailable {
             order.append("per-game.graphics.spatial-upscaler")
         }
+        if draft.showsMetalFXQuality {
+            order.append("per-game.graphics.metalfx-quality")
+        }
+        let sharpening = ["per-game.graphics.cas-sharpening"]
+            + (draft.showsCASSharpness ? ["per-game.graphics.cas-sharpness"] : [])
+        if draft.usesMetalFX { order += sharpening }
         order += [
             "per-game.graphics.aspect-ratio",
             "per-game.graphics.texture-filtering",
             "per-game.graphics.fxaa",
-            "per-game.graphics.cas-sharpening",
         ]
-        if draft.showsCASSharpness {
-            order.append("per-game.graphics.cas-sharpness")
-        }
+        if !draft.usesMetalFX { order += sharpening }
         order.append("per-game.graphics.shade-boost")
         if draft.showsShadeBoostRows {
             order += [

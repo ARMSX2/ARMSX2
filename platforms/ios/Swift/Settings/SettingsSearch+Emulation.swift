@@ -89,6 +89,8 @@ extension SettingsSearch {
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Spatial Upscaler", .graphics, row: "settings.graphics.upscaler",
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
+        .init("MetalFX Quality", .graphics, row: "settings.graphics.upscaler",
+              words: "hot, heat, warm, battery, blurry, sharp"),
         .init("Aspect Ratio", .graphics, row: "settings.graphics.aspect-ratio",
               words: "stretched, screen shape, black bars"),
         .init("Texture Filtering", .graphics, row: "settings.graphics.texture-filtering",

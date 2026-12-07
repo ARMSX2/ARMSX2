@@ -183,6 +183,7 @@ struct PerGameOverride {
             [ini("EmuCore/GS", "upscale_multiplier"): $0]
         },
         int(.graphics, "EmuCore/GS", "Upscaler", \.perGameUpscaler),
+        int(.graphics, "EmuCore/GS", "MetalFXQuality", \.perGameMetalFXQuality),
         row(.graphics, \.aspectRatio, same: "", keys: [ini("EmuCore/GS", "AspectRatio")]) {
             [ini("EmuCore/GS", "AspectRatio"): $0]
         },

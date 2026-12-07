@@ -77,6 +77,7 @@ final class PerGameSettingsDraft {
     var perGameRenderer: Int
     var perGameFXAA: Int
     var perGameUpscaler: Int
+    var perGameMetalFXQuality: Int
     var perGameShadeBoost: Int
     var perGameTVShader: Int
     var perGameCASMode: Int
@@ -199,6 +200,8 @@ final class PerGameSettingsDraft {
         perGameFXAA = hasPerGameFXAA ? Self.intValue(info[.perGameFXAA], defaultValue: 0) : -1
         let hasPerGameUpscaler = Self.boolValue(info[.hasPerGameUpscaler], defaultValue: false)
         perGameUpscaler = hasPerGameUpscaler ? Self.intValue(info[.perGameUpscaler], defaultValue: 0) : -1
+        let hasPerGameMetalFXQuality = Self.boolValue(info[.hasPerGameMetalFXQuality], defaultValue: false)
+        perGameMetalFXQuality = hasPerGameMetalFXQuality ? Self.intValue(info[.perGameMetalFXQuality], defaultValue: 1) : -1
         let hasPerGameShadeBoost = Self.boolValue(info[.hasPerGameShadeBoost], defaultValue: false)
         perGameShadeBoost = hasPerGameShadeBoost ? Self.intValue(info[.perGameShadeBoost], defaultValue: 0) : -1
         let hasPerGameTVShader = Self.boolValue(info[.hasPerGameTVShader], defaultValue: false)
@@ -315,6 +318,7 @@ final class PerGameSettingsDraft {
         hasher.combine(perGameRenderer)
         hasher.combine(perGameFXAA)
         hasher.combine(perGameUpscaler)
+        hasher.combine(perGameMetalFXQuality)
         hasher.combine(perGameShadeBoost)
         hasher.combine(perGameTVShader)
         hasher.combine(perGameCASMode)

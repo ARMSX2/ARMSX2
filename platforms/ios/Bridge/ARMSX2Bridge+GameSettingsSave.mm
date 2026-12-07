@@ -73,6 +73,7 @@ static constexpr ARMSX2PerGameINIKey kARMSX2PerGameSettingKeys[] = {
     {"EmuCore/GS", "TriFilter"},
     {"EmuCore/GS", "Renderer"},
     {"EmuCore/GS", "Upscaler"},
+    {"EmuCore/GS", "MetalFXQuality"},
     {"EmuCore/GS", "fxaa"},
     {"EmuCore/GS", "CASMode"},
     {"EmuCore/GS", "CASSharpness"},
