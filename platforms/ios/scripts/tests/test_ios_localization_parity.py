@@ -23,7 +23,7 @@ class TestLocalizationParity(unittest.TestCase):
         self.assertEqual(data.get("version"), "1.1")
         self.assertEqual(data.get("sourceLanguage"), "en")
         self.assertIn("strings", data)
-        self.assertEqual(len(data["strings"]), 776)
+        self.assertEqual(len(data["strings"]), 1087)
 
     def test_info_plist_cfbundlelocalizations(self):
         self.assertTrue(INFO_PLIST_PATH.exists(), f"Missing {INFO_PLIST_PATH}")
@@ -93,8 +93,8 @@ class TestLocalizationParity(unittest.TestCase):
             ("VM is currently running.\nShut down and start %@?", ["%@"]),
             ("The game database is setting this for %@.", ["%@"]),
             ("The game database is setting this for this game.", []),
-            ("Saved for %1$@. %2$@", ["%1$@", "%2$@"]),
-            ("Default restores global settings; other presets change only their listed settings.", []),
+            ("All games: %@", ["%@"]),
+            ("A check mark means your picture already matches. You see what changes before anything happens.", []),
             ("%@ s", ["%@"]),
             ("Last updated %@", ["%@"]),
         ]
