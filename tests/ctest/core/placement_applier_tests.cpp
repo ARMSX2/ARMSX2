@@ -13,6 +13,7 @@
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementApplier.h"
+#include "Placement/ThreadObserver.h"
 
 #include <array>
 #include <atomic>
@@ -228,6 +229,24 @@ namespace
 		return 0;
 	}
 } // namespace
+
+TEST(PlacementApplier, AThreadThatRegistersAfterAVmEndedGetsTheWholeSetNotTheLastPlansMask)
+{
+	// The last VM's plan put the IOP thread on one processor. Between VMs (Android recreates the CPU thread per game, and
+	// the IOP thread starts before the next plan) a thread that registers is not put back on it.
+	const u64 whole = GetAffinity(MainThreadId());
+	ASSERT_NE(whole & ~u64{1}, 0u) << "needs two processors";
+	ThreadObserver::SetThreadMask(ThreadObserver::Role::IOP, 1);
+	ThreadObserver::Stop();
+	u64 got = 0;
+	std::thread t([&] {
+		ThreadObserver::RegisterCallingThread(ThreadObserver::Role::IOP);
+		got = GetAffinity(CurrentThreadId());
+		ThreadObserver::UnregisterCallingThread(ThreadObserver::Role::IOP);
+	});
+	t.join();
+	EXPECT_EQ(got, whole);
+}
 
 TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
 {

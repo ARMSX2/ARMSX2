@@ -721,11 +721,9 @@ namespace ThreadObserver
 			s_threads[i].spin = Threading::GetSpinCounterOfCallingThread();
 			s_threads[i].group_spin = Threading::GetGroupSpinCountersOfCallingThread();
 		}
-		// The thread inherited its creator's mask; it gets its own now if the placement has named one.
-		if (const u64 forced = s_forced[i].load(std::memory_order_relaxed); forced != 0)
-			Placement::SetAffinity(tid, forced);
-		else if (s_app_placed[i].load(std::memory_order_relaxed))
-			Placement::SetAffinity(tid, AppMask(role));
+		// The thread inherited its creator's mask: it gets its own now, or before a plan the whole cpuset.
+		const u64 forced = s_forced[i].load(std::memory_order_relaxed);
+		Placement::SetAffinity(tid, forced != 0 ? forced : AppMask(role));
 		// The IOP and GS back threads come and go with settings and renderers: the plan changes with them.
 		if (role == Role::IOP || role == Role::GSBack)
 			Placement::Replan();
@@ -773,6 +771,12 @@ namespace ThreadObserver
 		}
 		for (size_t i = 0; i < kRoles; i++)
 			ClearForced(static_cast<Role>(i));
+		// The next VM's plan names the masks again: a thread that registers before it gets the whole cpuset.
+		for (size_t i = 0; i < kRoles; i++)
+		{
+			s_app_placed[i].store(false, std::memory_order_relaxed);
+			s_app_mask[i].store(0, std::memory_order_relaxed);
+		}
 		s_helpers_mask.store(0, std::memory_order_relaxed);
 		s_trace.store(false, std::memory_order_relaxed);
 		Placement::ResetWaitPolicy();
