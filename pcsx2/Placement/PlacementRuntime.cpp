@@ -8,6 +8,7 @@
 #include "Placement/PlacementDemand.h"
 #include "Placement/PlacementStore.h"
 #include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 
 #include "AutoTune/AutoTuneApplier.h"
 #include "AutoTune/AutoTuneSampler.h"
@@ -22,6 +23,7 @@
 #include "Host.h"
 #include "IopThread/IopThread.h"
 #include "IopThread/IopThreadVm.h"
+#include "PerformanceMetrics.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -284,6 +286,8 @@ namespace Placement
 			rt.controller.Begin(*plan, record.rejected, record.sleeps, record.undecided);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
+			PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
+			TakeOversleep(OversleepReader::Controller);
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
 			rt.pending_scene = rt.pending_settings = false;
 			rt.had_turn = false;
@@ -627,6 +631,10 @@ namespace Placement
 		AutoTuneWindow atw;
 		if (!rt.sampler.PollLive(&atw))
 			return;
+		// The late flag covers the frames since the last sampler window: the longest frame and the sleeping waits'
+		// oversleep are taken over the same frames.
+		const float longest = PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
+		const std::array<Oversleep, kWaitGroupCount> overslept = TakeOversleep(OversleepReader::Controller);
 
 		const std::optional<HostView> host = HostViewInEffect();
 		const std::optional<Plan> in_effect = PlanInEffect();
@@ -659,6 +667,8 @@ namespace Placement
 		w.speed_pct = speed.speed_pct;
 		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
+		w.longest_frame_ms = longest;
+		w.overslept = overslept;
 		w.ee_rate_lowered = EECycleRate::GetEffective() < EECycleRate::GetConfigured();
 		w.ee_rate_changed = EECycleRate::GetTransitionCount() != rt.last_rate_transitions;
 		rt.last_rate_transitions = EECycleRate::GetTransitionCount();
@@ -670,8 +680,6 @@ namespace Placement
 		if (ThreadObserver::LatestWindow(&rec) && rec.seq != rt.last_record_seq && rec.frames > 0)
 		{
 			rt.last_record_seq = rec.seq;
-			w.longest_frame_ms = rec.frame_ms_max;
-			w.overslept = rec.overslept;
 			if (rec.process_cpu_ms > 0)
 			{
 				w.cpu_ms_per_frame = rec.process_cpu_ms / static_cast<double>(rec.frames);

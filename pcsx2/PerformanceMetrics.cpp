@@ -41,7 +41,8 @@ static float s_average_frame_time = 0.0f;
 static float s_average_frame_time_accumulator = 0.0f;
 static float s_maximum_frame_time = 0.0f;
 static float s_maximum_frame_time_accumulator = 0.0f;
-static std::atomic<float> s_longest_frame_since_take{0.0f}; // written by the presenting thread, taken by any
+// Written by the presenting thread, taken by each reader (PerformanceMetrics::LongestFrameReader).
+static std::array<std::atomic<float>, static_cast<size_t>(PerformanceMetrics::LongestFrameReader::Count)> s_longest_frame_since_take{};
 static u32 s_frames_since_last_update = 0;
 static u32 s_unskipped_frames_since_last_update = 0;
 static Common::Timer s_last_update_time;
@@ -344,8 +345,11 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 		s_minimum_frame_time_accumulator = (s_minimum_frame_time_accumulator == 0.0f) ? frame_time : std::min(s_minimum_frame_time_accumulator, frame_time);
 		s_average_frame_time_accumulator += frame_time;
 		s_maximum_frame_time_accumulator = std::max(s_maximum_frame_time_accumulator, frame_time);
-		if (frame_time > s_longest_frame_since_take.load(std::memory_order_relaxed))
-			s_longest_frame_since_take.store(frame_time, std::memory_order_relaxed);
+		for (std::atomic<float>& longest : s_longest_frame_since_take)
+		{
+			if (frame_time > longest.load(std::memory_order_relaxed))
+				longest.store(frame_time, std::memory_order_relaxed);
+		}
 		s_frame_time_history[s_frame_time_history_pos] = frame_time;
 		s_frame_time_history_pos = (s_frame_time_history_pos + 1) % NUM_FRAME_TIME_SAMPLES;
 		s_unskipped_frames_since_last_update++;
@@ -783,9 +787,9 @@ float PerformanceMetrics::GetMaximumFrameTime()
 	return s_maximum_frame_time;
 }
 
-float PerformanceMetrics::TakeLongestFrameTime()
+float PerformanceMetrics::TakeLongestFrameTime(LongestFrameReader reader)
 {
-	return s_longest_frame_since_take.exchange(0.0f, std::memory_order_relaxed);
+	return s_longest_frame_since_take[static_cast<size_t>(reader)].exchange(0.0f, std::memory_order_relaxed);
 }
 
 double PerformanceMetrics::GetCPUThreadUsage()

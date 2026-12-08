@@ -425,7 +425,7 @@ namespace ThreadObserver
 			const u64 frame = PerformanceMetrics::GetFrameNumber();
 			const u64 frames = frame - st.last_frame;
 			st.last_frame = frame;
-			const float longest = PerformanceMetrics::TakeLongestFrameTime();
+			const float longest = PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::ThreadObserver);
 
 			const auto ms = [](u64 ns) { return static_cast<double>(ns) / 1e6; };
 
@@ -437,7 +437,7 @@ namespace ThreadObserver
 			rec.seconds = window_s;
 			rec.frames = frames;
 			rec.frame_ms_max = longest;
-			rec.overslept = Placement::TakeOversleep();
+			rec.overslept = Placement::TakeOversleep(Placement::OversleepReader::Observer);
 			d.speed = PerformanceMetrics::GetSpeed();
 			{
 				timespec ts = {};
@@ -638,7 +638,7 @@ namespace ThreadObserver
 			st.cpuset.SetMounts(Placement::ReadCgroupMounts());
 			st.detail.cpuset_file.reserve(256);
 			st.last_frame = PerformanceMetrics::GetFrameNumber();
-			PerformanceMetrics::TakeLongestFrameTime();
+			PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::ThreadObserver);
 			st.self_cpu_ns = Placement::CallingThreadCpuNs();
 			st.window_start = std::chrono::steady_clock::now();
 
@@ -750,7 +750,7 @@ namespace ThreadObserver
 			std::unique_lock lock(s_window_mutex);
 			s_window = {};
 		}
-		Placement::TakeOversleep(); // the first window counts from here
+		Placement::TakeOversleep(Placement::OversleepReader::Observer); // the first window counts from here
 		s_sampler = std::thread(SamplerMain);
 #endif
 	}

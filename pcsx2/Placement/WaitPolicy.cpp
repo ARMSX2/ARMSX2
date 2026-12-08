@@ -32,14 +32,19 @@ namespace Placement
 		constinit std::array<OversleepCounter, kWaitGroupCount> s_oversleep{};
 	}
 
-	std::array<Oversleep, kWaitGroupCount> TakeOversleep()
+	std::array<Oversleep, kWaitGroupCount> TakeOversleep(OversleepReader reader)
 	{
+		// Each reader's total when it last took them; only that reader's thread touches its row.
+		static std::array<std::array<u64, kWaitGroupCount>, kOversleepReaders> s_taken{};
+		const size_t r = static_cast<size_t>(reader);
 		const double ms_per_tick = 1e3 / static_cast<double>(GetTickFrequency());
 		std::array<Oversleep, kWaitGroupCount> out{};
 		for (size_t g = 0; g < kWaitGroupCount; g++)
 		{
-			out[g].total_ms = static_cast<double>(Detail::s_oversleep[g].total.exchange(0, std::memory_order_relaxed)) * ms_per_tick;
-			out[g].largest_ms = static_cast<double>(Detail::s_oversleep[g].largest.exchange(0, std::memory_order_relaxed)) * ms_per_tick;
+			const u64 total = Detail::s_oversleep[g].total.load(std::memory_order_relaxed);
+			out[g].total_ms = static_cast<double>(total - s_taken[r][g]) * ms_per_tick;
+			s_taken[r][g] = total;
+			out[g].largest_ms = static_cast<double>(Detail::s_oversleep[g].largest[r].exchange(0, std::memory_order_relaxed)) * ms_per_tick;
 		}
 		return out;
 	}

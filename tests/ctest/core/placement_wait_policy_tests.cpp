@@ -243,19 +243,30 @@ TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
 	}
 }
 
-// The counters the thread observer takes once a window: per group, in all and the largest, and back to zero.
-TEST(WaitPolicyOversleep, TheCountersGiveEachGroupsTotalAndLargestOnce)
+// The counters each reader takes once a window of its own (the thread observer, and the controller at the sampler's
+// window): per group, in all and the largest, every oversleep once for each reader, whenever the other reads.
+TEST(WaitPolicyOversleep, EachReaderGetsEveryGroupsTotalAndLargestOnce)
 {
-	TakeOversleep();
+	TakeOversleep(OversleepReader::Observer);
+	TakeOversleep(OversleepReader::Controller);
 	const u64 ms = GetTickFrequency() / 1000;
+	constexpr size_t limiter = static_cast<size_t>(WaitGroup::FrameLimiter);
 	NoteOversleep(WaitGroup::FrameLimiter, 2 * ms);
+	const std::array<Oversleep, kWaitGroupCount> first = TakeOversleep(OversleepReader::Observer);
+	EXPECT_NEAR(first[limiter].total_ms, 2.0, 0.01);
 	NoteOversleep(WaitGroup::FrameLimiter, 5 * ms);
 	NoteOversleep(WaitGroup::GSForWork, 0);
-	const std::array<Oversleep, kWaitGroupCount> o = TakeOversleep();
-	EXPECT_NEAR(o[static_cast<size_t>(WaitGroup::FrameLimiter)].total_ms, 7.0, 0.01);
-	EXPECT_NEAR(o[static_cast<size_t>(WaitGroup::FrameLimiter)].largest_ms, 5.0, 0.01);
-	EXPECT_EQ(o[static_cast<size_t>(WaitGroup::GSForWork)].total_ms, 0.0);
-	const std::array<Oversleep, kWaitGroupCount> again = TakeOversleep();
-	EXPECT_EQ(again[static_cast<size_t>(WaitGroup::FrameLimiter)].total_ms, 0.0);
-	EXPECT_EQ(again[static_cast<size_t>(WaitGroup::FrameLimiter)].largest_ms, 0.0);
+	const std::array<Oversleep, kWaitGroupCount> controller = TakeOversleep(OversleepReader::Controller);
+	EXPECT_NEAR(controller[limiter].total_ms, 7.0, 0.01) << "the observer's read took nothing from the controller";
+	EXPECT_NEAR(controller[limiter].largest_ms, 5.0, 0.01);
+	EXPECT_EQ(controller[static_cast<size_t>(WaitGroup::GSForWork)].total_ms, 0.0);
+	const std::array<Oversleep, kWaitGroupCount> observer = TakeOversleep(OversleepReader::Observer);
+	EXPECT_NEAR(observer[limiter].total_ms, 5.0, 0.01);
+	EXPECT_NEAR(observer[limiter].largest_ms, 5.0, 0.01);
+	for (const OversleepReader reader : {OversleepReader::Observer, OversleepReader::Controller})
+	{
+		const std::array<Oversleep, kWaitGroupCount> again = TakeOversleep(reader);
+		EXPECT_EQ(again[limiter].total_ms, 0.0);
+		EXPECT_EQ(again[limiter].largest_ms, 0.0);
+	}
 }

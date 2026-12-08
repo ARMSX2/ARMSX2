@@ -49,16 +49,25 @@
 
 namespace Placement
 {
+	/// Who takes the oversleep counters, each once a window of its own: the thread observer, for its window records and
+	/// trace; and the placement runtime at the frame sampler's window, the frames the controller's late flag covers.
+	enum class OversleepReader : u8
+	{
+		Observer,
+		Controller,
+	};
+	inline constexpr size_t kOversleepReaders = 2;
+
 	namespace Detail
 	{
 		extern constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_wait_policy;
 
-		/// Per group, in GetCPUTicks() units: how late its sleeping waits ran again in all, and the largest single one,
-		/// since the thread observer last took them.
+		/// Per group, in GetCPUTicks() units: how late its sleeping waits ran again in all (never reset: each reader takes
+		/// the difference), and for each reader the largest single one since it last took them.
 		struct alignas(64) OversleepCounter
 		{
 			std::atomic<u64> total{0};
-			std::atomic<u64> largest{0};
+			std::array<std::atomic<u64>, kOversleepReaders> largest{};
 		};
 		extern constinit std::array<OversleepCounter, kWaitGroupCount> s_oversleep;
 	}
@@ -70,16 +79,20 @@ namespace Placement
 	}
 
 	/// For the sites: a wait that slept because `group` sleeps ran again `ticks` (GetCPUTicks() units) after it was due.
-	/// An atomic add, a load and at most a store; nothing for 0. The largest is kept with a plain store: two threads of one
-	/// group (the GS back group) can lose each other's at the same moment, which only makes the figure a little low.
+	/// An atomic add, and per reader a load and at most a store; nothing for 0. The largest is kept with a plain store:
+	/// two threads of one group (the GS back group) can lose each other's at the same moment, which only makes the figure
+	/// a little low.
 	__forceinline_odr void NoteOversleep(WaitGroup group, u64 ticks)
 	{
 		if (ticks == 0)
 			return;
 		Detail::OversleepCounter& c = Detail::s_oversleep[static_cast<size_t>(group)];
 		c.total.fetch_add(ticks, std::memory_order_relaxed);
-		if (ticks > c.largest.load(std::memory_order_relaxed))
-			c.largest.store(ticks, std::memory_order_relaxed);
+		for (std::atomic<u64>& largest : c.largest)
+		{
+			if (ticks > largest.load(std::memory_order_relaxed))
+				largest.store(ticks, std::memory_order_relaxed);
+		}
 	}
 
 	/// The limiter's sleep to `deadline`, entered at `began`, ran again at `woke` (GetCPUTicks() units): how late. A sleep
@@ -89,8 +102,8 @@ namespace Placement
 		return (began < deadline && woke > deadline) ? woke - deadline : 0;
 	}
 
-	/// Each group's oversleep since the last call, ms, and the counters back to zero: once a window, by the thread observer.
-	std::array<Oversleep, kWaitGroupCount> TakeOversleep();
+	/// Each group's oversleep since `reader` last took it, ms. Each reader calls it from one thread of its own.
+	std::array<Oversleep, kWaitGroupCount> TakeOversleep(OversleepReader reader);
 
 	/// The plan's policy for a group (Placement::ApplyWaits). A forced policy wins over it until released.
 	static_assert(kWaitGroupCount + 1 == Threading::kSpinGroups, "spin time is counted per wait group, then ungrouped");

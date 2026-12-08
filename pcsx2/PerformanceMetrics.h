@@ -138,8 +138,16 @@ namespace PerformanceMetrics
 	float GetAverageFrameTime();
 	float GetMinimumFrameTime();
 	float GetMaximumFrameTime();
-	/// The longest frame since the last call, in ms, for a reader with a window of its own.
-	float TakeLongestFrameTime();
+	/// Who takes the longest frame, each with a window of its own: the thread observer, and the placement runtime at the
+	/// frame sampler's window.
+	enum class LongestFrameReader : u8
+	{
+		ThreadObserver,
+		Placement,
+		Count,
+	};
+	/// The longest frame since `reader` last took it, in ms.
+	float TakeLongestFrameTime(LongestFrameReader reader);
 
 	double GetCPUThreadUsage();
 	double GetCPUThreadAverageTime();
