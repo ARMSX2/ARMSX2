@@ -1205,15 +1205,6 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             viewModel.updateSettings { it.copy(display = it.display.copy(useAngleOpenGL = on)) }
         }
     }
-    // GS Multi-threading (the GS front/back split): Auto, On or Off.
-    HorizontalOptions(
-        title = str("renderer.gsBackThread.label"),
-        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
-        selected = settings.display.gsSplitChoice,
-        onSelect = { value -> viewModel.updateSettings { it.copy(display = it.display.copy(gsSplitChoice = value)) } },
-        field = "gsSplitChoice",
-        description = str("renderer.gsSplit.description"),
-    )
     // Coalesce Render Passes is deliberately NOT here. It only helps Dirge of Cerberus, and the
     // game database already turns it on for Dirge, so it lives in All Settings > Renderer >
     // advanced and nowhere a player tuning performance would reach for it.
@@ -1258,6 +1249,16 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             field = "textureUpscale",
         )
     }
+    // GS Multi-threading (the GS front/back split): Auto, On or Off. It applies while the game runs (the renderer
+    // reopens), so it sits with the live settings, below Apply & Restart.
+    HorizontalOptions(
+        title = str("renderer.gsBackThread.label"),
+        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
+        selected = settings.display.gsSplitChoice,
+        onSelect = { value -> viewModel.updateSettings { it.copy(display = it.display.copy(gsSplitChoice = value)) } },
+        field = "gsSplitChoice",
+        description = str("renderer.gsSplit.description"),
+    )
     // FSR sits with the resolution controls rather than the effects, because that is what it
     // is: the two rows above choose how big the frame is RENDERED, and this chooses how it
     // gets to the screen. In full settings it lives under Display Effects next to CAS, which
