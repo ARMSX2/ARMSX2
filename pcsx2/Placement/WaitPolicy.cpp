@@ -5,6 +5,8 @@
 
 #include "common/HostSys.h"
 
+#include <mutex>
+
 namespace Placement
 {
 	namespace
@@ -13,9 +15,11 @@ namespace Placement
 			"eeongs", "gsforwork", "vu1forwork", "gsback", "limiter", "iopforwork"};
 
 		// What the plan asked for and what the debug socket forces (0 none, else 1 + Wait). The sites read only the
-		// effective value, Detail::s_wait_policy, which every setter below writes.
+		// effective value, Detail::s_wait_policy, which every setter below writes under s_set_mutex: the plan's setter
+		// and the socket's run on different threads, and each publishes from both values.
 		constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_planned{};
 		constinit std::array<std::atomic<u8>, kWaitGroupCount> s_forced{};
+		std::mutex s_set_mutex;
 
 		void Publish(size_t i)
 		{
@@ -66,6 +70,7 @@ namespace Placement
 	void SetWaitPolicy(WaitGroup group, Wait wait)
 	{
 		const size_t i = static_cast<size_t>(group);
+		std::unique_lock lock(s_set_mutex);
 		s_planned[i].store(wait, std::memory_order_relaxed);
 		Publish(i);
 	}
@@ -73,6 +78,7 @@ namespace Placement
 	void ForceWaitPolicy(WaitGroup group, std::optional<Wait> wait)
 	{
 		const size_t i = static_cast<size_t>(group);
+		std::unique_lock lock(s_set_mutex);
 		s_forced[i].store(wait ? static_cast<u8>(static_cast<u8>(*wait) + 1) : u8{0}, std::memory_order_relaxed);
 		Publish(i);
 	}
@@ -90,6 +96,7 @@ namespace Placement
 
 	void ResetWaitPolicy()
 	{
+		std::unique_lock lock(s_set_mutex);
 		for (size_t i = 0; i < kWaitGroupCount; i++)
 		{
 			s_planned[i].store(Wait::Spin, std::memory_order_relaxed);
