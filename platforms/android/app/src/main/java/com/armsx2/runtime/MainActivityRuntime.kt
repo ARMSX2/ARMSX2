@@ -560,6 +560,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
         private val vmLifecycleLock = Any()
         @Volatile private var vmStopInProgress = false
+        /** Stop tasks queued on vmStopControl and not finished yet. Guarded by vmLifecycleLock. */
+        private var vmStopTasks = 0
         @Volatile private var vmRestartAfterStop = false
         @Volatile private var vmRunLoopActive = false
 
@@ -1578,22 +1580,36 @@ open class MainActivityRuntime : ComponentActivity() {
             slowDownToggleActive = false
             gyroActive.value = true
             val nativeActive = runCatching { NativeApp.hasActiveVM() }.getOrDefault(false)
+            var repeat = false
             val shouldStop = synchronized(vmLifecycleLock) {
                 if (restartAfterStop)
                     vmRestartAfterStop = true
                 else
                     vmRestartAfterStop = false
 
-                if (vmStopInProgress) {
-                    nativeActive
+                val go = if (vmStopInProgress) {
+                    // A stop is under way already, and this request only says whether it restarts.
+                    // While that stop's own work runs (the autosave, the shutdown) it is left to
+                    // finish: queued behind it, a second press of Save State & Exit ran a whole stop
+                    // again, autosave included, kept from writing only by the autosave's own check
+                    // for a VM. Only a stop whose work is over with the VM still up is tried again.
+                    repeat = true
+                    vmStopTasks == 0 && nativeActive
                 } else if (eState.value == EmuState.STOPPED && !vmRunLoopActive && !nativeActive) {
                     false
                 } else {
                     vmStopInProgress = true
                     true
                 }
+                if (go) vmStopTasks++
+                go
             }
             if (!shouldStop) {
+                if (repeat) {
+                    // The stop under way returns to the library (or restarts) when it is done.
+                    println("@@ANDROID_STOP_JAVA@@ repeat dropped: a stop is under way")
+                    return
+                }
                 // Nothing left to stop (the VM self-terminated). Still reconcile the library
                 // state — this early return also used to leak a stale per-game rotation.
                 if (!vmRestartAfterStop) failPendingFileLoadOnBoot()
@@ -1606,40 +1622,49 @@ open class MainActivityRuntime : ComponentActivity() {
             // Auto-save-on-exit: any normal close (not a reset/restart) writes the
             // autosave state when the user has the toggle on, so the next boot can
             // auto-load it. An explicit Save-and-Exit still forces it via saveAutosave.
-            val doAutosave = saveAutosave ||
+            // A stop tried again never saves: its first try did, from the game as it was.
+            val doAutosave = !repeat && (saveAutosave ||
                 (!restartAfterStop &&
-                    runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false))
+                    runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)))
             vmStopControl.execute {
-                println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
-                if (doAutosave)
-                    NativeApp.saveAutosaveState(autosaveKeep())
-                NativeApp.shutdown()
-                println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
-                if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
-                    eState.value = EmuState.STOPPED
-                    val restartNow = synchronized(vmLifecycleLock) {
-                        vmStopInProgress = false
-                        if (vmRestartAfterStop) {
-                            vmRestartAfterStop = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (restartNow) {
-                        start()
+                try {
+                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop)
+                } finally {
+                    synchronized(vmLifecycleLock) { vmStopTasks-- }
+                }
+            }
+        }
+
+        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
+            println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
+            if (doAutosave)
+                NativeApp.saveAutosaveState(autosaveKeep())
+            NativeApp.shutdown()
+            println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
+            if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
+                eState.value = EmuState.STOPPED
+                val restartNow = synchronized(vmLifecycleLock) {
+                    vmStopInProgress = false
+                    if (vmRestartAfterStop) {
+                        vmRestartAfterStop = false
+                        true
                     } else {
-                        failPendingFileLoadOnBoot()
-                        synchronized(vmLifecycleLock) {
-                            WindowImpl.toolbarVisible.value = true
-                            WindowImpl.showLibrary.value = false
-                            WindowImpl.overlayVisible.value = false
-                        }
-                        // Clear the current-game pointer (so Settings reverts to Global scope) and
-                        // hand rotation back to the launcher. Shared with the other terminal paths.
-                        onReturnedToLibrary()
-                        finishToLauncherIfRequested()
+                        false
                     }
+                }
+                if (restartNow) {
+                    start()
+                } else {
+                    failPendingFileLoadOnBoot()
+                    synchronized(vmLifecycleLock) {
+                        WindowImpl.toolbarVisible.value = true
+                        WindowImpl.showLibrary.value = false
+                        WindowImpl.overlayVisible.value = false
+                    }
+                    // Clear the current-game pointer (so Settings reverts to Global scope) and
+                    // hand rotation back to the launcher. Shared with the other terminal paths.
+                    onReturnedToLibrary()
+                    finishToLauncherIfRequested()
                 }
             }
         }
