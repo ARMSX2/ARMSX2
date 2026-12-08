@@ -125,7 +125,6 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("renderer.portraitPosition.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayResolution")),
     SettingsSearchEntry("renderer.vr.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayResolution")),
     SettingsSearchEntry("renderer.autoProgressive.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayResolution")),
-    SettingsSearchEntry("perf.affinity.label", true, SettingsCategory.Performance),
     SettingsSearchEntry("renderer.textureFiltering.label", true, SettingsCategory.Graphics, listOf("renderer.section.texturesFiltering")),
     SettingsSearchEntry("renderer.texturePreloading.label", true, SettingsCategory.Graphics, listOf("renderer.section.texturesFiltering")),
     SettingsSearchEntry("renderer.displayFilter.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayEffects")),

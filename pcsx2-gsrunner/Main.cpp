@@ -86,7 +86,6 @@
 
 #include "GSLadder.h"
 #include "GSReplayPayload.h"
-#include "GSRunnerAffinity.h"
 #include "RenderDocCapture.h"
 
 #include "svnrev.h"
@@ -194,12 +193,6 @@ static std::string s_placement_plan("none");
 // Captured rather than derived from the online CPU count because Android runs the app
 // inside a cpuset, where the inherited set is already narrower than the machine.
 static u64 s_baseline_cpu_mask = 0;
-
-// -affinity. Accepted and recorded, and has no effect: the placement plan decides where the
-// threads run (Placement/PlacementApplier.h), in the runner as in the app. The plan is in the
-// stats JSON as "placement".
-static int s_affinity_mode = 0;
-static const char* s_affinity_source = "runner-default";
 
 // -custom-driver / -custom-driver-redirect. An empty directory means the run takes the
 // system Vulkan loader, which on Android is the vendor blob. When it is set, the driver
@@ -1232,8 +1225,6 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -gsbackpin <cpu[,cpu...]|any>: Where the GS back thread (GS multi-threading) runs. Default: "
 						 "where the placement plan puts it, as in the app. 'any' puts it on every processor of the "
 						 "cpuset.\n");
-	std::fprintf(stderr, "  -affinity <0-7>: Accepted and written to -stats-json as affinity_mode; has no effect. The "
-						 "placement plan places the threads, and is written as \"placement\".\n");
 	std::fprintf(stderr, "  -emit-payload <path>: Transform the dump into a console replay payload and exit. Needs no VM, "
 						 "no GS device and no window -- the dump already carries the freeze and the packet stream.\n");
 	std::fprintf(stderr, "  -payload-frames <count>: Stop the emitted payload after this many dump frames. 0 (the default) "
@@ -1878,21 +1869,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				if (cpus == "any")
 					s_gs_back_pin_mask = 0;
 				s_gs_back_pin_request = cpus;
-				continue;
-			}
-			else if (CHECK_ARG_PARAM("-affinity"))
-			{
-				const char* mode_arg = argv[++i];
-				const std::optional<int> mode = GSRunnerAffinity::ParseMode(mode_arg);
-				if (!mode.has_value())
-				{
-					ArgError("-affinity: invalid mode '{}' -- expected an integer {}-{} (0 unpinned, 1-6 explicit "
-							 "per-core placements, 7 Performance Cores).",
-						mode_arg, GSRunnerAffinity::MODE_MIN, GSRunnerAffinity::MODE_MAX);
-					return false;
-				}
-				s_affinity_mode = mode.value();
-				s_affinity_source = "flag";
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-stats-json"))
@@ -2590,12 +2566,9 @@ static void WriteStatsJson(const std::string& path)
 		s_gs_pin_request.empty() ? "none" : json_escape(s_gs_pin_request).c_str(), json_escape(s_gs_pin_effective).c_str());
 	std::fprintf(fp.get(), "    \"gs_pin_source\": \"%s\",\n", s_gs_pin_source);
 	std::fprintf(fp.get(), "    \"gs_back_pin\": \"%s\",\n", json_escape(s_gs_back_pin_applied).c_str());
-	// The -affinity value given (it has no effect), who chose it, the plan the run ran under, and
-	// the CPU set this process inherited before anything narrowed it. inherited_cpu_mask is a hex mask
-	// because that is how taskset's argument is written, and it is 0x0 where the platform
-	// does not answer the question at all.
-	std::fprintf(fp.get(), "    \"affinity_mode\": %d,\n    \"affinity_source\": \"%s\",\n", s_affinity_mode,
-		s_affinity_source);
+	// The placement plan the run ran under (Placement/PlacementApplier.h places the threads, as in the app), and the CPU
+	// set this process inherited before anything narrowed it. inherited_cpu_mask is a hex mask because that is how
+	// taskset's argument is written, and it is 0x0 where the platform does not answer the question at all.
 	std::fprintf(fp.get(), "    \"placement\": \"%s\",\n", json_escape(s_placement_plan).c_str());
 	std::fprintf(fp.get(), "    \"inherited_cpu_mask\": \"0x%" PRIx64 "\",\n", s_baseline_cpu_mask);
 	std::fprintf(fp.get(), "    \"rss_kb_first\": %" PRIu64 ",\n    \"rss_kb_last\": %" PRIu64 ",\n    \"rss_kb_max\": %" PRIu64 ",\n",
@@ -2864,13 +2837,6 @@ void GSRunner::DumpStats()
 #define main real_main
 #endif
 
-// -affinity no longer names anything: say so once if the flag was given.
-static void ApplyAffinityMode()
-{
-	if (std::strcmp(s_affinity_source, "flag") == 0)
-		std::fprintf(stderr, "pcsx2-gsrunner: -affinity %d has no effect: the placement plan places the threads.\n", s_affinity_mode);
-}
-
 // Pins the GS thread where -gspin asked, if it asked, and then reads back where the
 // thread actually ended up -- always, flag or no flag.
 //
@@ -3059,8 +3025,6 @@ int main(int argc, char* argv[])
 	VMBootParameters params;
 	if (!GSRunner::ParseCommandLineArgs(argc, argv, params))
 		return EXIT_FAILURE;
-
-	ApplyAffinityMode();
 
 	// Emitting a console replay payload needs no VM, no GS device and no window: the
 	// dump already carries the freeze and the packet stream, so this is a transform on

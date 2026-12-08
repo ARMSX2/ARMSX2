@@ -848,29 +848,9 @@ open class MainActivityRuntime : ComponentActivity() {
                     // which the app cannot do any other way — HOME never reaches us (#425).
                     instance?.let { com.armsx2.ui.ScreenPinning.start(it) }
                     applyRendererPrefs()
-                    // Both of these are consumed by native when the VM boots, so they must be
-                    // pushed BEFORE runVMThread (which blocks until the VM exits). One resolve,
-                    // per-game ∘ global.
+                    // The game's settings, per-game ∘ global.
                     val bootCfg = com.armsx2.config.ConfigStore
                         .resolveForGame(currentGame.value?.settingsKey)
-                    // Read by VMManager::SetEmuThreadAffinities during boot.
-                    //
-                    // Sustained Performance WINS over Performance Cores. The two settings pull in
-                    // opposite directions: sustained mode asks the platform to hold a cooler,
-                    // steady clock, while confining the emu threads to the big cluster keeps them
-                    // on the hottest cores and stops the scheduler shedding work onto the little
-                    // ones as temperature climbs. Reported on an S22+ (8 Gen 1, four big cores and
-                    // four A510s it could no longer reach): sustained mode stopped doing anything
-                    // and the device ran hot. Someone who opted into thermal headroom did not ask
-                    // for that, so their choice is the one we keep.
-                    //
-                    // Only the tier-confining mode is overridden. Modes 1-6 are explicit per-core
-                    // placements the user went looking for, so they are left alone.
-                    val sustained = prefs.getBoolean("ui.sustainedPerf", false)
-                    val affinity = if (sustained && bootCfg.output.affinityMode == 7) 0 else bootCfg.output.affinityMode
-                    if (affinity != bootCfg.output.affinityMode)
-                        println("@@ANDROID_AFFINITY@@ sustained performance on -> affinity forced to Disabled")
-                    runCatching { NativeApp.setAffinityMode(affinity) }
                     // The hold itself waits for the VM to come up. BIOS boots skip it, and so do
                     // arcade games, where Triangle+Cross are two of the cabinet's buttons.
                     val arcadeLaunch = com.armsx2.arcade.Arcade.isArcadeLaunch(m_szGamefile, currentGame.value)
@@ -2518,7 +2498,6 @@ open class MainActivityRuntime : ComponentActivity() {
         runCatching { com.armsx2.config.ConfigStore.seedFreshInstallDefaults(applicationContext) }
         // One-time: existing capable devices also get the Low Latency default (matches fresh installs).
         runCatching { com.armsx2.config.ConfigStore.migrateLowLatencyOff(applicationContext) }
-        runCatching { com.armsx2.config.ConfigStore.migrateAffinityPerfCores(applicationContext) }
         runCatching { com.armsx2.config.ConfigStore.migrateIopThreadLag() }
         runCatching { com.armsx2.config.ConfigStore.migrateGameThreadChoices() }
         runCatching { com.armsx2.config.ConfigStore.migrateAchievementsToSettings() }

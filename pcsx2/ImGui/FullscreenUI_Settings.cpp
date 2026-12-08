@@ -2741,10 +2741,6 @@ void FullscreenUI::DrawEmulationSettingsPage()
 		FSUI_CSTR("Optimises VU1 programs in the background and keeps the compiled VU code on disk, so later launches start with it. Faster in games that spend much of their time in VU1. Turning it off clears the compiled cache."),
 		"EmuCore/CPU/Recompiler", "EnableVUAot", true);
 #endif
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_LOCATION_PIN_LOCK, "Enable Thread Pinning"),
-		FSUI_CSTR("Pins emulation threads to CPU cores to potentially improve performance/frame time variance."),
-		"EmuCore",
-		"EnableThreadPinning", false);
 	DrawToggleSetting(
 		bsi, FSUI_ICONSTR(ICON_FA_FACE_ROLLING_EYES, "Enable Cheats"), FSUI_CSTR("Enables loading cheats from pnach files."), "EmuCore", "EnableCheats", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_HARD_DRIVE, "Enable Host Filesystem"),
@@ -6249,7 +6245,6 @@ TRANSLATE_NOOP("FullscreenUI", "Runs VU1, the PS2's vector unit, on its own thre
 TRANSLATE_NOOP("FullscreenUI", "Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each game by measuring; the game database's setting for a game beats the global On or Off.");
 TRANSLATE_NOOP("FullscreenUI", "When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game.");
 TRANSLATE_NOOP("FullscreenUI", "Optimises VU1 programs in the background and keeps the compiled VU code on disk, so later launches start with it. Faster in games that spend much of their time in VU1. Turning it off clears the compiled cache.");
-TRANSLATE_NOOP("FullscreenUI", "Pins emulation threads to CPU cores to potentially improve performance/frame time variance.");
 TRANSLATE_NOOP("FullscreenUI", "Enables loading cheats from pnach files.");
 TRANSLATE_NOOP("FullscreenUI", "Allows games and homebrew to access files / folders directly on the host computer.");
 TRANSLATE_NOOP("FullscreenUI", "Fast disc access, shorter loading times. Check HDLoader compatibility lists for games that are known to have issues with this.");
@@ -6909,7 +6904,6 @@ TRANSLATE_NOOP("FullscreenUI", "EE Cycle Skipping");
 TRANSLATE_NOOP("FullscreenUI", "VU1 Thread");
 TRANSLATE_NOOP("FullscreenUI", "IOP Thread");
 TRANSLATE_NOOP("FullscreenUI", "Enable VU1 Ahead-of-Time Compiler");
-TRANSLATE_NOOP("FullscreenUI", "Enable Thread Pinning");
 TRANSLATE_NOOP("FullscreenUI", "Enable Cheats");
 TRANSLATE_NOOP("FullscreenUI", "Enable Host Filesystem");
 TRANSLATE_NOOP("FullscreenUI", "Enable Fast CDVD");

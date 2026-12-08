@@ -45,7 +45,6 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.vu1Thread, "EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto));
 	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.iopThread, "EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Auto));
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.autoTune, "EmuCore", "AutoTune", false);
-	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.threadPinning, "EmuCore", "EnableThreadPinning", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.fastCDVD, "EmuCore/Speedhacks", "fastCDVD", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.precacheCDVD, "EmuCore", "CdvdPrecache", false);
 
@@ -125,10 +124,6 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		tr("Makes the emulated Emotion Engine skip cycles. "
 		   //: SOTC = Shadow of the Colossus. A game's title, should not be translated unless an official translation exists.
 		   "Helps a small subset of games like SOTC. Most of the time it's harmful to performance."));
-	dialog()->registerWidgetHelp(m_ui.threadPinning, tr("Enable Thread Pinning"), tr("Unchecked"),
-		tr("Sets the priority for specific threads in a specific order ignoring the system scheduler. "
-		   //: P-Core = Performance Core, E-Core = Efficiency Core. See if Intel has official translations for these terms.
-		   "May help CPUs with big (P) and little (E) cores (e.g., Intel 12th or newer generation CPUs or other vendors such as AMD)."));
 	dialog()->registerWidgetHelp(m_ui.vu1Thread, tr("VU1 Thread"), tr("Auto"),
 		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; the game database's "
 		   "setting for a game beats the global On or Off."));

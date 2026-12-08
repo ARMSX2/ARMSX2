@@ -644,19 +644,6 @@ data class OutputSettings(
      *  only does anything on games that implement the prompt. Per-game because the same combo is
      *  a normal input elsewhere, and titles that ignore the prompt gain nothing from holding it. */
     val autoProgressiveScan: Boolean = false,
-    /** Affinity Control Mode (default 7 = Performance Cores). 0 Disabled · 1 EE>VU>GS ·
-     *  2 EE>GS>VU · 3 VU>EE>GS · 4 VU>GS>EE · 5 GS>EE>VU · 6 GS>VU>EE · 7 Performance Cores.
-     *  Pushed to native via NativeApp.setAffinityMode before runVMThread and consumed by
-     *  VMManager::SetEmuThreadAffinities, so it applies on the next boot. Per-game because the
-     *  best placement is workload-dependent: GS-bound titles want the GS thread on the prime
-     *  core, VU-bound ones want VU left free to float there.
-     *
-     *  Modes 1-6 hand out INDIVIDUAL cores and remain experimental — pinning VU to a mid-tier
-     *  big core measured ~1.4x slower than letting it float to the prime. Mode 7 is a different
-     *  thing: it confines the emu threads to the big/prime TIER and leaves EAS free to place
-     *  them within it, and it self-disables (unpinned) on any device where that tier can't be
-     *  read or is too narrow to hold them. That safety is why it can be the default. */
-    val affinityMode: Int = 7,
     /** EmuCore/GS FramerateNTSC — the emulated PS2 vsync rate for NTSC games
      *  (PCSX2 default 59.94). Lowering it slows the game's target rate; raising it
      *  speeds it up. Mirrors NetherSX2's "Framerate For NTSC". */
@@ -2038,7 +2025,6 @@ data class Settings(
         put("vrDistance", output.vrDistance)
         put("vrHeight", output.vrHeight)
         put("autoProgressiveScan", output.autoProgressiveScan)
-        put("affinityMode", output.affinityMode)
         put("framerateNtsc", output.framerateNtsc.toDouble())
         put("frameratePal", output.frameratePal.toDouble())
         put("enablePatches", emuCore.enablePatches)
@@ -2536,7 +2522,6 @@ data class Settings(
                     vrDistance = json.optInt("vrDistance", def.output.vrDistance).coerceIn(-100, 100),
                     vrHeight = json.optInt("vrHeight", def.output.vrHeight).coerceIn(-100, 100),
                     autoProgressiveScan = json.optBoolean("autoProgressiveScan", def.output.autoProgressiveScan),
-                    affinityMode = json.optInt("affinityMode", def.output.affinityMode),
                     framerateNtsc = json.optDouble("framerateNtsc", def.output.framerateNtsc.toDouble()).toFloat(),
                     frameratePal = json.optDouble("frameratePal", def.output.frameratePal.toDouble()).toFloat(),
                     hwScaler = json.optInt("hwScaler", def.output.hwScaler),
@@ -2714,7 +2699,6 @@ data class Settings(
             if (current.output.vrDistance != base.output.vrDistance) j.put("vrDistance", current.output.vrDistance)
             if (current.output.vrHeight != base.output.vrHeight) j.put("vrHeight", current.output.vrHeight)
             if (current.output.autoProgressiveScan != base.output.autoProgressiveScan) j.put("autoProgressiveScan", current.output.autoProgressiveScan)
-            if (current.output.affinityMode != base.output.affinityMode) j.put("affinityMode", current.output.affinityMode)
             if (current.output.framerateNtsc != base.output.framerateNtsc) j.put("framerateNtsc", current.output.framerateNtsc.toDouble())
             if (current.output.frameratePal != base.output.frameratePal) j.put("frameratePal", current.output.frameratePal.toDouble())
             if (current.emuCore.enablePatches != base.emuCore.enablePatches) j.put("enablePatches", current.emuCore.enablePatches)
@@ -3135,7 +3119,6 @@ data class Settings(
                 vrDistance = if (overrides.has("vrDistance")) overrides.getInt("vrDistance").coerceIn(-100, 100) else base.output.vrDistance,
                 vrHeight = if (overrides.has("vrHeight")) overrides.getInt("vrHeight").coerceIn(-100, 100) else base.output.vrHeight,
                 autoProgressiveScan = if (overrides.has("autoProgressiveScan")) overrides.getBoolean("autoProgressiveScan") else base.output.autoProgressiveScan,
-                affinityMode = if (overrides.has("affinityMode")) overrides.getInt("affinityMode") else base.output.affinityMode,
                 framerateNtsc = if (overrides.has("framerateNtsc")) overrides.getDouble("framerateNtsc").toFloat() else base.output.framerateNtsc,
                 frameratePal = if (overrides.has("frameratePal")) overrides.getDouble("frameratePal").toFloat() else base.output.frameratePal,
                 hwScaler = if (overrides.has("hwScaler")) overrides.getInt("hwScaler") else base.output.hwScaler,

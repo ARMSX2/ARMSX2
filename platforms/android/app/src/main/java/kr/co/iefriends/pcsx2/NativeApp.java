@@ -1138,9 +1138,6 @@ public class NativeApp {
 	 *  installed. Pushed with the per-game driver pick before each boot. The core's malisx2 notice
 	 *  says "installed but not selected" instead of "get it" when this is not empty. */
 	public static native void setMaliSX2InstalledPack(String name);
-	/** Affinity Control Mode: 0 off (scheduler decides), 1-6 EE/VU/GS priority orders,
-	 *  7 Performance Cores. Read when the VM boots — set it before runVMThread. */
-	public static native void setAffinityMode(int mode);
 
 	public static native void renderPreloading(int value);
 

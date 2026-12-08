@@ -60,9 +60,10 @@ object ConfigStore {
     internal const val BACKUP_FILENAME = "armsx2-settings.json"
     private fun keyForGame(serial: String) = "config.game.$serial"
 
-    /** Per-game fields no setting reads any more. A blob that still holds them (one imported after
-     *  [migrateGameThreadChoices] ran) loses them at its next save instead of pinning them again. */
-    private val RETIRED_GAME_FIELDS = setOf("mtvu", "iopThread", "gsBackThreadMode")
+    /** Per-game fields no setting reads any more. A blob that still holds them (the thread switches
+     *  of one imported after [migrateGameThreadChoices] ran, the Affinity Control Mode of any) loses
+     *  them at its next save instead of pinning them again. */
+    private val RETIRED_GAME_FIELDS = setOf("mtvu", "iopThread", "gsBackThreadMode", "affinityMode")
 
     /** A game's on/off thread switches as older builds stored them, each with the choice that replaced it. */
     private val OLD_THREAD_SWITCHES = listOf(
@@ -299,20 +300,6 @@ object ConfigStore {
         if (g.hwFixes.vsyncQueueSize == 0) saveGlobal(g.copy(hwFixes = g.hwFixes.copy(vsyncQueueSize = 2)))
     }
 
-    private const val KEY_AFFINITY_PERF_CORES_MIGRATED = "config.migrated.affinityPerfCores"
-    /**
-     * One-time move of existing installs from Affinity Control Mode 0 (Disabled) to 7
-     * (Performance Cores), which is now the default.
-     *
-     * Only 0 is touched. Modes 1-6 are explicit per-core placements that somebody went looking
-     * for, so they are left exactly as they are.
-     *
-     * Caveat, deliberately accepted (same shape as migrateLowLatencyOff): a stored 0 cannot be
-     * told apart from a deliberate "Disabled", because the old default wrote 0 for everyone. Anyone
-     * who genuinely wanted Disabled has to set it once more. That is judged acceptable because
-     * mode 7 self-disables on any device where the performance tier cannot be resolved or is too
-     * narrow to hold the emu threads, so the worst case is the behaviour they already had.
-     */
     /**
      * One-time: carry the RetroAchievements options over from the native config into global
      * settings, where they now live so a game can have its own (Settings.achievements.hardcore and
@@ -336,15 +323,6 @@ object ConfigStore {
         }
     }
 
-    fun migrateAffinityPerfCores(context: android.content.Context) {
-        if (MainActivityRuntime.prefs.getBoolean(KEY_AFFINITY_PERF_CORES_MIGRATED, false)) return
-        MainActivityRuntime.prefs.edit().putBoolean(KEY_AFFINITY_PERF_CORES_MIGRATED, true).apply()
-        // Fresh installs are handled by seedFreshInstallDefaults; only touch an existing global save.
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
-        val g = loadGlobal()
-        if (g.output.affinityMode == 0) saveGlobal(g.copy(output = g.output.copy(affinityMode = 7)))
-    }
-
     private const val KEY_IOP_THREAD_LAG_MIGRATED = "config.migrated.iopThreadLag"
 
     /** What [CpuSettings.iopThreadLag] defaulted to before it became one frame (IopThread::kDefaultSettingLag). */
@@ -357,7 +335,7 @@ object ConfigStore {
      *
      * The old default cannot be told from a choice. Settings.toJson wrote every field, so a global save holds
      * iopThreadLag=24576 whether the player picked it or never touched it, and the player who did pick it is moved
-     * with the rest, once. That is the accepted cost (the same as [migrateAffinityPerfCores]): after this has run, a
+     * with the rest, once. That is the accepted cost: after this has run, a
      * lag the player picks, 24576 included, stays.
      */
     internal fun withIopThreadLagMigrated(settings: Settings): Settings {

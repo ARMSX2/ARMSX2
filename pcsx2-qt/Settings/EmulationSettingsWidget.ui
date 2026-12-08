@@ -188,28 +188,28 @@
       </item>
       <item row="4" column="0" colspan="2">
        <layout class="QGridLayout" name="systemSettingsLayout">
-        <item row="1" column="0">
+        <item row="0" column="1">
          <widget class="QCheckBox" name="cheats">
           <property name="text">
            <string>Enable Cheats</string>
           </property>
          </widget>
         </item>
-        <item row="1" column="1">
+        <item row="1" column="0">
          <widget class="QCheckBox" name="hostFilesystem">
           <property name="text">
            <string>Enable Host Filesystem</string>
           </property>
          </widget>
         </item>
-        <item row="2" column="1">
+        <item row="2" column="0">
          <widget class="QCheckBox" name="fastCDVD">
           <property name="text">
            <string>Enable Fast CDVD</string>
           </property>
          </widget>
         </item>
-        <item row="2" column="0">
+        <item row="1" column="1">
          <widget class="QCheckBox" name="precacheCDVD">
           <property name="text">
            <string>Enable CDVD Precaching</string>
@@ -217,13 +217,6 @@
          </widget>
         </item>
         <item row="0" column="0">
-         <widget class="QCheckBox" name="threadPinning">
-          <property name="text">
-           <string>Enable Thread Pinning</string>
-          </property>
-         </widget>
-        </item>
-        <item row="0" column="1">
          <widget class="QCheckBox" name="autoTune">
           <property name="text">
            <string>Automatic Performance Tuning</string>
@@ -428,7 +421,6 @@
   <tabstop>eeCycleSkipping</tabstop>
   <tabstop>vu1Thread</tabstop>
   <tabstop>iopThread</tabstop>
-  <tabstop>threadPinning</tabstop>
   <tabstop>autoTune</tabstop>
   <tabstop>resetAutoTune</tabstop>
   <tabstop>cheats</tabstop>
