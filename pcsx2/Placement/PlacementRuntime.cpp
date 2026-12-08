@@ -636,12 +636,14 @@ namespace Placement
 		const float longest = PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
 		const std::array<Oversleep, kWaitGroupCount> overslept = TakeOversleep(OversleepReader::Controller);
 
+		// The window was measured under `measured_under`. A layout change or a disturbance's undo below changes the plan
+		// in effect, which is read again after them for the controller.
 		const std::optional<HostView> host = HostViewInEffect();
-		const std::optional<Plan> in_effect = PlanInEffect();
-		if (!host || !in_effect)
+		const std::optional<Plan> measured_under = PlanInEffect();
+		if (!host || !measured_under)
 			return;
 		if (LayoutSignature(*host) != rt.signature)
-			ChangeLayout(rt, *host, *in_effect);
+			ChangeLayout(rt, *host, *measured_under);
 
 		if (rt.pending_scene)
 		{
@@ -655,6 +657,9 @@ namespace Placement
 				Execute(rt, *a);
 		}
 		rt.pending_scene = rt.pending_settings = false;
+		const std::optional<Plan> in_effect = PlanInEffect();
+		if (!in_effect)
+			return;
 		rt.controller.NotePlanInEffect(*in_effect);
 
 		// Speed against real time, not against the limiter's target: with the limiter off or at a turbo target a game
@@ -697,7 +702,7 @@ namespace Placement
 			dw.ee_cycles = rec.ee_cycles;
 			dw.vu1_cycles = rec.vu1_cycles;
 			dw.iop_cycles = rec.iop_cycles;
-			w.demand = rt.model.Observe(dw, *in_effect);
+			w.demand = rt.model.Observe(dw, *measured_under);
 			w.guest = GuestLoad{static_cast<double>(rec.gs_prims) / static_cast<double>(rec.frames),
 				static_cast<double>(rec.vu1_programs) / static_cast<double>(rec.frames)};
 		}

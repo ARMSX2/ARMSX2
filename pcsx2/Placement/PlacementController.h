@@ -110,7 +110,8 @@
 // by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. A challenger takes it from
 // the owner only when its work is above the owner's by prime_margin of the frame: at once in the first window with
 // demand after a boot, a break or a structural change, and after that for prime_windows windows in a row, so two
-// threads about as busy do not trade it. Not during a trial and not while held. After a change of owner the baseline
+// threads about as busy do not trade it. Not during a trial, between the two looks of a pair, in the window a
+// disturbance arrived in, or while held. After a change of owner the baseline
 // is taken again, and its windows open no door to a structural trial: a slowdown the new owner brings is measured on
 // a baseline of its own first.
 
@@ -807,5 +808,7 @@ namespace Placement
 		uint32_t m_prime_streak = 0;
 		/// Windows of the baseline after a prime change still to come: they count toward no door.
 		uint32_t m_fresh_left = 0;
+		/// A disturbance arrived since the last window: that window was measured before it.
+		bool m_disturbed = false;
 	};
 } // namespace Placement

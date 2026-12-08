@@ -2719,6 +2719,67 @@ TEST(PlacementPrime, ThePrimeDoesNotMoveDuringATrialOrWhileHeld)
 	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
 }
 
+namespace
+{
+	// The SD865 with the split and the VU1 thread on, the IOP thread free, a slow game whose GS back thread is the busiest
+	// of the prime's contenders: the structural trial the controller runs is the IOP thread's.
+	Rig SlowSplitRig()
+	{
+		Rig rig;
+		rig.limits = {Choice::Free, Choice::On, Choice::On};
+		rig.fps_of = [](const Plan&) { return 48.0; };
+		rig.demand = FrameDemand(500, 300, 600, 400);
+		rig.Begin(StandingLayout(rig.host, rig.limits));
+		return rig;
+	}
+} // namespace
+
+TEST(PlacementPrime, TheWindowADisturbanceArrivesInGivesThePrimeToNobody)
+{
+	// A state load cancels an IOP thread trial. The window it arrives in was measured under the trial, and the caller
+	// may still report the trial's plan as in effect: the arbiter does not name an owner from it, or it would put the
+	// undone plan back in effect with the prime moved.
+	Rig rig = SlowSplitRig();
+	const ControllerAction start = rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_TRUE(start.plan.iop_thread);
+	ASSERT_NE(start.plan.prime, 0u);
+	rig.FeedFor(1.0);
+
+	const std::optional<ControllerAction> undo = rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	ASSERT_TRUE(undo && undo->kind == Kind::Undo);
+	ASSERT_FALSE(undo->plan.iop_thread);
+	rig.demand = FrameDemand(900, 300, 400, 400); // the EE far above the owner, past the margin
+	rig.ctl.NotePlanInEffect(start.plan);
+	const ControllerAction same_window = rig.Feed();
+	EXPECT_NE(same_window.kind, Kind::Prime) << same_window.reason;
+
+	// From the next window on, the plan in effect is the one before the trial, and so is any owner change.
+	rig.Carry(*undo);
+	rig.FeedFor(5.0);
+	for (const ControllerAction& a : PrimeActions(rig))
+		EXPECT_FALSE(a.plan.iop_thread) << a.reason;
+}
+
+TEST(PlacementPrime, ThePrimeDoesNotMoveBetweenTheTwoLooksOfASwitch)
+{
+	// The second look starts from the plan before the first, owner included: an owner change between them would be
+	// measured with the switch.
+	Rig rig = SlowSplitRig();
+	rig.fps_of = [](const Plan& p) { return p.iop_thread ? 48.0 * 1.08 : 48.0; };
+	const ControllerAction first = rig.FeedUntilAction();
+	ASSERT_EQ(first.kind, Kind::StartTrial);
+	const ControllerAction undone = rig.FeedUntilAction();
+	ASSERT_EQ(undone.kind, Kind::Undo) << undone.reason;
+
+	// VU1 880 ms a second on an A77 is 748 on the prime, 148 above the back thread's 600: over the margin every window.
+	rig.demand = FrameDemand(500, 300, 600, 880);
+	const ControllerAction second = rig.FeedUntilAction(60.0);
+	EXPECT_EQ(second.kind, Kind::StartTrial) << second.reason;
+	EXPECT_TRUE(PrimeActions(rig).empty()) << PrimeActions(rig).front().reason;
+	EXPECT_EQ(second.plan.prime_owner, first.plan.prime_owner);
+}
+
 TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 {
 	// The store writes masks by class, so a kept or rejected plan comes back without its prime. A rejected plan

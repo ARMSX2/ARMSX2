@@ -286,6 +286,7 @@ namespace Placement
 		m_last_reason.clear();
 		m_opportunity = true;
 		m_fresh_left = 0;
+		m_disturbed = false;
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
 	}
@@ -376,6 +377,7 @@ namespace Placement
 			m_quiet_wait = false;
 		}
 		ResetPrimeArbiter();
+		m_disturbed = true;
 		EnterSettle(m_policy.settle_heavy_seconds);
 		if (kind == Disturbance::LayoutChange)
 			m_undecided_writes.clear(); // nothing of the old layout's is stored
@@ -740,6 +742,7 @@ namespace Placement
 	ControllerAction PlacementController::OnWindow(const ControllerWindow& window, const ControllerContext& ctx)
 	{
 		ControllerAction a = Step(window, ctx);
+		m_disturbed = false;
 		a.undecided = std::move(m_undecided_writes);
 		m_undecided_writes.clear();
 		// The counts go to the record with every event, and every counts_save_windows besides once a sleep has been tried.
@@ -880,8 +883,13 @@ namespace Placement
 				if (std::optional<ControllerAction> a = GuardSleep(counted))
 					return *a;
 			}
-			if (std::optional<ControllerAction> a = ArbitratePrime(w, ctx))
-				return *a;
+			// Not between the two looks of a pair: the second starts from the plan before the first, owner included. Not in
+			// the window a disturbance arrived in either: it was measured before the disturbance (under the trial it undid).
+			if (!m_second_look && !m_bracket && !m_disturbed)
+			{
+				if (std::optional<ControllerAction> a = ArbitratePrime(w, ctx))
+					return *a;
+			}
 		}
 
 		switch (m_state)
