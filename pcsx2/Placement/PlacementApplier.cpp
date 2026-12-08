@@ -75,12 +75,12 @@ namespace Placement
 			return (mask & ~s_plan->prime) ? (mask & ~s_plan->prime) : mask;
 		}
 
-		// The mask a follower of `leader` gets: the leader's, forced or planned; 0 before a plan.
+		// The mask a follower of `leader` gets: the leader's forced mask, or FollowerMasks; 0 before a plan.
 		u64 FollowerMaskLocked(Thread leader)
 		{
 			if (!s_plan)
 				return 0;
-			return ThreadObserver::ForcedMask(static_cast<ThreadObserver::Role>(leader)).value_or(ThreadMasks(*s_plan)[Idx(leader)]);
+			return ThreadObserver::ForcedMask(static_cast<ThreadObserver::Role>(leader)).value_or(FollowerMasks(*s_plan)[Idx(leader)]);
 		}
 
 		void PlaceFollowersLocked()
@@ -196,6 +196,19 @@ namespace Placement
 		{
 			if (mask == 0)
 				mask = ee;
+		}
+		return masks;
+	}
+
+	std::array<u64, kThreadCount> FollowerMasks(const Plan& plan)
+	{
+		// The prime is its owner's alone: a follower of the owner gets the rest of the owner's class.
+		std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+		const u64 rest = plan.Mask(plan.prime_owner) & ~plan.prime;
+		for (u64& mask : masks)
+		{
+			if (plan.prime != 0 && mask == plan.prime && rest != 0)
+				mask = rest;
 		}
 		return masks;
 	}

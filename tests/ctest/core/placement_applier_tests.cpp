@@ -66,6 +66,34 @@ TEST(PlacementApplier, AThreadThePlanDoesNotHaveFollowsTheEe)
 	EXPECT_EQ(ThreadMasks(plan)[Idx(Thread::IOP)], 0x0Fu);
 }
 
+TEST(PlacementApplier, AFollowerOfThePrimesOwnerRunsOnTheRestOfItsClass)
+{
+	// The SD865 with the split: EE, GS, GS back and VU1 fill the four big cores and one of them owns cpu7 alone. The
+	// disc reader and the decompressor follow the EE, the software renderer's workers the GS thread; none of them shares
+	// the prime with its owner.
+	const HostView host = MakeHostView(std::nullopt, {284, 284, 284, 284, 871, 871, 871, 1024}, 8);
+	Limits split;
+	split.gs_split = Choice::On;
+	split.vu1_thread = Choice::On;
+	for (const Thread owner : {Thread::EE, Thread::GSFront, Thread::GSBack})
+	{
+		Plan unowned = RankPlans(host, split, std::nullopt).front();
+		unowned.prime = 0;
+		const Plan plan = FitPrime(unowned, PrimeOf(host), owner);
+		ASSERT_EQ(plan.prime, 0x80u);
+		ASSERT_EQ(plan.prime_owner, owner);
+		const std::array<u64, kThreadCount> masks = FollowerMasks(plan);
+		EXPECT_EQ(masks[Idx(owner)], 0x70u) << "the owner's followers";
+		for (const Thread t : {Thread::EE, Thread::GSFront})
+			EXPECT_EQ(masks[Idx(t)] & 0x80u, 0u);
+	}
+
+	// Without a prime a follower has its leader's mask.
+	const Plan plain = RankPlans(host, {}, std::nullopt).front();
+	ASSERT_EQ(plain.prime, 0u);
+	EXPECT_EQ(FollowerMasks(plain), ThreadMasks(plain));
+}
+
 TEST(PlacementApplier, ANothingMovedWindowKeepsThePlan)
 {
 	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);

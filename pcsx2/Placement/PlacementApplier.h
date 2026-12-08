@@ -26,6 +26,10 @@ namespace Placement
 	/// Either does its work in turn with the EE thread, so it gets the EE's mask.
 	std::array<u64, kThreadCount> ThreadMasks(const Plan& plan);
 
+	/// The mask a thread that follows each of the five gets under a plan (FollowThread), indexed by the leader: the
+	/// leader's (ThreadMasks), except that a follower of the prime's owner gets the rest of the owner's class.
+	std::array<u64, kThreadCount> FollowerMasks(const Plan& plan);
+
 	enum class Check : u8
 	{
 		Keep,
