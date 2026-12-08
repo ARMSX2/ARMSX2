@@ -266,6 +266,8 @@ fun LsfgSection(
             onDismiss = { showRequirements = false },
             onAccept = {
                 showRequirements = false
+                // Switching it back on is how the user asks to try again on a GPU it made fail.
+                NativeApp.lsfgRetry()
                 onChange(true, multiplier, path, performance, flowScale, targetRate, fp16)
                 // Straight into the picker when there is nothing to run against — the first
                 // thing the dialog just asked for is the file, so asking for it is the next

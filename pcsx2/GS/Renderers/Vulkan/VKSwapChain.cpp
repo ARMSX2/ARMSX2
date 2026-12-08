@@ -3,6 +3,7 @@
 
 #include "GS/GS.h" // GSConfig, for the frame-generation FIFO override below
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
 #include "VMManager.h"
@@ -651,10 +652,9 @@ bool VKSwapChain::SelectPresentMode(VkSurfaceKHR surface, GSVSyncMode* vsync_mod
 	// rate simply equals the real frame rate. Observed exactly that on an Adreno 740 with vsync
 	// off, which resolves to MAILBOX here — LSFG reported "active" and both counters read 59.
 	//
-	// Gated on the setting rather than GSLsfg::IsAvailable(), which cannot answer yet: the DLL
-	// path only reaches GSLsfg from the present path, which has not run when the swapchain is built.
-	// The user asking for frame generation is the intent worth honouring here.
-	if (GSConfig.LsfgEnabled && *vsync_mode != GSVSyncMode::FIFO)
+	// Only when it can run: on a GPU where it is unavailable (one it made fail, say) the setting
+	// stays saved as on, and forcing FIFO there would only change the user's present mode.
+	if (GSLsfg::SwapChainWanted() && *vsync_mode != GSVSyncMode::FIFO)
 	{
 		WARNING_LOG("Frame generation is enabled; forcing FIFO presentation so interpolated "
 					"frames are actually displayed.");
@@ -812,7 +812,7 @@ bool VKSwapChain::CreateSwapChain()
 	//
 	// This is still only a REQUEST. The clamp below and the driver get the final say, which is
 	// why the budget is recomputed from the real numbers afterwards instead of being assumed.
-	m_sized_for_frame_generation = GSConfig.LsfgEnabled;
+	m_sized_for_frame_generation = GSLsfg::SwapChainWanted();
 	if (m_sized_for_frame_generation)
 	{
 		const u32 extra = std::max<u32>(GSConfig.LsfgMultiplier, 2u) - 1u;

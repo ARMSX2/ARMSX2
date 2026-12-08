@@ -84,3 +84,26 @@ TEST_F(LsfgDeviceLost, AnotherDriverBuildGetsAFreshTry)
 	GSLsfg::NoteRendererCapability(true, true, "Mali-G57 v1.r44p1-malisx2.0.6.3");
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
 }
+
+TEST_F(LsfgDeviceLost, SwitchingItBackOnGivesAFreshTry)
+{
+	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteDeviceLost();
+
+	GSLsfg::ForgetDeviceLost();
+	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
+	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
+}
+
+TEST_F(LsfgDeviceLost, SwitchingItBackOnWorksBeforeAnyDeviceExists)
+{
+	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteDeviceLost();
+
+	// The settings screen after a restart: no game has run, so no device id is known yet.
+	GSLsfg::NoteRendererCapability(false, false, std::string());
+	GSLsfg::ForgetDeviceLost();
+	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
+}

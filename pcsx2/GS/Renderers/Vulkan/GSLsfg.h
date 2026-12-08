@@ -84,6 +84,10 @@ namespace GSLsfg
 	/// device is reopened.
 	void NoteDeviceLost();
 
+	/// The user switched frame generation back on: forget NoteDeviceLost's verdict, in memory and
+	/// on disk, so the next device tries again. Works with no device, from the settings screen.
+	void ForgetDeviceLost();
+
 	/// True when NoteDeviceLost was called for the device id last given to NoteRendererCapability,
 	/// in this run or an earlier one.
 	bool LostDeviceOnThisGpu();
@@ -103,6 +107,11 @@ namespace GSLsfg
 	/// reject a wrong pick at import time instead of failing later inside a frame. Does not
 	/// validate that it IS Lossless Scaling — only that it is a readable PE image.
 	bool LooksLikeLosslessDll(const std::string& path);
+
+	/// Whether a new swap chain should be built for frame generation: FIFO, with its extra images.
+	/// Only when it is switched on AND can run, so a GPU it is unavailable on keeps the user's
+	/// present mode. Needs NoteRendererCapability for this device to have run.
+	bool SwapChainWanted();
 
 	/// Whether a swap chain has to be rebuilt before frame generation can run on it. It needs a
 	/// present mode that queues (FIFO or FIFO_RELAXED: MAILBOX and IMMEDIATE replace each generated
