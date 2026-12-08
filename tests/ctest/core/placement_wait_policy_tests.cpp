@@ -17,7 +17,15 @@
 #include <atomic>
 #include <functional>
 #include <chrono>
+#include <string>
 #include <thread>
+
+#if defined(__linux__)
+#include <fstream>
+#include <sched.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 using namespace Placement;
 
@@ -303,49 +311,173 @@ TEST(WaitPolicyOversleep, EachReaderGetsEveryGroupsTotalAndLargestOnce)
 }
 
 // ---- the waits a spin caught, and the waits that slept ----
+//
+// A wait reports whether its spin caught the release. That a wait slept is made certain: its partner releases it only
+// once the waiting thread is asleep in the kernel. That a spin catches a release cannot be: the release has to come
+// inside the spin's 50 us of wall time, which needs the scheduler to run both threads at once, and no test can make it
+// do that. Those tests run the two threads on different processors and try until a spin catches one.
 
 namespace
 {
-	// How many of `tries` waits said their spin caught the work, each against a partner that ends it about 5 us after
-	// it starts, well inside the 50 us spin. A partner that comes late or early on a busy machine misses some.
-	int CaughtOf(int tries, const std::function<bool()>& wait, const std::function<void()>& release)
+	int CallingThreadId()
 	{
-		int caught = 0;
-		for (int i = 0; i < tries; i++)
+#if defined(__linux__)
+		return static_cast<int>(syscall(SYS_gettid));
+#else
+		return 0;
+#endif
+	}
+
+	// Returns once thread `tid` of this process is asleep in the kernel, or after ten seconds. Where a thread's state
+	// cannot be read, after kPartnerDelay, longer than any of the spins.
+	void UntilAsleep(int tid)
+	{
+#if defined(__linux__)
+		const std::string path = "/proc/self/task/" + std::to_string(tid) + "/stat";
+		const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		while (std::chrono::steady_clock::now() < give_up)
 		{
-			std::atomic<bool> waiting{false};
-			std::thread partner([&]() {
-				while (!waiting.load(std::memory_order_acquire))
-					std::this_thread::yield();
+			std::ifstream file(path);
+			std::string stat;
+			std::getline(file, stat);
+			const size_t comm_end = stat.rfind(')'); // the state follows the name, which may hold spaces
+			if (comm_end != std::string::npos && comm_end + 2 < stat.size() && stat[comm_end + 2] == 'S')
+				return;
+			std::this_thread::yield();
+		}
+		ADD_FAILURE() << "the waiting thread never slept";
+#else
+		(void)tid;
+		std::this_thread::sleep_for(kPartnerDelay);
+#endif
+	}
+
+	// What `wait` returns when `release` comes only once the calling thread sleeps in it.
+	bool ReleasedOnceAsleep(const std::function<bool()>& wait, const std::function<void()>& release)
+	{
+		const int waiter = CallingThreadId();
+		std::thread partner([&]() {
+			UntilAsleep(waiter);
+			release();
+		});
+		const bool result = wait();
+		partner.join();
+		return result;
+	}
+
+	// Puts the calling thread on one processor of those allowed and a partner (Partner()) on another, so the two can
+	// run at once; puts the caller back when it goes. With one processor allowed, both stay where they were.
+	class Apart
+	{
+	public:
+		Apart()
+		{
+#if defined(__linux__)
+			m_saved = sched_getaffinity(0, sizeof(m_before), &m_before) == 0;
+			int found = 0;
+			for (int cpu = 0; m_saved && cpu < CPU_SETSIZE && found < 2; cpu++)
+			{
+				if (CPU_ISSET(cpu, &m_before))
+					m_cpus[found++] = cpu;
+			}
+			if (found == 2)
+				Pin(m_cpus[0]);
+			else
+				m_saved = false;
+#endif
+		}
+		~Apart()
+		{
+#if defined(__linux__)
+			if (m_saved)
+				sched_setaffinity(0, sizeof(m_before), &m_before);
+#endif
+		}
+		Apart(const Apart&) = delete;
+		Apart& operator=(const Apart&) = delete;
+
+		/// Called on the partner thread.
+		void Partner() const
+		{
+#if defined(__linux__)
+			if (m_saved)
+				Pin(m_cpus[1]);
+#endif
+		}
+
+	private:
+#if defined(__linux__)
+		static void Pin(int cpu)
+		{
+			cpu_set_t one;
+			CPU_ZERO(&one);
+			CPU_SET(cpu, &one);
+			sched_setaffinity(0, sizeof(one), &one);
+		}
+
+		cpu_set_t m_before;
+		int m_cpus[2] = {};
+		bool m_saved = false;
+#endif
+	};
+
+	// Whether a wait's spin catches a release that comes about 5 us after the wait starts, well inside its 50 us spin,
+	// from a partner that is already running on another processor. Tried until one is, for up to ten seconds.
+	bool CatchesARelease(const std::function<bool()>& wait, const std::function<void()>& release)
+	{
+		const Apart apart;
+		std::atomic<int> go{0};
+		std::atomic<int> done{0};
+		std::atomic<bool> stop{false};
+		std::thread partner([&]() {
+			apart.Partner();
+			for (int seen = 0;;)
+			{
+				int now;
+				while ((now = go.load(std::memory_order_acquire)) == seen)
+				{
+					if (stop.load(std::memory_order_acquire))
+						return;
+				}
+				seen = now;
 				const u64 until = GetCPUTicks() + GetTickFrequency() / 200000;
 				while (GetCPUTicks() < until)
 					;
 				release();
-			});
-			waiting.store(true, std::memory_order_release);
-			caught += wait();
-			partner.join();
+				done.store(seen, std::memory_order_release);
+			}
+		});
+		const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		bool caught = false;
+		for (int i = 1; !caught && std::chrono::steady_clock::now() < give_up; i++)
+		{
+			go.store(i, std::memory_order_release);
+			caught = wait();
+			while (done.load(std::memory_order_acquire) != i)
+				std::this_thread::yield();
 		}
+		stop.store(true, std::memory_order_release);
+		partner.join();
 		return caught;
 	}
 
-	// A worker that takes one item at a time and holds it `hold` before it goes back to wait, which releases a thread
-	// waiting for the queue to empty.
+	// A worker that takes one item at a time and calls `hold` with it before it goes back to wait, which releases a
+	// thread waiting for the queue to empty. `start` runs first on the worker's thread.
 	class Worker
 	{
 	public:
-		explicit Worker(std::chrono::microseconds hold)
-			: m_hold(hold)
-			, m_thread([this]() {
+		explicit Worker(std::function<void()> hold, std::function<void()> start = {})
+			: m_hold(std::move(hold))
+			, m_thread([this, start = std::move(start)]() {
+				if (start)
+					start();
 				for (;;)
 				{
 					m_sema.WaitForWork();
 					if (m_stop.load(std::memory_order_acquire))
 						return;
 					m_took.store(true, std::memory_order_release);
-					const auto until = std::chrono::steady_clock::now() + m_hold;
-					while (std::chrono::steady_clock::now() < until)
-						;
+					m_hold();
 				}
 			})
 		{
@@ -368,11 +500,18 @@ namespace
 
 	private:
 		Threading::WorkSema m_sema;
-		std::chrono::microseconds m_hold;
+		std::function<void()> m_hold;
 		std::atomic<bool> m_stop{false};
 		std::atomic<bool> m_took{false};
 		std::thread m_thread;
 	};
+
+	void BusyFor(std::chrono::microseconds time)
+	{
+		const auto until = std::chrono::steady_clock::now() + time;
+		while (std::chrono::steady_clock::now() < until)
+			;
+	}
 } // namespace
 
 // VU1ForWork, GSBack's back thread, GSForWork after a served read.
@@ -381,10 +520,9 @@ TEST(WaitPolicyCaught, WorkSemaWaitForWorkWithSpinSaysWhetherItsSpinFoundTheWork
 	Threading::WorkSema sema;
 	sema.NotifyOfWork();
 	EXPECT_FALSE(sema.WaitForWorkWithSpin()) << "the work was there before any spin";
-	bool spun = true;
-	SpinOf([&]() { spun = sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); });
-	EXPECT_FALSE(spun) << "the work came after the spin, and the thread slept";
-	EXPECT_GT(CaughtOf(20, [&]() { return sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); }), 0);
+	EXPECT_FALSE(ReleasedOnceAsleep([&]() { return sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); }))
+		<< "the work came after the spin, and the thread slept";
+	EXPECT_TRUE(CatchesARelease([&]() { return sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); }));
 }
 
 // GSForWork at XGKICK.
@@ -393,17 +531,16 @@ TEST(WaitPolicyCaught, UserspaceSemaphoreWaitWithSpinSaysWhetherItsSpinTookThePo
 	Threading::UserspaceSemaphore sema;
 	sema.Post();
 	EXPECT_FALSE(sema.WaitWithSpin()) << "the post was there before any spin";
-	bool spun = true;
-	SpinOf([&]() { spun = sema.WaitWithSpin(); }, [&]() { sema.Post(); });
-	EXPECT_FALSE(spun) << "the post came after the spin, and the thread slept";
-	EXPECT_GT(CaughtOf(20, [&]() { return sema.WaitWithSpin(); }, [&]() { sema.Post(); }), 0);
+	EXPECT_FALSE(ReleasedOnceAsleep([&]() { return sema.WaitWithSpin(); }, [&]() { sema.Post(); }))
+		<< "the post came after the spin, and the thread slept";
+	EXPECT_TRUE(CatchesARelease([&]() { return sema.WaitWithSpin(); }, [&]() { sema.Post(); }));
 }
 
 // EEOnGS in InitAndReadFIFO.
 TEST(WaitPolicyCaught, WorkSemaWaitForEmptyWithSpinSaysWhetherItsSpinSawTheQueueEmpty)
 {
 	{
-		Worker idle(std::chrono::microseconds(0));
+		Worker idle([]() {});
 		idle.Give();
 		std::this_thread::sleep_for(kPartnerDelay); // back asleep: the queue is empty
 		bool caught = true;
@@ -411,23 +548,25 @@ TEST(WaitPolicyCaught, WorkSemaWaitForEmptyWithSpinSaysWhetherItsSpinSawTheQueue
 		EXPECT_FALSE(caught) << "the queue was empty before any spin";
 	}
 	{
-		Worker slow(std::chrono::duration_cast<std::chrono::microseconds>(kPartnerDelay));
+		const int waiter = CallingThreadId();
+		Worker slow([waiter]() { UntilAsleep(waiter); });
 		slow.Give();
 		bool caught = true;
 		EXPECT_TRUE(slow.Sema().WaitForEmptyWithSpin(&caught));
-		EXPECT_FALSE(caught) << "the worker held its item past the spin, and the thread slept";
+		EXPECT_FALSE(caught) << "the worker held its item until the thread slept";
 	}
 	{
-		Worker quick(std::chrono::microseconds(5));
-		int caught_count = 0;
-		for (int i = 0; i < 20; i++)
+		// The worker, on another processor, empties the queue 5 us after it takes the item; tried until a spin sees it.
+		const Apart apart;
+		Worker quick([]() { BusyFor(std::chrono::microseconds(5)); }, [&apart]() { apart.Partner(); });
+		const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		bool caught = false;
+		while (!caught && std::chrono::steady_clock::now() < give_up)
 		{
 			quick.Give();
-			bool caught = false;
 			EXPECT_TRUE(quick.Sema().WaitForEmptyWithSpin(&caught));
-			caught_count += caught;
 		}
-		EXPECT_GT(caught_count, 0);
+		EXPECT_TRUE(caught);
 	}
 }
 
