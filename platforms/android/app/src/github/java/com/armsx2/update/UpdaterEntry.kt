@@ -44,6 +44,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.common.GlassPanel
 import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.settings.controllerFocusable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +79,9 @@ private sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
-    data class Available(val version: String, val notes: String, val apkUrl: String) : UpdateState
+    /** [apkId] is the asset's id on GitHub. An APK uploaded again under the same name keeps its URL
+     *  and gets a new id. */
+    data class Available(val version: String, val notes: String, val apkUrl: String, val apkId: Long) : UpdateState
     data class Downloading(val pct: Int) : UpdateState
     data class Error(val msg: String) : UpdateState
 }
@@ -220,9 +223,12 @@ fun UpdaterEntry() {
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
+                        state = UpdateState.Downloading(0)
                         try {
                             downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
                             state = UpdateState.Idle
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                         }
@@ -249,6 +255,7 @@ fun AutoUpdateGate() {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     val checkFailedPrefix = str("update.checkFailed")
+    val downloadFailedPrefix = str("update.downloadFailed")
 
     LaunchedEffect(Unit) {
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) {
@@ -290,10 +297,15 @@ fun AutoUpdateGate() {
                 if (avail != null) {
                     TextButton(onClick = {
                         scope.launch {
-                            try {
+                            state = UpdateState.Downloading(0)
+                            // Caught here: an exception left to the coroutine closes the app.
+                            state = try {
                                 downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
-                            } finally {
-                                state = UpdateState.Idle
+                                UpdateState.Idle
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                             }
                         }
                     }) { Text(str("update.install")) }
@@ -304,6 +316,13 @@ fun AutoUpdateGate() {
                     TextButton(onClick = { state = UpdateState.Idle }) { Text(str("update.later")) }
                 }
             },
+        )
+    } else if (s is UpdateState.Error) {
+        AlertDialog(
+            onDismissRequest = { state = UpdateState.Idle },
+            title = { Text(str("update.title")) },
+            text = { Text(s.msg, style = MaterialTheme.typography.bodySmall) },
+            confirmButton = { TextButton(onClick = { state = UpdateState.Idle }) { Text(str("action.ok")) } },
         )
     }
 }
@@ -317,10 +336,10 @@ private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = wit
         // would stop seeing stable updates too.
         if (!IS_NIGHTLY) {
             val obj = JSONObject(httpGet(LATEST_URL))
-            val apkUrl = apkAssetForThisDevice(obj) ?: return@withContext UpdateState.UpToDate
+            val apk = apkAssetForThisDevice(obj) ?: return@withContext UpdateState.UpToDate
             val tag = obj.getString("tag_name")
             return@withContext if (isNewer(tag, BuildConfig.VERSION_NAME))
-                UpdateState.Available(tag, obj.optString("body", ""), apkUrl)
+                UpdateState.Available(tag, obj.optString("body", ""), apk.getString("browser_download_url"), apk.optLong("id"))
             else UpdateState.UpToDate
         }
 
@@ -333,11 +352,11 @@ private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = wit
         for (i in 0 until arr.length()) {
             val rel = arr.getJSONObject(i)
             if (rel.optBoolean("draft", false)) continue
-            val apkUrl = apkAssetForThisDevice(rel) ?: continue
+            val apk = apkAssetForThisDevice(rel) ?: continue
             val tag = rel.getString("tag_name")
             val isNightlyRel = rel.optBoolean("prerelease", false) || tag.startsWith("nightly-", ignoreCase = true)
             val newer = isNightlyRel && nightlyTagDay(tag) > installedDay
-            if (newer) return@withContext UpdateState.Available(tag, rel.optString("body", ""), apkUrl)
+            if (newer) return@withContext UpdateState.Available(tag, rel.optString("body", ""), apk.getString("browser_download_url"), apk.optLong("id"))
         }
         UpdateState.UpToDate
     } catch (e: Exception) {
@@ -384,7 +403,7 @@ private fun supportsV82Build(): Boolean = runCatching {
 }.getOrDefault(false)
 
 /**
- * Download URL of the `.apk` asset this device should install, or null if the release has none.
+ * The `.apk` asset this device should install, or null if the release has none.
  *
  * A release carries four APKs — one baseline and three ARMv8.2 tiers — so taking the first
  * asset GitHub happened to list would hand out an arbitrary one. Prefer the highest tier this
@@ -395,23 +414,22 @@ private fun supportsV82Build(): Boolean = runCatching {
  * An APK whose name carries no recognised marker counts as legacy. That is what makes older
  * releases — published before tiering, as a single `ARMSX2-<version>.apk` — still resolve.
  */
-private fun apkAssetForThisDevice(release: JSONObject): String? {
+private fun apkAssetForThisDevice(release: JSONObject): JSONObject? {
     val assets = release.optJSONArray("assets") ?: return null
-    var legacy: String? = null
-    var a11: String? = null
-    var a13: String? = null
-    var a15: String? = null
+    var legacy: JSONObject? = null
+    var a11: JSONObject? = null
+    var a13: JSONObject? = null
+    var a15: JSONObject? = null
     for (i in 0 until assets.length()) {
         val a = assets.getJSONObject(i)
         val name = a.getString("name")
         if (!name.endsWith(".apk", ignoreCase = true)) continue
-        val url = a.getString("browser_download_url")
         when {
-            name.contains(A15_MARKER, ignoreCase = true) -> if (a15 == null) a15 = url
-            name.contains(A13_MARKER, ignoreCase = true) -> if (a13 == null) a13 = url
-            name.contains(A11_MARKER, ignoreCase = true) -> if (a11 == null) a11 = url
+            name.contains(A15_MARKER, ignoreCase = true) -> if (a15 == null) a15 = a
+            name.contains(A13_MARKER, ignoreCase = true) -> if (a13 == null) a13 = a
+            name.contains(A11_MARKER, ignoreCase = true) -> if (a11 == null) a11 = a
             // -sdk26 and "no marker at all" are the same tier; see the KDoc above.
-            else -> if (legacy == null) legacy = url
+            else -> if (legacy == null) legacy = a
         }
     }
 
@@ -460,14 +478,18 @@ private fun httpGet(url: String): String {
     }
 }
 
-/** The release asset the APK in the updates folder was downloaded from. Written only once that APK
- *  is whole and removed before a download starts, so a download that stopped part way is never
- *  taken for a finished one. */
-private const val KEY_DOWNLOADED_URL = "update.downloadedUrl"
+/** The release asset (its id and URL) the APK in the updates folder was downloaded from. Written only
+ *  once that APK is whole and removed before a download starts, so a download that stopped part way
+ *  is never taken for a finished one. */
+private const val KEY_DOWNLOADED_ASSET = "update.downloadedAsset"
 
 /**
  * Downloads the update and hands it to the system package installer, where the player confirms the
  * install. [lifecycle] is the caller's: the installer opens only while the app is on screen.
+ *
+ * Callers show [UpdateState.Downloading] before calling this. Its first progress comes once the
+ * connection is made, and an Install pressed again before then would start a second download into
+ * the same file.
  */
 private suspend fun downloadAndInstall(
     context: Context,
@@ -478,10 +500,11 @@ private suspend fun downloadAndInstall(
     val apk = withContext(Dispatchers.IO) {
         val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
         val out = File(dir, "armsx2-update.apk")
+        val asset = "${info.apkId} ${info.apkUrl}"
         // Already downloaded, for an install that was closed or never opened: install that one.
-        if (out.isFile && MainActivityRuntime.prefs.getString(KEY_DOWNLOADED_URL, null) == info.apkUrl)
+        if (out.isFile && MainActivityRuntime.prefs.getString(KEY_DOWNLOADED_ASSET, null) == asset)
             return@withContext out
-        MainActivityRuntime.prefs.edit().remove(KEY_DOWNLOADED_URL).commit()
+        MainActivityRuntime.prefs.edit().remove(KEY_DOWNLOADED_ASSET).commit()
         dir.listFiles()?.forEach { it.delete() }  // keep only the current download
         val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
         try {
@@ -513,7 +536,7 @@ private suspend fun downloadAndInstall(
         } finally {
             conn.disconnect()
         }
-        MainActivityRuntime.prefs.edit().putString(KEY_DOWNLOADED_URL, info.apkUrl).apply()
+        MainActivityRuntime.prefs.edit().putString(KEY_DOWNLOADED_ASSET, asset).commit()
         out
     }
     // Android drops an activity start from an app in the background without a word, so a download
@@ -550,9 +573,10 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
         }
     }
     LaunchedEffect(state) {
-        if (!manual) return@LaunchedEffect
         when (state) {
-            is UpdateState.UpToDate -> controller.tell(I18n.get(if (IS_NIGHTLY) "update.onNightly" else "update.upToDate"), error = false)
+            // The check on launch says nothing when there is nothing new. Its only error is a download
+            // the player started, which is told like any other.
+            is UpdateState.UpToDate -> if (manual) controller.tell(I18n.get(if (IS_NIGHTLY) "update.onNightly" else "update.upToDate"), error = false)
             is UpdateState.Error -> controller.tell(state.msg)
             else -> {}
         }
@@ -564,9 +588,12 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
             listOf(
                 com.armsx2.ui.ps2.Ps2Option(I18n.get("update.install")) {
                     scope.launch {
+                        setState(UpdateState.Downloading(0))
                         try {
                             downloadAndInstall(context, lifecycle, avail) { pct -> setState(UpdateState.Downloading(pct)) }
                             setState(UpdateState.Idle)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             setState(UpdateState.Error("$downloadFailedPrefix: ${e.message}"))
                         }
