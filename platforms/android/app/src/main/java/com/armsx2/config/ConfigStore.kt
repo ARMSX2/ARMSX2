@@ -453,18 +453,20 @@ object ConfigStore {
      * Scope picks the storage tier; serial may be null (Global is the
      * only valid scope in that case).
      *
-     * Game scope stores a SPARSE override: a field the user never touched for this title
-     * is absent, so a later global tweak still reaches it. That inheritance is the point
-     * and is unchanged.
+     * Game scope stores a SPARSE override: a field the player never set for this title is
+     * absent, so a later global change still reaches it.
      *
-     * What IS new: an override is STICKY once it exists. The old rule — store exactly the
-     * fields that differ from global right now — could not tell "the user set this for
-     * this game, and it happens to match global" from "the user never touched it", so it
-     * stored nothing in both cases. Set Cheats on for a game while global also had them
-     * on, later turn global off, and the game silently lost its setting; that's the
-     * reported "global overwrites per-game and vice versa". Now a field is pinned to the
-     * game once it's overridden — by differing from global, by the user changing it here
-     * ([previous]), or by already being pinned — and only [clearOverrides] unpins it.
+     * A field the player sets for a game is the game's own from then on, even where its value
+     * equals global's, and only [clearOverrides] or a Reset gives it back to global: Cheats set
+     * on for a game while global had them on too must stay on when global is turned off later.
+     *
+     * With [previous] (what the screen held before this change), only the fields that differ
+     * between it and [updated] are taken from [updated], and every field the game already has
+     * keeps the value stored for it. Every screen saves the whole settings object, so a screen
+     * holding a copy read before a change made elsewhere would otherwise store the old value of
+     * every such setting as the game's own, or write it over the game's own value. Without
+     * [previous] the caller passes the game's stored settings with its change made, so whatever
+     * differs from global is stored.
      *
      * One exception, for a setting the game database sets: a game's settings screens show the
      * value the game really runs ([resolveForDisplay]), so what the screen only showed for the
@@ -488,35 +490,20 @@ object ConfigStore {
             // of it to global would leak every per-game value into the global layer.
             if (updated.emuCore.pineEnabled != global.emuCore.pineEnabled || updated.emuCore.pineSlot != global.emuCore.pineSlot)
                 saveGlobal(global.copy(emuCore = global.emuCore.copy(pineEnabled = updated.emuCore.pineEnabled, pineSlot = updated.emuCore.pineSlot)))
-            val overrides = Settings.diff(global, updated)
-            // Every field, so a pinned key can be given its CURRENT value even when that
-            // value equals global's (the diff above necessarily omits it).
             val full = updated.toJson()
             val existing = loadOverrides(serial)
-            val pinned = LinkedHashSet<String>()
-            existing?.keys()?.forEach { pinned.add(it) }
-            // What the user just changed, pinned even if it landed on global's value —
-            // otherwise editing a field in Game scope could silently un-pin it.
             val changedNow = LinkedHashSet<String>()
-            previous?.let { Settings.diff(it, updated).keys().forEach { k -> changedNow.add(k); pinned.add(k) } }
-            pinned.forEach { key ->
-                if (overrides.has(key))
-                    return@forEach
-                // ★ For a pinned key the caller did NOT touch in this save, keep the value ALREADY
-                // STORED rather than re-pinning whatever `updated` happens to hold. Every screen
-                // writes the whole Settings object, so `updated` can be a stale snapshot; the old
-                // unconditional `full.get(key)` then wrote that stale value straight back over a
-                // good override. That is how a per-game FPS cap of 30 came back as 0 and STAYED 0 —
-                // the pin made the wrong value sticky, so it survived even after the writers were
-                // fixed. Only trust `updated` for keys `previous` proves the caller just changed.
-                //
-                // When `previous` is absent the caller cannot tell us what it changed, so fall back
-                // to the original behaviour rather than silently altering semantics for those paths.
-                val trustUpdated = changedNow.contains(key) || previous == null
-                when {
-                    trustUpdated && full.has(key) -> overrides.put(key, full.get(key))
-                    existing != null && existing.has(key) -> overrides.put(key, existing.get(key))
-                    full.has(key) -> overrides.put(key, full.get(key))
+            previous?.let { Settings.diff(it, updated).keys().forEach { k -> changedNow.add(k) } }
+            val overrides = if (previous != null) {
+                JSONObject().also { out ->
+                    for (key in changedNow) if (full.has(key)) out.put(key, full.get(key))
+                    existing?.let { stored -> stored.keys().forEach { key -> if (!out.has(key)) out.put(key, stored.get(key)) } }
+                }
+            } else {
+                Settings.diff(global, updated).also { out ->
+                    existing?.let { stored ->
+                        stored.keys().forEach { key -> if (!out.has(key)) out.put(key, if (full.has(key)) full.get(key) else stored.get(key)) }
+                    }
                 }
             }
             if (previous != null)
