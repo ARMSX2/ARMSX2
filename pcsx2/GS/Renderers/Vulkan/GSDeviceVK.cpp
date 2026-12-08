@@ -4271,7 +4271,8 @@ void GSDeviceVK::PublishGPUProfile()
 				break;
 			default: break;
 		}
-		GSLsfg::NoteRendererCapability(true, gpu_supported);
+		GSLsfg::NoteRendererCapability(true, gpu_supported,
+			fmt::format("{} {}", m_device_properties.deviceName, m_device_driver_properties.driverInfo));
 	}
 #endif
 	Console.WriteLn("VK: GPU profile override='%s' resolved='%s' driver='%s' version=%u.%u.%u "

@@ -18,6 +18,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <optional>
 
 #ifdef ARMSX2_HAS_LSFG
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
@@ -86,9 +87,19 @@ namespace GSLsfg
 		// Shown after "no shaders" on the overlay; set with s_no_shaders.
 		std::mutex s_failure_mutex;
 		std::string s_failure_reason;
+
+		// The GPU and driver build from the last NoteRendererCapability, GS thread only, and whether
+		// NoteDeviceLost was called for it in this run or an earlier one. The settings screen reads
+		// the flag too.
+		std::string s_device_id;
+		std::atomic<bool> s_lost_device{false};
+
+		// Holds the device id of the last GPU lost while frame generation ran. One line: a phone has
+		// one GPU, and a new driver build gets a new id and so a fresh try.
+		std::string LostDeviceFilePath() { return Path::Combine(EmuFolders::Cache, "lsfg_lost_device.txt"); }
 	} // namespace
 
-	void NoteRendererCapability(bool is_vulkan, bool gpu_supported)
+	void NoteRendererCapability(bool is_vulkan, bool gpu_supported, std::string device_id)
 	{
 		s_is_vulkan.store(is_vulkan, std::memory_order_relaxed);
 		s_gpu_supported.store(gpu_supported, std::memory_order_relaxed);
@@ -99,8 +110,23 @@ namespace GSLsfg
 			std::unique_lock failure_lock(s_failure_mutex);
 			s_failure_reason.clear();
 		}
+		const std::optional<std::string> lost_on =
+			device_id.empty() ? std::nullopt : FileSystem::ReadFileToString(LostDeviceFilePath().c_str());
+		s_lost_device.store(lost_on.has_value() && *lost_on == device_id, std::memory_order_relaxed);
+		s_device_id = std::move(device_id);
 		s_caps_known.store(true, std::memory_order_release);
 	}
+
+	void NoteDeviceLost()
+	{
+		s_lost_device.store(true, std::memory_order_relaxed);
+		Console.Error("LSFG: the GPU was lost while frame generation ran; it stays off on \"%s\".", s_device_id.c_str());
+		const std::string path = LostDeviceFilePath();
+		if (!s_device_id.empty() && !FileSystem::WriteStringToFile(path.c_str(), s_device_id))
+			Console.Error("LSFG: could not write %s; frame generation will be tried again next start.", path.c_str());
+	}
+
+	bool LostDeviceOnThisGpu() { return s_lost_device.load(std::memory_order_relaxed); }
 
 	void SetDllPath(std::string path)
 	{
@@ -175,6 +201,8 @@ namespace GSLsfg
 			// Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2; GSDeviceVK decides.
 			if (!s_gpu_supported.load(std::memory_order_relaxed))
 				return Unavailable::GpuUnsupported;
+			if (LostDeviceOnThisGpu())
+				return Unavailable::DeviceLost;
 		}
 
 		{
@@ -208,6 +236,7 @@ namespace GSLsfg
 			case Unavailable::NoDll: return "no Lossless.dll selected";
 			case Unavailable::DllUnreadable: return "the selected file is not a readable DLL";
 			case Unavailable::InitFailed: return "frame generation failed to start on this device";
+			case Unavailable::DeviceLost: return "frame generation made this GPU fail, so it is off for this GPU and driver";
 			default: return "unavailable";
 		}
 	}
@@ -236,6 +265,8 @@ namespace GSLsfg
 					return s_failure_reason.empty() ? "LSFG: no shaders" : fmt::format("LSFG: no shaders ({})", s_failure_reason);
 				}
 				return "LSFG: failed";
+			case Unavailable::DeviceLost:
+				return "LSFG: off, it made the GPU fail";
 			default:
 				return "LSFG: unavailable";
 		}

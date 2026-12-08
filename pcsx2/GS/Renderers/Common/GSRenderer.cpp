@@ -17,6 +17,7 @@
 #include "GS/GSUtil.h"
 #include "GSDumpReplayer.h"
 #ifdef ENABLE_VULKAN
+#include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
 #endif
 #include "Host.h"
@@ -978,6 +979,18 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	const std::string device_description = DescribeDeviceForLossReport();
 	Console.Error(fmt::format("Host GPU device lost. Configuration in use at the time:\n{}", device_description));
 
+	// Frame generation's compute passes are the likeliest cause when they were running: drivers that
+	// run the renderer fine have faulted in them. They stay off on this GPU and driver from here on,
+	// so the reopen below and the next game start run without them instead of losing the device
+	// again. Recorded before the abort check, so the next start is clean even if this one aborts.
+#ifdef ENABLE_VULKAN
+	const bool frame_generation_was_running = GSLsfg::IsActive();
+	if (frame_generation_was_running)
+		GSLsfg::NoteDeviceLost();
+#else
+	constexpr bool frame_generation_was_running = false;
+#endif
+
 	// If we're constantly crashing on something in particular, we don't want to end up in an
 	// endless reset loop.. that'd probably end up leaking memory and/or crashing us for other
 	// reasons. So just abort in such case.
@@ -1008,7 +1021,9 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 
 	// First frame after reopening is definitely going to be trash, so skip it.
 	Host::AddIconOSDMessage("GSDeviceLost", ICON_FA_TRIANGLE_EXCLAMATION,
-		TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
+		frame_generation_was_running ?
+			TRANSLATE_SV("GS", "Frame generation made the GPU fail, so it has been turned off on this device. The game continues without it.") :
+			TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
 		Host::OSD_CRITICAL_ERROR_DURATION);
 	return false;
 }
