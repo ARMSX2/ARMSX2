@@ -1873,6 +1873,23 @@ namespace
 		l.total_ms = 59 * 0.05 + largest;
 		return o;
 	}
+
+	/// The limiter's oversleep as LimiterOverslept, and the GS thread's wait for work's: `gs_largest` at one of its
+	/// waits, 84 ms over the window in all, the way its thousands of sleeps a window wake on the RG 477V.
+	std::array<Oversleep, kWaitGroupCount> GsAndLimiterOverslept(double limiter_largest, double gs_largest)
+	{
+		std::array<Oversleep, kWaitGroupCount> o = LimiterOverslept(limiter_largest);
+		Oversleep& g = o[static_cast<size_t>(WaitGroup::GSForWork)];
+		g.largest_ms = gs_largest;
+		g.total_ms = 84.0;
+		return o;
+	}
+
+	Plan WithGsAsleep(Plan p)
+	{
+		p.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+		return p;
+	}
 } // namespace
 
 TEST(PlacementController, ALateWindowCountsAgainstASleepOnlyWhereItsWaitsOversleptTheFramesExcess)
@@ -1923,6 +1940,148 @@ TEST(PlacementController, ALateWindowCountsAgainstASleepOnlyWhereItsWaitsOversle
 		EXPECT_EQ(rig.in_effect.waits, asleep.waits) << c.what << ": a count drops nothing";
 		EXPECT_TRUE(rig.log.empty()) << c.what << ": " << rig.log.front().reason;
 	}
+}
+
+TEST(PlacementController, ASleepIsBlamedForALateFrameOnlyForWhatItOversleptPastItsOwnUsual)
+{
+	// God of War II on the RG 477V with the limiter and the GS thread's wait for work asleep, at 60 fps: the GS wait's
+	// wake-ups put the plan's oversleep in a frame at 5.6 to 6.3 ms in every window. A late window with a frame of the
+	// usual length and 6.3 ms of oversleep is that set's ordinary: not counted. The limiter waking 8 ms late in one is
+	// not ordinary: counted.
+	Rig rig;
+	const Plan asleep = WithGsAsleep(LimiterAsleep(rig));
+	static constexpr double gs_cycle[] = {2.6, 3.0, 2.8, 3.2, 2.9, 3.3};
+	size_t k = 0;
+	bool late_now = false;
+	double gs_largest = 0, limiter_largest = 0;
+	rig.late_of = [&](const Plan&) { return std::exchange(late_now, false); };
+	rig.overslept_of = [&](const Plan&) {
+		const double gs = gs_largest > 0 ? std::exchange(gs_largest, 0.0) : gs_cycle[k++ % std::size(gs_cycle)];
+		return GsAndLimiterOverslept(std::exchange(limiter_largest, 0.0), gs);
+	};
+	BeginOn(rig, asleep, {});
+	rig.FeedFor(30.0);
+	late_now = true;
+	gs_largest = 3.35;
+	rig.Feed();
+	rig.FeedFor(15.0);
+	ASSERT_TRUE(rig.counts.has_value());
+	ASSERT_NE(EntryOf(*rig.counts, asleep), nullptr);
+	EXPECT_EQ(EntryOf(*rig.counts, asleep)->asleep.late, 0u) << "6.3 ms is what this set oversleeps in any window";
+
+	late_now = true;
+	limiter_largest = 8.0;
+	rig.Feed();
+	rig.FeedFor(15.0);
+	EXPECT_EQ(EntryOf(*rig.counts, asleep)->asleep.late, 1u) << "the limiter 8 ms late is past the set's usual";
+	EXPECT_EQ(rig.in_effect.waits, asleep.waits) << "a count drops nothing";
+	EXPECT_TRUE(rig.log.empty()) << rig.log.front().reason;
+}
+
+TEST(PlacementController, NothingCountsAgainstASleepBeforeItsUsualOversleepIsKnown)
+{
+	// 1 s after the boot's settle the sleeping waits have too few ordinary windows to say what they usually oversleep:
+	// a late window then counts nothing, however late they woke (the limiter 15 ms late under a 46 ms frame). The same
+	// late window counts once they have them.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	double longest = 31.5;
+	bool late_now = false;
+	double largest = 0;
+	rig.longest_of = [&](const Plan&) { return longest; };
+	rig.late_of = [&](const Plan&) { return std::exchange(late_now, false); };
+	rig.overslept_of = [&](const Plan&) { return LimiterOverslept(std::exchange(largest, 0.0)); };
+	BeginOn(rig, asleep, {});
+	rig.FeedFor(ControllerPolicy{}.settle_heavy_seconds + 1.0);
+	late_now = true;
+	longest = 46.0;
+	largest = 15.0;
+	rig.Feed();
+	longest = 31.5;
+	rig.FeedFor(30.0);
+	ASSERT_TRUE(rig.counts.has_value());
+	ASSERT_NE(EntryOf(*rig.counts, asleep), nullptr);
+	EXPECT_EQ(EntryOf(*rig.counts, asleep)->asleep.late, 0u);
+
+	late_now = true;
+	longest = 46.0;
+	largest = 15.0;
+	rig.Feed();
+	longest = 31.5;
+	rig.FeedFor(15.0);
+	EXPECT_EQ(EntryOf(*rig.counts, asleep)->asleep.late, 1u);
+}
+
+TEST(PlacementController, EachSetOfSleepingWaitsIsJudgedAgainstItsOwnUsualOversleep)
+{
+	// With the GS thread's wait for work asleep beside it the limiter wakes 2.4 to 3 ms late in every window; asleep
+	// alone, 0.1 to 0.3 ms. A change of the sleeping waits starts the usual over: with both asleep a late window with
+	// the limiter 3 ms late is ordinary, and once the limiter sleeps alone again, 2 ms late is far past its usual and
+	// counts, though the set before it reached 3 ms 20 s earlier.
+	Rig rig;
+	const Plan limiter = LimiterAsleep(rig);
+	const Plan both = WithGsAsleep(limiter);
+	static constexpr double alone_cycle[] = {0.1, 0.3, 0.2};
+	static constexpr double both_cycle[] = {2.4, 2.8, 2.6, 3.0};
+	size_t k = 0;
+	bool late_now = false;
+	double largest = 0;
+	rig.late_of = [&](const Plan&) { return std::exchange(late_now, false); };
+	rig.overslept_of = [&](const Plan& p) {
+		const bool gs = p.WaitOf(WaitGroup::GSForWork) == Wait::Sleep;
+		const double usual = gs ? both_cycle[k++ % std::size(both_cycle)] : alone_cycle[k++ % std::size(alone_cycle)];
+		const double l = largest > 0 ? std::exchange(largest, 0.0) : usual;
+		return gs ? GsAndLimiterOverslept(l, 2.0) : LimiterOverslept(l);
+	};
+	BeginOn(rig, limiter, {});
+	rig.FeedFor(30.0);
+	rig.in_effect = both;
+	rig.FeedFor(30.0);
+	late_now = true;
+	largest = 3.0;
+	rig.Feed();
+	rig.FeedFor(5.0);
+	rig.in_effect = limiter;
+	rig.FeedFor(20.0);
+	late_now = true;
+	largest = 2.0;
+	rig.Feed();
+	rig.FeedFor(15.0);
+	ASSERT_TRUE(rig.counts.has_value());
+	ASSERT_NE(EntryOf(*rig.counts, both), nullptr);
+	ASSERT_NE(EntryOf(*rig.counts, limiter), nullptr);
+	EXPECT_EQ(EntryOf(*rig.counts, both)->asleep.late, 0u) << "3 ms is what the limiter oversleeps beside the GS sleep";
+	EXPECT_EQ(EntryOf(*rig.counts, limiter)->asleep.late, 1u) << "2 ms is far past what it oversleeps alone";
+	EXPECT_TRUE(rig.log.empty()) << rig.log.front().reason;
+}
+
+TEST(PlacementController, ASleepUnderWhichEveryWindowIsLateIsJudgedByItsWholeOversleep)
+{
+	// The limiter 3 ms late into every frame and every window late, the frames of the usual length: the set has no
+	// window without a late frame to learn its usual from. After twice the windows the usual needs it is judged by its
+	// whole oversleep, and ruled off.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	rig.late_of = [](const Plan&) { return true; };
+	rig.overslept_of = [](const Plan&) { return LimiterOverslept(3.0); };
+	BeginOn(rig, asleep, {});
+	std::optional<ControllerAction> off;
+	size_t lines = 0;
+	for (double t = 0; t < 600.0 && !off; t += 0.5)
+	{
+		const ControllerAction a = rig.Feed();
+		lines += !a.reason.empty();
+		const SleepEntry* e = a.sleep_counts ? EntryOf(*a.sleep_counts, asleep) : nullptr;
+		if (e && e->verdict == SleepVerdict::Off)
+			off = a;
+	}
+	ASSERT_TRUE(off.has_value());
+	EXPECT_EQ(lines, 1u) << "one line, the verdict's";
+	EXPECT_EQ(off->plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	const SleepEntry& e = *EntryOf(*off->sleep_counts, asleep);
+	const uint32_t wait = 2 * ControllerPolicy{}.oversleep_min_windows;
+	EXPECT_EQ(e.asleep.late, e.asleep.windows - wait) << "nothing counted in the first " << wait << " windows";
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 }
 
 TEST(PlacementController, ASleepIsRuledOffOnThreeCountedLateFramesAtLeastOnceInFiveMinutes)

@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <type_traits>
 
 namespace Placement
 {
@@ -23,7 +25,8 @@ namespace Placement
 			return (n % 2) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 		}
 
-		void PushBounded(std::vector<double>& v, double x, size_t n)
+		template <typename T>
+		void PushBounded(std::vector<T>& v, const std::type_identity_t<T>& x, size_t n)
 		{
 			v.push_back(x);
 			if (v.size() > n)
@@ -272,6 +275,8 @@ namespace Placement
 		m_counts_unsaved = 0;
 		m_missed.fill(false);
 		m_usual_longest.clear();
+		m_usual_overslept.clear();
+		m_usual_measured = 0;
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
@@ -697,22 +702,48 @@ namespace Placement
 		});
 	}
 
-	double PlacementController::OversleptInFrame(const ControllerWindow& w, const Plan& plan) const
+	std::array<double, kWaitGroupCount> PlacementController::OversleptInFrame(const ControllerWindow& w, const Plan& plan) const
 	{
 		// The largest single oversleep could have landed in any one frame, and the rest of the window's spread over its
 		// vsyncs; a frame of the game's spans this many vsyncs (two at 30 fps).
+		std::array<double, kWaitGroupCount> ms{};
 		if (!w.overslept || w.fps <= 0 || w.seconds <= 0)
-			return 0;
+			return ms;
 		const double vsyncs = w.fps * w.seconds;
 		const double vsync_ms = 1e3 / w.fps;
 		const double paces = m_usual_longest.size() >= 4 ? std::max(1.0, std::round(Median(m_usual_longest) / vsync_ms)) : 1.0;
-		double ms = 0;
 		for (size_t g = 0; g < kWaitGroupCount; g++)
 		{
 			if (plan.waits[g] == Wait::Sleep)
-				ms += (*w.overslept)[g].largest_ms + paces * (*w.overslept)[g].total_ms / vsyncs;
+				ms[g] = (*w.overslept)[g].largest_ms + paces * (*w.overslept)[g].total_ms / vsyncs;
 		}
 		return ms;
+	}
+
+	bool PlacementController::OversleptPastUsual(const std::array<double, kWaitGroupCount>& in_frame, double excess) const
+	{
+		const double total = std::accumulate(in_frame.begin(), in_frame.end(), 0.0);
+		if (m_usual_overslept.size() < m_policy.oversleep_min_windows)
+		{
+			// Too few windows without a late frame to know the usual. A set that has had twice that many windows and
+			// still lacks them is judged by its whole oversleep until it has them: a sleep that makes every window late
+			// builds no usual.
+			return m_usual_measured >= 2 * m_policy.oversleep_min_windows && total >= std::max(m_policy.oversleep_floor_ms, excess);
+		}
+		// Past the usual: each group's oversleep over the most it overslept in an ordinary window, for the floor; the
+		// plan's over its median, for the frame's excess.
+		double past_largest = 0;
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+		{
+			double largest = 0;
+			for (const std::array<double, kWaitGroupCount>& u : m_usual_overslept)
+				largest = std::max(largest, u[g]);
+			past_largest += std::max(0.0, in_frame[g] - largest);
+		}
+		std::vector<double> usual;
+		for (const std::array<double, kWaitGroupCount>& u : m_usual_overslept)
+			usual.push_back(std::accumulate(u.begin(), u.end(), 0.0));
+		return past_largest >= m_policy.oversleep_floor_ms && total - Median(std::move(usual)) >= excess;
 	}
 
 	std::optional<ControllerAction> PlacementController::GuardSleep(bool counted)
@@ -845,19 +876,27 @@ namespace Placement
 				EnterSettle(m_policy.settle_seconds);
 		}
 
-		// The late frames the sleeping waits made, over settled windows only: a hitch's late frames are nobody's. A late
-		// window counts against the sleep when its waits overslept in a frame at least what the longest frame is over the
-		// usual one, and at least oversleep_floor_ms (ControllerPolicy).
+		// The late frames the sleeping waits made, over settled windows only: a hitch's late frames are nobody's. A
+		// late window counts against the sleep when its waits overslept in a frame past their usual in this session's
+		// windows without a late frame, by oversleep_floor_ms and by what the longest frame is over the usual one
+		// (ControllerPolicy).
 		const bool measuring = m_state == State::Watching || (m_state == State::Trial && m_trial->settle_left <= 1e-9);
 		bool counted = false;
 		const Plan& plan = m_trial ? m_trial->plan : m_current;
 		if (w.paced && !hitch && measuring)
 		{
+			if (plan.waits != m_usual_waits)
+			{
+				m_usual_waits = plan.waits;
+				m_usual_overslept.clear();
+				m_usual_measured = 0;
+			}
+			const std::array<double, kWaitGroupCount> in_frame = OversleptInFrame(w, plan);
 			if (HasSleep(plan))
 			{
 				const double usual = m_usual_longest.size() >= 4 ? Median(m_usual_longest) : 0.0;
 				const double excess = (usual > 0 && w.longest_frame_ms > 0) ? std::max(0.0, w.longest_frame_ms - usual) : 0.0;
-				counted = w.late && OversleptInFrame(w, plan) >= std::max(m_policy.oversleep_floor_ms, excess);
+				counted = w.late && OversleptPastUsual(in_frame, excess);
 				SleepEntry& e = EntryFor(plan.waits);
 				e.asleep.windows++;
 				if (counted)
@@ -870,6 +909,9 @@ namespace Placement
 			}
 			if (!w.late && w.longest_frame_ms > 0)
 				PushBounded(m_usual_longest, w.longest_frame_ms, m_policy.usual_windows);
+			if (!w.late)
+				PushBounded(m_usual_overslept, in_frame, m_policy.oversleep_windows);
+			m_usual_measured++;
 		}
 
 		if (!m_trial && !hitch)

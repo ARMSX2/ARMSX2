@@ -86,12 +86,13 @@
 //               A late frame does not undo a sleeping trial: it is counted, as below.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
-// of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits overslept enough to have
-// made (ControllerWindow::overslept, oversleep_floor_ms). Until a verdict a sleep is undecided, and a kept undecided sleep
-// is on: a boot starts with it, and a counted late frame only counts. Off for good needs verdict_min_windows windows
-// asleep and its last kOffLateFrames counted late frames within (kOffLateFrames - 1) x off_every_windows windows of each
-// other, or look_misses looks that missed their saving; no plan with all of its groups asleep is then tried or kept. The
-// verdict holds until the record is reset.
+// of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
+// oversleeping past what they oversleep in this session's windows without one (ControllerWindow::overslept,
+// oversleep_floor_ms). Until a verdict a sleep is undecided, and a kept undecided sleep is on: a boot starts with it,
+// and a counted late frame only counts. Off for good needs verdict_min_windows windows asleep and its last
+// kOffLateFrames counted late frames within (kOffLateFrames - 1) x off_every_windows windows of each other, or
+// look_misses looks that missed their saving; no plan with all of its groups asleep is then tried or kept. The verdict
+// holds until the record is reset.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -211,15 +212,27 @@ namespace Placement
 		/// The counts are handed out to store at every event and every this many counted windows (10 s) besides: what a
 		/// boot counted after the last of them is lost when it ends.
 		uint32_t counts_save_windows = 20;
-		/// A late window counts against a sleep only when the plan's sleeping waits overslept in one of the game's frames
-		/// (OversleptInFrame) at least as much as the window's longest frame is over the usual one (the median of the last
-		/// usual_windows settled windows without a late frame), and at least this much. Without the oversleep the frame
-		/// would have been no longer than usual, so it was the sleep that made it late. Under the floor the sleeping waits
-		/// woke as any thread wakes: on the M2 the limiter's sleep wakes about 5 us late at its 1 us timer slack and a wait
-		/// for work 7 to 11 us after its release, a 30 fps frame holds four of the limiter's sleeps, and the window's
-		/// longest frame moves by a millisecond or two with nothing asleep. A late frame there is the game's (Spider-Man 3's
-		/// night scene on the SD865, 104 s, late with a frame of the usual length).
+		/// A late window counts against a sleep only for what its waits overslept past their usual. Each sleeping
+		/// group's oversleep in one of the game's frames (OversleptInFrame) is set against its figures in the last
+		/// oversleep_windows settled windows without a late frame under the same sleeping waits: this session's only,
+		/// started over when the sleeping waits change. The window counts when what the groups overslept past each
+		/// one's largest there comes to at least this floor, and the plan's oversleep past its median there is at least
+		/// what the window's longest frame is over the usual one (the median of the last usual_windows settled windows
+		/// without a late frame): with less, the frame would have been no longer than usual without it. Until there are
+		/// oversleep_min_windows such windows nothing counts, except that a set which has had twice that many windows
+		/// under it and still lacks them is judged by its whole oversleep in a frame, against this floor and the
+		/// frame's excess. A sleep that made every window late would build no usual, and the limiter's sleep has no
+		/// look to catch it otherwise.
+		/// What a set of waits oversleeps in an ordinary window, its tail included, is paid in every window under it
+		/// and did not make one late. On the RG 477V the limiter asleep alone oversleeps 0.7 to 1.1 ms a frame at the
+		/// median and 3.7 to 4.7 at the 99th percentile, and 5.8 ms at the median with the GS thread's wait for work
+		/// asleep too: a fixed 1 ms would count about every second late window there, whatever made it late. Over the
+		/// Duo's and the RG 477V's window records, a late window with a frame of the usual length counts in at most
+		/// 0.8% of them, and one where the limiter woke 8 ms later than it did in 94%. Against the largest of 20
+		/// windows, counting from 4, up to 2.8% counted; against each group's second largest of the 80, up to 1.7%.
 		double oversleep_floor_ms = 1.0;
+		uint32_t oversleep_windows = 80;
+		uint32_t oversleep_min_windows = 16;
 		uint32_t usual_windows = 20;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
@@ -699,9 +712,14 @@ namespace Placement
 		bool OffBase() const;
 		Forget LossOrSession() const;
 		std::string OffBaseNote() const;
-		/// The most the plan's sleeping waits can have overslept in one of the game's frames in this window, ms: each sleeping
-		/// group's largest single oversleep, plus its average over the vsyncs of one frame.
-		double OversleptInFrame(const ControllerWindow& w, const Plan& plan) const;
+		/// The most each of the plan's sleeping waits can have overslept in one of the game's frames in this window,
+		/// ms: the group's largest single oversleep, plus its average over the vsyncs of one frame; 0 for a group that
+		/// spins.
+		std::array<double, kWaitGroupCount> OversleptInFrame(const ControllerWindow& w, const Plan& plan) const;
+		/// The sleeping waits overslept `in_frame` past their usual (oversleep_floor_ms), and enough past it to have
+		/// made a frame `excess` ms over the usual one. A set still without a usual after twice oversleep_min_windows
+		/// windows is judged by its whole oversleep.
+		bool OversleptPastUsual(const std::array<double, kWaitGroupCount>& in_frame, double excess) const;
 		/// A kept plan with a sleeping wait saw a late frame its waits could have made: ruled off when the counts say so.
 		std::optional<ControllerAction> GuardSleep(bool counted);
 		/// The entry for `waits`, made where there is none.
@@ -743,6 +761,12 @@ namespace Placement
 		double m_backoff_until = 0;
 		/// The longest frame of the last counted windows without a late frame.
 		std::vector<double> m_usual_longest;
+		/// The waits of the last counted window, and OversleptInFrame of the last counted windows without a late frame
+		/// under them.
+		std::array<Wait, kWaitGroupCount> m_usual_waits{};
+		std::vector<std::array<double, kWaitGroupCount>> m_usual_overslept;
+		/// Windows counted under m_usual_waits since m_usual_overslept last started over, late ones included.
+		uint32_t m_usual_measured = 0;
 		std::optional<SecondLook> m_second_look;
 		std::optional<Bracket> m_bracket;
 
