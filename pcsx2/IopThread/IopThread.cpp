@@ -304,7 +304,9 @@ namespace IopThread
 					if (!WorkAvailable())
 					{
 						m_parks.Add();
-						m_sema.WaitForWork();
+						const u64 late = m_sema.WaitForWork();
+						if (!watch_long)
+							Placement::NoteOversleep(Placement::WaitGroup::IOPForWork, late);
 					}
 					m_sleep.sleeping.store(false, std::memory_order_relaxed);
 					break;

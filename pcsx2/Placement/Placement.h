@@ -63,6 +63,14 @@ namespace Placement
 		Sleep,
 	};
 
+	/// How late a wait group's sleeping waits ran again over a window, ms (WaitPolicy.h, NoteOversleep): in all, and the
+	/// largest single one.
+	struct Oversleep
+	{
+		double total_ms = 0;
+		double largest_ms = 0;
+	};
+
 	struct Processor
 	{
 		u32 id = 0; // the OS's number; the mask bit. Ids of 64 and above are not used.

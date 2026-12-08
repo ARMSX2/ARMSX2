@@ -367,7 +367,8 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	// both sides turned every read into two kernel wake-ups. Bounded and learnt (ReadSpinLearner).
 	SetEvent();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
-	if (Placement::WaitSpins(Placement::WaitGroup::EEOnGS) && s_ee_read_spin.ShouldSpin())
+	const bool spins = Placement::WaitSpins(Placement::WaitGroup::EEOnGS);
+	if (spins && s_ee_read_spin.ShouldSpin())
 	{
 		Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
 		const u64 spin_begin = GetCPUTicks();
@@ -375,9 +376,13 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 			pxFailRel("MTGS Thread Died");
 		s_ee_read_spin.Record(GetCPUTicks() - spin_begin);
 	}
-	else if (!s_sem_event.WaitForEmpty())
+	else
 	{
-		pxFailRel("MTGS Thread Died");
+		// The learnt rule's own sleeps, in a spinning group, are not the group's sleep.
+		u64 late = 0;
+		if (!s_sem_event.WaitForEmpty(spins ? nullptr : &late))
+			pxFailRel("MTGS Thread Died");
+		Placement::NoteOversleep(Placement::WaitGroup::EEOnGS, late);
 	}
 	EECycleRateSampler::EndGSWait(wait_begin);
 }
@@ -433,8 +438,12 @@ void MTGS::MainLoop()
 			}
 			else
 			{
+				// Only a wait the group's sleep took from the spin is the sleep's: one after a served read.
+				const bool group_sleep = s_read_fifo_served && !Placement::WaitSpins(Placement::WaitGroup::GSForWork);
 				s_read_fifo_served = false;
-				s_sem_event.WaitForWork();
+				const u64 late = s_sem_event.WaitForWork();
+				if (group_sleep)
+					Placement::NoteOversleep(Placement::WaitGroup::GSForWork, late);
 			}
 			mtvu_lock.lock();
 		}
@@ -570,7 +579,7 @@ void MTGS::MainLoop()
 							vu1Thread.semaXGkick.WaitWithSpin();
 						}
 						else
-							vu1Thread.semaXGkick.Wait();
+							Placement::NoteOversleep(Placement::WaitGroup::GSForWork, vu1Thread.semaXGkick.Wait());
 						mtvu_lock.lock();
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
@@ -879,6 +888,8 @@ void MTGS::GenericStall(uint size)
 
 		if (somedone > 0x80 || !Placement::WaitSpins(Placement::WaitGroup::EEOnGS))
 		{
+			// A wait for a large stretch of ring sleeps whatever the group does: only a small one is the group's sleep.
+			const bool group_sleep = somedone <= 0x80;
 			pxAssertMsg(s_SignalRingEnable == 0, "MTGS Thread Synchronization Error");
 			s_SignalRingPosition.store(somedone, std::memory_order_release);
 
@@ -888,7 +899,9 @@ void MTGS::GenericStall(uint size)
 			{
 				s_SignalRingEnable.store(true, std::memory_order_release);
 				SetEvent();
-				s_sem_OnRingReset.Wait();
+				const u64 late = s_sem_OnRingReset.Wait();
+				if (group_sleep)
+					Placement::NoteOversleep(Placement::WaitGroup::EEOnGS, late);
 				readpos = s_ReadPos.load(std::memory_order_acquire);
 				//Console.WriteLn( Color_Blue, "(EEcore Awake) Report!\tringpos=0x%06x", readpos );
 

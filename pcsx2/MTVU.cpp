@@ -160,7 +160,7 @@ void VU_Thread::ExecuteRingBuffer()
 			semaEvent.WaitForWorkWithSpin();
 		}
 		else
-			semaEvent.WaitForWork();
+			Placement::NoteOversleep(Placement::WaitGroup::VU1ForWork, semaEvent.WaitForWork());
 		if (m_shutdown_flag.load(std::memory_order_acquire))
 			break;
 

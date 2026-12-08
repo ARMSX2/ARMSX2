@@ -3,6 +3,8 @@
 
 #include "Placement/WaitPolicy.h"
 
+#include "common/HostSys.h"
+
 namespace Placement
 {
 	namespace
@@ -27,6 +29,19 @@ namespace Placement
 	{
 		// Value-initialised: every group Spin.
 		constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_wait_policy{};
+		constinit std::array<OversleepCounter, kWaitGroupCount> s_oversleep{};
+	}
+
+	std::array<Oversleep, kWaitGroupCount> TakeOversleep()
+	{
+		const double ms_per_tick = 1e3 / static_cast<double>(GetTickFrequency());
+		std::array<Oversleep, kWaitGroupCount> out{};
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+		{
+			out[g].total_ms = static_cast<double>(Detail::s_oversleep[g].total.exchange(0, std::memory_order_relaxed)) * ms_per_tick;
+			out[g].largest_ms = static_cast<double>(Detail::s_oversleep[g].largest.exchange(0, std::memory_order_relaxed)) * ms_per_tick;
+		}
+		return out;
 	}
 
 	void SetWaitPolicy(WaitGroup group, Wait wait)

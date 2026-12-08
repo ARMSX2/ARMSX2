@@ -255,17 +255,25 @@ namespace ThreadObserver
 				by_group += fmt::format("{}\"{}\":{:.3f}", g ? "," : "", name, d.spin_by_group_ms[g]);
 			}
 
+			// How late each group's sleeping waits ran again: in all, and the largest one.
+			std::string overslept;
+			for (size_t g = 0; g < Placement::kWaitGroupCount; g++)
+			{
+				overslept += fmt::format("{}\"{}\":[{:.3f},{:.3f}]", g ? "," : "", Placement::WaitGroupName(static_cast<Placement::WaitGroup>(g)),
+					rec.overslept[g].total_ms, rec.overslept[g].largest_ms);
+			}
+
 			// The plan and the waits are the ones in effect when the record is written out.
 			return fmt::format(
 				"{{\"seq\":{},\"window_ms\":{:.1f},\"frames\":{},\"fps\":{:.2f},\"frame_ms_max\":{:.3f},"
 				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"ee_cycles\":{},\"vu1_cycles\":{},\"iop_cycles\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
 				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
-				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},"
+				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},\"overslept_ms\":{{{}}},"
 				"\"classes\":[{}],\"threads\":{{{}}}}}",
 				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
 				rec.gs_prims, rec.vu1_programs, rec.ee_cycles, rec.vu1_cycles, rec.iop_cycles, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
 				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
-				Placement::ActivePlanText(), WaitsJson(), by_group, class_text, threads);
+				Placement::ActivePlanText(), WaitsJson(), by_group, overslept, class_text, threads);
 		}
 
 #if defined(__linux__)
@@ -429,6 +437,7 @@ namespace ThreadObserver
 			rec.seconds = window_s;
 			rec.frames = frames;
 			rec.frame_ms_max = longest;
+			rec.overslept = Placement::TakeOversleep();
 			d.speed = PerformanceMetrics::GetSpeed();
 			{
 				timespec ts = {};
@@ -741,6 +750,7 @@ namespace ThreadObserver
 			std::unique_lock lock(s_window_mutex);
 			s_window = {};
 		}
+		Placement::TakeOversleep(); // the first window counts from here
 		s_sampler = std::thread(SamplerMain);
 #endif
 	}

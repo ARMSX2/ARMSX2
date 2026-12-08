@@ -18,6 +18,29 @@
 //  Semaphore Implementations
 // --------------------------------------------------------------------------------------
 
+namespace
+{
+	/// How long after the stamped release the calling thread runs again, in GetCPUTicks() units.
+	u64 SinceRelease(const std::atomic<u64>& released)
+	{
+		const u64 now = GetCPUTicks();
+		const u64 at = released.load(std::memory_order_relaxed);
+		return now > at ? now - at : 0;
+	}
+} // namespace
+
+void Threading::WorkSema::ReleaseWorker()
+{
+	m_work_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	m_sema.Post();
+}
+
+void Threading::WorkSema::ReleaseEmptyWaiter()
+{
+	m_empty_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	m_empty_sema.Post();
+}
+
 bool Threading::WorkSema::CheckForWork()
 {
 	s32 value = m_state.load(std::memory_order_relaxed);
@@ -37,13 +60,13 @@ bool Threading::WorkSema::CheckForWork()
 
 	// this means we're empty, so notify any waiters
 	if (value & STATE_FLAG_WAITING_EMPTY)
-		m_empty_sema.Post();
+		ReleaseEmptyWaiter();
 
 	// no work to do
 	return false;
 }
 
-void Threading::WorkSema::WaitForWork()
+u64 Threading::WorkSema::WaitForWork()
 {
 	// State change:
 	// SLEEPING, SPINNING: This is the worker thread and it's clearly not asleep or spinning, so these states should be impossible
@@ -56,11 +79,14 @@ void Threading::WorkSema::WaitForWork()
 	if (IsReadyForSleep(value))
 	{
 		if (value & STATE_FLAG_WAITING_EMPTY)
-			m_empty_sema.Post();
+			ReleaseEmptyWaiter();
 		m_sema.Wait();
+		const u64 late = SinceRelease(m_work_released);
 		// Acknowledge any additional work added between wake up request and getting here
 		m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
+		return late;
 	}
+	return 0;
 }
 
 void Threading::WorkSema::WaitForWorkWithSpin()
@@ -72,7 +98,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 		if (m_state.compare_exchange_weak(value, STATE_SPINNING, std::memory_order_release, std::memory_order_relaxed))
 		{
 			if (value & STATE_FLAG_WAITING_EMPTY)
-				m_empty_sema.Post();
+				ReleaseEmptyWaiter();
 			value = STATE_SPINNING;
 			break;
 		}
@@ -95,7 +121,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 	m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
 }
 
-bool Threading::WorkSema::WaitForEmpty()
+bool Threading::WorkSema::WaitForEmpty(u64* late)
 {
 	s32 value = m_state.load(std::memory_order_acquire);
 	while (true)
@@ -108,6 +134,8 @@ bool Threading::WorkSema::WaitForEmpty()
 	}
 	pxAssertMsg(!(value & STATE_FLAG_WAITING_EMPTY), "Multiple threads attempted to wait for empty (not currently supported)");
 	m_empty_sema.Wait();
+	if (late)
+		*late = SinceRelease(m_empty_released);
 	return !IsDead(m_state.load(std::memory_order_relaxed));
 }
 
@@ -137,12 +165,25 @@ void Threading::WorkSema::Kill()
 {
 	s32 value = m_state.exchange(std::numeric_limits<s32>::min(), std::memory_order_release);
 	if (value & STATE_FLAG_WAITING_EMPTY)
-		m_empty_sema.Post();
+		ReleaseEmptyWaiter();
 }
 
 void Threading::WorkSema::Reset()
 {
 	m_state = STATE_RUNNING_0;
+}
+
+void Threading::UserspaceSemaphore::Release(int count)
+{
+	m_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	for (int i = 0; i < count; i++)
+		m_sema.Post();
+}
+
+u64 Threading::UserspaceSemaphore::SleepUntilPosted()
+{
+	m_sema.Wait();
+	return SinceRelease(m_released);
 }
 
 void Threading::UserspaceSemaphore::WaitWithSpin()

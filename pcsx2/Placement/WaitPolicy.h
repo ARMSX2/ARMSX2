@@ -26,6 +26,16 @@
 //
 // A site reads its group with one relaxed load. A learnt per-site rule (MTGS's ReadSpinLearner)
 // still decides inside a spinning group and is not consulted in a sleeping one.
+//
+// Every wait that sleeps because its group sleeps says how late it ran again (NoteOversleep): from
+// when it was due to wake, the limiter's deadline, or the moment the thread that ended the wait
+// released it (stamped by that thread on the path that wakes a sleeper, Threading::WorkSema and
+// Threading::UserspaceSemaphore), to when it ran. A wait that sleeps in a spinning group too (the GS
+// thread's wait for work outside a read burst, the EE's wait for a large stretch of ring) is not the
+// group's sleep and is not counted. Not timed: the GS front thread's wait for a back-queue node
+// (GSBackQueue::SpaceWait), a full queue, whose short timed sleep ends at its timeout as often as at a
+// post. The IOP thread sleeps after its watch in both policies; while its group sleeps, all its
+// sleeps are counted, which is more than the sleep's own share.
 
 #include "Placement/Placement.h"
 
@@ -42,6 +52,15 @@ namespace Placement
 	namespace Detail
 	{
 		extern constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_wait_policy;
+
+		/// Per group, in GetCPUTicks() units: how late its sleeping waits ran again in all, and the largest single one,
+		/// since the thread observer last took them.
+		struct alignas(64) OversleepCounter
+		{
+			std::atomic<u64> total{0};
+			std::atomic<u64> largest{0};
+		};
+		extern constinit std::array<OversleepCounter, kWaitGroupCount> s_oversleep;
 	}
 
 	/// For the sites: true when the group spins.
@@ -49,6 +68,22 @@ namespace Placement
 	{
 		return Detail::s_wait_policy[static_cast<size_t>(group)].load(std::memory_order_relaxed) == Wait::Spin;
 	}
+
+	/// For the sites: a wait that slept because `group` sleeps ran again `ticks` (GetCPUTicks() units) after it was due.
+	/// An atomic add, a load and at most a store; nothing for 0. The largest is kept with a plain store: two threads of one
+	/// group (the GS back group) can lose each other's at the same moment, which only makes the figure a little low.
+	__forceinline_odr void NoteOversleep(WaitGroup group, u64 ticks)
+	{
+		if (ticks == 0)
+			return;
+		Detail::OversleepCounter& c = Detail::s_oversleep[static_cast<size_t>(group)];
+		c.total.fetch_add(ticks, std::memory_order_relaxed);
+		if (ticks > c.largest.load(std::memory_order_relaxed))
+			c.largest.store(ticks, std::memory_order_relaxed);
+	}
+
+	/// Each group's oversleep since the last call, ms, and the counters back to zero: once a window, by the thread observer.
+	std::array<Oversleep, kWaitGroupCount> TakeOversleep();
 
 	/// The plan's policy for a group (Placement::ApplyWaits). A forced policy wins over it until released.
 	static_assert(kWaitGroupCount + 1 == Threading::kSpinGroups, "spin time is counted per wait group, then ungrouped");

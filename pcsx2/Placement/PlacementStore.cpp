@@ -243,20 +243,13 @@ namespace Placement
 			return c;
 		}
 
-		// "<spin late>/<spin windows> <stretch at> <waits>:<late>/<windows>[:off|:stays] ...", waits in WaitGroup order;
-		// nothing when any part does not read.
+		// "<waits>:<late>/<windows>[:off] ...", waits in WaitGroup order; nothing when any part does not read, which is
+		// what a line of the earlier form (a spinning count and a stretch first) gives.
 		SleepCounts DecodeSleepCounts(const std::string& value)
 		{
 			std::istringstream in(value);
-			std::string spin, stretch, word;
+			std::string word;
 			SleepCounts c;
-			if (!(in >> spin >> stretch))
-				return {};
-			const std::optional<LateCount> s = DecodeLateCount(spin);
-			const auto r = std::from_chars(stretch.data(), stretch.data() + stretch.size(), c.stretch_at);
-			if (!s || r.ec != std::errc() || r.ptr != stretch.data() + stretch.size())
-				return {};
-			c.spin = *s;
 			while (in >> word)
 			{
 				const size_t colon = word.find(':');
@@ -268,11 +261,10 @@ namespace Placement
 				const size_t verdict = word.find(':', colon + 1);
 				const std::optional<LateCount> a = DecodeLateCount(std::string_view(word).substr(colon + 1, verdict - colon - 1));
 				const std::string_view v = verdict == std::string::npos ? std::string_view() : std::string_view(word).substr(verdict + 1);
-				if (!a || std::find(e.waits.begin(), e.waits.end(), Wait::Sleep) == e.waits.end() ||
-					(verdict != std::string::npos && v != "off" && v != "stays"))
+				if (!a || std::find(e.waits.begin(), e.waits.end(), Wait::Sleep) == e.waits.end() || (verdict != std::string::npos && v != "off"))
 					return {};
 				e.asleep = *a;
-				e.verdict = v == "off" ? SleepVerdict::Off : v == "stays" ? SleepVerdict::Stays : SleepVerdict::Undecided;
+				e.verdict = v == "off" ? SleepVerdict::Off : SleepVerdict::Undecided;
 				c.sleeps.push_back(e);
 			}
 			return c;
@@ -357,14 +349,14 @@ namespace Placement
 
 	void WriteSleepCounts(SettingsInterface& si, const std::string& signature, const SleepCounts& counts)
 	{
-		std::string text = fmt::format("{}/{} {}", counts.spin.late, counts.spin.windows, counts.stretch_at);
+		std::string text;
 		for (const SleepEntry& e : counts.sleeps)
 		{
-			text += ' ';
+			if (!text.empty())
+				text += ' ';
 			for (Wait w : e.waits)
 				text += w == Wait::Sleep ? 'S' : 's';
-			text += fmt::format(":{}/{}{}", e.asleep.late, e.asleep.windows,
-				e.verdict == SleepVerdict::Off ? ":off" : e.verdict == SleepVerdict::Stays ? ":stays" : "");
+			text += fmt::format(":{}/{}{}", e.asleep.late, e.asleep.windows, e.verdict == SleepVerdict::Off ? ":off" : "");
 		}
 		AutoTune::WriteStoreVersion(si);
 		si.SetStringValue(AutoTune::kStoreSection, (std::string(kSleepPrefix) + signature).c_str(), text.c_str());

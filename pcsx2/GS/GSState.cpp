@@ -948,7 +948,7 @@ void GSState::BackThreadLoop()
 			m_chan->sema.WaitForWorkWithSpin();
 		}
 		else
-			m_chan->sema.WaitForWork();
+			Placement::NoteOversleep(Placement::WaitGroup::GSBack, m_chan->sema.WaitForWork());
 
 		if (m_back_thread_exit.load(std::memory_order_acquire))
 			break;

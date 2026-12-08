@@ -3234,7 +3234,8 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// host-defined, so this has to divide by GetTickFrequency() rather than scale by a constant.
 	const s32 msec = static_cast<s32>((sDeltaTime * -1000) / static_cast<s64>(GetTickFrequency()));
 
-	if (!Placement::WaitSpins(Placement::WaitGroup::FrameLimiter))
+	const bool asleep = !Placement::WaitSpins(Placement::WaitGroup::FrameLimiter);
+	if (asleep)
 	{
 		// Sleep to the deadline, and the spin below finds it passed. At a thread's default timer
 		// slack (50 us) a sleep of 2 to 14 ms wakes 55 us late at the median on the M2; at 1 us it
@@ -3274,6 +3275,9 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// the counter bare - the hint keeps the co-resident cores' throughput and cuts power.
 	// The spin's first and last clock reads are the loop's own, so timing it costs nothing.
 	const u64 spin_begin = GetCPUTicks();
+	// A sleep to the deadline ran again this late; the spin's first clock read says when.
+	if (asleep && spin_begin > uExpectedEnd)
+		Placement::NoteOversleep(Placement::WaitGroup::FrameLimiter, spin_begin - uExpectedEnd);
 	u64 spin_now = spin_begin;
 	while (spin_now < uExpectedEnd)
 	{

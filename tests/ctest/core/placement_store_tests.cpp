@@ -351,12 +351,10 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 	const Plan gs = GsSleeping(host, Fixed(false, false, true));
 
 	SleepCounts counts;
-	counts.spin = {2, 400};
-	counts.stretch_at = 512;
 	counts.sleeps.push_back({limiter.waits, {3, 900}, SleepVerdict::Undecided});
-	counts.sleeps.push_back({gs.waits, {0, 350}, SleepVerdict::Stays});
+	counts.sleeps.push_back({gs.waits, {4, 350}, SleepVerdict::Off});
 	WriteSleepCounts(game, sig, counts);
-	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "2/400 512 ssssSs:3/900 sSssss:0/350:stays");
+	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "ssssSs:3/900 sSssss:4/350:off");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, counts);
 	EXPECT_EQ(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleeps, SleepCounts{})
 		<< "another layout's counts are its own";
@@ -373,8 +371,10 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 	EXPECT_EQ(r.kept->WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 	EXPECT_EQ(r.kept->WaitOf(WaitGroup::VU1ForWork), Wait::Sleep);
 
-	// A malformed line is not read at all; the lines of earlier builds are not read.
-	for (const char* bad : {"2/400", "5/4 0", "2/400 x", "2/400 0 ssssSs:3", "2/400 0 ssssSx:3/900", "2/400 0 ssssss:0/9", "2/400 0 ssssSs:3/900:maybe"})
+	// A malformed line is not read at all, and neither is one of the earlier form, which began with the spinning count
+	// and the stretch and counted late frames by another rule; the lines of earlier builds are not read.
+	for (const char* bad : {"2/400 512 ssssSs:3/900 sSssss:0/350:stays", "2/400 0 ssssSs:3/900", "ssssSs:3", "ssssSx:3/900", "ssssss:0/9",
+			 "ssssSs:3/900:maybe", "ssssSs:3/900:stays", "ssssSs:9/4"})
 	{
 		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str(), bad);
 		EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{}) << bad;
