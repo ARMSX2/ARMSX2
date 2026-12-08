@@ -494,9 +494,7 @@ internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Flo
     val y0 = -vm; val y1 = h + vm
     val pos = floatArrayOf(l, y0, r, y0, l, y1, r, y0, l, y1, r, y1)
     val col = intArrayOf(c(x0, t0), c(x1, t0), c(x0, t1), c(x1, t0), c(x0, t1), c(x1, t1))
-    drawIntoCanvas { cv ->
-        cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
-    }
+    drawIntoCanvas { cv -> cv.nativeCanvas.drawGouraud(pos, col) }
     // The BIOS's black strips under the top bar and the hints, but in Full Screen, where the room
     // runs on under them (and a detail's shade with it).
     if (Ps2Aspect.full) {
@@ -507,6 +505,16 @@ internal fun DrawScope.browserRoom(unit: Float, tint: Color? = null, margin: Flo
     drawRect(Color.Black, topLeft = Offset(l, 392f * unit), size = Size(r - l, h - 392f * unit))
     tint?.let { drawRect(it, topLeft = Offset(l, 56f * unit), size = Size(r - l, 336f * unit)) }
 }
+
+/**
+ * Gouraud triangles: [pos] holds each vertex's x and y, [col] its colour. The paint is white, never
+ * the default black: the first Android 13 releases blend the paint's colour into the vertices'
+ * when there is no shader, and a black paint draws every triangle black there.
+ */
+internal fun android.graphics.Canvas.drawGouraud(pos: FloatArray, col: IntArray) =
+    drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, GOURAUD_PAINT)
+
+private val GOURAUD_PAINT = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
 
 /**
  * How a grid's rows run: the console's four rows of icons 64 apart, whose icons stand on their row
@@ -1541,9 +1549,7 @@ private fun DrawScope.infoWash(sys: com.armsx2.memcard.Ps2IconSys, unit: Float, 
     val k = sys.backgroundRaw
     val pos = floatArrayOf(l, t, r, t, l, b, r, t, l, b, r, b)
     val col = intArrayOf(alpha or k[0], alpha or k[1], alpha or k[2], alpha or k[1], alpha or k[2], alpha or k[3])
-    drawIntoCanvas { cv ->
-        cv.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, col, 0, null, 0, 0, android.graphics.Paint())
-    }
+    drawIntoCanvas { cv -> cv.nativeCanvas.drawGouraud(pos, col) }
 }
 
 /** A save's icon.sys, read off its card (its title's lines, its colours), whether or not its icon draws. */

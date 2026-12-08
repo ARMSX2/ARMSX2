@@ -49,7 +49,6 @@ internal object Ps2SecondScreen {
      * the player's own. A change eases over as the menus' rooms do.
      */
     class Room : Drawable() {
-        private val paint = Paint()
         /** The colour drawn, easing from [from] to [to] since [easeStart]; the console's grey is white here. */
         private var from = WHITE
         private var to = WHITE
@@ -73,7 +72,7 @@ internal object Ps2SecondScreen {
             val r = bounds.right.toFloat(); val b = bounds.bottom.toFloat()
             val pos = floatArrayOf(l, t, r, t, l, b, r, t, l, b, r, b)
             val cols = intArrayOf(corner(0f, true), corner(1f, true), corner(0f, false), corner(1f, true), corner(0f, false), corner(1f, false))
-            canvas.drawVertices(Canvas.VertexMode.TRIANGLES, pos.size, pos, 0, null, 0, cols, 0, null, 0, 0, paint)
+            canvas.drawGouraud(pos, cols)
             // Drawn again while the colour moves (the panel's own tick sees a setting change).
             if (cycling || now - easeStart < EASE_MS) {
                 unscheduleSelf(redraw)
