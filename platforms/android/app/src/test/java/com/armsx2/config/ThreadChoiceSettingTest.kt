@@ -6,13 +6,15 @@ import com.armsx2.ui.settingshub.resetCategory
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
 /**
  * The VU1 thread, the IOP thread and the GS split are Auto / On / Off choices (0 / 1 / 2), Auto by default. The core
- * reads them from VU1ThreadChoice, IOPThreadChoice and GSSplitChoice. The on/off switches they replace are not carried
- * over: an old save loads as Auto for all three.
+ * reads them from VU1ThreadChoice, IOPThreadChoice and GSSplitChoice. The global on/off switches they replace are not
+ * carried over: an old global save loads as Auto for all three. A game's own switches are the player's, and become its
+ * On or Off (ConfigStore.migrateGameThreadChoices).
  */
 class ThreadChoiceSettingTest {
     private lateinit var prefs: FakeSharedPreferences
@@ -129,6 +131,67 @@ class ThreadChoiceSettingTest {
         assertFalse(stored.has("iopThread"))
         assertFalse(stored.has("gsBackThreadMode"))
         assertEquals(56, stored.getInt("audioVolume"))
+    }
+
+    @Test
+    fun aGamesOldSwitchesBecomeItsChoices() {
+        val blob = JSONObject().put("mtvu", false).put("iopThread", true).put("gsBackThreadMode", 1).put("audioVolume", 56)
+        val moved = ConfigStore.withThreadChoicesMigrated(blob, null)!!
+        assertEquals(off, moved.getInt("vu1ThreadChoice"))
+        assertEquals(on, moved.getInt("iopThreadChoice"))
+        assertEquals(on, moved.getInt("gsSplitChoice"))
+        assertFalse(moved.has("mtvu"))
+        assertFalse(moved.has("iopThread"))
+        assertFalse(moved.has("gsBackThreadMode"))
+        assertEquals(56, moved.getInt("audioVolume"))
+        assertEquals(Triple(off, on, on), Settings.merge(Settings(), moved).threadChoices())
+
+        val offs = ConfigStore.withThreadChoicesMigrated(JSONObject().put("iopThread", false).put("gsBackThreadMode", 0), null)!!
+        assertEquals(off, offs.getInt("iopThreadChoice"))
+        assertEquals(off, offs.getInt("gsSplitChoice"))
+        assertFalse(offs.has("vu1ThreadChoice"))
+    }
+
+    @Test
+    fun aGameWithoutTheOldSwitchesIsLeftAloneAndAChoiceItHasStays() {
+        assertNull(ConfigStore.withThreadChoicesMigrated(JSONObject().put("vu1ThreadChoice", on), null))
+        val moved = ConfigStore.withThreadChoicesMigrated(JSONObject().put("mtvu", false).put("vu1ThreadChoice", auto), null)!!
+        assertEquals(auto, moved.getInt("vu1ThreadChoice"))
+        assertFalse(moved.has("mtvu"))
+    }
+
+    @Test
+    fun aSwitchAutoTuneWroteIsNotThePlayers() {
+        val blob = JSONObject().put("iopThread", true).put("gsBackThreadMode", 1)
+        val priors = JSONObject()
+            .put("iopThread", JSONObject().put("committed", true))
+            .put("gsBackThreadMode", JSONObject().put("prior", 0).put("committed", 1))
+        val moved = ConfigStore.withThreadChoicesMigrated(blob, priors)!!
+        assertFalse("the game had no switch of its own before auto-tune", moved.has("iopThreadChoice"))
+        assertEquals("the player's off before auto-tune", off, moved.getInt("gsSplitChoice"))
+
+        // The player changed it after auto-tune: theirs.
+        val changed = ConfigStore.withThreadChoicesMigrated(JSONObject().put("iopThread", false), priors)!!
+        assertEquals(off, changed.getInt("iopThreadChoice"))
+    }
+
+    @Test
+    fun theStoreMovesEveryGamesOldSwitches() {
+        prefs.edit()
+            .putString("config.global", Settings().toJson().toString())
+            .putString("config.game.SLUS-20001", """{"mtvu":false,"audioVolume":56}""")
+            .putString("config.game.SLUS-20002", """{"audioVolume":40}""")
+            .putString("config.game.SLUS-20003", """{"iopThread":true}""")
+            .putString("config.autotune.prior.SLUS-20003", """{"iopThread":{"committed":true}}""")
+            .apply()
+        ConfigStore.migrateGameThreadChoices()
+
+        assertEquals(Triple(off, auto, auto), ConfigStore.resolveForGame("SLUS-20001").threadChoices())
+        val first = JSONObject(prefs.getString("config.game.SLUS-20001", null)!!)
+        assertFalse(first.has("mtvu"))
+        assertEquals(56, first.getInt("audioVolume"))
+        assertEquals("""{"audioVolume":40}""", prefs.getString("config.game.SLUS-20002", null))
+        assertNull("auto-tune's switch leaves an empty game behind", prefs.getString("config.game.SLUS-20003", null))
     }
 
     @Test

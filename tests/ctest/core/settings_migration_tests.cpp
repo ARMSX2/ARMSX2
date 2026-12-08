@@ -8,6 +8,9 @@
 //     value nobody chose must not leave a thread forced, so all three start at Auto.
 // A file made by SetDefaultSettings is already marked, and whatever the user chooses after a move stays.
 //
+// VMManager::Internal::MigrateGameSettings: a game's own file has the old on/off keys turned into the three-way
+// choices, since there a key is the player's choice, except where auto-tune's record says it wrote the value.
+//
 // In its own file because VMManager.h brings in the Host namespace, which iop_thread_mode_tests.cpp's device helper of
 // the same name would collide with.
 
@@ -19,6 +22,8 @@
 
 #include "common/MemorySettingsInterface.h"
 #include "common/SettingsWrapper.h"
+
+#include "fmt/format.h"
 
 namespace
 {
@@ -211,4 +216,95 @@ TEST(ThreadChoicesMigration, TheTwoMovesAreIndependent)
 	EXPECT_TRUE(Migrate(choices_done));
 	EXPECT_EQ(choices_done.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
 	EXPECT_TRUE(choices_done.ContainsValue(kSpeed, "iopThread")) << "its choices mark was set";
+}
+
+// ---------------------------------------------------------------- a game's own file
+
+namespace
+{
+	ThreadSetting ChoiceIn(const MemorySettingsInterface& si, const char* section, const char* key)
+	{
+		return static_cast<ThreadSetting>(si.GetIntValue(section, key, -1));
+	}
+
+	// An auto-tune Change line as builds with the on/off keys wrote it: lever|section|key|original|new|gain.
+	void WriteAutoTuneChange(MemorySettingsInterface& si, int index, const char* line)
+	{
+		si.SetStringValue("AutoTune", fmt::format("Change.{}", index).c_str(), line);
+	}
+} // namespace
+
+// A game's file holds a key only where the player set it for that game, so an old on/off key there is the player's
+// choice and becomes On or Off.
+TEST(GameThreadChoicesMigration, ThePlayersOldOnOrOffBecomesOnOrOff)
+{
+	for (const bool on : {false, true})
+	{
+		MemorySettingsInterface si;
+		si.SetBoolValue(kSpeed, "vuThread", on);
+		si.SetBoolValue(kSpeed, "iopThread", on);
+		si.SetIntValue("EmuCore/GS", "GSBackThreadMode", on ? 3 : 0);
+		EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+
+		const ThreadSetting want = on ? ThreadSetting::On : ThreadSetting::Off;
+		EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), want);
+		EXPECT_EQ(ChoiceIn(si, kSpeed, "IOPThreadChoice"), want);
+		EXPECT_EQ(ChoiceIn(si, "EmuCore/GS", "GSSplitChoice"), want) << "GSBackThreadMode: 0 off, any other value on";
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+		EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
+	}
+}
+
+TEST(GameThreadChoicesMigration, AKeyTheFileDoesNotHaveIsNotCreated)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "vuThread", false);
+	si.SetIntValue(kSpeed, "EECycleRate", 1);
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), ThreadSetting::Off);
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "IOPThreadChoice"));
+	EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSSplitChoice"));
+	EXPECT_EQ(si.GetIntValue(kSpeed, "EECycleRate", 0), 1);
+
+	MemorySettingsInterface untouched;
+	untouched.SetIntValue(kSpeed, "VU1ThreadChoice", static_cast<int>(ThreadSetting::On));
+	EXPECT_FALSE(VMManager::Internal::MigrateGameSettings(untouched)) << "nothing old in it";
+	EXPECT_EQ(ChoiceIn(untouched, kSpeed, "VU1ThreadChoice"), ThreadSetting::On);
+}
+
+TEST(GameThreadChoicesMigration, AChoiceAlreadyInTheFileStays)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "vuThread", false);
+	si.SetIntValue(kSpeed, "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto));
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), ThreadSetting::Auto);
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+}
+
+// Auto-tune wrote iopThread and GSBackThreadMode into a game's file. A value its record says it wrote is not the
+// player's: the key goes, and what the player had before auto-tune comes back.
+TEST(GameThreadChoicesMigration, AValueAutoTuneWroteIsNotThePlayers)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "iopThread", true);
+	si.SetIntValue("EmuCore/GS", "GSBackThreadMode", 1);
+	WriteAutoTuneChange(si, 0, "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1200");
+	WriteAutoTuneChange(si, 1, "gs-back-thread|EmuCore/GS|GSBackThreadMode|=0|1|0.0700");
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "IOPThreadChoice")) << "the file had no key before auto-tune";
+	EXPECT_EQ(ChoiceIn(si, "EmuCore/GS", "GSSplitChoice"), ThreadSetting::Off) << "the player's 0 before auto-tune";
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+	EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
+}
+
+TEST(GameThreadChoicesMigration, AValueThePlayerChangedAfterAutoTuneIsThePlayers)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "iopThread", false);
+	WriteAutoTuneChange(si, 0, "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1200");
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "IOPThreadChoice"), ThreadSetting::Off);
 }

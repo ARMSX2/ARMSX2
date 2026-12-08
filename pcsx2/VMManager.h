@@ -375,6 +375,14 @@ namespace VMManager
 		/// keeps its own copy of the settings and moves it itself (ConfigStore.migrateIopThreadLag).
 		bool MigrateSettings(SettingsInterface& bsi);
 
+		/// Turns the on/off keys vuThread, iopThread and GSBackThreadMode in a game's own settings file into the
+		/// three-way VU1ThreadChoice, IOPThreadChoice and GSSplitChoice: an old on becomes On, an old off Off. A game's
+		/// file holds a key only where the player set it, so unlike the base file's these are choices. A value the
+		/// file's auto-tune record says auto-tune wrote is not the player's: the file's value from before auto-tune is
+		/// used, and none when it had none. A choice key the file already has stays. The old keys are deleted, so this
+		/// runs once per file. Returns true when it changed the file, so the caller saves it.
+		bool MigrateGameSettings(SettingsInterface& gsi);
+
 		/// Loads early settings. Call once on startup.
 		void LoadStartupSettings();
 

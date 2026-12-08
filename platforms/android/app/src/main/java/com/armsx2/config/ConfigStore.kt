@@ -60,11 +60,57 @@ object ConfigStore {
     internal const val BACKUP_FILENAME = "armsx2-settings.json"
     private fun keyForGame(serial: String) = "config.game.$serial"
 
-    /** Per-game fields no setting reads any more. An old blob can still hold them; the next
-     *  save of that game drops them instead of keeping them as the game's own. The thread
-     *  on/off switches became the Auto/On/Off choices under new names, so an old on/off is not
-     *  carried over. */
+    /** Per-game fields no setting reads any more. A blob that still holds them (one imported after
+     *  [migrateGameThreadChoices] ran) loses them at its next save instead of pinning them again. */
     private val RETIRED_GAME_FIELDS = setOf("mtvu", "iopThread", "gsBackThreadMode")
+
+    /** A game's on/off thread switches as older builds stored them, each with the choice that replaced it. */
+    private val OLD_THREAD_SWITCHES = listOf(
+        "mtvu" to "vu1ThreadChoice",
+        "iopThread" to "iopThreadChoice",
+        "gsBackThreadMode" to "gsSplitChoice",
+    )
+
+    /** An old switch's value: mtvu and iopThread were booleans, gsBackThreadMode a number with 0 for off. */
+    private fun oldSwitchOn(value: Any?): Boolean? = when (value) {
+        is Boolean -> value
+        is Number -> value.toInt() != 0
+        else -> null
+    }
+
+    /**
+     * [blob], a game's own settings, with its old thread switches turned into the Auto/On/Off choices, or null when it
+     * has none. A blob holds a field only because the player set it for that game, so an old on is On and an old off
+     * is Off. A choice the blob already holds stays.
+     *
+     * Auto-tune also wrote iopThread and gsBackThreadMode into a game's blob. Where [priors] (AutoTuneStore's record of
+     * what it committed, and of the player's value before) says the blob still holds auto-tune's value, the player's
+     * earlier value is used, and none when there was none.
+     */
+    internal fun withThreadChoicesMigrated(blob: JSONObject, priors: JSONObject?): JSONObject? {
+        if (OLD_THREAD_SWITCHES.none { blob.has(it.first) }) return null
+        val out = JSONObject(blob.toString())
+        for ((old, choice) in OLD_THREAD_SWITCHES) {
+            if (!out.has(old)) continue
+            var on = oldSwitchOn(out.get(old))
+            out.remove(old)
+            if (out.has(choice)) continue
+            val record = priors?.optJSONObject(old)
+            if (record != null && record.has("committed") && oldSwitchOn(record.get("committed")) == on)
+                on = if (record.has("prior")) oldSwitchOn(record.get("prior")) else null
+            on?.let { out.put(choice, if (it) Settings.THREAD_ON else Settings.THREAD_OFF) }
+        }
+        return out
+    }
+
+    /** Every game's old thread switches moved to its choices ([withThreadChoicesMigrated]). A moved game no longer has
+     *  the old fields, so each moves once. */
+    fun migrateGameThreadChoices() {
+        val moved = allOverrides().mapNotNull { (key, blob) ->
+            withThreadChoicesMigrated(blob, AutoTuneStore.loadPriors(key))?.let { key to it }
+        }.toMap()
+        if (moved.isNotEmpty()) importSettings(moved)
+    }
 
     fun loadGlobal(): Settings {
         val raw = MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)

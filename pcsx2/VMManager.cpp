@@ -734,6 +734,60 @@ bool VMManager::Internal::MigrateSettings(SettingsInterface& bsi)
 	return changed;
 }
 
+bool VMManager::Internal::MigrateGameSettings(SettingsInterface& gsi)
+{
+	// vuThread and iopThread were true or false; GSBackThreadMode was a number, 0 for off and any other for on.
+	struct OldKey
+	{
+		const char* section;
+		const char* key;
+		const char* choice;
+		bool number;
+	};
+	static constexpr OldKey old_keys[] = {
+		{"EmuCore/Speedhacks", "vuThread", "VU1ThreadChoice", false},
+		{"EmuCore/Speedhacks", "iopThread", "IOPThreadChoice", false},
+		{"EmuCore/GS", "GSBackThreadMode", "GSSplitChoice", true},
+	};
+
+	bool changed = false;
+	for (const OldKey& k : old_keys)
+	{
+		std::string text;
+		if (!gsi.GetStringValue(k.section, k.key, &text))
+			continue;
+		gsi.DeleteValue(k.section, k.key);
+		changed = true;
+		if (gsi.ContainsValue(k.section, k.choice))
+			continue;
+
+		const auto on_off = [&k](std::string_view t) -> std::optional<bool> {
+			if (t.empty())
+				return std::nullopt;
+			if (!k.number)
+				return StringUtil::FromChars<bool>(t);
+			const std::optional<int> mode = StringUtil::FromChars<int>(t);
+			return mode ? std::optional<bool>(*mode != 0) : std::nullopt;
+		};
+		std::optional<bool> on = on_off(text);
+
+		// An auto-tune Change line (lever|section|key|original|new|gain) whose new value is what the file holds says
+		// auto-tune wrote it. The original, =<text> or ~ for no key, is what the player had.
+		for (const auto& [name, line] : gsi.GetKeyValueList("AutoTune"))
+		{
+			const std::vector<std::string_view> f = StringUtil::SplitString(line, '|', false);
+			if (!name.starts_with("Change.") || f.size() != 6 || f[1] != k.section || f[2] != k.key || on_off(f[4]) != on)
+				continue;
+			on = f[3].starts_with('=') ? on_off(f[3].substr(1)) : std::nullopt;
+			break;
+		}
+
+		if (on)
+			gsi.SetIntValue(k.section, k.choice, static_cast<int>(*on ? ThreadSetting::On : ThreadSetting::Off));
+	}
+	return changed;
+}
+
 void VMManager::Internal::LoadStartupSettings()
 {
 	SettingsInterface* bsi = Host::Internal::GetBaseSettingsLayer();
@@ -1366,6 +1420,10 @@ bool VMManager::UpdateGameSettingsLayer()
 			{
 				Console.Error("Failed to parse game settings ini '%s'", new_interface->GetFileName().c_str());
 				new_interface.reset();
+			}
+			else if (Internal::MigrateGameSettings(*new_interface) && !new_interface->Save())
+			{
+				Console.Error("Failed to save game settings ini '%s'", new_interface->GetFileName().c_str());
 			}
 		}
 		else

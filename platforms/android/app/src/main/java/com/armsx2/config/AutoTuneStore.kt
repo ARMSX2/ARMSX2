@@ -339,7 +339,7 @@ object AutoTuneStore {
         }
     }
 
-    private fun loadPriors(settingsKey: String): JSONObject =
+    internal fun loadPriors(settingsKey: String): JSONObject =
         runCatching {
             MainActivityRuntime.prefs.getString(PRIOR_PREFS_KEY + settingsKey, null)?.let { JSONObject(it) }
         }.getOrNull() ?: JSONObject()
