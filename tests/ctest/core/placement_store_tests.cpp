@@ -14,6 +14,7 @@
 #include "common/MemorySettingsInterface.h"
 
 #include <algorithm>
+#include <clocale>
 #include <optional>
 #include <vector>
 
@@ -289,6 +290,34 @@ TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
 	const std::vector<std::string> lines = AutoTune::Describe(game);
 	ASSERT_EQ(lines.size(), 1u);
 	EXPECT_NE(lines[0].find("1 plan(s) tried without benefit"), std::string::npos) << lines[0];
+}
+
+TEST(PlacementStore, ASwitchWithoutAVerdictReadsUnderALocaleWithACommaDecimalSeparator)
+{
+	// Qt sets the locale from the environment. The line is written with a '.', whatever the locale.
+	const char* comma[] = {"de_DE.UTF-8", "de_DE.utf8", "de_DE", "fr_FR.UTF-8", "fr_FR.utf8"};
+	const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+	const char* set = nullptr;
+	for (const char* name : comma)
+	{
+		if (std::setlocale(LC_NUMERIC, name))
+		{
+			set = name;
+			break;
+		}
+	}
+	if (!set)
+		GTEST_SKIP() << "no locale with a comma decimal separator here";
+	const HostView host = View(kSd865);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	const UndecidedSwitch iop{false, false, true, Thread::IOP, 2, 3, 0.0975};
+	WriteUndecided(game, sig, iop);
+	const StoredRecord r = ReadStoredRecord(game, sig, DeriveClasses(host));
+	std::setlocale(LC_NUMERIC, before.c_str());
+	ASSERT_EQ(r.undecided.size(), 1u) << "under " << set;
+	EXPECT_EQ(r.undecided[0].looks, 3u);
+	EXPECT_NEAR(r.undecided[0].gain_sum, 0.0975, 1e-9);
 }
 
 TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheResetClearsIt)

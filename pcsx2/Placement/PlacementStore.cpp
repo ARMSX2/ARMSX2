@@ -6,14 +6,13 @@
 #include "Host.h"
 
 #include "common/SettingsInterface.h"
+#include "common/StringUtil.h"
 
 #include "fmt/format.h"
 #include "fmt/ranges.h"
 
 #include <algorithm>
 #include <charconv>
-#include <cstdio>
-#include <cstring>
 #include <functional>
 #include <map>
 #include <sstream>
@@ -52,24 +51,31 @@ namespace Placement
 			return std::nullopt;
 		}
 
-		// "sessions/looks/gain sum in percent from <iop><split><vu1>": "2/3/9.75 from 001".
+		// "sessions/looks/gain sum in percent from <iop><split><vu1>": "2/3/9.75 from 001". Read without the locale, as it
+		// is written: a '.' whatever the locale.
 		std::optional<UndecidedSwitch> DecodeUndecided(const std::string& text, Thread thread)
 		{
 			UndecidedSwitch u;
 			u.thread = thread;
-			unsigned sessions = 0, looks = 0;
-			double sum = 0;
-			char from[4] = {};
-			int used = 0;
-			if (std::sscanf(text.c_str(), "%u/%u/%lf from %3[01]%n", &sessions, &looks, &sum, from, &used) != 4 ||
-				static_cast<size_t>(used) != text.size() || std::strlen(from) != 3)
+			std::string_view rest = text;
+			const std::optional<u32> sessions = StringUtil::FromChars<u32>(rest, 10, &rest);
+			if (!sessions || !rest.starts_with('/'))
 				return std::nullopt;
-			u.sessions = sessions;
-			u.looks = looks;
-			u.gain_sum = sum / 100.0;
-			u.from_iop = from[0] == '1';
-			u.from_split = from[1] == '1';
-			u.from_vu1 = from[2] == '1';
+			const std::optional<u32> looks = StringUtil::FromChars<u32>(rest.substr(1), 10, &rest);
+			if (!looks || !rest.starts_with('/'))
+				return std::nullopt;
+			const std::optional<double> sum = StringUtil::FromChars<double>(rest.substr(1), &rest);
+			constexpr std::string_view from = " from ";
+			if (!sum || !rest.starts_with(from) || rest.size() != from.size() + 3 ||
+				rest.substr(from.size()).find_first_not_of("01") != std::string_view::npos)
+				return std::nullopt;
+			rest.remove_prefix(from.size());
+			u.sessions = *sessions;
+			u.looks = *looks;
+			u.gain_sum = *sum / 100.0;
+			u.from_iop = rest[0] == '1';
+			u.from_split = rest[1] == '1';
+			u.from_vu1 = rest[2] == '1';
 			return u;
 		}
 		constexpr std::array<const char*, kThreadCount> kMaskNames = {"ee", "gs", "gsback", "vu1m", "iopm"};
