@@ -12,11 +12,17 @@ thread_local constinit std::atomic<u64> Threading::t_spin_time_ns{0};
 thread_local constinit std::array<std::atomic<u64>, Threading::kSpinGroups> Threading::t_group_spin_ns{};
 thread_local constinit u8 Threading::t_spin_group = Threading::kSpinUngrouped;
 
-void Threading::AddSpinTicks(u64 ticks)
+u64 Threading::HostSpinClocks::TicksToNs(u64 ticks)
 {
 	const u64 freq = GetTickFrequency();
 	// Split so that ticks * 1e9 cannot overflow.
-	AddSpinTime((ticks / freq) * 1000000000ull + ((ticks % freq) * 1000000000ull) / freq);
+	return (ticks / freq) * 1000000000ull + ((ticks % freq) * 1000000000ull) / freq;
+}
+
+u64 Threading::HostSpinClocks::GapTicks()
+{
+	static const u64 gap = GetTickFrequency() * kSpinCheckGapNs / 1000000000ull;
+	return gap;
 }
 
 u64 Threading::ThreadCpuNs()

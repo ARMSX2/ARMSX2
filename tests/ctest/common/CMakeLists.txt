@@ -7,6 +7,7 @@ add_pcsx2_test(common_test
 	pmu_counters_tests.cpp
 	semaphore_tests.cpp
 	small_string_tests.cpp
+	spin_time_tests.cpp
 	string_util_tests.cpp
 	texture_decode_tests.cpp
 )

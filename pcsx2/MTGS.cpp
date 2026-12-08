@@ -927,10 +927,11 @@ void MTGS::GenericStall(uint size)
 			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
 			SetEvent();
 			Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
-			const u64 spin_begin = Threading::ThreadCpuNs(); // not the time the thread was preempted
+			Threading::SpinTimer spin;
 			while (true)
 			{
 				Threading::SpinWait();
+				spin.Check();
 				readpos = s_ReadPos.load(std::memory_order_acquire);
 
 				if (writepos < readpos)
@@ -941,7 +942,7 @@ void MTGS::GenericStall(uint size)
 				if (freeroom > size)
 					break;
 			}
-			Threading::AddSpinTime(Threading::ThreadCpuNs() - spin_begin);
+			Threading::AddSpinTime(spin.End());
 			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 		}
 
