@@ -82,6 +82,13 @@ namespace Placement
 			c.largest.store(ticks, std::memory_order_relaxed);
 	}
 
+	/// The limiter's sleep to `deadline`, entered at `began`, ran again at `woke` (GetCPUTicks() units): how late. A sleep
+	/// entered at or past its deadline (a frame that came in late) had nothing to wait for, and is not late.
+	constexpr u64 LimiterOversleep(u64 began, u64 deadline, u64 woke)
+	{
+		return (began < deadline && woke > deadline) ? woke - deadline : 0;
+	}
+
 	/// Each group's oversleep since the last call, ms, and the counters back to zero: once a window, by the thread observer.
 	std::array<Oversleep, kWaitGroupCount> TakeOversleep();
 

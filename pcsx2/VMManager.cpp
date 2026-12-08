@@ -3276,8 +3276,8 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// The spin's first and last clock reads are the loop's own, so timing it costs nothing.
 	const u64 spin_begin = GetCPUTicks();
 	// A sleep to the deadline ran again this late; the spin's first clock read says when.
-	if (asleep && spin_begin > uExpectedEnd)
-		Placement::NoteOversleep(Placement::WaitGroup::FrameLimiter, spin_begin - uExpectedEnd);
+	if (asleep)
+		Placement::NoteOversleep(Placement::WaitGroup::FrameLimiter, Placement::LimiterOversleep(iEnd, uExpectedEnd, spin_begin));
 	u64 spin_now = spin_begin;
 	while (spin_now < uExpectedEnd)
 	{

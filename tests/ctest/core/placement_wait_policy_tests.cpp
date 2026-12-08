@@ -10,6 +10,7 @@
 #include "GS/GSBackQueue.h"
 #include "Placement/WaitPolicy.h"
 
+#include "common/HostSys.h"
 #include "common/SpinTime.h"
 #include "common/Threading.h"
 
@@ -202,4 +203,59 @@ TEST(WaitPolicyPrimitives, SpaceWaitWithoutSpinNeverSpins)
 		else
 			EXPECT_EQ(spun, 0u);
 	}
+}
+
+// ---- how late a sleeping wait ran again (NoteOversleep) ----
+
+// The limiter's sleep to its deadline. Sly 3 on the M2 at 19% speed reached its throttles past their deadlines, where
+// the sleep has nothing to wait for and returns at once; counted from the deadline, each read 10 to 16 ms late.
+TEST(WaitPolicyOversleep, TheLimitersSleepIsLateOnlyPastADeadlineItWasEarlyFor)
+{
+	EXPECT_EQ(LimiterOversleep(100, 1000, 1030), 30u) << "began before its deadline, ran again 30 ticks after it";
+	EXPECT_EQ(LimiterOversleep(100, 1000, 1000), 0u) << "on time";
+	EXPECT_EQ(LimiterOversleep(100, 1000, 990), 0u) << "the clock read before the deadline";
+	EXPECT_EQ(LimiterOversleep(1200, 1000, 1210), 0u) << "began past its deadline: the frame's lateness, not the sleep's";
+	EXPECT_EQ(LimiterOversleep(1000, 1000, 1010), 0u) << "began at its deadline";
+}
+
+// A wait for work released by a post: how long after the release it ran again, from the poster's stamp. 0 when the work
+// was there and it did not sleep.
+TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
+{
+	const u64 freq = GetTickFrequency();
+	{
+		Threading::WorkSema sema;
+		u64 late = 0;
+		SpinOf([&]() { late = sema.WaitForWork(); }, [&]() { sema.NotifyOfWork(); });
+		EXPECT_GT(late, 0u);
+		EXPECT_LT(late, freq / 10) << "a wake-up, not the partner's 3 ms delay and more";
+		sema.NotifyOfWork();
+		EXPECT_EQ(sema.WaitForWork(), 0u) << "work was there";
+	}
+	{
+		Threading::UserspaceSemaphore sema;
+		u64 late = 0;
+		SpinOf([&]() { late = sema.Wait(); }, [&]() { sema.Post(); });
+		EXPECT_GT(late, 0u);
+		EXPECT_LT(late, freq / 10);
+		sema.Post();
+		EXPECT_EQ(sema.Wait(), 0u);
+	}
+}
+
+// The counters the thread observer takes once a window: per group, in all and the largest, and back to zero.
+TEST(WaitPolicyOversleep, TheCountersGiveEachGroupsTotalAndLargestOnce)
+{
+	TakeOversleep();
+	const u64 ms = GetTickFrequency() / 1000;
+	NoteOversleep(WaitGroup::FrameLimiter, 2 * ms);
+	NoteOversleep(WaitGroup::FrameLimiter, 5 * ms);
+	NoteOversleep(WaitGroup::GSForWork, 0);
+	const std::array<Oversleep, kWaitGroupCount> o = TakeOversleep();
+	EXPECT_NEAR(o[static_cast<size_t>(WaitGroup::FrameLimiter)].total_ms, 7.0, 0.01);
+	EXPECT_NEAR(o[static_cast<size_t>(WaitGroup::FrameLimiter)].largest_ms, 5.0, 0.01);
+	EXPECT_EQ(o[static_cast<size_t>(WaitGroup::GSForWork)].total_ms, 0.0);
+	const std::array<Oversleep, kWaitGroupCount> again = TakeOversleep();
+	EXPECT_EQ(again[static_cast<size_t>(WaitGroup::FrameLimiter)].total_ms, 0.0);
+	EXPECT_EQ(again[static_cast<size_t>(WaitGroup::FrameLimiter)].largest_ms, 0.0);
 }
