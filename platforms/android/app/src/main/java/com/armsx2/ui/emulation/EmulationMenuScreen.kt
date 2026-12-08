@@ -59,7 +59,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -2503,10 +2502,12 @@ private fun FramerateSlider(title: String, value: Float, onValue: (Float) -> Uni
                 com.armsx2.ui.settings.SliderStepArrow(
                     com.armsx2.ui.settings.SLIDER_DOWN_GLYPH, str("common.decrease"), enabled = value > 20f,
                 ) { onValue(canonicalFramerate((Math.round(value) - 1).coerceAtLeast(20))) }
-                Slider(
-                    value = value.coerceIn(20f, 120f),
-                    onValueChange = { onValue(canonicalFramerate(Math.round(it))) },
-                    valueRange = 20f..120f,
+                // The settings screen's slider, so a tap on the track moves nothing here either.
+                com.armsx2.ui.settings.DiscreteSlider(
+                    value = Math.round(value.coerceIn(20f, 120f)),
+                    min = 20,
+                    max = 120,
+                    onChange = { onValue(canonicalFramerate(it)) },
                     modifier = Modifier.weight(1f),
                 )
                 com.armsx2.ui.settings.SliderStepArrow(
