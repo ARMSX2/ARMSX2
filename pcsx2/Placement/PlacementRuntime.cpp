@@ -78,6 +78,9 @@ namespace Placement
 			std::string decisions;
 			/// The stored plan was set aside because a forced thread disagrees with it.
 			bool stored_set_aside = false;
+			/// What each thread starts as under Auto with nothing stored: a forced thread's bit in a plan stored while
+			/// it is forced, where the record has no plan.
+			Structure auto_start;
 
 			PlacementController controller;
 			DemandModel model;
@@ -158,6 +161,16 @@ namespace Placement
 			s_json = json;
 		}
 
+		// The plan a Keep stores: the threads Auto chooses as kept, a forced one as the record had it.
+		Plan ToStore(const Runtime& rt, const StoredRecord& record, const Plan& kept)
+		{
+			Plan earlier;
+			earlier.iop_thread = rt.auto_start.iop;
+			earlier.gs_split = rt.auto_start.split;
+			earlier.vu1_thread = rt.auto_start.vu1;
+			return PlanToStore(kept, rt.allowed, record.kept.value_or(earlier), rt.classes);
+		}
+
 		void SaveToRecord(Runtime& rt, const std::function<void(SettingsInterface&)>& edit)
 		{
 			if (!AutoTune::EditRunningGameFile(edit))
@@ -234,14 +247,14 @@ namespace Placement
 					// The IOP rule keeps a plan it has not applied yet; a trial's kept plan is in effect already.
 					if (const std::optional<Plan> now = PlanInEffect(); !now || !PlacementController::SamePlan(*now, a.plan))
 						Apply(rt, a.plan);
-					record.kept = a.plan;
+					record.kept = ToStore(rt, record, a.plan);
 					rt.structure = StructureOf(a.plan);
 					for (const Plan& d : a.dropped)
 						record.rejected.erase(std::remove(record.rejected.begin(), record.rejected.end(), d), record.rejected.end());
 					if (a.beaten)
 						record.rejected.push_back(*a.beaten);
 					SaveToRecord(rt, [&](SettingsInterface& si) {
-						WriteKeptPlan(si, rt.signature, rt.classes, a.plan);
+						WriteKeptPlan(si, rt.signature, rt.classes, *record.kept);
 						if (a.beaten)
 							AddRejectedPlan(si, rt.signature, rt.classes, *a.beaten);
 						for (const Plan& d : a.dropped)
@@ -257,8 +270,8 @@ namespace Placement
 					}
 					if (a.store)
 					{
-						record.kept = a.plan;
-						SaveToRecord(rt, [&](SettingsInterface& si) { WriteKeptPlan(si, rt.signature, rt.classes, a.plan); });
+						record.kept = ToStore(rt, record, a.plan);
+						SaveToRecord(rt, [&](SettingsInterface& si) { WriteKeptPlan(si, rt.signature, rt.classes, *record.kept); });
 					}
 					break;
 				case Kind::Remember:
@@ -388,6 +401,21 @@ namespace Placement
 		       permits(limits.vu1_thread, plan.vu1_thread);
 	}
 
+	Plan PlanToStore(const Plan& kept, const Limits& limits, const Plan& earlier, const std::vector<ProcessorClass>& classes)
+	{
+		Plan out = kept;
+		const auto keep = [&](Choice c, bool Plan::*on, WaitGroup g) {
+			if (c == Choice::Free || out.*on == earlier.*on)
+				return;
+			out.*on = earlier.*on;
+			out.waits[static_cast<size_t>(g)] = Wait::Spin;
+		};
+		keep(limits.iop_thread, &Plan::iop_thread, WaitGroup::IOPForWork);
+		keep(limits.gs_split, &Plan::gs_split, WaitGroup::GSBack);
+		keep(limits.vu1_thread, &Plan::vu1_thread, WaitGroup::VU1ForWork);
+		return StandingMasks(out, classes);
+	}
+
 	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game)
 	{
 		GameDbStructure out;
@@ -466,6 +494,13 @@ namespace Placement
 		config.Speedhacks.vuThread = d.vu1.start;
 		config.Speedhacks.iopThread = d.iop.start;
 		config.GS.BackThread = d.split.start;
+		const auto auto_start = [](ThreadChoiceInputs in) {
+			in.impossible = false;
+			in.game.reset();
+			in.global.reset();
+			return DecideThread(in).start;
+		};
+		rt.auto_start = {auto_start(iop), auto_start(split), auto_start(vu1)};
 
 		const std::string text = DescribeDecisions(d);
 		if (text != rt.decisions)

@@ -2549,6 +2549,36 @@ TEST(PlacementChoice, AForcedThreadIsNeverSwitchedByATrial)
 	}
 }
 
+TEST(PlacementChoice, AKeepStoresOnlyTheThreadsAutoChooses)
+{
+	// The player forced the VU1 thread off and the limiter's sleep was kept. The stored plan applies under Auto, so the
+	// VU1 thread stays as the record had it; the IOP thread, which Auto chose, and the sleep are stored as kept.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const Limits vu1_off = {Choice::Free, Choice::Free, Choice::Off};
+	Plan kept = StandingLayout(host, Fixed(true, false, false));
+	kept.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	const Plan earlier = StandingMasks(StandingLayout(host, Fixed(false, false, true)), classes);
+
+	const Plan stored = PlanToStore(kept, vu1_off, earlier, classes);
+	EXPECT_TRUE(stored.iop_thread) << "chosen by Auto";
+	EXPECT_FALSE(stored.gs_split);
+	EXPECT_TRUE(stored.vu1_thread) << "forced: the record's";
+	EXPECT_EQ(stored.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	EXPECT_EQ(stored, StandingMasks(stored, classes)) << "the masks are the standing ones of what is stored";
+
+	// Forced on with its wait asleep, against a record that had it off: off, and its wait spins.
+	Plan on = StandingLayout(host, Fixed(false, false, true));
+	on.waits[static_cast<size_t>(WaitGroup::VU1ForWork)] = Wait::Sleep;
+	const Plan off_earlier = StandingMasks(StandingLayout(host, Fixed(false, false, false)), classes);
+	const Plan stored_on = PlanToStore(on, {Choice::Free, Choice::Free, Choice::On}, off_earlier, classes);
+	EXPECT_FALSE(stored_on.vu1_thread);
+	EXPECT_EQ(stored_on.WaitOf(WaitGroup::VU1ForWork), Wait::Spin);
+
+	// Nothing forced: the plan as kept, in the form the record reads back.
+	EXPECT_EQ(PlanToStore(kept, {}, earlier, classes), StandingMasks(kept, classes));
+}
+
 // --- the prime processor ---
 
 namespace

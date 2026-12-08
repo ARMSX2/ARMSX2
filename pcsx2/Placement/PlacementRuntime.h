@@ -18,7 +18,8 @@
 // player's choice for the game; then the player's global choice; then a game database entry that forces it (mtvu, and
 // iopThread: 0); then Auto, where the controller chooses by measurement. The database's iopThread: 1 and backThread
 // are not read. A forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread
-// is not applied (the record is kept; it applies again under Auto).
+// is not applied (the record is kept; it applies again under Auto). A plan kept while a thread is forced is stored with
+// that thread as the record had it (PlanToStore).
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -94,6 +95,13 @@ namespace Placement
 
 	/// The plan's three threads are each what the limits allow.
 	bool PlanAllowedBy(const Plan& plan, const Limits& limits);
+
+	/// What a Keep stores as the game's plan for its layout, which applies under Auto: `kept`, except that each thread
+	/// whose choice is forced (On or Off in `limits`) is as `earlier` has it, the record's plan or, where the record has
+	/// none, the structure Auto starts from. A forced choice is the player's or the database's, not a measurement. The
+	/// masks are the standing ones of the structure stored (StandingMasks) and a thread it leaves out has its waits
+	/// spinning.
+	Plan PlanToStore(const Plan& kept, const Limits& limits, const Plan& earlier, const std::vector<ProcessorClass>& classes);
 
 	/// What a game's database entry forces: mtvu either way, iopThread: 0 off. iopThread: 1 and backThread are not read:
 	/// the controller turns those threads on by measurement. Empty for a game with no entry.
