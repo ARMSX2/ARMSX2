@@ -798,8 +798,7 @@ namespace Placement
 			                  share[static_cast<size_t>(Thread::GSFront)].work >= m_policy.saturated_share;
 			if (!m_trial)
 			{
-				Demand d = *w.demand;
-				d.regime = Regime::BelowFullSpeed;
+				const Demand& d = *w.demand;
 				const std::vector<SwitchChoice> order = SwitchOrder(ctx, d, share);
 				m_untried = !order.empty() || IopRule(ctx, d, share).has_value();
 			}
@@ -1177,8 +1176,7 @@ namespace Placement
 		if (!headroom && speed >= m_policy.full_speed_pct)
 			return {}; // at full speed with a late frame lately: nothing to gain, nothing to economise
 
-		Demand d = *w.demand;
-		d.regime = headroom ? Regime::FullSpeedWithHeadroom : Regime::BelowFullSpeed;
+		const Demand& d = *w.demand;
 		const auto streak = [&](const Plan& p) {
 			if (m_streak_plan && *m_streak_plan == p)
 				m_streak++;

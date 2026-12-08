@@ -4,10 +4,10 @@
 #pragma once
 
 // The one place that sets where the emulation threads run. ApplyPlan takes the host view (the cpuset bound and
-// each processor's capacity), the structural choices in effect as Limits, the plan in effect and, when there is
-// one, the measured demand; it asks the planner (Placement.h) and puts the first plan's masks on the EE, GS front,
-// GS back, VU1 and IOP threads, on the threads that follow one of them (FollowThread), and on every other thread of the
-// process (the helpers). The debug socket's forced masks (ThreadObserver) still win over the plan.
+// each processor's capacity), the structural choices in effect as Limits and the plan in effect; it asks the planner
+// (Placement.h) and puts the first plan's masks on the EE, GS front, GS back, VU1 and IOP threads, on the threads that
+// follow one of them (FollowThread), and on every other thread of the process (the helpers). The debug socket's forced
+// masks (ThreadObserver) still win over the plan.
 //
 // It plans again when a VM boots, when settings are applied, when the IOP or GS back thread starts or stops, and
 // when the cpuset bound changes; it puts the plan back on a thread whose mask something else changed. Both of
@@ -56,8 +56,7 @@ namespace Placement
 
 	/// The only function that sets the masks of the EE, GS front, GS back, VU1, IOP and helper threads. Returns the
 	/// plan it applied, which is the planner's first; an empty host view applies nothing and returns `current`.
-	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current,
-		const std::optional<Demand>& demand);
+	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current);
 
 	/// The plan the placement controller wants (PlacementRuntime). While it is valid for the processors and the threads
 	/// that exist, it is the plan applied, at every re-plan; otherwise the planner's first plan is, until the threads

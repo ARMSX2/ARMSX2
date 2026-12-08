@@ -16,7 +16,6 @@ namespace
 	struct Model
 	{
 		PerThread time{}; // seconds per frame, before any waiting on another thread
-		PerThread busy{}; // processor time per frame of the work: `time` without the slowdown of sharing processors
 		std::array<bool, kThreadCount> spinning{};
 		std::vector<double> factor; // per class: how much slower a thread there runs for sharing it
 		std::array<int, kThreadCount> single_class{}; // the class of a thread confined to one, else -1
@@ -135,16 +134,14 @@ namespace
 			const size_t i = order[k];
 			if (placed[i] >= 0)
 			{
-				m.busy[i] = work[i] / classes[placed[i]].speed;
-				m.time[i] = m.busy[i] * m.factor[placed[i]];
+				m.time[i] = work[i] / classes[placed[i]].speed * m.factor[placed[i]];
 			}
 			else
 			{
 				double factor = 1.0;
 				for (size_t c : spans[i])
 					factor = std::max(factor, m.factor[c]);
-				m.busy[i] = work[i] / classes[spans[i].back()].speed;
-				m.time[i] = m.busy[i] * factor;
+				m.time[i] = work[i] / classes[spans[i].back()].speed * factor;
 			}
 		}
 		return m;
@@ -218,26 +215,5 @@ Placement::Score Placement::ScorePlan(const Plan& plan, const std::vector<Proces
 	score.frame_seconds = ee;
 	for (size_t i = 0; i < kThreadCount; i++)
 		score.frame_seconds = std::max(score.frame_seconds, m.time[i]);
-
-	const double frame = std::max(score.frame_seconds, Budget(demand));
-	for (size_t i = 0; i < kThreadCount; i++)
-	{
-		if (!plan.masks[i])
-			continue;
-		// Sharing a processor stretches a thread's frame, not its processor time: `busy`, not `time`.
-		if (!measured_on.masks[i])
-		{
-			score.cpu_seconds += m.spinning[i] ? frame : m.busy[i];
-			continue;
-		}
-		double cpu = m.busy[i];
-		const std::array<double, kWaitGroupCount + 1>& spin = demand.threads[i].spin;
-		for (size_t g = 0; g < spin.size(); g++)
-		{
-			if (g == kWaitGroupCount || plan.waits[g] == Wait::Spin)
-				cpu += spin[g];
-		}
-		score.cpu_seconds += cpu;
-	}
 	return score;
 }

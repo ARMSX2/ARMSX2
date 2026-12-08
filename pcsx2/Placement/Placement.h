@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Where the emulation threads run, how many of them there are, and whether their waits spin, chosen
-// as one pure function of three things: the processors this process may use now, what each thread
-// of the running game needs, and what the game database or the renderer rules out. No I/O, no
-// clock, no globals, so a test describes a device and a game and checks the answer.
+// Where the emulation threads run and how many of them there are, chosen as one pure function of three
+// things: the processors this process may use now, what each thread of the running game needs, and what
+// the game database or the renderer rules out. No I/O, no clock, no globals, so a test describes a device
+// and a game and checks the answer.
 //
 // The answer is a ranked list of plans, best first. The ranking only orders what to try; whoever
 // applies a plan keeps it or undoes it on what the device then measures. A plan's masks follow from its
-// structure (StandingMasks): what is ranked and tried is the structure and the waits, never where a
-// thread runs. Trials that moved threads between classes won nothing anywhere they were measured and
-// lost every time on the RG 55G1, at 48 to 70% more processor time.
+// structure (StandingMasks): what is ranked is the structure, never where a thread runs. Trials that moved
+// threads between classes won nothing anywhere they were measured and lost every time on the RG 55G1, at
+// 48 to 70% more processor time.
 //
 // Terms used below:
 //   allowed set   the processors of the process's cpuset now, which is what the kernel will grant. A
@@ -101,12 +101,6 @@ namespace Placement
 	/// used. Empty only for an empty allowed set.
 	std::vector<ProcessorClass> DeriveClasses(const HostView& host);
 
-	enum class Regime : u8
-	{
-		BelowFullSpeed,
-		FullSpeedWithHeadroom,
-	};
-
 	struct ThreadDemand
 	{
 		/// Seconds of work per frame with spinning removed, in seconds on the fastest allowed class. For the
@@ -124,7 +118,7 @@ namespace Placement
 		std::array<double, kWaitGroupCount + 1> spin{};
 	};
 
-	/// What the game needs, measured over a window under `measured_on` (RankPlans' `current`).
+	/// What the game needs, measured over a window under the plan in effect (RankSwitches' `current`).
 	struct Demand
 	{
 		std::array<ThreadDemand, kThreadCount> threads{}; // indexed by Thread
@@ -134,7 +128,6 @@ namespace Placement
 		double ee_wait_share_iop = 0;
 		double frame_seconds = 0; // the frame time observed in the window
 		double budget_seconds = 0; // the frame the game has to make (1/59.94 s, 1/50 s)
-		Regime regime = Regime::BelowFullSpeed;
 
 		ThreadDemand& operator[](Thread t) { return threads[static_cast<size_t>(t)]; }
 		const ThreadDemand& operator[](Thread t) const { return threads[static_cast<size_t>(t)]; }
@@ -185,14 +178,12 @@ namespace Placement
 	struct Score
 	{
 		double frame_seconds = 0; // predicted frame time
-		double cpu_seconds = 0; // predicted processor time per frame, spinning included
 	};
 
 	struct Candidate
 	{
 		Plan plan;
-		/// Absent when there was no demand to score with.
-		std::optional<Score> score;
+		Score score;
 	};
 
 	/// A processor is the prime when it is the only one at the top capacity of the fastest class, the class has three
@@ -254,28 +245,13 @@ namespace Placement
 	/// prime only where the rule gives one, owned by a contender the plan has.
 	bool IsValid(const Plan& plan, const HostView& host, const Limits& limits);
 
-	/// The valid plans, best first.
-	///
-	/// Without demand the standing layout comes first and the rest follow by how little they change from it.
-	/// With demand each plan is scored (PlacementScore.h). Below full speed: lower predicted frame time first,
-	/// and every wait spins. At full speed with headroom: plans predicted to make the frame first, then plans that
-	/// keep the IOP thread, GS split and VU1 thread of `current`, then lower processor time; only here do plans with
-	/// sleeping waits appear. Processor time is saved only through waits, never by a structural change. Ties go to the
-	/// plan with fewer structural changes (IOP thread, GS split, VU1 thread) from `current`, then fewer wait changes.
-	///
-	/// Every plan has the standing masks of its structure (StandingMasks). With demand, a plan where a thread's work at
-	/// the speed of its class is more than one processor gives in the frame the game makes now is not a candidate: the IOP
-	/// thread on the slower classes, and on the fastest class a thread that takes over the work of a thread the plan turns
-	/// off ("VU1 thread off" put 50 to 90% of a core more on the EE thread and lost 5 to 69% on every slow game measured).
-	///
-	/// Every plan carries the prime the rule gives it (FitPrime), owned by `current`'s owner where it has one: which
-	/// thread owns the prime is the placement controller's arbiter's to change, from the work it measures.
-	///
-	/// `current` is the plan in effect, which the demand was measured under; absent, the standing layout.
-	/// A choice forced On that no valid plan can hold (an IOP thread when the allowed set is one processor) is
+	/// The valid plans, the standing layout first and the rest by how few structural changes (IOP thread, GS split, VU1
+	/// thread) they make from it. Every wait spins in all of them, and every plan has the standing masks of its structure
+	/// (StandingMasks) and the prime the rule gives it (FitPrime), owned by `current`'s owner where it has one: which thread
+	/// owns the prime is the placement controller's arbiter's to change, from the work it measures. `current` is the plan
+	/// in effect. A choice forced On that no valid plan can hold (an IOP thread when the allowed set is one processor) is
 	/// treated as Off.
-	std::vector<Candidate> RankPlans(const HostView& host, const std::optional<Demand>& demand, const Limits& limits,
-		const std::optional<Plan>& current);
+	std::vector<Plan> RankPlans(const HostView& host, const Limits& limits, const std::optional<Plan>& current);
 
 	/// The plans one structural switch (the IOP thread or the VU1 thread turned on, the GS split turned on or off) away
 	/// from `current`, the plan the demand was measured under, lower predicted frame time first. Each is `current` with one

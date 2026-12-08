@@ -1038,7 +1038,6 @@ TEST(PlacementSwitch, EachSwitchTheControllerCanTryAddsOrRemovesOneThreadAndNoth
 				ExpectOnlyTheSwitchMoved(current, c.plan, "planner");
 				EXPECT_EQ(c.plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep) << "a wait of a thread in both is kept";
 				EXPECT_TRUE(IsValid(c.plan, host, {}));
-				ASSERT_TRUE(c.score.has_value());
 			}
 		}
 	}

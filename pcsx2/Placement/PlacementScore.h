@@ -20,10 +20,6 @@
 //      (from its measured wait shares; all of it for a thread that has not been measured on its own), or the
 //      slowest other thread, whichever is longer. A wait on the GS counts both halves of a split GS: a
 //      readback or a drain lasts until the back thread is done too.
-//   5. Processor time: a thread's work at the speed of where it runs, without the slowdown of sharing a class (that
-//      stretches its frame, not its processor time), plus the spin measured in its wait groups that still spin under
-//      the plan and in its waits that are in no group. A group set to sleep costs nothing more. A thread the
-//      measurement did not have is busy for the whole frame if it spins, for its work if it sleeps.
 
 #pragma once
 

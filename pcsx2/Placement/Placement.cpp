@@ -190,8 +190,8 @@ namespace
 		return plan;
 	}
 
-	/// Every plan worth scoring, each once, in a fixed order: structure, then waits. Invalid ones are dropped later.
-	std::vector<Plan> Enumerate(const std::vector<ProcessorClass>& classes, bool with_sleep)
+	/// Every structure, each once, in a fixed order, every wait spinning. Invalid ones are dropped later.
+	std::vector<Plan> Enumerate(const std::vector<ProcessorClass>& classes)
 	{
 		std::vector<Plan> plans;
 		for (int bits = 0; bits < 8; bits++)
@@ -200,23 +200,7 @@ namespace
 			plan.iop_thread = bits & 1;
 			plan.gs_split = bits & 2;
 			plan.vu1_thread = bits & 4;
-			plan = WithMasks(plan, classes);
-			plans.push_back(plan);
-			if (!with_sleep)
-				continue;
-
-			// One group sleeping at a time, then all of them. A group whose thread the plan lacks stays Spin.
-			Plan all_sleep = plan;
-			for (size_t g = 0; g < kWaitGroupCount; g++)
-			{
-				if (!GroupPresent(plan, static_cast<WaitGroup>(g)))
-					continue;
-				Plan one = plan;
-				one.waits[g] = Wait::Sleep;
-				plans.push_back(one);
-				all_sleep.waits[g] = Wait::Sleep;
-			}
-			plans.push_back(all_sleep);
+			plans.push_back(WithMasks(plan, classes));
 		}
 		return plans;
 	}
@@ -263,26 +247,22 @@ namespace
 		return true;
 	}
 
-	/// Whether each thread is where one processor can carry it (RankPlans). A thread's work under the plan, at the speed of
-	/// the fastest class in its mask, must fit in the frame the game makes now: on the slower classes (the IOP thread's),
+	/// Whether each thread is where one processor can carry it (RankSwitches). A thread's work under the plan, at the speed
+	/// of the fastest class in its mask, must fit in the frame the game makes now: on the slower classes (the IOP thread's),
 	/// and on the fastest class too for a thread that takes over the work of one the plan turns off (VU1's or the IOP's
-	/// onto the EE, the GS back's onto the GS front), since one processor then runs both. Without demand there is nothing
-	/// to check.
-	bool Carries(const Plan& plan, const std::vector<ProcessorClass>& classes, const std::optional<Demand>& demand,
-		const Plan& measured_on)
+	/// onto the EE, the GS back's onto the GS front), since one processor then runs both.
+	bool Carries(const Plan& plan, const std::vector<ProcessorClass>& classes, const Demand& demand, const Plan& measured_on)
 	{
-		if (!demand)
-			return true;
 		const u64 fastest = classes.front().mask;
-		std::array<double, kThreadCount> work = PlanWork(plan, *demand, measured_on);
-		const std::array<double, kThreadCount> before = PlanWork(measured_on, *demand, measured_on);
+		std::array<double, kThreadCount> work = PlanWork(plan, demand, measured_on);
+		const std::array<double, kThreadCount> before = PlanWork(measured_on, demand, measured_on);
 		// How a split never measured would divide the GS work is a guess: each half is held to the whole of it.
 		if (plan.gs_split && !measured_on.gs_split)
 		{
-			const double gs = (*demand)[Thread::GSFront].work + (*demand)[Thread::GSBack].work;
+			const double gs = demand[Thread::GSFront].work + demand[Thread::GSBack].work;
 			work[static_cast<size_t>(Thread::GSFront)] = work[static_cast<size_t>(Thread::GSBack)] = gs;
 		}
-		const double frame = demand->frame_seconds > 0 ? demand->frame_seconds : demand->budget_seconds;
+		const double frame = demand.frame_seconds > 0 ? demand.frame_seconds : demand.budget_seconds;
 		for (size_t i = 0; i < kThreadCount; i++)
 		{
 			const u64 mask = plan.masks[i];
@@ -492,71 +472,37 @@ bool Placement::IsValid(const Plan& plan, const HostView& host, const Limits& li
 	return IsValidFor(plan, DeriveClasses(host), limits) && PrimeIsValid(plan, PrimeOf(host));
 }
 
-std::vector<Placement::Candidate> Placement::RankPlans(const HostView& host, const std::optional<Demand>& demand,
-	const Limits& limits, const std::optional<Plan>& current)
+std::vector<Placement::Plan> Placement::RankPlans(const HostView& host, const Limits& limits, const std::optional<Plan>& current)
 {
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	std::vector<Candidate> out;
+	std::vector<Plan> out;
 	if (classes.empty())
 		return out;
 
 	const PrimeSplit split = PrimeOf(host);
 	const std::optional<Thread> owner = (current && current->prime) ? std::optional<Thread>(current->prime_owner) : std::nullopt;
 	const Plan standing = FitPrime(StandingFor(classes, limits), split, owner);
-	const Plan measured_on = current.value_or(standing);
-	// Without demand there is nothing to measure a change against, so the reference is the standing layout.
-	const Plan& reference = demand ? measured_on : standing;
-	const bool with_sleep = demand && demand->regime == Regime::FullSpeedWithHeadroom;
 
 	struct Entry
 	{
-		Candidate candidate;
+		Plan plan;
 		Distance distance;
 	};
 	std::vector<Entry> entries;
-	for (const Plan& plan : Enumerate(classes, with_sleep))
+	for (const Plan& plan : Enumerate(classes))
 	{
-		if (!IsValidFor(plan, classes, limits) || !Carries(plan, classes, demand, measured_on))
+		if (!IsValidFor(plan, classes, limits))
 			continue;
 		Entry e;
-		e.candidate.plan = FitPrime(plan, split, owner);
-		if (demand)
-			e.candidate.score = ScorePlan(e.candidate.plan, classes, *demand, measured_on);
-		e.distance = DistanceBetween(e.candidate.plan, reference);
+		e.plan = FitPrime(plan, split, owner);
+		e.distance = DistanceBetween(e.plan, standing);
 		entries.push_back(e);
 	}
-
-	const double budget = demand ? demand->budget_seconds : 0;
-	std::stable_sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) {
-		if (a.candidate.score && b.candidate.score)
-		{
-			const Score& sa = *a.candidate.score;
-			const Score& sb = *b.candidate.score;
-			if (with_sleep)
-			{
-				const bool ta = sa.frame_seconds <= budget;
-				const bool tb = sb.frame_seconds <= budget;
-				if (ta != tb)
-					return ta;
-				// Two plans that both make the frame differ only in what they cost, and processor time is saved only
-				// through waits: a plan that keeps the IOP thread, GS split and VU1 thread as they are comes
-				// before one that changes them. A structural change at full speed is made only to make the frame.
-				if (ta && a.distance.structural != b.distance.structural)
-					return a.distance.structural < b.distance.structural;
-				if (ta && sa.cpu_seconds != sb.cpu_seconds)
-					return sa.cpu_seconds < sb.cpu_seconds;
-				if (ta)
-					return Closer(a.distance, b.distance);
-			}
-			if (sa.frame_seconds != sb.frame_seconds)
-				return sa.frame_seconds < sb.frame_seconds;
-		}
-		return Closer(a.distance, b.distance);
-	});
+	std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return Closer(a.distance, b.distance); });
 
 	out.reserve(entries.size());
 	for (Entry& e : entries)
-		out.push_back(std::move(e.candidate));
+		out.push_back(std::move(e.plan));
 	return out;
 }
 
@@ -610,8 +556,8 @@ std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, 
 		entries.push_back(e);
 	}
 	std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-		if (a.candidate.score->frame_seconds != b.candidate.score->frame_seconds)
-			return a.candidate.score->frame_seconds < b.candidate.score->frame_seconds;
+		if (a.candidate.score.frame_seconds != b.candidate.score.frame_seconds)
+			return a.candidate.score.frame_seconds < b.candidate.score.frame_seconds;
 		return Closer(a.distance, b.distance);
 	});
 	out.reserve(entries.size());

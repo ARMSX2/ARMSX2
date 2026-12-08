@@ -193,7 +193,6 @@ namespace Placement
 		d.ee_wait_share_iop = w.ee_wait_iop.value_or(0.0);
 		d.frame_seconds = w.seconds / w.frames;
 		d.budget_seconds = w.budget_seconds;
-		d.regime = w.regime;
 		return d;
 	}
 } // namespace Placement

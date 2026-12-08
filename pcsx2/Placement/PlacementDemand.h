@@ -67,7 +67,6 @@ namespace Placement
 		u64 ee_cycles = 0;
 		u64 vu1_cycles = 0;
 		u64 iop_cycles = 0;
-		Regime regime = Regime::BelowFullSpeed;
 	};
 
 	/// What the model has learned, for the record and the debug socket.

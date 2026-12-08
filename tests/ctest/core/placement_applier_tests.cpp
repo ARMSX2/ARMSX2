@@ -137,9 +137,9 @@ TEST(PlacementApplier, OnTheDuoEveryMaskTheApplierAsksForIsInsideTheForegroundCp
 			for (const Choice vu1 : {Choice::On, Choice::Off})
 			{
 				const Limits limits{iop, split, vu1};
-				const std::vector<Candidate> ranked = RankPlans(host, std::nullopt, limits, std::nullopt);
+				const std::vector<Plan> ranked = RankPlans(host, limits, std::nullopt);
 				ASSERT_FALSE(ranked.empty());
-				const Plan& plan = ranked.front().plan;
+				const Plan& plan = ranked.front();
 				EXPECT_EQ(plan.iop_thread, iop == Choice::On);
 				EXPECT_EQ(plan.gs_split, split == Choice::On);
 				EXPECT_EQ(plan.vu1_thread, vu1 == Choice::On);
@@ -165,7 +165,7 @@ TEST(PlacementApplier, TheRg477vInTheBackgroundIsPlannedOnTheLittleCores)
 {
 	const HostView host = MakeHostView(u64{0x0F}, kRg477vCapacity, 8);
 	const Limits limits{Choice::Off, Choice::Off, Choice::On};
-	const Plan plan = RankPlans(host, std::nullopt, limits, std::nullopt).front().plan;
+	const Plan plan = RankPlans(host, limits, std::nullopt).front();
 	for (const u64 mask : ThreadMasks(plan))
 		EXPECT_EQ(mask, 0x0Fu);
 }

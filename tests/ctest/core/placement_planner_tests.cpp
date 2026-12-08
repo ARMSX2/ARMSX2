@@ -9,12 +9,11 @@
 //
 // Groups:
 //   1. Classes: how the allowed set is cut into classes, and that nothing outside it is seen.
-//   2. Every candidate of every case is valid, and waits sleep only at full speed.
-//   3. The first candidate without demand, per device and cpuset, and against master's defaults.
+//   2. Every candidate of every case is valid, and every wait in them spins.
+//   3. The first candidate, per device and cpuset, and against master's defaults.
 //   4. The IOP thread confined with the EE thread to one processor: the case the old placement produced, which the
 //      plan's masks cannot.
-//   5. The first candidate under three demand shapes (EE-limited, GS-limited, light with headroom).
-//   6. The measured facts the ranking has to reproduce, one test each.
+//   5. A measured fact the switches' ranking has to reproduce.
 
 #include <gtest/gtest.h>
 
@@ -115,7 +114,6 @@ namespace
 		d.ee_wait_share_iop = 0.05;
 		d.frame_seconds = Ms(21);
 		d.budget_seconds = kNtscFrame;
-		d.regime = Regime::BelowFullSpeed;
 		return d;
 	}
 
@@ -132,7 +130,6 @@ namespace
 		d.ee_wait_share_iop = 0.02;
 		d.frame_seconds = Ms(21);
 		d.budget_seconds = kNtscFrame;
-		d.regime = Regime::BelowFullSpeed;
 		return d;
 	}
 
@@ -144,18 +141,11 @@ namespace
 		d[Thread::IOP].work = Ms(1);
 		d[Thread::VU1].work = Ms(5);
 		d[Thread::GSFront].work = Ms(6);
-		// Each thread spends much of the rest of the frame spinning in its waits.
-		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = Ms(4);
-		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::EEOnGS)] = Ms(1);
-		d[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = Ms(6);
-		d[Thread::VU1].spin[static_cast<size_t>(WaitGroup::VU1ForWork)] = Ms(6);
-		d[Thread::IOP].spin[static_cast<size_t>(WaitGroup::IOPForWork)] = Ms(8);
 		d.ee_wait_share_gs = 0.05;
 		d.ee_wait_share_vu1 = 0.05;
 		d.ee_wait_share_iop = 0.01;
 		d.frame_seconds = kNtscFrame;
 		d.budget_seconds = kNtscFrame;
-		d.regime = Regime::FullSpeedWithHeadroom;
 		return d;
 	}
 
@@ -186,14 +176,6 @@ namespace
 		};
 	}
 
-	int HotThreads(const Plan& plan)
-	{
-		int n = 0;
-		for (u64 mask : plan.masks)
-			n += mask != 0;
-		return n;
-	}
-
 	bool AllSpin(const Plan& plan)
 	{
 		for (Wait w : plan.waits)
@@ -204,48 +186,11 @@ namespace
 		return true;
 	}
 
-	bool PresentWaitsSleep(const Plan& plan)
+	Plan First(const HostView& view, const std::optional<Plan>& current = std::nullopt, const Limits& limits = {})
 	{
-		for (size_t g = 0; g < kWaitGroupCount; g++)
-		{
-			const bool present = (g != static_cast<size_t>(WaitGroup::GSBack) || plan.gs_split) &&
-			                     (g != static_cast<size_t>(WaitGroup::VU1ForWork) || plan.vu1_thread) &&
-			                     (g != static_cast<size_t>(WaitGroup::IOPForWork) || plan.iop_thread);
-			if (present && plan.waits[g] != Wait::Sleep)
-				return false;
-		}
-		return true;
-	}
-
-	Plan First(const HostView& view, const std::optional<Demand>& demand, const std::optional<Plan>& current = std::nullopt,
-		const Limits& limits = {})
-	{
-		const std::vector<Candidate> list = RankPlans(view, demand, limits, current);
+		const std::vector<Plan> list = RankPlans(view, limits, current);
 		EXPECT_FALSE(list.empty());
-		return list.empty() ? Plan{} : list.front().plan;
-	}
-
-	/// The best-ranked candidate that satisfies `pred`, or nullopt.
-	template <typename Pred>
-	std::optional<Candidate> BestWhere(const std::vector<Candidate>& list, Pred pred)
-	{
-		for (const Candidate& c : list)
-		{
-			if (pred(c.plan))
-				return c;
-		}
-		return std::nullopt;
-	}
-
-	template <typename Pred>
-	size_t RankWhere(const std::vector<Candidate>& list, Pred pred)
-	{
-		for (size_t i = 0; i < list.size(); i++)
-		{
-			if (pred(list[i].plan))
-				return i;
-		}
-		return list.size();
+		return list.empty() ? Plan{} : list.front();
 	}
 } // namespace
 
@@ -306,40 +251,32 @@ TEST(PlacementClasses, AProcessorWithNoReadingAmongReadingsIsNeverUsed)
 
 TEST(PlacementValidity, EveryCandidateOfEveryCaseIsValid)
 {
-	const std::optional<Demand> shapes[] = {std::nullopt, EeLimited(), GsLimited(), Light()};
 	for (const Case& c : Cases())
 	{
 		const u64 allowed = AllowedOf(c.view);
 		const std::vector<ProcessorClass> classes = DeriveClasses(c.view);
-		for (const std::optional<Demand>& shape : shapes)
+		const std::vector<Plan> list = RankPlans(c.view, {}, std::nullopt);
+		ASSERT_FALSE(list.empty()) << c.name;
+		for (const Plan& p : list)
 		{
-			const std::vector<Candidate> list = RankPlans(c.view, shape, {}, std::nullopt);
-			ASSERT_FALSE(list.empty()) << c.name;
-			for (const Candidate& cand : list)
+			EXPECT_TRUE(IsValid(p, c.view, {})) << c.name;
+			for (u64 mask : p.masks)
 			{
-				const Plan& p = cand.plan;
-				EXPECT_TRUE(IsValid(p, c.view, {})) << c.name;
-				EXPECT_EQ(cand.score.has_value(), shape.has_value()) << c.name;
-				for (u64 mask : p.masks)
-				{
-					EXPECT_EQ(mask & ~allowed, 0u) << c.name;
-					if (mask)
-						EXPECT_TRUE(Count(mask) >= 2 || Count(allowed) == 1) << c.name;
-				}
-				EXPECT_NE(p.helper_mask, 0u) << c.name;
-				EXPECT_EQ(p.helper_mask & ~allowed, 0u) << c.name;
-				for (const ProcessorClass& cls : classes)
-				{
-					for (u64 mask : p.masks)
-						EXPECT_TRUE((mask & cls.mask) == 0 || (mask & cls.mask) == cls.mask) << c.name << ": a mask splits a class";
-				}
-				// The IOP thread is never confined to the EE thread's one processor.
-				if (p.iop_thread)
-					EXPECT_FALSE(p.Mask(Thread::IOP) == p.Mask(Thread::EE) && Count(p.Mask(Thread::EE)) == 1) << c.name;
-				// Waits sleep only at full speed with headroom.
-				if (!shape || shape->regime == Regime::BelowFullSpeed)
-					EXPECT_TRUE(AllSpin(p)) << c.name;
+				EXPECT_EQ(mask & ~allowed, 0u) << c.name;
+				if (mask)
+					EXPECT_TRUE(Count(mask) >= 2 || Count(allowed) == 1) << c.name;
 			}
+			EXPECT_NE(p.helper_mask, 0u) << c.name;
+			EXPECT_EQ(p.helper_mask & ~allowed, 0u) << c.name;
+			for (const ProcessorClass& cls : classes)
+			{
+				for (u64 mask : p.masks)
+					EXPECT_TRUE((mask & cls.mask) == 0 || (mask & cls.mask) == cls.mask) << c.name << ": a mask splits a class";
+			}
+			// The IOP thread is never confined to the EE thread's one processor.
+			if (p.iop_thread)
+				EXPECT_FALSE(p.Mask(Thread::IOP) == p.Mask(Thread::EE) && Count(p.Mask(Thread::EE)) == 1) << c.name;
+			EXPECT_TRUE(AllSpin(p)) << c.name;
 		}
 	}
 }
@@ -349,7 +286,7 @@ TEST(PlacementValidity, EveryCandidateHasTheStandingMasksOfItsStructure)
 	// Moving a thread to another class of processor won nothing anywhere it was tried with the limiter on and lost 14 of
 	// 14 trials on the RG 55G1 (VU1 or the GS thread on its A55s, +48 to +70% CPU). A plan's masks are the standing
 	// layout's for its structure; only the structure and the waits are ranked.
-	const std::optional<Demand> shapes[] = {std::nullopt, EeLimited(), GsLimited(), Light()};
+	const Demand shapes[] = {EeLimited(), GsLimited(), Light()};
 	for (const Case& c : Cases())
 	{
 		const auto standing_masks = [&](const Plan& p) {
@@ -360,13 +297,11 @@ TEST(PlacementValidity, EveryCandidateHasTheStandingMasksOfItsStructure)
 			const Plan s = StandingLayout(c.view, forced);
 			return s.masks == p.masks && s.helper_mask == p.helper_mask;
 		};
-		for (const std::optional<Demand>& shape : shapes)
+		for (const Plan& p : RankPlans(c.view, {}, std::nullopt))
+			EXPECT_TRUE(standing_masks(p)) << c.name << ": " << DescribePlan(p, std::nullopt);
+		for (const Demand& shape : shapes)
 		{
-			for (const Candidate& cand : RankPlans(c.view, shape, {}, std::nullopt))
-				EXPECT_TRUE(standing_masks(cand.plan)) << c.name << ": " << DescribePlan(cand.plan, std::nullopt);
-			if (!shape)
-				continue;
-			for (const Candidate& cand : RankSwitches(c.view, *shape, {}, StandingLayout(c.view, {})))
+			for (const Candidate& cand : RankSwitches(c.view, shape, {}, StandingLayout(c.view, {})))
 				EXPECT_TRUE(standing_masks(cand.plan)) << c.name << ", switch: " << DescribePlan(cand.plan, std::nullopt);
 		}
 	}
@@ -403,12 +338,12 @@ TEST(PlacementValidity, ForcedValuesAreKept)
 	const Limits split_on{Choice::Free, Choice::On, Choice::Free};
 	const Limits no_iop{Choice::Off, Choice::Free, Choice::Free};
 	const Limits no_vu1{Choice::Free, Choice::Free, Choice::Off};
-	for (const Candidate& c : RankPlans(view, EeLimited(), split_on, std::nullopt))
-		EXPECT_TRUE(c.plan.gs_split);
-	for (const Candidate& c : RankPlans(view, GsLimited(), no_iop, std::nullopt))
-		EXPECT_FALSE(c.plan.iop_thread);
-	for (const Candidate& c : RankPlans(view, GsLimited(), no_vu1, std::nullopt))
-		EXPECT_FALSE(c.plan.vu1_thread);
+	for (const Plan& p : RankPlans(view, split_on, std::nullopt))
+		EXPECT_TRUE(p.gs_split);
+	for (const Plan& p : RankPlans(view, no_iop, std::nullopt))
+		EXPECT_FALSE(p.iop_thread);
+	for (const Plan& p : RankPlans(view, no_vu1, std::nullopt))
+		EXPECT_FALSE(p.vu1_thread);
 	EXPECT_TRUE(StandingLayout(view, split_on).gs_split);
 }
 
@@ -416,15 +351,15 @@ TEST(PlacementValidity, AForcedThreadThatCanOnlyShareTheEesProcessorIsLeftOff)
 {
 	const HostView view = View(kOne);
 	const Limits all_on{Choice::On, Choice::On, Choice::On};
-	const std::vector<Candidate> list = RankPlans(view, EeLimited(), all_on, std::nullopt);
+	const std::vector<Plan> list = RankPlans(view, all_on, std::nullopt);
 	ASSERT_EQ(list.size(), 1u);
-	EXPECT_FALSE(list[0].plan.iop_thread);
-	EXPECT_FALSE(list[0].plan.gs_split);
-	EXPECT_FALSE(list[0].plan.vu1_thread);
+	EXPECT_FALSE(list[0].iop_thread);
+	EXPECT_FALSE(list[0].gs_split);
+	EXPECT_FALSE(list[0].vu1_thread);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 3. Without demand
+// 3. The first candidate
 
 namespace
 {
@@ -462,7 +397,7 @@ TEST(PlacementStanding, TheFirstCandidateWithoutDemandIsTheStandingLayout)
 	{
 		const Standing& e = expected[i];
 		ASSERT_EQ(cases[i].name, e.name);
-		const Plan first = First(cases[i].view, std::nullopt);
+		const Plan first = First(cases[i].view);
 		EXPECT_EQ(first, StandingLayout(cases[i].view, {})) << e.name;
 		EXPECT_EQ(first.Mask(Thread::EE), e.hot) << e.name;
 		EXPECT_EQ(first.Mask(Thread::GSFront), e.hot) << e.name;
@@ -571,10 +506,10 @@ TEST(PlacementStanding, AClassIsNeverGivenMoreFrameThreadsThanItHasProcessors)
 			EXPECT_EQ(plan.prime, r.prime[hot - 2]) << what;
 			EXPECT_TRUE(IsValid(plan, r.view, limits)) << what;
 			// Every plan the planner offers has the same masks for the same structure.
-			for (const Candidate& c : RankPlans(r.view, std::nullopt, limits, std::nullopt))
+			for (const Plan& p : RankPlans(r.view, limits, std::nullopt))
 			{
-				if (c.plan.vu1_thread == plan.vu1_thread && c.plan.gs_split == plan.gs_split && !c.plan.iop_thread)
-					EXPECT_EQ(c.plan.Mask(Thread::EE), r.frame[hot - 2]) << what;
+				if (p.vu1_thread == plan.vu1_thread && p.gs_split == plan.gs_split && !p.iop_thread)
+					EXPECT_EQ(p.Mask(Thread::EE), r.frame[hot - 2]) << what;
 			}
 		}
 	}
@@ -622,14 +557,14 @@ TEST(PlacementStanding, TheIopThreadJoinsTheFrameThreadsWhereAFastProcessorIsFre
 
 TEST(PlacementStanding, WithoutDemandTheRestFollowByHowLittleTheyChange)
 {
-	const std::vector<Candidate> list = RankPlans(View(kSd865), std::nullopt, {}, std::nullopt);
+	const std::vector<Plan> list = RankPlans(View(kSd865), {}, std::nullopt);
 	ASSERT_GE(list.size(), 2u);
-	const Plan& standing = list[0].plan;
+	const Plan& standing = list[0];
 	auto structural = [&](const Plan& p) {
 		return (p.iop_thread != standing.iop_thread) + (p.gs_split != standing.gs_split) + (p.vu1_thread != standing.vu1_thread);
 	};
 	for (size_t i = 1; i < list.size(); i++)
-		EXPECT_LE(structural(list[i - 1].plan), structural(list[i].plan));
+		EXPECT_LE(structural(list[i - 1]), structural(list[i]));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -660,7 +595,7 @@ TEST(PlacementIopThread, UnderACpusetOfTheBigCoresTheIopThreadNeverLandsOnTheEes
 	// thread may use, so the collapse cannot happen.
 	const u64 cpuset = 0xF0;
 	const Limits in_effect{Choice::On, Choice::Off, Choice::On};
-	const Plan plan = First(View(kSd865, cpuset), std::nullopt, std::nullopt, in_effect);
+	const Plan plan = First(View(kSd865, cpuset), std::nullopt, in_effect);
 	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
 	ASSERT_EQ(plan.prime, 0x80u);
 	for (size_t t = 0; t < kThreadCount; t++)
@@ -683,210 +618,37 @@ TEST(PlacementIopThread, UnderACpusetOfTheBigCoresTheIopThreadNeverLandsOnTheEes
 TEST(PlacementIopThread, ThePlannerNeverPutsTheIopThreadOnTheEesProcessor)
 {
 	const HostView view = View(kSd865, 0xF0);
-	const std::optional<Demand> shapes[] = {std::nullopt, EeLimited(), GsLimited(), Light()};
-	for (const std::optional<Demand>& shape : shapes)
+	for (const Plan& p : RankPlans(view, {}, std::nullopt))
 	{
-		for (const Candidate& c : RankPlans(view, shape, {}, std::nullopt))
-		{
-			if (!c.plan.iop_thread)
-				continue;
-			// What it asks for is inside the cpuset, so the kernel grants it as asked.
-			EXPECT_EQ(c.plan.Mask(Thread::IOP) & ~u64{0xF0}, 0u);
-			EXPECT_GE(Count(c.plan.Mask(Thread::IOP)), 2);
-			EXPECT_GE(Count(c.plan.Mask(Thread::EE)), 2);
-		}
+		if (!p.iop_thread)
+			continue;
+		// What it asks for is inside the cpuset, so the kernel grants it as asked.
+		EXPECT_EQ(p.Mask(Thread::IOP) & ~u64{0xF0}, 0u);
+		EXPECT_GE(Count(p.Mask(Thread::IOP)), 2);
+		EXPECT_GE(Count(p.Mask(Thread::EE)), 2);
 	}
 	// The game database forces the IOP thread on for God of War II and Shadow of the Colossus.
 	const Limits forced{Choice::On, Choice::Free, Choice::Free};
-	const Plan first = First(view, std::nullopt, std::nullopt, forced);
+	const Plan first = First(view, std::nullopt, forced);
 	EXPECT_TRUE(first.iop_thread);
 	EXPECT_EQ(first.Mask(Thread::IOP), 0xF0u);
 	EXPECT_EQ(first.Mask(Thread::EE), 0xF0u);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 5. Three demand shapes
-
-namespace
-{
-	struct Shaped
-	{
-		const char* name;
-		// EE-limited, GS-limited, light: IOP thread, GS split, VU1 thread of the first candidate
-		bool ee[3];
-		bool gs[3];
-		bool light[3];
-	};
-} // namespace
-
-TEST(PlacementShapes, TheFirstCandidateUnderEachShape)
-{
-	// EE-limited: nothing to gain from a split, the structure stays. GS-limited: the split, without an IOP thread on the
-	// fast class, wherever there are four fast processors; on two, VU1 goes back to the EE thread so two threads have
-	// two processors. Light: the structure of the plan in effect (the standing layout) stays and every wait sleeps.
-	//
-	// The RG 55G1 rows are the model's own proposals. EE, GS and VU1 outnumber its two A78s, so they run on the whole set,
-	// and the model puts the thread that does not fit on an A55 at an A55's speed: under the EE-limited shape it splits the
-	// GS so that each half is shorter there; under the GS-limited shape it puts VU1 back on the EE thread, which brings
-	// the two threads back onto the A78s. The IOP thread stays off there, as it starts.
-	const Shaped expected[] = {
-		{"SD865", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"MQ65", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG477V", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1", {false, true, true}, {false, false, false}, {false, false, true}},
-		{"Duo", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"Nova", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"M2Max", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RK3562", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"Duo cpu3-7", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"SD865 cpu5-6", {false, false, true}, {false, false, false}, {false, false, true}},
-		{"SD865 cpu4-7", {false, false, true}, {false, true, true}, {false, false, true}},
-		{"RG55G1 cpu6-7", {false, false, true}, {false, false, false}, {false, false, true}},
-		{"one processor", {false, false, false}, {false, false, false}, {false, false, false}},
-	};
-	const std::vector<Case> cases = Cases();
-	ASSERT_EQ(cases.size(), std::size(expected));
-	for (size_t i = 0; i < cases.size(); i++)
-	{
-		const Shaped& e = expected[i];
-		const HostView& view = cases[i].view;
-		ASSERT_EQ(cases[i].name, e.name);
-		const u64 fastest = DeriveClasses(view).front().mask;
-
-		const struct
-		{
-			const char* shape;
-			Demand demand;
-			const bool* bits;
-		} runs[] = {{"EE-limited", EeLimited(), e.ee}, {"GS-limited", GsLimited(), e.gs}, {"light", Light(), e.light}};
-		for (const auto& run : runs)
-		{
-			const std::vector<Candidate> list = RankPlans(view, run.demand, {}, std::nullopt);
-			ASSERT_FALSE(list.empty());
-			const Plan& first = list.front().plan;
-			const std::string where = std::string(e.name) + ", " + run.shape;
-			EXPECT_EQ(first.iop_thread, run.bits[0]) << where;
-			EXPECT_EQ(first.gs_split, run.bits[1]) << where;
-			EXPECT_EQ(first.vu1_thread, run.bits[2]) << where;
-			// The EE thread is always on the fastest class.
-			EXPECT_EQ(first.Mask(Thread::EE) & fastest, fastest) << where;
-
-			if (run.demand.regime == Regime::BelowFullSpeed)
-			{
-				EXPECT_TRUE(AllSpin(first)) << where;
-				for (size_t k = 1; k < list.size(); k++)
-					EXPECT_LE(list[k - 1].score->frame_seconds, list[k].score->frame_seconds) << where;
-			}
-			else
-			{
-				EXPECT_TRUE(PresentWaitsSleep(first)) << where;
-				// The fastest class alone, unless the frame threads outnumber the fast processors.
-				if (first.Mask(Thread::EE) != AllowedOf(view))
-					EXPECT_EQ(first.Mask(Thread::EE) & ~fastest, 0u) << where;
-			}
-		}
-	}
-}
-
-TEST(PlacementShapes, AtFullSpeedNoStructuralChangeIsMadeToSaveProcessorTime)
-{
-	// The RG 55G1 at full speed with headroom, with the IOP thread on the A55s (a switch kept below full speed). Folding the
-	// IOP back into the EE thread would save the processor time of a thread that never sleeps, and the frame would still
-	// be made, but that is a structural change made only for cost. The first plan keeps the IOP thread and saves through
-	// its waits.
-	const HostView view = View(kRg55g1);
-	const Plan standing = StandingLayout(view, {Choice::On, Choice::Free, Choice::Free});
-	ASSERT_TRUE(standing.iop_thread);
-	const std::vector<Candidate> list = RankPlans(view, Light(), {}, standing);
-	const Plan& first = list.front().plan;
-	EXPECT_TRUE(first.iop_thread);
-	EXPECT_FALSE(first.gs_split);
-	EXPECT_TRUE(first.vu1_thread);
-	EXPECT_TRUE(PresentWaitsSleep(first));
-
-	const auto cheaper = BestWhere(list, [](const Plan& p) { return !p.iop_thread && !p.gs_split && p.vu1_thread; });
-	ASSERT_TRUE(cheaper);
-	EXPECT_LE(cheaper->score->frame_seconds, kNtscFrame);
-	EXPECT_LT(cheaper->score->cpu_seconds, list.front().score->cpu_seconds);
-	EXPECT_LT(0u, RankWhere(list, [](const Plan& p) { return !p.iop_thread; }));
-	// Every plan that keeps the structure comes before any that changes it.
-	bool changed_seen = false;
-	for (const Candidate& c : list)
-	{
-		const bool same = c.plan.iop_thread == standing.iop_thread && c.plan.gs_split == standing.gs_split &&
-		                  c.plan.vu1_thread == standing.vu1_thread;
-		if (!same)
-			changed_seen = true;
-		else if (c.score->frame_seconds <= kNtscFrame)
-			EXPECT_FALSE(changed_seen);
-	}
-}
-
-TEST(PlacementShapes, TiesGoToTheCurrentPlan)
-{
-	// In a cpuset of cpu4-7, an EE-limited title gains nothing from the IOP thread the model can see (it has not
-	// been measured on its own thread), so on and off tie on frame time and the plan in effect stays.
-	const HostView view = View(kSd865, 0xF0);
-	Plan with_iop = StandingLayout(view, {});
-	with_iop.iop_thread = true;
-	with_iop.masks[static_cast<size_t>(Thread::IOP)] = 0xF0;
-	ASSERT_TRUE(IsValid(with_iop, view, {}));
-	Demand demand = EeLimited();
-	demand.ee_wait_share_iop = 1.0; // measured: the EE waited through all of it
-	EXPECT_TRUE(First(view, demand, with_iop).iop_thread);
-	EXPECT_FALSE(First(view, demand).iop_thread);
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// 6. Measured facts: each test names the device, the title and the result it stands for
+// 5. A measured fact
 
 TEST(PlacementMeasured, TheSplitWithTheIopThreadOffGainsOnAGsLimitedScene)
 {
 	// SD865, Sly 3, the IOP thread off and the split on: 16.72 to 12.78 ms.
 	const HostView view = View(kSd865);
-	const std::vector<Candidate> list = RankPlans(view, GsLimited(), {}, std::nullopt);
+	const Plan standing = StandingLayout(view, {});
+	const std::vector<Candidate> list = RankSwitches(view, GsLimited(), {}, standing);
+	ASSERT_FALSE(list.empty());
 	const Plan& first = list.front().plan;
 	EXPECT_TRUE(first.gs_split);
 	EXPECT_FALSE(first.iop_thread);
-	const auto one_gs = BestWhere(list, [](const Plan& p) { return !p.gs_split && !p.iop_thread; });
-	ASSERT_TRUE(one_gs);
-	EXPECT_LT(list.front().score->frame_seconds, one_gs->score->frame_seconds);
-}
-
-TEST(PlacementMeasured, OnFiveEqualFastCoresTheCountIsFittedToFive)
-{
-	// The Duo in the foreground (Android's top-app cpuset, cpu3-7) against the SD865 in a cpuset of its four big
-	// cores, the same game, measured with the IOP thread on a fast core: five threads on five, four on four.
-	Demand demand;
-	demand[Thread::EE].work = Ms(15);
-	demand[Thread::IOP].work = Ms(4);
-	demand[Thread::VU1].work = Ms(9);
-	demand[Thread::GSFront].work = Ms(24);
-	demand.ee_wait_share_gs = 0.25;
-	demand.ee_wait_share_vu1 = 0.03;
-	demand.ee_wait_share_iop = 0.02;
-	demand.frame_seconds = Ms(24);
-	demand.budget_seconds = kNtscFrame;
-	demand.regime = Regime::BelowFullSpeed;
-
-	for (const auto& [view, threads] : {std::pair{View(kDuo, 0xF8), 5}, std::pair{View(kSd865, 0xF0), 4}})
-	{
-		Plan current = StandingLayout(view, {});
-		current.iop_thread = true;
-		current.masks[static_cast<size_t>(Thread::IOP)] = AllowedOf(view);
-		const Plan first = First(view, demand, current);
-		EXPECT_EQ(HotThreads(first), threads);
-	}
-}
-
-TEST(PlacementMeasured, BelowFullSpeedEveryWaitSpins)
-{
-	// In a cpuset of cpu5-6, sleeping in waits cost Spider-Man 3 4.1% of its frame rate below full speed, and saved
-	// God of War II 10.3% of its processor time at full speed.
-	const HostView view = View(kSd865, 0x60);
-	for (const Candidate& c : RankPlans(view, GsLimited(), {}, std::nullopt))
-		EXPECT_TRUE(AllSpin(c.plan));
-	EXPECT_TRUE(PresentWaitsSleep(First(view, Light())));
+	EXPECT_LT(list.front().score.frame_seconds, ScorePlan(standing, DeriveClasses(view), GsLimited(), standing).frame_seconds);
 }
 
 // --- the prime processor ---
@@ -902,16 +664,16 @@ TEST(PlacementPrime, OnlyAPartWithOneClearlyFasterCoreInItsBigClassHasAPrime)
 			 View(kSd865, 0x70), View(kSd865, 0xC0)})
 	{
 		EXPECT_EQ(PrimeOf(view).prime, 0u);
-		// Under every structure, with and without demand, no plan has a prime and no mask is one processor.
+		// Under every structure no plan has a prime and no mask is one processor.
 		for (const Choice iop : {Choice::On, Choice::Off})
 		{
 			for (const Choice split : {Choice::On, Choice::Off})
 			{
 				const Limits limits{iop, split, Choice::On};
-				for (const Candidate& c : RankPlans(view, std::nullopt, limits, std::nullopt))
+				for (const Plan& p : RankPlans(view, limits, std::nullopt))
 				{
-					EXPECT_EQ(c.plan.prime, 0u);
-					for (const u64 mask : ThreadMasks(c.plan))
+					EXPECT_EQ(p.prime, 0u);
+					for (const u64 mask : ThreadMasks(p))
 						EXPECT_TRUE(Count(mask) >= 2 || Count(AllowedOf(view)) < 2);
 				}
 			}
@@ -948,63 +710,22 @@ TEST(PlacementPrime, AThreeThreadLoadKeepsAllThreeOffEachOthersProcessor)
 	// it alone.
 	const HostView view = View(kSd865);
 	const Limits three{Choice::Off, Choice::Off, Choice::On};
-	Demand ee_limited;
-	ee_limited[Thread::EE].work = 0.012;
-	ee_limited[Thread::GSFront].work = 0.006;
-	ee_limited[Thread::VU1].work = 0.007;
-	ee_limited.frame_seconds = 0.020;
-	ee_limited.budget_seconds = 1.0 / 59.94;
-	for (const std::optional<Demand>& demand : {std::optional<Demand>(), std::optional<Demand>(ee_limited)})
-	{
-		const Plan plan = RankPlans(view, demand, three, std::nullopt).front().plan;
-		EXPECT_EQ(plan.prime, 0u);
-		for (Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
-			EXPECT_EQ(ThreadMasks(plan)[static_cast<size_t>(t)], 0xF0u);
-	}
+	const Plan plan = RankPlans(view, three, std::nullopt).front();
+	EXPECT_EQ(plan.prime, 0u);
+	for (Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
+		EXPECT_EQ(ThreadMasks(plan)[static_cast<size_t>(t)], 0xF0u);
 	for (const Limits& limits : {Limits{Choice::Free, Choice::Free, Choice::Free}, Limits{Choice::On, Choice::On, Choice::On}})
 	{
-		for (const Candidate& c : RankPlans(view, ee_limited, limits, std::nullopt))
+		for (const Plan& p : RankPlans(view, limits, std::nullopt))
 		{
-			if (!c.plan.prime)
+			if (!p.prime)
 				continue;
-			const std::array<u64, kThreadCount> masks = ProcessorMasks(c.plan);
+			const std::array<u64, kThreadCount> masks = ProcessorMasks(p);
 			for (size_t t = 0; t < kThreadCount; t++)
 			{
-				if (static_cast<Thread>(t) != c.plan.prime_owner && masks[t])
-					EXPECT_EQ(masks[t] & c.plan.prime, 0u);
+				if (static_cast<Thread>(t) != p.prime_owner && masks[t])
+					EXPECT_EQ(masks[t] & p.prime, 0u);
 			}
 		}
 	}
-}
-
-// --- the IOP thread's own wait ---
-
-TEST(PlacementIopWait, AtFullSpeedTheIopThreadsWatchMaySleepAndBelowItNever)
-{
-	// The IOP thread on the SD865's little cores, as the game database puts it for Shadow of the Colossus: at full
-	// speed it watched 157 to 237 ms a second there. At full speed with headroom a plan that differs only in that
-	// group sleeping is a candidate, and it is predicted to cost less processor time; below full speed none sleeps.
-	const HostView view = View(kSd865);
-	const Limits iop_on{Choice::On, Choice::Off, Choice::On};
-	const Plan spinning = First(view, std::nullopt, std::nullopt, iop_on);
-	ASSERT_TRUE(spinning.iop_thread);
-	Plan sleeping = spinning;
-	sleeping.waits[static_cast<size_t>(WaitGroup::IOPForWork)] = Wait::Sleep;
-	std::optional<Score> asleep, awake;
-	for (const Candidate& c : RankPlans(view, Light(), iop_on, spinning))
-	{
-		if (c.plan == sleeping)
-			asleep = c.score;
-		if (c.plan == spinning)
-			awake = c.score;
-	}
-	ASSERT_TRUE(asleep && awake) << "the sleeping IOP group is a candidate at full speed";
-	EXPECT_LT(asleep->cpu_seconds, awake->cpu_seconds);
-	EXPECT_LE(asleep->frame_seconds, kNtscFrame);
-	for (const Candidate& c : RankPlans(view, GsLimited(), iop_on, spinning))
-		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
-
-	// Without an IOP thread the group stays at Spin in every plan.
-	for (const Candidate& c : RankPlans(view, Light(), {Choice::Off, Choice::Off, Choice::On}, std::nullopt))
-		EXPECT_EQ(c.plan.WaitOf(WaitGroup::IOPForWork), Wait::Spin);
 }

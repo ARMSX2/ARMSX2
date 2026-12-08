@@ -184,7 +184,7 @@ namespace Placement
 			if (desired && IsValid(*desired, host, limits))
 				TakePlanLocked(*desired);
 			else
-				ApplyPlan(host, limits, s_plan, std::nullopt);
+				ApplyPlan(host, limits, s_plan);
 		}
 	} // namespace
 
@@ -237,15 +237,14 @@ namespace Placement
 		return limits;
 	}
 
-	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current,
-		const std::optional<Demand>& demand)
+	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current)
 	{
 		std::unique_lock lock(s_mutex);
-		const std::vector<Candidate> ranked = RankPlans(host, demand, limits, current);
+		const std::vector<Plan> ranked = RankPlans(host, limits, current);
 		if (ranked.empty())
 			return current.value_or(Plan{});
 
-		const Plan plan = ranked.front().plan;
+		const Plan plan = ranked.front();
 		TakePlanLocked(plan);
 		return plan;
 	}
