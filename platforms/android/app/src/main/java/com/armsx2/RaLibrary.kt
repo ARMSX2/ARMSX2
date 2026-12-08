@@ -541,7 +541,7 @@ object RaLibrary {
                 progress = "",
                 // The grey badge for one still locked, as the running game's list shows it.
                 iconUrl = badge?.let { "$MEDIA/Badge/$it${if (mask != 0) "" else "_lock"}.png" }.orEmpty(),
-                type = when (text(a, "type")) {
+                type = when (text(a, "Type")) {
                     "missable" -> 1
                     "progression" -> 2
                     "win_condition" -> 3

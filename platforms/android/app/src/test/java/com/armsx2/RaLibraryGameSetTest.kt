@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * [RaLibrary.parseGameSet] against the shape of RetroAchievements' `API_GetGameInfoAndUserProgress`
- * answer: achievements keyed by id, dates that are JSON null while locked, a type that may be null.
+ * answer: achievements keyed by id, dates that are JSON null while locked, a Type that may be null.
  */
 class RaLibraryGameSetTest {
     private val answer = """
@@ -15,16 +15,16 @@ class RaLibraryGameSetTest {
           "ID": 1, "Title": "Sonic the Hedgehog", "ConsoleID": 1, "NumAchievements": 4,
           "Achievements": {
             "12": {"ID": 12, "Title": "Third", "Description": "Locked", "Points": 10,
-                   "BadgeName": "250338", "DisplayOrder": 3, "type": null,
+                   "BadgeName": "250338", "DisplayOrder": 3, "Type": null,
                    "DateEarned": null, "DateEarnedHardcore": null},
             "9": {"ID": 9, "Title": "That Was Easy", "Description": "Complete the first act in Green Hill Zone",
-                  "Points": 3, "BadgeName": "250336", "DisplayOrder": 1, "type": "progression",
+                  "Points": 3, "BadgeName": "250336", "DisplayOrder": 1, "Type": "progression",
                   "DateEarnedHardcore": "2016-03-12 17:47:29", "DateEarned": "2016-03-12 17:47:29"},
             "10": {"ID": 10, "Title": "Casual", "Description": "Softcore only", "Points": 5,
-                   "BadgeName": "250337", "DisplayOrder": 2, "type": "missable",
+                   "BadgeName": "250337", "DisplayOrder": 2, "Type": "missable",
                    "DateEarned": "2020-01-02 03:04:05"},
             "11": {"ID": 11, "Title": "Finale", "Description": "Win", "Points": 25,
-                   "BadgeName": "250339", "DisplayOrder": 3, "type": "win_condition"}
+                   "BadgeName": "250339", "DisplayOrder": 3, "Type": "win_condition"}
           },
           "NumAwardedToUser": 2, "NumAwardedToUserHardcore": 1
         }
