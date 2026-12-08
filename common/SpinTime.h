@@ -58,5 +58,10 @@ namespace Threading
 	/// The same, for a span measured in GetCPUTicks() units.
 	void AddSpinTicks(u64 ticks);
 
+	/// The calling thread's own processor time, ns; 0 where the platform has no thread clock. A wait that times its spin
+	/// with this, read where the spin starts and where it ends, counts none of the time the thread yielded its processor
+	/// or was preempted. On Linux each read is a system call: the thread clock has no vDSO path.
+	u64 ThreadCpuNs();
+
 	const std::atomic<u64>* GetSpinCounterOfCallingThread();
 } // namespace Threading

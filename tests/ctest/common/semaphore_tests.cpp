@@ -4,6 +4,7 @@
 // A semaphore wait that sleeps in the kernel ends only at a post. A signal handler that runs on the waiting thread
 // (installed without SA_RESTART, so the kernel does not restart the wait) does not end it.
 
+#include "common/SpinTime.h"
 #include "common/Threading.h"
 
 #include <gtest/gtest.h>
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <thread>
 
@@ -80,4 +82,39 @@ TEST(Semaphore, AWorkerAsleepInWaitForWorkThatASignalInterruptsWaitsForWork)
 	ExpectSignalsDoNotEndTheWait([&] { sema.WaitForWork(); }, [&] { sema.NotifyOfWork(); });
 }
 
+#endif
+
+#if defined(__linux__)
+TEST(SpinTime, AWaitTimedByTheThreadClockLeavesOutTheTimeTheThreadGaveAway)
+{
+	// A spinning wait that yields its processor to a thread sharing it, as the EE's wait for VU1 ring space does, spent
+	// most of its wall time off the processor. Timed by the thread's own clock, that time is not spin.
+	cpu_set_t one;
+	CPU_ZERO(&one);
+	CPU_SET(sched_getcpu(), &one);
+	cpu_set_t before;
+	ASSERT_EQ(sched_getaffinity(0, sizeof(before), &before), 0);
+	ASSERT_EQ(sched_setaffinity(0, sizeof(one), &one), 0);
+	std::atomic<bool> stop{false};
+	std::thread hog([&] {
+		sched_setaffinity(0, sizeof(one), &one);
+		while (!stop.load(std::memory_order_relaxed))
+		{
+		}
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+	const auto wall_begin = std::chrono::steady_clock::now();
+	const u64 cpu_begin = Threading::ThreadCpuNs();
+	while (std::chrono::steady_clock::now() - wall_begin < std::chrono::milliseconds(60))
+		std::this_thread::yield();
+	const u64 spin_ns = Threading::ThreadCpuNs() - cpu_begin;
+	const u64 wall_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - wall_begin).count());
+
+	stop.store(true);
+	hog.join();
+	sched_setaffinity(0, sizeof(before), &before);
+	EXPECT_GT(spin_ns, 0u);
+	EXPECT_LT(spin_ns, wall_ns * 3 / 4) << "the hog had the processor for most of the wait";
+}
 #endif

@@ -2410,11 +2410,11 @@ void GSDeviceVK::ExecuteCommandBuffer(WaitType wait_for_completion)
 		if (wait_for_completion == WaitType::Spin &&
 			vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY)
 		{
-			const u64 spin_begin = GetCPUTicks();
+			const u64 spin_begin = Threading::ThreadCpuNs(); // not the time the thread was preempted
 			do
 				ShortSpin();
 			while (vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY);
-			Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
+			Threading::AddSpinTime(Threading::ThreadCpuNs() - spin_begin);
 		}
 		WaitForCommandBufferCompletion(current_frame);
 	}

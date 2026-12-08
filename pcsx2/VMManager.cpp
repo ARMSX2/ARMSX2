@@ -3290,7 +3290,8 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	// spin the thread without sleeping until we finally reach our expected end time. Hint the
 	// spin with the calibrated pause bursts (pause on x86, isb on AArch64) instead of hammering
 	// the counter bare - the hint keeps the co-resident cores' throughput and cuts power.
-	// The spin's first and last clock reads are the loop's own, so timing it costs nothing.
+	// The spin counts as the thread's own processor time over it, not the time it was preempted.
+	const u64 spin_cpu_begin = Threading::ThreadCpuNs();
 	const u64 spin_begin = GetCPUTicks();
 	// A sleep to the deadline ran again this late; the spin's first clock read says when.
 	if (asleep)
@@ -3303,7 +3304,7 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	}
 	{
 		Placement::SpinIn group(Placement::WaitGroup::FrameLimiter);
-		Threading::AddSpinTicks(spin_now - spin_begin);
+		Threading::AddSpinTime(Threading::ThreadCpuNs() - spin_cpu_begin);
 	}
 
 	if (!vsync_start)

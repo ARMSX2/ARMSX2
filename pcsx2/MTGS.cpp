@@ -927,7 +927,7 @@ void MTGS::GenericStall(uint size)
 			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
 			SetEvent();
 			Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
-			const u64 spin_begin = GetCPUTicks();
+			const u64 spin_begin = Threading::ThreadCpuNs(); // not the time the thread was preempted
 			while (true)
 			{
 				Threading::SpinWait();
@@ -941,7 +941,7 @@ void MTGS::GenericStall(uint size)
 				if (freeroom > size)
 					break;
 			}
-			Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
+			Threading::AddSpinTime(Threading::ThreadCpuNs() - spin_begin);
 			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 		}
 
