@@ -54,17 +54,20 @@
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
 //               then the one for the other, then the ranked order. The IOP and VU1 threads are never tried off
 //               (RankSwitches), and the split is not tried off while the GS is saturated. Every switch gets two looks (the plan
-//               before, a new baseline, the same trial). A second look whose baseline is at full speed is not run: the pair
-//               ends there with no verdict and counts as a cancel. A look wins when the median frame rate beats its baseline by
-//               more than the larger of structural_bar and twice that baseline's own window-to-window spread, and shows
-//               no gain at no_gain_share of that bar or less. A win on either look keeps the switch when neither look lost
-//               by more than its bar (a gain of at least minus the bar): two wins, or a win and a tie. Two looks with no
-//               gain remember it as not helping. Anything else (a win beside a look that lost by more than its bar, gains
+//               before, a new baseline, the same trial), unless the first is a plain loss. A second look whose baseline is at
+//               full speed is not run: the pair ends there with no verdict and counts as a cancel. A look wins when the median
+//               frame rate beats its baseline by more than the larger of structural_bar and twice that baseline's own
+//               window-to-window spread, and shows no gain at no_gain_share of that bar or less. A win on either look keeps
+//               the switch when neither look lost by more than its bar (a gain of at least minus the bar): two wins, or a
+//               win and a tie. Two looks with no gain remember it as not helping. A look whose median frame rate over
+//               plain_loss_windows windows or more is under its baseline's by plain_loss_factor times its bar is a plain
+//               loss: it ends there, before its measure_windows, and on the first look it alone remembers the switch as
+//               not helping, with no second look. Anything else (a win beside a look that lost by more than its bar, gains
 //               under the bar) is inconclusive: undone, not remembered, and tried again after the cancel backoff below.
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
 //               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
 //               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
-//               counts as a cancel. A loss is remembered only once the baseline after the second look agrees. A keep
+//               counts as a cancel. A loss is remembered only once the baseline after the look that decided it agrees. A keep
 //               has no baseline after it; the game's own work per frame (GuestLoad) guards it instead: a trial window
 //               whose guest load is off its baseline's by more than guest_margin (or twice the baseline's spread of
 //               it) does not count, and a trial with measure_windows such windows is cancelled.
@@ -172,6 +175,14 @@ namespace Placement
 		/// split on games it does nothing for measured -0.1 to +0.4%. Every clean look of the IOP thread on NFS Hot Pursuit
 		/// 2 on the MQ65 gained 2 to 12%, against bars of 3 to 6%: over a quarter of the bar each time.
 		double no_gain_share = 0.25;
+		/// A structural look whose median frame rate, over plain_loss_windows windows of its measurement or more, is under
+		/// its baseline's by plain_loss_factor times its bar or more is a plain loss: it ends there, and on a first look it
+		/// is the verdict once the baseline after it holds, with no second look. Three bars are at least six of the
+		/// baseline's spreads. Of 241 first looks, most on the MQ65 and the SD865, 11 lost by three bars or more, and the 7 of
+		/// those that had a second look lost 11 to 22% on it; the split on Sly 3 on the RG 55G1 lost 20% (seven bars) on
+		/// both. Three windows, because one window, however far off, cannot move the median of three.
+		double plain_loss_factor = 3.0;
+		uint32_t plain_loss_windows = 3;
 		/// A structural trial whose bar would be over this many times structural_bar is not run on that baseline. The baseline is doubled once, and the trial's measurement with it; if the bar is
 		/// still over, the trial is skipped and nothing is remembered, so a calmer scene or a later boot can try it.
 		double bar_cap_factor = 2.0;
@@ -669,8 +680,10 @@ namespace Placement
 			double gain = 0;
 			double look_bar = 0;
 			bool to_full_speed = false;
-			/// Look 2 showed no gain after look 1 showed none: how the loss is remembered once the bracket holds, and what the
-			/// line adds.
+			/// Look 1 was a plain loss (PlainLoss): once the bracket holds it is the verdict.
+			bool plain = false;
+			/// A loss (two looks with no gain, or a plain loss): how it is remembered once the bracket holds, and what the line
+			/// adds.
 			bool forget_for_good = true;
 			std::string note;
 		};
@@ -713,6 +726,8 @@ namespace Placement
 		/// while a doubled baseline fills; true with a reason in `out` when the trial is skipped.
 		bool BaselineTooNoisy(const Plan& plan, ControllerAction* out);
 		size_t BaselineLength() const;
+		/// The structural trial's windows measured so far are under its baseline by plain_loss_factor times its bar or more.
+		bool PlainLoss(const Trial& t) const;
 		ControllerAction Judge();
 		/// A structural trial is kept: `keep` with the plan it beat, now a loss.
 		ControllerAction KeepStructural(ControllerAction keep);

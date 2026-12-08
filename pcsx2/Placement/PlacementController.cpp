@@ -1262,15 +1262,16 @@ namespace Placement
 				PoolLook(br.before_plan, br.plan, std::nullopt);
 				return a;
 			}
-			// The look counted: its gain goes to the switch's pool unless this is its verdict.
-			const bool loss = br.look == 2 && br.no_gain && br.first_no_gain && br.forget_for_good;
-			if (loss)
+			// The look counted: its gain goes to the switch's pool unless this is its verdict. A loss is two looks with no
+			// gain, or a plain loss on the first.
+			const bool loss = br.plain || (br.look == 2 && br.no_gain && br.first_no_gain);
+			if (loss && br.forget_for_good)
 				PoolErase(br.before_plan, br.plan);
 			else
 				PoolLook(br.before_plan, br.plan, br.gain);
-			if (br.look == 1)
+			if (br.look == 1 && !br.plain)
 				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
-			else if (!br.no_gain || !br.first_no_gain)
+			else if (!loss)
 			{
 				// Not two looks with no gain (a win beside a look that did not lose was kept before the bracket): a win beside a
 				// look that lost by more than its bar, or gains under the bar. Not remembered either way; tried again after
@@ -1296,9 +1297,10 @@ namespace Placement
 				a.before = br.before;
 				a.after = after;
 				a.bar = br.bar;
-				a.reason = fmt::format("{}: no gain on two looks, and the baseline held around the second ({:.2f} -> {:.2f} fps){}; tried: {}",
-					br.forget_for_good ? "remembered as not helping" : "given up for this session", br.before, after, br.note,
-					ChangeText(br.before_plan, br.plan));
+				a.reason = fmt::format("{}: {}, and the baseline held around {} ({:.2f} -> {:.2f} fps){}; tried: {}",
+					br.forget_for_good ? "remembered as not helping" : "given up for this session",
+					br.plain ? "a plain loss on the first look" : "no gain on two looks", br.plain ? "it" : "the second", br.before, after,
+					br.note, ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
 				return a;
 			}
@@ -1585,9 +1587,19 @@ namespace Placement
 		t.lowered |= w.ee_rate_lowered;
 		// A late frame under a sleeping trial is counted for the sleep's verdict instead (SleepCounts).
 		t.late |= w.late && !HasSleep(t.plan);
-		if (t.fps.size() < t.measure)
+		// A structural look that is plainly losing is judged now: the rest of it would cost the player more of the same.
+		const bool plain = t.kind == TrialKind::Structural && t.fps.size() >= m_policy.plain_loss_windows && PlainLoss(t);
+		if (t.fps.size() < t.measure && !plain)
 			return {};
 		return Judge();
+	}
+
+	bool PlacementController::PlainLoss(const Trial& t) const
+	{
+		// The look's bar (Judge), against the median of the windows measured so far.
+		const Summary b = Summarize(t.base_fps);
+		const double bar = std::max(m_policy.structural_bar, m_policy.spread_factor * b.spread);
+		return b.median > 0 && Median(t.fps) / b.median - 1.0 <= -m_policy.plain_loss_factor * bar;
 	}
 
 	ControllerAction PlacementController::Judge()
@@ -1698,6 +1710,19 @@ namespace Placement
 		br.look_bar = bar;
 		br.to_full_speed = t.to_full_speed;
 
+		if (!t.first_look && PlainLoss(t))
+		{
+			// A plain loss: a second look could not turn it into a gain. It is the verdict once the baseline after it holds.
+			br.look = 1;
+			br.plain = true;
+			br.forget_for_good = LossOrSession() == Forget::Loss;
+			br.note = OffBaseNote();
+			ControllerAction a = undo(Forget::Nothing, fmt::format("the {} change measured {}: a plain loss on the first look, {:.1f} times its bar of {:.1f}%, "
+															 "over {} of its {} windows; the verdict waits for the baseline after it",
+														   TrialKindName(t.kind), figures, -gain / bar, bar * 100.0, t.fps.size(), t.measure));
+			m_bracket = br;
+			return a;
+		}
 		if (!t.first_look)
 		{
 			br.look = 1;

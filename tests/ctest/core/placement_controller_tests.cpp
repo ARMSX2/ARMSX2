@@ -607,8 +607,9 @@ TEST(PlacementController, AWinAndALookThatDidNotLoseKeepTheSwitch)
 
 TEST(PlacementController, ALossNeedsTwoLooksThatAgree)
 {
-	// -9% twice, each against a baseline that held around it: remembered, once the baseline after the second look is in.
-	std::vector<ControllerAction> a = TwoLooks(-0.09, -0.09);
+	// -6% twice (two bars, under a plain loss), each against a baseline that held around it: remembered, once the
+	// baseline after the second look is in.
+	std::vector<ControllerAction> a = TwoLooks(-0.06, -0.06);
 	ASSERT_EQ(a.size(), 5u);
 	EXPECT_EQ(a[1].kind, Kind::Undo);
 	EXPECT_FALSE(a[1].remembered) << "a first look under the bar is looked at again";
@@ -1433,6 +1434,142 @@ TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort
 	EXPECT_NE(verdict.reason.find("inconclusive"), std::string::npos) << verdict.reason;
 	EXPECT_FALSE(g.rig.in_effect.gs_split);
 	EXPECT_TRUE(g.rig.ctl.Rejected().empty());
+}
+
+namespace
+{
+	// Sly 3 on the RG 55G1: at 98% speed with the GS saturated the split runs the game at 78%, -20%, about seven times
+	// the look's 3% bar.
+	constexpr double kSly3Split = 58.1 * 0.78 / 0.98;
+} // namespace
+
+TEST(PlacementLook, APlainLossEndsTheLookAndIsTheVerdictOnceTheBaselineAfterItHolds)
+{
+	// On the device the split's first look read 97.9% -> 78.0% speed, its second look ran another 8 s at 77%, and then
+	// it was remembered as not helping. A look under its baseline by three bars or more over three windows after its
+	// settle ends there; once the baseline after it holds, that is the verdict, with no second look.
+	ShortOfFullSpeed g(kSly3Split, true);
+	const ControllerPolicy& policy = g.rig.ctl.GetPolicy();
+	const ControllerAction start = g.rig.FeedUntilAction(30.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+	ASSERT_EQ(start.trial, TrialKind::Structural);
+	ASSERT_TRUE(start.plan.gs_split);
+
+	EXPECT_EQ(g.rig.FeedFor(policy.settle_heavy_seconds).kind, Kind::None);
+	const ControllerAction undo = g.rig.FeedUntilAction(1.5);
+	ASSERT_EQ(undo.kind, Kind::Undo) << "ended after three windows, not " << policy.measure_windows;
+	EXPECT_FALSE(undo.remembered) << "not before the baseline after it";
+	EXPECT_NE(undo.reason.find("a plain loss"), std::string::npos) << undo.reason;
+	EXPECT_FALSE(g.rig.in_effect.gs_split);
+
+	const ControllerAction verdict = g.rig.FeedUntilVerdict();
+	ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+	EXPECT_TRUE(verdict.remembered);
+	EXPECT_EQ(verdict.tried, start.plan);
+	EXPECT_NE(verdict.reason.find("remembered as not helping"), std::string::npos) << verdict.reason;
+	ASSERT_EQ(g.rig.ctl.Rejected().size(), 1u);
+	EXPECT_EQ(g.rig.ctl.Rejected()[0], start.plan);
+	EXPECT_TRUE(g.rig.pool.empty()) << "a verdict leaves no line for the switch";
+
+	g.rig.FeedFor(120.0);
+	EXPECT_EQ(g.rig.Count(Kind::StartTrial), 1u) << "no second look, and the split is not tried again";
+}
+
+TEST(PlacementLook, APlainLossIsVoidWhenTheBaselineAfterItMoved)
+{
+	// The same look, but the game runs 10% slower in the baseline after it: the scene changed under the trial. The look
+	// is void, as any look is, and nothing is remembered.
+	ShortOfFullSpeed g(kSly3Split, true);
+	bool moved = false;
+	g.rig.fps_of = [&](const Plan& p) { return p.gs_split ? kSly3Split : moved ? 52.3 : 58.1; };
+	const ControllerAction start = g.rig.FeedUntilAction(30.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+	ASSERT_TRUE(start.plan.gs_split);
+	EXPECT_EQ(g.rig.FeedFor(6.0).kind, Kind::None);
+	const ControllerAction undo = g.rig.FeedUntilAction(1.5);
+	ASSERT_EQ(undo.kind, Kind::Undo) << "ended after three windows";
+	moved = true;
+
+	const ControllerAction verdict = g.rig.FeedUntilVerdict();
+	EXPECT_EQ(verdict.kind, Kind::None) << verdict.reason;
+	EXPECT_NE(verdict.reason.find("is void"), std::string::npos) << verdict.reason;
+	EXPECT_TRUE(g.rig.ctl.Rejected().empty());
+	EXPECT_EQ(g.rig.Count(Kind::Remember), 0u);
+	ASSERT_EQ(g.rig.pool.size(), 1u) << "the session counts, as for any void look";
+	EXPECT_EQ(g.rig.pool[0].looks, 0u) << "with no gain";
+}
+
+TEST(PlacementLook, ALossUnderThreeBarsStillGetsItsSecondLook)
+{
+	// Just over its 3% bar (-4%), and just under three bars (-8%): the two-look rule as before. A second look follows the
+	// first, and two looks with no gain remember the switch.
+	for (const double loss : {-0.04, -0.08})
+	{
+		std::vector<ControllerAction> a = TwoLooks(loss, loss);
+		ASSERT_EQ(a.size(), 5u) << loss;
+		EXPECT_EQ(a[1].kind, Kind::Undo);
+		EXPECT_FALSE(a[1].remembered);
+		EXPECT_EQ(a[1].reason.find("a plain loss"), std::string::npos) << a[1].reason;
+		EXPECT_EQ(a[2].kind, Kind::StartTrial) << loss << ": " << a[2].reason;
+		EXPECT_EQ(a[2].plan, a[0].plan) << "the second look";
+		ASSERT_EQ(a[4].kind, Kind::Remember) << a[4].reason;
+		EXPECT_NE(a[4].reason.find("no gain on two looks"), std::string::npos) << a[4].reason;
+	}
+}
+
+TEST(PlacementLook, OneWindowThatDipsDoesNotEndALook)
+{
+	// The split changes nothing but for one of the first three windows after the settle, at 78% speed. The look is judged
+	// early on the median of at least three windows, which one window, however low, cannot move: the look runs its four
+	// windows, shows no gain, and gets its second look.
+	for (int dip = 0; dip < 3; dip++)
+	{
+		ShortOfFullSpeed g(58.1, true);
+		int split_windows = 0;
+		g.rig.fps_of = [&](const Plan& p) {
+			if (!p.gs_split)
+				return 58.1;
+			return split_windows++ == 12 + dip ? kSly3Split : 58.1; // 12 windows of settle first
+		};
+		const ControllerAction start = g.rig.FeedUntilAction(30.0);
+		ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+		ASSERT_TRUE(start.plan.gs_split);
+		EXPECT_EQ(g.rig.FeedFor(6.0 + 1.5).kind, Kind::None) << "window " << dip + 1 << " dipped";
+		const ControllerAction undo = g.rig.FeedUntilAction(0.5);
+		ASSERT_EQ(undo.kind, Kind::Undo) << dip;
+		EXPECT_FALSE(undo.remembered);
+		EXPECT_NE(undo.reason.find("no gain on the first look"), std::string::npos) << undo.reason;
+		const ControllerAction second = g.rig.FeedUntilAction();
+		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
+		EXPECT_EQ(second.plan, start.plan);
+	}
+}
+
+TEST(PlacementLook, APlainLossEndsTheLookOfEachSwitch)
+{
+	// The IOP thread, the split and the VU1 thread, each the only switch the game allows, each -20% on a slow game.
+	for (const Limits& limits : {Limits{Choice::Free, Choice::Off, Choice::Off}, Limits{Choice::Off, Choice::Free, Choice::Off},
+			 Limits{Choice::Off, Choice::Off, Choice::Free}})
+	{
+		Rig rig;
+		rig.limits = limits;
+		const Plan standing = StandingLayout(rig.host, Fixed(false, false, false));
+		rig.fps_of = [&](const Plan& p) { return PlacementController::StructuralDistance(p, standing) ? 28.8 : 36.0; };
+		rig.Begin(standing);
+		const ControllerAction start = rig.FeedUntilAction();
+		ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+		ASSERT_EQ(start.trial, TrialKind::Structural);
+		const bool switched = (limits.iop_thread == Choice::Free && start.plan.iop_thread) || (limits.gs_split == Choice::Free && start.plan.gs_split) ||
+		                      (limits.vu1_thread == Choice::Free && start.plan.vu1_thread);
+		EXPECT_TRUE(switched) << start.reason;
+		EXPECT_EQ(rig.FeedFor(6.0).kind, Kind::None);
+		const ControllerAction undo = rig.FeedUntilAction(1.5);
+		ASSERT_EQ(undo.kind, Kind::Undo) << start.reason;
+		const ControllerAction verdict = rig.FeedUntilVerdict();
+		ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+		EXPECT_TRUE(verdict.remembered);
+		EXPECT_EQ(rig.Count(Kind::StartTrial), 1u) << start.reason;
+	}
 }
 
 TEST(PlacementBottleneck, ASwitchThatLoadsTheSaturatedThreadIsNotTried)
