@@ -183,15 +183,43 @@ internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel)
         else -> "${p.hardcore}/${p.total} HC"
     }
 
-    /** A library game's whole set, fetched from RetroAchievements as its list opens. */
+    /**
+     * A library game's whole set, fetched from RetroAchievements as its list opens. With Bonus Sets
+     * on and its bonus sets fetched, the game's own set first and then each bonus set by its name,
+     * each its own list, as a running game's are.
+     */
     fun librarySet(game: GameInfo, progress: PlayTime.Progress): Ps2Node.Folder {
         val serial = game.serial.orEmpty()
+        val title = game.displayTitle(EnglishTitles.enabled.value)
+        val refresh = Ps2Option(I18n.get("games.card.refresh")) { RaLibrary.loadGameSet(game, vm.state.value.bonusSets, force = true) }
+        val open = { RaLibrary.loadGameSet(game, vm.state.value.bonusSets) }
+        val loaded = RaLibrary.gameSets[serial] as? RaLibrary.GameSet.Loaded
+        val sets = loaded?.bonus?.subsets.orEmpty()
+        val withBonus = loaded?.withBonus?.takeIf { vm.state.value.bonusSets }
+        if (withBonus != null) {
+            return Ps2Node.Folder(
+                "ra.libset:$serial", title, sub = progressText(progress), art = Ps2Art.Game(game),
+                layout = Ps2Layout.ROWS, live = true, tools = listOf(refresh), onOpen = open,
+            ) {
+                sets.mapIndexed { k, sub ->
+                    val set = withBonus.filter { it.subsetId == sub.id }
+                    val name = if (k == 0) listTitle else sub.title.ifBlank { listTitle }
+                    Ps2Node.Folder(
+                        "ra.libset:$serial:${sub.id}", "$name (${set.count { it.unlocked }}/${set.size})",
+                        layout = Ps2Layout.GRID, live = true,
+                        tools = filters.mapIndexed { i, filterName -> Ps2Option(filterName) { filter = i } },
+                    ) {
+                        filtered(set).map { achievementPage(it) }
+                            .ifEmpty { listOf(Ps2Node.Line("ra.libset.note", noAchievements, Ps2LineStyle.DIM)) }
+                    }
+                }
+            }
+        }
         return Ps2Node.Folder(
-            "ra.libset:$serial", game.displayTitle(EnglishTitles.enabled.value), sub = progressText(progress),
+            "ra.libset:$serial", title, sub = progressText(progress),
             art = Ps2Art.Game(game), layout = Ps2Layout.GRID, live = true,
-            tools = filters.mapIndexed { i, name -> Ps2Option(name) { filter = i } } +
-                Ps2Option(I18n.get("games.card.refresh")) { RaLibrary.loadGameSet(game, force = true) },
-            onOpen = { RaLibrary.loadGameSet(game) },
+            tools = filters.mapIndexed { i, name -> Ps2Option(name) { filter = i } } + refresh,
+            onOpen = open,
         ) {
             // Anything but the set is a note, which the grid shows where the badges would be.
             fun note(text: String) = listOf(Ps2Node.Line("ra.libset.note", text, Ps2LineStyle.DIM))

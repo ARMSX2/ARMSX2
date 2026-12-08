@@ -167,7 +167,7 @@ fun AchievementsScreen(onBack: () -> Unit, viewModel: AchievementsViewModel = vi
                     val list: @Composable (Modifier) -> Unit = { m ->
                         if (state.gameLoaded) AchievementList(state, if (sideBySide) m.verticalScroll(gameScroll) else m)
                         else LibraryProgressList(
-                            openGame, openSet, closeGame, setRefresh,
+                            openGame, openSet, closeGame, setRefresh, state.bonusSets,
                             if (sideBySide) listScroll else pageScroll, ownScroll = sideBySide, m,
                         )
                     }
@@ -873,6 +873,7 @@ private fun LibraryProgressList(
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
     refresh: Int,
+    bonusSets: Boolean,
     // The scroll the list sits in: its own beside the options ([ownScroll]), else the page's.
     scroll: ScrollState,
     ownScroll: Boolean,
@@ -891,7 +892,7 @@ private fun LibraryProgressList(
     if (open != null) {
         // Beside the options a set scrolls on its own, from its top.
         val setScroll = remember(open.first.serial) { ScrollState(0) }
-        LibraryGameSet(open.first, open.second, refresh, onClose, if (ownScroll) modifier.verticalScroll(setScroll) else modifier)
+        LibraryGameSet(open.first, open.second, refresh, bonusSets, onClose, if (ownScroll) modifier.verticalScroll(setScroll) else modifier)
         return
     }
     openedAt?.let { at ->
@@ -968,23 +969,37 @@ private fun LibraryGameRow(game: GameInfo, progress: com.armsx2.PlayTime.Progres
 /**
  * One library game's whole set, fetched from RetroAchievements with the Web API key: every
  * achievement with its badge, which the player has and since when. Laid out as the running game's
- * list is, filters included.
+ * list is, filters included, and with [bonusSets] on, its bonus sets under tabs of their own as the
+ * running game's are.
  */
 @Composable
 private fun LibraryGameSet(
     game: GameInfo,
     progress: com.armsx2.PlayTime.Progress,
     refresh: Int,
+    bonusSets: Boolean,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
     val serial = game.serial.orEmpty()
     // The refresh count when the game was opened: a press of refresh after that fetches again.
     val openedAt = remember(serial) { refresh }
-    LaunchedEffect(serial, refresh) { com.armsx2.RaLibrary.loadGameSet(game, force = refresh != openedAt) }
-    val retry = { com.armsx2.RaLibrary.loadGameSet(game, force = true) }
+    LaunchedEffect(serial, refresh) { com.armsx2.RaLibrary.loadGameSet(game, bonusSets, force = refresh != openedAt) }
+    val retry = { com.armsx2.RaLibrary.loadGameSet(game, bonusSets, force = true) }
     val set = com.armsx2.RaLibrary.gameSets[serial]
-    val items = (set as? com.armsx2.RaLibrary.GameSet.Loaded)?.items
+    val loaded = set as? com.armsx2.RaLibrary.GameSet.Loaded
+    val items = loaded?.items
+    // Bonus Sets turned on beside a set fetched without them: they are fetched now, so the switch
+    // shows on the list it sits beside.
+    val bonusMissing = bonusSets && loaded != null && loaded.bonus == null
+    LaunchedEffect(serial, bonusMissing) { if (bonusMissing) com.armsx2.RaLibrary.loadGameSet(game, bonusSets = true) }
+    val tabs = if (bonusSets) loaded?.bonus?.subsets.orEmpty() else emptyList()
+    val withBonus = loaded?.withBonus.takeIf { bonusSets && tabs.size > 1 }
+    var selectedSet by rememberSaveable(serial, tabs.joinToString { it.id.toString() }) {
+        mutableStateOf(tabs.firstOrNull()?.id ?: 0)
+    }
+    // The pills count the set picked, as on the running game's list.
+    val bySet = withBonus?.filter { it.subsetId == selectedSet } ?: items
     var filter by rememberSaveable(serial) { mutableStateOf(AchFilter.ALL) }
     // Under the options (a narrow screen), the page is still where the list was: bring the set's
     // head into view. Beside them, the set's own scroll already starts at its top.
@@ -1010,16 +1025,20 @@ private fun LibraryGameSet(
         Spacer(Modifier.height(10.dp))
         val boxed = Modifier.fillMaxWidth().height(240.dp)
         when {
-            items != null && items.isEmpty() ->
+            withBonus == null && items != null && items.isEmpty() ->
                 EmptyState(str("ra.status.noAchievements.title"), str("ra.status.noAchievements.body"), modifier = boxed)
-            items != null -> {
-                AchievementFilterTabs(filter, items, onSelect = { filter = it })
+            bySet != null -> {
+                if (withBonus != null) {
+                    SubsetTabs(tabs, selectedSet, onSelect = { selectedSet = it })
+                    Spacer(Modifier.height(10.dp))
+                }
+                AchievementFilterTabs(filter, bySet, onSelect = { filter = it })
                 Spacer(Modifier.height(10.dp))
                 val shown = when (filter) {
-                    AchFilter.ALL -> items
-                    AchFilter.UNLOCKED -> items.filter { it.unlocked }
-                    AchFilter.LOCKED -> items.filter { !it.unlocked }
-                    AchFilter.MISSABLE -> items.filter { it.type == 1 }
+                    AchFilter.ALL -> bySet
+                    AchFilter.UNLOCKED -> bySet.filter { it.unlocked }
+                    AchFilter.LOCKED -> bySet.filter { !it.unlocked }
+                    AchFilter.MISSABLE -> bySet.filter { it.type == 1 }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Stops for the pad, so it can walk down a set longer than the screen.

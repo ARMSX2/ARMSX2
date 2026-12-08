@@ -3,6 +3,7 @@ package com.armsx2
 import android.content.Context
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.achievements.AchievementItem
+import com.armsx2.ui.achievements.Subset
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,7 +32,9 @@ import java.net.URL
  * shows 0/N instead of nothing.
  *
  * A game's whole set (every achievement, and which the player has) comes from
- * `API_GetGameInfoAndUserProgress`, one request for the one game opened ([loadGameSet]).
+ * `API_GetGameInfoAndUserProgress`, one request for the one game opened ([loadGameSet]). With Bonus
+ * Sets on, its bonus sets come too: which there are from the emulator's own sign-in, asked as a game
+ * asks as it loads, and each one's achievements from that same call.
  *
  * Needs the user's RA **web API key**, which is a different credential from the emulator login token
  * (RA exposes it on the site's settings page). Without one this does nothing and the library falls
@@ -332,71 +335,159 @@ object RaLibrary {
         /** No Web API key, so there is nothing to ask with. */
         object NeedKey : GameSet()
         object Failed : GameSet()
-        /** [fetchedAt] 0 for a copy kept from an earlier answer, shown while offline. */
-        class Loaded(val items: List<AchievementItem>, val fetchedAt: Long) : GameSet()
+        /**
+         * [items] the game's own set. [bonus] its bonus sets, null until they are fetched, which is
+         * only with Bonus Sets on. [fetchedAt] 0 for a copy kept from an earlier answer, shown while
+         * offline.
+         */
+        class Loaded(val items: List<AchievementItem>, val fetchedAt: Long, val bonus: Bonus? = null) : GameSet() {
+            /** The game's own set and then its bonus sets, each achievement marked with its set of
+             *  [Bonus.subsets]; null with no bonus set to list beside the game's own. */
+            val withBonus: List<AchievementItem>? = bonus?.let { b ->
+                if (b.subsets.size > 1) items.map { it.copy(subsetId = b.subsets[0].id) } + b.items else null
+            }
+        }
     }
+
+    /** A game's bonus sets as RetroAchievements loads them beside its own: [subsets] the game's own set
+     *  first, then each bonus set; [items] the bonus sets' achievements, each marked with its set. */
+    class Bonus(val subsets: List<Subset>, val items: List<AchievementItem>)
 
     /** The sets opened this run, by serial. Snapshot state, so a screen showing one follows its fetch. */
     val gameSets = androidx.compose.runtime.mutableStateMapOf<String, GameSet>()
+
+    /** Serials with a fetch under way. Main thread only. */
+    private val fetching = HashSet<String>()
 
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /**
      * Fetches [game]'s whole set for the signed-in player, unless a copy fetched in the last few
-     * minutes is here already and not [force]. One request for the game opened, never one a game
-     * for the library. The RetroAchievements game is found by the disc's hash, as the sync finds
-     * it; a disc no sync has matched yet is hashed here. Call on the main thread.
+     * minutes is here already and not [force]. With [bonusSets], its bonus sets after it; a set here
+     * without them is fetched again for them at once, so turning Bonus Sets on shows them. One
+     * request for the game opened (and one a bonus set), never one a game for the library. The
+     * RetroAchievements game is found by the disc's hash, as the sync finds it; a disc no sync has
+     * matched yet is hashed here. Call on the main thread.
      */
-    fun loadGameSet(game: GameInfo, force: Boolean = false) {
+    fun loadGameSet(game: GameInfo, bonusSets: Boolean, force: Boolean = false) {
         val serial = game.serial?.takeIf { it.isNotBlank() } ?: return
-        val current = gameSets[serial]
-        if (current === GameSet.Loading) return
-        if (!force && current is GameSet.Loaded && current.fetchedAt > 0 &&
-            System.currentTimeMillis() - current.fetchedAt < SET_FRESH_MS) return
+        if (serial in fetching) return
+        val loaded = gameSets[serial] as? GameSet.Loaded
+        val bonusMissing = bonusSets && loaded != null && loaded.bonus == null
+        if (!force && !bonusMissing && loaded != null && loaded.fetchedAt > 0 &&
+            System.currentTimeMillis() - loaded.fetchedAt < SET_FRESH_MS) return
         if (!configured()) {
             gameSets[serial] = GameSet.NeedKey
             return
         }
         val context = MainActivityRuntime.instance?.applicationContext ?: return
         // A refresh keeps the list on screen; only an empty one shows the wait.
-        if (current !is GameSet.Loaded) gameSets[serial] = GameSet.Loading
+        if (loaded == null) gameSets[serial] = GameSet.Loading
         val path = hashPath(game)
         val key = webApiKey
         val user = userName
+        fetching += serial
         kotlin.concurrent.thread(isDaemon = true, name = "ra-game-set") {
             val fetched = runCatching { fetchGameSet(context, serial, path, user, key) }.getOrNull()
-            mainHandler.post { gameSets[serial] = fetched ?: (current as? GameSet.Loaded) ?: GameSet.Failed }
+            if (fetched == null || !bonusSets) {
+                mainHandler.post {
+                    fetching -= serial
+                    gameSets[serial] = fetched ?: loaded ?: GameSet.Failed
+                }
+                return@thread
+            }
+            // The game's own set shows while its bonus sets are asked for, beside the ones shown before.
+            mainHandler.post { gameSets[serial] = GameSet.Loaded(fetched.items, fetched.fetchedAt, loaded?.bonus) }
+            val bonus = runCatching { fetchBonus(context, serial, path, fetched.items.size, user, key) }.getOrNull()
+            mainHandler.post {
+                fetching -= serial
+                if (bonus != null) gameSets[serial] = GameSet.Loaded(fetched.items, fetched.fetchedAt, bonus)
+            }
         }
     }
 
-    private fun fetchGameSet(context: Context, serial: String, path: String?, user: String, key: String): GameSet? {
+    private fun fetchGameSet(context: Context, serial: String, path: String?, user: String, key: String): GameSet.Loaded? {
         val id = gameIdFor(context, serial, path, user, key) ?: return null
-        val file = File(
-            File(MainActivityRuntime.assetCopyRoot(context), SETS_DIR),
-            user.lowercase().filter { it.isLetterOrDigit() } + "_$id.json",
-        )
+        val (items, fresh) = fetchSet(setsDir(context), user, id, key) ?: return null
+        // Offline, the copy kept from last time beats nothing.
+        if (!fresh) return GameSet.Loaded(items, 0L)
+        // The library's count for this game follows what was just read.
+        if (items.isNotEmpty()) {
+            PlayTime.recordAchievements(
+                serial,
+                items.count { it.unlockedMask > 0 },
+                items.count { (it.unlockedMask and 2) != 0 },
+                items.size,
+            )
+        }
+        return GameSet.Loaded(items, System.currentTimeMillis())
+    }
+
+    /**
+     * The bonus sets RetroAchievements loads with [serial]'s disc for the signed-in player, without
+     * any the player turned off on the site, each with the player's unlocks. The sets are asked for
+     * with the emulator's sign-in, by the disc's hash, as a game asks as it loads; each set's
+     * achievements with the Web API key, as the game's own are. Null when they cannot be had: signed
+     * out of the emulator, or offline with no copy kept.
+     */
+    private fun fetchBonus(context: Context, serial: String, path: String?, ownCount: Int, user: String, key: String): Bonus? {
+        val hash = cachedHash(serial)
+            ?: path?.takeIf { MainActivityRuntime.eState.value == EmuState.STOPPED }?.let { hashAndCache(serial, it) }
+            ?: return null
+        val dir = setsDir(context)
+        val file = File(dir, "${owner(user)}_$hash.sets.json")
+        val answer = runCatching { NativeApp.getAchievementSetsForHash(hash) }.getOrNull().orEmpty()
+        val sets = parseSets(answer)?.also { runCatching { dir.mkdirs(); file.writeText(answer) } }
+            ?: runCatching { file.readText() }.getOrNull()?.let(::parseSets)
+            ?: return null
+        val own = sets.firstOrNull { it.type == SET_TYPE_CORE } ?: return Bonus(emptyList(), emptyList())
+        val subsets = mutableListOf(Subset(own.id, own.title, ownCount))
+        val items = ArrayList<AchievementItem>()
+        for (set in sets) {
+            if (set.type != SET_TYPE_BONUS) continue
+            val (achievements, _) = fetchSet(dir, user, set.gameId, key) ?: return null
+            subsets += Subset(set.id, set.title, achievements.size)
+            achievements.mapTo(items) { it.copy(subsetId = set.id) }
+        }
+        return Bonus(subsets, items)
+    }
+
+    /** RetroAchievements game [id]'s achievements with the player's unlocks, true when just fetched;
+     *  offline, the copy kept from the last answer, false. Null with neither. */
+    private fun fetchSet(dir: File, user: String, id: Int, key: String): Pair<List<AchievementItem>, Boolean>? {
+        val file = File(dir, "${owner(user)}_$id.json")
         val body = get("$API/API_GetGameInfoAndUserProgress.php?g=$id&u=${enc(user)}&y=${enc(key)}")
-        val items = body?.let(::parseGameSet)
-        if (body != null && items != null) {
+        body?.let(::parseGameSet)?.let { items ->
             runCatching {
-                file.parentFile?.mkdirs()
+                dir.mkdirs()
                 file.writeText(body)
             }
-            // The library's count for this game follows what was just read.
-            if (items.isNotEmpty()) {
-                PlayTime.recordAchievements(
-                    serial,
-                    items.count { it.unlockedMask > 0 },
-                    items.count { (it.unlockedMask and 2) != 0 },
-                    items.size,
-                )
-            }
-            return GameSet.Loaded(items, System.currentTimeMillis())
+            return items to true
         }
-        // Offline, the copy kept from last time beats nothing.
-        val kept = runCatching { file.readText() }.getOrNull()?.let(::parseGameSet) ?: return null
-        return GameSet.Loaded(kept, 0L)
+        return runCatching { file.readText() }.getOrNull()?.let(::parseGameSet)?.let { it to false }
     }
+
+    private fun setsDir(context: Context) = File(MainActivityRuntime.assetCopyRoot(context), SETS_DIR)
+
+    /** The player's part of a kept answer's name. */
+    private fun owner(user: String) = user.lowercase().filter { it.isLetterOrDigit() }
+
+    // rc_api_runtime.h: RC_ACHIEVEMENT_SET_TYPE_CORE, RC_ACHIEVEMENT_SET_TYPE_BONUS
+    private const val SET_TYPE_CORE = 0
+    private const val SET_TYPE_BONUS = 1
+
+    /** One set of a [NativeApp.getAchievementSetsForHash] answer: [gameId] the game its achievements
+     *  are listed under on the site, [type] the core's set type. */
+    internal class SetRef(val id: Int, val gameId: Int, val type: Int, val title: String)
+
+    /** The sets of a [NativeApp.getAchievementSetsForHash] answer in its order, null for no answer. */
+    internal fun parseSets(json: String): List<SetRef>? = runCatching {
+        if (json.isBlank()) return@runCatching null
+        val sets = JSONObject(json).getJSONArray("sets")
+        (0 until sets.length()).mapNotNull { sets.optJSONObject(it) }.map { o ->
+            SetRef(o.optInt("id"), o.optInt("gameId"), o.optInt("type"), text(o, "title").orEmpty())
+        }
+    }.getOrNull()
 
     /** The RetroAchievements game id of [serial]: remembered from a sync or an earlier look, else
      *  found by the disc's hash in the PS2 catalogue. */

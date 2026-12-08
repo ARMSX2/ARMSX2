@@ -34,6 +34,7 @@
 
 #include "IconsPromptFont.h"
 #include "fmt/format.h"
+#include "rc_api_runtime.h"
 #include "rc_client.h"
 
 #include <algorithm>
@@ -380,6 +381,122 @@ std::string Achievements::GetGameHashForImage(const std::string& image_path)
 	return hash;
 }
 
+// JSON-quote a string into the buffer, escaping the bare minimum so
+// org.json on the Java side can parse the payload. We don't expect
+// achievement titles/descriptions to contain control chars beyond \n,
+// but escape them defensively. Characters > 0x7F are passed through —
+// the JSON spec allows raw UTF-8 in string contents.
+static void AppendJsonString(std::string& dst, const char* src)
+{
+	dst += '"';
+	if (src)
+	{
+		for (const char* p = src; *p; ++p)
+		{
+			const unsigned char c = static_cast<unsigned char>(*p);
+			switch (c)
+			{
+				case '"':  dst += "\\\""; break;
+				case '\\': dst += "\\\\"; break;
+				case '\n': dst += "\\n";  break;
+				case '\r': dst += "\\r";  break;
+				case '\t': dst += "\\t";  break;
+				default:
+					if (c < 0x20)
+					{
+						char esc[8];
+						std::snprintf(esc, sizeof(esc), "\\u%04x", c);
+						dst += esc;
+					}
+					else
+					{
+						dst += static_cast<char>(c);
+					}
+					break;
+			}
+		}
+	}
+	dst += '"';
+}
+
+// The app's user agent, then the rcheevos clause ("rcheevos/x.y") so the server can see which
+// runtime version every request comes from, as the rc_client integration guide recommends.
+static std::string ServerUserAgent(rc_client_t* client)
+{
+	std::string user_agent = Host::GetHTTPUserAgent();
+	char rc_user_agent_clause[128];
+	if (rc_client_get_user_agent_clause(client, rc_user_agent_clause, std::size(rc_user_agent_clause)) > 0)
+	{
+		user_agent += ' ';
+		user_agent += rc_user_agent_clause;
+	}
+	return user_agent;
+}
+
+std::string Achievements::GetGameSetsJSONForHash(const std::string& hash)
+{
+	// The saved login, as Initialize reads it: a sign-in with no game running writes it too.
+	const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+	const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+	if (hash.empty() || username.empty() || api_token.empty())
+		return {};
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_game_sets_request_t params = {};
+	params.username = username.c_str();
+	params.api_token = api_token.c_str();
+	params.game_hash = hash.c_str();
+	rc_api_request_t request;
+	if (rc_api_init_fetch_game_sets_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return {};
+	}
+
+	// A downloader of its own: the client's is polled by the frame loop under the achievements lock.
+	s32 status = HTTPDownloader::HTTP_STATUS_ERROR;
+	std::string body;
+	if (std::unique_ptr<HTTPDownloader> http = HTTPDownloader::Create(ServerUserAgent(nullptr)))
+	{
+		http->SetTimeout(SERVER_CALL_TIMEOUT);
+		http->CreatePostRequest(request.url, request.post_data,
+			[&status, &body](s32 status_code, const std::string&, HTTPDownloader::Request::Data data) {
+				status = status_code;
+				body.assign(reinterpret_cast<const char*>(data.data()), data.size());
+			});
+		http->WaitForAllRequests();
+	}
+	rc_api_destroy_request(&request);
+	if (status != HTTPDownloader::HTTP_STATUS_OK)
+		return {};
+
+	rc_api_server_response_t server_response = {};
+	server_response.body = body.data();
+	server_response.body_length = body.size();
+	server_response.http_status_code = status;
+	rc_api_fetch_game_sets_response_t response;
+	std::string out;
+	if (rc_api_process_fetch_game_sets_server_response(&response, &server_response) == RC_OK &&
+		response.response.succeeded)
+	{
+		out = "{\"sets\":[";
+		for (u32 i = 0; i < response.num_sets; i++)
+		{
+			const rc_api_achievement_set_definition_t& set = response.sets[i];
+			if (i > 0)
+				out += ',';
+			out += fmt::format("{{\"id\":{},\"gameId\":{},\"type\":{},\"title\":", set.id, set.game_id, set.type);
+			AppendJsonString(out, set.title);
+			out += '}';
+		}
+		out += "]}";
+	}
+	rc_api_destroy_fetch_game_sets_response(&response);
+	return out;
+}
+
 void Achievements::DownloadImage(std::string url, std::string cache_filename)
 {
 	auto callback = [cache_filename = std::move(cache_filename)](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data) {
@@ -439,42 +556,7 @@ bool Achievements::HasAchievements()
 
 std::string Achievements::GetAchievementsAsJSON()
 {
-	// JSON-quote a string into the buffer, escaping the bare minimum so
-	// org.json on the Java side can parse the payload. We don't expect
-	// achievement titles/descriptions to contain control chars beyond \n,
-	// but escape them defensively. Characters > 0x7F are passed through —
-	// the JSON spec allows raw UTF-8 in string contents.
-	auto append_json_string = [](std::string& dst, const char* src) {
-		dst += '"';
-		if (src)
-		{
-			for (const char* p = src; *p; ++p)
-			{
-				const unsigned char c = static_cast<unsigned char>(*p);
-				switch (c)
-				{
-					case '"':  dst += "\\\""; break;
-					case '\\': dst += "\\\\"; break;
-					case '\n': dst += "\\n";  break;
-					case '\r': dst += "\\r";  break;
-					case '\t': dst += "\\t";  break;
-					default:
-						if (c < 0x20)
-						{
-							char esc[8];
-							std::snprintf(esc, sizeof(esc), "\\u%04x", c);
-							dst += esc;
-						}
-						else
-						{
-							dst += static_cast<char>(c);
-						}
-						break;
-				}
-			}
-		}
-		dst += '"';
-	};
+	const auto append_json_string = AppendJsonString;
 
 	std::string out;
 	out.reserve(4096);
@@ -841,17 +923,7 @@ bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownlo
 		return false;
 	}
 
-	// Append the rcheevos clause ("rcheevos/x.y") so the server can see which runtime
-	// version every request comes from, as the rc_client integration guide recommends.
-	std::string user_agent = Host::GetHTTPUserAgent();
-	char rc_user_agent_clause[128];
-	if (rc_client_get_user_agent_clause(new_client, rc_user_agent_clause, std::size(rc_user_agent_clause)) > 0)
-	{
-		user_agent += ' ';
-		user_agent += rc_user_agent_clause;
-	}
-
-	*http = HTTPDownloader::Create(std::move(user_agent));
+	*http = HTTPDownloader::Create(ServerUserAgent(new_client));
 	if (!*http)
 	{
 		Host::ReportErrorAsync("Achievements Error", "Failed to create HTTPDownloader, cannot use achievements");

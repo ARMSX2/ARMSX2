@@ -700,6 +700,16 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getAchievementsHashForPath(JNIEnv* env, jcl
     return env->NewStringUTF(hash.c_str());
 }
 
+// A library game's achievement sets, its bonus sets among them, without booting it: the request a
+// game makes as it loads, which only reads. Waits on the network; callers are off the UI thread.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getAchievementSetsForHash(JNIEnv* env, jclass, jstring p_hash) {
+    const std::string hash = GetJavaString(env, p_hash);
+    const std::string json = Achievements::GetGameSetsJSONForHash(hash);
+    return env->NewStringUTF(json.c_str());
+}
+
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getGameTitle(JNIEnv *env, jclass clazz,

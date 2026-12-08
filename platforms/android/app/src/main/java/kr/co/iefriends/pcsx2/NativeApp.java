@@ -433,6 +433,12 @@ public class NativeApp {
 	 *  call off the UI thread. */
 	public static native String getAchievementsHashForPath(String imagePath);
 
+	/** The achievement sets RetroAchievements loads for the signed-in player with the disc of this
+	 *  hash ({@link #getAchievementsHashForPath}), each with the game id its achievements are listed
+	 *  under on the site: {"sets":[{"id","gameId","type","title"}]}, type 0 the game's own set, 1 a
+	 *  bonus set. Empty when signed out or on a failure. Waits on the network: off the UI thread. */
+	public static native String getAchievementSetsForHash(String hash);
+
 	/** Live RetroAchievements rich-presence string. Recomputed every
 	 *  second on the native side from the game's RAM. Empty when no game,
 	 *  no client, or RP not supported by the loaded set. */

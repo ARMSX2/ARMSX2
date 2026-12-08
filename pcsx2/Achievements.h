@@ -108,6 +108,15 @@ namespace Achievements
 	/// no VM active, as the game list scanner does.
 	std::string GetGameHashForImage(const std::string& image_path);
 
+	/// The achievement sets RetroAchievements loads for the signed-in player with the disc of `hash`
+	/// (GetGameHashForImage): the game's own set first, then any bonus set the player has not opted
+	/// out of on the site, each with the game id its achievements are listed under there. JSON:
+	///   {"sets":[{"id":int,"gameId":int,"type":int,"title":"..."}]}
+	/// type is RC_ACHIEVEMENT_SET_TYPE_* (0 core, 1 bonus, 2 specialty, 3 exclusive). Asked by hash,
+	/// as a game asks as it loads: asked by game id, the server leaves the bonus sets out. The request
+	/// only reads; no session starts. Empty when signed out or on any failure. Blocks on the network.
+	std::string GetGameSetsJSONForHash(const std::string& hash);
+
 	/// Returns true if the current game has any achievements or leaderboards.
 	bool HasAchievementsOrLeaderboards();
 
