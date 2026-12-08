@@ -558,6 +558,10 @@ data class GameInfo(
  * by the game's ROM filename, its serial, OR its displayed title, so dropping in a file named after
  * the game just works; with the 3D cover style, a name ending in _3d is taken first. A custom cover
  * always wins over the online repo cover.
+ *
+ * The two folders are not equal. One in covers/custom was set for the game on purpose, so it also
+ * wins over the game's save icon (Memory Card Covers). The covers folder's own are box art, often
+ * a whole downloaded set, and give way to the save icon.
  */
 object CustomCovers {
     /** Bumped on set/remove so cover tiles re-resolve. */
@@ -570,7 +574,13 @@ object CustomCovers {
     fun coversRoot(context: Context): File =
         File(MainActivityRuntime.assetCopyRoot(context), "covers")
 
-    private fun dir(context: Context): File = File(coversRoot(context), "custom")
+    private const val CUSTOM_DIR = "custom"
+
+    private fun dir(context: Context): File = File(coversRoot(context), CUSTOM_DIR)
+
+    /** [file] is in covers/custom (the picker's folder): a cover set for the game on purpose, not
+     *  box art from the covers folder itself. */
+    fun inCustomFolder(file: File): Boolean = file.parentFile?.name == CUSTOM_DIR
 
     private fun filenameStem(game: GameInfo): String? =
         game.uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
@@ -615,12 +625,17 @@ object CustomCovers {
      *  Look-up keys are run through the same [sanitize] the writer uses, so a
      *  title containing : / \ etc. (which [targetFor] wrote as '_') still
      *  resolves; sanitize is a no-op for clean keys. */
-    fun matchIn(map: Map<String, File>, game: GameInfo, use3d: Boolean = CoverArtStyle.use3d.value): File? {
-        if (map.isEmpty()) return null
-        for (k in keys(game)) {
-            val key = sanitize(k).lowercase()
-            if (use3d) map[key + "_3d"]?.let { return it }
-            map[key]?.let { return it }
+    fun matchIn(map: Map<String, File>, game: GameInfo, use3d: Boolean = CoverArtStyle.use3d.value): File? =
+        if (map.isEmpty()) null else matchKeys(map, keys(game), use3d)
+
+    /** [matchIn] for the names [keys], highest priority first. A cover in covers/custom wins under
+     *  any of them, so one set for the game is never hidden by box art in the covers folder named
+     *  another way (its _3d case, say). */
+    internal fun matchKeys(map: Map<String, File>, keys: List<String>, use3d: Boolean): File? {
+        val names = keys.map { sanitize(it).lowercase() }
+        for (customOnly in booleanArrayOf(true, false)) for (key in names) {
+            if (use3d) map[key + "_3d"]?.takeIf { !customOnly || inCustomFolder(it) }?.let { return it }
+            map[key]?.takeIf { !customOnly || inCustomFolder(it) }?.let { return it }
         }
         return null
     }

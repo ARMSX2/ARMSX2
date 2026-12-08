@@ -2256,8 +2256,10 @@ private fun showsMemcardCover(game: GameInfo): Boolean {
     if (!com.armsx2.memcard.MemcardCovers.enabled.value) return false
     val generation = com.armsx2.memcard.MemcardCovers.generation.intValue
     val customMap = LocalCustomCoverMap.current
-    return remember(game.uri, game.serial, customMap, generation) {
-        CustomCovers.matchIn(customMap, game) == null && com.armsx2.memcard.MemcardCovers.coverFor(game.serial) != null
+    val use3d = CoverArtStyle.use3d.value
+    return remember(game.uri, game.serial, customMap, generation, use3d) {
+        CustomCovers.matchIn(customMap, game, use3d)?.takeIf(CustomCovers::inCustomFolder) == null &&
+            com.armsx2.memcard.MemcardCovers.coverFor(game.serial) != null
     }
 }
 
@@ -2288,13 +2290,14 @@ private fun GameCover(
     val customCoverMap = LocalCustomCoverMap.current
     val custom = remember(game.uri, customCoverMap, CoverArtStyle.use3d.value) { CustomCovers.matchIn(customCoverMap, game) }
     // A save icon from the player's own memory cards, when Memory Card Covers is on. A cover set
-    // by hand still wins; box art is what's left.
+    // by hand (covers/custom) still wins; box art is what's left, the covers folder's own first.
+    val setByHand = custom?.takeIf(CustomCovers::inCustomFolder)
     val memcardOn = com.armsx2.memcard.MemcardCovers.enabled.value
     val memcardGeneration = com.armsx2.memcard.MemcardCovers.generation.intValue
-    val memcard = remember(game.serial, memcardOn, memcardGeneration) {
-        if (custom == null) com.armsx2.memcard.MemcardCovers.coverFor(game.serial) else null
+    val memcard = remember(game.serial, memcardOn, memcardGeneration, setByHand) {
+        if (setByHand == null) com.armsx2.memcard.MemcardCovers.coverFor(game.serial) else null
     }
-    val model = custom ?: memcard ?: game.coverUrl
+    val model = setByHand ?: memcard ?: custom ?: game.coverUrl
     // In Animated mode a Memory Card Cover moves, as on the console, except while a game is
     // loaded (the library shown over it shouldn't take the game's CPU). The still picture under it
     // is hidden once the first moving frame is up, or the two (both transparent around the icon)
@@ -2336,7 +2339,7 @@ private fun GameCover(
                     // A regional cover that isn't in the art repo would otherwise blank a cover the
                     // user already had — reported as "some games lose their covers when switching
                     // regions". Retry with this disc's own serial before giving up.
-                    val discUrl = custom?.let { null } ?: game.discCoverUrl
+                    val discUrl = if (custom != null && model == custom) null else game.discCoverUrl
                     if (discUrl != null && discUrl != model) {
                         SubcomposeAsyncImage(
                             model = discUrl,
