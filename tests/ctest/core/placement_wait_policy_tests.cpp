@@ -15,6 +15,7 @@
 #include "common/Threading.h"
 
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <thread>
 
@@ -218,28 +219,58 @@ TEST(WaitPolicyOversleep, TheLimitersSleepIsLateOnlyPastADeadlineItWasEarlyFor)
 	EXPECT_EQ(LimiterOversleep(1000, 1000, 1010), 0u) << "began at its deadline";
 }
 
-// A wait for work released by a post: how long after the release it ran again, from the poster's stamp. 0 when the work
-// was there and it did not sleep.
+// A wait released by another thread: how long after the release it ran again, from the releasing thread's stamp. 0 when
+// it did not sleep. Measured from the wait's start instead, it would be the partner's 3 ms delay and more.
 TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
 {
-	const u64 freq = GetTickFrequency();
+	const u64 delay = GetTickFrequency() * kPartnerDelay.count() / 1000;
+	const auto check = [&](const char* what, const std::function<u64()>& wait, const std::function<void()>& release) {
+		u64 late = 0;
+		const u64 begin = GetCPUTicks();
+		SpinOf([&]() { late = wait(); }, release);
+		const u64 waited = GetCPUTicks() - begin;
+		EXPECT_GT(late, 0u) << what;
+		EXPECT_LT(late, waited - delay / 2) << what << ": from the release, not from the start of the wait";
+	};
 	{
 		Threading::WorkSema sema;
-		u64 late = 0;
-		SpinOf([&]() { late = sema.WaitForWork(); }, [&]() { sema.NotifyOfWork(); });
-		EXPECT_GT(late, 0u);
-		EXPECT_LT(late, freq / 10) << "a wake-up, not the partner's 3 ms delay and more";
+		check("WorkSema::WaitForWork", [&]() { return sema.WaitForWork(); }, [&]() { sema.NotifyOfWork(); });
 		sema.NotifyOfWork();
 		EXPECT_EQ(sema.WaitForWork(), 0u) << "work was there";
 	}
 	{
 		Threading::UserspaceSemaphore sema;
-		u64 late = 0;
-		SpinOf([&]() { late = sema.Wait(); }, [&]() { sema.Post(); });
-		EXPECT_GT(late, 0u);
-		EXPECT_LT(late, freq / 10);
+		check("UserspaceSemaphore::Wait", [&]() { return sema.Wait(); }, [&]() { sema.Post(); });
 		sema.Post();
 		EXPECT_EQ(sema.Wait(), 0u);
+	}
+	{
+		// The empty side: a worker holds one item past the delay, then goes back to wait and releases the waiter.
+		Threading::WorkSema sema;
+		std::atomic<bool> stop{false};
+		std::atomic<bool> took{false};
+		std::thread worker([&]() {
+			for (;;)
+			{
+				sema.WaitForWork();
+				if (stop.load(std::memory_order_acquire))
+					return;
+				took.store(true, std::memory_order_release);
+				std::this_thread::sleep_for(kPartnerDelay);
+			}
+		});
+		sema.NotifyOfWork();
+		while (!took.load(std::memory_order_acquire))
+			std::this_thread::yield();
+		u64 late = 0;
+		const u64 begin = GetCPUTicks();
+		EXPECT_TRUE(sema.WaitForEmpty(&late));
+		const u64 waited = GetCPUTicks() - begin;
+		EXPECT_GT(late, 0u);
+		EXPECT_LT(late, waited / 2) << "WorkSema::WaitForEmpty: from the release, not from the start of the wait";
+		stop.store(true, std::memory_order_release);
+		sema.NotifyOfWork();
+		worker.join();
 	}
 }
 
