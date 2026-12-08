@@ -104,6 +104,8 @@ namespace
 		/// What the game measures under the plan in effect.
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
 		std::function<double(const Plan&)> cpu_of = [](const Plan&) { return 40.0; };
+		/// Whether the window's processor time per frame is measured.
+		std::function<bool(const Plan&)> cpu_known = [](const Plan&) { return true; };
 		std::function<bool(const Plan&)> late_of = [](const Plan&) { return false; };
 		/// The renderer's pipeline stall in the window, ms; called after fps_of for the same window.
 		std::function<double()> stall_of = [] { return 0.0; };
@@ -132,7 +134,8 @@ namespace
 			w.late = late_of(in_effect);
 			w.compile_stall_ms = stall_of();
 			w.longest_frame_ms = longest_of ? longest_of(in_effect) : 1000.0 / w.fps;
-			w.cpu_ms_per_frame = cpu_of(in_effect);
+			if (cpu_known(in_effect))
+				w.cpu_ms_per_frame = cpu_of(in_effect);
 			w.demand = demand;
 			w.ee_rate_lowered = rate_lowered();
 			if (guest_of)
@@ -1749,6 +1752,27 @@ TEST(PlacementController, AGroupWhoseLookMissedIsNotLookedAtAgainThatBootWhateve
 	for (const ControllerAction& a : rig.log)
 		gs_looks += a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::GSForWork) == Wait::Sleep;
 	EXPECT_EQ(gs_looks, 1u);
+}
+
+TEST(PlacementController, ALookThatMeasuredNoProcessorTimeIsNotAMiss)
+{
+	// A look whose windows carried no processor time measured nothing: undone, not counted against the sleep, and
+	// tried again after the cancel backoff in the same boot.
+	Rig rig;
+	rig.demand = LookedDemand();
+	rig.demand[Thread::VU1].spin = {};
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_known = [](const Plan& p) { return p.WaitOf(WaitGroup::GSForWork) == Wait::Spin; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
+	const ControllerAction undo = rig.FeedUntilAction();
+	ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
+	EXPECT_FALSE(undo.remembered);
+	EXPECT_EQ(undo.reason.find("without the saving"), std::string::npos) << undo.reason;
+	for (const SleepEntry& e : rig.counts.value_or(SleepCounts{}).sleeps)
+		EXPECT_EQ(e.misses, 0u) << undo.reason;
+	rig.FeedFor(120.0);
+	EXPECT_GE(rig.Count(Kind::StartTrial, TrialKind::Free), 2u) << "tried again that boot";
 }
 
 TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheChange)

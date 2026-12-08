@@ -1455,10 +1455,11 @@ namespace Placement
 				ClearHistory();
 				return keep;
 			}
-			std::string why;
+			// A look with no processor time measured says nothing: cancelled, as a look cut short is.
 			if (!have)
-				why = "undone: no processor time measured";
-			else if (fall < m_policy.cpu_bar)
+				return UndoTrial(Forget::Cancelled, "trial cancelled: no processor time measured");
+			std::string why;
+			if (fall < m_policy.cpu_bar)
 				why = fmt::format("undone: CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%, {}), longest frame {:.2f} -> {:.2f} ms",
 					before, after, -fall * 100.0, m_policy.cpu_bar * 100.0, busy, lb, la);
 			else if (rise > allowed)
