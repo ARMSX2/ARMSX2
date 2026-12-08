@@ -88,7 +88,7 @@ namespace Placement
 	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread);
 	/// Idempotent.
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
-	/// Removes the loss that reads back as `plan`; nothing when there is none.
+	/// Removes the loss that reads back as `plan` with its standing masks and no prime; nothing when there is none.
 	void RemoveRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 
 	/// One line per layout with a kept plan, for the per-game auto-tune list: the structure, in words.

@@ -219,6 +219,22 @@ TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
 	EXPECT_NE(lines[0].find("1 plan(s) tried without benefit"), std::string::npos) << lines[0];
 }
 
+TEST(PlacementStore, TheIopRuleRemovesALossThatCarriesAPrime)
+{
+	// A loss remembered in this session is the trial's plan, with the prime the rule gave it (the SD865 with the split:
+	// four threads on the four fast cores); its line reads back with none.
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	MemorySettingsInterface game;
+	const Plan iop = RankPlans(host, Fixed(true, true, true), std::nullopt).front();
+	ASSERT_NE(iop.prime, 0u);
+	AddRejectedPlan(game, sig, classes, iop);
+	ASSERT_EQ(ReadStoredRecord(game, sig, classes).rejected.size(), 1u);
+	RemoveRejectedPlan(game, sig, classes, iop);
+	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).rejected.empty());
+}
+
 TEST(PlacementStore, ASwitchWithoutAVerdictReadsUnderALocaleWithACommaDecimalSeparator)
 {
 	// Qt sets the locale from the environment. The line is written with a '.', whatever the locale.

@@ -447,8 +447,9 @@ namespace Placement
 		{
 			if (!StartsWith(key, prefix.c_str()))
 				continue;
-			// Compared as read back (ReadStoredRecord), so a line written by an older build matches.
-			if (const std::optional<Plan> p = DecodePlan(value, classes); p && StandingMasks(*p, classes) == plan)
+			// Compared as read back (ReadStoredRecord), so a line written by an older build, and a loss remembered with a
+			// prime, which no line holds, match.
+			if (const std::optional<Plan> p = DecodePlan(value, classes); p && StandingMasks(*p, classes) == StandingMasks(plan, classes))
 			{
 				removed = true;
 				continue;
