@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import com.armsx2.BuildConfig
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
@@ -83,6 +86,7 @@ private sealed interface UpdateState {
 @Composable
 fun UpdaterEntry() {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     // str() is @Composable, so resolve the strings the background check / onClick handlers need
@@ -217,7 +221,7 @@ fun UpdaterEntry() {
                 TextButton(onClick = {
                     scope.launch {
                         try {
-                            downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
+                            downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
                             state = UpdateState.Idle
                         } catch (e: Exception) {
                             state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
@@ -241,6 +245,7 @@ fun UpdaterEntry() {
 @Composable
 fun AutoUpdateGate() {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     val checkFailedPrefix = str("update.checkFailed")
@@ -286,7 +291,7 @@ fun AutoUpdateGate() {
                     TextButton(onClick = {
                         scope.launch {
                             try {
-                                downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
+                                downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
                             } finally {
                                 state = UpdateState.Idle
                             }
@@ -455,11 +460,29 @@ private fun httpGet(url: String): String {
     }
 }
 
-private suspend fun downloadAndInstall(context: Context, info: UpdateState.Available, onProgress: (Int) -> Unit) {
+/** The release asset the APK in the updates folder was downloaded from. Written only once that APK
+ *  is whole and removed before a download starts, so a download that stopped part way is never
+ *  taken for a finished one. */
+private const val KEY_DOWNLOADED_URL = "update.downloadedUrl"
+
+/**
+ * Downloads the update and hands it to the system package installer, where the player confirms the
+ * install. [lifecycle] is the caller's: the installer opens only while the app is on screen.
+ */
+private suspend fun downloadAndInstall(
+    context: Context,
+    lifecycle: Lifecycle,
+    info: UpdateState.Available,
+    onProgress: (Int) -> Unit,
+) {
     val apk = withContext(Dispatchers.IO) {
         val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }  // keep only the current download
         val out = File(dir, "armsx2-update.apk")
+        // Already downloaded, for an install that was closed or never opened: install that one.
+        if (out.isFile && MainActivityRuntime.prefs.getString(KEY_DOWNLOADED_URL, null) == info.apkUrl)
+            return@withContext out
+        MainActivityRuntime.prefs.edit().remove(KEY_DOWNLOADED_URL).commit()
+        dir.listFiles()?.forEach { it.delete() }  // keep only the current download
         val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
@@ -486,18 +509,23 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                     }
                 }
             }
+            if (total > 0 && read != total) throw java.io.IOException("$read of $total bytes")
         } finally {
             conn.disconnect()
         }
+        MainActivityRuntime.prefs.edit().putString(KEY_DOWNLOADED_URL, info.apkUrl).apply()
         out
     }
-    // Hand the APK to the system package installer (user confirms the install).
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.updateprovider", apk)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    // Android drops an activity start from an app in the background without a word, so a download
+    // that finishes while the player is in another app has to wait for them to come back.
+    lifecycle.withResumed {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updateprovider", apk)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
-    context.startActivity(intent)
 }
 
 /**
@@ -507,6 +535,7 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
 @Composable
 private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit, downloadFailedPrefix: String, later: Boolean, manual: Boolean = false) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val controller = com.armsx2.ui.ps2.Ps2Ui.controller
     // Asked for by hand, the check shows it is working, and says what it found, in the console's
@@ -536,7 +565,7 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
                 com.armsx2.ui.ps2.Ps2Option(I18n.get("update.install")) {
                     scope.launch {
                         try {
-                            downloadAndInstall(context, avail) { pct -> setState(UpdateState.Downloading(pct)) }
+                            downloadAndInstall(context, lifecycle, avail) { pct -> setState(UpdateState.Downloading(pct)) }
                             setState(UpdateState.Idle)
                         } catch (e: Exception) {
                             setState(UpdateState.Error("$downloadFailedPrefix: ${e.message}"))
