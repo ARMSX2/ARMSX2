@@ -4,6 +4,7 @@ add_pcsx2_test(common_test
 	host_sys_tests.cpp
 	path_tests.cpp
 	pmu_counters_tests.cpp
+	semaphore_tests.cpp
 	small_string_tests.cpp
 	string_util_tests.cpp
 	texture_decode_tests.cpp

@@ -249,7 +249,10 @@ void Threading::KernelSemaphore::Wait()
 #ifdef _WIN32
 	WaitForSingleObject(m_sema, INFINITE);
 #else
-	sem_wait(&m_sema);
+	// sem_wait returns EINTR, with no post taken, when a signal handler runs on this thread: on Android for apps that
+	// target API 24 and later, on Linux for a handler installed without SA_RESTART. Wait again.
+	while (sem_wait(&m_sema) != 0 && errno == EINTR)
+		;
 #endif
 }
 
