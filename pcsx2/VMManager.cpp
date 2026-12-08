@@ -4978,7 +4978,8 @@ void VMManager::SetHardwareDependentDefaultSettings(SettingsInterface& si)
 bool VMManager::Internal::VU1ThreadDefaultForHost()
 {
 	VMManager::EnsureCPUInfoInitialized();
-	return s_big_cores >= 3;
+	// Every core counts, as on Linux: an iPhone's two big and four small cores start the thread on.
+	return s_big_cores + s_small_cores >= 3;
 }
 
 #else

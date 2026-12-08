@@ -438,7 +438,7 @@ namespace VMManager
 		/// How many of them there are.
 		u32 GetPerformanceCoreCount();
 
-		/// Whether the VU1 thread starts on under Auto: three or more cores (big cores on Apple).
+		/// Whether the VU1 thread starts on under Auto: three or more cores, of any speed.
 		bool VU1ThreadDefaultForHost();
 
 		/// Diagnostic (OSD): where the EE/VU/GS threads, and the IOP thread while it runs, are actually
