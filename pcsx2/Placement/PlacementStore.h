@@ -57,11 +57,17 @@ namespace Placement
 	std::string RecordFilePath(const std::string& serial, u32 crc);
 	/// Calls `read` with the file's lines, under the store's lock; with none when there is no file. Any thread.
 	void ReadRecordFile(const std::string& path, const std::function<void(const SettingsInterface&)>& read);
-	/// Loads the file (an empty one when there is none), calls `edit` and saves it, under the store's lock. False when it
-	/// could not be saved. Any thread.
-	bool EditRecordFile(const std::string& path, const std::function<void(SettingsInterface&)>& edit);
 	/// Deletes the file. Whether there was one. Any thread.
 	bool DeleteRecordFile(const std::string& path);
+
+	/// The record's writes are queued and done later on a thread that may wait on the file system, so the CPU thread
+	/// never does: the sampler thread does them once a window, and ThreadObserver::Stop the rest after it.
+	///
+	/// Queues an edit of the file: at the flush it is loaded (an empty one when there is none), edited and saved. `edit`
+	/// runs on the flushing thread, so it holds copies, not references. Any thread.
+	void QueueRecordEdit(std::string path, std::function<void(SettingsInterface&)> edit);
+	/// Does the queued writes in order, one load and save for a run of edits of one file. Logs a file it cannot save.
+	void FlushRecordWrites();
 
 	/// The layout's name in the record: "1024x4_611x4". Processors without a capacity reading count as 0.
 	std::string LayoutSignature(const HostView& host);

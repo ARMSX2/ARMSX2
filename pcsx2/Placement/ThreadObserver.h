@@ -62,7 +62,9 @@ namespace ThreadObserver
 	};
 
 	/// VM start and shutdown. Stop() also drops every forced mask and gives each thread back the
-	/// mask it had from the app, and puts every wait group back to Spin.
+	/// mask it had from the app, and puts every wait group back to Spin. The sampler thread does the
+	/// placement record's queued writes once a window (Placement::FlushRecordWrites); Stop() does
+	/// what is left.
 	void Start();
 	void Stop();
 

@@ -4,6 +4,7 @@
 #include "Placement/ThreadObserver.h"
 #include "Placement/HostView.h"
 #include "Placement/PlacementApplier.h"
+#include "Placement/PlacementStore.h"
 #include "Placement/WaitPolicy.h"
 
 #include "PerformanceMetrics.h"
@@ -656,6 +657,7 @@ namespace ThreadObserver
 				st.wakes++;
 				TakeSample(st);
 				CloseWindow(st);
+				Placement::FlushRecordWrites(); // the CPU thread never waits on the record's file
 				// A late wake-up does not shorten the next interval to catch up.
 				next += kWindowInterval;
 				const auto now = std::chrono::steady_clock::now();
@@ -773,6 +775,7 @@ namespace ThreadObserver
 			s_sampler_cv.notify_all();
 			s_sampler.join();
 		}
+		Placement::FlushRecordWrites(); // what the VM's last windows queued
 		for (size_t i = 0; i < kRoles; i++)
 			ClearForced(static_cast<Role>(i));
 		// The next VM's plan names the masks again: a thread that registers before it gets the whole cpuset.

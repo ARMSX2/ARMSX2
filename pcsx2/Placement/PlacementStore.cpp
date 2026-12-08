@@ -6,6 +6,7 @@
 #include "Host.h"
 #include "INISettingsInterface.h"
 
+#include "common/Console.h"
 #include "common/FileSystem.h"
 #include "common/Path.h"
 #include "common/SettingsInterface.h"
@@ -140,6 +141,15 @@ namespace Placement
 	namespace
 	{
 		std::mutex s_file_mutex;
+
+		// A queued edit of a record file.
+		struct RecordWrite
+		{
+			std::string path;
+			std::function<void(SettingsInterface&)> edit;
+		};
+		std::mutex s_queue_mutex;
+		std::vector<RecordWrite> s_queue;
 	} // namespace
 
 	std::string RecordFilePath(const std::string& serial, u32 crc)
@@ -156,21 +166,38 @@ namespace Placement
 		read(ini);
 	}
 
-	bool EditRecordFile(const std::string& path, const std::function<void(SettingsInterface&)>& edit)
-	{
-		std::lock_guard lock(s_file_mutex);
-		INISettingsInterface ini(path);
-		if (FileSystem::FileExists(path.c_str()))
-			ini.Load();
-		edit(ini);
-		FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
-		return ini.Save();
-	}
-
 	bool DeleteRecordFile(const std::string& path)
 	{
 		std::lock_guard lock(s_file_mutex);
 		return FileSystem::FileExists(path.c_str()) && FileSystem::DeleteFilePath(path.c_str());
+	}
+
+	void QueueRecordEdit(std::string path, std::function<void(SettingsInterface&)> edit)
+	{
+		std::lock_guard lock(s_queue_mutex);
+		s_queue.push_back({std::move(path), std::move(edit)});
+	}
+
+	void FlushRecordWrites()
+	{
+		std::vector<RecordWrite> writes;
+		{
+			std::lock_guard lock(s_queue_mutex);
+			writes.swap(s_queue);
+		}
+		for (size_t i = 0; i < writes.size();)
+		{
+			const std::string& path = writes[i].path;
+			std::lock_guard lock(s_file_mutex);
+			INISettingsInterface ini(path);
+			if (FileSystem::FileExists(path.c_str()))
+				ini.Load();
+			for (; i < writes.size() && writes[i].path == path; i++)
+				writes[i].edit(ini);
+			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
+			if (!ini.Save())
+				Console.Warning("Placement: could not save %s; the plan holds for this session only.", path.c_str());
+		}
 	}
 
 	std::string LayoutSignature(const HostView& host)

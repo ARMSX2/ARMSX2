@@ -13,6 +13,7 @@
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementStore.h"
+#include "Placement/ThreadObserver.h"
 #include "VMManager.h"
 
 #include "common/FileSystem.h"
@@ -421,9 +422,10 @@ TEST(PlacementRecordFile, SavingOrDeletingTheGamesSettingsKeepsTheRecord)
 	INISettingsInterface dialog(settings_path);
 	ASSERT_TRUE(dialog.Load());
 
-	ASSERT_TRUE(EditRecordFile(RecordFilePath(kSerial, kCrc), [&](SettingsInterface& si) {
+	QueueRecordEdit(RecordFilePath(kSerial, kCrc), [&](SettingsInterface& si) {
 		WriteKeptPlan(si, sig, classes, StandingLayout(host, Fixed(true, false, true)));
-	}));
+	});
+	FlushRecordWrites();
 
 	dialog.SetBoolValue("EmuCore", "EnableCheats", false);
 	ASSERT_TRUE(dialog.Save());
@@ -447,9 +449,10 @@ TEST(PlacementRecordFile, TheGamesAutoTuneListShowsTheRecordAndItsResetDeletesIt
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
 	const std::string sig = LayoutSignature(host);
 	const std::string path = RecordFilePath(kSerial, kCrc);
-	ASSERT_TRUE(EditRecordFile(path, [&](SettingsInterface& si) {
+	QueueRecordEdit(path, [&](SettingsInterface& si) {
 		WriteKeptPlan(si, sig, classes, StandingLayout(host, Fixed(true, false, true)));
-	}));
+	});
+	FlushRecordWrites();
 
 	const std::vector<std::string> lines = AutoTune::DescribeForGame(kSerial, kCrc);
 	ASSERT_EQ(lines.size(), 1u) << "the game has no settings file, only the record";
@@ -459,6 +462,46 @@ TEST(PlacementRecordFile, TheGamesAutoTuneListShowsTheRecordAndItsResetDeletesIt
 	EXPECT_FALSE(FileSystem::FileExists(path.c_str()));
 	EXPECT_TRUE(AutoTune::DescribeForGame(kSerial, kCrc).empty());
 	EXPECT_FALSE(AutoTune::ResetForGame(kSerial, kCrc).had_record);
+}
+
+// The CPU thread queues the record's writes and a thread that may wait on the file system does them.
+TEST(PlacementRecordFile, AWriteIsQueuedAndReachesTheFileAtTheFlush)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	const Plan kept = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	const UndecidedSwitch split{true, false, true, Thread::GSBack, 1, 1, 0.04};
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteUndecided(si, sig, split); });
+	EXPECT_FALSE(FileSystem::FileExists(path.c_str())) << "written before the flush";
+
+	FlushRecordWrites();
+	StoredRecord r;
+	ReadRecordFile(path, [&](const SettingsInterface& si) { r = ReadStoredRecord(si, sig, classes); });
+	ASSERT_TRUE(r.kept.has_value());
+	EXPECT_EQ(*r.kept, kept);
+	ASSERT_EQ(r.undecided.size(), 1u);
+	EXPECT_EQ(r.undecided[0].thread, Thread::GSBack);
+}
+
+// The VM's last writes are queued before the observer stops; its stop does them.
+TEST(PlacementRecordFile, TheObserversStopDoesTheWritesStillQueued)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	const Plan kept = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+	EXPECT_FALSE(FileSystem::FileExists(path.c_str())) << "written before the stop";
+	ThreadObserver::Stop();
+	bool found = false;
+	ReadRecordFile(path, [&](const SettingsInterface& si) { found = ReadStoredRecord(si, sig, classes).kept.has_value(); });
+	EXPECT_TRUE(found);
 }
 
 // Auto-tune's record stays in the game's settings file. Lines of the placement record that earlier builds wrote there

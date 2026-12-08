@@ -27,6 +27,7 @@
 #include "VMManager.h"
 
 #include "common/Console.h"
+#include "common/MemorySettingsInterface.h"
 #include "common/SettingsInterface.h"
 
 #include "fmt/format.h"
@@ -35,6 +36,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <utility>
 
 namespace Placement
 {
@@ -69,8 +71,14 @@ namespace Placement
 			std::string game_key;
 			std::string signature;
 			std::vector<ProcessorClass> classes;
+			/// The game's record file (RecordFilePath), empty when nothing names the game, and its lines as read once when
+			/// the game started: a layout's record is read from these, so the CPU thread reads no file during play.
+			std::string record_path;
+			MemorySettingsInterface record_file;
 			/// The record of each layout seen this session, as read or as written since.
 			std::map<std::string, StoredRecord> records;
+			/// Said once a game that its record cannot be saved.
+			bool warned_unsaved = false;
 			/// The controller's (or the stored plan's) structure; empty: leave the configuration as the settings made it.
 			std::optional<Structure> structure;
 			Limits allowed;
@@ -153,10 +161,7 @@ namespace Placement
 			auto it = rt.records.find(signature);
 			if (it != rt.records.end())
 				return it->second;
-			StoredRecord record;
-			if (const std::string path = RecordPath(); !path.empty())
-				ReadRecordFile(path, [&](const SettingsInterface& si) { record = ReadStoredRecord(si, signature, classes); });
-			return rt.records.emplace(signature, std::move(record)).first->second;
+			return rt.records.emplace(signature, ReadStoredRecord(rt.record_file, signature, classes)).first->second;
 		}
 
 		void PublishJson(const Runtime& rt)
@@ -181,11 +186,13 @@ namespace Placement
 			return PlanToStore(kept, rt.allowed, record.kept.value_or(earlier), rt.classes);
 		}
 
-		void SaveToRecord(Runtime& rt, const std::function<void(SettingsInterface&)>& edit)
+		// Queued for the sampler thread (FlushRecordWrites): `edit` holds copies.
+		void SaveToRecord(Runtime& rt, std::function<void(SettingsInterface&)> edit)
 		{
-			const std::string path = RecordPath();
-			if (path.empty() || !EditRecordFile(path, edit))
-				Console.Warning("Placement: the game's record could not be saved; the plan holds for this session only.");
+			if (!rt.record_path.empty())
+				QueueRecordEdit(rt.record_path, std::move(edit));
+			else if (!std::exchange(rt.warned_unsaved, true))
+				Console.Warning("Placement: the game has no record file; the plan holds for this session only.");
 		}
 
 		void Apply(Runtime& rt, const Plan& plan)
@@ -224,7 +231,7 @@ namespace Placement
 			if (a.sleep_counts)
 			{
 				RecordFor(rt, rt.signature, rt.classes).sleeps = *a.sleep_counts;
-				SaveToRecord(rt, [&](SettingsInterface& si) { WriteSleepCounts(si, rt.signature, *a.sleep_counts); });
+				SaveToRecord(rt, [sig = rt.signature, counts = *a.sleep_counts](SettingsInterface& si) { WriteSleepCounts(si, sig, counts); });
 			}
 			if (!a.undecided.empty())
 			{
@@ -235,13 +242,13 @@ namespace Placement
 					if (!w.erase)
 						record.undecided.push_back(w.entry);
 				}
-				SaveToRecord(rt, [&](SettingsInterface& si) {
-					for (const UndecidedWrite& w : a.undecided)
+				SaveToRecord(rt, [sig = rt.signature, writes = a.undecided](SettingsInterface& si) {
+					for (const UndecidedWrite& w : writes)
 					{
 						if (w.erase)
-							RemoveUndecided(si, rt.signature, w.entry.thread);
+							RemoveUndecided(si, sig, w.entry.thread);
 						else
-							WriteUndecided(si, rt.signature, w.entry);
+							WriteUndecided(si, sig, w.entry);
 					}
 				});
 			}
@@ -264,12 +271,13 @@ namespace Placement
 						record.rejected.erase(std::remove(record.rejected.begin(), record.rejected.end(), d), record.rejected.end());
 					if (a.beaten)
 						record.rejected.push_back(*a.beaten);
-					SaveToRecord(rt, [&](SettingsInterface& si) {
-						WriteKeptPlan(si, rt.signature, rt.classes, *record.kept);
-						if (a.beaten)
-							AddRejectedPlan(si, rt.signature, rt.classes, *a.beaten);
-						for (const Plan& d : a.dropped)
-							RemoveRejectedPlan(si, rt.signature, rt.classes, d);
+					SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, kept = *record.kept, beaten = a.beaten, dropped = a.dropped](
+										 SettingsInterface& si) {
+						WriteKeptPlan(si, sig, classes, kept);
+						if (beaten)
+							AddRejectedPlan(si, sig, classes, *beaten);
+						for (const Plan& d : dropped)
+							RemoveRejectedPlan(si, sig, classes, d);
 					});
 					break;
 				case Kind::Undo:
@@ -277,19 +285,25 @@ namespace Placement
 					if (a.remembered)
 					{
 						record.rejected.push_back(a.tried);
-						SaveToRecord(rt, [&](SettingsInterface& si) { AddRejectedPlan(si, rt.signature, rt.classes, a.tried); });
+						SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, tried = a.tried](SettingsInterface& si) {
+							AddRejectedPlan(si, sig, classes, tried);
+						});
 					}
 					if (a.store)
 					{
 						record.kept = ToStore(rt, record, a.plan);
-						SaveToRecord(rt, [&](SettingsInterface& si) { WriteKeptPlan(si, rt.signature, rt.classes, *record.kept); });
+						SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, kept = *record.kept](SettingsInterface& si) {
+							WriteKeptPlan(si, sig, classes, kept);
+						});
 					}
 					break;
 				case Kind::Remember:
 					if (a.remembered)
 					{
 						record.rejected.push_back(a.tried);
-						SaveToRecord(rt, [&](SettingsInterface& si) { AddRejectedPlan(si, rt.signature, rt.classes, a.tried); });
+						SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, tried = a.tried](SettingsInterface& si) {
+							AddRejectedPlan(si, sig, classes, tried);
+						});
 					}
 					break;
 				case Kind::None:
@@ -561,6 +575,15 @@ namespace Placement
 		{
 			rt.records.clear();
 			rt.game_key = key;
+			rt.record_path = RecordPath();
+			rt.record_file.Clear();
+			if (!rt.record_path.empty())
+			{
+				ReadRecordFile(rt.record_path, [&rt](const SettingsInterface& si) {
+					rt.record_file.SetKeyValueList(kRecordSection, si.GetKeyValueList(kRecordSection));
+				});
+			}
+			rt.warned_unsaved = false;
 			rt.signature = signature;
 			rt.classes = DeriveClasses(host);
 			rt.stored_set_aside = false;
@@ -616,6 +639,8 @@ namespace Placement
 		rt.active = false;
 		rt.game_key.clear();
 		rt.signature.clear();
+		rt.record_path.clear();
+		rt.record_file.Clear();
 		rt.records.clear();
 		rt.structure.reset();
 		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, false);
