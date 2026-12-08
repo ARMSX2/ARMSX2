@@ -200,8 +200,8 @@ namespace Placement
 		/// The sleep verdict (SleepCounts). Off needs this many windows asleep, so a burst in the first minutes of a game
 		/// decides nothing, this many counted late frames, so one coincidence does not, and a counted late frame at least
 		/// once in off_every_windows (5 min of play): a stutter the sleep makes more often than that is one a player sees
-		/// as a pattern, and rarer than that it is lost among the game's own (Spider-Man 3 on the Duo has one every 35 to
-		/// 60 s, master too) and the system's, which spinning does not prevent either.
+		/// as a pattern, and rarer than that it is lost among the game's own late and long frames (Spider-Man 3 on the Duo
+		/// has them at 103, 138, 173 and 199 s of its night scene) and the system's, which spinning does not prevent either.
 		uint32_t verdict_min_windows = 300;
 		uint32_t off_min_late = 3;
 		uint32_t off_every_windows = 600;
@@ -212,10 +212,10 @@ namespace Placement
 		/// (OversleptInFrame) at least as much as the window's longest frame is over the usual one (the median of the last
 		/// usual_windows settled windows without a late frame), and at least this much. Without the oversleep the frame
 		/// would have been no longer than usual, so it was the sleep that made it late. Under the floor the sleeping waits
-		/// woke as any thread wakes: an idle processor leaves its deepest idle state in well under a millisecond on these
-		/// devices, a frame's sleeping waits wake about 1 to 4 times a vsync for the limiter, and the window's longest
-		/// frame moves by a millisecond or two with no sleep at all. A late frame there is the game's (Spider-Man 3's night
-		/// scene on the SD865, 104 s, late with a frame of the usual length).
+		/// woke as any thread wakes: on the M2 the limiter's sleep wakes about 5 us late at its 1 us timer slack and a wait
+		/// for work 7 to 11 us after its release, a 30 fps frame holds four of the limiter's sleeps, and the window's
+		/// longest frame moves by a millisecond or two with nothing asleep. A late frame there is the game's (Spider-Man 3's
+		/// night scene on the SD865, 104 s, late with a frame of the usual length).
 		double oversleep_floor_ms = 1.0;
 		uint32_t usual_windows = 20;
 
