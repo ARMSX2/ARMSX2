@@ -983,6 +983,8 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	// run the renderer fine have faulted in them. They stay off on this GPU and driver from here on,
 	// so the reopen below and the next game start run without them instead of losing the device
 	// again. Recorded before the abort check, so the next start is clean even if this one aborts.
+	// Such a loss is exempt from that check: turning frame generation off already breaks the loop,
+	// and a user who switches it back on soon after an earlier loss should get the same fallback.
 #ifdef ENABLE_VULKAN
 	const bool frame_generation_was_running = GSLsfg::IsActive();
 	if (frame_generation_was_running)
@@ -1001,7 +1003,7 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	// before the OSD warning further down -- so from the user's side it is an unexplained crash and
 	// this message is the whole bug report. Say what died.
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
-	if (s_last_gpu_reset_time != 0 &&
+	if (!frame_generation_was_running && s_last_gpu_reset_time != 0 &&
 		Common::Timer::ConvertValueToSeconds(current_time - s_last_gpu_reset_time) < 15.0f)
 	{
 		pxFailRel(fmt::format("Host GPU lost too many times, device is probably completely wedged.\n{}",
@@ -1022,7 +1024,7 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	// First frame after reopening is definitely going to be trash, so skip it.
 	Host::AddIconOSDMessage("GSDeviceLost", ICON_FA_TRIANGLE_EXCLAMATION,
 		frame_generation_was_running ?
-			TRANSLATE_SV("GS", "Frame generation made the GPU fail, so it has been turned off on this device. The game continues without it.") :
+			TRANSLATE_SV("GS", "Frame generation made the GPU fail and has been turned off. The game continues without it. To try it again, switch it off and on in the settings.") :
 			TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
 		Host::OSD_CRITICAL_ERROR_DURATION);
 	return false;

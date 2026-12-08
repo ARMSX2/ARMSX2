@@ -34,5 +34,5 @@ internal val LSFG_EN: Map<String, String> = mapOf(
     "perf.lsfg.unavailable.noDll" to "Select your Lossless.dll to enable frame generation.",
     "perf.lsfg.unavailable.badDll" to "The selected file is not a readable Lossless.dll.",
     "perf.lsfg.unavailable.initFailed" to "Frame generation could not start on this device. Check the log for details.",
-    "perf.lsfg.unavailable.deviceLost" to "Frame generation made the GPU fail on this device, so it has been turned off. It will be tried again after a GPU driver update.",
+    "perf.lsfg.unavailable.deviceLost" to "Frame generation made the GPU fail on this device, so it has been turned off. To try it again, switch it off and on. A GPU driver update also tries it again.",
 )

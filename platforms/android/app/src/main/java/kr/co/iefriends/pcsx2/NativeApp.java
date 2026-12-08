@@ -1221,6 +1221,10 @@ public class NativeApp {
 	 *  else can notice. */
 	public static native void lsfgDllChanged();
 
+	/** The user switched frame generation back on: forget that it made this GPU fail, so the
+	 *  next device tries it again. Safe to call with no game running. */
+	public static native void lsfgRetry();
+
 	public static native void flushShaderCache();
 
 	/**

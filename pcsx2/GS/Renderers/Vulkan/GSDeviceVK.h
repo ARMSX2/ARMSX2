@@ -881,6 +881,7 @@ private:
 	bool CheckFeatures();
 	/// Publishes the GPU and driver profile to the device.
 	void PublishGPUProfile();
+	void NoteFrameGenerationCapability();
 	/// Framebuffer fetch, texture barriers and the declared-loop spelling: the self-read road.
 	GSSelfReadRoadDecision ResolveSelfReadRoad();
 	/// Feature bits that depend on the device alone, plus the road bits already set.

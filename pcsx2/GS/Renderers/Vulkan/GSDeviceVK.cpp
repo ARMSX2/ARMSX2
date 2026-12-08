@@ -4161,6 +4161,7 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	// Attempt to create the device.
 	if (!CreateDevice(surface, enable_validation_layer))
 		return false;
+	NoteFrameGenerationCapability();
 
 	// And critical resources.
 	if (!CreateAllocator() || !CreateGlobalDescriptorPool() || !CreateCommandBuffers())
@@ -4223,6 +4224,37 @@ bool GSDeviceVK::CheckFeatures()
 	return CheckFormatSupport();
 }
 
+// Tell frame generation whether this GPU and driver may run it: Adreno 7xx or newer, a 6xx on
+// Turnip, or a Mali on malisx2. Done here rather than asked for on demand so the settings
+// screen can still say WHY the row is unavailable after the game stops and the device is gone.
+// Either way Initialize() still checks the features the shaders need, which is what turns
+// away a malisx2 arch without nullDescriptor. Called as soon as the device exists, before the
+// first swap chain, which asks GSLsfg whether to build for frame generation.
+void GSDeviceVK::NoteFrameGenerationCapability()
+{
+#if defined(__ANDROID__)
+	const GpuProfileSelection& mobile_profile = m_gpu_profile;
+	bool gpu_supported = IsDeviceMaliSX2();
+	switch (mobile_profile.gpu.architecture)
+	{
+		// Adreno 6xx only under Turnip, which is where frame generation already runs on these
+		// GPUs (Winlator, GameHub). Nothing shows the Qualcomm driver on 6xx doing it (#626).
+		case MobileGpuArchitecture::Adreno6xx:
+			gpu_supported = mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip;
+			break;
+		case MobileGpuArchitecture::Adreno7xx:
+		case MobileGpuArchitecture::Adreno8xx:
+		// Adreno X (X1-85 and up) postdates 7xx and carries the same feature set.
+		case MobileGpuArchitecture::AdrenoX:
+			gpu_supported = true;
+			break;
+		default: break;
+	}
+	GSLsfg::NoteRendererCapability(true, gpu_supported,
+		fmt::format("{} {}", m_device_properties.deviceName, m_device_driver_properties.driverInfo));
+#endif
+}
+
 void GSDeviceVK::PublishGPUProfile()
 {
 	// The runtime profile does not raise blending accuracy on Mali: without dualSrcBlend, GSRendererHW
@@ -4249,31 +4281,6 @@ void GSDeviceVK::PublishGPUProfile()
 	SetMobileGPUIdentity(mobile_profile.gpu);
 	SetMobileGSTuning(mobile_profile.gs_tuning);
 
-	// Tell frame generation whether this GPU and driver may run it: Adreno 7xx or newer, a 6xx on
-	// Turnip, or a Mali on malisx2. Done here rather than asked for on demand so the settings
-	// screen can still say WHY the row is unavailable after the game stops and the device is gone.
-	// Either way Initialize() still checks the features the shaders need, which is what turns
-	// away a malisx2 arch without nullDescriptor.
-	{
-		bool gpu_supported = IsDeviceMaliSX2();
-		switch (mobile_profile.gpu.architecture)
-		{
-			// Adreno 6xx only under Turnip, which is where frame generation already runs on these
-			// GPUs (Winlator, GameHub). Nothing shows the Qualcomm driver on 6xx doing it (#626).
-			case MobileGpuArchitecture::Adreno6xx:
-				gpu_supported = mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip;
-				break;
-			case MobileGpuArchitecture::Adreno7xx:
-			case MobileGpuArchitecture::Adreno8xx:
-			// Adreno X (X1-85 and up) postdates 7xx and carries the same feature set.
-			case MobileGpuArchitecture::AdrenoX:
-				gpu_supported = true;
-				break;
-			default: break;
-		}
-		GSLsfg::NoteRendererCapability(true, gpu_supported,
-			fmt::format("{} {}", m_device_properties.deviceName, m_device_driver_properties.driverInfo));
-	}
 #endif
 	Console.WriteLn("VK: GPU profile override='%s' resolved='%s' driver='%s' version=%u.%u.%u "
 					"raw=%08x rules=%u bugs=%016llx workarounds=%016llx.",

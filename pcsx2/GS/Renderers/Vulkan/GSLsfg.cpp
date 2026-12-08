@@ -126,6 +126,20 @@ namespace GSLsfg
 			Console.Error("LSFG: could not write %s; frame generation will be tried again next start.", path.c_str());
 	}
 
+	void ForgetDeviceLost()
+	{
+		s_lost_device.store(false, std::memory_order_relaxed);
+		FileSystem::DeleteFilePath(LostDeviceFilePath().c_str());
+	}
+
+	bool SwapChainWanted()
+	{
+		if (!GSConfig.LsfgEnabled)
+			return false;
+		SetDllPath(GSConfig.LsfgDllPath);
+		return IsAvailable();
+	}
+
 	bool LostDeviceOnThisGpu() { return s_lost_device.load(std::memory_order_relaxed); }
 
 	void SetDllPath(std::string path)
