@@ -351,7 +351,7 @@ namespace Placement
 			rt.classes = DeriveClasses(host);
 			rt.model.Reset(rt.classes, true);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			const bool kept = record.kept && PlanAllowedBy(*record.kept, rt.allowed);
+			const bool kept = record.kept && PlanAllowedBy(*record.kept, rt.allowed, rt.classes);
 			if (kept)
 				Apply(rt, *record.kept);
 			else if (before_trial)
@@ -361,7 +361,8 @@ namespace Placement
 			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.sleeps, record.undecided);
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
-				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it" : "no stored plan for them"));
+				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it or its GS split does not fit them" :
+				                      "no stored plan for them"));
 		}
 	} // namespace
 
@@ -435,13 +436,6 @@ namespace Placement
 			return fmt::format("{} {} ({})", name, state, ChoiceSourceText(t.source));
 		};
 		return fmt::format("{}, {}, {}", one("IOP thread", d.iop), one("GS split", d.split), one("VU1 thread", d.vu1));
-	}
-
-	bool PlanAllowedBy(const Plan& plan, const Limits& limits)
-	{
-		const auto permits = [](Choice c, bool on) { return c == Choice::Free || (c == Choice::On) == on; };
-		return permits(limits.iop_thread, plan.iop_thread) && permits(limits.gs_split, plan.gs_split) &&
-		       permits(limits.vu1_thread, plan.vu1_thread);
 	}
 
 	Plan PlanToStore(const Plan& kept, const Limits& limits, const Plan& earlier, const std::vector<ProcessorClass>& classes)
@@ -595,7 +589,7 @@ namespace Placement
 			rt.stored_set_aside = false;
 			const StoredRecord& record = RecordFor(rt, signature, rt.classes);
 			rt.structure = record.kept ? std::optional<Structure>(StructureOf(*record.kept)) : std::nullopt;
-			const bool agrees = !record.kept || PlanAllowedBy(*record.kept, allowed);
+			const bool agrees = !record.kept || PlanAllowedBy(*record.kept, allowed, rt.classes);
 			SetDesiredPlan(agrees ? record.kept : std::nullopt);
 			if (record.kept && agrees)
 				Console.WriteLn("Placement: the stored plan for processors %s applies: %s", signature.c_str(), EncodePlan(*record.kept, rt.classes).c_str());
@@ -603,17 +597,20 @@ namespace Placement
 		}
 
 		// A structure the player or the database forces against is set aside whole: a mix of the forced thread and the
-		// rest of the plan was never measured. The record stays, and the plan applies again once nothing forces against it.
+		// rest of the plan was never measured. So is one whose GS split Auto does not run on these processors
+		// (PlanAllowedBy). The record stays, and the plan applies again once it is allowed.
 		if (rt.structure)
 		{
 			Plan as_plan;
 			as_plan.iop_thread = rt.structure->iop;
 			as_plan.gs_split = rt.structure->split;
 			as_plan.vu1_thread = rt.structure->vu1;
-			const bool agrees = PlanAllowedBy(as_plan, allowed);
+			const bool agrees = PlanAllowedBy(as_plan, allowed, rt.classes);
 			if (!agrees && !rt.stored_set_aside)
 			{
-				Console.WriteLn("Placement: the stored plan is kept but not applied while a thread is forced against it (%s).", text.c_str());
+				Console.WriteLn("Placement: the stored plan is kept but not applied while a thread is forced against it or its GS split "
+								"does not fit these processors (%s).",
+					text.c_str());
 				SetDesiredPlan(std::nullopt);
 			}
 			else if (agrees && rt.stored_set_aside)

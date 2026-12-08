@@ -14,6 +14,7 @@
 //   4. The IOP thread confined with the EE thread to one processor: the case the old placement produced, which the
 //      plan's masks cannot.
 //   5. A measured fact the switches' ranking has to reproduce.
+//   6. The GS split under Auto only where the fast classes hold its frame threads.
 
 #include <gtest/gtest.h>
 
@@ -24,6 +25,7 @@
 #include "Placement/PlacementApplier.h"
 #include "Placement/PlacementScore.h"
 
+#include <algorithm>
 #include <bit>
 #include <optional>
 #include <string>
@@ -649,6 +651,103 @@ TEST(PlacementMeasured, TheSplitWithTheIopThreadOffGainsOnAGsLimitedScene)
 	EXPECT_TRUE(first.gs_split);
 	EXPECT_FALSE(first.iop_thread);
 	EXPECT_LT(list.front().score.frame_seconds, ScorePlan(standing, DeriveClasses(view), GsLimited(), standing).frame_seconds);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 6. The GS split under Auto
+
+namespace
+{
+	Limits Structure(bool iop, bool split, bool vu1)
+	{
+		const auto c = [](bool on) { return on ? Choice::On : Choice::Off; };
+		return {c(iop), c(split), c(vu1)};
+	}
+
+	size_t SplitPlans(const std::vector<Plan>& plans)
+	{
+		return static_cast<size_t>(std::count_if(plans.begin(), plans.end(), [](const Plan& p) { return p.gs_split; }));
+	}
+
+	bool OffersSplit(const std::vector<Candidate>& list)
+	{
+		return std::any_of(list.begin(), list.end(), [](const Candidate& c) { return c.plan.gs_split; });
+	}
+} // namespace
+
+TEST(PlacementSplit, UnderAutoTheRg55g1NeverTriesTheSplit)
+{
+	// The RG 55G1 has two A78s. EE, GS front and GS back are three frame threads, so with the split they get the whole
+	// allowed set and the overflow runs on the A55s. The split never helped there: Sly 3 fell from 97 to 98% speed to 71 to
+	// 78% on four first boots, and God of War II measured +0.5% and -0.9%. Under Auto it is no switch from any plan, no plan
+	// offered and no valid plan, with the VU1 thread on and off, in the whole set and in a cpuset of the two A78s.
+	const Demand shapes[] = {EeLimited(), GsLimited(), Light()};
+	for (const HostView& view : {View(kRg55g1), View(kRg55g1, 0xC0)})
+	{
+		const std::string name = Count(AllowedOf(view)) == 2 ? "RG55G1 cpu6-7" : "RG55G1";
+		for (const bool vu1 : {true, false})
+		{
+			for (const bool iop : {false, true})
+			{
+				const Plan current = StandingLayout(view, Structure(iop, false, vu1));
+				for (const Demand& shape : shapes)
+					EXPECT_FALSE(OffersSplit(RankSwitches(view, shape, {}, current))) << name << ", VU1 thread " << vu1 << ", IOP thread " << iop;
+			}
+			EXPECT_EQ(SplitPlans(RankPlans(view, {Choice::Free, Choice::Free, vu1 ? Choice::On : Choice::Off}, std::nullopt)), 0u) << name;
+			Plan split;
+			split.gs_split = true;
+			split.vu1_thread = vu1;
+			split = StandingMasks(split, DeriveClasses(view));
+			EXPECT_FALSE(IsValid(split, view, {})) << name << ", VU1 thread " << vu1;
+		}
+		EXPECT_EQ(SplitPlans(RankPlans(view, {}, std::nullopt)), 0u) << name;
+		EXPECT_FALSE(StandingLayout(view, {}).gs_split) << name;
+	}
+}
+
+TEST(PlacementSplit, ThePlayersOnStillTurnsTheSplitOnOnTheRg55g1)
+{
+	const HostView view = View(kRg55g1);
+	for (const Choice vu1 : {Choice::Free, Choice::On, Choice::Off})
+	{
+		const Limits on{Choice::Free, Choice::On, vu1};
+		const Plan standing = StandingLayout(view, on);
+		EXPECT_TRUE(standing.gs_split);
+		EXPECT_TRUE(IsValid(standing, view, on));
+		const std::vector<Plan> list = RankPlans(view, on, std::nullopt);
+		ASSERT_FALSE(list.empty());
+		EXPECT_EQ(list.front(), standing);
+		EXPECT_EQ(SplitPlans(list), list.size());
+	}
+}
+
+TEST(PlacementSplit, WhereTheFastClassesHoldItsFrameThreadsTheSplitIsOfferedAsBefore)
+{
+	// Four frame threads (EE, GS front, GS back, VU1) on four fast processors or more: the SD865 (prime and three A77s),
+	// the RG 476H (prime and three A76s), the RG 477V (four A715s), the MQ65 (four A73s), the Duo (prime and four A720s).
+	const Device kRg476h{"RG476H", {{0, 4, 336}, {4, 3, 869}, {7, 1, 1024}}};
+	for (const Device* device : {&kSd865, &kRg476h, &kRg477v, &kMq65, &kDuo})
+	{
+		const HostView view = View(*device);
+		for (const bool vu1 : {true, false})
+		{
+			for (const bool iop : {false, true})
+			{
+				const Plan current = StandingLayout(view, Structure(iop, false, vu1));
+				EXPECT_TRUE(OffersSplit(RankSwitches(view, GsLimited(), {}, current))) << device->name << ", VU1 thread " << vu1 << ", IOP thread " << iop;
+			}
+		}
+		EXPECT_EQ(SplitPlans(RankPlans(view, {}, std::nullopt)), 4u) << device->name;
+	}
+
+	// Three fast processors: the split fits without the VU1 thread and not with it.
+	const Device kOnePlusTwo{"1+2+4", {{0, 4, 300}, {4, 2, 870}, {6, 1, 1024}}};
+	const HostView view = View(kOnePlusTwo);
+	EXPECT_TRUE(OffersSplit(RankSwitches(view, GsLimited(), {}, StandingLayout(view, Structure(false, false, false)))));
+	EXPECT_FALSE(OffersSplit(RankSwitches(view, GsLimited(), {}, StandingLayout(view, Structure(false, false, true)))));
+	for (const Plan& p : RankPlans(view, {}, std::nullopt))
+		EXPECT_FALSE(p.gs_split && p.vu1_thread);
+	EXPECT_EQ(SplitPlans(RankPlans(view, {}, std::nullopt)), 2u);
 }
 
 // --- the prime processor ---

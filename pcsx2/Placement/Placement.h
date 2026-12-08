@@ -236,9 +236,9 @@ namespace Placement
 	/// the GS split only where forced, every wait spinning. An IOP thread goes beside the others where the fastest classes have a
 	/// processor no other frame thread needs, else on the slower classes where they hold two processors or more, else
 	/// beside the others. Where the threads for the fastest classes outnumber their
-	/// processors (EE, GS and VU1 on the RG 55G1's two A78s) they get the whole allowed set instead. Helpers go where the
-	/// hot threads are not; where every class holds one, on the slower classes (with the IOP thread), and on the whole set
-	/// only where there is one class.
+	/// processors (EE, GS and VU1 on the RG 55G1's two A78s) they get the whole allowed set instead; with the GS split
+	/// that happens only by the player's On (PlanAllowedBy). Helpers go where the hot threads are not; where every class
+	/// holds one, on the slower classes (with the IOP thread), and on the whole set only where there is one class.
 	///
 	/// The IOP thread starts off on every layout, two fast cores included: on the RG 55G1 it cost 34 to 37% more CPU per
 	/// frame for under 1% frame rate. The placement controller turns it on below full speed when the EE is saturated.
@@ -248,9 +248,19 @@ namespace Placement
 	/// every plan the planner offers has them. A stored plan is read through this.
 	Plan StandingMasks(const Plan& plan, const std::vector<ProcessorClass>& classes);
 
+	/// Whether `plan`'s structure is one `limits` allow on the processors of `classes`: each thread forced On or Off as
+	/// forced, and under Auto no GS split where its frame threads (EE, GS front, GS back, and VU1 where the plan has its
+	/// thread) outnumber the processors of the fastest classes the standing layout gives them (the fewest that hold two
+	/// processors). There they would run on the whole allowed set, the overflow on the slow classes: on the RG 55G1 (two
+	/// A78s, six A55s) the split ran Sly 3 at 71 to 78% speed against 97 to 98% on four first boots, and God of War II
+	/// measured +0.5% and -0.9%. The player's On still turns the split on. The one check of a plan's structure: a trial
+	/// (RankSwitches) and the plans offered (RankPlans) keep it through IsValid, and a stored plan that fails it is not
+	/// applied (PlacementRuntime).
+	bool PlanAllowedBy(const Plan& plan, const Limits& limits, const std::vector<ProcessorClass>& classes);
+
 	/// Every rule a plan must keep, independent of demand: masks inside the allowed set and made of whole
-	/// classes, the limits kept, no thread on the EE thread's single processor, waits of absent threads at Spin, and a
-	/// prime only where the rule gives one, owned by a contender the plan has.
+	/// classes, the limits kept (PlanAllowedBy), no thread on the EE thread's single processor, waits of absent threads at
+	/// Spin, and a prime only where the rule gives one, owned by a contender the plan has.
 	bool IsValid(const Plan& plan, const HostView& host, const Limits& limits);
 
 	/// The valid plans, the standing layout first and the rest by how few structural changes (IOP thread, GS split, VU1
@@ -266,6 +276,6 @@ namespace Placement
 	/// thread added or removed: every thread that exists in both keeps its waits, a removed thread's work goes where the
 	/// model puts it, and every thread gets the standing mask of the new structure, where it keeps the rules (IsValid,
 	/// and a frame's threads where one processor carries them). The helper mask and the prime follow. At most one plan
-	/// per switch.
+	/// per switch. Under Auto the split is no switch where its frame threads outnumber the fast processors (PlanAllowedBy).
 	std::vector<Candidate> RankSwitches(const HostView& host, const Demand& demand, const Limits& limits, const Plan& current);
 } // namespace Placement

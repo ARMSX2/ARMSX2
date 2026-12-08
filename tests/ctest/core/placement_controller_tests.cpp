@@ -1279,13 +1279,14 @@ namespace
 
 	// God of War II on the RG 55G1 ran at 98% with the IOP thread on: without it, a game a little short of full speed
 	// with a saturated EE (940 ms/s of work and 20 of waiting for a processor). `with_switch` is its frame rate with the
-	// switch. With `gs`, the GS is the saturated thread instead and the split the only free switch.
+	// switch. With `gs`, the GS is the saturated thread instead and the split the only free switch, on the MQ65: Auto
+	// does not run the split on the RG 55G1 (Sly3OnTheRg55g1NeverTriesTheSplit).
 	struct ShortOfFullSpeed
 	{
 		Rig rig;
 		explicit ShortOfFullSpeed(double with_switch, bool gs = false)
 		{
-			rig.host = View(kRg55g1);
+			rig.host = View(gs ? kMq65 : kRg55g1);
 			rig.limits = gs ? Limits{Choice::Off, Choice::Free, Choice::Off} : Limits{Choice::Free, Choice::Off, Choice::Off};
 			rig.demand = gs ? Shape(58.1, 600, 940, 0, 0, 0) : Shape(58.1, 940, 600, 0, 0, 0);
 			rig.demand[gs ? Thread::GSFront : Thread::EE].ready = At(20, 58.1);
@@ -1324,11 +1325,11 @@ namespace
 
 	// The record on the RG 55G1, repeated: the frame rate is the record's speed, and the saturated thread's share is
 	// the record's under the plan in effect, from window `start` on. The switch, once on, takes the game to full speed.
-	// All actions.
+	// With `gs` the record is replayed on the MQ65, where the split is a switch. All actions.
 	std::vector<ControllerAction> Replay(const std::vector<std::pair<double, double>>& record, bool gs, double seconds, size_t start = 0)
 	{
 		Rig rig;
-		rig.host = View(kRg55g1);
+		rig.host = View(gs ? kMq65 : kRg55g1);
 		rig.limits = gs ? Limits{Choice::Off, Choice::Free, Choice::Off} : Limits{Choice::Free, Choice::Off, Choice::Off};
 		const Plan standing = StandingLayout(rig.host, Fixed(false, false, false));
 		size_t k = start;
@@ -1365,8 +1366,8 @@ TEST(PlacementBottleneck, AGameThatKeepsCrossingTheLineWithASaturatedEeGetsTheIo
 
 TEST(PlacementBottleneck, AGameThatOnlyTouchesTheLineOpensNoDoor)
 {
-	// Sly 3 on the RG 55G1 at 99.5% with the GS saturated dips under 99% in at most 57% of any 20 s: no trial. Nor a game
-	// at full speed that drops under 99% for a few seconds now and then.
+	// Sly 3's record on the RG 55G1, at 99.5% with the GS saturated, dips under 99% in at most 57% of any 20 s: no trial
+	// where the split is a switch. Nor a game at full speed that drops under 99% for a few seconds now and then.
 	for (const ControllerAction& a : Replay(kSly3TouchesTheLine, true, 240.0))
 		EXPECT_NE(a.kind, Kind::StartTrial) << a.reason;
 
@@ -1436,10 +1437,46 @@ TEST(PlacementBottleneck, AGameAFewPercentShortIsNotKeptOnAGainThatLeavesItShort
 	EXPECT_TRUE(g.rig.ctl.Rejected().empty());
 }
 
+TEST(PlacementBottleneck, Sly3OnTheRg55g1NeverTriesTheSplit)
+{
+	// Sly 3's first boots on the RG 55G1: 98% speed for most of 20 s, the GS thread 98% of the frame and the EE 41%. The
+	// split ran the game at 71 to 78% on four first boots there: EE, GS front and GS back are three frame threads for two
+	// A78s. Under Auto it is not a switch on this device. The door opens as before and the IOP thread, the switch for the
+	// other thread, is tried instead; its line says why the split is not.
+	Rig rig;
+	rig.host = View(kRg55g1);
+	rig.limits = {};
+	rig.demand = Shape(58.7, 410, 980, 0, 800, 0);
+	rig.fps_of = [](const Plan&) { return 58.7; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	rig.FeedFor(180.0);
+	std::optional<ControllerAction> first;
+	for (const ControllerAction& a : rig.log)
+	{
+		EXPECT_FALSE(a.plan.gs_split) << a.reason;
+		if (!first && a.kind == Kind::StartTrial && a.trial == TrialKind::Structural)
+			first = a;
+	}
+	ASSERT_TRUE(first.has_value());
+	EXPECT_TRUE(first->plan.iop_thread) << first->reason;
+	EXPECT_NE(first->reason.find("the GS thread is the fuller; the split is not possible or does not fit here"), std::string::npos) << first->reason;
+
+	// The same game with the VU1 thread off: EE, GS front and GS back are still three.
+	Rig no_vu1;
+	no_vu1.host = rig.host;
+	no_vu1.limits = {Choice::Free, Choice::Free, Choice::Off};
+	no_vu1.demand = Shape(58.7, 410, 980, 0, 0, 0);
+	no_vu1.fps_of = rig.fps_of;
+	no_vu1.Begin(StandingLayout(no_vu1.host, no_vu1.limits));
+	no_vu1.FeedFor(180.0);
+	for (const ControllerAction& a : no_vu1.log)
+		EXPECT_FALSE(a.plan.gs_split) << a.reason;
+}
+
 namespace
 {
 	// Sly 3 on the RG 55G1: at 98% speed with the GS saturated the split runs the game at 78%, -20%, about seven times
-	// the look's 3% bar.
+	// the look's 3% bar. The tests below run that look on the MQ65, where the split is a switch.
 	constexpr double kSly3Split = 58.1 * 0.78 / 0.98;
 } // namespace
 
@@ -2922,11 +2959,38 @@ TEST(PlacementChoice, AStoredPlanIsAllowedOnlyWhereNoForcedThreadDisagrees)
 	p.iop_thread = true;
 	p.gs_split = false;
 	p.vu1_thread = true;
-	EXPECT_TRUE(PlanAllowedBy(p, {}));
-	EXPECT_TRUE(PlanAllowedBy(p, Fixed(true, false, true)));
-	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Off, Choice::Free, Choice::Free})) << "the IOP thread is forced off";
-	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::On, Choice::Free})) << "the split is forced on";
-	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::Free, Choice::Off})) << "the VU1 thread is forced off";
+	const std::vector<ProcessorClass> classes = DeriveClasses(View(kSd865));
+	EXPECT_TRUE(PlanAllowedBy(p, {}, classes));
+	EXPECT_TRUE(PlanAllowedBy(p, Fixed(true, false, true), classes));
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Off, Choice::Free, Choice::Free}, classes)) << "the IOP thread is forced off";
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::On, Choice::Free}, classes)) << "the split is forced on";
+	EXPECT_FALSE(PlanAllowedBy(p, {Choice::Free, Choice::Free, Choice::Off}, classes)) << "the VU1 thread is forced off";
+}
+
+TEST(PlacementChoice, AStoredSplitIsNotAppliedUnderAutoOnTheRg55g1)
+{
+	// A plan stored with the split on (an older build tried and kept it, or the player had it On) is kept in the record
+	// but not applied under Auto on the RG 55G1, where the split's frame threads outnumber the two A78s. The player's On
+	// applies it. On the SD865 Auto applies it as before.
+	const std::vector<ProcessorClass> rg55g1 = DeriveClasses(View({439, 439, 439, 439, 439, 439, 1024, 1024}));
+	const std::vector<ProcessorClass> sd865 = DeriveClasses(View(kSd865));
+	for (const bool vu1 : {true, false})
+	{
+		for (const bool iop : {false, true})
+		{
+			Plan stored;
+			stored.iop_thread = iop;
+			stored.gs_split = true;
+			stored.vu1_thread = vu1;
+			stored = StandingMasks(stored, rg55g1);
+			EXPECT_FALSE(PlanAllowedBy(stored, {}, rg55g1)) << "VU1 thread " << vu1 << ", IOP thread " << iop;
+			EXPECT_TRUE(PlanAllowedBy(stored, {Choice::Free, Choice::On, Choice::Free}, rg55g1)) << "VU1 thread " << vu1 << ", IOP thread " << iop;
+			EXPECT_TRUE(PlanAllowedBy(StandingMasks(stored, sd865), {}, sd865)) << "VU1 thread " << vu1 << ", IOP thread " << iop;
+		}
+	}
+	Plan off;
+	off.vu1_thread = true;
+	EXPECT_TRUE(PlanAllowedBy(StandingMasks(off, rg55g1), {}, rg55g1));
 }
 
 // A thread the player or the database forces is never the subject of a structural trial; the others still are.

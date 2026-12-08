@@ -22,7 +22,9 @@
 // game's own Auto stands over the global choice but not over the database. The database's backThread is not read. A
 // forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread is not applied
 // (the record is kept; it applies again under Auto). A plan kept while a thread is forced is stored with that thread as
-// the record had it (PlanToStore).
+// the record had it (PlanToStore). Auto never runs the split where its frame threads outnumber the fast processors (the
+// RG 55G1's two A78s; Placement.h, PlanAllowedBy): it is never tried there, and a stored plan with it on is kept in the
+// record and not applied, as against a forced thread. The player's On runs it anywhere.
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -95,9 +97,6 @@ namespace Placement
 		ThreadDecision vu1;
 	};
 	std::string DescribeDecisions(const ThreadDecisions& d);
-
-	/// The plan's three threads are each what the limits allow.
-	bool PlanAllowedBy(const Plan& plan, const Limits& limits);
 
 	/// What a Keep stores as the game's plan for its layout, which applies under Auto: `kept`, except that each thread
 	/// whose choice is forced (On or Off in `limits`) is as `earlier` has it, the record's plan or, where the record has

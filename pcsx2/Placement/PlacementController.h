@@ -53,7 +53,10 @@
 //               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
 //               then the one for the other, then the ranked order. The IOP and VU1 threads are never tried off
-//               (RankSwitches), and the split is not tried off while the GS is saturated. Every switch gets two looks (the plan
+//               (RankSwitches), and the split is not tried off while the GS is saturated. Under Auto the split is not
+//               tried where its frame threads outnumber the fast processors (Placement.h, PlanAllowedBy): on the RG
+//               55G1's two A78s it ran Sly 3 at 71 to 78% speed against 97 to 98%. Where the GS is the fuller thread
+//               there, the switch for the EE (the IOP thread) comes first. Every switch gets two looks (the plan
 //               before, a new baseline, the same trial), unless the first is a plain loss. A second look whose baseline is at
 //               full speed is not run: the pair ends there with no verdict and counts as a cancel. A look wins when the median
 //               frame rate beats its baseline by more than the larger of structural_bar and twice that baseline's own

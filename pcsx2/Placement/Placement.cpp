@@ -86,6 +86,12 @@ namespace
 		return choice == Choice::Free || (choice == Choice::On) == on;
 	}
 
+	/// EE, GS front, GS back and VU1, those the plan has: the threads the standing layout puts on the fast classes.
+	int FrameThreads(const Plan& plan)
+	{
+		return 2 + (plan.gs_split ? 1 : 0) + (plan.vu1_thread ? 1 : 0);
+	}
+
 	/// Classes no hot thread may use. Failing that, the slower classes (all but the fastest) that hold fewer hot threads
 	/// than processors, or all the slower classes when none does: the helpers share a slow class with the IOP thread
 	/// rather than sit beside the frame's threads on the fast one. With one class, or if what is found is one processor
@@ -180,8 +186,7 @@ namespace
 		plan.masks[Idx(Thread::GSFront)] = sets.fast;
 		plan.masks[Idx(Thread::GSBack)] = plan.gs_split ? sets.fast : 0;
 		plan.masks[Idx(Thread::VU1)] = plan.vu1_thread ? sets.fast : 0;
-		const int frame_threads = 2 + (plan.gs_split ? 1 : 0) + (plan.vu1_thread ? 1 : 0);
-		const bool fast_room = frame_threads + 1 <= Count(sets.fast);
+		const bool fast_room = FrameThreads(plan) + 1 <= Count(sets.fast);
 		plan.masks[Idx(Thread::IOP)] = plan.iop_thread ? ((fast_room || !slow_free) ? sets.fast : sets.slow) : 0;
 		const int on_fast = static_cast<int>(std::count(plan.masks.begin(), plan.masks.end(), sets.fast));
 		if (on_fast > Count(sets.fast))
@@ -215,10 +220,7 @@ namespace
 		if (plan.Has(Thread::GSBack) != plan.gs_split || plan.Has(Thread::VU1) != plan.vu1_thread ||
 			plan.Has(Thread::IOP) != plan.iop_thread)
 			return false;
-		if (!plan.Has(Thread::EE) || !plan.Has(Thread::GSFront))
-			return false;
-		if (!Permits(eff.iop_thread, plan.iop_thread) || !Permits(eff.gs_split, plan.gs_split) ||
-			!Permits(eff.vu1_thread, plan.vu1_thread))
+		if (!plan.Has(Thread::EE) || !plan.Has(Thread::GSFront) || !PlanAllowedBy(plan, eff, classes))
 			return false;
 
 		for (u64 mask : plan.masks)
@@ -465,6 +467,14 @@ Placement::Plan Placement::StandingMasks(const Plan& plan, const std::vector<Pro
 	out.prime = 0;
 	out.prime_owner = Thread::EE;
 	return out;
+}
+
+bool Placement::PlanAllowedBy(const Plan& plan, const Limits& limits, const std::vector<ProcessorClass>& classes)
+{
+	if (!Permits(limits.iop_thread, plan.iop_thread) || !Permits(limits.gs_split, plan.gs_split) ||
+		!Permits(limits.vu1_thread, plan.vu1_thread))
+		return false;
+	return limits.gs_split != Choice::Free || !plan.gs_split || FrameThreads(plan) <= Count(MakeSets(classes).fast);
 }
 
 bool Placement::IsValid(const Plan& plan, const HostView& host, const Limits& limits)
