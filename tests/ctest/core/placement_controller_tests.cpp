@@ -1986,6 +1986,28 @@ TEST(PlacementController, ASleepIsRuledOffOnThreeCountedLateFramesAtLeastOnceInF
 	EXPECT_EQ(EntryOf(*rare.counts, asleep)->verdict, SleepVerdict::Undecided);
 }
 
+TEST(PlacementController, ASleepThatTurnsBadAfterALongCleanRecordIsRuledOffOnItsRecentLateFrames)
+{
+	// 20 hours of clean play asleep on a layout, then a scene where the limiter oversleeps into a late frame every 30 s.
+	// A rate over the whole record would need some 270 of them, over two hours of stutter: the last three counted late
+	// frames decide, within minutes.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	SleepCounts record;
+	record.sleeps.push_back({asleep.waits, {0, 144000}, SleepVerdict::Undecided});
+	int k = 0;
+	bool late = false;
+	rig.late_of = [&](const Plan& p) { return late = p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep && ++k % 60 == 0; };
+	rig.longest_of = [&](const Plan&) { return late ? 46.0 : 31.5; };
+	rig.overslept_of = [&](const Plan&) { return LimiterOverslept(late ? 15.0 : 0.0); };
+	BeginOn(rig, asleep, record);
+	rig.FeedFor(300.0);
+	ASSERT_TRUE(rig.counts.has_value());
+	EXPECT_EQ(EntryOf(*rig.counts, asleep)->verdict, SleepVerdict::Off);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+	EXPECT_LE(EntryOf(*rig.counts, asleep)->asleep.late, 4u) << "on its third or fourth counted late frame";
+}
+
 TEST(PlacementController, TheLogSaysOneLinePerVerdictNeverOnePerWindow)
 {
 	// Spider-Man 3's night scene on the SD865 runs at 96% with the limiter asleep, and every window is late: a line per late

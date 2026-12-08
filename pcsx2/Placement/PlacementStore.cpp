@@ -8,6 +8,7 @@
 #include "common/SettingsInterface.h"
 
 #include "fmt/format.h"
+#include "fmt/ranges.h"
 
 #include <algorithm>
 #include <charconv>
@@ -229,22 +230,25 @@ namespace Placement
 
 	namespace
 	{
-		// "<late>/<windows>"
-		std::optional<LateCount> DecodeLateCount(std::string_view text)
+		// Unsigned numbers separated by `sep`, exactly `out.size()` of them.
+		template <size_t N>
+		bool DecodeNumbers(std::string_view text, char sep, std::array<uint32_t, N>& out)
 		{
-			LateCount c;
+			const char* p = text.data();
 			const char* const end = text.data() + text.size();
-			const auto a = std::from_chars(text.data(), end, c.late);
-			if (a.ec != std::errc() || a.ptr == end || *a.ptr != '/')
-				return std::nullopt;
-			const auto b = std::from_chars(a.ptr + 1, end, c.windows);
-			if (b.ec != std::errc() || b.ptr != end || c.late > c.windows)
-				return std::nullopt;
-			return c;
+			for (size_t i = 0; i < N; i++)
+			{
+				const auto r = std::from_chars(p, end, out[i]);
+				if (r.ec != std::errc() || (i + 1 < N ? (r.ptr == end || *r.ptr != sep) : r.ptr != end))
+					return false;
+				p = r.ptr + 1;
+			}
+			return true;
 		}
 
-		// "<waits>:<late>/<windows>/<looks missed>[:off] ...", waits in WaitGroup order; nothing when any part does not read,
-		// which is what a line of the earlier forms (a spinning count and a stretch first, or no looks) gives.
+		// "<waits>:<late>/<windows>/<looks missed>/<recent>,<recent>,<recent>[:off] ...", waits in WaitGroup order; nothing
+		// when any part does not read, which is what a line of the earlier forms (a spinning count and a stretch first, or
+		// fewer numbers) gives.
 		SleepCounts DecodeSleepCounts(const std::string& value)
 		{
 			std::istringstream in(value);
@@ -260,15 +264,15 @@ namespace Placement
 					e.waits[g] = word[g] == 'S' ? Wait::Sleep : Wait::Spin;
 				const size_t verdict = word.find(':', colon + 1);
 				const std::string_view counts = std::string_view(word).substr(colon + 1, verdict - colon - 1);
-				const size_t looks = counts.rfind('/');
-				const std::optional<LateCount> a = looks == std::string_view::npos ? std::nullopt : DecodeLateCount(counts.substr(0, looks));
-				const std::string_view m = looks == std::string_view::npos ? std::string_view() : counts.substr(looks + 1);
-				const auto mr = std::from_chars(m.data(), m.data() + m.size(), e.misses);
+				const size_t recent = counts.rfind('/');
+				std::array<uint32_t, 3> n{};
 				const std::string_view v = verdict == std::string::npos ? std::string_view() : std::string_view(word).substr(verdict + 1);
-				if (!a || m.empty() || mr.ec != std::errc() || mr.ptr != m.data() + m.size() ||
+				if (recent == std::string_view::npos || !DecodeNumbers(counts.substr(0, recent), '/', n) ||
+					!DecodeNumbers(counts.substr(recent + 1), ',', e.recent) || n[0] > n[1] ||
 					std::find(e.waits.begin(), e.waits.end(), Wait::Sleep) == e.waits.end() || (verdict != std::string::npos && v != "off"))
 					return {};
-				e.asleep = *a;
+				e.asleep = {n[0], n[1]};
+				e.misses = n[2];
 				e.verdict = v == "off" ? SleepVerdict::Off : SleepVerdict::Undecided;
 				c.sleeps.push_back(e);
 			}
@@ -361,7 +365,8 @@ namespace Placement
 				text += ' ';
 			for (Wait w : e.waits)
 				text += w == Wait::Sleep ? 'S' : 's';
-			text += fmt::format(":{}/{}/{}{}", e.asleep.late, e.asleep.windows, e.misses, e.verdict == SleepVerdict::Off ? ":off" : "");
+			text += fmt::format(":{}/{}/{}/{}{}", e.asleep.late, e.asleep.windows, e.misses, fmt::join(e.recent, ","),
+				e.verdict == SleepVerdict::Off ? ":off" : "");
 		}
 		AutoTune::WriteStoreVersion(si);
 		si.SetStringValue(AutoTune::kStoreSection, (std::string(kSleepPrefix) + signature).c_str(), text.c_str());

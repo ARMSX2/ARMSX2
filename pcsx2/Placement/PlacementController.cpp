@@ -631,10 +631,12 @@ namespace Placement
 		return !m_untried || m_turn_left <= 0;
 	}
 
-	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const LateCount& asleep)
+	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const SleepEntry& entry)
 	{
-		if (asleep.windows >= policy.verdict_min_windows && asleep.late >= policy.off_min_late &&
-			static_cast<u64>(asleep.late) * policy.off_every_windows >= asleep.windows)
+		const uint32_t oldest = entry.recent.front();
+		const uint32_t newest = entry.recent.back();
+		if (entry.asleep.windows >= policy.verdict_min_windows && oldest != 0 &&
+			newest - oldest <= (kOffLateFrames - 1) * policy.off_every_windows)
 			return SleepVerdict::Off;
 		return SleepVerdict::Undecided;
 	}
@@ -668,7 +670,7 @@ namespace Placement
 	SleepVerdict PlacementController::Decide(SleepEntry& e)
 	{
 		if (e.verdict == SleepVerdict::Undecided)
-			e.verdict = JudgeSleep(m_policy, e.asleep);
+			e.verdict = JudgeSleep(m_policy, e);
 		return e.verdict;
 	}
 
@@ -856,9 +858,14 @@ namespace Placement
 				const double usual = m_usual_longest.size() >= 4 ? Median(m_usual_longest) : 0.0;
 				const double excess = (usual > 0 && w.longest_frame_ms > 0) ? std::max(0.0, w.longest_frame_ms - usual) : 0.0;
 				counted = w.late && OversleptInFrame(w, plan) >= std::max(m_policy.oversleep_floor_ms, excess);
-				LateCount& c = EntryFor(plan.waits).asleep;
-				c.windows++;
-				c.late += counted ? 1 : 0;
+				SleepEntry& e = EntryFor(plan.waits);
+				e.asleep.windows++;
+				if (counted)
+				{
+					e.asleep.late++;
+					std::rotate(e.recent.begin(), e.recent.begin() + 1, e.recent.end());
+					e.recent.back() = e.asleep.windows;
+				}
 				m_counts_unsaved++;
 			}
 			if (!w.late && w.longest_frame_ms > 0)

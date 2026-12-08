@@ -88,9 +88,9 @@
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits overslept enough to have
 // made (ControllerWindow::overslept, oversleep_floor_ms). Until a verdict a sleep is undecided, and a kept undecided sleep
 // is on: a boot starts with it, and a counted late frame only counts. Off for good needs verdict_min_windows windows
-// asleep, off_min_late counted late frames, and one of them at least once in off_every_windows, or look_misses looks that
-// missed their saving; no plan with all of its groups asleep is then tried or kept. The verdict holds until the record is
-// reset.
+// asleep and its last kOffLateFrames counted late frames within (kOffLateFrames - 1) x off_every_windows windows of each
+// other, or look_misses looks that missed their saving; no plan with all of its groups asleep is then tried or kept. The
+// verdict holds until the record is reset.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -198,12 +198,13 @@ namespace Placement
 		/// more (twice their spread, as spread_factor does for the frame rate).
 		double longest_frame_slack_ms = 1.0;
 		/// The sleep verdict (SleepCounts). Off needs this many windows asleep, so a burst in the first minutes of a game
-		/// decides nothing, this many counted late frames, so one coincidence does not, and a counted late frame at least
-		/// once in off_every_windows (5 min of play): a stutter the sleep makes more often than that is one a player sees
-		/// as a pattern, and rarer than that it is lost among the game's own late and long frames (Spider-Man 3 on the Duo
-		/// has them at 103, 138, 173 and 199 s of its night scene) and the system's, which spinning does not prevent either.
+		/// decides nothing, and the last kOffLateFrames counted late frames one in off_every_windows (5 min of play) apart
+		/// or closer on average. Three, so one coincidence does not decide; the last three, so a sleep that turns bad in a
+		/// new scene is ruled off however long it was clean before. A stutter the sleep makes more often than once in 5 min
+		/// is one a player sees as a pattern; rarer, it is lost among the game's own late and long frames (Spider-Man 3 on
+		/// the Duo has them at 103, 138, 173 and 199 s of its night scene) and the system's, which spinning does not
+		/// prevent either.
 		uint32_t verdict_min_windows = 300;
-		uint32_t off_min_late = 3;
 		uint32_t off_every_windows = 600;
 		/// The counts are handed out to store at every event and every this many counted windows (10 s) besides: what a
 		/// boot counted after the last of them is lost when it ends.
@@ -391,13 +392,18 @@ namespace Placement
 		Off, // no plan with all of its groups asleep is tried or kept
 	};
 
-	/// One set of sleeping waits (a plan's waits): its windows, its verdict, and the looks at it that missed their saving.
+	/// A sleep is ruled off on its last this many counted late frames (ControllerPolicy::off_every_windows).
+	inline constexpr size_t kOffLateFrames = 3;
+
+	/// One set of sleeping waits (a plan's waits): its windows, its verdict, the looks at it that missed their saving, and
+	/// its window count at each of its last kOffLateFrames counted late frames, oldest first (0 where there were fewer).
 	struct SleepEntry
 	{
 		std::array<Wait, kWaitGroupCount> waits{};
 		LateCount asleep;
 		SleepVerdict verdict = SleepVerdict::Undecided;
 		uint32_t misses = 0;
+		std::array<uint32_t, kOffLateFrames> recent{};
 		bool operator==(const SleepEntry&) const = default;
 	};
 
@@ -408,8 +414,8 @@ namespace Placement
 		bool operator==(const SleepCounts&) const = default;
 	};
 
-	/// The verdict the counts give (Undecided where they are not enough).
-	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const LateCount& asleep);
+	/// The verdict the entry's counts give (Undecided where they are not enough).
+	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const SleepEntry& entry);
 
 	/// "the frame limiter's wait asleep: ruled off, 3 late in 900 windows", one part per entry, with its looks that missed
 	/// where it has any; "none judged" when there is nothing.
