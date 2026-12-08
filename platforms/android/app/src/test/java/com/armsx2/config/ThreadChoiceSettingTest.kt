@@ -142,10 +142,18 @@ class ThreadChoiceSettingTest {
     }
 
     @Test
-    fun aValueOutsideTheThreeIsSentAsTheNearestChoice() {
+    fun aValueOutsideTheThreeIsAutoAsInTheCore() {
         val keys = choices(7, -1, 3).emittedKeys()
-        assertEquals("2", keys[vu1Key])
+        assertEquals("0", keys[vu1Key])
         assertEquals("0", keys[iopKey])
-        assertEquals("2", keys[splitKey])
+        assertEquals("0", keys[splitKey])
+
+        // A hand-edited file, an imported set or a game's blob loads as Auto, so the row shows what runs.
+        val ini = mapOf(vu1Key to "7", iopKey to "-1", splitKey to "3")
+        assertEquals(Triple(auto, auto, auto), Settings().readFromIni(ini).threadChoices())
+        val json = Settings().toJson().put("vu1ThreadChoice", 7).put("iopThreadChoice", -1).put("gsSplitChoice", 3)
+        assertEquals(Triple(auto, auto, auto), Settings.fromJson(json).threadChoices())
+        val blob = JSONObject().put("vu1ThreadChoice", 7).put("iopThreadChoice", -1).put("gsSplitChoice", 3)
+        assertEquals(Triple(auto, auto, auto), Settings.merge(choices(on, on, on), blob).threadChoices())
     }
 }

@@ -999,8 +999,8 @@ data class Settings(
             // ExactMode without SignOverflow back to defaults on load.
             put("EmuCore/CPU/Recompiler", "${vu}ExactMode", "bool", (mode >= 4).toString())
         }
-        put("EmuCore/Speedhacks", "VU1ThreadChoice", "int", cpu.vu1ThreadChoice.coerceIn(THREAD_AUTO, THREAD_OFF).toString())
-        put("EmuCore/Speedhacks", "IOPThreadChoice", "int", cpu.iopThreadChoice.coerceIn(THREAD_AUTO, THREAD_OFF).toString())
+        put("EmuCore/Speedhacks", "VU1ThreadChoice", "int", threadChoice(cpu.vu1ThreadChoice).toString())
+        put("EmuCore/Speedhacks", "IOPThreadChoice", "int", threadChoice(cpu.iopThreadChoice).toString())
         put("EmuCore/Speedhacks", "iopThreadLag", "int", cpu.iopThreadLag.toString())
         put("EmuCore/CPU/Recompiler", "EnableVUAot", "bool", cpu.vuAot.toString())
         put("EmuCore/Speedhacks", "vu1Instant", "bool", cpu.vu1Instant.toString())
@@ -1339,8 +1339,8 @@ data class Settings(
                 eeClampMode = eeClamp,
                 vuClampMode = vuClamp,
                 vu1ClampMode = vu1Clamp,
-                vu1ThreadChoice = intAt("EmuCore/Speedhacks/VU1ThreadChoice") ?: this.cpu.vu1ThreadChoice,
-                iopThreadChoice = intAt("EmuCore/Speedhacks/IOPThreadChoice") ?: this.cpu.iopThreadChoice,
+                vu1ThreadChoice = intAt("EmuCore/Speedhacks/VU1ThreadChoice")?.let { threadChoice(it) } ?: this.cpu.vu1ThreadChoice,
+                iopThreadChoice = intAt("EmuCore/Speedhacks/IOPThreadChoice")?.let { threadChoice(it) } ?: this.cpu.iopThreadChoice,
                 iopThreadLag = intAt("EmuCore/Speedhacks/iopThreadLag") ?: this.cpu.iopThreadLag,
                 vuAot = boolAt("EmuCore/CPU/Recompiler/EnableVUAot") ?: this.cpu.vuAot,
                 vu1Instant = boolAt("EmuCore/Speedhacks/vu1Instant") ?: this.cpu.vu1Instant,
@@ -1476,7 +1476,7 @@ data class Settings(
                 forceMaliFbFetch = boolAt("EmuCore/GS/ForceMaliFramebufferFetch") ?: this.display.forceMaliFbFetch,
                 useAngleOpenGL = boolAt("EmuCore/GS/AndroidUseAngleOpenGL") ?: this.display.useAngleOpenGL,
                 overrideTextureBarriers = intAt("EmuCore/GS/OverrideTextureBarriers") ?: this.display.overrideTextureBarriers,
-                gsSplitChoice = intAt("EmuCore/GS/GSSplitChoice") ?: this.display.gsSplitChoice,
+                gsSplitChoice = intAt("EmuCore/GS/GSSplitChoice")?.let { threadChoice(it) } ?: this.display.gsSplitChoice,
                 disableVertexShaderExpand = boolAt("EmuCore/GS/DisableVertexShaderExpand") ?: this.display.disableVertexShaderExpand,
                 useBlitSwapChain = boolAt("EmuCore/GS/UseBlitSwapChain") ?: this.display.useBlitSwapChain,
                 disableShaderCache = boolAt("EmuCore/GS/DisableShaderCache") ?: this.display.disableShaderCache,
@@ -1897,7 +1897,7 @@ data class Settings(
         // reflects the toggle.
         put("EmuCore/GS", "AndroidUseAngleOpenGL", "bool", display.useAngleOpenGL.toString())
         put("EmuCore/GS", "OverrideTextureBarriers", "int", display.overrideTextureBarriers.coerceIn(-1, 1).toString())
-        put("EmuCore/GS", "GSSplitChoice", "int", display.gsSplitChoice.coerceIn(THREAD_AUTO, THREAD_OFF).toString())
+        put("EmuCore/GS", "GSSplitChoice", "int", threadChoice(display.gsSplitChoice).toString())
         put("EmuCore/GS", "DisableVertexShaderExpand", "bool", display.disableVertexShaderExpand.toString())
         put("EmuCore/GS", "UseBlitSwapChain", "bool", display.useBlitSwapChain.toString())
         put("EmuCore/GS", "DisableShaderCache", "bool", display.disableShaderCache.toString())
@@ -2300,6 +2300,9 @@ data class Settings(
         const val THREAD_ON = 1
         const val THREAD_OFF = 2
 
+        /** [value] when it is one of the three choices, else Auto: the core reads any other value as Auto. */
+        fun threadChoice(value: Int): Int = if (value in THREAD_AUTO..THREAD_OFF) value else THREAD_AUTO
+
         /** [upscaler] values, straight from the core's GSUpscaler. Named because 1 is Apple's
          *  MetalFX and never appears in this UI, so FSR1's value (2) does NOT line up with its
          *  position in any Android picker — writing the picker index would select MetalFX. */
@@ -2351,8 +2354,8 @@ data class Settings(
                     eeClampMode = json.optInt("eeClampMode", def.cpu.eeClampMode),
                     vuClampMode = json.optInt("vuClampMode", def.cpu.vuClampMode),
                     vu1ClampMode = json.optInt("vu1ClampMode", def.cpu.vu1ClampMode),
-                    vu1ThreadChoice = json.optInt("vu1ThreadChoice", def.cpu.vu1ThreadChoice),
-                    iopThreadChoice = json.optInt("iopThreadChoice", def.cpu.iopThreadChoice),
+                    vu1ThreadChoice = threadChoice(json.optInt("vu1ThreadChoice", def.cpu.vu1ThreadChoice)),
+                    iopThreadChoice = threadChoice(json.optInt("iopThreadChoice", def.cpu.iopThreadChoice)),
                     iopThreadLag = json.optInt("iopThreadLag", def.cpu.iopThreadLag),
                     vuAot = json.optBoolean("vuAot", def.cpu.vuAot),
                     vu1Instant = json.optBoolean("vu1Instant", def.cpu.vu1Instant),
@@ -2466,7 +2469,7 @@ data class Settings(
                     forceMaliFbFetch = json.optBoolean("forceMaliFbFetch", def.display.forceMaliFbFetch),
                     useAngleOpenGL = json.optBoolean("useAngleOpenGL", def.display.useAngleOpenGL),
                     overrideTextureBarriers = json.optInt("overrideTextureBarriers", def.display.overrideTextureBarriers),
-                    gsSplitChoice = json.optInt("gsSplitChoice", def.display.gsSplitChoice),
+                    gsSplitChoice = threadChoice(json.optInt("gsSplitChoice", def.display.gsSplitChoice)),
                     disableVertexShaderExpand = json.optBoolean("disableVertexShaderExpand", def.display.disableVertexShaderExpand),
                     useBlitSwapChain = json.optBoolean("useBlitSwapChain", def.display.useBlitSwapChain),
                     disableShaderCache = json.optBoolean("disableShaderCache", def.display.disableShaderCache),
@@ -2944,8 +2947,8 @@ data class Settings(
                 eeClampMode = if (overrides.has("eeClampMode")) overrides.getInt("eeClampMode") else base.cpu.eeClampMode,
                 vuClampMode = if (overrides.has("vuClampMode")) overrides.getInt("vuClampMode") else base.cpu.vuClampMode,
                 vu1ClampMode = if (overrides.has("vu1ClampMode")) overrides.getInt("vu1ClampMode") else base.cpu.vu1ClampMode,
-                vu1ThreadChoice = if (overrides.has("vu1ThreadChoice")) overrides.getInt("vu1ThreadChoice") else base.cpu.vu1ThreadChoice,
-                iopThreadChoice = if (overrides.has("iopThreadChoice")) overrides.getInt("iopThreadChoice") else base.cpu.iopThreadChoice,
+                vu1ThreadChoice = if (overrides.has("vu1ThreadChoice")) threadChoice(overrides.getInt("vu1ThreadChoice")) else base.cpu.vu1ThreadChoice,
+                iopThreadChoice = if (overrides.has("iopThreadChoice")) threadChoice(overrides.getInt("iopThreadChoice")) else base.cpu.iopThreadChoice,
                 iopThreadLag = if (overrides.has("iopThreadLag")) overrides.getInt("iopThreadLag") else base.cpu.iopThreadLag,
                 vuAot = if (overrides.has("vuAot")) overrides.getBoolean("vuAot") else base.cpu.vuAot,
                 vu1Instant = if (overrides.has("vu1Instant")) overrides.getBoolean("vu1Instant") else base.cpu.vu1Instant,
@@ -3064,7 +3067,7 @@ data class Settings(
                 forceMaliFbFetch = if (overrides.has("forceMaliFbFetch")) overrides.getBoolean("forceMaliFbFetch") else base.display.forceMaliFbFetch,
                 useAngleOpenGL = if (overrides.has("useAngleOpenGL")) overrides.getBoolean("useAngleOpenGL") else base.display.useAngleOpenGL,
                 overrideTextureBarriers = if (overrides.has("overrideTextureBarriers")) overrides.getInt("overrideTextureBarriers") else base.display.overrideTextureBarriers,
-                gsSplitChoice = if (overrides.has("gsSplitChoice")) overrides.getInt("gsSplitChoice") else base.display.gsSplitChoice,
+                gsSplitChoice = if (overrides.has("gsSplitChoice")) threadChoice(overrides.getInt("gsSplitChoice")) else base.display.gsSplitChoice,
                 disableVertexShaderExpand = if (overrides.has("disableVertexShaderExpand")) overrides.getBoolean("disableVertexShaderExpand") else base.display.disableVertexShaderExpand,
                 useBlitSwapChain = if (overrides.has("useBlitSwapChain")) overrides.getBoolean("useBlitSwapChain") else base.display.useBlitSwapChain,
                 disableShaderCache = if (overrides.has("disableShaderCache")) overrides.getBoolean("disableShaderCache") else base.display.disableShaderCache,
