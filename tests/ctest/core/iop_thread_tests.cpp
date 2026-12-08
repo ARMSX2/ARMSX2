@@ -2748,6 +2748,52 @@ namespace
 		EXPECT_GE(thread->GetStats().wakes_sent, 1u);
 	}
 
+	TEST_F(IopThreadObject, AnIdleWatchThatAPublishEndsIsCaught)
+	{
+		// The window record's count of caught waits for the IOPForWork group: each watch a publish ends.
+		Params p = BaseParams();
+		p.idle_spin_ns = 2'000'000'000; // longer than the test: it never sleeps
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(p));
+		ASSERT_TRUE(WaitFor([&] { return thread->IsParked(); }));
+		constexpr size_t iop = static_cast<size_t>(Placement::WaitGroup::IOPForWork);
+		Placement::TakeWaitCounts();
+		constexpr u64 kPublishes = 100;
+		for (u64 i = 1; i <= kPublishes; i++)
+		{
+			// Watching: a publish that came before the watch began would find the work there already.
+			ASSERT_TRUE(WaitFor([&] { return thread->IsParked(); }));
+			std::this_thread::sleep_for(50us);
+			Publish(i * 100);
+			ASSERT_TRUE(WaitFor([&] { return thread->PublishedPos() >= i * 100; }, 2s)) << "publish " << i;
+		}
+		ASSERT_TRUE(WaitFor([&] { return thread->IsParked(); }));
+		const Placement::WaitCounts counts = Placement::TakeWaitCounts()[iop];
+		EXPECT_GE(counts.caught, kPublishes) << "every publish ended a watch";
+		EXPECT_LE(counts.caught, thread->GetStats().idle_waits);
+		EXPECT_EQ(counts.slept, 0u) << "the group spins: the IOP's sleeps are not the group's";
+	}
+
+	TEST_F(IopThreadObject, WhileItsWaitGroupSleepsEachSleepOfTheIdleIopIsCounted)
+	{
+		struct GroupAsleep
+		{
+			GroupAsleep() { Placement::ForceWaitPolicy(Placement::WaitGroup::IOPForWork, Placement::Wait::Sleep); }
+			~GroupAsleep() { Placement::ForceWaitPolicy(Placement::WaitGroup::IOPForWork, std::nullopt); }
+		} asleep;
+		Params p = BaseParams();
+		p.idle_spin_ns = 2'000'000'000;
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(p));
+		ASSERT_TRUE(WaitFor([&] { return thread->GetStats().parks >= 1 && thread->IsSleeping(); }, 1s));
+		Placement::TakeWaitCounts();
+		Publish(500);
+		ASSERT_TRUE(WaitFor([&] { return thread->PublishedPos() >= 500; }, 2s));
+		ASSERT_TRUE(WaitFor([&] { return thread->IsParked(); }));
+		EXPECT_GE(Placement::TakeWaitCounts()[static_cast<size_t>(Placement::WaitGroup::IOPForWork)].slept, 1u)
+			<< "the publish woke the sleeping IOP";
+	}
+
 	TEST_F(IopThreadObject, TheIdleWatchCountsAsTheIopThreadsWaitGroupsSpin)
 	{
 		// The watch is spin time of the IOPForWork group, so the window record says which group the IOP spent it in.

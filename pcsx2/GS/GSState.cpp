@@ -945,7 +945,8 @@ void GSState::BackThreadLoop()
 		if (Placement::WaitSpins(Placement::WaitGroup::GSBack))
 		{
 			Placement::SpinIn group(Placement::WaitGroup::GSBack);
-			m_chan->sema.WaitForWorkWithSpin();
+			if (m_chan->sema.WaitForWorkWithSpin())
+				Placement::NoteCaught(Placement::WaitGroup::GSBack);
 		}
 		else
 			Placement::NoteOversleep(Placement::WaitGroup::GSBack, m_chan->sema.WaitForWork());

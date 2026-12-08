@@ -71,6 +71,14 @@ namespace Placement
 		double largest_ms = 0;
 	};
 
+	/// A wait group's waits over a window (WaitPolicy.h, NoteCaught and NoteOversleep): those whose spin found their work
+	/// before they slept, and those that slept because the group sleeps.
+	struct WaitCounts
+	{
+		u64 caught = 0;
+		u64 slept = 0;
+	};
+
 	struct Processor
 	{
 		u32 id = 0; // the OS's number; the mask bit. Ids of 64 and above are not used.

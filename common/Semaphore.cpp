@@ -89,7 +89,7 @@ u64 Threading::WorkSema::WaitForWork()
 	return 0;
 }
 
-void Threading::WorkSema::WaitForWorkWithSpin()
+bool Threading::WorkSema::WaitForWorkWithSpin()
 {
 	s32 value = m_state.load(std::memory_order_relaxed);
 	pxAssert(!IsDead(value));
@@ -103,6 +103,8 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 			break;
 		}
 	}
+	const bool spun = value < 0;
+	bool slept = false;
 	u32 waited = 0;
 	while (value < 0)
 	{
@@ -111,6 +113,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 			if (!m_state.compare_exchange_weak(value, STATE_SLEEPING, std::memory_order_relaxed))
 				continue;
 			m_sema.Wait();
+			slept = true;
 			break;
 		}
 		waited += ShortSpinOn(m_state, value);
@@ -119,6 +122,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 	AddSpinTime(waited);
 	// Clear back to STATE_RUNNING_0 (but preserve waiting empty flag)
 	m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
+	return spun && !slept;
 }
 
 bool Threading::WorkSema::WaitForEmpty(u64* late)
@@ -139,25 +143,31 @@ bool Threading::WorkSema::WaitForEmpty(u64* late)
 	return !IsDead(m_state.load(std::memory_order_relaxed));
 }
 
-bool Threading::WorkSema::WaitForEmptyWithSpin()
+bool Threading::WorkSema::WaitForEmptyWithSpin(bool* caught)
 {
 	s32 value = m_state.load(std::memory_order_acquire);
 	u32 waited = 0;
+	bool spun = false;
 	while (true)
 	{
 		if (value < 0)
 		{
 			AddSpinTime(waited);
+			if (caught)
+				*caught = spun;
 			return !IsDead(value); // STATE_SLEEPING or STATE_SPINNING, queue is empty!
 		}
 		if (waited > SPIN_TIME_NS && m_state.compare_exchange_weak(value, value | STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire))
 			break;
 		waited += ShortSpinOn(m_state, value);
+		spun = true;
 		value = m_state.load(std::memory_order_acquire);
 	}
 	AddSpinTime(waited);
 	pxAssertMsg(!(value & STATE_FLAG_WAITING_EMPTY), "Multiple threads attempted to wait for empty (not currently supported)");
 	m_empty_sema.Wait();
+	if (caught)
+		*caught = false;
 	return !IsDead(m_state.load(std::memory_order_relaxed));
 }
 
@@ -186,13 +196,14 @@ u64 Threading::UserspaceSemaphore::SleepUntilPosted()
 	return SinceRelease(m_released);
 }
 
-void Threading::UserspaceSemaphore::WaitWithSpin()
+bool Threading::UserspaceSemaphore::WaitWithSpin()
 {
 	// See header for rationale. The peek-and-CAS spin path is the win — when
 	// the producer is about to Post (within ~50µs), we acquire in user space
 	// and skip the futex syscall entirely.
 	int32_t counter = m_counter.load(std::memory_order_relaxed);
 	u32 waited = 0;
+	bool spun = false;
 	while (true)
 	{
 		while (counter > 0)
@@ -201,18 +212,23 @@ void Threading::UserspaceSemaphore::WaitWithSpin()
 				std::memory_order_acquire, std::memory_order_relaxed))
 			{
 				AddSpinTime(waited);
-				return;
+				return spun;
 			}
 		}
 		if (waited >= SPIN_TIME_NS)
 			break;
 		waited += ShortSpinOn(m_counter, counter);
+		spun = true;
 		counter = m_counter.load(std::memory_order_relaxed);
 	}
 	AddSpinTime(waited);
 	// Spin window expired — block in the kernel (same as plain Wait()).
 	if (m_counter.fetch_sub(1, std::memory_order_acquire) <= 0)
+	{
 		m_sema.Wait();
+		return false;
+	}
+	return spun;
 }
 
 #if !defined(__APPLE__) // macOS implementations are in DarwinThreads

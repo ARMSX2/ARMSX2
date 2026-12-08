@@ -157,7 +157,8 @@ void VU_Thread::ExecuteRingBuffer()
 		if (Placement::WaitSpins(Placement::WaitGroup::VU1ForWork))
 		{
 			Placement::SpinIn group(Placement::WaitGroup::VU1ForWork);
-			semaEvent.WaitForWorkWithSpin();
+			if (semaEvent.WaitForWorkWithSpin())
+				Placement::NoteCaught(Placement::WaitGroup::VU1ForWork);
 		}
 		else
 			Placement::NoteOversleep(Placement::WaitGroup::VU1ForWork, semaEvent.WaitForWork());

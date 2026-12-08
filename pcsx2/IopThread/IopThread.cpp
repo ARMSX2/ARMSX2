@@ -290,6 +290,7 @@ namespace IopThread
 		const bool watch_long = Placement::WaitSpins(Placement::WaitGroup::IOPForWork);
 		const u64 deadline = begin + (watch_long ? m_idle_spin_ns : std::min<u64>(m_idle_spin_ns, kSleepingIdleWatchNs));
 		u64 watch_end = 0; // when the watch gave way to a sleep; 0 while it has not
+		bool watched = false;
 		for (;;)
 		{
 			const u64 wm = m_ee.wm.load(std::memory_order_acquire);
@@ -314,10 +315,14 @@ namespace IopThread
 				m_sleep.sleeping.store(false, std::memory_order_relaxed);
 			}
 			WaitForLineChange(m_ee.wm, wm);
+			watched = true;
 		}
 		m_iop.idle.store(false, std::memory_order_relaxed);
 		const u64 end = NowNs();
 		m_idle_ns.Add(end - begin);
+		// The watch found work before it gave way to a sleep.
+		if (watched && watch_end == 0)
+			Placement::NoteCaught(Placement::WaitGroup::IOPForWork);
 		// The watch holds the core; the sleep after it does not.
 		Placement::SpinIn group(Placement::WaitGroup::IOPForWork);
 		Threading::AddSpinTime((watch_end != 0 ? watch_end : end) - begin);

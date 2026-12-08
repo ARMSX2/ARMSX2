@@ -301,3 +301,170 @@ TEST(WaitPolicyOversleep, EachReaderGetsEveryGroupsTotalAndLargestOnce)
 		EXPECT_EQ(again[limiter].largest_ms, 0.0);
 	}
 }
+
+// ---- the waits a spin caught, and the waits that slept ----
+
+namespace
+{
+	// How many of `tries` waits said their spin caught the work, each against a partner that ends it about 5 us after
+	// it starts, well inside the 50 us spin. A partner that comes late or early on a busy machine misses some.
+	int CaughtOf(int tries, const std::function<bool()>& wait, const std::function<void()>& release)
+	{
+		int caught = 0;
+		for (int i = 0; i < tries; i++)
+		{
+			std::atomic<bool> waiting{false};
+			std::thread partner([&]() {
+				while (!waiting.load(std::memory_order_acquire))
+					std::this_thread::yield();
+				const u64 until = GetCPUTicks() + GetTickFrequency() / 200000;
+				while (GetCPUTicks() < until)
+					;
+				release();
+			});
+			waiting.store(true, std::memory_order_release);
+			caught += wait();
+			partner.join();
+		}
+		return caught;
+	}
+
+	// A worker that takes one item at a time and holds it `hold` before it goes back to wait, which releases a thread
+	// waiting for the queue to empty.
+	class Worker
+	{
+	public:
+		explicit Worker(std::chrono::microseconds hold)
+			: m_hold(hold)
+			, m_thread([this]() {
+				for (;;)
+				{
+					m_sema.WaitForWork();
+					if (m_stop.load(std::memory_order_acquire))
+						return;
+					m_took.store(true, std::memory_order_release);
+					const auto until = std::chrono::steady_clock::now() + m_hold;
+					while (std::chrono::steady_clock::now() < until)
+						;
+				}
+			})
+		{
+		}
+		~Worker()
+		{
+			m_stop.store(true, std::memory_order_release);
+			m_sema.NotifyOfWork();
+			m_thread.join();
+		}
+		/// Hands it one item and returns once it holds it.
+		void Give()
+		{
+			m_took.store(false, std::memory_order_release);
+			m_sema.NotifyOfWork();
+			while (!m_took.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		}
+		Threading::WorkSema& Sema() { return m_sema; }
+
+	private:
+		Threading::WorkSema m_sema;
+		std::chrono::microseconds m_hold;
+		std::atomic<bool> m_stop{false};
+		std::atomic<bool> m_took{false};
+		std::thread m_thread;
+	};
+} // namespace
+
+// VU1ForWork, GSBack's back thread, GSForWork after a served read.
+TEST(WaitPolicyCaught, WorkSemaWaitForWorkWithSpinSaysWhetherItsSpinFoundTheWork)
+{
+	Threading::WorkSema sema;
+	sema.NotifyOfWork();
+	EXPECT_FALSE(sema.WaitForWorkWithSpin()) << "the work was there before any spin";
+	bool spun = true;
+	SpinOf([&]() { spun = sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); });
+	EXPECT_FALSE(spun) << "the work came after the spin, and the thread slept";
+	EXPECT_GT(CaughtOf(20, [&]() { return sema.WaitForWorkWithSpin(); }, [&]() { sema.NotifyOfWork(); }), 0);
+}
+
+// GSForWork at XGKICK.
+TEST(WaitPolicyCaught, UserspaceSemaphoreWaitWithSpinSaysWhetherItsSpinTookThePost)
+{
+	Threading::UserspaceSemaphore sema;
+	sema.Post();
+	EXPECT_FALSE(sema.WaitWithSpin()) << "the post was there before any spin";
+	bool spun = true;
+	SpinOf([&]() { spun = sema.WaitWithSpin(); }, [&]() { sema.Post(); });
+	EXPECT_FALSE(spun) << "the post came after the spin, and the thread slept";
+	EXPECT_GT(CaughtOf(20, [&]() { return sema.WaitWithSpin(); }, [&]() { sema.Post(); }), 0);
+}
+
+// EEOnGS in InitAndReadFIFO.
+TEST(WaitPolicyCaught, WorkSemaWaitForEmptyWithSpinSaysWhetherItsSpinSawTheQueueEmpty)
+{
+	{
+		Worker idle(std::chrono::microseconds(0));
+		idle.Give();
+		std::this_thread::sleep_for(kPartnerDelay); // back asleep: the queue is empty
+		bool caught = true;
+		EXPECT_TRUE(idle.Sema().WaitForEmptyWithSpin(&caught));
+		EXPECT_FALSE(caught) << "the queue was empty before any spin";
+	}
+	{
+		Worker slow(std::chrono::duration_cast<std::chrono::microseconds>(kPartnerDelay));
+		slow.Give();
+		bool caught = true;
+		EXPECT_TRUE(slow.Sema().WaitForEmptyWithSpin(&caught));
+		EXPECT_FALSE(caught) << "the worker held its item past the spin, and the thread slept";
+	}
+	{
+		Worker quick(std::chrono::microseconds(5));
+		int caught_count = 0;
+		for (int i = 0; i < 20; i++)
+		{
+			quick.Give();
+			bool caught = false;
+			EXPECT_TRUE(quick.Sema().WaitForEmptyWithSpin(&caught));
+			caught_count += caught;
+		}
+		EXPECT_GT(caught_count, 0);
+	}
+}
+
+// The limiter's spinning wait is caught when it reaches its deadline by spinning alone; one that sleeps off whole
+// milliseconds first sleeps in both policies.
+TEST(WaitPolicyCaught, TheLimitersSpinningWaitIsCaughtWhenItSpinsAlone)
+{
+	EXPECT_TRUE(LimiterSpinsAlone(100, 1000, 0)) << "under a millisecond to spare";
+	EXPECT_TRUE(LimiterSpinsAlone(100, 1000, 1)) << "under two: no sleep before the spin";
+	EXPECT_FALSE(LimiterSpinsAlone(100, 1000, 2)) << "it sleeps one millisecond first";
+	EXPECT_FALSE(LimiterSpinsAlone(1000, 1000, 0)) << "at its deadline: nothing to wait for";
+	EXPECT_FALSE(LimiterSpinsAlone(1200, 1000, -1)) << "past its deadline";
+}
+
+// The counts each group's sites leave, which the thread observer takes once a window.
+TEST(WaitPolicyCaught, EachGroupCountsItsCaughtSpinsAndItsSleepsOnce)
+{
+	TakeWaitCounts();
+	NoteCaught(WaitGroup::VU1ForWork);
+	NoteCaught(WaitGroup::VU1ForWork);
+	NoteCaught(WaitGroup::VU1ForWork);
+	NoteOversleep(WaitGroup::VU1ForWork, 0); // did not sleep
+	NoteOversleep(WaitGroup::VU1ForWork, 10);
+	NoteOversleep(WaitGroup::VU1ForWork, 20);
+	NoteOversleep(WaitGroup::FrameLimiter, 5);
+	const std::array<WaitCounts, kWaitGroupCount> counts = TakeWaitCounts();
+	for (size_t g = 0; g < kWaitGroupCount; g++)
+	{
+		const WaitGroup group = static_cast<WaitGroup>(g);
+		const u64 caught = group == WaitGroup::VU1ForWork ? 3 : 0;
+		const u64 slept = group == WaitGroup::VU1ForWork ? 2 : group == WaitGroup::FrameLimiter ? 1 : 0;
+		EXPECT_EQ(counts[g].caught, caught) << WaitGroupName(group);
+		EXPECT_EQ(counts[g].slept, slept) << WaitGroupName(group);
+	}
+	for (const WaitCounts& again : TakeWaitCounts())
+	{
+		EXPECT_EQ(again.caught, 0u);
+		EXPECT_EQ(again.slept, 0u);
+	}
+}

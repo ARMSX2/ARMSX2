@@ -29,7 +29,7 @@ namespace Placement
 	{
 		// Value-initialised: every group Spin.
 		constinit std::array<std::atomic<Wait>, kWaitGroupCount> s_wait_policy{};
-		constinit std::array<OversleepCounter, kWaitGroupCount> s_oversleep{};
+		constinit std::array<GroupCounter, kWaitGroupCount> s_group{};
 	}
 
 	std::array<Oversleep, kWaitGroupCount> TakeOversleep(OversleepReader reader)
@@ -41,10 +41,24 @@ namespace Placement
 		std::array<Oversleep, kWaitGroupCount> out{};
 		for (size_t g = 0; g < kWaitGroupCount; g++)
 		{
-			const u64 total = Detail::s_oversleep[g].total.load(std::memory_order_relaxed);
+			const u64 total = Detail::s_group[g].total.load(std::memory_order_relaxed);
 			out[g].total_ms = static_cast<double>(total - s_taken[r][g]) * ms_per_tick;
 			s_taken[r][g] = total;
-			out[g].largest_ms = static_cast<double>(Detail::s_oversleep[g].largest[r].exchange(0, std::memory_order_relaxed)) * ms_per_tick;
+			out[g].largest_ms = static_cast<double>(Detail::s_group[g].largest[r].exchange(0, std::memory_order_relaxed)) * ms_per_tick;
+		}
+		return out;
+	}
+
+	std::array<WaitCounts, kWaitGroupCount> TakeWaitCounts()
+	{
+		static std::array<WaitCounts, kWaitGroupCount> s_taken{};
+		std::array<WaitCounts, kWaitGroupCount> out{};
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+		{
+			const u64 caught = Detail::s_group[g].caught.load(std::memory_order_relaxed);
+			const u64 slept = Detail::s_group[g].slept.load(std::memory_order_relaxed);
+			out[g] = {caught - s_taken[g].caught, slept - s_taken[g].slept};
+			s_taken[g] = {caught, slept};
 		}
 		return out;
 	}

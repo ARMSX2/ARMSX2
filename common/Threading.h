@@ -231,15 +231,17 @@ namespace Threading
 		/// Wait for work to be added to the queue. Returns how long after NotifyOfWork released it the thread ran again,
 		/// in GetCPUTicks() units, when it slept; 0 when it did not.
 		u64 WaitForWork();
-		/// Wait for work to be added to the queue, spinning for a bit before sleeping the thread
-		void WaitForWorkWithSpin();
+		/// Wait for work to be added to the queue, spinning for a bit before sleeping the thread. True when the spin found
+		/// the work; false when the work was there already or the thread slept.
+		bool WaitForWorkWithSpin();
 		/// Wait for the worker thread to finish processing all entries in the queue or die
 		/// Returns false if the thread is dead. `late`, if given, gets how long after the worker released this thread it
 		/// ran again (GetCPUTicks() units), 0 when it did not sleep.
 		bool WaitForEmpty(u64* late = nullptr);
 		/// Wait for the worker thread to finish processing all entries in the queue or die, spinning a bit before sleeping the thread
-		/// Returns false if the thread is dead
-		bool WaitForEmptyWithSpin();
+		/// Returns false if the thread is dead. `caught`, if given, is set true when the spin saw the queue empty; false when
+		/// it was empty already or the thread slept.
+		bool WaitForEmptyWithSpin(bool* caught = nullptr);
 		/// Called by the worker thread to notify others of its death
 		/// Dead threads don't process work, and WaitForEmpty will return instantly even though there may be work in the queue
 		void Kill();
@@ -321,7 +323,9 @@ namespace Threading
 		/// way a fetch_sub-then-rollback would. If the spin window expires
 		/// without seeing a positive counter, fall through to the same code
 		/// path as Wait() (fetch_sub + m_sema.Wait()).
-		void WaitWithSpin();
+		///
+		/// True when it took a Post that came while it spun; false when one was there already or the thread slept.
+		bool WaitWithSpin();
 
 		bool TryWait()
 		{

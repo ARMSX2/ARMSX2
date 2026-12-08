@@ -3267,6 +3267,8 @@ void VMManager::Internal::Throttle(bool vsync_start)
 		{
 			Threading::Sleep(msec - 1);
 		}
+		if (Placement::LimiterSpinsAlone(iEnd, uExpectedEnd, msec))
+			Placement::NoteCaught(Placement::WaitGroup::FrameLimiter);
 	}
 
 	// Conversion to milliseconds loses some precision; after sleeping off whole milliseconds,

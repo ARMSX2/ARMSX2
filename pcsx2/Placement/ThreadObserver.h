@@ -105,6 +105,8 @@ namespace ThreadObserver
 		u64 vu1_programs = 0;
 		/// How late each wait group's sleeping waits ran again over the window (Placement::NoteOversleep).
 		std::array<Placement::Oversleep, Placement::kWaitGroupCount> overslept{};
+		/// Each wait group's waits over the window that their spin caught, and that slept (Placement::TakeWaitCounts).
+		std::array<Placement::WaitCounts, Placement::kWaitGroupCount> woke{};
 		/// The sampler thread's own processor time over the window, and how many times it woke in it.
 		double sampler_cpu_ms = 0;
 		u32 sampler_wakes = 0;

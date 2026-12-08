@@ -372,9 +372,12 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	{
 		Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
 		const u64 spin_begin = GetCPUTicks();
-		if (!s_sem_event.WaitForEmptyWithSpin())
+		bool caught = false;
+		if (!s_sem_event.WaitForEmptyWithSpin(&caught))
 			pxFailRel("MTGS Thread Died");
 		s_ee_read_spin.Record(GetCPUTicks() - spin_begin);
+		if (caught)
+			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 	}
 	else
 	{
@@ -433,8 +436,10 @@ void MTGS::MainLoop()
 				s_read_fifo_served = false;
 				Placement::SpinIn group(Placement::WaitGroup::GSForWork);
 				const u64 spin_begin = GetCPUTicks();
-				s_sem_event.WaitForWorkWithSpin();
+				const bool caught = s_sem_event.WaitForWorkWithSpin();
 				s_gs_read_spin.Record(GetCPUTicks() - spin_begin);
+				if (caught)
+					Placement::NoteCaught(Placement::WaitGroup::GSForWork);
 			}
 			else
 			{
@@ -576,7 +581,8 @@ void MTGS::MainLoop()
 						if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
 						{
 							Placement::SpinIn group(Placement::WaitGroup::GSForWork);
-							vu1Thread.semaXGkick.WaitWithSpin();
+							if (vu1Thread.semaXGkick.WaitWithSpin())
+								Placement::NoteCaught(Placement::WaitGroup::GSForWork);
 						}
 						else
 							Placement::NoteOversleep(Placement::WaitGroup::GSForWork, vu1Thread.semaXGkick.Wait());
@@ -936,6 +942,7 @@ void MTGS::GenericStall(uint size)
 					break;
 			}
 			Threading::AddSpinTicks(GetCPUTicks() - spin_begin);
+			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 		}
 
 		EECycleRateSampler::EndGSWait(wait_begin);
