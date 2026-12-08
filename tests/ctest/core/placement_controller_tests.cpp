@@ -541,18 +541,32 @@ TEST(PlacementController, AStructuralGainIsKeptWhenTwoLooksBothClearThreePercent
 	EXPECT_NEAR(a[3].after / a[3].before - 1.0, 0.037, 1e-9);
 }
 
-TEST(PlacementController, TwoLooksThatDisagreeAreNotALoss)
+TEST(PlacementController, AWinAndALookThatDidNotLoseKeepTheSwitch)
 {
-	// +8% and then +1%, or +1% and then +8%: one look says the switch helps, the other that it does not. The scene may
-	// have made the difference; inconclusive, undone and not remembered.
-	for (const auto& [first, second] : {std::pair{0.08, 0.01}, std::pair{0.01, 0.08}, std::pair{0.025, 0.10}})
+	// Spider-Man 3's night scene on the SD865: the split's first look reached full speed, the second landed in a heavier
+	// stretch 16 s later and tied (-0.5 to +0.4%). NFS Hot Pursuit 2 on the MQ65: +4.6 to +10.9%, then +0.0 to +3.1%. One
+	// look that wins and one that does not lose by more than its bar keep the switch, at the end of the second look,
+	// whichever came first.
+	for (const auto& [first, second] : {std::pair{0.08, 0.01}, std::pair{0.01, 0.08}, std::pair{0.025, 0.10}, std::pair{0.08, -0.02},
+			 std::pair{-0.02, 0.08}, std::pair{0.035, 0.02}})
 	{
 		std::vector<ControllerAction> a = TwoLooks(first, second);
-		ASSERT_EQ(a.size(), 5u) << first << " " << second;
+		ASSERT_EQ(a.size(), 4u) << first << " " << second;
 		EXPECT_EQ(a[1].kind, Kind::Undo);
 		EXPECT_FALSE(a[1].remembered) << "every first look is looked at again";
 		EXPECT_EQ(a[2].kind, Kind::StartTrial);
 		EXPECT_EQ(a[2].plan, a[0].plan);
+		ASSERT_EQ(a[3].kind, Kind::Keep) << first << " " << second << ": " << a[3].reason;
+		EXPECT_EQ(a[3].plan, a[0].plan);
+		EXPECT_TRUE(a[3].store);
+		ASSERT_TRUE(a[3].beaten.has_value()) << "the plan it beat is a loss, as for two wins";
+	}
+
+	// A look that lost by more than its bar beside a win: inconclusive, undone and not remembered.
+	for (const auto& [first, second] : {std::pair{0.08, -0.05}, std::pair{-0.05, 0.08}})
+	{
+		std::vector<ControllerAction> a = TwoLooks(first, second);
+		ASSERT_EQ(a.size(), 5u) << first << " " << second;
 		ASSERT_EQ(a[3].kind, Kind::Undo) << a[3].reason;
 		EXPECT_FALSE(a[3].remembered) << a[3].reason;
 		EXPECT_EQ(a[4].kind, Kind::None);
@@ -586,9 +600,9 @@ TEST(PlacementController, ALossNeedsTwoLooksThatEachShowNoGain)
 {
 	// NFS Hot Pursuit 2 on the MQ65 stored the IOP thread as not helping on two looks of +4.0% each, against bars raised to
 	// 4.0% and 5.9% by the game's own swings; every clean look of it gained 2 to 12%. A look under its bar but over a
-	// quarter of it is a gain too small to keep on, not a loss: two of them, or one with a gain over the bar, are no
+	// quarter of it is a gain too small to keep on, not a loss: two of them, or one beside a look with no gain, are no
 	// verdict, and nothing is remembered.
-	for (const auto& [first, second] : {std::pair{0.02, 0.025}, std::pair{0.035, 0.02}, std::pair{0.01, -0.01}})
+	for (const auto& [first, second] : {std::pair{0.02, 0.025}, std::pair{0.02, -0.05}, std::pair{0.01, -0.01}})
 	{
 		std::vector<ControllerAction> a = TwoLooks(first, second);
 		ASSERT_EQ(a.size(), 5u) << first << " " << second;
@@ -659,22 +673,23 @@ namespace
 TEST(PlacementUndecided, ASwitchWithoutAVerdictIsDecidedFromThePooledLooksAfterTwoSessions)
 {
 	// NFS Hot Pursuit 2 on the MQ65: its IOP thread trials came to no verdict boot after boot, and each boot paid for them
-	// again with 211 to 262 ms frames. Here a look of +4.5% and one of +2% against a 3% bar, two sessions running: the
-	// third session decides from the four looks, +3.25% on average, over the 3% floor: kept in one switch, no trial.
-	const Session s1 = RunSession({}, {0.045, 0.02});
+	// again with 211 to 262 ms frames. Here a look of +10% and one of -3.5% against a 3% bar (a win beside a loss is no
+	// verdict), two sessions running: the third session decides from the four looks, +3.25% on average, over the 3%
+	// floor: kept in one switch, no trial.
+	const Session s1 = RunSession({}, {0.10, -0.035});
 	ASSERT_EQ(s1.pool.size(), 1u);
 	EXPECT_EQ(s1.pool[0].sessions, 1u);
 	EXPECT_EQ(s1.pool[0].looks, 2u);
 	EXPECT_NEAR(s1.pool[0].gain_sum, 0.065, 1e-6);
 	EXPECT_EQ(Trials(s1.log), 2u);
 
-	const Session s2 = RunSession(s1.pool, {0.045, 0.02});
+	const Session s2 = RunSession(s1.pool, {0.10, -0.035});
 	ASSERT_EQ(s2.pool.size(), 1u);
 	EXPECT_EQ(s2.pool[0].sessions, 2u);
 	EXPECT_EQ(s2.pool[0].looks, 4u);
 	EXPECT_EQ(Trials(s2.log), 2u) << "a second session still looks";
 
-	const Session s3 = RunSession(s2.pool, {0.045, 0.02});
+	const Session s3 = RunSession(s2.pool, {0.10, -0.035});
 	ASSERT_FALSE(s3.log.empty());
 	const ControllerAction& keep = s3.log.front();
 	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
@@ -794,7 +809,7 @@ TEST(PlacementUndecided, TwoSessionsWithFewerThanTwoCountedLooksLeaveTheSwitchAs
 
 TEST(PlacementUndecided, AVerdictRemovesTheSwitchsLine)
 {
-	const Session s1 = RunSession({}, {0.045, 0.02});
+	const Session s1 = RunSession({}, {0.10, -0.035});
 	ASSERT_EQ(s1.pool.size(), 1u);
 	const Session s2 = RunSession(s1.pool, {0.05, 0.05});
 	ASSERT_FALSE(s2.log.empty());

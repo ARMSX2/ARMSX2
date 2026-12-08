@@ -1186,9 +1186,9 @@ namespace Placement
 				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
 			else if (!br.no_gain || !br.first_no_gain)
 			{
-				// Not two looks with no gain (two wins were kept before the bracket): one look says the switch helps and the
-				// other that it does not, or a look gained under its bar. Not remembered either way; tried again after the
-				// backoff.
+				// Not two looks with no gain (a win beside a look that did not lose was kept before the bracket): a win beside a
+				// look that lost by more than its bar, or gains under the bar. Not remembered either way; tried again after
+				// the backoff.
 				const std::string what = fmt::format("inconclusive: {} the first time, {} the second, so nothing is remembered",
 					LookText(br.first_win, br.first_no_gain), LookText(br.win, br.no_gain));
 				PairEnded();
@@ -1570,15 +1570,19 @@ namespace Placement
 		}
 		const Trial::Look first = *t.first_look;
 		const std::string first_text = fmt::format(" and {} the first time", LookText(first.win, first.no_gain));
-		if (win && first.win)
+		// Kept on a win and a look that did not lose by more than its bar: two looks 16 s apart can land on either side of
+		// a heavier stretch of the scene, and a tie there says the switch did not help then, not that it costs anything.
+		if ((win || first.win) && gain >= -bar && first.gain >= -first.bar)
 		{
 			keep.before = b.median;
 			keep.after = m.median;
 			keep.bar = t.to_full_speed ? 0.0 : bar;
+			const char* looks = (win && first.win) ? "on two looks" : "on one look, and no loss on the other";
 			keep.reason = t.to_full_speed ?
-			                  fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, full speed on two looks", TrialKindName(t.kind), sb, sm) :
-			                  fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%, {:+.1f}% against {:.1f}% the first time)",
-								  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0, first.gain * 100.0, first.bar * 100.0);
+			                  fmt::format("kept the {} change: {:.1f}% to {:.1f}% speed, {}, {} the first time; full speed {}", TrialKindName(t.kind),
+								  sb, sm, win ? "full speed" : "not full speed", LookText(first.win, first.no_gain), looks) :
+			                  fmt::format("kept the {} change: {:.2f} -> {:.2f} fps ({:+.1f}%, bar {:.1f}%, {:+.1f}% against {:.1f}% the first time): a gain {}",
+								  TrialKindName(t.kind), b.median, m.median, gain * 100.0, bar * 100.0, first.gain * 100.0, first.bar * 100.0, looks);
 			return KeepStructural(std::move(keep));
 		}
 		// A loss, or no verdict: either way it waits for the baseline after this look.

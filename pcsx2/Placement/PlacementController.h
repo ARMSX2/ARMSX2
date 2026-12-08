@@ -56,9 +56,10 @@
 //               (RankSwitches), and the split is not tried off while the GS is saturated. Every switch gets two looks (the plan
 //               before, a new baseline, the same trial). A look wins when the median frame rate beats its baseline by
 //               more than the larger of structural_bar and twice that baseline's own window-to-window spread, and shows
-//               no gain at no_gain_share of that bar or less. Two wins keep the switch, two looks with no gain remember
-//               it as not helping, and anything else (a win and no gain, or a gain under the bar) is inconclusive:
-//               undone, not remembered, and tried again after the cancel backoff below.
+//               no gain at no_gain_share of that bar or less. A win on either look keeps the switch when neither look lost
+//               by more than its bar (a gain of at least minus the bar): two wins, or a win and a tie. Two looks with no
+//               gain remember it as not helping. Anything else (a win beside a look that lost by more than its bar, gains
+//               under the bar) is inconclusive: undone, not remembered, and tried again after the cancel backoff below.
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
 //               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
 //               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
