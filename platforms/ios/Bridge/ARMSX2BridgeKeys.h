@@ -74,7 +74,6 @@ extern ARMSX2PerGameKey const ARMSX2PerGameKeyHasVolumeOverride;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyHasWildArmsOffsetOverride;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyInterlaceMode;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyMergeSprite;
-extern ARMSX2PerGameKey const ARMSX2PerGameKeyMtvu;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyPath;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyPerGameAAT;
 extern ARMSX2PerGameKey const ARMSX2PerGameKeyPerGameCASMode;

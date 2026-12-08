@@ -98,14 +98,11 @@ struct GraphicsSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle(settings.localized("GS Multi-threading"), isOn: Binding(
-                    get: { settings.backThreadMode != 0 },
-                    set: { settings.backThreadMode = $0 ? 1 : 0 }
-                ))
+                intPicker("GS Multi-threading", selection: $settings.gsSplitChoice, shared: SettingsOptions.threadChoice)
             } header: {
                 Text(settings.localized("Performance"))
             } footer: {
-                Text(settings.localized("GS Multi-threading runs GS rendering on a second thread and competes for cores with the EE/VU threads. It needs the software renderer here. Requires restart."))
+                Text(settings.localized("Splits GS rendering across two threads. Auto decides for each game by measuring; On and Off always apply. It needs the software renderer here. Requires restart."))
             }
 
             Section(settings.localized("Renderer")) {

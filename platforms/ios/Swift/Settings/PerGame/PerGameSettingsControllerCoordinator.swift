@@ -266,6 +266,7 @@ final class PerGameSettingsControllerCoordinator {
             }
             var order = [
                 "per-game.graphics.renderer",
+                "per-game.graphics.gs-split",
                 "per-game.graphics.internal-resolution",
             ]
             if settings.isMetalFXAvailable {
@@ -363,7 +364,7 @@ final class PerGameSettingsControllerCoordinator {
             guard draft.enabled else { return [] }
             var order = [
                 "per-game.cpu.ee-core",
-                "per-game.cpu.mtvu",
+                "per-game.cpu.vu1-thread",
                 "per-game.cpu.iop-recompiler",
                 "per-game.cpu.vu0-recompiler",
                 "per-game.cpu.vu1-recompiler",

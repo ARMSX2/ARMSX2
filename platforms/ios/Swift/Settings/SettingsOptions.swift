@@ -27,6 +27,12 @@ enum SettingsOptions {
         (8, "Adaptive (TFF)"), (9, "Adaptive (BFF)")
     ]
 
+    // Tags are ThreadSetting (pcsx2/Config.h), for the VU1 thread and GS multi-threading. Auto leaves
+    // the thread to the core; On and Off force it.
+    static let threadChoice: [(id: Int, title: String)] = [
+        (0, "Auto"), (1, "On"), (2, "Off")
+    ]
+
     static let tvShader: [(id: Int, title: String)] = [
         (0, "Off"), (1, "Scanline Filter"), (2, "Diagonal Filter"), (3, "Triangular Filter"),
         (4, "Wave Filter"), (5, "Lottes CRT"), (6, "4xRGSS"), (7, "NxAGSS")

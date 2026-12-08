@@ -454,13 +454,22 @@ struct EmulatorSettingsView: View {
                         label: settings.localized("VU1 Instant"),
                         isOn: $settings.vu1Instant
                     )
-                Toggle("MTVU", isOn: $settings.mtvu)
-                    .toggleStyle(.switch)
-                    .controllerAccessibilityToggleTarget(
-                        id: "settings.emulator.mtvu",
-                        label: "MTVU",
-                        isOn: $settings.mtvu
-                    )
+                Picker(settings.localized("VU1 Thread"), selection: $settings.vu1ThreadChoice) {
+                    ForEach(SettingsOptions.threadChoice, id: \.id) { option in
+                        Text(settings.localized(option.title)).tag(option.id)
+                    }
+                }
+                .controllerAccessibilityOptionsPickerTarget(
+                    id: "settings.emulator.vu1-thread",
+                    label: settings.localized("VU1 Thread"),
+                    selection: $settings.vu1ThreadChoice,
+                    options: SettingsOptions.threadChoice.map { option in
+                        (id: option.id, title: settings.localized(option.title))
+                    }
+                )
+                Text(settings.localized("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle(settings.localized("Wait Loop Detection"), isOn: $settings.waitLoop)
                     .toggleStyle(.switch)
                     .controllerAccessibilityToggleTarget(
@@ -498,10 +507,6 @@ struct EmulatorSettingsView: View {
                         label: settings.localized("VU Flag Hack"),
                         isOn: $settings.vuFlagHack
                     )
-
-                Text(settings.localized("VU1 Instant and MTVU are independent now. MTVU can help some games, but keep it off unless a game specifically benefits on iOS."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 Text(settings.localized("Fast CDVD speeds up disc reads and can fix games that stall loading; it rarely causes issues. EE Cycle Skip and VU Flag Hack trade accuracy for speed and can break timing-sensitive games. Wait Loop Detection and INTC Stat Hack are safe, small idle-time savings. Enable speedhacks one at a time per game and relaunch to check."))
                     .font(.caption)
@@ -645,7 +650,7 @@ struct EmulatorSettingsView: View {
             "settings.emulator.ee-cycle-rate",
             "settings.emulator.fast-cdvd",
             "settings.emulator.vu1-instant",
-            "settings.emulator.mtvu",
+            "settings.emulator.vu1-thread",
             "settings.emulator.wait-loop-detection",
             "settings.emulator.intc-stat-hack",
             "settings.emulator.ee-cycle-skip",

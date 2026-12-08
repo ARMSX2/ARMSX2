@@ -35,7 +35,6 @@ static NSMutableDictionary<NSString*, id>* ARMSX2BuildGlobalGameSettingsResult()
     bool globalEnableGameFixes = true;
     bool globalEnableGameDBHardwareFixes = true;
     int globalEECoreType = 2;
-    bool globalMTVU = true;
     int globalEECycleRate = 0;
     bool globalFastBoot = false;
     int globalVolumePercent = ARMSX2DefaultAudioVolumePercent;
@@ -62,7 +61,6 @@ static NSMutableDictionary<NSString*, id>* ARMSX2BuildGlobalGameSettingsResult()
         globalEnableGameFixes = si.GetBoolValue("EmuCore", "EnableGameFixes", true);
         globalEnableGameDBHardwareFixes = !si.GetBoolValue("EmuCore/GS", "UserHacks", false);
         globalEECoreType = si.GetBoolValue("EmuCore/CPU/Recompiler", "EnableEE", true) ? 2 : 1;
-        globalMTVU = si.GetBoolValue("EmuCore/Speedhacks", "vuThread", true);
         globalEECycleRate = ARMSX2ClampInt(si.GetIntValue("EmuCore/Speedhacks", "EECycleRate", 0), -3, 3);
         globalFastBoot = si.GetBoolValue("EmuCore", "EnableFastBoot", si.GetBoolValue("GameISO", "FastBoot", false));
         globalVolumePercent = ARMSX2ClampInt(
@@ -113,7 +111,6 @@ static NSMutableDictionary<NSString*, id>* ARMSX2BuildGlobalGameSettingsResult()
         ARMSX2PerGameKeyEnableGameFixes: @(globalEnableGameFixes),
         ARMSX2PerGameKeyEnableGameDBHardwareFixes: @(globalEnableGameDBHardwareFixes),
         ARMSX2PerGameKeyEeCoreType: @(globalEECoreType),
-        ARMSX2PerGameKeyMtvu: @(globalMTVU),
         ARMSX2PerGameKeyGlobalEECycleRate: @(globalEECycleRate),
         ARMSX2PerGameKeyEeCycleRate: @(globalEECycleRate),
         ARMSX2PerGameKeyHasEECycleRateOverride: @NO,
@@ -191,6 +188,8 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     };
     static constexpr const char* kIntSnapshotKeys[][2] = {
         {"EmuCore/Speedhacks", "EECycleSkip"},
+        {"EmuCore/Speedhacks", "VU1ThreadChoice"},
+        {"EmuCore/GS", "GSSplitChoice"},
         {"EmuCore/GS", "ShadeBoost_Brightness"},
         {"EmuCore/GS", "ShadeBoost_Contrast"},
         {"EmuCore/GS", "ShadeBoost_Saturation"},
@@ -220,20 +219,6 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     for (const auto& entry : kFloatSnapshotKeys)
         snapshotFloat(entry[0], entry[1]);
     snapshotString("EmuCore/GS", "ShaderChainPresetRef");
-
-    if (si.ContainsValue("EmuCore/Speedhacks", "vuThread") &&
-        !si.GetBoolValue("EmuCore/Speedhacks", "vuThread", true) &&
-        (!si.GetBoolValue("ARMSX2iOS/PerGame", "ManualMTVU", false) ||
-            si.GetIntValue("ARMSX2iOS/PerGame", "ManualMTVUVersion", 0) < 3)) {
-        si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
-        si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
-        si.DeleteValue("EmuCore/Speedhacks", "vuThread");
-        Error saveError;
-        const bool saved = si.Save(&saveError);
-        std::fprintf(stderr, "@@IOS_PERGAME_MTVU_REPAIR@@ file=\"%s\" ui_read=1 removed_stale_false=1 saved=%d error=\"%s\"\n",
-            settingsPath.c_str(), saved ? 1 : 0, saveError.GetDescription().c_str());
-        std::fflush(stderr);
-    }
 
     // Older saves froze the global claim mask into this file, where it went stale.
     const u32 derivedClaims = ARMSX2DerivePerGameHackClaims(si);
@@ -272,7 +257,6 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         si.ContainsValue("EmuCore", "EnableGameFixes") ||
         si.ContainsValue("EmuCore/GS", "UserHacks") ||
         si.ContainsValue("EmuCore/CPU/Recompiler", "EnableEE") ||
-        si.ContainsValue("EmuCore/Speedhacks", "vuThread") ||
         si.ContainsValue("EmuCore/Speedhacks", "EECycleRate") ||
         si.ContainsValue("EmuCore", "EnableFastBoot") ||
         si.ContainsValue("SPU2/Output", "StandardVolume") ||
@@ -331,7 +315,6 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     result[ARMSX2PerGameKeyEnableGameFixes] = @(si.GetBoolValue("EmuCore", "EnableGameFixes", [result[ARMSX2PerGameKeyEnableGameFixes] boolValue]));
     result[ARMSX2PerGameKeyEnableGameDBHardwareFixes] = @(!si.GetBoolValue("EmuCore/GS", "UserHacks", ![result[ARMSX2PerGameKeyEnableGameDBHardwareFixes] boolValue]));
     result[ARMSX2PerGameKeyEeCoreType] = @(si.GetBoolValue("EmuCore/CPU/Recompiler", "EnableEE", [result[ARMSX2PerGameKeyEeCoreType] intValue] != 1) ? 2 : 1);
-    result[ARMSX2PerGameKeyMtvu] = @(si.GetBoolValue("EmuCore/Speedhacks", "vuThread", [result[ARMSX2PerGameKeyMtvu] boolValue]));
     result[ARMSX2PerGameKeyHasEECycleRateOverride] = @(si.ContainsValue("EmuCore/Speedhacks", "EECycleRate"));
     result[ARMSX2PerGameKeyEeCycleRate] = @(ARMSX2ClampInt(si.GetIntValue("EmuCore/Speedhacks", "EECycleRate", [result[ARMSX2PerGameKeyEeCycleRate] intValue]), -3, 3));
     result[ARMSX2PerGameKeyHasFastBootOverride] = @(si.ContainsValue("EmuCore", "EnableFastBoot"));

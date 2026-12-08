@@ -23,19 +23,7 @@
 
 #include "IOSRuntime.h"
 
-bool ARMSX2ShouldEnableMTVUByDefault(u32* physical_cores)
-{
-    u32 total_physical_cores = 0;
-    for (const DarwinMisc::CPUClass& cpu_class : DarwinMisc::GetCPUClasses())
-        total_physical_cores += cpu_class.num_physical;
-
-    if (physical_cores)
-        *physical_cores = total_physical_cores;
-
-    return total_physical_cores >= 3;
-}
-
-void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si, const char* reason)
+void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si)
 {
     if (!si)
         return;
@@ -58,30 +46,23 @@ void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si, const char* reason)
         changed = true;
     }
 
-    u32 physical_cores = 0;
-    const bool default_mtvu = ARMSX2ShouldEnableMTVUByDefault(&physical_cores);
-    const bool has_vu_thread = si->ContainsValue("EmuCore/Speedhacks", "vuThread");
-    const bool has_legacy_mtvu = si->ContainsValue("EmuCore/Speedhacks", "MTVU");
-    const bool migrated = si->GetBoolValue("ARMSX2iOS/Migrations", "SpeedhackDefaultsV2", false);
-
-    if (!migrated) {
-        const bool current_vu_thread = si->GetBoolValue("EmuCore/Speedhacks", "vuThread", default_mtvu);
-        const bool legacy_false_default =
-            has_legacy_mtvu && !si->GetBoolValue("EmuCore/Speedhacks", "MTVU", false) && !current_vu_thread;
-        const bool mtvu_value = (!has_vu_thread || legacy_false_default) ? default_mtvu : current_vu_thread;
-        si->SetBoolValue("EmuCore/Speedhacks", "vuThread", mtvu_value);
-        si->SetBoolValue("ARMSX2iOS/Migrations", "SpeedhackDefaultsV2", true);
-        std::fprintf(stderr,
-            "@@MTVU_DEFAULT@@ reason=%s physical=%u default=%d had_vuThread=%d had_legacy=%d legacy_false=%d value=%d\n",
-            reason, physical_cores, default_mtvu ? 1 : 0, has_vu_thread ? 1 : 0, has_legacy_mtvu ? 1 : 0,
-            legacy_false_default ? 1 : 0, mtvu_value ? 1 : 0);
-        std::fflush(stderr);
+    // The core's one-time moves of settings whose meaning changed. Among them, the VU1 thread, the
+    // IOP thread and the GS split became Auto/On/Off choices, and the on/off keys they replaced go.
+    if (VMManager::Internal::MigrateSettings(*si))
         changed = true;
-    }
 
-    if (has_legacy_mtvu) {
-        si->DeleteValue("EmuCore/Speedhacks", "MTVU");
-        changed = true;
+    // This app's own keys for the old MTVU switch. Nothing reads them now.
+    static constexpr const char* kRetiredMTVUKeys[][2] = {
+        {"EmuCore/Speedhacks", "MTVU"},
+        {"ARMSX2iOS/Speedhacks", "ManualMTVU"},
+        {"ARMSX2iOS/Speedhacks", "ManualMTVUVersion"},
+        {"ARMSX2iOS/Migrations", "SpeedhackDefaultsV2"},
+    };
+    for (const auto& entry : kRetiredMTVUKeys) {
+        if (si->ContainsValue(entry[0], entry[1])) {
+            si->DeleteValue(entry[0], entry[1]);
+            changed = true;
+        }
     }
 
     if (changed)
@@ -107,13 +88,7 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
     const bool enableVU0 = si->GetBoolValue("EmuCore/CPU/Recompiler", "EnableVU0", true);
     const bool enableVU1 = si->GetBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", true);
     const bool enableFastmem = si->GetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
-    u32 physicalCores = 0;
-    const bool defaultMTVU = ARMSX2ShouldEnableMTVUByDefault(&physicalCores);
     const bool manualFastmem = si->GetBoolValue("ARMSX2iOS/Speedhacks", "ManualFastmem", false);
-    const bool manualMTVU = si->GetBoolValue("ARMSX2iOS/Speedhacks", "ManualMTVU", false);
-    const int manualMTVUVersion = si->GetIntValue("ARMSX2iOS/Speedhacks", "ManualMTVUVersion", 0);
-    const bool mtvu = si->GetBoolValue("EmuCore/Speedhacks", "vuThread", defaultMTVU);
-    const bool staleManualMTVUOff = defaultMTVU && manualMTVU && !mtvu && manualMTVUVersion < 3;
 #if TARGET_OS_SIMULATOR
     const bool jitAvailable = false;
 #else
@@ -122,12 +97,11 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
     NSString* systemVersion = [[UIDevice currentDevice] systemVersion] ?: @"unknown";
     NSString* deviceModel = [[UIDevice currentDevice] model] ?: @"unknown";
     std::fprintf(stderr,
-        "@@IOS_JIT_POLICY@@ reason=%s ios=\"%s\" device=\"%s\" jit_probe=%d core=%d use_arm64=%d ee=%d iop=%d vu0=%d vu1=%d fastmem=%d manual_fastmem=%d mtvu=%d manual_mtvu=%d manual_mtvu_version=%d stale_manual_mtvu=%d physical=%u\n",
+        "@@IOS_JIT_POLICY@@ reason=%s ios=\"%s\" device=\"%s\" jit_probe=%d core=%d use_arm64=%d ee=%d iop=%d vu0=%d vu1=%d fastmem=%d manual_fastmem=%d\n",
         reason ? reason : "unknown", systemVersion.UTF8String, deviceModel.UTF8String, jitAvailable ? 1 : 0,
         coreType, useArm64 ? 1 : 0, enableEE ? 1 : 0, enableIOP ? 1 : 0,
         enableVU0 ? 1 : 0, enableVU1 ? 1 : 0, enableFastmem ? 1 : 0,
-        manualFastmem ? 1 : 0, mtvu ? 1 : 0, manualMTVU ? 1 : 0, manualMTVUVersion,
-        staleManualMTVUOff ? 1 : 0, physicalCores);
+        manualFastmem ? 1 : 0);
     std::fflush(stderr);
 
     if (!jitAvailable || coreType == 1)
@@ -159,25 +133,14 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
     }
     if (!manualFastmem)
         setBoolIfNeeded("EmuCore/CPU/Recompiler", "EnableFastmem", true);
-    if (staleManualMTVUOff) {
-        si->DeleteValue("ARMSX2iOS/Speedhacks", "ManualMTVU");
-        si->DeleteValue("ARMSX2iOS/Speedhacks", "ManualMTVUVersion");
-        changed = true;
-        std::fprintf(stderr, "@@IOS_STALE_MTVU_REPAIR@@ reason=%s old_mtvu=0 manual_version=%d action=enable_default\n",
-            reason ? reason : "unknown", manualMTVUVersion);
-        std::fflush(stderr);
-    }
-    if (defaultMTVU && (!manualMTVU || staleManualMTVUOff))
-        setBoolIfNeeded("EmuCore/Speedhacks", "vuThread", true);
 
     if (changed) {
         si->Save();
         std::fprintf(stderr,
-            "@@CPU_DEFAULT_FIX@@ reason=%s old_core=%d old_arm64=%d old_ee=%d old_iop=%d old_vu0=%d old_vu1=%d old_fastmem=%d old_mtvu=%d new_core=2 new_arm64=1 fastmem=%d mtvu=%d\n",
+            "@@CPU_DEFAULT_FIX@@ reason=%s old_core=%d old_arm64=%d old_ee=%d old_iop=%d old_vu0=%d old_vu1=%d old_fastmem=%d new_core=2 new_arm64=1 fastmem=%d\n",
             reason ? reason : "unknown", coreType, useArm64 ? 1 : 0, enableEE ? 1 : 0, enableIOP ? 1 : 0,
-            enableVU0 ? 1 : 0, enableVU1 ? 1 : 0, enableFastmem ? 1 : 0, mtvu ? 1 : 0,
-            si->GetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true) ? 1 : 0,
-            si->GetBoolValue("EmuCore/Speedhacks", "vuThread", defaultMTVU) ? 1 : 0);
+            enableVU0 ? 1 : 0, enableVU1 ? 1 : 0, enableFastmem ? 1 : 0,
+            si->GetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true) ? 1 : 0);
         std::fflush(stderr);
     }
     return changed;

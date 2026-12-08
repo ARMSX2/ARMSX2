@@ -31,6 +31,10 @@ extension SettingsStore {
     static let _eeCycleRateConfig = Setting<Int>(
         section: "EmuCore/Speedhacks", key: "EECycleRate", default: 0,
         codec: .int)
+    // Auto, On or Off (SettingsOptions.threadChoice). Auto leaves the VU1 thread to the core.
+    static let _vu1ThreadChoiceConfig = Setting<Int>(
+        section: "EmuCore/Speedhacks", key: "VU1ThreadChoice", default: 0,
+        codec: .threadChoice)
     static let _vu1InstantConfig = Setting<Bool>(
         section: "EmuCore/Speedhacks", key: "vu1Instant", default: true,
         codec: .bool)

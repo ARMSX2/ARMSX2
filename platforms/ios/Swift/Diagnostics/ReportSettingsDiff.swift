@@ -78,7 +78,7 @@ enum ReportSettingsDiff {
             + ["FPU.Roundmode", "FPUDiv.Roundmode", "VU0.Roundmode", "VU1.Roundmode"].map { Entry(section: cpu, key: $0) }
             + ["EECycleRate", "EECycleSkip"].map { Entry(section: speed, key: $0) }
             + [Entry(section: gs, key: "upscale_multiplier")]),
-        ("Speedhacks", ["vuThread", "vu1Instant", "WaitLoop", "IntcStat", "fastCDVD"].map { Entry(section: speed, key: $0) }),
+        ("Speedhacks", ["VU1ThreadChoice", "vu1Instant", "WaitLoop", "IntcStat", "fastCDVD"].map { Entry(section: speed, key: $0) }),
         ("Recompilers", ["EnableEE", "EnableIOP", "EnableVU0", "EnableVU1", "EnableFastmem"].map { Entry(section: recompiler, key: $0) }),
         ("GS accuracy", ["accurate_blending_unit", "texture_preloading", "hw_mipmap", "HWDownloadMode", "UserHacks"]
             .map { Entry(section: gs, key: $0) }),

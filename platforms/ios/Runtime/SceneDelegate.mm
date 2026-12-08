@@ -240,8 +240,6 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
             s_settings_interface->SetBoolValue("GameISO", "FastBoot", false);
             s_settings_interface->SetBoolValue("EmuCore", "EnableFastBoot", false);
 
-            s_settings_interface->SetBoolValue("EmuCore/Speedhacks", "vuThread", ARMSX2ShouldEnableMTVUByDefault(nullptr));
-
             s_settings_interface->SetBoolValue("Achievements", "Enabled", false);
             s_settings_interface->SetBoolValue("Achievements", "ChallengeMode", false);
 
@@ -296,7 +294,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     {
         auto lock = Host::GetSettingsLock();
         ARMSX2IOSSanitizeFolderSettings(s_settings_interface, dataRoot, "scene-connect");
-        ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface, "scene-connect");
+        ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface);
     }
     ARMSX2SanitizeFrameLimiterConfig("scene-connect");
     ARMSX2ApplyIOSMultitapConfig("scene-connect");

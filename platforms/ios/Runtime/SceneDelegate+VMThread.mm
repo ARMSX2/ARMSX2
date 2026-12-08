@@ -464,15 +464,13 @@ static void ARMSX2StartJITKeepalive()
             ARMSX2SanitizeFrameLimiterConfig("pre-vm-initialize");
             {
                 auto lock = Host::GetSettingsLock();
-                ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface, "pre-vm-initialize");
+                ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface);
                 ARMSX2RepairIOSARM64JITSettings(s_settings_interface, "pre-vm-initialize");
                 ARMSX2MigrateJITScriptProtocolForIOS(s_settings_interface, "pre-vm-initialize");
                 ARMSX2IOSSanitizeFolderSettings(s_settings_interface, EmuFolders::DataRoot, "pre-vm-initialize");
                 VMManager::Internal::LoadStartupSettings();
             }
             ARMSX2ApplyIOSOsdPresetFromConfig("pre-vm-initialize");
-            EmuConfig.Speedhacks.vuThread =
-                Host::GetBaseBoolSettingValue("EmuCore/Speedhacks", "vuThread", EmuConfig.Speedhacks.vuThread);
             EmuConfig.Cpu.Recompiler.EnableFastmem =
                 Host::GetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableFastmem", EmuConfig.Cpu.Recompiler.EnableFastmem);
             if (DarwinMisc::iPSX2_FORCE_EE_INTERP)
@@ -494,14 +492,14 @@ static void ARMSX2StartJITKeepalive()
             const int configuredCoreType = Host::GetBaseIntSettingValue("EmuCore/CPU", "CoreType", 2);
             const bool configuredUseArm64 = Host::GetBaseBoolSettingValue("EmuCore/CPU", "UseArm64Dynarec", configuredCoreType == 2);
             std::fprintf(stderr,
-                "@@CPU_CONFIG@@ core=%d use_arm64=%d ee=%d iop=%d vu0=%d vu1=%d fastmem=%d mtvu=%d forced_interp=%d\n",
+                "@@CPU_CONFIG@@ core=%d use_arm64=%d ee=%d iop=%d vu0=%d vu1=%d fastmem=%d vu1_thread_choice=%d forced_interp=%d\n",
                 configuredCoreType, configuredUseArm64 ? 1 : 0,
                 EmuConfig.Cpu.Recompiler.EnableEE ? 1 : 0,
                 EmuConfig.Cpu.Recompiler.EnableIOP ? 1 : 0,
                 EmuConfig.Cpu.Recompiler.EnableVU0 ? 1 : 0,
                 EmuConfig.Cpu.Recompiler.EnableVU1 ? 1 : 0,
                 EmuConfig.Cpu.Recompiler.EnableFastmem ? 1 : 0,
-                EmuConfig.Speedhacks.vuThread ? 1 : 0,
+                Host::GetBaseIntSettingValue("EmuCore/Speedhacks", "VU1ThreadChoice", 0),
                 DarwinMisc::iPSX2_FORCE_EE_INTERP ? 1 : 0);
             std::fflush(stderr);
 

@@ -73,7 +73,6 @@ ARMSX2PerGameKey const ARMSX2PerGameKeyHasVolumeOverride = @"hasVolumeOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasWildArmsOffsetOverride = @"hasWildArmsOffsetOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyInterlaceMode = @"interlaceMode";
 ARMSX2PerGameKey const ARMSX2PerGameKeyMergeSprite = @"mergeSprite";
-ARMSX2PerGameKey const ARMSX2PerGameKeyMtvu = @"mtvu";
 ARMSX2PerGameKey const ARMSX2PerGameKeyPath = @"path";
 ARMSX2PerGameKey const ARMSX2PerGameKeyPerGameAAT = @"perGameAAT";
 ARMSX2PerGameKey const ARMSX2PerGameKeyPerGameCASMode = @"perGameCASMode";

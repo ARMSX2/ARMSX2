@@ -76,14 +76,13 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "filter", default: 2,
         suppressible: false,
         codec: .int)
-    // Boot-only for the same reason as the renderer above: the core counts this in
-    // RestartOptionsAreEqual, so applying it live goes down GSreopen and tears the
-    // Metal device down under the running game. The picker says "Requires restart".
-    static let _backThreadModeConfig = Setting<Int>(
-        section: "EmuCore/GS", key: "GSBackThreadMode", default: 0,
+    // Auto, On or Off (SettingsOptions.threadChoice). Boot-only: a change that moves the split
+    // reopens the GS renderer under the running game. The footer says "Requires restart".
+    static let _gsSplitChoiceConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "GSSplitChoice", default: 0,
         suppressible: false,
         bootOnly: true,
-        codec: .int)
+        codec: .threadChoice)
     static let _hardwareMipmappingConfig = Setting<Bool>(
         section: "EmuCore/GS", key: "hw_mipmap", default: true,
         suppressible: false,

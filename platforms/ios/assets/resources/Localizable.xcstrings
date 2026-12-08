@@ -32055,41 +32055,6 @@
     "VU1" : {
 
     },
-    "VU1 Instant and MTVU are independent now. MTVU can help some games, but keep it off unless a game specifically benefits on iOS." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VU1 Instant und MTVU sind jetzt unabhängig. MTVU kann manchen Spielen helfen, sollte aber deaktiviert bleiben, sofern ein Spiel auf iOS nicht ausdrücklich davon profitiert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VU1 Instant y MTVU ahora son independientes. MTVU puede ayudar en algunos juegos, pero déjalo apagado salvo que un juego se beneficie en iOS."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VU1 Instant e MTVU ora sono indipendenti. MTVU può aiutare alcuni giochi, ma tienilo disattivato salvo che un gioco ne benefici specificamente su iOS."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VU1 Instant e MTVU agora são independentes. MTVU pode ajudar alguns jogos, mas deixe desligado a menos que o jogo se beneficie no iOS."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VU1 Instant 和 MTVU 现在互相独立。MTVU 可帮助部分游戏，但除非某游戏在 iOS 上明确受益，否则建议关闭。"
-          }
-        }
-      }
-    },
     "Wait Loop Detection" : {
       "extractionState" : "manual",
       "localizations" : {

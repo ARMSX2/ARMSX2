@@ -82,7 +82,6 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
     BOOL volumeOverride = [s[ARMSX2PerGameKeyHasVolumeOverride] boolValue];
     int volumePercent = s[ARMSX2PerGameKeyVolumePercent] ? [s[ARMSX2PerGameKeyVolumePercent] intValue] : ARMSX2DefaultAudioVolumePercent;
     int eeCoreType = s[ARMSX2PerGameKeyEeCoreType] ? [s[ARMSX2PerGameKeyEeCoreType] intValue] : 2;
-    BOOL mtvu = s[ARMSX2PerGameKeyMtvu] ? [s[ARMSX2PerGameKeyMtvu] boolValue] : YES;
     BOOL eeCycleRateOverride = [s[ARMSX2PerGameKeyHasEECycleRateOverride] boolValue];
     int eeCycleRate = [s[ARMSX2PerGameKeyEeCycleRate] intValue];
     BOOL fastBootOverride = [s[ARMSX2PerGameKeyHasFastBootOverride] boolValue];
@@ -101,6 +100,12 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
     const std::string settingsPath = VMManager::GetGameSettingsPath(serial, crc);
     INISettingsInterface si(settingsPath);
     si.Load();
+
+    // The old MTVU switch's keys. Nothing reads them now; the VU1 thread's per-game choice is
+    // VU1ThreadChoice, written with the other per-game INI keys.
+    si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
+    si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
+    si.DeleteValue("EmuCore/Speedhacks", "vuThread");
 
     if (enabled) {
         si.SetBoolValue("ARMSX2iOS/PerGame", "Enabled", true);
@@ -192,7 +197,7 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
             si.DeleteValue("SPU2/Output", "StandardVolume");
 
         // No use-global marker on these, so compare against the global and write nothing when
-        // they agree, same as vuThread below.
+        // they agree.
         const auto writeIfDifferent = [&si](const char* section, const char* key, bool value, bool global_value) {
             if (value == global_value)
                 si.DeleteValue(section, key);
@@ -217,17 +222,6 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
         // Older builds saved the EE Core choice in these two keys, which the core never read.
         si.DeleteValue("EmuCore/CPU", "CoreType");
         si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
-        const bool globalMTVU = ARMSX2HasBaseSettings() ?
-            Host::GetBaseBoolSettingValue("EmuCore/Speedhacks", "vuThread", true) : true;
-        if (mtvu == globalMTVU) {
-            si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
-            si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
-            si.DeleteValue("EmuCore/Speedhacks", "vuThread");
-        } else {
-            si.SetBoolValue("ARMSX2iOS/PerGame", "ManualMTVU", true);
-            si.SetIntValue("ARMSX2iOS/PerGame", "ManualMTVUVersion", 3);
-            si.SetBoolValue("EmuCore/Speedhacks", "vuThread", mtvu);
-        }
 
         if (eeCycleRateOverride) {
             int clampedEECycleRate = ARMSX2ClampInt(eeCycleRate, -3, 3);
@@ -270,9 +264,6 @@ static void ARMSX2WriteGameSettingsForIdentity(const std::string& serial,
         si.DeleteValue("EmuCore/CPU", "CoreType");
         si.DeleteValue("EmuCore/CPU", "UseArm64Dynarec");
         si.DeleteValue("EmuCore/CPU/Recompiler", "EnableEE");
-        si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVU");
-        si.DeleteValue("ARMSX2iOS/PerGame", "ManualMTVUVersion");
-        si.DeleteValue("EmuCore/Speedhacks", "vuThread");
         si.DeleteValue("EmuCore/Speedhacks", "EECycleRate");
         si.DeleteValue("EmuCore", "EnableFastBoot");
         si.DeleteValue("SPU2/Output", "StandardVolume");
