@@ -142,7 +142,7 @@ namespace Placement
 	{
 		std::mutex s_file_mutex;
 
-		// A queued edit of a record file.
+		// A queued write of a record file: an edit, or with none the file's deletion.
 		struct RecordWrite
 		{
 			std::string path;
@@ -178,6 +178,12 @@ namespace Placement
 		s_queue.push_back({std::move(path), std::move(edit)});
 	}
 
+	void QueueRecordDelete(std::string path)
+	{
+		std::lock_guard lock(s_queue_mutex);
+		s_queue.push_back({std::move(path), {}});
+	}
+
 	void FlushRecordWrites()
 	{
 		std::vector<RecordWrite> writes;
@@ -188,11 +194,17 @@ namespace Placement
 		for (size_t i = 0; i < writes.size();)
 		{
 			const std::string& path = writes[i].path;
+			if (!writes[i].edit)
+			{
+				DeleteRecordFile(path);
+				i++;
+				continue;
+			}
 			std::lock_guard lock(s_file_mutex);
 			INISettingsInterface ini(path);
 			if (FileSystem::FileExists(path.c_str()))
 				ini.Load();
-			for (; i < writes.size() && writes[i].path == path; i++)
+			for (; i < writes.size() && writes[i].edit && writes[i].path == path; i++)
 				writes[i].edit(ini);
 			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
 			if (!ini.Save())

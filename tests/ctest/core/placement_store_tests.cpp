@@ -504,6 +504,32 @@ TEST(PlacementRecordFile, TheObserversStopDoesTheWritesStillQueued)
 	EXPECT_TRUE(found);
 }
 
+// "Reset auto-tune for this game" for the running game: the CPU thread forgets the record and queues the file's deletion
+// behind the writes it queued from the record before. None of those survives; what it learns after is a new record.
+TEST(PlacementRecordFile, ADeleteQueuedBehindWritesLeavesNoneOfThem)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	const Plan kept = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	const UndecidedSwitch split{true, false, true, Thread::GSBack, 1, 1, 0.04};
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+	QueueRecordDelete(path);
+	FlushRecordWrites();
+	EXPECT_FALSE(FileSystem::FileExists(path.c_str())) << "a write from before the reset";
+
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+	QueueRecordDelete(path);
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteUndecided(si, sig, split); });
+	FlushRecordWrites();
+	StoredRecord r;
+	ReadRecordFile(path, [&](const SettingsInterface& si) { r = ReadStoredRecord(si, sig, classes); });
+	EXPECT_FALSE(r.kept.has_value()) << "a write from before the reset";
+	EXPECT_EQ(r.undecided.size(), 1u) << "a write from after it";
+}
+
 // Auto-tune's record stays in the game's settings file. Lines of the placement record that earlier builds wrote there
 // are not read, and go the next time auto-tune writes its own.
 TEST(PlacementRecordFile, PlacementLinesInTheGamesSettingsAreDroppedNotRead)

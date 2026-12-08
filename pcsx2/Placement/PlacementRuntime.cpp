@@ -681,9 +681,14 @@ namespace Placement
 	void ForgetStoredRecord()
 	{
 		Runtime& rt = Rt();
+		// The writes queued from the old record are done before the file goes, and every later one comes from the empty
+		// record: none of the old record comes back. The game is the same, so the file is not read again.
+		if (!rt.record_path.empty())
+			QueueRecordDelete(rt.record_path);
+		rt.record_file.Clear();
 		rt.records.clear();
 		rt.structure.reset();
-		rt.game_key.clear(); // read again, empty, at the settings load that follows
+		rt.stored_set_aside = false;
 		SetDesiredPlan(std::nullopt);
 		rt.active = false;
 	}

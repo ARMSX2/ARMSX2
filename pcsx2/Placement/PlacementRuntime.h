@@ -137,7 +137,8 @@ namespace Placement
 	/// not running. CPU thread.
 	bool DoneTrying();
 
-	/// "Reset auto-tune for this game" removed the record: the stored plan and what the controller learned go.
+	/// "Reset auto-tune for this game" removed the record: the stored plan and what the controller learned go, and the
+	/// record file is deleted again behind the writes queued before (QueueRecordDelete). CPU thread.
 	void ForgetStoredRecord();
 
 	/// The debug socket: hold freezes the controller (a trial in flight is undone), run lets it go. Any thread.

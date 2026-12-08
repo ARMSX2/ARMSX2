@@ -66,6 +66,8 @@ namespace Placement
 	/// Queues an edit of the file: at the flush it is loaded (an empty one when there is none), edited and saved. `edit`
 	/// runs on the flushing thread, so it holds copies, not references. Any thread.
 	void QueueRecordEdit(std::string path, std::function<void(SettingsInterface&)> edit);
+	/// Queues the deletion of the file, after the writes queued before it. Any thread.
+	void QueueRecordDelete(std::string path);
 	/// Does the queued writes in order, one load and save for a run of edits of one file. Logs a file it cannot save.
 	void FlushRecordWrites();
 
