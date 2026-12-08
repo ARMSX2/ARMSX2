@@ -66,6 +66,7 @@ namespace
 		SettingsGuard()
 			: m_iop_thread(EmuConfig.Speedhacks.iopThread)
 			, m_lockstep(EmuConfig.Speedhacks.iopThreadLockstep)
+			, m_defer_sif(EmuConfig.Speedhacks.iopThreadDeferSif)
 			, m_fpcr(EmuConfig.Cpu.FPUFPCR)
 		{
 		}
@@ -74,12 +75,13 @@ namespace
 			IopThread::StopThread();
 			EmuConfig.Speedhacks.iopThread = m_iop_thread;
 			EmuConfig.Speedhacks.iopThreadLockstep = m_lockstep;
+			EmuConfig.Speedhacks.iopThreadDeferSif = m_defer_sif;
 			EmuConfig.Cpu.FPUFPCR = m_fpcr;
 			IopThread::ChooseMode();
 		}
 
 	private:
-		bool m_iop_thread, m_lockstep;
+		bool m_iop_thread, m_lockstep, m_defer_sif;
 		FPControlRegister m_fpcr;
 	};
 
