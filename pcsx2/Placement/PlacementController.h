@@ -729,6 +729,8 @@ namespace Placement
 		/// were last handed out to store.
 		SleepCounts m_counts;
 		uint32_t m_counts_unsaved = 0;
+		/// The wait groups whose look missed this session: not offered again until the next boot, whatever else sleeps.
+		std::array<bool, kWaitGroupCount> m_missed{};
 		/// Trials cancelled this session, by plan; how many trials were cancelled in all; no trial starts before
 		/// m_backoff_until (m_clock seconds).
 		std::vector<std::pair<Plan, uint32_t>> m_cancels;

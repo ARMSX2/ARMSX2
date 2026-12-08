@@ -272,6 +272,7 @@ namespace Placement
 		m_slow_now = m_saturated_now = m_untried = false;
 		m_counts = std::move(sleeps);
 		m_counts_unsaved = 0;
+		m_missed.fill(false);
 		m_usual_longest.clear();
 		m_trial.reset();
 		m_second_look.reset();
@@ -1254,15 +1255,16 @@ namespace Placement
 		std::stable_sort(spinning.begin(), spinning.end(), [](const auto& a, const auto& b) {
 			return (a.first == limiter) != (b.first == limiter) ? a.first == limiter : a.second > b.second;
 		});
-		// A sleep is refused by its verdict (SleepCounts) or by a look that missed this session; a loss an earlier build
-		// stored after one look is not a verdict.
+		// A sleep is refused by its verdict (SleepCounts), by a look at its group that missed this session, or by the
+		// session's other refusals (cancelled too often, did not take effect); a loss an earlier build stored after one look
+		// is not a verdict.
 		std::optional<Plan> offer;
 		double offer_spin = 0;
 		for (const auto& [g, spin] : spinning)
 		{
 			Plan p = m_current;
 			p.waits[g] = Wait::Sleep;
-			if (IsRejected(p, m_current, m_session_rejected) || SleepRuledOff(p) ||
+			if (m_missed[g] || IsRejected(p, m_current, m_session_rejected) || SleepRuledOff(p) ||
 				spin < (g == limiter ? m_policy.sleep_bar : m_policy.cpu_bar) * cpu_ms || (g != limiter && !look_fits))
 				continue;
 			offer = p;
@@ -1466,6 +1468,8 @@ namespace Placement
 				why = fmt::format("undone for a late frame (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)", before, after, -fall * 100.0);
 			// A look that missed is no verdict: not tried again this session, and counted for its set of sleeping waits, which
 			// look_misses of them rule off as not helping.
+			for (size_t g = 0; g < kWaitGroupCount; g++)
+				m_missed[g] = m_missed[g] || t.plan.waits[g] != t.before.waits[g];
 			SleepEntry& e = EntryFor(t.plan.waits);
 			if (!OffBase())
 				e.misses++;

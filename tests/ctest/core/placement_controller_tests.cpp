@@ -1726,6 +1726,31 @@ TEST(PlacementController, ALookThatMissesIsTriedAgainNextBootAndThreeRuleItOff)
 	}
 }
 
+TEST(PlacementController, AGroupWhoseLookMissedIsNotLookedAtAgainThatBootWhateverElseSleeps)
+{
+	// The GS thread's look misses while the limiter has no spin to offer; later the limiter's spin clears its bar and it
+	// goes to sleep. The plan in effect is then another, but the GS thread's wait is not looked at again until the next
+	// boot.
+	Rig rig;
+	rig.demand = LookedDemand();
+	rig.demand[Thread::VU1].spin = {};
+	rig.fps_of = [](const Plan&) { return 59.94; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 32.0 : 40.0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction look = rig.FeedUntilAction();
+	ASSERT_EQ(look.kind, Kind::StartTrial) << look.reason;
+	ASSERT_EQ(look.plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
+	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::Undo);
+
+	rig.demand[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = 0.008;
+	rig.FeedFor(300.0);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the limiter went to sleep";
+	size_t gs_looks = 0;
+	for (const ControllerAction& a : rig.log)
+		gs_looks += a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::GSForWork) == Wait::Sleep;
+	EXPECT_EQ(gs_looks, 1u);
+}
+
 TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheChange)
 {
 	// Burnout 3 on the RG 55G1 and Spider-Man 3 on the SD865: "undone: CPU 34.34 -> 32.08 ms per frame (-6.6%, needs -3%),
