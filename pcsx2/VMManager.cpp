@@ -2464,6 +2464,10 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	return VMBootResult::StartupSuccess;
 }
 
+#if defined(__linux__)
+static void RestoreLimiterTimerSlack();
+#endif
+
 void VMManager::Shutdown(bool save_resume_state)
 {
 	// we'll probably already be stopping (this is how Qt calls shutdown),
@@ -2475,6 +2479,9 @@ void VMManager::Shutdown(bool save_resume_state)
 	Placement::OnVMShutdown();
 	ThreadObserver::Stop();
 	Placement::Deactivate();
+#if defined(__linux__)
+	RestoreLimiterTimerSlack();
+#endif
 
 	PerformanceMetrics::LogSessionSummary();
 	EECycleRateSampler::OnVMShutdown();
@@ -3179,6 +3186,17 @@ void VMManager::ResetFrameLimiter()
 // The EE thread's timer slack from before its frame limiter last slept to the deadline; 0 when the
 // limiter has not changed it.
 static thread_local unsigned long t_limiter_saved_slack = 0;
+
+// The limiter's timer slack goes back when it spins again, and when the VM shuts down while it sleeps: the CPU thread
+// outlives the VM, and the threads it creates meanwhile would inherit 1 us.
+static void RestoreLimiterTimerSlack()
+{
+	if (t_limiter_saved_slack != 0) [[unlikely]]
+	{
+		prctl(PR_SET_TIMERSLACK, t_limiter_saved_slack, 0UL, 0UL, 0UL);
+		t_limiter_saved_slack = 0;
+	}
+}
 #endif
 
 void VMManager::Internal::Throttle(bool vsync_start)
@@ -3254,11 +3272,7 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	else
 	{
 #if defined(__linux__)
-		if (t_limiter_saved_slack != 0) [[unlikely]]
-		{
-			prctl(PR_SET_TIMERSLACK, t_limiter_saved_slack, 0UL, 0UL, 0UL);
-			t_limiter_saved_slack = 0;
-		}
+		RestoreLimiterTimerSlack();
 #endif
 		// If any integer value of milliseconds exists, sleep it off.
 		// Prior comments suggested that 1-2 ms sleeps were inaccurate on some OSes;
