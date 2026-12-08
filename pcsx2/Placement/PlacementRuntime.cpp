@@ -766,6 +766,8 @@ namespace Placement
 		w.speed_pct = speed.speed_pct;
 		w.fps = speed.fps;
 		w.late = atw.late_frame_ratio > 0.0;
+		if (w.usable && w.late && w.paced)
+			ThreadObserver::NoteControllerLate();
 		w.longest_frame_ms = longest;
 		w.overslept = overslept;
 		w.ee_rate_lowered = EECycleRate::GetEffective() < EECycleRate::GetConfigured();

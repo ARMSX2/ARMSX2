@@ -112,10 +112,14 @@ namespace ThreadObserver
 		/// The sampler thread's own processor time over the window, and how many times it woke in it.
 		double sampler_cpu_ms = 0;
 		u32 sampler_wakes = 0;
+		/// The placement controller's windows since the last record that it took as late (NoteControllerLate).
+		u32 controller_late = 0;
 		std::array<Placement::ThreadWindow, static_cast<size_t>(Role::Count)> threads{};
 	};
 	/// False before the first window of a VM.
 	bool LatestWindow(WindowRecord* out);
+	/// The placement controller took one of its windows as late (a paced window with a frame the limiter saw late).
+	void NoteControllerLate();
 
 	/// One command from the debug socket. Returns a JSON object.
 	///   trace on | trace off      log a window record each window

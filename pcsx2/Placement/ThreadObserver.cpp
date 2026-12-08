@@ -41,6 +41,9 @@ namespace ThreadObserver
 		constexpr size_t kRoles = static_cast<size_t>(Role::Count);
 		constexpr std::array<const char*, kRoles> kRoleNames = {"ee", "gs", "gsback", "vu1", "iop"};
 
+		/// The placement controller's late windows since the last record.
+		std::atomic<u32> s_controller_late{0};
+
 		// A window every 0.5 s, and the sampler wakes only then. Which class of processor a thread ran on needs a read
 		// only for a thread whose mask spans classes: a thread confined to one class can only have run there, and is
 		// credited with it without a read. A thread that spans classes has its last processor read once a window, an
@@ -273,11 +276,11 @@ namespace ThreadObserver
 				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"ee_cycles\":{},\"vu1_cycles\":{},\"iop_cycles\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
 				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
 				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},\"overslept_ms\":{{{}}},\"woke\":{{{}}},"
-				"\"classes\":[{}],\"threads\":{{{}}}}}",
+				"\"controller_late\":{},\"classes\":[{}],\"threads\":{{{}}}}}",
 				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
 				rec.gs_prims, rec.vu1_programs, rec.ee_cycles, rec.vu1_cycles, rec.iop_cycles, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
 				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
-				Placement::ActivePlanText(), WaitsJson(), by_group, overslept, woke, class_text, threads);
+				Placement::ActivePlanText(), WaitsJson(), by_group, overslept, woke, rec.controller_late, class_text, threads);
 		}
 
 #if defined(__linux__)
@@ -441,6 +444,7 @@ namespace ThreadObserver
 			rec.seconds = window_s;
 			rec.frames = frames;
 			rec.frame_ms_max = longest;
+			rec.controller_late = s_controller_late.exchange(0, std::memory_order_relaxed);
 			rec.overslept = Placement::TakeOversleep(Placement::OversleepReader::Observer);
 			rec.woke = Placement::TakeWaitCounts();
 			d.speed = PerformanceMetrics::GetSpeed();
@@ -787,6 +791,11 @@ namespace ThreadObserver
 		s_helpers_mask.store(0, std::memory_order_relaxed);
 		s_trace.store(false, std::memory_order_relaxed);
 		Placement::ResetWaitPolicy();
+	}
+
+	void NoteControllerLate()
+	{
+		s_controller_late.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	bool LatestWindow(WindowRecord* out)
