@@ -804,6 +804,7 @@ bool Achievements::Initialize()
 	rc_client_set_encore_mode_enabled(s_client, EmuConfig.Achievements.EncoreMode);
 	rc_client_set_unofficial_enabled(s_client, EmuConfig.Achievements.UnofficialTestMode);
 	rc_client_set_spectator_mode_enabled(s_client, EmuConfig.Achievements.SpectatorMode);
+	rc_client_set_bonus_sets_enabled(s_client, EmuConfig.Achievements.BonusSets);
 
 	// Begin disc identification early, before the login finishes.
 	if (VMManager::HasValidVM())
@@ -985,7 +986,8 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 	{
 		if (EmuConfig.Achievements.EncoreMode != old_config.EncoreMode ||
 			EmuConfig.Achievements.SpectatorMode != old_config.SpectatorMode ||
-			EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode)
+			EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode ||
+			EmuConfig.Achievements.BonusSets != old_config.BonusSets)
 		{
 			Shutdown(false);
 			Initialize();
@@ -1000,6 +1002,8 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 			rc_client_set_spectator_mode_enabled(s_client, EmuConfig.Achievements.SpectatorMode);
 		if (EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode)
 			rc_client_set_unofficial_enabled(s_client, EmuConfig.Achievements.UnofficialTestMode);
+		if (EmuConfig.Achievements.BonusSets != old_config.BonusSets)
+			rc_client_set_bonus_sets_enabled(s_client, EmuConfig.Achievements.BonusSets);
 	}
 
 	// Update notification position if it changed

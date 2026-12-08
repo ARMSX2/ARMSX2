@@ -333,6 +333,7 @@ typedef struct rc_client_state_t {
   uint8_t encore_mode;
   uint8_t spectator_mode;
   uint8_t unofficial_enabled;
+  uint8_t bonus_sets_disabled; /* ARMSX2: rc_client_set_bonus_sets_enabled; zero loads them, as upstream */
   uint8_t log_level;
   uint8_t user;
   uint8_t disconnect;

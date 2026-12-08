@@ -1602,6 +1602,8 @@
  "ra.options.unlockSound.default": "Varsayılan (özel bir ses seçmek için dokunun, örn. Xbox 360)",
  "ra.options.unofficialTestMode": "Resmi Olmayan Başarımları Test Et",
  "ra.options.unofficialTestMode.desc": "Resmi olmayan/geliştirme aşamasındaki setlerden başarımlar yükler. Bunlar RetroAchievements tarafından izlenmez, bu yüzden her oturumda açılır.",
+ "ra.options.bonusSets": "Bonus Setler",
+ "ra.options.bonusSets.desc": "Bir oyunun bonus başarım setlerini temel setiyle birlikte yükler, her biri kendi sekmesinde. Yalnızca temel seti oynamak için kapatın. RetroAchievements sitesinde devre dışı bıraktığınız setler kapalı kalır.",
  "ra.scope.game": "Bu ayarlar yalnızca %s içindir ve genel ayarların önüne geçer.",
  "ra.scope.global": "Genel ayarlar: kendi ayarı olmayan her oyun bunları izler.",
  "ra.scope.thisGame": "bu oyun",

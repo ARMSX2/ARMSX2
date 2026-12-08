@@ -95,6 +95,13 @@ RC_EXPORT void RC_CCONV rc_client_set_unofficial_enabled(rc_client_t* client, in
 RC_EXPORT int RC_CCONV rc_client_get_unofficial_enabled(const rc_client_t* client);
 
 /**
+ * Sets whether a game's bonus sets load with its core set (on by default). Off, they don't load,
+ * as when the player opts out of them on the site. Evaluated when loading a game. Has no effect
+ * while a game is loaded. ARMSX2's own, not upstream's: an rcheevos update has to carry it over.
+ */
+RC_EXPORT void RC_CCONV rc_client_set_bonus_sets_enabled(rc_client_t* client, int enabled);
+
+/**
  * Sets whether spectator mode is enabled (off by default).
  * If enabled, events for achievement unlocks and leaderboard submissions will be
  * raised, but server calls to actually perform the unlock/submit will not occur.

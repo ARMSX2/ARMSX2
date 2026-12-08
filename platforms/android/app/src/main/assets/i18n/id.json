@@ -1602,6 +1602,8 @@
   "ra.options.unlockSound.default": "Default (ketuk untuk memilih suara kustom, mis. Xbox 360)",
   "ra.options.unofficialTestMode": "Uji Achievement Tidak Resmi",
   "ra.options.unofficialTestMode.desc": "Muat achievement dari set tidak resmi/dalam pengembangan. Achievement ini tidak dilacak oleh RetroAchievements, jadi terbuka lagi di setiap sesi.",
+  "ra.options.bonusSets": "Set Bonus",
+  "ra.options.bonusSets.desc": "Muat set achievement bonus sebuah game bersama set dasarnya, masing-masing di tab sendiri. Matikan untuk memainkan set dasar saja. Set yang Anda nonaktifkan di situs RetroAchievements tetap nonaktif.",
   "ra.scope.game": "Pengaturan ini hanya untuk %s, dan lebih diutamakan daripada pengaturan global.",
   "ra.scope.global": "Pengaturan global: setiap game yang tidak punya pengaturan sendiri mengikuti ini.",
   "ra.scope.thisGame": "game ini",

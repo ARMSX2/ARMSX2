@@ -2134,6 +2134,13 @@ Pcsx2Config::AchievementsOptions::AchievementsOptions()
 	EncoreMode = false;
 	SpectatorMode = false;
 	UnofficialTestMode = false;
+	// Off on Android, whose RetroAchievements settings have the switch to turn them on. The other
+	// front ends have no switch, so they keep the bonus sets the site gives them.
+#ifdef __ANDROID__
+	BonusSets = false;
+#else
+	BonusSets = true;
+#endif
 	Notifications = true;
 	LeaderboardNotifications = true;
 	SoundEffects = true;
@@ -2172,6 +2179,7 @@ void Pcsx2Config::AchievementsOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(EncoreMode);
 	SettingsWrapBitBool(SpectatorMode);
 	SettingsWrapBitBool(UnofficialTestMode);
+	SettingsWrapBitBool(BonusSets);
 	SettingsWrapBitBool(Notifications);
 	SettingsWrapBitBool(LeaderboardNotifications);
 	SettingsWrapBitBool(SoundEffects);

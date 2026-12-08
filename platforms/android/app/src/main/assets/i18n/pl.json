@@ -1602,6 +1602,8 @@
  "ra.options.unlockSound.default": "Domyślny (dotknij, aby wybrać własny dźwięk, np. Xbox 360)",
  "ra.options.unofficialTestMode": "Testuj nieoficjalne osiągnięcia",
  "ra.options.unofficialTestMode.desc": "Wczytuje osiągnięcia z nieoficjalnych/tworzonych zestawów. Nie są one śledzone przez RetroAchievements, więc odblokowują się w każdej sesji.",
+ "ra.options.bonusSets": "Zestawy bonusowe",
+ "ra.options.bonusSets.desc": "Wczytuje bonusowe zestawy osiągnięć gry razem z jej zestawem podstawowym, każdy w osobnej karcie. Wyłącz, aby grać tylko w zestaw podstawowy. Zestawy wyłączone przez Ciebie na stronie RetroAchievements pozostają wyłączone.",
  "ra.scope.game": "Te ustawienia dotyczą tylko %s i mają pierwszeństwo przed globalnymi.",
  "ra.scope.global": "Ustawienia globalne: każda gra bez własnych korzysta z tych.",
  "ra.scope.thisGame": "tej gry",

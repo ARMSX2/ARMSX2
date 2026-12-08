@@ -1482,6 +1482,8 @@
  "ra.options.unlockSound.default": "Standard (tippen, um einen eigenen Sound zu wählen, z. B. Xbox 360)",
  "ra.options.unofficialTestMode": "Inoffizielle Erfolge testen",
  "ra.options.unofficialTestMode.desc": "Erfolge aus inoffiziellen oder in Entwicklung befindlichen Sets laden. Diese werden von RetroAchievements nicht erfasst und schalten sich daher in jeder Sitzung erneut frei.",
+ "ra.options.bonusSets": "Bonus-Sets",
+ "ra.options.bonusSets.desc": "Die Bonus-Sets eines Spiels zusätzlich zu seinem Basis-Set laden, jedes in einem eigenen Tab. Ausschalten, um nur das Basis-Set zu spielen. Auf der RetroAchievements-Website abgewählte Sets bleiben aus.",
  "ra.scope.game": "Diese Einstellungen gelten nur für %s und haben Vorrang vor den globalen.",
  "ra.scope.global": "Globale Einstellungen: Jedes Spiel ohne eigene Einstellungen folgt diesen.",
  "ra.scope.thisGame": "dieses Spiel",

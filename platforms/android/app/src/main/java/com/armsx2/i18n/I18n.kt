@@ -1653,6 +1653,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ra.options.spectatorMode.desc" to "Track achievements without sending any unlocks to the server; nothing is recorded to your account.",
     "ra.options.unofficialTestMode" to "Test Unofficial Achievements",
     "ra.options.unofficialTestMode.desc" to "Load achievements from unofficial/in-development sets. These aren't tracked by RetroAchievements, so they unlock every session.",
+    "ra.options.bonusSets" to "Bonus Sets",
+    "ra.options.bonusSets.desc" to "Load a game's bonus achievement sets along with its base set, each in its own tab. Turn off to play only the base set. Sets you opted out of on the RetroAchievements site stay off.",
     "ra.options.soundEffects.desc" to "Play a sound when an achievement unlocks.",
     "ra.options.unlockSound" to "Achievement unlock sound",
     "ra.options.unlockSound.default" to "Default (tap to choose a custom sound, e.g. Xbox 360)",

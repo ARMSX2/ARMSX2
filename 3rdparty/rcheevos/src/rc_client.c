@@ -2357,6 +2357,10 @@ static void rc_client_fetch_game_sets_callback(const rc_api_server_response_t* s
       rc_api_achievement_set_definition_t* set = &fetch_game_sets_response.sets[set_index];
       rc_client_subset_info_t* subset;
 
+      /* ARMSX2: with bonus sets off, a bonus set is never loaded, as with the site's opt-out */
+      if (set->type == RC_ACHIEVEMENT_SET_TYPE_BONUS && load_state->client->state.bonus_sets_disabled)
+        continue;
+
       subset = (rc_client_subset_info_t*)rc_buffer_alloc(&load_state->game->buffer, sizeof(rc_client_subset_info_t));
       memset(subset, 0, sizeof(*subset));
       subset->public_.id = set->id;
@@ -7024,6 +7028,15 @@ int rc_client_get_unofficial_enabled(const rc_client_t* client)
 #endif
 
   return client->state.unofficial_enabled;
+}
+
+void rc_client_set_bonus_sets_enabled(rc_client_t* client, int enabled)
+{
+  if (!client)
+    return;
+
+  RC_CLIENT_LOG_INFO_FORMATTED(client, "Bonus sets %s", enabled ? "enabled" : "disabled");
+  client->state.bonus_sets_disabled = enabled ? 0 : 1;
 }
 
 void rc_client_set_encore_mode_enabled(rc_client_t* client, int enabled)

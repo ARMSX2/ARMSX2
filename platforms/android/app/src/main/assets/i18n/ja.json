@@ -1602,6 +1602,8 @@
   "ra.options.unlockSound.default": "デフォルト（タップでカスタム音を選択、例：Xbox 360）",
   "ra.options.unofficialTestMode": "非公式の実績をテスト",
   "ra.options.unofficialTestMode.desc": "非公式／開発中のセットから実績を読み込みます。これらはRetroAchievementsで追跡されないため、セッションごとに解除し直されます。",
+  "ra.options.bonusSets": "ボーナスセット",
+  "ra.options.bonusSets.desc": "ゲームのボーナス実績セットをベースセットと一緒に読み込み、それぞれ別のタブに表示します。オフにするとベースセットだけをプレイします。RetroAchievementsのサイトでオプトアウトしたセットはオフのままです。",
   "ra.scope.game": "これらの設定は%sのみに適用され、グローバル設定より優先されます。",
   "ra.scope.global": "グローバル設定：個別の設定がないすべてのゲームは、これに従います。",
   "ra.scope.thisGame": "このゲーム",

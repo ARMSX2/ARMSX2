@@ -63,6 +63,10 @@ data class AchievementsSettings(
     val encoreMode: Boolean = false,
     val spectatorMode: Boolean = false,
     val unofficialTestMode: Boolean = false,
+    /** Achievements/BonusSets, off by default: a game loads with its base set only, as when the
+     *  player opts out of its bonus sets on the RetroAchievements site. On, the site's choice
+     *  stands. The core's Android default matches. */
+    val bonusSets: Boolean = false,
     val notificationsDuration: Int = 5,
     val leaderboardsDuration: Int = 10,
     /** The positions are the core's enum values: OsdOverlayPos (TopLeft = 1) for notifications,
@@ -1098,6 +1102,7 @@ data class Settings(
         put("Achievements", "EncoreMode", "bool", emuCore.achievements.encoreMode.toString())
         put("Achievements", "SpectatorMode", "bool", emuCore.achievements.spectatorMode.toString())
         put("Achievements", "UnofficialTestMode", "bool", emuCore.achievements.unofficialTestMode.toString())
+        put("Achievements", "BonusSets", "bool", emuCore.achievements.bonusSets.toString())
         put("Achievements", "NotificationsDuration", "int", emuCore.achievements.notificationsDuration.coerceIn(3, 30).toString())
         put("Achievements", "LeaderboardsDuration", "int", emuCore.achievements.leaderboardsDuration.coerceIn(3, 30).toString())
         put("Achievements", "NotificationPosition", "int", emuCore.achievements.notificationPosition.toString())
@@ -1427,6 +1432,7 @@ data class Settings(
                 encoreMode = boolAt("Achievements/EncoreMode") ?: this.emuCore.achievements.encoreMode,
                 spectatorMode = boolAt("Achievements/SpectatorMode") ?: this.emuCore.achievements.spectatorMode,
                 unofficialTestMode = boolAt("Achievements/UnofficialTestMode") ?: this.emuCore.achievements.unofficialTestMode,
+                bonusSets = boolAt("Achievements/BonusSets") ?: this.emuCore.achievements.bonusSets,
                 notificationsDuration = intAt("Achievements/NotificationsDuration") ?: this.emuCore.achievements.notificationsDuration,
                 leaderboardsDuration = intAt("Achievements/LeaderboardsDuration") ?: this.emuCore.achievements.leaderboardsDuration,
                 notificationPosition = intAt("Achievements/NotificationPosition") ?: this.emuCore.achievements.notificationPosition,
@@ -2055,6 +2061,7 @@ data class Settings(
         put("achievementsEncoreMode", emuCore.achievements.encoreMode)
         put("achievementsSpectatorMode", emuCore.achievements.spectatorMode)
         put("achievementsUnofficialTestMode", emuCore.achievements.unofficialTestMode)
+        put("achievementsBonusSets", emuCore.achievements.bonusSets)
         put("achievementsNotificationsDuration", emuCore.achievements.notificationsDuration)
         put("achievementsLeaderboardsDuration", emuCore.achievements.leaderboardsDuration)
         put("achievementsNotificationPosition", emuCore.achievements.notificationPosition)
@@ -2274,7 +2281,7 @@ data class Settings(
 
         /** Every RetroAchievements field, by JSON key: what the RetroAchievements screen clears to
          *  put one game back on the global settings. */
-        val ACHIEVEMENTS_KEYS: List<String> = listOf("achievementsEnabled", "achievementsHardcore", "achievementsNotifications", "achievementsLeaderboardNotifications", "achievementsOverlays", "achievementsLbOverlays", "achievementsSoundEffects", "achievementsEncoreMode", "achievementsSpectatorMode", "achievementsUnofficialTestMode", "achievementsNotificationsDuration", "achievementsLeaderboardsDuration", "achievementsNotificationPosition", "achievementsOverlayPosition", "achievementsNotificationScale")
+        val ACHIEVEMENTS_KEYS: List<String> = listOf("achievementsEnabled", "achievementsHardcore", "achievementsNotifications", "achievementsLeaderboardNotifications", "achievementsOverlays", "achievementsLbOverlays", "achievementsSoundEffects", "achievementsEncoreMode", "achievementsSpectatorMode", "achievementsUnofficialTestMode", "achievementsBonusSets", "achievementsNotificationsDuration", "achievementsLeaderboardsDuration", "achievementsNotificationPosition", "achievementsOverlayPosition", "achievementsNotificationScale")
 
         /** Fields the whole process shares, so no game has its own: [merge] always takes the global
          *  value and [diff] never writes them. */
@@ -2413,6 +2420,7 @@ data class Settings(
                     encoreMode = json.optBoolean("achievementsEncoreMode", def.emuCore.achievements.encoreMode),
                     spectatorMode = json.optBoolean("achievementsSpectatorMode", def.emuCore.achievements.spectatorMode),
                     unofficialTestMode = json.optBoolean("achievementsUnofficialTestMode", def.emuCore.achievements.unofficialTestMode),
+                    bonusSets = json.optBoolean("achievementsBonusSets", def.emuCore.achievements.bonusSets),
                     notificationsDuration = json.optInt("achievementsNotificationsDuration", def.emuCore.achievements.notificationsDuration),
                     leaderboardsDuration = json.optInt("achievementsLeaderboardsDuration", def.emuCore.achievements.leaderboardsDuration),
                     notificationPosition = json.optInt("achievementsNotificationPosition", def.emuCore.achievements.notificationPosition),
@@ -2723,6 +2731,7 @@ data class Settings(
             if (current.emuCore.achievements.encoreMode != base.emuCore.achievements.encoreMode) j.put("achievementsEncoreMode", current.emuCore.achievements.encoreMode)
             if (current.emuCore.achievements.spectatorMode != base.emuCore.achievements.spectatorMode) j.put("achievementsSpectatorMode", current.emuCore.achievements.spectatorMode)
             if (current.emuCore.achievements.unofficialTestMode != base.emuCore.achievements.unofficialTestMode) j.put("achievementsUnofficialTestMode", current.emuCore.achievements.unofficialTestMode)
+            if (current.emuCore.achievements.bonusSets != base.emuCore.achievements.bonusSets) j.put("achievementsBonusSets", current.emuCore.achievements.bonusSets)
             if (current.emuCore.achievements.notificationsDuration != base.emuCore.achievements.notificationsDuration) j.put("achievementsNotificationsDuration", current.emuCore.achievements.notificationsDuration)
             if (current.emuCore.achievements.leaderboardsDuration != base.emuCore.achievements.leaderboardsDuration) j.put("achievementsLeaderboardsDuration", current.emuCore.achievements.leaderboardsDuration)
             if (current.emuCore.achievements.notificationPosition != base.emuCore.achievements.notificationPosition) j.put("achievementsNotificationPosition", current.emuCore.achievements.notificationPosition)
@@ -3004,6 +3013,7 @@ data class Settings(
                 encoreMode = if (overrides.has("achievementsEncoreMode")) overrides.getBoolean("achievementsEncoreMode") else base.emuCore.achievements.encoreMode,
                 spectatorMode = if (overrides.has("achievementsSpectatorMode")) overrides.getBoolean("achievementsSpectatorMode") else base.emuCore.achievements.spectatorMode,
                 unofficialTestMode = if (overrides.has("achievementsUnofficialTestMode")) overrides.getBoolean("achievementsUnofficialTestMode") else base.emuCore.achievements.unofficialTestMode,
+                bonusSets = if (overrides.has("achievementsBonusSets")) overrides.getBoolean("achievementsBonusSets") else base.emuCore.achievements.bonusSets,
                 notificationsDuration = if (overrides.has("achievementsNotificationsDuration")) overrides.getInt("achievementsNotificationsDuration") else base.emuCore.achievements.notificationsDuration,
                 leaderboardsDuration = if (overrides.has("achievementsLeaderboardsDuration")) overrides.getInt("achievementsLeaderboardsDuration") else base.emuCore.achievements.leaderboardsDuration,
                 notificationPosition = if (overrides.has("achievementsNotificationPosition")) overrides.getInt("achievementsNotificationPosition") else base.emuCore.achievements.notificationPosition,

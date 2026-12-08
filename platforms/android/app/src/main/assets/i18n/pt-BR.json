@@ -1698,6 +1698,8 @@
  "ra.options.spectatorMode.desc": "Acompanhe conquistas sem enviar nenhum desbloqueio ao servidor. Nada é registrado em sua conta.",
  "ra.options.unofficialTestMode": "Teste conquistas não oficiais",
  "ra.options.unofficialTestMode.desc": "Carregue conquistas de conjuntos não oficiais/em desenvolvimento. Eles não são rastreados pelo RetroAchievements, portanto, desbloqueiam todas as sessões.",
+ "ra.options.bonusSets": "Conjuntos bônus",
+ "ra.options.bonusSets.desc": "Carregue os conjuntos de conquistas bônus de um jogo junto com o conjunto básico, cada um em sua própria aba. Desative para jogar só o conjunto básico. Conjuntos que você desativou no site do RetroAchievements continuam desativados.",
  "ra.scope.game": "Essas configurações são só para %s, e têm prioridade sobre as globais.",
  "ra.scope.global": "Configurações globais: todo jogo sem as suas próprias segue estas.",
  "ra.scope.thisGame": "este jogo",

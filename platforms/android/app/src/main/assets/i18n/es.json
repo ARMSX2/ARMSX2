@@ -1597,6 +1597,8 @@
  "ra.options.unlockSound.default": "Por defecto (toca para elegir un sonido personalizado, p. ej. Xbox 360)",
  "ra.options.unofficialTestMode": "Probar logros no oficiales",
  "ra.options.unofficialTestMode.desc": "Carga logros de sets no oficiales o en desarrollo. RetroAchievements no los registra, así que se desbloquean en cada sesión.",
+ "ra.options.bonusSets": "Sets adicionales",
+ "ra.options.bonusSets.desc": "Carga los sets de logros adicionales de un juego junto a su set base, cada uno en su propia pestaña. Desactívalo para jugar solo el set base. Los sets que desactivaste en la web de RetroAchievements siguen desactivados.",
  "ra.scope.game": "Estos ajustes son solo para %s y tienen prioridad sobre los globales.",
  "ra.scope.global": "Ajustes globales: todos los juegos sin ajustes propios se rigen por estos.",
  "ra.scope.thisGame": "este juego",

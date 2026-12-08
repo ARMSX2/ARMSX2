@@ -133,6 +133,7 @@ internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel)
             add(toggle("ra.encore", I18n.get("ra.options.encoreMode"), I18n.get("ra.options.encoreMode.desc"), { vm.state.value.encoreMode }) { vm.setOption("encoreMode", it) })
             add(toggle("ra.spectator", I18n.get("ra.options.spectatorMode"), I18n.get("ra.options.spectatorMode.desc"), { vm.state.value.spectatorMode }) { vm.setOption("spectatorMode", it) })
             add(toggle("ra.unofficial", I18n.get("ra.options.unofficialTestMode"), I18n.get("ra.options.unofficialTestMode.desc"), { vm.state.value.unofficialTestMode }) { vm.setOption("unofficialTestMode", it) })
+            add(toggle("ra.bonusSets", I18n.get("ra.options.bonusSets"), I18n.get("ra.options.bonusSets.desc"), { vm.state.value.bonusSets }) { vm.setOption("bonusSets", it) })
         }
     }
 

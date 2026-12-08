@@ -1637,6 +1637,8 @@
   "ra.options.unlockSound.default": "Xwerû (ji bo hilbijartina dengek taybet bitikîne, mînak Xbox 360)",
   "ra.options.unofficialTestMode": "Serkeftinên Neresmî Biceribîne",
   "ra.options.unofficialTestMode.desc": "Serkeftinan ji setên neresmî/di pêşxistinê de bar bike. Ev ji hêla RetroAchievements ve nayên şopandin, ji ber vê yekê ew her danişînê vedibin.",
+  "ra.options.bonusSets": "Setên Bonus",
+  "ra.options.bonusSets.desc": "Setên serkeftinên bonus ên lîstikekê digel seta wê ya bingehîn bar bike, her yek di taba xwe de. Bigire da ku tenê seta bingehîn bilîzî. Setên ku te li ser malpera RetroAchievements girtine girtî dimînin.",
   "ra.scope.game": "Ev mîheng tenê ji bo %s ne, û ji yên giştî pêştir tên.",
   "ra.scope.global": "Mîhengên giştî: her lîstika bêyî ya xwe, van dişopîne.",
   "ra.scope.thisGame": "vê lîstikê",

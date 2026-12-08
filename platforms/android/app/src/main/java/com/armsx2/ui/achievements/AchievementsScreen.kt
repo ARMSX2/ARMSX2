@@ -446,6 +446,16 @@ private fun AchievementAccount(
                     onConfirm = { viewModel.setOption("unofficialTestMode", !state.unofficialTestMode) },
                 ),
             )
+            SettingSwitchRow(
+                title = str("ra.options.bonusSets"),
+                description = str("ra.options.bonusSets.desc"),
+                checked = state.bonusSets,
+                onCheckedChange = { viewModel.setOption("bonusSets", it) },
+                modifier = Modifier.controllerFocusable(
+                    "ra.bonusSets",
+                    onConfirm = { viewModel.setOption("bonusSets", !state.bonusSets) },
+                ),
+            )
             Surface(
                 onClick = { soundPicker.launch(arrayOf("audio/*")) },
                 modifier = Modifier.fillMaxWidth().controllerFocusable(

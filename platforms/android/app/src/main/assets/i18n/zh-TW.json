@@ -1602,6 +1602,8 @@
  "ra.options.unlockSound.default": "預設（點一下可選擇自訂音效，如 Xbox 360）",
  "ra.options.unofficialTestMode": "測試非官方成就",
  "ra.options.unofficialTestMode.desc": "載入非官方／開發中成就集。這些成就不會被 RetroAchievements 追蹤，因此每次遊玩都會重新解鎖。",
+ "ra.options.bonusSets": "獎勵成就集",
+ "ra.options.bonusSets.desc": "同時載入遊戲的獎勵成就集與基礎集，每個成就集各占一個分頁。關閉後只玩基礎集。在 RetroAchievements 網站上退出的成就集仍保持關閉。",
  "ra.scope.game": "這些設定僅適用於 %s，並且優先於全域設定。",
  "ra.scope.global": "全域設定：沒有個別設定的遊戲都會遵循這些設定。",
  "ra.scope.thisGame": "此遊戲",

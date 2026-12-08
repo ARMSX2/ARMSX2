@@ -1639,6 +1639,7 @@ struct Pcsx2Config
 			EncoreMode : 1,
 			SpectatorMode : 1,
 			UnofficialTestMode : 1,
+			BonusSets : 1,
 			Notifications : 1,
 			LeaderboardNotifications : 1,
 			SoundEffects : 1,

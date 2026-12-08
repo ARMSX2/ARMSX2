@@ -1602,6 +1602,8 @@
   "ra.options.unlockSound.default": "Mặc định (chạm để chọn âm thanh tùy chỉnh, ví dụ Xbox 360)",
   "ra.options.unofficialTestMode": "Thử thành tựu không chính thức",
   "ra.options.unofficialTestMode.desc": "Tải thành tựu từ các bộ không chính thức/đang phát triển. Những thành tựu này không được RetroAchievements theo dõi, nên chúng sẽ mở khóa lại mỗi phiên.",
+  "ra.options.bonusSets": "Bộ thưởng",
+  "ra.options.bonusSets.desc": "Tải các bộ thành tựu thưởng của game cùng với bộ cơ bản, mỗi bộ trong một thẻ riêng. Tắt để chỉ chơi bộ cơ bản. Những bộ bạn đã tắt trên trang RetroAchievements vẫn tắt.",
   "ra.scope.game": "Các cài đặt này chỉ dành cho %s, và được ưu tiên hơn cài đặt toàn cục.",
   "ra.scope.global": "Cài đặt toàn cục: mọi game không có cài đặt riêng sẽ theo các cài đặt này.",
   "ra.scope.thisGame": "game này",
