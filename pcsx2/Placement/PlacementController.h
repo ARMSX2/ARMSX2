@@ -68,20 +68,29 @@
 //               whose guest load is off its baseline's by more than guest_margin (or twice the baseline's spread of
 //               it) does not count, and a trial with measure_windows such windows is cancelled.
 //   free        at full speed with headroom (no late frame for headroom_windows) while the limiter holds the game at
-//               real time: one wait group at a time, for less processor time, when the model has preferred the same
-//               candidate for free_streak windows in a row. A candidate only where the
-//               model predicts a saving of at least cpu_bar of the process CPU time per frame: a wait group that
-//               spins less than that cannot save it. Kept when
-//               process CPU time per frame (the stretch's total over its frames) falls by cpu_bar and the longest frame per window rises by no more than
-//               twice the baseline's spread of it, or longest_frame_slack_ms if that is more. A late frame does not
-//               undo a sleeping trial: it is counted, as below.
+//               real time: one more wait group asleep at a time, for less processor time, the same group the first
+//               choice for free_streak windows in a row. Every group of the plan in effect that still spins is offered,
+//               after a keep too, and none whose sleep is ruled off. What a group's sleep saves is what it spins, less
+//               what its wake-ups cost:
+//               - The frame limiter's wait adds no wake-up by sleeping: spinning, it already sleeps to within 1 to 2 ms
+//                 of the deadline. Its spin is its saving, and it goes to sleep on that alone, with no look, once it
+//                 is sleep_bar of the process CPU time per frame. It is offered first.
+//               - A wait for work turns each spin that caught its work into a kernel wake-up, paid mostly by the
+//                 thread that posts: its spin promises up to four times what its sleep saves. Offered largest spin
+//                 first, from cpu_bar of the CPU time, it gets a look, kept when process CPU time per frame (the
+//                 stretch's total over its frames) falls by cpu_bar and the longest frame per window rises by no more
+//                 than twice the baseline's spread of it, or longest_frame_slack_ms if that is more. A look that misses
+//                 is not tried again that session and counts for its set of sleeping waits (SleepCounts); look_misses
+//                 of them rule it off as not helping.
+//               A late frame does not undo a sleeping trial: it is counted, as below.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits overslept enough to have
 // made (ControllerWindow::overslept, oversleep_floor_ms). Until a verdict a sleep is undecided, and a kept undecided sleep
 // is on: a boot starts with it, and a counted late frame only counts. Off for good needs verdict_min_windows windows
-// asleep, off_min_late counted late frames, and one of them at least once in off_every_windows; no plan with all of its
-// groups asleep is then tried or kept. The verdict holds until the record is reset.
+// asleep, off_min_late counted late frames, and one of them at least once in off_every_windows, or look_misses looks that
+// missed their saving; no plan with all of its groups asleep is then tried or kept. The verdict holds until the record is
+// reset.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -175,8 +184,16 @@ namespace Placement
 
 		/// A free candidate must be the model's choice for this many windows in a row.
 		uint32_t free_streak = 4;
-		/// Bars on a free change at full speed.
+		/// Bars on a free change at full speed: a look's (cpu_bar), and the limiter's spin, which goes to sleep with no look
+		/// (sleep_bar). Over 28 looks of the limiter's sleep on the Duo and the RG 477V its spin before the look matched
+		/// what the look measured, 0.98 of it at the median, the rest within the looks' own 1.5 to 3 points of noise, so
+		/// its bar need not cover that noise as cpu_bar does. 1% of the CPU time is a spin of 0.15 to 0.35 ms a frame on
+		/// those devices, a limiter that reaches its deadline with little more slack than a few wake-ups take.
 		double cpu_bar = 0.03;
+		double sleep_bar = 0.01;
+		/// Looks at a wait for work's sleep that missed, for the same set of sleeping waits across boots, before it is ruled
+		/// off as not helping. One look decided it for good, and went wrong in 4 of 31 first boots on the Android round.
+		uint32_t look_misses = 3;
 		/// The least a free change's longest frame per window may rise; more where the baseline's window maxima spread
 		/// more (twice their spread, as spread_factor does for the frame rate).
 		double longest_frame_slack_ms = 1.0;
@@ -374,12 +391,13 @@ namespace Placement
 		Off, // no plan with all of its groups asleep is tried or kept
 	};
 
-	/// One set of sleeping waits (a plan's waits): its windows, and its verdict.
+	/// One set of sleeping waits (a plan's waits): its windows, its verdict, and the looks at it that missed their saving.
 	struct SleepEntry
 	{
 		std::array<Wait, kWaitGroupCount> waits{};
 		LateCount asleep;
 		SleepVerdict verdict = SleepVerdict::Undecided;
+		uint32_t misses = 0;
 		bool operator==(const SleepEntry&) const = default;
 	};
 
@@ -393,8 +411,8 @@ namespace Placement
 	/// The verdict the counts give (Undecided where they are not enough).
 	SleepVerdict JudgeSleep(const ControllerPolicy& policy, const LateCount& asleep);
 
-	/// "the frame limiter's wait asleep: ruled off, 3 late in 900 windows", one part per entry; "none judged" when there is
-	/// nothing.
+	/// "the frame limiter's wait asleep: ruled off, 3 late in 900 windows", one part per entry, with its looks that missed
+	/// where it has any; "none judged" when there is nothing.
 	std::string DescribeSleepCounts(const SleepCounts& counts);
 
 	/// A structural switch that came to no verdict in an earlier session: a void or cancelled look, two looks that

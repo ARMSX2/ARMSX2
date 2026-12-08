@@ -73,6 +73,14 @@ namespace
 		return d;
 	}
 
+	// The same game with the limiter not spinning: only the waits for work are offered, each on a look.
+	Demand LookedDemand()
+	{
+		Demand d = LightDemand();
+		d[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = 0;
+		return d;
+	}
+
 	struct Rig
 	{
 		HostView host = View(kSd865);
@@ -214,6 +222,17 @@ namespace
 	bool GsOnFastCores(const Plan& p)
 	{
 		return p.Mask(Thread::GSFront) == 0xF0;
+	}
+
+	/// The counts' entry for `plan`'s sleeping waits; null where there is none.
+	const SleepEntry* EntryOf(const SleepCounts& c, const Plan& plan)
+	{
+		for (const SleepEntry& e : c.sleeps)
+		{
+			if (e.waits == plan.waits)
+				return &e;
+		}
+		return nullptr;
 	}
 } // namespace
 
@@ -1601,8 +1620,10 @@ TEST(PlacementController, BelowFullSpeedNoTrialMovesAThreadToAnotherClass)
 
 // ---- full speed: free changes ----
 
-TEST(PlacementController, AtFullSpeedASleepingWaitIsKeptForLessCpu)
+TEST(PlacementController, AtFullSpeedTheLimiterSleepsOnItsSpinAndEachWaitForWorkGetsALook)
 {
+	// The limiter spins 8 ms of 40 a frame: kept asleep with no look. Then the GS thread's wait for work (6 ms) and the
+	// VU1 thread's (4 ms) are offered in turn, largest first, each on a look, each kept for its saving.
 	Rig rig;
 	rig.demand = LightDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
@@ -1612,17 +1633,32 @@ TEST(PlacementController, AtFullSpeedASleepingWaitIsKeptForLessCpu)
 			cpu -= (w == Wait::Sleep) ? 4.0 : 0.0;
 		return cpu;
 	};
-	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	rig.Begin(standing);
 
-	const ControllerAction start = rig.FeedUntilAction();
-	ASSERT_EQ(start.kind, Kind::StartTrial);
-	EXPECT_EQ(start.trial, TrialKind::Free);
-	EXPECT_EQ(PlacementController::FreeDistance(start.plan, rig.ctl.TrialPlan().value()), 0);
-	EXPECT_EQ(PlacementController::FreeDistance(start.plan, StandingLayout(rig.host, rig.limits)), 1) << "one change at a time";
+	const ControllerAction limiter = rig.FeedUntilAction();
+	ASSERT_EQ(limiter.kind, Kind::Keep) << limiter.reason;
+	EXPECT_EQ(limiter.trial, TrialKind::Free);
+	EXPECT_TRUE(limiter.store);
+	EXPECT_EQ(PlacementController::FreeDistance(limiter.plan, standing), 1) << "one change at a time";
+	EXPECT_EQ(limiter.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	EXPECT_NE(limiter.reason.find("with no look"), std::string::npos) << limiter.reason;
+	EXPECT_NEAR(limiter.before - limiter.after, 8.0, 1e-9) << "its spin is its saving";
 
-	const ControllerAction keep = rig.FeedUntilAction();
-	ASSERT_EQ(keep.kind, Kind::Keep);
-	EXPECT_LT(keep.after, keep.before);
+	for (const WaitGroup group : {WaitGroup::GSForWork, WaitGroup::VU1ForWork})
+	{
+		const ControllerAction start = rig.FeedUntilAction();
+		ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+		EXPECT_EQ(start.trial, TrialKind::Free);
+		EXPECT_EQ(start.plan.WaitOf(group), Wait::Sleep) << start.reason;
+		EXPECT_EQ(PlacementController::FreeDistance(start.plan, rig.ctl.TrialPlan().value()), 0);
+		EXPECT_EQ(PlacementController::FreeDistance(start.plan, rig.ctl.Current()), 1) << "one change at a time";
+		const ControllerAction keep = rig.FeedUntilAction();
+		ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+		EXPECT_LT(keep.after, keep.before);
+	}
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the earlier keeps stay";
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
 }
 
 TEST(PlacementController, NoFreeTrialBelowFullSpeed)
@@ -1639,6 +1675,7 @@ TEST(PlacementController, NoFreeTrialBelowFullSpeed)
 		rig.Begin(StandingLayout(rig.host, rig.limits));
 		rig.FeedFor(300.0);
 		EXPECT_EQ(rig.Count(Kind::StartTrial, TrialKind::Free), 0u) << fps << " fps";
+		EXPECT_EQ(rig.Count(Kind::Keep, TrialKind::Free), 0u) << fps << " fps";
 	}
 	Rig full;
 	full.limits = Fixed(false, false, true);
@@ -1649,17 +1686,44 @@ TEST(PlacementController, NoFreeTrialBelowFullSpeed)
 	EXPECT_GE(full.Count(Kind::StartTrial, TrialKind::Free), 1u) << "the same game at full speed tries one";
 }
 
-TEST(PlacementController, AFreeChangeThatSavesNothingIsUndone)
+TEST(PlacementController, ALookThatMissesIsTriedAgainNextBootAndThreeRuleItOff)
 {
-	Rig rig;
-	rig.demand = LightDemand();
-	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan&) { return 40.0; }; // the model says less, the device says the same
-	rig.Begin(StandingLayout(rig.host, rig.limits));
-	ASSERT_EQ(rig.FeedUntilAction().kind, Kind::StartTrial);
-	const ControllerAction undo = rig.FeedUntilAction();
-	ASSERT_EQ(undo.kind, Kind::Undo);
-	EXPECT_TRUE(undo.remembered);
+	// God of War II on the Duo: one look at the limiter's sleep read -2.3% against the 3% bar and was stored as not
+	// helping; three other boots of the scene kept it at -4.6 to -7.2%. A look at a wait for work that misses is no
+	// verdict: undone, not tried again that boot, counted for its set of sleeping waits, and tried again at the next. The
+	// third look that misses rules it off.
+	SleepCounts counts;
+	for (int boot = 1; boot <= 4; boot++)
+	{
+		Rig rig;
+		rig.demand = LookedDemand();
+		rig.demand[Thread::VU1].spin = {};
+		rig.fps_of = [](const Plan&) { return 59.94; };
+		rig.cpu_of = [](const Plan&) { return 40.0; }; // the spin says less, the device says the same
+		const Plan standing = StandingLayout(rig.host, rig.limits);
+		rig.in_effect = standing;
+		rig.ctl.Begin(standing, {}, counts, {});
+		rig.FeedFor(300.0);
+		const size_t looks = rig.Count(Kind::StartTrial, TrialKind::Free);
+		if (boot <= 3)
+		{
+			ASSERT_EQ(looks, 1u) << "boot " << boot << ": one look a boot";
+			const auto undo = std::find_if(rig.log.begin(), rig.log.end(), [](const ControllerAction& a) { return a.kind == Kind::Undo; });
+			ASSERT_NE(undo, rig.log.end());
+			EXPECT_FALSE(undo->remembered) << "not a loss: " << undo->reason;
+			ASSERT_TRUE(undo->sleep_counts.has_value());
+			counts = *undo->sleep_counts;
+			Plan gs = standing;
+			gs.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+			ASSERT_NE(EntryOf(counts, gs), nullptr);
+			EXPECT_EQ(EntryOf(counts, gs)->misses, static_cast<uint32_t>(boot));
+			EXPECT_EQ(EntryOf(counts, gs)->verdict, boot < 3 ? SleepVerdict::Undecided : SleepVerdict::Off) << undo->reason;
+			EXPECT_NE(undo->reason.find(boot < 3 ? "tried again at the next boot" : "not helping"), std::string::npos) << undo->reason;
+		}
+		else
+			EXPECT_EQ(looks, 0u) << "ruled off after three looks";
+		EXPECT_TRUE(rig.ctl.Rejected().empty());
+	}
 }
 
 TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheChange)
@@ -1668,7 +1732,7 @@ TEST(PlacementController, AFreeTrialUndoneForItsLongestFrameSaysSoAndNamesTheCha
 	// longest frame 19.38 -> 21.25 ms" reads like a pass. The saving cleared its bar; the longest frame rose over its
 	// 1 ms slack. The line says that, and names what was tried.
 	Rig rig;
-	rig.demand = LightDemand();
+	rig.demand = LookedDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
 	const auto sleeps = [](const Plan& p) {
 		return std::any_of(p.waits.begin(), p.waits.end(), [](Wait w) { return w == Wait::Sleep; });
@@ -1697,7 +1761,7 @@ TEST(PlacementController, AFreeTrialsLongestFrameAllowanceFollowsTheBaselinesOwn
 	};
 	const auto run = [&](std::vector<double> spinning, double rise) {
 		Rig rig;
-		rig.demand = LightDemand();
+		rig.demand = LookedDemand();
 		rig.fps_of = [](const Plan&) { return 59.94; };
 		rig.cpu_of = [&](const Plan& p) { return sleeps(p) ? 38.7 : 40.9; };
 		size_t k = 0;
@@ -1736,6 +1800,8 @@ namespace
 	Plan LimiterAsleep(Rig& rig)
 	{
 		rig.demand = LightDemand();
+		rig.demand[Thread::GSFront].spin = {};
+		rig.demand[Thread::VU1].spin = {};
 		rig.fps_of = [](const Plan&) { return 59.94; };
 		rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
 		Plan p = StandingLayout(rig.host, rig.limits);
@@ -1747,16 +1813,6 @@ namespace
 	{
 		rig.in_effect = plan;
 		rig.ctl.Begin(plan, {}, counts, rig.pool);
-	}
-
-	const SleepEntry* EntryOf(const SleepCounts& c, const Plan& plan)
-	{
-		for (const SleepEntry& e : c.sleeps)
-		{
-			if (e.waits == plan.waits)
-				return &e;
-		}
-		return nullptr;
 	}
 
 	/// The limiter's oversleep in a 0.5 s window at 60 fps: 0.05 ms at each of its other 59 waits, the way a sleep to
@@ -1958,25 +2014,29 @@ TEST(PlacementController, TheCountsAreCarriedAcrossBootsAndABootStartsWithItsUnd
 
 TEST(PlacementController, AKeptSleepCarriesTheCountsToStore)
 {
+	// The limiter's, kept with no look, and a wait for work's, kept on its look, whose windows are the sleep's.
 	Rig rig;
 	rig.demand = LightDemand();
+	rig.demand[Thread::VU1].spin = {};
 	rig.fps_of = [](const Plan&) { return 59.94; };
-	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 36.0 : 40.0; };
+	rig.cpu_of = [](const Plan& p) { return p.WaitOf(WaitGroup::GSForWork) == Wait::Sleep ? 30.0 : 40.0; };
 	rig.Begin(StandingLayout(rig.host, rig.limits));
-	const ControllerAction keep = [&] {
-		for (double t = 0; t < 120.0; t += 0.5)
-		{
-			const ControllerAction a = rig.Feed();
-			if (a.kind == Kind::Keep)
-				return a;
-		}
-		return ControllerAction{};
-	}();
-	ASSERT_EQ(keep.kind, Kind::Keep);
-	ASSERT_EQ(keep.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
-	ASSERT_TRUE(keep.sleep_counts.has_value());
-	ASSERT_NE(EntryOf(*keep.sleep_counts, keep.plan), nullptr);
-	EXPECT_GT(EntryOf(*keep.sleep_counts, keep.plan)->asleep.windows, 0u) << "the trial's windows are the sleep's";
+	rig.FeedFor(120.0);
+	std::vector<ControllerAction> keeps;
+	for (const ControllerAction& a : rig.log)
+	{
+		if (a.kind == Kind::Keep)
+			keeps.push_back(a);
+	}
+	ASSERT_EQ(keeps.size(), 2u);
+	ASSERT_EQ(keeps[0].plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+	ASSERT_EQ(keeps[1].plan.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
+	for (const ControllerAction& keep : keeps)
+	{
+		ASSERT_TRUE(keep.sleep_counts.has_value()) << keep.reason;
+		ASSERT_NE(EntryOf(*keep.sleep_counts, keep.plan), nullptr) << keep.reason;
+	}
+	EXPECT_GT(EntryOf(*keeps[1].sleep_counts, keeps[1].plan)->asleep.windows, 0u) << "the look's windows are the sleep's";
 }
 
 TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad)
@@ -1984,7 +2044,8 @@ TEST(PlacementController, AStoredSleepingWaitSurvivesTheHitchOfABootOrAStateLoad
 	// God of War II on the SD865 booted on its stored plan with the GS-for-work group asleep, and the boot hitch a
 	// second later threw it away. The hitch's late frames are not counted, however late its waits woke.
 	Rig rig;
-	rig.demand = LightDemand();
+	rig.demand = LookedDemand();
+	rig.demand[Thread::VU1].spin = {};
 	rig.fps_of = [](const Plan&) { return 59.94; };
 	bool hitch = true;
 	rig.late_of = [&](const Plan&) { return hitch; };
@@ -2133,7 +2194,7 @@ TEST(PlacementController, AChangeOfTheLimitersTargetCancelsATrialAndStartsTheBas
 	// The player holds fast-forward during a free trial at full speed: the trial is cancelled, not remembered, and nothing
 	// is tried while the limiter is off.
 	Rig rig;
-	rig.demand = LightDemand();
+	rig.demand = LookedDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
 	rig.Begin(StandingLayout(rig.host, rig.limits));
 	const ControllerAction start = rig.FeedUntilAction();
@@ -2906,7 +2967,7 @@ TEST(PlacementController, AFreeTrialIsJudgedOnItsTotalCpuNotTheMedianWindow)
 	// windows and very high in a few; the median window then shows a saving the process never made. Here the trial
 	// costs what the baseline costs, 60 ms a frame, but three windows in four read 12 and the fourth 204.
 	Rig rig;
-	rig.demand = LightDemand();
+	rig.demand = LookedDemand();
 	rig.fps_of = [](const Plan&) { return 59.94; };
 	int k = 0;
 	rig.cpu_of = [&](const Plan& p) {
@@ -3396,4 +3457,164 @@ TEST(PlacementDeviceChains, ASleepThatOversleepsIntoLateFramesIsRuledOff)
 		EXPECT_FALSE(chain[b].start_asleep) << "boot " << b + 1;
 		EXPECT_EQ(chain[b].asleep_s, 0.0) << "boot " << b + 1;
 	}
+}
+
+// ---- the free sleeps replayed from the Android round's first boots ----
+
+namespace
+{
+	// A title at full speed, from the window records before its first free trial: the process's processor time a frame
+	// with every wait spinning, the limiter's and the GS thread's spin a frame, and what each one's sleep did on the
+	// device: the share of the processor time it saved, and how much it raised the longest frame.
+	struct FreeChain
+	{
+		double cpu_ms = 0;
+		double limiter_spin_ms = 0;
+		double gs_spin_ms = 0;
+		double limiter_saves = 0;
+		double gs_saves = 0;
+		double longest_ms = 16.7;
+		double limiter_longest_rise_ms = 0;
+		/// The plan the first boot starts from (a record an earlier build left); empty: the standing layout.
+		std::optional<Plan> start;
+	};
+
+	struct FreeBoot
+	{
+		std::string lines;
+		Plan end;
+		double limiter_asleep_s = 0;
+		SleepCounts counts;
+	};
+
+	std::vector<FreeBoot> ReplayFree(const FreeChain& c, int boots, double seconds)
+	{
+		std::optional<Plan> kept = c.start;
+		SleepCounts counts;
+		std::vector<FreeBoot> out;
+		for (int b = 0; b < boots; b++)
+		{
+			Rig rig;
+			rig.demand = LightDemand();
+			for (ThreadDemand& t : rig.demand.threads)
+				t.spin = {};
+			rig.demand[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = c.limiter_spin_ms * 1e-3;
+			rig.demand[Thread::GSFront].spin[static_cast<size_t>(WaitGroup::GSForWork)] = c.gs_spin_ms * 1e-3;
+			rig.fps_of = [](const Plan&) { return 59.94; };
+			rig.cpu_of = [&](const Plan& p) {
+				double cpu = c.cpu_ms;
+				cpu *= p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 1.0 - c.limiter_saves : 1.0;
+				cpu *= p.WaitOf(WaitGroup::GSForWork) == Wait::Sleep ? 1.0 - c.gs_saves : 1.0;
+				return cpu;
+			};
+			rig.longest_of = [&](const Plan& p) {
+				return c.longest_ms + (p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? c.limiter_longest_rise_ms : 0.0);
+			};
+			const Plan start = kept.value_or(StandingLayout(rig.host, rig.limits));
+			rig.in_effect = start;
+			rig.ctl.Begin(start, {}, counts, {});
+			FreeBoot o;
+			for (double t = 0; t < seconds - 1e-9; t += 0.5)
+			{
+				const ControllerAction a = rig.Feed();
+				o.limiter_asleep_s += rig.in_effect.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 0.5 : 0.0;
+				if (a.kind == Kind::Keep || (a.kind == Kind::Undo && a.store))
+					kept = a.plan;
+				if (!a.reason.empty())
+					o.lines += fmt::format("      {:6.1f} {}\n", t, a.reason);
+			}
+			if (rig.counts)
+				counts = *rig.counts;
+			o.end = rig.in_effect;
+			o.counts = counts;
+			out.push_back(o);
+		}
+		return out;
+	}
+
+	void ExpectTheLimiterAsleep(const char* name, const std::vector<FreeBoot>& boots, double first_boot_s)
+	{
+		std::printf("%s\n", name);
+		for (size_t b = 0; b < boots.size(); b++)
+		{
+			std::printf("  boot %zu: limiter asleep %.0f s; %s\n%s", b + 1, boots[b].limiter_asleep_s, DescribeSleepCounts(boots[b].counts).c_str(),
+				boots[b].lines.c_str());
+			EXPECT_EQ(boots[b].end.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << name << ", boot " << b + 1;
+			EXPECT_GE(boots[b].limiter_asleep_s, b == 0 ? first_boot_s : 89.5) << name << ", boot " << b + 1;
+		}
+	}
+} // namespace
+
+TEST(PlacementFreeChains, GodOfWarIiOnTheDuo)
+{
+	// Chain r3: the limiter spins 1.41 ms of 28.56 a frame (4.9%); its one look read -2.3% and was stored as not helping,
+	// so every later boot spun. The other chains' looks measured -4.6 to -7.2%. The GS thread's wait for work spins 1.20
+	// ms and its sleep saved 2.2%. Now the limiter sleeps on its spin, and the GS look misses without a verdict.
+	FreeChain c;
+	c.cpu_ms = 28.56;
+	c.limiter_spin_ms = 1.41;
+	c.gs_spin_ms = 1.20;
+	c.limiter_saves = 0.049;
+	c.gs_saves = 0.022;
+	const std::vector<FreeBoot> boots = ReplayFree(c, 3, 90.0);
+	ExpectTheLimiterAsleep("God of War II, Duo, chain r3", boots, 75.0);
+	EXPECT_EQ(boots.back().end.WaitOf(WaitGroup::GSForWork), Wait::Spin);
+	EXPECT_NE(DescribeSleepCounts(boots.back().counts).find("3 look(s) without the saving"), std::string::npos)
+		<< DescribeSleepCounts(boots.back().counts);
+}
+
+TEST(PlacementFreeChains, GodOfWarIiOnTheRg477vTuned)
+{
+	// Chain t1: the limiter's sleep saved 8.5% and was undone for the longest frame, 16.98 -> 18.15 ms against the 1.0 ms
+	// allowed. Its spin, 1.63 ms of 18.33 a frame, predicts that saving; the longest frame is not a verdict on it (its own
+	// late frames are, through its oversleep). The GS thread's look read -3.0%, under the bar.
+	FreeChain c;
+	c.cpu_ms = 18.33;
+	c.limiter_spin_ms = 1.63;
+	c.gs_spin_ms = 2.30;
+	c.limiter_saves = 0.085;
+	c.gs_saves = 0.029;
+	c.longest_ms = 16.98;
+	c.limiter_longest_rise_ms = 1.17;
+	ExpectTheLimiterAsleep("God of War II, RG 477V, chain t1", ReplayFree(c, 2, 90.0), 75.0);
+}
+
+TEST(PlacementFreeChains, Sly3OnTheRg477vTuned)
+{
+	// Chain t2: the limiter's sleep saved 8.0% and was undone for the longest frame, 17.22 -> 18.22 ms. The GS thread's
+	// wait for work spins 0.38 ms of 16.33 (2.3%), under the look's bar: not offered.
+	FreeChain c;
+	c.cpu_ms = 16.33;
+	c.limiter_spin_ms = 1.46;
+	c.gs_spin_ms = 0.38;
+	c.limiter_saves = 0.080;
+	c.longest_ms = 17.22;
+	c.limiter_longest_rise_ms = 1.00;
+	const std::vector<FreeBoot> boots = ReplayFree(c, 2, 90.0);
+	ExpectTheLimiterAsleep("Sly 3, RG 477V, chain t2", boots, 75.0);
+	EXPECT_EQ(boots[0].lines.find("trying a free change"), std::string::npos) << boots[0].lines;
+}
+
+TEST(PlacementFreeChains, GodOfWarIiOnTheRg477vAfterTheGsSleepWasKept)
+{
+	// Chain r2: the GS thread's look was kept at -3.1% first, and the limiter's sleep, worth -6.7 to -9.1% in the other
+	// chains, was never offered after it. Every group that still spins is offered after a keep: from a fresh record the
+	// limiter first and then the GS look, and from r2's record, with the GS thread asleep, the limiter.
+	FreeChain c;
+	c.cpu_ms = 18.44;
+	c.limiter_spin_ms = 1.66;
+	c.gs_spin_ms = 2.30;
+	c.limiter_saves = 0.091;
+	c.gs_saves = 0.031;
+	const std::vector<FreeBoot> fresh = ReplayFree(c, 2, 90.0);
+	ExpectTheLimiterAsleep("God of War II, RG 477V, chain r2 from a fresh record", fresh, 75.0);
+	EXPECT_EQ(fresh.back().end.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
+
+	Rig probe;
+	Plan gs = StandingLayout(probe.host, probe.limits);
+	gs.waits[static_cast<size_t>(WaitGroup::GSForWork)] = Wait::Sleep;
+	c.start = gs;
+	const std::vector<FreeBoot> r2 = ReplayFree(c, 2, 90.0);
+	ExpectTheLimiterAsleep("God of War II, RG 477V, chain r2 from its record", r2, 75.0);
+	EXPECT_EQ(r2.back().end.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
 }

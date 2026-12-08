@@ -10,14 +10,14 @@
 //   Version = 3
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
-//   PlacementSleep.1024x4_611x4 = ssssSs:2/900 sSssss:3/350:off
+//   PlacementSleep.1024x4_611x4 = ssssSs:2/900/0 sSssss:0/12/3:off
 //
 // PlacementSleep.<layout> is the game's late frames on that layout, carried across boots (PlacementController::SleepCounts):
 // for each set of sleeping waits tried, its waits in WaitGroup order, its windows with a late frame its waits overslept
-// enough to have made / its windows, and its verdict where it has one (off: no plan with all of those groups asleep is
-// tried or kept, and a kept plan that has them is read with them spinning). A line of the earlier form, which began with
-// the windows with every wait spinning and counted late frames by another rule, does not read and is replaced at the
-// next write. The PlacementSpinLate, PlacementSleepProbe, PlacementSleepOff and PlacementSleepStays lines of earlier test
+// enough to have made / its windows / its looks that missed their saving, and its verdict where it has one (off: no plan
+// with all of those groups asleep is tried or kept, and a kept plan that has them is read with them spinning). A line of
+// the earlier form, which began with the windows with every wait spinning and counted late frames by another rule, does
+// not read and is replaced at the next write. The PlacementSpinLate, PlacementSleepProbe, PlacementSleepOff and PlacementSleepStays lines of earlier test
 // builds are not read, nor is a PlacementNoVerdict line.
 //
 // PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a

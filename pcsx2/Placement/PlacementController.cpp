@@ -645,8 +645,9 @@ namespace Placement
 		{
 			Plan spin, asleep;
 			asleep.waits = e.waits;
-			text += fmt::format("{}{}: {}, {} late in {} windows", text.empty() ? "" : "; ", ChangeText(spin, asleep),
-				e.verdict == SleepVerdict::Off ? "ruled off" : "undecided", e.asleep.late, e.asleep.windows);
+			text += fmt::format("{}{}: {}, {} late in {} windows{}", text.empty() ? "" : "; ", ChangeText(spin, asleep),
+				e.verdict == SleepVerdict::Off ? "ruled off" : "undecided", e.asleep.late, e.asleep.windows,
+				e.misses ? fmt::format(", {} look(s) without the saving", e.misses) : std::string());
 		}
 		return text.empty() ? std::string("none judged") : text;
 	}
@@ -1170,9 +1171,6 @@ namespace Placement
 
 		Demand d = *w.demand;
 		d.regime = headroom ? Regime::FullSpeedWithHeadroom : Regime::BelowFullSpeed;
-		const auto refused = [&](const Plan& p) {
-			return IsRejected(p, m_current, m_rejected) || IsRejected(p, m_current, m_session_rejected);
-		};
 		const auto streak = [&](const Plan& p) {
 			if (m_streak_plan && *m_streak_plan == p)
 				m_streak++;
@@ -1235,41 +1233,73 @@ namespace Placement
 			return {};
 		}
 
-		// Full speed with headroom: one wait group at a time, for less processor time, and only one the model says can
-		// save what the trial must show.
-		if (m_hist_cpu.size() < n)
+		// Full speed with headroom: one more wait group asleep at a time, for less processor time (the header's "free").
+		if (m_hist_cpu.size() < n || !ctx.waits_settable)
 			return {};
-		// A baseline whose processor time per frame spreads more than the bar allows cannot show a saving of cpu_bar.
-		if (std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) > m_policy.bar_cap_factor * m_policy.cpu_bar)
+		const double cpu_ms = TotalPerFrame(m_hist_cpu, m_hist_cpu_frames);
+		// A baseline whose processor time per frame spreads more than the bar allows cannot show a look's saving of cpu_bar.
+		const bool look_fits = std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) <= m_policy.bar_cap_factor * m_policy.cpu_bar;
+		constexpr size_t limiter = static_cast<size_t>(WaitGroup::FrameLimiter);
+		// The groups that still spin and what each spins a frame, the limiter first, then the largest spin first.
+		std::vector<std::pair<size_t, double>> spinning;
+		for (size_t g = 0; g < kWaitGroupCount; g++)
+		{
+			if (m_current.waits[g] != Wait::Spin)
+				continue;
+			double spin = 0;
+			for (const ThreadDemand& t : d.threads)
+				spin += t.spin[g];
+			spinning.emplace_back(g, spin * 1e3);
+		}
+		std::stable_sort(spinning.begin(), spinning.end(), [](const auto& a, const auto& b) {
+			return (a.first == limiter) != (b.first == limiter) ? a.first == limiter : a.second > b.second;
+		});
+		// A sleep is refused by its verdict (SleepCounts) or by a look that missed this session; a loss an earlier build
+		// stored after one look is not a verdict.
+		std::optional<Plan> offer;
+		double offer_spin = 0;
+		for (const auto& [g, spin] : spinning)
+		{
+			Plan p = m_current;
+			p.waits[g] = Wait::Sleep;
+			if (IsRejected(p, m_current, m_session_rejected) || SleepRuledOff(p) ||
+				spin < (g == limiter ? m_policy.sleep_bar : m_policy.cpu_bar) * cpu_ms || (g != limiter && !look_fits))
+				continue;
+			offer = p;
+			offer_spin = spin;
+			break;
+		}
+		if (!offer)
 		{
 			m_streak_plan.reset();
 			m_streak = 0;
 			return {};
 		}
-		const std::vector<Candidate> ranked = RankPlans(ctx.host, d, ctx.limits, m_current);
-		const Score now = ScorePlan(m_current, DeriveClasses(ctx.host), d, m_current);
-		const double must_save = m_policy.cpu_bar * TotalPerFrame(m_hist_cpu, m_hist_cpu_frames) * 1e-3;
-		for (const Candidate& c : ranked)
-		{
-			if (StructuralDistance(c.plan, m_current) != 0 || FreeDistance(c.plan, m_current) != 1 || refused(c.plan) || !c.score)
-				continue;
-			if (c.plan.waits != m_current.waits && !ctx.waits_settable)
-				continue;
-			if (SleepRuledOff(c.plan))
-				continue;
-			if (c.score->frame_seconds > d.budget_seconds || now.cpu_seconds - c.score->cpu_seconds < must_save)
-				continue;
-			if (streak(c.plan))
-			{
-				return StartTrial(TrialKind::Free, c.plan,
-					fmt::format("the model's CPU for the emulation threads {:.2f} -> {:.2f} ms per frame, the process's measured {:.2f}",
-						now.cpu_seconds * 1e3, c.score->cpu_seconds * 1e3, w.cpu_ms_per_frame.value_or(0.0)));
-			}
+		if (!streak(*offer))
 			return {};
-		}
+		const std::string spins = fmt::format("it spins {:.2f} ms of the {:.2f} ms of processor time a frame ({:.1f}%)", offer_spin, cpu_ms,
+			cpu_ms > 0 ? 100.0 * offer_spin / cpu_ms : 0.0);
+		if (offer->waits[limiter] == m_current.waits[limiter])
+			return StartTrial(TrialKind::Free, *offer, fmt::format("{}: {}", ChangeText(m_current, *offer), spins));
+
+		// The limiter: its spin is what its sleep saves, with no look.
+		ControllerAction a;
+		a.kind = ControllerAction::Kind::Keep;
+		a.trial = TrialKind::Free;
+		a.plan = *offer;
+		a.store = true;
+		a.before = cpu_ms;
+		a.after = cpu_ms - offer_spin;
+		a.bar = m_policy.sleep_bar;
+		EntryFor(offer->waits);
+		a.sleep_counts = m_counts;
+		a.reason = fmt::format("kept {} with no look: {}, all of which its sleep saves", ChangeText(m_current, *offer), spins);
+		m_last_reason = a.reason;
+		m_current = *offer;
 		m_streak_plan.reset();
 		m_streak = 0;
-		return {};
+		EnterSettle(m_policy.settle_seconds);
+		return a;
 	}
 
 	std::optional<ControllerAction> PlacementController::ArbitratePrime(const ControllerWindow& w, const ControllerContext& ctx)
@@ -1434,7 +1464,17 @@ namespace Placement
 					lb, la, allowed, before, after, -fall * 100.0);
 			else
 				why = fmt::format("undone for a late frame (CPU {:.2f} -> {:.2f} ms per frame, {:+.1f}%)", before, after, -fall * 100.0);
-			ControllerAction a = UndoTrial(LossOrSession(), std::move(why) + OffBaseNote());
+			// A look that missed is no verdict: not tried again this session, and counted for its set of sleeping waits, which
+			// look_misses of them rule off as not helping.
+			SleepEntry& e = EntryFor(t.plan.waits);
+			if (!OffBase())
+				e.misses++;
+			if (e.misses >= m_policy.look_misses)
+				e.verdict = SleepVerdict::Off;
+			why += e.verdict == SleepVerdict::Off ? fmt::format("; {} looks without the saving: not helping, not tried again", e.misses) :
+			                                        fmt::format("; look {} of {} without the saving: tried again at the next boot", e.misses, m_policy.look_misses);
+			ControllerAction a = UndoTrial(Forget::Session, std::move(why) + OffBaseNote());
+			a.sleep_counts = m_counts;
 			a.before = before;
 			a.after = after;
 			a.bar = m_policy.cpu_bar;

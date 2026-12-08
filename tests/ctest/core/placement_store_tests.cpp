@@ -352,9 +352,9 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 
 	SleepCounts counts;
 	counts.sleeps.push_back({limiter.waits, {3, 900}, SleepVerdict::Undecided});
-	counts.sleeps.push_back({gs.waits, {4, 350}, SleepVerdict::Off});
+	counts.sleeps.push_back({gs.waits, {0, 12}, SleepVerdict::Off, 3});
 	WriteSleepCounts(game, sig, counts);
-	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "ssssSs:3/900 sSssss:4/350:off");
+	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "ssssSs:3/900/0 sSssss:0/12/3:off");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, counts);
 	EXPECT_EQ(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleeps, SleepCounts{})
 		<< "another layout's counts are its own";
@@ -373,8 +373,8 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 
 	// A malformed line is not read at all, and neither is one of the earlier form, which began with the spinning count
 	// and the stretch and counted late frames by another rule; the lines of earlier builds are not read.
-	for (const char* bad : {"2/400 512 ssssSs:3/900 sSssss:0/350:stays", "2/400 0 ssssSs:3/900", "ssssSs:3", "ssssSx:3/900", "ssssss:0/9",
-			 "ssssSs:3/900:maybe", "ssssSs:3/900:stays", "ssssSs:9/4"})
+	for (const char* bad : {"2/400 512 ssssSs:3/900 sSssss:0/350:stays", "2/400 0 ssssSs:3/900", "ssssSs:3/900", "ssssSs:3", "ssssSx:3/900/0",
+			 "ssssss:0/9/0", "ssssSs:3/900/0:maybe", "ssssSs:3/900/0:stays", "ssssSs:9/4/0", "ssssSs:3/900/x"})
 	{
 		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str(), bad);
 		EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{}) << bad;
