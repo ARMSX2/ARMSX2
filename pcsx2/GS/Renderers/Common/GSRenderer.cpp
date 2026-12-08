@@ -658,8 +658,7 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 	if (GSConfig.IntegerScaling)
 	{
-		// make target width/height an integer multiple of the texture width/height
-		float t_width = static_cast<double>(src_rect.width());
+		// make the target height a whole multiple of the picture's height
 		float t_height = static_cast<double>(src_rect.height());
 
 		// If using Bilinear (Shape) the image will be prescaled to larger than the window, so we need to unscale it.
@@ -671,19 +670,16 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 			if (pres_size.x > fs.x || pres_size.y > fs.y)
-			{
-				t_width *=static_cast<float>(fs.x) / src_rect.width();
 				t_height *= static_cast<float>(fs.y) / src_rect.height();
-			}
 		}
 
-		float scale;
-		if ((t_width / t_height) >= 1.0)
-			scale = target_width / t_width;
-		else
-			scale = target_height / t_height;
-
-		if (scale > 1.0)
+		// A whole number of screen rows for each line of the picture, with the width following
+		// the aspect ratio. PS2 pixels are not square and the picture's width differs from game
+		// to game (512, 640, 704...) while it is shown at one aspect ratio, so a factor taken
+		// from the width gives two games with the same number of lines different sizes, and
+		// lines of uneven height.
+		const float scale = (t_height > 0.0f) ? (target_height / t_height) : 0.0f;
+		if (scale > 1.0f)
 		{
 			const float adjust = std::floor(scale) / scale;
 			target_width = target_width * adjust;
