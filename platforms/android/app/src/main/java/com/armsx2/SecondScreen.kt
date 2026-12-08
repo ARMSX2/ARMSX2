@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
 /**
@@ -1050,6 +1051,9 @@ object SecondScreen {
          */
         private var raItems: List<com.armsx2.ui.achievements.AchievementItem> = emptyList()
 
+        /** The game's own set out of [raItems], which the counts use: RetroAchievements counts bonus sets apart. */
+        private var raBase: List<com.armsx2.ui.achievements.AchievementItem> = emptyList()
+
         /**
          * Refresh [raItems] and note any new unlock.
          *
@@ -1061,6 +1065,7 @@ object SecondScreen {
             val json = runCatching { NativeApp.getAchievementsJSON() }.getOrDefault("")
             raItems = runCatching { com.armsx2.ui.achievements.parseAchievementItems(json) }
                 .getOrDefault(emptyList())
+            raBase = raItems.baseSet(runCatching { com.armsx2.ui.achievements.parseSubsets(json) }.getOrDefault(emptyList()))
             if (raItems.isEmpty()) return
             val ids = raItems.filter { it.unlocked }.map { it.id }.toSet()
             val fresh = ids - seenUnlocked
@@ -1073,9 +1078,9 @@ object SecondScreen {
 
         /** Earned / total points, which is the figure RA itself leads with. */
         private fun raPoints(): String {
-            if (raItems.isEmpty()) return I18n.get("secondScreen.tile.raPoints") + "\n—"
-            val earned = raItems.filter { it.unlocked }.sumOf { it.points }
-            return I18n.get("secondScreen.tile.raPoints") + "\n$earned/${raItems.sumOf { it.points }}"
+            if (raBase.isEmpty()) return I18n.get("secondScreen.tile.raPoints") + "\n—"
+            val earned = raBase.filter { it.unlocked }.sumOf { it.points }
+            return I18n.get("secondScreen.tile.raPoints") + "\n$earned/${raBase.sumOf { it.points }}"
         }
 
         /**
@@ -1096,11 +1101,11 @@ object SecondScreen {
          * you are playing in and your progress in it, so that is what it says.
          */
         private fun achievementSummary(): String {
-            if (raItems.isEmpty()) return I18n.get("secondScreen.tile.achievements") + "\n—"
+            if (raBase.isEmpty()) return I18n.get("secondScreen.tile.achievements") + "\n—"
             val hardcore = runCatching { NativeApp.isHardcorePersisted() }.getOrDefault(false)
             val mode = if (hardcore) "🏆 " + I18n.get("secondScreen.ra.hardcore")
             else "🎖 " + I18n.get("secondScreen.ra.casual")
-            return mode + "\n" + raItems.count { it.unlocked } + "/" + raItems.size
+            return mode + "\n" + raBase.count { it.unlocked } + "/" + raBase.size
         }
 
         /** Session-only: which achievement ids were already unlocked when we last looked. */

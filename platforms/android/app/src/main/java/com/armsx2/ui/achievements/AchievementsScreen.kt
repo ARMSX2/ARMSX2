@@ -244,8 +244,11 @@ private fun AchievementAccount(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(state.userName.ifBlank { str("ra.account.signedIn") }, str("ra.options.header"), Modifier.weight(1f))
-                // The running game's count; from the library there is no game to count.
-                if (state.gameLoaded) StatusChip("${state.items.count { it.unlocked }} / ${state.items.size}")
+                // The running game's count, of its own set; from the library there is no game to count.
+                if (state.gameLoaded) {
+                    val base = state.items.baseSet(state.subsets)
+                    StatusChip("${base.count { it.unlocked }} / ${base.size}")
+                }
             }
             LibraryProgressSection()
             // Everything below is a standard setting: in-game it is this game's own, which

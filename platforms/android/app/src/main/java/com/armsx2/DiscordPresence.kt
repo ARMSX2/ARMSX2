@@ -223,7 +223,8 @@ object DiscordPresence {
             .getOrDefault("").trim()
 
         val badge = runCatching {
-            val items = com.armsx2.ui.achievements.parseAchievementItems(
+            // The game's own set, as RetroAchievements counts it: bonus sets loaded beside it stay out.
+            val items = com.armsx2.ui.achievements.parseBaseSet(
                 kr.co.iefriends.pcsx2.NativeApp.getAchievementsJSON().orEmpty(),
             )
             if (items.isEmpty()) return@runCatching ""

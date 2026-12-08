@@ -8,6 +8,7 @@ import com.armsx2.input.ControllerMappings
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.achievements.AchievementItem
+import com.armsx2.ui.achievements.baseSet
 import com.armsx2.ui.achievements.parseAchievementItems
 import kr.co.iefriends.pcsx2.NativeApp
 
@@ -39,6 +40,9 @@ data class EmulationMenuUiState(
     val raSoftcoreScore: Long = 0,
     val raAvatarUrl: String = "",
     val achievements: List<AchievementItem> = emptyList(),
+    // The game's set and any bonus sets loaded beside it (RetroAchievements' subsets), the game's
+    // own first: more than one, and the list shows one set at a time under its own tab.
+    val achievementSubsets: List<com.armsx2.ui.achievements.Subset> = emptyList(),
     // RetroAchievements rich-presence line ("what you're doing right now"); shown in the
     // pause-menu header when a set is loaded. Empty when RA is off / no set.
     val richPresence: String = "",
@@ -67,8 +71,11 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
             .getOrDefault("")
             .takeIf { it.matches(com.armsx2.DiscIdentity.CRC_PATTERN) && it != "00000000" }
             .orEmpty()
-        val summary = if (items.isNotEmpty()) {
-            "${items.count { it.unlocked }} / ${items.size}"
+        val subsets = runCatching { com.armsx2.ui.achievements.parseSubsets(raJson) }.getOrDefault(emptyList())
+        // The game's own set, as RetroAchievements counts it: bonus sets loaded beside it stay out.
+        val base = items.baseSet(subsets)
+        val summary = if (base.isNotEmpty()) {
+            "${base.count { it.unlocked }} / ${base.size}"
         } else {
             richPresence.ifBlank { I18n.get("ra.status.noAchievements.title") }
         }
@@ -85,6 +92,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
             raSoftcoreScore = (raRoot?.optLong("softcoreScore") ?: 0L).coerceAtLeast(0),
             raAvatarUrl = raRoot?.optString("avatarUrl").orEmpty(),
             achievements = items,
+            achievementSubsets = subsets,
             richPresence = richPresence,
             gameCRC = gameCRC,
         )

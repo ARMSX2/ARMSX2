@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1998,8 +1999,22 @@ private fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMe
         )
     }
     // Inline unlock list, right below the hardcore toggle — no need to open the full
-    // screen (it's still available via the button above).
-    state.achievements.forEach { item -> InGameAchievementRow(item) }
+    // screen (it's still available via the button above). A game with bonus sets shows one set
+    // at a time under its own tab, the game's own first, as the full screen does.
+    val subsets = state.achievementSubsets
+    var subset by rememberSaveable(subsets.joinToString { it.id.toString() }) { mutableStateOf(subsets.firstOrNull()?.id ?: 0) }
+    if (subsets.size > 1) {
+        Spacer(Modifier.height(4.dp))
+        HorizontalOptionRow(
+            options = subsets.map { it.id to it.title.ifBlank { str("ra.subset.base") } },
+            selected = subset,
+            keyPrefix = str("ra.title"),
+            onSelect = { subset = it },
+        )
+        Spacer(Modifier.height(4.dp))
+    }
+    val shown = if (subsets.size > 1) state.achievements.filter { it.subsetId == subset } else state.achievements
+    shown.forEach { item -> InGameAchievementRow(item) }
 }
 
 @Composable

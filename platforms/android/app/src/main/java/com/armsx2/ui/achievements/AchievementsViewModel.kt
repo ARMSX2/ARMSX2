@@ -120,19 +120,21 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
         // Remember this game's progress while it is loaded — the core only reports achievements for
         // the running VM, so this poll is the only moment the numbers exist. The library reads them
         // back from PlayTime to show progress on games that are not running.
-        if (snapshot != null && snapshot.items.isNotEmpty()) {
+        // The game's own set, as the library's count from RetroAchievements' site is.
+        val base = snapshot?.items?.baseSet(snapshot.subsets).orEmpty()
+        if (base.isNotEmpty()) {
             runCatching {
                 com.armsx2.PlayTime.recordAchievements(
                     com.armsx2.runtime.MainActivityRuntime.currentGame.value?.serial
                         ?: NativeApp.getGameSerial(),
                     // Mask when present, boolean otherwise; a hardcore unlock counts as softcore too.
-                    snapshot.items.count {
+                    base.count {
                         if (it.unlockedMask >= 0) it.unlockedMask != 0 else it.unlocked
                     },
                     // Guard the unknown case: -1 has every bit set, so a bare mask test would
                     // report an unearned hardcore unlock for any build that omits the field.
-                    snapshot.items.count { it.unlockedMask > 0 && (it.unlockedMask and 2) != 0 },
-                    snapshot.items.size,
+                    base.count { it.unlockedMask > 0 && (it.unlockedMask and 2) != 0 },
+                    base.size,
                 )
             }
         }
@@ -475,4 +477,16 @@ fun parseSubsets(json: String): List<Subset> {
         }
     }
 }
+
+/**
+ * The game's own set out of [this]: with bonus sets loaded beside it (RetroAchievements' subsets),
+ * only the first subset's achievements. RetroAchievements counts that set as the game's progress,
+ * and its game page lists only that set, so every count of a game's achievements uses it; the
+ * bonus sets keep their own tabs.
+ */
+fun List<AchievementItem>.baseSet(subsets: List<Subset>): List<AchievementItem> =
+    if (subsets.size > 1) filter { it.subsetId == subsets[0].id } else this
+
+/** The game's own set ([baseSet]) out of NativeApp.getAchievementsJSON(). */
+fun parseBaseSet(json: String): List<AchievementItem> = parseAchievementItems(json).baseSet(parseSubsets(json))
 

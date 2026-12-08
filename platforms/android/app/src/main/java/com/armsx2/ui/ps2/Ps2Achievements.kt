@@ -51,9 +51,8 @@ internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel)
             onDismiss = { vm.cancelToggleHardcore() },
         )
     }
-    // 0 every achievement, 1 unlocked, 2 locked, 3 missable; and the subset shown.
+    // 0 every achievement, 1 unlocked, 2 locked, 3 missable.
     var filter by remember { mutableIntStateOf(0) }
-    var subset by remember { mutableIntStateOf(0) }
     val (on, off) = ps2OnOff()
     val title = str("ra.title")
     val signIn = str("ralogin.signIn")
@@ -164,18 +163,16 @@ internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel)
         else -> items
     }
 
-    fun achievements(title: String = listTitle): Ps2Node.Folder = Ps2Node.Folder(
-        "ra.list", title, layout = Ps2Layout.GRID, live = true,
-        tools = buildList {
-            filters.forEachIndexed { i, name -> add(Ps2Option(name) { filter = i }) }
-            vm.state.value.subsets.takeIf { it.size > 1 }?.forEach { sub -> add(Ps2Option(sub.title) { subset = sub.id }) }
-        },
+    /**
+     * The game's achievements; with bonus sets loaded beside the game's own (RetroAchievements'
+     * subsets), [set]'s alone: each set is its own list, as RetroAchievements lists them.
+     */
+    fun achievements(title: String = listTitle, set: Int? = null): Ps2Node.Folder = Ps2Node.Folder(
+        if (set == null) "ra.list" else "ra.list:$set", title, layout = Ps2Layout.GRID, live = true,
+        tools = filters.mapIndexed { i, name -> Ps2Option(name) { filter = i } },
     ) {
         val s = vm.state.value
-        val subs = s.subsets
-        val chosenSubset = subs.firstOrNull { it.id == subset }?.id ?: subs.firstOrNull()?.id ?: 0
-        val bySubset = if (subs.size > 1) s.items.filter { it.subsetId == chosenSubset } else s.items
-        filtered(bySubset).map { achievementPage(it) }
+        filtered(if (set == null) s.items else s.items.filter { it.subsetId == set }).map { achievementPage(it) }
     }
 
     /** "12/40", or "10/40 HC +2 SC" with hardcore unlocks: the library's count, in PS2 Mode's letters. */
@@ -267,7 +264,16 @@ internal fun ps2AchievementsNode(controller: Ps2Controller, home: HomeViewModel)
                 add(Ps2Node.Action("ra.account", s.userName, sub = points) {})
                 if (s.richPresence.isNotBlank()) add(Ps2Node.Line("ra.presence", s.richPresence, Ps2LineStyle.DIM))
                 if (s.gameLoaded) {
-                    add(achievements("$listTitle (${s.items.count { it.unlocked }}/${s.items.size})"))
+                    if (s.subsets.size > 1) {
+                        // The game's own set first, then each bonus set by its name, each its own list.
+                        for ((k, sub) in s.subsets.withIndex()) {
+                            val set = s.items.filter { it.subsetId == sub.id }
+                            val name = if (k == 0) listTitle else sub.title.ifBlank { listTitle }
+                            add(achievements("$name (${set.count { it.unlocked }}/${set.size})", sub.id))
+                        }
+                    } else {
+                        add(achievements("$listTitle (${s.items.count { it.unlocked }}/${s.items.size})"))
+                    }
                     if (s.items.isEmpty()) add(Ps2Node.Line("ra.none", noAchievements, Ps2LineStyle.DIM))
                 } else {
                     add(libraryGames())
