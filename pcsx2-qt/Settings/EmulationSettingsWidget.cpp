@@ -125,12 +125,12 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		   //: SOTC = Shadow of the Colossus. A game's title, should not be translated unless an official translation exists.
 		   "Helps a small subset of games like SOTC. Most of the time it's harmful to performance."));
 	dialog()->registerWidgetHelp(m_ui.vu1Thread, tr("VU1 Thread"), tr("Auto"),
-		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; the game database's "
-		   "setting for a game beats the global On or Off."));
+		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game "
+		   "database's setting for a game beats the global On or Off."));
 	//: IOP = the PS2's I/O processor, which runs sound, disc access, controllers and memory cards.
 	dialog()->registerWidgetHelp(m_ui.iopThread, tr("IOP Thread"), tr("Auto"),
-		tr("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each "
-		   "game by measuring, and turns it on for the games the game database lists for it; On and Off always apply."));
+		tr("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto lets the emulator "
+		   "choose for each game, and starts it on for the games the game database lists for it; On and Off always apply."));
 	dialog()->registerWidgetHelp(m_ui.autoTune, tr("Automatic Performance Tuning"), tr("Unchecked"),
 		tr("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game. "
 		   "What it changed is listed in the game's properties, where it can also be reset."));

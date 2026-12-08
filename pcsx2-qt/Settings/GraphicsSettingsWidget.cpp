@@ -776,7 +776,7 @@ GraphicsSettingsWidget::GraphicsSettingsWidget(SettingsWindow* settings_dialog, 
 			   "If games are broken and you have this option enabled, please disable it first."));
 
 		dialog()->registerWidgetHelp(m_advanced.gsMultithreading, tr("GS Multi-threading"), tr("Auto"),
-			tr("Splits GS rendering across two threads. Auto decides for each game by measuring; On and Off always apply."));
+			tr("Splits GS rendering across two threads. Auto lets the emulator choose for each game; On and Off always apply."));
 
 		dialog()->registerWidgetHelp(m_advanced.ntscFrameRate, tr("NTSC Frame Rate"), tr("59.94 Hz"),
 			tr("Determines what frame rate NTSC games run at."));

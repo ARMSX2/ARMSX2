@@ -72,7 +72,7 @@ struct CPUTab: View {
                     }
                 )
                 .disabled(!enabled)
-                Text(settings.localized("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."))
+                Text(settings.localized("Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Picker(settings.localized("IOP Recompiler"), selection: $perGameIOP) {

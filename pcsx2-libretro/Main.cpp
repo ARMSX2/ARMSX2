@@ -1062,8 +1062,8 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		{{"Accurate", nullptr}, {"Disable Readbacks", nullptr}, {"Unsynchronized", nullptr},
 			{"Disabled", nullptr}, {nullptr, nullptr}}, "Accurate"},
 	{"armsx2_vu1_thread", "VU1 Thread", "VU1 Thread",
-		"Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; the game database's "
-		"setting for a game beats On or Off.",
+		"Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game "
+		"database's setting for a game beats On or Off.",
 		nullptr, "performance",
 		{{"auto", "Auto"}, {"on", "On"}, {"off", "Off"}, {nullptr, nullptr}}, "auto"},
 	{"armsx2_instant_vu1", "Instant VU1", "Instant VU1",

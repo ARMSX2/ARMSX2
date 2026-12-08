@@ -102,7 +102,7 @@ struct GraphicsSettingsView: View {
             } header: {
                 Text(settings.localized("Performance"))
             } footer: {
-                Text(settings.localized("Splits GS rendering across two threads. Auto decides for each game by measuring; On and Off always apply. It needs the software renderer here. Requires restart."))
+                Text(settings.localized("Splits GS rendering across two threads. Auto lets the emulator choose for each game; On and Off always apply. It needs the software renderer here. Requires restart."))
             }
 
             Section(settings.localized("Renderer")) {
