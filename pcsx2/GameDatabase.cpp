@@ -686,7 +686,7 @@ void GameDatabaseSchema::GameEntry::applyGameFixes(
 	for (const auto& it : speedHacks)
 	{
 		// mtvu and iopThread belong to the thread placement (Placement::ResolveStructure), which weighs them against
-		// the player's choice: both force the thread on or off.
+		// the player's choice: off forces the thread off, on is where Auto starts.
 		if (it.first == SpeedHack::MTVU || it.first == SpeedHack::IOPThread)
 			continue;
 

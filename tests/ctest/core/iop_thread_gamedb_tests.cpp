@@ -6,8 +6,8 @@
 // (Android, iOS, ARM64 Linux) loads them.
 //
 // God of War, God of War II, Shadow of the Colossus and Gran Turismo 4 carry iopThread: 1, so they start with the IOP
-// thread on where the player left it on Auto; the player's Off, for every game or for this one, turns it off
-// (Placement::DecideThread). No title carries backThread: 1 any more: Spider-Man
+// thread on where the player left it on Auto, and the placement controller is free from there; the player's Off, for
+// every game or for this one, turns it off (Placement::DecideThread). No title carries backThread: 1 any more: Spider-Man
 // 3, Sly 3 and Ratchet & Clank: Up Your Arsenal had it, and the thread placement turns the split on by measurement.
 //
 // Every retail serial of the four titles is listed here by hand. The demos and trials are left out on purpose.
@@ -180,7 +180,7 @@ TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 	EXPECT_EQ(entry->speedHacks.size(), 1u);
 }
 
-TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnUnderAutoAndThePlayersOffBeatsIt)
+TEST_F(IopThreadGameDb, TheEntryStartsTheThreadOnUnderAutoAndThePlayersOffBeatsIt)
 {
 	for (const char* serial : kGodOfWar)
 	{
@@ -194,7 +194,7 @@ TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnUnderAutoAndThePlayersOffBeatsIt
 			in.global = global;
 			in.database = db.iop_thread;
 			const Placement::ThreadDecision d = Placement::DecideThread(in);
-			EXPECT_EQ(d.limit, Placement::Choice::On) << serial;
+			EXPECT_EQ(d.limit, Placement::Choice::Free) << serial << ": the controller is free after the start";
 			EXPECT_TRUE(d.start) << serial;
 			EXPECT_EQ(d.source, Placement::ChoiceSource::Database) << serial;
 		}

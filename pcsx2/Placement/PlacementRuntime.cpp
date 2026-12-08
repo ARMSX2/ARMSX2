@@ -415,9 +415,14 @@ namespace Placement
 			return d;
 		}
 
-		// An entry that turns the thread on is there for speed: it decides where the player left Auto.
+		// An entry that turns the thread on is there for speed: where the player left Auto the game starts with the
+		// thread on, and the controller is free from there, as from any other start.
 		if (in.database)
-			return forced(true, ChoiceSource::Database);
+		{
+			d.start = true;
+			d.source = ChoiceSource::Database;
+			return d;
+		}
 
 		d.start = in.host_default;
 		return d;
@@ -426,7 +431,8 @@ namespace Placement
 	std::string DescribeDecisions(const ThreadDecisions& d)
 	{
 		const auto one = [](const char* name, const ThreadDecision& t) {
-			return fmt::format("{} {} ({})", name, t.limit == Choice::Free ? "auto" : (t.start ? "on" : "off"), ChoiceSourceText(t.source));
+			const char* state = t.limit != Choice::Free ? (t.start ? "on" : "off") : (t.source == ChoiceSource::Database ? "auto, starts on" : "auto");
+			return fmt::format("{} {} ({})", name, state, ChoiceSourceText(t.source));
 		};
 		return fmt::format("{}, {}, {}", one("IOP thread", d.iop), one("GS split", d.split), one("VU1 thread", d.vu1));
 	}

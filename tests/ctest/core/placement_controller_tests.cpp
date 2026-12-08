@@ -2481,12 +2481,12 @@ TEST(PlacementChoice, ThePrecedenceTable)
 		{"the global Off beats a database On",       false, none,    S::Off,  true,     false, Choice::Off,  false, Src::PlayerGlobal,true},
 		{"the global On and a database On",          false, none,    S::On,   true,     false, Choice::On,   true,  Src::PlayerGlobal,false},
 		{"the database Off beats the global On",     false, none,    S::On,   false,    true,  Choice::Off,  false, Src::Database,    false},
-		{"the game's Auto, then a database On",      false, S::Auto, S::Off,  true,     false, Choice::On,   true,  Src::Database,    false},
+		{"the game's Auto, then a database On",      false, S::Auto, S::Off,  true,     false, Choice::Free, true,  Src::Database,    false},
 		{"the game's On beats a database Off",       false, S::On,   S::Off,  false,    false, Choice::On,   true,  Src::PlayerGame,  true},
 		{"the game's Off beats a database On",       false, S::Off,  S::On,   true,     true,  Choice::Off,  false, Src::PlayerGame,  true},
 		{"the game's Off agrees with the database",  false, S::Off,  none,    false,    true,  Choice::Off,  false, Src::PlayerGame,  false},
 		{"Auto: the database forces off",            false, none,    S::Auto, false,    true,  Choice::Off,  false, Src::Database,    false},
-		{"Auto: the database forces on",             false, none,    none,    true,     false, Choice::On,   true,  Src::Database,    false},
+		{"Auto: a database On is the start",         false, none,    none,    true,     false, Choice::Free, true,  Src::Database,    false},
 		{"Auto: the host's default, on",             false, none,    none,    no_entry, true,  Choice::Free, true,  Src::Chosen,      false},
 		{"Auto: the host's default, off",            false, none,    none,    no_entry, false, Choice::Free, false, Src::Chosen,      false},
 	};
@@ -2516,6 +2516,8 @@ TEST(PlacementChoice, TheLogLineSaysWhoDecidedEachThread)
 	d.iop = {Choice::Off, false, ChoiceSource::Impossible, false};
 	d.vu1 = {Choice::Off, false, ChoiceSource::PlayerGlobal, false};
 	EXPECT_EQ(DescribeDecisions(d), "IOP thread off (not possible here), GS split auto (chosen), VU1 thread off (player)");
+	d.iop = {Choice::Free, true, ChoiceSource::Database, false};
+	EXPECT_EQ(DescribeDecisions(d), "IOP thread auto, starts on (game database), GS split auto (chosen), VU1 thread off (player)");
 }
 
 TEST(PlacementChoice, AStoredPlanIsAllowedOnlyWhereNoForcedThreadDisagrees)
@@ -2850,7 +2852,8 @@ TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 
 TEST(PlacementGameDb, TheThreadEntriesForceAndBackThreadIsNotRead)
 {
-	// iopThread: 1 forces the IOP thread on. backThread: 1 is not read: the controller turns the split on by measurement.
+	// iopThread: 1 is read (DecideThread makes it Auto's start). backThread: 1 is not read: the controller turns the split
+	// on by measurement.
 	GameDatabaseSchema::GameEntry entry;
 	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
 	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);

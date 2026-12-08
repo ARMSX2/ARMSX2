@@ -717,8 +717,8 @@ TEST(IopThreadGameDB, AnEntryCanOptATitleIn)
 	in.global = ThreadSetting::Auto;
 	in.database = db.iop_thread;
 	const Placement::ThreadDecision d = Placement::DecideThread(in);
-	EXPECT_EQ(d.limit, Placement::Choice::On) << "the game starts with the thread on under Auto";
-	EXPECT_TRUE(d.start);
+	EXPECT_EQ(d.limit, Placement::Choice::Free) << "the controller is free once the game has started";
+	EXPECT_TRUE(d.start) << "the game starts with the thread on under Auto";
 	EXPECT_EQ(d.source, Placement::ChoiceSource::Database);
 
 	in.global = ThreadSetting::Off;

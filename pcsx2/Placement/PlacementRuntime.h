@@ -13,15 +13,16 @@
 //                     same road a settings change by the player takes (recompiler reset, IOP thread start or stop,
 //                     renderer reopen).
 //
-// Who decides each of the three threads (DecideThread), strongest first: something that makes the thread impossible here
-// (not ARM64, PS1 mode, a renderer or download mode that cannot split, too few processors) forces it off; then the
+// Who decides each of the three threads (DecideThread), strongest first: something that makes the thread impossible
+// here (not ARM64, PS1 mode, a renderer or download mode that cannot split, too few processors) forces it off; then the
 // player's On or Off for the game; then a game database entry that turns the thread off, which is there for correctness
-// (mtvu: 0, iopThread: 0); then the player's global On or Off; then a database entry that turns the thread on, which is
-// there for speed (iopThread: 1: the game starts with the thread on without waiting for the controller, and the player's
-// Off still wins); then Auto, where the controller chooses by measurement. A game's own Auto stands over the global
-// choice but not over the database. The database's backThread is not read. A forced thread is never the subject of a
-// trial, and a stored plan that disagrees with a forced thread is not applied (the record is kept; it applies again
-// under Auto). A plan kept while a thread is forced is stored with that thread as the record had it (PlanToStore).
+// (mtvu: 0, iopThread: 0); then the player's global On or Off; then Auto, where the controller chooses by measurement.
+// Auto starts from the host's default, or on where a database entry turns the thread on, which is there for speed
+// (iopThread: 1: the game starts with the thread on without waiting for the controller, which is free from there). A
+// game's own Auto stands over the global choice but not over the database. The database's backThread is not read. A
+// forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread is not applied
+// (the record is kept; it applies again under Auto). A plan kept while a thread is forced is stored with that thread as
+// the record had it (PlanToStore).
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -105,8 +106,9 @@ namespace Placement
 	/// spinning.
 	Plan PlanToStore(const Plan& kept, const Limits& limits, const Plan& earlier, const std::vector<ProcessorClass>& classes);
 
-	/// What a game's database entry forces: mtvu and iopThread, either way. backThread is not read: the controller turns
-	/// the split on by measurement. Empty for a game with no entry.
+	/// What a game's database entry says: mtvu and iopThread, either way (an entry that turns a thread off forces it; one
+	/// that turns it on is Auto's start). backThread is not read: the controller turns the split on by measurement. Empty
+	/// for a game with no entry.
 	struct GameDbStructure
 	{
 		std::optional<bool> iop_thread;
