@@ -277,6 +277,9 @@ namespace Placement
 		m_usual_longest.clear();
 		m_usual_overslept.clear();
 		m_usual_measured = 0;
+		m_asleep_late.clear();
+		m_asleep_guest.clear();
+		m_spin_look.reset();
 		m_trial.reset();
 		m_second_look.reset();
 		m_bracket.reset();
@@ -370,6 +373,10 @@ namespace Placement
 			out = DropTrial(fmt::format("trial cancelled by a {}; nothing is stored", DisturbanceName(kind)));
 		else if (m_trial)
 			out = UndoTrial(Forget::Cancelled, fmt::format("trial cancelled by a {}", DisturbanceName(kind)));
+		else if (m_spin_look && kind == Disturbance::LayoutChange)
+			m_spin_look.reset(); // the plan it would put back is the old layout's
+		else if (m_spin_look)
+			out = EndSpinLook(std::nullopt, fmt::format("a {}", DisturbanceName(kind)));
 		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
 		m_yield.reset();
@@ -672,13 +679,6 @@ namespace Placement
 		return e;
 	}
 
-	SleepVerdict PlacementController::Decide(SleepEntry& e)
-	{
-		if (e.verdict == SleepVerdict::Undecided)
-			e.verdict = JudgeSleep(m_policy, e);
-		return e.verdict;
-	}
-
 	std::string PlacementController::CountsText(const SleepEntry& e) const
 	{
 		return fmt::format("{} late in {} windows asleep", e.asleep.late, e.asleep.windows);
@@ -746,22 +746,120 @@ namespace Placement
 		return past_largest >= m_policy.oversleep_floor_ms && total - Median(std::move(usual)) >= excess;
 	}
 
-	std::optional<ControllerAction> PlacementController::GuardSleep(bool counted)
+	std::optional<ControllerAction> PlacementController::GuardSleep()
 	{
-		if (!counted || !HasSleep(m_current))
+		if (!HasSleep(m_current))
 			return std::nullopt;
-		SleepEntry& e = EntryFor(m_current.waits);
-		if (e.verdict != SleepVerdict::Undecided || Decide(e) != SleepVerdict::Off)
+		const auto it = std::find_if(m_counts.sleeps.begin(), m_counts.sleeps.end(), [&](const SleepEntry& e) { return e.waits == m_current.waits; });
+		if (it == m_counts.sleeps.end() || it->verdict != SleepVerdict::Undecided || JudgeSleep(m_policy, *it) != SleepVerdict::Off)
 			return std::nullopt;
+		// Not while a look waits for its second or its baseline after.
+		if (m_second_look || m_bracket || m_asleep_late.size() < m_policy.spin_look_windows)
+			return std::nullopt;
+		// The stretch asleep to compare with: the last spin_look_windows windows, or back to the spin_look_late-th late
+		// window, up to spin_look_max_windows; the look waits for the set to have had that many.
+		size_t length = 0;
+		uint32_t late = 0;
+		while (length < m_asleep_late.size() && (length < m_policy.spin_look_windows || late < m_policy.spin_look_late))
+			late += m_asleep_late[m_asleep_late.size() - ++length] != 0 ? 1 : 0;
+		if (late < m_policy.spin_look_late && length < m_policy.spin_look_max_windows)
+			return std::nullopt;
+		SpinLook look;
+		look.asleep = m_current;
+		look.settle_left = m_policy.settle_seconds;
+		look.length = static_cast<uint32_t>(length);
+		look.late_asleep = late;
+		look.guest_asleep = m_asleep_guest;
+		ControllerAction a;
+		a.trial = TrialKind::Free;
+		a.kind = ControllerAction::Kind::StartTrial;
+		a.plan = AllSpin(m_current);
+		a.sleep_counts = m_counts;
+		a.reason = fmt::format("the sleeping waits overslept into late frames, {}: spinning them for {} windows to compare, "
+							   "{} of the last {} windows asleep late; tried: {}",
+			CountsText(*it), length, late, length, ChangeText(m_current, a.plan));
+		m_last_reason = a.reason;
+		m_current = a.plan;
+		m_spin_look = std::move(look);
+		return a;
+	}
+
+	ControllerAction PlacementController::StepSpinLook(const ControllerWindow& w, bool hitch)
+	{
+		SpinLook& s = *m_spin_look;
+		if (s.settle_left > 1e-9)
+		{
+			s.settle_left -= w.seconds;
+			return {};
+		}
+		if (hitch)
+		{
+			if (++s.stalled > s.length / 4)
+				return EndSpinLook(std::nullopt, "the renderer kept stalling on pipeline compiles");
+			return {};
+		}
+		s.windows++;
+		s.late += w.late ? 1 : 0;
+		if (w.guest)
+			s.guest.push_back(*w.guest);
+		if (s.windows < s.length)
+			return {};
+		// The game's work over the look against the stretch asleep: another scene says nothing about the sleep.
+		std::string what;
+		if (!s.guest.empty() && !s.guest_asleep.empty())
+		{
+			std::vector<double> prims, programs;
+			for (const GuestLoad& g : s.guest)
+			{
+				prims.push_back(g.gs_prims);
+				programs.push_back(g.vu1_programs);
+			}
+			GuestLoad median;
+			median.gs_prims = Median(std::move(prims));
+			median.vu1_programs = Median(std::move(programs));
+			if (GuestMoved(median, s.guest_asleep, &what))
+				return EndSpinLook(std::nullopt, fmt::format("the game's own work moved ({})", what));
+		}
+		// Of the late windows in the two stretches, how often a fair coin puts at least the sleep's on its side.
+		const uint32_t total = s.late_asleep + s.late;
+		double chance = 0;
+		for (uint32_t k = s.late_asleep; k <= total; k++)
+			chance += std::exp(std::lgamma(total + 1.0) - std::lgamma(k + 1.0) - std::lgamma(total - k + 1.0) - total * std::log(2.0));
+		const bool off = s.late_asleep > s.late && chance < m_policy.spin_look_alpha;
+		return EndSpinLook(off, fmt::format("{} of {} windows late asleep, {} spinning (by chance {:.2g}%)", s.late_asleep, s.length,
+									s.late, std::min(chance, 1.0) * 100.0));
+	}
+
+	ControllerAction PlacementController::EndSpinLook(std::optional<bool> off, std::string why)
+	{
+		const SpinLook look = std::move(*m_spin_look);
+		m_spin_look.reset();
+		m_asleep_late.clear();
+		m_asleep_guest.clear();
+		SleepEntry& e = EntryFor(look.asleep.waits);
 		ControllerAction a;
 		a.trial = TrialKind::Free;
 		a.kind = ControllerAction::Kind::Undo;
-		a.tried = m_current;
-		a.plan = AllSpin(m_current);
-		a.store = true;
+		if (off && *off)
+		{
+			e.verdict = SleepVerdict::Off;
+			a.plan = AllSpin(look.asleep);
+			a.tried = look.asleep;
+			a.store = true;
+			a.reason = fmt::format("the sleeping waits overslept into late frames, {}, and spinning was late less often, {}: "
+								   "they stay off for good; tried: {}",
+				CountsText(e), why, ChangeText(a.plan, a.tried));
+		}
+		else
+		{
+			if (off)
+				e.recent.fill(0);
+			a.plan = look.asleep;
+			a.tried = AllSpin(look.asleep);
+			a.reason = off ? fmt::format("the sleeping waits stay: spinning was late as often, {}; their recent late frames are cleared", why) :
+			                 fmt::format("spin look cancelled: {}; nothing decided", why);
+		}
 		a.sleep_counts = m_counts;
-		a.reason = fmt::format("the sleeping waits overslept into late frames, {}: they stay off for good; tried: {}", CountsText(e),
-			ChangeText(a.plan, a.tried));
 		m_last_reason = a.reason;
 		m_current = a.plan;
 		EnterSettle(m_policy.settle_seconds);
@@ -806,6 +904,16 @@ namespace Placement
 			if (StructuralDistance(*ctx.in_effect, m_current) != 0)
 				ResetPrimeArbiter();
 			m_current = *ctx.in_effect;
+		}
+
+		// A spin look's windows judge the sleep alone: they count toward no sleep, start nothing and arbitrate nothing.
+		if (m_spin_look)
+		{
+			if (ctx.held)
+				return EndSpinLook(std::nullopt, "another tuner is measuring");
+			if (pacing_changed)
+				return EndSpinLook(std::nullopt, "the frame limiter's target changed");
+			return StepSpinLook(w, hitch);
 		}
 
 		// Auto-tune's turn after a pair: over once it has held placement and let go (its lever trial), once it has
@@ -890,6 +998,8 @@ namespace Placement
 				m_usual_waits = plan.waits;
 				m_usual_overslept.clear();
 				m_usual_measured = 0;
+				m_asleep_late.clear();
+				m_asleep_guest.clear();
 			}
 			const std::array<double, kWaitGroupCount> in_frame = OversleptInFrame(w, plan);
 			if (HasSleep(plan))
@@ -897,6 +1007,9 @@ namespace Placement
 				const double usual = m_usual_longest.size() >= 4 ? Median(m_usual_longest) : 0.0;
 				const double excess = (usual > 0 && w.longest_frame_ms > 0) ? std::max(0.0, w.longest_frame_ms - usual) : 0.0;
 				counted = w.late && OversleptPastUsual(in_frame, excess);
+				PushBounded(m_asleep_late, w.late ? 1.0 : 0.0, m_policy.spin_look_max_windows);
+				if (w.guest)
+					PushBounded(m_asleep_guest, *w.guest, m_policy.spin_look_max_windows);
 				SleepEntry& e = EntryFor(plan.waits);
 				e.asleep.windows++;
 				if (counted)
@@ -920,7 +1033,7 @@ namespace Placement
 			// the sleeping wait's doing.
 			if (m_state == State::Watching)
 			{
-				if (std::optional<ControllerAction> a = GuardSleep(counted))
+				if (std::optional<ControllerAction> a = GuardSleep())
 					return *a;
 			}
 			// Not between the two looks of a pair: the second starts from the plan before the first, owner included. Not in

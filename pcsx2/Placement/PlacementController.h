@@ -89,10 +89,12 @@
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
 // oversleeping past what they oversleep in this session's windows without one (ControllerWindow::overslept,
 // oversleep_floor_ms). Until a verdict a sleep is undecided, and a kept undecided sleep is on: a boot starts with it,
-// and a counted late frame only counts. Off for good needs verdict_min_windows windows asleep and its last
-// kOffLateFrames counted late frames within (kOffLateFrames - 1) x off_every_windows windows of each other, or
-// look_misses looks that missed their saving; no plan with all of its groups asleep is then tried or kept. The verdict
-// holds until the record is reset.
+// and a counted late frame only counts. When verdict_min_windows windows asleep and its last kOffLateFrames counted
+// late frames within (kOffLateFrames - 1) x off_every_windows windows of each other call for it, its waits spin for a
+// spin look first (spin_look_windows): off for good only when windows with a late frame were clearly fewer spinning
+// than asleep just before; otherwise the sleep stays and its recent counted late frames are cleared. look_misses looks
+// that missed their saving rule a sleep off too. No plan with all of a ruled-off sleep's groups asleep is then tried or
+// kept. The verdict holds until the record is reset.
 //
 // Speed is read against real time (ReadWindowSpeed). With no limit, a turbo or fast-forward target or a nominal speed
 // over 100%, a game at or above real time is at full speed: no structural trial, and no free trial either,
@@ -234,6 +236,21 @@ namespace Placement
 		uint32_t oversleep_windows = 80;
 		uint32_t oversleep_min_windows = 16;
 		uint32_t usual_windows = 20;
+		/// The spin look before a sleep is ruled off for late frames: the plan with those waits spinning, for as many
+		/// windows as the stretch asleep just before it that it is compared with. That stretch is the last
+		/// spin_look_windows windows asleep, longer where they hold fewer than spin_look_late windows with a late frame
+		/// (the shortest one that holds them, up to spin_look_max_windows); the look waits until the set has had that
+		/// many since its waits last changed or its last look. Off for good when, of the late windows in the two, so
+		/// many fell asleep that a fair coin would put that many on one side less often than spin_look_alpha. Every
+		/// late window counts, not only the counted ones. God of War II on the RG 55G1 at 98 to 99% speed misses a
+		/// vsync in 16 to 25% of its windows asleep and as often spinning, and the oversleep figure cannot tell its
+		/// slips from the sleep's: on the counts alone it lost its sleep in the second boot. Over 200 windows each, a
+		/// game late in 16% of them either way is ruled off in 0.2% of looks, a sleep that doubles that to 32% in 77%,
+		/// one from 25% to 50% in 97%. Eight late windows asleep and none spinning is the least that rules off.
+		uint32_t spin_look_windows = 200;
+		uint32_t spin_look_max_windows = 600;
+		uint32_t spin_look_late = 12;
+		double spin_look_alpha = 0.005;
 
 		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
 		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3); in the first
@@ -720,12 +737,15 @@ namespace Placement
 		/// made a frame `excess` ms over the usual one. A set still without a usual after twice oversleep_min_windows
 		/// windows is judged by its whole oversleep.
 		bool OversleptPastUsual(const std::array<double, kWaitGroupCount>& in_frame, double excess) const;
-		/// A kept plan with a sleeping wait saw a late frame its waits could have made: ruled off when the counts say so.
-		std::optional<ControllerAction> GuardSleep(bool counted);
+		/// The counts would rule the sleep in effect off: a spin look starts, where it can.
+		std::optional<ControllerAction> GuardSleep();
+		/// A window of the spin look; its end.
+		ControllerAction StepSpinLook(const ControllerWindow& w, bool hitch);
+		/// `off`: the verdict (ruled off, or the sleep stays with its recent counted late frames cleared); empty: the
+		/// look decided nothing.
+		ControllerAction EndSpinLook(std::optional<bool> off, std::string why);
 		/// The entry for `waits`, made where there is none.
 		SleepEntry& EntryFor(const std::array<Wait, kWaitGroupCount>& waits);
-		/// The entry's verdict, reached now where the counts are enough; a verdict reached is final.
-		SleepVerdict Decide(SleepEntry& e);
 		std::string CountsText(const SleepEntry& e) const;
 		/// `plan` has asleep all the groups of a sleep ruled off.
 		bool SleepRuledOff(const Plan& plan) const;
@@ -767,6 +787,25 @@ namespace Placement
 		std::vector<std::array<double, kWaitGroupCount>> m_usual_overslept;
 		/// Windows counted under m_usual_waits since m_usual_overslept last started over, late ones included.
 		uint32_t m_usual_measured = 0;
+		/// The last counted windows under m_usual_waits while they sleep (1 where one was late), and their game work,
+		/// since the waits changed or the last spin look: the stretch a spin look is compared with.
+		std::vector<double> m_asleep_late;
+		std::vector<GuestLoad> m_asleep_guest;
+		/// The spin look in flight: the plan it puts back or rules off, what is left of its settle, the stretch asleep
+		/// it is compared with (its length, late windows and game work), and what it has counted.
+		struct SpinLook
+		{
+			Plan asleep;
+			double settle_left = 0;
+			uint32_t length = 0;
+			uint32_t late_asleep = 0;
+			std::vector<GuestLoad> guest_asleep;
+			uint32_t windows = 0;
+			uint32_t late = 0;
+			uint32_t stalled = 0;
+			std::vector<GuestLoad> guest;
+		};
+		std::optional<SpinLook> m_spin_look;
 		std::optional<SecondLook> m_second_look;
 		std::optional<Bracket> m_bracket;
 

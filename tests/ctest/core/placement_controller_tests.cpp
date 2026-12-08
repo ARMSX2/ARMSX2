@@ -2057,12 +2057,12 @@ TEST(PlacementController, EachSetOfSleepingWaitsIsJudgedAgainstItsOwnUsualOversl
 
 TEST(PlacementController, ASleepUnderWhichEveryWindowIsLateIsJudgedByItsWholeOversleep)
 {
-	// The limiter 3 ms late into every frame and every window late, the frames of the usual length: the set has no
-	// window without a late frame to learn its usual from. After twice the windows the usual needs it is judged by its
-	// whole oversleep, and ruled off.
+	// The limiter 3 ms late into every frame and every window late while it sleeps, the frames of the usual length: the
+	// set has no window without a late frame to learn its usual from. After twice the windows the usual needs it is
+	// judged by its whole oversleep, and ruled off after its spin look, where no window is late.
 	Rig rig;
 	const Plan asleep = LimiterAsleep(rig);
-	rig.late_of = [](const Plan&) { return true; };
+	rig.late_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
 	rig.overslept_of = [](const Plan&) { return LimiterOverslept(3.0); };
 	BeginOn(rig, asleep, {});
 	std::optional<ControllerAction> off;
@@ -2076,12 +2076,110 @@ TEST(PlacementController, ASleepUnderWhichEveryWindowIsLateIsJudgedByItsWholeOve
 			off = a;
 	}
 	ASSERT_TRUE(off.has_value());
-	EXPECT_EQ(lines, 1u) << "one line, the verdict's";
+	EXPECT_EQ(lines, 2u) << "two lines, the spin look's and the verdict's";
 	EXPECT_EQ(off->plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 	const SleepEntry& e = *EntryOf(*off->sleep_counts, asleep);
 	const uint32_t wait = 2 * ControllerPolicy{}.oversleep_min_windows;
 	EXPECT_EQ(e.asleep.late, e.asleep.windows - wait) << "nothing counted in the first " << wait << " windows";
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+}
+
+namespace
+{
+	/// God of War II on the RG 55G1 at 98 to 99% speed: a window in five misses a vsync with a frame of the usual
+	/// length, asleep and (where `spin_late`) spinning alike. Asleep, the limiter wakes 15 ms late into one of those
+	/// windows in ten: counted, three in 75 s. Feeds until the controller spins the limiter to compare (that action),
+	/// or 600 s.
+	std::optional<ControllerAction> FeedUntilSpinLook(Rig& rig, bool spin_late, int& k, bool& late)
+	{
+		rig.late_of = [&k, &late, spin_late](const Plan& p) {
+			const bool asleep = p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+			return late = (++k % 5 == 0) && (asleep || spin_late);
+		};
+		rig.overslept_of = [&k, &late](const Plan& p) {
+			const bool asleep = p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep;
+			return LimiterOverslept(asleep && late && k % 50 == 0 ? 15.0 : 0.0);
+		};
+		for (double t = 0; t < 600.0; t += 0.5)
+		{
+			const ControllerAction a = rig.Feed();
+			if (a.kind == Kind::Undo && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Spin)
+				return std::nullopt; // ruled off without a look
+			if (a.kind == Kind::StartTrial && a.plan.WaitOf(WaitGroup::FrameLimiter) == Wait::Spin)
+				return a;
+		}
+		return std::nullopt;
+	}
+} // namespace
+
+TEST(PlacementController, ASleepIsNotRuledOffForLateFramesSpinningHasAsOften)
+{
+	// The counts would rule the limiter's sleep off, but spinning it in the same stretch of game misses vsyncs as
+	// often: the sleep stays, its recent counted late frames are cleared and its windows kept.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	int k = 0;
+	bool late = false;
+	BeginOn(rig, asleep, {});
+	const std::optional<ControllerAction> look = FeedUntilSpinLook(rig, true, k, late);
+	ASSERT_TRUE(look.has_value()) << "a spin look before any rule-off";
+	ASSERT_TRUE(look->sleep_counts.has_value());
+	const uint32_t windows = EntryOf(*look->sleep_counts, asleep)->asleep.windows;
+	const ControllerAction end = rig.FeedUntilAction(400.0);
+	EXPECT_EQ(end.kind, Kind::Undo) << end.reason;
+	EXPECT_EQ(end.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << end.reason;
+	ASSERT_TRUE(end.sleep_counts.has_value()) << end.reason;
+	const SleepEntry& e = *EntryOf(*end.sleep_counts, asleep);
+	EXPECT_EQ(e.verdict, SleepVerdict::Undecided);
+	EXPECT_EQ(e.recent, (std::array<uint32_t, kOffLateFrames>{})) << "the recent counted late frames are cleared";
+	EXPECT_EQ(e.asleep.windows, windows) << "the look's windows count toward no sleep, and the sleep's are kept";
+	rig.FeedFor(30.0);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+}
+
+TEST(PlacementController, ASleepIsRuledOffForLateFramesAfterASpinLookWithFewer)
+{
+	// The same game, late only while the limiter sleeps: the spin look has no late window, and the sleep is ruled off.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	int k = 0;
+	bool late = false;
+	BeginOn(rig, asleep, {});
+	const std::optional<ControllerAction> look = FeedUntilSpinLook(rig, false, k, late);
+	ASSERT_TRUE(look.has_value()) << "a spin look before any rule-off";
+	const ControllerAction end = rig.FeedUntilAction(400.0);
+	EXPECT_EQ(end.kind, Kind::Undo) << end.reason;
+	EXPECT_EQ(end.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin) << end.reason;
+	EXPECT_TRUE(end.store);
+	ASSERT_TRUE(end.sleep_counts.has_value());
+	EXPECT_EQ(EntryOf(*end.sleep_counts, asleep)->verdict, SleepVerdict::Off);
+	EXPECT_NE(end.reason.find("off for good"), std::string::npos) << end.reason;
+	rig.FeedFor(60.0);
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
+}
+
+TEST(PlacementController, AVoidedSpinLookDecidesNothing)
+{
+	// A state load during the spin look: the sleep is put back, and its counts stay as they were.
+	Rig rig;
+	const Plan asleep = LimiterAsleep(rig);
+	int k = 0;
+	bool late = false;
+	BeginOn(rig, asleep, {});
+	const std::optional<ControllerAction> look = FeedUntilSpinLook(rig, false, k, late);
+	ASSERT_TRUE(look.has_value()) << "a spin look before any rule-off";
+	const SleepEntry before = *EntryOf(*look->sleep_counts, asleep);
+	rig.FeedFor(20.0);
+	const std::optional<ControllerAction> cut = rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	ASSERT_TRUE(cut.has_value());
+	rig.Carry(*cut);
+	EXPECT_EQ(cut->kind, Kind::Undo) << cut->reason;
+	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << cut->reason;
+	ASSERT_TRUE(cut->sleep_counts.has_value());
+	const SleepEntry& after = *EntryOf(*cut->sleep_counts, asleep);
+	EXPECT_EQ(after.verdict, SleepVerdict::Undecided);
+	EXPECT_EQ(after.recent, before.recent) << "nothing decided";
+	EXPECT_EQ(after.asleep, before.asleep);
 }
 
 TEST(PlacementController, ASleepIsRuledOffOnThreeCountedLateFramesAtLeastOnceInFiveMinutes)
@@ -2107,7 +2205,7 @@ TEST(PlacementController, ASleepIsRuledOffOnThreeCountedLateFramesAtLeastOnceInF
 			off = a;
 	}
 	ASSERT_TRUE(off.has_value());
-	EXPECT_EQ(lines, 1u) << "one line, the verdict's";
+	EXPECT_EQ(lines, 2u) << "two lines, the spin look's and the verdict's";
 	EXPECT_EQ(off->kind, Kind::Undo) << off->reason;
 	const SleepEntry& e = *EntryOf(*off->sleep_counts, asleep);
 	EXPECT_GE(e.asleep.late, 3u);
@@ -2146,9 +2244,10 @@ TEST(PlacementController, ASleepIsRuledOffOnThreeCountedLateFramesAtLeastOnceInF
 
 TEST(PlacementController, ASleepThatTurnsBadAfterALongCleanRecordIsRuledOffOnItsRecentLateFrames)
 {
-	// 20 hours of clean play asleep on a layout, then a scene where the limiter oversleeps into a late frame every 30 s.
-	// A rate over the whole record would need some 270 of them, over two hours of stutter: the last three counted late
-	// frames decide, within minutes.
+	// 20 hours of clean play asleep on a layout, then a scene where the limiter oversleeps into a late frame every 30
+	// s. A rate over the whole record would need some 270 of them, over two hours of stutter: the last three counted
+	// late frames call the spin look, which decides, within minutes (the look needs a stretch asleep with 12 late
+	// windows, here its longest, 600 windows).
 	Rig rig;
 	const Plan asleep = LimiterAsleep(rig);
 	SleepCounts record;
@@ -2159,11 +2258,11 @@ TEST(PlacementController, ASleepThatTurnsBadAfterALongCleanRecordIsRuledOffOnIts
 	rig.longest_of = [&](const Plan&) { return late ? 46.0 : 31.5; };
 	rig.overslept_of = [&](const Plan&) { return LimiterOverslept(late ? 15.0 : 0.0); };
 	BeginOn(rig, asleep, record);
-	rig.FeedFor(300.0);
+	rig.FeedFor(900.0);
 	ASSERT_TRUE(rig.counts.has_value());
 	EXPECT_EQ(EntryOf(*rig.counts, asleep)->verdict, SleepVerdict::Off);
 	EXPECT_EQ(rig.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
-	EXPECT_LE(EntryOf(*rig.counts, asleep)->asleep.late, 4u) << "on its third or fourth counted late frame";
+	EXPECT_LE(EntryOf(*rig.counts, asleep)->asleep.late, 12u) << "within its first dozen counted late frames";
 }
 
 TEST(PlacementController, TheLogSaysOneLinePerVerdictNeverOnePerWindow)
@@ -2186,10 +2285,11 @@ TEST(PlacementController, TheLogSaysOneLinePerVerdictNeverOnePerWindow)
 	EXPECT_EQ(EntryOf(*rig.counts, asleep)->asleep.late, 0u);
 	EXPECT_GE(EntryOf(*rig.counts, asleep)->asleep.windows, 1100u);
 
-	// The same scene with every late frame overslept: one line, the verdict's, and nothing after it.
+	// The same scene with every late frame overslept, and none while the limiter spins: two lines, the spin look's and
+	// the verdict's, and nothing after them.
 	Rig off;
 	LimiterAsleep(off);
-	off.late_of = [](const Plan&) { return true; };
+	off.late_of = [](const Plan& p) { return p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep; };
 	off.fps_of = [](const Plan&) { return 57.5; };
 	off.longest_of = [](const Plan&) { return 33.4; };
 	off.overslept_of = [](const Plan&) { return LimiterOverslept(4.0); };
@@ -2197,7 +2297,7 @@ TEST(PlacementController, TheLogSaysOneLinePerVerdictNeverOnePerWindow)
 	said = 0;
 	for (double t = 0; t < 600.0; t += 0.5)
 		said += !off.Feed().reason.empty();
-	EXPECT_EQ(said, 1u);
+	EXPECT_EQ(said, 2u);
 	EXPECT_EQ(off.in_effect.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 }
 
@@ -3780,24 +3880,27 @@ TEST(PlacementDeviceChains, ShadowOfTheColossusOnTheRg55g1)
 
 TEST(PlacementDeviceChains, ASleepThatOversleepsIntoLateFramesIsRuledOff)
 {
-	// The same Shadow of the Colossus chain where the limiter's waits wake 18 ms late at that moment (a woken EE waiting out
-	// another thread's time slice): the 51 ms frame is now the sleep's. Ruled off once the windows and the rate allow, in
-	// one line, and every boot after it starts spinning.
+	// The same Shadow of the Colossus chain where the limiter's waits wake 18 ms late at that moment and every 5 s
+	// after it (a woken EE waiting out another thread's time slice): the 51 ms frames are now the sleep's. Ruled off
+	// once the windows, the rate and a spin look allow, and every boot after it starts spinning. The spin look needs a
+	// stretch asleep holding a dozen late windows and as long a look within one boot, so the moment repeats and the
+	// later boots run 240 s.
 	DeviceChain c;
 	c.cpu_spin = 34.3;
 	c.cpu_sleep = 31.0;
 	c.usual_ms = 35.5;
-	c.boots = std::vector<double>(20, 90.0);
+	c.boots = std::vector<double>(20, 240.0);
 	c.boots[0] = 120.0;
-	c.late_ms = [](size_t, double t, bool asleep) { return asleep && t == 57.5 ? 51.0 : 0.0; };
-	c.overslept_ms = [](size_t, double t) { return t == 57.5 ? 18.0 : 0.0; };
+	const auto moment = [](double t) { return t >= 57.5 && std::fmod(t - 57.5, 5.0) == 0.0; };
+	c.late_ms = [moment](size_t, double t, bool asleep) { return asleep && moment(t) ? 51.0 : 0.0; };
+	c.overslept_ms = [moment](size_t, double t) { return moment(t) ? 18.0 : 0.0; };
 	const std::vector<BootOutcome> chain = ReplayChain(c);
 	std::printf("%s", Describe("Shadow of the Colossus, RG 55G1, chain c1, the limiter oversleeping at 57.5 s", chain).c_str());
 	size_t off_boot = 0;
 	for (size_t b = 0; b < chain.size() && !off_boot; b++)
 		off_boot = LimiterVerdict(chain[b]) == SleepVerdict::Off ? b + 1 : 0;
 	ASSERT_NE(off_boot, 0u) << "ruled off within 20 boots";
-	EXPECT_GE(off_boot, 3u) << "not before three counted frames";
+	EXPECT_GE(LimiterLate(chain[off_boot - 1]), 3u) << "not before three counted frames";
 	for (size_t b = off_boot; b < chain.size(); b++)
 	{
 		EXPECT_FALSE(chain[b].start_asleep) << "boot " << b + 1;
