@@ -3616,7 +3616,7 @@ void GSDeviceVK::UpdateFrameGeneration()
 bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 {
 	// The swap chain asks for frame generation's extra images, and SelectPresentMode forces FIFO,
-	// only when GSConfig.LsfgEnabled is on as the chain is built. Turned on later (the pause menu, a
+	// only when GSLsfg::SwapChainWanted() as the chain is built. Turned on later (the pause menu, a
 	// per-game setting) the chain is MAILBOX when vsync is off, where the real frame replaces each
 	// generated one, and may have no image to spare, where no generation runs. Either way it reports
 	// "active" and displays only real frames.
