@@ -89,25 +89,6 @@ namespace Placement
 		return mask;
 	}
 
-	std::optional<u64> ParseCpusAllowed(std::string_view status_text)
-	{
-		// "Cpus_allowed:\tff" -- not "Cpus_allowed_list:", which the prefix with the colon excludes.
-		static constexpr std::string_view key = "Cpus_allowed:";
-		size_t pos = 0;
-		while (pos < status_text.size())
-		{
-			const size_t eol = status_text.find('\n', pos);
-			const std::string_view line =
-				status_text.substr(pos, (eol == std::string_view::npos ? status_text.size() : eol) - pos);
-			if (line.substr(0, key.size()) == key)
-				return ParseHexCpuMask(line.substr(key.size()));
-			if (eol == std::string_view::npos)
-				break;
-			pos = eol + 1;
-		}
-		return std::nullopt;
-	}
-
 	std::optional<u64> ParseCpuList(std::string_view text)
 	{
 		text = Trim(text);
@@ -224,29 +205,13 @@ namespace Placement
 
 		// The text after the comm starts at field 3 (state).
 		TaskStat out;
-		bool have_utime = false, have_stime = false, have_cpu = false;
+		bool have_cpu = false;
 		for (int field = 3; field <= 39; field++)
 		{
 			const std::string_view f = NextField(text);
 			if (f.empty())
 				return std::nullopt;
-			if (field == 14)
-			{
-				const auto v = ParseNumber<u64>(f);
-				if (!v)
-					return std::nullopt;
-				out.utime_ticks = *v;
-				have_utime = true;
-			}
-			else if (field == 15)
-			{
-				const auto v = ParseNumber<u64>(f);
-				if (!v)
-					return std::nullopt;
-				out.stime_ticks = *v;
-				have_stime = true;
-			}
-			else if (field == 39)
+			if (field == 39)
 			{
 				const auto v = ParseNumber<int>(f);
 				if (!v)
@@ -255,7 +220,7 @@ namespace Placement
 				have_cpu = true;
 			}
 		}
-		if (!have_utime || !have_stime || !have_cpu)
+		if (!have_cpu)
 			return std::nullopt;
 		return out;
 	}

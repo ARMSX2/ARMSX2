@@ -19,29 +19,6 @@
 
 namespace
 {
-	// The tail of /proc/self/status on the M2 (Fedora Asahi, 6.19), tabs as the kernel writes them.
-	constexpr const char* kStatusM2 =
-		"Name:\tcat\n"
-		"Umask:\t0022\n"
-		"State:\tR (running)\n"
-		"Threads:\t1\n"
-		"Speculation_Store_Bypass:\tthread vulnerable\n"
-		"SpeculationIndirectBranch:\tunknown\n"
-		"Cpus_allowed:\tfff\n"
-		"Cpus_allowed_list:\t0-11\n"
-		"Mems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,"
-		"00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\n"
-		"Mems_allowed_list:\t0\n"
-		"voluntary_ctxt_switches:\t1\n"
-		"nonvoluntary_ctxt_switches:\t0\n";
-
-	// An Android kernel built with NR_CPUS above 32 prints the mask in comma-separated groups. A
-	// foreground app on the Retroid Duo is allowed cpu3-7.
-	constexpr const char* kStatusGroups =
-		"Name:\tCPU Thread\n"
-		"Cpus_allowed:\t00000000,000000f8\n"
-		"Cpus_allowed_list:\t3-7\n";
-
 	// /proc/self/task/<tid>/stat of a thread whose name has a space, as "GS Back" does.
 	constexpr const char* kStatGsBack =
 		"174781 (GS Back) S 174776 174781 174776 0 -1 4194304 91 0 0 0 1234 56 0 0 20 0 1 0 38735752 "
@@ -72,20 +49,6 @@ TEST(PlacementHostView, HexMaskRejectsGarbage)
 	EXPECT_FALSE(Placement::ParseHexCpuMask("123456789"));
 }
 
-TEST(PlacementHostView, CpusAllowedFromStatus)
-{
-	EXPECT_EQ(Placement::ParseCpusAllowed(kStatusM2), 0xfffu);
-	EXPECT_EQ(Placement::ParseCpusAllowed(kStatusGroups), 0xf8u);
-}
-
-TEST(PlacementHostView, CpusAllowedIsNotTheListLine)
-{
-	EXPECT_FALSE(Placement::ParseCpusAllowed("Cpus_allowed_list:\t0-11\n"));
-	EXPECT_FALSE(Placement::ParseCpusAllowed(""));
-	// Last line without a newline.
-	EXPECT_EQ(Placement::ParseCpusAllowed("Name:\tx\nCpus_allowed:\t3"), 0x3u);
-}
-
 TEST(PlacementHostView, SchedStat)
 {
 	// /proc/thread-self/schedstat on the M2.
@@ -104,8 +67,6 @@ TEST(PlacementHostView, TaskStatFieldsAfterACommWithSpaces)
 {
 	const auto s = Placement::ParseTaskStat(kStatGsBack);
 	ASSERT_TRUE(s);
-	EXPECT_EQ(s->utime_ticks, 1234u);
-	EXPECT_EQ(s->stime_ticks, 56u);
 	EXPECT_EQ(s->last_cpu, 6);
 }
 

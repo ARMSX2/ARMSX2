@@ -47,7 +47,7 @@ namespace ThreadObserver
 		// confined windows (ThreadWindow::confined). The wake is not tied to the frame: a thread read at vsync has
 		// always just woken.
 		constexpr auto kWindowInterval = std::chrono::milliseconds(500);
-		constexpr size_t kMaxClasses = 8;
+		using Placement::kMaxClasses;
 
 		// What a registered thread publishes about itself. Guarded by s_threads_mutex, which the
 		// owner holds to register and unregister, so the spin counter is never read after its
@@ -732,8 +732,12 @@ namespace ThreadObserver
 	void UnregisterCallingThread(Role role)
 	{
 		{
+			// Only the thread that holds the slot clears it.
 			std::unique_lock lock(s_threads_mutex);
-			s_threads[static_cast<size_t>(role)] = {};
+			ThreadSlot& slot = s_threads[static_cast<size_t>(role)];
+			if (slot.tid != Placement::CurrentThreadId())
+				return;
+			slot = {};
 		}
 		if (role == Role::IOP || role == Role::GSBack)
 			Placement::Replan();

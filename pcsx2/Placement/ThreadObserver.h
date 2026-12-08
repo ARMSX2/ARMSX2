@@ -8,7 +8,7 @@
 // runnable without a processor, the processors the thread may use and the share of the window on
 // each capacity class, plus the frame rate, the longest frame and its own processor time. A thread
 // confined to one class is credited with that class without a read; only a thread whose mask spans
-// classes has its last processor sampled, twice a window. Nothing is formatted or logged unless a
+// classes has its last processor sampled, once a window. Nothing is formatted or logged unless a
 // trace is asked for over the debug socket, or the socket asks for the record.
 //
 // The five threads register here, and the placement (PlacementApplier.h) sets their masks through

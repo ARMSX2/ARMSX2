@@ -34,8 +34,6 @@ namespace Placement
 	/// The fields of /proc/<pid>/task/<tid>/stat this module uses.
 	struct TaskStat
 	{
-		u64 utime_ticks = 0; ///< field 14, in clock ticks (sysconf(_SC_CLK_TCK))
-		u64 stime_ticks = 0; ///< field 15
 		int last_cpu = -1; ///< field 39
 	};
 
@@ -43,8 +41,6 @@ namespace Placement
 	/// significant first ("ff", "00000000,000000ff"). Processors 64 and up are dropped.
 	std::optional<u64> ParseHexCpuMask(std::string_view text);
 
-	/// The "Cpus_allowed:" line of a status file.
-	std::optional<u64> ParseCpusAllowed(std::string_view status_text);
 
 	/// A kernel cpu list, as cpuset files print it: "0-3,5,7". Empty text is the empty set.
 	std::optional<u64> ParseCpuList(std::string_view text);

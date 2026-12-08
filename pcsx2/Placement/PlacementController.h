@@ -374,7 +374,6 @@ namespace Placement
 
 	enum class Disturbance : u8
 	{
-		Boot, // a VM started: settle, then a structural trial may follow
 		SceneBreak, // a state load, a reset, an ELF change
 		SettingsChange, // someone else applied settings
 		LayoutChange, // the allowed set changed: what was learned about the old one does not apply
@@ -514,8 +513,6 @@ namespace Placement
 
 		/// Something outside changed the situation. Returns an Undo when a trial was in flight (not remembered).
 		std::optional<ControllerAction> OnDisturbance(Disturbance kind);
-
-		const std::vector<UndecidedSwitch>& Undecided() const { return m_undecided; }
 
 		/// The plan in effect changed by someone else (a settings apply replanned): the controller's view follows it.
 		void NotePlanInEffect(const Plan& plan);

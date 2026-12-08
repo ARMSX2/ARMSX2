@@ -120,8 +120,6 @@ namespace Placement
 		{
 			switch (d)
 			{
-				case Disturbance::Boot:
-					return "boot";
 				case Disturbance::SceneBreak:
 					return "scene break";
 				case Disturbance::SettingsChange:
@@ -370,7 +368,7 @@ namespace Placement
 		DropBracket(); // the baseline after the look would be another scene's
 		m_second_look.reset(); // what it measured was another scene
 		m_yield.reset();
-		if (kind == Disturbance::Boot || kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
+		if (kind == Disturbance::SceneBreak || kind == Disturbance::LayoutChange)
 		{
 			m_opportunity = true;
 			m_fresh_left = 0;

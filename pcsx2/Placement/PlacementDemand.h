@@ -101,7 +101,6 @@ namespace Placement
 		std::optional<Demand> Observe(const DemandWindow& window, const Plan& in_effect);
 
 		const DemandLearned& Learned() const { return m_learned; }
-		const std::vector<ProcessorClass>& Classes() const { return m_classes; }
 
 		/// The classes with the learned speeds in place of the capacity ratios.
 		std::vector<ProcessorClass> CorrectedClasses() const;
