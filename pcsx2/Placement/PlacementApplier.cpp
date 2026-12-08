@@ -16,6 +16,7 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <mutex>
 #include <unordered_map>
@@ -35,10 +36,11 @@ namespace Placement
 			return mask ? fmt::format("0x{:x}", mask) : std::string("-");
 		}
 
-		// Everything below is guarded by s_mutex. Lock order: s_mutex, then ThreadObserver's own locks.
+		// Everything below is guarded by s_mutex. Lock order: s_mutex, then ThreadObserver's own locks, or s_mutex, then
+		// s_view_mutex. The sampler holds s_mutex across system calls (the cpuset probe, the task scan, setting masks).
 		std::recursive_mutex s_mutex;
 		bool s_active = false;
-		std::vector<u32> s_capacity; // per processor, read once per VM
+		std::vector<u32> s_capacity; // per processor: CapacitiesForVm
 		CgroupMounts s_mounts;
 		std::optional<Plan> s_plan;
 		std::optional<Plan> s_desired;
@@ -49,6 +51,32 @@ namespace Placement
 		std::string s_plan_text;
 		std::string s_decisions_text;
 		bool s_reapply_logged = false; // the first put-back under a plan is logged, the rest are not
+		// The structural settings LimitsInEffect reads, as the CPU thread last published them (PublishSettings): the IOP
+		// and GS back threads re-plan at their start and exit while the CPU thread may be loading settings.
+		std::atomic<bool> s_vu1_thread{false};
+		std::atomic<bool> s_iop_threaded{false};
+
+		// A copy of the plan, its host view and its text for the CPU thread's reads once a window (PlanInEffect,
+		// HostViewInEffect, ActivePlanText), which take only s_view_mutex: it is held for copies alone, never across a
+		// system call, so the EE thread never waits on the sampler's system calls. Written with s_mutex held.
+		std::mutex s_view_mutex;
+		std::optional<Plan> s_view_plan;
+		std::optional<HostView> s_view_host;
+		std::string s_view_text = "none";
+
+		// The capacities of the VM's processors, read at its first use (CapacitiesForVm); empty between VMs.
+		std::mutex s_vm_capacity_mutex;
+		std::optional<std::vector<u32>> s_vm_capacity;
+
+		void PublishViewLocked()
+		{
+			std::string text = s_plan_text.empty() ? (s_decisions_text.empty() ? std::string("none") : fmt::format("none; {}", s_decisions_text)) :
+			                                          (s_decisions_text.empty() ? s_plan_text : fmt::format("{}; {}", s_plan_text, s_decisions_text));
+			std::unique_lock lock(s_view_mutex);
+			s_view_plan = s_plan;
+			s_view_host = s_plan ? s_host : std::nullopt;
+			s_view_text = std::move(text);
+		}
 
 		// Helper threads already on the helpers' mask in effect, so a window only touches threads that are new. Sorted.
 		// The lister and both lists keep their storage, so a window that finds no new thread allocates nothing.
@@ -154,6 +182,7 @@ namespace Placement
 				s_reapply_logged = false;
 				Console.WriteLn("Placement: %s; %s", s_plan_text.c_str(), s_decisions_text.c_str());
 			}
+			PublishViewLocked();
 		}
 
 		// The cpuset file, or where it gives nothing, the probe on the calling thread (ChooseBound). Under s_mutex, so a
@@ -185,6 +214,7 @@ namespace Placement
 				TakePlanLocked(*desired);
 			else
 				ApplyPlan(host, limits, s_plan);
+			PublishViewLocked(); // the host view, where no plan was taken
 		}
 	} // namespace
 
@@ -243,11 +273,17 @@ namespace Placement
 	{
 		const auto forced = [](bool on) { return on ? Choice::On : Choice::Off; };
 		Limits limits;
-		limits.iop_thread = forced(ThreadObserver::IsRegistered(ThreadObserver::Role::IOP) &&
-		                           IopThread::g_thread.Mode() == IopThreadMode::Threaded);
+		limits.iop_thread = forced(ThreadObserver::IsRegistered(ThreadObserver::Role::IOP) && s_iop_threaded.load(std::memory_order_acquire));
 		limits.gs_split = forced(ThreadObserver::IsRegistered(ThreadObserver::Role::GSBack));
-		limits.vu1_thread = forced(EmuConfig.Speedhacks.vuThread);
+		limits.vu1_thread = forced(s_vu1_thread.load(std::memory_order_acquire));
 		return limits;
+	}
+
+	void PublishSettings()
+	{
+		s_vu1_thread.store(EmuConfig.Speedhacks.vuThread, std::memory_order_release);
+		s_iop_threaded.store(IopThread::g_thread.Mode() == IopThreadMode::Threaded, std::memory_order_release);
+		Replan();
 	}
 
 	Plan ApplyPlan(const HostView& host, const Limits& limits, const std::optional<Plan>& current)
@@ -271,14 +307,14 @@ namespace Placement
 
 	std::optional<Plan> PlanInEffect()
 	{
-		std::unique_lock lock(s_mutex);
-		return s_plan;
+		std::unique_lock lock(s_view_mutex);
+		return s_view_plan;
 	}
 
 	std::optional<HostView> HostViewInEffect()
 	{
-		std::unique_lock lock(s_mutex);
-		return s_plan ? s_host : std::nullopt;
+		std::unique_lock lock(s_view_mutex);
+		return s_view_host;
 	}
 
 	void ApplyWaits(const Plan& plan)
@@ -287,13 +323,24 @@ namespace Placement
 			SetWaitPolicy(static_cast<WaitGroup>(g), plan.waits[g]);
 	}
 
+	std::vector<u32> CapacitiesForVm()
+	{
+		std::unique_lock lock(s_vm_capacity_mutex);
+		if (!s_vm_capacity)
+			s_vm_capacity = ReadCpuCapacities();
+		return *s_vm_capacity;
+	}
+
 	void Activate()
 	{
+		s_vu1_thread.store(EmuConfig.Speedhacks.vuThread, std::memory_order_release);
+		s_iop_threaded.store(IopThread::g_thread.Mode() == IopThreadMode::Threaded, std::memory_order_release);
 		std::unique_lock lock(s_mutex);
-		s_capacity = ReadCpuCapacities();
+		s_capacity = CapacitiesForVm();
 		s_mounts = ReadCgroupMounts();
 		s_plan.reset();
 		s_active = true;
+		PublishViewLocked();
 		ReplanLocked();
 	}
 
@@ -315,6 +362,9 @@ namespace Placement
 		s_plan_text.clear();
 		s_helpers_placed.clear();
 		s_helpers_placed_mask = 0;
+		PublishViewLocked();
+		std::unique_lock capacity_lock(s_vm_capacity_mutex);
+		s_vm_capacity.reset();
 	}
 
 	void Replan()
@@ -434,15 +484,14 @@ namespace Placement
 
 	std::string ActivePlanText()
 	{
-		std::unique_lock lock(s_mutex);
-		if (s_plan_text.empty())
-			return s_decisions_text.empty() ? std::string("none") : fmt::format("none; {}", s_decisions_text);
-		return s_decisions_text.empty() ? s_plan_text : fmt::format("{}; {}", s_plan_text, s_decisions_text);
+		std::unique_lock lock(s_view_mutex);
+		return s_view_text;
 	}
 
 	void SetDecisionsText(const std::string& text)
 	{
 		std::unique_lock lock(s_mutex);
 		s_decisions_text = text;
+		PublishViewLocked();
 	}
 } // namespace Placement

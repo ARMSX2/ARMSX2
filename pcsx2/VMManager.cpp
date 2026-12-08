@@ -36,6 +36,7 @@
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
+#include "Placement/HostView.h"
 #include "Placement/PlacementApplier.h"
 #include "Placement/PlacementRuntime.h"
 #include "Placement/ThreadObserver.h"
@@ -2658,7 +2659,7 @@ void VMManager::Reset()
 	cpuReset();
 	IopThread::SyncThread();
 	IopThread::ResyncClocks();
-	Placement::Replan();
+	Placement::PublishSettings();
 	hwReset();
 	if (Arcade::IsActive())
 		ResetArcadeBoard();
@@ -4271,7 +4272,7 @@ void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
 
 	// MTVU is one of the structural choices the plan is made under, and the IOP thread may have started or stopped
 	// (CheckForCPUConfigChanges ran first). A plan that has not changed is applied again but not logged again.
-	Placement::Replan();
+	Placement::PublishSettings();
 }
 
 void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
@@ -4835,99 +4836,22 @@ void VMManager::SetTimerResolutionIncreased(bool enabled)
 
 static std::once_flag s_processor_list_initialized;
 
-#if defined(__linux__) || defined(_WIN32)
-
-static u32 GetProcessorIdForProcessor(const cpuinfo_processor* proc)
-{
 #if defined(__linux__)
-	return static_cast<u32>(proc->linux_id);
-#elif defined(_WIN32)
-	return static_cast<u32>(proc->windows_processor_id);
-#else
-	return 0;
-#endif
-}
 
-#if defined(__linux__)
-// Per-CPU scheduler capacity, as the kernel's own EAS uses it. Read with plain POSIX I/O:
-// these sysfs nodes report st_size == 0, so any size-based read comes back EMPTY.
-// Returns 0 when the node is missing (older kernels) or unreadable.
-static u32 ReadCpuSysfsU32(u32 cpu, const char* node)
-{
-	char path[128];
-	std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%u/%s", cpu, node);
-
-	const int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return 0;
-
-	char buf[32] = {};
-	const ssize_t got = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (got <= 0)
-		return 0;
-
-	return static_cast<u32>(std::strtoul(buf, nullptr, 10));
-}
-
-// How "fast" each processor is, on whatever scale we can actually read. Only the RATIO between
-// entries matters, so the three sources never mix within one call:
-//   1. cpu_capacity   — what EAS itself ranks by, and present on Android where the others aren't
-//   2. cpuinfo_max_freq — every cpufreq kernel has it, even without capacity-aware scheduling
-//   3. cpuinfo's frequency — last resort, and 0 on many Android SoCs (hence the two above)
-// An all-zero result means "we cannot tell the clusters apart", which callers must treat as
-// "do not confine anything" rather than guessing.
-static std::vector<u32> GetProcessorWeights()
-{
-	const u32 count = cpuinfo_get_processors_count();
-	std::vector<u32> weights(count, 0);
-
-	for (const char* node : {"cpu_capacity", "cpufreq/cpuinfo_max_freq"})
-	{
-		bool any = false;
-		for (u32 i = 0; i < count; i++)
-		{
-			const cpuinfo_processor* proc = cpuinfo_get_processor(i);
-			if (!proc)
-				continue;
-			weights[i] = ReadCpuSysfsU32(GetProcessorIdForProcessor(proc), node);
-			any |= (weights[i] != 0);
-		}
-		if (any)
-			return weights;
-	}
-
-	for (u32 i = 0; i < count; i++)
-	{
-		const cpuinfo_processor* proc = cpuinfo_get_processor(i);
-		weights[i] = (proc && proc->core) ? proc->core->frequency : 0;
-	}
-	return weights;
-}
-
-// Reads each processor's capacity and hands the table to IopThread::PerformanceMask, which decides the tier
-// (and says why it is not simply the fastest cluster).
-static std::vector<IopThread::CpuCapacity> ReadCpuCapacities()
-{
-	const std::vector<u32> weights = GetProcessorWeights();
-	std::vector<IopThread::CpuCapacity> cpus;
-	cpus.reserve(weights.size());
-	for (u32 i = 0; i < weights.size(); i++)
-	{
-		const cpuinfo_processor* proc = cpuinfo_get_processor(i);
-		if (!proc)
-			continue;
-		cpus.push_back({GetProcessorIdForProcessor(proc), weights[i], proc->smt_id == 0});
-	}
-	return cpus;
-}
-
+// The performance tier (IopThread::PerformanceMask) of the capacities the thread placement reads.
 static u64 GetPerformanceCoresMask()
 {
-	return IopThread::PerformanceMask(ReadCpuCapacities());
+	const std::vector<u32> capacity = Placement::ReadCpuCapacities();
+	std::vector<IopThread::CpuCapacity> cpus;
+	cpus.reserve(capacity.size());
+	for (u32 cpu = 0; cpu < capacity.size(); cpu++)
+		cpus.push_back({cpu, capacity[cpu], true});
+	return IopThread::PerformanceMask(cpus);
 }
 
 #endif
+
+#if defined(__linux__) || defined(_WIN32)
 
 static void InitializeProcessorList()
 {
@@ -5017,8 +4941,7 @@ bool VMManager::Internal::VU1ThreadDefaultForHost()
 u64 VMManager::Internal::GetPerformanceCoreMask()
 {
 #if defined(__linux__)
-	EnsureCPUInfoInitialized(); // callable before the VM exists: the settings defaults and migration ask it
-	return GetPerformanceCoresMask();
+	return GetPerformanceCoresMask(); // callable before the VM exists: the settings defaults and migration ask it
 #else
 	return 0; // no capacity source: the cores cannot be told apart, so Threaded is not offered
 #endif

@@ -625,7 +625,7 @@ namespace ThreadObserver
 			if (const u64 process_mask = Placement::GetAffinity(Placement::MainThreadId()))
 				Placement::SetAffinity(Placement::CurrentThreadId(), process_mask);
 			{
-				const std::vector<u32> capacity = Placement::ReadCpuCapacities();
+				const std::vector<u32> capacity = Placement::CapacitiesForVm();
 				st.classes = Placement::DeriveClasses(Placement::MakeHostView(std::nullopt, capacity, Placement::ConfiguredProcessorCount()));
 				std::vector<u32> class_capacity;
 				for (const Placement::ProcessorClass& c : st.classes)

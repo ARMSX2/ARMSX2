@@ -115,7 +115,7 @@ namespace Placement
 
 		HostView ReadHostNow()
 		{
-			static const std::vector<u32> capacity = ReadCpuCapacities();
+			const std::vector<u32> capacity = CapacitiesForVm();
 			return MakeHostView(ReadBound(capacity), capacity, ConfiguredProcessorCount());
 		}
 

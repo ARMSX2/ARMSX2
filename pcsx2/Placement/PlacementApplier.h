@@ -53,9 +53,9 @@ namespace Placement
 	/// Who decided the three threads (Placement::DescribeDecisions), added to the plan's log line and to ActivePlanText.
 	void SetDecisionsText(const std::string& text);
 
-	/// The structural choices in effect, as forced values. In this step the settings and the game database decide
-	/// them exactly as before, and the planner decides masks only: the IOP thread is On while a concurrent IOP
-	/// thread runs, the split while the GS back thread runs, the VU1 thread with MTVU.
+	/// The structural choices in effect, as forced values: the IOP thread is On while a concurrent IOP thread runs, the
+	/// split while the GS back thread runs, the VU1 thread with MTVU. The settings are read as the CPU thread last
+	/// published them (Activate, PublishSettings), never on the thread that asks.
 	Limits LimitsInEffect();
 
 	/// The only function that sets the masks of the EE, GS front, GS back, VU1, IOP and helper threads. Returns the
@@ -75,6 +75,11 @@ namespace Placement
 	/// Puts the plan's wait groups in effect (WaitPolicy.h). A policy the debug socket forces stays in effect over it.
 	void ApplyWaits(const Plan& plan);
 
+	/// Each processor's capacity (ReadCpuCapacities), read once per VM at its first use and then the same table for the
+	/// runtime, the applier and the sampler until Deactivate: a processor whose reading changes meanwhile cannot put
+	/// them on different layouts.
+	std::vector<u32> CapacitiesForVm();
+
 	/// VM boot: reads the host view and the limits in effect and applies a plan. From then on until Deactivate the
 	/// placement keeps itself current. Deactivate drops the plan and puts every thread back on the whole cpuset.
 	void Activate();
@@ -82,6 +87,9 @@ namespace Placement
 
 	/// Plans again with the inputs of now and the plan in effect as `current`. Nothing happens while no VM runs.
 	void Replan();
+	/// The CPU thread, after it applied settings or reset the VM: publishes the VU1 thread setting and the IOP thread's
+	/// mode for LimitsInEffect, then plans again.
+	void PublishSettings();
 
 	/// Once a window, from the observation sampler: the cpuset file's bound and each thread's mask as the kernel reports
 	/// them, empty where not read this window. On a `full` window the bound is read and the helpers' mask is put on
