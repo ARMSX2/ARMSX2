@@ -818,6 +818,7 @@
  "gamedb.title": "تنظیمات پایگاه‌داده GameDB برای این بازی",
  "gamedb.value.paletteWithFullPreload": "روشن، با پیش‌بارگذاری کامل بافت",
  "legend.gameDb": "تنظیم‌شده توسط پایگاه‌داده GameDB",
+ "legend.gameOwn": "تنظیم‌شده برای این بازی",
  "legend.changed": "متفاوت از پیش‌فرض",
  "games.addToHome": "افزودن به صفحه اصلی",
  "games.addToHome.unsupported": "این لانچر از افزودن میان‌بر به صفحه اصلی پشتیبانی نمی‌کند.",

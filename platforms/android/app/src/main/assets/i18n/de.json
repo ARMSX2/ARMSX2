@@ -616,6 +616,7 @@
  "gamedb.title": "Spieldatenbank-Einstellungen für dieses Spiel",
  "gamedb.value.paletteWithFullPreload": "An, mit vollem Textur-Preloading",
  "legend.gameDb": "Von der Spieldatenbank gesetzt",
+ "legend.gameOwn": "Für dieses Spiel gesetzt",
  "legend.changed": "Vom Standard abweichend",
  "games.addToHome": "Zum Startbildschirm hinzufügen",
  "games.addToHome.unsupported": "Dieser Launcher unterstützt keine Verknüpfungen auf dem Startbildschirm.",

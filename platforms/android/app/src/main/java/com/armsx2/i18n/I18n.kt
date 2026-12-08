@@ -1535,6 +1535,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "gamedb.value.paletteWithFullPreload" to "On with full texture preloading",
     "legend.gameDb" to "Set by the game database",
     "legend.changed" to "Changed from default",
+    "legend.gameOwn" to "Set for this game",
     "perf.hack.deferVuWrites" to "Defer VU Writes",
     "perf.hack.fastCdvd" to "Fast CDVD",
     "perf.hack.instantVu1" to "Instant VU1",

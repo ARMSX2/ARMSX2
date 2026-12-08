@@ -759,6 +759,7 @@
  "gamedb.title": "Ustawienia bazy danych gier dla tej gry",
  "gamedb.value.paletteWithFullPreload": "Włączone, z pełnym wstępnym ładowaniem tekstur",
  "legend.gameDb": "Ustawione przez bazę danych gier",
+ "legend.gameOwn": "Ustawione dla tej gry",
  "legend.changed": "Inne niż domyślne",
  "games.addToHome": "Dodaj do ekranu głównego",
  "games.addToHome.unsupported": "Ten launcher nie obsługuje dodawania skrótów do ekranu głównego.",

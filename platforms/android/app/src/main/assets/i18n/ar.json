@@ -759,6 +759,7 @@
  "gamedb.title": "إعدادات قاعدة بيانات الألعاب لهذه اللعبة",
  "gamedb.value.paletteWithFullPreload": "تشغيل مع تحميل مسبق كامل للنقوش",
  "legend.gameDb": "تم الضبط بواسطة قاعدة بيانات الألعاب",
+ "legend.gameOwn": "تم الضبط لهذه اللعبة",
  "legend.changed": "يختلف عن الافتراضي",
  "games.addToHome": "إضافة إلى الشاشة الرئيسية",
  "games.addToHome.unsupported": "لا يدعم هذا المُشغّل إضافة اختصارات إلى الشاشة الرئيسية.",

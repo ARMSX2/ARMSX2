@@ -759,6 +759,7 @@
  "gamedb.title": "การตั้งค่าจากฐานข้อมูลเกมสำหรับเกมนี้",
  "gamedb.value.paletteWithFullPreload": "เปิด พร้อม preload texture แบบเต็ม",
  "legend.gameDb": "ตั้งค่าโดยฐานข้อมูลเกม",
+ "legend.gameOwn": "ตั้งค่าสำหรับเกมนี้",
  "legend.changed": "ต่างจากค่าเริ่มต้น",
  "games.addToHome": "เพิ่มไปยังหน้าจอหลัก",
  "games.addToHome.unsupported": "launcher นี้ไม่รองรับการเพิ่มทางลัดไปยังหน้าจอหลัก",

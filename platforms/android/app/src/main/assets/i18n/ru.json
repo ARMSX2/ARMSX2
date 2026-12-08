@@ -817,6 +817,7 @@
   "gamedb.title": "Настройки базы данных игр для этой игры",
   "gamedb.value.paletteWithFullPreload": "Вкл. с полной предзагрузкой текстур",
   "legend.gameDb": "Задано базой данных игр",
+  "legend.gameOwn": "Задано для этой игры",
   "legend.changed": "Не по умолчанию",
   "games.addToHome": "Добавить на главный экран",
   "games.addToHome.unsupported": "Этот лаунчер не поддерживает добавление ярлыков на главный экран.",

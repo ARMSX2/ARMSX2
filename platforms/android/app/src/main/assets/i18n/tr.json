@@ -759,6 +759,7 @@
  "gamedb.title": "Bu oyun için oyun veritabanı ayarları",
  "gamedb.value.paletteWithFullPreload": "Açık, tam doku ön yüklemesiyle",
  "legend.gameDb": "Oyun veritabanı tarafından ayarlandı",
+ "legend.gameOwn": "Bu oyun için ayarlandı",
  "legend.changed": "Varsayılandan farklı",
  "games.addToHome": "Ana ekrana ekle",
  "games.addToHome.unsupported": "Bu başlatıcı ana ekrana kısayol eklemeyi desteklemiyor.",

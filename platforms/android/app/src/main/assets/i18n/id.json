@@ -759,6 +759,7 @@
   "gamedb.title": "Pengaturan database game untuk game ini",
   "gamedb.value.paletteWithFullPreload": "On dengan preload tekstur penuh",
   "legend.gameDb": "Diatur oleh database game",
+  "legend.gameOwn": "Diatur untuk game ini",
   "legend.changed": "Berbeda dari default",
   "games.addToHome": "Tambahkan ke layar utama",
   "games.addToHome.unsupported": "Launcher ini tidak mendukung penambahan pintasan ke layar utama.",

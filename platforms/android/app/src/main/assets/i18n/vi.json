@@ -759,6 +759,7 @@
   "gamedb.title": "Cài đặt cơ sở dữ liệu game cho game này",
   "gamedb.value.paletteWithFullPreload": "Bật kèm tải trước texture đầy đủ",
   "legend.gameDb": "Do cơ sở dữ liệu game đặt",
+  "legend.gameOwn": "Đặt cho game này",
   "legend.changed": "Khác với mặc định",
   "games.addToHome": "Thêm vào màn hình chính",
   "games.addToHome.unsupported": "Launcher này không hỗ trợ thêm lối tắt vào màn hình chính.",

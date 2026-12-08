@@ -1223,6 +1223,7 @@
  "gamedb.title": "Configurações do banco de dados de jogos para este jogo",
  "gamedb.value.paletteWithFullPreload": "Ligado, com pré-carregamento completo de texturas",
  "legend.gameDb": "Definido pelo banco de dados de jogos",
+ "legend.gameOwn": "Definido para este jogo",
  "legend.changed": "Diferente do padrão",
  "news.title": "O que há de novo",
  "news.refresh": "Atualizar",

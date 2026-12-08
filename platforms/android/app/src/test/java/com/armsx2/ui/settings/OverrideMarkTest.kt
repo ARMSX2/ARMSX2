@@ -16,7 +16,8 @@ class OverrideMarkTest {
         gameDbSetsIt: Boolean = false,
         overridesDatabase: Boolean = false,
         differsFromDefault: Boolean = false,
-    ) = decideMark(gameDbSetsIt, overridesDatabase, differsFromDefault)
+        gamesOwn: Boolean? = null,
+    ) = decideMark(gameDbSetsIt, overridesDatabase, differsFromDefault, gamesOwn)
 
     @Test
     fun aValueAtItsDefaultHasNoMark() {
@@ -43,6 +44,38 @@ class OverrideMarkTest {
     fun anOverrideOfTheDatabaseIsRedEvenAtTheFactoryDefault() {
         // For a setting the database sets, the game's default is the database's value.
         assertEquals(OverrideMark.User, mark(overridesDatabase = true, differsFromDefault = false))
+    }
+
+    // ---- on a game's screen (gamesOwn is null on the global screen)
+
+    @Test
+    fun aGamesOwnValueIsRedEvenAtTheFactoryDefault() {
+        // Set back to the default for this game, it no longer follows global: the row has to say so.
+        assertEquals(OverrideMark.User, mark(gamesOwn = true, differsFromDefault = false))
+        assertEquals(OverrideMark.User, mark(gamesOwn = true, differsFromDefault = true))
+    }
+
+    @Test
+    fun aValueTheGameTakesFromGlobalHasNoMarkWhateverItIs() {
+        // Global's value is not the game's doing, so a changed global setting marks no game's row.
+        assertEquals(OverrideMark.None, mark(gamesOwn = false, differsFromDefault = true))
+        assertEquals(OverrideMark.None, mark(gamesOwn = false, differsFromDefault = false))
+    }
+
+    @Test
+    fun theDatabasesValueIsPurpleOnAGamesScreen() {
+        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true, gamesOwn = false, differsFromDefault = true))
+    }
+
+    @Test
+    fun anOverrideOfTheDatabaseIsRedOnAGamesScreen() {
+        assertEquals(OverrideMark.User, mark(overridesDatabase = true, gamesOwn = true))
+    }
+
+    @Test
+    fun theGlobalScreenMarksWhatIsNotTheFactoryDefault() {
+        assertEquals(OverrideMark.User, mark(gamesOwn = null, differsFromDefault = true))
+        assertEquals(OverrideMark.None, mark(gamesOwn = null, differsFromDefault = false))
     }
 
     @Test

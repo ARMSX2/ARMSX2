@@ -759,6 +759,7 @@
   "gamedb.title": "このゲームのゲームデータベース設定",
   "gamedb.value.paletteWithFullPreload": "テクスチャの完全プリロード時にオン",
   "legend.gameDb": "ゲームデータベースによる設定",
+  "legend.gameOwn": "このゲーム用の設定",
   "legend.changed": "デフォルトから変更",
   "games.addToHome": "ホーム画面に追加",
   "games.addToHome.unsupported": "このランチャーはホーム画面へのショートカット追加に対応していません。",

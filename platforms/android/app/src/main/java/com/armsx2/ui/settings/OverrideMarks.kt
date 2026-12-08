@@ -40,27 +40,32 @@ enum class OverrideMark {
     /** The value is what the game database sets for the game being edited. */
     GameDb,
 
-    /** The value is not a default: not what it was when the app was installed, or the player's own
-     *  where the game database would have set another. */
+    /** On a game's screen, the game's own value. On the global screen, a value that is not what it
+     *  was when the app was installed. */
     User,
 }
 
 /**
  * Which mark a row gets. A row always shows what the game really runs.
  *
- * Purple when that value comes from the game database. Red when it is not a default: it differs
- * from the factory default, whether it was changed globally or for this game, or the player put
- * their own value where the database would have set another ([overridesDatabase]; for a setting
- * the database sets, the default is the database's value, so that is red even if the player's
- * value happens to be the factory default). Otherwise no mark.
+ * Purple when that value comes from the game database. Red when the player put their own value
+ * where the database would have set another ([overridesDatabase]).
+ *
+ * Otherwise, on a game's screen ([gamesOwn] not null), red when the game has its own value for the
+ * setting, whatever the value, and no mark when it follows the global setting, whatever that is.
+ * A game's own value can equal the factory default or the global value, and an inherited one can
+ * differ from both, so neither comparison can tell the two apart. On the global screen, red when
+ * the value is not the factory default.
  */
 internal fun decideMark(
     gameDbSetsIt: Boolean,
     overridesDatabase: Boolean,
     differsFromDefault: Boolean,
+    gamesOwn: Boolean? = null,
 ): OverrideMark = when {
     gameDbSetsIt -> OverrideMark.GameDb
-    overridesDatabase || differsFromDefault -> OverrideMark.User
+    overridesDatabase || gamesOwn == true -> OverrideMark.User
+    gamesOwn == null && differsFromDefault -> OverrideMark.User
     else -> OverrideMark.None
 }
 
@@ -96,11 +101,15 @@ internal class OverrideMarks private constructor(
     /** Whether the game database has anything to say about the game on screen. */
     val hasGameDb: Boolean get() = gameDb != null
 
+    /** Whether this is a game's screen, where the red mark is the game's own value. */
+    val forGame: Boolean get() = gameKey != null
+
     fun markFor(field: String): OverrideMark = marks.getOrPut(field) {
         decideMark(
             gameDbSetsIt = gameDb?.drives(field) == true,
             overridesDatabase = gameDb?.outranks(field) == true,
             differsFromDefault = valueDiffers(json.opt(field), DEFAULTS.opt(field)),
+            gamesOwn = gameKey?.let { overrides?.has(field) == true },
         )
     }
 
@@ -281,7 +290,7 @@ internal fun OverrideLegend(modifier: Modifier = Modifier, inset: Dp = 8.dp) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (marks.hasGameDb) LegendItem(OverrideMark.GameDb, str("legend.gameDb"), Modifier.weight(1f, fill = false))
-        LegendItem(OverrideMark.User, str("legend.changed"), Modifier.weight(1f, fill = false))
+        LegendItem(OverrideMark.User, str(if (marks.forGame) "legend.gameOwn" else "legend.changed"), Modifier.weight(1f, fill = false))
     }
 }
 
