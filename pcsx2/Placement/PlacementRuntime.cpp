@@ -363,24 +363,27 @@ namespace Placement
 			return d;
 		}
 
-		// A game's own Auto stands over a global On or Off: the game's key, when there is one, is the player's choice.
-		const ThreadSetting player = in.game.value_or(in.global.value_or(ThreadSetting::Auto));
-		if (player != ThreadSetting::Auto)
+		const auto forced = [&d](bool on, ChoiceSource source) {
+			d.start = on;
+			d.limit = on ? Choice::On : Choice::Off;
+			d.source = source;
+			return d;
+		};
+
+		// The game's own On or Off beats the database entry; the global one does not.
+		if (in.game && *in.game != ThreadSetting::Auto)
 		{
-			d.start = player == ThreadSetting::On;
-			d.limit = d.start ? Choice::On : Choice::Off;
-			d.source = in.game ? ChoiceSource::PlayerGame : ChoiceSource::PlayerGlobal;
+			forced(*in.game == ThreadSetting::On, ChoiceSource::PlayerGame);
 			d.over_database = in.database && *in.database != d.start;
 			return d;
 		}
 
 		if (in.database)
-		{
-			d.start = *in.database;
-			d.limit = d.start ? Choice::On : Choice::Off;
-			d.source = ChoiceSource::Database;
-			return d;
-		}
+			return forced(*in.database, ChoiceSource::Database);
+
+		// A game's own Auto stands over a global On or Off: the game's key, when there is one, is the player's choice.
+		if (!in.game && in.global && *in.global != ThreadSetting::Auto)
+			return forced(*in.global == ThreadSetting::On, ChoiceSource::PlayerGlobal);
 
 		d.start = in.host_default;
 		return d;
@@ -509,7 +512,7 @@ namespace Placement
 			Console.WriteLn("Placement: %s", text.c_str());
 			const auto warn = [](const char* name, const ThreadDecision& t) {
 				if (t.over_database)
-					Console.Warning("Placement: the %s is %s by the player's choice, against the game database's entry.", name, t.start ? "on" : "off");
+					Console.Warning("Placement: the %s is %s by the player's choice for this game, against the game database's entry.", name, t.start ? "on" : "off");
 			};
 			warn("IOP thread", d.iop);
 			warn("GS split", d.split);

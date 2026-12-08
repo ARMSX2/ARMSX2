@@ -2728,10 +2728,10 @@ void FullscreenUI::DrawEmulationSettingsPage()
 		FSUI_NSTR("Off"),
 	};
 	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "VU1 Thread"),
-		FSUI_CSTR("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."),
+		FSUI_CSTR("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; the game database's setting for a game beats the global On or Off."),
 		"EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
 	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "IOP Thread"),
-		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each game by measuring; On and Off always apply."),
+		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each game by measuring; the game database's setting for a game beats the global On or Off."),
 		"EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_WAND_MAGIC, "Automatic Performance Tuning"),
 		FSUI_CSTR("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game."),

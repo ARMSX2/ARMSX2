@@ -130,11 +130,12 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		   //: P-Core = Performance Core, E-Core = Efficiency Core. See if Intel has official translations for these terms.
 		   "May help CPUs with big (P) and little (E) cores (e.g., Intel 12th or newer generation CPUs or other vendors such as AMD)."));
 	dialog()->registerWidgetHelp(m_ui.vu1Thread, tr("VU1 Thread"), tr("Auto"),
-		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; On and Off always apply."));
+		tr("Runs VU1, the PS2's vector unit, on its own thread. Auto decides for each game by measuring; the game database's "
+		   "setting for a game beats the global On or Off."));
 	//: IOP = the PS2's I/O processor, which runs sound, disc access, controllers and memory cards.
 	dialog()->registerWidgetHelp(m_ui.iopThread, tr("IOP Thread"), tr("Auto"),
 		tr("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto decides for each "
-		   "game by measuring; On and Off always apply."));
+		   "game by measuring; the game database's setting for a game beats the global On or Off."));
 	dialog()->registerWidgetHelp(m_ui.autoTune, tr("Automatic Performance Tuning"), tr("Unchecked"),
 		tr("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game. "
 		   "What it changed is listed in the game's properties, where it can also be reset."));

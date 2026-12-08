@@ -15,11 +15,12 @@
 //
 // Who decides each of the three threads (DecideThread), strongest first: something that makes the thread impossible here
 // (not ARM64, PS1 mode, a renderer or download mode that cannot split, too few processors) forces it off; then the
-// player's choice for the game; then the player's global choice; then a game database entry that forces it (mtvu, and
-// iopThread: 0); then Auto, where the controller chooses by measurement. The database's iopThread: 1 and backThread
-// are not read. A forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread
-// is not applied (the record is kept; it applies again under Auto). A plan kept while a thread is forced is stored with
-// that thread as the record had it (PlanToStore).
+// player's On or Off for the game; then a game database entry that forces it (mtvu, and iopThread: 0); then the
+// player's global On or Off; then Auto, where the controller chooses by measurement. A game's own Auto stands over the
+// global choice but not over the database. The database's iopThread: 1 and backThread are not read. A forced thread is
+// never the subject of a trial, and a stored plan that disagrees with a forced thread is not applied (the record is
+// kept; it applies again under Auto). A plan kept while a thread is forced is stored with that thread as the record had
+// it (PlanToStore).
 //
 // One tuner at a time: while auto-tune or the EE rate governor is measuring, or the debug socket says hold, the
 // controller holds; while the controller has a trial in flight, auto-tune treats its windows as unusable. A plan
@@ -59,7 +60,7 @@ namespace Placement
 	struct ThreadChoiceInputs
 	{
 		bool impossible = false;
-		/// The game's settings file; empty where it has no key, and the global choice then applies.
+		/// The game's settings file; empty where it has no key, and the database, then the global choice, applies.
 		std::optional<ThreadSetting> game;
 		/// The base settings; empty is Auto.
 		std::optional<ThreadSetting> global;
@@ -76,7 +77,7 @@ namespace Placement
 		/// The value the VM starts with where no stored plan applies.
 		bool start = false;
 		ChoiceSource source = ChoiceSource::Chosen;
-		/// The player's choice is not what the database entry would force.
+		/// The game's own choice is not what the database entry would force.
 		bool over_database = false;
 	};
 
