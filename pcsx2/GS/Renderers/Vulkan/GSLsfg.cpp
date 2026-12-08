@@ -110,9 +110,11 @@ namespace GSLsfg
 			std::unique_lock failure_lock(s_failure_mutex);
 			s_failure_reason.clear();
 		}
+		// A verdict reached in this run holds for the same device even if it could not be written.
+		const bool lost_in_this_run = s_lost_device.load(std::memory_order_relaxed) && device_id == s_device_id;
 		const std::optional<std::string> lost_on =
 			device_id.empty() ? std::nullopt : FileSystem::ReadFileToString(LostDeviceFilePath().c_str());
-		s_lost_device.store(lost_on.has_value() && *lost_on == device_id, std::memory_order_relaxed);
+		s_lost_device.store(lost_in_this_run || (lost_on.has_value() && *lost_on == device_id), std::memory_order_relaxed);
 		s_device_id = std::move(device_id);
 		s_caps_known.store(true, std::memory_order_release);
 	}

@@ -64,6 +64,15 @@ TEST_F(LsfgDeviceLost, VerdictHoldsForTheReopenedDevice)
 	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
 }
 
+TEST_F(LsfgDeviceLost, VerdictHoldsForTheReopenedDeviceWhenItCannotBeWritten)
+{
+	EmuFolders::Cache += "/missing"; // no such folder, so the write fails
+	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteDeviceLost();
+	GSLsfg::NoteRendererCapability(true, true, kGpu); // the reopened device
+	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
+}
+
 TEST_F(LsfgDeviceLost, VerdictSurvivesARestart)
 {
 	GSLsfg::NoteRendererCapability(true, true, kGpu);
