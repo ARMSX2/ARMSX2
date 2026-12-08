@@ -113,6 +113,16 @@ namespace Placement
 			return fmt::format("{}|{:08X}", VMManager::GetSerialForGameSettings(), VMManager::GetDiscCRC());
 		}
 
+		// The running game's record file (PlacementStore.h), or empty when nothing names the game.
+		std::string RecordPath()
+		{
+			const std::string serial = VMManager::GetSerialForGameSettings();
+			u32 crc = VMManager::GetDiscCRC();
+			if (crc == 0)
+				crc = VMManager::GetCurrentCRC();
+			return (crc == 0 && serial.empty()) ? std::string() : RecordFilePath(serial, crc);
+		}
+
 		HostView ReadHostNow()
 		{
 			const std::vector<u32> capacity = CapacitiesForVm();
@@ -144,8 +154,8 @@ namespace Placement
 			if (it != rt.records.end())
 				return it->second;
 			StoredRecord record;
-			if (const SettingsInterface* game = Host::Internal::GetGameSettingsLayer())
-				record = ReadStoredRecord(*game, signature, classes);
+			if (const std::string path = RecordPath(); !path.empty())
+				ReadRecordFile(path, [&](const SettingsInterface& si) { record = ReadStoredRecord(si, signature, classes); });
 			return rt.records.emplace(signature, std::move(record)).first->second;
 		}
 
@@ -173,8 +183,9 @@ namespace Placement
 
 		void SaveToRecord(Runtime& rt, const std::function<void(SettingsInterface&)>& edit)
 		{
-			if (!AutoTune::EditRunningGameFile(edit))
-				Console.Warning("Placement: the game has no settings file; the plan holds for this session only.");
+			const std::string path = RecordPath();
+			if (path.empty() || !EditRecordFile(path, edit))
+				Console.Warning("Placement: the game's record could not be saved; the plan holds for this session only.");
 		}
 
 		void Apply(Runtime& rt, const Plan& plan)

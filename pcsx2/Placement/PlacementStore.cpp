@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Placement/PlacementStore.h"
-#include "AutoTune/AutoTuneStore.h"
+#include "Config.h"
 #include "Host.h"
+#include "INISettingsInterface.h"
 
+#include "common/FileSystem.h"
+#include "common/Path.h"
 #include "common/SettingsInterface.h"
 #include "common/StringUtil.h"
 
@@ -15,6 +18,7 @@
 #include <charconv>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <sstream>
 
 namespace Placement
@@ -123,15 +127,51 @@ namespace Placement
 		void WriteRejected(SettingsInterface& si, const std::string& signature, const std::vector<std::string>& lines)
 		{
 			const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
-			for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+			for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 			{
 				if (StartsWith(key, prefix.c_str()))
-					si.DeleteValue(AutoTune::kStoreSection, key.c_str());
+					si.DeleteValue(kRecordSection, key.c_str());
 			}
 			for (size_t i = 0; i < lines.size(); i++)
-				si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}", prefix, i).c_str(), lines[i].c_str());
+				si.SetStringValue(kRecordSection, fmt::format("{}{}", prefix, i).c_str(), lines[i].c_str());
 		}
 	} // namespace
+
+	namespace
+	{
+		std::mutex s_file_mutex;
+	} // namespace
+
+	std::string RecordFilePath(const std::string& serial, u32 crc)
+	{
+		return Path::Combine(Path::Combine(EmuFolders::Cache, "placement"), Path::SanitizeFileName(fmt::format("{}_{:08X}.ini", serial, crc)));
+	}
+
+	void ReadRecordFile(const std::string& path, const std::function<void(const SettingsInterface&)>& read)
+	{
+		std::lock_guard lock(s_file_mutex);
+		INISettingsInterface ini(path);
+		if (FileSystem::FileExists(path.c_str()))
+			ini.Load();
+		read(ini);
+	}
+
+	bool EditRecordFile(const std::string& path, const std::function<void(SettingsInterface&)>& edit)
+	{
+		std::lock_guard lock(s_file_mutex);
+		INISettingsInterface ini(path);
+		if (FileSystem::FileExists(path.c_str()))
+			ini.Load();
+		edit(ini);
+		FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
+		return ini.Save();
+	}
+
+	bool DeleteRecordFile(const std::string& path)
+	{
+		std::lock_guard lock(s_file_mutex);
+		return FileSystem::FileExists(path.c_str()) && FileSystem::DeleteFilePath(path.c_str());
+	}
 
 	std::string LayoutSignature(const HostView& host)
 	{
@@ -293,8 +333,7 @@ namespace Placement
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const std::string sleep_key = std::string(kSleepPrefix) + signature;
-		const bool losses = AutoTune::ReadStoreVersion(si) >= 3;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (key == kept_key)
 			{
@@ -313,7 +352,7 @@ namespace Placement
 						record.undecided.push_back(*u);
 				}
 			}
-			else if (losses && StartsWith(key, rejected_prefix.c_str()))
+			else if (StartsWith(key, rejected_prefix.c_str()))
 			{
 				if (const std::optional<Plan> p = DecodePlan(value, classes); p && *p == StandingMasks(*p, classes))
 					record.rejected.push_back(*p);
@@ -340,8 +379,7 @@ namespace Placement
 
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
 	{
-		AutoTune::WriteStoreVersion(si);
-		si.SetStringValue(AutoTune::kStoreSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
+		si.SetStringValue(kRecordSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
 	}
 
 	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry)
@@ -349,8 +387,7 @@ namespace Placement
 		const char* name = SwitchName(entry.thread);
 		if (!name)
 			return;
-		AutoTune::WriteStoreVersion(si);
-		si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str(),
+		si.SetStringValue(kRecordSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str(),
 			fmt::format("{}/{}/{:.2f} from {:d}{:d}{:d}", entry.sessions, entry.looks, entry.gain_sum * 100.0, entry.from_iop, entry.from_split,
 				entry.from_vu1)
 				.c_str());
@@ -359,7 +396,7 @@ namespace Placement
 	void RemoveUndecided(SettingsInterface& si, const std::string& signature, Thread thread)
 	{
 		if (const char* name = SwitchName(thread))
-			si.DeleteValue(AutoTune::kStoreSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str());
+			si.DeleteValue(kRecordSection, fmt::format("{}{}.{}", kUndecidedPrefix, signature, name).c_str());
 	}
 
 	void WriteSleepCounts(SettingsInterface& si, const std::string& signature, const SleepCounts& counts)
@@ -374,18 +411,15 @@ namespace Placement
 			text += fmt::format(":{}/{}/{}/{}{}", e.asleep.late, e.asleep.windows, e.misses, fmt::join(e.recent, ","),
 				e.verdict == SleepVerdict::Off ? ":off" : "");
 		}
-		AutoTune::WriteStoreVersion(si);
-		si.SetStringValue(AutoTune::kStoreSection, (std::string(kSleepPrefix) + signature).c_str(), text.c_str());
+		si.SetStringValue(kRecordSection, (std::string(kSleepPrefix) + signature).c_str(), text.c_str());
 	}
 
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
 	{
-		// First: an upgrade from version 2 drops the old losses, which must not be read back below.
-		AutoTune::WriteStoreVersion(si);
 		const std::string text = EncodePlan(plan, classes);
 		const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
 		std::vector<std::pair<size_t, std::string>> found;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (!StartsWith(key, prefix.c_str()))
 				continue;
@@ -409,7 +443,7 @@ namespace Placement
 		const std::string prefix = std::string(kRejectedPrefix) + signature + ".";
 		std::vector<std::pair<size_t, std::string>> found;
 		bool removed = false;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (!StartsWith(key, prefix.c_str()))
 				continue;
@@ -433,19 +467,10 @@ namespace Placement
 		WriteRejected(si, signature, lines);
 	}
 
-	void DropStoredLosses(SettingsInterface& si)
-	{
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
-		{
-			if (StartsWith(key, kRejectedPrefix))
-				si.DeleteValue(AutoTune::kStoreSection, key.c_str());
-		}
-	}
-
 	std::vector<std::string> DescribeStoredPlans(const SettingsInterface& si)
 	{
 		std::vector<std::string> lines;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (!StartsWith(key, kKeptPrefix))
 				continue;
@@ -459,7 +484,7 @@ namespace Placement
 		// The losses too: a record that holds only those is still a record the reset removes, and the frontends offer the
 		// reset only where there is a line to show.
 		std::map<std::string, size_t> losses;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (!StartsWith(key, kRejectedPrefix))
 				continue;
@@ -472,7 +497,7 @@ namespace Placement
 				layout, count));
 		}
 		std::map<std::string, size_t> undecided;
-		for (const auto& [key, value] : si.GetKeyValueList(AutoTune::kStoreSection))
+		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (!StartsWith(key, kUndecidedPrefix))
 				continue;

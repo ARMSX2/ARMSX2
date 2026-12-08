@@ -30,19 +30,9 @@ class SettingsInterface;
 
 namespace AutoTune
 {
+	/// The section holds Change and Rejected lines only. Any other line in it (the thread placement's, or the Version
+	/// of earlier builds) is not read, and goes the next time the record is written.
 	inline constexpr const char* kStoreSection = "AutoTune";
-
-	/// The record's schema. A section with no `Version` key is version 1: Change and Rejected lines only, read as they
-	/// always were. Version 2 adds the thread placement lines (Placement/PlacementStore.h). Version 3 drops the
-	/// placement losses version 2 stored: its trial of a structural switch could move other threads too, so a loss
-	/// said nothing about the switch. Every write of the record sets the version, and a write that upgrades a version 2
-	/// record removes those losses first; a reader ignores keys it does not know, so a version 1 build reading a later
-	/// file still reads its own lines (and drops the placement lines the next time it rewrites the section).
-	inline constexpr int kStoreVersion = 3;
-	inline constexpr const char* kStoreVersionKey = "Version";
-	/// The version the record says it is: 1 without a Version key, 0 when there is no record at all.
-	int ReadStoreVersion(const SettingsInterface& si);
-	void WriteStoreVersion(SettingsInterface& si);
 
 	struct LeverKey
 	{

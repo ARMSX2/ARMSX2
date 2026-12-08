@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The placement a game keeps, stored in the game's own settings file next to auto-tune's record, in its
-// `[AutoTune]` section. One record per processor layout, so a settings folder copied to another device, or the
-// same device with a different set of processors allowed (the Duo's five of eight), starts from that layout's own
-// plan or from none:
+// The placement a game keeps, in a file of its own per game: placement/<serial>_<CRC>.ini in the cache folder, beside
+// the other per-game data the emulator makes for itself (the GS pipeline packs). It is not in the game's settings file,
+// which holds the player's choices and which the settings screens save whole from their own copy, delete, and export.
+// Only this store reads and writes it, under its own lock. One record per processor layout, so a cache folder copied to
+// another device, or the same device with a different set of processors allowed (the Duo's five of eight), starts from
+// that layout's own plan or from none:
 //
-//   [AutoTune]
-//   Version = 3
+//   [Placement]
 //   Placement.1024x4_611x4 = iop=0 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=0 helpers=2 waits=ssssss
 //   PlacementRejected.1024x4_611x4.0 = iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=2 helpers=2 waits=ssssss
 //   PlacementSleep.1024x4_611x4 = ssssSs:2/900/0/0,310,655 sSssss:0/12/3/0,0,0:off
@@ -27,19 +28,20 @@
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
-// WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin. The losses of
-// a version 2 record are not read (AutoTune::kStoreVersion). A kept plan is read with the standing masks of its
-// structure (StandingMasks); a loss whose masks are not those was a trial of where threads run, which nothing makes
-// now, and is not read: kept, it would refuse its whole structure.
+// WaitGroup order; a record of five letters is from before the IOP thread's group and reads it as spin. A kept plan
+// is read with the standing masks of its structure (StandingMasks); a loss whose masks are not those was a trial of
+// where threads run, which nothing makes now, and is not read: kept, it would refuse its whole structure.
 //
-// Nothing here is in EmuCore: reading or writing it never touches a setting the recompilers or the renderer watch.
-// "Reset auto-tune for this game" removes the whole section, these lines with it.
+// Reading or writing it never touches a setting the recompilers or the renderer watch. "Reset auto-tune for this game"
+// deletes the file (AutoTune::ResetForGame). Placement lines earlier builds wrote into a game's settings file, in its
+// [AutoTune] section, are not read.
 
 #pragma once
 
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -48,6 +50,19 @@ class SettingsInterface;
 
 namespace Placement
 {
+	/// The section of the record file the lines are in.
+	inline constexpr const char* kRecordSection = "Placement";
+
+	/// The file the record of the game `serial`/`crc` is kept in.
+	std::string RecordFilePath(const std::string& serial, u32 crc);
+	/// Calls `read` with the file's lines, under the store's lock; with none when there is no file. Any thread.
+	void ReadRecordFile(const std::string& path, const std::function<void(const SettingsInterface&)>& read);
+	/// Loads the file (an empty one when there is none), calls `edit` and saves it, under the store's lock. False when it
+	/// could not be saved. Any thread.
+	bool EditRecordFile(const std::string& path, const std::function<void(SettingsInterface&)>& edit);
+	/// Deletes the file. Whether there was one. Any thread.
+	bool DeleteRecordFile(const std::string& path);
+
 	/// The layout's name in the record: "1024x4_611x4". Processors without a capacity reading count as 0.
 	std::string LayoutSignature(const HostView& host);
 
@@ -75,9 +90,6 @@ namespace Placement
 	void AddRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
 	/// Removes the loss that reads back as `plan`; nothing when there is none.
 	void RemoveRejectedPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
-
-	/// Removes every layout's stored losses (AutoTune::kStoreVersion: version 2's are not evidence).
-	void DropStoredLosses(SettingsInterface& si);
 
 	/// One line per layout with a kept plan, for the per-game auto-tune list: the structure, in words.
 	std::vector<std::string> DescribeStoredPlans(const SettingsInterface& si);

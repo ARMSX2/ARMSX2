@@ -14,6 +14,7 @@
 #include "IopThread/IopThreadVm.h"
 #include "PerformanceMetrics.h"
 #include "Placement/PlacementRuntime.h"
+#include "Placement/PlacementStore.h"
 #include "VMManager.h"
 #include "Arcade/ArcadeInput.h"
 
@@ -886,17 +887,16 @@ AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 
 	{
 		std::lock_guard lock(s_file_mutex);
-		if (!FileSystem::FileExists(path.c_str()))
-			return result;
-
 		INISettingsInterface ini(path);
-		if (!ini.Load())
-			return result;
-
-		result = Reset(ini);
-		if (result.had_record)
-			ini.Save();
+		if (FileSystem::FileExists(path.c_str()) && ini.Load())
+		{
+			result = Reset(ini);
+			if (result.had_record)
+				ini.Save();
+		}
 	}
+	if (Placement::DeleteRecordFile(Placement::RecordFilePath(serial, crc)))
+		result.had_record = true;
 
 	if (result.had_record && VMManager::HasValidVM() && VMManager::GetDiscSerial() == serial && VMManager::GetDiscCRC() == crc)
 	{
@@ -905,7 +905,7 @@ AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 			Runtime& rt = Rt();
 			rt.m_applier.CancelTrial(false);
 			rt.m_active = false; // starts over at the next vsync, reading the rejected steps from the cleaned file
-			Placement::ForgetStoredRecord(); // the section held the placement record too
+			Placement::ForgetStoredRecord();
 			AutoTune::ApplyScope applying;
 			VMManager::ReloadGameSettings();
 		});
@@ -916,13 +916,17 @@ AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 
 std::vector<std::string> AutoTune::DescribeForGame(const std::string& serial, u32 crc)
 {
-	const std::string path = FilePathFor(serial, crc);
-	std::lock_guard lock(s_file_mutex);
-	if (!FileSystem::FileExists(path.c_str()))
-		return {};
-
-	INISettingsInterface ini(path);
-	if (!ini.Load())
-		return {};
-	return Describe(ini);
+	std::vector<std::string> lines;
+	{
+		const std::string path = FilePathFor(serial, crc);
+		std::lock_guard lock(s_file_mutex);
+		INISettingsInterface ini(path);
+		if (FileSystem::FileExists(path.c_str()) && ini.Load())
+			lines = Describe(ini);
+	}
+	Placement::ReadRecordFile(Placement::RecordFilePath(serial, crc), [&lines](const SettingsInterface& si) {
+		for (std::string& line : Placement::DescribeStoredPlans(si))
+			lines.push_back(std::move(line));
+	});
+	return lines;
 }

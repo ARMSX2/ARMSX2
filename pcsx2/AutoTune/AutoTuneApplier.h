@@ -224,15 +224,16 @@ namespace AutoTune
 	uint32_t Diagnoses();
 
 	/// Loads the running game's settings file, lets `edit` change it and saves it; false when the game has no file
-	/// name (no CRC) or it could not be saved. Shared with the placement record, which lives in the same section.
-	/// CPU thread.
+	/// name (no CRC) or it could not be saved. CPU thread.
 	bool EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit);
 
 	// The per-game record: any thread, no VM needed.
 
 	/// Puts back what auto-tune changed in this game's settings file (except keys the player has changed since)
-	/// and forgets what it learned. When the game is the one running, the change is applied on the CPU thread.
+	/// and forgets what it learned, and deletes the thread placement's record for the game. When the game is the one
+	/// running, the change is applied on the CPU thread.
 	ResetResult ResetForGame(const std::string& serial, u32 crc);
 
+	/// What auto-tune changed and tried for the game, then what the thread placement keeps for it.
 	std::vector<std::string> DescribeForGame(const std::string& serial, u32 crc);
 } // namespace AutoTune

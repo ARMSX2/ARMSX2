@@ -1,20 +1,27 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The placement record in a game's settings (pcsx2/Placement/PlacementStore.h): a plan by class, per processor
-// layout, next to auto-tune's lines, cleared by auto-tune's reset.
+// The placement record (pcsx2/Placement/PlacementStore.h): a plan by class, per processor layout, in a file of its own
+// per game, which nothing else writes and auto-tune's reset deletes.
 
 #include <gtest/gtest.h>
 
+#include "AutoTune/AutoTuneApplier.h"
 #include "AutoTune/AutoTuneStore.h"
+#include "Config.h"
+#include "INISettingsInterface.h"
 #include "Placement/HostView.h"
 #include "Placement/Placement.h"
 #include "Placement/PlacementStore.h"
+#include "VMManager.h"
 
+#include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 
 #include <algorithm>
+#include <chrono>
 #include <clocale>
+#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -90,7 +97,6 @@ TEST(PlacementStore, TheStoredPlanIsThePlanAtTheSecondBoot)
 	EXPECT_EQ(*record.kept, StandingMasks(kept, classes)) << "the plan without the prime, which the rule gives";
 	EXPECT_TRUE(IsValid(*record.kept, host, Fixed(true, false, true)));
 	EXPECT_EQ(record.rejected.size(), 1u) << "a loss is written once";
-	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
 }
 
 TEST(PlacementStore, AnotherProcessorLayoutDoesNotReuseTheRecord)
@@ -105,80 +111,6 @@ TEST(PlacementStore, AnotherProcessorLayoutDoesNotReuseTheRecord)
 	WriteKeptPlan(game, LayoutSignature(all), DeriveClasses(all), StandingLayout(all, Fixed(false, false, true)));
 	EXPECT_FALSE(ReadStoredRecord(game, LayoutSignature(five), DeriveClasses(five)).kept.has_value());
 	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(all), DeriveClasses(all)).kept.has_value());
-}
-
-TEST(PlacementStore, AutoTunesOwnLinesLeaveThePlacementRecordAlone)
-{
-	MemorySettingsInterface game;
-	const HostView host = View(kSd865);
-	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	const std::string sig = LayoutSignature(host);
-	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
-
-	AutoTune::Commit(game, AutoTuneLever::Resolution, 2.0, 0.1);
-	AutoTune::RecordRejected(game, {AutoTuneLever::Blending, 0.0});
-	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).kept.has_value());
-
-	// Reset auto-tune for this game clears it with the rest.
-	const AutoTune::ResetResult r = AutoTune::Reset(game);
-	EXPECT_TRUE(r.had_record);
-	EXPECT_FALSE(ReadStoredRecord(game, sig, classes).kept.has_value());
-	EXPECT_TRUE(game.GetKeyValueList(AutoTune::kStoreSection).empty());
-
-	// A record with only placement lines is a record too.
-	WriteKeptPlan(game, sig, classes, StandingLayout(host, Fixed(false, false, true)));
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-}
-
-TEST(PlacementStore, ARecordWithoutAVersionIsVersionOne)
-{
-	MemorySettingsInterface game;
-	EXPECT_EQ(AutoTune::ReadStoreVersion(game), 0) << "no record at all";
-	AutoTune::RecordRejected(game, {AutoTuneLever::Blending, 0.0});
-	game.DeleteValue(AutoTune::kStoreSection, AutoTune::kStoreVersionKey);
-	EXPECT_EQ(AutoTune::ReadStoreVersion(game), 1) << "what an earlier build wrote";
-	AutoTune::Commit(game, AutoTuneLever::Resolution, 2.0, 0.1);
-	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion) << "any write sets it";
-	EXPECT_EQ(AutoTune::ReadRejected(game).size(), 1u) << "and reads the old lines as they were";
-}
-
-TEST(PlacementStore, LossesStoredByAVersionTwoRecordAreDropped)
-{
-	// Version 2 builds tried a structural switch with other masks moved in the same trial (on the MQ65, frame threads on
-	// the A53s) and stored the loss against the switch. Those losses are not read, and go when the record is next written,
-	// whoever writes it. The kept plan stays.
-	const HostView host = View(kSd865);
-	const std::vector<ProcessorClass> classes = DeriveClasses(host);
-	const std::string sig = LayoutSignature(host);
-	const Plan kept = StandingLayout(host, Fixed(true, false, true));
-	const Plan lost = StandingLayout(host, Fixed(false, true, true));
-	const auto v2_record = [&] {
-		MemorySettingsInterface game;
-		WriteKeptPlan(game, sig, classes, kept);
-		AddRejectedPlan(game, sig, classes, lost);
-		game.SetIntValue(AutoTune::kStoreSection, AutoTune::kStoreVersionKey, 2);
-		return game;
-	};
-
-	MemorySettingsInterface game = v2_record();
-	StoredRecord record = ReadStoredRecord(game, sig, classes);
-	ASSERT_TRUE(record.kept.has_value());
-	EXPECT_EQ(*record.kept, StandingMasks(kept, classes)) << "the plan without the prime, which the rule gives";
-	EXPECT_TRUE(record.rejected.empty()) << "a version 2 loss is not read";
-
-	// A placement write upgrades the record without the old losses.
-	AddRejectedPlan(game, sig, classes, GsSleeping(host, Fixed(false, false, true)));
-	EXPECT_EQ(AutoTune::ReadStoreVersion(game), AutoTune::kStoreVersion);
-	record = ReadStoredRecord(game, sig, classes);
-	ASSERT_EQ(record.rejected.size(), 1u);
-	EXPECT_EQ(record.rejected[0], GsSleeping(host, Fixed(false, false, true)));
-
-	// So does one of auto-tune's own writes.
-	MemorySettingsInterface other = v2_record();
-	AutoTune::RecordRejected(other, {AutoTuneLever::Blending, 0.0});
-	EXPECT_EQ(AutoTune::ReadStoreVersion(other), AutoTune::kStoreVersion);
-	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).rejected.empty());
-	EXPECT_TRUE(ReadStoredRecord(other, sig, classes).kept.has_value());
 }
 
 TEST(PlacementStore, AKeptPlanTakesTheStandingMasksAndALossOfAMaskTrialIsNotRead)
@@ -257,15 +189,10 @@ TEST(PlacementStore, ARecordOfLossesOnlyIsDescribedSoTheResetIsOffered)
 	MemorySettingsInterface game;
 	AddRejectedPlan(game, sig, classes, StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes));
 	AddRejectedPlan(game, sig, classes, StandingMasks(StandingLayout(host, Fixed(false, true, true)), classes));
-	const std::vector<std::string> lines = AutoTune::Describe(game);
+	const std::vector<std::string> lines = DescribeStoredPlans(game);
 	ASSERT_EQ(lines.size(), 1u);
 	EXPECT_NE(lines[0].find(sig), std::string::npos) << lines[0];
 	EXPECT_NE(lines[0].find("2 plan(s) tried without benefit"), std::string::npos) << lines[0];
-
-	// And the reset removes them with the rest of the section.
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).rejected.empty());
-	EXPECT_TRUE(AutoTune::Describe(game).empty());
 }
 
 TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
@@ -280,14 +207,14 @@ TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
 	const Plan split = StandingMasks(StandingLayout(host, Fixed(false, true, true)), classes);
 	AddRejectedPlan(game, sig, classes, split);
 	AddRejectedPlan(game, sig, classes, iop);
-	game.SetUIntValue(AutoTune::kStoreSection, ("PlacementNoVerdict." + sig).c_str(), 1);
+	game.SetUIntValue(kRecordSection, ("PlacementNoVerdict." + sig).c_str(), 1);
 	RemoveRejectedPlan(game, sig, classes, iop);
 	StoredRecord r = ReadStoredRecord(game, sig, classes);
 	ASSERT_EQ(r.rejected.size(), 1u);
 	EXPECT_EQ(r.rejected[0], split);
 	RemoveRejectedPlan(game, sig, classes, iop);
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).rejected.size(), 1u) << "nothing to remove";
-	const std::vector<std::string> lines = AutoTune::Describe(game);
+	const std::vector<std::string> lines = DescribeStoredPlans(game);
 	ASSERT_EQ(lines.size(), 1u);
 	EXPECT_NE(lines[0].find("1 plan(s) tried without benefit"), std::string::npos) << lines[0];
 }
@@ -320,7 +247,7 @@ TEST(PlacementStore, ASwitchWithoutAVerdictReadsUnderALocaleWithACommaDecimalSep
 	EXPECT_NEAR(r.undecided[0].gain_sum, 0.0975, 1e-9);
 }
 
-TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheResetClearsIt)
+TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitch)
 {
 	const HostView host = View(kSd865);
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
@@ -352,24 +279,22 @@ TEST(PlacementStore, ASwitchWithoutAVerdictIsStoredPerLayoutAndSwitchAndTheReset
 
 	// Another layout's record does not read it; a malformed line is not read.
 	EXPECT_TRUE(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).undecided.empty());
-	game.SetStringValue(AutoTune::kStoreSection, ("PlacementUndecided." + sig + ".vu1").c_str(), "2/x/1.00 from 001");
+	game.SetStringValue(kRecordSection, ("PlacementUndecided." + sig + ".vu1").c_str(), "2/x/1.00 from 001");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).undecided.size(), 2u);
-	game.DeleteValue(AutoTune::kStoreSection, ("PlacementUndecided." + sig + ".vu1").c_str());
+	game.DeleteValue(kRecordSection, ("PlacementUndecided." + sig + ".vu1").c_str());
 
 	RemoveUndecided(game, sig, Thread::GSBack);
 	r = ReadStoredRecord(game, sig, classes);
 	ASSERT_EQ(r.undecided.size(), 1u);
 	EXPECT_EQ(r.undecided[0].thread, Thread::IOP);
 
-	// Listed, so the reset is offered, and removed by it with the rest of the section.
-	const std::vector<std::string> lines = AutoTune::Describe(game);
+	// Listed, so the reset is offered.
+	const std::vector<std::string> lines = DescribeStoredPlans(game);
 	ASSERT_EQ(lines.size(), 1u);
 	EXPECT_NE(lines[0].find("1 switch(es) without a verdict yet"), std::string::npos) << lines[0];
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_TRUE(ReadStoredRecord(game, sig, classes).undecided.empty());
 }
 
-TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
+TEST(PlacementStore, TheSleepCountsAreOneLinePerLayout)
 {
 	const HostView host = View(kSd865);
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
@@ -384,7 +309,7 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 	counts.sleeps.push_back({gs.waits, {0, 12}, SleepVerdict::Off, 3});
 	counts.sleeps[0].recent = {120, 480, 900};
 	WriteSleepCounts(game, sig, counts);
-	EXPECT_EQ(game.GetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str()), "ssssSs:3/900/0/120,480,900 sSssss:0/12/3/0,0,0:off");
+	EXPECT_EQ(game.GetStringValue(kRecordSection, ("PlacementSleep." + sig).c_str()), "ssssSs:3/900/0/120,480,900 sSssss:0/12/3/0,0,0:off");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, counts);
 	EXPECT_EQ(ReadStoredRecord(game, LayoutSignature(View(kDuo)), DeriveClasses(View(kDuo))).sleeps, SleepCounts{})
 		<< "another layout's counts are its own";
@@ -407,16 +332,129 @@ TEST(PlacementStore, TheSleepCountsAreOneLinePerLayoutAndTheResetClearsThem)
 			 "ssssSx:3/900/0/0,0,0", "ssssss:0/9/0/0,0,0", "ssssSs:3/900/0/0,0,0:maybe", "ssssSs:3/900/0/0,0,0:stays", "ssssSs:9/4/0/0,0,0",
 			 "ssssSs:3/900/x/0,0,0", "ssssSs:3/900/0/0,0", "ssssSs:3/900/0/0,0,0,0", "ssssSs:3/900/0/1,2,x"})
 	{
-		game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str(), bad);
+		game.SetStringValue(kRecordSection, ("PlacementSleep." + sig).c_str(), bad);
 		EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{}) << bad;
 	}
-	game.DeleteValue(AutoTune::kStoreSection, ("PlacementSleep." + sig).c_str());
-	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSpinLate." + sig).c_str(), "6/63");
-	game.SetStringValue(AutoTune::kStoreSection, ("PlacementSleepOff." + sig).c_str(), "ssssSs");
+	game.DeleteValue(kRecordSection, ("PlacementSleep." + sig).c_str());
+	game.SetStringValue(kRecordSection, ("PlacementSpinLate." + sig).c_str(), "6/63");
+	game.SetStringValue(kRecordSection, ("PlacementSleepOff." + sig).c_str(), "ssssSs");
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{});
 	EXPECT_EQ(ReadStoredRecord(game, sig, classes).kept->WaitOf(WaitGroup::FrameLimiter), Wait::Sleep);
+}
 
-	WriteSleepCounts(game, sig, counts);
-	EXPECT_TRUE(AutoTune::Reset(game).had_record);
-	EXPECT_EQ(ReadStoredRecord(game, sig, classes).sleeps, SleepCounts{});
+// ---- the record's file ----
+
+namespace
+{
+	// Points the game settings and cache folders at a scratch directory for the length of a test.
+	class ScratchFolders
+	{
+	public:
+		ScratchFolders()
+			: m_settings(EmuFolders::GameSettings)
+			, m_cache(EmuFolders::Cache)
+			, m_dir(std::filesystem::temp_directory_path() /
+					("placement_record_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
+		{
+			std::filesystem::create_directories(m_dir / "gamesettings");
+			std::filesystem::create_directories(m_dir / "cache");
+			EmuFolders::GameSettings = (m_dir / "gamesettings").string();
+			EmuFolders::Cache = (m_dir / "cache").string();
+		}
+
+		~ScratchFolders()
+		{
+			EmuFolders::GameSettings = m_settings;
+			EmuFolders::Cache = m_cache;
+			std::filesystem::remove_all(m_dir);
+		}
+
+	private:
+		std::string m_settings;
+		std::string m_cache;
+		std::filesystem::path m_dir;
+	};
+
+	constexpr u32 kCrc = 0x2F123FD8;
+	constexpr const char* kSerial = "SCUS-97481";
+} // namespace
+
+TEST(PlacementRecordFile, TheRecordIsAFileOfItsOwnInTheCacheFolder)
+{
+	ScratchFolders folders;
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	EXPECT_NE(path, VMManager::GetGameSettingsPath(kSerial, kCrc)) << "not the player's settings file";
+	EXPECT_EQ(path.rfind(EmuFolders::Cache, 0), 0u) << path;
+	EXPECT_NE(path.find("SCUS-97481_2F123FD8"), std::string::npos) << path;
+}
+
+// The Qt game properties dialog keeps its own copy of the game's settings file and saves it whole; "Clear per-game
+// configuration" deletes it. Neither touches the record.
+TEST(PlacementRecordFile, SavingOrDeletingTheGamesSettingsKeepsTheRecord)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string settings_path = VMManager::GetGameSettingsPath(kSerial, kCrc);
+	{
+		INISettingsInterface ini(settings_path);
+		ini.SetBoolValue("EmuCore", "EnableCheats", true);
+		ASSERT_TRUE(ini.Save());
+	}
+	INISettingsInterface dialog(settings_path);
+	ASSERT_TRUE(dialog.Load());
+
+	ASSERT_TRUE(EditRecordFile(RecordFilePath(kSerial, kCrc), [&](SettingsInterface& si) {
+		WriteKeptPlan(si, sig, classes, StandingLayout(host, Fixed(true, false, true)));
+	}));
+
+	dialog.SetBoolValue("EmuCore", "EnableCheats", false);
+	ASSERT_TRUE(dialog.Save());
+	const auto kept = [&]() {
+		bool found = false;
+		ReadRecordFile(RecordFilePath(kSerial, kCrc), [&](const SettingsInterface& si) {
+			found = ReadStoredRecord(si, sig, classes).kept.has_value();
+		});
+		return found;
+	};
+	EXPECT_TRUE(kept()) << "the dialog's save";
+
+	ASSERT_TRUE(FileSystem::DeleteFilePath(settings_path.c_str()));
+	EXPECT_TRUE(kept()) << "the game's settings cleared";
+}
+
+TEST(PlacementRecordFile, TheGamesAutoTuneListShowsTheRecordAndItsResetDeletesIt)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	ASSERT_TRUE(EditRecordFile(path, [&](SettingsInterface& si) {
+		WriteKeptPlan(si, sig, classes, StandingLayout(host, Fixed(true, false, true)));
+	}));
+
+	const std::vector<std::string> lines = AutoTune::DescribeForGame(kSerial, kCrc);
+	ASSERT_EQ(lines.size(), 1u) << "the game has no settings file, only the record";
+	EXPECT_NE(lines[0].find(sig), std::string::npos) << lines[0];
+
+	EXPECT_TRUE(AutoTune::ResetForGame(kSerial, kCrc).had_record);
+	EXPECT_FALSE(FileSystem::FileExists(path.c_str()));
+	EXPECT_TRUE(AutoTune::DescribeForGame(kSerial, kCrc).empty());
+	EXPECT_FALSE(AutoTune::ResetForGame(kSerial, kCrc).had_record);
+}
+
+// Auto-tune's record stays in the game's settings file. Lines of the placement record that earlier builds wrote there
+// are not read, and go the next time auto-tune writes its own.
+TEST(PlacementRecordFile, PlacementLinesInTheGamesSettingsAreDroppedNotRead)
+{
+	MemorySettingsInterface game;
+	game.SetStringValue(AutoTune::kStoreSection, "Version", "3");
+	game.SetStringValue(AutoTune::kStoreSection, "Placement.1024x1_871x3_284x4", "iop=1 split=0 vu1=1 ee=1 gs=1 gsback=0 vu1m=1 iopm=1 helpers=2 waits=ssssss");
+	EXPECT_TRUE(AutoTune::Describe(game).empty());
+	AutoTune::RecordRejected(game, {AutoTuneLever::Blending, 0.0});
+	const std::vector<std::pair<std::string, std::string>> lines = game.GetKeyValueList(AutoTune::kStoreSection);
+	ASSERT_EQ(lines.size(), 1u);
+	EXPECT_EQ(lines[0].first, "Rejected.0");
 }
