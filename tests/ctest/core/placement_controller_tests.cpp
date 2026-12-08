@@ -2780,6 +2780,25 @@ TEST(PlacementPrime, ThePrimeDoesNotMoveBetweenTheTwoLooksOfASwitch)
 	EXPECT_EQ(second.plan.prime_owner, first.plan.prime_owner);
 }
 
+TEST(PlacementController, ASecondLookIsNotRunAtFullSpeed)
+{
+	// The split's first look from 96.9% reaches full speed. By the baseline after it the game is at 99.3% without the
+	// split, within the look's bar of the baseline before it, so the look counts; but a structural switch is never
+	// tried at full speed, a second look included. The pair ends with no verdict, as a cancelled look does.
+	ShortOfFullSpeed g(59.9, true);
+	const ControllerAction start = g.rig.FeedUntilAction(30.0);
+	ASSERT_EQ(start.kind, Kind::StartTrial);
+	ASSERT_TRUE(start.plan.gs_split);
+	const ControllerAction first = g.rig.FeedUntilAction();
+	ASSERT_EQ(first.kind, Kind::Undo) << first.reason;
+	g.rig.fps_of = [](const Plan& p) { return p.gs_split ? 59.9 : 59.5; };
+
+	g.rig.FeedFor(60.0);
+	EXPECT_EQ(g.rig.Count(Kind::StartTrial, TrialKind::Structural), 1u) << g.rig.log.back().reason;
+	EXPECT_EQ(g.rig.Count(Kind::Keep), 0u);
+	EXPECT_FALSE(g.rig.ctl.HasTurn());
+}
+
 TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 {
 	// The store writes masks by class, so a kept or rejected plan comes back without its prime. A rejected plan

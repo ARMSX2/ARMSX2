@@ -54,7 +54,8 @@
 //               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
 //               then the one for the other, then the ranked order. The IOP and VU1 threads are never tried off
 //               (RankSwitches), and the split is not tried off while the GS is saturated. Every switch gets two looks (the plan
-//               before, a new baseline, the same trial). A look wins when the median frame rate beats its baseline by
+//               before, a new baseline, the same trial). A second look whose baseline is at full speed is not run: the pair
+//               ends there with no verdict and counts as a cancel. A look wins when the median frame rate beats its baseline by
 //               more than the larger of structural_bar and twice that baseline's own window-to-window spread, and shows
 //               no gain at no_gain_share of that bar or less. A win on either look keeps the switch when neither look lost
 //               by more than its bar (a gain of at least minus the bar): two wins, or a win and a tie. Two looks with no

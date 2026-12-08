@@ -1156,6 +1156,17 @@ namespace Placement
 		{
 			SecondLook look = *m_second_look;
 			m_second_look.reset();
+			if (Median(m_hist_speed) >= m_policy.full_speed_pct)
+			{
+				// A structural switch is never tried at full speed, a second look included: the pair ends with no verdict,
+				// as a cancelled look does. The first look's gain is in the switch's pool.
+				PairEnded();
+				ControllerAction a;
+				a.reason = fmt::format("no second look: the game is at {:.1f}% speed without the switch{}; tried: {}", Median(m_hist_speed),
+					NoteCancel(look.plan), ChangeText(m_current, look.plan));
+				m_last_reason = a.reason;
+				return a;
+			}
 			if (!IsRejected(look.plan, m_current, m_rejected))
 			{
 				ControllerAction skip;
