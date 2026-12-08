@@ -1489,7 +1489,7 @@
  "perf.hack.vu1Thread": "Hilo de VU1",
  "perf.hack.vu1Thread.desc": "Ejecuta VU1, la unidad vectorial de la PS2, en su propio hilo. Auto decide para cada juego midiendo; el ajuste de la base de datos de juegos para un juego prevalece sobre el On u Off global.",
  "perf.hack.iopThread": "Hilo del IOP",
- "perf.hack.iopThreadChoice.desc": "Ejecuta el procesador de E/S de la PS2 (sonido, disco, mandos, tarjetas de memoria) en su propio hilo. Auto decide para cada juego midiendo; el ajuste de la base de datos de juegos para un juego prevalece sobre el On u Off global.",
+ "perf.hack.iopThreadChoice.desc": "Ejecuta el procesador de E/S de la PS2 (sonido, disco, mandos, tarjetas de memoria) en su propio hilo. Auto decide para cada juego midiendo y lo activa en los juegos que indica la base de datos de juegos; On y Off se aplican siempre.",
  "perf.hack.iopThreadLag": "Límite de retraso del hilo del IOP",
  "perf.hack.iopThreadLag.desc": "Cuántos ciclos del EE puede adelantarse el hilo del juego al hilo del IOP antes de esperarlo. Los valores más altos esperan menos a menudo, pero las respuestas del IOP llegan más tarde al juego. Solo se usa con el hilo del IOP activado.",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",

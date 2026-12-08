@@ -714,13 +714,20 @@ TEST(IopThreadGameDB, AnEntryCanOptATitleIn)
 	EXPECT_TRUE(*db.iop_thread);
 
 	Placement::ThreadChoiceInputs in;
-	in.global = ThreadSetting::Off;
+	in.global = ThreadSetting::Auto;
 	in.database = db.iop_thread;
 	const Placement::ThreadDecision d = Placement::DecideThread(in);
-	EXPECT_EQ(d.limit, Placement::Choice::On) << "the entry beats a global Off";
+	EXPECT_EQ(d.limit, Placement::Choice::On) << "the game starts with the thread on under Auto";
 	EXPECT_TRUE(d.start);
 	EXPECT_EQ(d.source, Placement::ChoiceSource::Database);
 
+	in.global = ThreadSetting::Off;
+	const Placement::ThreadDecision off = Placement::DecideThread(in);
+	EXPECT_EQ(off.limit, Placement::Choice::Off) << "an entry for speed yields to the player's global Off";
+	EXPECT_EQ(off.source, Placement::ChoiceSource::PlayerGlobal);
+	EXPECT_TRUE(off.over_database);
+
+	in.global = ThreadSetting::Auto;
 	in.impossible = true;
 	EXPECT_EQ(Placement::DecideThread(in).limit, Placement::Choice::Off) << "a host that cannot run it still has it off";
 }

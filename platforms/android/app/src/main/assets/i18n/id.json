@@ -1494,7 +1494,7 @@
   "perf.hack.vu1Thread": "Thread VU1",
   "perf.hack.vu1Thread.desc": "Menjalankan VU1, unit vektor PS2, di thread-nya sendiri. Auto memutuskan untuk setiap game dengan mengukur; pengaturan database game untuk suatu game mengalahkan On atau Off global.",
   "perf.hack.iopThread": "Thread IOP",
-  "perf.hack.iopThreadChoice.desc": "Menjalankan prosesor I/O PS2 (suara, disk, kontroler, kartu memori) di thread-nya sendiri. Auto memutuskan untuk setiap game dengan mengukur; pengaturan database game untuk suatu game mengalahkan On atau Off global.",
+  "perf.hack.iopThreadChoice.desc": "Menjalankan prosesor I/O PS2 (suara, disk, kontroler, kartu memori) di thread-nya sendiri. Auto memutuskan untuk setiap game dengan mengukur dan menyalakannya untuk game yang tercantum di database game; On dan Off selalu berlaku.",
   "perf.hack.iopThreadLag": "Batas jeda thread IOP",
   "perf.hack.iopThreadLag.desc": "Berapa banyak siklus EE thread game boleh mendahului thread IOP sebelum menunggunya. Nilai lebih besar lebih jarang menunggu, tapi jawaban IOP sampai ke game lebih lambat. Hanya dipakai saat thread IOP aktif.",
   "perf.hack.skipDupeFrames": "Skip Dupe Frames",

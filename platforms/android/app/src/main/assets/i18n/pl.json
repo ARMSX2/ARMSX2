@@ -1494,7 +1494,7 @@
  "perf.hack.vu1Thread": "Wątek VU1",
  "perf.hack.vu1Thread.desc": "Uruchamia VU1, jednostkę wektorową PS2, we własnym wątku. Auto decyduje dla każdej gry na podstawie pomiarów; ustawienie bazy danych gier dla danej gry ma pierwszeństwo przed globalnym Wł. lub Wył.",
  "perf.hack.iopThread": "Wątek IOP",
- "perf.hack.iopThreadChoice.desc": "Uruchamia procesor wejścia/wyjścia PS2 (dźwięk, płyta, kontrolery, karty pamięci) we własnym wątku. Auto decyduje dla każdej gry na podstawie pomiarów; ustawienie bazy danych gier dla danej gry ma pierwszeństwo przed globalnym Wł. lub Wył.",
+ "perf.hack.iopThreadChoice.desc": "Uruchamia procesor wejścia/wyjścia PS2 (dźwięk, płyta, kontrolery, karty pamięci) we własnym wątku. Auto decyduje dla każdej gry na podstawie pomiarów i włącza go w grach wskazanych przez bazę danych gier; Wł. i Wył. obowiązują zawsze.",
  "perf.hack.iopThreadLag": "Limit opóźnienia wątku IOP",
  "perf.hack.iopThreadLag.desc": "O ile cykli EE wątek gry może wyprzedzić wątek IOP, zanim na niego zaczeka. Większe wartości oznaczają rzadsze czekanie, ale odpowiedzi IOP docierają do gry później. Używane tylko przy włączonym wątku IOP.",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",

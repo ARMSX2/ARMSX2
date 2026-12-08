@@ -1650,7 +1650,7 @@
  "perf.hack.vu1Thread": "Thread do VU1",
  "perf.hack.vu1Thread.desc": "Executa o VU1, a unidade vetorial do PS2, em uma thread própria. Automático decide para cada jogo medindo; a configuração do banco de dados de jogos para um jogo vale mais que o Ligado ou Desligado global.",
  "perf.hack.iopThread": "Thread do IOP",
- "perf.hack.iopThreadChoice.desc": "Executa o processador de E/S do PS2 (som, disco, controles, cartões de memória) em uma thread própria. Automático decide para cada jogo medindo; a configuração do banco de dados de jogos para um jogo vale mais que o Ligado ou Desligado global.",
+ "perf.hack.iopThreadChoice.desc": "Executa o processador de E/S do PS2 (som, disco, controles, cartões de memória) em uma thread própria. Automático decide para cada jogo medindo e o liga nos jogos que o banco de dados de jogos indica; Ligado e Desligado sempre valem.",
  "perf.hack.iopThreadLag": "Limite de atraso da thread do IOP",
  "perf.hack.iopThreadLag.desc": "Quantos ciclos do EE a thread do jogo pode se adiantar à thread do IOP antes de esperar por ela. Valores maiores esperam com menos frequência, mas as respostas do IOP chegam mais tarde ao jogo. Usado só com a thread do IOP ligada.",
  "perf.hack.waitLoop.desc": "Detecta e ignora loops de espera de EE ociosos para obter velocidade extra. Seguro para a maioria dos jogos. Ativado por padrão.",

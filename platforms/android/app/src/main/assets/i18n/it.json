@@ -1489,7 +1489,7 @@
  "perf.hack.vu1Thread": "Thread VU1",
  "perf.hack.vu1Thread.desc": "Esegue VU1, l'unità vettoriale della PS2, in un thread dedicato. Auto decide per ogni gioco misurando; l'impostazione del database dei giochi per un gioco prevale su On o Off globale.",
  "perf.hack.iopThread": "Thread IOP",
- "perf.hack.iopThreadChoice.desc": "Esegue il processore di I/O della PS2 (audio, disco, controller, memory card) in un thread dedicato. Auto decide per ogni gioco misurando; l'impostazione del database dei giochi per un gioco prevale su On o Off globale.",
+ "perf.hack.iopThreadChoice.desc": "Esegue il processore di I/O della PS2 (audio, disco, controller, memory card) in un thread dedicato. Auto decide per ogni gioco misurando e lo attiva per i giochi indicati dal database dei giochi; On e Off si applicano sempre.",
  "perf.hack.iopThreadLag": "Limite di ritardo del thread IOP",
  "perf.hack.iopThreadLag.desc": "Di quanti cicli EE il thread del gioco può anticipare il thread IOP prima di aspettarlo. Valori più alti attendono meno spesso, ma le risposte dell'IOP arrivano più tardi al gioco. Usato solo con il thread IOP attivo.",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",

@@ -1526,7 +1526,7 @@
   "perf.hack.vu1Thread": "Mijara VU1",
   "perf.hack.vu1Thread.desc": "VU1, yekeya vektorê ya PS2, li ser mijara xwe dimeşîne. Auto ji bo her lîstikê bi pîvandinê biryar dide; mîhenga databasa lîstikan ji bo lîstikekê li ser Li ser an Ji ya giştî serdest e.",
   "perf.hack.iopThread": "Mijara IOP",
-  "perf.hack.iopThreadChoice.desc": "Pêvajoyarê I/O yê PS2 (deng, dîsk, kontrolker, kartên bîrê) li ser mijara xwe dimeşîne. Auto ji bo her lîstikê bi pîvandinê biryar dide; mîhenga databasa lîstikan ji bo lîstikekê li ser Li ser an Ji ya giştî serdest e.",
+  "perf.hack.iopThreadChoice.desc": "Pêvajoyarê I/O yê PS2 (deng, dîsk, kontrolker, kartên bîrê) li ser mijara xwe dimeşîne. Auto ji bo her lîstikê bi pîvandinê biryar dide û ji bo lîstikên ku databasa lîstikan nîşan dide vedike; Li ser û Ji her tim têne sepandin.",
   "perf.hack.iopThreadLag": "Sînorê derengiyê yê mijara IOP",
   "perf.hack.iopThreadLag.desc": "Mijara lîstikê dikare çend çerxên EE ji mijara IOP pêşdetir biçe berî ku li benda wê bimîne. Nirxên mezintir kêmtir li bendê dimînin, lê bersivên IOP derengtir digihîjin lîstikê. Tenê dema mijara IOP vekirî be tê bikaranîn.",
   "perf.hack.skipDupeFrames": "Frames Dupe Skip",

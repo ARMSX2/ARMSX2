@@ -5,8 +5,9 @@
 // the ARMSX2 overlay (bin/resources-overlay/armsx2_overrides.yaml) on top, the way a build that ships the overlay
 // (Android, iOS, ARM64 Linux) loads them.
 //
-// God of War, God of War II, Shadow of the Colossus and Gran Turismo 4 carry iopThread: 1, which turns the IOP thread on
-// unless the game's own setting says Off (Placement::DecideThread). No title carries backThread: 1 any more: Spider-Man
+// God of War, God of War II, Shadow of the Colossus and Gran Turismo 4 carry iopThread: 1, so they start with the IOP
+// thread on where the player left it on Auto; the player's Off, for every game or for this one, turns it off
+// (Placement::DecideThread). No title carries backThread: 1 any more: Spider-Man
 // 3, Sly 3 and Ratchet & Clank: Up Your Arsenal had it, and the thread placement turns the split on by measurement.
 //
 // Every retail serial of the four titles is listed here by hand. The demos and trials are left out on purpose.
@@ -179,7 +180,7 @@ TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 	EXPECT_EQ(entry->speedHacks.size(), 1u);
 }
 
-TEST_F(IopThreadGameDb, TheEntryBeatsTheGlobalChoiceAndAPlayersPerGameOffBeatsTheEntry)
+TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnUnderAutoAndThePlayersOffBeatsIt)
 {
 	for (const char* serial : kGodOfWar)
 	{
@@ -187,8 +188,7 @@ TEST_F(IopThreadGameDb, TheEntryBeatsTheGlobalChoiceAndAPlayersPerGameOffBeatsTh
 		ASSERT_NE(entry, nullptr) << serial;
 		const Placement::GameDbStructure db = Placement::ReadGameDbStructure(entry);
 
-		for (const std::optional<ThreadSetting> global : {std::optional<ThreadSetting>(), std::optional(ThreadSetting::Auto),
-				 std::optional(ThreadSetting::Off)})
+		for (const std::optional<ThreadSetting> global : {std::optional<ThreadSetting>(), std::optional(ThreadSetting::Auto)})
 		{
 			Placement::ThreadChoiceInputs in;
 			in.global = global;
@@ -199,10 +199,18 @@ TEST_F(IopThreadGameDb, TheEntryBeatsTheGlobalChoiceAndAPlayersPerGameOffBeatsTh
 			EXPECT_EQ(d.source, Placement::ChoiceSource::Database) << serial;
 		}
 
-		Placement::ThreadChoiceInputs in;
-		in.game = ThreadSetting::Off;
-		in.database = db.iop_thread;
-		const Placement::ThreadDecision d = Placement::DecideThread(in);
+		// The player's Off, for every game or for this one, turns it off in case of problems.
+		Placement::ThreadChoiceInputs global_off;
+		global_off.global = ThreadSetting::Off;
+		global_off.database = db.iop_thread;
+		EXPECT_EQ(Placement::DecideThread(global_off).limit, Placement::Choice::Off) << serial;
+		EXPECT_EQ(Placement::DecideThread(global_off).source, Placement::ChoiceSource::PlayerGlobal) << serial;
+
+		Placement::ThreadChoiceInputs game_off;
+		game_off.game = ThreadSetting::Off;
+		game_off.global = ThreadSetting::On;
+		game_off.database = db.iop_thread;
+		const Placement::ThreadDecision d = Placement::DecideThread(game_off);
 		EXPECT_EQ(d.limit, Placement::Choice::Off) << serial;
 		EXPECT_EQ(d.source, Placement::ChoiceSource::PlayerGame) << serial;
 		EXPECT_TRUE(d.over_database) << serial;

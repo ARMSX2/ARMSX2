@@ -1494,7 +1494,7 @@
  "perf.hack.vu1Thread": "VU1 Thread",
  "perf.hack.vu1Thread.desc": "PS2'nin vektör birimi VU1'i kendi thread'inde çalıştırır. Otomatik, her oyun için ölçerek karar verir; oyun veritabanının bir oyun için ayarı genel Açık veya Kapalı'dan önce gelir.",
  "perf.hack.iopThread": "IOP Thread",
- "perf.hack.iopThreadChoice.desc": "PS2'nin G/Ç işlemcisini (ses, disk, kontrolcüler, hafıza kartları) kendi thread'inde çalıştırır. Otomatik, her oyun için ölçerek karar verir; oyun veritabanının bir oyun için ayarı genel Açık veya Kapalı'dan önce gelir.",
+ "perf.hack.iopThreadChoice.desc": "PS2'nin G/Ç işlemcisini (ses, disk, kontrolcüler, hafıza kartları) kendi thread'inde çalıştırır. Otomatik, her oyun için ölçerek karar verir ve oyun veritabanının listelediği oyunlarda açar; Açık ve Kapalı her zaman uygulanır.",
  "perf.hack.iopThreadLag": "IOP thread gecikme sınırı",
  "perf.hack.iopThreadLag.desc": "Oyun thread'inin, IOP thread'ini beklemeden önce ondan kaç EE döngüsü öne geçebileceği. Daha büyük değerler daha seyrek bekler, ancak IOP'nin yanıtları oyuna daha geç ulaşır. Yalnızca IOP thread açıkken kullanılır.",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",

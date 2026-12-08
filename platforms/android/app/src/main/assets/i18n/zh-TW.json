@@ -1496,7 +1496,7 @@
  "perf.hack.vu1Thread": "VU1 執行緒",
  "perf.hack.vu1Thread.desc": "在獨立執行緒上執行 VU1（PS2 的向量單元）。自動會為每款遊戲量測後決定；遊戲資料庫對某款遊戲的設定優先於全域的開啟或關閉。",
  "perf.hack.iopThread": "IOP 執行緒",
- "perf.hack.iopThreadChoice.desc": "在獨立執行緒上執行 PS2 的 I/O 處理器（聲音、光碟、控制器、記憶卡）。自動會為每款遊戲量測後決定；遊戲資料庫對某款遊戲的設定優先於全域的開啟或關閉。",
+ "perf.hack.iopThreadChoice.desc": "在獨立執行緒上執行 PS2 的 I/O 處理器（聲音、光碟、控制器、記憶卡）。自動會為每款遊戲量測後決定，並為遊戲資料庫列出的遊戲開啟；開啟和關閉一律套用。",
  "perf.hack.iopThreadLag": "IOP 執行緒延遲上限",
  "perf.hack.iopThreadLag.desc": "遊戲執行緒在等待 IOP 執行緒之前最多可以領先多少個 EE 週期。數值越大等待越少，但 IOP 的回應到達遊戲的時間會更晚。僅在開啟 IOP 執行緒時使用。",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",

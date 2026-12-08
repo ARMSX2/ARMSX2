@@ -1494,7 +1494,7 @@
   "perf.hack.vu1Thread": "Luồng VU1",
   "perf.hack.vu1Thread.desc": "Chạy VU1, bộ xử lý vector của PS2, trên luồng riêng. Tự động sẽ đo để quyết định cho từng game; thiết lập của cơ sở dữ liệu game cho một game được ưu tiên hơn Bật hoặc Tắt chung.",
   "perf.hack.iopThread": "Luồng IOP",
-  "perf.hack.iopThreadChoice.desc": "Chạy bộ xử lý I/O của PS2 (âm thanh, đĩa, tay cầm, thẻ nhớ) trên luồng riêng. Tự động sẽ đo để quyết định cho từng game; thiết lập của cơ sở dữ liệu game cho một game được ưu tiên hơn Bật hoặc Tắt chung.",
+  "perf.hack.iopThreadChoice.desc": "Chạy bộ xử lý I/O của PS2 (âm thanh, đĩa, tay cầm, thẻ nhớ) trên luồng riêng. Tự động sẽ đo để quyết định cho từng game và bật nó cho các game có trong cơ sở dữ liệu game; Bật và Tắt luôn được áp dụng.",
   "perf.hack.iopThreadLag": "Giới hạn trễ luồng IOP",
   "perf.hack.iopThreadLag.desc": "Số chu kỳ EE mà luồng game được phép chạy trước luồng IOP trước khi chờ nó. Giá trị lớn hơn ít phải chờ hơn nhưng phản hồi của IOP đến game muộn hơn. Chỉ dùng khi bật luồng IOP.",
   "perf.hack.skipDupeFrames": "Skip Dupe Frames",

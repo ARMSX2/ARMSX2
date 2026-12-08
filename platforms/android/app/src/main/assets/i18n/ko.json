@@ -1494,7 +1494,7 @@
  "perf.hack.vu1Thread": "VU1 스레드",
  "perf.hack.vu1Thread.desc": "PS2의 벡터 유닛인 VU1을 별도 스레드에서 실행합니다. 자동은 게임마다 측정해서 결정합니다. 게임 데이터베이스에 해당 게임의 설정이 있으면 전역 켬/끔보다 우선합니다.",
  "perf.hack.iopThread": "IOP 스레드",
- "perf.hack.iopThreadChoice.desc": "PS2의 I/O 프로세서(사운드, 디스크, 컨트롤러, 메모리 카드)를 별도 스레드에서 실행합니다. 자동은 게임마다 측정해서 결정합니다. 게임 데이터베이스에 해당 게임의 설정이 있으면 전역 켬/끔보다 우선합니다.",
+ "perf.hack.iopThreadChoice.desc": "PS2의 I/O 프로세서(사운드, 디스크, 컨트롤러, 메모리 카드)를 별도 스레드에서 실행합니다. 자동은 게임마다 측정해서 결정하며, 게임 데이터베이스에 등록된 게임에서는 켭니다. 켬과 끔은 항상 그대로 적용됩니다.",
  "perf.hack.iopThreadLag": "IOP 스레드 지연 한도",
  "perf.hack.iopThreadLag.desc": "게임 스레드가 IOP 스레드를 기다리기 전에 앞서 나갈 수 있는 EE 사이클 수입니다. 값이 클수록 덜 자주 기다리지만, IOP의 응답이 게임에 늦게 도착합니다. IOP 스레드가 켜져 있을 때만 사용됩니다.",
  "perf.hack.skipDupeFrames": "Skip Dupe Frames",
