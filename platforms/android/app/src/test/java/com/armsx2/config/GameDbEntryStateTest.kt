@@ -134,20 +134,6 @@ class GameDbEntryStateTest {
     }
 
     @Test
-    fun theThreadEntriesLeaveTheRowOnThePlayersChoice() {
-        // The thread placement weighs mtvu and iopThread against the player's Auto/On/Off.
-        assertTrue(shown(named("mtvu", 0), named("iopThread", 1)).isEmpty())
-    }
-
-    @Test
-    fun probeFindsTheKeyOfAThreadChoice() {
-        val vu1 = "EmuCore/Speedhacks/VU1ThreadChoice"
-        val s = Settings()
-        val moved = GameDbOverrides.contendedKeysMovedBy("vu1ThreadChoice", s.toJson(), null, s.emittedKeys(), setOf(vu1))
-        assertEquals(setOf(vu1), moved)
-    }
-
-    @Test
     fun aFloorRaisesTheRowAndACapLowersIt() {
         // Blending accuracy is at 1 by default.
         assertEquals(mapOf<String, Any>("accurateBlendingUnit" to 3), shown(named("minimumBlendingLevel", 3)))

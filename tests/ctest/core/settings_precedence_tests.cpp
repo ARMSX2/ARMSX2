@@ -87,11 +87,20 @@ TEST(SettingsPrecedence, EveryGamefixKeyClaimsItsOwnFixAndNoOther)
 	}
 }
 
+// mtvu and iopThread are weighed by the thread placement, where a game's own On or Off beats them and its Auto does
+// not. No key claims them, so no screen offers to switch them off.
+static bool IsThreadEntry(SpeedHack hack)
+{
+	return hack == SpeedHack::MTVU || hack == SpeedHack::IOPThread;
+}
+
 TEST(SettingsPrecedence, EverySpeedhackKeyClaimsItsOwnHackAndNoOther)
 {
 	for (u32 i = 0; i < static_cast<u32>(SpeedHack::MaxCount); i++)
 	{
 		const SpeedHack hack = static_cast<SpeedHack>(i);
+		if (IsThreadEntry(hack))
+			continue;
 		const char* key = PerGameOverrideKeys::ForSpeedHack(hack);
 		ASSERT_NE(key, nullptr) << "speedhack " << i;
 
@@ -103,6 +112,39 @@ TEST(SettingsPrecedence, EverySpeedhackKeyClaimsItsOwnHackAndNoOther)
 		EXPECT_TRUE(ov.gamefixes.none()) << key;
 		EXPECT_EQ(ov.core, 0u) << key;
 	}
+}
+
+TEST(SettingsPrecedence, TheThreadChoicesClaimNoDatabaseEntry)
+{
+	for (const ThreadSetting choice : {ThreadSetting::Auto, ThreadSetting::On, ThreadSetting::Off})
+	{
+		GameFile file;
+		file.Set("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(choice));
+		file.Set("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(choice));
+		EXPECT_FALSE(file.Overrides().Any()) << static_cast<int>(choice);
+	}
+	EXPECT_EQ(PerGameOverrideKeys::ForSpeedHack(SpeedHack::MTVU), nullptr);
+	EXPECT_EQ(PerGameOverrideKeys::ForSpeedHack(SpeedHack::IOPThread), nullptr);
+	EXPECT_FALSE(PerGameOverrideKeys::ClaimsAGameDBSetting("EmuCore/Speedhacks", "VU1ThreadChoice"));
+	EXPECT_FALSE(PerGameOverrideKeys::ClaimsAGameDBSetting("EmuCore/Speedhacks", "IOPThreadChoice"));
+	for (const auto& [section, key] : PerGameOverrideKeys::AllClaimingKeys())
+	{
+		ASSERT_NE(key, nullptr) << section;
+		EXPECT_STRNE(key, "VU1ThreadChoice");
+		EXPECT_STRNE(key, "IOPThreadChoice");
+	}
+}
+
+TEST(SettingsPrecedence, AnEntrysThreadSettingsAreNotListedAsClaimable)
+{
+	GameDatabaseSchema::GameEntry entry;
+	entry.speedHacks.emplace_back(SpeedHack::MTVU, 0);
+	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 0);
+	entry.speedHacks.emplace_back(SpeedHack::MVUFlag, 0);
+
+	const std::vector<GameDatabaseSchema::GameEntry::ClaimableSetting> listed = entry.claimableSettings();
+	ASSERT_EQ(listed.size(), 1u);
+	EXPECT_EQ(listed[0].name, "mvuFlag");
 }
 
 // A clamp mode is one picker over three or four keys. The screens write and delete
@@ -178,12 +220,16 @@ TEST(SettingsPrecedenceDrift, EveryGamefixHasASettingsKey)
 	}
 }
 
-TEST(SettingsPrecedenceDrift, EverySpeedhackHasASettingsKey)
+TEST(SettingsPrecedenceDrift, EverySpeedhackButTheThreadEntriesHasASettingsKey)
 {
 	for (u32 i = 0; i < static_cast<u32>(SpeedHack::MaxCount); i++)
 	{
-		const char* key = PerGameOverrideKeys::ForSpeedHack(static_cast<SpeedHack>(i));
-		ASSERT_NE(key, nullptr) << "speedhack " << i << " has no settings key, so it can never be claimed";
+		const SpeedHack hack = static_cast<SpeedHack>(i);
+		const char* key = PerGameOverrideKeys::ForSpeedHack(hack);
+		if (IsThreadEntry(hack))
+			EXPECT_EQ(key, nullptr) << "speedhack " << i;
+		else
+			ASSERT_NE(key, nullptr) << "speedhack " << i << " has no settings key, so it can never be claimed";
 	}
 }
 
@@ -230,9 +276,8 @@ TEST(SettingsPrecedenceDrift, EveryMappedKeyIsRecognisedAsAClaim)
 
 	for (u32 i = 0; i < static_cast<u32>(SpeedHack::MaxCount); i++)
 	{
-		EXPECT_TRUE(PerGameOverrideKeys::ClaimsAGameDBSetting(
-			"EmuCore/Speedhacks", PerGameOverrideKeys::ForSpeedHack(static_cast<SpeedHack>(i))))
-			<< "speedhack " << i;
+		if (const char* key = PerGameOverrideKeys::ForSpeedHack(static_cast<SpeedHack>(i)))
+			EXPECT_TRUE(PerGameOverrideKeys::ClaimsAGameDBSetting("EmuCore/Speedhacks", key)) << "speedhack " << i;
 	}
 
 	for (u32 i = 0; i < static_cast<u32>(CoreGameDBKnob::MaxCount); i++)

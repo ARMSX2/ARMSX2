@@ -675,7 +675,6 @@ TEST(IopThreadGameDB, TheHackHasAnIniNameAndAGameDatabaseName)
 	const std::optional<SpeedHack> parsed = Pcsx2Config::SpeedhackOptions::ParseSpeedHackName("iopThread");
 	ASSERT_TRUE(parsed.has_value());
 	EXPECT_EQ(parsed.value(), SpeedHack::IOPThread);
-	EXPECT_STREQ(PerGameOverrideKeys::ForSpeedHack(SpeedHack::IOPThread), "IOPThreadChoice");
 }
 
 TEST(IopThreadGameDB, SetWritesTheEnableFlagOnly)
@@ -710,7 +709,7 @@ TEST(IopThreadGameDB, APlayersPerGameChoiceBeatsTheEntry)
 {
 	MemorySettingsInterface game_file;
 	game_file.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::On));
-	ASSERT_TRUE(ComputePerGameOverrides(game_file).Has(SpeedHack::IOPThread));
+	EXPECT_FALSE(ComputePerGameOverrides(game_file).Has(SpeedHack::IOPThread)) << "the placement weighs it, not the database's apply";
 
 	Placement::ThreadChoiceInputs in;
 	in.game = ThreadSetting::On;

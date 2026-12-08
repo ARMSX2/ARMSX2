@@ -95,6 +95,8 @@ namespace PerGameOverrideKeys
 	/// "FpuMulHack". Both tables are needed and neither can stand in for the other.
 	const char* ForGamefix(GamefixId id);
 
+	/// The `EmuCore/Speedhacks` key a player sets to claim this speed hack, or nullptr for mtvu and iopThread, which
+	/// the thread placement weighs against the game's own choice instead.
 	const char* ForSpeedHack(SpeedHack hack);
 
 	/// The `EmuCore/GS` key a player sets to claim this fix, or nullptr when the fix

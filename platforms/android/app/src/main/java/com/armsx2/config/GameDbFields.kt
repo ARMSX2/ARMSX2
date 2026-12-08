@@ -21,8 +21,7 @@ internal sealed class DbSets {
  * blending cap that applies only where reading the frame being drawn is slow (device dependent),
  * entries whose values are not in their setting's units (trilinear filtering, CPU sprite size),
  * entries the core applies only while the player's own value is still the default
- * (deinterlacing, hardware download mode), and the thread entries (mtvu, iopThread), which the
- * core's thread placement weighs against the player's Auto/On/Off choice.
+ * (deinterlacing, hardware download mode).
  */
 internal object GameDbFields {
     private fun exact(vararg pairs: Pair<String, String>): Map<String, DbSets> =

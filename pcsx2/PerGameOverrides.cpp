@@ -114,12 +114,14 @@ namespace
 		"FullVU0SyncHack", // Fix_FullVU0Sync
 	};
 
+	// mtvu and iopThread have no key: the thread placement weighs them (Placement::DecideThread), where a game's own On
+	// or Off beats them and its Auto does not, so a per-game key cannot set them aside.
 	constexpr const char* s_speedhack_keys[static_cast<u32>(SpeedHack::MaxCount)] = {
 		"vuFlagHack", // SpeedHack::MVUFlag
 		"vu1Instant", // SpeedHack::InstantVU1
-		"VU1ThreadChoice", // SpeedHack::MTVU
+		nullptr, // SpeedHack::MTVU
 		"EECycleRate", // SpeedHack::EECycleRate
-		"IOPThreadChoice", // SpeedHack::IOPThread
+		nullptr, // SpeedHack::IOPThread
 		"DynamicEECycleRate", // SpeedHack::DynamicEECycleRate
 	};
 } // namespace
@@ -206,7 +208,7 @@ bool PerGameOverrideKeys::ClaimsAGameDBSetting(const char* section, const char* 
 	{
 		for (const char* speedhack : s_speedhack_keys)
 		{
-			if (std::strcmp(speedhack, key) == 0)
+			if (speedhack && std::strcmp(speedhack, key) == 0)
 				return true;
 		}
 
@@ -246,7 +248,10 @@ std::vector<std::pair<const char*, const char*>> PerGameOverrideKeys::AllClaimin
 		keys.emplace_back("EmuCore/Gamefixes", gamefix);
 
 	for (const char* speedhack : s_speedhack_keys)
-		keys.emplace_back("EmuCore/Speedhacks", speedhack);
+	{
+		if (speedhack)
+			keys.emplace_back("EmuCore/Speedhacks", speedhack);
+	}
 
 	for (u32 i = 0; i < static_cast<u32>(CoreGameDBKnob::MaxCount); i++)
 	{
@@ -291,7 +296,7 @@ PerGameOverrides ComputePerGameOverrides(const SettingsInterface& game_layer)
 
 	for (u32 i = 0; i < static_cast<u32>(SpeedHack::MaxCount); i++)
 	{
-		if (game_layer.ContainsValue("EmuCore/Speedhacks", s_speedhack_keys[i]))
+		if (s_speedhack_keys[i] && game_layer.ContainsValue("EmuCore/Speedhacks", s_speedhack_keys[i]))
 			ov.speedhacks |= 1u << i;
 	}
 
