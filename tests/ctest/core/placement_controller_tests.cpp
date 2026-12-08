@@ -2846,14 +2846,14 @@ TEST(PlacementPrime, AStoredPlanHasNoPrimeAndIsStillTheSamePlan)
 
 // --- the game database ---
 
-TEST(PlacementGameDb, OnlyAnEntryThatForcesIsRead)
+TEST(PlacementGameDb, TheThreadEntriesForceAndBackThreadIsNotRead)
 {
-	// iopThread: 1 and backThread: 1 are not read: the controller turns those threads on by measurement.
+	// iopThread: 1 forces the IOP thread on. backThread: 1 is not read: the controller turns the split on by measurement.
 	GameDatabaseSchema::GameEntry entry;
 	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
 	entry.gsHWFixes.emplace_back(GameDatabaseSchema::GSHWFixId::BackThread, 1);
 	GameDbStructure db = ReadGameDbStructure(&entry);
-	EXPECT_FALSE(db.iop_thread.has_value());
+	EXPECT_EQ(db.iop_thread, std::optional<bool>(true));
 	EXPECT_FALSE(db.vu1_thread.has_value());
 
 	GameDatabaseSchema::GameEntry off;

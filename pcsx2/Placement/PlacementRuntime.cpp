@@ -426,9 +426,8 @@ namespace Placement
 			return out;
 		for (const auto& [hack, value] : game->speedHacks)
 		{
-			// iopThread: 0 keeps a title off the IOP thread, for compatibility. A nonzero value is not read.
-			if (hack == SpeedHack::IOPThread && value == 0)
-				out.iop_thread = false;
+			if (hack == SpeedHack::IOPThread)
+				out.iop_thread = value != 0;
 			else if (hack == SpeedHack::MTVU)
 				out.vu1_thread = value != 0;
 		}

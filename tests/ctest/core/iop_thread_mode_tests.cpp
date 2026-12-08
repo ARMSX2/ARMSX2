@@ -705,6 +705,26 @@ TEST(IopThreadGameDB, AnEntryCanOptATitleOut)
 	EXPECT_EQ(d.source, Placement::ChoiceSource::Database);
 }
 
+TEST(IopThreadGameDB, AnEntryCanOptATitleIn)
+{
+	GameDatabaseSchema::GameEntry entry;
+	entry.speedHacks.emplace_back(SpeedHack::IOPThread, 1);
+	const Placement::GameDbStructure db = Placement::ReadGameDbStructure(&entry);
+	ASSERT_TRUE(db.iop_thread.has_value());
+	EXPECT_TRUE(*db.iop_thread);
+
+	Placement::ThreadChoiceInputs in;
+	in.global = ThreadSetting::Off;
+	in.database = db.iop_thread;
+	const Placement::ThreadDecision d = Placement::DecideThread(in);
+	EXPECT_EQ(d.limit, Placement::Choice::On) << "the entry beats a global Off";
+	EXPECT_TRUE(d.start);
+	EXPECT_EQ(d.source, Placement::ChoiceSource::Database);
+
+	in.impossible = true;
+	EXPECT_EQ(Placement::DecideThread(in).limit, Placement::Choice::Off) << "a host that cannot run it still has it off";
+}
+
 TEST(IopThreadGameDB, APlayersPerGameChoiceBeatsTheEntry)
 {
 	MemorySettingsInterface game_file;

@@ -625,7 +625,7 @@ SLUS-20686:
 # Retail GT4 serials only. Prologue, the demos, Tourist Trophy and the Nike editions are left out:
 # nobody has checked they make the same readback.
 # gsHWFixes replaces upstream's block, so upstream's GT4 fixes are restated beside it.
-# bmdhacks, 2026-11-22: the iopThread entries these carried are removed (see the IOP thread block further down).
+# iopThread is set on every entry below (see the IOP thread block further down).
 SCUS-97328:            # Gran Turismo 4 (NTSC-U)
   gsHWFixes:
     autoFlush: 1
@@ -633,6 +633,8 @@ SCUS-97328:            # Gran Turismo 4 (NTSC-U)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCUS-97563:            # Gran Turismo 4 (NTSC-U, later release)
   gsHWFixes:
     autoFlush: 1
@@ -640,6 +642,8 @@ SCUS-97563:            # Gran Turismo 4 (NTSC-U, later release)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCUS-90682:            # Gran Turismo 4 (NTSC-U)
   gsHWFixes:
     autoFlush: 1
@@ -647,6 +651,8 @@ SCUS-90682:            # Gran Turismo 4 (NTSC-U)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCUS-97436:            # Gran Turismo 4 (NTSC-U, Online Public Beta)
   gsHWFixes:
     autoFlush: 1
@@ -654,6 +660,8 @@ SCUS-97436:            # Gran Turismo 4 (NTSC-U, Online Public Beta)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCES-51719:            # Gran Turismo 4 (PAL)
   gsHWFixes:
     autoFlush: 1
@@ -661,6 +669,8 @@ SCES-51719:            # Gran Turismo 4 (PAL)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCPS-17001:            # Gran Turismo 4 (NTSC-J)
   gsHWFixes:
     autoFlush: 1
@@ -668,6 +678,8 @@ SCPS-17001:            # Gran Turismo 4 (NTSC-J)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCPS-19252:            # Gran Turismo 4 (NTSC-J, PlayStation2 the Best)
   gsHWFixes:
     autoFlush: 1
@@ -675,6 +687,8 @@ SCPS-19252:            # Gran Turismo 4 (NTSC-J, PlayStation2 the Best)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCAJ-30006:            # Gran Turismo 4 (NTSC-C)
   gsHWFixes:
     autoFlush: 1
@@ -682,6 +696,8 @@ SCAJ-30006:            # Gran Turismo 4 (NTSC-C)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCAJ-30007:            # Gran Turismo 4 (NTSC-C)
   gsHWFixes:
     autoFlush: 1
@@ -689,6 +705,8 @@ SCAJ-30007:            # Gran Turismo 4 (NTSC-C)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCAJ-30008:            # Gran Turismo 4 (NTSC-C, PlayStation2 the Best)
   gsHWFixes:
     autoFlush: 1
@@ -696,6 +714,8 @@ SCAJ-30008:            # Gran Turismo 4 (NTSC-C, PlayStation2 the Best)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCCS-60002:            # Gran Turismo 4 (NTSC-C, Chinese)
   gsHWFixes:
     autoFlush: 1
@@ -703,6 +723,8 @@ SCCS-60002:            # Gran Turismo 4 (NTSC-C, Chinese)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCKA-30001:            # Gran Turismo 4 (NTSC-K)
   gsHWFixes:
     autoFlush: 1
@@ -710,6 +732,8 @@ SCKA-30001:            # Gran Turismo 4 (NTSC-K)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 SCKA-30004:            # Gran Turismo 4 (NTSC-K, BigHit Series)
   gsHWFixes:
     autoFlush: 1
@@ -717,6 +741,8 @@ SCKA-30004:            # Gran Turismo 4 (NTSC-K, BigHit Series)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 PBPX-95601:            # Gran Turismo 4 (NTSC-J, console bundle)
   gsHWFixes:
     autoFlush: 1
@@ -724,6 +750,8 @@ PBPX-95601:            # Gran Turismo 4 (NTSC-J, console bundle)
     halfPixelOffset: 4
     hwDownloadMode: 5
     recommendedBlendingLevel: 3
+  speedHacks:
+    iopThread: 1 # Not measured; owner decision. See the IOP thread block below.
 
 # ---------------------------------------------------------------------------------------------
 # Namco System 246/256 arcade games. Added 2026-10-01 by jpolo1224 with the arcade port (branch
@@ -1396,28 +1424,21 @@ SCES-52456:
     autoFlush: 2 # Helps fix misaligned bloom.
     recommendedAccurateAlphaTest: 1 # Fixes shadows and glasses alpha.
 
-# IOP thread (speedHacks.iopThread: 1) for God of War, God of War II, Gran Turismo 4 and Shadow of the Colossus: removed.
+# IOP thread (speedHacks.iopThread) recommended for Shadow of the Colossus, God of War, God of War II and
+# Gran Turismo 4.
 #
-# bmdhacks, 2026-11-22: the entry was removed from Shadow of the Colossus (seven retail serials) and God of War II
-# (eight), and then from God of War (ten) and Gran Turismo 4 (fourteen). At full speed it cost about a quarter of the
-# process's CPU time on a Snapdragon 865 (23 to 26% more CPU per frame for the same frame rate). The database's
-# iopThread: 1 is no longer read: the thread placement (pcsx2/Placement) turns the IOP thread on by measurement, in any
-# game, when the game runs below full speed and the EE thread is saturated, and keeps it only if the game is measurably
-# faster. The measurements below are what those entries were based on.
+# What the fix does: iopThread: 1 runs the PS2's I/O processor (SPU2 audio, disc, controllers, memory
+# cards) on its own host thread, a bounded number of EE cycles behind the EE, which takes that work off the
+# EE thread. It is a setting the game database can turn on, and a player's own per-game IOP Thread setting
+# claims it, so the database stands aside. IopThread::ResolveMode still turns it off by itself where it cannot
+# run: a host that is not ARM64, PS1 and arcade games, an IOP breakpoint, and a CPU without enough
+# performance-tier cores for the EE, GS, IOP and (with MTVU) VU1 threads plus two more cores for everything else.
 #
-# The thread: it runs the PS2's I/O processor (SPU2 audio, disc, controllers, memory cards) on its own host thread, a
-# bounded number of EE cycles behind the EE, which takes that work off the EE thread. iopThread: 0 still forces the
-# thread off, unless the player chose On or Off for the IOP Thread, globally or per game. IopThread::ResolveMode still
-# turns it off by itself where it cannot run: a host that is not ARM64, PS1 and arcade games, an IOP breakpoint, and a
-# CPU without enough performance-tier cores for the EE, GS, IOP and (with MTVU) VU1 threads plus two more cores for
-# everything else.
+# Cost: the thread waits by spinning, and in play on the Duo it used 0.93 to 0.98 of a performance core. That
+# is battery and heat for the gain below, which is why it is a per-title recommendation and not a default.
 #
-# Cost: the thread waits by spinning, and in play on the Duo it used 0.93 to 0.98 of a performance core. At
-# full speed on the SD865, forced on, it cost Shadow of the Colossus and God of War II 23 to 26% more CPU per
-# frame for the same frame rate, which is why it is no longer forced on.
-#
-# Why the two games had the entry: on the Retroid Pocket Duo with the thread off, the EE thread is saturated
-# (0.98 of a core) in both. Measured on the Duo (Snapdragon 7 Gen 4 class, Adreno 722,
+# Why these titles: on the two that were measured, the EE thread is saturated (0.98 of a core) on the
+# Retroid Pocket Duo with the thread off. Measured on the Duo (Snapdragon 7 Gen 4 class, Adreno 722,
 # Maximum Performance profile, fan at maximum, Turnip axfl2-003, frame limiter off, the 2026-10-02 benchmark
 # savestates, two visits per setting in a mirrored order, two 20 s passes per visit, passes within 1 percent):
 #   God of War II               1x 88.5 -> 94.0 fps (+6.2%)    2x 65.2 -> 68.9 fps (+5.7%)
@@ -1426,16 +1447,22 @@ SCES-52456:
 # percent busy). It never lost in any of the four cells. Earlier, Shadow of the Colossus on the SD865 and the
 # MQ65 took about 10 and 12 percent fewer EE-thread cycles per frame with the thread on.
 #
-# Not measured: God of War (the first game) and Gran Turismo 4 on any device. They had the entry on the owner's
-# decision.
+# Not measured: God of War (the first game) on any device. It is included on the owner's decision, on the
+# strength of its being the same engine as God of War II. God of War II on the SD865, RG 476H, RG 477V and
+# MQ65 was not measured either.
+#
+# Not measured: Gran Turismo 4 on any device. It is included on the owner's decision; whether the EE thread is what limits it was not checked.
 #
 # With the GS back thread (backThread) as well, nothing gained on Shadow of the Colossus and God of War II
-# was 4.7 percent slower at 2x on the Duo.
+# was 4.7 percent slower at 2x on the Duo, so neither of these entries asks for it.
 #
-# The God of War entries had only iopThread and are gone, so upstream's entries for those serials apply as they are.
-# The Gran Turismo 4 entries keep their gsHWFixes; upstream has no speedHacks for them. The God of War II entries went
-# with the IOP thread: what was left of them, speedHacks with mvuFlag: 0, is exactly what upstream gives those eight
-# serials.
+# Every retail release the database lists for each title is covered, since the fix is a property of the
+# engine and not of the region. Demos, trials and the PAL Shadow of the Colossus + Ico demo disc are left out:
+# they were not measured.
+#
+# speedHacks is replaced wholesale when an entry lists one, so the God of War II entries restate the one
+# upstream key they have (mvuFlag: 0). gsHWFixes is not named here, so upstream's graphics fixes for all
+# three titles are untouched. Shadow of the Colossus and God of War have no upstream speedHacks.
 
 # nativeCounterDraws for Shadow of the Colossus: draw its shadow volumes at native resolution when upscaling.
 # bmdhacks, 2026-10-22.
@@ -1480,10 +1507,12 @@ SCES-52456:
 # Not checked: a heavy colossus fight. The hack's busy/idle alternation is shared with about 18 other GIF_STAT
 # reads in the game, so a scene that cannot make 30 might drop to 15 rather than 20.
 #
-# gameFixes replaces the upstream list, and upstream has none for any of these entries.
+# gameFixes replaces the upstream list, and upstream has none for any of these entries. The retail releases
+# that already carry iopThread keep it below. bmdhacks, 2026-11-02: the two Korean Shadow of the Colossus
+# releases (SCKA-20061 and SCKA-20106) added. That makes every retail serial the database lists for the three
+# titles: seven Shadow of the Colossus, ten God of War and eight God of War II. The demos and trials stay out.
 
 # Shadow of the Colossus, five releases (SCUS-97472 measured). bmdhacks, 2026-10-21: iopThread added; upstream has no speedHacks here.
-# bmdhacks, 2026-11-22: iopThread removed again (see the IOP thread block above), so these entries have no speedHacks, as upstream.
 # bmdhacks, 2026-10-22: OPHFlagHack added (see the block above); SCUS-97472 measured.
 # bmdhacks, 2026-10-22: nativeCounterDraws added (see its block above); SCUS-97472 measured.
 SCUS-97472:
@@ -1494,6 +1523,8 @@ SCUS-97472:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # EE thread is the limit; see the block above.
 SCES-53326:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1502,6 +1533,8 @@ SCES-53326:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # EE thread is the limit; see the block above.
 SCPS-15097:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1510,6 +1543,8 @@ SCPS-15097:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # EE thread is the limit; see the block above.
 SCPS-19320:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1518,6 +1553,8 @@ SCPS-19320:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # EE thread is the limit; see the block above.
 SCPS-19335:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1526,13 +1563,15 @@ SCPS-19335:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # EE thread is the limit; see the block above.
 
 # Shadow of the Colossus, the Korean release and two demos (none measured). bmdhacks, 2026-10-22: OPHFlagHack added
 # (see the OPHFlagHack block above); NetherSX2 sets it on these too. No iopThread: they were not measured for it.
 # bmdhacks, 2026-10-22: nativeCounterDraws added (see its block above), same game engine.
-# bmdhacks, 2026-11-22: the iopThread entry added to SCKA-20061 on 2026-11-02 is removed with the others (see the IOP
-# thread block above). SCKA-20106, the Korean "PlayStation 2 BigHit Series" re-release, had an overlay entry only for
-# iopThread and has none now; upstream's graphics fixes for it apply as they are.
+# bmdhacks, 2026-11-02: iopThread added to SCKA-20061, the Korean retail release, like the other retail releases of the
+# game above. Not measured; same game and engine as SCUS-97472. Checked only by parsing this file with the upstream
+# GameIndex.yaml in core_test (IopThreadGameDb.*), not booted. The two demos below stay without it.
 SCKA-20061:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1541,6 +1580,15 @@ SCKA-20061:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    iopThread: 1 # Not measured; same game as SCUS-97472. See the block above.
+# Shadow of the Colossus, the Korean "PlayStation 2 BigHit Series" re-release (not measured). bmdhacks, 2026-11-02:
+# iopThread added; this serial had no overlay entry before. speedHacks only: gsHWFixes is not named, so the upstream
+# graphics fixes for this serial are untouched, and upstream has no speedHacks or gameFixes for it. Checked only by
+# parsing this file with the upstream GameIndex.yaml in core_test (IopThreadGameDb.*), not booted.
+SCKA-20106:
+  speedHacks:
+    iopThread: 1 # Not measured; same game as SCUS-97472. See the block above.
 SCED-53962:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1558,8 +1606,71 @@ SCUS-97505:
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
 
-# God of War, ten releases: bmdhacks, 2026-10-21, iopThread added; bmdhacks, 2026-11-22, removed with the entries
-# (see the IOP thread block above).
+# God of War, ten releases (none measured). bmdhacks, 2026-10-21: iopThread added; upstream has no speedHacks here.
+SCUS-97399:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SCES-51533:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SCES-53133:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SCAJ-30010:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SCKA-30002:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SCKA-30003:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SLPM-66167:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SLPM-67010:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SLPM-67011:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+SLPM-67012:
+  speedHacks:
+    iopThread: 1 # Not measured; same engine as God of War II. See the block above.
+
+# God of War II, eight releases (SCUS-97481 measured). bmdhacks, 2026-10-21: iopThread added to the upstream mvuFlag.
+SCUS-97481:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SCES-54206:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SCAJ-20190:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SCAJ-30011:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SCKA-30006:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SCKA-30007:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SLPM-67013:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
+SLPM-67017:
+  speedHacks:
+    mvuFlag: 0 # Fixes enemies attacks turning into squares.
+    iopThread: 1 # EE thread is the limit; see the block above.
 
 # minimumBlendingLevel: 3 (High) for Beyond Good & Evil. bmdhacks, 2026-11-15. Bug report AX-F97S-94YM.
 #
