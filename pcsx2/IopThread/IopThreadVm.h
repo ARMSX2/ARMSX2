@@ -77,9 +77,8 @@ namespace IopThread
 
 	/// The EE wrote F240 bit 19: the IOP is about to be reset into PS1 mode. PS1 mode forces Off (the
 	/// IOP runs at a different clock ratio), so the IOP thread is stopped here and the mode stays Off
-	/// until the next reset or boot. The caller holds the IOP (IopBridge::Ps1Switch), and
-	/// the EE core is asked to regenerate its dispatcher, which still calls the event test instance of
-	/// the old mode. Needs the CPU thread.
+	/// until the next reset or boot. The caller holds the IOP (IopBridge::Ps1Switch). The EE's event
+	/// test follows the mode (g_eventTestShared), so the EE core is not reset. Needs the CPU thread.
 	void DemoteForPs1Switch();
 
 	// The EE tells the IOP things at a cycle: blanking, an interrupt, a few once-a-frame jobs. The EE posts

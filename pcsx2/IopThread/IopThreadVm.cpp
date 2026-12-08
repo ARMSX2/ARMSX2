@@ -356,12 +356,6 @@ namespace IopThread
 			StopRunningThread();
 			Console.WriteLn(Color_StrongGreen, "IOP thread: stopped for the PS1 mode switch.");
 		}
-
-		// The EE JIT's dispatcher calls the event test instance of the mode it was generated for. Asking
-		// for a reset regenerates it for Off. The EE is inside a memory handler here, so the JIT only
-		// notes the request and leaves its loop at the next event test (recResetEE).
-		if (Cpu)
-			Cpu->Reset();
 	}
 
 	void SyncThread()

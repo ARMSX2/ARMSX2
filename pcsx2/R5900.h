@@ -513,9 +513,9 @@ extern void cpuSetEvent();
 extern int cpuGetCycles(int interrupt);
 
 // The shared event test, compiled once per IOP thread mode; the mode only changes how the IOP's
-// slice is run. The instance is chosen where the CPU provider is reset (the JIT's dispatcher is
-// generated for it, the interpreter's pointer is set with it), so the Off instance has no test
-// of the mode in it.
+// slice is run. The instance in effect is g_eventTestShared, set with the mode, which the JIT's
+// dispatcher and the interpreter both call through, so the Off instance has no test of the mode
+// in it.
 template <IopThreadMode M>
 extern void _cpuEventTest_Shared();
 

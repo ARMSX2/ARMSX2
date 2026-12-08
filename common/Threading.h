@@ -71,8 +71,8 @@ namespace Threading
 		/// Returns the amount of CPU time consumed by the thread, at the GetThreadTicksPerSecond() frequency.
 		u64 GetCPUTime() const;
 
-		/// Sets the affinity for a thread to the specified processors, up to 64 of them. 0 is the
-		/// process's cpuset on Linux: every processor the kernel will grant the thread.
+		/// Sets the affinity for a thread to the specified processors.
+		/// Obviously, only works up to 64 processors.
 		bool SetAffinity(u64 processor_mask) const;
 
 		/// Nudges the thread's scheduling priority (nice value on POSIX).

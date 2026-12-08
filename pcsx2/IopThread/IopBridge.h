@@ -163,8 +163,8 @@ namespace IopBridge
 
 	// ---- The PS1 mode switch -----------------------------------------------------------------
 	// An EE write of F240 bit 19 resets the IOP into PS1 mode. PS1 mode forces Off, so the switch
-	// holds the IOP, stops the IOP thread if there is one and asks the EE core to regenerate its
-	// dispatcher for Off. The hold stays valid across the stop. Once per PS1 boot.
+	// holds the IOP and stops the IOP thread if there is one; the EE's event test follows the mode.
+	// The hold stays valid across the stop. Once per PS1 boot.
 
 	class Ps1Switch
 	{

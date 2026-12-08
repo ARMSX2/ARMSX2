@@ -126,13 +126,13 @@ namespace IopThread
 	/// The threads are the EE, the GS, the IOP and, with MTVU on, the VU1 thread. It needs at least that
 	/// many cores in total plus two more for the OS, the GS back thread and the audio callback, and a
 	/// performance tier of at least kMinPerformanceCores cores (a tier that cannot be read counts as none).
-	/// The tier may be narrower than the threads: the IOP thread runs outside it, on the
-	/// slower cores, in any case (SlowCoresMask in IopPlacement.h).
+	/// The tier may be narrower than the threads: the thread placement puts the IOP thread
+	/// outside it where the fast cores are taken.
 	IopThreadMode ResolveMode(const Pcsx2Config& config, const HostCpuInfo& host, const VmConditions& vm);
 
 	/// The mode in effect. A plain variable, written on the CPU thread only, by ChooseMode(). The EE
-	/// core reads it only where it builds something for the mode (the JIT dispatcher at a recompiler
-	/// reset, the interpreter's event test pointer). No event-frequency path reads it.
+	/// core does not read it at event frequency: the event test it calls is set with the mode
+	/// (g_eventTestShared).
 	//
 	// Hidden visibility: every reader is in the one executable, and a default-visibility variable is
 	// read through the GOT in position-independent code (two loads for one byte). The ownership
