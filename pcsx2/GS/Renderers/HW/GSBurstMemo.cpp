@@ -145,6 +145,7 @@ namespace GSBurstMemo
 		}
 		index.assign(idx, idx + nindex);
 		signature = Signature(c, e, flags, v, nverts, idx, nindex);
+		quick = QuickKey(c, e, v, nverts, nindex);
 	}
 
 	bool Packet::Compare(u32 live, bool tex0_no_palette, const u64* words, const GSVector4i* vmask, const u8* verts, u32 nverts,
@@ -182,6 +183,19 @@ namespace GSBurstMemo
 	{
 		return Compare(live, tex0_no_palette, words.data(), vmask, reinterpret_cast<const u8*>(verts.data()),
 			static_cast<u32>(verts.size()), index.data(), static_cast<u32>(index.size()), c, e, flags, v, nv, idx, ni);
+	}
+
+	u64 Packet::QuickKey(const GSDrawingContext& c, const GSDrawingEnvironment& e, const GSVertex* v, u32 nverts, u32 nindex)
+	{
+		const u32 xy0 = nverts ? (static_cast<u32>(v[0].XYZ.X) | (static_cast<u32>(v[0].XYZ.Y) << 16)) : 0;
+		const u64 prim = e.PRIM.U64 & ~PRIM_CTXT_BIT;
+		u64 h = c.FRAME.U64 * 0x9E3779B97F4A7C15ull;
+		h ^= (c.XYOFFSET.U64 + 0x632BE59BD9B4E019ull) * 0xC2B2AE3D27D4EB4Full;
+		h ^= (prim + (static_cast<u64>(nindex) << 32)) * 0x165667B19E3779F9ull;
+		h ^= (static_cast<u64>(xy0) + 0x27D4EB2F165667C5ull) * 0x94D049BB133111EBull;
+		if (e.PRIM.TME) // TBP0, TBW, PSM, TW and TH: compared whenever the draw is textured
+			h ^= ((c.TEX0.U64 & ((u64(1) << 34) - 1)) + 0x85EBCA77C2B2AE63ull) * 0xBF58476D1CE4E5B9ull;
+		return h ^ (h >> 29);
 	}
 
 	// One step of the signature's hash: two lanes, so the multiplies of consecutive words overlap.
@@ -381,7 +395,10 @@ namespace GSBurstMemo
 		const Layout l(nwords, nverts, nindex, nsrc, npre, nout);
 
 		if (records.empty())
+		{
 			first_signature = p.Signature();
+			first_quick = p.QuickKey();
+		}
 		SlabPool::Slab* slab;
 		u8* const base = pool->Place(l.end, slab);
 		if (slabs.empty() || slabs.back() != slab)
@@ -477,7 +494,7 @@ namespace GSBurstMemo
 		e->stored = true;
 		m_bytes += e->bytes;
 		m_entries++;
-		const u32 bit = static_cast<u32>(sig >> 52);
+		const u32 bit = static_cast<u32>(e->first_quick >> 52);
 		m_bloom[bit >> 6] |= u64(1) << (bit & 63);
 		list.push_back(std::move(e));
 
@@ -552,9 +569,10 @@ namespace GSBurstMemo
 	void Store::RebuildBloom()
 	{
 		std::memset(m_bloom, 0, sizeof(m_bloom));
+		// Every entry in a list begins with the same packet, so with the same quick key.
 		for (const auto& [sig, list] : m_index)
 		{
-			const u32 bit = static_cast<u32>(sig >> 52);
+			const u32 bit = static_cast<u32>(list.front()->first_quick >> 52);
 			m_bloom[bit >> 6] |= u64(1) << (bit & 63);
 		}
 	}

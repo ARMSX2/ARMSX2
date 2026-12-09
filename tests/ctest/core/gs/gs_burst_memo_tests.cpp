@@ -94,6 +94,11 @@ namespace
 		{
 			return Packet::Signature(ctx(), env, flags, v.data(), static_cast<u32>(v.size()), idx.data(), static_cast<u32>(idx.size()));
 		}
+
+		u64 QuickKey()
+		{
+			return Packet::QuickKey(ctx(), env, v.data(), static_cast<u32>(v.size()), static_cast<u32>(idx.size()));
+		}
 	};
 
 	// Records the base draw, applies `change` and says whether the changed draw still matches the record.
@@ -252,8 +257,9 @@ TEST(GSBurstMemoPacket, MasksFollowTheDrawsState)
 	EXPECT_FALSE(MatchesAfter(dither, [](DrawState& d) { d.env.DIMX.DM00 = 3; })) << "DIMX with dither";
 }
 
-// The signature is the store's index: a draw is compared only with entries filed under its own signature. So two
-// draws that match share it, whatever they differ in outside the masks.
+// The signature is the store's index, and the quick key its filter: a draw is compared only with entries filed under its
+// own signature, and only when the filter holds its quick key. So two draws that match share both, whatever they differ
+// in outside the masks.
 TEST(GSBurstMemoPacket, MatchingDrawsShareASignature)
 {
 	for (const Change& c : MaskedChanges())
@@ -263,6 +269,7 @@ TEST(GSBurstMemoPacket, MatchingDrawsShareASignature)
 		c.apply(d);
 		ASSERT_TRUE(d.Matches(p)) << c.what;
 		EXPECT_EQ(d.Signature(), p.Signature()) << c.what;
+		EXPECT_EQ(d.QuickKey(), p.QuickKey()) << c.what;
 	}
 }
 
@@ -303,14 +310,11 @@ namespace
 		return e;
 	}
 
-	u64 FirstSignature(const Entry& e) { return e.first_signature; }
-
 	bool Holds(const Store& s, const EntryPtr& e)
 	{
-		const u64 sig = FirstSignature(*e);
-		if (!s.MayHave(sig))
+		if (!s.MayHave(e->first_quick))
 			return false;
-		const std::vector<EntryPtr>* list = s.Find(sig);
+		const std::vector<EntryPtr>* list = s.Find(e->first_signature);
 		if (!list)
 			return false;
 		for (const EntryPtr& x : *list)
@@ -366,6 +370,7 @@ TEST(GSBurstMemoEntry, ARecordReadsBackAndMatchesAsItsPacket)
 	}
 	EXPECT_EQ(e->Count(), 3u);
 	EXPECT_EQ(e->first_signature, states[0].Take().Signature());
+	EXPECT_EQ(e->first_quick, states[0].Take().QuickKey());
 
 	// The record and the packet give the same answer, for the draw itself and for changes in and out of its mask.
 	const std::vector<std::function<void(DrawState&)>> changes = {
@@ -430,6 +435,7 @@ TEST(GSBurstMemoStore, AnEntryWhoseFirstPacketDiffersFromItsListIsNotKept)
 	const EntryPtr same = MakeEntry(0x100, 3);
 	const EntryPtr other = MakeEntry(0x140, 2);
 	other->first_signature = a->first_signature; // a collision
+	other->first_quick = a->first_quick;
 	s.Insert(a);
 	s.Insert(same);
 	s.Insert(other);

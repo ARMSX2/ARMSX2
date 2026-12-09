@@ -225,11 +225,11 @@ bool GSRendererHW::BurstMemoTryHit()
 		}
 	}
 
-	// Begin one: the entries whose first draw this one matches.
-	const u64 sig = GSBurstMemo::Packet::Signature(ctx, env, flags, v, nv, idx, ni);
-	if (!m.store.MayHave(sig))
+	// Begin one: the entries whose first draw this one matches. The quick key turns most draws that begin no burst away
+	// before the signature, which reads every vertex, is computed.
+	if (!m.store.MayHave(GSBurstMemo::Packet::QuickKey(ctx, env, v, nv, ni)))
 		return false;
-	const std::vector<EntryPtr>* list = m.store.Find(sig);
+	const std::vector<EntryPtr>* list = m.store.Find(GSBurstMemo::Packet::Signature(ctx, env, flags, v, nv, idx, ni));
 	if (!list)
 		return false;
 	// Every entry under the signature begins with the same packet (Store::Insert): one compare answers for all.

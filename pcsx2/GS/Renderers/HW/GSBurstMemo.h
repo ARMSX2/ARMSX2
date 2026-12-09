@@ -64,6 +64,7 @@ namespace GSBurstMemo
 		std::vector<GSVertex> verts; ///< masked
 		std::vector<u16> index;
 		u64 signature = 0;
+		u64 quick = 0;
 
 		/// Reads the words in Packet order.
 		static void Gather(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags, u64* out);
@@ -87,6 +88,12 @@ namespace GSBurstMemo
 		static u64 Signature(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags, const GSVertex* v, u32 nverts,
 			const u16* idx, u32 nindex);
 		u64 Signature() const { return signature; }
+
+		/// A cheap hash of fields every mask keeps (the frame, the offset, the primitive, the first vertex's position,
+		/// the index count, the texture's window): two draws that match have the same quick key. The store's filter
+		/// is keyed by it, so most draws that begin no burst are turned away before their signature is computed.
+		static u64 QuickKey(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, const GSVertex* v, u32 nverts, u32 nindex);
+		u64 QuickKey() const { return quick; }
 	};
 
 	/// A 256-byte block of local memory and the hash its bytes had (GSTextureCache::BlockHash).
@@ -246,6 +253,7 @@ namespace GSBurstMemo
 		std::vector<const u8*> records; ///< each record's start
 		size_t record_bytes = 0; ///< the records' bytes
 		u64 first_signature = 0; ///< the first draw's Packet::Signature()
+		u64 first_quick = 0; ///< the first draw's Packet::QuickKey()
 		size_t bytes = 0; ///< what the budget charges: the records and the entry itself (Recount())
 		u64 last_used = 0; ///< Store frame of the install or the last hit
 		u64 hits = 0; ///< draws skipped from this entry
@@ -278,10 +286,10 @@ namespace GSBurstMemo
 		void Clear();
 		void SetBudget(size_t bytes);
 
-		/// Whether an entry may begin with this signature: false is certain, true needs Find().
-		bool MayHave(u64 sig) const
+		/// Whether an entry may begin with a draw of this quick key: false is certain, true needs Find().
+		bool MayHave(u64 quick) const
 		{
-			const u32 bit = static_cast<u32>(sig >> 52); // 12 bits
+			const u32 bit = static_cast<u32>(quick >> 52); // 12 bits
 			return (m_bloom[bit >> 6] >> (bit & 63)) & 1;
 		}
 		const std::vector<EntryPtr>* Find(u64 sig) const;
