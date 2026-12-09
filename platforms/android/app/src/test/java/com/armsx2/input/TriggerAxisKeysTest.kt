@@ -94,4 +94,40 @@ class TriggerAxisKeysTest {
         assertFalse(keys.down())
         assertFalse(keys.up())
     }
+
+    // A pad that declares the trigger axis but sends the trigger as a key (an AYN pad in digital
+    // trigger mode): while the key holds the trigger, the axis path stays out, so a stick moving
+    // cannot write the resting axis over the press. Once the axis moves, the axis drives it.
+    @Test fun axisPathStaysOutUntilItsAxisMoves() {
+        val keys = TriggerAxisKeys()
+        assertFalse(keys.down())
+        assertFalse(keys.axisDrives(pad, left = false))
+        assertFalse(keys.down(repeat = true))
+        assertFalse(keys.axisDrives(pad, left = false))
+        assertFalse(keys.up())
+        keys.axisMoved(pad, left = false)
+        assertTrue(keys.axisDrives(pad, left = false))
+    }
+
+    // For each fresh press, exactly one of the key and the axis drives the trigger.
+    @Test fun keyAndAxisNeverBothDriveAPress() {
+        val keys = TriggerAxisKeys()
+        for (moved in listOf(false, true)) {
+            if (moved) keys.axisMoved(pad, left = true)
+            val keyDrives = !keys.down(left = true)
+            assertTrue(keyDrives != keys.axisDrives(pad, left = true))
+            keys.up(left = true)
+        }
+    }
+
+    // Learned per side and per device, and forgotten with the device.
+    @Test fun axisDrivesPerSideAndDevice() {
+        val keys = TriggerAxisKeys()
+        keys.axisMoved(pad, left = true)
+        assertTrue(keys.axisDrives(pad, left = true))
+        assertFalse(keys.axisDrives(pad, left = false))
+        assertFalse(keys.axisDrives(other, left = true))
+        keys.forgetDevice(pad)
+        assertFalse(keys.axisDrives(pad, left = true))
+    }
 }

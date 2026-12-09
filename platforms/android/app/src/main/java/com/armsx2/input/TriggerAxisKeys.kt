@@ -20,6 +20,11 @@ package com.armsx2.input
  * press was taken by a hotkey, or came while the game was paused) is dropped once the axis
  * has moved, so it cannot zero the value the axis path is sending.
  *
+ * Until that axis moves it is the other way round: the axis path stays out ([axisDrives]). An
+ * AYN pad in digital trigger mode declares the trigger axes, never moves them and sends L2/R2 as
+ * keys; the axis path wrote their resting zero on every motion event, so a held trigger let go
+ * whenever a stick moved.
+ *
  * Main thread only, like the input dispatch that calls it.
  */
 internal class TriggerAxisKeys {
@@ -33,6 +38,10 @@ internal class TriggerAxisKeys {
     fun axisMoved(deviceId: Int, left: Boolean) {
         movedAxes.add(side(deviceId, left))
     }
+
+    /** Whether the axis path drives the [left]/right trigger of [deviceId]: only once its axis
+     *  has moved. Before that the trigger is the key's alone. */
+    fun axisDrives(deviceId: Int, left: Boolean): Boolean = side(deviceId, left) in movedAxes
 
     /**
      * True when this L2/R2 key event must not reach the pad. [repeat] is a key repeat of a held

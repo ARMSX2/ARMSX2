@@ -6304,6 +6304,11 @@ open class MainActivityRuntime : ComponentActivity() {
         val raw = triggerTravel(event, left)
         if (raw < 0f) return
         if (raw > TRIGGER_DEAD) triggerAxisKeys.axisMoved(event.deviceId, left)
+        // An axis that has never moved isn't this trigger's signal either: the pad sends L2/R2 as
+        // keys (an AYN pad in digital trigger mode declares the axes and leaves them at rest).
+        // Its resting zero, written below on every motion event, released a held trigger
+        // whenever a stick moved. The key path drives it until the axis moves.
+        if (!triggerAxisKeys.axisDrives(event.deviceId, left)) return
         val code = triggerKeyCode(left)
         val held = triggerHotkeyHeld[port]
         // Hysteresis: a held trigger stays held until it falls well below the press threshold.
