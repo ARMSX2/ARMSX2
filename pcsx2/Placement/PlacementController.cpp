@@ -553,7 +553,10 @@ namespace Placement
 		if (it == m_undecided.end())
 			return nullptr;
 		const bool this_session = std::find(m_undecided_counted.begin(), m_undecided_counted.end(), key->thread) != m_undecided_counted.end();
-		return (it->sessions - (this_session ? 1u : 0u)) >= 2 ? &*it : nullptr;
+		const uint32_t earlier = it->sessions - (this_session ? 1u : 0u);
+		// Void and cancelled looks carry no gain: a switch short of looks is tried again until twice the sessions.
+		const bool enough = it->looks >= m_policy.pooled_min_looks ? earlier >= 2 : earlier >= 2 * m_policy.pooled_min_looks;
+		return enough ? &*it : nullptr;
 	}
 
 	ControllerAction PlacementController::DecidePooled(const Plan& tried, const UndecidedSwitch& u)

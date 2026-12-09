@@ -31,9 +31,11 @@
 // A switch that comes to no verdict in a session (a void or cancelled look, two looks that disagree, gains too small to
 // keep on) is remembered with the session (UndecidedSwitch): how many sessions, and the number and sum of the gains of
 // its looks that counted. Void and cancelled looks count the session and carry no gain. At its door in a session after
-// the second such session, it is decided from those looks without a trial: kept, in one switch, where their mean clears
-// structural_bar, otherwise remembered as not helping. A verdict removes its line. With fewer than pooled_min_looks
-// looks there is no verdict: the switch is left as it stands, its line stays, and it is not tried on that layout again.
+// the second such session, with pooled_min_looks counted looks or more, it is decided from those looks without a trial:
+// kept, in one switch, where their mean clears structural_bar, otherwise remembered as not helping. A verdict removes its
+// line. With fewer looks it is tried again, each session still bounded by max_cancels and the backoff, so sessions whose
+// looks were all void or cancelled bring it to no verdict. After twice pooled_min_looks sessions still without them there
+// is no verdict: the switch is left as it stands, its line stays, and it is not tried on that layout again.
 //
 // The IOP thread for a saturated EE is a rule, not a trial (IopRule): the IOP thread always takes work off the EE
 // thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
@@ -302,7 +304,11 @@ namespace Placement
 		double yield_seconds = 10.0;
 
 		/// A switch without a verdict in two sessions is decided from its pooled looks only with at least this many of
-		/// them; with fewer it is left as it stands and not tried again on that layout until the record is reset.
+		/// them. With fewer it is tried again; after twice this many sessions still without them it is left as it stands
+		/// and not tried again on that layout until the record is reset. A session whose looks were all void or
+		/// cancelled tries a switch at most max_cancels times, one look and two hitches each, so the bound is 16 hitches
+		/// per switch, game and layout. Spider-Man 3's split on the SD865 had only void looks in 7 of 48 sessions in the
+		/// records: four such sessions in a row at that rate is about 1 in 2,000, two (the old bound) 1 in 50.
 		uint32_t pooled_min_looks = 2;
 
 	};
@@ -715,7 +721,8 @@ namespace Placement
 		void PoolLook(const Plan& from, const Plan& tried, std::optional<double> gain);
 		/// The switch has its verdict: its line goes.
 		void PoolErase(const Plan& from, const Plan& tried);
-		/// The pool of the switch to `tried` from the plan in effect, where two earlier sessions came to no verdict on it.
+		/// The pool of the switch to `tried` from the plan in effect, where it is ready to decide: two earlier sessions came
+		/// to no verdict on it with pooled_min_looks counted looks, or twice that many sessions without them.
 		const UndecidedSwitch* PooledEnough(const Plan& tried) const;
 		/// The switch decided from its pool: kept where the looks' mean clears structural_bar, else remembered.
 		ControllerAction DecidePooled(const Plan& tried, const UndecidedSwitch& u);

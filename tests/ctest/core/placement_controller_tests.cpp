@@ -792,16 +792,39 @@ namespace
 	}
 } // namespace
 
-TEST(PlacementUndecided, TwoSessionsWithFewerThanTwoCountedLooksLeaveTheSwitchAsItStands)
+TEST(PlacementUndecided, SessionsWithoutTwoCountedLooksTryTheSwitchAgain)
 {
-	// Spider-Man 3 on the SD865, 3 of 3 players: every first look at the split gained 7.2 to 8.5%, each was void because
-	// the scene came back toward 60 fps around it, the retries were cancelled, and the third boot stored a loss from a
-	// pool with no look in it. A pooled verdict needs two counted looks. With fewer, the switch is left as it stands, its
-	// line stays, it is not stored as a loss and it is not tried again on that layout.
+	// Spider-Man 3 on the SD865, chain r3: the first boot voided both looks at the split, the second boot voided its one
+	// look, each time with the baseline after it at full speed; the record then held 2 sessions and no look, and the
+	// third boot would have left the split as it stands for good. Sessions whose looks were all void or cancelled bring
+	// a switch to no verdict: with fewer than two counted looks it is tried again in the next session.
+	for (const uint32_t sessions : {2u, 3u})
+	{
+		for (const uint32_t looks : {0u, 1u})
+		{
+			UndecidedSwitch u;
+			u.thread = Thread::GSBack;
+			u.from_vu1 = true;
+			u.sessions = sessions;
+			u.looks = looks;
+			u.gain_sum = looks ? 0.075 : 0.0;
+			const Door d = RunDoor({u}, 120.0);
+			for (const std::string& r : d.reasons)
+				EXPECT_EQ(r.find("left as it stands"), std::string::npos) << sessions << " sessions, " << looks << " look(s): " << r;
+			const auto tried = std::find_if(d.log.begin(), d.log.end(), [](const ControllerAction& a) { return a.kind == Kind::StartTrial && a.plan.gs_split; });
+			EXPECT_NE(tried, d.log.end()) << sessions << " sessions, " << looks << " look(s): the split is tried again";
+		}
+	}
+}
+
+TEST(PlacementUndecided, FourSessionsWithFewerThanTwoCountedLooksLeaveTheSwitchAsItStands)
+{
+	// After twice pooled_min_looks sessions still without two counted looks, the switch is left as it stands: its line
+	// stays, it is not stored as a loss and it is not tried again on that layout.
 	UndecidedSwitch u;
 	u.thread = Thread::GSBack;
 	u.from_vu1 = true;
-	u.sessions = 2;
+	u.sessions = 4;
 	u.looks = 0;
 	for (const uint32_t looks : {0u, 1u})
 	{
@@ -814,7 +837,7 @@ TEST(PlacementUndecided, TwoSessionsWithFewerThanTwoCountedLooksLeaveTheSwitchAs
 		ASSERT_EQ(standing.iop_thread, u.from_iop);
 		ASSERT_EQ(standing.gs_split, u.from_split);
 
-		for (int boot = 3; boot <= 4; boot++)
+		for (int boot = 5; boot <= 6; boot++)
 		{
 			const Door d = RunDoor({u}, 120.0);
 			const auto said = std::find_if(d.reasons.begin(), d.reasons.end(),
