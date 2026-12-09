@@ -226,7 +226,7 @@ bool GSRendererHW::BurstMemoTryHit()
 	}
 
 	// Begin one: the entries whose first draw this one matches.
-	const u64 sig = GSBurstMemo::Packet::Signature(ctx, env, v, nv, ni);
+	const u64 sig = GSBurstMemo::Packet::Signature(ctx, env, flags, v, nv, idx, ni);
 	if (!m.store.MayHave(sig))
 		return false;
 	const std::vector<EntryPtr>* list = m.store.Find(sig);

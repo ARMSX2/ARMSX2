@@ -56,8 +56,6 @@ namespace GSBurstMemo
 		static constexpr u64 PRIM_CTXT_BIT = u64(1) << 9;
 		/// TEX0 without its palette fields (CBP, CPSM, CSM, CSA, CLD).
 		static constexpr u64 TEX0_NO_PALETTE = (u64(1) << 37) - 1;
-		/// TEX0's TBP0, TBW, PSM, TW and TH: compared whenever the draw is textured.
-		static constexpr u64 TEX0_WINDOW = (u64(1) << 34) - 1;
 
 		u32 live = 0; ///< bit i: word i is compared
 		bool tex0_no_palette = false; ///< TEX0 is compared without its palette fields
@@ -84,8 +82,10 @@ namespace GSBurstMemo
 			u32 nverts, const u16* index, u32 nindex, const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags,
 			const GSVertex* v, u32 nv, const u16* idx, u32 ni);
 
-		/// A hash of fields every mask keeps: two draws that match have the same signature.
-		static u64 Signature(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, const GSVertex* v, u32 nverts, u32 nindex);
+		/// A hash of the packet under the masks the draw's own state implies: two draws that match have the same
+		/// signature, and two that differ in anything compared almost never do.
+		static u64 Signature(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags, const GSVertex* v, u32 nverts,
+			const u16* idx, u32 nindex);
 		u64 Signature() const { return signature; }
 	};
 

@@ -84,10 +84,9 @@ namespace GSBurstMemo
 		return GSVector4i(a, b, c, d);
 	}
 
-	void Packet::Take(const GSDrawingContext& c, const GSDrawingEnvironment& e, u64 flags, const GSVertex* v, u32 nverts,
-		const u16* idx, u32 nindex)
+	// The masks a draw's own state implies: which words, and which bytes of each vertex, it reads.
+	static void MasksOf(const GSDrawingContext& c, const GSDrawingEnvironment& e, u64* mask, GSVector4i* vmask, bool& tex0_no_palette)
 	{
-
 		const bool tme = e.PRIM.TME;
 		const bool fst = e.PRIM.FST;
 		const bool abe = e.PRIM.ABE;
@@ -99,25 +98,35 @@ namespace GSBurstMemo
 		const bool tex16 = tme && (tpsm.bpp == 16 || tpsm.trbpp == 24 || (pal && GSLocalMemory::m_psm[c.TEX0.CPSM].bpp == 16));
 		constexpr u64 all = ~u64(0);
 
-		u64 w[WORDS];
-		Gather(c, e, flags, w);
-		u64 mask[WORDS];
-		for (u64& m : mask)
-			m = all;
-		mask[W_TEX0] = tme ? (pal ? all : TEX0_NO_PALETTE) : 0;
+		for (u32 i = 0; i < Packet::WORDS; i++)
+			mask[i] = all;
+		mask[W_TEX0] = tme ? (pal ? all : Packet::TEX0_NO_PALETTE) : 0;
 		mask[W_TEX1] = tme ? all : 0;
 		mask[W_CLAMP] = tme ? all : 0;
 		mask[W_MIPTBP1] = tme ? all : 0;
 		mask[W_MIPTBP2] = tme ? all : 0;
 		mask[W_ALPHA] = abe ? all : 0;
 		mask[W_ZBUF] = zte ? all : 0;
-		mask[W_PRIM] = all & ~PRIM_CTXT_BIT;
+		mask[W_PRIM] = all & ~Packet::PRIM_CTXT_BIT;
 		mask[W_TEXCLUT] = (pal && c.TEX0.CSM) ? all : 0;
 		mask[W_TEXA] = tex16 ? all : 0;
 		mask[W_FOGCOL] = fge ? all : 0;
 		mask[W_DIMX] = dthe ? all : 0;
 		mask[W_PABE] = abe ? all : 0;
 		tex0_no_palette = tme && !pal;
+
+		const bool stq = tme && !fst;
+		vmask[0] = VertexHalf(stq, stq, true, stq);
+		vmask[1] = VertexHalf(true, zte, tme && fst, fge);
+	}
+
+	void Packet::Take(const GSDrawingContext& c, const GSDrawingEnvironment& e, u64 flags, const GSVertex* v, u32 nverts,
+		const u16* idx, u32 nindex)
+	{
+		u64 w[WORDS];
+		Gather(c, e, flags, w);
+		u64 mask[WORDS];
+		MasksOf(c, e, mask, vmask, tex0_no_palette);
 		live = 0;
 		words.clear();
 		for (u32 i = 0; i < WORDS; i++)
@@ -128,10 +137,6 @@ namespace GSBurstMemo
 			words.push_back(w[i] & mask[i]);
 		}
 
-		const bool stq = tme && !fst;
-		vmask[0] = VertexHalf(stq, stq, true, stq);
-		vmask[1] = VertexHalf(true, zte, tme && fst, fge);
-
 		verts.resize(nverts);
 		for (u32 i = 0; i < nverts; i++)
 		{
@@ -139,7 +144,7 @@ namespace GSBurstMemo
 			GSVector4i::store<true>(&verts[i].m[1], GSVector4i(v[i].m[1]) & vmask[1]);
 		}
 		index.assign(idx, idx + nindex);
-		signature = Signature(c, e, v, nverts, nindex);
+		signature = Signature(c, e, flags, v, nverts, idx, nindex);
 	}
 
 	bool Packet::Compare(u32 live, bool tex0_no_palette, const u64* words, const GSVector4i* vmask, const u8* verts, u32 nverts,
@@ -179,24 +184,57 @@ namespace GSBurstMemo
 			static_cast<u32>(verts.size()), index.data(), static_cast<u32>(index.size()), c, e, flags, v, nv, idx, ni);
 	}
 
-	// The signature mixes fields no mask removes: FRAME, XYOFFSET, PRIM without the context bit, the first
-	// vertex's position and the index count, and the texture's window when the draw is textured (PRIM.TME
-	// is in the PRIM word, so a textured draw never matches an untextured one).
-	static u64 SignatureOf(u64 frame, u64 xyoffset, u64 prim, u64 tex0, u32 xy0, u32 nindex)
+	// One step of the signature's hash: two lanes, so the multiplies of consecutive words overlap.
+	static __fi void SignatureMix(u64& a, u64& b, u64 x, u64 y)
 	{
-		u64 h = frame * 0x9E3779B97F4A7C15ull;
-		h ^= (xyoffset + 0x632BE59BD9B4E019ull) * 0xC2B2AE3D27D4EB4Full;
-		h ^= ((prim & ~Packet::PRIM_CTXT_BIT) + (static_cast<u64>(nindex) << 32)) * 0x165667B19E3779F9ull;
-		h ^= (static_cast<u64>(xy0) + 0x27D4EB2F165667C5ull) * 0x94D049BB133111EBull;
-		if (prim & (u64(1) << 4)) // TME
-			h ^= ((tex0 & Packet::TEX0_WINDOW) + 0x85EBCA77C2B2AE63ull) * 0xBF58476D1CE4E5B9ull;
-		return h ^ (h >> 29);
+		a = std::rotl((a ^ x) * 0x9E3779B97F4A7C15ull, 29);
+		b = std::rotl((b ^ y) * 0xC2B2AE3D27D4EB4Full, 31);
 	}
 
-	u64 Packet::Signature(const GSDrawingContext& c, const GSDrawingEnvironment& e, const GSVertex* v, u32 nverts, u32 nindex)
+	// The signature hashes what Compare() reads, under the masks the draw's own state implies. Every bit that decides
+	// a mask is compared, so two draws that match have the same masks, the same masked packet and so the same
+	// signature; two draws that differ in anything compared almost never share one. The store files entries under
+	// their first draw's signature, so a lookup compares a draw only with entries whose first draw is the same as it
+	// (and the rare collision, which the compare turns away).
+	u64 Packet::Signature(const GSDrawingContext& c, const GSDrawingEnvironment& e, u64 flags, const GSVertex* v, u32 nverts,
+		const u16* idx, u32 nindex)
 	{
-		const u32 xy0 = nverts ? (static_cast<u32>(v[0].XYZ.X) | (static_cast<u32>(v[0].XYZ.Y) << 16)) : 0;
-		return SignatureOf(c.FRAME.U64, c.XYOFFSET.U64, e.PRIM.U64, c.TEX0.U64, xy0, nindex);
+		u64 w[WORDS];
+		Gather(c, e, flags, w);
+		u64 mask[WORDS];
+		GSVector4i vm[2];
+		bool tex0_no_palette;
+		MasksOf(c, e, mask, vm, tex0_no_palette);
+
+		u64 a = 0x243F6A8885A308D3ull ^ nverts, b = 0x13198A2E03707344ull ^ (static_cast<u64>(nindex) << 32);
+		static_assert(WORDS % 2 == 0);
+		for (u32 i = 0; i < WORDS; i += 2)
+			SignatureMix(a, b, w[i] & mask[i], w[i + 1] & mask[i + 1]);
+		for (u32 i = 0; i < nverts; i++)
+		{
+			const GSVector4i lo = GSVector4i(v[i].m[0]) & vm[0];
+			const GSVector4i hi = GSVector4i(v[i].m[1]) & vm[1];
+			SignatureMix(a, b, lo.U64[0], lo.U64[1]);
+			SignatureMix(a, b, hi.U64[0], hi.U64[1]);
+		}
+		u32 i = 0;
+		for (; i + 8 <= nindex; i += 8)
+		{
+			u64 x, y;
+			std::memcpy(&x, idx + i, sizeof(x));
+			std::memcpy(&y, idx + i + 4, sizeof(y));
+			SignatureMix(a, b, x, y);
+		}
+		if (i < nindex)
+		{
+			u64 tail[2] = {};
+			std::memcpy(tail, idx + i, (nindex - i) * sizeof(u16));
+			SignatureMix(a, b, tail[0], tail[1]);
+		}
+		u64 h = a ^ std::rotl(b, 17);
+		h ^= h >> 32;
+		h *= 0xD6E8FEB86659FD93ull;
+		return h ^ (h >> 29);
 	}
 
 	static constexpr size_t Align16(size_t n)
