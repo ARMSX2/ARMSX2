@@ -22,7 +22,8 @@
 // full speed with headroom the controller tries that thread off, judged on processor time per frame (the free stage,
 // PlacementController.h): on the SD865 God of War II and Shadow of the Colossus run at full speed and it cost them 3.8 and
 // 5.2 ms of CPU per frame. Kept off, the game's stored plan for the layout has it off; if the game later falls below full
-// speed with the EE saturated, the IOP rule turns it back on and it is never tried off again there. A game's own Auto
+// speed with the EE saturated, or the EE's serial path (its work and its waits on the other threads) is over the frame,
+// the IOP rule turns it back on and it is never tried off again there. A game's own Auto
 // stands over the global choice but not over the database. The database's backThread is not read. A
 // forced thread is never the subject of a trial, and a stored plan that disagrees with a forced thread is not applied
 // (the record is kept; it applies again under Auto). A plan kept while a thread is forced is stored with that thread as

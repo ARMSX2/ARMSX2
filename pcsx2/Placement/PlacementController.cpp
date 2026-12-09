@@ -1040,6 +1040,8 @@ namespace Placement
 			// the sleeping wait's doing.
 			if (m_state == State::Watching)
 			{
+				if (std::optional<ControllerAction> a = GuardIopOff(w, ctx))
+					return *a;
 				if (std::optional<ControllerAction> a = GuardSleep())
 					return *a;
 			}
@@ -1138,6 +1140,11 @@ namespace Placement
 	{
 		if (m_iop_rule || m_current.iop_thread || share[static_cast<size_t>(Thread::EE)].work < m_policy.saturated_share)
 			return std::nullopt;
+		return IopOn(ctx, d);
+	}
+
+	std::optional<Plan> PlacementController::IopOn(const ControllerContext& ctx, const Demand& d) const
+	{
 		// The same switch a trial would make (the plan in effect with the IOP thread added, where it fits), whatever the
 		// record says of it: the rule is not a measurement, and a loss of it is not evidence against it.
 		for (const Candidate& c : RankSwitches(ctx.host, d, ctx.limits, m_current))
@@ -1146,6 +1153,27 @@ namespace Placement
 				return c.plan;
 		}
 		return std::nullopt;
+	}
+
+	std::optional<ControllerAction> PlacementController::GuardIopOff(const ControllerWindow& w, const ControllerContext& ctx)
+	{
+		// Only the full-speed trial turns off a thread the database starts under Auto (IopOff), so this is its keep.
+		if (!ctx.iop_database_start || m_current.iop_thread || !w.demand || w.demand->budget_seconds <= 0)
+			return std::nullopt;
+		// The EE's serial path: its work, the IOP's with it, what it waits through on the GS, VU1 and IOP threads, and its
+		// time ready without a processor.
+		const Demand& d = *w.demand;
+		const double frame = d.frame_seconds > 0 ? d.frame_seconds : d.budget_seconds;
+		const double work = FrameShares(m_current, DeriveClasses(ctx.host), d)[static_cast<size_t>(Thread::EE)].work * frame;
+		const double waits = (d.ee_wait_share_gs + d.ee_wait_share_vu1 + d.ee_wait_share_iop) * frame + d[Thread::EE].ready;
+		if (work + waits <= d.budget_seconds)
+			return std::nullopt;
+		const std::optional<Plan> on = IopOn(ctx, d);
+		if (!on)
+			return std::nullopt;
+		return ApplyIopRule(*on, fmt::format("with the IOP thread off the EE's serial path is {:.2f} ms of the {:.2f} ms frame "
+											 "({:.2f} ms of work, {:.2f} ms waiting on the other threads and for a processor)",
+									 (work + waits) * 1e3, d.budget_seconds * 1e3, work * 1e3, waits * 1e3));
 	}
 
 	std::optional<Plan> PlacementController::IopOff(const ControllerContext& ctx, const Demand& d) const

@@ -4707,3 +4707,92 @@ TEST(PlacementDatabaseIop, AnIopOffSwitchThatNeverDecidesIsLeftOnAfterTwoSession
 	EXPECT_LE(IopSwitches(f.rig.log, true), 16u);
 	EXPECT_TRUE(f.rig.in_effect.iop_thread);
 }
+
+namespace
+{
+	// God of War II's heavy stretch on the RG 55G1 with the IOP thread off, as the window records give it: 99.4% speed,
+	// the EE thread's work 13.9 ms a frame with the IOP's in it (0.83 of the frame), 2.5 ms waiting on the GS and VU1
+	// threads and 0.6 ms for a processor, so its serial path, 17.0 ms, is over the 16.68 ms frame.
+	void HeavyOff(Rig& rig)
+	{
+		rig.demand = Shape(59.6, 710, 450, 0, 350, 120);
+		rig.demand.ee_wait_share_gs = 0.12;
+		rig.demand.ee_wait_share_vu1 = 0.03;
+		rig.demand[Thread::EE].ready = 0.0006;
+		rig.fps_of = [](const Plan& p) { return p.iop_thread ? 59.94 : 59.6; };
+		rig.late_of = [](const Plan& p) { return !p.iop_thread; };
+	}
+} // namespace
+
+TEST(PlacementDatabaseIop, AKeptOffIsTurnedBackOnForGoodTheFirstTimeTheEesSerialPathIsOverTheFrame)
+{
+	DatabaseIop f(59.94, 16.5);
+	ASSERT_EQ(f.rig.FeedUntilVerdict(180.0).kind, Kind::Keep);
+	ASSERT_FALSE(f.rig.in_effect.iop_thread);
+	const Plan off = f.rig.in_effect;
+	// The light stretch the looks saw: the EE's work with the IOP's, 0.62 of the frame, and 0.2 waiting. Nothing changes.
+	f.rig.FeedFor(60.0);
+	ASSERT_FALSE(f.rig.in_effect.iop_thread);
+
+	HeavyOff(f.rig);
+	const ControllerAction on = f.rig.FeedUntilAction(0.5);
+	ASSERT_EQ(on.kind, Kind::Keep) << "the first window over the frame: " << on.reason;
+	EXPECT_TRUE(on.plan.iop_thread);
+	EXPECT_TRUE(on.store);
+	EXPECT_EQ(PlacementController::StructuralDistance(on.plan, off), 1);
+	EXPECT_EQ(on.plan.waits, off.waits);
+	ASSERT_TRUE(on.beaten.has_value());
+	EXPECT_FALSE(on.beaten->iop_thread) << "the off plan is the loss";
+	EXPECT_EQ(on.dropped.size(), 1u) << "the keep's loss of the plan with the thread on goes";
+	EXPECT_NE(on.reason.find("serial path is 17.04"), std::string::npos) << on.reason;
+	EXPECT_EQ(IopSwitches(f.rig.log, true), 4u) << "the keep's three, and one back on";
+
+	// Light again, at full speed with headroom: the thread is not tried off again, this session or the next.
+	f.rig.demand = Shape(59.94, 500, 450, 0, 350, 120);
+	f.rig.fps_of = [](const Plan&) { return 59.94; };
+	f.rig.late_of = [](const Plan&) { return false; };
+	f.rig.FeedFor(300.0);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(IopSwitches(f.rig.log, true), 4u);
+
+	DatabaseIop next(59.94, 16.5);
+	next.rig.Begin(next.start, f.rig.ctl.Rejected());
+	next.rig.FeedFor(300.0);
+	EXPECT_EQ(next.rig.Count(Kind::StartTrial), 0u);
+}
+
+TEST(PlacementDatabaseIop, AKeptOffStaysOffWhileTheEesSerialPathFitsTheFrame)
+{
+	// Late windows that are not the EE's: at 99.2% speed it works 13.9 ms a frame with the IOP's, waits 1.7 ms on the GS
+	// thread and 0.5 ms for a processor, 16.1 ms of the 16.68 ms frame. The thread stays off.
+	DatabaseIop f(59.94, 16.5);
+	ASSERT_EQ(f.rig.FeedUntilVerdict(180.0).kind, Kind::Keep);
+	f.rig.demand = Shape(59.5, 710, 450, 0, 350, 120);
+	f.rig.demand.ee_wait_share_gs = 0.10;
+	f.rig.demand[Thread::EE].ready = 0.0005;
+	int k = 0;
+	f.rig.fps_of = [](const Plan&) { return 59.5; };
+	f.rig.late_of = [&k](const Plan&) { return ++k % 4 == 0; };
+	f.rig.FeedFor(300.0);
+	EXPECT_FALSE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(IopSwitches(f.rig.log, true), 3u) << "the keep's three only";
+}
+
+TEST(PlacementDatabaseIop, OnlyTheFullSpeedTrialsKeepIsTurnedBackOnThisWay)
+{
+	// The thread off by Auto's own choice (no database start) or by the player's Off, the EE's serial path over the frame
+	// as in God of War II's heavy stretch: no switch. (The IOP rule proper still turns Auto's thread on where the EE is
+	// saturated below full speed.)
+	for (const Choice choice : {Choice::Free, Choice::Off})
+	{
+		DatabaseIop f(59.94, 16.5);
+		f.rig.iop_database_start = false;
+		f.rig.limits.iop_thread = choice;
+		f.rig.Begin(StandingLayout(f.rig.host, Fixed(false, false, true)));
+		ASSERT_FALSE(f.rig.in_effect.iop_thread);
+		HeavyOff(f.rig);
+		f.rig.FeedFor(60.0);
+		EXPECT_FALSE(f.rig.in_effect.iop_thread) << (choice == Choice::Free ? "Auto's choice" : "the player's Off");
+		EXPECT_EQ(f.rig.Count(Kind::Keep), 0u);
+	}
+}

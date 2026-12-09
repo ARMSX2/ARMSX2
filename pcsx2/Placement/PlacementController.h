@@ -43,6 +43,12 @@
 // with no looks), before any other switch. A loss of it the record holds is dropped, and the plan it replaces is
 // remembered as a loss, as the plan a kept trial beat is: a thread the rule turned on is never tried off (free, below).
 // Where the EE is not the saturated thread the IOP thread is a trial like the others, in its place in the order.
+// The rule also turns back on, the same way, the IOP thread the free stage's trial kept off (GuardIopOff): the first time
+// a settled window, at any speed, has the EE's serial path over the frame budget, that is its work with the IOP's,
+// its waits on the GS, VU1 and IOP threads (Demand::ee_wait_share_*) and its time ready without a processor. The EE's
+// share alone cannot see this: God of War II on the RG 55G1 with the thread off is late in 63 of 374 windows with the EE
+// at 0.82 of the frame, under saturated_share. Its serial path, as the controller reads it, was over the frame in 12 of
+// them and in none of its 311 windows on time, and Shadow of the Colossus and Burnout 3 there stay under 11 ms of it.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -124,7 +130,8 @@
 //               Its looks pool no gain (UndecidedSwitch), and it is not given the extra sessions a switch short of
 //               counted looks gets: after two sessions without a verdict it is left on and not tried again on that
 //               layout, at most 16 hitches per game and layout. A keep changes the thread set and starts the sleeps'
-//               baselines over, as any plan change does.
+//               baselines over, as any plan change does. The looks can fall in a light stretch: a keep is undone by the
+//               IOP rule (above) in the first window of a heavy one, and the thread is then never tried off again there.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
@@ -768,6 +775,10 @@ namespace Placement
 		/// The plan in effect with the IOP thread added, where the EE thread is saturated, the IOP thread is off and may
 		/// be switched, and the rule has not fired yet this session; empty otherwise.
 		std::optional<Plan> IopRule(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const;
+		/// The plan in effect with the IOP thread added, as a trial of it would be, where it may be switched; empty otherwise.
+		std::optional<Plan> IopOn(const ControllerContext& ctx, const Demand& d) const;
+		/// The IOP rule for a kept IOP-off (the header's): the thread back on when the EE's serial path is over the frame.
+		std::optional<ControllerAction> GuardIopOff(const ControllerWindow& w, const ControllerContext& ctx);
 		/// The rule fires: `plan` applied and stored, the record's losses of its structure dropped, the plan it replaces a
 		/// loss. `why` opens the line.
 		ControllerAction ApplyIopRule(const Plan& plan, const std::string& why);
