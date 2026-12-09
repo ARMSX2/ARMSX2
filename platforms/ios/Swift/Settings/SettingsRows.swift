@@ -25,7 +25,7 @@ struct SettingsToggle: View {
         self.id = id
         self._isOn = isOn
         self.line = line
-        self.info = info
+        self.info = info ?? SettingsHelp.info(title)
         self.value = value
         self.defaultValue = defaultValue
     }
@@ -74,7 +74,7 @@ struct SettingsPicker<Value: Hashable>: View {
         self._selection = selection
         self.options = options
         self.line = line
-        self.info = info
+        self.info = info ?? SettingsHelp.info(title)
         self.defaultValue = defaultValue
     }
 
@@ -195,7 +195,7 @@ struct SettingsButton: View {
         self.id = id
         self.icon = icon
         self.line = line
-        self.info = info
+        self.info = info ?? SettingsHelp.info(title)
         self.role = role
         self.action = action
     }
@@ -233,7 +233,7 @@ struct SettingsLabel: View {
     init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false) {
         self.title = title
         self.line = line
-        self.info = info
+        self.info = info ?? SettingsHelp.info(title)
         self.changed = changed
     }
 

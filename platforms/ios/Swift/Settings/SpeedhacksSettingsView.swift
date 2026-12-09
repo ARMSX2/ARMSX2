@@ -33,7 +33,6 @@ struct SpeedhacksSettingsView: View {
                                line: "Faster, but can break a game's timing.", default: 0)
                 SettingsToggle("MTVU", id: "settings.emulator.mtvu", isOn: $settings.mtvu,
                                line: "Runs VU1 on its own thread. Faster in most games.",
-                               info: "On by default. Turn it off for a game that hangs or shows glitches.",
                                default: true)
                 SettingsToggle("VU1 Instant", id: "settings.emulator.vu1-instant", isOn: $settings.vu1Instant,
                                info: "On by default. Turn it off for a game that hangs or shows glitches.",

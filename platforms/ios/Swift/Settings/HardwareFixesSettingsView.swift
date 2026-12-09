@@ -15,7 +15,6 @@ struct HardwareFixesSettingsView: View {
                                line: "Better shadows and decals in some games.", default: false)
                 SettingsToggle("AA1", id: "settings.graphics.aa1", isOn: $settings.hwAA1,
                                line: "Restart the game to apply.",
-                               info: "The PS2's own edge smoothing. A few games need it to look right, but it can make games much slower.",
                                default: false)
                 hackPicker("Texture Inside RT", key: "UserHacks_TextureInsideRt",
                            selection: claiming("UserHacks_TextureInsideRt", $settings.textureInsideRt),

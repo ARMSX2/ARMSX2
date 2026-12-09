@@ -255,15 +255,12 @@ struct TextureReplacementSettings: View {
         SettingsGroup("Texture Replacement", note: "Restart the game to apply.") {
             SettingsToggle("Load Replacement Textures", id: "settings.textures.load-replacement-textures",
                            isOn: $settings.loadTextureReplacements, line: "Use installed texture packs.",
-                           info: "Loads PNG or DDS texture packs from Documents/textures/[Game Serial]/replacements/. Texture packs use app storage and may be large.",
                            default: false)
             SettingsToggle("Async Loading", id: "settings.textures.async-loading",
-                           isOn: $settings.loadTextureReplacementsAsync, line: "Shorter pauses while textures load.",
-                           info: "Loads replacement textures in the background to reduce boot stalls.", default: true)
+                           isOn: $settings.loadTextureReplacementsAsync, line: "Shorter pauses while textures load.", default: true)
                 .disabled(!settings.loadTextureReplacements)
             SettingsToggle("Precache Textures", id: "settings.textures.precache-textures",
                            isOn: $settings.precacheTextureReplacements, line: "Faster in-game, uses more memory.",
-                           info: "Loads all replacements when the game starts. Faster in-game, but uses more RAM.",
                            default: false)
                 .disabled(!settings.loadTextureReplacements)
             SettingsPicker("Texture Preloading", id: "settings.textures.preloading",

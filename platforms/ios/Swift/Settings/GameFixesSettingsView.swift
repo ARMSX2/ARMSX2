@@ -33,7 +33,6 @@ struct GameFixesSettingsView: View {
                 SettingsToggle("GameDB Graphics Fixes", id: "settings.emulator.gamedb-graphics-fixes",
                                isOn: $settings.enableGameDBHardwareFixes,
                                line: "Turn off if games look worse with it.",
-                               info: "Turning this off drops all automatic graphics fixes. To change one value, use Upscaling Hacks or Hardware Fixes instead: the rest stays automatic. Only Skipdraw needs this off.",
                                default: true)
                 SettingsToggle("GameDB PNACH Patches", id: "settings.emulator.gamedb-pnach-patches",
                                isOn: $settings.enablePatches, default: true)

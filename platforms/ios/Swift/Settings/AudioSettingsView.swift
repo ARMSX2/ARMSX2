@@ -21,8 +21,7 @@ struct AudioSettingsView: View {
         SettingsForm(order: Self.order) {
             SettingsGroup("Volume") {
                 NumberRow(.emulatorVolume, value: $settings.emulatorVolumePercent, settings: settings)
-                    .settingsRow("settings.audio.emulator-volume", line: "Game sound only.",
-                                 info: "Controls emulator and game audio only. iOS system volume and other apps stay separate.")
+                    .settingsRow("settings.audio.emulator-volume", line: "Game sound only.")
                 NumberRow(.fastForwardVolume, value: $settings.audioFastForwardVolume, settings: settings)
                     .settingsRow("settings.audio.fast-forward-volume")
             }

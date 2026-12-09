@@ -73,11 +73,9 @@ struct EmulatorSettingsView: View {
             SettingsGroup("Patches & Cheats", note: "Restart the game to apply.") {
                 SettingsToggle("Widescreen Patches", id: "settings.emulator.widescreen-patches",
                                isOn: $settings.enableWidescreenPatches,
-                               info: "Makes games that support it fill a wide screen. Set Aspect Ratio to 16:9 as well.",
                                default: false)
                 SettingsToggle("No-Interlacing Patches", id: "settings.emulator.no-interlacing-patches",
                                isOn: $settings.enableNoInterlacingPatches,
-                               info: "Removes flicker and combing lines in games that have a patch for it.",
                                default: false)
                 SettingsToggle("Enable PNACH Cheats", id: "settings.emulator.enable-pnach-cheats",
                                isOn: cheatsBinding,

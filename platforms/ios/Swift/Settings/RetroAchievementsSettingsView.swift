@@ -134,7 +134,6 @@ struct RetroAchievementsSettingsView: View {
                                 }
                             }
                         ), line: "No cheats and no loading save states.",
-                           info: "Hardcore blocks cheat engines, PNACH cheat imports, slowdown, frame advance, and save-state loading. Turning Hardcore on during a running game applies after a full reset.",
                            default: false)
                         .controllerPrompt(
                             settings.localized("Turn off Hardcore Mode?"),
