@@ -722,6 +722,7 @@ namespace Placement
 		AutoTuneWindow atw;
 		if (!rt.sampler.PollLive(&atw))
 			return;
+		ThreadObserver::NoteEeWaits(atw.ee_wait_gs_ratio, atw.ee_wait_vu1_ratio, atw.ee_wait_iop_ratio);
 		// The late flag covers the frames since the last sampler window: the longest frame and the sleeping waits'
 		// oversleep are taken over the same frames.
 		const float longest = PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);

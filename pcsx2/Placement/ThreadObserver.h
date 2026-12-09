@@ -6,7 +6,8 @@
 // Watches the emulation threads from a low-priority thread of its own while a VM runs. Every
 // 0.5 s it closes a window with, per thread, CPU time, time spent spinning in waits, time spent
 // runnable without a processor, the processors the thread may use and the share of the window on
-// each capacity class, plus the frame rate, the longest frame and its own processor time. A thread
+// each capacity class, plus the frame rate, the longest frame, its own processor time and the EE's
+// waits on the other threads as the placement controller last measured them. A thread
 // confined to one class is credited with that class without a read; only a thread whose mask spans
 // classes has its last processor sampled, once a window. Nothing is formatted or logged unless a
 // trace is asked for over the debug socket, or the socket asks for the record.
@@ -114,12 +115,20 @@ namespace ThreadObserver
 		u32 sampler_wakes = 0;
 		/// The placement controller's windows since the last record that it took as late (NoteControllerLate).
 		u32 controller_late = 0;
+		/// The shares of the controller's latest window the EE spent waiting on the GS, VU1 and IOP threads
+		/// (Demand::ee_wait_share_*, NoteEeWaits); empty where not measured. Its window is the frame metrics' half
+		/// second, not aligned with this one.
+		std::optional<double> ee_wait_gs;
+		std::optional<double> ee_wait_vu1;
+		std::optional<double> ee_wait_iop;
 		std::array<Placement::ThreadWindow, static_cast<size_t>(Role::Count)> threads{};
 	};
 	/// False before the first window of a VM.
 	bool LatestWindow(WindowRecord* out);
 	/// The placement controller took one of its windows as late (a paced window with a frame the limiter saw late).
 	void NoteControllerLate();
+	/// The EE's wait shares of the placement controller's latest window, for the record.
+	void NoteEeWaits(std::optional<double> gs, std::optional<double> vu1, std::optional<double> iop);
 
 	/// One command from the debug socket. Returns a JSON object.
 	///   trace on | trace off      log a window record each window

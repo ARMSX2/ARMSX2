@@ -43,6 +43,8 @@ namespace ThreadObserver
 
 		/// The placement controller's late windows since the last record.
 		std::atomic<u32> s_controller_late{0};
+		/// The EE's wait shares of the controller's latest window (GS, VU1, IOP); negative where not measured.
+		std::array<std::atomic<double>, 3> s_ee_wait = {-1.0, -1.0, -1.0};
 
 		// A window every 0.5 s, and the sampler wakes only then. Which class of processor a thread ran on needs a read
 		// only for a thread whose mask spans classes: a thread confined to one class can only have run there, and is
@@ -212,6 +214,7 @@ namespace ThreadObserver
 		{
 			const WindowRecord& rec = d.rec;
 			const auto opt_ms = [](const std::optional<double>& v) { return v ? fmt::format("{:.3f}", *v) : std::string("null"); };
+			const auto opt_share = [](const std::optional<double>& v) { return v ? fmt::format("{:.4f}", *v) : std::string("null"); };
 			std::string threads;
 			for (size_t i = 0; i < kRoles; i++)
 			{
@@ -276,11 +279,12 @@ namespace ThreadObserver
 				"\"speed\":{:.1f},\"gs_prims\":{},\"vu1_programs\":{},\"ee_cycles\":{},\"vu1_cycles\":{},\"iop_cycles\":{},\"sampler_cpu_ms\":{:.3f},\"sampler_cpu_ms_per_s\":{:.3f},\"sampler_wakes\":{},"
 				"\"process_cpu_ms\":{:.3f},\"process_allowed\":{},\"cpuset\":{},\"cpuset_file\":\"{}\","
 				"\"helpers\":{},\"helpers_forced\":{},\"plan\":\"{}\",\"waits\":{},\"spin_by_group_ms\":{{{}}},\"overslept_ms\":{{{}}},\"woke\":{{{}}},"
-				"\"controller_late\":{},\"classes\":[{}],\"threads\":{{{}}}}}",
+				"\"controller_late\":{},\"ee_wait\":{{\"gs\":{},\"vu1\":{},\"iop\":{}}},\"classes\":[{}],\"threads\":{{{}}}}}",
 				rec.seq, rec.seconds * 1000.0, rec.frames, rec.seconds > 0 ? rec.frames / rec.seconds : 0.0, rec.frame_ms_max, d.speed,
 				rec.gs_prims, rec.vu1_programs, rec.ee_cycles, rec.vu1_cycles, rec.iop_cycles, rec.sampler_cpu_ms, rec.seconds > 0 ? rec.sampler_cpu_ms / rec.seconds : 0.0, rec.sampler_wakes, rec.process_cpu_ms,
 				OptHex(d.process_allowed), OptHex(d.cpuset), d.cpuset_file, Hex(d.helpers), d.helpers_forced ? "true" : "false",
-				Placement::ActivePlanText(), WaitsJson(), by_group, overslept, woke, rec.controller_late, class_text, threads);
+				Placement::ActivePlanText(), WaitsJson(), by_group, overslept, woke, rec.controller_late, opt_share(rec.ee_wait_gs),
+				opt_share(rec.ee_wait_vu1), opt_share(rec.ee_wait_iop), class_text, threads);
 		}
 
 #if defined(__linux__)
@@ -445,6 +449,13 @@ namespace ThreadObserver
 			rec.frames = frames;
 			rec.frame_ms_max = longest;
 			rec.controller_late = s_controller_late.exchange(0, std::memory_order_relaxed);
+			const auto share = [](const std::atomic<double>& v) {
+				const double x = v.load(std::memory_order_relaxed);
+				return x >= 0 ? std::optional<double>(x) : std::nullopt;
+			};
+			rec.ee_wait_gs = share(s_ee_wait[0]);
+			rec.ee_wait_vu1 = share(s_ee_wait[1]);
+			rec.ee_wait_iop = share(s_ee_wait[2]);
 			rec.overslept = Placement::TakeOversleep(Placement::OversleepReader::Observer);
 			rec.woke = Placement::TakeWaitCounts();
 			d.speed = PerformanceMetrics::GetSpeed();
@@ -764,6 +775,7 @@ namespace ThreadObserver
 		}
 		Placement::TakeOversleep(Placement::OversleepReader::Observer); // the first window counts from here
 		Placement::TakeWaitCounts();
+		NoteEeWaits(std::nullopt, std::nullopt, std::nullopt); // none from the last VM
 		s_sampler = std::thread(SamplerMain);
 #endif
 	}
@@ -796,6 +808,13 @@ namespace ThreadObserver
 	void NoteControllerLate()
 	{
 		s_controller_late.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	void NoteEeWaits(std::optional<double> gs, std::optional<double> vu1, std::optional<double> iop)
+	{
+		s_ee_wait[0].store(gs.value_or(-1.0), std::memory_order_relaxed);
+		s_ee_wait[1].store(vu1.value_or(-1.0), std::memory_order_relaxed);
+		s_ee_wait[2].store(iop.value_or(-1.0), std::memory_order_relaxed);
 	}
 
 	bool LatestWindow(WindowRecord* out)
