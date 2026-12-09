@@ -26,10 +26,9 @@
 namespace
 {
 	// Whether the blocking sites should time themselves at all: the governor is sampling, or a
-	// tally is requested. Read from the MTVU thread as well as the CPU thread, because MTVU
-	// reaches MTGS::WaitGS and the ring-full stall on its own; relaxed, because a window either
-	// side of the flag moving is a window the lifecycle reset that moved it has already thrown
-	// away.
+	// tally is requested. Read from any thread that reaches a timed wait, not only the CPU
+	// thread; relaxed, because a window either side of the flag moving is a window the lifecycle
+	// reset that moved it has already thrown away.
 	std::atomic<bool> s_measuring_waits{false};
 
 	// A consumer other than the governor (auto-tune) wants the totals in s_tally. CPU-thread owned.

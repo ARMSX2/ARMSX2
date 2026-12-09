@@ -2561,7 +2561,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	// so that the texture cache and targets are all cleared.
 	if (s_gs_open_on_initialize)
 	{
-		MTGS::WaitGS(false, false, false);
+		MTGS::WaitGS(false);
 		MTGS::ResetGS(true);
 		MTGS::GameChanged();
 	}

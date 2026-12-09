@@ -56,7 +56,11 @@ namespace MTGS
 	void PresentCurrentFrame();
 
 	/// Waits for the GS to empty out the entire ring buffer contents.
-	void WaitGS(bool syncRegs = true, bool weakWait = false, bool isMTVU = false);
+	void WaitGS(bool syncRegs = true);
+
+	/// Wakes the GS thread if it sleeps. Called by the VU1 thread, which writes path-1 data the GS thread reads
+	/// at commands the EE queues without waking it.
+	void NotifyOfVU1Work();
 	void ResetGS(bool hardware_reset);
 
 	bool WaitForOpen();

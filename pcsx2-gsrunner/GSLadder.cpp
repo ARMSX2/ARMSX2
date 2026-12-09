@@ -256,7 +256,7 @@ namespace GSLadder
 		// Every rung is queued behind the packets it follows, so the last of them may
 		// still be in flight; draining is what makes the file complete rather than
 		// nearly complete.
-		MTGS::WaitGS(false, false, false);
+		MTGS::WaitGS(false);
 
 		std::FILE* fp = FileSystem::OpenCFile(s_opts.output_path.c_str(), "wb");
 		if (!fp)

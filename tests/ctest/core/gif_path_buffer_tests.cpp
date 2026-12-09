@@ -40,6 +40,12 @@ namespace
 		EXPECT_EQ(gifUnit.gifPath[GIF_PATH_1].buffSize, 9u * _1mb);
 	}
 
+	// The state holds every member before `mtvu`; anything added to the path goes in Gif_Path_MTVU.
+	TEST(GifPathBuffer, TheFrozenHeadKeepsItsSize)
+	{
+		EXPECT_EQ(kHeadSize, 120u);
+	}
+
 	// A save-state stream over a plain buffer that exposes one GIF path's block.
 	class GifPathState final : public SaveStateBase
 	{

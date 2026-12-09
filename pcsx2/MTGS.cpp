@@ -85,7 +85,6 @@ namespace MTGS
 	static std::atomic<int> s_QueuedFrameCount;
 	static std::atomic<bool> s_VsyncSignalListener;
 
-	static std::mutex s_mtx_RingBufferBusy2; // Gets released on semaXGkick waiting...
 	static Threading::WorkSema s_sem_event;
 	static Threading::UserspaceSemaphore s_sem_OnRingReset;
 	static Threading::UserspaceSemaphore s_sem_Vsync;
@@ -403,8 +402,6 @@ void MTGS::MainLoop()
 	PacketTagType prevCmd;
 #endif
 
-	std::unique_lock mtvu_lock(s_mtx_RingBufferBusy2);
-
 	while (true)
 	{
 		if (s_run_idle_flag.load(std::memory_order_acquire) && VMManager::GetState() != VMState::Running && GSHasDisplayWindow())
@@ -417,7 +414,6 @@ void MTGS::MainLoop()
 		}
 		else
 		{
-			mtvu_lock.unlock();
 			// After serving a GS-to-EE read the next request of a burst is usually tens of
 			// microseconds away: spin for it before sleeping (see InitAndReadFIFO).
 			if (s_read_fifo_served && s_gs_read_spin.ShouldSpin())
@@ -432,7 +428,6 @@ void MTGS::MainLoop()
 				s_read_fifo_served = false;
 				s_sem_event.WaitForWork();
 			}
-			mtvu_lock.lock();
 		}
 
 		if (!s_open_flag.load(std::memory_order_acquire))
@@ -558,17 +553,16 @@ void MTGS::MainLoop()
 					MTVU_LOG("MTGS - Waiting on semaXGkick!");
 					if (!vu1Thread.semaXGkick.TryWait())
 					{
-						mtvu_lock.unlock();
 						// Wait for MTVU to complete vu1 program
 						vu1Thread.semaXGkick.WaitWithSpin();
-						mtvu_lock.lock();
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
 					GS_Packet gsPack = path.GetGSPacketMTVU(); // Get vu1 program's xgkick packet(s)
 					if (gsPack.size)
 						GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
-					path.readAmount.fetch_sub(gsPack.size + gsPack.readAmount, std::memory_order_acq_rel);
-					path.PopGSPacketMTVU(); // Should be done last, for proper Gif_MTGS_Wait()
+					const s32 read = gsPack.size + gsPack.readAmount;
+					path.mtvu.roomWait.NotifyRead(path.readAmount.fetch_sub(read, std::memory_order_seq_cst) - read);
+					path.PopGSPacketMTVU();
 					break;
 				}
 
@@ -718,62 +712,31 @@ void MTGS::MainLoop()
 
 // Waits for the GS to empty out the entire ring buffer contents.
 // If syncRegs, then writes pcsx2's gs regs to MTGS's internal copy
-// If weakWait, then this function is allowed to exit after MTGS finished a path1 packet
-// If isMTVU, then this implies this function is being called from the MTVU thread...
-void MTGS::WaitGS(bool syncRegs, bool weakWait, bool isMTVU)
+void MTGS::WaitGS(bool syncRegs)
 {
 	pxAssertMsg(IsOpen(), "MTGS Warning!  WaitGS issued on a closed thread.");
 	if (!IsOpen()) [[unlikely]]
 		return;
 
-	Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
-
-	// Both m_ReadPos and m_WritePos can be relaxed as we only want to test if the queue is empty but
-	// we don't want to access the content of the queue
-
 	SetEvent();
 
-	// Both branches block (the MTVU weak wait spins on the ring-busy mutex, the ordinary one
-	// sleeps until the ring drains), so both are timed. BeginWait() returns nothing on the MTVU
-	// thread, which is where the weak wait comes from.
+	// Sleeps until the ring drains, so it is timed.
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
-
-	if (weakWait && isMTVU)
-	{
-		// On weakWait we will stop waiting on the MTGS thread if the
-		// MTGS thread has processed a vu1 xgkick packet, or is pending on
-		// its final vu1 xgkick packet (!curP1Packs)...
-		// Note: m_WritePos doesn't seem to have proper atomic write
-		// code, so reading it from the MTVU thread might be dangerous;
-		// hence it has been avoided...
-		u32 startP1Packs = path.GetPendingGSPackets();
-		if (startP1Packs)
-		{
-			while (true)
-			{
-				// m_mtx_RingBufferBusy2.Wait();
-				s_mtx_RingBufferBusy2.lock();
-				s_mtx_RingBufferBusy2.unlock();
-				if (path.GetPendingGSPackets() != startP1Packs)
-					break;
-			}
-		}
-	}
-	else
-	{
-		if (!s_sem_event.WaitForEmpty())
-			pxFailRel("MTGS Thread Died");
-	}
-
+	if (!s_sem_event.WaitForEmpty())
+		pxFailRel("MTGS Thread Died");
 	EECycleRateSampler::EndGSWait(wait_begin);
-
-	pxAssert(!(weakWait && syncRegs) && "No synchronization for this!");
 
 	if (syncRegs)
 	{
 		// Completely synchronize GS and MTGS register states.
 		memcpy(RingBuffer.Regs, PS2MEM_GS, sizeof(RingBuffer.Regs));
 	}
+}
+
+void MTGS::NotifyOfVU1Work()
+{
+	// Not SetEvent(): s_CopyDataTally belongs to the EE thread.
+	s_sem_event.NotifyOfWork();
 }
 
 // Sets the gsEvent flag and releases a timeslice.
@@ -1092,7 +1055,7 @@ void MTGS::ApplySettings()
 	// reads local memory from the EE thread, because otherwise we might potentially read in
 	// the middle of the GS renderer being reopened.
 	if (IsHardwareDownloadEEThreadRead(EmuConfig.GS.HWDownloadMode))
-		WaitGS(false, false, false);
+		WaitGS(false);
 }
 
 void MTGS::ResizeDisplayWindow(u32 width, u32 height, float scale)
@@ -1153,7 +1116,7 @@ void MTGS::SetSoftwareRendering(bool software, GSInterlaceMode interlace, bool d
 
 	// See note in ApplySettings() for reasoning here.
 	if (IsHardwareDownloadEEThreadRead(EmuConfig.GS.HWDownloadMode))
-		WaitGS(false, false, false);
+		WaitGS(false);
 }
 
 void MTGS::ToggleSoftwareRendering()
@@ -1169,7 +1132,7 @@ bool MTGS::SaveMemorySnapshot(u32 window_width, u32 window_height, bool apply_as
 	RunOnGSThread([window_width, window_height, apply_aspect, crop_borders, width, height, pixels, &result]() {
 		result = GSSaveSnapshotToMemory(window_width, window_height, apply_aspect, crop_borders, width, height, pixels);
 	});
-	WaitGS(false, false, false);
+	WaitGS(false);
 	return result;
 }
 
@@ -1223,7 +1186,7 @@ void Gif_AddBlankGSPacket(u32 size, GIF_PATH path)
 	MTGS::SendSimpleGSPacket(MTGS::Command::GSPacket, ~0u, size, path);
 }
 
-void Gif_MTGS_Wait(bool isMTVU)
+void Gif_MTGS_Wait()
 {
-	MTGS::WaitGS(false, true, isMTVU);
+	MTGS::WaitGS(false);
 }

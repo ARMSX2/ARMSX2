@@ -182,8 +182,7 @@ namespace EECycleRateSampler
 	// a clock, and a call that finds the ring or the queue with room must not reach it.
 
 	// Opens a wait. Returns 0 - and touches no clock - when the governor and its trace are
-	// both off, or when the caller is not the CPU thread: MTVU reaches MTGS::WaitGS and the
-	// ring-full stall from its own thread, and the per-frame counters belong to the EE.
+	// both off, or when the caller is not the CPU thread: the per-frame counters belong to the EE.
 	//
 	// Zero is the "not timing" sentinel, so a tick value of exactly zero costs one unmeasured
 	// wait. GetCPUTicks() counts from host boot, so that does not happen in practice.
