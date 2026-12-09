@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 using namespace Placement;
@@ -1512,13 +1513,14 @@ TEST(PlacementLook, APlainLossEndsTheLookAndIsTheVerdictOnceTheBaselineAfterItHo
 	EXPECT_EQ(g.rig.Count(Kind::StartTrial), 1u) << "no second look, and the split is not tried again";
 }
 
-TEST(PlacementLook, APlainLossIsVoidWhenTheBaselineAfterItMoved)
+TEST(PlacementLook, APlainLossIsVoidWhenTheBaselineAfterItMovedToTheTrial)
 {
-	// The same look, but the game runs 10% slower in the baseline after it: the scene changed under the trial. The look
-	// is void, as any look is, and nothing is remembered.
+	// The same look, but without the split the game runs at 47.0 fps in the baseline after it, within the bar of the
+	// trial's 46.2: the scene got heavier under the trial, and that alone may explain the loss. The look is void, as any
+	// such look is, and nothing is remembered.
 	ShortOfFullSpeed g(kSly3Split, true);
 	bool moved = false;
-	g.rig.fps_of = [&](const Plan& p) { return p.gs_split ? kSly3Split : moved ? 52.3 : 58.1; };
+	g.rig.fps_of = [&](const Plan& p) { return p.gs_split ? kSly3Split : moved ? 47.0 : 58.1; };
 	const ControllerAction start = g.rig.FeedUntilAction(30.0);
 	ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
 	ASSERT_TRUE(start.plan.gs_split);
@@ -1606,6 +1608,155 @@ TEST(PlacementLook, APlainLossEndsTheLookOfEachSwitch)
 		ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
 		EXPECT_TRUE(verdict.remembered);
 		EXPECT_EQ(rig.Count(Kind::StartTrial), 1u) << start.reason;
+	}
+}
+
+namespace
+{
+	// A slow game whose scene moves under the first structural look: without the switch it runs at `before` fps until
+	// that look is undone and at `after` from then on, with the switch at `trial`.
+	struct MovedUnderTheLook
+	{
+		Rig rig;
+		Plan standing;
+		bool undone = false;
+		ControllerAction start;
+
+		MovedUnderTheLook(double before, double trial, double after)
+		{
+			rig.limits = {};
+			standing = StandingLayout(rig.host, rig.limits);
+			rig.fps_of = [this, before, trial, after](const Plan& p) {
+				return PlacementController::StructuralDistance(p, standing) ? trial : undone ? after : before;
+			};
+			rig.Begin(standing);
+		}
+
+		// Runs the first look to its undo, then what the baseline after it brings: the first action, or a None that says
+		// something.
+		ControllerAction FirstLook()
+		{
+			start = rig.FeedUntilAction();
+			EXPECT_EQ(start.kind, Kind::StartTrial) << start.reason;
+			const ControllerAction undo = rig.FeedUntilAction();
+			EXPECT_EQ(undo.kind, Kind::Undo) << undo.reason;
+			EXPECT_FALSE(undo.remembered) << undo.reason;
+			undone = true;
+			for (double t = 0; t < 30.0; t += 0.5)
+			{
+				const ControllerAction a = rig.Feed();
+				if (a.kind != Kind::None || !a.reason.empty())
+					return a;
+			}
+			return {};
+		}
+	};
+} // namespace
+
+TEST(PlacementBracket, AFirstLookOverBothBaselinesIsAWinAndStartsTheSecondLook)
+{
+	// Spider-Man 3 on the SD865, the night scene: the split's first look ran the game at full speed from 93.6% (56.09 ->
+	// 60.03 fps), and the baseline after it read 58.27 fps (97.2%), 3.9% off the one before, over the 3% bar. The scene
+	// lightened under the trial, but not to full speed: the trial beat both baselines. Against the one after, which is
+	// over below_speed_pct, a trial at full speed cannot show the bar, so it is judged as a look from it would be, on
+	// reaching full speed. A win; the second look follows and keeps the split.
+	{
+		MovedUnderTheLook s(56.09, 60.03, 58.27);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_EQ(said.kind, Kind::None);
+		EXPECT_EQ(said.reason.find("is void"), std::string::npos) << said.reason;
+		EXPECT_NE(said.reason.find("look 1 of 2 counts"), std::string::npos) << said.reason;
+		const ControllerAction second = s.rig.FeedUntilAction();
+		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
+		EXPECT_EQ(second.plan, s.start.plan) << "the second look";
+		EXPECT_NE(second.reason.find("+3.0% against a bar of 3.0%"), std::string::npos) << "the smaller of the two gains: " << second.reason;
+		const ControllerAction keep = s.rig.FeedUntilAction();
+		ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+		EXPECT_EQ(keep.plan, s.start.plan);
+		EXPECT_TRUE(s.rig.pool.empty()) << "a verdict leaves no line for the switch";
+	}
+	// Below below_speed_pct both times: +15% and +4.5%, both over the bar.
+	{
+		MovedUnderTheLook s(40.0, 46.0, 44.0);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_NE(said.reason.find("look 1 of 2 counts"), std::string::npos) << said.reason;
+		const ControllerAction second = s.rig.FeedUntilAction();
+		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
+		EXPECT_NE(second.reason.find("+4.5%"), std::string::npos) << second.reason;
+		EXPECT_EQ(s.rig.FeedUntilAction().kind, Kind::Keep);
+	}
+}
+
+TEST(PlacementBracket, AFirstLookUnderBothBaselinesIsALoss)
+{
+	// Sly 3's split on the RG 55G1 (run here on the MQ65): -20% on its first look, and the game 10% slower in the baseline
+	// after it. The trial is still 11.6% under that baseline, 3.9 times the bar: a plain loss against both, which no
+	// move of the scene explains. It is the verdict.
+	{
+		ShortOfFullSpeed g(kSly3Split, true);
+		bool moved = false;
+		g.rig.fps_of = [&](const Plan& p) { return p.gs_split ? kSly3Split : moved ? 52.3 : 58.1; };
+		const ControllerAction start = g.rig.FeedUntilAction(30.0);
+		ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+		ASSERT_TRUE(start.plan.gs_split);
+		const ControllerAction undo = g.rig.FeedUntilAction();
+		ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
+		moved = true;
+		const ControllerAction verdict = g.rig.FeedUntilVerdict();
+		ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+		EXPECT_TRUE(verdict.remembered);
+		EXPECT_EQ(verdict.tried, start.plan);
+		EXPECT_NE(verdict.reason.find("was under both"), std::string::npos) << verdict.reason;
+		EXPECT_EQ(g.rig.Count(Kind::StartTrial), 1u) << "no second look";
+	}
+	// -15% against the baseline before, a plain loss there, but only -8.1% (2.7 bars) against the one after: a loss
+	// against both, a plain one against only one. It counts as a first look with no gain, and the second look follows.
+	{
+		MovedUnderTheLook s(40.0, 34.0, 37.0);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_EQ(said.kind, Kind::None);
+		EXPECT_NE(said.reason.find("look 1 of 2 counts"), std::string::npos) << said.reason;
+		const ControllerAction second = s.rig.FeedUntilAction();
+		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
+		EXPECT_EQ(second.plan, s.start.plan);
+		EXPECT_NE(second.reason.find("-8.1%"), std::string::npos) << second.reason;
+		const ControllerAction undo = s.rig.FeedUntilAction();
+		ASSERT_EQ(undo.kind, Kind::Undo) << undo.reason;
+		const ControllerAction verdict = s.rig.FeedUntilVerdict();
+		ASSERT_EQ(verdict.kind, Kind::Remember) << verdict.reason;
+		EXPECT_NE(verdict.reason.find("no gain on two looks"), std::string::npos) << verdict.reason;
+	}
+}
+
+TEST(PlacementBracket, ATrialBetweenItsTwoBaselinesIsVoid)
+{
+	// +5% over the baseline before and -4.5% under the one after, or -7.5% and +8.8%: a scene that moved from one to the
+	// other could have run the trial's frame rate without the switch.
+	for (const auto& [before, trial, after] : {std::tuple{40.0, 42.0, 44.0}, std::tuple{40.0, 37.0, 34.0}})
+	{
+		MovedUnderTheLook s(before, trial, after);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_EQ(said.kind, Kind::None) << trial;
+		EXPECT_NE(said.reason.find("is void"), std::string::npos) << said.reason;
+		EXPECT_TRUE(s.rig.ctl.Rejected().empty());
+		ASSERT_EQ(s.rig.pool.size(), 1u) << "the session counts";
+		EXPECT_EQ(s.rig.pool[0].looks, 0u) << "with no look";
+	}
+}
+
+TEST(PlacementBracket, ATrialWithinTheBarOfEitherBaselineIsVoid)
+{
+	// +15% over the baseline before, but +2.2% over the one after; -15% under the one before (a plain loss there), but
+	// -1.4% under the one after. And the split on Spider-Man 3 at full speed (59.99 fps) from 56.27, with the baseline
+	// after it at full speed too (59.96): a trial at full speed does not beat a baseline at full speed.
+	for (const auto& [before, trial, after] : {std::tuple{40.0, 46.0, 45.0}, std::tuple{40.0, 34.0, 34.5}, std::tuple{56.27, 59.99, 59.96}})
+	{
+		MovedUnderTheLook s(before, trial, after);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_EQ(said.kind, Kind::None) << trial;
+		EXPECT_NE(said.reason.find("is void"), std::string::npos) << said.reason;
+		EXPECT_TRUE(s.rig.ctl.Rejected().empty());
+		EXPECT_EQ(s.rig.Count(Kind::StartTrial), 1u) << "no second look";
 	}
 }
 

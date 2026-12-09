@@ -1246,21 +1246,45 @@ namespace Placement
 			return {};
 		if (m_bracket)
 		{
-			// The baseline after a look: the look counts only if the game ran as it did in the baseline before it.
-			const Bracket br = *m_bracket;
+			// The baseline after a look. Within the look's bar of the baseline before it, the look counts as Judge measured
+			// it. Further off, the scene moved under the trial, and the look counts only where that move cannot explain
+			// it: the trial beat the baseline after too, or was under it too by more than the bar.
+			Bracket br = *m_bracket;
 			m_bracket.reset();
 			const double after = Median(m_hist_fps);
 			const double moved = br.before > 0 ? after / br.before - 1.0 : 0.0;
-			if (std::fabs(moved) > br.bar)
+			std::string around = fmt::format("the baseline held around {} ({:.2f} -> {:.2f} fps)", br.look == 1 ? "it" : "the second", br.before, after);
+			const bool scene_moved = std::fabs(moved) > br.bar;
+			if (scene_moved)
 			{
-				const std::string what = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%), so the "
-													 "scene changed under the trial; neither a loss nor a win",
-					br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0);
-				ControllerAction a;
-				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
-				m_last_reason = a.reason;
-				PoolLook(br.before_plan, br.plan, std::nullopt);
-				return a;
+				// Against the baseline after, Judge's test of a look from it: from below_speed_pct or more, where a trial
+				// at full speed cannot show the bar, reaching full speed where that baseline did not.
+				const double after_speed = Median(m_hist_speed);
+				const double gain_after = after > 0 ? br.trial / after - 1.0 : 0.0;
+				const bool beat_after = (after_speed >= m_policy.below_speed_pct) ?
+				                            (br.trial_speed >= m_policy.full_speed_pct && after_speed < m_policy.full_speed_pct) :
+				                            gain_after > br.bar;
+				const bool won = br.win && beat_after;
+				const bool lost = br.gain < -br.bar && gain_after < -br.bar;
+				if (!won && !lost)
+				{
+					const std::string what = fmt::format("look {} of {} is void: the baseline moved {:.2f} -> {:.2f} fps around it ({:+.1f}%, bar {:.1f}%) "
+														 "and the trial's {:.2f} fps did not clear both, so the scene's change may explain it; neither a loss nor a win",
+						br.look, 2, br.before, after, moved * 100.0, br.bar * 100.0, br.trial);
+					ControllerAction a;
+					a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
+					m_last_reason = a.reason;
+					PoolLook(br.before_plan, br.plan, std::nullopt);
+					return a;
+				}
+				// It counts with the smaller of its two gains, the part the move cannot explain; a plain loss only if it
+				// is one against both.
+				around = fmt::format("the baseline moved {:.2f} -> {:.2f} fps around {} ({:+.1f}%, bar {:.1f}%), but the trial's {:.2f} fps {} both "
+									 "({:+.1f}% and {:+.1f}%)",
+					br.before, after, br.look == 1 ? "it" : "the second", moved * 100.0, br.bar * 100.0, br.trial, won ? "beat" : "was under",
+					br.gain * 100.0, gain_after * 100.0);
+				br.gain = won ? std::min(br.gain, gain_after) : std::max(br.gain, gain_after);
+				br.plain = br.plain && br.gain <= -m_policy.plain_loss_factor * br.bar;
 			}
 			// The look counted: its gain goes to the switch's pool unless this is its verdict. A loss is two looks with no
 			// gain, or a plain loss on the first.
@@ -1270,14 +1294,24 @@ namespace Placement
 			else
 				PoolLook(br.before_plan, br.plan, br.gain);
 			if (br.look == 1 && !br.plain)
+			{
 				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
+				if (scene_moved)
+				{
+					// Said, since nothing else would say the look counted; the second look starts at the next window.
+					ControllerAction a;
+					a.reason = fmt::format("look 1 of 2 counts: {}; a second look follows; tried: {}", around, ChangeText(br.before_plan, br.plan));
+					m_last_reason = a.reason;
+					return a;
+				}
+			}
 			else if (!loss)
 			{
 				// Not two looks with no gain (a win beside a look that did not lose was kept before the bracket): a win beside a
 				// look that lost by more than its bar, or gains under the bar. Not remembered either way; tried again after
 				// the backoff.
-				const std::string what = fmt::format("inconclusive: {} the first time, {} the second, so nothing is remembered",
-					LookText(br.first_win, br.first_no_gain), LookText(br.win, br.no_gain));
+				const std::string what = fmt::format("inconclusive: {} the first time, {} the second, so nothing is remembered{}",
+					LookText(br.first_win, br.first_no_gain), LookText(br.win, br.no_gain), scene_moved ? "; " + around : std::string());
 				PairEnded();
 				ControllerAction a;
 				a.reason = fmt::format("{}{}; tried: {}", what, NoteCancel(br.plan), ChangeText(br.before_plan, br.plan));
@@ -1297,10 +1331,8 @@ namespace Placement
 				a.before = br.before;
 				a.after = after;
 				a.bar = br.bar;
-				a.reason = fmt::format("{}: {}, and the baseline held around {} ({:.2f} -> {:.2f} fps){}; tried: {}",
-					br.forget_for_good ? "remembered as not helping" : "given up for this session",
-					br.plain ? "a plain loss on the first look" : "no gain on two looks", br.plain ? "it" : "the second", br.before, after,
-					br.note, ChangeText(br.before_plan, br.plan));
+				a.reason = fmt::format("{}: {}, and {}{}; tried: {}", br.forget_for_good ? "remembered as not helping" : "given up for this session",
+					br.plain ? "a plain loss on the first look" : "no gain on two looks", around, br.note, ChangeText(br.before_plan, br.plan));
 				m_last_reason = a.reason;
 				return a;
 			}
@@ -1697,12 +1729,14 @@ namespace Placement
 			a.bar = bar;
 			return a;
 		};
-		// The baseline after the undo closes the look's bracket: within the bar of the one before, or the look is void.
+		// The baseline after the undo closes the look's bracket (Watch).
 		Bracket br;
 		br.kind = t.kind;
 		br.plan = t.plan;
 		br.before_plan = t.before;
 		br.before = b.median;
+		br.trial = m.median;
+		br.trial_speed = sm;
 		br.bar = bar;
 		br.win = win;
 		br.no_gain = no_gain;

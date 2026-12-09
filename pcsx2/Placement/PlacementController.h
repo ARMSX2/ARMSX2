@@ -68,9 +68,17 @@
 //               not helping, with no second look. Anything else (a win beside a look that lost by more than its bar, gains
 //               under the bar) is inconclusive: undone, not remembered, and tried again after the cancel backoff below.
 //               Each look is bracketed: its baseline, the trial, and the baseline after the undo (which is the next
-//               look's or the next trial's baseline, so it costs no extra time). When the two baselines differ by more
-//               than the look's bar the scene moved under the trial: the look is void, neither a loss nor a win, and
-//               counts as a cancel. A loss is remembered only once the baseline after the look that decided it agrees. A keep
+//               look's or the next trial's baseline, so it costs no extra time). When the two baselines are within the
+//               look's bar of each other the look counts as measured against the one before. When they differ by more, the
+//               scene moved under the trial, and the look counts only if the trial beat the baseline after as well (by
+//               the bar; from a baseline at below_speed_pct or more, by reaching full speed where that baseline did
+//               not, since a trial at full speed cannot show the bar), or was under it as well by more than the bar. It
+//               then counts with the smaller of its two gains, and is a plain loss only against both. Otherwise (the
+//               trial between the two baselines, or within the bar of either) the look is void, neither a loss nor a
+//               win, and counts as a cancel. On Spider-Man 3 on the SD865 the split's first look reached full speed
+//               from 93% while the night scene lightened around it: void on the baselines alone in 4 of 7 first boots,
+//               it beat the baseline after as well (96 to 97%) in 3 of them. A loss is remembered only once the
+//               baseline after the look that decided it is in. A keep
 //               has no baseline after it; the game's own work per frame (GuestLoad) guards it instead: a trial window
 //               whose guest load is off its baseline's by more than guest_margin (or twice the baseline's spread of
 //               it) does not count, and a trial with measure_windows such windows is cancelled.
@@ -665,14 +673,17 @@ namespace Placement
 			bool no_gain = false;
 		};
 
-		/// A look undone and waiting for the baseline after it: the look counts only when that baseline is within the
-		/// look's bar of the one before it.
+		/// A look undone and waiting for the baseline after it: the look counts when that baseline is within the look's
+		/// bar of the one before it, or when the trial beat both baselines or was under both by more than the bar.
 		struct Bracket
 		{
 			TrialKind kind = TrialKind::Structural;
 			Plan plan;
 			Plan before_plan;
 			double before = 0; // the baseline's median frame rate before the look
+			/// The trial's median frame rate and speed.
+			double trial = 0;
+			double trial_speed = 0;
 			double bar = 0;
 			uint32_t look = 1;
 			bool win = false;
