@@ -351,6 +351,24 @@ namespace GSBurstMemo
 		return r;
 	}
 
+	bool Record::SamePacket(const Record& o) const
+	{
+		const RecordHeader& a = *h;
+		const RecordHeader& b = *o.h;
+		return a.live == b.live && ((a.flags ^ b.flags) & REC_TEX0_NO_PALETTE) == 0 && a.nwords == b.nwords &&
+		       a.nverts == b.nverts && a.nindex == b.nindex && a.vmask[0].eq(b.vmask[0]) && a.vmask[1].eq(b.vmask[1]) &&
+		       std::memcmp(words, o.words, a.nwords * sizeof(u64)) == 0 &&
+		       std::memcmp(verts, o.verts, a.nverts * sizeof(GSVertex)) == 0 &&
+		       std::memcmp(index, o.index, a.nindex * sizeof(u16)) == 0;
+	}
+
+	bool Record::SameBlocks(const Record& o) const
+	{
+		return h->nsrc == o.h->nsrc && h->npre == o.h->npre &&
+		       std::memcmp(src_blocks, o.src_blocks, h->nsrc * sizeof(u32)) == 0 &&
+		       std::memcmp(pre_blocks, o.pre_blocks, h->npre * sizeof(u32)) == 0;
+	}
+
 	void Entry::Append(const Draw& d)
 	{
 		const Packet& p = d.packet;
@@ -451,13 +469,17 @@ namespace GSBurstMemo
 		if (!e->Count() || e->bytes > m_budget)
 			return;
 		const u64 sig = e->first_signature;
+		std::vector<EntryPtr>& list = m_index[sig];
+		// A lookup compares a draw with the first entry under its signature only (GSRendererHW::BurstMemoTryHit).
+		if (!list.empty() && !list.front()->At(0).SamePacket(e->At(0)))
+			return;
 		e->last_used = m_frame;
 		e->stored = true;
 		m_bytes += e->bytes;
 		m_entries++;
 		const u32 bit = static_cast<u32>(sig >> 52);
 		m_bloom[bit >> 6] |= u64(1) << (bit & 63);
-		m_index[sig].push_back(std::move(e));
+		list.push_back(std::move(e));
 
 		if (m_bytes > m_budget)
 		{

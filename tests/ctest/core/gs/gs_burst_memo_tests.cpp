@@ -420,6 +420,27 @@ TEST(GSBurstMemoStore, FindsWhatItHoldsByTheFirstDrawsSignature)
 	EXPECT_FALSE(a->stored);
 }
 
+// Every entry under one signature begins with the same packet, so a lookup compares a draw with the first entry only.
+// The store keeps that true: an entry whose first packet differs from the first entry's under the same signature (a
+// hash collision) is not kept. Entries with the same first packet are kept side by side.
+TEST(GSBurstMemoStore, AnEntryWhoseFirstPacketDiffersFromItsListIsNotKept)
+{
+	Store s;
+	const EntryPtr a = MakeEntry(0x100, 2);
+	const EntryPtr same = MakeEntry(0x100, 3);
+	const EntryPtr other = MakeEntry(0x140, 2);
+	other->first_signature = a->first_signature; // a collision
+	s.Insert(a);
+	s.Insert(same);
+	s.Insert(other);
+	EXPECT_TRUE(Holds(s, a));
+	EXPECT_TRUE(Holds(s, same));
+	EXPECT_FALSE(Holds(s, other));
+	EXPECT_FALSE(other->stored);
+	EXPECT_EQ(s.Entries(), 2u);
+	EXPECT_EQ(s.Bytes(), a->bytes + same->bytes);
+}
+
 // An entry stays HISTORY drawn frames after its install or its last hit, and goes after that.
 TEST(GSBurstMemoStore, EntriesLeaveAfterTheHistoryUnlessUsed)
 {

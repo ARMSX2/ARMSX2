@@ -182,6 +182,11 @@ namespace GSBurstMemo
 			return Packet::Compare(h->live, (h->flags & REC_TEX0_NO_PALETTE) != 0, words, h->vmask, verts, h->nverts, index,
 				h->nindex, ctx, env, flags, v, nv, idx, ni);
 		}
+
+		/// Whether the two records hold the same packet: a draw matches both or neither.
+		bool SamePacket(const Record& o) const;
+		/// Whether the two records key the same blocks, in the same order.
+		bool SameBlocks(const Record& o) const;
 	};
 
 	/// The memory records live in: slabs of SLAB_BYTES, filled one record after another in the order the
@@ -257,7 +262,7 @@ namespace GSBurstMemo
 	using EntryPtr = std::shared_ptr<Entry>;
 
 	/// The entries of the last History drawn frames that had copy-road draws, indexed by the signature of
-	/// their first draw, within a byte budget.
+	/// their first draw, within a byte budget. The entries under one signature all begin with the same packet.
 	class Store
 	{
 	public:
@@ -281,7 +286,8 @@ namespace GSBurstMemo
 		}
 		const std::vector<EntryPtr>* Find(u64 sig) const;
 
-		/// Adds a burst. May evict others (the least recently used first) to stay in budget.
+		/// Adds a burst. May evict others (the least recently used first) to stay in budget. A burst whose first
+		/// packet differs from that of the entries already under its signature (a hash collision) is not kept.
 		void Insert(EntryPtr e);
 		/// The slabs new entries record into.
 		const std::shared_ptr<SlabPool>& Pool() const { return m_pool; }
@@ -414,6 +420,9 @@ namespace GSBurstMemo
 		std::vector<u32> scratch_blocks;
 		/// The candidates' records at `position`, beside `candidates`.
 		std::vector<Record> records;
+		/// The hashes the blocks of the draw in hand have now, read once for every candidate that keys the same
+		/// blocks (GSRendererHW::BurstMemoHit).
+		std::vector<u64> src_now, pre_now;
 
 		/// Per frame format and texture format (PSM, 6 bits each): how many copy-road draws in a row the road drew
 		/// with one of its block copies. Those copies cost little more than recording them, so once a shape has

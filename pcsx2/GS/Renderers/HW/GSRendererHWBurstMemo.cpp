@@ -232,20 +232,14 @@ bool GSRendererHW::BurstMemoTryHit()
 	const std::vector<EntryPtr>* list = m.store.Find(sig);
 	if (!list)
 		return false;
-	m.candidates.clear();
+	// Every entry under the signature begins with the same packet (Store::Insert): one compare answers for all.
+	st.packet_checks++;
+	if (!list->front()->At(0).Matches(ctx, env, flags, v, nv, idx, ni))
+		return false;
+	m.candidates.assign(list->begin(), list->end());
 	m.records.clear();
 	for (const EntryPtr& e : *list)
-	{
-		st.packet_checks++;
-		const GSBurstMemo::Record r = e->At(0);
-		if (r.Matches(ctx, env, flags, v, nv, idx, ni))
-		{
-			m.candidates.push_back(e);
-			m.records.push_back(r);
-		}
-	}
-	if (m.candidates.empty())
-		return false;
+		m.records.push_back(e->At(0));
 
 	m.position = 0;
 	m.sequence_pages.clear();
@@ -281,6 +275,11 @@ bool GSRendererHW::BurstMemoHit()
 		palette = BurstMemoPaletteHash(entries);
 	}
 
+	// Candidates that agree up to this draw mostly key the same blocks at it (at a burst's first draw they all do: the
+	// blocks follow from the packet). With more than one candidate, the hashes the blocks have now are read once, for
+	// the first candidate that gets this far, and every candidate with the same blocks compares its own with them.
+	const bool share = m.candidates.size() > 1;
+	GSBurstMemo::Record ref;
 	size_t keep = 0;
 	for (size_t i = 0; i < m.candidates.size(); i++)
 	{
@@ -289,9 +288,25 @@ bool GSRendererHW::BurstMemoHit()
 		st.key_blocks += d.h->nsrc + d.h->npre;
 		if (entries && d.h->palette_hash != palette)
 			continue;
-		if (!g_texture_cache->BlockHashesMatch(m_mem, d.src_blocks, d.src_hashes, d.h->nsrc) ||
-			!g_texture_cache->BlockHashesMatch(m_mem, d.pre_blocks, d.pre_hashes, d.h->npre))
+		if (share && !ref.h)
+		{
+			ref = d;
+			m.src_now.resize(d.h->nsrc);
+			m.pre_now.resize(d.h->npre);
+			g_texture_cache->BlockHashes(m_mem, d.src_blocks, m.src_now.data(), d.h->nsrc);
+			g_texture_cache->BlockHashes(m_mem, d.pre_blocks, m.pre_now.data(), d.h->npre);
+		}
+		if (ref.h && d.SameBlocks(ref))
+		{
+			if (std::memcmp(d.src_hashes, m.src_now.data(), d.h->nsrc * sizeof(u64)) != 0 ||
+				std::memcmp(d.pre_hashes, m.pre_now.data(), d.h->npre * sizeof(u64)) != 0)
+				continue;
+		}
+		else if (!g_texture_cache->BlockHashesMatch(m_mem, d.src_blocks, d.src_hashes, d.h->nsrc) ||
+				 !g_texture_cache->BlockHashesMatch(m_mem, d.pre_blocks, d.pre_hashes, d.h->npre))
+		{
 			continue;
+		}
 		if (keep != i)
 		{
 			m.candidates[keep] = std::move(m.candidates[i]);
