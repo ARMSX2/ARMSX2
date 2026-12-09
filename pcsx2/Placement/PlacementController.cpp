@@ -554,8 +554,11 @@ namespace Placement
 			return nullptr;
 		const bool this_session = std::find(m_undecided_counted.begin(), m_undecided_counted.end(), key->thread) != m_undecided_counted.end();
 		const uint32_t earlier = it->sessions - (this_session ? 1u : 0u);
-		// Void and cancelled looks carry no gain: a switch short of looks is tried again until twice the sessions.
-		const bool enough = it->looks >= m_policy.pooled_min_looks ? earlier >= 2 : earlier >= 2 * m_policy.pooled_min_looks;
+		// Void and cancelled looks carry no gain: a switch short of looks is tried again until twice the sessions. Not the
+		// IOP thread off: its looks are judged on CPU and never carry a gain, so waiting for them would only double its
+		// hitches; it keeps the two sessions.
+		const bool iop_off = key->thread == Thread::IOP && key->from_iop;
+		const bool enough = (it->looks >= m_policy.pooled_min_looks || iop_off) ? earlier >= 2 : earlier >= 2 * m_policy.pooled_min_looks;
 		return enough ? &*it : nullptr;
 	}
 

@@ -4683,3 +4683,27 @@ TEST(PlacementDatabaseIop, AfterAKeptOffTheIopRuleTurnsItBackOnForGood)
 	next.rig.FeedFor(300.0);
 	EXPECT_EQ(next.rig.Count(Kind::StartTrial), 0u);
 }
+
+TEST(PlacementDatabaseIop, AnIopOffSwitchThatNeverDecidesIsLeftOnAfterTwoSessions)
+{
+	// Every pair wins its first look and loses its second (97.6% speed): inconclusive, tried again after the backoff, two
+	// pairs a session. Its looks are judged on CPU and pool no gain, so after two such sessions the switch is left on and
+	// not tried again on that layout: at most 16 hitches per game and layout, not the 32 that four sessions would cost.
+	DatabaseIop f(59.94, 16.5);
+	f.rig.fps_of = [&f](const Plan& p) { return (p.iop_thread || f.rig.Count(Kind::StartTrial) % 2 == 1) ? 59.94 : 58.5; };
+	std::vector<size_t> trials;
+	for (int session = 0; session < 4; session++)
+	{
+		if (session > 0)
+			f.rig.Begin(f.start, f.rig.ctl.Rejected());
+		const size_t before = f.rig.Count(Kind::StartTrial);
+		f.rig.FeedFor(300.0);
+		trials.push_back(f.rig.Count(Kind::StartTrial) - before);
+	}
+	EXPECT_EQ(trials[0], 4u);
+	EXPECT_EQ(trials[1], 4u);
+	EXPECT_EQ(trials[2], 0u) << "left on after two sessions without a verdict";
+	EXPECT_EQ(trials[3], 0u);
+	EXPECT_LE(IopSwitches(f.rig.log, true), 16u);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread);
+}

@@ -121,9 +121,10 @@
 //               least that gives a verdict two looks with the thread on between them, as the structural switches have,
 //               except a loss the first look shows plainly. A look has no baseline after it: at full speed the frame
 //               rate cannot show the scene moving, and the game's own work per frame (GuestLoad) guards each window.
-//               Its looks pool no gain (UndecidedSwitch): after two sessions without a verdict it is left on and not
-//               tried again on that layout. A keep changes the thread set and starts the sleeps' baselines over, as any
-//               plan change does.
+//               Its looks pool no gain (UndecidedSwitch), and it is not given the extra sessions a switch short of
+//               counted looks gets: after two sessions without a verdict it is left on and not tried again on that
+//               layout, at most 16 hitches per game and layout. A keep changes the thread set and starts the sleeps'
+//               baselines over, as any plan change does.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
@@ -750,7 +751,8 @@ namespace Placement
 		/// The switch has its verdict: its line goes.
 		void PoolErase(const Plan& from, const Plan& tried);
 		/// The pool of the switch to `tried` from the plan in effect, where it is ready to decide: two earlier sessions came
-		/// to no verdict on it with pooled_min_looks counted looks, or twice that many sessions without them.
+		/// to no verdict on it with pooled_min_looks counted looks, or twice that many sessions without them (two for the
+		/// IOP thread off, whose looks never count).
 		const UndecidedSwitch* PooledEnough(const Plan& tried) const;
 		/// The switch decided from its pool: kept where the looks' mean clears structural_bar, else remembered.
 		ControllerAction DecidePooled(const Plan& tried, const UndecidedSwitch& u);
