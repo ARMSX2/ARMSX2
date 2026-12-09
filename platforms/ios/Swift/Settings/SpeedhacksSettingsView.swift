@@ -38,13 +38,21 @@ struct SpeedhacksSettingsView: View {
                                info: "On by default. Turn it off for a game that hangs or shows glitches.",
                                default: true)
                 SettingsToggle("VU Flag Hack", id: "settings.emulator.vu-flag-hack", isOn: $settings.vuFlagHack,
-                               line: "Faster, can break some games.", default: true)
+                               line: "Faster, can break some games.",
+                               info: "Skips some flag work in the vector units. Faster and safe for most games, but a few show graphics errors.",
+                               default: true)
                 SettingsToggle("Wait Loop Detection", id: "settings.emulator.wait-loop-detection",
-                               isOn: $settings.waitLoop, line: "Safe, saves a little power.", default: true)
+                               isOn: $settings.waitLoop, line: "Safe, saves a little power.",
+                               info: "Skips the time a game spends waiting in an idle loop. Safe, and saves some CPU time.",
+                               default: true)
                 SettingsToggle("INTC Stat Hack", id: "settings.emulator.intc-stat-hack",
-                               isOn: $settings.intcStat, line: "Safe, saves a little power.", default: true)
+                               isOn: $settings.intcStat, line: "Safe, saves a little power.",
+                               info: "Skips loops where a game waits for the next frame. Safe, and saves some CPU time.",
+                               default: true)
                 SettingsToggle("Fast CDVD", id: "settings.emulator.fast-cdvd", isOn: $settings.fastCDVD,
-                               line: "Faster loading. Rarely causes problems.", default: false)
+                               line: "Faster loading. Rarely causes problems.",
+                               info: "Reads the disc faster than a real PS2. Rarely, a game breaks or hangs while loading.",
+                               default: false)
             }
         }
         .navigationTitle(settings.localized("Speedhacks"))

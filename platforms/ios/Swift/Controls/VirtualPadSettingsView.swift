@@ -48,6 +48,7 @@ struct VirtualPadSettingsView: View {
                                ),
                                options: [(nil as String?, "Current Layout")]
                                    + layoutPresets.presets.map { (Optional($0.id), $0.displayName) },
+                               info: "The layout every game starts with. A game with its own layout keeps it.",
                                default: .some(nil))
             }
 
@@ -59,22 +60,31 @@ struct VirtualPadSettingsView: View {
                                ),
                                options: skinLibrary.allDescriptors.map { ($0.id, $0.displayName) },
                                line: selectedSkinDetail,
+                               info: "The look of the on-screen buttons. One game can use its own skin in its game settings.",
                                default: VPadSkinLibraryStore.defaultDescriptor.id)
                 NumberRow(.padOpacity, value: Bindable(settings.controller).padOpacity, settings: settings)
-                    .settingsRow("settings.virtual-pad.opacity")
+                    .settingsRow("settings.virtual-pad.opacity",
+                                 info: "How see-through the on-screen buttons are. Lower shows more of the game.")
             }
 
             SettingsGroup("Gameplay") {
                 SettingsToggle("Hide Virtual Pad When Controller Is Connected", id: "settings.virtual-pad.auto-hide",
                                isOn: Bindable(settings.controller).autoHideVirtualPadWhenControllerConnected,
+                               info: "Hides the on-screen buttons while a controller is connected, and shows them again when it disconnects.",
                                default: true)
                 SettingsToggle("Auto Full Screen", id: "settings.virtual-pad.auto-fullscreen",
-                               isOn: Bindable(settings.controller).autoFullscreen, default: true)
+                               isOn: Bindable(settings.controller).autoFullscreen,
+                               info: "Starts every game in full screen. Applies the next time a game starts.",
+                               default: true)
                 SettingsToggle("Hide Menu Button", id: "settings.virtual-pad.hide-menu-button",
                                isOn: Bindable(settings.controller).hideMenuButton,
-                               line: "Tap the game to show it for a few seconds.", default: false)
+                               line: "Tap the game to show it for a few seconds.",
+                               info: "Hides the menu button in the corner while you play. Tap the game to show it for a few seconds; the controller shortcut still opens the menu.",
+                               default: false)
                 SettingsToggle("Haptic Feedback", id: "settings.virtual-pad.haptics",
-                               isOn: Bindable(settings.controller).hapticFeedback, default: true)
+                               isOn: Bindable(settings.controller).hapticFeedback,
+                               info: "A short tap from the phone when you press an on-screen button.",
+                               default: true)
             }
 
             SettingsGroup {

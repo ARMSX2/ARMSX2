@@ -33,6 +33,7 @@ struct DiagnosticsView: View {
             SettingsGroup {
                 SettingsToggle("Verbose logging", id: "settings.diagnostics.verbose", isOn: verboseBinding,
                                line: "Slows games and writes more detail to emulog.txt until you turn it off.",
+                               info: "Writes much more detail to the log, for a bug report. Turn it off afterwards: it slows games.",
                                default: false)
             }
         }

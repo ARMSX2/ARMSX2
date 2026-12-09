@@ -57,6 +57,7 @@ struct VirtualPadDynamicActionsSection: View {
                 "Trigger Button When Un-holding Swipe", id: "settings.virtual-pad.unhold-button",
                 selection: $dynamicSettings.triggerButtonWhenUnholdingSwipe,
                 options: [(-1, "Off")] + VirtualPadActionButton.allCases.map { ($0.rawValue, $0.title) },
+                info: "Presses this button when you lift your finger after a swipe. Off does nothing.",
                 default: -1
             )
         }
@@ -66,6 +67,7 @@ struct VirtualPadDynamicActionsSection: View {
                 get: { dynamicSettings.holdAimWhileSwipe },
                 set: { dynamicSettings.setHoldAimWhileSwipe($0) }
             ),
+            info: "Holds the aim button while your finger is on the camera area.",
             default: false
         )
         SettingsToggle(
@@ -74,6 +76,7 @@ struct VirtualPadDynamicActionsSection: View {
                 get: { dynamicSettings.doubleTapToHoldAim },
                 set: { dynamicSettings.setDoubleTapToHoldAim($0) }
             ),
+            info: "Double-tap the camera area to hold the aim button until you let go.",
             default: false
         )
         if dynamicSettings.doubleTapToHoldAim && !dynamicSettings.actionsOnNonAimMode {
@@ -83,6 +86,7 @@ struct VirtualPadDynamicActionsSection: View {
                     get: { dynamicSettings.singleTapActionAllowedInNonAimMode },
                     set: { dynamicSettings.singleTapActionOnNonAimMode = $0 }
                 ),
+                info: "Lets a single tap fire even when you are not aiming.",
                 default: true
             )
         }
@@ -92,20 +96,23 @@ struct VirtualPadDynamicActionsSection: View {
                 get: { dynamicSettings.actionsOnNonAimMode },
                 set: { dynamicSettings.setActionsOnNonAimMode($0) }
             ),
+            info: "Lets taps and automatic fire work even when you are not aiming.",
             default: false
         )
         if dynamicSettings.holdAimWhileSwipe || dynamicSettings.doubleTapToHoldAim {
             DynamicControlSlider(
                 title: title("Aim Release Delay", .aim), id: "settings.virtual-pad.aim-release-delay",
                 value: $dynamicSettings.aimReleaseDelay,
-                range: 0...2, step: 0.05, format: .seconds, defaultValue: 1.25
+                range: 0...2, step: 0.05, format: .seconds, defaultValue: 1.25,
+                info: "How long aim stays held after you let go."
             )
         }
         if dynamicSettings.doubleTapToHoldAim {
             DynamicControlSlider(
                 title: title("Double-Tap Window", .aim), id: "settings.virtual-pad.double-tap-window",
                 value: $dynamicSettings.doubleTapWindow,
-                range: 0.15...0.60, step: 0.01, format: .seconds, defaultValue: 0.28
+                range: 0.15...0.60, step: 0.01, format: .seconds, defaultValue: 0.28,
+                info: "How quickly the second tap must follow the first."
             )
         }
     }
@@ -113,16 +120,20 @@ struct VirtualPadDynamicActionsSection: View {
     @ViewBuilder
     private var fireRows: some View {
         SettingsToggle(title("Tap to Fire Single Shots", .fire), id: "settings.virtual-pad.tap-fire",
-                       isOn: $dynamicSettings.tapToFire, default: true)
+                       isOn: $dynamicSettings.tapToFire,
+                       info: "A quick tap presses the fire button once.",
+                       default: true)
         DynamicControlSlider(
             title: title("Single-Shot Tap Duration", .fire), id: "settings.virtual-pad.tap-duration",
             value: $dynamicSettings.tapMaximumDuration,
-            range: 0.10...0.60, step: 0.01, format: .seconds, defaultValue: 0.18
+            range: 0.10...0.60, step: 0.01, format: .seconds, defaultValue: 0.18,
+            info: "A touch shorter than this counts as a tap."
         )
         DynamicControlSlider(
             title: title("Single-Shot Travel Tolerance", .fire), id: "settings.virtual-pad.tap-tolerance",
             value: $dynamicSettings.tapTravelTolerance,
-            range: 4...30, step: 1, format: .points, defaultValue: 12
+            range: 4...30, step: 1, format: .points, defaultValue: 12,
+            info: "How far your finger may move during a tap and still count as one."
         )
     }
 
@@ -137,6 +148,7 @@ struct VirtualPadDynamicActionsSection: View {
                     dynamicSettings.rapidTapFireEnabled = enabled
                 }
             ),
+            info: "Tapping quickly a few times holds the fire button, so the game keeps firing.",
             default: automaticFireBlockedByHardcore ? nil : true
         )
         .disabled(automaticFireBlockedByHardcore)
@@ -144,7 +156,8 @@ struct VirtualPadDynamicActionsSection: View {
             DynamicControlSlider(
                 title: title("Multiple-Tap Window", .holdFire), id: "settings.virtual-pad.auto-fire-window",
                 value: $dynamicSettings.rapidTapWindow,
-                range: 0.10...0.80, step: 0.01, format: .seconds, defaultValue: 0.28
+                range: 0.10...0.80, step: 0.01, format: .seconds, defaultValue: 0.28,
+                info: "The time in which the quick taps must land."
             )
             DynamicControlSlider(
                 title: title("Taps to Activate", .holdFire), id: "settings.virtual-pad.auto-fire-taps",
@@ -152,24 +165,31 @@ struct VirtualPadDynamicActionsSection: View {
                     get: { Double(dynamicSettings.rapidTapActivationCount) },
                     set: { dynamicSettings.rapidTapActivationCount = Int($0.rounded()) }
                 ),
-                range: 2...5, step: 1, format: .taps, defaultValue: 2
+                range: 2...5, step: 1, format: .taps, defaultValue: 2,
+                info: "How many quick taps start automatic fire."
             )
             DynamicControlSlider(
                 title: title("Automatic Fire Interval", .holdFire), id: "settings.virtual-pad.auto-fire-interval",
                 value: $dynamicSettings.automaticFireInterval,
-                range: 0.06...0.50, step: 0.01, format: .seconds, defaultValue: 0.12
+                range: 0.06...0.50, step: 0.01, format: .seconds, defaultValue: 0.12,
+                info: "The time between shots during automatic fire."
             )
             SettingsToggle(title("Extend Automatic Fire While Dragging", .holdFire),
                            id: "settings.virtual-pad.auto-fire-drag",
-                           isOn: $dynamicSettings.extendFireWhileDragging, default: true)
+                           isOn: $dynamicSettings.extendFireWhileDragging,
+                           info: "Automatic fire keeps going while you drag to aim.",
+                           default: true)
             SettingsToggle(title("Release Fire When Touch Ends", .holdFire),
                            id: "settings.virtual-pad.auto-fire-release",
-                           isOn: $dynamicSettings.releaseFireWhenTouchEnds, default: true)
+                           isOn: $dynamicSettings.releaseFireWhenTouchEnds,
+                           info: "Automatic fire stops as soon as you lift your finger. Off, it stops after the Fire Release Delay.",
+                           default: true)
             if !dynamicSettings.releaseFireWhenTouchEnds {
                 DynamicControlSlider(
                     title: title("Fire Release Delay", .holdFire), id: "settings.virtual-pad.auto-fire-delay",
                     value: $dynamicSettings.fireReleaseDelay,
-                    range: 0...1, step: 0.05, format: .seconds, defaultValue: 0
+                    range: 0...1, step: 0.05, format: .seconds, defaultValue: 0,
+                    info: "How long automatic fire goes on after you lift your finger."
                 )
             }
         }

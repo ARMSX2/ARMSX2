@@ -78,12 +78,15 @@ struct VirtualPadThumbstickSections: View {
             if dynamicSettings.dynamicCrosshairEnabled {
                 if dynamicSettings.swipeCamera {
                     SettingsToggle("Show Crosshair While Holding Swipe", id: "settings.virtual-pad.crosshair-swipe",
-                                   isOn: $dynamicSettings.showCrosshairWhileHoldingSwipe, default: false)
+                                   isOn: $dynamicSettings.showCrosshairWhileHoldingSwipe,
+                                   info: "Shows the crosshair while you hold a swipe, not only in Aim Mode.",
+                                   default: false)
                     if dynamicSettings.showCrosshairWhileHoldingSwipe {
                         DynamicControlSlider(
                             title: "Crosshair Hide Delay", id: "settings.virtual-pad.crosshair-delay",
                             value: $dynamicSettings.swipeCrosshairHideDelay,
-                            range: 0...3, step: 0.1, format: .seconds, defaultValue: 0.5
+                            range: 0...3, step: 0.1, format: .seconds, defaultValue: 0.5,
+                            info: "How long the crosshair stays after the swipe ends."
                         )
                     }
                 }
@@ -91,20 +94,24 @@ struct VirtualPadThumbstickSections: View {
                 DynamicControlSlider(
                     title: "Crosshair Size", id: "settings.virtual-pad.crosshair-size",
                     value: $dynamicSettings.dynamicCrosshairSize,
-                    range: 12...120, step: 1, format: .points, defaultValue: 32
+                    range: 12...120, step: 1, format: .points, defaultValue: 32,
+                    info: "How big the crosshair is."
                 )
                 DynamicControlSlider(
                     title: "Crosshair Opacity", id: "settings.virtual-pad.crosshair-opacity",
                     value: $dynamicSettings.dynamicCrosshairOpacity,
-                    range: 0.10...1, step: 0.05, format: .unitPercent, defaultValue: 0.70
+                    range: 0.10...1, step: 0.05, format: .unitPercent, defaultValue: 0.70,
+                    info: "How see-through the crosshair is."
                 )
                 SettingsPicker("Crosshair Type", id: "settings.virtual-pad.crosshair-type",
                                selection: $dynamicSettings.dynamicCrosshairType,
                                options: DynamicCrosshairType.allCases.map { ($0, $0.title) },
+                               info: "The shape of the crosshair.",
                                default: .fourBoxes)
                 SettingsPicker("Crosshair Animation", id: "settings.virtual-pad.crosshair-animation",
                                selection: $dynamicSettings.dynamicCrosshairAnimation,
                                options: DynamicCrosshairAnimation.allCases.map { ($0, $0.title) },
+                               info: "How the crosshair moves when you aim and fire.",
                                default: .reactive)
             }
         }
@@ -121,25 +128,31 @@ struct VirtualPadThumbstickSections: View {
             DynamicControlSlider(
                 title: "Dead Zone", id: "settings.virtual-pad.stick-dead-zone",
                 value: $dynamicSettings.deadZone,
-                range: 0...0.25, step: 0.01, format: .unitPercent, defaultValue: 0.08
+                range: 0...0.25, step: 0.01, format: .unitPercent, defaultValue: 0.08,
+                info: "How much stick movement is ignored, so a resting thumb does not move your character."
             )
             DynamicControlSlider(
                 title: "Thumbstick Opacity", id: "settings.virtual-pad.stick-opacity",
                 value: $dynamicSettings.thumbstickOpacity,
-                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.72
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.72,
+                info: "How see-through the floating stick is."
             )
             DynamicControlSlider(
                 title: "Base Opacity", id: "settings.virtual-pad.base-opacity",
                 value: $dynamicSettings.baseOpacity,
-                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.20
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.20,
+                info: "How see-through the circle under the stick is."
             )
             DynamicControlSlider(
                 title: "Trail Opacity", id: "settings.virtual-pad.trail-opacity",
                 value: $dynamicSettings.trailOpacity,
-                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.10
+                range: 0...1, step: 0.01, format: .unitPercent, defaultValue: 0.10,
+                info: "How see-through the dots between the stick and its base are."
             )
             SettingsToggle("Activation Haptics", id: "settings.virtual-pad.activation-haptics",
-                           isOn: $dynamicSettings.activationHaptics, default: true)
+                           isOn: $dynamicSettings.activationHaptics,
+                           info: "A short tap from the phone when a floating stick appears.",
+                           default: true)
         }
     }
 
@@ -154,27 +167,35 @@ struct VirtualPadThumbstickSections: View {
             DynamicControlSlider(
                 title: "Gyro Acceleration", id: "settings.virtual-pad.gyro-acceleration",
                 value: $dynamicSettings.gyroAcceleration,
-                range: 0...2, step: 0.05, format: .unitPercent, defaultValue: 0.35
+                range: 0...2, step: 0.05, format: .unitPercent, defaultValue: 0.35,
+                info: "Turns faster when you tilt the phone quickly. 0 keeps the speed even."
             )
             DynamicControlSlider(
                 title: "Gyro Smoothing", id: "settings.virtual-pad.gyro-smoothing",
                 value: $dynamicSettings.gyroSmoothing,
-                range: 0...0.95, step: 0.05, format: .unitPercent, defaultValue: 0.72
+                range: 0...0.95, step: 0.05, format: .unitPercent, defaultValue: 0.72,
+                info: "Evens out small shakes in the tilt. Higher is smoother but reacts later."
             )
             DynamicControlSlider(
                 title: "Gyro Dead Zone", id: "settings.virtual-pad.gyro-dead-zone",
                 value: $dynamicSettings.gyroDeadZone,
-                range: 0...0.25, step: 0.01, format: .radiansPerSecond, defaultValue: 0.03
+                range: 0...0.25, step: 0.01, format: .radiansPerSecond, defaultValue: 0.03,
+                info: "Tilts smaller than this are ignored, so a steady hand keeps the camera still."
             )
             DynamicControlSlider(
                 title: "Maximum Gyro Rate", id: "settings.virtual-pad.gyro-maximum-rate",
                 value: $dynamicSettings.gyroMaximumRate,
-                range: 1...12, step: 0.5, format: .radiansPerSecond.decimals(1), defaultValue: 6
+                range: 1...12, step: 0.5, format: .radiansPerSecond.decimals(1), defaultValue: 6,
+                info: "The fastest the camera can turn from tilting."
             )
             SettingsToggle("Invert Gyro Horizontal", id: "settings.virtual-pad.gyro-invert-horizontal",
-                           isOn: $dynamicSettings.invertGyroHorizontal, default: false)
+                           isOn: $dynamicSettings.invertGyroHorizontal,
+                           info: "Turning the phone left turns the camera right.",
+                           default: false)
             SettingsToggle("Invert Gyro Vertical", id: "settings.virtual-pad.gyro-invert-vertical",
-                           isOn: $dynamicSettings.invertGyroVertical, default: false)
+                           isOn: $dynamicSettings.invertGyroVertical,
+                           info: "Tilting the phone up moves the camera down.",
+                           default: false)
         }
     }
 
@@ -188,15 +209,23 @@ struct VirtualPadThumbstickSections: View {
         holdFire: Binding<VirtualPadActionButton>
     ) -> some View {
         SettingsGroup(title) {
-            SettingsToggle(toggleTitle, id: id, isOn: isEnabled, default: false)
+            SettingsToggle(toggleTitle, id: id, isOn: isEnabled,
+                           info: "Turns this stick into aim and fire controls: hold it to aim, tap it to fire, tap it quickly to keep firing. Pick the buttons below.",
+                           default: false)
             if isEnabled.wrappedValue {
                 let options = VirtualPadActionButton.allCases.map { (id: $0, title: $0.title) }
                 SettingsPicker("Aim (Hold Thumbstick)", id: id + "/aim", selection: aim,
-                               options: options, default: .rightShoulder)
+                               options: options,
+                               info: "The button held while you hold the stick.",
+                               default: .rightShoulder)
                 SettingsPicker("Fire (Tap Thumbstick)", id: id + "/fire", selection: fire,
-                               options: options, default: .faceLeft)
+                               options: options,
+                               info: "The button pressed when you tap the stick.",
+                               default: .faceLeft)
                 SettingsPicker("Hold Fire (Fast Tap Thumbstick)", id: id + "/holdFire", selection: holdFire,
-                               options: options, default: .faceLeft)
+                               options: options,
+                               info: "The button held while you tap the stick quickly in a row.",
+                               default: .faceLeft)
             }
         }
     }

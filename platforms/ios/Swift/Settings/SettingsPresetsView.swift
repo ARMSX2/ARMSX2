@@ -197,7 +197,8 @@ struct SettingsPresetsView: View {
                 isExportingPreset = true
             }
             SettingsButton("Import Preset", id: "settings.presets.import", icon: "square.and.arrow.down",
-                           line: "Asks before it changes anything.") {
+                           line: "Asks before it changes anything.",
+                           info: "Loads a settings file. You see what it changes before anything is applied.") {
                 presentedSheet = .presetImporter
             }
         }

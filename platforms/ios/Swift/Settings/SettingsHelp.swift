@@ -199,6 +199,9 @@ enum SettingsHelp {
         "Clear All Generated Files": "Deletes the cache, temporary files, save-state safety backups, texture dumps and logs. Games, saves, memory cards, covers, settings and texture packs are kept.",
         "Menu Sound Volume": "How loud the menu sounds are. Game sound has its own volume under Audio.",
 
+        "Fast Forward Speed": "How fast the game runs while fast forward is on. 200% is twice normal speed, if the device keeps up.",
+        "Sensitivity While on Aim Mode": "Gives swipes their own sensitivity while you aim. Off uses Swipe Sensitivity.",
+        "Sensitivity While Not Aiming": "Gives swipes their own sensitivity while you are not aiming. Off uses Swipe Sensitivity.",
         "Pressure Modifier Strength": "How hard a button counts as pressed while the pressure modifier is held. Some games use light presses, for example to walk instead of run.",
     ]
 }

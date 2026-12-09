@@ -124,7 +124,8 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 settings: settings
             )
             .settingsRow(
-                "settings.appearance.text-shadow-strength"
+                "settings.appearance.text-shadow-strength",
+                info: "How dark the shadow behind menu text is. Helps text stay readable on a bright background."
             )
 
             colourPicker(
@@ -157,7 +158,8 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 settings: settings
             )
             .settingsRow(
-                "settings.appearance.focused-text-shadow-strength"
+                "settings.appearance.focused-text-shadow-strength",
+                info: "How dark the shadow behind the text of the selected item is."
             )
 
             colourPicker(
@@ -169,13 +171,16 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
             SettingsToggle("Controller Navigation Depth Effect",
                            id: "settings.appearance.controller-navigation-depth-effect",
                            isOn: manualBinding(for: \.appearance.controllerNavigationDepthEffectEnabled),
+                           info: "The selected item stands out with a slight 3D lift while you use a controller.",
                            default: true)
             SettingsPicker("UI Focus Box", id: "settings.appearance.focus-box-style",
                            selection: manualBinding(for: \.appearance.controllerFocusBoxStyle),
-                           options: ControllerFocusBoxStyle.allCases.map { (id: $0, title: $0.title) })
+                           options: ControllerFocusBoxStyle.allCases.map { (id: $0, title: $0.title) },
+                           info: "The frame around the item a controller has selected.")
             SettingsPicker("Navigation Focus Animation", id: "settings.appearance.navigation-focus-animation",
                            selection: manualBinding(for: \.appearance.controllerNavigationFocusAnimation),
                            options: ControllerNavigationFocusTravelStyle.allCases.map { (id: $0, title: $0.title) },
+                           info: "How the focus frame moves from one item to the next.",
                            default: .easeInOut)
 
             NavigationFocusAnimationPreview(
@@ -203,7 +208,8 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 settings: settings
             )
             .settingsRow(
-                "settings.appearance.focus-box-animation-speed"
+                "settings.appearance.focus-box-animation-speed",
+                info: "How fast the focus frame's animation runs."
             )
             .disabled(!settings.appearance.controllerFocusBoxStyle.isAnimated)
 
@@ -218,7 +224,8 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 settings: settings
             )
             .settingsRow(
-                "settings.appearance.focus-box-glow"
+                "settings.appearance.focus-box-glow",
+                info: "How bright the focus frame glows."
             )
 
             HStack {
@@ -239,7 +246,9 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
 
         SettingsGroup("Orbs") {
             SettingsToggle("Focus Orbs", id: "settings.appearance.focus-orbs",
-                           isOn: manualBinding(for: \.appearance.focusOrbsEnabled), default: false)
+                           isOn: manualBinding(for: \.appearance.focusOrbsEnabled),
+                           info: "Glowing orbs drift around the item you select with a controller.",
+                           default: false)
 
             colourPicker(
                 "Orbs Colours", id: "focus-orb-colours",

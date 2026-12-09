@@ -47,6 +47,7 @@ struct OverlaySettingsView: View {
 
                 SettingsPicker("Position", id: "overlay.position", selection: $settings.osdPerformancePosition,
                                options: [(0, "Hidden"), (1, "Top Left"), (3, "Top Right")],
+                               info: "Where the performance overlay sits. Hidden turns it off.",
                                default: SettingsStore.defaultOsdPerformancePosition)
             }
 

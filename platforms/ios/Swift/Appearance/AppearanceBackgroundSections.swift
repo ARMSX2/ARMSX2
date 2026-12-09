@@ -53,9 +53,12 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
                            default: .fill)
             SettingsPicker("Landscape Fit Mode", id: "settings.appearance.landscape-fit-mode",
                            selection: manualBinding(for: \.appearance.backgroundLandscapeFitMode), options: fitOptions,
+                           info: "Fill covers the screen and may crop. Fit shows everything, with bars. Stretch fills and distorts.",
                            default: .fill)
             SettingsToggle("Mute Video", id: "settings.appearance.mute-video",
-                           isOn: manualBinding(for: \.appearance.backgroundVideoMuted), default: true)
+                           isOn: manualBinding(for: \.appearance.backgroundVideoMuted),
+                           info: "Silences a video background. Menu sounds still play.",
+                           default: true)
         }
 
         SettingsGroup("Show Background In") {
@@ -63,7 +66,9 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
                            isOn: manualBinding(for: \.appearance.backgroundEnabledInBIOS),
                            info: "The background always shows behind Games.", default: true)
             SettingsToggle("Settings", id: "settings.appearance.show-in-settings",
-                           isOn: manualBinding(for: \.appearance.backgroundEnabledInSettings), default: true)
+                           isOn: manualBinding(for: \.appearance.backgroundEnabledInSettings),
+                           info: "Shows the background behind the Settings pages too.",
+                           default: true)
         }
     }
 
