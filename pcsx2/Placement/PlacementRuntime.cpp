@@ -805,6 +805,7 @@ namespace Placement
 		ctx.limits = rt.allowed;
 		ctx.in_effect = in_effect;
 		ctx.waits_settable = true;
+		ctx.iop_database_start = rt.allowed.iop_thread == Choice::Free && rt.auto_start.iop;
 		// The EE governor holds nobody: it is the last resort and waits for the others (EECycleRateEligibility::others_first).
 		ctx.held = s_debug_hold.load(std::memory_order_relaxed) || AutoTune::IsMeasuring();
 		ctx.lever_tuner = AutoTune::IsActive();
@@ -814,7 +815,7 @@ namespace Placement
 		if (!rt.had_turn && rt.controller.HasTurn())
 		{
 			// Once a session: the turn follows the speed window by window, and the debug socket shows it live.
-			Console.WriteLn("Placement: below full speed with a thread switch untried; the EE cycle rate and auto-tune wait for it");
+			Console.WriteLn("Placement: a thread switch to try or a pair of looks in flight; the EE cycle rate and auto-tune wait for it");
 			rt.had_turn = true;
 		}
 		PublishJson(rt);

@@ -90,6 +90,8 @@ namespace
 		Plan in_effect;
 		bool held = false;
 		bool waits = true;
+		/// The IOP thread is Auto's and the game database starts it on.
+		bool iop_database_start = false;
 		/// Auto-tune runs, and how many diagnoses it has made.
 		bool lever_tuner = false;
 		uint32_t diagnoses = 0;
@@ -152,6 +154,7 @@ namespace
 			ctx.limits = limits;
 			ctx.in_effect = in_effect;
 			ctx.waits_settable = waits;
+			ctx.iop_database_start = iop_database_start;
 			ctx.held = held;
 			ctx.lever_tuner = lever_tuner;
 			ctx.lever_diagnoses = diagnoses;
@@ -4487,4 +4490,196 @@ TEST(PlacementFreeChains, GodOfWarIiOnTheRg477vAfterTheGsSleepWasKept)
 	const std::vector<FreeBoot> r2 = ReplayFree(c, 2, 90.0);
 	ExpectTheLimiterAsleep("God of War II, RG 477V, chain r2 from its record", r2, 75.0);
 	EXPECT_EQ(r2.back().end.WaitOf(WaitGroup::GSForWork), Wait::Sleep);
+}
+
+// ---- full speed: the IOP thread the game database started ----
+
+namespace
+{
+	// God of War II on the SD865 at full speed with headroom, its IOP thread on under Auto from its game database entry
+	// (iopThread: 1). On the device the thread cost 3.8 ms of the process's CPU per frame. The EE thread can carry the
+	// IOP's work in the frame. With the IOP thread on the game runs at full speed on 20 ms of CPU per frame; `fps_off`
+	// and `cpu_off` are what it measures with the thread off.
+	struct DatabaseIop
+	{
+		Rig rig;
+		Plan start;
+
+		DatabaseIop(double fps_off, double cpu_off)
+		{
+			rig.limits = {Choice::Free, Choice::Off, Choice::On};
+			rig.iop_database_start = true;
+			rig.demand = Shape(59.94, 500, 450, 0, 350, 120);
+			rig.fps_of = [fps_off](const Plan& p) { return p.iop_thread ? 59.94 : fps_off; };
+			rig.cpu_of = [cpu_off](const Plan& p) { return p.iop_thread ? 20.0 : cpu_off; };
+			start = StandingLayout(rig.host, Fixed(true, false, true));
+			rig.Begin(start);
+		}
+	};
+} // namespace
+
+TEST(PlacementSwitch, TheIopThreadIsOfferedOffOnlyOnRequestAndWhereTheEeThreadCarriesItsWork)
+{
+	// The free stage asks for it. Below full speed nothing does: RankSwitches leaves it out by default.
+	const HostView mq65 = View(kMq65);
+	const Plan gow2 = StandingLayout(mq65, Fixed(true, false, true));
+	const auto off = [](const Plan& p) { return !p.iop_thread; };
+	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, Shape(40.0, 300, 300, 0, 200, 100), {}, gow2), off));
+	EXPECT_TRUE(HasSwitch(RankSwitches(mq65, Shape(40.0, 300, 300, 0, 200, 100), {}, gow2, true), off));
+	// 929 ms a second of EE work and 311 of the IOP's do not fit in one processor's second.
+	EXPECT_FALSE(HasSwitch(RankSwitches(mq65, Shape(49.74, 929, 810, 0, 791, 311), {}, gow2, true), off));
+}
+
+TEST(PlacementDatabaseIop, AtFullSpeedTheDatabasesIopThreadIsTriedOffAndKeptForItsCpu)
+{
+	// The limiter spins 2 ms a frame and goes to sleep first, with no look. Then the IOP thread off, judged on CPU per
+	// frame: 18 -> 14.5 ms, the game at full speed on both looks. Kept and stored on the second look, after three hitches
+	// (off, back on for the baseline before the second look, off), and not tried back on.
+	DatabaseIop f(59.94, 16.5);
+	f.rig.demand[Thread::EE].spin[static_cast<size_t>(WaitGroup::FrameLimiter)] = At(120, 59.94);
+	f.rig.cpu_of = [](const Plan& p) {
+		return 20.0 - (p.WaitOf(WaitGroup::FrameLimiter) == Wait::Sleep ? 2.0 : 0.0) - (p.iop_thread ? 0.0 : 3.5);
+	};
+	const ControllerAction limiter = f.rig.FeedUntilAction();
+	ASSERT_EQ(limiter.kind, Kind::Keep) << limiter.reason;
+	EXPECT_EQ(limiter.trial, TrialKind::Free) << "the sleeps come first";
+
+	const ControllerAction start = f.rig.FeedUntilAction();
+	ASSERT_EQ(start.kind, Kind::StartTrial) << start.reason;
+	EXPECT_EQ(start.trial, TrialKind::Structural);
+	EXPECT_FALSE(start.plan.iop_thread);
+	EXPECT_EQ(PlacementController::StructuralDistance(start.plan, f.start), 1) << start.reason;
+	EXPECT_EQ(start.plan.WaitOf(WaitGroup::FrameLimiter), Wait::Sleep) << "the other waits stay as they are";
+	const ControllerAction between = f.rig.FeedUntilAction();
+	ASSERT_EQ(between.kind, Kind::Undo) << between.reason;
+	EXPECT_TRUE(between.plan.iop_thread);
+	EXPECT_FALSE(between.remembered);
+	const ControllerAction second = f.rig.FeedUntilAction();
+	ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
+	EXPECT_FALSE(second.plan.iop_thread);
+	const ControllerAction keep = f.rig.FeedUntilAction();
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	EXPECT_TRUE(keep.store);
+	EXPECT_FALSE(keep.plan.iop_thread);
+	EXPECT_NEAR(keep.before, 18.0, 1e-9) << keep.reason;
+	EXPECT_NEAR(keep.after, 14.5, 1e-9) << keep.reason;
+	ASSERT_TRUE(keep.beaten.has_value());
+	EXPECT_TRUE(keep.beaten->iop_thread);
+	EXPECT_EQ(IopSwitches(f.rig.log, true), 3u);
+
+	f.rig.FeedFor(300.0);
+	EXPECT_FALSE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(f.rig.Count(Kind::StartTrial, TrialKind::Structural), 2u);
+}
+
+TEST(PlacementDatabaseIop, OffThatLosesFullSpeedOrSavesTooLittleIsRememberedAndTheThreadStaysOn)
+{
+	// Short of full speed on both looks (97.6%), or plainly (87%) on the first, which then needs no second; at full speed
+	// on 2% less CPU, under the 3% bar; or a late 80 ms frame in each window, which at full speed is the player's
+	// stutter, not a hitch to pass over. The thread goes back on and is not tried off again on this layout, this session
+	// or the next.
+	struct Case
+	{
+		const char* what;
+		double fps_off;
+		double cpu_off;
+		size_t hitches;
+		bool stutter = false;
+	};
+	for (const Case& c : {Case{"short of full speed", 58.5, 16.5, 4}, Case{"a plain loss", 52.0, 16.5, 2},
+			 Case{"too little saved", 59.94, 19.6, 4}, Case{"a late frame", 59.94, 16.5, 4, true}})
+	{
+		DatabaseIop f(c.fps_off, c.cpu_off);
+		if (c.stutter)
+		{
+			f.rig.late_of = [](const Plan& p) { return !p.iop_thread; };
+			f.rig.longest_of = [](const Plan& p) { return p.iop_thread ? 16.7 : 80.0; };
+		}
+		const ControllerAction verdict = f.rig.FeedUntilVerdict(180.0);
+		ASSERT_EQ(verdict.kind, Kind::Undo) << c.what << ": " << verdict.reason;
+		EXPECT_TRUE(verdict.remembered) << c.what << ": " << verdict.reason;
+		EXPECT_TRUE(verdict.plan.iop_thread) << c.what;
+		EXPECT_EQ(IopSwitches(f.rig.log, true), c.hitches) << c.what;
+		f.rig.FeedFor(300.0);
+		EXPECT_TRUE(f.rig.in_effect.iop_thread) << c.what;
+		EXPECT_EQ(IopSwitches(f.rig.log, true), c.hitches) << c.what << ": tried again";
+
+		DatabaseIop next(c.fps_off, c.cpu_off);
+		next.rig.Begin(next.start, f.rig.ctl.Rejected());
+		next.rig.FeedFor(300.0);
+		EXPECT_EQ(next.rig.Count(Kind::StartTrial), 0u) << c.what << ": tried again at the next boot";
+	}
+}
+
+TEST(PlacementDatabaseIop, AnIopThreadThePlayerOrAVerdictTurnedOnIsNeverTriedOff)
+{
+	// The player's On.
+	{
+		DatabaseIop f(59.94, 16.5);
+		f.rig.limits.iop_thread = Choice::On;
+		f.rig.Begin(f.start);
+		f.rig.FeedFor(300.0);
+		EXPECT_EQ(f.rig.Count(Kind::StartTrial), 0u) << "the player's On";
+	}
+	// A stored plan a verdict kept with the thread on: the record holds the plan without it as a loss (the plan a kept
+	// trial of it beat, or the one the IOP rule replaced).
+	{
+		DatabaseIop f(59.94, 16.5);
+		f.rig.Begin(f.start, {StandingLayout(f.rig.host, Fixed(false, false, true))});
+		f.rig.FeedFor(300.0);
+		EXPECT_EQ(f.rig.Count(Kind::StartTrial), 0u) << "a kept plan";
+	}
+	// On without the database's start: the IOP rule's, or a game the database does not list.
+	{
+		DatabaseIop f(59.94, 16.5);
+		f.rig.iop_database_start = false;
+		f.rig.FeedFor(300.0);
+		EXPECT_EQ(f.rig.Count(Kind::StartTrial), 0u) << "not the database's";
+	}
+}
+
+TEST(PlacementDatabaseIop, BelowFullSpeedOrWithoutHeadroomTheIopThreadIsNotTriedOff)
+{
+	{
+		DatabaseIop f(59.94, 16.5);
+		f.rig.fps_of = [](const Plan&) { return 55.7; }; // 93%
+		f.rig.FeedFor(300.0);
+		for (const ControllerAction& a : f.rig.log)
+			EXPECT_FALSE(a.kind == Kind::StartTrial && !a.plan.iop_thread) << a.reason;
+	}
+	{
+		// At full speed with a late frame every 4 s: no headroom.
+		DatabaseIop f(59.94, 16.5);
+		int k = 0;
+		f.rig.late_of = [&k](const Plan&) { return ++k % 8 == 0; };
+		f.rig.FeedFor(300.0);
+		EXPECT_EQ(f.rig.Count(Kind::StartTrial), 0u);
+	}
+}
+
+TEST(PlacementDatabaseIop, AfterAKeptOffTheIopRuleTurnsItBackOnForGood)
+{
+	DatabaseIop f(59.94, 16.5);
+	ASSERT_EQ(f.rig.FeedUntilVerdict(180.0).kind, Kind::Keep);
+	ASSERT_FALSE(f.rig.in_effect.iop_thread);
+
+	// A heavier scene: 50 fps with the EE thread 90% of the frame. The rule turns the thread on and stores it, as today.
+	f.rig.demand = Shape(50.0, 900, 450, 0, 350, 120);
+	f.rig.fps_of = [](const Plan& p) { return p.iop_thread ? 59.94 : 50.0; };
+	const ControllerAction rule = f.rig.FeedUntilAction();
+	ASSERT_EQ(rule.kind, Kind::Keep) << rule.reason;
+	EXPECT_TRUE(rule.plan.iop_thread);
+	EXPECT_TRUE(rule.store);
+	EXPECT_NE(rule.reason.find("without a trial"), std::string::npos) << rule.reason;
+
+	// Back at full speed with headroom: it is not tried off again, this session or the next.
+	f.rig.demand = Shape(59.94, 500, 450, 0, 350, 120);
+	f.rig.FeedFor(300.0);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(f.rig.Count(Kind::StartTrial), 2u) << "the two looks before the keep only";
+
+	DatabaseIop next(59.94, 16.5);
+	next.rig.Begin(next.start, f.rig.ctl.Rejected());
+	next.rig.FeedFor(300.0);
+	EXPECT_EQ(next.rig.Count(Kind::StartTrial), 0u);
 }

@@ -40,22 +40,24 @@
 // The IOP thread for a saturated EE is a rule, not a trial (IopRule): the IOP thread always takes work off the EE
 // thread. Below full speed, at the door a structural trial would take, with the EE thread at saturated_share or more
 // and the IOP thread off, it is turned on in one switch and stored as the game's plan for this layout at once (a Keep
-// with no looks), before any other switch. A loss of it the record holds is dropped. Where the EE is not the saturated
-// thread the IOP thread is a trial like the others, in its place in the order.
+// with no looks), before any other switch. A loss of it the record holds is dropped, and the plan it replaces is
+// remembered as a loss, as the plan a kept trial beat is: a thread the rule turned on is never tried off (free, below).
+// Where the EE is not the saturated thread the IOP thread is a trial like the others, in its place in the order.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
 //   structural  one of the IOP thread, the GS split and the VU1 thread switched (a hitch: recompiler caches or the
 //               renderer). The trial plan is the plan in effect with that one thread added or removed (RankSwitches):
-//               every other thread keeps its mask and its waits. Never two at once, never at full speed. Only after a
-//               state load or scene break, or once the game has been under below_speed_pct for below_windows windows
-//               in a row, whatever the threads' shares. A saturated thread (saturated_share, by its time on a
-//               processor) under full_speed_pct for most of the last slow_span_seconds opens the door too; from a baseline above
-//               below_speed_pct, where there may not be the bar to gain, the trial is kept when it reaches full speed
-//               and the baseline did not, on two looks. Each switch not yet tried or remembered is tried once: first the
-//               one that relieves the thread with the larger share (the IOP thread for the EE, the split for the GS),
-//               then the one for the other, then the ranked order. The IOP and VU1 threads are never tried off
-//               (RankSwitches), and the split is not tried off while the GS is saturated. Under Auto the split is not
+//               every other thread keeps its mask and its waits. Never two at once, and never at full speed but for the
+//               free stage's look at the IOP thread off (below). Only after a state load or scene break, or once the
+//               game has been under below_speed_pct for below_windows windows in a row, whatever the threads' shares. A
+//               saturated thread (saturated_share, by its time on a processor) under full_speed_pct for most of the last
+//               slow_span_seconds opens the door too; from a baseline above below_speed_pct, where there may not be the
+//               bar to gain, the trial is kept when it reaches full speed and the baseline did not, on two looks. Each
+//               switch not yet tried or remembered is tried once: first the one that relieves the thread with the larger
+//               share (the IOP thread for the EE, the split for the GS), then the one for the other, then the ranked
+//               order. Here the IOP and VU1 threads are never tried off (RankSwitches), and the split is not tried off
+//               while the GS is saturated. Under Auto the split is not
 //               tried where its frame threads outnumber the fast processors (Placement.h, PlanAllowedBy): on the RG
 //               55G1's two A78s it ran Sly 3 at 71 to 78% speed against 97 to 98%. Where the GS is the fuller thread
 //               there, the switch for the EE (the IOP thread) comes first. Every switch gets two looks (the plan
@@ -102,6 +104,26 @@
 //                 is not tried again that session and counts for its set of sleeping waits (SleepCounts); look_misses
 //                 of them rule it off as not helping.
 //               A late frame does not undo a sleeping trial: it is counted, as below.
+//               Once no sleep is left to offer, the IOP thread is offered off where the game database started it under
+//               Auto (iopThread: 1, ControllerContext::iop_database_start) and no loss without it is remembered: no
+//               verdict on this layout put or kept it on (a kept trial of it, the IOP rule, a look at it off that
+//               lost). The entry is there so that low-end devices start those games with it; on a fast one it is pure
+//               cost: on the SD865 God of War II and Shadow of the Colossus run at full speed with headroom and the
+//               thread cost 3.8 and 5.2 ms of CPU per frame. After the sleeps, because a spinning wait (the limiter's,
+//               the EE's on the GS) absorbs the time the IOP's work takes on the EE thread, so only with them asleep
+//               does a look measure what turning it off saves. It is a structural switch, a hitch each way, judged on
+//               processor time (JudgeOnCpu): a look wins when the process's CPU per frame falls by cpu_bar and every
+//               window it measured was at full speed with no late frame, as the door's were; anything else loses. Two
+//               looks, each at the door, unless the first is a plain loss; a window short of the door while the second
+//               waits for it ends the pair with no verdict. Two wins keep it off and store it so; two losses or a plain
+//               loss remember it as not helping, and the thread stays on; one of each is inconclusive, a cancel. A keep
+//               costs three hitches (off, back on for the second look's baseline, off), a loss four or, plain, two: the
+//               least that gives a verdict two looks with the thread on between them, as the structural switches have,
+//               except a loss the first look shows plainly. A look has no baseline after it: at full speed the frame
+//               rate cannot show the scene moving, and the game's own work per frame (GuestLoad) guards each window.
+//               Its looks pool no gain (UndecidedSwitch): after two sessions without a verdict it is left on and not
+//               tried again on that layout. A keep changes the thread set and starts the sleeps' baselines over, as any
+//               plan change does.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
@@ -209,8 +231,8 @@ namespace Placement
 		double compile_stall_share = 0.02;
 		/// A window of a structural trial's measurement whose longest frame is over this many times the baseline's frame
 		/// is a hitch the same way, and so is the window after it: one stall of unknown cause inside a 2 s look turned
-		/// +15% into -27% on the MQ65 (God of War II, the IOP thread). Not applied to free trials, whose longest frame
-		/// is part of the verdict.
+		/// +15% into -27% on the MQ65 (God of War II, the IOP thread). Not applied to free trials or to a look at the IOP
+		/// thread off at full speed, whose longest frame is part of the verdict.
 		double hitch_frame_factor = 4.0;
 
 		/// A free candidate must be the model's choice for this many windows in a row.
@@ -425,6 +447,8 @@ namespace Placement
 		std::optional<Plan> in_effect;
 		/// Wait policies can be set. While they cannot, no plan that changes a wait is tried.
 		bool waits_settable = false;
+		/// The IOP thread is Auto's and the game database starts it on (iopThread: 1): at full speed it may be tried off.
+		bool iop_database_start = false;
 		/// Someone else owns the measurements now: an AutoTune measurement, the debug socket.
 		bool held = false;
 		/// Auto-tune runs, and the number of diagnoses it has made this session (AutoTuneController::Diagnoses).
@@ -526,7 +550,7 @@ namespace Placement
 		Plan tried;
 		/// Undo: the tried plan is remembered as a loss (persisted).
 		bool remembered = false;
-		/// Keep of a structural switch: the plan it beat, remembered as a loss (persisted).
+		/// Keep of a structural switch, or by the IOP rule: the plan it beat or replaced, remembered as a loss (persisted).
 		std::optional<Plan> beaten;
 		/// `plan` is the game's plan for this layout from now on: a Keep, or a kept sleeping wait put back to spinning.
 		bool store = false;
@@ -669,6 +693,8 @@ namespace Placement
 				bool scene_moved = false;
 			};
 			std::optional<Look> first_look;
+			/// The IOP thread off at full speed: judged on processor time per frame (JudgeOnCpu).
+			bool on_cpu = false;
 		};
 
 		/// A switch whose first look was valid, to be tried again once a new baseline is in.
@@ -682,6 +708,8 @@ namespace Placement
 			bool win = false;
 			bool no_gain = false;
 			bool scene_moved = false;
+			/// The IOP thread off: `gain` is the fall of the CPU per frame, and the look waits for the free stage's door.
+			bool on_cpu = false;
 		};
 
 		/// A look undone and waiting for the baseline after it: the look counts when that baseline is within the look's
@@ -738,8 +766,14 @@ namespace Placement
 		/// The plan in effect with the IOP thread added, where the EE thread is saturated, the IOP thread is off and may
 		/// be switched, and the rule has not fired yet this session; empty otherwise.
 		std::optional<Plan> IopRule(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const;
-		/// The rule fires: `plan` applied and stored, the record's losses of its structure dropped. `why` opens the line.
+		/// The rule fires: `plan` applied and stored, the record's losses of its structure dropped, the plan it replaces a
+		/// loss. `why` opens the line.
 		ControllerAction ApplyIopRule(const Plan& plan, const std::string& why);
+		/// The plan in effect with the IOP thread off, where the game database started it (ControllerContext), no loss
+		/// without it is remembered or given up for the session, and the EE thread can carry its work; empty otherwise.
+		std::optional<Plan> IopOff(const ControllerContext& ctx, const Demand& d) const;
+		/// The baseline's processor time per frame holds still enough to show a saving of cpu_bar.
+		bool CpuLookFits() const;
 		void EnterSettle(double seconds);
 		ControllerAction Watch(const ControllerWindow& w, const ControllerContext& ctx);
 		/// The span door (slow_span_seconds): the span is full, slow_span_share of it short of full speed and with a
@@ -755,6 +789,8 @@ namespace Placement
 		/// The structural trial's windows measured so far are under its baseline by plain_loss_factor times its bar or more.
 		bool PlainLoss(const Trial& t) const;
 		ControllerAction Judge();
+		/// A look at the IOP thread off is over: judged on CPU per frame with full speed held.
+		ControllerAction JudgeOnCpu();
 		/// A structural trial is kept: `keep` with the plan it beat, now a loss.
 		ControllerAction KeepStructural(ControllerAction keep);
 		ControllerAction StartTrial(TrialKind kind, const Plan& plan, std::string why);

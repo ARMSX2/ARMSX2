@@ -895,8 +895,9 @@ namespace Placement
 		w.late = w.late && w.paced;
 		const bool pacing_changed = m_paced.has_value() && *m_paced != w.paced;
 		m_paced = w.paced;
-		// A frame far longer than the baseline's inside a structural look is a stall the plan did not make.
-		const double base_fps = (m_trial && m_trial->kind == TrialKind::Structural) ? Median(m_trial->base_fps) : 0.0;
+		// A frame far longer than the baseline's inside a structural look is a stall the plan did not make. Not in a look at
+		// the IOP thread off: at full speed a long frame is a late one, part of its verdict as of a free look's.
+		const double base_fps = (m_trial && m_trial->kind == TrialKind::Structural && !m_trial->on_cpu) ? Median(m_trial->base_fps) : 0.0;
 		const bool long_frame = base_fps > 0 && w.longest_frame_ms > m_policy.hitch_frame_factor * 1000.0 / base_fps;
 		const bool stalled = w.compile_stall_ms > m_policy.compile_stall_share * w.seconds * 1e3 || w.ee_rate_changed || long_frame;
 		const bool hitch = stalled || m_stall_last;
@@ -1144,6 +1145,29 @@ namespace Placement
 		return std::nullopt;
 	}
 
+	std::optional<Plan> PlacementController::IopOff(const ControllerContext& ctx, const Demand& d) const
+	{
+		// Until a verdict on this layout: a loss without the IOP thread, in the record or this session's, is a verdict that
+		// put or kept the thread on (a kept trial of it, the IOP rule, a look at it off that lost) or gave it up for this
+		// session.
+		const auto without = [](const Plan& p) { return !p.iop_thread; };
+		if (!ctx.iop_database_start || !m_current.iop_thread || std::any_of(m_rejected.begin(), m_rejected.end(), without) ||
+			std::any_of(m_session_rejected.begin(), m_session_rejected.end(), without))
+			return std::nullopt;
+		for (const Candidate& c : RankSwitches(ctx.host, d, ctx.limits, m_current, true))
+		{
+			if (!c.plan.iop_thread)
+				return c.plan;
+		}
+		return std::nullopt;
+	}
+
+	bool PlacementController::CpuLookFits() const
+	{
+		// A baseline whose processor time per frame spreads more than the bar allows cannot show a look's saving of cpu_bar.
+		return std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) <= m_policy.bar_cap_factor * m_policy.cpu_bar;
+	}
+
 	ControllerAction PlacementController::ApplyIopRule(const Plan& plan, const std::string& why)
 	{
 		ControllerAction a;
@@ -1160,6 +1184,10 @@ namespace Placement
 		}
 		m_rejected.erase(std::remove_if(m_rejected.begin(), m_rejected.end(), same_structure), m_rejected.end());
 		m_session_rejected.erase(std::remove_if(m_session_rejected.begin(), m_session_rejected.end(), same_structure), m_session_rejected.end());
+		// The plan it replaces is a loss, as the plan a kept trial beat is: the thread the rule turned on is never tried
+		// off (IopOff).
+		a.beaten = m_current;
+		m_rejected.push_back(m_current);
 		a.reason = fmt::format("{}: the IOP thread relieves it, so it is turned on and stored without a trial{}; {}", why,
 			a.dropped.empty() ? "" : fmt::format(" (the record's {} loss(es) of it dropped)", a.dropped.size()), ChangeText(m_current, plan));
 		m_last_reason = a.reason;
@@ -1345,6 +1373,30 @@ namespace Placement
 		}
 		if (m_clock < m_backoff_until)
 			return {}; // a trial was cancelled lately
+		if (m_second_look && m_second_look->on_cpu)
+		{
+			// The IOP thread off is looked at only at the free stage's door, its second look too. A window short of the
+			// door on the way to it (under full speed, a late frame) ends the pair with no verdict.
+			const SecondLook look = *m_second_look;
+			const bool door = m_headroom_streak >= m_policy.headroom_windows;
+			if (!door && w.speed_pct >= m_policy.full_speed_pct && !w.late)
+				return {};
+			m_second_look.reset();
+			if (door && m_hist_cpu.size() >= n && CpuLookFits())
+			{
+				ControllerAction a = StartTrial(look.kind, look.plan, fmt::format("a second look: CPU per frame {:+.1f}% the first time", -look.gain * 100.0));
+				m_trial->on_cpu = true;
+				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win, look.no_gain};
+				return a;
+			}
+			PairEnded();
+			ControllerAction a;
+			a.reason = fmt::format("no second look: {}{}; tried: {}",
+				door ? std::string("the processor time per frame spreads too much") : fmt::format("the game left full speed ({:.1f}%{})", w.speed_pct, w.late ? ", a late frame" : ""),
+				NoteCancel(look.plan), ChangeText(m_current, look.plan));
+			m_last_reason = a.reason;
+			return a;
+		}
 		if (m_second_look)
 		{
 			SecondLook look = *m_second_look;
@@ -1455,8 +1507,7 @@ namespace Placement
 		if (m_hist_cpu.size() < n || !ctx.waits_settable)
 			return {};
 		const double cpu_ms = TotalPerFrame(m_hist_cpu, m_hist_cpu_frames);
-		// A baseline whose processor time per frame spreads more than the bar allows cannot show a look's saving of cpu_bar.
-		const bool look_fits = std::max(m_policy.cpu_bar, m_policy.spread_factor * Summarize(m_hist_cpu).spread) <= m_policy.bar_cap_factor * m_policy.cpu_bar;
+		const bool look_fits = CpuLookFits();
 		constexpr size_t limiter = static_cast<size_t>(WaitGroup::FrameLimiter);
 		// The groups that still spin and what each spins a frame, the limiter first, then the largest spin first.
 		std::vector<std::pair<size_t, double>> spinning;
@@ -1488,6 +1539,10 @@ namespace Placement
 			offer_spin = spin;
 			break;
 		}
+		// No sleep left to offer: the IOP thread the game database started, off. After the sleeps, so that a wait that would
+		// spin away the slack the IOP's work takes on the EE thread is asleep and the look measures the real saving.
+		if (!offer && look_fits)
+			offer = IopOff(ctx, d);
 		if (!offer)
 		{
 			m_streak_plan.reset();
@@ -1496,6 +1551,18 @@ namespace Placement
 		}
 		if (!streak(*offer))
 			return {};
+		if (offer->iop_thread != m_current.iop_thread)
+		{
+			if (const UndecidedSwitch* u = PooledEnough(*offer))
+				return DecidePooled(*offer, *u);
+			ControllerAction a = StartTrial(TrialKind::Structural, *offer,
+				fmt::format("at full speed, for processor time: the IOP thread the game database started, off; {:.2f} ms of processor time "
+							"a frame, {:.2f} ms of it the IOP's work",
+					cpu_ms, d[Thread::IOP].work * 1e3));
+			m_trial->on_cpu = true;
+			a.before = cpu_ms;
+			return a;
+		}
 		const std::string spins = fmt::format("it spins {:.2f} ms of the {:.2f} ms of processor time a frame ({:.1f}%)", offer_spin, cpu_ms,
 			cpu_ms > 0 ? 100.0 * offer_spin / cpu_ms : 0.0);
 		if (offer->waits[limiter] == m_current.waits[limiter])
@@ -1623,13 +1690,14 @@ namespace Placement
 		}
 		t.longest.push_back(w.longest_frame_ms);
 		t.lowered |= w.ee_rate_lowered;
-		// A late frame under a sleeping trial is counted for the sleep's verdict instead (SleepCounts).
-		t.late |= w.late && !HasSleep(t.plan);
+		// A late frame under a sleeping trial is counted for the sleep's verdict instead (SleepCounts); the IOP thread off
+		// keeps the sleeps its baseline had, so there it is the switch's.
+		t.late |= w.late && (t.on_cpu || !HasSleep(t.plan));
 		// A structural look that is plainly losing is judged now: the rest of it would cost the player more of the same.
 		const bool plain = t.kind == TrialKind::Structural && t.fps.size() >= m_policy.plain_loss_windows && PlainLoss(t);
 		if (t.fps.size() < t.measure && !plain)
 			return {};
-		return Judge();
+		return t.on_cpu ? JudgeOnCpu() : Judge();
 	}
 
 	bool PlacementController::PlainLoss(const Trial& t) const
@@ -1800,6 +1868,73 @@ namespace Placement
 													   TrialKindName(t.kind), figures, first_text));
 		m_bracket = br;
 		return a;
+	}
+
+	ControllerAction PlacementController::JudgeOnCpu()
+	{
+		// A look at the IOP thread off wins when the process's CPU per frame falls by cpu_bar, as a free look's must, and every
+		// window it measured was at full speed without a late frame, as the door's were. Anything else is a loss. It has no
+		// baseline after it: at full speed the frame rate cannot show the scene moving, and the game's own work per frame
+		// (GuestLoad) guards each window instead.
+		Trial& t = *m_trial;
+		const double before = TotalPerFrame(t.base_cpu, t.base_cpu_frames);
+		const double after = TotalPerFrame(t.cpu, t.cpu_frames);
+		const bool have = before > 0 && after > 0 && t.cpu.size() * 2 >= t.fps.size();
+		const double fall = have ? 1.0 - after / before : 0.0;
+		const double slowest = t.speed.empty() ? 0.0 : *std::min_element(t.speed.begin(), t.speed.end());
+		const bool held = !t.late && slowest >= m_policy.full_speed_pct;
+		if (!have && held)
+			return UndoTrial(Forget::Cancelled, "trial cancelled: no processor time measured");
+		const bool win = held && fall >= m_policy.cpu_bar;
+		const std::string figures = fmt::format("CPU {:.2f} -> {:.2f} ms per frame ({:+.1f}%, needs -{:.0f}%), {}", before, after, -fall * 100.0,
+			m_policy.cpu_bar * 100.0, held ? std::string("full speed held") : t.late ? std::string("a late frame") : fmt::format("down to {:.1f}% speed", slowest));
+		const auto undo = [&](Forget forget, std::string reason) {
+			ControllerAction a = UndoTrial(forget, std::move(reason));
+			a.before = before;
+			a.after = after;
+			a.bar = m_policy.cpu_bar;
+			return a;
+		};
+		const auto loss = [&](const std::string& what) {
+			const Forget forget = LossOrSession();
+			if (forget == Forget::Loss)
+				PoolErase(t.before, t.plan);
+			else
+				PoolLook(t.before, t.plan, std::nullopt);
+			PairEnded();
+			return undo(forget, fmt::format("{}: the IOP thread off measured {}{}", forget == Forget::Loss ? "remembered as not helping" : "given up for this session",
+									what, OffBaseNote()));
+		};
+		if (!t.first_look)
+		{
+			if (PlainLoss(t))
+				return loss(fmt::format("{}: a plain loss on the first look", figures));
+			// The session counts for the switch (UndecidedSwitch), with no gain: its looks are judged on CPU, not frame rate.
+			PoolLook(t.before, t.plan, std::nullopt);
+			m_second_look = SecondLook{t.kind, t.plan, fall, m_policy.cpu_bar, false, win, !win};
+			m_second_look->on_cpu = true;
+			return undo(Forget::Nothing, fmt::format("the IOP thread off measured {}: {} on the first look; a second look at the next door", figures,
+											 win ? "a win" : "a loss"));
+		}
+		const bool first_win = t.first_look->win;
+		if (win && first_win)
+		{
+			ControllerAction keep;
+			keep.kind = ControllerAction::Kind::Keep;
+			keep.trial = t.kind;
+			keep.plan = t.plan;
+			keep.store = true;
+			keep.before = before;
+			keep.after = after;
+			keep.bar = m_policy.cpu_bar;
+			keep.reason = fmt::format("kept the IOP thread off: {}, and {:+.1f}% the first time", figures, -t.first_look->gain * 100.0);
+			return KeepStructural(std::move(keep));
+		}
+		if (!win && !first_win)
+			return loss(fmt::format("{} on the second look, and a loss the first time", figures));
+		PairEnded();
+		return undo(Forget::Cancelled, fmt::format("inconclusive: the IOP thread off measured {} on the second look, and {} the first time", figures,
+										   first_win ? "a win" : "a loss"));
 	}
 
 	bool PlacementController::OffBase() const

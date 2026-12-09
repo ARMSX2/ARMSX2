@@ -517,7 +517,7 @@ std::vector<Placement::Plan> Placement::RankPlans(const HostView& host, const Li
 }
 
 std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, const Demand& demand, const Limits& limits,
-	const Plan& current)
+	const Plan& current, bool iop_off)
 {
 	const std::vector<ProcessorClass> classes = DeriveClasses(host);
 	std::vector<Candidate> out;
@@ -532,8 +532,9 @@ std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, 
 		Distance distance;
 	};
 	std::vector<Entry> entries;
-	// The IOP and VU1 threads are never turned off: their work would go back on the EE thread. "VU1 thread off" lost 4
-	// to 69% on every game it was tried on and was never kept.
+	// The VU1 thread is never turned off: its work would go back on the EE thread. "VU1 thread off" lost 4 to 69% on every
+	// game it was tried on and was never kept. Nor is the IOP thread, unless asked (`iop_off`): the placement controller
+	// tries it off only at full speed, for processor time.
 	const struct
 	{
 		Thread thread;
@@ -541,7 +542,7 @@ std::vector<Placement::Candidate> Placement::RankSwitches(const HostView& host, 
 		bool Plan::*on;
 		bool may_turn_off;
 	} switches[] = {
-		{Thread::IOP, WaitGroup::IOPForWork, &Plan::iop_thread, false},
+		{Thread::IOP, WaitGroup::IOPForWork, &Plan::iop_thread, iop_off},
 		{Thread::GSBack, WaitGroup::GSBack, &Plan::gs_split, true},
 		{Thread::VU1, WaitGroup::VU1ForWork, &Plan::vu1_thread, false},
 	};
