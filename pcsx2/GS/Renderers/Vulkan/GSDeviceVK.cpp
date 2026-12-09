@@ -8667,10 +8667,11 @@ bool GSDeviceVK::BindDrawPipeline(const PipelineSelector& p)
 // Whether the next TFX draw can join the driver's run, from its pipeline selector: no vertex expansion (those
 // draws take push constants), no storage-image slots, and the sampled slots the fragment shader declares
 // (tfx.glsl: Texture and Palette under NEEDS_TEX, RtSampler and DepthSampler under the feedback conditions,
-// PrimMinTexture under PS_DATE).
+// PrimMinTexture under PS_DATE). The driver writes each slot as the texture set layout declares it, so on Mali
+// the feedback reads go to the run as input attachments.
 bool GSDeviceVK::RunGroupFits(const PipelineSelector& p, u32& mask) const
 {
-	if (!m_cmd_draw_run || !m_use_push_descriptors || UseInputAttachmentDescriptors() ||
+	if (!m_cmd_draw_run || !m_use_push_descriptors ||
 		p.vs.expand != GSHWDrawConfig::VSExpand::None || p.ps.HasColorROV() || p.ps.HasDepthROV())
 		return false;
 	// A draw that declares its feedback loop after its pipeline bind (DeclareDrawFeedbackLoop) records that call
