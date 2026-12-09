@@ -72,6 +72,7 @@ struct NumberOverrideRow: View {
         HStack {
             Text(settings.localized(setting.title))
             Spacer()
+            SettingsInfoButton(title: setting.title, text: SettingsHelp.info(setting.title))
             Text(PerGameText.same(globalText))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)

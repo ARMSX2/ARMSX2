@@ -12,7 +12,6 @@ struct GraphicsSettingsView: View {
                 SettingsPicker("Internal Resolution", id: "settings.graphics.resolution",
                                selection: $settings.upscaleMultiplier, options: UpscaleOptions.all,
                                line: "Higher is sharper but slower.",
-                               info: "Lower values can help heavy games. Higher values look better but cost a lot of speed. Applies at once; the picture may stutter for a moment.",
                                default: 1)
                 if settings.upscaleMultiplier >= 4 {
                     SettingsNote("4x and higher can cause poor performance, heat, stutter, or instability on iPhone and iPad.",
@@ -22,14 +21,12 @@ struct GraphicsSettingsView: View {
                     SettingsPicker("Spatial Upscaler", id: "settings.graphics.upscaler",
                                    selection: $settings.upscaler, options: SettingsOptions.upscaler,
                                    line: "Sharper than plain scaling.",
-                                   info: "MetalFX enlarges the picture for your screen. That is extra work and can make your device warmer.",
                                    default: 0)
                 }
                 if settings.usesMetalFX {
                     SettingsPicker("MetalFX Quality", id: "settings.graphics.metalfx-quality",
                                    selection: $settings.metalFXQuality, options: SettingsOptions.metalFXQuality,
                                    line: "Lower is cooler but softer.",
-                                   info: "How large a picture MetalFX makes. Sharpest fills every pixel of your screen. Balanced and Coolest make a smaller picture, which is less work.",
                                    default: 1)
                     if !SettingsOptions.metalFXHasEffect(resolution: settings.upscaleMultiplier,
                                                          quality: settings.metalFXQuality) {
@@ -62,7 +59,6 @@ struct GraphicsSettingsView: View {
                 }
                 SettingsPicker("TV/CRT Shader", id: "settings.graphics.tv-shader", selection: $settings.tvShader,
                                options: SettingsOptions.tvShader,
-                               info: "Scanline and CRT effects are subtle on high-resolution displays and are more visible at a lower Internal Resolution.",
                                default: 0)
                 SettingsLink(.shaders, id: "settings.graphics.shaders")
             }

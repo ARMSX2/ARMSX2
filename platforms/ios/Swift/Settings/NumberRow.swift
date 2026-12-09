@@ -108,6 +108,7 @@ struct NumberRow: View {
     private let accessory: NumberRowAccessory?
     private let hint: String?
     private let settings: SettingsStore
+    private var helpInfo: String?
 
     @Environment(\.numberRowStyle) private var rowStyle
     @Environment(\.numberRowActivity) private var activity
@@ -143,6 +144,7 @@ struct NumberRow: View {
                   accessory: accessory,
                   hint: hint ?? setting.hint,
                   settings: settings)
+        helpInfo = SettingsHelp.info(setting.title)
     }
 
     init(_ setting: NumberSetting,
@@ -290,7 +292,7 @@ struct NumberRow: View {
                 if let line = details.line { SettingsRowLine(line) }
             }
             Spacer(minLength: rowStyle.horizontalSpacing)
-            SettingsInfoButton(title: title, text: details.info)
+            SettingsInfoButton(title: title, text: details.info ?? helpInfo)
             // Inboard of the number, so the number stays the last thing in every row and lines
             // up with the track's upper bound underneath. Kept in the layout when hidden, or the
             // value jumps as the reset arrow comes and goes while you drag past the default.

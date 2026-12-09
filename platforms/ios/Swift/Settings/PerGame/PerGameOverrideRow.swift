@@ -43,52 +43,56 @@ struct PerGamePicker<Value: Hashable>: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            Text(settings.localized(title))
-                .layoutPriority(1)
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            HStack(spacing: 4) {
-                ViewThatFits(in: .horizontal) {
-                    if let allGames {
-                        HStack(spacing: 8) {
-                            Text(allGames)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Text(value).foregroundStyle(accentColour)
+        HStack(spacing: 4) {
+            layout {
+                Text(settings.localized(title))
+                    .layoutPriority(1)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                HStack(spacing: 4) {
+                    ViewThatFits(in: .horizontal) {
+                        if let allGames {
+                            HStack(spacing: 8) {
+                                Text(allGames)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Text(value).foregroundStyle(accentColour)
+                            }
+                            .lineLimit(1)
                         }
-                        .lineLimit(1)
+                        Text(value)
+                            .foregroundStyle(accentColour)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
-                    Text(value)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote)
                         .foregroundStyle(accentColour)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
                 }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.footnote)
-                    .foregroundStyle(accentColour)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(isEnabled ? 1 : 0.4)
-        .accessibilityHidden(true)
-        // The whole row opens the menu, as a native picker row does.
-        .overlay {
-            Menu {
-                Picker(settings.localized(title), selection: $selection) {
-                    ForEach(choices, id: \.id) { choice in
-                        Text(choice.title).tag(choice.id)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(isEnabled ? 1 : 0.4)
+            .accessibilityHidden(true)
+            // The whole row opens the menu, as a native picker row does.
+            .overlay {
+                Menu {
+                    Picker(settings.localized(title), selection: $selection) {
+                        ForEach(choices, id: \.id) { choice in
+                            Text(choice.title).tag(choice.id)
+                        }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                .padding(.vertical, -10)
+                .accessibilityLabel(settings.localized(title))
+                .accessibilityValue([value, allGames].compactMap { $0 }.joined(separator: ", "))
             }
-            .padding(.vertical, -10)
-            .accessibilityLabel(settings.localized(title))
-            .accessibilityValue([value, allGames].compactMap { $0 }.joined(separator: ", "))
+            // Beside the menu, not on it: the menu covers the rest of the row.
+            SettingsInfoButton(title: title, text: SettingsHelp.info(title))
         }
         .controllerAccessibilityOptionsPickerTarget(
             id: id,

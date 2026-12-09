@@ -23,8 +23,7 @@ struct FramePacingSettingsView: View {
                                isOn: $settings.frameLimiterEnabled, default: true)
                 if settings.frameLimiterEnabled {
                     NumberRow(.targetFPS, value: $settings.targetFPS, settings: settings)
-                        .settingsRow("settings.frame-pacing.target-fps",
-                                     info: "Changes how often the picture updates. The game keeps its normal speed.")
+                        .settingsRow("settings.frame-pacing.target-fps")
                 } else {
                     SettingsNote("Limiter is OFF. Games can run above normal speed and may draw more power.",
                                  warning: true)
