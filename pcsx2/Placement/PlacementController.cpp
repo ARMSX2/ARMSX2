@@ -258,8 +258,10 @@ namespace Placement
 		return s;
 	}
 
-	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SleepCounts sleeps, std::vector<UndecidedSwitch> undecided)
+	void PlacementController::Begin(const Plan& in_effect, std::vector<Plan> rejected, SleepCounts sleeps, std::vector<UndecidedSwitch> undecided,
+		std::optional<double> iop_work)
 	{
+		m_iop_work = iop_work;
 		m_undecided = std::move(undecided);
 		m_undecided_counted.clear();
 		m_undecided_writes.clear();
@@ -1158,22 +1160,26 @@ namespace Placement
 	std::optional<ControllerAction> PlacementController::GuardIopOff(const ControllerWindow& w, const ControllerContext& ctx)
 	{
 		// Only the full-speed trial turns off a thread the database starts under Auto (IopOff), so this is its keep.
-		if (!ctx.iop_database_start || m_current.iop_thread || !w.demand || w.demand->budget_seconds <= 0)
+		if (!ctx.iop_database_start || m_current.iop_thread || !m_iop_work || !w.demand || w.demand->budget_seconds <= 0)
 			return std::nullopt;
 		// The EE's serial path: its work, the IOP's with it, what it waits through on the GS, VU1 and IOP threads, and its
-		// time ready without a processor.
+		// time ready without a processor. The thread on takes the IOP's work off it and nothing else, so a path over the
+		// frame by more than that is slow for another reason (on the software renderer, the GS thread): the thread stays
+		// off and the other rules see to it. The IOP's figure is in seconds on the fastest class, as the EE's work is: the
+		// EE thread's mask always holds that class (WithMasks).
 		const Demand& d = *w.demand;
 		const double frame = d.frame_seconds > 0 ? d.frame_seconds : d.budget_seconds;
 		const double work = FrameShares(m_current, DeriveClasses(ctx.host), d)[static_cast<size_t>(Thread::EE)].work * frame;
 		const double waits = (d.ee_wait_share_gs + d.ee_wait_share_vu1 + d.ee_wait_share_iop) * frame + d[Thread::EE].ready;
-		if (work + waits <= d.budget_seconds)
+		if (work + waits <= d.budget_seconds || work + waits > d.budget_seconds + *m_iop_work)
 			return std::nullopt;
 		const std::optional<Plan> on = IopOn(ctx, d);
 		if (!on)
 			return std::nullopt;
 		return ApplyIopRule(*on, fmt::format("with the IOP thread off the EE's serial path is {:.2f} ms of the {:.2f} ms frame "
-											 "({:.2f} ms of work, {:.2f} ms waiting on the other threads and for a processor)",
-									 (work + waits) * 1e3, d.budget_seconds * 1e3, work * 1e3, waits * 1e3));
+											 "({:.2f} ms of work, {:.2f} ms waiting on the other threads and for a processor), "
+											 "over it by no more than the IOP's {:.2f} ms of work",
+									 (work + waits) * 1e3, d.budget_seconds * 1e3, work * 1e3, waits * 1e3, *m_iop_work * 1e3));
 	}
 
 	std::optional<Plan> PlacementController::IopOff(const ControllerContext& ctx, const Demand& d) const
@@ -1417,6 +1423,7 @@ namespace Placement
 			{
 				ControllerAction a = StartTrial(look.kind, look.plan, fmt::format("a second look: CPU per frame {:+.1f}% the first time", -look.gain * 100.0));
 				m_trial->on_cpu = true;
+				m_trial->iop_work = std::max(look.iop_work, w.demand ? (*w.demand)[Thread::IOP].work : 0.0);
 				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win, look.no_gain};
 				return a;
 			}
@@ -1591,6 +1598,7 @@ namespace Placement
 							"a frame, {:.2f} ms of it the IOP's work",
 					cpu_ms, d[Thread::IOP].work * 1e3));
 			m_trial->on_cpu = true;
+			m_trial->iop_work = d[Thread::IOP].work;
 			a.before = cpu_ms;
 			return a;
 		}
@@ -1944,6 +1952,7 @@ namespace Placement
 			PoolLook(t.before, t.plan, std::nullopt);
 			m_second_look = SecondLook{t.kind, t.plan, fall, m_policy.cpu_bar, false, win, !win};
 			m_second_look->on_cpu = true;
+			m_second_look->iop_work = t.iop_work;
 			return undo(Forget::Nothing, fmt::format("the IOP thread off measured {}: {} on the first look; a second look at the next door", figures,
 											 win ? "a win" : "a loss"));
 		}
@@ -1959,6 +1968,8 @@ namespace Placement
 			keep.after = after;
 			keep.bar = m_policy.cpu_bar;
 			keep.reason = fmt::format("kept the IOP thread off: {}, and {:+.1f}% the first time", figures, -t.first_look->gain * 100.0);
+			if (t.iop_work > 0)
+				keep.iop_work = m_iop_work = t.iop_work;
 			return KeepStructural(std::move(keep));
 		}
 		if (!win && !first_win)

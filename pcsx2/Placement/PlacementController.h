@@ -44,11 +44,17 @@
 // remembered as a loss, as the plan a kept trial beat is: a thread the rule turned on is never tried off (free, below).
 // Where the EE is not the saturated thread the IOP thread is a trial like the others, in its place in the order.
 // The rule also turns back on, the same way, the IOP thread the free stage's trial kept off (GuardIopOff): the first time
-// a settled window, at any speed, has the EE's serial path over the frame budget, that is its work with the IOP's,
-// its waits on the GS, VU1 and IOP threads (Demand::ee_wait_share_*) and its time ready without a processor. The EE's
-// share alone cannot see this: God of War II on the RG 55G1 with the thread off is late in 63 of 374 windows with the EE
-// at 0.82 of the frame, under saturated_share. Its serial path, as the controller reads it, was over the frame in 12 of
-// them and in none of its 311 windows on time, and Shadow of the Colossus and Burnout 3 there stay under 11 ms of it.
+// a settled window, at any speed, has the EE's serial path over the frame budget by no more than the IOP's work. The
+// serial path is the EE's work with the IOP's, its waits on the GS, VU1 and IOP threads (Demand::ee_wait_share_*) and
+// its time ready without a processor. The EE's share alone cannot see this: God of War II on the RG 55G1 with the
+// thread off is late in 63 of 374 windows with the EE at 0.82 of the frame, under saturated_share. Its serial path, as
+// the controller reads it, was over the frame in 12 of them, by at most 1.4 ms against the IOP's 2.6 to 3.5 ms, and in
+// none of its 311 windows on time; Shadow of the Colossus and Burnout 3 there stay under 11 ms of it. Turning the thread
+// on takes the IOP's work off that path and nothing else, so a window still over the frame without it is slow for
+// another reason and is left to the other rules: the same game on the software renderer read a serial path of 73 ms,
+// 63 ms of it waiting on the GS thread, with 2.8 ms of IOP work. The IOP's work is what the trial's looks measured with
+// the thread on, the larger of the two, kept with the keep and stored with the plan (StoredRecord::iop_work); a kept
+// IOP-off without that figure (stored by an earlier build) is never turned back on this way.
 //
 // Two kinds of trial, by what the change costs. Neither moves a thread to another class of processor: the masks are
 // the standing layout's for the structure (Placement.h).
@@ -131,7 +137,8 @@
 //               counted looks gets: after two sessions without a verdict it is left on and not tried again on that
 //               layout, at most 16 hitches per game and layout. A keep changes the thread set and starts the sleeps'
 //               baselines over, as any plan change does. The looks can fall in a light stretch: a keep is undone by the
-//               IOP rule (above) in the first window of a heavy one, and the thread is then never tried off again there.
+//               IOP rule (above) in the first window of a heavy one that the IOP's work puts over the frame, and the
+//               thread is then never tried off again there.
 //
 // Sleeping waits are judged by their own wake-ups, counted per game and layout across boots (SleepCounts): for each set
 // of sleeping waits, its paced, settled windows, and how many of them had a late frame its waits could have made by
@@ -564,6 +571,9 @@ namespace Placement
 		bool store = false;
 		/// Keep by the IOP rule: losses of its structure the record held, to remove from it.
 		std::vector<Plan> dropped;
+		/// Keep of the IOP thread off: the IOP's work per frame its looks measured with the thread on, in seconds on the
+		/// fastest class; stored with the plan (StoredRecord::iop_work).
+		std::optional<double> iop_work;
 		/// Switches without a verdict, as the record should now hold them.
 		std::vector<UndecidedWrite> undecided;
 		/// The sleep counts as the record should now hold them; empty when there is nothing new to store.
@@ -597,8 +607,10 @@ namespace Placement
 		const ControllerPolicy& GetPolicy() const { return m_policy; }
 
 		/// A new session on `in_effect`, with the losses already remembered for this game and layout. `sleeps` is what the
-		/// record holds of the game's late frames, `undecided` its switches that came to no verdict in earlier sessions.
-		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SleepCounts sleeps = {}, std::vector<UndecidedSwitch> undecided = {});
+		/// record holds of the game's late frames, `undecided` its switches that came to no verdict in earlier sessions,
+		/// `iop_work` the IOP's work stored with a kept IOP-off (ControllerAction::iop_work).
+		void Begin(const Plan& in_effect, std::vector<Plan> rejected, SleepCounts sleeps = {}, std::vector<UndecidedSwitch> undecided = {},
+			std::optional<double> iop_work = {});
 
 		/// One window. At most one action; the caller carries it out before the next call.
 		ControllerAction OnWindow(const ControllerWindow& window, const ControllerContext& context);
@@ -701,8 +713,10 @@ namespace Placement
 				bool scene_moved = false;
 			};
 			std::optional<Look> first_look;
-			/// The IOP thread off at full speed: judged on processor time per frame (JudgeOnCpu).
+			/// The IOP thread off at full speed: judged on processor time per frame (JudgeOnCpu), and the IOP's work at
+			/// its looks' doors, the larger.
 			bool on_cpu = false;
+			double iop_work = 0;
 		};
 
 		/// A switch whose first look was valid, to be tried again once a new baseline is in.
@@ -718,6 +732,7 @@ namespace Placement
 			bool scene_moved = false;
 			/// The IOP thread off: `gain` is the fall of the CPU per frame, and the look waits for the free stage's door.
 			bool on_cpu = false;
+			double iop_work = 0;
 		};
 
 		/// A look undone and waiting for the baseline after it: the look counts when that baseline is within the look's
@@ -777,7 +792,8 @@ namespace Placement
 		std::optional<Plan> IopRule(const ControllerContext& ctx, const Demand& d, const std::array<FrameShare, kThreadCount>& share) const;
 		/// The plan in effect with the IOP thread added, as a trial of it would be, where it may be switched; empty otherwise.
 		std::optional<Plan> IopOn(const ControllerContext& ctx, const Demand& d) const;
-		/// The IOP rule for a kept IOP-off (the header's): the thread back on when the EE's serial path is over the frame.
+		/// The IOP rule for a kept IOP-off (the header's): the thread back on when the EE's serial path is over the frame by
+		/// no more than the IOP's work (m_iop_work); never without that figure.
 		std::optional<ControllerAction> GuardIopOff(const ControllerWindow& w, const ControllerContext& ctx);
 		/// The rule fires: `plan` applied and stored, the record's losses of its structure dropped, the plan it replaces a
 		/// loss. `why` opens the line.
@@ -908,6 +924,8 @@ namespace Placement
 		bool m_quiet_wait = false;
 		/// The IOP rule fired this session: it fires once, so a VM that does not start the thread is not asked again.
 		bool m_iop_rule = false;
+		/// The IOP's work per frame a kept IOP-off's looks measured with the thread on (ControllerAction::iop_work).
+		std::optional<double> m_iop_work;
 		/// What the last window's context said of auto-tune; and the turn auto-tune has after a pair of looks ended in a
 		/// verdict (yield_seconds): what is left of it, auto-tune's diagnosis count when it began, and whether auto-tune
 		/// has held placement since.

@@ -271,9 +271,11 @@ namespace Placement
 						record.rejected.erase(std::remove(record.rejected.begin(), record.rejected.end(), d), record.rejected.end());
 					if (a.beaten)
 						record.rejected.push_back(*a.beaten);
-					SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, kept = *record.kept, beaten = a.beaten, dropped = a.dropped](
-										 SettingsInterface& si) {
-						WriteKeptPlan(si, sig, classes, kept);
+					if (a.iop_work)
+						record.iop_work = a.iop_work;
+					SaveToRecord(rt, [sig = rt.signature, classes = rt.classes, kept = *record.kept, beaten = a.beaten, dropped = a.dropped,
+										 iop_work = a.iop_work](SettingsInterface& si) {
+						WriteKeptPlan(si, sig, classes, kept, iop_work);
 						if (beaten)
 							AddRejectedPlan(si, sig, classes, *beaten);
 						for (const Plan& d : dropped)
@@ -321,7 +323,7 @@ namespace Placement
 			rt.classes = DeriveClasses(*host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, record.sleeps, record.undecided);
+			rt.controller.Begin(*plan, record.rejected, record.sleeps, record.undecided, record.iop_work);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
@@ -358,7 +360,7 @@ namespace Placement
 				Apply(rt, *before_trial);
 			if (!kept)
 				SetDesiredPlan(std::nullopt); // the planner's plan for the new layout, the structure as it is
-			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.sleeps, record.undecided);
+			rt.controller.Begin(PlanInEffect().value_or(in_effect), record.rejected, record.sleeps, record.undecided, record.iop_work);
 			Console.WriteLn("Placement: processors now %s (were %s); %s", rt.signature.c_str(), old_signature.c_str(),
 				kept ? fmt::format("its stored plan applies: {}", EncodePlan(*record.kept, rt.classes)).c_str() :
 				       (record.kept ? "its stored plan is kept but not applied while a thread is forced against it or its GS split does not fit them" :

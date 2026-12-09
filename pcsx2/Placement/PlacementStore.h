@@ -25,6 +25,10 @@
 // switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its
 // looks decide it after the second such session (PlacementController).
 //
+// PlacementIopWork.<layout> = 2.80 is written with a plan the full-speed trial kept with the IOP thread off: the IOP's
+// work its looks measured with the thread on, ms a frame on the fastest class. The guard that turns the thread back on
+// acts only within that much of the frame (PlacementController::GuardIopOff); without the line it never acts.
+//
 // The key names the layout: the capacities of the cpuset's processors, largest first, as capacity x count. A mask
 // is written by class, as a bitset of class indices (bit 0 the fastest class of that layout), never by processor
 // number, so the record survives a different numbering of the same layout. Wait groups are s (spin) or S (sleep) in
@@ -85,10 +89,14 @@ namespace Placement
 		SleepCounts sleeps;
 		/// Switches that came to no verdict in earlier sessions.
 		std::vector<UndecidedSwitch> undecided;
+		/// The IOP's work per frame stored with a kept IOP-off, seconds (ControllerAction::iop_work).
+		std::optional<double> iop_work;
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
-	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan);
+	/// With `iop_work`, the PlacementIopWork line too.
+	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
+		std::optional<double> iop_work = {});
 	/// Writes the layout's sleep counts, replacing what it held.
 	void WriteSleepCounts(SettingsInterface& si, const std::string& signature, const SleepCounts& counts);
 	/// Writes the switch's line, replacing the one for the same thread.

@@ -11,8 +11,10 @@
 #include "Placement/Placement.h"
 #include "Placement/PlacementController.h"
 #include "Placement/PlacementRuntime.h"
+#include "Placement/PlacementStore.h"
 #include "GameDatabase.h"
 
+#include "common/MemorySettingsInterface.h"
 #include "fmt/format.h"
 
 #include <algorithm>
@@ -104,6 +106,8 @@ namespace
 		std::optional<SleepCounts> counts;
 		/// The record's switches without a verdict: given to Begin, and kept as the actions write them.
 		std::vector<UndecidedSwitch> pool;
+		/// The IOP's work the record stores with a kept IOP-off: given to Begin.
+		std::optional<double> iop_work;
 		/// What the game measures under the plan in effect.
 		std::function<double(const Plan&)> fps_of = [](const Plan&) { return 36.0; };
 		std::function<double(const Plan&)> cpu_of = [](const Plan&) { return 40.0; };
@@ -123,7 +127,7 @@ namespace
 		void Begin(const Plan& plan, std::vector<Plan> rejected = {})
 		{
 			in_effect = plan;
-			ctl.Begin(plan, std::move(rejected), {}, pool);
+			ctl.Begin(plan, std::move(rejected), {}, pool, iop_work);
 		}
 
 		ControllerWindow Window() const
@@ -4722,6 +4726,19 @@ namespace
 		rig.fps_of = [](const Plan& p) { return p.iop_thread ? 59.94 : 59.6; };
 		rig.late_of = [](const Plan& p) { return !p.iop_thread; };
 	}
+
+	// God of War II on the software renderer with the IOP thread off, as pgo19's training read it at 13.3 s: 21.6% speed,
+	// the EE thread's work 9.84 ms a frame with the IOP's 2.8 ms in it, 62.51 ms waiting on the GS thread and 0.6 ms for a
+	// processor, so its serial path is 72.95 ms. The GS thread is what is slow.
+	void SoftwareOff(Rig& rig)
+	{
+		const double fps = 59.94 * 0.216;
+		rig.demand = Shape(fps, 7.04 * fps, 950, 0, 350, 2.8 * fps);
+		rig.demand.ee_wait_share_gs = 0.06251 * fps;
+		rig.demand[Thread::EE].ready = 0.0006;
+		rig.fps_of = [fps](const Plan&) { return fps; };
+		rig.late_of = [](const Plan&) { return true; };
+	}
 } // namespace
 
 TEST(PlacementDatabaseIop, AKeptOffIsTurnedBackOnForGoodTheFirstTimeTheEesSerialPathIsOverTheFrame)
@@ -4745,6 +4762,8 @@ TEST(PlacementDatabaseIop, AKeptOffIsTurnedBackOnForGoodTheFirstTimeTheEesSerial
 	EXPECT_FALSE(on.beaten->iop_thread) << "the off plan is the loss";
 	EXPECT_EQ(on.dropped.size(), 1u) << "the keep's loss of the plan with the thread on goes";
 	EXPECT_NE(on.reason.find("serial path is 17.04"), std::string::npos) << on.reason;
+	EXPECT_NE(on.reason.find("over it by no more than the IOP's 2.00 ms of work"), std::string::npos)
+		<< "0.36 ms over, and the looks measured 2.00 ms of IOP work: " << on.reason;
 	EXPECT_EQ(IopSwitches(f.rig.log, true), 4u) << "the keep's three, and one back on";
 
 	// Light again, at full speed with headroom: the thread is not tried off again, this session or the next.
@@ -4776,6 +4795,89 @@ TEST(PlacementDatabaseIop, AKeptOffStaysOffWhileTheEesSerialPathFitsTheFrame)
 	f.rig.FeedFor(300.0);
 	EXPECT_FALSE(f.rig.in_effect.iop_thread);
 	EXPECT_EQ(IopSwitches(f.rig.log, true), 3u) << "the keep's three only";
+}
+
+TEST(PlacementDatabaseIop, AKeptOffStaysOffWhereTheEeIsOverTheFrameByMoreThanTheIopsWork)
+{
+	// The looks measured 2.8 ms of IOP work with the thread on. The software renderer's session is 56 ms over the frame:
+	// the thread on could take 2.8 ms of that off at most. No switch and nothing stored; the guard still acts in a window
+	// the IOP's work does put over the frame.
+	DatabaseIop f(59.94, 16.5);
+	f.rig.demand[Thread::IOP].work = 0.0028;
+	ASSERT_EQ(f.rig.FeedUntilVerdict(180.0).kind, Kind::Keep);
+	ASSERT_FALSE(f.rig.in_effect.iop_thread);
+	const size_t kept = f.rig.log.size();
+
+	SoftwareOff(f.rig);
+	f.rig.FeedFor(60.0);
+	EXPECT_FALSE(f.rig.in_effect.iop_thread);
+	EXPECT_EQ(IopSwitches(f.rig.log, true), 3u) << "the keep's three only";
+	for (size_t i = kept; i < f.rig.log.size(); i++)
+		EXPECT_FALSE(f.rig.log[i].store) << f.rig.log[i].reason;
+	EXPECT_TRUE(std::none_of(f.rig.ctl.Rejected().begin(), f.rig.ctl.Rejected().end(), [](const Plan& p) { return !p.iop_thread; }))
+		<< "the off plan is not remembered as a loss";
+
+	HeavyOff(f.rig);
+	f.rig.FeedFor(5.0);
+	EXPECT_TRUE(f.rig.in_effect.iop_thread) << "0.36 ms over the frame";
+}
+
+TEST(PlacementDatabaseIop, TheIopsWorkIsStoredWithTheKeptOffAndALaterBootsGuardUsesIt)
+{
+	// The looks measured 2.8 ms of IOP work with the thread on: the keep carries it and the record holds it with the plan.
+	DatabaseIop f(59.94, 16.5);
+	f.rig.demand[Thread::IOP].work = 0.0028;
+	const ControllerAction keep = f.rig.FeedUntilVerdict(180.0);
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	ASSERT_TRUE(keep.iop_work.has_value());
+	EXPECT_NEAR(*keep.iop_work, 0.0028, 1e-12);
+	ASSERT_TRUE(keep.beaten.has_value());
+
+	const std::vector<ProcessorClass> classes = DeriveClasses(f.rig.host);
+	const std::string sig = LayoutSignature(f.rig.host);
+	MemorySettingsInterface si;
+	WriteKeptPlan(si, sig, classes, keep.plan, keep.iop_work);
+	AddRejectedPlan(si, sig, classes, *keep.beaten);
+	const StoredRecord record = ReadStoredRecord(si, sig, classes);
+	ASSERT_TRUE(record.kept.has_value());
+	EXPECT_FALSE(record.kept->iop_thread);
+	ASSERT_TRUE(record.iop_work.has_value());
+	EXPECT_NEAR(*record.iop_work, 0.0028, 1e-9);
+
+	// A later boot from the record. The software renderer's session stays off. A heavy window 2.4 ms over the frame is
+	// within the stored 2.8 ms, though not within the 2.0 ms of IOP work this window's demand reads: on.
+	const auto heavier = [](Rig& rig) {
+		HeavyOff(rig);
+		rig.demand.ee_wait_share_gs = 0.24;
+	};
+	{
+		DatabaseIop next(59.94, 16.5);
+		next.rig.iop_work = record.iop_work;
+		next.rig.Begin(*record.kept, record.rejected);
+		SoftwareOff(next.rig);
+		next.rig.FeedFor(60.0);
+		EXPECT_FALSE(next.rig.in_effect.iop_thread);
+		EXPECT_EQ(next.rig.Count(Kind::Keep), 0u);
+		heavier(next.rig);
+		const ControllerAction on = next.rig.FeedUntilAction(5.0);
+		ASSERT_EQ(on.kind, Kind::Keep) << on.reason;
+		EXPECT_TRUE(on.plan.iop_thread);
+		EXPECT_TRUE(on.store);
+		EXPECT_NE(on.reason.find("serial path is 19.06"), std::string::npos) << on.reason;
+		EXPECT_NE(on.reason.find("the IOP's 2.80 ms of work"), std::string::npos) << on.reason;
+	}
+	// A record an earlier build stored, with no figure: the guard does not act, in that window or in God of War II's
+	// heavy stretch.
+	{
+		DatabaseIop old(59.94, 16.5);
+		old.rig.Begin(*record.kept, record.rejected);
+		heavier(old.rig);
+		old.rig.FeedFor(30.0);
+		HeavyOff(old.rig);
+		old.rig.FeedFor(30.0);
+		EXPECT_FALSE(old.rig.in_effect.iop_thread);
+		EXPECT_EQ(old.rig.Count(Kind::Keep), 0u);
+	}
 }
 
 TEST(PlacementDatabaseIop, OnlyTheFullSpeedTrialsKeepIsTurnedBackOnThisWay)

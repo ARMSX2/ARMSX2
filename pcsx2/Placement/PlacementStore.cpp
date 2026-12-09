@@ -30,6 +30,7 @@ namespace Placement
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
 		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
 		constexpr const char* kSleepPrefix = "PlacementSleep.";
+		constexpr const char* kIopWorkPrefix = "PlacementIopWork.";
 
 		const char* SwitchName(Thread t)
 		{
@@ -372,6 +373,7 @@ namespace Placement
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const std::string sleep_key = std::string(kSleepPrefix) + signature;
+		const std::string iop_work_key = std::string(kIopWorkPrefix) + signature;
 		for (const auto& [key, value] : si.GetKeyValueList(kRecordSection))
 		{
 			if (key == kept_key)
@@ -382,6 +384,11 @@ namespace Placement
 			else if (key == sleep_key)
 			{
 				record.sleeps = DecodeSleepCounts(value);
+			}
+			else if (key == iop_work_key)
+			{
+				if (const std::optional<double> ms = StringUtil::FromChars<double>(value); ms && *ms > 0)
+					record.iop_work = *ms / 1e3;
 			}
 			else if (StartsWith(key, undecided_prefix.c_str()))
 			{
@@ -416,9 +423,12 @@ namespace Placement
 		return record;
 	}
 
-	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan)
+	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
+		std::optional<double> iop_work)
 	{
 		si.SetStringValue(kRecordSection, (std::string(kKeptPrefix) + signature).c_str(), EncodePlan(plan, classes).c_str());
+		if (iop_work)
+			si.SetStringValue(kRecordSection, (std::string(kIopWorkPrefix) + signature).c_str(), fmt::format("{:.2f}", *iop_work * 1e3).c_str());
 	}
 
 	void WriteUndecided(SettingsInterface& si, const std::string& signature, const UndecidedSwitch& entry)
