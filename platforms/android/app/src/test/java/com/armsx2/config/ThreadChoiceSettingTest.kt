@@ -133,6 +133,78 @@ class ThreadChoiceSettingTest {
         assertEquals(56, stored.getInt("audioVolume"))
     }
 
+    // ---- a game's settings screen saves with what it held before (ConfigStore.save's previous)
+
+    private val gameKey = "SLUS-20001"
+
+    /** One change on the game's settings screen, saved the way the screens save it. */
+    private fun saveOnGameScreen(change: (Settings) -> Settings) {
+        val screen = ConfigStore.resolveForGame(gameKey)
+        ConfigStore.save(SettingsScope.Game, gameKey, change(screen), previous = screen)
+    }
+
+    private fun storedForGame(): JSONObject = ConfigStore.loadOverrides(gameKey) ?: JSONObject()
+
+    @Test
+    fun aGameScreenStoresAutoUnderAGlobalOn() {
+        ConfigStore.saveGlobal(choices(on, on, on))
+
+        saveOnGameScreen { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = auto)) }
+
+        // Auto is not global's value, so it is the game's own, and the game's file carries the 0: absent, the game
+        // would follow global's On.
+        assertEquals(setOf("vu1ThreadChoice"), storedForGame().keys().asSequence().toSet())
+        assertEquals(auto, storedForGame().getInt("vu1ThreadChoice"))
+        val resolved = ConfigStore.resolveForGame(gameKey)
+        assertEquals(Triple(auto, on, on), resolved.threadChoices())
+        assertEquals("1", ConfigStore.loadGlobal().emittedKeys()[vu1Key])
+        assertEquals("0", resolved.emittedKeys()[vu1Key])
+        // The row is marked as the game's own although Auto is the factory default.
+        assertEquals(
+            com.armsx2.ui.settings.OverrideMark.User,
+            com.armsx2.ui.settings.decideMark(
+                gameDbSetsIt = false, overridesDatabase = false, differsFromDefault = false,
+                gamesOwn = storedForGame().has("vu1ThreadChoice"),
+            ),
+        )
+    }
+
+    @Test
+    fun aChoiceSetForAGameStaysItsOwnWhenGlobalComesToEqualIt() {
+        saveOnGameScreen { it.copy(cpu = it.cpu.copy(iopThreadChoice = on)) }
+        ConfigStore.saveGlobal(choices(auto, on, auto))
+        saveOnGameScreen { it.copy(display = it.display.copy(gsSplitChoice = off)) }
+
+        assertEquals(setOf("iopThreadChoice", "gsSplitChoice"), storedForGame().keys().asSequence().toSet())
+        ConfigStore.saveGlobal(choices(auto, off, auto))
+        assertEquals(Triple(auto, on, off), ConfigStore.resolveForGame(gameKey).threadChoices())
+    }
+
+    @Test
+    fun aGameScreenLeavesAThreadChoiceItDidNotChangeToGlobal() {
+        // The screen was read while global was On; global is Off by the time the screen saves another change.
+        ConfigStore.saveGlobal(choices(on, on, on))
+        val screen = ConfigStore.resolveForGame(gameKey)
+        ConfigStore.saveGlobal(choices(off, off, off))
+
+        ConfigStore.save(SettingsScope.Game, gameKey, screen.copy(audio = screen.audio.copy(audioVolume = 56)), previous = screen)
+
+        assertEquals(setOf("audioVolume"), storedForGame().keys().asSequence().toSet())
+        assertEquals(Triple(off, off, off), ConfigStore.resolveForGame(gameKey).threadChoices())
+    }
+
+    @Test
+    fun aGameScreenSaveDropsTheOldSwitchesFromItsBlob() {
+        prefs.edit()
+            .putString("config.game.$gameKey", """{"mtvu":false,"iopThread":true,"gsBackThreadMode":1,"affinityMode":7,"audioVolume":56}""")
+            .apply()
+
+        saveOnGameScreen { it.copy(audio = it.audio.copy(audioVolume = 60)) }
+
+        assertEquals(setOf("audioVolume"), storedForGame().keys().asSequence().toSet())
+        assertEquals(60, storedForGame().getInt("audioVolume"))
+    }
+
     @Test
     fun aGamesOldSwitchesBecomeItsChoices() {
         val blob = JSONObject().put("mtvu", false).put("iopThread", true).put("gsBackThreadMode", 1).put("audioVolume", 56)
