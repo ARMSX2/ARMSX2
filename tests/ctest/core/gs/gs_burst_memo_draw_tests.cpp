@@ -50,6 +50,7 @@ namespace
 		u32 fbp = DEST_FBP; ///< Copy: the frame (pages)
 		u32 tbp = TEX_TBP; ///< Copy: the texture (blocks)
 		bool tme = true; ///< Copy: textured; an untextured one is a fill
+		u32 prim = GS_SPRITE; ///< Copy: GS_SPRITE, or GS_LINELIST (each Sprite is then a line from its first corner to its second)
 		// Write: the rectangle of the surface (bp, bw, psm), and the value pattern's seed.
 		u32 bp = 0, bw = 1, psm = PSMCT32;
 		GSVector4i rect = GSVector4i::zero();
@@ -159,7 +160,7 @@ namespace
 				p.Vertex(sp.x1 * 16, sp.y1 * 16, 0, (sp.u0 + sp.x1 - sp.x0) * 16, (sp.v0 + sp.y1 - sp.y0) * 16);
 			}
 			GIFRegPRIM prim = {};
-			prim.PRIM = GS_SPRITE;
+			prim.PRIM = s.prim;
 			prim.TME = s.tme;
 			prim.FST = 1;
 			p.Send(gs, prim);
@@ -414,6 +415,25 @@ TEST_F(GSBurstMemoDraw, ABurstAfterASkippedOneSeesWhatItWrote)
 	ExpectSameAsMemoOff(off, on);
 	EXPECT_EQ(on.stats.hit_draws, 4u) << "A, the second time, and not B";
 	EXPECT_EQ(on.stats.stop_key, 1u) << "B turned away by the bytes A wrote";
+}
+
+// A copy-road line lights the pixel nearest each point it passes, so a horizontal line at y = 8 writes row 8, and the
+// box the road computes, which the memo records, has to hold that row. Virtua Fighter 2 (Sega Ages 2500) copies texture
+// rows with draws of horizontal lines, one line a row: while the box ended at ceil(max y), a skipped draw left its last
+// row as it was, and the textures built from it came out wrong.
+TEST_F(GSBurstMemoDraw, ASkippedDrawOfLinesWritesItsLastRow)
+{
+	const std::vector<u8> vm = RandomMemory(11);
+	Step lines{Step::Copy};
+	lines.prim = GS_LINELIST;
+	lines.sprites = {{0, 0, 8, 0, 0, 0}, {0, 8, 8, 8, 0, 8}};
+	const std::vector<Step> script = Concat({{RestoreDestination(), lines, Step{Step::Consume}},
+		{RestoreDestination(), lines, Step{Step::Consume}}});
+	const Result off = Run(script, vm, false);
+	const Result on = Run(script, vm, true);
+	ExpectSameAsMemoOff(off, on);
+	EXPECT_EQ(on.stats.hit_draws, 1u);
+	EXPECT_EQ(on.stats.copy_draws, 1u);
 }
 
 // At the copy road's default level it takes only textured sprites, so the memo leaves every other draw alone before

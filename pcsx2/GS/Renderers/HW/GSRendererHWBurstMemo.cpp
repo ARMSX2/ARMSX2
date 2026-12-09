@@ -536,7 +536,7 @@ bool GSRendererHW::BurstMemoBeforeCopy()
 	d.packet.Take(ctx, *m_draw_env, m_isPackedUV_HackFlag, m.raw_verts.data(), static_cast<u32>(m.raw_verts.size()),
 		m_index->buff, m_index->tail);
 	d.frame_target_checked = m_copy_road_frame_checked;
-	d.bbox = GSSwPrimRenderBBox(m_vt, ctx.scissor.in);
+	d.bbox = GSSwPrimRenderBBox(m_vt, ctx.scissor.in, PRIM->AA1);
 
 	// The blocks of the box; those no earlier draw of the burst wrote are keyed as they are now.
 	// A rectangle names each of its blocks once.

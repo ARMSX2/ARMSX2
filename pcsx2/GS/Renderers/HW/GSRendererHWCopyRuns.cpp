@@ -105,7 +105,7 @@ void GSRendererHW::CopyRunArm()
 		return;
 
 	MakeCopyRunKey(m_copy_run_key, *m_draw_env, ctx);
-	m_copy_run_tbp0 = FrameMayReachTarget(GSSwPrimRenderBBox(m_vt, ctx.scissor.in)) ? ~0u : ctx.TEX0.TBP0;
+	m_copy_run_tbp0 = FrameMayReachTarget(GSSwPrimRenderBBox(m_vt, ctx.scissor.in, PRIM->AA1)) ? ~0u : ctx.TEX0.TBP0;
 	m_copy_run_armed = true;
 }
 
@@ -171,7 +171,7 @@ bool GSRendererHW::PrepareCopyRunCopy(GSVector4i& bbox)
 	// The copy road: the held words under what it reads and writes, then the copy, which refuses (having written
 	// nothing) a draw Run() would have given to the rasterizer.
 	MaterialiseHeldUnderCopy();
-	bbox = GSSwPrimRenderBBox(m_vt, context->scissor.in);
+	bbox = GSSwPrimRenderBBox(m_vt, context->scissor.in, PRIM->AA1);
 	return true;
 }
 
