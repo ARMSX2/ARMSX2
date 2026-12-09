@@ -184,7 +184,9 @@ struct HelpView: View {
 
             SettingsGroup {
                 SettingsButton("Copy Troubleshooting Info", id: "settings.help.copy-troubleshooting",
-                               icon: "doc.on.doc", action: copyTroubleshootingInfo)
+                               icon: "doc.on.doc",
+                               info: "Copies the app version, your device and iOS version, to paste into a bug report.",
+                               action: copyTroubleshootingInfo)
                 if let copyStatusMessage {
                     SettingsNote(copyStatusMessage)
                 }

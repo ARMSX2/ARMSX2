@@ -28,9 +28,12 @@ struct VirtualPadButtonsPage: View {
                                default: true)
                 SettingsToggle("Face Button Combo Zones", id: "settings.virtual-pad.combo-zones",
                                isOn: Bindable(settings.controller).faceComboZonesEnabled,
-                               line: "Press between two buttons to get both.", default: true)
+                               line: "Press between two buttons to get both.",
+                               info: "Touching the gap between two face buttons presses both, for moves that need two buttons at once.",
+                               default: true)
                 NumberRow(.analogStickSize, value: Bindable(settings.controller).analogStickScale, settings: settings)
-                    .settingsRow("settings.virtual-pad.stick-size")
+                    .settingsRow("settings.virtual-pad.stick-size",
+                                 info: "How big the on-screen sticks are. Bigger is easier to hit but covers more of the game.")
             }
 
             SettingsGroup("Stick Inversion") {
@@ -54,6 +57,7 @@ struct VirtualPadButtonsPage: View {
                                  info: "Controls the iPhone Taptic Engine when no controller is connected. 25% preserves the original Core Haptics intensity; 100% applies up to 3x gain, and 0% disables phone rumble. Has no effect on a controller's own motors.")
                 SettingsToggle("Increase Duration of Rumble and Interpolation", id: "settings.virtual-pad.longer-rumble",
                                isOn: Bindable(settings.controller).increaseRumbleDurationAndInterpolation,
+                               info: "Makes short and weak rumbles on the phone last a little longer and feel stronger, so you notice them. Off plays them exactly as the game sends them.",
                                default: true)
             }
         }

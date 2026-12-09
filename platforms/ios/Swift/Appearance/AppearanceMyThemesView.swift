@@ -17,13 +17,17 @@ struct AppearanceMyThemesView: View {
     var body: some View {
         SettingsForm(order: AppearanceSettingsView.themesOrder) {
             SettingsGroup {
-                SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus") {
+                SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus",
+                               info: "Saves your current colours and background as a theme you can pick later.") {
                     showsThemeNameKeyboard = true
                 }
                 SettingsButton("Share Theme Preset", id: "settings.appearance.share-theme",
-                               icon: "square.and.arrow.up", action: shareCurrentTheme)
+                               icon: "square.and.arrow.up",
+                               info: "Exports the current theme as a file you can send to others.",
+                               action: shareCurrentTheme)
                 SettingsButton("Import Theme Preset", id: "settings.appearance.import-theme",
-                               icon: "square.and.arrow.down") {
+                               icon: "square.and.arrow.down",
+                               info: "Adds a theme from a file someone shared.") {
                     showsThemeImporter = true
                 }
             }

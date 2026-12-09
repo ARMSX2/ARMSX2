@@ -75,14 +75,20 @@ struct VirtualPadDynamicControlSections: View {
                         PadLayoutPresetStore.shared.followGlobalStickMode()
                     }
                 ),
-                line: "Sticks appear where you touch.", default: false
+                line: "Sticks appear where you touch.",
+                info: "Each stick appears where your thumb lands instead of in a fixed spot. A layout can set this for each stick in Edit Layout.",
+                default: false
             )
             SettingsToggle("Swipe Camera", id: "settings.virtual-pad.swipe-camera",
                            isOn: $dynamicSettings.swipeCamera,
-                           line: "Swipe on the right to look around.", default: false)
+                           line: "Swipe on the right to look around.",
+                           info: "Swiping on the right half of the screen moves the camera, as the right stick does. The settings below set how it responds.",
+                           default: false)
             SettingsToggle("Gyroscope Camera", id: "settings.virtual-pad.gyro-camera",
                            isOn: $dynamicSettings.gyroscopeCamera,
-                           line: "Tilt the phone to look around.", default: false)
+                           line: "Tilt the phone to look around.",
+                           info: "Tilting the phone moves the camera, as the right stick does. Works only while the on-screen controls are shown.",
+                           default: false)
         }
 
         instantSection
@@ -101,19 +107,23 @@ struct VirtualPadDynamicControlSections: View {
                 DynamicControlSlider(
                     title: "Left Negative Deadzone", id: "settings.virtual-pad.left-negative-deadzone",
                     value: $dynamicSettings.leftNegativeDeadzone,
-                    range: -0.25...0, step: 0.01, format: .unitPercent, defaultValue: -0.08
+                    range: -0.25...0, step: 0.01, format: .unitPercent, defaultValue: -0.08,
+                    info: "How far the stick jumps once it leaves the dead zone. Further below 0% gives a bigger jump."
                 )
             }
 
             SettingsToggle(
                 "Right Thumbstick Instant Deadzone", id: "settings.virtual-pad.right-instant-deadzone",
-                isOn: $dynamicSettings.rightInstantDeadzoneEnabled, default: false
+                isOn: $dynamicSettings.rightInstantDeadzoneEnabled,
+                info: "Instant deadzones add the selected minimum output only after real movement, while preserving the progressive Dynamic Thumbstick deadzone.",
+                default: false
             )
             if dynamicSettings.rightInstantDeadzoneEnabled {
                 DynamicControlSlider(
                     title: "Right Negative Deadzone", id: "settings.virtual-pad.right-negative-deadzone",
                     value: $dynamicSettings.rightNegativeDeadzone,
-                    range: -0.25...0, step: 0.01, format: .unitPercent, defaultValue: -0.08
+                    range: -0.25...0, step: 0.01, format: .unitPercent, defaultValue: -0.08,
+                    info: "How far the stick jumps once it leaves the dead zone. Further below 0% gives a bigger jump."
                 )
             }
 
@@ -126,7 +136,8 @@ struct VirtualPadDynamicControlSections: View {
             DynamicControlSlider(
                 title: "Right Thumbstick Movement Area", id: "settings.virtual-pad.right-area",
                 value: $dynamicSettings.rightThumbstickAreaScale,
-                range: 1...5, step: 0.25, format: .multiplier, defaultValue: 3
+                range: 1...5, step: 0.25, format: .multiplier, defaultValue: 3,
+                info: "Movement areas default to 3× without enlarging the visible controls."
             )
 
             if dynamicSettings.swipeCamera {
@@ -143,7 +154,8 @@ struct VirtualPadDynamicControlSections: View {
                             get: { dynamicSettings.convertIntoDynamicThumbstickThreshold },
                             set: { dynamicSettings.setConvertIntoDynamicThumbstickThreshold($0) }
                         ),
-                        range: 0.01...3, step: 0.01, format: .unitPercent, defaultValue: 1
+                        range: 0.01...3, step: 0.01, format: .unitPercent, defaultValue: 1,
+                        info: "How far you drag a swipe before it turns into a thumbstick."
                     )
                     DynamicControlSlider(
                         title: "Pulling Back Distance", id: "settings.virtual-pad.pull-back",
@@ -151,7 +163,8 @@ struct VirtualPadDynamicControlSections: View {
                             get: { dynamicSettings.pullingBackDistance },
                             set: { dynamicSettings.setPullingBackDistance($0) }
                         ),
-                        range: 0.01...1, step: 0.01, format: .unitPercent, defaultValue: 0.05
+                        range: 0.01...1, step: 0.01, format: .unitPercent, defaultValue: 0.05,
+                        info: "How far you drag back toward the start to turn the thumbstick into a swipe again."
                     )
                 }
             }
@@ -163,12 +176,14 @@ struct VirtualPadDynamicControlSections: View {
             DynamicControlSlider(
                 title: "Movement Sensitivity", id: "settings.virtual-pad.movement-sensitivity",
                 value: $dynamicSettings.movementSensitivity,
-                range: 0.33...2.0, step: 0.01, format: .unitPercent, defaultValue: 1
+                range: 0.33...2.0, step: 0.01, format: .unitPercent, defaultValue: 1,
+                info: "How strongly the left stick responds. Higher reaches full speed with less movement."
             )
             DynamicControlSlider(
                 title: "Look Sensitivity", id: "settings.virtual-pad.look-sensitivity",
                 value: $dynamicSettings.lookSensitivity,
-                range: 0.43...1.71, step: 0.01, format: .unitPercent, defaultValue: 1
+                range: 0.43...1.71, step: 0.01, format: .unitPercent, defaultValue: 1,
+                info: "How fast the camera turns with the right stick. Higher turns faster."
             )
             if dynamicSettings.swipeCamera {
                 DynamicSwipeSensitivityControl(
@@ -267,12 +282,14 @@ private struct DynamicSwipeSensitivityControl: View {
             DynamicControlSlider(
                 title: "Horizontal Swipe Sensitivity", id: id + "/horizontal",
                 value: $horizontalSensitivity,
-                range: 0.25...2, step: 0.01, format: .unitPercent, defaultValue: 1
+                range: 0.25...2, step: 0.01, format: .unitPercent, defaultValue: 1,
+                info: "How fast a sideways swipe turns the camera, on top of the overall sensitivity."
             )
             DynamicControlSlider(
                 title: "Vertical Swipe Sensitivity", id: id + "/vertical",
                 value: $verticalSensitivity,
-                range: 0.25...2, step: 0.01, format: .unitPercent, defaultValue: 1
+                range: 0.25...2, step: 0.01, format: .unitPercent, defaultValue: 1,
+                info: "How fast an up or down swipe moves the camera, on top of the overall sensitivity."
             )
         }
     }

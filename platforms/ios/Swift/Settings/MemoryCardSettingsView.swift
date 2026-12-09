@@ -59,7 +59,8 @@ struct MemoryCardSettingsView: View {
 
                 if !createFolderCard {
                     SettingsPicker("Size", id: "settings.memory-cards.size", selection: $newCardSizeMB,
-                                   options: cardSizes.map { (id: $0, title: "\($0) MB") })
+                                   options: cardSizes.map { (id: $0, title: "\($0) MB") },
+                                   info: "File cards can be larger than the PS2's 8 MB. A few games do not work with a card over 8 MB.")
                 }
 
                 SettingsButton(createFolderCard ? "Create Folder Card" : "Create Card",
@@ -109,7 +110,8 @@ struct MemoryCardSettingsView: View {
 
             SettingsGroup("Import") {
                 SettingsButton("Import Card from ZIP", id: "settings.memory-cards.import", icon: "doc.zipper",
-                               line: "Takes the first .ps2 file in the archive.") {
+                               line: "Takes the first .ps2 file in the archive.",
+                               info: "Adds a memory card from a ZIP, such as a downloaded save. The first .ps2 file inside is used.") {
                     showZipImportPicker = true
                 }
             }

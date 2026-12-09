@@ -42,13 +42,16 @@ struct AppearanceSettingsView: View {
             SettingsGroup("Theme") {
                 themePresetRow
                 SettingsButton("Theme Gallery", id: "settings.appearance.theme-gallery",
-                               icon: "square.grid.2x2", line: "Try themes with a live preview") {
+                               icon: "square.grid.2x2", line: "Try themes with a live preview",
+                               info: "Browse the built-in themes with a live preview before you apply one.") {
                     showsGallery = true
                 }
                 AppearanceColourSections(part: .accent, presentedControllerColour: $presentedControllerColour)
                 SettingsToggle("Dark Settings", id: "settings.appearance.dark-settings-rows",
                                isOn: Bindable(settings.appearance).darkSettingsRows,
-                               line: "Dark rows instead of clear glass.", default: false)
+                               line: "Dark rows instead of clear glass.",
+                               info: "Settings rows get a dark background instead of clear glass, which is easier to read over a bright background.",
+                               default: false)
             }
 
             SettingsGroup("Background") {

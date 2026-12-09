@@ -41,11 +41,13 @@ struct CPUSettingsView: View {
 
             SettingsGroup("Compatibility", note: "Restart the game to apply.") {
                 SettingsButton("Use VU1 Interpreter Preset", id: "settings.emulator.vu1-interpreter-preset",
-                               line: "Try this first when a game crashes or looks wrong.") {
+                               line: "Try this first when a game crashes or looks wrong.",
+                               info: "Runs only VU1 without JIT, the most common fix for crashes and broken graphics. Slower, but most games stay playable.") {
                     settings.applyVU1CompatibilityPreset()
                 }
                 SettingsButton("Use Full Interpreter Preset", id: "settings.emulator.full-interpreter-preset",
-                               line: "Much slower. For finding the cause of a problem.") {
+                               line: "Much slower. For finding the cause of a problem.",
+                               info: "Runs every CPU without JIT. Very slow; only to find out whether JIT causes a problem.") {
                     settings.applyFullInterpreterPreset()
                 }
             }
@@ -66,7 +68,9 @@ struct CPUSettingsView: View {
 
             SettingsGroup("Memory", note: "Restart the game to apply.") {
                 SettingsToggle("Fastmem", id: "settings.emulator.fastmem", isOn: $settings.fastmem,
-                               line: "Turn off if 3D graphics are broken.", default: true)
+                               line: "Turn off if 3D graphics are broken.",
+                               info: "A faster way to reach PS2 memory. A few games draw broken 3D with it; turn it off for them.",
+                               default: true)
                 SettingsToggle("Enable Host Filesystem", id: "settings.emulator.host-filesystem",
                                isOn: $settings.hostFilesystem, line: "For homebrew, not for USB drives.",
                                info: "Lets PS2 homebrew and ELF tools open files through the host: device.",

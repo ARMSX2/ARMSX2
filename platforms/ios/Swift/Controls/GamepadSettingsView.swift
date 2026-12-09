@@ -180,22 +180,26 @@ struct GamepadSettingsView: View {
 
             SettingsToggle("Left Thumbstick Instant Deadzone", id: "settings.game-controller.left-instant-deadzone",
                            isOn: Bindable(settings.controller).gameControllerLeftInstantDeadzoneEnabled,
+                           info: "Once the left stick leaves the dead zone, it starts at the minimum set below instead of at zero. Helps games that ignore small stick movements.",
                            default: false)
             if settings.controller.gameControllerLeftInstantDeadzoneEnabled {
                 NumberRow(.gameControllerLeftNegativeDeadzone,
                           value: Bindable(settings.controller).gameControllerLeftNegativeDeadzone,
                           settings: settings)
-                    .settingsRow("settings.game-controller.left-negative-deadzone")
+                    .settingsRow("settings.game-controller.left-negative-deadzone",
+                                 info: "How far the stick jumps once it leaves the dead zone. Further below 0% gives a bigger jump.")
             }
 
             SettingsToggle("Right Thumbstick Instant Deadzone", id: "settings.game-controller.right-instant-deadzone",
                            isOn: Bindable(settings.controller).gameControllerRightInstantDeadzoneEnabled,
+                           info: "Once the right stick leaves the dead zone, it starts at the minimum set below instead of at zero. Helps the camera in games with a large dead zone of their own.",
                            default: false)
             if settings.controller.gameControllerRightInstantDeadzoneEnabled {
                 NumberRow(.gameControllerRightNegativeDeadzone,
                           value: Bindable(settings.controller).gameControllerRightNegativeDeadzone,
                           settings: settings)
-                    .settingsRow("settings.game-controller.right-negative-deadzone")
+                    .settingsRow("settings.game-controller.right-negative-deadzone",
+                                 info: "How far the stick jumps once it leaves the dead zone. Further below 0% gives a bigger jump.")
             }
         }
     }
@@ -204,11 +208,14 @@ struct GamepadSettingsView: View {
         SettingsGroup("Feedback") {
             NumberRow(.gameRumbleStrength, value: Bindable(settings.controller).gameRumbleStrength,
                       settings: settings)
-                .settingsRow("settings.game-controller.game-rumble-strength")
+                .settingsRow("settings.game-controller.game-rumble-strength",
+                             info: "How strongly the controller rumbles when the game asks for it. 100% is the game's own strength.")
             NumberRow(.uiRumbleStrength, value: uiRumbleStrengthDisplayBinding, settings: settings)
-                .settingsRow("settings.game-controller.ui-rumble-strength")
+                .settingsRow("settings.game-controller.ui-rumble-strength",
+                             info: "How strongly the controller rumbles in the menus.")
             SettingsButton("Test Controller Rumble", id: "settings.game-controller.test-rumble",
-                           icon: "waveform.path") {
+                           icon: "waveform.path",
+                           info: "Makes the connected controller rumble for a moment, to check that rumble works.") {
                 ARMSX2Bridge.testControllerRumble()
                 statusMessage = settings.localized("Controller rumble test sent.")
             }
@@ -440,10 +447,12 @@ struct ControllerMacrosSettingsView: View {
                     SettingsPicker("First Button", id: "controller.macros.\(action.rawValue).first",
                                    selection: buttonBinding(for: action, first: true),
                                    options: ControllerMacroButton.allCases.map { ($0, $0.title) },
+                                   info: "The first button of the shortcut. Press both buttons together to use it.",
                                    default: action.defaultBinding.first)
                     SettingsPicker("Second Button", id: "controller.macros.\(action.rawValue).second",
                                    selection: buttonBinding(for: action, first: false),
                                    options: ControllerMacroButton.allCases.map { ($0, $0.title) },
+                                   info: "The second button of the shortcut. Press it together with the first.",
                                    default: action.defaultBinding.second)
                     HStack {
                         Text(settings.localized("Current Shortcut"))

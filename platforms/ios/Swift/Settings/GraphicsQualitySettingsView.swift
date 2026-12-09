@@ -43,7 +43,9 @@ struct GraphicsQualitySettingsView: View {
                 SettingsToggle("GS Multi-threading", id: "settings.graphics.gs-multi-threading", isOn: Binding(
                     get: { settings.backThreadMode != 0 },
                     set: { settings.backThreadMode = $0 ? 1 : 0 }
-                ), line: "Only works with the Software renderer.", default: false)
+                ), line: "Only works with the Software renderer.",
+                               info: "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal.",
+                               default: false)
             }
 
             SettingsGroup("Quality") {

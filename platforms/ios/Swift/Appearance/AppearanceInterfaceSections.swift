@@ -12,12 +12,18 @@ struct AppearanceInterfaceSections: View, AppearanceSettingsEditing {
                            isOn: manualBinding(for: \.appearance.clearLiquidGlassUI),
                            line: "See-through menus.", info: "Off uses a more solid glass.", default: true)
             SettingsToggle("Game-Card Zoom Animation", id: "settings.appearance.game-card-zoom",
-                           isOn: manualBinding(for: \.appearance.gameCardZoomAnimationEnabled), default: true)
+                           isOn: manualBinding(for: \.appearance.gameCardZoomAnimationEnabled),
+                           info: "Game covers grow a little when you select or press them.",
+                           default: true)
             SettingsToggle("Favorite Glowing Effect", id: "settings.appearance.favorite-glowing-effect",
-                           isOn: manualBinding(for: \.appearance.favoriteGlowingEffectEnabled), default: false)
+                           isOn: manualBinding(for: \.appearance.favoriteGlowingEffectEnabled),
+                           info: "Favourite games glow in the library.",
+                           default: false)
             SettingsToggle("Cover Colours in Game Menus", id: "settings.appearance.game-menu-cover-colours",
                            isOn: Bindable(settings.appearance).gameMenuCoverColoursEnabled,
-                           line: "Game menus take the cover's colours.", default: true)
+                           line: "Game menus take the cover's colours.",
+                           info: "The pause menu and a game's own settings use colours from its cover instead of the theme.",
+                           default: true)
         }
 
         SettingsGroup("Status Bar") {
@@ -25,9 +31,13 @@ struct AppearanceInterfaceSections: View, AppearanceSettingsEditing {
                            isOn: manualBinding(for: \.appearance.hideIntroStatusBar),
                            info: "Hides the clock, network and battery.", default: true)
             SettingsToggle("Hide Status Bar in Menus", id: "settings.appearance.hide-menu-status-bar",
-                           isOn: manualBinding(for: \.appearance.hideMenuStatusBar), default: false)
+                           isOn: manualBinding(for: \.appearance.hideMenuStatusBar),
+                           info: "Hides the clock and battery at the top while you are in the menus.",
+                           default: false)
             SettingsToggle("Hide Status Bar During Gameplay", id: "settings.appearance.hide-gameplay-status-bar",
-                           isOn: manualBinding(for: \.appearance.hideGameplayStatusBar), default: true)
+                           isOn: manualBinding(for: \.appearance.hideGameplayStatusBar),
+                           info: "Hides the clock and battery at the top while you play.",
+                           default: true)
         }
     }
 }
@@ -41,9 +51,13 @@ struct AppearanceNavigationModeSections: View {
                            isOn: $frameRates.asksBeforeControllerNavigation,
                            info: "Asks before switching between touch and controller.", default: true)
             SettingsToggle("Ask Before Touch Navigation", id: "settings.appearance.ask-touch-navigation",
-                           isOn: $frameRates.asksBeforeTouchNavigation, default: true)
+                           isOn: $frameRates.asksBeforeTouchNavigation,
+                           info: "When you touch the screen while using a controller, asks before the menus switch to touch.",
+                           default: true)
             SettingsToggle("Change Theme with L2 and R2", id: "settings.appearance.theme-triggers",
-                           isOn: $frameRates.changesThemeWithTriggers, default: false)
+                           isOn: $frameRates.changesThemeWithTriggers,
+                           info: "L2 and R2 switch to the previous or next theme in the menus.",
+                           default: false)
         }
     }
 }

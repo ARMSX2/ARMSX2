@@ -53,7 +53,9 @@ struct NetworkSettingsView: View {
             SettingsGroup("Online / Ethernet", note: "Restart the game to apply.") {
                 SettingsToggle("Enable DEV9 Ethernet", id: "settings.network.ethernet-enabled",
                                isOn: Bindable(settings.network).dev9EthernetEnabled,
-                               line: "For online and LAN play.", default: false)
+                               line: "For online and LAN play.",
+                               info: "Connects the PS2's network adapter, for games with online or LAN play. Many official servers are gone; some games work with private servers.",
+                               default: false)
                 SettingsPicker("Adapter", id: "settings.network.adapter",
                                selection: Bindable(settings.network).dev9EthDevice,
                                options: networkAdapters.map { (id: $0, title: $0) }, default: "Auto")

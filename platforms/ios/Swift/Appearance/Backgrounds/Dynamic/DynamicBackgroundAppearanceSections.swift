@@ -18,7 +18,9 @@ struct DynamicBackgroundAppearanceSections: View {
                     settings.appearance.beginCustomThemeEditing()
                     settings.appearance.dynamicBackgroundsEnabled = enabled
                 }
-            ), line: "Moving background.", default: true)
+            ), line: "Moving background.",
+                           info: "An animated background drawn live. Uses a little more battery than a picture.",
+                           default: true)
 
             HStack(spacing: 8) {
                 Picker(
@@ -72,7 +74,8 @@ struct DynamicBackgroundAppearanceSections: View {
                 ),
                 settings: settings
             )
-            .settingsRow("settings.appearance.background-dim", line: "Darkens the background.")
+            .settingsRow("settings.appearance.background-dim", line: "Darkens the background.",
+                         info: "Darkens the background so text on top is easier to read.")
         }
     }
 
@@ -162,7 +165,9 @@ struct DynamicBackgroundQualitySections: View {
                 .disabled(fullQuality)
             SettingsPicker("Face Button Resolution", id: "settings.appearance.dynamic-face-button-resolution",
                            selection: $frameRates.dynamicFaceButtonResolution, options: resolutionOptions,
-                           line: offLine, default: .performance)
+                           line: offLine,
+                           info: "How sharp the floating button shapes are drawn. Lower values save power.",
+                           default: .performance)
                 .disabled(fullQuality)
             NumberRow(
                 settings.localized("Face Button Amount Percentage"),
@@ -172,7 +177,8 @@ struct DynamicBackgroundQualitySections: View {
                 default: 0.75, settings: settings
             )
             .disabled(fullQuality)
-            .settingsRow("settings.appearance.dynamic-face-button-amount", line: offLine)
+            .settingsRow("settings.appearance.dynamic-face-button-amount", line: offLine,
+                         info: "How many floating button shapes the background shows.")
             NumberRow(
                 settings.localized("Particle Amount"),
                 value: $frameRates.dynamicParticleAmount,
@@ -181,7 +187,8 @@ struct DynamicBackgroundQualitySections: View {
                 default: 0.5, settings: settings
             )
             .disabled(fullQuality)
-            .settingsRow("settings.appearance.dynamic-particle-amount", line: offLine)
+            .settingsRow("settings.appearance.dynamic-particle-amount", line: offLine,
+                         info: "How many particles the background shows. Fewer save power.")
         }
 
         SettingsGroup {

@@ -364,7 +364,9 @@ struct StorageSettingsView: View {
 
                 SettingsGroup("Cleanup") {
                     SettingsButton("Clear App Cache", id: "settings.storage.clear-cache", icon: "trash",
-                                   line: "Also empties the emulator cache.", role: .destructive) {
+                                   line: "Also empties the emulator cache.",
+                                   info: "Deletes the cache, temporary files and save-state safety backups. Games, saves, memory cards, covers, settings and texture packs are kept.",
+                                   role: .destructive) {
                         pendingAction = .appCache
                     }
                     .disabled(isWorking)

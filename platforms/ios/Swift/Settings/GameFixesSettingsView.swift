@@ -27,7 +27,9 @@ struct GameFixesSettingsView: View {
                                        settings.enableGameDBHardwareFixes = enabled
                                    }
                                ),
-                               line: "Switches the next two together.", default: true)
+                               line: "Switches the next two together.",
+                               info: "Turns GameDB Core Fixes and GameDB Graphics Fixes on or off together. Leave it on unless a fix makes a game worse.",
+                               default: true)
                 SettingsToggle("GameDB Core Fixes", id: "settings.emulator.gamedb-core-fixes",
                                isOn: $settings.enableGameFixes, line: "Timing and compatibility.", default: true)
                 SettingsToggle("GameDB Graphics Fixes", id: "settings.emulator.gamedb-graphics-fixes",
