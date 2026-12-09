@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// VMManager::Internal::MigrateSettings: an existing settings file that was written before two IOP thread defaults changed
-// is moved once, each move with a mark of its own.
-//   - A lag of 24576 (the old default) becomes the one-frame default, on every host.
-//   - On a host where the IOP thread now starts on (a performance tier of two or three cores, and ResolveMode can run
-//     it), a saved iopThread of false becomes true. A host with four or more fast cores, or one that cannot run the
-//     thread, keeps what the file says.
-// A file made by SetDefaultSettings is already marked, and whatever the user chooses after a move stays. The tests say
-// which device they are, so none of them depends on the machine that runs them.
+// VMManager::Internal::MigrateSettings: an existing settings file written before a default changed is moved once, each
+// move with a mark of its own.
+//   - A lag of 24576 (the old default) becomes the one-frame default.
+//   - The on/off keys vuThread, iopThread and GSBackThreadMode, which the three-way choices replaced, are dropped: a
+//     value nobody chose must not leave a thread forced, so all three start at Auto.
+// A file made by SetDefaultSettings is already marked, and whatever the user chooses after a move stays.
+//
+// VMManager::Internal::MigrateGameSettings: a game's own file has the old on/off keys turned into the three-way
+// choices, since there a key is the player's choice, except where auto-tune's record says it wrote the value.
 //
 // In its own file because VMManager.h brings in the Host namespace, which iop_thread_mode_tests.cpp's device helper of
 // the same name would collide with.
@@ -17,11 +18,12 @@
 
 #include "Config.h"
 #include "IopThread/IopThreadMode.h"
-#include "IopThread/IopThreadVm.h"
 #include "VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
 #include "common/SettingsWrapper.h"
+
+#include "fmt/format.h"
 
 namespace
 {
@@ -33,39 +35,24 @@ namespace
 		return hacks;
 	}
 
-	IopThread::HostCpuInfo MakeHost(bool arm64, u32 total_cores, u32 performance_cores)
-	{
-		IopThread::HostCpuInfo host;
-		host.is_arm64 = arm64;
-		host.total_cores = total_cores;
-		host.performance_cores = performance_cores;
-		return host;
-	}
-
-	// A wide host (1 prime + 3 A77 + 4 A55): the thread does not start on here, so only the lag move can show.
-	const IopThread::HostCpuInfo kSd865 = MakeHost(true, 8, 4);
-	// Narrow hosts: two fast cores (RG 55G1: 2 A78 + 6 A55; the MQ65 with two cores offline: 2 A73 + 4 A53) and three.
-	const IopThread::HostCpuInfo kRg55g1 = MakeHost(true, 8, 2);
-	const IopThread::HostCpuInfo kMq65TwoFast = MakeHost(true, 6, 2);
-	const IopThread::HostCpuInfo kThreeFast = MakeHost(true, 8, 3);
-
 	constexpr const char* kSpeed = "EmuCore/Speedhacks";
 	constexpr const char* kLagMark = "IopThreadLagMigrated";
-	constexpr const char* kTierMark = "IopThreadNarrowTierMigrated";
+	constexpr const char* kChoicesMark = "ThreadChoicesMigrated";
 
-	// A settings file made while the lag default was 24576 and the thread was off by default: SetDefaultSettings wrote
-	// every key, so the IOP thread flag is in it too, off.
+	// A settings file made while the lag default was 24576 and the threads were on/off keys: SetDefaultSettings wrote
+	// every key, so the thread keys are in it too.
 	void WriteOldFile(MemorySettingsInterface& si, int lag = 24576, bool iop_thread = false, bool mtvu = true)
 	{
 		si.SetUIntValue("UI", "SettingsVersion", 1);
 		si.SetBoolValue(kSpeed, "iopThread", iop_thread);
 		si.SetIntValue(kSpeed, "iopThreadLag", lag);
 		si.SetBoolValue(kSpeed, "vuThread", mtvu);
+		si.SetIntValue("EmuCore/GS", "GSBackThreadMode", 1);
 	}
 
-	bool Migrate(MemorySettingsInterface& si, const IopThread::HostCpuInfo& host = kSd865)
+	bool Migrate(MemorySettingsInterface& si)
 	{
-		return VMManager::Internal::MigrateSettings(si, host);
+		return VMManager::Internal::MigrateSettings(si);
 	}
 } // namespace
 
@@ -80,20 +67,6 @@ TEST(IopThreadSettingsMigration, AnOldFileGetsTheOneFrameLag)
 
 	EXPECT_EQ(si.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
 	EXPECT_EQ(LoadHacks(si).iopThreadLag, 4915200);
-}
-
-TEST(IopThreadSettingsMigration, TheLagMoveDoesNotTouchTheThreadSetting)
-{
-	// On a wide host the thread is off by default and the lag move is no reason to turn it on: off stays off, and on (a
-	// user's choice) stays on.
-	for (const bool before : {false, true})
-	{
-		MemorySettingsInterface si;
-		WriteOldFile(si, 24576, before);
-		Migrate(si);
-		EXPECT_EQ(si.GetBoolValue(kSpeed, "iopThread", !before), before);
-		EXPECT_EQ(LoadHacks(si).iopThread, before);
-	}
 }
 
 TEST(IopThreadSettingsMigration, ItRunsOnceAndALagPickedAfterwardsStays)
@@ -129,11 +102,11 @@ TEST(IopThreadSettingsMigration, KeysTheFileDoesNotHaveAreNotCreated)
 	si.SetUIntValue("UI", "SettingsVersion", 1);
 	EXPECT_TRUE(Migrate(si));
 	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThreadLag"));
-	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "IOPThreadChoice"));
 	EXPECT_FALSE(Migrate(si));
 
 	const Pcsx2Config::SpeedhackOptions hacks = LoadHacks(si);
-	EXPECT_FALSE(hacks.iopThread);
+	EXPECT_EQ(hacks.IOPThreadChoice, ThreadSetting::Auto);
 	EXPECT_EQ(hacks.iopThreadLag, IopThread::kDefaultSettingLag);
 }
 
@@ -142,11 +115,9 @@ TEST(IopThreadSettingsMigration, OtherKeysAreNotTouched)
 	MemorySettingsInterface si;
 	WriteOldFile(si);
 	si.SetBoolValue(kSpeed, "iopThreadLockstep", false);
-	si.SetBoolValue(kSpeed, "vuThread", false);
 	si.SetIntValue(kSpeed, "EECycleRate", 2);
 	Migrate(si);
 	EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThreadLockstep", true));
-	EXPECT_FALSE(si.GetBoolValue(kSpeed, "vuThread", true));
 	EXPECT_EQ(si.GetIntValue(kSpeed, "EECycleRate", 0), 2);
 }
 
@@ -155,26 +126,26 @@ TEST(IopThreadSettingsMigration, AFileMadeByTheDefaultsIsAlreadyDone)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, false, true, false, false, false);
 
-	// The current defaults, written to the file, and both marks.
+	// The current defaults, written to the file, and both marks. The thread choices are Auto, and the old keys are not
+	// written at all.
 	EXPECT_EQ(si.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
 	EXPECT_TRUE(si.GetBoolValue("UI", kLagMark, false));
-	EXPECT_TRUE(si.GetBoolValue("UI", kTierMark, false));
+	EXPECT_TRUE(si.GetBoolValue("UI", kChoicesMark, false));
+	EXPECT_EQ(si.GetIntValue(kSpeed, "VU1ThreadChoice", -1), static_cast<int>(ThreadSetting::Auto));
+	EXPECT_EQ(si.GetIntValue(kSpeed, "IOPThreadChoice", -1), static_cast<int>(ThreadSetting::Auto));
+	EXPECT_EQ(si.GetIntValue("EmuCore/GS", "GSSplitChoice", -1), static_cast<int>(ThreadSetting::Auto));
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+	EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
 
-	// The IOP thread default is the host's: whatever the rule says for the machine running this test, with the MTVU
-	// setting the same call wrote. (The hosts the rule picks on are described in the tests below.)
-	ASSERT_TRUE(si.ContainsValue(kSpeed, "iopThread"));
-	const bool mtvu = si.GetBoolValue(kSpeed, "vuThread", false);
-	EXPECT_EQ(si.GetBoolValue(kSpeed, "iopThread", !IopThread::DefaultOnForHost(IopThread::CurrentHostInfo(), mtvu)),
-		IopThread::DefaultOnForHost(IopThread::CurrentHostInfo(), mtvu));
+	EXPECT_FALSE(Migrate(si));
 
-	EXPECT_FALSE(Migrate(si, kRg55g1));
-
-	// So a user who then picks 24576, or turns the thread off, is not moved at the next start.
+	// So a user who then picks 24576, or forces a thread, is not moved at the next start.
 	si.SetIntValue(kSpeed, "iopThreadLag", 24576);
-	si.SetBoolValue(kSpeed, "iopThread", false);
-	EXPECT_FALSE(Migrate(si, kRg55g1));
+	si.SetIntValue(kSpeed, "IOPThreadChoice", static_cast<int>(ThreadSetting::Off));
+	EXPECT_FALSE(Migrate(si));
 	EXPECT_EQ(si.GetIntValue(kSpeed, "iopThreadLag", 0), 24576);
-	EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true));
+	EXPECT_EQ(si.GetIntValue(kSpeed, "IOPThreadChoice", 0), static_cast<int>(ThreadSetting::Off));
 }
 
 TEST(IopThreadSettingsMigration, DefaultingOnlyTheControllersDoesNotMarkTheFile)
@@ -186,145 +157,154 @@ TEST(IopThreadSettingsMigration, DefaultingOnlyTheControllersDoesNotMarkTheFile)
 	WriteOldFile(si);
 	VMManager::SetDefaultSettings(si, false, false, true, true, false);
 	EXPECT_FALSE(si.ContainsValue("UI", kLagMark));
-	EXPECT_FALSE(si.ContainsValue("UI", kTierMark));
-	EXPECT_TRUE(Migrate(si, kRg55g1));
+	EXPECT_FALSE(si.ContainsValue("UI", kChoicesMark));
+	EXPECT_TRUE(Migrate(si));
 	EXPECT_EQ(si.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
-	EXPECT_TRUE(si.GetBoolValue(kSpeed, "iopThread", false));
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
 }
 
-// ---------------------------------------------------------------- the thread on a narrow tier
+// ---------------------------------------------------------------- the thread choices
 
-TEST(IopThreadNarrowTierMigration, ASavedOffBecomesOnOnAHostWithTwoOrThreeFastCores)
+TEST(ThreadChoicesMigration, TheOldOnOffKeysAreDroppedAndEveryThreadIsAuto)
 {
-	for (const IopThread::HostCpuInfo& host : {kRg55g1, kMq65TwoFast, kThreeFast})
+	for (const bool before : {false, true})
 	{
 		MemorySettingsInterface si;
-		WriteOldFile(si);
-		EXPECT_TRUE(Migrate(si, host)) << host.performance_cores << " fast cores";
-		EXPECT_TRUE(si.GetBoolValue(kSpeed, "iopThread", false)) << host.performance_cores << " fast cores";
-		EXPECT_TRUE(LoadHacks(si).iopThread);
+		WriteOldFile(si, 24576, before, before);
+		si.SetBoolValue("UI", "IopThreadNarrowTierMigrated", true);
+		EXPECT_TRUE(Migrate(si));
+
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+		EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
+		EXPECT_FALSE(si.ContainsValue("UI", "IopThreadNarrowTierMigrated"));
+		EXPECT_TRUE(si.GetBoolValue("UI", kChoicesMark, false));
+
+		const Pcsx2Config::SpeedhackOptions hacks = LoadHacks(si);
+		EXPECT_EQ(hacks.VU1ThreadChoice, ThreadSetting::Auto) << "a saved " << before << " is not carried over";
+		EXPECT_EQ(hacks.IOPThreadChoice, ThreadSetting::Auto) << "a saved " << before << " is not carried over";
 	}
 }
 
-TEST(IopThreadNarrowTierMigration, ASavedOffStaysOffOnAHostWithFourOrMoreFastCores)
-{
-	// SD865, MQ65 with all cores, Dimensity 8300, M2 Max, and eight cores of one speed: each has a tier of four or more.
-	for (const IopThread::HostCpuInfo& host : {kSd865, MakeHost(true, 12, 8), MakeHost(true, 8, 8), MakeHost(true, 16, 5)})
-	{
-		MemorySettingsInterface si;
-		WriteOldFile(si);
-		Migrate(si, host);
-		EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true)) << host.performance_cores << " fast cores";
-		EXPECT_FALSE(LoadHacks(si).iopThread);
-	}
-}
-
-TEST(IopThreadNarrowTierMigration, AHostWithOneFastCoreOrNoneIsLeftAlone)
-{
-	for (const IopThread::HostCpuInfo& host : {MakeHost(true, 8, 1), MakeHost(true, 8, 0), MakeHost(true, 2, 1)})
-	{
-		MemorySettingsInterface si;
-		WriteOldFile(si);
-		Migrate(si, host);
-		EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true)) << host.performance_cores << " fast cores";
-	}
-}
-
-TEST(IopThreadNarrowTierMigration, AHostThatCannotRunTheThreadIsLeftAlone)
-{
-	// Two fast cores, but not ARM64, or too few cores in total: ResolveMode would say Off, so the setting is not turned on.
-	for (const IopThread::HostCpuInfo& host : {MakeHost(false, 12, 2), MakeHost(true, 4, 2), MakeHost(true, 3, 2)})
-	{
-		MemorySettingsInterface si;
-		WriteOldFile(si, 24576, false, false);
-		Migrate(si, host);
-		EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true)) << host.total_cores << " cores, arm64=" << host.is_arm64;
-	}
-}
-
-TEST(IopThreadNarrowTierMigration, TheFilesMtvuSettingCountsInTheHostRule)
-{
-	// Five cores: three threads (EE, GS, IOP) need five, four with MTVU need six.
-	const IopThread::HostCpuInfo five_cores = MakeHost(true, 5, 2);
-	MemorySettingsInterface without_mtvu;
-	WriteOldFile(without_mtvu, 24576, false, false);
-	Migrate(without_mtvu, five_cores);
-	EXPECT_TRUE(without_mtvu.GetBoolValue(kSpeed, "iopThread", false));
-
-	MemorySettingsInterface with_mtvu;
-	WriteOldFile(with_mtvu, 24576, false, true);
-	Migrate(with_mtvu, five_cores);
-	EXPECT_FALSE(with_mtvu.GetBoolValue(kSpeed, "iopThread", true));
-}
-
-TEST(IopThreadNarrowTierMigration, ASavedOnStaysOnAndMissingKeysAreFilledInOnlyOnANarrowHost)
-{
-	// On: stays on, on any host.
-	for (const IopThread::HostCpuInfo& host : {kRg55g1, kSd865})
-	{
-		MemorySettingsInterface si;
-		WriteOldFile(si, 24576, true);
-		Migrate(si, host);
-		EXPECT_TRUE(si.GetBoolValue(kSpeed, "iopThread", false));
-	}
-
-	// A file from before the setting existed loads as off. On a narrow host that is the stored default too, so it is
-	// moved; on a wide host nothing is written.
-	MemorySettingsInterface narrow;
-	narrow.SetUIntValue("UI", "SettingsVersion", 1);
-	narrow.SetBoolValue(kSpeed, "vuThread", true);
-	Migrate(narrow, kRg55g1);
-	EXPECT_TRUE(narrow.GetBoolValue(kSpeed, "iopThread", false));
-
-	MemorySettingsInterface wide;
-	wide.SetUIntValue("UI", "SettingsVersion", 1);
-	wide.SetBoolValue(kSpeed, "vuThread", true);
-	Migrate(wide, kSd865);
-	EXPECT_FALSE(wide.ContainsValue(kSpeed, "iopThread"));
-}
-
-TEST(IopThreadNarrowTierMigration, ItRunsOnceAndALaterOffSticks)
+TEST(ThreadChoicesMigration, ItRunsOnceAndAChoiceMadeAfterwardsStays)
 {
 	MemorySettingsInterface si;
 	WriteOldFile(si);
-	ASSERT_TRUE(Migrate(si, kRg55g1));
-	ASSERT_TRUE(si.GetBoolValue(kSpeed, "iopThread", false));
+	ASSERT_TRUE(Migrate(si));
 
-	// The user turns it off again.
-	si.SetBoolValue(kSpeed, "iopThread", false);
-
-	EXPECT_FALSE(Migrate(si, kRg55g1)) << "nothing left to move";
-	EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true));
-	EXPECT_TRUE(si.GetBoolValue("UI", kTierMark, false));
+	si.SetIntValue(kSpeed, "VU1ThreadChoice", static_cast<int>(ThreadSetting::Off));
+	si.SetIntValue("EmuCore/GS", "GSSplitChoice", static_cast<int>(ThreadSetting::On));
+	EXPECT_FALSE(Migrate(si)) << "it changed nothing the second time";
+	EXPECT_EQ(si.GetIntValue(kSpeed, "VU1ThreadChoice", 0), static_cast<int>(ThreadSetting::Off));
+	EXPECT_EQ(si.GetIntValue("EmuCore/GS", "GSSplitChoice", 0), static_cast<int>(ThreadSetting::On));
 }
 
-TEST(IopThreadNarrowTierMigration, ItIsMarkedOnAWideHostToo)
+TEST(ThreadChoicesMigration, TheTwoMovesAreIndependent)
 {
-	// A file moved on a wide host is done: if the same file is later read by a narrow host (a shared card, a restored
-	// backup), the saved off is respected, not moved.
-	MemorySettingsInterface si;
-	WriteOldFile(si);
-	Migrate(si, kSd865);
-	EXPECT_TRUE(si.GetBoolValue("UI", kTierMark, false));
-	EXPECT_FALSE(Migrate(si, kRg55g1));
-	EXPECT_FALSE(si.GetBoolValue(kSpeed, "iopThread", true));
-}
-
-TEST(IopThreadNarrowTierMigration, TheTwoMovesAreIndependent)
-{
-	// A file that had the lag moved (an earlier build) and not the tier mark: only the tier move runs.
+	// A file that had the lag moved (an earlier build) and not the choices: only the choices move runs.
 	MemorySettingsInterface lag_done;
-	WriteOldFile(lag_done, 24576, false);
+	WriteOldFile(lag_done, 24576, true);
 	lag_done.SetBoolValue("UI", kLagMark, true);
-	EXPECT_TRUE(Migrate(lag_done, kRg55g1));
+	EXPECT_TRUE(Migrate(lag_done));
 	EXPECT_EQ(lag_done.GetIntValue(kSpeed, "iopThreadLag", 0), 24576) << "its lag mark was set, so the lag is a choice now";
-	EXPECT_TRUE(lag_done.GetBoolValue(kSpeed, "iopThread", false));
+	EXPECT_FALSE(lag_done.ContainsValue(kSpeed, "iopThread"));
 
-	// The other way round: the tier mark set, the lag mark not.
-	MemorySettingsInterface tier_done;
-	WriteOldFile(tier_done, 24576, false);
-	tier_done.SetBoolValue("UI", kTierMark, true);
-	EXPECT_TRUE(Migrate(tier_done, kRg55g1));
-	EXPECT_EQ(tier_done.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
-	EXPECT_FALSE(tier_done.GetBoolValue(kSpeed, "iopThread", true));
+	// The other way round: the choices mark set, the lag mark not.
+	MemorySettingsInterface choices_done;
+	WriteOldFile(choices_done, 24576, true);
+	choices_done.SetBoolValue("UI", kChoicesMark, true);
+	EXPECT_TRUE(Migrate(choices_done));
+	EXPECT_EQ(choices_done.GetIntValue(kSpeed, "iopThreadLag", 0), IopThread::kDefaultSettingLag);
+	EXPECT_TRUE(choices_done.ContainsValue(kSpeed, "iopThread")) << "its choices mark was set";
+}
+
+// ---------------------------------------------------------------- a game's own file
+
+namespace
+{
+	ThreadSetting ChoiceIn(const MemorySettingsInterface& si, const char* section, const char* key)
+	{
+		return static_cast<ThreadSetting>(si.GetIntValue(section, key, -1));
+	}
+
+	// An auto-tune Change line as builds with the on/off keys wrote it: lever|section|key|original|new|gain.
+	void WriteAutoTuneChange(MemorySettingsInterface& si, int index, const char* line)
+	{
+		si.SetStringValue("AutoTune", fmt::format("Change.{}", index).c_str(), line);
+	}
+} // namespace
+
+// A game's file holds a key only where the player set it for that game, so an old on/off key there is the player's
+// choice and becomes On or Off.
+TEST(GameThreadChoicesMigration, ThePlayersOldOnOrOffBecomesOnOrOff)
+{
+	for (const bool on : {false, true})
+	{
+		MemorySettingsInterface si;
+		si.SetBoolValue(kSpeed, "vuThread", on);
+		si.SetBoolValue(kSpeed, "iopThread", on);
+		si.SetIntValue("EmuCore/GS", "GSBackThreadMode", on ? 3 : 0);
+		EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+
+		const ThreadSetting want = on ? ThreadSetting::On : ThreadSetting::Off;
+		EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), want);
+		EXPECT_EQ(ChoiceIn(si, kSpeed, "IOPThreadChoice"), want);
+		EXPECT_EQ(ChoiceIn(si, "EmuCore/GS", "GSSplitChoice"), want) << "GSBackThreadMode: 0 off, any other value on";
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+		EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+		EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
+	}
+}
+
+TEST(GameThreadChoicesMigration, AKeyTheFileDoesNotHaveIsNotCreated)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "vuThread", false);
+	si.SetIntValue(kSpeed, "EECycleRate", 1);
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), ThreadSetting::Off);
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "IOPThreadChoice"));
+	EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSSplitChoice"));
+	EXPECT_EQ(si.GetIntValue(kSpeed, "EECycleRate", 0), 1);
+
+	MemorySettingsInterface untouched;
+	untouched.SetIntValue(kSpeed, "VU1ThreadChoice", static_cast<int>(ThreadSetting::On));
+	EXPECT_FALSE(VMManager::Internal::MigrateGameSettings(untouched)) << "nothing old in it";
+	EXPECT_EQ(ChoiceIn(untouched, kSpeed, "VU1ThreadChoice"), ThreadSetting::On);
+}
+
+TEST(GameThreadChoicesMigration, AChoiceAlreadyInTheFileStays)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "vuThread", false);
+	si.SetIntValue(kSpeed, "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto));
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "VU1ThreadChoice"), ThreadSetting::Auto);
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "vuThread"));
+}
+
+// Auto-tune wrote iopThread and GSBackThreadMode into a game's file. A value its record says it wrote is not the
+// player's: the key goes, and what the player had before auto-tune comes back.
+TEST(GameThreadChoicesMigration, AValueAutoTuneWroteIsNotThePlayers)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "iopThread", true);
+	si.SetIntValue("EmuCore/GS", "GSBackThreadMode", 1);
+	WriteAutoTuneChange(si, 0, "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1200");
+	WriteAutoTuneChange(si, 1, "gs-back-thread|EmuCore/GS|GSBackThreadMode|=0|1|0.0700");
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "IOPThreadChoice")) << "the file had no key before auto-tune";
+	EXPECT_EQ(ChoiceIn(si, "EmuCore/GS", "GSSplitChoice"), ThreadSetting::Off) << "the player's 0 before auto-tune";
+	EXPECT_FALSE(si.ContainsValue(kSpeed, "iopThread"));
+	EXPECT_FALSE(si.ContainsValue("EmuCore/GS", "GSBackThreadMode"));
+}
+
+TEST(GameThreadChoicesMigration, AValueThePlayerChangedAfterAutoTuneIsThePlayers)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue(kSpeed, "iopThread", false);
+	WriteAutoTuneChange(si, 0, "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1200");
+	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
+	EXPECT_EQ(ChoiceIn(si, kSpeed, "IOPThreadChoice"), ThreadSetting::Off);
 }

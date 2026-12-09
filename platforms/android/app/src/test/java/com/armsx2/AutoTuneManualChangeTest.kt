@@ -25,10 +25,6 @@ class AutoTuneManualChangeTest {
         assertFalse("resolution", resolution.emuCore.autoTune)
         assertEquals(3.0f, resolution.output.upscaleFloat, 0.0f)
 
-        val backThread = changedBy { it.copy(display = it.display.copy(gsBackThreadMode = 1)) }
-        assertFalse("GS back thread", backThread.emuCore.autoTune)
-        assertEquals(1, backThread.display.gsBackThreadMode)
-
         val download = changedBy { it.copy(graphics = it.graphics.copy(hardwareDownloadMode = 5)) }
         assertFalse("download mode", download.emuCore.autoTune)
         assertEquals(5, download.graphics.hardwareDownloadMode)
@@ -36,10 +32,6 @@ class AutoTuneManualChangeTest {
         val blending = changedBy { it.copy(graphics = it.graphics.copy(accurateBlendingUnit = 0)) }
         assertFalse("blending", blending.emuCore.autoTune)
         assertEquals(0, blending.graphics.accurateBlendingUnit)
-
-        val iop = changedBy { it.copy(cpu = it.cpu.copy(iopThread = true)) }
-        assertFalse("IOP thread", iop.emuCore.autoTune)
-        assertTrue(iop.cpu.iopThread)
 
         val governor = changedBy { it.copy(cpu = it.cpu.copy(dynamicEeCycleRate = true)) }
         assertFalse("EE governor", governor.emuCore.autoTune)
@@ -53,16 +45,30 @@ class AutoTuneManualChangeTest {
         for (lever in AutoTuneStore.levers) {
             val updated = when (lever.field) {
                 "upscaleFloat" -> before.copy(output = before.output.copy(upscaleFloat = 3.0f))
-                "gsBackThreadMode" -> before.copy(display = before.display.copy(gsBackThreadMode = 1))
                 "hardwareDownloadMode" -> before.copy(graphics = before.graphics.copy(hardwareDownloadMode = 5))
                 "accurateBlendingUnit" -> before.copy(graphics = before.graphics.copy(accurateBlendingUnit = 0))
-                "iopThread" -> before.copy(cpu = before.cpu.copy(iopThread = true))
                 "dynamicEeCycleRate" -> before.copy(cpu = before.cpu.copy(dynamicEeCycleRate = true))
                 "hwScaler" -> before.copy(output = before.output.copy(hwScaler = 2))
                 else -> error("no case for ${lever.field}: add one")
             }
             assertFalse(lever.field, AutoTuneStore.withAutoTuneOffForManualChange(before, updated).emuCore.autoTune)
         }
+    }
+
+    @Test
+    fun theThreadChoicesAreNotLevers() {
+        // The core's thread placement owns them, not auto-tune, so a choice made by hand leaves auto-tune on.
+        val vu1 = changedBy { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = Settings.THREAD_OFF)) }
+        assertTrue("VU1 thread", vu1.emuCore.autoTune)
+        assertEquals(Settings.THREAD_OFF, vu1.cpu.vu1ThreadChoice)
+
+        val iop = changedBy { it.copy(cpu = it.cpu.copy(iopThreadChoice = Settings.THREAD_ON)) }
+        assertTrue("IOP thread", iop.emuCore.autoTune)
+        assertEquals(Settings.THREAD_ON, iop.cpu.iopThreadChoice)
+
+        val split = changedBy { it.copy(display = it.display.copy(gsSplitChoice = Settings.THREAD_ON)) }
+        assertTrue("GS split", split.emuCore.autoTune)
+        assertEquals(Settings.THREAD_ON, split.display.gsSplitChoice)
     }
 
     @Test

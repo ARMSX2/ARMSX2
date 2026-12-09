@@ -187,9 +187,9 @@ TEST(AutoTuneApplier, TheGovernorsKeepMessageSaysTheEmulatedCpuIsUnderclockedToH
 	EXPECT_EQ(f.env.messages.back(),
 		"Auto-tune: EE governor kept. The emulated CPU is underclocked to hold game speed (game speed +69%, not more frames).");
 
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::IopThread, 1.0));
-	f.applier.Execute(Action(Kind::Keep, AutoTuneLever::IopThread, 1.0));
-	EXPECT_EQ(f.env.messages.back(), "Auto-tune: IOP thread kept (+12%)");
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::Blending, 1.0));
+	f.applier.Execute(Action(Kind::Keep, AutoTuneLever::Blending, 1.0));
+	EXPECT_EQ(f.env.messages.back(), "Auto-tune: blending Basic kept (+12%)");
 }
 
 TEST(AutoTuneApplier, AKeptMessageNeverCarriesANegativeNumber)
@@ -198,11 +198,11 @@ TEST(AutoTuneApplier, AKeptMessageNeverCarriesANegativeNumber)
 	// that was at full speed all along. The speed can then read a little under the baseline, and "kept (-1%)"
 	// reads as a loss. The message, the game's record and the list of changes show 0 at the least.
 	Fixture f;
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::IopThread, 1.0));
-	AutoTuneAction keep = Action(Kind::Keep, AutoTuneLever::IopThread, 1.0);
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::Blending, 1.0));
+	AutoTuneAction keep = Action(Kind::Keep, AutoTuneLever::Blending, 1.0);
 	keep.gain = -0.012;
 	f.applier.Execute(keep);
-	EXPECT_EQ(f.env.messages.back(), "Auto-tune: IOP thread kept (+0%)");
+	EXPECT_EQ(f.env.messages.back(), "Auto-tune: blending Basic kept (+0%)");
 
 	const std::vector<AutoTune::Change> changes = AutoTune::ReadChanges(f.env.game_file);
 	ASSERT_EQ(changes.size(), 1u);
@@ -221,14 +221,13 @@ TEST(AutoTuneApplier, KeepWithNoSettingsFileHoldsTheValueForTheSession)
 {
 	Fixture f;
 	f.env.has_file = false;
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::IopThread, 1.0));
-	f.applier.Execute(Action(Kind::Keep, AutoTuneLever::IopThread, 1.0));
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::EeGovernor, 1.0));
+	f.applier.Execute(Action(Kind::Keep, AutoTuneLever::EeGovernor, 1.0));
 
 	EXPECT_FALSE(f.applier.TrialActive());
 	EXPECT_EQ(f.env.reloads, 0);
 	EXPECT_TRUE(f.env.committed.empty()) << "nothing was written, so the host has nothing to mirror";
-	EXPECT_TRUE(IsOn(f.env.Effective(SPEED, "iopThread"))) << "still in force this session";
-	EXPECT_EQ(f.env.messages.back(), "Auto-tune: IOP thread kept (+12%)");
+	EXPECT_TRUE(IsOn(f.env.Effective(SPEED, "DynamicEECycleRate"))) << "still in force this session";
 }
 
 TEST(AutoTuneApplier, ARevertedTrialRestoresWhatTheLayerHeldBefore)
@@ -271,14 +270,14 @@ TEST(AutoTuneApplier, ARevertClearsTheTrialAppliesAndRemembersTheFailure)
 TEST(AutoTuneApplier, ACancelledTrialIsNotRememberedAsAFailure)
 {
 	Fixture f;
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::GsBackThread, 1.0));
-	AutoTuneAction cancel = Action(Kind::Revert, AutoTuneLever::GsBackThread, 1.0);
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::DownloadMode, AutoTuneDownloadMode::Asynchronous));
+	AutoTuneAction cancel = Action(Kind::Revert, AutoTuneLever::DownloadMode, AutoTuneDownloadMode::Asynchronous);
 	cancel.measured = false;
 	f.applier.Execute(cancel);
 
 	EXPECT_TRUE(f.applier.Rejections().empty());
 	EXPECT_TRUE(AutoTune::ReadRejected(f.env.game_file).empty());
-	EXPECT_EQ(f.env.Effective(GS, "GSBackThreadMode"), "<none>");
+	EXPECT_EQ(f.env.Effective(GS, "HWDownloadMode"), "<none>");
 	EXPECT_EQ(f.env.applies, 2) << "applied once to start, once to take back";
 }
 
@@ -344,15 +343,15 @@ TEST(AutoTuneApplier, TheLogSaysWhatTheTargetedCostDid)
 TEST(AutoTuneApplier, CancelTrialAppliesOnlyWhenAsked)
 {
 	Fixture f;
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::IopThread, 1.0));
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::EeGovernor, 1.0));
 	f.env.applies = 0;
 
 	f.applier.CancelTrial(false);
 	EXPECT_FALSE(f.applier.TrialActive());
-	EXPECT_EQ(f.env.Effective(SPEED, "iopThread"), "<none>");
+	EXPECT_EQ(f.env.Effective(SPEED, "DynamicEECycleRate"), "<none>");
 	EXPECT_EQ(f.env.applies, 0);
 
-	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::IopThread, 1.0));
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::EeGovernor, 1.0));
 	f.env.applies = 0;
 	f.applier.CancelTrial(true);
 	EXPECT_EQ(f.env.applies, 1);
@@ -372,10 +371,8 @@ TEST(AutoTuneApplier, ATrialThatIsNotKeptNeverReachesTheGamesFileOrTheHost)
 		double value;
 	};
 	const Trial trials[] = {
-		{AutoTuneLever::IopThread, 1.0},
 		{AutoTuneLever::EeGovernor, 1.0},
 		{AutoTuneLever::Resolution, 2.0},
-		{AutoTuneLever::GsBackThread, 1.0},
 		{AutoTuneLever::DownloadMode, AutoTuneDownloadMode::Asynchronous},
 		{AutoTuneLever::Blending, 0.0},
 	};
@@ -546,14 +543,10 @@ TEST(AutoTuneApplier, EveryLeverWritesTheKeyTheConfigurationReads)
 		f.applier.Execute(Action(Kind::StartTrial, lever, value));
 		f.applier.Execute(Action(Kind::Keep, lever, value));
 	};
-	run(AutoTuneLever::IopThread, 1.0);
-	run(AutoTuneLever::GsBackThread, 1.0);
 	run(AutoTuneLever::DownloadMode, AutoTuneDownloadMode::Asynchronous);
 	run(AutoTuneLever::Blending, 1.0);
 	run(AutoTuneLever::EeGovernor, 1.0);
 
-	EXPECT_TRUE(IsOn(f.env.Effective(SPEED, "iopThread")));
-	EXPECT_EQ(f.env.Effective(GS, "GSBackThreadMode"), "1");
 	EXPECT_EQ(f.env.Effective(GS, "HWDownloadMode"), "5");
 	EXPECT_EQ(f.env.Effective(GS, "accurate_blending_unit"), "1");
 	EXPECT_TRUE(IsOn(f.env.Effective(SPEED, "DynamicEECycleRate")));
@@ -595,155 +588,28 @@ TEST(AutoTuneApplier, NothingIsAppliedForNoAction)
 TEST(AutoTuneHost, TheGameDatabaseForcesWhatItNames)
 {
 	GameDatabaseSchema::GameEntry entry;
-	EXPECT_FALSE(AutoTune::ForcedByGameDb(&entry).iop_thread);
+	EXPECT_FALSE(AutoTune::ForcedByGameDb(&entry).ee_governor);
 
 	entry.speedHacks = {{SpeedHack::IOPThread, 0}};
 	entry.gsHWFixes = {{GameDatabaseSchema::GSHWFixId::HWDownloadMode, 2},
 		{GameDatabaseSchema::GSHWFixId::MinimumBlendingLevel, 3},
 		{GameDatabaseSchema::GSHWFixId::MaximumBlendingLevel, 4}};
 	AutoTune::GameDbForced forced = AutoTune::ForcedByGameDb(&entry);
-	EXPECT_TRUE(forced.iop_thread);
-	EXPECT_FALSE(forced.ee_governor);
+	EXPECT_FALSE(forced.ee_governor) << "the IOP thread is the thread placement's, not a lever";
 	EXPECT_TRUE(forced.download_mode);
 	EXPECT_EQ(forced.min_blending, 3) << "only the minimum matters; auto-tune only lowers";
 
 	entry.speedHacks = {{SpeedHack::EECycleRate, -1}};
 	forced = AutoTune::ForcedByGameDb(&entry);
-	EXPECT_FALSE(forced.iop_thread);
 	EXPECT_TRUE(forced.ee_governor);
 }
 
 TEST(AutoTuneHost, NoGameEntryForcesNothing)
 {
 	const AutoTune::GameDbForced forced = AutoTune::ForcedByGameDb(nullptr);
-	EXPECT_FALSE(forced.iop_thread);
 	EXPECT_FALSE(forced.ee_governor);
 	EXPECT_FALSE(forced.download_mode);
 	EXPECT_EQ(forced.min_blending, 0);
-}
-
-TEST(AutoTuneHost, TheIopThreadIsPlaceableWhereResolveModePlacesIt)
-{
-	IopThread::HostCpuInfo host;
-	host.is_arm64 = true;
-	host.total_cores = 8;
-	host.performance_cores = 4;
-	const IopThread::VmConditions vm;
-
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(true, false, host, vm, false)) << "EE, GS, IOP, MTVU = 4 performance cores";
-
-	host.is_arm64 = false;
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-}
-
-TEST(AutoTuneHost, TheGsBackThreadCountsAsABusyCore)
-{
-	IopThread::HostCpuInfo host;
-	host.is_arm64 = true;
-	host.total_cores = 5;
-	host.performance_cores = 3;
-	const IopThread::VmConditions vm;
-
-	// EE, GS and IOP, and five cores leave two for the rest...
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-	// ...but not once the back thread has one of them.
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, true));
-
-	// MTVU makes it four threads.
-	host.total_cores = 6;
-	host.performance_cores = 4;
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(true, false, host, vm, false));
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(true, false, host, vm, true));
-}
-
-TEST(AutoTuneHost, AHostWithTwoBigCoresAndSixLittleOnesCanHaveTheIopThread)
-{
-	// The RG 55G1. The IOP thread runs on the little cores, so the two big cores do not rule it out, with MTVU on or
-	// off, and with the GS back thread running (seven cores are left for EE, GS, IOP, VU1 and two more).
-	IopThread::HostCpuInfo host;
-	host.is_arm64 = true;
-	host.total_cores = 8;
-	host.performance_cores = 2;
-	const IopThread::VmConditions vm;
-
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(true, false, host, vm, false));
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(true, false, host, vm, true));
-	EXPECT_TRUE(AutoTune::IopThreadPlaceable(false, false, host, vm, true));
-
-	// One big core is not a tier: ResolveMode wants at least IopThread::kMinPerformanceCores, so the lever is not offered.
-	host.performance_cores = 1;
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(true, false, host, vm, true));
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-}
-
-TEST(AutoTuneHost, TheGsBackThreadIsNotOfferedWhereItWouldShareABusyCore)
-{
-	// MQ65 with the IOP thread on: EE, MTVU, the front and the IOP thread hold the four big cores, and the back
-	// thread would be placed on one of them, which costs speed.
-	GSBackThreadInputs in;
-	in.requested = true;
-	in.hardware_renderer = true;
-	in.vulkan = true;
-	in.download_mode = GSHardwareDownloadMode::Enabled;
-
-	EXPECT_TRUE(AutoTune::GsBackThreadOffered(in, false));
-	EXPECT_FALSE(AutoTune::GsBackThreadOffered(in, true));
-
-	// The renderer and the download mode rule it out first, as for the setting itself.
-	in.vulkan = false;
-	EXPECT_FALSE(AutoTune::GsBackThreadOffered(in, false));
-	in.vulkan = true;
-	in.download_mode = GSHardwareDownloadMode::Unsynchronized;
-	EXPECT_FALSE(AutoTune::GsBackThreadOffered(in, false));
-}
-
-TEST(AutoTuneHost, TheBackThreadIsJudgedByTheLiveDeviceNotByTheConfiguredRenderer)
-{
-	// After a renderer reopen the configured renderer reads Auto (GSreopen passes the unresolved setting on), so
-	// it cannot say whether this is Vulkan. The device that is open knows what it is.
-	const auto offered = [](RenderAPI api) {
-		const GSBackThreadInputs in = AutoTune::BackThreadInputs(true, api, GSHardwareDownloadMode::Enabled);
-		return AutoTune::GsBackThreadOffered(in, false);
-	};
-	EXPECT_TRUE(offered(RenderAPI::Vulkan));
-	EXPECT_FALSE(offered(RenderAPI::OpenGL));
-	EXPECT_FALSE(offered(RenderAPI::None)) << "no device is open";
-
-	// The software renderer queues on any API.
-	EXPECT_TRUE(AutoTune::GsBackThreadOffered(AutoTune::BackThreadInputs(false, RenderAPI::OpenGL, GSHardwareDownloadMode::Enabled), false));
-
-	// With no VM there is no device to ask.
-	EXPECT_EQ(GSGetCurrentRenderAPI(), RenderAPI::None);
-}
-
-TEST(AutoTuneHost, ACoreCountThatIsUnknownIsNotPlaceable)
-{
-	IopThread::HostCpuInfo host;
-	host.is_arm64 = true;
-	host.total_cores = 8;
-	host.performance_cores = 0; // the cores cannot be told apart
-	const IopThread::VmConditions vm;
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, true));
-}
-
-TEST(AutoTuneHost, LockstepAndVmConditionsRuleItOut)
-{
-	IopThread::HostCpuInfo host;
-	host.is_arm64 = true;
-	host.total_cores = 8;
-	host.performance_cores = 4;
-
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, true, host, IopThread::VmConditions(), false)) << "lockstep is a test mode";
-
-	IopThread::VmConditions vm;
-	vm.arcade = true;
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
-	vm = IopThread::VmConditions();
-	vm.ps1_mode = true;
-	EXPECT_FALSE(AutoTune::IopThreadPlaceable(false, false, host, vm, false));
 }
 
 namespace
@@ -829,7 +695,6 @@ TEST(AutoTuneGovernor, ATrialOnlyCountsWhenTheGovernorLowersTheRate)
 	EXPECT_TRUE(AutoTune::TrialWasMeasured(L::EeGovernor, 4, 6));
 
 	// Every other lever is measured by its own effect on the speed.
-	EXPECT_TRUE(AutoTune::TrialWasMeasured(L::IopThread, 4, 4));
 	EXPECT_TRUE(AutoTune::TrialWasMeasured(L::Resolution, 4, 4));
 }
 
@@ -852,8 +717,6 @@ namespace
 			s.hw_renderer = true;
 			s.resolution = Num(fixture.env.Effective(GS, "upscale_multiplier"), 1.0);
 			s.download_mode = AutoTuneDownloadMode::Disabled;
-			s.iop_thread_on = IsOn(fixture.env.Effective(SPEED, "iopThread"));
-			s.iop_thread_placeable = true;
 			s.ee_governor_on = IsOn(fixture.env.Effective(SPEED, "DynamicEECycleRate"));
 			s.ee_governor_eligible = governor_available;
 			s.rejected = fixture.applier.Rejections();
@@ -875,38 +738,11 @@ namespace
 	};
 } // namespace
 
-TEST(AutoTuneTogether, AnEeBoundGameGetsTheIopThreadAndKeepsItInTheFile)
-{
-	Game game;
-	game.fixture.env.game_file.SetBoolValue("EmuCore/Gamefixes", "XgKickHack", true);
-	game.speed_of = [](const FakeEnv& env) { return IsOn(env.Effective(SPEED, "iopThread")) ? 99.0 : 70.0; };
-
-	AutoTuneWindow ee_bound;
-	ee_bound.ee_pct = 98.0;
-	ee_bound.mtgs_pct = 30.0;
-	game.Play(ee_bound, 60.0);
-
-	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue(SPEED, "iopThread", false), true);
-	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue("EmuCore/Gamefixes", "XgKickHack", false), true);
-	EXPECT_FALSE(game.fixture.applier.TrialLayer()->ContainsValue(SPEED, "iopThread"));
-	ASSERT_EQ(game.fixture.env.committed.size(), 1u);
-	EXPECT_EQ(std::get<1>(game.fixture.env.committed[0]), "iopThread");
-
-	const std::vector<std::string> lines = AutoTune::Describe(game.fixture.env.game_file);
-	ASSERT_EQ(lines.size(), 1u);
-	EXPECT_NE(lines[0].find("IOP thread: default -> on"), std::string::npos) << lines[0];
-
-	ASSERT_GE(game.fixture.env.messages.size(), 2u);
-	EXPECT_EQ(game.fixture.env.messages.front(), "Auto-tune: trying IOP thread...");
-	EXPECT_NE(game.fixture.env.messages.back().find("IOP thread kept (+41%)"), std::string::npos) << game.fixture.env.messages.back();
-	EXPECT_EQ(game.fixture.env.reloads, 1);
-}
-
-TEST(AutoTuneTogether, AnEeBoundGameWithTheIopThreadAlreadyOnGetsTheGovernorAndKeepsItInTheFile)
+TEST(AutoTuneTogether, AnEeBoundGameGetsTheGovernorAndKeepsItInTheFile)
 {
 	Game game;
 	game.governor_available = true;
-	game.fixture.env.game_file.SetBoolValue(SPEED, "iopThread", true); // the IOP thread is on already
+	game.fixture.env.game_file.SetIntValue(SPEED, "IOPThreadChoice", static_cast<int>(ThreadSetting::On)); // the IOP thread is on already
 
 	// The governor takes its time: it warms up for two seconds of game time, waits two windows, steps down,
 	// cools down for two more, and steps again. Nothing changes on the wall until about 12 s after the switch.
@@ -929,7 +765,7 @@ TEST(AutoTuneTogether, AnEeBoundGameWithTheIopThreadAlreadyOnGetsTheGovernorAndK
 
 	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue(SPEED, "DynamicEECycleRate", false), true) << "kept in the file";
 	EXPECT_FALSE(game.fixture.applier.TrialLayer()->ContainsValue(SPEED, "DynamicEECycleRate"));
-	EXPECT_EQ(game.fixture.env.game_file.GetBoolValue(SPEED, "iopThread", false), true) << "the IOP thread was not touched";
+	EXPECT_EQ(game.fixture.env.game_file.GetIntValue(SPEED, "IOPThreadChoice", 0), static_cast<int>(ThreadSetting::On)) << "the IOP thread was not touched";
 	ASSERT_EQ(game.fixture.env.committed.size(), 1u);
 	EXPECT_EQ(std::get<1>(game.fixture.env.committed[0]), "DynamicEECycleRate");
 
@@ -947,7 +783,7 @@ TEST(AutoTuneTogether, AGovernorThatSettlesTooShortWouldHaveBeenRejected)
 	// what the longer settle is for.
 	Game game;
 	game.governor_available = true;
-	game.fixture.env.game_file.SetBoolValue(SPEED, "iopThread", true);
+	game.fixture.env.game_file.SetIntValue(SPEED, "IOPThreadChoice", static_cast<int>(ThreadSetting::On));
 
 	AutoTunePolicy hasty;
 	hasty.governor_settle_game_seconds = 0.0;
@@ -1004,6 +840,7 @@ TEST(AutoTuneTogether, AGpuBoundGameWalksResolutionDownUntilItIsFastEnough)
 TEST(AutoTuneTogether, ALeverThatDoesNotHelpIsUndoneAndNeverTriedAgain)
 {
 	Game game;
+	game.governor_available = true;
 	game.speed_of = [](const FakeEnv&) { return 70.0; }; // nothing changes the speed
 
 	AutoTuneWindow ee_bound;
@@ -1011,17 +848,17 @@ TEST(AutoTuneTogether, ALeverThatDoesNotHelpIsUndoneAndNeverTriedAgain)
 	ee_bound.mtgs_pct = 30.0;
 	game.Play(ee_bound, 300.0);
 
-	EXPECT_FALSE(game.fixture.env.game_file.ContainsValue(SPEED, "iopThread"));
-	EXPECT_FALSE(game.fixture.applier.TrialLayer()->ContainsValue(SPEED, "iopThread"));
+	EXPECT_FALSE(game.fixture.env.game_file.ContainsValue(SPEED, "DynamicEECycleRate"));
+	EXPECT_FALSE(game.fixture.applier.TrialLayer()->ContainsValue(SPEED, "DynamicEECycleRate"));
 	const std::vector<AutoTuneRejection> persisted = AutoTune::ReadRejected(game.fixture.env.game_file);
 	ASSERT_EQ(persisted.size(), 1u);
-	EXPECT_EQ(persisted[0].lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(persisted[0].lever, AutoTuneLever::EeGovernor);
 
 	const auto count = [&](const std::string& text) {
 		return std::count_if(game.fixture.env.messages.begin(), game.fixture.env.messages.end(),
 			[&](const std::string& m) { return m.find(text) != std::string::npos; });
 	};
-	EXPECT_EQ(count("trying IOP thread"), 1);
+	EXPECT_EQ(count("trying EE governor"), 1);
 	EXPECT_EQ(count("did not help"), 1);
 	EXPECT_EQ(count("nothing left to try"), 1);
 }
@@ -1148,7 +985,7 @@ TEST(AutoTuneGameFile, DescribeAndResetWorkOnTheFileWithoutAVm)
 		ini.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 		ini.SetBoolValue("EmuCore/Gamefixes", "XgKickHack", true);
 		AutoTune::Commit(ini, AutoTuneLever::Resolution, 2.0, 0.12);
-		AutoTune::Commit(ini, AutoTuneLever::IopThread, 1.0, 0.18);
+		AutoTune::Commit(ini, AutoTuneLever::EeGovernor, 1.0, 0.18);
 		ASSERT_TRUE(ini.Save());
 	}
 
@@ -1163,7 +1000,7 @@ TEST(AutoTuneGameFile, DescribeAndResetWorkOnTheFileWithoutAVm)
 	INISettingsInterface after(path);
 	ASSERT_TRUE(after.Load());
 	EXPECT_EQ(after.GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
-	EXPECT_FALSE(after.ContainsValue(SPEED, "iopThread"));
+	EXPECT_FALSE(after.ContainsValue(SPEED, "DynamicEECycleRate"));
 	EXPECT_TRUE(after.GetBoolValue("EmuCore/Gamefixes", "XgKickHack", false));
 	EXPECT_TRUE(AutoTune::DescribeForGame(kSerial, kCrc).empty());
 
@@ -1236,7 +1073,7 @@ TEST(AutoTuneGameFile, AGameWhoseSettingsLiveInTheOldCrcFileIsFoundThere)
 	const std::string legacy = VMManager::GetGameSettingsPath({}, kCrc);
 	{
 		INISettingsInterface ini(legacy);
-		AutoTune::Commit(ini, AutoTuneLever::IopThread, 1.0, 0.18);
+		AutoTune::Commit(ini, AutoTuneLever::EeGovernor, 1.0, 0.18);
 		ASSERT_TRUE(ini.Save());
 	}
 	EXPECT_EQ(AutoTune::DescribeForGame(kSerial, kCrc).size(), 1u);

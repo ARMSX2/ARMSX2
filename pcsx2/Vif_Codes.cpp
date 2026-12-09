@@ -41,7 +41,10 @@ __ri void vifExecQueue(int idx)
 	if (!idx)
 		vu0ExecMicro(vif0.queued_pc);
 	else
+	{
+		vu1CountProgramStart();
 		vu1ExecMicro(vif1.queued_pc);
+	}
 
 	// Hack for Wakeboarding Unleashed, game runs a VU program in parallel with a VIF unpack list.
 	// The start of the VU program clears the VU memory, while VIF populates it from behind, so we need to get the clear out of the way.

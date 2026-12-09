@@ -249,7 +249,8 @@ void GSDownloadTextureMTL::Flush()
 		return;
 	}
 
-	// Asynchrous readback, but the GPU isn't done yet.
+	// Asynchrous readback, but the GPU isn't done yet: a wait on the GPU out of turn.
+	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	if (GSConfig.HWSpinCPUForReadbacks)
 	{
 		do

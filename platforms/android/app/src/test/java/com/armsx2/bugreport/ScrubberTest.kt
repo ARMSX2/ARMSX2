@@ -136,10 +136,10 @@ class ScrubberTest {
     @Test
     fun settingsLoseCredentialKeysAtAnyDepth() {
         val settings = JSONObject(
-            """{"mtvu":true,"raToken":"abc","nested":{"Password":"x","upscale":2,"list":[{"loginName":"bob","ok":1}]},"romPath":"$root/bios/x.bin"}""",
+            """{"vuAot":true,"raToken":"abc","nested":{"Password":"x","upscale":2,"list":[{"loginName":"bob","ok":1}]},"romPath":"$root/bios/x.bin"}""",
         )
         val out = scrubber.settings(settings)
-        assertTrue(out.getBoolean("mtvu"))
+        assertTrue(out.getBoolean("vuAot"))
         assertFalse(out.has("raToken"))
         assertFalse(out.getJSONObject("nested").has("Password"))
         assertEquals(2, out.getJSONObject("nested").getInt("upscale"))
@@ -210,13 +210,13 @@ class ScrubberTest {
     @Test
     fun settingsDropTheRoomCodeAndMicrophoneNames() {
         val settings = JSONObject(
-            """{"localLinkRoomCode":"ABCD","micDevice1":"Pixel Buds of Brian","micDevice2":"","mtvu":true}""",
+            """{"localLinkRoomCode":"ABCD","micDevice1":"Pixel Buds of Brian","micDevice2":"","vuAot":true}""",
         )
         val out = scrubber.settings(settings)
         assertFalse(out.has("localLinkRoomCode"))
         assertFalse(out.has("micDevice1"))
         assertFalse(out.has("micDevice2"))
-        assertTrue(out.getBoolean("mtvu"))
+        assertTrue(out.getBoolean("vuAot"))
     }
 
     @Test

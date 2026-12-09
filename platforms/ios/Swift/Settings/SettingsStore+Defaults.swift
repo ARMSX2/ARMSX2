@@ -62,7 +62,7 @@ extension SettingsStore {
         fastCDVD = false
         eeCycleRate = 0
         vu1Instant = true
-        mtvu = true
+        vu1ThreadChoice = 0     // Auto
         waitLoop = true
         intcStat = true
         eeCycleSkip = 0
@@ -89,7 +89,6 @@ extension SettingsStore {
         vu0Recompiler = true
         vu1Recompiler = false
         vu1Instant = false
-        mtvu = false
         fastmem = false
     }
 
@@ -100,7 +99,6 @@ extension SettingsStore {
         vu0Recompiler = false
         vu1Recompiler = false
         vu1Instant = false
-        mtvu = false
         fastmem = false
     }
 
@@ -112,7 +110,7 @@ extension SettingsStore {
         renderer = 17           // Metal
         upscaleMultiplier = 1.0 // Native PS2
         textureFiltering = 2    // Bilinear (PS2)
-        backThreadMode = 0            // Disabled
+        gsSplitChoice = 0       // Auto
         hardwareMipmapping = true
         fxaa = false
         casMode = 0             // Disabled

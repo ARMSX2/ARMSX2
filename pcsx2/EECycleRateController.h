@@ -44,6 +44,10 @@ struct EECycleRateWindowSample
 	// Fraction of the window's frames whose active wall time exceeded target.
 	float late_ratio = 0;
 
+	// The game's speed over the window: its target time over the wall time it took (1.0 is real time). 0 when not
+	// known, which counts as slow: a downshift then rests on the four gates alone.
+	float speed_ratio = 0;
+
 	// (Sum of active wall time - time blocked on the GS or VU1 threads) / sum of
 	// target time. This is the "the EE thread is the cost" signal: a GS-bound frame
 	// burns wall time without the EE having anything to give back.
@@ -78,6 +82,14 @@ struct EECycleRateEligibility
 	// The configured selector. The floor is max(-3, baseline - max_steps_down) and
 	// the ceiling is the baseline itself.
 	s8 baseline = 0;
+
+	// The governor is the last resort. Another tuner has something left to try or is measuring (the thread
+	// placement controller has an untried switch, a trial, a second look or a settle; auto-tune has a lever left
+	// or is measuring one other than the governor): the governor counts nothing and takes no step, and a rate it
+	// had lowered goes back to the baseline, unless a trial is in flight (`trial_in_flight`), which the change would
+	// land inside.
+	bool others_first = false;
+	bool trial_in_flight = false;
 };
 
 enum class EECycleRateDecision : u8
@@ -106,26 +118,34 @@ struct EECycleRatePolicy
 	// cache rebuild the transition costs.
 	double cooldown_seconds = 2.0;
 
-	// A downshift needs all four of these, together, for downshift_dwell windows.
+	// A downshift needs all five of these, together, in downshift_dwell windows in a row: 5 s of game time, so a
+	// stream or load hitch of 1 to 3 s, or the dip a single missed deadline makes, is not a reason. Any other window
+	// starts the count again. The speed is the placement controller's line for slow.
 	float overload_p90 = 0.95f;
 	float overload_late = 0.20f;
 	float min_own_time = 0.70f;
 	float max_blocked = 0.25f;
-	u32 downshift_dwell = 2;
+	float slow_speed = 0.95f;
+	u32 downshift_dwell = 10;
 
-	// An upshift needs both of these for upshift_dwell windows. It does not need
-	// guest demand: returning to the player's configured rate is the neutral act.
-	float headroom_p90 = 0.75f;
-	u32 upshift_dwell = 4;
+	// An upshift needs no late frame and a p90 that leaves a margin once the EE does the step's extra work: p90
+	// times the step's work ratio (UpshiftWorkRatio: 1.25 from -1 to 0) at most upshift_p90, in upshift_dwell
+	// windows in a row (30 s of game time; any other window starts the count again). A step up taken back by a step
+	// down within twice its stretch doubles the stretch the next upshift needs (30, 60, 120, 240 s); past backoff_cap
+	// times there is no step up until the next lifecycle reset, and the game stays at the lower rate.
+	float upshift_p90 = 0.85f;
+	u32 upshift_dwell = 60;
+	u32 backoff_cap = 8;
 
 	// After a downshift's cooldown, the next effectiveness_windows valid windows must
 	// show a mean p90 at or below the pre-downshift p90 scaled by
 	// (1 - effectiveness_margin), or the step is given back. Giving it back also
-	// inhibits downshifts for ineffective_hold_seconds, which stops a walk to the
-	// floor when the bottleneck is somewhere the EE selector cannot reach.
+	// inhibits downshifts for ineffective_hold_seconds, doubled for each step given back (30, 60, 120, 240 s; past
+	// backoff_cap times, no step down until the next lifecycle reset), which stops a walk to the floor, and a game
+	// alternating, when the bottleneck is somewhere the EE selector cannot reach.
 	float effectiveness_margin = 0.05f;
 	u32 effectiveness_windows = 2;
-	double ineffective_hold_seconds = 10.0;
+	double ineffective_hold_seconds = 30.0;
 
 	u32 max_steps_down = 2;
 };
@@ -144,6 +164,10 @@ public:
 		// Sitting out cooldown_seconds of target time after a transition.
 		Cooldown,
 	};
+
+	// How much more EE work a frame holds one step up from `selector`: the cycles charged per block at the two rates
+	// (Interpreter.cpp, recompiler: 4/32 at 0, 5/32 at -1, 7/32 at -2, 9/32 at -3). 1 at or above 0.
+	static float UpshiftWorkRatio(s8 selector);
 
 	// Diagnostics only. A copy, so a caller can publish it without holding a
 	// reference into controller state.
@@ -173,6 +197,12 @@ public:
 	// and starts warm-up. The caller is expected to restore the baseline itself at
 	// the same seam; the controller does not emit a decision from here.
 	void Reset(s8 baseline);
+
+	// A pause or a resume: the window in progress spans time the guest did not run, and the caller restores the
+	// baseline. Like Reset, except that the backoff stays (the next upshift's stretch, the downshift inhibit and how
+	// it grows): it was learned about the game, which a pause does not change. A state load, a reset or another game
+	// is a Reset.
+	void Restart(s8 baseline);
 
 	EECycleRateDecision Update(const EECycleRateWindowSample& sample, const EECycleRateEligibility& eligibility);
 
@@ -227,6 +257,13 @@ private:
 	// Target-time still owed before another downshift may be considered. Set by an
 	// ineffective verdict, drained by every usable window in any state.
 	double m_downshift_inhibit_seconds = 0.0;
+
+	// Backoff: the next upshift's dwell is upshift_dwell times m_upshift_factor, and the next ineffective step's
+	// inhibit ineffective_hold_seconds times m_inhibit_factor. m_up_since counts target time since the last step up
+	// (negative: none yet).
+	u32 m_upshift_factor = 1;
+	u32 m_inhibit_factor = 1;
+	double m_up_since = -1.0;
 
 	float m_last_p90 = 0;
 	u32 m_transitions = 0;

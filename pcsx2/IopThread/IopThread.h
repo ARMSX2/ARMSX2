@@ -198,6 +198,13 @@ namespace IopThread
 	/// and the EE does not have to wake it. The watch waits in WFE, so it holds the core without spinning it.
 	inline constexpr u32 kDefaultIdleSpinNs = 500'000;
 
+	/// The watch while the IOP thread's wait group sleeps (Placement::WaitGroup::IOPForWork): 50 us, still over the
+	/// gap between two publishes, so the IOP keeps up with a running EE without a wake-up, but it sleeps at every EE
+	/// stall longer than that, and the EE wakes it when it runs again. What that costs the EE is why the default is
+	/// 500 us (a 200 us watch measured 3 to 9% better than 50 us in single runs, uncapped); at full speed with
+	/// headroom the placement controller measures whether the saved watch is worth it.
+	inline constexpr u32 kSleepingIdleWatchNs = 50'000;
+
 	/// The barrier of the sleep handshake (see "Going to sleep" at the top of this file).
 	enum class SleepBarrier : u8
 	{

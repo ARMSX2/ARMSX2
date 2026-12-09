@@ -8,7 +8,7 @@
 //
 //   [AutoTune]
 //   Change.0 = resolution|EmuCore/GS|upscale_multiplier|=3|2|0.1210
-//   Change.1 = iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1830
+//   Change.1 = ee-governor|EmuCore/Speedhacks|DynamicEECycleRate|~|true|0.1830
 //   Rejected.0 = blending@0
 //
 // A Change line is `lever|section|key|original|new|gain`. The original is `=<text>` when the file had the
@@ -30,6 +30,8 @@ class SettingsInterface;
 
 namespace AutoTune
 {
+	/// The section holds Change and Rejected lines only. Any other line in it (the thread placement's, or the Version
+	/// of earlier builds) is not read, and goes the next time the record is written.
 	inline constexpr const char* kStoreSection = "AutoTune";
 
 	struct LeverKey

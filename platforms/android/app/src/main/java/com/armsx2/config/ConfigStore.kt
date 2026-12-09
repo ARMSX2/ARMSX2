@@ -60,6 +60,59 @@ object ConfigStore {
     internal const val BACKUP_FILENAME = "armsx2-settings.json"
     private fun keyForGame(serial: String) = "config.game.$serial"
 
+    /** Per-game fields no setting reads any more. A blob that still holds them (the thread switches
+     *  of one imported after [migrateGameThreadChoices] ran, the Affinity Control Mode of any) loses
+     *  them at its next save instead of pinning them again. */
+    private val RETIRED_GAME_FIELDS = setOf("mtvu", "iopThread", "gsBackThreadMode", "affinityMode")
+
+    /** A game's on/off thread switches as older builds stored them, each with the choice that replaced it. */
+    private val OLD_THREAD_SWITCHES = listOf(
+        "mtvu" to "vu1ThreadChoice",
+        "iopThread" to "iopThreadChoice",
+        "gsBackThreadMode" to "gsSplitChoice",
+    )
+
+    /** An old switch's value: mtvu and iopThread were booleans, gsBackThreadMode a number with 0 for off. */
+    private fun oldSwitchOn(value: Any?): Boolean? = when (value) {
+        is Boolean -> value
+        is Number -> value.toInt() != 0
+        else -> null
+    }
+
+    /**
+     * [blob], a game's own settings, with its old thread switches turned into the Auto/On/Off choices, or null when it
+     * has none. A blob holds a field only because the player set it for that game, so an old on is On and an old off
+     * is Off. A choice the blob already holds stays.
+     *
+     * Auto-tune also wrote iopThread and gsBackThreadMode into a game's blob. Where [priors] (AutoTuneStore's record of
+     * what it committed, and of the player's value before) says the blob still holds auto-tune's value, the player's
+     * earlier value is used, and none when there was none.
+     */
+    internal fun withThreadChoicesMigrated(blob: JSONObject, priors: JSONObject?): JSONObject? {
+        if (OLD_THREAD_SWITCHES.none { blob.has(it.first) }) return null
+        val out = JSONObject(blob.toString())
+        for ((old, choice) in OLD_THREAD_SWITCHES) {
+            if (!out.has(old)) continue
+            var on = oldSwitchOn(out.get(old))
+            out.remove(old)
+            if (out.has(choice)) continue
+            val record = priors?.optJSONObject(old)
+            if (record != null && record.has("committed") && oldSwitchOn(record.get("committed")) == on)
+                on = if (record.has("prior")) oldSwitchOn(record.get("prior")) else null
+            on?.let { out.put(choice, if (it) Settings.THREAD_ON else Settings.THREAD_OFF) }
+        }
+        return out
+    }
+
+    /** Every game's old thread switches moved to its choices ([withThreadChoicesMigrated]). A moved game no longer has
+     *  the old fields, so each moves once. */
+    fun migrateGameThreadChoices() {
+        val moved = allOverrides().mapNotNull { (key, blob) ->
+            withThreadChoicesMigrated(blob, AutoTuneStore.loadPriors(key))?.let { key to it }
+        }.toMap()
+        if (moved.isNotEmpty()) importSettings(moved)
+    }
+
     fun loadGlobal(): Settings {
         val raw = MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)
         var parsed = if (raw != null) {
@@ -199,7 +252,6 @@ object ConfigStore {
      */
     fun seedFreshInstallDefaults(
         context: android.content.Context,
-        iopThreadDefaultOn: (mtvu: Boolean) -> Boolean = { com.armsx2.DeviceTier.iopThreadDefault(it) },
         hasVulkan11: () -> Boolean = { deviceHasVulkan11(context) },
     ) {
         if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) != null) return
@@ -208,7 +260,7 @@ object ConfigStore {
         // on too many setups. Everyone starts on PCSX2's two-frame queue and can opt in from the
         // Performance tab. Settings.vsyncQueueSize already defaults to 2, so this just materialises
         // the global save that the rest of the config layer keys "is this a fresh install?" off.
-        saveGlobal(freshInstallSettings(iopThreadDefaultOn, hasVulkan11()))
+        saveGlobal(freshInstallSettings(hasVulkan11()))
     }
 
     /** Whether the system Vulkan driver reports version 1.1 or newer, the version the Vulkan renderer asks for.
@@ -218,20 +270,12 @@ object ConfigStore {
     }.getOrDefault(true)
 
     /**
-     * The settings a new install starts with: [Settings] defaults, with the IOP thread on where the device's performance
-     * tier is two or three cores ([com.armsx2.DeviceTier.iopThreadDefault]). The rule is [iopThreadDefaultOn], given the
-     * MTVU setting the install starts with. The renderer is the default Vulkan, or Auto on a device without Vulkan 1.1
-     * ([hasVulkan11] false), where an explicit Vulkan pick could not start a game.
+     * The settings a new install starts with: [Settings] defaults, with the renderer the default Vulkan, or Auto on a
+     * device without Vulkan 1.1 ([hasVulkan11] false), where an explicit Vulkan pick could not start a game.
      */
-    internal fun freshInstallSettings(iopThreadDefaultOn: (mtvu: Boolean) -> Boolean): Settings =
-        freshInstallSettings(iopThreadDefaultOn, hasVulkan11 = true)
-
-    internal fun freshInstallSettings(iopThreadDefaultOn: (mtvu: Boolean) -> Boolean, hasVulkan11: Boolean): Settings {
+    internal fun freshInstallSettings(hasVulkan11: Boolean): Settings {
         val defaults = Settings()
-        return defaults.copy(
-            cpu = defaults.cpu.copy(iopThread = iopThreadDefaultOn(defaults.cpu.mtvu)),
-            output = if (hasVulkan11) defaults.output else defaults.output.copy(renderer = "auto"),
-        )
+        return if (hasVulkan11) defaults else defaults.copy(output = defaults.output.copy(renderer = "auto"))
     }
 
     // Migration 1 (config.migrated.lowLatencyDefault) flipped existing capable devices ON. It is
@@ -256,20 +300,6 @@ object ConfigStore {
         if (g.hwFixes.vsyncQueueSize == 0) saveGlobal(g.copy(hwFixes = g.hwFixes.copy(vsyncQueueSize = 2)))
     }
 
-    private const val KEY_AFFINITY_PERF_CORES_MIGRATED = "config.migrated.affinityPerfCores"
-    /**
-     * One-time move of existing installs from Affinity Control Mode 0 (Disabled) to 7
-     * (Performance Cores), which is now the default.
-     *
-     * Only 0 is touched. Modes 1-6 are explicit per-core placements that somebody went looking
-     * for, so they are left exactly as they are.
-     *
-     * Caveat, deliberately accepted (same shape as migrateLowLatencyOff): a stored 0 cannot be
-     * told apart from a deliberate "Disabled", because the old default wrote 0 for everyone. Anyone
-     * who genuinely wanted Disabled has to set it once more. That is judged acceptable because
-     * mode 7 self-disables on any device where the performance tier cannot be resolved or is too
-     * narrow to hold the emu threads, so the worst case is the behaviour they already had.
-     */
     /**
      * One-time: carry the RetroAchievements options over from the native config into global
      * settings, where they now live so a game can have its own (Settings.achievements.hardcore and
@@ -293,15 +323,6 @@ object ConfigStore {
         }
     }
 
-    fun migrateAffinityPerfCores(context: android.content.Context) {
-        if (MainActivityRuntime.prefs.getBoolean(KEY_AFFINITY_PERF_CORES_MIGRATED, false)) return
-        MainActivityRuntime.prefs.edit().putBoolean(KEY_AFFINITY_PERF_CORES_MIGRATED, true).apply()
-        // Fresh installs are handled by seedFreshInstallDefaults; only touch an existing global save.
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
-        val g = loadGlobal()
-        if (g.output.affinityMode == 0) saveGlobal(g.copy(output = g.output.copy(affinityMode = 7)))
-    }
-
     private const val KEY_IOP_THREAD_LAG_MIGRATED = "config.migrated.iopThreadLag"
 
     /** What [CpuSettings.iopThreadLag] defaulted to before it became one frame (IopThread::kDefaultSettingLag). */
@@ -309,14 +330,13 @@ object ConfigStore {
 
     /**
      * [settings] with an iopThreadLag of exactly [IOP_THREAD_LAG_OLD_DEFAULT] moved to the current default, one frame.
-     * Any other lag stays, and so does everything else: the IOP thread setting is off by default and is not touched.
+     * Any other lag stays, and so does everything else.
      * Returns [settings] itself when nothing changes.
      *
      * The old default cannot be told from a choice. Settings.toJson wrote every field, so a global save holds
      * iopThreadLag=24576 whether the player picked it or never touched it, and the player who did pick it is moved
-     * with the rest, once. That is the accepted cost (the same as [migrateAffinityPerfCores]): after this has run, a
-     * lag the player picks, 24576 included, stays. The lag matters because a game the game database turns the IOP
-     * thread on for runs with the global lag.
+     * with the rest, once. That is the accepted cost: after this has run, a
+     * lag the player picks, 24576 included, stays.
      */
     internal fun withIopThreadLagMigrated(settings: Settings): Settings {
         if (settings.cpu.iopThreadLag != IOP_THREAD_LAG_OLD_DEFAULT) return settings
@@ -340,38 +360,6 @@ object ConfigStore {
         if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
         val global = loadGlobal()
         val migrated = withIopThreadLagMigrated(global)
-        if (migrated !== global) saveGlobal(migrated)
-    }
-
-    private const val KEY_IOP_THREAD_NARROW_TIER_MIGRATED = "config.migrated.iopThreadNarrowTier"
-
-    /**
-     * [settings] with the IOP thread turned on, when [hostDefaultsOn] says the thread now starts on for this device (two or
-     * three fast cores and the core can run it). A device where it does not keeps [settings] as they are, saved off or on,
-     * and so does one where it is saved on. Returns [settings] itself when nothing changes.
-     *
-     * The old default cannot be told from a choice: Settings.toJson wrote every field, so a global save holds
-     * iopThread=false whether the player turned it off or never touched it. The player who did turn it off on such a
-     * device is moved with the rest, once (the accepted cost, as in [migrateIopThreadLag]); after
-     * config.migrated.iopThreadNarrowTier is set, turning it off again is a choice that stays.
-     */
-    internal fun withIopThreadNarrowTierMigrated(settings: Settings, hostDefaultsOn: Boolean): Settings =
-        if (hostDefaultsOn && !settings.cpu.iopThread) settings.copy(cpu = settings.cpu.copy(iopThread = true)) else settings
-
-    /**
-     * One-time: on a device whose performance tier is two or three cores, moves the stored global IOP thread setting from
-     * off to on (see [withIopThreadNarrowTierMigrated]). Its mark is its own, apart from the lag move's. Like that one it
-     * works on `config.global` in SharedPreferences and leaves the per-game blobs alone: an iopThread in one is that game's
-     * own choice. [hostDefaultOn] is the device's answer for the stored MTVU setting; the app asks the core
-     * ([com.armsx2.DeviceTier.iopThreadDefault]), a test passes its own.
-     */
-    fun migrateIopThreadNarrowTier(hostDefaultOn: (mtvu: Boolean) -> Boolean = { com.armsx2.DeviceTier.iopThreadDefault(it) }) {
-        if (MainActivityRuntime.prefs.getBoolean(KEY_IOP_THREAD_NARROW_TIER_MIGRATED, false)) return
-        MainActivityRuntime.prefs.edit().putBoolean(KEY_IOP_THREAD_NARROW_TIER_MIGRATED, true).apply()
-        // A genuinely empty install has no save to move; a fresh install is seeded by seedFreshInstallDefaults.
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) == null) return
-        val global = loadGlobal()
-        val migrated = withIopThreadNarrowTierMigrated(global, hostDefaultOn(global.cpu.mtvu))
         if (migrated !== global) saveGlobal(migrated)
     }
 
@@ -491,7 +479,7 @@ object ConfigStore {
             if (updated.emuCore.pineEnabled != global.emuCore.pineEnabled || updated.emuCore.pineSlot != global.emuCore.pineSlot)
                 saveGlobal(global.copy(emuCore = global.emuCore.copy(pineEnabled = updated.emuCore.pineEnabled, pineSlot = updated.emuCore.pineSlot)))
             val full = updated.toJson()
-            val existing = loadOverrides(serial)
+            val existing = loadOverrides(serial)?.apply { RETIRED_GAME_FIELDS.forEach { remove(it) } }
             val changedNow = LinkedHashSet<String>()
             previous?.let { Settings.diff(it, updated).keys().forEach { k -> changedNow.add(k) } }
             val overrides = if (previous != null) {

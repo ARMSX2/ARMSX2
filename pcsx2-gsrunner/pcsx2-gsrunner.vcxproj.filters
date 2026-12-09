@@ -9,7 +9,6 @@
   <ItemGroup>
     <ClInclude Include="GSLadder.h" />
     <ClInclude Include="GSReplayPayload.h" />
-    <ClInclude Include="GSRunnerAffinity.h" />
     <ClInclude Include="RenderDocCapture.h" />
   </ItemGroup>
 </Project>

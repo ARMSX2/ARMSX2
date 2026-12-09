@@ -170,6 +170,10 @@ namespace Threading
 		KernelSemaphore m_sema;
 		/// Semaphore for sleeping thread waiting on worker queue empty
 		KernelSemaphore m_empty_sema;
+		/// GetCPUTicks() when the sleeping worker, or the thread sleeping in WaitForEmpty, was last released: how late a
+		/// sleeper ran again is measured from it. Written only on the path that wakes a sleeper.
+		std::atomic<u64> m_work_released{0};
+		std::atomic<u64> m_empty_released{0};
 		/// Current state (see enum below)
 		///
 		/// Isolated to its own cache line: m_state is hammered on every
@@ -219,38 +223,55 @@ namespace Threading
 			// RUNNING_N: Stay in RUNNING_N
 			s32 old = m_state.fetch_add(2, std::memory_order_release);
 			if (old == STATE_SLEEPING)
-				m_sema.Post();
+				ReleaseWorker();
 		}
 
 		/// Checks if there's any work in the queue
 		bool CheckForWork();
-		/// Wait for work to be added to the queue
-		void WaitForWork();
-		/// Wait for work to be added to the queue, spinning for a bit before sleeping the thread
-		void WaitForWorkWithSpin();
+		/// Wait for work to be added to the queue. Returns how long after NotifyOfWork released it the thread ran again,
+		/// in GetCPUTicks() units, when it slept; 0 when it did not.
+		u64 WaitForWork();
+		/// Wait for work to be added to the queue, spinning for a bit before sleeping the thread. True when the spin found
+		/// the work; false when the work was there already or the thread slept.
+		bool WaitForWorkWithSpin();
 		/// Wait for the worker thread to finish processing all entries in the queue or die
-		/// Returns false if the thread is dead
-		bool WaitForEmpty();
+		/// Returns false if the thread is dead. `late`, if given, gets how long after the worker released this thread it
+		/// ran again (GetCPUTicks() units), 0 when it did not sleep.
+		bool WaitForEmpty(u64* late = nullptr);
 		/// Wait for the worker thread to finish processing all entries in the queue or die, spinning a bit before sleeping the thread
-		/// Returns false if the thread is dead
-		bool WaitForEmptyWithSpin();
+		/// Returns false if the thread is dead. `caught`, if given, is set true when the spin saw the queue empty; false when
+		/// it was empty already or the thread slept.
+		bool WaitForEmptyWithSpin(bool* caught = nullptr);
 		/// Called by the worker thread to notify others of its death
 		/// Dead threads don't process work, and WaitForEmpty will return instantly even though there may be work in the queue
 		void Kill();
 		/// Reset the semaphore to the initial state
 		/// Should be called by the worker thread if it restarts after dying
 		void Reset();
+
+	private:
+		/// Stamp the release and wake the sleeping worker, or the thread sleeping in WaitForEmpty.
+		void ReleaseWorker();
+		void ReleaseEmptyWaiter();
 	};
 
 	/// A semaphore that definitely has a fast userspace path
 	class alignas(__cachelinesize) UserspaceSemaphore
 	{
 		KernelSemaphore m_sema;
+		/// GetCPUTicks() when a Post last released a sleeping waiter (Wait()'s lateness). Written only on that path, and
+		/// kept off the counter's line.
+		std::atomic<u64> m_released{0};
 		/// Isolated to its own cache line: m_counter is hot (Post/Wait fast path,
 		/// WaitWithSpin spins on .load()) while m_sema is touched only on the
 		/// slow blocking fallback. Sharing a line caused cross-core invalidation
 		/// of m_sema state on every counter tick.
 		alignas(__cachelinesize) std::atomic<int32_t> m_counter{0};
+
+		/// Stamp the release and wake `count` sleeping waiters.
+		void Release(int count);
+		/// Sleep in the kernel until a Post; how long after its release this thread ran again.
+		u64 SleepUntilPosted();
 
 	public:
 		UserspaceSemaphore() = default;
@@ -259,7 +280,7 @@ namespace Threading
 		void Post()
 		{
 			if (m_counter.fetch_add(1, std::memory_order_release) < 0)
-				m_sema.Post();
+				Release(1);
 		}
 
 		/// Post `count` times atomically. Used to batch signals to a single
@@ -277,17 +298,16 @@ namespace Threading
 				return;
 			const int prev = m_counter.fetch_add(count, std::memory_order_release);
 			if (prev < 0)
-			{
-				const int to_wake = std::min(count, -prev);
-				for (int i = 0; i < to_wake; i++)
-					m_sema.Post();
-			}
+				Release(std::min(count, -prev));
 		}
 
-		void Wait()
+		/// Returns how long after a Post released it this thread ran again, in GetCPUTicks() units, when it slept; 0
+		/// when it did not.
+		u64 Wait()
 		{
 			if (m_counter.fetch_sub(1, std::memory_order_acquire) <= 0)
-				m_sema.Wait();
+				return SleepUntilPosted();
+			return 0;
 		}
 
 		/// Adaptive spin-before-block. Same semantics as Wait(), but spends up
@@ -303,7 +323,9 @@ namespace Threading
 		/// way a fetch_sub-then-rollback would. If the spin window expires
 		/// without seeing a positive counter, fall through to the same code
 		/// path as Wait() (fetch_sub + m_sema.Wait()).
-		void WaitWithSpin();
+		///
+		/// True when it took a Post that came while it spun; false when one was there already or the thread slept.
+		bool WaitWithSpin();
 
 		bool TryWait()
 		{

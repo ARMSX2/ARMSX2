@@ -4,6 +4,7 @@
 #include "common/Threading.h"
 #include "common/Assertions.h"
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 
 #ifdef _WIN32
 #include "common/RedtapeWindows.h"
@@ -16,6 +17,29 @@
 // --------------------------------------------------------------------------------------
 //  Semaphore Implementations
 // --------------------------------------------------------------------------------------
+
+namespace
+{
+	/// How long after the stamped release the calling thread runs again, in GetCPUTicks() units.
+	u64 SinceRelease(const std::atomic<u64>& released)
+	{
+		const u64 now = GetCPUTicks();
+		const u64 at = released.load(std::memory_order_relaxed);
+		return now > at ? now - at : 0;
+	}
+} // namespace
+
+void Threading::WorkSema::ReleaseWorker()
+{
+	m_work_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	m_sema.Post();
+}
+
+void Threading::WorkSema::ReleaseEmptyWaiter()
+{
+	m_empty_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	m_empty_sema.Post();
+}
 
 bool Threading::WorkSema::CheckForWork()
 {
@@ -36,13 +60,13 @@ bool Threading::WorkSema::CheckForWork()
 
 	// this means we're empty, so notify any waiters
 	if (value & STATE_FLAG_WAITING_EMPTY)
-		m_empty_sema.Post();
+		ReleaseEmptyWaiter();
 
 	// no work to do
 	return false;
 }
 
-void Threading::WorkSema::WaitForWork()
+u64 Threading::WorkSema::WaitForWork()
 {
 	// State change:
 	// SLEEPING, SPINNING: This is the worker thread and it's clearly not asleep or spinning, so these states should be impossible
@@ -55,14 +79,17 @@ void Threading::WorkSema::WaitForWork()
 	if (IsReadyForSleep(value))
 	{
 		if (value & STATE_FLAG_WAITING_EMPTY)
-			m_empty_sema.Post();
+			ReleaseEmptyWaiter();
 		m_sema.Wait();
+		const u64 late = SinceRelease(m_work_released);
 		// Acknowledge any additional work added between wake up request and getting here
 		m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
+		return late;
 	}
+	return 0;
 }
 
-void Threading::WorkSema::WaitForWorkWithSpin()
+bool Threading::WorkSema::WaitForWorkWithSpin()
 {
 	s32 value = m_state.load(std::memory_order_relaxed);
 	pxAssert(!IsDead(value));
@@ -71,11 +98,13 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 		if (m_state.compare_exchange_weak(value, STATE_SPINNING, std::memory_order_release, std::memory_order_relaxed))
 		{
 			if (value & STATE_FLAG_WAITING_EMPTY)
-				m_empty_sema.Post();
+				ReleaseEmptyWaiter();
 			value = STATE_SPINNING;
 			break;
 		}
 	}
+	const bool spun = value < 0;
+	bool slept = false;
 	u32 waited = 0;
 	while (value < 0)
 	{
@@ -84,16 +113,19 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 			if (!m_state.compare_exchange_weak(value, STATE_SLEEPING, std::memory_order_relaxed))
 				continue;
 			m_sema.Wait();
+			slept = true;
 			break;
 		}
 		waited += ShortSpinOn(m_state, value);
 		value = m_state.load(std::memory_order_relaxed);
 	}
+	AddSpinTime(waited);
 	// Clear back to STATE_RUNNING_0 (but preserve waiting empty flag)
 	m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
+	return spun && !slept;
 }
 
-bool Threading::WorkSema::WaitForEmpty()
+bool Threading::WorkSema::WaitForEmpty(u64* late)
 {
 	s32 value = m_state.load(std::memory_order_acquire);
 	while (true)
@@ -106,24 +138,36 @@ bool Threading::WorkSema::WaitForEmpty()
 	}
 	pxAssertMsg(!(value & STATE_FLAG_WAITING_EMPTY), "Multiple threads attempted to wait for empty (not currently supported)");
 	m_empty_sema.Wait();
+	if (late)
+		*late = SinceRelease(m_empty_released);
 	return !IsDead(m_state.load(std::memory_order_relaxed));
 }
 
-bool Threading::WorkSema::WaitForEmptyWithSpin()
+bool Threading::WorkSema::WaitForEmptyWithSpin(bool* caught)
 {
 	s32 value = m_state.load(std::memory_order_acquire);
 	u32 waited = 0;
+	bool spun = false;
 	while (true)
 	{
 		if (value < 0)
+		{
+			AddSpinTime(waited);
+			if (caught)
+				*caught = spun;
 			return !IsDead(value); // STATE_SLEEPING or STATE_SPINNING, queue is empty!
+		}
 		if (waited > SPIN_TIME_NS && m_state.compare_exchange_weak(value, value | STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire))
 			break;
 		waited += ShortSpinOn(m_state, value);
+		spun = true;
 		value = m_state.load(std::memory_order_acquire);
 	}
+	AddSpinTime(waited);
 	pxAssertMsg(!(value & STATE_FLAG_WAITING_EMPTY), "Multiple threads attempted to wait for empty (not currently supported)");
 	m_empty_sema.Wait();
+	if (caught)
+		*caught = false;
 	return !IsDead(m_state.load(std::memory_order_relaxed));
 }
 
@@ -131,7 +175,7 @@ void Threading::WorkSema::Kill()
 {
 	s32 value = m_state.exchange(std::numeric_limits<s32>::min(), std::memory_order_release);
 	if (value & STATE_FLAG_WAITING_EMPTY)
-		m_empty_sema.Post();
+		ReleaseEmptyWaiter();
 }
 
 void Threading::WorkSema::Reset()
@@ -139,13 +183,27 @@ void Threading::WorkSema::Reset()
 	m_state = STATE_RUNNING_0;
 }
 
-void Threading::UserspaceSemaphore::WaitWithSpin()
+void Threading::UserspaceSemaphore::Release(int count)
+{
+	m_released.store(GetCPUTicks(), std::memory_order_relaxed);
+	for (int i = 0; i < count; i++)
+		m_sema.Post();
+}
+
+u64 Threading::UserspaceSemaphore::SleepUntilPosted()
+{
+	m_sema.Wait();
+	return SinceRelease(m_released);
+}
+
+bool Threading::UserspaceSemaphore::WaitWithSpin()
 {
 	// See header for rationale. The peek-and-CAS spin path is the win — when
 	// the producer is about to Post (within ~50µs), we acquire in user space
 	// and skip the futex syscall entirely.
 	int32_t counter = m_counter.load(std::memory_order_relaxed);
 	u32 waited = 0;
+	bool spun = false;
 	while (true)
 	{
 		while (counter > 0)
@@ -153,17 +211,24 @@ void Threading::UserspaceSemaphore::WaitWithSpin()
 			if (m_counter.compare_exchange_weak(counter, counter - 1,
 				std::memory_order_acquire, std::memory_order_relaxed))
 			{
-				return;
+				AddSpinTime(waited);
+				return spun;
 			}
 		}
 		if (waited >= SPIN_TIME_NS)
 			break;
 		waited += ShortSpinOn(m_counter, counter);
+		spun = true;
 		counter = m_counter.load(std::memory_order_relaxed);
 	}
+	AddSpinTime(waited);
 	// Spin window expired — block in the kernel (same as plain Wait()).
 	if (m_counter.fetch_sub(1, std::memory_order_acquire) <= 0)
+	{
 		m_sema.Wait();
+		return false;
+	}
+	return spun;
 }
 
 #if !defined(__APPLE__) // macOS implementations are in DarwinThreads
@@ -200,7 +265,10 @@ void Threading::KernelSemaphore::Wait()
 #ifdef _WIN32
 	WaitForSingleObject(m_sema, INFINITE);
 #else
-	sem_wait(&m_sema);
+	// sem_wait returns EINTR, with no post taken, when a signal handler runs on this thread: on Android for apps that
+	// target API 24 and later, on Linux for a handler installed without SA_RESTART. Wait again.
+	while (sem_wait(&m_sema) != 0 && errno == EINTR)
+		;
 #endif
 }
 

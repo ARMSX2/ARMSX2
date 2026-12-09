@@ -8,12 +8,14 @@
 #include "MTVU.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
-#include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 
 #include "common/FPControl.h"
 #include "common/HostSys.h"
 #include "common/ScopedGuard.h"
+#include "common/SpinTime.h"
 #include "common/StringUtil.h"
 #include "common/WrappedMemCopy.h"
 
@@ -148,7 +150,7 @@ void MTGS::ShutdownThread()
 void MTGS::ThreadEntryPoint()
 {
 	Threading::SetNameOfCurrentThread("GS");
-	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: hint the GS thread's core (Android)
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::GSFront);
 
 	// GS can hit SMC write traps when executing InitAndReadFIFO
 	// As racey as it sounds, it should be safe, since InitAndReadFIFO is requested and immediately waited for,
@@ -364,16 +366,25 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	// both sides turned every read into two kernel wake-ups. Bounded and learnt (ReadSpinLearner).
 	SetEvent();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
-	if (s_ee_read_spin.ShouldSpin())
+	const bool spins = Placement::WaitSpins(Placement::WaitGroup::EEOnGS);
+	if (spins && s_ee_read_spin.ShouldSpin())
 	{
+		Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
 		const u64 spin_begin = GetCPUTicks();
-		if (!s_sem_event.WaitForEmptyWithSpin())
+		bool caught = false;
+		if (!s_sem_event.WaitForEmptyWithSpin(&caught))
 			pxFailRel("MTGS Thread Died");
 		s_ee_read_spin.Record(GetCPUTicks() - spin_begin);
+		if (caught)
+			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 	}
-	else if (!s_sem_event.WaitForEmpty())
+	else
 	{
-		pxFailRel("MTGS Thread Died");
+		// The learnt rule's own sleeps, in a spinning group, are not the group's sleep.
+		u64 late = 0;
+		if (!s_sem_event.WaitForEmpty(spins ? nullptr : &late))
+			pxFailRel("MTGS Thread Died");
+		Placement::NoteOversleep(Placement::WaitGroup::EEOnGS, late);
 	}
 	EECycleRateSampler::EndGSWait(wait_begin);
 }
@@ -416,17 +427,24 @@ void MTGS::MainLoop()
 		{
 			// After serving a GS-to-EE read the next request of a burst is usually tens of
 			// microseconds away: spin for it before sleeping (see InitAndReadFIFO).
-			if (s_read_fifo_served && s_gs_read_spin.ShouldSpin())
+			if (s_read_fifo_served && Placement::WaitSpins(Placement::WaitGroup::GSForWork) && s_gs_read_spin.ShouldSpin())
 			{
 				s_read_fifo_served = false;
+				Placement::SpinIn group(Placement::WaitGroup::GSForWork);
 				const u64 spin_begin = GetCPUTicks();
-				s_sem_event.WaitForWorkWithSpin();
+				const bool caught = s_sem_event.WaitForWorkWithSpin();
 				s_gs_read_spin.Record(GetCPUTicks() - spin_begin);
+				if (caught)
+					Placement::NoteCaught(Placement::WaitGroup::GSForWork);
 			}
 			else
 			{
+				// Only a wait the group's sleep took from the spin is the sleep's: one after a served read.
+				const bool group_sleep = s_read_fifo_served && !Placement::WaitSpins(Placement::WaitGroup::GSForWork);
 				s_read_fifo_served = false;
-				s_sem_event.WaitForWork();
+				const u64 late = s_sem_event.WaitForWork();
+				if (group_sleep)
+					Placement::NoteOversleep(Placement::WaitGroup::GSForWork, late);
 			}
 		}
 
@@ -554,7 +572,14 @@ void MTGS::MainLoop()
 					if (!vu1Thread.semaXGkick.TryWait())
 					{
 						// Wait for MTVU to complete vu1 program
-						vu1Thread.semaXGkick.WaitWithSpin();
+						if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
+						{
+							Placement::SpinIn group(Placement::WaitGroup::GSForWork);
+							if (vu1Thread.semaXGkick.WaitWithSpin())
+								Placement::NoteCaught(Placement::WaitGroup::GSForWork);
+						}
+						else
+							Placement::NoteOversleep(Placement::WaitGroup::GSForWork, vu1Thread.semaXGkick.Wait());
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
 					GS_Packet gsPack = path.GetGSPacketMTVU(); // Get vu1 program's xgkick packet(s)
@@ -827,10 +852,13 @@ void MTGS::GenericStall(uint size)
 
 		// FMV Optimization: FMVs typically send *very* little data to the GS, in some cases
 		// every other frame is nothing more than a page swap.  Sleeping the EEcore is a
-		// waste of time, and we get better results using a spinwait.
+		// waste of time, and we get better results using a spinwait. Unless this wait's
+		// group sleeps (Placement::WaitGroup::EEOnGS).
 
-		if (somedone > 0x80)
+		if (somedone > 0x80 || !Placement::WaitSpins(Placement::WaitGroup::EEOnGS))
 		{
+			// A wait for a large stretch of ring sleeps whatever the group does: only a small one is the group's sleep.
+			const bool group_sleep = somedone <= 0x80;
 			pxAssertMsg(s_SignalRingEnable == 0, "MTGS Thread Synchronization Error");
 			s_SignalRingPosition.store(somedone, std::memory_order_release);
 
@@ -840,7 +868,9 @@ void MTGS::GenericStall(uint size)
 			{
 				s_SignalRingEnable.store(true, std::memory_order_release);
 				SetEvent();
-				s_sem_OnRingReset.Wait();
+				const u64 late = s_sem_OnRingReset.Wait();
+				if (group_sleep)
+					Placement::NoteOversleep(Placement::WaitGroup::EEOnGS, late);
 				readpos = s_ReadPos.load(std::memory_order_acquire);
 				//Console.WriteLn( Color_Blue, "(EEcore Awake) Report!\tringpos=0x%06x", readpos );
 
@@ -859,9 +889,12 @@ void MTGS::GenericStall(uint size)
 		{
 			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
 			SetEvent();
+			Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
+			Threading::SpinTimer spin;
 			while (true)
 			{
 				Threading::SpinWait();
+				spin.Check();
 				readpos = s_ReadPos.load(std::memory_order_acquire);
 
 				if (writepos < readpos)
@@ -872,6 +905,8 @@ void MTGS::GenericStall(uint size)
 				if (freeroom > size)
 					break;
 			}
+			Threading::AddSpinTime(spin.End());
+			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
 		}
 
 		EECycleRateSampler::EndGSWait(wait_begin);

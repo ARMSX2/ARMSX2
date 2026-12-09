@@ -350,6 +350,14 @@ if(NOT ARMSX2_ANDROID_MIN_API MATCHES "^[0-9]+$")
 endif()
 if(ARMSX2_ANDROID_MIN_API LESS 29)
 	target_link_options(emucore PRIVATE "-Wl,-plugin-opt=-emulated-tls")
+	# The command-line tools link the same LTO core and need the same option. Without it the core's code, generated at
+	# their link with native TLS, refers to a thread_local of common's (compiled with emulated TLS) by a name common
+	# does not define, and the link fails with an undefined symbol.
+	foreach(tool pcsx2-gsrunner pcsx2-eerunner)
+		if(TARGET ${tool})
+			target_link_options(${tool} PRIVATE "-Wl,-plugin-opt=-emulated-tls")
+		endif()
+	endforeach()
 	# Fail the build rather than ship a core that cannot start on its own minimum Android version.
 	if(CMAKE_READELF)
 		add_custom_command(TARGET emucore POST_BUILD

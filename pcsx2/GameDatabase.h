@@ -91,8 +91,8 @@ namespace GameDatabaseSchema
 		RecommendedBlendingLevel,
 		RecommendedAccurateAlphaTest,
 		RecommendedHWAA1,
-		// GS multi-threading (the back thread) as a per-title recommendation: a nonzero value turns it on where the host can
-		// spare the cores (VMManager::Internal::CanSplitGS) and never turns it off.
+		// GS multi-threading (the back thread). Parsed and not read: the thread placement turns the split on by
+		// measurement.
 		BackThread,
 		HWDownloadMode,
 		GetSkipCount,

@@ -54,12 +54,12 @@
 #include <optional>
 #include <vector>
 
+// The IOP thread and the GS split are not levers: the thread placement controller (Placement/PlacementController.h)
+// switches them, whether auto-tune is on or not.
 enum class AutoTuneLever : uint8_t
 {
-	IopThread, // run the IOP on its own thread
 	EeGovernor, // the live EE cycle-rate governor (DynamicEECycleRate)
 	Resolution, // upscale multiplier, one notch down
-	GsBackThread, // GS multi-threading (a back thread draws while the front thread parses)
 	DownloadMode, // hardware download mode, towards fewer readbacks
 	Blending, // blending accuracy, one level down
 	DisplayScale, // the output surface ("Display Resolution (HW scaler)"), down to the render resolution
@@ -121,6 +121,16 @@ struct AutoTunePolicy
 	/// The same for the IOP thread: an EE that spends more than this share of its time waiting for the IOP
 	/// thread to catch up or to stop for a hold reads as saturated (it is spinning), but is bound by the IOP.
 	double ee_blocked_on_iop_ratio = 0.25;
+	/// A slow game whose GS thread blocks on the GPU out of turn (a readback's submit-and-wait) at least this often per
+	/// vsync stalls on the GPU even when no thread and not the GPU reads busy: such a frame costs the CPU's time plus the
+	/// GPU's. The count is per vsync, not per frame the game draws, so a game that waits once in every frame it draws reads
+	/// 1 over the number of vsyncs it draws in: NFS Hot Pursuit 2 draws every second vsync and reads 0.40 to 0.53 a window,
+	/// a game drawing every third reads 0.33. Games that do not read back read 0.00 in every window.
+	double gpu_waits_per_frame_stall = 0.2;
+	/// The download mode is offered, in any class, only where the GS thread waits on the GPU at least this often per
+	/// vsync: with no wait there is nothing for it to remove, and two of its steps can change the picture. One stray
+	/// readback in a streak of four windows reads about 0.01.
+	double download_waits_per_frame_min = 0.05;
 
 	double warmup_seconds = 10.0;
 	/// Time to ignore after a setting changes, before measuring. A resolution, blending or download mode change
@@ -191,8 +201,8 @@ struct AutoTunePolicy
 	/// from this many windows on, since halves of two windows prove nothing; the EE governor is exempt, it steps
 	/// down and back up by design). Or the cost of a resource the lever does not act on moved by more than
 	/// scene_shift_fraction of its baseline: the EE time per frame for resolution and blending; the GS and GPU
-	/// time for the IOP thread and the governor; the GPU time for the GS back thread and the download mode (which
-	/// act on the GS threads and on how long the EE waits for them, so the EE time moves with them). A rejection
+	/// time for the governor; the GPU time for the download mode (which acts on the GS threads and on how long the
+	/// EE waits for them, so the EE time moves with it). A rejection
 	/// that either test explains is not written down: the trial is undone and measured again from a fresh
 	/// baseline, at most max_extensions times for one step.
 	uint32_t scene_halves_min_windows = 8;
@@ -224,8 +234,13 @@ struct AutoTuneWindow
 	/// False while the window cannot say anything about steady play (paused, not at the nominal limiter,
 	/// frame advance, a GS dump).
 	bool usable = false;
+	/// The same without the limiter's part: true when only a turbo, slow-motion or unlimited target keeps the window
+	/// from being usable. The placement controller reads speed against real time and judges these windows itself.
+	bool steady = false;
 	double seconds = 0.5;
-	double speed_pct = 100.0; // percent of the nominal frame rate
+	double speed_pct = 100.0; // percent of the limiter's target
+	double console_speed_pct = 0.0; // percent of the console's frame rate, whatever the limiter aims for
+	double target_speed = 0.0; // the limiter's target when the window was read (VMManager::GetTargetSpeed())
 	double late_frame_ratio = 0.0; // late frames / frames at the limiter in this window
 	double ee_pct = 0.0; // the EE thread, percent of one core
 	double mtgs_pct = 0.0;
@@ -245,6 +260,9 @@ struct AutoTuneWindow
 	std::optional<double> ee_wait_gs_ratio;
 	std::optional<double> ee_wait_vu1_ratio;
 	std::optional<double> ee_wait_iop_ratio;
+	/// How often the GS thread blocked on the GPU out of turn in the window (a readback's submit-and-wait, an explicit
+	/// sync; GSPerfMon::GpuBlockingWaits), per vsync. 0 where the renderer does not count them.
+	double gpu_waits_per_frame = 0.0;
 };
 
 /// A trial that did not help. `value` is what was tried (lever-specific, see AutoTuneLeverState).
@@ -262,11 +280,6 @@ struct AutoTuneLeverState
 
 	double resolution = 1.0; // the upscale multiplier in effect
 
-	bool gs_back_thread_on = false;
-	/// The GS back thread would actually run if asked (Vulkan for the hardware renderer, and not Unsynchronized
-	/// downloads) and is worth asking for: it would not have to share a processor with another busy thread.
-	bool gs_back_thread_allowed = false;
-
 	int download_mode = AutoTuneDownloadMode::Accurate; // AutoTuneDownloadMode::*
 	int blending_level = 0; // AccBlendLevel as an integer, 0 = Minimum
 
@@ -279,17 +292,11 @@ struct AutoTuneLeverState
 	/// resolution the player chose). 0 when not known yet, and the lever is not offered.
 	int display_base_short_side = 0;
 
-	bool iop_thread_on = false;
-	/// IopThread::ResolveMode would give the thread a place on this host (with the GS back thread counted as a
-	/// busy core).
-	bool iop_thread_placeable = false;
-
 	bool ee_governor_on = false;
 	bool ee_governor_eligible = false;
 
 	/// Settings the game database fixes for this game. A forced lever is never touched, and the blending
 	/// level never goes under the database's minimum.
-	bool iop_thread_forced = false;
 	bool ee_governor_forced = false;
 	bool download_mode_forced = false;
 	int blending_floor = 0;
@@ -299,6 +306,12 @@ struct AutoTuneLeverState
 
 	/// Trials that did not help in an earlier session (the per-game file remembers them).
 	std::vector<AutoTuneRejection> rejected;
+
+	/// The thread placement controller has the turn (Placement::HasTurn): its switches cost the game no accuracy and
+	/// go first. No diagnosis starts and a baseline being taken is dropped; a trial already in flight carries on.
+	bool placement_first = false;
+	/// The thread placement controller has nothing left to try this session (Placement::DoneTrying).
+	bool placement_done = true;
 };
 
 struct AutoTuneAction
@@ -345,6 +358,7 @@ enum class AutoTuneDisturbance : uint8_t
 {
 	SceneChange, // boot, state load, reset, a new game: the whole warm-up again
 	SettingsChange, // somebody else changed a setting: the numbers around it mean nothing
+	StructureChange, // the thread placement switched a thread (IOP, GS split, VU1): settled as long as placement settles it
 	Resumed, // back from a pause: the bad-window streak is cut; a trial in flight carries on
 };
 
@@ -407,8 +421,19 @@ public:
 	Phase GetPhase() const { return m_phase; }
 	static const char* PhaseName(Phase phase);
 	bool TrialActive() const { return m_phase == Phase::SettlingTrial || m_phase == Phase::Measuring; }
+	/// A change of its own is being prepared, tried, measured or settled: what the thread placement controller holds for.
+	/// The settle after someone else's change (a placement switch, the player's settings) is not one: those windows are
+	/// skipped here, and the one who made the change is measuring them.
+	bool Measuring() const;
+	/// Auto-tune leaves the EE cycle rate to the governor: its last diagnosis found nothing left to try and it is not
+	/// preparing, measuring or settling a lever, or the lever in hand is the governor itself. The governor is the last
+	/// resort and acts only then (EECycleRateEligibility::others_first).
+	bool LeavesTheRateToTheGovernor() const;
 	AutoTuneBottleneck LastBottleneck() const { return m_last_bottleneck; }
 	uint32_t BadStreak() const { return m_streak; }
+	/// Diagnoses made since Reset, whatever they found: the thread placement controller gives up its turn after a pair of
+	/// looks until this moves (or a lever trial of auto-tune's holds it).
+	uint32_t Diagnoses() const { return m_diagnoses; }
 
 	/// Which part of the emulator the averages of `w` point at. Exposed for the trace and the tests.
 	AutoTuneBottleneck Classify(const AutoTuneWindow& mean) const;
@@ -478,6 +503,11 @@ private:
 	AutoTunePolicy m_policy;
 	Phase m_phase = Phase::WarmUp;
 	double m_phase_seconds = 0.0; // warm-up elapsed, or settle remaining
+	/// SettlingAfter follows a change auto-tune made (a keep, a revert), not someone else's.
+	bool m_settle_own = false;
+	/// The last diagnosis found a lever (or none has been made yet this session), and the lever last tried.
+	bool m_left_to_try = true;
+	AutoTuneLever m_last_lever = AutoTuneLever::Count;
 	uint32_t m_streak = 0;
 	std::vector<AutoTuneWindow> m_streak_windows;
 	Trial m_trial;
@@ -495,5 +525,6 @@ private:
 	bool m_exhausted_said = false;
 	bool m_reported[static_cast<size_t>(AutoTuneBottleneck::Count)] = {};
 	double m_unclassified_cooldown = 0.0;
+	uint32_t m_diagnoses = 0;
 	AutoTuneBottleneck m_last_bottleneck = AutoTuneBottleneck::None;
 };

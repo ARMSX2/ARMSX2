@@ -61,7 +61,8 @@ namespace
 
 	std::string EncodeChange(const AutoTune::Change& c)
 	{
-		return fmt::format("{}|{}|{}|{}|{}|{:.4f}", AutoTuneLeverName(c.lever), c.section, c.key,
+		return fmt::format("{}|{}|{}|{}|{}|{:.4f}", AutoTuneLeverName(c.lever),
+			c.section, c.key,
 			c.original ? ("=" + *c.original) : std::string("~"), c.value, c.gain);
 	}
 
@@ -70,6 +71,8 @@ namespace
 		const std::vector<std::string> f = Split(line, '|');
 		if (f.size() != 6)
 			return std::nullopt;
+		// An older build's iop-thread and gs-back-thread lines name no lever now: the thread placement owns those threads,
+		// and the keys they set are read no more.
 		const std::optional<AutoTuneLever> lever = AutoTuneLeverFromName(f[0].c_str());
 		if (!lever || f[1].empty() || f[2].empty() || f[3].empty())
 			return std::nullopt;
@@ -109,14 +112,11 @@ namespace
 		return a.lever == b.lever && std::fabs(a.value - b.value) < 1e-6;
 	}
 
-	// Rewrites the whole section from the two lists, or drops it when both are empty.
+	// Rewrites the section from the two lists, or drops it when both are empty.
 	void WriteRecord(SettingsInterface& si, const std::vector<AutoTune::Change>& changes,
 		const std::vector<AutoTuneRejection>& rejected)
 	{
 		si.RemoveSection(AutoTune::kStoreSection);
-		if (changes.empty() && rejected.empty())
-			return;
-
 		for (size_t i = 0; i < changes.size(); i++)
 			si.SetStringValue(AutoTune::kStoreSection, fmt::format("{}{}", kChangePrefix, i).c_str(), EncodeChange(changes[i]).c_str());
 		for (size_t i = 0; i < rejected.size(); i++)
@@ -134,9 +134,7 @@ namespace
 			case AutoTuneLever::Resolution:
 				return fmt::format("{:g}x", *v);
 
-			case AutoTuneLever::IopThread:
 			case AutoTuneLever::EeGovernor:
-			case AutoTuneLever::GsBackThread:
 				return *v != 0.0 ? std::string(TRANSLATE_SV("AutoTune", "on")) : std::string(TRANSLATE_SV("AutoTune", "off"));
 
 			case AutoTuneLever::DownloadMode:
@@ -198,14 +196,10 @@ namespace
 	{
 		switch (lever)
 		{
-			case AutoTuneLever::IopThread:
-				return std::string(TRANSLATE_SV("AutoTune", "IOP thread"));
 			case AutoTuneLever::EeGovernor:
 				return std::string(TRANSLATE_SV("AutoTune", "EE cycle-rate governor"));
 			case AutoTuneLever::Resolution:
 				return std::string(TRANSLATE_SV("AutoTune", "Resolution"));
-			case AutoTuneLever::GsBackThread:
-				return std::string(TRANSLATE_SV("AutoTune", "GS back thread"));
 			case AutoTuneLever::DownloadMode:
 				return std::string(TRANSLATE_SV("AutoTune", "Hardware download mode"));
 			case AutoTuneLever::Blending:
@@ -222,14 +216,10 @@ AutoTune::LeverKey AutoTune::KeyForLever(AutoTuneLever lever)
 {
 	switch (lever)
 	{
-		case AutoTuneLever::IopThread:
-			return {"EmuCore/Speedhacks", "iopThread"};
 		case AutoTuneLever::EeGovernor:
 			return {"EmuCore/Speedhacks", "DynamicEECycleRate"};
 		case AutoTuneLever::Resolution:
 			return {"EmuCore/GS", "upscale_multiplier"};
-		case AutoTuneLever::GsBackThread:
-			return {"EmuCore/GS", "GSBackThreadMode"};
 		case AutoTuneLever::DownloadMode:
 			return {"EmuCore/GS", "HWDownloadMode"};
 		case AutoTuneLever::Blending:
@@ -274,15 +264,11 @@ void AutoTune::WriteLeverValue(SettingsInterface& si, AutoTuneLever lever, doubl
 	const LeverKey k = KeyForLever(lever);
 	switch (lever)
 	{
-		case AutoTuneLever::IopThread:
 		case AutoTuneLever::EeGovernor:
 			si.SetBoolValue(k.section, k.key, value != 0.0);
 			break;
 		case AutoTuneLever::Resolution:
 			si.SetFloatValue(k.section, k.key, static_cast<float>(value));
-			break;
-		case AutoTuneLever::GsBackThread:
-			si.SetIntValue(k.section, k.key, value != 0.0 ? 1 : 0);
 			break;
 		case AutoTuneLever::DownloadMode:
 		case AutoTuneLever::Blending:
@@ -468,12 +454,8 @@ std::string AutoTune::LeverLabel(AutoTuneLever lever, double value)
 			return fmt::format(TRANSLATE_FS("AutoTune", "blending {}"), DisplayValue(lever, fmt::format("{:g}", value)));
 		case AutoTuneLever::DisplayScale:
 			return fmt::format(TRANSLATE_FS("AutoTune", "display resolution {}"), DisplayValue(lever, fmt::format("{:g}", value)));
-		case AutoTuneLever::IopThread:
-			return std::string(TRANSLATE_SV("AutoTune", "IOP thread"));
 		case AutoTuneLever::EeGovernor:
 			return std::string(TRANSLATE_SV("AutoTune", "EE governor"));
-		case AutoTuneLever::GsBackThread:
-			return std::string(TRANSLATE_SV("AutoTune", "GS back thread"));
 		default:
 			return "?";
 	}

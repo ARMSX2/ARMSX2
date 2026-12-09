@@ -1457,6 +1457,12 @@
     <ClCompile Include="PerformanceMetrics.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\HostView.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\ThreadObserver.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Input\InputSource.cpp">
       <Filter>Misc\Input</Filter>
     </ClCompile>
@@ -2438,6 +2444,12 @@
     <ClInclude Include="PerformanceMetrics.h">
       <Filter>System\Include</Filter>
     </ClInclude>
+    <ClInclude Include="Placement\HostView.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\ThreadObserver.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
     <ClInclude Include="GS\Renderers\Vulkan\GSRunEmitterVK.h">
       <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
     </ClInclude>
@@ -3008,6 +3020,30 @@
     <ClCompile Include="PerGameOverrides.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
+    <ClCompile Include="Placement\Placement.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementApplier.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementRuntime.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementStore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementController.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementDemand.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementScore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\WaitPolicy.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
     <ClInclude Include="GS\GSBackQueue.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
@@ -3201,6 +3237,30 @@
       <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="PerGameOverrides.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\Placement.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementApplier.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementRuntime.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementStore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementController.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementDemand.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementScore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\WaitPolicy.h">
       <Filter>Misc</Filter>
     </ClInclude>
   </ItemGroup>

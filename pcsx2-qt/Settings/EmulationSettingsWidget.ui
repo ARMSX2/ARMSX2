@@ -128,58 +128,95 @@
         </item>
        </widget>
       </item>
-      <item row="2" column="0" colspan="2">
+      <item row="2" column="0">
+       <widget class="QLabel" name="vu1ThreadLabel">
+        <property name="text">
+         <string>VU1 Thread:</string>
+        </property>
+        <property name="buddy">
+         <cstring>vu1Thread</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QComboBox" name="vu1Thread">
+        <item>
+         <property name="text">
+          <string>Auto</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>On</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Off</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="iopThreadLabel">
+        <property name="text">
+         <string>IOP Thread:</string>
+        </property>
+        <property name="buddy">
+         <cstring>iopThread</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QComboBox" name="iopThread">
+        <item>
+         <property name="text">
+          <string>Auto</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>On</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Off</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="4" column="0" colspan="2">
        <layout class="QGridLayout" name="systemSettingsLayout">
-        <item row="1" column="0">
+        <item row="0" column="1">
          <widget class="QCheckBox" name="cheats">
           <property name="text">
            <string>Enable Cheats</string>
           </property>
          </widget>
         </item>
-        <item row="0" column="0">
-         <widget class="QCheckBox" name="MTVU">
-          <property name="text">
-           <string>Enable Multithreaded VU1 (MTVU)</string>
-          </property>
-         </widget>
-        </item>
-        <item row="1" column="1">
+        <item row="1" column="0">
          <widget class="QCheckBox" name="hostFilesystem">
           <property name="text">
            <string>Enable Host Filesystem</string>
           </property>
          </widget>
         </item>
-        <item row="2" column="1">
+        <item row="2" column="0">
          <widget class="QCheckBox" name="fastCDVD">
           <property name="text">
            <string>Enable Fast CDVD</string>
           </property>
          </widget>
         </item>
-        <item row="2" column="0">
+        <item row="1" column="1">
          <widget class="QCheckBox" name="precacheCDVD">
           <property name="text">
            <string>Enable CDVD Precaching</string>
           </property>
          </widget>
         </item>
-        <item row="0" column="1">
-         <widget class="QCheckBox" name="threadPinning">
-          <property name="text">
-           <string>Enable Thread Pinning</string>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="0">
-         <widget class="QCheckBox" name="iopThread">
-          <property name="text">
-           <string>Enable IOP Thread</string>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="1">
+        <item row="0" column="0">
          <widget class="QCheckBox" name="autoTune">
           <property name="text">
            <string>Automatic Performance Tuning</string>
@@ -382,8 +419,7 @@
   <tabstop>slowMotionSpeed</tabstop>
   <tabstop>eeCycleRate</tabstop>
   <tabstop>eeCycleSkipping</tabstop>
-  <tabstop>MTVU</tabstop>
-  <tabstop>threadPinning</tabstop>
+  <tabstop>vu1Thread</tabstop>
   <tabstop>iopThread</tabstop>
   <tabstop>autoTune</tabstop>
   <tabstop>resetAutoTune</tabstop>

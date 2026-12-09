@@ -426,6 +426,8 @@
     <ClCompile Include="PINE.cpp" />
     <ClCompile Include="FW.cpp" />
     <ClCompile Include="PerformanceMetrics.cpp" />
+    <ClCompile Include="Placement\HostView.cpp" />
+    <ClCompile Include="Placement\ThreadObserver.cpp" />
     <ClCompile Include="Recording\InputRecording.cpp" />
     <ClCompile Include="Recording\InputRecordingControls.cpp" />
     <ClCompile Include="Recording\InputRecordingFile.cpp" />
@@ -739,6 +741,14 @@
     <ClCompile Include="no-jit-improvements.cpp" />
     <ClCompile Include="vu_capture.cpp" />
     <ClCompile Include="PerGameOverrides.cpp" />
+    <ClCompile Include="Placement\Placement.cpp" />
+    <ClCompile Include="Placement\PlacementApplier.cpp" />
+    <ClCompile Include="Placement\PlacementRuntime.cpp" />
+    <ClCompile Include="Placement\PlacementStore.cpp" />
+    <ClCompile Include="Placement\PlacementController.cpp" />
+    <ClCompile Include="Placement\PlacementDemand.cpp" />
+    <ClCompile Include="Placement\PlacementScore.cpp" />
+    <ClCompile Include="Placement\WaitPolicy.cpp" />
     <ClCompile Include="DebugTools\DisR3000A.cpp" />
     <ClCompile Include="DebugTools\DisR5900asm.cpp" />
     <ClCompile Include="DebugTools\DisVU0Micro.cpp" />
@@ -979,6 +989,8 @@
     <ClInclude Include="PINE.h" />
     <ClInclude Include="FW.h" />
     <ClInclude Include="PerformanceMetrics.h" />
+    <ClInclude Include="Placement\HostView.h" />
+    <ClInclude Include="Placement\ThreadObserver.h" />
     <ClInclude Include="Recording\InputRecording.h" />
     <ClInclude Include="Recording\InputRecordingControls.h" />
     <ClInclude Include="Recording\InputRecordingFile.h" />
@@ -1310,6 +1322,14 @@
     <ClInclude Include="EeFpuModel.h" />
     <ClInclude Include="VuEfuModel.h" />
     <ClInclude Include="PerGameOverrides.h" />
+    <ClInclude Include="Placement\Placement.h" />
+    <ClInclude Include="Placement\PlacementApplier.h" />
+    <ClInclude Include="Placement\PlacementRuntime.h" />
+    <ClInclude Include="Placement\PlacementStore.h" />
+    <ClInclude Include="Placement\PlacementController.h" />
+    <ClInclude Include="Placement\PlacementDemand.h" />
+    <ClInclude Include="Placement\PlacementScore.h" />
+    <ClInclude Include="Placement\WaitPolicy.h" />
     <ClInclude Include="x86\iCore.h" />
   </ItemGroup>
   <ItemGroup>

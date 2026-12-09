@@ -4,6 +4,7 @@
 #include "CDVDdiscReader.h"
 #include "CDVD/CDVD.h"
 #include "IopThread/IopThreadVm.h"
+#include "Placement/PlacementApplier.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -175,6 +176,8 @@ static bool cdvdUpdateDiscStatus()
 
 static void cdvdThread()
 {
+	// The emulation waits on this thread's reads: it runs where the EE thread does, not with the helpers.
+	const Placement::ScopedFollower follow(Placement::Thread::EE);
 	u8 buffer[2352 * sectors_per_read];
 	u32 prefetches_left = 0;
 

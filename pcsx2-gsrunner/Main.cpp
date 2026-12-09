@@ -77,6 +77,8 @@
 #include "pcsx2/ImGui/ImGuiFullscreen.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
 #include "pcsx2/Input/InputManager.h"
+#include "pcsx2/Placement/PlacementApplier.h"
+#include "pcsx2/Placement/ThreadObserver.h"
 #include "pcsx2/MTGS.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/PerformanceMetrics.h"
@@ -84,7 +86,6 @@
 
 #include "GSLadder.h"
 #include "GSReplayPayload.h"
-#include "GSRunnerAffinity.h"
 #include "RenderDocCapture.h"
 
 #include "svnrev.h"
@@ -176,14 +177,15 @@ static u64 s_gs_pin_mask = 0;
 static std::string s_gs_pin_effective("none");
 static const char* s_gs_pin_source = "none";
 
-// -gsbackpin. Where the GS back thread (GS multi-threading) runs. Without the flag VMManager
-// places it as the app does, next to the MTGS thread, and re-derives that placement next to
-// the -gspin set when -gspin moves the MTGS thread. "any" leaves it unplaced (every
-// processor), for A/B runs. s_gs_back_pin_applied is what the stats JSON records:
-// "vmmanager", "near-gspin", "any", or the CPU list given.
+// -gsbackpin. Where the GS back thread (GS multi-threading) runs. Without the flag the plan
+// places it as in the app. "any" puts it on every processor of the cpuset, for A/B runs.
+// s_gs_back_pin_applied is what the stats JSON records: "plan", "any", or the CPU list given.
 static std::string s_gs_back_pin_request;
 static u64 s_gs_back_pin_mask = 0;
-static std::string s_gs_back_pin_applied("vmmanager");
+static std::string s_gs_back_pin_applied("plan");
+
+// The placement plan the run ran under (Placement::DescribePlan), taken before the VM shuts down.
+static std::string s_placement_plan("none");
 
 // The CPU set this process started with, captured before anything has pinned anything.
 // It is the reference that tells "nobody narrowed this thread" apart from "something
@@ -191,24 +193,6 @@ static std::string s_gs_back_pin_applied("vmmanager");
 // Captured rather than derived from the online CPU count because Android runs the app
 // inside a cpuset, where the inherited set is already narrower than the machine.
 static u64 s_baseline_cpu_mask = 0;
-
-#if defined(__ANDROID__)
-// VMManager's compiled-in thread-placement mode. It is an app-facing knob -- only the
-// Android app's JNI bridge writes it -- and its default has moved before now, which the
-// headless runner then inherited without saying so anywhere. A measurement binary must
-// not carry app policy silently, so the runner overrides it with a default of its own
-// and records what it used.
-extern int g_android_affinity_mode;
-#endif
-
-// -affinity. The thread-placement mode this run asked VMManager for, and where that
-// number came from. The runner's own default is 0 (unpinned) on every platform that has
-// the mode at all, whatever the app's default happens to be that month, because an
-// unpinned run is the one whose numbers are comparable against every other unpinned run.
-// s_affinity_mode is -1 where the platform compiles no affinity path, and the source is
-// then "unsupported" -- there is no mode in effect to report.
-static int s_affinity_mode = 0;
-static const char* s_affinity_source = "runner-default";
 
 // -custom-driver / -custom-driver-redirect. An empty directory means the run takes the
 // system Vulkan loader, which on Android is the vendor blob. When it is set, the driver
@@ -1218,7 +1202,8 @@ static void PrintCommandLineHelp(const char* progname)
 						 "inside render target, preload frame with GS data, respectively.\n");
 	std::fprintf(stderr, "  -ini <path>: Load the [EmuCore/GS] section of an INI file as settings overrides. Applied in "
 						 "command-line order, so a later -set wins.\n");
-	std::fprintf(stderr, "  -backthread <0|1>: GS multi-threading off or on (3 is accepted as on). Defaults to 0.\n");
+	std::fprintf(stderr, "  -backthread <0|1>: GS multi-threading off or on (3 is accepted as on). Off by default: a replay\n"
+						 "    has no thread placement to turn it on by measurement.\n");
 	std::fprintf(stderr, "  -window: Forces a window to be displayed.\n");
 	std::fprintf(stderr, "  -surfaceless: Disables showing a window.\n");
 	std::fprintf(stderr, "  -logfile <filename>: Writes emu log to filename.\n");
@@ -1238,16 +1223,8 @@ static void PrintCommandLineHelp(const char* progname)
 						 "both the request and the result are written to -stats-json; a pin that did not take warns and "
 						 "the run continues.\n");
 	std::fprintf(stderr, "  -gsbackpin <cpu[,cpu...]|any>: Where the GS back thread (GS multi-threading) runs. Default: "
-						 "where VMManager puts it in the app, next to the GS thread (or next to the -gspin set when that "
-						 "is given). 'any' leaves it on every processor, the behaviour before it was placed.\n");
-	std::fprintf(stderr, "  -affinity <0-7>: Thread-placement mode handed to VMManager before the VM boots. "
-						 "0 = unpinned (every emu thread gets every processor), 1-6 = explicit per-core placements by "
-						 "EE/VU/GS priority, 7 = Performance Cores (confine the emu threads to the big tier). The "
-						 "runner defaults to 0 regardless of what the app build defaults to, because an app policy "
-						 "inherited silently makes two rounds incomparable without either of them saying so. Written "
-						 "to -stats-json as affinity_mode / affinity_source, alongside inherited_cpu_mask, the CPU set "
-						 "this process started with. No effect on platforms with no affinity path (a notice is "
-						 "logged).\n");
+						 "where the placement plan puts it, as in the app. 'any' puts it on every processor of the "
+						 "cpuset.\n");
 	std::fprintf(stderr, "  -emit-payload <path>: Transform the dump into a console replay payload and exit. Needs no VM, "
 						 "no GS device and no window -- the dump already carries the freeze and the packet stream.\n");
 	std::fprintf(stderr, "  -payload-frames <count>: Stop the emitted payload after this many dump frames. 0 (the default) "
@@ -1664,8 +1641,9 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 
+				// The player's choice here. Without it the split is Auto, which in a replay (no controller) is off.
 				Console.WriteLn("GS multi-threading %s.", mode ? "on" : "off");
-				s_settings_interface.SetIntValue("EmuCore/GS", "GSBackThreadMode", mode ? 1 : 0);
+				s_settings_interface.SetIntValue("EmuCore/GS", "GSSplitChoice", static_cast<int>(mode ? ThreadSetting::On : ThreadSetting::Off));
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-swthreads"))
@@ -1730,7 +1708,9 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				}
 
 				for (const auto& [key, value] : si_ini.GetKeyValueList("EmuCore/GS"))
+				{
 					s_settings_interface.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
+				}
 
 				continue;
 			}
@@ -1889,21 +1869,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				if (cpus == "any")
 					s_gs_back_pin_mask = 0;
 				s_gs_back_pin_request = cpus;
-				continue;
-			}
-			else if (CHECK_ARG_PARAM("-affinity"))
-			{
-				const char* mode_arg = argv[++i];
-				const std::optional<int> mode = GSRunnerAffinity::ParseMode(mode_arg);
-				if (!mode.has_value())
-				{
-					ArgError("-affinity: invalid mode '{}' -- expected an integer {}-{} (0 unpinned, 1-6 explicit "
-							 "per-core placements, 7 Performance Cores).",
-						mode_arg, GSRunnerAffinity::MODE_MIN, GSRunnerAffinity::MODE_MAX);
-					return false;
-				}
-				s_affinity_mode = mode.value();
-				s_affinity_source = "flag";
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-stats-json"))
@@ -2601,13 +2566,10 @@ static void WriteStatsJson(const std::string& path)
 		s_gs_pin_request.empty() ? "none" : json_escape(s_gs_pin_request).c_str(), json_escape(s_gs_pin_effective).c_str());
 	std::fprintf(fp.get(), "    \"gs_pin_source\": \"%s\",\n", s_gs_pin_source);
 	std::fprintf(fp.get(), "    \"gs_back_pin\": \"%s\",\n", json_escape(s_gs_back_pin_applied).c_str());
-	// The thread-placement mode VMManager ran under, who chose it, and the CPU set this
-	// process inherited before anything narrowed it. affinity_mode is -1 with source
-	// "unsupported" on a build with no affinity path. inherited_cpu_mask is a hex mask
-	// because that is how taskset's argument is written, and it is 0x0 where the platform
-	// does not answer the question at all.
-	std::fprintf(fp.get(), "    \"affinity_mode\": %d,\n    \"affinity_source\": \"%s\",\n", s_affinity_mode,
-		s_affinity_source);
+	// The placement plan the run ran under (Placement/PlacementApplier.h places the threads, as in the app), and the CPU
+	// set this process inherited before anything narrowed it. inherited_cpu_mask is a hex mask because that is how
+	// taskset's argument is written, and it is 0x0 where the platform does not answer the question at all.
+	std::fprintf(fp.get(), "    \"placement\": \"%s\",\n", json_escape(s_placement_plan).c_str());
 	std::fprintf(fp.get(), "    \"inherited_cpu_mask\": \"0x%" PRIx64 "\",\n", s_baseline_cpu_mask);
 	std::fprintf(fp.get(), "    \"rss_kb_first\": %" PRIu64 ",\n    \"rss_kb_last\": %" PRIu64 ",\n    \"rss_kb_max\": %" PRIu64 ",\n",
 		rss_kb_first, rss_kb_last, rss_kb_max);
@@ -2875,52 +2837,18 @@ void GSRunner::DumpStats()
 #define main real_main
 #endif
 
-// Hands VMManager the thread-placement mode this run is to use, and says so.
-//
-// This has to run before VMManager::Initialize: SetEmuThreadAffinities is called from
-// inside it, so a mode written afterwards would not reach the first placement, and on a
-// big.LITTLE device the first placement is the one the whole run happens under.
-//
-// The runner overrides the compiled-in default rather than accepting it. That default is
-// the Android app's policy, pushed from the app's settings before the VM boots, and a
-// headless measurement binary has no app to push anything -- so it silently keeps
-// whatever the last app-side change left behind. That is not hypothetical: 07bf25a171
-// moved the default from 0 to 7, and on the RG477V an ac3 dump's frame p95 went 14.2 ->
-// 17.2 ms with GS-thread CPU time flat, which took a four-arm bisect to attribute
-// because no artifact of either round named the mode it ran under. Hence 0 here and the
-// three keys in the stats JSON.
-static void ApplyAffinityMode()
-{
-#if defined(__ANDROID__)
-	g_android_affinity_mode = s_affinity_mode;
-#else
-	// No affinity path compiled in on this platform, so there is no mode to be in. Say so
-	// once if the flag was given, and record -1 rather than a number that did nothing.
-	if (std::strcmp(s_affinity_source, "flag") == 0)
-	{
-		std::fprintf(stderr,
-			"pcsx2-gsrunner: -affinity %d: this build has no thread-placement path, so the flag does nothing.\n",
-			s_affinity_mode);
-	}
-	s_affinity_mode = -1;
-	s_affinity_source = "unsupported";
-#endif
-}
-
 // Pins the GS thread where -gspin asked, if it asked, and then reads back where the
 // thread actually ended up -- always, flag or no flag.
 //
 // The read-back is unconditional because a request is not a result and, more to the
-// point, because the run with no flag is not an unpinned run. VMManager pins the GS
-// thread itself during Initialize whenever EmuCore/EnableThreadPinning is on, which it
-// is by default, so on a big.LITTLE device a core has already been chosen by the time
-// anything here runs. That choice decides what the run's GS-thread CPU time means, so
-// it belongs in the record whether we made it or not.
+// point, because the run with no flag is not an unpinned run: the placement plan has put
+// the GS thread on a class of processors during Initialize. That choice decides what the
+// run's GS-thread CPU time means, so it belongs in the record whether we made it or not.
 //
 // gs_pin_source names who did it, because the same comma list means different things:
 //   flag       -- the read-back is exactly what -gspin asked for
 //   vmmanager  -- something narrowed the thread and it was not us (in practice
-//                 VMManager's own pinning, including when -gspin asked and missed)
+//                 the placement plan, including when -gspin asked and missed)
 //   none       -- the read-back is the set the process started with, so nothing pinned
 //                 anything, or the platform cannot be asked at all
 //
@@ -2929,14 +2857,8 @@ static void ApplyAffinityMode()
 // placement-controlled one, which is exactly what these three keys let it work out.
 static void ApplyGSThreadPin()
 {
-	// Reported here rather than where the mode is applied, so the run's whole thread
-	// placement -- the mode VMManager was given, where that number came from, and the CPU
-	// set the process was handed before anything narrowed it -- reads as one block next to
-	// the GS pin line below. The suite runs the runner under taskset, so the inherited mask
-	// is the thing mode 0 is measured against: mode 0 hands every emu thread an empty mask,
-	// which means every processor, so it widens past whatever taskset asked for.
-	Console.WriteLn(fmt::format("Affinity mode {} (source: {}), inherited CPU mask 0x{:x}", s_affinity_mode,
-		s_affinity_source, s_baseline_cpu_mask));
+	// The plan widens past whatever taskset the runner was started under: only the cpuset bounds it.
+	Console.WriteLn(fmt::format("Inherited CPU mask 0x{:x}; placement: {}", s_baseline_cpu_mask, Placement::ActivePlanText()));
 
 	const Threading::ThreadHandle& gs_thread = MTGS::GetThreadHandle();
 	if (!gs_thread)
@@ -2948,11 +2870,10 @@ static void ApplyGSThreadPin()
 		return;
 	}
 
-	// A zero mask means "every processor" to SetAffinity, so a request naming only CPUs
-	// the mask cannot express must not be passed through: that would un-pin the thread
-	// while reporting that a pin was asked for.
+	// Forced, as the debug socket forces a mask, so the placement keeps it. A request naming
+	// only CPUs the mask cannot express is not passed through.
 	if (!s_gs_pin_request.empty() && s_gs_pin_mask != 0)
-		gs_thread.SetAffinity(s_gs_pin_mask);
+		ThreadObserver::ForceMask(ThreadObserver::Role::GSFront, s_gs_pin_mask);
 
 	const u64 effective = gs_thread.GetAffinity();
 	if (effective == 0)
@@ -2997,26 +2918,16 @@ static void ApplyGSThreadPin()
 	}
 }
 
-// Places the GS back thread after ApplyGSThreadPin, for the same reason that runs after
-// VMManager::Initialize: VMManager places the back thread during Initialize, and this has
-// to be the last word. The back thread may start before or after this; VMManager hands a
-// thread that registers later the placement set here.
+// Forces the GS back thread's mask where -gsbackpin asked. The thread may start before or after
+// this; one that registers later takes the forced mask.
 static void ApplyGSBackThreadPin()
 {
-	if (!s_gs_back_pin_request.empty())
-	{
-		VMManager::Internal::SetGSBackThreadAffinity(s_gs_back_pin_mask);
-		s_gs_back_pin_applied = s_gs_back_pin_request;
-		Console.WriteLn(fmt::format("GS back thread placed on CPU(s) {} (-gsbackpin)",
-			s_gs_back_pin_mask ? FormatCpuMask(s_gs_back_pin_mask) : std::string("any")));
-	}
-	else if (!s_gs_pin_request.empty() && s_gs_pin_mask != 0)
-	{
-		const u64 mask = VMManager::Internal::PlaceGSBackThreadNearGSThread();
-		s_gs_back_pin_applied = "near-gspin";
-		Console.WriteLn(fmt::format("GS back thread placed next to the -gspin set: CPU(s) {}",
-			mask ? FormatCpuMask(mask) : std::string("any")));
-	}
+	if (s_gs_back_pin_request.empty())
+		return;
+	const u64 mask = s_gs_back_pin_mask ? s_gs_back_pin_mask : Placement::PlannedBound().value_or(~u64(0));
+	ThreadObserver::ForceMask(ThreadObserver::Role::GSBack, mask);
+	s_gs_back_pin_applied = s_gs_back_pin_request;
+	Console.WriteLn(fmt::format("GS back thread placed on CPU(s) {} (-gsbackpin)", FormatCpuMask(mask)));
 }
 
 static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
@@ -3033,15 +2944,6 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 		{
 			// The GS thread exists from here on, and this is the last quiet moment before
 			// frames start, so the pin lands before the first one is timed.
-			//
-			// It also has to land AFTER VMManager::Initialize, not before: with
-			// EmuCore/EnableThreadPinning on -- which it is by default -- Initialize pins
-			// the GS thread itself, to whichever processor its frequency sort ranked next.
-			// Moving this call any earlier means that pin quietly overwrites -gspin, and
-			// the only visible symptom would be that the flag stops doing anything.
-			// A hand placement (-gspin, -gsbackpin) must not be moved by VMManager's automatic prime-core placement.
-			if (!s_gs_pin_request.empty() || !s_gs_back_pin_request.empty())
-				VMManager::Internal::DisablePrimeCorePlacement();
 			ApplyGSThreadPin();
 			ApplyGSBackThreadPin();
 
@@ -3075,6 +2977,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 			// Before Shutdown: the last rungs are still queued on the GS thread, and
 			// Finish drains them. After teardown there is no local memory to read.
 			GSLadder::Finish();
+			s_placement_plan = Placement::ActivePlanText();
 			// Snapshot backend-specific stats before the GS device is destroyed.
 			if (g_gs_device)
 				s_extended_stats_snapshot = g_gs_device->GetExtendedStats();
@@ -3122,10 +3025,6 @@ int main(int argc, char* argv[])
 	VMBootParameters params;
 	if (!GSRunner::ParseCommandLineArgs(argc, argv, params))
 		return EXIT_FAILURE;
-
-	// Before the CPU thread is started, and so before VMManager::Initialize calls
-	// SetEmuThreadAffinities for the first time.
-	ApplyAffinityMode();
 
 	// Emitting a console replay payload needs no VM, no GS device and no window: the
 	// dump already carries the freeze and the packet stream, so this is a transform on

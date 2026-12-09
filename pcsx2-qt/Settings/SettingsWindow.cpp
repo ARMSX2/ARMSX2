@@ -732,8 +732,8 @@ void SettingsWindow::openGamePropertiesDialog(const GameList::Entry* game, const
 	}
 
 	std::unique_ptr<INISettingsInterface> sif = std::make_unique<INISettingsInterface>(filename);
-	if (FileSystem::FileExists(sif->GetFileName().c_str()))
-		sif->Load();
+	if (FileSystem::FileExists(sif->GetFileName().c_str()) && sif->Load() && VMManager::Internal::MigrateGameSettings(*sif))
+		QtHost::SaveGameSettings(sif.get(), false);
 
 	SettingsWindow* dialog = new SettingsWindow(std::move(sif), game, std::move(serial), disc_crc, QtUtils::StringViewToQString(Path::GetFileName(filename)));
 	dialog->setWindowTitle(QtUtils::StringViewToQString(title));

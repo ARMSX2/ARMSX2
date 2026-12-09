@@ -13,8 +13,6 @@
 #include "pcsx2/GS.h"
 #include "pcsx2/Counters.h"
 #include "pcsx2/Elfheader.h" // ElfObject, for the boot-ELF disc pairing
-#include "pcsx2/IopThread/IopThreadMode.h"
-#include "pcsx2/IopThread/IopThreadVm.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "pcsx2/VMManager.h"
 #include "pcsx2/AutoTune/AutoTuneApplier.h" // per-game auto-tune record: read, reset, write back
@@ -565,7 +563,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         // runVMThread below. Don't pre-force it here — that just confuses the
         // overlay's saved-state display.
         si.SetIntValue("EmuCore/GS", "VsyncEnable", false);
-        si.SetBoolValue("EmuCore", "EnableThreadPinning", true);
         si.SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
 
         // ensure all input sources are disabled, we're not using them
@@ -3719,26 +3716,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAutoRendererGpuStrings(
     // Not logged here — this runs before the log file is open. GetPreferredRenderer prints the
     // verdict and the strings behind it when the GS actually resolves Auto.
     g_gs_android_prefer_vk = GSUtil::AndroidAutoPrefersVulkan(vendor_str, renderer_str, version_str);
-}
-
-// Affinity Control Mode (VMManager.cpp). 0 = Disabled/scheduler-decides, 1-6 = explicit
-// EE/VU/GS priority orders, 7 = Performance Cores (the default). Out-of-range values fall back
-// to 0 rather than the default: a bad value means a bug upstream, so do the least. Read by SetEmuThreadAffinities when the VM
-// boots, so the app sets it before runVMThread; changing it takes effect on the next boot.
-extern int g_android_affinity_mode;
-extern "C"
-JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_setAffinityMode(JNIEnv*, jclass, jint mode) {
-    g_android_affinity_mode = (mode < 0 || mode > 7) ? 0 : static_cast<int>(mode);
-}
-
-// The IOP thread setting's default for this device (IopThread::DefaultOnForHost): on where the performance tier is two or
-// three cores and the core would run the thread, off elsewhere. The app asks it for a new install and for the one-time
-// move of an existing one, so the rule is the core's and not a copy in Kotlin. Needs no VM.
-extern "C"
-JNIEXPORT jboolean JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_iopThreadDefaultOn(JNIEnv*, jclass, jboolean mtvu) {
-    return IopThread::DefaultOnForHost(IopThread::CurrentHostInfo(), mtvu == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C"

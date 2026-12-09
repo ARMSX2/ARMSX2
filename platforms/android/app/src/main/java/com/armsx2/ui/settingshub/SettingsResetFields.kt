@@ -25,10 +25,10 @@ import org.json.JSONObject
 internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = mapOf(
     // PerformanceTab.kt
     SettingsCategory.Performance to listOf(
-        "affinityMode", "autoTune", "dynamicEeCycleRate",
+        "autoTune", "dynamicEeCycleRate",
         "eeClampMode", "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode",
         "fastCDVD", "fpsLimit", "frameSkip", "framerateNtsc", "frameratePal",
-        "hwScaler", "intcStat", "iopThread", "iopThreadLag", "mtvu", "vuAot", "nominalSpeedPercent", "screenResOverride", "skipDuplicateFrames", "vu0RoundMode",
+        "hwScaler", "intcStat", "iopThreadChoice", "iopThreadLag", "vu1ThreadChoice", "vuAot", "nominalSpeedPercent", "screenResOverride", "skipDuplicateFrames", "vu0RoundMode",
         "vsyncQueueSize", "vu1ClampMode", "vu1Instant", "vu1RoundMode", "vuClampMode", "vuDeferredWrites",
         "vuFlagHack", "vuNeonFusions", "vuSkipStallSim", "waitLoop",
         // LsfgSection lives on this tab. lsfgDllPath is deliberately NOT here: Reset restores
@@ -40,7 +40,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     SettingsCategory.Graphics to listOf(
         "accurateBlendingUnit", "aspectRatio", "casMode", "casSharpness",
         "customAspectRatio", "customDriverId", "deinterlaceMode", "displayBilinear", "dumpReplaceableTextures", "fmvAspectRatio",
-        "forceMaliFbFetch", "fsrSharpness", "fxaa", "gpuProfile", "gsBackThreadMode", "hardwareDownloadMode",
+        "forceMaliFbFetch", "fsrSharpness", "fxaa", "gpuProfile", "gsSplitChoice", "hardwareDownloadMode",
         "hwAa1", "hwAccurateAlphaTest", "hwMipmap", "hwRov", "loadTextureReplacements",
         "loadTextureReplacementsAsync", "maxAnisotropy", "orientation",
         "osdShowTextureReplacements", "portraitRenderTop", "landscapeRenderTop", "stretchY", "vrSideBySide", "vrSize", "vrDistance", "vrHeight", "autoProgressiveScan",
@@ -101,19 +101,11 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     // Controls keeps its binds and tunables in ControllerMappings and has its own reset row.
 )
 
-/**
- * Default values for just this category's fields, leaving every other tab untouched. The IOP thread's default is the
- * device's ([iopThreadDefaultOn], asked only when the category owns that field): on where the performance tier is two or
- * three cores, which `Settings()` alone cannot say.
- */
-internal fun Settings.resetCategory(
-    category: SettingsCategory,
-    iopThreadDefaultOn: (mtvu: Boolean) -> Boolean = { com.armsx2.DeviceTier.iopThreadDefault(it) },
-): Settings {
+/** Default values for just this category's fields, leaving every other tab untouched. */
+internal fun Settings.resetCategory(category: SettingsCategory): Settings {
     val fields = SETTINGS_CATEGORY_FIELDS[category] ?: return this
     val current = toJson()
     val defaults = Settings().toJson()
-    if ("iopThread" in fields) defaults.put("iopThread", iopThreadDefaultOn(Settings().cpu.mtvu))
     for (key in fields) {
         if (defaults.has(key)) current.put(key, defaults.get(key)) else current.remove(key)
     }

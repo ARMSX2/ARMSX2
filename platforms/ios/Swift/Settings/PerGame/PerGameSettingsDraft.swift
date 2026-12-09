@@ -70,7 +70,6 @@ final class PerGameSettingsDraft {
     var volumePercent: Int
     var padLayoutIdentity: PadLayoutGameIdentity?
     var eeCoreType: Int
-    var mtvu: Bool
     let globalEECycleRate: Int
     var eeCycleRate: Int
     let globalEECycleSkip: Int
@@ -115,6 +114,9 @@ final class PerGameSettingsDraft {
     var perGameIOP: Int
     var perGameVU0: Int
     var perGameVU1: Int
+    // Thread choices: -1 use global, else SettingsOptions.threadChoice.
+    var perGameVU1Thread: Int
+    var perGameGSSplit: Int
     var perGameEEFpuRound: Int
     var perGameVU0Round: Int
     var perGameVU1Round: Int
@@ -203,7 +205,6 @@ final class PerGameSettingsDraft {
         skipDrawEndOverride = hasSkipDrawEndOverride
         skipDrawEnd = initialSkipDrawEnd
         eeCoreType = Self.intValue(info[.eeCoreType], defaultValue: 2)
-        mtvu = Self.boolValue(info[.mtvu], defaultValue: true)
         let inheritedEECycleRate = SettingsStore.clampedEECycleRate(Self.intValue(info[.globalEECycleRate], defaultValue: 0))
         globalEECycleRate = inheritedEECycleRate
         eeCycleRate = Self.boolValue(info[.hasEECycleRateOverride], defaultValue: false) ? SettingsStore.clampedEECycleRate(Self.intValue(info[.eeCycleRate], defaultValue: inheritedEECycleRate)) : Self.eeCycleRateUseGlobalSentinel
@@ -280,6 +281,8 @@ final class PerGameSettingsDraft {
         perGameIOP = Self.loadedPerGameBool("EmuCore/CPU/Recompiler", "EnableIOP", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU0 = Self.loadedPerGameBool("EmuCore/CPU/Recompiler", "EnableVU0", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU1 = Self.loadedPerGameBool("EmuCore/CPU/Recompiler", "EnableVU1", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
+        perGameVU1Thread = Self.loadedPerGameInt("EmuCore/Speedhacks", "VU1ThreadChoice", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
+        perGameGSSplit = Self.loadedPerGameInt("EmuCore/GS", "GSSplitChoice", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameEEFpuRound = Self.loadedPerGameInt("EmuCore/CPU", "FPU.Roundmode", globalDefault: 3, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU0Round = Self.loadedPerGameInt("EmuCore/CPU", "VU0.Roundmode", globalDefault: 3, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU1Round = Self.loadedPerGameInt("EmuCore/CPU", "VU1.Roundmode", globalDefault: 3, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
@@ -354,7 +357,6 @@ final class PerGameSettingsDraft {
         hasher.combine(skipDrawEnd)
         hasher.combine(volumePercent)
         hasher.combine(eeCoreType)
-        hasher.combine(mtvu)
         hasher.combine(eeCycleRate)
         hasher.combine(eeCycleSkip)
         hasher.combine(fastBoot)
@@ -393,6 +395,8 @@ final class PerGameSettingsDraft {
         hasher.combine(perGameIOP)
         hasher.combine(perGameVU0)
         hasher.combine(perGameVU1)
+        hasher.combine(perGameVU1Thread)
+        hasher.combine(perGameGSSplit)
         hasher.combine(perGameHWDownloadMode)
         hasher.combine(perGameCPUCLUT)
         hasher.combine(perGameGPUTargetCLUT)

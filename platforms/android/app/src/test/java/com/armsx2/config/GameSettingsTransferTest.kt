@@ -60,7 +60,7 @@ class GameSettingsTransferTest {
     @Test
     fun aSetFromAnOlderBuildLoadsAsItIsAndWhatItLacksFollowsGlobal() {
         // An older build's set: some settings, none of the ones added since.
-        val older = json("""{"eeCycleRate":2,"mtvu":false,"upscaleFloat":2.0,"enableCheats":true}""")
+        val older = json("""{"eeCycleRate":2,"fastCDVD":false,"upscaleFloat":2.0,"enableCheats":true}""")
         val checked = GameSettingsTransfer.checkGame(older)
         assertTrue(checked.skipped.isEmpty())
         val global = Settings().copy(cpu = Settings().cpu.copy(vu1Instant = !Settings().cpu.vu1Instant))
@@ -97,20 +97,20 @@ class GameSettingsTransferTest {
 
     @Test
     fun aSettingThisVersionDoesNotHaveIsLeftOutAndListed() {
-        val checked = GameSettingsTransfer.checkGame(json("""{"mtvu":false,"someLaterToggle":true}"""))
-        assertEquals("""{"mtvu":false}""", checked.settings.toString())
+        val checked = GameSettingsTransfer.checkGame(json("""{"fastCDVD":false,"someLaterToggle":true}"""))
+        assertEquals("""{"fastCDVD":false}""", checked.settings.toString())
         assertEquals(mapOf("someLaterToggle" to GameSettingsTransfer.Skip.NOT_IN_THIS_VERSION), checked.skipped)
     }
 
     @Test
     fun aValueOfTheWrongTypeIsLeftOutSoTheGameStillLoads() {
-        val file = json("""{"eeCycleRate":"fast","mtvu":1,"upscaleFloat":"2x","renderer":5,"fpsLimit":null,"enableCheats":true}""")
+        val file = json("""{"eeCycleRate":"fast","fastCDVD":1,"upscaleFloat":"2x","renderer":5,"fpsLimit":null,"enableCheats":true}""")
         // As stored, the set would stop the game's settings loading at every launch.
         assertTrue(runCatching { Settings.merge(Settings(), file) }.isFailure)
         val checked = GameSettingsTransfer.checkGame(file)
         assertEquals("""{"enableCheats":true}""", checked.settings.toString())
         assertEquals(
-            setOf("eeCycleRate", "mtvu", "upscaleFloat", "renderer", "fpsLimit"),
+            setOf("eeCycleRate", "fastCDVD", "upscaleFloat", "renderer", "fpsLimit"),
             checked.skipped.filterValues { it == GameSettingsTransfer.Skip.UNREADABLE }.keys,
         )
         assertTrue(Settings.merge(Settings(), checked.settings).emuCore.enableCheats)
@@ -137,8 +137,8 @@ class GameSettingsTransferTest {
 
     @Test
     fun aProcessWideSettingIsNotCarriedForAGame() {
-        val checked = GameSettingsTransfer.checkGame(json("""{"pineEnabled":true,"pineSlot":28012,"mtvu":false}"""))
-        assertEquals("""{"mtvu":false}""", checked.settings.toString())
+        val checked = GameSettingsTransfer.checkGame(json("""{"pineEnabled":true,"pineSlot":28012,"fastCDVD":false}"""))
+        assertEquals("""{"fastCDVD":false}""", checked.settings.toString())
         assertTrue(checked.skipped.isEmpty())
         // Global settings have them.
         val global = GameSettingsTransfer.checkGlobal(json("""{"pineEnabled":true,"pineSlot":28012}"""))
@@ -158,9 +158,9 @@ class GameSettingsTransferTest {
 
     @Test
     fun theExportReadsBackWhole() {
-        val games = mapOf("SLUS-20062" to json("""{"mtvu":false}"""), "homebrew" to json("""{"eeCycleRate":1}"""))
+        val games = mapOf("SLUS-20062" to json("""{"fastCDVD":false}"""), "homebrew" to json("""{"eeCycleRate":1}"""))
         val file = GameSettingsTransfer.export(
-            games, mapOf("SLUS-20062" to "A Game"), json("""{"mtvu":true}"""),
+            games, mapOf("SLUS-20062" to "A Game"), json("""{"fastCDVD":true}"""),
             GameSettingsTransfer.Source("3.0.3", 1880, "nightly"),
         )
         val read = GameSettingsTransfer.parse(file.toString(1))
@@ -171,20 +171,20 @@ class GameSettingsTransferTest {
         assertEquals("A Game", read.games.first { it.key == "SLUS-20062" }.title)
         assertNull(read.games.first { it.key == "homebrew" }.title)
         assertTrue(same(games["homebrew"], read.games.first { it.key == "homebrew" }.settings))
-        assertTrue(same(json("""{"mtvu":true}"""), read.global))
+        assertTrue(same(json("""{"fastCDVD":true}"""), read.global))
     }
 
     @Test
     fun theDataFoldersSettingsFileReads() {
-        val read = GameSettingsTransfer.parse("""{"global":{"mtvu":true},"games":{"SLUS-20062":{"mtvu":false},"bad":3}}""")!!
+        val read = GameSettingsTransfer.parse("""{"global":{"fastCDVD":true},"games":{"SLUS-20062":{"fastCDVD":false},"bad":3}}""")!!
         assertNull(read.source)
         assertEquals(listOf("SLUS-20062"), read.games.map { it.key })
-        assertTrue(same(json("""{"mtvu":true}"""), read.global))
+        assertTrue(same(json("""{"fastCDVD":true}"""), read.global))
     }
 
     @Test
     fun oneGamesSetReadsAsASetThatNamesNoGame() {
-        val read = GameSettingsTransfer.parse("\uFEFF{\"mtvu\":false}")!!
+        val read = GameSettingsTransfer.parse("\uFEFF{\"fastCDVD\":false}")!!
         assertEquals(1, read.games.size)
         assertNull(read.games[0].key)
         assertNull(read.global)
@@ -208,7 +208,7 @@ class GameSettingsTransferTest {
                 z.write("<map/>".toByteArray())
                 z.closeEntry()
                 z.putNextEntry(ZipEntry("files/armsx2-settings.json"))
-                z.write("""{"games":{"SLUS-20062":{"mtvu":false}}}""".toByteArray())
+                z.write("""{"games":{"SLUS-20062":{"fastCDVD":false}}}""".toByteArray())
                 z.closeEntry()
             }
         }.toByteArray()
@@ -225,7 +225,7 @@ class GameSettingsTransferTest {
     @Test
     fun aBiosThisInstallLacksIsLeftOutAndADriverIsKept() {
         val p = plan(
-            """{"games":{"A":{"biosFilename":"scph39001.bin","mtvu":false},"B":{"biosFilename":"here.bin"},"C":{"customDriverId":"turnip"}}}""",
+            """{"games":{"A":{"biosFilename":"scph39001.bin","fastCDVD":false},"B":{"biosFilename":"here.bin"},"C":{"customDriverId":"turnip"}}}""",
             bios = setOf("here.bin"),
         )
         val a = p.games.first { it.key == "A" }
@@ -241,19 +241,19 @@ class GameSettingsTransferTest {
 
     @Test
     fun aGameWithNothingThisBuildCanReadIsLeftAsItIs() {
-        val p = plan("""{"games":{"A":{"someLaterToggle":true},"B":{"biosFilename":"gone.bin"},"C":{"mtvu":false}}}""")
+        val p = plan("""{"games":{"A":{"someLaterToggle":true},"B":{"biosFilename":"gone.bin"},"C":{"fastCDVD":false}}}""")
         assertEquals(listOf("C"), p.applied.map { it.key })
         assertEquals(1, p.settings)
     }
 
     @Test
     fun aGamesOwnImportTakesItsKeyElseTheFilesOnlySet() {
-        val two = """{"games":{"A":{"mtvu":false},"B":{"mtvu":true}}}"""
-        assertEquals(false, plan(two, only = "A").applied.single().checked.settings.getBoolean("mtvu"))
+        val two = """{"games":{"A":{"fastCDVD":false},"B":{"fastCDVD":true}}}"""
+        assertEquals(false, plan(two, only = "A").applied.single().checked.settings.getBoolean("fastCDVD"))
         assertTrue(plan(two, only = "Z").games.isEmpty())
         // One set: it goes to the game importing it, whatever key it had.
-        assertEquals("Z", plan("""{"games":{"A":{"mtvu":false}}}""", only = "Z").applied.single().key)
-        assertEquals("Z", plan("""{"mtvu":false}""", only = "Z").applied.single().key)
+        assertEquals("Z", plan("""{"games":{"A":{"fastCDVD":false}}}""", only = "Z").applied.single().key)
+        assertEquals("Z", plan("""{"fastCDVD":false}""", only = "Z").applied.single().key)
     }
 
     @Test
@@ -264,7 +264,7 @@ class GameSettingsTransferTest {
 
     @Test
     fun theGlobalSettingsComeOnlyWithTheWholeImport() {
-        val text = """{"global":{"mtvu":false,"later":1},"games":{"A":{"mtvu":true}}}"""
+        val text = """{"global":{"fastCDVD":false,"later":1},"games":{"A":{"fastCDVD":true}}}"""
         val p = plan(text)
         assertNotNull(p.global)
         assertEquals(GameSettingsTransfer.Skip.NOT_IN_THIS_VERSION, p.global!!.checked.skipped["later"])
@@ -273,7 +273,7 @@ class GameSettingsTransferTest {
 
     @Test
     fun globalSettingsWithNothingThisBuildCanReadAreLeftOut() {
-        val p = plan("""{"global":{"later":1,"mtvu":"yes"},"games":{"A":{"mtvu":true}}}""")
+        val p = plan("""{"global":{"later":1,"fastCDVD":"yes"},"games":{"A":{"fastCDVD":true}}}""")
         assertNull(p.global)
         assertEquals(listOf("A"), p.applied.map { it.key })
     }
@@ -290,7 +290,7 @@ class GameSettingsTransferTest {
         }
         val p = plan(
             """{"format":"armsx2-game-settings","app":{"version":"3.0.2","channel":"stable"},
-               "games":{"A":{"title":"Game A","settings":{"mtvu":false,"later":1,"biosFilename":"gone.bin"}},
+               "games":{"A":{"title":"Game A","settings":{"fastCDVD":false,"later":1,"biosFilename":"gone.bin"}},
                         "B":{"settings":{"eeCycleRate":"x","enableCheats":true}}}}""",
         )
         val shown = GameSettingsTransfer.describe(p, text)
@@ -305,19 +305,19 @@ class GameSettingsTransferTest {
 
     @Test
     fun anImportReplacesEachGamesSetAndLeavesTheOthers() {
-        prefs.edit().putString("config.game.A", """{"mtvu":true,"eeCycleRate":1}""")
-            .putString("config.game.B", """{"mtvu":true}""")
-            .putString("config.game.C", """{"mtvu":true}""").apply()
+        prefs.edit().putString("config.game.A", """{"fastCDVD":true,"eeCycleRate":1}""")
+            .putString("config.game.B", """{"fastCDVD":true}""")
+            .putString("config.game.C", """{"fastCDVD":true}""").apply()
         ConfigStore.importSettings(mapOf("A" to json("""{"enableCheats":true}"""), "B" to JSONObject()))
         assertEquals("""{"enableCheats":true}""", prefs.getString("config.game.A", null))
         assertNull(prefs.getString("config.game.B", null))
-        assertEquals("""{"mtvu":true}""", prefs.getString("config.game.C", null))
+        assertEquals("""{"fastCDVD":true}""", prefs.getString("config.game.C", null))
         assertEquals(setOf("A", "C"), ConfigStore.allOverrides().keys)
     }
 
     @Test
     fun theGlobalSettingsAreStoredWhenGiven() {
-        val global = Settings().copy(cpu = Settings().cpu.copy(mtvu = !Settings().cpu.mtvu))
+        val global = Settings().copy(cpu = Settings().cpu.copy(fastCDVD = !Settings().cpu.fastCDVD))
         ConfigStore.importSettings(emptyMap(), global)
         assertEquals(global, Settings.fromJson(json(prefs.getString("config.global", null)!!)))
     }

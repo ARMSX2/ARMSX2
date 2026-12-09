@@ -414,13 +414,12 @@ const void* g_fpuGuardMaskStub = nullptr;
 void (*g_eeHarnessEventTestHook)() = nullptr;
 #endif
 
-// One instance per IOP thread mode. The dispatcher stub calls the instance of the mode in effect when
-// it was generated (_DynGen_DispatcherEvent), so the Off instance carries no test of the mode.
-template <IopThreadMode M>
+// The shared event test is the instance for the IOP thread mode in effect (g_eventTestShared, set with the mode), so
+// the dispatcher does not depend on the mode and a change of mode keeps the code.
 static void recEventTest()
 {
 	eeEventTestIsActive = true;
-	_cpuEventTest_Shared<M>();
+	g_eventTestShared();
 	eeEventTestIsActive = false;
 
 	// A relaxed load, and the acquire as a fence on the taken path. An acquire load (LDAR) may not
@@ -456,20 +455,6 @@ static void recEventTest()
 		// The landings of every pair on the host stack were in the code just
 		// discarded. DispatcherEvent stored the pins and the cycle count.
 		recReenterAtStackBase();
-	}
-}
-
-static const void* RecEventTestFor(IopThreadMode mode)
-{
-	switch (mode)
-	{
-		case IopThreadMode::Lockstep:
-			return reinterpret_cast<const void*>(&recEventTest<IopThreadMode::Lockstep>);
-		case IopThreadMode::Threaded:
-			return reinterpret_cast<const void*>(&recEventTest<IopThreadMode::Threaded>);
-		case IopThreadMode::Off:
-		default:
-			return reinterpret_cast<const void*>(&recEventTest<IopThreadMode::Off>);
 	}
 }
 
@@ -717,7 +702,7 @@ static const void* _DynGen_DispatcherEvent()
 	// Store every pin: a savestate save from the host message pump at vsync
 	// reads GPR memory, and recExitExecution leaves with only memory.
 	armFlushEEGPRPins();
-	armEmitCall(RecEventTestFor(IopThread::GetMode()));
+	armEmitCall(reinterpret_cast<const void*>(&recEventTest));
 	armReloadCycleDelta();
 	// A normal return means nothing wrote guest GPR memory: interrupt and
 	// exception delivery write only CP0 and pc, and whatever does rewrite GPRs

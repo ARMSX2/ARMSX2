@@ -57,6 +57,14 @@ namespace
 		return w;
 	}
 
+	// The same window from a game whose GS thread waits on a readback in every frame it draws, every second vsync: what
+	// the download mode is offered for.
+	AutoTuneWindow ReadingBack(AutoTuneWindow w)
+	{
+		w.gpu_waits_per_frame = 0.5;
+		return w;
+	}
+
 	class Rig
 	{
 	public:
@@ -64,7 +72,6 @@ namespace
 		AutoTuneLeverState state;
 		std::vector<AutoTuneAction> log;
 
-		Rig() { state.gs_back_thread_allowed = false; }
 
 		AutoTuneAction Feed(const AutoTuneWindow& w)
 		{
@@ -131,6 +138,17 @@ namespace
 			return n;
 		}
 	};
+
+	// The tests of the controller's clocks use the governor as their heavy lever, with the game-time part of its
+	// settle and its longer look taken out: the heavy settle (6 s) and four windows, like any lever that resets the
+	// recompilers.
+	AutoTunePolicy PlainHeavy()
+	{
+		AutoTunePolicy p;
+		p.governor_settle_game_seconds = 0.0;
+		p.governor_measure_windows = p.measure_windows;
+		return p;
+	}
 } // namespace
 
 TEST(AutoTuneController, NothingHappensDuringWarmUp)
@@ -145,7 +163,7 @@ TEST(AutoTuneController, NothingHappensDuringWarmUp)
 TEST(AutoTuneController, TriggersOnlyAfterFourConsecutiveBadWindows)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 
 	for (int i = 0; i < 3; i++)
@@ -163,14 +181,14 @@ TEST(AutoTuneController, TriggersOnlyAfterFourConsecutiveBadWindows)
 		EXPECT_EQ(rig.Feed(EeBound(70.0)).kind, Kind::None);
 	const AutoTuneAction a = rig.Feed(EeBound(70.0));
 	EXPECT_EQ(a.kind, Kind::StartTrial);
-	EXPECT_EQ(a.lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(a.lever, AutoTuneLever::EeGovernor);
 	EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Ee);
 }
 
 TEST(AutoTuneController, LateFramesAloneCountAsBad)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	AutoTuneWindow w = EeBound(100.0);
 	w.late_frame_ratio = 0.10;
@@ -180,7 +198,7 @@ TEST(AutoTuneController, LateFramesAloneCountAsBad)
 TEST(AutoTuneController, SpeedJustAtTheLineIsNotBad)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	EXPECT_EQ(rig.FeedFor(EeBound(95.0), 60.0).kind, Kind::None);
 }
@@ -188,7 +206,7 @@ TEST(AutoTuneController, SpeedJustAtTheLineIsNotBad)
 TEST(AutoTuneController, UnusableWindowsDoNotCountAndDoNotBreakTheStreak)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 
 	// Unusable windows do not advance the warm-up.
 	AutoTuneWindow paused = EeBound(0.0);
@@ -213,7 +231,8 @@ TEST(AutoTuneController, UnusableWindowsDoNotCountAndDoNotBreakTheStreak)
 TEST(AutoTuneController, UnusableWindowsDoNotRunTheSettleClockOrTheMeasurement)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 
@@ -237,15 +256,14 @@ TEST(AutoTuneController, UnusableWindowsDoNotRunTheSettleClockOrTheMeasurement)
 	EXPECT_EQ(rig.Feed(EeBound(85.0)).kind, Kind::Keep);
 }
 
-TEST(AutoTuneController, EeBoundTriesTheIopThreadAndKeepsItWhenSpeedRises)
+TEST(AutoTuneController, EeBoundTriesTheGovernorAndKeepsItWhenSpeedRises)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
 	rig.state.ee_governor_eligible = true;
 
 	const AutoTuneAction start = rig.WarmAndTrigger(EeBound(70.0));
 	ASSERT_EQ(start.kind, Kind::StartTrial);
-	EXPECT_EQ(start.lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(start.lever, AutoTuneLever::EeGovernor);
 	EXPECT_EQ(start.value, 1.0);
 	EXPECT_DOUBLE_EQ(start.speed_before, 70.0);
 
@@ -253,44 +271,31 @@ TEST(AutoTuneController, EeBoundTriesTheIopThreadAndKeepsItWhenSpeedRises)
 	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 6.0).kind, Kind::None);
 	const AutoTuneAction keep = rig.RunUntilAction(EeBound(82.6));
 	ASSERT_EQ(keep.kind, Kind::Keep);
-	EXPECT_EQ(keep.lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(keep.lever, AutoTuneLever::EeGovernor);
 	EXPECT_NEAR(keep.gain, 0.18, 0.001);
 	EXPECT_TRUE(keep.measured);
 
-	// The caller turns the thread on; at full speed nothing more happens.
-	rig.state.iop_thread_on = true;
+	// The caller turns the governor on; at full speed nothing more happens.
+	rig.state.ee_governor_on = true;
 	EXPECT_EQ(rig.FeedFor(Win(100.0), 60.0).kind, Kind::None);
 	EXPECT_EQ(rig.Count(Kind::StartTrial), 1u);
 }
 
-TEST(AutoTuneController, AnIopThreadThatCannotBePlacedIsSkippedForTheGovernor)
+TEST(AutoTuneController, AfterTheGovernorFailsNothingIsLeftForTheEe)
 {
+	// The IOP thread is not a lever: the thread placement switches it.
 	Rig rig;
-	rig.state.iop_thread_placeable = false;
 	rig.state.ee_governor_eligible = true;
 
-	const AutoTuneAction start = rig.WarmAndTrigger(EeBound(70.0));
-	ASSERT_EQ(start.kind, Kind::StartTrial);
-	EXPECT_EQ(start.lever, AutoTuneLever::EeGovernor);
-}
-
-TEST(AutoTuneController, AfterTheIopThreadFailsTheGovernorIsNext)
-{
-	Rig rig;
-	rig.state.iop_thread_placeable = true;
-	rig.state.ee_governor_eligible = true;
-
-	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::IopThread);
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
 	const AutoTuneAction revert = rig.RunUntilAction(EeBound(70.5));
 	ASSERT_EQ(revert.kind, Kind::Revert);
 	EXPECT_TRUE(revert.measured);
-	EXPECT_EQ(revert.lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(revert.lever, AutoTuneLever::EeGovernor);
 
-	// Reverted, settled, still slow: the next lever.
+	// Reverted, settled, still slow: nothing left.
 	rig.FeedFor(EeBound(70.0), 6.0);
-	const AutoTuneAction next = rig.Trigger(EeBound(70.0));
-	ASSERT_EQ(next.kind, Kind::StartTrial);
-	EXPECT_EQ(next.lever, AutoTuneLever::EeGovernor);
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).kind, Kind::Exhausted);
 }
 
 // The governor counts in game time: two seconds of warm-up, then two windows of overload, then a step, then
@@ -309,15 +314,15 @@ TEST(AutoTunePolicy, TheLightSettleIsOneAndAHalfSecondsAndTheHeavyOneIsStillSix)
 
 TEST(AutoTunePolicy, TheGovernorSettleFollowsTheGovernorsOwnPolicy)
 {
-	// 2 s warm-up + 2 steps x (2 windows of 0.5 s) + 1 cooldown of 2 s between them + 1 window of slack.
-	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(EECycleRatePolicy()), 6.5);
-	EXPECT_DOUBLE_EQ(AutoTunePolicy().governor_settle_game_seconds, 6.5);
+	// 2 s warm-up + 2 steps x (10 windows of 0.5 s) + 1 cooldown of 2 s between them + 1 window of slack.
+	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(EECycleRatePolicy()), 14.5);
+	EXPECT_DOUBLE_EQ(AutoTunePolicy().governor_settle_game_seconds, 14.5);
 
 	EECycleRatePolicy slower;
 	slower.warmup_seconds = 4.0;
 	slower.cooldown_seconds = 3.0;
 	slower.max_steps_down = 1;
-	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(slower), 4.0 + 1.0 + 0.0 + 0.5);
+	EXPECT_DOUBLE_EQ(AutoTunePolicy::GovernorSettleGameSeconds(slower), 4.0 + 5.0 + 0.0 + 0.5);
 }
 
 TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpeed)
@@ -329,8 +334,8 @@ TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpe
 	ASSERT_EQ(start.kind, Kind::StartTrial);
 	ASSERT_EQ(start.lever, AutoTuneLever::EeGovernor);
 
-	// 6 s for the cache reset the switch causes + 6.5 s of game time at 70% (9.3 s) = 15.3 s.
-	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 15.0).kind, Kind::None);
+	// 6 s for the cache reset the switch causes + 14.5 s of game time at 70% (20.7 s) = 26.7 s.
+	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 26.5).kind, Kind::None);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	rig.FeedFor(EeBound(70.0), 1.0);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -338,20 +343,20 @@ TEST(AutoTuneController, AGovernorTrialSettlesForTheGovernorsClocksAtTheGamesSpe
 
 TEST(AutoTuneController, ASlowerGameGivesTheGovernorMoreWallTimeButNeverWithoutLimit)
 {
-	// 40%: 6 + 6.5/0.4 = 22.25 s.
+	// 40%: 6 + 14.5/0.4 = 42.25 s.
 	Rig slow;
 	slow.state.ee_governor_eligible = true;
 	ASSERT_EQ(slow.WarmAndTrigger(EeBound(40.0)).lever, AutoTuneLever::EeGovernor);
-	slow.FeedFor(EeBound(40.0), 22.0);
+	slow.FeedFor(EeBound(40.0), 42.0);
 	EXPECT_EQ(slow.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	slow.FeedFor(EeBound(40.0), 1.0);
 	EXPECT_EQ(slow.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
-	// A game at 5% is assumed to run at 20%: 6 + 6.5/0.2 = 38.5 s, not 136 s.
+	// A game at 5% is assumed to run at 20%: 6 + 14.5/0.2 = 78.5 s, not 296 s.
 	Rig crawl;
 	crawl.state.ee_governor_eligible = true;
 	ASSERT_EQ(crawl.WarmAndTrigger(EeBound(5.0)).lever, AutoTuneLever::EeGovernor);
-	crawl.FeedFor(EeBound(5.0), 38.0);
+	crawl.FeedFor(EeBound(5.0), 78.0);
 	EXPECT_EQ(crawl.ctl.GetPhase(), AutoTuneController::Phase::SettlingTrial);
 	crawl.FeedFor(EeBound(5.0), 1.0);
 	EXPECT_EQ(crawl.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -363,7 +368,7 @@ TEST(AutoTuneController, AGovernorTrialMeasuresLongerThanOtherTrials)
 	Rig rig;
 	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
-	rig.FeedFor(EeBound(70.0), 15.5); // 31 windows: the 15.3 s settle, rounded up to whole windows
+	rig.FeedFor(EeBound(70.0), 27.0); // 54 windows: the 26.7 s settle, rounded up to whole windows
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
 	for (int i = 0; i < 7; i++)
@@ -373,25 +378,10 @@ TEST(AutoTuneController, AGovernorTrialMeasuresLongerThanOtherTrials)
 	EXPECT_EQ(keep.lever, AutoTuneLever::EeGovernor);
 }
 
-TEST(AutoTuneController, OtherLeversKeepTheShortSettleAndMeasure)
-{
-	Rig rig;
-	rig.state.iop_thread_placeable = true;
-	rig.state.ee_governor_eligible = true;
-	ASSERT_EQ(rig.WarmAndTrigger(EeBound(40.0)).lever, AutoTuneLever::IopThread);
-
-	// The speed does not stretch the IOP thread's 6 s, and it measures four windows.
-	rig.FeedFor(EeBound(40.0), 6.0);
-	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
-	for (int i = 0; i < 3; i++)
-		EXPECT_EQ(rig.Feed(EeBound(40.0)).kind, Kind::None);
-	EXPECT_EQ(rig.Feed(EeBound(40.0)).kind, Kind::Revert);
-}
-
 TEST(AutoTuneController, HardcoreModeSkipsTheGovernor)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = false;
+	rig.state.ee_governor_eligible = false;
 	rig.state.ee_governor_eligible = true;
 	rig.state.hardcore = true;
 
@@ -403,19 +393,10 @@ TEST(AutoTuneController, HardcoreModeSkipsTheGovernor)
 TEST(AutoTuneController, AGameDatabaseForcedLeverIsNeverTouched)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
-	rig.state.iop_thread_forced = true;
 	rig.state.ee_governor_eligible = true;
 	rig.state.ee_governor_forced = true;
 
 	EXPECT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::Exhausted);
-
-	// Forced IOP thread, free governor: the governor.
-	Rig rig2;
-	rig2.state.iop_thread_placeable = true;
-	rig2.state.iop_thread_forced = true;
-	rig2.state.ee_governor_eligible = true;
-	EXPECT_EQ(rig2.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
 }
 
 TEST(AutoTuneController, GpuBoundStepsResolutionDownAndStopsAtNative)
@@ -478,56 +459,35 @@ TEST(AutoTuneController, ResolutionStepsToTheNotchBelowNotTheNextQuarter)
 	EXPECT_EQ(rig4.WarmAndTrigger(GpuBound(50.0)).kind, Kind::Exhausted);
 }
 
-TEST(AutoTuneController, GsCpuBoundTriesTheBackThreadBeforeResolution)
+TEST(AutoTuneController, GsCpuBoundTriesResolutionFirst)
 {
+	// The GS split is not a lever: the thread placement switches it. The GS on the CPU starts with the resolution.
 	Rig rig;
 	rig.state.resolution = 3.0;
-	rig.state.gs_back_thread_allowed = true;
 
 	const AutoTuneAction a = rig.WarmAndTrigger(GsCpuBound(60.0));
 	ASSERT_EQ(a.kind, Kind::StartTrial);
-	EXPECT_EQ(a.lever, AutoTuneLever::GsBackThread);
+	EXPECT_EQ(a.lever, AutoTuneLever::Resolution);
 	EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::GsCpu);
 }
 
-TEST(AutoTuneController, GpuBoundTriesResolutionBeforeTheBackThread)
+TEST(AutoTuneController, GpuBoundTriesResolutionBeforeTheDownloadMode)
 {
 	Rig rig;
 	rig.state.resolution = 3.0;
-	rig.state.gs_back_thread_allowed = true;
-	EXPECT_EQ(rig.WarmAndTrigger(GpuBound(60.0)).lever, AutoTuneLever::Resolution);
+	EXPECT_EQ(rig.WarmAndTrigger(ReadingBack(GpuBound(60.0))).lever, AutoTuneLever::Resolution);
 
-	// With nothing to lower and nothing to read back the back thread is next.
+	// With nothing to lower the download mode is next, while it reads back.
 	Rig rig2;
 	rig2.state.resolution = 1.0;
-	rig2.state.gs_back_thread_allowed = true;
-	rig2.state.download_mode = AutoTuneDownloadMode::Disabled;
-	EXPECT_EQ(rig2.WarmAndTrigger(GpuBound(60.0)).lever, AutoTuneLever::GsBackThread);
+	rig2.state.download_mode = AutoTuneDownloadMode::Accurate;
+	EXPECT_EQ(rig2.WarmAndTrigger(ReadingBack(GpuBound(60.0))).lever, AutoTuneLever::DownloadMode);
 }
 
-TEST(AutoTuneController, GpuBoundTriesTheDownloadModeBeforeTheBackThread)
-{
-	// A download mode that reads back is cheap to try (the light settle, no renderer reopen), and a stall on the
-	// readbacks reads as the GPU. The back thread costs two renderer reopens when it does not help.
-	Rig rig;
-	rig.state.resolution = 1.0;
-	rig.state.gs_back_thread_allowed = true;
-	rig.state.download_mode = AutoTuneDownloadMode::Accurate;
-	EXPECT_EQ(rig.WarmAndTrigger(GpuBound(60.0)).lever, AutoTuneLever::DownloadMode);
-
-	// The GS on the CPU is the other way round: the back thread splits that work, the download mode does not.
-	Rig cpu;
-	cpu.state.resolution = 1.0;
-	cpu.state.gs_back_thread_allowed = true;
-	cpu.state.download_mode = AutoTuneDownloadMode::Accurate;
-	EXPECT_EQ(cpu.WarmAndTrigger(GsCpuBound(60.0)).lever, AutoTuneLever::GsBackThread);
-}
-
-TEST(AutoTuneController, TheBackThreadIsOnlyTriedWhereItWouldRun)
+TEST(AutoTuneController, WithNothingLeftForTheGsItIsExhausted)
 {
 	Rig rig;
 	rig.state.resolution = 1.0;
-	rig.state.gs_back_thread_allowed = false; // not Vulkan, or Unsynchronized downloads
 	rig.state.download_mode = AutoTuneDownloadMode::Disabled;
 	EXPECT_EQ(rig.WarmAndTrigger(GsCpuBound(60.0)).kind, Kind::Exhausted);
 }
@@ -538,7 +498,7 @@ TEST(AutoTuneController, DownloadModeStepsTowardFewerReadbacksOnlyWhileReadingBa
 		Rig rig;
 		rig.state.resolution = 1.0;
 		rig.state.download_mode = mode;
-		return rig.WarmAndTrigger(GpuBound(60.0));
+		return rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	};
 
 	AutoTuneAction a = first_target(AutoTuneDownloadMode::Accurate);
@@ -573,7 +533,7 @@ TEST(AutoTuneController, DownloadModeStepsOverARungThatDidNotHelp)
 		rig.state.download_mode = mode;
 		for (const int r : rejected)
 			rig.state.rejected.push_back({AutoTuneLever::DownloadMode, static_cast<double>(r)});
-		return rig.WarmAndTrigger(GpuBound(60.0));
+		return rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	};
 
 	// Asynchronous did nothing. The modes that stop reading back are not written off with it.
@@ -616,19 +576,19 @@ TEST(AutoTuneController, DownloadModeStepsOverARungThatWasRejectedThisSession)
 		static_cast<double>(AutoTuneDownloadMode::Disabled),
 	};
 
-	AutoTuneAction a = rig.WarmAndTrigger(GpuBound(60.0));
+	AutoTuneAction a = rig.WarmAndTrigger(ReadingBack(GpuBound(60.0)));
 	for (const double mode : expected)
 	{
 		ASSERT_EQ(a.kind, Kind::StartTrial);
 		EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
 		EXPECT_EQ(a.value, mode);
 
-		a = rig.RunUntilAction(GpuBound(58.0));
+		a = rig.RunUntilAction(ReadingBack(GpuBound(58.0)));
 		ASSERT_EQ(a.kind, Kind::Revert);
 		EXPECT_TRUE(a.measured);
 
-		rig.FeedFor(GpuBound(60.0), 1.5);
-		a = rig.Trigger(GpuBound(60.0));
+		rig.FeedFor(ReadingBack(GpuBound(60.0)), 1.5);
+		a = rig.Trigger(ReadingBack(GpuBound(60.0)));
 	}
 
 	EXPECT_EQ(a.kind, Kind::Exhausted);
@@ -763,10 +723,8 @@ TEST(AutoTuneDisplayScale, ItIsAGpuLeverOnly)
 	// The GS thread on the CPU does not care how big the surface is.
 	Rig rig;
 	DisplayScaleIsOpen(rig, 2.0);
-	rig.state.gs_back_thread_allowed = true;
 	const AutoTuneAction a = rig.WarmAndTrigger(GsCpuBound(60.0));
-	ASSERT_EQ(a.kind, Kind::StartTrial);
-	EXPECT_EQ(a.lever, AutoTuneLever::GsBackThread);
+	EXPECT_NE(a.lever, AutoTuneLever::DisplayScale);
 
 	Rig cpu;
 	DisplayScaleIsOpen(cpu, 2.0);
@@ -972,7 +930,7 @@ TEST(AutoTuneController, ARejectionIsAboutOneStepNotTheWholeLever)
 TEST(AutoTuneController, Vu1BoundIsReportedOnceAndNothingIsTried)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.state.resolution = 3.0;
 	AutoTuneWindow w = Win(60.0);
 	w.ee_pct = 70.0;
@@ -991,7 +949,6 @@ TEST(AutoTuneController, Vu1BoundIsReportedOnceAndNothingIsTried)
 TEST(AutoTuneController, IopBoundIsReportedOnceAndNothingIsTried)
 {
 	Rig rig;
-	rig.state.iop_thread_on = true;
 	AutoTuneWindow w = Win(60.0);
 	w.ee_pct = 60.0;
 	w.iop_pct = 95.0;
@@ -1041,10 +998,10 @@ TEST(AutoTuneController, ABottleneckThatMovedGetsItsOwnLevers)
 	ASSERT_EQ(rig.WarmAndTrigger(GpuBound(70.0)).kind, Kind::Exhausted);
 
 	// Later the game is EE-bound and the IOP thread has become available.
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	const AutoTuneAction a = rig.Trigger(EeBound(70.0));
 	ASSERT_EQ(a.kind, Kind::StartTrial);
-	EXPECT_EQ(a.lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(a.lever, AutoTuneLever::EeGovernor);
 }
 
 TEST(AutoTuneController, SlowButUnexplainedIsReportedWithACooldown)
@@ -1063,10 +1020,166 @@ TEST(AutoTuneController, SlowButUnexplainedIsReportedWithACooldown)
 	EXPECT_EQ(rig.FeedFor(w, 6.0).kind, Kind::Unclassified);
 }
 
+TEST(AutoTuneController, APlacementSwitchSettlesAsLongAsPlacementSettlesIt)
+{
+	// A thread placement switch (the IOP thread, the GS split) restarts the recompilers or reopens the renderer, and
+	// placement waits out 6 s after it. Auto-tune skipped only 1.5 s, so its diagnosis could read windows the switch
+	// still touched. It now waits as long, then takes its four windows.
+	Rig rig;
+	rig.WarmUp();
+	EXPECT_FALSE(rig.ctl.OnDisturbance(AutoTuneDisturbance::StructureChange).has_value());
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_FALSE(rig.ctl.Measuring()) << "the switch is placement's to measure";
+	EXPECT_EQ(rig.FeedFor(ReadingBack(GpuBound(70.0)), rig.ctl.GetPolicy().settle_heavy_seconds - 0.5).kind, Kind::None);
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	rig.Feed(ReadingBack(GpuBound(70.0)));
+	EXPECT_EQ(rig.Trigger(ReadingBack(GpuBound(70.0))).kind, Kind::StartTrial);
+}
+
+namespace
+{
+	// NFS Hot Pursuit 2 on the MQ65 with the IOP thread off, as the branch places its threads: 69% speed, the EE at 66%
+	// of a core, the GS thread at 84%, VU1 at 37%, the GPU at 37%, and the EE waiting for the GS 15% of its time, under
+	// the 25% that names a stall. The GS reads back from the GPU once a frame. Master's placement had the EE waiting 21%
+	// of its time and crossed 25% now and then; the download mode it then tried took the game from 67% to 97%.
+	AutoTuneWindow NfsShape(double gpu_waits_per_frame)
+	{
+		AutoTuneWindow w = Win(68.9);
+		w.late_frame_ratio = 0.9;
+		w.ee_pct = 66.5;
+		w.mtgs_pct = 83.7;
+		w.mtvu_pct = 37.1;
+		w.gpu_pct = 37.0;
+		w.has_gpu_timer = true;
+		w.ee_ms = 16.2;
+		w.mtgs_ms = 20.4;
+		w.gpu_ms = 18.0;
+		w.ee_wait_gs_ratio = 0.15;
+		w.ee_wait_vu1_ratio = 0.0;
+		w.ee_wait_iop_ratio = 0.0;
+		w.gpu_waits_per_frame = gpu_waits_per_frame;
+		return w;
+	}
+} // namespace
+
+TEST(AutoTuneController, ASlowGameWhoseGsThreadWaitsForTheGpuEveryFrameIsAStallOnTheGpu)
+{
+	// One wait of the GS thread on the GPU in a frame (a readback's submit-and-wait) makes the frame cost the CPU's time
+	// plus the GPU's: no thread or GPU reads busy, and the game is slow. That is the GPU's class, whose levers include the
+	// download mode.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	const AutoTuneAction a = rig.WarmAndTrigger(NfsShape(1.0));
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Gpu);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+	EXPECT_EQ(a.value, AutoTuneDownloadMode::Asynchronous);
+
+	// With no such wait it is still nothing auto-tune can name.
+	Rig none;
+	none.state.resolution = 1.0;
+	EXPECT_EQ(none.WarmAndTrigger(NfsShape(0.0)).kind, Kind::Unclassified);
+}
+
+TEST(AutoTuneController, AGameThatWaitsOnTheGpuEveryFrameItDrawsCrossesTheLineWithRoom)
+{
+	// The count is per vsync. NFS Hot Pursuit 2 draws a frame every second vsync and reads back once in each, so it reads
+	// 0.5, and its windows on the MQ65 ran 0.40 to 0.53. A game drawing every third vsync reads 0.33. Both are a stall on
+	// the GPU in every frame they draw, in every window.
+	for (const double waits : {0.40, 0.33})
+	{
+		Rig rig;
+		rig.state.resolution = 1.0;
+		const AutoTuneAction a = rig.WarmAndTrigger(NfsShape(waits));
+		ASSERT_EQ(a.kind, Kind::StartTrial) << waits << " waits per vsync";
+		EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Gpu) << waits;
+		EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode) << waits;
+	}
+
+	// A wait in one window of four (one stray readback in a window of 20 vsyncs) is not a stall on the GPU.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	rig.WarmUp();
+	rig.Feed(NfsShape(0.05));
+	rig.Feed(NfsShape(0.0));
+	rig.Feed(NfsShape(0.0));
+	EXPECT_EQ(rig.Feed(NfsShape(0.0)).kind, Kind::Unclassified);
+}
+
+TEST(AutoTuneController, TheDownloadModeIsOfferedOnlyWhereTheGsThreadWaitsOnReadbacks)
+{
+	// Spider-Man 3 on the SD865 in the night scene: the GS thread saturated, 95% speed, at 1x, and no wait on the GPU in
+	// any window. It kept No Readbacks from one look. With nothing waited on, the download mode has nothing to remove:
+	// the GS thread's class offers what is left, the blending's step to Minimum.
+	AutoTuneWindow spiderman = GsCpuBound(94.6);
+	spiderman.gpu_waits_per_frame = 0.0;
+	{
+		Rig rig;
+		rig.state.resolution = 1.0;
+		rig.state.blending_level = 1; // Basic
+		const AutoTuneAction a = rig.WarmAndTrigger(spiderman);
+		ASSERT_EQ(a.kind, Kind::StartTrial);
+		EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::GsCpu);
+		EXPECT_EQ(a.lever, AutoTuneLever::Blending);
+	}
+
+	// The same with the blending already at Minimum: nothing left, and the download mode is not written off. A stray wait
+	// (one in the four windows) does not open it either. Once the GS thread waits on readbacks, it is offered from the
+	// first rung.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	rig.state.blending_level = 0;
+	ASSERT_EQ(rig.WarmAndTrigger(spiderman).kind, Kind::Exhausted);
+	AutoTuneWindow stray = spiderman;
+	stray.gpu_waits_per_frame = 0.05;
+	rig.Feed(stray);
+	rig.Feed(spiderman);
+	rig.Feed(spiderman);
+	EXPECT_EQ(rig.Feed(spiderman).kind, Kind::None);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
+	AutoTuneWindow waiting = spiderman;
+	waiting.gpu_waits_per_frame = 0.5;
+	const AutoTuneAction a = rig.Trigger(waiting);
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+	EXPECT_EQ(a.value, AutoTuneDownloadMode::Asynchronous);
+
+	// The GPU's class is the same: a busy GPU with no waits gets no download mode.
+	Rig gpu;
+	gpu.state.resolution = 1.0;
+	gpu.state.blending_level = 1;
+	EXPECT_EQ(gpu.WarmAndTrigger(GpuBound(70.0)).kind, Kind::Exhausted);
+
+	// NFS Hot Pursuit 2 once Asynchronous is kept: the waits fall to 0. A later slow stretch that names the GPU by the EE's
+	// wait for the GS does not get No Readbacks, which can change the picture, on top of it.
+	Rig nfs;
+	nfs.state.resolution = 1.0;
+	nfs.state.download_mode = AutoTuneDownloadMode::Asynchronous;
+	AutoTuneWindow after = NfsShape(0.0);
+	after.speed_pct = 90.0;
+	after.ee_wait_gs_ratio = 0.30;
+	const AutoTuneAction n = nfs.WarmAndTrigger(after);
+	EXPECT_EQ(n.bottleneck, AutoTuneBottleneck::Gpu);
+	EXPECT_EQ(n.kind, Kind::Exhausted);
+	EXPECT_EQ(nfs.Count(Kind::StartTrial), 0u);
+}
+
+TEST(AutoTuneController, AfterNothingToTryTheNextStreakIsDiagnosedAgainAtOnce)
+{
+	// "Nothing to try" is said once per half minute, but the next four bad windows are diagnosed again: a game that
+	// becomes GPU-bound two seconds later gets its trial then, not 30 s later.
+	Rig rig;
+	rig.state.resolution = 1.0;
+	ASSERT_EQ(rig.WarmAndTrigger(NfsShape(0.0)).kind, Kind::Unclassified);
+	const AutoTuneAction a = rig.Trigger(NfsShape(1.0));
+	ASSERT_EQ(a.kind, Kind::StartTrial);
+	EXPECT_EQ(a.lever, AutoTuneLever::DownloadMode);
+}
+
 TEST(AutoTuneController, AGainThatClearlyIsNotThereIsRevertedAndRemembered)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(80.0)).kind, Kind::StartTrial);
 	// 80 -> 80.8 is +1%: under the bar even allowing for the noise.
 	const AutoTuneAction a = rig.RunUntilAction(EeBound(80.8));
@@ -1079,7 +1192,8 @@ TEST(AutoTuneController, AGainThatClearlyIsNotThereIsRevertedAndRemembered)
 TEST(AutoTuneController, AGainJustUnderTheBarIsInconclusiveNotRejected)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(80.0)).kind, Kind::StartTrial);
 	// 80 -> 83.9 is +4.9%: under the bar, but within the noise of reaching it. Not enough to say it did not
 	// help, so it is looked at for longer and then undone without being remembered.
@@ -1096,7 +1210,7 @@ TEST(AutoTuneController, AGainJustUnderTheBarIsInconclusiveNotRejected)
 TEST(AutoTuneController, AGainOfFivePercentIsKept)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(80.0)).kind, Kind::StartTrial);
 	EXPECT_EQ(rig.RunUntilAction(EeBound(84.0)).kind, Kind::Keep);
 }
@@ -1104,14 +1218,14 @@ TEST(AutoTuneController, AGainOfFivePercentIsKept)
 TEST(AutoTuneController, ReachingFullSpeedIsKeptEvenWithASmallGain)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(94.0)).kind, Kind::StartTrial);
 	// 94 -> 99.5 is +5.9%: kept on the gain alone.
 	const AutoTuneAction a = rig.RunUntilAction(EeBound(99.5));
 	EXPECT_EQ(a.kind, Kind::Keep);
 
 	Rig rig2;
-	rig2.state.iop_thread_placeable = true;
+	rig2.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig2.WarmAndTrigger(EeBound(95.0 - 0.001)).kind, Kind::StartTrial);
 	// 94.999 -> 99.0 is +4.2%, under the bar, but it is full speed with no late frames.
 	EXPECT_EQ(rig2.RunUntilAction(EeBound(99.0)).kind, Kind::Keep);
@@ -1120,7 +1234,7 @@ TEST(AutoTuneController, ReachingFullSpeedIsKeptEvenWithASmallGain)
 TEST(AutoTuneController, FullSpeedWithLateFramesIsNotFullSpeed)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(94.5)).kind, Kind::StartTrial);
 	AutoTuneWindow w = EeBound(99.0);
 	w.late_frame_ratio = 0.2;
@@ -1130,7 +1244,7 @@ TEST(AutoTuneController, FullSpeedWithLateFramesIsNotFullSpeed)
 TEST(AutoTuneController, AStutterOnlyProblemIsKeptWhenTheLateFramesGoAway)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	AutoTuneWindow stutter = EeBound(100.0);
 	stutter.late_frame_ratio = 0.2;
 	ASSERT_EQ(rig.WarmAndTrigger(stutter).kind, Kind::StartTrial);
@@ -1138,7 +1252,7 @@ TEST(AutoTuneController, AStutterOnlyProblemIsKeptWhenTheLateFramesGoAway)
 
 	// Full speed all along and no change in the late frames: not a gain.
 	Rig rig2;
-	rig2.state.iop_thread_placeable = true;
+	rig2.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig2.WarmAndTrigger(stutter).kind, Kind::StartTrial);
 	EXPECT_EQ(rig2.RunUntilAction(stutter).kind, Kind::Revert);
 }
@@ -1146,7 +1260,7 @@ TEST(AutoTuneController, AStutterOnlyProblemIsKeptWhenTheLateFramesGoAway)
 TEST(AutoTuneController, SpeedHoveringAtTheLineNeverTriggers)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.state.resolution = 3.0;
 	rig.WarmUp();
 	for (int i = 0; i < 2000; i++)
@@ -1157,16 +1271,17 @@ TEST(AutoTuneController, SpeedHoveringAtTheLineNeverTriggers)
 TEST(AutoTuneController, SpeedStuckJustUnderTheLineEndsInFewTrialsAndStaysQuiet)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	rig.state.ee_governor_eligible = true;
 
-	// Every trial changes nothing. Each lever is tried once, then the controller stops.
+	// Every trial changes nothing. The one EE lever is tried once, then the controller stops.
 	rig.WarmUp();
 	for (int i = 0; i < 4000; i++)
 		rig.Feed(EeBound(94.9));
 
-	EXPECT_EQ(rig.Count(Kind::StartTrial), 2u);
-	EXPECT_EQ(rig.Count(Kind::Revert), 2u);
+	EXPECT_EQ(rig.Count(Kind::StartTrial), 1u);
+	EXPECT_EQ(rig.Count(Kind::Revert), 1u);
 	EXPECT_EQ(rig.Count(Kind::Keep), 0u);
 	EXPECT_EQ(rig.Count(Kind::Exhausted), 1u);
 }
@@ -1174,7 +1289,8 @@ TEST(AutoTuneController, SpeedStuckJustUnderTheLineEndsInFewTrialsAndStaysQuiet)
 TEST(AutoTuneController, ASceneChangeCancelsATrialAndWarmsUpAgain)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
 	rig.FeedFor(EeBound(70.0), 7.0);
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -1182,19 +1298,19 @@ TEST(AutoTuneController, ASceneChangeCancelsATrialAndWarmsUpAgain)
 	const std::optional<AutoTuneAction> revert = rig.ctl.OnDisturbance(AutoTuneDisturbance::SceneChange);
 	ASSERT_TRUE(revert.has_value());
 	EXPECT_EQ(revert->kind, Kind::Revert);
-	EXPECT_EQ(revert->lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(revert->lever, AutoTuneLever::EeGovernor);
 	EXPECT_FALSE(revert->measured);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::WarmUp);
 
 	// A cancelled trial is not remembered as useless: after the warm-up it is tried again.
 	rig.FeedFor(Win(100.0), 10.0);
-	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::IopThread);
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
 }
 
 TEST(AutoTuneController, AnExternalSettingsChangeCancelsATrialAndSettles)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
 
 	const std::optional<AutoTuneAction> revert = rig.ctl.OnDisturbance(AutoTuneDisturbance::SettingsChange);
@@ -1202,6 +1318,7 @@ TEST(AutoTuneController, AnExternalSettingsChangeCancelsATrialAndSettles)
 	EXPECT_EQ(revert->kind, Kind::Revert);
 	EXPECT_FALSE(revert->measured);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_TRUE(rig.ctl.Measuring()) << "the settle after its own revert is auto-tune's";
 
 	// A second and a half of settle, then watching.
 	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 1.0).kind, Kind::None);
@@ -1213,13 +1330,17 @@ TEST(AutoTuneController, AnExternalSettingsChangeCancelsATrialAndSettles)
 TEST(AutoTuneController, ASettingsChangeOutsideATrialJustSettles)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	rig.Feed(EeBound(70.0));
 	rig.Feed(EeBound(70.0));
 
 	EXPECT_FALSE(rig.ctl.OnDisturbance(AutoTuneDisturbance::SettingsChange).has_value());
 	EXPECT_EQ(rig.ctl.BadStreak(), 0u);
+	// The windows after someone else's change are skipped, and are not a measurement of auto-tune's: the thread
+	// placement controller, whose trial it may be, is not held by them.
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::SettlingAfter);
+	EXPECT_FALSE(rig.ctl.Measuring());
 	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 1.0).kind, Kind::None);
 	// 1.5 s of settle, then 4 bad windows to trigger.
 	rig.Feed(EeBound(70.0));
@@ -1229,7 +1350,8 @@ TEST(AutoTuneController, ASettingsChangeOutsideATrialJustSettles)
 TEST(AutoTuneController, ResumingFromAPauseKeepsATrialRunning)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
 	rig.FeedFor(EeBound(70.0), 7.0);
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
@@ -1241,14 +1363,15 @@ TEST(AutoTuneController, ResumingFromAPauseKeepsATrialRunning)
 TEST(AutoTuneController, AFailedApplyCountsAsATrialThatDidNotHelp)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
 	rig.state.ee_governor_eligible = true;
-	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::IopThread);
+	rig.state.ee_governor_eligible = true;
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
 	rig.ctl.NoteApplyFailed();
 	EXPECT_FALSE(rig.ctl.TrialActive());
 
 	rig.FeedFor(EeBound(70.0), 1.5);
-	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).kind, Kind::Exhausted) << "it counts as tried";
 }
 
 TEST(AutoTuneController, ResetForgetsTheSession)
@@ -1353,7 +1476,6 @@ TEST(AutoTuneController, AnIopThreadAtFullCpuWhileTheEeDoesNotWaitForItIsNotTheB
 TEST(AutoTuneController, AnIopBoundCaseIsReportedAndTheGovernorIsNotTried)
 {
 	Rig rig;
-	rig.state.iop_thread_on = true;
 	rig.state.ee_governor_eligible = true;
 	AutoTuneWindow w = EeBound(60.0);
 	w.ee_wait_iop_ratio = 0.35;
@@ -1369,7 +1491,6 @@ TEST(AutoTuneController, TheIopWaitIsAveragedOverTheWindowsThatTriggered)
 {
 	// Two windows blocked, two not: the mean, 0.20, is under the line.
 	Rig rig;
-	rig.state.iop_thread_on = true;
 	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	for (const double wait : {0.40, 0.40, 0.0, 0.0})
@@ -1454,7 +1575,7 @@ TEST(AutoTuneController, EveryThresholdLivesInThePolicy)
 	policy.baseline_extra_windows = 1;
 	Rig rig;
 	rig.ctl = AutoTuneController(policy);
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 
 	rig.FeedFor(Win(100.0), 2.0);
 	rig.Feed(EeBound(70.0));
@@ -1545,7 +1666,6 @@ namespace
 		rig.state.resolution = resolution;
 		rig.state.download_mode = AutoTuneDownloadMode::Disabled;
 		rig.state.blending_level = 0;
-		rig.state.gs_back_thread_allowed = false;
 	}
 
 	// The recorded windows in these tests came through a 3 s settle; the default 1.5 s settle would measure them
@@ -1824,7 +1944,7 @@ TEST(AutoTuneJudging, TheCostThatIsJudgedFollowsTheBottleneck)
 
 	// An EE case is judged on the EE thread.
 	Rig ee;
-	ee.state.iop_thread_placeable = true;
+	ee.state.ee_governor_eligible = true;
 	ee.WarmUp();
 	AutoTuneWindow e = EeBound(70.0);
 	e.ee_ms = 15.0;
@@ -1937,7 +2057,8 @@ TEST(AutoTuneScene, TheResourceAGpuLeverDoesNotTouchIsTheEeAndAnEeLeversIsTheGs)
 {
 	// The EE lever: the GS thread's time moves 30% while the EE trial loses 17% of its speed.
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.ctl = AutoTuneController(PlainHeavy());
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	AutoTuneWindow before = EeBound(60.0);
 	before.ee_ms = 20.0;
@@ -1954,11 +2075,12 @@ TEST(AutoTuneScene, TheResourceAGpuLeverDoesNotTouchIsTheEeAndAnEeLeversIsTheGs)
 	for (int i = 0; i < 4; i++)
 		verdict = rig.Feed(during);
 	ASSERT_EQ(verdict.kind, Kind::Revert);
-	EXPECT_TRUE(verdict.retry) << "the GS thread has nothing to do with the IOP thread";
+	EXPECT_TRUE(verdict.retry) << "the GS thread has nothing to do with the governor";
 
 	// The EE's own time moving is the lever's business, not the scene's.
 	Rig own;
-	own.state.iop_thread_placeable = true;
+	own.ctl = AutoTuneController(PlainHeavy());
+	own.state.ee_governor_eligible = true;
 	own.WarmUp();
 	for (int i = 0; i < 8; i++)
 		own.Feed(before);
@@ -2020,8 +2142,8 @@ TEST(AutoTuneScene, TheEeGovernorMayStepDownAndBackWithinATrial)
 		rig.Feed(EeBound(60.0));
 	ASSERT_EQ(rig.log.back().kind, Kind::StartTrial);
 	ASSERT_EQ(rig.log.back().lever, AutoTuneLever::EeGovernor);
-	// The settle of the governor: 6 s, and the 6.5 s of its own clocks at 60% speed, 16.8 s in all.
-	for (int i = 0; i < 34; i++)
+	// The settle of the governor: 6 s, and the 14.5 s of its own clocks at 60% speed, 30.2 s in all.
+	for (int i = 0; i < 61; i++)
 		rig.Feed(EeBound(60.0));
 	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Measuring);
 
@@ -2070,7 +2192,7 @@ TEST(AutoTuneScene, AStepIsMeasuredAgainTwiceAndThenGivenUpWithoutBeingRemembere
 TEST(AutoTuneBaseline, ATrialIsComparedWithTheWindowsRightBeforeIt)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	for (const double speed : {60.0, 60.0, 60.0, 60.0})
 		EXPECT_EQ(rig.Feed(EeBound(speed)).kind, Kind::None);
@@ -2087,7 +2209,7 @@ TEST(AutoTuneBaseline, ATrialIsComparedWithTheWindowsRightBeforeIt)
 TEST(AutoTuneBaseline, AWindowThatIsFineCancelsThePreparation)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	for (int i = 0; i < 4; i++)
 		rig.Feed(EeBound(60.0));
@@ -2108,14 +2230,13 @@ TEST(AutoTuneBaseline, NoExtraWindowsStartsTheTrialAtOnce)
 	policy.baseline_extra_windows = 0;
 	Rig rig;
 	rig.ctl = AutoTuneController(policy);
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	EXPECT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
 }
 
 TEST(AutoTuneBaseline, AReportDoesNotWaitForOne)
 {
 	Rig rig;
-	rig.state.iop_thread_on = true;
 	AutoTuneWindow w = Win(60.0);
 	w.mtvu_pct = 96.0;
 	EXPECT_EQ(rig.WarmAndTrigger(w).kind, Kind::ReportBottleneck);
@@ -2124,7 +2245,7 @@ TEST(AutoTuneBaseline, AReportDoesNotWaitForOne)
 TEST(AutoTuneBaseline, ASettingsChangeWhilePreparingDropsTheTrial)
 {
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	for (int i = 0; i < 4; i++)
 		rig.Feed(EeBound(60.0));
@@ -2136,13 +2257,13 @@ TEST(AutoTuneBaseline, ASettingsChangeWhilePreparingDropsTheTrial)
 
 TEST(AutoTuneBaseline, AStepThatIsNoLongerThereIsNotTried)
 {
-	// The player turned the IOP thread on while the baseline was being taken.
+	// The player turned the governor on while the baseline was being taken.
 	Rig rig;
-	rig.state.iop_thread_placeable = true;
+	rig.state.ee_governor_eligible = true;
 	rig.WarmUp();
 	for (int i = 0; i < 7; i++)
 		rig.Feed(EeBound(60.0));
-	rig.state.iop_thread_on = true;
+	rig.state.ee_governor_on = true;
 	EXPECT_EQ(rig.Feed(EeBound(60.0)).kind, Kind::None);
 	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching);
 }
@@ -2156,7 +2277,6 @@ namespace
 		rig.state.resolution = resolution;
 		rig.state.blending_level = 5;
 		rig.state.download_mode = AutoTuneDownloadMode::Accurate;
-		rig.state.gs_back_thread_allowed = true;
 	}
 
 	AutoTuneLever FirstLeverTried(double speed, const AutoTunePolicy& policy = AutoTunePolicy())
@@ -2192,7 +2312,7 @@ TEST(AutoTuneOrder, TheLineIsAPolicyAndZeroTurnsItOff)
 	EXPECT_EQ(FirstLeverTried(70.0, high), AutoTuneLever::Blending);
 }
 
-TEST(AutoTuneOrder, FarBelowFullSpeedTheOrderIsBlendingDownloadResolutionBackThread)
+TEST(AutoTuneOrder, FarBelowFullSpeedTheOrderIsBlendingDownloadResolution)
 {
 	Rig rig;
 	BlendingAndDownloadAreOpen(rig, 8.0);
@@ -2201,23 +2321,22 @@ TEST(AutoTuneOrder, FarBelowFullSpeedTheOrderIsBlendingDownloadResolutionBackThr
 
 	std::vector<AutoTuneLever> tried;
 	std::vector<double> download_modes;
-	for (int round = 0; round < 6; round++)
+	for (int round = 0; round < 5; round++)
 	{
-		const AutoTuneAction start = rig.Trigger(Gpu(9.0));
+		const AutoTuneAction start = rig.Trigger(ReadingBack(Gpu(9.0)));
 		ASSERT_EQ(start.kind, Kind::StartTrial) << "round " << round;
 		tried.push_back(start.lever);
 		if (start.lever == AutoTuneLever::DownloadMode)
 			download_modes.push_back(start.value);
-		// The back thread reopens the renderer: its settle is the longer one, before and after.
-		const double settle = start.lever == AutoTuneLever::GsBackThread ? 6.0 : 3.0;
-		rig.FeedFor(Gpu(9.0), settle);
-		const AutoTuneAction verdict = rig.RunUntilAction(Gpu(9.0));
+		const double settle = 3.0;
+		rig.FeedFor(ReadingBack(Gpu(9.0)), settle);
+		const AutoTuneAction verdict = rig.RunUntilAction(ReadingBack(Gpu(9.0)));
 		ASSERT_EQ(verdict.kind, Kind::Revert);
-		rig.FeedFor(Gpu(9.0), settle);
+		rig.FeedFor(ReadingBack(Gpu(9.0)), settle);
 	}
 	// The download mode is three rungs, each tried although the one before did nothing, before the next lever.
 	const std::vector<AutoTuneLever> expected = {AutoTuneLever::Blending, AutoTuneLever::DownloadMode, AutoTuneLever::DownloadMode,
-		AutoTuneLever::DownloadMode, AutoTuneLever::Resolution, AutoTuneLever::GsBackThread};
+		AutoTuneLever::DownloadMode, AutoTuneLever::Resolution};
 	EXPECT_EQ(tried, expected);
 	const std::vector<double> expected_modes = {static_cast<double>(AutoTuneDownloadMode::Asynchronous),
 		static_cast<double>(AutoTuneDownloadMode::NoReadbacks), static_cast<double>(AutoTuneDownloadMode::Disabled)};
@@ -2280,7 +2399,7 @@ TEST(AutoTuneOrder, TheNotchIsTheOneTheResolutionLeverWouldTake)
 	EXPECT_EQ(rig.Trigger(Gpu(60.0 / 1.56 - 1.0)).lever, AutoTuneLever::Blending) << "37% x 1.5625 = 58%: not there";
 }
 
-TEST(AutoTuneOrder, ABackThreadStillGoesFirstWhenTheGsThreadsAreTheCause)
+TEST(AutoTuneOrder, FarBelowFullSpeedTheGsThreadsGetTheCheapLeversFirstToo)
 {
 	Rig rig;
 	BlendingAndDownloadAreOpen(rig, 8.0);
@@ -2288,7 +2407,7 @@ TEST(AutoTuneOrder, ABackThreadStillGoesFirstWhenTheGsThreadsAreTheCause)
 	AutoTuneWindow w = GsCpuBound(9.0);
 	const AutoTuneAction start = rig.Trigger(w);
 	ASSERT_EQ(start.kind, Kind::StartTrial);
-	EXPECT_EQ(start.lever, AutoTuneLever::GsBackThread);
+	EXPECT_EQ(start.lever, AutoTuneLever::Blending);
 }
 
 // Replay of a recorded God of War II run at 8x with Maximum blending: 9% speed with the GPU at 100%. Walking
@@ -2574,4 +2693,88 @@ TEST(AutoTuneReplay, TheResolutionWalkStopsAtTheStepThatShowsNothingInsteadOfWal
 	EXPECT_EQ(walk.world.resolution, 6);
 	for (const std::string& line : story)
 		EXPECT_TRUE(line != "try 4" && line != "try 3") << line;
+}
+
+TEST(AutoTuneController, WhilePlacementHasTheTurnNoLeverTrialStarts)
+{
+	// The thread placement controller goes first below full speed: no diagnosis, and a baseline being taken is dropped.
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	rig.WarmUp();
+	rig.state.placement_first = true;
+	EXPECT_EQ(rig.FeedFor(EeBound(70.0), 60.0).kind, Kind::None);
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_FALSE(rig.ctl.Measuring());
+
+	rig.state.placement_first = false;
+	for (int i = 0; i < 5; i++)
+		rig.Feed(EeBound(70.0));
+	ASSERT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Baselining);
+	rig.state.placement_first = true;
+	rig.Feed(EeBound(70.0));
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching) << "the baseline is dropped";
+
+	// Once placement steps aside, the governor is tried as before.
+	rig.state.placement_first = false;
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+}
+
+TEST(AutoTuneController, TheGovernorLeverWaitsUntilPlacementHasNothingLeftToTry)
+{
+	// God of War II on the MQ65: auto-tune started its governor trial while placement's split was backing off, the
+	// governor would not move while placement had a switch left, and the trial was cancelled uncounted on every boot.
+	// The governor lever waits until placement is done trying; auto-tune does not call itself exhausted meanwhile.
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	rig.state.placement_done = false;
+	rig.WarmUp();
+	for (double t = 0; t < 60.0; t += 0.5)
+	{
+		const AutoTuneAction a = rig.Feed(EeBound(70.0));
+		EXPECT_EQ(a.kind, Kind::None) << static_cast<int>(a.kind);
+	}
+	EXPECT_EQ(rig.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_FALSE(rig.ctl.LeavesTheRateToTheGovernor()) << "the governor's trial is still to come";
+
+	rig.state.placement_done = true;
+	EXPECT_EQ(rig.Trigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+}
+
+TEST(AutoTuneController, ATrialInFlightCarriesOnWhenPlacementTakesTheTurn)
+{
+	Rig rig;
+	rig.state.ee_governor_eligible = true;
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).kind, Kind::StartTrial);
+	rig.state.ee_governor_on = true;
+	rig.state.placement_first = true;
+	const AutoTuneAction end = rig.RunUntilAction(EeBound(70.0));
+	EXPECT_TRUE(end.kind == Kind::Keep || end.kind == Kind::Revert);
+}
+
+TEST(AutoTuneController, TheRateIsLeftToTheGovernorOnlyWhenNothingElseIsLeft)
+{
+	// The governor is the last resort: auto-tune holds it back until a diagnosis finds nothing left, except during
+	// auto-tune's own trial of the governor, which needs it to act.
+	Rig rig;
+	EXPECT_FALSE(rig.ctl.LeavesTheRateToTheGovernor()) << "no diagnosis yet";
+	rig.state.ee_governor_eligible = true;
+	ASSERT_EQ(rig.WarmAndTrigger(EeBound(70.0)).lever, AutoTuneLever::EeGovernor);
+	EXPECT_TRUE(rig.ctl.LeavesTheRateToTheGovernor()) << "its own trial of the governor";
+
+	// A GPU-bound game with a resolution step left: held back while it is tried.
+	Rig gpu;
+	gpu.state.resolution = 3.0;
+	gpu.WarmUp();
+	for (int i = 0; i < 5; i++)
+		gpu.Feed(GpuBound(70.0));
+	EXPECT_EQ(gpu.ctl.GetPhase(), AutoTuneController::Phase::Baselining);
+	EXPECT_FALSE(gpu.ctl.LeavesTheRateToTheGovernor());
+
+	// The governor already on and nothing else for the EE: after the diagnosis, left to the governor.
+	Rig ee;
+	ee.state.ee_governor_on = true;
+	ee.state.ee_governor_eligible = true;
+	ee.WarmAndTrigger(EeBound(70.0));
+	EXPECT_EQ(ee.ctl.GetPhase(), AutoTuneController::Phase::Watching);
+	EXPECT_TRUE(ee.ctl.LeavesTheRateToTheGovernor());
 }

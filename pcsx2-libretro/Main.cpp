@@ -1061,10 +1061,11 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		nullptr, "performance",
 		{{"Accurate", nullptr}, {"Disable Readbacks", nullptr}, {"Unsynchronized", nullptr},
 			{"Disabled", nullptr}, {nullptr, nullptr}}, "Accurate"},
-	{"armsx2_mtvu", "MTVU (Multi-Threaded VU1)", "MTVU (Multi-Threaded VU1)",
-		"Runs VU1 on its own thread. Large speedup on multi-core CPUs; a small number of games hang with it.",
+	{"armsx2_vu1_thread", "VU1 Thread", "VU1 Thread",
+		"Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game "
+		"database's setting for a game beats On or Off.",
 		nullptr, "performance",
-		{{"enabled", nullptr}, {"disabled", nullptr}, {nullptr, nullptr}}, "enabled"},
+		{{"auto", "Auto"}, {"on", "On"}, {"off", "Off"}, {nullptr, nullptr}}, "auto"},
 	{"armsx2_instant_vu1", "Instant VU1", "Instant VU1",
 		"Runs VU1 programs to completion instantly instead of interleaving with the EE. "
 		"Fast and safe for most games.",
@@ -1121,7 +1122,7 @@ static struct retro_variable kCoreVariables[] = {
 	{"armsx2_ee_cycle_rate", "EE cycle rate; 100%|50%|60%|75%|130%|180%|300%"},
 	{"armsx2_ee_cycle_skip", "EE cycle skip; disabled|mild|moderate|maximum"},
 	{"armsx2_hw_download_mode", "Hardware download mode; Accurate|Disable Readbacks|Unsynchronized|Disabled"},
-	{"armsx2_mtvu", "MTVU (multi-threaded VU1); enabled|disabled"},
+	{"armsx2_vu1_thread", "VU1 thread; auto|on|off"},
 	{"armsx2_instant_vu1", "Instant VU1; enabled|disabled"},
 	{"armsx2_bios", "BIOS (restart); auto"},
 	{"armsx2_fast_boot", "Fast boot; enabled|disabled"},
@@ -1387,9 +1388,13 @@ static void ApplyCoreOptions(bool startup)
 			}
 		}
 
-		var = {"armsx2_mtvu", nullptr};
+		var = {"armsx2_vu1_thread", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-			s_base_settings->SetBoolValue("EmuCore/Speedhacks", "vuThread", !std::strcmp(var.value, "enabled"));
+		{
+			const ThreadSetting choice = !std::strcmp(var.value, "on") ? ThreadSetting::On :
+			                             !std::strcmp(var.value, "off") ? ThreadSetting::Off : ThreadSetting::Auto;
+			s_base_settings->SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(choice));
+		}
 
 		var = {"armsx2_instant_vu1", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

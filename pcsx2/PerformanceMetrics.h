@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <vector>
 #include "common/Threading.h"
 
 namespace PerformanceMetrics
@@ -76,11 +78,12 @@ namespace PerformanceMetrics
 	/// wall time). Called at VM shutdown so every -logfile run records it.
 	void LogSessionSummary();
 
-	/// Android ADPF (PerformanceHintManager): register the calling thread as perf-critical
-	/// so the OS ramps its CPU/GPU clocks toward the frame deadline instead of leaving them
-	/// low under emulation's bursty load. Called on the EE (CPU), GS and MTVU threads.
-	/// No-op on non-Android and below API 33 (symbols resolved via dlsym).
-	void AdpfRegisterCallingThread();
+	/// Android ADPF (PerformanceHintManager): the threads the OS ramps CPU clocks for toward the frame
+	/// deadline, instead of leaving them low under emulation's bursty load. The thread placement
+	/// (Placement::ApplyPlan) gives it the threads of the plan in effect; a different list ends the
+	/// session and the next frame opens one over the new list. No-op on non-Android and below API 33
+	/// (symbols resolved via dlsym).
+	void AdpfSetThreads(const std::vector<int32_t>& tids);
 	/// Enable/disable ADPF hinting at runtime (settings toggle). Default OFF (experimental).
 	void AdpfSetEnabled(bool enabled);
 	/// Close the ADPF session and forget registered threads (VM shutdown).
@@ -135,6 +138,16 @@ namespace PerformanceMetrics
 	float GetAverageFrameTime();
 	float GetMinimumFrameTime();
 	float GetMaximumFrameTime();
+	/// Who takes the longest frame, each with a window of its own: the thread observer, and the placement runtime at the
+	/// frame sampler's window.
+	enum class LongestFrameReader : u8
+	{
+		ThreadObserver,
+		Placement,
+		Count,
+	};
+	/// The longest frame since `reader` last took it, in ms.
+	float TakeLongestFrameTime(LongestFrameReader reader);
 
 	double GetCPUThreadUsage();
 	double GetCPUThreadAverageTime();
@@ -195,6 +208,8 @@ namespace PerformanceMetrics
 		float gs_ms = 0.0f;
 		float gs_back_ms = 0.0f;
 		float gpu_ms = 0.0f;
+		// Times the GS thread blocked on the GPU out of turn (GSPerfMon::GpuBlockingWaits), per vsync of the window.
+		float gpu_waits_per_frame = 0.0f;
 	};
 
 	/// False when no window has been closed yet or the GS thread is in the middle of closing one (try again

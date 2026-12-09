@@ -12,6 +12,7 @@
 #include "GS/Renderers/SW/GSPerspectivePlane.h"
 #include "GS/GSExtra.h"
 #include "PerformanceMetrics.h"
+#include "Placement/PlacementApplier.h"
 #include "VMManager.h"
 
 #include "common/AlignedMalloc.h"
@@ -1985,22 +1986,17 @@ GSRasterizerList::~GSRasterizerList()
 	_aligned_free(m_scanline);
 }
 
-void GSRasterizerList::OnWorkerStartup(int i, u64 affinity)
+void GSRasterizerList::OnWorkerStartup(int i)
 {
 	Threading::SetNameOfCurrentThread(StringUtil::StdStringFromFormat("GS-SW-%d", i).c_str());
-
-	Threading::ThreadHandle handle(Threading::ThreadHandle::GetForCallingThread());
-	if (affinity != 0)
-	{
-		INFO_LOG("Pinning GS thread {} to CPU {} (0x{:x})", i, std::countr_zero(affinity), affinity);
-		handle.SetAffinity(affinity);
-	}
-
-	PerformanceMetrics::SetGSSWThread(i, std::move(handle));
+	// GS work: the worker runs where the GS thread does, not with the helpers.
+	Placement::FollowThread(Placement::Thread::GSFront);
+	PerformanceMetrics::SetGSSWThread(i, Threading::ThreadHandle::GetForCallingThread());
 }
 
 void GSRasterizerList::OnWorkerShutdown(int i)
 {
+	Placement::UnfollowThread();
 }
 
 void GSRasterizerList::Queue(const GSRingHeap::SharedPtr<GSRasterizerData>& data)
@@ -2115,18 +2111,12 @@ std::unique_ptr<IRasterizer> GSRasterizerList::Create(int threads)
 
 	std::unique_ptr<GSRasterizerList> rl(new GSRasterizerList(threads));
 
-	const std::vector<u32>& procs = VMManager::Internal::GetSoftwareRendererProcessorList();
-	const bool pin = (EmuConfig.EnableThreadPinning && static_cast<size_t>(threads) <= procs.size());
-	if (EmuConfig.EnableThreadPinning && !pin)
-		WARNING_LOG("Not pinning SW threads, we need {} processors, but only have {}", threads, procs.size());
-
 	for (int i = 0; i < threads; i++)
 	{
-		const u64 affinity = pin ? (static_cast<u64>(1u) << procs[i]) : 0;
 		rl->m_r.push_back(std::unique_ptr<GSRasterizer>(new GSRasterizer(&rl->m_ds, i, threads)));
 		auto& r = *rl->m_r[i];
 		rl->m_workers.push_back(std::unique_ptr<GSWorker>(new GSWorker(
-			[i, affinity]() { GSRasterizerList::OnWorkerStartup(i, affinity); },
+			[i]() { GSRasterizerList::OnWorkerStartup(i); },
 			[&r](GSRingHeap::SharedPtr<GSRasterizerData>& item) { r.Draw(*item.get()); },
 			[i]() { GSRasterizerList::OnWorkerShutdown(i); })));
 	}

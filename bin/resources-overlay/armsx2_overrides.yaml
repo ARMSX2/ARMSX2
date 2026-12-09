@@ -1315,13 +1315,16 @@ SLES-50672:
         comment=Keeps textures that are drawn every frame resident in the game's VRAM texture cache instead of evicting and re-uploading them (0x00135250: lw v0,-0x5b38(gp) -> lw v0,-0x5b34(gp)).
         patch=1,EE,00135250,word,8f82a4cc
 
-# GS multi-threading (backThread) recommended for the titles whose frame is limited by the GS
-# thread. bmdhacks, 2026-10-19.
+# GS multi-threading (backThread) for the titles whose frame is limited by the GS thread: added
+# bmdhacks, 2026-10-19; removed bmdhacks, 2026-11-22.
 #
-# What the fix does: backThread: 1 turns the GS back thread on for the game, only where the host
-# has at least four performance-tier cores and a slower tier beside them
-# (VMManager::Internal::CanSplitGS), and never turns it off. A player's own per-game
-# GSBackThreadMode claims the setting and the database stands aside.
+# The database's backThread is no longer read. The thread placement (pcsx2/Placement) turns the
+# split on by measurement, in any game: when the game runs below full speed and the GS thread is
+# saturated, the split is the first change of thread count it tries, it keeps it only if the game is
+# measurably faster, and it stores the result per game. The entries below now only restate
+# upstream's graphics fixes. The measurements that follow are what the entries were based on.
+# Measured on the SD865 at full speed: with the split forced on, Ratchet & Clank: Up Your Arsenal
+# took 7% more CPU per frame for the same frame rate.
 #
 # Why these titles and not every game: the split moves the draw, texture-cache and driver half of
 # the GS work to a second thread. Where the GS thread is the limit that is a large win; where the
@@ -1333,8 +1336,8 @@ SLES-50672:
 # MQ65 87.34 -> 86.47; Sly 3 SD865 16.72 -> 12.78, RG 476H 25.74 -> 25.42, RG 477V 14.94 -> 12.15,
 # MQ65 67.97 -> 59.73; Ratchet & Clank: Up Your Arsenal SD865 10.02 -> 9.29, RG 476H 16.41 ->
 # 14.56, RG 477V 9.91 -> 9.72, MQ65 40.85 -> 34.96. No cell is slower with the split on.
-# The hint is withheld when the IOP thread will run (VMManager::Internal::CanSplitGS asks for a fifth performance core): with it on, the split was slower
-# than one GS thread on the SD865 and RG 476H in Spider-Man 3 (+4 to +5 percent), and Sly 3 gained only 1 to 4 percent.
+# With the IOP thread on as well, the split was slower than one GS thread on the SD865 and RG 476H in Spider-Man 3
+# (+4 to +5 percent), and Sly 3 gained only 1 to 4 percent.
 # At 2x on the SD865 Spider-Man 3 is GPU-limited (34.8 ms either way) and Sly 3 gains 7.5 percent.
 # Verified: a development build, armsx2-turnip axfl2-002 on the SD865, malisx2 0.1.5 on
 # the RG 476H and RG 477V. Serials: every retail release of each title that the database lists;
@@ -1343,6 +1346,7 @@ SLES-50672:
 # gsHWFixes is replaced wholesale, so each entry restates the upstream fixes it keeps.
 
 # Spider-Man 3, six releases (SLUS-21552 measured). bmdhacks, 2026-10-19: backThread added to the upstream fixes.
+# bmdhacks, 2026-11-22: backThread removed (see the block above).
 SLUS-21552:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1350,7 +1354,6 @@ SLUS-21552:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 SLUS-21617:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1358,7 +1361,6 @@ SLUS-21617:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 SLES-54723:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1366,7 +1368,6 @@ SLES-54723:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 SLES-54724:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1374,7 +1375,6 @@ SLES-54724:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 SLKA-25385:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1382,7 +1382,6 @@ SLKA-25385:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 SLPS-25823:
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
@@ -1390,27 +1389,24 @@ SLPS-25823:
     halfPixelOffset: 5 # Fixes bloom alignment.
     autoFlush: 1 # Fixes bloom intensity.
     nativeScaling: 2 # Fixes DOF effect.
-    backThread: 1 # GS thread is the limit in the worst scenes; see the block above.
 
 # Sly 3: Honor Among Thieves, four releases (SCUS-97464 measured). bmdhacks, 2026-10-19: backThread added to the upstream fixes.
+# bmdhacks, 2026-11-22: backThread removed (see the GS multi-threading block above).
 SCUS-97464:
   gsHWFixes:
     halfPixelOffset: 5 # Fixes chromatic effect.
-    backThread: 1 # GS thread is the limit in the busy streets; see the block above.
 SCES-53409:
   gsHWFixes:
     halfPixelOffset: 5 # Fixes chromatic effect.
-    backThread: 1 # GS thread is the limit in the busy streets; see the block above.
 SCKA-20063:
   gsHWFixes:
     halfPixelOffset: 5 # Fixes chromatic effect.
-    backThread: 1 # GS thread is the limit in the busy streets; see the block above.
 SCKA-20111:
   gsHWFixes:
     halfPixelOffset: 5 # Fixes chromatic effect.
-    backThread: 1 # GS thread is the limit in the busy streets; see the block above.
 
 # Ratchet & Clank: Up Your Arsenal, two releases (SCUS-97353 measured). bmdhacks, 2026-10-19: backThread added to the upstream fixes.
+# bmdhacks, 2026-11-22: backThread removed (see the GS multi-threading block above).
 SCUS-97353:
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves color and luminosity of surfaces.
@@ -1419,7 +1415,6 @@ SCUS-97353:
     nativeScaling: 1 # Fixes light blooms.
     autoFlush: 2 # Helps fix misaligned bloom.
     recommendedAccurateAlphaTest: 1 # Fixes shadows and glasses alpha.
-    backThread: 1 # GS thread is the limit in combat scenes; see the block above.
 SCES-52456:
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves color and luminosity of surfaces.
@@ -1428,7 +1423,6 @@ SCES-52456:
     nativeScaling: 1 # Fixes light blooms.
     autoFlush: 2 # Helps fix misaligned bloom.
     recommendedAccurateAlphaTest: 1 # Fixes shadows and glasses alpha.
-    backThread: 1 # GS thread is the limit in combat scenes; see the block above.
 
 # IOP thread (speedHacks.iopThread) recommended for Shadow of the Colossus, God of War, God of War II and
 # Gran Turismo 4.

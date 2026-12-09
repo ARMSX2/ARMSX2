@@ -5,7 +5,7 @@ import Foundation
 
 extension PerGameSettingsDraft {
     /// Status shown after Save. In-game most settings apply immediately via the
-    /// live-apply bridge path; a few (renderer, recompiler toggles, MTVU) need a
+    /// live-apply bridge path; a few (renderer, recompiler toggles) need a
     /// reset. From the library nothing is running, so the next boot is the earliest.
     var postSaveMessage: String {
         if !enabled {
@@ -83,7 +83,6 @@ extension PerGameSettingsDraft {
             .hasVolumeOverride: enabled && volumeOverride,
             .volumePercent: Int32(volumePercent),
             .eeCoreType: enabled ? Int32(eeCoreType) : 0,
-            .mtvu: enabled && mtvu,
             .hasEECycleRateOverride: enabled && eeCycleRate != Self.eeCycleRateUseGlobalSentinel,
             .eeCycleRate: Int32(SettingsStore.clampedEECycleRate(eeCycleRate == Self.eeCycleRateUseGlobalSentinel ? globalEECycleRate : eeCycleRate)),
             .hasFastBootOverride: enabled && fastBoot != Self.fastBootUseGlobalSentinel,
@@ -259,6 +258,16 @@ extension PerGameSettingsDraft {
             Self.setPerGameBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", perGameVU1 == 1, useCurrent: useCurrent, iso: iso)
         } else {
             Self.clearPerGameValue("EmuCore/CPU/Recompiler", "EnableVU1", useCurrent: useCurrent, iso: iso)
+        }
+        if enabled && perGameVU1Thread != -1 {
+            Self.setPerGameIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", perGameVU1Thread, useCurrent: useCurrent, iso: iso)
+        } else {
+            Self.clearPerGameValue("EmuCore/Speedhacks", "VU1ThreadChoice", useCurrent: useCurrent, iso: iso)
+        }
+        if enabled && perGameGSSplit != -1 {
+            Self.setPerGameIntValue("EmuCore/GS", "GSSplitChoice", perGameGSSplit, useCurrent: useCurrent, iso: iso)
+        } else {
+            Self.clearPerGameValue("EmuCore/GS", "GSSplitChoice", useCurrent: useCurrent, iso: iso)
         }
         if enabled && perGameHWDownloadMode != -1 {
             Self.setPerGameIntValue("EmuCore/GS", "HWDownloadMode", perGameHWDownloadMode, useCurrent: useCurrent, iso: iso)

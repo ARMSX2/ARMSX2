@@ -343,6 +343,38 @@ TEST(AutoTuneSampler, SpeedIsRelativeToTheLimitersTarget)
 	EXPECT_NEAR(w.speed_pct, 80.0, 1e-4);
 }
 
+TEST(AutoTuneSampler, TheConsolesSpeedAndTheLimitersTargetAreKeptForAReaderOfRealTime)
+{
+	// NominalScalar 10 and the game at 115% of the console's speed: 11.5% of the target for auto-tune, and the 115% and
+	// the target for the placement controller, which reads speed against real time.
+	AutoTuneConditions c = Steady();
+	c.target_speed = 10.0;
+	PerformanceMetrics::WindowSnapshot s = Snap(1);
+	s.speed = 115.0f;
+	AutoTuneSampler sampler = Started();
+	AutoTuneWindow w;
+	ASSERT_TRUE(sampler.Poll(s, c, Tally(0.5), &w));
+	EXPECT_NEAR(w.speed_pct, 11.5, 1e-4);
+	EXPECT_NEAR(w.console_speed_pct, 115.0, 1e-4);
+	EXPECT_DOUBLE_EQ(w.target_speed, 10.0);
+	EXPECT_TRUE(w.usable);
+	EXPECT_TRUE(w.steady);
+
+	// Unlimited: not usable for auto-tune, steady for a reader that judges the limiter itself.
+	c.nominal_limiter = false;
+	c.target_speed = 0.0;
+	s.sequence = 2;
+	ASSERT_TRUE(sampler.Poll(s, c, Tally(1.0), &w));
+	EXPECT_FALSE(w.usable);
+	EXPECT_TRUE(w.steady);
+	EXPECT_NEAR(w.console_speed_pct, 115.0, 1e-4);
+
+	c.vm_running = false;
+	s.sequence = 3;
+	ASSERT_TRUE(sampler.Poll(s, c, Tally(1.5), &w));
+	EXPECT_FALSE(w.steady) << "paused";
+}
+
 TEST(AutoTuneSampler, AWindowThatIsNotUsableStillConsumesItsLateFrames)
 {
 	// A pause must not leave its late frames to be blamed on the first window after it.

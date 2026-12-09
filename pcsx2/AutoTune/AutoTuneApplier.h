@@ -39,9 +39,6 @@ namespace GameDatabaseSchema
 	struct GameEntry;
 }
 
-enum class GSHardwareDownloadMode : u8;
-enum class RenderAPI;
-struct GSBackThreadInputs;
 
 /// Everything the applier needs from the VM.
 class AutoTuneEnv
@@ -170,30 +167,11 @@ namespace AutoTune
 	/// Settings the game database fixes for this game, in the terms the controller uses.
 	struct GameDbForced
 	{
-		bool iop_thread = false;
 		bool ee_governor = false; // any EE cycle rate entry: the governor moves the cycle rate
 		bool download_mode = false;
 		int min_blending = 0;
 	};
 	GameDbForced ForcedByGameDb(const GameDatabaseSchema::GameEntry* entry);
-
-	/// Whether the GS back thread is worth offering as a lever: the setting would be granted for this renderer
-	/// and download mode (GSDecideBackThread), and the thread would not have to share a processor with another busy
-	/// emu thread (`would_share_busy_core`, VMManager::Internal::GSBackThreadWouldShareBusyCore). On a host with
-	/// four performance cores and the IOP thread on, the back thread lands on one of them and costs speed.
-	bool GsBackThreadOffered(const GSBackThreadInputs& inputs, bool would_share_busy_core);
-
-	/// What the setting would be granted for: the renderer kind, the API of the device that is open (not the
-	/// configured renderer, which reads Auto after a renderer reopen) and the download mode.
-	GSBackThreadInputs BackThreadInputs(bool hardware_renderer, RenderAPI live_api, GSHardwareDownloadMode download_mode);
-
-	/// Whether IopThread::ResolveMode would give an IOP thread a place on this host. The GS back thread, when it
-	/// is running, takes one of the cores overall, so it is counted as busy: an IOP thread on a host that has
-	/// room for it only without the back thread would not be placed. A performance tier narrower than the
-	/// threads does not rule it out (the IOP thread runs outside the tier); a tier of fewer than
-	/// IopThread::kMinPerformanceCores, or one that cannot be read, does.
-	bool IopThreadPlaceable(bool vu_thread, bool lockstep, IopThread::HostCpuInfo host, const IopThread::VmConditions& vm,
-		bool gs_back_thread_running);
 
 	/// The live EE cycle-rate governor as a lever. Both read the governor's own resolver (EECycleRate::GetGovernorStatus),
 	/// so auto-tune and the governor cannot disagree about whether it runs. CPU thread.
@@ -227,11 +205,35 @@ namespace AutoTune
 	/// Once per frame, at vsync start.
 	void OnVSync();
 
+	/// One tuner at a time. The thread placement controller (Placement/PlacementRuntime.h) changed the plan: the windows
+	/// around it mean nothing, as after someone else's settings change, and after a `structural` switch for as long as
+	/// placement settles it. CPU thread.
+	void OnPlacementChanged(bool structural);
+	/// A change of auto-tune's own is being prepared, applied, measured or settled (AutoTuneController::Measuring). The
+	/// placement controller starts nothing meanwhile, and auto-tune in turn treats the windows of a placement trial as
+	/// unusable. CPU thread.
+	bool IsMeasuring();
+	/// Auto-tune is off, or leaves the EE cycle rate to the governor (AutoTuneController::LeavesTheRateToTheGovernor).
+	/// CPU thread.
+	bool LeavesTheRateToTheGovernor();
+	/// A trial of auto-tune's is applied and being settled or measured. CPU thread.
+	bool TrialInFlight();
+	/// Auto-tune is on and running for the game in the VM. CPU thread.
+	bool IsActive();
+	/// Diagnoses this session (AutoTuneController::Diagnoses). CPU thread.
+	uint32_t Diagnoses();
+
+	/// Loads the running game's settings file, lets `edit` change it and saves it; false when the game has no file
+	/// name (no CRC) or it could not be saved. CPU thread.
+	bool EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit);
+
 	// The per-game record: any thread, no VM needed.
 
 	/// Puts back what auto-tune changed in this game's settings file (except keys the player has changed since)
-	/// and forgets what it learned. When the game is the one running, the change is applied on the CPU thread.
+	/// and forgets what it learned, and deletes the thread placement's record for the game. When the game is the one
+	/// running, the change is applied on the CPU thread.
 	ResetResult ResetForGame(const std::string& serial, u32 crc);
 
+	/// What auto-tune changed and tried for the game, then what the thread placement keeps for it.
 	std::vector<std::string> DescribeForGame(const std::string& serial, u32 crc);
 } // namespace AutoTune

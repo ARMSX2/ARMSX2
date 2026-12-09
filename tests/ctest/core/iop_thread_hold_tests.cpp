@@ -174,12 +174,12 @@ TEST(IopThreadPs1Switch, LockstepIsDemotedToOffAndTheThreadStops)
 		EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
 		EXPECT_FALSE(IopThread::g_thread.IsRunning());
 		EXPECT_FALSE(IopThread::LockstepActive());
-		EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+		EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 		// The hold the switch took is live for the reset that follows it.
 		EXPECT_EQ(IopThread::g_thread.HoldDepth(), 1u);
 	}
 	EXPECT_EQ(IopThread::g_thread.HoldDepth(), 0u);
-	EXPECT_EQ(s_cpu_resets, 1) << "the EE core is asked once to regenerate its dispatcher for Off";
+	EXPECT_EQ(s_cpu_resets, 0) << "the event test follows the mode: the EE core is not reset";
 }
 
 TEST(IopThreadPs1Switch, AnOffVmIsLeftAlone)
@@ -216,8 +216,8 @@ TEST(IopThreadPs1Switch, TheHoldSurvivesTheStopAndTheCountersEndAtZero)
 
 TEST(IopThreadPs1Switch, TheBlankingCallsStillWorkOnTheOldDispatcherAfterTheSwitch)
 {
-	// The EE JIT's dispatcher keeps calling the Lockstep instance until it is regenerated. Its bridge calls
-	// find no thread and apply the item themselves.
+	// An event test of the Lockstep instance that was running at the switch finishes on it. Its bridge
+	// calls find no thread and apply the item themselves.
 	REQUIRE_ARM64_HOST();
 	SettingsGuard guard;
 	StartLockstep();

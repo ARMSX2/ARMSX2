@@ -66,6 +66,7 @@ namespace
 		SettingsGuard()
 			: m_iop_thread(EmuConfig.Speedhacks.iopThread)
 			, m_lockstep(EmuConfig.Speedhacks.iopThreadLockstep)
+			, m_defer_sif(EmuConfig.Speedhacks.iopThreadDeferSif)
 			, m_fpcr(EmuConfig.Cpu.FPUFPCR)
 		{
 		}
@@ -74,12 +75,13 @@ namespace
 			IopThread::StopThread();
 			EmuConfig.Speedhacks.iopThread = m_iop_thread;
 			EmuConfig.Speedhacks.iopThreadLockstep = m_lockstep;
+			EmuConfig.Speedhacks.iopThreadDeferSif = m_defer_sif;
 			EmuConfig.Cpu.FPUFPCR = m_fpcr;
 			IopThread::ChooseMode();
 		}
 
 	private:
-		bool m_iop_thread, m_lockstep;
+		bool m_iop_thread, m_lockstep, m_defer_sif;
 		FPControlRegister m_fpcr;
 	};
 
@@ -167,17 +169,17 @@ TEST(IopThreadEventTest, TheInterpreterCallsTheInstanceOfTheModeInEffect)
 	REQUIRE_ARM64_HOST();
 	SettingsGuard guard;
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 
 	AskForLockstep();
 	IopThread::ChooseMode();
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Lockstep);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Lockstep));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Lockstep));
 
 	EmuConfig.Speedhacks.iopThread = false;
 	IopThread::ChooseMode();
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 }
 
 TEST(IopThreadEventTest, ThreadedResolvesToThreadedOnAHostWithCoresToSpare)
@@ -188,7 +190,7 @@ TEST(IopThreadEventTest, ThreadedResolvesToThreadedOnAHostWithCoresToSpare)
 	ASSERT_EQ(ResolveMode(EmuConfig, Arm64Host(), IopThread::VmConditions()), IopThreadMode::Threaded);
 	IopThread::ChooseModeFor(Arm64Host(), IopThread::VmConditions());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Threaded);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Threaded));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Threaded));
 
 	EmuConfig.Speedhacks.iopThreadLockstep = true;
 	IopThread::ChooseModeFor(Arm64Host(), IopThread::VmConditions());
@@ -204,13 +206,13 @@ TEST(IopThreadEventTest, ThreadedOnANarrowTierRunsAndOnAHostWithNoSpareCoreFalls
 	host.performance_cores = 2; // fewer than the three threads: the IOP thread runs outside the tier
 	IopThread::ChooseModeFor(host, IopThread::VmConditions());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Threaded);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Threaded));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Threaded));
 
 	host = Arm64Host();
 	host.total_cores = 4; // the EE, the GS and the IOP need three, and two more for the rest
 	IopThread::ChooseModeFor(host, IopThread::VmConditions());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 
 	host = Arm64Host();
 	host.performance_cores = 0; // the cores cannot be read
@@ -284,7 +286,7 @@ TEST(IopThreadVm, StopThreadTurnsTheModeOffToo)
 	IopThread::StopThread();
 	EXPECT_FALSE(IopThread::g_thread.IsRunning());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
-	EXPECT_EQ(g_intEventTestShared, cpuEventTestFor(IopThreadMode::Off));
+	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
 }
 
 TEST(IopThreadVm, TheIopThreadRunsWithTheEesFloatingPointControlRegister)
@@ -1357,3 +1359,28 @@ TEST(IopThreadLockstepMachine, NeedsABuildWithTheRecompilerTestHooks)
 	GTEST_SKIP() << "the event test cannot be run without a VM unless the build has the recompiler test hooks";
 }
 #endif
+
+TEST(IopThreadSwitch, TurningTheIopThreadOnOrOffKeepsTheCodeCaches)
+{
+	// Turning the IOP thread on or off threw away the recompiled code of the EE, the IOP and both VUs. On the M2 the
+	// recompile took 25 to 28 ms of EE time and 3 to 4 of IOP time inside the switch's frame, about 80% of what the
+	// IOP thread's switch costs over the GS split's. Only the EE's event test depends on the mode, and it follows the
+	// mode (g_eventTestShared). Any other CPU change still throws the code away.
+	const Pcsx2Config before;
+	Pcsx2Config after = before;
+	after.Speedhacks.iopThread = !before.Speedhacks.iopThread;
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(before, after));
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(after, before));
+
+	Pcsx2Config vu1 = after;
+	vu1.Speedhacks.vuThread = !before.Speedhacks.vuThread;
+	EXPECT_TRUE(VMManager::CpuChangeResetsCodeCaches(before, vu1));
+
+	Pcsx2Config clamp = after;
+	clamp.Cpu.Recompiler.fpuOverflow = !before.Cpu.Recompiler.fpuOverflow;
+	EXPECT_TRUE(VMManager::CpuChangeResetsCodeCaches(before, clamp));
+
+	Pcsx2Config fix = after;
+	fix.Gamefixes.GoemonTlbHack = !before.Gamefixes.GoemonTlbHack;
+	EXPECT_TRUE(VMManager::CpuChangeResetsCodeCaches(before, fix));
+}

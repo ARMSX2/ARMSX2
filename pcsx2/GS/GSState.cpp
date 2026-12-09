@@ -10,6 +10,8 @@
 #include "GS/GSUtil.h"
 #include "GS/GSVertexKick.h"
 #include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -777,9 +779,10 @@ GSBackQueue::DrawNode* GSState::AcquireDrawNode()
 		if (m_chan->draw_arena.size() < GSBackQueue::Channel::kMaxDrawNodes)
 			break;
 
+		Placement::SpinIn group(Placement::WaitGroup::GSBack); // a full queue is rare: tagged either way
 		m_chan->space.Wait([this]() {
 			return m_chan->draw_free.Size() >= GSBackQueue::Channel::kDrawRefill;
-		});
+		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
 	}
 
 	// Fresh node, arrays sized like the buffer they're about to replace
@@ -830,9 +833,10 @@ GSBackQueue::PayloadNode* GSState::AcquirePayloadNode()
 		if (m_chan->payload_arena.size() < GSBackQueue::Channel::kMaxPayloadNodes)
 			break;
 
+		Placement::SpinIn group(Placement::WaitGroup::GSBack); // a full queue is rare: tagged either way
 		m_chan->space.Wait([this]() {
 			return m_chan->payload_free.Size() >= GSBackQueue::Channel::kPayloadRefill;
-		});
+		}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
 	}
 
 	constexpr size_t alloc_size = 1024 * 1024 * 4; // = GSTransferBuffer's buffer
@@ -921,18 +925,14 @@ void GSState::DrainBackQueue()
 void GSState::BackThreadLoop()
 {
 	Threading::SetNameOfCurrentThread("GS Back");
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::GSBack);
 
 	Threading::ThreadHandle handle(Threading::ThreadHandle::GetForCallingThread());
 
-	// VMManager places this thread next to the MTGS thread (see SetEmuThreadAffinities). The
-	// registration applies that placement now, including replacing the MTGS thread's mask this
-	// thread inherited, which may be a single core and would re-serialize the split.
-	const u64 placed = VMManager::Internal::RegisterGSBackThread(&handle);
+	// Registering above gave the thread its mask from the plan, replacing the MTGS thread's it inherited, and made the
+	// placement plan again with the split on.
 #if defined(__linux__)
-	Console.WriteLn("GS: back thread starts on CPU mask 0x%llx (0 = any; re-placed when thread affinities are applied); first ran on CPU %d.",
-		static_cast<unsigned long long>(placed), sched_getcpu());
-#else
-	Console.WriteLn("GS: back thread starts on CPU mask 0x%llx (0 = any; re-placed when thread affinities are applied).", static_cast<unsigned long long>(placed));
+	Console.WriteLn("GS: back thread first ran on CPU %d.", sched_getcpu());
 #endif
 
 	// Half the GS work runs here under the split, and the OSD's "GS" figure is the MTGS
@@ -942,7 +942,14 @@ void GSState::BackThreadLoop()
 
 	for (;;)
 	{
-		m_chan->sema.WaitForWorkWithSpin();
+		if (Placement::WaitSpins(Placement::WaitGroup::GSBack))
+		{
+			Placement::SpinIn group(Placement::WaitGroup::GSBack);
+			if (m_chan->sema.WaitForWorkWithSpin())
+				Placement::NoteCaught(Placement::WaitGroup::GSBack);
+		}
+		else
+			Placement::NoteOversleep(Placement::WaitGroup::GSBack, m_chan->sema.WaitForWork());
 
 		if (m_back_thread_exit.load(std::memory_order_acquire))
 			break;
@@ -956,8 +963,6 @@ void GSState::BackThreadLoop()
 		m_chan->space.NotifyIdle();
 	}
 
-	// Before the thread exits, so a placement change never targets a dead thread id.
-	VMManager::Internal::RegisterGSBackThread(nullptr);
 }
 
 void GSState::ExecRecordSlot(const GSBackQueue::RecordSlot& slot)

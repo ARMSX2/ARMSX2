@@ -51,17 +51,11 @@ TEST(AutoTuneStore, EachLeverWritesItsOwnKeyAsTheRightType)
 {
 	MemorySettingsInterface si;
 
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.1);
-	EXPECT_TRUE(si.GetBoolValue(SPEED, "iopThread", false));
-
 	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.1);
 	EXPECT_TRUE(si.GetBoolValue(SPEED, "DynamicEECycleRate", false));
 
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.1);
 	EXPECT_EQ(si.GetFloatValue(GS, "upscale_multiplier", 0.0f), 2.0f);
-
-	Commit(si, AutoTuneLever::GsBackThread, 1.0, 0.1);
-	EXPECT_EQ(si.GetIntValue(GS, "GSBackThreadMode", 0), 1);
 
 	Commit(si, AutoTuneLever::DownloadMode, AutoTuneDownloadMode::Asynchronous, 0.1);
 	EXPECT_EQ(si.GetIntValue(GS, "HWDownloadMode", -1), AutoTuneDownloadMode::Asynchronous);
@@ -96,7 +90,7 @@ TEST(AutoTuneStore, CommitRecordsWhatWasThereBefore)
 TEST(AutoTuneStore, AKeyTheFileDidNotHaveIsRecordedAsAbsent)
 {
 	MemorySettingsInterface si;
-	const Change c = Commit(si, AutoTuneLever::IopThread, 1.0, 0.18);
+	const Change c = Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.18);
 	EXPECT_FALSE(c.original.has_value());
 
 	const std::vector<Change> read = ReadChanges(si);
@@ -142,7 +136,7 @@ TEST(AutoTuneStore, ResetPutsEveryKeyBackAndDropsTheSection)
 	si.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 	si.SetStringValue("EmuCore", "Unrelated", "keep me");
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.12);
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.18);
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.18);
 	RecordRejected(si, {AutoTuneLever::Blending, 0.0});
 
 	const ResetResult r = Reset(si);
@@ -151,7 +145,7 @@ TEST(AutoTuneStore, ResetPutsEveryKeyBackAndDropsTheSection)
 	EXPECT_TRUE(r.left_alone.empty());
 
 	EXPECT_EQ(si.GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
-	EXPECT_FALSE(si.ContainsValue(SPEED, "iopThread")) << "a key that was absent is deleted, not set to the old default";
+	EXPECT_FALSE(si.ContainsValue(SPEED, "DynamicEECycleRate")) << "a key that was absent is deleted, not set to the old default";
 	EXPECT_EQ(si.GetStringValue("EmuCore", "Unrelated", ""), "keep me");
 	EXPECT_TRUE(si.GetKeyValueList(kStoreSection).empty());
 	EXPECT_TRUE(ReadChanges(si).empty());
@@ -163,19 +157,19 @@ TEST(AutoTuneStore, ResetLeavesAKeyThePlayerChangedSince)
 	MemorySettingsInterface si;
 	si.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.12);
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.18);
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.18);
 
 	// The player sets the resolution to 5x after auto-tune lowered it.
 	si.SetFloatValue(GS, "upscale_multiplier", 5.0f);
 
 	const ResetResult r = Reset(si);
 	ASSERT_EQ(r.restored.size(), 1u);
-	EXPECT_EQ(r.restored[0].key, "iopThread");
+	EXPECT_EQ(r.restored[0].key, "DynamicEECycleRate");
 	ASSERT_EQ(r.left_alone.size(), 1u);
 	EXPECT_EQ(r.left_alone[0].key, "upscale_multiplier");
 
 	EXPECT_EQ(si.GetFloatValue(GS, "upscale_multiplier", 0.0f), 5.0f) << "the player's value survives";
-	EXPECT_FALSE(si.ContainsValue(SPEED, "iopThread"));
+	EXPECT_FALSE(si.ContainsValue(SPEED, "DynamicEECycleRate"));
 	EXPECT_TRUE(si.GetKeyValueList(kStoreSection).empty()) << "the record is gone either way";
 }
 
@@ -197,13 +191,13 @@ TEST(AutoTuneStore, ResetSaysWhichLeftAloneKeysAreMissingFromTheFile)
 	MemorySettingsInterface si;
 	si.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.12);
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.18);
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.18);
 	Commit(si, AutoTuneLever::Blending, 0.0, 0.05);
 
 	// The Android app writes the file again from its own copy and the resolution is not among the keys it writes,
-	// while the player turned the IOP thread off by hand.
+	// while the player turned the governor off by hand.
 	si.DeleteValue(GS, "upscale_multiplier");
-	si.SetBoolValue(SPEED, "iopThread", false);
+	si.SetBoolValue(SPEED, "DynamicEECycleRate", false);
 
 	const ResetResult r = Reset(si);
 	ASSERT_EQ(r.restored.size(), 1u);
@@ -218,7 +212,7 @@ TEST(AutoTuneStore, ResetSaysWhichLeftAloneKeysAreMissingFromTheFile)
 		}
 		else
 		{
-			EXPECT_EQ(left.key, "iopThread");
+			EXPECT_EQ(left.key, "DynamicEECycleRate");
 			EXPECT_FALSE(left.absent) << "the file holds another value for it";
 			EXPECT_FALSE(left.original.has_value());
 		}
@@ -242,8 +236,8 @@ TEST(AutoTuneStore, ATextTheFileRewroteInAnotherFormStillMatches)
 	si.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.12);
 	si.SetStringValue(GS, "upscale_multiplier", "2.000000");
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.1);
-	si.SetStringValue(SPEED, "iopThread", "1");
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.1);
+	si.SetStringValue(SPEED, "DynamicEECycleRate", "1");
 
 	const ResetResult r = Reset(si);
 	EXPECT_EQ(r.restored.size(), 2u);
@@ -272,7 +266,7 @@ TEST(AutoTuneStore, ACommitDoesNotLoseTheRejectedSteps)
 {
 	MemorySettingsInterface si;
 	RecordRejected(si, {AutoTuneLever::Blending, 0.0});
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.18);
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.18);
 	EXPECT_EQ(ReadRejected(si).size(), 1u);
 	EXPECT_EQ(ReadChanges(si).size(), 1u);
 	RecordRejected(si, {AutoTuneLever::Resolution, 2.0});
@@ -304,7 +298,7 @@ TEST(AutoTuneStore, SurvivesTheRoundTripThroughAnIniFile)
 		ini.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 		ini.SetBoolValue("EmuCore/Gamefixes", "XgKickHack", true);
 		Commit(ini, AutoTuneLever::Resolution, 2.0, 0.121);
-		Commit(ini, AutoTuneLever::IopThread, 1.0, 0.183);
+		Commit(ini, AutoTuneLever::EeGovernor, 1.0, 0.183);
 		RecordRejected(ini, {AutoTuneLever::Blending, 0.0});
 		ASSERT_TRUE(ini.Save());
 	}
@@ -321,7 +315,7 @@ TEST(AutoTuneStore, SurvivesTheRoundTripThroughAnIniFile)
 		EXPECT_EQ(changes[0].lever, AutoTuneLever::Resolution);
 		EXPECT_TRUE(SameValue(*changes[0].original, "3"));
 		EXPECT_TRUE(SameValue(changes[0].value, "2"));
-		EXPECT_EQ(changes[1].lever, AutoTuneLever::IopThread);
+		EXPECT_EQ(changes[1].lever, AutoTuneLever::EeGovernor);
 		EXPECT_FALSE(changes[1].original.has_value());
 		EXPECT_EQ(ReadRejected(ini).size(), 1u);
 
@@ -334,7 +328,7 @@ TEST(AutoTuneStore, SurvivesTheRoundTripThroughAnIniFile)
 		INISettingsInterface ini(file.Path());
 		ASSERT_TRUE(ini.Load());
 		EXPECT_EQ(ini.GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
-		EXPECT_FALSE(ini.ContainsValue(SPEED, "iopThread"));
+		EXPECT_FALSE(ini.ContainsValue(SPEED, "DynamicEECycleRate"));
 		EXPECT_TRUE(ini.GetBoolValue("EmuCore/Gamefixes", "XgKickHack", false));
 		EXPECT_TRUE(ReadChanges(ini).empty());
 	}
@@ -346,7 +340,7 @@ TEST(AutoTuneStore, DescribeReadsAsSentences)
 	MemorySettingsInterface si;
 	si.SetFloatValue(GS, "upscale_multiplier", 3.0f);
 	Commit(si, AutoTuneLever::Resolution, 2.0, 0.121);
-	Commit(si, AutoTuneLever::IopThread, 1.0, 0.183);
+	Commit(si, AutoTuneLever::EeGovernor, 1.0, 0.183);
 	si.SetIntValue(GS, "accurate_blending_unit", 2);
 	Commit(si, AutoTuneLever::Blending, 1.0, 0.07);
 	RecordRejected(si, {AutoTuneLever::Blending, 0.0});
@@ -355,7 +349,7 @@ TEST(AutoTuneStore, DescribeReadsAsSentences)
 	const std::vector<std::string> lines = Describe(si);
 	ASSERT_EQ(lines.size(), 5u);
 	EXPECT_EQ(lines[0], "Resolution: 3x -> 2x (+12% speed)");
-	EXPECT_EQ(lines[1], "IOP thread: default -> on (+18% speed)");
+	EXPECT_EQ(lines[1], "EE cycle-rate governor: default -> on (+18% speed)");
 	EXPECT_EQ(lines[2], "Blending accuracy: Medium -> Basic (+7% speed)");
 	EXPECT_EQ(lines[3], "Tried without benefit: Blending accuracy -> Minimum");
 	EXPECT_EQ(lines[4], "Tried without benefit: Hardware download mode -> Asynchronous");
@@ -427,7 +421,7 @@ TEST(AutoTuneStore, LeverLabelsNameTheValue)
 	EXPECT_EQ(LeverLabel(AutoTuneLever::Resolution, 2.0), "resolution 2x");
 	EXPECT_EQ(LeverLabel(AutoTuneLever::DownloadMode, 5.0), "download mode Asynchronous");
 	EXPECT_EQ(LeverLabel(AutoTuneLever::Blending, 0.0), "blending Minimum");
-	EXPECT_EQ(LeverLabel(AutoTuneLever::IopThread, 1.0), "IOP thread");
+	EXPECT_EQ(LeverLabel(AutoTuneLever::EeGovernor, 1.0), "EE governor");
 	EXPECT_EQ(LeverLabel(AutoTuneLever::DisplayScale, 2.0), "display resolution 2x PS2");
 	EXPECT_EQ(LeverLabel(AutoTuneLever::DownloadMode, 4.0), "download mode Disabled");
 }
@@ -444,7 +438,7 @@ TEST(AutoTuneManualChange, OnlyTheKeysAutoTuneWritesAreLeverKeys)
 	EXPECT_FALSE(IsLeverKey("EmuCore", "AutoTune"));
 	// The right key in the wrong section is another setting.
 	EXPECT_FALSE(IsLeverKey(SPEED, "upscale_multiplier"));
-	EXPECT_FALSE(IsLeverKey(GS, "iopThread"));
+	EXPECT_FALSE(IsLeverKey(GS, "DynamicEECycleRate"));
 }
 
 TEST(AutoTuneManualChange, ChangingALeverTurnsAutoTuneOffForThatGame)
@@ -488,7 +482,7 @@ TEST(AutoTuneManualChange, AGameThatTurnedItOnAgainstAGlobalOffIsTurnedOff)
 {
 	MemorySettingsInterface game;
 	game.SetBoolValue("EmuCore", "AutoTune", true);
-	EXPECT_TRUE(DisableForManualChange(game, SPEED, "iopThread", false));
+	EXPECT_TRUE(DisableForManualChange(game, SPEED, "DynamicEECycleRate", false));
 	EXPECT_FALSE(game.GetBoolValue("EmuCore", "AutoTune", true));
 }
 
@@ -502,4 +496,22 @@ TEST(AutoTuneManualChange, TheRecordOfWhatAutoTuneChangedIsKept)
 
 	ASSERT_EQ(ReadChanges(game).size(), 1u);
 	EXPECT_EQ(game.GetFloatValue(GS, "upscale_multiplier", 0.0f), 4.0f);
+}
+
+TEST(AutoTuneStore, AThreadLeverAnOlderBuildKeptIsDropped)
+{
+	// What an earlier build wrote when it kept the IOP thread and found the GS back thread useless. Neither is a lever
+	// any more, and the key it set is read no more, so neither line is read and the next write of the record drops them.
+	MemorySettingsInterface si;
+	si.SetBoolValue(SPEED, "iopThread", true);
+	si.SetStringValue(kStoreSection, "Change.0", "iop-thread|EmuCore/Speedhacks|iopThread|~|true|0.1830");
+	si.SetStringValue(kStoreSection, "Rejected.0", "gs-back-thread@1");
+
+	EXPECT_TRUE(ReadChanges(si).empty());
+	EXPECT_TRUE(ReadRejected(si).empty());
+	EXPECT_TRUE(Describe(si).empty());
+
+	Commit(si, AutoTuneLever::Resolution, 2.0, 0.1);
+	ASSERT_EQ(ReadChanges(si).size(), 1u);
+	EXPECT_EQ(ReadChanges(si)[0].lever, AutoTuneLever::Resolution);
 }

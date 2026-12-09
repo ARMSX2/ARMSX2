@@ -685,6 +685,11 @@ void GameDatabaseSchema::GameEntry::applyGameFixes(
 	// TODO - config - this could be simplified with maps instead of bitfields and enums
 	for (const auto& it : speedHacks)
 	{
+		// mtvu and iopThread belong to the thread placement (Placement::ResolveStructure), which weighs them against
+		// the player's choice: off forces the thread off, on is where Auto starts.
+		if (it.first == SpeedHack::MTVU || it.first == SpeedHack::IOPThread)
+			continue;
+
 		if (!wanted(overrides.Has(it.first), Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second))
 			continue;
 
@@ -851,7 +856,8 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 			return (config.UserHacks_CPUCLUTRender == value);
 
 		case GSHWFixId::BackThread:
-			return (config.BackThread == (value != 0));
+			// Not read, so there is nothing for a player's choice to override.
+			return true;
 
 		case GSHWFixId::GPUTargetCLUT:
 			return (static_cast<int>(config.UserHacks_GPUTargetCLUTMode) == value);
@@ -1117,12 +1123,7 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 				break;
 
 			case GSHWFixId::BackThread:
-			{
-				// A recommendation, not an order: it can turn the split on, never off, and only on a host with the cores for it.
-				if (value != 0 && !config.BackThread && VMManager::Internal::CanSplitGS())
-					config.BackThread = true;
-			}
-			break;
+				continue; // not read: the thread placement turns the split on by measurement
 
 			case GSHWFixId::GPUTargetCLUT:
 			{

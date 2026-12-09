@@ -324,8 +324,13 @@ void recMicroVU0::Shutdown()
 }
 void recMicroVU1::Shutdown()
 {
+	// Reserve opened the VU thread, so it is closed here. Left to vu1Thread's static destructor, the thread exited
+	// during static destruction, when statics of other files that its exit uses could already be destroyed.
 	if (vu1Thread.IsOpen())
+	{
 		vu1Thread.WaitVU();
+		vu1Thread.Close();
+	}
 	mVUclose(microVU1);
 }
 

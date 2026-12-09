@@ -268,6 +268,7 @@ void CTC2() {
 			// The kick does not consume the write: a CFC2 reads the address back.
 			VU0.VI[REG_CMSAR1].UL = cpuRegs.GPR.r[_Rt_].UL[0] & 0xFFFF;
 			vu1Finish(true);
+			vu1CountProgramStart();
 			vu1ExecMicro(cpuRegs.GPR.r[_Rt_].US[0]);	// Execute VU1 Micro SubRoutine
 			break;
 		case REG_STATUS_FLAG:

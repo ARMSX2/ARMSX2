@@ -2,9 +2,12 @@ add_pcsx2_test(common_test
 	byteswap_tests.cpp
 	filesystem_tests.cpp
 	host_sys_tests.cpp
+	memory_settings_interface_tests.cpp
 	path_tests.cpp
 	pmu_counters_tests.cpp
+	semaphore_tests.cpp
 	small_string_tests.cpp
+	spin_time_tests.cpp
 	string_util_tests.cpp
 	texture_decode_tests.cpp
 )

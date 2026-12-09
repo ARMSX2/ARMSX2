@@ -9,6 +9,7 @@
 #include "GS/GSVertexKick.h"
 #include "GS/GSVertexKickKernel.h"
 #include "GS/GSBackQueue.h"
+#include "Placement/WaitPolicy.h"
 #include "GS/GSDrawingContext.h"
 #include "GS/GSDrawingEnvironment.h"
 #include "GS/Renderers/Common/GSVertex.h"
@@ -1019,10 +1020,11 @@ public:
 				m_chan->sema.NotifyOfWork();
 				break;
 			}
-			// Ring full: sleep until the back has retired a batch.
+			// Ring full: wait until the back has retired a batch, as the GS back group waits.
+			Placement::SpinIn group(Placement::WaitGroup::GSBack);
 			m_chan->space.Wait([this]() {
 				return GSBackQueue::RecordRing::Capacity() - m_chan->ring.Size() >= GSBackQueue::Channel::kRingRefill;
-			});
+			}, Placement::WaitSpins(Placement::WaitGroup::GSBack));
 		}
 	}
 

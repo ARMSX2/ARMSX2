@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "EECycleRateSampler.h"
+#include "AutoTune/AutoTuneApplier.h"
+#include "Placement/PlacementRuntime.h"
 
 #include "BuildVersion.h"
 #include "Config.h"
@@ -31,7 +33,9 @@ namespace
 	// reset that moved it has already thrown away.
 	std::atomic<bool> s_measuring_waits{false};
 
-	// A consumer other than the governor (auto-tune) wants the totals in s_tally. CPU-thread owned.
+	// Consumers other than the governor (auto-tune, the placement controller) that want the totals in s_tally, one bit
+	// each (TallyClient), and whether any does. CPU-thread owned.
+	u8 s_tally_clients = 0;
 	bool s_tally_requested = false;
 
 	// Running totals for EECycleRateSampler::GetTally(). CPU-thread owned: BeginWait() hands out
@@ -74,6 +78,8 @@ namespace
 	u64 s_window_target_ticks = 0;
 	bool s_window_invalid = false;
 	u64 s_window_cpu_time = 0;
+	// When the window began, on the frame clock, for its speed.
+	u64 s_window_wall_start = 0;
 
 	// GetTickFrequency() and the window length in its units, resolved once at VM start
 	// rather than per frame.
@@ -191,10 +197,10 @@ namespace
 			static_cast<int>(EECycleRate::GetFloor()));
 		std::fprintf(s_trace,
 			"# policy window_s=%.3f warmup_s=%.3f cooldown_s=%.3f overload_p90=%.3f overload_late=%.3f "
-			"min_own=%.3f max_blocked=%.3f down_dwell=%u headroom_p90=%.3f up_dwell=%u "
+			"min_own=%.3f max_blocked=%.3f slow_speed=%.3f down_dwell=%u upshift_p90=%.3f up_dwell=%u backoff_cap=%u "
 			"eff_margin=%.3f eff_windows=%u ineffective_hold_s=%.3f max_steps_down=%u\n",
 			p.window_seconds, p.warmup_seconds, p.cooldown_seconds, p.overload_p90, p.overload_late,
-			p.min_own_time, p.max_blocked, p.downshift_dwell, p.headroom_p90, p.upshift_dwell,
+			p.min_own_time, p.max_blocked, p.slow_speed, p.downshift_dwell, p.upshift_p90, p.upshift_dwell, p.backoff_cap,
 			p.effectiveness_margin, p.effectiveness_windows, p.ineffective_hold_seconds, p.max_steps_down);
 		// The first twelve columns are the replay contract the controller's CSV fixture reads;
 		// everything after them is diagnostics it ignores. Do not reorder the first twelve.
@@ -270,6 +276,7 @@ namespace
 		s_window_invalid = false;
 		ClearFrameInProgress();
 		s_window_cpu_time = PerformanceMetrics::GetCPUThreadCPUTime();
+		s_window_wall_start = GetCPUTicks();
 	}
 
 	// Decides whether the sampler runs, from the eligibility answer for right now. Only
@@ -369,6 +376,7 @@ namespace
 		in.cpu_time_delta = PerformanceMetrics::GetCPUThreadCPUTime() - s_window_cpu_time;
 		in.cpu_time_frequency = Threading::GetThreadTicksPerSecond();
 		in.invalidated = s_window_invalid;
+		in.wall_ticks = GetCPUTicks() - s_window_wall_start;
 
 		const EECycleRateWindowSample sample = EECycleRateSampler::BuildWindowSample(in);
 
@@ -385,6 +393,9 @@ namespace
 		// replay columns have to reproduce the decision column; the header's mode= says which
 		// kind of run it was.
 		EECycleRateEligibility fed = eligibility;
+		// The governor is the last resort: the thread placement controller and auto-tune first.
+		fed.trial_in_flight = Placement::ControllerBusy() || AutoTune::TrialInFlight();
+		fed.others_first = !Placement::DoneTrying() || !AutoTune::LeavesTheRateToTheGovernor();
 		if (s_shadow)
 		{
 			fed.enabled = true;
@@ -408,7 +419,8 @@ namespace
 					break;
 
 				case EECycleRateDecision::RestoreBaseline:
-					applied = EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), "the governor is no longer eligible");
+					applied = EECycleRate::ApplyEffective(EECycleRate::GetConfigured(),
+						fed.others_first ? "thread placement and auto-tune go first" : "the governor is no longer eligible");
 					break;
 
 				case EECycleRateDecision::None:
@@ -492,6 +504,7 @@ EECycleRateWindowSample EECycleRateSampler::BuildWindowSample(const WindowInputs
 
 	out.target_seconds = target_ticks / static_cast<double>(in.tick_frequency);
 	out.late_ratio = SafeRatio(static_cast<double>(late_frames), static_cast<double>(in.frame_count));
+	out.speed_ratio = in.wall_ticks ? SafeRatio(static_cast<double>(target_ticks), static_cast<double>(in.wall_ticks)) : 0.0f;
 	out.own_time_ratio = SafeRatio(own_ticks, target_ticks);
 	out.blocked_ratio = SafeRatio(blocked_ticks, active_ticks);
 	out.gs_wait_ratio = SafeRatio(gs_wait_ticks, active_ticks);
@@ -543,12 +556,14 @@ void EECycleRateSampler::EndVU1Wait(u64 begin_ticks)
 	s_tally.NoteVU1Wait(begin_ticks, now);
 }
 
-void EECycleRateSampler::RequestTally(bool wanted)
+void EECycleRateSampler::RequestTally(TallyClient client, bool wanted)
 {
-	if (s_tally_requested == wanted)
+	const u8 bit = static_cast<u8>(client);
+	s_tally_clients = wanted ? (s_tally_clients | bit) : (s_tally_clients & ~bit);
+	if (s_tally_requested == (s_tally_clients != 0))
 		return;
 
-	s_tally_requested = wanted;
+	s_tally_requested = s_tally_clients != 0;
 	s_measuring_waits.store(s_active || s_tally_requested, std::memory_order_relaxed);
 
 	// What the frame in progress holds was gathered while nothing wanted it, or is about to
@@ -637,26 +652,42 @@ void EECycleRateSampler::OnVMShutdown()
 	StartWindow();
 }
 
+namespace
+{
+	void LifecycleReset(const char* reason, bool keep_backoff)
+	{
+		if (!s_vm_started)
+			return;
+
+		// Give the player's rate back first. This is also the path an eligibility loss takes
+		// when it stops Throttle() from sampling at all - the limiter going unlimited means no
+		// window ever closes, so the controller's own RestoreBaseline would never be asked for.
+		// ApplyEffective is a no-op, with no cache reset, when we are already at the baseline.
+		EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), reason);
+
+		const EECycleRateEligibility eligibility = EECycleRate::ResolveEligibility();
+		RefreshActivation(eligibility);
+
+		FoldControllerCountsIntoSession();
+		if (keep_backoff)
+			s_controller.Restart(eligibility.baseline);
+		else
+			s_controller.Reset(eligibility.baseline);
+		s_have_last_window = false;
+		PublishOverlay();
+		StartWindow();
+		TraceLifecycle(reason);
+	}
+} // namespace
+
 void EECycleRateSampler::OnLifecycleReset(const char* reason)
 {
-	if (!s_vm_started)
-		return;
+	LifecycleReset(reason, false);
+}
 
-	// Give the player's rate back first. This is also the path an eligibility loss takes
-	// when it stops Throttle() from sampling at all - the limiter going unlimited means no
-	// window ever closes, so the controller's own RestoreBaseline would never be asked for.
-	// ApplyEffective is a no-op, with no cache reset, when we are already at the baseline.
-	EECycleRate::ApplyEffective(EECycleRate::GetConfigured(), reason);
-
-	const EECycleRateEligibility eligibility = EECycleRate::ResolveEligibility();
-	RefreshActivation(eligibility);
-
-	FoldControllerCountsIntoSession();
-	s_controller.Reset(eligibility.baseline);
-	s_have_last_window = false;
-	PublishOverlay();
-	StartWindow();
-	TraceLifecycle(reason);
+void EECycleRateSampler::OnPauseChanged(bool paused)
+{
+	LifecycleReset(paused ? "paused" : "resumed", true);
 }
 
 bool EECycleRateSampler::GetLastWindow(LastWindow* out)

@@ -43,19 +43,19 @@ TEST(AutoTuneTrialLayer, SitsAboveTheGameLayerAndBelowTheCommandLine)
 TEST(AutoTuneTrialLayer, ClearingAKeyShowsTheGameValueAgain)
 {
 	MemorySettingsInterface base, game, trial;
-	game.SetBoolValue("EmuCore/Speedhacks", "iopThread", false);
+	game.SetBoolValue("EmuCore/Speedhacks", "DynamicEECycleRate", false);
 
 	LayeredSettingsInterface layered;
 	layered.SetLayer(LayeredSettingsInterface::LAYER_BASE, &base);
 	layered.SetLayer(LayeredSettingsInterface::LAYER_GAME, &game);
 	layered.SetLayer(LayeredSettingsInterface::LAYER_AUTOTUNE, &trial);
 
-	trial.SetBoolValue("EmuCore/Speedhacks", "iopThread", true);
-	EXPECT_TRUE(layered.GetBoolValue("EmuCore/Speedhacks", "iopThread", false));
-	EXPECT_TRUE(layered.ContainsValue("EmuCore/Speedhacks", "iopThread"));
+	trial.SetBoolValue("EmuCore/Speedhacks", "DynamicEECycleRate", true);
+	EXPECT_TRUE(layered.GetBoolValue("EmuCore/Speedhacks", "DynamicEECycleRate", false));
+	EXPECT_TRUE(layered.ContainsValue("EmuCore/Speedhacks", "DynamicEECycleRate"));
 
-	trial.DeleteValue("EmuCore/Speedhacks", "iopThread");
-	EXPECT_FALSE(layered.GetBoolValue("EmuCore/Speedhacks", "iopThread", true));
+	trial.DeleteValue("EmuCore/Speedhacks", "DynamicEECycleRate");
+	EXPECT_FALSE(layered.GetBoolValue("EmuCore/Speedhacks", "DynamicEECycleRate", true));
 }
 
 TEST(AutoTuneTrialLayer, SurvivesTheGameLayerBeingRebuilt)

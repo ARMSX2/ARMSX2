@@ -2721,11 +2721,18 @@ void FullscreenUI::DrawEmulationSettingsPage()
 	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_ARROW_TREND_DOWN, "EE Cycle Skipping"),
 		FSUI_CSTR("Makes the emulated Emotion Engine skip cycles. Helps a small subset of games like SOTC. Most of the time it's harmful to performance."), "EmuCore/Speedhacks", "EECycleSkip", 0,
 		ee_cycle_skip_settings, std::size(ee_cycle_skip_settings), true);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "Enable Multithreaded VU1 (MTVU)"),
-		FSUI_CSTR("Generally a speedup on CPUs with 4 or more cores. Safe for most games, but a few are incompatible and may hang."), "EmuCore/Speedhacks", "vuThread", false);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "Enable IOP Thread"),
-		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers and memory cards) on its own thread. On by default on CPUs with two or three fast cores, off on the others; the game database turns it on for a few games that need it. Used only on ARM64 CPUs with at least two fast cores and enough other cores for the rest of the emulator."),
-		"EmuCore/Speedhacks", "iopThread", false);
+	// Auto, On, Off: the values of ThreadSetting.
+	static constexpr const char* s_thread_choices[] = {
+		FSUI_NSTR("Auto"),
+		FSUI_NSTR("On"),
+		FSUI_NSTR("Off"),
+	};
+	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "VU1 Thread"),
+		FSUI_CSTR("Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game database's setting for a game beats the global On or Off."),
+		"EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
+	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_USERS, "IOP Thread"),
+		FSUI_CSTR("Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto lets the emulator choose for each game, and starts it on for the games the game database lists for it; On and Off always apply."),
+		"EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Auto), s_thread_choices, std::size(s_thread_choices), true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_WAND_MAGIC, "Automatic Performance Tuning"),
 		FSUI_CSTR("When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game."),
 		"EmuCore", "AutoTune", false);
@@ -2734,10 +2741,6 @@ void FullscreenUI::DrawEmulationSettingsPage()
 		FSUI_CSTR("Optimises VU1 programs in the background and keeps the compiled VU code on disk, so later launches start with it. Faster in games that spend much of their time in VU1. Turning it off clears the compiled cache."),
 		"EmuCore/CPU/Recompiler", "EnableVUAot", true);
 #endif
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_LOCATION_PIN_LOCK, "Enable Thread Pinning"),
-		FSUI_CSTR("Pins emulation threads to CPU cores to potentially improve performance/frame time variance."),
-		"EmuCore",
-		"EnableThreadPinning", false);
 	DrawToggleSetting(
 		bsi, FSUI_ICONSTR(ICON_FA_FACE_ROLLING_EYES, "Enable Cheats"), FSUI_CSTR("Enables loading cheats from pnach files."), "EmuCore", "EnableCheats", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_HARD_DRIVE, "Enable Host Filesystem"),
@@ -3555,15 +3558,14 @@ void FullscreenUI::DrawGraphicsSettingsPage(SettingsInterface* bsi, bool show_ad
 				"EmuCore/GS", "HWDownloadMode", static_cast<int>(GSHardwareDownloadMode::Enabled), s_hw_download, std::size(s_hw_download),
 				true);
 		}
-		// An int list rather than a toggle: the key holds an integer (0 off, anything else on), and a
-		// toggle would write "true", which the integer read does not accept.
-		static constexpr const char* s_gs_multithreading[] = {
-			FSUI_NSTR("Disabled"),
-			FSUI_NSTR("Enabled"),
+		static constexpr const char* s_gs_split_choices[] = {
+			FSUI_NSTR("Auto"),
+			FSUI_NSTR("On"),
+			FSUI_NSTR("Off"),
 		};
 		DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_MICROCHIP, "GS Multi-threading"),
-			FSUI_CSTR("Runs GS rendering on a second thread. Helps heavy rendering such as high upscaling; if a game shows graphics glitches, turn it back off."),
-			"EmuCore/GS", "GSBackThreadMode", 0, s_gs_multithreading, std::size(s_gs_multithreading), true);
+			FSUI_CSTR("Splits GS rendering across two threads. Auto lets the emulator choose for each game; On and Off always apply."),
+			"EmuCore/GS", "GSSplitChoice", static_cast<int>(ThreadSetting::Auto), s_gs_split_choices, std::size(s_gs_split_choices), true);
 #if !defined(__APPLE__)
 		DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_EXPAND, "Allow Exclusive Fullscreen"),
 			FSUI_CSTR("Overrides the driver's heuristics for enabling exclusive fullscreen, or direct flip/scanout."), "EmuCore/GS",
@@ -6239,11 +6241,10 @@ TRANSLATE_NOOP("FullscreenUI", "Sets the speed when using the slow motion hotkey
 TRANSLATE_NOOP("FullscreenUI", "System Settings");
 TRANSLATE_NOOP("FullscreenUI", "Underclocks or overclocks the emulated Emotion Engine CPU.");
 TRANSLATE_NOOP("FullscreenUI", "Makes the emulated Emotion Engine skip cycles. Helps a small subset of games like SOTC. Most of the time it's harmful to performance.");
-TRANSLATE_NOOP("FullscreenUI", "Generally a speedup on CPUs with 4 or more cores. Safe for most games, but a few are incompatible and may hang.");
-TRANSLATE_NOOP("FullscreenUI", "Runs the PS2's I/O processor (sound, disc, controllers and memory cards) on its own thread. On by default on CPUs with two or three fast cores, off on the others; the game database turns it on for a few games that need it. Used only on ARM64 CPUs with at least two fast cores and enough other cores for the rest of the emulator.");
+TRANSLATE_NOOP("FullscreenUI", "Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game database's setting for a game beats the global On or Off.");
+TRANSLATE_NOOP("FullscreenUI", "Runs the PS2's I/O processor (sound, disc, controllers, memory cards) on its own thread. Auto lets the emulator choose for each game, and starts it on for the games the game database lists for it; On and Off always apply.");
 TRANSLATE_NOOP("FullscreenUI", "When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game.");
 TRANSLATE_NOOP("FullscreenUI", "Optimises VU1 programs in the background and keeps the compiled VU code on disk, so later launches start with it. Faster in games that spend much of their time in VU1. Turning it off clears the compiled cache.");
-TRANSLATE_NOOP("FullscreenUI", "Pins emulation threads to CPU cores to potentially improve performance/frame time variance.");
 TRANSLATE_NOOP("FullscreenUI", "Enables loading cheats from pnach files.");
 TRANSLATE_NOOP("FullscreenUI", "Allows games and homebrew to access files / folders directly on the host computer.");
 TRANSLATE_NOOP("FullscreenUI", "Fast disc access, shorter loading times. Check HDLoader compatibility lists for games that are known to have issues with this.");
@@ -6356,7 +6357,7 @@ TRANSLATE_NOOP("FullscreenUI", "Forces the use of FIFO over Mailbox presentation
 TRANSLATE_NOOP("FullscreenUI", "Uses a blit presentation model instead of flipping when using the Direct3D 11 graphics API. This usually results in slower performance, but may be required for some streaming applications, or to uncap framerates on some systems.");
 TRANSLATE_NOOP("FullscreenUI", "Displays additional, very high upscaling multipliers dependent on GPU and driver capability.");
 TRANSLATE_NOOP("FullscreenUI", "Changes synchronization behavior for GS downloads.");
-TRANSLATE_NOOP("FullscreenUI", "Runs GS rendering on a second thread. Helps heavy rendering such as high upscaling; if a game shows graphics glitches, turn it back off.");
+TRANSLATE_NOOP("FullscreenUI", "Splits GS rendering across two threads. Auto lets the emulator choose for each game; On and Off always apply.");
 TRANSLATE_NOOP("FullscreenUI", "Overrides the driver's heuristics for enabling exclusive fullscreen, or direct flip/scanout.");
 TRANSLATE_NOOP("FullscreenUI", "Forces texture barrier functionality to the specified value.");
 TRANSLATE_NOOP("FullscreenUI", "Change the compression algorithm used when creating a GS dump.");
@@ -6674,6 +6675,9 @@ TRANSLATE_NOOP("FullscreenUI", "0 Frames (Hard Sync)");
 TRANSLATE_NOOP("FullscreenUI", "1 Frame");
 TRANSLATE_NOOP("FullscreenUI", "2 Frames");
 TRANSLATE_NOOP("FullscreenUI", "3 Frames");
+TRANSLATE_NOOP("FullscreenUI", "Auto");
+TRANSLATE_NOOP("FullscreenUI", "On");
+TRANSLATE_NOOP("FullscreenUI", "Off");
 TRANSLATE_NOOP("FullscreenUI", "Extra + Preserve Sign");
 TRANSLATE_NOOP("FullscreenUI", "Full");
 TRANSLATE_NOOP("FullscreenUI", "Exact");
@@ -6686,7 +6690,6 @@ TRANSLATE_NOOP("FullscreenUI", "Vulkan");
 TRANSLATE_NOOP("FullscreenUI", "Metal");
 TRANSLATE_NOOP("FullscreenUI", "Software Renderer");
 TRANSLATE_NOOP("FullscreenUI", "Null");
-TRANSLATE_NOOP("FullscreenUI", "Off");
 TRANSLATE_NOOP("FullscreenUI", "Bilinear (Smooth)");
 TRANSLATE_NOOP("FullscreenUI", "Bilinear (Sharp)");
 TRANSLATE_NOOP("FullscreenUI", "No Deinterlacing");
@@ -6830,7 +6833,6 @@ TRANSLATE_NOOP("FullscreenUI", "Bottom Center");
 TRANSLATE_NOOP("FullscreenUI", "Bottom Right");
 TRANSLATE_NOOP("FullscreenUI", "PS1");
 TRANSLATE_NOOP("FullscreenUI", "Manual");
-TRANSLATE_NOOP("FullscreenUI", "Auto");
 TRANSLATE_NOOP("FullscreenUI", "Internal");
 TRANSLATE_NOOP("FullscreenUI", "Negative");
 TRANSLATE_NOOP("FullscreenUI", "Positive");
@@ -6899,10 +6901,9 @@ TRANSLATE_NOOP("FullscreenUI", "Fast-Forward Speed");
 TRANSLATE_NOOP("FullscreenUI", "Slow-Motion Speed");
 TRANSLATE_NOOP("FullscreenUI", "EE Cycle Rate");
 TRANSLATE_NOOP("FullscreenUI", "EE Cycle Skipping");
-TRANSLATE_NOOP("FullscreenUI", "Enable Multithreaded VU1 (MTVU)");
-TRANSLATE_NOOP("FullscreenUI", "Enable IOP Thread");
+TRANSLATE_NOOP("FullscreenUI", "VU1 Thread");
+TRANSLATE_NOOP("FullscreenUI", "IOP Thread");
 TRANSLATE_NOOP("FullscreenUI", "Enable VU1 Ahead-of-Time Compiler");
-TRANSLATE_NOOP("FullscreenUI", "Enable Thread Pinning");
 TRANSLATE_NOOP("FullscreenUI", "Enable Cheats");
 TRANSLATE_NOOP("FullscreenUI", "Enable Host Filesystem");
 TRANSLATE_NOOP("FullscreenUI", "Enable Fast CDVD");

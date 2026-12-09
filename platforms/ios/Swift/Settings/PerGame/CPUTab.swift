@@ -6,7 +6,6 @@ import SwiftUI
 struct CPUTab: View {
     @Binding var enabled: Bool
     @Binding var eeCoreType: Int
-    @Binding var mtvu: Bool
     @Binding var eeCycleRate: Int
     @Binding var globalEECycleRate: Int
     @Binding var eeCycleSkip: Int
@@ -16,6 +15,7 @@ struct CPUTab: View {
     @Binding var perGameIOP: Int
     @Binding var perGameVU0: Int
     @Binding var perGameVU1: Int
+    @Binding var perGameVU1Thread: Int
     @Binding var perGameEEFpuRound: Int
     @Binding var perGameVU0Round: Int
     @Binding var perGameVU1Round: Int
@@ -33,6 +33,8 @@ struct CPUTab: View {
     let globalVU1Round: Int
     let globalEEClamp: Int
     let globalVUClamp: Int
+
+    private static let vu1ThreadOptions = SettingsOptions.withUseGlobal(SettingsOptions.threadChoice)
 
     var body: some View {
         PerGameTab(title: settings.localized("CPU & Speedhacks")) {
@@ -56,14 +58,21 @@ struct CPUTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Toggle("MTVU", isOn: $mtvu)
-                    .controllerAccessibilityToggleTarget(
-                        id: "per-game.cpu.mtvu",
-                        label: "MTVU",
-                        isOn: $mtvu
-                    )
-                    .disabled(!enabled)
-                Text(settings.localized("MTVU can improve performance and may help some visual issues, but can cause compatibility problems. Reset/relaunch after changing it."))
+                Picker(settings.localized("VU1 Thread"), selection: $perGameVU1Thread) {
+                    ForEach(Self.vu1ThreadOptions, id: \.id) { option in
+                        Text(settings.localized(option.title)).tag(option.id)
+                    }
+                }
+                .controllerAccessibilityOptionsPickerTarget(
+                    id: "per-game.cpu.vu1-thread",
+                    label: settings.localized("VU1 Thread"),
+                    selection: $perGameVU1Thread,
+                    options: Self.vu1ThreadOptions.map { option in
+                        (id: option.id, title: settings.localized(option.title))
+                    }
+                )
+                .disabled(!enabled)
+                Text(settings.localized("Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Picker(settings.localized("IOP Recompiler"), selection: $perGameIOP) {

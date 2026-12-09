@@ -15,7 +15,7 @@
 #include "PerformanceMetrics.h"
 
 #include "GS.h"
-#include "IopThread/IopPlacement.h"
+#include "GS/GSPerfMon.h"
 #include "MTGS.h"
 #include "MTVU.h"
 #include "VMManager.h"
@@ -41,6 +41,8 @@ static float s_average_frame_time = 0.0f;
 static float s_average_frame_time_accumulator = 0.0f;
 static float s_maximum_frame_time = 0.0f;
 static float s_maximum_frame_time_accumulator = 0.0f;
+// Written by the presenting thread, taken by each reader (PerformanceMetrics::LongestFrameReader).
+static std::array<std::atomic<float>, static_cast<size_t>(PerformanceMetrics::LongestFrameReader::Count)> s_longest_frame_since_take{};
 static u32 s_frames_since_last_update = 0;
 static u32 s_unskipped_frames_since_last_update = 0;
 static Common::Timer s_last_update_time;
@@ -226,6 +228,9 @@ static float s_vu_thread_usage = 0.0f;
 static float s_vu_thread_time = 0.0f;
 static float s_iop_thread_usage = 0.0f;
 static float s_iop_thread_time = 0.0f;
+// GSPerfMon's running count of the GS thread's waits on the GPU at the last window's close, and the window's per frame.
+static u64 s_gpu_waits_at_window = 0;
+static float s_gpu_waits_per_frame = 0.0f;
 
 // Update() closes a window by writing a dozen statics. TryGetWindowSnapshot() reads them from another
 // thread, so the writer brackets its stores with this counter (odd while writing, even otherwise) and
@@ -305,6 +310,8 @@ void PerformanceMetrics::LogSessionSummary()
 
 void PerformanceMetrics::Reset()
 {
+	s_gpu_waits_at_window = g_perfmon.GpuWaitsTotal();
+	s_gpu_waits_per_frame = 0.0f;
 	s_frames_since_last_update = 0;
 	s_unskipped_frames_since_last_update = 0;
 	s_gs_framebuffer_blits_since_last_update = 0;
@@ -338,6 +345,11 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 		s_minimum_frame_time_accumulator = (s_minimum_frame_time_accumulator == 0.0f) ? frame_time : std::min(s_minimum_frame_time_accumulator, frame_time);
 		s_average_frame_time_accumulator += frame_time;
 		s_maximum_frame_time_accumulator = std::max(s_maximum_frame_time_accumulator, frame_time);
+		for (std::atomic<float>& longest : s_longest_frame_since_take)
+		{
+			if (frame_time > longest.load(std::memory_order_relaxed))
+				longest.store(frame_time, std::memory_order_relaxed);
+		}
 		s_frame_time_history[s_frame_time_history_pos] = frame_time;
 		s_frame_time_history_pos = (s_frame_time_history_pos + 1) % NUM_FRAME_TIME_SAMPLES;
 		s_unskipped_frames_since_last_update++;
@@ -358,14 +370,22 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 	s_window_seq.fetch_add(1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
 	s_window_seconds = time;
+	// Every frame of the window can skip presentation (around a renderer reopen): the averages are then 0, not 0/0,
+	// which printed as nan and broke the debug socket's JSON.
+	const u32 shown = std::max<u32>(s_unskipped_frames_since_last_update, 1);
 	s_minimum_frame_time = std::exchange(s_minimum_frame_time_accumulator, 0.0f);
-	s_average_frame_time = std::exchange(s_average_frame_time_accumulator, 0.0f) / static_cast<float>(s_unskipped_frames_since_last_update);
+	s_average_frame_time = std::exchange(s_average_frame_time_accumulator, 0.0f) / static_cast<float>(shown);
 	s_maximum_frame_time = std::exchange(s_maximum_frame_time_accumulator, 0.0f);
 	s_fps = static_cast<float>(s_frames_since_last_update) / time;
+	{
+		const u64 waits = g_perfmon.GpuWaitsTotal();
+		s_gpu_waits_per_frame = static_cast<float>(waits - s_gpu_waits_at_window) / static_cast<float>(std::max<u32>(s_frames_since_last_update, 1));
+		s_gpu_waits_at_window = waits;
+	}
 	s_avg_vps.UpdateAvgFPS(s_fps);
-	s_average_gpu_time = s_accumulated_gpu_time / static_cast<float>(s_unskipped_frames_since_last_update);
-	s_average_gpu_vs_invocations = static_cast<double>(s_accumulated_gpu_vs_invocations) / static_cast<double>(s_unskipped_frames_since_last_update);
-	s_average_gpu_ps_invocations = static_cast<double>(s_accumulated_gpu_ps_invocations) / static_cast<double>(s_unskipped_frames_since_last_update);
+	s_average_gpu_time = s_accumulated_gpu_time / static_cast<float>(shown);
+	s_average_gpu_vs_invocations = static_cast<double>(s_accumulated_gpu_vs_invocations) / static_cast<double>(shown);
+	s_average_gpu_ps_invocations = static_cast<double>(s_accumulated_gpu_ps_invocations) / static_cast<double>(shown);
 	s_gpu_usage = s_accumulated_gpu_time / (time * 10.0f);
 	s_accumulated_gpu_time = 0.0f;
 	s_accumulated_gpu_vs_invocations = 0;
@@ -424,19 +444,6 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 	s_gs_back_thread_time = static_cast<double>(gs_back_delta) * time_divider;
 	s_vu_thread_time = static_cast<double>(vu_delta) * time_divider;
 	s_iop_thread_time = static_cast<double>(iop_delta) * time_divider;
-
-	{
-		IopThread::PrimeLoad load;
-		load.present[IopThread::kPrimeEE] = true;
-		load.busy[IopThread::kPrimeEE] = s_cpu_thread_usage;
-		load.present[IopThread::kPrimeVU] = THREAD_VU1;
-		load.busy[IopThread::kPrimeVU] = s_vu_thread_usage;
-		load.present[IopThread::kPrimeGSFront] = true;
-		load.busy[IopThread::kPrimeGSFront] = s_gs_thread_usage;
-		load.present[IopThread::kPrimeGSBack] = HasGSBackThread();
-		load.busy[IopThread::kPrimeGSBack] = s_gs_back_thread_usage;
-		VMManager::Internal::UpdatePrimeCorePlacement(load);
-	}
 
 	for (GSSWThreadStats& thread : s_gs_sw_threads)
 	{
@@ -513,6 +520,7 @@ bool PerformanceMetrics::TryGetWindowSnapshot(WindowSnapshot* out)
 	snap.gs_ms = static_cast<float>(s_gs_thread_time);
 	snap.gs_back_ms = static_cast<float>(s_gs_back_thread_time);
 	snap.gpu_ms = s_average_gpu_time;
+	snap.gpu_waits_per_frame = s_gpu_waits_per_frame;
 
 	std::atomic_thread_fence(std::memory_order_acquire);
 	if (s_window_seq.load(std::memory_order_relaxed) != before)
@@ -537,23 +545,23 @@ void PerformanceMetrics::SetCPUThread(Threading::ThreadHandle thread)
 	s_cpu_thread_handle = std::move(thread);
 }
 
-void PerformanceMetrics::AdpfRegisterCallingThread()
+void PerformanceMetrics::AdpfSetThreads(const std::vector<int32_t>& tids)
 {
 #if defined(__ANDROID__)
-	const int32_t tid = static_cast<int32_t>(syscall(SYS_gettid));
 	std::lock_guard<std::mutex> lock(s_adpf_mutex);
-	if (std::find(s_adpf_tids.begin(), s_adpf_tids.end(), tid) != s_adpf_tids.end())
+	if (tids == s_adpf_tids)
 		return;
-	s_adpf_tids.push_back(tid);
-	// The session's thread list is fixed at creation, so a newly-registered thread
-	// means the current session is missing it — drop it and let the next frame
-	// recreate it over the full set.
+	s_adpf_tids = tids;
+	// The session's thread list is fixed at creation: drop it and let the next frame
+	// recreate it over the new list.
 	if (s_adpf_session)
 	{
 		s_adpf.closeSession(s_adpf_session);
 		s_adpf_session = nullptr;
 	}
 	s_adpf_create_failed = false;
+#else
+	(void)tids;
 #endif
 }
 
@@ -777,6 +785,11 @@ float PerformanceMetrics::GetMinimumFrameTime()
 float PerformanceMetrics::GetMaximumFrameTime()
 {
 	return s_maximum_frame_time;
+}
+
+float PerformanceMetrics::TakeLongestFrameTime(LongestFrameReader reader)
+{
+	return s_longest_frame_since_take[static_cast<size_t>(reader)].exchange(0.0f, std::memory_order_relaxed);
 }
 
 double PerformanceMetrics::GetCPUThreadUsage()

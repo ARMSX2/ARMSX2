@@ -133,7 +133,11 @@ void Threading::KernelSemaphore::Post()
 
 void Threading::KernelSemaphore::Wait()
 {
-	MACH_CHECK(semaphore_wait(m_sema));
+	// A signal handler that runs on this thread ends semaphore_wait with KERN_ABORTED, with nothing taken. Wait again.
+	kern_return_t res;
+	while ((res = semaphore_wait(m_sema)) == KERN_ABORTED)
+		;
+	MACH_CHECK(res);
 }
 
 bool Threading::KernelSemaphore::TimedWait(u32 microseconds)

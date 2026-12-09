@@ -124,7 +124,17 @@ set(pcsx2Sources
 	Patch.cpp
 	Pcsx2Config.cpp
 	PerformanceMetrics.cpp
+	Placement/HostView.cpp
+	Placement/ThreadObserver.cpp
 	PerGameOverrides.cpp
+	Placement/Placement.cpp
+	Placement/PlacementApplier.cpp
+	Placement/PlacementRuntime.cpp
+	Placement/PlacementStore.cpp
+	Placement/PlacementController.cpp
+	Placement/PlacementDemand.cpp
+	Placement/PlacementScore.cpp
+	Placement/WaitPolicy.cpp
 	PrecompiledHeader.cpp
 	R3000A.cpp
 	R3000AInterpreter.cpp
@@ -236,7 +246,17 @@ set(pcsx2Headers
 	no-jit-improvements.h
 	Patch.h
 	PerformanceMetrics.h
+	Placement/HostView.h
+	Placement/ThreadObserver.h
 	PerGameOverrides.h
+	Placement/Placement.h
+	Placement/PlacementApplier.h
+	Placement/PlacementRuntime.h
+	Placement/PlacementStore.h
+	Placement/PlacementController.h
+	Placement/PlacementDemand.h
+	Placement/PlacementScore.h
+	Placement/WaitPolicy.h
 	PrecompiledHeader.h
 	R3000A.h
 	R5900.h

@@ -1464,28 +1464,6 @@ TEST_F(ThreadedMachine, TheAnalogButtonsToggleRunsOnTheIopThreadInThreaded)
 	Pad::Shutdown();
 }
 
-TEST_F(ThreadedMachine, AThreadedThreadIsOneMoreThreadToPlace)
-{
-	REQUIRE_ARM64_HOST();
-	Reset();
-	EXPECT_FALSE(IopThread::PlacesThread());
-	EXPECT_EQ(IopThread::PlacementToken(), 0u);
-
-	StartThreaded();
-	EXPECT_TRUE(IopThread::PlacesThread());
-	const u32 first = IopThread::PlacementToken();
-	EXPECT_NE(first, 0u);
-	EXPECT_TRUE(static_cast<bool>(IopThread::g_thread.GetThreadHandle()));
-
-	// A restart is a new thread, which begins with the creator's affinity again: the token must differ so the
-	// VM places it again.
-	IopThread::StopThread();
-	EXPECT_FALSE(IopThread::PlacesThread());
-	EXPECT_EQ(IopThread::PlacementToken(), 0u);
-	StartThreaded();
-	EXPECT_NE(IopThread::PlacementToken(), first);
-}
-
 TEST_F(ThreadedMachine, AThreadedThreadCanBeMovedToAnotherProcessorWhileItRuns)
 {
 	REQUIRE_ARM64_HOST();
@@ -1521,7 +1499,6 @@ TEST_F(ThreadedMachine, TurningTheThreadOnWhilePausedStartsItHeldAndTheResumeLet
 	}
 	ASSERT_TRUE(IopThread::g_thread.IsRunning());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Threaded);
-	EXPECT_TRUE(IopThread::PlacesThread());
 	EXPECT_TRUE(IopThread::g_thread.IopIsStopped()) << "the thread ran while the VM was paused";
 
 	// The EE is not running, but a stray publish must not let the IOP run either.
@@ -1543,8 +1520,6 @@ TEST_F(ThreadedMachine, TurningTheThreadOffWhilePausedStopsItAndAnotherToggleBri
 	REQUIRE_ARM64_HOST();
 	Reset();
 	StartThreaded();
-	ASSERT_TRUE(IopThread::PlacesThread());
-	const u32 first = IopThread::PlacementToken();
 
 	IopThread::OnVmPaused(true);
 	{
@@ -1555,17 +1530,14 @@ TEST_F(ThreadedMachine, TurningTheThreadOffWhilePausedStopsItAndAnotherToggleBri
 	}
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
 	EXPECT_FALSE(IopThread::g_thread.IsRunning());
-	EXPECT_FALSE(IopThread::PlacesThread());
-	EXPECT_EQ(IopThread::PlacementToken(), 0u);
 
-	// Ticked again, still paused: a new thread, held, with a new token for the VM to place.
+	// Ticked again, still paused: a new thread, held.
 	{
 		IopThread::VmHold apply_settings_holds;
 		StartThreaded();
 	}
 	ASSERT_TRUE(IopThread::g_thread.IsRunning());
 	EXPECT_TRUE(IopThread::g_thread.IopIsStopped());
-	EXPECT_NE(IopThread::PlacementToken(), first);
 
 	IopThread::OnVmPaused(false);
 	EventTest(2000);

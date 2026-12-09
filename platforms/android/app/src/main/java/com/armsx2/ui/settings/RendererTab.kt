@@ -112,17 +112,15 @@ fun RendererTab(state: MutableState<Settings>) {
             // one, so the control lives with the driver rather than buried lower in the tab.
             ClearShaderCacheRow()
             SettingsDivider()
-            // GS multi-threading (the GS front/back thread split). 0 (the default) = single-threaded
-            // GS; any other value (written as 1) = GS rendering on a second thread. Restart-required
-            // (in RestartOptionsAreEqual): native-lib snapshots the field across a live apply, so it
-            // only takes effect on the next game boot.
-            ToggleRow(
-                str("renderer.gsBackThread.label"),
-                s.display.gsBackThreadMode != 0,
-                description = str("renderer.gsBackThread.description"),
-                field = "gsBackThreadMode",
+            // GS multi-threading (the GS front/back thread split): Auto, On or Off.
+            SegmentedRow(
+                label = str("renderer.gsBackThread.label"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.display.gsSplitChoice,
+                description = str("renderer.gsSplit.description"),
+                field = "gsSplitChoice",
             ) {
-                apply(s.copy(display = s.display.copy(gsBackThreadMode = if (it) 1 else 0)))
+                apply(s.copy(display = s.display.copy(gsSplitChoice = it)))
             }
             SettingsDivider()
             // A value that matches no preset is a CUSTOM one (set below, per-game, or from an INI).

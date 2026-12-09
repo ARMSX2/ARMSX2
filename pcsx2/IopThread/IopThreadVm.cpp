@@ -287,7 +287,7 @@ namespace IopThread
 		void SetMode(IopThreadMode mode)
 		{
 			s_mode = mode;
-			g_intEventTestShared = cpuEventTestFor(mode);
+			g_eventTestShared = cpuEventTestFor(mode);
 		}
 
 		// Stops the thread. A Threaded thread leaves the IOP where it was, which the EE-side books (a savestate's
@@ -356,22 +356,6 @@ namespace IopThread
 			StopRunningThread();
 			Console.WriteLn(Color_StrongGreen, "IOP thread: stopped for the PS1 mode switch.");
 		}
-
-		// The EE JIT's dispatcher calls the event test instance of the mode it was generated for. Asking
-		// for a reset regenerates it for Off. The EE is inside a memory handler here, so the JIT only
-		// notes the request and leaves its loop at the next event test (recResetEE).
-		if (Cpu)
-			Cpu->Reset();
-	}
-
-	bool PlacesThread()
-	{
-		return g_thread.IsRunning() && g_thread.Mode() == IopThreadMode::Threaded;
-	}
-
-	u32 PlacementToken()
-	{
-		return g_thread.IsRunning() ? g_thread.StartCount() : 0;
 	}
 
 	void SyncThread()

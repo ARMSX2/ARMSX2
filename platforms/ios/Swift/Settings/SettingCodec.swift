@@ -38,6 +38,7 @@ extension SettingCodec where Value == Int {
 
     static let roundMode = int(in: 0...3)
     static let cycleSkip = int(in: 0...3)
+    static let threadChoice = int(in: 0...2)
 
     private init(clampedBy clamp: @escaping @MainActor (Int) -> Int) {
         self.init(

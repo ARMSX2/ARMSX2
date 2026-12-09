@@ -15,6 +15,7 @@
 #include "Config.h"
 #include "GS/GS.h"
 #include "Host.h"
+#include "Placement/PlacementApplier.h"
 #include "IconsFontAwesome.h"
 #include "GS/GSExtra.h"
 #include "GS/GSLocalMemory.h"
@@ -1733,11 +1734,9 @@ void GSTextureReplacements::UpscaleWorkerEntryPoint()
 {
 	Threading::SetNameOfCurrentThread("GS upscale");
 
-	// A thread inherits its creator's affinity, which may be a single core. This work should be
-	// able to go wherever the scheduler has room, and yield to the game threads when it is short.
-	const Threading::ThreadHandle self = Threading::ThreadHandle::GetForCallingThread();
-	self.SetAffinity(0);
-	self.SetNicePriority(5);
+	// A thread inherits its creator's mask. This one is a helper, and yields to the game threads when they are short.
+	Placement::PlaceCallingThreadAsHelper();
+	Threading::ThreadHandle::GetForCallingThread().SetNicePriority(5);
 
 	std::unique_lock<std::mutex> lock(s_upscale_mutex);
 	for (;;)

@@ -71,6 +71,7 @@ struct PerGameCategoryDetail: View {
             trilinearUseGlobalSentinel: PerGameSettingsDraft.trilinearUseGlobalSentinel,
             ophFlagHackEffective: ophFlagHackEffective,
             perGameRenderer: $draft.perGameRenderer,
+            perGameGSSplit: $draft.perGameGSSplit,
             upscaleMultiplier: $draft.upscaleMultiplier,
             aspectRatio: $draft.aspectRatio,
             textureFiltering: $draft.textureFiltering,
@@ -164,7 +165,6 @@ struct PerGameCategoryDetail: View {
         CPUTab(
             enabled: $draft.enabled,
             eeCoreType: $draft.eeCoreType,
-            mtvu: $draft.mtvu,
             eeCycleRate: $draft.eeCycleRate,
             globalEECycleRate: .constant(draft.globalEECycleRate),
             eeCycleSkip: $draft.eeCycleSkip,
@@ -174,6 +174,7 @@ struct PerGameCategoryDetail: View {
             perGameIOP: $draft.perGameIOP,
             perGameVU0: $draft.perGameVU0,
             perGameVU1: $draft.perGameVU1,
+            perGameVU1Thread: $draft.perGameVU1Thread,
             perGameEEFpuRound: $draft.perGameEEFpuRound,
             perGameVU0Round: $draft.perGameVU0Round,
             perGameVU1Round: $draft.perGameVU1Round,

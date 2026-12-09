@@ -43,15 +43,6 @@ namespace IopThread
 	/// cores are performance cores (VMManager's GetPerformanceCoresMask; 0 where the cores cannot be told apart).
 	HostCpuInfo CurrentHostInfo();
 
-	/// The IOP thread runs concurrently with the EE, so it is one more busy thread that needs a processor of its own
-	/// (VMManager::SetEmuThreadAffinities counts it in the threads to place). False in Lockstep, whose two threads take
-	/// strict turns, and when there is no thread.
-	bool PlacesThread();
-
-	/// Changes whenever the thread that exists changes: 0 with no thread, else the number of the start. VMManager
-	/// places the thread when this differs from the value it last placed for. CPU thread only.
-	u32 PlacementToken();
-
 	/// The conditions about the running VM that rule the IOP thread out: PS1 mode, an arcade title,
 	/// a GS dump replay, an IOP breakpoint or memcheck, and the recompiler test harness flag.
 	VmConditions CurrentVmConditions();
@@ -86,9 +77,8 @@ namespace IopThread
 
 	/// The EE wrote F240 bit 19: the IOP is about to be reset into PS1 mode. PS1 mode forces Off (the
 	/// IOP runs at a different clock ratio), so the IOP thread is stopped here and the mode stays Off
-	/// until the next reset or boot. The caller holds the IOP (IopBridge::Ps1Switch), and
-	/// the EE core is asked to regenerate its dispatcher, which still calls the event test instance of
-	/// the old mode. Needs the CPU thread.
+	/// until the next reset or boot. The caller holds the IOP (IopBridge::Ps1Switch). The EE's event
+	/// test follows the mode (g_eventTestShared), so the EE core is not reset. Needs the CPU thread.
 	void DemoteForPs1Switch();
 
 	// The EE tells the IOP things at a cycle: blanking, an interrupt, a few once-a-frame jobs. The EE posts

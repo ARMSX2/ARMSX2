@@ -5,11 +5,15 @@
 #include "EECycleRateSampler.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
-#include "PerformanceMetrics.h"
+#include "Placement/ThreadObserver.h"
+#include "Placement/WaitPolicy.h"
 #include "VMManager.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
 
+#include "common/SpinTime.h"
+
+#include <optional>
 #include <thread>
 
 VU_Thread vu1Thread;
@@ -147,11 +151,18 @@ void VU_Thread::Reset()
 void VU_Thread::ExecuteRingBuffer()
 {
 	Threading::SetNameOfCurrentThread("MTVU");
-	PerformanceMetrics::AdpfRegisterCallingThread(); // ADPF: MTVU is often the limiting CPU thread (Android)
+	ThreadObserver::ScopedThread observed(ThreadObserver::Role::VU1);
 
 	for (;;)
 	{
-		semaEvent.WaitForWorkWithSpin();
+		if (Placement::WaitSpins(Placement::WaitGroup::VU1ForWork))
+		{
+			Placement::SpinIn group(Placement::WaitGroup::VU1ForWork);
+			if (semaEvent.WaitForWorkWithSpin())
+				Placement::NoteCaught(Placement::WaitGroup::VU1ForWork);
+		}
+		else
+			Placement::NoteOversleep(Placement::WaitGroup::VU1ForWork, semaEvent.WaitForWork());
 		if (m_shutdown_flag.load(std::memory_order_acquire))
 			break;
 
@@ -176,6 +187,8 @@ void VU_Thread::ExecuteRingBuffer()
 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
 					CpuVU1->Execute(vu1RunCycles);
+					// VU1.cycle started at 0 above: it is now this program's length.
+					__atomic_store_n(&g_vu1_cycles_run, g_vu1_cycles_run + VU1.cycle, __ATOMIC_RELAXED);
 					gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
 					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
@@ -247,6 +260,7 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 	// Hit on every VIF1 push, and almost always answered by one of the two breaks below,
 	// so the clock is not read until the first yield actually happens.
 	u64 wait_begin = 0;
+	std::optional<Threading::SpinTimer> spin;
 	bool fresh = false;
 
 	for (;;)
@@ -279,17 +293,22 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 		{          // Let MTVU run to free up buffer space
 			if (wait_begin == 0)
 				wait_begin = EECycleRateSampler::BeginWait();
+			if (!spin)
+				spin.emplace();
 			KickStart();
 			// Locking might trigger a full flush of the ring buffer. Yield
 			// will be more aggressive, and only flush the minimal size.
 			// Performance will be smoother but it will consume extra CPU cycle
 			// on the EE thread (not an issue on 4 cores).
+			spin->Yielding();
 			std::this_thread::yield();
 		}
 	}
 
 	if (wait_begin != 0)
 		EECycleRateSampler::EndVU1Wait(wait_begin);
+	if (spin)
+		Threading::AddSpinTime(spin->End());
 }
 
 // Makes sure theres enough room in the ring buffer to write a continuous 'size * sizeof(u32)'

@@ -3,6 +3,8 @@
 
 #include "GS/GSCompileQueue.h"
 #include "GS/GSShaderCompileIndicator.h"
+#include "Placement/HostView.h"
+#include "Placement/PlacementApplier.h"
 
 #include "common/Threading.h"
 #include "common/Timer.h"
@@ -22,6 +24,7 @@ public:
 
 	std::function<void()> work;
 	State state = State::Queued; ///< Guarded by the queue's mutex.
+	u32 worker = 0; ///< The worker running it (its thread id), 0 when none. Guarded by the queue's mutex.
 	Priority priority = Priority::Idle; ///< The deque it counts in; entries in other deques are stale.
 };
 
@@ -93,8 +96,16 @@ u64 GSCompileQueue::Finish(const Ticket& ticket)
 	if (ticket->state == Job::State::Done)
 		return 0;
 
+	// The worker is a helper, on slower processors than the waiter's: for the wait it runs on the waiter's.
 	const Common::Timer wait_timer;
+	const u32 worker = ticket->worker;
+	lock.unlock();
+	const bool lent = Placement::LendCallingThreadsMask(worker);
+	lock.lock();
 	m_done_cv.wait(lock, [&ticket]() { return ticket->state == Job::State::Done; });
+	lock.unlock();
+	if (lent)
+		Placement::ReturnHelper(worker);
 	return static_cast<u64>(wait_timer.GetTimeNanoseconds());
 }
 
@@ -160,10 +171,10 @@ void GSCompileQueue::WorkerThread(std::string name)
 {
 	Threading::SetNameOfCurrentThread(name.c_str());
 	GSShaderCompileIndicator::t_background = true;
-	// A thread inherits its creator's affinity, and the GS thread may be pinned to one core.
-	const Threading::ThreadHandle self = Threading::ThreadHandle::GetForCallingThread();
-	self.SetAffinity(0);
-	self.SetNicePriority(5);
+	// A thread inherits its creator's mask, which is the GS thread's; this one is a helper.
+	Placement::PlaceCallingThreadAsHelper();
+	Threading::ThreadHandle::GetForCallingThread().SetNicePriority(5);
+	const u32 tid = Placement::CurrentThreadId();
 
 	std::unique_lock lock(m_mutex);
 	for (;;)
@@ -173,6 +184,7 @@ void GSCompileQueue::WorkerThread(std::string name)
 		if (!t)
 			break;
 		t->state = Job::State::Running;
+		t->worker = tid;
 		lock.unlock();
 		Run(t);
 		lock.lock();

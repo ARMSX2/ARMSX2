@@ -20,7 +20,7 @@ internal sealed class DbSets {
  * Left out, so the row keeps showing the player's value: entries with no setting in this app, the
  * blending cap that applies only where reading the frame being drawn is slow (device dependent),
  * entries whose values are not in their setting's units (trilinear filtering, CPU sprite size),
- * and entries the core applies only while the player's own value is still the default
+ * entries the core applies only while the player's own value is still the default
  * (deinterlacing, hardware download mode).
  */
 internal object GameDbFields {
@@ -38,8 +38,6 @@ internal object GameDbFields {
         // Speed hacks.
         "mvuFlag" to "vuFlagHack",
         "instantVU1" to "vu1Instant",
-        "mtvu" to "mtvu",
-        "iopThread" to "iopThread",
         "eeCycleRate" to "eeCycleRate",
         // Game fixes.
         "GoemonTlb" to "gamefixGoemonTlb",

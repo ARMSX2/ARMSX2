@@ -518,8 +518,9 @@ void GSDownloadTextureOGL::DoCopyFromTexture(
 
 	if (m_cpu_buffer)
 	{
-		// If using CPU buffers, we never need to flush.
+		// If using CPU buffers, we never need to flush. glReadPixels into client memory waited for the GPU just now.
 		m_needs_flush = false;
+		g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	}
 	else
 	{
@@ -560,7 +561,9 @@ void GSDownloadTextureOGL::Flush()
 
 	m_needs_flush = false;
 
-	glClientWaitSync(m_sync, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
+	// A copy the GPU had not finished is a wait on the GPU out of turn, as in GSDeviceVK::WaitForFenceCounter.
+	if (glClientWaitSync(m_sync, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED) != GL_ALREADY_SIGNALED)
+		g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	glDeleteSync(m_sync);
 	m_sync = {};
 }

@@ -192,14 +192,7 @@ final class SettingsStore {
     // ── Advanced Speedhacks ──
     var eeCycleRate: Int = 0 { didSet { commit(Self._eeCycleRateConfig, eeCycleRate) } }
     var vu1Instant: Bool = true { didSet { commit(Self._vu1InstantConfig, vu1Instant) } }
-    var mtvu: Bool {
-        didSet {
-            guard !suppressINIWrites else { return }
-            ARMSX2Bridge.setINIBool("ARMSX2iOS/Speedhacks", key: "ManualMTVU", value: true)
-            ARMSX2Bridge.setINIInt("ARMSX2iOS/Speedhacks", key: "ManualMTVUVersion", value: 3)
-            ARMSX2Bridge.setINIBool("EmuCore/Speedhacks", key: "vuThread", value: mtvu)
-        }
-    }
+    var vu1ThreadChoice: Int = 0 { didSet { commit(Self._vu1ThreadChoiceConfig, vu1ThreadChoice) } }
     var waitLoop: Bool = true { didSet { commit(Self._waitLoopConfig, waitLoop) } }
     var intcStat: Bool = true { didSet { commit(Self._intcStatConfig, intcStat) } }
     var eeCycleSkip: Int = 0 { didSet { commit(Self._eeCycleSkipConfig, eeCycleSkip) } }
@@ -231,7 +224,7 @@ final class SettingsStore {
         if vsyncQueueSize != oldValue { markFramePacingCustom() }
     }}
     var textureFiltering: Int = 2 { didSet { commit(Self._textureFilteringConfig, textureFiltering) } }
-    var backThreadMode: Int = 0 { didSet { commit(Self._backThreadModeConfig, backThreadMode) } }
+    var gsSplitChoice: Int = 0 { didSet { commit(Self._gsSplitChoiceConfig, gsSplitChoice) } }
     var hardwareMipmapping: Bool = true { didSet { commit(Self._hardwareMipmappingConfig, hardwareMipmapping) } }
     var fxaa: Bool = false { didSet { commit(Self._fxaaConfig, fxaa) } }
     var casMode: Int = 0 { didSet { commit(Self._casModeConfig, casMode) } }
@@ -558,7 +551,7 @@ final class SettingsStore {
         fastCDVD = Self._fastCDVDConfig.load()
         eeCycleRate = Self._eeCycleRateConfig.load()
         vu1Instant = Self._vu1InstantConfig.load()
-        mtvu = ARMSX2Bridge.getINIBool("EmuCore/Speedhacks", key: "vuThread", defaultValue: true)
+        vu1ThreadChoice = Self._vu1ThreadChoiceConfig.load()
         waitLoop = Self._waitLoopConfig.load()
         intcStat = Self._intcStatConfig.load()
         eeCycleSkip = Self._eeCycleSkipConfig.load()
@@ -584,7 +577,7 @@ final class SettingsStore {
         upscaleMultiplier = Self._upscaleMultiplierConfig.load()
         vsyncQueueSize = Self._vsyncQueueSizeConfig.load()
         textureFiltering = Self._textureFilteringConfig.load()
-        backThreadMode = Self._backThreadModeConfig.load()
+        gsSplitChoice = Self._gsSplitChoiceConfig.load()
         hardwareMipmapping = Self._hardwareMipmappingConfig.load()
         fxaa = Self._fxaaConfig.load()
         casMode = Self._casModeConfig.load()

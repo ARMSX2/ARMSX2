@@ -1,11 +1,16 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The game database entries that switch the IOP thread on for God of War, God of War II and Shadow of the Colossus,
-// read from the real files: bin/resources/GameIndex.yaml with the ARMSX2 overlay (bin/resources-overlay/
-// armsx2_overrides.yaml) on top, the way a build that ships the overlay (Android, iOS, ARM64 Linux) loads them.
+// The game database entries that name the IOP thread, read from the real files: bin/resources/GameIndex.yaml with
+// the ARMSX2 overlay (bin/resources-overlay/armsx2_overrides.yaml) on top, the way a build that ships the overlay
+// (Android, iOS, ARM64 Linux) loads them.
 //
-// Every retail serial of the three titles is listed here by hand. The demos and trials are left out on purpose.
+// God of War, God of War II, Shadow of the Colossus and Gran Turismo 4 carry iopThread: 1, so they start with the IOP
+// thread on where the player left it on Auto, and the placement controller is free from there; the player's Off, for
+// every game or for this one, turns it off (Placement::DecideThread). No title carries backThread: 1 any more: Spider-Man
+// 3, Sly 3 and Ratchet & Clank: Up Your Arsenal had it, and the thread placement turns the split on by measurement.
+//
+// Every retail serial of the four titles is listed here by hand. The demos and trials are left out on purpose.
 // Add a serial to the list when GameIndex.yaml gains a retail release of one of these games.
 
 #include <gtest/gtest.h>
@@ -14,6 +19,7 @@
 #include "GameDatabase.h"
 #include "IopThread/IopThreadMode.h"
 #include "PerGameOverrides.h"
+#include "Placement/PlacementRuntime.h"
 
 #include "common/MemorySettingsInterface.h"
 
@@ -40,6 +46,14 @@ namespace
 	// Shadow of the Colossus, including the two Korean releases ("Wander and the Colossus" in the database).
 	const std::vector<const char*> kShadowOfTheColossus = {
 		"SCUS-97472", "SCES-53326", "SCPS-15097", "SCPS-19320", "SCPS-19335", "SCKA-20061", "SCKA-20106"};
+
+	// The titles that had backThread: 1 (Spider-Man 3, Sly 3, Ratchet & Clank: Up Your Arsenal), and Gran Turismo 4.
+	const std::vector<const char*> kHadTheSplit = {
+		"SLUS-21552", "SLUS-21617", "SLES-54723", "SLES-54724", "SLKA-25385", "SLPS-25823",
+		"SCUS-97464", "SCES-53409", "SCKA-20063", "SCKA-20111", "SCUS-97353", "SCES-52456"};
+	const std::vector<const char*> kGranTurismo4 = {
+		"SCUS-97328", "SCUS-97563", "SCUS-90682", "SCUS-97436", "SCES-51719", "SCPS-17001", "SCPS-19252",
+		"SCAJ-30006", "SCAJ-30007", "SCAJ-30008", "SCCS-60002", "SCKA-30001", "SCKA-30004", "PBPX-95601"};
 
 	// What the real files give a serial. The database loads once per process, from EmuFolders::Resources, so the files are
 	// copied into one folder where the loader looks for them, and the folder is set before the first lookup.
@@ -74,7 +88,7 @@ namespace
 		static std::vector<const char*> AllSerials()
 		{
 			std::vector<const char*> all;
-			for (const auto* list : {&kGodOfWar, &kGodOfWarII, &kShadowOfTheColossus})
+			for (const auto* list : {&kGodOfWar, &kGodOfWarII, &kShadowOfTheColossus, &kGranTurismo4})
 				all.insert(all.end(), list->begin(), list->end());
 			return all;
 		}
@@ -103,20 +117,47 @@ namespace
 	};
 } // namespace
 
-TEST_F(IopThreadGameDb, EveryRetailSerialOfTheThreeTitlesIsInTheDatabase)
+TEST_F(IopThreadGameDb, EveryRetailSerialOfTheFourTitlesIsInTheDatabase)
 {
 	// If GameIndex.yaml renames or drops one, this says which, instead of a null entry further down.
 	for (const char* serial : AllSerials())
 		EXPECT_NE(Entry(serial), nullptr) << serial;
 }
 
-TEST_F(IopThreadGameDb, EveryRetailSerialOfTheThreeTitlesAsksForTheIopThread)
+TEST_F(IopThreadGameDb, EveryRetailReleaseOfTheFourTitlesHasTheIopThreadOn)
 {
 	for (const char* serial : AllSerials())
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
 		EXPECT_EQ(SpeedHackValue(*entry, SpeedHack::IOPThread), std::optional<int>(1)) << serial;
+		EXPECT_EQ(Placement::ReadGameDbStructure(entry).iop_thread, std::optional<bool>(true)) << serial;
+	}
+}
+
+TEST_F(IopThreadGameDb, NoTitleAsksForTheSplit)
+{
+	for (const auto* list : {&kGodOfWar, &kGodOfWarII, &kShadowOfTheColossus, &kGranTurismo4, &kHadTheSplit})
+	{
+		for (const char* serial : *list)
+		{
+			const GameDatabaseSchema::GameEntry* entry = Entry(serial);
+			ASSERT_NE(entry, nullptr) << serial;
+			for (const auto& [id, value] : entry->gsHWFixes)
+				EXPECT_NE(id, GameDatabaseSchema::GSHWFixId::BackThread) << serial;
+		}
+	}
+}
+
+TEST_F(IopThreadGameDb, TheTitlesThatHadTheSplitKeepTheirUpstreamGraphicsFixes)
+{
+	// The overlay's gsHWFixes replaces upstream's, so each entry still restates them: Spider-Man 3 five keys, Sly 3 one,
+	// Up Your Arsenal six.
+	for (const char* serial : kHadTheSplit)
+	{
+		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
+		ASSERT_NE(entry, nullptr) << serial;
+		EXPECT_FALSE(entry->gsHWFixes.empty()) << serial;
 	}
 }
 
@@ -132,59 +173,66 @@ TEST_F(IopThreadGameDb, GodOfWarIIKeepsItsUpstreamMvuFlag)
 
 TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 {
-	// SCKA-20106 has an overlay entry of its own now. It names speedHacks only, so the graphics fixes the upstream file
-	// gives it must still be there.
+	// SCKA-20106's overlay entry names only speedHacks, so upstream's gsHWFixes for it stay.
 	const GameDatabaseSchema::GameEntry* entry = Entry("SCKA-20106");
 	ASSERT_NE(entry, nullptr);
 	EXPECT_FALSE(entry->gsHWFixes.empty());
+	EXPECT_EQ(entry->speedHacks.size(), 1u);
 }
 
-TEST_F(IopThreadGameDb, TheEntryTurnsTheThreadOnOverTheDefaultOfOff)
+TEST_F(IopThreadGameDb, TheEntryStartsTheThreadOnUnderAutoAndThePlayersOffBeatsIt)
 {
-	for (const char* serial : AllSerials())
+	for (const char* serial : kGodOfWar)
 	{
 		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
 		ASSERT_NE(entry, nullptr) << serial;
+		const Placement::GameDbStructure db = Placement::ReadGameDbStructure(entry);
 
-		Pcsx2Config config;
-		config.Speedhacks.iopThread = false;
-		entry->applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-		EXPECT_TRUE(config.Speedhacks.iopThread) << serial;
+		for (const std::optional<ThreadSetting> global : {std::optional<ThreadSetting>(), std::optional(ThreadSetting::Auto)})
+		{
+			Placement::ThreadChoiceInputs in;
+			in.global = global;
+			in.database = db.iop_thread;
+			const Placement::ThreadDecision d = Placement::DecideThread(in);
+			EXPECT_EQ(d.limit, Placement::Choice::Free) << serial << ": the controller is free after the start";
+			EXPECT_TRUE(d.start) << serial;
+			EXPECT_EQ(d.source, Placement::ChoiceSource::Database) << serial;
+		}
+
+		// The player's Off, for every game or for this one, turns it off in case of problems.
+		Placement::ThreadChoiceInputs global_off;
+		global_off.global = ThreadSetting::Off;
+		global_off.database = db.iop_thread;
+		EXPECT_EQ(Placement::DecideThread(global_off).limit, Placement::Choice::Off) << serial;
+		EXPECT_EQ(Placement::DecideThread(global_off).source, Placement::ChoiceSource::PlayerGlobal) << serial;
+
+		Placement::ThreadChoiceInputs game_off;
+		game_off.game = ThreadSetting::Off;
+		game_off.global = ThreadSetting::On;
+		game_off.database = db.iop_thread;
+		const Placement::ThreadDecision d = Placement::DecideThread(game_off);
+		EXPECT_EQ(d.limit, Placement::Choice::Off) << serial;
+		EXPECT_EQ(d.source, Placement::ChoiceSource::PlayerGame) << serial;
+		EXPECT_TRUE(d.over_database) << serial;
 	}
 }
 
-TEST_F(IopThreadGameDb, APlayersPerGameOffStillWins)
+TEST_F(IopThreadGameDb, TheHostRulesStillApplyWhenThePlacementTriesTheThread)
 {
-	MemorySettingsInterface game_file;
-	game_file.SetBoolValue("EmuCore/Speedhacks", "iopThread", false);
-	const PerGameOverrides overrides = ComputePerGameOverrides(game_file);
-
-	for (const char* serial : AllSerials())
-	{
-		const GameDatabaseSchema::GameEntry* entry = Entry(serial);
-		ASSERT_NE(entry, nullptr) << serial;
-
-		Pcsx2Config config;
-		config.Speedhacks.iopThread = false;
-		entry->applyGameFixes(config, true, overrides, GameDatabaseSchema::ApplyMode::Hypothetical);
-		EXPECT_FALSE(config.Speedhacks.iopThread) << serial;
-	}
-}
-
-TEST_F(IopThreadGameDb, TheHostRulesStillApplyToATitleTheEntryTurnsOn)
-{
-	const GameDatabaseSchema::GameEntry* entry = Entry("SCUS-97481");
+	const GameDatabaseSchema::GameEntry* entry = Entry("SCUS-97399");
 	ASSERT_NE(entry, nullptr);
 
+	// The placement turns the thread on in the configuration the VM runs with; the database's apply leaves it alone.
 	Pcsx2Config config;
 	config.Speedhacks.iopThread = false;
 	entry->applyGameFixes(config, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
-	ASSERT_TRUE(config.Speedhacks.iopThread);
+	EXPECT_FALSE(config.Speedhacks.iopThread) << "Placement::ResolveStructure sets it, not applyGameFixes";
+	config.Speedhacks.iopThread = true;
 
-	// A host that can run it: the entry's thread is Threaded.
+	// A host that can run it: Threaded.
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(true, 8, 2), {}), IopThreadMode::Threaded); // RG 55G1
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(true, 8, 4), {}), IopThreadMode::Threaded); // SD865
-	// Hosts that cannot: the entry does not get around the rules.
+	// Hosts that cannot.
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(true, 4, 4), {}), IopThreadMode::Off); // four alike cores
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(true, 8, 1), {}), IopThreadMode::Off); // one fast core
 	EXPECT_EQ(IopThread::ResolveMode(config, Host(false, 16, 8), {}), IopThreadMode::Off); // not ARM64

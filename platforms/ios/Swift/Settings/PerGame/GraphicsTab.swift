@@ -13,6 +13,7 @@ struct GraphicsTab: View {
     // Core graphics overrides. Each carries a use-global sentinel so an untouched setting is not
     // written to the per-game file at all, plus the global value to label what it inherits.
     @Binding var perGameRenderer: Int
+    @Binding var perGameGSSplit: Int
     @Binding var upscaleMultiplier: Float
     @Binding var aspectRatio: String
     @Binding var textureFiltering: Int
@@ -135,6 +136,14 @@ struct GraphicsTab: View {
                 .disabled(!enabled)
 
             Text(settings.localized("Software Renderer is much slower but can fix games that break on Metal. It applies the next time this game boots."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            sharedPicker("GS Multi-threading", id: "gs-split", selection: $perGameGSSplit,
+                         SettingsOptions.withUseGlobal(SettingsOptions.threadChoice))
+                .disabled(!enabled)
+
+            Text(settings.localized("Splits GS rendering across two threads. Auto lets the emulator choose for each game; On and Off always apply. It needs the software renderer here."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

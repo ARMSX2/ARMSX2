@@ -2,17 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "VuAotBackground.h"
+#include "Placement/PlacementApplier.h"
 
 #include "arm64/AsmHelpers.h"
 #include "common/Assertions.h"
 #include "common/Threading.h"
 
 #include <cstring>
-
-#if defined(__linux__)
-#include <sched.h>
-#include <unistd.h>
-#endif
 
 namespace vuaot::bg
 {
@@ -283,15 +279,9 @@ namespace vuaot::bg
 		Threading::SetNameOfCurrentThread("VU1 vu-aot compile");
 		// Below the emulator's threads: a tier-up may wait, the VU must not.
 		Threading::ThreadHandle::GetForCallingThread().SetNicePriority(10);
-#if defined(__linux__)
-		// A thread inherits the affinity mask of its creator. If the tier is switched on in a running
-		// game, the creator is the CPU thread, which is already pinned to one core or to the performance
-		// cores, so the worker would compete with the emulation threads. Use the process's first thread's
-		// mask instead: nothing pins it, and taskset/cpuset still limit it.
-		cpu_set_t mask;
-		if (sched_getaffinity(getpid(), sizeof(mask), &mask) == 0)
-			sched_setaffinity(0, sizeof(mask), &mask);
-#endif
+		// A thread inherits its creator's mask; switched on in a running game, that is the EE thread's. This one is a
+		// helper.
+		Placement::PlaceCallingThreadAsHelper();
 		for (;;)
 		{
 			std::function<void()> gate;
