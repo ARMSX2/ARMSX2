@@ -56,8 +56,6 @@ namespace GSBurstMemo
 		static constexpr u64 PRIM_CTXT_BIT = u64(1) << 9;
 		/// TEX0 without its palette fields (CBP, CPSM, CSM, CSA, CLD).
 		static constexpr u64 TEX0_NO_PALETTE = (u64(1) << 37) - 1;
-		/// TEX0's TBP0, TBW, PSM, TW and TH: compared whenever the draw is textured.
-		static constexpr u64 TEX0_WINDOW = (u64(1) << 34) - 1;
 
 		u32 live = 0; ///< bit i: word i is compared
 		bool tex0_no_palette = false; ///< TEX0 is compared without its palette fields
@@ -66,6 +64,7 @@ namespace GSBurstMemo
 		std::vector<GSVertex> verts; ///< masked
 		std::vector<u16> index;
 		u64 signature = 0;
+		u64 quick = 0;
 
 		/// Reads the words in Packet order.
 		static void Gather(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags, u64* out);
@@ -84,9 +83,17 @@ namespace GSBurstMemo
 			u32 nverts, const u16* index, u32 nindex, const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags,
 			const GSVertex* v, u32 nv, const u16* idx, u32 ni);
 
-		/// A hash of fields every mask keeps: two draws that match have the same signature.
-		static u64 Signature(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, const GSVertex* v, u32 nverts, u32 nindex);
+		/// A hash of the packet under the masks the draw's own state implies: two draws that match have the same
+		/// signature, and two that differ in anything compared almost never do.
+		static u64 Signature(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, u64 flags, const GSVertex* v, u32 nverts,
+			const u16* idx, u32 nindex);
 		u64 Signature() const { return signature; }
+
+		/// A cheap hash of fields every mask keeps (the frame, the offset, the primitive, the first vertex's position,
+		/// the index count, the texture's window): two draws that match have the same quick key. The store's filter
+		/// is keyed by it, so most draws that begin no burst are turned away before their signature is computed.
+		static u64 QuickKey(const GSDrawingContext& ctx, const GSDrawingEnvironment& env, const GSVertex* v, u32 nverts, u32 nindex);
+		u64 QuickKey() const { return quick; }
 	};
 
 	/// A 256-byte block of local memory and the hash its bytes had (GSTextureCache::BlockHash).
@@ -182,6 +189,11 @@ namespace GSBurstMemo
 			return Packet::Compare(h->live, (h->flags & REC_TEX0_NO_PALETTE) != 0, words, h->vmask, verts, h->nverts, index,
 				h->nindex, ctx, env, flags, v, nv, idx, ni);
 		}
+
+		/// Whether the two records hold the same packet: a draw matches both or neither.
+		bool SamePacket(const Record& o) const;
+		/// Whether the two records key the same blocks, in the same order.
+		bool SameBlocks(const Record& o) const;
 	};
 
 	/// The memory records live in: slabs of SLAB_BYTES, filled one record after another in the order the
@@ -241,6 +253,7 @@ namespace GSBurstMemo
 		std::vector<const u8*> records; ///< each record's start
 		size_t record_bytes = 0; ///< the records' bytes
 		u64 first_signature = 0; ///< the first draw's Packet::Signature()
+		u64 first_quick = 0; ///< the first draw's Packet::QuickKey()
 		size_t bytes = 0; ///< what the budget charges: the records and the entry itself (Recount())
 		u64 last_used = 0; ///< Store frame of the install or the last hit
 		u64 hits = 0; ///< draws skipped from this entry
@@ -257,7 +270,7 @@ namespace GSBurstMemo
 	using EntryPtr = std::shared_ptr<Entry>;
 
 	/// The entries of the last History drawn frames that had copy-road draws, indexed by the signature of
-	/// their first draw, within a byte budget.
+	/// their first draw, within a byte budget. The entries under one signature all begin with the same packet.
 	class Store
 	{
 	public:
@@ -273,15 +286,16 @@ namespace GSBurstMemo
 		void Clear();
 		void SetBudget(size_t bytes);
 
-		/// Whether an entry may begin with this signature: false is certain, true needs Find().
-		bool MayHave(u64 sig) const
+		/// Whether an entry may begin with a draw of this quick key: false is certain, true needs Find().
+		bool MayHave(u64 quick) const
 		{
-			const u32 bit = static_cast<u32>(sig >> 52); // 12 bits
+			const u32 bit = static_cast<u32>(quick >> 52); // 12 bits
 			return (m_bloom[bit >> 6] >> (bit & 63)) & 1;
 		}
 		const std::vector<EntryPtr>* Find(u64 sig) const;
 
-		/// Adds a burst. May evict others (the least recently used first) to stay in budget.
+		/// Adds a burst. May evict others (the least recently used first) to stay in budget. A burst whose first
+		/// packet differs from that of the entries already under its signature (a hash collision) is not kept.
 		void Insert(EntryPtr e);
 		/// The slabs new entries record into.
 		const std::shared_ptr<SlabPool>& Pool() const { return m_pool; }
@@ -414,6 +428,9 @@ namespace GSBurstMemo
 		std::vector<u32> scratch_blocks;
 		/// The candidates' records at `position`, beside `candidates`.
 		std::vector<Record> records;
+		/// The hashes the blocks of the draw in hand have now, read once for every candidate that keys the same
+		/// blocks (GSRendererHW::BurstMemoHit).
+		std::vector<u64> src_now, pre_now;
 
 		/// Per frame format and texture format (PSM, 6 bits each): how many copy-road draws in a row the road drew
 		/// with one of its block copies. Those copies cost little more than recording them, so once a shape has

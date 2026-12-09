@@ -108,7 +108,7 @@ void GSRendererHWFunctions::AfterSwPrimRender(GSRendererHW& hw, const GSVector4i
 
 bool GSRendererHWFunctions::SwPrimRender(GSRendererHW& hw, bool invalidate_tc, bool add_ee_transfer)
 {
-	const GSVector4i bbox = GSSwPrimRenderBBox(hw.m_vt, hw.m_context->scissor.in);
+	const GSVector4i bbox = GSSwPrimRenderBBox(hw.m_vt, hw.m_context->scissor.in, hw.PRIM->AA1);
 	if (!GSSwPrimRenderFunctions::Run(hw, hw.m_sw_prim, bbox))
 		return false;
 
@@ -133,9 +133,9 @@ bool GSRendererHWFunctions::CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox
 
 // Mark the pages a draw through the software scanline core can have written: the frame and the depth buffer,
 // over the bounding box. Unconditional, whatever the masks and tests are (the solid sprite fill writes the
-// frame on a partial mask without fwrite). One pixel more on every side: the box is the floor and ceiling of the
-// vertex extent, and nothing shows that it holds every AA1 edge pixel. A copy marks the frame alone (`depth`
-// false): the copies are taken only on a selector that neither tests nor writes depth.
+// frame on a partial mask without fwrite). One pixel more on every side than the box, which already holds every
+// pixel the core lights (GSSwPrimRenderBBox): a margin. A copy marks the frame alone (`depth` false): the copies
+// are taken only on a selector that neither tests nor writes depth.
 static void MarkDrawWritten(GSLocalMemory& mem, const GSDrawingContext* context, const GSVector4i& bbox, bool depth)
 {
 	const GSVector4i grown(std::max(bbox.x - 1, 0), std::max(bbox.y - 1, 0), bbox.z + 1, bbox.w + 1);

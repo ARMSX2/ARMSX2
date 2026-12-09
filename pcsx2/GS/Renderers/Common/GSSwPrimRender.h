@@ -74,21 +74,27 @@ struct GSSwPrimRenderState
 // definition, computed by the caller and passed in, so decisions made before the draw match what
 // the core writes; two versions would disagree on a pixel at a page boundary.
 //
-// Points and lines may have a zero-area bbox (a single horizontal line is 0,0 - 256,0), so each
-// degenerate axis is widened to one pixel.
-inline GSVector4i GSSwPrimRenderBBox(const GSVertexTrace& vt, const GSVector4i& scissor)
+// Triangles and sprites cover pixels inside floor(min) to ceil(max). Points and lines light the pixel
+// nearest each point they pass (GSRasterizer rounds p + 0.5 down), so they reach from floor(min + 0.5)
+// to floor(max + 0.5) inclusive: a horizontal line at y = 16 writes row 16, which ceil(max) would leave
+// out. An antialiased line or triangle (AA1) also writes the pixel beside each one on its edge.
+inline GSVector4i GSSwPrimRenderBBox(const GSVertexTrace& vt, const GSVector4i& scissor, bool aa1)
 {
-	GSVector4i bbox = GSVector4i(vt.m_min.p.floor().xyxy(vt.m_max.p.ceil())).rintersect(scissor);
-
+	GSVector4i bbox;
 	if (vt.m_primclass == GS_POINT_CLASS || vt.m_primclass == GS_LINE_CLASS)
 	{
-		if (bbox.x == bbox.z)
-			bbox.z++;
-		if (bbox.y == bbox.w)
-			bbox.w++;
+		const GSVector4 half(0.5f);
+		bbox = GSVector4i((vt.m_min.p + half).floor().xyxy((vt.m_max.p + half).floor() + GSVector4(1.0f)));
+	}
+	else
+	{
+		bbox = GSVector4i(vt.m_min.p.floor().xyxy(vt.m_max.p.ceil()));
 	}
 
-	return bbox;
+	if (aa1 && (vt.m_primclass == GS_LINE_CLASS || vt.m_primclass == GS_TRIANGLE_CLASS))
+		bbox += GSVector4i(-1, -1, 1, 1);
+
+	return bbox.rintersect(scissor);
 }
 
 MULTI_ISA_DEF(class GSSwPrimRenderFunctions;)

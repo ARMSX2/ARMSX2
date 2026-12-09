@@ -228,6 +228,21 @@ bool GSTextureCache::BlockHashesMatch(GSLocalMemory& mem, const u32* blocks, con
 	return true;
 }
 
+void GSTextureCache::BlockHashes(GSLocalMemory& mem, const u32* blocks, u64* out, u32 count)
+{
+	if (!m_held.empty() && &mem == &g_gs_renderer->m_mem)
+		MaterialiseHeldBlocks(blocks, count);
+	BlockHashCache& cache = SyncBlockHashCache(mem);
+	u64* const hash = cache.hash.get();
+	for (u32 i = 0; i < count; i++)
+	{
+		const u32 block = blocks[i] % GS_MAX_BLOCKS;
+		if (mem.TestAndClearHashDirty(block))
+			hash[block] = HashOneBlock(mem.BlockPtr(block));
+		out[i] = hash[block];
+	}
+}
+
 void GSTextureCache::NoteBlocksFilled(GSLocalMemory& mem, u32 first_page, u32 count, u32 word)
 {
 	if (!s_block_hash_cache_enabled || count == 0)

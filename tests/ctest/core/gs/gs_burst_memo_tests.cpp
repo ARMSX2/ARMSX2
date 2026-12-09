@@ -92,7 +92,12 @@ namespace
 
 		u64 Signature()
 		{
-			return Packet::Signature(ctx(), env, v.data(), static_cast<u32>(v.size()), static_cast<u32>(idx.size()));
+			return Packet::Signature(ctx(), env, flags, v.data(), static_cast<u32>(v.size()), idx.data(), static_cast<u32>(idx.size()));
+		}
+
+		u64 QuickKey()
+		{
+			return Packet::QuickKey(ctx(), env, v.data(), static_cast<u32>(v.size()), static_cast<u32>(idx.size()));
 		}
 	};
 
@@ -107,7 +112,7 @@ namespace
 	}
 
 	void Plain(DrawState&) {}
-} // namespace
+
 
 TEST(GSBurstMemoPacket, ADrawMatchesItsOwnRecord)
 {
@@ -117,61 +122,89 @@ TEST(GSBurstMemoPacket, ADrawMatchesItsOwnRecord)
 	EXPECT_EQ(p.Signature(), d.Signature());
 }
 
+	struct Change
+	{
+		const char* what;
+		std::function<void(DrawState&)> apply;
+	};
+
+	// Changes to words the base draw's own state says it does not read.
+	const std::vector<Change>& MaskedChanges()
+	{
+		static const std::vector<Change> changes = {
+			{"ALPHA without blending", [](DrawState& d) { d.ctx().ALPHA.A = 2; }},
+			{"PABE without blending", [](DrawState& d) { d.env.PABE.PABE = 1; }},
+			{"ZBUF without the depth test", [](DrawState& d) { d.ctx().ZBUF.ZBP = 0x55; }},
+			{"FOGCOL without fog", [](DrawState& d) { d.env.FOGCOL.FCR = 9; }},
+			{"DIMX without dither", [](DrawState& d) { d.env.DIMX.DM00 = 3; }},
+			{"palette fields of a texture without one", [](DrawState& d) { d.ctx().TEX0.CBP = 0x3000; }},
+			{"CLD of a texture without a palette", [](DrawState& d) { d.ctx().TEX0.CLD = 1; }},
+			{"TEXCLUT without a palette", [](DrawState& d) { d.env.TEXCLUT.CBW = 4; }},
+			{"TEXA for a 32-bit texture", [](DrawState& d) { d.env.TEXA.TA0 = 0x40; }},
+			{"ST with UV coordinates", [](DrawState& d) { d.v[1].ST.S = 0.5f; }},
+			{"Q with UV coordinates", [](DrawState& d) { d.v[1].RGBAQ.Q = 2.0f; }},
+			{"vertex Z without the depth test", [](DrawState& d) { d.v[0].XYZ.Z = 7; }},
+			{"vertex fog without fog", [](DrawState& d) { d.v[0].FOG = 0x11; }},
+			{"the same registers in the other context", [](DrawState& d) {
+				 d.env.CTXT[1] = d.env.CTXT[0];
+				 d.env.PRIM.CTXT = 1;
+			 }},
+		};
+		return changes;
+	}
+
+	// Changes to words the base draw reads.
+	const std::vector<Change>& ComparedChanges()
+	{
+		static const std::vector<Change> changes = {
+			{"FRAME", [](DrawState& d) { d.ctx().FRAME.FBP = 0x101; }},
+			{"FBMSK", [](DrawState& d) { d.ctx().FRAME.FBMSK = 0xFF000000; }},
+			{"TEX0 base", [](DrawState& d) { d.ctx().TEX0.TBP0 = 0x2020; }},
+			{"TEX0 function", [](DrawState& d) { d.ctx().TEX0.TFX = TFX_MODULATE; }},
+			{"TEX1", [](DrawState& d) { d.ctx().TEX1.MMIN = 1; }},
+			{"CLAMP", [](DrawState& d) { d.ctx().CLAMP.WMS = CLAMP_REPEAT + 1; }},
+			{"SCISSOR", [](DrawState& d) { d.ctx().SCISSOR.SCAX1 = 31; }},
+			{"TEST", [](DrawState& d) { d.ctx().TEST.ATE = 1; }},
+			{"FBA", [](DrawState& d) { d.ctx().FBA.FBA = 1; }},
+			{"XYOFFSET", [](DrawState& d) { d.ctx().XYOFFSET.OFX = 16; }},
+			{"PRIM.AA1", [](DrawState& d) { d.env.PRIM.AA1 = 1; }},
+			{"PRIM.ABE", [](DrawState& d) { d.env.PRIM.ABE = 1; }},
+			{"DTHE", [](DrawState& d) { d.env.DTHE.DTHE = 1; }},
+			{"COLCLAMP", [](DrawState& d) { d.env.COLCLAMP.CLAMP = 0; }},
+			{"SCANMSK", [](DrawState& d) { d.env.SCANMSK.MSK = 2; }},
+			{"PRMODECONT", [](DrawState& d) { d.env.PRMODECONT.AC = 1; }},
+			{"the record's flags", [](DrawState& d) { d.flags = 1; }},
+			{"vertex X", [](DrawState& d) { d.v[1].XYZ.X += 16; }},
+			{"vertex alpha", [](DrawState& d) { d.v[1].RGBAQ.A = 0x7F; }},
+			{"vertex U", [](DrawState& d) { d.v[1].U += 16; }},
+			{"the first vertex's V", [](DrawState& d) { d.v[0].V += 16; }},
+			{"index order", [](DrawState& d) { d.idx = {1, 0}; }},
+			{"vertex count", [](DrawState& d) {
+				 d.v.push_back(d.v[1]);
+				 d.idx = {0, 1};
+			 }},
+			{"index count", [](DrawState& d) {
+				 d.v.push_back(d.v[0]);
+				 d.v.push_back(d.v[1]);
+				 d.idx = {0, 1, 2, 3};
+			 }},
+		};
+		return changes;
+	}
+} // namespace
+
 // Words the draw's own state says it does not read: changing them does not stop a match.
 TEST(GSBurstMemoPacket, WordsTheDrawDoesNotReadAreMasked)
 {
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().ALPHA.A = 2; })) << "ALPHA without blending";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.env.PABE.PABE = 1; })) << "PABE without blending";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().ZBUF.ZBP = 0x55; })) << "ZBUF without the depth test";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.env.FOGCOL.FCR = 9; })) << "FOGCOL without fog";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.env.DIMX.DM00 = 3; })) << "DIMX without dither";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEX0.CBP = 0x3000; })) << "palette fields of a texture without one";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEX0.CLD = 1; })) << "CLD of a texture without a palette";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.env.TEXCLUT.CBW = 4; })) << "TEXCLUT without a palette";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.env.TEXA.TA0 = 0x40; })) << "TEXA for a 32-bit texture";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.v[1].ST.S = 0.5f; })) << "ST with UV coordinates";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.v[1].RGBAQ.Q = 2.0f; })) << "Q with UV coordinates";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.v[0].XYZ.Z = 7; })) << "vertex Z without the depth test";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) { d.v[0].FOG = 0x11; })) << "vertex fog without fog";
-	EXPECT_TRUE(MatchesAfter(Plain, [](DrawState& d) {
-		d.env.CTXT[1] = d.env.CTXT[0];
-		d.env.PRIM.CTXT = 1;
-	})) << "the same registers in the other context";
+	for (const Change& c : MaskedChanges())
+		EXPECT_TRUE(MatchesAfter(Plain, c.apply)) << c.what;
 }
 
 // Words the draw reads: changing any one stops a match.
 TEST(GSBurstMemoPacket, WordsTheDrawReadsAreCompared)
 {
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().FRAME.FBP = 0x101; })) << "FRAME";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().FRAME.FBMSK = 0xFF000000; })) << "FBMSK";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEX0.TBP0 = 0x2020; })) << "TEX0 base";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEX0.TFX = TFX_MODULATE; })) << "TEX0 function";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEX1.MMIN = 1; })) << "TEX1";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().CLAMP.WMS = CLAMP_REPEAT + 1; })) << "CLAMP";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().SCISSOR.SCAX1 = 31; })) << "SCISSOR";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().TEST.ATE = 1; })) << "TEST";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().FBA.FBA = 1; })) << "FBA";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.ctx().XYOFFSET.OFX = 16; })) << "XYOFFSET";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.PRIM.AA1 = 1; })) << "PRIM.AA1";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.PRIM.ABE = 1; })) << "PRIM.ABE";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.DTHE.DTHE = 1; })) << "DTHE";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.COLCLAMP.CLAMP = 0; })) << "COLCLAMP";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.SCANMSK.MSK = 2; })) << "SCANMSK";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.env.PRMODECONT.AC = 1; })) << "PRMODECONT";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.flags = 1; })) << "the record's flags";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.v[1].XYZ.X += 16; })) << "vertex X";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.v[1].RGBAQ.A = 0x7F; })) << "vertex alpha";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.v[1].U += 16; })) << "vertex U";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) { d.idx = {1, 0}; })) << "index order";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) {
-		d.v.push_back(d.v[1]);
-		d.idx = {0, 1};
-	})) << "vertex count";
-	EXPECT_FALSE(MatchesAfter(Plain, [](DrawState& d) {
-		d.v.push_back(d.v[0]);
-		d.v.push_back(d.v[1]);
-		d.idx = {0, 1, 2, 3};
-	})) << "index count";
+	for (const Change& c : ComparedChanges())
+		EXPECT_FALSE(MatchesAfter(Plain, c.apply)) << c.what;
 }
 
 // The masks follow the recorded draw's own state.
@@ -224,18 +257,35 @@ TEST(GSBurstMemoPacket, MasksFollowTheDrawsState)
 	EXPECT_FALSE(MatchesAfter(dither, [](DrawState& d) { d.env.DIMX.DM00 = 3; })) << "DIMX with dither";
 }
 
+// The signature is the store's index, and the quick key its filter: a draw is compared only with entries filed under its
+// own signature, and only when the filter holds its quick key. So two draws that match share both, whatever they differ
+// in outside the masks.
 TEST(GSBurstMemoPacket, MatchingDrawsShareASignature)
 {
-	DrawState d;
-	const Packet p = d.Take();
-	d.ctx().ALPHA.A = 2;
-	d.v[1].ST.S = 0.25f;
-	ASSERT_TRUE(d.Matches(p));
-	EXPECT_EQ(d.Signature(), p.Signature());
+	for (const Change& c : MaskedChanges())
+	{
+		DrawState d;
+		const Packet p = d.Take();
+		c.apply(d);
+		ASSERT_TRUE(d.Matches(p)) << c.what;
+		EXPECT_EQ(d.Signature(), p.Signature()) << c.what;
+		EXPECT_EQ(d.QuickKey(), p.QuickKey()) << c.what;
+	}
+}
 
-	DrawState other;
-	other.ctx().FRAME.FBP = 0x140;
-	EXPECT_NE(other.Signature(), p.Signature());
+// And two draws that differ in anything the compare reads are filed apart, so a lookup compares a draw only with
+// entries it can begin. Virtua Fighter 2 and Sega Rally Championship (Sega Ages 2500) copy texture rows into one spot of
+// one frame with draws that differ only in V: when the signature was the frame, the first vertex's position and the
+// counts, all of them shared one list, and every lookup compared the draw with hundreds of entries.
+TEST(GSBurstMemoPacket, DrawsThatDifferInWhatTheyReadHaveOtherSignatures)
+{
+	for (const Change& c : ComparedChanges())
+	{
+		DrawState d;
+		const Packet p = d.Take();
+		c.apply(d);
+		EXPECT_NE(d.Signature(), p.Signature()) << c.what;
+	}
 }
 
 namespace
@@ -260,14 +310,11 @@ namespace
 		return e;
 	}
 
-	u64 FirstSignature(const Entry& e) { return e.first_signature; }
-
 	bool Holds(const Store& s, const EntryPtr& e)
 	{
-		const u64 sig = FirstSignature(*e);
-		if (!s.MayHave(sig))
+		if (!s.MayHave(e->first_quick))
 			return false;
-		const std::vector<EntryPtr>* list = s.Find(sig);
+		const std::vector<EntryPtr>* list = s.Find(e->first_signature);
 		if (!list)
 			return false;
 		for (const EntryPtr& x : *list)
@@ -323,6 +370,7 @@ TEST(GSBurstMemoEntry, ARecordReadsBackAndMatchesAsItsPacket)
 	}
 	EXPECT_EQ(e->Count(), 3u);
 	EXPECT_EQ(e->first_signature, states[0].Take().Signature());
+	EXPECT_EQ(e->first_quick, states[0].Take().QuickKey());
 
 	// The record and the packet give the same answer, for the draw itself and for changes in and out of its mask.
 	const std::vector<std::function<void(DrawState&)>> changes = {
@@ -375,6 +423,28 @@ TEST(GSBurstMemoStore, FindsWhatItHoldsByTheFirstDrawsSignature)
 	EXPECT_EQ(s.Entries(), 0u);
 	EXPECT_EQ(s.Bytes(), 0u);
 	EXPECT_FALSE(a->stored);
+}
+
+// Every entry under one signature begins with the same packet, so a lookup compares a draw with the first entry only.
+// The store keeps that true: an entry whose first packet differs from the first entry's under the same signature (a
+// hash collision) is not kept. Entries with the same first packet are kept side by side.
+TEST(GSBurstMemoStore, AnEntryWhoseFirstPacketDiffersFromItsListIsNotKept)
+{
+	Store s;
+	const EntryPtr a = MakeEntry(0x100, 2);
+	const EntryPtr same = MakeEntry(0x100, 3);
+	const EntryPtr other = MakeEntry(0x140, 2);
+	other->first_signature = a->first_signature; // a collision
+	other->first_quick = a->first_quick;
+	s.Insert(a);
+	s.Insert(same);
+	s.Insert(other);
+	EXPECT_TRUE(Holds(s, a));
+	EXPECT_TRUE(Holds(s, same));
+	EXPECT_FALSE(Holds(s, other));
+	EXPECT_FALSE(other->stored);
+	EXPECT_EQ(s.Entries(), 2u);
+	EXPECT_EQ(s.Bytes(), a->bytes + same->bytes);
 }
 
 // An entry stays HISTORY drawn frames after its install or its last hit, and goes after that.
