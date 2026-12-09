@@ -73,7 +73,9 @@
 //               scene moved under the trial, and the look counts only if the trial beat the baseline after as well (by
 //               the bar; from a baseline at below_speed_pct or more, by reaching full speed where that baseline did
 //               not, since a trial at full speed cannot show the bar), or was under it as well by more than the bar. It
-//               then counts with the smaller of its two gains, and is a plain loss only against both. Otherwise (the
+//               then counts with the smaller of its two gains, and is a plain loss only against both; a first look
+//               that won this way keeps the switch only beside a second win, not a tie, and its second look is judged
+//               as the trial was against the baseline after. Otherwise (the
 //               trial between the two baselines, or within the bar of either) the look is void, neither a loss nor a
 //               win, and counts as a cancel. On Spider-Man 3 on the SD865 the split's first look reached full speed
 //               from 93% while the night scene lightened around it: void on the baselines alone in 4 of 7 first boots,
@@ -657,6 +659,8 @@ namespace Placement
 				double bar = 0;
 				bool win = false;
 				bool no_gain = false;
+				/// It won though the scene moved under it: the switch is kept only on a second win.
+				bool scene_moved = false;
 			};
 			std::optional<Look> first_look;
 		};
@@ -671,6 +675,7 @@ namespace Placement
 			bool to_full_speed = false;
 			bool win = false;
 			bool no_gain = false;
+			bool scene_moved = false;
 		};
 
 		/// A look undone and waiting for the baseline after it: the look counts when that baseline is within the look's

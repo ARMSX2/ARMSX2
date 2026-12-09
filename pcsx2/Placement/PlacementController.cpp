@@ -1285,6 +1285,9 @@ namespace Placement
 					br.gain * 100.0, gain_after * 100.0);
 				br.gain = won ? std::min(br.gain, gain_after) : std::max(br.gain, gain_after);
 				br.plain = br.plain && br.gain <= -m_policy.plain_loss_factor * br.bar;
+				// The second look's baseline is the one the move left: it is judged as the trial was against it.
+				if (won)
+					br.to_full_speed = after_speed >= m_policy.below_speed_pct;
 			}
 			// The look counted: its gain goes to the switch's pool unless this is its verdict. A loss is two looks with no
 			// gain, or a plain loss on the first.
@@ -1295,7 +1298,7 @@ namespace Placement
 				PoolLook(br.before_plan, br.plan, br.gain);
 			if (br.look == 1 && !br.plain)
 			{
-				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain};
+				m_second_look = SecondLook{br.kind, br.plan, br.gain, br.look_bar, br.to_full_speed, br.win, br.no_gain, scene_moved && br.win};
 				if (scene_moved)
 				{
 					// Said, since nothing else would say the look counted; the second look starts at the next window.
@@ -1367,7 +1370,7 @@ namespace Placement
 					look.to_full_speed ? std::string(look.win ? "a second look: it reached full speed the first time" :
 																"a second look: it did not reach full speed the first time") :
 										 fmt::format("a second look: {:+.1f}% against a bar of {:.1f}% the first time", look.gain * 100.0, look.bar * 100.0));
-				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win, look.no_gain};
+				m_trial->first_look = Trial::Look{look.gain, look.bar, look.win, look.no_gain, look.scene_moved};
 				m_trial->to_full_speed = look.to_full_speed;
 				return a;
 			}
@@ -1770,7 +1773,8 @@ namespace Placement
 		const std::string first_text = fmt::format(" and {} the first time", LookText(first.win, first.no_gain));
 		// Kept on a win and a look that did not lose by more than its bar: two looks 16 s apart can land on either side of
 		// a heavier stretch of the scene, and a tie there says the switch did not help then, not that it costs anything.
-		if ((win || first.win) && gain >= -bar && first.gain >= -first.bar)
+		// A first win the scene moved under is confirmed only by a second win: beside a tie it may be the move's own.
+		if ((win || (first.win && !first.scene_moved)) && gain >= -bar && first.gain >= -first.bar)
 		{
 			keep.before = b.median;
 			keep.after = m.median;

@@ -1621,13 +1621,17 @@ namespace
 		Plan standing;
 		bool undone = false;
 		ControllerAction start;
+		/// The trial's frame rate once the first look is undone; 0: as on the first look.
+		double second_trial = 0;
 
 		MovedUnderTheLook(double before, double trial, double after)
 		{
 			rig.limits = {};
 			standing = StandingLayout(rig.host, rig.limits);
 			rig.fps_of = [this, before, trial, after](const Plan& p) {
-				return PlacementController::StructuralDistance(p, standing) ? trial : undone ? after : before;
+				if (PlacementController::StructuralDistance(p, standing))
+					return (undone && second_trial > 0) ? second_trial : trial;
+				return undone ? after : before;
 			};
 			rig.Begin(standing);
 		}
@@ -1669,7 +1673,7 @@ TEST(PlacementBracket, AFirstLookOverBothBaselinesIsAWinAndStartsTheSecondLook)
 		const ControllerAction second = s.rig.FeedUntilAction();
 		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
 		EXPECT_EQ(second.plan, s.start.plan) << "the second look";
-		EXPECT_NE(second.reason.find("+3.0% against a bar of 3.0%"), std::string::npos) << "the smaller of the two gains: " << second.reason;
+		EXPECT_NE(second.reason.find("reached full speed"), std::string::npos) << "judged as against the baseline after: " << second.reason;
 		const ControllerAction keep = s.rig.FeedUntilAction();
 		ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
 		EXPECT_EQ(keep.plan, s.start.plan);
@@ -1684,6 +1688,48 @@ TEST(PlacementBracket, AFirstLookOverBothBaselinesIsAWinAndStartsTheSecondLook)
 		ASSERT_EQ(second.kind, Kind::StartTrial) << second.reason;
 		EXPECT_NE(second.reason.find("+4.5%"), std::string::npos) << second.reason;
 		EXPECT_EQ(s.rig.FeedUntilAction().kind, Kind::Keep);
+	}
+}
+
+TEST(PlacementBracket, AWinTheSceneMovedUnderIsKeptOnlyOnASecondWin)
+{
+	// God of War II's split on the MQ65 (verify9): 49.68 -> 51.47 fps, +3.6% over a 3% bar, and the baseline after it fell
+	// to 46.95. The trial beat both, but clean looks of the split at that moment gained 1.7 to 2.7%, and every pair of it
+	// ended as not helping. A first win the scene moved under keeps the switch only beside a second win: a tie (+1.0%)
+	// leaves the pair inconclusive.
+	{
+		MovedUnderTheLook s(49.68, 51.47, 46.95);
+		s.second_trial = 47.4;
+		const ControllerAction said = s.FirstLook();
+		EXPECT_NE(said.reason.find("look 1 of 2 counts"), std::string::npos) << said.reason;
+		ASSERT_EQ(s.rig.FeedUntilAction().kind, Kind::StartTrial);
+		const ControllerAction undo = s.rig.FeedUntilAction();
+		ASSERT_EQ(undo.kind, Kind::Undo) << "not kept on a tie: " << undo.reason;
+		const ControllerAction verdict = s.rig.FeedUntilVerdict();
+		EXPECT_EQ(verdict.kind, Kind::None) << verdict.reason;
+		EXPECT_NE(verdict.reason.find("inconclusive"), std::string::npos) << verdict.reason;
+		EXPECT_EQ(s.rig.Count(Kind::Keep), 0u);
+	}
+	// A second win (+4.4%) keeps it.
+	{
+		MovedUnderTheLook s(49.68, 51.47, 46.95);
+		s.second_trial = 49.0;
+		s.FirstLook();
+		ASSERT_EQ(s.rig.FeedUntilAction().kind, Kind::StartTrial);
+		const ControllerAction keep = s.rig.FeedUntilAction();
+		ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+		EXPECT_NE(keep.reason.find("on two looks"), std::string::npos) << keep.reason;
+	}
+	// Spider-Man 3's split at full speed, with the baseline after it at 97.6%: 2.6% over it, under the bar. The second look
+	// starts from that baseline and is judged as the trial was against it, on reaching full speed, so a trial at full
+	// speed wins it, and the split is kept.
+	{
+		MovedUnderTheLook s(56.09, 60.03, 58.5);
+		const ControllerAction said = s.FirstLook();
+		EXPECT_NE(said.reason.find("look 1 of 2 counts"), std::string::npos) << said.reason;
+		ASSERT_EQ(s.rig.FeedUntilAction().kind, Kind::StartTrial);
+		const ControllerAction keep = s.rig.FeedUntilAction();
+		ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
 	}
 }
 
