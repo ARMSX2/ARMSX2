@@ -1360,30 +1360,39 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         },
         field = "orientation",
     )
-    // Overlay artwork, switchable from in-game — trying bezels means seeing them ON the game, and
-    // having to leave for All Settings each time made that unusable. Import still lives in the
-    // settings tab (it opens a file picker); this is the picker for what is already imported.
+    // Overlay artwork, all of it from in-game: trying bezels means seeing them ON the game, so
+    // picking, getting more (libretro's list, files, a folder) and the opacity are all here rather
+    // than in All Settings (#1146). Which overlay and how strongly are settings, saved like every row
+    // here: for this game, or global when the menu edits global. PS2 Mode shows the same rows as
+    // items.
     run {
-        val overlayCtx = androidx.compose.ui.platform.LocalContext.current
-        val entries = remember { com.armsx2.OverlayRepo.list(overlayCtx) }
-        // Shown even with nothing imported. Hiding it when the list was empty is why this looked
-        // absent from the in-game menu entirely — with no overlays there was no row to find, and
-        // no hint that the feature existed or where to add one.
+        val get = com.armsx2.ui.common.rememberOverlayGet()
+        val entries = remember(get.refresh.intValue) { get.entries() }
+        // Shown even with nothing imported, so the way to get one is always in sight.
         HorizontalOptions(
             title = str("renderer.overlayArt.label"),
             options = listOf("" to str("renderer.overlayArt.none")) +
                 entries.map { it.imagePath to it.name },
-            selected = com.armsx2.OverlayRepo.activePath.value,
-            onSelect = { com.armsx2.OverlayRepo.setActive(it) },
+            selected = settings.graphics.overlayArt,
+            onSelect = { path -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayArt = path)) } },
+            field = "overlayArt",
         )
-        if (entries.isEmpty()) {
-            Text(
-                str("renderer.overlayArt.emptyHint"),
-                color = Color(0xFF9AA0A6),
-                fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        if (settings.graphics.overlayArt.isNotBlank()) {
+            com.armsx2.ui.settings.IntSliderRow(
+                label = str("renderer.overlayArt.opacity"),
+                value = settings.graphics.overlayOpacity.coerceIn(5, 100),
+                min = 5,
+                max = 100,
+                description = str("renderer.overlayArt.opacity.description"),
+                valueFormatter = { "$it%" },
+                field = "overlayOpacity",
+                onReset = { viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayOpacity = 100)) } },
+                onChange = { v -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayOpacity = v)) } },
             )
         }
+        val ps2 = com.armsx2.ui.ps2.LocalPs2Collector.current
+        if (ps2 != null) com.armsx2.ui.common.Ps2OverlayGetItems(get, ps2)
+        else SectionCard(str("renderer.overlayArt.get")) { com.armsx2.ui.settings.OverlayGetRows(get) }
     }
     HorizontalOptions(
         title = str("renderer.blendingAccuracy.label"),

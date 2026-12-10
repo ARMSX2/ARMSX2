@@ -818,6 +818,11 @@ data class GraphicsSettings(
      *  because it lets a user flip between two tweaked presets without losing either set.
      *  No EmuCore key mirrors this — see applyTo. */
     val shaderChainParams: Map<String, Map<String, Float>> = emptyMap(),
+    /** RetroArch overlay artwork (OverlayRepo): the image drawn over the game, empty for none,
+     *  and how strongly, in percent. Settings like the shader chain, so a game can have its own.
+     *  No EmuCore key mirrors these: the app draws the overlay, not the core. */
+    val overlayArt: String = "",
+    val overlayOpacity: Int = 100,
     /** EmuCore/GS/CASMode — GSCASMode: 0 Off / 1 Sharpen Only / 2 Sharpen + Resize. */
     val casMode: Int = 0,
     /** EmuCore/GS/CASSharpness — sharpening strength 0..100 (%). */
@@ -2179,6 +2184,8 @@ data class Settings(
         put("shaderChainPreset", graphics.shaderChainPreset)
         put("shaderChainScale", graphics.shaderChainScale)
         put("shaderChainParams", shaderChainParamsToJson(graphics.shaderChainParams))
+        put("overlayArt", graphics.overlayArt)
+        put("overlayOpacity", graphics.overlayOpacity)
         // These five were missing from the JSON round-trip entirely, which IS the persistence
         // format — so every LSFG choice, the imported DLL path included, was thrown away the
         // moment the app was restarted.
@@ -2599,6 +2606,8 @@ data class Settings(
                     shaderChainScale = json.optInt("shaderChainScale", def.graphics.shaderChainScale),
                     shaderChainParams = json.optJSONObject("shaderChainParams")
                     ?.let { shaderChainParamsFromJson(it) } ?: def.graphics.shaderChainParams,
+                    overlayArt = json.optString("overlayArt", def.graphics.overlayArt),
+                    overlayOpacity = json.optInt("overlayOpacity", def.graphics.overlayOpacity).coerceIn(5, 100),
                     lsfgEnabled = json.optBoolean("lsfgEnabled", def.graphics.lsfgEnabled),
                     lsfgMultiplier = json.optInt("lsfgMultiplier", def.graphics.lsfgMultiplier),
                     lsfgDllPath = json.optString("lsfgDllPath", def.graphics.lsfgDllPath),
@@ -2853,6 +2862,8 @@ data class Settings(
             if (current.graphics.shaderChainPreset   != base.graphics.shaderChainPreset)   j.put("shaderChainPreset", current.graphics.shaderChainPreset)
             if (current.graphics.shaderChainScale    != base.graphics.shaderChainScale)    j.put("shaderChainScale", current.graphics.shaderChainScale)
             if (current.graphics.shaderChainParams   != base.graphics.shaderChainParams)   j.put("shaderChainParams", shaderChainParamsToJson(current.graphics.shaderChainParams))
+            if (current.graphics.overlayArt          != base.graphics.overlayArt)          j.put("overlayArt", current.graphics.overlayArt)
+            if (current.graphics.overlayOpacity      != base.graphics.overlayOpacity)      j.put("overlayOpacity", current.graphics.overlayOpacity)
             if (current.graphics.lsfgEnabled         != base.graphics.lsfgEnabled)         j.put("lsfgEnabled", current.graphics.lsfgEnabled)
             if (current.graphics.lsfgMultiplier      != base.graphics.lsfgMultiplier)      j.put("lsfgMultiplier", current.graphics.lsfgMultiplier)
             if (current.graphics.lsfgDllPath         != base.graphics.lsfgDllPath)         j.put("lsfgDllPath", current.graphics.lsfgDllPath)
@@ -3206,6 +3217,8 @@ data class Settings(
             shaderChainParams = if (overrides.has("shaderChainParams")) {
                 shaderChainParamsFromJson(overrides.optJSONObject("shaderChainParams"))
             } else base.graphics.shaderChainParams,
+                overlayArt = if (overrides.has("overlayArt")) overrides.getString("overlayArt") else base.graphics.overlayArt,
+                overlayOpacity = if (overrides.has("overlayOpacity")) overrides.getInt("overlayOpacity").coerceIn(5, 100) else base.graphics.overlayOpacity,
                 lsfgEnabled = if (overrides.has("lsfgEnabled")) overrides.getBoolean("lsfgEnabled") else base.graphics.lsfgEnabled,
                 lsfgMultiplier = if (overrides.has("lsfgMultiplier")) overrides.getInt("lsfgMultiplier") else base.graphics.lsfgMultiplier,
                 lsfgDllPath = if (overrides.has("lsfgDllPath")) overrides.getString("lsfgDllPath") else base.graphics.lsfgDllPath,

@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
 import java.util.zip.ZipInputStream
+import kotlin.math.roundToInt
 
 /**
  * RetroArch OVERLAY packs — the `.cfg` + image kind people already own for other systems
@@ -25,14 +27,26 @@ object OverlayRepo {
     /** Folder under the data root that overlay packs live in. */
     const val OVERLAY_DIR = "overlays"
 
+    // Where the choice lived before it was a setting (one for the whole app). Read once, by load().
     private const val KEY_ACTIVE = "overlay.active"
     private const val KEY_OPACITY = "overlay.opacity"
 
-    /** Path of the active overlay IMAGE (empty = none). */
+    /**
+     * Path of the overlay IMAGE the game on screen draws (empty = none), and its 0..1 alpha.
+     * The choice itself is a setting, Settings.graphics.overlayArt / overlayOpacity, global with a
+     * per-game copy like the shader chain; these follow the running game's value (see [refresh]).
+     */
     val activePath = mutableStateOf("")
-
-    /** 0..1 draw alpha for the overlay art. */
     val opacity = mutableFloatStateOf(1.0f)
+
+    /** Counts additions to the overlays folder. Every list of overlays (the Renderer tab, the quick
+     *  menu, PS2 Mode's) is read again when it changes, wherever the overlay was added. */
+    val revision = mutableIntStateOf(0)
+
+    /** Overlays were added: every list of them reads the folder again. On the main thread. */
+    fun changed() {
+        revision.intValue++
+    }
 
     /** Decoded active image, cached so the composable doesn't decode per frame. */
     @Volatile private var cachedPath: String? = null
@@ -41,24 +55,55 @@ object OverlayRepo {
     fun root(context: Context): File =
         File(MainActivityRuntime.assetCopyRoot(context), OVERLAY_DIR).apply { mkdirs() }
 
+    /**
+     * At start: an overlay chosen before it was a setting becomes the global one, so nobody loses
+     * theirs, and the old keys go.
+     */
     fun load() {
         runCatching {
-            activePath.value = MainActivityRuntime.prefs.getString(KEY_ACTIVE, "").orEmpty()
-            opacity.floatValue = MainActivityRuntime.prefs.getFloat(KEY_OPACITY, 1.0f).coerceIn(0.05f, 1f)
+            val prefs = MainActivityRuntime.prefs
+            if (prefs.contains(KEY_ACTIVE) || prefs.contains(KEY_OPACITY)) {
+                val path = prefs.getString(KEY_ACTIVE, "").orEmpty()
+                val alpha = (prefs.getFloat(KEY_OPACITY, 1f).coerceIn(0.05f, 1f) * 100f).roundToInt()
+                val global = com.armsx2.config.ConfigStore.loadGlobal()
+                if (global.graphics.overlayArt.isEmpty() && path.isNotEmpty()) {
+                    com.armsx2.config.ConfigStore.saveGlobal(
+                        global.copy(graphics = global.graphics.copy(overlayArt = path, overlayOpacity = alpha)),
+                    )
+                }
+                prefs.edit().remove(KEY_ACTIVE).remove(KEY_OPACITY).apply()
+            }
         }
+        refresh()
     }
 
-    fun setActive(path: String) {
-        activePath.value = path
-        cachedPath = null
-        cachedBitmap = null
-        runCatching { MainActivityRuntime.prefs.edit().putString(KEY_ACTIVE, path).apply() }
+    /** Follows the settings of the game on screen (global with none): on boot, and after any change. */
+    fun refresh() {
+        runCatching { show(com.armsx2.config.ConfigStore.resolveForGame(gameKey())) }
     }
 
-    fun setOpacity(v: Float) {
-        val c = v.coerceIn(0.05f, 1f)
-        opacity.floatValue = c
-        runCatching { MainActivityRuntime.prefs.edit().putFloat(KEY_OPACITY, c).apply() }
+    /**
+     * The running game's settings key, found the way the in-game menu finds the key it saves under
+     * (InGameOverlay.open), so the overlay drawn is the one picked there for the game: a disc booted
+     * without a library entry included. Null with no game on screen, or a BIOS boot.
+     */
+    private fun gameKey(): String? {
+        MainActivityRuntime.currentGame.value?.settingsKey?.let { return it }
+        val state = MainActivityRuntime.eState.value
+        if (state != EmuState.RUNNING && state != EmuState.PAUSED) return null
+        if (!MainActivityRuntime.nativeReady.value) return null
+        return runCatching { kr.co.iefriends.pcsx2.NativeApp.getPauseGameSerial() }.getOrNull()
+            ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+    }
+
+    /** Draws what [s] picks. */
+    fun show(s: com.armsx2.config.Settings) {
+        if (activePath.value != s.graphics.overlayArt) {
+            activePath.value = s.graphics.overlayArt
+            cachedPath = null
+            cachedBitmap = null
+        }
+        opacity.floatValue = s.graphics.overlayOpacity.coerceIn(5, 100) / 100f
     }
 
     /** One selectable overlay: the display name and the image to draw. */
@@ -127,6 +172,14 @@ object OverlayRepo {
      */
     fun importTree(context: Context, treeUri: android.net.Uri): Int {
         val doc = com.armsx2.ui.common.treeDocument(context, treeUri) ?: return 0
+        return importFolder(context, doc)
+    }
+
+    /**
+     * Import the overlay folder [doc], as [importTree] does: a tree from the system's picker, or a
+     * folder PS2 Mode's own picker found by its path. Returns how many files landed.
+     */
+    fun importFolder(context: Context, doc: androidx.documentfile.provider.DocumentFile): Int {
         val dest = File(root(context), (doc.name ?: "overlay").replace(Regex("[^A-Za-z0-9._-]"), "_"))
             .apply { mkdirs() }
         var n = 0
