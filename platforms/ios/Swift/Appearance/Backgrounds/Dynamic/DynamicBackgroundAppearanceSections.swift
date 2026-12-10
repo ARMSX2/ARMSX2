@@ -206,6 +206,6 @@ struct DynamicBackgroundQualitySections: View {
     }
 
     private var paletteSummary: String {
-        return "\(preferences.sharedPalette.title) · \(preferences.ribbonPalette.title)"
+        return "\(settings.localized(preferences.sharedPalette.title)) · \(settings.localized(preferences.ribbonPalette.title))"
     }
 }

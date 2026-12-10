@@ -273,7 +273,7 @@ struct ThemePaletteEditor: View {
 
                 Picker("Color target", selection: $target) {
                     ForEach(ThemePaletteTarget.allCases) { target in
-                        Text(target.title).tag(target)
+                        Text(SettingsStore.shared.localized(target.title)).tag(target)
                     }
                 }
                 .pickerStyle(.segmented)

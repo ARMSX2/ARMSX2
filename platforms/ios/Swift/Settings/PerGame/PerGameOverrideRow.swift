@@ -13,6 +13,7 @@ struct PerGamePicker<Value: Hashable>: View {
     private let global: Value
     private let globalTitle: String?
     private let options: [(id: Value, title: String)]
+    private let info: String?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.uiAccentColour) private var accentColour
@@ -24,7 +25,8 @@ struct PerGamePicker<Value: Hashable>: View {
         same: Value,
         global: Value,
         globalTitle: String? = nil,
-        options: [(id: Value, title: String)]
+        options: [(id: Value, title: String)],
+        info: String? = nil
     ) {
         self.title = title
         self.id = id
@@ -33,6 +35,7 @@ struct PerGamePicker<Value: Hashable>: View {
         self.global = global
         self.globalTitle = globalTitle
         self.options = options
+        self.info = info ?? SettingsHelp.info(title)
     }
 
     var body: some View {
@@ -92,7 +95,7 @@ struct PerGamePicker<Value: Hashable>: View {
                 .accessibilityValue([value, allGames].compactMap { $0 }.joined(separator: ", "))
             }
             // Beside the menu, not on it: the menu covers the rest of the row.
-            SettingsInfoButton(title: title, text: SettingsHelp.info(title))
+            SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityOptionsPickerTarget(
             id: id,
@@ -125,10 +128,11 @@ extension PerGamePicker where Value == Int {
         id: String,
         selection: Binding<Int>,
         global: Int,
-        options: [(id: Int, title: String)]
+        options: [(id: Int, title: String)],
+        info: String? = nil
     ) {
         self.init(title, id: id, selection: selection, same: SettingsOptions.useGlobalID, global: global,
-                  options: options)
+                  options: options, info: info)
     }
 
     init(
@@ -136,9 +140,10 @@ extension PerGamePicker where Value == Int {
         id: String,
         selection: Binding<Int>,
         isOn global: Bool,
-        options: [(id: Int, title: String)] = [(0, "Off"), (1, "On")]
+        options: [(id: Int, title: String)] = [(0, "Off"), (1, "On")],
+        info: String? = nil
     ) {
-        self.init(title, id: id, selection: selection, global: global ? 1 : 0, options: options)
+        self.init(title, id: id, selection: selection, global: global ? 1 : 0, options: options, info: info)
     }
 }
 

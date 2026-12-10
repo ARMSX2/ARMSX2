@@ -10,7 +10,8 @@ struct RetroAchievementsTab: View {
         PerGameTab(page: .retroAchievements, draft: draft) {
             PerGameGroup {
                 PerGamePicker("Enable RetroAchievements", id: "per-game.retro.enabled",
-                              selection: $draft.raEnabledOverride, isOn: draft.globalRAEnabled)
+                              selection: $draft.raEnabledOverride, isOn: draft.globalRAEnabled,
+                              info: "Turns achievements on or off for this game only. You need to be logged in under RetroAchievements.")
                 PerGamePicker("Hardcore Mode", id: "per-game.retro.hardcore",
                               selection: $draft.raHardcoreOverride, isOn: draft.globalRAHardcore)
                 PerGameNote("No loading save states, no cheats, no slow motion.")

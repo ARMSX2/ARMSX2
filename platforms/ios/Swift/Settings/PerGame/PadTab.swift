@@ -48,12 +48,14 @@ struct PadTab: View {
                                          set: { layoutPresets.setPreset($0, for: identity) }),
                       same: nil, global: nil,
                       globalTitle: layoutPresets.effectivePreset(for: nil)?.displayName ?? "Current Layout",
-                      options: layoutPresets.presets.map { (id: Optional($0.id), title: $0.displayName) })
+                      options: layoutPresets.presets.map { (id: Optional($0.id), title: $0.displayName) },
+                      info: "The on-screen button layout this game uses. Same follows the default layout.")
         PerGamePicker("Skin", id: "per-game.pad.skin",
                       selection: Binding(get: { skinID(identity) }, set: { setSkin($0, identity) }),
                       same: nil, global: nil,
                       globalTitle: skinLibrary.selectedDescriptor.displayName,
-                      options: skinLibrary.allDescriptors.map { (id: Optional($0.id), title: $0.displayName) })
+                      options: skinLibrary.allDescriptors.map { (id: Optional($0.id), title: $0.displayName) },
+                      info: "The look of the on-screen buttons in this game. Same follows the skin chosen under Virtual Pad.")
 
         if let linked = linkedLayout {
             PerGameButton("Apply Linked Skin Layout to This Game", id: "per-game.pad.apply-linked-layout",
