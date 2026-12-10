@@ -200,7 +200,7 @@ def missing_languages(found=None, strings=None):
     return gaps
 
 
-INFO_ROWS = re.compile(r"\b(SettingsToggle|SettingsPicker|SettingsButton|NumberRow|DynamicControlSlider|PerGamePicker)\(")
+INFO_ROWS = re.compile(r"\b(SettingsToggle|SettingsPicker|SettingsButton|NumberRow|DynamicControlSlider|PerGamePicker|inversion)\(")
 
 
 def help_titles():
