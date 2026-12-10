@@ -147131,6 +147131,65 @@
           }
         }
       }
+    },
+    "Pushing the left stick left moves right in the game, and right moves left. Applies to the on-screen and connected controllers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دفع العصا اليسرى لليسار يحرك لليمين في اللعبة، ولليمين يحرك لليسار. ينطبق على اللوحة التي على الشاشة وأيدي التحكم المتصلة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du den linken Stick nach links drückst, geht es im Spiel nach rechts, und umgekehrt. Gilt für die Steuerung auf dem Bildschirm und für verbundene Controller."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al empujar el stick izquierdo a la izquierda, en el juego se mueve a la derecha, y viceversa. Se aplica a los controles táctiles y a los mandos conectados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pousser le stick gauche vers la gauche fait aller à droite dans le jeu, et inversement. S’applique aux commandes à l’écran et aux manettes connectées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spingendo la levetta sinistra a sinistra ci si muove a destra nel gioco, e viceversa. Vale per i comandi a schermo e per i controller collegati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左スティックを左に倒すとゲーム内で右に動き、右に倒すと左に動きます。画面上のパッドと接続したコントローラーの両方に適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽 스틱을 왼쪽으로 밀면 게임에서 오른쪽으로 움직이고, 오른쪽으로 밀면 왼쪽으로 움직입니다. 화면 패드와 연결된 컨트롤러에 모두 적용됩니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empurrar o analógico esquerdo para a esquerda move para a direita no jogo, e para a direita move para a esquerda. Vale para os controles na tela e para os controles conectados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向左推左摇杆时，游戏中会向右移动，向右推则向左移动。对屏幕按键和已连接手柄均有效。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -199,6 +199,7 @@ enum SettingsHelp {
         "Clear All Generated Files": "Deletes the cache, temporary files, save-state safety backups, texture dumps and logs. Games, saves, memory cards, covers, settings and texture packs are kept.",
         "Menu Sound Volume": "How loud the menu sounds are. Game sound has its own volume under Audio.",
 
+        "Invert Left Horizontal": "Pushing the left stick left moves right in the game, and right moves left. Applies to the on-screen and connected controllers.",
         "Invert Left Vertical": "Pushing the left stick up moves down in the game, and down moves up. Applies to the on-screen and connected controllers.",
         "Invert Right Horizontal": "Pushing the right stick left turns right in the game, and right turns left. Applies to the on-screen and connected controllers.",
         "Invert Right Vertical (Camera)": "Pushing the right stick up looks down, and down looks up, as in flight controls. Applies to the on-screen and connected controllers.",
