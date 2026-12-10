@@ -84,7 +84,7 @@ struct ThemeGalleryView: View {
             if isPreviewing {
                 VStack {
                     Spacer()
-                    Text(previewTitle)
+                    Text(settings.localized(previewTitle))
                         .font(.headline)
                         .foregroundStyle(settings.appearance.controllerTextAppearance.focusedColor)
                         .padding(.horizontal, 22)
@@ -297,7 +297,7 @@ struct ThemeGalleryView: View {
     private var designControls: some View {
         VStack(spacing: 18) {
             Picker("Background Style", selection: $preferences.dynamicBackground) {
-                ForEach(DynamicBackgroundStyle.allCases) { Text($0.title).tag($0) }
+                ForEach(DynamicBackgroundStyle.allCases) { Text(settings.localized($0.title)).tag($0) }
             }
             .controllerAccessibilityOptionsPickerTarget(
                 id: "gallery.background", label: "Background Style",
@@ -305,7 +305,7 @@ struct ThemeGalleryView: View {
                 options: DynamicBackgroundStyle.allCases.map { (id: $0, title: $0.title) }
             )
             Picker("Focus Box", selection: designBinding(\.appearance.controllerFocusBoxStyle, title: "Focus Box")) {
-                ForEach(ControllerFocusBoxStyle.allCases) { Text($0.title).tag($0) }
+                ForEach(ControllerFocusBoxStyle.allCases) { Text(settings.localized($0.title)).tag($0) }
             }
             .controllerAccessibilityOptionsPickerTarget(
                 id: "gallery.focus", label: "Focus Box",
@@ -313,7 +313,7 @@ struct ThemeGalleryView: View {
                 options: ControllerFocusBoxStyle.allCases.map { (id: $0, title: $0.title) }
             )
             Picker("Navigation Focus Animation", selection: designBinding(\.appearance.controllerNavigationFocusAnimation, title: "Navigation Focus Animation")) {
-                ForEach(ControllerNavigationFocusTravelStyle.allCases) { Text($0.title).tag($0) }
+                ForEach(ControllerNavigationFocusTravelStyle.allCases) { Text(settings.localized($0.title)).tag($0) }
             }
             .controllerAccessibilityOptionsPickerTarget(
                 id: "gallery.animation", label: "Navigation Focus Animation",

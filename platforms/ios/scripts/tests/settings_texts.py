@@ -224,7 +224,7 @@ def missing_languages(found=None, strings=None, same=(), same_in=None):
 
 
 INFO_ROWS = re.compile(r"\b(SettingsToggle|SettingsPicker|SettingsButton|NumberRow|DynamicControlSlider|PerGamePicker|"
-                       r"PerGameToggle|dumpToggle|inversion)\(")
+                       r"PerGameToggle|dumpToggle|inversion|hackPicker|modePicker|dnsRow)\(")
 HAS_INFO = re.compile(r"\binfo:\s*(?!nil\b|\"\")\S")
 
 
