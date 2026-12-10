@@ -140,7 +140,7 @@ struct DynamicParticleSettingsControls: View {
             HStack {
                 Picker("Particle style", selection: $particleSettings.style) {
                     ForEach(DynamicParticleStyle.allCases.filter { $0 != .armsx2BouncingLogo }) { style in
-                        Text(style.title).tag(style)
+                        Text(SettingsStore.shared.localized(style.title)).tag(style)
                     }
                 }
                 .pickerStyle(.menu)

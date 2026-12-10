@@ -23,7 +23,8 @@ struct PerGameShaderSection: View {
     var body: some View {
         PerGameGroup("Shaders", note: "Slider values belong to the preset, so games on the same preset share them.") {
             PerGamePicker("Shaders", id: "per-game.graphics.shader-chain", selection: $chain,
-                          isOn: settings.shaderChainEnabled)
+                          isOn: settings.shaderChainEnabled,
+                          info: "Turns the TV or CRT shader on or off for this game. The shaders themselves are picked below.")
                 .disabled(!enabled)
 
             PerGameButton("Download Shaders", id: "per-game.graphics.download-shaders", icon: "arrow.down.circle") {

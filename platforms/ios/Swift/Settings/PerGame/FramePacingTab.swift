@@ -19,7 +19,8 @@ struct FramePacingTab: View {
                                   selection: Binding(get: { draft.perGameFramePacingPreset },
                                                      set: { draft.selectFramePacingPreset($0) }),
                                   global: settings.framePacingPreset.rawValue,
-                                  options: FramePacingPreset.allCases.map { (id: $0.rawValue, title: $0.label) })
+                                  options: FramePacingPreset.allCases.map { (id: $0.rawValue, title: $0.label) },
+                                  info: "A ready-made mix of the frame pacing settings for this game. Changing one of them below makes it Custom.")
                 }
                 individualSettings
                 PerGameGroup {

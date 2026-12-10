@@ -371,7 +371,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
         )
         return AppearanceColourPickerRow(
             title: settings.localized(title), id: "settings.appearance.\(id)",
-            selection: binding, options: options, preview: preview,
+            selection: binding, options: options.map { (id: $0.id, title: settings.localized($0.title)) }, preview: preview,
             addCustom: custom.map { target in
                 { presentedControllerColour = target }
             }

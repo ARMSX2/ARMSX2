@@ -96,7 +96,7 @@ struct ThemePaletteControls: View {
                                 )
                             }
 
-                        Text(palette.title)
+                        Text(SettingsStore.shared.localized(palette.title))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.86))
                             .lineLimit(1)

@@ -35,7 +35,7 @@ struct PlayStation3XMBMartSettingsControls: View {
                         selection: gradientPresetBinding
                     ) {
                         ForEach(PlayStation3XMBGradientPreset.allCases) { preset in
-                            Text(preset.title).tag(preset)
+                            Text(SettingsStore.shared.localized(preset.title)).tag(preset)
                         }
                     }
                     .pickerStyle(.menu)

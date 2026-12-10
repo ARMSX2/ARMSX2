@@ -103,9 +103,9 @@ struct BackgroundAssetRow: View {
     private func metaLine(for asset: BackgroundAsset) -> String {
         var parts: [String] = []
         switch asset.kind {
-        case .image: parts.append(NSLocalizedString("Image", comment: ""))
-        case .animatedImage: parts.append(NSLocalizedString("Animated", comment: ""))
-        case .video: parts.append(NSLocalizedString("Video", comment: ""))
+        case .image: parts.append(SettingsStore.shared.localized("Image"))
+        case .animatedImage: parts.append(SettingsStore.shared.localized("Animated"))
+        case .video: parts.append(SettingsStore.shared.localized("Video"))
         }
         if let bytes = BackgroundStorage.fileSize(of: asset) {
             parts.append(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
