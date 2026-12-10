@@ -453,8 +453,10 @@ private fun nightlyTagDay(tag: String): Int =
     Regex("nightly-(\\d{8})", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
 /** Semantic-version compare of the release tag vs the installed versionName. Non-numeric suffixes
- *  (e.g. the "2.6.4.3.r" tag) are dropped — only the leading dotted integers matter. */
-private fun isNewer(remoteTag: String, installed: String): Boolean {
+ *  (e.g. the "2.6.4.3.r" tag) are dropped — only the leading dotted integers matter. With the same
+ *  numbers, a test build ("3.0.3-test16") is older than the release it leads up to ("3.0.3"), as a
+ *  pre-release is in semantic versioning, so a tester is offered that release when it comes out. */
+internal fun isNewer(remoteTag: String, installed: String): Boolean {
     fun parts(v: String) = v.trim().removePrefix("v").split('.', '-')
         .map { it.takeWhile(Char::isDigit) }.mapNotNull { it.toIntOrNull() }
     val r = parts(remoteTag); val i = parts(installed)
@@ -462,8 +464,12 @@ private fun isNewer(remoteTag: String, installed: String): Boolean {
         val a = r.getOrElse(k) { 0 }; val b = i.getOrElse(k) { 0 }
         if (a != b) return a > b
     }
-    return false
+    return isTestBuild(installed) && !isTestBuild(remoteTag)
 }
+
+/** A test build's versionName: a "-" and a letter after the numbers, as in "3.0.3-test16" or
+ *  "2.7.2-arcade-test1". */
+private fun isTestBuild(versionName: String): Boolean = Regex("-[A-Za-z]").containsMatchIn(versionName)
 
 private fun httpGet(url: String): String {
     val conn = URL(url).openConnection() as HttpURLConnection
