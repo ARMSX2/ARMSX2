@@ -41,13 +41,13 @@ struct ThemeGalleryView: View {
                     VStack(spacing: 18) {
                         header
                         Picker("Theme Gallery Section", selection: $page) {
-                            ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
+                            ForEach(Page.allCases) { Text(settings.localized($0.rawValue)).tag($0) }
                         }
                         .pickerStyle(.menu)
                         .controllerAccessibilityOptionsPickerTarget(
                             id: "gallery.page", label: "Theme Gallery Section",
                             selection: $page,
-                            options: Page.allCases.map { (id: $0, title: $0.rawValue) }
+                            options: Page.allCases.map { (id: $0, title: settings.localized($0.rawValue)) }
                         )
                         Toggle("Live Preview", isOn: $livePreview)
                             .controllerAccessibilityToggleTarget(
@@ -147,13 +147,13 @@ struct ThemeGalleryView: View {
             .appStatusBarHidden()
         }
         .controllerPrompt(
-            "Theme Not Saved",
+            settings.localized("Theme Not Saved"),
             isPresented: $saveError,
-            message: "Enter a name for your theme.",
+            message: settings.localized("Enter a name for your theme."),
             actions: [.ok]
         )
         .controllerPrompt(
-            "Delete Saved Theme?",
+            settings.localized("Delete Saved Theme?"),
             isPresented: Binding(
                 get: { pendingDeletion != nil },
                 set: { if !$0 { pendingDeletion = nil } }
@@ -161,7 +161,7 @@ struct ThemeGalleryView: View {
             message: pendingDeletion?.name ?? "",
             actions: [
                 .cancel,
-                .init(title: "Delete", isDestructive: true) {
+                .init(title: settings.localized("Delete"), isDestructive: true) {
                     if let pendingDeletion { gallery.remove(pendingDeletion.id) }
                 },
             ]

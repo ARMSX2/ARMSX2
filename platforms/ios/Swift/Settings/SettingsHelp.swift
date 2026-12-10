@@ -198,6 +198,12 @@ enum SettingsHelp {
         "Clear Diagnostic Logs": "Deletes the logs of past launches and old report ZIPs. The running launch keeps its log.",
         "Clear All Generated Files": "Deletes the cache, temporary files, save-state safety backups, texture dumps and logs. Games, saves, memory cards, covers, settings and texture packs are kept.",
         "Menu Sound Volume": "How loud the menu sounds are. Game sound has its own volume under Audio.",
+        "Dump Mipmaps": "Also dumps the smaller copies of a texture that games use for things far away. Most packs do without them.",
+        "Dump During FMV": "Also dumps textures while a video plays. Videos make many textures nobody replaces, so leave it off unless you need them.",
+        "Dump Direct Textures": "Dumps textures that store their colours directly, at 16, 24 or 32 bits. Most of a game's textures are like this.",
+        "Dump Palette Textures": "Dumps textures that take their colours from a palette, at 4 or 8 bits. Many fonts and menus are like this.",
+        "Preview Changes In-Game": "When you change a setting, the panel hides and the running game shows the result. The game then goes back to the same moment, and no save slot is used.",
+        "Press Circle to Stop Live Preview": "Only Circle or a tap ends the preview, so Left and Right keep changing the setting while you watch. Off, any button ends it.",
 
         "Invert Left Horizontal": "Pushing the left stick left moves right in the game, and right moves left. Applies to the on-screen and connected controllers.",
         "Invert Left Vertical": "Pushing the left stick up moves down in the game, and down moves up. Applies to the on-screen and connected controllers.",

@@ -184,9 +184,9 @@ struct MenuThemePresetShortcutOverlay: View {
             .appStatusBarHidden()
         }
         .controllerPrompt(
-            "Theme Not Saved",
+            settings.localized("Theme Not Saved"),
             isPresented: $themeSaveError,
-            message: "Enter a name for your theme.",
+            message: settings.localized("Enter a name for your theme."),
             actions: [.ok]
         )
         .onDisappear {

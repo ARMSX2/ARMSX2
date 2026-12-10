@@ -345,7 +345,7 @@ struct ThemePaletteControls: View {
             .disabled(darkGradientIsInert)
             .opacity(darkGradientIsInert ? 0.45 : 1)
             if let reason = darkGradientInertReason {
-                Text(reason)
+                Text(SettingsStore.shared.localized(reason))
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
