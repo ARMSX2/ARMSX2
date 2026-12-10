@@ -69,7 +69,7 @@ struct VirtualPadSkinsPage: View {
             ActivityShareSheet(activityItems: [item.url])
         }
         .controllerPrompt(
-            "Layout Import",
+            settings.localized("Layout Import"),
             isPresented: $showLayoutImportAlert,
             message: layoutImportMessage,
             actions: [.ok]
@@ -164,33 +164,33 @@ struct VirtualPadSkinsPage: View {
             message: skinImportMessage,
             actions: skinImportActions
         )
-        .alert("Rename Skin", isPresented: Binding<Bool>(
+        .alert(settings.localized("Rename Skin"), isPresented: Binding<Bool>(
             get: { skinPendingRename != nil },
             set: { if !$0 { skinPendingRename = nil } }
         )) {
-            TextField("Name", text: $skinRenameDraft)
-            Button("Save") {
+            TextField(settings.localized("Name"), text: $skinRenameDraft)
+            Button(settings.localized("Save")) {
                 if let skin = skinPendingRename {
                     try? skinLibrary.renameImportedSkin(id: skin.id, to: skinRenameDraft)
                 }
                 skinPendingRename = nil
             }
-            Button("Cancel", role: .cancel) {
+            Button(settings.localized("Cancel"), role: .cancel) {
                 skinPendingRename = nil
             }
         } message: {
-            Text("Choose a display name for this imported skin.")
+            Text(settings.localized("Choose a display name for this imported skin."))
         }
         .controllerPrompt(
-            "Delete Skin?",
+            settings.localized("Delete Skin?"),
             isPresented: Binding<Bool>(
                 get: { skinPendingDelete != nil },
                 set: { if !$0 { skinPendingDelete = nil } }
             ),
-            message: "This removes the imported skin. Linked layout presets are kept.",
+            message: settings.localized("This removes the imported skin. Linked layout presets are kept."),
             actions: [
                 .cancel,
-                .init(title: "Delete \(skinPendingDelete?.displayName ?? "")", isDestructive: true) {
+                .init(title: "\(settings.localized("Delete")) \(skinPendingDelete?.displayName ?? "")", isDestructive: true) {
                     guard let skin = skinPendingDelete else { return }
                     try? skinLibrary.deleteImportedSkin(id: skin.id, layoutPresets: layoutPresets)
                     selectVirtualPadSkin(id: skinLibrary.selectedSkinID)
@@ -198,7 +198,8 @@ struct VirtualPadSkinsPage: View {
             ]
         )
         .controllerPrompt(
-            "\(skinImport.skinReplacePrompt?.name ?? "This skin") is already installed",
+            String(format: settings.localized("%@ is already installed"),
+                   skinImport.skinReplacePrompt?.name ?? settings.localized("This skin")),
             isPresented: Binding<Bool>(
                 get: { skinImport.skinReplacePrompt != nil },
                 set: {
@@ -211,11 +212,11 @@ struct VirtualPadSkinsPage: View {
                     }
                 }
             ),
-            message: "Replace it, or keep both copies?",
+            message: settings.localized("Replace it, or keep both copies?"),
             actions: [
-                .init(title: "Cancel", isCancel: true) { skinImport.resumeSkinReplace(.cancel) },
-                .init(title: "Keep Both") { skinImport.resumeSkinReplace(.keepBoth) },
-                .init(title: "Replace") {
+                .init(title: settings.localized("Cancel"), isCancel: true) { skinImport.resumeSkinReplace(.cancel) },
+                .init(title: settings.localized("Keep Both")) { skinImport.resumeSkinReplace(.keepBoth) },
+                .init(title: settings.localized("Replace")) {
                     if let prompt = skinImport.skinReplacePrompt {
                         skinImport.resumeSkinReplace(.replace(prompt.existingSkinID))
                     }
@@ -229,15 +230,15 @@ struct VirtualPadSkinsPage: View {
         let skinID = result.descriptor.id
         let layoutID = result.descriptor.linkedLayoutPresetID
         var actions: [ControllerPrompt.Action] = [
-            .init(title: "Later", isCancel: true),
-            .init(title: "Apply Skin Only Globally") { selectVirtualPadSkin(id: skinID) },
+            .init(title: settings.localized("Later"), isCancel: true),
+            .init(title: settings.localized("Apply Skin Only Globally")) { selectVirtualPadSkin(id: skinID) },
         ]
         if result.includesLinkedLayout {
-            actions.append(.init(title: "Apply Skin + Layout Globally") {
+            actions.append(.init(title: settings.localized("Apply Skin + Layout Globally")) {
                 selectVirtualPadSkin(id: skinID)
                 layoutPresets.globalPresetID = layoutID
             })
-            actions.append(.init(title: "Apply Layout Only Globally") {
+            actions.append(.init(title: settings.localized("Apply Layout Only Globally")) {
                 layoutPresets.globalPresetID = layoutID
             })
         }

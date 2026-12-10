@@ -106,10 +106,10 @@ struct DynamicParticleSettingsControls: View {
             .dynamicSettingsCard()
 
             ConfirmedSettingsResetButton(
-                "Reset Dynamic Background Settings",
-                confirmationTitle: "Reset Dynamic Background Settings?",
-                confirmationMessage: "This restores every dynamic background control and selected palette to its default value.",
-                completionMessage: "Defaults Restored",
+                SettingsStore.shared.localized("Reset Dynamic Background Settings"),
+                confirmationTitle: SettingsStore.shared.localized("Reset Dynamic Background Settings?"),
+                confirmationMessage: SettingsStore.shared.localized("This restores every dynamic background control and selected palette to its default value."),
+                completionMessage: SettingsStore.shared.localized("Defaults Restored"),
                 controllerTargetID: "dynamic-background.reset-all"
             ) {
                 resetAllSettingsAndPalettes()
@@ -442,7 +442,7 @@ struct DynamicParticleSettingsControls: View {
             }
             .padding(.top, 10)
         } label: {
-            Text(title)
+            Text(SettingsStore.shared.localized(title))
                 .font(.headline)
                 .foregroundStyle(.white)
         }

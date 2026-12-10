@@ -636,7 +636,7 @@ struct BackgroundControlSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: sectionIcon)
+            Label(SettingsStore.shared.localized(title), systemImage: sectionIcon)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white.opacity(0.78))
             content
@@ -661,7 +661,7 @@ struct BackgroundControlToggle: View {
 
     var body: some View {
         HStack {
-            Toggle(title, isOn: $value)
+            Toggle(SettingsStore.shared.localized(title), isOn: $value)
             DynamicSettingsResetButton(title: title) {
                 value = defaultValue
             }

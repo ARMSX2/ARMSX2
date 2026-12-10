@@ -111,17 +111,22 @@ struct PerGameToggle: View {
     private let title: String
     private let id: String
     @Binding private var isOn: Bool
+    private let info: String?
 
-    init(_ title: String, id: String, isOn: Binding<Bool>) {
+    init(_ title: String, id: String, isOn: Binding<Bool>, info: String? = nil) {
         self.title = title
         self.id = id
         self._isOn = isOn
+        self.info = info ?? SettingsHelp.info(title)
     }
 
     var body: some View {
         let label = SettingsStore.shared.localized(title)
-        Toggle(label, isOn: $isOn)
-            .controllerAccessibilityToggleTarget(id: id, label: label, isOn: $isOn)
+        HStack(spacing: 4) {
+            Toggle(label, isOn: $isOn)
+            SettingsInfoButton(title: title, text: info)
+        }
+        .controllerAccessibilityToggleTarget(id: id, label: label, isOn: $isOn)
     }
 }
 

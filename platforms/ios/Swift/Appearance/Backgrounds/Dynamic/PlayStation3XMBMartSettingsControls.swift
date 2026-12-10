@@ -535,7 +535,7 @@ struct PlayStation3XMBMartSettingsControls: View {
             }
             .padding(.top, 10)
         } label: {
-            Text(title)
+            Text(SettingsStore.shared.localized(title))
                 .font(.subheadline.weight(.semibold))
         }
     }

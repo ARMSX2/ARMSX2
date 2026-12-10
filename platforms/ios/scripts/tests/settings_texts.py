@@ -22,30 +22,41 @@ ROW_CALLS = (
     "hackPicker", "modePicker", "dumpToggle", "dnsRow", "Text", "Button", "Label", "Toggle", "Section",
     "navigationTitle", "localized", "alert", "confirmationDialog", "TextField",
     "title", "colourPicker", "inversion", "PerGameToggle", "PerGamePicker", "PerGameButton", "PerGameGroup",
-    "PerGameNote", "HelpItem",
+    "PerGameNote", "HelpItem", "optionalRolePalettePicker", "statusRow", "SettingsGroupTitle", "controllerPrompt",
+    "BackgroundControlSection", "controlToggle", "xmbMartSettingGroup", "dynamicSettingsGroup",
+    "ConfirmedSettingsResetButton", "baseRate", "caption", "tile", "scopeRow", "stepper", "sizeStepper",
+    "zoneStepper", "l", "ask", "runtimeConfirmation", "ContentUnavailableView", "Picker", "ColorPicker",
 )
 LABELS = ("title", "line", "info", "note", "hint", "label", "caption", "summary", "detail", "subtitle",
-          "message", "placeholder", "prompt", "toggleTitle", "statusTitle", "statusLine", "question", "answer")
-TITLE_PROPERTIES = ("title", "titleKey", "label", "displayName", "detail", "summary", "caption", "subtitle", "shortTitle")
+          "message", "placeholder", "prompt", "toggleTitle", "statusTitle", "statusLine", "question", "answer",
+          "spoken", "confirm", "text", "confirmationTitle", "confirmationMessage", "completionMessage", "fallback")
+TITLE_PROPERTIES = ("title", "titleKey", "label", "displayName", "detail", "details", "summary", "caption", "subtitle",
+                    "shortTitle", "confirmationMessage")
+# Computed texts in the settings files themselves: hardcoreStatus, selectedSkinDetail and the like.
+TITLE_VAR = re.compile(r"\bvar\s+(?!accessibility)\w+(?:Title|Label|Name|Detail|Status|Message|Summary|Caption|Reason)\s*:\s*String\??\s*\{")
+# Enums whose raw value is the shown name.
+SHOWN_RAW_VALUES = ("BuiltInSettingsPreset", "BuiltInDynamicControlPreset", "Page")
 
 LITERAL = r'"((?:[^"\\\n]|\\.)*)"'
-CALL_LITERAL = re.compile(r"\b(?:%s)\(\s*(?:title:\s*)?%s" % ("|".join(ROW_CALLS), LITERAL))
-LABEL_LITERAL = re.compile(r"\b(?:%s):\s*%s" % ("|".join(LABELS), LITERAL))
+CALL_LITERAL = re.compile(r"\b(?:%s)\(\s*(?:title:\s*)?(?:\.\w+,\s*)?%s" % ("|".join(ROW_CALLS), LITERAL))
+LABEL_LITERAL = re.compile(r"\b(?:%s):\s*(?:[^,()\n\"]*\?\?\s*)?%s" % ("|".join(LABELS), LITERAL))
+# A fixed pop-up text kept in a state variable until it is shown: resultMessage = "No archive was selected."
+MESSAGE_ASSIGN = re.compile(r"\b\w+(?:Message|Title)\s*=\s*%s" % LITERAL)
 TERNARY_LITERAL = re.compile(r"\?\s*%s\s*:\s*%s" % (LITERAL, LITERAL))
+TITLE_TERNARY = re.compile(r"\btitle:\s*[\w.!]+\s*\?\s*%s\s*:" % LITERAL)
+NAME_DICT = re.compile(r"\b(?:let|var)\s+(?:labels|names)\s*=\s*\[")
 OPTION_TUPLE = re.compile(r"\(\s*(?:id:\s*)?[^(),\[\]\n]{1,80},\s*(?:title:\s*)?%s\s*\)" % LITERAL)
 OPTION_ARRAY = re.compile(r"(?:options:\s*|\(\s*id:\s*\w+,\s*title:\s*String\)\]\s*=\s*|\.append\()[\[(]")
 LABEL_ARRAY = re.compile(r"\bstatic let \w+Labels\s*=\s*\[([^\]]*)\]")
-STRING_FUNC = re.compile(r"\bfunc \w*(?:[Tt]itle|[Ll]abel|[Nn]ame)\w*\([^)]*\)\s*->\s*String\s*\{")
+STRING_FUNC = re.compile(r"\bfunc \w*(?:[Tt]itle|[Ll]abel|[Nn]ame|[Ee]xplanation)\w*\([^)]*\)\s*->\s*String\??\s*\{")
 ALL_CASES = re.compile(r"\b([A-Z]\w+)\.allCases\b")
 CASE_LITERAL = re.compile(r"\bcase\s+[^:\n]+:\s*(?:return\s+)?%s" % LITERAL)
+RETURN_LITERAL = re.compile(r"\breturn\s+%s" % LITERAL)
+RAW_VALUE = re.compile(r"\bcase\s+\w+\s*=\s*%s" % LITERAL)
+STATUS_VALUE = re.compile(r"\bstatusRow\([^()\n]*value:\s*%s" % LITERAL)
+DICT_VALUE = re.compile(r'"[a-z0-9]+":\s*%s' % LITERAL)
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 
-# Read the same in every language: acronyms, PS2 parts and product names.
-SAME_IN_EVERY_LANGUAGE = {
-    "ARMSX2", "PCSX2", "GameDB", "MetalFX", "Metal", "RetroAchievements", "AirPlay", "iCloud", "OK",
-    "DEV9", "FPS", "MB", "FidelityFX",
-}
-ACRONYM = re.compile(r"[A-Z0-9][A-Z0-9 .,+/×%:()-]*")
 
 
 def strip_comments(text):
@@ -82,7 +93,7 @@ def unescape(s):
     return json.loads('"%s"' % s)
 
 
-IDENTIFIER = re.compile(r"\S*(?:[a-z][A-Z]|[._/$={}#]|[a-z]-[a-z])\S*|[a-z0-9]+")
+IDENTIFIER = re.compile(r"\S*(?:[a-z][A-Z]|[._/$={}#]|[a-z]-[a-z0-9])\S*|[a-z0-9]+")
 
 
 def wanted(s):
@@ -100,12 +111,19 @@ def enum_files(scope_texts):
     return found
 
 
+def body_texts(text, m):
+    body = text[m.end() - 1:span(text, m.end() - 1)]
+    yield from CASE_LITERAL.findall(body)
+    yield from RETURN_LITERAL.findall(body)
+
+
 def enum_titles(text):
     for prop in TITLE_PROPERTIES:
-        for m in re.finditer(r"\bvar\s+%s\s*:\s*String\s*\{" % prop, text):
-            body = text[m.end() - 1:span(text, m.end() - 1)]
-            for lit in CASE_LITERAL.findall(body):
-                yield lit
+        for m in re.finditer(r"\bvar\s+%s\s*:\s*String\??\s*\{" % prop, text):
+            yield from body_texts(text, m)
+    for name in SHOWN_RAW_VALUES:
+        for m in re.finditer(r"\benum\s+%s\b[^{]*\{" % name, text):
+            yield from RAW_VALUE.findall(text[m.end() - 1:span(text, m.end() - 1)])
 
 
 def option_titles(text):
@@ -113,10 +131,16 @@ def option_titles(text):
         body = text[m.end() - 1:span(text, m.end() - 1)]
         for lit in OPTION_TUPLE.findall(body):
             yield lit
+    for m in NAME_DICT.finditer(text):
+        yield from DICT_VALUE.findall(text[m.end() - 1:span(text, m.end() - 1)])
     for m in LABEL_ARRAY.finditer(text):
         yield from re.findall(LITERAL, m.group(1))
     for m in STRING_FUNC.finditer(text):
-        yield from CASE_LITERAL.findall(text[m.end() - 1:span(text, m.end() - 1)])
+        yield from body_texts(text, m)
+        yield from DICT_VALUE.findall(text[m.end() - 1:span(text, m.end() - 1)])
+    for m in TITLE_VAR.finditer(text):
+        yield from body_texts(text, m)
+    yield from STATUS_VALUE.findall(text)
 
 
 def texts():
@@ -132,7 +156,7 @@ def texts():
             found.setdefault(s, set()).add(str(path.relative_to(SWIFT)))
 
     for path, text in scope.items():
-        for pattern in (CALL_LITERAL, LABEL_LITERAL):
+        for pattern in (CALL_LITERAL, LABEL_LITERAL, MESSAGE_ASSIGN, TITLE_TERNARY):
             for lit in pattern.findall(text):
                 add(lit, path)
         for pair in TERNARY_LITERAL.findall(text):
@@ -150,10 +174,6 @@ def texts():
             for lit in enum_titles(strip_comments(read(path))):
                 add(lit, path)
     return {k: sorted(v) for k, v in found.items()}
-
-
-def same_in_every_language(s):
-    return s in SAME_IN_EVERY_LANGUAGE or bool(ACRONYM.fullmatch(s))
 
 
 SPECIFIER = re.compile(r"%(?:\d+\$)?[-+#0-9.]*(?:ll|l)?[a-z@%]")
@@ -182,25 +202,30 @@ def catalog():
     return json.loads(read(CATALOG))["strings"]
 
 
-def missing_languages(found=None, strings=None):
-    """{text: [languages it lacks]} for settings texts that need a translation."""
+def missing_languages(found=None, strings=None, same=(), same_in=None):
+    """{text: [languages it lacks]} for settings texts that need a translation.
+
+    A value equal to the English counts as missing, unless the text is in `same` (reads the same
+    in every language) or the language is in `same_in[text]` (a word that language shares)."""
     found = texts() if found is None else found
     strings = catalog() if strings is None else strings
+    same_in = same_in or {}
     gaps = {}
     for s in found:
-        if same_in_every_language(s):
+        if s in same:
             continue
         have = strings.get(s, {}).get("localizations", {})
         values = {lang: have.get(lang, {}).get("stringUnit", {}).get("value") for lang in LANGUAGES}
-        # A sentence left in English is a gap; a short name may well read the same.
-        copied = len(re.findall(r"[^\W\d_]{3,}", s)) >= 4
-        lacking = [lang for lang, v in values.items() if not v or (copied and v == s)]
+        shared = same_in.get(s, "").split()
+        lacking = [lang for lang, v in values.items() if not v or (v == s and lang not in shared)]
         if lacking:
             gaps[s] = lacking
     return gaps
 
 
-INFO_ROWS = re.compile(r"\b(SettingsToggle|SettingsPicker|SettingsButton|NumberRow|DynamicControlSlider|PerGamePicker|inversion)\(")
+INFO_ROWS = re.compile(r"\b(SettingsToggle|SettingsPicker|SettingsButton|NumberRow|DynamicControlSlider|PerGamePicker|"
+                       r"PerGameToggle|dumpToggle|inversion)\(")
+HAS_INFO = re.compile(r"\binfo:\s*(?!nil\b|\"\")\S")
 
 
 def help_titles():
@@ -232,16 +257,17 @@ def rows_without_info(sources=None):
             else:
                 continue
             chained = re.match(r"(?:\s*\.(?!settingsRow)\w+(?:\([^()]*(?:\([^()]*\)[^()]*)*\))?)*\s*\.settingsRow\(", text[end:])
-            row_info = chained and "info:" in text[end + chained.end() - 1:span(text, end + chained.end() - 1)]
-            if "info:" in call or row_info or title in table:
+            row_info = chained and HAS_INFO.search(text[end + chained.end() - 1:span(text, end + chained.end() - 1)])
+            if HAS_INFO.search(call) or row_info or title in table:
                 continue
             gaps.append((name, title))
     return gaps
 
 
 if __name__ == "__main__":
+    from test_ios_settings_translations import SAME_IN_EVERY_LANGUAGE, SAME_IN_SOME_LANGUAGES
     found = texts()
-    gaps = missing_languages(found)
+    gaps = missing_languages(found, same=SAME_IN_EVERY_LANGUAGE, same_in=SAME_IN_SOME_LANGUAGES)
     if "--json" in sys.argv:
         print(json.dumps({s: {"lacks": l, "files": found[s]} for s, l in gaps.items()}, indent=1, ensure_ascii=False))
     else:
