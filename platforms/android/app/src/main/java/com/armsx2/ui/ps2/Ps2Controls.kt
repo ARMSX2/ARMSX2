@@ -12,11 +12,12 @@ import com.armsx2.input.PadRouter
 import com.armsx2.ui.controls.ControllerManagerViewModel
 
 /**
- * Controls as PS2 Mode lists: whose controls are being set, the buttons each with what it is bound
- * to (Cross listens for the button to use, Triangle clears it), the mapping profiles, the hotkeys,
- * and the switches: rumble, Multitap, the D-pad as the left stick, every controller as player 1,
- * and which player each controller is. It is the Controls screen's own view model, so it binds and
- * saves exactly as that screen does.
+ * The app's Controls screen as PS2 Mode lists it, named Controller mapping as the in-game menu names
+ * it, first inside System Configuration's Controls: whose controls are being set, the buttons each
+ * with what it is bound to (Cross listens for the button to use, Triangle clears it), the mapping
+ * profiles, the hotkeys, and the switches: rumble, Multitap, the D-pad as the left stick, every
+ * controller as player 1, and which player each controller is. It is the Controls screen's own view
+ * model, so it binds and saves exactly as that screen does.
  */
 @Composable
 internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
@@ -25,7 +26,7 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
     val players = (0 until PadRouter.MAX_PADS).map { "P${it + 1}" }
     val player1 = str("pad.player1")
     val player2 = str("pad.player2")
-    val title = str("tab.controls")
+    val title = str("pad.controllerMapping")
     val playerTitle = str("pad.editing.label")
     val playerDesc = str("pad.editing.description")
     val buttonsTitle = str("pad.section.buttonMapping")

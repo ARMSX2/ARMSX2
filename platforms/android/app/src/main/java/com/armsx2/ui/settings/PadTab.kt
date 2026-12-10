@@ -976,9 +976,10 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
             // the four directions apart (NetherSX2-style) with a live preview.
             SettingsDivider()
             GestureControlSection(refreshToken)
-            SettingsDivider()
-            UsbDeviceSection(refreshToken)
         }
+        // USB devices are a section of Controls of their own, not part of the touch controls, so an
+        // EyeToy, a Buzz buzzer or a GunCon is found where controllers are set, in PS2 Mode too.
+        UsbDeviceSection(refreshToken)
     }
 }
 

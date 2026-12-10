@@ -356,15 +356,17 @@ internal object SaveCatalogCache {
 /**
  * The settings tabs PS2 Mode lists: each composed out of sight while its list is open, so its rows
  * save as they do on the settings screen, in the same scope. [game] null is the global settings.
+ * [mapping], when given, is the Controls tab's first item (System Configuration's Controller mapping).
  */
 @Composable
-internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List<Ps2Node> {
+internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?, mapping: Ps2Node? = null): List<Ps2Node> {
     val (on, off) = ps2OnOff()
     val collectors = remember(game?.uri, on, off) { HashMap<SettingsCategory, Ps2Collector>() }
     // The Controls tab ends with the Controller Preview, as the Controls screen has it.
     val preview = ps2PreviewNode()
     fun tab(category: SettingsCategory, title: String): Ps2Node {
         val collector = collectors.getOrPut(category) { Ps2Collector(on, off) }
+        val lead = if (category == SettingsCategory.Controls) mapping else null
         val extra = if (category == SettingsCategory.Controls) preview else null
         return Ps2Node.Folder(
             key = "tab.${category.name}",
@@ -374,7 +376,7 @@ internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List
                     ps2TabContent(category, settings)
                 }
             },
-        ) { collector.nodes.let { rows -> if (extra == null || rows.isEmpty()) rows else rows + extra } }
+        ) { collector.nodes.let { rows -> if (rows.isEmpty()) rows else listOfNotNull(lead) + rows + listOfNotNull(extra) } }
     }
     val categories = buildList {
         if (game == null) add(SettingsCategory.General) else add(SettingsCategory.Info)
@@ -387,7 +389,8 @@ internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?): List
         add(SettingsCategory.OnScreen)
         add(SettingsCategory.Skins)
         add(SettingsCategory.Advanced)
-        add(SettingsCategory.Patches)
+        // System Configuration lists Patches & cheats once, among its screens.
+        if (game != null) add(SettingsCategory.Patches)
     }
     // Patches and cheats are PS2 Mode's own list, for the game these settings are for.
     return categories.map { c ->
@@ -446,12 +449,14 @@ internal fun ps2GameSettingsOpener(controller: Ps2Controller, settings: Settings
 @Composable
 internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): Ps2Node.Folder {
     val c = Ps2Ui.controller
-    val tabs = ps2SettingsTabs(settings, null)
+    // Controller mapping (the app's Controls screen) is the first item of the Controls tab, so
+    // System Configuration lists Controls once.
+    val controls = ps2ControlsNode(c)
+    val tabs = ps2SettingsTabs(settings, null, mapping = controls)
     val cards = ps2MemoryCardsOpener(c)
     val states = ps2SaveStatesOpener(c)
     val bios = ps2BiosOpener(c)
     val patches = ps2PatchesOpener(c)
-    val controls = ps2ControlsNode(c)
     val arcade = ps2ArcadeNode(c) { bios(null) }
     val launch = ps2LaunchGameAction()
     val exit = ps2ExitAppAction(c)
@@ -466,13 +471,21 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     Ps2Open.saveStates = states
     Ps2Open.bios = bios
     Ps2Open.patches = patches
-    // A sysconf item by its key (the routes the app navigates to land here), else one of the
-    // Browser's settings page (Texture Packs).
+    // A sysconf item by its key (the routes the app navigates to land here), Controller mapping (the
+    // app's Controls screen, inside the Controls tab), else one of the Browser's settings page
+    // (Texture Packs).
     Ps2Open.node = { key ->
         ((c.roots.getOrNull(1) as? Ps2Node.Folder)?.children()?.firstOrNull { it.key == key }
+            ?: controls.takeIf { it.key == key }
             ?: Ps2Ui.browserSettingsNodes.firstOrNull { it.key == key })?.let { c.open(it) }
     }
-    Ps2Open.settings = { category, game -> if (game == null) Ps2Open.node("tab.${category.name}") else gameSettings(game) }
+    Ps2Open.settings = { category, game ->
+        when {
+            game != null -> gameSettings(game)
+            category == SettingsCategory.Patches -> patches(null)
+            else -> Ps2Open.node("tab.${category.name}")
+        }
+    }
     val biosTitle = str("setup.step.bios.title")
     val patchesTitle = str("patches.dialog.patchesAndCheats")
     val bootBios = str("bios.boot.title")
@@ -483,7 +496,6 @@ internal fun ps2SysconfNode(settings: SettingsViewModel, home: HomeViewModel): P
     val screens = listOf(
         Ps2Node.Action("bios", biosTitle) { bios(null) },
         Ps2Node.Action("memcards", str("memcard.title")) { cards(null) },
-        controls,
         Ps2Node.Action("patches", patchesTitle) { patches(null) },
         arcade,
         ra,
