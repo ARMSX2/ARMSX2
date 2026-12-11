@@ -36,16 +36,18 @@ enum TexturePackLibrary {
         }
     }
 
-    static func catalogIDs(in root: URL) -> Set<String> {
+    static func catalogMarks(in root: URL) -> [String: String] {
         let serialFolders = (try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        return Set(serialFolders.flatMap { markedIDs(in: $0.appendingPathComponent("replacements", isDirectory: true)) })
+        let lines = serialFolders.flatMap { markedLines(in: $0.appendingPathComponent("replacements", isDirectory: true)) }
+        return Dictionary(lines.map { (packID($0), $0) }) { first, _ in first }
     }
 
     // Catalog packs can be downloaded again, so they stay out of iCloud backup. An import can't, and
     // a folder that ever took one stays in backup, whichever came first.
-    static func markCatalogPack(_ id: String, in folder: URL) throws {
-        try Set(markedIDs(in: folder) + [id]).sorted().joined(separator: "\n")
+    static func markCatalogPack(_ id: String, revision: Int, sha256: String, in folder: URL) throws {
+        try (markedLines(in: folder).filter { packID($0) != id } + ["\(id) \(revision) \(sha256)"]).sorted()
+            .joined(separator: "\n")
             .write(to: folder.appendingPathComponent(catalogMarker), atomically: true, encoding: .utf8)
         try setExcludedFromBackup(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(importMarker).path), folder)
     }
@@ -88,9 +90,13 @@ enum TexturePackLibrary {
     private static let catalogMarker = ".armsx2-catalog"
     private static let importMarker = ".armsx2-import"
 
-    private static func markedIDs(in folder: URL) -> [String] {
+    private static func markedLines(in folder: URL) -> [String] {
         let text = (try? String(contentsOf: folder.appendingPathComponent(catalogMarker), encoding: .utf8)) ?? ""
         return text.split(separator: "\n").map(String.init)
+    }
+
+    private static func packID(_ line: String) -> String {
+        String(line.prefix { $0 != " " })
     }
 
     private static func size(of folder: URL) -> Int64 {

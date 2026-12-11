@@ -184,7 +184,7 @@ final class CoverThumbnailCache: @unchecked Sendable {
     private let stateLock = NSLock()
     private var latestImageBySource: [String: WeakImage] = [:]
     private var generation: UInt64 = 0
-    private var acceptsImages = true
+    private(set) var acceptsImages = true
 
     private init() {
         // Match Master's smooth revisit behavior: scrolling back to a recently

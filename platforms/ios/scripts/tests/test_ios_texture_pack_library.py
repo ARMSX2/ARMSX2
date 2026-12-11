@@ -17,8 +17,9 @@ while let command = commands.popFirst() {
     case "sweep":
         TexturePackLibrary.sweepStaging(in: root)
     case "mark":
-        let id = commands.popFirst()!, serial = commands.popFirst()!
-        try TexturePackLibrary.markCatalogPack(id, in: root.appendingPathComponent("\\(serial)/replacements"))
+        let id = commands.popFirst()!, revision = Int(commands.popFirst()!)!, serial = commands.popFirst()!
+        try TexturePackLibrary.markCatalogPack(id, revision: revision, sha256: "ab",
+                                               in: root.appendingPathComponent("\\(serial)/replacements"))
     case "import":
         try TexturePackLibrary.markImport(in: root.appendingPathComponent("\\(commands.popFirst()!)/replacements"))
     default:
@@ -29,7 +30,9 @@ print(TexturePackLibrary.installed(in: root).sorted { $0.serial < $1.serial }.ma
     let excluded = (try? pack.folder.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup
     return "\\(pack.serial) \\(pack.bytes > 0) \\(excluded == true)"
 }.joined(separator: ","))
-print(TexturePackLibrary.catalogIDs(in: root).sorted().joined(separator: ","))
+let marks = TexturePackLibrary.catalogMarks(in: root)
+print(marks.keys.sorted().joined(separator: ","))
+print(marks.values.sorted().joined(separator: "|"))
 """
 
 
@@ -49,7 +52,7 @@ class TexturePackLibraryTests(unittest.TestCase):
 
     def run_driver(self, root, *remove):
         out = subprocess.run([str(self.exe), str(root), *remove], check=True, capture_output=True, text=True)
-        return out.stdout.split("\n")[:2]
+        return out.stdout.split("\n")[:3]
 
     def test_lists_packs_and_removes_only_the_pack(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,12 +79,23 @@ class TexturePackLibraryTests(unittest.TestCase):
             (root / ".import-B").mkdir()
             (root / ".import-B" / "pack.tar.zst").write_bytes(b"x")
 
-            listed, ids = self.run_driver(root, "mark", "p1", "SLUS-20486", "mark", "p2", "SLUS-20486",
-                                          "mark", "p1", "SLUS-20486", "mark", "p3", "SLES-50000", "sweep")
+            listed, ids, _ = self.run_driver(root, "mark", "p1", "1", "SLUS-20486", "mark", "p2", "1", "SLUS-20486",
+                                             "mark", "p1", "1", "SLUS-20486", "mark", "p3", "1", "SLES-50000", "sweep")
             self.assertEqual(listed, "SLES-50000 true true,SLUS-20486 true true")
             self.assertEqual(ids, "p1,p2,p3")
             self.assertEqual(sorted(p.name for p in root.iterdir()), ["SLES-50000", "SLUS-20486"])
-            self.assertEqual(self.run_driver(root, "SLUS-20486"), ["SLES-50000 true true", "p3"])
+            self.assertEqual(self.run_driver(root, "SLUS-20486")[:2], ["SLES-50000 true true", "p3"])
+
+    def test_marking_a_pack_again_replaces_its_line_and_an_id_alone_still_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "SLUS-20486" / "replacements"
+            folder.mkdir(parents=True)
+            _, ids, lines = self.run_driver(root, "mark", "p1", "1", "SLUS-20486", "mark", "p1", "2", "SLUS-20486")
+            self.assertEqual((ids, lines), ("p1", "p1 2 ab"))
+            (folder / ".armsx2-catalog").write_text("old\np1 2 ab", encoding="utf-8")
+            _, ids, lines = self.run_driver(root)
+            self.assertEqual((ids, lines), ("old,p1", "old|p1 2 ab"))
 
     def test_a_folder_that_took_an_import_stays_in_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,8 +103,8 @@ class TexturePackLibraryTests(unittest.TestCase):
             for serial in ("SLUS-20486", "SLES-50000"):
                 (root / serial / "replacements").mkdir(parents=True)
                 (root / serial / "replacements" / "a.png").write_bytes(b"x" * 100)
-            listed, _ = self.run_driver(root, "mark", "p1", "SLUS-20486", "import", "SLUS-20486",
-                                        "import", "SLES-50000", "mark", "p2", "SLES-50000")
+            listed, _, _ = self.run_driver(root, "mark", "p1", "1", "SLUS-20486", "import", "SLUS-20486",
+                                           "import", "SLES-50000", "mark", "p2", "1", "SLES-50000")
             self.assertEqual(listed, "SLES-50000 true false,SLUS-20486 true false")
 
 

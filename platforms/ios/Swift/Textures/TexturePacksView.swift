@@ -13,12 +13,14 @@ struct TexturePacksView<Options: View>: View {
     @State private var settings = SettingsStore.shared
     @State private var packs: [TexturePack]?
     @State private var titles: [String: String] = [:]
-    @State private var showCatalog = false
+    @State private var catalog: TextureCatalogModel
+    @State private var browsing: TextureCatalogModel?
     @State private var showPicker = false
     @State private var importing = false
 
     init(serial: String? = nil, controllerTargets: Binding<[String]> = .constant([]), @ViewBuilder options: () -> Options) {
         self.serial = serial
+        self._catalog = State(initialValue: TextureCatalogModel(serial: serial))
         self._controllerTargets = controllerTargets
         self.options = options()
     }
@@ -35,18 +37,13 @@ struct TexturePacksView<Options: View>: View {
             }
 
             // Buttons and sheets, not links and a toolbar: the wide per-game panel has no navigation stack.
+            card("Download Texture Packs") {
+                TextureCatalogCard(model: catalog, prefix: targetPrefix) {
+                    if catalog.packs != nil { browsing = catalog }
+                }
+            }
+
             card(note: "Importing a pack turns replacement textures on for all games.") {
-                Button {
-                    showCatalog = true
-                } label: {
-                    Label(settings.localized("Download Texture Packs"), systemImage: "arrow.down.circle")
-                }
-                .controllerAccessibilityActionTarget(
-                    id: "\(targetPrefix).download",
-                    label: settings.localized("Download Texture Packs")
-                ) {
-                    showCatalog = true
-                }
                 Button {
                     showPicker = true
                 } label: {
@@ -83,12 +80,13 @@ struct TexturePacksView<Options: View>: View {
         }
         .navigationTitle(settings.localized("Texture Packs"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await reload() }
+        .task {
+            await reload()
+            await catalog.load()
+        }
         .onChange(of: packTargets, initial: true) { _, targets in controllerTargets = targets }
-        .sheet(isPresented: $showCatalog, onDismiss: { Task { await reload() } }) {
-            NavigationStack {
-                TextureCatalogView(serial: serial, controllerInput: controllerInput)
-            }
+        .sheet(item: $browsing, onDismiss: { Task { await reload() } }) { model in
+            TextureBrowserView(model: model, controllerInput: controllerInput)
         }
         .sheet(isPresented: $showPicker) {
             ImportDocumentPicker(
@@ -124,19 +122,23 @@ struct TexturePacksView<Options: View>: View {
     }
 
     @ViewBuilder
-    private func card(note: String? = nil, @ViewBuilder _ content: @escaping () -> some View) -> some View {
+    private func card(
+        _ title: String? = nil, note: String? = nil, @ViewBuilder _ content: @escaping () -> some View
+    ) -> some View {
         if serial == nil {
-            SettingsGroup(note: note, content: content)
+            SettingsGroup(title, note: note, content: content)
         } else {
             Section {
                 content()
                 if let note { PerGameNote(note) }
+            } header: {
+                if let title { Text(settings.localized(title)) }
             }
         }
     }
 
     private var packTargets: [String] {
-        ["\(targetPrefix).download"] + (importing ? [] : ["\(targetPrefix).import"])
+        TextureCatalogCard.targets(prefix: targetPrefix, model: catalog) + (importing ? [] : ["\(targetPrefix).import"])
             + (packs ?? []).map { "\(targetPrefix).remove.\($0.id)" }
     }
 
@@ -195,6 +197,7 @@ struct TexturePacksView<Options: View>: View {
             (TexturePackLibrary.installed(in: root), TexturePackLibrary.titlesBySerial())
         }.value
         titles = names
+        await catalog.refreshInstalled()
         packs = found.filter { pack in serial.map { $0 == pack.serial } ?? true }
             .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
     }
