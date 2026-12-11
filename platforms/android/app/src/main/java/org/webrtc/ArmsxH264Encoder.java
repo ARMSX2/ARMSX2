@@ -46,12 +46,13 @@ import android.media.MediaFormat;
 import android.opengl.GLES20;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Surface;
 import androidx.annotation.Nullable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.concurrent.BlockingDeque;
-import java.util.concurrent.LinkedBlockingDeque;
+import java.util.Map;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -70,6 +71,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  *    of it is configured again without them, and the implementation name says which one runs.
  *  - Frames carry their real capture times into the codec, so its rate control sees the actual
  *    frame rate, which for a game moves between 30 and 60.
+ *  - A codec may skip a frame (rate control, when the bitrate drops) and never give it back. The
+ *    frames inside are therefore kept by presentation time, and a frame that comes out forgets the
+ *    skipped ones before it, instead of counting them as inside for good: the count reached the
+ *    limit, every frame was then dropped for the rest of the session, and the picture froze while
+ *    audio and input went on. A key frame requested while the queue is full is still passed on,
+ *    and a codec that takes frames and gives none back for {@link #STALL_RESET_MS} is restarted.
  */
 class ArmsxH264Encoder implements VideoEncoder {
   private static final String TAG = "ArmsxH264Encoder";
@@ -77,6 +84,9 @@ class ArmsxH264Encoder implements VideoEncoder {
   // About 100 ms of video at 60 fps. Past this the codec has stalled, and a frame is dropped
   // rather than adding more delay.
   private static final int MAX_FRAMES_IN_CODEC = 6;
+  // Frames inside the codec and nothing out for this long: the codec is stuck, and is restarted.
+  // Also the pause in the stream after which nothing is waited for any more.
+  private static final long STALL_RESET_MS = 800;
   private static final int FRAME_RATE = 60;
   // Quantizer floors (see format()): key frames, then the rest.
   private static final int MIN_QP_KEY_FRAME = 26;
@@ -110,7 +120,10 @@ class ArmsxH264Encoder implements VideoEncoder {
   private final @Nullable Integer surfaceColorFormat;
   private final int keyFrameIntervalSec;
   private final @Nullable EglBase14.Context sharedContext;
-  private final BlockingDeque<EncodedImage.Builder> outputBuilders = new LinkedBlockingDeque<>();
+  // The frames inside the codec, by presentation time (us), oldest first. Not a queue in order: a
+  // frame the codec skips never comes out, and the ones that do take theirs by time.
+  private final ConcurrentSkipListMap<Long, EncodedImage.Builder> outputBuilders =
+      new ConcurrentSkipListMap<>();
   private final BusyCount outputBuffersBusyCount = new BusyCount();
 
   // Encode thread.
@@ -126,6 +139,8 @@ class ArmsxH264Encoder implements VideoEncoder {
   private long lastPresentationUs;
   private boolean lowLatency;
   private @Nullable Thread outputThread;
+  // When encode() last ran (SystemClock.elapsedRealtime, ms).
+  private long lastEncodeMs;
 
   // Surface mode (texture frames): the codec's input surface, drawn with GL on the encode thread.
   private boolean useSurfaceMode;
@@ -138,6 +153,11 @@ class ArmsxH264Encoder implements VideoEncoder {
   private volatile @Nullable MediaCodec codec;
   private volatile boolean running;
   private volatile @Nullable Exception shutdownException;
+  // When a frame last came out of the codec, or when the frames inside started to wait
+  // (SystemClock.elapsedRealtime, ms).
+  private volatile long lastOutputMs;
+  // The output thread found the codec in an error state: the next encode() restarts it.
+  private volatile boolean outputFailed;
 
   // Output thread: H.264's SPS and PPS, put in front of every key frame.
   private @Nullable ByteBuffer configBuffer;
@@ -177,6 +197,9 @@ class ArmsxH264Encoder implements VideoEncoder {
 
   private VideoCodecStatus initEncodeInternal() {
     lastPresentationUs = -1;
+    lastEncodeMs = SystemClock.elapsedRealtime();
+    lastOutputMs = lastEncodeMs;
+    outputFailed = false;
     MediaCodec created;
     try {
       created = MediaCodec.createByCodecName(codecName);
@@ -314,12 +337,17 @@ class ArmsxH264Encoder implements VideoEncoder {
       current = codec;
     }
 
-    if (outputBuilders.size() >= MAX_FRAMES_IN_CODEC) {
-      Logging.e(TAG, "Dropped frame, encoder queue full");
-      framesDropped.incrementAndGet();
-      return VideoCodecStatus.NO_OUTPUT;
+    VideoCodecStatus restarted = restartIfStalled();
+    if (restarted != VideoCodecStatus.OK) {
+      return restarted;
+    }
+    current = codec;
+    if (current == null) {
+      return VideoCodecStatus.UNINITIALIZED;
     }
 
+    // Before the queue check below: a key frame asked for while frames are being dropped must
+    // still reach the codec, or the viewer's request for one is thrown away with the frame.
     boolean keyFrameRequested = false;
     for (EncodedImage.FrameType frameType : encodeInfo.frameTypes) {
       if (frameType == EncodedImage.FrameType.VideoFrameKey) {
@@ -330,30 +358,65 @@ class ArmsxH264Encoder implements VideoEncoder {
       requestKeyFrame(current);
     }
 
+    if (outputBuilders.size() >= MAX_FRAMES_IN_CODEC) {
+      Logging.e(TAG, "Dropped frame, encoder queue full");
+      framesDropped.incrementAndGet();
+      return VideoCodecStatus.NO_OUTPUT;
+    }
+
     EncodedImage.Builder builder = EncodedImage.builder()
             .setCaptureTimeNs(videoFrame.getTimestampNs())
             .setEncodedWidth(frameWidth)
             .setEncodedHeight(frameHeight)
             .setRotation(videoFrame.getRotation());
-    outputBuilders.offer(builder);
 
     long presentationUs = videoFrame.getTimestampNs() / 1000;
     if (presentationUs <= lastPresentationUs) {
       presentationUs = lastPresentationUs + 1;
     }
     lastPresentationUs = presentationUs;
+    outputBuilders.put(presentationUs, builder);
 
     VideoCodecStatus status = useSurfaceMode
         ? encodeTextureBuffer(videoFrame, presentationUs)
         : encodeByteBuffer(current, videoFrame, presentationUs);
     if (status != VideoCodecStatus.OK) {
       // Nothing went into the codec, so nothing will come out for this builder.
-      outputBuilders.pollLast();
+      outputBuilders.remove(presentationUs);
       framesDropped.incrementAndGet();
     } else {
       framesIn.incrementAndGet();
     }
     return status;
+  }
+
+  /**
+   * Encode thread. A codec that takes frames and gives none back never recovers by itself, and
+   * neither does one whose output side failed: the picture then stays as it was while the rest of
+   * the stream carries on. Restarts it, which also begins with a key frame.
+   */
+  private VideoCodecStatus restartIfStalled() {
+    long now = SystemClock.elapsedRealtime();
+    // After a pause in the stream, what was inside has come out by now or never will.
+    if (now - lastEncodeMs > STALL_RESET_MS) {
+      outputBuilders.clear();
+    }
+    lastEncodeMs = now;
+
+    if (outputBuilders.isEmpty()) {
+      // Nothing waits: the time without output starts when something does.
+      lastOutputMs = now;
+      if (!outputFailed) {
+        return VideoCodecStatus.OK;
+      }
+    } else if (!outputFailed && now - lastOutputMs <= STALL_RESET_MS) {
+      return VideoCodecStatus.OK;
+    }
+
+    Logging.e(TAG, "Encoder " + (outputFailed ? "failed" : "gave no frame for "
+        + (now - lastOutputMs) + " ms with " + outputBuilders.size() + " inside")
+        + ", restarting it");
+    return resetCodec(width, height, useSurfaceMode);
   }
 
   private VideoCodecStatus encodeTextureBuffer(VideoFrame videoFrame, long presentationUs) {
@@ -566,6 +629,20 @@ class ArmsxH264Encoder implements VideoEncoder {
     };
   }
 
+  // Output thread. The builder of the frame that just came out. Frames older than it the codec
+  // skipped: their builders go, or they would count as inside the codec for good.
+  private @Nullable EncodedImage.Builder takeBuilder(long presentationUs) {
+    Map.Entry<Long, EncodedImage.Builder> own = outputBuilders.floorEntry(presentationUs);
+    if (own != null) {
+      long key = own.getKey();
+      outputBuilders.headMap(key, false).clear();
+      return outputBuilders.remove(key);
+    }
+    // The codec reported a time that is none of ours: go by order instead.
+    Map.Entry<Long, EncodedImage.Builder> first = outputBuilders.pollFirstEntry();
+    return first != null ? first.getValue() : null;
+  }
+
   // Output thread.
   private void deliverEncodedImage() {
     final MediaCodec current = codec;
@@ -601,6 +678,7 @@ class ArmsxH264Encoder implements VideoEncoder {
         return;
       }
 
+      lastOutputMs = SystemClock.elapsedRealtime();
       boolean isKeyFrame = (info.flags & MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0;
       ByteBuffer frameBuffer;
       Runnable releaseCallback;
@@ -627,7 +705,7 @@ class ArmsxH264Encoder implements VideoEncoder {
         };
       }
 
-      EncodedImage.Builder builder = outputBuilders.poll();
+      EncodedImage.Builder builder = takeBuilder(info.presentationTimeUs);
       if (builder == null) {
         // More out than went in; nothing to attach it to.
         if (releaseCallback != null) {
@@ -650,6 +728,10 @@ class ArmsxH264Encoder implements VideoEncoder {
       framesOut.incrementAndGet();
     } catch (IllegalStateException e) {
       Logging.e(TAG, "deliverOutput failed", e);
+      // A codec in an error state throws at once, every time: the next encode() restarts it, and
+      // until then this does not spin.
+      outputFailed = true;
+      SystemClock.sleep(10);
     }
   }
 
