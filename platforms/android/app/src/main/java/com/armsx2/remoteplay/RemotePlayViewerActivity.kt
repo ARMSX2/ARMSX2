@@ -721,7 +721,22 @@ class RemotePlayViewerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    // A DualSense or DualShock 4 that Android delivers out of the standard layout is put back
+    // before the viewer reads it (com.armsx2.input.SonyPadLayout); these hold the corrected copy
+    // being dispatched, so it is not corrected twice.
+    private var sonyKeyInFlight: KeyEvent? = null
+    private var sonyMotionInFlight: MotionEvent? = null
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event !== sonyKeyInFlight) {
+            val fixed = com.armsx2.input.SonyPadLayout.fixKey(event)
+            if (fixed !== event) {
+                sonyKeyInFlight = fixed
+                try {
+                    return com.armsx2.input.SonyPadLayout.dispatchFixed(fixed) { dispatchKeyEvent(it) }
+                } finally { sonyKeyInFlight = null }
+            }
+        }
         val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
             event.isFromSource(InputDevice.SOURCE_DPAD)
@@ -765,6 +780,13 @@ class RemotePlayViewerActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event !== sonyMotionInFlight) {
+            val fixed = com.armsx2.input.SonyPadLayout.fixMotion(event)
+            if (fixed !== event) {
+                sonyMotionInFlight = fixed
+                try { return dispatchGenericMotionEvent(fixed) } finally { sonyMotionInFlight = null; fixed.recycle() }
+            }
+        }
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.deviceId >= 0) lastPadDevice = event.deviceId
         if (!leaveAsked.value && input.onMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)

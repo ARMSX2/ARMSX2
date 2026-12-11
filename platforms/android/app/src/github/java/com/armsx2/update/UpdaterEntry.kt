@@ -40,6 +40,7 @@ import androidx.lifecycle.withResumed
 import com.armsx2.BuildConfig
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
+import com.armsx2.input.SonyPadKeysHere
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.common.GlassPanel
 import com.armsx2.ui.common.SettingSwitchRow
@@ -221,6 +222,7 @@ fun UpdaterEntry() {
                 }
             },
             confirmButton = {
+                SonyPadKeysHere()
                 TextButton(onClick = {
                     scope.launch {
                         state = UpdateState.Downloading(0)
@@ -294,6 +296,7 @@ fun AutoUpdateGate() {
                 }
             },
             confirmButton = {
+                SonyPadKeysHere()
                 if (avail != null) {
                     TextButton(onClick = {
                         scope.launch {
@@ -322,7 +325,7 @@ fun AutoUpdateGate() {
             onDismissRequest = { state = UpdateState.Idle },
             title = { Text(str("update.title")) },
             text = { Text(s.msg, style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { TextButton(onClick = { state = UpdateState.Idle }) { Text(str("action.ok")) } },
+            confirmButton = { SonyPadKeysHere(); TextButton(onClick = { state = UpdateState.Idle }) { Text(str("action.ok")) } },
         )
     }
 }

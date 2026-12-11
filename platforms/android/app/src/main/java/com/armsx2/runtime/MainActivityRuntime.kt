@@ -3643,7 +3643,25 @@ open class MainActivityRuntime : ComponentActivity() {
         return true
     }
 
+    /** The corrected copy [SonyPadLayout] made of the event being dispatched, so its own
+     *  re-dispatch below is not corrected a second time. */
+    private var sonyKeyInFlight: KeyEvent? = null
+    private var sonyMotionInFlight: MotionEvent? = null
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A DualSense or DualShock 4 that Android delivers out of the standard layout (Bluetooth on
+        // phones whose kernel lacks the PlayStation driver: Circle and R1 as Button C / Z, every
+        // other face and shoulder button one place off) is put back first, so menus, binding,
+        // hotkeys and the game all see Cross as Cross. No-op for every other controller.
+        if (event !== sonyKeyInFlight) {
+            val fixed = com.armsx2.input.SonyPadLayout.fixKey(event)
+            if (fixed !== event) {
+                sonyKeyInFlight = fixed
+                try {
+                    return com.armsx2.input.SonyPadLayout.dispatchFixed(fixed) { dispatchKeyEvent(it) }
+                } finally { sonyKeyInFlight = null }
+            }
+        }
         // Before anything can consume it: whether the pad is driving the menus decides whether
         // selection highlights show at all.
         com.armsx2.ui.common.PadInput.onKey(event)
@@ -3666,6 +3684,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 ),
             )
         }
+        // Controller-input diagnostic (ARMSX2_JOYCON): dump the device once + this key, ahead of
+        // the menus below that take the pad, so the log shows every press.
+        logControllerDeviceOnce(event.deviceId)
+        logControllerKey(event)
         // Controller Preview (the Controls screen's, or PS2 Mode's): sample the press before PS2
         // Mode's menus or any nav/capture path can act on it, and while capture is on keep the
         // button from the menus. The system BACK key is left alone, and holding B hands the pad
@@ -3711,9 +3733,6 @@ open class MainActivityRuntime : ComponentActivity() {
         ) {
             dispatchGameplayKey(event, releaseOnly = true)
         }
-        // Controller-input diagnostic (ARMSX2_JOYCON): dump the device once + this key.
-        logControllerDeviceOnce(event.deviceId)
-        logControllerKey(event)
         // #254 Emulated USB keyboard. When a game runs with the USB HID keyboard
         // attached (Settings.usbKeyboard, e.g. EQOA / Konami-keyboard titles),
         // forward physical/Bluetooth keyboard key events to it. Gated so it only
@@ -4969,6 +4988,15 @@ open class MainActivityRuntime : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        // The same pads' sticks and triggers, moved back to where a standard pad has them (their
+        // analog triggers otherwise arrive on axes nothing reads as triggers). See dispatchKeyEvent.
+        if (ev !== sonyMotionInFlight) {
+            val fixed = com.armsx2.input.SonyPadLayout.fixMotion(ev)
+            if (fixed !== ev) {
+                sonyMotionInFlight = fixed
+                try { return dispatchGenericMotionEvent(fixed) } finally { sonyMotionInFlight = null; fixed.recycle() }
+            }
+        }
         com.armsx2.ui.common.PadInput.onMotion(ev)
         if (com.armsx2.ui.home.LibraryScreensaver.onMotion(ev)) return true
         // Controller-input diagnostic (ARMSX2_JOYCON): logged before ANY gate so it
@@ -5337,6 +5365,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 "  axis=%d (%s) src=0x%08x min=%.3f max=%.3f flat=%.3f fuzz=%.3f".format(
                     r.axis, MotionEvent.axisToString(r.axis), r.source, r.min, r.max, r.flat, r.fuzz))
         }
+        com.armsx2.input.SonyPadLayout.layoutOf(deviceId)?.let { joyconEmit("  corrected from $it") }
     }
 
     /** Throttled dump of every NON-ZERO axis on a controller motion event, so a reporter
@@ -5350,10 +5379,16 @@ open class MainActivityRuntime : ComponentActivity() {
         val now = SystemClock.uptimeMillis()
         if (now - lastJoyconMotionLogMs < 80) return
         val ranges = ev.device?.motionRanges ?: return
+        val axes = LinkedHashSet<Int>()
+        for (r in ranges) axes.add(r.axis)
+        // A corrected PlayStation pad's triggers are on axes its raw device may not list.
+        if (com.armsx2.input.SonyPadLayout.layoutOf(ev.deviceId) != null) {
+            axes.add(MotionEvent.AXIS_LTRIGGER); axes.add(MotionEvent.AXIS_RTRIGGER)
+        }
         val sb = StringBuilder()
-        for (r in ranges) {
-            val v = ev.getAxisValue(r.axis)
-            if (kotlin.math.abs(v) > 0.001f) sb.append(" %s=%.3f".format(MotionEvent.axisToString(r.axis), v))
+        for (axis in axes) {
+            val v = ev.getAxisValue(axis)
+            if (kotlin.math.abs(v) > 0.001f) sb.append(" %s=%.3f".format(MotionEvent.axisToString(axis), v))
         }
         if (sb.isEmpty()) return
         lastJoyconMotionLogMs = now
@@ -6264,6 +6299,7 @@ open class MainActivityRuntime : ComponentActivity() {
     private val axisPresenceCache = HashMap<Long, Boolean>()
     private fun deviceHasAxis(deviceId: Int, axis: Int): Boolean {
         com.armsx2.input.UsbPadInput.hasAxis(deviceId, axis)?.let { return it }
+        com.armsx2.input.SonyPadLayout.hasAxis(deviceId, axis)?.let { return it }
         if (axis < 0) return false
         return axisPresenceCache.getOrPut((deviceId.toLong() shl 32) or (axis.toLong() and 0xffffffffL)) {
             runCatching { InputDevice.getDevice(deviceId)?.getMotionRange(axis) }.getOrNull() != null
@@ -6406,13 +6442,16 @@ open class MainActivityRuntime : ComponentActivity() {
      *  controls (Auto mode) and the pause button while a pad is attached. */
     private val inputDeviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
+            com.armsx2.input.SonyPadLayout.forget(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceChanged(deviceId: Int) {
+            com.armsx2.input.SonyPadLayout.forget(deviceId)
             triggerAxisKeys.forgetDevice(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceRemoved(deviceId: Int) {
+            com.armsx2.input.SonyPadLayout.forget(deviceId, removed = true)
             triggerAxisKeys.forgetDevice(deviceId)
             com.armsx2.input.PadRouter.forgetDevice(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()

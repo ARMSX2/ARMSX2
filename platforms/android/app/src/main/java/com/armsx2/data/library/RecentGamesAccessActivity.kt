@@ -77,6 +77,9 @@ class RecentGamesAccessActivity : Activity() {
                 finish()
             }
             .show()
+            // A dialog is its own window: a scrambled PlayStation pad is put right there too, or
+            // Circle would allow and Cross would deny.
+            .also { com.armsx2.input.SonyPadWindows.correct(it.window) }
     }
 
     /** The caller's own display name, so the prompt names the app the user recognises rather than
