@@ -340,11 +340,13 @@ bool Placement::PrimeApplies(const Plan& plan, const PrimeSplit& split)
 {
 	if (split.prime == 0)
 		return false;
-	// Exactly as full: threads that outnumber the class are not confined to it (WithMasks), and the prime is not given.
+	// Exactly as full, or with the split no fuller: threads that outnumber the class are not confined to it (WithMasks),
+	// and the prime is not given.
 	int on_fast = 0;
 	for (u64 mask : plan.masks)
 		on_fast += (mask & split.prime) != 0;
-	return on_fast == Count(split.prime | split.rest);
+	const int processors = Count(split.prime | split.rest);
+	return plan.gs_split ? on_fast <= processors : on_fast == processors;
 }
 
 Placement::Plan Placement::FitPrime(Plan plan, const PrimeSplit& split, std::optional<Thread> owner)

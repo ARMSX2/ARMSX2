@@ -216,6 +216,12 @@ namespace Placement
 	/// prime; it trades it among them about a hundred times a second, and Spider-Man 3 then loses 16 to 21% of its
 	/// headroom. With fewer, the kernel's own balancing already puts the busiest thread there and pinning one cost
 	/// frame rate (EE on the prime without the split: -10.5% God of War II, -21.5% Ratchet & Clank UYA uncapped).
+	///
+	/// With the GS split it applies wherever the class holds the frame threads, fewer than its processors included. On
+	/// the Duo with all eight cores (four frame threads on five fast ones) the kernel gave cpu7 mostly to the EE; the back
+	/// thread, the standing owner, alone on it ran Spider-Man 3 2.3 to 2.4% faster with the limiter off. Which thread
+	/// owns it stays the arbiter's to decide (PlacementController): on the SD865 with the split, Ratchet & Clank UYA ran
+	/// at 146 to 148 fps uncapped with the EE on the prime, where the arbiter puts it, and 128 with the back thread there.
 	bool PrimeApplies(const Plan& plan, const PrimeSplit& split);
 
 	/// `plan` with its prime set or cleared by the rule above. The owner is the plan's own if it may own the prime,

@@ -35,6 +35,9 @@ namespace
 
 	// SD865: 4 A55 (cpu0-3), 3 A77 (cpu4-6), the A77 prime (cpu7). Two classes: 0xF0, then 0x0F.
 	const std::vector<u32> kSd865 = {284, 284, 284, 284, 871, 871, 871, 1024};
+	// Retroid Duo: 3 A520 (cpu0-2, an estimate), 4 A720 (cpu3-6) and the A720 prime (cpu7) as read off the device. Two
+	// classes: 0xF8, then 0x07.
+	const std::vector<u32> kDuo = {280, 280, 280, 854, 854, 854, 854, 1024};
 
 	HostView View(const std::vector<u32>& capacity, std::optional<u64> bound = std::nullopt)
 	{
@@ -3352,6 +3355,27 @@ TEST(PlacementPrime, OnUyasShapeTheEeTakesThePrimeAtTheFirstWindow)
 	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
 	EXPECT_EQ(ProcessorMasks(rig.in_effect)[Idx(Thread::EE)], 0x80u);
 	EXPECT_EQ(ProcessorMasks(rig.in_effect)[Idx(Thread::GSBack)], 0x70u);
+}
+
+TEST(PlacementPrime, OnTheDuoWithTheSplitTheArbiterMovesThePrimeOffTheBackThread)
+{
+	// The Duo with all eight cores and the split: four frame threads on five fast cores, the prime given and the back
+	// thread its standing owner. Which thread should own it depends on the game, so the arbiter moves it as on the
+	// SD865: the EE's 900 ms a second on an A720 at 854 is 751 on the prime, 251 above the back thread's 500.
+	Rig rig = SplitRig();
+	rig.host = View(kDuo);
+	rig.demand = FrameDemand(900, 300, 500, 400);
+	const Plan standing = StandingLayout(rig.host, rig.limits);
+	ASSERT_EQ(standing.prime, 0x80u);
+	ASSERT_EQ(standing.prime_owner, Thread::GSBack);
+	rig.Begin(standing);
+	rig.FeedFor(30.0);
+	ASSERT_EQ(PrimeActions(rig).size(), 1u);
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
+	const std::array<u64, kThreadCount> masks = ProcessorMasks(rig.in_effect);
+	EXPECT_EQ(masks[Idx(Thread::EE)], 0x80u);
+	for (const Thread t : {Thread::GSFront, Thread::GSBack, Thread::VU1})
+		EXPECT_EQ(masks[Idx(t)], 0x78u);
 }
 
 TEST(PlacementPrime, AChallengerTakesThePrimeOnlyAboveTheMarginForThreeWindowsInARow)

@@ -468,7 +468,8 @@ TEST(PlacementStanding, AClassIsNeverGivenMoreFrameThreadsThanItHasProcessors)
 	// Where the frame threads outnumber the fast classes' processors they are not confined there: they get the whole
 	// allowed set, as master leaves them. Confined, EE, GS and VU1 on the RG 55G1's two A78s each waited 190 to 330 ms of
 	// every second for a processor (unconfined by hand 15 to 36) and God of War II ran at 57.6 fps against 58.4. The
-	// prime rule applies only where they fit: a class exactly as full as it has processors.
+	// prime rule applies only where they fit: a class exactly as full as it has processors, or with the split one no
+	// fuller (the Duo and the Nova, four frame threads on five fast cores).
 	const Device kOnePlusTwo{"1+2+4", {{0, 4, 300}, {4, 2, 870}, {6, 1, 1024}}};
 	struct Row
 	{
@@ -484,9 +485,9 @@ TEST(PlacementStanding, AClassIsNeverGivenMoreFrameThreadsThanItHasProcessors)
 		{"MQ65 cpu0-5", View(kMq65, 0x3F), {0x30, 0x3F, 0x3F}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
 		{"RG477V", View(kRg477v), {0xF0, 0xF0, 0xF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
 		{"RG55G1", View(kRg55g1), {0xC0, 0xFF, 0xFF}, {0x3F, 0x3F, 0x3F}, {0, 0, 0}},
-		{"Duo", View(kDuo), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0}},
-		{"Duo cpu3-7", View(kDuo, 0xF8), {0xF8, 0xF8, 0xF8}, {0xF8, 0xF8, 0xF8}, {0, 0, 0}},
-		{"Nova", View(kNova), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0}},
+		{"Duo", View(kDuo), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0x80}},
+		{"Duo cpu3-7", View(kDuo, 0xF8), {0xF8, 0xF8, 0xF8}, {0xF8, 0xF8, 0xF8}, {0, 0, 0x80}},
+		{"Nova", View(kNova), {0xF8, 0xF8, 0xF8}, {0x07, 0x07, 0x07}, {0, 0, 0x80}},
 		{"M2Max", View(kM2Max), {0xFF0, 0xFF0, 0xFF0}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
 		{"RK3562", View(kRk3562), {0x0F, 0x0F, 0x0F}, {0x0F, 0x0F, 0x0F}, {0, 0, 0}},
 		{"1+2+4", View(kOnePlusTwo), {0x70, 0x70, 0x7F}, {0x0F, 0x0F, 0x0F}, {0, 0x40, 0}},
@@ -828,6 +829,132 @@ TEST(PlacementPrime, AThreeThreadLoadKeepsAllThreeOffEachOthersProcessor)
 			}
 		}
 	}
+}
+
+// --- the prime with the GS split ---
+
+TEST(PlacementPrime, WithTheSplitTheBackThreadHasThePrimeWhereverTheBigClassHoldsTheFrameThreads)
+{
+	// The Duo and the Nova with all eight cores allowed: four frame threads on five fast cores, a class with room. With the
+	// split the prime is given all the same, the back thread its standing owner. On the Duo the kernel otherwise gave
+	// cpu7 mostly to the EE, and the back thread alone on it ran Spider-Man 3 2.3 to 2.4% faster with the limiter off.
+	// The Duo's foreground cpuset, cpu3-7, is one class with the prime in it.
+	const Limits split = Structure(false, true, true);
+	struct Row
+	{
+		const char* name;
+		HostView view;
+		u64 helpers; // without the prime, as the applier gives them
+	};
+	const Row rows[] = {
+		{"Duo", View(kDuo), 0x07},
+		{"Nova", View(kNova), 0x07},
+		{"Duo cpu3-7", View(kDuo, 0xF8), 0x78},
+	};
+	for (const Row& r : rows)
+	{
+		const Plan plan = StandingLayout(r.view, split);
+		ASSERT_EQ(plan.prime, 0x80u) << r.name;
+		EXPECT_EQ(plan.prime_owner, Thread::GSBack) << r.name;
+		const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+		EXPECT_EQ(masks[static_cast<size_t>(Thread::GSBack)], 0x80u) << r.name;
+		for (const Thread t : {Thread::EE, Thread::GSFront, Thread::VU1})
+			EXPECT_EQ(masks[static_cast<size_t>(t)], 0x78u) << r.name;
+		EXPECT_EQ(plan.helper_mask & ~plan.prime, r.helpers) << r.name;
+		EXPECT_TRUE(IsValid(plan, r.view, split)) << r.name;
+		// Every plan the planner offers with the split, fewer frame threads included, gives it to the back thread first.
+		for (const Plan& p : RankPlans(r.view, {}, std::nullopt))
+		{
+			if (!p.gs_split)
+				continue;
+			EXPECT_EQ(p.prime, 0x80u) << r.name;
+			EXPECT_EQ(p.prime_owner, Thread::GSBack) << r.name;
+		}
+	}
+}
+
+TEST(PlacementPrime, WithTheSplitAndTheIopThreadTheDuoIsAsBefore)
+{
+	// Five frame threads on the Duo's five fast processors: the class is exactly full, the back thread has the prime.
+	const HostView view = View(kDuo);
+	const Limits limits = Structure(true, true, true);
+	const Plan plan = StandingLayout(view, limits);
+	ASSERT_EQ(plan.prime, 0x80u);
+	EXPECT_EQ(plan.prime_owner, Thread::GSBack);
+	const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+	EXPECT_EQ(masks[static_cast<size_t>(Thread::GSBack)], 0x80u);
+	for (const Thread t : {Thread::EE, Thread::GSFront, Thread::VU1, Thread::IOP})
+		EXPECT_EQ(masks[static_cast<size_t>(t)], 0x78u);
+	EXPECT_EQ(plan.helper_mask, 0x07u);
+}
+
+TEST(PlacementPrime, WithoutAPrimeTheSplitReservesNothing)
+{
+	// No prime, no processor alone: the RG 477V (cpu7 3% faster than cpu4-6), the MQ65 and the Duo in cpu3-6 (four alike).
+	// On the RG 477V the back thread alone on cpu7 took it from VU1, Sly 3's busiest thread, and Sly 3 ran 2.8% slower
+	// with the limiter off.
+	struct Row
+	{
+		const char* name;
+		HostView view;
+		u64 fast;
+	};
+	const Row rows[] = {
+		{"RG477V", View(kRg477v), 0xF0},
+		{"MQ65", View(kMq65), 0xF0},
+		{"Duo cpu3-6", View(kDuo, 0x78), 0x78},
+	};
+	for (const Row& r : rows)
+	{
+		for (const bool iop : {false, true})
+		{
+			const Limits limits = Structure(iop, true, true);
+			const Plan plan = StandingLayout(r.view, limits);
+			ASSERT_TRUE(plan.gs_split) << r.name;
+			EXPECT_EQ(plan.prime, 0u) << r.name;
+			const std::array<u64, kThreadCount> masks = ThreadMasks(plan);
+			for (const Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+				EXPECT_EQ(masks[static_cast<size_t>(t)], r.fast) << r.name;
+			EXPECT_EQ(ProcessorMasks(plan), plan.masks) << r.name << ": nothing is taken out of any mask";
+		}
+	}
+}
+
+TEST(PlacementPrime, OnTheSd865WithTheSplitAndTheVu1ThreadTheMasksAreMasters)
+{
+	// Four frame threads fill the four big cores: the prime rule applied before, and the masks are the same, the arbiter's
+	// owners included. With the IOP thread on it goes to the little cores, as before.
+	const HostView view = View(kSd865);
+	for (const bool iop : {false, true})
+	{
+		const Limits limits = Structure(iop, true, true);
+		for (const Thread owner : {Thread::GSBack, Thread::EE, Thread::GSFront, Thread::VU1})
+		{
+			Plan current = StandingLayout(view, limits);
+			current.prime_owner = owner;
+			const Plan plan = RankPlans(view, limits, current).front();
+			ASSERT_EQ(plan.prime, 0x80u);
+			EXPECT_EQ(plan.prime_owner, owner);
+			const std::array<u64, kThreadCount> masks = ProcessorMasks(plan);
+			for (const Thread t : {Thread::EE, Thread::GSFront, Thread::GSBack, Thread::VU1})
+				EXPECT_EQ(masks[static_cast<size_t>(t)], t == owner ? 0x80u : 0x70u);
+			EXPECT_EQ(masks[static_cast<size_t>(Thread::IOP)], iop ? 0x0Fu : 0u);
+			EXPECT_EQ(plan.helper_mask, 0x0Fu);
+		}
+	}
+}
+
+TEST(PlacementPrime, OnTheSd865WithTheSplitAndNoVu1ThreadTheBackThreadHasThePrime)
+{
+	// Three frame threads on four big cores: with the split the prime is given, where before it was nobody's.
+	const HostView view = View(kSd865);
+	const Plan plan = StandingLayout(view, Structure(false, true, false));
+	ASSERT_EQ(plan.prime, 0x80u);
+	EXPECT_EQ(plan.prime_owner, Thread::GSBack);
+	const std::array<u64, kThreadCount> masks = ProcessorMasks(plan);
+	EXPECT_EQ(masks[static_cast<size_t>(Thread::GSBack)], 0x80u);
+	EXPECT_EQ(masks[static_cast<size_t>(Thread::EE)], 0x70u);
+	EXPECT_EQ(masks[static_cast<size_t>(Thread::GSFront)], 0x70u);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
