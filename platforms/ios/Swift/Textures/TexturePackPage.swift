@@ -16,6 +16,28 @@ struct TexturePackPage: View {
     private var canInstall: Bool { model.active == nil && action != .installed }
 
     var body: some View {
+        VStack(spacing: 0) {
+            form
+            buttons
+        }
+        .controllerAccessibilityNavigation(
+            controllerInput: controllerInput,
+            scopeKey: "texture-pack",
+            priority: 720,
+            onBack: {
+                dismiss()
+                return true
+            },
+            usesExplicitTargetGeometryOnly: true,
+            focusScrollBehavior: .maintainWithinViewport,
+            focusTopAlignmentMargin: 20,
+            focusBottomAlignmentMargin: 20,
+            preferredInitialFocusLabel: canInstall ? "texture-pack.action" : "texture-pack.close",
+            declaredTargetOrder: targets
+        )
+    }
+
+    private var form: some View {
         SettingsForm {
             Section {
                 banner
@@ -56,22 +78,6 @@ struct TexturePackPage: View {
             }
         }
         .settingsPageSurface()
-        .safeAreaInset(edge: .bottom) { buttons }
-        .controllerAccessibilityNavigation(
-            controllerInput: controllerInput,
-            scopeKey: "texture-pack",
-            priority: 720,
-            onBack: {
-                dismiss()
-                return true
-            },
-            usesExplicitTargetGeometryOnly: true,
-            focusScrollBehavior: .maintainWithinViewport,
-            focusTopAlignmentMargin: 20,
-            focusBottomAlignmentMargin: 20,
-            preferredInitialFocusLabel: canInstall ? "texture-pack.action" : "texture-pack.close",
-            declaredTargetOrder: targets
-        )
     }
 
     private var targets: [String] {
@@ -213,22 +219,26 @@ struct TexturePackPage: View {
             HStack(spacing: 12) {
                 Button(settings.localized("Close")) { dismiss() }
                     .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
                     .controllerAccessibilityActionTarget(id: "texture-pack.close", label: settings.localized("Close")) {
                         dismiss()
                     }
                 // Dimmed, not disabled: a disabled button leaves the controller graph and strands focus.
-                Button(action: install) {
-                    Label(actionTitle, systemImage: "arrow.down.circle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .opacity(canInstall ? 1 : 0.45)
-                .controllerAccessibilityActionTarget(id: "texture-pack.action", label: actionTitle, action: install)
+                Button(actionTitle, action: install)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                    .opacity(canInstall ? 1 : 0.45)
+                    .controllerAccessibilityActionTarget(id: "texture-pack.action", label: actionTitle, action: install)
             }
         }
-        .padding(16)
-        .background(.bar)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+        .overlay(alignment: .top) {
+            OverlayTheme.separator.frame(height: 0.5)
+        }
     }
 
     private var actionTitle: String {
