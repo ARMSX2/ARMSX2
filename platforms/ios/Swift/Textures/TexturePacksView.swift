@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-// Every installed pack, or only one game's when serial is set, with options below them.
+// Downloads, imports and the packs the browser can't remove, or only one game's when serial is set, with options below them.
 struct TexturePacksView<Options: View>: View {
     private let serial: String?
     private let options: Options
@@ -58,21 +58,15 @@ struct TexturePacksView<Options: View>: View {
                 .disabled(importing)
             }
 
-            card {
-                if importing {
-                    ProgressView(settings.localized("Installing..."))
-                        .frame(maxWidth: .infinity)
-                }
-                if let packs {
-                    if packs.isEmpty && !importing {
-                        ContentUnavailableView(settings.localized("No texture packs installed."), systemImage: "photo.stack")
+            if importing || !listed.isEmpty {
+                card {
+                    if importing {
+                        ProgressView(settings.localized("Installing..."))
                             .frame(maxWidth: .infinity)
                     }
-                    ForEach(packs) { pack in
+                    ForEach(listed) { pack in
                         row(pack, running: pack.serial == running)
                     }
-                } else {
-                    ProgressView()
                 }
             }
 
@@ -139,7 +133,7 @@ struct TexturePacksView<Options: View>: View {
 
     private var packTargets: [String] {
         TextureCatalogCard.targets(prefix: targetPrefix, model: catalog) + (importing ? [] : ["\(targetPrefix).import"])
-            + (packs ?? []).map { "\(targetPrefix).remove.\($0.id)" }
+            + listed.map { "\(targetPrefix).remove.\($0.id)" }
     }
 
     private func confirmRemoval(_ pack: TexturePack) {
@@ -191,6 +185,14 @@ struct TexturePacksView<Options: View>: View {
         titles[pack.serial.uppercased()] ?? pack.serial
     }
 
+    // The browser uninstalls the packs it has a page for; the rest, imports included, are listed here.
+    private var listed: [TexturePack] {
+        guard let pages = catalog.packs.map({ Set($0.map(\.id)) }) else {
+            return (packs ?? []).filter { $0.catalogIDs.isEmpty || catalog.failed }
+        }
+        return (packs ?? []).filter { !$0.catalogIDs.contains(where: pages.contains) }
+    }
+
     private func reload() async {
         let root = TexturePackLibrary.root
         let (found, names) = await Task.detached(priority: .utility) {
@@ -228,7 +230,7 @@ struct TexturePacksView<Options: View>: View {
 
     private func remove(_ pack: TexturePack) async {
         do {
-            try await Task.detached(priority: .utility) { try TexturePackLibrary.remove(pack) }.value
+            try await Task.detached(priority: .utility) { try TexturePackLibrary.remove(pack.folder) }.value
         } catch {
             fail("\(settings.localized("Some files could not be removed:"))\n\(error.localizedDescription)")
         }
