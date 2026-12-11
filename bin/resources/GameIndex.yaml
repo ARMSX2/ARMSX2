@@ -35270,8 +35270,8 @@ SLPM-55238:
   name-en: "Fate - Unlimited Codes [Best Price]"
   region: "NTSC-J"
   compat: 5
-  roundModes:
-    eeRoundMode: 0 # Fixes bow porjectile trajectories.
+  clampModes:
+    eeClampMode: 3 # Archer's Trap Shot arrow reaches the opponent.
 SLPM-55239:
   name: "デス・コネクション"
   name-sort: "です こねくしょん"
