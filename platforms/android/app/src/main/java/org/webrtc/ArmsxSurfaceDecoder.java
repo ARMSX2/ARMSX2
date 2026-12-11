@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit;
  * WebRTC is still told of each frame shown, as a frame with a size and no pixels, so its
  * statistics stay true. If the codec will not start on the screen, the stock decoder takes over
  * for the rest of the session.
+ *
+ * A codec that went on taking frames after it had shown some, and then showed none for
+ * {@link #STALL_MS}, is started again from the next key frame: it would otherwise never be told
+ * apart from a stream with nothing to show, and the picture would stay as it was.
  */
 public class ArmsxSurfaceDecoder implements VideoDecoder {
   private static final String TAG = "ArmsxSurfaceDecoder";
@@ -39,6 +43,10 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
   // many frames without showing one.
   private static final int MAX_FAILURES = 3;
   private static final int MAX_FRAMES_UNSHOWN = 120;
+  // A codec that has shown frames is stuck when this many frames went in, over at least this long,
+  // since the last one it showed. Both, so a slow stream or a pause in it is no stall.
+  private static final int STALL_FRAMES = 30;
+  private static final long STALL_MS = 1_500;
   // Frames the codec dropped never come out; their records go after this many.
   private static final int MAX_IN_CODEC = 32;
 
@@ -134,8 +142,13 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
       Surface surface = output.surface();
       Running current = running;
       if (current != null) {
-        boolean failed = current.broken
+        boolean stalled = current.stalled();
+        boolean failed = current.broken || stalled
             || (!current.showedFrames && current.framesQueued >= MAX_FRAMES_UNSHOWN);
+        if (stalled) {
+          Logging.w(TAG, codecName + " showed no frame for " + STALL_MS + " ms with "
+              + current.queuedSinceShown.get() + " frames in; starting it again on a key frame");
+        }
         if (failed || surface != current.surface
             || (key && (width != current.width || height != current.height))) {
           drop(current, failed);
@@ -287,6 +300,7 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
       codec.queued(presentationUs, frame.rotation);
       codec.codec.queueInputBuffer(index, 0, size, presentationUs, 0);
       codec.framesQueued++;
+      codec.queuedSinceShown.incrementAndGet();
       return true;
     } catch (IllegalStateException e) {
       Logging.e(TAG, "Decoder refused a frame", e);
@@ -349,6 +363,11 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
     volatile boolean showedFrames;
     // Decoder thread.
     int framesQueued;
+    // Frames put in since the codec last showed one (decoder thread counts, output thread starts
+    // over), and when it last did (SystemClock.elapsedRealtime, ms; the start until the first).
+    final java.util.concurrent.atomic.AtomicInteger queuedSinceShown =
+        new java.util.concurrent.atomic.AtomicInteger();
+    volatile long lastShownAt = SystemClock.elapsedRealtime();
 
     private final Callback callback;
     // Frames in the codec, oldest first: presentation time (us), when it went in (ms), rotation.
@@ -366,6 +385,15 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
       this.shownWidth = width;
       this.shownHeight = height;
       this.thread = new Thread(this::show, "rp-video-out");
+    }
+
+    /**
+     * Whether the codec showed frames and then stopped, while frames kept going in. Never true
+     * before its first frame (that is MAX_FRAMES_UNSHOWN's) or for a stream with little to send.
+     */
+    boolean stalled() {
+      return showedFrames && queuedSinceShown.get() >= STALL_FRAMES
+          && SystemClock.elapsedRealtime() - lastShownAt >= STALL_MS;
     }
 
     synchronized void queued(long presentationUs, int rotation) {
@@ -476,6 +504,8 @@ public class ArmsxSurfaceDecoder implements VideoDecoder {
       callback.onDecodedFrame(shown, decodeMs, null);
       shown.release();
       showedFrames = true;
+      lastShownAt = now;
+      queuedSinceShown.set(0);
       output.frameShown();
     }
   }
