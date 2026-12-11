@@ -122,25 +122,27 @@ static NSString* ARMSX2UnpackTextureZip(NSURL* archiveURL, NSURL* staging, unsig
     std::vector<char> chunk(256 * 1024);
     unsigned long long written = 0;
     for (size_t n = 0; n < paths.size(); n++) {
-        NSURL* destination = [staging URLByAppendingPathComponent:@(paths[n].c_str()) isDirectory:NO];
-        auto file = zip_fopen_index_managed(zf.get(), indices[n], 0);
-        [manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-        std::FILE* out = file ? std::fopen(destination.path.fileSystemRepresentation, "wb") : nullptr;
-        bool ok = out != nullptr;
-        zip_uint64_t size = 0;
-        zip_int64_t got = 0;
-        while (ok && (got = zip_fread(file.get(), chunk.data(), chunk.size())) > 0) {
-            size += static_cast<zip_uint64_t>(got);
-            written += static_cast<unsigned long long>(got);
-            if (written + kSpareBytes > available) {
-                std::fclose(out);
-                return [NSString stringWithFormat:@"%@ does not fit in the free space.", name];
+        @autoreleasepool {
+            NSURL* destination = [staging URLByAppendingPathComponent:@(paths[n].c_str()) isDirectory:NO];
+            auto file = zip_fopen_index_managed(zf.get(), indices[n], 0);
+            [manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+            std::FILE* out = file ? std::fopen(destination.path.fileSystemRepresentation, "wb") : nullptr;
+            bool ok = out != nullptr;
+            zip_uint64_t size = 0;
+            zip_int64_t got = 0;
+            while (ok && (got = zip_fread(file.get(), chunk.data(), chunk.size())) > 0) {
+                size += static_cast<zip_uint64_t>(got);
+                written += static_cast<unsigned long long>(got);
+                if (written + kSpareBytes > available) {
+                    std::fclose(out);
+                    return [NSString stringWithFormat:@"%@ does not fit in the free space.", name];
+                }
+                ok = size <= kMaxTextureBytes && std::fwrite(chunk.data(), 1, static_cast<size_t>(got), out) == static_cast<size_t>(got);
             }
-            ok = size <= kMaxTextureBytes && std::fwrite(chunk.data(), 1, static_cast<size_t>(got), out) == static_cast<size_t>(got);
+            ok = (!out || std::fclose(out) == 0) && ok && got == 0;
+            if (!ok)
+                return [NSString stringWithFormat:@"Could not unpack %s from %@.", paths[n].c_str(), name];
         }
-        ok = (!out || std::fclose(out) == 0) && ok && got == 0;
-        if (!ok)
-            return [NSString stringWithFormat:@"Could not unpack %s from %@.", paths[n].c_str(), name];
     }
     return nil;
 }
@@ -172,52 +174,54 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
     // The frame header's size is optional and can lie, so the real bytes are counted as they land.
     unsigned long long entries = 0, written = 0;
     const bool ok = TexturePackTar::Read(read, [&](const std::string& entry_name, uint64_t size) {
-        if (++entries > kMaxEntries) {
-            error = "it has more than " + std::to_string(kMaxEntries) + " entries";
-            return false;
-        }
-        const TexturePackPaths::Entry entry = TexturePackPaths::Classify(entry_name);
-        if (entry.kind == TexturePackPaths::Kind::Unsafe) {
-            error = "it contains an unsafe entry: " + entry_name;
-            return false;
-        }
-        if (!serial)
-            serial = TexturePackPaths::SerialFolderIn(entry_name);
-
-        std::FILE* file = nullptr;
-        if (entry.kind == TexturePackPaths::Kind::Texture) {
-            if (size > kMaxTextureBytes || !destinations.insert(TexturePackPaths::Lower(entry.path)).second) {
-                error = "it holds an oversized or repeated file: " + entry.path;
+        @autoreleasepool {
+            if (++entries > kMaxEntries) {
+                error = "it has more than " + std::to_string(kMaxEntries) + " entries";
                 return false;
             }
-            NSURL* destination = [staging URLByAppendingPathComponent:@(entry.path.c_str()) isDirectory:NO];
-            [manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-            file = std::fopen(destination.path.fileSystemRepresentation, "wb");
-            if (!file) {
+            const TexturePackPaths::Entry entry = TexturePackPaths::Classify(entry_name);
+            if (entry.kind == TexturePackPaths::Kind::Unsafe) {
+                error = "it contains an unsafe entry: " + entry_name;
+                return false;
+            }
+            if (!serial)
+                serial = TexturePackPaths::SerialFolderIn(entry_name);
+
+            std::FILE* file = nullptr;
+            if (entry.kind == TexturePackPaths::Kind::Texture) {
+                if (size > kMaxTextureBytes || !destinations.insert(TexturePackPaths::Lower(entry.path)).second) {
+                    error = "it holds an oversized or repeated file: " + entry.path;
+                    return false;
+                }
+                NSURL* destination = [staging URLByAppendingPathComponent:@(entry.path.c_str()) isDirectory:NO];
+                [manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+                file = std::fopen(destination.path.fileSystemRepresentation, "wb");
+                if (!file) {
+                    error = "could not write " + entry.path;
+                    return false;
+                }
+                paths.push_back(entry.path);
+            }
+
+            uint64_t left = size;
+            bool wrote = true;
+            while (left > 0) {
+                const size_t n = static_cast<size_t>(std::min<uint64_t>(left, chunk.size()));
+                if (!read(chunk.data(), n))
+                    break;
+                if (file && (written += n) + kSpareBytes > available) {
+                    std::fclose(file);
+                    error = "it does not fit in the free space";
+                    return false;
+                }
+                wrote = wrote && (!file || std::fwrite(chunk.data(), 1, n, file) == n);
+                left -= n;
+            }
+            wrote = (!file || std::fclose(file) == 0) && wrote;
+            if (!wrote)
                 error = "could not write " + entry.path;
-                return false;
-            }
-            paths.push_back(entry.path);
+            return wrote && left == 0;
         }
-
-        uint64_t left = size;
-        bool wrote = true;
-        while (left > 0) {
-            const size_t n = static_cast<size_t>(std::min<uint64_t>(left, chunk.size()));
-            if (!read(chunk.data(), n))
-                break;
-            if (file && (written += n) + kSpareBytes > available) {
-                std::fclose(file);
-                error = "it does not fit in the free space";
-                return false;
-            }
-            wrote = wrote && (!file || std::fwrite(chunk.data(), 1, n, file) == n);
-            left -= n;
-        }
-        wrote = (!file || std::fclose(file) == 0) && wrote;
-        if (!wrote)
-            error = "could not write " + entry.path;
-        return wrote && left == 0;
     }, error);
     if (!ok)
         return [NSString stringWithFormat:@"Could not unpack %@: %s", name, error.c_str()];
@@ -260,13 +264,15 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
     NSError* moveError = nil;
     bool moved = true;
     for (const std::string& path : paths) {
-        NSURL* from = [staging URLByAppendingPathComponent:@(path.c_str()) isDirectory:NO];
-        NSURL* to = [target URLByAppendingPathComponent:@(path.c_str()) isDirectory:NO];
-        [manager removeItemAtURL:to error:nil];
-        if (![manager createDirectoryAtURL:to.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&moveError] ||
-            ![manager moveItemAtURL:from toURL:to error:&moveError]) {
-            moved = false;
-            break;
+        @autoreleasepool {
+            NSURL* from = [staging URLByAppendingPathComponent:@(path.c_str()) isDirectory:NO];
+            NSURL* to = [target URLByAppendingPathComponent:@(path.c_str()) isDirectory:NO];
+            [manager removeItemAtURL:to error:nil];
+            if (![manager createDirectoryAtURL:to.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&moveError] ||
+                ![manager moveItemAtURL:from toURL:to error:&moveError]) {
+                moved = false;
+                break;
+            }
         }
     }
     [manager removeItemAtURL:staging error:nil];
