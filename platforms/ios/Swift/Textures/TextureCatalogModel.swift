@@ -39,6 +39,7 @@ final class TextureCatalogModel: Identifiable {
     // Nil while the active pack unpacks, which can't be cancelled.
     private(set) var progress: Progress?
     private(set) var finished: String?
+    private(set) var finishedLive = false
     private var loading = false
     private var job: Task<Void, Never>?
     private var settings: SettingsStore { .shared }
@@ -143,9 +144,12 @@ final class TextureCatalogModel: Identifiable {
                                                        in: root.appendingPathComponent("\(serial)/replacements"))
             }.value
             marks[pack.id] = "\(pack.id) \(pack.revision) \(pack.sha256)"
-            finished = pack.id
             settings.loadTextureReplacements = true
-            if serial == ARMSX2Bridge.currentTextureSerial() {
+            // Turning the setting on reloads the running game as well; only that game's own "off" keeps the pack out.
+            finishedLive = serial == ARMSX2Bridge.currentTextureSerial()
+                && ARMSX2Bridge.getPerGameINIBoolForCurrentGame("EmuCore/GS", key: "LoadTextureReplacements", defaultValue: true)
+            finished = pack.id
+            if finishedLive {
                 ARMSX2Bridge.reloadTextureReplacements()
             }
         } catch is CancellationError {

@@ -207,7 +207,7 @@ struct TexturePackPage: View {
                     ProgressView(settings.localized("Installing..."))
                 }
             } else if model.finished == pack.id {
-                Text(settings.localized("Installed. Restart the game to apply."))
+                Text(settings.localized(model.finishedLive ? "Installed. The new textures are on now." : "Installed. It loads when you start the game."))
                     .font(.footnote)
             }
             HStack(spacing: 12) {
