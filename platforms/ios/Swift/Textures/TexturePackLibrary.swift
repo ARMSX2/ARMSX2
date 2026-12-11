@@ -40,7 +40,7 @@ enum TexturePackLibrary {
         let serialFolders = (try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
         let lines = serialFolders.flatMap { markedLines(in: $0.appendingPathComponent("replacements", isDirectory: true)) }
-        return Dictionary(lines.map { (packID($0), $0) }) { first, _ in first }
+        return Dictionary(lines.map { (packID($0), $0) }) { revision(of: $0) >= revision(of: $1) ? $0 : $1 }
     }
 
     // Catalog packs can be downloaded again, so they stay out of iCloud backup. An import can't, and
@@ -97,6 +97,12 @@ enum TexturePackLibrary {
 
     private static func packID(_ line: String) -> String {
         String(line.prefix { $0 != " " })
+    }
+
+    // A multi-region pack can sit in two serial folders; the newer copy wins, and a bare id counts as current.
+    private static func revision(of line: String) -> Int {
+        let fields = line.split(separator: " ")
+        return fields.count >= 3 ? Int(fields[1]) ?? .max : .max
     }
 
     private static func size(of folder: URL) -> Int64 {
