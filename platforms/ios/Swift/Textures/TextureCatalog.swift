@@ -116,11 +116,13 @@ enum TextureCatalog {
     }
 
     static func sorted(_ packs: [TextureCatalogPack], by sort: TextureSort) -> [TextureCatalogPack] {
-        let key = { (p: TextureCatalogPack) -> [String] in
+        // Keys once per pack, not per comparison: this runs on every search keystroke.
+        packs.map { p -> ([String], TextureCatalogPack) in
             let fields = [p.gameTitle, p.lowestSerial, p.name].map { $0.lowercased() }
-            return sort == .serial ? [fields[1], fields[0], fields[2]] : fields
+            return (sort == .serial ? [fields[1], fields[0], fields[2]] : fields, p)
         }
-        return packs.sorted { key($0).lexicographicallyPrecedes(key($1)) }
+        .sorted { $0.0.lexicographicallyPrecedes($1.0) }
+        .map(\.1)
     }
 
     static func contextFirst(_ packs: [TextureCatalogPack], context: String?) -> [TextureCatalogPack] {
