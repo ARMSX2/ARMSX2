@@ -23,7 +23,7 @@ while let command = commands.popFirst() {
     case "import":
         try TexturePackLibrary.markImport(in: root.appendingPathComponent("\\(commands.popFirst()!)/replacements"))
     default:
-        try TexturePackLibrary.remove(TexturePackLibrary.installed(in: root).first { $0.serial == command }!)
+        try TexturePackLibrary.remove(TexturePackLibrary.installed(in: root).first { $0.serial == command }!.folder)
     }
 }
 print(TexturePackLibrary.installed(in: root).sorted { $0.serial < $1.serial }.map { pack in

@@ -39,6 +39,7 @@ final class TextureCatalogModel: Identifiable {
     // Nil while the active pack unpacks, which can't be cancelled.
     private(set) var progress: Progress?
     private(set) var finished: String?
+    private(set) var removing = false
     private(set) var finishedLive = false
     private var loading = false
     private var job: Task<Void, Never>?
@@ -92,6 +93,33 @@ final class TextureCatalogModel: Identifiable {
 
     func cancel() {
         job?.cancel()
+    }
+
+    func installedFolders(of pack: TextureCatalogPack) async -> (folders: [URL], shared: Bool) {
+        let root = TexturePackLibrary.root
+        return await Task.detached(priority: .utility) { TexturePackLibrary.folders(holding: pack.id, in: root) }.value
+    }
+
+    func uninstall(_ pack: TextureCatalogPack) async {
+        guard active == nil else { return }
+        active = pack.id
+        removing = true
+        defer {
+            active = nil
+            removing = false
+        }
+        let folders = await installedFolders(of: pack).folders
+        do {
+            try await Task.detached(priority: .utility) { try folders.forEach(TexturePackLibrary.remove) }.value
+        } catch {
+            fail("\(settings.localized("Some files could not be removed:"))\n\(error.localizedDescription)")
+        }
+        if finished == pack.id { finished = nil }
+        let running = ARMSX2Bridge.currentTextureSerial()
+        if folders.contains(where: { $0.deletingLastPathComponent().lastPathComponent == running }) {
+            ARMSX2Bridge.reloadTextureReplacements()
+        }
+        await refreshInstalled()
     }
 
     private func fail(_ message: String) {

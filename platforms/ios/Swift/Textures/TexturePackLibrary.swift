@@ -7,6 +7,7 @@ struct TexturePack: Identifiable, Equatable, Sendable {
     let serial: String
     let folder: URL
     let bytes: Int64
+    let catalogIDs: [String]
 
     var id: String { serial }
 }
@@ -22,18 +23,32 @@ enum TexturePackLibrary {
             guard fileManager.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
                 return nil
             }
-            return TexturePack(serial: serialFolder.lastPathComponent, folder: folder, bytes: size(of: folder))
+            return TexturePack(serial: serialFolder.lastPathComponent, folder: folder, bytes: size(of: folder),
+                               catalogIDs: markedLines(in: folder).map(packID))
         }
     }
 
     // Dumps live next to the pack, so the serial folder only goes once nothing else is in it.
-    static func remove(_ pack: TexturePack) throws {
+    static func remove(_ folder: URL) throws {
         let fileManager = FileManager.default
-        try fileManager.removeItem(at: pack.folder)
-        let serialFolder = pack.folder.deletingLastPathComponent()
+        try fileManager.removeItem(at: folder)
+        let serialFolder = folder.deletingLastPathComponent()
         if (try? fileManager.contentsOfDirectory(atPath: serialFolder.path))?.isEmpty == true {
             try? fileManager.removeItem(at: serialFolder)
         }
+    }
+
+    // A game keeps one merged folder, so uninstalling a pack takes everything else in it too.
+    static func folders(holding id: String, in root: URL) -> (folders: [URL], shared: Bool) {
+        let serialFolders = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        let folders = serialFolders.map { $0.appendingPathComponent("replacements", isDirectory: true) }
+            .filter { markedLines(in: $0).contains { packID($0) == id } }
+        let shared = folders.contains { folder in
+            markedLines(in: folder).contains { packID($0) != id }
+                || FileManager.default.fileExists(atPath: folder.appendingPathComponent(importMarker).path)
+        }
+        return (folders, shared)
     }
 
     static func catalogMarks(in root: URL) -> [String: String] {

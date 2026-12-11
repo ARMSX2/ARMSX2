@@ -14,6 +14,7 @@ struct TexturePackPage: View {
     private var accent: Color { .creator(pack.creatorText.isEmpty ? pack.name : pack.creatorText) }
     private var action: TextureInstallAction { model.action(for: pack) }
     private var canInstall: Bool { model.active == nil && action != .installed }
+    private var canUninstall: Bool { model.active == nil && model.marks[pack.id] != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,6 +77,14 @@ struct TexturePackPage: View {
                         .font(.callout)
                 }
             }
+
+            if canUninstall {
+                SettingsGroup {
+                    SettingsButton("Uninstall", id: "texture-pack.uninstall", icon: "trash",
+                                   info: "Deletes this game's textures from the device, including other packs or imports for it.",
+                                   role: .destructive, action: confirmUninstall)
+                }
+            }
         }
         .settingsPageSurface()
     }
@@ -84,6 +93,7 @@ struct TexturePackPage: View {
         let links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source), ("tip", pack.lead?.tip),
                                        ("socials", pack.lead?.socials)]
         return links.compactMap { $0.1 == nil ? nil : "texture-pack.\($0.0)" }
+            + (canUninstall ? ["texture-pack.uninstall"] : [])
             + (model.active == pack.id && model.progress != nil ? ["texture-pack.cancel"] : [])
             + ["texture-pack.close", "texture-pack.action"]
     }
@@ -210,7 +220,7 @@ struct TexturePackPage: View {
                             }
                     }
                 } else {
-                    ProgressView(settings.localized("Installing..."))
+                    ProgressView(settings.localized(model.removing ? "Removing..." : "Installing..."))
                 }
             } else if model.finished == pack.id {
                 Text(settings.localized(model.finishedLive ? "Installed. The new textures are on now." : "Installed. It loads when you start the game."))
@@ -251,6 +261,20 @@ struct TexturePackPage: View {
 
     private func install() {
         if canInstall { model.start(pack) }
+    }
+
+    private func confirmUninstall() {
+        Task {
+            let shared = await model.installedFolders(of: pack).shared
+            ControllerPrompt.shared.ask(
+                String(format: settings.localized("Uninstall %@"), pack.name),
+                message: settings.localized(shared ? "This also removes the other textures installed for this game."
+                                                   : "You can download it again later."),
+                actions: [
+                    .cancel,
+                    .init(title: settings.localized("Uninstall"), isDestructive: true) { Task { await model.uninstall(pack) } },
+                ])
+        }
     }
 
     private var sizeLine: String {
