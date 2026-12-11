@@ -235,7 +235,7 @@ enum ARMSX2DeepLinkHandler {
     static func handle(_ url: URL) -> Bool {
         Task { @MainActor in
             if !ARMSX2DeepLinkHandler.handle(url) {
-                FileImportHandler.shared.handleURL(url)
+                await FileImportHandler.shared.handleURL(url)
             }
         }
         return true

@@ -1,32 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 import Foundation
+import Darwin
 
 enum ImportFileCopier {
     private static let streamBufferSize = 1024 * 1024
 
-    static func copy(from sourceURL: URL, to destinationURL: URL) throws {
+    static func copy(from sourceURL: URL, to destinationURL: URL, replacing: Bool = false) throws {
+        let fm = FileManager.default
+        if sourceURL.resolvingSymlinksInPath().standardizedFileURL == destinationURL.resolvingSymlinksInPath().standardizedFileURL,
+           fm.fileExists(atPath: sourceURL.path) {
+            return
+        }
+        if !replacing && fm.fileExists(atPath: destinationURL.path) {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EEXIST))
+        }
+
+        let stagedURL = streamingTemporaryURL(for: destinationURL)
+        defer { try? fm.removeItem(at: stagedURL) }
         do {
-            try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            try fm.copyItem(at: sourceURL, to: stagedURL)
         } catch {
-            NSLog("[ARMSX2 iOS Import] copyItem failed for %@, retrying with streaming copy: %@",
-                  sourceURL.lastPathComponent, error.localizedDescription)
-            try copyByStreaming(from: sourceURL, to: destinationURL)
+            try? fm.removeItem(at: stagedURL)
+            try copyByStreaming(from: sourceURL, to: stagedURL)
+        }
+
+        let result = replacing
+            ? Darwin.rename(stagedURL.path, destinationURL.path)
+            : renamex_np(stagedURL.path, destinationURL.path, UInt32(RENAME_EXCL))
+        if result != 0 {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
     }
 
     private static func copyByStreaming(from sourceURL: URL, to destinationURL: URL) throws {
-        let temporaryURL = streamingTemporaryURL(for: destinationURL)
         var sourceHandle: FileHandle?
         var destinationHandle: FileHandle?
 
         do {
             let source = try FileHandle(forReadingFrom: sourceURL)
             sourceHandle = source
-            guard FileManager.default.createFile(atPath: temporaryURL.path, contents: nil) else {
-                throw temporaryFileCreationError(at: temporaryURL)
+            guard FileManager.default.createFile(atPath: destinationURL.path, contents: nil) else {
+                throw temporaryFileCreationError(at: destinationURL)
             }
-            let destination = try FileHandle(forWritingTo: temporaryURL)
+            let destination = try FileHandle(forWritingTo: destinationURL)
             destinationHandle = destination
 
             while true {
@@ -41,12 +58,9 @@ enum ImportFileCopier {
             destinationHandle = nil
             try source.close()
             sourceHandle = nil
-
-            try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
         } catch {
             try? destinationHandle?.close()
             try? sourceHandle?.close()
-            try? FileManager.default.removeItem(at: temporaryURL)
             throw error
         }
     }

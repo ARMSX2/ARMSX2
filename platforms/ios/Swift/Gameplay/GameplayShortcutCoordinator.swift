@@ -86,7 +86,7 @@ final class GameplayShortcutCoordinator {
 
     /// Saves to Quick Save at once. Saving over the last one leaves it one Undo away.
     private func requestSaveToLastState() {
-        guard let quick = ARMSX2Bridge.saveStateSlots().first(where: { $0.slot == SaveStateSlot.quickSlot }) else {
+        guard let quick = ARMSX2Bridge.saveStateMetadata(slot: SaveStateSlot.quickSlot) else {
             feedback.presentRetroAchievementsToast(
                 title: settings.localized("Save states are not ready yet."),
                 message: settings.localized(
@@ -98,21 +98,24 @@ final class GameplayShortcutCoordinator {
             return
         }
         let previous = SaveStateMetadataStore.shared.metadata(for: SaveStateFile(quick))
+        let filePath = quick.filePath
         let fileName = quick.fileName
         let slot = quick.slot
         saveStateUndo.finishIfTouching(slot: slot)
         beginSaveStateShortcutOperation()
         ARMSX2Bridge.saveState(toSlot: slot) { [self] success, backupToken in
             Task { @MainActor in
-                finishSaveStateShortcutOperation()
+                defer { finishSaveStateShortcutOperation() }
                 guard success,
-                      let saved = ARMSX2Bridge.saveStateSlots().first(where: { $0.slot == slot })
-                        .map(SaveStateFile.init) else {
+                      let info = ARMSX2Bridge.saveStateMetadata(slot: slot), info.filePath == filePath else {
                     feedback.presentImportantStatusMessage(
                         "\(settings.localized("Quick Save")): \(settings.localized("Try again after gameplay has fully loaded."))"
                     )
                     return
                 }
+                let saved = SaveStateFile(info)
+                let preview = await Self.readPreview(path: filePath)
+                guard ARMSX2Bridge.saveStateMetadata(slot: slot)?.filePath == filePath else { return }
                 SaveStateMetadataStore.shared.recordSave(
                     of: saved,
                     playedSeconds: ARMSX2Bridge.currentGamePlayedSeconds(),
@@ -123,7 +126,7 @@ final class GameplayShortcutCoordinator {
                     showQuickSaveUndo(
                         .overwrite(slot: slot, backupToken: backupToken, fileName: fileName, previous: previous),
                         verb: settings.localized("Replaced"),
-                        preview: saved.preview,
+                        preview: preview,
                         undoLabel: "Undo save over %@"
                     )
                 } else {
@@ -134,7 +137,7 @@ final class GameplayShortcutCoordinator {
                         duration: nil,
                         categoryTitle: settings.localized("Save Game State"),
                         symbolName: "square.stack.3d.up.fill",
-                        imageData: saved.preview
+                        imageData: preview
                     )
                 }
             }
@@ -155,7 +158,7 @@ final class GameplayShortcutCoordinator {
             return
         }
 
-        guard let quick = ARMSX2Bridge.saveStateSlots().first(where: { $0.slot == SaveStateSlot.quickSlot }),
+        guard let quick = ARMSX2Bridge.saveStateMetadata(slot: SaveStateSlot.quickSlot),
               quick.occupied else {
             feedback.presentRetroAchievementsToast(
                 title: settings.localized("No Quick Save yet"),
@@ -166,7 +169,8 @@ final class GameplayShortcutCoordinator {
             )
             return
         }
-        let preview = quick.previewPNGData
+        let filePath = quick.filePath
+        let slot = quick.slot
         beginSaveStateShortcutOperation()
         ARMSX2Bridge.loadState(
             fromSlot: quick.slot,
@@ -174,8 +178,13 @@ final class GameplayShortcutCoordinator {
             keepingUndo: true
         ) { [self] success, undoPath in
             Task { @MainActor in
-                finishSaveStateShortcutOperation()
+                defer { finishSaveStateShortcutOperation() }
                 if success, let undoPath {
+                    let preview = await Self.readPreview(path: filePath)
+                    guard ARMSX2Bridge.saveStateMetadata(slot: slot)?.filePath == filePath else {
+                        ARMSX2Bridge.discardUndoLoadState(atPath: undoPath)
+                        return
+                    }
                     SaveStateAutoSave.shared.restart()
                     showQuickSaveUndo(
                         .load(path: undoPath),
@@ -190,6 +199,12 @@ final class GameplayShortcutCoordinator {
                 }
             }
         }
+    }
+
+    private static func readPreview(path: String) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            ARMSX2Bridge.readSaveStatePreview(path: path)
+        }.value
     }
 
     private func showQuickSaveUndo(

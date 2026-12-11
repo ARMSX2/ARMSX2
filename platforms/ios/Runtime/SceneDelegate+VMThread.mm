@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -41,9 +42,7 @@ static dispatch_source_t s_jitKeepaliveTimer = nil;
 static std::mutex s_jitKeepaliveMutex;
 static std::atomic<bool> s_jitExpired{false};
 
-// s_vmInitComplete is false from just before CPUThreadInitialize until it returns, and the
-// init watchdog polls it for 15 seconds. s_vmThreadShouldExit wakes the boot loop so it can
-// exit when revalidation replaces the thread with a new one.
+// Published for the idle prewarm and validation paths. The watchdog belongs to one worker.
 static std::atomic<bool> s_vmInitComplete{false};
 static std::atomic<bool> s_vmThreadShouldExit{false};
 static std::atomic<bool> s_idleVMPrewarmResolved{false};
@@ -83,7 +82,23 @@ extern "C" bool ARMSX2_IsIdleVMPrewarmResolved()
 
 // The backend is fixed for a CPU thread's lifetime, so switching between JIT and
 // interpreter needs a full CPUThreadShutdown/CPUThreadInitialize cycle.
+static bool s_vmInitTimedOut = false; // guarded by s_vmMutex
 static bool s_vmThreadUsesJIT = false; // guarded by s_vmMutex
+
+static void ARMSX2ReturnFromTimedOutInit(bool reportError)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        {
+            std::lock_guard<std::mutex> lock(s_vmMutex);
+            if (!s_vmInitTimedOut)
+                return; // A later startup already owns the UI.
+        }
+        if (reportError)
+            Host::ReportErrorAsync("VM Init Timeout",
+                "Emulator startup timed out. If it stays busy, relaunch the app before trying again.");
+        [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSReturnToMenu object:nil];
+    });
+}
 
 static void ARMSX2StopJITKeepalive()
 {
@@ -129,6 +144,19 @@ static void ARMSX2StartJITKeepalive()
 // dual-map, or legacy mprotect depending on what iOS/LiveContainer permits.
 - (void)checkJITAndStartVM {
 #if !TARGET_OS_SIMULATOR
+    // An existing startup owns the backend until initialization and teardown finish.
+    {
+        std::lock_guard<std::mutex> lock(s_vmMutex);
+        if (s_vmThreadCreated && !s_vmInitComplete.load(std::memory_order_acquire)) {
+            if (s_vmInitTimedOut) {
+                ARMSX2ReturnFromTimedOutInit(false);
+            } else if (!s_vmThreadShouldExit.load()) {
+                s_requestVMStop.store(false);
+                s_requestVMBoot.store(true);
+            }
+            return;
+        }
+    }
     // Do not change the process-wide backend request underneath an active VM.
     if (s_vmThreadActive.load(std::memory_order_acquire)) {
         [self startVMThread];
@@ -173,6 +201,11 @@ static void ARMSX2StartJITKeepalive()
 
 - (void)prepareVMThreadForIdle {
 #if !TARGET_OS_SIMULATOR
+    {
+        std::lock_guard<std::mutex> lock(s_vmMutex);
+        if (s_vmThreadCreated)
+            return;
+    }
     ARMSX2ApplyJITScriptProtocol("idle-vm-prewarm");
     const bool jitAlive = DarwinMisc::IsJITAvailable() && DarwinMisc::ValidateJITAlive();
     if (!jitAlive) {
@@ -199,6 +232,9 @@ static void ARMSX2StartJITKeepalive()
             std::fflush(stderr);
             return;
         }
+
+        if (s_vmThreadCreated && s_vmInitTimedOut)
+            return;
 
         if (requestBoot) {
             // Signal the persistent thread to boot. Idle preparation deliberately
@@ -252,12 +288,16 @@ static void ARMSX2StartJITKeepalive()
             s_requestVMBoot.store(false);
             s_vmThreadShouldExit.store(true);
             s_vmCV.notify_one();
-            s_vmCV.wait(lk, [] { return !s_vmThreadCreated; });
+            s_vmCV.wait(lk, [] { return !s_vmThreadCreated || s_vmInitTimedOut; });
+            if (s_vmThreadCreated)
+                return;
         }
 
         s_requestVMBoot.store(requestBoot);
         s_requestVMStop.store(false);
         s_vmThreadShouldExit.store(false);
+        s_vmInitComplete.store(false, std::memory_order_release);
+        s_vmInitTimedOut = false;
         s_vmThreadCreated = true;
         s_vmThreadUsesJIT = requestedJIT;
     }
@@ -281,42 +321,39 @@ static void ARMSX2StartJITKeepalive()
         }
         // Init watchdog: if CPUThreadInitialize hangs (a Universal TXM prepare that never
         // traps), show an error and return to the menu instead of a black screen.
-        s_vmInitComplete.store(false, std::memory_order_release);
-        std::thread watchdog([]() {
-            for (int i = 0; i < 150; i++) // 15 seconds at 100ms intervals
-            {
-                if (s_vmInitComplete.load(std::memory_order_acquire))
-                    return;
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-            if (!s_vmInitComplete.load(std::memory_order_acquire))
-            {
-                std::fprintf(stderr, "@@BOOT_FAIL@@ reason=vm_init_timeout stage=cpu_thread_initialize\n");
-                std::fflush(stderr);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    Host::ReportErrorAsync("JIT Init Timeout",
-                        "JIT memory setup took too long. This is a known issue with the Universal TXM "
-                        "protocol on iOS 26. Try Settings → Emulator → JIT Script → Legacy, or relaunch "
-                        "via StikDebug.");
-                    [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSReturnToMenu object:nil];
-                });
-                ARMSX2ResolveIdleVMPrewarm();
-                std::lock_guard<std::mutex> lk(s_vmMutex);
-                s_vmThreadCreated = false;
-            }
+        std::condition_variable initCV;
+        bool initReturned = false;
+        std::thread watchdog([&]() {
+            std::unique_lock<std::mutex> lock(s_vmMutex);
+            if (initCV.wait_for(lock, std::chrono::seconds(15), [&] { return initReturned; }))
+                return;
+            s_vmInitTimedOut = true;
+            s_requestVMBoot.store(false);
+            s_vmCV.notify_all();
+            lock.unlock();
+            std::fprintf(stderr, "@@BOOT_FAIL@@ reason=vm_init_timeout stage=cpu_thread_initialize\n");
+            ARMSX2ReturnFromTimedOutInit(true);
+            ARMSX2ResolveIdleVMPrewarm();
         });
-        watchdog.detach();
         const bool cpuInitOk = VMManager::Internal::CPUThreadInitialize();
-        s_vmInitComplete.store(true, std::memory_order_release);
+        bool timedOut;
+        {
+            std::lock_guard<std::mutex> lock(s_vmMutex);
+            initReturned = true;
+            timedOut = s_vmInitTimedOut;
+        }
+        initCV.notify_one();
+        watchdog.join();
         ARMSX2ResolveIdleVMPrewarm();
-        // Benign race: a watchdog firing between init finishing and here has already reset
-        // s_vmThreadCreated and shown "JIT Init Timeout". The cost is one extra dialog, and
-        // the thread still blocks on its wait predicate.
-        if (!cpuInitOk) {
-            std::fprintf(stderr, "@@BOOT_THREAD_INIT@@ ok=0\n");
-            std::fflush(stderr);
-            Console.Error("VM Thread: CPUThreadInitialize failed.");
+        if (!cpuInitOk || timedOut) {
+            if (cpuInitOk)
+                VMManager::Internal::CPUThreadShutdown();
+            else {
+                std::fprintf(stderr, "@@BOOT_THREAD_INIT@@ ok=0\n");
+                Console.Error("VM Thread: CPUThreadInitialize failed.");
+            }
             std::lock_guard<std::mutex> lk(s_vmMutex);
+            s_vmInitComplete.store(true, std::memory_order_release);
             s_vmThreadCreated = false;
             s_vmThreadUsesJIT = false;
             s_vmCV.notify_all();
@@ -326,6 +363,7 @@ static void ARMSX2StartJITKeepalive()
         std::fflush(stderr);
         {
             std::lock_guard<std::mutex> lk(s_vmMutex);
+            s_vmInitComplete.store(true, std::memory_order_release);
             s_vmThreadUsesJIT = !DarwinMisc::iPSX2_FORCE_EE_INTERP;
         }
         ARMSX2StartJITKeepalive(); // JIT acquired — start idle-period validation

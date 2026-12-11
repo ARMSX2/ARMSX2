@@ -713,27 +713,29 @@ struct BIOSListView: View {
     }
 
     private func importBIOSFiles(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        fileImporter.handleURLs(
-            urls,
-            preferredDestination: .bios,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
-        let importMessage = fileImporter.lastImportMessage
-        loadBIOSes { refreshedEntries in
-            if let guidance = nonBootableImportGuidance(for: urls) {
-                let message = [importMessage, guidance]
+        Task { @MainActor in
+            await fileImporter.handleURLs(
+                urls,
+                preferredDestination: .bios,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            let importMessage = fileImporter.lastImportMessage
+            loadBIOSes { refreshedEntries in
+                if let guidance = nonBootableImportGuidance(for: urls) {
+                    let message = [importMessage, guidance]
+                        .compactMap { $0 }
+                        .joined(separator: "\n")
+                    fileImporter.presentImportResult(message)
+                } else if !refreshedEntries.contains(where: { $0.valid }),
+                          !urls.isEmpty {
+                    let message = [
+                        importMessage,
+                        "No bootable PS2 BIOS was found. Import a valid PS2 BIOS dump before starting games."
+                    ]
                     .compactMap { $0 }
                     .joined(separator: "\n")
-                fileImporter.presentImportResult(message)
-            } else if !refreshedEntries.contains(where: { $0.valid }),
-                      !urls.isEmpty {
-                let message = [
-                    importMessage,
-                    "No bootable PS2 BIOS was found. Import a valid PS2 BIOS dump before starting games."
-                ]
-                .compactMap { $0 }
-                .joined(separator: "\n")
-                fileImporter.presentImportResult(message)
+                    fileImporter.presentImportResult(message)
+                }
             }
         }
     }

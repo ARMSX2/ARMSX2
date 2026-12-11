@@ -406,14 +406,16 @@ extension GameLibraryControllerCoordinator {
     }
 
     func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        let importedGames = library.importGames(
-            urls,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
-        if !importedGames.isEmpty,
-           controllerInput != nil,
-           !usesLandscapeCoverFlow {
-            libraryScrollRestoreState.requestTopRestore()
+        Task { @MainActor in
+            let importedGames = await library.importGames(
+                urls,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            if !importedGames.isEmpty,
+               controllerInput != nil,
+               !usesLandscapeCoverFlow {
+                libraryScrollRestoreState.requestTopRestore()
+            }
         }
     }
 
