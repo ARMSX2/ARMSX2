@@ -2302,61 +2302,120 @@
         }
       }
     },
-    "Installed. Restart the game to apply." : {
+    "Installed. It loads when you start the game." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تم التثبيت. أعد تشغيل اللعبة للتطبيق."
+            "value" : "تم التثبيت. سيُحمَّل عند تشغيل اللعبة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installiert. Starte das Spiel neu, um es anzuwenden."
+            "value" : "Installiert. Es wird beim Start des Spiels geladen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Instalado. Reinicia el juego para aplicarlo."
+            "value" : "Instalado. Se cargará al iniciar el juego."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installé. Redémarrez le jeu pour l'appliquer."
+            "value" : "Installé. Il sera chargé au lancement du jeu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installato. Riavvia il gioco per applicarlo."
+            "value" : "Installato. Verrà caricato all'avvio del gioco."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "インストールしました。反映するにはゲームを再起動してください。"
+            "value" : "インストールしました。ゲームの起動時に読み込まれます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설치했습니다. 적용하려면 게임을 다시 시작하세요."
+            "value" : "설치했습니다. 게임을 시작할 때 불러옵니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Instalado. Reinicie o jogo para aplicar."
+            "value" : "Instalado. Será carregado ao iniciar o jogo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已安装。重启游戏后生效。"
+            "value" : "已安装。启动游戏时加载。"
+          }
+        }
+      }
+    },
+    "Installed. The new textures are on now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم التثبيت. القوام الجديد مفعّل الآن."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installiert. Die neuen Texturen sind jetzt aktiv."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalado. Las nuevas texturas ya están activas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installé. Les nouvelles textures sont actives."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installato. Le nuove texture sono attive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストールしました。新しいテクスチャが適用されています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치했습니다. 새 텍스처가 지금 적용되었습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalado. As novas texturas já estão ativas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装。新纹理现已生效。"
           }
         }
       }
