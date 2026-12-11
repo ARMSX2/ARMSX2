@@ -165,14 +165,16 @@
 // structure: the same switch is not tried again with other masks. A kept structural switch remembers the plan it beat
 // as a loss too, so the switch is not tried in reverse.
 //
-// The prime processor (Placement.h, PrimeApplies) is not tried: it goes to the busiest of the threads that can own it,
-// by work with spin removed in seconds on the prime, as master's prime-core arbiter gave it. A challenger takes it from
-// the owner only when its work is above the owner's by prime_margin of the frame: at once in the first window with
-// demand after a boot, a break or a structural change, and after that for prime_windows windows in a row, so two
-// threads about as busy do not trade it. Not during a trial, between the two looks of a pair, in the window a
-// disturbance arrived in, or while held. After a change of owner the baseline
-// is taken again, and its windows open no door to a structural trial: a slowdown the new owner brings is measured on
-// a baseline of its own first.
+// The prime processor (Placement.h, PrimeApplies) is not tried: it goes by work with spin removed, in seconds on the
+// prime, and its standing owner (FitPrime's: the GS back thread with the split, else the EE) wins every close call.
+// Another thread takes it only while its work leads the standing owner's by prime_margin of the frame for prime_windows
+// windows in a row, and it goes back to the standing owner after prime_windows windows in a row without that lead. In
+// Spider-Man 3 on the Duo the EE is busier than the back thread by 1.7% of the frame in gameplay, and by far more in the
+// window after the game's ELF starts, while it loads; the back thread on the prime runs 4.9% faster. In Ratchet & Clank:
+// Up Your Arsenal on the SD865 the EE leads by 20 to 29% and takes it (146 to 148 fps uncapped against 128). Not during a
+// trial, between the two looks of a pair, in the window a disturbance arrived in, or while held. After a change of owner
+// the baseline is taken again, and its windows open no door to a structural trial: a slowdown the new owner brings is
+// measured on a baseline of its own first.
 
 #pragma once
 
@@ -315,11 +317,11 @@ namespace Placement
 		uint32_t spin_look_late = 12;
 		double spin_look_alpha = 0.005;
 
-		/// The prime processor's owner changes when a challenger's work is above the owner's by this share of the frame
-		/// (master's arbiter: 10 percentage points of a core) for this many windows in a row (master's: 3); in the first
-		/// window after a boot, a break or a structural change, by this share at once. On Spider-Man 3 on the SD865 the
-		/// difference between the GS back and VU1 threads' work spreads 0.4 to 1.3% of the frame window to window and
-		/// sits at -8 to +15% scene to scene: a tenth of the frame is eight spreads, and a scene's own lead.
+		/// Another thread takes the prime processor from its standing owner when its work leads the standing owner's by
+		/// this share of the frame (10 percentage points of a core) for this many windows in a row, and the prime goes back
+		/// after as many windows without that lead. On Spider-Man 3 on the SD865 the difference between the GS back and
+		/// VU1 threads' work spreads 0.4 to 1.3% of the frame window to window and sits at -8 to +15% scene to scene: a
+		/// tenth of the frame is eight spreads, and a scene's own lead.
 		double prime_margin = 0.10;
 		uint32_t prime_windows = 3;
 
@@ -970,9 +972,7 @@ namespace Placement
 		uint32_t m_streak = 0;
 		std::string m_last_reason;
 
-		// The prime arbiter: whether the owner was named since the last boot, break or structural change, and the
-		// challenger's streak.
-		bool m_prime_named = false;
+		// The prime arbiter: the thread wanted on the prime other than its owner, and its streak.
 		std::optional<Thread> m_prime_challenger;
 		uint32_t m_prime_streak = 0;
 		/// Windows of the baseline after a prime change still to come: they count toward no door.

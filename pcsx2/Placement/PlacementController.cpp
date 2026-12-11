@@ -301,7 +301,6 @@ namespace Placement
 
 	void PlacementController::ResetPrimeArbiter()
 	{
-		m_prime_named = false;
 		m_prime_challenger.reset();
 		m_prime_streak = 0;
 	}
@@ -1644,41 +1643,35 @@ namespace Placement
 		if (best == kThreadCount)
 			return std::nullopt;
 		const Thread owner = m_current.prime_owner;
-		const Thread challenger = static_cast<Thread>(best);
 		const double frame = w.demand->frame_seconds > 0 ? w.demand->frame_seconds : w.demand->budget_seconds;
 
-		// The first window after a boot, a break or a structural change names the owner at once, but only over the margin
-		// as well: the standing owner holds against a challenger about as busy.
-		const bool over_margin = challenger != owner && work[best] >= work[static_cast<size_t>(owner)] + m_policy.prime_margin * frame;
-		bool take = false;
-		if (!m_prime_named)
-		{
-			m_prime_named = true;
-			take = over_margin;
-		}
-		else if (!over_margin)
+		// The standing owner wins every close call: the busiest thread is wanted on the prime only while it leads the
+		// standing owner by the margin, and the prime moves to the wanted thread after prime_windows windows in a row.
+		Plan unowned = m_current;
+		unowned.prime = 0;
+		const Thread standing = FitPrime(unowned, split).prime_owner;
+		const bool leads = work[best] >= work[static_cast<size_t>(standing)] + m_policy.prime_margin * frame;
+		const Thread wanted = leads ? static_cast<Thread>(best) : standing;
+		if (wanted == owner)
 		{
 			m_prime_challenger.reset();
 			m_prime_streak = 0;
+			return std::nullopt;
 		}
-		else
-		{
-			m_prime_streak = (m_prime_challenger == challenger) ? m_prime_streak + 1 : 1;
-			m_prime_challenger = challenger;
-			take = m_prime_streak >= m_policy.prime_windows;
-		}
-		if (!take)
+		m_prime_streak = (m_prime_challenger == wanted) ? m_prime_streak + 1 : 1;
+		m_prime_challenger = wanted;
+		if (m_prime_streak < m_policy.prime_windows)
 			return std::nullopt;
 
 		static constexpr std::array<const char*, kThreadCount> names = {"EE", "GS", "GS back", "VU1", "IOP"};
 		ControllerAction a;
 		a.kind = ControllerAction::Kind::Prime;
 		a.plan = m_current;
-		a.plan.prime_owner = challenger;
+		a.plan.prime_owner = wanted;
 		a.before = work[static_cast<size_t>(owner)] * 1e3;
-		a.after = work[best] * 1e3;
+		a.after = work[static_cast<size_t>(wanted)] * 1e3;
 		a.reason = fmt::format("the prime processor goes to the {} thread: {:.2f} ms of work a frame on it against the {} thread's {:.2f}",
-			names[best], a.after, names[static_cast<size_t>(owner)], a.before);
+			names[static_cast<size_t>(wanted)], a.after, names[static_cast<size_t>(owner)], a.before);
 		m_last_reason = a.reason;
 		m_current = a.plan;
 		m_prime_challenger.reset();
