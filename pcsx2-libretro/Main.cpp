@@ -35,6 +35,8 @@
 #include <vector>
 
 #include "libretro.h"
+#include "AudioBatch.h"
+#include "FrameTiming.h"
 
 // libretro_vulkan.h pulls in vulkan.h, which only declares a platform's surface
 // types when that platform's VK_USE_PLATFORM_* macro is already defined. The
@@ -106,6 +108,8 @@ static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
 static retro_audio_sample_t audio_sample_cb;
 static retro_audio_sample_batch_t audio_batch_cb;
+static LibretroCore::AudioBatch s_audio_batch;
+static LibretroCore::FrameTiming s_frame_timing;
 static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
 static retro_log_printf_t log_cb;
@@ -1831,7 +1835,7 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
 	info->geometry.max_height = VKLibretro::kMaxCanvasHeight;
 #endif
 	info->geometry.aspect_ratio = 4.0f / 3.0f;
-	info->timing.fps = 59.94;
+	info->timing.fps = s_frame_timing.advertised;
 	info->timing.sample_rate = 48000.0;
 }
 
@@ -1841,12 +1845,15 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device)
 
 RETRO_API void retro_reset(void)
 {
+	s_audio_batch.Clear();
 	if (VMManager::HasValidVM())
 		VMManager::SetState(VMState::Resetting);
 }
 
 RETRO_API bool retro_load_game(const struct retro_game_info* game)
 {
+	s_audio_batch.Clear();
+	s_frame_timing = {};
 	int format = RETRO_PIXEL_FORMAT_XRGB8888;
 	if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
 	{
@@ -2161,6 +2168,8 @@ RETRO_API bool retro_load_game_special(unsigned game_type, const struct retro_ga
 
 RETRO_API void retro_unload_game(void)
 {
+	s_audio_batch.Clear();
+	s_frame_timing = {};
 	// The frontend replays the last set_image indefinitely (menu background,
 	// duped frames) — retract it and wait for the GPU before the VM teardown
 	// below destroys the textures it points at.
@@ -2389,40 +2398,18 @@ RETRO_API void retro_run(void)
 	// frequency (PAL 50Hz, progressive modes), update the frontend.
 	if (VMManager::HasValidVM())
 	{
-		static float reported_fps = 59.94f;
-		const float fps = VMManager::GetFrameRate();
-		if (fps > 1.0f && std::abs(fps - reported_fps) > 0.25f)
-		{
-			reported_fps = fps;
+		s_frame_timing.Update(VMManager::GetFrameRate(), [](double fps) {
 			struct retro_system_av_info av;
 			retro_get_system_av_info(&av);
 			av.timing.fps = fps;
-			environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av);
-		}
+			return environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av);
+		});
 	}
 
 	// M3 audio: drain whatever SPU2 mixed since the last retro_run out of the
 	// (null-backend) stream ring and hand it to the frontend.
 	if (AudioStream* stream = SPU2::GetOutputStream())
-	{
-		static AudioStream::SampleType fbuf[2048 * 2];
-		static s16 abuf[2048 * 2];
-		u32 frames;
-		while ((frames = stream->PullFrames(fbuf, 2048)) > 0)
-		{
-			for (u32 i = 0; i < frames * 2; i++)
-				abuf[i] = static_cast<s16>(std::clamp(fbuf[i], -1.0f, 1.0f) * 32767.0f);
-			const s16* p = abuf;
-			while (frames > 0)
-			{
-				const size_t sent = audio_batch_cb(p, frames);
-				p += sent * 2;
-				frames -= static_cast<u32>(sent);
-				if (!sent)
-					break;
-			}
-		}
-	}
+		s_audio_batch.Drain(*stream, audio_batch_cb);
 }
 
 // Fixed upper bound: SaveState_DownloadState uses a 64 MiB working buffer;
@@ -2528,6 +2515,9 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 	if (GLLibretro::Active && LibretroCore::s_context_ready.load(std::memory_order_acquire))
 		GLLibretro::SetPacing(true);
 #endif
+
+	if (ok)
+		s_audio_batch.Clear();
 
 	return ok;
 }

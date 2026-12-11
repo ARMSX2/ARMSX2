@@ -15,6 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.zip.ZipInputStream
 
 /**
@@ -556,9 +557,14 @@ object CustomDriver {
      *  drivers/<id>/. */
     private fun installFromStream(context: Context, id: String, stream: InputStream): InstalledDriver? {
         val targetDir = File(driversRoot(context), id)
-        val tmpDir = File(driversRoot(context), "$id.tmp").also {
-            if (it.exists()) it.deleteRecursively()
-            it.mkdirs()
+        // Keep in-progress drivers out of listInstalled(), including after process death.
+        val stagingRoot = File(context.filesDir, "driver-staging")
+        val tmpDir = try {
+            Files.createDirectories(stagingRoot.toPath())
+            Files.createTempDirectory(stagingRoot.toPath(), "install-").toFile()
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "install: could not create staging directory", e)
+            return null
         }
 
         try {
@@ -627,10 +633,11 @@ object CustomDriver {
             return null
         }
 
-        if (targetDir.exists()) targetDir.deleteRecursively()
-        if (!tmpDir.renameTo(targetDir)) {
-            Log.w(TAG, "install: rename $tmpDir -> $targetDir failed")
-            tmpDir.deleteRecursively()
+        val error = NativeApp.commitDriverDirectory(tmpDir.absolutePath, targetDir.absolutePath)
+        // After an exchange tmpDir holds the previous version. On failure it holds only the candidate.
+        tmpDir.deleteRecursively()
+        if (error != 0) {
+            Log.w(TAG, "install: could not commit $targetDir (errno=$error)")
             return null
         }
         File(targetDir, "cache").mkdirs()

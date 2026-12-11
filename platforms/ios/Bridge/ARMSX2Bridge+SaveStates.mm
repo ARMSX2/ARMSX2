@@ -77,15 +77,25 @@ static NSData* ARMSX2ReadSaveStatePreviewPNG(const std::string& path)
     if (!zf)
         return nil;
 
+    zip_stat_t stat;
+    zip_stat_init(&stat);
+    if (zip_stat(zf.get(), "Screenshot.png", 0, &stat) != 0 || !(stat.valid & ZIP_STAT_SIZE) ||
+        stat.size == 0 || stat.size > kMaxPreviewBytes)
+        return nil;
+
     auto zff = zip_fopen_managed(zf.get(), "Screenshot.png", 0);
     if (!zff)
         return nil;
-
-    std::optional<std::vector<u8>> data = ReadBinaryFileInZip(zff.get());
-    if (!data.has_value() || data->empty() || data->size() > kMaxPreviewBytes)
-        return nil;
-
-    return [NSData dataWithBytes:data->data() length:data->size()];
+    NSMutableData* data = [NSMutableData dataWithLength:static_cast<NSUInteger>(stat.size)];
+    auto* bytes = static_cast<u8*>(data.mutableBytes);
+    for (zip_uint64_t offset = 0; offset < stat.size;) {
+        const auto count = zip_fread(zff.get(), bytes + offset, stat.size - offset);
+        if (count <= 0)
+            return nil;
+        offset += static_cast<zip_uint64_t>(count);
+    }
+    u8 extra;
+    return zip_fread(zff.get(), &extra, 1) == 0 ? data : nil;
 }
 
 static NSString* ARMSX2SanitizedBackupPathComponent(NSString* value)
@@ -159,19 +169,23 @@ static NSInteger ARMSX2BackupAssignedMemoryCards(const char* reason, s32 stateSl
     const long long timestamp = static_cast<long long>(llround([[NSDate date] timeIntervalSince1970] * 1000.0));
     NSString* backupDirName = [NSString stringWithFormat:@"%lld-%@-%08X-slot%02d-%s",
                                                         timestamp, safeSerial, crc, stateSlot, reason ? reason : "state"];
-    NSString* backupDir = [backupRoot stringByAppendingPathComponent:backupDirName];
+    NSString* finalDir = [backupRoot stringByAppendingPathComponent:backupDirName];
+    NSString* stagingName = [@".partial-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSString* backupDir = [backupRoot stringByAppendingPathComponent:stagingName];
     if (![fm createDirectoryAtPath:backupDir withIntermediateDirectories:YES attributes:nil error:&mkdirError]) {
         NSLog(@"[ARMSX2 iOS SaveState] memcard backup directory failed path=%@ error=%@",
               backupDir, mkdirError.localizedDescription ?: @"unknown");
         return 0;
     }
 
+    NSInteger expected = 0;
     NSInteger copied = 0;
     constexpr size_t numMemoryCardSlots = sizeof(EmuConfig.Mcd) / sizeof(EmuConfig.Mcd[0]);
     for (size_t i = 0; i < numMemoryCardSlots; i++) {
         if (!EmuConfig.Mcd[i].Enabled || EmuConfig.Mcd[i].Filename.empty())
             continue;
 
+        ++expected;
         const std::string source = EmuConfig.FullpathToMcd(static_cast<uint>(i));
         NSString* sourcePath = ARMSX2NSStringFromStdString(source);
         BOOL isDirectory = NO;
@@ -184,18 +198,39 @@ static NSInteger ARMSX2BackupAssignedMemoryCards(const char* reason, s32 stateSl
         NSError* copyError = nil;
         if ([fm copyItemAtPath:sourcePath toPath:targetPath error:&copyError])
             copied++;
-        else
+        else {
+            [fm removeItemAtPath:targetPath error:nil];
             NSLog(@"[ARMSX2 iOS SaveState] memcard backup failed slot=%zu source=%@ error=%@",
                   i + 1, sourcePath, copyError.localizedDescription ?: @"unknown");
+        }
     }
 
     if (copied == 0) {
         [fm removeItemAtPath:backupDir error:nil];
-    } else {
-        ARMSX2PruneOldMemcardBackups(backupRoot, 6);
-        NSLog(@"[ARMSX2 iOS SaveState] memcard backup complete reason=%s slot=%d copied=%ld dir=%@",
-              reason ? reason : "state", stateSlot, static_cast<long>(copied), backupDir);
+        return 0;
     }
+    if (copied != expected) {
+        // Keep recoverable cards in a separate rotation, outside the six complete backups.
+        NSString* partialRoot = [backupRoot stringByAppendingPathExtension:@"partial"];
+        NSString* partialDir = [partialRoot stringByAppendingPathComponent:backupDirName];
+        if ([fm createDirectoryAtPath:partialRoot withIntermediateDirectories:YES attributes:nil error:nil] &&
+            renamex_np(backupDir.fileSystemRepresentation, partialDir.fileSystemRepresentation, RENAME_EXCL) == 0) {
+            ARMSX2PruneOldMemcardBackups(partialRoot, 6);
+        } else {
+            [fm removeItemAtPath:backupDir error:nil];
+        }
+        NSLog(@"[ARMSX2 iOS SaveState] incomplete memcard backup copied=%ld expected=%ld",
+              static_cast<long>(copied), static_cast<long>(expected));
+        return 0;
+    }
+    if (renamex_np(backupDir.fileSystemRepresentation, finalDir.fileSystemRepresentation, RENAME_EXCL) != 0) {
+        NSLog(@"[ARMSX2 iOS SaveState] could not publish memcard backup dir=%@", finalDir);
+        [fm removeItemAtPath:backupDir error:nil];
+        return 0;
+    }
+    ARMSX2PruneOldMemcardBackups(backupRoot, 6);
+    NSLog(@"[ARMSX2 iOS SaveState] memcard backup complete reason=%s slot=%d copied=%ld dir=%@",
+          reason ? reason : "state", stateSlot, static_cast<long>(copied), finalDir);
 
     return copied;
 }
@@ -296,10 +331,45 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
         Host::OSD_QUICK_DURATION);
 }
 
+static ARMSX2SaveStateSlotInfo* ARMSX2ReadSlotInfo(const std::string& serial, u32 crc, s32 slot, bool includePreview)
+{
+    const std::string path = VMManager::GetSaveStateFileName(serial.c_str(), crc, slot);
+    const BOOL occupied = !path.empty() && FileSystem::FileExists(path.c_str());
+    NSString *nsPath = ARMSX2NSStringFromStdString(path);
+
+    ARMSX2SaveStateSlotInfo *info = [ARMSX2SaveStateSlotInfo new];
+    info.slot = slot;
+    info.occupied = occupied;
+    info.filePath = nsPath;
+    info.fileName = ARMSX2NSStringFromStringView(Path::GetFileName(path));
+
+    if (occupied) {
+        NSDictionary<NSFileAttributeKey, id> *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:nsPath error:nil];
+        info.modifiedDate = attrs[NSFileModificationDate];
+        if (includePreview)
+            info.previewPNGData = ARMSX2ReadSaveStatePreviewPNG(path);
+    }
+
+    return info;
+}
+
 @implementation ARMSX2Bridge (SaveStates)
 
 + (BOOL)hasValidSaveStateGame {
     return ARMSX2GetCurrentSaveStateIdentity(nullptr, nullptr);
+}
+
++ (nullable ARMSX2SaveStateSlotInfo *)saveStateMetadataForSlot:(NSInteger)slot {
+    std::string serial;
+    u32 crc = 0;
+    if (slot < VMManager::SAVESTATE_SLOT_AUTOSAVE || slot == -1 || slot > VMManager::NUM_SAVE_STATE_SLOTS ||
+        !ARMSX2GetCurrentSaveStateIdentity(&serial, &crc))
+        return nil;
+    return ARMSX2ReadSlotInfo(serial, crc, static_cast<s32>(slot), false);
+}
+
++ (nullable NSData *)readSaveStatePreviewAtPath:(NSString *)path {
+    return ARMSX2ReadSaveStatePreviewPNG(path.fileSystemRepresentation);
 }
 
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots {
@@ -309,30 +379,13 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
         return @[];
 
     NSMutableArray<ARMSX2SaveStateSlotInfo *> *slots = [NSMutableArray arrayWithCapacity:VMManager::NUM_SAVE_STATE_SLOTS + 2];
-    NSFileManager *fm = [NSFileManager defaultManager];
 
     // -2 is the core's Auto-save file and 0 is Quick Save. Neither was ever a numbered slot on
     // iOS, so neither can hold an older manual save that an automatic write would replace.
     for (s32 slot = VMManager::SAVESTATE_SLOT_AUTOSAVE; slot <= VMManager::NUM_SAVE_STATE_SLOTS; slot++) {
         if (slot == -1)
             continue;
-        const std::string path = VMManager::GetSaveStateFileName(serial.c_str(), crc, slot);
-        const BOOL occupied = !path.empty() && FileSystem::FileExists(path.c_str());
-        NSString *nsPath = ARMSX2NSStringFromStdString(path);
-
-        ARMSX2SaveStateSlotInfo *info = [ARMSX2SaveStateSlotInfo new];
-        info.slot = slot;
-        info.occupied = occupied;
-        info.filePath = nsPath;
-        info.fileName = ARMSX2NSStringFromStringView(Path::GetFileName(path));
-
-        if (occupied) {
-            NSDictionary<NSFileAttributeKey, id> *attrs = [fm attributesOfItemAtPath:nsPath error:nil];
-            info.modifiedDate = attrs[NSFileModificationDate];
-            info.previewPNGData = ARMSX2ReadSaveStatePreviewPNG(path);
-        }
-
-        [slots addObject:info];
+        [slots addObject:ARMSX2ReadSlotInfo(serial, crc, slot, true)];
     }
 
     return slots;

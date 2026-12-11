@@ -2,6 +2,9 @@
 #include <android/native_window_jni.h>
 #include <android/log.h>
 #include <unistd.h>
+#include <cerrno>
+#include <linux/fs.h>
+#include <sys/syscall.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <mutex>
@@ -1105,6 +1108,22 @@ extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_isHardwareRenderer(JNIEnv *env, jclass clazz) {
     return GSIsHardwareRenderer() ? JNI_TRUE : JNI_FALSE;
+}
+
+// On update, keep the installed directory reachable throughout the swap. The caller
+// owns stagedPath and removes the old contents there only after the exchange succeeds.
+extern "C" JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_commitDriverDirectory(
+    JNIEnv* env, jclass, jstring stagedPath, jstring installedPath) {
+    const std::string staged = GetJavaString(env, stagedPath);
+    const std::string installed = GetJavaString(env, installedPath);
+    if (rename(staged.c_str(), installed.c_str()) == 0)
+        return 0;
+    if (errno != ENOTEMPTY && errno != EEXIST)
+        return errno;
+    if (syscall(SYS_renameat2, AT_FDCWD, staged.c_str(), AT_FDCWD, installed.c_str(), RENAME_EXCHANGE) == 0)
+        return 0;
+    return errno;
 }
 
 // Custom Vulkan driver pin. Called from Main.applyRendererPrefs BEFORE the

@@ -352,6 +352,8 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 // Save states
 + (BOOL)hasValidSaveStateGame;
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots;
++ (nullable ARMSX2SaveStateSlotInfo *)saveStateMetadataForSlot:(NSInteger)slot NS_SWIFT_NAME(saveStateMetadata(slot:));
++ (nullable NSData *)readSaveStatePreviewAtPath:(nonnull NSString *)path NS_SWIFT_NAME(readSaveStatePreview(path:));
 /// `backupToken` names the older state the save moved to .backup, or is nil when the slot was empty.
 + (void)saveStateToSlot:(NSInteger)slot
              completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken))completion

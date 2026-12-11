@@ -371,8 +371,8 @@ final class GameLibraryModel {
         return ("Delete Game", success ? settings.localized("Game deleted.") : settings.localized("Could not delete this game file."))
     }
 
-    func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) -> [FileImportHandler.ImportedGame] {
-        let importedGames = fileImporter.importURLs(
+    func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) async -> [FileImportHandler.ImportedGame] {
+        let importedGames = await fileImporter.importURLs(
             urls,
             preferredDestination: .game,
             allowReplacingExistingFiles: allowReplacingExistingFiles

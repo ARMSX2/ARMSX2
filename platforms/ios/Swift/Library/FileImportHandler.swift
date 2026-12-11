@@ -45,8 +45,8 @@ final class FileImportHandler {
     private init() {}
 
     @discardableResult
-    func handleURL(_ url: URL) -> [ImportedGame] {
-        handleURLs([url], preferredDestination: .automatic)
+    func handleURL(_ url: URL) async -> [ImportedGame] {
+        await handleURLs([url], preferredDestination: .automatic)
     }
 
     @discardableResult
@@ -54,8 +54,8 @@ final class FileImportHandler {
         _ urls: [URL],
         preferredDestination: ImportDestination = .automatic,
         allowReplacingExistingFiles: Bool = true
-    ) -> [ImportedGame] {
-        importURLs(
+    ) async -> [ImportedGame] {
+        await importURLs(
             urls,
             preferredDestination: preferredDestination,
             allowReplacingExistingFiles: allowReplacingExistingFiles
@@ -67,14 +67,14 @@ final class FileImportHandler {
         _ urls: [URL],
         preferredDestination: ImportDestination = .automatic,
         allowReplacingExistingFiles: Bool = true
-    ) -> [ImportedGame] {
+    ) async -> [ImportedGame] {
         var imported: [String] = []
         var importedGames: [ImportedGame] = []
         var rejected: [String] = []
         var failed: [String] = []
 
         for url in urls {
-            switch importFile(
+            switch await importFile(
                 url,
                 preferredDestination: preferredDestination,
                 allowReplacingExistingFiles: allowReplacingExistingFiles
@@ -166,7 +166,7 @@ final class FileImportHandler {
         _ url: URL,
         preferredDestination: ImportDestination,
         allowReplacingExistingFiles: Bool
-    ) -> ImportResult {
+    ) async -> ImportResult {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -224,23 +224,19 @@ final class FileImportHandler {
             return .unsupported(message: Self.unsupportedAutomaticImportMessage(for: fileName))
         }
 
-        // Create directory if needed
-        try? FileManager.default.createDirectory(atPath: destDir, withIntermediateDirectories: true)
-
         let destPath = (destDir as NSString).appendingPathComponent(fileName)
-
-        // Copy file
+        let destination = URL(fileURLWithPath: destPath)
         do {
-            if FileManager.default.fileExists(atPath: destPath) {
-                guard allowReplacingExistingFiles else {
-                    return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
-                }
-                try FileManager.default.removeItem(atPath: destPath)
-            }
-            try ImportFileCopier.copy(from: url, to: URL(fileURLWithPath: destPath))
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try ImportFileCopier.copy(from: url, to: destination, replacing: allowReplacingExistingFiles)
+            }.value
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destPath)
             let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: URL(fileURLWithPath: destPath)) : nil
             return .success("\(category) imported: \(fileName)", importedGame: importedGame)
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(EEXIST) {
+            return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
         } catch {
             NSLog("[ARMSX2 iOS Import] failed: %@ -> %@ error=%@", fileName, destPath, error.localizedDescription)
             return .failure("\(fileName): \(error.localizedDescription)")

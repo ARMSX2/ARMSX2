@@ -637,6 +637,8 @@ public class NativeApp {
 		String driverDir, String driverName,
 		String redirectDir, String hookLibDir);
 
+	public static native int commitDriverDirectory(String stagedPath, String installedPath);
+
 	public static native void setPadVibration(boolean isonoff);
 	public static native void setPadButton(int index, int range, boolean iskeypressed);
 	/** Local co-op: like setPadButton but routes to PS2 controller port 0 (Player 1)

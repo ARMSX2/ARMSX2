@@ -48,6 +48,7 @@ add_pcsx2_test(core_test
 	trigger_rest_deadzone_tests.cpp
 	shared_word_tests.cpp
 	audio_stream_tests.cpp
+	libretro_frontend_tests.cpp
 	IopThreadTestSupport.h
 	SifRestartTestSupport.h
 	StubHostTasks.h
