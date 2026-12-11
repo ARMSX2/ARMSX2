@@ -125,6 +125,8 @@ struct GraphicsTab: View {
             PerGamePicker("Renderer", id: "per-game.graphics.renderer", selection: $draft.perGameRenderer,
                           global: settings.renderer, options: SettingsOptions.renderer)
             PerGameNote(rendererNote)
+            PerGamePicker("GS Multi-threading", id: "per-game.graphics.gs-split", selection: $draft.perGameGSSplit,
+                          global: settings.gsSplitChoice, options: SettingsOptions.threadChoice)
             PerGamePicker("Blending Accuracy", id: "per-game.graphics.blending-accuracy",
                           selection: $draft.blendingAccuracy, global: settings.blendingAccuracy,
                           options: SettingsOptions.blendingAccuracy)

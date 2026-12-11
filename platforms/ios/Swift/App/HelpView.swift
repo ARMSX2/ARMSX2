@@ -46,8 +46,8 @@ private let helpData: [HelpSection] = [
             answer: "Settings > Emulator > CPU. Speeds up EE memory access via direct mapping. Turn it off if 3D graphics are broken. Restart the game to apply."
         ),
         HelpItem(
-            question: "MTVU",
-            answer: "Settings > Emulator > Speedhacks. Offloads VU1 processing to a separate thread. Improves performance on multi-core devices, but may cause instability in some games."
+            question: "VU1 Thread",
+            answer: "Settings > Emulator > Speedhacks. Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply."
         ),
         HelpItem(
             question: "Internal Resolution",

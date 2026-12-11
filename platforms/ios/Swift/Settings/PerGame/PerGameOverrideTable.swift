@@ -58,19 +58,21 @@ struct PerGameOverride {
         keys: [ini("EmuCore/CPU/Recompiler", "EnableEE")]
     ) { [ini("EmuCore/CPU/Recompiler", "EnableEE"): $0 != 1] }
 
-    // Versions before this one throw away an Off without the two markers.
-    private static let mtvu = row(
-        .cpu, \.mtvu, same: -1,
+    // Older builds wrote the VU1 thread as vuThread plus two markers, which the core no longer reads.
+    private static let vu1Thread = row(
+        .cpu, \.perGameVU1Thread, same: -1,
         keys: [
+            ini("EmuCore/Speedhacks", "VU1ThreadChoice"),
             ini("EmuCore/Speedhacks", "vuThread"),
             ini("ARMSX2iOS/PerGame", "ManualMTVU"),
             ini("ARMSX2iOS/PerGame", "ManualMTVUVersion"),
         ]
     ) {
         [
-            ini("EmuCore/Speedhacks", "vuThread"): $0 == 1,
-            ini("ARMSX2iOS/PerGame", "ManualMTVU"): true,
-            ini("ARMSX2iOS/PerGame", "ManualMTVUVersion"): 3,
+            ini("EmuCore/Speedhacks", "VU1ThreadChoice"): $0,
+            ini("EmuCore/Speedhacks", "vuThread"): NSNull(),
+            ini("ARMSX2iOS/PerGame", "ManualMTVU"): NSNull(),
+            ini("ARMSX2iOS/PerGame", "ManualMTVUVersion"): NSNull(),
         ]
     }
 
@@ -208,6 +210,7 @@ struct PerGameOverride {
         bool(.graphics, "EmuCore/GS", "IntegerScaling", \.perGameIntegerScaling),
 
         int(.graphics, "EmuCore/GS", "Renderer", \.perGameRenderer),
+        int(.graphics, "EmuCore/GS", "GSSplitChoice", \.perGameGSSplit),
         int(.graphics, "EmuCore/GS", "accurate_blending_unit", \.blendingAccuracy),
         int(.graphics, "EmuCore/GS", "dithering_ps2", \.perGameDithering),
         bool(.graphics, "EmuCore/GS", "hw_mipmap", \.hardwareMipmapping),
@@ -256,7 +259,7 @@ struct PerGameOverride {
         int(.cpu, "EmuCore/Speedhacks", "EECycleRate", \.eeCycleRate,
             same: PerGameSettingsDraft.signedUseGlobalSentinel),
         int(.cpu, "EmuCore/Speedhacks", "EECycleSkip", \.eeCycleSkip),
-        mtvu,
+        vu1Thread,
         eeCore,
         bool(.cpu, "EmuCore/CPU/Recompiler", "EnableIOP", \.perGameIOP),
         bool(.cpu, "EmuCore/CPU/Recompiler", "EnableVU0", \.perGameVU0),

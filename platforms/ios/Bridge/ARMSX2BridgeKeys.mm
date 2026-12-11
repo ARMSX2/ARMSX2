@@ -39,7 +39,6 @@ ARMSX2PerGameKey const ARMSX2PerGameKeyHasEECycleRateOverride = @"hasEECycleRate
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasEnableGameFixesOverride = @"hasEnableGameFixesOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasEnableGameDBHardwareFixesOverride = @"hasEnableGameDBHardwareFixesOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasEeCoreTypeOverride = @"hasEeCoreTypeOverride";
-ARMSX2PerGameKey const ARMSX2PerGameKeyHasMtvuOverride = @"hasMtvuOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasFastBootOverride = @"hasFastBootOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasHalfPixelOffsetOverride = @"hasHalfPixelOffsetOverride";
 ARMSX2PerGameKey const ARMSX2PerGameKeyHasHardwareMipmappingOverride = @"hasHardwareMipmappingOverride";

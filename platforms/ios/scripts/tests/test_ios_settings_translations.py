@@ -26,7 +26,7 @@ ROW_KINDS_WITHOUT_INFO = {
 # Read the same in every language: acronyms, PS2 parts and buttons, product names, and the
 # names of themes, skins and palettes, which stay English.
 SAME_IN_EVERY_LANGUAGE = {
-    "60 FPS", "AA1", "ARM64 JIT", "BIOS", "CPU", "DNS", "DNS1", "DNS2", "FPS", "FXAA", "IOP", "JIT", "MTVU",
+    "60 FPS", "AA1", "ARM64 JIT", "BIOS", "CPU", "DNS", "DNS1", "DNS2", "FPS", "FXAA", "IOP", "JIT",
     "OK", "OSD", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
     "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial",
     "Bob (BFF)", "Bob (TFF)", "Weave (BFF)", "Weave (TFF)",
@@ -87,7 +87,7 @@ class TestSettingsTranslations(unittest.TestCase):
         self.assertEqual(lines, [], "add these to Localizable.xcstrings:\n" + "\n".join(lines[:50]))
 
     def test_a_missing_language_is_caught(self):
-        found = {"Opacity": ["x.swift"], "MTVU": ["x.swift"]}
+        found = {"Opacity": ["x.swift"], "FXAA": ["x.swift"]}
         strings = {"Opacity": {"localizations": {lang: {"stringUnit": {"value": "v"}}
                                                  for lang in settings_texts.LANGUAGES if lang != "de"}}}
         self.assertEqual(gaps(found, strings), {"Opacity": ["de"]})
