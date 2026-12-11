@@ -28,7 +28,7 @@ extension SettingsSearch {
         .init("Reset Emulator to Defaults", .emulator, row: "settings.emulator.reset-defaults"),
         .init("EE Cycle Rate", .speedhacks, row: "settings.emulator.ee-cycle-rate", words: "slow, lag, speed, stutter"),
         .init("EE Cycle Skip", .speedhacks, row: "settings.emulator.ee-cycle-skip", words: "slow, lag, speed, stutter"),
-        .init("MTVU", .speedhacks, row: "settings.emulator.mtvu", words: "slow, threads"),
+        .init("VU1 Thread", .speedhacks, row: "settings.emulator.vu1-thread", words: "MTVU, slow, threads"),
         .init("VU1 Instant", .speedhacks, row: "settings.emulator.vu1-instant", words: "slow, lag, speed, stutter"),
         .init("VU Flag Hack", .speedhacks, row: "settings.emulator.vu-flag-hack", words: "slow, lag, speed, stutter"),
         .init("Wait Loop Detection", .speedhacks, row: "settings.emulator.wait-loop-detection",

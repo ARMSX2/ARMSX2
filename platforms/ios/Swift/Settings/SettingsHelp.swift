@@ -87,7 +87,8 @@ enum SettingsHelp {
         "VU Clamp Mode": clampMode,
         "EE Cycle Rate": "How fast the PS2's main CPU runs. Below 0 is lighter on your device but can slow a game down. Above 0 can fix slowdown inside a game, but costs speed.",
         "EE Cycle Skip": "Skips main CPU work. Faster in some games, but it can break their timing, and each step is riskier.",
-        "MTVU": "On by default. Turn it off for a game that hangs or shows glitches.",
+        "GS Multi-threading": "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal.",
+        "VU1 Thread": "Auto lets the emulator choose for each game. On and Off always apply.",
         "Fast Boot": "Starts the game at once and skips the PS2 logo. A few games only work with it off.",
 
         // Game Fixes

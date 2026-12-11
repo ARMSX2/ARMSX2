@@ -35,7 +35,8 @@ struct CPUTab: View {
             PerGamePicker("EE Cycle Skip", id: "per-game.cpu.ee-cycle-skip", selection: $draft.eeCycleSkip,
                           global: settings.eeCycleSkip, options: (0...3).map { (id: $0, title: "\($0)") })
             PerGameNote("Faster, but can break a game's timing.")
-            PerGamePicker("MTVU", id: "per-game.cpu.mtvu", selection: $draft.mtvu, isOn: settings.mtvu)
+            PerGamePicker("VU1 Thread", id: "per-game.cpu.vu1-thread", selection: $draft.perGameVU1Thread,
+                          global: settings.vu1ThreadChoice, options: SettingsOptions.threadChoice)
             PerGameNote("Runs VU1 on its own thread. Faster in most games.")
         }
     }

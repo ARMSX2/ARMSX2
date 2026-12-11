@@ -40,12 +40,11 @@ struct GraphicsQualitySettingsView: View {
                 if gameIsLoaded {
                     SettingsNote("Close the running game to change the renderer.", warning: true)
                 }
-                SettingsToggle("GS Multi-threading", id: "settings.graphics.gs-multi-threading", isOn: Binding(
-                    get: { settings.backThreadMode != 0 },
-                    set: { settings.backThreadMode = $0 ? 1 : 0 }
-                ), line: "Only works with the Software renderer.",
+                SettingsPicker("GS Multi-threading", id: "settings.graphics.gs-multi-threading",
+                               selection: $settings.gsSplitChoice, options: SettingsOptions.threadChoice,
+                               line: "Only works with the Software renderer.",
                                info: "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal.",
-                               default: false)
+                               default: 0)
             }
 
             SettingsGroup("Quality") {

@@ -9,7 +9,7 @@ struct SpeedhacksSettingsView: View {
     private static let order = [
         "settings.emulator.ee-cycle-rate",
         "settings.emulator.ee-cycle-skip",
-        "settings.emulator.mtvu",
+        "settings.emulator.vu1-thread",
         "settings.emulator.vu1-instant",
         "settings.emulator.vu-flag-hack",
         "settings.emulator.wait-loop-detection",
@@ -31,9 +31,9 @@ struct SpeedhacksSettingsView: View {
                                selection: $settings.eeCycleSkip,
                                options: (0...3).map { (id: $0, title: "\($0)") },
                                line: "Faster, but can break a game's timing.", default: 0)
-                SettingsToggle("MTVU", id: "settings.emulator.mtvu", isOn: $settings.mtvu,
-                               line: "Runs VU1 on its own thread. Faster in most games.",
-                               default: true)
+                SettingsPicker("VU1 Thread", id: "settings.emulator.vu1-thread", selection: $settings.vu1ThreadChoice,
+                               options: SettingsOptions.threadChoice,
+                               line: "Runs VU1 on its own thread. Faster in most games.", default: 0)
                 SettingsToggle("VU1 Instant", id: "settings.emulator.vu1-instant", isOn: $settings.vu1Instant,
                                info: "On by default. Turn it off for a game that hangs or shows glitches.",
                                default: true)

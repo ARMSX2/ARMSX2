@@ -15,11 +15,12 @@ TABLE = swift("PerGameOverrideTable.swift")
 SAVER = BRIDGE_DIR / "ARMSX2Bridge+GameSettingsSave.mm"
 LOADER = BRIDGE_DIR / "ARMSX2Bridge+GameSettings.mm"
 
-# Written next to the key that is loaded. PerGameShaderSelection loads the shader keys.
+# Written or cleared next to the key that is loaded. PerGameShaderSelection loads the shader keys.
 COMPANIONS = {
     ("EmuCore/CPU", "UseArm64Dynarec"),
     ("ARMSX2iOS/PerGame", "ManualMTVU"),
     ("ARMSX2iOS/PerGame", "ManualMTVUVersion"),
+    ("EmuCore/Speedhacks", "vuThread"),
     ("EmuCore/CPU/Recompiler", "vu1Overflow"),
     ("EmuCore/CPU/Recompiler", "vu1ExtraOverflow"),
     ("EmuCore/CPU/Recompiler", "vu1SignOverflow"),

@@ -156317,6 +156317,183 @@
           }
         }
       }
+    },
+    "VU1 Thread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خيط VU1"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VU1-Thread"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hilo de VU1"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thread VU1"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thread VU1"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VU1スレッド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VU1 스레드"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thread da VU1"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VU1 线程"
+          }
+        }
+      }
+    },
+    "Auto lets the emulator choose for each game. On and Off always apply." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتيح الوضع التلقائي للمحاكي أن يختار لكل لعبة. أما التشغيل والإيقاف فيُطبَّقان دائمًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Auto wählt der Emulator für jedes Spiel selbst. An und Aus gelten immer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Automático, el emulador elige para cada juego. Activado y Desactivado se aplican siempre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Auto, l'émulateur choisit pour chaque jeu. Activé et Désactivé s'appliquent toujours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Automatico l'emulatore sceglie per ogni gioco. Attivo e Disattivo valgono sempre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動ではゲームごとにエミュレーターが選びます。オンとオフは常にそのまま適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 두면 에뮬레이터가 게임마다 정합니다. 켬과 끔은 항상 그대로 적용됩니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Automático, o emulador escolhe para cada jogo. Ligado e Desligado valem sempre."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动时由模拟器为每个游戏选择。开启和关闭始终生效。"
+          }
+        }
+      }
+    },
+    "Settings > Emulator > Speedhacks. Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإعدادات > المحاكي > حيل السرعة. يشغّل VU1، وحدة المتجهات في PS2، على خيط خاص بها. يتيح الوضع التلقائي للمحاكي أن يختار لكل لعبة، أما التشغيل والإيقاف فيُطبَّقان دائمًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen > Emulator > Speedhacks. Führt VU1, die Vektoreinheit der PS2, in einem eigenen Thread aus. Bei Auto wählt der Emulator für jedes Spiel selbst; An und Aus gelten immer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes > Emulador > Speedhacks. Ejecuta la VU1, la unidad vectorial de la PS2, en su propio hilo. Con Automático, el emulador elige para cada juego; Activado y Desactivado se aplican siempre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages > Émulateur > Speedhacks. Exécute la VU1, l'unité vectorielle de la PS2, dans son propre thread. Avec Auto, l'émulateur choisit pour chaque jeu ; Activé et Désactivé s'appliquent toujours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impostazioni > Emulatore > Speedhacks. Esegue la VU1, l'unità vettoriale della PS2, su un thread a sé. Con Automatico l'emulatore sceglie per ogni gioco; Attivo e Disattivo valgono sempre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > エミュレーター > スピードハック。PS2のベクトルユニットであるVU1を専用スレッドで動かします。自動ではゲームごとにエミュレーターが選び、オンとオフは常にそのまま適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 에뮬레이터 > 스피드핵. PS2의 벡터 유닛인 VU1을 별도 스레드에서 실행합니다. 자동으로 두면 에뮬레이터가 게임마다 정하고, 켬과 끔은 항상 그대로 적용됩니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações > Emulador > Speedhacks. Executa a VU1, a unidade vetorial do PS2, em uma thread própria. Com Automático, o emulador escolhe para cada jogo; Ligado e Desligado valem sempre."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 > 模拟器 > 速度修改。在独立线程上运行 VU1（PS2 的向量单元）。自动时由模拟器为每个游戏选择；开启和关闭始终生效。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
