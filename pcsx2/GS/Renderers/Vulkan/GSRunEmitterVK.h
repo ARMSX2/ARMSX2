@@ -131,6 +131,7 @@ private:
 		u8 rta = 0;
 		u8 zfloor = 0;
 		u8 depth_slot = 0; ///< the pass's depth attachment (GSDeviceVK::DepthSlot): none, depth, depth with stencil
+		u8 loop = 0; ///< the pass's feedback loop (GSDeviceVK::FeedbackLoopFlag)
 		GSVector4i scissor;
 		VkViewport viewport;
 		GSHWDrawConfig::VSConstantBuffer cb_vs;

@@ -8204,35 +8204,7 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 			0);
 	}
 
-	// Declare the feedback loops on the PIPELINE, not just on the image layout and render pass.
-	//
-	// We put attachments into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
-	// UseFeedbackLoopLayout()) but never set the matching pipeline create flags. The spec requires
-	// them on any pipeline used while its attachments are in that layout, so omitting them is
-	// undefined behaviour rather than a missing optimisation — and strict mobile drivers (Adreno)
-	// are exactly where undefined shows up as intermittently stale attachment reads.
-	// Ported from sashkinbro/EmuCoreX ("Fix Vulkan attachment feedback pipelines").
-	if (UseFeedbackLoopLayout())
-	{
-		// The same declaration, spelled per draw -- the default spelling since 2026-09-22. The dynamic
-		// state goes on exactly the pipelines the create flag would have gone on, so the
-		// population declared is the population declared before and only WHEN it is stated
-		// changes; that is why the two are byte-identical. The two spellings
-		// are mutually exclusive by more than taste: the Vulkan runtime filters the create flags
-		// out of a pipeline that declares the state dynamic. See GSDynamicFeedbackLoopPolicy.h.
-		if (m_declare_loop_per_draw)
-		{
-			if (p.IsRTFeedbackLoop() || p.IsTestingAndSamplingDepth())
-				gpb.AddDynamicState(VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT);
-		}
-		else
-		{
-			if (p.IsRTFeedbackLoop())
-				gpb.AddPipelineFlags(VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT);
-			if (p.IsTestingAndSamplingDepth())
-				gpb.AddPipelineFlags(VK_PIPELINE_CREATE_DEPTH_STENCIL_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT);
-		}
-	}
+	AddFeedbackLoopState(gpb, p.IsRTFeedbackLoop(), p.IsTestingAndSamplingDepth(), p.raster_order);
 
 	gpb.SetPrimitiveTopology(topology_lookup[p.topology]);
 	gpb.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);
@@ -8342,28 +8314,6 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 		gpb.SetBlendAttachment(0, false, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD,
 			VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, p.cms.wrgba);
 	}
-
-	// Tests have shown that it's faster to just enable rast order on the entire pass, rather than alternating
-	// between turning it on and off for different draws, and adding the required barrier between non-rast-order
-	// and rast-order draws.
-	// The flag exists only with the extension. PowerVR's in-tile read without it
-	// (VulkanDeviceRules::ordered_input_attachment_read) is ordered by the hardware, not by a flag,
-	// and the render pass declares no rasterization-order subpass flag for it either.
-	if (m_features.framebuffer_fetch && p.IsRTFeedbackLoop() &&
-		m_optional_extensions.vk_ext_rasterization_order_attachment_access)
-		gpb.AddBlendFlags(VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
-	// The declared-loop road on a driver that orders overlapping primitives only on request: only
-	// the draws the renderer marked get it, because the per-overlap wait is what costs.
-	else if (p.raster_order && m_features.declared_loop_overlap_needs_raster_order && p.IsRTFeedbackLoop())
-		gpb.AddBlendFlags(VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
-
-	// Mobile ordered depth feedback: the render pass declares ordered depth access (subpass flag
-	// above) whenever depth is sampled on the fbfetch path with the toggle on — the pipeline bound
-	// in that pass must carry the matching depth-stencil rasterization-order flag or it is invalid.
-	// Condition mirrors the subpass flag exactly (key.depth_sampling == p.IsTestingAndSamplingDepth()).
-	if (m_features.depth_feedback && m_features.framebuffer_fetch && p.IsTestingAndSamplingDepth() &&
-		m_optional_extensions.vk_ext_roaa_depth)
-		gpb.AddDepthStencilFlags(VK_PIPELINE_DEPTH_STENCIL_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_DEPTH_ACCESS_BIT_EXT);
 
 	// Marked dirty after the create, not before: a precompile worker's create can straddle a flush
 	// on the GS thread, and a flag set before it would be cleared by that flush and the new entry
@@ -9817,6 +9767,60 @@ void GSDeviceVK::AddCachedDynamicState(Vulkan::GraphicsPipelineBuilder& gpb)
 	gpb.AddDynamicState(VK_DYNAMIC_STATE_LINE_WIDTH);
 }
 
+void GSDeviceVK::AddFeedbackLoopState(Vulkan::GraphicsPipelineBuilder& gpb, bool rt_loop, bool depth_loop,
+	bool raster_order) const
+{
+	// Declare the feedback loops on the PIPELINE, not just on the image layout and render pass.
+	//
+	// We put attachments into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
+	// UseFeedbackLoopLayout()) but never set the matching pipeline create flags. The spec requires
+	// them on any pipeline used while its attachments are in that layout, so omitting them is
+	// undefined behaviour rather than a missing optimisation — and strict mobile drivers (Adreno)
+	// are exactly where undefined shows up as intermittently stale attachment reads.
+	// Ported from sashkinbro/EmuCoreX ("Fix Vulkan attachment feedback pipelines").
+	if (UseFeedbackLoopLayout())
+	{
+		// The same declaration, spelled per draw -- the default spelling since 2026-09-22. The dynamic
+		// state goes on exactly the pipelines the create flag would have gone on, so the
+		// population declared is the population declared before and only WHEN it is stated
+		// changes; that is why the two are byte-identical. The two spellings
+		// are mutually exclusive by more than taste: the Vulkan runtime filters the create flags
+		// out of a pipeline that declares the state dynamic. See GSDynamicFeedbackLoopPolicy.h.
+		if (m_declare_loop_per_draw)
+		{
+			if (rt_loop || depth_loop)
+				gpb.AddDynamicState(VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT);
+		}
+		else
+		{
+			if (rt_loop)
+				gpb.AddPipelineFlags(VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT);
+			if (depth_loop)
+				gpb.AddPipelineFlags(VK_PIPELINE_CREATE_DEPTH_STENCIL_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT);
+		}
+	}
+
+	// Tests have shown that it's faster to just enable rast order on the entire pass, rather than alternating
+	// between turning it on and off for different draws, and adding the required barrier between non-rast-order
+	// and rast-order draws.
+	// The flag exists only with the extension. PowerVR's in-tile read without it
+	// (VulkanDeviceRules::ordered_input_attachment_read) is ordered by the hardware, not by a flag,
+	// and the render pass declares no rasterization-order subpass flag for it either.
+	if (m_features.framebuffer_fetch && rt_loop && m_optional_extensions.vk_ext_rasterization_order_attachment_access)
+		gpb.AddBlendFlags(VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
+	// The declared-loop road on a driver that orders overlapping primitives only on request: only
+	// the draws the renderer marked get it, because the per-overlap wait is what costs.
+	else if (raster_order && m_features.declared_loop_overlap_needs_raster_order && rt_loop)
+		gpb.AddBlendFlags(VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
+
+	// Mobile ordered depth feedback: the render pass declares ordered depth access (its subpass flag,
+	// CreateCachedRenderPass) whenever depth is sampled on the fbfetch path with the toggle on — the
+	// pipeline bound in that pass must carry the matching depth-stencil rasterization-order flag or it
+	// is invalid. Condition mirrors the subpass flag exactly (key.depth_sampling == depth_loop).
+	if (m_features.depth_feedback && m_features.framebuffer_fetch && depth_loop && m_optional_extensions.vk_ext_roaa_depth)
+		gpb.AddDepthStencilFlags(VK_PIPELINE_DEPTH_STENCIL_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_DEPTH_ACCESS_BIT_EXT);
+}
+
 void GSDeviceVK::SetStencilCounterResolveState(Vulkan::GraphicsPipelineBuilder& gpb, u32 rgb_mask)
 {
 	gpb.SetPrimitiveTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
@@ -11228,10 +11232,10 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 
 bool GSDeviceVK::RowFitsRunProgram(const GSHWDrawConfig& config, GSRunsPolicy::Draw& d)
 {
-	// The run program draws in the open pass with no feedback loop declared; a row without a depth buffer draws with
-	// the pass's, which its depth state neither tests nor writes.
-	if (m_current_framebuffer_feedback_loop != FeedbackLoopFlag_None || config.ps.colclip_hw ||
-		GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
+	// The run program draws in the open pass, with the pipeline its feedback loop asks for where it has one (the row
+	// reads neither target: RowIsPlain); a row without a depth buffer draws with the pass's, which its depth state
+	// neither tests nor writes.
+	if (config.ps.colclip_hw || GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
 		return false;
 	GSRunsPolicy::TextureFacts tex;
 	if (config.tex)
@@ -11717,7 +11721,11 @@ void GSDeviceVK::DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const Pip
 		aspects |= VK_IMAGE_ASPECT_COLOR_BIT;
 	if (pipe.IsTestingAndSamplingDepth())
 		aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+	DeclareFeedbackLoop(aspects);
+}
 
+void GSDeviceVK::DeclareFeedbackLoop(VkImageAspectFlags aspects)
+{
 	// ⚠️ Issued after the pipeline bind, every draw, deliberately. The Mesa runtime resets this
 	// value while filling a bound pipeline's static state, so a value set once per pass would be
 	// gone by the second draw. VK_IMAGE_ASPECT_NONE is the legal way to say "no loop". The first

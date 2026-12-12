@@ -49,16 +49,23 @@ namespace
 	// full pools, and the run program stops rather than grow without bound.
 	constexpr u32 MAX_SLOT_POOLS = 64;
 	// The pipeline variant: dual-source blending (any way but 2 alone), RTA correction, the depth floor (all three in the
-	// program), and, the pipeline only, a pass without a depth attachment, the blend unit's own equation, and a pass
-	// whose depth carries stencil in a render pass of its own (GSDeviceVK::DepthSlot 2).
+	// program), and, the pipeline only, a pass without a depth attachment, the blend unit's own equation, a pass whose
+	// depth carries stencil in a render pass of its own (GSDeviceVK::DepthSlot 2), and the open pass's feedback loop:
+	// colour, and depth sampled in the pass.
 	constexpr u32 VARIANT_NO_DEPTH = 8;
 	constexpr u32 VARIANT_UNIT = 16;
 	constexpr u32 VARIANT_DEPTH_STENCIL = 32;
-	u32 Variant(u32 ways, bool rta, bool zfloor, u32 depth_slot)
+	constexpr u32 VARIANT_RT_LOOP = 64;
+	constexpr u32 VARIANT_DEPTH_LOOP = 128;
+	constexpr u32 VARIANT_PIPELINE = VARIANT_NO_DEPTH | VARIANT_UNIT | VARIANT_DEPTH_STENCIL | VARIANT_RT_LOOP | VARIANT_DEPTH_LOOP;
+	u32 Variant(u32 ways, bool rta, bool zfloor, u32 depth_slot, u32 loop)
 	{
 		return ((ways & ~(1u << 2)) != 0 ? 1u : 0u) | (rta ? 2u : 0u) | (zfloor ? 4u : 0u) |
 		       (depth_slot == 0 ? VARIANT_NO_DEPTH : 0u) | (depth_slot == 2 ? VARIANT_DEPTH_STENCIL : 0u) |
-		       (GSRunsPolicy::UnitEquation(ways) ? VARIANT_UNIT : 0u);
+		       (GSRunsPolicy::UnitEquation(ways) ? VARIANT_UNIT : 0u) |
+		       ((loop & GSDeviceVK::FeedbackLoopFlag_ReadAndWriteRT) ? VARIANT_RT_LOOP : 0u) |
+		       ((loop & (GSDeviceVK::FeedbackLoopFlag_ReadDepth | GSDeviceVK::FeedbackLoopFlag_ReadAndWriteDepth)) ?
+		               VARIANT_DEPTH_LOOP : 0u);
 	}
 	// The vertex selector bits a group's rows may differ in: texture mapping and shading (the run's vertex program does
 	// both always) and the expansion (a sprite is expanded on the CPU).
@@ -339,11 +346,15 @@ GSRunEmitterVK::Join GSRunEmitterVK::JoinGroup(Side side, const GSHWDrawConfig& 
 	// The group's program with this row in it must be built. If it is not, it is asked for, the group ends, and the row
 	// is drawn classically; the next row of the class opens a group at once if its program is built by then.
 	const u32 depth_slot = dev->DepthSlot(dev->m_current_depth_target);
+	// A pass with a feedback loop declared holds only rows that read neither target (GSDeviceVK::RowIsPlain); the group's
+	// pipeline states the pass's loop as the classic pipelines drawn in it do.
+	const u8 loop = dev->m_current_framebuffer_feedback_loop;
 	const auto ready = [&](const Group* with) {
 		GSRunsPolicy::StateSet states = with ? with->states : GSRunsPolicy::StateSet();
 		states.Note(d.flags);
 		const u32 ways = (with ? with->ways : 0u) | (1u << d.way);
-		return ProgramReady(config.depth.key, Variant(ways, config.ps.rta_correction, config.ps.zfloor, depth_slot), states.Key());
+		return ProgramReady(
+			config.depth.key, Variant(ways, config.ps.rta_correction, config.ps.zfloor, depth_slot, loop), states.Key());
 	};
 	// A row whose state flags and way the group already holds changes neither its program nor its state set.
 	const bool same_program = g && d.flags == g->last_flags && (g->ways & (1u << d.way));
@@ -448,6 +459,7 @@ GSRunEmitterVK::Join GSRunEmitterVK::JoinGroup(Side side, const GSHWDrawConfig& 
 			g->pass_rt = dev->m_current_render_target;
 			g->pass_ds = dev->m_current_depth_target;
 			g->depth_slot = static_cast<u8>(depth_slot);
+			g->loop = loop;
 			g->dss = config.depth.key;
 			g->vs = config.vs.key & ~VS_RUN_FREE;
 			g->scissor = config.scissor;
@@ -698,7 +710,7 @@ void GSRunEmitterVK::Drop()
 
 VkShaderModule GSRunEmitterVK::GetFragmentShader(u32 variant, u32 spec)
 {
-	variant &= ~(VARIANT_NO_DEPTH | VARIANT_UNIT | VARIANT_DEPTH_STENCIL); // the pipeline's, not the program's
+	variant &= ~VARIANT_PIPELINE; // the pipeline's, not the program's
 	const u64 key = spec | (static_cast<u64>(variant) << 32);
 	{
 		std::unique_lock lock(m_fs_mutex);
@@ -741,9 +753,12 @@ VkPipeline GSRunEmitterVK::CreatePipeline(u8 dss_key, u32 variant, u32 spec)
 	gpb.SetPipelineLayout(m_pipeline_layout);
 	const bool ds = !(variant & VARIANT_NO_DEPTH);
 	const u32 depth_slot = ds ? ((variant & VARIANT_DEPTH_STENCIL) ? 2u : 1u) : 0u;
-	gpb.SetRenderPass(m_dev->GetTFXRenderPass(true, depth_slot, false, false, false, false, VK_ATTACHMENT_LOAD_OP_LOAD,
+	const bool rt_loop = (variant & VARIANT_RT_LOOP) != 0;
+	const bool depth_loop = (variant & VARIANT_DEPTH_LOOP) != 0;
+	gpb.SetRenderPass(m_dev->GetTFXRenderPass(true, depth_slot, false, false, rt_loop, depth_loop, VK_ATTACHMENT_LOAD_OP_LOAD,
 						  ds ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE),
 		0);
+	m_dev->AddFeedbackLoopState(gpb, rt_loop, depth_loop, false);
 	gpb.SetPrimitiveTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 	gpb.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);
 	GSDeviceVK::AddCachedDynamicState(gpb);
@@ -817,7 +832,7 @@ bool GSRunEmitterVK::ProgramReady(u8 dss, u32 variant, u32 spec)
 VkPipeline GSRunEmitterVK::GetPipeline(const Group& g)
 {
 	// JoinGroup let the group grow only while its program was built.
-	const auto it = m_pipelines.find(PipelineKey(g.dss, Variant(g.ways, g.rta, g.zfloor, g.depth_slot), g.states.Key()));
+	const auto it = m_pipelines.find(PipelineKey(g.dss, Variant(g.ways, g.rta, g.zfloor, g.depth_slot, g.loop), g.states.Key()));
 	if (it == m_pipelines.end())
 		pxFailRel("VK: a group grew past the program built for it");
 	return it->second;
@@ -906,7 +921,7 @@ void GSRunEmitterVK::Record(Side side, Group& g)
 	GSDeviceVK* dev = m_dev;
 	// The pass the group was decided in is open: every pass end records what is pending first.
 	pxAssertMsg(dev->InRenderPass() && dev->m_current_render_target == g.pass_rt && dev->m_current_depth_target == g.pass_ds &&
-					dev->m_current_framebuffer_feedback_loop == GSDeviceVK::FeedbackLoopFlag_None,
+					dev->m_current_framebuffer_feedback_loop == g.loop,
 		"A run group is recorded outside the pass it was decided in");
 	m_recording = true;
 	const VkCommandBuffer cmd = dev->GetCurrentCommandBuffer();
@@ -922,6 +937,12 @@ void GSRunEmitterVK::Record(Side side, Group& g)
 	Rings& rings = m_rings[side];
 	g_perfmon.Put(GSPerfMon::PipelineSwitches, 1);
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+	// What a classic draw that reads neither target declares in this pass (GSDeviceVK::DeclareDrawFeedbackLoop).
+	if (dev->m_declare_loop_per_draw && g.loop != GSDeviceVK::FeedbackLoopFlag_None)
+	{
+		const u32 depth = GSDeviceVK::FeedbackLoopFlag_ReadDepth | GSDeviceVK::FeedbackLoopFlag_ReadAndWriteDepth;
+		dev->DeclareFeedbackLoop((g.loop & depth) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u);
+	}
 	const u32 offsets[2] = {g.header_off, g.table_off};
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout, 0, 1, &rings.set0, 2, offsets);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout, 1, 1, &set1, 0, nullptr);

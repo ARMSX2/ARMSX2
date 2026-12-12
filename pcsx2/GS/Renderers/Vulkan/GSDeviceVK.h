@@ -1059,6 +1059,10 @@ public:
 	/// and line width. Every pipeline the device binds takes all of them dynamic. A pipeline that holds one static
 	/// overwrites it when bound, and the next draw that wants the value the device last set draws with the pipeline's.
 	static void AddCachedDynamicState(Vulkan::GraphicsPipelineBuilder& gpb);
+	/// What a pipeline drawn in a pass with a feedback loop declared states about it: the colour loop (`rt_loop`), a
+	/// depth loop sampled in the pass (`depth_loop`), and rasterization order where the draw asks for it. Every pipeline
+	/// bound in such a pass takes it, whether its draw reads the target or not.
+	void AddFeedbackLoopState(Vulkan::GraphicsPipelineBuilder& gpb, bool rt_loop, bool depth_loop, bool raster_order) const;
 	GSTextureVK* SetupPrimitiveTrackingDATE(GSHWDrawConfig& config);
 
 	void IASetVertexBuffer(const void* vertex, size_t stride, size_t count, size_t align_multiplier = 1);
@@ -1165,6 +1169,8 @@ public:
 	/// draw: the Mesa runtime resets the dynamic value on every bind, so it cannot be set once
 	/// per pass. See GSDynamicFeedbackLoopPolicy.h.
 	void DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const PipelineSelector& pipe);
+	/// Writes `aspects` as the bound pipeline's feedback loop (the per-draw spelling only), after its bind.
+	void DeclareFeedbackLoop(VkImageAspectFlags aspects);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Vulkan State
