@@ -15,6 +15,7 @@
 //      plan's masks cannot.
 //   5. A measured fact the switches' ranking has to reproduce.
 //   6. The GS split under Auto only where the fast classes hold its frame threads.
+//   7. Nothing ranked against a plan made for another cpuset, as after the app comes back from the background.
 
 #include <gtest/gtest.h>
 
@@ -827,4 +828,22 @@ TEST(PlacementPrime, AThreeThreadLoadKeepsAllThreeOffEachOthersProcessor)
 			}
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 7. A plan made for another cpuset
+
+TEST(PlacementOtherCpuset, NoSwitchIsRankedAgainstAPlanForOtherProcessors)
+{
+	// A OnePlus 7 Pro (SD855: four A55, three A76, an A76 prime) back from the background: the plan in effect had been
+	// made again for all eight processors, its frame threads on the big cores, while the classes it was judged with were
+	// still those of the background's cpuset, cpu0-3. Scoring the switches against it found no class for the EE thread
+	// and read an empty list: the app closed. Nothing is ranked against such a plan; on its own processors it still is.
+	const Device sd855{"SD855", {{0, 4, 378}, {4, 3, 871}, {7, 1, 1024}}};
+	const Plan whole = StandingLayout(View(sd855), {});
+	ASSERT_EQ(whole.Mask(Thread::EE) & 0x0Fu, 0u);
+	const Demand shapes[] = {EeLimited(), GsLimited(), Light()};
+	for (const Demand& shape : shapes)
+		EXPECT_TRUE(RankSwitches(View(sd855, 0x0F), shape, {}, whole).empty());
+	EXPECT_FALSE(RankSwitches(View(sd855), GsLimited(), {}, whole).empty());
 }

@@ -315,15 +315,14 @@ namespace Placement
 
 		void Begin(Runtime& rt)
 		{
-			const std::optional<HostView> host = HostViewInEffect();
-			const std::optional<Plan> plan = PlanInEffect();
-			if (!host || !plan)
+			const std::optional<PlanOnHost> view = PlanOnHostInEffect();
+			if (!view)
 				return;
-			rt.signature = LayoutSignature(*host);
-			rt.classes = DeriveClasses(*host);
+			rt.signature = LayoutSignature(view->host);
+			rt.classes = DeriveClasses(view->host);
 			rt.model.Reset(rt.classes, false);
 			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-			rt.controller.Begin(*plan, record.rejected, record.sleeps, record.undecided, record.iop_work);
+			rt.controller.Begin(view->plan, record.rejected, record.sleeps, record.undecided, record.iop_work);
 			EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, true);
 			rt.sampler.ResetLive();
 			PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
@@ -730,14 +729,30 @@ namespace Placement
 		const float longest = PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
 		const std::array<Oversleep, kWaitGroupCount> overslept = TakeOversleep(OversleepReader::Controller);
 
-		// The window was measured under `measured_under`. A layout change or a disturbance's undo below changes the plan
-		// in effect, which is read again after them for the controller.
-		const std::optional<HostView> host = HostViewInEffect();
-		const std::optional<Plan> measured_under = PlanInEffect();
-		if (!host || !measured_under)
+		// The window was measured under `measured_under`. The plan in effect and the processors it was made for are read
+		// together, as the controller judges them together. A layout change or a disturbance's undo below changes the
+		// plan in effect, which is read again after them for the controller.
+		std::optional<PlanOnHost> view = PlanOnHostInEffect();
+		if (!view)
 			return;
-		if (LayoutSignature(*host) != rt.signature)
-			ChangeLayout(rt, *host, *measured_under);
+		const Plan measured_under = view->plan;
+		if (LayoutSignature(view->host) != rt.signature)
+		{
+			// Android moves the app between cpusets as it leaves the foreground and comes back, and the sampler reads the
+			// cpuset only at its full windows: back in the foreground, the plan in effect can still be the one made for the
+			// background's processors. Planned again with the processors of now first, such a set is not taken up as a new
+			// layout, and the classes the controller judges with stay those of the plan in effect.
+			Replan();
+			view = PlanOnHostInEffect();
+			if (!view)
+				return;
+			if (LayoutSignature(view->host) != rt.signature)
+				ChangeLayout(rt, view->host, measured_under);
+			// The window ran under a plan made for other processors than the controller's: it measures nothing it can use.
+			rt.sampler.ResetLive();
+			PublishJson(rt);
+			return;
+		}
 
 		if (rt.pending_scene)
 		{
@@ -751,10 +766,12 @@ namespace Placement
 				Execute(rt, *a);
 		}
 		rt.pending_scene = rt.pending_settings = false;
-		const std::optional<Plan> in_effect = PlanInEffect();
-		if (!in_effect)
+		// An undo plans again with the cpuset of now: one that moved meanwhile is the next window's to take up.
+		view = PlanOnHostInEffect();
+		if (!view || LayoutSignature(view->host) != rt.signature)
 			return;
-		rt.controller.NotePlanInEffect(*in_effect);
+		const Plan& in_effect = view->plan;
+		rt.controller.NotePlanInEffect(in_effect);
 
 		// Speed against real time, not against the limiter's target: with the limiter off or at a turbo target a game
 		// at real time is at full speed.
@@ -798,13 +815,13 @@ namespace Placement
 			dw.ee_cycles = rec.ee_cycles;
 			dw.vu1_cycles = rec.vu1_cycles;
 			dw.iop_cycles = rec.iop_cycles;
-			w.demand = rt.model.Observe(dw, *measured_under);
+			w.demand = rt.model.Observe(dw, measured_under);
 			w.guest = GuestLoad{static_cast<double>(rec.gs_prims) / static_cast<double>(rec.frames),
 				static_cast<double>(rec.vu1_programs) / static_cast<double>(rec.frames)};
 		}
 
 		ControllerContext ctx;
-		ctx.host = CorrectedHost(*host, rt.model);
+		ctx.host = CorrectedHost(view->host, rt.model);
 		ctx.limits = rt.allowed;
 		ctx.in_effect = in_effect;
 		ctx.waits_settable = true;

@@ -317,6 +317,14 @@ namespace Placement
 		return s_view_host;
 	}
 
+	std::optional<PlanOnHost> PlanOnHostInEffect()
+	{
+		std::unique_lock lock(s_view_mutex);
+		if (!s_view_plan || !s_view_host)
+			return std::nullopt;
+		return PlanOnHost{*s_view_plan, *s_view_host};
+	}
+
 	void ApplyWaits(const Plan& plan)
 	{
 		for (size_t g = 0; g < kWaitGroupCount; g++)

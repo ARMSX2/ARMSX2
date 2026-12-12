@@ -72,6 +72,16 @@ namespace Placement
 	std::optional<Plan> PlanInEffect();
 	std::optional<HostView> HostViewInEffect();
 
+	/// Both from one reading. The sampler plans again when it reads a new cpuset, which can fall between two separate
+	/// reads, and a plan made for other processors can have a thread on none of the host view's: a reader that takes a
+	/// plan with its processors takes them from here.
+	struct PlanOnHost
+	{
+		Plan plan;
+		HostView host;
+	};
+	std::optional<PlanOnHost> PlanOnHostInEffect();
+
 	/// Puts the plan's wait groups in effect (WaitPolicy.h). A policy the debug socket forces stays in effect over it.
 	void ApplyWaits(const Plan& plan);
 
