@@ -384,36 +384,61 @@ bool GSFrontState::IsCoverageAlphaSupported()
 	// Draining first makes the read exact AND deterministic: post-drain back
 	// state is a pure function of the record stream, not of thread timing.
 	// The inputs only change per flushed draw (s_n) or on a live ALPHA write,
-	// so the memo bounds this to at most one drain per AA1 draw.
+	// so the memo bounds this to at most one drain per AA1 draw. The clauses
+	// this object decides from its own registers refuse first
+	// (CoverageAlphaRefusedLive), and only the case they leave drains.
 	if (!PRIM->AA1)
 		return false;
 
 	const u64 alpha = m_context->ALPHA.U64;
 	if (s_n != m_cov_epoch || alpha != m_cov_alpha)
 	{
-		DrainBackQueue();
 		m_cov_epoch = s_n;
 		m_cov_alpha = alpha;
-
-		if (!(m_back->m_vt.m_primclass == GS_LINE_CLASS || m_back->m_vt.m_primclass == GS_TRIANGLE_CLASS))
-			m_cov_answer = false; // IsCoverageAlpha(), with the last draw's primclass
-		else if (GSGetCurrentRenderer() == GSRendererType::Null)
+		if (CoverageAlphaRefusedLive())
 			m_cov_answer = false;
-		else if (!GSIsHardwareRenderer())
-			m_cov_answer = true; // SW: IsCoverageAlpha() alone
 		else
-		{
-			// The HW answer is two roads: the vertex-shader expansion, and -- for lines only --
-			// the coverage the pixel runs carry on their own vertex alpha. AA1LineCoverageFromPixelRuns()
-			// reads the primclass off the back object for the same reason everything else here
-			// does: it is the last executed draw's class, which is what a single object would see.
-			const bool pixel_runs = m_back->AA1LineCoverageFromPixelRunsLive(PRIM->TME, m_context->TEX0.TCC);
-			m_cov_answer = m_back->IsRTWrittenLive(m_context->ALPHA) &&
-						   (g_gs_device->Features().aa1 || pixel_runs);
-		}
+			m_cov_answer = CoverageAlphaAfterDrain();
 	}
 
 	return m_cov_answer;
+}
+
+// The clauses of the answer this object decides from its own registers, without the back. Asked only on a memo miss,
+// so every answer the memo gave before still comes from the memo. Null answers false. With the device's AA1 expansion
+// off, the hardware answer is the pixel-run road (AA1LineCoverageFromPixelRunsLive): the last executed draw is a line,
+// no texture with TCC, safe features on. Without the burst memo the last executed draw's class is the class of the
+// last draw this object flushed (FlushPrim records it where s_n advances; DrawRecordTail's GSVertexTrace::Update sets
+// it for every record), or a sprite (ReplaceVerticesWithSprite). A burst-memo skip sets it from the draw the memo
+// recorded instead, so wherever the memo can run (the CPU sprite-render road) this object drains.
+// m_last_flush_line starts true, so the first question after the front is built drains.
+bool GSFrontState::CoverageAlphaRefusedLive() const
+{
+	if (GSGetCurrentRenderer() == GSRendererType::Null)
+		return true;
+	if (!GSIsHardwareRenderer() || g_gs_device->Features().aa1)
+		return false;
+	if (GSConfig.UserHacks_DisableSafeFeatures || (PRIM->TME && m_context->TEX0.TCC))
+		return true;
+	return !m_last_flush_line && GSConfig.UserHacks_CPUSpriteRenderBW == 0;
+}
+
+bool GSFrontState::CoverageAlphaAfterDrain()
+{
+	DrainBackQueue();
+	if (!(m_back->m_vt.m_primclass == GS_LINE_CLASS || m_back->m_vt.m_primclass == GS_TRIANGLE_CLASS))
+		return false; // IsCoverageAlpha(), with the last draw's primclass
+	if (GSGetCurrentRenderer() == GSRendererType::Null)
+		return false;
+	if (!GSIsHardwareRenderer())
+		return true; // SW: IsCoverageAlpha() alone
+
+	// The HW answer is two roads: the vertex-shader expansion, and -- for lines only --
+	// the coverage the pixel runs carry on their own vertex alpha. AA1LineCoverageFromPixelRuns()
+	// reads the primclass off the back object for the same reason everything else here
+	// does: it is the last executed draw's class, which is what a single object would see.
+	const bool pixel_runs = m_back->AA1LineCoverageFromPixelRunsLive(PRIM->TME, m_context->TEX0.TCC);
+	return m_back->IsRTWrittenLive(m_context->ALPHA) && (g_gs_device->Features().aa1 || pixel_runs);
 }
 
 void GSFrontState::MirrorPostVsyncState()
@@ -4155,6 +4180,8 @@ void GSState::FlushPrim()
 
 	if (m_back_records)
 	{
+		m_last_flush_line = GSUtil::GetPrimClass(PRIM->PRIM) == GS_LINE_CLASS;
+
 		// Hand the live buffers to a pool node: snapshot the buffer structs into
 		// the node, then exchange heap arrays — the node keeps the draw's data
 		// for the consumer, the parse slot takes the node's recycled arrays as

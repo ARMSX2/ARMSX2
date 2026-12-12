@@ -391,6 +391,116 @@ TEST_F(GSSplitSeamStalled, DisplayBlitIsNotCountedForABufferDisplayedLater)
 
 namespace
 {
+	// The AA1 coverage question the vertex kick asks for an AA1 triangle. A single object answers from the last
+	// executed draw and the live registers. The split front answers the same, draining the back only when its own
+	// registers and the class of the draw it last flushed leave the answer open.
+	class GSSplitCoverage : public GSSplitSeamStalled
+	{
+	protected:
+		// An untextured AA1 line strip into a 32-bit frame at 0.
+		static void AA1LineStrip(GSState& gs)
+		{
+			Packet p;
+			Environment(p, 0, PSMCT32);
+			p.Vertex(0, 0, 0, 0, 0);
+			p.Vertex(32 << 4, 8 << 4, 0, 0, 0);
+			p.Vertex(64 << 4, 40 << 4, 0, 0, 0);
+
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_LINESTRIP;
+			prim.AA1 = 1;
+			p.Send(gs, prim);
+		}
+
+		// PRIM set to an AA1 triangle, with or without a texture whose alpha is used (TCC), and nothing drawn.
+		static void AA1TrianglePrim(GSState& gs, bool tcc_texture)
+		{
+			Packet p;
+			if (tcc_texture)
+				Texture(p, 0x2000, PSMCT32);
+			GIFReg r = {};
+			r.U64 = 0;
+			r.PRIM.PRIM = GS_TRIANGLELIST;
+			r.PRIM.AA1 = 1;
+			r.PRIM.TME = tcc_texture;
+			p.Reg(GIF_A_D_REG_PRIM, r);
+			p.Send(gs, GIFRegPRIM{});
+		}
+
+		// The front's answer with the back stalled, and whether the back had been let go by the time it came.
+		std::pair<bool, bool> AskWhileStalled()
+		{
+			std::thread opener = OpenGateLater();
+			const bool answer = g_gs_front->IsCoverageAlphaSupported();
+			const bool back_released = m_stall->m_gate.load(std::memory_order_acquire);
+			opener.join();
+			return {answer, back_released};
+		}
+	};
+} // namespace
+
+TEST_F(GSSplitCoverage, AfterALineOnASingleObject)
+{
+	BringUp();
+	AA1LineStrip(*m_gs);
+	AA1TrianglePrim(*m_gs, false);
+	EXPECT_TRUE(static_cast<GSRendererHW*>(m_gs)->IsCoverageAlphaSupported());
+}
+
+// The last flushed draw is a line and no TCC texture is bound: the answer needs the back's state, so the front waits.
+TEST_F(GSSplitCoverage, AfterALineTheFrontDrains)
+{
+	BringUpStalled();
+	StallTheBack();
+	AA1LineStrip(*g_gs_front);
+	AA1TrianglePrim(*g_gs_front, false);
+	const auto [answer, back_released] = AskWhileStalled();
+	EXPECT_TRUE(answer);
+	EXPECT_TRUE(back_released);
+}
+
+TEST_F(GSSplitCoverage, AfterASpriteOnASingleObject)
+{
+	BringUp();
+	Sprite(*m_gs, 0, 0);
+	AA1TrianglePrim(*m_gs, false);
+	EXPECT_FALSE(static_cast<GSRendererHW*>(m_gs)->IsCoverageAlphaSupported());
+}
+
+// The last flushed draw is not a line: the front answers without waiting for the back.
+TEST_F(GSSplitCoverage, AfterASpriteTheFrontAnswersWithoutTheBack)
+{
+	BringUpStalled();
+	StallTheBack();
+	Sprite(*g_gs_front, 0, 0);
+	AA1TrianglePrim(*g_gs_front, false);
+	const auto [answer, back_released] = AskWhileStalled();
+	EXPECT_FALSE(answer);
+	EXPECT_FALSE(back_released);
+}
+
+TEST_F(GSSplitCoverage, TCCTextureAfterALineOnASingleObject)
+{
+	BringUp();
+	AA1LineStrip(*m_gs);
+	AA1TrianglePrim(*m_gs, true);
+	EXPECT_FALSE(static_cast<GSRendererHW*>(m_gs)->IsCoverageAlphaSupported());
+}
+
+// A texture with TCC refuses the pixel-run road whatever the back holds.
+TEST_F(GSSplitCoverage, TCCTextureAfterALineTheFrontAnswersWithoutTheBack)
+{
+	BringUpStalled();
+	StallTheBack();
+	AA1LineStrip(*g_gs_front);
+	AA1TrianglePrim(*g_gs_front, true);
+	const auto [answer, back_released] = AskWhileStalled();
+	EXPECT_FALSE(answer);
+	EXPECT_FALSE(back_released);
+}
+
+namespace
+{
 	class DrawBufferProbe final : public GSState
 	{
 	public:
