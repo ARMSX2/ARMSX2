@@ -112,6 +112,36 @@ TEST(PnachText, SkipsSectionsWithNoNameAndKeepsDuplicates)
 	EXPECT_EQ(file.sections[1].body, "[Same]\npatch=4");
 }
 
+TEST(PnachText, TrailingCommentsAreIgnoredAsTheCoreDoes)
+{
+	// Patch::TrimPatchLine drops everything from "//" on before it looks for a header or a key, so
+	// the core loads both of these as sections; the browser has to list them too.
+	const PnachFile file = ParsePnach(
+		"gametitle=Game (SLUS-00000) // NTSC-U\n"
+		"[Infinite Health] // by someone\n"
+		"comment=Never die // v2\n"
+		"patch=1,EE,00100000,word,00000001 // health\n"
+		"  [Max Money]//old address\n"
+		"description=Lots of money\n"
+		"patch=1,EE,00100004,word,0098967F\n"
+		"// [Commented Out]\n"
+		"patch=1,EE,00100008,word,00000000\n");
+	EXPECT_EQ(file.game_title, "Game (SLUS-00000)");
+	ASSERT_EQ(file.sections.size(), 2u);
+
+	EXPECT_EQ(file.sections[0].name, "Infinite Health");
+	EXPECT_EQ(file.sections[0].description, "Never die");
+	// The body is copied into the player's file as written, comments included.
+	EXPECT_EQ(file.sections[0].body,
+		"[Infinite Health] // by someone\ncomment=Never die // v2\npatch=1,EE,00100000,word,00000001 // health");
+
+	EXPECT_EQ(file.sections[1].name, "Max Money");
+	EXPECT_EQ(file.sections[1].description, "Lots of money");
+	EXPECT_EQ(file.sections[1].body,
+		"  [Max Money]//old address\ndescription=Lots of money\npatch=1,EE,00100004,word,0098967F\n"
+		"// [Commented Out]\npatch=1,EE,00100008,word,00000000");
+}
+
 TEST(PnachText, ComposesANewFile)
 {
 	EXPECT_EQ(ComposePnach("", "God of War", {"[A]\npatch=1\n\n", "[B]\npatch=2"}), "gametitle=God of War\n\n[A]\npatch=1\n\n[B]\npatch=2\n\n");
