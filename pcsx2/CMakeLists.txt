@@ -1096,6 +1096,22 @@ else()
 	)
 endif()
 
+# The libretro core's EyeToy films what the FRONTEND hands it through the
+# libretro camera interface (cam-libretro.cpp), on every platform, and never
+# opens a webcam of its own. It takes the place of the platform backend above;
+# a configure with ENABLE_LIBRETRO is a libretro build (the Qt/SDL frontends are
+# configured off in it), so the swap is made for the whole PCSX2 library.
+if(ENABLE_LIBRETRO)
+	list(FILTER pcsx2USBSources EXCLUDE REGEX "USB/usb-eyetoy/cam-(windows|linux|macos|noop)\\.")
+	list(FILTER pcsx2USBHeaders EXCLUDE REGEX "USB/usb-eyetoy/cam-(windows|linux|macos)\\.")
+	list(APPEND pcsx2USBSources
+		USB/usb-eyetoy/cam-libretro.cpp
+	)
+	list(APPEND pcsx2USBHeaders
+		USB/usb-eyetoy/cam-libretro.h
+	)
+endif()
+
 # IPU sources
 set(pcsx2IPUSources
 	IPU/IPU.cpp
