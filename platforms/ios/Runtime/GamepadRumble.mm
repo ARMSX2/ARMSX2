@@ -61,6 +61,7 @@ static ARMSX2RumbleEnvelope s_nativeHapticEnvelope[ARMSX2_RUMBLE_CHANNEL_COUNT];
 static float s_nativeHapticReleaseScale[ARMSX2_RUMBLE_CHANNEL_COUNT] = { 1.0f, 1.0f };
 static u32 s_nativeHapticStopGeneration[ARMSX2_RUMBLE_CHANNEL_COUNT] = {};
 static bool s_nativeHapticEngineRunning = false;
+static bool s_nativeHapticEnvelopeStepQueued = false;
 std::atomic<int> s_nativeHapticSourceGamepad{-1};
 std::atomic<u32> s_nativeHapticResyncSlotMask{0};
 static double s_nativeHapticLastTransientTime = 0.0;
@@ -350,6 +351,58 @@ static double ARMSX2RumbleTransitionDuration(u32 channel, float current, float t
     return base_duration * distance_scale;
 }
 
+static bool ARMSX2SendRumbleLevelOnMain(u32 channel, float level)
+{
+    NSError* error = nil;
+    CHHapticDynamicParameter* parameter = [[CHHapticDynamicParameter alloc]
+        initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
+                      value:level
+               relativeTime:0.0];
+    if ([s_nativeHapticPlayer[channel] sendParameters:@[parameter] atTime:CHHapticTimeImmediate error:&error])
+        return true;
+
+    Console.WriteLn("[ARMSX2 iOS Gamepad] Device haptic level failed: %s", error.localizedDescription.UTF8String ?: "unknown");
+    ARMSX2StopRumbleChannelOnMain(channel);
+    return false;
+}
+
+static void ARMSX2StepRumbleEnvelopesOnMain();
+
+static void ARMSX2QueueRumbleEnvelopeStepOnMain()
+{
+    if (s_nativeHapticEnvelopeStepQueued)
+        return;
+
+    s_nativeHapticEnvelopeStepQueued = true;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.010 * NSEC_PER_SEC)),
+        dispatch_get_main_queue(), ^{
+            s_nativeHapticEnvelopeStepQueued = false;
+            ARMSX2StepRumbleEnvelopesOnMain();
+        });
+}
+
+// The advanced player answers scheduleParameterCurve with "not supported" (iOS 26 and
+// 27 at least), so main walks the envelope itself and goes quiet once it settles.
+static void ARMSX2StepRumbleEnvelopesOnMain()
+{
+    const double now = ARMSX2HapticUptime();
+    bool fading = false;
+    for (u32 channel = 0; channel < ARMSX2_RUMBLE_CHANNEL_COUNT; channel++) {
+        ARMSX2RumbleEnvelope& envelope = s_nativeHapticEnvelope[channel];
+        if (!s_nativeHapticPlayer[channel] || envelope.duration <= 0.0)
+            continue;
+        if (!ARMSX2SendRumbleLevelOnMain(channel, ARMSX2CurrentRumbleLevel(channel, now)))
+            continue;
+        if ((now - envelope.start_time) < envelope.duration)
+            fading = true;
+        else
+            envelope.duration = 0.0;
+    }
+
+    if (fading)
+        ARMSX2QueueRumbleEnvelopeStepOnMain();
+}
+
 // Expects the engine to be up already. Extended releases hold their current force,
 // then fade over the normal duration, so the extra length stays felt instead of
 // stretching one weak fade across the whole envelope.
@@ -380,27 +433,11 @@ static bool ARMSX2SetRumbleChannelOnMain(u32 channel, float level, float release
         ? fade_duration * (static_cast<double>(s_nativeHapticReleaseScale[channel]) - 1.0)
         : 0.0;
     const double duration = hold_duration + fade_duration;
-    NSError* error = nil;
-    NSMutableArray<CHHapticParameterCurveControlPoint*>* controlPoints = [NSMutableArray arrayWithObject:
-        [[CHHapticParameterCurveControlPoint alloc] initWithRelativeTime:0.0 value:current]];
-    if (hold_duration > 0.0005) {
-        [controlPoints addObject:[[CHHapticParameterCurveControlPoint alloc]
-            initWithRelativeTime:hold_duration value:current]];
-    }
-    [controlPoints addObject:[[CHHapticParameterCurveControlPoint alloc]
-        initWithRelativeTime:duration value:target]];
-    CHHapticParameterCurve* curve = [[CHHapticParameterCurve alloc]
-        initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
-              controlPoints:controlPoints
-               relativeTime:0.0];
-
-    if (![s_nativeHapticPlayer[channel] scheduleParameterCurve:curve atTime:CHHapticTimeImmediate error:&error]) {
-        Console.WriteLn("[ARMSX2 iOS Gamepad] Device haptic curve failed: %s", error.localizedDescription.UTF8String ?: "unknown");
-        ARMSX2StopRumbleChannelOnMain(channel);
-        return false;
-    }
-
     s_nativeHapticEnvelope[channel] = { current, target, now, hold_duration, duration };
+    if (!ARMSX2SendRumbleLevelOnMain(channel, current))
+        return false;
+    ARMSX2QueueRumbleEnvelopeStepOnMain();
+
     const u32 generation = ++s_nativeHapticStopGeneration[channel];
     if (target <= 0.001f) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
