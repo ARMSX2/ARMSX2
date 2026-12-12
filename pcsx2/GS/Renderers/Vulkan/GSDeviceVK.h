@@ -1153,7 +1153,7 @@ public:
 	static_assert(sizeof(RowCache) <= sizeof(GSRowDeviceCache));
 	/// Whether DrawRow's plain path holds for this draw, and the targets it then draws into.
 	bool RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt, bool& keep_ds);
-	/// Whether DoRenderHW's in-pass kick is due for a draw now (it depends on measured times).
+	/// Whether DoRenderHW's in-pass kick is due for a draw now (it depends on the GPU's progress).
 	bool RowKickDue();
 	void UpdateHWPipelineSelector(GSHWDrawConfig& config, PipelineSelector& pipe);
 	void UploadHWDrawVerticesAndIndices(GSHWDrawConfig& config);
@@ -1446,24 +1446,22 @@ private:
 	u32 m_readback_frame = ~0u;
 	// The kick's spacing, in unsubmitted render passes (see DoRenderHW).
 	static constexpr u32 READBACK_KICK_PASSES = 8;
-	// Draws recorded since the last submit, and how many the kick lets pile up inside one render
-	// pass before it ends the pass to submit them (see DoRenderHW).
+	// Draws recorded since the last submit, and the count at which the in-pass kick next ends the pass to submit them
+	// (see DoRenderHW): the spacing, set at each submit, or later once the fence gate has refused a kick.
 	u32 m_draws_since_submit = 0;
-	static constexpr u32 READBACK_KICK_DRAWS = 64;
-	u32 m_next_in_pass_kick_offer = 0;
-	// The in-pass kick's budget (see DoRenderHW): what the GS thread spent blocked on readbacks, per
-	// frame and averaged over recent frames, what it spent on kicks this frame, and what one kick costs.
-	u64 m_readback_block_ns_frame = 0;
-	u64 m_readback_block_ns_avg = 0;
-	u64 m_kick_ns_frame = 0;
-	u64 m_kick_cost_ns = 0;
-	u32 m_kick_budget_frame = ~0u;
-	void RollKickBudgetFrame();
-	void NoteKick(u64 ticks);
+	u32 m_next_in_pass_kick_offer = READBACK_KICK_DRAWS;
+	// The in-pass kick's spacing, from the last frame that drew (ReadbackKickSpacing), and this frame's draws so far.
+	u32 m_readback_kick_draws = READBACK_KICK_DRAWS;
+	u32 m_frame_draws = 0;
 
 public:
-	/// A readback's blocking wait (submit and fence), in GetCPUTicks units.
-	void NoteReadbackBlock(u64 ticks);
+	/// The readback kick's in-pass spacing (see DoRenderHW) after a frame that recorded frame_draws draws: an eighth of
+	/// them, at least READBACK_KICK_DRAWS. A present with no draws (an idle vsync) keeps the spacing it had.
+	static constexpr u32 READBACK_KICK_DRAWS = 64;
+	static constexpr u32 ReadbackKickSpacing(u32 spacing, u32 frame_draws)
+	{
+		return frame_draws ? std::max(READBACK_KICK_DRAWS, frame_draws / 8) : spacing;
+	}
 
 private:
 

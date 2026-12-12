@@ -1200,9 +1200,7 @@ void GSDownloadTextureVK::Flush()
 	}
 	else
 	{
-		const u64 block_start = GetCPUTicks();
 		GSDeviceVK::GetInstance()->WaitForFenceCounter(m_copy_fence_counter);
-		GSDeviceVK::GetInstance()->NoteReadbackBlock(GetCPUTicks() - block_start);
 	}
 }
 

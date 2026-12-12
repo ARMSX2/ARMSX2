@@ -2106,7 +2106,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	FlushRun();
 	m_render_passes_since_submit = 0;
 	m_draws_since_submit = 0;
-	m_next_in_pass_kick_offer = 0;
+	m_next_in_pass_kick_offer = m_readback_kick_draws;
 
 	FrameResources& resources = m_frame_resources[m_current_frame];
 
@@ -3664,6 +3664,9 @@ bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 {
 	EndRenderPass();
+	// The readback kick's spacing for the next frame comes from this frame's draws (see DoRenderHW).
+	m_readback_kick_draws = ReadbackKickSpacing(m_readback_kick_draws, m_frame_draws);
+	m_frame_draws = 0;
 
 	// Check if the device was lost.
 	if (m_last_submit_failed)
@@ -9018,37 +9021,10 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartPresent(bool wait_for_completion,
 	}
 }
 
-void GSDeviceVK::RollKickBudgetFrame()
-{
-	if (m_kick_budget_frame == m_frame)
-		return;
-	// Readback block time is averaged over recent frames (a quarter weight to the newest), so the budget
-	// neither collapses in the frame after the kicks have shortened the wait nor jumps on one slow read.
-	m_readback_block_ns_avg = (m_readback_block_ns_avg * 3 + m_readback_block_ns_frame) / 4;
-	m_readback_block_ns_frame = 0;
-	m_kick_ns_frame = 0;
-	m_kick_budget_frame = m_frame;
-}
-
-void GSDeviceVK::NoteKick(u64 ticks)
-{
-	const u64 ns = ticks * 1000000000ull / GetTickFrequency();
-	m_kick_ns_frame += ns;
-	m_kick_cost_ns = m_kick_cost_ns ? (m_kick_cost_ns * 7 + ns) / 8 : ns;
-}
-
-void GSDeviceVK::NoteReadbackBlock(u64 ticks)
-{
-	RollKickBudgetFrame();
-	m_readback_block_ns_frame += ticks * 1000000000ull / GetTickFrequency();
-}
-
 void GSDeviceVK::ExecuteCommandBufferForReadback()
 {
 	m_readback_frame = m_frame;
-	const u64 block_start = GetCPUTicks();
 	ExecuteCommandBuffer(true);
-	NoteReadbackBlock(GetCPUTicks() - block_start);
 	if (m_spinning_supported && GSConfig.HWSpinGPUForReadbacks)
 	{
 		m_spin_timer = 30;
@@ -10246,10 +10222,19 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// long (SOCOM II probes it after 807 draws in 4 passes, Metal Gear Solid 3 reads after an
 	// 826-draw pass, The Punisher after a 235-draw one) -- so a pass boundary never comes and the
 	// whole pass waits for the readback's submit. In a readback-prone frame the kick also ends a
-	// pass that has READBACK_KICK_DRAWS unsubmitted draws, so the GPU starts on it while the GS
-	// thread records the rest. Ending a pass changes no pixel: the next draw begins a new one that
-	// loads the targets. It costs a store and a load of the pass's attachments on a tiler, which is
-	// why it waits for that many draws rather than kicking at every one.
+	// pass once the draws since the last submit reach the in-pass spacing, so the GPU starts on them
+	// while the GS thread records the rest. Ending a pass changes no pixel: the next draw begins a
+	// new one that loads the targets. It costs a store and a load of the pass's attachments on a
+	// tiler, which is why it waits for that many draws rather than kicking at every one.
+	//
+	// The spacing is an eighth of the draws the last frame recorded, at least READBACK_KICK_DRAWS
+	// (ReadbackKickSpacing; each submit sets the next offer to it). A frame is submitted in about
+	// eight even pieces whatever its length, so the batch left for the vsync, which the next frame's
+	// readback waits for when it recycles that batch's command buffer, is about an eighth of the
+	// frame. The floor keeps a short frame from being cut into passes of a few draws. There is no
+	// time budget: on malisx2 a few small submits cost the GS thread less than one large one at the
+	// vsync (The Getaway, RG 476H: 5.5 to 7.3 ms a frame faster at spacings of 256 to 2048 draws
+	// than under a budget that stopped kicking after 28 kicks a frame).
 	constexpr u32 readback_window_frames = 3;
 	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
@@ -10259,17 +10244,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	const bool kick_at_boundary = at_pass_boundary && unsubmitted_passes >= READBACK_KICK_PASSES;
 	// After the gate refuses an in-pass kick, the next offer waits a few draws: offering at every draw
 	// would ask the driver for two fence states per draw while the GPU is behind.
-	//
-	// What a kick costs the GS thread depends on the device: on the Nova a submit is cheap and ending a
-	// 235-draw pass after 64 draws halves The Punisher's readback wait; on the Duo every submit costs
-	// a few hundred microseconds and the same spacing made every title slower. So the in-pass kick
-	// prices itself: the GS thread may spend on kicks in a frame at most a quarter of what it spent
-	// blocked on readbacks in recent frames (both measured here, see NoteReadbackBlock), and an
-	// in-pass kick is offered only while the measured cost of one more fits.
-	RollKickBudgetFrame();
-	const bool kick_affordable = (m_kick_ns_frame + m_kick_cost_ns) * 4 <= m_readback_block_ns_avg;
-	const bool kick_in_pass = no_pass_state && m_draws_since_submit >= READBACK_KICK_DRAWS &&
-		m_draws_since_submit >= m_next_in_pass_kick_offer && kick_affordable;
+	const bool kick_in_pass = no_pass_state && m_draws_since_submit >= m_next_in_pass_kick_offer;
 	if (near_readback && (kick_at_boundary || kick_in_pass))
 	{
 		// The kick must never block: submitting cycles to the next command buffer, and
@@ -10281,7 +10256,6 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		const u32 next_buffer = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
 		if (m_frame_resources[next_buffer].fence_counter <= m_completed_fence_counter)
 		{
-			const u64 kick_start = GetCPUTicks();
 			if (at_pass_boundary)
 			{
 				// Submitting does not close an open pass, and this one ends at this draw anyway.
@@ -10291,11 +10265,11 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			else
 			{
 				// The draw continues the open pass, so the pass is begun again on the same targets after the submit: the
-				// draws after this one find the pass they would have found without the kick. The kick is decided from
-				// measured times, and the row emitter's decisions read the pass (RowIsPlain), so it must not change it.
+				// draws after this one find the pass they would have found without the kick. Whether the kick fires
+				// depends on the GPU's progress (the fence gate), and the row emitter's decisions read the pass
+				// (RowIsPlain), so it must not change it.
 				ExecuteCommandBufferAndRestartRenderPass(false, nullptr);
 			}
-			NoteKick(GetCPUTicks() - kick_start);
 		}
 		else if (kick_in_pass)
 		{
@@ -10304,6 +10278,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	}
 
 	m_draws_since_submit++;
+	m_frame_draws++;
 
 	// The shared destination-alpha stencil copy (GSAlphaBitLogicOp.h) survives only draws that keep
 	// it true: DATE draws sharing it, and logic-op marks, which write it where they write the bit.
@@ -11033,8 +11008,8 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	bool& keep_ds)
 {
 	// Nothing deferred or set up around the draw: no coalescing, no depth-as-colour sequence, no colour clip target, no
-	// kept target copy. Whether the in-pass kick is due is asked apart (RowKickDue): it depends on measured times, and
-	// what the row emitter decides from this answer must not.
+	// kept target copy. Whether the in-pass kick is due is asked apart (RowKickDue): it depends on the GPU's progress,
+	// and what the row emitter decides from this answer must not.
 	const auto refuse = [](u32 why) {
 		if (GSDrawRows::s_stats) [[unlikely]]
 			GSDrawRows::stats.device_rows_refused[why]++;
@@ -11109,9 +11084,7 @@ bool GSDeviceVK::RowKickDue()
 	constexpr u32 readback_window_frames = 3;
 	if (m_readback_frame == ~0u || (m_frame - m_readback_frame) > readback_window_frames)
 		return false;
-	RollKickBudgetFrame();
-	const bool due = m_draws_since_submit >= READBACK_KICK_DRAWS && m_draws_since_submit >= m_next_in_pass_kick_offer &&
-	                 (m_kick_ns_frame + m_kick_cost_ns) * 4 <= m_readback_block_ns_avg;
+	const bool due = m_draws_since_submit >= m_next_in_pass_kick_offer;
 	if (due && GSDrawRows::s_stats) [[unlikely]]
 		GSDrawRows::stats.device_rows_refused[8]++;
 	return due;
@@ -11185,8 +11158,8 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	}
 	// The in-pass kick, where it is due and nothing the emitter holds would be split by it: the full path takes the
 	// row to kick there. Its own draw as a row; the streaks are left as they are, since whether a kick is due depends
-	// on measured times and no grouping may (rows deferred by the emitter skip the kick, as the run machine's runs
-	// did, and leave it to a later row).
+	// on the GPU's progress (the fence gate) and no grouping may (rows deferred by the emitter skip the kick, as the
+	// run machine's runs did, and leave it to a later row).
 	if ((!m_emitter || !m_emitter->AnyPending()) && RowKickDue())
 	{
 		DoRenderHW(config);
@@ -11194,8 +11167,8 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	}
 
 	// DoRenderHW's plain path, in its order.
-	RollKickBudgetFrame();
 	m_draws_since_submit++;
+	m_frame_draws++;
 	if (m_date_copy.valid && config.colormask.wa)
 		m_date_copy.valid = false;
 
@@ -11283,8 +11256,8 @@ void GSDeviceVK::NoteRowDrawn(const GSHWDrawConfig& config)
 {
 	// Still a draw waiting for the next submit, for the in-pass kick. It writes alpha: the shared DATE stencil copy is no
 	// longer true.
-	RollKickBudgetFrame();
 	m_draws_since_submit++;
+	m_frame_draws++;
 	if (m_date_copy.valid && config.colormask.wa)
 		m_date_copy.valid = false;
 }
