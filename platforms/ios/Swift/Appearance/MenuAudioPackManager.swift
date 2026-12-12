@@ -443,11 +443,13 @@ final class MenuAudioPackManager {
     }
 
     func reconcilePlayback(shouldStartIntroAudio: Bool = false) {
+        // stop(), not pause(): a paused player's queue can start sounding again when
+        // SDL hands the session back. stop() keeps currentTime, so resuming still works.
         guard introHasFinished, applicationIsActive, hasInstalledPack else {
             stopStartup()
-            backgroundPlayer?.pause()
+            backgroundPlayer?.stop()
             backgroundPlayer?.volume = configuredVolume(for: .background)
-            pauseMusicPlayer?.pause()
+            pauseMusicPlayer?.stop()
             pauseMusicPlayer?.volume = configuredVolume(for: .pauseMusic)
             backgroundFadeTask?.cancel()
             backgroundFadeTask = nil
@@ -457,7 +459,7 @@ final class MenuAudioPackManager {
 
         if shouldPlayPauseMusic {
             stopStartup()
-            backgroundPlayer?.pause()
+            backgroundPlayer?.stop()
             backgroundPlayer?.volume = configuredVolume(for: .background)
             backgroundFadeTask?.cancel()
             backgroundFadeTask = nil
@@ -465,12 +467,12 @@ final class MenuAudioPackManager {
             return
         }
 
-        pauseMusicPlayer?.pause()
+        pauseMusicPlayer?.stop()
         pauseMusicPlayer?.volume = configuredVolume(for: .pauseMusic)
         guard !automaticGameStartupActive,
               mainInterfaceIsActive || gameLaunchAudioActive else {
             stopStartup()
-            backgroundPlayer?.pause()
+            backgroundPlayer?.stop()
             backgroundPlayer?.volume = configuredVolume(for: .background)
             backgroundFadeTask?.cancel()
             backgroundFadeTask = nil
