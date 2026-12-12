@@ -79,6 +79,7 @@ struct PerGameLivePreviewExitOverlay: View {
         ZStack(alignment: .top) {
             Color.clear
                 .contentShape(Rectangle())
+                .ignoresSafeArea()
                 .onTapGesture {
                     requestExit(fromController: false)
                 }
@@ -102,7 +103,6 @@ struct PerGameLivePreviewExitOverlay: View {
             .padding(.top, 22)
             .allowsHitTesting(false)
         }
-        .ignoresSafeArea()
         .onAppear {
             controllerInput?.setNavigationCaptured(
                 true,
