@@ -394,6 +394,8 @@ struct SettingsRootView: View {
 
     private func rootValue(for pane: SettingsPane) -> String? {
         switch pane {
+        case .settingsPresets:
+            return BuiltInSettingsPreset.active(settings: settings)?.rawValue ?? "Custom"
         case .framePacing:
             return settings.framePacingPreset.label
         case .jitStatus:

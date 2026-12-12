@@ -115,10 +115,16 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
         return picture
     }
 
-    /// Default resets far more than the picture, so it never counts as active.
+    /// Default resets far more than the picture, so it never counts as a match.
     @MainActor
-    func isActive(settings: SettingsStore = .shared) -> Bool {
+    func matches(settings: SettingsStore = .shared) -> Bool {
         self != .defaultPreset && picture(from: settings.presetPicture) == settings.presetPicture
+    }
+
+    /// Below 0.75x both Performance presets match; the later, stricter one is the one shown.
+    @MainActor
+    static func active(settings: SettingsStore = .shared) -> BuiltInSettingsPreset? {
+        allCases.last { $0.matches(settings: settings) }
     }
 
     @MainActor

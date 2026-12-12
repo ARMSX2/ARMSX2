@@ -91,6 +91,7 @@ private struct ARMSX2FolderPicker: UIViewControllerRepresentable {
 
 struct SettingsPresetsView: View {
     @State private var settings = SettingsStore.shared
+    @Environment(\.uiAccentColour) private var accentColour
     @State private var folderAccess = InitialContentBootstrap.shared
     @State private var presentedSheet: SettingsPresetsSheet?
     @State private var message: SettingsPresetsMessage?
@@ -161,16 +162,17 @@ struct SettingsPresetsView: View {
 
     private var devicePresetsSection: some View {
         SettingsGroup("Device Presets") {
+            let active = BuiltInSettingsPreset.active(settings: settings)
             ForEach(BuiltInSettingsPreset.allCases) { preset in
-                let isActive = preset.isActive(settings: settings)
+                let isActive = preset == active
                 Button {
                     ask(preset)
                 } label: {
                     HStack(spacing: 10) {
                         SettingsLabel(preset.rawValue, line: preset.summary)
                         if isActive {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(accentColour)
                                 .accessibilityHidden(true)
                         }
                     }
