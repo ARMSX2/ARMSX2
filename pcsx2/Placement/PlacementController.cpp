@@ -132,6 +132,26 @@ namespace Placement
 			}
 			return "?";
 		}
+
+		/// Whether the frame waits on `t`, by the EE's waits: on the EE when it waits on no thread by `margin` of the window,
+		/// on VU1 or the GS when the EE waits on it the most and by `margin`.
+		bool FrameWaitsOn(Thread t, const Demand& d, double margin)
+		{
+			const double gs = d.ee_wait_share_gs, vu1 = d.ee_wait_share_vu1, iop = d.ee_wait_share_iop;
+			switch (t)
+			{
+				case Thread::EE:
+					return gs < margin && vu1 < margin && iop < margin;
+				case Thread::VU1:
+					return vu1 >= margin && vu1 >= gs && vu1 >= iop;
+				case Thread::GSFront:
+				case Thread::GSBack:
+					return gs >= margin && gs >= vu1 && gs >= iop;
+				case Thread::IOP:
+					return false;
+			}
+			return false;
+		}
 	} // namespace
 
 	WindowSpeed ReadWindowSpeed(double console_speed_pct, double target_speed, double frame_rate)
@@ -295,6 +315,7 @@ namespace Placement
 		m_opportunity = true;
 		m_fresh_left = 0;
 		m_disturbed = false;
+		m_prime_full = 0;
 		ResetPrimeArbiter();
 		EnterSettle(m_policy.settle_heavy_seconds);
 	}
@@ -1630,6 +1651,8 @@ namespace Placement
 	{
 		if (!w.demand || m_current.prime == 0)
 			return std::nullopt;
+		// The controller's full-speed test, counted here: the settle after a move does not restart it.
+		m_prime_full = (w.paced && w.speed_pct >= m_policy.full_speed_pct) ? m_prime_full + 1 : 0;
 		const PrimeSplit split = PrimeOf(ctx.host);
 		if (split.prime != m_current.prime)
 			return std::nullopt;
@@ -1645,13 +1668,20 @@ namespace Placement
 		const Thread owner = m_current.prime_owner;
 		const double frame = w.demand->frame_seconds > 0 ? w.demand->frame_seconds : w.demand->budget_seconds;
 
-		// The standing owner wins every close call: the busiest thread is wanted on the prime only while it leads the
-		// standing owner by the margin, and the prime moves to the wanted thread after prime_windows windows in a row.
+		// The standing owner is wanted on the prime unless, below full speed, the busiest thread leads it by the margin and
+		// the frame waits on that thread. The prime moves to the wanted thread after prime_windows windows in a row.
 		Plan unowned = m_current;
 		unowned.prime = 0;
 		const Thread standing = FitPrime(unowned, split).prime_owner;
-		const bool leads = work[best] >= work[static_cast<size_t>(standing)] + m_policy.prime_margin * frame;
-		const Thread wanted = leads ? static_cast<Thread>(best) : standing;
+		Thread wanted = standing;
+		if (m_prime_full < m_policy.headroom_windows)
+		{
+			if (!w.demand->ee_waits_measured)
+				return std::nullopt;
+			const bool leads = work[best] >= work[static_cast<size_t>(standing)] + m_policy.prime_margin * frame;
+			if (leads && FrameWaitsOn(static_cast<Thread>(best), *w.demand, m_policy.prime_margin))
+				wanted = static_cast<Thread>(best);
+		}
 		if (wanted == owner)
 		{
 			m_prime_challenger.reset();

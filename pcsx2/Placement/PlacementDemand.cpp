@@ -191,6 +191,7 @@ namespace Placement
 		d.ee_wait_share_gs = w.ee_wait_gs.value_or(0.0);
 		d.ee_wait_share_vu1 = w.ee_wait_vu1.value_or(0.0);
 		d.ee_wait_share_iop = w.ee_wait_iop.value_or(0.0);
+		d.ee_waits_measured = w.ee_wait_gs && w.ee_wait_vu1 && w.ee_wait_iop;
 		d.frame_seconds = w.seconds / w.frames;
 		d.budget_seconds = w.budget_seconds;
 		return d;

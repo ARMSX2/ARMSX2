@@ -165,13 +165,23 @@
 // structure: the same switch is not tried again with other masks. A kept structural switch remembers the plan it beat
 // as a loss too, so the switch is not tried in reverse.
 //
-// The prime processor (Placement.h, PrimeApplies) is not tried: it goes by work with spin removed, in seconds on the
-// prime, and its standing owner (FitPrime's: the GS back thread with the split, else the EE) wins every close call.
-// Another thread takes it only while its work leads the standing owner's by prime_margin of the frame for prime_windows
-// windows in a row, and it goes back to the standing owner after prime_windows windows in a row without that lead. In
-// Spider-Man 3 on the Duo the EE is busier than the back thread by 1.7% of the frame in gameplay, and by far more in the
-// window after the game's ELF starts, while it loads; the back thread on the prime runs 4.9% faster. In Ratchet & Clank:
-// Up Your Arsenal on the SD865 the EE leads by 20 to 29% and takes it (146 to 148 fps uncapped against 128). Not during a
+// The prime processor (Placement.h, PrimeApplies) is not tried. Its standing owner is FitPrime's: the GS back thread
+// with the split, else the EE. Work is with spin removed, in seconds on the prime. Three rules decide who has it:
+//   - The standing owner wins close calls. Another thread is wanted only while its work leads the standing owner's by
+//     prime_margin of the frame. In Spider-Man 3 on the Duo the EE is busier than the back thread by 1.7% of the frame
+//     (by far more in the window after the game's ELF starts, while it loads), and the back thread on the prime runs
+//     4.9% faster.
+//   - Nothing moves at full speed. After headroom_windows windows in a row at full speed (paced, at full_speed_pct or
+//     more) the standing owner is wanted. Ratchet & Clank: Up Your Arsenal at full speed on the SD865 has the EE ahead
+//     by 8 to 12%, at the margin, and comparing work alone traded the prime 14 to 22 times a minute and decided the
+//     limiter's sleep later.
+//   - Work and waits must agree. Below full speed a thread's lead counts only if the frame waits on it, by the EE's
+//     waits (Demand::ee_wait_share_*): the EE while it waits on no thread by prime_margin of the window, VU1 or the GS
+//     front while the EE waits on it the most, by prime_margin. A window without the waits does not count. In
+//     Spider-Man 3's last stretch on the SD865, VU1 does more work than the back thread by over the margin while the EE
+//     waits on the GS, and the back thread on the prime runs 6 to 7% faster. In Ratchet & Clank uncapped the EE leads
+//     by 20 to 29% and waits on nothing, and takes it (146 to 148 fps against 128).
+// The prime moves to the wanted thread after prime_windows windows in a row: to another thread, and back. Not during a
 // trial, between the two looks of a pair, in the window a disturbance arrived in, or while held. After a change of owner
 // the baseline is taken again, and its windows open no door to a structural trial: a slowdown the new owner brings is
 // measured on a baseline of its own first.
@@ -318,10 +328,11 @@ namespace Placement
 		double spin_look_alpha = 0.005;
 
 		/// Another thread takes the prime processor from its standing owner when its work leads the standing owner's by
-		/// this share of the frame (10 percentage points of a core) for this many windows in a row, and the prime goes back
-		/// after as many windows without that lead. On Spider-Man 3 on the SD865 the difference between the GS back and
-		/// VU1 threads' work spreads 0.4 to 1.3% of the frame window to window and sits at -8 to +15% scene to scene: a
-		/// tenth of the frame is eight spreads, and a scene's own lead.
+		/// this share of the frame (10 percentage points of a core), and the EE's waits on it are this share of the window
+		/// (or, for the EE, all under it), for this many windows in a row; the prime goes back after as many windows
+		/// without that. On Spider-Man 3 on the SD865 the difference between the GS back and VU1 threads' work spreads 0.4
+		/// to 1.3% of the frame window to window and sits at -8 to +15% scene to scene: a tenth of the frame is eight
+		/// spreads, and a scene's own lead.
 		double prime_margin = 0.10;
 		uint32_t prime_windows = 3;
 
@@ -972,9 +983,11 @@ namespace Placement
 		uint32_t m_streak = 0;
 		std::string m_last_reason;
 
-		// The prime arbiter: the thread wanted on the prime other than its owner, and its streak.
+		// The prime arbiter: the thread wanted on the prime other than its owner, and its streak; and the windows in a row
+		// it saw at full speed.
 		std::optional<Thread> m_prime_challenger;
 		uint32_t m_prime_streak = 0;
+		uint32_t m_prime_full = 0;
 		/// Windows of the baseline after a prime change still to come: they count toward no door.
 		uint32_t m_fresh_left = 0;
 		/// A disturbance arrived since the last window: that window was measured before it.

@@ -134,6 +134,9 @@ namespace Placement
 		double ee_wait_share_gs = 0;
 		double ee_wait_share_vu1 = 0;
 		double ee_wait_share_iop = 0;
+		/// Whether the three shares were measured in the window. Without them the prime arbiter has nothing to check a
+		/// thread's work lead against, and the window does not count toward a move.
+		bool ee_waits_measured = true;
 		double frame_seconds = 0; // the frame time observed in the window
 		double budget_seconds = 0; // the frame the game has to make (1/59.94 s, 1/50 s)
 
