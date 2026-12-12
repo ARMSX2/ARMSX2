@@ -99,7 +99,7 @@ class TestSettingsTranslations(unittest.TestCase):
         strings = {s: {"localizations": {lang: {"stringUnit": {"value": s}} for lang in settings_texts.LANGUAGES}}
                    for s in found}
         self.assertEqual(gaps(found, strings), {"Fill": list(settings_texts.LANGUAGES),
-                                                "Audio": ["ar", "ja", "ko", "pt", "zh-Hans"]})
+                                                "Audio": ["ar", "ckb", "ja", "ko", "pt", "zh-Hans"]})
 
     def test_same_language_lists_are_still_used(self):
         found = settings_texts.texts()

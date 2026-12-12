@@ -14,7 +14,7 @@ from ios_source import ASSETS, SWIFT, read
 SCOPE_DIRS = ("Settings", "Controls", "Appearance", "Shaders", "Textures", "Gameplay", "Diagnostics", "Cheats")
 SCOPE_FILES = ("App/HelpView.swift",)
 CATALOG = ASSETS / "resources" / "Localizable.xcstrings"
-LANGUAGES = ("ar", "de", "es", "fr", "it", "ja", "ko", "pt", "zh-Hans")
+LANGUAGES = ("ar", "ckb", "de", "es", "fr", "it", "ja", "ko", "pt", "zh-Hans")
 
 ROW_CALLS = (
     "SettingsToggle", "SettingsPicker", "SettingsButton", "SettingsLabel", "SettingsGroup", "SettingsNote",

@@ -203,7 +203,7 @@ enum SaveStateFormat {
     /// user's 24-hour clock and date order.
     static func locale(_ settings: SettingsStore) -> Locale {
         guard settings.appLanguage != .system else { return .autoupdatingCurrent }
-        var components = Locale.Components(identifier: settings.appLanguage.bcp47Code)
+        var components = Locale.Components(locale: settings.numberLocale)
         if components.region == nil {
             components.region = Locale.current.region
         }

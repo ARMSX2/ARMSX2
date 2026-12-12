@@ -262,7 +262,7 @@ struct RootView: View {
         .background {
             RootAlertWindow(content: rootControllerAlert)
         }
-        .environment(\.locale, settings.appLanguage == .system ? .autoupdatingCurrent : Locale(identifier: settings.appLanguage.bcp47Code))
+        .environment(\.locale, settings.numberLocale)
         .environment(\.layoutDirection, settings.localizedLayoutDirection)
         .environment(\.clearLiquidGlassUIEnabled, settings.appearance.clearLiquidGlassUI)
         .environment(\.menuControllerInputRouter, menuControllerInput)

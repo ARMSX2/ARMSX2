@@ -16,6 +16,7 @@
         <string>pt</string>
         <string>ja</string>
         <string>ko</string>
+        <string>ckb</string>
     </array>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>

@@ -14,7 +14,7 @@ XSTRINGS_PATH = RESOURCES_DIR / "Localizable.xcstrings"
 INFO_PLIST_PATH = IOS_ROOT / "Info.plist.in"
 APP_LANGUAGE_PATH = swift("AppLanguage.swift")
 
-EXPECTED_LANGUAGES = ["en", "zh-Hans", "ar", "es", "fr", "de", "it", "pt", "ja", "ko"]
+EXPECTED_LANGUAGES = ["en", "zh-Hans", "ar", "es", "fr", "de", "it", "pt", "ja", "ko", "ckb"]
 
 class TestLocalizationParity(unittest.TestCase):
     def test_xcstrings_exists_and_valid_json(self):

@@ -671,9 +671,9 @@ struct NumberRow: View {
 
     /// Two steps on purpose. Focus cannot land on a field that does not exist yet, and setting
     /// both in one update is where the keyboard appears and immediately vanishes.
-    /// Arabic reads as Arabic-Indic digits; keyboards type in Latin digits, so edit in Latin.
+    /// Arabic and Sorani can read as Arabic-Indic digits; keyboards type in Latin digits, so edit in Latin.
     private var editingLocale: Locale {
-        settings.appLanguage.resolved == .arabic ? Locale(identifier: "en") : settings.numberLocale
+        settings.appLanguage.layoutDirection == .rightToLeft ? Locale(identifier: "en") : settings.numberLocale
     }
 
     private func beginTyping() {

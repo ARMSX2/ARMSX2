@@ -164,14 +164,7 @@ struct SkinBrowserView: View {
     }
 
     private func lastUpdatedText(_ updated: Date) -> String {
-        // appLanguage, and the same shape RootView gives the environment locale:
-        // .system means whatever the device is set to, and bcp47Code answers
-        // "en" for it, which would have pinned this one line to English.
-        let locale = settings.appLanguage == .system
-            ? Locale.autoupdatingCurrent
-            : Locale(identifier: settings.appLanguage.bcp47Code)
-        let relative: String = updated.formatted(.relative(presentation: .named).locale(locale))
-        return String(format: settings.localized("Last updated %@"), relative)
+        String(format: settings.localized("Last updated %@"), updated.relativeOrDate(locale: settings.numberLocale))
     }
 
     private var isDetailAlertPresented: Binding<Bool> {

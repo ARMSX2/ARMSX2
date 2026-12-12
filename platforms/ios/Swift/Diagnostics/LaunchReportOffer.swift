@@ -29,7 +29,7 @@ struct LaunchReportOffer: ViewModifier {
 
     func body(content: Content) -> some View {
         let direction = settings.localizedLayoutDirection
-        let locale = settings.appLanguage == .system ? Locale.autoupdatingCurrent : Locale(identifier: settings.appLanguage.bcp47Code)
+        let locale = settings.numberLocale
         content
             .task(id: gateOpen) { await offerIfQuiet() }
             // This modifier sits outside the environment RootView injects, so the sheet restates it.

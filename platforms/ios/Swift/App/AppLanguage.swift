@@ -16,6 +16,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case portuguese
     case japanese
     case korean
+    case soraniKurdish
 
     var id: String { rawValue }
 
@@ -32,6 +33,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .portuguese: return "Português"
         case .japanese: return "日本語"
         case .korean: return "한국어"
+        case .soraniKurdish: return "کوردی (سۆرانی)"
         }
     }
 
@@ -56,6 +58,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
             return .japanese
         case "ko":
             return .korean
+        case "ckb":
+            return .soraniKurdish
         default:
             return .english
         }
@@ -66,7 +70,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     var layoutDirection: LayoutDirection {
-        resolved == .arabic ? .rightToLeft : .leftToRight
+        resolved == .arabic || resolved == .soraniKurdish ? .rightToLeft : .leftToRight
     }
 
     /// Numbers follow the chosen UI language rather than the device region: someone who picked
@@ -83,6 +87,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .portuguese: return Locale(identifier: "pt")
         case .japanese: return Locale(identifier: "ja")
         case .korean: return Locale(identifier: "ko")
+        case .soraniKurdish: return Locale(identifier: "ckb@numbers=latn")
         case .system, .english: return Locale(identifier: "en")
         }
     }
@@ -98,6 +103,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .portuguese: return "pt"
         case .japanese: return "ja"
         case .korean: return "ko"
+        case .soraniKurdish: return "ckb"
         case .system, .english: return "en"
         }
     }

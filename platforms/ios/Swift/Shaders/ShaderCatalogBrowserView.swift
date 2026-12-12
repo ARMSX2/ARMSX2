@@ -23,12 +23,12 @@ struct ShaderCatalogBrowserView: View {
     @State private var downloadAllTask: Task<Void, Never>?
     @State private var downloadAllProgress: (completed: Int, total: Int)?
     @State private var copiedLinkID: String?
+    @Environment(\.locale) private var locale
 
     var body: some View {
         List {
             if catalog.isStale, let updated = catalog.lastUpdated {
-                Text(String(format: localized("Last updated %@"),
-                            updated.formatted(.relative(presentation: .named))))
+                Text(String(format: localized("Last updated %@"), updated.relativeOrDate(locale: locale)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
