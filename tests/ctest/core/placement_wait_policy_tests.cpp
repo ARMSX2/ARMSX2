@@ -158,6 +158,7 @@ TEST(WaitPolicyPrimitives, WorkSemaWaitForEmptyNeverSpins)
 		Threading::WorkSema sema;
 		std::atomic<bool> stop{false};
 		std::atomic<bool> took{false};
+		std::atomic<bool> begun{false};
 		std::thread worker([&]() {
 			for (;;)
 			{
@@ -165,6 +166,9 @@ TEST(WaitPolicyPrimitives, WorkSemaWaitForEmptyNeverSpins)
 				if (stop.load(std::memory_order_acquire))
 					return;
 				took.store(true, std::memory_order_release);
+				// The hold starts once the wait has begun, so a test thread held off the processor cannot miss it.
+				while (!begun.load(std::memory_order_acquire))
+					std::this_thread::yield();
 				std::this_thread::sleep_for(kPartnerDelay);
 			}
 		});
@@ -173,6 +177,7 @@ TEST(WaitPolicyPrimitives, WorkSemaWaitForEmptyNeverSpins)
 			std::this_thread::yield();
 
 		const u64 before = SpinNs();
+		begun.store(true, std::memory_order_release);
 		EXPECT_TRUE(spin ? sema.WaitForEmptyWithSpin() : sema.WaitForEmpty());
 		const u64 spun = SpinNs() - before;
 		if (spin)
@@ -257,6 +262,7 @@ TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
 		Threading::WorkSema sema;
 		std::atomic<bool> stop{false};
 		std::atomic<bool> took{false};
+		std::atomic<bool> begun{false};
 		std::thread worker([&]() {
 			for (;;)
 			{
@@ -264,6 +270,9 @@ TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
 				if (stop.load(std::memory_order_acquire))
 					return;
 				took.store(true, std::memory_order_release);
+				// The hold starts once the wait has begun, so a test thread held off the processor cannot miss it.
+				while (!begun.load(std::memory_order_acquire))
+					std::this_thread::yield();
 				std::this_thread::sleep_for(kPartnerDelay);
 			}
 		});
@@ -272,10 +281,11 @@ TEST(WaitPolicyOversleep, ASemaphoreWaitSaysHowLongAfterItsReleaseItRanAgain)
 			std::this_thread::yield();
 		u64 late = 0;
 		const u64 begin = GetCPUTicks();
+		begun.store(true, std::memory_order_release);
 		EXPECT_TRUE(sema.WaitForEmpty(&late));
 		const u64 waited = GetCPUTicks() - begin;
 		EXPECT_GT(late, 0u);
-		EXPECT_LT(late, waited / 2) << "WorkSema::WaitForEmpty: from the release, not from the start of the wait";
+		EXPECT_LT(late, waited - delay / 2) << "WorkSema::WaitForEmpty: from the release, not from the start of the wait";
 		stop.store(true, std::memory_order_release);
 		sema.NotifyOfWork();
 		worker.join();
