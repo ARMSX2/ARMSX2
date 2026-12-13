@@ -238,12 +238,20 @@ void GSDownloadTextureMTL::Flush()
 
 	m_needs_flush = false;
 
+	const u64 block_start = GetCPUTicks();
+	bool kicked_current = false;
+
 	// If it's the same buffer currently being encoded, we need to kick it (and spin).
 	if (m_copy_cmdbuffer == m_dev->GetRenderCmdBufWithoutCreate())
+	{
 		m_dev->FlushEncodersForReadback();
+		kicked_current = true;
+	}
 
 	if (IsCommandBufferCompleted([m_copy_cmdbuffer status]))
 	{
+		if (kicked_current)
+			m_dev->NoteReadbackBlock(GetCPUTicks() - block_start);
 		// Asynchronous readback which already completed.
 		m_copy_cmdbuffer = nil;
 		return;
@@ -264,6 +272,7 @@ void GSDownloadTextureMTL::Flush()
 		[m_copy_cmdbuffer waitUntilCompleted];
 	}
 
+	m_dev->NoteReadbackBlock(GetCPUTicks() - block_start);
 	m_copy_cmdbuffer = nil;
 }
 

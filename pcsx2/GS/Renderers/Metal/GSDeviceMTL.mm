@@ -371,6 +371,9 @@ void GSDeviceMTL::FlushEncoders()
 				dev->DrawCommandBufferFinished(draw, buf);
 		}];
 	}
+	m_render_passes_since_submit = 0;
+	m_draws_since_submit = 0;
+	m_next_in_pass_kick_offer = 0;
 	[m_current_render_cmdbuf commit];
 	m_current_render_cmdbuf = nil;
 	m_current_draw++;
@@ -401,8 +404,32 @@ void GSDeviceMTL::FlushEncoders()
 	}
 }
 
+void GSDeviceMTL::RollKickBudgetFrame()
+{
+	if (m_kick_budget_frame == m_frame)
+		return;
+	m_readback_block_ns_avg = (m_readback_block_ns_avg * 3 + m_readback_block_ns_frame) / 4;
+	m_readback_block_ns_frame = 0;
+	m_kick_ns_frame = 0;
+	m_kick_budget_frame = m_frame;
+}
+
+void GSDeviceMTL::NoteKick(u64 ticks)
+{
+	const u64 ns = ticks * 1000000000ull / GetTickFrequency();
+	m_kick_ns_frame += ns;
+	m_kick_cost_ns = m_kick_cost_ns ? (m_kick_cost_ns * 7 + ns) / 8 : ns;
+}
+
+void GSDeviceMTL::NoteReadbackBlock(u64 ticks)
+{
+	RollKickBudgetFrame();
+	m_readback_block_ns_frame += ticks * 1000000000ull / GetTickFrequency();
+}
+
 void GSDeviceMTL::FlushEncodersForReadback()
 {
+	m_readback_frame = m_frame;
 	FlushEncoders();
 	if (@available(macOS 10.15, iOS 10.3, *))
 	{
@@ -420,6 +447,7 @@ void GSDeviceMTL::EndRenderPass()
 	{
 		EndDebugGroup(m_current_render.encoder);
 		g_perfmon.Put(GSPerfMon::RenderPasses, 1);
+		m_render_passes_since_submit++;
 		if (m_spin_timer)
 			[m_current_render.encoder updateFence:m_spin_fence afterStages:MTLRenderStageFragment];
 		[m_current_render.encoder endEncoding];
@@ -2756,6 +2784,41 @@ void GSDeviceMTL::DoRenderHW(GSHWDrawConfig& config)
 { @autoreleasepool {
 	if (config.tex && (config.ds == config.tex || config.rt == config.tex))
 		EndRenderPass(); // Barrier
+
+	// Mid-frame kick (mirroring GSDeviceVK): in readback-prone frames, submit
+	// accumulated work early so GPU execution overlaps CPU command encoding.
+	constexpr u32 readback_window_frames = 3;
+	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
+	if (near_readback && m_current_render_cmdbuf)
+	{
+		const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !GetColorClipTexture() &&
+			config.destination_alpha == GSHWDrawConfig::DestinationAlphaMode::Off &&
+			!m_current_render.is_full_rov() && !m_current_render.stencil_target && !m_current_render.has.rt1_depth;
+		const bool at_pass_boundary = !m_current_render.encoder ||
+			(no_pass_state && !(config.rt && config.rt == m_current_render.color_target) &&
+			 !(config.ds && config.ds == m_current_render.depth_target));
+		const u32 unsubmitted_passes = m_render_passes_since_submit + (m_current_render.encoder ? 1u : 0u);
+		RollKickBudgetFrame();
+		const bool kick_affordable = (m_kick_ns_frame + m_kick_cost_ns) * 4 <= m_readback_block_ns_avg;
+		const bool kick_at_boundary = at_pass_boundary && unsubmitted_passes >= READBACK_KICK_PASSES;
+		const bool kick_in_pass = no_pass_state && m_draws_since_submit >= READBACK_KICK_DRAWS &&
+			m_draws_since_submit >= m_next_in_pass_kick_offer && kick_affordable;
+		if (kick_at_boundary || kick_in_pass)
+		{
+			const u64 in_flight = (m_current_draw - 1) - m_last_finished_draw.load(std::memory_order_acquire);
+			if (in_flight < 2)
+			{
+				const u64 kick_start = GetCPUTicks();
+				FlushEncoders();
+				NoteKick(GetCPUTicks() - kick_start);
+			}
+			else if (kick_in_pass)
+			{
+				m_next_in_pass_kick_offer = m_draws_since_submit + 32;
+			}
+		}
+	}
+	m_draws_since_submit++;
 
 	if (m_dev.features.broken_shader_depth)
 	{
