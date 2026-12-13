@@ -86,6 +86,7 @@ namespace
 #endif
 
 #include <bit>
+#include <cmath>
 #include <chrono>
 #include <limits>
 #include <mutex>
@@ -2104,11 +2105,11 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// command buffer.
 	pxAssertMsg(!m_emitter || !m_emitter->AnyPending(), "Rows are pending at a submit");
 	FlushRun();
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	resources.draws = m_draws_since_submit;
 	m_render_passes_since_submit = 0;
 	m_draws_since_submit = 0;
 	m_next_in_pass_kick_offer = m_readback_kick_draws;
-
-	FrameResources& resources = m_frame_resources[m_current_frame];
 
 	// End the current command buffer.
 	VkResult res;
@@ -3664,8 +3665,13 @@ bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 {
 	EndRenderPass();
-	// The readback kick's spacing for the next frame comes from this frame's draws (see DoRenderHW).
-	m_readback_kick_draws = ReadbackKickSpacing(m_readback_kick_draws, m_frame_draws);
+	// The readback kick's spacing for the next frame is priced from the frames so far (see DoRenderHW). A present with
+	// no draws (an idle vsync) keeps it.
+	if (m_frame_draws)
+	{
+		m_frame_draws_avg = m_frame_draws_avg ? static_cast<u32>((u64{m_frame_draws_avg} * 3 + m_frame_draws) / 4) : m_frame_draws;
+		m_readback_kick_draws = ReadbackKickSpacing(m_frame_draws_avg, m_kick_ns, m_readback_wait_ns, m_readback_wait_draws);
+	}
 	m_frame_draws = 0;
 
 	// Check if the device was lost.
@@ -9021,10 +9027,52 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartPresent(bool wait_for_completion,
 	}
 }
 
+u32 GSDeviceVK::ReadbackKickSpacing(u32 frame_draws, u64 kick_ns, u64 wait_ns, u64 wait_draws_256)
+{
+	if (kick_ns == 0)
+		return std::max(READBACK_KICK_DRAWS, frame_draws / 8);
+	if (wait_ns == 0)
+		return READBACK_KICK_NONE;
+	const double best = std::sqrt(static_cast<double>(frame_draws) * static_cast<double>(kick_ns) *
+								  static_cast<double>(wait_draws_256) / (256.0 * static_cast<double>(wait_ns)));
+	if (best >= static_cast<double>(frame_draws))
+		return READBACK_KICK_NONE;
+	return std::max(READBACK_KICK_DRAWS, static_cast<u32>(best));
+}
+
+u32 GSDeviceVK::DrawsUnfinished(u64 fence_counter)
+{
+	ScanForCommandBufferCompletion();
+	u32 draws = 0;
+	for (u32 i = 0; i < NUM_COMMAND_BUFFERS; i++)
+	{
+		const FrameResources& resources = m_frame_resources[i];
+		if (i != m_current_frame && resources.fence_counter > m_completed_fence_counter && resources.fence_counter <= fence_counter)
+			draws += resources.draws;
+	}
+	return draws;
+}
+
+void GSDeviceVK::NoteReadbackWait(u32 unfinished_draws, u64 ticks)
+{
+	// The wait is owed to the draws only where at least half a kick's worth were unfinished. With fewer, the read waits
+	// for its own work (its copies and conversions, the submit, the fence's round trip), which no kick moves ahead of it:
+	// it adds its draws and not its wait, so a wait that kicks cannot shorten does not buy kicks. Half, not a whole kick's
+	// worth: The Punisher's 253-draw frame, kicked every 64 draws, leaves 61 for the vsync, and on the RG 55G1 the next
+	// frame's read waits for them (2.0 ms with the kicks, 4.1 ms without). Moving sums, an eighth to the newest read;
+	// draws in 1/256 so that a few draws a read do not round away.
+	const u64 ns = unfinished_draws >= READBACK_KICK_DRAWS / 2 ? ticks * 1000000000ull / GetTickFrequency() : 0;
+	m_readback_wait_ns = m_readback_wait_ns - m_readback_wait_ns / 8 + ns;
+	m_readback_wait_draws = m_readback_wait_draws - m_readback_wait_draws / 8 + u64{unfinished_draws} * 256;
+}
+
 void GSDeviceVK::ExecuteCommandBufferForReadback()
 {
 	m_readback_frame = m_frame;
+	const u32 unfinished_draws = m_draws_since_submit + DrawsUnfinished(GetCurrentFenceCounter());
+	const u64 wait_start = GetCPUTicks();
 	ExecuteCommandBuffer(true);
+	NoteReadbackWait(unfinished_draws, GetCPUTicks() - wait_start);
 	if (m_spinning_supported && GSConfig.HWSpinGPUForReadbacks)
 	{
 		m_spin_timer = 30;
@@ -10227,14 +10275,17 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// new one that loads the targets. It costs a store and a load of the pass's attachments on a
 	// tiler, which is why it waits for that many draws rather than kicking at every one.
 	//
-	// The spacing is an eighth of the draws the last frame recorded, at least READBACK_KICK_DRAWS
-	// (ReadbackKickSpacing; each submit sets the next offer to it). A frame is submitted in about
-	// eight even pieces whatever its length, so the batch left for the vsync, which the next frame's
-	// readback waits for when it recycles that batch's command buffer, is about an eighth of the
-	// frame. The floor keeps a short frame from being cut into passes of a few draws. There is no
-	// time budget: on malisx2 a few small submits cost the GS thread less than one large one at the
-	// vsync (The Getaway, RG 476H: 5.5 to 7.3 ms a frame faster at spacings of 256 to 2048 draws
-	// than under a budget that stopped kicking after 28 kicks a frame).
+	// The device prices the spacing for itself (ReadbackKickSpacing, set at each present; each submit
+	// sets the next offer to it). Kicking every N of a frame's D draws costs the GS thread about
+	// (D / N) * k, k being what a kick has cost it, and leaves a read about N * w to wait for, w being
+	// the readback wait owed to each draw still unfinished on the GPU when the read began
+	// (NoteReadbackWait); the sum is least at N = sqrt(D * k / w). A kick costs the GS thread 0.05
+	// to 0.16 ms on the RG 476H, RG 55G1 and SD865 and about 0.4 ms on the Retroid Pocket Duo, so the
+	// Duo kicks less often. A read that waits for its own work, with fewer than half a kick's worth
+	// of draws unfinished, prices no kick: The Punisher reads at the start of a frame and waits about
+	// 1 ms on the Duo whether the frame before kicked or not. The wait per draw does not shrink as
+	// kicks are added; the time budget this replaced compared kicks with the whole wait, which they
+	// shrink, and stopped kicking after about 28 a frame on The Getaway (RG 476H).
 	constexpr u32 readback_window_frames = 3;
 	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
@@ -10256,6 +10307,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		const u32 next_buffer = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
 		if (m_frame_resources[next_buffer].fence_counter <= m_completed_fence_counter)
 		{
+			const u64 kick_start = GetCPUTicks();
 			if (at_pass_boundary)
 			{
 				// Submitting does not close an open pass, and this one ends at this draw anyway.
@@ -10270,6 +10322,8 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 				// (RowIsPlain), so it must not change it.
 				ExecuteCommandBufferAndRestartRenderPass(false, nullptr);
 			}
+			const u64 kick_ns = (GetCPUTicks() - kick_start) * 1000000000ull / GetTickFrequency();
+			m_kick_ns = m_kick_ns ? (m_kick_ns * 7 + kick_ns) / 8 : kick_ns;
 		}
 		else if (kick_in_pass)
 		{

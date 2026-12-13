@@ -435,6 +435,8 @@ private:
 		u32 descriptor_pool_cursor_sets = 0;
 		VkFence fence = VK_NULL_HANDLE;
 		u64 fence_counter = 0;
+		// Draws the buffer was submitted with, for the readback kick's price (DrawsUnfinished).
+		u32 draws = 0;
 		s32 spin_id = -1;
 		u32 submit_timestamp = 0;
 		bool init_buffer_used = false;
@@ -1450,18 +1452,34 @@ private:
 	// (see DoRenderHW): the spacing, set at each submit, or later once the fence gate has refused a kick.
 	u32 m_draws_since_submit = 0;
 	u32 m_next_in_pass_kick_offer = READBACK_KICK_DRAWS;
-	// The in-pass kick's spacing, from the last frame that drew (ReadbackKickSpacing), and this frame's draws so far.
+	// The in-pass kick's spacing (ReadbackKickSpacing), set at each present that follows draws, and what it is priced
+	// from: this frame's draws and their moving average over frames that drew, the moving average of one kick's time on
+	// the GS thread, and moving sums over readbacks of the wait owed to unfinished draws and of those draws, in 1/256
+	// draws (NoteReadbackWait).
 	u32 m_readback_kick_draws = READBACK_KICK_DRAWS;
 	u32 m_frame_draws = 0;
+	u32 m_frame_draws_avg = 0;
+	u64 m_kick_ns = 0;
+	u64 m_readback_wait_ns = 0;
+	u64 m_readback_wait_draws = 0;
 
 public:
-	/// The readback kick's in-pass spacing (see DoRenderHW) after a frame that recorded frame_draws draws: an eighth of
-	/// them, at least READBACK_KICK_DRAWS. A present with no draws (an idle vsync) keeps the spacing it had.
+	/// Draws in submitted command buffers the GPU has not finished, up to the one fence_counter names.
+	u32 DrawsUnfinished(u64 fence_counter);
+	/// A readback's blocking time on the GS thread (submit and fence wait, GetCPUTicks units), with the draws that were
+	/// unfinished when it began: recorded and unsubmitted, or submitted and still on the GPU.
+	void NoteReadbackWait(u32 unfinished_draws, u64 ticks);
+
 	static constexpr u32 READBACK_KICK_DRAWS = 64;
-	static constexpr u32 ReadbackKickSpacing(u32 spacing, u32 frame_draws)
-	{
-		return frame_draws ? std::max(READBACK_KICK_DRAWS, frame_draws / 8) : spacing;
-	}
+	/// No in-pass kick: the spacing that a frame's draws never reach.
+	static constexpr u32 READBACK_KICK_NONE = ~0u;
+	/// The readback kick's in-pass spacing (see DoRenderHW) for a frame of frame_draws draws, from one kick's time on the
+	/// GS thread (kick_ns, 0 before the first kick) and the readback wait owed to unfinished draws (wait_ns) per draw
+	/// (wait_draws_256, in 1/256 draws). Kicking every N draws costs the frame (D / N) * k and leaves the read about N * w
+	/// to wait for, a sum that is least at N = sqrt(D * k / w). Before a kick has been timed, an eighth of the frame. No
+	/// in-pass kick (READBACK_KICK_NONE) where no readback wait is owed to draws or the best spacing is the whole frame;
+	/// otherwise no closer than READBACK_KICK_DRAWS.
+	static u32 ReadbackKickSpacing(u32 frame_draws, u64 kick_ns, u64 wait_ns, u64 wait_draws_256);
 
 private:
 
