@@ -8338,6 +8338,11 @@ VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p)
 	if (m_last_tfx_pipeline != VK_NULL_HANDLE && p == m_last_tfx_selector)
 		return m_last_tfx_pipeline;
 
+	// A line-rule quad covers the line's whole box; only the pixel program's rule keeps it to the
+	// line's pixels.
+	pxAssertMsg(p.vs.expand != GSHWDrawConfig::VSExpand::LineRule || p.ps.line_rule,
+		"LineRule quads bound without the pixel program's line rule");
+
 	const auto it = m_tfx_pipelines.find(p);
 	if (it != m_tfx_pipelines.end())
 	{

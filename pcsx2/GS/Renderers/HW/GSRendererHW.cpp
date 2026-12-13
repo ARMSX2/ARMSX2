@@ -7500,6 +7500,11 @@ bool GSRendererHW::SetupIA(float target_scale, float sx, float sy, bool req_vert
 						{
 							m_conf.vs.expand = GSHWDrawConfig::VSExpand::LineRule;
 							m_conf.ps.line_rule = 1;
+							// EmulateAlphaTestSecondPass copied the selector before this point. The
+							// second pass draws the same quads, so it needs the rule too, or it
+							// shades every pixel of each quad.
+							if (m_conf.alpha_second_pass.enable)
+								m_conf.alpha_second_pass.ps.line_rule = 1;
 						}
 
 						// The rectangle corners are pixel boundaries, so they take exactly half a device
