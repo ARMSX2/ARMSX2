@@ -763,6 +763,7 @@ private:
 	{
 		m_deferred_scratch_copies.clear();
 		m_scratch_mip_cache.clear();
+		GSTextureCache::BumpGeneration();
 	}
 public:
 	void AgeScratchMipCache();

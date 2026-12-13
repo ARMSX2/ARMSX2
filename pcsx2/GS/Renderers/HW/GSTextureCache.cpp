@@ -1201,11 +1201,12 @@ GSVector4i GSTextureCache::TranslateAlignedRectByPage(Target* t, u32 sbp, u32 sp
 
 __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA,
 	const GSLocalMemory::psm_t& psm_s, const u32* clut, const GSTexture* gpu_clut, const GSVector2i& compare_lod,
-	const GSTextureCache::SourceRegion& region, u32 fixed_tex0, FastList<GSTextureCache::Source*>& map, const GIFRegCLAMP& CLAMP, GSVector4i read_area)
+	const GSTextureCache::SourceRegion& region, u32 fixed_tex0, GSTextureCache::SourceMap& map, u32 page, const GIFRegCLAMP& CLAMP, GSVector4i read_area)
 {
 	GSTextureCache::Source* best_s = nullptr;
 
-	for (auto i = map.begin(); i != map.end(); ++i)
+	const FastList<GSTextureCache::Source*>& list = map.List(page);
+	for (auto i = list.begin(); i != list.end(); ++i)
 	{
 		GSTextureCache::Source* s = *i;
 		if (((TEX0.U32[0] ^ s->m_TEX0.U32[0]) | ((TEX0.U32[1] ^ s->m_TEX0.U32[1]) & 3)) != 0) // TBP0 TBW PSM TW TH
@@ -1261,7 +1262,7 @@ __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, cons
 				continue;
 		}
 
-		map.MoveFront(i.Index());
+		map.MoveFront(page, i.Index());
 		return s;
 	}
 
@@ -1288,7 +1289,7 @@ GSTextureCache::Source* GSTextureCache::LookupDepthSource(const bool is_depth, c
 	const u32* const clut = g_gs_renderer->m_mem.m_clut;
 	GSTexture* const gpu_clut = (psm_s.pal > 0) ? g_gs_renderer->m_mem.m_clut.GetGPUTexture() : nullptr;
 	Source* src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, GSVector2i(0, 0), region,
-		region.IsFixedTEX0(TEX0), m_src.m_map[TEX0.TBP0 >> 5], CLAMP, r);
+		region.IsFixedTEX0(TEX0), m_src, TEX0.TBP0 >> 5, CLAMP, r);
 	if (src)
 	{
 		GL_CACHE("TC: src hit: (0x%x, %s)", TEX0.TBP0, GSUtil::GetPSMName(TEX0.PSM));
@@ -1501,10 +1502,10 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 		const GSOffset offset(psm_s.info, TEX0.TBP0, TEX0.TBW, TEX0.PSM);
 		const u32 region_page = offset.bn(region.GetMinX(), region.GetMinY()) >> 5;
 		if (lookup_page != region_page)
-			src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, compare_lod, region, is_fixed_tex0, m_src.m_map[region_page], CLAMP, r);
+			src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, compare_lod, region, is_fixed_tex0, m_src, region_page, CLAMP, r);
 	}
 	if (!src)
-		src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, compare_lod, region, is_fixed_tex0, m_src.m_map[lookup_page], CLAMP, r);
+		src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, compare_lod, region, is_fixed_tex0, m_src, lookup_page, CLAMP, r);
 
 	if (src && src->m_from_target && GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::MergeTargets && GSLocalMemory::GetUnwrappedEndBlockAddress(TEX0.TBP0, TEX0.TBW, TEX0.PSM, r) > src->m_from_target->EndBlock())
 	{
@@ -2522,7 +2523,7 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 	// FindSourceInMap returns the first source in the page list whose texture fields match and which passes its
 	// palette or TEXA test. Every source ahead of this one must fail one of those (any other test it might fail is
 	// not tried here: such a source ends the answer), and the lookup moves the one it finds to the front.
-	FastList<Source*>& list = m_src.m_map[e.page];
+	const FastList<Source*>& list = m_src.List(e.page);
 	u32 steps = 0;
 	for (auto i = list.begin(); i != list.end(); ++i)
 	{
@@ -2530,7 +2531,7 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 		if (t == s)
 		{
 			if (!s_memo_check)
-				list.MoveFront(i.Index());
+				m_src.MoveFront(e.page, i.Index());
 			return true;
 		}
 		if (++steps == 8)
@@ -2620,7 +2621,7 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 			return got;
 		}
 		st.moved_gen += SourceListsState() != gen0;
-		st.moved_source += source_state(s) != src0 || m_src.m_map[e.page].empty() || *m_src.m_map[e.page].begin() != s;
+		st.moved_source += source_state(s) != src0 || m_src.List(e.page).empty() || *m_src.List(e.page).begin() != s;
 		st.moved_targets += target_state() != tgt0;
 		st.moved_held += m_held.size() != held0;
 		return got;
@@ -2640,7 +2641,7 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 		const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
 		page = GSOffset(psm_s.info, TEX0.TBP0, TEX0.TBW, TEX0.PSM).bn(region.GetMinX(), region.GetMinY()) >> 5;
 	}
-	if (m_src.m_map[page].empty() || *m_src.m_map[page].begin() != src)
+	if (m_src.List(page).empty() || *m_src.List(page).begin() != src)
 		return src;
 	// FindSourceInMap reads the rectangle only for a region source (or a fixed TEX0) clamped on both axes whose region
 	// starts at the origin; Update() reads it only for a source not complete.
@@ -2894,7 +2895,7 @@ bool GSTextureCache::TryRebaseTargetForOverwrite(Target* target, const GIFRegTEX
 GSTextureCache::Target* GSTextureCache::FrontDrawTarget(const GIFRegTEX0& TEX0, float scale, int type, bool preserve_target,
 	const GSVector4i& draw_rect) const
 {
-	const FastList<Target*>& list = m_dst[type];
+	const TargetList& list = m_dst[type];
 	if (list.empty())
 		return nullptr;
 
@@ -3049,11 +3050,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				if (can_use)
 				{
 					if (used)
-					{
-						if (i != list->begin())
-							BumpTargetGeneration(); // a target moved ahead of others in its list
 						list->MoveFront(i.Index());
-					}
 
 					new_dst = t;
 					new_dst->m_32_bits_fmt |= (psm_s.bpp != 16);
@@ -3214,11 +3211,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 
 						//Continue just in case there's a newer target
 						if (used)
-						{
-							if (i != list->begin())
-								BumpTargetGeneration(); // a target moved ahead of others in its list
 							list->MoveFront(i.Index());
-						}
 						if (t->m_TEX0.TBP0 <= bp || GSLocalMemory::GetStartBlockAddress(TEX0.TBP0, TEX0.TBW, TEX0.PSM, min_rect) >= bp)
 							break;
 						else
@@ -5525,7 +5518,7 @@ bool GSTextureCache::NoSourceUnderWrite(const GSOffset& off, const GSVector4i& r
 			return false;
 
 		const u32 bbp = bp + bw * 0x10;
-		if (bw >= 16 && bbp < 16384 && !m_src.m_map[bbp >> 5].empty())
+		if (bw >= 16 && bbp < 16384 && !m_src.List(bbp >> 5).empty())
 			return false;
 	}
 
@@ -5612,7 +5605,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 		/// rendering will dirty the copy
 		for (int pgs = 0; pgs < pages; pgs++)
 		{
-			auto& list = m_src.m_map[((bp >> 5) + pgs) & 0x1ff];
+			const auto& list = m_src.List(((bp >> 5) + pgs) & 0x1ff);
 			for (auto i = list.begin(); i != list.end();)
 			{
 				Source* s = *i;
@@ -5631,7 +5624,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 				// Detect half of the render target (fix snow engine game)
 				// Target Page (8KB) have always a width of 64 pixels
 				// Half of the Target is TBW/2 pages * 8KB / (1 block * 256B) = 0x10
-				auto& list = m_src.m_map[bbp >> 5];
+				const auto& list = m_src.List(bbp >> 5);
 				for (auto i = list.begin(); i != list.end();)
 				{
 					Source* s = *i;
@@ -5652,7 +5645,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 	GSVector4i r = rect;
 
 	off.loopPages(rect, [this, &rect, bp, bw, psm, &found](u32 page) {
-		auto& list = m_src.m_map[page];
+		const auto& list = m_src.List(page);
 		for (auto i = list.begin(); i != list.end();)
 		{
 			Source* s = *i;
@@ -5674,27 +5667,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 					}
 					else
 					{
-						u32* RESTRICT valid = s->m_valid.get();
-
-						if (valid && !s->CanPreload())
-						{
-							// Invalidate data of input texture
-							if (s->m_repeating)
-							{
-								// Note: very hot path on snowbling engine game
-								for (const GSVector2i& k : s->m_p2t[page])
-								{
-									valid[k.x] &= k.y;
-								}
-							}
-							else
-							{
-								valid[page] = 0;
-							}
-						}
-
-						s->m_complete_layers = 0;
-						m_src.m_page_version[s->m_TEX0.TBP0 >> 5]++;
+						m_src.ClearBlocks(s, page);
 					}
 				}
 				else
@@ -7122,11 +7095,7 @@ GSTextureCache::Target* GSTextureCache::GetExactTarget(u32 BP, u32 BW, int type,
 		const u32 tgt_bw = std::max(t->m_TEX0.TBW, 1U);
 		if ((t->m_TEX0.TBP0 == BP || (GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets && t->m_TEX0.TBP0 < BP && !(BP & 0x1f) && (((BP - t->m_TEX0.TBP0) >> 5) % tgt_bw) == 0)) && tgt_bw == BW && t->UnwrappedEndBlock() >= end_bp)
 		{
-			{
-				if (it != rts.begin())
-					BumpTargetGeneration(); // a target moved ahead of others in its list
-				rts.MoveFront(it.Index());
-			}
+			rts.MoveFront(it.Index());
 			return t;
 		}
 	}
@@ -7272,11 +7241,7 @@ bool GSTextureCache::Has32BitTarget(u32 bp)
 		if (bp == t->m_TEX0.TBP0 && t->m_32_bits_fmt)
 		{
 			// May as well move it to the front, because we're going to be looking it up again.
-			{
-				if (i != m_dst[RenderTarget].begin())
-					BumpTargetGeneration(); // a target moved ahead of others in its list
-				m_dst[RenderTarget].MoveFront(i.Index());
-			}
+			m_dst[RenderTarget].MoveFront(i.Index());
 			return true;
 		}
 	}
@@ -7288,11 +7253,7 @@ bool GSTextureCache::Has32BitTarget(u32 bp)
 		if (bp == t->m_TEX0.TBP0 && t->m_32_bits_fmt)
 		{
 			// May as well move it to the front, because we're going to be looking it up again.
-			{
-				if (i != m_dst[DepthStencil].begin())
-					BumpTargetGeneration(); // a target moved ahead of others in its list
-				m_dst[DepthStencil].MoveFront(i.Index());
-			}
+			m_dst[DepthStencil].MoveFront(i.Index());
 			return true;
 		}
 	}
@@ -7403,6 +7364,14 @@ void GSTextureCache::ReplaceSourceTexture(Source* s, GSTexture* new_texture, flo
 		s->m_from_hash_cache->refcount++;
 	else if (!s->m_shared_texture)
 		m_source_memory_usage += s->m_texture->GetMemUsage();
+}
+
+void GSTextureCache::SetSourceTexture(Source* s, GSTexture* texture, const GSVector2i& unscaled_size, u32 psm)
+{
+	BumpGeneration();
+	s->m_texture = texture;
+	s->m_unscaled_size = unscaled_size;
+	s->m_TEX0.PSM = psm;
 }
 
 void GSTextureCache::IncAge()
@@ -9672,7 +9641,6 @@ GSTextureCache::Target::Target(GIFRegTEX0 TEX0, int type, const GSVector2i& unsc
 	, m_used(type == RenderTarget) // FIXME
 	, m_valid(GSVector4i::zero())
 {
-	BumpTargetGeneration();
 	m_is_target = true;
 	SetTEX0(TEX0);
 	SetEndBlock(m_TEX0.TBP0);
@@ -9696,7 +9664,6 @@ GSTextureCache::Target::Target(GIFRegTEX0 TEX0, int type, const GSVector2i& unsc
 
 GSTextureCache::Target::~Target()
 {
-	BumpTargetGeneration();
 	GSTextureCache::UnindexTarget(this);
 
 	// The renderer is gone already when its destructor frees the cache.
@@ -10201,6 +10168,33 @@ void GSTextureCache::Target::UpdateTextureDebugName()
 #endif
 }
 
+// GSTextureCache::TargetList
+
+void GSTextureCache::TargetList::push_front(Target* t)
+{
+	BumpTargetGeneration();
+	m_list.push_front(t);
+}
+
+FastListIterator<GSTextureCache::Target*> GSTextureCache::TargetList::erase(FastListIterator<Target*> i)
+{
+	BumpTargetGeneration();
+	return m_list.erase(i);
+}
+
+void GSTextureCache::TargetList::clear()
+{
+	BumpTargetGeneration();
+	m_list.clear();
+}
+
+void GSTextureCache::TargetList::MoveFront(u16 index)
+{
+	if (m_list.begin().Index() != index)
+		BumpTargetGeneration();
+	m_list.MoveFront(index);
+}
+
 // GSTextureCache::SourceMap
 
 void GSTextureCache::SourceMap::Add(Source* s, const GIFRegTEX0& TEX0)
@@ -10270,6 +10264,31 @@ void GSTextureCache::SourceMap::RemoveAt(Source* s)
 	}
 
 	delete s;
+}
+
+void GSTextureCache::SourceMap::ClearBlocks(Source* s, u32 page)
+{
+	u32* RESTRICT valid = s->m_valid.get();
+
+	if (valid && !s->CanPreload())
+	{
+		// Invalidate data of input texture
+		if (s->m_repeating)
+		{
+			// Note: very hot path on snowbling engine game
+			for (const GSVector2i& k : s->m_p2t[page])
+			{
+				valid[k.x] &= k.y;
+			}
+		}
+		else
+		{
+			valid[page] = 0;
+		}
+	}
+
+	s->m_complete_layers = 0;
+	m_page_version[s->m_TEX0.TBP0 >> 5]++;
 }
 
 void GSTextureCache::AttachPaletteToSource(Source* s, u16 pal, bool need_gs_texture, bool update_alpha_minmax)

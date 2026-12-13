@@ -557,17 +557,45 @@ public:
 		void Clear(); // Clears m_maps, thus deletes Palette objects
 	};
 
+	/// The targets of one type, most recently used first. Every change to which targets are in the list or to their
+	/// order moves the target generation: a remembered InvalidateVideoMemType stands for the first target at an
+	/// address.
+	class TargetList
+	{
+	public:
+		FastListIterator<Target*> begin() const { return m_list.begin(); }
+		FastListIterator<Target*> end() const { return m_list.end(); }
+		FastListReverseIterator<Target*> rbegin() const { return m_list.rbegin(); }
+		FastListReverseIterator<Target*> rend() const { return m_list.rend(); }
+		u16 size() const { return m_list.size(); }
+		bool empty() const { return m_list.empty(); }
+
+		void push_front(Target* t);
+		FastListIterator<Target*> erase(FastListIterator<Target*> i);
+		void clear();
+		/// The generation moves only when another target was ahead of this one.
+		void MoveFront(u16 index);
+
+	private:
+		FastList<Target*> m_list;
+	};
+
 	class SourceMap
 	{
 	public:
 		std::unordered_set<Source*> m_surfaces;
-		std::array<FastList<Source*>, GS_MAX_PAGES> m_map;
-		/// One bit per page: set while m_map[page] holds a source. Kept by Add, RemoveAt and RemoveAll, the
-		/// only writers of m_map.
+		/// One bit per page: set while page's list holds a source. Kept by Add, RemoveAt and RemoveAll, the only
+		/// writers of the lists.
 		std::array<u64, GS_MAX_PAGES / 64> m_page_used = {};
-		/// Moves when a source joins or leaves m_map[page] (Add, RemoveAt), and at a source's base page when its
-		/// valid blocks are cleared. RemoveAll moves the cache's generation instead.
+		/// Moves when a source joins or leaves page's list (Add, RemoveAt), and at a source's base page when its
+		/// valid blocks are cleared (ClearBlocks). RemoveAll moves the cache's generation instead.
 		std::array<u32, GS_MAX_PAGES> m_page_version = {};
+
+		/// The sources on `page`, most recently found first.
+		const FastList<Source*>& List(u32 page) const { return m_map[page]; }
+		/// A lookup found the source at `index` of page's list: it goes to the front. No version moves (a remembered
+		/// lookup walks the sources ahead of its own).
+		void MoveFront(u32 page, u16 index) { m_map[page].MoveFront(index); }
 
 		/// True if any page `pos % GS_MAX_PAGES`, first <= pos < first + count, holds a source.
 		bool AnyPageUsed(u32 first, u32 count) const;
@@ -576,6 +604,11 @@ public:
 		void SwapTexture(GSTexture* old_tex, GSTexture* new_tex);
 		void RemoveAll();
 		void RemoveAt(Source* s);
+		/// A write over `page` of `s`, which stays: its valid blocks there and every complete layer are dropped.
+		void ClearBlocks(Source* s, u32 page);
+
+	private:
+		std::array<FastList<Source*>, GS_MAX_PAGES> m_map;
 	};
 
 	struct TargetHeightElem
@@ -671,7 +704,7 @@ protected:
 	static inline bool s_block_hash_cache_enabled = true;
 	static inline bool s_block_hash_verify = false;
 
-	FastList<Target*> m_dst[2];
+	TargetList m_dst[2];
 	FastList<TargetHeightElem> m_target_heights;
 	u64 m_target_memory_usage = 0;
 
@@ -1087,9 +1120,14 @@ public:
 	///    dropped, held pages, local moves, scratch copies made or materialised, the GPU palette's target drawn and
 	///    the burst memo's waiting invalidations. A source joining or leaving a page list, and a source's valid
 	///    blocks cleared, move that page's version instead (SourceMap::m_page_version).
-	///  - The target generation moves when a target is made, destroyed, moved to the front of its list, given a new
-	///    block range, resized or updated from its dirt, and when the temporary Z goes: what an
+	///  - The target generation moves when a target joins or leaves its list or moves to the front of it, is given a
+	///    new block range, resized or updated from its dirt, and when the temporary Z goes: what an
 	///    InvalidateVideoMemType that changes nothing reads, but the found target's PSM and valid channels.
+	/// The writes behind them go through helpers that move the counter: TargetList, Surface::RangeChanged,
+	/// Target::Update and ResizeTexture, InvalidateTemporaryZ; SourceMap::Add, RemoveAt, RemoveAll and ClearBlocks;
+	/// SetSourceTexture and ReplaceSourceTexture; HoldPages, DropHold and MaterialiseHold; Move; and the renderer's
+	/// scratch copy list, GPU palette and burst memo. gs_texture_memo_tripwire_tests.cpp fails on a direct write
+	/// anywhere else.
 	static u64 Generation() { return s_generation; }
 	static void BumpGeneration() { s_generation++; }
 	static u64 TargetGeneration() { return s_target_generation; }
@@ -1161,7 +1199,7 @@ public:
 	/// cache but three writes to that target, or null. See the definition for the conditions.
 	Target* FrontDrawTarget(const GIFRegTEX0& TEX0, float scale, int type, bool preserve_target, const GSVector4i& draw_rect) const;
 	/// The targets of one list (RenderTarget or DepthStencil), front first. For tests.
-	const FastList<Target*>& GetDst(int type) const { return m_dst[type]; }
+	const TargetList& GetDst(int type) const { return m_dst[type]; }
 	/// The sources, for tests.
 	const std::unordered_set<Source*>& GetSources() const { return m_src.m_surfaces; }
 	/// The walk behind LookupDrawTarget.
@@ -1208,6 +1246,9 @@ public:
 	/// Removes any sources which point to the same address as a new target.
 	void ReplaceSourceTexture(Source* s, GSTexture* new_texture, float new_scale, const GSVector2i& new_unscaled_size,
 		HashCacheEntry* hc_entry, bool new_texture_is_shared);
+
+	/// Gives a source another texture of its own, its size and the format it is read in.
+	static void SetSourceTexture(Source* s, GSTexture* texture, const GSVector2i& unscaled_size, u32 psm);
 
 	/// Converts single color value to depth using the specified shader expression.
 	static float ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp);
