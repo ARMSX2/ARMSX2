@@ -40,38 +40,58 @@ namespace
 		return q;
 	}
 
-	/// tfx.glsl line_aa1_cov.
-	int Aa1Cov(u32 a, u32 b)
+	/// The GPU's float division and reciprocal need not be correctly rounded (Vulkan allows 2.5 ULP).
+	/// Aa1Cov moves both by up to a few ULP, so the tests show the correction holds on such a GPU.
+	float Nudge(float v, int ulps)
+	{
+		for (; ulps > 0; ulps--)
+			v = std::nextafter(v, 1.0f);
+		for (; ulps < 0; ulps++)
+			v = std::nextafter(v, 0.0f);
+		return v;
+	}
+
+	/// tfx.glsl line_aa1_cov, with the reciprocal moved by rb_ulps and the quotient by q_ulps.
+	int Aa1Cov(u32 a, u32 b, int q_ulps, int rb_ulps)
 	{
 		if (a == 0)
 			return 0;
-		u32 r = a;
-		int e = 0;
-		while (r < b)
+		const s32 ib = static_cast<s32>(b);
+		const float rb = Nudge(1.0f / static_cast<float>(b), rb_ulps);
+		int ex;
+		const float f = std::frexp(Nudge(static_cast<float>(a) * rb, q_ulps), &ex);
+		const int k = 24 - ex;
+		u32 m = static_cast<u32>(std::ldexp(f, 24));
+		s32 r = static_cast<s32>(((k < 32) ? (a << k) : 0u) - m * b);
+		const s32 c = static_cast<s32>(std::floor(static_cast<float>(r) * rb));
+		m += static_cast<u32>(c);
+		r -= c * ib;
+		if (r < 0)
 		{
-			r <<= 1;
-			e++;
+			m -= 1;
+			r += ib;
 		}
-		r -= b;
-		u32 m = 1;
-		for (int i = 0; i < 23; i++)
+		else if (r >= ib)
 		{
-			r <<= 1;
-			m <<= 1;
-			if (r >= b)
-			{
-				r -= b;
-				m |= 1;
-			}
+			m += 1;
+			r -= ib;
 		}
-		r <<= 1;
-		const bool rnd = r >= b;
-		if (rnd)
-			r -= b;
-		if (rnd && (r != 0 || (m & 1) != 0))
-			m++;
-		const float q = std::ldexp(static_cast<float>(m), -(e + 23));
-		return std::clamp(static_cast<int>(65535.0f * q), 0, 65535);
+		if (2 * r > ib || (2 * r == ib && (m & 1u) != 0))
+			m += 1;
+		return std::clamp(static_cast<int>(65535.0f * std::ldexp(static_cast<float>(m), -k)), 0, 65535);
+	}
+
+	/// The program's coverage in the corpus checks: the quotient moved by -4 to 3 ULP and the
+	/// reciprocal by -2 to 1, picked from the operands.
+	int Aa1Cov(u32 a, u32 b)
+	{
+		return Aa1Cov(a, b, static_cast<int>((a * 2654435761u) >> 29) - 4, static_cast<int>((b * 2246822519u) >> 30) - 2);
+	}
+
+	/// GSLineWalk::WalkAA1's coverage: the correctly rounded float quotient.
+	int Aa1CovReference(u32 a, u32 b)
+	{
+		return std::clamp(static_cast<int>(0xffff * (static_cast<float>(a) / static_cast<float>(b))), 0, 0xffff);
 	}
 
 	struct Value
@@ -565,6 +585,40 @@ TEST(GSLineRule, MatchesTheWalkOverRandomLinesToTheSixteenBitEdges)
 
 // The comparison sees an error: each control breaks the record in one way the program could get
 // wrong, and must fail on the walk sweep.
+// line_aa1_cov's corrected quotient against the correctly rounded one, for every decision value
+// of the short lines and a spread of them for every major-axis delta, with the GPU's reciprocal and
+// quotient off by a few ULP.
+TEST(GSLineRule, Aa1CoverageMatchesTheCorrectlyRoundedQuotient)
+{
+	u64 checked = 0;
+	int failures = 0;
+	const auto check = [&](u32 a, u32 b, int q_ulps, int rb_ulps) {
+		checked++;
+		const int got = Aa1Cov(a, b, q_ulps, rb_ulps);
+		const int want = Aa1CovReference(a, b);
+		if (got != want && failures++ < 20)
+			ADD_FAILURE() << "a " << a << " b " << b << " ulps " << q_ulps << "," << rb_ulps << ": " << got << ", want " << want;
+	};
+	// |D| runs from 0 to 16 den, b is 32 den, and den is the major-axis delta in 1/16 pixel (16 bits).
+	for (u32 den = 1; den <= 512; den++)
+		for (u32 a = 1; a <= 16 * den; a++)
+			for (int q = -3; q <= 3; q += 3)
+				check(a, 32 * den, q, 0);
+	std::mt19937 rng(20261213);
+	for (u32 den = 1; den <= 0xffff; den++)
+	{
+		const u32 top = 16 * den;
+		const u32 r0 = static_cast<u32>(rng()), r1 = static_cast<u32>(rng()), r2 = static_cast<u32>(rng());
+		const u32 picks[] = {1, 2, 3, top / 2, top - 1, top, r0 % top + 1, r1 % top + 1, r2 % std::min(top, 64u) + 1};
+		for (const u32 a : picks)
+			for (int q = -4; q <= 4; q++)
+				for (int rb = -2; rb <= 2; rb += 2)
+					check(a, 32 * den, q, rb);
+	}
+	EXPECT_EQ(failures, 0) << failures << " of " << checked;
+	std::printf("AA1 coverage quotients checked: %llu\n", static_cast<unsigned long long>(checked));
+}
+
 TEST(GSLineRule, ControlsDiffer)
 {
 	for (const int control : {1, 2, 3})

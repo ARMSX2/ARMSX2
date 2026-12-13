@@ -1996,39 +1996,41 @@ int line_floor_div(int num, int den, float rcp)
 	return q;
 }
 
-// fl(65535 * fl(a / b)) truncated, 0 <= a <= b / 2. The quotient is a long division correctly
-// rounded to 24 bits: the GPU's float division is not required to be.
+// fl(65535 * fl(a / b)) truncated, 0 <= a <= b / 2, b < 2^21. fl(a / b) must be correctly
+// rounded, and the GPU's float division need not be (Vulkan allows 2.5 ULP). So the float
+// quotient gives a 24-bit mantissa m at scale 2^-k, and the residual r = a 2^k - m b corrects m
+// to floor(a 2^k / b): both products are near 2^45, but r is a few b at most, well inside 32 bits,
+// so the wrapping 32-bit arithmetic gives it exactly. Then m is rounded to nearest, ties to even,
+// by comparing 2r with b. With b < 2^21, a / b is a power of two or more than 8 ULP from one, so a
+// quotient a few ULP off is in the right binade, or just under an exact power of two, where m
+// comes out 2^24 with no remainder: m never needs renormalising.
 int line_aa1_cov(uint a, uint b)
 {
 	if (a == 0u)
 		return 0;
-	uint r = a;
-	int e = 0;
-	while (r < b)
+	int ib = int(b);
+	float rb = 1.0f / float(b);
+	int ex;
+	float f = frexp(float(a) * rb, ex);
+	int k = 24 - ex;
+	uint m = uint(ldexp(f, 24));
+	int r = int(((k < 32) ? (a << uint(k)) : 0u) - m * b);
+	int c = int(floor(float(r) * rb));
+	m += uint(c);
+	r -= c * ib;
+	if (r < 0)
 	{
-		r <<= 1;
-		e++;
+		m -= 1u;
+		r += ib;
 	}
-	r -= b;
-	uint m = 1u;
-	for (int i = 0; i < 23; i++)
+	else if (r >= ib)
 	{
-		r <<= 1;
-		m <<= 1;
-		if (r >= b)
-		{
-			r -= b;
-			m |= 1u;
-		}
+		m += 1u;
+		r -= ib;
 	}
-	r <<= 1;
-	bool rnd = r >= b;
-	if (rnd)
-		r -= b;
-	if (rnd && (r != 0u || (m & 1u) != 0u))
-		m++;
-	float q = ldexp(float(m), -(e + 23));
-	return clamp(int(65535.0f * q), 0, 65535);
+	if (2 * r > ib || (2 * r == ib && (m & 1u) != 0u))
+		m += 1u;
+	return clamp(int(65535.0f * ldexp(float(m), -k)), 0, 65535);
 }
 
 bool line_rule()
