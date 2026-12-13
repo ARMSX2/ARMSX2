@@ -1126,13 +1126,15 @@ public:
 	///  - The source generation moves when the cache changes something that a source lookup which finds its source
 	///    in a page list reads, other than the list itself: a source given another texture or format, every source
 	///    dropped, held pages, local moves, scratch copies made or materialised, the GPU palette's target drawn and
-	///    the burst memo's waiting invalidations. A source joining or leaving a page list moves that page's version
-	///    instead (SourceMap::m_page_version), and a source's valid blocks dropped its own m_blocks_dropped.
+	///    the burst memo's waiting invalidations. A source leaving a page list moves that page's version instead
+	///    (SourceMap::m_page_version), and a source's valid blocks dropped its own m_blocks_dropped. A source joining
+	///    a page list moves nothing: it goes in at the front, ahead of a remembered source, and a remembered lookup
+	///    walks the sources ahead of its own and is not taken if FindSourceInMap could take one of them first.
 	///  - The target generation moves when a target joins or leaves its list or moves to the front of it, is given a
 	///    new block range, resized or updated from its dirt, and when the temporary Z goes: what an
 	///    InvalidateVideoMemType that changes nothing reads, but the found target's PSM and valid channels.
 	/// The writes behind them go through helpers that move the counter: TargetList, Surface::RangeChanged,
-	/// Target::Update and ResizeTexture, InvalidateTemporaryZ; SourceMap::Add, RemoveAt, RemoveAll and ClearBlocks;
+	/// Target::Update and ResizeTexture, InvalidateTemporaryZ; SourceMap::RemoveAt, RemoveAll and ClearBlocks;
 	/// SetSourceTexture and ReplaceSourceTexture; HoldPages, DropHold and MaterialiseHold; Move; and the renderer's
 	/// scratch copy list, GPU palette and burst memo. gs_texture_memo_tripwire_tests.cpp fails on a direct write
 	/// anywhere else.

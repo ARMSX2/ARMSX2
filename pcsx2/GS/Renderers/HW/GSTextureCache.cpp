@@ -10211,11 +10211,11 @@ void GSTextureCache::SourceMap::Add(Source* s, const GIFRegTEX0& TEX0)
 {
 	m_surfaces.insert(s);
 
-	// The source pointer will be stored/duplicated in all m_map[array of pages]
+	// The source pointer will be stored/duplicated in all m_map[array of pages]. A page's version stays: the source
+	// goes in at the front, and a remembered lookup walks the sources ahead of the one it found.
 	s->m_pages.loopPages([this, s](u32 page) {
 		s->m_erase_it[page] = m_map[page].InsertFront(s);
 		m_page_used[page >> 6] |= u64(1) << (page & 63);
-		m_page_version[page]++;
 	});
 }
 

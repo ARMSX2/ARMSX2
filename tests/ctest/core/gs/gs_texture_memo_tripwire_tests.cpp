@@ -41,8 +41,8 @@ namespace
 				"GSTextureCache::BumpGeneration() or BumpTargetGeneration()"},
 			{"a page list's version written", "m_page_version",
 				R"(\bm_page_version\s*(\[[^\]]*\]\s*(\+\+|--|[-+|&^]?=[^=])|=[^=]|\.fill\b|\.swap\b)|(\+\+|--)\s*[\w.>-]*m_page_version)",
-				{R"(GSTextureCache::SourceMap::(Add|RemoveAt)\()", R"(std::array<u32, GS_MAX_PAGES> m_page_version = \{\};)"},
-				"GSTextureCache::SourceMap::Add or RemoveAt"},
+				{R"(GSTextureCache::SourceMap::RemoveAt\()", R"(std::array<u32, GS_MAX_PAGES> m_page_version = \{\};)"},
+				"GSTextureCache::SourceMap::RemoveAt"},
 			{"a source's count of dropped blocks written", "m_blocks_dropped",
 				R"((\+\+|--)\s*[\w.>-]*m_blocks_dropped\b|\bm_blocks_dropped\s*(\+\+|--|[-+|&^]?=[^=]))",
 				{R"(GSTextureCache::SourceMap::ClearBlocks\()", R"(^\s*u32 m_blocks_dropped = 0;)"},
@@ -228,7 +228,7 @@ namespace
 TEST(GSTextureMemoTripwire, TheScannerFindsAWriteOutsideItsHelper)
 {
 	const std::string text =
-		"void GSTextureCache::SourceMap::Add(Source* s, const GIFRegTEX0& TEX0)\n"
+		"void GSTextureCache::SourceMap::RemoveAt(Source* s)\n"
 		"{\n"
 		"\tm_page_version[page]++;\n"
 		"}\n"
@@ -237,7 +237,7 @@ TEST(GSTextureMemoTripwire, TheScannerFindsAWriteOutsideItsHelper)
 		"{\n"
 		"\tconst u32 v = m_src.m_page_version[page];\n"
 		"\tif (m_src.m_page_version[page] != v) {}\n"
-		"\t// m_page_version[page]++ belongs in Add\n"
+		"\t// m_page_version[page]++ belongs in RemoveAt\n"
 		"\tm_src.m_page_version[page]++;\n"
 		"\ts_generation++;\n"
 		"}\n";
