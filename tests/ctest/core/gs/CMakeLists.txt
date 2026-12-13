@@ -136,6 +136,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_lean_target_tests.cpp
 	gs_texture_memo_tests.cpp
 	gs_texture_memo_tripwire_tests.cpp
+	gs_texture_memo_sequence_tests.cpp
 	gs_cache_file_tests.cpp
 	gs_compile_queue_tests.cpp
 	gs_vk_cache_stamp_tests.cpp
