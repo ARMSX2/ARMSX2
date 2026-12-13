@@ -7462,8 +7462,11 @@ bool GSRendererHW::SetupIA(float target_scale, float sx, float sy, bool req_vert
 					// single-pixel line rule is not the GS's, and it is not the same rule on every
 					// driver. Turning safe features off above native turns the whole correction off.
 					// At native resolution a device with the line rule in its pixel program draws a
-					// quad a line instead of a rectangle a run.
-					const bool rule_quads = target_scale == 1.0f && features.line_rule;
+					// quad a line instead of a rectangle a run. Not under a colour ROV:
+					// DetermineROVUsage decided it before this draw had the rule's discard, and
+					// with early fragment tests (PS_ROV_EARLYDEPTHSTENCIL) the discarded pixels
+					// of the quad would still write depth.
+					const bool rule_quads = target_scale == 1.0f && features.line_rule && !m_conf.ps.rov_color;
 					const LineRunResult runs = rule_quads                               ? LinesToRuleQuads(aa1_coverage) :
 					                           (unscale_pt_ln || target_scale == 1.0f) ? LinesToPixelRuns(aa1_coverage) :
 					                                                                     LineRunResult::Refused;
