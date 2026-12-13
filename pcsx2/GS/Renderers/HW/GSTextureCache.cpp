@@ -3855,6 +3855,10 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 
 	// Check all old targets to determine if we can load from them.
 	// May remove old targets than can be incorporated into the new one.
+	// Removing a target removes the sources made from it, and the draw goes on to read its own source: the target
+	// that source was made from is removed here only after the source is moved onto the new target or given the old
+	// target's texture.
+	const auto source_reads = [src](const Target* t) { return src && src->m_from_target == t; };
 	if (psm_s.depth == 0)
 	{
 		// New target is a color format.
@@ -3880,7 +3884,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 				if (old_dst->m_TEX0.PSM != dst->m_TEX0.PSM ||
 					!old_dst->Overlaps(dst->m_TEX0.TBP0, dst->m_TEX0.TBW, dst->m_TEX0.PSM, dst_valid))
 				{
-					if (old_dst->m_TEX0.TBP0 == dst->m_TEX0.TBP0 && dst_end_block >= old_dst->EndBlock() && (!src || !src->m_target || src->m_from_target != old_dst))
+					if (old_dst->m_TEX0.TBP0 == dst->m_TEX0.TBP0 && dst_end_block >= old_dst->EndBlock() && !source_reads(old_dst))
 					{
 						InvalidateSourcesFromTarget(old_dst);
 						i = list.erase(j);
@@ -3955,7 +3959,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						{
 							const int new_height = block_diff / (GS_BLOCKS_PER_PAGE * old_pages_wide) * psm_s.pgs.y;
 							old_dst->m_valid = old_dst->m_valid.rintersect(GSVector4i(0, 0, old_dst->GetUnscaledWidth(), new_height));
-							if (old_dst->m_valid.rempty())
+							if (old_dst->m_valid.rempty() && !source_reads(old_dst))
 							{
 								InvalidateSourcesFromTarget(old_dst);
 								i = list.erase(j);
@@ -3966,7 +3970,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 					}
 
 					// Check if this got messed with at some point, if it did just nuke it.
-					if (!preserve_target && old_dst->m_age > 0)
+					if (!preserve_target && old_dst->m_age > 0 && !source_reads(old_dst))
 					{
 						InvalidateSourcesFromTarget(old_dst);
 						i = list.erase(j);
@@ -3985,6 +3989,12 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 				const u32 horizontal_page_offset_end = horizontal_page_offset_start + (draw_rect.width() / psm_s.pgs.x);
 				if (horizontal_page_offset_start > 0 && horizontal_page_offset_end > new_buffer_width && !old_dst->m_dirty.empty())
 				{
+					if (source_reads(old_dst))
+					{
+						i++;
+						continue;
+					}
+
 					InvalidateSourcesFromTarget(old_dst);
 					i = list.erase(j);
 					delete old_dst;
@@ -4135,7 +4145,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 					}
 
 					// src is using this target, so point it at the new copy.
-					if (src && src->m_target && src->m_from_target == old_dst)
+					if (source_reads(old_dst))
 					{
 						src->m_from_target = dst;
 						src->m_texture = dst->m_texture;
@@ -4230,7 +4240,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 									// Same shape as the preload copy above: the rows from native row height_adjust
 									// down survive, and that row starts at device row ceil(height_adjust * scale).
 									g_gs_device->CopyRect(old_dst->m_texture, tex, GSVector4i(0, ScaleNativeToDevice(height_adjust, old_dst->m_scale), old_dst->m_texture->GetWidth(), old_dst->m_texture->GetHeight()), 0, 0);
-									if (src && src->m_target && src->m_from_target == old_dst)
+									if (source_reads(old_dst))
 									{
 										src->m_from_target = old_dst;
 										src->m_texture = old_dst->m_texture;
@@ -4248,7 +4258,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						
 						if (delete_target)
 						{
-							if (src && src->m_target && src->m_from_target == old_dst)
+							if (source_reads(old_dst))
 							{
 								src->m_from_target = nullptr;
 								src->m_texture = old_dst->m_texture;
