@@ -112,7 +112,7 @@ namespace GSNullDeviceProfile
 
 		// --- the same on both, and on every mobile Vulkan part we ship to ---
 		f.vs_expand = true; // GSConfig.DisableVertexShaderExpand is off by default
-		f.line_rule = true; // GSDeviceVK: wherever vs_expand is
+		f.line_rule = true; // GSDeviceVK: wherever vs_expand and depthClamp are; both parts have depthClamp
 		f.primitive_id = true; // geometryShader is present on both
 		f.provoking_vertex_last = true; // VK_EXT_provoking_vertex on every device profile; malisx2 advertises it
 		f.point_expand = true; // largePoints, range covers every upscale we run

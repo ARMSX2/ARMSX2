@@ -171,12 +171,12 @@ uint load_index(uint _i)
 	return (index_buffer[i >> 1u] >> shift) & 0xFFFFu;
 }
 
-ProcessedVertex process_vertex(vec2 a_st, uvec4 a_c, float a_q, uvec2 a_p, uint a_z, vec2 a_uv, vec4 a_f)
+// a_z is the GS's integer depth, already clamped to MaxDepth, as a float.
+ProcessedVertex process_vertex(vec2 a_st, uvec4 a_c, float a_q, uvec2 a_p, float a_z, vec2 a_uv, vec4 a_f)
 {
 	ProcessedVertex vtx;
 
-	uint z = min(a_z, MaxDepth);
-	vtx.p = vec4(a_p, float(z), 1.0f) - vec4(0.05f, 0.05f, 0, 0);
+	vtx.p = vec4(a_p, a_z, 1.0f) - vec4(0.05f, 0.05f, 0, 0);
 	vtx.p.xy = vtx.p.xy * vec2(VertexScale.x, -VertexScale.y) - vec2(VertexOffset.x, -VertexOffset.y);
 	vtx.p.z *= exp2(-32.0f);		// integer->float depth
 	vtx.p.y = -vtx.p.y;
@@ -217,11 +217,11 @@ ProcessedVertex load_vertex(uint index)
 	                  bitfieldExtract(rvtx.RGBA, 16, 8), bitfieldExtract(rvtx.RGBA, 24, 8));
 	float a_q = rvtx.Q;
 	uvec2 a_p = uvec2(bitfieldExtract(rvtx.XY, 0, 16), bitfieldExtract(rvtx.XY, 16, 16));
-	uint a_z = rvtx.Z;
+	uint a_z = min(rvtx.Z, MaxDepth);
 	uvec2 a_uv = uvec2(bitfieldExtract(rvtx.UV, 0, 16), bitfieldExtract(rvtx.UV, 16, 16));
 	vec4 a_f = unpackUnorm4x8(rvtx.FOG);
 
-	return process_vertex(a_st, a_c, a_q, a_p, a_z, vec2(a_uv), a_f);
+	return process_vertex(a_st, a_c, a_q, a_p, float(a_z), vec2(a_uv), a_f);
 }
 
 // Convert XY from NDC to GS pixel coordinates (i.e. 1.0 = 1 GS pixel).
@@ -463,8 +463,10 @@ void main()
 	bool minor_hi = x_major ? high_y : high_x;
 	RawVertex e = major_hi ? hi : lo;
 	uvec2 a_p = uvec2(bitfieldExtract(high_x ? hi.XY : lo.XY, 0, 16), bitfieldExtract(high_y ? hi.XY : lo.XY, 16, 16));
-	// U and V ride unclamped as floats in the RGBA and FOG words.
-	vtx = process_vertex(e.ST, uvec4(0u), e.Q, a_p, e.Z, uintBitsToFloat(uvec2(e.RGBA, e.FOG)), vec4(0.0f));
+	// Z, U and V ride unclamped as floats in the Z, RGBA and FOG words. Z can leave the depth range
+	// past the line's ends, where the pipeline clamps it rather than clipping the quad.
+	float a_z = min(uintBitsToFloat(e.Z), float(MaxDepth));
+	vtx = process_vertex(e.ST, uvec4(0u), e.Q, a_p, a_z, uintBitsToFloat(uvec2(e.RGBA, e.FOG)), vec4(0.0f));
 	vsLinePixel = vec2(float(bitfieldExtract(int(major_hi ? hi.UV : lo.UV), 0, 16)),
 	                   float(bitfieldExtract(int(minor_hi ? hi.UV : lo.UV), 16, 16)));
 

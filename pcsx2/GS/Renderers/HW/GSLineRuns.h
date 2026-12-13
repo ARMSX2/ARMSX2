@@ -69,8 +69,9 @@ namespace GSLineRuns
 	/// Three vertex slots a line, read by the vertex program from the vertex buffer:
 	///
 	/// - slots 0 and 1, the quad's low and high major-axis edge, as a GSVertex: ST and Q as the line
-	///   has them there; Z as Convert() rounds and clamps it; U and V rounded but not clamped, as
-	///   floats in the RGBA and FOG words, so a line that ends on texel 0 keeps its slope; XY the
+	///   has them there; Z, U and V rounded as Convert() rounds them but not clamped, as floats in the
+	///   Z, RGBA and FOG words, so a line that ends on depth 0 or texel 0 keeps its slope (the
+	///   pipeline clamps depth instead of clipping it, VSExpand::LineRule); XY the
 	///   quad's corner (slot 0 the low X and Y, slot 1 the high); UV the corner's major and minor
 	///   coordinate relative to the first pixel, in pixels (int16 each), which the pixel program
 	///   gets back interpolated and rounds to its own pixel.

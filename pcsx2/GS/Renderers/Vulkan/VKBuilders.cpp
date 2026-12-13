@@ -395,6 +395,11 @@ void Vulkan::GraphicsPipelineBuilder::SetLineWidth(float width)
 	m_rasterization_state.lineWidth = width;
 }
 
+void Vulkan::GraphicsPipelineBuilder::SetDepthClamp(bool enable)
+{
+	m_rasterization_state.depthClampEnable = enable ? VK_TRUE : VK_FALSE;
+}
+
 void Vulkan::GraphicsPipelineBuilder::SetLineRasterizationMode(VkLineRasterizationModeEXT mode)
 {
 	AddPointerToChain(&m_rasterization_state, &m_line_rasterization_state);

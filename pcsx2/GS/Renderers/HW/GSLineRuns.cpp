@@ -398,9 +398,9 @@ namespace
 	}
 
 	/// One major-axis edge of a rule quad (GSLineRuns.h, ConvertQuads): the line's values at offset
-	/// k from the first vertex by LineRects::ComputeEdge's arithmetic, except that U and V are not
-	/// clamped. A clamped edge would bend the slope of the whole quad, where a rectangle's bends
-	/// only that rectangle.
+	/// k from the first vertex by LineRects::ComputeEdge's arithmetic, except that Z, U and V are not
+	/// clamped. The edge lies up to a pixel and a half past the line's end, and a clamped edge would
+	/// bend the slope of the whole quad, where a rectangle's bends only that rectangle.
 	__fi void WriteQuadEdge(GSVertex& q, const GSVertex& v0, const GSVertex& v1, s32 k, s32 dm, int x, int y,
 		int major_rel, int minor_rel)
 	{
@@ -413,7 +413,8 @@ namespace
 		q.RGBAQ.Q = LineLerp(v0.RGBAQ.Q, v1.RGBAQ.Q, t);
 		q.XYZ.X = static_cast<u16>(x);
 		q.XYZ.Y = static_cast<u16>(y);
-		q.XYZ.Z = LineLerpRound<u32>(v0.XYZ.Z, v1.XYZ.Z, t, 4294967295.0);
+		// Z as a float, rounded as Convert() rounds it; past the 32-bit range only outside the line.
+		q.XYZ.Z = std::bit_cast<u32>(static_cast<float>(std::round(v0.XYZ.Z + (static_cast<double>(v1.XYZ.Z) - v0.XYZ.Z) * t)));
 		q.U = static_cast<u16>(major_rel);
 		q.V = static_cast<u16>(minor_rel);
 		q.FOG = std::bit_cast<u32>(static_cast<float>(v));

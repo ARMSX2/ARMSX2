@@ -679,6 +679,8 @@ bool GSDeviceVK::SelectDeviceFeatures()
 	m_device_features.dualSrcBlend = available_features.dualSrcBlend;
 	m_device_features.largePoints = available_features.largePoints;
 	m_device_features.wideLines = available_features.wideLines;
+	// Line-rule pipelines clamp depth (CreateTFXPipeline).
+	m_device_features.depthClamp = available_features.depthClamp;
 	m_device_features.fragmentStoresAndAtomics = available_features.fragmentStoresAndAtomics;
 	m_device_features.textureCompressionBC = available_features.textureCompressionBC;
 	// Enabled at logical-device creation, not merely queried: sampling an ASTC image
@@ -4516,8 +4518,8 @@ void GSDeviceVK::ResolveFeatureTable()
 	m_features.sprite_edge_clamp = true;
 	m_features.sprite_ramp = true;
 	// The line rule's vertex program reads its quads from the vertex buffer as a storage buffer, as
-	// the expansions do.
-	m_features.line_rule = m_features.vs_expand;
+	// the expansions do, and its pipelines clamp depth (CreateTFXPipeline).
+	m_features.line_rule = m_features.vs_expand && m_device_features.depthClamp;
 
 	if (!m_features.texture_barrier)
 		Console.Warning("VK: Texture buffers are disabled. This may break some graphical effects.");
@@ -8212,6 +8214,11 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 
 	gpb.SetPrimitiveTopology(topology_lookup[p.topology]);
 	gpb.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);
+	// A line-rule quad carries the line's depth unclamped to its edges, which can lie past the
+	// line's ends and outside the depth range. Clipping there could cut a lit end pixel; the clamp
+	// leaves every pixel inside the line where interpolation puts it.
+	if (p.vs.expand == GSHWDrawConfig::VSExpand::LineRule)
+		gpb.SetDepthClamp(true);
 	if (m_optional_extensions.vk_ext_line_rasterization &&
 		p.topology == static_cast<u8>(GSHWDrawConfig::Topology::Line))
 	{
