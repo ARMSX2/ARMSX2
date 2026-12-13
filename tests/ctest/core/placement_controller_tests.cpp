@@ -3502,31 +3502,85 @@ TEST(PlacementPrime, AtFullSpeedALeadHoveringAtTheMarginMovesNothing)
 	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
 }
 
-TEST(PlacementPrime, AGameEnteringFullSpeedGivesThePrimeBackAfterTheHeadroomCount)
+TEST(PlacementPrime, AtTheEdgeTheEeKeepsThePrimeOnceTheGameHoldsFullSpeed)
 {
-	// Below full speed the EE, 20% ahead and waiting on nothing, takes the prime. When the game reaches full speed, the
-	// prime goes back to the standing owner only once headroom_windows windows in a row were at full speed: a game held
-	// at full speed only by the owner it has is not moved off it at once.
+	// Ratchet & Clank on the SD865 with the big cores at 0.83 / 0.96 GHz: full speed only with the EE on the prime, 89%
+	// with the back thread there. Below full speed the EE, 23% ahead and waiting on nothing, takes the prime. Once the
+	// game has held full speed for headroom_windows windows the prime does not move: given back at full speed it cost the
+	// game its full speed and traded 14 times a minute.
 	Rig rig = SplitRig();
 	rig.paced = true;
+	rig.fps_of = [](const Plan& p) { return p.prime_owner == Thread::EE ? 59.94 : 53.6; };
 	const double rest = 871.0 / 1024.0;
-	double fps = 50.0;
-	rig.fps_of = [&](const Plan&) { return fps; };
 	rig.Begin(StandingLayout(rig.host, rig.limits));
-	const auto feed = [&] {
-		rig.demand = PrimeDemand(rig.in_effect, rest, 700, 300, 500, 300);
+	for (int i = 0; i < 240; i++)
+	{
+		rig.demand = PrimeDemand(rig.in_effect, rest, 730, 300, 500, 300);
+		rig.Feed();
+	}
+	ASSERT_EQ(PrimeActions(rig).size(), 1u) << PrimeActions(rig).back().reason;
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::EE);
+}
+
+TEST(PlacementPrime, OnTheDuoTheBackThreadGetsThePrimeBackBeforeTheCountAndKeepsIt)
+{
+	// Spider-Man 3 on the Duo, limiter on: the EE, loading below full speed, leads by 70% of the frame and takes cpu7. In
+	// gameplay at full speed it leads by 2%: the close call goes to the back thread before the headroom count, and from
+	// the count on nothing moves, the EE ahead by 20% included.
+	Rig rig = SplitRig();
+	rig.host = View(kDuo);
+	rig.paced = true;
+	double fps = 40.0;
+	rig.fps_of = [&](const Plan&) { return fps; };
+	const double rest = 854.0 / 1024.0;
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const auto feed = [&](double ee, double gsback) {
+		rig.demand = PrimeDemand(rig.in_effect, rest, ee, 300, gsback, 300);
 		return rig.Feed().kind;
 	};
-	EXPECT_EQ(feed(), Kind::None);
-	EXPECT_EQ(feed(), Kind::None);
-	EXPECT_EQ(feed(), Kind::Prime);
+	EXPECT_EQ(feed(720, 20), Kind::None);
+	EXPECT_EQ(feed(720, 20), Kind::None);
+	EXPECT_EQ(feed(720, 20), Kind::Prime);
 	ASSERT_EQ(rig.in_effect.prime_owner, Thread::EE);
 	fps = 59.94;
-	// Full speed from the headroom_windows-th window on, then prime_windows windows wanting the back thread.
-	const uint32_t windows = rig.ctl.GetPolicy().headroom_windows + rig.ctl.GetPolicy().prime_windows - 1;
-	for (uint32_t i = 1; i < windows; i++)
-		EXPECT_EQ(feed(), Kind::None) << "full-speed window " << i;
-	EXPECT_EQ(feed(), Kind::Prime);
+	EXPECT_EQ(feed(520, 500), Kind::None);
+	EXPECT_EQ(feed(520, 500), Kind::None);
+	EXPECT_EQ(feed(520, 500), Kind::Prime);
+	ASSERT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
+	for (uint32_t i = 3; i < rig.ctl.GetPolicy().headroom_windows; i++)
+		EXPECT_EQ(feed(520, 500), Kind::None);
+	for (int i = 0; i < 120; i++)
+		EXPECT_EQ(feed(700, 500), Kind::None) << "window " << i;
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
+}
+
+TEST(PlacementPrime, AWindowBelowFullSpeedRestartsTheCount)
+{
+	// The EE takes the prime below full speed and keeps its lead while the game reaches full speed and holds it for the
+	// headroom count. Its lead then falls under the margin: nothing moves. One window under full speed restarts the count
+	// and the rules apply again: three windows later the back thread has the prime.
+	Rig rig = SplitRig();
+	rig.paced = true;
+	double fps = 50.0;
+	rig.fps_of = [&](const Plan&) { return fps; };
+	const double rest = 871.0 / 1024.0;
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const auto feed = [&](double ee) {
+		rig.demand = PrimeDemand(rig.in_effect, rest, ee, 300, 500, 300);
+		return rig.Feed().kind;
+	};
+	for (int i = 0; i < 3; i++)
+		feed(700);
+	ASSERT_EQ(rig.in_effect.prime_owner, Thread::EE);
+	fps = 59.94;
+	for (uint32_t i = 0; i < rig.ctl.GetPolicy().headroom_windows; i++)
+		EXPECT_EQ(feed(700), Kind::None);
+	for (int i = 0; i < 40; i++)
+		EXPECT_EQ(feed(520), Kind::None) << "full-speed window " << i;
+	fps = 50.0;
+	EXPECT_EQ(feed(520), Kind::None);
+	EXPECT_EQ(feed(520), Kind::None);
+	EXPECT_EQ(feed(520), Kind::Prime);
 	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
 }
 
