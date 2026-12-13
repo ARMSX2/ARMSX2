@@ -9579,7 +9579,10 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 	const bool full_alpha_upload = transferring_alpha && bpp >= 16 && !m_dirty.MoreThanOne() && total_rect.eq(m_valid);
 	if (transferring_alpha && bpp >= 16)
 	{
-		if (!full_alpha_upload)
+		// A 24-bit target with no valid alpha is not read for it: alpha_minmax is still empty (255 to 0), and the
+		// range stays where the format fixed it, as the merge below leaves it.
+		const bool alpha_read = alpha_minmax.first <= alpha_minmax.second;
+		if (!full_alpha_upload || !alpha_read)
 		{
 			m_alpha_min = std::min(static_cast<int>(alpha_minmax.first), m_alpha_min);
 			m_alpha_max = std::max(static_cast<int>(alpha_minmax.second), m_alpha_max);

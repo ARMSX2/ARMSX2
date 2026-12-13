@@ -473,6 +473,31 @@ namespace
 		EXPECT_EQ(t->m_alpha_max, prev_max);
 	}
 
+	// The same over the whole valid area, the case that would replace the alpha range instead of
+	// widening it: with no alpha read there is nothing to replace it with, and it stays.
+	TEST_P(GSTargetUpdate, TwentyFourBitTargetUploadedWholeKeepsItsAlphaRange)
+	{
+		Picture pic;
+		pic.alpha_lo = 0x01;
+		pic.alpha_hi = 0xfe;
+		GSTextureCache::Target* const t = Scene(PSMCT24, pic);
+		ASSERT_NE(t, nullptr);
+		ASSERT_FALSE(t->HasValidAlpha());
+		const GSVector4i all(0, 0, kFrameW, kFrameH);
+		ASSERT_TRUE(t->m_valid.eq(all));
+
+		MarkDirty(t, all, true);
+		const int prev_min = t->m_alpha_min;
+		const int prev_max = t->m_alpha_max;
+		Device().m_uploads.clear();
+		t->Update();
+
+		ExpectPicture(t, {all}, pic);
+		EXPECT_EQ(t->m_alpha_min, prev_min);
+		EXPECT_EQ(t->m_alpha_max, prev_max);
+		EXPECT_LE(t->m_alpha_min, t->m_alpha_max);
+	}
+
 	class GSExactDirtyUpload : public Fixture
 	{
 	protected:
