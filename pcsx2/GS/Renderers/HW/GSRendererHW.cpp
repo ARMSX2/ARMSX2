@@ -3953,6 +3953,7 @@ void GSRendererHW::MaterializeDeferredScratchCopyAt(size_t index)
 {
 	DeferredScratchCopy entry = std::move(m_deferred_scratch_copies[index]);
 	m_deferred_scratch_copies.erase(m_deferred_scratch_copies.begin() + static_cast<ptrdiff_t>(index));
+	GSTextureCache::BumpGeneration();
 
 	GSTextureCache::Source* root = entry.ActiveRoot();
 	if (!root || !root->m_texture)
@@ -4282,6 +4283,7 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 	if (m_deferred_scratch_copies.size() >= DeferredScratchCopy::MAX_ENTRIES)
 		MaterializeDeferredScratchCopyAt(0);
 	m_deferred_scratch_copies.push_back(std::move(next));
+	GSTextureCache::BumpGeneration();
 	return true;
 }
 
@@ -5191,7 +5193,7 @@ void GSRendererHW::Draw()
 					MaterializeDeferredScratchCopiesForRange(TEX0.TBP0, tex_end_bp);
 				}
 				src = tex_psm.depth ? g_texture_cache->LookupDepthSource(true, TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, possible_shuffle, m_vt.IsLinear(), m_cached_ctx.FRAME, req_color, req_alpha)
-				                    : g_texture_cache->LookupSource(true, TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, (GSConfig.HWMipmap || GSConfig.TriFilter == TriFiltering::Forced) ? &hash_lod_range : nullptr,
+				                    : g_texture_cache->LookupSourceForDraw(TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, (GSConfig.HWMipmap || GSConfig.TriFilter == TriFiltering::Forced) ? &hash_lod_range : nullptr,
 				                         possible_shuffle, m_vt.IsLinear(), m_cached_ctx.FRAME, req_color, req_alpha);
 			}
 
@@ -6625,6 +6627,7 @@ void GSRendererHW::Draw()
 					src->m_texture = new_tex;
 					src->m_unscaled_size = new_size;
 					src->m_TEX0.PSM = m_cached_ctx.TEX0.PSM;
+					GSTextureCache::BumpGeneration();
 				}
 			}
 		}
@@ -7172,7 +7175,10 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 	if ((fm & fm_mask) != fm_mask && !no_rt)
 	{
 		if (m_mem.m_clut.GetGPUTexture() && m_mem.m_clut.GetGPUTexture() == rt->m_texture)
+		{
 			m_mem.m_clut.SetGPUTextureDirty(rt->m_last_draw, rt->m_texture);
+			GSTextureCache::BumpGeneration();
+		}
 
 		// Inside-target draws translate real_rect into the selected target's coordinates.
 		// Snapshot its layout and the bound depth guard before invalidation can retire targets.

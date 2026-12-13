@@ -490,6 +490,8 @@ void GSRendererHW::BurstMemoInvalidate(u32 bp, u32 bw, u32 psm, const GSVector4i
 	}
 	m.pending_rects[m.pending_count++] = r;
 	GlobalStats().invalidations_waited++;
+	// A remembered texture lookup or invalidation must not stand while one waits (BurstMemoFlushWaiting).
+	GSTextureCache::BumpGeneration();
 }
 
 void GSRendererHW::BurstMemoFlushWaitingSlow()

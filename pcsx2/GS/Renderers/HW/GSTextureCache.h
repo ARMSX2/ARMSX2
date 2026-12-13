@@ -565,6 +565,9 @@ public:
 		/// One bit per page: set while m_map[page] holds a source. Kept by Add, RemoveAt and RemoveAll, the
 		/// only writers of m_map.
 		std::array<u64, GS_MAX_PAGES / 64> m_page_used = {};
+		/// Moves when a source joins or leaves m_map[page] (Add, RemoveAt), and at a source's base page when its
+		/// valid blocks are cleared. RemoveAll moves the cache's generation instead.
+		std::array<u32, GS_MAX_PAGES> m_page_version = {};
 
 		/// True if any page `pos % GS_MAX_PAGES`, first <= pos < first + count, holds a source.
 		bool AnyPageUsed(u32 first, u32 count) const;
@@ -788,6 +791,45 @@ protected:
 	ReadStashStats m_read_stash_stats;
 	void StashRead(Target* t);
 	bool ServeReadFromStash(Target* t, const GSVector4i& r, u32 write_mask);
+
+	static inline u64 s_generation = 1;
+	static inline u64 s_target_generation = 1;
+
+	/// One remembered colour lookup (LookupSourceForDraw). `gen` 0 is empty.
+	struct SourceMemo
+	{
+		u64 gen = 0;
+		u64 tex0, texa, clamp;
+		GSVector4i r;
+		GSVector2i lod;
+		u32 flags; ///< MEMO_LOD, MEMO_ANY_RECT (GSTextureCache.cpp)
+		u32 clut_serial;
+		Source* src;
+		const void* palette_obj;
+		GSTexture* palette;
+		u32 page_version;
+		u16 page;
+	};
+	std::array<SourceMemo, 512> m_source_memo = {}; ///< 256 sets of two ways
+	std::array<u8, 256> m_source_memo_used = {}; ///< the way of each set used last
+	/// Whether the lookup of `e` may be taken as remembered; moves the source to the front of its list if so.
+	bool SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, const GSVector4i& r, u32 pal, u32 serial);
+
+	void InvalidateVideoMemFull(const GSOffset& off, const GSVector4i& r, bool target);
+	/// Both generations, the page lists' versions and the number of sources, as one value (check mode).
+	u64 SourceListsState() const;
+
+	/// An InvalidateVideoMemType call that changed nothing: the target it found (or none) and the fields it read.
+	struct TypeMemo
+	{
+		u64 gen = 0;
+		u32 type, bp, psm, fbmsk;
+		const Target* t;
+		u32 t_psm;
+		u8 t_valid;
+	};
+	std::array<TypeMemo, 4> m_type_memo = {};
+	void InvalidateVideoMemTypeFull(int type, u32 bp, u32 write_psm, u32 write_fbmsk, bool dirty_only, TypeMemo* record);
 
 	/// Held pages (MaterialiseHeldPages), and the union of their pages.
 	std::vector<HeldWords> m_held;
@@ -1038,6 +1080,41 @@ public:
 
 	Source* LookupSource(const bool is_color, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const GSVector2i* lod, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color = true, bool req_alpha = true);
 	Source* LookupDepthSource(const bool is_depth, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color = true, bool req_alpha = true, bool palette = false);
+
+	/// The cache's generations. An answer remembered at one value holds while the value stands.
+	///  - The source generation moves when the cache changes something that a source lookup which finds its source
+	///    in a page list reads, other than the list itself: a source given another texture or format, every source
+	///    dropped, held pages, local moves, scratch copies made or materialised, the GPU palette's target drawn and
+	///    the burst memo's waiting invalidations. A source joining or leaving a page list, and a source's valid
+	///    blocks cleared, move that page's version instead (SourceMap::m_page_version).
+	///  - The target generation moves when a target is made, destroyed, moved to the front of its list, given a new
+	///    block range, resized or updated from its dirt, and when the temporary Z goes: what an
+	///    InvalidateVideoMemType that changes nothing reads, but the found target's PSM and valid channels.
+	static u64 Generation() { return s_generation; }
+	static void BumpGeneration() { s_generation++; }
+	static u64 TargetGeneration() { return s_target_generation; }
+	static void BumpTargetGeneration() { s_target_generation++; }
+
+	/// LookupSource for a colour texture of a draw, remembered. A draw that asks what an earlier draw asked gets the
+	/// same source back without the lookup when neither the source generation nor the version of the page list it
+	/// was found in has moved since, and the lookup would find that source first in that list and change nothing on
+	/// it but its age and its place in the list.
+	Source* LookupSourceForDraw(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r,
+		const GSVector2i* lod, bool possible_shuffle, bool linear, const GIFRegFRAME& frame, bool req_color, bool req_alpha);
+
+	/// What the remembered lookups and invalidations did. Check mode (the tests and gsrunner set it) runs the full
+	/// lookup or invalidation wherever the remembered answer would have been taken, and counts every effect it had
+	/// that the remembered answer would have left out.
+	struct MemoStats
+	{
+		u64 lookups, hits;
+		u64 miss_gen, miss_key, miss_rect, miss_source, miss_list, miss_palette, miss_page;
+		u64 ivm_calls, ivm_skips, ivmt_calls, ivmt_skips;
+		u64 checked, pointer_diffs, moved_gen, moved_source, moved_targets, moved_held;
+		u64 ivm_checked, ivm_moved, ivmt_checked, ivmt_moved;
+	};
+	static inline bool s_memo_check = false;
+	static inline MemoStats s_memo_stats{};
 
 	Target* FindTargetOverlap(Target* target, int type, int psm);
 	void CombineAlignedInsideTargets(Target* target, GSTextureCache::Source* src = nullptr);
