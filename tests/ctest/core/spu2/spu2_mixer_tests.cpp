@@ -552,6 +552,54 @@ TEST_F(Spu2Mixer, CurrentMixerMatchesTheFrozenOneOnRandomStates)
 	s_cov.Print();
 }
 
+// A state saved while voices are partway through their ADPCM blocks plays on, once loaded, as the saved SPU2 does. The
+// load starts from an empty decoded-block cache, as in a new process.
+TEST_F(Spu2Mixer, ALoadedStatePlaysOnLikeTheOneThatWasSaved)
+{
+	u32 mid_block = 0;
+	for (u64 seed = 1; seed <= 60; seed++)
+	{
+		Rng r(seed);
+		RandomState(r);
+		auto start = std::make_unique<Snapshot>();
+		start->Take();
+		std::vector<StereoOut32> out_start, out_saved, out_loaded;
+		::Run(*start, CurrentSpu2Mix, 40, out_start, false);
+
+		freezeData spu2 = {}, blocks = {};
+		ASSERT_EQ(SPU2freeze(FreezeAction::Size, &spu2), 0);
+		ASSERT_EQ(SPU2freezeVoiceBlocks(FreezeAction::Size, &blocks), 0);
+		std::vector<u8> spu2_data(spu2.size), blocks_data(blocks.size);
+		spu2.data = spu2_data.data();
+		blocks.data = blocks_data.data();
+		ASSERT_EQ(SPU2freeze(FreezeAction::Save, &spu2), 0);
+		ASSERT_EQ(SPU2freezeVoiceBlocks(FreezeAction::Save, &blocks), 0);
+		for (const V_Core& core : Cores)
+			for (const V_Voice& vc : core.Voices)
+				mid_block += vc.SBuffer != nullptr;
+
+		auto saved = std::make_unique<Snapshot>();
+		saved->Take();
+		const std::vector<Step> run_saved = ::Run(*saved, CurrentSpu2Mix, 64, out_saved, false);
+
+		saved->Restore();
+		std::memset(pcm_cache_data, 0, sizeof(PcmCacheEntry) * pcm_BlockCount);
+		ASSERT_EQ(SPU2freeze(FreezeAction::Load, &spu2), 0);
+		ASSERT_EQ(SPU2freezeVoiceBlocks(FreezeAction::Load, &blocks), 0);
+		auto loaded = std::make_unique<Snapshot>();
+		loaded->Take();
+		const std::vector<Step> run_loaded = ::Run(*loaded, CurrentSpu2Mix, 64, out_loaded, false);
+
+		for (size_t i = 0; i < run_saved.size(); i++)
+		{
+			ASSERT_EQ(run_saved[i].out.Left, run_loaded[i].out.Left) << "seed " << seed << " sample " << i;
+			ASSERT_EQ(run_saved[i].out.Right, run_loaded[i].out.Right) << "seed " << seed << " sample " << i;
+			ASSERT_EQ(run_saved[i].cores, run_loaded[i].cores) << "SPU2 core state differs: seed " << seed << " sample " << i;
+		}
+	}
+	EXPECT_GT(mid_block, 0u) << "no voice was partway through a block when the state was saved";
+}
+
 TEST_F(Spu2Mixer, ReverbResamplersMatchTheFrozenOnesAtEveryBufferPosition)
 {
 	// The 39-tap filters, from the buffer contents at every write position, with taps drawn from the whole 16-bit range

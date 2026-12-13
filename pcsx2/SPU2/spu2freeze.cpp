@@ -5,6 +5,7 @@
 #include "SPU2/spu2.h" // hopefully temporary, until I resolve lClocks depdendency
 #include "IopMem.h"
 
+#include <cstddef>
 #include <cstring>
 
 namespace SPU2Savestate
@@ -197,4 +198,70 @@ s32 SPU2Savestate::ThawIt(DataBlock& spud)
 s32 SPU2Savestate::SizeIt()
 {
 	return sizeof(DataBlock);
+}
+
+// A voice that is partway through an ADPCM block plays it from pcm_cache_data, which the SPU2 block leaves out and
+// ThawIt wipes, so after a load it would play the rest of that block as silence. This keeps each voice's block, or
+// that it has none. It is a state entry of its own: a state without it loads as before.
+namespace
+{
+	struct VoiceBlocks
+	{
+		u32 version;
+		u32 line[2][V_Core::NumVoices]; // index into pcm_cache_data, or ~0 for no block
+		s16 samples[2][V_Core::NumVoices][pcm_DecodedSamplesPerBlock];
+	};
+	constexpr u32 VOICE_BLOCKS_VERSION = 1;
+	constexpr u32 NO_BLOCK = ~0u;
+} // namespace
+
+s32 SPU2freezeVoiceBlocks(FreezeAction mode, freezeData* data)
+{
+	if (mode == FreezeAction::Size)
+	{
+		data->size = sizeof(VoiceBlocks);
+		return 0;
+	}
+	if (!data->data || data->size < static_cast<int>(sizeof(VoiceBlocks)))
+		return -1;
+
+	VoiceBlocks& vb = *reinterpret_cast<VoiceBlocks*>(data->data);
+	if (mode == FreezeAction::Save)
+	{
+		std::memset(&vb, 0, sizeof(vb));
+		vb.version = VOICE_BLOCKS_VERSION;
+	}
+	else if (vb.version != VOICE_BLOCKS_VERSION)
+	{
+		return 0;
+	}
+
+	for (int c = 0; c < 2; c++)
+	{
+		for (u32 v = 0; v < V_Core::NumVoices; v++)
+		{
+			V_Voice& vc = Cores[c].Voices[v];
+			if (mode == FreezeAction::Save)
+			{
+				vb.line[c][v] = NO_BLOCK;
+				if (!vc.SBuffer)
+					continue;
+				const auto* entry = reinterpret_cast<const PcmCacheEntry*>(
+					reinterpret_cast<const u8*>(vc.SBuffer) - offsetof(PcmCacheEntry, Sampledata));
+				vb.line[c][v] = static_cast<u32>(entry - pcm_cache_data);
+				std::memcpy(vb.samples[c][v], vc.SBuffer, sizeof(vb.samples[c][v]));
+			}
+			else if (vb.line[c][v] < static_cast<u32>(pcm_BlockCount))
+			{
+				PcmCacheEntry& entry = pcm_cache_data[vb.line[c][v]];
+				std::memcpy(entry.Sampledata, vb.samples[c][v], sizeof(entry.Sampledata));
+				vc.SBuffer = entry.Sampledata;
+			}
+			else
+			{
+				vc.SBuffer = nullptr;
+			}
+		}
+	}
+	return 0;
 }

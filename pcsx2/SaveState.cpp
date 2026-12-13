@@ -375,6 +375,7 @@ static int SysState_MTGSFreeze(FreezeAction mode, freezeData* fP)
 }
 
 static constexpr SysState_Component SPU2_{ "SPU2", SPU2freeze };
+static constexpr SysState_Component SPU2VoiceBlocks_{ "SPU2 voice blocks", SPU2freezeVoiceBlocks };
 static constexpr SysState_Component GS{ "GS", SysState_MTGSFreeze };
 
 // `entry_size`, when non-zero, sizes the read from the state file's entry
@@ -758,6 +759,16 @@ public:
 	}
 };
 
+class SavestateEntry_SPU2VoiceBlocks final : public BaseSavestateEntry
+{
+public:
+	const char* GetFilename() const override { return "SPU2VoiceBlocks.bin"; }
+	bool FreezeIn(zip_file_t* zf) const override { return SysState_ComponentFreezeIn(zf, SPU2VoiceBlocks_); }
+	bool FreezeOut(SaveStateBase& writer) const override { return SysState_ComponentFreezeOut(writer, SPU2VoiceBlocks_); }
+	bool IsRequired() const override { return false; }
+	bool SupportsLegacy() const override { return false; }
+};
+
 class SavestateEntry_USB final : public BaseSavestateEntry
 {
 public:
@@ -858,6 +869,7 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_VU0prog),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_VU1prog),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_SPU2),
+	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_SPU2VoiceBlocks), // after SPU2, which wipes the cache
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_USB),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_PAD),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_GS),

@@ -90,6 +90,8 @@ u16 SPU2read(u32 mem);
 
 void SPU2async();
 s32 SPU2freeze(FreezeAction mode, freezeData* data);
+// The decoded ADPCM block each voice is partway through, which SPU2freeze leaves out. Load after SPU2freeze.
+s32 SPU2freezeVoiceBlocks(FreezeAction mode, freezeData* data);
 
 #ifdef PCSX2_RECOMPILER_TESTS
 // ee_divtrace::FingerprintIop: the block SPU2freeze(Save) writes, with the host
