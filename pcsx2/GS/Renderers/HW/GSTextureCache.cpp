@@ -2602,16 +2602,9 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 			     (reinterpret_cast<uptr>(x->m_from_target) * 17);
 			return h;
 		};
-		const auto target_state = [this]() {
-			u64 h = m_read_stash.valid;
-			for (int type = 0; type < 2; type++)
-				for (const Target* t : m_dst[type])
-					h = h * 31 + reinterpret_cast<uptr>(t) + t->m_dirty.size() * 7 + t->m_TEX0.TBP0;
-			return h;
-		};
 		const u64 gen0 = SourceListsState();
 		const u64 src0 = source_state(s);
-		const u64 tgt0 = target_state();
+		const u64 tgt0 = TargetListsState();
 		const size_t held0 = m_held.size();
 		Source* const got = LookupSource(true, TEX0, TEXA, CLAMP, r, lod, possible_shuffle, linear, frame, req_color, req_alpha);
 		st.checked++;
@@ -2622,7 +2615,7 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 		}
 		st.moved_gen += SourceListsState() != gen0;
 		st.moved_source += source_state(s) != src0 || m_src.List(e.page).empty() || *m_src.List(e.page).begin() != s;
-		st.moved_targets += target_state() != tgt0;
+		st.moved_targets += TargetListsState() != tgt0;
 		st.moved_held += m_held.size() != held0;
 		return got;
 	}
@@ -5394,9 +5387,10 @@ void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32
 		if (!s_memo_check) [[likely]]
 			return;
 		const u64 src0 = SourceListsState();
+		const u64 tgt0 = TargetListsState();
 		InvalidateVideoMemTypeFull(type, bp, write_psm, write_fbmsk, false, nullptr);
 		st.ivmt_checked++;
-		st.ivmt_moved += SourceListsState() != src0 || (m.t && TargetValidBits(m.t) != m.t_valid);
+		st.ivmt_moved += SourceListsState() != src0 || TargetListsState() != tgt0;
 		return;
 	}
 	InvalidateVideoMemTypeFull(type, bp, write_psm, write_fbmsk, false, &m);
@@ -5562,9 +5556,10 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 			if (!s_memo_check) [[likely]]
 				return;
 			const u64 src0 = SourceListsState();
+			const u64 tgt0 = TargetListsState();
 			InvalidateVideoMemFull(off, rect, false);
 			st.ivm_checked++;
-			st.ivm_moved += SourceListsState() != src0;
+			st.ivm_moved += SourceListsState() != src0 || TargetListsState() != tgt0;
 			return;
 		}
 	}
@@ -5576,6 +5571,20 @@ u64 GSTextureCache::SourceListsState() const
 	u64 h = s_generation * 0x9E3779B97F4A7C15ull + s_target_generation * 0xC2B2AE3D27D4EB4Full + m_src.m_surfaces.size();
 	for (const u32 v : m_src.m_page_version)
 		h = h * 31 + v;
+	return h;
+}
+
+u64 GSTextureCache::TargetListsState() const
+{
+	u64 h = m_read_stash.valid;
+	for (int type = 0; type < 2; type++)
+	{
+		for (const Target* t : m_dst[type])
+		{
+			h = h * 31 + reinterpret_cast<uptr>(t) + t->m_dirty.size() * 7 + t->m_TEX0.TBP0 + (static_cast<u64>(t->EndBlock()) << 20) +
+			    (static_cast<u64>(t->m_TEX0.PSM) << 40) + (static_cast<u64>(TargetValidBits(t)) << 48);
+		}
+	}
 	return h;
 }
 

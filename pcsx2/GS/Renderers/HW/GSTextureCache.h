@@ -856,6 +856,9 @@ protected:
 	void InvalidateVideoMemFull(const GSOffset& off, const GSVector4i& r, bool target);
 	/// Both generations, the page lists' versions and the number of sources, as one value (check mode).
 	u64 SourceListsState() const;
+	/// The read stash's validity and every target in list order with its block range, format, valid channels and
+	/// number of dirty rectangles, as one value (check mode).
+	u64 TargetListsState() const;
 
 	/// An InvalidateVideoMemType call that changed nothing: the target it found (or none) and the fields it read.
 	struct TypeMemo
