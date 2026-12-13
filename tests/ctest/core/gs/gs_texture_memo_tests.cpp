@@ -291,3 +291,42 @@ TEST_F(GSTextureMemo, CheckModeFindsNothingMovedOverASequence)
 	EXPECT_EQ(s.ivm_moved, 0u);
 	EXPECT_EQ(s.ivmt_moved, 0u);
 }
+
+// A source made for a clamp region that starts a page row into the texture sits in the page lists from the region's
+// first page on, and a remembered lookup of it stands for that page's list. A write that drops some of its blocks
+// there has to end that answer too: the next draw loads the blocks again.
+TEST_F(GSTextureMemo, ARegionSourceWhoseBlocksAreDroppedIsLookedUpAgain)
+{
+	GSTextureCache::s_memo_check = true;
+	GSConfig.TexturePreloading = TexturePreloadingLevel::Off;
+	BringUp();
+	Frame();
+	const auto region_sprite = [this]() {
+		Packet p;
+		Environment(p, kFBP, PSMCT32);
+		Texture(p, kTBP, PSMCT32);
+		GIFReg r = {};
+		r.CLAMP.WMS = CLAMP_CLAMP;
+		r.CLAMP.WMT = CLAMP_REGION_CLAMP;
+		r.CLAMP.MINV = 64;
+		r.CLAMP.MAXV = 127;
+		p.Reg(GIF_A_D_REG_CLAMP_1, r);
+		p.Vertex(0, 0, 1, 0, 64 * 16);
+		p.Vertex(64 * 16, 32 * 16, 1, 64 * 16, 96 * 16);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_SPRITE;
+		prim.TME = 1;
+		prim.FST = 1;
+		p.Send(*m_gs, prim);
+	};
+	region_sprite();
+	region_sprite();
+	ASSERT_EQ(Stats().checked, 1u);
+
+	// Rows 64 to 95 of the texture: the region's first page row, two page rows below the texture's base.
+	HostWrite(kTBP, 8, PSMCT32, GSVector4i(0, 64, 64, 96));
+	region_sprite();
+	EXPECT_EQ(Stats().checked, 1u);
+	EXPECT_EQ(Stats().moved_source, 0u);
+	EXPECT_EQ(Stats().pointer_diffs, 0u);
+}

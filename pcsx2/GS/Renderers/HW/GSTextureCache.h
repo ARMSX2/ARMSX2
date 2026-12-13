@@ -493,6 +493,9 @@ public:
 		SourceRegion m_region = {};
 		u8 m_valid_hashes = 0;
 		u8 m_complete_layers = 0;
+		/// Moves each time a write drops some of the source's valid blocks and its complete layers
+		/// (SourceMap::ClearBlocks).
+		u32 m_blocks_dropped = 0;
 		bool m_target = false;
 		bool m_target_direct = false;
 		bool m_repeating = false;
@@ -587,8 +590,8 @@ public:
 		/// One bit per page: set while page's list holds a source. Kept by Add, RemoveAt and RemoveAll, the only
 		/// writers of the lists.
 		std::array<u64, GS_MAX_PAGES / 64> m_page_used = {};
-		/// Moves when a source joins or leaves page's list (Add, RemoveAt), and at a source's base page when its
-		/// valid blocks are cleared (ClearBlocks). RemoveAll moves the cache's generation instead.
+		/// Moves when a source joins or leaves page's list (Add, RemoveAt). RemoveAll moves the cache's generation
+		/// instead.
 		std::array<u32, GS_MAX_PAGES> m_page_version = {};
 
 		/// The sources on `page`, most recently found first.
@@ -604,8 +607,9 @@ public:
 		void SwapTexture(GSTexture* old_tex, GSTexture* new_tex);
 		void RemoveAll();
 		void RemoveAt(Source* s);
-		/// A write over `page` of `s`, which stays: its valid blocks there and every complete layer are dropped.
-		void ClearBlocks(Source* s, u32 page);
+		/// A write over `page` of `s`, which stays: its valid blocks there and every complete layer are dropped, and
+		/// its m_blocks_dropped moves.
+		static void ClearBlocks(Source* s, u32 page);
 
 	private:
 		std::array<FastList<Source*>, GS_MAX_PAGES> m_map;
@@ -835,13 +839,14 @@ protected:
 		u64 tex0, texa, clamp;
 		GSVector4i r;
 		GSVector2i lod;
-		u32 flags; ///< MEMO_LOD, MEMO_ANY_RECT (GSTextureCache.cpp)
+		u16 flags; ///< MEMO_LOD, MEMO_ANY_RECT (GSTextureCache.cpp)
+		u16 page;
 		u32 clut_serial;
 		Source* src;
 		const void* palette_obj;
 		GSTexture* palette;
 		u32 page_version;
-		u16 page;
+		u32 blocks_dropped; ///< the source's m_blocks_dropped
 	};
 	std::array<SourceMemo, 512> m_source_memo = {}; ///< 256 sets of two ways
 	std::array<u8, 256> m_source_memo_used = {}; ///< the way of each set used last
@@ -1118,8 +1123,8 @@ public:
 	///  - The source generation moves when the cache changes something that a source lookup which finds its source
 	///    in a page list reads, other than the list itself: a source given another texture or format, every source
 	///    dropped, held pages, local moves, scratch copies made or materialised, the GPU palette's target drawn and
-	///    the burst memo's waiting invalidations. A source joining or leaving a page list, and a source's valid
-	///    blocks cleared, move that page's version instead (SourceMap::m_page_version).
+	///    the burst memo's waiting invalidations. A source joining or leaving a page list moves that page's version
+	///    instead (SourceMap::m_page_version), and a source's valid blocks dropped its own m_blocks_dropped.
 	///  - The target generation moves when a target joins or leaves its list or moves to the front of it, is given a
 	///    new block range, resized or updated from its dirt, and when the temporary Z goes: what an
 	///    InvalidateVideoMemType that changes nothing reads, but the found target's PSM and valid channels.

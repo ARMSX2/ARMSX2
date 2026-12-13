@@ -2485,9 +2485,9 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 	// The lookup's own effects on a source it finds: none for a source not made from a target whose palette is the
 	// one attached and matches the palette loaded now (FindSourceInMap and the attach test both ask ClutMatch), and
 	// none from Update() for a complete source or one already updated over a rectangle holding this one. Valid
-	// blocks only clear with a bump of the version of the source's base page, and a preloading source is complete
-	// once preloaded.
-	if (m_src.m_page_version[e.page] != e.page_version)
+	// blocks only clear with a move of the source's m_blocks_dropped, and a preloading source is complete once
+	// preloaded. The source is still there while the version of the list it was found in stands.
+	if (m_src.m_page_version[e.page] != e.page_version || s->m_blocks_dropped != e.blocks_dropped)
 	{
 		st.miss_page++;
 		return false;
@@ -2656,13 +2656,14 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 	e.clamp = CLAMP.U64;
 	e.r = r;
 	e.lod = lodv;
-	e.flags = flags | (any_rect ? MEMO_ANY_RECT : 0);
+	e.flags = static_cast<u16>(flags | (any_rect ? MEMO_ANY_RECT : 0));
 	e.clut_serial = serial;
 	e.src = src;
 	e.palette_obj = src->m_palette_obj.get();
 	e.palette = src->m_palette;
 	e.page = static_cast<u16>(page);
 	e.page_version = m_src.m_page_version[page];
+	e.blocks_dropped = src->m_blocks_dropped;
 	return src;
 }
 
@@ -10288,7 +10289,7 @@ void GSTextureCache::SourceMap::ClearBlocks(Source* s, u32 page)
 	}
 
 	s->m_complete_layers = 0;
-	m_page_version[s->m_TEX0.TBP0 >> 5]++;
+	s->m_blocks_dropped++;
 }
 
 void GSTextureCache::AttachPaletteToSource(Source* s, u16 pal, bool need_gs_texture, bool update_alpha_minmax)
