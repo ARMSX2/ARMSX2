@@ -1085,6 +1085,8 @@ public:
 	Target* FrontDrawTarget(const GIFRegTEX0& TEX0, float scale, int type, bool preserve_target, const GSVector4i& draw_rect) const;
 	/// The targets of one list (RenderTarget or DepthStencil), front first. For tests.
 	const FastList<Target*>& GetDst(int type) const { return m_dst[type]; }
+	/// The sources, for tests.
+	const std::unordered_set<Source*>& GetSources() const { return m_src.m_surfaces; }
 	/// The walk behind LookupDrawTarget.
 		Target* LookupDrawTargetWalk(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type, bool used, u32 fbmask,
 		bool preload, bool preserve_rgb, bool preserve_alpha,
@@ -1118,8 +1120,10 @@ public:
 	void InvalidateLocalMem(const GSOffset& off, const GSVector4i& r, bool full_flush = false,
 		bool force_synchronous = false);
 
-	/// Removes any sources which point to the specified target.
-	void InvalidateSourcesFromTarget(const Target* t);
+	/// Removes any sources which point to the specified target, except `keep`, the source a draw holds: when made from
+	/// `t` it stops pointing at `t` and keeps the texture it reads, taking `t`'s when it shares it, so that the draw can
+	/// still read it after `t` is deleted.
+	void InvalidateSourcesFromTarget(Target* t, Source* keep = nullptr);
 
 	/// True when s is the draw-scoped temporary source that InvalidateTemporarySource() will delete.
 	bool IsTemporarySource(const Source* s) const { return s && s == m_temporary_source; }

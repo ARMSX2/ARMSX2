@@ -2943,7 +2943,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 									continue;
 								}
 								GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to change in target", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
-								InvalidateSourcesFromTarget(t);
+								InvalidateSourcesFromTarget(t, src);
 								i = list->erase(i);
 								delete t;
 							}
@@ -2967,7 +2967,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 					if (t != held && !is_shuffle && !dirty_rect.rempty() && (!preserve_alpha && !preserve_rgb) && (GSRendererHW::GetInstance()->s_n - 3) > t->m_last_draw)
 					{
 						GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to dirty areas not preserved (Likely change in target)", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
-						InvalidateSourcesFromTarget(t);
+						InvalidateSourcesFromTarget(t, src);
 						i = list->erase(i);
 						delete t;
 
@@ -3040,15 +3040,8 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				if (!is_shuffle && t != held &&
 					t->m_TEX0.TBW != TEX0.TBW && TEX0.TBW != 1 && !preserve_rgb && min_rect.w > GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs.y)
 				{
-					if (src && src->m_target && src->m_from_target == t && src->m_target_direct)
-					{
-						src->m_target_direct = false;
-						src->m_shared_texture = false;
-						t->m_texture = nullptr;
-					}
-
 					GL_CACHE("TC: Deleting Z draw %d", GSRendererHW::GetInstance()->s_n);
-					InvalidateSourcesFromTarget(t);
+					InvalidateSourcesFromTarget(t, src);
 					i = rev_list.erase(i);
 					delete t;
 					continue;
@@ -3077,16 +3070,9 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 					// Probably an old target, get rid of it, unless this draw holds it.
 					if (remove_target && t != held)
 					{
-						// DT Racer hits this path and causes a crash when RT in RT is disabled,
-						// so let's make sure source and target texture isn't linked/shared before deleting the target.
-						if (src && src->m_target && src->m_from_target == t && src->m_target_direct)
-						{
-							src->m_target_direct = false;
-							src->m_shared_texture = false;
-							t->m_texture = nullptr;
-						}
-
-						InvalidateSourcesFromTarget(t);
+						// DT Racer hits this path and causes a crash when RT in RT is disabled: the draw's source keeps
+						// the target's texture.
+						InvalidateSourcesFromTarget(t, src);
 						i = rev_list.erase(i);
 						delete t;
 						continue;
@@ -4258,24 +4244,9 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						
 						if (delete_target)
 						{
-							if (source_reads(old_dst))
-							{
-								src->m_from_target = nullptr;
-								src->m_texture = old_dst->m_texture;
-								src->m_target_direct = false;
-								src->m_shared_texture = false;
-
-								old_dst->m_texture = nullptr;
-								i = list.erase(j);
-								delete old_dst;
-							}
-							else
-							{
-								InvalidateSourcesFromTarget(old_dst);
-								i = list.erase(j);
-								delete old_dst;
-							}
-
+							InvalidateSourcesFromTarget(old_dst, src);
+							i = list.erase(j);
+							delete old_dst;
 							continue;
 						}
 					}
@@ -7055,8 +7026,17 @@ void GSTextureCache::RemoveTarget(Target* t)
 	}
 }
 
-void GSTextureCache::InvalidateSourcesFromTarget(const Target* t)
+void GSTextureCache::InvalidateSourcesFromTarget(Target* t, Source* keep)
 {
+	if (keep && keep->m_from_target == t)
+	{
+		if (keep->m_texture == t->m_texture)
+			t->m_texture = nullptr;
+		keep->m_from_target = nullptr;
+		keep->m_target_direct = false;
+		keep->m_shared_texture = false;
+	}
+
 	for (auto it = m_src.m_surfaces.begin(); it != m_src.m_surfaces.end();)
 	{
 		Source* src = *it++;
