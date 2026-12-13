@@ -12,9 +12,15 @@
 //
 // After the draw, the colour write and the depth write each remove the other's target at that block;
 // that is by design and is not what these tests look at.
+//
+// Two colour targets at the same block, and a draw that takes the one in front and grows it over the
+// other: after the draw, the double-buffering invalidation removes the other one, and the target the
+// draw rendered to stays in the texture cache.
 
 #include "gs_hw_draw_harness.h"
 #include "GS/Renderers/HW/GSTextureCache.h"
+
+#include <vector>
 
 using namespace GSHWDrawHarness;
 
@@ -77,6 +83,32 @@ namespace
 			prim.TME = 1;
 			p.Send(*m_gs, prim);
 		}
+
+		/// A textured 640 by `height` sprite at FRAME block 0 in PSMCT32, with no depth write.
+		void DrawFrame(int height)
+		{
+			Packet p;
+			Environment(p, 0, PSMCT32);
+			Texture(p, kTexBlock, PSMCT32);
+			p.Vertex(0, 0, 0x1000, 0, 0);
+			p.Vertex(640 << 4, height << 4, 0x1000, 512 << 4, height << 4);
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_SPRITE;
+			prim.TME = 1;
+			p.Send(*m_gs, prim);
+		}
+
+		/// The colour targets that start at `bp`, front first.
+		static std::vector<GSTextureCache::Target*> TargetsAt(u32 bp)
+		{
+			std::vector<GSTextureCache::Target*> out;
+			for (GSTextureCache::Target* t : g_texture_cache->GetDst(GSTextureCache::RenderTarget))
+			{
+				if (t->m_TEX0.TBP0 == bp)
+					out.push_back(t);
+			}
+			return out;
+		}
 	};
 
 	TEST_F(GSSharedAddressTarget, SixteenBitColourOverThirtyTwoBitDepthDrawsToALiveTarget)
@@ -99,5 +131,36 @@ namespace
 		EXPECT_NE(Device().m_bound_rt, nullptr);
 		EXPECT_TRUE(Device().m_rt_live);
 		EXPECT_EQ(Device().m_rt_psm, PSMCT32);
+	}
+
+	TEST_F(GSSharedAddressTarget, GrowingOverAnotherTargetAtItsBlockKeepsTheDrawnTarget)
+	{
+		GSConfig.UpscaleMultiplier = 1.0f;
+		BringUp();
+
+		// A 640x224 target from a draw, then a 640x64 one made in front of it at the same block.
+		DrawFrame(224);
+		ASSERT_EQ(TargetsAt(0).size(), 1u);
+		GSTextureCache::Target* const behind = TargetsAt(0)[0];
+		GIFRegTEX0 tex0 = {};
+		tex0.TBW = 10;
+		tex0.PSM = PSMCT32;
+		GSTextureCache::Target* const front = g_texture_cache->CreateTarget(tex0, GSVector2i(640, 64), GSVector2i(640, 64), 1.0f,
+			GSTextureCache::RenderTarget, true, 0, false, false, false);
+		ASSERT_NE(front, nullptr);
+		ASSERT_EQ(TargetsAt(0).size(), 2u);
+		ASSERT_EQ(TargetsAt(0)[0], front);
+
+		// A 640x448 draw takes the front target and grows it over the one behind.
+		DrawFrame(448);
+		ASSERT_EQ(m_device->m_draws, 2u);
+		ASSERT_NE(Device().m_bound_rt, nullptr);
+		ASSERT_TRUE(Device().m_rt_live);
+
+		// The target behind is gone, and the target the draw rendered to is still held.
+		const std::vector<GSTextureCache::Target*> after = TargetsAt(0);
+		ASSERT_EQ(after.size(), 1u);
+		EXPECT_EQ(after[0]->GetTexture(), Device().m_bound_rt);
+		EXPECT_NE(after[0], behind);
 	}
 } // namespace

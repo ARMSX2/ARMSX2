@@ -5207,25 +5207,35 @@ void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32
 		GL_CACHE("TC: InvalidateVideoMemType: Remove Target(%s) (0x%x)", to_string(type),
 			t->m_TEX0.TBP0);
 
+		InvalidateTarget(t);
+		break;
+	}
+}
+
+void GSTextureCache::InvalidateTarget(Target* t)
+{
+	auto& list = m_dst[t->m_type];
+	for (auto i = list.begin(); i != list.end(); ++i)
+	{
+		if (*i != t)
+			continue;
+
 		// Need to also remove any sources which reference this target.
 		InvalidateSourcesFromTarget(t);
 
 		// If we dst_matched and copied, no need to keep it marked as a copy if the original no longer exists.
-		auto& rev_list = m_dst[1 - type];
-		for (auto j = rev_list.begin(); j != rev_list.end();)
+		for (Target* const rev_t : m_dst[1 - t->m_type])
 		{
-			Target* const rev_t = *j;
 			if (rev_t->m_TEX0.TBP0 == t->m_TEX0.TBP0 && GSLocalMemory::m_psm[rev_t->m_TEX0.PSM].bpp == GSLocalMemory::m_psm[t->m_TEX0.PSM].bpp)
 			{
 				rev_t->m_was_dst_matched = false;
 				break;
 			}
-			++j;
 		}
 
 		list.erase(i);
 		delete t;
-		break;
+		return;
 	}
 }
 

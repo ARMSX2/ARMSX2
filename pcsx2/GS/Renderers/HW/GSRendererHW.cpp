@@ -7034,11 +7034,12 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 	// Temporary source *must* be invalidated before normal, because otherwise it'll be double freed.
 	g_texture_cache->InvalidateTemporarySource();
 
-	// Invalidation of old targets when changing to double-buffering.
+	// Invalidation of old targets when changing to double-buffering. The old target itself goes, not the first target
+	// at its block, which can be the draw's own.
 	if (old_rt)
-		g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, old_rt->m_TEX0.TBP0);
+		g_texture_cache->InvalidateTarget(old_rt);
 	if (old_ds)
-		g_texture_cache->InvalidateVideoMemType(GSTextureCache::DepthStencil, old_ds->m_TEX0.TBP0);
+		g_texture_cache->InvalidateTarget(old_ds);
 
 	if ((fm & fm_mask) != fm_mask && rt)
 	{
