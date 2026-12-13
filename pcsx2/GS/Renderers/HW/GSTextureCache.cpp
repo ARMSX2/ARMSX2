@@ -9717,8 +9717,6 @@ bool GSTextureCache::Target::OverlapsValid(u32 bp, u32 bw, u32 psm, const GSVect
 void GSTextureCache::Target::Update(bool cannot_scale)
 {
 	m_age = 0;
-	if (!m_dirty.empty())
-		BumpTargetGeneration();
 
 	// FIXME: the union of the rects may also update wrong parts of the render target (but a lot faster :)
 	// GH: it must be doable

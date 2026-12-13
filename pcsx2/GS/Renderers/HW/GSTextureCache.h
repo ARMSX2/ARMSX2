@@ -1131,10 +1131,11 @@ public:
 	///    a page list moves nothing: it goes in at the front, ahead of a remembered source, and a remembered lookup
 	///    walks the sources ahead of its own and is not taken if FindSourceInMap could take one of them first.
 	///  - The target generation moves when a target joins or leaves its list or moves to the front of it, is given a
-	///    new block range, resized or updated from its dirt, and when the temporary Z goes: what an
-	///    InvalidateVideoMemType that changes nothing reads, but the found target's PSM and valid channels.
+	///    new block range or resized, and when the temporary Z goes: what an InvalidateVideoMemType that changes
+	///    nothing reads, but the found target's PSM and valid channels. A target updated from its dirt moves nothing:
+	///    the update changes none of those.
 	/// The writes behind them go through helpers that move the counter: TargetList, Surface::RangeChanged,
-	/// Target::Update and ResizeTexture, InvalidateTemporaryZ; SourceMap::RemoveAt, RemoveAll and ClearBlocks;
+	/// Target::ResizeTexture, InvalidateTemporaryZ; SourceMap::RemoveAt, RemoveAll and ClearBlocks;
 	/// SetSourceTexture and ReplaceSourceTexture; HoldPages, DropHold and MaterialiseHold; Move; and the renderer's
 	/// scratch copy list, GPU palette and burst memo. gs_texture_memo_tripwire_tests.cpp fails on a direct write
 	/// anywhere else.
