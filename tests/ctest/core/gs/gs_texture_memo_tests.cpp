@@ -262,6 +262,39 @@ TEST_F(GSTextureMemo, AnInvalidationByTypeThatChangedNothingIsSkipped)
 	EXPECT_EQ(Stats().ivmt_skips, skips + 2);
 }
 
+// Two colour targets at one block: the one in front has only alpha valid, so an invalidation by type with RGB masked
+// off changes nothing and is remembered. A lookup that moves the one behind to the front of the list moves the target
+// generation, and the same invalidation then runs, finds that target and takes its RGB away. Check mode is on, so a
+// remembered answer taken in its place would also be counted.
+TEST_F(GSTextureMemo, AnotherTargetMovedToTheFrontEndsARememberedInvalidationByType)
+{
+	GSTextureCache::s_memo_check = true;
+	BringUp();
+	GSTextureCache::Target* const behind = g_texture_cache->CreateTarget(Layout(0x1C00, 4, PSMCT32), GSVector2i(256, 256),
+		GSVector2i(256, 256), 1.0f, GSTextureCache::RenderTarget, true, 0, false, false, false);
+	GSTextureCache::Target* const front = g_texture_cache->CreateTarget(Layout(0x1C00, 8, PSMCT32), GSVector2i(512, 256),
+		GSVector2i(512, 256), 1.0f, GSTextureCache::RenderTarget, true, 0, false, false, false);
+	ASSERT_NE(behind, nullptr);
+	ASSERT_NE(front, nullptr);
+	ASSERT_EQ(*g_texture_cache->GetDst(GSTextureCache::RenderTarget).begin(), front);
+	behind->m_valid_rgb = behind->m_valid_alpha_low = behind->m_valid_alpha_high = true;
+	front->m_valid_rgb = false;
+	front->m_valid_alpha_low = front->m_valid_alpha_high = true;
+
+	g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, 0x1C00, PSMCT32, 0xFF000000);
+	const u64 skips = Stats().ivmt_skips;
+	g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, 0x1C00, PSMCT32, 0xFF000000);
+	ASSERT_EQ(Stats().ivmt_skips, skips + 1);
+	ASSERT_TRUE(behind->m_valid_rgb);
+
+	ASSERT_EQ(g_texture_cache->GetExactTarget(0x1C00, 4, GSTextureCache::RenderTarget, 0x1C00), behind);
+	ASSERT_EQ(*g_texture_cache->GetDst(GSTextureCache::RenderTarget).begin(), behind);
+	g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, 0x1C00, PSMCT32, 0xFF000000);
+	EXPECT_EQ(Stats().ivmt_skips, skips + 1);
+	EXPECT_FALSE(behind->m_valid_rgb);
+	EXPECT_EQ(Stats().ivmt_moved, 0u);
+}
+
 // Check mode runs the full lookup and invalidations wherever the remembered answer would be taken. Over draws,
 // writes that miss and writes that hit, every such place finds the same source and nothing changed.
 TEST_F(GSTextureMemo, CheckModeFindsNothingMovedOverASequence)
