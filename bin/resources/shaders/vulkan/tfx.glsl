@@ -2096,8 +2096,15 @@ bool line_rule()
 void main()
 {
 #if PS_LINE_RULE
-	if (!line_rule())
-		discard;
+	// A pixel the rule does not light is discarded at once, unless the texture sample takes implicit
+	// derivatives (PS_AUTOMATIC_LOD): they are undefined once a neighbour in the 2x2 block has been
+	// discarded, and most of a line's quad is not lit. Then it is discarded after the sample.
+	#if PS_AUTOMATIC_LOD == 1
+		bool line_lit = line_rule();
+	#else
+		if (!line_rule())
+			discard;
+	#endif
 #endif
 
 	float input_z = gl_FragCoord.z;
@@ -2186,6 +2193,11 @@ void main()
 #endif
 
 	vec4 C = ps_color();
+
+#if PS_LINE_RULE && PS_AUTOMATIC_LOD == 1
+	if (!line_lit)
+		DISCARD;
+#endif
 
 #if PS_AA1
 	#if PS_AA1 == PS_AA1_LINE
