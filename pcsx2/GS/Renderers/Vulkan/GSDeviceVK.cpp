@@ -2386,9 +2386,6 @@ void GSDeviceVK::ActivateCommandBuffer(u32 index)
 
 	m_current_frame = index;
 	m_current_command_buffer = resources.command_buffers[1];
-
-	// using the lower 32 bits of the fence index should be sufficient here, I hope...
-	vmaSetCurrentFrameIndex(m_allocator, static_cast<u32>(m_next_fence_counter));
 }
 
 void GSDeviceVK::ExecuteCommandBuffer(WaitType wait_for_completion)
@@ -3671,6 +3668,12 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	// Check if the device was lost.
 	if (m_last_submit_failed)
 		return PresentResult::DeviceLost;
+
+	// Once a frame, on every road out of here (presented, skipped, surfaceless), not once a command buffer. VMA only
+	// stores the index, but with the memory budget extension it also fetches the budget from the driver, which on
+	// Turnip reads /proc/meminfo. Between frames VMA fetches the budget by itself once 30 allocation operations have
+	// passed since the last fetch.
+	vmaSetCurrentFrameIndex(m_allocator, static_cast<u32>(m_next_fence_counter));
 
 	if (frame_skip)
 		return PresentResult::FrameSkipped;
