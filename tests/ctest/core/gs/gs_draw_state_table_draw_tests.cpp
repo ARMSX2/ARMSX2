@@ -433,3 +433,73 @@ TEST_F(GSStateTableDraw, AnUploadThatFreesTheRunsTargetLeavesTheRunWithoutIt)
 	EXPECT_EQ(GSDrawRows::stats.row_freed_target, 0u);
 	EXPECT_EQ(GSDrawRows::stats.row_mismatches, 0u);
 }
+
+// A readback from the run's colour target counts against it, and the next draw's target lookup resets the count. A row
+// skips the lookup, so the draw after a readback takes the full path: otherwise a second readback reads the whole drawn
+// area instead of what it asks for.
+TEST_F(GSStateTableDraw, ADrawAfterAReadbackIsNotARow)
+{
+	GSConfig.UpscaleMultiplier = 1.0f;
+	GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
+	BringUp();
+	GSDrawRows::s_mode = GSDrawRows::Mode::On;
+	GSDrawRows::s_stats = true;
+	GSDrawRows::stats = {};
+
+	Draw(10, 0x80, false, false, true);
+	Draw(10, 0x80, false, false, true);
+	const u64 rows = GSDrawRows::stats.rows;
+	EXPECT_GT(rows, 0u);
+	const GSTextureCache::Target* const rt = *g_texture_cache->GetDst(GSTextureCache::RenderTarget).begin();
+	ASSERT_EQ(rt->m_TEX0.TBP0, kFBP << 5);
+
+	GIFRegBITBLTBUF blit = {};
+	blit.SBP = kFBP << 5;
+	blit.SBW = 10;
+	blit.SPSM = PSMCT32;
+	m_gs->InvalidateLocalMem(blit, GSVector4i(10, 16, 18, 24));
+	ASSERT_EQ(rt->readbacks_since_draw, 1);
+
+	Draw(10, 0x80, false, false, true);
+	EXPECT_EQ(GSDrawRows::stats.rows, rows);
+	EXPECT_EQ(rt->readbacks_since_draw, 0);
+}
+
+// A depth target made from a colour target by a draw that writes no depth is not in use, and is never sampled from. The
+// first draw that writes depth into it marks it in use in the target lookup a row skips, so that draw takes the full
+// path (found by the row check on a Transformers report dump).
+TEST_F(GSStateTableDraw, TheFirstDepthWriteIntoADepthTargetNotInUseIsNotARow)
+{
+	GSConfig.UpscaleMultiplier = 1.0f;
+	BringUp();
+	GSDrawRows::s_mode = GSDrawRows::Mode::On;
+	GSDrawRows::s_stats = true;
+	GSDrawRows::stats = {};
+
+	// A colour target where DrawZ's depth buffer will be (ZBP 0x100).
+	{
+		Packet p;
+		Environment(p, 0x100, PSMCT32);
+		Texture(p, 0x3000, PSMCT32);
+		p.Vertex(0, 0, 0, 0, 0);
+		p.Vertex(256 * 16, 256 * 16, 0, 256, 512);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_SPRITE;
+		prim.TME = 1;
+		prim.FST = 1;
+		p.Send(*m_gs, prim);
+	}
+	DrawZ(true);
+	const u64 rows_first = GSDrawRows::stats.rows;
+	DrawZ(true);
+	EXPECT_GT(GSDrawRows::stats.rows, rows_first) << "the second draw that writes no depth continues the run";
+	const auto& dss = g_texture_cache->GetDst(GSTextureCache::DepthStencil);
+	ASSERT_FALSE(dss.empty());
+	const GSTextureCache::Target* const ds = *dss.begin();
+	ASSERT_FALSE(ds->m_used);
+	const u64 rows = GSDrawRows::stats.rows;
+
+	DrawZ(false);
+	EXPECT_EQ(GSDrawRows::stats.rows, rows);
+	EXPECT_TRUE(ds->m_used);
+}

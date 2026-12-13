@@ -6805,7 +6805,9 @@ bool GSRendererHW::RowContinues(bool run_open, const GSTextureCache::Source* src
 		return false;
 	// Each target the draw uses is the run's, at the front of its list as the last search left it, with nothing to
 	// upload, its texture unchanged, and the draw inside what it already holds. A draw that samples one of them reads
-	// what the run wrote, and takes the full path.
+	// what the run wrote, and takes the full path. So does a draw after a readback from one of them, or one that
+	// writes depth into a depth target not yet in use: the lookup would reset the readback count, or mark the target
+	// in use.
 	const HWCachedCtx& c = m_cached_ctx;
 	// Whether the channels a write under `fbmsk` makes valid (Target::UpdateValidChannels) are valid already.
 	const auto channels_valid = [](const GSTextureCache::Target* t, u32 fbmsk) __attribute__((always_inline)) {
@@ -6823,7 +6825,7 @@ bool GSRendererHW::RowContinues(bool run_open, const GSTextureCache::Source* src
 		const auto& list = g_texture_cache->GetDst(GSTextureCache::RenderTarget);
 		if (!rt || c.FRAME.U32[0] != m_row_run.frame || list.empty() || *list.begin() != rt || rt->m_texture != m_row_run.rt_tex ||
 			!rt->m_dirty.empty() || !rt->m_valid_rgb || !channels_valid(rt, c.FRAME.FBMSK) || !m_r.rintersect(rt->m_valid).eq(m_r) ||
-			!m_r.rintersect(rt->m_drawn_since_read).eq(m_r) || (src && src->m_from_target == rt))
+			!m_r.rintersect(rt->m_drawn_since_read).eq(m_r) || (src && src->m_from_target == rt) || rt->readbacks_since_draw != 0)
 			return false;
 	}
 	if (!no_ds)
@@ -6833,8 +6835,8 @@ bool GSRendererHW::RowContinues(bool run_open, const GSTextureCache::Source* src
 		const u64 zbuf = c.ZBUF.U32[0] | (static_cast<u64>(c.FRAME.FBW) << 32);
 		if (!ds || zbuf != m_row_run.zbuf || list.empty() || *list.begin() != ds || ds->m_texture != m_row_run.ds_tex ||
 			!ds->m_dirty.empty() || !channels_valid(ds, c.ZBUF.ZMSK ? 0xFFFFFFFFu : 0u) || !m_r.rintersect(ds->m_valid).eq(m_r) ||
-			!m_r.rintersect(ds->m_drawn_since_read).eq(m_r) ||
-			(src && src->m_from_target == ds))
+			!m_r.rintersect(ds->m_drawn_since_read).eq(m_r) || (src && src->m_from_target == ds) ||
+			ds->readbacks_since_draw != 0 || (!ds->m_used && c.DepthWrite()))
 			return false;
 	}
 	return !no_rt || !no_ds;
