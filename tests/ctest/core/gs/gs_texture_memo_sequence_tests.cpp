@@ -3,7 +3,8 @@
 
 // Seeded random sequences of texture cache work with check mode on (GSTextureCache::s_memo_check): textured and
 // untextured draws over a few frames, depth buffers and textures that overlap, palette loads, host uploads over and
-// beside the textures, local moves, invalidations by type, targets made at addresses others hold, and aging. Wherever
+// beside the textures, local moves, invalidations by type, targets made at addresses others hold (two of one type
+// at one block among them), and aging. Wherever
 // the remembered lookup or invalidation would be taken, check mode runs the full one, and after every step nothing it
 // compares may differ. A failure prints the seed and the shortest prefix of the sequence that still fails, with steps
 // dropped while it keeps failing.
@@ -107,10 +108,10 @@ namespace
 	constexpr u32 kClut[] = {0x3E00, 0x3E40, 0x3F00};
 	constexpr u32 kBlocks[] = {0x0, 0x800, 0x1000, 0x1800, 0x2000, 0x3000, 0x3040, 0x3400, 0x3800, 0x3C00, 0x3E00, 0x3F00};
 	constexpr u32 kXferPsm[] = {PSMCT32, PSMCT32, PSMCT16, PSMT8, PSMT4};
-	// Targets made outside a draw sit where no draw's frame or depth buffer starts: a draw whose frame target has
-	// another target of its type at its own address has that one removed by the double-buffering invalidation in
-	// ApplyDrawEffect, which can then remove the draw's target instead and use it after.
-	constexpr u32 kMadeTargets[] = {0x1000, 0x2800, 0x3000, 0x3000, 0x3400, 0x3C00};
+	// Targets made outside a draw sit at the draws' frame and depth buffers too, beside the targets the draws make
+	// there, so that a type's list holds two targets at one block and its order decides which one a lookup or an
+	// invalidation by type finds.
+	constexpr u32 kMadeTargets[] = {0x0, 0x800, 0x1800, 0x2000, 0x2800, 0x1000, 0x3000, 0x3400, 0x3C00};
 
 	std::vector<Step> Generate(u64 seed, size_t count)
 	{
@@ -203,11 +204,14 @@ namespace
 					s.h = static_cast<int>(8 + r.Below(4) * 8);
 					break;
 				case Op::TypeInvalidate:
+				{
 					s.type = r.Below(2);
-					s.dbp = r.Below(2) ? r.Pick(kFrames) * 32 : r.Pick(kBlocks);
+					const u32 where = r.Below(3);
+					s.dbp = where == 0 ? r.Pick(kFrames) * 32 : where == 1 ? r.Pick(kMadeTargets) : r.Pick(kBlocks);
 					s.dpsm = r.Pick(kFramePsm);
 					s.fbmsk = r.Below(3) == 0 ? 0xFF000000u : r.Below(2) ? 0u : 0x00FFFFFFu;
 					break;
+				}
 				case Op::MakeTarget:
 					s.type = r.Below(3) == 0 ? 1 : 0;
 					s.dbp = r.Pick(kMadeTargets);
