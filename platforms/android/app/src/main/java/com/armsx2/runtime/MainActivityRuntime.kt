@@ -559,6 +559,19 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         private val vmLifecycleLock = Any()
+        private var changingDataRoot = false
+
+        // A frontend intent can arrive even while the setup wizard is on screen. Reserve the
+        // stopped VM under the same lock as both boot paths, without holding it during file I/O.
+        fun beginDataRootChange(): Boolean = synchronized(vmLifecycleLock) {
+            if (changingDataRoot || vmStopInProgress || vmStopTasks != 0 || vmRunLoopActive || eState.value != EmuState.STOPPED)
+                return false
+            changingDataRoot = true
+            true
+        }
+
+        fun endDataRootChange() = synchronized(vmLifecycleLock) { changingDataRoot = false }
+
         @Volatile private var vmStopInProgress = false
         /** Stop tasks queued on vmStopControl and not finished yet. Guarded by vmLifecycleLock. */
         private var vmStopTasks = 0
@@ -818,6 +831,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
             }
             synchronized(vmLifecycleLock) {
+                if (changingDataRoot) return
                 if (vmStopInProgress || vmRunLoopActive || eState.value != EmuState.STOPPED) {
                     vmRestartAfterStop = true
                     return
@@ -1407,6 +1421,7 @@ open class MainActivityRuntime : ComponentActivity() {
             currentGame.value = null
             m_szGamefile = ""
             val shouldStart = synchronized(vmLifecycleLock) {
+                if (changingDataRoot) return
                 if (vmStopInProgress || vmRunLoopActive || eState.value != EmuState.STOPPED) {
                     vmRestartAfterStop = true
                     false

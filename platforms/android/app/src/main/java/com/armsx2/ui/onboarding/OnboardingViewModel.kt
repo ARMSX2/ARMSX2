@@ -7,14 +7,19 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.armsx2.AppDataCopy
 import com.armsx2.BiosInfo
 import com.armsx2.CustomDriver
 import com.armsx2.GpuInfo
 import com.armsx2.config.ConfigStore
+import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
@@ -42,6 +47,8 @@ data class OnboardingUiState(
     val page: Int = 0,
     val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver,
     val systemLocation: StorageLocation = StorageLocation.Internal,
+    val selectedDir: String? = null,
+    val askToCopy: Boolean = false,
     val biosName: String? = null,
     val biosInfo: BiosInfo? = null,
     val biosCount: Int = 0,
@@ -76,7 +83,12 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     var state = androidx.compose.runtime.mutableStateOf(OnboardingUiState())
         private set
 
+    // Keep the uncommitted folder choice across activity recreation.
+    private var loaded = false
+
     fun load() {
+        if (loaded) return
+        loaded = true
         val existingBios = MainActivityRuntime.bios.value?.let(::File)?.takeIf(File::isFile)
         val info = existingBios?.let(::probeFile)
         val dir = MainActivityRuntime.systemDir.value
@@ -90,6 +102,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             steps = steps,
             driverSource = driverSource.orEmpty(),
             driverIsMali = driverSource != null && CustomDriver.offersMaliSX2(renderer),
+            selectedDir = dir,
             systemLocation = when {
                 dir == null -> StorageLocation.Internal
                 dir == MainActivityRuntime.sdCardDataDir(getApplication()) -> StorageLocation.SdCard
@@ -157,26 +170,15 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectStorage(location: StorageLocation) {
-        when (location) {
-            StorageLocation.Internal -> {
-                MainActivityRuntime.systemDir.value = null
-                MainActivityRuntime.prefs.edit().remove("systemDir").apply()
-                state.value = state.value.copy(systemLocation = location, error = null)
+        val path = when (location) {
+            StorageLocation.Internal -> null
+            StorageLocation.SdCard -> MainActivityRuntime.sdCardDataDir(getApplication()) ?: run {
+                state.value = state.value.copy(error = I18n.get("setup.systemDir.error.noSdCard"))
+                return
             }
-            StorageLocation.SdCard -> {
-                val path = MainActivityRuntime.sdCardDataDir(getApplication())
-                if (path == null) {
-                    state.value = state.value.copy(error = "No writable SD card was found.")
-                    return
-                }
-                MainActivityRuntime.systemDir.value = path
-                MainActivityRuntime.prefs.edit().putString("systemDir", path).apply()
-                state.value = state.value.copy(systemLocation = location, error = null)
-            }
-            // Custom is driven by the UI (all-files-access grant + folder pick, github
-            // flavor only) — the resolved POSIX path arrives via selectCustomStorage.
-            StorageLocation.Custom -> {}
+            StorageLocation.Custom -> return // selectCustomStorage handles the picker result.
         }
+        state.value = state.value.copy(systemLocation = location, selectedDir = path, error = null)
     }
 
     /** Point the data root at a user-picked folder (github flavor: all-files access).
@@ -191,12 +193,10 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         // Check now, while the player can pick again. Unchecked, an unwritable folder was only
         // found out at the next launch.
         if (!MainActivityRuntime.validateSystemDirWritable(path)) {
-            state.value = state.value.copy(error = com.armsx2.i18n.I18n.get("setup.systemDir.error.tryAnother"))
+            state.value = state.value.copy(error = I18n.get("setup.systemDir.error.tryAnother"))
             return
         }
-        MainActivityRuntime.systemDir.value = path
-        MainActivityRuntime.prefs.edit().putString("systemDir", path).apply()
-        state.value = state.value.copy(systemLocation = StorageLocation.Custom, error = null)
+        state.value = state.value.copy(systemLocation = StorageLocation.Custom, selectedDir = path, error = null)
     }
 
     fun importBios(uri: Uri) {
@@ -386,7 +386,77 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun finish() {
-        if (!canContinue()) return
+        if (!canContinue() || state.value.busy || state.value.askToCopy) return
+        if (state.value.selectedDir == MainActivityRuntime.systemDir.value) {
+            completeSetup()
+            return
+        }
+        changeFolder(FolderAction.Check)
+    }
+
+    fun cancelCopy() {
+        state.value = state.value.copy(askToCopy = false)
+    }
+
+    fun confirmFolder(copy: Boolean) {
+        if (state.value.askToCopy) changeFolder(if (copy) FolderAction.Copy else FolderAction.Switch)
+    }
+
+    private enum class FolderAction { Check, Copy, Switch }
+
+    // Picking a folder only updates the wizard. Even a process death during the copy
+    // leaves the old data root in preferences until the new one is ready.
+    private fun changeFolder(action: FolderAction) {
+        if (state.value.busy) return
+        state.value = state.value.copy(askToCopy = false, error = null)
+        if (!MainActivityRuntime.beginDataRootChange()) {
+            state.value = state.value.copy(error = I18n.get("setup.copy.stop"))
+            return
+        }
+        val selected = state.value.selectedDir
+        state.value = state.value.copy(busy = true)
+        viewModelScope.launch {
+            try {
+                val ask = withContext(Dispatchers.IO) {
+                    val context = getApplication<Application>()
+                    val from = File(MainActivityRuntime.assetCopyRoot(context))
+                    val to = selected?.let(::File) ?: context.getExternalFilesDir(null) ?: context.dataDir
+                    if (!MainActivityRuntime.validateSystemDirWritable(to.path)) throw IOException()
+                    if (action == FolderAction.Copy) AppDataCopy.copy(from, to) { ensureActive() }
+                    action == FolderAction.Check && from.canonicalFile != to.canonicalFile && AppDataCopy.hasData(from)
+                }
+                if (ask) {
+                    state.value = state.value.copy(askToCopy = true)
+                    return@launch
+                }
+                // A changed root can restart the process immediately. Persist it first.
+                val previous = MainActivityRuntime.systemDir.value
+                if (!MainActivityRuntime.prefs.edit().putString("systemDir", selected).commit()) {
+                    MainActivityRuntime.prefs.edit().putString("systemDir", previous).apply()
+                    throw IOException()
+                }
+                MainActivityRuntime.systemDir.value = selected
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AppDataCopy.NotEnoughSpace) {
+                state.value = state.value.copy(error = I18n.get("setup.copy.noSpace"))
+                return@launch
+            } catch (e: AppDataCopy.Conflict) {
+                state.value = state.value.copy(error = I18n.get("setup.copy.conflict").format(e.relativePath))
+                return@launch
+            } catch (e: Exception) {
+                state.value = state.value.copy(error = I18n.get("setup.copy.failed"))
+                return@launch
+            } finally {
+                MainActivityRuntime.endDataRootChange()
+                state.value = state.value.copy(busy = false)
+            }
+            completeSetup()
+        }
+    }
+
+    private fun completeSetup() {
+        loaded = false
         // The answer is saved even when it was left as it was, so the saved settings show the player was asked.
         runCatching {
             val global = ConfigStore.loadGlobal()

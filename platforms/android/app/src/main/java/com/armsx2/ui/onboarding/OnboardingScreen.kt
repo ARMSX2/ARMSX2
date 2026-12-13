@@ -234,6 +234,20 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
         }
     }
 
+    if (state.askToCopy) {
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = str("setup.copy.title"),
+            message = str("setup.copy.message"),
+            choices = listOf(
+                str("action.cancel") to viewModel::cancelCopy,
+                str("setup.copy.skip") to { viewModel.confirmFolder(copy = false) },
+                str("setup.copy.confirm") to { viewModel.confirmFolder(copy = true) },
+            ),
+            onDismiss = viewModel::cancelCopy,
+            idPrefix = "setup.copy",
+        )
+    }
+
     state.error?.let { message ->
         com.armsx2.ui.common.NotifyOverlay(
             title = str("setup.welcome.heading"),
@@ -380,7 +394,9 @@ private fun StoragePage(
     onSelect: (StorageLocation) -> Unit,
     onCustom: () -> Unit,
 ) {
-    SetupPage(str("setup.step.appData.title"), str("setup.step.appData.description.play")) {
+    val description = if (com.armsx2.BuildConfig.STORAGE_ALL_FILES) "setup.step.appData.description.allFiles"
+        else "setup.step.appData.description.play"
+    SetupPage(str("setup.step.appData.title"), str(description)) {
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 StorageChoices(state, onSelect, onCustom)
@@ -732,7 +748,7 @@ private fun DriverPackCard(name: String, detail: String) {
 
 @Composable
 private fun ReadyPage(state: OnboardingUiState, compact: Boolean) {
-    SetupPage(str("setup.button.applyFinish"), str("games.scanningRoms")) {
+    SetupPage(str("setup.button.applyFinish"), str(if (state.busy) "setup.copy.working" else "games.scanningRoms")) {
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") })
