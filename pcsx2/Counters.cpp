@@ -338,7 +338,8 @@ double GetVerticalFrequency()
 	}
 }
 
-void UpdateVSyncRate(bool force)
+// Rebuilds the vsync timings and moves the counters onto them. Returns whether it did.
+static bool RetimeVSync(bool force)
 {
 	// Notice:  (and I probably repeat this elsewhere, but it's worth repeating)
 	//  The PS2's vsync timer is an *independent* crystal that is fixed to either 59.94 (NTSC)
@@ -352,6 +353,7 @@ void UpdateVSyncRate(bool force)
 
 	if (vSyncInfo.Framerate != frames_per_second || vSyncInfo.VideoMode != gsVideoMode || force)
 	{
+		const vSyncTimingInfo old = vSyncInfo;
 		u32 total_scanlines = 0;
 		bool custom = false;
 
@@ -415,21 +417,40 @@ void UpdateVSyncRate(bool force)
 		if (custom && video_mode_initialized)
 			Console.WriteLn(Color_StrongGreen, "  ... with user configured refresh rate: %.02f Hz", vertical_frequency);
 
-		s32 hdiff = hsyncCounter.deltaCycles;
-		s32 vdiff = vsyncCounter.deltaCycles;
-		hsyncCounter.deltaCycles = (hsyncCounter.Mode == MODE_HBLANK) ? vSyncInfo.hBlank : vSyncInfo.hRender;
-		vsyncCounter.deltaCycles = (vsyncCounter.Mode == MODE_GSBLANK) ?
-		                               vSyncInfo.GSBlank :
-		                               ((vsyncCounter.Mode == MODE_VBLANK) ? vSyncInfo.Blank : vSyncInfo.Render);
+		// The same timings again (a state load rebuilds the ones it saved) leave the counters as they are: the scanline
+		// in progress can carry the hSyncError a vsync start added, and re-basing it would push every later one back.
+		if (old.hRender != vSyncInfo.hRender || old.hBlank != vSyncInfo.hBlank || old.Render != vSyncInfo.Render ||
+			old.Blank != vSyncInfo.Blank || old.GSBlank != vSyncInfo.GSBlank)
+		{
+			s32 hdiff = hsyncCounter.deltaCycles;
+			s32 vdiff = vsyncCounter.deltaCycles;
+			hsyncCounter.deltaCycles = (hsyncCounter.Mode == MODE_HBLANK) ? vSyncInfo.hBlank : vSyncInfo.hRender;
+			vsyncCounter.deltaCycles = (vsyncCounter.Mode == MODE_GSBLANK) ?
+			                               vSyncInfo.GSBlank :
+			                               ((vsyncCounter.Mode == MODE_VBLANK) ? vSyncInfo.Blank : vSyncInfo.Render);
 
-		hsyncCounter.startCycle += hdiff - hsyncCounter.deltaCycles;
-		vsyncCounter.startCycle += vdiff - vsyncCounter.deltaCycles;
+			hsyncCounter.startCycle += hdiff - hsyncCounter.deltaCycles;
+			vsyncCounter.startCycle += vdiff - vsyncCounter.deltaCycles;
+		}
 
 		cpuRcntSet();
-
-		VMManager::Internal::FrameRateChanged();
+		return true;
 	}
+	return false;
 }
+
+void UpdateVSyncRate(bool force)
+{
+	if (RetimeVSync(force))
+		VMManager::Internal::FrameRateChanged();
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+void RetimeVSyncForTest()
+{
+	RetimeVSync(true);
+}
+#endif
 
 // FMV switch stuff
 extern u64 eecount_on_last_vdec;
