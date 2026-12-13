@@ -425,7 +425,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.StorageChoices(
     )
     ChoiceCard(
         title = str("setup.systemDir.sdCard"),
-        detail = str("setup.step.appData.description.play"),
+        detail = str("setup.systemDir.appPrivateSubtitle"),
         glyph = "▤",
         selected = state.systemLocation == StorageLocation.SdCard,
         onClick = { onSelect(StorageLocation.SdCard) },
@@ -460,7 +460,7 @@ private fun androidx.compose.foundation.layout.RowScope.StorageChoices(
     )
     ChoiceCard(
         title = str("setup.systemDir.sdCard"),
-        detail = str("setup.step.appData.description.play"),
+        detail = str("setup.systemDir.appPrivateSubtitle"),
         glyph = "▤",
         selected = state.systemLocation == StorageLocation.SdCard,
         onClick = { onSelect(StorageLocation.SdCard) },
