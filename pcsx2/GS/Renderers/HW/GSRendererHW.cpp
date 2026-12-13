@@ -11716,11 +11716,18 @@ __ri void GSRendererHW::HandleTextureHazards(const GSTextureCache::Target* rt, c
 
 	if (m_downscale_source)
 	{
+		// The draw still samples through the region, so the copy sits where the region is in the target.
+		GSVector4i copy_rect = tmm.coverage;
+		if (target_region)
+		{
+			copy_rect += GSVector4i(source_region.GetMinX(), source_region.GetMinY()).xyxy();
+		}
+
 		// Can't use box filtering on depth (yet), or fractional scales.
 		if (src_target->m_texture->IsDepthStencil() || std::floor(src_target->GetScale()) != src_target->GetScale())
 		{
-			GSVector4 src_rect = GSVector4(tmm.coverage) / GSVector4(GSVector4i::loadh(src_unscaled_size).zwzw());
-			const GSVector4 dst_rect = GSVector4(tmm.coverage);
+			GSVector4 src_rect = GSVector4(copy_rect) / GSVector4(GSVector4i::loadh(src_unscaled_size).zwzw());
+			const GSVector4 dst_rect = GSVector4(copy_rect);
 			g_gs_device->StretchRectAuto(src_target->m_texture, src_rect, src_copy.get(), dst_rect, Nearest);
 		}
 		else
@@ -11731,11 +11738,6 @@ __ri void GSRendererHW::HandleTextureHazards(const GSTextureCache::Target* rt, c
 			const GSVector2i clamp_min = (GSConfig.UserHacks_HalfPixelOffset != GSHalfPixelOffset::Native) ?
 			                                 GSVector2i(0, 0) :
 			                                 GSVector2i(downsample_factor, downsample_factor);
-			GSVector4i copy_rect = tmm.coverage;
-			if (target_region)
-			{
-				copy_rect += GSVector4i(source_region.GetMinX(), source_region.GetMinY()).xyxy();
-			}
 			const GSVector4 dRect = GSVector4((copy_rect + GSVector4i(-1, 1).xxyy()).rintersect(src_target->GetUnscaledRect()));
 			g_gs_device->FilteredDownsampleTexture(src_target->m_texture, src_copy.get(), downsample_factor, clamp_min, dRect);
 		}
