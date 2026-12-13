@@ -261,6 +261,17 @@ public:
 	// Spinning
 	ReadbackSpinManager m_spin_manager;
 	u32 m_encoders_in_current_cmdbuf = 0;
+	u32 m_readback_frame = ~0u;
+	u32 m_render_passes_since_submit = 0;
+	u32 m_draws_since_submit = 0;
+	u32 m_next_in_pass_kick_offer = 0;
+	static constexpr u32 READBACK_KICK_PASSES = 8;
+	static constexpr u32 READBACK_KICK_DRAWS = 64;
+	u64 m_readback_block_ns_frame = 0;
+	u64 m_readback_block_ns_avg = 0;
+	u64 m_kick_ns_frame = 0;
+	u64 m_kick_cost_ns = 0;
+	u32 m_kick_budget_frame = ~0u;
 	u32 m_spin_timer = 0;
 	MRCOwned<id<MTLComputePipelineState>> m_spin_pipeline;
 	MRCOwned<id<MTLBuffer>> m_spin_buffer;
@@ -405,6 +416,9 @@ public:
 	void FlushEncoders();
 	/// Flush pending operations and spins the GPU for a download.
 	void FlushEncodersForReadback();
+	void RollKickBudgetFrame();
+	void NoteKick(u64 ticks);
+	void NoteReadbackBlock(u64 ticks);
 	/// End current render pass without flushing
 	void EndRenderPass();
 	/// Prepare to begin a new render pass
