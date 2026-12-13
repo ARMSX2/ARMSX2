@@ -782,6 +782,17 @@ public:
 
 	__fi static GSRendererHW* GetInstance() { return static_cast<GSRendererHW*>(g_gs_renderer.get()); }
 
+	/// A target is being freed: the row run stops naming it. Uploads, readbacks, moves and memo-skipped draws between
+	/// two draws, and the next draw's clear handling and source lookup before its row test, can each free a run's
+	/// target.
+	__fi void ForgetRowTarget(const GSTextureCache::Target* t)
+	{
+		if (m_row_run.rt == t)
+			m_row_run.rt = nullptr;
+		if (m_row_run.ds == t)
+			m_row_run.ds = nullptr;
+	}
+
 	/// The software sprite road's scratch; tests reach its palette_block_copy switch through this.
 	GSSwPrimRenderState& GetSwPrimState() { return m_sw_prim; }
 	__fi HWCachedCtx* GetCachedCtx() { return &m_cached_ctx; }

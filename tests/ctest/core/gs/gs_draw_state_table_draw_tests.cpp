@@ -360,3 +360,76 @@ TEST_F(GSStateTableDraw, DrawsThatDifferOnlyInTheDepthWriteMaskDoNotShareAnEntry
 		EXPECT_EQ(reg_states, 2u) << "first_masked " << first_masked;
 	}
 }
+
+// An upload over the whole of the run's colour target frees it between two draws into the same frame. The run must
+// stop naming it: with native scaling on, the next draw's row test read the freed target's downscaled flag before it
+// checked that the target was still at the front of its list.
+TEST_F(GSStateTableDraw, AnUploadThatFreesTheRunsTargetLeavesTheRunWithoutIt)
+{
+	GSConfig.UpscaleMultiplier = 2.0f;
+	GSConfig.UserHacks_NativeScaling = GSNativeScaling::Normal;
+	BringUp();
+	GSDrawRows::s_mode = GSDrawRows::Mode::Check;
+	GSDrawRows::s_stats = true;
+	GSDrawRows::stats = {};
+
+	// Textured, so not a memory clear; every texel coordinate the same, so not a draw native scaling scales.
+	const auto draw = [this]() {
+		Packet p;
+		Environment(p, kFBP, PSMCT32);
+		Texture(p, kTBP, PSMCT32);
+		p.Vertex(10 * 16, 16 * 16, 0, 0, 0);
+		p.Vertex(26 * 16, 48 * 16, 0, 0, 0);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_SPRITE;
+		prim.TME = 1;
+		prim.FST = 1;
+		p.Send(*m_gs, prim);
+	};
+	draw();
+	draw();
+	EXPECT_GT(GSDrawRows::stats.rows, 0u);
+	const auto& targets = g_texture_cache->GetDst(GSTextureCache::RenderTarget);
+	ASSERT_FALSE(targets.empty());
+	const GSTextureCache::Target* const run_target = *targets.begin();
+	ASSERT_EQ(run_target->m_TEX0.TBP0, kFBP << 5);
+	const GSVector4i valid = run_target->m_valid;
+	ASSERT_EQ(valid.x, 0);
+	ASSERT_EQ(valid.y, 0);
+
+	// Host to local, CT32, over the target's valid area.
+	Packet p;
+	GIFReg r = {};
+	r.U64 = 0;
+	r.BITBLTBUF.DBP = kFBP << 5;
+	r.BITBLTBUF.DBW = 10;
+	r.BITBLTBUF.DPSM = PSMCT32;
+	p.Reg(GIF_A_D_REG_BITBLTBUF, r);
+	r.U64 = 0;
+	p.Reg(GIF_A_D_REG_TRXPOS, r);
+	r.U64 = 0;
+	r.TRXREG.RRW = valid.z;
+	r.TRXREG.RRH = valid.w;
+	p.Reg(GIF_A_D_REG_TRXREG, r);
+	r.U64 = 0;
+	r.TRXDIR.XDIR = 0;
+	p.Reg(GIF_A_D_REG_TRXDIR, r);
+	p.Send(*m_gs, GIFRegPRIM{});
+
+	const u32 qwords = static_cast<u32>(valid.z * valid.w * 4 / 16);
+	ASSERT_LT(qwords, 1u << 15); // NLOOP's width
+	std::vector<GIFPackedReg> image(qwords + 1);
+	GIFTag tag = {};
+	tag.NLOOP = qwords;
+	tag.EOP = 1;
+	tag.FLG = GIF_FLG_IMAGE;
+	std::memcpy(&image[0], &tag, sizeof(tag));
+	m_gs->Transfer<0>(reinterpret_cast<const u8*>(image.data()), static_cast<u32>(image.size()));
+
+	for (const GSTextureCache::Target* t : targets)
+		ASSERT_NE(t, run_target) << "the upload was to free the run's target";
+
+	draw();
+	EXPECT_EQ(GSDrawRows::stats.row_freed_target, 0u);
+	EXPECT_EQ(GSDrawRows::stats.row_mismatches, 0u);
+}

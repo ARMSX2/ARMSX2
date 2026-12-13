@@ -9369,6 +9369,10 @@ GSTextureCache::Target::~Target()
 {
 	GSTextureCache::UnindexTarget(this);
 
+	// The renderer is gone already when its destructor frees the cache.
+	if (GSRendererHW* const renderer = GSRendererHW::GetInstance())
+		renderer->ForgetRowTarget(this);
+
 	// Words it held for local memory stay held without it (local memory outlives the target).
 	if (g_texture_cache)
 		g_texture_cache->ReleaseHeld(this);
