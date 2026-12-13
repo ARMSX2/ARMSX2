@@ -6912,6 +6912,22 @@ GSVector2i GSTextureCache::GetTargetSize(u32 bp, u32 fbw, u32 psm, s32 min_width
 	return GSVector2i(min_width, min_height);
 }
 
+GSVector4i GSTextureCache::PeekTargetHeight(u32 bp, u32 fbw, u32 psm) const
+{
+	TargetHeightElem search = {};
+	search.bp = bp;
+	search.fbw = fbw;
+	search.psm = psm;
+
+	for (auto it = m_target_heights.begin(); it != m_target_heights.end(); ++it)
+	{
+		const TargetHeightElem& elem = *it;
+		if (elem.bits == search.bits)
+			return GSVector4i(elem.width, elem.height, static_cast<int>(elem.age), 1);
+	}
+	return GSVector4i::zero();
+}
+
 bool GSTextureCache::HasTargetInHeightCache(u32 bp, u32 fbw, u32 psm, u32 max_age, bool move_front)
 {
 	TargetHeightElem search = {};

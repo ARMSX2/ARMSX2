@@ -371,6 +371,14 @@ namespace GSDrawRows
 		u64 rows = 0; ///< draws that skipped the target search (or would have, in check mode)
 		u64 row_checked = 0; ///< check mode: rows whose full path was compared
 		u64 row_mismatches = 0; ///< check mode: rows where the full path changed what the row skips
+		/// Check mode, each counted on its own (a row can count in several): rows the full path would have treated
+		/// otherwise, by what the row skipped.
+		u64 row_depth_rewrite = 0; ///< the depth test rewritten to ALWAYS, or the depth target dropped
+		u64 row_lookup = 0; ///< a target's 32-bit flag, used flag or readback counter, which the lookup writes
+		u64 row_height_cache = 0; ///< the frame's entry in the target height cache added, grown, aged or moved
+		u64 row_scratch = 0; ///< the colour target's deferred-scratch flag or scratch copy streak cleared
+		u64 row_sprite_merge = 0; ///< full-cover sprites merged into one
+		u64 row_freed_target = 0; ///< the run named a target the texture cache no longer holds
 		u64 entries_value_care = 0; ///< entries whose derivation read an alpha bound's value
 		u64 entries_raw_alpha = 0; ///< of those, entries whose derivation read the draw's range bypassing AlphaBound
 		u64 device_rows = 0; ///< draws handed to GSDevice::DrawRow

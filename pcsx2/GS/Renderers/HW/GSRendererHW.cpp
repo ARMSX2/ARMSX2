@@ -5342,45 +5342,14 @@ void GSRendererHW::Draw()
 			}
 			// With the frame at the same address and no depth target there, ds is null here. The depth target
 			// is looked up again, or made, after the colour target, and this check runs there.
-			else if (ds)
+			else if (ds && DepthTestAlwaysPasses(ds, zm))
 			{
-				// If it failed to check depth test earlier, we can now check the top bits from the alpha to get a bit more accurate picture.
-				if (((zm && m_cached_ctx.TEST.ZTST > ZTST_ALWAYS) || (m_vt.m_eq.z && m_cached_ctx.TEST.ZTST == ZTST_GEQUAL)) && GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].trbpp == 32)
+				// If it failed to check depth test earlier, the top bits from the alpha give a more accurate picture.
+				m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
+				if (zm)
 				{
-					if (ds->m_alpha_max != 0)
-					{
-						const u32 max_z = (static_cast<u64>(ds->m_alpha_max + 1) << 24) - 1;
-
-						switch (m_cached_ctx.TEST.ZTST)
-						{
-							case ZTST_GEQUAL:
-								// Every Z value will pass
-								if (max_z <= m_vt.m_min.p.z)
-								{
-									m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
-									if (zm)
-									{
-										ds = nullptr;
-										no_ds = true;
-									}
-								}
-								break;
-							case ZTST_GREATER:
-								// Every Z value will pass
-								if (max_z < m_vt.m_min.p.z)
-								{
-									m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
-									if (zm)
-									{
-										ds = nullptr;
-										no_ds = true;
-									}
-								}
-								break;
-							default:
-								break;
-						}
-					}
+					ds = nullptr;
+					no_ds = true;
 				}
 			}
 
@@ -5990,45 +5959,14 @@ void GSRendererHW::Draw()
 					return false;
 				}
 			}
-			else
+			else if (DepthTestAlwaysPasses(ds, zm))
 			{
-				// If it failed to check depth test earlier, we can now check the top bits from the alpha to get a bit more accurate picture.
-				if (((zm && m_cached_ctx.TEST.ZTST > ZTST_ALWAYS) || (m_vt.m_eq.z && m_cached_ctx.TEST.ZTST == ZTST_GEQUAL)) && GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].trbpp == 32)
+				// If it failed to check depth test earlier, the top bits from the alpha give a more accurate picture.
+				m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
+				if (zm)
 				{
-					if (ds->m_alpha_max != 0)
-					{
-						const u32 max_z = (static_cast<u64>(ds->m_alpha_max + 1) << 24) - 1;
-
-						switch (m_cached_ctx.TEST.ZTST)
-						{
-							case ZTST_GEQUAL:
-								// Every Z value will pass
-								if (max_z <= m_vt.m_min.p.z)
-								{
-									m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
-									if (zm)
-									{
-										ds = nullptr;
-										no_ds = true;
-									}
-								}
-								break;
-							case ZTST_GREATER:
-								// Every Z value will pass
-								if (max_z < m_vt.m_min.p.z)
-								{
-									m_cached_ctx.TEST.ZTST = ZTST_ALWAYS;
-									if (zm)
-									{
-										ds = nullptr;
-										no_ds = true;
-									}
-								}
-								break;
-							default:
-								break;
-						}
-					}
+					ds = nullptr;
+					no_ds = true;
 				}
 			}
 		}
@@ -6037,6 +5975,8 @@ void GSRendererHW::Draw()
 
 	// A row continues the last full-path draw's frame and depth buffer, whose targets need nothing for it: the search
 	// and the upkeep before the draw are skipped. Check mode runs them and reports what they changed.
+	if (row_run_open && GSDrawRows::s_mode == GSDrawRows::Mode::Check && RowRunNamesFreedTarget()) [[unlikely]]
+		GSDrawRows::stats.row_freed_target++;
 	const bool row = RowContinues(row_run_open, src, no_rt, no_ds, possible_shuffle, is_possible_mem_clear != ClearType::NotClear);
 	const bool row_skip = row && GSDrawRows::s_mode == GSDrawRows::Mode::On;
 	const bool row_check = row && GSDrawRows::s_mode == GSDrawRows::Mode::Check;
@@ -6044,7 +5984,12 @@ void GSRendererHW::Draw()
 	if (row && GSDrawRows::s_stats) [[unlikely]]
 		GSDrawRows::stats.rows++;
 	if (row_check) [[unlikely]]
+	{
 		TakeRowWitness(row_witness);
+		row_witness.no_ds = no_ds;
+		row_witness.depth_rewrite = !no_ds && m_row_run.ds && DepthTestAlwaysPasses(m_row_run.ds, zm);
+		row_witness.sprite_merge = MergesFullCoverSprites();
+	}
 	if (row_skip)
 	{
 		rt = no_rt ? nullptr : m_row_run.rt;
@@ -6246,39 +6191,34 @@ void GSRendererHW::Draw()
 		if (!m_texture_shuffle && !m_channel_shuffle)
 		{
 			// Try to turn blits in to single sprites, saves upscaling problems when striped clears/blits.
-			if (m_vt.m_primclass == GS_SPRITE_CLASS && m_primitive_covers_without_gaps == NoGapsType::FullCover && m_index->tail > 2 && (!PRIM->TME || TextureCoversWithoutGapsNotEqual()) && m_vt.m_eq.rgba == 0xFFFF)
+			if (MergesFullCoverSprites())
 			{
-				// Full final framebuffer only.
-				const GSVector2i fb_size = PCRTCDisplays.GetFramebufferSize(-1);
-				if (std::abs(fb_size.x - m_r.width()) <= 1 && std::abs(fb_size.y - m_r.height()) <= 1)
+				GSVertex* v = m_vertex->buff;
+
+				v[0].XYZ.Z = v[1].XYZ.Z;
+				v[0].RGBAQ = v[1].RGBAQ;
+				v[0].FOG = v[1].FOG;
+				m_vt.m_eq.rgba = 0xFFFF;
+				m_vt.m_eq.z = true;
+				m_vt.m_eq.f = true;
+
+				v[1].XYZ.X = v[m_index->tail - 1].XYZ.X;
+				v[1].XYZ.Y = v[m_index->tail - 1].XYZ.Y;
+
+				if (PRIM->FST)
 				{
-					GSVertex* v = m_vertex->buff;
-
-					v[0].XYZ.Z = v[1].XYZ.Z;
-					v[0].RGBAQ = v[1].RGBAQ;
-					v[0].FOG = v[1].FOG;
-					m_vt.m_eq.rgba = 0xFFFF;
-					m_vt.m_eq.z = true;
-					m_vt.m_eq.f = true;
-
-					v[1].XYZ.X = v[m_index->tail - 1].XYZ.X;
-					v[1].XYZ.Y = v[m_index->tail - 1].XYZ.Y;
-
-					if (PRIM->FST)
-					{
-						v[1].U = v[m_index->tail - 1].U;
-						v[1].V = v[m_index->tail - 1].V;
-					}
-					else
-					{
-						v[1].ST.S = v[m_index->tail - 1].ST.S;
-						v[1].ST.T = v[m_index->tail - 1].ST.T;
-						v[1].RGBAQ.Q = v[m_index->tail - 1].RGBAQ.Q;
-					}
-
-					m_vertex->head = m_vertex->tail = m_vertex->next = 2;
-					m_index->tail = 2;
+					v[1].U = v[m_index->tail - 1].U;
+					v[1].V = v[m_index->tail - 1].V;
 				}
+				else
+				{
+					v[1].ST.S = v[m_index->tail - 1].ST.S;
+					v[1].ST.T = v[m_index->tail - 1].ST.T;
+					v[1].RGBAQ.Q = v[m_index->tail - 1].RGBAQ.Q;
+				}
+
+				m_vertex->head = m_vertex->tail = m_vertex->next = 2;
+				m_index->tail = 2;
 			}
 
 			const bool blending_cd = NeedsBlending() && !m_context->ALPHA.IsOpaque();
@@ -6671,6 +6611,26 @@ void GSRendererHW::Draw()
 			RowMismatch("shuffle, temporary depth, offset or downscale");
 		else if (!can_update_size || old_rt || old_ds)
 			RowMismatch("size update or double buffering");
+		else if (!after.height.eq(row_witness.height))
+			RowMismatch("target height cache");
+
+		// Each thing the row skips, counted on its own.
+		GIFRegTEST test_before;
+		test_before.U64 = row_witness.test;
+		if (row_witness.depth_rewrite || (m_cached_ctx.TEST.ZTST == ZTST_ALWAYS && test_before.ZTST != ZTST_ALWAYS) ||
+			no_ds != row_witness.no_ds)
+			GSDrawRows::stats.row_depth_rewrite++;
+		const auto lookup_wrote = [](const RowWitness::Tgt& a, const RowWitness::Tgt& b) {
+			return a.fmt32 != b.fmt32 || a.used != b.used || a.readbacks != b.readbacks;
+		};
+		if (lookup_wrote(after.rt, row_witness.rt) || lookup_wrote(after.ds, row_witness.ds))
+			GSDrawRows::stats.row_lookup++;
+		if (!after.height.eq(row_witness.height))
+			GSDrawRows::stats.row_height_cache++;
+		if (after.rt.from_scratch != row_witness.rt.from_scratch || after.rt.scratch_streak != row_witness.rt.scratch_streak)
+			GSDrawRows::stats.row_scratch++;
+		if (row_witness.sprite_merge || (after.indices == 2 && row_witness.indices > 2))
+			GSDrawRows::stats.row_sprite_merge++;
 	}
 
 	bool skip_draw = false;
@@ -6818,6 +6778,10 @@ const char* GSRendererHW::RowWitness::Tgt::Difference(const Tgt& o) const
 		return "dirty list";
 	if (fmt32 != o.fmt32)
 		return "32-bit flag";
+	if (readbacks != o.readbacks)
+		return "readback counter";
+	if (from_scratch != o.from_scratch || scratch_streak != o.scratch_streak)
+		return "scratch flags";
 	if (valid_rgb != o.valid_rgb || valid_alpha_low != o.valid_alpha_low || valid_alpha_high != o.valid_alpha_high)
 		return "valid channels";
 	return nullptr;
@@ -6917,9 +6881,13 @@ void GSRendererHW::TakeRowWitness(RowWitness& w) const
 		t.rt_alpha_scale = g->m_rt_alpha_scale;
 		t.alpha_range = g->m_alpha_range;
 		t.used = g->m_used;
+		t.readbacks = g->readbacks_since_draw;
+		t.from_scratch = g->m_from_deferred_scratch;
+		t.scratch_streak = g->m_scratch_copy_streak;
 	};
 	take(w.rt, m_row_run.rt);
 	take(w.ds, m_row_run.ds);
+	w.height = g_texture_cache->PeekTargetHeight(m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.FRAME.PSM);
 	w.r = m_r;
 	w.min_p = m_vt.m_min.p;
 	w.max_p = m_vt.m_max.p;
@@ -6934,6 +6902,52 @@ void GSRendererHW::TakeRowWitness(RowWitness& w) const
 	const auto& dss = g_texture_cache->GetDst(GSTextureCache::DepthStencil);
 	w.front_rt = rts.empty() ? nullptr : *rts.begin();
 	w.front_ds = dss.empty() ? nullptr : *dss.begin();
+}
+
+bool GSRendererHW::RowRunNamesFreedTarget() const
+{
+	const auto held = [](const GSTextureCache::Target* t) {
+		if (!t)
+			return true;
+		for (int type = 0; type < 2; type++)
+		{
+			for (const GSTextureCache::Target* u : g_texture_cache->GetDst(type))
+			{
+				if (u == t)
+					return true;
+			}
+		}
+		return false;
+	};
+	return !held(m_row_run.rt) || !held(m_row_run.ds);
+}
+
+bool GSRendererHW::DepthTestAlwaysPasses(const GSTextureCache::Target* ds, u32 zm) const
+{
+	const GIFRegTEST& test = m_cached_ctx.TEST;
+	if (!((zm && test.ZTST > ZTST_ALWAYS) || (m_vt.m_eq.z && test.ZTST == ZTST_GEQUAL)) ||
+		GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].trbpp != 32 || ds->m_alpha_max == 0)
+		return false;
+	const u32 max_z = (static_cast<u64>(ds->m_alpha_max + 1) << 24) - 1;
+	switch (test.ZTST)
+	{
+		case ZTST_GEQUAL:
+			return max_z <= m_vt.m_min.p.z;
+		case ZTST_GREATER:
+			return max_z < m_vt.m_min.p.z;
+		default:
+			return false;
+	}
+}
+
+bool GSRendererHW::MergesFullCoverSprites()
+{
+	if (m_vt.m_primclass != GS_SPRITE_CLASS || m_primitive_covers_without_gaps != NoGapsType::FullCover ||
+		m_index->tail <= 2 || (PRIM->TME && !TextureCoversWithoutGapsNotEqual()) || m_vt.m_eq.rgba != 0xFFFF)
+		return false;
+	// Full final framebuffer only.
+	const GSVector2i fb_size = PCRTCDisplays.GetFramebufferSize(-1);
+	return std::abs(fb_size.x - m_r.width()) <= 1 && std::abs(fb_size.y - m_r.height()) <= 1;
 }
 
 void GSRendererHW::RowMismatch(const char* what, const char* detail)

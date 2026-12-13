@@ -281,7 +281,9 @@ private:
 			u32 end_block;
 			u64 last_draw;
 			int alpha_min, alpha_max;
-			bool dirty, fmt32, valid_rgb, valid_alpha_low, valid_alpha_high, rt_alpha_scale, alpha_range, used;
+			int readbacks;
+			u8 scratch_streak;
+			bool dirty, fmt32, valid_rgb, valid_alpha_low, valid_alpha_high, rt_alpha_scale, alpha_range, used, from_scratch;
 			/// The first field that differs, or nullptr.
 			const char* Difference(const Tgt& o) const;
 		};
@@ -293,11 +295,24 @@ private:
 		u64 frame, zbuf, test, tex0;
 		const void* front_rt;
 		const void* front_ds;
+		GSVector4i height; ///< the frame's entry in the target height cache (GSTextureCache::PeekTargetHeight)
+		bool no_ds;
+		bool depth_rewrite; ///< the search would rewrite the depth test against the run's depth target
+		bool sprite_merge; ///< the upkeep would merge the draw's sprites
 	};
 	/// Whether this draw continues the open row run. Read before the target search.
 	bool RowContinues(bool run_open, const GSTextureCache::Source* src, bool no_rt, bool no_ds, bool possible_shuffle,
 		bool possible_mem_clear);
 	void TakeRowWitness(RowWitness& w) const;
+	/// Check mode: whether the run names a target the texture cache no longer holds.
+	bool RowRunNamesFreedTarget() const;
+	/// Whether every depth value of this draw passes its GEQUAL or GREATER test against `ds`, from the top byte of
+	/// depth `ds` has held (its alpha maximum) against the draw's least Z. The target search then sets the test to
+	/// ALWAYS, and drops the depth target if the draw writes no depth.
+	bool DepthTestAlwaysPasses(const GSTextureCache::Target* ds, u32 zm) const;
+	/// Whether the target upkeep merges this draw's sprites into one: flat-coloured sprites that cover the whole
+	/// framebuffer without gaps.
+	bool MergesFullCoverSprites();
 	/// Check mode: counts and reports the first difference the full path made where a row would have skipped it.
 	void RowMismatch(const char* what, const char* detail = nullptr);
 	void OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool no_rt, bool no_ds);
