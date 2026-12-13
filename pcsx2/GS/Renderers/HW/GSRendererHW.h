@@ -263,6 +263,7 @@ private:
 		GSTexture* ds_tex = nullptr;
 		u32 frame = 0; ///< FRAME's base block, buffer width and format as the draw used them (its low word)
 		u64 zbuf = 0; ///< ZBUF's base block and format (its low word), with FRAME's buffer width above
+		GSVector2i size = {}; ///< the frame's size in the target height cache, as the run's first draw left it
 		bool open = false;
 		bool no_rt = false;
 		bool no_ds = false;
@@ -315,7 +316,7 @@ private:
 	bool MergesFullCoverSprites();
 	/// Check mode: counts and reports the first difference the full path made where a row would have skipped it.
 	void RowMismatch(const char* what, const char* detail = nullptr);
-	void OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool no_rt, bool no_ds);
+	void OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool no_rt, bool no_ds, const GSVector2i& size);
 
 	/// What the state derivation leaves for the rest of DrawPrims.
 	struct DerivedDraw

@@ -6727,7 +6727,7 @@ void GSRendererHW::Draw()
 	if (row_skip)
 		m_row_run.open = true;
 	else if (!skip_draw && !is_possible_mem_clear && !m_texture_shuffle && !m_channel_shuffle && !m_using_temp_z && !m_in_target_draw)
-		OpenRowRun(rt, ds, no_rt, no_ds);
+		OpenRowRun(rt, ds, no_rt, no_ds, t_size);
 
 	if (!skip_draw)
 		DrawPrims(rt, ds, src, tmm);
@@ -6839,10 +6839,15 @@ bool GSRendererHW::RowContinues(bool run_open, const GSTextureCache::Source* src
 			ds->readbacks_since_draw != 0 || (!ds->m_used && c.DepthWrite()))
 			return false;
 	}
-	return !no_rt || !no_ds;
+	if (no_rt && no_ds)
+		return false;
+	// The search would grow the frame's entry in the target height cache to a draw bigger than it holds.
+	const GSVector2i valid_size = GetValidSize(src, possible_shuffle);
+	return valid_size.x <= m_row_run.size.x && valid_size.y <= m_row_run.size.y;
 }
 
-__ri void GSRendererHW::OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool no_rt, bool no_ds)
+__ri void GSRendererHW::OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool no_rt, bool no_ds,
+	const GSVector2i& size)
 {
 	const HWCachedCtx& c = m_cached_ctx;
 	// Only targets the draw addresses at their base: an offset draw moves vertices and the scissor in the search.
@@ -6854,6 +6859,7 @@ __ri void GSRendererHW::OpenRowRun(GSTextureCache::Target* rt, GSTextureCache::T
 	m_row_run.ds_tex = ds ? ds->m_texture : nullptr;
 	m_row_run.frame = c.FRAME.U32[0];
 	m_row_run.zbuf = c.ZBUF.U32[0] | (static_cast<u64>(c.FRAME.FBW) << 32);
+	m_row_run.size = size;
 	m_row_run.no_rt = no_rt;
 	m_row_run.no_ds = no_ds;
 	m_row_run.open = true;

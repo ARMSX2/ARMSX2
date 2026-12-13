@@ -503,3 +503,56 @@ TEST_F(GSStateTableDraw, TheFirstDepthWriteIntoADepthTargetNotInUseIsNotARow)
 	EXPECT_EQ(GSDrawRows::stats.rows, rows);
 	EXPECT_TRUE(ds->m_used);
 }
+
+// The target height cache keeps the size of each frame its draws have reached, and the target search grows it. A
+// target made by a move holds more than the cache has seen at its address; draws into it in strips, each scissored to
+// its own strip, then grow the cache one strip at a time. A row skips the search, so a strip that reaches past what the
+// cache holds takes the full path (found by the row check on Shadow of the Colossus).
+TEST_F(GSStateTableDraw, AStripPastTheHeightCachesSizeIsNotARow)
+{
+	GSConfig.UpscaleMultiplier = 1.0f;
+	BringUp();
+	GSDrawRows::s_mode = GSDrawRows::Mode::On;
+	GSDrawRows::s_stats = true;
+	GSDrawRows::stats = {};
+
+	constexpr u32 kSourceFBP = 0x80;
+	const auto sprite = [this](u32 fbp, int x0, int x1, int y0, int y1) {
+		Packet p;
+		Environment(p, fbp, PSMCT32);
+		Texture(p, kTBP, PSMCT32);
+		GIFReg r = {};
+		r.U64 = 0;
+		r.SCISSOR.SCAX0 = x0;
+		r.SCISSOR.SCAX1 = x1 - 1;
+		r.SCISSOR.SCAY0 = 0;
+		r.SCISSOR.SCAY1 = 447;
+		p.Reg(GIF_A_D_REG_SCISSOR_1, r);
+		p.Vertex(x0 * 16, y0 * 16, 0, 0, 0);
+		p.Vertex(x1 * 16, y1 * 16, 0, 256, 512);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_SPRITE;
+		prim.TME = 1;
+		prim.FST = 1;
+		p.Send(*m_gs, prim);
+	};
+
+	// A 256x64 target elsewhere, moved to the frame at the same position. A move that keeps its position makes its
+	// target from the source's size and leaves the height cache alone.
+	sprite(kSourceFBP, 0, 256, 0, 64);
+	ASSERT_TRUE(g_texture_cache->Move(kSourceFBP << 5, 10, PSMCT32, 0, 1, kFBP << 5, 10, PSMCT32, 0, 1, 256, 63));
+	EXPECT_EQ(g_texture_cache->PeekTargetHeight(kFBP << 5, 10, PSMCT32).w, 0);
+
+	sprite(kFBP, 0, 64, 8, 40);
+	EXPECT_EQ(g_texture_cache->PeekTargetHeight(kFBP << 5, 10, PSMCT32).x, 64);
+	const u64 rows = GSDrawRows::stats.rows;
+
+	// Inside the target, past the cache's width.
+	sprite(kFBP, 64, 128, 8, 40);
+	EXPECT_EQ(GSDrawRows::stats.rows, rows);
+	EXPECT_EQ(g_texture_cache->PeekTargetHeight(kFBP << 5, 10, PSMCT32).x, 128);
+
+	// Inside both: a row.
+	sprite(kFBP, 64, 128, 8, 40);
+	EXPECT_GT(GSDrawRows::stats.rows, rows);
+}
