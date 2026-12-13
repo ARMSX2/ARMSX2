@@ -51,16 +51,21 @@ namespace GSLineWalk
 		return y_good && (dist > 8 || dx >= 0);
 	}
 
-	/// The walk itself. Calls step(x, y, D, scale) once per whole-pixel step along the major axis,
-	/// in the order the GS takes them, and returns how many steps there were. D is the decision
-	/// value -- the minor coordinate's signed distance from the centre of the pixel the step landed
-	/// on, in units of 1/scale of a pixel -- from which AA1 coverage is computed. Walk() and
-	/// WalkAA1() share this so there is one copy of the walk.
-	///
-	/// WalkStepsOnAxis is the same walk for a caller that already knows the major axis, which it
-	/// must have chosen by the same rule: X when |dx| >= |dy|.
-	template <bool step_x, typename Step>
-	inline int WalkStepsOnAxis(int x0, int y0, int x1, int y1, Step&& step_fn)
+	/// What the walk knows before its first step.
+	struct Start
+	{
+		int xi, yi; ///< the first pixel
+		int end; ///< the last pixel's major coordinate
+		int dxi, dyi; ///< +1 or -1: the direction of travel on each axis
+		s64 D; ///< the decision value at the first pixel, in [-scale / 2, scale / 2)
+		s64 scale; ///< 32 * |major delta|
+		s64 step; ///< 32 * minor delta: D's change per step, before the minor axis moves
+	};
+
+	/// The walk up to its first step: the major axis is given, and must have been chosen by the
+	/// rule, X when |dx| >= |dy|. Returns false for a line that lights nothing.
+	template <bool step_x>
+	inline bool Begin(int x0, int y0, int x1, int y1, Start& s)
 	{
 		const int dx = x1 - x0;
 		const int dy = y1 - y0;
@@ -90,7 +95,7 @@ namespace GSLineWalk
 
 		// Also rejects every zero-length line, so the major delta below is never zero.
 		if ((step_x ? dxi * (rx1 - rx0) : dyi * (ry1 - ry0)) < 0)
-			return 0;
+			return false;
 
 		// D is the minor coordinate's distance from the centre of the current minor pixel, in units
 		// of 1/(32 * major) pixel. The software renderer scales by 2 * 16 * 16 * |major| with the
@@ -99,7 +104,6 @@ namespace GSLineWalk
 		const s64 minor = step_x ? dy : dx;
 		const s64 scale = 32 * major;
 		const s64 half = scale / 2;
-		const s64 step = 32 * minor;
 		const int prestep = step_x ? dxi * ((rx0 * 16) - x0) : dyi * ((ry0 * 16) - y0);
 		s64 D = 2 * major * (step_x ? (y0 - (ry0 * 16)) : (x0 - (rx0 * 16))) + 2 * minor * prestep;
 
@@ -118,19 +122,42 @@ namespace GSLineWalk
 			yi -= step_x ? 1 : 0;
 		}
 
-		const bool pos_minor = step_x ? pos_y : pos_x;
-		const int end = step_x ? rx1 : ry1;
+		s = {.xi = xi, .yi = yi, .end = step_x ? rx1 : ry1, .dxi = dxi, .dyi = dyi, .D = D, .scale = scale, .step = 32 * minor};
+		return true;
+	}
+
+	/// The walk itself. Calls step(x, y, D, scale) once per whole-pixel step along the major axis,
+	/// in the order the GS takes them, and returns how many steps there were. D is the decision
+	/// value -- the minor coordinate's signed distance from the centre of the pixel the step landed
+	/// on, in units of 1/scale of a pixel -- from which AA1 coverage is computed. Walk() and
+	/// WalkAA1() share this so there is one copy of the walk.
+	///
+	/// WalkStepsOnAxis is the same walk for a caller that already knows the major axis, which it
+	/// must have chosen by the same rule: X when |dx| >= |dy|.
+	template <bool step_x, typename Step>
+	inline int WalkStepsOnAxis(int x0, int y0, int x1, int y1, Step&& step_fn)
+	{
+		Start s;
+		if (!Begin<step_x>(x0, y0, x1, y1, s))
+			return 0;
+
+		const s64 scale = s.scale;
+		const s64 half = scale / 2;
+		const bool pos_minor = s.step >= 0;
+		s64 D = s.D;
+		int xi = s.xi;
+		int yi = s.yi;
 		int count = 0;
 		for (;;)
 		{
 			step_fn(xi, yi, D, scale);
 			count++;
-			if ((step_x ? xi : yi) == end)
+			if ((step_x ? xi : yi) == s.end)
 				break;
 
-			D += step;
-			xi += step_x ? dxi : 0;
-			yi += step_x ? 0 : dyi;
+			D += s.step;
+			xi += step_x ? s.dxi : 0;
+			yi += step_x ? 0 : s.dyi;
 			if (pos_minor ? (D >= half) : (D < -half))
 			{
 				const int sign = pos_minor ? 1 : -1;
