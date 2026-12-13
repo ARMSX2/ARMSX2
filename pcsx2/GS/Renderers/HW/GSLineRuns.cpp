@@ -9,6 +9,7 @@
 #include <bit>
 #include <climits>
 #include <cmath>
+#include <cstring>
 
 namespace
 {
@@ -378,6 +379,138 @@ namespace
 			return step_x ? ConvertLine<EMIT, true, true>(v0, v1, dc, dst) : ConvertLine<EMIT, true, false>(v0, v1, dc, dst);
 		return step_x ? ConvertLine<EMIT, false, true>(v0, v1, dc, dst) : ConvertLine<EMIT, false, false>(v0, v1, dc, dst);
 	}
+
+	/// Corners go back into the vertex buffer as absolute 16-bit positions. Pixels whose corners
+	/// would not fit are dropped; they are thousands of pixels outside any target.
+	DrawConstants MakeDrawConstants(const GSLineRuns::Input& in)
+	{
+		return {
+			.ofx = in.ofx,
+			.ofy = in.ofy,
+			.min_x = -(in.ofx >> 4),
+			.max_x = ((0xFFFF - in.ofx) >> 4) - 1,
+			.min_y = -(in.ofy >> 4),
+			.max_y = ((0xFFFF - in.ofy) >> 4) - 1,
+			.flat = in.flat,
+			.fog = in.fog,
+			.abe = in.abe,
+		};
+	}
+
+	/// One major-axis edge of a rule quad (GSLineRuns.h, ConvertQuads): the line's values at offset
+	/// k from the first vertex by LineRects::ComputeEdge's arithmetic, except that U and V are not
+	/// clamped. A clamped edge would bend the slope of the whole quad, where a rectangle's bends
+	/// only that rectangle.
+	__fi void WriteQuadEdge(GSVertex& q, const GSVertex& v0, const GSVertex& v1, s32 k, s32 dm, int x, int y,
+		int major_rel, int minor_rel)
+	{
+		const double t = static_cast<double>(k) / dm;
+		const double u = std::round(v0.U + (static_cast<double>(v1.U) - v0.U) * t);
+		const double v = std::round(v0.V + (static_cast<double>(v1.V) - v0.V) * t);
+		q.ST.S = LineLerp(v0.ST.S, v1.ST.S, t);
+		q.ST.T = LineLerp(v0.ST.T, v1.ST.T, t);
+		q.RGBAQ.U32[0] = std::bit_cast<u32>(static_cast<float>(u));
+		q.RGBAQ.Q = LineLerp(v0.RGBAQ.Q, v1.RGBAQ.Q, t);
+		q.XYZ.X = static_cast<u16>(x);
+		q.XYZ.Y = static_cast<u16>(y);
+		q.XYZ.Z = LineLerpRound<u32>(v0.XYZ.Z, v1.XYZ.Z, t, 4294967295.0);
+		q.U = static_cast<u16>(major_rel);
+		q.V = static_cast<u16>(minor_rel);
+		q.FOG = std::bit_cast<u32>(static_cast<float>(v));
+	}
+
+	/// Writes one line's three slots (GSLineRuns.h, ConvertQuads). Returns whether its quad covers
+	/// any pixel. step_x is the line's major axis, X when |dx| >= |dy|.
+	template <bool step_x>
+	bool ConvertQuadLine(const GSVertex& v0, const GSVertex& v1, const DrawConstants& dc, bool aa1, GSVertex* q)
+	{
+		using namespace GSLineRuns::QuadRecord;
+
+		const int x0 = v0.XYZ.X - dc.ofx;
+		const int y0 = v0.XYZ.Y - dc.ofy;
+		const int x1 = v1.XYZ.X - dc.ofx;
+		const int y1 = v1.XYZ.Y - dc.ofy;
+
+		GSLineWalk::Start s;
+		if (!GSLineWalk::Begin<step_x>(x0, y0, x1, y1, s))
+		{
+			std::memset(q, 0, sizeof(GSVertex) * GSLineRuns::QUAD_SLOTS);
+			return false;
+		}
+
+		const int m_first = step_x ? s.xi : s.yi;
+		const int n_first = step_x ? s.yi : s.xi;
+		const int dir = step_x ? s.dxi : s.dyi;
+		const int n_last = (s.end - m_first) * dir;
+		const int m0 = step_x ? x0 : y0;
+		const s32 den = static_cast<s32>(s.scale / 32);
+		const s32 dmin = static_cast<s32>(s.step / 32);
+		const s32 d0 = static_cast<s32>(s.D);
+		// ceil((-16 den - D0) / 32), with >> as the floor.
+		const s32 plo = -((16 * den + d0) >> 5);
+		const int kf = (m_first * 16 - m0) * dir;
+
+		// The pixels the quad covers: every step's, and with AA1 each step's neighbour on the side
+		// its decision value leans to, which is one side throughout when the minor delta is zero.
+		// The last step moves j_last pixels along the minor axis, the j for which
+		// 0 <= n_last dmin - j den - Plo < den.
+		const int j_last = LineGradient::FloorDiv(n_last * dmin - plo, den);
+		int major_lo = std::min(m_first, s.end);
+		int major_hi = std::max(m_first, s.end);
+		int minor_lo = n_first + std::min(0, j_last);
+		int minor_hi = n_first + std::max(0, j_last);
+		if (aa1)
+		{
+			if (dmin != 0)
+			{
+				minor_lo--;
+				minor_hi++;
+			}
+			else if (d0 >= 0)
+			{
+				minor_hi++;
+			}
+			else
+			{
+				minor_lo--;
+			}
+		}
+		major_lo = std::max(major_lo, step_x ? dc.min_x : dc.min_y);
+		major_hi = std::min(major_hi, step_x ? dc.max_x : dc.max_y);
+		minor_lo = std::max(minor_lo, step_x ? dc.min_y : dc.min_x);
+		minor_hi = std::min(minor_hi, step_x ? dc.max_y : dc.max_x);
+		if (major_lo > major_hi || minor_lo > minor_hi)
+		{
+			std::memset(q, 0, sizeof(GSVertex) * GSLineRuns::QUAD_SLOTS);
+			return false;
+		}
+
+		const int major_of = step_x ? dc.ofx : dc.ofy;
+		const int minor_of = step_x ? dc.ofy : dc.ofx;
+		const int ma = major_lo * 16 + major_of;
+		const int mb = (major_hi + 1) * 16 + major_of;
+		const int na = minor_lo * 16 + minor_of;
+		const int nb = (minor_hi + 1) * 16 + minor_of;
+		const int dm = step_x ? (x1 - x0) : (y1 - y0);
+		WriteQuadEdge(q[0], v0, v1, major_lo * 16 - m0, dm, step_x ? ma : na, step_x ? na : ma, major_lo - m_first,
+			minor_lo - n_first);
+		WriteQuadEdge(q[1], v0, v1, (major_hi + 1) * 16 - m0, dm, step_x ? mb : nb, step_x ? nb : mb,
+			major_hi + 1 - m_first, minor_hi + 1 - n_first);
+
+		// A channel that does not vary along the line is the second vertex's value throughout.
+		const u32 rgba0 = v0.RGBAQ.U32[0];
+		const u32 rgba1 = v1.RGBAQ.U32[0];
+		const u32 fog0 = v0.FOG & 0xFF;
+		const u32 fog1 = v1.FOG & 0xFF;
+		const u32 w0 = static_cast<u32>(static_cast<u16>(m_first)) | (static_cast<u32>(static_cast<u16>(n_first)) << 16);
+		const u32 w1 = static_cast<u32>(n_last) | (step_x ? X_MAJOR : 0) | (dir < 0 ? MAJOR_NEGATIVE : 0) |
+		               (aa1 ? AA1 : 0) | (dc.abe ? ABE : 0) | (static_cast<u32>(static_cast<u8>(kf)) << 24);
+		const u32 w4 = static_cast<u32>(den) | (((dc.fog && fog0 != fog1) ? fog0 : fog1) << 16) | (fog1 << 24);
+		const u32 w5 = (!dc.flat && rgba0 != rgba1) ? rgba0 : rgba1;
+		GSVector4i::store<true>(&q[2].m[0], GSVector4i(static_cast<int>(w0), static_cast<int>(w1), plo, dmin));
+		GSVector4i::store<true>(&q[2].m[1], GSVector4i(static_cast<int>(w4), static_cast<int>(w5), static_cast<int>(rgba1), d0));
+		return true;
+	}
 } // namespace
 
 u32 GSLineRuns::Capacity(const Input& in)
@@ -397,19 +530,7 @@ u32 GSLineRuns::Capacity(const Input& in)
 
 GSLineRuns::Result GSLineRuns::Convert(const Input& in, GSVertex* dst, std::vector<size_t>* groups)
 {
-	// Corners go back into the vertex buffer as absolute 16-bit positions. Pixels whose corners
-	// would not fit are dropped; they are thousands of pixels outside any target.
-	const DrawConstants dc = {
-		.ofx = in.ofx,
-		.ofy = in.ofy,
-		.min_x = -(in.ofx >> 4),
-		.max_x = ((0xFFFF - in.ofx) >> 4) - 1,
-		.min_y = -(in.ofy >> 4),
-		.max_y = ((0xFFFF - in.ofy) >> 4) - 1,
-		.flat = in.flat,
-		.fog = in.fog,
-		.abe = in.abe,
-	};
+	const DrawConstants dc = MakeDrawConstants(in);
 
 	// The full-barrier draw list counts primitives per group. Each group's line count becomes its
 	// rectangle count, so the backend's count * indices_per_prim still lands on group boundaries.
@@ -459,4 +580,22 @@ GSLineRuns::Result GSLineRuns::Convert(const Input& in, GSVertex* dst, std::vect
 	if (remap_drawlist)
 		std::copy(group_rects.begin(), group_rects.end(), groups->begin());
 	return {Outcome::Converted, total};
+}
+
+GSLineRuns::QuadOutcome GSLineRuns::ConvertQuads(const Input& in, GSVertex* dst)
+{
+	if (in.line_count > MAX_QUADS)
+		return QuadOutcome::TooMany;
+
+	const DrawConstants dc = MakeDrawConstants(in);
+	bool lit = false;
+	for (u32 i = 0; i < in.line_count; i++)
+	{
+		const GSVertex& v0 = in.vertices[in.indices[i * 2]];
+		const GSVertex& v1 = in.vertices[in.indices[i * 2 + 1]];
+		GSVertex* const q = dst + i * QUAD_SLOTS;
+		const bool step_x = GSLineWalk::Abs(v1.XYZ.X - v0.XYZ.X) >= GSLineWalk::Abs(v1.XYZ.Y - v0.XYZ.Y);
+		lit |= step_x ? ConvertQuadLine<true>(v0, v1, dc, in.aa1, q) : ConvertQuadLine<false>(v0, v1, dc, in.aa1, q);
+	}
+	return lit ? QuadOutcome::Converted : QuadOutcome::NothingLit;
 }

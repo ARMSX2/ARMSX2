@@ -180,6 +180,10 @@ TEST(GSRunsPolicy, AnythingBesidesOnePlainDrawRefuses)
 	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
 	c.vs.expand = GSHWDrawConfig::VSExpand::Point;
 	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	// The line rule's quads: the run program does not have the rule.
+	c.vs.expand = GSHWDrawConfig::VSExpand::LineRule;
+	c.ps.line_rule = 1;
+	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
 }
 
 TEST(GSRunsPolicy, TextureMustBeSampledAsTheClassicProgramDoes)

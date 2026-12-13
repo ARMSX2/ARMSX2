@@ -820,6 +820,9 @@ public:
 		Refused, ///< The draw is untouched and needs the expanded-line fallback.
 	};
 	LineRunResult LinesToPixelRuns(bool aa1);
+	/// The same draw as one quad a line for the line rule in the pixel program (GSLineRuns.h,
+	/// ConvertQuads), where the device has it (FeatureSupport::line_rule). Native resolution only.
+	LineRunResult LinesToRuleQuads(bool aa1);
 	/// Whether this AA1 line draw takes the vertex-shader expansion rather than the pixel runs,
 	/// which it does above native wherever the device can expand lines.
 	bool AA1LineExpandsAboveNative(float target_scale);

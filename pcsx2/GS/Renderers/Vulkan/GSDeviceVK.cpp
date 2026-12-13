@@ -4515,6 +4515,9 @@ void GSDeviceVK::ResolveFeatureTable()
 	m_narrow_render_area = IsDevicePanVKBifrost();
 	m_features.sprite_edge_clamp = true;
 	m_features.sprite_ramp = true;
+	// The line rule's vertex program reads its quads from the vertex buffer as a storage buffer, as
+	// the expansions do.
+	m_features.line_rule = m_features.vs_expand;
 
 	if (!m_features.texture_barrier)
 		Console.Warning("VK: Texture buffers are disabled. This may break some graphical effects.");
@@ -8106,6 +8109,7 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 	AddMacro(ss, "PS_NATIVE_TEXEL_GRID", sel.native_texel_grid);
 	AddMacro(ss, "PS_SPRITE_EDGE_CLAMP", sel.sprite_edge_clamp);
 	AddMacro(ss, "PS_SPRITE_RAMP", sel.sprite_ramp);
+	AddMacro(ss, "PS_LINE_RULE", sel.line_rule);
 	AddMacro(ss, "PS_BLEND_A", sel.blend_a);
 	AddMacro(ss, "PS_BLEND_B", sel.blend_b);
 	AddMacro(ss, "PS_BLEND_C", sel.blend_c);
@@ -8414,7 +8418,7 @@ bool GSDeviceVK::IsLoadableTFXKey(const PipelineSelector& p)
 	// nine bits.
 	return p.topology <= static_cast<u32>(GSHWDrawConfig::Topology::Triangle) && (p.key >> 12) == 0 &&
 		   p.stencil_counter <= 2 && (p.vs.key >> 9) == 0 && p.bs.op <= GSDevice::OP_REV_SUBTRACT &&
-		   p.vs.expand <= GSHWDrawConfig::VSExpand::TriangleAA1 && p.dss._free == 0 &&
+		   p.vs.expand <= GSHWDrawConfig::VSExpand::LineRule && p.dss._free == 0 &&
 		   p.cms._free == 0 && p.ps.atst <= GSShader::PS_ATST::NOTEQUAL && p.ps.afail <= GSShader::PS_AFAIL::RGB_ONLY_SW_Z &&
 		   p.ps.rov_depth <= GSShader::PS_ROV_DEPTH::READ_ONLY &&
 		   p.ps.blend_hw <= static_cast<u32>(HWBlendType::INV_SRC_DST_BLEND_HALF);

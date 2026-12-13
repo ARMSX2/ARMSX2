@@ -59,4 +59,57 @@ namespace GSLineRuns
 	/// group of the full-barrier draw list; on Converted it is rewritten to each group's rectangle
 	/// count, and otherwise it is left alone. dst is scratch on any outcome but Converted.
 	Result Convert(const Input& in, GSVertex* dst, std::vector<size_t>* groups);
+
+	/// The line rule's road (tfx.glsl, VS_EXPAND_LINE_RULE and PS_LINE_RULE): one quad a line over
+	/// the pixels the line can light, and a record from which the pixel program decides per pixel
+	/// whether the walk lights it, and its colour, fog and AA1 coverage, in the same integers as
+	/// Convert(). Depth and texture coordinates are the line's values at the quad's two major-axis
+	/// edges, interpolated across the quad, where Convert() interpolates them across each run.
+	///
+	/// Three vertex slots a line, read by the vertex program from the vertex buffer:
+	///
+	/// - slots 0 and 1, the quad's low and high major-axis edge, as a GSVertex: ST and Q as the line
+	///   has them there; Z as Convert() rounds and clamps it; U and V rounded but not clamped, as
+	///   floats in the RGBA and FOG words, so a line that ends on texel 0 keeps its slope; XY the
+	///   quad's corner (slot 0 the low X and Y, slot 1 the high); UV the corner's major and minor
+	///   coordinate relative to the first pixel, in pixels (int16 each), which the pixel program
+	///   gets back interpolated and rounds to its own pixel.
+	/// - slot 2, the record: QuadRecord's eight words.
+	///
+	/// A line that lights nothing keeps its three slots, with a quad of no area, so the line count
+	/// of each group of the full-barrier draw list stays the quad count.
+	namespace QuadRecord
+	{
+		/// Word 0: the first pixel, major coordinate (int16) | minor coordinate << 16 (int16),
+		///         relative to XYOFFSET.
+		/// Word 1: N, the last step's index (16 bits) | the flags below | kf << 24 (int8), the first
+		///         pixel's major offset from the first vertex, 1/16 pixel, the sign of the major delta
+		///         folded in.
+		/// Word 2: Plo = ceil((-16 den - D0) / 32): the walk's pixel at step n after j moves along the
+		///         minor axis is lit when 0 <= n dmin - j den - Plo < den.
+		/// Word 3: dmin, the minor-axis delta, 1/16 pixel, signed.
+		/// Word 4: den = |major-axis delta|, 1/16 pixel (16 bits) | fog0 << 16 | fog1 << 24.
+		/// Word 5: RGBA at the first vertex (the second vertex's when the colour does not vary).
+		/// Word 6: RGBA at the second vertex.
+		/// Word 7: D0, the decision value at the first pixel (AA1 coverage only).
+		inline constexpr u32 X_MAJOR = 1u << 16;
+		inline constexpr u32 MAJOR_NEGATIVE = 1u << 17;
+		inline constexpr u32 AA1 = 1u << 18;
+		inline constexpr u32 ABE = 1u << 19;
+	} // namespace QuadRecord
+
+	inline constexpr u32 QUAD_SLOTS = 3;
+
+	/// The device's fixed quad index buffer holds this many quads (GSDevice::EXPAND_BUFFER_SIZE).
+	inline constexpr u32 MAX_QUADS = 16383;
+
+	enum class QuadOutcome
+	{
+		Converted, ///< dst holds QUAD_SLOTS slots a line.
+		NothingLit, ///< No line in the draw lights a pixel.
+		TooMany, ///< Past MAX_QUADS lines.
+	};
+
+	/// Writes QUAD_SLOTS * in.line_count vertices to dst.
+	QuadOutcome ConvertQuads(const Input& in, GSVertex* dst);
 } // namespace GSLineRuns

@@ -17,6 +17,7 @@ enum class VSExpand : uint8_t
 	Sprite      = 3,
 	LineAA1     = 4,
 	TriangleAA1 = 5,
+	LineRule    = 6, ///< One quad a line, the line rule's record in the vertex buffer (GSLineRuns::ConvertQuads)
 };
 
 enum class PS_ATST : uint32_t

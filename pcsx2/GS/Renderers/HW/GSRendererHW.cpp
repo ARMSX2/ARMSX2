@@ -606,6 +606,53 @@ GSRendererHW::LineRunResult GSRendererHW::LinesToPixelRuns(bool aa1)
 	return LineRunResult::Converted;
 }
 
+GSRendererHW::LineRunResult GSRendererHW::LinesToRuleQuads(bool aa1)
+{
+	// The pixels, colour, fog and AA1 coverage are LinesToPixelRuns()'s, decided per pixel by the
+	// pixel program from each line's record; the quad's corners are pixel boundaries like the
+	// rectangles', and take the same vertex offset. Depth and texture coordinates are interpolated
+	// across the line instead of across each run, so a texel pick or a depth tie can differ.
+	const GSLineRuns::Input in = {
+		.vertices = m_vertex->buff,
+		.indices = m_index->buff,
+		.line_count = m_index->tail / 2,
+		.ofx = static_cast<int>(m_context->XYOFFSET.OFX),
+		.ofy = static_cast<int>(m_context->XYOFFSET.OFY),
+		.flat = !m_conf.vs.iip,
+		.fog = PRIM->FGE != 0,
+		.abe = PRIM->ABE != 0,
+		.aa1 = aa1,
+	};
+
+	// Growing the vertex buffer moves the lines, so the input is re-pointed after it.
+	while (in.line_count * GSLineRuns::QUAD_SLOTS > m_vertex->maxcount)
+		GrowVertexBuffer();
+	GSLineRuns::Input grown = in;
+	grown.vertices = m_vertex->buff;
+	grown.indices = m_index->buff;
+
+	switch (GSLineRuns::ConvertQuads(grown, m_vertex->buff_copy))
+	{
+		case GSLineRuns::QuadOutcome::NothingLit:
+			GL_INS("HW: %u lines light no pixel; nothing to draw.", in.line_count);
+			return LineRunResult::NothingLit;
+
+		case GSLineRuns::QuadOutcome::TooMany:
+			GL_INS("HW: %u lines is past the %u quads of the fixed index buffer.", in.line_count, GSLineRuns::MAX_QUADS);
+			return LineRunResult::Refused;
+
+		case GSLineRuns::QuadOutcome::Converted:
+			break;
+	}
+
+	std::swap(m_vertex->buff, m_vertex->buff_copy);
+	m_vertex->head = m_vertex->tail = m_vertex->next = in.line_count * GSLineRuns::QUAD_SLOTS;
+	// One quad a line from the device's fixed quad index buffer, so the index buffer is not written:
+	// the count is what the backend and the full-barrier draw list step through, six a line.
+	m_index->tail = in.line_count * 6;
+	return LineRunResult::Converted;
+}
+
 bool GSRendererHW::AA1LineExpandsAboveNative(float target_scale)
 {
 	// A pixel run carries one native pixel's coverage across that pixel's whole device block. The
@@ -7414,9 +7461,12 @@ bool GSRendererHW::SetupIA(float target_scale, float sx, float sy, bool req_vert
 					// The pixel runs are tried at native resolution as well as above it: the GPU's
 					// single-pixel line rule is not the GS's, and it is not the same rule on every
 					// driver. Turning safe features off above native turns the whole correction off.
-					const LineRunResult runs = (unscale_pt_ln || target_scale == 1.0f) ?
-												   LinesToPixelRuns(aa1_coverage) :
-												   LineRunResult::Refused;
+					// At native resolution a device with the line rule in its pixel program draws a
+					// quad a line instead of a rectangle a run.
+					const bool rule_quads = target_scale == 1.0f && features.line_rule;
+					const LineRunResult runs = rule_quads                               ? LinesToRuleQuads(aa1_coverage) :
+					                           (unscale_pt_ln || target_scale == 1.0f) ? LinesToPixelRuns(aa1_coverage) :
+					                                                                     LineRunResult::Refused;
 
 					if (runs == LineRunResult::NothingLit)
 					{
@@ -7443,9 +7493,14 @@ bool GSRendererHW::SetupIA(float target_scale, float sx, float sy, bool req_vert
 
 					if (runs == LineRunResult::Converted)
 					{
-						GL_INS("HW: Lines drawn as pixel runs.");
+						GL_INS(rule_quads ? "HW: Lines drawn as line-rule quads." : "HW: Lines drawn as pixel runs.");
 						m_conf.topology = GSHWDrawConfig::Topology::Triangle;
 						m_conf.indices_per_prim = 6;
+						if (rule_quads)
+						{
+							m_conf.vs.expand = GSHWDrawConfig::VSExpand::LineRule;
+							m_conf.ps.line_rule = 1;
+						}
 
 						// The rectangle corners are pixel boundaries, so they take exactly half a device
 						// pixel of offset, the amount that puts a boundary between two device pixels.

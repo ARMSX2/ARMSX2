@@ -740,7 +740,10 @@ struct alignas(16) GSHWDrawConfig
 		VSSelector(u16 k): key(k) {}
 
 		/// Returns true if the fixed index buffer should be used.
-		__fi bool UseFixedExpandIndexBuffer() const { return (expand == VSExpand::Point || expand == VSExpand::Sprite); }
+		__fi bool UseFixedExpandIndexBuffer() const
+		{
+			return (expand == VSExpand::Point || expand == VSExpand::Sprite || expand == VSExpand::LineRule);
+		}
 		
 		/// Return true if the index buffer should be bound as a vertex shader resource.
 		__fi bool UseVSExpandIndexBuffer() const { return (expand == VSExpand::TriangleAA1); }
@@ -885,6 +888,11 @@ struct alignas(16) GSHWDrawConfig
 				// (GSCoordinateWalk.h, GSSpriteRampBias). The vertex shader decides per sprite and leaves
 				// the mark in ST; see GSRendererHW::SetupIA.
 				u32 sprite_ramp : 1;
+
+				// A line drawn as one quad (VSExpand::LineRule): the program lights only the pixels the
+				// GS walk lights, and takes their colour, fog and AA1 coverage from the line's record
+				// instead of the vertex colour (GSLineRuns::ConvertQuads). Discards.
+				u32 line_rule : 1;
 			};
 
 			struct
@@ -932,7 +940,7 @@ struct alignas(16) GSHWDrawConfig
 
 		__fi bool HasShaderDiscard() const
 		{
-			return (IsAlphaTesting() && afail == PS_AFAIL::KEEP) || scanmsk || date || IsZTesting();
+			return (IsAlphaTesting() && afail == PS_AFAIL::KEEP) || scanmsk || date || IsZTesting() || line_rule;
 		}
 
 		/// Disables color output from the pixel shader, this is done when all channels are masked.
@@ -1568,6 +1576,7 @@ static inline u32 GetExpansionFactor(GSHWDrawConfig::VSExpand expand)
 		case GSHWDrawConfig::VSExpand::Point:
 		case GSHWDrawConfig::VSExpand::Line:
 		case GSHWDrawConfig::VSExpand::LineAA1:
+		case GSHWDrawConfig::VSExpand::LineRule:
 			return 4;
 		case GSHWDrawConfig::VSExpand::Sprite:
 			return 2;
@@ -1622,6 +1631,7 @@ public:
 		bool vs_expand            : 1; ///< Supports expanding points/lines/sprites in the vertex shader
 		bool sprite_edge_clamp    : 1; ///< The shaders implement PSSelector::sprite_edge_clamp.
 		bool sprite_ramp          : 1; ///< The shaders implement PSSelector::sprite_ramp.
+		bool line_rule            : 1; ///< The shaders implement VSExpand::LineRule and PSSelector::line_rule: lines at native resolution draw as one quad each.
 		bool primitive_id         : 1; ///< Supports primitive ID for use with prim tracking destination alpha algorithm
 		bool texture_barrier      : 1; ///< Supports sampling rt and hopefully texture barrier
 		bool multidraw_fb_copy    : 1; ///< Replacement for texture barrier.
