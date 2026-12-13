@@ -135,6 +135,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_target_dirty_tests.cpp
 	gs_lean_target_tests.cpp
 	gs_texture_memo_tests.cpp
+	gs_texture_memo_tripwire_tests.cpp
 	gs_cache_file_tests.cpp
 	gs_compile_queue_tests.cpp
 	gs_vk_cache_stamp_tests.cpp
@@ -154,6 +155,11 @@ target_link_libraries(gs_vertex_tests PUBLIC
 	PCSX2_FLAGS
 	PCSX2
 	common
+)
+
+# The tripwire test reads the GS sources.
+set_source_files_properties(gs_texture_memo_tripwire_tests.cpp PROPERTIES
+	COMPILE_DEFINITIONS GS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../../../pcsx2/GS"
 )
 
 # The palette block copy against the generated scanline, which is what games run. The same source
