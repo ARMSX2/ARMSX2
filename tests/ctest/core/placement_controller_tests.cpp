@@ -3584,6 +3584,37 @@ TEST(PlacementPrime, AWindowBelowFullSpeedRestartsTheCount)
 	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
 }
 
+TEST(PlacementPrime, AStateLoadRestartsTheCount)
+{
+	// Spider-Man 3 on the Duo, limiter on, first boot: the boot gives the EE cpu7 and the game holds full speed before
+	// the state load. Gameplay after the load stays at full speed with the EE's lead under the margin. The load restarts
+	// the count, so the close call gives the back thread the prime before the count completes again.
+	Rig rig = SplitRig();
+	rig.host = View(kDuo);
+	rig.paced = true;
+	double fps = 40.0;
+	rig.fps_of = [&](const Plan&) { return fps; };
+	const double rest = 854.0 / 1024.0;
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const auto feed = [&](double ee, double gsback) {
+		rig.demand = PrimeDemand(rig.in_effect, rest, ee, 300, gsback, 300);
+		return rig.Feed().kind;
+	};
+	for (int i = 0; i < 3; i++)
+		feed(720, 20);
+	ASSERT_EQ(rig.in_effect.prime_owner, Thread::EE);
+	fps = 59.94;
+	for (uint32_t i = 0; i < rig.ctl.GetPolicy().headroom_windows + 4; i++)
+		EXPECT_EQ(feed(720, 20), Kind::None);
+	ASSERT_EQ(rig.in_effect.prime_owner, Thread::EE);
+	rig.ctl.OnDisturbance(Disturbance::SceneBreak);
+	feed(520, 500); // the window the load arrived in
+	EXPECT_EQ(feed(520, 500), Kind::None);
+	EXPECT_EQ(feed(520, 500), Kind::None);
+	EXPECT_EQ(feed(520, 500), Kind::Prime);
+	EXPECT_EQ(rig.in_effect.prime_owner, Thread::GSBack);
+}
+
 TEST(PlacementPrime, AVu1ThreadOverTheMarginTakesThePrimeOnlyWhileTheEeWaitsOnIt)
 {
 	// Spider-Man 3's last stretch on the SD865: VU1 does more work than the back thread by over a tenth of the frame, but

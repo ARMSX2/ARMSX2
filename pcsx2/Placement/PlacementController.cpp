@@ -409,6 +409,9 @@ namespace Placement
 			m_quiet_wait = false;
 		}
 		ResetPrimeArbiter();
+		// The windows in a row at full speed end here: an owner the prime stayed with in the scene before is not kept in
+		// this one for it. The window of a state load never reaches the count, so it would not restart it otherwise.
+		m_prime_full = 0;
 		m_disturbed = true;
 		EnterSettle(m_policy.settle_heavy_seconds);
 		if (kind == Disturbance::LayoutChange)
@@ -1652,7 +1655,8 @@ namespace Placement
 		if (!w.demand || m_current.prime == 0)
 			return std::nullopt;
 		// The controller's full-speed test, counted here: the settle after a move does not restart it. Once the game has
-		// held full speed for headroom_windows windows nothing moves the prime, until a window falls below full speed.
+		// held full speed for headroom_windows windows nothing moves the prime, until a window falls below full speed or a
+		// disturbance (OnDisturbance) restarts the count.
 		m_prime_full = (w.paced && w.speed_pct >= m_policy.full_speed_pct) ? m_prime_full + 1 : 0;
 		if (m_prime_full >= m_policy.headroom_windows)
 		{

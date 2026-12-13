@@ -173,11 +173,13 @@
 //     4.9% faster.
 //   - Nothing moves at full speed. Once the game has held full speed (paced, at full_speed_pct or more) for
 //     headroom_windows windows in a row, the prime stays with whichever thread has it, until a window falls below full
-//     speed. Ratchet & Clank: Up Your Arsenal at full speed on the SD865 has the EE ahead by 8 to 12%, at the margin,
-//     and comparing work alone traded the prime 14 to 22 times a minute and decided the limiter's sleep later. With the
-//     SD865's big cores at 0.83 / 0.96 GHz the game holds full speed only with the EE on the prime; giving the prime
-//     back to the back thread at full speed dropped it to 89% and traded the prime 14 times a minute (58.5 fps against
-//     59.95 kept).
+//     speed or a disturbance (a state load, a reset, a new ELF, a settings or layout change) restarts the count. On the
+//     Duo, Spider-Man 3's boot gave the EE the prime and the game held full speed before the state load: without the
+//     restart the EE kept the prime through the load and into gameplay, for 36 s to over a minute. Ratchet & Clank: Up
+//     Your Arsenal at full speed on the SD865 has the EE ahead by 8 to 12%, at the margin, and comparing work alone
+//     traded the prime 14 to 22 times a minute and decided the limiter's sleep later. With the SD865's big cores at
+//     0.83 / 0.96 GHz the game holds full speed only with the EE on the prime; giving the prime back to the back thread
+//     at full speed dropped it to 89% and traded the prime 14 times a minute (58.5 fps against 59.95 kept).
 //   - Work and waits must agree. A thread's lead counts only if the frame waits on it, by the EE's waits
 //     (Demand::ee_wait_share_*): the EE while it waits on no thread by prime_margin of the window, VU1 or the GS front
 //     while the EE waits on it the most, by prime_margin. A window without the waits does not count. In Spider-Man 3's
