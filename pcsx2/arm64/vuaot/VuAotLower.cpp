@@ -3718,6 +3718,48 @@ namespace vuaot
 				ReleaseLocks();
 			}
 
+			// A value in one vector home's register that a lane insert below takes
+			// for a lane of another home, or for a Q/P lane: the whole moves and
+			// the lane inserts rewrite that home's register before the reader gets
+			// to it (the inserts go in register order), so the value moves out of
+			// it first. It got there as the home's incoming value or as its major
+			// final value (DefV).
+			for (u32 v : leaveKs_)
+			{
+				if (v >= var::Count)
+					break;
+				const u32 vr = VecHomeOf(v);
+				if (vr ? (hm_->home[VecVar(vr)].kind != HomeKind::VReg || WholeFinal(VecVar(vr))) : !IsPQ(v))
+					continue; // not read by a lane insert
+				const ValueId a = in.args[v];
+				if (!a || ownLiveIn(v, a))
+					continue;
+				const ValueId c = C(a);
+				if (cls_[c] != Cls::V || reg_[c] < 0)
+					continue;
+				const int old = reg_[c];
+				u32 host = 0;
+				for (u32 r = 1; r <= 32 && !host; r++)
+					if (hm_->home[VecVar(r)].kind == HomeKind::VReg && hm_->home[VecVar(r)].reg == old)
+						host = r;
+				if (!host || host == vr)
+					continue;
+				bool rewritten = false;
+				for (u32 l = 0; l < 4 && !rewritten; l++)
+				{
+					const u32 u = VecVar(host) + l;
+					const ValueId b = in.args[u];
+					rewritten = !LaneFree(host, l) && b && !ownLiveIn(u, b) && C(b) != c;
+				}
+				if (!rewritten)
+					continue;
+				Unbind(c);
+				homeReg_[c] = 0;
+				const int t = AllocReg(Cls::V, c, 1u << old);
+				armAsm->Mov(V(t).V16B(), V(old).V16B());
+				ReleaseLocks();
+			}
+
 			// Register homes: full moves as one parallel move (the status ring
 			// renames, the VI backup of a register-homed VI), then lane inserts.
 			struct Move

@@ -1002,6 +1002,41 @@ static void RegionCountedLoopBody()
 	}
 }
 
+// One value is the final value of most lanes of one vector home and of a lane
+// of another home. LQ.xyz VF5 loads the address LQ.w VF9 just loaded, so it is
+// the same value; VF5.w gets another one. That value is computed straight into
+// VF5's home, and the node end inserts VF5.w over it before VF9.w takes its w
+// lane (homes go in register order), unless it moves the value out first.
+// Yakuza 2's character skinning lost vertex data this way.
+TEST(VuAotRegion, MajorFinalReadByAnotherHome)
+{
+	for (u32 n : {1u, 7u, 300u})
+	{
+		std::vector<VuOp> p;
+		p.push_back(L(VIADDIU_L(vi::vi1, vi::vi0, static_cast<u16>(n))));
+		p.push_back(L(VIADDIU_L(vi::vi2, vi::vi0, 0x10)));
+		// loop head (pair 2)
+		p.push_back(L(VLQ_L(mask::w, vf::vf9, vi::vi2, 0)));
+		p.push_back(L(VLQ_L(mask::xyz, vf::vf5, vi::vi2, 0)));
+		p.push_back(P(VISUBIU_L(vi::vi1, vi::vi1, 1), VADDw_U(mask::w, vf::vf5, vf::vf6, vf::vf6)));
+		p.push_back(L(VIBNE_L(vi::vi1, vi::vi0, static_cast<s16>(2 - 5 - 1))));
+		p.push_back(L(VIADDIU_L(vi::vi2, vi::vi2, 1))); // delay slot
+		p.push_back(EBit(U(VNOP_U())));
+		for (bool fh : {true, false})
+		{
+			const RegionOutcome o = RunRegion(p, fh, [](VuTestHarness& h) {
+				h.SetVf(5, 1.0f, 2.0f, 3.0f, 4.0f);
+				h.SetVf(6, 5.0f, 6.0f, 7.0f, 8.0f);
+				h.SetVf(9, 9.0f, 10.0f, 11.0f, 12.0f);
+				for (u32 a = 0; a < 0x4000; a += 4)
+					h.WriteMemU32(a, 0x3f800000u + a * 0x100u); // distinct, ordinary floats
+			});
+			EXPECT_TRUE(o.diffs.empty()) << "n=" << n << " flagHack=" << fh << "\n" << Join(o.diffs, 10);
+			EXPECT_GE(o.regions, 1u) << "n=" << n;
+		}
+	}
+}
+
 // JR/JALR inside a region: a loop calls one of two subroutines through a
 // table-loaded JALR, and each returns with JR. The region dispatches the
 // targets it was given and sends every other one through microVU's jump
