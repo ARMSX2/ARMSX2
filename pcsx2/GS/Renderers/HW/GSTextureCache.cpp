@@ -2770,11 +2770,9 @@ void GSTextureCache::CombineAlignedInsideTargets(Target* target, GSTextureCache:
 
 					if (src && src->m_from_target == t)
 					{
-						src->m_texture = t->m_texture;
+						if (SourceTakesTargetTexture(src, t))
+							t->m_texture = nullptr;
 						src->m_from_target = target;
-						src->m_shared_texture = false;
-						src->m_target_direct = false;
-						t->m_texture = nullptr;
 					}
 
 					InvalidateSourcesFromTarget(t);
@@ -3579,12 +3577,10 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 				dst->m_texture->GetWidth(), dst->m_texture->GetHeight(), dst->m_scale,
 				rescaler.m_new_scaled_size.x, rescaler.m_new_scaled_size.y, rescaler.m_scale);
 
-			if (src && src->m_from_target && src->m_from_target == dst)
+			// The draw's source keeps the old texture when it shares it; one with a texture of its own lets the target
+			// resize as any other.
+			if (src && src->m_from_target == dst && SourceTakesTargetTexture(src, dst))
 			{
-				src->m_texture = dst->m_texture;
-				src->m_target_direct = false;
-				src->m_shared_texture = false;
-
 				if (!req_copy)
 					dst->ResizeTexture(rescaler.m_new_size.x, rescaler.m_new_size.y, true, true, GSVector4i(rescaler.m_dRect), true);
 				else
@@ -4337,13 +4333,18 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						}
 					}
 
-					// src is using this target, so point it at the new copy.
+					// src is made from this target, so it is made from the new one now. One that reads the old
+					// target's texture in place reads the new one's at the offset the old one was copied to; one with
+					// a texture of its own keeps it.
 					if (source_reads(old_dst))
 					{
+						if (SourceSharesTargetTexture(src, old_dst))
+						{
+							src->m_texture = dst->m_texture;
+							src->m_region.SetY(src->m_region.GetMinY() + dst_offset_height, src->m_region.GetMaxY() + dst_offset_height);
+							src->m_region.SetX(src->m_region.GetMinX() + dst_offset_width, src->m_region.GetMaxX() + dst_offset_width);
+						}
 						src->m_from_target = dst;
-						src->m_texture = dst->m_texture;
-						src->m_region.SetY(src->m_region.GetMinY() + dst_offset_height, src->m_region.GetMaxY() + dst_offset_height);
-						src->m_region.SetX(src->m_region.GetMinX() + dst_offset_width, src->m_region.GetMaxX() + dst_offset_width);
 					}
 
 					InvalidateSourcesFromTarget(old_dst);
@@ -4433,17 +4434,9 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 									// Same shape as the preload copy above: the rows from native row height_adjust
 									// down survive, and that row starts at device row ceil(height_adjust * scale).
 									g_gs_device->CopyRect(old_dst->m_texture, tex, GSVector4i(0, ScaleNativeToDevice(height_adjust, old_dst->m_scale), old_dst->m_texture->GetWidth(), old_dst->m_texture->GetHeight()), 0, 0);
-									if (source_reads(old_dst))
-									{
-										src->m_from_target = old_dst;
-										src->m_texture = old_dst->m_texture;
-										src->m_target_direct = false;
-										src->m_shared_texture = false;
-									}
-									else
-									{
+									// The draw's source keeps the old texture when it shares it.
+									if (!source_reads(old_dst) || !SourceTakesTargetTexture(src, old_dst))
 										g_gs_device->Recycle(old_dst->m_texture);
-									}
 									old_dst->m_texture = tex;
 								}
 							}
@@ -7324,15 +7317,22 @@ void GSTextureCache::RemoveTarget(Target* t)
 	}
 }
 
+bool GSTextureCache::SourceTakesTargetTexture(Source* src, const Target* t)
+{
+	if (!SourceSharesTargetTexture(src, t))
+		return false;
+	src->m_target_direct = false;
+	src->m_shared_texture = false;
+	return true;
+}
+
 void GSTextureCache::InvalidateSourcesFromTarget(Target* t, Source* keep)
 {
 	if (keep && keep->m_from_target == t)
 	{
-		if (keep->m_texture == t->m_texture)
+		if (SourceTakesTargetTexture(keep, t))
 			t->m_texture = nullptr;
 		keep->m_from_target = nullptr;
-		keep->m_target_direct = false;
-		keep->m_shared_texture = false;
 	}
 
 	for (auto it = m_src.m_surfaces.begin(); it != m_src.m_surfaces.end();)

@@ -1251,6 +1251,15 @@ public:
 	/// still read it after `t` is deleted.
 	void InvalidateSourcesFromTarget(Target* t, Source* keep = nullptr);
 
+	/// Whether `src` reads `t`'s texture in place: the texture is the target's, and the source shares it.
+	static bool SourceSharesTargetTexture(const Source* src, const Target* t)
+	{
+		return src && src->m_texture && src->m_texture == t->m_texture;
+	}
+	/// When `src` shares `t`'s texture, it takes the texture for its own (no longer direct or shared), and the caller
+	/// must not recycle it with `t`. A source with a texture of its own keeps it. Returns whether the texture was taken.
+	static bool SourceTakesTargetTexture(Source* src, const Target* t);
+
 	/// True when s is the draw-scoped temporary source that InvalidateTemporarySource() will delete.
 	bool IsTemporarySource(const Source* s) const { return s && s == m_temporary_source; }
 

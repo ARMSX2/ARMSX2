@@ -20,7 +20,26 @@ using namespace GSHWDrawHarness;
 
 namespace
 {
-	/// Records, at submission, whether the texture bound to the draw is a colour target's texture.
+	/// Whether a source the texture cache holds owns a texture (does not share it) that a target holds too: both
+	/// would recycle it.
+	bool ATextureIsOwnedTwice()
+	{
+		for (const GSTextureCache::Source* s : g_texture_cache->GetSources())
+		{
+			for (int type = 0; type < 2; type++)
+			{
+				for (GSTextureCache::Target* t : g_texture_cache->GetDst(type))
+				{
+					if (!s->m_shared_texture && s->m_texture && s->m_texture == t->GetTexture())
+						return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/// Records, at submission, whether the texture bound to the draw is a colour target's texture, and whether a
+	/// texture is owned by a source and a target at once.
 	class LiveSourceDevice final : public CaptureDevice
 	{
 	public:
@@ -28,6 +47,7 @@ namespace
 		{
 			CaptureDevice::DoRenderHW(config);
 			m_bound_tex = config.tex;
+			m_owned_twice = ATextureIsOwnedTwice();
 			m_tex_live = false;
 			for (GSTextureCache::Target* t : g_texture_cache->GetDst(GSTextureCache::RenderTarget))
 				m_tex_live |= config.tex && t->GetTexture() == config.tex;
@@ -35,6 +55,7 @@ namespace
 
 		GSTexture* m_bound_tex = nullptr;
 		bool m_tex_live = false;
+		bool m_owned_twice = false;
 	};
 
 	class GSPreloadTargetSource : public Fixture
@@ -70,6 +91,42 @@ namespace
 			}
 			p.Vertex(0, 0, 0x1000, 0, 0);
 			p.Vertex(640 << 4, 448 << 4, 0x1000, 256 << 4, 32 << 4);
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_SPRITE;
+			prim.TME = textured;
+			prim.FST = 1;
+			p.Send(*m_gs, prim);
+		}
+
+		/// A 640 by `height` sprite at FRAME page `fbp`, untextured or textured from a 256x32 PSMT8 texture at block
+		/// `tbp`, 640 pixels wide, with its palette at block 0x3F00.
+		void DrawEightBit(u32 fbp, int height, bool textured, u32 tbp = 0)
+		{
+			Packet p;
+			Environment(p, fbp, PSMCT32);
+			if (textured)
+			{
+				GIFReg r = {};
+				r.TEX0.TBP0 = tbp;
+				r.TEX0.TBW = 10;
+				r.TEX0.PSM = PSMT8;
+				r.TEX0.TW = 8;
+				r.TEX0.TH = 5;
+				r.TEX0.TCC = 1;
+				r.TEX0.TFX = TFX_DECAL;
+				r.TEX0.CBP = 0x3F00;
+				r.TEX0.CPSM = PSMCT32;
+				r.TEX0.CLD = 1;
+				p.Reg(GIF_A_D_REG_TEX0_1, r);
+				r.U64 = 0;
+				p.Reg(GIF_A_D_REG_TEX1_1, r);
+				r.U64 = 0;
+				r.CLAMP.WMS = CLAMP_CLAMP;
+				r.CLAMP.WMT = CLAMP_CLAMP;
+				p.Reg(GIF_A_D_REG_CLAMP_1, r);
+			}
+			p.Vertex(0, 0, 0x1000, 0, 0);
+			p.Vertex(640 << 4, height << 4, 0x1000, 256 << 4, 32 << 4);
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_SPRITE;
 			prim.TME = textured;
@@ -153,5 +210,29 @@ namespace
 		ASSERT_EQ(m_device->m_draws, draws + 1);
 		ASSERT_NE(Device().m_bound_tex, nullptr);
 		EXPECT_TRUE(Device().m_tex_live);
+	}
+
+	// The texture is read in another format than its target's, so its source is a converted copy with a texture of its
+	// own. The new frame target swallows that target (the old one starts a whole number of page rows in and spans whole
+	// rows) and the source moves onto it: the copy keeps its own texture.
+	TEST_F(GSPreloadTargetSource, ANewFrameTargetSwallowingAConvertedSourcesTargetLeavesTheSourceItsTexture)
+	{
+		GSConfig.UpscaleMultiplier = 1.0f;
+		BringUp();
+
+		// A 640x64 colour target at block 0xA00, eight page rows into a 640-wide frame at block 0.
+		DrawEightBit(0x50, 64, false);
+		bool found = false;
+		for (GSTextureCache::Target* t : g_texture_cache->GetDst(GSTextureCache::RenderTarget))
+			found |= t->m_TEX0.TBP0 == 0xA00;
+		ASSERT_TRUE(found);
+
+		// A 640x448 draw to block 0, where no target is yet, that reads an 8-bit texture at block 0xA00.
+		const u32 draws = m_device->m_draws;
+		DrawEightBit(0, 448, true, 0xA00);
+		ASSERT_EQ(m_device->m_draws, draws + 1);
+		ASSERT_NE(Device().m_bound_tex, nullptr);
+		EXPECT_FALSE(Device().m_owned_twice);
+		EXPECT_FALSE(ATextureIsOwnedTwice());
 	}
 } // namespace
