@@ -158,6 +158,8 @@ namespace GLLibretro
 
 		s_frame = frame;
 		s_frame_serial++;
+		// Wake a retro_run that is waiting for this frame (WaitForFrame).
+		s_frame_consumed_cv.notify_all();
 
 		// Block the GS thread until retro_run picks the frame up (or pacing
 		// gets aborted for shutdown): one presented frame per retro_run.
@@ -178,6 +180,16 @@ namespace GLLibretro
 		s_frame.fence = nullptr;
 		s_frame_consumed_cv.notify_all();
 		return true;
+	}
+
+	bool WaitForFrame(u32 timeout_us)
+	{
+		std::unique_lock<std::mutex> lock(s_frame_mutex);
+		const auto ready = []() { return s_frame_serial != s_frame_consumed && s_frame.texture != 0; };
+		if (!s_pacing)
+			return ready();
+		return s_frame_consumed_cv.wait_for(lock, std::chrono::microseconds(timeout_us),
+			[&ready]() { return ready() || !s_pacing; }) && ready();
 	}
 
 	bool HasFrame()
