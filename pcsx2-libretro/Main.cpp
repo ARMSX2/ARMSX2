@@ -802,7 +802,9 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 		}
 	}
 
-	if (VMManager::HasValidVM())
+	// A VM caught in Stopping (retro_unload_game sets it as the loop above exits) still has to be shut down,
+	// or the threads it owns outlive the core.
+	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
 		VMManager::Shutdown(false);
 	if (MTGS::IsOpen())
 	{
@@ -1900,8 +1902,16 @@ RETRO_API void retro_init(void)
 		LibretroCore::kFrameWidth * LibretroCore::kFrameHeight, 0);
 }
 
+RETRO_API void retro_unload_game(void);
+
 RETRO_API void retro_deinit(void)
 {
+	// A frontend that never called retro_unload_game (or is unloading the core right after) would leave the
+	// CPU thread running into dlclose, where destroying a joinable std::thread aborts the whole app. Finish the
+	// shutdown here instead.
+	if (LibretroCore::s_cpu_thread.joinable())
+		retro_unload_game();
+
 	LibretroCore::s_frame_buffer.clear();
 	LibretroCore::s_frame_buffer.shrink_to_fit();
 }
