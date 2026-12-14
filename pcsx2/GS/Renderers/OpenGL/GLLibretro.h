@@ -61,6 +61,7 @@ namespace GLLibretro
 	inline void PublishFrame(const Frame&) {}
 	inline bool ConsumeFrame(Frame*) { return false; }
 	inline bool HasFrame() { return false; }
+	inline bool WaitForFrame(u32) { return false; }
 	inline void SetPacing(bool) {}
 	inline void AbortPacing() {}
 	inline void Shutdown() {}
@@ -105,6 +106,9 @@ namespace GLLibretro
 	void PublishFrame(const Frame& frame);
 	bool ConsumeFrame(Frame* out_frame); // true if a new frame arrived since the last consume
 	bool HasFrame();                     // same, without consuming it
+	// While pacing, waits up to timeout_us for the GS thread to publish a frame.
+	// True if one is ready (or was already).
+	bool WaitForFrame(u32 timeout_us);
 
 	// Frame pacing: when enabled, PublishFrame blocks the GS thread until
 	// retro_run consumes the frame - the frontend's retro_run cadence becomes

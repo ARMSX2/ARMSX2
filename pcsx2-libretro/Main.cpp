@@ -2330,6 +2330,12 @@ RETRO_API void retro_run(void)
 		static u32 last_gl_width = LibretroCore::kFrameWidth;
 		static u32 last_gl_height = LibretroCore::kFrameHeight;
 		GLLibretro::Frame frame;
+		// The GS thread waits in PublishFrame until this picks its frame up, and the
+		// frontend calls retro_run on its own clock. A frame finished just after this
+		// looked would sit there a whole extra frame (a 33 ms frame at 60 fps), so a
+		// frame that is nearly done is waited for. Only while a game runs (pacing on).
+		if (VMManager::GetState() == VMState::Running)
+			GLLibretro::WaitForFrame(10000);
 		if (s_gl_hw_render.get_current_framebuffer && GLLibretro::ConsumeFrame(&frame))
 		{
 			// Sharing objects does not share ordering: the fence is what says
