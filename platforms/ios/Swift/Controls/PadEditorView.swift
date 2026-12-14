@@ -353,6 +353,8 @@ struct PadEditorView: View {
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
                 if !editor.trying { PadEditorPieces(editor: editor) }
             }
+            // Pieces and marks share the pad's left-to-right points.
+            .environment(\.layoutDirection, .leftToRight)
             // A preview is not on the device's screen, so no fold crosses it.
             .onChange(
                 of: PadArea(

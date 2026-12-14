@@ -104,6 +104,8 @@ struct GameScreenView: View {
                             size: CGSize(width: screen.width - padInsets.leading - padInsets.trailing, height: screen.height),
                             analogStickScale: CGFloat(settings.controller.analogStickScale)
                         ) == true)
+                            // The pad leaves the top right free for this, in every language.
+                            .environment(\.layoutDirection, .leftToRight)
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                     }

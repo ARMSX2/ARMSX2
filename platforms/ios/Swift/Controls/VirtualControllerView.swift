@@ -103,6 +103,8 @@ struct VirtualControllerView: View {
 
             }
         }
+        // A DualShock does not mirror in Arabic or Kurdish, and layouts and touch areas are in left-to-right points.
+        .environment(\.layoutDirection, .leftToRight)
         // Prepare mask images before gameplay input so the first press cannot decode/scan on the hot path.
         .onAppear {
             ARMSX2VirtualPadMaskImageCache.prewarm(descriptor: effectiveSkinDescriptor)
