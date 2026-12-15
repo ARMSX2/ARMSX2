@@ -2044,8 +2044,16 @@ set_source_files_properties(PrecompiledHeader.cpp PROPERTIES HEADER_FILE_ONLY TR
 # FPU.cpp has no fusion sites left: its COP1 arithmetic no longer runs through
 # host floats (eeMulAccumulate and friends). It stays on the list to keep that
 # true.
+#
+# The recompilers call the float model in these two files mid-block and spill
+# only the vector registers each function is declared to reach
+# (EeFpuModelCall-arm64.h), none at all for the multiply. clang 22's SLP
+# vectoriser turns the integer code of eeMulArray into q0-q5 and overwrites the
+# caller's live floats. -mno-implicit-float keeps vector registers out of code
+# that does not ask for them. It is an attribute on each function, so it holds
+# in the LTO link, where -fno-slp-vectorize is forgotten.
 if(NOT MSVC)
-	set_source_files_properties(VUops.cpp FPU.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+	set_source_files_properties(VUops.cpp FPU.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-mno-implicit-float")
 endif()
 
 # The RAISR upscaler's scalar and NEON paths must round identically, so the only fused
