@@ -17,7 +17,7 @@
 // VU0's) has not regenerated yet. The zero bytes decode as UDF: SIGILL at the
 // start of the microVU1 code region (field reports, 2026-11).
 //
-// The first two tests run that sequence in a forked child: session one leaves
+// The first two tests run that sequence in a child process: session one leaves
 // VU1 busy, the test environment is shut down the way CPUThreadShutdown does it
 // (recompilers, then SysMemory::Release), and session two is brought up the way
 // CPUThreadInitialize and VMManager::Initialize do it, calling the production
@@ -25,6 +25,10 @@
 // signal guard turns a fault into a test failure and reports where in the
 // microVU1 region it landed. The third test pins the flush the reset exists
 // for: MTVU switched on with a VU1 program genuinely mid-run still finishes it.
+//
+// The child is this binary run again (a threadsafe death test), not a forked
+// copy of the process. CpuMicroVU1.Shutdown joins the VU1 thread, and a forked
+// copy has no VU1 thread to join, so there the join can wait forever.
 
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuTestHarness.h"
@@ -41,11 +45,10 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
-#include <cerrno>
 #include <csetjmp>
 #include <csignal>
-#include <sys/wait.h>
-#include <unistd.h>
+#include <cstdio>
+#include <cstdlib>
 #endif
 
 namespace mvu_test_hooks
@@ -163,19 +166,14 @@ private:
 	static inline volatile uptr s_address = 0;
 };
 
-// What the child reports back to the test.
-struct SecondBootResult
+// What the child says about a failed check goes to stderr: gtest prints a
+// child's stderr when its exit code is not the expected one.
+bool Check(bool ok, const char* failure)
 {
-	bool forked = false;
-	bool session_one_ok = false; // VU1 left busy (and a resume parked, if asked)
-	bool bit_survived_release = false;
-	bool allocated = false;
-	int signal = 0;
-	uptr fault_address = 0;
-	uptr vu1_rec = 0;
-	bool vu1_busy_after_cache_clear = false;
-	bool program_ran = false;
-};
+	if (!ok)
+		std::fprintf(stderr, "%s\n", failure);
+	return ok;
+}
 
 // Session one: VU1's dispatcher generated under the session's MTVU setting, the
 // loop program loaded and marked running. With parked_resume, a starved
@@ -200,14 +198,14 @@ bool LeaveVu1Busy(bool mtvu, bool parked_resume)
 
 // Session one, then the end of the CPU thread session the way
 // CPUThreadShutdown does it, then a second session the way
-// CPUThreadInitialize + VMManager::Initialize bring one up.
-SecondBootResult SecondBootInThisProcess(bool mtvu_session_one, bool parked_resume)
+// CPUThreadInitialize + VMManager::Initialize bring one up. Releasing and
+// re-mapping the code memory leaves the rest of the generated code (the VIF
+// unpackers, cached thunks) pointing at zeroes, so this runs in a child
+// process. Returns the child's exit code.
+int SecondBoot(bool mtvu_session_one, bool parked_resume)
 {
-	SecondBootResult r;
-	r.forked = true;
-	r.session_one_ok = LeaveVu1Busy(mtvu_session_one, parked_resume);
-	if (!r.session_one_ok)
-		return r;
+	if (!Check(LeaveVu1Busy(mtvu_session_one, parked_resume), "precondition: session one must end with VU1 busy"))
+		return EXIT_FAILURE;
 
 	// The loop program as session one loaded it, for session two to run.
 	u8 program[0x100];
@@ -215,17 +213,16 @@ SecondBootResult SecondBootInThisProcess(bool mtvu_session_one, bool parked_resu
 
 	// CPUThreadShutdown: ShutdownCPUProviders, then SysMemory::Release.
 	RecompilerTestEnvironment::Shutdown();
-	r.bit_survived_release = Vu1Busy();
+	if (!Check(Vu1Busy(), "precondition: VPU_STAT outlives the released VM memory"))
+		return EXIT_FAILURE;
 
 	// CPUThreadInitialize: SysMemory::Allocate, then InitializeCPUProviders.
-	r.allocated = SysMemory::Allocate();
-	if (!r.allocated)
-		return r;
+	if (!Check(SysMemory::Allocate(), "SysMemory::Allocate failed for the second session"))
+		return EXIT_FAILURE;
 	recCpu.Reserve();
 	psxRec.Reserve();
 	CpuMicroVU0.Reserve();
 	CpuMicroVU1.Reserve();
-	r.vu1_rec = reinterpret_cast<uptr>(SysMemory::GetVU1Rec());
 
 	// VMManager::Initialize with every recompiler and MTVU on:
 	// UpdateCPUImplementations, ClearCPUExecutionCaches, SysMemory::Reset.
@@ -235,12 +232,15 @@ SecondBootResult SecondBootInThisProcess(bool mtvu_session_one, bool parked_resu
 	CpuVU0 = &CpuMicroVU0;
 	CpuVU1 = &CpuMicroVU1;
 	const FaultGuard::Result fault = FaultGuard::Run([] { VMManager::Internal::ClearCPUExecutionCaches(); });
-	r.signal = fault.signal;
-	r.fault_address = fault.address;
-	if (r.signal != 0)
-		return r;
+	if (fault.signal != 0)
+	{
+		std::fprintf(stderr,
+			"the second boot's ClearCPUExecutionCaches faulted with signal %d at microVU1 code region +0x%zx (address 0x%zx)\n",
+			fault.signal, fault.address - reinterpret_cast<uptr>(SysMemory::GetVU1Rec()), fault.address);
+		return EXIT_FAILURE;
+	}
 
-	r.vu1_busy_after_cache_clear = Vu1Busy();
+	const bool busy_cleared = Check(!Vu1Busy(), "the stale VU1-busy bit must not survive the cache clear");
 	SysMemory::Reset();
 
 	// The new session's VU1 runs a program to its end. (On MTVU the end does
@@ -251,66 +251,9 @@ SecondBootResult SecondBootInThisProcess(bool mtvu_session_one, bool parked_resu
 		vuRegs[1].VF[1].UL[i] = 0x3F800000u;
 	SeedVu1Dispatch(0);
 	CpuMicroVU1.Execute(4096);
-	r.program_ran = (vuRegs[1].VI[vi::vi5].UL & 0xFFFFu) == 4u &&
-		(vuRegs[1].VI[vi::vi2].UL & 0xFFFFu) == 0x55u;
-	return r;
-}
-
-// Releasing and re-mapping the code memory would leave every other suite's
-// generated code (the VIF unpackers, cached thunks) pointing at zeroes, so the
-// two sessions run in a forked child and the result comes back over a pipe.
-SecondBootResult SecondBoot(bool mtvu_session_one, bool parked_resume)
-{
-	SecondBootResult r;
-	int fds[2];
-	if (pipe(fds) != 0)
-		return r;
-
-	const pid_t pid = fork();
-	if (pid == 0)
-	{
-		close(fds[0]);
-		const SecondBootResult child = SecondBootInThisProcess(mtvu_session_one, parked_resume);
-		const ssize_t written = write(fds[1], &child, sizeof(child));
-		_exit(written == static_cast<ssize_t>(sizeof(child)) ? 0 : 1);
-	}
-
-	close(fds[1]);
-	if (pid > 0)
-	{
-		ssize_t got = 0;
-		while (got < static_cast<ssize_t>(sizeof(r)))
-		{
-			const ssize_t n = read(fds[0], reinterpret_cast<u8*>(&r) + got, sizeof(r) - got);
-			if (n > 0)
-				got += n;
-			else if (n == 0 || errno != EINTR)
-				break;
-		}
-		if (got != static_cast<ssize_t>(sizeof(r)))
-			r = {};
-		int status = 0;
-		waitpid(pid, &status, 0);
-	}
-	close(fds[0]);
-	return r;
-}
-
-void ExpectCleanSecondBoot(const SecondBootResult& r)
-{
-	ASSERT_TRUE(r.forked) << "the second-boot child did not report back";
-	ASSERT_TRUE(r.session_one_ok) << "precondition: session one must end with VU1 busy";
-	ASSERT_TRUE(r.bit_survived_release) << "precondition: VPU_STAT outlives the released VM memory";
-	ASSERT_TRUE(r.allocated) << "SysMemory::Allocate failed for the second session";
-	EXPECT_EQ(r.signal, 0)
-		<< "the second boot's ClearCPUExecutionCaches faulted with signal " << r.signal
-		<< " at microVU1 code region +0x" << std::hex << (r.fault_address - r.vu1_rec)
-		<< " (address 0x" << r.fault_address << ")";
-	if (r.signal != 0)
-		return;
-	EXPECT_FALSE(r.vu1_busy_after_cache_clear)
-		<< "the stale VU1-busy bit must not survive the cache clear";
-	EXPECT_TRUE(r.program_ran) << "the second session's VU1 did not run a program to its end";
+	const bool program_ran = Check((vuRegs[1].VI[vi::vi5].UL & 0xFFFFu) == 4u && (vuRegs[1].VI[vi::vi2].UL & 0xFFFFu) == 0x55u,
+		"the second session's VU1 did not run a program to its end");
+	return (busy_cleared && program_ran) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 #endif // __linux__
@@ -326,7 +269,9 @@ TEST(MvuSecondBoot, StaleMtvuBusyBitDoesNotCallIntoReleasedCode)
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
 	ASSERT_TRUE(EmuConfig.Cpu.Recompiler.EnableVU0 && EmuConfig.Cpu.Recompiler.EnableVU1);
 	RecordingOffScope recording_off;
-	ExpectCleanSecondBoot(SecondBoot(/*mtvu_session_one=*/true, /*parked_resume=*/false));
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+	EXPECT_EXIT(std::_Exit(SecondBoot(/*mtvu_session_one=*/true, /*parked_resume=*/false)),
+		::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 // Session one without MTVU, VU1 stopped mid-program on its cycle budget with a
@@ -339,7 +284,9 @@ TEST(MvuSecondBoot, StaleParkedVu1ResumeDoesNotCallIntoReleasedCode)
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
 	ASSERT_TRUE(EmuConfig.Cpu.Recompiler.EnableVU0 && EmuConfig.Cpu.Recompiler.EnableVU1);
 	RecordingOffScope recording_off;
-	ExpectCleanSecondBoot(SecondBoot(/*mtvu_session_one=*/false, /*parked_resume=*/true));
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+	EXPECT_EXIT(std::_Exit(SecondBoot(/*mtvu_session_one=*/false, /*parked_resume=*/true)),
+		::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 #endif // __linux__
