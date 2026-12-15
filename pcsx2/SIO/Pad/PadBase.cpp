@@ -3,6 +3,9 @@
 
 #include "SIO/Pad/PadBase.h"
 
+#include "Common.h"
+#include "R3000A.h"
+
 PadBase::PadBase(u8 unifiedSlot, size_t ejectTicks)
 {
 	this->unifiedSlot = unifiedSlot;
@@ -20,6 +23,21 @@ void PadBase::FullReset()
 {
 	this->isInConfig = false;
 	this->currentMode = Pad::Mode::DIGITAL;
+}
+
+u32 PadBase::PollButtons()
+{
+	if (commandBytesReceived == 3)
+	{
+		// A guest that has not polled for a tenth of a second was not reading the pad (a load, an IOP reboot). A tap
+		// made in that time is gone on the console, and must not turn up when the polls start again.
+		const u64 now = psxRegs.cycle;
+		if (now - lastPollCycle > PSXCLK / 10)
+			buttons.ForgetUnread();
+		lastPollCycle = now;
+		polledButtons = buttons.Read();
+	}
+	return polledButtons;
 }
 
 bool PadBase::Freeze(StateWrapper& sw)

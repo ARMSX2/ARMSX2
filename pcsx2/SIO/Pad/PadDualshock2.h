@@ -61,8 +61,11 @@ private:
 		bool ryInvert = false;
 	};
 
-	SharedWord::Relaxed<u32> buttons{0xffffffffu};
 	Analogs analogs;
+	// The pressure of each button's latest press. A release does not zero it, because the guest may not have read
+	// the press yet; for a button the guest reads as up it gets 0.
+	std::array<SharedWord::Relaxed<u8>, 16> pressPressure = {};
+	std::array<SharedWord::Relaxed<u8>, 16> pressPeak = {}; // the strongest pressure of that press so far
 
 	// While a script, a client or a recording holds the pad (PadScript.h), the game reads these instead of the
 	// player's input above, which keeps arriving and is read again on release. Written and read where the IOP
@@ -123,6 +126,11 @@ private:
 		// remainder are analogs and not used here
 	}};
 
+	/// The host's write of one button: up, or down with this pressure.
+	void SetButton(u32 index, bool down, u8 pressure);
+	/// The pressure byte of a button, given the poll's buttons (active low).
+	u8 PollPressure(u32 polled, u32 index) const;
+
 	void ConfigLog();
 
 	u8 Mystery(u8 commandByte);
@@ -178,7 +186,7 @@ public:
 	u8 GetPressure(u32 index) const override;
 	bool IsAnalogLightEnabled() const override;
 	bool IsAnalogLocked() const override;
-	bool CapturePlayerInput(PadScript::PadFrame* out) const override;
+	bool CapturePlayerInput(PadScript::PadFrame* out) override;
 	void SetHeldInput(const PadScript::PadFrame* state) override;
 
 	bool Freeze(StateWrapper& sw) override;

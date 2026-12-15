@@ -111,7 +111,7 @@ u8 PadPopn::ButtonQuery(u8 commandByte)
 
 u8 PadPopn::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = PollButtons() & ~IDENTITY_BITS;
 
 	switch (commandBytesReceived)
 	{
@@ -378,14 +378,7 @@ void PadPopn::Set(u32 index, float value)
 
 	this->rawInputs[index] = static_cast<u8>(std::clamp(value * 255.0f, 0.0f, 255.0f));
 
-	if (value)
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], value);
 }
 
 void PadPopn::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right)
@@ -396,14 +389,7 @@ void PadPopn::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value)
 {
 	this->rawInputs[index] = std::get<1>(value);
 
-	if (std::get<0>(value))
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], std::get<0>(value));
 }
 
 void PadPopn::SetAxisScale(float deadzone, float scale)
@@ -466,12 +452,7 @@ std::tuple<u8, u8> PadPopn::GetRawRightAnalog() const
 
 u32 PadPopn::GetButtons() const
 {
-	// A quirk of the Pop'n controller, the "D-Pad" left right and down buttons are always pressed.
-	// Likely this was a simple way to identify their controllers by always reporting this button combination,
-	// since it was both impossible for a normal pad to do and quite impractical to imitate without
-	// some level of hardware tampering. This also meant they could just have the pad identify as a seemingly
-	// normal PS1 digital pad to work with the standard pad libraries across the board.
-	return buttons & ~(0xE000);
+	return buttons.HostState() & ~IDENTITY_BITS;
 }
 
 u8 PadPopn::GetPressure(u32 index) const

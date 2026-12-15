@@ -368,6 +368,8 @@ void VMManager::SetState(VMState state)
 		{
 			PerformanceMetrics::Reset();
 			ResetFrameLimiter();
+			// What the player tapped while paused was not for the game.
+			Pad::ForgetUnreadPresses();
 			AutoTune::OnResumed();
 		}
 

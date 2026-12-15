@@ -44,7 +44,6 @@ private:
 		SharedWord::Relaxed<u8> twist{0x80};
 	};
 
-	SharedWord::Relaxed<u32> buttons{0xffffffffu};
 	Analogs analogs;
 
 	bool commandStage = false;

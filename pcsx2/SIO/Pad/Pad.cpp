@@ -598,6 +598,15 @@ void Pad::ResetAllControllerInputs()
 		ResetControllerInputs(port);
 }
 
+void Pad::ForgetUnreadPresses()
+{
+	for (const std::unique_ptr<PadBase>& pad : s_controllers)
+	{
+		if (pad)
+			pad->ForgetUnreadPresses();
+	}
+}
+
 bool Pad::Freeze(StateWrapper& sw)
 {
 	if (sw.IsReading())

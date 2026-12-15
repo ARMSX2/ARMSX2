@@ -213,7 +213,7 @@ u8 PadDualshock2::ButtonQuery(u8 commandByte)
 
 u8 PadDualshock2::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = held.on ? held.buttons.Load() : PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -280,29 +280,29 @@ u8 PadDualshock2::Poll(u8 commandByte)
 			g_Sio0.SetAcknowledge(false);
 			return GetPressure(Inputs::PAD_L_UP);
 		case 9:
-			return IsButtonBitSet(buttons, 13) ? GetPressure(Inputs::PAD_RIGHT) : 0;
+			return PollPressure(buttons, Inputs::PAD_RIGHT);
 		case 10:
-			return IsButtonBitSet(buttons, 15) ? GetPressure(Inputs::PAD_LEFT) : 0;
+			return PollPressure(buttons, Inputs::PAD_LEFT);
 		case 11:
-			return IsButtonBitSet(buttons, 12) ? GetPressure(Inputs::PAD_UP) : 0;
+			return PollPressure(buttons, Inputs::PAD_UP);
 		case 12:
-			return IsButtonBitSet(buttons, 14) ? GetPressure(Inputs::PAD_DOWN) : 0;
+			return PollPressure(buttons, Inputs::PAD_DOWN);
 		case 13:
-			return IsButtonBitSet(buttons, 4) ? GetPressure(Inputs::PAD_TRIANGLE) : 0;
+			return PollPressure(buttons, Inputs::PAD_TRIANGLE);
 		case 14:
-			return IsButtonBitSet(buttons, 5) ? GetPressure(Inputs::PAD_CIRCLE) : 0;
+			return PollPressure(buttons, Inputs::PAD_CIRCLE);
 		case 15:
-			return IsButtonBitSet(buttons, 6) ? GetPressure(Inputs::PAD_CROSS) : 0;
+			return PollPressure(buttons, Inputs::PAD_CROSS);
 		case 16:
-			return IsButtonBitSet(buttons, 7) ? GetPressure(Inputs::PAD_SQUARE) : 0;
+			return PollPressure(buttons, Inputs::PAD_SQUARE);
 		case 17:
-			return IsButtonBitSet(buttons, 2) ? GetPressure(Inputs::PAD_L1) : 0;
+			return PollPressure(buttons, Inputs::PAD_L1);
 		case 18:
-			return IsButtonBitSet(buttons, 3) ? GetPressure(Inputs::PAD_R1) : 0;
+			return PollPressure(buttons, Inputs::PAD_R1);
 		case 19:
-			return IsButtonBitSet(buttons, 0) ? GetPressure(Inputs::PAD_L2) : 0;
+			return PollPressure(buttons, Inputs::PAD_L2);
 		case 20:
-			return IsButtonBitSet(buttons, 1) ? GetPressure(Inputs::PAD_R2) : 0;
+			return PollPressure(buttons, Inputs::PAD_R2);
 	}
 	
 	Console.Warning("%s(%02X) Did not reach a valid return path! Returning zero as a failsafe!", __FUNCTION__, commandByte);
@@ -707,32 +707,19 @@ void PadDualshock2::Set(u32 index, float value)
 	{
 		const float s_value = std::clamp(value, 0.0f, 1.0f);
 		const float dz_value = (this->buttonDeadzone > 0.0f && s_value < this->buttonDeadzone) ? 0.0f : s_value;
-		this->rawInputs[index] = static_cast<u8>(dz_value * 255.0f);
-		if (dz_value > 0.0f)
-			this->buttons &= ~(1u << bitmaskMapping[index]);
-		else
-			this->buttons |= (1u << bitmaskMapping[index]);
+		SetButton(index, dz_value > 0.0f, static_cast<u8>(dz_value * 255.0f));
 	}
 	else
 	{
 		// Don't affect L2/R2, since they are analog on most pads.
-		const float pMod = ((this->buttons & (1u << Inputs::PAD_PRESSURE)) == 0 && !IsTriggerKey(index)) ? this->pressureModifier : 1.0f;
+		const float pMod = (this->buttons.IsDown(Inputs::PAD_PRESSURE) && !IsTriggerKey(index)) ? this->pressureModifier : 1.0f;
 		const float dzValue = (value < this->buttonDeadzone) ? 0.0f : value;
-		this->rawInputs[index] = static_cast<u8>(std::clamp(dzValue * pMod * 255.0f, 0.0f, 255.0f));
-
-		if (dzValue > 0.0f)
-		{
-			this->buttons &= ~(1u << bitmaskMapping[index]);
-		}
-		else
-		{
-			this->buttons |= (1u << bitmaskMapping[index]);
-		}
+		SetButton(index, dzValue > 0.0f, static_cast<u8>(std::clamp(dzValue * pMod * 255.0f, 0.0f, 255.0f)));
 
 		// Adjust pressure of all other face buttons which are active when pressure modifier is pressed..
 		if (index == Inputs::PAD_PRESSURE)
 		{
-			const float adjustPMod = ((this->buttons & (1u << Inputs::PAD_PRESSURE)) == 0) ? this->pressureModifier : (1.0f / this->pressureModifier);
+			const float adjustPMod = this->buttons.IsDown(Inputs::PAD_PRESSURE) ? this->pressureModifier : (1.0f / this->pressureModifier);
 
 			for (u32 i = 0; i < Inputs::LENGTH; i++)
 			{
@@ -744,6 +731,11 @@ void PadDualshock2::Set(u32 index, float value)
 				// We add 0.5 here so that the round trip between 255->127->255 when applying works as expected.
 				const float add = (this->rawInputs[i] != 0) ? 0.5f : 0.0f;
 				this->rawInputs[i] = static_cast<u8>(std::clamp((static_cast<float>(this->rawInputs[i]) + add) * adjustPMod, 0.0f, 255.0f));
+				if (i < pressPressure.size() && this->buttons.IsDown(bitmaskMapping[i]))
+				{
+					this->pressPressure[i] = this->rawInputs[i].Load();
+					this->pressPeak[i] = this->rawInputs[i].Load();
+				}
 			}
 		}
 
@@ -790,16 +782,34 @@ void PadDualshock2::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tupl
 
 void PadDualshock2::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value)
 {
-	this->rawInputs[index] = std::get<1>(value);
+	SetButton(index, std::get<0>(value), std::get<1>(value));
+}
 
-	if (std::get<0>(value))
+void PadDualshock2::SetButton(u32 index, bool down, u8 pressure)
+{
+	const u32 bit = bitmaskMapping[index];
+	this->rawInputs[index] = pressure;
+	if (index < pressPressure.size())
 	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
+		if (down)
+		{
+			this->pressPeak[index] = this->buttons.IsDown(bit) ? std::max(this->pressPeak[index].Load(), pressure) : pressure;
+			this->pressPressure[index] = pressure;
+		}
+		else if (this->buttons.IsUnread(bit))
+		{
+			// The guest has yet to read this tap. The last value of a quick trigger pull is near zero.
+			this->pressPressure[index] = this->pressPeak[index].Load();
+		}
 	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bit, down);
+}
+
+u8 PadDualshock2::PollPressure(u32 polled, u32 index) const
+{
+	if (!IsButtonBitSet(polled, bitmaskMapping[index]))
+		return 0;
+	return held.on ? held.pressure[index] : pressPressure[index];
 }
 
 void PadDualshock2::SetAxisScale(float deadzone, float scale)
@@ -913,7 +923,7 @@ u32 PadDualshock2::GetButtons() const
 {
 	if (held.on) [[unlikely]]
 		return held.buttons;
-	return buttons;
+	return buttons.HostState();
 }
 
 u8 PadDualshock2::GetPressure(u32 index) const
@@ -937,16 +947,16 @@ u8 PadDualshock2::GetPressure(u32 index) const
 	}
 }
 
-bool PadDualshock2::CapturePlayerInput(PadScript::PadFrame* out) const
+bool PadDualshock2::CapturePlayerInput(PadScript::PadFrame* out)
 {
 	PadScript::PadFrame frame;
-	const u32 player_buttons = buttons;
+	const u32 player_buttons = buttons.Read();
 	for (u32 i = 0; i < PadScript::NUM_BUTTONS; i++)
 	{
 		if (player_buttons & (1u << bitmaskMapping[i]))
 			continue;
 		frame.pressed |= static_cast<u16>(1u << i);
-		frame.pressure[i] = rawInputs[i];
+		frame.pressure[i] = pressPressure[i];
 	}
 	frame.lx = analogs.lx;
 	frame.ly = analogs.ly;
@@ -960,6 +970,8 @@ void PadDualshock2::SetHeldInput(const PadScript::PadFrame* state)
 {
 	if (!state)
 	{
+		// The player's taps under the hold were not for the guest.
+		buttons.ForgetUnread();
 		held.on = false;
 		return;
 	}

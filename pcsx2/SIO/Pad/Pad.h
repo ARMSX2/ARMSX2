@@ -70,6 +70,9 @@ namespace Pad
 	void ResetControllerInputs(u32 controller);
 	void ResetAllControllerInputs();
 
+	// Drops the button presses the guest has not read yet, on every pad. Buttons the player holds stay pressed.
+	void ForgetUnreadPresses();
+
 	bool Freeze(StateWrapper& sw);
 
 	// Sets the state of the specified macro button.

@@ -578,6 +578,7 @@ set(pcsx2PADSources
 set(pcsx2PADHeaders
 	SIO/Pad/Pad.h
 	SIO/Pad/PadBase.h
+	SIO/Pad/PadButtons.h
 	SIO/Pad/PadDualshock2.h
 	SIO/Pad/PadGuitar.h
 	SIO/Pad/PadJogcon.h

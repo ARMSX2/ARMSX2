@@ -48,7 +48,13 @@ private:
 		bool ryInvert = false;
 	};
 
-	SharedWord::Relaxed<u32> buttons{0xffffffffu};
+	// A quirk of the Pop'n controller, the "D-Pad" left right and down buttons are always pressed.
+	// Likely this was a simple way to identify their controllers by always reporting this button combination,
+	// since it was both impossible for a normal pad to do and quite impractical to imitate without
+	// some level of hardware tampering. This also meant they could just have the pad identify as a seemingly
+	// normal PS1 digital pad to work with the standard pad libraries across the board.
+	static constexpr u32 IDENTITY_BITS = 0xE000;
+
 	Analogs analogs;
 	// Analog button can be held without changing its state.
 	// We track here if it is currently held down, to avoid flipping in

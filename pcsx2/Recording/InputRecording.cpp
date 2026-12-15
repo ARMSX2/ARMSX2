@@ -187,6 +187,11 @@ void InputRecording::handleControllerDataUpdate()
 		// Log the data we have gathered, useful for debugging our use-case
 		frameData.LogPadData();
 	}
+
+	// The file has the pads as they are at this point of each frame, so that is what the game has to read, when
+	// recording and when replaying.
+	if (m_is_active)
+		Pad::ForgetUnreadPresses();
 }
 
 void InputRecording::saveControllerData(const PadData& data, const int port, const int slot)

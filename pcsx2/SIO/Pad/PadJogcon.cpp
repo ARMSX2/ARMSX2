@@ -92,7 +92,7 @@ u8 PadJogcon::ButtonQuery(u8 commandByte)
 
 u8 PadJogcon::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -341,14 +341,7 @@ void PadJogcon::Set(u32 index, float value)
 	}
 
 	this->rawInputs[index] = static_cast<u8>(std::clamp(value * 255.0f, 0.0f, 255.0f));
-	if (this->rawInputs[index] > 0.0f)
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], this->rawInputs[index] > 0.0f);
 }
 
 void PadJogcon::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right)
@@ -360,14 +353,7 @@ void PadJogcon::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value
 {
 	this->rawInputs[index] = std::get<1>(value);
 
-	if (std::get<0>(value))
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], std::get<0>(value));
 }
 
 void PadJogcon::SetAxisScale(float deadzone, float scale)
@@ -446,7 +432,7 @@ std::tuple<u8, u8> PadJogcon::GetRawRightAnalog() const
 
 u32 PadJogcon::GetButtons() const
 {
-	return buttons;
+	return buttons.HostState();
 }
 
 u8 PadJogcon::GetPressure(u32 index) const

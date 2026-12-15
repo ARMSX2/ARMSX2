@@ -361,7 +361,7 @@ namespace PadScript
 
 		std::optional<PadFrame> SamplePlayer(u32 pad)
 		{
-			const PadBase* const base = Pad::GetPad(static_cast<u8>(pad));
+			PadBase* const base = Pad::GetPad(static_cast<u8>(pad));
 			PadFrame frame;
 			if (base && base->CapturePlayerInput(&frame))
 				return frame;
