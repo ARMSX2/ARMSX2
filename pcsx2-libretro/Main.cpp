@@ -801,7 +801,7 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 		}
 	}
 
-	if (VMManager::HasValidVM())
+	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
 		VMManager::Shutdown(false);
 	if (MTGS::IsOpen())
 	{
