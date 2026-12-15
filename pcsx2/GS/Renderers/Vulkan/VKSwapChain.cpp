@@ -1062,29 +1062,26 @@ bool VKSwapChain::CreateSwapChain()
 		m_images.push_back(std::move(texture));
 	}
 
-	m_current_semaphore = 0;
-	for (u32 i = 0; i < NUM_SEMAPHORES; i++)
-	{
-		ImageSemaphores& sema = m_semaphores[i];
-
+	const auto CreateSemaphore = [](VkSemaphore* semaphore) {
 		const VkSemaphoreCreateInfo semaphore_info = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, nullptr, 0};
-		res = vkCreateSemaphore(
-			GSDeviceVK::GetInstance()->GetDevice(), &semaphore_info, nullptr, &sema.available_semaphore);
-		if (res != VK_SUCCESS)
-		{
-			LOG_VULKAN_ERROR(res, "vkCreateSemaphore failed: ");
-			return false;
-		}
+		const VkResult create_res =
+			vkCreateSemaphore(GSDeviceVK::GetInstance()->GetDevice(), &semaphore_info, nullptr, semaphore);
+		if (create_res != VK_SUCCESS)
+			LOG_VULKAN_ERROR(create_res, "vkCreateSemaphore failed: ");
+		return (create_res == VK_SUCCESS);
+	};
 
-		res = vkCreateSemaphore(
-			GSDeviceVK::GetInstance()->GetDevice(), &semaphore_info, nullptr, &sema.rendering_finished_semaphore);
-		if (res != VK_SUCCESS)
-		{
-			LOG_VULKAN_ERROR(res, "vkCreateSemaphore failed: ");
-			vkDestroySemaphore(GSDeviceVK::GetInstance()->GetDevice(), sema.available_semaphore, nullptr);
-			sema.available_semaphore = VK_NULL_HANDLE;
+	m_current_semaphore = 0;
+	m_rendering_finished_semaphores.resize(m_images.size(), VK_NULL_HANDLE);
+	for (VkSemaphore& semaphore : m_available_semaphores)
+	{
+		if (!CreateSemaphore(&semaphore))
 			return false;
-		}
+	}
+	for (VkSemaphore& semaphore : m_rendering_finished_semaphores)
+	{
+		if (!CreateSemaphore(&semaphore))
+			return false;
 	}
 
 	return true;
@@ -1112,14 +1109,12 @@ void VKSwapChain::DestroySwapChainImages()
 		it->Destroy(false);
 	}
 	m_images.clear();
-	for (auto& it : m_semaphores)
-	{
-		if (it.rendering_finished_semaphore != VK_NULL_HANDLE)
-			vkDestroySemaphore(GSDeviceVK::GetInstance()->GetDevice(), it.rendering_finished_semaphore, nullptr);
-		if (it.available_semaphore != VK_NULL_HANDLE)
-			vkDestroySemaphore(GSDeviceVK::GetInstance()->GetDevice(), it.available_semaphore, nullptr);
-	}
-	m_semaphores = {};
+	for (VkSemaphore semaphore : m_rendering_finished_semaphores)
+		vkDestroySemaphore(GSDeviceVK::GetInstance()->GetDevice(), semaphore, nullptr);
+	for (VkSemaphore semaphore : m_available_semaphores)
+		vkDestroySemaphore(GSDeviceVK::GetInstance()->GetDevice(), semaphore, nullptr);
+	m_rendering_finished_semaphores.clear();
+	m_available_semaphores = {};
 
 	m_image_acquire_result.reset();
 }
@@ -1154,7 +1149,7 @@ VkResult VKSwapChain::AcquireNextImage()
 		return VK_ERROR_SURFACE_LOST_KHR;
 
 	// Use a different semaphore for each image.
-	m_current_semaphore = (m_current_semaphore + 1) % static_cast<u32>(m_semaphores.size());
+	m_current_semaphore = (m_current_semaphore + 1) % static_cast<u32>(m_available_semaphores.size());
 
 	const bool stats = s_stats_enabled.load(std::memory_order_relaxed);
 	const Common::Timer::Value t_start = stats ? Common::Timer::GetCurrentValue() : 0;
@@ -1170,7 +1165,7 @@ VkResult VKSwapChain::AcquireNextImage()
 	// ms), so this cannot trip during normal rendering.
 	static constexpr u64 ACQUIRE_TIMEOUT_NS = 2'000'000'000ull;
 	VkResult res = vkAcquireNextImageKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain,
-		ACQUIRE_TIMEOUT_NS, m_semaphores[m_current_semaphore].available_semaphore, VK_NULL_HANDLE,
+		ACQUIRE_TIMEOUT_NS, m_available_semaphores[m_current_semaphore], VK_NULL_HANDLE,
 		&m_current_image);
 	if (stats)
 	{

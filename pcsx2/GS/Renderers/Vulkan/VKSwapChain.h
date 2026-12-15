@@ -91,21 +91,12 @@ public:
 	/// back rather than whatever m_current_image happens to be.
 	__fi VkImage GetImage(u32 index) const { return m_images[index]->GetImage(); }
 	__fi GSTextureVK* GetTexture(u32 index) { return m_images[index].get(); }
-	__fi VkSemaphore GetImageAvailableSemaphore() const
-	{
-		return m_semaphores[m_current_semaphore].available_semaphore;
-	}
-	__fi const VkSemaphore* GetImageAvailableSemaphorePtr() const
-	{
-		return &m_semaphores[m_current_semaphore].available_semaphore;
-	}
-	__fi VkSemaphore GetRenderingFinishedSemaphore() const
-	{
-		return m_semaphores[m_current_semaphore].rendering_finished_semaphore;
-	}
+	__fi VkSemaphore GetImageAvailableSemaphore() const { return m_available_semaphores[m_current_semaphore]; }
+	__fi const VkSemaphore* GetImageAvailableSemaphorePtr() const { return &m_available_semaphores[m_current_semaphore]; }
+	__fi VkSemaphore GetRenderingFinishedSemaphore() const { return m_rendering_finished_semaphores[m_current_image]; }
 	__fi const VkSemaphore* GetRenderingFinishedSemaphorePtr() const
 	{
-		return &m_semaphores[m_current_semaphore].rendering_finished_semaphore;
+		return &m_rendering_finished_semaphores[m_current_image];
 	}
 
 	VkFormat GetTextureFormat() const;
@@ -151,12 +142,6 @@ private:
 
 	void DestroySurface();
 
-	struct ImageSemaphores
-	{
-		VkSemaphore available_semaphore;
-		VkSemaphore rendering_finished_semaphore;
-	};
-
 	WindowInfo m_window_info;
 
 	VkSurfaceKHR m_surface = VK_NULL_HANDLE;
@@ -165,7 +150,10 @@ private:
 	std::vector<std::unique_ptr<GSTextureVK>> m_images;
 	u32 m_extra_acquirable_images = 0;
 	bool m_sized_for_frame_generation = false;
-	std::array<ImageSemaphores, NUM_SEMAPHORES> m_semaphores = {};
+	std::array<VkSemaphore, NUM_SEMAPHORES> m_available_semaphores = {};
+	// One for each image. The present waits on it, and nothing says when that wait is over but the image coming back
+	// from vkAcquireNextImageKHR.
+	std::vector<VkSemaphore> m_rendering_finished_semaphores;
 
 	u32 m_current_image = 0;
 	u32 m_current_semaphore = 0;
