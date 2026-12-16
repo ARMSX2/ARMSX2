@@ -309,6 +309,8 @@ set(pcsx2CDVDSources
 	CDVD/IsoReader.cpp
 	CDVD/OutputIsoFile.cpp
 	CDVD/ChdFileReader.cpp
+	CDVD/ChdWriter.cpp
+	CDVD/ChdWriterImage.cpp
 	CDVD/CsoFileReader.cpp
 	CDVD/GzippedFileReader.cpp
 	CDVD/ThreadedFileReader.cpp
@@ -323,6 +325,7 @@ set(pcsx2CDVDHeaders
 	CDVD/CDVD_internal.h
 	CDVD/CDVDdiscReader.h
 	CDVD/ChdFileReader.h
+	CDVD/ChdWriter.h
 	CDVD/CsoFileReader.h
 	CDVD/FlatFileReader.h
 	CDVD/GzippedFileReader.h

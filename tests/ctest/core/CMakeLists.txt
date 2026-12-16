@@ -1,4 +1,5 @@
 add_pcsx2_test(core_test
+	chd_writer_tests.cpp
 	ee_fpu_regfile_tests.cpp
 	gif_tag_analyze_tests.cpp
 	soundtouch_crosscorr_tests.cpp
