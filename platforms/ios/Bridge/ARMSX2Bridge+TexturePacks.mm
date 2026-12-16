@@ -36,6 +36,12 @@
     return @"";
 }
 
++ (nonnull NSString *)currentGameTitle {
+    if (!VMManager::HasValidVM())
+        return @"";
+    return [NSString stringWithUTF8String:VMManager::GetTitle(false).c_str()] ?: @"";
+}
+
 + (nonnull NSString *)currentTextureSerial {
     if (!VMManager::HasValidVM())
         return @"";

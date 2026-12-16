@@ -234,6 +234,7 @@ enum ARMSX2DeepLinkHandler {
     @objc @discardableResult
     static func handle(_ url: URL) -> Bool {
         Task { @MainActor in
+            if DiscordPresence.shared.handles(url) { return }
             if !ARMSX2DeepLinkHandler.handle(url) {
                 FileImportHandler.shared.handleURL(url)
             }

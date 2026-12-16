@@ -28,7 +28,7 @@ ROW_KINDS_WITHOUT_INFO = {
 SAME_IN_EVERY_LANGUAGE = {
     "60 FPS", "AA1", "ARM64 JIT", "BIOS", "CPU", "DNS", "DNS1", "DNS2", "FPS", "FXAA", "IOP", "JIT",
     "OK", "OSD", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
-    "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial",
+    "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial", "Discord",
     "Bob (BFF)", "Bob (TFF)", "Weave (BFF)", "Weave (TFF)",
     "SEL", "START", "Select", "Start", "Guide / PS",
     "Xbox", "MGS 3", "RetroArch Slang Shaders", "Lottes CRT", "UltraWidescreen / NaturalVision",

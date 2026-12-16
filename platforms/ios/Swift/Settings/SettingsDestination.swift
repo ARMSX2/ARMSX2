@@ -39,6 +39,8 @@ struct SettingsDestination: View {
             SettingsPresetsView()
         case .retroAchievements:
             RetroAchievementsSettingsView()
+        case .discord:
+            DiscordSettingsView()
         case .overlay:
             OverlaySettingsView()
         case .gameController:

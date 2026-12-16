@@ -310,11 +310,20 @@
                 <string>armsx2ios</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>Discord sign-in</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>discord-1531447040435814411</string>
+            </array>
+        </dict>
     </array>
     <key>LSApplicationQueriesSchemes</key>
     <array>
         <string>stikdebug</string>
         <string>stikjit</string>
+        <string>discord</string>
     </array>
     <key>LSRequiresIPhoneOS</key>
     <true/>

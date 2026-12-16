@@ -167,4 +167,5 @@ platforms/android/.kotlin/
 **/libdiscord_partner_sdk.so
 **/discord_partner_sdk.aar
 **/discord_partner_sdk.jar
+**/discord_partner_sdk.xcframework/
 platforms/android/app/src/main/cpp/3rdparty/discord/include/

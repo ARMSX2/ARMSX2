@@ -338,6 +338,8 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 
 // Runtime disc identity
 + (nonnull NSString *)currentDiscIdentity;
+// The running game's GameDB title, or "" with no game.
++ (nonnull NSString *)currentGameTitle;
 // The folder name the texture loader reads, unlike currentDiscIdentity which normalizes it.
 + (nonnull NSString *)currentTextureSerial;
 + (void)reloadTextureReplacements;

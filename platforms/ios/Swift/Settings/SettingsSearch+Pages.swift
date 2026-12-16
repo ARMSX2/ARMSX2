@@ -31,6 +31,8 @@ extension SettingsSearch {
               words: "trophy, achievements, login, account"),
         .init("Hardcore Mode", .retroAchievements, row: "settings.achievements.hardcore",
               words: "hard mode, cheats, save states"),
+        .init("Show the Game in My Status", .discord, row: "settings.discord.show-game",
+              words: "discord, rich presence, friends, playing"),
         .init("Add External Game Folder", .storage, row: "settings.storage.add-folder",
               words: "usb, ssd, external drive, add games"),
         .init("Clear App Cache", .storage, row: "settings.storage.clear-cache",
