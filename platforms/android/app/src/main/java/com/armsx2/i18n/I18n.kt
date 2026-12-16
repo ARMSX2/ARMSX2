@@ -2180,7 +2180,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "setup.step.appData.description.play" to "Where memory cards, save states, and configs are stored. Internal uses your main device storage; SD Card uses a memory card if one is present. (Game ROMs are added separately.)",
     "setup.step.appData.title" to "App Data Folder",
     "setup.copy.title" to "Copy your data to the new folder?",
-    "setup.copy.message" to "Copy memory cards, save states, backups and other game data. Your originals will stay in the current folder. If you skip the copy, only data already in the new folder will be available.",
+    "setup.copy.message" to "Copy memory cards, save states, card backups, covers, game settings, input profiles, cheats, patches, snapshots, arcade data and the RetroAchievements sign-in. Texture packs, shader packs and overlays stay in the current folder. Your originals will stay put. If you skip the copy, only data already in the new folder will be available.",
     "setup.copy.working" to "Preparing the new data folder…",
     "setup.copy.confirm" to "Copy data",
     "setup.copy.skip" to "Switch without copying",

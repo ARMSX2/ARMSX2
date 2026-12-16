@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
 package com.armsx2
 
 import java.io.File
@@ -23,20 +26,38 @@ class AppDataCopyTest {
     }
 
     @Test fun copiesUserDataAndKeepsOriginals() {
-        source.seed("achievements.ini")
         source.seed("bios/bios.bin")
         source.seed("cache/shader")
         assertFalse(AppDataCopy.hasData(source))
+        source.seed("achievements.ini")
+        // achievements.ini is user data: it carries the RetroAchievements sign-in.
+        assertTrue(AppDataCopy.hasData(source))
         val files = listOf("memcards/mcd001.ps2", "memcards/folder/game/data", "sstates/game.p2s",
             "memcard-backups/mcd001.ps2/backup.zip", "gamesettings/game.ini", "arcade/sram")
         files.forEach { source.seed(it) }
         source.resolve(files.first()).writeBytes(ByteArray(8650752) { it.toByte() })
-        assertTrue(AppDataCopy.hasData(source))
         AppDataCopy.copy(source, destination)
         files.forEach { assertArrayEquals(source.resolve(it).readBytes(), destination.resolve(it).readBytes()) }
-        assertFalse(destination.resolve("achievements.ini").exists())
+        assertArrayEquals(source.resolve("achievements.ini").readBytes(),
+            destination.resolve("achievements.ini").readBytes())
         assertFalse(destination.resolve("bios").exists())
         assertFalse(destination.resolve("cache").exists())
+    }
+
+    @Test fun replacesBlankBootCreatedCard() {
+        source.seed("memcards/mcd001.ps2", "real save")
+        destination.resolve("memcards").mkdirs()
+        destination.resolve("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0xFF.toByte() })
+        AppDataCopy.copy(source, destination)
+        assertEquals("real save", destination.resolve("memcards/mcd001.ps2").readText())
+    }
+
+    @Test fun refusesDifferentNonBlankCard() {
+        source.seed("memcards/mcd001.ps2", "source save")
+        destination.resolve("memcards").mkdirs()
+        destination.resolve("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0x11.toByte() })
+        assertThrows(AppDataCopy.Conflict::class.java) { AppDataCopy.copy(source, destination) }
+        assertEquals("source save", source.resolve("memcards/mcd001.ps2").readText())
     }
 
     @Test fun refusesDifferentFilesBeforeCopyingAnything() {

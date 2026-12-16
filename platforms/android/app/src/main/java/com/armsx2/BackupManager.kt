@@ -49,6 +49,10 @@ object BackupManager {
         "armsx2-settings.json", "PCSX2-Android.ini", "achievements.ini",
     )
 
+    /** Root files that hold user data and travel with a folder change (the RetroAchievements
+     *  sign-in token is kept only in achievements.ini). */
+    internal val userRootFiles = listOf("achievements.ini")
+
     /** Named to avoid colliding with `kotlin.Result`, which is a default import. */
     data class BackupResult(val ok: Boolean, val detail: String)
 
