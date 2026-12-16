@@ -35,8 +35,14 @@ class AxisResolverTest {
     // (a) A signed trigger axis rests at -1; travel must still read 0 at rest and 1 at full press.
     @Test fun signedTriggerNormalisesToZeroToOne() {
         assertEquals(0f, AxisResolver.normalizeTrigger(-1f, signed), 1e-4f)
-        assertEquals(0.5f, AxisResolver.normalizeTrigger(0f, signed), 1e-4f)
+        assertEquals(0.75f, AxisResolver.normalizeTrigger(0.5f, signed), 1e-4f)
         assertEquals(1f, AxisResolver.normalizeTrigger(1f, signed), 1e-4f)
+    }
+
+    // (a) Android reports 0 on every axis until the pad sends a change; on a -1..1 axis that
+    // initial 0 means released, not half pressed.
+    @Test fun signedTriggerInitialZeroIsReleased() {
+        assertEquals(0f, AxisResolver.normalizeTrigger(0f, signed), 1e-4f)
     }
 
     // (a) A 0..1 trigger axis passes straight through, and anything past the ends clamps.
@@ -69,6 +75,8 @@ class AxisResolverTest {
         val d = dev(
             MotionEvent.AXIS_Z to signed,
             MotionEvent.AXIS_RZ to signed,
+            MotionEvent.AXIS_RX to signed,
+            MotionEvent.AXIS_RY to signed,
         )
         val r = AxisResolver.resolve(d, none.copy(rightY = MotionEvent.AXIS_RY))
         assertEquals(MotionEvent.AXIS_Z, r.rightX)
@@ -87,11 +95,21 @@ class AxisResolverTest {
         assertEquals(MotionEvent.AXIS_RY, r.rightY)
     }
 
-    // (c) A trigger pick the pad does not expose is absent (-1), not a resting zero.
-    @Test fun missingTriggerAxisResolvesToAbsent() {
-        val d = dev(MotionEvent.AXIS_X to signed, MotionEvent.AXIS_Y to signed)
-        val r = AxisResolver.resolve(d, none.copy(rightTrigger = MotionEvent.AXIS_RZ))
-        assertEquals(-1, r.rightTrigger)
+    // (c) A pick the pad does not expose falls back to the pad's own auto choice instead of
+    // leaving the control dead on another pad.
+    @Test fun missingStickPickFallsBackToAuto() {
+        val d = dev(MotionEvent.AXIS_Z to signed, MotionEvent.AXIS_RZ to signed)
+        val r = AxisResolver.resolve(d, none.copy(rightX = MotionEvent.AXIS_RX))
+        assertEquals(MotionEvent.AXIS_Z, r.rightX)
+        assertEquals(MotionEvent.AXIS_RZ, r.rightY)
+    }
+
+    @Test fun missingTriggerPickFallsBackToAuto() {
+        val d = dev(MotionEvent.AXIS_RZ to unsigned)
+        assertEquals(
+            MotionEvent.AXIS_RZ,
+            AxisResolver.resolve(d, none.copy(rightTrigger = MotionEvent.AXIS_LTRIGGER)).rightTrigger,
+        )
     }
 
     // A trigger pick the pad does expose is honoured.
@@ -142,7 +160,7 @@ class AxisResolverTest {
         assertEquals(MotionEvent.AXIS_RZ, o.rightTrigger)
         o = AxisResolver.applyPick(o, AxisResolver.Slot.LeftTrigger, MotionEvent.AXIS_RZ)
         assertEquals(MotionEvent.AXIS_RZ, o.leftTrigger)
-        assertEquals(0, o.rightTrigger)
+        assertEquals(AxisResolver.AUTO, o.rightTrigger)
     }
 
     // (e) The hand-over is not trigger-only: a stick and a trigger cannot share an explicit axis.
@@ -150,14 +168,22 @@ class AxisResolverTest {
         var o = AxisResolver.applyPick(none, AxisResolver.Slot.RightX, MotionEvent.AXIS_RX)
         o = AxisResolver.applyPick(o, AxisResolver.Slot.LeftX, MotionEvent.AXIS_RX)
         assertEquals(MotionEvent.AXIS_RX, o.leftX)
-        assertEquals(0, o.rightX)
+        assertEquals(AxisResolver.AUTO, o.rightX)
+    }
+
+    // AXIS_X is 0, so it must be storable as an explicit choice separate from Auto (-1).
+    @Test fun pickingAxisXPinsAxisZero() {
+        val o = AxisResolver.applyPick(none, AxisResolver.Slot.RightX, MotionEvent.AXIS_X)
+        assertEquals(MotionEvent.AXIS_X, o.rightX)
+        assertEquals(MotionEvent.AXIS_X, o.get(AxisResolver.Slot.RightX))
+        assertTrue(o.rightX != AxisResolver.AUTO)
     }
 
     // Picking Auto clears only that control and hands nothing back.
     @Test fun pickingAutoClearsOnlyThatSlot() {
         val start = none.copy(leftX = MotionEvent.AXIS_RX, rightX = MotionEvent.AXIS_RY)
-        val o = AxisResolver.applyPick(start, AxisResolver.Slot.LeftX, 0)
-        assertEquals(0, o.leftX)
+        val o = AxisResolver.applyPick(start, AxisResolver.Slot.LeftX, AxisResolver.AUTO)
+        assertEquals(AxisResolver.AUTO, o.leftX)
         assertEquals(MotionEvent.AXIS_RY, o.rightX)
     }
 }

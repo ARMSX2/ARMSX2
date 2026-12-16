@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
 package com.armsx2.ui.controls
 
 import androidx.compose.foundation.horizontalScroll
@@ -10,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,16 +40,6 @@ fun AxisMappingPanel(modifier: Modifier = Modifier) {
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // The two triggers must sit on different axes or they read the same value. If an old pick
-        // left both on one axis (e.g. both on RZ), let Auto separate them — it resolves to the pad's
-        // own left/right trigger axes.
-        LaunchedEffect(Unit) {
-            if (o.leftTrigger != 0 && o.leftTrigger == o.rightTrigger) {
-                o = o.with(AxisResolver.Slot.LeftTrigger, 0)
-                AxisMapping.set(o)
-            }
-        }
-
         Text(
             str("pad.axes.description"),
             style = MaterialTheme.typography.bodySmall,
@@ -88,9 +80,9 @@ private fun AxisSelector(label: String, current: Int, setter: (Int) -> Unit) {
         ) {
             ChoiceRow(
                 str("pad.axes.auto"),
-                current == 0,
-                { setter(0) },
-                Modifier.controllerFocusable("axes.$label.auto", RoundedCornerShape(12.dp), onConfirm = { setter(0) }),
+                current == AxisResolver.AUTO,
+                { setter(AxisResolver.AUTO) },
+                Modifier.controllerFocusable("axes.$label.auto", RoundedCornerShape(12.dp), onConfirm = { setter(AxisResolver.AUTO) }),
             )
             AxisMapping.AVAILABLE_AXES.forEach { (axis, name) ->
                 ChoiceRow(
