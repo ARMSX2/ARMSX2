@@ -25,6 +25,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
@@ -310,6 +311,10 @@ public:
 
 	void WaitForGPUIdle();
 
+	/// Whether the GPU is the slow part: at least 5 of the last 8 presents found the submission of the present before them
+	/// unfinished. One bit a present, the newest lowest, set for unfinished.
+	static constexpr bool IsGPUBehind(u32 unfinished_presents) { return std::popcount(unfinished_presents & 0xFFu) >= 5; }
+
 	// A stream ring replaced its buffer (VKStreamBuffer::Grow). Rebinds whatever refers to it by
 	// handle, from the command buffer being recorded on.
 	void OnStreamRingReplaced(const VKStreamBuffer& ring);
@@ -324,6 +329,16 @@ private:
 	void DisableDebugUtils();
 
 	void SubmitCommandBuffer(VKSwapChain* present_swap_chain);
+
+	/// Between a frame's submit and its present: while the GPU is behind, waits until it has finished the submission of the
+	/// present before. In mailbox mode, frames queued for display faster than the GPU finishes them replace each other, and
+	/// the replaced ones are never seen. The wait also leaves one frame waiting at the GPU instead of two, so the next one is
+	/// begun later and shows newer input. Android 14 and 16 wait for the same frame inside vkQueuePresentKHR, once the new
+	/// one is queued; Android 13 does not.
+	void WaitForPresentBefore();
+	/// Waits for the submission that covers this fence counter, which must not be the command buffer being recorded.
+	void WaitForSubmission(u64 fence_counter);
+
 	void MoveToNextCommandBuffer();
 
 	enum class WaitType
@@ -529,6 +544,10 @@ private:
 	u64 m_next_fence_counter = 1;
 	u64 m_completed_fence_counter = 0;
 	u32 m_current_frame = 0;
+
+	// For WaitForPresentBefore: the last submission that was presented, and what IsGPUBehind reads.
+	u64 m_last_present_fence_counter = 0;
+	u32 m_unfinished_presents = 0;
 
 	bool m_last_submit_failed = false;
 

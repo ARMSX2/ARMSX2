@@ -1827,7 +1827,11 @@ void GSDeviceVK::WaitForFenceCounter(u64 fence_counter)
 	// ActivateCommandBuffer is not one of these. One per frame serializes the pipeline, which is
 	// why the count matters and the magnitude does not.
 	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
+	WaitForSubmission(fence_counter);
+}
 
+void GSDeviceVK::WaitForSubmission(u64 fence_counter)
+{
 	// Find the first command buffer which covers this counter value.
 	u32 index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
 	while (index != m_current_frame)
@@ -2256,6 +2260,10 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			return;
 		}
 
+		WaitForPresentBefore();
+		if (m_last_submit_failed)
+			return;
+
 		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
@@ -2293,6 +2301,19 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// Credit to dxvk for the idea.
 		present_swap_chain->AcquireNextImage();
 	}
+}
+
+void GSDeviceVK::WaitForPresentBefore()
+{
+	ScanForCommandBufferCompletion();
+	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
+	const bool unfinished = before > m_completed_fence_counter;
+	m_unfinished_presents = (m_unfinished_presents << 1) | (unfinished ? 1u : 0u);
+
+	// Not a GSPerfMon::GpuBlockingWaits, like the ring's wait in ActivateCommandBuffer, which it comes ahead of: the GPU
+	// keeps the frame just submitted to work on.
+	if (unfinished && IsGPUBehind(m_unfinished_presents))
+		WaitForSubmission(before);
 }
 
 void GSDeviceVK::CommandBufferCompleted(u32 index)

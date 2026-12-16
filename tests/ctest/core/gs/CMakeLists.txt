@@ -36,6 +36,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_vk_builder_limits_tests.cpp
 	gs_vk_calibrated_timestamps_tests.cpp
 	gs_vk_readback_kick_tests.cpp
+	gs_vk_present_wait_tests.cpp
 	gs_gpu_profile_tests.cpp
 	gs_draw_staging_tests.cpp
 	gs_draw_env_snapshot_tests.cpp
