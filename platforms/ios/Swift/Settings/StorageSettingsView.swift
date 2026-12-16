@@ -283,7 +283,8 @@ struct StorageSettingsView: View {
                 "settings.storage.clear-logs",
                 "settings.storage.clear-all",
             ]
-        return (isWorking ? [] : ["settings.storage.refresh"])
+        return ["settings.storage.compress-games"]
+            + (isWorking ? [] : ["settings.storage.refresh"])
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
             + (isWorking ? [] : cleanupActions)
@@ -292,6 +293,11 @@ struct StorageSettingsView: View {
     var body: some View {
         ZStack {
             SettingsForm(order: controllerTargetOrder) {
+                SettingsGroup {
+                    SettingsLink(.compressGames, id: "settings.storage.compress-games",
+                                 line: "Convert games to CHD to free space")
+                }
+
                 SettingsGroup("Usage") {
                     LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
                     LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))

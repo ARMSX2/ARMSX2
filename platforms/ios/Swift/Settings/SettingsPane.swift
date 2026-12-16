@@ -14,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case network
     case memoryCards
     case storage
+    case compressGames
     case diagnostics
     case settingsPresets
     case retroAchievements
@@ -73,6 +74,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return .virtualPadSkins
         case .controllerMacros, .localMultiplayer:
             return .gameController
+        case .compressGames:
+            return .storage
         case .menuSounds:
             return .audio
         case .appearanceBackground, .appearanceThemes, .appearanceColours, .appearanceGlass,
@@ -143,6 +146,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Emulation-Only Mode"
         case .jitStatus:
             return "JIT Status"
+        case .compressGames:
+            return "Compress Games"
         case .graphicsScreen:
             return "Screen"
         case .graphicsQuality:
@@ -232,6 +237,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "rectangle.slash"
         case .jitStatus:
             return "bolt.horizontal.circle"
+        case .compressGames:
+            return "archivebox"
         case .graphicsScreen:
             return "tv"
         case .graphicsQuality:

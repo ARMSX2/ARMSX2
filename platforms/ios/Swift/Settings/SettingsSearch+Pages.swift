@@ -35,6 +35,8 @@ extension SettingsSearch {
               words: "discord, rich presence, friends, playing"),
         .init("Add External Game Folder", .storage, row: "settings.storage.add-folder",
               words: "usb, ssd, external drive, add games"),
+        .init("Compress Games", .storage, row: "settings.storage.compress-games",
+              words: "chd, convert, compress, space, full, free up, iso"),
         .init("Clear App Cache", .storage, row: "settings.storage.clear-cache",
               words: "space, full, delete, emulator cache"),
         .init("Clear All Generated Files", .storage, row: "settings.storage.clear-all",

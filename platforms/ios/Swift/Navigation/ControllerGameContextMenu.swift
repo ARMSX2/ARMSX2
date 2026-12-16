@@ -28,6 +28,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case removeCover
     case clearGameCache
     case deleteGameData
+    case compressToCHD
     case deleteGame
     case rename
 

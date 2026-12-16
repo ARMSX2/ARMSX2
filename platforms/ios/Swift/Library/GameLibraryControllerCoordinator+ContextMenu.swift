@@ -145,6 +145,15 @@ extension GameLibraryControllerCoordinator {
                     isDestructive: true
                 ),
             ]
+            if ChdConverter.canConvert(game) {
+                items.append(
+                    GameLibraryControllerMenuItem(
+                        action: .compressToCHD,
+                        title: settings.localized("Compress to CHD"),
+                        systemImage: "archivebox"
+                    )
+                )
+            }
             if !game.isExternal {
                 items.append(
                     GameLibraryControllerMenuItem(
@@ -440,6 +449,9 @@ extension GameLibraryControllerCoordinator {
         case .deleteGameData:
             deferControllerContextMenuSelection(action, for: game)
 
+        case .compressToCHD:
+            deferControllerContextMenuSelection(action, for: game)
+
         case .deleteGame:
             deferControllerContextMenuSelection(action, for: game)
 
@@ -543,6 +555,9 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .deleteGameData:
             pendingDeleteDataGame = game
+            controllerInput?.playFeedback(.destination)
+        case .compressToCHD:
+            compressGamesTarget = game
             controllerInput?.playFeedback(.destination)
         case .deleteGame:
             pendingDeleteGame = game

@@ -36,6 +36,7 @@ final class GameLibraryControllerCoordinator {
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
     var discLinkTarget: ISOEntry?
+    var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
     var pendingDeleteGame: ISOEntry?
     var pendingDeleteDataGame: ISOEntry?
@@ -352,6 +353,7 @@ final class GameLibraryControllerCoordinator {
             || padLayoutEditorTarget != nil
             || renameTarget != nil
             || discLinkTarget != nil
+            || compressGamesTarget != nil
             || cheatsManagerTarget != nil
             || pendingDeleteGame != nil
             || pendingDeleteDataGame != nil

@@ -39,6 +39,18 @@ final class GameDisplayNameStore {
         )
     }
 
+    func moveDisplayName(from oldIdentifier: String, to newIdentifier: String) {
+        guard let name = namesByIdentifier.removeValue(forKey: oldIdentifier) else { return }
+        namesByIdentifier[newIdentifier] = name
+        UserDefaults.standard.set(namesByIdentifier, forKey: Self.defaultsKey)
+    }
+
+    func copyDisplayName(from oldIdentifier: String, to newIdentifier: String) {
+        guard let name = namesByIdentifier[oldIdentifier] else { return }
+        namesByIdentifier[newIdentifier] = name
+        UserDefaults.standard.set(namesByIdentifier, forKey: Self.defaultsKey)
+    }
+
     private func sanitizedName(_ value: String) -> String {
         value
             .components(separatedBy: .newlines)

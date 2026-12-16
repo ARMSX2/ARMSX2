@@ -508,6 +508,8 @@ extension GameLibraryControllerCoordinator {
             padLayoutEditorTarget = nil
         } else if discLinkTarget != nil {
             discLinkTarget = nil
+        } else if compressGamesTarget != nil {
+            compressGamesTarget = nil
         } else if cheatsManagerTarget != nil {
             cheatsManagerTarget = nil
         } else if showRestartAlert {

@@ -590,6 +590,26 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
+            .fullScreenCover(item: $controller.compressGamesTarget) { game in
+                GameLibraryForegroundPanel(
+                    maximumWidth: 620,
+                    maximumHeight: 700,
+                    onDismiss: { controller.compressGamesTarget = nil }
+                ) {
+                    NavigationStack {
+                        CompressGamesView(focus: game)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button(settings.localized("Done")) { controller.compressGamesTarget = nil }
+                                }
+                            }
+                    }
+                    .glassSurface(clear: false, cornerRadius: 26)
+                }
+                .presentationBackground(.clear)
+                .appStatusBarHidden()
+            }
             .fullScreenCover(item: $controller.cheatsManagerTarget) { game in
                 GameLibraryForegroundPanel(
                     maximumWidth: 980,
@@ -617,6 +637,7 @@ struct GameListView: View {
         .onAppear {
             pushControllerContext()
             controller.handleLibraryAppear()
+            _ = ChdConverter.shared // removes what a conversion the system ended left behind
         }
         .onChange(of: controller.renameTarget != nil, initial: true) { _, isPresented in
             onRenamePresentationChanged(isPresented)
@@ -636,6 +657,9 @@ struct GameListView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: ExternalGameLibrary.didChangeNotification)
         ) { _ in library.handleExternalLibraryDidChange() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: ChdConverter.didChangeLibraryNotification)
+        ) { _ in library.handleInitialContentDidChange() }
         .onReceive(
             NotificationCenter.default.publisher(for: InitialContentBootstrap.didChangeNotification)
         ) { _ in library.handleInitialContentDidChange() }

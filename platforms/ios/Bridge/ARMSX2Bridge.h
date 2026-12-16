@@ -334,6 +334,46 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 
 @end
 
+typedef NS_ENUM(NSInteger, ARMSX2ChdCompression) {
+    ARMSX2ChdCompressionFastLoading = 0,
+    ARMSX2ChdCompressionSmallest = 1,
+};
+
+typedef NS_ENUM(NSInteger, ARMSX2ChdPhase) {
+    ARMSX2ChdPhaseCompressing = 0,
+    ARMSX2ChdPhaseChecking = 1,
+};
+
+typedef NS_ENUM(NSInteger, ARMSX2ChdError) {
+    ARMSX2ChdErrorFailed = 1,
+    ARMSX2ChdErrorNoSpace = 2,
+    ARMSX2ChdErrorCancelled = 3,
+    ARMSX2ChdErrorExists = 4,
+};
+
+extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
+
+@interface ARMSX2Bridge (Chd)
+
+/// The CHD a game file converts to: same folder, same name.
++ (nonnull NSString *)chdPathForGameAtPath:(nonnull NSString *)path;
+/// Predicted CHD size from sample parts of the disc, or 0 when the file cannot be converted.
++ (unsigned long long)estimateChdBytesForGameAtPath:(nonnull NSString *)path compression:(ARMSX2ChdCompression)compression;
+/// Blocks until done. Writes the CHD, reads it back in full against the original, and returns its path.
+/// The original is left alone. `progress` returns NO to cancel; threads 0 uses every core.
++ (nullable NSString *)convertGameAtPath:(nonnull NSString *)path
+                             compression:(ARMSX2ChdCompression)compression
+                                 threads:(NSInteger)threads
+                                progress:(nullable BOOL (^)(ARMSX2ChdPhase phase, double fraction))progress
+                                   error:(NSError * _Nullable * _Nullable)error;
++ (BOOL)deleteGameFileAtPath:(nonnull NSString *)path error:(NSError * _Nullable * _Nullable)error;
+/// Moves the favourite and the remembered boot game from one library key (bootName) to another.
++ (void)moveGameKeyFrom:(nonnull NSString *)oldKey to:(nonnull NSString *)newKey;
+/// Keep Both: the CHD gets the original's favourite too.
++ (void)copyFavoriteFrom:(nonnull NSString *)oldKey to:(nonnull NSString *)newKey;
+
+@end
+
 @interface ARMSX2Bridge (TexturePacks)
 
 // Runtime disc identity

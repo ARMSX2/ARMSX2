@@ -33,6 +33,8 @@ struct SettingsDestination: View {
             MemoryCardSettingsView()
         case .storage:
             StorageSettingsView()
+        case .compressGames:
+            CompressGamesView()
         case .diagnostics:
             DiagnosticsView()
         case .settingsPresets:
