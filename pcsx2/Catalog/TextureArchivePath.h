@@ -66,6 +66,11 @@ namespace Catalog::TextureArchivePath
 	/// components that were harmless where they stood (a backslash turns into a separator).
 	bool IsSafeRelativePath(std::string_view path);
 
+	/// True for one path component that Win32 would not create as spelled (reserved DOS device
+	/// name, trailing dot or space, control character or <>"|?*). Tested on every platform;
+	/// IsSafeRelativePath applies it on Windows only.
+	bool IsWindowsUnsafeComponent(std::string_view component);
+
 	/// The key two entries are compared by to decide that they would land on the same file: the
 	/// path lowercased, with accented Latin letters (Latin-1 Supplement and Latin Extended-A)
 	/// split into base letter plus combining mark so that the precomposed and decomposed

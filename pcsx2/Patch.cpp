@@ -168,7 +168,10 @@ void Patch::TrimPatchLine(std::string& buffer)
 	// check for comments at the end of a line
 	const std::string::size_type pos = buffer.find("//");
 	if (pos != std::string::npos)
+	{
 		buffer.erase(pos);
+		StringUtil::StripWhitespace(&buffer);
+	}
 }
 
 bool Patch::ContainsPatchName(const std::vector<PatchGroup>& patch_list, const std::string_view patch_name)
