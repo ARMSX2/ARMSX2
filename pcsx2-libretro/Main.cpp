@@ -1210,6 +1210,8 @@ static void PopulateBiosOptions(retro_environment_t cb)
 //////////////////////////////////////////////////////////////////////////
 
 static retro_camera_callback s_camera{};
+static bool s_eyetoy_configured = false;
+static bool s_camera_requested = false;
 static bool s_camera_offered = false;
 static bool s_camera_running = false;
 
@@ -1218,10 +1220,14 @@ static void RETRO_CALLCONV OnCameraFrame(const uint32_t* buffer, unsigned width,
 	usb_eyetoy::libretro_camera::PushFrame(buffer, width, height, pitch);
 }
 
-// Asked once, as the game loads: libretro.h wants the interface asked for in
-// retro_load_game. Nothing is started until a game opens an EyeToy's camera.
+// Asked once, as the game loads only when an EyeToy is configured:
+// libretro.h wants the interface asked for in retro_load_game. Nothing is
+// started until a game opens an EyeToy's camera.
 static void RequestCamera()
 {
+	if (s_camera_requested)
+		return;
+	s_camera_requested = true;
 	s_camera = {};
 	s_camera.caps = UINT64_C(1) << RETRO_CAMERA_BUFFER_RAW_FRAMEBUFFER;
 	s_camera.width = usb_eyetoy::libretro_camera::kRequestWidth;
@@ -1229,8 +1235,10 @@ static void RequestCamera()
 	s_camera.frame_raw_framebuffer = OnCameraFrame;
 	s_camera_offered = environ_cb(RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE, &s_camera) && s_camera.start && s_camera.stop;
 	s_camera_running = false;
-	log_cb(s_camera_offered ? RETRO_LOG_INFO : RETRO_LOG_WARN, "[USB] frontend camera %s\n",
-		s_camera_offered ? "offered" : "not offered: an EyeToy will show a black picture");
+	if (s_camera_offered)
+		log_cb(RETRO_LOG_INFO, "[USB] frontend camera offered\n");
+	else
+		log_cb(RETRO_LOG_WARN, "[USB] frontend camera not offered: an EyeToy will show a black picture\n");
 }
 
 // From retro_run, the only place libretro.h lets a core start or stop the
@@ -1245,7 +1253,8 @@ static void SyncCamera()
 	if (want)
 	{
 		s_camera_running = s_camera.start();
-		log_cb(RETRO_LOG_WARN, "[USB] frontend camera %s\n", s_camera_running ? "started" : "refused to start");
+		log_cb(s_camera_running ? RETRO_LOG_INFO : RETRO_LOG_WARN, "[USB] frontend camera %s\n",
+			s_camera_running ? "started" : "refused to start");
 		if (!s_camera_running)
 			s_camera_offered = false; // asked once a run, not every frame
 	}
@@ -1253,7 +1262,7 @@ static void SyncCamera()
 	{
 		s_camera.stop();
 		s_camera_running = false;
-		log_cb(RETRO_LOG_WARN, "[USB] frontend camera stopped (%llu frames taken of %llu)\n",
+		log_cb(RETRO_LOG_INFO, "[USB] frontend camera stopped (%llu frames taken of %llu)\n",
 			static_cast<unsigned long long>(usb_eyetoy::libretro_camera::FramesTaken()),
 			static_cast<unsigned long long>(usb_eyetoy::libretro_camera::FramesPushed()));
 	}
@@ -1265,6 +1274,8 @@ static void ReleaseCamera()
 		s_camera.stop();
 	s_camera_running = false;
 	s_camera_offered = false;
+	s_camera_requested = false;
+	s_eyetoy_configured = false;
 	s_camera = {};
 	usb_eyetoy::libretro_camera::Reset();
 }
@@ -1519,21 +1530,26 @@ static void ApplyCoreOptions(bool startup)
 		// The front USB sockets. PCSX2 keeps a port's device as [USBn] Type;
 		// "webcam" subtype 0 is the Sony EyeToy. ApplySettings hot-plugs a change
 		// (USB::CheckForConfigChanges), so a socket filled mid-game reaches it.
+		bool any_eyetoy = false;
 		for (unsigned port = 0; port < 2; port++)
 		{
 			char key[16];
 			std::snprintf(key, sizeof(key), "armsx2_usb%u", port + 1);
 			var = {key, nullptr};
 			const bool eyetoy = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !std::strcmp(var.value, "eyetoy");
+			any_eyetoy |= eyetoy;
 			const std::string section = fmt::format("USB{}", port + 1);
 			const std::string was = s_base_settings->GetStringValue(section.c_str(), "Type", "None");
 			const char* type = eyetoy ? "webcam" : "None";
 			s_base_settings->SetStringValue(section.c_str(), "Type", type);
 			if (eyetoy)
 				s_base_settings->SetUIntValue(section.c_str(), "webcam_subtype", 0u);
-			if (startup || was != type)
-				log_cb(RETRO_LOG_WARN, "[USB] port %u: %s\n", port + 1, eyetoy ? "EyeToy" : "nothing");
+			if (eyetoy || was != type)
+				log_cb(RETRO_LOG_INFO, "[USB] port %u: %s\n", port + 1, eyetoy ? "EyeToy" : "nothing");
 		}
+		s_eyetoy_configured = any_eyetoy;
+		if (!startup && s_eyetoy_configured && !s_camera_requested)
+			log_cb(RETRO_LOG_WARN, "[USB] an EyeToy was added after load; restart the game for the frontend camera\n");
 	}
 
 	if (startup)
@@ -1970,7 +1986,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	}
 
 	ApplyCoreOptions(true);
-	RequestCamera();
+	if (s_eyetoy_configured)
+		RequestCamera();
 
 	VMBootParameters params;
 	if (game && game->path)

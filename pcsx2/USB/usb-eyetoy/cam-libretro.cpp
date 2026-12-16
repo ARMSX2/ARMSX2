@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
 // The libretro build's VideoDevice: frames from the frontend's camera
@@ -203,6 +203,8 @@ namespace usb_eyetoy
 				}
 				else if (m_format == format_jpeg)
 				{
+					// CompressCamJPEG writes into the room the vector already has.
+					m_compressed.resize(bound);
 					if (!CompressCamJPEG(&m_compressed, m_rgb.data(), m_width, m_height, 80))
 						m_compressed.clear();
 				}
