@@ -45,6 +45,8 @@ struct DiscordAccount: Equatable {
     private enum Sent: Equatable { case nothing, cleared, activity(DiscordActivity) }
 
     @ObservationIgnored private let bridge = DiscordBridge.shared
+    /// Sign-in through the Discord app swaps the app delegate out and back; UIKit lets go of its own on the first swap.
+    @ObservationIgnored private var appDelegate: UIApplicationDelegate?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var game: DiscordGame?
@@ -63,6 +65,7 @@ struct DiscordAccount: Equatable {
         showGame = Self.showGameSetting.load()
         link = bridge == nil ? .unavailable : .signedOut
         guard bridge != nil else { return }
+        appDelegate = UIApplication.shared.delegate
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DiscordPresence.shared.setForeground(false) }
