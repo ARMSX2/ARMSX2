@@ -159,12 +159,13 @@ class ThreadChoiceSettingTest {
         assertEquals(Triple(auto, on, on), resolved.threadChoices())
         assertEquals("1", ConfigStore.loadGlobal().emittedKeys()[vu1Key])
         assertEquals("0", resolved.emittedKeys()[vu1Key])
-        // The row is marked as the game's own although Auto is the factory default.
+        // The row is marked as the game's own because Auto differs from global's On, even though
+        // Auto is the factory default.
         assertEquals(
             com.armsx2.ui.settings.OverrideMark.User,
             com.armsx2.ui.settings.decideMark(
                 gameDbSetsIt = false, overridesDatabase = false, differsFromDefault = false,
-                gamesOwn = storedForGame().has("vu1ThreadChoice"),
+                gameDiffersFromGlobal = storedForGame().has("vu1ThreadChoice"),
             ),
         )
     }

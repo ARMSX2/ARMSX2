@@ -16,8 +16,8 @@ class OverrideMarkTest {
         gameDbSetsIt: Boolean = false,
         overridesDatabase: Boolean = false,
         differsFromDefault: Boolean = false,
-        gamesOwn: Boolean? = null,
-    ) = decideMark(gameDbSetsIt, overridesDatabase, differsFromDefault, gamesOwn)
+        gameDiffersFromGlobal: Boolean? = null,
+    ) = decideMark(gameDbSetsIt, overridesDatabase, differsFromDefault, gameDiffersFromGlobal)
 
     @Test
     fun aValueAtItsDefaultHasNoMark() {
@@ -46,36 +46,42 @@ class OverrideMarkTest {
         assertEquals(OverrideMark.User, mark(overridesDatabase = true, differsFromDefault = false))
     }
 
-    // ---- on a game's screen (gamesOwn is null on the global screen)
+    // ---- on a game's screen (gameDiffersFromGlobal is null on the global screen)
 
     @Test
-    fun aGamesOwnValueIsRedEvenAtTheFactoryDefault() {
-        // Set back to the default for this game, it no longer follows global: the row has to say so.
-        assertEquals(OverrideMark.User, mark(gamesOwn = true, differsFromDefault = false))
-        assertEquals(OverrideMark.User, mark(gamesOwn = true, differsFromDefault = true))
+    fun aGamesOwnValueIsRedWhenItDiffersFromGlobal() {
+        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = true, differsFromDefault = false))
+        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = true, differsFromDefault = true))
+    }
+
+    @Test
+    fun aGamesOwnValuePutBackAtGlobalHasNoMark() {
+        // Set back to the global value, the game runs what it would inherit: the row clears.
+        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = false))
+        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = true))
     }
 
     @Test
     fun aValueTheGameTakesFromGlobalHasNoMarkWhateverItIs() {
         // Global's value is not the game's doing, so a changed global setting marks no game's row.
-        assertEquals(OverrideMark.None, mark(gamesOwn = false, differsFromDefault = true))
-        assertEquals(OverrideMark.None, mark(gamesOwn = false, differsFromDefault = false))
+        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = true))
+        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = false))
     }
 
     @Test
     fun theDatabasesValueIsPurpleOnAGamesScreen() {
-        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true, gamesOwn = false, differsFromDefault = true))
+        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true, gameDiffersFromGlobal = false, differsFromDefault = true))
     }
 
     @Test
     fun anOverrideOfTheDatabaseIsRedOnAGamesScreen() {
-        assertEquals(OverrideMark.User, mark(overridesDatabase = true, gamesOwn = true))
+        assertEquals(OverrideMark.User, mark(overridesDatabase = true, gameDiffersFromGlobal = true))
     }
 
     @Test
     fun theGlobalScreenMarksWhatIsNotTheFactoryDefault() {
-        assertEquals(OverrideMark.User, mark(gamesOwn = null, differsFromDefault = true))
-        assertEquals(OverrideMark.None, mark(gamesOwn = null, differsFromDefault = false))
+        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = null, differsFromDefault = true))
+        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = null, differsFromDefault = false))
     }
 
     @Test

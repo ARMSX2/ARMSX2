@@ -110,7 +110,8 @@ import androidx.core.content.edit
  *
  * A row that edits a [com.armsx2.config.Settings] field names it with `field`, the key
  * Settings.toJson uses. That is what tints the row (see [OverrideMarks]): green where the game
- * database sets it for the game, soft red where it is not at a default. Each also gets a small marker,
+ * database sets it for the game, soft red where the game's own value differs from global or, globally,
+ * from the factory default. Each also gets a small marker,
  * a diamond for the database and a circle for the player, so it does not rest on colour alone. A row with no
  * `field` (an app preference, a preset, a picker over several fields) is never tinted.
  */

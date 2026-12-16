@@ -40,8 +40,8 @@ enum class OverrideMark {
     /** The value is what the game database sets for the game being edited. */
     GameDb,
 
-    /** On a game's screen, the game's own value. On the global screen, a value that is not what it
-     *  was when the app was installed. */
+    /** On a game's screen, the game's own value where it differs from the global setting. On the
+     *  global screen, a value that is not what it was when the app was installed. */
     User,
 }
 
@@ -51,21 +51,22 @@ enum class OverrideMark {
  * Purple when that value comes from the game database. Red when the player put their own value
  * where the database would have set another ([overridesDatabase]).
  *
- * Otherwise, on a game's screen ([gamesOwn] not null), red when the game has its own value for the
- * setting, whatever the value, and no mark when it follows the global setting, whatever that is.
- * A game's own value can equal the factory default or the global value, and an inherited one can
- * differ from both, so neither comparison can tell the two apart. On the global screen, red when
- * the value is not the factory default.
+ * Otherwise, on a game's screen ([gameDiffersFromGlobal] not null), red when the game's own value
+ * differs from the global value it would inherit, and no mark when it follows the global setting
+ * or has a value equal to it. A game's own key can stay stored after it is put back at the global
+ * value (so a later global change does not move it), but the row is not marked while the values
+ * agree. On the global screen, red when the value is not the factory default.
  */
 internal fun decideMark(
     gameDbSetsIt: Boolean,
     overridesDatabase: Boolean,
     differsFromDefault: Boolean,
-    gamesOwn: Boolean? = null,
+    gameDiffersFromGlobal: Boolean? = null,
 ): OverrideMark = when {
     gameDbSetsIt -> OverrideMark.GameDb
-    overridesDatabase || gamesOwn == true -> OverrideMark.User
-    gamesOwn == null && differsFromDefault -> OverrideMark.User
+    overridesDatabase -> OverrideMark.User
+    gameDiffersFromGlobal == true -> OverrideMark.User
+    gameDiffersFromGlobal == null && differsFromDefault -> OverrideMark.User
     else -> OverrideMark.None
 }
 
@@ -96,6 +97,9 @@ internal class OverrideMarks private constructor(
     /** The game's own values, read once per snapshot. */
     private val overrides: JSONObject? by lazy { gameKey?.let(ConfigStore::loadOverrides) }
 
+    /** The global values a game's screen inherits, read once per snapshot. */
+    private val globalJson: JSONObject by lazy { ConfigStore.loadGlobal().toJson() }
+
     private val gameDb: GameDbView? by lazy { gameDbView() }
 
     /** Whether the game database has anything to say about the game on screen. */
@@ -109,7 +113,9 @@ internal class OverrideMarks private constructor(
             gameDbSetsIt = gameDb?.drives(field) == true,
             overridesDatabase = gameDb?.outranks(field) == true,
             differsFromDefault = valueDiffers(json.opt(field), DEFAULTS.opt(field)),
-            gamesOwn = gameKey?.let { overrides?.has(field) == true },
+            gameDiffersFromGlobal = gameKey?.let {
+                overrides?.has(field) == true && valueDiffers(json.opt(field), globalJson.opt(field))
+            },
         )
     }
 
