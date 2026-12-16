@@ -53,12 +53,15 @@ enum DiscordActivityPlan {
                                startSeconds: Int64(game.started.timeIntervalSince1970))
     }
 
-    /// Android's RetroAchievements line; when too long, only the count and mode stay.
+    /// Android's RetroAchievements line, measured in UTF-16 as Kotlin does; when too long, only the count and mode stay.
     static func richPresenceLine(presence: String, unlocked: Int, total: Int, hardcore: Bool) -> String {
         let badge = total > 0 ? "\u{1F3C6} \(unlocked)/\(total)  ·  " + (hardcore ? "\u{1F534} Hardcore" : "\u{1F535} Casual") : ""
-        let line = [presence.trimmingCharacters(in: .whitespaces), badge].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        if line.count <= richPresenceLimit { return line }
-        return badge.isEmpty ? String(line.prefix(richPresenceLimit)) : badge
+        var line = [presence.trimmingCharacters(in: .whitespacesAndNewlines), badge].filter { !$0.isEmpty }
+            .joined(separator: "  ·  ")
+        if line.utf16.count <= richPresenceLimit { return line }
+        if !badge.isEmpty { return badge }
+        while line.utf16.count > richPresenceLimit { line.removeLast() }
+        return line
     }
 
     /// The same game booting again, such as a reset, keeps the clock running.

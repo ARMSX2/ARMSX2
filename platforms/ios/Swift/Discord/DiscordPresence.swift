@@ -84,8 +84,8 @@ struct DiscordAccount: Equatable {
     /// A saved sign-in reconnects at launch; calling it again does nothing.
     func launch() {
         guard bridge != nil, !started, link == .signedOut, let login = DiscordKeychain.load() else { return }
-        begin(login)
         link = .connecting
+        begin(login)
     }
 
     func signIn() {
@@ -93,9 +93,9 @@ struct DiscordAccount: Equatable {
         // A sign-out still flushing, or a sign-in left unanswered in Discord, stops now.
         if started { end(.signedOut, notice: nil) }
         notice = nil
+        link = .signingIn
         begin(nil)
         bridge.authorize()
-        link = .signingIn
         signInDeadline = Date().addingTimeInterval(Self.signInWindow)
     }
 
@@ -219,6 +219,7 @@ struct DiscordAccount: Equatable {
     }
 
     private func stopTimers() {
+        saveFreshLogin()
         pumpTimer?.invalidate()
         pollTimer?.invalidate()
         pumpTimer = nil
@@ -229,6 +230,12 @@ struct DiscordAccount: Equatable {
         guard flushTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(flushTask)
         flushTask = .invalid
+    }
+
+    private func saveFreshLogin() {
+        guard let bridge, started, link != .signedOut,
+              let login = DiscordActivityPlan.login(bridge.takeToken()) else { return }
+        if !DiscordKeychain.save(login) { notice = .notSaved }
     }
 
     private func refreshRichPresence() {
@@ -248,9 +255,7 @@ struct DiscordAccount: Equatable {
 
     private func poll() {
         guard let bridge, started, link != .signedOut else { return }
-        if let login = DiscordActivityPlan.login(bridge.takeToken()), !DiscordKeychain.save(login) {
-            notice = .notSaved
-        }
+        saveFreshLogin()
 
         let error = bridge.error
         if error == "token expired" {
@@ -283,7 +288,9 @@ struct DiscordAccount: Equatable {
         }
         if link == .connected { link = .connecting }
         waitingPolls += 1
-        if waitingPolls >= stuckLimit, let login = DiscordKeychain.load() {
+        // A refresh in flight replaces the saved sign-in, so only a hung one is cut short.
+        let limit = bridge.status == DiscordBridge.refreshing ? Self.stuckPollsMax : stuckLimit
+        if waitingPolls >= limit, let login = DiscordKeychain.load() {
             // The SDK sat on a dead or slow connection; a new client under the same sign-in repairs it.
             stuckLimit = min(stuckLimit * 2, Self.stuckPollsMax)
             waitingPolls = 0

@@ -17,6 +17,7 @@ final class DiscordBridge {
                                                    UnsafePointer<CChar>?, Int32, Int64) -> Void
     private typealias FreeFn = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
 
+    static let refreshing = 2
     static let connected = 4
 
     private let startFn: StartFn

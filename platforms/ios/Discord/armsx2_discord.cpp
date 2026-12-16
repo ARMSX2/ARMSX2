@@ -41,6 +41,13 @@ namespace
 	constexpr char field_sep = '\x1F';
 	constexpr char record_sep = '\x1E';
 
+	// Friends' statuses are theirs to write, so a separator in one must not start a row of its own.
+	std::string field(std::string text)
+	{
+		std::erase_if(text, [](char c) { return c == field_sep || c == record_sep || c == '\0'; });
+		return text;
+	}
+
 	// The logo uploaded as an art asset in the developer portal, as on Android.
 	constexpr const char* logo_key = "armsx2";
 
@@ -67,6 +74,7 @@ namespace
 		std::string refresh_token;
 		// One refresh per client after a rejected connect; a second rejection means signing in again.
 		bool refreshed = false;
+		bool refreshing = false;
 		std::string fresh_tokens;
 		std::string error;
 		// Replayed on every Ready, since a reconnect starts with no activity; nullopt with requested set means clear.
@@ -210,12 +218,14 @@ namespace
 			return;
 		}
 		s.refreshed = true;
+		s.refreshing = true;
 		const uint64_t generation = s.generation;
 		s.client->RefreshToken(application_id, s.refresh_token,
 			[generation](discordpp::ClientResult result, std::string access, std::string refresh,
 				discordpp::AuthorizationTokenType, int32_t expires_in, std::string) {
 				if (!current(generation))
 					return;
+				state().refreshing = false;
 				if (!result.Successful())
 				{
 					os_log_error(log_handle(), "refresh failed: %{public}s", result.Error().c_str());
@@ -339,7 +349,8 @@ char* armsx2_discord_take_token(void)
 
 int armsx2_discord_status(void)
 {
-	return state().status;
+	const bridge_state& s = state();
+	return s.refreshing && !s.ready ? ARMSX2_DISCORD_REFRESHING : s.status;
 }
 
 // The last error, or "". A sign-in Discord no longer accepts, even after a refresh, reads "token expired".
@@ -406,13 +417,13 @@ char* armsx2_discord_friends(void)
 
 		if (!out.empty())
 			out += record_sep;
-		out += name;
+		out += field(name);
 		out += field_sep;
-		out += game;
+		out += field(game);
 		out += field_sep;
-		out += serial;
+		out += field(serial);
 		out += field_sep;
-		out += avatar_url(*user);
+		out += field(avatar_url(*user));
 	}
 	return copy_out(out);
 }
@@ -426,7 +437,7 @@ char* armsx2_discord_self(void)
 	const auto me = s.client->GetCurrentUserV2();
 	if (!me)
 		return copy_out("");
-	return copy_out(me->DisplayName() + field_sep + avatar_url(*me));
+	return copy_out(field(me->DisplayName()) + field_sep + field(avatar_url(*me)));
 }
 
 void armsx2_discord_free(char* text)
@@ -447,6 +458,7 @@ void armsx2_discord_stop(void)
 	s.client->Disconnect();
 	s.client.reset();
 	s.ready = false;
+	s.refreshing = false;
 	s.status = ARMSX2_DISCORD_DISCONNECTED;
 	s.refresh_token.clear();
 	s.fresh_tokens.clear();
