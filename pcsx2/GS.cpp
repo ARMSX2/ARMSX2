@@ -7,7 +7,6 @@
 #include "Gif_Unit.h"
 #include "MTGS.h"
 #include "VMManager.h"
-#include "common/ARCADE.h"
 #include "IopThread/SharedWord.h"
 
 #include <list>
@@ -76,13 +75,11 @@ static __fi void gsCSRwrite( const tGS_CSR& csr )
 			gifUnit.Execute(false, true); // Resume paused transfers
 	}
 
-	if (csr.FINISH)	{
+	if (csr.FINISH)
+	{
+		// Acknowledge the last completion. A FINISH still waiting for drawing survives this write.
 		CSRreg.FINISH = false;
-		gifUnit.gsFINISH.gsFINISHFired = false; //Clear the previously fired FINISH (YS, Indiecar 2005, MGS3)
-		// On an arcade board, clearing the status bit does not cancel a FINISH still queued behind the
-		// draw delay (GS->EE readback).
-		if (!Arcade::IsActive())
-			gifUnit.gsFINISH.gsFINISHPending = false;
+		gifUnit.gsFINISH.gsFINISHFired = false;
 	}
 	if(csr.HSINT)	CSRreg.HSINT	= false;
 	if(csr.VSINT)	CSRreg.VSINT	= false;
