@@ -624,8 +624,7 @@ namespace PINEServer
 	 *
 	 * Effective values come from serialising the live EmuConfig back out through the same wrapper
 	 * that writes the INI, so they land under the identical section/key names the caller already
-	 * uses, and every setting is covered for free. A hand-written key map would need extending by
-	 * every future setting, and the one that got missed would be the one somebody trusted.
+	 * uses. Game-only settings excluded from global saves need an explicit entry.
 	 *
 	 * `known` false means the key is not part of Pcsx2Config at all -- EnableFastBoot, the UI
 	 * section, anything host-side. That is not an error: it says the persisted value is the whole
@@ -647,6 +646,10 @@ namespace PINEServer
 			Pcsx2Config snapshot = EmuConfig;
 			SettingsSaveWrapper wrapper(effective_si);
 			snapshot.LoadSave(wrapper);
+
+			// Per-game pacing is resolved from the disc and the game layer.
+			// LoadSave omits it so a global save cannot pin the game's default.
+			effective_si.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", snapshot.Speedhacks.DynamicPacing);
 		}
 
 		std::string effective;
