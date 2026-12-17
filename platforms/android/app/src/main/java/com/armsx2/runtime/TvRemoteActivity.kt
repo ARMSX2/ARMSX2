@@ -86,6 +86,13 @@ class TvRemoteActivity : Activity() {
         return main.dispatchKeyEvent(event) || event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
     }
 
+    /** The focusable view that runs the dialog's content (Compose's host view), if any. */
+    private fun composeView(v: android.view.View): android.view.View? {
+        if (v.javaClass.name.endsWith("AndroidComposeView") || (v !is android.view.ViewGroup && v.isFocusable)) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) composeView(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
     /** The newest window of the app's on the TV other than its main one, if any is up. */
     private fun topDialog(main: MainActivityRuntime): android.view.View? = runCatching {
         val decor = main.window.decorView
@@ -115,12 +122,12 @@ class TvRemoteActivity : Activity() {
             event.downTime, event.eventTime, event.action, code, event.repeatCount,
             event.metaState, event.deviceId, event.scanCode, event.flags, event.source,
         )
+        // The dialog's Compose view must hold focus, out of touch mode: Compose only moves between
+        // buttons in keyboard mode, and a key handed over here (not through the window's input
+        // queue) never switches the mode by itself. requestFocusFromTouch does both.
         runCatching {
-            if (root.findFocus() == null) {
-                root.isFocusable = true
-                root.isFocusableInTouchMode = true
-                root.requestFocus()
-            }
+            val compose = composeView(root) ?: root
+            if (compose.isInTouchMode || !compose.hasFocus()) compose.requestFocusFromTouch()
         }
         root.dispatchKeyEvent(key)
         return true
