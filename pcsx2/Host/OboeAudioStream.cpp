@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Host/AudioStream.h"
-#include "VMManager.h"
+#include "IopThread/IopThreadVm.h"
+#include "SPU2/spu2.h"
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -15,13 +16,27 @@
 #include <chrono>
 #include <mutex>
 #include <thread>
-#if defined(__ANDROID__)
-#endif
 
 namespace {
-	class OboeAudioStream final : public AudioStream,
-	                               oboe::AudioStreamDataCallback,
-	                               oboe::AudioStreamErrorCallback
+	// A late callback can wake the owner, but only the current stream's
+	// signal is inspected. Oboe keeps this signal alive independently.
+	std::atomic<bool> s_error_pending{false};
+
+	struct StreamError final : oboe::AudioStreamErrorCallback
+	{
+		std::atomic<oboe::Result> result{oboe::Result::OK};
+
+		bool onError(oboe::AudioStream*, oboe::Result error) override
+		{
+			// Keep the first failure even if a disconnect follows the timeout.
+			oboe::Result expected = oboe::Result::OK;
+			if (result.compare_exchange_strong(expected, error, std::memory_order_release))
+				s_error_pending.store(true, std::memory_order_release);
+			return true; // The owner closes the stream.
+		}
+	};
+
+	class OboeAudioStream final : public AudioStream, oboe::AudioStreamDataCallback
 	{
 	public:
 		OboeAudioStream(u32 sample_rate, const AudioStreamParameters& parameters);
@@ -37,30 +52,22 @@ namespace {
 
 		oboe::DataCallbackResult onAudioReady(oboe::AudioStream* p_audioStream,
 			void* p_audioData, int32_t p_numFrames) override;
-		bool onError(oboe::AudioStream* oboeStream, oboe::Result error) override;
 
 	private:
-		// ★ Serialises the stream lifecycle. onError() runs on OBOE'S OWN callback thread and
-		// tears the stream down and back up (Stop/Close/Open/Start), while the CPU thread can be
-		// inside SetPaused()/Close() on the very same object. SetPaused's `if (m_stream)` followed
-		// by `m_stream->requestPause()` is not atomic against onError's `m_stream.reset()`, so the
-		// stream could be destroyed between the null check and the dereference — a use-after-free.
-		// That window opens exactly where users report crashing: Android reclaims the audio device
-		// a few seconds into the pause menu (#333), onError fires to reopen it, and touching any
-		// setting at that moment re-enters SPU2 from the CPU thread (#422).
-		// Recursive because Close() calls Stop(), and onError() calls all four in sequence.
+		void HandleOutputError() override;
+
 		std::recursive_mutex m_lock;
-
 		bool m_playing = false;
-		// Written by Start()/Stop() on the CPU thread, read by onError() on the callback thread.
-		std::atomic<bool> m_stop_requested{false};
-
+		bool m_timeout_retried = false;
+		bool m_use_opensles = false;
+		std::atomic<bool> m_reconnecting{false};
+		std::shared_ptr<StreamError> m_error;
 		std::shared_ptr<oboe::AudioStream> m_stream;
 
 		// Performance mode the stream is (re)opened with. Starts at LowLatency;
 		// Initialize() downgrades it to None if the device refuses the fast path
 		// (some Adreno/AAudio devices fail requestStart() with ErrorDisconnected
-		// at boot). onError()'s reopen then reuses whatever mode actually worked.
+		// at boot). Reopening reuses the mode that worked.
 		oboe::PerformanceMode m_perf_mode = oboe::PerformanceMode::LowLatency;
 	};
 } // namespace
@@ -68,6 +75,10 @@ namespace {
 oboe::DataCallbackResult OboeAudioStream::onAudioReady(oboe::AudioStream* p_audioStream,
 	void* p_audioData, int32_t p_numFrames)
 {
+	// A disconnect retry is only successful once the device asks for audio.
+	if (m_reconnecting.load(std::memory_order_relaxed))
+		m_reconnecting.store(false, std::memory_order_relaxed);
+
 	// ReadFrames() allocas up to the request size, so keep each read bounded.
 	SampleType* out = static_cast<SampleType*>(p_audioData);
 	for (u32 left = (out != nullptr) ? static_cast<u32>(p_numFrames) : 0; left > 0;)
@@ -80,25 +91,53 @@ oboe::DataCallbackResult OboeAudioStream::onAudioReady(oboe::AudioStream* p_audi
 	return oboe::DataCallbackResult::Continue;
 }
 
-bool OboeAudioStream::onError(oboe::AudioStream* oboeStream, oboe::Result error)
+void AudioStream::PollOboeError()
 {
-	Console.Error("(Oboe) ErrorCB %d", error);
-	if (error == oboe::Result::ErrorDisconnected && !m_stop_requested.load(std::memory_order_acquire))
+	if (!s_error_pending.load(std::memory_order_acquire))
+		return;
+	s_error_pending.exchange(false, std::memory_order_acq_rel);
+
+	// The IOP can replace the stream. Hold it before looking up the owner
+	// or taking the stream lock, and keep it held while clearing the ring.
+	IopThread::VmHold hold(IopThread::HoldKind::Emulation);
+	if (AudioStream* stream = SPU2::GetOutputStream())
+		stream->HandleOutputError();
+}
+
+void OboeAudioStream::HandleOutputError()
+{
+	const std::lock_guard<std::recursive_mutex> guard(m_lock);
+	if (!m_stream || !m_error)
+		return;
+	const oboe::Result error = m_error->result.load(std::memory_order_acquire);
+	if (error == oboe::Result::OK)
+		return;
+
+	Console.Error("(Oboe) ErrorCB %d", static_cast<int>(error));
+	const bool fast_aaudio = m_stream->getAudioApi() == oboe::AudioApi::AAudio &&
+		m_stream->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+	Close();
+
+	if (error == oboe::Result::ErrorTimeout && !m_timeout_retried)
 	{
-		// Held across the whole teardown/rebuild so the CPU thread can't observe (or destroy) a
-		// half-open stream partway through. See the m_lock comment.
-		const std::lock_guard<std::recursive_mutex> guard(m_lock);
-		Console.Error("(Oboe) Stream disconnected, reopening...");
-		Stop();
-		Close();
-		// Reopen, but a paused stream stays paused: the resume starts it. Starting it here would play
-		// silence for as long as the pause lasts, and SetPaused(true) would not pause it again since
-		// it already counts as paused.
-		if (!Open() || (!m_paused && !Start()))
-			Console.Error("(Oboe) Failed to reopen stream after disconnection.");
-		return true;
+		m_timeout_retried = true;
+		if (fast_aaudio && !m_parameters.android_recording_compatible && !m_parameters.android_use_opensles)
+			m_use_opensles = true;
+		Console.WriteLn("(Oboe) Timeout, retrying once on %s.", m_use_opensles ? "OpenSL ES" : "the selected route");
 	}
-	return false;
+	else if (error != oboe::Result::ErrorDisconnected || m_reconnecting.load(std::memory_order_relaxed))
+	{
+		Console.Error("(Oboe) No further automatic retry.");
+		return;
+	}
+
+	EmptyBuffer();
+	m_reconnecting.store(true, std::memory_order_relaxed);
+	if (!Open() || (!m_paused && !Start()))
+	{
+		Close();
+		Console.Error("(Oboe) Audio recovery failed.");
+	}
 }
 
 bool OboeAudioStream::Initialize(bool stretch_enabled)
@@ -181,7 +220,7 @@ bool OboeAudioStream::Open()
 	// buffer-queue path Android does NOT aggressively reclaim, so pause→resume
 	// stays a cheap requestPause/requestStart with no rebuild. Off by default; the
 	// trade is a little more output latency.
-	if (m_parameters.android_use_opensles)
+	if (m_parameters.android_use_opensles || m_use_opensles)
 		builder.setAudioApi(oboe::AudioApi::OpenSLES);
 	builder.setSharingMode(oboe::SharingMode::Shared);
 	builder.setFormat(oboe::AudioFormat::Float);
@@ -193,7 +232,8 @@ bool OboeAudioStream::Open()
 	// drains close together run the ring dry. Native bursts drain it as the device consumes.
 	builder.setBufferCapacityInFrames(2048 * 2);
 	builder.setDataCallback(this);
-	builder.setErrorCallback(this);
+	m_error = std::make_shared<StreamError>();
+	builder.setErrorCallback(m_error);
 
 	Console.WriteLn("(Oboe) Opening stream...");
 	oboe::Result result = builder.openStream(m_stream);
@@ -223,7 +263,6 @@ bool OboeAudioStream::Start()
 		return false;
 
 	Console.WriteLn("(Oboe) Starting stream...");
-	m_stop_requested.store(false, std::memory_order_release);
 
 	oboe::Result result = m_stream->requestStart();
 	if (result != oboe::Result::OK)
@@ -242,7 +281,6 @@ void OboeAudioStream::Stop()
 		return;
 
 	Console.WriteLn("(Oboe) Stopping stream...");
-	m_stop_requested.store(true, std::memory_order_release);
 
 	oboe::Result result = m_stream->requestStop();
 	if (result != oboe::Result::OK)
@@ -262,15 +300,22 @@ void OboeAudioStream::Close()
 		m_stream->close();
 		m_stream.reset();
 	}
+	m_error.reset();
 }
 
 void OboeAudioStream::SetPaused(bool paused)
 {
-	// This is the CPU-thread side of the race with onError(): without the lock, m_stream can be
-	// reset by the reopen between the null check and the dereference below.
 	const std::lock_guard<std::recursive_mutex> guard(m_lock);
 	if (m_paused == paused)
 		return;
+
+	// Resume may run before PollOboeError. Let the replacement start
+	// instead of issuing a start on the failed stream.
+	if (!paused && m_error && m_error->result.load(std::memory_order_acquire) != oboe::Result::OK)
+	{
+		m_paused = false;
+		return;
+	}
 
 	if (paused)
 	{
@@ -293,11 +338,7 @@ void OboeAudioStream::SetPaused(bool paused)
 	}
 	else
 	{
-		// Resume must be authoritative. If m_playing desynced to true (e.g.
-		// an error-recovery reopen ran while we thought the stream was
-		// paused), Start()'s `if (m_playing) return true;` guard would
-		// swallow the restart and leave audio dead. Clear it first so the
-		// resume always actually re-issues requestStart().
+		// Always issue requestStart on resume, even after a failed pause.
 		m_playing = false;
 		if (!Start())
 		{
@@ -307,12 +348,13 @@ void OboeAudioStream::SetPaused(bool paused)
 			// backgrounding, or a call/BT switch — left audio dead for the rest of
 			// the session. A paused stream never runs its data callback, so onError()
 			// CANNOT fire for this; the resume is the only place that can notice.
-			// Rebuild the stream exactly like the disconnect path does. Open() keeps
-			// the negotiated performance-mode latch, so we don't re-lose the fast path.
 			Console.Error("(Oboe) requestStart() on resume failed; reopening stream...");
 			Close();
 			if (!Open() || !Start())
+			{
+				Close();
 				Console.Error("(Oboe) Failed to reopen the stream on resume.");
+			}
 		}
 	}
 	m_paused = paused;

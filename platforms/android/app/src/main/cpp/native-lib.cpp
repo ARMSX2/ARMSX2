@@ -62,6 +62,7 @@
 #include "common/Error.h"
 #include "common/HTTPDownloaderAndroid.h"
 #include "Host.h"
+#include "Host/AudioStream.h"
 #include "PerGameOverrides.h"
 #include "ImGui/FullscreenUI.h"
 #include "SIO/Pad/PadDualshock2.h"
@@ -4066,6 +4067,11 @@ void Host::PumpMessagesOnCPUThread() {
 
     for (auto& function : queue)
         function();
+
+#ifdef ARMSX2_USE_OBOE
+    if (VMManager::HasValidVM())
+        AudioStream::PollOboeError();
+#endif
 }
 
 // Hand the CPU thread role back on every exit of runVMThread. Under the lock the id goes empty, so
