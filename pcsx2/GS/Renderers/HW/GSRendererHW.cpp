@@ -11044,6 +11044,15 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 		if (psm.depth)
 		{
 			m_conf.ps.depth_fmt = !tex->m_texture->IsDepthLike() ? 3 : tex->m_32_bits_fmt ? 1 : 2;
+
+			// ConvertSpriteTextureShuffleImpl rebuilt one quad on whole pixels. When both
+			// rectangles match, going through 12.4 UV loses the device pixel at fractional
+			// scales (at 1.25x, column 1 becomes 12/16 * 1.25, which truncates to 0).
+			// Check the original clamp too. EmulateTextureShuffleAndFbmask simplifies the cached one.
+			m_conf.ps.depth_at_pixel = scale > 1.0f && scale == scale_rt && !target_region &&
+				m_context->CLAMP.WMS <= CLAMP_CLAMP && m_context->CLAMP.WMT <= CLAMP_CLAMP &&
+				!m_vt.IsRealLinear() && !m_userhacks_tcoffset && !m_texture_shuffle.real_16_bit_source &&
+				(m_vt.m_min.p.xyxy(m_vt.m_max.p) == m_vt.m_min.t.xyxy(m_vt.m_max.t)).alltrue();
 		}
 
 		// Shuffle is a 16 bits format, so aem is always required

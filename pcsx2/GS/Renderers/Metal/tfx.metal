@@ -23,6 +23,7 @@ constant uint PS_AEM_FMT            [[function_constant(GSMTLConstantIndex_PS_AE
 constant uint PS_PAL_FMT            [[function_constant(GSMTLConstantIndex_PS_PAL_FMT)]];
 constant uint PS_DST_FMT            [[function_constant(GSMTLConstantIndex_PS_DST_FMT)]];
 constant uint PS_DEPTH_FMT          [[function_constant(GSMTLConstantIndex_PS_DEPTH_FMT)]];
+constant bool PS_DEPTH_AT_PIXEL     [[function_constant(GSMTLConstantIndex_PS_DEPTH_AT_PIXEL)]];
 constant bool PS_AEM                [[function_constant(GSMTLConstantIndex_PS_AEM)]];
 constant bool PS_FBA                [[function_constant(GSMTLConstantIndex_PS_FBA)]];
 constant bool PS_FOG                [[function_constant(GSMTLConstantIndex_PS_FOG)]];
@@ -1019,7 +1020,7 @@ struct PSMain
 		if (PS_REGION_RECT)
 			uv_f = clamp(uv_f + cb.st_range.xy, cb.st_range.xy, cb.st_range.zw);
 
-		ushort2 uv = ushort2(uv_f);
+		ushort2 uv = PS_DEPTH_AT_PIXEL ? ushort2(in.p.xy) : ushort2(uv_f);
 		float4 t = float4(0);
 
 		if (PS_TALES_OF_ABYSS_HLE)

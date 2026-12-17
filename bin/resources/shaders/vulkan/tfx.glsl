@@ -674,6 +674,7 @@ void main()
 #define PS_READ16_SRC 0
 #define PS_DST_FMT 0
 #define PS_DEPTH_FMT 0
+#define PS_DEPTH_AT_PIXEL 0
 #define PS_PAL_FMT 0
 #define PS_CHANNEL_FETCH 0
 #define PS_TALES_OF_ABYSS_HLE 0
@@ -1270,7 +1271,7 @@ vec4 sample_depth(vec2 st, ivec2 pos)
 		uv_f = clamp(uv_f + STRange.xy, STRange.xy, STRange.zw);
 	#endif
 
-	ivec2 uv = ivec2(uv_f);
+	ivec2 uv = (PS_DEPTH_AT_PIXEL != 0) ? pos : ivec2(uv_f);
 	vec4 t = vec4(0.0f);
 
 	#if (PS_TALES_OF_ABYSS_HLE == 1)

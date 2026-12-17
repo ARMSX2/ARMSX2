@@ -90,6 +90,7 @@
 #define PS_WRITE_RG 0
 #define PS_DST_FMT 0
 #define PS_DEPTH_FMT 0
+#define PS_DEPTH_AT_PIXEL 0
 #define PS_PAL_FMT 0
 #define PS_CHANNEL_FETCH 0
 #define PS_TALES_OF_ABYSS_HLE 0
@@ -752,7 +753,7 @@ float4 sample_depth(float2 st, float2 pos)
 	uv_f = clamp(uv_f + STRange.xy, STRange.xy, STRange.zw);
 #endif
 
-	int2 uv = (int2)uv_f;
+	int2 uv = (PS_DEPTH_AT_PIXEL != 0) ? int2(pos) : int2(uv_f);
 	float4 t = (float4)(0.0f);
 
 	if (PS_TALES_OF_ABYSS_HLE == 1)

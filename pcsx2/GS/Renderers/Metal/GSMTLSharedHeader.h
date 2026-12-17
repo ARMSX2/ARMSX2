@@ -178,6 +178,7 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_PS_PAL_FMT,
 	GSMTLConstantIndex_PS_DST_FMT,
 	GSMTLConstantIndex_PS_DEPTH_FMT,
+	GSMTLConstantIndex_PS_DEPTH_AT_PIXEL,
 	GSMTLConstantIndex_PS_AEM,
 	GSMTLConstantIndex_PS_FBA,
 	GSMTLConstantIndex_PS_FOG,

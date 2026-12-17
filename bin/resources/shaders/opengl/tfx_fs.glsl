@@ -636,7 +636,7 @@ vec4 sample_depth(vec2 st)
 		uv_f = clamp(uv_f + STRange.xy, STRange.xy, STRange.zw);
 	#endif
 
-	ivec2 uv = ivec2(uv_f);
+	ivec2 uv = (PS_DEPTH_AT_PIXEL != 0) ? ivec2(gl_FragCoord.xy) : ivec2(uv_f);
 	vec4 t = vec4(0.0f);
 
 #if PS_TALES_OF_ABYSS_HLE == 1

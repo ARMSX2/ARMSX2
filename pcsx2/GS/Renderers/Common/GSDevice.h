@@ -893,6 +893,9 @@ struct alignas(16) GSHWDrawConfig
 				// GS walk lights, and takes their colour, fog and AA1 coverage from the line's record
 				// instead of the vertex colour (GSLineRuns::ConvertQuads). Discards.
 				u32 line_rule : 1;
+
+				// A one-to-one depth shuffle reads the fragment's own device texel.
+				u32 depth_at_pixel : 1;
 			};
 
 			struct
