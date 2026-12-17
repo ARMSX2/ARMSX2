@@ -48,6 +48,32 @@ extern "C" void ARMSX2_PostRetroAchievementsNotification(const char* title, cons
     });
 }
 
+extern "C" void ARMSX2_PostRetroAchievementsIndicatorsChanged(void)
+{
+    // A leaderboard timer changes every frame; ten redraws a second keep it readable.
+    static std::atomic<bool> s_pending{false};
+    if (s_pending.exchange(true))
+        return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        s_pending = false;
+        [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2RetroAchievementsIndicatorsChanged object:nil];
+    });
+}
+
+static NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *ARMSX2IndicatorArray(const std::vector<Achievements::OverlayIndicator>& list)
+{
+    NSMutableArray<NSDictionary<ARMSX2RAStateKey, id> *> *result = [NSMutableArray arrayWithCapacity:list.size()];
+    for (const Achievements::OverlayIndicator& i : list) {
+        [result addObject:@{
+            ARMSX2RAStateKeyId: @(i.id),
+            ARMSX2RAStateKeyTitle: ARMSX2NSStringFromStdString(i.title),
+            ARMSX2RAStateKeyText: ARMSX2NSStringFromStdString(i.text),
+            ARMSX2RAStateKeyBadgePath: ARMSX2NSStringFromStdString(i.badge_path),
+        }];
+    }
+    return result;
+}
+
 static dispatch_queue_t ARMSX2RetroAchievementsQueue()
 {
     static dispatch_queue_t queue;
@@ -255,6 +281,17 @@ static void ARMSX2UpdateAchievementsSettings(void (^mutate)())
     }
 
     return result;
+}
+
++ (nonnull NSDictionary<ARMSX2RAStateKey, id> *)retroAchievementsIndicators {
+    Achievements::OverlayIndicators indicators;
+    Achievements::GetOverlayIndicators(&indicators);
+    return @{
+        ARMSX2RAStateKeyChallenges: ARMSX2IndicatorArray(indicators.challenges),
+        ARMSX2RAStateKeyProgress: ARMSX2IndicatorArray(indicators.progress),
+        ARMSX2RAStateKeyTrackers: ARMSX2IndicatorArray(indicators.trackers),
+        ARMSX2RAStateKeyOverlayPosition: @(static_cast<int>(EmuConfig.Achievements.OverlayPosition)),
+    };
 }
 
 + (nullable ARMSX2RetroAchievementsToastInfo *)consumePendingRetroAchievementsNotification {

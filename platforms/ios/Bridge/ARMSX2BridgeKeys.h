@@ -6,6 +6,7 @@
 extern NSNotificationName const ARMSX2GraphicsHackStateChanged;
 extern NSNotificationName const ARMSX2RetroAchievementsNotification;
 extern NSNotificationName const ARMSX2RetroAchievementsStateChanged;
+extern NSNotificationName const ARMSX2RetroAchievementsIndicatorsChanged;
 extern NSNotificationName const ARMSX2iOSAutoBootDidStart;
 extern NSNotificationName const ARMSX2iOSEmulationOnlyResourcesReleased;
 extern NSNotificationName const ARMSX2iOSEmulationOnlyStartupReady;
@@ -152,6 +153,11 @@ extern ARMSX2RAStateKey const ARMSX2RAStateKeyState;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyCategory;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyBucket;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyMeasuredPercent;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyChallenges;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyProgress;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyTrackers;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyText;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyOverlayPosition;
 
 typedef NSString *ARMSX2GameLibraryKey NS_TYPED_ENUM;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName;

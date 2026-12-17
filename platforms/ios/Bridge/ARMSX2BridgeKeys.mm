@@ -6,6 +6,7 @@
 NSNotificationName const ARMSX2GraphicsHackStateChanged = @"ARMSX2GraphicsHackStateChanged";
 NSNotificationName const ARMSX2RetroAchievementsNotification = @"ARMSX2RetroAchievementsNotification";
 NSNotificationName const ARMSX2RetroAchievementsStateChanged = @"ARMSX2RetroAchievementsStateChanged";
+NSNotificationName const ARMSX2RetroAchievementsIndicatorsChanged = @"ARMSX2RetroAchievementsIndicatorsChanged";
 NSNotificationName const ARMSX2iOSAutoBootDidStart = @"ARMSX2iOSAutoBootDidStart";
 NSNotificationName const ARMSX2iOSEmulationOnlyResourcesReleased = @"ARMSX2iOSEmulationOnlyResourcesReleased";
 NSNotificationName const ARMSX2iOSEmulationOnlyStartupReady = @"ARMSX2iOSEmulationOnlyStartupReady";
@@ -150,6 +151,11 @@ ARMSX2RAStateKey const ARMSX2RAStateKeyState = @"state";
 ARMSX2RAStateKey const ARMSX2RAStateKeyCategory = @"category";
 ARMSX2RAStateKey const ARMSX2RAStateKeyBucket = @"bucket";
 ARMSX2RAStateKey const ARMSX2RAStateKeyMeasuredPercent = @"measuredPercent";
+ARMSX2RAStateKey const ARMSX2RAStateKeyChallenges = @"challenges";
+ARMSX2RAStateKey const ARMSX2RAStateKeyProgress = @"progress";
+ARMSX2RAStateKey const ARMSX2RAStateKeyTrackers = @"trackers";
+ARMSX2RAStateKey const ARMSX2RAStateKeyText = @"text";
+ARMSX2RAStateKey const ARMSX2RAStateKeyOverlayPosition = @"overlayPosition";
 
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName = @"name";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyPath = @"path";
