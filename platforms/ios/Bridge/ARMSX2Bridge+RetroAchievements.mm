@@ -474,6 +474,31 @@ static void ARMSX2UpdateAchievementsSettings(void (^mutate)())
     });
 }
 
++ (void)setRetroAchievementsSetting:(nonnull NSString *)key enabled:(BOOL)enabled {
+    const std::string name(key.UTF8String ?: "");
+    const bool enable = enabled ? true : false;
+    dispatch_async(ARMSX2RetroAchievementsQueue(), ^{
+        ARMSX2UpdateAchievementsSettings(^{
+            Pcsx2Config::AchievementsOptions& options = EmuConfig.Achievements;
+            if (name == "LBOverlays")
+                options.LBOverlays = enable;
+            else if (name == "SoundEffects")
+                options.SoundEffects = enable;
+            else if (name == "BonusSets")
+                options.BonusSets = enable;
+            else if (name == "EncoreMode")
+                options.EncoreMode = enable;
+            else if (name == "SpectatorMode")
+                options.SpectatorMode = enable;
+            else if (name == "UnofficialTestMode")
+                options.UnofficialTestMode = enable;
+            else
+                return;
+            ARMSX2SaveBaseSettingBool("Achievements", name.c_str(), enable);
+        });
+    });
+}
+
 + (void)loginRetroAchievementsWithUsername:(nonnull NSString *)username password:(nonnull NSString *)password completion:(nullable ARMSX2RetroAchievementsCompletion)completion {
     NSString* trimmedUsername = [username stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSString* nativePassword = password ?: @"";

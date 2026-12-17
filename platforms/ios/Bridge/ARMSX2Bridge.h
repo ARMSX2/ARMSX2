@@ -456,6 +456,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)setRetroAchievementsNotifications:(BOOL)enabled;
 + (void)setRetroAchievementsLeaderboards:(BOOL)enabled;
 + (void)setRetroAchievementsOverlays:(BOOL)enabled;
+// key is the [Achievements] ini key: LBOverlays, SoundEffects, BonusSets, EncoreMode, SpectatorMode or UnofficialTestMode.
++ (void)setRetroAchievementsSetting:(nonnull NSString *)key enabled:(BOOL)enabled NS_SWIFT_NAME(setRetroAchievementsSetting(_:enabled:));
 + (void)loginRetroAchievementsWithUsername:(nonnull NSString *)username password:(nonnull NSString *)password completion:(nullable ARMSX2RetroAchievementsCompletion)completion NS_SWIFT_NAME(loginRetroAchievements(username:password:completion:));
 + (void)logoutRetroAchievements;
 
