@@ -167,6 +167,7 @@ ARMSX2RAStateKey const ARMSX2RAStateKeyRank = @"rank";
 ARMSX2RAStateKey const ARMSX2RAStateKeySubmitted = @"submitted";
 ARMSX2RAStateKey const ARMSX2RAStateKeyIsSelf = @"isSelf";
 ARMSX2RAStateKey const ARMSX2RAStateKeyLowerIsBetter = @"lowerIsBetter";
+ARMSX2RAStateKey const ARMSX2RAStateKeyUnlockedHardcore = @"unlockedHardcore";
 
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName = @"name";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyPath = @"path";

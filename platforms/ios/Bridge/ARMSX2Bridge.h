@@ -449,6 +449,7 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsLeaderboards;
 // first 0 fetches the entries around the player. The completion runs on the main queue.
 + (void)fetchRetroAchievementsLeaderboard:(NSInteger)leaderboardId first:(NSInteger)first count:(NSInteger)count completion:(nonnull ARMSX2RetroAchievementsLeaderboardCompletion)completion NS_SWIFT_NAME(fetchRetroAchievementsLeaderboard(id:first:count:completion:));
++ (void)fetchRetroAchievementsProgressForImage:(nonnull NSString *)path completion:(void (^ _Nonnull)(NSDictionary<ARMSX2RAStateKey, id> * _Nullable progress))completion NS_SWIFT_NAME(fetchRetroAchievementsProgress(forImage:completion:));
 + (nullable ARMSX2RetroAchievementsToastInfo *)consumePendingRetroAchievementsNotification;
 + (BOOL)isRetroAchievementsHardcoreActive;
 + (void)setRetroAchievementsEnabled:(BOOL)enabled;
