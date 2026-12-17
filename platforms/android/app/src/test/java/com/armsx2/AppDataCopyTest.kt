@@ -44,29 +44,115 @@ class AppDataCopyTest {
         assertFalse(destination.resolve("cache").exists())
     }
 
-    @Test fun replacesBlankBootCreatedCard() {
+    /** What [AppDataCopy] moved out of the way: path under the copy's own folder -> contents. */
+    private fun replaced(): Map<String, String> {
+        val runs = destination.resolve(AppDataCopy.REPLACED_DIR).listFiles().orEmpty()
+        return runs.flatMap { run ->
+            run.walkTopDown().filter { it.isFile }.map { it.relativeTo(run).invariantSeparatorsPath to it.readText() }
+        }.toMap()
+    }
+
+    private fun leftovers() = destination.walkTopDown().filter { it.name.startsWith(".armsx2-") }.toList()
+
+    // Internal storage, to the SD card, play, and back: the first folder still has the originals.
+    @Test fun movingBackTakesTheNewerFilesAndKeepsTheOldOnes() {
+        source.seed("memcards/mcd001.ps2", "saves")
+        source.seed("gamesettings/game.ini", "a=1")
+        source.seed("achievements.ini", "LastScore=5")
+        AppDataCopy.copy(source, destination)
+        destination.seed("memcards/mcd001.ps2", "more saves")
+        destination.seed("gamesettings/game.ini", "a=2")
+        destination.seed("achievements.ini", "LastScore=10")
+
+        AppDataCopy.copy(destination, source)
+
+        assertEquals("more saves", source.resolve("memcards/mcd001.ps2").readText())
+        assertEquals("a=2", source.resolve("gamesettings/game.ini").readText())
+        assertEquals("LastScore=10", source.resolve("achievements.ini").readText())
+        val run = source.resolve(AppDataCopy.REPLACED_DIR).listFiles()!!.single()
+        assertEquals("saves", run.resolve("memcards/mcd001.ps2").readText())
+        assertEquals("a=1", run.resolve("gamesettings/game.ini").readText())
+        assertEquals("LastScore=5", run.resolve("achievements.ini").readText())
+        assertEquals("more saves", destination.resolve("memcards/mcd001.ps2").readText())
+    }
+
+    @Test fun replacesTheBlankCardOfAFolderThatHasBooted() {
         source.seed("memcards/mcd001.ps2", "real save")
-        destination.resolve("memcards").mkdirs()
-        destination.resolve("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0xFF.toByte() })
+        destination.seed("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0xFF.toByte() })
         AppDataCopy.copy(source, destination)
         assertEquals("real save", destination.resolve("memcards/mcd001.ps2").readText())
     }
 
-    @Test fun refusesDifferentNonBlankCard() {
-        source.seed("memcards/mcd001.ps2", "source save")
-        destination.resolve("memcards").mkdirs()
-        destination.resolve("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0x11.toByte() })
-        assertThrows(AppDataCopy.Conflict::class.java) { AppDataCopy.copy(source, destination) }
-        assertEquals("source save", source.resolve("memcards/mcd001.ps2").readText())
+    // Switched without copying, booted once, and now going back: the blank card has nothing to keep.
+    @Test fun aBlankCardNeverReplacesOneWithSaves() {
+        source.seed("memcards/mcd001.ps2").writeBytes(ByteArray(1024) { 0xFF.toByte() })
+        source.seed("sstates/save")
+        destination.seed("memcards/mcd001.ps2", "real save")
+        AppDataCopy.copy(source, destination)
+        assertEquals("real save", destination.resolve("memcards/mcd001.ps2").readText())
+        assertTrue(destination.resolve("sstates/save").exists())
+        assertTrue(replaced().isEmpty())
     }
 
-    @Test fun refusesDifferentFilesBeforeCopyingAnything() {
+    // A folder card is replaced whole: the other card's saves must not turn up inside it.
+    @Test fun replacesAFolderCardAsOneCard() {
+        source.seed("memcards/card/GAME1/data", "mine")
+        destination.seed("memcards/card/GAME1/data", "theirs")
+        destination.seed("memcards/card/GAME2/data", "theirs")
+        AppDataCopy.copy(source, destination)
+        val card = destination.resolve("memcards/card")
+        assertEquals("mine", card.resolve("GAME1/data").readText())
+        assertFalse(card.resolve("GAME2").exists())
+        assertEquals(
+            mapOf("memcards/card/GAME1/data" to "theirs", "memcards/card/GAME2/data" to "theirs"), replaced())
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test fun finishesAFolderCardAnInterruptedCopyStarted() {
+        source.seed("memcards/card/GAME1/data", "one")
+        source.seed("memcards/card/GAME2/data", "two")
+        destination.seed("memcards/card/GAME1/data", "one")
+        AppDataCopy.copy(source, destination)
+        assertEquals("two", destination.resolve("memcards/card/GAME2/data").readText())
+        assertTrue(replaced().isEmpty())
+    }
+
+    @Test fun aCancelledCopyLeavesTheDestinationsFilesInPlace() {
+        source.seed("memcards/card.ps2", "new")
+        destination.seed("memcards/card.ps2", "old")
+        assertThrows(IOException::class.java) {
+            AppDataCopy.copy(source, destination) { if (leftovers().isNotEmpty()) throw IOException() }
+        }
+        assertEquals("old", destination.resolve("memcards/card.ps2").readText())
+        assertTrue(replaced().isEmpty())
+        assertTrue(leftovers().isEmpty())
+    }
+
+    // Both copies are made, then the second rename fails: the first one is undone.
+    @Test fun aFailedSwapPutsTheDestinationsFilesBack() {
+        source.seed("sstates/save", "new state")
+        source.seed("memcards/card.ps2", "new card")
+        destination.seed("sstates/save", "old state")
+        destination.seed("memcards/card.ps2", "old card")
+        val cards = destination.resolve("memcards")
+        try {
+            assertThrows(IOException::class.java) {
+                AppDataCopy.copy(source, destination) { if (leftovers().size == 2) cards.setWritable(false) }
+            }
+        } finally {
+            cards.setWritable(true)
+        }
+        assertEquals("old state", destination.resolve("sstates/save").readText())
+        assertEquals("old card", destination.resolve("memcards/card.ps2").readText())
+        assertTrue(replaced().isEmpty())
+    }
+
+    @Test fun refusesAFolderWhereTheOtherSideHasAFile() {
         source.seed("sstates/save")
-        source.seed("memcards/card.ps2", "old")
-        val existing = destination.seed("memcards/card.ps2", "new")
+        source.seed("memcards/card.ps2")
+        destination.seed("memcards/card.ps2/inside")
         val conflict = assertThrows(AppDataCopy.Conflict::class.java) { AppDataCopy.copy(source, destination) }
         assertEquals("memcards/card.ps2", conflict.relativePath)
-        assertEquals("new", existing.readText())
         assertFalse(destination.resolve("sstates/save").exists())
     }
 
