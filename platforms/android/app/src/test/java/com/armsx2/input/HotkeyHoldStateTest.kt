@@ -22,10 +22,14 @@ class HotkeyHoldStateTest {
 
     @Test fun singleKeyHoldAndReset() {
         val hold = HotkeyHoldState()
+        assertFalse(hold.active)
         hold.start(mainKey = 102, modifierKey = null)
+        assertTrue(hold.active)
         assertTrue(hold.release(102))
+        assertFalse(hold.active)
         hold.start(mainKey = 102, modifierKey = 109)
         hold.clear()
+        assertFalse(hold.active)
         assertFalse(hold.release(109))
     }
 }

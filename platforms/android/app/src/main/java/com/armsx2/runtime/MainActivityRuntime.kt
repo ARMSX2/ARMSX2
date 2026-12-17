@@ -471,6 +471,9 @@ open class MainActivityRuntime : ComponentActivity() {
          *  second-display panel shows a ▶▶ marker while carrying the OSD). */
         fun isFastForwardActive(): Boolean = fastForwardToggleActive
 
+        internal fun hasSpeedOverride(): Boolean =
+            fastForwardToggleActive || slowDownToggleActive || instance?.fastForwardHold?.active == true
+
         // Latched state for the "Slow Down (toggle)" hotkey (LimiterModeType::Slomo).
         // Mutually exclusive with the fast-forward latch; blocked in RA hardcore.
         @Volatile var slowDownToggleActive = false
@@ -3336,16 +3339,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(currentGame.value?.settingsKey) {
                     instance?.applyEmulationOrientation()
                 }
-                // Keep Android's high-refresh vote scoped to an active VM. PAUSED
-                // remains active because the in-game overlay is also where users
-                // toggle Low Latency Mode; clearing/re-requesting on every overlay
-                // open would cause needless display-mode churn.
                 androidx.compose.runtime.LaunchedEffect(
                     eState.value, currentGame.value?.settingsKey, surface.value
                 ) {
-                    val gameActive =
-                        eState.value == EmuState.RUNNING || eState.value == EmuState.PAUSED
-                    surface.value?.setGameActive(gameActive)
+                    surface.value?.setGameActive(eState.value == EmuState.RUNNING)
                 }
                 WindowImpl.Window {
                     if (surface.value != null) {
@@ -3606,11 +3603,14 @@ open class MainActivityRuntime : ComponentActivity() {
         fastForwardHold.start(mainKey, modifier)
         fastForwardToggleActive = false
         runCatching { NativeApp.speedhackLimitermode(ffLimiterMode()) }
+        surface.value?.applyFrameRatePreference()
     }
 
     private fun releaseFastForwardHold(key: Int) {
-        if (fastForwardHold.release(key))
+        if (fastForwardHold.release(key)) {
             runCatching { NativeApp.speedhackLimitermode(baseLimiterMode()) }
+            surface.value?.applyFrameRatePreference()
+        }
     }
 
     // Hold-BACK-to-exit (Dolphin-style) timer. Instance-scoped because
@@ -4558,6 +4558,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // Fast-forward supersedes an active slow-down latch (mutually exclusive).
         if (on) slowDownToggleActive = false
         runCatching { NativeApp.speedhackLimitermode(if (on) ffLimiterMode() else baseLimiterMode()) }
+        surface.value?.applyFrameRatePreference()
         hotkeyToast(if (on) "Fast Forward ON" else "Fast Forward OFF")
     }
 
@@ -4575,6 +4576,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // Slow-down supersedes an active fast-forward latch (mutually exclusive).
         if (on) fastForwardToggleActive = false
         runCatching { NativeApp.speedhackLimitermode(if (on) 2 else baseLimiterMode()) }
+        surface.value?.applyFrameRatePreference()
         hotkeyToast(if (on) "Slow Down ON (50%)" else "Slow Down OFF")
     }
 
@@ -4715,10 +4717,7 @@ open class MainActivityRuntime : ComponentActivity() {
      *  its frame-rate vote). Highest first, wrapping — one press on a 120Hz phone gives 120 → 90
      *  → 60 → 120.
      *
-     *  preferredDisplayModeId rather than Surface.setFrameRate: the surface call is a pacing HINT
-     *  the compositor is free to ignore, which is right for latency but useless as a user-facing
-     *  toggle. This is a window-level mode request, and it survives EmulationSurface's periodic
-     *  re-vote because the two feed different parts of mode selection.
+     *  While a window mode is set, EmulationSurface withdraws its automatic frame-rate hint.
      *
      *  Session-only, deliberately: it is a "right now, on this panel" control, and a persisted
      *  refresh override would follow the user onto a device whose modes don't match. */
@@ -4756,6 +4755,7 @@ open class MainActivityRuntime : ComponentActivity() {
         val next = modes[refreshModeIndex]
         runCatching {
             window.attributes = window.attributes.apply { preferredDisplayModeId = next.modeId }
+            surface.value?.applyFrameRatePreference()
         }
         hotkeyToast("Display ${Math.round(next.refreshRate)} Hz")
     }
@@ -6120,6 +6120,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 fastForwardToggleActive = !fastForwardToggleActive
                 val on = fastForwardToggleActive
                 runCatching { NativeApp.speedhackLimitermode(if (on) ffLimiterMode() else baseLimiterMode()) }
+                surface.value?.applyFrameRatePreference()
                 hotkeyToast(if (on) "Fast Forward ON" else "Fast Forward OFF")
             }
             ControllerMappings.SysHotkey.GYRO_TOGGLE -> toggleGyro()

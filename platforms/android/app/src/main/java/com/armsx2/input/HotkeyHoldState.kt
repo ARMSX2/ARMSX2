@@ -4,6 +4,8 @@ package com.armsx2.input
 internal class HotkeyHoldState {
     private var keys: Set<Int> = emptySet()
 
+    val active: Boolean get() = keys.isNotEmpty()
+
     fun start(mainKey: Int, modifierKey: Int?) {
         keys = if (modifierKey == null) setOf(mainKey) else setOf(mainKey, modifierKey)
     }
