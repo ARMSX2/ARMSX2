@@ -530,6 +530,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
             Console.WriteLn("[MCD] Memory cards flushed on sceneDidEnterBackground");
         }, false);
     }
+    ARMSX2_FlushRetroAchievementsInBackground();
 }
 
 @end

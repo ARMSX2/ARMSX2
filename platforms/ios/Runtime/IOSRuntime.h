@@ -80,6 +80,8 @@ extern "C" void ARMSX2_PostRetroAchievementsStateChanged(void);
 extern "C" void ARMSX2_PostRetroAchievementsNotification(const char* title, const char* message,
     const char* badgePath, float duration);
 extern "C" void ARMSX2_PostRetroAchievementsIndicatorsChanged(void);
+// Main thread. Holds a background task while unlocks still go out, so closing the app right after one keeps it.
+extern "C" void ARMSX2_FlushRetroAchievementsInBackground(void);
 extern "C" void ARMSX2_PostRuntimeMenuStateChanged(void);
 // Recomputes the active presentation cap from the layered global/per-game
 // settings. Call on the CPU thread after a game-settings layer changes.

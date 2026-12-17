@@ -60,6 +60,26 @@ extern "C" void ARMSX2_PostRetroAchievementsIndicatorsChanged(void)
     });
 }
 
+extern "C" void ARMSX2_FlushRetroAchievementsInBackground(void)
+{
+    if (!Achievements::IsActive())
+        return;
+
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^end)(void) = ^{
+        if (task == UIBackgroundTaskInvalid)
+            return;
+        [UIApplication.sharedApplication endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+    };
+    task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"RetroAchievements" expirationHandler:end];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (!Achievements::FlushPendingRequests(20.0f))
+            NSLog(@"[ARMSX2Bridge] RetroAchievements requests still pending when the app went to sleep");
+        dispatch_async(dispatch_get_main_queue(), end);
+    });
+}
+
 static NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *ARMSX2IndicatorArray(const std::vector<Achievements::OverlayIndicator>& list)
 {
     NSMutableArray<NSDictionary<ARMSX2RAStateKey, id> *> *result = [NSMutableArray arrayWithCapacity:list.size()];

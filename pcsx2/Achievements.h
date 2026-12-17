@@ -306,6 +306,10 @@ namespace Achievements
 	/// Blocks the calling thread until the server answers; never call it from the CPU thread.
 	bool FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
 		u32* total_entries, Error* error);
+
+	/// Keeps sending unlocks and scores still in flight or waiting to retry, for up to `timeout_seconds`.
+	/// Returns true once nothing is left. Blocks; never call it from the CPU thread.
+	bool FlushPendingRequests(float timeout_seconds);
 } // namespace Achievements
 
 /// Functions implemented in the frontend.

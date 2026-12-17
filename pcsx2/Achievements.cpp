@@ -225,6 +225,8 @@ namespace Achievements
 
 	static rc_client_async_handle_t* s_login_request;
 	static rc_client_async_handle_t* s_load_game_request;
+	// An unlock or score waits for a retry (rcheevos raises DISCONNECTED exactly then).
+	static bool s_server_disconnected = false;
 
 	static rc_client_achievement_list_t* s_achievement_list;
 	static rc_client_subset_list_t* s_subset_list;
@@ -875,6 +877,7 @@ bool Achievements::Initialize()
 	pxAssertRel(EmuConfig.Achievements.Enabled, "Achievements are enabled");
 	pxAssertRel(!s_client && !s_http_downloader, "No client and downloader");
 
+	s_server_disconnected = false;
 	if (!CreateClient(&s_client, &s_http_downloader, custom_host))
 		return false;
 
@@ -1322,10 +1325,12 @@ void Achievements::ClientEventHandler(const rc_client_event_t* event, rc_client_
 			break;
 
 		case RC_CLIENT_EVENT_DISCONNECTED:
+			s_server_disconnected = true;
 			HandleServerDisconnectedEvent(event);
 			break;
 
 		case RC_CLIENT_EVENT_RECONNECTED:
+			s_server_disconnected = false;
 			HandleServerReconnectedEvent(event);
 			break;
 
@@ -4673,6 +4678,41 @@ bool Achievements::FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 co
 				s_http_downloader->PollRequests();
 		}
 		Threading::Sleep(20);
+	}
+}
+
+bool Achievements::FlushPendingRequests(float timeout_seconds)
+{
+	const auto has_unsynced = []() {
+		rc_client_achievement_list_t* list = rc_client_create_achievement_list(
+			s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
+		if (!list)
+			return false;
+		const bool found = std::any_of(list->buckets, list->buckets + list->num_buckets,
+			[](const auto& bucket) { return bucket.bucket_type == RC_CLIENT_ACHIEVEMENT_BUCKET_UNSYNCED; });
+		rc_client_destroy_achievement_list(list);
+		return found;
+	};
+
+	Common::Timer timer;
+	for (;;)
+	{
+		{
+			auto lock = GetLock();
+			if (!s_client || !s_http_downloader)
+				return true;
+			// Completing a game load here would run its callback off the CPU thread.
+			if (!s_load_game_request)
+			{
+				s_http_downloader->PollRequests();
+				rc_client_idle(s_client);
+			}
+			if (!s_http_downloader->HasAnyRequests() && !s_server_disconnected && !has_unsynced())
+				return true;
+		}
+		if (timer.GetTimeSeconds() >= timeout_seconds)
+			return false;
+		Threading::Sleep(50);
 	}
 }
 
