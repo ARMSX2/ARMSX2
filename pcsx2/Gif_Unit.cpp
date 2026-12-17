@@ -235,12 +235,11 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 	pxAssertMsg(!gifPath.gsPack.readAmount, "GS Pack readAmount should be 0!");
 	pxAssertMsg(!gifPath.GetPendingGSPackets(), "MTVU GS Pack Queue should be 0!");
 
-	if (!gifPath.isMTVU())
-	{ // FixMe: savestate freeze bug (Gust games) with MTVU enabled
-		if (IsSaving())
-		{                            // Move all the buffered data to the start of buffer
-			gifPath.RealignPacket(); // May add readAmount which we need to clear on load
-		}
+	if (IsSaving() && !gifPath.isMTVU())
+	{
+		// gifFreeze already drained the GS. A blank packet here would let
+		// the worker change readAmount while we serialize the path.
+		gifPath.MovePacketToStart(gifPath.curOffset - gifPath.gsPack.size);
 	}
 	u8* bufferPtr = gifPath.buffer; // Backup current buffer ptr
 	// The struct copy below includes the buffer size and limit; keep this build's instead of the state's.

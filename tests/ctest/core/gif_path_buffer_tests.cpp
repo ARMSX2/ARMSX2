@@ -160,6 +160,7 @@ namespace
 		SaveStateBase::VmStateBuffer block;
 		GifPathState saver(block, true);
 		ASSERT_TRUE(saver.FreezePath(GIF_PATH_3));
+		EXPECT_EQ(live.readAmount.load(), 0);
 
 		alignas(Gif_Path) u8 head[kHeadSize];
 		ASSERT_GE(block.size(), sizeof(u32) + kHeadSize);
@@ -169,6 +170,32 @@ namespace
 		EXPECT_EQ(saved->buffLimit, 9u * _1mb - (_1mb + _1kb));
 		EXPECT_EQ(live.buffSize, size);
 		EXPECT_EQ(live.buffLimit, limit);
+	}
+
+	TEST_F(GifPathStateLoad, SavingKeepsThePendingPacketWithoutQueuingWork)
+	{
+		Gif_Path& live = gifUnit.gifPath[GIF_PATH_3];
+		// The first 16 bytes are consumed. The open packet has 32 bytes
+		// parsed and another 16 waiting in the buffer.
+		live.gsPack.offset = 16;
+		live.gsPack.size = 32;
+		live.curOffset = 48;
+		live.curSize = 64;
+		u8 expected[48];
+		for (u32 i = 0; i < sizeof(expected); ++i)
+			live.buffer[16 + i] = expected[i] = static_cast<u8>(i + 1);
+
+		SaveStateBase::VmStateBuffer block;
+		GifPathState saver(block, true);
+		ASSERT_TRUE(saver.FreezePath(GIF_PATH_3));
+		EXPECT_EQ(live.readAmount.load(), 0);
+		EXPECT_EQ(live.gsPack.offset, 0u);
+		EXPECT_EQ(live.gsPack.size, 32u);
+		EXPECT_EQ(live.curOffset, 32u);
+		EXPECT_EQ(live.curSize, sizeof(expected));
+		EXPECT_EQ(std::memcmp(live.buffer, expected, sizeof(expected)), 0);
+		ASSERT_EQ(block.size(), sizeof(u32) + kHeadSize + sizeof(expected));
+		EXPECT_EQ(std::memcmp(&block[sizeof(u32) + kHeadSize], expected, sizeof(expected)), 0);
 	}
 
 	TEST_F(GifPathStateLoad, AStateHoldingMoreThanTheBufferFailsAndLeavesThePathEmpty)

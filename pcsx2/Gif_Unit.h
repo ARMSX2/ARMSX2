@@ -343,12 +343,19 @@ struct Gif_Path
 			else
 				Gif_AddBlankGSPacket(buffLimit - offset, idx);
 		}
-		//DevCon.WriteLn("Realign Packet [%d]", curSize - offset);
-		if (intersect)
-			memmove(buffer, &buffer[offset], curSize - offset);
-		else
-			memcpy(buffer, &buffer[offset], curSize - offset);
+		MovePacketToStart(offset);
+	}
+
+	void MovePacketToStart(u32 offset)
+	{
 		curSize -= offset;
+		if (offset != 0)
+		{
+			if (curSize > offset)
+				memmove(buffer, &buffer[offset], curSize);
+			else
+				memcpy(buffer, &buffer[offset], curSize);
+		}
 		curOffset = gsPack.size;
 		gsPack.offset = 0;
 	}
