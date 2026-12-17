@@ -39,3 +39,5 @@ Please note that a BIOS dump from a legitimately-owned PS2 console is required t
 ## Building
 
 Check out our [github actions](https://github.com/ARMSX2/ARMSX2/actions/workflows/build-all.yml) for the latest build recipe
+
+https://play.google.com/store/apps/details?id=come.nanodata.armsx2&hl=en_US
