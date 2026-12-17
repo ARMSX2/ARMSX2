@@ -144,6 +144,7 @@ namespace GLLibretro
 		u64 s_frame_serial = 0;
 		u64 s_frame_consumed = 0;
 		bool s_pacing = false;
+		bool s_frame_skipped = false;
 	} // namespace
 
 	void PublishFrame(const Frame& frame)
@@ -158,6 +159,7 @@ namespace GLLibretro
 
 		s_frame = frame;
 		s_frame_serial++;
+		s_frame_skipped = false;
 		// Wake a retro_run that is waiting for this frame (WaitForFrame).
 		s_frame_consumed_cv.notify_all();
 
@@ -186,10 +188,19 @@ namespace GLLibretro
 	{
 		std::unique_lock<std::mutex> lock(s_frame_mutex);
 		const auto ready = []() { return s_frame_serial != s_frame_consumed && s_frame.texture != 0; };
+		s_frame_consumed_cv.wait_for(lock, std::chrono::microseconds(timeout_us),
+			[&ready]() { return ready() || !s_pacing || s_frame_skipped; });
+		s_frame_skipped = false;
+		return ready();
+	}
+
+	void NotifyFrameSkipped()
+	{
+		std::lock_guard<std::mutex> lock(s_frame_mutex);
 		if (!s_pacing)
-			return ready();
-		return s_frame_consumed_cv.wait_for(lock, std::chrono::microseconds(timeout_us),
-			[&ready]() { return ready() || !s_pacing; }) && ready();
+			return;
+		s_frame_skipped = true;
+		s_frame_consumed_cv.notify_all();
 	}
 
 	bool HasFrame()
@@ -229,6 +240,7 @@ namespace GLLibretro
 		s_frame_serial = 0;
 		s_frame_consumed = 0;
 		s_pacing = false;
+		s_frame_skipped = false;
 		s_frame_consumed_cv.notify_all();
 	}
 } // namespace GLLibretro

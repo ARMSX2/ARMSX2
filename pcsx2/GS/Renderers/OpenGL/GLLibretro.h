@@ -62,6 +62,7 @@ namespace GLLibretro
 	inline bool ConsumeFrame(Frame*) { return false; }
 	inline bool HasFrame() { return false; }
 	inline bool WaitForFrame(u32) { return false; }
+	inline void NotifyFrameSkipped() {}
 	inline void SetPacing(bool) {}
 	inline void AbortPacing() {}
 	inline void Shutdown() {}
@@ -107,8 +108,12 @@ namespace GLLibretro
 	bool ConsumeFrame(Frame* out_frame); // true if a new frame arrived since the last consume
 	bool HasFrame();                     // same, without consuming it
 	// While pacing, waits up to timeout_us for the GS thread to publish a frame.
-	// True if one is ready (or was already).
+	// True if one is ready (or was already). Returns early if the GS skips the
+	// present instead, since no frame comes out of that vsync.
 	bool WaitForFrame(u32 timeout_us);
+
+	// GS thread: this vsync presents nothing (a duplicate frame, or the FPS cap).
+	void NotifyFrameSkipped();
 
 	// Frame pacing: when enabled, PublishFrame blocks the GS thread until
 	// retro_run consumes the frame - the frontend's retro_run cadence becomes

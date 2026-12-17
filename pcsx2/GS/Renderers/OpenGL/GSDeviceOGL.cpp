@@ -1804,7 +1804,11 @@ void GSDeviceOGL::CollectDriverReport(GSDriverReport::BackendReport& out) const
 GSDevice::PresentResult GSDeviceOGL::DoBeginPresent(bool frame_skip)
 {
 	if (frame_skip)
+	{
+		// retro_run may be waiting for a frame that this vsync will not publish.
+		GLLibretro::NotifyFrameSkipped();
 		return PresentResult::FrameSkipped;
+	}
 
 	// Libretro: a real present, aimed at a backbuffer texture instead of a
 	// window, so the whole normal path - the aspect-correct PresentRect, the TV
