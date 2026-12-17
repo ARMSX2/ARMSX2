@@ -27,6 +27,15 @@ namespace PanelSync
 			}
 		}
 
+		// A compatible guest retime needs fresh samples, but the same window
+		// and queue. Ask graphics to verify it again without withdrawing it.
+		void Recheck()
+		{
+			Ticket ticket = Read();
+			if (Ready(ticket))
+				m_state.compare_exchange_strong(ticket, Next(ticket) | Requested, std::memory_order_acq_rel);
+		}
+
 		void Set(Ticket ticket, bool wanted)
 		{
 			if (wanted != Wanted(ticket))

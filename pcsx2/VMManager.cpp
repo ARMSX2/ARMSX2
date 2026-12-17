@@ -462,6 +462,14 @@ namespace PanelSync
 			PanelClock::Matches(display_rate.load(std::memory_order_acquire), VMManager::GetFrameRate());
 	}
 
+	static void Retrain()
+	{
+		request.Recheck();
+		beat.clock = {};
+		beat.work.reset();
+		beat.stamp = 0;
+	}
+
 	static s64 Adjust()
 	{
 		const auto& api = Api();
@@ -3059,7 +3067,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	}
 
 #ifdef __ANDROID__
-	PanelSync::Stop();
+	PanelSync::Retrain();
 #endif
 	Host::OnSaveStateLoading(filename);
 
@@ -3434,9 +3442,10 @@ void VMManager::UpdateTargetSpeed()
 		target_frame_rate, s_limiter_ticks_per_frame));
 
 #ifdef __ANDROID__
-	if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame ||
-		old_target_speed != target_speed || !PanelSync::Eligible())
+	if (old_target_speed != target_speed || !PanelSync::Eligible())
 		PanelSync::Stop();
+	else if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame)
+		PanelSync::Retrain();
 #endif
 	if (s_target_speed != target_speed)
 	{

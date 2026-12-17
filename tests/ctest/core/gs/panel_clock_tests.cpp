@@ -84,6 +84,27 @@ TEST_F(PanelTest, TrainsAgainAfterConfirmationAndInvalidation)
 	EXPECT_FALSE(queue.Wanted(queue.Read()));
 }
 
+TEST_F(PanelTest, CompatibleRetimeRechecksTheQueueWithoutWithdrawingIt)
+{
+	queue.Recheck();
+	EXPECT_FALSE(queue.Wanted(queue.Read()));
+	activate();
+	const auto before = queue.Read();
+	queue.Recheck();
+	const auto pending = queue.Read();
+	EXPECT_NE(before, pending);
+	EXPECT_TRUE(queue.Wanted(pending));
+	EXPECT_FALSE(queue.Ready(pending));
+	EXPECT_FALSE(queue.Confirm(before));
+	ASSERT_TRUE(queue.Confirm(pending));
+	for (int i = 0; i < 5; ++i)
+		EXPECT_EQ(tick(), 0);
+	EXPECT_EQ(tick(), -750000);
+	queue.Invalidate();
+	queue.Recheck();
+	EXPECT_FALSE(queue.Wanted(queue.Read()));
+}
+
 TEST_F(PanelTest, RejectsIncompatibleGuestAndDisplayRates)
 {
 	for (const Ns mode : {0, 8333333, 11111111, 16900001})
