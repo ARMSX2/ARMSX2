@@ -12,6 +12,9 @@
 // tempo is a function of the ring's fullness, and the ring only changes when the producer writes.
 
 #include "Host/AudioStream.h"
+#include "Config.h"
+#include "common/MemorySettingsInterface.h"
+#include "common/SettingsWrapper.h"
 
 #include <gtest/gtest.h>
 
@@ -144,7 +147,121 @@ namespace
 		EXPECT_TRUE(WaitUntilProcessed(threaded_stream));
 		return {inline_stream.Drain(), threaded_stream.Drain()};
 	}
+
+	constexpr const char* kAudioSection = "SPU2/Output";
+	constexpr struct
+	{
+		const char* key;
+		bool AudioStreamParameters::*member;
+	} kAudioFlags[] = {
+		{"OutputLatencyMinimal", &AudioStreamParameters::minimal_output_latency},
+		{"AndroidOpenSLES", &AudioStreamParameters::android_use_opensles},
+		{"AndroidRecordingCompatible", &AudioStreamParameters::android_recording_compatible},
+		{"StretchUseQuickSeek", &AudioStreamParameters::stretch_use_quickseek},
+		{"StretchUseAAFilter", &AudioStreamParameters::stretch_use_aa_filter},
+	};
 } // namespace
+
+TEST(AudioStreamSettings, SavingASnapshotPreservesEachFlagAndItsValue)
+{
+	FPControlRegisterBackup fpcr_backup(FPControlRegister::GetDefault());
+	for (const auto& [key, member] : kAudioFlags)
+	{
+		SCOPED_TRACE(key);
+		for (bool value : {true, false})
+		{
+			Pcsx2Config snapshot;
+			snapshot.SPU2.StreamParameters.*member = value;
+			MemorySettingsInterface settings;
+			SettingsSaveWrapper save(settings);
+			snapshot.LoadSave(save);
+			EXPECT_EQ(snapshot.SPU2.StreamParameters.*member, value);
+			EXPECT_EQ(settings.GetBoolValue(kAudioSection, key, !value), value);
+
+			AudioStreamParameters loaded;
+			loaded.*member = !value;
+			SettingsLoadWrapper load(settings);
+			loaded.LoadSave(load, kAudioSection);
+			EXPECT_EQ(loaded.*member, value);
+		}
+	}
+}
+
+TEST(AudioStreamSettings, StretchAndExpansionValuesRoundTrip)
+{
+	AudioStreamParameters params;
+	params.stretch_sequence_length_ms = 48;
+	params.stretch_seekwindow_ms = 17;
+	params.stretch_overlap_ms = 8;
+	params.expand_block_size = 512;
+	params.expand_low_cutoff = 25;
+	params.expand_high_cutoff = 80;
+	const auto original = params;
+
+	MemorySettingsInterface settings;
+	SettingsSaveWrapper save(settings);
+	params.LoadSave(save, kAudioSection);
+	EXPECT_EQ(params, original);
+	SettingsLoadWrapper load(settings);
+	AudioStreamParameters restored;
+	restored.LoadSave(load, kAudioSection);
+	EXPECT_EQ(restored, original);
+
+	MemorySettingsInterface empty;
+	SettingsLoadWrapper defaults(empty);
+	restored.LoadSave(defaults, kAudioSection);
+	EXPECT_EQ(restored, AudioStreamParameters{});
+}
+
+TEST(AudioStreamSettings, ClampExpansionBlockBeforeRoundingToPowerOfTwo)
+{
+	MemorySettingsInterface settings;
+	SettingsLoadWrapper load(settings);
+	AudioStreamParameters params;
+	for (const auto& [value, expected] : {std::pair{-1, 128}, {129, 256}, {65535, 8192}})
+	{
+		settings.SetIntValue(kAudioSection, "ExpandBlockSize", value);
+		params.LoadSave(load, kAudioSection);
+		EXPECT_EQ(params.expand_block_size, expected);
+	}
+}
+
+TEST(AudioStreamSettings, AbsentFlagsLoadTheirDefaults)
+{
+	MemorySettingsInterface empty;
+	SettingsLoadWrapper load(empty);
+	AudioStreamParameters params;
+	const AudioStreamParameters defaults;
+	for (const auto& flag : kAudioFlags)
+		params.*flag.member = !(defaults.*flag.member);
+	params.LoadSave(load, kAudioSection);
+	for (const auto& flag : kAudioFlags)
+		EXPECT_EQ(params.*flag.member, defaults.*flag.member) << flag.key;
+}
+
+TEST(AudioStreamSettings, DeviationsRetainOverridesAndRemoveInheritedFlags)
+{
+	MemorySettingsInterface reference, overrides;
+	AudioStreamParameters params;
+	for (const auto& flag : kAudioFlags)
+	{
+		reference.SetBoolValue(kAudioSection, flag.key, true);
+		params.*flag.member = false;
+	}
+	SettingsSaveDeviationsWrapper save(overrides, {&reference});
+	params.LoadSave(save, kAudioSection);
+	for (const auto& flag : kAudioFlags)
+	{
+		EXPECT_FALSE(overrides.GetBoolValue(kAudioSection, flag.key, true)) << flag.key;
+		params.*flag.member = true;
+	}
+	params.LoadSave(save, kAudioSection);
+	for (const auto& flag : kAudioFlags)
+	{
+		EXPECT_FALSE(overrides.ContainsValue(kAudioSection, flag.key)) << flag.key;
+		EXPECT_TRUE(params.*flag.member) << flag.key;
+	}
+}
 
 TEST(AudioStream, WithoutStretchAChunkIsCopiedThroughUnchanged)
 {
