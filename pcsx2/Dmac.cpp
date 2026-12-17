@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "MTVU.h"
 #include "IopThread/IopThreadVm.h"
@@ -217,6 +218,21 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 	DMACh& reg = (DMACh&)psHu32(mem);
     tDMA_CHCR chcr(value);
 
+	// Finish a held transfer before a restart writes the new channel state.
+	// A force stop cancels the hold and takes the normal stop path below.
+	if (reg.chcr.STR && GSPace::PacingOn()) [[unlikely]]
+	{
+		const uint channel = ChannelNumber(mem);
+		if ((channel == DMAC_VIF1 || channel == DMAC_GIF) && GSPace::OnHeldChannelWrite(channel, chcr.STR))
+		{
+			cpuClearInt(channel);
+			if (channel == DMAC_VIF1)
+				vif1Interrupt();
+			else
+				gifInterrupt();
+		}
+	}
+
 	//It's invalid for the hardware to write a DMA while it is active, not without Suspending the DMAC
 	if (reg.chcr.STR)
 	{
@@ -322,6 +338,13 @@ __fi u32 dmacRead32( u32 mem )
 		// register never shows them: on an SCPH-30001 a path 2 or path 3 transfer that waits
 		// leaves both clear (its data shows in FQC). P1Q does show for a waiting path 1.
 		const u32 stat = gifRegs.stat._u32 & ~((1u << 6) | (1u << 7));
+
+		if (GSPace::PacingOn())
+		{
+			u32 busy;
+			if (GSPace::GifStatRead(stat, &busy))
+				return busy;
+		}
 
 		// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
 		if (CHECK_OPHFLAGHACK)

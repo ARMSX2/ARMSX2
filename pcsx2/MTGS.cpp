@@ -3,6 +3,7 @@
 
 #include "EECycleRateSampler.h"
 #include "GS.h"
+#include "GSPace.h"
 #include "Gif_Unit.h"
 #include "MTGS.h"
 #include "MTVU.h"
@@ -261,28 +262,29 @@ void MTGS::PostVsyncStart(bool registers_written)
 	remainder[4] = static_cast<u32>(registers_written);
 	s_packet_writepos = (s_packet_writepos + 2) & RingBufferMask;
 
+	// Count the packet before publishing it. The GS can consume it immediately.
+	const int queued = s_QueuedFrameCount.fetch_add(1);
 	SendDataPacket();
 
-	// Vsyncs should always start the GS thread, regardless of how little has actually be queued.
-	if (s_CopyDataTally != 0)
-		SetEvent();
-
-	// If the MTGS is allowed to queue a lot of frames in advance, it creates input lag.
-	// Use the Queued FrameCount to stall the EE if another vsync (or two) are already queued
-	// in the ringbuffer.  The queue limit is disabled when both FrameLimiting and Vsync are
-	// disabled, since the queue can have perverse effects on framerate benchmarking.
-
-	// Edit: It's possible that MTGS is that much faster than GS that it creates so much lag,
-	// a game becomes uncontrollable (software rendering for example).
-	// For that reason it's better to have the limit always in place, at the cost of a few max FPS in benchmarks.
-	// If those are needed back, it's better to increase the VsyncQueueSize via PCSX_vm.ini.
-	// (The Xenosaga engine is known to run into this, due to it throwing bulks of data in one frame followed by 2 empty frames.)
-
-	if ((s_QueuedFrameCount.fetch_add(1) < EmuConfig.GS.VsyncQueueSize) /*|| (!EmuConfig.GS.VsyncEnable && !EmuConfig.GS.FrameLimitEnable)*/)
+	const int limit = EmuConfig.GS.VsyncQueueSize;
+	const bool stop = GSPace::PacingOn() ? GSPace::QueueStop(queued) : queued >= limit;
+	if (!stop)
+	{
+		if (s_CopyDataTally != 0)
+			SetEvent();
 		return;
+	}
 
+	if (limit == 0)
+	{
+		WaitGS(false);
+		return;
+	}
+
+	// A worker that finished the packet before this store must see the
+	// listener on its next empty-ring check.
 	s_VsyncSignalListener.store(true, std::memory_order_release);
-	//Console.WriteLn( Color_Blue, "(EEcore Sleep) Vsync\t\tringpos=0x%06x, writepos=0x%06x", m_ReadPos.load(), m_WritePos.load() );
+	SetEvent();
 
 	// The EE thread blocks here for as long as the GS thread is behind. Only this path is timed:
 	// the queue-has-room return above is the frame's normal path and must not read a clock.
@@ -627,6 +629,10 @@ void MTGS::MainLoop()
 						}
 						break;
 
+						case Command::PaceMark:
+							GSPace::GSOnMark(tag.data[0]);
+							break;
+
 						case Command::AsyncCall:
 							{
 								AsyncCallType* const func = (AsyncCallType*)tag.pointer;
@@ -711,6 +717,9 @@ void MTGS::MainLoop()
 			}
 		}
 
+		if (GSPace::ChainSubmitEnabled())
+			GSPaceRingEmpty();
+
 		// TODO: With the new race-free WorkSema do we still need these?
 
 		// Safety valve in case standard signals fail for some reason -- this ensures the EEcore
@@ -756,6 +765,17 @@ void MTGS::WaitGS(bool syncRegs)
 		// Completely synchronize GS and MTGS register states.
 		memcpy(RingBuffer.Regs, PS2MEM_GS, sizeof(RingBuffer.Regs));
 	}
+}
+
+void MTGS::SendPaceMark(u32 number)
+{
+	// The mark follows its GIF data. A hold wakes the worker, not each mark.
+	SendSimplePacket(Command::PaceMark, static_cast<int>(number), 0, 0);
+}
+
+void MTGS::PaceWake()
+{
+	SetEvent();
 }
 
 void MTGS::NotifyOfVU1Work()
@@ -1193,11 +1213,15 @@ void MTGS::SetRunIdle(bool enabled)
 // Used in MTVU mode... MTVU will later complete a real packet
 void Gif_AddGSPacketMTVU(GS_Packet& gsPack, GIF_PATH path)
 {
+	if (GSPace::PacingOn())
+		GSPace::OnDataCommand(static_cast<u32>(path));
 	MTGS::SendSimpleGSPacket(MTGS::Command::MTVUGSPacket, 0, 0, path);
 }
 
 void Gif_AddCompletedGSPacket(GS_Packet& gsPack, GIF_PATH path)
 {
+	if (GSPace::PacingOn())
+		GSPace::OnDataCommand(static_cast<u32>(path));
 	//DevCon.WriteLn("Adding Completed Gif Packet [size=%x]", gsPack.size);
 	if (COPY_GS_PACKET_TO_MTGS)
 	{
@@ -1216,6 +1240,8 @@ void Gif_AddCompletedGSPacket(GS_Packet& gsPack, GIF_PATH path)
 
 void Gif_AddBlankGSPacket(u32 size, GIF_PATH path)
 {
+	if (GSPace::PacingOn())
+		GSPace::OnDataCommand(static_cast<u32>(path));
 	//DevCon.WriteLn("Adding Blank Gif Packet [size=%x]", size);
 	gifUnit.gifPath[path].readAmount.fetch_add(size);
 	MTGS::SendSimpleGSPacket(MTGS::Command::GSPacket, ~0u, size, path);

@@ -675,7 +675,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		return false;
 
 	// rcnt (untagged). vSyncInfo and the legacy `gates` word are discarded:
-	// both are recomputed (UpdateVSyncRate(true) in PostLoadPrep, cpuRcntSet
+	// both are recomputed (ResetVSyncRate() in PostLoadPrep, cpuRcntSet
 	// here).
 	{
 		OldState::Counter_9A2C oc[4];
@@ -713,7 +713,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		nextDeltaCounter = nc;
 		nextStartCounter = widen_ee(nsc);
 		// Rescheduling (cpuRcntSet) happens in PostLoadPrep via
-		// UpdateVSyncRate(true), which also rebuilds vSyncInfo.
+		// ResetVSyncRate(), which also rebuilds vSyncInfo.
 	}
 
 	if (!gsFreeze())

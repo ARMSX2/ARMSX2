@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
 #include "Vif_Dma.h"
@@ -289,6 +290,9 @@ __fi void gifInterrupt()
 		return;
 	}
 
+	if (GSPace::PacingOn() && GSPace::HoldD2End())
+		return;
+
 	gif.gscycles = 0;
 	gifch.chcr.STR = false;
 	gifRegs.stat.FQC = gif_fifo.fifoSize;
@@ -468,6 +472,8 @@ void dmaGIF()
 
 	gif.gspath3done = false; // For some reason this doesn't clear? So when the system starts the thread, we will clear it :)
 	CPU_SET_DMASTALL(DMAC_GIF, false);
+	if (GSPace::PacingOn())
+		GSPace::OnD2Start();
 	if (gifch.chcr.MOD == NORMAL_MODE)
 	{ // Else it really is a normal transfer and we want to quit, else it gets confused with chains
 		gif.gspath3done = true;

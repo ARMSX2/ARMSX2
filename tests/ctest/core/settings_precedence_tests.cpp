@@ -16,7 +16,26 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
+#include "AutoTune/AutoTuneApplier.h"
 #include "Config.h"
+#include "Counters.h"
+#include "EECycleRate.h"
+#include "EECycleRateSampler.h"
+#include "Common.h"
+#include "GS.h"
+#include "GSPace.h"
+#include "Gif.h"
+#include "Gif_Unit.h"
+#include "Host.h"
+#include "Memory.h"
+#include "Vif_Dma.h"
+#include "R5900.h"
+#include "R3000A.h"
+#include "SaveState.h"
+#include "ps2/HwInternal.h"
+#include "VUmicro.h"
 #include "GameDatabase.h"
 #include "IopThread/IopThreadMode.h"
 #include "IopThread/IopThreadVm.h"
@@ -25,6 +44,8 @@
 
 #include "common/MemorySettingsInterface.h"
 #include "common/SettingsWrapper.h"
+
+extern EE_intProcessStatus eeRunInterruptScan;
 
 namespace
 {
@@ -292,6 +313,731 @@ TEST(SettingsPrecedenceDrift, EveryMappedKeyIsRecognisedAsAClaim)
 }
 
 // ---------------------------------------------------------------- the apply side
+
+TEST(SettingsPrecedenceApply, DynamicPacingIsPerGameAndResolvedBeforeTheElf)
+{
+	ASSERT_EQ(Pcsx2Config::SpeedhackOptions::ParseSpeedHackName("dynamicPacing"), SpeedHack::DynamicPacing);
+	GameDatabaseSchema::GameEntry verified, ordinary;
+	verified.speedHacks.emplace_back(SpeedHack::DynamicPacing, 1);
+	MemorySettingsInterface file;
+	Pcsx2Config config;
+	EXPECT_FALSE(config.Speedhacks.DynamicPacing);
+
+	// Reuse the config to catch a value left behind by a preceding game.
+	const auto check = [&](const GameDatabaseSchema::GameEntry& game, bool expected) {
+		config.Speedhacks.DynamicPacing = GameDatabase::ResolveDynamicPacing(&game, &file, true);
+		EXPECT_EQ(config.Speedhacks.DynamicPacing, expected);
+		game.applyGameFixes(config, true, ComputePerGameOverrides(file), GameDatabaseSchema::ApplyMode::Hypothetical);
+		EXPECT_EQ(config.Speedhacks.DynamicPacing, expected);
+	};
+
+	check(verified, true);
+	EXPECT_FALSE(GameDatabase::ResolveDynamicPacing(&verified, nullptr, false));
+	file.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", false);
+	check(verified, false);
+	Pcsx2Config::ClearConfiguration(&file);
+	check(verified, true);
+	check(ordinary, false);
+	file.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", true);
+	check(ordinary, true);
+	EXPECT_TRUE(GameDatabase::ResolveDynamicPacing(nullptr, &file, false));
+	Pcsx2Config::ClearConfiguration(&file);
+	check(ordinary, false);
+	EXPECT_FALSE(GameDatabase::ResolveDynamicPacing(nullptr, nullptr, true));
+}
+
+TEST(SettingsPrecedenceApply, GlobalSettingsCannotTurnOnDynamicPacing)
+{
+	MemorySettingsInterface global, file;
+	global.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", true);
+	Pcsx2Config::CopyConfiguration(&file, global, std::string_view());
+	EXPECT_FALSE(file.ContainsValue("EmuCore/Speedhacks", "DynamicPacing"));
+}
+
+#if defined(__linux__) && GTEST_HAS_DEATH_TEST && defined(PCSX2_RECOMPILER_TESTS)
+// These tests replace the VM's settings layer and processor state in a child process.
+static int CheckPacingGovernor(bool saved)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	MemorySettingsInterface game;
+	{
+		auto lock = Host::GetSettingsLock();
+		Host::Internal::SetGameSettingsLayer(&game, lock);
+	}
+	constexpr const char* section = "EmuCore/Speedhacks";
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	EmuConfig.Speedhacks.DynamicEECycleRate = saved;
+	EmuConfig.PerGameClaimsDynamicEECycleRate = saved;
+	GSPace::OnBoot();
+	if (saved)
+		AutoTune::Commit(game, AutoTuneLever::EeGovernor, 1, 0.12);
+	if (!AutoTune::EeGovernorAvailable())
+		return 1;
+	game.SetBoolValue(section, "DynamicPacing", true);
+	VMManager::ApplyDynamicPacing();
+	if (AutoTune::EeGovernorAvailable() || AutoTune::EeGovernorEnabled())
+		return 2;
+	if (EmuConfig.Speedhacks.DynamicEECycleRate != saved || AutoTune::ReadChanges(game).size() != static_cast<size_t>(saved))
+		return 3;
+	game.SetBoolValue(section, "DynamicPacing", false);
+	VMManager::ApplyDynamicPacing();
+	if (!AutoTune::EeGovernorAvailable() || AutoTune::EeGovernorEnabled() != saved)
+		return 4;
+	if (saved)
+	{
+		game.SetBoolValue(section, "DynamicPacing", true);
+		game.DeleteValue("AutoTune", "Change.0");
+		VMManager::ApplyDynamicPacing();
+		if (!EECycleRate::GetGovernorStatus().active)
+			return 5;
+		AutoTune::Commit(game, AutoTuneLever::EeGovernor, 1, 0.12);
+		VMManager::ApplyDynamicPacing();
+		if (EECycleRate::GetGovernorStatus().active)
+			return 6;
+	}
+	return 0;
+}
+
+TEST(SettingsPrecedenceApply, DynamicPacingBlocksNewGovernorTrials)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingGovernor(false)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, DynamicPacingHonorsOnlyManualGovernorOptIn)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingGovernor(true)), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckGovernorWindows()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	MemorySettingsInterface game;
+	{
+		auto lock = Host::GetSettingsLock();
+		Host::Internal::SetGameSettingsLayer(&game, lock);
+	}
+	Cpu = &intCpu;
+	CpuVU0 = &CpuIntVU0;
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	EmuConfig.Speedhacks.DynamicEECycleRate = true;
+	EmuConfig.PerGameClaimsDynamicEECycleRate = false;
+	EmuConfig.Speedhacks.EECycleRate = 3;
+	EECycleRate::SyncToConfigured();
+	GSPace::OnBoot();
+	EECycleRateSampler::OnVMStart();
+
+	constexpr const char* section = "EmuCore/Speedhacks";
+	game.SetBoolValue(section, "DynamicPacing", true);
+	VMManager::ApplyDynamicPacing();
+	if (AutoTune::EeGovernorEnabled() || EECycleRate::GetConfigured() != 3)
+		return 1; // Inherited global.
+	game.SetBoolValue(section, "DynamicEECycleRate", true);
+	VMManager::ApplyDynamicPacing();
+
+	auto check_reset = []() {
+		EECycleRateSampler::LastWindow window;
+		EECycleRateSampler::OnSegmentThrottled(1, 1, false, EECycleRateLateness::OnTime);
+		EECycleRateSampler::OnSegmentThrottled(1, 10000000000ull, true, EECycleRateLateness::OnTime);
+		if (!EECycleRateSampler::GetLastWindow(&window) || !EECycleRate::ApplyEffective(2, "test"))
+			return false;
+		VMManager::ApplyDynamicPacing();
+		return EECycleRate::GetEffective() == 3 && !EECycleRateSampler::GetLastWindow(&window);
+	};
+
+	game.SetBoolValue(section, "DynamicPacing", false);
+	if (!check_reset())
+		return 2;
+	game.SetBoolValue(section, "DynamicPacing", true);
+	if (!check_reset())
+		return 3;
+	AutoTune::Commit(game, AutoTuneLever::EeGovernor, 1, 0.12);
+	if (!check_reset() || AutoTune::EeGovernorEnabled())
+		return 4;
+	return 0;
+}
+
+TEST(SettingsPrecedenceApply, DynamicPacingRestoresTheGovernorRateAndClearsWindows)
+{
+	EXPECT_EXIT(std::_Exit(CheckGovernorWindows()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckPacingRestarts()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	if (!GSPace::PacingOn() || !GSPace::ChainSubmitEnabled())
+		return 1;
+
+	GSPace::OnStateLoaded();
+	if (!GSPace::PacingOn() || !GSPace::ChainSubmitEnabled())
+		return 2;
+
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	GSPace::OnBoot();
+	if (GSPace::PacingOn() || GSPace::ChainSubmitEnabled())
+		return 3;
+
+	GSPace::OnStateLoaded();
+	return (!GSPace::PacingOn() && !GSPace::ChainSubmitEnabled()) ? 0 : 4;
+}
+
+static int CheckPacingDeadlines(bool timing_hack)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	EmuConfig.Gamefixes.EETimingHack = timing_hack;
+	GSPace::OnBoot();
+	cpuRegs.cycle = 0x100001234ull;
+	constexpr s32 poll = 153754;
+	constexpr EE_EventType signals[] = {DMAC_VIF1, DMAC_GIF, DMAC_GIF_UNIT};
+	auto queued = [](EE_EventType n, u32 delay) {
+		return (cpuRegs.interrupt & (1u << n)) && cpuRegs.sCycle[n] == cpuRegs.cycle && cpuRegs.eCycle[n] == delay;
+	};
+	// Ordinary game events must keep the game's timing fix, even on these same channels.
+	for (EE_EventType n : signals)
+	{
+		cpuRegs.nextEventCycle = cpuRegs.cycle + poll * 2;
+		psxRegs.iopCycleEE = 500;
+		CPU_INT(n, poll);
+		if (!queued(n, timing_hack ? 8 : poll) || cpuRegs.nextEventCycle != cpuRegs.cycle + (timing_hack ? 8 : poll) ||
+			psxRegs.iopCycleEE != (timing_hack ? 0 : 500))
+			return 1;
+		cpuClearInt(n);
+	}
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnSettingsChanged();
+	CPU_INT(DMAC_GIF, poll);
+	if (!queued(DMAC_GIF, timing_hack ? 8 : poll))
+		return 10;
+	cpuClearInt(DMAC_GIF);
+	psxRegs.iopCycleEE = 500;
+	cpuRegs.nextEventCycle = cpuRegs.cycle + poll * 2;
+	GSPace::SeedHoldsForTest();
+	for (EE_EventType n : signals)
+	{
+		if (!queued(n, poll) || !(cpuRegs.dmastall & (1u << n)) || cpuRegs.nextEventCycle != cpuRegs.cycle + poll ||
+			psxRegs.iopCycleEE != 500)
+			return 2;
+	}
+
+	cpuRegs.cycle += poll;
+	cpuRegs.nextEventCycle = cpuRegs.cycle + 73;
+	for (EE_EventType n : signals)
+	{
+		cpuClearInt(n);
+		const bool held = n == DMAC_VIF1 ? GSPace::HoldD1End() : n == DMAC_GIF ? GSPace::HoldD2End() : GSPace::FinishPoll();
+		if (!held || !queued(n, poll) || !(cpuRegs.dmastall & (1u << n)) ||
+			cpuRegs.nextEventCycle != cpuRegs.cycle + 73 || psxRegs.iopCycleEE != 500)
+			return 3;
+	}
+
+	// Releasing one channel schedules FINISH behind it. An early poll must
+	// preserve even the final 1-3 cycles without requesting a same-cycle scan.
+	cpuRegs.nextEventCycle = cpuRegs.cycle + poll;
+	GSPace::OnHeldChannelWrite(DMAC_VIF1, false);
+	if (!queued(DMAC_GIF_UNIT, 120) || cpuRegs.nextEventCycle != cpuRegs.cycle + 120 || psxRegs.iopCycleEE != 500)
+		return 4;
+	const u64 due = cpuRegs.cycle + 120;
+	eeRunInterruptScan = INT_RUNNING;
+	for (s32 remaining : {64, 3, 2, 1})
+	{
+		cpuRegs.cycle = due - remaining;
+		cpuRegs.nextEventCycle = due + 100;
+		cpuClearInt(DMAC_GIF_UNIT);
+		if (!GSPace::FinishPoll() || !queued(DMAC_GIF_UNIT, remaining) || cpuRegs.nextEventCycle != due ||
+			eeRunInterruptScan != INT_RUNNING || psxRegs.iopCycleEE != (remaining <= 28 ? 0 : 500))
+			return 5;
+	}
+	cpuRegs.cycle = due;
+	cpuClearInt(DMAC_GIF_UNIT);
+	if (GSPace::FinishPoll())
+		return 6;
+	CPU_INT(DMAC_VIF0, 2);
+	if (eeRunInterruptScan != INT_REQ_LOOP || !queued(DMAC_VIF0, 0))
+		return 7;
+	eeRunInterruptScan = INT_NOT_RUNNING;
+	cpuClearInt(DMAC_VIF0);
+
+	GSPace::SeedHoldsForTest();
+	cpuRegs.nextEventCycle = cpuRegs.cycle + poll;
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	GSPace::OnSettingsChanged();
+	if (!queued(DMAC_VIF1, 4) || !queued(DMAC_GIF, 4) || !queued(DMAC_GIF_UNIT, 120) ||
+		cpuRegs.nextEventCycle != cpuRegs.cycle + 4 || GSPace::HeldSignalsForTest())
+		return 8;
+	gsWrite32(GS_CSR, 1u << 9);
+	return (cpuRegs.interrupt & (1u << DMAC_GIF_UNIT)) ? 9 : 0;
+}
+
+TEST(SettingsPrecedenceApply, PacingPollsKeepTheirDeadlinesWithEeTimingHack)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingDeadlines(true)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, PacingPollsKeepTheirDeadlinesWithoutEeTimingHack)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingDeadlines(false)), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckHeldQueue()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	VMManager::UpdateTargetSpeed();
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	EmuConfig.GS.VsyncQueueSize = 2;
+	GSPace::OnBoot();
+	GSPace::SeedHoldsForTest();
+	if (!GSPace::PacingOn())
+		return 1;
+	EmuConfig.GS.VsyncQueueSize = 0;
+	if (!GSPace::QueueStop(0))
+		return 5;
+	EmuConfig.GS.VsyncQueueSize = 2;
+	for (int field = 1; field <= 8; field++)
+	{
+		GSPace::OnVSyncStart(cpuRegs.cycle);
+		if (GSPace::QueueStop(field - 1))
+			return 2;
+	}
+	GSPace::OnVSyncStart(cpuRegs.cycle);
+	if (!GSPace::QueueStop(1) || !GSPace::QueueStop(8))
+		return 3;
+	return GSPace::HeldSignalsForTest() == 7 ? 0 : 4;
+}
+
+TEST(SettingsPrecedenceApply, HeldCompletionBoundsGraphicsQueue)
+{
+	EXPECT_EXIT(std::_Exit(CheckHeldQueue()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckQueueAfterLastMark(int limit)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	EmuConfig.GS.VsyncQueueSize = limit;
+	EmuConfig.Gamefixes.OPHFlagHack = false;
+	GSPace::OnBoot();
+	GSPace::SeedD2DelayForTest(true);
+	GSPace::OnD2Start();
+	cpuRegs.CP0.n.Status.val = 0x10401;
+	u32 stat = 0;
+	if (!GSPace::GifStatRead(0, &stat))
+		return 1;
+
+	// The worker retired the last mark but stopped consuming vsyncs.
+	GSPace::GSOnMark(1);
+	for (int queued = 0; queued < 8; ++queued)
+	{
+		GSPace::OnVSyncStart(cpuRegs.cycle);
+		GSPace::OnLimiterDone();
+		if (GSPace::QueueStop(queued))
+			return 2;
+	}
+	GSPace::OnVSyncStart(cpuRegs.cycle);
+	return GSPace::QueueStop(8) ? 0 : 3;
+}
+
+TEST(SettingsPrecedenceApply, RecentGraphicsActivityStillBoundsVsyncsAfterTheLastMark)
+{
+	for (int limit : {2, 3})
+		EXPECT_EXIT(std::_Exit(CheckQueueAfterLastMark(limit)), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckExpiredMarkHistory()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	EmuConfig.GS.VsyncQueueSize = 2;
+	GSPace::OnBoot();
+	// The latest transfer has overwritten the oldest mark's slot.
+	GSPace::SeedD2DelayForTest(true, 8193);
+	GSPace::OnD2Start();
+	u32 stat = 0;
+	if (GSPace::GifStatRead(0, &stat) || !GSPace::QueueStop(1))
+		return 1;
+	GSPace::OnStateLoaded();
+	return GSPace::QueueStop(1) ? 2 : 0;
+}
+
+TEST(SettingsPrecedenceApply, OverwrittenMarkHistoryStopsTheQueueWithoutFakingBusy)
+{
+	EXPECT_EXIT(std::_Exit(CheckExpiredMarkHistory()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckOverlappingTransfers(bool graphics, bool vif_first)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	VMManager::UpdateTargetSpeed();
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	GSPace::SeedD2DelayForTest(graphics);
+	cpuRegs.CP0.n.Status.val = 0x10401;
+	constexpr u32 bit = 1u << DMAC_GIF;
+	psHu32(DMAC_STAT) = bit << 16;
+	gifRegs.stat.M3P = 1;
+	gifch.chcr.STR = true;
+	gifch.qwc = 33;
+	gif.gspath3done = false;
+	GSPace::OnD2Start();
+	if (vif_first)
+	{
+		vif1ch.chcr.STR = true;
+		GSPace::OnD1Start();
+		if (!gifch.chcr.STR || gifch.qwc != 33 || (psHu32(DMAC_STAT) & bit))
+			return 1;
+	}
+
+	// The transfer has now reached its ordinary interrupt handler.
+	gifch.qwc = 0;
+	gif.gspath3done = true;
+	gifInterrupt();
+	if (!vif_first)
+	{
+		// With no competing VIF1 work, the ordinary hold must still apply.
+		if (!gifch.chcr.STR || !(cpuRegs.interrupt & bit) || !(cpuRegs.dmastall & bit) ||
+			GSPace::HeldSignalsForTest() != 2 || (psHu32(DMAC_STAT) & bit))
+			return 2;
+		vif1ch.chcr.STR = true;
+		GSPace::OnD1Start();
+	}
+	if (gifch.chcr.STR || !(psHu32(DMAC_STAT) & bit) || GSPace::HeldSignalsForTest())
+		return 3;
+	if (((cpuRegs.interrupt | cpuRegs.dmastall) & bit) || !vif1ch.chcr.STR || !gifRegs.stat.M3P)
+		return 4;
+	psHu32(DMAC_STAT) = 0;
+	gifInterrupt();
+	return (psHu32(DMAC_STAT) & bit) ? 5 : 0;
+}
+
+TEST(SettingsPrecedenceApply, GifCompletionDuringVif1BypassesProcessorDelay)
+{
+	EXPECT_EXIT(std::_Exit(CheckOverlappingTransfers(false, true)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, GifCompletionDuringVif1BypassesGraphicsDelay)
+{
+	EXPECT_EXIT(std::_Exit(CheckOverlappingTransfers(true, true)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, StartingVif1ReleasesDelayedGifCompletion)
+{
+	EXPECT_EXIT(std::_Exit(CheckOverlappingTransfers(false, false)), ::testing::ExitedWithCode(0), "");
+	EXPECT_EXIT(std::_Exit(CheckOverlappingTransfers(true, false)), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckLivePacing()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	MemorySettingsInterface game;
+	{
+		auto lock = Host::GetSettingsLock();
+		Host::Internal::SetGameSettingsLayer(&game, lock);
+	}
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	GSPace::OnBoot();
+	game.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", true);
+	VMManager::ApplyDynamicPacing();
+	if (!GSPace::ChainSubmitEnabled() || !GSPace::PacingOn())
+		return 1;
+
+	// Both channels have reached their final poll. FINISH shares the mark.
+	vif1.done = true;
+	gif.gspath3done = true;
+	vif1ch.chcr.STR = true;
+	gifch.chcr.STR = true;
+	GSIMR.FINISHMSK = true;
+	CSRreg.FINISH = false;
+	psHu32(DMAC_STAT) = 0;
+	GSPace::SeedHoldsForTest();
+	GSPace::OnSettingsChanged();
+	if (GSPace::HeldSignalsForTest() != 7)
+		return 2;
+	game.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", false);
+	VMManager::ApplyDynamicPacing();
+	if (GSPace::PacingOn() || GSPace::ChainSubmitEnabled() || GSPace::HeldSignalsForTest())
+		return 3;
+	const u32 events = (1u << DMAC_VIF1) | (1u << DMAC_GIF) | (1u << DMAC_GIF_UNIT);
+	if ((cpuRegs.interrupt & events) != events || (cpuRegs.dmastall & events) || !gifUnit.gsFINISH.gsFINISHPending)
+		return 4;
+	const u32 channels = (1u << DMAC_VIF1) | (1u << DMAC_GIF);
+	if ((psHu32(DMAC_STAT) & channels) || CSRreg.FINISH ||
+		cpuRegs.eCycle[DMAC_VIF1] >= cpuRegs.eCycle[DMAC_GIF_UNIT] ||
+		cpuRegs.eCycle[DMAC_GIF] >= cpuRegs.eCycle[DMAC_GIF_UNIT])
+		return 5;
+
+	// Dispatch like TESTINT, which consumes the event before calling the handler.
+	cpuRegs.interrupt &= ~(1u << DMAC_VIF1);
+	vif1Interrupt();
+	cpuRegs.interrupt &= ~(1u << DMAC_GIF);
+	gifInterrupt();
+	if ((psHu32(DMAC_STAT) & channels) != channels || vif1ch.chcr.STR || gifch.chcr.STR || CSRreg.FINISH)
+		return 10;
+	// The guest can acknowledge a previous FINISH between release and delivery.
+	gsWrite32(GS_CSR, 2);
+	cpuClearInt(DMAC_GIF_UNIT);
+	Gif_FinishIRQEvent();
+	if (!CSRreg.FINISH || gifUnit.gsFINISH.gsFINISHPending || (cpuRegs.interrupt & events))
+		return 11;
+	CSRreg.FINISH = false;
+	psHu32(DMAC_STAT) = 0;
+	VMManager::ApplyDynamicPacing();
+	Gif_FinishIRQEvent();
+	if (CSRreg.FINISH || psHu32(DMAC_STAT) || (cpuRegs.interrupt & events))
+		return 12;
+	GSPace::OnStateLoaded();
+	if (GSPace::ChainSubmitEnabled())
+		return 6;
+
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Turbo, 2.0f);
+	game.SetBoolValue("EmuCore/Speedhacks", "DynamicPacing", true);
+	VMManager::ApplyDynamicPacing();
+	if (VMManager::GetLimiterMode() != LimiterModeType::Turbo || GSPace::ChainSubmitEnabled() || GSPace::PacingOn())
+		return 7;
+	GSPace::OnStateLoaded();
+	if (GSPace::ChainSubmitEnabled() || GSPace::PacingOn())
+		return 13;
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	GSPace::OnStateLoaded();
+	if (!GSPace::ChainSubmitEnabled())
+		return 8;
+	game.DeleteValue("EmuCore/Speedhacks", "DynamicPacing");
+	VMManager::ApplyDynamicPacing();
+	return (!GSPace::ChainSubmitEnabled() && VMManager::GetState() == VMState::Paused) ? 0 : 9;
+}
+
+enum class HeldFinishCase { Load, ResetGs, ResetGif, ResetAfterRelease };
+
+static int CheckHeldFinish(HeldFinishCase action)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	CSRreg.Reset();
+	GSIMR.reset();
+	gsWrite32(GS_IMR, 0);
+	psHu32(INTC_STAT) = 0;
+	psHu32(INTC_MASK) = 0;
+	GSPace::SeedHoldsForTest();
+	if (!gifUnit.gsFINISH.gsFINISHPending || GSPace::HeldSignalsForTest() != 7)
+		return 1;
+
+	const bool reset = action != HeldFinishCase::Load;
+	if (action == HeldFinishCase::ResetAfterRelease)
+	{
+		EmuConfig.Speedhacks.DynamicPacing = false;
+		GSPace::OnSettingsChanged();
+		if (!(cpuRegs.interrupt & (1u << DMAC_GIF_UNIT)) || !gifUnit.gsFINISH.gsFINISHPending)
+			return 10;
+	}
+	if (action == HeldFinishCase::ResetGs || action == HeldFinishCase::ResetAfterRelease)
+		gsWrite32(GS_CSR, 1u << 9);
+	else if (action == HeldFinishCase::ResetGif)
+		hwWrite32<3>(GIF_CTRL, 1);
+	else
+	{
+		gsWrite32(GS_CSR, 2);
+		// Round-trip the queued event, status and pending latch while held.
+		SaveStateBase::VmStateBuffer buffer;
+		memSavingState save(buffer);
+		save.Freeze(cpuRegs);
+		save.Freeze(gifUnit.gsFINISH);
+		if (!save.gsFreeze())
+			return 2;
+		cpuClearInt(DMAC_GIF_UNIT);
+		gifUnit.gsFINISH.Reset();
+		GSIMR.reset();
+		memLoadingState load(buffer);
+		load.Freeze(cpuRegs);
+		load.Freeze(gifUnit.gsFINISH);
+		if (!load.gsFreeze())
+			return 3;
+		GSPace::OnStateLoaded();
+		if (!(cpuRegs.interrupt & (1u << DMAC_GIF_UNIT)))
+			return 4;
+	}
+
+	if (reset && ((cpuRegs.interrupt | cpuRegs.dmastall) & (1u << DMAC_GIF_UNIT)))
+		return 9;
+	EmuConfig.Speedhacks.DynamicPacing = false;
+	GSPace::OnSettingsChanged();
+	if (action == HeldFinishCase::ResetAfterRelease)
+	{
+		// A new FINISH must wait for GIF drain, free of the old poll.
+		if (gifUnit.gsFINISH.gsFINISHPending)
+			return 12;
+		gsWrite32(GS_IMR, 0);
+		alignas(16) u8 packet[16] = {};
+		packet[8] = GIF_A_D_REG_FINISH;
+		Gif_HandlerAD(packet);
+		if ((cpuRegs.interrupt & (1u << DMAC_GIF_UNIT)) || CSRreg.FINISH)
+			return 13;
+	}
+	const bool expect_delivery = !reset || action == HeldFinishCase::ResetAfterRelease;
+	if (gifUnit.gsFINISH.gsFINISHPending != expect_delivery || CSRreg.FINISH || GSPace::HeldSignalsForTest())
+		return 5;
+
+	constexpr u32 gs = 1u << INTC_GS;
+	cpuClearInt(DMAC_GIF_UNIT);
+	Gif_FinishIRQEvent();
+	if (gifUnit.gsFINISH.gsFINISHPending || CSRreg.FINISH != expect_delivery ||
+		((psHu32(INTC_STAT) & gs) != 0) != expect_delivery)
+		return 6;
+	psHu32(INTC_STAT) = 0;
+	Gif_FinishIRQEvent();
+	if (psHu32(INTC_STAT) & gs)
+		return 7;
+	gsWrite32(GS_CSR, 2);
+	Gif_FinishIRQEvent();
+	return (CSRreg.FINISH || (psHu32(INTC_STAT) & gs)) ? 8 : 0;
+}
+
+TEST(SettingsPrecedenceApply, HeldFinishSurvivesAcknowledgementAndStateLoad)
+{
+	EXPECT_EXIT(std::_Exit(CheckHeldFinish(HeldFinishCase::Load)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, DisablingPacingAfterGsResetDoesNotReviveFinish)
+{
+	EXPECT_EXIT(std::_Exit(CheckHeldFinish(HeldFinishCase::ResetGs)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, DisablingPacingAfterGifResetDoesNotReviveFinish)
+{
+	EXPECT_EXIT(std::_Exit(CheckHeldFinish(HeldFinishCase::ResetGif)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, ResetAfterDisablingPacingCancelsOnlyTheOldPoll)
+{
+	EXPECT_EXIT(std::_Exit(CheckHeldFinish(HeldFinishCase::ResetAfterRelease)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, DynamicPacingChangesWithoutRestart)
+{
+	EXPECT_EXIT(std::_Exit(CheckLivePacing()), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, DynamicPacingReadsTheNewGameOnBoot)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingRestarts()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckReplacedSchedule(bool loaded)
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(loaded ? VMState::Paused : VMState::Resetting);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	GSPace::SeedHoldsForTest();
+	if (GSPace::HeldSignalsForTest() != 7)
+		return 1;
+
+	// A reset starts empty. A loaded state can already have its own DMA
+	// events and deadlines. Neither belongs to the old holds.
+	constexpr u32 mask = (1u << DMAC_VIF1) | (1u << DMAC_GIF) | (1u << DMAC_GIF_UNIT);
+	const u32 events = loaded ? mask : 0;
+	cpuRegs.interrupt = cpuRegs.dmastall = events;
+	for (const auto sig : {DMAC_VIF1, DMAC_GIF, DMAC_GIF_UNIT})
+	{
+		cpuRegs.sCycle[sig] = 0;
+		cpuRegs.eCycle[sig] = loaded ? 5000 + sig : 0;
+	}
+
+	// Force the timing callback to stand aside, as when a new video mode
+	// brings the game within the range of host refresh synchronization.
+	VMManager::SetPacedByFrontend(true);
+	ResetVSyncRate();
+	if (loaded)
+		GSPace::OnStateLoaded();
+	else
+		GSPace::OnBoot();
+
+	if ((cpuRegs.interrupt & mask) != events)
+		return 2;
+	if ((cpuRegs.dmastall & mask) != events)
+		return 3;
+	for (const auto sig : {DMAC_VIF1, DMAC_GIF, DMAC_GIF_UNIT})
+	{
+		if (cpuRegs.sCycle[sig] != 0 || cpuRegs.eCycle[sig] != (loaded ? 5000 + sig : 0))
+			return 4;
+	}
+	return !GSPace::PacingOn() && !GSPace::HeldSignalsForTest() ? 0 : 5;
+}
+
+TEST(SettingsPrecedenceApply, TimingChangeOnLoadPreservesRestoredEvents)
+{
+	EXPECT_EXIT(std::_Exit(CheckReplacedSchedule(true)), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, TimingChangeOnResetLeavesChannelsIdle)
+{
+	EXPECT_EXIT(std::_Exit(CheckReplacedSchedule(false)), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckLiveVideoReset()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	GSPace::SeedHoldsForTest();
+	const u32 d1 = cpuRegs.eCycle[DMAC_VIF1];
+	const u32 d2 = cpuRegs.eCycle[DMAC_GIF];
+	gsSetVideoMode(GS_VideoMode::PAL);
+	if (GSPace::HeldSignalsForTest() != 7)
+		return 1;
+
+	// CSR.RESET cancels FINISH, but the live DMA channel polls survive.
+	gsWrite32(GS_CSR, 1u << 9);
+	constexpr u32 channels = (1u << DMAC_VIF1) | (1u << DMAC_GIF);
+	if (GSPace::HeldSignalsForTest() != 3 || (cpuRegs.interrupt & cpuRegs.dmastall & channels) != channels)
+		return 2;
+	return cpuRegs.eCycle[DMAC_VIF1] == d1 && cpuRegs.eCycle[DMAC_GIF] == d2 ? 0 : 3;
+}
+
+TEST(SettingsPrecedenceApply, LiveVideoChangeAndGsResetKeepChannelPolls)
+{
+	EXPECT_EXIT(std::_Exit(CheckLiveVideoReset()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckPacingLimiter()
+{
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	GSPace::SeedHoldsForTest();
+	VMManager::SetPacedByFrontend(true);
+	GSPace::OnVSyncStart(cpuRegs.cycle);
+	if (!GSPace::Active() || GSPace::PacingOn() || GSPace::ChainSubmitEnabled() || GSPace::HeldSignalsForTest())
+		return 1;
+	const u32 events = (1u << DMAC_VIF1) | (1u << DMAC_GIF) | (1u << DMAC_GIF_UNIT);
+	if ((cpuRegs.interrupt & events) != events || (cpuRegs.dmastall & events))
+		return 2;
+	VMManager::SetPacedByFrontend(false);
+	for (float speed : {0.0f, 0.5f, 1.5f})
+	{
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, speed);
+		GSPace::OnVSyncStart(cpuRegs.cycle);
+		if (GSPace::PacingOn())
+			return 3;
+	}
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	GSPace::OnVSyncStart(cpuRegs.cycle);
+	return GSPace::PacingOn() && GSPace::ChainSubmitEnabled() && !GSPace::HeldSignalsForTest() ? 0 : 4;
+}
+
+TEST(SettingsPrecedenceApply, PacingRequiresTheNominalGuestLimiter)
+{
+	EXPECT_EXIT(std::_Exit(CheckPacingLimiter()), ::testing::ExitedWithCode(0), "");
+}
+#endif
 
 TEST(SettingsPrecedenceApply, AnUnclaimedCoreKnobStillTakesTheDatabaseValue)
 {

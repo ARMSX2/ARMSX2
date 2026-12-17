@@ -151,8 +151,10 @@ namespace EECycleRate
 		// value, overlaid by whatever the per-game file says.
 		bool dynamic_setting = false;
 
-		// The per-game file holds DynamicEECycleRate. Presence, not value: the whole
-		// point is that a key equal to the global value is still a decision.
+		bool dynamic_pacing = false;
+
+		// With dynamic pacing only a manual per-game opt-in counts. Otherwise
+		// any game key or governor trial claims the setting.
 		bool pergame_claims_dynamic = false;
 
 		// The per-game file holds EECycleRate. Presence, not value, same reason.

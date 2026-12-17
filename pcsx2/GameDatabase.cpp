@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GameDatabase.h"
+#include "common/SettingsInterface.h"
 
 #include "AutoTune/AutoTuneApplier.h"
 #ifdef ARMSX2_EMBEDDED_RESOURCES
@@ -564,6 +565,23 @@ static std::optional<GSUserHackOverride> UserHackOverrideForHWFix(GameDatabaseSc
 		default:
 			return std::nullopt;
 	}
+}
+
+bool GameDatabase::ResolveDynamicPacing(const GameDatabaseSchema::GameEntry* game, const SettingsInterface* game_layer, bool apply_auto)
+{
+	bool enabled;
+	if (game_layer && game_layer->GetBoolValue("EmuCore/Speedhacks", "DynamicPacing", &enabled))
+		return enabled;
+
+	if (apply_auto && game)
+	{
+		for (const auto& [hack, value] : game->speedHacks)
+		{
+			if (hack == SpeedHack::DynamicPacing)
+				return value != 0;
+		}
+	}
+	return false;
 }
 
 void GameDatabaseSchema::GameEntry::applyGameFixes(

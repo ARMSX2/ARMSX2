@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "Common.h"
+#include "GSPace.h"
 #include "R3000A.h"
 #include "Counters.h"
 #include "EECycleRateSampler.h"
@@ -439,10 +440,19 @@ static bool RetimeVSync(bool force)
 	return false;
 }
 
-void UpdateVSyncRate(bool force)
+void UpdateVSyncRate()
 {
-	if (RetimeVSync(force))
+	if (RetimeVSync(false))
 		VMManager::Internal::FrameRateChanged();
+}
+
+void ResetVSyncRate()
+{
+	// A different video rate can suspend pacing. Discard the old holds
+	// before the limiter can reschedule them in the new EE event queue.
+	GSPace::OnShutdown();
+	RetimeVSync(true);
+	VMManager::Internal::FrameRateChanged();
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -527,6 +537,9 @@ static __fi void DoFMVSwitch()
 template <IopThreadMode M>
 static __fi void VSyncStart(u64 sCycle)
 {
+	if (GSPace::Active())
+		GSPace::OnVSyncStart(sCycle);
+
 	// End-of-frame tasks.
 	DoFMVSwitch();
 	VMManager::Internal::VSyncOnCPUThread();
@@ -535,6 +548,8 @@ static __fi void VSyncStart(u64 sCycle)
 	if (!VMManager::Internal::IsExecutionInterrupted())
 	{
 		VMManager::Internal::Throttle(true);
+		if (GSPace::PacingOn())
+			GSPace::OnLimiterDone();
 	}
 	else
 	{
@@ -629,6 +644,9 @@ static __fi void VSyncEnd(u64 sCycle)
 		PerformanceMetrics::OnFrameWorkPaused();
 		EECycleRateSampler::OnFrameNotThrottled();
 	}
+
+	if (GSPace::PacingOn())
+		GSPace::OnVSyncEnd(sCycle);
 
 	if (EmuConfig.GS.AdvancedFrameDisplay)
 	{

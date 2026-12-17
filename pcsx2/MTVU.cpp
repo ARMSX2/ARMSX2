@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "EECycleRateSampler.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
@@ -462,7 +463,11 @@ void VU_Thread::Apply_MTVUChanges(u32 interrupts)
 		gifUnit.gsFINISH.gsFINISHPending = true;
 
 		if (!gifUnit.checkPaths(false, true, true, true))
+		{
+			if (GSPace::PacingOn())
+				GSPace::NoteFinishPath(GIF_PATH_1);
 			Gif_FinishIRQ();
+		}
 	}
 	if (interrupts & InterruptFlagLabel)
 	{

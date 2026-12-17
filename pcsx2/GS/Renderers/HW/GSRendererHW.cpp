@@ -174,6 +174,21 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	m_state_caps = -1;
 }
 
+// Close work as at VSync without ageing the frame caches.
+void GSRendererHW::PreparePacingTransfer()
+{
+	m_row_run.open = false;
+	CopyRunDisarm();
+	BurstMemoFlushWaiting();
+	if (m_burst_memo_enabled)
+	{
+		BurstMemoCloseRecording();
+		BurstMemoEndSequence();
+		m_burst_memo.last_was_copy = false;
+	}
+	m_blend_carry.valid = false;
+}
+
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 	m_row_run.open = false;

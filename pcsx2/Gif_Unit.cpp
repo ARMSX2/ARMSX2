@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 
 #include "Gif_Unit.h"
 #include "Vif_Dma.h"
@@ -185,6 +186,9 @@ bool Gif_HandlerAD_Debug(u8* pMem)
 
 void Gif_FinishIRQEvent()
 {
+	if (GSPace::PacingOn() && GSPace::FinishPoll())
+		return;
+
 	if (gifUnit.gsFINISH.gsFINISHPending)
 	{
 		CSRreg.FINISH = true;
@@ -204,6 +208,8 @@ void Gif_FinishIRQ()
 {
 	if (!Arcade::IsActive())
 	{
+		if (GSPace::PacingOn() && GSPace::HoldFinish())
+			return;
 		Gif_FinishIRQEvent();
 		return;
 	}

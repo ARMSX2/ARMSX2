@@ -9,6 +9,7 @@
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GSPace.h"
 #include "GS/Renderers/HW/GSDrawRow.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
@@ -1445,20 +1446,20 @@ bool GSDeviceVK::CreateAllocator()
 	return true;
 }
 
-bool GSDeviceVK::CreateCommandBuffers()
+bool GSDeviceVK::CreateCommandBuffers(bool expand)
 {
 	VkResult res;
-
-	uint32_t frame_index = 0;
-	for (FrameResources& resources : m_frame_resources)
+	const u32 end = expand ? NUM_COMMAND_BUFFERS : DEFAULT_COMMAND_BUFFERS;
+	for (u32 frame_index = expand ? DEFAULT_COMMAND_BUFFERS : 0; frame_index < end; ++frame_index)
 	{
-		resources.needs_fence_wait = false;
+		FrameResources& resources = m_frame_resources[frame_index];
 
 		VkCommandPoolCreateInfo pool_info = {
 			VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, 0, m_graphics_queue_family_index};
 		res = vkCreateCommandPool(m_device, &pool_info, nullptr, &resources.command_pool);
 		if (res != VK_SUCCESS)
 		{
+			resources.command_pool = VK_NULL_HANDLE;
 			LOG_VULKAN_ERROR(res, "vkCreateCommandPool failed: ");
 			return false;
 		}
@@ -1485,6 +1486,7 @@ bool GSDeviceVK::CreateCommandBuffers()
 		res = vkCreateFence(m_device, &fence_info, nullptr, &resources.fence);
 		if (res != VK_SUCCESS)
 		{
+			resources.fence = VK_NULL_HANDLE;
 			LOG_VULKAN_ERROR(res, "vkCreateFence failed: ");
 			return false;
 		}
@@ -1493,11 +1495,10 @@ bool GSDeviceVK::CreateCommandBuffers()
 		// The frame's descriptor pools are NOT created here. They are a chain grown on demand by
 		// AllocateDescriptorSetFromFramePool, so a device that never allocates from it never has
 		// one, and a device that needs a thousand sets gets a thousand sets.
-
-		++frame_index;
 	}
 
-	ActivateCommandBuffer(0);
+	if (!expand)
+		ActivateCommandBuffer(0);
 	return true;
 }
 
@@ -1833,13 +1834,13 @@ void GSDeviceVK::WaitForFenceCounter(u64 fence_counter)
 void GSDeviceVK::WaitForSubmission(u64 fence_counter)
 {
 	// Find the first command buffer which covers this counter value.
-	u32 index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
+	u32 index = m_command_ring.Next(m_current_frame);
 	while (index != m_current_frame)
 	{
 		if (m_frame_resources[index].fence_counter >= fence_counter)
 			break;
 
-		index = (index + 1) % NUM_COMMAND_BUFFERS;
+		index = m_command_ring.Next(index);
 	}
 
 	pxAssert(index != m_current_frame);
@@ -2000,8 +2001,8 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 
 void GSDeviceVK::ScanForCommandBufferCompletion()
 {
-	for (u32 check_index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS; check_index != m_current_frame;
-	     check_index = (check_index + 1) % NUM_COMMAND_BUFFERS)
+	for (u32 check_index = m_command_ring.Next(m_current_frame); check_index != m_current_frame;
+	     check_index = m_command_ring.Next(check_index))
 	{
 		FrameResources& resources = m_frame_resources[check_index];
 		if (resources.fence_counter <= m_completed_fence_counter)
@@ -2087,7 +2088,7 @@ void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 	// Clean up any resources for command buffers between the last known completed buffer and this
 	// now-completed command buffer. If we use >2 buffers, this may be more than one buffer.
 	const u64 now_completed_counter = m_frame_resources[index].fence_counter;
-	u32 cleanup_index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
+	u32 cleanup_index = m_command_ring.Next(m_current_frame);
 	while (cleanup_index != m_current_frame)
 	{
 		FrameResources& resources = m_frame_resources[cleanup_index];
@@ -2097,7 +2098,7 @@ void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 		if (resources.fence_counter > m_completed_fence_counter)
 			CommandBufferCompleted(cleanup_index);
 
-		cleanup_index = (cleanup_index + 1) % NUM_COMMAND_BUFFERS;
+		cleanup_index = m_command_ring.Next(cleanup_index);
 	}
 
 	m_completed_fence_counter = now_completed_counter;
@@ -2111,6 +2112,12 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	FlushRun();
 	FrameResources& resources = m_frame_resources[m_current_frame];
 	resources.draws = m_draws_since_submit;
+	if (GSPace::ChainSubmitEnabled())
+	{
+		m_chain_draws += m_draws_since_submit - m_chain_counted;
+		m_chain_counted = 0;
+		m_chain_pending = false;
+	}
 	m_render_passes_since_submit = 0;
 	m_draws_since_submit = 0;
 	m_next_in_pass_kick_offer = m_readback_kick_draws;
@@ -2308,7 +2315,9 @@ void GSDeviceVK::WaitForPresentBefore()
 	ScanForCommandBufferCompletion();
 	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
 	const bool unfinished = before > m_completed_fence_counter;
-	m_unfinished_presents = (m_unfinished_presents << 1) | (unfinished ? 1u : 0u);
+	// An earlier chain wait can have completed the previous present.
+	const bool found_behind = std::exchange(m_chain_found_behind, false);
+	m_unfinished_presents = (m_unfinished_presents << 1) | ((unfinished || found_behind) ? 1u : 0u);
 
 	// Not a GSPerfMon::GpuBlockingWaits, like the ring's wait in ActivateCommandBuffer, which it comes ahead of: the GPU
 	// keeps the frame just submitted to work on.
@@ -2327,11 +2336,80 @@ void GSDeviceVK::CommandBufferCompleted(u32 index)
 	ReadGPUTiming(index);
 }
 
+void GSDeviceVK::EndPacingChain()
+{
+	if (m_last_submit_failed)
+		return;
+
+	FlushDeferredDraws();
+	const u64 draws = m_chain_draws + (m_draws_since_submit - m_chain_counted);
+	if (m_last_submit_failed || !draws || draws * 8 < m_frame_draws_avg)
+		return;
+
+	m_command_ring.Expand([this]() {
+		if (CreateCommandBuffers(true))
+			return true;
+
+		// None of the new slots has recorded commands or allocated descriptors yet.
+		for (u32 i = DEFAULT_COMMAND_BUFFERS; i < NUM_COMMAND_BUFFERS; ++i)
+		{
+			FrameResources& resources = m_frame_resources[i];
+			if (resources.fence)
+				vkDestroyFence(m_device, resources.fence, nullptr);
+			if (resources.command_pool)
+				vkDestroyCommandPool(m_device, resources.command_pool, nullptr);
+			resources = {};
+		}
+		Console.Warning("Vulkan: keeping the original command buffer count");
+		return false;
+	});
+
+	ScanForCommandBufferCompletion();
+	const u64 before = m_chain_counter;
+	m_chain_counter = m_draws_since_submit ? GetCurrentFenceCounter() : GetCurrentFenceCounter() - 1;
+
+	// A pass can span several marks. Exclude the draws up to this mark
+	// when the pass eventually submits.
+	m_chain_draws = 0;
+	m_chain_counted = m_draws_since_submit;
+	m_chain_pending = m_draws_since_submit != 0;
+	if (before <= m_completed_fence_counter || !IsGPUBehind(m_unfinished_presents))
+		return;
+
+	if (m_last_present_fence_counter < m_chain_counter && m_last_present_fence_counter > m_completed_fence_counter)
+		m_chain_found_behind = true;
+	if (m_chain_pending)
+		ExecuteCommandBuffer(false);
+	if (!m_last_submit_failed)
+		WaitForFenceCounter(before);
+}
+
+void GSDeviceVK::SubmitPacingChain()
+{
+	FlushDeferredDraws();
+	if (HasPendingPacingChain())
+		ExecuteCommandBuffer(false);
+}
+
+void GSDeviceVK::ResetPacing()
+{
+	m_chain_counter = 0;
+	m_chain_draws = 0;
+	m_chain_counted = 0;
+	m_chain_pending = false;
+	m_chain_found_behind = false;
+}
+
 void GSDeviceVK::MoveToNextCommandBuffer()
 {
-	ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
+	ActivateCommandBuffer(m_command_ring.Next(m_current_frame));
 	InvalidateCachedState();
 	SetInitialState(m_current_command_buffer);
+}
+
+u64 GSDeviceVK::ReuseAfter(u32 index) const
+{
+	return m_command_ring.ReuseAfter(m_next_fence_counter, m_frame_resources[index].fence_counter, GSPace::ChainSubmitEnabled());
 }
 
 void GSDeviceVK::ActivateCommandBuffer(u32 index)
@@ -2341,8 +2419,14 @@ void GSDeviceVK::ActivateCommandBuffer(u32 index)
 	// Wait for the GPU to finish with all resources for this command buffer. This one is the ring
 	// coming round -- the pipeline is full -- not a stall anybody asked for, so it is deliberately
 	// outside GSPerfMon::GpuBlockingWaits.
-	if (resources.fence_counter > m_completed_fence_counter)
-		WaitForCommandBufferCompletion(index);
+	const u64 wait = ReuseAfter(index);
+	if (wait > m_completed_fence_counter)
+	{
+		if (wait == resources.fence_counter)
+			WaitForCommandBufferCompletion(index);
+		else
+			WaitForSubmission(wait);
+	}
 
 	// Reset fence to unsignaled before starting.
 	VkResult res = vkResetFences(m_device, 1, &resources.fence);
@@ -7639,7 +7723,7 @@ void GSDeviceVK::RenderBlankFrame()
 
 	m_swap_chain->GetCurrentTexture()->TransitionToLayout(cmdbuffer, GSTextureVK::Layout::PresentSrc);
 	SubmitCommandBuffer(m_swap_chain.get());
-	ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
+	ActivateCommandBuffer(m_command_ring.Next(m_current_frame));
 }
 
 bool GSDeviceVK::DoCAS(
@@ -10316,6 +10400,11 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
 	const bool at_pass_boundary = !InRenderPass() ||
 		(no_pass_state && !(config.rt && config.rt == m_current_render_target) && !(config.ds && config.ds == m_current_depth_target));
+	if (at_pass_boundary && HasPendingPacingChain()) [[unlikely]]
+	{
+		EndRenderPass();
+		ExecuteCommandBuffer(WaitType::None);
+	}
 	const u32 unsubmitted_passes = m_render_passes_since_submit + (InRenderPass() ? 1u : 0u);
 	const bool kick_at_boundary = at_pass_boundary && unsubmitted_passes >= READBACK_KICK_PASSES;
 	// After the gate refuses an in-pass kick, the next offer waits a few draws: offering at every draw
@@ -10329,8 +10418,8 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		// when the next buffer is verifiably complete; otherwise keep recording and retry
 		// at the next boundary.
 		ScanForCommandBufferCompletion();
-		const u32 next_buffer = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
-		if (m_frame_resources[next_buffer].fence_counter <= m_completed_fence_counter)
+		const u32 next_buffer = m_command_ring.Next(m_current_frame);
+		if (ReuseAfter(next_buffer) <= m_completed_fence_counter)
 		{
 			const u64 kick_start = GetCPUTicks();
 			if (at_pass_boundary)

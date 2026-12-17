@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "IopHw.h"
 #include "ps2/HwInternal.h"
@@ -18,7 +19,12 @@ static __fi void IntCHackCheck()
 	// Sanity check: To protect from accidentally "rewinding" the cyclecount
 	// on the few times nextBranchCycle can be behind our current cycle.
 	s64 diff = cpuRegs.nextEventCycle - cpuRegs.cycle;
-	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8) cpuRegs.cycle = cpuRegs.nextEventCycle;
+	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8)
+	{
+		cpuRegs.cycle = cpuRegs.nextEventCycle;
+		if (GSPace::PacingOn()) [[unlikely]]
+			GSPace::OnIntcSkip();
+	}
 }
 
 template< uint page > RETURNS_R128 _hwRead128(u32 mem);
@@ -216,6 +222,11 @@ mem32_t _hwRead32(u32 mem)
 		//If STR is already unset, it won't make the slightest difference.
 		return (psHu32(mem) & ~0x100);
 	}*/
+	if constexpr (page == 0x09 || page == 0x0a)
+	{
+		if ((mem == D1_CHCR || mem == D2_CHCR) && GSPace::PacingOn()) [[unlikely]]
+			GSPace::OnHeldRegRead(mem);
+	}
 	// The EE reading the status of a SIF DMA channel that is running is polling for the end of a transfer, which can be waiting for the IOP.
 	if constexpr (page == 0x0c)
 	{

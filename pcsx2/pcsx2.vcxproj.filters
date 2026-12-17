@@ -707,6 +707,9 @@
     <ClCompile Include="GS.cpp">
       <Filter>System\Ps2\GS\GIF</Filter>
     </ClCompile>
+    <ClCompile Include="GSPace.cpp">
+      <Filter>System\Ps2\GS\GIF</Filter>
+    </ClCompile>
     <ClCompile Include="MTGS.cpp">
       <Filter>System\Ps2\GS\GIF</Filter>
     </ClCompile>
@@ -3223,6 +3226,9 @@
     </ClInclude>
     <ClInclude Include="GS\Renderers\Null\GSNullDeviceProfile.h">
       <Filter>System\Ps2\GS\Renderers\Null</Filter>
+    </ClInclude>
+    <ClInclude Include="GSPace.h">
+      <Filter>Misc</Filter>
     </ClInclude>
     <ClInclude Include="MTGS.h">
       <Filter>Misc</Filter>

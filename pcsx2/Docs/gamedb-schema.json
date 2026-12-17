@@ -362,6 +362,11 @@
               "minimum": 0,
               "maximum": 1
             },
+            "dynamicPacing": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
             "instantVU1": {
               "type": "integer",
               "minimum": 0,

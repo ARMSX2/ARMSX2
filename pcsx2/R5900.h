@@ -493,6 +493,7 @@ enum EE_EventType
 };
 
 extern void CPU_INT( EE_EventType n, s32 ecycle );
+extern void cpuSchedulePacingEvent(EE_EventType n, s32 delay);
 extern void CPU_SET_DMASTALL(EE_EventType n, bool set);
 extern uint intcInterrupt();
 extern uint dmacInterrupt();

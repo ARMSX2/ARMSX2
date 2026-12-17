@@ -198,7 +198,13 @@ EECycleRateEligibility EECycleRate::ResolveEligibility(const EligibilityInputs& 
 	// statement about this game's timing that a transient underclock would contradict,
 	// so the governor stays out. Only when nobody has claimed the rate does the global
 	// switch decide.
-	if (in.pergame_claims_dynamic)
+	const bool blocked_by_pacing = in.dynamic_pacing && !(in.pergame_claims_dynamic && in.dynamic_setting);
+	if (blocked_by_pacing)
+	{
+		out.enabled = false;
+		why.enabled = "dynamic pacing requires a manual per-game governor";
+	}
+	else if (in.pergame_claims_dynamic)
 	{
 		out.enabled = in.dynamic_setting;
 		why.enabled = out.enabled ? "the per-game key opts this game in" : "the per-game key opts this game out";
@@ -222,6 +228,8 @@ EECycleRateEligibility EECycleRate::ResolveEligibility(const EligibilityInputs& 
 	// Ordered so the reason names the thing a player would have to change first.
 	if (!in.vm_running)
 		why.eligible = "no VM is running";
+	else if (blocked_by_pacing)
+		why.eligible = why.enabled;
 	else if (in.hardcore)
 		why.eligible = "hardcore mode forbids underclocking";
 	else if (in.ee_cycle_skip != 0)
@@ -254,6 +262,7 @@ EECycleRate::EligibilityInputs EECycleRate::ReadEligibilityInputs()
 	EligibilityInputs in;
 
 	in.dynamic_setting = EmuConfig.Speedhacks.DynamicEECycleRate;
+	in.dynamic_pacing = EmuConfig.Speedhacks.DynamicPacing;
 	in.pergame_claims_dynamic = EmuConfig.PerGameClaimsDynamicEECycleRate;
 	in.pergame_claims_rate = EmuConfig.PerGameClaimsEECycleRate;
 	in.gamedb_set_rate = EmuConfig.GameDBSetEECycleRate;

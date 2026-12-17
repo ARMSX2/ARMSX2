@@ -139,9 +139,11 @@ extern u32	rcntRcount(int index);
 template< uint page > extern bool rcntWrite32( u32 mem, mem32_t& value );
 template< uint page > extern u16 rcntRead32( u32 mem );		// returns u16 by design! (see implementation for details)
 
-extern void UpdateVSyncRate(bool force);
+extern void UpdateVSyncRate();
+// Only after a machine reset or a state load has replaced the EE event queue.
+extern void ResetVSyncRate();
 #ifdef PCSX2_RECOMPILER_TESTS
-// UpdateVSyncRate(true) without the frame-rate change it reports, which needs a running GS.
+// ResetVSyncRate() without the frame-rate change it reports, which needs a running GS.
 void RetimeVSyncForTest();
 #endif
 

@@ -84,6 +84,30 @@ namespace
 
 } // namespace
 
+TEST(EECycleRateEligibility, DynamicPacingKeepsTheBaselineUnlessThePlayerOptsIn)
+{
+	Inputs in = Healthy();
+	in.dynamic_pacing = true;
+	for (bool database : {false, true})
+	{
+		in.gamedb_set_rate = database;
+		in.pergame_claims_rate = !database;
+		in.configured = database ? -1 : 3;
+		for (bool setting : {false, true})
+		{
+			in.dynamic_setting = setting;
+			for (bool manual : {false, true})
+			{
+				in.pergame_claims_dynamic = manual;
+				const auto e = EECycleRate::ResolveEligibility(in);
+				EXPECT_EQ(e.baseline, in.configured);
+				EXPECT_EQ(e.enabled, setting && manual);
+				EXPECT_EQ(e.eligible, setting && manual);
+			}
+		}
+	}
+}
+
 TEST(EECycleRateEligibility, AMissingKeyLeavesTheGovernorOff)
 {
 	const EECycleRateEligibility e = EECycleRate::ResolveEligibility(Healthy());
@@ -531,4 +555,24 @@ TEST(EECycleRateSwitch, TurningTheGovernorOnOrOffKeepsTheCodeCaches)
 	Pcsx2Config rate = after;
 	rate.Speedhacks.EECycleRate = static_cast<s8>(before.Speedhacks.EECycleRate - 1);
 	EXPECT_TRUE(VMManager::CpuChangeResetsCodeCaches(before, rate));
+}
+
+TEST(EECycleRateSwitch, ChangingOnlyDynamicPacingKeepsTheCodeCaches)
+{
+	Pcsx2Config before;
+	Pcsx2Config paced = before;
+	paced.Speedhacks.DynamicPacing = true;
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(before, paced));
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(paced, before));
+}
+
+TEST(EECycleRateSwitch, ChangingOnlyTheGovernorSourceKeepsTheCodeCaches)
+{
+	Pcsx2Config saved;
+	saved.Speedhacks.DynamicPacing = true;
+	saved.Speedhacks.DynamicEECycleRate = true;
+	Pcsx2Config manual = saved;
+	manual.PerGameClaimsDynamicEECycleRate = true;
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(saved, manual));
+	EXPECT_FALSE(VMManager::CpuChangeResetsCodeCaches(manual, saved));
 }

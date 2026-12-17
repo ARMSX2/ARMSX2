@@ -89,6 +89,7 @@ public:
 	/// are applied again so the VM stops using it; without, the caller is about to apply them anyway.
 	void CancelTrial(bool apply);
 
+	bool CancelGovernorTrial();
 	bool TrialActive() const { return m_trial_active; }
 	const std::vector<AutoTuneRejection>& Rejections() const { return m_rejected; }
 
@@ -202,6 +203,9 @@ namespace AutoTune
 	void OnResumed();
 	/// VMManager::ApplySettings() finished. Applies auto-tune did itself are told apart from the rest.
 	void OnSettingsApplied();
+
+	/// Drop only a governor trial. The caller refreshes its switch from the remaining layers.
+	bool CancelGovernorTrial();
 	/// Once per frame, at vsync start.
 	void OnVSync();
 

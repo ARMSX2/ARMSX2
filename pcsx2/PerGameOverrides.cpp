@@ -123,6 +123,7 @@ namespace
 		"EECycleRate", // SpeedHack::EECycleRate
 		nullptr, // SpeedHack::IOPThread
 		"DynamicEECycleRate", // SpeedHack::DynamicEECycleRate
+		"DynamicPacing", // SpeedHack::DynamicPacing
 	};
 } // namespace
 

@@ -34,6 +34,7 @@ namespace MTGS
 		InitAndReadFIFO,
 		AsyncReadFIFO,
 		AsyncCall,
+		PaceMark,
 	};
 
 	struct FreezeData
@@ -61,6 +62,8 @@ namespace MTGS
 	/// Wakes the GS thread if it sleeps. Called by the VU1 thread, which writes path-1 data the GS thread reads
 	/// at commands the EE queues without waking it.
 	void NotifyOfVU1Work();
+	void SendPaceMark(u32 number);
+	void PaceWake();
 	void ResetGS(bool hardware_reset);
 
 	bool WaitForOpen();

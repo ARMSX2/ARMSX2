@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "Gif_Unit.h"
 #include "IopHw.h"
@@ -97,6 +98,7 @@ void _hwWrite32( u32 mem, u32 value )
 					gifRegs.ctrl.write(value & 9);
 					if (gifRegs.ctrl.RST) {
 						GUNIT_LOG("GIF CTRL - Reset");
+						GSPace::CancelFinish();
 						gifUnit.Reset(true); // Should it reset gsSIGNAL?
 						//gifUnit.ResetRegs();
 					}

@@ -4,6 +4,8 @@
 // GIF path 1 under MTVU: VU1's wait for room, on the real GS thread.
 
 #include "Config.h"
+#include "GSPace.h"
+#include "VMManager.h"
 #include "Gif_Unit.h"
 #include "MTGS.h"
 #include "MTVU.h"
@@ -120,6 +122,54 @@ namespace
 		GSRendererType m_renderer = GSRendererType::Auto;
 		std::string m_resources;
 	};
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	TEST_F(MtvuPath1GsThread, PacingMarksFollowTheVectorPacketAndResetAfterDrain)
+	{
+		RunWithDeadline("PacingMarksFollowTheVectorPacketAndResetAfterDrain", std::chrono::seconds(20), [&]() {
+			const bool saved = EmuConfig.Speedhacks.DynamicPacing;
+			const auto mode = VMManager::GetLimiterMode();
+			const float speed = VMManager::GetTargetSpeed();
+			VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+			EmuConfig.Speedhacks.DynamicPacing = true;
+			GSPace::OnBoot();
+			EXPECT_TRUE(GSPace::PacingOn());
+
+			auto& path = gifUnit.gifPath[GIF_PATH_1];
+			QueueProgram();
+			EXPECT_FALSE(GSPace::HoldD1End());
+			MTGS::PaceWake();
+			// A second completion with no new data must share the first mark.
+			EXPECT_FALSE(GSPace::HoldD1End());
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 0u);
+			RunProgram(NopPacket(32));
+			MTGS::WaitGS(false);
+			EXPECT_EQ(path.readAmount.load(), 0);
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 1u);
+
+			GSPace::OnStateLoaded();
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 0u);
+			path.mtvu.fakePackets = 1;
+			EXPECT_FALSE(GSPace::HoldD1End());
+			GSPace::OnEventTest(false);
+			MTGS::WaitGS(false);
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 0u);
+			path.mtvu.fakePackets = 0;
+			QueueProgram();
+			GSPace::OnEventTest(false);
+			RunProgram(NopPacket(32));
+			MTGS::WaitGS(false);
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 1u);
+
+			MTGS::SendPaceMark(2);
+			GSPace::OnShutdown();
+			EXPECT_FALSE(GSPace::ChainSubmitEnabled());
+			EXPECT_EQ(GSPace::PassedMarkForTest(), 0u);
+			EmuConfig.Speedhacks.DynamicPacing = saved;
+			VMManager::Internal::SetLimiterForTests(mode, speed);
+		});
+	}
+#endif
 
 	// VU1 waits for room. The GS thread reads every queued program and then stays busy for a second: VU1's wait ends
 	// when the bytes are read, not when the GS thread goes idle.

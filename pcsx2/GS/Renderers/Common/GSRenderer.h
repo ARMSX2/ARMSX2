@@ -91,6 +91,7 @@ public:
 	virtual void UpdateRenderFixes();
 
 	virtual void VSync(u32 field, bool registers_written, bool idle_frame);
+	virtual void PreparePacingTransfer() {}
 	void SubmitVsync(u32 field, bool registers_written);
 	void ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec) override;
 	virtual bool CanUpscale() { return false; }

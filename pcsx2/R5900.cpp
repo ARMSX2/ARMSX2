@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 
 #include "common/Path.h"
 #include "common/StringUtil.h"
@@ -553,6 +554,10 @@ __fi void _cpuEventTest_Shared()
 		return;
 	}
 
+	// Observe a skipped wait loop before the IOP consumes its flag.
+	if (GSPace::PacingOn()) [[unlikely]]
+		GSPace::OnEventTest(M == IopThreadMode::Off);
+
 	// Lockstep and Threaded: how the EE got here. A fast-forward (a wait loop skipped to the next event) leaves its mark, which this
 	// event test takes. Off has no consumer and leaves it set; SyncThread clears it when a thread starts.
 	if constexpr (M != IopThreadMode::Off)
@@ -757,6 +762,26 @@ __fi void CPU_SET_DMASTALL(EE_EventType n, bool set)
 		cpuRegs.dmastall &= ~(1 << n);
 }
 
+static __fi void cpuScheduleEvent(EE_EventType n, s32 delay)
+{
+	cpuRegs.interrupt |= 1u << n;
+	cpuRegs.sCycle[n] = cpuRegs.cycle;
+	cpuRegs.eCycle[n] = static_cast<u32>(delay);
+
+	if (delay <= 28 && psxRegs.iopCycleEE > 0)
+		EeBridge::BreakIopSlice();
+
+	cpuSetNextEventDelta(delay);
+}
+
+void cpuSchedulePacingEvent(EE_EventType n, s32 delay)
+{
+	// Internal polls bypass both the immediate DMA rescan and the EE timing fix.
+	pxAssert(n == DMAC_VIF1 || n == DMAC_GIF || n == DMAC_GIF_UNIT);
+	pxAssert(delay > 0);
+	cpuScheduleEvent(n, delay);
+}
+
 __fi void CPU_INT( EE_EventType n, s32 ecycle)
 {
 	// If it's retunning too quick, just rerun the DMA, there's no point in running the EE for < 4 cycles.
@@ -776,21 +801,7 @@ __fi void CPU_INT( EE_EventType n, s32 ecycle)
 	if (CHECK_EETIMINGHACK && n < VIF_VU0_FINISH)
 		ecycle = 8;
 
-	cpuRegs.interrupt |= 1 << n;
-	cpuRegs.sCycle[n] = cpuRegs.cycle;
-	cpuRegs.eCycle[n] = ecycle;
-
-	// Interrupt is happening soon: make sure both EE and IOP are aware.
-
-	if (ecycle <= 28 && psxRegs.iopCycleEE > 0)
-	{
-		// If running in the IOP, force it to break immediately into the EE.
-		// the EE's branch test is due to run.
-
-		EeBridge::BreakIopSlice();
-	}
-
-	cpuSetNextEventDelta(cpuRegs.eCycle[n]);
+	cpuScheduleEvent(n, ecycle);
 }
 
 // Count arguments, save their starting locations, and replace the space separators with null terminators so they're separate strings

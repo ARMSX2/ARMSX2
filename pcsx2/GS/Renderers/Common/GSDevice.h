@@ -2113,6 +2113,12 @@ public:
 	/// Returns the graphics API used by this device.
 	virtual RenderAPI GetRenderAPI() const = 0;
 
+	/// A paced transfer may defer submission to a pass boundary or the end of queued work.
+	virtual void EndPacingChain() {}
+	virtual bool HasPendingPacingChain() const { return false; }
+	virtual void SubmitPacingChain() {}
+	virtual void ResetPacing() {}
+
 	/// Returns true if we have a window we're rendering into.
 	virtual bool HasSurface() const = 0;
 

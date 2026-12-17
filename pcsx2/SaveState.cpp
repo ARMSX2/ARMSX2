@@ -87,7 +87,7 @@ static void PostLoadPrep()
 	CBreakPoints::SetSkipFirst(BREAKPOINT_EE, 0);
 	CBreakPoints::SetSkipFirst(BREAKPOINT_IOP, 0);
 
-	UpdateVSyncRate(true);
+	ResetVSyncRate();
 
 	// The recent VI writes behind the VU branch hazard are not in the state.
 	std::memset(VU0.VIWrites, 0, sizeof(VU0.VIWrites));

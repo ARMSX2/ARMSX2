@@ -184,6 +184,7 @@ namespace GameDatabaseSchema
 namespace GameDatabase
 {
 	void ensureLoaded();
+	bool ResolveDynamicPacing(const GameDatabaseSchema::GameEntry* game, const SettingsInterface* game_layer, bool apply_auto);
 	const GameDatabaseSchema::GameEntry* findGame(const std::string_view serial);
 
 	/// Every Namco System 246/256 arcade game on record, by game ID (NM and five digits, upper case),

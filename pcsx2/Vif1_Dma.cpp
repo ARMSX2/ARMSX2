@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
@@ -460,6 +461,16 @@ __fi void vif1Interrupt()
 	if (vif1ch.chcr.DIR)
 		vif1Regs.stat.FQC = std::min(vif1ch.qwc, (u32)16);
 
+	// Include queued VU1 work in the completion mark. Without pacing, run it
+	// only after clearing the channel state below.
+	if (GSPace::PacingOn())
+	{
+		if (vif1.queued_program)
+			vifExecQueue(1);
+		if (GSPace::HoldD1End())
+			return;
+	}
+
 	vif1ch.chcr.STR = false;
 	vif1.vifstalled.enabled = false;
 	vif1.irqoffset.enabled = false;
@@ -481,6 +492,8 @@ void dmaVIF1()
 	g_vif1Cycles = 0;
 	vif1.inprogress = 0;
 	CPU_SET_DMASTALL(DMAC_VIF1, false);
+	if (GSPace::PacingOn())
+		GSPace::OnD1Start();
 
 	if (vif1ch.qwc > 0) // Normal Mode
 	{

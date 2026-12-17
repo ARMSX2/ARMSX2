@@ -338,6 +338,7 @@ static constexpr const char* s_speed_hack_names[] = {
 	// no entry can carry this one; it is here because GetSpeedHackName() is also the
 	// log and diagnostic spelling, and the table has to stay the length of the enum.
 	"dynamicEECycleRate",
+	"dynamicPacing",
 };
 
 const char* Pcsx2Config::SpeedhackOptions::GetSpeedHackName(SpeedHack id)
@@ -377,6 +378,9 @@ void Pcsx2Config::SpeedhackOptions::Set(SpeedHack id, int value)
 			break;
 		case SpeedHack::IOPThread:
 			iopThread = (value != 0);
+			break;
+		case SpeedHack::DynamicPacing:
+			DynamicPacing = (value != 0);
 			break;
 		case SpeedHack::DynamicEECycleRate:
 			DynamicEECycleRate = (value != 0);
@@ -2462,6 +2466,7 @@ void Pcsx2Config::ClearConfiguration(SettingsInterface* dest_si)
 	Pcsx2Config temp;
 	SettingsClearWrapper wrapper(*dest_si);
 	temp.LoadSaveCore(wrapper);
+	dest_si->DeleteValue("EmuCore/Speedhacks", "DynamicPacing");
 }
 
 void Pcsx2Config::ClearInvalidPerGameConfiguration(SettingsInterface* si)

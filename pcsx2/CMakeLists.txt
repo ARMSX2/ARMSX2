@@ -86,6 +86,7 @@ set(pcsx2Sources
 	FW.cpp
 	FiFo.cpp
 	FPU.cpp
+	GSPace.cpp
 	GameList.cpp
 	Gif.cpp
 	Gif_Logger.cpp
@@ -212,6 +213,7 @@ set(pcsx2Headers
 	GameDatabase.h
 	Elfheader.h
 	FW.h
+	GSPace.h
 	GameList.h
 	Gif.h
 	Gif_Unit.h

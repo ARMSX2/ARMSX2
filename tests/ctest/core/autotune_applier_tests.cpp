@@ -127,6 +127,24 @@ namespace
 	};
 } // namespace
 
+TEST(AutoTuneApplier, PacingCancelsOnlyTheGovernorWithoutSavingOrReapplying)
+{
+	Fixture f;
+	f.env.game_file.SetBoolValue(SPEED, "DynamicEECycleRate", false);
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::EeGovernor, 1.0));
+	ASSERT_TRUE(IsOn(f.env.Effective(SPEED, "DynamicEECycleRate")));
+	EXPECT_TRUE(f.applier.CancelGovernorTrial());
+	EXPECT_FALSE(f.applier.TrialActive());
+	EXPECT_FALSE(IsOn(f.env.Effective(SPEED, "DynamicEECycleRate")));
+	EXPECT_EQ(f.env.edits, 0);
+	EXPECT_EQ(f.env.applies, 1);
+	EXPECT_TRUE(f.applier.Rejections().empty());
+
+	f.applier.Execute(Action(Kind::StartTrial, AutoTuneLever::Resolution, 2.0));
+	EXPECT_FALSE(f.applier.CancelGovernorTrial());
+	EXPECT_TRUE(f.applier.TrialActive());
+}
+
 TEST(AutoTuneApplier, ATrialIsInTheLayerBeforeTheSettingsAreApplied)
 {
 	Fixture f;

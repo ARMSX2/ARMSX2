@@ -9,6 +9,53 @@
 
 #include <gtest/gtest.h>
 
+TEST(GSVulkanPresentWait, RingExpansionKeepsSubmittedBuffersInOrder)
+{
+	for (u32 at = 0; at < GSDeviceVK::DEFAULT_COMMAND_BUFFERS; ++at)
+	{
+		GSDeviceVK::CommandRing ring;
+		std::array<u64, GSDeviceVK::NUM_COMMAND_BUFFERS> fences{};
+		u32 index = 0;
+		u64 completed = 0;
+		for (u64 submit = 1; submit <= 48; ++submit)
+		{
+			const bool pacing = (submit >= 7 + at && submit < 22) || submit >= 33;
+			if (pacing)
+				ring.Expand([] { return true; });
+			fences[index] = submit;
+			const u32 next = ring.Next(index);
+			const u64 wait = ring.ReuseAfter(submit + 1, fences[next], pacing);
+			completed = std::max(completed, wait);
+			EXPECT_GE(completed, fences[next]);
+			EXPECT_LT(completed, submit);
+			EXPECT_LE(submit - completed, pacing ? 5u : 2u);
+			if (submit == 20 || submit == 48)
+				EXPECT_EQ(submit - completed, 5u);
+
+			// Fence scans begin at the oldest slot after the current one.
+			u64 observed = completed;
+			for (u32 slot = next; slot != index; slot = ring.Next(slot))
+			{
+				if (fences[slot] > completed)
+					EXPECT_EQ(fences[slot], ++observed);
+			}
+			EXPECT_EQ(observed + 1, submit);
+			index = next;
+		}
+	}
+}
+
+TEST(GSVulkanPresentWait, FailedExpansionStaysOnTheOriginalRing)
+{
+	GSDeviceVK::CommandRing ring;
+	int calls = 0;
+	for (int i = 0; i < 10; ++i)
+		ring.Expand([&] { return ++calls > 1; });
+	EXPECT_EQ(calls, 1);
+	EXPECT_EQ(ring.Next(2), 0u);
+	EXPECT_EQ(ring.ReuseAfter(9, 6, true), 6u);
+}
+
 namespace
 {
 u32 Present(u32 history, bool unfinished)

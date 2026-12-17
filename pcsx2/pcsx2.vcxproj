@@ -736,6 +736,7 @@
     <ClCompile Include="Ipu\IPU_MultiISA.cpp" />
     <ClCompile Include="Ipu\yuv2rgb.cpp" />
     <ClCompile Include="GS.cpp" />
+    <ClCompile Include="GSPace.cpp" />
     <ClCompile Include="MTGS.cpp" />
     <ClCompile Include="VU1Trace.cpp" />
     <ClCompile Include="ee_divtrace.cpp" />
@@ -1317,6 +1318,7 @@
     <ClInclude Include="x86\BaseblockEx.h" />
     <ClInclude Include="ps2\BiosTools.h" />
     <ClInclude Include="MemoryTypes.h" />
+    <ClInclude Include="GSPace.h" />
     <ClInclude Include="MTGS.h" />
     <ClInclude Include="VU1Trace.h" />
     <ClInclude Include="ee_divtrace.h" />

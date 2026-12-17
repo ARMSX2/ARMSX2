@@ -23,6 +23,7 @@
 #include "GS/GSRemotePlay.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -54,7 +55,35 @@ class GSDeviceVK final : public GSDevice
 public:
 	enum : u32
 	{
-		NUM_COMMAND_BUFFERS = 3,
+		DEFAULT_COMMAND_BUFFERS = 3,
+		NUM_COMMAND_BUFFERS = 6,
+	};
+
+	// Grow once. Shrinking the physical ring again could strand live fences.
+	struct CommandRing
+	{
+		template <typename Allocate>
+		void Expand(Allocate allocate)
+		{
+			if (m_attempted)
+				return;
+			m_attempted = true;
+			if (allocate())
+				m_size = NUM_COMMAND_BUFFERS;
+		}
+
+		u32 Next(u32 index) const { return index + 1 == m_size ? 0 : index + 1; }
+
+		u64 ReuseAfter(u64 next, u64 slot, bool pacing) const
+		{
+			if (!pacing && next > DEFAULT_COMMAND_BUFFERS)
+				return std::max(slot, next - DEFAULT_COMMAND_BUFFERS);
+			return slot;
+		}
+
+	private:
+		u32 m_size = DEFAULT_COMMAND_BUFFERS;
+		bool m_attempted = false;
 	};
 
 	struct OptionalExtensions
@@ -311,6 +340,11 @@ public:
 
 	void WaitForGPUIdle();
 
+	void EndPacingChain() override;
+	bool HasPendingPacingChain() const override { return m_chain_pending && !m_last_submit_failed; }
+	void SubmitPacingChain() override;
+	void ResetPacing() override;
+
 	/// Whether the GPU is the slow part: at least 5 of the last 8 presents found the submission of the present before them
 	/// unfinished. One bit a present, the newest lowest, set for unfinished.
 	static constexpr bool IsGPUBehind(u32 unfinished_presents) { return std::popcount(unfinished_presents & 0xFFu) >= 5; }
@@ -387,7 +421,8 @@ private:
 	void ResolveDeviceIdentity(u32 max_push_descriptors);
 
 	bool CreateAllocator();
-	bool CreateCommandBuffers();
+	bool CreateCommandBuffers(bool expand = false);
+	u64 ReuseAfter(u32 index) const;
 	bool CreateGlobalDescriptorPool();
 	/// One link of a frame's descriptor-pool chain. See AllocateDescriptorSetFromFramePool.
 	VkDescriptorPool CreateFrameDescriptorPool();
@@ -539,6 +574,13 @@ private:
 	VkTimeDomainKHR m_calibrated_timestamp_type = VK_TIME_DOMAIN_DEVICE_KHR;
 	// vkGetCalibratedTimestampsKHR or vkGetCalibratedTimestampsEXT, whichever extension is enabled.
 	PFN_vkGetCalibratedTimestampsKHR m_get_calibrated_timestamps = nullptr;
+
+	CommandRing m_command_ring;
+	u64 m_chain_counter = 0;
+	u64 m_chain_draws = 0;
+	u32 m_chain_counted = 0;
+	bool m_chain_pending = false;
+	bool m_chain_found_behind = false;
 
 	std::array<FrameResources, NUM_COMMAND_BUFFERS> m_frame_resources;
 	u64 m_next_fence_counter = 1;

@@ -127,6 +127,14 @@ void AutoTuneApplier::CancelTrial(bool apply)
 		m_env.ApplySettings();
 }
 
+bool AutoTuneApplier::CancelGovernorTrial()
+{
+	if (!m_trial_active || m_trial_lever != AutoTuneLever::EeGovernor)
+		return false;
+	CancelTrial(false);
+	return true;
+}
+
 void AutoTuneApplier::RestoreTrialKey()
 {
 	// The display scale was never in the trial layer; it is in the host.
@@ -785,6 +793,19 @@ void AutoTune::OnSceneChanged()
 void AutoTune::OnResumed()
 {
 	Rt().m_pending_resume = true;
+}
+
+bool AutoTune::CancelGovernorTrial()
+{
+	Runtime& rt = Rt();
+	if (!rt.m_applier.CancelGovernorTrial())
+		return false;
+
+	// The settings apply is already in progress. Undo the layer without a recursive apply
+	// or a rejection, and discard the controller's request to undo that same trial.
+	rt.m_controller.OnDisturbance(AutoTuneDisturbance::SettingsChange);
+	rt.m_sampler.ResetLive();
+	return true;
 }
 
 void AutoTune::OnSettingsApplied()

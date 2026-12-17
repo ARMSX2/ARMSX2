@@ -271,6 +271,7 @@ These values are in a key-value format, where the value is assumed to be an inte
 * `mtvu`
 * Accepted Values - `0` / `1`
 * T-bit games dislike MTVU, and some games are incompatible with MTVU.
+* `dynamicPacing` (0 or 1, disabled by default, per-game only)
 * `instantVU1`
 * Accepted Values - `0` / `1`
 * Games such as PaRappa the Rapper 2 need VU1 to sync, so you can force sync with this parameter.

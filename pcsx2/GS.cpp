@@ -3,6 +3,7 @@
 
 #include "Counters.h"
 #include "Common.h"
+#include "GSPace.h"
 #include "Config.h"
 #include "Gif_Unit.h"
 #include "MTGS.h"
@@ -20,7 +21,7 @@ static bool s_GSRegistersWritten = false;
 void gsSetVideoMode(GS_VideoMode mode)
 {
 	SharedWord::StoreRelaxed(gsVideoMode, mode);
-	UpdateVSyncRate(false);
+	UpdateVSyncRate();
 }
 
 // Make sure framelimiter options are in sync with GS capabilities.
@@ -29,7 +30,7 @@ void gsReset()
 	MTGS::ResetGS(true);
 	SharedWord::StoreRelaxed(gsVideoMode, GS_VideoMode::Uninitialized);
 	std::memset(g_RealGSMem, 0, sizeof(g_RealGSMem));
-	UpdateVSyncRate(true);
+	ResetVSyncRate();
 }
 
 static __fi void gsCSRwrite( const tGS_CSR& csr )
@@ -41,6 +42,7 @@ static __fi void gsCSRwrite( const tGS_CSR& csr )
 		gifUnit.gsSIGNAL.queued = false;
 		gifUnit.gsFINISH.gsFINISHFired = true;
 		gifUnit.gsFINISH.gsFINISHPending = false;
+		GSPace::CancelFinish();
 		// Privilage registers also reset.
 		std::memset(g_RealGSMem, 0, sizeof(g_RealGSMem));
 		GSIMR.reset();
@@ -197,7 +199,7 @@ void gsWrite64_page_00( u32 mem, u64 value )
 	gsWrite64_generic( mem, value );
 
 	if (reqUpdate)
-		UpdateVSyncRate(false);
+		UpdateVSyncRate();
 }
 
 void gsWrite64_page_01( u32 mem, u64 value )
@@ -275,6 +277,8 @@ __fi u8 gsRead8(u32 mem)
 		case GS_SIGLBLID:
 			return *(u8*)PS2GS_BASE(mem);
 		default: // Only SIGLBLID and CSR are readable, everything else mirrors CSR
+			if (GSPace::PacingOn()) [[unlikely]]
+				GSPace::OnHeldRegRead(GS_CSR);
 			return *(u8*)PS2GS_BASE(GS_CSR + (mem & 0xF));
 	}
 }
@@ -287,6 +291,8 @@ __fi u16 gsRead16(u32 mem)
 		case GS_SIGLBLID:
 			return *(u16*)PS2GS_BASE(mem);
 		default: // Only SIGLBLID and CSR are readable, everything else mirrors CSR
+			if (GSPace::PacingOn()) [[unlikely]]
+				GSPace::OnHeldRegRead(GS_CSR);
 			return *(u16*)PS2GS_BASE(GS_CSR + (mem & 0x7));
 	}
 }
@@ -300,6 +306,8 @@ __fi u32 gsRead32(u32 mem)
 		case GS_SIGLBLID:
 			return *(u32*)PS2GS_BASE(mem);
 		default: // Only SIGLBLID and CSR are readable, everything else mirrors CSR
+			if (GSPace::PacingOn()) [[unlikely]]
+				GSPace::OnHeldRegRead(GS_CSR);
 			return *(u32*)PS2GS_BASE(GS_CSR + (mem & 0xC));
 	}
 }
@@ -314,6 +322,8 @@ __fi u64 gsRead64(u32 mem)
 		case GS_SIGLBLID:
 			return *(u64*)PS2GS_BASE(mem);
 		default: // Only SIGLBLID and CSR are readable, everything else mirrors CSR
+			if (GSPace::PacingOn()) [[unlikely]]
+				GSPace::OnHeldRegRead(GS_CSR);
 			return *(u64*)PS2GS_BASE(GS_CSR + (mem & 0x8));
 	}
 }

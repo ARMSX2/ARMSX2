@@ -531,7 +531,14 @@ bool GSreopen(bool recreate_device, bool recreate_renderer, GSRendererType new_r
 			return false;
 		}
 
+		if (!recreate_device)
+			GSPaceRingEmpty();
 		CloseGSRenderer();
+
+		// The device can outlive a switch between single and split rendering.
+		// The old back thread has stopped, so its counters can be discarded.
+		if (!recreate_device)
+			g_gs_device->ResetPacing();
 	}
 
 	if (recreate_device)
@@ -649,6 +656,35 @@ void GSclose()
 	CloseGSRenderer();
 	CloseGSDevice(true);
 	Host::ReleaseRenderWindow();
+}
+
+// With a separate back thread, the mark covers parsing only. The device
+// and the renderer's pending draws belong to the back thread.
+void GSPaceTransferEnd()
+{
+	if (!g_gs_renderer || !g_gs_device || g_gs_front)
+		return;
+
+	GSParseTarget()->Flush(GSState::VSYNC);
+	g_gs_renderer->PreparePacingTransfer();
+	g_gs_device->EndPacingChain();
+}
+
+void GSPaceRingEmpty()
+{
+	if (!g_gs_renderer || !g_gs_device || g_gs_front || !g_gs_device->HasPendingPacingChain())
+		return;
+
+	g_gs_renderer->PreparePacingTransfer();
+	g_gs_device->SubmitPacingChain();
+}
+
+void GSResetPacing()
+{
+	if (!g_gs_device || g_gs_front)
+		return;
+	GSPaceRingEmpty();
+	g_gs_device->ResetPacing();
 }
 
 void GSreset(bool hardware_reset)
