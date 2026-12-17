@@ -273,21 +273,16 @@ void ARMSX2IOSApplyRetroAchievementsOverlayDefaults(SettingsInterface* si, const
     if (!si)
         return;
 
-    // iOS overlays share the screen with touch controls and the perf OSD. Keep
-    // gameplay trackers left, but show achievement notifications at top-center.
-    si->SetBoolValue("Achievements", "Overlays", true);
-    si->SetBoolValue("Achievements", "LBOverlays", true);
-    si->SetBoolValue("Achievements", "Notifications", true);
-    si->SetBoolValue("Achievements", "LeaderboardNotifications", true);
-    si->SetIntValue("Achievements", "OverlayPosition", static_cast<int>(AchievementOverlayPosition::TopLeft));
-    si->SetIntValue("Achievements", "NotificationPosition", static_cast<int>(OsdOverlayPos::TopCenter));
-
-    EmuConfig.Achievements.Overlays = true;
-    EmuConfig.Achievements.LBOverlays = true;
-    EmuConfig.Achievements.Notifications = true;
-    EmuConfig.Achievements.LeaderboardNotifications = true;
-    EmuConfig.Achievements.OverlayPosition = AchievementOverlayPosition::TopLeft;
-    EmuConfig.Achievements.NotificationPosition = OsdOverlayPos::TopCenter;
+    // Only fill in missing keys: the player's own switches and positions survive a relaunch.
+    // Trackers sit left, clear of the perf OSD; popups at top-center, clear of the touch pad.
+    if (!si->ContainsValue("Achievements", "OverlayPosition")) {
+        si->SetIntValue("Achievements", "OverlayPosition", static_cast<int>(AchievementOverlayPosition::TopLeft));
+        EmuConfig.Achievements.OverlayPosition = AchievementOverlayPosition::TopLeft;
+    }
+    if (!si->ContainsValue("Achievements", "NotificationPosition")) {
+        si->SetIntValue("Achievements", "NotificationPosition", static_cast<int>(OsdOverlayPos::TopCenter));
+        EmuConfig.Achievements.NotificationPosition = OsdOverlayPos::TopCenter;
+    }
 }
 
 bool ARMSX2IOSPathIsInsideRoot(const std::string& path, const std::string& root)
