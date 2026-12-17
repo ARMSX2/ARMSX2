@@ -65,6 +65,8 @@ SAME_IN_SOME_LANGUAGES = {
     "Password": "it", "Performance": "fr", "Performance (50%)": "fr", "Perturbation": "fr",
     "Port 1 + Port 2 Multitap": "de", "Royal": "fr", "Session": "fr", "Sessions": "fr", "Tension": "fr", "Triangle": "fr",
     "Ultraviolet": "fr", "Y / Triangle": "fr",
+    # RetroAchievements words: Hardcore and a bonus "Set" keep their English names.
+    "Hardcore": "de es fr it pt", "Set": "de it",
     # Texture packs are "packs" in French, and "Port" and "Serial" are the usual game words.
     "%@ packs": "fr", "1 pack": "fr", "Source ↗": "fr", "Port": "it", "Serial": "es pt",
     # zh-Hans keeps the word Hack in fix names, as in "OPH 标志 Hack".
