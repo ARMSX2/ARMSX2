@@ -240,6 +240,8 @@ namespace Achievements
 		u32 category = 0;
 		u32 bucket = 0;
 		u32 unlocked = 0;
+		u32 subset_id = 0;
+		u32 type = 0;
 		float measured_percent = 0.0f;
 		float rarity = 0.0f;
 		float rarity_hardcore = 0.0f;
@@ -248,6 +250,19 @@ namespace Achievements
 	bool GetCurrentUserStats(UserStats* stats);
 	bool GetCurrentGameStats(GameStats* stats);
 	bool GetCurrentAchievementList(std::vector<AchievementInfo>* achievements);
+
+	/// The main set first, then each bonus set; counts cover core achievements only.
+	struct SubsetInfo
+	{
+		std::string title;
+		u32 id = 0;
+		u32 unlocked_achievements = 0;
+		u32 total_achievements = 0;
+		u32 unlocked_points = 0;
+		u32 total_points = 0;
+	};
+
+	bool GetCurrentSubsets(std::vector<SubsetInfo>* subsets);
 
 	struct OverlayIndicator
 	{

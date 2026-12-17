@@ -4499,7 +4499,10 @@ bool Achievements::GetCurrentAchievementList(std::vector<AchievementInfo>* achie
 				info.unlock_time = static_cast<u32>(ach->unlock_time);
 				info.state = ach->state;
 				info.category = ach->category;
-				info.bucket = bucket.bucket_type;
+				// The lock-state list folds active challenges and almost-there into locked.
+				info.bucket = ach->bucket;
+				info.subset_id = bucket.subset_id;
+				info.type = ach->type;
 				info.unlocked = ach->unlocked;
 				info.measured_percent = ach->measured_percent;
 				info.rarity = ach->rarity;
@@ -4510,6 +4513,37 @@ bool Achievements::GetCurrentAchievementList(std::vector<AchievementInfo>* achie
 	}
 
 	rc_client_destroy_achievement_list(list);
+	return true;
+}
+
+bool Achievements::GetCurrentSubsets(std::vector<SubsetInfo>* subsets)
+{
+	auto lock = GetLock();
+	subsets->clear();
+	if (!s_client || !HasActiveGame())
+		return false;
+
+	rc_client_subset_list_t* list = rc_client_create_subset_list(s_client);
+	if (!list)
+		return false;
+
+	for (u32 i = 0; i < list->num_subsets; i++)
+	{
+		const rc_client_subset_t* subset = list->subsets[i];
+		rc_client_user_game_summary_t summary;
+		rc_client_get_user_subset_summary(s_client, subset->id, &summary);
+
+		SubsetInfo info;
+		info.title = subset->title ? subset->title : "";
+		info.id = subset->id;
+		info.unlocked_achievements = summary.num_unlocked_achievements;
+		info.total_achievements = summary.num_core_achievements;
+		info.unlocked_points = summary.points_unlocked;
+		info.total_points = summary.points_core;
+		subsets->push_back(std::move(info));
+	}
+
+	rc_client_destroy_subset_list(list);
 	return true;
 }
 
