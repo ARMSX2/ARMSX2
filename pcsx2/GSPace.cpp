@@ -465,12 +465,12 @@ namespace GSPace
 			s.graphics_late = false;
 	}
 
-	bool OnThrottle(bool vsync_start, s64 delta, s64 ticks_per_frame, u64 expected_end, u64* frame_start)
+	bool OnThrottle(bool vsync_start, s64 delta, s64 work_delta, s64 ticks_per_frame, u64 expected_end, u64* frame_start)
 	{
 		// Two starts at least 1 ms late in eight fields indicate processor lag.
 		if (vsync_start)
 		{
-			const bool late = delta >= static_cast<s64>((s.frequency + 999) / 1000);
+			const bool late = work_delta >= static_cast<s64>((s.frequency + 999) / 1000);
 			s.late_fields = static_cast<u8>((s.late_fields << 1) | late);
 			if (late)
 				s.quiet = 0;

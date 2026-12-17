@@ -6,6 +6,7 @@
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
+#include "GS/Renderers/Vulkan/VKPanelPolicy.h"
 #include "VMManager.h"
 
 #include "common/Assertions.h"
@@ -733,7 +734,7 @@ bool VKSwapChain::SurfaceListsNoFormats(VkSurfaceKHR surface)
 		   format_count == 0;
 }
 
-bool VKSwapChain::CreateSwapChain()
+bool VKSwapChain::CreateSwapChain(bool panel, GSVSyncMode* mode)
 {
 	// Select swap chain format
 	std::optional<VkSurfaceFormatKHR> surface_format = SelectSurfaceFormat(m_surface);
@@ -741,7 +742,7 @@ bool VKSwapChain::CreateSwapChain()
 	// Arm's Wayland WSI sometimes gives a surface an empty format list that never refills. A new surface
 	// fetches them again, so drop the swap chain and recreate the surface.
 	static constexpr u32 MAX_EMPTY_SURFACE_RECREATES = 3;
-	for (u32 attempt = 1; !surface_format.has_value() && attempt <= MAX_EMPTY_SURFACE_RECREATES &&
+	for (u32 attempt = 1; !panel && !surface_format.has_value() && attempt <= MAX_EMPTY_SURFACE_RECREATES &&
 						  SurfaceListsNoFormats(m_surface);
 		 attempt++)
 	{
@@ -767,6 +768,9 @@ bool VKSwapChain::CreateSwapChain()
 		surface_format = SelectSurfaceFormat(m_surface);
 	}
 	if (!surface_format.has_value())
+		return false;
+
+	if (mode && !SelectPresentMode(m_surface, mode, &m_present_mode))
 		return false;
 
 	// Look up surface properties to determine image count and dimensions
@@ -817,6 +821,14 @@ bool VKSwapChain::CreateSwapChain()
 	{
 		const u32 extra = std::max<u32>(GSConfig.LsfgMultiplier, 2u) - 1u;
 		desired_image_count = std::max(desired_image_count, surface_capabilities.minImageCount + extra);
+	}
+
+	m_max_image_count = surface_capabilities.maxImageCount;
+	if (panel)
+	{
+		if (m_sized_for_frame_generation || (m_max_image_count && m_max_image_count < PanelSync::PanelQueue::Images))
+			return false;
+		desired_image_count = PanelSync::PanelQueue::Images;
 	}
 
 	u32 image_count = std::clamp<u32>(
@@ -899,34 +911,6 @@ bool VKSwapChain::CreateSwapChain()
 		image_size.width &= ~31u;
 	}
 	size = RotationSwapsAxes(m_pre_rotation) ? VkExtent2D{image_size.height, image_size.width} : image_size;
-
-	// One-shot log of the resolved swapchain config — useful for WSI-path diagnosis
-	// (e.g. comparing VK_KHR_display vs a Wayland surface on the same device).
-	{
-		const char* wsi_name = "?";
-		switch (m_window_info.type)
-		{
-			case WindowInfo::Type::Surfaceless: wsi_name = "Surfaceless"; break;
-			case WindowInfo::Type::Win32:       wsi_name = "Win32"; break;
-			case WindowInfo::Type::X11:         wsi_name = "X11"; break;
-			case WindowInfo::Type::Wayland:     wsi_name = "Wayland"; break;
-			case WindowInfo::Type::MacOS:       wsi_name = "MacOS"; break;
-			case WindowInfo::Type::VulkanDirect: wsi_name = "VulkanDirect"; break;
-			case WindowInfo::Type::Android:      wsi_name = "Android"; break;
-		}
-		Console.WriteLnFmt(
-			"Vulkan: Swapchain {}x{} fmt={} colorspace={} present={} images={} (desired={} min={} max={}) wsi={} "
-			"surface_transform=0x{:x} supported=0x{:x} window_rotation={} pre_rotation={} image_size={}x{}{}",
-			size.width, size.height, static_cast<unsigned>(surface_format->format),
-			static_cast<unsigned>(surface_format->colorSpace),
-			PresentModeToString(m_present_mode), image_count,
-			desired_image_count, surface_capabilities.minImageCount, surface_capabilities.maxImageCount,
-			wsi_name, static_cast<unsigned>(surface_capabilities.currentTransform),
-			static_cast<unsigned>(surface_capabilities.supportedTransforms),
-			static_cast<unsigned>(m_window_info.surface_rotation) * 90u,
-			static_cast<unsigned>(m_pre_rotation) * 90u, image_size.width, image_size.height,
-			GSConfig.DisableSwapChainPreRotation ? " (pre-rotation off by setting)" : "");
-	}
 
 	VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 	if (!(surface_capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR))
@@ -1019,16 +1003,15 @@ bool VKSwapChain::CreateSwapChain()
 #endif
 
 	res = vkCreateSwapchainKHR(GSDeviceVK::GetInstance()->GetDevice(), &swap_chain_info, nullptr, &m_swap_chain);
+	// Passing oldSwapchain retires it even if creation fails.
+	if (old_swap_chain != VK_NULL_HANDLE)
+		vkDestroySwapchainKHR(GSDeviceVK::GetInstance()->GetDevice(), old_swap_chain, nullptr);
 	if (res != VK_SUCCESS)
 	{
+		m_swap_chain = VK_NULL_HANDLE;
 		LOG_VULKAN_ERROR(res, "vkCreateSwapchainKHR failed: ");
 		return false;
 	}
-
-	// Now destroy the old swap chain, since it's been recreated.
-	// We can do this immediately since all work should have been completed before calling resize.
-	if (old_swap_chain != VK_NULL_HANDLE)
-		vkDestroySwapchainKHR(GSDeviceVK::GetInstance()->GetDevice(), old_swap_chain, nullptr);
 
 	m_window_info.surface_width = std::max(1u, size.width);
 	m_window_info.surface_height = std::max(1u, size.height);
@@ -1039,7 +1022,7 @@ bool VKSwapChain::CreateSwapChain()
 	pxAssert(m_images.empty());
 
 	res = vkGetSwapchainImagesKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain, &image_count, nullptr);
-	if (res != VK_SUCCESS)
+	if (res != VK_SUCCESS || image_count == 0)
 	{
 		LOG_VULKAN_ERROR(res, "vkGetSwapchainImagesKHR failed: ");
 		return false;
@@ -1047,7 +1030,11 @@ bool VKSwapChain::CreateSwapChain()
 
 	std::vector<VkImage> images(image_count);
 	res = vkGetSwapchainImagesKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain, &image_count, images.data());
-	pxAssert(res == VK_SUCCESS);
+	if (res != VK_SUCCESS || image_count == 0)
+	{
+		LOG_VULKAN_ERROR(res, "vkGetSwapchainImagesKHR failed: ");
+		return false;
+	}
 
 	m_images.reserve(image_count);
 	m_current_image = 0;
@@ -1082,6 +1069,34 @@ bool VKSwapChain::CreateSwapChain()
 	{
 		if (!CreateSemaphore(&semaphore))
 			return false;
+	}
+
+	// One-shot log of the resolved swapchain config — useful for WSI-path diagnosis
+	// (e.g. comparing VK_KHR_display vs a Wayland surface on the same device).
+	{
+		const char* wsi_name = "?";
+		switch (m_window_info.type)
+		{
+			case WindowInfo::Type::Surfaceless: wsi_name = "Surfaceless"; break;
+			case WindowInfo::Type::Win32:       wsi_name = "Win32"; break;
+			case WindowInfo::Type::X11:         wsi_name = "X11"; break;
+			case WindowInfo::Type::Wayland:     wsi_name = "Wayland"; break;
+			case WindowInfo::Type::MacOS:       wsi_name = "MacOS"; break;
+			case WindowInfo::Type::VulkanDirect: wsi_name = "VulkanDirect"; break;
+			case WindowInfo::Type::Android:      wsi_name = "Android"; break;
+		}
+		Console.WriteLnFmt(
+			"Vulkan: Swapchain {}x{} fmt={} colorspace={} present={} images={} (requested={} desired={} min={} max={}) wsi={} "
+			"surface_transform=0x{:x} supported=0x{:x} window_rotation={} pre_rotation={} image_size={}x{}{}",
+			size.width, size.height, static_cast<unsigned>(surface_format->format),
+			static_cast<unsigned>(surface_format->colorSpace),
+			PresentModeToString(m_present_mode), image_count, swap_chain_info.minImageCount,
+			desired_image_count, surface_capabilities.minImageCount, surface_capabilities.maxImageCount,
+			wsi_name, static_cast<unsigned>(surface_capabilities.currentTransform),
+			static_cast<unsigned>(surface_capabilities.supportedTransforms),
+			static_cast<unsigned>(m_window_info.surface_rotation) * 90u,
+			static_cast<unsigned>(m_pre_rotation) * 90u, image_size.width, image_size.height,
+			GSConfig.DisableSwapChainPreRotation ? " (pre-rotation off by setting)" : "");
 	}
 
 	return true;
@@ -1180,6 +1195,8 @@ VkResult VKSwapChain::AcquireNextImage()
 			static_cast<unsigned long long>(ACQUIRE_TIMEOUT_NS / 1'000'000ull));
 		res = VK_ERROR_SURFACE_LOST_KHR;
 	}
+	if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
+		PanelSync::InvalidatePresentation();
 	m_image_acquire_result = res;
 	return res;
 }
@@ -1217,7 +1234,7 @@ void VKSwapChain::ResetImageAcquireResult()
 	m_image_acquire_result.reset();
 }
 
-bool VKSwapChain::ResizeSwapChain(u32 new_width, u32 new_height, float new_scale)
+bool VKSwapChain::ResizeSwapChain(u32 new_width, u32 new_height, float new_scale, GSVSyncMode* mode)
 {
 	ReleaseCurrentImage();
 	DestroySwapChainImages();
@@ -1230,7 +1247,7 @@ bool VKSwapChain::ResizeSwapChain(u32 new_width, u32 new_height, float new_scale
 
 	m_window_info.surface_scale = new_scale;
 
-	if (!CreateSwapChain())
+	if (!CreateSwapChain(false, mode))
 	{
 		DestroySwapChain();
 		return false;
@@ -1249,22 +1266,25 @@ bool VKSwapChain::SetPresentMode(VkPresentModeKHR present_mode)
 	return RebuildSwapChain(present_mode);
 }
 
-bool VKSwapChain::RebuildSwapChain(VkPresentModeKHR present_mode)
+bool VKSwapChain::RebuildSwapChain(VkPresentModeKHR present_mode, bool panel)
 {
 	m_present_mode = present_mode;
-
+	const WindowInfo wi = m_window_info;
 	ReleaseCurrentImage();
 	DestroySwapChainImages();
-	if (!CreateSwapChain())
+	if (!CreateSwapChain(panel))
 	{
 		DestroySwapChain();
+		// Keep the native extent for the ordinary retry after a failed optional rebuild.
+		if (panel)
+			m_window_info = wi;
 		return false;
 	}
 
 	return true;
 }
 
-bool VKSwapChain::RecreateSurface(const WindowInfo& new_wi)
+bool VKSwapChain::RecreateSurface(const WindowInfo& new_wi, GSVSyncMode* mode)
 {
 	// Destroy the old swap chain, images, and surface.
 	DestroySwapChain();
@@ -1281,7 +1301,7 @@ bool VKSwapChain::RecreateSurface(const WindowInfo& new_wi)
 		return false;
 
 	// Finally re-create the swap chain
-	if (!CreateSwapChain())
+	if (!CreateSwapChain(false, mode))
 	{
 		DestroySwapChain();
 		return false;

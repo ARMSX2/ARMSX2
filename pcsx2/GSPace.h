@@ -21,7 +21,7 @@ namespace GSPace
 	void OnVSyncStart(u64 cycle);
 	void OnVSyncEnd(u64 cycle);
 	void OnLimiterDone();
-	bool OnThrottle(bool vsync_start, s64 delta, s64 ticks_per_frame, u64 expected_end, u64* frame_start);
+	bool OnThrottle(bool vsync_start, s64 delta, s64 work_delta, s64 ticks_per_frame, u64 expected_end, u64* frame_start);
 
 	void OnDataCommand(u32 path);
 	void OnEventTest(bool iop_off);

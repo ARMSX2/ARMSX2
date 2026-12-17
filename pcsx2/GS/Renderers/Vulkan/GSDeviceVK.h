@@ -21,6 +21,7 @@
 
 #ifdef __ANDROID__
 #include "GS/GSRemotePlay.h"
+#include "GS/Renderers/Vulkan/VKPanelPolicy.h"
 #endif
 
 #include <algorithm>
@@ -741,6 +742,11 @@ public:
 private:
 	std::unique_ptr<VKSwapChain> m_swap_chain;
 	bool m_resize_requested = false;
+#ifdef __ANDROID__
+	GSVSyncMode m_requested_vsync_mode = GSVSyncMode::Disabled;
+	PanelSync::PanelQueue m_panel_queue;
+#endif
+	GSVSyncMode* ResetPanelPresentation(bool new_surface);
 	bool m_is_presenting = false;
 
 	VkDescriptorSetLayout m_utility_ds_layout = VK_NULL_HANDLE;
@@ -983,7 +989,7 @@ private:
 	/// Brings frame generation up or down to match the settings, rebuilding the swap chain first when
 	/// it does not suit frame generation. Called from DoBeginPresent before the acquire, and nowhere
 	/// a recorded command buffer uses the swap chain.
-	void UpdateFrameGeneration();
+	bool UpdatePresentation();
 	bool RebuildSwapChainForFrameGeneration();
 
 	void DestroyResources();

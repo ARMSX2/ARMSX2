@@ -106,6 +106,15 @@
 #include <unistd.h>
 #endif
 
+#ifdef __ANDROID__
+#include "GS/PanelClock.h"
+#include "GS/PanelWorkClock.h"
+#include <android/api-level.h>
+#include <android/choreographer.h>
+#include <android/looper.h>
+#include <chrono>
+#include <dlfcn.h>
+#endif
 #ifdef _WIN32
 #include "common/RedtapeWindows.h"
 #include <objbase.h>
@@ -354,11 +363,148 @@ void VMManager::ResetResumeTimestamp()
 	s_session_resume_timestamp = static_cast<u64>(Common::Timer::GetCurrentValue());
 }
 
+#ifdef __ANDROID__
+namespace PanelSync
+{
+	using Callback = void (*)(std::int64_t, void*);
+	struct Choreographer
+	{
+		AChoreographer* (*instance)() = nullptr;
+		void (*post)(AChoreographer*, Callback, void*) = nullptr;
+		void (*subscribe)(AChoreographer*, Callback, void*) = nullptr;
+		void (*unsubscribe)(AChoreographer*, Callback, void*) = nullptr;
+
+		static Choreographer Load()
+		{
+			if (android_get_device_api_level() < 30)
+				return {};
+			void* lib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+			if (!lib)
+				return {};
+
+			Choreographer api;
+			api.instance = reinterpret_cast<decltype(instance)>(dlsym(lib, "AChoreographer_getInstance"));
+			api.post = reinterpret_cast<decltype(post)>(dlsym(lib, "AChoreographer_postFrameCallback64"));
+			api.subscribe = reinterpret_cast<decltype(subscribe)>(dlsym(lib, "AChoreographer_registerRefreshRateCallback"));
+			api.unsubscribe = reinterpret_cast<decltype(unsubscribe)>(dlsym(lib, "AChoreographer_unregisterRefreshRateCallback"));
+			if (!api.instance || !api.post || !api.subscribe || !api.unsubscribe)
+			{
+				dlclose(lib);
+				return {};
+			}
+			// Keep the library loaded for the lifetime of posted callbacks.
+			return api;
+		}
+	};
+
+	struct Beat
+	{
+		AChoreographer* owner = nullptr;
+		std::uintptr_t generation = 0;
+		s64 mode = 0, stamp = 0;
+		PanelClock clock;
+		WorkClock work;
+	};
+
+	static thread_local Beat beat;
+	static const Choreographer& Api()
+	{
+		static const Choreographer api = Choreographer::Load();
+		return api;
+	}
+
+	// Frame posts cannot be cancelled. A late callback carries a number,
+	// never a reference to the VM or to a retired registration.
+	static bool Live(void* token)
+	{
+		return beat.owner && beat.generation == reinterpret_cast<std::uintptr_t>(token);
+	}
+
+	static void Tick(std::int64_t stamp, void* token)
+	{
+		if (!Live(token))
+			return;
+		beat.stamp = stamp;
+		Api().post(beat.owner, Tick, token);
+	}
+
+	static void Refresh(std::int64_t mode, void* token)
+	{
+		if (!Live(token) || beat.mode == mode)
+			return;
+		request.Invalidate();
+		beat.mode = mode;
+		beat.stamp = 0;
+	}
+
+	static void Stop()
+	{
+		request.Invalidate();
+		if (beat.owner)
+		{
+			AChoreographer* owner = beat.owner;
+			beat.owner = nullptr;
+			Api().unsubscribe(owner, Refresh, reinterpret_cast<void*>(beat.generation));
+			beat.clock = {};
+			beat.work.reset();
+			beat.mode = beat.stamp = 0;
+		}
+	}
+
+	static bool Eligible()
+	{
+		const auto& gs = EmuConfig.GS;
+		return VMManager::GetState() == VMState::Running && s_limiter_mode == LimiterModeType::Nominal &&
+			s_target_speed == 1.0f && !s_target_speed_synced_to_host && !EmuConfig.EmulationSpeed.SyncToHostRefreshRate &&
+			!VMManager::IsUsingVSyncForTiming() && !gs.LsfgEnabled && gs.VsyncQueueSize > 0 &&
+			(gs.Renderer == GSRendererType::VK || gs.Renderer == GSRendererType::Auto) &&
+			!GSGetManualFrameSkip() && !GSGetMaxPresentInterval() &&
+			PanelClock::Matches(display_rate.load(std::memory_order_acquire), VMManager::GetFrameRate());
+	}
+
+	static s64 Adjust()
+	{
+		const auto& api = Api();
+		if (!beat.owner)
+		{
+			if (!api.instance || !ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS) || !(beat.owner = api.instance()))
+				return 0;
+			void* token = reinterpret_cast<void*>(++beat.generation);
+			api.subscribe(beat.owner, Refresh, token);
+			api.post(beat.owner, Tick, token);
+		}
+
+		const auto ticket = request.Read();
+		ALooper_pollOnce(0, nullptr, nullptr, nullptr);
+		const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+		const s64 sample = GetCPUTicks();
+		const double ns = 1e9 / GetTickFrequency();
+		const s64 deadline = static_cast<s64>(s_limiter_frame_start) + s_limiter_ticks_per_frame * 9 / 10;
+		const s64 target = now + std::llround((deadline - sample) * ns);
+		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
+		const s64 shift = beat.clock.step(request, ticket, beat.mode, now, beat.stamp, target, field);
+		const s64 ticks = std::llround(shift / ns);
+		if (!beat.clock.commit(request, ticket, std::llround(ticks * ns)))
+		{
+			beat.work.reset();
+			return 0;
+		}
+		s_limiter_frame_start += ticks;
+		return ticks;
+	}
+}
+#endif
+
 void VMManager::SetState(VMState state)
 {
 	// Some state transitions aren't valid.
 	const VMState old_state = s_state.load(std::memory_order_acquire);
 	pxAssert(state != VMState::Initializing && state != VMState::Shutdown);
+#ifdef __ANDROID__
+	if (state != VMState::Running)
+		PanelSync::Stop();
+#endif
 	SetTimerResolutionIncreased(state == VMState::Running);
 	s_state.store(state, std::memory_order_release);
 
@@ -941,6 +1087,11 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 {
 	SettingsLoadWrapper slw(si);
 	EmuConfig.LoadSave(slw);
+#if defined(__ANDROID__)
+	// Android chooses presentation automatically. Ignore old VSync choices in
+	// both the base and game layers, including legacy CRC-only game files.
+	EmuConfig.GS.VsyncEnable = false;
+#endif
 
 	// A game file's UserHackOverrides replaces the base mask outright, and the
 	// player's global claims still stand here.
@@ -2603,6 +2754,9 @@ static void RestoreLimiterTimerSlack();
 
 void VMManager::Shutdown(bool save_resume_state)
 {
+#ifdef __ANDROID__
+	PanelSync::Stop();
+#endif
 	// we'll probably already be stopping (this is how Qt calls shutdown),
 	// but just in case, so any of the stuff we call here knows we don't have a valid VM.
 	s_state.store(VMState::Stopping, std::memory_order_release);
@@ -2744,6 +2898,9 @@ bool VMManager::RequestReset()
 
 void VMManager::Reset()
 {
+#ifdef __ANDROID__
+	PanelSync::Stop();
+#endif
 	pxAssert(HasValidVM());
 
 	// If we're running, we're probably going to be executing this at event test time,
@@ -2901,6 +3058,9 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 		return false;
 	}
 
+#ifdef __ANDROID__
+	PanelSync::Stop();
+#endif
 	Host::OnSaveStateLoading(filename);
 
 	if (!SaveState_UnzipFromDisk(filename, error))
@@ -3273,6 +3433,11 @@ void VMManager::UpdateTargetSpeed()
 	DevCon.WriteLn(fmt::format("Frame rate: {}, target speed: {}, target frame rate: {}, ticks per frame: {}", frame_rate, target_speed,
 		target_frame_rate, s_limiter_ticks_per_frame));
 
+#ifdef __ANDROID__
+	if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame ||
+		old_target_speed != target_speed || !PanelSync::Eligible())
+		PanelSync::Stop();
+#endif
 	if (s_target_speed != target_speed)
 	{
 		s_target_speed = target_speed;
@@ -3312,6 +3477,10 @@ bool VMManager::IsUsingVSyncForTiming()
 
 void VMManager::SetPacedByFrontend(bool paced)
 {
+#ifdef __ANDROID__
+	if (paced != s_paced_by_frontend.load(std::memory_order_relaxed))
+		PanelSync::request.Invalidate();
+#endif
 	s_paced_by_frontend.store(paced, std::memory_order_relaxed);
 }
 
@@ -3322,6 +3491,9 @@ float VMManager::GetFrameRate()
 
 void VMManager::ResetFrameLimiter()
 {
+#ifdef __ANDROID__
+	PanelSync::Stop();
+#endif
 	s_limiter_frame_start = GetCPUTicks();
 }
 
@@ -3367,6 +3539,11 @@ void VMManager::Internal::Throttle(bool vsync_start)
 			GSPace::OnSettingsChanged();
 	}
 
+#ifdef __ANDROID__
+	const bool panel_eligible = PanelSync::Eligible();
+	if (!panel_eligible && PanelSync::beat.owner)
+		PanelSync::Stop();
+#endif
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing || paced_by_frontend)
 	{
 		// Not frame-limiting this frame (unlimited / host-vsync pacing): invalidate the frame-work
@@ -3385,6 +3562,9 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	const u64 segment_ticks = PerformanceMetrics::OnFrameWorkSegmentComplete(iEnd, !vsync_start);
 	ScopedGuard begin_next_frame_work([]() { PerformanceMetrics::OnFrameWorkBegin(); });
 
+#ifdef __ANDROID__
+	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust() : 0;
+#endif
 	const u64 uExpectedEnd =
 		s_limiter_frame_start +
 		(vsync_start ? (s_limiter_ticks_per_frame * 0.9) : s_limiter_ticks_per_frame); // Compute when we would expect this frame to end, assuming everything goes perfectly perfect.
@@ -3406,8 +3586,16 @@ void VMManager::Internal::Throttle(bool vsync_start)
 		lateness = EECycleRateLateness::Late;
 	EECycleRateSampler::OnSegmentThrottled(segment_ticks, static_cast<u64>(s_limiter_ticks_per_frame), !vsync_start, lateness);
 
+	// Sample both segments even when dynamic pacing is off. Only its processor-late vote
+	// uses work time. Sleeping, missed fields and lag repayment use the real deadline.
+#ifdef __ANDROID__
+	const s64 work_delta = PanelSync::beat.work.sample(
+		vsync_start, segment_ticks, s_limiter_ticks_per_frame, sDeltaTime, panel_shift);
+#else
+	const s64 work_delta = sDeltaTime;
+#endif
 	if (GSPace::PacingOn() &&
-		GSPace::OnThrottle(vsync_start, sDeltaTime, s_limiter_ticks_per_frame, uExpectedEnd, &s_limiter_frame_start))
+		GSPace::OnThrottle(vsync_start, sDeltaTime, work_delta, s_limiter_ticks_per_frame, uExpectedEnd, &s_limiter_frame_start))
 		return;
 
 	// If frame ran too long...
@@ -4309,6 +4497,12 @@ void VMManager::CheckForGSConfigChanges(const Pcsx2Config& old_config)
 	if (EmuConfig.GS == old_config.GS)
 		return;
 
+#ifdef __ANDROID__
+	if (EmuConfig.GS.LsfgEnabled != old_config.GS.LsfgEnabled ||
+		EmuConfig.GS.VsyncQueueSize != old_config.GS.VsyncQueueSize ||
+		EmuConfig.GS.Renderer != old_config.GS.Renderer)
+		PanelSync::Stop();
+#endif
 	Console.WriteLn("Updating GS configuration...");
 
 	// We could just check whichever NTSC or PAL is appropriate for our current mode,

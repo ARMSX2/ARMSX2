@@ -707,6 +707,9 @@ set(pcsx2GSHeaders
 	GS/GSDumpBundle.h
 	GS/GSExtra.h
 	GS/GSFieldShow.h
+	GS/PanelClock.h
+	GS/PanelRequest.h
+	GS/PanelWorkClock.h
 	GS/GSGL.h
 	GS/GSRegs.h
 	GS/GS.h
@@ -976,6 +979,7 @@ if(USE_VULKAN)
 		GS/Renderers/Vulkan/VKShaderCache.h
 		GS/Renderers/Vulkan/VKStreamBuffer.h
 		GS/Renderers/Vulkan/VKSwapChain.h
+		GS/Renderers/Vulkan/VKPanelPolicy.h
 	)
 	target_link_libraries(PCSX2_FLAGS INTERFACE vulkan-headers)
 	target_include_directories(PCSX2_FLAGS INTERFACE ${SHADERC_INCLUDE_DIR})

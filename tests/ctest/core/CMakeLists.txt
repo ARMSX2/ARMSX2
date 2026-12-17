@@ -8,6 +8,7 @@ add_pcsx2_test(core_test
 	gif_path_buffer_tests.cpp
 	mtvu_path1_tests.cpp
 	vsync_packet_tests.cpp
+	vk_panel_policy_tests.cpp
 	gif_room_wait_tests.cpp
 	ee_clamp_mode_tests.cpp
 	vu_clamp_mode_tests.cpp
