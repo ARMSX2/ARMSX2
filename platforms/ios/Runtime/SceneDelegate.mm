@@ -202,6 +202,22 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     }
 }
 
+static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const std::string& newPath)
+{
+    NSFileManager* fm = [NSFileManager defaultManager];
+    NSString* from = [NSString stringWithUTF8String:oldPath.c_str()];
+    NSString* to = [NSString stringWithUTF8String:newPath.c_str()];
+    if (![fm fileExistsAtPath:from])
+        return;
+    NSError* error = nil;
+    if ([fm fileExistsAtPath:to])
+        [fm removeItemAtPath:from error:&error];
+    else
+        [fm moveItemAtPath:from toPath:to error:&error];
+    if (error)
+        NSLog(@"[ARMSX2 iOS] moving the secrets file out of Documents failed: %@", error.localizedDescription);
+}
+
 - (void)loadSettingsOnce {
     // Process-wide state that every boot reloads on the VM thread; a reconnect must not rewrite it.
     static bool s_loaded = false;
@@ -248,7 +264,11 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
             s_settings_interface->Save();
         }
         Host::Internal::SetBaseSettingsLayer(s_settings_interface);
-        std::string secretsPath = dataRoot + "/PCSX2-iOS-secrets.ini";
+        // Documents shows in the Files app, so the RetroAchievements token lives in Application Support.
+        NSString* supportDir = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+        [[NSFileManager defaultManager] createDirectoryAtPath:supportDir withIntermediateDirectories:YES attributes:nil error:nil];
+        std::string secretsPath = std::string(supportDir.UTF8String) + "/PCSX2-iOS-secrets.ini";
+        ARMSX2MoveSecretsOutOfDocuments(dataRoot + "/PCSX2-iOS-secrets.ini", secretsPath);
         s_secrets_settings_interface = new INISettingsInterface(secretsPath);
         s_secrets_settings_interface->Load();
         Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface);
