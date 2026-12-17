@@ -5,6 +5,7 @@
 #include <QtWidgets/QMessageBox>
 
 #include "pcsx2/AutoTune/AutoTuneApplier.h"
+#include "pcsx2/GameDatabase.h"
 #include "pcsx2/Host.h"
 
 #include "EmulationSettingsWidget.h"
@@ -35,10 +36,8 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.useVSyncForTiming, "EmuCore/GS", "UseVSyncForTiming", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.skipPresentingDuplicateFrames, "EmuCore/GS", "SkipDuplicateFrames", true);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.advancedFrameDisplay, "EmuCore/GS", "AdvancedFrameDisplay", false);
-	connect(m_ui.optimalFramePacing, &QCheckBox::checkStateChanged, this, &EmulationSettingsWidget::onOptimalFramePacingChanged);
 	connect(m_ui.vsync, &QCheckBox::checkStateChanged, this, &EmulationSettingsWidget::updateUseVSyncForTimingEnabled);
 	connect(m_ui.syncToHostRefreshRate, &QCheckBox::checkStateChanged, this, &EmulationSettingsWidget::updateUseVSyncForTimingEnabled);
-	m_ui.optimalFramePacing->setTristate(dialog()->isPerGameSettings());
 
 	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.eeCycleSkipping, "EmuCore/Speedhacks", "EECycleSkip", DEFAULT_EE_CYCLE_SKIP);
 
@@ -77,12 +76,26 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 		m_ui.systemSettingsLayout->removeWidget(m_ui.cheats);
 		m_ui.cheats->hide();
 
+		connect(m_ui.dynamicPacing, &QCheckBox::clicked, this, [this](bool enabled) {
+			dialog()->setBoolSettingValue("EmuCore/Speedhacks", "DynamicPacing", enabled);
+			refreshDynamicPacing();
+		});
+		connect(m_ui.resetDynamicPacing, &QPushButton::clicked, this, [this]() {
+			dialog()->setBoolSettingValue("EmuCore/Speedhacks", "DynamicPacing", std::nullopt);
+			refreshDynamicPacing();
+		});
+		connect(dialog(), &SettingsWindow::discSerialChanged, this, &EmulationSettingsWidget::refreshDynamicPacing);
+		refreshDynamicPacing();
+		dialog()->registerWidgetHelp(m_ui.dynamicPacing, tr("Dynamic Pacing"), tr("Game Default"),
+			tr("Let the game draw fewer frames under load. Some games may slow down or lose audio sync."));
+
 		connect(m_ui.resetAutoTune, &QPushButton::clicked, this, &EmulationSettingsWidget::onResetAutoTuneClicked);
 		updateAutoTuneSummary();
 	}
 	else
 	{
 		// What auto-tune changed, and the reset, belong to a game's own settings.
+		m_ui.dynamicPacingRow->hide();
 		m_ui.autoTuneGroup->hide();
 		m_ui.rtcGroup->hide();
 
@@ -144,12 +157,9 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 	dialog()->registerWidgetHelp(m_ui.hostFilesystem, tr("Enable Host Filesystem"), tr("Unchecked"),
 		tr("Allows games and homebrew to access files / folders directly on the host computer."));
 
-	dialog()->registerWidgetHelp(m_ui.optimalFramePacing, tr("Optimal Frame Pacing"), tr("Unchecked"),
-		tr("Sets the VSync queue size to 0, making every frame be completed and presented by the GS before input is polled and the next frame begins. "
-		   "Using this setting can reduce input lag at the cost of measurably higher CPU and GPU requirements."));
 	dialog()->registerWidgetHelp(m_ui.maxFrameLatency, tr("Maximum Frame Latency"), tr("2 Frames"),
-		tr("Sets the maximum number of frames that can be queued up to the GS, before the CPU thread will wait for one of them to complete before continuing. "
-		   "Higher values can assist with smoothing out irregular frame times, but increase input lag."));
+		tr("Sets how many frames the CPU can queue for the graphics thread. At 0, the CPU waits for the graphics thread after each frame. "
+		   "Higher values can smooth out uneven frame times but increase input lag."));
 	dialog()->registerWidgetHelp(m_ui.syncToHostRefreshRate, tr("Sync to Host Refresh Rate"), tr("Unchecked"),
 		tr("Speeds up emulation so that the guest refresh rate matches the host. This results in the smoothest animations possible, at the cost of "
 		   "potentially increasing the emulation speed by less than 1%. Sync to Host Refresh Rate will not take effect if "
@@ -180,7 +190,6 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* settings_dialog
 	dialog()->registerWidgetHelp(m_ui.rtcUseSystemLocaleFormat, tr("Use System Locale Format"), tr("User Preference"),
 		tr("Uses the operating system's date/time format rather than \"yyyy-MM-dd HH:mm:ss\". May exclude seconds."));
 
-	updateOptimalFramePacing();
 	updateUseVSyncForTimingEnabled();
 }
 
@@ -192,7 +201,19 @@ void EmulationSettingsWidget::showEvent(QShowEvent* event)
 
 	// A change on another page (the resolution, say) can have turned auto-tune off for this game since this page was last shown.
 	if (dialog()->isPerGameSettings())
+	{
 		refreshAutoTuneToggle();
+		refreshDynamicPacing();
+	}
+}
+
+void EmulationSettingsWidget::refreshDynamicPacing()
+{
+	const SettingsInterface* sif = dialog()->getSettingsInterface();
+	const bool enabled = GameDatabase::ResolveDynamicPacing(GameDatabase::findGame(dialog()->getSerial()), sif,
+		dialog()->getEffectiveBoolValue("EmuCore", "EnableGameFixes", true));
+	m_ui.dynamicPacing->setChecked(enabled);
+	m_ui.resetDynamicPacing->setEnabled(sif->ContainsValue("EmuCore/Speedhacks", "DynamicPacing"));
 }
 
 void EmulationSettingsWidget::refreshAutoTuneToggle()
@@ -343,46 +364,6 @@ void EmulationSettingsWidget::handleSpeedComboChange(QComboBox* cb, const char* 
 	}
 
 	dialog()->setFloatSettingValue(section, key, new_value);
-}
-
-void EmulationSettingsWidget::onOptimalFramePacingChanged()
-{
-	const QSignalBlocker sb(m_ui.maxFrameLatency);
-
-	std::optional<int> value;
-	if (m_ui.optimalFramePacing->checkState() != Qt::PartiallyChecked)
-		value = m_ui.optimalFramePacing->isChecked() ? 0 : DEFAULT_FRAME_LATENCY;
-
-	const int latency = value.value_or(Host::GetBaseIntSettingValue("EmuCore/GS", "VsyncQueueSize", DEFAULT_FRAME_LATENCY));
-	const bool optimal = (latency == 0);
-
-	m_ui.maxFrameLatency->setMinimum(optimal ? 0 : 1);
-	m_ui.maxFrameLatency->setValue(latency);
-	m_ui.maxFrameLatency->setEnabled(!dialog()->isPerGameSettings() && !m_ui.optimalFramePacing->isChecked());
-
-	dialog()->setIntSettingValue("EmuCore/GS", "VsyncQueueSize", value);
-}
-
-void EmulationSettingsWidget::updateOptimalFramePacing()
-{
-	const QSignalBlocker sb(m_ui.optimalFramePacing);
-	const QSignalBlocker sb2(m_ui.maxFrameLatency);
-
-	int value = dialog()->getEffectiveIntValue("EmuCore/GS", "VsyncQueueSize", DEFAULT_FRAME_LATENCY);
-	bool optimal = (value == 0);
-	if (dialog()->isPerGameSettings() && !dialog()->getSettingsInterface()->GetIntValue("EmuCore/GS", "VsyncQueueSize", &value))
-	{
-		m_ui.optimalFramePacing->setCheckState(Qt::PartiallyChecked);
-		m_ui.maxFrameLatency->setEnabled(false);
-	}
-	else
-	{
-		m_ui.optimalFramePacing->setChecked(optimal);
-		m_ui.maxFrameLatency->setEnabled(!optimal);
-	}
-
-	m_ui.maxFrameLatency->setMinimum(optimal ? 0 : 1);
-	m_ui.maxFrameLatency->setValue(value);
 }
 
 void EmulationSettingsWidget::updateUseVSyncForTimingEnabled()

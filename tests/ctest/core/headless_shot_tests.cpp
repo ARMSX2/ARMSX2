@@ -8,10 +8,22 @@
 #include <gtest/gtest.h>
 
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
+#include "GS/GS.h"
+#include "GS/Renderers/Common/GSDevice.h"
+#include "GS/Renderers/Common/GSTexture.h"
+#include "Achievements.h"
+#include "GameList.h"
+#include "Host.h"
+#include "INISettingsInterface.h"
 #include "ImGui/FullscreenUIShot.h"
+#include "ImGui/FullscreenUI_Internal.h"
+#include "Patch.h"
+#include "VMManager.h"
+#include "common/MemorySettingsInterface.h"
 
 #include "common/Error.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -110,3 +122,28 @@ TEST(GSHeadless, PngPathMustEndInPng)
 	EXPECT_FALSE(GSHeadless::CaptureFreshFrameToPNG("/tmp/shot.jpg", &width, &height, &error));
 	EXPECT_NE(error.GetDescription().find(".png"), std::string::npos) << error.GetDescription();
 }
+
+#if defined(__linux__) && GTEST_HAS_DEATH_TEST
+TEST(FullscreenUIShot, DirectBootOpensGamePropertiesWithoutLibraryScan)
+{
+	// Isolate the frontend and base settings globals.
+	EXPECT_EXIT(
+		{
+			using namespace FullscreenUI;
+			MemorySettingsInterface base;
+			if (!Host::Internal::GetBaseSettingsLayer())
+				Host::Internal::SetBaseSettingsLayer(&base);
+			EmuFolders::GameSettings = "/dev/null";
+			s_current_main_window = MainWindowType::PauseMenu;
+			UpdateGameDetails("/missing/direct.iso", "TEST-12345", "Direct Boot", 0x1234abcd, 0x56789abc);
+			SwitchToGameSettings();
+			if (s_current_main_window != MainWindowType::Settings || !s_game_settings_interface || s_game_settings_entry)
+				std::_Exit(1);
+			if (s_game_settings_serial != "TEST-12345" || s_game_settings_crc != 0x1234abcd ||
+				s_game_settings_interface->GetFileName() != VMManager::GetGameSettingsPath("TEST-12345", 0x1234abcd))
+				std::_Exit(2);
+			std::_Exit(0);
+		},
+		::testing::ExitedWithCode(0), "");
+}
+#endif

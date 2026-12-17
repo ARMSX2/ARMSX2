@@ -7,6 +7,7 @@
 #include "GS/GSUtil.h"
 #include "Achievements.h"
 #include "AutoTune/AutoTuneApplier.h"
+#include "GameDatabase.h"
 #include "GameList.h"
 #include "Host.h"
 #include "Host/AudioStream.h"
@@ -1699,6 +1700,12 @@ void FullscreenUI::SwitchToGameSettings()
 
 	if (entry)
 		SwitchToGameSettings(entry);
+	else
+	{
+		// A directly booted disc may never have been scanned into the game list.
+		lock.unlock();
+		SwitchToGameSettings(s_current_disc_serial, s_current_disc_crc);
+	}
 }
 
 void FullscreenUI::SwitchToGameSettings(const std::string& path)
@@ -2127,14 +2134,17 @@ void FullscreenUI::DrawSummarySettingsPage()
 
 	MenuHeading(FSUI_CSTR("Details"));
 
+	if (s_game_settings_entry && MenuButton(FSUI_ICONSTR(ICON_FA_TAG, "Title"), s_game_settings_entry->GetTitle(s_prefer_english_titles).c_str(), true))
+		CopyTextToClipboard(FSUI_STR("Game title copied to clipboard."), s_game_settings_entry->GetTitle(s_prefer_english_titles));
+
+	const std::string& serial = s_game_settings_entry ? s_game_settings_entry->serial : s_game_settings_serial;
+	if (MenuButton(FSUI_ICONSTR(ICON_FA_PAGER, "Serial"), serial.c_str(), true))
+		CopyTextToClipboard(FSUI_STR("Game serial copied to clipboard."), serial);
+	if (MenuButton(FSUI_ICONSTR(ICON_FA_CODE, "CRC"), fmt::format("{:08X}", s_game_settings_crc).c_str(), true))
+		CopyTextToClipboard(FSUI_STR("Game CRC copied to clipboard."), fmt::format("{:08X}", s_game_settings_crc));
+
 	if (s_game_settings_entry)
 	{
-		if (MenuButton(FSUI_ICONSTR(ICON_FA_TAG, "Title"), s_game_settings_entry->GetTitle(s_prefer_english_titles).c_str(), true))
-			CopyTextToClipboard(FSUI_STR("Game title copied to clipboard."), s_game_settings_entry->GetTitle(s_prefer_english_titles));
-		if (MenuButton(FSUI_ICONSTR(ICON_FA_PAGER, "Serial"), s_game_settings_entry->serial.c_str(), true))
-			CopyTextToClipboard(FSUI_STR("Game serial copied to clipboard."), s_game_settings_entry->serial);
-		if (MenuButton(FSUI_ICONSTR(ICON_FA_CODE, "CRC"), fmt::format("{:08X}", s_game_settings_entry->crc).c_str(), true))
-			CopyTextToClipboard(FSUI_STR("Game CRC copied to clipboard."), fmt::format("{:08X}", s_game_settings_entry->crc));
 		if (MenuButton(FSUI_ICONSTR(ICON_FA_BOX, "Type"), GameList::EntryTypeToString(s_game_settings_entry->type, true), true))
 			CopyTextToClipboard(FSUI_STR("Game type copied to clipboard."), GameList::EntryTypeToString(s_game_settings_entry->type, true));
 		if (MenuButton(FSUI_ICONSTR(ICON_FA_GLOBE, "Region"), GameList::RegionToString(s_game_settings_entry->region, true), true))
@@ -2219,10 +2229,6 @@ void FullscreenUI::DrawSummarySettingsPage()
 
 		DrawCoverRegionPinSetting(*s_game_settings_entry);
 		DrawArcadeGameSettings(*s_game_settings_entry);
-	}
-	else
-	{
-		MenuButton(FSUI_ICONSTR(ICON_FA_BAN, "Cannot show details for games which were not scanned in the game list."), "");
 	}
 
 	MenuHeading(FSUI_CSTR("Automatic Performance Tuning"));
@@ -2682,10 +2688,12 @@ void FullscreenUI::DrawEmulationSettingsPage()
 		FSUI_NSTR("Maximum Underclock"),
 	};
 	static constexpr const char* queue_entries[] = {
-		FSUI_NSTR("0 Frames (Hard Sync)"),
+		FSUI_NSTR("0 Frames"),
 		FSUI_NSTR("1 Frame"),
 		FSUI_NSTR("2 Frames"),
 		FSUI_NSTR("3 Frames"),
+		FSUI_NSTR("4 Frames"),
+		FSUI_NSTR("5 Frames"),
 	};
 	// RtcYear is stored as years after 2000, generate labels so the UI shows calendar years.
 	static const char* rtc_year_options[100];
@@ -2748,6 +2756,18 @@ void FullscreenUI::DrawEmulationSettingsPage()
 
 	if (IsEditingGameSettings(bsi))
 	{
+		const bool pacing_default = GameDatabase::ResolveDynamicPacing(GameDatabase::findGame(s_game_settings_serial), nullptr,
+			GetEffectiveBoolSetting(bsi, "EmuCore", "EnableGameFixes", true));
+		DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK, "Dynamic Pacing"),
+			FSUI_CSTR("Let the game draw fewer frames under load. Some games may slow down or lose audio sync."),
+			"EmuCore/Speedhacks", "DynamicPacing", pacing_default, true, false);
+		if (bsi->ContainsValue("EmuCore/Speedhacks", "DynamicPacing") &&
+			MenuButton(FSUI_ICONSTR(ICON_FA_ROTATE_LEFT, "Reset Dynamic Pacing"), pacing_default ? FSUI_CSTR("Default: On") : FSUI_CSTR("Default: Off")))
+		{
+			bsi->DeleteValue("EmuCore/Speedhacks", "DynamicPacing");
+			SetSettingsChanged(bsi, "EmuCore/Speedhacks", "DynamicPacing");
+		}
+
 		DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_COMPACT_DISC, "Enable Fast CDVD"), FSUI_CSTR("Fast disc access, shorter loading times. Check HDLoader compatibility lists for games that are known to have issues with this."),
 			"EmuCore/Speedhacks", "fastCDVD", false);
 	}
@@ -2781,18 +2801,9 @@ void FullscreenUI::DrawEmulationSettingsPage()
 
 	MenuHeading(FSUI_CSTR("Frame Pacing / Latency Control"));
 
-	bool optimal_frame_pacing = (bsi->GetIntValue("EmuCore/GS", "VsyncQueueSize", DEFAULT_FRAME_LATENCY) == 0);
-
-	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK_ROTATE_LEFT, "Maximum Frame Latency"), FSUI_CSTR("Sets the number of frames which can be queued."), "EmuCore/GS",
-		"VsyncQueueSize", DEFAULT_FRAME_LATENCY, queue_entries, std::size(queue_entries), true, 0, !optimal_frame_pacing);
-
-	if (ToggleButton(FSUI_ICONSTR(ICON_PF_HEARTBEAT_ALT, "Optimal Frame Pacing"),
-			FSUI_CSTR("Synchronize EE and GS threads after each frame. Lowest input latency, but increases system requirements."),
-			&optimal_frame_pacing))
-	{
-		bsi->SetIntValue("EmuCore/GS", "VsyncQueueSize", optimal_frame_pacing ? 0 : DEFAULT_FRAME_LATENCY);
-		SetSettingsChanged(bsi);
-	}
+	DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK_ROTATE_LEFT, "Maximum Frame Latency"),
+		FSUI_CSTR("Limits queued frames. At 0, the CPU waits for graphics after each frame."),
+		"EmuCore/GS", "VsyncQueueSize", DEFAULT_FRAME_LATENCY, queue_entries, std::size(queue_entries), true);
 
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_ANGLES_RIGHT, "Advanced Frame Display"),
 		FSUI_CSTR("Displays the newest frame immediately at the beginning of the "
@@ -5985,12 +5996,8 @@ void FullscreenUI::DrawPatchesOrCheatsSettingsPage(bool cheats)
 	const char* all_crcs_summary =
 		cheats ? FSUI_CSTR("Toggles scanning cheat files for all CRCs of the game. With this enabled available cheats for the game serial with different CRCs will also be loaded.") :
 				 FSUI_CSTR("Toggles scanning patch files for all CRCs of the game. With this enabled available patches for the game serial with different CRCs will also be loaded.");
-	if (DrawToggleSetting(bsi, all_crcs_title, all_crcs_summary, "EmuCore", all_crcs_key, false) && s_game_settings_entry)
-	{
-		PopulatePatchesAndCheatsList(
-			(s_game_settings_entry->type != GameList::EntryType::ELF) ? std::string_view(s_game_settings_entry->serial) : std::string_view(),
-			s_game_settings_entry->crc);
-	}
+	if (DrawToggleSetting(bsi, all_crcs_title, all_crcs_summary, "EmuCore", all_crcs_key, false))
+		PopulatePatchesAndCheatsList(s_game_settings_serial, s_game_settings_crc);
 
 	DrawOnlinePatchesRow(cheats);
 
@@ -6258,8 +6265,7 @@ TRANSLATE_NOOP("FullscreenUI", "Hour of the day (0-23).");
 TRANSLATE_NOOP("FullscreenUI", "Minute of the hour (0-59).");
 TRANSLATE_NOOP("FullscreenUI", "Second of the minute (0-59).");
 TRANSLATE_NOOP("FullscreenUI", "Frame Pacing / Latency Control");
-TRANSLATE_NOOP("FullscreenUI", "Sets the number of frames which can be queued.");
-TRANSLATE_NOOP("FullscreenUI", "Synchronize EE and GS threads after each frame. Lowest input latency, but increases system requirements.");
+TRANSLATE_NOOP("FullscreenUI", "Limits queued frames. At 0, the CPU waits for graphics after each frame.");
 TRANSLATE_NOOP("FullscreenUI", "Displays the newest frame immediately at the beginning of the frame raster time, instead of at the end. Can reduce perceived input lag, but may cause problems with some games, such as Soulcalibur II and Baldur's Gate Dark Alliance II. ");
 TRANSLATE_NOOP("FullscreenUI", "Synchronizes frame presentation with host refresh.");
 TRANSLATE_NOOP("FullscreenUI", "Speeds up emulation so that the guest refresh rate matches the host.");
@@ -6671,10 +6677,12 @@ TRANSLATE_NOOP("FullscreenUI", "Normal (Default)");
 TRANSLATE_NOOP("FullscreenUI", "Mild Underclock");
 TRANSLATE_NOOP("FullscreenUI", "Moderate Underclock");
 TRANSLATE_NOOP("FullscreenUI", "Maximum Underclock");
-TRANSLATE_NOOP("FullscreenUI", "0 Frames (Hard Sync)");
+TRANSLATE_NOOP("FullscreenUI", "0 Frames");
 TRANSLATE_NOOP("FullscreenUI", "1 Frame");
 TRANSLATE_NOOP("FullscreenUI", "2 Frames");
 TRANSLATE_NOOP("FullscreenUI", "3 Frames");
+TRANSLATE_NOOP("FullscreenUI", "4 Frames");
+TRANSLATE_NOOP("FullscreenUI", "5 Frames");
 TRANSLATE_NOOP("FullscreenUI", "Auto");
 TRANSLATE_NOOP("FullscreenUI", "On");
 TRANSLATE_NOOP("FullscreenUI", "Off");
@@ -6861,7 +6869,6 @@ TRANSLATE_NOOP("FullscreenUI", "Compatibility Rating");
 TRANSLATE_NOOP("FullscreenUI", "Path");
 TRANSLATE_NOOP("FullscreenUI", "Disc Path");
 TRANSLATE_NOOP("FullscreenUI", "Select Disc Path");
-TRANSLATE_NOOP("FullscreenUI", "Cannot show details for games which were not scanned in the game list.");
 TRANSLATE_NOOP("FullscreenUI", "Reset Auto-Tune");
 TRANSLATE_NOOP("FullscreenUI", "Copy Settings");
 TRANSLATE_NOOP("FullscreenUI", "Clear Settings");
@@ -6906,6 +6913,11 @@ TRANSLATE_NOOP("FullscreenUI", "IOP Thread");
 TRANSLATE_NOOP("FullscreenUI", "Enable VU1 Ahead-of-Time Compiler");
 TRANSLATE_NOOP("FullscreenUI", "Enable Cheats");
 TRANSLATE_NOOP("FullscreenUI", "Enable Host Filesystem");
+TRANSLATE_NOOP("FullscreenUI", "Dynamic Pacing");
+TRANSLATE_NOOP("FullscreenUI", "Let the game draw fewer frames under load. Some games may slow down or lose audio sync.");
+TRANSLATE_NOOP("FullscreenUI", "Reset Dynamic Pacing");
+TRANSLATE_NOOP("FullscreenUI", "Default: On");
+TRANSLATE_NOOP("FullscreenUI", "Default: Off");
 TRANSLATE_NOOP("FullscreenUI", "Enable Fast CDVD");
 TRANSLATE_NOOP("FullscreenUI", "Enable CDVD Precaching");
 TRANSLATE_NOOP("FullscreenUI", "Manually Set Real-Time Clock");
@@ -6916,7 +6928,6 @@ TRANSLATE_NOOP("FullscreenUI", "Hour");
 TRANSLATE_NOOP("FullscreenUI", "Minute");
 TRANSLATE_NOOP("FullscreenUI", "Second");
 TRANSLATE_NOOP("FullscreenUI", "Maximum Frame Latency");
-TRANSLATE_NOOP("FullscreenUI", "Optimal Frame Pacing");
 TRANSLATE_NOOP("FullscreenUI", "Advanced Frame Display");
 TRANSLATE_NOOP("FullscreenUI", "Vertical Sync (VSync)");
 TRANSLATE_NOOP("FullscreenUI", "Sync to Host Refresh Rate");

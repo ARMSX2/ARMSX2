@@ -22,17 +22,16 @@ protected:
 	void showEvent(QShowEvent* event) override;
 
 private Q_SLOTS:
-	void onOptimalFramePacingChanged();
 	void onResetAutoTuneClicked();
 
 private:
 	void initializeSpeedCombo(QComboBox* cb, const char* section, const char* key, float default_value);
 	void handleSpeedComboChange(QComboBox* cb, const char* section, const char* key);
-	void updateOptimalFramePacing();
 	void updateUseVSyncForTimingEnabled();
 	void onManuallySetRealTimeClockChanged();
 	void onUseSystemLocaleFormatChanged();
 	void refreshAutoTuneToggle();
+	void refreshDynamicPacing();
 
 	Ui::EmulationSettingsWidget m_ui;
 };

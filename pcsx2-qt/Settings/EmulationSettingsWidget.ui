@@ -249,6 +249,26 @@
     </widget>
    </item>
    <item>
+    <widget class="QWidget" name="dynamicPacingRow" native="true">
+     <layout class="QHBoxLayout" name="dynamicPacingLayout">
+      <item>
+       <widget class="QCheckBox" name="dynamicPacing">
+        <property name="text">
+         <string>Dynamic Pacing</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="resetDynamicPacing">
+        <property name="text">
+         <string>Reset Dynamic Pacing</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QGroupBox" name="autoTuneGroup">
      <property name="title">
       <string>Automatic Performance Tuning</string>
@@ -306,7 +326,7 @@
          <string extracomment="This string will appear next to the amount of frames selected, in a dropdown box."> frames</string>
         </property>
         <property name="minimum">
-         <number>1</number>
+         <number>0</number>
         </property>
         <property name="maximum">
          <number>5</number>
@@ -339,13 +359,6 @@
           </property>
          </widget>
         </item>
-        <item row="0" column="0">
-         <widget class="QCheckBox" name="optimalFramePacing">
-          <property name="text">
-           <string>Optimal Frame Pacing</string>
-          </property>
-         </widget>
-        </item>
         <item row="1" column="1">
          <widget class="QCheckBox" name="useVSyncForTiming">
           <property name="text">
@@ -353,7 +366,7 @@
           </property>
          </widget>
         </item>
-        <item row="2" column="0">
+        <item row="0" column="0">
          <widget class="QCheckBox" name="skipPresentingDuplicateFrames">
           <property name="text">
            <string>Skip Presenting Duplicate Frames</string>
@@ -427,12 +440,13 @@
   <tabstop>hostFilesystem</tabstop>
   <tabstop>precacheCDVD</tabstop>
   <tabstop>fastCDVD</tabstop>
+  <tabstop>dynamicPacing</tabstop>
+  <tabstop>resetDynamicPacing</tabstop>
   <tabstop>maxFrameLatency</tabstop>
-  <tabstop>optimalFramePacing</tabstop>
+  <tabstop>skipPresentingDuplicateFrames</tabstop>
   <tabstop>syncToHostRefreshRate</tabstop>
   <tabstop>vsync</tabstop>
   <tabstop>useVSyncForTiming</tabstop>
-  <tabstop>skipPresentingDuplicateFrames</tabstop>
   <tabstop>manuallySetRealTimeClock</tabstop>
   <tabstop>rtcDateTime</tabstop>
  </tabstops>
