@@ -56,3 +56,35 @@ TEST(FileSystem, RecursiveDeleteDirectoryDontFollowSymbolicLinks)
 }
 
 #endif
+
+#ifndef _WIN32
+
+#include <filesystem>
+#include <unistd.h>
+
+// Proves the lookup only where case matters: run it with TMPDIR on a case-sensitive volume.
+TEST(FileSystem, ResolvePathIgnoringCaseFindsHostFiles)
+{
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::temp_directory_path() / ("pcsx2_case_test_" + std::to_string(::getpid()));
+	const std::string root = (dir / "hostfs").string();
+	fs::create_directories(dir / "hostfs" / "ASSETS" / "Resources");
+	ASSERT_TRUE(FileSystem::WriteStringToFile((dir / "hostfs" / "ASSETS" / "Resources" / "car.dat").c_str(), "car"));
+
+	const std::string asked = root + "/assets/resources/CAR.DAT";
+	EXPECT_EQ(FileSystem::ReadFileToString(FileSystem::ResolvePathIgnoringCase(root, asked).c_str()), "car");
+
+	EXPECT_FALSE(FileSystem::FileExists(FileSystem::ResolvePathIgnoringCase(root, root + "/assets/missing.dat").c_str()));
+
+	const std::string created = FileSystem::ResolvePathIgnoringCase(root, root + "/assets/resources/new.sav");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(created.c_str(), "save"));
+	EXPECT_EQ(FileSystem::ReadFileToString((dir / "hostfs" / "ASSETS" / "Resources" / "new.sav").c_str()), "save");
+
+	// Never outside root, and the root itself is never renamed.
+	EXPECT_EQ(FileSystem::ResolvePathIgnoringCase(root, dir.string() + "/HOSTFS/assets"), dir.string() + "/HOSTFS/assets");
+	EXPECT_EQ(FileSystem::ResolvePathIgnoringCase(root, root + "2/assets"), root + "2/assets");
+
+	fs::remove_all(dir);
+}
+
+#endif

@@ -25,6 +25,7 @@
 #include <fmt/format.h>
 #include <sys/stat.h>
 #include <algorithm>
+#include <unordered_set>
 
 #include <fcntl.h>
 
@@ -273,15 +274,16 @@ namespace R3000A
 			if (err >= 0)
 				return err;
 
-			switch (err)
+			// The calls return -1 and leave the reason in errno.
+			switch (errno)
 			{
-				case -ENOENT:
+				case ENOENT:
 					return -IOP_ENOENT;
-				case -EACCES:
+				case EACCES:
 					return -IOP_EACCES;
-				case -EISDIR:
+				case EISDIR:
 					return -IOP_EISDIR;
-				case -EIO:
+				case EIO:
 				default:
 					return -IOP_EIO;
 			}
@@ -321,7 +323,14 @@ namespace R3000A
 
 			const int hostfd = FileSystem::OpenFDFile(file_path.c_str(), native_flags, native_mode);
 			if (hostfd < 0)
-				return translate_error(hostfd);
+			{
+				const int ret = translate_error(hostfd);
+				// A game that waits for a file it cannot find just hangs, so say which one, once.
+				static std::unordered_set<std::string> s_reported_missing;
+				if (ret == -IOP_ENOENT && !file_path.empty() && s_reported_missing.insert(file_path).second)
+					Console.Warning(fmt::format("HostFS: '{}' not found, asked for as '{}'.", file_path, full_path));
+				return ret;
+			}
 
 			*file = new HostFile(hostfd);
 			if (!*file)
@@ -628,6 +637,11 @@ namespace R3000A
 					new_path.clear();
 				}
 			}
+
+			// iOS and Linux storage tell ASSETS and assets apart; Android, Windows and macOS do not, and mods
+			// are made there, so a game can ask for a case that only matches on those (issue 1171).
+			if (!new_path.empty())
+				new_path = FileSystem::ResolvePathIgnoringCase(hostRoot, new_path);
 
 			return new_path;
 		}
