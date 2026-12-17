@@ -3,6 +3,7 @@
 
 #include "GS/GSState.h"
 #include "GS/GSDump.h"
+#include "GS/GSFieldShow.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
 #include "GS/GSSpriteCover.h"
 #include "GS/GSGL.h"
@@ -3878,6 +3879,10 @@ void GSState::FlushDraw(GSFlushReason reason)
 			if (!needs_flush[0] && !needs_flush[1])
 				return;
 		}
+
+		// May show the field, so before this draw is set up.
+		NotePendingDraw();
+
 		m_state_flush_reason = reason;
 
 		// Used to prompt the current draw that it's modifying its own CLUT.
@@ -3925,6 +3930,9 @@ void GSState::FlushWriteSlow()
 	rec.init_y = m_tr.y;
 	rec.draw_serial = s_n;
 	rec.first_slice = (m_tr.start == 0);
+
+	if (rec.first_slice)
+		GSNoteTransfer(rec.blit, rec.rect);
 
 	// Split front: keep our own copy of the slice count in step (the executor
 	// bumps the back's copy; a single object counts only at execution).
@@ -4379,23 +4387,22 @@ void GSState::ExecDrawRecord(const GSBackQueue::DrawRecord& rec)
 
 GSBackQueue::DrawPrivRegs GSState::CaptureDrawPrivRegs()
 {
+	const GSPrivRegSet& before = GSGetRegistersBefore();
 	GSBackQueue::DrawPrivRegs priv;
-	priv.dispfb_fbp[0] = m_regs->DISP[0].DISPFB.FBP;
-	priv.dispfb_fbp[1] = m_regs->DISP[1].DISPFB.FBP;
-	priv.display_enabled[0] = m_regs->PMODE.EN1;
-	priv.display_enabled[1] = m_regs->PMODE.EN2;
+	priv.dispfb_fbp[0] = before.DISP[0].DISPFB.FBP;
+	priv.dispfb_fbp[1] = before.DISP[1].DISPFB.FBP;
+	priv.display_enabled[0] = before.PMODE.EN1;
+	priv.display_enabled[1] = before.PMODE.EN2;
 	priv.field_render = m_regs->SMODE2.FFMD && isReallyInterlaced();
 	return priv;
 }
 
-// Internal frame rate detection, based on sprite blits to the display framebuffer.
-void GSState::NoteDisplaySpriteBlit()
+void GSState::NotePendingDraw()
 {
-	const u32 FRAME_FBP = m_context->FRAME.FBP;
-	if ((m_draw_priv.dispfb_fbp[0] == FRAME_FBP && m_draw_priv.display_enabled[0]) ||
-		(m_draw_priv.dispfb_fbp[1] == FRAME_FBP && m_draw_priv.display_enabled[1]))
+	if (HasPendingDraw())
 	{
-		g_perfmon.AddDisplayFramebufferSpriteBlit();
+		const GSPCRTCRegs::PCRTCDisplay& display = PCRTCDisplays.PCRTCDisplays[PCRTCDisplays.PCRTCDisplays[0].enabled ? 0 : 1];
+		GSNoteDraw(m_prev_env.CTXT[m_prev_env.PRIM.CTXT].FRAME, temp_draw_rect, m_prev_env.PRIM.TME, display.PSM);
 	}
 }
 
@@ -4404,8 +4411,6 @@ void GSState::NoteDisplaySpriteBlit()
 void GSState::DrawRecordTail(u64 draw_serial)
 {
 	GL_REG("FlushPrim ctxt %d", PRIM->CTXT);
-
-	NoteDisplaySpriteBlit();
 
 	// If the PSM format of Z is invalid, but it is masked (no write) and ZTST is set to ALWAYS pass (no test, just allow)
 	// we can ignore the Z format, since it won't be used in the draw (Star Ocean 3 transitions)
@@ -4898,6 +4903,10 @@ void GSState::Read(u8* mem, int len)
 
 void GSState::SubmitMove()
 {
+	const int dx = m_env.TRXPOS.DSAX;
+	const int dy = m_env.TRXPOS.DSAY;
+	GSNoteTransfer(m_env.BITBLTBUF, GSVector4i(dx, dy, dx + m_env.TRXREG.RRW, dy + m_env.TRXREG.RRH));
+
 	GSBackQueue::MoveRecord rec;
 	rec.blit = m_env.BITBLTBUF;
 	rec.pos = m_env.TRXPOS;

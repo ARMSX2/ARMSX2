@@ -238,6 +238,7 @@ namespace GSBackQueue
 	// (and the EE thread in WaitGS) while queued draws have not run yet.
 	struct DrawPrivRegs
 	{
+		// The buffers on show in the field before (GSGetRegistersBefore()).
 		u32 dispfb_fbp[2]; // DISP[n].DISPFB.FBP
 		bool display_enabled[2]; // PMODE.EN1 / EN2
 		bool field_render; // SMODE2.FFMD && isReallyInterlaced()

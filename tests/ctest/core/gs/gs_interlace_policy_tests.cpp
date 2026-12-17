@@ -146,3 +146,54 @@ TEST(GSFieldPadRows, NoShiftNoPad)
 	const GSFieldPadRows pad = GSComputeFieldPadRows(40.0f, 40.0f);
 	EXPECT_EQ(pad.first, pad.end);
 }
+
+namespace
+{
+	constexpr u64 TICKS_PER_SECOND = 1000000;
+
+	/// Frames presented out of `count` that come at `fps`, every third one early and the one after it late by `jitter` ticks.
+	u32 CountPresented(GSPresentCap& cap, double fps, u32 cap_fps, u32 count, int jitter)
+	{
+		u32 presented = 0;
+		for (u32 i = 0; i < count; i++)
+		{
+			const int offset = (i % 3 == 1) ? -jitter : (i % 3 == 2) ? jitter : 0;
+			const u64 now = TICKS_PER_SECOND + static_cast<u64>(i * TICKS_PER_SECOND / fps) + offset;
+			presented += cap.ShouldPresent(now, TICKS_PER_SECOND / cap_fps);
+		}
+		return presented;
+	}
+} // namespace
+
+TEST(GSPresentCap, AGameAtTheRateOfTheCapLosesNoFrame)
+{
+	for (const int jitter : {0, 200, 1000, 4000})
+	{
+		GSPresentCap cap;
+		EXPECT_EQ(CountPresented(cap, 29.97, 30, 3000, jitter), 3000u) << jitter;
+	}
+}
+
+TEST(GSPresentCap, HoldsTheAverageRateBelowTheRateOfTheGame)
+{
+	for (const u32 cap_fps : {15u, 20u, 30u, 47u, 55u})
+	{
+		for (const int jitter : {0, 200, 1000})
+		{
+			GSPresentCap cap;
+			const double seconds = 6000 / 59.94;
+			EXPECT_NEAR(CountPresented(cap, 59.94, cap_fps, 6000, jitter) / seconds, cap_fps, cap_fps * 0.01) << cap_fps << " " << jitter;
+		}
+	}
+}
+
+TEST(GSPresentCap, AHitchIsNotFollowedByABurst)
+{
+	constexpr u64 interval = TICKS_PER_SECOND / 30;
+	GSPresentCap cap;
+	EXPECT_TRUE(cap.ShouldPresent(1000000, interval));
+	EXPECT_TRUE(cap.ShouldPresent(1500000, interval));
+	EXPECT_FALSE(cap.ShouldPresent(1516683, interval));
+	EXPECT_TRUE(cap.ShouldPresent(1533366, interval));
+	EXPECT_FALSE(cap.ShouldPresent(1550049, interval));
+}

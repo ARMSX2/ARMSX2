@@ -15,6 +15,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_back_thread_policy_tests.cpp
 	gs_interlace_policy_tests.cpp
 	gs_field_shift_policy_tests.cpp
+	gs_field_show_tests.cpp
 	gs_framebuffer_fetch_policy_tests.cpp
 	gs_draw_road_tests.cpp
 	gs_date_road_tests.cpp

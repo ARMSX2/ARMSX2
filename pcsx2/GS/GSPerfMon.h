@@ -91,7 +91,6 @@ protected:
 	int m_frame = 0;
 	clock_t m_lastframe = 0;
 	int m_count = 0;
-	int m_disp_fb_sprite_blits = 0;
 	/// Every primitive since the start, never reset: what the thread placement sampler reads as the game's GS load.
 	/// Written by the one thread that draws, read with a relaxed load from another.
 	u64 m_prims_total = 0;
@@ -120,14 +119,6 @@ public:
 	double GetCounter(counter_t c) { return m_counters[c]; }
 	double Get(counter_t c) { return m_stats[c]; }
 	void Update();
-
-	__fi void AddDisplayFramebufferSpriteBlit() { m_disp_fb_sprite_blits++; }
-	__fi int GetDisplayFramebufferSpriteBlits()
-	{
-		const int blits = m_disp_fb_sprite_blits;
-		m_disp_fb_sprite_blits = 0;
-		return blits;
-	}
 
 	GSPerfMon operator-(const GSPerfMon& other);
 

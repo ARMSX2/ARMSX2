@@ -8,11 +8,13 @@
 #include "GS/GS.h"
 #include "GS/GSCacheFile.h"
 #include "GS/GSExtra.h"
+#include "GS/GSFieldShow.h"
 #include "GS/GSGL.h"
 #include "GS/GSLzma.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "GS/MultiISA.h"
+#include "GSDumpReplayer.h"
 #include "Host.h"
 #include "Input/InputManager.h"
 #include "MTGS.h"
@@ -687,6 +689,8 @@ void GSResetPacing()
 	g_gs_device->ResetPacing();
 }
 
+static void ResetFieldShow();
+
 void GSreset(bool hardware_reset)
 {
 	// Front first: its Reset flushes pending buffered draws into records. They
@@ -699,6 +703,8 @@ void GSreset(bool hardware_reset)
 		g_gs_renderer->DrainBackQueue();
 	}
 	g_gs_renderer->Reset(hardware_reset);
+	if (hardware_reset)
+		ResetFieldShow();
 }
 
 void GSgifSoftReset(u32 mask)
@@ -865,7 +871,153 @@ u32 GSGetVideoDecodeCount()
 	return s_video_decode_count.load(std::memory_order_relaxed);
 }
 
-void GSvsync(u32 field, bool registers_written)
+// What is shown, and when. Fed on the MTGS thread, where the commands are parsed.
+static GSFieldShow s_field_show;
+// The draw in the vertex buffer is from before the last vsync packet: it is not the first of the field.
+static bool s_draw_is_older = false;
+// It was told to s_field_show already, without a flush.
+static bool s_draw_is_noted = false;
+
+// The display registers and CSR of the last vsync packet, and of the one before it.
+static constexpr size_t DISPLAY_REGISTERS_SIZE = offsetof(GSPrivRegSet, _pad11);
+static GSPrivRegSet s_registers;
+static GSPrivRegSet s_registers_before;
+
+static void SetRegisters(GSPrivRegSet& dst, const GSPrivRegSet& src)
+{
+	std::memcpy(&dst, &src, DISPLAY_REGISTERS_SIZE);
+	dst.CSR = src.CSR;
+}
+
+const GSPrivRegSet& GSGetRegistersBefore()
+{
+	return s_registers_before;
+}
+
+GSPrivRegSet GSGetDumpRegisters()
+{
+	GSPrivRegSet regs = *g_gs_renderer->m_regs;
+	SetRegisters(regs, GSGetRegistersBefore());
+	return regs;
+}
+
+// The GS memory or the registers were replaced.
+static void ResetFieldShow()
+{
+	s_field_show.Reset();
+	SetRegisters(s_registers, *g_gs_renderer->m_regs);
+	SetRegisters(s_registers_before, s_registers);
+}
+
+static GSFieldShow::Pages GetPages(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+{
+	const GSVector2i& pgs = GSLocalMemory::m_psm[psm].pgs;
+	const int row = std::max(static_cast<int>(bw * 64) / pgs.x, 1);
+	const int page = static_cast<int>(bp / GS_BLOCKS_PER_PAGE);
+	return {page + (r.y / pgs.y) * row + r.x / pgs.x, page + ((r.w - 1) / pgs.y) * row + (r.z - 1) / pgs.x};
+}
+
+static GSFieldShow::Pages GetShownPages(const GSState::GSPCRTCRegs::PCRTCDisplay& display)
+{
+	GSVector4i r = display.framebufferRect; // the offsets into the buffer are in it
+	r.x = std::max(r.x, 0);
+	r.y = std::max(r.y, 0);
+	// An offset of a line or two makes the circuit read that much past the picture.
+	const int page_height = GSLocalMemory::m_psm[display.PSM].pgs.y;
+	if (r.w > page_height && (r.w % page_height) <= 2)
+		r.w -= r.w % page_height;
+	r.z = std::max(r.z, r.x + 1);
+	r.w = std::max(r.w, r.y + 1);
+	return GetPages(display.Block(), display.FBW, display.PSM, r);
+}
+
+// The rectangles of the last vsync packet. A merge takes the offsets into the frame buffer out of the renderer's.
+static GSState::GSPCRTCRegs s_displays;
+
+// Merges and presents the field.
+static void ShowField()
+{
+	// The renderer gets what it had at the packet, and the parser's count of SCANMSK, which the merge takes one off.
+	GSState* const front = GSParseTarget();
+	front->PCRTCDisplays = s_displays;
+	front->SubmitPcrtcSync();
+	g_gs_renderer->DrainBackQueue();
+	g_gs_renderer->ShowField(s_field_show.Take());
+	if (g_gs_front)
+		g_gs_front->MirrorPostVsyncState();
+	MTGS::FinishVsync();
+}
+
+void GSNoteDraw(const GIFRegFRAME& FRAME, const GSVector4i& r, bool textured, u32 display_psm)
+{
+	const bool again = std::exchange(s_draw_is_noted, false);
+	// Some games draw a point or two at the start of each frame, wherever the frame buffer points.
+	if (std::exchange(s_draw_is_older, false) || (r.width() <= 8 && r.height() <= 8))
+		return;
+
+	const GSFieldShow::Pages pages = GetPages(FRAME.Block(), FRAME.FBW, FRAME.PSM, r);
+	if (s_field_show.OnDraw(pages, GSFieldShow::WritesShownColour(FRAME.FBMSK, FRAME.PSM, display_psm), textured, again))
+		ShowField();
+	else if (s_field_show.IsWaiting() && !s_field_show.IsShown(pages))
+		MTGS::FinishVsync(); // no copy, or not yet
+}
+
+void GSNoteTransfer(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
+{
+	s_field_show.OnTransfer(GetPages(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM, r));
+}
+
+// The copy can still be in the vertex buffer.
+static void NoteUnflushedDraw()
+{
+	GSState* const front = GSParseTarget();
+	front->NotePendingDraw();
+	s_draw_is_noted = front->HasPendingDraw();
+}
+
+void GSFinishField()
+{
+	NoteUnflushedDraw();
+	if (s_field_show.IsDue())
+	{
+		GSParseTarget()->Flush(GSState::VSYNC);
+		if (s_field_show.IsDue())
+			ShowField();
+	}
+}
+
+void GSLateSwap()
+{
+	// A field that was shown is not shown again: what was drawn into it since is the start of the next picture.
+	if (s_field_show.IsWaiting())
+		GSFinishField();
+	s_field_show.OnLateSwap();
+}
+
+void GSPacketEnd()
+{
+	if (!s_field_show.IsWaiting())
+		return;
+
+	NoteUnflushedDraw();
+	if (s_field_show.OnPacketEnd())
+	{
+		GSParseTarget()->Flush(GSState::VSYNC);
+		if (s_field_show.OnPacketEnd())
+			ShowField();
+	}
+}
+
+void GSRingDrained()
+{
+	if (!s_field_show.IsWaiting())
+		return;
+
+	GSPacketEnd();
+	MTGS::FinishVsync();
+}
+
+bool GSvsync(u32 field, bool registers_written, bool may_wait)
 {
 #ifdef PCSX2_RECOMPILER_TESTS
 	s_gs_stream_hash.Init();
@@ -885,13 +1037,30 @@ void GSvsync(u32 field, bool registers_written)
 	// The PCRTC record must precede the vsync-flushed draw records — those draws
 	// see the fresh display state, mid-frame draws saw the previous frame's.
 	front->SubmitPcrtcSync();
+	s_displays = front->PCRTCDisplays;
 
 	// Do not move the flush into the VSync() method. It's here because EE transfers
 	// get cleared in HW VSync, and may be needed for a buffered draw (FFX FMVs).
 	front->Flush(GSState::VSYNC);
-	g_gs_renderer->SubmitVsync(field, registers_written);
+
+	GSFieldShow::Pages shown[2] = {};
+	u32 count = 0;
+	for (const auto& display : front->PCRTCDisplays.PCRTCDisplays)
+	{
+		if (display.enabled)
+			shown[count++] = GetShownPages(display);
+	}
+	const bool registers_changed = std::memcmp(&s_registers, front->m_regs, DISPLAY_REGISTERS_SIZE) != 0;
+	// A dump holds the registers of the field that ends.
+	SetRegisters(s_registers_before, GSDumpReplayer::IsReplayingDump() ? *front->m_regs : s_registers);
+	SetRegisters(s_registers, *front->m_regs);
+
+	const bool show_now = s_field_show.OnPacket(field, shown, count, registers_changed, may_wait);
+	g_gs_renderer->SubmitVsync(field, registers_written, show_now ? std::optional(s_field_show.Take()) : std::nullopt);
 	if (g_gs_front)
 		g_gs_front->MirrorPostVsyncState();
+	s_draw_is_older = front->HasPendingDraw();
+	return show_now;
 }
 
 int GSfreeze(FreezeAction mode, freezeData* data)
@@ -912,6 +1081,7 @@ int GSfreeze(FreezeAction mode, freezeData* data)
 		// mid-draw on the device.
 		g_gs_renderer->DrainBackQueue();
 		g_gs_device->ClearCurrent();
+		ResetFieldShow();
 
 		return GSParseTarget()->Defrost(data);
 	}

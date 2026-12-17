@@ -617,7 +617,7 @@ __ri void ImGuiManager::DrawPerformanceOverlay(float& position_y, float scale, f
 				GSgetStats(s_gs_stats_line);
 				GSgetMemoryStats(s_gs_memory_stats_line);
 				s_gs_frame_times_line.format("{} QF | Min: {:.2f}ms | Avg: {:.2f}ms | Max: {:.2f}ms",
-					MTGS::GetCurrentVsyncQueueSize() - 1, // subtract one for the current frame
+					std::max(MTGS::GetCurrentVsyncQueueSize() - 1, 0), // subtract one for the current frame, if it still counts
 					PerformanceMetrics::GetMinimumFrameTime(),
 					PerformanceMetrics::GetAverageFrameTime(),
 					PerformanceMetrics::GetMaximumFrameTime());

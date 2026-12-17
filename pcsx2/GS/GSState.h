@@ -883,6 +883,9 @@ public:
 	void Flush(GSFlushReason reason);
 	void FlushDraw(GSFlushReason reason);
 	u32 CalcMask(int exp, int max_exp);
+	/// Tells the field's show where the draw in the vertex buffer goes (GSNoteDraw).
+	void NotePendingDraw();
+	bool HasPendingDraw() const { return m_index->tail > 0; }
 	void FlushPrim();
 	bool TestDrawChanged();
 	__fi void FlushWrite()
@@ -931,7 +934,6 @@ public:
 	void ExecDrawRecord(const GSBackQueue::DrawRecord& rec);
 	GSBackQueue::DrawPrivRegs CaptureDrawPrivRegs();
 	void DrawRecordTail(u64 draw_serial);
-	void NoteDisplaySpriteBlit();
 	void SubmitPcrtcSync();
 	void ExecPcrtcSyncRecord(const GSBackQueue::PcrtcSyncRecord& rec);
 

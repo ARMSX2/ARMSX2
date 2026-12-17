@@ -183,7 +183,6 @@ void GSRendererHW::FinishCopyRunCopy(const GSVector4i& bbox)
 	// What Draw() does after the copy, then the tail around Draw().
 	m_draw_color_dispatch_accepted = false;
 	BurstMemoAfterCopy(false, true);
-	NoteDisplaySpriteBlit();
 	m_env.CTXT[PRIM->CTXT].UpdateScissor();
 	m_quad_check_valid = false;
 	m_quad_check_valid_shuffle = false;

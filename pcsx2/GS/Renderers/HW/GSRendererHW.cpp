@@ -189,6 +189,16 @@ void GSRendererHW::PreparePacingTransfer()
 	m_blend_carry.valid = false;
 }
 
+void GSRendererHW::ShowField(const GSFieldShow::Field& field)
+{
+	// The present changes the device state these continue from.
+	m_row_run.open = false;
+	CopyRunDisarm();
+	m_blend_carry.valid = false;
+
+	GSRenderer::ShowField(field);
+}
+
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 	m_row_run.open = false;
@@ -4162,8 +4172,8 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 	// in between (recovers scratch slots left behind by loading screens / area transitions).
 	if (GSTextureCache::Target* ot = g_texture_cache->FindOverlappingTarget(fbp, end_block_incl))
 	{
-		const bool is_display_fb = (m_regs->PMODE.EN1 && m_regs->DISP[0].DISPFB.Block() == fbp) ||
-		                           (m_regs->PMODE.EN2 && m_regs->DISP[1].DISPFB.Block() == fbp);
+		const bool is_display_fb = (m_draw_priv.display_enabled[0] && (m_draw_priv.dispfb_fbp[0] << 5) == fbp) ||
+		                           (m_draw_priv.display_enabled[1] && (m_draw_priv.dispfb_fbp[1] << 5) == fbp);
 		const bool full_replace = (ot->m_TEX0.TBW != fbw || (dst_w >= ot->m_valid.z && dst_h >= ot->m_valid.w));
 		if (ot->m_type == GSTextureCache::RenderTarget && ot->m_TEX0.TBP0 == fbp && !is_display_fb)
 		{

@@ -1037,8 +1037,10 @@ void GSRenderer::EndPresentFrame()
 	ImGuiManager::NewFrame();
 }
 
-void GSRenderer::SubmitVsync(u32 field, bool registers_written)
+void GSRenderer::SubmitVsync(u32 field, bool registers_written, const std::optional<GSFieldShow::Field>& show)
 {
+	m_show_at_vsync = show;
+
 	// VSYNC is never queued: present runs on the MTGS thread behind a drain, so
 	// the back thread stays off the GSDevice on present paths entirely (which
 	// is also what keeps SW + GL-present devices legal in queued modes).
@@ -1083,32 +1085,11 @@ static GSVector4 RemotePlayArea(const GSVector4& draw_rect)
 }
 #endif
 
-void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+void GSRenderer::ShowField(const GSFieldShow::Field& show)
 {
-	s_vsync_count++;
-
-	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
-	{
-		if (GSConfig.SaveInfo)
-		{
-			DumpGSPrivRegs(*m_regs, GetDrawDumpPath("%05lld_f%05lld_vsync_gs_reg.txt", s_n, g_perfmon.GetFrame()));
-
-			DumpDrawInfo(false, false, true);
-		}
-
-		if (GSConfig.SaveTransferImages)
-			DumpTransferImages();
-
-		if (GSConfig.SaveFrameStats)
-		{
-			m_perfmon_frame = g_perfmon - m_perfmon_frame;
-			m_perfmon_frame.Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
-			m_perfmon_frame = g_perfmon;
-		}
-	}
-
-	const int fb_sprite_blits = g_perfmon.GetDisplayFramebufferSpriteBlits();
-	const bool fb_sprite_frame = (fb_sprite_blits > 0);
+	const u32 field = show.field;
+	const bool idle_frame = IsIdleFrame();
+	m_new_picture |= show.new_picture;
 
 	bool skip_frame = false;
 	if (GSConfig.SkipDuplicateFrames)
@@ -1117,10 +1098,10 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		switch (PerformanceMetrics::GetInternalFPSMethod())
 		{
 		case PerformanceMetrics::InternalFPSMethod::GSPrivilegedRegister:
-			is_unique_frame = registers_written;
+			is_unique_frame = show.new_picture || show.registers_changed;
 			break;
 		case PerformanceMetrics::InternalFPSMethod::DISPFBBlit:
-			is_unique_frame = fb_sprite_frame;
+			is_unique_frame = show.new_picture;
 			break;
 		default:
 			is_unique_frame = true;
@@ -1146,7 +1127,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	//
 	// Manual skipping omits presentation only. Platform-opted FPS caps may additionally omit final
 	// composition after Merge() has verified the current outputs; emulation and GS writes still run.
-	bool fps_cap_present_skip = false;
+	m_fps_cap_present_skip = false;
 	{
 		const u32 manual_skip = GSGetManualFrameSkip();
 		if (manual_skip > 0)
@@ -1165,36 +1146,17 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	{
 		if (!GSGetPresentCapSuspended())
 		{
-			// Accumulator pacer, not a simple "too soon?" test: advancing the deadline by exactly one
-			// interval holds the requested AVERAGE rate even when it isn't a whole division of the
-			// source (47 or 55 fps work, not just 30/20/15). Resynchronise when we fall more than one
-			// interval behind, so a hitch can't bank credit and then burst.
 			const u64 interval = GSGetMaxPresentInterval();
-			if (interval > 0)
-			{
-				const u64 now = GetCPUTicks();
-				if (m_next_present_deadline == 0 || now + interval < m_next_present_deadline)
-					m_next_present_deadline = now; // first frame, or the clock jumped backwards
-				if (now < m_next_present_deadline)
-				{
-					skip_frame = true;
-					fps_cap_present_skip = true;
-				}
-				else if ((now - m_next_present_deadline) > interval)
-					m_next_present_deadline = now + interval; // far behind: restart the cadence
-				else
-					m_next_present_deadline += interval;
-			}
-			else
-			{
-				m_next_present_deadline = 0;
-			}
+			if (interval == 0)
+				m_present_cap.Reset();
+			else if (!m_present_cap.ShouldPresent(GetCPUTicks(), interval))
+				skip_frame = m_fps_cap_present_skip = true;
 		}
 		else
 		{
 			// Turbo owns presentation cadence while a custom cap is active. Re-prime
 			// from the next normal frame instead of carrying a stale deadline forward.
-			m_next_present_deadline = 0;
+			m_present_cap.Reset();
 		}
 	}
 
@@ -1204,12 +1166,13 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	// correct. Requiring an actual cap-created skip keeps duplicate/manual skips on master's
 	// original full-render path when the default 60 FPS mode is selected.
 	const bool request_skipped_final_render =
-		fps_cap_present_skip && GSGetPresentCapRenderSkip() &&
+		m_fps_cap_present_skip && GSGetPresentCapRenderSkip() &&
 		GSIsHardwareRenderer() &&
 		m_regs->EXTWRITE.WRITE == 0 &&
 		m_snapshot.empty() && !m_dump && m_dump_frames == 0 &&
 		!GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()) && g_gs_device->GetCurrent() != nullptr;
 
+	const u64 draws_before = s_n;
 	bool merged_frame;
 	if (!request_skipped_final_render)
 	{
@@ -1233,18 +1196,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	if (!skipped_final_render)
 		m_consecutive_blank_frames = blank_frame ? (m_consecutive_blank_frames + 1) : 0;
 
-	m_last_draw_n = s_n;
-	m_last_transfer_n = s_transfer_n;
-
-	// Only cap-created skips may defer the maintenance scan. Native 60 FPS,
-	// duplicate-frame skips, and manual skips retain master's AgePool() behavior.
-	if (!idle_frame)
-	{
-		if (fps_cap_present_skip && GSGetPresentCapRenderSkip())
-			g_gs_device->AgePoolAfterPresentCapSkip();
-		else
-			g_gs_device->AgePool();
-	}
+	// Merge counts as a draw, and is not one the game made.
+	m_last_draw_n += s_n - draws_before;
 
 #ifdef __ANDROID__
 	// Suppress only startup blanks, before the GS has produced any output. Mid-game blank/fade
@@ -1278,7 +1231,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		if (BeginPresentFrame(true))
 			EndPresentFrame();
 
-		PerformanceMetrics::Update(registers_written, fb_sprite_frame, skip_frame);
+		if (!skip_frame)
+			PerformanceMetrics::OnFrameShown();
 	}
 	else
 	{
@@ -1456,8 +1410,51 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			PerformanceMetrics::OnGPUPresent(gpu_time, gpu_stats.vs_invocations, gpu_stats.ps_invocations);
 		}
 
-		PerformanceMetrics::Update(registers_written, fb_sprite_frame, false);
+		PerformanceMetrics::OnFrameShown();
 	}
+}
+
+void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+{
+	s_vsync_count++;
+
+	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	{
+		if (GSConfig.SaveInfo)
+		{
+			DumpGSPrivRegs(*m_regs, GetDrawDumpPath("%05lld_f%05lld_vsync_gs_reg.txt", s_n, g_perfmon.GetFrame()));
+
+			DumpDrawInfo(false, false, true);
+		}
+
+		if (GSConfig.SaveTransferImages)
+			DumpTransferImages();
+
+		if (GSConfig.SaveFrameStats)
+		{
+			m_perfmon_frame = g_perfmon - m_perfmon_frame;
+			m_perfmon_frame.Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
+			m_perfmon_frame = g_perfmon;
+		}
+	}
+
+	if (m_show_at_vsync)
+		ShowField(*m_show_at_vsync);
+
+	m_last_draw_n = s_n;
+	m_last_transfer_n = s_transfer_n;
+
+	// Only cap-created skips may defer the maintenance scan. Native 60 FPS,
+	// duplicate-frame skips, and manual skips retain master's AgePool() behavior.
+	if (!idle_frame)
+	{
+		if (m_fps_cap_present_skip && GSGetPresentCapRenderSkip())
+			g_gs_device->AgePoolAfterPresentCapSkip();
+		else
+			g_gs_device->AgePool();
+	}
+
+	PerformanceMetrics::Update(registers_written, std::exchange(m_new_picture, false));
 
 	// snapshot
 	const GSSnapshotAction snapshot_action =
@@ -1517,26 +1514,27 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			SaveSnapshotToMemory(DUMP_SCREENSHOT_WIDTH, DUMP_SCREENSHOT_HEIGHT, true, false,
 				&screenshot_width, &screenshot_height, &screenshot_pixels);
 
+			const GSPrivRegSet dump_regs = GSGetDumpRegisters();
 			std::string_view compression_str;
 			if (GSConfig.GSDumpCompression == GSDumpCompressionMethod::Uncompressed)
 			{
 				m_dump = GSDumpBase::CreateUncompressedDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with no compression");
 			}
 			else if (GSConfig.GSDumpCompression == GSDumpCompressionMethod::LZMA)
 			{
 				m_dump = GSDumpBase::CreateXzDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with LZMA compression");
 			}
 			else
 			{
 				m_dump = GSDumpBase::CreateZstDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with Zstandard compression");
 			}
 
@@ -1587,7 +1585,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	// landed on it. Making these two alternatives is what dropped the frame boundary.
 	if (snapshot_action.record_vsync)
 	{
-		if (m_dump->VSync(field, snapshot_action.dump_is_last, m_regs))
+		const GSPrivRegSet dump_regs = GSGetDumpRegisters();
+		if (m_dump->VSync((dump_regs.CSR.U32[0] & 0x2000) ? 0 : 1, snapshot_action.dump_is_last, &dump_regs))
 		{
 			// Every frame is in the dump. What follows (writing the screenshot, finishing the
 			// compressed stream, building the zip) takes seconds on a handheld and needs no running

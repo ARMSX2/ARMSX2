@@ -71,7 +71,10 @@ namespace PerformanceMetrics
 
 	void Clear();
 	void Reset();
-	void Update(bool gs_register_write, bool fb_blit, bool is_skipping_present);
+	/// A frame was presented, or left out only by the present throttle. GS thread.
+	void OnFrameShown();
+	/// Every vsync packet. GS thread.
+	void Update(bool gs_register_write, bool fb_blit);
 	void OnGPUPresent(float gpu_time, u64 vs_invocations, u64 ps_invocations);
 
 	/// Logs the whole-session average framerate (frames since Clear() over

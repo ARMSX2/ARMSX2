@@ -89,6 +89,13 @@ namespace GSHWDrawHarness
 
 		void Send(GSState& gs, const GIFRegPRIM& prim)
 		{
+			Queue(gs, prim);
+			gs.FlushPrim();
+		}
+
+		/// Leaves the draw in the vertex buffer, as a GIF packet does: the next draw flushes it.
+		void Queue(GSState& gs, const GIFRegPRIM& prim)
+		{
 			std::vector<GIFPackedReg> buf;
 
 			if (!m_regs.empty())
@@ -121,7 +128,6 @@ namespace GSHWDrawHarness
 			}
 
 			gs.Transfer<0>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
-			gs.FlushPrim();
 		}
 
 	private:

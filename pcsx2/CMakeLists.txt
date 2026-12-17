@@ -706,6 +706,7 @@ set(pcsx2GSHeaders
 	GS/GSDump.h
 	GS/GSDumpBundle.h
 	GS/GSExtra.h
+	GS/GSFieldShow.h
 	GS/GSGL.h
 	GS/GSRegs.h
 	GS/GS.h

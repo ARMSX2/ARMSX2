@@ -142,8 +142,13 @@ template< uint page > extern u16 rcntRead32( u32 mem );		// returns u16 by desig
 extern void UpdateVSyncRate();
 // Only after a machine reset or a state load has replaced the EE event queue.
 extern void ResetVSyncRate();
+/// CSR with the field the next scanout shows: FIELD changes a few scanlines after the vblank starts. With
+/// registers_are_older the display registers are still those of the field before, and a buffer that holds a single field
+/// keeps the FIELD it was drawn for.
+extern u32 rcntGetNextFieldCSR(bool registers_are_older);
 #ifdef PCSX2_RECOMPILER_TESTS
 // ResetVSyncRate() without the frame-rate change it reports, which needs a running GS.
 void RetimeVSyncForTest();
+void SetFieldSwapDueForTest(bool due);
 #endif
 

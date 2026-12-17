@@ -80,7 +80,17 @@ void GSgifTransfer(const u8* mem, u32 size);
 void GSgifTransfer1(u8* mem, u32 addr);
 void GSgifTransfer2(u8* mem, u32 size);
 void GSgifTransfer3(u8* mem, u32 size);
-void GSvsync(u32 field, bool registers_written);
+/// A vsync packet: the registers of the next scanout are in place. GSFinishField() comes first, while those of the
+/// field before still are, and shows that field if it was not shown yet (GSFieldShow.h).
+void GSFinishField();
+/// Returns whether the field was shown.
+bool GSvsync(u32 field, bool registers_written, bool may_wait);
+/// The game swapped buffers after the last vsync packet, which did not have the new one.
+void GSLateSwap();
+/// The MTGS thread has run everything the EE sent.
+void GSRingDrained();
+/// A GIF packet of game data has been parsed.
+void GSPacketEnd();
 void GSPaceTransferEnd();
 void GSPaceRingEmpty();
 void GSResetPacing();

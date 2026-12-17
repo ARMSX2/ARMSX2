@@ -1,0 +1,530 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team
+// SPDX-License-Identifier: GPL-3.0+
+
+// The vsync packet waits for the first thing the EE sends the GS after the vblank starts, so that it carries the
+// display registers the game sets in its vblank handler. On the real GS thread, with the null renderer.
+
+#include "Common.h"
+#include "Config.h"
+#include "Counters.h"
+#include "GS.h"
+#include "GS/GSFieldShow.h"
+#include "GS/GSState.h"
+#include "GS/Renderers/Common/GSRenderer.h"
+#include "Gif_Unit.h"
+#include "GSPace.h"
+#include "MTGS.h"
+#include "VMManager.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <utility>
+
+namespace
+{
+	class VsyncPacket : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_renderer = EmuConfig.GS.Renderer;
+			m_queue_size = EmuConfig.GS.VsyncQueueSize;
+			m_synchronous = EmuConfig.GS.SynchronousMTGS;
+			EmuConfig.GS.SynchronousMTGS = false;
+			m_resources = EmuFolders::Resources;
+			EmuConfig.GS.Renderer = GSRendererType::Null;
+			EmuFolders::Resources = ARMSX2_SOURCE_RESOURCES;
+			std::memset(PS2MEM_GS, 0, Ps2MemSize::GSregs);
+			ASSERT_TRUE(MTGS::WaitForOpen());
+			MTGS::ResetGS(true);
+			MTGS::WaitGS(false);
+			Write(GS_PMODE, 3);
+			Write(GS_DISPFB1, 0x10);
+			Write(GS_DISPFB2, 0x10);
+			gsTakeRegistersWritten();
+		}
+
+		void TearDown() override
+		{
+			if (MTGS::IsOpen())
+				MTGS::WaitForClose();
+			MTGS::ShutdownThread();
+			std::memset(PS2MEM_GS, 0, Ps2MemSize::GSregs);
+			EmuFolders::Resources = m_resources;
+			EmuConfig.GS.VsyncQueueSize = m_queue_size;
+			EmuConfig.GS.SynchronousMTGS = m_synchronous;
+			EmuConfig.GS.Renderer = m_renderer;
+		}
+
+		static void Write(u32 reg, u64 value) { gsWrite64_page_00(reg, value); }
+
+		// A path 3 packet with nothing in it.
+		static void SendData() { Gif_AddBlankGSPacket(16, GIF_PATH_3); }
+
+		static void Settle() { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+
+		// What the GS thread has for DISPFB1 and DISPFB2 once everything sent has run.
+		static std::pair<u32, u32> ShownBuffers()
+		{
+			const GSPrivRegSet& regs = *g_gs_renderer->m_regs;
+			return {regs.DISP[0].DISPFB.FBP, regs.DISP[1].DISPFB.FBP};
+		}
+
+		GSRendererType m_renderer = GSRendererType::Auto;
+		int m_queue_size = 0;
+		bool m_synchronous = false;
+		std::string m_resources;
+	};
+} // namespace
+
+TEST_F(VsyncPacket, WaitsForDataAndCarriesBothRegistersOfASwap)
+{
+	MTGS::PostVsyncStart(true);
+	Settle();
+	// Counted as queued, and not in the ring.
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0u, 0u));
+
+	Write(GS_DISPFB1, 0x80);
+	Settle();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	Write(GS_DISPFB2, 0x80);
+
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
+}
+
+TEST_F(VsyncPacket, IsAheadOfTheDataItWaitedFor)
+{
+	MTGS::PostVsyncStart(true);
+	Write(GS_DISPFB1, 0x80);
+	SendData();
+	u32 seen = 0;
+	MTGS::RunOnGSThread([&seen]() { seen = g_gs_renderer->m_regs->DISP[0].DISPFB.FBP; });
+	Write(GS_DISPFB1, 0x10);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(seen, 0x80u);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+// Input is polled between the vblank and the game's handler, and each event posts a call.
+TEST_F(VsyncPacket, APostedCallPassesItBy)
+{
+	MTGS::PostVsyncStart(true);
+	std::atomic<int> calls{0};
+	for (int i = 0; i < 3; i++)
+		MTGS::RunOnGSThread([&calls]() { calls.fetch_add(1); });
+	for (int i = 0; i < 100 && calls.load() < 3; i++)
+		Settle();
+	EXPECT_EQ(calls.load(), 3);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	EXPECT_EQ(ShownBuffers().first, 0u);
+
+	Write(GS_DISPFB1, 0x80);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+TEST_F(VsyncPacket, ATransferMarkDoesNotSendTheNextFieldBeforeItsSwap)
+{
+	const bool pacing = EmuConfig.Speedhacks.DynamicPacing;
+	const auto mode = VMManager::GetLimiterMode();
+	const float speed = VMManager::GetTargetSpeed();
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	EmuConfig.Speedhacks.DynamicPacing = true;
+	GSPace::OnBoot();
+	EXPECT_TRUE(GSPace::PacingOn());
+
+	const int unread_before = gifUnit.gifPath[GIF_PATH_3].readAmount.load();
+	SendData();
+	MTGS::PostVsyncStart(true);
+	MTGS::SendPaceMark(1);
+	MTGS::PaceWake();
+	for (int i = 0; i < 100 && !GSPace::PassedMarkForTest(); i++)
+		Settle();
+	EXPECT_EQ(GSPace::PassedMarkForTest(), 1u);
+	EXPECT_EQ(gifUnit.gifPath[GIF_PATH_3].readAmount.load(), unread_before);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	EXPECT_EQ(ShownBuffers().first, 0u);
+
+	Write(GS_DISPFB1, 0x80);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	GSPace::OnShutdown();
+	EmuConfig.Speedhacks.DynamicPacing = pacing;
+	VMManager::Internal::SetLimiterForTests(mode, speed);
+}
+
+TEST_F(VsyncPacket, PacketEndingAtTheRingBoundaryKeepsThePreviousDisplayRegisters)
+{
+	EmuConfig.GS.VsyncQueueSize = 2;
+	MTGS::PostVsyncStart(false);
+	MTGS::WaitGS(false);
+	ASSERT_TRUE(g_gs_renderer->m_regs->PMODE.EN1);
+
+	// Leave one slot for the callback, one for the tag, fifteen for display
+	// registers and the final slot for CSR, IMR and SIGLBLID.
+	const u32 fill = (MTGS::RingBufferSize - 18 - MTGS::WritePositionForTest()) & MTGS::RingBufferMask;
+	for (u32 i = 0; i < fill; ++i)
+		SendData();
+	MTGS::WaitGS(false);
+	ASSERT_EQ(MTGS::WritePositionForTest(), MTGS::RingBufferSize - 18);
+
+	// Observe the worker's current registers after the EE writes the packet
+	// but before the worker consumes it. PMODE follows the ring in memory.
+	std::atomic<bool> ready{false};
+	std::atomic<bool> enabled{false};
+	MTGS::RunOnGSThread([&]() {
+		while (!ready.load(std::memory_order_acquire))
+			std::this_thread::yield();
+		enabled = g_gs_renderer->m_regs->PMODE.EN1;
+	});
+	MTGS::PostVsyncStart(false);
+	ready.store(true, std::memory_order_release);
+	MTGS::WaitGS(false);
+	EXPECT_TRUE(enabled.load());
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+}
+#endif
+
+TEST_F(VsyncPacket, ZeroQueueWaitsForEarlierWorkWithoutSendingTheDeferredField)
+{
+	EmuConfig.GS.VsyncQueueSize = 0;
+	for (int i = 0; i < 8; ++i)
+	{
+		MTGS::PostVsyncStart(true);
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+		MTGS::PostVsyncStart(false);
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	}
+	MTGS::PostVsyncStart(true);
+	MTGS::WaitForClose();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+}
+
+TEST_F(VsyncPacket, GoesAtOnceWhenItMayNotWait)
+{
+	MTGS::PostVsyncStart(false);
+	Write(GS_DISPFB1, 0x80);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers().first, 0x10u);
+}
+
+TEST_F(VsyncPacket, GoesBeforeADrain)
+{
+	MTGS::PostVsyncStart(true);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers().first, 0x10u);
+}
+
+TEST_F(VsyncPacket, GoesBeforeASavestate)
+{
+	MTGS::PostVsyncStart(true);
+	freezeData fd = {};
+	MTGS::FreezeData data = {&fd, 0};
+	MTGS::Freeze(FreezeAction::Size, data);
+	EXPECT_EQ(data.retval, 0);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers().first, 0x10u);
+}
+
+// CSR.RESET clears the registers: the packet has those of before.
+TEST_F(VsyncPacket, GoesBeforeTheGameResetsTheGS)
+{
+	MTGS::PostVsyncStart(true);
+	gsWrite64_page_01(GS_CSR, 0x200);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x10u);
+}
+
+TEST_F(VsyncPacket, IsForgottenWithTheRing)
+{
+	MTGS::PostVsyncStart(true);
+	MTGS::ResetGS(true);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers().first, 0u);
+}
+
+TEST_F(VsyncPacket, AFieldWithNoDataGoesAtTheNextVblank)
+{
+	MTGS::PostVsyncStart(true);
+	Write(GS_DISPFB1, 0x80);
+	MTGS::PostVsyncStart(true);
+	Write(GS_DISPFB1, 0x10);
+	Settle();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+// A swap in the vblank handler and nothing sent: the packet goes when the vblank ends. Without a swap it waits on.
+TEST_F(VsyncPacket, GoesAtTheVblankEndAfterARegisterWrite)
+{
+	gsPostVsyncStart();
+	gsVblankEnd();
+	Settle();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+
+	Write(GS_DISPFB1, 0x80);
+	gsVblankEnd();
+	Settle();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+// A swap that missed its field's packet does not send the next one early: that would miss the next swap too.
+TEST_F(VsyncPacket, ALateSwapDoesNotHurryTheNextPacket)
+{
+	gsPostVsyncStart();
+	SendData();
+	Write(GS_DISPFB1, 0x80);
+
+	gsPostVsyncStart();
+	gsVblankEnd();
+	Settle();
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	Write(GS_DISPFB1, 0x100);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x100u);
+}
+
+TEST_F(VsyncPacket, ASwapAfterThePacketIsInTheNextOne)
+{
+	MTGS::PostVsyncStart(true);
+	SendData();
+	Write(GS_DISPFB1, 0x80);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x10u);
+	MTGS::PostVsyncStart(true);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+TEST_F(VsyncPacket, ReportsARegisterWriteOnce)
+{
+	EXPECT_FALSE(gsTakeRegistersWritten());
+	Write(GS_DISPFB1, 0x10);
+	EXPECT_TRUE(gsTakeRegistersWritten());
+	EXPECT_FALSE(gsTakeRegistersWritten());
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+// CSR's FIELD changes a few scanlines after the vblank starts. A packet that goes before that has the new value already.
+TEST_F(VsyncPacket, HasTheFieldOfTheNextScanout)
+{
+	const auto shown_field = []() {
+		MTGS::WaitGS(false);
+		return static_cast<u32>(g_gs_renderer->m_regs->CSR.U32[0] >> 13) & 1;
+	};
+	const auto field = []() { return (GSCSRr >> 13) & 1; };
+
+	// Interlaced: the field alternates.
+	*(u32*)PS2GS_BASE(GS_SMODE1) = 0x4000;
+	*(u32*)PS2GS_BASE(GS_SYNCV) = 1;
+	for (int i = 0; i < 4; i++)
+	{
+		SCOPED_TRACE(i);
+		const u32 before = field();
+		SetFieldSwapDueForTest(true);
+		MTGS::PostVsyncStart(true);
+		if (i & 1)
+		{
+			CSRreg.SwapField();
+			SetFieldSwapDueForTest(false);
+		}
+		EXPECT_EQ(shown_field(), before ^ 1);
+		if (!(i & 1))
+			CSRreg.SwapField();
+	}
+
+	// Progressive: it is always 1.
+	*(u32*)PS2GS_BASE(GS_SMODE1) = 0;
+	for (int i = 0; i < 2; i++)
+	{
+		SetFieldSwapDueForTest(true);
+		MTGS::PostVsyncStart(true);
+		EXPECT_EQ(shown_field(), 1u);
+		CSRreg.SwapField();
+	}
+	SetFieldSwapDueForTest(false);
+}
+
+// A packet that goes before the game's swap has the picture of the field before. Where a buffer holds a single field, it
+// keeps the FIELD it was drawn for.
+TEST_F(VsyncPacket, APictureOfASingleFieldKeepsItsField)
+{
+	const auto field = []() { return (GSCSRr >> 13) & 1; };
+	u32 buffer = 0x10;
+	const auto run_field = [&](bool swap_first, bool csr_first, bool swaps = true) {
+		SetFieldSwapDueForTest(true);
+		MTGS::PostVsyncStart(true);
+		if (csr_first)
+		{
+			CSRreg.SwapField();
+			SetFieldSwapDueForTest(false);
+		}
+		if (swaps)
+			buffer ^= 0x90;
+		if (swap_first)
+			Write(GS_DISPFB1, buffer);
+		SendData();
+		if (!swap_first)
+			Write(GS_DISPFB1, buffer);
+		if (!csr_first)
+			CSRreg.SwapField();
+		MTGS::WaitGS(false);
+		return static_cast<u32>(g_gs_renderer->m_regs->CSR.U32[0] >> 13) & 1;
+	};
+
+	*(u32*)PS2GS_BASE(GS_SMODE1) = 0x4000;
+	*(u32*)PS2GS_BASE(GS_SYNCV) = 1;
+	for (const bool csr_first : {false, true})
+	{
+		SCOPED_TRACE(csr_first);
+		*(u32*)PS2GS_BASE(GS_SMODE2) = 3; // interlaced, a field in each buffer
+		u32 before = field();
+		EXPECT_EQ(run_field(true, csr_first), before ^ 1);
+		run_field(false, csr_first); // the first swap that is late is not foreseen
+		for (int i = 0; i < 4; i++)
+		{
+			before = field();
+			EXPECT_EQ(run_field(false, csr_first), before) << i;
+		}
+		before = field();
+		EXPECT_EQ(run_field(true, csr_first), before ^ 1);
+
+		// One late swap and none after it, as when a game starts to copy: that one picture, and no other.
+		run_field(false, csr_first);
+		before = field();
+		EXPECT_EQ(run_field(false, csr_first, false), before);
+		for (int i = 0; i < 4; i++)
+		{
+			before = field();
+			EXPECT_EQ(run_field(false, csr_first, false), before ^ 1) << i;
+		}
+
+		// Both fields in each buffer: any FIELD goes with any of them, and it alternates.
+		*(u32*)PS2GS_BASE(GS_SMODE2) = 1;
+		for (int i = 0; i < 4; i++)
+		{
+			before = field();
+			EXPECT_EQ(run_field(false, csr_first), before ^ 1) << i;
+		}
+	}
+	SetFieldSwapDueForTest(false);
+}
+#endif
+
+// A field that waits for its copy keeps its place in the queue until the copy is shown or the game draws something else.
+TEST_F(VsyncPacket, CountsUntilTheCopyIsShown)
+{
+	Write(GS_DISPFB1, 10 << 9); // 640 pixels wide, 32 bits
+	Write(GS_DISPFB2, 10 << 9);
+	const u64 display = (2559ull << 32) | (447ull << 44) | (3ull << 23);
+	gsWrite64_page_00(GS_DISPLAY1, display);
+	gsWrite64_page_00(GS_DISPLAY2, display);
+
+	const auto draw = [](u32 fbp) {
+		GIFRegFRAME frame = {};
+		frame.FBP = fbp;
+		frame.FBW = 10;
+		GSNoteDraw(frame, GSVector4i(0, 0, 640, 448), true, PSMCT32);
+	};
+	EmuConfig.GS.VsyncQueueSize = 2;
+	int counts[3][3] = {};
+	const auto field = [&](bool copy, int* count, bool may_wait = true) {
+		// Keep the ring from draining between the field and its draws.
+		std::atomic<bool> queued{false};
+		MTGS::RunOnGSThread([&queued]() {
+			while (!queued.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		});
+		MTGS::PostVsyncStart(may_wait);
+		MTGS::SendVsync();
+		MTGS::RunOnGSThread([&draw, copy, count]() {
+			count[0] = MTGS::GetCurrentVsyncQueueSize();
+			if (copy)
+				draw(0);
+			count[1] = MTGS::GetCurrentVsyncQueueSize();
+			draw(140);
+			count[2] = MTGS::GetCurrentVsyncQueueSize();
+		});
+		queued.store(true, std::memory_order_release);
+		MTGS::WaitGS(false);
+	};
+	field(true, counts[0]); // the first copy is not expected: shown at the packet
+	field(true, counts[1]);
+	field(false, counts[2]);
+	for (const int(&c)[3] : counts)
+	{
+		const bool waited = &c != &counts[0];
+		EXPECT_EQ(c[0], waited);
+		EXPECT_EQ(c[1], waited);
+		EXPECT_EQ(c[2], 0);
+	}
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+
+	// A drain before any draw releases the queue slot even when a copy is expected.
+	MTGS::PostVsyncStart(true);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+
+	// A packet sent without the wait says so: its field is shown there, whatever the game does.
+	for (int i = 0; i < 2; i++)
+	{
+		int count[3] = {};
+		field(true, count, false);
+		EXPECT_EQ(count[0], 0) << i;
+	}
+}
+
+// The EE stops at a vblank while `size` packets are unfinished, the one that waits included.
+TEST_F(VsyncPacket, TheQueueIsAsDeepAsItWas)
+{
+	for (const int size : {0, 1, 2, 3})
+	{
+		SCOPED_TRACE(size);
+		EmuConfig.GS.VsyncQueueSize = size;
+
+		std::atomic<bool> gate{false};
+		MTGS::RunOnGSThread([&gate]() {
+			while (!gate.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		});
+		for (int i = 0; i < size; i++)
+		{
+			MTGS::PostVsyncStart(true);
+			SendData();
+		}
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), size);
+
+		std::atomic<bool> opened{false};
+		std::thread opener([&]() {
+			Settle();
+			opened.store(true, std::memory_order_release);
+			gate.store(true, std::memory_order_release);
+		});
+		MTGS::PostVsyncStart(true);
+		EXPECT_TRUE(opened.load(std::memory_order_acquire));
+		opener.join();
+		MTGS::WaitGS(false);
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	}
+}

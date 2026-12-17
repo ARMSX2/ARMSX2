@@ -29,6 +29,7 @@ namespace MTGS
 		Freeze,
 		Reset, // issues a GSreset() command.
 		SoftReset, // issues a soft reset for the GIF
+		LateSwap, // a buffer swap after the field's vsync packet
 		GSPacket,
 		MTVUGSPacket,
 		InitAndReadFIFO,
@@ -71,7 +72,23 @@ namespace MTGS
 	void Freeze(FreezeAction mode, FreezeData& data);
 
 	int GetCurrentVsyncQueueSize();
-	void PostVsyncStart(bool registers_written);
+#ifdef PCSX2_RECOMPILER_TESTS
+	u32 WritePositionForTest();
+#endif
+	/// The vblank starts: this field's vsync packet is due, and the EE stops here while too many are queued. With
+	/// wait_for_data the packet goes into the ring ahead of the next game data, reset, freeze or wait for the GS thread, so
+	/// that it carries the display registers the game sets in its vblank handler, and the field may wait for its copy. A
+	/// call posted with RunOnGSThread() passes it by. Otherwise it goes in now and the field is shown there.
+	void PostVsyncStart(bool wait_for_data);
+	/// Puts the packet that waits into the ring, if one does.
+	void SendVsync();
+	/// GS thread: the last vsync packet no longer counts as queued. A field that waits for its copy ends here when it is
+	/// shown or the game draws something else first, so that the EE gets no further ahead than when every field was shown
+	/// at its packet.
+	void FinishVsync();
+	/// The game put another buffer on show. If this field's packet went without it, the GS thread is told: what follows
+	/// is drawn into the buffer that packet has on show.
+	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
 
 	void RunOnGSThread(AsyncCallType func);

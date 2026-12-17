@@ -840,6 +840,7 @@ public:
 
 	void Reset(bool hardware_reset) override;
 	void UpdateSettings(const Pcsx2Config::GSOptions& old_config) override;
+	void ShowField(const GSFieldShow::Field& field) override;
 	void VSync(u32 field, bool registers_written, bool idle_frame) override;
 	void PreparePacingTransfer() override;
 

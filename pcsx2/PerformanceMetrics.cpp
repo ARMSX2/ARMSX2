@@ -337,24 +337,24 @@ void PerformanceMetrics::Reset()
 		stat.last_cpu_time = stat.handle.GetCPUTime();
 }
 
-void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_skipping_present)
+void PerformanceMetrics::OnFrameShown()
 {
-	if (!is_skipping_present)
+	const float frame_time = s_last_frame_time.GetTimeMillisecondsAndReset();
+	s_minimum_frame_time_accumulator = (s_minimum_frame_time_accumulator == 0.0f) ? frame_time : std::min(s_minimum_frame_time_accumulator, frame_time);
+	s_average_frame_time_accumulator += frame_time;
+	s_maximum_frame_time_accumulator = std::max(s_maximum_frame_time_accumulator, frame_time);
+	for (std::atomic<float>& longest : s_longest_frame_since_take)
 	{
-		const float frame_time = s_last_frame_time.GetTimeMillisecondsAndReset();
-		s_minimum_frame_time_accumulator = (s_minimum_frame_time_accumulator == 0.0f) ? frame_time : std::min(s_minimum_frame_time_accumulator, frame_time);
-		s_average_frame_time_accumulator += frame_time;
-		s_maximum_frame_time_accumulator = std::max(s_maximum_frame_time_accumulator, frame_time);
-		for (std::atomic<float>& longest : s_longest_frame_since_take)
-		{
-			if (frame_time > longest.load(std::memory_order_relaxed))
-				longest.store(frame_time, std::memory_order_relaxed);
-		}
-		s_frame_time_history[s_frame_time_history_pos] = frame_time;
-		s_frame_time_history_pos = (s_frame_time_history_pos + 1) % NUM_FRAME_TIME_SAMPLES;
-		s_unskipped_frames_since_last_update++;
+		if (frame_time > longest.load(std::memory_order_relaxed))
+			longest.store(frame_time, std::memory_order_relaxed);
 	}
+	s_frame_time_history[s_frame_time_history_pos] = frame_time;
+	s_frame_time_history_pos = (s_frame_time_history_pos + 1) % NUM_FRAME_TIME_SAMPLES;
+	s_unskipped_frames_since_last_update++;
+}
 
+void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
+{
 	s_frames_since_last_update++;
 	s_gs_privileged_register_writes_since_last_update += static_cast<u32>(gs_register_write);
 	s_gs_framebuffer_blits_since_last_update += static_cast<u32>(fb_blit);
