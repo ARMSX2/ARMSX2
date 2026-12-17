@@ -126,8 +126,45 @@ class TvRemoteActivity : Activity() {
         return true
     }
 
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        MainActivityRuntime.instance?.dispatchGenericMotionEvent(event) ?: super.dispatchGenericMotionEvent(event)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val main = MainActivityRuntime.instance ?: return super.dispatchGenericMotionEvent(event)
+        topDialog(main)?.let { return dialogMotion(it, event) }
+        hatX = 0; hatY = 0
+        return main.dispatchGenericMotionEvent(event)
+    }
+
+    private var hatX = 0
+    private var hatY = 0
+
+    /**
+     * Most pads send the D-pad as a hat axis, not as keys, and Android turns that into D-pad keys
+     * only for the window with focus, which a dialog on the TV never is. So the D-pad (and the left
+     * stick, pushed most of the way) becomes D-pad keys for the dialog here: a press when it moves
+     * to a side, the release when it comes back.
+     */
+    private fun dialogMotion(root: android.view.View, event: MotionEvent): Boolean {
+        if (!event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) return true
+        fun side(hat: Float, stick: Float): Int = when {
+            hat > 0.5f || stick > 0.6f -> 1
+            hat < -0.5f || stick < -0.6f -> -1
+            else -> 0
+        }
+        val x = side(event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_X))
+        val y = side(event.getAxisValue(MotionEvent.AXIS_HAT_Y), event.getAxisValue(MotionEvent.AXIS_Y))
+        fun send(code: Int, action: Int) {
+            val now = android.os.SystemClock.uptimeMillis()
+            toDialog(root, KeyEvent(now, now, action, code, 0, 0, event.deviceId, 0, 0, android.view.InputDevice.SOURCE_DPAD))
+        }
+        fun axis(old: Int, new: Int, neg: Int, pos: Int) {
+            if (old == new) return
+            if (old != 0) send(if (old < 0) neg else pos, KeyEvent.ACTION_UP)
+            if (new != 0) send(if (new < 0) neg else pos, KeyEvent.ACTION_DOWN)
+        }
+        axis(hatX, x, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+        axis(hatY, y, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
+        hatX = x; hatY = y
+        return true
+    }
 
     companion object {
         @Volatile var current: TvRemoteActivity? = null
