@@ -26,8 +26,14 @@ object Ps2Mode {
     /** Changes on every entry, so the boot plays again. */
     val bootCount = mutableIntStateOf(0)
 
-    /** Restore the mode an earlier run was closed in. Once, at startup, before the first frame. */
+    private var loaded = false
+
+    /** Restore the mode an earlier run was closed in. Once, at startup, before the first frame.
+     *  Once per process: TV mode reopens the app in a new window on the TV (and DeX in one on its
+     *  monitor), and that window must carry on where it was, not boot the PS2 again. */
     fun load() {
+        if (loaded) return
+        loaded = true
         val on = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
         active.value = on
         if (on) bootCount.intValue++

@@ -355,7 +355,10 @@ object SecondScreen {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
         val hostId = hostDisplayId(context)
         val ignored = ignoredDisplays.value
-        fun usable(d: Display) = d.displayId != hostId && d.name !in ignored
+        // A TV or monitor is TV mode's while it is on (TvMode.isTv): the panel keeps to built-in
+        // second screens then.
+        fun usable(d: Display) = d.displayId != hostId && d.name !in ignored &&
+            !(com.armsx2.runtime.TvMode.enabled.value && com.armsx2.runtime.TvMode.isTv(d))
         // PRESENTATION category is the one Android intends for this; fall back to "any display the
         // app itself isn't on" because some handhelds don't tag their second panel. Both paths
         // exclude the host — a display can be PRESENTATION-tagged and still be the one showing the
@@ -377,6 +380,9 @@ object SecondScreen {
             retries = 0
         }
         if (!enabled.value || !foreground) { detach(); return }
+        // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
+        // cover, and the panel would sit over it.
+        if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) { detach(); return }
         val target = secondaryDisplay(context)
         if (target == null) { detach(); return }
         // Already showing on this display? Leave it alone.

@@ -31,8 +31,12 @@ object WelcomeBanner {
     // Bumped on each show() so the auto-dismiss timer restarts even for an identical message.
     val token = mutableIntStateOf(0)
 
-    fun show(message: String) {
+    /** A small, brief note (Auto underclock's level changes) rather than a full banner. */
+    val compact = mutableStateOf(false)
+
+    fun show(message: String, compact: Boolean = false) {
         text.value = message
+        this.compact.value = compact
         token.intValue += 1
     }
 }
@@ -42,8 +46,9 @@ fun WelcomeBannerOverlay(scope: BoxScope) {
     // PS2 Mode says it as one of its own notices.
     if (com.armsx2.ui.ps2.ps2Showing()) return
     val msg = WelcomeBanner.text.value ?: return
+    val compact = WelcomeBanner.compact.value
     LaunchedEffect(WelcomeBanner.token.intValue) {
-        delay(2600)
+        delay(if (compact) 1800 else 2600)
         WelcomeBanner.text.value = null
     }
     with(scope) {
@@ -51,18 +56,19 @@ fun WelcomeBannerOverlay(scope: BoxScope) {
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 14.dp, top = 12.dp),
-            shape = RoundedCornerShape(14.dp),
+                .padding(start = if (compact) 10.dp else 14.dp, top = if (compact) 8.dp else 12.dp),
+            shape = RoundedCornerShape(if (compact) 10.dp else 14.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-            shadowElevation = 8.dp,
+            shadowElevation = if (compact) 4.dp else 8.dp,
         ) {
             Text(
                 text = msg,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = if (compact) Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                else Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = if (compact) 12.sp else 16.sp,
+                fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold,
             )
         }
     }

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="archos.permission.FULLSCREEN.FULL" />
     <!-- Cover artwork can be loaded from the configured remote artwork source. -->
+    <!-- TV mode: back to the app already on the TV when it is opened again on the handheld. -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Problem reports: the consent screen says when the connection is metered before a large
          upload. A normal permission; nothing is asked of the user. -->
@@ -138,7 +140,7 @@
         <activity
             android:name=".Main"
             android:launchMode="singleTop"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|touchscreen|navigation"
             android:hardwareAccelerated="true"
             android:exported="true"
             android:resizeableActivity="true">
@@ -160,6 +162,16 @@
                 <data android:mimeType="application/gzip" />
             </intent-filter>
         </activity>
+
+        <!-- TV mode: the handheld's screen while ARMSX2 is on a TV; passes the pads on. -->
+        <activity
+            android:name="com.armsx2.runtime.TvRemoteActivity"
+            android:launchMode="singleTask"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.armsx2.tvremote"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|navigation"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <!-- Remote play viewer: a friend's game streamed here, played as player 2. -->
         <activity

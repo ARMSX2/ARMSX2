@@ -204,7 +204,8 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 label = str("perf.sustainedPerformance.label"),
                 options = listOf(str("common.off"), str("common.on")),
                 selectedIndex = if (sustained.value) 1 else 0,
-                description = str("perf.sustainedPerformance.description"),
+                description = str("perf.sustainedPerformance.description") +
+                    if (com.armsx2.runtime.AynClocks.capping()) "\n\n" + str("underclock.sustainedNote") else "",
                 onChange = {
                     val on = it == 1
                     sustained.value = on
@@ -221,6 +222,48 @@ fun PerformanceTab(state: MutableState<Settings>) {
                         }
                     }
                 },
+            )
+        }
+        // ---- Underclocking and TV mode (AynClocks, TvMode) ---------------------------
+        // App settings, not per-game: the clocks of the device, and where the app is shown. Without
+        // the firmware's clock service (AYN and Retroid handhelds have it) the underclock rows say
+        // Not supported, and why.
+        run {
+            val clocks = com.armsx2.runtime.AynClocks.supported
+            val modes = listOf(
+                str("underclock.off"), str("underclock.light"), str("underclock.medium"),
+                str("underclock.strong"), str("underclock.auto"),
+            )
+            if (clocks) {
+                SegmentedRow(
+                    label = str("underclock.mode.label"),
+                    options = modes,
+                    selectedIndex = com.armsx2.runtime.AynClocks.mode.intValue,
+                    description = str("underclock.mode.desc"),
+                    onChange = { com.armsx2.runtime.AynClocks.setMode(it) },
+                )
+                SegmentedRow(
+                    label = str("underclock.tvMode.label"),
+                    options = modes,
+                    selectedIndex = com.armsx2.runtime.AynClocks.tvMode.intValue,
+                    description = str("underclock.tvMode.desc"),
+                    onChange = { com.armsx2.runtime.AynClocks.setTvMode(it) },
+                )
+            } else {
+                SegmentedRow(
+                    label = str("underclock.mode.label"),
+                    options = listOf(str("underclock.unsupported")),
+                    selectedIndex = 0,
+                    description = str("underclock.unavailable"),
+                    onChange = { },
+                )
+            }
+            SegmentedRow(
+                label = str("tvmode.label"),
+                options = listOf(str("common.off"), str("common.on")),
+                selectedIndex = if (com.armsx2.runtime.TvMode.enabled.value) 1 else 0,
+                description = str("tvmode.desc"),
+                onChange = { com.armsx2.runtime.TvMode.setEnabled(it == 1) },
             )
         }
         // ---- CPU clock hint (ADPF) ---------------------------------------------

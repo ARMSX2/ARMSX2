@@ -14,7 +14,7 @@ import com.armsx2.EmuState
 import com.armsx2.config.ConfigStore
 import kr.co.iefriends.pcsx2.NativeApp
 
-class EmulationSurface(context: Context) :
+class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     SurfaceView(context),
     SurfaceHolder.Callback,
     DisplayManager.DisplayListener {
@@ -51,6 +51,7 @@ class EmulationSurface(context: Context) :
     }
 
     init {
+        if (!isTv) handheld = this
         holder.addCallback(this)
         isFocusable = true
         isFocusableInTouchMode = true
@@ -59,6 +60,9 @@ class EmulationSurface(context: Context) :
     }
 
     private fun hostWindow(): Window? {
+        // TV mode's surface lives in a Presentation on the TV: the activity's window belongs to the
+        // handheld, and a display mode asked for there would be the handheld's.
+        if (isTv) return null
         var current: Context? = context
         while (current is ContextWrapper) {
             if (current is Activity) return current.window
@@ -86,10 +90,13 @@ class EmulationSurface(context: Context) :
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        requestFocus()
+        // The TV's window never takes focus: the controllers stay with the handheld's.
+        if (!isTv) requestFocus()
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (!mayDeliver()) return
+        delivered = this
         reportActualDisplayRefreshRate()
         applyFrameRatePreference()
         pushDisplayCutoutInset(width, height)
@@ -142,21 +149,65 @@ class EmulationSurface(context: Context) :
         // only code that could rebuild the swapchain was queued behind the CPU thread that the GS
         // thread was blocking. Nothing times out — that is the "sometimes it never unpauses" case.
         // The correct entry point existed and was fully implemented; it just had no caller.
+        // Only the surface the emulator holds: in TV mode the handheld's window can go away (the
+        // app reopened on the TV) while the emulator draws on the TV's, and the other way round.
+        if (delivered !== this) return
+        delivered = null
         NativeApp.onNativeSurfaceDestroyed()
     }
 
-    override fun onDisplayAdded(displayId: Int) = Unit
+    /** In TV mode only the TV's surface talks to the emulator; otherwise only the handheld's. */
+    private fun mayDeliver(): Boolean = owner?.let { it === this } ?: !isTv
 
-    override fun onDisplayRemoved(displayId: Int) = Unit
+    /** Hands the emulator this surface again, as it is now (TV mode giving the game back). */
+    fun redeliverSurface() {
+        // post(): straight after a window change the view may not be laid out yet, and a 0x0
+        // report is what the native side is told to ignore.
+        post {
+            if (!mayDeliver()) return@post
+            val current = holder.surface
+            if (current != null && current.isValid && width > 0 && height > 0) {
+                // The SURFACE's size, as surfaceChanged reports it, not the view's: a resolution
+                // override pins the buffer smaller than the view.
+                val frame = holder.surfaceFrame
+                val w = if (frame.width() > 0) frame.width() else width
+                val h = if (frame.height() > 0) frame.height() else height
+                delivered = this
+                reportActualDisplayRefreshRate()
+                NativeApp.onNativeSurfaceChanged(current, w, h)
+            }
+        }
+    }
+
+    private fun hostActivity(): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
+    override fun onDisplayAdded(displayId: Int) {
+        if (!isTv) hostActivity()?.let { TvMode.refresh(it) }
+    }
+
+    override fun onDisplayRemoved(displayId: Int) {
+        if (!isTv) hostActivity()?.let { TvMode.refresh(it) }
+    }
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId != display?.displayId) return
+        if (displayId != display?.displayId || !mayDeliver()) return
         reportActualDisplayRefreshRate()
         pushCameraRotation()
     }
 
     /** Withdraw the surface request while the game is paused or stopped. */
     fun setGameActive(active: Boolean) {
+        if (!isTv) {
+            hostActivity()?.let { TvMode.refresh(it, active) }
+            AynClocks.onGameRunning(active)
+        }
         if (gameActive == active) {
             if (active) applyFrameRatePreference()
             return
@@ -304,8 +355,17 @@ class EmulationSurface(context: Context) :
     private fun currentDisplayRefreshHz(): Float =
         runCatching { display?.refreshRate ?: 0f }.getOrDefault(0f)
 
-    private companion object {
-        const val FRAME_RATE_RETRY_MS = 500L
-        const val FRAME_RATE_MONITOR_MS = 5_000L
+    companion object {
+        /** TV mode's surface while the game is drawn on the TV from the handheld; null otherwise. */
+        @Volatile var owner: EmulationSurface? = null
+
+        /** The activity's own game surface. */
+        @Volatile var handheld: EmulationSurface? = null
+
+        /** The surface the emulator was last handed, so only that one reports going away. */
+        @Volatile private var delivered: EmulationSurface? = null
+
+        private const val FRAME_RATE_RETRY_MS = 500L
+        private const val FRAME_RATE_MONITOR_MS = 5_000L
     }
 }

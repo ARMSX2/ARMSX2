@@ -2883,6 +2883,9 @@ open class MainActivityRuntime : ComponentActivity() {
         com.armsx2.ui.theme.BootLogoPreferences.load()
         com.armsx2.BootIntro.load(this)
         com.armsx2.ui.ScreenPinning.load()
+        AynClocks.load()
+        TvMode.load()
+        AynClocks.restoreLeftover()
         com.armsx2.ui.QuickMenuSide.load()
         com.armsx2.ui.theme.ToolbarPositionPreferences.load()
         com.armsx2.ui.theme.LibraryChromePreferences.load()
@@ -3493,6 +3496,25 @@ open class MainActivityRuntime : ComponentActivity() {
                             })
                     }
 
+                    // TV mode drawing the game on the TV from here: black behind the controls and
+                    // menus instead of the last frame, saying where the game went, as the remote
+                    // screen does when the whole app is on the TV.
+                    if (TvMode.active.value) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                            Column(
+                                Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(com.armsx2.i18n.str("tvmode.onTv"), fontSize = 22.sp, color = androidx.compose.ui.graphics.Color.White,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(com.armsx2.i18n.str("tvmode.onTv.desc"), fontSize = 15.sp,
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.67f),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(top = 12.dp))
+                            }
+                        }
+                    }
+
                     if (eState.value == EmuState.STOPPED || eState.value == EmuState.RENDER_UNSUPPORTED || eState.value == EmuState.EMULATOR_UNSUPPORTED) {
                         Box(Modifier
                             .fillMaxSize()
@@ -3733,6 +3755,27 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
             }
         }
+        // The PS (or guide) button in a game opens and closes the quick menu, so a player on the couch
+        // never needs the handheld. Unless the player bound it to a hotkey of their own, which keeps
+        // doing what they chose, or mapped it to a PS2 button, or is binding a button right now.
+        if (kc == KeyEvent.KEYCODE_BUTTON_MODE &&
+            (eState.value == EmuState.RUNNING || eState.value == EmuState.PAUSED) &&
+            ControllerMappings.captureHotkey.value == null &&
+            ControllerMappings.capturePadAction.value == null &&
+            !ControllerMappings.padCapturing.value &&
+            !ControllerMappings.isHotkeyKeyOrModifier(kc) &&
+            // Mapped to a PS2 button (Select, often): the game gets it, as before.
+            ControllerMappings.targetForPhysical(kc, ControllerMappings.P1) == null &&
+            ControllerMappings.targetForPhysical(kc, ControllerMappings.P2) == null
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) InGameOverlay.toggle()
+            return true
+        }
+        // On the TV, an unused PS press would fall back to Android's Home and leave ARMSX2 with the
+        // TV still showing it. Kept inside the app.
+        if (kc == KeyEvent.KEYCODE_BUTTON_MODE && TvMode.appOnTv &&
+            ControllerMappings.captureHotkey.value == null && !ControllerMappings.isHotkeyKeyOrModifier(kc)
+        ) return true
         // Track the active gamepad so PS2 rumble routes to its vibrator.
         if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
@@ -6468,6 +6511,9 @@ open class MainActivityRuntime : ComponentActivity() {
     }
 
     override fun onPause() {
+        // A window TV mode replaced: it pauses after the new one on the TV has resumed, so the app
+        // is not leaving and the game, music and menus carry on.
+        if (instance !== this || TvMode.isReplaced(this)) { super.onPause(); return }
         // Take the second-display panel down with the app. A Presentation is not torn down by the
         // activity stopping, so it otherwise stayed on the external screen while the user was off
         // doing something else (reported).
@@ -6513,6 +6559,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Underclocking holds only while ARMSX2 is in front (AynClocks).
+        AynClocks.onForeground(this, true)
         // A game that is running is in view again: its crash marker says foreground (BugReport).
         runCatching { com.armsx2.bugreport.BugReport.onActivityStarted() }
         runCatching { NativeApp.setAppBackgrounded(false) }
@@ -6526,6 +6574,11 @@ open class MainActivityRuntime : ComponentActivity() {
     // resume; out of sight that kept Android's audio mixer holding a wakelock overnight with the
     // device locked. Native pauses it for real until onStart. Discord idles too.
     override fun onStop() {
+        // A window TV mode replaced (the app now runs in a new one on the TV): the app is not going
+        // to the background, so nothing here applies.
+        if (instance !== this || TvMode.isReplaced(this)) { super.onStop(); return }
+        // Out of sight, so any underclock is lifted; onStart applies it again.
+        AynClocks.onForeground(this, false)
         // First, and on disk before anything else here can stall: from now on a death of this
         // process is not one the user was there to see.
         runCatching { com.armsx2.bugreport.BugReport.onActivityStopped() }
@@ -6537,6 +6590,7 @@ open class MainActivityRuntime : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { com.armsx2.SecondScreen.setForeground(applicationContext, true) }
+        TvMode.refresh(this)
         // Woke from a real sleep (paired with the onPause sleep chime): play the wake chime + a brief
         // top-left "Welcome Back!". A plain background return never set wasAsleep, so this only fires
         // after an actual screen-off sleep.
@@ -6571,8 +6625,16 @@ open class MainActivityRuntime : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // TV mode moving the app to the TV: nothing to launch.
+        if (intent.getBooleanExtra(TvMode.EXTRA_TV_MOVE, false)) return
         setIntent(intent)
         handleExternalLaunchIntent(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Moving between the handheld and a TV arrives as a configuration change.
+        TvMode.refresh(this)
     }
 
     override fun onDestroy() {
@@ -6586,6 +6648,13 @@ open class MainActivityRuntime : ComponentActivity() {
             super.onDestroy()
             return
         }
+        // The window TV mode replaced: the app lives on in the new one, so no shutdown.
+        if (instance !== this || TvMode.isReplaced(this)) {
+            super.onDestroy()
+            return
+        }
+        // Any underclock ends with the app.
+        runCatching { AynClocks.restore() }
         // Real finish only — a configuration recreate must NOT tear the second-display panel
         // down (it would flicker away and rebuild on every rotation/density change).
         runCatching { com.armsx2.SecondScreen.release(applicationContext) }
