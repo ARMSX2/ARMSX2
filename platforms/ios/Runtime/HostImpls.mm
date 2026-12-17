@@ -277,6 +277,7 @@ namespace Host
     {
         ARMSX2_PostRetroAchievementsNotification(title, message, badge_path, duration);
     }
+    void OnAchievementIndicatorsChanged() { ARMSX2_PostRetroAchievementsIndicatorsChanged(); }
     void PumpMessagesOnCPUThread()
     {
         ARMSX2DrainCPUThreadTasks();

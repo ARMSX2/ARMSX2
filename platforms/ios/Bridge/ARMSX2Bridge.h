@@ -443,6 +443,7 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 // RetroAchievements
 + (nonnull NSDictionary<ARMSX2RAStateKey, id> *)retroAchievementsState;
 + (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsForCurrentGame;
++ (nonnull NSDictionary<ARMSX2RAStateKey, id> *)retroAchievementsIndicators;
 + (nullable ARMSX2RetroAchievementsToastInfo *)consumePendingRetroAchievementsNotification;
 + (BOOL)isRetroAchievementsHardcoreActive;
 + (void)setRetroAchievementsEnabled:(BOOL)enabled;

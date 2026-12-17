@@ -23,6 +23,9 @@ struct GameplayToastOverlays: View {
 
     var body: some View {
         Color.clear
+            .overlay {
+                RetroAchievementsIndicatorOverlay(safeAreaInsets: displaySafeAreaInsets)
+            }
             .overlay(alignment: .bottom) {
                 statusToastOverlay
             }

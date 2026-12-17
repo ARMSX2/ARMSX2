@@ -1332,6 +1332,17 @@ void Achievements::ClientEventHandler(const rc_client_event_t* event, rc_client_
 			Console.Error("Unhandled event: %u", event->type);
 			break;
 	}
+
+	if (event->type >= RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW &&
+		event->type <= RC_CLIENT_EVENT_LEADERBOARD_TRACKER_UPDATE && Host::HasNativeAchievementNotifications())
+	{
+		// DrawGameOverlays fades and prunes hidden indicators, but nothing runs it on native frontends.
+		std::erase_if(s_active_challenge_indicators, [](const auto& i) { return !i.active; });
+		std::erase_if(s_active_leaderboard_trackers, [](const auto& i) { return !i.active; });
+		if (s_active_progress_indicator.has_value() && !s_active_progress_indicator->active)
+			s_active_progress_indicator.reset();
+		Host::OnAchievementIndicatorsChanged();
+	}
 }
 
 void Achievements::UpdateGameSummary()
@@ -1884,6 +1895,12 @@ void Achievements::HandleAchievementProgressIndicatorHideEvent(const rc_client_e
 
 void Achievements::HandleAchievementProgressIndicatorUpdateEvent(const rc_client_event_t* event)
 {
+	if (!s_active_progress_indicator.has_value())
+	{
+		HandleAchievementProgressIndicatorShowEvent(event);
+		return;
+	}
+
 	DevCon.WriteLn("Achievements: Updating progress indicator: %u (%s): %s", event->achievement->id, event->achievement->title,
 		event->achievement->measured_progress);
 	s_active_progress_indicator->achievement = event->achievement;
@@ -4493,6 +4510,39 @@ bool Achievements::GetCurrentAchievementList(std::vector<AchievementInfo>* achie
 	}
 
 	rc_client_destroy_achievement_list(list);
+	return true;
+}
+
+bool Achievements::GetOverlayIndicators(OverlayIndicators* indicators)
+{
+	auto lock = GetLock();
+	*indicators = {};
+	if (!HasActiveGame())
+		return false;
+
+	if (EmuConfig.Achievements.Overlays)
+	{
+		for (const AchievementChallengeIndicator& i : s_active_challenge_indicators)
+		{
+			if (i.active)
+				indicators->challenges.push_back({i.achievement->id, i.achievement->title ? i.achievement->title : "", {}, i.badge_path});
+		}
+		if (s_active_progress_indicator.has_value() && s_active_progress_indicator->active)
+		{
+			const rc_client_achievement_t* ach = s_active_progress_indicator->achievement;
+			indicators->progress.push_back({ach->id, ach->title ? ach->title : "", ach->measured_progress,
+				s_active_progress_indicator->badge_path});
+		}
+	}
+
+	if (EmuConfig.Achievements.LBOverlays)
+	{
+		for (const LeaderboardTrackerIndicator& i : s_active_leaderboard_trackers)
+		{
+			if (i.active)
+				indicators->trackers.push_back({i.tracker_id, {}, i.text, {}});
+		}
+	}
 	return true;
 }
 

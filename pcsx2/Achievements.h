@@ -248,6 +248,24 @@ namespace Achievements
 	bool GetCurrentUserStats(UserStats* stats);
 	bool GetCurrentGameStats(GameStats* stats);
 	bool GetCurrentAchievementList(std::vector<AchievementInfo>* achievements);
+
+	struct OverlayIndicator
+	{
+		u32 id = 0;
+		std::string title;
+		std::string text;
+		std::string badge_path;
+	};
+
+	/// Live challenge icons, the progress popup and leaderboard trackers, filtered by the overlay settings.
+	struct OverlayIndicators
+	{
+		std::vector<OverlayIndicator> challenges;
+		std::vector<OverlayIndicator> progress;
+		std::vector<OverlayIndicator> trackers;
+	};
+
+	bool GetOverlayIndicators(OverlayIndicators* indicators);
 } // namespace Achievements
 
 /// Functions implemented in the frontend.
@@ -282,4 +300,9 @@ namespace Host
 	/// returning.
 	void OnAchievementNotification(const char* key, float duration, const char* title,
 		const char* message, const char* badge_path);
+
+	/// Called after a challenge, progress or tracker indicator changes, only when
+	/// HasNativeAchievementNotifications() returns true. Runs on the CPU thread with the
+	/// achievements lock held, so read the indicators later with GetOverlayIndicators().
+	void OnAchievementIndicatorsChanged();
 } // namespace Host
