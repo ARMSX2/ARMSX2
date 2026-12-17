@@ -35,7 +35,9 @@ struct GameplayOverlayHost: View {
                     .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: overlay.childPresentedBinding(.retroAchievements)) {
-                RetroAchievementsGamePanel(settings: settings)
+                RetroAchievementsGamePanel(settings: settings, onRestartForHardcore: {
+                    overlay.openPauseMenuChild(.resetROM, gameMenuAvailable: gameMenuAvailable)
+                })
                     .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: overlay.childPresentedBinding(.cheats)) {
@@ -267,7 +269,11 @@ struct GameplayOverlayHost: View {
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
             case .retroAchievements where appState.hingePartiallyOpen:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
-                    RetroAchievementsGamePanel(settings: settings, onClose: { overlay.overlayRoute = .paused })
+                    RetroAchievementsGamePanel(
+                        settings: settings,
+                        onClose: { overlay.overlayRoute = .paused },
+                        onRestartForHardcore: { overlay.openPauseMenuChild(.resetROM, gameMenuAvailable: gameMenuAvailable) }
+                    )
                         .glassSurface(clear: false, cornerRadius: 26)
                 }
                 .accessibilityElement(children: .contain)

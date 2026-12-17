@@ -97,6 +97,7 @@ struct RetroAchievementsGamePanel: View {
     @Environment(\.menuControllerInputRouter) private var controllerInput
     let settings: SettingsStore
     var onClose: (() -> Void)? = nil
+    var onRestartForHardcore: (() -> Void)? = nil
 
     @State private var entries: [RetroAchievementEntry] = []
     @State private var state: [ARMSX2RAStateKey: Any] = [:]
@@ -239,6 +240,11 @@ struct RetroAchievementsGamePanel: View {
                         Text(gameTitle)
                             .font(.headline)
                             .lineLimit(2)
+                        if hardcoreActive {
+                            Label(settings.localized("Hardcore"), systemImage: "flame.fill")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.red)
+                        }
                         Text(progressText)
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -255,6 +261,17 @@ struct RetroAchievementsGamePanel: View {
                 }
             }
             .padding(.vertical, 4)
+
+            if hardcorePending, let onRestartForHardcore {
+                Button(action: onRestartForHardcore) {
+                    Label(settings.localized("Restart to Turn On Hardcore"), systemImage: "arrow.counterclockwise")
+                }
+                .controllerAccessibilityActionTarget(
+                    id: "runtime.retro-achievements.hardcore-restart",
+                    label: settings.localized("Restart to Turn On Hardcore"),
+                    action: onRestartForHardcore
+                )
+            }
 
             if !leaderboards.isEmpty {
                 Button {
@@ -326,6 +343,12 @@ struct RetroAchievementsGamePanel: View {
 
     private var hardcoreActive: Bool {
         (state[.hardcoreActive] as? NSNumber)?.boolValue ?? false
+    }
+
+    // Hardcore is switched on but waits for a clean boot, as RetroAchievements requires.
+    private var hardcorePending: Bool {
+        (state[.hardcorePreference] as? NSNumber)?.boolValue == true && !hardcoreActive
+            && (state[.hasActiveGame] as? NSNumber)?.boolValue == true
     }
 
     // Bonus sets: the header counts the set on screen, not only the main one.
