@@ -20,6 +20,32 @@ struct RetroAchievementsSettingsView: View {
     @State private var messageBody = ""
     @State private var showingMessage = false
     @State private var showingHardcoreDisableConfirm = false
+    @State private var options: [String: Bool] = [:]
+
+    private struct Option {
+        let key: String
+        let title: String
+        let line: String
+        let defaultValue: Bool
+        var reloads = true
+        var id: String { "settings.achievements.\(key)" }
+    }
+
+    // Keys from Pcsx2Config::AchievementsOptions; the core reloads the game for the last four.
+    private static let moreOptions = [
+        Option(key: "LBOverlays", title: "Leaderboard Trackers",
+               line: "The timer or score while a leaderboard attempt runs.", defaultValue: true, reloads: false),
+        Option(key: "SoundEffects", title: "Sound Effects",
+               line: "A sound when you unlock, start or submit.", defaultValue: true, reloads: false),
+        Option(key: "BonusSets", title: "Bonus Sets",
+               line: "Extra achievement sets some games have.", defaultValue: true),
+        Option(key: "EncoreMode", title: "Encore Mode",
+               line: "Earn achievements you already have again, for the popups.", defaultValue: false),
+        Option(key: "SpectatorMode", title: "Spectator Mode",
+               line: "Nothing is sent to RetroAchievements: no unlocks, no scores.", defaultValue: false),
+        Option(key: "UnofficialTestMode", title: "Test Unofficial Achievements",
+               line: "Load achievements still in testing. Their unlocks are not saved.", defaultValue: false),
+    ]
 
     private var controllerTargetOrder: [String] {
         var ids = ["settings.achievements.enabled"]
@@ -40,6 +66,7 @@ struct RetroAchievementsSettingsView: View {
                 "settings.achievements.leaderboards",
                 "settings.achievements.overlays",
             ]
+            ids += Self.moreOptions.map(\.id)
         } else {
             ids.append("settings.achievements.unavailable")
         }
@@ -176,6 +203,23 @@ struct RetroAchievementsSettingsView: View {
                             refreshSoon()
                         }
                     ), default: true)
+                }
+
+                SettingsGroup("More") {
+                    ForEach(Self.moreOptions, id: \.key) { option in
+                        // Reloading restarts the session in softcore, so a Hardcore game would lose Hardcore.
+                        let locked = option.reloads && bool(.hardcoreActive)
+                        SettingsToggle(option.title, id: option.id, isOn: Binding(
+                            get: { options[option.key] ?? option.defaultValue },
+                            set: { newValue in
+                                guard !locked else { return }
+                                options[option.key] = newValue
+                                ARMSX2Bridge.setRetroAchievementsSetting(option.key, enabled: newValue)
+                                refreshSoon()
+                            }
+                        ), line: locked ? "Can't change during a Hardcore game." : option.line, default: option.defaultValue)
+                        .disabled(locked)
+                    }
                 }
 
                 SettingsGroup("Current Game") {
@@ -317,6 +361,9 @@ struct RetroAchievementsSettingsView: View {
         notificationsEnabled = bool(.notifications, fallback: true)
         leaderboardNotificationsEnabled = bool(.leaderboardNotifications, fallback: true)
         overlaysEnabled = bool(.overlays, fallback: true)
+        for option in Self.moreOptions {
+            options[option.key] = ARMSX2Bridge.getINIBool("Achievements", key: option.key, defaultValue: option.defaultValue)
+        }
     }
 
     private func refreshSoon() {

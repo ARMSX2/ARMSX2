@@ -1221,6 +1221,9 @@ void Achievements::IdleUpdate()
 #endif
 
 	const auto lock = GetLock();
+	// A settings change can shut the client down between IsActive() and taking the lock.
+	if (!s_client)
+		return;
 
 	s_http_downloader->PollRequests();
 	rc_client_idle(s_client);
@@ -1240,6 +1243,8 @@ void Achievements::FrameUpdate()
 #endif
 
 	auto lock = GetLock();
+	if (!s_client)
+		return;
 
 	s_http_downloader->PollRequests();
 
