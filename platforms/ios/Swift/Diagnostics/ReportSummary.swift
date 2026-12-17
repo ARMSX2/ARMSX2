@@ -40,21 +40,65 @@ struct EarlierRun {
 }
 
 // nil is a line the log never had, which prints blank; the wording upstream may change.
+// The core prints patch lines again on every reload and game, so only the last load counts.
 struct EmuLogCounts {
     var enabledPatchLines: Int?
     var gamePatchesFound: Int?
     var cheatsFound: Int?
 
-    static let needles = ["Enabled patch: ", "game patches in", "cheats in "]
+    static let needles = ["Enabled patch: ", "game patches in", "cheats in ", "ELF changed, active CRC"]
+    static let burstGap = 0.25
+
+    private enum Last { case none, found(Double?), enabled(Double?) }
+    private var last = Last.none
+    private var activeCRC: Substring?
 
     mutating func add(_ line: String) {
-        if line.contains("Enabled patch: ") {
-            enabledPatchLines = (enabledPatchLines ?? 0) + 1
+        if let crc = Self.word(in: line, after: "ELF changed, active CRC ") {
+            guard crc != activeCRC else { return }
+            self = EmuLogCounts()
+            activeCRC = crc
+        } else if line.contains("Enabled patch: ") {
+            let t = Self.timestamp(of: line)
+            switch last {
+            case .found:
+                enabledPatchLines = (enabledPatchLines ?? 0) + 1
+            case .enabled(let previous) where Self.sameBurst(previous, t):
+                enabledPatchLines = (enabledPatchLines ?? 0) + 1
+            default:
+                enabledPatchLines = 1
+            }
+            last = .enabled(t)
         } else if let found = Self.number(in: line, before: " game patches in") {
-            gamePatchesFound = found
+            startReloadIfNeeded(at: Self.timestamp(of: line))
+            gamePatchesFound = (gamePatchesFound ?? 0) + found
         } else if let found = Self.number(in: line, before: " cheats in ") {
-            cheatsFound = found
+            startReloadIfNeeded(at: Self.timestamp(of: line))
+            cheatsFound = (cheatsFound ?? 0) + found
         }
+    }
+
+    private mutating func startReloadIfNeeded(at t: Double?) {
+        defer { last = .found(t) }
+        if case .found(let previous) = last, Self.sameBurst(previous, t) { return }
+        gamePatchesFound = nil
+        cheatsFound = nil
+        enabledPatchLines = 0
+    }
+
+    private static func sameBurst(_ a: Double?, _ b: Double?) -> Bool {
+        guard let a, let b else { return true }
+        return abs(b - a) <= burstGap
+    }
+
+    private static func word(in line: String, after head: String) -> Substring? {
+        guard let start = line.range(of: head) else { return nil }
+        return line[start.upperBound...].prefix { !$0.isWhitespace }
+    }
+
+    private static func timestamp(of line: String) -> Double? {
+        guard let open = line.firstIndex(of: "["), let close = line[open...].firstIndex(of: "]") else { return nil }
+        return Double(line[line.index(after: open)..<close].trimmingCharacters(in: .whitespaces))
     }
 
     private static func number(in line: String, before tail: String) -> Int? {

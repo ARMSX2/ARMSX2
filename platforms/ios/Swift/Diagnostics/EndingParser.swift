@@ -107,7 +107,8 @@ enum EndingParser {
         var segment = Segment()
         var fatal = false
         var sawSignal = false
-        var pausedSeen = false
+        var lastState: Int?
+        var lastSampleT: Double?
         var lastRunningFps: Double?
         var worstRank = -1
         try? SessionLogScanner.markerLines(of: log) { line in
@@ -152,12 +153,17 @@ enum EndingParser {
                     worstRank = rank
                     facts.worstThermal = thermalOrder[rank]
                 }
-                if state == 3, !pausedSeen {
-                    pausedSeen = true
+                if state == 3, lastState == 2 {
                     facts.fpsBeforePause = lastRunningFps
                 }
+                lastState = state
+                let sampleT = Double(fields["t"] ?? "")
+                let steady = sampleT.flatMap { t in lastSampleT.map { t - $0 <= 1.5 } } ?? false
+                lastSampleT = sampleT ?? lastSampleT
+                if state == 2, steady, fields["bg"] != "1" {
+                    lastRunningFps = fps
+                }
                 if state == 2 {
-                    if !pausedSeen { lastRunningFps = fps }
                     if fps > EndingThresholds.renderedFpsFloor { segment.rendered += 1 }
                 }
                 segment.tail.append((state, fps))
