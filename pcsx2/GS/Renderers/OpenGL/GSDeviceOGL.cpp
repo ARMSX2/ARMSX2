@@ -1805,8 +1805,7 @@ GSDevice::PresentResult GSDeviceOGL::DoBeginPresent(bool frame_skip)
 {
 	if (frame_skip)
 	{
-		// retro_run may be waiting for a frame that this vsync will not publish.
-		GLLibretro::NotifyFrameSkipped();
+		GLLibretro::SkipFrame();
 		return PresentResult::FrameSkipped;
 	}
 

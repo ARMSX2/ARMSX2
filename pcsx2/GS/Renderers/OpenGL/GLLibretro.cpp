@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/Renderers/OpenGL/GLLibretro.h"
+#include "GS/Renderers/Common/LibretroHandoff.h"
 
 #include "common/Console.h"
 #include "common/Error.h"
@@ -12,8 +13,6 @@
 #include "GS/Renderers/OpenGL/GLContextEGL.h"
 #endif
 
-#include <condition_variable>
-#include <mutex>
 #include <vector>
 
 namespace GLLibretro
@@ -136,85 +135,38 @@ namespace GLLibretro
 	// GS thread -> retro_run frame handoff
 	//////////////////////////////////////////////////////////////////////////
 
-	namespace
+	static LibretroHandoff<Frame> s_handoff;
+
+	// A frame nobody picked up still owns a fence. This runs on the thread that made it.
+	static void ReleaseFrame(const Frame& frame)
 	{
-		std::mutex s_frame_mutex;
-		std::condition_variable s_frame_consumed_cv;
-		Frame s_frame;
-		u64 s_frame_serial = 0;
-		u64 s_frame_consumed = 0;
-		bool s_pacing = false;
-		bool s_frame_skipped = false;
-	} // namespace
+		if (frame.fence)
+			glDeleteSync(frame.fence);
+	}
 
 	void PublishFrame(const Frame& frame)
 	{
-		std::unique_lock<std::mutex> lock(s_frame_mutex);
-
-		// A frame nobody picked up (pacing off, or the frontend tore its
-		// context down mid-flight) still owns a fence. Retire it here, on the
-		// thread that made it, rather than leaking one per dropped frame.
-		if (s_frame.fence && s_frame_serial != s_frame_consumed)
-			glDeleteSync(s_frame.fence);
-
-		s_frame = frame;
-		s_frame_serial++;
-		s_frame_skipped = false;
-		// Wake a retro_run that is waiting for this frame (WaitForFrame).
-		s_frame_consumed_cv.notify_all();
-
-		// Block the GS thread until retro_run picks the frame up (or pacing
-		// gets aborted for shutdown): one presented frame per retro_run.
-		s_frame_consumed_cv.wait(
-			lock, []() { return !s_pacing || s_frame_consumed == s_frame_serial; });
+		s_handoff.Arrive(&frame, ReleaseFrame);
 	}
 
-	bool ConsumeFrame(Frame* out_frame)
+	void SkipFrame()
 	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		if (s_frame_serial == s_frame_consumed || s_frame.texture == 0)
-			return false;
-
-		s_frame_consumed = s_frame_serial;
-		*out_frame = s_frame;
-		// The caller owns the fence now; clearing it here keeps PublishFrame
-		// from also retiring it.
-		s_frame.fence = nullptr;
-		s_frame_consumed_cv.notify_all();
-		return true;
+		s_handoff.Arrive(nullptr, ReleaseFrame);
 	}
 
-	bool WaitForFrame(u32 timeout_us)
+	bool TakeFrame(Frame* out_frame, std::chrono::milliseconds timeout)
 	{
-		std::unique_lock<std::mutex> lock(s_frame_mutex);
-		const auto ready = []() { return s_frame_serial != s_frame_consumed && s_frame.texture != 0; };
-		s_frame_consumed_cv.wait_for(lock, std::chrono::microseconds(timeout_us),
-			[&ready]() { return ready() || !s_pacing || s_frame_skipped; });
-		s_frame_skipped = false;
-		return ready();
-	}
-
-	void NotifyFrameSkipped()
-	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		if (!s_pacing)
-			return;
-		s_frame_skipped = true;
-		s_frame_consumed_cv.notify_all();
-	}
-
-	bool HasFrame()
-	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		return s_frame_serial != s_frame_consumed && s_frame.texture != 0;
+		return s_handoff.Take(out_frame, timeout);
 	}
 
 	void SetPacing(bool enabled)
 	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		s_pacing = enabled;
-		if (!enabled)
-			s_frame_consumed_cv.notify_all();
+		s_handoff.SetPacing(enabled);
+	}
+
+	bool IsPacing()
+	{
+		return s_handoff.IsPacing();
 	}
 
 	void AbortPacing()
@@ -231,16 +183,10 @@ namespace GLLibretro
 	{
 		ReleaseFrontendContext();
 
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		// Not deleted: by the time a session shuts down the context that owns
-		// this fence may already be gone, and glDeleteSync on a dead share
-		// group is undefined. Dropping the handle leaks nothing that outlives
-		// the context itself.
-		s_frame = Frame();
-		s_frame_serial = 0;
-		s_frame_consumed = 0;
-		s_pacing = false;
-		s_frame_skipped = false;
-		s_frame_consumed_cv.notify_all();
+		// The frame's fence is not deleted: by the time a session shuts down the
+		// context that owns it may already be gone, and glDeleteSync on a dead
+		// share group is undefined. Dropping the handle leaks nothing that
+		// outlives the context itself.
+		s_handoff.Reset();
 	}
 } // namespace GLLibretro

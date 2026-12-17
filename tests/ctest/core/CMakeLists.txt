@@ -48,6 +48,7 @@ add_pcsx2_test(core_test
 	placement_host_view_tests.cpp
 	placement_wait_policy_tests.cpp
 	trigger_rest_deadzone_tests.cpp
+	libretro_handoff_tests.cpp
 	shared_word_tests.cpp
 	audio_stream_tests.cpp
 	IopThreadTestSupport.h

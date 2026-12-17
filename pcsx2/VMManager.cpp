@@ -264,6 +264,7 @@ static float s_target_speed = 0.0f;
 static bool s_target_speed_can_sync_to_host = false;
 static bool s_target_speed_synced_to_host = false;
 static bool s_use_vsync_for_timing = false;
+static std::atomic_bool s_paced_by_frontend{false};
 
 // Used to track play time. We use a monotonic timer here, in case of clock changes.
 static u64 s_session_resume_timestamp = 0;
@@ -3230,7 +3231,12 @@ bool VMManager::IsTargetSpeedAdjustedToHost()
 
 bool VMManager::IsUsingVSyncForTiming()
 {
-	return s_use_vsync_for_timing;
+	return s_use_vsync_for_timing || s_paced_by_frontend.load(std::memory_order_relaxed);
+}
+
+void VMManager::SetPacedByFrontend(bool paced)
+{
+	s_paced_by_frontend.store(paced, std::memory_order_relaxed);
 }
 
 float VMManager::GetFrameRate()
@@ -3262,7 +3268,18 @@ static void RestoreLimiterTimerSlack()
 
 void VMManager::Internal::Throttle(bool vsync_start)
 {
-	if (s_target_speed == 0.0f || s_use_vsync_for_timing)
+	// The limiter's deadline means nothing across a change of who keeps time, and neither does what the
+	// cycle rate governor made of it.
+	static bool s_was_paced_by_frontend = false;
+	const bool paced_by_frontend = s_paced_by_frontend.load(std::memory_order_relaxed);
+	if (paced_by_frontend != s_was_paced_by_frontend)
+	{
+		s_was_paced_by_frontend = paced_by_frontend;
+		ResetFrameLimiter();
+		EECycleRateSampler::OnLifecycleReset("the frontend took over or gave back the frame pacing");
+	}
+
+	if (s_target_speed == 0.0f || s_use_vsync_for_timing || paced_by_frontend)
 	{
 		// Not frame-limiting this frame (unlimited / host-vsync pacing): invalidate the frame-work
 		// period so no wall-time-with-wait duration is measured.

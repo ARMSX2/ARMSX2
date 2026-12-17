@@ -34,6 +34,7 @@
 
 #include "glad/gl.h"
 
+#include <chrono>
 #include <memory>
 #include <span>
 
@@ -59,11 +60,10 @@ namespace GLLibretro
 
 	inline void Deactivate() {}
 	inline void PublishFrame(const Frame&) {}
-	inline bool ConsumeFrame(Frame*) { return false; }
-	inline bool HasFrame() { return false; }
-	inline bool WaitForFrame(u32) { return false; }
-	inline void NotifyFrameSkipped() {}
+	inline void SkipFrame() {}
+	inline bool TakeFrame(Frame*, std::chrono::milliseconds) { return false; }
 	inline void SetPacing(bool) {}
+	inline bool IsPacing() { return false; }
 	inline void AbortPacing() {}
 	inline void Shutdown() {}
 } // namespace GLLibretro
@@ -94,9 +94,9 @@ namespace GLLibretro
 	std::unique_ptr<GLContext> CreateSharedContext(
 		const WindowInfo& wi, std::span<const GLContext::Version> versions_to_try, Error* error);
 
-	// GS-thread -> retro_run frame handoff, mirroring VKLibretro. The texture
-	// lives in the shared object space, so the frontend can read it directly;
-	// the fence tells it when the GS thread's rendering has actually landed.
+	// The texture lives in the shared object space, so the frontend can read
+	// it directly; the fence tells it when the GS thread's rendering has
+	// actually landed.
 	struct Frame
 	{
 		GLuint texture = 0;
@@ -104,22 +104,20 @@ namespace GLLibretro
 		u32 width = 0;
 		u32 height = 0;
 	};
+	// GS-thread -> retro_run frame handoff (LibretroHandoff.h), once a vsync:
+	// PublishFrame with the picture to show, SkipFrame when it presents nothing.
+	// Both wait for retro_run while pacing is on.
 	void PublishFrame(const Frame& frame);
-	bool ConsumeFrame(Frame* out_frame); // true if a new frame arrived since the last consume
-	bool HasFrame();                     // same, without consuming it
-	// While pacing, waits up to timeout_us for the GS thread to publish a frame.
-	// True if one is ready (or was already). Returns early if the GS skips the
-	// present instead, since no frame comes out of that vsync.
-	bool WaitForFrame(u32 timeout_us);
+	void SkipFrame();
 
-	// GS thread: this vsync presents nothing (a duplicate frame, or the FPS cap).
-	void NotifyFrameSkipped();
+	// retro_run: waits for the next vsync, up to timeout, and says whether it
+	// brought a new frame.
+	bool TakeFrame(Frame* out_frame, std::chrono::milliseconds timeout);
 
-	// Frame pacing: when enabled, PublishFrame blocks the GS thread until
-	// retro_run consumes the frame - the frontend's retro_run cadence becomes
-	// the emulation's vsync. Abort before shutdown so the GS thread can't be
-	// left parked.
+	// Frame pacing: one vsync per retro_run. Abort before shutdown so the GS
+	// thread can't be left parked.
 	void SetPacing(bool enabled);
+	bool IsPacing();
 	void AbortPacing();
 
 	void Shutdown();

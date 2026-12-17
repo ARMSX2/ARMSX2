@@ -1618,6 +1618,49 @@ static bool CreateVulkanDevice(retro_vulkan_context* context, VkInstance instanc
 }
 #endif
 
+//////////////////////////////////////////////////////////////////////////
+// Frame pacing. The frontend calls retro_run at the game's frame rate, and each
+// call takes one vsync of the game (LibretroHandoff.h), so the frontend's clock
+// is the only one and the emulator's frame limiter stands aside.
+//////////////////////////////////////////////////////////////////////////
+
+// The rate the frontend runs at, as far as the core knows: what
+// retro_get_system_av_info said, or the last change the frontend accepted.
+static constexpr float kInitialFrameRate = 59.94f;
+static float s_frontend_fps = kInitialFrameRate;
+// The last rate announced, accepted or not.
+static float s_announced_fps = kInitialFrameRate;
+
+// The limiter goes on keeping time when nothing waits for retro_run, and for a
+// frontend that will not change its rate: it would run a PAL game at 60 Hz.
+static void UpdateFrameLimiter()
+{
+	bool pacing = false;
+#ifdef ENABLE_VULKAN
+	pacing |= VKLibretro::IsPacing();
+#endif
+#ifdef ENABLE_OPENGL
+	pacing |= GLLibretro::IsPacing();
+#endif
+	const float fps = VMManager::HasValidVM() ? VMManager::GetFrameRate() : s_frontend_fps;
+	VMManager::SetPacedByFrontend(pacing && std::abs(fps - s_frontend_fps) <= 0.25f);
+}
+
+// On once the frontend's context is ready, for the renderer that uses it. Off
+// whenever retro_run is not going to be called, or the GS thread stays parked in
+// the handoff and anything that waits for it deadlocks.
+static void SetFramePacing(bool enabled)
+{
+	enabled &= LibretroCore::s_context_ready.load(std::memory_order_acquire);
+#ifdef ENABLE_VULKAN
+	VKLibretro::SetPacing(enabled && LibretroCore::s_hw_render_vulkan);
+#endif
+#ifdef ENABLE_OPENGL
+	GLLibretro::SetPacing(enabled && GLLibretro::Active);
+#endif
+	UpdateFrameLimiter();
+}
+
 // The GL half of the same story, and it is not the same story at all, because
 // a GL context belongs to one thread while a Vulkan device belongs to none.
 // The frontend's context is current on the thread that calls retro_run; the GS
@@ -1659,11 +1702,11 @@ static void OnGLContextReset(void)
 	else
 	{
 		GLLibretro::Active = true;
-		GLLibretro::SetPacing(true);
 	}
 
 	s_gl_present_fbo = 0;
 	LibretroCore::s_context_ready.store(true, std::memory_order_release);
+	SetFramePacing(true);
 }
 
 static void OnGLContextDestroy(void)
@@ -1679,7 +1722,7 @@ static void OnGLContextDestroy(void)
 	// handle the GS thread holds points into freed driver state, and even
 	// unbinding the context is a fault inside the driver. This is the last
 	// moment those handles are still good.
-	GLLibretro::AbortPacing();
+	SetFramePacing(false);
 	LibretroCore::s_context_ready.store(false, std::memory_order_release);
 
 	if (MTGS::IsOpen())
@@ -1721,16 +1764,14 @@ static void OnContextReset(void)
 	}
 #ifdef ENABLE_VULKAN
 	VKLibretro::SetHWRenderInterface(iface);
-	VKLibretro::SetPacing(true);
 #endif
 	LibretroCore::s_context_ready.store(true, std::memory_order_release);
+	SetFramePacing(true);
 }
 
 static void OnContextDestroy(void)
 {
-#ifdef ENABLE_VULKAN
-	VKLibretro::AbortPacing();
-#endif
+	SetFramePacing(false);
 	LibretroCore::s_context_ready.store(false, std::memory_order_release);
 #ifdef ENABLE_VULKAN
 	VKLibretro::SetHWRenderInterface(nullptr);
@@ -1953,7 +1994,7 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
 	info->geometry.max_height = VKLibretro::kMaxCanvasHeight;
 #endif
 	info->geometry.aspect_ratio = 4.0f / 3.0f;
-	info->timing.fps = 59.94;
+	info->timing.fps = kInitialFrameRate;
 	info->timing.sample_rate = 48000.0;
 }
 
@@ -1969,6 +2010,9 @@ RETRO_API void retro_reset(void)
 
 RETRO_API bool retro_load_game(const struct retro_game_info* game)
 {
+	// The frontend asks for the rate again with each game.
+	s_frontend_fps = s_announced_fps = kInitialFrameRate;
+
 	int format = RETRO_PIXEL_FORMAT_XRGB8888;
 	if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
 	{
@@ -2294,12 +2338,8 @@ RETRO_API void retro_unload_game(void)
 		vulkan->set_image(vulkan->handle, nullptr, 0, nullptr, vulkan->queue_index);
 		vulkan->wait_sync_index(vulkan->handle);
 	}
-
-	VKLibretro::AbortPacing(); // GS thread may be parked in PublishFrame
 #endif
-#ifdef ENABLE_OPENGL
-	GLLibretro::AbortPacing(); // same, for the GL handoff
-#endif
+	SetFramePacing(false);
 	s_shutdown_requested.store(true, std::memory_order_release);
 	if (VMManager::HasValidVM())
 		VMManager::SetState(VMState::Stopping);
@@ -2389,6 +2429,11 @@ RETRO_API void retro_run(void)
 		}
 	}
 
+	// How long a call waits for the game's next vsync. Longer than a frame of a
+	// game below full speed, short enough that the frontend's menu still answers
+	// while the game loads or compiles shaders.
+	const auto vsync_wait = std::chrono::milliseconds(VMManager::GetState() == VMState::Running ? 100 : 0);
+
 #ifdef ENABLE_VULKAN
 	if (LibretroCore::s_hw_render_vulkan)
 	{
@@ -2405,7 +2450,7 @@ RETRO_API void retro_run(void)
 		// the frontend keeps the pointer for cached-frame replays.
 		VKLibretro::Frame frame;
 		auto* vulkan = static_cast<retro_hw_render_interface_vulkan*>(VKLibretro::GetHWRenderInterface());
-		if (vulkan && VKLibretro::ConsumeFrame(&frame))
+		if (VKLibretro::TakeFrame(&frame, vsync_wait) && vulkan)
 		{
 			// The GS present path sizes the canvas to the (aspect-expanded)
 			// merged frame, so it changes with the internal resolution — keep
@@ -2456,13 +2501,7 @@ RETRO_API void retro_run(void)
 		static u32 last_gl_width = LibretroCore::kFrameWidth;
 		static u32 last_gl_height = LibretroCore::kFrameHeight;
 		GLLibretro::Frame frame;
-		// The GS thread waits in PublishFrame until this picks its frame up, and the
-		// frontend calls retro_run on its own clock. A frame finished just after this
-		// looked would sit there a whole extra frame (a 33 ms frame at 60 fps), so a
-		// frame that is nearly done is waited for. Only while a game runs (pacing on).
-		if (VMManager::GetState() == VMState::Running)
-			GLLibretro::WaitForFrame(10000);
-		if (s_gl_hw_render.get_current_framebuffer && GLLibretro::ConsumeFrame(&frame))
+		if (s_gl_hw_render.get_current_framebuffer && GLLibretro::TakeFrame(&frame, vsync_wait))
 		{
 			// Sharing objects does not share ordering: the fence is what says
 			// the GS thread's rendering has actually landed rather than just
@@ -2521,17 +2560,18 @@ RETRO_API void retro_run(void)
 	// frequency (PAL 50Hz, progressive modes), update the frontend.
 	if (VMManager::HasValidVM())
 	{
-		static float reported_fps = 59.94f;
 		const float fps = VMManager::GetFrameRate();
-		if (fps > 1.0f && std::abs(fps - reported_fps) > 0.25f)
+		if (fps > 1.0f && std::abs(fps - s_announced_fps) > 0.25f)
 		{
-			reported_fps = fps;
+			s_announced_fps = fps;
 			struct retro_system_av_info av;
 			retro_get_system_av_info(&av);
 			av.timing.fps = fps;
-			environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av);
+			if (environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av))
+				s_frontend_fps = fps;
 		}
 	}
+	UpdateFrameLimiter();
 
 	// M3 audio: drain whatever SPU2 mixed since the last retro_run out of the
 	// (null-backend) stream ring and hand it to the frontend.
@@ -2572,15 +2612,8 @@ RETRO_API bool retro_serialize(void* data, size_t size)
 	if (!VMManager::HasValidVM())
 		return false;
 
-	// Pacing must be off while retro_run isn't being called, or the GS
-	// thread stays parked in PublishFrame and the state freeze (which needs
-	// the GS thread to respond) deadlocks.
-#ifdef ENABLE_VULKAN
-	VKLibretro::SetPacing(false);
-#endif
-#ifdef ENABLE_OPENGL
-	GLLibretro::SetPacing(false);
-#endif
+	// The state freeze needs the GS thread to respond.
+	SetFramePacing(false);
 
 	std::vector<u8> buffer;
 	bool ok = false;
@@ -2599,14 +2632,7 @@ RETRO_API bool retro_serialize(void* data, size_t size)
 			Console.ErrorFmt("retro_serialize: ZipToBuffer failed: {}", error.GetDescription());
 	}, true);
 
-#ifdef ENABLE_VULKAN
-	if (LibretroCore::s_context_ready.load(std::memory_order_acquire))
-		VKLibretro::SetPacing(true);
-#endif
-#ifdef ENABLE_OPENGL
-	if (GLLibretro::Active && LibretroCore::s_context_ready.load(std::memory_order_acquire))
-		GLLibretro::SetPacing(true);
-#endif
+	SetFramePacing(true);
 
 	if (!ok || sizeof(u64) + buffer.size() > size)
 	{
@@ -2634,12 +2660,7 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 	if (zip_size == 0 || zip_size > size - sizeof(u64))
 		return false;
 
-#ifdef ENABLE_VULKAN
-	VKLibretro::SetPacing(false);
-#endif
-#ifdef ENABLE_OPENGL
-	GLLibretro::SetPacing(false);
-#endif
+	SetFramePacing(false);
 
 	bool ok = false;
 	const u8* zip_data = static_cast<const u8*>(data) + sizeof(u64);
@@ -2652,14 +2673,7 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 			Console.ErrorFmt("retro_unserialize failed: {}", error.GetDescription());
 	}, true);
 
-#ifdef ENABLE_VULKAN
-	if (LibretroCore::s_context_ready.load(std::memory_order_acquire))
-		VKLibretro::SetPacing(true);
-#endif
-#ifdef ENABLE_OPENGL
-	if (GLLibretro::Active && LibretroCore::s_context_ready.load(std::memory_order_acquire))
-		GLLibretro::SetPacing(true);
-#endif
+	SetFramePacing(true);
 
 	return ok;
 }

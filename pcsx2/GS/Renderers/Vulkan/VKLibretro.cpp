@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "VKLibretro.h"
+#include "GS/Renderers/Common/LibretroHandoff.h"
 
 #include "common/Console.h"
 
-#include <condition_variable>
 #include <cstring>
-#include <mutex>
 #include <vector>
 
 // Only the retro_hw_render_interface_vulkan layout is needed here; pull it
@@ -148,57 +147,37 @@ namespace VKLibretro
 		return s_hw_render;
 	}
 
-	static std::mutex s_frame_mutex;
-	static std::condition_variable s_frame_consumed_cv;
-	static Frame s_frame;
-	static u64 s_frame_serial = 0;
-	static u64 s_frame_consumed = 0;
-	static bool s_pacing = false;
+	static LibretroHandoff<Frame> s_handoff;
 
 	void PublishFrame(const Frame& frame)
 	{
-		std::unique_lock<std::mutex> lock(s_frame_mutex);
-		s_frame = frame;
-		s_frame_serial++;
-		// Block the GS thread until retro_run picks the frame up (or pacing
-		// gets aborted for shutdown): one presented frame per retro_run.
-		s_frame_consumed_cv.wait(
-			lock, []() { return !s_pacing || s_frame_consumed == s_frame_serial; });
+		s_handoff.Arrive(&frame, [](const Frame&) {});
 	}
 
-	bool ConsumeFrame(Frame* out_frame)
+	void SkipFrame()
 	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		if (s_frame_serial == s_frame_consumed || s_frame.image == VK_NULL_HANDLE)
-			return false;
-		s_frame_consumed = s_frame_serial;
-		*out_frame = s_frame;
-		s_frame_consumed_cv.notify_all();
-		return true;
+		s_handoff.Arrive(nullptr, [](const Frame&) {});
+	}
+
+	bool TakeFrame(Frame* out_frame, std::chrono::milliseconds timeout)
+	{
+		return s_handoff.Take(out_frame, timeout);
 	}
 
 	void SetPacing(bool enabled)
 	{
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		s_pacing = enabled;
-		if (!enabled)
-			s_frame_consumed_cv.notify_all();
+		s_handoff.SetPacing(enabled);
 	}
 
-	void AbortPacing()
+	bool IsPacing()
 	{
-		SetPacing(false);
+		return s_handoff.IsPacing();
 	}
 
 	void Shutdown()
 	{
 		Init = InitInfo();
 		s_hw_render = nullptr;
-		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		s_frame = Frame();
-		s_frame_serial = 0;
-		s_frame_consumed = 0;
-		s_pacing = false;
-		s_frame_consumed_cv.notify_all();
+		s_handoff.Reset();
 	}
 } // namespace VKLibretro

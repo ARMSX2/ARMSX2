@@ -3706,7 +3706,11 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	vmaSetCurrentFrameIndex(m_allocator, static_cast<u32>(m_next_fence_counter));
 
 	if (frame_skip)
+	{
+		if (VKLibretro::Active)
+			VKLibretro::SkipFrame();
 		return PresentResult::FrameSkipped;
+	}
 
 	// If we're running surfaceless, kick the command buffer so we don't run out of descriptors.
 	if (!m_swap_chain)

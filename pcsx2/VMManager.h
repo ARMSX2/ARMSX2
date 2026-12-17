@@ -271,6 +271,10 @@ namespace VMManager
 	/// to measure work against.
 	bool IsUsingVSyncForTiming();
 
+	/// While on, the frame limiter stands aside: a libretro frontend runs the game a vsync at a time, at the
+	/// game's own rate, and a second clock would only drift against it. From any thread.
+	void SetPacedByFrontend(bool paced);
+
 	/// Returns the current frame rate of the virtual machine.
 	float GetFrameRate();
 
