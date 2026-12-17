@@ -16,6 +16,7 @@
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
 #include "GS/Renderers/Common/GSMeasurementOverrides.h"
 #include "GS/Renderers/Common/GSNativeTexelGridPolicy.h"
+#include "GS/Renderers/HW/GSDepthCopy.h"
 #include "GS/Renderers/Common/GSReplacementAlphaSnap.h"
 #include "GS/Renderers/Common/GSStencilCounter.h"
 #include "GS/GSGL.h"
@@ -11045,14 +11046,30 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 		{
 			m_conf.ps.depth_fmt = !tex->m_texture->IsDepthLike() ? 3 : tex->m_32_bits_fmt ? 1 : 2;
 
-			// ConvertSpriteTextureShuffleImpl rebuilt one quad on whole pixels. When both
-			// rectangles match, going through 12.4 UV loses the device pixel at fractional
-			// scales (at 1.25x, column 1 becomes 12/16 * 1.25, which truncates to 0).
-			// Check the original clamp too. EmulateTextureShuffleAndFbmask simplifies the cached one.
-			m_conf.ps.depth_at_pixel = scale > 1.0f && scale == scale_rt && !target_region &&
+			// ConvertSpriteTextureShuffleImpl rebuilt one quad. Going back through 12.4 UV
+			// loses device pixels at fractional scales. Check the original clamp because
+			// EmulateTextureShuffleAndFbmask simplifies the cached one.
+			if (scale > 1.0f && scale == scale_rt && m_conf.tex && !m_channel_shuffle &&
 				m_context->CLAMP.WMS <= CLAMP_CLAMP && m_context->CLAMP.WMT <= CLAMP_CLAMP &&
-				!m_vt.IsRealLinear() && !m_userhacks_tcoffset && !m_texture_shuffle.real_16_bit_source &&
-				(m_vt.m_min.p.xyxy(m_vt.m_max.p) == m_vt.m_min.t.xyxy(m_vt.m_max.t)).alltrue();
+				!m_vt.IsRealLinear() && !m_userhacks_tcoffset && !m_texture_shuffle.real_16_bit_source)
+			{
+				const GSVector4i region = target_region ? tex->GetRegionRect() :
+					GSVector4i(0, 0, unscaled_size.x, unscaled_size.y);
+				const GSVector4 uv = m_vt.m_min.t.xyxy(m_vt.m_max.t);
+				GSVector4 offset;
+				if (uv.z <= (1 << m_cached_ctx.TEX0.TW) && uv.w <= (1 << m_cached_ctx.TEX0.TH) &&
+					GSDepthCopy::GetOffset(m_vt.m_min.p.xyxy(m_vt.m_max.p), uv, region,
+						m_conf.tex->GetSize(), scale, offset))
+				{
+					m_conf.ps.depth_at_pixel = true;
+					// Reuse the region origin for the full displacement. Leave identity copies free.
+					if (offset.x != 0 || offset.y != 0)
+					{
+						m_conf.ps.region_rect = true;
+						m_conf.cb_ps.STRange = offset;
+					}
+				}
+			}
 		}
 
 		// Shuffle is a 16 bits format, so aem is always required
@@ -11173,7 +11190,7 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 	m_conf.cb_ps.STScale = GSVector2(static_cast<float>(miptw) / static_cast<float>(unscaled_size.x),
 		static_cast<float>(mipth) / static_cast<float>(unscaled_size.y));
 
-	if (target_region)
+	if (target_region && !m_conf.ps.depth_at_pixel)
 	{
 		// Use texelFetch() and clamp. Subtract one because the upper bound is exclusive.
 		m_conf.cb_ps.STRange = GSVector4(tex->GetRegionRect() - GSVector4i::cxpr(0, 0, 1, 1)) * GSVector4(scale);

@@ -1272,6 +1272,9 @@ vec4 sample_depth(vec2 st, ivec2 pos)
 	#endif
 
 	ivec2 uv = (PS_DEPTH_AT_PIXEL != 0) ? pos : ivec2(uv_f);
+	#if PS_DEPTH_AT_PIXEL && PS_REGION_RECT
+		uv += ivec2(STRange.xy);
+	#endif
 	vec4 t = vec4(0.0f);
 
 	#if (PS_TALES_OF_ABYSS_HLE == 1)

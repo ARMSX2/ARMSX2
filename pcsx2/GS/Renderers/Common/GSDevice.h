@@ -894,7 +894,7 @@ struct alignas(16) GSHWDrawConfig
 				// instead of the vertex colour (GSLineRuns::ConvertQuads). Discards.
 				u32 line_rule : 1;
 
-				// A one-to-one depth shuffle reads the fragment's own device texel.
+				// One-to-one depth shuffle. With region_rect, STRange.xy is a signed pixel offset.
 				u32 depth_at_pixel : 1;
 			};
 

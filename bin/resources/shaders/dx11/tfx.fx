@@ -754,6 +754,9 @@ float4 sample_depth(float2 st, float2 pos)
 #endif
 
 	int2 uv = (PS_DEPTH_AT_PIXEL != 0) ? int2(pos) : int2(uv_f);
+#if PS_DEPTH_AT_PIXEL && PS_REGION_RECT
+	uv += int2(STRange.xy);
+#endif
 	float4 t = (float4)(0.0f);
 
 	if (PS_TALES_OF_ABYSS_HLE == 1)

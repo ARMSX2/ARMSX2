@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "gs_hw_draw_harness.h"
+#include "GS/Renderers/HW/GSDepthCopy.h"
 
 using namespace GSHWDrawHarness;
 
@@ -10,7 +11,8 @@ namespace
 	class GSDepthShuffle : public Fixture
 	{
 	protected:
-		void Draw(float scale, int offset = 0, bool linear = false, bool region = false)
+		void Draw(float scale, int offset = 0, bool linear = false, bool region = false,
+			int height = 896)
 		{
 			GSConfig.UpscaleMultiplier = scale;
 			BringUp();
@@ -60,7 +62,7 @@ namespace
 					for (int x = 0; x < 512; x += 16)
 					{
 						p.Vertex((x + 8) * 16, 0, 0, x * 16 + 8, offset * 16 + 8);
-						p.Vertex((x + 16) * 16, 896 * 16 - 9, 0, (x + 8) * 16 + 8, (896 + offset) * 16 - 1);
+						p.Vertex((x + 16) * 16, height * 16 - 9, 0, (x + 8) * 16 + 8, (height + offset) * 16 - 1);
 					}
 				}
 				else
@@ -84,12 +86,62 @@ TEST_F(GSDepthShuffle, FractionalCopyReadsItsOwnColumn)
 	EXPECT_TRUE(m_device->m_ps.depth_at_pixel);
 }
 
-TEST_F(GSDepthShuffle, OffsetCopyKeepsItsCoordinates)
+TEST_F(GSDepthShuffle, OffsetPastBottomKeepsItsCoordinates)
 {
 	ASSERT_NO_FATAL_FAILURE(Draw(1.25f, 8));
 	EXPECT_FALSE(m_device->m_ps.depth_at_pixel);
 	EXPECT_EQ(m_device->m_verts.front().U, 0);
 	EXPECT_EQ(m_device->m_verts.front().V, 4 * 16);
+}
+
+TEST_F(GSDepthShuffle, TranslatedToLastRow)
+{
+	ASSERT_NO_FATAL_FAILURE(Draw(1.25f, 8, false, false, 888));
+	EXPECT_TRUE(m_device->m_ps.depth_at_pixel);
+	EXPECT_TRUE(m_device->m_ps.region_rect);
+	EXPECT_EQ(m_device->m_cb_ps.STRange.y, 5);
+}
+
+TEST_F(GSDepthShuffle, FractionalDisplacementKeepsTheSampler)
+{
+	ASSERT_NO_FATAL_FAILURE(Draw(1.75f, 4, false, false, 892));
+	EXPECT_FALSE(m_device->m_ps.depth_at_pixel);
+}
+
+TEST(GSDepthCopy, TranslatedQuadrants)
+{
+	const GSVector4 dst(0, 0, 256, 256);
+	for (float scale : {1.25f, 1.5f, 1.75f, 2.0f, 3.0f})
+	{
+		const int side = static_cast<int>(512 * scale);
+		for (int x : {0, 256})
+			for (int y : {0, 256})
+			{
+				GSVector4 offset;
+				ASSERT_TRUE(GSDepthCopy::GetOffset(dst, dst + GSVector4(x, 0, x, 0),
+					GSVector4i(0, y, 512, 512), GSVector2i(side, side), scale, offset));
+				EXPECT_EQ(offset.x + side / 2 - 1, (x ? side : side / 2) - 1);
+				EXPECT_EQ(offset.y + side / 2 - 1, (y ? side : side / 2) - 1);
+			}
+	}
+}
+
+TEST(GSDepthCopy, RequiresContainedOneToOneMapping)
+{
+	const GSVector4 uv(0, 0, 256, 256);
+	const GSVector4i region(0, 256, 512, 512);
+	const GSVector2i size(640, 640);
+	GSVector4 offset;
+	EXPECT_TRUE(GSDepthCopy::GetOffset(GSVector4(4, 0, 260, 256), uv, region, size, 1.25f, offset));
+	EXPECT_EQ(offset.x, -5);
+	EXPECT_EQ(offset.y, 320);
+	EXPECT_FALSE(GSDepthCopy::GetOffset(GSVector4(0, 0, 255, 256), uv, region, size, 1.25f, offset));
+	EXPECT_FALSE(GSDepthCopy::GetOffset(uv, uv, region, GSVector2i(640, 639), 1.25f, offset));
+	EXPECT_FALSE(GSDepthCopy::GetOffset(uv, uv, GSVector4i(0, 1, 512, 512), size, 1.25f, offset));
+	EXPECT_FALSE(GSDepthCopy::GetOffset(GSVector4(0, 1, 256, 257), uv, GSVector4i(0, 1, 512, 512), size, 1.25f, offset));
+	const GSVector4 reversed(256, 0, 0, 256);
+	EXPECT_FALSE(GSDepthCopy::GetOffset(reversed, reversed, region, size, 1.25f, offset));
+	EXPECT_FALSE(GSDepthCopy::GetOffset(uv, uv, GSVector4i(0, 256, 512, 511), size, 1.25f, offset));
 }
 
 TEST_F(GSDepthShuffle, RegionClampKeepsTheSampler)

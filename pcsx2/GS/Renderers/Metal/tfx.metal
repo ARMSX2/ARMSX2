@@ -1021,6 +1021,8 @@ struct PSMain
 			uv_f = clamp(uv_f + cb.st_range.xy, cb.st_range.xy, cb.st_range.zw);
 
 		ushort2 uv = PS_DEPTH_AT_PIXEL ? ushort2(in.p.xy) : ushort2(uv_f);
+		if (PS_DEPTH_AT_PIXEL && PS_REGION_RECT)
+			uv = ushort2(int2(uv) + int2(cb.st_range.xy));
 		float4 t = float4(0);
 
 		if (PS_TALES_OF_ABYSS_HLE)
