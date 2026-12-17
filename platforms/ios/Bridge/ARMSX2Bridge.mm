@@ -92,6 +92,17 @@ static void ARMSX2EnumerateLocalGameImages(NSString* root, void (^block)(NSStrin
     }
 }
 
+// Documents/hostfs is Android's hostfs folder: an extracted disc for host: with its ELF somewhere inside.
+// Only the ELFs are games; the disc's own files are data. Names go through Documents, which
+// ARMSX2ResolveISOPath already searches.
+static void ARMSX2EnumerateHostfsELFs(NSString* documents, void (^block)(NSString* absolutePath, NSString* relativeName))
+{
+    ARMSX2EnumerateLocalGameImages([documents stringByAppendingPathComponent:@"hostfs"], ^(NSString* absolutePath, NSString* relativeName) {
+        if ([relativeName.pathExtension.lowercaseString isEqualToString:@"elf"])
+            block(absolutePath, [@"hostfs" stringByAppendingPathComponent:relativeName]);
+    });
+}
+
 static NSArray<NSString*>* ARMSX2GameDataTokensForEntry(NSString* isoName, const GameList::Entry& entry)
 {
     NSMutableOrderedSet<NSString*>* tokens = [NSMutableOrderedSet orderedSet];
@@ -254,6 +265,11 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
         [seen addObject:relativeName];
     });
     NSString *docsPath = [self documentsDirectory];
+    ARMSX2EnumerateHostfsELFs(docsPath, ^(NSString* absolutePath, NSString* relativeName) {
+        if ([seen containsObject:relativeName]) return;
+        [isos addObject:relativeName];
+        [seen addObject:relativeName];
+    });
     scanDir(docsPath);
 
     return isos;
@@ -295,6 +311,9 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     };
 
     ARMSX2EnumerateLocalGameImages([self isoDirectory], ^(NSString* absolutePath, NSString* relativeName) {
+        addPathWithName(absolutePath, relativeName, NO, @"On My iPhone", YES);
+    });
+    ARMSX2EnumerateHostfsELFs([self documentsDirectory], ^(NSString* absolutePath, NSString* relativeName) {
         addPathWithName(absolutePath, relativeName, NO, @"On My iPhone", YES);
     });
     scanLocalDir([self documentsDirectory], @"On My iPhone");

@@ -51,7 +51,7 @@ static void SetupIOSDirectories(const std::string& dataRoot)
     const char* dirs[] = {"bios", "iso", "logs", "memcards", "savestates",
                           "snaps", "cheats", "patches", "cache", "covers",
                           "gamesettings", "textures", "inputprofiles", "videos",
-                          "inis", "resources"};
+                          "inis", "resources", "hostfs"};
     mkdir(dataRoot.c_str(), 0755);
     for (auto d : dirs)
         mkdir((dataRoot + "/" + d).c_str(), 0755);
