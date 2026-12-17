@@ -161,6 +161,12 @@ ARMSX2RAStateKey const ARMSX2RAStateKeyAchievementType = @"achievementType";
 ARMSX2RAStateKey const ARMSX2RAStateKeyUnlockTime = @"unlockTime";
 ARMSX2RAStateKey const ARMSX2RAStateKeyRarity = @"rarity";
 ARMSX2RAStateKey const ARMSX2RAStateKeyRarityHardcore = @"rarityHardcore";
+ARMSX2RAStateKey const ARMSX2RAStateKeyUser = @"user";
+ARMSX2RAStateKey const ARMSX2RAStateKeyScore = @"score";
+ARMSX2RAStateKey const ARMSX2RAStateKeyRank = @"rank";
+ARMSX2RAStateKey const ARMSX2RAStateKeySubmitted = @"submitted";
+ARMSX2RAStateKey const ARMSX2RAStateKeyIsSelf = @"isSelf";
+ARMSX2RAStateKey const ARMSX2RAStateKeyLowerIsBetter = @"lowerIsBetter";
 
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName = @"name";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyPath = @"path";

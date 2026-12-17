@@ -30,6 +30,7 @@
 #include "common/SettingsInterface.h"
 #include "common/SmallString.h"
 #include "common/StringUtil.h"
+#include "common/Threading.h"
 #include "common/Timer.h"
 
 #include "IconsPromptFont.h"
@@ -4545,6 +4546,134 @@ bool Achievements::GetCurrentSubsets(std::vector<SubsetInfo>* subsets)
 
 	rc_client_destroy_subset_list(list);
 	return true;
+}
+
+bool Achievements::GetCurrentLeaderboards(std::vector<LeaderboardInfo>* leaderboards)
+{
+	auto lock = GetLock();
+	leaderboards->clear();
+	if (!s_client || !HasActiveGame())
+		return false;
+
+	rc_client_leaderboard_list_t* list = rc_client_create_leaderboard_list(s_client, RC_CLIENT_LEADERBOARD_LIST_GROUPING_NONE);
+	if (!list)
+		return false;
+
+	for (u32 b = 0; b < list->num_buckets; b++)
+	{
+		const rc_client_leaderboard_bucket_t& bucket = list->buckets[b];
+		if (bucket.bucket_type == RC_CLIENT_LEADERBOARD_BUCKET_UNSUPPORTED)
+			continue;
+		for (u32 i = 0; i < bucket.num_leaderboards; i++)
+		{
+			const rc_client_leaderboard_t* lboard = bucket.leaderboards[i];
+			LeaderboardInfo info;
+			info.title = lboard->title ? lboard->title : "";
+			info.description = lboard->description ? lboard->description : "";
+			info.id = lboard->id;
+			info.subset_id = bucket.subset_id;
+			info.lower_is_better = lboard->lower_is_better != 0;
+			leaderboards->push_back(std::move(info));
+		}
+	}
+
+	rc_client_destroy_leaderboard_list(list);
+	return true;
+}
+
+bool Achievements::FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
+	u32* total_entries, Error* error)
+{
+	// Shared with the callback, which can run after this returns: on a timeout, or when rcheevos had no
+	// free handle slot and returned null with the request still in flight. Both sides touch it under the lock.
+	struct Request
+	{
+		std::vector<LeaderboardEntry> entries;
+		u32 total_entries = 0;
+		std::string error;
+		bool done = false;
+		bool ok = false;
+	};
+	const auto request = std::make_shared<Request>();
+
+	const auto callback = [](int result, const char* error_message, rc_client_leaderboard_entry_list_t* list,
+							  rc_client_t* client, void* userdata) {
+		const std::unique_ptr<std::shared_ptr<Request>> owner(static_cast<std::shared_ptr<Request>*>(userdata));
+		Request* req = owner->get();
+		req->done = true;
+		if (result != RC_OK || !list)
+		{
+			req->error = error_message ? error_message : "Leaderboard download failed.";
+			if (list)
+				rc_client_destroy_leaderboard_entry_list(list);
+			return;
+		}
+
+		const rc_client_user_t* user = rc_client_get_user_info(client);
+		req->total_entries = list->total_entries;
+		for (u32 i = 0; i < list->num_entries; i++)
+		{
+			const rc_client_leaderboard_entry_t& e = list->entries[i];
+			LeaderboardEntry entry;
+			entry.user = e.user ? e.user : "";
+			entry.score = e.display;
+			entry.rank = e.rank;
+			entry.submitted = static_cast<s64>(e.submitted);
+			entry.is_self = static_cast<s32>(i) == list->user_index ||
+							(user && user->username && e.user && StringUtil::Strcasecmp(user->username, e.user) == 0);
+			req->entries.push_back(std::move(entry));
+		}
+		rc_client_destroy_leaderboard_entry_list(list);
+		req->ok = true;
+	};
+
+	rc_client_t* client;
+	{
+		auto lock = GetLock();
+		client = s_client;
+		if (!client || !HasActiveGame())
+		{
+			Error::SetString(error, "No game is active.");
+			return false;
+		}
+		// Never aborted: the callback is what frees its copy of the request.
+		auto* owner = new std::shared_ptr<Request>(request);
+		if (first)
+			rc_client_begin_fetch_leaderboard_entries(client, leaderboard_id, first, count, callback, owner);
+		else
+			rc_client_begin_fetch_leaderboard_entries_around_user(client, leaderboard_id, count, callback, owner);
+	}
+
+	// Poll here rather than hold the lock across the request: the game keeps running meanwhile.
+	Common::Timer timer;
+	for (;;)
+	{
+		{
+			auto lock = GetLock();
+			if (request->done)
+			{
+				*entries = std::move(request->entries);
+				*total_entries = request->total_entries;
+				if (!request->ok)
+					Error::SetString(error, request->error);
+				return request->ok;
+			}
+			if (s_client != client)
+			{
+				Error::SetString(error, "RetroAchievements was restarted.");
+				return false;
+			}
+			if (timer.GetTimeSeconds() > 20.0)
+			{
+				Error::SetString(error, "The leaderboard request timed out.");
+				return false;
+			}
+			// Completing a game load here would run its callback off the CPU thread.
+			if (!s_load_game_request)
+				s_http_downloader->PollRequests();
+		}
+		Threading::Sleep(20);
+	}
 }
 
 bool Achievements::GetOverlayIndicators(OverlayIndicators* indicators)

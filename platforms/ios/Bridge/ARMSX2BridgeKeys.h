@@ -163,6 +163,12 @@ extern ARMSX2RAStateKey const ARMSX2RAStateKeyAchievementType;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyUnlockTime;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyRarity;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyRarityHardcore;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyUser;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyScore;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyRank;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeySubmitted;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyIsSelf;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyLowerIsBetter;
 
 typedef NSString *ARMSX2GameLibraryKey NS_TYPED_ENUM;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName;
