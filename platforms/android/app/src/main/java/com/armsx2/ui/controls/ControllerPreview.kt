@@ -109,15 +109,17 @@ private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
 /** The axis each stick and trigger reads on this pad: the user's pick, or Auto and what it resolves to. */
 @Composable
 private fun AxisMappingReadings() {
-    val r = AxisMapping.resolve(ControllerPreviewState.deviceId.intValue)
+    val pad = AxisMapping.device(ControllerPreviewState.deviceId.intValue)
+    val picks = AxisMapping.overrides(pad.descriptor)
+    val r = AxisResolver.resolve(pad, picks)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(str("pad.section.axes"), style = MaterialTheme.typography.titleSmall)
-        Reading(str("pad.axes.leftStickX"), AxisMapping.display(AxisMapping.leftStickX(), r.leftX))
-        Reading(str("pad.axes.leftStickY"), AxisMapping.display(AxisMapping.leftStickY(), r.leftY))
-        Reading(str("pad.axes.rightStickX"), AxisMapping.display(AxisMapping.rightStickX(), r.rightX))
-        Reading(str("pad.axes.rightStickY"), AxisMapping.display(AxisMapping.rightStickY(), r.rightY))
-        Reading(str("pad.axes.leftTrigger"), AxisMapping.display(AxisMapping.leftTrigger(), r.leftTrigger))
-        Reading(str("pad.axes.rightTrigger"), AxisMapping.display(AxisMapping.rightTrigger(), r.rightTrigger))
+        Reading(str("pad.axes.leftStickX"), AxisMapping.display(picks.leftX, r.leftX))
+        Reading(str("pad.axes.leftStickY"), AxisMapping.display(picks.leftY, r.leftY))
+        Reading(str("pad.axes.rightStickX"), AxisMapping.display(picks.rightX, r.rightX))
+        Reading(str("pad.axes.rightStickY"), AxisMapping.display(picks.rightY, r.rightY))
+        Reading(str("pad.axes.leftTrigger"), AxisMapping.display(picks.leftTrigger, r.leftTrigger))
+        Reading(str("pad.axes.rightTrigger"), AxisMapping.display(picks.rightTrigger, r.rightTrigger))
         val conflicts = AxisResolver.duplicates(r)
         if (conflicts.isNotEmpty()) {
             val labels = mapOf(

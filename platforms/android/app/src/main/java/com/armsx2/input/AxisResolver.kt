@@ -18,8 +18,9 @@ object AxisResolver {
     /** A pad axis's reported range. */
     data class Range(val min: Float, val max: Float)
 
-    /** What a pad exposes: the axes it has with their ranges, and its vendor id. */
-    data class Device(val ranges: Map<Int, Range>, val vendorId: Int = 0) {
+    /** What a pad exposes: the axes it has with their ranges, and its vendor id. [descriptor] is which
+     *  pad it is (InputDevice.descriptor), null when Android has no such device. */
+    data class Device(val ranges: Map<Int, Range>, val vendorId: Int = 0, val descriptor: String? = null) {
         fun has(axis: Int) = axis >= 0 && ranges.containsKey(axis)
         fun min(axis: Int): Float? = ranges[axis]?.min
     }
@@ -49,6 +50,18 @@ object AxisResolver {
             Slot.RightY -> copy(rightY = value)
             Slot.LeftTrigger -> copy(leftTrigger = value)
             Slot.RightTrigger -> copy(rightTrigger = value)
+        }
+
+        /** As one preference value: the axes in [Slot] order. */
+        fun encode(): String = Slot.entries.joinToString(",") { get(it).toString() }
+
+        companion object {
+            /** What [encode] wrote; everything on Auto for anything else. */
+            fun decode(saved: String?): Overrides {
+                val axes = saved?.split(',')?.map { it.toIntOrNull() ?: return Overrides() }
+                if (axes?.size != Slot.entries.size) return Overrides()
+                return Slot.entries.foldIndexed(Overrides()) { i, o, slot -> o.with(slot, axes[i]) }
+            }
         }
     }
 

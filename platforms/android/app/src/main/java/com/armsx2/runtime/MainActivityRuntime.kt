@@ -5183,52 +5183,35 @@ open class MainActivityRuntime : ComponentActivity() {
     // R3 bound fine, because R3 is a KEYCODE and not an axis. That asymmetry is exactly what
     // was reported. InputDevice.getDevice() is a binder call and motion events arrive far too
     // often to query per event, hence the cache.
-    // What this pad exposes, resolved once per device (InputDevice.getDevice is a binder call and
-    // motion events are far too frequent for it). Feeds the one AxisResolver the preview also uses.
-    // Keyed by the SonyPadLayout correction too: the pad's corrected axes replace the raw ones.
-    private val axisDeviceCache =
-        HashMap<Int, Pair<com.armsx2.input.SonyPadLayout.Layout?, com.armsx2.input.AxisResolver.Device>>()
-    private fun axisDevice(deviceId: Int): com.armsx2.input.AxisResolver.Device {
+    //
+    // One pad's axes, worked out once by the AxisResolver the preview also uses. Good until the
+    // player's picks for the pad or its SonyPadLayout correction change, or Android reports a change.
+    private class PadAxes(
+        val layout: com.armsx2.input.SonyPadLayout.Layout?,
+        val pad: com.armsx2.input.AxisResolver.Device,
+        val picks: com.armsx2.input.AxisResolver.Overrides,
+    ) {
+        private val resolved = com.armsx2.input.AxisResolver.resolve(pad, picks)
+        val leftStick = resolved.leftX to resolved.leftY
+        val rightStick = resolved.rightX to resolved.rightY
+        val leftTrigger = autoTrigger(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_Z)
+        val rightTrigger = autoTrigger(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS, MotionEvent.AXIS_RZ)
+
+        private fun autoTrigger(modern: Int, legacy: Int, raw: Int) =
+            Triple(modern, legacy, if (pad.min(raw)?.let { it >= 0f } == true) raw else -1)
+    }
+    private val padAxesCache = HashMap<Int, PadAxes>()
+    private fun padAxes(deviceId: Int): PadAxes {
         val layout = com.armsx2.input.SonyPadLayout.layoutOf(deviceId)
-        val cached = axisDeviceCache[deviceId]
-        if (cached != null && cached.first == layout) return cached.second
-        val dev = com.armsx2.input.AxisMapping.device(deviceId)
-        axisDeviceCache[deviceId] = layout to dev
-        autoRightPairCache.remove(deviceId)
-        return dev
+        val cached = padAxesCache[deviceId]?.takeIf { it.layout == layout }
+        val pad = cached?.pad ?: com.armsx2.input.AxisMapping.device(deviceId)
+        val picks = com.armsx2.input.AxisMapping.overrides(pad.descriptor)
+        if (cached != null && cached.picks === picks) return cached
+        return PadAxes(layout, pad, picks).also { padAxesCache[deviceId] = it }
     }
 
-    private fun forgetControllerAxes(deviceId: Int) {
-        axisDeviceCache.remove(deviceId)
-        autoRightPairCache.remove(deviceId)
-        triggerAxisCache.remove(deviceId * 2)
-        triggerAxisCache.remove(deviceId * 2 + 1)
-    }
-
-    // The pad's detected right-stick pair, resolved once per device (the drift-prone part lives in
-    // AxisResolver, shared with the preview). The trivial per-axis pick below runs per event, so it
-    // stays allocation-free.
-    private val autoRightPairCache = HashMap<Int, Pair<Int, Int>>()
-    private fun leftStickAxes(deviceId: Int): Pair<Int, Int> {
-        val dev = axisDevice(deviceId)
-        val lx = com.armsx2.input.AxisMapping.leftStickX()
-        val ly = com.armsx2.input.AxisMapping.leftStickY()
-        return (if (lx != com.armsx2.input.AxisResolver.AUTO && dev.has(lx)) lx else MotionEvent.AXIS_X) to
-            (if (ly != com.armsx2.input.AxisResolver.AUTO && dev.has(ly)) ly else MotionEvent.AXIS_Y)
-    }
-
-    private fun rightStickAxes(deviceId: Int): Pair<Int, Int> {
-        val dev = axisDevice(deviceId)
-        val auto = autoRightPairCache.getOrPut(deviceId) {
-            com.armsx2.input.AxisResolver.autoRightPair(dev)
-        }
-        // Either override wins on its own when this pad exposes that axis; otherwise fall back to
-        // the pad's own layout, so a global pick cannot leave another pad's stick dead.
-        val rx = com.armsx2.input.AxisMapping.rightStickX()
-        val ry = com.armsx2.input.AxisMapping.rightStickY()
-        return (if (rx != com.armsx2.input.AxisResolver.AUTO && dev.has(rx)) rx else auto.first) to
-            (if (ry != com.armsx2.input.AxisResolver.AUTO && dev.has(ry)) ry else auto.second)
-    }
+    private fun leftStickAxes(deviceId: Int): Pair<Int, Int> = padAxes(deviceId).leftStick
+    private fun rightStickAxes(deviceId: Int): Pair<Int, Int> = padAxes(deviceId).rightStick
 
     // Which axes carry the [left]/right trigger on this pad: LTRIGGER/RTRIGGER (modern),
     // BRAKE/GAS (older Moga, some BT mappings), or plain Z/RZ when Android has no vendor key
@@ -5236,20 +5219,9 @@ open class MainActivityRuntime : ComponentActivity() {
     // plain Xbox controller on BOTH. Only a 0..1 range qualifies (a stick axis spans -1..1), so
     // a standard pad's right stick is never taken for a trigger; -1 = absent. The left side had
     // no such fallback, so on those pads LT was read by nothing at all. One resolver for capture
-    // AND gameplay, so a bind can't capture an axis gameplay doesn't read. Cached:
-    // InputDevice.getDevice is a binder call and motion events are far too frequent for it.
-    private val triggerAxisCache = HashMap<Int, Triple<Int, Int, Int>>()
-    private fun triggerAxes(deviceId: Int, left: Boolean): Triple<Int, Int, Int> {
-        return triggerAxisCache.getOrPut(deviceId * 2 + (if (left) 0 else 1)) {
-            val dev = axisDevice(deviceId)
-            val raw = if (left) MotionEvent.AXIS_Z else MotionEvent.AXIS_RZ
-            Triple(
-                if (left) MotionEvent.AXIS_LTRIGGER else MotionEvent.AXIS_RTRIGGER,
-                if (left) MotionEvent.AXIS_BRAKE else MotionEvent.AXIS_GAS,
-                if (dev.min(raw)?.let { it >= 0f } == true) raw else -1,
-            )
-        }
-    }
+    // AND gameplay, so a bind can't capture an axis gameplay doesn't read.
+    private fun triggerAxes(deviceId: Int, left: Boolean): Triple<Int, Int, Int> =
+        padAxes(deviceId).let { if (left) it.leftTrigger else it.rightTrigger }
 
     /** 0..1 travel on the [left]/right trigger — highest of the candidate axes, negatives
      *  clamped (some pads idle an unused trigger axis at -1). Returns **-1 when the pad has no
@@ -5259,16 +5231,11 @@ open class MainActivityRuntime : ComponentActivity() {
     private fun triggerTravel(ev: MotionEvent, left: Boolean): Float {
         // A user-chosen axis (e.g. RZ, which rests at -1 on many pads) may be SIGNED. Normalise it
         // from its own reported range so rest reads 0 and full press reads 1 — the same 0..1 travel
-        // the auto-detected trigger axes give. Range lookup is a binder call, so it is cached.
-        val override = if (left) com.armsx2.input.AxisMapping.leftTrigger()
-            else com.armsx2.input.AxisMapping.rightTrigger()
-        if (override != com.armsx2.input.AxisResolver.AUTO) {
-            val dev = axisDevice(ev.deviceId)
-            // A pick the pad does not expose falls through to the pad's own trigger axes rather
-            // than reading a phantom axis that is always 0.
-            if (dev.has(override))
-                return com.armsx2.input.AxisResolver.normalizeTrigger(ev.getAxisValue(override), dev.ranges[override])
-        }
+        // the auto-detected trigger axes give. A pick the pad does not have falls through to those.
+        val axes = padAxes(ev.deviceId)
+        val pick = if (left) axes.picks.leftTrigger else axes.picks.rightTrigger
+        if (axes.pad.has(pick))
+            return com.armsx2.input.AxisResolver.normalizeTrigger(ev.getAxisValue(pick), axes.pad.ranges[pick])
         val (a, b, c) = triggerAxes(ev.deviceId, left)
         if (!deviceHasTriggerAxis(ev.deviceId, left))
             return -1f
@@ -6506,19 +6473,19 @@ open class MainActivityRuntime : ComponentActivity() {
     private val inputDeviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
             com.armsx2.input.SonyPadLayout.forget(deviceId)
-            forgetControllerAxes(deviceId)
+            padAxesCache.remove(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceChanged(deviceId: Int) {
             com.armsx2.input.SonyPadLayout.forget(deviceId)
             triggerAxisKeys.forgetDevice(deviceId)
-            forgetControllerAxes(deviceId)
+            padAxesCache.remove(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceRemoved(deviceId: Int) {
             com.armsx2.input.SonyPadLayout.forget(deviceId, removed = true)
             triggerAxisKeys.forgetDevice(deviceId)
-            forgetControllerAxes(deviceId)
+            padAxesCache.remove(deviceId)
             com.armsx2.input.PadRouter.forgetDevice(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }

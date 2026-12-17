@@ -8,16 +8,14 @@ import android.view.MotionEvent
 import com.armsx2.runtime.MainActivityRuntime
 
 /**
- * User-overridable axis mapping for sticks and triggers. When an override is set (not
- * [AxisResolver.AUTO]), it takes precedence over the auto-detected axis.
+ * The axes the player picked for a controller's sticks and triggers, in place of the ones
+ * [AxisResolver] detects ([AxisResolver.AUTO]).
+ *
+ * Saved per controller, by InputDevice.descriptor as [PadRouter] keeps its pins: the axis that is the
+ * left trigger on one pad is the right stick on the next.
  */
 object AxisMapping {
-    const val PREF_LEFT_STICK_X = "axis.leftStickX"
-    const val PREF_LEFT_STICK_Y = "axis.leftStickY"
-    const val PREF_RIGHT_STICK_X = "axis.rightStickX"
-    const val PREF_RIGHT_STICK_Y = "axis.rightStickY"
-    const val PREF_LEFT_TRIGGER = "axis.leftTrigger"
-    const val PREF_RIGHT_TRIGGER = "axis.rightTrigger"
+    private const val PREF_PREFIX = "axis_mapping:"
 
     /** All axes the user can pick from, with their MotionEvent constants. */
     val AVAILABLE_AXES = listOf(
@@ -38,38 +36,24 @@ object AxisMapping {
     fun axisName(axis: Int): String =
         AVAILABLE_AXES.firstOrNull { it.first == axis }?.second ?: "AXIS_$axis"
 
-    fun leftStickX(): Int = MainActivityRuntime.prefs.getInt(PREF_LEFT_STICK_X, AxisResolver.AUTO)
-    fun leftStickY(): Int = MainActivityRuntime.prefs.getInt(PREF_LEFT_STICK_Y, AxisResolver.AUTO)
-    fun rightStickX(): Int = MainActivityRuntime.prefs.getInt(PREF_RIGHT_STICK_X, AxisResolver.AUTO)
-    fun rightStickY(): Int = MainActivityRuntime.prefs.getInt(PREF_RIGHT_STICK_Y, AxisResolver.AUTO)
-    fun leftTrigger(): Int = MainActivityRuntime.prefs.getInt(PREF_LEFT_TRIGGER, AxisResolver.AUTO)
-    fun rightTrigger(): Int = MainActivityRuntime.prefs.getInt(PREF_RIGHT_TRIGGER, AxisResolver.AUTO)
+    private val picks = HashMap<String, AxisResolver.Overrides>()
+    private val allAuto = AxisResolver.Overrides()
 
-    fun setLeftStickX(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_LEFT_STICK_X, v).apply() }
-    fun setLeftStickY(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_LEFT_STICK_Y, v).apply() }
-    fun setRightStickX(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_RIGHT_STICK_X, v).apply() }
-    fun setRightStickY(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_RIGHT_STICK_Y, v).apply() }
-    fun setLeftTrigger(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_LEFT_TRIGGER, v).apply() }
-    fun setRightTrigger(v: Int) { MainActivityRuntime.prefs.edit().putInt(PREF_RIGHT_TRIGGER, v).apply() }
-
-    /** Every override at once; [AxisResolver.AUTO] = Auto per control. */
-    fun overrides(): AxisResolver.Overrides = AxisResolver.Overrides(
-        leftX = leftStickX(), leftY = leftStickY(),
-        rightX = rightStickX(), rightY = rightStickY(),
-        leftTrigger = leftTrigger(), rightTrigger = rightTrigger(),
-    )
-
-    /** Persist every override at once (used by the picker's hand-over and Reset all). */
-    fun set(o: AxisResolver.Overrides) {
-        MainActivityRuntime.prefs.edit()
-            .putInt(PREF_LEFT_STICK_X, o.leftX).putInt(PREF_LEFT_STICK_Y, o.leftY)
-            .putInt(PREF_RIGHT_STICK_X, o.rightX).putInt(PREF_RIGHT_STICK_Y, o.rightY)
-            .putInt(PREF_LEFT_TRIGGER, o.leftTrigger).putInt(PREF_RIGHT_TRIGGER, o.rightTrigger)
-            .apply()
+    /** The picks for one controller. Asked for on every motion event, so each is read from the
+     *  preferences once. UI thread only. */
+    fun overrides(descriptor: String?): AxisResolver.Overrides {
+        if (descriptor == null) return allAuto
+        return picks.getOrPut(descriptor) {
+            AxisResolver.Overrides.decode(MainActivityRuntime.prefs.getString(PREF_PREFIX + descriptor, null))
+        }
     }
 
-    /** Put every control back on Auto. */
-    fun resetAll() = set(AxisResolver.Overrides())
+    fun set(descriptor: String, o: AxisResolver.Overrides) {
+        picks[descriptor] = o
+        val edit = MainActivityRuntime.prefs.edit()
+        if (o == allAuto) edit.remove(PREF_PREFIX + descriptor) else edit.putString(PREF_PREFIX + descriptor, o.encode())
+        edit.apply()
+    }
 
     /** What [deviceId] (-1 = no pad) exposes, so the shared resolver needs no Android calls.
      *  Corrected PlayStation pads (SonyPadLayout.fixMotion) have the corrected axes and ranges. */
@@ -93,7 +77,7 @@ object AxisMapping {
                 ranges[axis] = AxisResolver.Range(r.min, r.max)
             }
         }
-        return AxisResolver.Device(ranges, dev.vendorId)
+        return AxisResolver.Device(ranges, dev.vendorId, dev.descriptor)
     }
 
     private val CANDIDATE_AXES = intArrayOf(
@@ -103,13 +87,6 @@ object AxisMapping {
         MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS,
         MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
     )
-
-    /**
-     * What each control reads right now on [deviceId], from the same [AxisResolver] the runtime
-     * uses — so the preview and gameplay cannot drift apart.
-     */
-    fun resolve(deviceId: Int): AxisResolver.Resolved =
-        AxisResolver.resolve(device(deviceId), overrides())
 
     /** A control's mapping for display: the chosen axis, or "Auto (resolved)" when auto. */
     fun display(override: Int, resolved: Int): String {

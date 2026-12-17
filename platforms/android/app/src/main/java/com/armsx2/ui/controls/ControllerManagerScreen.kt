@@ -194,7 +194,7 @@ private fun ControllerBindings(state: ControllerManagerUiState, viewModel: Contr
             },
         )
         if (state.section == ControllerSection.Axes) {
-            AxisMappingPanel(Modifier.fillMaxWidth())
+            AxisMappingPanel(state.pads, Modifier.fillMaxWidth())
         } else if (state.section == ControllerSection.Profiles) {
             ProfilePanel(state, viewModel)
         } else if (state.section == ControllerSection.Buttons) {
