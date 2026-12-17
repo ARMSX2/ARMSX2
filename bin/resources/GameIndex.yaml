@@ -11800,6 +11800,8 @@ SCUS-97276:
   name: "NFL GameDay 2004"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SCUS-97277:
   name: "NCAA GameBreaker 2004"
   region: "NTSC-U"
@@ -11912,6 +11914,8 @@ SCUS-97330:
   name: "Jak 3"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - InstantDMAHack # Fixes holes in face geometry.
   gsHWFixes:
@@ -12505,6 +12509,8 @@ SCUS-97472:
   compat: 5
   roundModes:
     eeRoundMode: 3 # Prevents Wander from moving when charging the floor.
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes water color.
     halfPixelOffset: 5 # Fixes misalignments and borders on side.
@@ -13238,6 +13244,8 @@ SLAJ-25006:
 SLAJ-25007:
   name: "NBA 2K3"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
 SLAJ-25008:
   name: "Initial D - Special Stage"
   region: "NTSC-Unk"
@@ -17514,6 +17522,8 @@ SLES-51232:
   compat: 5
   gameFixes:
     - XGKickHack # Fixes black models on certain games in World Tour.
+  speedHacks:
+    dynamicPacing: 1
 SLES-51233:
   name: "Dragon Ball Z - Budokai"
   region: "PAL-M4"
@@ -17800,14 +17810,20 @@ SLES-51333:
 SLES-51339:
   name: "NFL 2K3"
   region: "PAL-E"
+  speedHacks:
+    dynamicPacing: 1
 SLES-51340:
   name: "NBA 2K3"
   region: "PAL-E"
+  speedHacks:
+    dynamicPacing: 1
 SLES-51341:
   name: "NHL 2K3"
   region: "PAL-E"
   gsHWFixes:
     recommendedBlendingLevel: 3 # Fixes icerink color.
+  speedHacks:
+    dynamicPacing: 1
 SLES-51343:
   name: "Galerians - Ash"
   region: "PAL-M5"
@@ -17945,6 +17961,8 @@ SLES-51387:
 SLES-51388:
   name: "Sega Bass Fishing Duel"
   region: "PAL-M5"
+  speedHacks:
+    dynamicPacing: 1
 SLES-51390:
   name: "FightBox"
   region: "PAL-E"
@@ -20867,6 +20885,8 @@ SLES-52568:
   compat: 5
   gameFixes:
     - XGKickHack # Fixes bad geometry.
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     roundSprite: 1 # Fixes depth lines + shadows misalignment.
     PCRTCOverscan: 1 # Fixes offscreen image.
@@ -25445,6 +25465,8 @@ SLES-53998:
   name: "OutRun 2006 - Coast 2 Coast"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Reduces post-processing misalignment.
     halfPixelOffset: 2 # Fixes bloom misalignment still a bit misaligned.
@@ -38543,6 +38565,8 @@ SLPM-62235:
   name-sort: "げっとばす ばとる"
   name-en: "GetBass Battle"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-62236:
   name: "パワースマッシュ2"
   name-sort: "ぱわーすまっしゅ2"
@@ -38551,6 +38575,8 @@ SLPM-62236:
   compat: 5
   gameFixes:
     - XGKickHack # Fixes black models on certain games in World Tour.
+  speedHacks:
+    dynamicPacing: 1
 SLPM-62237:
   name: "学園都市ヴァラノワール [限定版]"
   name-sort: "がくえんとし ゔぁらのわーる [げんていばん]"
@@ -38706,6 +38732,8 @@ SLPM-62265:
   region: "NTSC-J"
   gameFixes:
     - XGKickHack # Fixes black models on certain games in World Tour.
+  speedHacks:
+    dynamicPacing: 1
 SLPM-62266:
   name: "桃太郎電鉄11 ブラックボンビー出現の巻"
   name-sort: "ももたろうでんてつ11 ぶらっくぼんびーしゅつげんのまき"
@@ -39359,6 +39387,8 @@ SLPM-62394:
   region: "NTSC-J"
   gameFixes:
     - XGKickHack # Fixes black models on certain games in World Tour.
+  speedHacks:
+    dynamicPacing: 1
 SLPM-62395:
   name: "SIMPLE2000シリーズ Vol.37 THE シューティング ～ダブル紫炎龍～"
   name-sort: "しんぷる2000しりーず Vol.  37 THEしゅーてぃんぐ だぶるしえんりゅう"
@@ -42221,6 +42251,8 @@ SLPM-65111:
   name-sort: "NFL 2K2"
   name-en: "NFL 2K2"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-65113:
   name: "Splashdown"
   name-sort: "すぷらっしゅだうん"
@@ -42347,6 +42379,8 @@ SLPM-65135:
   name-sort: "NBA 2K2"
   name-en: "NBA 2K2"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-65136:
   name: "夏色の砂時計 [通常版]"
   name-sort: "なついろのすなどけい [つうじょうばん]"
@@ -42858,6 +42892,8 @@ SLPM-65224:
   name-sort: "NFL 2K3"
   name-en: "NFL 2K3"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-65226:
   name: "サベージスカイ"
   name-sort: "さべーじすかい"
@@ -43172,6 +43208,8 @@ SLPM-65269:
   name-sort: "NBA 2K3"
   name-en: "NBA 2K3"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-65270:
   name: "バーチャファイター4 エボリューション"
   name-sort: "ばーちゃふぁいたー4 えぼりゅーしょん"
@@ -65107,6 +65145,8 @@ SLUS-20013:
   name: "Tony Hawk's Pro Skater 3"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20014:
   name: "Armored Core 2"
   region: "NTSC-U"
@@ -66434,6 +66474,8 @@ SLUS-20321:
 SLUS-20322:
   name: "NFL 2K2 - Sega Sports"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20323:
   name: "Virtua Fighter 4"
   region: "NTSC-U"
@@ -66473,6 +66515,8 @@ SLUS-20329:
 SLUS-20330:
   name: "NBA 2K2 - Sega Sports"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20331:
   name: "Minority Report - Everybody Runs"
   region: "NTSC-U"
@@ -66521,6 +66565,8 @@ SLUS-20339:
   name: "Bass Fishing Duel - Sega Sports"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20340:
   name: "RPG Maker II"
   region: "NTSC-U"
@@ -67123,6 +67169,8 @@ SLUS-20452:
 SLUS-20453:
   name: "NCAA College Football 2K3"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20454:
   name: "Enter the Matrix"
   region: "NTSC-U"
@@ -67147,6 +67195,8 @@ SLUS-20456:
 SLUS-20457:
   name: "NFL 2K3 - Sega Sports"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20458:
   name: "Dr. Muto"
   region: "NTSC-U"
@@ -67269,11 +67319,15 @@ SLUS-20475:
 SLUS-20476:
   name: "NBA 2K3 - Sega Sports"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20477:
   name: "NHL 2K3 - Sega Sports"
   region: "NTSC-U"
   gsHWFixes:
     recommendedBlendingLevel: 3 # Fixes icerink color.
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20478:
   name: "Disney's PK - Out of the Shadows"
   region: "NTSC-U"
@@ -67286,6 +67340,8 @@ SLUS-20480:
   compat: 5
   gameFixes:
     - XGKickHack # Fixes black models on certain games in World Tour.
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20482:
   name: "Sphinx and the Cursed Mummy"
   region: "NTSC-U"
@@ -67426,6 +67482,8 @@ SLUS-20508:
   compat: 5
   gameFixes:
     - EETimingHack # Fixes texture flicker.
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     textureInsideRT: 1
     halfPixelOffset: 2 # Reduces post misalignment.
@@ -67568,6 +67626,8 @@ SLUS-20537:
 SLUS-20538:
   name: "NCAA Basketball 2K3 - Sega Sports"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20539:
   name: "Fallout - Brotherhood of Steel"
   region: "NTSC-U"
@@ -67996,6 +68056,8 @@ SLUS-20611:
   name: "World Series Baseball 2K3"
   region: "NTSC-U"
   compat: 3
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20613:
   name: "Tom Clancy's Ghost Recon"
   region: "NTSC-U"
@@ -69397,6 +69459,7 @@ SLUS-20872:
   compat: 5
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -73038,6 +73101,8 @@ SLUS-21419:
   name: "Dirge of Cerberus - Final Fantasy VII"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes lighting.
     halfPixelOffset: 5 # Fixes ghosting.
@@ -73677,6 +73742,8 @@ SLUS-21552:
     - BlitInternalFPSHack # Fixes internal FPS detection.
   roundModes:
     eeRoundMode: 0 # Fixes idle camera behaviour.
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     cpuSpriteRenderBW: 2 # Fixes textures.
     cpuSpriteRenderLevel: 2 # Fixes the sun when using the above.

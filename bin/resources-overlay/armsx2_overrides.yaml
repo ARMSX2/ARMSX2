@@ -1525,6 +1525,7 @@ SCUS-97472:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
+    dynamicPacing: 1
 SCES-53326:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
