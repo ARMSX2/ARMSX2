@@ -156,6 +156,11 @@ ARMSX2RAStateKey const ARMSX2RAStateKeyProgress = @"progress";
 ARMSX2RAStateKey const ARMSX2RAStateKeyTrackers = @"trackers";
 ARMSX2RAStateKey const ARMSX2RAStateKeyText = @"text";
 ARMSX2RAStateKey const ARMSX2RAStateKeyOverlayPosition = @"overlayPosition";
+ARMSX2RAStateKey const ARMSX2RAStateKeySubsetId = @"subsetId";
+ARMSX2RAStateKey const ARMSX2RAStateKeyAchievementType = @"achievementType";
+ARMSX2RAStateKey const ARMSX2RAStateKeyUnlockTime = @"unlockTime";
+ARMSX2RAStateKey const ARMSX2RAStateKeyRarity = @"rarity";
+ARMSX2RAStateKey const ARMSX2RAStateKeyRarityHardcore = @"rarityHardcore";
 
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName = @"name";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyPath = @"path";

@@ -158,6 +158,11 @@ extern ARMSX2RAStateKey const ARMSX2RAStateKeyProgress;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyTrackers;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyText;
 extern ARMSX2RAStateKey const ARMSX2RAStateKeyOverlayPosition;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeySubsetId;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyAchievementType;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyUnlockTime;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyRarity;
+extern ARMSX2RAStateKey const ARMSX2RAStateKeyRarityHardcore;
 
 typedef NSString *ARMSX2GameLibraryKey NS_TYPED_ENUM;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyName;

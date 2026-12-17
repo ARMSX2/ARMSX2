@@ -277,9 +277,31 @@ static void ARMSX2UpdateAchievementsSettings(void (^mutate)())
             ARMSX2RAStateKeyCategory: @(achievement.category),
             ARMSX2RAStateKeyBucket: @(achievement.bucket),
             ARMSX2RAStateKeyMeasuredPercent: @(achievement.measured_percent),
+            ARMSX2RAStateKeySubsetId: @(achievement.subset_id),
+            ARMSX2RAStateKeyAchievementType: @(achievement.type),
+            ARMSX2RAStateKeyUnlockTime: @(achievement.unlock_time),
+            ARMSX2RAStateKeyRarity: @(achievement.rarity),
+            ARMSX2RAStateKeyRarityHardcore: @(achievement.rarity_hardcore),
         }];
     }
 
+    return result;
+}
+
++ (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsSubsets {
+    std::vector<Achievements::SubsetInfo> subsets;
+    Achievements::GetCurrentSubsets(&subsets);
+    NSMutableArray<NSDictionary<ARMSX2RAStateKey, id> *> *result = [NSMutableArray arrayWithCapacity:subsets.size()];
+    for (const Achievements::SubsetInfo& subset : subsets) {
+        [result addObject:@{
+            ARMSX2RAStateKeyId: @(subset.id),
+            ARMSX2RAStateKeyTitle: ARMSX2NSStringFromStdString(subset.title),
+            ARMSX2RAStateKeyUnlockedAchievements: @(subset.unlocked_achievements),
+            ARMSX2RAStateKeyTotalAchievements: @(subset.total_achievements),
+            ARMSX2RAStateKeyUnlockedPoints: @(subset.unlocked_points),
+            ARMSX2RAStateKeyTotalPoints: @(subset.total_points),
+        }];
+    }
     return result;
 }
 

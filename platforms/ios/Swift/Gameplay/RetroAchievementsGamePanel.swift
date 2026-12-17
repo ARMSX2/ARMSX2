@@ -15,6 +15,11 @@ private struct RetroAchievementEntry: Identifiable, Equatable {
     let category: Int
     let bucket: Int
     let measuredPercent: Double
+    let subsetId: Int
+    let type: Int
+    let unlockDate: Date?
+    let rarity: Double
+    let rarityHardcore: Double
 
     init?(dictionary: [ARMSX2RAStateKey: Any]) {
         guard let idNumber = dictionary[.id] as? NSNumber else { return nil }
@@ -29,12 +34,62 @@ private struct RetroAchievementEntry: Identifiable, Equatable {
         category = (dictionary[.category] as? NSNumber)?.intValue ?? 0
         bucket = (dictionary[.bucket] as? NSNumber)?.intValue ?? 0
         measuredPercent = (dictionary[.measuredPercent] as? NSNumber)?.doubleValue ?? 0
+        subsetId = (dictionary[.subsetId] as? NSNumber)?.intValue ?? 0
+        type = (dictionary[.achievementType] as? NSNumber)?.intValue ?? 0
+        let unlockTime = (dictionary[.unlockTime] as? NSNumber)?.doubleValue ?? 0
+        unlockDate = unlockTime > 0 ? Date(timeIntervalSince1970: unlockTime) : nil
+        rarity = (dictionary[.rarity] as? NSNumber)?.doubleValue ?? 100
+        rarityHardcore = (dictionary[.rarityHardcore] as? NSNumber)?.doubleValue ?? 100
     }
 
     var isUnlocked: Bool { state == 2 }
     var isUnsupported: Bool { state == 3 || bucket == 3 }
     var isUnofficial: Bool { (category & 2) != 0 || bucket == 4 }
     var isActiveChallenge: Bool { bucket == 6 || bucket == 7 }
+    var isMissable: Bool { type == 1 }
+
+    // RC_CLIENT_ACHIEVEMENT_TYPE: 1 missable, 2 progression, 3 win.
+    var typeBadge: (title: String, color: Color)? {
+        switch type {
+        case 1: return ("Missable", .orange)
+        case 2: return ("Progression", .blue)
+        case 3: return ("Win Condition", .green)
+        default: return nil
+        }
+    }
+}
+
+private struct RetroAchievementSet: Identifiable, Equatable {
+    let id: Int
+    let title: String
+    let unlocked: Int
+    let total: Int
+    let unlockedPoints: Int
+    let totalPoints: Int
+
+    init(dictionary: [ARMSX2RAStateKey: Any]) {
+        func int(_ key: ARMSX2RAStateKey) -> Int { (dictionary[key] as? NSNumber)?.intValue ?? 0 }
+        id = int(.id)
+        title = dictionary[.title] as? String ?? ""
+        unlocked = int(.unlockedAchievements)
+        total = int(.totalAchievements)
+        unlockedPoints = int(.unlockedPoints)
+        totalPoints = int(.totalPoints)
+    }
+}
+
+private enum RetroAchievementFilter: String, CaseIterable, Identifiable {
+    case all = "All", locked = "Locked", unlocked = "Unlocked", missable = "Missable"
+    var id: Self { self }
+
+    func includes(_ entry: RetroAchievementEntry) -> Bool {
+        switch self {
+        case .all: return true
+        case .locked: return !entry.isUnlocked
+        case .unlocked: return entry.isUnlocked
+        case .missable: return entry.isMissable && !entry.isUnlocked
+        }
+    }
 }
 
 struct RetroAchievementsGamePanel: View {
@@ -45,6 +100,9 @@ struct RetroAchievementsGamePanel: View {
 
     @State private var entries: [RetroAchievementEntry] = []
     @State private var state: [ARMSX2RAStateKey: Any] = [:]
+    @State private var sets: [RetroAchievementSet] = []
+    @State private var selectedSetId = 0
+    @State private var filter = RetroAchievementFilter.all
 
     var body: some View {
         NavigationStack {
@@ -54,11 +112,19 @@ struct RetroAchievementsGamePanel: View {
                 if entries.isEmpty {
                     emptySection
                 } else {
+                    filterSection
+                    if visibleEntries.isEmpty {
+                        Section {
+                            Text(settings.localized("No achievements match this filter."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(groupedEntries, id: \.title) { group in
                         if !group.entries.isEmpty {
                             Section(group.title) {
                                 ForEach(group.entries) { entry in
-                                    RetroAchievementRow(entry: entry, settings: settings)
+                                    RetroAchievementRow(entry: entry, settings: settings, hardcore: hardcoreActive)
                                         .controllerAccessibilityActionTarget(
                                             id: "runtime.retro-achievements.\(entry.id)",
                                             label: entry.title,
@@ -98,6 +164,53 @@ struct RetroAchievementsGamePanel: View {
             },
             usesExplicitTargetGeometryOnly: true
         )
+    }
+
+    private var filterSection: some View {
+        Section {
+            if sets.count > 1 {
+                Picker(settings.localized("Set"), selection: $selectedSetId) {
+                    ForEach(sets) { set in
+                        Text("\(set.title) · \(set.unlocked)/\(set.total)").tag(set.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .controllerAccessibilityAdjustableTarget(
+                    id: "runtime.retro-achievements.set",
+                    label: settings.localized("Set"),
+                    value: selectedSet?.title,
+                    onActivate: { stepSet(1, wraps: true) },
+                    onIncrement: { stepSet(1, wraps: false) },
+                    onDecrement: { stepSet(-1, wraps: false) }
+                )
+            }
+            Picker(settings.localized("Show"), selection: $filter) {
+                ForEach(RetroAchievementFilter.allCases) { option in
+                    Text(settings.localized(option.rawValue)).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .controllerAccessibilityAdjustableTarget(
+                id: "runtime.retro-achievements.filter",
+                label: settings.localized("Show"),
+                value: settings.localized(filter.rawValue),
+                onActivate: { stepFilter(1, wraps: true) },
+                onIncrement: { stepFilter(1, wraps: false) },
+                onDecrement: { stepFilter(-1, wraps: false) }
+            )
+        }
+    }
+
+    private func stepFilter(_ delta: Int, wraps: Bool) {
+        let all = RetroAchievementFilter.allCases
+        let index = (all.firstIndex(of: filter) ?? 0) + delta
+        filter = all[wraps ? (index + all.count) % all.count : min(max(index, 0), all.count - 1)]
+    }
+
+    private func stepSet(_ delta: Int, wraps: Bool) {
+        guard !sets.isEmpty else { return }
+        let index = (sets.firstIndex { $0.id == selectedSet?.id } ?? 0) + delta
+        selectedSetId = sets[wraps ? (index + sets.count) % sets.count : min(max(index, 0), sets.count - 1)].id
     }
 
     private func close() {
@@ -181,20 +294,38 @@ struct RetroAchievementsGamePanel: View {
         state[.richPresence] as? String ?? ""
     }
 
+    private var hardcoreActive: Bool {
+        (state[.hardcoreActive] as? NSNumber)?.boolValue ?? false
+    }
+
+    // Bonus sets: the header counts the set on screen, not only the main one.
+    private var selectedSet: RetroAchievementSet? {
+        guard sets.count > 1 else { return nil }
+        return sets.first { $0.id == selectedSetId } ?? sets.first
+    }
+
     private var unlockedCount: Int {
-        (state[.unlockedAchievements] as? NSNumber)?.intValue ?? entries.filter(\.isUnlocked).count
+        selectedSet?.unlocked ?? (state[.unlockedAchievements] as? NSNumber)?.intValue ?? entries.filter(\.isUnlocked).count
     }
 
     private var totalCount: Int {
-        (state[.totalAchievements] as? NSNumber)?.intValue ?? entries.filter { !$0.isUnofficial }.count
+        selectedSet?.total ?? (state[.totalAchievements] as? NSNumber)?.intValue ?? entries.filter { !$0.isUnofficial }.count
     }
 
     private var unlockedPoints: Int {
-        (state[.unlockedPoints] as? NSNumber)?.intValue ?? entries.filter(\.isUnlocked).reduce(0) { $0 + $1.points }
+        selectedSet?.unlockedPoints ?? (state[.unlockedPoints] as? NSNumber)?.intValue
+            ?? entries.filter(\.isUnlocked).reduce(0) { $0 + $1.points }
     }
 
     private var totalPoints: Int {
-        (state[.totalPoints] as? NSNumber)?.intValue ?? entries.filter { !$0.isUnofficial }.reduce(0) { $0 + $1.points }
+        selectedSet?.totalPoints ?? (state[.totalPoints] as? NSNumber)?.intValue
+            ?? entries.filter { !$0.isUnofficial }.reduce(0) { $0 + $1.points }
+    }
+
+    private var visibleEntries: [RetroAchievementEntry] {
+        entries.filter { entry in
+            (selectedSet.map { entry.subsetId == $0.id } ?? true) && filter.includes(entry)
+        }
     }
 
     private var progressFraction: Double {
@@ -221,6 +352,7 @@ struct RetroAchievementsGamePanel: View {
     }
 
     private var groupedEntries: [(title: String, entries: [RetroAchievementEntry])] {
+        let entries = visibleEntries
         let active = entries.filter { $0.isActiveChallenge && !$0.isUnlocked && !$0.isUnsupported && !$0.isUnofficial }
         let locked = entries.filter { !$0.isUnlocked && !$0.isActiveChallenge && !$0.isUnsupported && !$0.isUnofficial }
         let unlocked = entries.filter { $0.isUnlocked && !$0.isUnofficial }
@@ -240,12 +372,17 @@ struct RetroAchievementsGamePanel: View {
         state = ARMSX2Bridge.retroAchievementsState()
         entries = ARMSX2Bridge.retroAchievementsForCurrentGame()
             .compactMap { RetroAchievementEntry(dictionary: $0) }
+        sets = ARMSX2Bridge.retroAchievementsSubsets().map(RetroAchievementSet.init)
+        if !sets.contains(where: { $0.id == selectedSetId }), let first = sets.first {
+            selectedSetId = first.id
+        }
     }
 }
 
 private struct RetroAchievementRow: View {
     let entry: RetroAchievementEntry
     let settings: SettingsStore
+    let hardcore: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -287,9 +424,42 @@ private struct RetroAchievementRow: View {
 
                     Spacer(minLength: 0)
                 }
+
+                if entry.typeBadge != nil || unlockedOn != nil || rarity != nil {
+                    HStack(spacing: 8) {
+                        if let badge = entry.typeBadge {
+                            Text(settings.localized(badge.title))
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(badge.color)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(badge.color.opacity(0.16), in: Capsule())
+                        }
+                        if let unlockedOn {
+                            Label(unlockedOn.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
+                        }
+                        if let rarity {
+                            Label(rarity, systemImage: "person.2.fill")
+                                .accessibilityLabel(String(format: settings.localized("Unlocked by %@ of players"), rarity))
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var unlockedOn: Date? {
+        entry.isUnlocked ? entry.unlockDate : nil
+    }
+
+    // Share of players with it, in the mode being played; the server sends 100 when it has no figure.
+    private var rarity: String? {
+        let value = hardcore ? entry.rarityHardcore : entry.rarity
+        guard value > 0, value < 100 else { return nil }
+        return value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0))) + "%"
     }
 
     @ViewBuilder
