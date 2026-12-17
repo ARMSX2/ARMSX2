@@ -377,9 +377,9 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 
 static void HandleSignal(int)
 {
+	// The CPU thread handles the request at the next input poll or idle wakeup.
+	static_assert(std::atomic<bool>::is_always_lock_free);
 	s_shutdown_requested.store(true, std::memory_order_release);
-	if (VMManager::HasValidVM())
-		VMManager::SetState(VMState::Stopping);
 }
 
 void Pcsx2SDL::InstallSignalHandler()
@@ -1232,7 +1232,8 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// Tear down in reverse order of setup. MTGS may already have been closed
 	// by VMManager::Shutdown if VMManager opened it; if opened for FSUI
 	// directly it will still be open here.
-	if (VMManager::HasValidVM())
+	// An exit request can leave the loop before its Stopping case runs.
+	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
 		VMManager::Shutdown(false);
 	if (MTGS::IsOpen())
 	{
