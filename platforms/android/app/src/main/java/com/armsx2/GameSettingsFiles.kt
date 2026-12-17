@@ -36,7 +36,7 @@ object GameSettingsFiles {
     fun export(context: Context, out: OutputStream, withGlobal: Boolean): Int {
         val games = ConfigStore.allOverrides().filterValues { it.length() > 0 }
         val source = GameSettingsTransfer.Source(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.CHANNEL)
-        val global = if (withGlobal) ConfigStore.loadGlobal().toJson() else null
+        val global = if (withGlobal) ConfigStore.loadGlobal().toGlobalJson() else null
         val file = GameSettingsTransfer.export(games, libraryTitles(context), global, source)
         out.write(file.toString(1).toByteArray(Charsets.UTF_8))
         out.flush()

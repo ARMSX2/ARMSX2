@@ -14,7 +14,6 @@ import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
-import kr.co.iefriends.pcsx2.NativeApp
 
 /**
  * What PCSX2's game database sets for THIS game, with a switch each.
@@ -76,7 +75,7 @@ internal fun GameDbSection(state: MutableState<Settings>) {
                     } else {
                         GameDbOverrides.setSwitchedOff(serial, entry.name, true)
                     }
-                    commit(serial, state)
+                    commit(serial, state, pacingOnly = entry.name == "dynamicPacing")
                     version++
                 },
             )
@@ -90,7 +89,7 @@ internal fun GameDbSection(state: MutableState<Settings>) {
  * through InGameOverlay.saveSettings, whose pinning would put straight back a per-game value that
  * a switch just released.
  */
-private fun commit(serial: String, state: MutableState<Settings>) {
+private fun commit(serial: String, state: MutableState<Settings>, pacingOnly: Boolean) {
     val resolved = ConfigStore.resolveForGame(serial)
     // The screens show what the game runs; the game's file and the core get what is stored.
     val shown = ConfigStore.resolveForDisplay(serial)
@@ -101,11 +100,7 @@ private fun commit(serial: String, state: MutableState<Settings>) {
         MainActivityRuntime.currentGame.value?.settingsKey == serial
     runCatching {
         if (running) {
-            // File, then the core's copy of it, then the commit -- the same order as a settings
-            // save in-game, so the change applies now rather than at the next boot.
-            resolved.writeGameSettingsIni(ConfigStore.loadGlobal(), claimsFor = serial)
-            NativeApp.reloadGameSettingsLayer()
-            resolved.applyTo()
+            resolved.applyToRunningGame(serial, pacingOnly)
         } else {
             // Rewrites the file only if the game has one. Otherwise the next boot writes it
             // (MainActivityRuntime stages it from this game's stored settings).
@@ -126,6 +121,7 @@ private fun entryName(entry: GameDbOverrides.Entry): String {
         "vu1ClampMode" -> "perf.vu1Clamping.label"
         "mvuFlag" -> "perf.hack.vuFlagHack"
         "instantVU1" -> "perf.hack.instantVu1"
+        "dynamicPacing" -> "perf.dynamicPacing.label"
         "eeCycleRate" -> "perf.eeCycleRate.label"
         "FpuMul" -> "gamedb.name.fpuMul"
         "GoemonTlb" -> "perf.fix.goemonTlb"

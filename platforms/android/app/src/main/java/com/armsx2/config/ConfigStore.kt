@@ -23,19 +23,6 @@ import java.io.File
  * reads happen at game launch (once per launch). Both well within
  * SharedPreferences' overhead.
  */
-/**
- * Where overlay setting changes land. The overlay header picks one at
- * runtime via a switch; default is [Game] when a game is loaded,
- * [Global] otherwise.
- *
- *   - [Global] writes the full Settings to `config.global`. Affects every
- *     future game launch that doesn't have its own per-game override.
- *   - [Game] writes the SPARSE diff (only fields differing from current
- *     global) to `config.game.<serial>`. Global stays untouched; only
- *     this title sees the change.
- */
-enum class SettingsScope { Global, Game }
-
 object ConfigStore {
     private const val KEY_GLOBAL = "config.global"
     private const val KEY_ACHIEVEMENTS_MIGRATED = "config.migrated.achievementsToSettings"
@@ -116,7 +103,7 @@ object ConfigStore {
     fun loadGlobal(): Settings {
         val raw = MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)
         var parsed = if (raw != null) {
-            try { Settings.fromJson(JSONObject(raw)) } catch (_: Exception) { Settings() }
+            try { Settings.fromJson(SettingsScope.Global.filterStored(JSONObject(raw))) } catch (_: Exception) { Settings() }
         } else {
             Settings()
         }
@@ -238,7 +225,7 @@ object ConfigStore {
     }
 
     fun saveGlobal(s: Settings) {
-        MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, s.toJson().toString()) }
+        MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, s.toGlobalJson().toString()) }
         writeBackupMirror()
     }
 
@@ -367,15 +354,14 @@ object ConfigStore {
     fun loadOverrides(serial: String): JSONObject? {
         val raw = MainActivityRuntime.prefs.getString(keyForGame(serial), null) ?: return null
         return try {
-            JSONObject(raw)
+            SettingsScope.Game.filterStored(JSONObject(raw)).takeIf { it.length() > 0 }
         } catch (_: Exception) {
             null
         }
     }
 
     fun saveOverrides(serial: String, overrides: JSONObject) {
-        MainActivityRuntime.prefs.edit { putString(keyForGame(serial), overrides.toString()) }
-        writeBackupMirror()
+        importSettings(mapOf(serial to overrides))
     }
 
     fun clearOverrides(serial: String) {
@@ -387,7 +373,8 @@ object ConfigStore {
     fun allOverrides(): Map<String, JSONObject> = buildMap {
         for ((k, v) in MainActivityRuntime.prefs.all) {
             if (!k.startsWith("config.game.") || v !is String) continue
-            runCatching { JSONObject(v) }.getOrNull()?.let { put(k.removePrefix("config.game."), it) }
+            runCatching { SettingsScope.Game.filterStored(JSONObject(v)) }.getOrNull()
+                ?.takeIf { it.length() > 0 }?.let { put(k.removePrefix("config.game."), it) }
         }
     }
 
@@ -398,10 +385,11 @@ object ConfigStore {
      */
     fun importSettings(games: Map<String, JSONObject>, global: Settings? = null) {
         MainActivityRuntime.prefs.edit {
-            for ((key, settings) in games) {
+            for ((key, raw) in games) {
+                val settings = SettingsScope.Game.filterStored(raw)
                 if (settings.length() == 0) remove(keyForGame(key)) else putString(keyForGame(key), settings.toString())
             }
-            if (global != null) putString(KEY_GLOBAL, global.toJson().toString())
+            if (global != null) putString(KEY_GLOBAL, global.toGlobalJson().toString())
         }
         writeBackupMirror()
     }
@@ -459,7 +447,8 @@ object ConfigStore {
      * One exception, for a setting the game database sets: a game's settings screens show the
      * value the game really runs ([resolveForDisplay]), so what the screen only showed for the
      * database is not stored, and a setting put at the database's own value is released to the
-     * database instead of being kept (see [GameDbOverrides.settleDatabaseValues]).
+     * database instead of being kept (see [GameDbOverrides.settleDatabaseValues]). Dynamic
+     * pacing keeps an explicit choice until reset, even if the database agrees.
      */
     fun save(scope: SettingsScope, serial: String?, updated: Settings, previous: Settings? = null) {
         if (scope == SettingsScope.Game && serial != null) {
@@ -528,13 +517,11 @@ object ConfigStore {
         val file = backupFile() ?: return
         runCatching {
             val root = JSONObject()
-            MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)?.let { root.put("global", JSONObject(it)) }
-            val games = JSONObject()
-            for ((k, v) in MainActivityRuntime.prefs.all) {
-                if (k.startsWith("config.game.") && v is String) {
-                    runCatching { games.put(k.removePrefix("config.game."), JSONObject(v)) }
-                }
+            MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)?.let {
+                root.put("global", SettingsScope.Global.filterStored(JSONObject(it)))
             }
+            val games = JSONObject()
+            for ((key, values) in allOverrides()) games.put(key, values)
             if (games.length() > 0) root.put("games", games)
             file.parentFile?.mkdirs()
             file.writeText(root.toString())
@@ -557,14 +544,16 @@ object ConfigStore {
             val restored = runCatching {
                 val root = JSONObject(mirror.readText())
                 root.optJSONObject("global")?.let { g ->
-                    MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, g.toString()) }
+                    MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, SettingsScope.Global.filterStored(g).toString()) }
                 }
                 root.optJSONObject("games")?.let { games ->
                     val it = games.keys()
                     while (it.hasNext()) {
                         val serial = it.next()
                         games.optJSONObject(serial)?.let { g ->
-                            MainActivityRuntime.prefs.edit { putString(keyForGame(serial), g.toString()) }
+                            val filtered = SettingsScope.Game.filterStored(g)
+                            if (filtered.length() > 0)
+                                MainActivityRuntime.prefs.edit { putString(keyForGame(serial), filtered.toString()) }
                         }
                     }
                 }

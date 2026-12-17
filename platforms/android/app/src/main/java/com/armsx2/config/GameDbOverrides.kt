@@ -342,6 +342,8 @@ object GameDbOverrides {
 
             val json = updated.toJson()
             for (field in changed.filter(overrides::has)) {
+                // A pacing choice stays pinned even if the database later changes its default.
+                if (field == "dynamicPacing") continue
                 val atDatabase = entries.filter { entry ->
                     val how = GameDbFields.sets[entry.name]
                     how != null && how.field == field && GameDbFields.isDatabaseValue(how, json.opt(field), entry.value)

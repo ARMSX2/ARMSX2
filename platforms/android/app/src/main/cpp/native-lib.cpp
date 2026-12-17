@@ -564,7 +564,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         // runtime; the persisted bool is applied after Initialize succeeds in
         // runVMThread below. Don't pre-force it here — that just confuses the
         // overlay's saved-state display.
-        si.SetIntValue("EmuCore/GS", "VsyncEnable", false);
+        si.DeleteValue("EmuCore/GS", "VsyncEnable");
         si.SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
 
         // ensure all input sources are disabled, we're not using them
@@ -6839,19 +6839,17 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniClaim(JNIEnv* env, jclass, jstring p
         s_export_claims.emplace_back(std::move(section), std::move(key));
 }
 
-// Re-read the running game's per-game file into the game layer, after the app rewrote it. The
-// layer is otherwise only read at boot, so the commit that follows would still apply what the
-// file said then -- values, and which database entries the player had taken back. Applies
-// nothing itself; the caller's commit does. Queued, not waited for (see commitSettings): the
-// commit the caller queues next runs after it.
+// Reload before the next commit or resume, including when the pause menu is still open.
 extern "C" JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_reloadGameSettingsLayer(JNIEnv*, jclass) {
+Java_kr_co_iefriends_pcsx2_NativeApp_reloadGameSettingsLayer(JNIEnv*, jclass, jboolean pacing_only) {
     if (!VMManager::HasValidVM())
         return;
-    // Re-checked inside: the VM can end while this waits in the queue (CloseCPUThreadQueue runs it).
-    Host::RunOnCPUThread([]() {
-        if (VMManager::HasValidVM())
-            VMManager::ReloadGameSettingsLayer();
+    Host::RunOnCPUThread([pacing_only]() {
+        if (!VMManager::HasValidVM())
+            return;
+        VMManager::ReloadGameSettingsLayer();
+        if (pacing_only)
+            VMManager::ApplyDynamicPacing();
     });
 }
 

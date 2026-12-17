@@ -25,7 +25,7 @@ import org.json.JSONObject
 internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = mapOf(
     // PerformanceTab.kt
     SettingsCategory.Performance to listOf(
-        "autoTune", "dynamicEeCycleRate",
+        "autoTune", "dynamicEeCycleRate", "dynamicPacing",
         "eeClampMode", "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode",
         "fastCDVD", "fpsLimit", "frameSkip", "framerateNtsc", "frameratePal",
         "hwScaler", "intcStat", "iopThreadChoice", "iopThreadLag", "vu1ThreadChoice", "vuAot", "nominalSpeedPercent", "screenResOverride", "skipDuplicateFrames", "vu0RoundMode",
@@ -48,7 +48,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
         "shadeBoost", "shadeBoostBrightness", "shadeBoostContrast", "shadeBoostGamma",
         "shadeBoostSaturation", "shaderChainEnabled", "shaderChainParams", "shaderChainPreset", "shaderChainScale",
         "textureFiltering", "texturePreloading", "textureUpscale", "triFilter", "tvShader", "upscaleFloat",
-        "upscaler", "useAngleOpenGL", "vsyncEnable",
+        "upscaler", "useAngleOpenGL",
     ),
     // AudioTab.kt
     SettingsCategory.Audio to listOf(
@@ -115,6 +115,10 @@ internal fun Settings.resetCategory(category: SettingsCategory): Settings {
 /** The per-game override keys belonging to [category], for a scoped per-game reset. */
 internal fun categoryOverrideKeys(category: SettingsCategory): List<String> =
     SETTINGS_CATEGORY_FIELDS[category].orEmpty()
+
+/** Reset can drop a pin even when its value matches the current database default. */
+internal fun resetsOnlyDynamicPacing(overrides: JSONObject, category: SettingsCategory): Boolean =
+    categoryOverrideKeys(category).filter(overrides::has) == listOf("dynamicPacing")
 
 /** True when this tab has anything the Reset button could restore. */
 internal fun categoryHasResettableSettings(category: SettingsCategory): Boolean =

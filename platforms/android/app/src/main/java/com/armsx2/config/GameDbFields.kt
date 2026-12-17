@@ -38,6 +38,7 @@ internal object GameDbFields {
         // Speed hacks.
         "mvuFlag" to "vuFlagHack",
         "instantVU1" to "vu1Instant",
+        "dynamicPacing" to "dynamicPacing",
         "eeCycleRate" to "eeCycleRate",
         // Game fixes.
         "GoemonTlb" to "gamefixGoemonTlb",

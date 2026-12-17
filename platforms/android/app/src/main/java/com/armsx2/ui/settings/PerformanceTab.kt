@@ -62,12 +62,16 @@ fun PerformanceTab(state: MutableState<Settings>) {
             field = "autoTune",
         ) { apply(s.copy(emuCore = s.emuCore.copy(autoTune = it))) }
         AutoTuneSection(state)
+        if (InGameOverlay.editingGame) {
+            SettingsDivider()
+            ToggleRow(
+                label = str("perf.dynamicPacing.label"),
+                value = s.cpu.dynamicPacing,
+                description = str("perf.dynamicPacing.description"),
+                field = "dynamicPacing",
+            ) { apply(s.copy(cpu = s.cpu.copy(dynamicPacing = it))) }
+        }
         SettingsDivider()
-        // Prominent latency preset: zero queued GS frames keeps the emulated CPU
-        // from running ahead of presentation, and the Surface requests a matching
-        // high-refresh display mode. Settings scope is supplied by InGameOverlay,
-        // so the same switch naturally supports Global and Game overrides. Off
-        // restores the small, smoother queue and Android's automatic refresh policy.
         ToggleRow(
             label = str("perf.lowLatencyMode.label"),
             value = s.hwFixes.vsyncQueueSize == 0,
@@ -75,10 +79,6 @@ fun PerformanceTab(state: MutableState<Settings>) {
             field = "vsyncQueueSize",
         ) { enabled ->
             apply(s.copy(hwFixes = s.hwFixes.copy(vsyncQueueSize = if (enabled) 0 else 2)))
-            // Apply the scoped Surface frame-rate vote immediately while the
-            // paused in-game overlay is open.
-            com.armsx2.runtime.MainActivityRuntime.surface.value
-                ?.applyFrameRatePreference()
         }
         SettingsDivider()
         // Speedhack profile presets. Equality against s.copy(...) means the

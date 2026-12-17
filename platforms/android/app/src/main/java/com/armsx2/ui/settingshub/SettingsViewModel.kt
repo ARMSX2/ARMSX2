@@ -10,7 +10,6 @@ import com.armsx2.config.SettingsScope
 import com.armsx2.navigation.SettingsCategory
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
-import kr.co.iefriends.pcsx2.NativeApp
 
 data class SettingsUiState(
     val category: SettingsCategory = SettingsCategory.General,
@@ -69,10 +68,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         // (or no) tab.
         if (!categoryHasResettableSettings(category)) return
         val serial = uiState.value.game?.settingsKey
+        var pacingOnly = false
         if (serial != null) {
             // Per-game: drop just this tab's override keys, so those settings fall back to
             // global while every other per-game tweak the user made is preserved.
             ConfigStore.loadOverrides(serial)?.let { overrides ->
+                pacingOnly = resetsOnlyDynamicPacing(overrides, category)
                 val pruned = pruneOverrides(overrides, categoryOverrideKeys(category))
                 if (pruned == null) ConfigStore.clearOverrides(serial)
                 else ConfigStore.saveOverrides(serial, pruned)
@@ -93,16 +94,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val gameSerial = serial?.takeIf { it.isNotBlank() }
         runCatching {
             when {
-                // In-game: re-apply live so the change shows immediately, then regenerate the
-                // running game's INI for the next boot (mirrors InGameOverlay.saveSettings).
-                // File first, then the core's copy of it, then the commit: the commit applies what
-                // the in-memory game layer says (see InGameOverlay.saveSettings).
-                gameSerial != null && running -> {
-                    ConfigStore.resolveForGame(gameSerial).writeGameSettingsIni(ConfigStore.loadGlobal(), claimsFor = gameSerial)
-                    NativeApp.reloadGameSettingsLayer()
-                    // Stored, not settings.value: that has the database's values in it.
-                    ConfigStore.resolveForGame(gameSerial).applyTo()
-                }
+                gameSerial != null && running ->
+                    ConfigStore.resolveForGame(gameSerial).applyToRunningGame(gameSerial, pacingOnly)
                 // From the library (no VM): the INI can't be reached through a running game, so
                 // rewrite it by serial. A no-op when the game never wrote one — then the pruned
                 // JSON alone already resolves to global at the next boot.
@@ -112,6 +105,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 running -> settings.value.applyTo()
             }
         }
-        if (running && category == SettingsCategory.Performance) MainActivityRuntime.surface.value?.applyOutputScale()
+        if (running && !pacingOnly && category == SettingsCategory.Performance) MainActivityRuntime.surface.value?.applyOutputScale()
     }
 }

@@ -91,6 +91,8 @@ data class CpuSettings(
      *  on for a game that needs it, and it lives here so that value is kept when the app regenerates the
      *  game's settings file. Off by default. */
     val dynamicEeCycleRate: Boolean = false,
+    /** EmuCore/Speedhacks/DynamicPacing. Only the game's own file may override the database. */
+    val dynamicPacing: Boolean = false,
     /** EE/FPU clamp mode — 0 None / 1 Normal / 2 Extra / 3 Full / 4 Exact
      *  (PCSX2 default Normal). Unpacks to EmuCore/CPU/Recompiler
      *  fpuOverflow/fpuExtraOverflow/fpuFullMode/fpuExactMode.
@@ -461,9 +463,6 @@ data class DisplaySettings(
     val disableShaderCache: Boolean = false,
     /** EmuCore/GS/HWAccurateAlphaTest — accurate hardware alpha test. PCSX2 default off. */
     val hwAccurateAlphaTest: Boolean = false,
-    /** EmuCore/GS/VsyncEnable — sync presentation to the display refresh (less
-     *  tearing/smoother, slightly higher latency). Applies on game restart. */
-    val vsyncEnable: Boolean = false,
 )
 
 /** Hardware and software renderer fixes, including the upscaling fixes (EmuCore/GS). Part of [Settings]. */
@@ -973,6 +972,8 @@ data class Settings(
         put("EmuCore/Speedhacks", "EECycleRate", "int", cpu.eeCycleRate.toString())
         put("EmuCore/Speedhacks", "EECycleSkip", "int", cpu.eeCycleSkip.toString())
         put("EmuCore/Speedhacks", "DynamicEECycleRate", "bool", cpu.dynamicEeCycleRate.toString())
+        // Include in per-game exports and GameDB claims, never in the live base layer.
+        if (emitSink != null) put("EmuCore/Speedhacks", "DynamicPacing", "bool", cpu.dynamicPacing.toString())
         // EE/FPU + VU clamping (recompiler accuracy). Each mode unpacks to the
         // PCSX2 bit flags below. Needs a recompiler reset (commitSettings /
         // game restart) to take effect.
@@ -1454,7 +1455,6 @@ data class Settings(
                 vu1RoundMode = intAt("EmuCore/CPU/VU1.Roundmode") ?: this.emuCore.vu1RoundMode,
             ),
             display = this.display.copy(
-                vsyncEnable = boolAt("EmuCore/GS/VsyncEnable") ?: this.display.vsyncEnable,
                 screenOffsets = boolAt("EmuCore/GS/pcrtc_offsets") ?: this.display.screenOffsets,
                 showOverscan = boolAt("EmuCore/GS/pcrtc_overscan") ?: this.display.showOverscan,
                 antiBlur = boolAt("EmuCore/GS/pcrtc_antiblur") ?: this.display.antiBlur,
@@ -1706,6 +1706,25 @@ data class Settings(
         }
     }
 
+    internal fun changesOnlyDynamicPacing(previous: Settings): Boolean =
+        cpu.dynamicPacing != previous.cpu.dynamicPacing &&
+            copy(cpu = cpu.copy(dynamicPacing = previous.cpu.dynamicPacing)) == previous
+
+    /** Write the stored game settings before queuing the CPU thread's reload. For a pacing
+     *  switch, the reload applies just that setting. A full [applyTo] would also reissue the
+     *  limiter mode and nominal speed while the player might be holding fast-forward. */
+    internal fun applyToRunningGame(serial: String, pacingOnly: Boolean = false, base: Settings = this) {
+        val running = MainActivityRuntime.currentGame.value?.settingsKey
+        if (running != null && running != serial) {
+            // A different game's library page can be open over a paused game.
+            writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
+            return
+        }
+        writeGameSettingsIni(ConfigStore.loadGlobal(), claimsFor = serial)
+        NativeApp.reloadGameSettingsLayer(pacingOnly)
+        if (!pacingOnly) base.applyTo()
+    }
+
     /** [writeGameSettingsIni] for a game about to boot. Its file cannot be named yet, because the
      *  name carries the disc CRC, so the native side holds the result and writes it just before
      *  the core loads the file (VMManager::UpdateGameSettingsLayer). Without this, a game whose
@@ -1858,7 +1877,6 @@ data class Settings(
         put("EmuCore/GS", "OsdScale", "int", osd.osdScale.coerceIn(25, 500).toString())
         put("EmuCore/GS", "OsdColor", "int", (osd.osdColor and 0xFFFFFF).toString())
         put("EmuCore/GS", "OsdPerformancePos", "int", osd.osdPosition.coerceIn(0, 9).toString())
-        put("EmuCore/GS", "VsyncEnable", "bool", display.vsyncEnable.toString())
         put("EmuCore/GS", "OsdShowVPS", "bool", osd.osdShowVps.toString())
         put("EmuCore/GS", "OsdShowSpeed", "bool", osd.osdShowSpeed.toString())
         put("EmuCore/GS", "OsdShowCPU", "bool", osd.osdShowCpu.toString())
@@ -1981,9 +1999,12 @@ data class Settings(
             hwFixes.disableRenderFixes || hwFixes.preloadFrameData || hwFixes.estimateTextureRegion || hwFixes.drawBuffering ||
             hwFixes.skipDrawStart != 0 || hwFixes.skipDrawEnd != 0
 
+    internal fun toGlobalJson(): JSONObject = toJson().apply { remove("dynamicPacing") }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("eeCycleRate", cpu.eeCycleRate)
         put("dynamicEeCycleRate", cpu.dynamicEeCycleRate)
+        put("dynamicPacing", cpu.dynamicPacing)
         put("eeCycleSkip", cpu.eeCycleSkip)
         put("eeClampMode", cpu.eeClampMode)
         put("vuClampMode", cpu.vuClampMode)
@@ -2211,7 +2232,6 @@ data class Settings(
         put("osdScale", osd.osdScale)
         put("osdColor", osd.osdColor)
         put("osdPosition", osd.osdPosition)
-        put("vsyncEnable", display.vsyncEnable)
         put("osdShowVps", osd.osdShowVps)
         put("osdShowSpeed", osd.osdShowSpeed)
         put("osdShowCpu", osd.osdShowCpu)
@@ -2344,6 +2364,7 @@ data class Settings(
                     eeCycleRate = json.optInt("eeCycleRate", def.cpu.eeCycleRate),
                     eeCycleSkip = json.optInt("eeCycleSkip", def.cpu.eeCycleSkip),
                     dynamicEeCycleRate = json.optBoolean("dynamicEeCycleRate", def.cpu.dynamicEeCycleRate),
+                    dynamicPacing = json.optBoolean("dynamicPacing", def.cpu.dynamicPacing),
                     eeClampMode = json.optInt("eeClampMode", def.cpu.eeClampMode),
                     vuClampMode = json.optInt("vuClampMode", def.cpu.vuClampMode),
                     vu1ClampMode = json.optInt("vu1ClampMode", def.cpu.vu1ClampMode),
@@ -2470,7 +2491,6 @@ data class Settings(
                     "hwAccurateAlphaTest",
                     json.optBoolean("hwAat", def.display.hwAccurateAlphaTest),
                 ),
-                    vsyncEnable = json.optBoolean("vsyncEnable", def.display.vsyncEnable),
                 ),
                 hwFixes = HwFixesSettings(
                     skipDrawStart = json.optInt("skipDrawStart", def.hwFixes.skipDrawStart),
@@ -2662,6 +2682,7 @@ data class Settings(
             val j = JSONObject()
             if (current.cpu.eeCycleRate         != base.cpu.eeCycleRate)         j.put("eeCycleRate", current.cpu.eeCycleRate)
             if (current.cpu.dynamicEeCycleRate  != base.cpu.dynamicEeCycleRate)  j.put("dynamicEeCycleRate", current.cpu.dynamicEeCycleRate)
+            if (current.cpu.dynamicPacing      != base.cpu.dynamicPacing)      j.put("dynamicPacing", current.cpu.dynamicPacing)
             if (current.cpu.eeCycleSkip         != base.cpu.eeCycleSkip)         j.put("eeCycleSkip", current.cpu.eeCycleSkip)
             if (current.cpu.eeClampMode         != base.cpu.eeClampMode)         j.put("eeClampMode", current.cpu.eeClampMode)
             if (current.cpu.vuClampMode         != base.cpu.vuClampMode)         j.put("vuClampMode", current.cpu.vuClampMode)
@@ -2886,7 +2907,6 @@ data class Settings(
             if (current.osd.osdScale != base.osd.osdScale) j.put("osdScale", current.osd.osdScale)
             if (current.osd.osdColor != base.osd.osdColor) j.put("osdColor", current.osd.osdColor)
             if (current.osd.osdPosition != base.osd.osdPosition) j.put("osdPosition", current.osd.osdPosition)
-            if (current.display.vsyncEnable != base.display.vsyncEnable) j.put("vsyncEnable", current.display.vsyncEnable)
             if (current.osd.osdShowVps != base.osd.osdShowVps) j.put("osdShowVps", current.osd.osdShowVps)
             if (current.osd.osdShowSpeed != base.osd.osdShowSpeed) j.put("osdShowSpeed", current.osd.osdShowSpeed)
             if (current.osd.osdShowCpu != base.osd.osdShowCpu) j.put("osdShowCpu", current.osd.osdShowCpu)
@@ -2938,6 +2958,7 @@ data class Settings(
             cpu = CpuSettings(
                 eeCycleRate = if (overrides.has("eeCycleRate")) overrides.getInt("eeCycleRate") else base.cpu.eeCycleRate,
                 dynamicEeCycleRate = if (overrides.has("dynamicEeCycleRate")) overrides.getBoolean("dynamicEeCycleRate") else base.cpu.dynamicEeCycleRate,
+                dynamicPacing = overrides.optBoolean("dynamicPacing", false),
                 eeCycleSkip = if (overrides.has("eeCycleSkip")) overrides.getInt("eeCycleSkip") else base.cpu.eeCycleSkip,
                 eeClampMode = if (overrides.has("eeClampMode")) overrides.getInt("eeClampMode") else base.cpu.eeClampMode,
                 vuClampMode = if (overrides.has("vuClampMode")) overrides.getInt("vuClampMode") else base.cpu.vuClampMode,
@@ -3071,7 +3092,6 @@ data class Settings(
                 overrides.has("hwAat") -> overrides.getBoolean("hwAat")
                 else -> base.display.hwAccurateAlphaTest
             },
-                vsyncEnable = if (overrides.has("vsyncEnable")) overrides.getBoolean("vsyncEnable") else base.display.vsyncEnable,
             ),
             hwFixes = HwFixesSettings(
                 skipDrawStart = if (overrides.has("skipDrawStart")) overrides.getInt("skipDrawStart") else base.hwFixes.skipDrawStart,

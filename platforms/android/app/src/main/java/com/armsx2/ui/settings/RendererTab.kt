@@ -468,15 +468,6 @@ fun RendererTab(state: MutableState<Settings>) {
             )
             SettingsDivider()
             ToggleRow(
-                "VSync",
-                s.display.vsyncEnable,
-                description = str("renderer.vsync.description"),
-                field = "vsyncEnable",
-            ) {
-                apply(s.copy(display = s.display.copy(vsyncEnable = it)))
-            }
-            SettingsDivider()
-            ToggleRow(
                 str("renderer.shadeboost.label"),
                 s.graphics.shadeBoost,
                 description = str("renderer.shadeboost.description"),

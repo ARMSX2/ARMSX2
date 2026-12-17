@@ -108,6 +108,7 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean) {
             SETTINGS_SEARCH_INDEX.asSequence()
                 // The General/App tab isn't shown in per-game scope.
                 .filter { !(gameSpecific && it.category == SettingsCategory.General) }
+                .filter { gameSpecific || !it.gameOnly }
                 .mapNotNull { e ->
                     val label = if (e.isI18nKey) I18n.get(e.text) else e.text
                     val en = if (e.isI18nKey) (EN[e.text] ?: "") else e.text

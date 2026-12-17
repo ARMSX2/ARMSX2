@@ -622,7 +622,7 @@ private fun MenuPage(
                     // controls are SettingsControllerNav items, so the pause menu's
                     // content-pane nav drives them for free.
                     EmulationMenuTab.Fixes -> com.armsx2.ui.settings.FixesTab(InGameOverlay.settingsState)
-                    EmulationMenuTab.Performance -> PerformancePane(state, viewModel)
+                    EmulationMenuTab.Performance -> PerformancePane(viewModel)
                     EmulationMenuTab.Controls -> ControlsPane(state, viewModel)
                     EmulationMenuTab.Options -> OptionsPane(state, viewModel)
                     EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)
@@ -1474,9 +1474,6 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         field = "stretchY",
         onChange = { v -> viewModel.updateSettings { current -> current.copy(output = current.output.copy(stretchY = v)) } },
     )
-    MenuSwitchRow("VSync", settings.display.vsyncEnable, field = "vsyncEnable") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(vsyncEnable = it)) }
-    }
     MenuSwitchRow(str("renderer.shadeboost.label"), settings.graphics.shadeBoost, field = "shadeBoost") {
         viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(shadeBoost = it)) }
     }
@@ -1542,10 +1539,16 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
 }
 
 @Composable
-private fun PerformancePane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    val settings = state.settings
+private fun PerformancePane(viewModel: EmulationMenuViewModel) {
+    // The Fixes tab can change the database defaults shown here while the menu stays open.
+    val settings = InGameOverlay.settingsState.value
     MenuSwitchRow(str("perf.autoTune.label"), settings.emuCore.autoTune, description = str("perf.autoTune.description"), field = "autoTune") {
         viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(autoTune = it)) }
+    }
+    if (InGameOverlay.editingGame) {
+        MenuSwitchRow(str("perf.dynamicPacing.label"), settings.cpu.dynamicPacing, description = str("perf.dynamicPacing.description"), field = "dynamicPacing") {
+            viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(dynamicPacing = it)) }
+        }
     }
     SectionCard(str("perf.speedLimit.label"), field = "nominalSpeedPercent") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2787,7 +2790,7 @@ internal fun Ps2PauseTab(tab: EmulationMenuTab, viewModel: EmulationMenuViewMode
             }
             EmulationMenuTab.Graphics -> GraphicsPane(state, viewModel)
             EmulationMenuTab.Fixes -> com.armsx2.ui.settings.FixesTab(InGameOverlay.settingsState)
-            EmulationMenuTab.Performance -> PerformancePane(state, viewModel)
+            EmulationMenuTab.Performance -> PerformancePane(viewModel)
             EmulationMenuTab.Controls -> ControlsPane(state, viewModel)
             EmulationMenuTab.Options -> OptionsPane(state, viewModel)
             EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)

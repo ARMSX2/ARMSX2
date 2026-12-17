@@ -571,10 +571,9 @@ public class NativeApp {
 	public static native boolean gameIniBeginStage(String serial);
 	/** Drop anything staged by {@link #gameIniBeginStage(String)}. */
 	public static native void gameIniClearStage();
-	/** Re-read the running game's INI into the core's game layer after rewriting it, so the
-	 *  commit that follows applies what the file says now. Applies nothing itself. Queued on the
-	 *  CPU thread like {@link #commitSettings()}, ahead of that commit. */
-	public static native void reloadGameSettingsLayer();
+	/** Reload the running game's INI on the CPU thread. Apply a pacing-only change there
+	 *  or leave a full settings change to the following {@link #commitSettings()}. */
+	public static native void reloadGameSettingsLayer(boolean pacingOnly);
 
 	/** What auto-tune changed for a game, one readable line each, then the steps it tried without
 	 *  benefit. Empty when it changed nothing. [serial] names the game: the running one, else the
