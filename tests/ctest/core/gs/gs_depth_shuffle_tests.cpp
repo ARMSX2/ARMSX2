@@ -94,6 +94,13 @@ TEST_F(GSDepthShuffle, OffsetPastBottomKeepsItsCoordinates)
 	EXPECT_EQ(m_device->m_verts.front().V, 4 * 16);
 }
 
+TEST_F(GSDepthShuffle, IdentityQuadClippedByDestination)
+{
+	ASSERT_NO_FATAL_FAILURE(Draw(1.25f, 0, false, false, 1024));
+	EXPECT_TRUE(m_device->m_ps.depth_at_pixel);
+	EXPECT_FALSE(m_device->m_ps.region_rect);
+}
+
 TEST_F(GSDepthShuffle, TranslatedToLastRow)
 {
 	ASSERT_NO_FATAL_FAILURE(Draw(1.25f, 8, false, false, 888));

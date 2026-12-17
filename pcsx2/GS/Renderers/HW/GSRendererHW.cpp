@@ -11053,20 +11053,22 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 				m_context->CLAMP.WMS <= CLAMP_CLAMP && m_context->CLAMP.WMT <= CLAMP_CLAMP &&
 				!m_vt.IsRealLinear() && !m_userhacks_tcoffset && !m_texture_shuffle.real_16_bit_source)
 			{
-				const GSVector4i region = target_region ? tex->GetRegionRect() :
-					GSVector4i(0, 0, unscaled_size.x, unscaled_size.y);
+				const GSVector4 dst = m_vt.m_min.p.xyxy(m_vt.m_max.p);
 				const GSVector4 uv = m_vt.m_min.t.xyxy(m_vt.m_max.t);
-				GSVector4 offset;
-				if (uv.z <= (1 << m_cached_ctx.TEX0.TW) && uv.w <= (1 << m_cached_ctx.TEX0.TH) &&
-					GSDepthCopy::GetOffset(m_vt.m_min.p.xyxy(m_vt.m_max.p), uv, region,
-						m_conf.tex->GetSize(), scale, offset))
+				// An identity quad can extend beyond the framebuffer. Only covered
+				// fragments read the matching depth surface.
+				if (!target_region && (dst == uv).alltrue())
 				{
 					m_conf.ps.depth_at_pixel = true;
-					// Reuse the region origin for the full displacement. Leave identity copies free.
-					if (offset.x != 0 || offset.y != 0)
+				}
+				else if (uv.z <= (1 << m_cached_ctx.TEX0.TW) && uv.w <= (1 << m_cached_ctx.TEX0.TH))
+				{
+					const GSVector4i region = target_region ? tex->GetRegionRect() :
+						GSVector4i(0, 0, unscaled_size.x, unscaled_size.y);
+					if (GSDepthCopy::GetOffset(dst, uv, region, m_conf.tex->GetSize(), scale, m_conf.cb_ps.STRange))
 					{
+						m_conf.ps.depth_at_pixel = true;
 						m_conf.ps.region_rect = true;
-						m_conf.cb_ps.STRange = offset;
 					}
 				}
 			}
