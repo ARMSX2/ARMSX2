@@ -305,6 +305,23 @@ TEST(PatchRepoMatching, SourcesAreNamed)
 	EXPECT_STRNE(PatchSourceLabel(PatchSourceId::Pcsx2Patches), PatchSourceLabel(PatchSourceId::Gabominated));
 }
 
+/// The browser lists these sections (PnachText.TrailingCommentsAreIgnoredAsTheCoreDoes), so the core
+/// has to load them under the same names.
+TEST_F(PatchRepoTest, CoreReadsHeadersWithTrailingComments)
+{
+	ASSERT_TRUE(FileSystem::EnsureDirectoryExists(EmuFolders::Cheats.c_str(), true));
+	ASSERT_TRUE(FileSystem::WriteStringToFile(Path::Combine(EmuFolders::Cheats, "SLUS-00000_12345678.pnach").c_str(),
+		"[Infinite Health] // by someone\n"
+		"patch=1,EE,00100000,word,00000001 // health\n"
+		"[Max Money]//old address\n"
+		"patch=1,EE,00100004,word,0098967F\n"));
+
+	const std::vector<Patch::PatchInfo> cheats = Patch::GetPatchInfo("SLUS-00000", 0x12345678, true, false, nullptr);
+	ASSERT_EQ(cheats.size(), 2u);
+	EXPECT_EQ(cheats[0].name, "Infinite Health");
+	EXPECT_EQ(cheats[1].name, "Max Money");
+}
+
 TEST_F(PatchRepoTest, CommunitySearchMergesTheFourSourcesAndDropsDuplicates)
 {
 	ScriptTrees();
