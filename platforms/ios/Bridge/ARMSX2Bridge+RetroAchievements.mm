@@ -305,6 +305,46 @@ static void ARMSX2UpdateAchievementsSettings(void (^mutate)())
     return result;
 }
 
++ (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsLeaderboards {
+    std::vector<Achievements::LeaderboardInfo> leaderboards;
+    Achievements::GetCurrentLeaderboards(&leaderboards);
+    NSMutableArray<NSDictionary<ARMSX2RAStateKey, id> *> *result = [NSMutableArray arrayWithCapacity:leaderboards.size()];
+    for (const Achievements::LeaderboardInfo& lboard : leaderboards) {
+        [result addObject:@{
+            ARMSX2RAStateKeyId: @(lboard.id),
+            ARMSX2RAStateKeyTitle: ARMSX2NSStringFromStdString(lboard.title),
+            ARMSX2RAStateKeyDescription: ARMSX2NSStringFromStdString(lboard.description),
+            ARMSX2RAStateKeySubsetId: @(lboard.subset_id),
+            ARMSX2RAStateKeyLowerIsBetter: @(lboard.lower_is_better),
+        }];
+    }
+    return result;
+}
+
++ (void)fetchRetroAchievementsLeaderboard:(NSInteger)leaderboardId first:(NSInteger)first count:(NSInteger)count completion:(nonnull ARMSX2RetroAchievementsLeaderboardCompletion)completion {
+    ARMSX2RetroAchievementsLeaderboardCompletion callback = [completion copy];
+    // Its own queue: the request blocks for as long as the server takes, and login must not wait behind it.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        std::vector<Achievements::LeaderboardEntry> entries;
+        u32 total = 0;
+        Error error;
+        const bool ok = Achievements::FetchLeaderboardEntries(static_cast<u32>(leaderboardId), static_cast<u32>(first),
+            static_cast<u32>(count), &entries, &total, &error);
+        NSMutableArray<NSDictionary<ARMSX2RAStateKey, id> *> *result = [NSMutableArray arrayWithCapacity:entries.size()];
+        for (const Achievements::LeaderboardEntry& entry : entries) {
+            [result addObject:@{
+                ARMSX2RAStateKeyUser: ARMSX2NSStringFromStdString(entry.user),
+                ARMSX2RAStateKeyScore: ARMSX2NSStringFromStdString(entry.score),
+                ARMSX2RAStateKeyRank: @(entry.rank),
+                ARMSX2RAStateKeySubmitted: @(entry.submitted),
+                ARMSX2RAStateKeyIsSelf: @(entry.is_self),
+            }];
+        }
+        NSString* message = ok ? nil : ARMSX2NSStringFromStdString(error.GetDescription());
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(result, total, message); });
+    });
+}
+
 + (nonnull NSDictionary<ARMSX2RAStateKey, id> *)retroAchievementsIndicators {
     Achievements::OverlayIndicators indicators;
     Achievements::GetOverlayIndicators(&indicators);

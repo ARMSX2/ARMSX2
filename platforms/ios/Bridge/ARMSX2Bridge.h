@@ -53,6 +53,7 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 typedef void (^ARMSX2SaveStateCompletion)(BOOL success);
 typedef void (^ARMSX2TemporaryStateCreationCompletion)(NSString * _Nullable token);
 typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonnull message);
+typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionary<ARMSX2RAStateKey, id> *> * _Nonnull entries, NSInteger totalEntries, NSString * _Nullable error);
 
 @interface ARMSX2Bridge : NSObject
 
@@ -445,6 +446,9 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsForCurrentGame;
 + (nonnull NSDictionary<ARMSX2RAStateKey, id> *)retroAchievementsIndicators;
 + (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsSubsets;
++ (nonnull NSArray<NSDictionary<ARMSX2RAStateKey, id> *> *)retroAchievementsLeaderboards;
+// first 0 fetches the entries around the player. The completion runs on the main queue.
++ (void)fetchRetroAchievementsLeaderboard:(NSInteger)leaderboardId first:(NSInteger)first count:(NSInteger)count completion:(nonnull ARMSX2RetroAchievementsLeaderboardCompletion)completion NS_SWIFT_NAME(fetchRetroAchievementsLeaderboard(id:first:count:completion:));
 + (nullable ARMSX2RetroAchievementsToastInfo *)consumePendingRetroAchievementsNotification;
 + (BOOL)isRetroAchievementsHardcoreActive;
 + (void)setRetroAchievementsEnabled:(BOOL)enabled;

@@ -103,9 +103,11 @@ struct RetroAchievementsGamePanel: View {
     @State private var sets: [RetroAchievementSet] = []
     @State private var selectedSetId = 0
     @State private var filter = RetroAchievementFilter.all
+    @State private var leaderboards: [RetroLeaderboard] = []
+    @State private var path: [RetroLeaderboardRoute] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 summarySection
 
@@ -146,6 +148,16 @@ struct RetroAchievementsGamePanel: View {
                     }
                 }
             }
+            .navigationDestination(for: RetroLeaderboardRoute.self) { route in
+                switch route {
+                case .list:
+                    RetroAchievementsLeaderboardsView(settings: settings, leaderboards: leaderboards) {
+                        path.append(.board($0))
+                    }
+                case .board(let board):
+                    RetroLeaderboardDetailView(settings: settings, board: board)
+                }
+            }
             .onAppear(perform: refresh)
             .onReceive(NotificationCenter.default.publisher(for: .ARMSX2RetroAchievementsStateChanged)) { _ in
                 refresh()
@@ -159,7 +171,7 @@ struct RetroAchievementsGamePanel: View {
             scopeKey: "runtime.retro-achievements",
             priority: 345,
             onBack: {
-                close()
+                if path.isEmpty { close() } else { path.removeLast() }
                 return true
             },
             usesExplicitTargetGeometryOnly: true
@@ -243,6 +255,24 @@ struct RetroAchievementsGamePanel: View {
                 }
             }
             .padding(.vertical, 4)
+
+            if !leaderboards.isEmpty {
+                Button {
+                    path = [.list]
+                } label: {
+                    LabeledContent {
+                        Text("\(leaderboards.count)")
+                    } label: {
+                        Label(settings.localized("Leaderboards"), systemImage: "list.number")
+                    }
+                }
+                .controllerAccessibilityActionTarget(
+                    id: "runtime.retro-achievements.leaderboards",
+                    label: settings.localized("Leaderboards")
+                ) {
+                    path = [.list]
+                }
+            }
         }
     }
 
@@ -376,6 +406,7 @@ struct RetroAchievementsGamePanel: View {
         if !sets.contains(where: { $0.id == selectedSetId }), let first = sets.first {
             selectedSetId = first.id
         }
+        leaderboards = ARMSX2Bridge.retroAchievementsLeaderboards().map(RetroLeaderboard.init)
     }
 }
 

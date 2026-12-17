@@ -281,6 +281,31 @@ namespace Achievements
 	};
 
 	bool GetOverlayIndicators(OverlayIndicators* indicators);
+
+	struct LeaderboardInfo
+	{
+		std::string title;
+		std::string description;
+		u32 id = 0;
+		u32 subset_id = 0;
+		bool lower_is_better = false;
+	};
+
+	struct LeaderboardEntry
+	{
+		std::string user;
+		std::string score;
+		u32 rank = 0;
+		s64 submitted = 0;
+		bool is_self = false;
+	};
+
+	bool GetCurrentLeaderboards(std::vector<LeaderboardInfo>* leaderboards);
+
+	/// Downloads `count` entries starting at rank `first`, or around the player when `first` is 0.
+	/// Blocks the calling thread until the server answers; never call it from the CPU thread.
+	bool FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
+		u32* total_entries, Error* error);
 } // namespace Achievements
 
 /// Functions implemented in the frontend.
