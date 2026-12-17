@@ -35,8 +35,11 @@
 
 #include "IconsPromptFont.h"
 #include "fmt/format.h"
+#include "rc_api_info.h"
 #include "rc_api_runtime.h"
+#include "rc_api_user.h"
 #include "rc_client.h"
+#include "rc_consoles.h"
 
 #include <algorithm>
 #include <array>
@@ -436,6 +439,32 @@ static std::string ServerUserAgent(rc_client_t* client)
 	return user_agent;
 }
 
+// Sends `request` (and destroys it) on a downloader of its own: the client's is polled by the frame
+// loop under the achievements lock. On success `response` points into `body`.
+static bool PostServerRequest(rc_api_request_t* request, std::string* body, rc_api_server_response_t* response)
+{
+	s32 status = HTTPDownloader::HTTP_STATUS_ERROR;
+	if (std::unique_ptr<HTTPDownloader> http = HTTPDownloader::Create(ServerUserAgent(nullptr)))
+	{
+		http->SetTimeout(Achievements::SERVER_CALL_TIMEOUT);
+		http->CreatePostRequest(request->url, request->post_data,
+			[&status, body](s32 status_code, const std::string&, HTTPDownloader::Request::Data data) {
+				status = status_code;
+				body->assign(reinterpret_cast<const char*>(data.data()), data.size());
+			});
+		http->WaitForAllRequests();
+	}
+	rc_api_destroy_request(request);
+	if (status != HTTPDownloader::HTTP_STATUS_OK)
+		return false;
+
+	*response = {};
+	response->body = body->data();
+	response->body_length = body->size();
+	response->http_status_code = status;
+	return true;
+}
+
 std::string Achievements::GetGameSetsJSONForHash(const std::string& hash)
 {
 	// The saved login, as Initialize reads it: a sign-in with no game running writes it too.
@@ -458,27 +487,11 @@ std::string Achievements::GetGameSetsJSONForHash(const std::string& hash)
 		return {};
 	}
 
-	// A downloader of its own: the client's is polled by the frame loop under the achievements lock.
-	s32 status = HTTPDownloader::HTTP_STATUS_ERROR;
 	std::string body;
-	if (std::unique_ptr<HTTPDownloader> http = HTTPDownloader::Create(ServerUserAgent(nullptr)))
-	{
-		http->SetTimeout(SERVER_CALL_TIMEOUT);
-		http->CreatePostRequest(request.url, request.post_data,
-			[&status, &body](s32 status_code, const std::string&, HTTPDownloader::Request::Data data) {
-				status = status_code;
-				body.assign(reinterpret_cast<const char*>(data.data()), data.size());
-			});
-		http->WaitForAllRequests();
-	}
-	rc_api_destroy_request(&request);
-	if (status != HTTPDownloader::HTTP_STATUS_OK)
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
 		return {};
 
-	rc_api_server_response_t server_response = {};
-	server_response.body = body.data();
-	server_response.body_length = body.size();
-	server_response.http_status_code = status;
 	rc_api_fetch_game_sets_response_t response;
 	std::string out;
 	if (rc_api_process_fetch_game_sets_server_response(&response, &server_response) == RC_OK &&
@@ -498,6 +511,79 @@ std::string Achievements::GetGameSetsJSONForHash(const std::string& hash)
 	}
 	rc_api_destroy_fetch_game_sets_response(&response);
 	return out;
+}
+
+bool Achievements::FetchHashLibrary(std::unordered_map<std::string, u32>* game_ids)
+{
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_hash_library_request_t params = {};
+	params.console_id = RC_CONSOLE_PLAYSTATION_2;
+	rc_api_request_t request;
+	if (rc_api_init_fetch_hash_library_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return false;
+	}
+
+	std::string body;
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
+		return false;
+
+	rc_api_fetch_hash_library_response_t response;
+	const bool ok = rc_api_process_fetch_hash_library_server_response(&response, &server_response) == RC_OK &&
+					response.response.succeeded;
+	if (ok)
+	{
+		for (u32 i = 0; i < response.num_entries; i++)
+			game_ids->emplace(response.entries[i].hash, response.entries[i].game_id);
+	}
+	rc_api_destroy_fetch_hash_library_response(&response);
+	return ok;
+}
+
+bool Achievements::FetchAllUserProgress(std::unordered_map<u32, UserProgress>* progress)
+{
+	const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+	const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+	if (username.empty() || api_token.empty())
+		return false;
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_all_user_progress_request_t params = {};
+	params.username = username.c_str();
+	params.api_token = api_token.c_str();
+	params.console_id = RC_CONSOLE_PLAYSTATION_2;
+	rc_api_request_t request;
+	if (rc_api_init_fetch_all_user_progress_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return false;
+	}
+
+	std::string body;
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
+		return false;
+
+	rc_api_fetch_all_user_progress_response_t response;
+	const bool ok = rc_api_process_fetch_all_user_progress_server_response(&response, &server_response) == RC_OK &&
+					response.response.succeeded;
+	if (ok)
+	{
+		for (u32 i = 0; i < response.num_entries; i++)
+		{
+			const rc_api_all_user_progress_entry_t& e = response.entries[i];
+			progress->emplace(e.game_id,
+				UserProgress{e.num_achievements, e.num_unlocked_achievements, e.num_unlocked_achievements_hardcore});
+		}
+	}
+	rc_api_destroy_fetch_all_user_progress_response(&response);
+	return ok;
 }
 
 void Achievements::DownloadImage(std::string url, std::string cache_filename)

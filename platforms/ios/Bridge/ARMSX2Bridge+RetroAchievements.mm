@@ -341,6 +341,112 @@ static void ARMSX2UpdateAchievementsSettings(void (^mutate)())
     return result;
 }
 
+static dispatch_queue_t ARMSX2RALibraryQueue()
+{
+    static dispatch_queue_t queue = dispatch_queue_create("armsx2.retroachievements.library",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    return queue;
+}
+
+static NSURL* ARMSX2RALibraryCacheURL(NSString* name)
+{
+    NSURL* dir = [[NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject
+        URLByAppendingPathComponent:@"RetroAchievements" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [dir URLByAppendingPathComponent:name];
+}
+
+static NSString* ARMSX2RADiscHash(NSString* path)
+{
+    NSDictionary* attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (!attributes)
+        return nil;
+    NSString* key = [NSString stringWithFormat:@"%@|%llu|%.0f", path.lastPathComponent, attributes.fileSize,
+        attributes.fileModificationDate.timeIntervalSince1970];
+    NSURL* url = ARMSX2RALibraryCacheURL(@"disc-hashes.plist");
+    NSMutableDictionary<NSString*, NSString*>* hashes = [NSMutableDictionary dictionaryWithContentsOfURL:url] ?: [NSMutableDictionary dictionary];
+    if (NSString* cached = hashes[key])
+        return cached;
+
+    std::string hash;
+    {
+        // Hashing repoints the global CDVD: hold the boot gate, as ARMSX2PopulateGameListEntryForISO does.
+        const std::lock_guard<std::mutex> bootLock(s_vmMutex);
+        if (s_vmThreadActive.load(std::memory_order_acquire) || s_requestVMBoot.load(std::memory_order_acquire))
+            return nil;
+        hash = Achievements::GetGameHashForImage(path.UTF8String);
+    }
+    if (hash.empty())
+        return nil;
+    hashes[key] = ARMSX2NSStringFromStdString(hash);
+    [hashes writeToURL:url error:nil];
+    return hashes[key];
+}
+
+static NSDictionary<NSString*, NSNumber*>* ARMSX2RAHashLibrary()
+{
+    static NSDictionary* cache;
+    NSURL* url = ARMSX2RALibraryCacheURL(@"hash-library.plist");
+    if (!cache)
+        cache = [NSDictionary dictionaryWithContentsOfURL:url];
+    NSDate* fetched = cache[@"fetched"];
+    if (fetched && -fetched.timeIntervalSinceNow < 24 * 60 * 60)
+        return cache[@"ids"];
+
+    std::unordered_map<std::string, u32> ids;
+    if (!Achievements::FetchHashLibrary(&ids))
+        return cache[@"ids"];
+    NSMutableDictionary<NSString*, NSNumber*>* table = [NSMutableDictionary dictionaryWithCapacity:ids.size()];
+    for (const auto& [hash, game_id] : ids)
+        table[ARMSX2NSStringFromStdString(hash).lowercaseString] = @(game_id);
+    cache = @{ @"fetched": NSDate.date, @"ids": table };
+    [cache writeToURL:url error:nil];
+    return table;
+}
+
+static NSDictionary<NSNumber*, NSArray<NSNumber*>*>* ARMSX2RAUserProgress()
+{
+    static NSDictionary<NSNumber*, NSArray<NSNumber*>*>* progress;
+    static NSDate* fetched;
+    static std::string user;
+    const std::string current_user = Host::GetBaseStringSettingValue("Achievements", "Username");
+    if (progress && user == current_user && -fetched.timeIntervalSinceNow < 10 * 60)
+        return progress;
+
+    std::unordered_map<u32, Achievements::UserProgress> entries;
+    if (!Achievements::FetchAllUserProgress(&entries))
+        return nil;
+    NSMutableDictionary* table = [NSMutableDictionary dictionaryWithCapacity:entries.size()];
+    for (const auto& [game_id, entry] : entries)
+        table[@(game_id)] = @[@(entry.total), @(entry.unlocked), @(entry.unlocked_hardcore)];
+    progress = table;
+    fetched = NSDate.date;
+    user = current_user;
+    return progress;
+}
+
++ (void)fetchRetroAchievementsProgressForImage:(NSString*)path completion:(void (^)(NSDictionary<ARMSX2RAStateKey, id>* _Nullable))completion {
+    void (^callback)(NSDictionary<ARMSX2RAStateKey, id>* _Nullable) = [completion copy];
+    dispatch_async(ARMSX2RALibraryQueue(), ^{
+        NSDictionary<ARMSX2RAStateKey, id>* result = nil;
+        NSString* hash = ARMSX2RADiscHash(path);
+        NSDictionary<NSString*, NSNumber*>* ids = hash ? ARMSX2RAHashLibrary() : nil;
+        if (ids) {
+            NSNumber* gameId = ids[hash] ?: @0;
+            NSDictionary<NSNumber*, NSArray<NSNumber*>*>* progress = gameId.unsignedIntValue ? ARMSX2RAUserProgress() : nil;
+            if (NSArray<NSNumber*>* counts = progress[gameId]) {
+                result = @{ ARMSX2RAStateKeyGameId: gameId, ARMSX2RAStateKeyTotalAchievements: counts[0],
+                    ARMSX2RAStateKeyUnlockedAchievements: counts[1], ARMSX2RAStateKeyUnlockedHardcore: counts[2] };
+            } else if (progress) {
+                result = @{ ARMSX2RAStateKeyGameId: gameId, ARMSX2RAStateKeyUnlockedAchievements: @0 };
+            } else {
+                result = @{ ARMSX2RAStateKeyGameId: gameId };
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(result); });
+    });
+}
+
 + (void)fetchRetroAchievementsLeaderboard:(NSInteger)leaderboardId first:(NSInteger)first count:(NSInteger)count completion:(nonnull ARMSX2RetroAchievementsLeaderboardCompletion)completion {
     ARMSX2RetroAchievementsLeaderboardCompletion callback = [completion copy];
     // Its own queue: the request blocks for as long as the server takes, and login must not wait behind it.

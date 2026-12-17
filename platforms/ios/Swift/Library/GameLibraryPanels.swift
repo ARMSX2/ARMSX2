@@ -101,6 +101,10 @@ struct GameInfoPanel: View {
     @State private var settings = SettingsStore.shared
 
     let game: ISOEntry
+    @State private var achievements: [ARMSX2RAStateKey: Any]?
+    @State private var achievementsLoaded = false
+    private let achievementsEnabled =
+        (ARMSX2Bridge.retroAchievementsState()[.enabled] as? NSNumber)?.boolValue ?? false
 
     var body: some View {
         NavigationStack {
@@ -147,6 +151,18 @@ struct GameInfoPanel: View {
                     }
                 }
 
+                if achievementsEnabled, game.fileURL != nil {
+                    Section("RetroAchievements") {
+                        LabeledContent(settings.localized("Progress")) {
+                            if achievementsLoaded {
+                                Text(achievementsText)
+                            } else {
+                                ProgressView()
+                            }
+                        }
+                    }
+                }
+
                 Section(settings.localized("File")) {
                     Text(game.fileURL?.path ?? settings.localized("File path unavailable"))
                         .font(.caption)
@@ -166,6 +182,26 @@ struct GameInfoPanel: View {
             }
         }
         .glassSurface(clear: false, cornerRadius: 26)
+        .task {
+            guard achievementsEnabled, let path = game.fileURL?.path else { return }
+            ARMSX2Bridge.fetchRetroAchievementsProgress(forImage: path) { progress in
+                achievements = progress
+                achievementsLoaded = true
+            }
+        }
+    }
+
+    private var achievementsText: String {
+        guard let achievements else { return settings.localized("Unavailable") }
+        let number = { (key: ARMSX2RAStateKey) in (achievements[key] as? NSNumber)?.intValue }
+        guard number(.gameId) != 0 else { return settings.localized("No achievements for this disc") }
+        guard let unlocked = number(.unlockedAchievements) else {
+            return settings.localized("Log in to see your progress")
+        }
+        guard let total = number(.totalAchievements) else { return settings.localized("Not started") }
+        let hardcore = number(.unlockedHardcore) ?? 0
+        let text = String(format: settings.localized("%d of %d"), unlocked, total)
+        return hardcore > 0 ? text + " · " + String(format: settings.localized("%d in Hardcore"), hardcore) : text
     }
 
     private var regionDisplay: String {

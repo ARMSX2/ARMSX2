@@ -11,6 +11,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -116,6 +117,18 @@ namespace Achievements
 	/// as a game asks as it loads: asked by game id, the server leaves the bonus sets out. The request
 	/// only reads; no session starts. Empty when signed out or on any failure. Blocks on the network.
 	std::string GetGameSetsJSONForHash(const std::string& hash);
+
+	/// The signed-in player's progress on every PS2 game they have played, by game id, and RA's
+	/// disc hash to game id table, so a frontend can show progress for games that are not running.
+	/// Both use the saved login and block on the network. False when signed out or on any failure.
+	struct UserProgress
+	{
+		u32 total;
+		u32 unlocked;
+		u32 unlocked_hardcore;
+	};
+	bool FetchHashLibrary(std::unordered_map<std::string, u32>* game_ids);
+	bool FetchAllUserProgress(std::unordered_map<u32, UserProgress>* progress);
 
 	/// Returns true if the current game has any achievements or leaderboards.
 	bool HasAchievementsOrLeaderboards();
