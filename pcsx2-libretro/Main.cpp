@@ -1918,8 +1918,6 @@ RETRO_API void retro_init(void)
 		LibretroCore::kFrameWidth * LibretroCore::kFrameHeight, 0);
 }
 
-RETRO_API void retro_unload_game(void);
-
 RETRO_API void retro_deinit(void)
 {
 	// A frontend that never called retro_unload_game (or is unloading the core right after) would leave the
