@@ -186,4 +186,55 @@ class AxisResolverTest {
         assertEquals(AxisResolver.AUTO, o.leftX)
         assertEquals(MotionEvent.AXIS_RY, o.rightX)
     }
+
+    // What Android reports for a pad xpad.c drives under Generic.kl (read off an RG 476H with a uinput
+    // pad): sticks with a flat of 128 in 32767, triggers 0..1023 scaled to -1..1 with none.
+    private fun xboxClone() = AxisResolver.Device(
+        mapOf(
+            MotionEvent.AXIS_X to AxisResolver.Range(-1f, 1f, 0.00391f),
+            MotionEvent.AXIS_Y to AxisResolver.Range(-1f, 1f, 0.00391f),
+            MotionEvent.AXIS_RX to AxisResolver.Range(-1f, 1f, 0.00391f),
+            MotionEvent.AXIS_RY to AxisResolver.Range(-1f, 1f, 0.00391f),
+            MotionEvent.AXIS_Z to signed, MotionEvent.AXIS_RZ to signed,
+            MotionEvent.AXIS_HAT_X to signed, MotionEvent.AXIS_HAT_Y to signed,
+        ),
+        vendorId = 0x20D6,
+    )
+
+    @Test fun autoFindsAnXboxClonesStickAndTriggers() {
+        val d = xboxClone()
+        val r = AxisResolver.resolve(d, none)
+        assertEquals(MotionEvent.AXIS_RX, r.rightX)
+        assertEquals(MotionEvent.AXIS_RY, r.rightY)
+        assertEquals(MotionEvent.AXIS_Z, r.leftTrigger)
+        assertEquals(MotionEvent.AXIS_RZ, r.rightTrigger)
+        assertEquals(MotionEvent.AXIS_Z, AxisResolver.scaledTriggerAxis(d, true, AxisResolver.AUTO))
+        assertTrue(AxisResolver.duplicates(r).isEmpty())
+    }
+
+    // The same axes from the HID driver, which gives each of them the same flat: a right stick on Z/RZ.
+    @Test fun aHidPadWithTheSameAxesKeepsItsRightStick() {
+        val axis = AxisResolver.Range(-1f, 1f, 0.11765f)
+        val d = AxisResolver.Device(xboxClone().ranges.mapValues { (a, r) ->
+            if (a == MotionEvent.AXIS_HAT_X || a == MotionEvent.AXIS_HAT_Y) r else axis
+        })
+        val r = AxisResolver.resolve(d, none)
+        assertEquals(MotionEvent.AXIS_Z, r.rightX)
+        assertEquals(MotionEvent.AXIS_RZ, r.rightY)
+        assertEquals(-1, r.leftTrigger)
+        assertEquals(AxisResolver.AUTO, AxisResolver.scaledTriggerAxis(d, true, AxisResolver.AUTO))
+    }
+
+    // A driver that declares no dead zones at all says nothing about which axis is a trigger.
+    @Test fun aPadWithNoDeadZonesKeepsItsRightStick() {
+        val d = AxisResolver.Device(xboxClone().ranges.mapValues { signed })
+        assertEquals(MotionEvent.AXIS_Z, AxisResolver.resolve(d, none).rightX)
+    }
+
+    @Test fun aPickBeatsTheXboxCloneRule() {
+        val r = AxisResolver.resolve(xboxClone(), none.copy(rightX = MotionEvent.AXIS_Z, leftTrigger = MotionEvent.AXIS_RX))
+        assertEquals(MotionEvent.AXIS_Z, r.rightX)
+        assertEquals(MotionEvent.AXIS_RY, r.rightY)
+        assertEquals(MotionEvent.AXIS_RX, r.leftTrigger)
+    }
 }

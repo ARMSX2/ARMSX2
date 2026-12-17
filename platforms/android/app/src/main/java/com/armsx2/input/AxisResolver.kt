@@ -15,8 +15,8 @@ object AxisResolver {
     /** No override: use the pad's detected default. -1 because AXIS_X is 0. */
     const val AUTO: Int = -1
 
-    /** A pad axis's reported range. */
-    data class Range(val min: Float, val max: Float)
+    /** A pad axis's reported range, and the dead zone its kernel driver declares around the centre. */
+    data class Range(val min: Float, val max: Float, val flat: Float = 0f)
 
     /** What a pad exposes: the axes it has with their ranges, and its vendor id. [descriptor] is which
      *  pad it is (InputDevice.descriptor), null when Android has no such device. */
@@ -81,6 +81,23 @@ object AxisResolver {
         }
     }
 
+    /**
+     * Whether Linux's Xbox driver (xpad) runs this pad under Android's generic layout file, as it does
+     * an Xbox clone Android has no file for. The right stick is then on RX/RY and the triggers on Z/RZ,
+     * which Android scales to -1..1 like a stick.
+     *
+     * A generic HID pad can have the same axes the other way round. The dead zones tell them apart: xpad
+     * gives the sticks one and the triggers none, the HID driver gives every axis of a pad the same.
+     */
+    private fun isXpadClone(dev: Device): Boolean {
+        fun flat(axis: Int) = dev.ranges[axis]?.flat
+        return STICKS_ON_XPAD.all { (flat(it) ?: 0f) > 0f } &&
+            flat(MotionEvent.AXIS_Z) == 0f && flat(MotionEvent.AXIS_RZ) == 0f
+    }
+
+    private val STICKS_ON_XPAD =
+        intArrayOf(MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_RX, MotionEvent.AXIS_RY)
+
     /** The right-stick pair the pad's own layout gives, before overrides (mirrors rightStickAxes). */
     fun autoRightPair(dev: Device): Pair<Int, Int> {
         val hasRxRy = dev.has(MotionEvent.AXIS_RX) || dev.has(MotionEvent.AXIS_RY)
@@ -89,6 +106,7 @@ object AxisResolver {
         return when {
             // Joy-Cons expose RX/RY for the right stick; prefer it even if Z/RZ also exist.
             dev.vendorId == 0x057E && hasRxRy -> MotionEvent.AXIS_RX to MotionEvent.AXIS_RY
+            isXpadClone(dev) -> MotionEvent.AXIS_RX to MotionEvent.AXIS_RY
             // RZ is really a trigger — the right stick can't live on it; use RX/RY when present.
             rzIsTrigger && hasRxRy -> MotionEvent.AXIS_RX to MotionEvent.AXIS_RY
             // Any pad with no Z/RZ at all but with RX/RY: that IS its right stick.
@@ -98,9 +116,18 @@ object AxisResolver {
         }
     }
 
+    /** The one axis to read a side's trigger from, through [normalizeTrigger]: a pick when the pad has
+     *  it, or an Xbox clone's Z/RZ. [AUTO] for a pad whose triggers are read as Android gives them. */
+    fun scaledTriggerAxis(dev: Device, left: Boolean, override: Int): Int = when {
+        override != AUTO && dev.has(override) -> override
+        isXpadClone(dev) -> if (left) MotionEvent.AXIS_Z else MotionEvent.AXIS_RZ
+        else -> AUTO
+    }
+
     /** The trigger axis for a side: a pick when the pad has it, else the detected one. */
     fun triggerAxis(dev: Device, left: Boolean, override: Int): Int {
-        if (override != AUTO && dev.has(override)) return override
+        val scaled = scaledTriggerAxis(dev, left, override)
+        if (scaled != AUTO) return scaled
         // The pad's own trigger: Z/RZ when it is a trigger (min >= 0), else the modern or legacy axis.
         val raw = if (left) MotionEvent.AXIS_Z else MotionEvent.AXIS_RZ
         if (dev.min(raw)?.let { it >= 0f } == true) return raw

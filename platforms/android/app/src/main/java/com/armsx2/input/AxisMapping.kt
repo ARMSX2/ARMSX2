@@ -43,9 +43,12 @@ object AxisMapping {
      *  preferences once. UI thread only. */
     fun overrides(descriptor: String?): AxisResolver.Overrides {
         if (descriptor == null) return allAuto
-        return picks.getOrPut(descriptor) {
-            AxisResolver.Overrides.decode(MainActivityRuntime.prefs.getString(PREF_PREFIX + descriptor, null))
-        }
+        picks[descriptor]?.let { return it }
+        // Android can restore the remote play viewer in a new process, before the main screen has
+        // opened the preferences. Auto until then.
+        val saved = runCatching { MainActivityRuntime.prefs.getString(PREF_PREFIX + descriptor, null) }
+            .getOrElse { return allAuto }
+        return AxisResolver.Overrides.decode(saved).also { picks[descriptor] = it }
     }
 
     fun set(descriptor: String, o: AxisResolver.Overrides) {
@@ -74,7 +77,7 @@ object AxisMapping {
         } else {
             for (axis in CANDIDATE_AXES) {
                 val r = runCatching { dev.getMotionRange(axis) }.getOrNull() ?: continue
-                ranges[axis] = AxisResolver.Range(r.min, r.max)
+                ranges[axis] = AxisResolver.Range(r.min, r.max, r.flat)
             }
         }
         return AxisResolver.Device(ranges, dev.vendorId, dev.descriptor)
@@ -87,6 +90,46 @@ object AxisMapping {
         MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS,
         MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
     )
+
+    /**
+     * The axes one pad's sticks and triggers are read from, after the player's picks. A trigger with a
+     * scaled axis is that axis through [AxisResolver.normalizeTrigger]; any other is the highest of its
+     * three (modern, legacy, raw; -1 = absent).
+     */
+    class PadAxes internal constructor(
+        internal val layout: SonyPadLayout.Layout?,
+        val pad: AxisResolver.Device,
+        internal val picks: AxisResolver.Overrides,
+    ) {
+        private val resolved = AxisResolver.resolve(pad, picks)
+        val leftStick = resolved.leftX to resolved.leftY
+        val rightStick = resolved.rightX to resolved.rightY
+        val leftScaledTrigger = AxisResolver.scaledTriggerAxis(pad, true, picks.leftTrigger)
+        val rightScaledTrigger = AxisResolver.scaledTriggerAxis(pad, false, picks.rightTrigger)
+        val leftTrigger = autoTrigger(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_Z)
+        val rightTrigger = autoTrigger(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS, MotionEvent.AXIS_RZ)
+
+        private fun autoTrigger(modern: Int, legacy: Int, raw: Int) =
+            Triple(modern, legacy, if (pad.min(raw)?.let { it >= 0f } == true) raw else -1)
+    }
+
+    private val axesCache = HashMap<Int, PadAxes>()
+
+    /** [deviceId]'s axes, for events [SonyPadLayout] has corrected. Asked for on every motion event, so
+     *  worked out once, until the picks or the correction change or [forget] is called. UI thread only. */
+    fun axes(deviceId: Int): PadAxes {
+        val layout = SonyPadLayout.layoutOf(deviceId)
+        val cached = axesCache[deviceId]?.takeIf { it.layout == layout }
+        val pad = cached?.pad ?: device(deviceId)
+        val picks = overrides(pad.descriptor)
+        if (cached != null && cached.picks === picks) return cached
+        return PadAxes(layout, pad, picks).also { axesCache[deviceId] = it }
+    }
+
+    /** Call when a device is added, changed or removed. */
+    fun forget(deviceId: Int) {
+        axesCache.remove(deviceId)
+    }
 
     /** A control's mapping for display: the chosen axis, or "Auto (resolved)" when auto. */
     fun display(override: Int, resolved: Int): String {
