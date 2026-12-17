@@ -78,8 +78,52 @@ class TvRemoteActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val main = MainActivityRuntime.instance ?: return super.dispatchKeyEvent(event)
+        // A dialog or popup of the app's on the TV (the update offer, a confirmation): it is a
+        // window of its own, and like the TV's main window it never gets focus there, so the pad
+        // goes to it, not past it to the screen underneath.
+        topDialog(main)?.let { return toDialog(it, event) }
         focusTv(main)
         return main.dispatchKeyEvent(event) || event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
+    }
+
+    /** The newest window of the app's on the TV other than its main one, if any is up. */
+    private fun topDialog(main: MainActivityRuntime): android.view.View? = runCatching {
+        val decor = main.window.decorView
+        val tvDisplay = decor.display?.displayId ?: return null
+        val wmg = Class.forName("android.view.WindowManagerGlobal")
+        val global = wmg.getMethod("getInstance").invoke(null)
+        val field = wmg.getDeclaredField("mViews").apply { isAccessible = true }
+        val views = synchronized(global!!) { (field.get(global) as List<*>).toList() }
+        views.filterIsInstance<android.view.View>().lastOrNull {
+            it !== decor && it !== window.decorView && it.isAttachedToWindow && it.isShown &&
+                it.display?.displayId == tvDisplay
+        }
+    }.getOrNull()
+
+    /**
+     * A key for a dialog. Android turns a pad's A and B into select and back only for the window
+     * with focus, which a window on the TV never is, so that is done here: Cross selects, Circle
+     * goes back (and closes the dialog), the D-pad moves between its buttons.
+     */
+    private fun toDialog(root: android.view.View, event: KeyEvent): Boolean {
+        val code = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_DPAD_CENTER
+            KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BACK
+            else -> event.keyCode
+        }
+        val key = if (code == event.keyCode) event else KeyEvent(
+            event.downTime, event.eventTime, event.action, code, event.repeatCount,
+            event.metaState, event.deviceId, event.scanCode, event.flags, event.source,
+        )
+        runCatching {
+            if (root.findFocus() == null) {
+                root.isFocusable = true
+                root.isFocusableInTouchMode = true
+                root.requestFocus()
+            }
+        }
+        root.dispatchKeyEvent(key)
+        return true
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
