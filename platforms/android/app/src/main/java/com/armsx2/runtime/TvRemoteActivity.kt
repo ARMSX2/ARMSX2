@@ -53,6 +53,14 @@ class TvRemoteActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(48, 24, 48, 0)
         })
+        // A way back that needs no cable: TV mode off, ARMSX2 on this screen again.
+        root.addView(android.widget.Button(this).apply {
+            text = com.armsx2.i18n.I18n.get("tvmode.playHere")
+            setOnClickListener {
+                TvMode.playOnHandheld()
+                finish()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 48 })
         setContentView(root)
     }
 

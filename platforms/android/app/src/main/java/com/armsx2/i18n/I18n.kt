@@ -1630,6 +1630,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "tvmode.desc" to "When a TV or monitor is connected, ARMSX2 moves to it and your controllers play there. When off, the TV shows the handheld screen as usual.",
     "tvmode.heat" to "Android turned the TV off because the device is too hot. Play goes on here, and ARMSX2 returns to the TV once it cools.",
     "tvmode.onTv" to "ARMSX2 is on your TV",
+    "tvmode.playHere" to "Play on this screen",
     "tvmode.onTv.desc" to "Your controllers play there. Unplug the TV to bring ARMSX2 back.",
     "perf.sustainedPerformance.label" to "Sustained Performance",
     "perf.adpf.description" to "EXPERIMENTAL, off by default. Reports each frame's active CPU work to Android's performance-hint system (ADPF) so the scheduler can raise the emulation threads' CPU frequency toward the frame deadline, countering the governor under-clocking emulation's bursty load. Helps most when a game can't quite hit full speed and is CPU-bound. This basic path hints CPU scheduling only (no explicit GPU timing), and the measured work can still include a stall behind the GS/present queue. May raise power draw and heat; gains vary by device (needs Android 13+) and can be zero if your governor is already aggressive. Measure with your own A/B before trusting it.",

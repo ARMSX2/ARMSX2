@@ -2493,6 +2493,7 @@
   "tvmode.desc": "TV나 모니터를 연결하면 ARMSX2가 그 화면으로 옮겨 가고 컨트롤러로 그곳에서 플레이합니다. 끄면 평소처럼 TV에 휴대기기 화면이 나옵니다.",
   "tvmode.heat": "기기가 너무 뜨거워 Android가 TV를 껐습니다. 게임은 여기서 계속되며, 식으면 ARMSX2가 TV로 돌아갑니다.",
   "tvmode.onTv": "ARMSX2가 TV에 표시되고 있습니다",
+  "tvmode.playHere": "이 화면에서 플레이",
   "tvmode.onTv.desc": "컨트롤러는 TV에서 플레이됩니다. TV 연결을 해제하면 ARMSX2가 돌아옵니다.",
   "underclock.title": "언더클럭",
   "underclock.body": "AYN 및 Retroid 휴대기기에서 ARMSX2가 열려 있는 동안 CPU와 GPU를 최고 속도보다 몇 단계 낮게 돌릴 수 있습니다. 클럭이 낮을수록 기기가 덜 뜨겁고 배터리가 오래가지만, 무거운 게임은 조금 느려질 수 있습니다. ARMSX2를 나가면 클럭이 원래대로 돌아옵니다.",

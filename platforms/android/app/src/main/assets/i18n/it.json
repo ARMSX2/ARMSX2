@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Quando colleghi una TV o un monitor, ARMSX2 si sposta lì e i controller giocano lì. Se disattivata, la TV mostra lo schermo del portatile come al solito.",
   "tvmode.heat": "Android ha spento la TV perché il dispositivo è troppo caldo. Si continua a giocare qui e ARMSX2 torna sulla TV appena si raffredda.",
   "tvmode.onTv": "ARMSX2 è sulla tua TV",
+  "tvmode.playHere": "Gioca su questo schermo",
   "tvmode.onTv.desc": "I tuoi controller giocano lì. Scollega la TV per riportare qui ARMSX2.",
   "underclock.title": "Downclock",
   "underclock.body": "Sui portatili AYN e Retroid, ARMSX2 può far girare CPU e GPU qualche passo sotto la loro velocità massima mentre è aperto. Frequenze più basse tengono il dispositivo più fresco e la batteria dura di più; i giochi più pesanti possono girare un po' più lenti. Uscendo da ARMSX2 le frequenze tornano normali.",

@@ -203,23 +203,51 @@ object TvMode {
 
     private fun tvDisplay(context: Context): Display? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
-        return runCatching { dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION) }
-            .getOrNull()
-            ?.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF && isTv(it) }
+        val all = runCatching { dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION) }.getOrNull() ?: return null
+        val tv = all.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF && isTv(it) }
+        val seen = all.joinToString { "${it.displayId} ${it.name} type ${typeOf(it)} flags ${it.flags}" }
+        if (seen != lastSeen) {
+            lastSeen = seen
+            android.util.Log.i("ARMSX2", "TV mode: presentation displays [$seen], TV ${tv?.displayId ?: "none"}")
+        }
+        return tv
+    }
+
+    private var lastSeen = ""
+
+    // Display.getType(), hidden: 1 = built in, 2 = a TV or monitor on a cable, 3 = a Wi-Fi display,
+    // 4 = overlay, 5 = virtual. -1 where it can't be read.
+    private fun typeOf(d: Display): Int =
+        runCatching { Display::class.java.getMethod("getType").invoke(d) as Int }.getOrDefault(-1)
+
+    /** "Play on this screen" on the handheld: TV mode off, and the app comes back now, mid-game too. */
+    fun playOnHandheld() {
+        enabled.value = false
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_ENABLED, false).apply() }
+        val activity = MainActivityRuntime.instance ?: return
+        handler.post {
+            if (activityDisplayId(activity) != Display.DEFAULT_DISPLAY) moveAppTo(activity, Display.DEFAULT_DISPLAY)
+            else apply(activity)
+        }
     }
 
     /**
-     * A screen plugged in (HDMI, USB-C), not one built into the device. ARMSX2 runs on dual-screen
-     * handhelds (AYN Thor, Retroid's add-on screen) whose second panel is a presentation display
-     * too, and that one belongs to the second-screen panel (SecondScreen), not to TV mode. Android
-     * has no public display type, so the hidden one is asked; where it can't be read, any second
-     * display counts, as on ARMSX3.
+     * A TV or monitor someone can see: one on a cable (HDMI, USB-C) or a Wi-Fi display. Not one
+     * built into the device: ARMSX2 runs on dual-screen handhelds (AYN Thor, Retroid's add-on
+     * screen) whose second panel is a presentation display too, and that one belongs to the
+     * second-screen panel (SecondScreen). Not a virtual display either (screen recording, an app's
+     * floating window, the developer option that simulates a second display): those are
+     * presentation displays too, and moving ARMSX2 there hid it (ARMSX3 #409). Android has no
+     * public display type, so the hidden one is asked; where it can't be read, a display that
+     * reports a product (a real device) counts.
      */
     fun isTv(display: Display): Boolean {
-        val type = runCatching { Display::class.java.getMethod("getType").invoke(display) as Int }.getOrNull()
-            ?: return true
-        // Display.TYPE_INTERNAL = 1; external (HDMI/USB-C) = 2, Wi-Fi = 3, overlay = 4, virtual = 5.
-        return type != 1
+        if (display.flags and Display.FLAG_PRIVATE != 0) return false
+        return when (typeOf(display)) {
+            2, 3 -> true
+            -1 -> android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && display.deviceProductInfo != null
+            else -> false
+        }
     }
 
     private fun start(activity: Activity, display: Display) {

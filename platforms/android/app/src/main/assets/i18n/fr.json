@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Quand une TV ou un écran est branché, ARMSX2 s'y affiche et vos manettes y jouent. Désactivé, la TV affiche l'écran de la console comme d'habitude.",
   "tvmode.heat": "Android a éteint la TV car l'appareil est trop chaud. La partie continue ici, et ARMSX2 revient sur la TV une fois refroidi.",
   "tvmode.onTv": "ARMSX2 est sur la TV",
+  "tvmode.playHere": "Jouer sur cet écran",
   "tvmode.onTv.desc": "Vos manettes jouent là-bas. Débranchez la TV pour ramener ARMSX2 ici.",
   "underclock.title": "Sous-cadencement",
   "underclock.body": "Sur les consoles portables AYN et Retroid, ARMSX2 peut faire tourner le CPU et le GPU quelques crans sous leur fréquence maximale tant qu'il est ouvert. Des fréquences plus basses gardent l'appareil plus frais et la batterie plus longtemps ; les jeux exigeants peuvent tourner un peu moins vite. En quittant ARMSX2, les fréquences reviennent à la normale.",

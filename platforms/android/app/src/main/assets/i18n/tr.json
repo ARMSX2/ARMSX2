@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Bir TV veya monitör bağlanınca ARMSX2 ona geçer ve kontrolcülerin orada oynar. Kapalıyken TV her zamanki gibi el konsolu ekranını gösterir.",
   "tvmode.heat": "Cihaz çok ısındığı için Android TV'yi kapattı. Oyun burada sürüyor; ARMSX2 cihaz soğuyunca TV'ye döner.",
   "tvmode.onTv": "ARMSX2 televizyonunda",
+  "tvmode.playHere": "Bu ekranda oyna",
   "tvmode.onTv.desc": "Kumandaların orada oynuyor. ARMSX2'yi geri getirmek için televizyonu çıkar.",
   "underclock.title": "Hız düşürme",
   "underclock.body": "AYN ve Retroid el konsollarında ARMSX2, açıkken CPU ve GPU'yu en yüksek hızlarının birkaç kademe altında çalıştırabilir. Düşük hızlar cihazı daha serin tutar ve pili uzatır; ağır oyunlar biraz daha yavaş çalışabilir. ARMSX2'ten çıkınca hızlar normale döner.",

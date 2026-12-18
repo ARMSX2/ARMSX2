@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Wenn ein Fernseher oder Monitor angeschlossen ist, wechselt ARMSX2 dorthin und deine Controller spielen dort. Ist er aus, zeigt der Fernseher wie gewohnt den Handheld-Bildschirm.",
   "tvmode.heat": "Android hat den Fernseher abgeschaltet, weil das Gerät zu heiß ist. Hier geht es weiter, und ARMSX2 kehrt zum Fernseher zurück, sobald es abgekühlt ist.",
   "tvmode.onTv": "ARMSX2 läuft auf deinem Fernseher",
+  "tvmode.playHere": "Auf diesem Bildschirm spielen",
   "tvmode.onTv.desc": "Deine Controller spielen dort. Zieh den Fernseher ab, um ARMSX2 zurückzuholen.",
   "underclock.title": "Untertakten",
   "underclock.body": "Auf AYN- und Retroid-Handhelds kann ARMSX2 CPU und GPU ein paar Stufen unter ihrem Höchsttakt laufen lassen, solange es geöffnet ist. Niedrigere Takte halten das Gerät kühler und den Akku länger am Leben; anspruchsvolle Spiele laufen eventuell etwas langsamer. Wenn du ARMSX2 verlässt, gelten wieder die normalen Takte.",

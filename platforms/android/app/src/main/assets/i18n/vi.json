@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Khi cắm TV hoặc màn hình, ARMSX2 chuyển sang đó và tay cầm chơi ở đó. Khi tắt, TV hiển thị màn hình máy cầm tay như thường lệ.",
   "tvmode.heat": "Android đã tắt TV vì máy quá nóng. Trò chơi vẫn tiếp tục ở đây, và ARMSX2 sẽ quay lại TV khi máy nguội.",
   "tvmode.onTv": "ARMSX2 đang ở trên TV của bạn",
+  "tvmode.playHere": "Chơi trên màn hình này",
   "tvmode.onTv.desc": "Tay cầm của bạn chơi ở đó. Rút TV ra để đưa ARMSX2 trở lại.",
   "underclock.title": "Hạ xung",
   "underclock.body": "Trên máy cầm tay AYN và Retroid, ARMSX2 có thể cho CPU và GPU chạy thấp hơn tốc độ tối đa vài nấc khi đang mở. Xung thấp hơn giúp máy mát hơn và pin lâu hơn; game nặng có thể chạy chậm hơn một chút. Thoát ARMSX2 thì xung trở lại bình thường.",

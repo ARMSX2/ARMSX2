@@ -2493,6 +2493,7 @@
   "tvmode.desc": "Saat TV atau monitor tersambung, ARMSX2 pindah ke sana dan controller kamu bermain di sana. Jika mati, TV menampilkan layar handheld seperti biasa.",
   "tvmode.heat": "Android mematikan TV karena perangkat terlalu panas. Permainan berlanjut di sini, dan ARMSX2 kembali ke TV setelah dingin.",
   "tvmode.onTv": "ARMSX2 ada di TV Anda",
+  "tvmode.playHere": "Main di layar ini",
   "tvmode.onTv.desc": "Kontroler Anda bermain di sana. Cabut TV untuk mengembalikan ARMSX2.",
   "underclock.title": "Underclock",
   "underclock.body": "Di handheld AYN dan Retroid, ARMSX2 dapat menjalankan CPU dan GPU beberapa tingkat di bawah kecepatan tertingginya selama terbuka. Clock yang lebih rendah membuat perangkat lebih dingin dan baterai lebih awet; game berat mungkin sedikit lebih lambat. Keluar dari ARMSX2 mengembalikan clock seperti semula.",
