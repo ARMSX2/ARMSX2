@@ -1686,19 +1686,10 @@ private fun PerformancePane(viewModel: EmulationMenuViewModel) {
     MenuSwitchRow(str("perf.hack.waitLoop"), settings.cpu.waitLoop, field = "waitLoop") {
         viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(waitLoop = it)) }
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
     // Underclocking (AynClocks), above frame generation as in ARMSX3: the setting in use now, the
-    // TV's while ARMSX2 is on a TV.
-    // Without the firmware's clock service it shows Not supported, and pressing it says why.
-    if (!com.armsx2.runtime.AynClocks.supported) {
-        val why = str("underclock.unavailable")
-        // Greyed out, as on the Underclocking page; pressing it still says why.
-        Box(Modifier.alpha(0.45f)) {
-            MenuCycleRow(title = str("underclock.mode.label"), valueLabel = str("underclock.unsupported")) { _ ->
-                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
-    } else {
+    // TV's while ARMSX2 is on a TV. Only where the firmware has the clock service; elsewhere the
+    // quick menu leaves it out, and the Underclocking page in the drawer says why.
+    if (com.armsx2.runtime.AynClocks.supported) {
         val clockModes = listOf(
             str("underclock.off"), str("underclock.light"), str("underclock.medium"),
             str("underclock.strong"), str("underclock.auto"),
