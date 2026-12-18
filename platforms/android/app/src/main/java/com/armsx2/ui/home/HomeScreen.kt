@@ -755,13 +755,27 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 val clearAll = { showClearRecentsConfirm = true }
+                                LaunchedEffect(Unit) { HomeInputController.setClearAll(clearAll) }
+                                // Its outline is the library selector's (Up from the Recently
+                                // Played row), not Compose focus's: Compose put focus on this, the
+                                // library's first focusable control, by itself, and its ring then
+                                // stayed on while the selector was somewhere else.
+                                val clearAllSelected = recentsSelected && HomeInputController.clearAllSelected.value
                                 Surface(
                                     onClick = clearAll,
-                                    modifier = Modifier.controllerFocusable(
-                                        controllerId = "home.recents.clearAll",
-                                        shape = RoundedCornerShape(12.dp),
-                                        onConfirm = clearAll,
-                                    ),
+                                    modifier = Modifier
+                                        .controllerFocusable(
+                                            controllerId = "home.recents.clearAll",
+                                            shape = RoundedCornerShape(12.dp),
+                                            onConfirm = clearAll,
+                                            ring = false,
+                                        )
+                                        .then(
+                                            if (clearAllSelected) Modifier
+                                                .border(3.dp, Color(0xFF3DA5FF).copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                                                .border(1.5.dp, Color(0xFF3DA5FF), RoundedCornerShape(12.dp))
+                                            else Modifier,
+                                        ),
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                                 ) {
@@ -2425,6 +2439,11 @@ object HomeInputController {
     val zone = mutableStateOf(HomeZone.Grid)
     val toolbarIndex = mutableIntStateOf(0)
     val recentIndex = mutableIntStateOf(0)
+    /** The selector is on Recently Played's Clear All (Up from its row) rather than a game. */
+    val clearAllSelected = mutableStateOf(false)
+    private var clearAllAction: (() -> Unit)? = null
+
+    fun setClearAll(action: () -> Unit) { clearAllAction = action }
     private var toolbarActions: List<() -> Unit> = emptyList()
     private var recentCount = 0
     private var recentLauncher: ((Int) -> Unit)? = null
@@ -2509,6 +2528,7 @@ object HomeInputController {
         val beforeZone = zone.value
         val beforeToolbar = toolbarIndex.intValue
         val beforeRecent = recentIndex.intValue
+        val beforeClearAll = clearAllSelected.value
         val beforeSel = viewModel.state.value.selectedIndex
         when (zone.value) {
             HomeZone.Toolbar -> when {
@@ -2531,7 +2551,22 @@ object HomeInputController {
                 dy < 0 -> if (toolbarActions.isNotEmpty()) zone.value = HomeZone.Toolbar
                 dy > 0 -> zone.value = if (recentCount > 0) HomeZone.Recents else HomeZone.Grid
             }
-            HomeZone.Recents -> when {
+            // Clear All sits above the row: Up from a game reaches it, Down goes back.
+            HomeZone.Recents -> if (clearAllSelected.value) when {
+                dy > 0 -> clearAllSelected.value = false
+                dy < 0 -> {
+                    val above = when {
+                        searchAvailable && !toolbarAtBottom -> HomeZone.Search
+                        !toolbarAtBottom && toolbarActions.isNotEmpty() -> HomeZone.Toolbar
+                        else -> HomeZone.Recents
+                    }
+                    if (above != HomeZone.Recents) {
+                        clearAllSelected.value = false
+                        zone.value = above
+                    }
+                }
+            } else when {
+                dy < 0 && clearAllAction != null -> clearAllSelected.value = true
                 dy < 0 -> zone.value = when {
                     searchAvailable && !toolbarAtBottom -> HomeZone.Search
                     !toolbarAtBottom && toolbarActions.isNotEmpty() -> HomeZone.Toolbar
@@ -2566,8 +2601,11 @@ object HomeInputController {
                 }
             }
         }
+        // Coming into the Recently Played zone lands on its games, not on Clear All.
+        if (zone.value != HomeZone.Recents || beforeZone != HomeZone.Recents) clearAllSelected.value = false
         if (zone.value != beforeZone || toolbarIndex.intValue != beforeToolbar ||
-            recentIndex.intValue != beforeRecent || viewModel.state.value.selectedIndex != beforeSel
+            recentIndex.intValue != beforeRecent || clearAllSelected.value != beforeClearAll ||
+            viewModel.state.value.selectedIndex != beforeSel
         ) com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
         return true
     }
@@ -2581,7 +2619,7 @@ object HomeInputController {
         when (zone.value) {
             HomeZone.Toolbar -> toolbarActions.getOrNull(toolbarIndex.intValue)?.invoke()
             HomeZone.Search -> searchConfirm?.invoke()
-            HomeZone.Recents -> recentLauncher?.invoke(recentIndex.intValue)
+            HomeZone.Recents -> if (clearAllSelected.value) clearAllAction?.invoke() else recentLauncher?.invoke(recentIndex.intValue)
             HomeZone.Grid -> {
                 val game = viewModel.selectedGame() ?: return false
                 viewModel.launch(game)
