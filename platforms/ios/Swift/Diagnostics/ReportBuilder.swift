@@ -122,7 +122,8 @@ enum ReportBuilder {
                                   documents: documents)
         let context = gathered.context
         try write(ReportRedaction.redact(gathered.settings, context: context), as: "settings.txt", in: inner)
-        try write(summary(gathered, form: extras.form), as: "summary.md", in: inner)
+        try write(summary(gathered, form: extras.form) + ReportRedaction.redact(extras.captureSummary, context: context),
+                  as: "summary.md", in: inner)
 
         for (source, stagedName, isLog) in gathered.pairs {
             if isLog {
@@ -136,6 +137,17 @@ enum ReportBuilder {
         for (index, crash) in extras.crashFiles.filter(CrashFileCheck.isOwnCrashFile).prefix(3).enumerated() {
             try ReportStaging.stageText(source: crash, as: "crash/attached-\(index + 1).ips", in: inner, context: context,
                                         limit: 4 << 20)
+        }
+        // Copied unpacked; the driver report is text, so it goes through redaction.
+        if let capture = extras.capture {
+            for part in [capture.dump, capture.picture] where ReportStaging.isRegularFile(part) == true {
+                try copy(part, as: "gsdump/\(part.lastPathComponent)", in: inner)
+            }
+            try ReportStaging.stageText(source: capture.driverReport, as: "gsdump/\(capture.driverReport.lastPathComponent)",
+                                        in: inner, context: context)
+        }
+        if let state = extras.saveState, ReportStaging.isRegularFile(state.url) == true {
+            try copy(state.url, as: "savestate/\(state.url.lastPathComponent)", in: inner)
         }
         if let leftover = ReportStaging.tripwireScan(stagingRoot: inner, context: context) {
             throw DiagnosticsError.redactionLeak(leftover)
@@ -223,6 +235,12 @@ enum ReportBuilder {
               ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) <= 1 << 20,
               let data = try? Data(contentsOf: url) else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func copy(_ source: URL, as name: String, in folder: URL) throws {
+        let target = folder.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: target)
     }
 
     private static func write(_ text: String, as name: String, in folder: URL) throws {

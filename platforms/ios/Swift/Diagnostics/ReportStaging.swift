@@ -56,12 +56,16 @@ enum ReportStaging {
         return true
     }
 
+    /// Binary files the tripwire skips: their random bytes can match a short needle by chance.
+    static let binaryExtensions: Set<String> = ["zst", "p2s", "png", "jpg"]
+
     // Names the staged file that still holds a needle, never the needle or the text around it.
     static func tripwireScan(stagingRoot: URL, context: ReportRedaction.Context) -> String? {
         let keys: [URLResourceKey] = [.isRegularFileKey]
         let entries = FileManager.default.enumerator(at: stagingRoot, includingPropertiesForKeys: keys)
         while let file = entries?.nextObject() as? URL {
-            guard (try? file.resourceValues(forKeys: Set(keys)))?.isRegularFile == true,
+            guard !binaryExtensions.contains(file.pathExtension.lowercased()),
+                  (try? file.resourceValues(forKeys: Set(keys)))?.isRegularFile == true,
                   let input = try? FileHandle(forReadingFrom: file) else { continue }
             defer { try? input.close() }
             var overlap = Data()
