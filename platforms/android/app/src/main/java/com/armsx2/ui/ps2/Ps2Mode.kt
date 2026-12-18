@@ -26,10 +26,6 @@ object Ps2Mode {
     /** Changes on every entry, so the boot plays again. */
     val bootCount = mutableIntStateOf(0)
 
-    /** The boot has played and the main menu is up (set by the scene). Prompts that would hold the
-     *  boot (a dialog stops the scene) wait for it: the update offer on launch. */
-    val menuShown = androidx.compose.runtime.mutableStateOf(false)
-
     private var loaded = false
 
     /** Restore the mode an earlier run was closed in. Once, at startup, before the first frame.
@@ -40,7 +36,7 @@ object Ps2Mode {
         loaded = true
         val on = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
         active.value = on
-        if (on) run { bootCount.intValue++; menuShown.value = false }
+        if (on) bootCount.intValue++
     }
 
     /** Into PS2 Mode, boot first. */
@@ -49,7 +45,7 @@ object Ps2Mode {
         // Leaving PS2 Mode lands on the library, wherever it was entered from.
         com.armsx2.navigation.UiNavigator.home()
         active.value = true
-        run { bootCount.intValue++; menuShown.value = false }
+        bootCount.intValue++
         MainActivityRuntime.prefs.edit { putBoolean(PREF_KEY, true) }
     }
 

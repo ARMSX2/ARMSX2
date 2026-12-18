@@ -303,6 +303,9 @@ internal fun Ps2Overlay(home: com.armsx2.ui.home.HomeViewModel, settings: com.ar
     val browserPage = underBrowser && !anyList
     val room = when {
         c.levels.isEmpty() -> Ps2Room.Kind.NONE
+        // The update offer on launch comes before the boot: nothing drawn behind it, so the scene
+        // holds (the boot plays once it is answered).
+        top?.key == "update.offer" -> Ps2Room.Kind.NONE
         top?.layout == Ps2Layout.CD || top?.layout == Ps2Layout.CD_PLAY -> Ps2Room.Kind.CD
         top?.layout == Ps2Layout.DVD || top?.layout == Ps2Layout.DVD_SETUP -> Ps2Room.Kind.NONE
         cardsPage -> Ps2Room.Kind.CARDS

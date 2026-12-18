@@ -266,20 +266,8 @@ fun AutoUpdateGate() {
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) LaunchCheck.scope.launch {
             val result = checkForUpdate(checkFailedPrefix)
             android.util.Log.i("ARMSX2", "Update: check on launch found ${(result as? UpdateState.Available)?.version ?: result::class.simpleName}")
-            if (result is UpdateState.Available) {
-                // In PS2 Mode a dialog stops the scene, so the offer waits for the boot to have
-                // played (or a minute, should the scene not be drawing). Looked at four times a
-                // second: the scene sets it from its own thread.
-                if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
-                    var waited = 0
-                    while (!com.armsx2.ui.ps2.Ps2Mode.menuShown.value && waited < 240) {
-                        kotlinx.coroutines.delay(250)
-                        waited++
-                    }
-                    android.util.Log.i("ARMSX2", "Update: PS2 Mode boot ${if (com.armsx2.ui.ps2.Ps2Mode.menuShown.value) "done" else "not seen"} after ${waited / 4} s")
-                }
-                LaunchCheck.state.value = result  // stay silent on up-to-date / errors
-            }
+            // Offered at once, in PS2 Mode before its boot plays (the boot waits for the answer).
+            if (result is UpdateState.Available) LaunchCheck.state.value = result  // silent on up-to-date / errors
         }
     }
 
