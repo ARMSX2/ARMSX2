@@ -243,24 +243,32 @@ fun UpdaterEntry() {
  * ONLY if a newer release exists — no "up to date" popup, no noise on every boot. Reuses the exact
  * check/download/install path as the manual button. Follows this package's own channel.
  */
-private var launchCheckDone = false
+/**
+ * The check on launch, kept by the process rather than a window: TV mode (and DeX) reopen the app
+ * in a new window, which closed the first one mid-check (in PS2 Mode the check waits for the boot),
+ * and the new window never asked again. Whichever window is showing takes up the result.
+ */
+private object LaunchCheck {
+    var started = false
+    val state = mutableStateOf<UpdateState>(UpdateState.Idle)
+    val scope = kotlinx.coroutines.MainScope()
+}
 
 @Composable
 fun AutoUpdateGate() {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var state by LaunchCheck.state
     val checkFailedPrefix = str("update.checkFailed")
     val downloadFailedPrefix = str("update.downloadFailed")
     var progressHidden by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        // Once per start of the app, not per window: TV mode (and DeX) reopen the app in a new
-        // window, and each asked again.
-        if (launchCheckDone) return@LaunchedEffect
-        launchCheckDone = true
-        if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) {
+        // Once per start of the app, not per window (see LaunchCheck).
+        if (LaunchCheck.started) return@LaunchedEffect
+        LaunchCheck.started = true
+        if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) LaunchCheck.scope.launch {
             val result = checkForUpdate(checkFailedPrefix)
             if (result is UpdateState.Available) {
                 // In PS2 Mode a dialog stops the scene, so the offer waits for the boot to have
@@ -270,7 +278,7 @@ fun AutoUpdateGate() {
                         androidx.compose.runtime.snapshotFlow { com.armsx2.ui.ps2.Ps2Mode.menuShown.value }.first { it }
                     }
                 }
-                state = result  // stay silent on up-to-date / errors
+                LaunchCheck.state.value = result  // stay silent on up-to-date / errors
             }
         }
     }
@@ -638,7 +646,8 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
                 }
             }
         }
-        controller.open(page)
+        // Once: PS2 Mode's lists outlive a window, so a window opened over it (TV mode) finds it there.
+        if (controller.levels.none { it.node.key == "update.offer" }) controller.open(page)
     }
     LaunchedEffect(state is UpdateState.Downloading) {
         if (state !is UpdateState.Downloading) return@LaunchedEffect
