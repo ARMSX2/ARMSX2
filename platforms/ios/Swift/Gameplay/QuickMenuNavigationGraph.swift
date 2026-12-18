@@ -11,6 +11,8 @@ struct QuickMenuNavigationGraph {
     let hidesPadLayoutEditorForController: Bool
     let layoutDirection: LayoutDirection
     let twoColumns: Bool
+    /// The graphics capture row, or its card's buttons, right under Report a Problem.
+    var captureTargets: [String] = []
 
     enum ControllerTargetID {
         static let stop = "quick-menu.stop"
@@ -27,6 +29,10 @@ struct QuickMenuNavigationGraph {
         static let saveStates = "quick-menu.save-states"
         static let shaders = "quick-menu.shaders"
         static let reportProblem = "quick-menu.report-problem"
+        static let graphicsCapture = "quick-menu.graphics-capture"
+        static let captureReport = "quick-menu.graphics-capture.report"
+        static let captureKeep = "quick-menu.graphics-capture.keep"
+        static let captureShare = "quick-menu.graphics-capture.share"
         static let changeDisc = "quick-menu.change-disc"
         static let retroAchievements = "quick-menu.retro-achievements"
         static let cheats = "quick-menu.cheats"
@@ -112,6 +118,7 @@ struct QuickMenuNavigationGraph {
         }
         if shaderChainAvailable { order.append(ControllerTargetID.shaders) }
         order.append(ControllerTargetID.reportProblem)
+        order.append(contentsOf: captureTargets)
         if vmMenuAvailable { order.append(ControllerTargetID.resetROM) }
         if gameMenuAvailable { order.append(ControllerTargetID.clearCache) }
         order.append(contentsOf: [
@@ -201,6 +208,7 @@ struct QuickMenuNavigationGraph {
         }
         if shaderChainAvailable { contentOrder.append(shaders) }
         contentOrder.append(reportProblem)
+        contentOrder.append(contentsOf: captureTargets)
         if vmMenuAvailable { contentOrder.append(resetROM) }
         if gameMenuAvailable { contentOrder.append(clearCache) }
         contentOrder.append(backToMenu)
@@ -244,6 +252,7 @@ struct QuickMenuNavigationGraph {
         }
         if shaderChainAvailable { rightColumn.append(shaders) }
         rightColumn.append(reportProblem)
+        rightColumn.append(contentsOf: captureTargets)
         if vmMenuAvailable { rightColumn.append(resetROM) }
         if gameMenuAvailable { rightColumn.append(clearCache) }
         rightColumn.append(backToMenu)
@@ -280,23 +289,12 @@ struct QuickMenuNavigationGraph {
         appendVerticalLinks(rightColumn)
 
         let available = Set(leftColumn + rightColumn)
-        // Shaders sits in the right column ahead of Report, so everything below it moves down one row.
-        let horizontalPairs = [
-            (stop, resume),
-            (osd, gameController),
-            (virtualPad, saveStates),
-            (fullScreen, changeDisc),
-            (hideMenu, achievements),
-            (speed, cheats),
-        ] + (shaderChainAvailable ? [
-            (perGame, shaders),
-            (controllerSkin, reportProblem),
-            (editPad, resetROM),
-        ] : [
-            (perGame, reportProblem),
-            (controllerSkin, resetROM),
-            (editPad, clearCache),
-        ])
+        // Rows pair by position; Shaders and the capture rows shift the rest down.
+        let horizontalPairs = Array(zip(
+            [stop, osd, virtualPad, fullScreen, hideMenu, speed, perGame, controllerSkin, editPad],
+            [resume, gameController, saveStates, changeDisc, achievements, cheats]
+                + (shaderChainAvailable ? [shaders] : []) + [reportProblem] + captureTargets + [resetROM, clearCache]
+        ))
         for (left, right) in horizontalPairs
         where available.contains(left) && available.contains(right) {
             links.append(
@@ -350,6 +348,7 @@ struct QuickMenuNavigationGraph {
             contentOrder.append(ControllerTargetID.shaders)
         }
         contentOrder.append(ControllerTargetID.reportProblem)
+        contentOrder.append(contentsOf: captureTargets)
         if vmMenuAvailable { contentOrder.append(ControllerTargetID.resetROM) }
         if gameMenuAvailable { contentOrder.append(ControllerTargetID.clearCache) }
         contentOrder.append(ControllerTargetID.backToMenu)
