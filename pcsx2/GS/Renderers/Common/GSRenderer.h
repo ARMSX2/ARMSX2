@@ -40,6 +40,9 @@ private:
 	/// What the queued request asked for, 0 for a screenshot only. Distinct from m_dump_frames on
 	/// purpose: a request must never reach into a recording that is already running.
 	u32 m_snapshot_dump_frames = 0;
+	/// The queued request asked for no OSD messages; copied to m_dump_quiet when its dump opens.
+	bool m_snapshot_quiet = false;
+	bool m_dump_quiet = false;
 	/// Frames the open dump still owes. Owned by the recording, set once when it is created.
 	u32 m_dump_frames = 0;
 	u32 m_skipped_duplicate_frames = 0;
@@ -120,11 +123,11 @@ public:
 		u32* width, u32* height, std::vector<u32>* pixels);
 
 	// False if a snapshot is already queued and this request was dropped.
-	bool QueueSnapshot(const std::string& path, const u32 gsdump_frames);
+	bool QueueSnapshot(const std::string& path, const u32 gsdump_frames, bool quiet = false);
 	// True while a dump is open and taking frames. A queued snapshot does not count: the
 	// dump is not created until the VSync that services it.
 	bool IsDumpRecording() const { return static_cast<bool>(m_dump); }
-	void StopGSDump();
+	void StopGSDump(bool close_now = false);
 	void PresentCurrentFrame();
 };
 

@@ -8,6 +8,9 @@
 #include "common/Path.h"
 #include "common/StringUtil.h"
 
+#include "rapidjson/document.h"
+#include "rapidjson/prettywriter.h"
+#include "rapidjson/stringbuffer.h"
 #include "zip.h"
 
 namespace GSDumpBundle
@@ -90,5 +93,97 @@ namespace GSDumpBundle
 		for (const std::string* part : present)
 			FileSystem::DeleteFilePath(part->c_str());
 		return true;
+	}
+
+	static void ScrubValue(rapidjson::Value& value, rapidjson::Document::AllocatorType& allocator)
+	{
+		if (value.IsObject())
+		{
+			value.RemoveMember("nodename");
+			for (auto& member : value.GetObject())
+				ScrubValue(member.value, allocator);
+		}
+		else if (value.IsArray())
+		{
+			for (auto& item : value.GetArray())
+				ScrubValue(item, allocator);
+		}
+		else if (value.IsString() && value.GetStringLength() > 1 && value.GetString()[0] == '/')
+		{
+			const std::string name(Path::GetFileName(std::string_view(value.GetString(), value.GetStringLength())));
+			value.SetString(name.c_str(), static_cast<rapidjson::SizeType>(name.size()), allocator);
+		}
+	}
+
+	std::string ScrubDriverReport(const std::string& json)
+	{
+		rapidjson::Document document;
+		document.Parse(json.c_str(), json.size());
+		if (document.HasParseError() || !document.IsObject())
+			return {};
+		ScrubValue(document, document.GetAllocator());
+		rapidjson::StringBuffer buffer;
+		rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
+		document.Accept(writer);
+		return std::string(buffer.GetString(), buffer.GetSize());
+	}
+
+	std::vector<std::string> Unpack(const std::string& zip_path, const std::string& dest_dir)
+	{
+		std::vector<std::string> written;
+		zip_t* zf = zip_open(zip_path.c_str(), ZIP_RDONLY, nullptr);
+		if (!zf || (!FileSystem::DirectoryExists(dest_dir.c_str()) && !FileSystem::CreateDirectoryPath(dest_dir.c_str(), true)))
+		{
+			Console.ErrorFmt("GSDump: cannot open '{}' to unpack it.", Path::GetFileName(zip_path));
+			if (zf)
+				zip_discard(zf);
+			return written;
+		}
+
+		bool ok = true;
+		const zip_int64_t count = zip_get_num_entries(zf, 0);
+		for (zip_int64_t i = 0; ok && i < count; i++)
+		{
+			const char* entry_name = zip_get_name(zf, static_cast<zip_uint64_t>(i), ZIP_FL_ENC_GUESS);
+			zip_stat_t st;
+			const std::string name = entry_name ? std::string(Path::GetFileName(entry_name)) : std::string();
+			if (name.empty() || name == "." || name == "..")
+				continue; // a folder, or a name that would leave dest_dir
+			if (zip_stat_index(zf, static_cast<zip_uint64_t>(i), 0, &st) != 0 || !(st.valid & ZIP_STAT_SIZE))
+			{
+				ok = false;
+				break;
+			}
+
+			std::string data(static_cast<size_t>(st.size), '\0');
+			zip_file_t* file = zip_fopen_index(zf, static_cast<zip_uint64_t>(i), 0);
+			ok = file && zip_fread(file, data.data(), st.size) == static_cast<zip_int64_t>(st.size);
+			if (file)
+				zip_fclose(file);
+			if (!ok)
+				break;
+
+			if (StringUtil::EndsWithNoCase(name, ".driver.json"))
+			{
+				// A report that can't be parsed can't be scrubbed, so it is left out.
+				data = ScrubDriverReport(data);
+				if (data.empty())
+					continue;
+			}
+			const std::string path = Path::Combine(dest_dir, name);
+			ok = FileSystem::WriteBinaryFile(path.c_str(), data.data(), data.size());
+			if (ok)
+				written.push_back(path);
+		}
+		zip_discard(zf);
+
+		if (!ok)
+		{
+			Console.ErrorFmt("GSDump: cannot unpack '{}'.", Path::GetFileName(zip_path));
+			for (const std::string& path : written)
+				FileSystem::DeleteFilePath(path.c_str());
+			written.clear();
+		}
+		return written;
 	}
 } // namespace GSDumpBundle

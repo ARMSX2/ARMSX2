@@ -81,6 +81,7 @@ class GSDumpBase
 	int m_extra_frames;
 	std::string m_bundle_path;
 	std::vector<std::string> m_bundle_companions;
+	bool m_bundle_quiet = false;
 
 protected:
 	void AddHeader(const std::string& serial, u32 crc,
@@ -100,7 +101,8 @@ public:
 	/// Files other code writes for this same dump, on its own schedule: the driver report and the
 	/// screenshot. When the dump is closed they are packed with it into one zip at `zip_path` and
 	/// the loose files removed (GSDumpBundle::Pack), so a dump leaves one file behind.
-	void SetBundle(std::string zip_path, std::vector<std::string> companions);
+	/// `quiet` hides the OSD warning when packing fails.
+	void SetBundle(std::string zip_path, std::vector<std::string> companions, bool quiet = false);
 
 	/// The file the user ends up with: the zip once a bundle is set, otherwise the dump itself.
 	__fi const std::string& GetFinalPath() const { return m_bundle_path.empty() ? m_filename : m_bundle_path; }
