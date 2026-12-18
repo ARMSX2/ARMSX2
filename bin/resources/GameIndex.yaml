@@ -712,6 +712,8 @@ PBPX-95516:
   name-sort: "らちぇっとあんどくらんく [ほんたいどうこんばん]"
   name-en: "Ratchet & Clank [PS2 Bundle]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   roundModes:
@@ -1287,6 +1289,8 @@ SCAJ-10015:
 SCAJ-20001:
   name: "Ratchet & Clank"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -1563,6 +1567,8 @@ SCAJ-20052:
   name-sort: "らちぇっとあんどくらんく2 ががが！ぎんがのこまんどーっす"
   name-en: "Ratchet & Clank 2 - Going Commando"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -1910,6 +1916,8 @@ SCAJ-20108:
 SCAJ-20109:
   name: "Ratchet & Clank 3 - Up Your Arsenal"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -2272,6 +2280,8 @@ SCAJ-20156:
 SCAJ-20157:
   name: "Ratchet & Clank 4th - GiriGiri Gingano Giga-battle"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -5130,6 +5140,8 @@ SCES-50916:
   name: "Ratchet & Clank"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -5401,6 +5413,8 @@ SCES-51607:
   name: "Ratchet & Clank 2 - Locked and Loaded"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes DMA errors.
   gsHWFixes:
@@ -5779,6 +5793,8 @@ SCES-52456:
   name: "Ratchet & Clank 3"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -6024,6 +6040,8 @@ SCES-53285:
   name: "Ratchet - Gladiator"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -6740,6 +6758,8 @@ SCES-54941:
 SCES-55019:
   name: "Ratchet & Clank - Size Matters"
   region: "PAL-M13"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes vendor and other bloom.
     autoFlush: 2 # Fixes missing bloom and shadow definition.
@@ -6972,6 +6992,8 @@ SCES-55496:
   name: "Secret Agent Clank"
   region: "PAL-M12"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes misaligned bloom.
     nativeScaling: 2 # Corrects post-processing smoothness.
@@ -7230,6 +7252,8 @@ SCKA-20011:
   name-sort: "Ratchet & Clank - Gonggu Jeonsa Daebak Moli"
   name-en: "Ratchet & Clank - Tool Warrior Jackpot" # Ratchet & Clank 2
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -7464,6 +7488,8 @@ SCKA-20037:
   name-sort: "Ratchet & Clank - Gonggu Jeonsa Reloaded [PlayStation 2 BigHit Series]"
   name-en: "Ratchet & Clank - Tool Warrior Reloaded [PlayStation 2 BigHit Series]" # Ratchet & Clank 3
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -7544,6 +7570,8 @@ SCKA-20046:
   name-sort: "Ratchet & Clank - Gonggu Jeonsa Daebak Moli [PlayStation 2 BigHit Series]"
   name-en: "Ratchet & Clank - Tool Warrior Jackpot [PlayStation 2 BigHit Series]" # Ratchet & Clank 2
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -7688,6 +7716,8 @@ SCKA-20060:
   name-sort: "Ratchet & Clank - Gonggu Jeonsa Wigi Ilbal"
   name-en: "Ratchet & Clank - Tool Warrior's Crisis" # Ratchet - Deadlocked
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -8050,6 +8080,8 @@ SCKA-20108:
   name-sort: "Ratchet & Clank - Gonggu Jeonsa Wigi Ilbal [PlayStation 2 BigHit Series]"
   name-en: "Ratchet & Clank - Tool Warrior's Crisis [PlayStation 2 BigHit Series]" # Ratchet - Deadlocked
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -8126,6 +8158,8 @@ SCKA-20120:
   name: "라쳇 & 클랭크 - 공구들고 바캉스" # Undumped on ReDump as of 2025-08-28
   name-en: "Ratchet & Clank - Vacation with Tools" # Ratchet & Clank - Size Matters
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes vendor and other bloom.
     autoFlush: 2 # Fixes missing bloom and shadow definition.
@@ -8961,6 +8995,8 @@ SCPS-15037:
   name-sort: "らちぇっとあんどくらんく"
   name-en: "Ratchet & Clank"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -9101,6 +9137,8 @@ SCPS-15056:
   name-sort: "らちぇっとあんどくらんく2 ががが！ぎんがのこまんどーっす"
   name-en: "Ratchet & Clank 2 - Going Commando"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -9330,6 +9368,8 @@ SCPS-15084:
   name-sort: "らちぇっとあんどくらんく3 とつげき！がらくちっくれんじゃーず"
   name-en: "Ratchet & Clank 3 - Charge! Galactic Rangers"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -9490,6 +9530,8 @@ SCPS-15099:
   name-sort: "らちぇっとあんどくらんく4th ぎりぎりぎんがのぎがばとる [Special Gift Package]"
   name-en: "Ratchet & Clank 4th - GiriGiri Ginga no Giga Battle [Special Gift Package]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -9502,6 +9544,8 @@ SCPS-15100:
   name-sort: "らちぇっとあんどくらんく4th ぎりぎりぎんがのぎがばとる"
   name-en: "Ratchet & Clank 4th - GiriGiri Ginga no Giga Battle"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -9697,6 +9741,8 @@ SCPS-15120:
   name-sort: "らちぇっとあんどくらんく5 げきとつ！どでかぎんがのみりみりぐんだん"
   name-en: "Ratchet & Clank 5 - Gekitotsu! Dodeka Ginga no Mirimiri Gundan"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes vendor and other bloom.
     autoFlush: 2 # Fixes missing bloom and shadow definition.
@@ -9938,6 +9984,8 @@ SCPS-19211:
   name-sort: "らちぇっとあんどくらんく [PlayStation2 the Best]"
   name-en: "Ratchet & Clank [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10032,6 +10080,8 @@ SCPS-19302:
   name-sort: "らちぇっとあんどくらんく2 ががが！ぎんがのこまんどーっす [PlayStation2 the Best]"
   name-en: "Ratchet & Clank 2 - Going Commando [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10105,6 +10155,8 @@ SCPS-19309:
   name-sort: "らちぇっとあんどくらんく3 とつげき！がらくちっくれんじゃーず [PlayStation2 the Best]"
   name-en: "Ratchet & Clank 3 - Up Your Arsenal [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10119,6 +10171,8 @@ SCPS-19310:
   name-sort: "らちぇっとあんどくらんく [PlayStation2 the Best]"
   name-en: "Ratchet & Clank [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10177,6 +10231,8 @@ SCPS-19316:
   name-sort: "らちぇっとあんどくらんく [PlayStation2 the Best]"
   name-en: "Ratchet & Clank [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10187,6 +10243,8 @@ SCPS-19317:
   name-sort: "らちぇっとあんどくらんく2 ががが！ぎんがのこまんどーっす [PlayStation2 the Best]"
   name-en: "Ratchet & Clank 2 - Going Commando [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10237,6 +10295,8 @@ SCPS-19321:
   name-sort: "らちぇっとあんどくらんく4th ぎりぎりぎんがのぎがばとる [PlayStation2 the Best]"
   name-en: "Ratchet & Clank 4th - GiriGiri Ginga no Giga Battle [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -10328,6 +10388,8 @@ SCPS-19328:
   name-sort: "らちぇっとあんどくらんく4th ぎりぎりぎんがのぎがばとる [PlayStation2 the Best]"
   name-en: "Ratchet & Clank 4th - GiriGiri Ginga no Giga Battle [PlayStation 2 the Best - Reprint]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -11437,6 +11499,8 @@ SCUS-97199:
   name: "Ratchet & Clank"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -11749,6 +11813,8 @@ SCUS-97268:
   name: "Ratchet & Clank 2 - Going Commando"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -11975,6 +12041,8 @@ SCUS-97353:
   name: "Ratchet & Clank - Up Your Arsenal"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -12471,6 +12539,8 @@ SCUS-97465:
   name: "Ratchet - Deadlocked"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -12774,6 +12844,8 @@ SCUS-97512:
 SCUS-97513:
   name: "Ratchet & Clank 2 - Going Commando [Greatest Hits]"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -12817,6 +12889,8 @@ SCUS-97517:
 SCUS-97518:
   name: "Ratchet & Clank - Up Your Arsenal [Greatest Hits]"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes SPR errors while going in-game.
   gsHWFixes:
@@ -13088,6 +13162,8 @@ SCUS-97612:
 SCUS-97615:
   name: "Ratchet & Clank - Size Matters"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes vendor and other bloom.
     autoFlush: 2 # Fixes missing bloom and shadow definition.
@@ -13143,6 +13219,8 @@ SCUS-97623:
   name: "Secret Agent Clank"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes misaligned bloom.
     nativeScaling: 2 # Corrects post-processing smoothness.
@@ -13476,6 +13554,8 @@ SLAJ-25073:
 SLAJ-25075:
   name: "Need for Speed - Most Wanted [Black Edition]"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -13555,6 +13635,8 @@ SLAJ-25091:
   name-sort: "にーど・ふぉー・すぴーど かーぼん [これくたーずえでぃしょん]"
   name-en: "Need for Speed - Carbon [Collector's Edition]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -16181,6 +16263,7 @@ SLES-50731:
   region: "PAL-M6"
   compat: 5
   speedHacks:
+    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -18060,6 +18143,8 @@ SLES-51433:
 SLES-51434:
   name: "Silent Hill 3"
   region: "PAL-M5"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -19341,6 +19426,8 @@ SLES-51967:
   name: "Need for Speed - Underground"
   region: "PAL-M4"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -21421,6 +21508,8 @@ SLES-52725:
   name: "Need for Speed - Underground 2"
   region: "PAL-M8"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -24073,6 +24162,8 @@ SLES-53557:
   name: "Need for Speed - Most Wanted"
   region: "PAL-E"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -24089,6 +24180,8 @@ SLES-53557:
 SLES-53558:
   name: "Need for Speed - Most Wanted"
   region: "PAL-M8"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -24105,6 +24198,8 @@ SLES-53558:
 SLES-53559:
   name: "Need for Speed - Most Wanted"
   region: "PAL-M7"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -24128,6 +24223,8 @@ SLES-53560:
 SLES-53561:
   name: "Canis Canem Edit"
   region: "PAL-M5"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes the inability to take the bottle in the trophy case in Chapter 2: Hattrick vs Galloway.
   gsHWFixes:
@@ -25067,6 +25164,8 @@ SLES-53855:
 SLES-53857:
   name: "Need for Speed - Most Wanted [Black Edition]"
   region: "PAL-M3"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -26362,6 +26461,8 @@ SLES-54321:
   name: "Need for Speed - Carbon"
   region: "PAL-E"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -26383,6 +26484,8 @@ SLES-54321:
 SLES-54322:
   name: "Need for Speed - Carbon"
   region: "PAL-M8"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -26404,6 +26507,8 @@ SLES-54322:
 SLES-54323:
   name: "Need for Speed - Carbon"
   region: "PAL-I-S"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -26425,6 +26530,8 @@ SLES-54323:
 SLES-54324:
   name: "Need for Speed - Carbon"
   region: "PAL-R"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -26753,6 +26860,8 @@ SLES-54400:
 SLES-54402:
   name: "Need for Speed - Carbon [Collector's Edition]"
   region: "PAL-F"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -27091,6 +27200,8 @@ SLES-54490:
 SLES-54492:
   name: "Need for Speed - Carbon [Collector's Edition]"
   region: "PAL-E"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -27111,6 +27222,8 @@ SLES-54492:
 SLES-54493:
   name: "Need for Speed - Carbon [Collector's Edition]"
   region: "PAL-F-G"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -28753,6 +28866,8 @@ SLES-55001:
 SLES-55002:
   name: "Need for Speed - ProStreet"
   region: "PAL-E"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28779,6 +28894,8 @@ SLES-55002:
 SLES-55003:
   name: "Need for Speed - ProStreet"
   region: "PAL-F-G"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28805,6 +28922,8 @@ SLES-55003:
 SLES-55004:
   name: "Need for Speed - ProStreet"
   region: "PAL-I-S"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28831,6 +28950,8 @@ SLES-55004:
 SLES-55005:
   name: "Need for Speed - ProStreet"
   region: "PAL-M8"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28857,6 +28978,8 @@ SLES-55005:
 SLES-55006:
   name: "Need for Speed - ProStreet"
   region: "PAL-R"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28949,6 +29072,8 @@ SLES-55018:
 SLES-55019:
   name: "Ratchet & Clank - Size Matters"
   region: "PAL-M13"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 4 # Fixes vendor and other bloom.
     autoFlush: 2 # Fixes missing bloom and shadow definition.
@@ -29846,6 +29971,8 @@ SLES-55348:
 SLES-55349:
   name: "Need for Speed - Undercover"
   region: "PAL-E"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -29869,6 +29996,8 @@ SLES-55349:
 SLES-55350:
   name: "Need for Speed - Undercover"
   region: "PAL-F-G"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -29892,6 +30021,8 @@ SLES-55350:
 SLES-55351:
   name: "Need for Speed - Undercover"
   region: "PAL-I-S"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -29916,6 +30047,8 @@ SLES-55352:
   name: "Need for Speed - Undercover"
   region: "PAL-SC"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -29939,6 +30072,8 @@ SLES-55352:
 SLES-55353:
   name: "Need for Speed - Undercover"
   region: "PAL-M6"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -31606,6 +31741,8 @@ SLKA-25065:
   name: "사일런트 힐 3"
   name-en: "Silent Hill 3"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -31918,6 +32055,8 @@ SLKA-25136:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -32156,6 +32295,8 @@ SLKA-25185:
   name-en: "Need for Speed - Carbon [Collector's Edition]"
   region: "NTSC-K"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -32189,6 +32330,8 @@ SLKA-25192:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -32497,6 +32640,8 @@ SLKA-25241:
   name: "니드 포 스피드 - 언더그라운드 2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -33039,6 +33184,8 @@ SLKA-25334:
   name: "니드 포 스피드 - 모스트 원티드"
   name-en: "Need for Speed - Most Wanted"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -33470,6 +33617,8 @@ SLKA-25411:
   name: "니드 포 스피드: 프로스트리트" # Undumped on ReDump as of 2025-08-28
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -33631,6 +33780,8 @@ SLKA-25446:
   name: "니드 포 스피드 - 언더커버"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -33913,6 +34064,8 @@ SLKA-90502:
 SLKA-90503:
   name: "Need for Speed - Underground" # No listed Korean name on ReDump
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -33944,6 +34097,8 @@ SLPM-55003:
   name-sort: "にーど・ふぉー・すぴーど もすと・うぉんてっど [EA:SY! 1980]"
   name-en: "Need for Speed - Most Wanted [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -34297,6 +34452,8 @@ SLPM-55061:
   name-sort: "にーど・ふぉー・すぴーど かーぼん [EA:SY! 1980]"
   name-en: "Need for Speed - Carbon [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -34672,6 +34829,8 @@ SLPM-55127:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -34827,6 +34986,8 @@ SLPM-55151:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと [EA:SY! 1980]"
   name-en: "Need for Speed - ProStreet [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -35324,6 +35485,8 @@ SLPM-55244:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー [EA:SY! 1980]"
   name-en: "Need for Speed - Undercover [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -42614,6 +42777,8 @@ SLPM-65180:
 SLPM-65181:
   name: "Need for Speed - Hot Pursuit 2"
   region: "NTSC-C"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # White textures.
   gsHWFixes:
@@ -43106,6 +43271,8 @@ SLPM-65257:
   name-en: "Silent Hill 3"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -44365,6 +44532,8 @@ SLPM-65471:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど"
   name-en: "Need for Speed - Underground"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -45175,6 +45344,8 @@ SLPM-65614:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど [EA BEST HITS]"
   name-en: "Need for Speed - Underground [EA Best Hits]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -45226,6 +45397,8 @@ SLPM-65622:
   name-sort: "さいれんとひる3 [KONAMI The BEST]"
   name-en: "Silent Hill 3 [KONAMI The BEST]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -46108,6 +46281,8 @@ SLPM-65766:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -47585,6 +47760,8 @@ SLPM-66018:
   name-sort: "さいれんとひる3 [こなみでんどうせれくしょん]"
   name-en: "Silent Hill 3 [KONAMI Dendou Selection]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -47783,6 +47960,8 @@ SLPM-66051:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA BEST HITS]"
   name-en: "Need for Speed Underground 2 - SHA_DO [EA Best Hits]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -49029,6 +49208,8 @@ SLPM-66232:
   name-sort: "にーど・ふぉー・すぴーど もすと・うぉんてっど"
   name-en: "Need for Speed - Most Wanted"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -51092,6 +51273,8 @@ SLPM-66562:
   name-sort: "にーど・ふぉー・すぴーど もすと・うぉんてっど [EA BEST HITS]"
   name-en: "Need for Speed - Most Wanted [EA Best Hits]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -51472,6 +51655,8 @@ SLPM-66617:
   name-sort: "にーど・ふぉー・すぴーど かーぼん"
   name-en: "Need for Speed - Carbon"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -53042,6 +53227,8 @@ SLPM-66869:
   name-sort: "にーど・ふぉー・すぴーど かーぼん [EA BEST HITS]"
   name-en: "Need for Speed - Carbon [EA Best Hits]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -53404,6 +53591,8 @@ SLPM-66932:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと"
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -53554,6 +53743,8 @@ SLPM-66960:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA:SY! 1980]"
   name-en: "Need for Speed - Underground 2 [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -54064,6 +54255,7 @@ SLPM-67527:
   region: "NTSC-K"
   compat: 5
   speedHacks:
+    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -63363,6 +63555,8 @@ SLPS-25879:
   name-sort: "ぶりー"
   name-en: "Bully"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes the inability to take the bottle in the trophy case in Chapter 2: Hattrick vs Galloway.
   gsHWFixes:
@@ -63814,6 +64008,8 @@ SLPS-25950:
   name-sort: "ぶりー [BEST OF BETHESDA]"
   name-en: "Bully [Best of Bethesda]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes the inability to take the bottle in the trophy case in Chapter 2: Hattrick vs Galloway.
   gsHWFixes:
@@ -66681,6 +66877,7 @@ SLUS-20362:
   region: "NTSC-U"
   compat: 5
   speedHacks:
+    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -68101,6 +68298,8 @@ SLUS-20622:
   name: "Silent Hill 3"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes some lighting/shadow artefacts (most light sources like the Flashlight are unaffected).
   gsHWFixes:
@@ -69133,6 +69332,8 @@ SLUS-20811:
   name: "Need for Speed - Underground"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -70700,6 +70901,8 @@ SLUS-21065:
   name: "Need for Speed - Underground 2"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -71881,6 +72084,8 @@ SLUS-21256:
 SLUS-21257:
   name: "Need for Speed - Most Wanted"
   region: "NTSC-U"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -71969,6 +72174,8 @@ SLUS-21267:
   name: "Need for Speed - Most Wanted"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -71993,6 +72200,8 @@ SLUS-21269:
   name: "Bully"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes the inability to take the bottle in the trophy case in Chapter 2: Hattrick vs Galloway.
   gsHWFixes:
@@ -72596,6 +72805,8 @@ SLUS-21351:
   name: "Need for Speed - Most Wanted [Black Edition]"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     bilinearUpscale: 2 # Smooths out sun glare textures like native.
     halfPixelOffset: 5 # Fixes blurriness.
@@ -73572,6 +73783,8 @@ SLUS-21493:
   name: "Need for Speed - Carbon"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -73589,6 +73802,8 @@ SLUS-21494:
   name: "Need for Speed - Carbon [Collector's Edition]"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     eeClampMode: 3 # Fixes game hang after opening intro.
   gsHWFixes:
@@ -74388,6 +74603,8 @@ SLUS-21658:
   name: "Need for Speed - ProStreet"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -75183,6 +75400,8 @@ SLUS-21801:
   name: "Need for Speed - Undercover"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
