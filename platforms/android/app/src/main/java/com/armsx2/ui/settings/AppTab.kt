@@ -570,6 +570,14 @@ fun AppTab() {
             onChange = { com.armsx2.ui.ScreenPinning.set(it) },
         )
 
+        // TV mode beside the second-screen panel: both decide what a connected screen shows.
+        ToggleRow(
+            label = str("tvmode.label"),
+            value = com.armsx2.runtime.TvMode.enabled.value,
+            description = str("tvmode.desc"),
+            onChange = { com.armsx2.runtime.TvMode.setEnabled(it) },
+        )
+
         ToggleRow(
             label = str("secondScreen.label"),
             value = com.armsx2.SecondScreen.enabled.value,

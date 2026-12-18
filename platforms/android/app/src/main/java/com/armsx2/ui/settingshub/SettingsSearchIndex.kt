@@ -34,6 +34,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("app.backup.export", true, SettingsCategory.General),
     SettingsSearchEntry("app.backup.import", true, SettingsCategory.General),
     SettingsSearchEntry("app.blockHome", true, SettingsCategory.General),
+    SettingsSearchEntry("tvmode.label", true, SettingsCategory.General),
     SettingsSearchEntry("app.theme", true, SettingsCategory.General),
     SettingsSearchEntry("app.toolbarPosition", true, SettingsCategory.General),
     SettingsSearchEntry("app.launcherRotation", true, SettingsCategory.General),

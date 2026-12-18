@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.runtime.AynClocks
-import com.armsx2.runtime.TvMode
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.RoundAction
 import com.armsx2.ui.settings.DescribedActionRow
@@ -38,7 +37,7 @@ import com.armsx2.ui.settings.ToggleRow
 internal const val CLUSTERTUNE_URL = "https://github.com/AurelioB/ClusterTune"
 
 /**
- * Underclocking and TV mode, a page of its own in the app drawer, as in ARMSX3. PS2 Mode's System
+ * Underclocking, a page of its own in the app drawer, as in ARMSX3. PS2 Mode's System
  * Configuration has the same rows as a category ([UnderclockingTab] feeds its collector), and the
  * in-game quick menu keeps the setting in use now in its On-Screen card.
  */
@@ -66,7 +65,7 @@ fun UnderclockingScreen(onBack: () -> Unit) {
 
 /**
  * The rows. Shown on every device; where the firmware has no clock service they are greyed out,
- * locked, and say why. TV mode works everywhere, so it is never locked.
+ * locked, and say why.
  */
 @Composable
 fun UnderclockingTab() {
@@ -108,13 +107,6 @@ fun UnderclockingTab() {
         }
         Card(why)
     }
-    SegmentedRow(
-        label = str("tvmode.label"),
-        options = listOf(str("common.off"), str("common.on")),
-        selectedIndex = if (TvMode.enabled.value) 1 else 0,
-        description = str("tvmode.desc"),
-        onChange = { TvMode.setEnabled(it == 1) },
-    )
     DescribedActionRow("underclock.open", str("underclock.open"), str("underclock.note")) {
         openExternalUrl(context, CLUSTERTUNE_URL)
     }
