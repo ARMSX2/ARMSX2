@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -227,13 +228,7 @@ fun UpdaterEntry() {
             }
             Unit
         }
-        com.armsx2.ui.common.ChoiceOverlay(
-            title = "${str("update.available")}  ${avail.version}",
-            message = readableNotes(avail.notes).ifBlank { str("update.notesUnavailable") },
-            choices = listOf(str("action.cancel") to { state = UpdateState.Idle }, str("update.install") to install),
-            onDismiss = { state = UpdateState.Idle },
-            idPrefix = "update.offer.manual",
-        )
+        UpdateOfferOverlay(avail, str("action.cancel"), onLater = { state = UpdateState.Idle }, onInstall = install, idPrefix = "update.offer.manual")
     }
 }
 
@@ -270,13 +265,18 @@ fun AutoUpdateGate() {
         LaunchCheck.started = true
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) LaunchCheck.scope.launch {
             val result = checkForUpdate(checkFailedPrefix)
+            android.util.Log.i("ARMSX2", "Update: check on launch found ${(result as? UpdateState.Available)?.version ?: result::class.simpleName}")
             if (result is UpdateState.Available) {
                 // In PS2 Mode a dialog stops the scene, so the offer waits for the boot to have
-                // played (or a minute, should the scene not be drawing).
+                // played (or a minute, should the scene not be drawing). Looked at four times a
+                // second: the scene sets it from its own thread.
                 if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
-                    kotlinx.coroutines.withTimeoutOrNull(60_000) {
-                        androidx.compose.runtime.snapshotFlow { com.armsx2.ui.ps2.Ps2Mode.menuShown.value }.first { it }
+                    var waited = 0
+                    while (!com.armsx2.ui.ps2.Ps2Mode.menuShown.value && waited < 240) {
+                        kotlinx.coroutines.delay(250)
+                        waited++
                     }
+                    android.util.Log.i("ARMSX2", "Update: PS2 Mode boot ${if (com.armsx2.ui.ps2.Ps2Mode.menuShown.value) "done" else "not seen"} after ${waited / 4} s")
                 }
                 LaunchCheck.state.value = result  // stay silent on up-to-date / errors
             }
@@ -306,13 +306,7 @@ fun AutoUpdateGate() {
                 }
                 Unit
             }
-            com.armsx2.ui.common.ChoiceOverlay(
-                title = "${str("update.available")}  ${s.version}",
-                message = readableNotes(s.notes).ifBlank { str("update.notesUnavailable") },
-                choices = listOf(str("update.later") to { state = UpdateState.Idle }, str("update.install") to install),
-                onDismiss = { state = UpdateState.Idle },
-                idPrefix = "update.offer",
-            )
+            UpdateOfferOverlay(s, str("update.later"), onLater = { state = UpdateState.Idle }, onInstall = install, idPrefix = "update.offer")
         }
         is UpdateState.Downloading -> if (!progressHidden) {
             // Closing it only hides it: the download goes on, and the installer opens when it is done.
@@ -648,6 +642,7 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
         }
         // Once: PS2 Mode's lists outlive a window, so a window opened over it (TV mode) finds it there.
         if (controller.levels.none { it.node.key == "update.offer" }) controller.open(page)
+        android.util.Log.i("ARMSX2", "Update: offer page open in PS2 Mode (${controller.levels.size} deep)")
     }
     LaunchedEffect(state is UpdateState.Downloading) {
         if (state !is UpdateState.Downloading) return@LaunchedEffect
@@ -677,3 +672,86 @@ internal fun readableNotes(raw: String): String = raw
     .replace(Regex("[ \\t]+\\n"), "\n")
     .replace(Regex("\\n{3,}"), "\n\n")
     .trim()
+
+/**
+ * An update on offer, in ARMSX2's own overlay (a controller works it): the release notes as News
+ * shows them, pictures and all, scrolling with Up and Down, over Later (under the cursor) and
+ * Install. ARMSX3's XMB offers it the same way.
+ */
+@Composable
+private fun UpdateOfferOverlay(
+    avail: UpdateState.Available,
+    laterLabel: String,
+    onLater: () -> Unit,
+    onInstall: () -> Unit,
+    idPrefix: String,
+) {
+    val layer = "update-offer:$idPrefix"
+    val bodyScroll = rememberScrollState()
+    val blocks = remember(avail.notes) { com.armsx2.News.blocksFrom(avail.notes) }
+    val none = str("update.notesUnavailable")
+    com.armsx2.ui.common.PadModal(
+        key = layer,
+        onDismiss = onLater,
+        initialFocusId = "$layer.later",
+        scrollState = bodyScroll,
+    ) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.padding(24.dp).widthIn(max = 560.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(
+                    "${str("update.available")}  ${avail.version}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+                Text(
+                    "${str("update.currentVersion")}: ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier.heightIn(max = 380.dp).verticalScroll(bodyScroll),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    if (blocks.isEmpty()) {
+                        Text(readableNotes(avail.notes).ifBlank { none }, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    blocks.forEach { block ->
+                        when (block) {
+                            is com.armsx2.News.Block.Text -> Text(readableNotes(block.text), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            is com.armsx2.News.Block.Image -> com.armsx2.ui.news.NotePicture(block)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp, Alignment.End),
+                ) {
+                    com.armsx2.ui.common.ConfirmButton(
+                        label = laterLabel,
+                        id = "$layer.later",
+                        onClick = onLater,
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    com.armsx2.ui.common.ConfirmButton(
+                        label = str("update.install"),
+                        id = "$layer.install",
+                        onClick = onInstall,
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        content = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
