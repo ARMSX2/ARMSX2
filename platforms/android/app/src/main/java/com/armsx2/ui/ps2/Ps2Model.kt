@@ -191,6 +191,10 @@ class Ps2Controller {
     /** A question in the console's dialog: [message] over [buttons] side by side (Yes, No). */
     class Dialog(val message: String, val buttons: List<Ps2Option>, focus: Int = 0, val onDismiss: (() -> Unit)? = null) {
         var focus by mutableIntStateOf(focus)
+        // A message longer than the screen holds (release notes) scrolls with Up and Down. The
+        // furthest it goes is known only where it is laid out, so the dialog layer sets it.
+        var scroll by mutableIntStateOf(0)
+        @Volatile var maxScroll = 0
     }
 
     /**
@@ -319,6 +323,14 @@ class Ps2Controller {
         // dialogs always step sideways.
         Ps2Sounds.sideways = dx != 0 || dialog != null
         dialog?.let { d ->
+            if (dy != 0 && d.maxScroll > 0) {
+                val next = (d.scroll + dy).coerceIn(0, d.maxScroll)
+                if (next != d.scroll) {
+                    d.scroll = next
+                    Ps2Sounds.play(Ps2Sounds.Sfx.CURSOR)
+                }
+                return
+            }
             val step = if (dx != 0) dx else dy
             val next = (d.focus + step).coerceIn(0, (d.buttons.size - 1).coerceAtLeast(0))
             if (next != d.focus) {

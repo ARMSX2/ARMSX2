@@ -745,6 +745,7 @@ internal class Ps2Scene(
         if (!ok) return
         title(t)
         fade(t)
+        if (menuUp(f) && !Ps2Mode.menuShown.value) runCatching { Ps2Mode.menuShown.value = true }
         if (menuUp(f) || (leaveAt >= 0f && f < leaveAt + LEAVE_TEXT)) menu()
     }
 

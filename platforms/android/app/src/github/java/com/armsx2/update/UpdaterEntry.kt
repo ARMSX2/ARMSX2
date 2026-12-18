@@ -47,6 +47,7 @@ import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.settings.controllerFocusable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -268,7 +269,16 @@ fun AutoUpdateGate() {
         launchCheckDone = true
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) {
             val result = checkForUpdate(checkFailedPrefix)
-            if (result is UpdateState.Available) state = result  // stay silent on up-to-date / errors
+            if (result is UpdateState.Available) {
+                // In PS2 Mode a dialog stops the scene, so the offer waits for the boot to have
+                // played (or a minute, should the scene not be drawing).
+                if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
+                    kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                        androidx.compose.runtime.snapshotFlow { com.armsx2.ui.ps2.Ps2Mode.menuShown.value }.first { it }
+                    }
+                }
+                state = result  // stay silent on up-to-date / errors
+            }
         }
     }
 
