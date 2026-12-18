@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -258,4 +259,89 @@ TEST_F(GSDumpBundleTest, PartsInOtherFoldersAreNamedByTheirFileNameAlone)
 	auto zf = OpenZip(PathOf("g.gs.zip"));
 	ASSERT_TRUE(zf);
 	EXPECT_EQ(Read(zf.get(), "g.gs.zst"), dump);
+}
+
+// The phone's container path and host name must not leave with the report.
+TEST(GSDumpBundleScrub, DropsTheHostNameAndCutsPathsToFileNames)
+{
+	const std::string report = R"({
+		"game": {"serial": "SLUS-21672", "dump": "/var/mobile/Containers/Data/Application/0A1B2C3D-1111-2222-3333-444455556666/Documents/tmp/SLUS-21672-20261218"},
+		"kernel": {"uname": {"sysname": "Darwin", "nodename": "Jeens-iPhone"}},
+		"selected_driver": {"pack_path": null},
+		"renderer": {"settings": {"Renderer": "17", "HWDumpDirectory": "/private/var/mobile/x/dumps", "AspectRatio": "Auto 4:3/3:2"}},
+		"steps": [{"name": "game", "error": "/Users/someone/a.iso"}]
+	})";
+
+	const std::string out = GSDumpBundle::ScrubDriverReport(report);
+	ASSERT_FALSE(out.empty());
+	EXPECT_EQ(out.find("/var/mobile"), std::string::npos);
+	EXPECT_EQ(out.find("Containers"), std::string::npos);
+	EXPECT_EQ(out.find("/Users/"), std::string::npos);
+	EXPECT_EQ(out.find("nodename"), std::string::npos);
+	EXPECT_EQ(out.find("Jeens-iPhone"), std::string::npos);
+	EXPECT_NE(out.find("\"SLUS-21672-20261218\""), std::string::npos);
+	EXPECT_NE(out.find("\"dumps\""), std::string::npos);
+	EXPECT_NE(out.find("\"a.iso\""), std::string::npos);
+	// Not paths: a setting with a slash in it stays as it was.
+	EXPECT_NE(out.find("\"Auto 4:3/3:2\""), std::string::npos);
+	EXPECT_NE(out.find("\"Darwin\""), std::string::npos);
+	EXPECT_NE(out.find("\"Renderer\": \"17\""), std::string::npos);
+}
+
+TEST(GSDumpBundleScrub, TextThatIsNotAnObjectComesBackEmpty)
+{
+	EXPECT_TRUE(GSDumpBundle::ScrubDriverReport("").empty());
+	EXPECT_TRUE(GSDumpBundle::ScrubDriverReport("{\"dump\": \"/var/mobile/Containers/").empty());
+	EXPECT_TRUE(GSDumpBundle::ScrubDriverReport("[\"/var/mobile\"]").empty());
+}
+
+TEST_F(GSDumpBundleTest, UnpackWritesEveryPartAndScrubsTheReport)
+{
+	const std::vector<u8> dump = Noise(1, 300000);
+	const std::vector<u8> shot = Noise(3, 40000);
+	const std::string text = R"({"game":{"dump":"/var/mobile/Containers/Data/Application/X/Documents/g"},"kernel":{"uname":{"nodename":"phone"}}})";
+	const std::string dump_path = Write("g.gs.zst", dump);
+	const std::string report_path = Write("g.driver.json", std::vector<u8>(text.begin(), text.end()));
+	const std::string shot_path = Write("g.png", shot);
+	ASSERT_TRUE(GSDumpBundle::Pack(PathOf("g.gs.zip"), {dump_path, report_path, shot_path}));
+
+	const std::string out_dir = PathOf("out");
+	const std::vector<std::string> written = GSDumpBundle::Unpack(PathOf("g.gs.zip"), out_dir);
+	ASSERT_EQ(written.size(), 3u);
+
+	std::optional<std::vector<u8>> got_dump = FileSystem::ReadBinaryFile(Path::Combine(out_dir, "g.gs.zst").c_str());
+	std::optional<std::vector<u8>> got_shot = FileSystem::ReadBinaryFile(Path::Combine(out_dir, "g.png").c_str());
+	std::optional<std::string> got_report = FileSystem::ReadFileToString(Path::Combine(out_dir, "g.driver.json").c_str());
+	ASSERT_TRUE(got_dump && got_shot && got_report);
+	EXPECT_EQ(*got_dump, dump);
+	EXPECT_EQ(*got_shot, shot);
+	EXPECT_EQ(got_report->find("/var/mobile"), std::string::npos);
+	EXPECT_EQ(got_report->find("phone"), std::string::npos);
+	EXPECT_NE(got_report->find("\"g\""), std::string::npos);
+}
+
+// An entry named "../x" lands inside the folder under its file name.
+TEST_F(GSDumpBundleTest, UnpackKeepsEveryEntryInsideTheFolder)
+{
+	const std::string zip_path = PathOf("evil.zip");
+	{
+		int err = 0;
+		zip_t* zf = zip_open(zip_path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &err);
+		ASSERT_TRUE(zf);
+		static const char payload[] = "x";
+		zip_source_t* source = zip_source_buffer(zf, payload, 1, 0);
+		ASSERT_GE(zip_file_add(zf, "../../escaped.gs.zst", source, ZIP_FL_ENC_UTF_8), 0);
+		ASSERT_EQ(zip_close(zf), 0);
+	}
+
+	const std::string out_dir = PathOf("out");
+	const std::vector<std::string> written = GSDumpBundle::Unpack(zip_path, out_dir);
+	ASSERT_EQ(written.size(), 1u);
+	EXPECT_EQ(written[0], Path::Combine(out_dir, "escaped.gs.zst"));
+	EXPECT_FALSE(FileSystem::FileExists(PathOf("escaped.gs.zst").c_str()));
+}
+
+TEST_F(GSDumpBundleTest, UnpackOfAMissingZipWritesNothing)
+{
+	EXPECT_TRUE(GSDumpBundle::Unpack(PathOf("missing.gs.zip"), PathOf("out")).empty());
 }

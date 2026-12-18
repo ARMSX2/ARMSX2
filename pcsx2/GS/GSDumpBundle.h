@@ -22,4 +22,10 @@ namespace GSDumpBundle
 	/// written: a dump must never be lost to the packaging. The zip appears at `zip_path` whole or
 	/// not at all.
 	bool Pack(const std::string& zip_path, const std::vector<std::string>& parts);
+
+	/// Extracts the zip into `dest_dir` by file name only, scrubbing driver reports; empty on any failure.
+	std::vector<std::string> Unpack(const std::string& zip_path, const std::string& dest_dir);
+
+	/// Drops `nodename` and cuts absolute paths to file names; empty if `json` is not an object.
+	std::string ScrubDriverReport(const std::string& json);
 } // namespace GSDumpBundle

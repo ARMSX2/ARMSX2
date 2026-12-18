@@ -1087,15 +1087,15 @@ int GSfreeze(FreezeAction mode, freezeData* data)
 	}
 }
 
-bool GSQueueSnapshot(const std::string& path, u32 gsdump_frames)
+bool GSQueueSnapshot(const std::string& path, u32 gsdump_frames, bool quiet)
 {
-	return g_gs_renderer && g_gs_renderer->QueueSnapshot(path, gsdump_frames);
+	return g_gs_renderer && g_gs_renderer->QueueSnapshot(path, gsdump_frames, quiet);
 }
 
-void GSStopGSDump()
+void GSStopGSDump(bool close_now)
 {
 	if (g_gs_renderer)
-		g_gs_renderer->StopGSDump();
+		g_gs_renderer->StopGSDump(close_now);
 }
 
 bool GSIsDumpRecording()

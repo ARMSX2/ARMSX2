@@ -49,7 +49,7 @@ GSDumpBase::~GSDumpBase()
 	std::vector<std::string> parts;
 	parts.push_back(m_filename);
 	parts.insert(parts.end(), m_bundle_companions.begin(), m_bundle_companions.end());
-	if (!GSDumpBundle::Pack(m_bundle_path, parts))
+	if (!GSDumpBundle::Pack(m_bundle_path, parts) && !m_bundle_quiet)
 	{
 		Host::AddKeyedOSDMessage("GSDump",
 			fmt::format(TRANSLATE_FS("GS", "Could not pack the GS dump into '{}'. Its files are in the snapshots folder."),
@@ -58,10 +58,11 @@ GSDumpBase::~GSDumpBase()
 	}
 }
 
-void GSDumpBase::SetBundle(std::string zip_path, std::vector<std::string> companions)
+void GSDumpBase::SetBundle(std::string zip_path, std::vector<std::string> companions, bool quiet)
 {
 	m_bundle_path = std::move(zip_path);
 	m_bundle_companions = std::move(companions);
+	m_bundle_quiet = quiet;
 }
 
 void GSDumpBase::AddHeader(const std::string& serial, u32 crc,

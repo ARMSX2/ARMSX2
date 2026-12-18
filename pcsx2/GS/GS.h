@@ -120,7 +120,8 @@ u32 GSGetVideoDecodeCount();
 int GSfreeze(FreezeAction mode, freezeData* data);
 std::string GSGetBaseSnapshotFilename();
 // False if there is no renderer, or a snapshot is already queued and this request was dropped.
-bool GSQueueSnapshot(const std::string& path, u32 gsdump_frames = 0);
+// `quiet` hides the GS dump and screenshot messages, failures included.
+bool GSQueueSnapshot(const std::string& path, u32 gsdump_frames = 0, bool quiet = false);
 // True while a dump is open and taking frames. Queueing a snapshot over one of these does not
 // start a second dump -- it overwrites the remaining frame count and cuts the recording short.
 bool GSIsDumpRecording();
@@ -155,7 +156,8 @@ bool GSHasFrontParser();
 // Waits until the GS back thread has executed every queued record. MTGS thread only. No-op with
 // GS multi-threading off.
 void GSDrainBackQueue();
-void GSStopGSDump();
+// `close_now` closes an open dump at once; a paused game never reaches its next frame.
+void GSStopGSDump(bool close_now = false);
 void GSPresentCurrentFrame();
 void GSThrottlePresentation();
 void GSGameChanged(const std::string& serial, u32 crc);
