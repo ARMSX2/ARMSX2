@@ -210,37 +210,29 @@ fun UpdaterEntry() {
         }
     }
 
+    // ARMSX2's own overlay, not a dialog window: a controller works it (Later under the cursor),
+    // and the notes scroll with Up and Down.
     (state as? UpdateState.Available)?.let { avail ->
-        AlertDialog(
-            onDismissRequest = { state = UpdateState.Idle },
-            title = { Text("${str("update.available")}  ${avail.version}") },
-            text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        readableNotes(avail.notes).ifBlank { str("update.notesUnavailable") },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+        val install = {
+            scope.launch {
+                state = UpdateState.Downloading(0)
+                try {
+                    downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
+                    state = UpdateState.Idle
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                 }
-            },
-            confirmButton = {
-                SonyPadKeysHere()
-                TextButton(onClick = {
-                    scope.launch {
-                        state = UpdateState.Downloading(0)
-                        try {
-                            downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
-                            state = UpdateState.Idle
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
-                        }
-                    }
-                }) { Text(str("update.install")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { state = UpdateState.Idle }) { Text(str("action.cancel")) }
-            },
+            }
+            Unit
+        }
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = "${str("update.available")}  ${avail.version}",
+            message = readableNotes(avail.notes).ifBlank { str("update.notesUnavailable") },
+            choices = listOf(str("action.cancel") to { state = UpdateState.Idle }, str("update.install") to install),
+            onDismiss = { state = UpdateState.Idle },
+            idPrefix = "update.offer.manual",
         )
     }
 }
@@ -261,6 +253,7 @@ fun AutoUpdateGate() {
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     val checkFailedPrefix = str("update.checkFailed")
     val downloadFailedPrefix = str("update.downloadFailed")
+    var progressHidden by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // Once per start of the app, not per window: TV mode (and DeX) reopen the app in a new
@@ -287,62 +280,49 @@ fun AutoUpdateGate() {
         Ps2UpdatePrompt(state, { state = it }, I18n.get("update.downloadFailed"), later = true)
         return
     }
-    val s = state
-    if (s is UpdateState.Available || s is UpdateState.Downloading) {
-        val avail = s as? UpdateState.Available
-        AlertDialog(
-            onDismissRequest = { if (state !is UpdateState.Downloading) state = UpdateState.Idle },
-            title = {
-                Text(
-                    if (state is UpdateState.Downloading) str("update.downloading")
-                    else "${str("update.available")}  ${avail?.version.orEmpty()}",
-                )
-            },
-            text = {
-                when (val cur = state) {
-                    is UpdateState.Available -> Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                        Text(readableNotes(cur.notes).ifBlank { str("update.notesUnavailable") }, style = MaterialTheme.typography.bodySmall)
+    // ARMSX2's own overlays, not dialog windows, so a controller works them.
+    when (val s = state) {
+        is UpdateState.Available -> {
+            val install = {
+                scope.launch {
+                    state = UpdateState.Downloading(0)
+                    // Caught here: an exception left to the coroutine closes the app.
+                    state = try {
+                        downloadAndInstall(context, lifecycle, s) { pct -> state = UpdateState.Downloading(pct) }
+                        UpdateState.Idle
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                     }
-                    is UpdateState.Downloading -> Column {
-                        Text("${cur.pct}%", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(progress = { cur.pct / 100f }, modifier = Modifier.fillMaxWidth())
-                    }
-                    else -> {}
                 }
-            },
-            confirmButton = {
-                SonyPadKeysHere()
-                if (avail != null) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            state = UpdateState.Downloading(0)
-                            // Caught here: an exception left to the coroutine closes the app.
-                            state = try {
-                                downloadAndInstall(context, lifecycle, avail) { pct -> state = UpdateState.Downloading(pct) }
-                                UpdateState.Idle
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                UpdateState.Error("$downloadFailedPrefix: ${e.message}")
-                            }
-                        }
-                    }) { Text(str("update.install")) }
-                }
-            },
-            dismissButton = {
-                if (state is UpdateState.Available) {
-                    TextButton(onClick = { state = UpdateState.Idle }) { Text(str("update.later")) }
-                }
-            },
+                Unit
+            }
+            com.armsx2.ui.common.ChoiceOverlay(
+                title = "${str("update.available")}  ${s.version}",
+                message = readableNotes(s.notes).ifBlank { str("update.notesUnavailable") },
+                choices = listOf(str("update.later") to { state = UpdateState.Idle }, str("update.install") to install),
+                onDismiss = { state = UpdateState.Idle },
+                idPrefix = "update.offer",
+            )
+        }
+        is UpdateState.Downloading -> if (!progressHidden) {
+            // Closing it only hides it: the download goes on, and the installer opens when it is done.
+            com.armsx2.ui.common.NotifyOverlay(
+                title = str("update.downloading"),
+                message = "${s.pct}%",
+                onDismiss = { progressHidden = true },
+                buttonLabel = str("action.close"),
+                idPrefix = "update.progress",
+            )
+        }
+        is UpdateState.Error -> com.armsx2.ui.common.NotifyOverlay(
+            title = str("update.title"),
+            message = s.msg,
+            onDismiss = { state = UpdateState.Idle },
+            idPrefix = "update.error",
         )
-    } else if (s is UpdateState.Error) {
-        AlertDialog(
-            onDismissRequest = { state = UpdateState.Idle },
-            title = { Text(str("update.title")) },
-            text = { Text(s.msg, style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { SonyPadKeysHere(); TextButton(onClick = { state = UpdateState.Idle }) { Text(str("action.ok")) } },
-        )
+        else -> {}
     }
 }
 
