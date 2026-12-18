@@ -216,7 +216,7 @@ fun UpdaterEntry() {
             text = {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     Text(
-                        avail.notes.ifBlank { str("update.notesUnavailable") },
+                        readableNotes(avail.notes).ifBlank { str("update.notesUnavailable") },
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -285,7 +285,7 @@ fun AutoUpdateGate() {
             text = {
                 when (val cur = state) {
                     is UpdateState.Available -> Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                        Text(cur.notes.ifBlank { str("update.notesUnavailable") }, style = MaterialTheme.typography.bodySmall)
+                        Text(readableNotes(cur.notes).ifBlank { str("update.notesUnavailable") }, style = MaterialTheme.typography.bodySmall)
                     }
                     is UpdateState.Downloading -> Column {
                         Text("${cur.pct}%", style = MaterialTheme.typography.bodySmall)
@@ -593,7 +593,7 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
     LaunchedEffect(state is UpdateState.Available) {
         val avail = state as? UpdateState.Available ?: return@LaunchedEffect
         controller.dialog = com.armsx2.ui.ps2.Ps2Controller.Dialog(
-            "${I18n.get("update.available")}  ${avail.version}\n" + avail.notes.ifBlank { I18n.get("update.notesUnavailable") }.take(600),
+            "${I18n.get("update.available")}  ${avail.version}\n" + readableNotes(avail.notes).ifBlank { I18n.get("update.notesUnavailable") }.take(600),
             listOf(
                 com.armsx2.ui.ps2.Ps2Option(I18n.get("update.install")) {
                     scope.launch {
@@ -625,3 +625,20 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
     }
     (state as? UpdateState.Downloading)?.let { d -> controller.progress?.fraction = d.pct / 100f }
 }
+
+/**
+ * Release notes as text to read: the GitHub release body is Markdown with HTML in it (screenshots
+ * as <img> tags), which the dialogs showed as it was, link addresses and all.
+ */
+internal fun readableNotes(raw: String): String = raw
+    .replace(Regex("(?s)<!--.*?-->"), "")
+    .replace(Regex("(?s)<[^>]*>"), "")
+    .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+    .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+    .replace(Regex("(?m)^\\s*https?://\\S+\\s*$"), "")
+    .replace(Regex("(?m)^#{1,6}\\s*"), "")
+    .replace("**", "").replace("__", "")
+    .replace(Regex("(?m)^\\s*[-*]\\s+"), "• ")
+    .replace(Regex("[ \\t]+\\n"), "\n")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .trim()
