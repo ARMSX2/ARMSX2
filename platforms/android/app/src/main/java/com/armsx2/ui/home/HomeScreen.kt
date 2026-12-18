@@ -433,7 +433,12 @@ fun HomeScreen(
                 state.initialized && state.visibleGames.isNotEmpty()
             // The cover the pad is on, or none under touch: the index is 0 from the start, so the
             // first cover wore the highlight whether or not a controller was ever used.
-            val gridSelected = if (com.armsx2.ui.common.PadInput.active.value) state.selectedIndex else -1
+            // Only while the selector is in the grid: with it up in Recently Played (or the toolbar,
+            // or search) the grid's remembered game drew a second outline, so two games looked
+            // selected at once.
+            val gridSelected = if (com.armsx2.ui.common.PadInput.active.value && HomeInputController.zone.value == HomeZone.Grid) {
+                state.selectedIndex
+            } else -1
             LaunchedEffect(state.selectedIndex, state.visibleGames.size, state.layout, HomeInputController.zone.value) {
                 if (HomeInputController.zone.value != HomeZone.Grid) return@LaunchedEffect
                 // Don't follow (and thus don't scroll away from the top) until the user
@@ -2538,15 +2543,15 @@ object HomeInputController {
             }
             HomeZone.Grid -> when {
                 dx != 0 -> viewModel.moveSelection(dx)
-                // Up: try to climb a row; if the selection didn't move we're on the top
-                // row → step into the chrome above. This "move-then-check" is robust to
-                // the exact per-row count (shelf/grid), unlike a selectedIndex<columns
-                // guess — which is why Recently Played was being skipped in shelf view.
+                // On the top row (any game in it, not only the first) Up goes to the chrome above.
+                // It used to move first and only climb when nothing moved, but from the top row's
+                // second game the move was clamped to the first game, so the selector slid left
+                // instead of reaching Recently Played.
                 dy < 0 -> {
-                    val before = viewModel.state.value.selectedIndex
-                    viewModel.moveSelection(-columns)
-                    if (viewModel.state.value.selectedIndex == before && zoneAboveGrid() != HomeZone.Grid) {
-                        zone.value = zoneAboveGrid()
+                    if (viewModel.state.value.selectedIndex < columns) {
+                        if (zoneAboveGrid() != HomeZone.Grid) zone.value = zoneAboveGrid()
+                    } else {
+                        viewModel.moveSelection(-columns)
                     }
                 }
                 // Down: climb a row; if it didn't move we're on the last row → step into
