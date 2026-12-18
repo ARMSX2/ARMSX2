@@ -10,6 +10,8 @@ private struct StorageReport: Sendable, Equatable {
     var textureDumpBytes: Int64 = 0
     var diagnosticLogBytes: Int64 = 0
     var stateSafetyBackupBytes: Int64 = 0
+    /// Kept by the player, so not part of the generated total.
+    var graphicsCaptureBytes: Int64 = 0
 
     var totalGeneratedBytes: Int64 {
         appCacheBytes + textureDumpBytes + diagnosticLogBytes + stateSafetyBackupBytes
@@ -30,6 +32,7 @@ private struct StoragePaths: Sendable {
     let stateSafetyBackupsURL: URL
     let reportsURL: URL
     let liveLogURL: URL
+    let graphicsCapturesURL: URL
 
     @MainActor
     static func current() -> StoragePaths {
@@ -44,7 +47,8 @@ private struct StoragePaths: Sendable {
             logsURL: documentsURL.appendingPathComponent("logs", isDirectory: true),
             stateSafetyBackupsURL: documentsURL.appendingPathComponent("memcard-state-backups", isDirectory: true),
             reportsURL: documentsURL.appendingPathComponent("Reports", isDirectory: true),
-            liveLogURL: documentsURL.appendingPathComponent("pcsx2_log.txt", isDirectory: false)
+            liveLogURL: documentsURL.appendingPathComponent("pcsx2_log.txt", isDirectory: false),
+            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder
         )
     }
 }
@@ -75,9 +79,11 @@ private enum StorageClearAction: Identifiable, Sendable {
     case textureDumps
     case diagnosticLogs
     case allGenerated
+    case graphicsCaptures
 
     var id: String {
         switch self {
+        case .graphicsCaptures: return "graphicsCaptures"
         case .appCache: return "appCache"
         case .textureDumps: return "textureDumps"
         case .diagnosticLogs: return "diagnosticLogs"
@@ -91,6 +97,7 @@ private enum StorageClearAction: Identifiable, Sendable {
         case .textureDumps: return "Clear Texture Dumps"
         case .diagnosticLogs: return "Clear Diagnostic Logs"
         case .allGenerated: return "Clear All Generated Files"
+        case .graphicsCaptures: return "Clear Graphics Captures"
         }
     }
 
@@ -102,6 +109,8 @@ private enum StorageClearAction: Identifiable, Sendable {
             return "This removes generated texture dump folders only. Replacement texture packs are preserved, and texture dumping will be turned off so storage does not refill immediately."
         case .diagnosticLogs:
             return "This removes the logs of past launches and old report zips. The logs of the launch that is running now are kept, and the log keeps recording."
+        case .graphicsCaptures:
+            return "This removes the graphics captures kept from the pause menu."
         case .allGenerated:
             return "This removes app cache, temporary files, save-state safety backups, generated texture dumps, and diagnostic logs. Games, BIOS, saves, memory cards, covers, settings, and replacement texture packs are preserved."
         }
@@ -145,8 +154,13 @@ private enum StorageCleaner {
                 failures += SessionStore.clearPast()
             }
 
+            if action == .graphicsCaptures {
+                removeItem(at: paths.graphicsCapturesURL, failures: &failures)
+            }
+
             let after = awaitableReport(paths: paths)
-            return StorageClearResult(bytesRemoved: max(0, before.totalGeneratedBytes - after.totalGeneratedBytes), failures: failures)
+            return StorageClearResult(bytesRemoved: max(0, before.totalGeneratedBytes + before.graphicsCaptureBytes
+                                                               - after.totalGeneratedBytes - after.graphicsCaptureBytes), failures: failures)
         }.value
     }
 
@@ -157,7 +171,8 @@ private enum StorageCleaner {
                 partial + directorySize(url)
             },
             diagnosticLogBytes: directorySize(paths.logsURL) + directorySize(paths.reportsURL) + directorySize(paths.liveLogURL),
-            stateSafetyBackupBytes: directorySize(paths.stateSafetyBackupsURL)
+            stateSafetyBackupBytes: directorySize(paths.stateSafetyBackupsURL),
+            graphicsCaptureBytes: directorySize(paths.graphicsCapturesURL)
         )
     }
 
@@ -288,6 +303,7 @@ struct StorageSettingsView: View {
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
             + (isWorking ? [] : cleanupActions)
+            + (isWorking || report.graphicsCaptureBytes == 0 ? [] : ["settings.storage.clear-captures"])
     }
 
     var body: some View {
@@ -304,6 +320,9 @@ struct StorageSettingsView: View {
                     LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
                     LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
                     LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
+                    if report.graphicsCaptureBytes > 0 {
+                        LabeledContent(settings.localized("Graphics Captures"), value: formatBytes(report.graphicsCaptureBytes))
+                    }
 
                     SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {
                         Task { @MainActor in await refreshReport() }
@@ -394,6 +413,16 @@ struct StorageSettingsView: View {
                         pendingAction = .allGenerated
                     }
                     .disabled(isWorking)
+
+                    if report.graphicsCaptureBytes > 0 {
+                        SettingsButton("Clear Graphics Captures", id: "settings.storage.clear-captures",
+                                       icon: "camera.viewfinder",
+                                       info: "This removes the graphics captures kept from the pause menu.",
+                                       role: .destructive) {
+                            pendingAction = .graphicsCaptures
+                        }
+                        .disabled(isWorking)
+                    }
 
                     if isWorking {
                         ProgressView(settings.localized("Cleaning..."))

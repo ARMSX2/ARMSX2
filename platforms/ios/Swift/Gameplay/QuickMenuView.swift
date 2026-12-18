@@ -31,12 +31,17 @@ struct QuickMenuView: View {
     @Binding var foldMemory: QuickMenuFoldMemory?
     let activePadLayoutName: String
     let activeControllerSkinName: String
+    /// The Graphics Capture row's capture, owned by GameplayOverlayModel.
+    let capture: PauseCaptureState?
+    /// Resume was refused while the capture ran.
+    var captureFinishing = false
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void
     let onBackToMenu: () -> Void
     let onStop: () -> Void
     let onResume: () -> Void
+    let onCapture: (PauseCaptureAction) -> Void
 
     /// Compact sizing for the header/footer on iPad (any orientation) and iPhone landscape; the
     /// larger, liked sizing is reserved for iPhone portrait.
@@ -57,7 +62,8 @@ struct QuickMenuView: View {
             shaderChainAvailable: shaderChainAvailable,
             hidesPadLayoutEditorForController: hidesPadLayoutEditorForController,
             layoutDirection: layoutDirection,
-            twoColumns: twoColumns
+            twoColumns: twoColumns,
+            captureTargets: captureTargets
         )
     }
 
@@ -297,6 +303,14 @@ struct QuickMenuView: View {
             onOpen(.cheats)
         } else if matches("Report a Problem") {
             onOpen(.reportProblem)
+        } else if matches("Graphics Capture") {
+            onCapture(.capture)
+        } else if matches("Report It") {
+            onCapture(.report)
+        } else if matches("Keep Only") {
+            onCapture(.keep)
+        } else if matches("Share") {
+            onCapture(.share)
         } else if matches("Reset ROM") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
@@ -721,6 +735,7 @@ struct QuickMenuView: View {
             }
         }
         reportProblemRow
+        graphicsCaptureRows
     }
 
     @ViewBuilder private var resetAndExitRows: some View {
