@@ -250,6 +250,8 @@ fun UpdaterEntry() {
  * ONLY if a newer release exists — no "up to date" popup, no noise on every boot. Reuses the exact
  * check/download/install path as the manual button. Follows this package's own channel.
  */
+private var launchCheckDone = false
+
 @Composable
 fun AutoUpdateGate() {
     val context = LocalContext.current
@@ -260,6 +262,10 @@ fun AutoUpdateGate() {
     val downloadFailedPrefix = str("update.downloadFailed")
 
     LaunchedEffect(Unit) {
+        // Once per start of the app, not per window: TV mode (and DeX) reopen the app in a new
+        // window, and each asked again.
+        if (launchCheckDone) return@LaunchedEffect
+        launchCheckDone = true
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) {
             val result = checkForUpdate(checkFailedPrefix)
             if (result is UpdateState.Available) state = result  // stay silent on up-to-date / errors

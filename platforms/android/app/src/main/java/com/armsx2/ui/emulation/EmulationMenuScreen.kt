@@ -1032,47 +1032,6 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             com.armsx2.SecondScreen.set(context.applicationContext, on)
         }
         Spacer(Modifier.height(6.dp))
-        // TV mode beside the second screen: both decide what a connected TV shows.
-        MenuSwitchRow(str("tvmode.label"), com.armsx2.runtime.TvMode.enabled.value) { on ->
-            com.armsx2.runtime.TvMode.setEnabled(on)
-        }
-        Spacer(Modifier.height(6.dp))
-        // Underclocking (AynClocks): the setting in use now, the TV's while ARMSX2 is on a TV.
-        // Without the firmware's clock service it shows Not supported, and pressing it says why.
-        if (!com.armsx2.runtime.AynClocks.supported) {
-            val why = str("underclock.unavailable")
-            // Greyed out, as on the Underclocking page; pressing it still says why.
-            Box(Modifier.alpha(0.45f)) {
-                MenuCycleRow(title = str("underclock.mode.label"), valueLabel = str("underclock.unsupported")) { _ ->
-                    android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        } else {
-            val clockModes = listOf(
-                str("underclock.off"), str("underclock.light"), str("underclock.medium"),
-                str("underclock.strong"), str("underclock.auto"),
-            )
-            val onTv = com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv
-            val clockMode = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
-            MenuCycleRow(
-                title = if (onTv) str("underclock.tvMode.label") else str("underclock.mode.label"),
-                valueLabel = clockModes[clockMode],
-            ) { step ->
-                // From the setting as it is now: a step can run before this card is composed again.
-                val now = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
-                val n = clockModes.size
-                val next = ((now + step) % n + n) % n
-                if (onTv) com.armsx2.runtime.AynClocks.setTvMode(next) else com.armsx2.runtime.AynClocks.setMode(next)
-            }
-            Spacer(Modifier.height(6.dp))
-            MenuSwitchRow(
-                str("underclock.notices.label"),
-                com.armsx2.runtime.AynClocks.notices.value,
-                description = str("underclock.notices.desc"),
-            ) { com.armsx2.runtime.AynClocks.setNotices(it) }
-            Spacer(Modifier.height(6.dp))
-        }
         MenuSwitchRow(str("perf.frameLimit.label"), state.settings.frameLimit.frameLimitEnable, field = "frameLimitEnable") { value ->
             viewModel.updateSettings { it.copy(frameLimit = it.frameLimit.copy(frameLimitEnable = value)) }
         }
@@ -1726,6 +1685,41 @@ private fun PerformancePane(viewModel: EmulationMenuViewModel) {
     }
     MenuSwitchRow(str("perf.hack.waitLoop"), settings.cpu.waitLoop, field = "waitLoop") {
         viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(waitLoop = it)) }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Underclocking (AynClocks), above frame generation as in ARMSX3: the setting in use now, the
+    // TV's while ARMSX2 is on a TV.
+    // Without the firmware's clock service it shows Not supported, and pressing it says why.
+    if (!com.armsx2.runtime.AynClocks.supported) {
+        val why = str("underclock.unavailable")
+        // Greyed out, as on the Underclocking page; pressing it still says why.
+        Box(Modifier.alpha(0.45f)) {
+            MenuCycleRow(title = str("underclock.mode.label"), valueLabel = str("underclock.unsupported")) { _ ->
+                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    } else {
+        val clockModes = listOf(
+            str("underclock.off"), str("underclock.light"), str("underclock.medium"),
+            str("underclock.strong"), str("underclock.auto"),
+        )
+        val onTv = com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv
+        val clockMode = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
+        MenuCycleRow(
+            title = if (onTv) str("underclock.tvMode.label") else str("underclock.mode.label"),
+            valueLabel = clockModes[clockMode],
+        ) { step ->
+            // From the setting as it is now: a step can run before this card is composed again.
+            val now = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
+            val n = clockModes.size
+            val next = ((now + step) % n + n) % n
+            if (onTv) com.armsx2.runtime.AynClocks.setTvMode(next) else com.armsx2.runtime.AynClocks.setMode(next)
+        }
+        MenuSwitchRow(
+            str("underclock.notices.label"),
+            com.armsx2.runtime.AynClocks.notices.value,
+            description = str("underclock.notices.desc"),
+        ) { com.armsx2.runtime.AynClocks.setNotices(it) }
     }
     // Frame generation, in its own card: it changes what is PRESENTED rather than what is
     // emulated, so it does not belong among the speedhacks above. Github flavour only — the
