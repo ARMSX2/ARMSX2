@@ -51,7 +51,7 @@ struct GameplayOverlayHost: View {
                 .presentationDetents([.medium, .large])
             }
             .sheet(item: overlay.reportRequestBinding) {
-                ReportSheet(request: $0)
+                ReportSheet(request: $0, capture: overlay.gsCapture)
                     .presentationDetents([.medium, .large])
             }
             .overlay {
@@ -294,7 +294,7 @@ struct GameplayOverlayHost: View {
             case .reportProblem where appState.hingePartiallyOpen:
                 if let request = overlay.reportRequest {
                     GameOverlayContainer(frameMode: .landscapePanel) { _ in
-                        ReportSheet(request: request, onClose: {
+                        ReportSheet(request: request, capture: overlay.gsCapture, onClose: {
                             overlay.reportRequest = nil
                             overlay.overlayRoute = .paused
                         })

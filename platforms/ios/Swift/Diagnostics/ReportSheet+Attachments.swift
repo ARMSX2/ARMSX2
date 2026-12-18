@@ -66,11 +66,26 @@ extension ReportSheet {
                     .scaledToFit()
                     .frame(maxHeight: 120)
                     .accessibilityHidden(true)
-                Button(settings.localized("Remove"), role: .destructive) { self.frameThumb = nil }
+                Button(settings.localized("Remove"), role: .destructive) { removeFrame() }
                     .controllerAccessibilityTargetID("report.frame-remove")
                     .disabled(working)
             }
         }
+    }
+
+    // The capture's picture shows the same screen, so offer to remove both.
+    private func removeFrame() {
+        guard capture?.files != nil else { return frameThumb = nil }
+        ControllerPrompt.shared.ask(settings.localized("Remove"),
+                                    message: settings.localized("Remove the graphics capture too? It shows the same screen."),
+                                    actions: [
+                                        .init(title: settings.localized("Remove Both"), isDestructive: true) {
+                                            frameThumb = nil
+                                            capture?.setCaptureOn(false, kinds: [])
+                                        },
+                                        .init(title: settings.localized("Keep the Capture")) { frameThumb = nil },
+                                        .cancel,
+                                    ])
     }
 
     var photoSection: some View {

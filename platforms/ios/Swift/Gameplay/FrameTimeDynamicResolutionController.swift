@@ -60,6 +60,8 @@ final class FrameTimeDynamicResolutionController {
     @ObservationIgnored private var lastWriteAt: Date = .distantPast
     @ObservationIgnored private var pollTimer: Timer?
     @ObservationIgnored private var suspendedForEmulationOnlyMode = false
+    /// Holds the upscale steady during a graphics capture.
+    @ObservationIgnored var heldForCapture = false
 
     private init() {}
 
@@ -137,6 +139,7 @@ final class FrameTimeDynamicResolutionController {
     // MARK: - Poll
 
     private func poll() {
+        guard !heldForCapture else { return }
         // A per-game value, when present, overrides the global enable for the
         // running game: absent uses the global setting, 0 forces off, 1 on.
         if let perGame = ARMSX2Bridge.perGameINIBoolIfPresent(

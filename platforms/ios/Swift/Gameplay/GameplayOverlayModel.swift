@@ -17,7 +17,10 @@ enum OverlayRoute: Equatable {
 final class GameplayOverlayModel {
     var overlayRoute: OverlayRoute = .hidden {
         // The sheet binding's setter never runs for a teardown, so the request goes with the route.
-        didSet { if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil } }
+        didSet {
+            if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil }
+            if overlayRoute == .hidden { gsCapture.ranSincePause = false }
+        }
     }
     // The pause menu child last opened. Its row takes focus when the card returns.
     var pauseMenuChild: QuickMenuDestination?
@@ -39,6 +42,8 @@ final class GameplayOverlayModel {
     private var quickMenuResourceReleaseTask: Task<Void, Never>?
     var runtimePadLayoutIdentity: PadLayoutGameIdentity?
     private(set) var runtimeOverlayPauseActive = false
+    /// Runs the game for graphics captures.
+    let gsCapture = GSCaptureController()
 
     private let feedback: GameplayFeedback
     private let shortcuts: GameplayShortcutCoordinator
@@ -49,6 +54,7 @@ final class GameplayOverlayModel {
     init(feedback: GameplayFeedback, shortcuts: GameplayShortcutCoordinator) {
         self.feedback = feedback
         self.shortcuts = shortcuts
+        gsCapture.onRunsGameChange = { [weak self] in self?.updateRuntimeOverlayPause() }
     }
 
     func updateRuntimeOverlayPause() {
@@ -63,7 +69,7 @@ final class GameplayOverlayModel {
         }
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
-        let shouldPause = (overlayRoute != .hidden && !previewRunsGame)
+        let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
             || shortcuts.operationActive
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
