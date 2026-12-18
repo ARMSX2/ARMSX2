@@ -38,6 +38,7 @@ fun SettingSwitchRow(
         modifier = modifier.fillMaxWidth()
             .controllerFocusable(
                 controllerId = "toggle:$title",
+                info = title to description,
                 shape = RoundedCornerShape(22.dp),
                 // Only A flips it, like every switch: Left/Right are for moving.
                 onConfirm = { emit(!checked) },
