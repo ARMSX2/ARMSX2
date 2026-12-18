@@ -608,27 +608,57 @@ private fun Ps2UpdatePrompt(state: UpdateState, setState: (UpdateState) -> Unit,
     }
     LaunchedEffect(state is UpdateState.Available) {
         val avail = state as? UpdateState.Available ?: return@LaunchedEffect
-        controller.dialog = com.armsx2.ui.ps2.Ps2Controller.Dialog(
-            "${I18n.get("update.available")}  ${avail.version}\n" + readableNotes(avail.notes).ifBlank { I18n.get("update.notesUnavailable") }.take(600),
-            listOf(
-                com.armsx2.ui.ps2.Ps2Option(I18n.get("update.install")) {
-                    scope.launch {
-                        setState(UpdateState.Downloading(0))
-                        try {
-                            downloadAndInstall(context, lifecycle, avail) { pct -> setState(UpdateState.Downloading(pct)) }
-                            setState(UpdateState.Idle)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            setState(UpdateState.Error("$downloadFailedPrefix: ${e.message}"))
-                        }
+        // As ARMSX3's XMB offers it: a page of its own, Download and Install and Later at the top,
+        // then the release notes with their pictures, as PS2 Mode's News shows a release. Down
+        // past the buttons scrolls the notes.
+        val install: () -> Unit = {
+            scope.launch {
+                setState(UpdateState.Downloading(0))
+                try {
+                    downloadAndInstall(context, lifecycle, avail) { pct -> setState(UpdateState.Downloading(pct)) }
+                    setState(UpdateState.Idle)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    setState(UpdateState.Error("$downloadFailedPrefix: ${e.message}"))
+                }
+            }
+        }
+        var installing = false
+        val blocks = com.armsx2.News.blocksFrom(avail.notes)
+        val page = com.armsx2.ui.ps2.Ps2Node.Folder(
+            "update.offer", "${I18n.get("update.available")}  ${avail.version}",
+            sub = "${I18n.get("update.currentVersion")}: ${BuildConfig.VERSION_NAME}",
+            layout = com.armsx2.ui.ps2.Ps2Layout.TEXT,
+            // Leaving the page is Later; Install leaves it too, with the download under way.
+            onClose = { if (!installing) setState(UpdateState.Idle) },
+        ) {
+            buildList {
+                add(com.armsx2.ui.ps2.Ps2Node.Action("update.offer.install", I18n.get("update.install")) {
+                    installing = true
+                    controller.back()
+                    install()
+                })
+                add(com.armsx2.ui.ps2.Ps2Node.Action("update.offer.later", I18n.get(if (later) "update.later" else "action.cancel")) {
+                    controller.back()
+                })
+                if (blocks.isEmpty()) {
+                    addAll(com.armsx2.ui.ps2.ps2Paragraphs("update.offer.notes", readableNotes(avail.notes).ifBlank { I18n.get("update.notesUnavailable") }))
+                }
+                blocks.forEachIndexed { i, block ->
+                    when (block) {
+                        is com.armsx2.News.Block.Text -> addAll(com.armsx2.ui.ps2.ps2Paragraphs("update.offer.text$i", readableNotes(block.text)))
+                        is com.armsx2.News.Block.Image -> add(
+                            com.armsx2.ui.ps2.Ps2Node.Line(
+                                "update.offer.image$i", "", com.armsx2.ui.ps2.Ps2LineStyle.IMAGE,
+                                com.armsx2.ui.ps2.Ps2Art.Image("news:${block.url}") { com.armsx2.ui.ps2.netPicture(context, block.url) },
+                            ),
+                        )
                     }
-                },
-                com.armsx2.ui.ps2.Ps2Option(I18n.get(if (later) "update.later" else "action.cancel")) { setState(UpdateState.Idle) },
-            ),
-            focus = 0,
-            onDismiss = { setState(UpdateState.Idle) },
-        )
+                }
+            }
+        }
+        controller.open(page)
     }
     LaunchedEffect(state is UpdateState.Downloading) {
         if (state !is UpdateState.Downloading) return@LaunchedEffect
