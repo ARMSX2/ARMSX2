@@ -2493,5 +2493,9 @@
   "tvmode.desc": "Po podłączeniu telewizora lub monitora ARMSX2 przenosi się na niego, a kontrolery grają tam. Gdy wyłączony, telewizor jak zwykle pokazuje ekran handhelda.",
   "tvmode.heat": "Android wyłączył telewizor, bo urządzenie jest za gorące. Gra toczy się dalej tutaj, a ARMSX2 wróci na telewizor, gdy się ochłodzi.",
   "tvmode.onTv": "ARMSX2 jest na telewizorze",
-  "tvmode.onTv.desc": "Twoje kontrolery grają tam. Odłącz telewizor, aby przywrócić ARMSX2."
+  "tvmode.onTv.desc": "Twoje kontrolery grają tam. Odłącz telewizor, aby przywrócić ARMSX2.",
+  "underclock.title": "Obniżanie taktowania",
+  "underclock.body": "Na handheldach AYN i Retroid ARMSX2 może utrzymywać CPU i GPU kilka stopni poniżej ich maksymalnej prędkości, dopóki jest otwarty. Niższe taktowanie to chłodniejsze urządzenie i dłuższa praca na baterii; wymagające gry mogą działać nieco wolniej. Po wyjściu z ARMSX2 taktowanie wraca do normy.",
+  "underclock.note": "Do limitów dla każdego klastra CPU i własnych profili służy ClusterTune, darmowa aplikacja open source od AurelioB. ARMSX2 nie zmienia żadnego limitu ustawionego przez ClusterTune.",
+  "underclock.open": "Otwórz ClusterTune na GitHubie"
 }

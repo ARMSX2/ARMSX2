@@ -224,15 +224,6 @@ fun OverlayTab(state: MutableState<Settings>) {
             com.armsx2.runtime.MainActivityRuntime.prefs.edit { putBoolean("ui.hotkeyToasts", it) }
         }
         SettingsDivider()
-        // Auto underclock's level changes (AynClocks); only where the clocks can be set.
-        if (com.armsx2.runtime.AynClocks.supported) {
-            ToggleRow(
-                str("underclock.notices.label"),
-                com.armsx2.runtime.AynClocks.notices.value,
-                description = str("underclock.notices.desc"),
-            ) { com.armsx2.runtime.AynClocks.setNotices(it) }
-            SettingsDivider()
-        }
         // The free-software notice each game boot shows (#453). On by default; turned off it stays
         // off, applied at once and again at every app start.
         val freeNotice = remember { mutableStateOf(com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean("ui.freeSoftwareNotice", true)) }

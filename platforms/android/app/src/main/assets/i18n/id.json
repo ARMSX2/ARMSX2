@@ -2493,5 +2493,9 @@
   "tvmode.desc": "Saat TV atau monitor tersambung, ARMSX2 pindah ke sana dan controller kamu bermain di sana. Jika mati, TV menampilkan layar handheld seperti biasa.",
   "tvmode.heat": "Android mematikan TV karena perangkat terlalu panas. Permainan berlanjut di sini, dan ARMSX2 kembali ke TV setelah dingin.",
   "tvmode.onTv": "ARMSX2 ada di TV Anda",
-  "tvmode.onTv.desc": "Kontroler Anda bermain di sana. Cabut TV untuk mengembalikan ARMSX2."
+  "tvmode.onTv.desc": "Kontroler Anda bermain di sana. Cabut TV untuk mengembalikan ARMSX2.",
+  "underclock.title": "Underclock",
+  "underclock.body": "Di handheld AYN dan Retroid, ARMSX2 dapat menjalankan CPU dan GPU beberapa tingkat di bawah kecepatan tertingginya selama terbuka. Clock yang lebih rendah membuat perangkat lebih dingin dan baterai lebih awet; game berat mungkin sedikit lebih lambat. Keluar dari ARMSX2 mengembalikan clock seperti semula.",
+  "underclock.note": "Untuk batas per klaster CPU dan profil sendiri, ClusterTune, aplikasi gratis dan open source buatan AurelioB, bisa lebih banyak. ARMSX2 tidak mengubah batas apa pun yang dipasang ClusterTune.",
+  "underclock.open": "Buka ClusterTune di GitHub"
 }

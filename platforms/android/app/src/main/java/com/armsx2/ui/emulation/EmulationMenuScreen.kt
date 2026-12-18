@@ -1,5 +1,6 @@
 package com.armsx2.ui.emulation
 
+import androidx.compose.ui.draw.alpha
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.EaseIn
@@ -1040,8 +1041,11 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         // Without the firmware's clock service it shows Not supported, and pressing it says why.
         if (!com.armsx2.runtime.AynClocks.supported) {
             val why = str("underclock.unavailable")
-            MenuCycleRow(title = str("underclock.mode.label"), valueLabel = str("underclock.unsupported")) { _ ->
-                android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+            // Greyed out, as on the Underclocking page; pressing it still says why.
+            Box(Modifier.alpha(0.45f)) {
+                MenuCycleRow(title = str("underclock.mode.label"), valueLabel = str("underclock.unsupported")) { _ ->
+                    android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
             Spacer(Modifier.height(6.dp))
         } else {

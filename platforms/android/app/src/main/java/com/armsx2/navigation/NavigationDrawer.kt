@@ -239,6 +239,8 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
         DrawerItem("remoteplay.title", "📡", AppRoute.RemotePlay),
         // About left the settings tab strip: it is a read-only page, not a setting, and it sat in
         // the tab row costing a slot on every settings visit.
+        // Underclocking and TV mode: a page of its own, as in ARMSX3, not split across settings tabs.
+        DrawerItem("underclock.title", "\uD83C\uDF21\uFE0F", AppRoute.Underclocking),
         DrawerItem("about.title", "ℹ️", AppRoute.About),
         // Problems outside a game (or with the one running behind the library). In-game reports
         // start from the pause menu, where the scene can be captured.
@@ -406,4 +408,5 @@ private fun sameDestination(current: AppRoute, target: AppRoute): Boolean = when
     AppRoute.Friends -> current is AppRoute.Friends
     AppRoute.RemotePlay -> current is AppRoute.RemotePlay
     AppRoute.About -> current is AppRoute.About
+    AppRoute.Underclocking -> current is AppRoute.Underclocking
 }

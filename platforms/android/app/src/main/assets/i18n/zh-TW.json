@@ -2493,5 +2493,9 @@
   "tvmode.desc": "接上電視或螢幕後，ARMSX2 會移到那個畫面上，控制器就在那裡遊玩。關閉時，電視照常顯示掌機畫面。",
   "tvmode.heat": "裝置過熱，Android 已關閉電視畫面。遊戲在這裡繼續，裝置冷卻後 ARMSX2 會回到電視上。",
   "tvmode.onTv": "ARMSX2 正在電視上執行",
-  "tvmode.onTv.desc": "你的控制器在電視上操作。拔除電視即可讓 ARMSX2 回到這裡。"
+  "tvmode.onTv.desc": "你的控制器在電視上操作。拔除電視即可讓 ARMSX2 回到這裡。",
+  "underclock.title": "降頻",
+  "underclock.body": "在 AYN 和 Retroid 掌機上，ARMSX2 開啟時可以讓 CPU 和 GPU 比最高頻率低幾檔運作。頻率越低，裝置越涼、續航越久，但高負載遊戲可能會稍慢一些。離開 ARMSX2 後頻率會恢復正常。",
+  "underclock.note": "如需依 CPU 叢集設定上限或自訂設定檔，可以使用 AurelioB 開發的免費開源 App ClusterTune。ARMSX2 不會更動 ClusterTune 設定的任何上限。",
+  "underclock.open": "在 GitHub 上開啟 ClusterTune"
 }

@@ -381,6 +381,7 @@ internal fun ps2SettingsTabs(settings: SettingsViewModel, game: GameInfo?, mappi
     val categories = buildList {
         if (game == null) add(SettingsCategory.General) else add(SettingsCategory.Info)
         add(SettingsCategory.Performance)
+        add(SettingsCategory.Underclocking)
         add(SettingsCategory.Graphics)
         add(SettingsCategory.Audio)
         add(SettingsCategory.Controls)
@@ -406,6 +407,7 @@ private fun ps2TabContent(category: SettingsCategory, viewModel: SettingsViewMod
         SettingsCategory.General -> com.armsx2.ui.settings.AppTab()
         SettingsCategory.Info -> com.armsx2.ui.settings.InfoTab(viewModel.uiState.value.game)
         SettingsCategory.Performance -> com.armsx2.ui.settings.PerformanceTab(viewModel.settings)
+        SettingsCategory.Underclocking -> com.armsx2.ui.underclock.UnderclockingTab()
         SettingsCategory.Graphics -> com.armsx2.ui.settings.RendererTab(viewModel.settings)
         SettingsCategory.Audio -> com.armsx2.ui.settings.AudioTab(viewModel.settings)
         SettingsCategory.Controls -> com.armsx2.ui.settings.PadTab(viewModel.settings)

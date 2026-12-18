@@ -2493,5 +2493,9 @@
   "tvmode.desc": "TV やモニターをつなぐと、ARMSX2 がそちらに移り、コントローラーでそこで遊べます。オフのときは、いつもどおり TV に携帯機の画面が映ります。",
   "tvmode.heat": "本体が熱くなりすぎたため、Android が TV をオフにしました。プレイはこちらで続き、冷えたら ARMSX2 は TV に戻ります。",
   "tvmode.onTv": "ARMSX2 はテレビに表示されています",
-  "tvmode.onTv.desc": "コントローラーはテレビ側で遊べます。テレビを外すと ARMSX2 がこちらに戻ります。"
+  "tvmode.onTv.desc": "コントローラーはテレビ側で遊べます。テレビを外すと ARMSX2 がこちらに戻ります。",
+  "underclock.title": "アンダークロック",
+  "underclock.body": "AYN と Retroid の携帯機では、ARMSX2 を開いている間、CPU と GPU を最高速度より数段低く動かせます。クロックを下げると本体が熱くなりにくく、バッテリーも長持ちしますが、重いゲームは少し遅くなる場合があります。ARMSX2 を離れるとクロックは元に戻ります。",
+  "underclock.note": "CPU クラスタごとの制限や独自のプロファイルには、AurelioB による無料のオープンソースアプリ ClusterTune が便利です。ARMSX2 は ClusterTune が設定した制限には触れません。",
+  "underclock.open": "GitHub で ClusterTune を開く"
 }

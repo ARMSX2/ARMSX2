@@ -124,6 +124,7 @@ private fun Ps2Routes() {
             AppRoute.Friends -> Ps2Open.node("friends")
             AppRoute.RemotePlay -> Ps2Open.node("remoteplay")
             AppRoute.About -> Ps2Open.node("about")
+            AppRoute.Underclocking -> Ps2Open.settings(com.armsx2.navigation.SettingsCategory.Underclocking, null)
         }
     }
 }

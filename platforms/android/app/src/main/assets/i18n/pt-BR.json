@@ -2495,5 +2495,9 @@
   "tvmode.desc": "Quando uma TV ou monitor é conectado, o ARMSX2 vai para ela e seus controles jogam lá. Desligado, a TV mostra a tela do portátil como de costume.",
   "tvmode.heat": "O Android desligou a TV porque o aparelho está quente demais. O jogo continua aqui, e o ARMSX2 volta para a TV quando esfriar.",
   "tvmode.onTv": "O ARMSX2 está na sua TV",
-  "tvmode.onTv.desc": "Seus controles jogam lá. Desconecte a TV para trazer o ARMSX2 de volta."
+  "tvmode.onTv.desc": "Seus controles jogam lá. Desconecte a TV para trazer o ARMSX2 de volta.",
+  "underclock.title": "Redução de clock",
+  "underclock.body": "Em portáteis AYN e Retroid, o ARMSX2 pode rodar a CPU e a GPU alguns passos abaixo da velocidade máxima enquanto está aberto. Clocks mais baixos deixam o aparelho mais frio e a bateria dura mais; jogos pesados podem rodar um pouco mais devagar. Ao sair do ARMSX2, os clocks voltam ao normal.",
+  "underclock.note": "Para limites por cluster da CPU e perfis próprios, o ClusterTune, um app gratuito e de código aberto de AurelioB, faz mais. O ARMSX2 não mexe em nenhum limite definido pelo ClusterTune.",
+  "underclock.open": "Abrir o ClusterTune no GitHub"
 }

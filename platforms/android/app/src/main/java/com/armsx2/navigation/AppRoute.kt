@@ -31,12 +31,15 @@ sealed interface AppRoute {
     // can be hosted.
     data object RemotePlay : AppRoute
     data object About : AppRoute
+    data object Underclocking : AppRoute
 }
 
 enum class SettingsCategory {
     General,
     Info,
     Performance,
+    // PS2 Mode only: the full settings list it in the app drawer as a page of its own.
+    Underclocking,
     Graphics,
     Audio,
     Controls,
