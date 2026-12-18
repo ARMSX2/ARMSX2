@@ -285,6 +285,9 @@ namespace VMManager
 	/// Returns the desired vsync mode, depending on the runtime environment.
 	GSVSyncMode GetEffectiveVSyncMode();
 
+	/// Settings sent to the renderer, including temporary speed overrides.
+	Pcsx2Config::GSOptions GetEffectiveGSOptions();
+
 	/// Returns true if presents can be skipped, when running outside of normal speed.
 	bool ShouldAllowPresentThrottle();
 
@@ -401,7 +404,7 @@ namespace VMManager
 		void SetBlockSystemConsole(bool block);
 
 		/// Initializes common host state, called on the CPU thread.
-		bool CPUThreadInitialize();
+		bool CPUThreadInitialize(bool enable_fast_forward_graphics = false);
 
 		/// Cleans up common host state, called on the CPU thread.
 		void CPUThreadShutdown();
@@ -413,8 +416,11 @@ namespace VMManager
 		/// registered, so startup/teardown and CPU-thread-less test harnesses stay unencumbered.
 		bool IsOnCPUThread();
 
-		/// Resets any state for hotkey-related VMs, called on VM startup.
+		/// Discard any previous hold on boot or an explicit speed selection.
 		void ResetVMHotkeyState();
+
+		/// Restore the speed that was active before the hold.
+		void CancelTurboHold();
 
 		/// Updates the variables in the EmuFolders namespace, reloading subsystems if needed.
 		void UpdateEmuFolders();
@@ -482,7 +488,7 @@ namespace VMManager
 		/// The recompiler tests run with no VM, so GetState() reads Shutdown and the EE event
 		/// test returns at its first check; a test of the event test itself sets Running.
 		void SetStateForTests(VMState state);
-		void SetLimiterForTests(LimiterModeType mode, float speed);
+		void SetLimiterForTests(LimiterModeType mode, float speed, bool enable_fast_forward_graphics = false);
 #endif
 	} // namespace Internal
 } // namespace VMManager

@@ -64,7 +64,6 @@ namespace MTGS
 	static void SendDataPacket(u32 flags = 0);
 
 	static void PushVsync(bool may_wait);
-	static void WaitForRingEmpty();
 	static void SendSimplePacket(Command type, int data0, int data1, int data2);
 	static void SendSimpleGSPacket(Command type, u32 offset, u32 size, GIF_PATH path);
 	static void SendPointerPacket(Command type, u32 data0, void* data1);
@@ -189,7 +188,7 @@ void MTGS::ThreadEntryPoint()
 
 		// try initializing.. this could fail
 		std::memcpy(RingBuffer.Regs, PS2MEM_GS, sizeof(PS2MEM_GS));
-		const bool opened = GSopen(EmuConfig.GS, EmuConfig.GS.Renderer, RingBuffer.Regs,
+		const bool opened = GSopen(VMManager::GetEffectiveGSOptions(), EmuConfig.GS.Renderer, RingBuffer.Regs,
 			VMManager::GetEffectiveVSyncMode(), VMManager::ShouldAllowPresentThrottle());
 		s_open_flag.store(opened, std::memory_order_release);
 
@@ -1202,7 +1201,7 @@ void MTGS::ApplySettings()
 {
 	pxAssertRel(IsOpen(), "MTGS is running");
 
-	RunOnGSThread([opts = EmuConfig.GS]() {
+	RunOnGSThread([opts = VMManager::GetEffectiveGSOptions()]() {
 		GSUpdateConfig(opts);
 	});
 
@@ -1210,7 +1209,7 @@ void MTGS::ApplySettings()
 	// reads local memory from the EE thread, because otherwise we might potentially read in
 	// the middle of the GS renderer being reopened.
 	if (IsHardwareDownloadEEThreadRead(EmuConfig.GS.HWDownloadMode))
-		WaitGS(false);
+		WaitForRingEmpty();
 }
 
 void MTGS::ResizeDisplayWindow(u32 width, u32 height, float scale)

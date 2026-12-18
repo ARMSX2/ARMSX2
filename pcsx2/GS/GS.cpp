@@ -820,10 +820,7 @@ static std::atomic<u32> s_max_present_fps{0};
 static std::atomic<u32> s_max_present_milli_fps{0};
 static std::atomic<u64> s_max_present_interval{0};
 static std::atomic<bool> s_present_cap_render_skip{false};
-// Fast-forward (Turbo) bypasses the present cap so the speed-up is visible. Set
-// from the limiter-mode JNI (Turbo → true, anything else → false) and read on
-// the GS thread in GSRenderer::VSync. Unlimited (frame-limit-off steady state)
-// deliberately does NOT set this — there the present cap is still wanted.
+// Frontends can suspend a custom display cap independently of the emulation clock.
 static std::atomic<bool> s_present_cap_suspended{false};
 void GSSetMaxPresentFps(u32 fps, u64 present_interval, u32 milli_fps)
 {
@@ -1431,6 +1428,14 @@ void GSgetTitleStats(std::string& info)
 
 void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 {
+	// A display copy or buffered draw may still belong to the old scale. Submit it
+	// before draining the back thread and changing the renderer's coordinate system.
+	if (g_gs_renderer && new_config.UpscaleMultiplier != GSConfig.UpscaleMultiplier)
+	{
+		GSFinishField();
+		GSParseTarget()->Flush(GSState::GSREOPEN);
+	}
+
 	// Everything below mutates state the back thread may be reading mid-draw: GSConfig (read on
 	// every draw; its strings are moved out just below), settings, ImGui font textures, texture
 	// cache purges. The front only parses on this (MTGS) thread, so one drain up front quiesces

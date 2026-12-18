@@ -134,6 +134,61 @@ TEST_F(VsyncPacket, APostedCallPassesItBy)
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
+TEST_F(VsyncPacket, FastForwardRestoresLiveSettingsWithoutLosingThePendingSwap)
+{
+	const auto saved = EmuConfig.GS;
+	const auto state = VMManager::GetState();
+	const auto mode = VMManager::GetLimiterMode();
+	const float speed = VMManager::GetTargetSpeed();
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f, true);
+	EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
+	EmuConfig.GS.VsyncQueueSize = 0;
+	EmuConfig.GS.UpscaleMultiplier = 3.0f;
+	EmuConfig.GS.LsfgEnabled = true;
+	EmuConfig.GS.UserHacks_HalfPixelOffset = GSHalfPixelOffset::Native;
+	MTGS::ApplySettings();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(GSConfig.UpscaleMultiplier, 3.0f);
+
+	const bool pacing = EmuConfig.Speedhacks.DynamicPacing;
+	for (const bool dynamic : {false, true})
+	{
+		SCOPED_TRACE(dynamic);
+		EmuConfig.Speedhacks.DynamicPacing = dynamic;
+		EmuConfig.GS.HWDownloadMode = dynamic ? GSHardwareDownloadMode::Enabled : GSHardwareDownloadMode::Asynchronous;
+		GSPace::OnBoot();
+		MTGS::PostVsyncStart(true);
+		VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+		const u32 buffer = dynamic ? 0x90 : 0x80;
+		Write(GS_DISPFB1, buffer);
+		SendData();
+		MTGS::WaitGS(false);
+		EXPECT_EQ(ShownBuffers().first, buffer);
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+		EXPECT_EQ(GSConfig.UpscaleMultiplier, 1.0f);
+		EXPECT_FALSE(GSConfig.LsfgEnabled);
+		EXPECT_EQ(GSConfig.UserHacks_HalfPixelOffset, GSHalfPixelOffset::Native);
+		VMManager::SetLimiterMode(LimiterModeType::Nominal);
+		GSPace::OnShutdown();
+	}
+	EmuConfig.Speedhacks.DynamicPacing = pacing;
+
+	VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+	EmuConfig.GS.UpscaleMultiplier = 1.5f;
+	MTGS::ApplySettings();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(GSConfig.UpscaleMultiplier, 1.0f);
+	VMManager::SetLimiterMode(LimiterModeType::Nominal);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(GSConfig.UpscaleMultiplier, 1.5f);
+	EXPECT_TRUE(GSConfig.LsfgEnabled);
+
+	EmuConfig.GS = saved;
+	VMManager::Internal::SetStateForTests(state);
+	VMManager::Internal::SetLimiterForTests(mode, speed);
+}
+
 TEST_F(VsyncPacket, ATransferMarkDoesNotSendTheNextFieldBeforeItsSwap)
 {
 	const bool pacing = EmuConfig.Speedhacks.DynamicPacing;

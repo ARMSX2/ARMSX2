@@ -95,6 +95,11 @@ object InGameOverlay {
      *  snapping back to the top. Keyed by EmulationMenuTab.name to avoid coupling to that enum. */
     val menuTabScroll = HashMap<String, Int>()
 
+    internal fun refreshFrameLimit() {
+        val serial = MainActivityRuntime.currentGame.value?.settingsKey ?: currentSerial.value
+        MainActivityRuntime.changeFrameLimit(ConfigStore.resolveForGame(serial).frameLimit.frameLimitEnable)
+    }
+
     fun saveSettings(changed: Settings) {
         val previous = settingsState.value
         // Setting an auto-tuned value by hand in a game's settings turns auto-tune off for that game; global settings leave it alone.
@@ -104,14 +109,12 @@ object InGameOverlay {
         // Game scope from one they never touched, so setting a per-game value that happens
         // to equal global still pins it instead of vanishing.
         ConfigStore.save(settingsScope.value, currentSerial.value, updated, previous)
-        frameLimitOn.value = updated.frameLimit.frameLimitEnable
 
         if (MainActivityRuntime.nativeReady.value) {
             runCatching {
-                if (previous.frameLimit.frameLimitEnable != updated.frameLimit.frameLimitEnable) {
-                    NativeApp.setSetting("EmuCore/GS", "FrameLimitEnable", "bool", updated.frameLimit.frameLimitEnable.toString())
-                    NativeApp.speedhackLimitermode(if (updated.frameLimit.frameLimitEnable) 0 else 3)
-                    MainActivityRuntime.fastForwardToggleActive = false
+                if (MainActivityRuntime.eState.value != EmuState.STOPPED &&
+                    previous.frameLimit.frameLimitEnable != updated.frameLimit.frameLimitEnable) {
+                    refreshFrameLimit()
                 }
                 if (previous.output.upscaleFloat != updated.output.upscaleFloat &&
                     MainActivityRuntime.eState.value != EmuState.STOPPED
@@ -185,7 +188,6 @@ object InGameOverlay {
         currentSerial.value = serial
         settingsScope.value = if (serial == null) SettingsScope.Global else SettingsScope.Game
         settingsState.value = ConfigStore.resolveForDisplay(serial)
-        frameLimitOn.value = settingsState.value.frameLimit.frameLimitEnable
         hardcoreOn.value = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false)
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) MainActivityRuntime.pauseForOverlay()
         com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.MENU_OPEN)

@@ -61,7 +61,8 @@ import com.armsx2.PlayTime
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerMappings
 import com.armsx2.input.ControllerPreviewState
-import com.armsx2.input.HotkeyHoldState
+import com.armsx2.input.HotkeyButtons
+import com.armsx2.input.SpeedHotkeys
 import com.armsx2.input.SoftKeyboard
 import com.armsx2.runtime.MainActivityRuntime.Companion.internalBiosDir
 import com.armsx2.runtime.MainActivityRuntime.Companion.romsDirs
@@ -427,21 +428,12 @@ open class MainActivityRuntime : ComponentActivity() {
         // to slot 0.
         val currentSaveSlot = androidx.compose.runtime.mutableIntStateOf(0)
 
-        // Limiter mode fast-forward engages. Unlimited (3), NOT Turbo (1): Turbo caps at
-        // EmulationSpeed.TurboScalar (2.0x) and reporters consistently saw no speed-up from
-        // it, while "frame limit off" — which is this same mode 3 — visibly fast-forwarded.
-        // Use the path that demonstrably works instead of shipping a second one that doesn't.
-        const val FF_LIMITER_MODE = 3
-
         /** How long [waitForDataRoot] keeps checking an unreachable data folder before asking:
          *  10 tries, one second apart. */
         private const val DATA_ROOT_WAIT_TRIES = 10
         private const val DATA_ROOT_WAIT_STEP_MS = 1000L
 
-        // Fast-forward SPEED slider (in-game pause menu, under Frame Limit). Stored as an integer
-        // multiplier 2..10 (×); FF_SPEED_UNLIMITED = no cap, which reuses the mode-3 uncapped path
-        // above and is the default (unchanged behaviour). Below the top, ffLimiterMode() pushes the
-        // Turbo scalar to native and engages Turbo (mode 1) so fast-forward runs at the chosen speed.
+        // Slider positions 2..10 are finite Turbo multipliers, 11 is Unlimited.
         const val FF_SPEED_UNLIMITED = 11
         private const val KEY_FF_SPEED = "ff.speed"
         fun fastForwardSpeed(): Int =
@@ -450,33 +442,39 @@ open class MainActivityRuntime : ComponentActivity() {
 
         fun setFastForwardSpeed(v: Int) {
             runCatching { prefs.edit().putInt(KEY_FF_SPEED, v.coerceIn(2, FF_SPEED_UNLIMITED)).apply() }
+            if (fastForwardToggleActive || speed.hold.active) applySpeed()
         }
 
-        /** Limiter mode for engaging fast-forward, honouring the FF-speed slider. Unlimited at the
-         *  top (mode 3); otherwise push the Turbo scalar and return Turbo (mode 1). Call only when
-         *  actually engaging FF — it has the side effect of setting the scalar. */
-        fun ffLimiterMode(): Int {
-            val s = fastForwardSpeed()
-            if (s >= FF_SPEED_UNLIMITED) return FF_LIMITER_MODE
-            runCatching { NativeApp.setTurboScalar(s.toFloat()) }
-            return 1 // Turbo, at the scalar just pushed
-        }
-
-        // Latched state for the "Fast Forward (toggle)" hotkey: each press flips between
-        // fast-forward and the base limiter mode (vs. the hold variant which is momentary).
-        // Reset to false whenever a game starts.
-        @Volatile var fastForwardToggleActive = false
-
-        /** Read-only view of the fast-forward latch, for UI that only needs to DISPLAY it (the
-         *  second-display panel shows a ▶▶ marker while carrying the OSD). */
+        private val speed = SpeedHotkeys()
+        val fastForwardToggleActive get() = speed.latched == SpeedHotkeys.Toggle.FAST
         fun isFastForwardActive(): Boolean = fastForwardToggleActive
 
-        internal fun hasSpeedOverride(): Boolean =
-            fastForwardToggleActive || slowDownToggleActive || instance?.fastForwardHold?.active == true
+        internal fun hasSpeedOverride() = speed.latched != null || speed.hold.active
 
-        // Latched state for the "Slow Down (toggle)" hotkey (LimiterModeType::Slomo).
-        // Mutually exclusive with the fast-forward latch; blocked in RA hardcore.
-        @Volatile var slowDownToggleActive = false
+        private fun applySpeed() {
+            val multiplier = fastForwardSpeed()
+            val hardcore = speed.latched == SpeedHotkeys.Toggle.SLOW && NativeApp.isHardcoreMode()
+            val mode = speed.mode(InGameOverlay.frameLimitOn.value, multiplier == FF_SPEED_UNLIMITED, hardcore)
+            NativeApp.speedhackLimitermode(mode, multiplier)
+            surface.value?.applyFrameRatePreference()
+        }
+
+        internal fun changeFrameLimit(enabled: Boolean) {
+            if (InGameOverlay.frameLimitOn.value == enabled) return
+            InGameOverlay.frameLimitOn.value = enabled
+            speed.reset()
+            applySpeed()
+        }
+
+        private fun resetSpeed() {
+            speed.reset()
+            instance?.buttonsByDevice?.values?.forEach { it.cancel() }
+        }
+
+        internal fun cancelFastForwardHold(deviceId: Int? = null) {
+            if (deviceId == null) instance?.buttonsByDevice?.values?.forEach { it.cancel() }
+            if (speed.hold.clear(deviceId)) applySpeed()
+        }
 
         // Runtime gyro enable (issue #337), driven by the GYRO_TOGGLE / GYRO_HOLD hotkeys.
         // Session-only by design — a mid-game silence, not a persisted preference, so it
@@ -845,6 +843,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // would drop the user's "start anyway" on a deferred launch, and ask them again when
             // the restart came round.
             memoryCardRecoveryBypass = false
+            resetSpeed()
 
             invoke {
                 // Set once the VM thread has returned. A Java exception or a dead process leaves it
@@ -1132,6 +1131,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 "software" -> NativeApp.renderSoftware()
                 else -> NativeApp.renderAuto()
             }
+            InGameOverlay.frameLimitOn.value = resolved.frameLimit.frameLimitEnable
             resolved.applyTo()
             // applyTo() pushed the per-stat OSD flags (= "Custom"); re-assert the stored OSD
             // mode on top so a Full / Min / Off choice from the menu or hotkey survives a
@@ -1219,29 +1219,6 @@ open class MainActivityRuntime : ComponentActivity() {
                     for (s in 3..8) NativeApp.setSetting("Pad$s", "Type", "string", "None")
                 }
             }
-
-            // Settings.applyTo() above writes the persisted FrameLimitEnable
-            // into the BASE settings layer; override it here with the
-            // in-session overlay toggle so the user's runtime choice sticks
-            // across game launches within one app run. Both writes are
-            // needed: native-lib's runVMThread re-reads FrameLimitEnable
-            // from the BASE layer right after VMManager::Initialize and
-            // calls SetLimiterMode based on that, so a bare
-            // speedhackLimitermode() here gets clobbered by VM init.
-            // Mode 0 = Nominal (60fps cap), 3 = Unlimited.
-            val limit = InGameOverlay.frameLimitOn.value
-            NativeApp.setSetting("EmuCore/GS", "FrameLimitEnable", "bool", limit.toString())
-            // Preserve an active fast-forward / slow-down latch across a settings apply.
-            // Otherwise this re-application of the limiter clobbers mode 1/2 back to the base
-            // limit while the toggle state stays ON — so fast-forward is "forgotten" and the
-            // user has to toggle off then on again to resync. Re-assert the latched mode.
-            NativeApp.speedhackLimitermode(
-                when {
-                    fastForwardToggleActive -> ffLimiterMode()
-                    slowDownToggleActive -> 2
-                    else -> if (limit) 0 else 3
-                }
-            )
         }
 
         /**
@@ -1437,6 +1414,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 stop(restartAfterStop = true)
                 return
             }
+            resetSpeed()
             invoke {
                 var vmReturned = false
                 try {
@@ -1502,6 +1480,7 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         fun pause() {
+            cancelFastForwardHold()
             if (vmStopInProgress)
                 return
             vmControl.execute {
@@ -1511,6 +1490,7 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         fun pauseForOverlay() {
+            cancelFastForwardHold()
             if (vmStopInProgress)
                 return
             // Routed through vmControl exactly like resume(), NOT inline. The comment above the
@@ -1573,9 +1553,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // Drop any latched fast-forward / slow-down toggle; the next game boots
             // at normal speed. Same for the gyro hotkey latch — a game left with gyro
             // toggled off must not silently start the next one with gyro dead.
-            fastForwardToggleActive = false
-            instance?.fastForwardHold?.clear()
-            slowDownToggleActive = false
+            speed.reset()
             gyroActive.value = true
             val nativeActive = runCatching { NativeApp.hasActiveVM() }.getOrDefault(false)
             var repeat = false
@@ -3616,25 +3594,20 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    private val heldKeys = HashSet<Int>()
-    private val gameplayHotkeyKeysDown = HashSet<Int>()
-    private val fastForwardHold = HotkeyHoldState()
+    private val buttonsByDevice = HashMap<Int, HotkeyButtons>()
+    private fun buttons(deviceId: Int) = buttonsByDevice.getOrPut(deviceId) { HotkeyButtons() }
 
-    private fun startFastForwardHold() {
-        val mainKey = ControllerMappings.hotkeyCode(ControllerMappings.SysHotkey.FAST_FORWARD)
-        val modifier = ControllerMappings.hotkeyModCode(ControllerMappings.SysHotkey.FAST_FORWARD)
+    private fun startFastForwardHold(deviceId: Int, customKey: Int? = null) {
+        val action = ControllerMappings.SysHotkey.FAST_FORWARD
+        val mainKey = customKey ?: ControllerMappings.hotkeyCode(action)
+        val modifier = if (customKey != null) null else ControllerMappings.hotkeyModCode(action)
             .takeUnless { it == KeyEvent.KEYCODE_UNKNOWN }
-        fastForwardHold.start(mainKey, modifier)
-        fastForwardToggleActive = false
-        runCatching { NativeApp.speedhackLimitermode(ffLimiterMode()) }
-        surface.value?.applyFrameRatePreference()
+        speed.hold.start(mainKey, modifier, deviceId)
+        applySpeed()
     }
 
-    private fun releaseFastForwardHold(key: Int) {
-        if (fastForwardHold.release(key)) {
-            runCatching { NativeApp.speedhackLimitermode(baseLimiterMode()) }
-            surface.value?.applyFrameRatePreference()
-        }
+    private fun releaseFastForwardHold(key: Int, deviceId: Int) {
+        if (speed.hold.release(key, deviceId)) applySpeed()
     }
 
     // Hold-BACK-to-exit (Dolphin-style) timer. Instance-scoped because
@@ -3744,17 +3717,16 @@ open class MainActivityRuntime : ComponentActivity() {
         // PS2 Mode's menus take the pad while it is up and no game runs.
         if (com.armsx2.ui.ps2.Ps2Input.onKey(event)) return true
         val kc = event.keyCode
+        val buttons = buttons(event.deviceId)
+        val heldKeys = buttons.keys
+        val trigger = kc == KeyEvent.KEYCODE_BUTTON_L2 || kc == KeyEvent.KEYCODE_BUTTON_R2
+        val triggerRelease = trigger && event.action == KeyEvent.ACTION_UP &&
+            buttons.triggerEdge(kc, axis = false, down = false)
         if (kc != KeyEvent.KEYCODE_UNKNOWN) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> heldKeys.add(kc)
-                KeyEvent.ACTION_UP -> {
-                    heldKeys.remove(kc)
-                    // A combo hold ends when EITHER physical key is released, even if
-                    // this key is the modifier and matchHotkey would not match it.
-                    // Axis-owned triggers release only at their axis threshold; their
-                    // duplicate key-up must not end the hold ahead of that edge.
-                    if (triggerHotkeyOwner[kc] != true) releaseFastForwardHold(kc)
-                }
+            if (!trigger && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) heldKeys.add(kc)
+            if (event.action == KeyEvent.ACTION_UP && (!trigger || triggerRelease)) {
+                heldKeys.remove(kc)
+                releaseFastForwardHold(kc, event.deviceId)
             }
         }
         // The PS (or guide) button in a game opens and closes the quick menu, so a player on the couch
@@ -4244,24 +4216,13 @@ open class MainActivityRuntime : ComponentActivity() {
         // (and aren't eaten by the back handler).
         if (eState.value == EmuState.RUNNING && !controllerDrivesFrontend()) {
             val down = event.action == KeyEvent.ACTION_DOWN
-            // Combo-aware: on key-up the main key is already out of heldKeys, so
-            // re-add it for the match (FAST_FORWARD needs to recognise its own
-            // release). heldKeys still carries the modifier either way.
-            val matchKeys = if (down) heldKeys else heldKeys + kc
-            // L2/R2: whichever of this path and the axis path saw the press first owns it, press
-            // and release. A press the axis path owns is consumed here, as it always was; a
-            // press this path saw first is ours, and sendTrigger leaves it alone. See
-            // triggerHotkeyOwner.
-            if (kc == KeyEvent.KEYCODE_BUTTON_L2 || kc == KeyEvent.KEYCODE_BUTTON_R2) {
-                if (down) {
-                    if (triggerHotkeyOwner.putIfAbsent(kc, false) == true) return true
-                } else {
-                    if (triggerHotkeyOwner[kc] == true) return true
-                    triggerHotkeyOwner.remove(kc)
-                }
+            if (trigger) {
+                if (down && (event.repeatCount != 0 || !buttons.triggerEdge(kc, axis = false, down = true))) return true
+                if (!down && !triggerRelease && padHeldKey(event) !in padHeldKeys) return true
             }
+            val matchKeys = if (down) heldKeys else heldKeys + kc
             val matched = ControllerMappings.matchHotkey(kc, matchKeys)
-            if (!down && matched != null && gameplayHotkeyKeysDown.remove(kc))
+            if (!down && matched != null && padHeldKey(event) in padHeldKeys)
                 dispatchGameplayKey(event)
             when (matched) {
                 // Pressure modifier is a hold, handled (and consumed) earlier in
@@ -4352,7 +4313,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     // current limiter mode (Nominal if frame-limit is on, else Unlimited)
                     // — not blindly Nominal, which would re-enable a disabled limiter.
                     // Release was handled above using the binding active at press time.
-                    if (down && event.repeatCount == 0) startFastForwardHold()
+                    if (down && event.repeatCount == 0) startFastForwardHold(event.deviceId)
                     return true
                 }
                 ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> {
@@ -4443,6 +4404,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
     /** Also release motion if the pad is unplugged while the pause menu owns normal dispatch. */
     fun releaseUsbPadInput(deviceId: Int) {
+        buttonsByDevice.remove(deviceId)
+        cancelFastForwardHold(deviceId)
         val port = com.armsx2.input.PadRouter.portForDevice(deviceId)
         usbPressureTargets.keys.removeAll { (it shr 32).toInt() == deviceId }
         analogPrevSent[port].keys.toList().forEach { NativeApp.setPadButtonForPort(port, it, 0, false) }
@@ -4479,10 +4442,6 @@ open class MainActivityRuntime : ComponentActivity() {
                     if (pressed) KeyEventType.KeyDown else KeyEventType.KeyUp,
                     code, port, fromController,
                 )
-            }
-            if (ControllerMappings.isHotkeyKeyOrModifier(physicalCode)) {
-                if (type == KeyEventType.KeyDown) gameplayHotkeyKeysDown.add(physicalCode)
-                else gameplayHotkeyKeysDown.remove(physicalCode)
             }
             return true
         }
@@ -4521,10 +4480,6 @@ open class MainActivityRuntime : ComponentActivity() {
             if (pressure != null && type == KeyEventType.KeyDown)
                 usbPressureTargets[usbKey] = port to target
             sendKeyAction(edge, target, port, fromController, pressure)
-        }
-        if (ControllerMappings.isHotkeyKeyOrModifier(physicalCode)) {
-            if (type == KeyEventType.KeyDown) gameplayHotkeyKeysDown.add(physicalCode)
-            else gameplayHotkeyKeysDown.remove(physicalCode)
         }
         return true
     }
@@ -4569,17 +4524,6 @@ open class MainActivityRuntime : ComponentActivity() {
         }.getOrDefault(false)
     }
 
-    /** Cycle the active quick save/load slot 0→9→0 with a brief on-screen note. */
-    /** The limiter mode that fast-forward should fall back to when it ends:
-     *  Nominal (0) when the frame limiter is on, Unlimited (3) when the user has
-     *  turned it off. Mirrors the frame-limit toggle so the two stay in sync. */
-    private fun baseLimiterMode(): Int =
-        if (InGameOverlay.frameLimitOn.value) 0 else 3
-
-    /** Toggle locked fast-forward (Turbo) on/off — shared by the FAST_FORWARD_TOGGLE
-     *  hotkey and the on-screen fast-forward touch button (FastForwardWidget). Restores
-     *  the user's base limiter mode when turning off so it stays in sync with the
-     *  frame-limit toggle. */
     /** Flip the runtime gyro enable (issue #337). Shared by the GYRO_TOGGLE hotkey and the
      *  edge-triggered (stick/combo) path. Only silences the sensor for this session — the
      *  user's Gyro Mode setting is untouched, so re-enabling restores their configured mode. */
@@ -4612,31 +4556,19 @@ open class MainActivityRuntime : ComponentActivity() {
     }
 
     fun toggleFastForward() {
-        fastForwardToggleActive = !fastForwardToggleActive
-        val on = fastForwardToggleActive
-        // Fast-forward supersedes an active slow-down latch (mutually exclusive).
-        if (on) slowDownToggleActive = false
-        runCatching { NativeApp.speedhackLimitermode(if (on) ffLimiterMode() else baseLimiterMode()) }
-        surface.value?.applyFrameRatePreference()
-        hotkeyToast(if (on) "Fast Forward ON" else "Fast Forward OFF")
+        speed.toggle(SpeedHotkeys.Toggle.FAST)
+        applySpeed()
+        hotkeyToast(if (fastForwardToggleActive) "Fast Forward ON" else "Fast Forward OFF")
     }
 
-    /** Toggle slow motion (native LimiterModeType::Slomo, ~50% speed). BLOCKED in
-     *  RetroAchievements hardcore — slow-mo is a banned advantage there (matching
-     *  desktop PCSX2's hardcore restrictions); shows a notice instead of engaging. */
     fun toggleSlowDown() {
-        if (InGameOverlay.hardcoreOn.value) {
-            slowDownToggleActive = false
+        if (NativeApp.isHardcoreMode()) {
             hotkeyToast("Slow Down is disabled in RetroAchievements Hardcore mode")
             return
         }
-        slowDownToggleActive = !slowDownToggleActive
-        val on = slowDownToggleActive
-        // Slow-down supersedes an active fast-forward latch (mutually exclusive).
-        if (on) fastForwardToggleActive = false
-        runCatching { NativeApp.speedhackLimitermode(if (on) 2 else baseLimiterMode()) }
-        surface.value?.applyFrameRatePreference()
-        hotkeyToast(if (on) "Slow Down ON (50%)" else "Slow Down OFF")
+        speed.toggle(SpeedHotkeys.Toggle.SLOW)
+        applySpeed()
+        hotkeyToast(if (speed.latched == SpeedHotkeys.Toggle.SLOW) "Slow Down ON (50%)" else "Slow Down OFF")
     }
 
     // Hotkey pop-up toasts (Fast-Forward, etc.). Android Toasts QUEUE, so toggling a
@@ -5115,7 +5047,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // Capture ended while a synthetic direction was still "held": no UP was
             // ever dispatched for it, so also purge it from heldKeys or a stale
             // direction would satisfy combo-modifier checks forever after.
-            heldKeys.removeAll(captureHeldSynth)
+            buttons(ev.deviceId).keys.removeAll(captureHeldSynth)
             captureHeldSynth.clear()
         }
         if (controllerDrivesFrontend() && handleControllerUiMotion(ev)) {
@@ -5155,7 +5087,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 leftStick = false, port = port)
             // Fire any ARMSX2 hotkey bound (Hotkeys tab) to a stick DIRECTION — lets an
             // unused stick trigger Quick Save/Load etc. The stick still drives the pad.
-            fireStickHotkeys(ev, port)
+            fireStickHotkeys(ev)
             // D-pad: the physical HAT *and* any stick remapped to D-pad drive the
             // same four PAD buttons. Combine every source and write each direction
             // once — otherwise the centered HAT released the stick-as-D-pad press
@@ -5791,17 +5723,17 @@ open class MainActivityRuntime : ComponentActivity() {
             // Re-enter dispatchKeyEvent (not super) so it reaches the hotkey
             // capture AND, while padCapturing, falls through to Compose's
             // onPreviewKeyEvent which records the pad bind.
-            dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+            dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, 0, ev.deviceId, 0))
         }
         for (code in want) {
             if (captureHeldSynth.add(code))
-                dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+                dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, 0, ev.deviceId, 0))
         }
         // Binding may have completed mid-loop (endHotkeyCapture); drop any held
         // state so the next capture session starts clean (incl. heldKeys, since no
         // UP will ever arrive for these synthetic codes).
         if (ControllerMappings.captureHotkey.value == null && !ControllerMappings.padCapturing.value) {
-            heldKeys.removeAll(captureHeldSynth)
+            buttons(ev.deviceId).keys.removeAll(captureHeldSynth)
             captureHeldSynth.clear()
         }
         return true
@@ -6101,68 +6033,47 @@ open class MainActivityRuntime : ComponentActivity() {
                 // Each direction is bound to any PS2 button (per-player). D-pad targets
                 // (19-22) are owned by dispatchDpadCombined() (avoids the release race);
                 // emitCustom keeps analog targets proportional, others thresholded.
-                emitCustom(ControllerMappings.customStickCode(leftStick, ControllerMappings.StickDir.RIGHT, port),
-                    if (vx > 0f) vx else 0f, port, leftStick)
-                emitCustom(ControllerMappings.customStickCode(leftStick, ControllerMappings.StickDir.LEFT, port),
-                    if (vx < 0f) -vx else 0f, port, leftStick)
-                emitCustom(ControllerMappings.customStickCode(leftStick, ControllerMappings.StickDir.DOWN, port),
-                    if (vy > 0f) vy else 0f, port, leftStick)
-                emitCustom(ControllerMappings.customStickCode(leftStick, ControllerMappings.StickDir.UP, port),
-                    if (vy < 0f) -vy else 0f, port, leftStick)
+                fun emit(dir: ControllerMappings.StickDir, value: Float) {
+                    val code = ControllerMappings.customStickCode(leftStick, dir, port)
+                    emitCustom(code, value.coerceAtLeast(0f), port, leftStick, event.deviceId, dir)
+                }
+                emit(ControllerMappings.StickDir.RIGHT, vx)
+                emit(ControllerMappings.StickDir.LEFT, -vx)
+                emit(ControllerMappings.StickDir.DOWN, vy)
+                emit(ControllerMappings.StickDir.UP, -vy)
             }
         }
     }
 
-    // CUSTOM stick directions bound to an ARMSX2 hotkey are edge-triggered: this tracks
-    // which hotkey codes are currently held past the threshold, per port, so each
-    // crossing fires exactly once (re-armed on release).
-    private val stickHotkeyHeld = Array(8) { HashSet<Int>() } // per unified pad slot (multitap)
-
-    /** Fire any SysHotkey bound (Hotkeys tab) to a stick DIRECTION, edge-triggered. The
-     *  stick still drives the pad, so this is meant for sticks/directions a game doesn't
-     *  use. Reuses [stickHotkeyHeld] — the reserved 1000+ stick-hotkey keycodes don't
-     *  collide with the Custom-mode 300+ codes also tracked there. */
-    private fun fireStickHotkeys(ev: MotionEvent, port: Int) {
+    private fun fireStickHotkeys(ev: MotionEvent) {
         val (hkLeftX, hkLeftY) = leftStickAxes(ev.deviceId)
-        fireStickHotkeyAxis(ev, hkLeftX, hkLeftY, true, port)
+        fireStickHotkeyAxis(ev, hkLeftX, hkLeftY, true)
         val (hkRightX, hkRightY) = rightStickAxes(ev.deviceId)
-        fireStickHotkeyAxis(ev, hkRightX, hkRightY, false, port)
+        fireStickHotkeyAxis(ev, hkRightX, hkRightY, false)
     }
-    private fun fireStickHotkeyAxis(ev: MotionEvent, axisX: Int, axisY: Int, left: Boolean, port: Int) {
+    private fun fireStickHotkeyAxis(ev: MotionEvent, axisX: Int, axisY: Int, left: Boolean) {
         val x = ev.getAxisValue(axisX)
         val y = ev.getAxisValue(axisY)
-        val held = stickHotkeyHeld[port]
+        val buttons = buttons(ev.deviceId)
         val dirs = arrayOf(
             ControllerMappings.StickDir.UP to -y, ControllerMappings.StickDir.DOWN to y,
             ControllerMappings.StickDir.LEFT to -x, ControllerMappings.StickDir.RIGHT to x,
         )
         for ((dir, value) in dirs) {
             val code = ControllerMappings.stickHotkeyKeyCode(left, dir)
-            if (value > STICK_DIGITAL_THRESHOLD) {
-                // Mirror the held direction into heldKeys so it can serve as the
-                // MODIFIER of a stick+button combo hotkey (dispatchKeyEvent's
-                // matchHotkey consults heldKeys when the button arrives).
-                heldKeys.add(code)
-                if (held.add(code)) {
-                    // Edge: fire a hotkey with this direction as its MAIN key —
-                    // combo-aware (e.g. "hold Select + push R-Stick Up"), falling
-                    // back to a plain single-direction binding.
-                    ControllerMappings.matchHotkey(code, heldKeys)?.let { runEdgeHotkey(it) }
-                }
+            val pressed = value > STICK_DIGITAL_THRESHOLD
+            if (!buttons.stickEdge(code, pressed)) continue
+            if (pressed) {
+                buttons.keys.add(code)
+                ControllerMappings.matchHotkey(code, buttons.keys)?.let { runEdgeHotkey(it, ev.deviceId) }
             } else {
-                heldKeys.remove(code)
-                releaseFastForwardHold(code)
-                held.remove(code)
+                buttons.keys.remove(code)
+                releaseFastForwardHold(code, ev.deviceId)
             }
         }
     }
 
-    /** Fire an ARMSX2 hotkey from a non-key source (a stick direction or a trigger crossing
-     *  its threshold — edge-triggered, treated as a single press). Hold-type hotkeys
-     *  (FAST_FORWARD hold, PRESSURE_MOD) are no-ops here: a stick edge has no hold semantics,
-     *  and sendTrigger handles them itself on both edges. The rest mirror the one-shot
-     *  actions in dispatchKeyEvent. */
-    private fun runEdgeHotkey(h: ControllerMappings.SysHotkey) {
+    private fun runEdgeHotkey(h: ControllerMappings.SysHotkey, deviceId: Int, customKey: Int? = null) {
         when (h) {
             ControllerMappings.SysHotkey.MENU -> InGameOverlay.toggle()
             ControllerMappings.SysHotkey.SCREENSHOT -> com.armsx2.Screenshots.capture(applicationContext)
@@ -6175,13 +6086,8 @@ open class MainActivityRuntime : ComponentActivity() {
                     if (on) "Texture dumping ON" else "Texture dumping OFF",
                     android.widget.Toast.LENGTH_SHORT).show()
             }
-            ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> {
-                fastForwardToggleActive = !fastForwardToggleActive
-                val on = fastForwardToggleActive
-                runCatching { NativeApp.speedhackLimitermode(if (on) ffLimiterMode() else baseLimiterMode()) }
-                surface.value?.applyFrameRatePreference()
-                hotkeyToast(if (on) "Fast Forward ON" else "Fast Forward OFF")
-            }
+            ControllerMappings.SysHotkey.FAST_FORWARD -> startFastForwardHold(deviceId, customKey)
+            ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> toggleFastForward()
             ControllerMappings.SysHotkey.GYRO_TOGGLE -> toggleGyro()
             ControllerMappings.SysHotkey.PRESSURE_MOD_TOGGLE -> togglePressureModifier()
             // GYRO_HOLD needs key up/down edges, which this edge-triggered path (stick
@@ -6204,8 +6110,6 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.DISPLAY_REFRESH -> cycleDisplayRefresh()
             ControllerMappings.SysHotkey.SECOND_SCREEN -> toggleSecondScreen()
             ControllerMappings.SysHotkey.PREV_SLOT -> cycleSaveSlot(-1)
-            // Hold-type hotkeys have no one-shot stick-edge meaning.
-            ControllerMappings.SysHotkey.FAST_FORWARD,
             ControllerMappings.SysHotkey.PRESSURE_MOD -> {}
             // Per-slot save/load: same one-shot meaning on a stick edge as on a button.
             else -> if (h in slotHotkeys) fireSlotHotkey(h)
@@ -6215,16 +6119,14 @@ open class MainActivityRuntime : ComponentActivity() {
     /** Emit one CUSTOM stick-direction binding given its 0..1 deflection [mag]
      *  toward that direction. D-pad codes (19-22) are skipped — dispatchDpadCombined
      *  owns them; analog codes (110-123) stay proportional; others are thresholded. */
-    private fun emitCustom(code: Int, mag: Float, port: Int, srcLeft: Boolean) {
-        // Bound to an ARMSX2 hotkey? Edge-trigger it (fire once on threshold crossing,
-        // re-arm on release) instead of sending a PS2 button.
+    private fun emitCustom(code: Int, mag: Float, port: Int, srcLeft: Boolean, deviceId: Int, dir: ControllerMappings.StickDir) {
         ControllerMappings.hotkeyForStickCode(code)?.let { hk ->
-            val held = stickHotkeyHeld[port]
-            if (mag > STICK_DIGITAL_THRESHOLD) {
-                if (held.add(code)) runEdgeHotkey(hk)
-            } else {
-                held.remove(code)
-            }
+            // Distinguish custom assignments from Hotkeys-tab directions.
+            val key = -ControllerMappings.stickHotkeyKeyCode(srcLeft, dir)
+            val pressed = mag > STICK_DIGITAL_THRESHOLD
+            if (!buttons(deviceId).stickEdge(key, pressed)) return
+            if (pressed) runEdgeHotkey(hk, deviceId, key)
+            else releaseFastForwardHold(key, deviceId)
             return
         }
         if (code in 19..22) return
@@ -6371,30 +6273,6 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    // Triggers past TRIGGER_DIGITAL_THRESHOLD, per unified pad slot: edge state for
-    // trigger-bound hotkeys, so each press fires once and re-arms on release.
-    private val triggerHotkeyHeld = Array(8) { HashSet<Int>() }
-
-    /**
-     * Which path owns the current L2/R2 press for hotkeys and macros: true = the axis path
-     * (sendTrigger), false = the key path. Absent = no press in flight.
-     *
-     * ★ Some pads report a trigger BOTH ways — as an axis and as a key event — so a single pull
-     * reaches the hotkey dispatcher twice, once from sendTrigger and once from the key path. For
-     * a hold that is harmless (both compute the same state). For a TOGGLE it is fatal: the first
-     * flips it on and the second immediately flips it back, which is why Fast Forward (Toggle)
-     * bound to L2/R2 came on for a frame and then reported OFF, worked when bound to a
-     * non-trigger button, and worked once the pad was switched to digital triggers — reported by
-     * SKrazy on an AYN pad and Shmoda12 on a Thor.
-     *
-     * The first fix let only the AXIS path claim a press, which assumed the axis always crosses
-     * TRIGGER_DIGITAL_THRESHOLD before the pad sends its key. A pad whose own digital threshold is
-     * lower sends the key first, the key path fired, and the axis fired again — still a double
-     * toggle, reported with Select+R2 Fast Forward on a Thor after that fix shipped. So whichever
-     * path sees the press first owns it, press and release both, and the other skips it. Scoped to
-     * L2/R2 alone so nothing else changes; the owner is dropped on its release.
-     */
-    private val triggerHotkeyOwner = HashMap<Int, Boolean>()
     private val triggerPadTargets = Array(8) { HashMap<Int, Int>() }
 
     /** Which L2/R2 key events duplicate a trigger axis; see dispatchGameplayKey. */
@@ -6411,42 +6289,22 @@ open class MainActivityRuntime : ComponentActivity() {
         // whenever a stick moved. The key path drives it until the axis moves.
         if (!triggerAxisKeys.axisDrives(event.deviceId, left)) return
         val code = triggerKeyCode(left)
-        val held = triggerHotkeyHeld[port]
+        val buttons = buttons(event.deviceId)
+        val heldKeys = buttons.keys
+        val held = buttons.triggers
         // Hysteresis: a held trigger stays held until it falls well below the press threshold.
         val pressed = raw > (if (held.contains(code)) TRIGGER_RELEASE_THRESHOLD else TRIGGER_DIGITAL_THRESHOLD)
 
-        // Mirror into heldKeys so a held trigger can be a combo MODIFIER, exactly as it is on a
-        // pad whose triggers send key events. Cleared on OUR release edge only — a pad that
-        // reports its triggers both ways must not have the key path's hold wiped by a motion
-        // event that happens to read the axis low.
-        if (pressed) heldKeys.add(code)
         if (pressed != held.contains(code)) {
-            if (pressed) held.add(code) else {
-                held.remove(code)
-                heldKeys.remove(code)
-            }
-            // Only the path that saw this press first fires its hotkey or macro, on both edges;
-            // on a pad that reports the trigger both ways the key path has the other. See
-            // triggerHotkeyOwner.
-            val ours = if (pressed) {
-                triggerHotkeyOwner.putIfAbsent(code, true) == null
-            } else {
-                (triggerHotkeyOwner[code] == true).also { if (it) triggerHotkeyOwner.remove(code) }
-            }
-            if (ours && !pressed) releaseFastForwardHold(code)
-            // Triggers now reach the Hotkeys tab's capture like any other button, so they have
-            // to be able to fire one here. Hold-type hotkeys act on both edges (a trigger has a
-            // real release, unlike a stick edge); the rest fire on the press. Matching on
-            // release re-adds the code, as the key path does, so a combo still resolves.
+            if (pressed) held.add(code) else held.remove(code)
+            val ours = buttons.triggerEdge(code, axis = true, down = pressed)
+            if (ours && !pressed) releaseFastForwardHold(code, event.deviceId)
             if (ours) ControllerMappings.matchHotkey(code, if (pressed) heldKeys else heldKeys + code)?.let { hk ->
                 when (hk) {
-                    ControllerMappings.SysHotkey.FAST_FORWARD -> {
-                        if (pressed) startFastForwardHold()
-                    }
                     ControllerMappings.SysHotkey.PRESSURE_MOD ->
                         com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = pressed
                     ControllerMappings.SysHotkey.GYRO_HOLD -> gyroActive.value = pressed
-                    else -> if (pressed) runEdgeHotkey(hk)
+                    else -> if (pressed) runEdgeHotkey(hk, event.deviceId)
                 }
             }
             // Macros are keyed on the physical code too, and the Pad tab now lets a trigger be
@@ -6518,6 +6376,8 @@ open class MainActivityRuntime : ComponentActivity() {
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceRemoved(deviceId: Int) {
+            buttonsByDevice.remove(deviceId)
+            cancelFastForwardHold(deviceId)
             com.armsx2.input.SonyPadLayout.forget(deviceId, removed = true)
             triggerAxisKeys.forgetDevice(deviceId)
             com.armsx2.input.AxisMapping.forget(deviceId)
@@ -6526,10 +6386,18 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && instance === this) {
+            cancelFastForwardHold()
+        }
+    }
+
     override fun onPause() {
         // A window TV mode replaced: it pauses after the new one on the TV has resumed, so the app
         // is not leaving and the game, music and menus carry on.
         if (instance !== this || TvMode.isReplaced(this)) { super.onPause(); return }
+        cancelFastForwardHold()
         // Take the second-display panel down with the app. A Presentation is not torn down by the
         // activity stopping, so it otherwise stayed on the external screen while the user was off
         // doing something else (reported).

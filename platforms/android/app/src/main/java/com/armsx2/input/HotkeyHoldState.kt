@@ -1,23 +1,79 @@
 package com.armsx2.input
 
-/** Remembers the physical buttons that started a hold action until either is released. */
+/** A chord belongs to the controller that completed it. */
 internal class HotkeyHoldState {
-    private var keys: Set<Int> = emptySet()
+    private data class Binding(val deviceId: Int, val key: Int, val modifier: Int?)
+    private val held = mutableSetOf<Binding>()
 
-    val active: Boolean get() = keys.isNotEmpty()
+    val active: Boolean get() = held.isNotEmpty()
 
-    fun start(mainKey: Int, modifierKey: Int?) {
-        keys = if (modifierKey == null) setOf(mainKey) else setOf(mainKey, modifierKey)
+    fun start(mainKey: Int, modifierKey: Int?, deviceId: Int = 0) {
+        held.add(Binding(deviceId, mainKey, modifierKey))
     }
 
-    /** Returns true exactly once when a button belonging to the active hold is released. */
-    fun release(key: Int): Boolean {
-        if (key !in keys) return false
-        keys = emptySet()
+    /** Restore the underlying speed only when the last binding releases. */
+    fun release(key: Int, deviceId: Int = 0): Boolean =
+        active && held.removeAll { it.deviceId == deviceId && (it.key == key || it.modifier == key) } && !active
+
+    fun clear(deviceId: Int? = null): Boolean =
+        active && held.removeAll { deviceId == null || it.deviceId == deviceId } && !active
+}
+
+internal class SpeedHotkeys {
+    enum class Toggle { FAST, SLOW }
+    val hold = HotkeyHoldState()
+    var latched: Toggle? = null
+        private set
+
+    fun toggle(choice: Toggle) {
+        hold.clear()
+        latched = if (latched == choice) null else choice
+    }
+
+    fun reset() {
+        hold.clear()
+        latched = null
+    }
+
+    /** Native LimiterModeType. A momentary hold cannot slow unlimited play. */
+    fun mode(limited: Boolean, unlimitedTurbo: Boolean, hardcore: Boolean = false): Int {
+        if (hardcore && latched == Toggle.SLOW) latched = null
+        return when {
+            hold.active && !limited && latched == null -> 3
+            hold.active || latched == Toggle.FAST -> if (unlimitedTurbo) 3 else 1
+            latched == Toggle.SLOW -> 2
+            limited -> 0
+            else -> 3
+        }
+    }
+}
+
+/** A device can report one trigger as both a key and an axis. Only the first
+ *  source to press it updates the chord and dispatches its release. */
+internal class HotkeyButtons {
+    val keys = HashSet<Int>()
+    private val sticks = HashSet<Int>()
+    val triggers = HashSet<Int>()
+    private val axisOwner = HashMap<Int, Boolean>()
+
+    fun cancel() {
+        // Keep axis edges disarmed until neutral. A key-up may never reach
+        // this window after focus loss, so discard the old chord and owner.
+        keys.clear()
+        axisOwner.clear()
+    }
+
+    fun stickEdge(key: Int, pressed: Boolean) =
+        if (pressed) sticks.add(key) else sticks.remove(key)
+
+    fun triggerEdge(key: Int, axis: Boolean, down: Boolean): Boolean {
+        if (down) {
+            if (axisOwner.putIfAbsent(key, axis) != null) return false
+            keys.add(key)
+        } else {
+            if (!axisOwner.remove(key, axis)) return false
+            keys.remove(key)
+        }
         return true
-    }
-
-    fun clear() {
-        keys = emptySet()
     }
 }

@@ -1344,7 +1344,10 @@ object ControllerMappings {
             val hotkeyChanged = SysHotkey.values().any {
                 changedKey == it.prefKey || changedKey == it.prefKey + MOD_SUFFIX
             }
-            if (padMappingChanged || hotkeyChanged) invalidateRuntimeCaches()
+            if (padMappingChanged || hotkeyChanged) {
+                invalidateRuntimeCaches()
+                MainActivityRuntime.cancelFastForwardHold()
+            }
             if (changedKey.startsWith("touch.macro."))
                 com.armsx2.ui.touch.TouchControls.invalidateRuntimeMacroCache()
         }

@@ -293,6 +293,9 @@ namespace InputManager
 	/// Clears internal state for any binds with a matching source/index.
 	void ClearBindStateFromSource(InputBindingKey key);
 
+	/// Forget a cancelled hold even if its source never reports a release.
+	void ClearTurboBindings();
+
 	/// Sets a hook which can be used to intercept events before they're processed by the normal bindings.
 	/// This is typically used when binding new controls to detect what gets pressed.
 	void SetHook(InputInterceptHook::Callback callback);

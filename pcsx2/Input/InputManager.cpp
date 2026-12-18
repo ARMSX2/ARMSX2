@@ -21,12 +21,14 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -106,7 +108,7 @@ namespace InputManager
 	static void PrettifyInputBindingPart(const std::string_view binding, SmallString& ret, bool& changed, bool use_icons);
 	static std::shared_ptr<InputBinding> AddBinding(const std::string_view binding, const InputEventHandler& handler);
 	// Will also apply SDL2-SDL3 migrations and update the provided section & key
-	static void AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
+	static std::vector<std::shared_ptr<InputBinding>> AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
 		InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile);
 	static bool ParseBindingAndGetSource(const std::string_view binding, InputBindingKey* key, InputSource** source);
 
@@ -136,6 +138,7 @@ namespace InputManager
 using BindingMap = std::unordered_multimap<InputBindingKey, std::shared_ptr<InputBinding>, InputBindingKeyHash>;
 using VibrationBindingArray = std::vector<PadVibrationBinding>;
 static BindingMap s_binding_map;
+static std::vector<std::shared_ptr<InputBinding>> s_turbo_bindings;
 static VibrationBindingArray s_pad_vibration_array;
 static std::mutex s_binding_map_write_lock;
 
@@ -609,7 +612,7 @@ std::shared_ptr<InputBinding> InputManager::AddBinding(const std::string_view bi
 	return ibinding;
 }
 
-void InputManager::AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
+std::vector<std::shared_ptr<InputBinding>> InputManager::AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
 	InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile)
 {
 	std::vector<std::shared_ptr<InputBinding>> ibindings;
@@ -668,6 +671,7 @@ void InputManager::AddBindings(const std::vector<std::string>& bindings, const I
 			}
 		}
 	}
+	return ibindings;
 }
 
 // ------------------------------------------------------------------------
@@ -865,8 +869,26 @@ std::vector<const HotkeyInfo*> InputManager::GetHotkeyList()
 	return ret;
 }
 
+static bool TurboHeld()
+{
+	return std::any_of(s_turbo_bindings.begin(), s_turbo_bindings.end(),
+		[](const auto& binding) { return binding->current_mask == binding->full_mask; });
+}
+
+void InputManager::ClearTurboBindings()
+{
+	for (const auto& binding : s_turbo_bindings)
+	{
+		if (binding->current_mask == binding->full_mask)
+			binding->current_mask = 0;
+	}
+}
+
 void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 {
+	auto previous = std::exchange(s_turbo_bindings, {});
+	if (!VMManager::HasValidVM())
+		previous.clear();
 	for (const HotkeyInfo* hotkey_list : s_hotkey_list)
 	{
 		for (const HotkeyInfo* hotkey = hotkey_list; hotkey->name != nullptr; hotkey++)
@@ -875,9 +897,34 @@ void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 			if (bindings.empty())
 				continue;
 
-			AddBindings(bindings, InputButtonEventHandler{hotkey->handler}, InputBindingInfo::Type::Button, si, "Hotkeys", hotkey->name, is_profile);
+			auto added = AddBindings(bindings, InputButtonEventHandler{hotkey->handler},
+				InputBindingInfo::Type::Button, si, "Hotkeys", hotkey->name, is_profile);
+			if (std::string_view(hotkey->name) != "HoldTurbo")
+				continue;
+
+			// Settings reloads rebuild the map even when the binding is unchanged.
+			// Keep its chord state so the release still reaches the handler.
+			for (auto& binding : added)
+			{
+				if (!binding)
+					continue;
+				for (const auto& old : previous)
+				{
+					if (old->num_keys == binding->num_keys && std::equal(old->keys, old->keys + old->num_keys, binding->keys))
+						binding->current_mask = old->current_mask;
+				}
+				binding->handler = InputButtonEventHandler{[hotkey, key = binding.get()](s32 pressed) {
+					if (pressed < 0 || VMManager::GetState() != VMState::Running)
+						key->current_mask = 0;
+					if (pressed > 0 || !TurboHeld())
+						hotkey->handler(pressed);
+				}};
+				s_turbo_bindings.push_back(std::move(binding));
+			}
 		}
 	}
+	if (!previous.empty() && !TurboHeld())
+		VMManager::Internal::CancelTurboHold();
 }
 
 void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_profile, SettingsInterface* nav_si)
@@ -1466,6 +1513,18 @@ void InputManager::OnInputDeviceConnected(const std::string_view identifier, con
 
 void InputManager::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
+	for (const auto& binding : s_turbo_bindings)
+	{
+		for (u32 i = 0; i < binding->num_keys; i++)
+		{
+			const auto& part = binding->keys[i];
+			if (part.source_type == key.source_type && part.source_index == key.source_index)
+				binding->current_mask = 0;
+		}
+	}
+	if (!TurboHeld())
+		VMManager::Internal::CancelTurboHold();
+
 	if (VMManager::HasValidVM())
 		USB::InputDeviceDisconnected(identifier);
 

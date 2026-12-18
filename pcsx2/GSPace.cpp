@@ -364,7 +364,7 @@ namespace GSPace
 			{
 				if (g_running)
 					MTGS::RunOnGSThread(GSResetPacing);
-				MTGS::WaitGS(false);
+				MTGS::WaitForRingEmpty();
 			}
 			s = {};
 			s.anchor = cpuRegs.cycle;

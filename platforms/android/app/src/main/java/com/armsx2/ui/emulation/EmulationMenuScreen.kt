@@ -1049,8 +1049,6 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             onChange = { v ->
                 ffSpeed = v
                 MainActivityRuntime.setFastForwardSpeed(v)
-                if (MainActivityRuntime.fastForwardToggleActive)
-                    runCatching { kr.co.iefriends.pcsx2.NativeApp.speedhackLimitermode(MainActivityRuntime.ffLimiterMode()) }
             },
         )
         Spacer(Modifier.height(6.dp))

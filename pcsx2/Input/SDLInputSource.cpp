@@ -1256,6 +1256,10 @@ bool SDLInputSource::ProcessSDLEvent(const SDL_Event* event)
 {
 	switch (event->type)
 	{
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			VMManager::Internal::CancelTurboHold();
+			return true;
+
 		case SDL_EVENT_GAMEPAD_ADDED:
 		{
 			Console.WriteLn("SDLInputSource: Gamepad %d inserted", event->gdevice.which);

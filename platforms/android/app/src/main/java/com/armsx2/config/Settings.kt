@@ -1004,28 +1004,9 @@ data class Settings(
         put("EmuCore/Speedhacks", "vuNeonFusions", "bool", cpu.vuNeonFusions.toString())
         put("EmuCore/Speedhacks", "vuDeferredWrites", "bool", cpu.vuDeferredWrites.toString())
         put("EmuCore/Speedhacks", "vuSkipStallSim", "bool", cpu.vuSkipStallSim.toString())
-        // GS frame limit. The setting key is persisted (read by runVMThread
-        // after Initialize so cold starts honor the preference) AND the live
-        // limiter mode is poked via speedhackLimitermode so toggling in-game
-        // takes effect immediately. 0 = Nominal (capped at native rate),
-        // 3 = Unlimited.
+        // Read at boot. A live limiter edit is handled by InGameOverlay, so an
+        // unrelated settings reload cannot replace a held or latched speed.
         put("EmuCore/GS", "FrameLimitEnable", "bool", frameLimit.frameLimitEnable.toString())
-        // Preserve an active fast-forward / slow-down latch, exactly as the in-game overlay's
-        // own frame-limit path does (MainActivityRuntime). Forcing 0/3 unconditionally here
-        // clobbered Turbo on ANY settings apply while fast-forward was engaged — and since
-        // fastForwardToggleActive stayed true, the UI kept reporting "Fast Forward ON" with
-        // the emulator back at nominal speed. Frame-limit-off masked the bug: that path IS
-        // mode 3, so re-asserting it changed nothing, which is why users saw "frame limit off
-        // fast-forwards but fast-forward doesn't".
-        if (emitSink == null) {
-            NativeApp.speedhackLimitermode(
-                when {
-                    MainActivityRuntime.fastForwardToggleActive -> MainActivityRuntime.ffLimiterMode()
-                    MainActivityRuntime.slowDownToggleActive -> 2
-                    else -> if (frameLimit.frameLimitEnable) 0 else 3
-                }
-            )
-        }
         // Framerate/NominalScalar — custom speed / FPS cap as a fraction of
         // native. commitSettings → ApplySettings → CheckForEmulationSpeedConfigChanges
         // → UpdateTargetSpeed picks this up live. Clamp mirrors emucore's
@@ -1712,7 +1693,7 @@ data class Settings(
 
     /** Write the stored game settings before queuing the CPU thread's reload. For a pacing
      *  switch, the reload applies just that setting. A full [applyTo] would also reissue the
-     *  limiter mode and nominal speed while the player might be holding fast-forward. */
+     *  nominal speed while the player might be holding fast-forward. */
     internal fun applyToRunningGame(serial: String, pacingOnly: Boolean = false, base: Settings = this) {
         val running = MainActivityRuntime.currentGame.value?.settingsKey
         if (running != null && running != serial) {

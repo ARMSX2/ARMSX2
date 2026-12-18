@@ -60,6 +60,9 @@ namespace MTGS
 	/// Waits for the GS to empty out the entire ring buffer contents.
 	void WaitGS(bool syncRegs = true);
 
+	/// Drain queued commands without sending the field waiting for the game's register swap.
+	void WaitForRingEmpty();
+
 	/// Wakes the GS thread if it sleeps. Called by the VU1 thread, which writes path-1 data the GS thread reads
 	/// at commands the EE queues without waking it.
 	void NotifyOfVU1Work();

@@ -390,7 +390,7 @@ void EmuThread::run()
 	connectSignals();
 
 	// Common host initialization (VM setup, etc).
-	if (!VMManager::Internal::CPUThreadInitialize())
+	if (!VMManager::Internal::CPUThreadInitialize(/*enable_fast_forward_graphics=*/true))
 	{
 		VMManager::Internal::CPUThreadShutdown();
 		QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
@@ -816,6 +816,7 @@ void EmuThread::onApplicationStateChanged(Qt::ApplicationState state)
 	const bool focus_loss = (state != Qt::ApplicationActive);
 	if (focus_loss)
 	{
+		VMManager::Internal::CancelTurboHold();
 		if (m_pause_on_focus_loss && !m_was_paused_by_focus_loss && VMManager::GetState() == VMState::Running)
 		{
 			m_was_paused_by_focus_loss = true;

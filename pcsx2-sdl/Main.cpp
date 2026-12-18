@@ -1101,7 +1101,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	ret->store(EXIT_FAILURE);
 	s_cpu_thread_id.store(std::this_thread::get_id(), std::memory_order_release);
 
-	if (!VMManager::Internal::CPUThreadInitialize())
+	if (!VMManager::Internal::CPUThreadInitialize(/*enable_fast_forward_graphics=*/!s_headless))
 	{
 		Console.Error("CPU thread init failed.");
 		VMManager::Internal::CPUThreadShutdown();

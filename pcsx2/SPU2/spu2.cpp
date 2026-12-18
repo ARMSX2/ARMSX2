@@ -348,20 +348,9 @@ void SPU2::OnTargetSpeedChanged()
 
 	s_output_stream->SetNominalRate(GetNominalRate());
 
-	// Flipped save as speed has already changed.
-	if (!s_output_muted)
-	{
-		if (VMManager::GetTargetSpeed() == 1.0f)
-		{
-			s_fast_forward_volume = GetOutputVolume();
-			s_output_stream->SetOutputVolume(s_standard_volume);
-		}
-		else
-		{
-			s_standard_volume = GetOutputVolume();
-			s_output_stream->SetOutputVolume(s_fast_forward_volume);
-		}
-	}
+	// SetOutputVolume already remembers each volume. A change between two fast
+	// speeds must not save the fast volume over the normal one.
+	UpdateOutputVolume();
 }
 
 bool SPU2::Open()

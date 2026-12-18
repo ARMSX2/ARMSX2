@@ -1589,7 +1589,10 @@ void GSDeviceOGL::SetSwapInterval()
 	// A forced-on vsync beats a frozen display, and the FIFO present pacer still lets
 	// fast-forward exceed the panel rate via dropped presents. (cf. Dolphin BUG_BROKEN_VSYNC)
 	if (interval == 0 && IsMaliGPUProfile())
+	{
+		m_vsync_mode = GSVSyncMode::FIFO;
 		interval = 1;
+	}
 	GLint current_fbo = 0;
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &current_fbo);
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);

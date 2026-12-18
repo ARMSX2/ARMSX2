@@ -196,6 +196,7 @@ namespace VMManager
 	static void ReloadPINE();
 
 	static float GetTargetSpeedForLimiterMode(LimiterModeType mode);
+	static void UpdateLimiterGraphics(bool speed_changed);
 	static void ResetFrameLimiter();
 
 	static void SetTimerResolutionIncreased(bool enabled);
@@ -268,6 +269,8 @@ static bool s_fast_boot_requested = false;
 static bool s_gs_open_on_initialize = false;
 
 static LimiterModeType s_limiter_mode = LimiterModeType::Nominal;
+static bool s_enable_fast_forward_graphics = false;
+static bool s_fast_forward_graphics = false;
 static s64 s_limiter_ticks_per_frame = 0;
 static u64 s_limiter_frame_start = 0;
 static float s_target_speed = 0.0f;
@@ -339,10 +342,12 @@ VMState VMManager::GetState()
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
-void VMManager::Internal::SetLimiterForTests(LimiterModeType mode, float speed)
+void VMManager::Internal::SetLimiterForTests(LimiterModeType mode, float speed, bool enable_fast_forward_graphics)
 {
 	s_limiter_mode = mode;
 	s_target_speed = speed;
+	s_enable_fast_forward_graphics = enable_fast_forward_graphics;
+	UpdateLimiterGraphics(false);
 	s_limiter_ticks_per_frame = static_cast<s64>(GetTickFrequency() / 60);
 	s_limiter_frame_start = 1;
 }
@@ -521,6 +526,7 @@ void VMManager::SetState(VMState state)
 		const bool paused = (state == VMState::Paused);
 		if (paused)
 		{
+			Internal::CancelTurboHold();
 			// The IOP stays held for the whole pause, so the debugger and the settings see a still IOP.
 			IopThread::OnVmPaused(true);
 			if (THREAD_VU1)
@@ -657,8 +663,12 @@ static bool GetGlobalVuAot()
 	return Host::GetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableVUAot", Pcsx2Config::RecompilerOptions().EnableVUAot);
 }
 
-bool VMManager::Internal::CPUThreadInitialize()
+bool VMManager::Internal::CPUThreadInitialize(bool enable_fast_forward_graphics)
 {
+#ifdef __linux__
+	// Only the interactive apps opt in. Runners also use Unlimited to measure a specific scale.
+	s_enable_fast_forward_graphics = enable_fast_forward_graphics;
+#endif
 	Threading::SetNameOfCurrentThread("CPU Thread");
 	s_cpu_thread_id.store(std::this_thread::get_id(), std::memory_order_release);
 	PerformanceMetrics::SetCPUThread(Threading::ThreadHandle::GetForCallingThread());
@@ -2376,6 +2386,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	s_vm_thread_handle = Threading::ThreadHandle::GetForCallingThread();
 	Host::OnVMStarting();
 	VMManager::Internal::ResetVMHotkeyState();
+	s_limiter_mode = LimiterModeType::Nominal;
 
 	ScopedGuard close_state = [] {
 		CloseArcadeGame();
@@ -2397,6 +2408,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 
 		UpdateGameSettingsLayer();
 		s_state.store(VMState::Shutdown, std::memory_order_release);
+		UpdateLimiterGraphics(false);
 		IopThread::StopThread();
 		Host::OnVMDestroyed();
 		ApplySettings();
@@ -2597,6 +2609,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 
 	s_target_speed = GetTargetSpeedForLimiterMode(s_limiter_mode);
 	s_use_vsync_for_timing = false;
+	UpdateLimiterGraphics(false);
 
 	s_cpu_implementation_changed = false;
 	// The IOP thread mode is chosen before the recompilers are reset: the EE JIT's dispatcher is
@@ -2884,6 +2897,7 @@ void VMManager::Shutdown(bool save_resume_state)
 
 	// clear out any potentially-incorrect settings from the last game
 	LoadSettings();
+	UpdateLimiterGraphics(false);
 	// (the global setting may have been changed while the game ran: that is not a change made with no VM)
 	vuAotNoteGlobalSetting(GetGlobalVuAot());
 }
@@ -3355,9 +3369,8 @@ LimiterModeType VMManager::GetLimiterMode()
 
 void VMManager::SetLimiterMode(LimiterModeType type)
 {
-	if (s_limiter_mode == type)
-		return;
-
+	// A new explicit selection supersedes a held hotkey, even when the mode is unchanged.
+	Internal::ResetVMHotkeyState();
 	s_limiter_mode = type;
 	UpdateTargetSpeed();
 }
@@ -3372,7 +3385,7 @@ float VMManager::GetTargetSpeedForLimiterMode(LimiterModeType mode)
 	if (EmuConfig.EnableFastBootFastForward && VMManager::Internal::IsFastBootInProgress())
 		return 0.0f;
 
-	switch (s_limiter_mode)
+	switch (mode)
 	{
 		case LimiterModeType::Nominal:
 			return EmuConfig.EmulationSpeed.NominalScalar;
@@ -3451,7 +3464,6 @@ void VMManager::UpdateTargetSpeed()
 	{
 		s_target_speed = target_speed;
 
-		MTGS::UpdateVSyncMode();
 		{
 			// Empties the audio buffer and changes its rate and volume from the producer's side, which is the
 			// IOP thread's. Reached from the event test (a frame rate change), so a hold that never sleeps.
@@ -3472,6 +3484,9 @@ void VMManager::UpdateTargetSpeed()
 	}
 	if (HasValidVM() && GSPace::Active())
 		GSPace::OnSettingsChanged();
+
+	// Let pacing finish its old completion signals before queuing a possible swapchain change.
+	UpdateLimiterGraphics(old_target_speed != s_target_speed);
 }
 
 bool VMManager::IsTargetSpeedAdjustedToHost()
@@ -4221,10 +4236,41 @@ void VMManager::SetPaused(bool paused)
 	SetState(paused ? VMState::Paused : VMState::Running);
 }
 
+void VMManager::UpdateLimiterGraphics(bool speed_changed)
+{
+	// Automatic fast boot can also have a zero target. Only an explicit fast mode changes graphics.
+	const bool fast = s_enable_fast_forward_graphics && HasValidOrInitializingVM() &&
+		(s_limiter_mode == LimiterModeType::Unlimited ||
+			(s_limiter_mode == LimiterModeType::Turbo && EmuConfig.EmulationSpeed.TurboScalar > 1.0f));
+	const bool changed = fast != s_fast_forward_graphics;
+	s_fast_forward_graphics = fast;
+	if (!MTGS::IsOpen())
+		return;
+
+	// Presentation mode selection must see the new frame generation setting.
+	if (changed && (EmuConfig.GS.UpscaleMultiplier != 1.0f || EmuConfig.GS.LsfgEnabled))
+		MTGS::ApplySettings();
+	if (changed || (speed_changed && !fast))
+		MTGS::UpdateVSyncMode();
+}
+
+Pcsx2Config::GSOptions VMManager::GetEffectiveGSOptions()
+{
+	Pcsx2Config::GSOptions options = EmuConfig.GS;
+	if (s_fast_forward_graphics)
+	{
+		// Keep the game's geometry fixes. Changing them purges cached targets
+		// that the game may still need for the next picture.
+		options.UpscaleMultiplier = 1.0f;
+		options.LsfgEnabled = false;
+	}
+	return options;
+}
+
 GSVSyncMode VMManager::GetEffectiveVSyncMode()
 {
 	// Vsync off => always disabled.
-	if (!EmuConfig.GS.VsyncEnable)
+	if (s_fast_forward_graphics || !EmuConfig.GS.VsyncEnable)
 		return GSVSyncMode::Disabled;
 
 	// If there's no VM, or we're using vsync for timing, then we always use double-buffered (blocking).
@@ -4655,6 +4701,12 @@ void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
 
 void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
+#ifdef __ANDROID__
+	// Android's live Turbo multiplier comes from the slider. Neither a settings
+	// reload nor an ELF change should replace it with the INI default.
+	if (HasValidVM() && s_limiter_mode == LimiterModeType::Turbo)
+		EmuConfig.EmulationSpeed.TurboScalar = old_config.EmulationSpeed.TurboScalar;
+#endif
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	// GSreopen would recreate the Metal device under the running game, so a
 	// renderer, AA1 or back thread change brought in by a reload waits for the next boot.

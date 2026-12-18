@@ -559,11 +559,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     if(_SettingsIsEmpty) {
         VMManager::SetDefaultSettings(si, true, true, true, true, true);
 
-        // FrameLimitEnable is inert in this fork (no read site outside a
-        // commented MTGS check). Frame pacing is driven by SetLimiterMode at
-        // runtime; the persisted bool is applied after Initialize succeeds in
-        // runVMThread below. Don't pre-force it here — that just confuses the
-        // overlay's saved-state display.
         si.DeleteValue("EmuCore/GS", "VsyncEnable");
         si.SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
 
@@ -1931,7 +1926,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFmvAspectRatio(JNIEnv *env, jclass clazz
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass clazz,
-                                                          jint p_value) {
+                                                          jint p_value, jint multiplier) {
     // Enum values match LimiterModeType (Config.h:267):
     //   0 Nominal, 1 Turbo, 2 Slomo, 3 Unlimited.
     // Called from Android UI/input threads. SetLimiterMode updates VM timing state and
@@ -1945,7 +1940,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass cl
         case 3: mode = LimiterModeType::Unlimited; break;
         default: return;
     }
-    Host::RunOnCPUThread([mode]() mutable {
+    Host::RunOnCPUThread([mode, multiplier]() mutable {
         if (!VMManager::HasValidVM())
             return;
 
@@ -1956,27 +1951,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass cl
         if (mode == LimiterModeType::Slomo && Achievements::IsHardcoreModeActive())
             mode = LimiterModeType::Nominal;
 
+        if (mode == LimiterModeType::Turbo)
+            EmuConfig.EmulationSpeed.TurboScalar = std::clamp(static_cast<float>(multiplier), 2.0f, 10.0f);
         VMManager::SetLimiterMode(mode);
-        // Suspend the Android present-FPS cap while fast-forwarding (Turbo) so the
-        // speed-up is visible instead of being held at the cap. Unlimited (the
-        // frame-limit-off steady state) keeps the cap — there the user still wants a
-        // bounded DISPLAY rate over uncapped emulation. Re-engages on Nominal.
-        GSSetPresentCapSuspended(mode == LimiterModeType::Turbo);
-    });
-}
-
-extern "C"
-JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_setTurboScalar(JNIEnv *env, jclass clazz, jfloat p_scalar) {
-    // Fast-forward speed multiplier for Turbo mode. The in-game FF-speed slider sets this just
-    // before engaging Turbo (speedhackLimitermode(1)); at the slider's top the UI uses Unlimited
-    // (mode 3) instead. Clamp mirrors EmulationSpeedOptions::ClampSpeed (0.05-10.0). SetLimiterMode
-    // reads TurboScalar when it recomputes the target speed, so setting this then re-issuing Turbo
-    // applies the new speed live.
-    const float scalar = std::clamp(static_cast<float>(p_scalar), 0.05f, 10.0f);
-    Host::RunOnCPUThread([scalar]() {
-        if (VMManager::HasValidVM())
-            EmuConfig.EmulationSpeed.TurboScalar = scalar;
     });
 }
 
@@ -4284,7 +4261,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
         _szPath.empty() ? 1 : 0, _szPath);
     Console.Error("Loading %s", _szPath.c_str());
     BeginBootReports(BootReportPhase::CPUThreadInit);
-    if (!VMManager::Internal::CPUThreadInitialize()) {
+    if (!VMManager::Internal::CPUThreadInitialize(/*enable_fast_forward_graphics=*/true)) {
         Console.Error("@@ANDROID_CPU_THREAD_INIT_FAILED@@");
         {
             std::string reports = EndBootReports();
@@ -4324,6 +4301,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
     s_pause_after_boot.store(false, std::memory_order_release);
     s_vm_booting.store(true, std::memory_order_release);
     BeginBootReports(BootReportPhase::VMInit);
+    // Kotlin applied this game's resolved settings before launching the VM.
+    boot_params.start_unlimited = !Host::GetBaseBoolSettingValue("EmuCore/GS", "FrameLimitEnable", true);
     const VMBootResult boot_result = VMManager::Initialize(boot_params, &boot_error);
     std::string boot_reports = EndBootReports();
     if (boot_result == VMBootResult::StartupSuccess)
@@ -4349,21 +4328,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
                 FileSystem::FileExists(nvm_path.c_str()) ? 1 : 0,
                 Path::GetFileName(BiosPath));
         }
-        // Apply the persisted frame-limit preference now that the VM is up.
-        // The overlay's Frame Limiter toggle stores into the base layer via
-        // setSetting("EmuCore/GS","FrameLimitEnable") + speedhackLimitermode
-        // for live-apply; the live-apply early-returns when no VM exists, so
-        // on a cold start the saved preference would otherwise be ignored
-        // until the user toggled it. Default is `true` (Nominal) to match
-        // VMManager::SetDefaultSettings's behaviour.
-        const bool frame_limit_on = Host::GetBaseBoolSettingValue(
-            "EmuCore/GS", "FrameLimitEnable", true);
-        VMManager::SetLimiterMode(frame_limit_on ? LimiterModeType::Nominal
-                                                 : LimiterModeType::Unlimited);
-        // The present-cap-suspend flag is process-global (it lives in GS.cpp), so a
-        // game stopped mid-fast-forward could leave it set. Clear it on every boot
-        // so a fresh game never starts with its display cap silently bypassed.
-        GSSetPresentCapSuspended(false);
         VMState _vmState = VMState::Running;
         VMManager::SetState(_vmState);
         // A pause asked for while it booted (s_pause_after_boot). From here pause() finds a valid VM.

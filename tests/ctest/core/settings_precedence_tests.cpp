@@ -29,11 +29,14 @@
 #include "Gif.h"
 #include "Gif_Unit.h"
 #include "Host.h"
+#include "Input/InputManager.h"
+#include "LayeredSettingsInterface.h"
 #include "Memory.h"
 #include "Vif_Dma.h"
 #include "R5900.h"
 #include "R3000A.h"
 #include "SaveState.h"
+#include "SPU2/spu2.h"
 #include "ps2/HwInternal.h"
 #include "VUmicro.h"
 #include "GameDatabase.h"
@@ -355,6 +358,158 @@ TEST(SettingsPrecedenceApply, GlobalSettingsCannotTurnOnDynamicPacing)
 }
 
 #if defined(__linux__) && GTEST_HAS_DEATH_TEST && defined(PCSX2_RECOMPILER_TESTS)
+static int CheckTurboHold()
+{
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	EmuConfig.EmulationSpeed.NominalScalar = EmuConfig.EmulationSpeed.TurboScalar = 1.0f;
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	for (const HotkeyInfo* key : InputManager::GetHotkeyList())
+	{
+		if (std::string_view(key->name) != "HoldTurbo")
+			continue;
+		key->handler(1);
+		if (VMManager::GetLimiterMode() != LimiterModeType::Turbo)
+			return 1;
+		key->handler(-1); // A longer chord took over.
+		if (VMManager::GetLimiterMode() != LimiterModeType::Nominal)
+			return 2;
+		key->handler(1);
+		VMManager::SetLimiterMode(LimiterModeType::Turbo);
+		key->handler(0);
+		if (VMManager::GetLimiterMode() != LimiterModeType::Turbo)
+			return 3;
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Unlimited, 0.0f);
+		key->handler(1);
+		key->handler(0);
+		return VMManager::GetLimiterMode() == LimiterModeType::Unlimited ? 0 : 4;
+	}
+	return 5;
+}
+
+TEST(SettingsPrecedenceApply, TurboHoldHonorsCancellationAndNewerChoices)
+{
+	EXPECT_EXIT(std::_Exit(CheckTurboHold()), ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckTurboBindings()
+{
+	MemorySettingsInterface base;
+	LayeredSettingsInterface settings;
+	settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &base);
+	base.SetStringList("Hotkeys", "HoldTurbo", {"Pointer-0/Button3", "Pointer-0/Button4"});
+	const auto reload = [&]() { InputManager::ReloadBindings(settings, settings, settings, false, false); };
+	const auto press = [](u32 button, bool down) {
+		InputManager::InvokeEvents(InputManager::MakePointerButtonKey(0, button), down ? 1.0f : 0.0f);
+	};
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	reload();
+	press(3, true);
+	press(4, true);
+	press(3, false);
+	if (VMManager::GetLimiterMode() != LimiterModeType::Turbo)
+		return 1;
+	reload();
+	press(4, false);
+	if (VMManager::GetLimiterMode() != LimiterModeType::Nominal)
+		return 2;
+	// Focus was lost before the first button's release arrived.
+	press(3, true);
+	VMManager::Internal::CancelTurboHold();
+	press(4, true);
+	if (VMManager::GetLimiterMode() != LimiterModeType::Turbo)
+		return 3;
+	press(4, false);
+	if (VMManager::GetLimiterMode() != LimiterModeType::Nominal)
+		return 4;
+	press(3, false);
+	press(3, true);
+	base.DeleteValue("Hotkeys", "HoldTurbo");
+	reload();
+	return VMManager::GetLimiterMode() == LimiterModeType::Nominal ? 0 : 5;
+}
+
+TEST(SettingsPrecedenceApply, TurboHoldTracksOverlappingBindingsAndRemaps)
+{
+	EXPECT_EXIT(std::_Exit(CheckTurboBindings()), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, ReapplyingTurboPicksUpANewCeiling)
+{
+	EXPECT_EXIT({
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Turbo, 2.0f);
+		EmuConfig.EmulationSpeed.TurboScalar = 3.0f;
+		VMManager::SetLimiterMode(LimiterModeType::Turbo);
+		std::_Exit(VMManager::GetTargetSpeed() == 3.0f ? 0 : 1);
+	}, ::testing::ExitedWithCode(0), "");
+}
+
+static int CheckFastForwardGraphics()
+{
+	VMManager::Internal::SetStateForTests(VMState::Initializing);
+	auto& gs = EmuConfig.GS;
+	gs.VsyncEnable = gs.DisableMailboxPresentation = true;
+	gs.LsfgEnabled = gs.UserHacks_AlignSpriteX = true;
+	gs.UpscaleMultiplier = 3.0f;
+	const auto matches = [&](bool fast) {
+		const auto options = VMManager::GetEffectiveGSOptions();
+		return options.UpscaleMultiplier == (fast ? 1.0f : gs.UpscaleMultiplier) &&
+			options.LsfgEnabled == !fast && options.UserHacks_AlignSpriteX &&
+			VMManager::GetEffectiveVSyncMode() == (fast ? GSVSyncMode::Disabled : GSVSyncMode::FIFO);
+	};
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Unlimited, 0.0f); // Runner
+	if (!matches(false))
+		return 1;
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 0.0f, true); // Fast boot
+	if (!matches(false))
+		return 2;
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Unlimited, 0.0f, true);
+	if (!matches(true) || !VMManager::ShouldAllowPresentThrottle() || gs.UpscaleMultiplier != 3.0f)
+		return 3;
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	gs.UpscaleMultiplier = 1.5f;
+	EmuConfig.EmulationSpeed.NominalScalar = EmuConfig.EmulationSpeed.TurboScalar = 2.0f;
+	VMManager::SetLimiterMode(LimiterModeType::Turbo);
+	if (!matches(true) || VMManager::GetTargetSpeed() != 2.0f)
+		return 4;
+	VMManager::SetLimiterMode(LimiterModeType::Nominal);
+	if (!matches(false) || VMManager::GetTargetSpeed() != 2.0f)
+		return 5;
+	gs.UpscaleMultiplier = 0.5f;
+	VMManager::SetLimiterMode(LimiterModeType::Turbo);
+	if (!matches(true))
+		return 6;
+	EmuConfig.EmulationSpeed.TurboScalar = 1.0f;
+	VMManager::UpdateTargetSpeed();
+	return matches(false) && gs.UpscaleMultiplier == 0.5f ? 0 : 7;
+}
+
+TEST(SettingsPrecedenceApply, FastForwardUsesTemporaryGraphicsOnlyForExplicitFastModes)
+{
+	EXPECT_EXIT(std::_Exit(CheckFastForwardGraphics()), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, TurboSpeedEditsPreserveNormalVolume)
+{
+	EXPECT_EXIT({
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+		EmuConfig.SPU2.Backend = AudioBackend::Null;
+		EmuConfig.SPU2.StandardVolume = 75;
+		EmuConfig.SPU2.FastForwardVolume = 20;
+		EmuConfig.EmulationSpeed.TurboScalar = 2.0f;
+		// Create just the output stream, without booting the sound processor.
+		Pcsx2Config old_config = EmuConfig;
+		old_config.SPU2.DriverName = "old";
+		SPU2::CheckForConfigChanges(old_config);
+		VMManager::SetLimiterMode(LimiterModeType::Turbo);
+		if (SPU2::GetOutputVolume() != 20)
+			std::_Exit(1);
+		VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+		VMManager::SetLimiterMode(LimiterModeType::Nominal);
+		std::_Exit(SPU2::GetOutputVolume() == 75 ? 0 : 2);
+	}, ::testing::ExitedWithCode(0), "");
+}
+
 // These tests replace the VM's settings layer and processor state in a child process.
 static int CheckPacingGovernor(bool saved)
 {

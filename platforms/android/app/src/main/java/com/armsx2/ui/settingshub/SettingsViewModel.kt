@@ -105,6 +105,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 running -> settings.value.applyTo()
             }
         }
-        if (running && !pacingOnly && category == SettingsCategory.Performance) MainActivityRuntime.surface.value?.applyOutputScale()
+        if (running && !pacingOnly && category == SettingsCategory.Performance) {
+            InGameOverlay.refreshFrameLimit()
+            MainActivityRuntime.surface.value?.applyOutputScale()
+        }
     }
 }

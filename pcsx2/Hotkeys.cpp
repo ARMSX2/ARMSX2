@@ -25,7 +25,15 @@ static std::optional<LimiterModeType> s_limiter_mode_prior_to_hold_interaction;
 
 void VMManager::Internal::ResetVMHotkeyState()
 {
+	if (s_limiter_mode_prior_to_hold_interaction)
+		InputManager::ClearTurboBindings();
 	s_limiter_mode_prior_to_hold_interaction.reset();
+}
+
+void VMManager::Internal::CancelTurboHold()
+{
+	if (s_limiter_mode_prior_to_hold_interaction && HasValidVM())
+		SetLimiterMode(*s_limiter_mode_prior_to_hold_interaction);
 }
 
 static void HotkeyAdjustTargetSpeed(double delta)
@@ -210,20 +218,17 @@ DEFINE_HOTKEY("ToggleTurbo", TRANSLATE_NOOP("Hotkeys", "Speed"),
 	})
 DEFINE_HOTKEY("HoldTurbo", TRANSLATE_NOOP("Hotkeys", "Speed"),
 	TRANSLATE_NOOP("Hotkeys", "Turbo / Fast Forward (Hold)"), [](s32 pressed) {
-		if (!VMManager::HasValidVM())
+		if (pressed <= 0)
+		{
+			VMManager::Internal::CancelTurboHold();
 			return;
-		if (pressed > 0 && !s_limiter_mode_prior_to_hold_interaction.has_value())
-		{
-			s_limiter_mode_prior_to_hold_interaction = VMManager::GetLimiterMode();
-			VMManager::SetLimiterMode((s_limiter_mode_prior_to_hold_interaction.value() != LimiterModeType::Turbo) ?
-										  LimiterModeType::Turbo :
-										  LimiterModeType::Nominal);
 		}
-		else if (pressed >= 0 && s_limiter_mode_prior_to_hold_interaction.has_value())
-		{
-			VMManager::SetLimiterMode(s_limiter_mode_prior_to_hold_interaction.value());
-			s_limiter_mode_prior_to_hold_interaction.reset();
-		}
+		const LimiterModeType previous = VMManager::GetLimiterMode();
+		if (VMManager::GetState() != VMState::Running || s_limiter_mode_prior_to_hold_interaction ||
+			previous == LimiterModeType::Unlimited)
+			return;
+		VMManager::SetLimiterMode(previous == LimiterModeType::Turbo ? LimiterModeType::Nominal : LimiterModeType::Turbo);
+		s_limiter_mode_prior_to_hold_interaction = previous;
 	})
 DEFINE_HOTKEY("ToggleSlowMotion", TRANSLATE_NOOP("Hotkeys", "Speed"), TRANSLATE_NOOP("Hotkeys", "Toggle Slow Motion"),
 	[](s32 pressed) {

@@ -1072,10 +1072,7 @@ public class NativeApp {
 
 	public static native void setAspectRatio(int type);
 	public static native void setFmvAspectRatio(int type);
-	public static native void speedhackLimitermode(int value);
-	/** Fast-forward speed multiplier (Turbo scalar, 0.05-10.0). Set before engaging
-	 *  Turbo (speedhackLimitermode(1)); the FF-speed slider uses Unlimited (mode 3) at its top. */
-	public static native void setTurboScalar(float scalar);
+	public static native void speedhackLimitermode(int mode, int turboMultiplier);
 	/** Custom speed / FPS cap as a percent of native (100 = full speed).
 	 *  Applies live to the running VM's frame pacer. */
 	public static native void setNominalSpeed(int percent);
