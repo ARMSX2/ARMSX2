@@ -370,14 +370,14 @@ void recLWR()
 	// mask off bytes loaded
 	xMOV(ecx, 24);
 	xSUB(ecx, temp);
-	xMOV(rdx, ~0xff);
-	xSHL(rdx, cl);
-	xAND(xRegister64(treg), rdx);
+	xMOV(edx, 0xffffff00);
+	xSHL(edx, cl);
+	xAND(xRegister32(treg), edx);
 
 	// OR in bytes loaded
 	xMOV(ecx, temp);
 	xSHR(eax, cl);
-	xOR(xRegister64(treg), rax);
+	xOR(xRegister32(treg), eax);
 
 	xForwardJump8 end;
 	nomask.SetTarget();
