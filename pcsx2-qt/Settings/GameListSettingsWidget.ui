@@ -69,7 +69,7 @@
            <string>Add...</string>
           </property>
           <property name="icon">
-           <iconset theme="folder-add-fill"/>
+           <iconset theme="folder-add-line"/>
           </property>
           <property name="toolButtonStyle">
            <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
@@ -88,7 +88,7 @@
            <string>Remove</string>
           </property>
           <property name="icon">
-           <iconset theme="folder-reduce-fill"/>
+           <iconset theme="folder-reduce-line"/>
           </property>
           <property name="toolButtonStyle">
            <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
@@ -151,7 +151,7 @@
            <string>Directory...</string>
           </property>
           <property name="icon">
-           <iconset theme="folder-add-fill"/>
+           <iconset theme="folder-add-line"/>
           </property>
           <property name="toolButtonStyle">
            <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
@@ -170,7 +170,7 @@
            <string>File...</string>
           </property>
           <property name="icon">
-           <iconset theme="file-plus-fill"/>
+           <iconset theme="file-add-line"/>
           </property>
           <property name="toolButtonStyle">
            <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
@@ -189,7 +189,7 @@
            <string>Remove</string>
           </property>
           <property name="icon">
-           <iconset theme="file-minus-fill"/>
+           <iconset theme="file-reduce-line"/>
           </property>
           <property name="toolButtonStyle">
            <enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum>
@@ -228,7 +228,7 @@
            <string>Scan For New Games</string>
           </property>
           <property name="icon">
-           <iconset theme="file-search-fill"/>
+           <iconset theme="file-search-line"/>
           </property>
          </widget>
         </item>

@@ -523,11 +523,11 @@ QIcon GameListModel::getIconForType(const GameList::EntryType type)
 	{
 		case GameList::EntryType::PS2Disc:
 		case GameList::EntryType::PS1Disc:
-			return QIcon::fromTheme("disc-fill");
+			return QIcon::fromTheme("disc-2-line");
 
 		case GameList::EntryType::ELF:
 		default:
-			return QIcon::fromTheme("file-settings-fill");
+			return QIcon::fromTheme("file-settings-line");
 	}
 }
 

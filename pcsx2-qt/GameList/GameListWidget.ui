@@ -60,7 +60,7 @@
           <string>Game List</string>
          </property>
          <property name="icon">
-          <iconset theme="list-fill"/>
+          <iconset theme="list-check"/>
          </property>
          <property name="checkable">
           <bool>true</bool>
@@ -110,7 +110,7 @@
           <string>Show Titles</string>
          </property>
          <property name="icon">
-          <iconset theme="price-tag-fill"/>
+          <iconset theme="price-tag-3-line"/>
          </property>
          <property name="checkable">
           <bool>true</bool>
@@ -135,7 +135,7 @@
           <string>Show Full Titles</string>
          </property>
          <property name="icon">
-          <iconset theme="price-tag-list-fill"/>
+          <iconset theme="price-tag-2-line"/>
          </property>
          <property name="checkable">
           <bool>true</bool>
@@ -197,7 +197,7 @@
            <string>All Types</string>
           </property>
           <property name="icon">
-           <iconset theme="filter-fill"/>
+           <iconset theme="filter-line"/>
           </property>
          </item>
         </widget>
@@ -209,7 +209,7 @@
            <string>All Regions</string>
           </property>
           <property name="icon">
-           <iconset theme="globe-fill"/>
+           <iconset theme="global-line"/>
           </property>
          </item>
         </widget>

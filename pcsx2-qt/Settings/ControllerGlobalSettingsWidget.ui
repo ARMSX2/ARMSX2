@@ -171,7 +171,7 @@
            <string>Controller LED Settings</string>
           </property>
           <property name="icon">
-           <iconset theme="lightbulb-fill"/>
+           <iconset theme="lightbulb-line"/>
           </property>
          </widget>
         </item>

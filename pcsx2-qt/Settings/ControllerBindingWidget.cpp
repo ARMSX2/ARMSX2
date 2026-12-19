@@ -347,7 +347,7 @@ void ControllerMacroWidget::createWidgets(ControllerBindingWidget* parent)
 		m_ui.container->addWidget(m_macros[i]);
 
 		QListWidgetItem* item = new QListWidgetItem();
-		item->setIcon(QIcon::fromTheme(QStringLiteral("lightning-fill")));
+		item->setIcon(QIcon::fromTheme(QStringLiteral("flashlight-line")));
 		m_ui.portList->addItem(item);
 		updateListItem(i);
 	}
@@ -872,7 +872,7 @@ ControllerBindingWidget_Base::~ControllerBindingWidget_Base()
 
 QIcon ControllerBindingWidget_Base::getIcon() const
 {
-	return QIcon::fromTheme("controller-strike-fill");
+	return QIcon::fromTheme("controller-strike-line");
 }
 
 void ControllerBindingWidget_Base::initBindingWidgets()
@@ -964,7 +964,7 @@ ControllerBindingWidget_DualShock2::~ControllerBindingWidget_DualShock2()
 
 QIcon ControllerBindingWidget_DualShock2::getIcon() const
 {
-	return QIcon::fromTheme("controller-fill");
+	return QIcon::fromTheme("controller-line");
 }
 
 ControllerBindingWidget_Base* ControllerBindingWidget_DualShock2::createInstance(ControllerBindingWidget* parent)
@@ -1048,7 +1048,7 @@ ControllerBindingWidget_Popn::~ControllerBindingWidget_Popn()
 
 QIcon ControllerBindingWidget_Popn::getIcon() const
 {
-	return QIcon::fromTheme("Popn-fill");
+	return QIcon::fromTheme("Popn-line");
 }
 
 ControllerBindingWidget_Base* ControllerBindingWidget_Popn::createInstance(ControllerBindingWidget* parent)
@@ -1086,26 +1086,26 @@ USBDeviceWidget::~USBDeviceWidget() = default;
 QIcon USBDeviceWidget::getIcon() const
 {
 	static constexpr const char* icons[][2] = {
-		{"Pad", "wheel-fill"}, // Wheel Device
+		{"Pad", "wheel-line"}, // Wheel Device
 		{"Msd", "msd-line"}, // Mass Storage Device
 		{"singstar", "singstar-line"}, // Singstar
 		{"logitech_usbmic", "mic-line"}, // Logitech USB Mic
-		{"headset", "headset-fill"}, // Logitech Headset Mic
-		{"hidkbd", "keyboard-fill"}, // HID Keyboard
-		{"hidmouse", "mouse-fill"}, // HID Mouse
+		{"headset", "headset-line"}, // Logitech Headset Mic
+		{"hidkbd", "keyboard-2-line"}, // HID Keyboard
+		{"hidmouse", "mouse-line"}, // HID Mouse
 		{"RBDrumKit", "drum-line"}, // Rock Band Drum Kit
 		{"BuzzDevice", "buzz-controller-line"}, // Buzz Controller
 		{"TranceVibrator", "trance-vibrator-line"}, // Trance Vibrator
 		{"webcam", "eyetoy-line"}, // EyeToy
-		{"beatmania", "keyboard-fill"}, // BeatMania Da Da Da!! (Konami Keyboard)
+		{"beatmania", "keyboard-2-line"}, // BeatMania Da Da Da!! (Konami Keyboard)
 		{"seamic", "seamic-line"}, // SEGA Seamic
-		{"printer", "printer-fill"}, // Printer
+		{"printer", "printer-line"}, // Printer
 		{"Keyboardmania", "keyboardmania-line"}, // KeyboardMania
 		{"guncon2", "guncon2-line"}, // GunCon 2
 		{"DJTurntable", "dj-hero-line"}, // DJ Hero TurnTable
 		{"Gametrak", "gametrak-line"}, // Gametrak Device
-		{"RealPlay", "realplay-sphere-fill"}, // RealPlay Device
-		{"TrainController", "train-fill"} // Train Controller
+		{"RealPlay", "realplay-sphere-line"}, // RealPlay Device
+		{"TrainController", "train-line"} // Train Controller
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)
@@ -1325,7 +1325,7 @@ USBBindingWidget::~USBBindingWidget()
 
 QIcon USBBindingWidget::getIcon() const
 {
-	return QIcon::fromTheme("controller-strike-fill");
+	return QIcon::fromTheme("controller-strike-line");
 }
 
 std::string USBBindingWidget::getBindingKey(const char* binding_name) const
