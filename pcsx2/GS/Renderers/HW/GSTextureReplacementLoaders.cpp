@@ -36,7 +36,7 @@ GSTextureReplacements::ReplacementTextureLoader GSTextureReplacements::GetLoader
 
 	for (const LoaderDefinition& defn : s_loaders)
 	{
-		if (StringUtil::compareNoCase(extension, defn.extension))
+		if (StringUtil::Strncasecmp(extension.data(), defn.extension, extension.size()) == 0)
 			return defn.loader;
 	}
 

@@ -55,7 +55,7 @@ static const FormatHandler* GetFormatHandler(const std::string_view extension)
 {
 	for (const FormatHandler& handler : s_format_handlers)
 	{
-		if (StringUtil::compareNoCase(extension, handler.extension))
+		if (StringUtil::Strncasecmp(extension.data(), handler.extension, extension.size()) == 0)
 			return &handler;
 	}
 
