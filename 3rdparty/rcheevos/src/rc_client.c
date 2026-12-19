@@ -4732,7 +4732,8 @@ static void rc_client_award_achievement_callback(const rc_api_server_response_t*
             ach_data->hardcore ? award_achievement_response.new_player_score : award_achievement_response.new_player_score_softcore);
       }
 
-      if (award_achievement_response.achievements_remaining == 0) {
+      /* the game may have been unloaded while waiting for the response */
+      if (award_achievement_response.achievements_remaining == 0 && ach_data->client->game) {
         rc_client_subset_info_t* subset;
         for (subset = ach_data->client->game->subsets; subset; subset = subset->next) {
           if (subset->mastery == RC_CLIENT_MASTERY_STATE_NONE &&
@@ -6395,8 +6396,8 @@ static void rc_client_subset_raise_pending_events(rc_client_t* client, rc_client
   if (subset->pending_events & RC_CLIENT_SUBSET_PENDING_EVENT_LEADERBOARD)
     rc_client_raise_leaderboard_events(client, subset);
 
-  /* raise mastery event if pending */
-  if (subset->mastery == RC_CLIENT_MASTERY_STATE_PENDING)
+  /* raise mastery event if pending. client->game is NULL if the game is being unloaded */
+  if (subset->mastery == RC_CLIENT_MASTERY_STATE_PENDING && client->game)
     rc_client_raise_mastery_event(client, subset);
 }
 

@@ -127,6 +127,9 @@ add_subdirectory(arcade)
 # SPU2 mixer against a frozen copy of itself.
 add_subdirectory(spu2)
 
+# RetroAchievements answers that arrive after the game was closed.
+add_subdirectory(achievements)
+
 
 set(multi_isa_sources
 	GS/swizzle_test_main.cpp
