@@ -4119,6 +4119,16 @@ static constexpr std::array<GLenum, 3> s_gl_blend_ops = { {
 
 void GSDeviceOGL::DoRenderHW(GSHWDrawConfig& config)
 {
+	// The draw's own area, not the PS2's scissor, which is usually the whole
+	// target. A tiler GL driver renders a pass over the tiles its scissor and
+	// viewport reach, loading each from memory and storing it back: with the
+	// whole target as scissor, every pass of a frame (some fifty in Shadow of
+	// the Colossus on a Pi 5's V3D) loads and stores every tile, for a sprite
+	// as for a full-screen quad. drawarea is the scissor narrowed to the
+	// draw's bounding box, with the margin lines and points need; DATE already
+	// draws with it, and clears turn the scissor test off.
+	config.scissor = config.drawarea;
+
 	if (!GLState::scissor.eq(config.scissor))
 	{
 		glScissor(config.scissor.x, config.scissor.y, config.scissor.width(), config.scissor.height());
