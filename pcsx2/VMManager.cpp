@@ -84,6 +84,7 @@
 #include "common/SmallString.h"
 #include "common/SpinTime.h"
 #include "common/StringUtil.h"
+#include "common/SHA256.h"
 #include "common/Threading.h"
 #include "common/Timer.h"
 #include "common/emitter/x86emitter.h"
@@ -254,6 +255,7 @@ static u32 s_disc_crc;
 static u32 s_current_crc;
 static u32 s_elf_entry_point = 0xFFFFFFFFu;
 static std::string s_elf_path;
+static std::string s_elf_digest;
 static std::pair<u32, u32> s_elf_text_range;
 static bool s_elf_executed = false;
 static std::string s_elf_override;
@@ -660,6 +662,11 @@ std::string VMManager::GetDiscVersion()
 u32 VMManager::GetCurrentCRC()
 {
 	return s_current_crc;
+}
+
+const std::string& VMManager::GetCurrentELFDigest()
+{
+	return s_elf_digest;
 }
 
 const std::string& VMManager::GetCurrentELF()
@@ -1960,6 +1967,7 @@ void VMManager::HandleELFChange(bool verbose_patches_if_changed)
 
 void VMManager::UpdateELFInfo(std::string elf_path)
 {
+	s_elf_digest.clear();
 	// The checkpoint runner uses only the executable inspected on the mounted disc.
 	// Never resolve guest paths on the host or import adjacent symbol files.
 	if (const auto* exe = PineDebug::Checkpoint::Internal::ApprovedExecutable())
@@ -1973,6 +1981,7 @@ void VMManager::UpdateELFInfo(std::string elf_path)
 		s_elf_entry_point = exe->entry;
 		s_elf_text_range = exe->text;
 		s_elf_path = exe->path;
+		s_elf_digest = exe->digest;
 		R5900SymbolImporter.Reset();
 		return;
 	}
@@ -2006,11 +2015,14 @@ void VMManager::UpdateELFInfo(std::string elf_path)
 	s_elf_text_range = elfo.GetTextRange();
 	s_elf_path = std::move(elf_path);
 
+	if (EmuConfig.EnablePINE || PineDebug::Entry::Internal::IsRunner())
+		s_elf_digest = SHA256Digest::HashHex(elfo.GetData().data(), elfo.GetData().size());
 	R5900SymbolImporter.OnElfChanged(elfo.ReleaseData(), s_elf_path);
 }
 
 void VMManager::ClearELFInfo()
 {
+	s_elf_digest.clear();
 	s_current_crc = 0;
 	s_elf_executed = false;
 	s_elf_text_range = {};
@@ -3099,6 +3111,9 @@ bool SaveStateBase::vmFreeze()
 		if (exe && (!IsOkay() || s_elf_path != exe->path || s_current_crc != exe->crc || !s_elf_executed ||
 			VMManager::GetDiscELF() != exe->path || VMManager::GetDiscCRC() != exe->crc || !PineDebug::IsolatedStorage()))
 			return false;
+
+		if (s_current_crc != prev_crc)
+			s_elf_digest.clear();
 
 		// Might need new ELF info.
 		if (exe || s_elf_path != prev_elf)

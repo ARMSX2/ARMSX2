@@ -153,6 +153,8 @@ namespace VMManager
 
 	/// Returns the path to the ELF which is currently running. Only safe to read on the EE thread.
 	const std::string& GetCurrentELF();
+	/// CPU thread. Empty when the executable was not inspected for debugging.
+	const std::string& GetCurrentELFDigest();
 
 	/// Initializes all system components. May restart itself asynchronously
 	/// using the provided hardcore_disable_callback function. Will call the

@@ -7,6 +7,8 @@
 #include "Config.h"
 #include "Memory.h"
 
+#include <atomic>
+#include <type_traits>
 #include <string>
 
 extern char* disVU0MicroUF(u32 code, u32 pc);
@@ -64,10 +66,57 @@ struct TraceLog : public LogBase
 
 	bool Write(const char* fmt, ...) const;
 	bool Write(ConsoleColors color, const char* fmt, ...) const;
+	bool SinkActive() const { return EmuConfig.Trace.Enabled && Enabled; }
 	bool IsActive() const
 	{
-		return EmuConfig.Trace.Enabled && Enabled;
+#ifdef PCSX2_DEVBUILD
+		return SinkActive() || capture.load(std::memory_order_relaxed) != 0;
+#else
+		return SinkActive();
+#endif
 	}
+
+#ifdef PCSX2_DEVBUILD
+	// Capture only trace macro sites. Raw console and direct Write() calls
+	// never enter the debugger. Preserve the configured sink independently.
+	std::atomic<u32> capture{0};
+
+	struct Field
+	{
+		u64 number;
+		const char* text;
+	};
+
+	template <typename T>
+	static Field Argument(T value)
+	{
+		if constexpr (std::is_integral_v<T> || std::is_enum_v<T>)
+			return {static_cast<u64>(value), nullptr};
+		else if constexpr (std::is_same_v<T, const char*>)
+			return {0, value ? value : "?"};
+		else
+			return {0, "?"};
+	}
+
+	void Record(u32 ticket, const char* format, const Field* fields, size_t count) const;
+
+	template <size_t N, typename... Args>
+	bool Emit(ConsoleColors color, const char (&format)[N], Args... args) const
+	{
+		if (const u32 ticket = capture.load(std::memory_order_acquire))
+		{
+			const Field fields[] = {Argument(args)..., {}};
+			Record(ticket, format, fields, sizeof...(args));
+		}
+		return SinkActive() && Write(color, format, args...);
+	}
+
+	template <size_t N, typename... Args>
+	bool Emit(const char (&format)[N], Args... args) const
+	{
+		return Emit(Color, format, args...);
+	}
+#endif
 };
 
 struct ConsoleLog : public LogBase
@@ -215,15 +264,17 @@ extern ConsoleLogPack ConsoleLogging;
 //  passed into the function)
 #ifdef PCSX2_DEVBUILD
 #	define TraceActive(trace)	TraceLogging.trace.IsActive()
+#	define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Emit
 #else
 #	define TraceActive(trace)	(false)
+#	define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Write
 #endif
-
-#define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Write
 
 #define SIF_LOG			macTrace(SIF)
 
-#define BIOS_LOG		macTrace(EE.Bios)
+// Detailed firmware logging walks guest pointers. Only the syscall number
+// site opts into debugger capture.
+#define BIOS_LOG		TraceActive(EE.Bios) && TraceLogging.EE.Bios.SinkActive() && TraceLogging.EE.Bios.Write
 #define CPU_LOG			macTrace(EE.R5900)
 #define COP0_LOG		macTrace(EE.COP0)
 #define VUM_LOG			macTrace(EE.COP2)

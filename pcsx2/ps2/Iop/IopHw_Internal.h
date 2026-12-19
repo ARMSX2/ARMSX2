@@ -197,7 +197,7 @@ template< typename T>
 static __ri void IopHwTraceLog( u32 addr, T val, bool mode )
 {
 	if (!IsDevBuild) return;
-	if (!EmuConfig.Trace.Enabled) return;
+	if (!TraceActive(IOP.KnownHw) && !TraceActive(IOP.UnknownHw)) return;
 
 	std::string labelStr(fmt::format("Hw{}{}", mode ? "Read" : "Write", sizeof(T) * 8));
 	std::string valStr;
@@ -223,7 +223,7 @@ static __ri void IopHwTraceLog( u32 addr, T val, bool mode )
 		valStr = StringUtil::U128ToString((u128&)val);
 	}
 
-	static const char* temp = "%-12s @ 0x%08X/%-16s %s %s";
+	static constexpr char temp[] = "%-12s @ 0x%08X/%-16s %s %s";
 
 	if( const char* regname = _ioplog_GetHwName<T>( addr, val ) )
 		PSXHW_LOG( temp, labelStr.c_str(), addr, regname, mode ? "->" : "<-", valStr.c_str() );

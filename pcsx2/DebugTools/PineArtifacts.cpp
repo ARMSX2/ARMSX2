@@ -80,7 +80,7 @@ namespace PineDebug::Artifacts
 
 		bool ValidKind(Text role, Text kind)
 		{
-			return (role == "snapshot" && kind == "ram") ||
+			return (role == "snapshot" && kind == "ram") || (role == "trace" && kind == "events") ||
 			       ((role == "validity" || role == "program") && kind == "mapping") ||
 			       ((role == "events" || role == "access" || role == "packet") && kind == "events") ||
 			       (role == "shot" && kind == "image") || (role == "state" && kind == "checkpoint") ||

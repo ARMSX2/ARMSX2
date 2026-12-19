@@ -11,6 +11,7 @@
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PinePacket.h"
 #include "DebugTools/PineImage.h"
+#include "DebugTools/PineTrace.h"
 #include "MTGS.h"
 #include "IopThread/IopThreadVm.h"
 #include "R3000A.h"
@@ -20,6 +21,7 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <memory>
@@ -32,6 +34,7 @@ namespace PineDebug::Run
 		using rapidjson::Value;
 		using rapidjson::Document;
 		constexpr u32 EVENT_BYTES = 32 * 1024 * 1024;
+		constexpr size_t TRACE_BYTES = 24 + 224;
 		struct Interval
 		{
 			std::unique_ptr<Artifacts::Job> evidence;
@@ -43,6 +46,7 @@ namespace PineDebug::Run
 			bool watch;
 			bool packets;
 			bool shots;
+			bool trace;
 			bool code;
 			std::vector<std::vector<u8>> buffers;
 		};
@@ -62,6 +66,52 @@ namespace PineDebug::Run
 			if (Cpu == &recCpu)
 				Cpu->Reset();
 #endif
+		}
+
+		bool SealTrace(Interval& job)
+		{
+			PineTrace::End();
+			auto& doc = job.manifest;
+			auto& a = doc.GetAllocator();
+			Value summary(rapidjson::kArrayType);
+			const auto channels = PineTrace::Channels();
+			const auto counts = PineTrace::Counts();
+			bool complete = true;
+			for (u32 i = 0; i < counts.size(); ++i)
+			{
+				const auto& count = counts[i];
+				if (!count.selected)
+					continue;
+				Value item(rapidjson::kObjectType);
+				item.AddMember("index", i, a);
+				item.AddMember("name", Text(doc, channels[i].name), a);
+				item.AddMember("coverage", Text(doc, channels[i].coverage), a);
+				item.AddMember("seen", count.seen, a);
+				item.AddMember("dropped", count.dropped, a);
+				item.AddMember("truncated", count.truncated, a);
+				item.AddMember("redacted", count.redacted, a);
+				summary.PushBack(item, a);
+				if (count.dropped || count.truncated || count.redacted)
+					complete = false;
+			}
+			doc.AddMember("trace", summary, a);
+
+			// Little-endian fixed records, independent of host struct layout.
+			const auto events = PineTrace::Events();
+			std::vector<u8> bytes(events.size() * TRACE_BYTES);
+			u8* pos = bytes.data();
+			for (const auto& e : events)
+			{
+				const u32 flags = e.cpu_thread | (e.has_context << 1) | (e.iop << 2);
+				const u32 words[] = {e.sequence, e.channel, flags, e.pc};
+				static_assert(TRACE_BYTES == sizeof(words) + sizeof(e.cycle) + sizeof(e.text));
+				std::memcpy(pos, words, sizeof(words));
+				std::memcpy(pos + 16, &e.cycle, sizeof(e.cycle));
+				std::memcpy(pos + 24, e.text, sizeof(e.text));
+				pos += TRACE_BYTES;
+			}
+			PineTrace::Reset();
+			return job.evidence->Add("trace", 0, "events", std::move(bytes)) && complete;
 		}
 
 		bool SealShots(Interval& job)
@@ -247,6 +297,8 @@ namespace PineDebug::Run
 
 	void Reset()
 	{
+		if (s_interval && s_interval->trace)
+			PineTrace::Reset();
 		if (s_interval && s_interval->packets)
 			PinePacket::Cancel();
 		if (s_interval && s_interval->shots)
@@ -306,6 +358,20 @@ namespace PineDebug::Run
 		job->watch = watch;
 		job->packets = request.HasMember("packets");
 		job->shots = request.HasMember("shots");
+		job->trace = request.HasMember("channels");
+		const u32 trace_limit = request.HasMember("traceLimit") ? request["traceLimit"].GetUint() : 16384;
+		std::vector<std::string_view> channels;
+		if (job->trace)
+		{
+			const auto catalog = PineTrace::Channels();
+			for (const auto& name : request["channels"].GetArray())
+			{
+				const std::string_view key(name.GetString(), name.GetStringLength());
+				if (std::none_of(catalog.begin(), catalog.end(), [key](const auto& c) { return !c.reason && key == c.name; }))
+					return "unsupported";
+				channels.push_back(key);
+			}
+		}
 		job->code = !origin.code.empty();
 		if ((job->shots && !PineImage::Supported()) || (job->code && !CanWatch()))
 			return "unsupported";
@@ -316,7 +382,7 @@ namespace PineDebug::Run
 		const size_t packet_bytes = job->packets ? packet_limits.stream + packet_limits.metadata : 0;
 		const u32 samples = request.HasMember("snap") ? request["snap"].Size() : 0;
 		job->evidence = ReserveEvidence(owner, (job->shots ? PineImage::MAX_BYTES : 0) + packet_bytes +
-			samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0));
+			samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0) + (job->trace ? trace_limit * TRACE_BYTES : 0));
 		if (!job->evidence)
 			return "quota";
 		auto& doc = job->manifest;
@@ -382,6 +448,8 @@ namespace PineDebug::Run
 		}
 		if (job->shots)
 			coverage.PushBack("shots", a);
+		if (job->trace)
+			coverage.PushBack("trace", a);
 		if (job->code)
 		{
 			coverage.PushBack("code.execution", a);
@@ -438,6 +506,18 @@ namespace PineDebug::Run
 				return "unavailable";
 			}
 		}
+		if (job->trace && !PineTrace::Begin(channels, trace_limit))
+		{
+			if (job->packets)
+				PinePacket::Cancel();
+			if (job->shots)
+				PineImage::Cancel();
+			if (job->code)
+				PineCode::Reset();
+			if (watch)
+				PineRetire::Reset();
+			return "unavailable";
+		}
 		if (watch || job->code)
 			ResetTranslations();
 		if (const auto proof = PineOrder::Result(); proof.armed)
@@ -478,6 +558,8 @@ namespace PineDebug::Run
 
 		if (job.packets || job.shots)
 			MTGS::WaitGS(false);
+		if (job.trace && !SealTrace(job) && !failure)
+			failure = "incomplete";
 		if (job.shots && !SealShots(job) && !failure)
 			failure = "incomplete";
 		if (job.code && !SealCode(doc) && !failure)

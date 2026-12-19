@@ -53,6 +53,12 @@ namespace
 		const auto valid = [](const std::string& args) {
 			return PineDebug::ValidRequest(Parse(R"({"op":"run","at":"1.2",)" + args + "}"));
 		};
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"channels":["ee.bios","iop.counters"],"traceLimit":4096)"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios","ee.bios"])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios"],"traceLimit":16385)"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[0])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"traceLimit":1)"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"shots":[0,1])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[1,1])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[2])"));
@@ -353,6 +359,29 @@ namespace
 		EXPECT_EQ(eeMem->Main[7], 0x55);
 		EXPECT_EQ(iopMem->Main[1], 0x77);
 		EXPECT_FALSE(PineDebug::Dirty());
+	}
+
+	TEST_F(PineMachine, ReportsGsAvailabilityWithoutReadingHandlers)
+	{
+		const auto result = Send(R"("op":"registers","cpu":"ee")");
+		ASSERT_TRUE(result["ok"].GetBool());
+		const auto& groups = result["groups"];
+		ASSERT_EQ(groups.Size(), 7u);
+		const auto& gs = groups[6];
+		EXPECT_EQ(gs["name"], "GS");
+		if (gs.HasMember("unavailable"))
+		{
+			EXPECT_EQ(gs["unavailable"], "cpuThread");
+			EXPECT_TRUE(gs["registers"].Empty());
+			return;
+		}
+		ASSERT_EQ(gs["registers"].Size(), 19u);
+		for (const auto& item : gs["registers"].GetArray())
+		{
+			EXPECT_EQ(item["value"].GetStringLength(), 16u);
+			EXPECT_EQ(item["readOnly"], "mmio");
+			EXPECT_FALSE(item.HasMember("mask"));
+		}
 	}
 
 	TEST_F(PineMachine, RegisterOrderAndDirtyAfterResume)

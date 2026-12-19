@@ -28,6 +28,7 @@ namespace PineDebug::Checkpoint
 		struct Executable
 		{
 			std::string path;
+			std::string digest;
 			u32 crc;
 			u32 entry;
 			std::pair<u32, u32> text;

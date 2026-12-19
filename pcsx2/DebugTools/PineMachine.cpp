@@ -8,6 +8,8 @@
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRegister.h"
+#include "DebugTools/PineGS.h"
+#include "DebugTools/PineTrace.h"
 #include "DebugTools/PineArtifacts.h"
 #include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineEntry.h"
@@ -173,7 +175,8 @@ namespace PineDebug
 		}
 		if (op == "run")
 		{
-			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots")) ||
+			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots") +
+					r.HasMember("channels") + r.HasMember("traceLimit")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -187,6 +190,23 @@ namespace PineDebug
 					if (!offset.IsUint() || offset.GetUint() < minimum || offset.GetUint() > r["frames"].GetUint())
 						return false;
 					minimum = offset.GetUint() + 1;
+				}
+			}
+			if (r.HasMember("traceLimit") && (!r.HasMember("channels") || !Count(r["traceLimit"], 16384)))
+				return false;
+			if (r.HasMember("channels"))
+			{
+				const auto& names = r["channels"];
+				if (!names.IsArray() || names.Empty() || names.Size() > 33)
+					return false;
+				for (u32 i = 0; i < names.Size(); ++i)
+				{
+					const Text name = String(names[i]);
+					if (name.empty() || name.size() > 32 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.") != Text::npos)
+						return false;
+					for (u32 j = 0; j < i; ++j)
+						if (name == String(names[j]))
+							return false;
 				}
 			}
 			if (r.HasMember("shots"))
@@ -757,6 +777,25 @@ namespace PineDebug
 							caps.PushBack("code.execution", alloc);
 						}
 					}
+					if (Entry::Internal::IsRunner() && IopThread::GetMode() == IopThreadMode::Off)
+					{
+						Value channels(rapidjson::kArrayType);
+						bool available = false;
+						for (const auto& channel : PineTrace::Channels())
+						{
+							Value row(rapidjson::kObjectType);
+							row.AddMember("name", reply.Str(channel.name), alloc);
+							row.AddMember("coverage", reply.Str(channel.coverage), alloc);
+							if (channel.reason)
+								row.AddMember("unavailable", reply.Str(channel.reason), alloc);
+							else
+								available = true;
+							channels.PushBack(row, alloc);
+						}
+						reply.AddMember("channels", channels, alloc);
+						if (available)
+							caps.PushBack("trace", alloc);
+					}
 					if (PineImage::Supported())
 						caps.PushBack("shots", alloc);
 					if (PinePacket::Supported())
@@ -800,18 +839,21 @@ namespace PineDebug
 			Value groups(rapidjson::kArrayType);
 			for (int cat = 0; cat < debug.getRegisterCategoryCount(); ++cat)
 			{
-				if (cat == EECAT_GSPRIV)
-					continue;
+				const auto gs = cat == EECAT_GSPRIV ? PineGS::Capture() : PineGS::Snapshot{};
 				Value group(rapidjson::kObjectType);
 				group.AddMember("name", reply.Str(debug.getRegisterCategoryName(cat)), alloc);
 				Value registers(rapidjson::kArrayType);
-				for (int i = 0; i < debug.getRegisterCount(cat); ++i)
+				if (gs.unavailable)
+					group.AddMember("unavailable", reply.Str(gs.unavailable), alloc);
+				for (int i = 0; !gs.unavailable && i < debug.getRegisterCount(cat); ++i)
 				{
 					Value reg(rapidjson::kObjectType);
 					const u32 id = (cat << 8) | i;
 					const auto info = PineRegister::Describe(cpu, id);
 					u128 value;
-					if (!info.bits || !PineRegister::Read(cpu, id, value))
+					if (cat == EECAT_GSPRIV)
+						value = gs.values[i];
+					else if (!info.bits || !PineRegister::Read(cpu, id, value))
 						return false;
 					reg.AddMember("name", reply.Str(info.name), alloc);
 					reg.AddMember("value", reply.Str(PineRegister::Hex(value, info.bits)), alloc);
@@ -1984,6 +2026,8 @@ namespace PineDebug
 				DescribeState(reply, disposable);
 				reply.Put("serial", VMManager::GetDiscSerial());
 				reply.Put("crc", Word(VMManager::GetCurrentCRC()));
+				if (VMManager::Internal::HasBootedELF() && !VMManager::GetCurrentELFDigest().empty())
+					reply.Put("elfSha256", VMManager::GetCurrentELFDigest());
 				if (disposable && !Checkpoint::Input().empty())
 					reply.Put("input", Checkpoint::Input());
 				if (s_machine.trial)

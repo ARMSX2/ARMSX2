@@ -256,7 +256,7 @@ template< typename T>
 static __ri void eeHwTraceLog( u32 addr, T val, bool mode )
 {
 	if (!IsDevBuild) return;
-	if (!EmuConfig.Trace.Enabled) return;
+	if (!TraceActive(EE.KnownHw) && !TraceActive(EE.UnknownHw)) return;
 	if (!_eelog_enabled(addr)) return;
 
 	std::string labelStr(fmt::format("Hw{}{}", mode ? "Read" : "Write", sizeof(T) * 8));
@@ -283,7 +283,7 @@ static __ri void eeHwTraceLog( u32 addr, T val, bool mode )
 		valStr = StringUtil::U128ToString(r128_to_u128(val));
 	}
 
-	static const char* temp = "%-12s @ 0x%08X/%-16s %s %s";
+	static constexpr char temp[] = "%-12s @ 0x%08X/%-16s %s %s";
 
 	if( const char* regname = _eelog_GetHwName<T>( addr, val ) )
 		HW_LOG( temp, labelStr.c_str(), addr, regname, mode ? "->" : "<-", valStr.c_str() );

@@ -983,7 +983,7 @@ void SYSCALL()
 	}
 #endif
 
-	BIOS_LOG("Bios call: %s (%x)", R5900::bios[call], call);
+	macTrace(EE.Bios)("Bios call: %s (%x)", R5900::bios[call], call);
 
 	switch (static_cast<Syscall>(call))
 	{
@@ -1132,7 +1132,7 @@ void SYSCALL()
 			break;
 		case Syscall::sceSifSetDma:
 			// The only thing this code is used for is the one log message, so don't execute it if we aren't logging bios messages.
-			if (TraceActive(EE.Bios))
+			if (TraceActive(EE.Bios) && TraceLogging.EE.Bios.SinkActive())
 			{
 				//struct t_sif_cmd_header	*hdr;
 				//struct t_sif_rpc_bind *bind;

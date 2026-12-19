@@ -237,8 +237,8 @@ void psxDma0(u32 adr, u32 bcr, u32 chcr)
 	for (int i = 0; i < (size); i++)
 	{
 		*(u32*)PSXM(((i + 0) * 4)) = iopMemRead32(adr + ((i + 0) * 4));
-		if (i < 20)
-			MDEC_LOG(" data %08X  %08X ", iopMemRead32((adr & 0x00FFFFFF) + (i * 4)), *(u32*)PSXM((i * 4)));
+		if (i < 20 && TraceActive(IOP.MDEC) && TraceLogging.IOP.MDEC.SinkActive())
+			TraceLogging.IOP.MDEC.Write(" data %08X  %08X ", iopMemRead32((adr & 0x00FFFFFF) + (i * 4)), *(u32*)PSXM((i * 4)));
 	}
 
 
@@ -299,8 +299,8 @@ void psxDma1(u32 adr, u32 bcr, u32 chcr)
 	for (int i = 0; i < (size2); i++)
 	{
 		iopMemWrite32(((adr & 0x00FFFFFF) + (i * 4) + 0), mdecArr2[i]);
-		if (i < 20)
-			MDEC_LOG(" data %08X  %08X ", iopMemRead32((adr & 0x00FFFFFF) + (i * 4)), mdecArr2[i]);
+		if (i < 20 && TraceActive(IOP.MDEC) && TraceLogging.IOP.MDEC.SinkActive())
+			TraceLogging.IOP.MDEC.Write(" data %08X  %08X ", iopMemRead32((adr & 0x00FFFFFF) + (i * 4)), mdecArr2[i]);
 	}
 
 	HW_DMA1_CHCR &= ~0x01000000;

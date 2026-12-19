@@ -197,6 +197,7 @@ namespace PineDebug::Checkpoint
 			Error::SetString(error, "Invalid or changed disc executable.");
 			return false;
 		}
+		exe.digest = SHA256Digest::HashHex(elf.GetData().data(), elf.GetData().size());
 		catalog.digest = SHA256Digest::HashHex(catalog.state.data(), catalog.state.size());
 		s_catalog = std::move(catalog);
 		return true;
