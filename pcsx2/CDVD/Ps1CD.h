@@ -69,7 +69,10 @@ struct cdrStruct
 	u8 Irq;
 	u32 eCycle;
 
-	char Unused[4087];
+	// Stored in the original reserved bytes so an active transfer can be relocated.
+	u16 TransferLength;
+	u16 TransferRemaining;
+	char Unused[4083];
 };
 
 extern cdrStruct cdr;

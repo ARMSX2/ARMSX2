@@ -135,6 +135,7 @@ static __fi void StartReading(u32 type)
 	cdr.StatP &= ~STATUS_ERROR;
 	cdr.FirstSector = 1;
 	cdr.Readed = 0xff;
+	cdr.TransferRemaining = 0;
 	//DevCon.Warning("ReadN/ReadS delay: %d", sectorSeekReadDelay);
 	AddIrqQueue(READ_ACK, sectorSeekReadDelay);
 	sectorSeekReadDelay = shortSectorSeekReadDelay;
@@ -581,6 +582,7 @@ void cdrReadInterrupt()
 	{
 		DevCon.Warning("CD err");
 		std::memset(cdr.Transfer, 0, sizeof(cdr.Transfer));
+		cdr.TransferRemaining = 0;
 		cdr.Stat = DiskError;
 		cdr.StatP |= STATUS_ERROR;
 		cdr.Result[0] = cdr.StatP;
@@ -607,6 +609,7 @@ void cdrReadInterrupt()
 	}
 
 	cdr.Readed = 0;
+	cdr.TransferRemaining = 0;
 
 	if ((cdr.Transfer[4 + 2] & 0x80) && (cdr.Mode & 0x2))
 	{ // EOF
@@ -957,13 +960,14 @@ u8 cdrRead2(void)
 {
 	u8 ret;
 
-	if (cdr.Readed == 0)
+	if (cdr.Readed != 1 || !cdr.TransferRemaining)
 	{
 		ret = 0;
 	}
 	else
 	{
 		ret = *cdr.pTransfer++;
+		cdr.TransferRemaining--;
 	}
 
 	CDVD_LOG("CD2 Read: %x", ret);
@@ -1016,6 +1020,21 @@ u8 cdrRead3(void)
 	return psxHu8(0x1803);
 }
 
+static u16 SectorLength(int mode)
+{
+	switch (mode & 0x30)
+	{
+		case 0x00: return 2048;
+		case 0x10: return 2328;
+		default: return 2340;
+	}
+}
+
+static u32 SectorOffset(u16 length)
+{
+	return length == 2340 ? 0 : 12;
+}
+
 void cdrWrite3(u8 rt)
 {
 	CDVD_LOG("CD3 write: %x", rt);
@@ -1039,17 +1058,9 @@ void cdrWrite3(u8 rt)
 	if (rt == 0x80 && !(cdr.Ctrl & 0x1) && cdr.Readed == 0)
 	{
 		cdr.Readed = 1;
-		cdr.pTransfer = cdr.Transfer;
-
-		switch (cdr.Mode & 0x30)
-		{
-			case 0x10:
-			case 0x00:
-				cdr.pTransfer += 12;
-				break;
-			default:
-				break;
-		}
+		cdr.TransferLength = SectorLength(cdr.Mode);
+		cdr.TransferRemaining = cdr.TransferLength;
+		cdr.pTransfer = cdr.Transfer + SectorOffset(cdr.TransferLength);
 	}
 }
 
@@ -1069,11 +1080,14 @@ void psxDma3(u32 madr, u32 bcr, u32 chcr)
 				break;
 			}
 
-			cdsize = (bcr & 0xffff) * 4;
-			memcpy(iopPhysMem(madr), cdr.pTransfer, cdsize);
-			psxCpu->Clear(madr, cdsize / 4);
-			cdr.pTransfer += cdsize;
-
+			cdsize = std::min<u32>((bcr & 0xffff) * 4, cdr.TransferRemaining);
+			if (cdsize)
+			{
+				memcpy(iopPhysMem(madr), cdr.pTransfer, cdsize);
+				psxCpu->Clear(madr, (cdsize + 3) / 4);
+				cdr.pTransfer += cdsize;
+				cdr.TransferRemaining -= cdsize;
+			}
 			break;
 		case 0x41000200:
 			if (HW_DMA3_BCR_H16 == 0)
@@ -1103,11 +1117,42 @@ void cdrReset()
 	cdReadTime = (PSXCLK / 1757) * BIAS;
 }
 
+static void RestoreTransfer()
+{
+	if (cdr.Readed == 1)
+	{
+		if (!cdr.TransferLength)
+		{
+			// Legacy states carry only a pointer into the saving process.
+			cdr.TransferLength = SectorLength(cdr.Mode);
+			const uptr start = reinterpret_cast<uptr>(cdr.Transfer) + SectorOffset(cdr.TransferLength);
+			const uptr pos = reinterpret_cast<uptr>(cdr.pTransfer);
+			if (pos >= start && pos <= start + cdr.TransferLength)
+				cdr.TransferRemaining = static_cast<u16>(start + cdr.TransferLength - pos);
+			else
+				cdr.TransferLength = 0;
+		}
+
+		const u16 length = cdr.TransferLength;
+		if ((length == 2048 || length == 2328 || length == 2340) && cdr.TransferRemaining <= length)
+		{
+			cdr.pTransfer = cdr.Transfer + SectorOffset(length) + (length - cdr.TransferRemaining);
+			return;
+		}
+		cdr.Readed = 0;
+	}
+
+	cdr.pTransfer = cdr.Transfer;
+	cdr.TransferRemaining = 0;
+}
+
 bool SaveStateBase::cdrFreeze()
 {
 	if (!FreezeTag("cdrom"))
 		return false;
 
 	Freeze(cdr);
+	if (IsLoading())
+		RestoreTransfer();
 	return IsOkay();
 }
