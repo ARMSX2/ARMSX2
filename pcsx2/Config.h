@@ -1156,10 +1156,10 @@ struct Pcsx2Config
 		// that is already presenting the game, and the cheaper pipeline is what makes the
 		// feature pay for itself there. Falls back to 3.1 when the user's DLL predates 3.1p.
 		bool LsfgPerformance = true;
-		// LSFG's half-precision shader family. Off by default: phone GPUs run fp16 about twice as
-		// fast, but it needs shaderFloat16 on the device, which is asked for only while this is on
-		// (so turning it on takes effect when the next game starts), and drivers vary with fp16.
-		bool LsfgFp16 = false;
+		// LSFG's half-precision shader family. On by default, as in ARMSX3: phone GPUs run fp16 about
+		// twice as fast. It needs shaderFloat16 on the device, which is asked for only while this is
+		// on (so a change takes effect when the next game starts); a device without it runs fp32.
+		bool LsfgFp16 = true;
 		// Frame generation model: 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from
 		// Lossless Scaling 3.3 or later; with an older one LSFG 3.1 runs.
 		u8 LsfgModel = 0;

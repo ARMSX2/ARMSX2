@@ -786,10 +786,10 @@ data class GraphicsSettings(
      *  when the user's Lossless.dll predates 3.1p. */
     val lsfgPerformance: Boolean = true,
     /** EmuCore/GS/LsfgFp16 — LSFG's half-precision shader family, which phone GPUs run about
-     *  twice as fast. Off by default: it needs shaderFloat16 on the Vulkan device, which is only
-     *  asked for while this is on (so turning it on takes effect when the next game starts), and
-     *  drivers vary with fp16. The overlay's LSFG line says "fp16" while it is running. */
-    val lsfgFp16: Boolean = false,
+     *  twice as fast. On by default, as in ARMSX3. It needs shaderFloat16 on the Vulkan device,
+     *  which is only asked for while this is on (so a change takes effect when the next game
+     *  starts). The overlay's LSFG line says "fp16" while it is running. */
+    val lsfgFp16: Boolean = true,
     /** EmuCore/GS/LsfgModel — 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from Lossless
      *  Scaling 3.3 or later; with an older one the core runs LSFG 3.1. */
     val lsfgModel: Int = 0,
