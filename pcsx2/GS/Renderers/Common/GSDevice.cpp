@@ -1293,8 +1293,10 @@ void GSDevice::RenderHW(GSHWDrawConfig& config)
 		RowsOtherDraw();
 	// m_flushing: we are already inside Emit(), so this is a draw the backend is issuing
 	// on its own behalf. IsDSInRTActive: the caller is mid depth-as-colour sequence and
-	// will tear the temporary target down as soon as we return.
-	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() ||
+	// will tear the temporary target down as soon as we return. colclip_hw: the backend
+	// grows colclip_update_area in the caller's config, and the scheduler replays a copy,
+	// so a held draw's area would never reach the resolve.
+	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() || config.ps.colclip_hw ||
 		!GSPassScheduler::IsDeferrable(config))
 	{
 		FlushDeferredDraws();
@@ -1326,6 +1328,16 @@ bool GSDevice::DeferredDrawsReference(const GSTexture* tex) const
 void GSDevice::DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 {
 	m_rows_serial++;
+	// A backend without a row path of its own (no m_rows_defer: DoDrawRow is the default, DoRenderHW) draws a row
+	// exactly as RenderHW would, so with coalescing on it goes through RenderHW and the scheduler can hold it. Drawn
+	// below, it would flush the queue and start a pass of its own, and since most draws in a frame are state-table
+	// rows, coalescing would never get a run together on those backends (Metal: Dirge of Cerberus ~600 passes per
+	// frame with it on or off).
+	if (!m_rows_defer && GSConfig.CoalesceRenderPasses && !m_flushing)
+	{
+		RenderHW(config);
+		return;
+	}
 	// m_flushing: a row drawn while pending rows are recorded. The scheduler holds draws only with coalescing on, and
 	// the two would have to be ordered against each other: rows wait only with it off.
 	// Colour clipping is a state machine across draws that lives in the caller's configuration: the backend writes its
