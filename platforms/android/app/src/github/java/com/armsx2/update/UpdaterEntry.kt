@@ -703,8 +703,11 @@ private fun UpdateOfferOverlay(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
+                // The notes give way, not the buttons: on a short landscape screen (a 1080p handheld
+                // is about 540 dp tall) 380 dp of notes plus the title and buttons ran past the
+                // bottom, leaving Later's focus ring over the notes and Install off screen.
                 Column(
-                    Modifier.heightIn(max = 380.dp).verticalScroll(bodyScroll),
+                    Modifier.weight(1f, fill = false).heightIn(max = 380.dp).verticalScroll(bodyScroll),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                 ) {
                     if (blocks.isEmpty()) {
