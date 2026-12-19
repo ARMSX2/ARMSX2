@@ -1050,11 +1050,13 @@ mVUop(mVU_MFIR)
 		const xmm& Ft = mVU.regAlloc->allocReg(-1, _Ft_, _X_Y_Z_W);
 		if (_Is_ != 0)
 		{
-			mVU.regAlloc->moveVIToGPR(gprT1, _Is_, true); 
+			const xRegister32& regS = mVU.regAlloc->allocGPR(_Is_, -1);
+			xMOVSX(xRegister32(regS), xRegister16(regS));
 			// TODO: Broadcast instead
-			xMOVDZX(Ft, gprT1);
+			xMOVDZX(Ft, regS);
 			if (!_XYZW_SS)
 				mVUunpack_xyzw(Ft, Ft, 0);
+			mVU.regAlloc->clearNeeded(regS);
 		}
 		else
 		{
