@@ -3717,14 +3717,8 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	}
 }
 
-// Verbatim port of the x86 EE TrySwapDelaySlot decode/safety table
-// (pcsx2/x86/ix86-32/iR5900.cpp:901). This is a pure instruction-decode +
-// hazard check with NO codegen — it only decides whether the instruction in
-// the branch's delay slot can be safely hoisted ahead of the branch (so its
-// result is available when the branch evaluates its condition). Keep this in
-// lockstep with the x86 table (comments and all, including the dead `case 64`
-// quirk) so it can be diffed line-for-line on future re-syncs; behavioral
-// divergence from x86 here is a bug, not an arm64 optimization.
+// Hoisting must preserve the branch inputs and leave every read or write
+// of JALR's link register after the link write.
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 {
 	if (g_recompilingDelaySlot)
@@ -3797,6 +3791,8 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 		case 57: // SWC1
 		case 54: // LQC2
 		case 62: // SQC2
+			if (!allow_loadstore || (rd != 0 && rd == opcode_rs))
+				goto is_unsafe;
 			break;
 
 		case 0: // SPECIAL
@@ -3837,14 +3833,18 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 				case 62: // DSRL31
 				case 64: // DSRA32
 				{
-					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) || (rd != 0 && (rd == opcode_rs || rd == opcode_rt)))
+					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) ||
+						(rd != 0 && (rd == opcode_rs || rd == opcode_rt || rd == opcode_rd)))
 						goto is_unsafe;
 				}
 				break;
 
 				case 15: // SYNC
+					break;
 				case 26: // DIV
 				case 27: // DIVU
+					if (rd != 0 && (rd == opcode_rs || rd == opcode_rt))
+						goto is_unsafe;
 					break;
 
 				default:
@@ -3867,6 +3867,8 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 
 				case 4: // MTC0
 				case 6: // CTC0
+					if (rd != 0 && rd == opcode_rt)
+						goto is_unsafe;
 					break;
 
 				case 16: // TLB (technically would be safe, but we don't use it anyway)
@@ -3891,21 +3893,21 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 
 				case 4: // MTC1
 				case 6: // CTC1
+					if ((rd != 0 && rd == opcode_rt) || (opcode_rs == 6 && opcode_rd == 31 && _Opcode_ == 17))
+						goto is_unsafe;
+					break;
+
 				case 16: // S
 				{
 					const u32 funct = (opcode_encoded & 0x3F);
-					if (funct == 50 || funct == 52 || funct == 54) // C.EQ, C.LT, C.LE
-					{
-						// affects flags that we're comparing
+					// C.F, C.EQ, C.LT and C.LE update the condition tested by BC1.
+					if (_Opcode_ == 17 && (funct == 48 || funct == 50 || funct == 52 || funct == 54))
 						goto is_unsafe;
-					}
-				}
-					[[fallthrough]];
-
-				case 20: // W
-				{
 				}
 				break;
+
+				case 20: // W
+					break;
 
 				default:
 					goto is_unsafe;
@@ -3919,6 +3921,13 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 			{
 				case 8: // BC2XX
 					goto is_unsafe;
+
+				case 5: // QMTC2
+				case 6: // CTC2
+					if ((rd != 0 && rd == opcode_rt) ||
+						(_Opcode_ == 18 && opcode_rs == 6 && (opcode_rd == REG_CMSAR1 || opcode_rd == REG_FBRST)))
+						goto is_unsafe;
+					break;
 
 				case 1: // QMFC2
 				case 2: // CFC2
@@ -3950,7 +3959,8 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 				case 62: // PSRLW
 				case 63: // PSRAW
 				{
-					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) || (rd != 0 && rd == opcode_rd))
+					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) ||
+						(rd != 0 && (rd == opcode_rs || rd == opcode_rt || rd == opcode_rd)))
 						goto is_unsafe;
 				}
 				break;
