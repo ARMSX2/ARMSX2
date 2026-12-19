@@ -187,6 +187,9 @@ namespace GSLsfg
 		bool shade = false;
 		u32 shade_size[2] = {};
 		float shade_src[4] = {}; ///< left, top, right, bottom, in the chain's output
+		/// The size the game drew at, for the automatic motion detail, when [image] is not the game's
+		/// own (the finished screen, taken before the overlay); zero when it is.
+		u32 guest[2] = {};
 	};
 
 	/// Frame generation on the game's own image rather than the finished screen: copies [frame]

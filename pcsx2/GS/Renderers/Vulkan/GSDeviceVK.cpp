@@ -4063,6 +4063,40 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 void GSDeviceVK::EndPresent()
 {
+	// Frame generation on a present that is more than the plain blit (on a pre-rotated screen, every
+	// present): the finished screen is copied for it HERE, before the overlay goes on, and the overlay
+	// is drawn afresh onto each generated frame, as on the plain path. Copied after, the overlay was
+	// interpolated along with the game and smeared.
+	bool screen_captured = false;
+	if (GSLsfg::IsActive() && m_swap_chain && m_present_has_new_frame && !m_present_geometry.plain && GetCurrent())
+	{
+		VkCommandBuffer cmd = GetCurrentCommandBuffer();
+		vkCmdEndRenderPass(cmd);
+		GSTextureVK* const screen = m_swap_chain->GetCurrentTexture();
+		screen->TransitionToLayout(cmd, GSTextureVK::Layout::TransferSrc);
+		GSLsfg::GameFrame frame;
+		frame.image = screen->GetImage();
+		frame.src[2] = screen->GetWidth();
+		frame.src[3] = screen->GetHeight();
+		frame.draw[2] = static_cast<float>(screen->GetWidth());
+		frame.draw[3] = static_cast<float>(screen->GetHeight());
+		frame.guest[0] = static_cast<u32>(GetCurrent()->GetWidth());
+		frame.guest[1] = static_cast<u32>(GetCurrent()->GetHeight());
+		GSLsfg::CaptureGameFrame(cmd, &frame);
+		screen->TransitionToLayout(cmd, GSTextureVK::Layout::ColorAttachment);
+
+		const VkRenderPassBeginInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr,
+			GetRenderPass(screen->GetVkFormat(), VK_FORMAT_UNDEFINED, VK_ATTACHMENT_LOAD_OP_LOAD,
+				VK_ATTACHMENT_STORE_OP_STORE),
+			screen->GetFramebuffer(false),
+			{{0, 0}, {static_cast<u32>(screen->GetWidth()), static_cast<u32>(screen->GetHeight())}}, 0u, nullptr};
+		vkCmdBeginRenderPass(cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+		const VkViewport vp{0.0f, 0.0f, static_cast<float>(screen->GetWidth()),
+			static_cast<float>(screen->GetHeight()), 0.0f, 1.0f};
+		vkCmdSetViewport(cmd, 0, 1, &vp);
+		screen_captured = true;
+	}
+
 	RenderImGui();
 
 	VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
@@ -4106,7 +4140,7 @@ void GSDeviceVK::EndPresent()
 	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdatePresentation,
 	// in DoBeginPresent), which may replace the image copied into, and in this frame's command buffer,
 	// where the game texture's layout is tracked.
-	if (GSLsfg::IsActive())
+	if (GSLsfg::IsActive() && !screen_captured)
 	{
 		GSTextureVK* const current = static_cast<GSTextureVK*>(GetCurrent());
 		if (m_present_has_new_frame && m_present_geometry.plain && current)
@@ -7717,6 +7751,23 @@ bool GSDeviceVK::CompileImGuiPipeline()
 	}
 
 	Vulkan::SetObjectName(m_device, m_imgui_pipeline, "ImGui pipeline");
+	return true;
+}
+
+bool GSDeviceVK::OverlayPixelToSwapChain(float lx, float ly, float& px, float& py) const
+{
+	// RenderImGui's rotate_pixel, for frame generation's copy of the overlay.
+	const DisplayRotation rotation = GetPresentRotation();
+	if (rotation == DisplayRotation::Rot0)
+		return false;
+	const float phys_w = static_cast<float>(m_swap_chain ? m_swap_chain->GetImageWidth() : m_window_info.surface_width);
+	const float phys_h = static_cast<float>(m_swap_chain ? m_swap_chain->GetImageHeight() : m_window_info.surface_height);
+	const GSVector2i pres = GetPresentationSize();
+	float x = lx - static_cast<float>(pres.x) * 0.5f;
+	float y = static_cast<float>(pres.y) * 0.5f - ly;
+	RotateNDCForPresent(rotation, x, y);
+	px = x + phys_w * 0.5f;
+	py = phys_h * 0.5f - y;
 	return true;
 }
 

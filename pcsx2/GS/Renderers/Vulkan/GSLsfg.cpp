@@ -391,6 +391,8 @@ namespace GSLsfg
 		VkExtent2D s_capture_extent = {};
 		VkExtent2D s_peak_game = {};
 		bool s_captured = false;
+		/// The size the game drew the captured frame at, for the automatic motion detail.
+		VkExtent2D s_capture_guest = {};
 		float s_draw_rect[4] = {};
 		bool s_draw_linear = false;
 		/// The captured frame is the one the RetroArch shader chain ran on (GameFrame::shade): each
@@ -738,6 +740,8 @@ namespace GSLsfg
 			if (!push)
 				vkResetDescriptorPool(s_vk_device, slot.overlay_pool, 0);
 
+			float probe_x, probe_y;
+			const bool rotated = dev->OverlayPixelToSwapChain(0.0f, 0.0f, probe_x, probe_y);
 			u8* const vertices = slot.overlay_vertices.Mapped().data();
 			u8* const indices = slot.overlay_indices.Mapped().data();
 			u32 vertex_base = 0;
@@ -749,8 +753,15 @@ namespace GSLsfg
 			for (int n = 0; n < data->CmdLists.Size; n++)
 			{
 				const ImDrawList* const list = data->CmdLists[n];
-				std::memcpy(vertices + vertex_base * sizeof(ImDrawVert), list->VtxBuffer.Data,
-					sizeof(ImDrawVert) * static_cast<size_t>(list->VtxBuffer.Size));
+				ImDrawVert* const out = reinterpret_cast<ImDrawVert*>(vertices + vertex_base * sizeof(ImDrawVert));
+				std::memcpy(out, list->VtxBuffer.Data, sizeof(ImDrawVert) * static_cast<size_t>(list->VtxBuffer.Size));
+				// Turned as RenderImGui turns it on a rotated present, so the copy lands where the
+				// overlay of the real frame did.
+				if (rotated)
+				{
+					for (int i = 0; i < list->VtxBuffer.Size; i++)
+						dev->OverlayPixelToSwapChain(list->VtxBuffer[i].pos.x, list->VtxBuffer[i].pos.y, out[i].pos.x, out[i].pos.y);
+				}
 				std::memcpy(indices + index_base * sizeof(ImDrawIdx), list->IdxBuffer.Data,
 					sizeof(ImDrawIdx) * static_cast<size_t>(list->IdxBuffer.Size));
 
@@ -760,9 +771,20 @@ namespace GSLsfg
 					if (pcmd->UserCallback)
 						continue;
 
-					const GSVector4 clip = GSVector4::load<false>(&pcmd->ClipRect);
+					GSVector4 clip = GSVector4::load<false>(&pcmd->ClipRect);
 					if ((clip.zwzw() <= clip.xyxy()).mask() != 0)
 						continue;
+					if (rotated)
+					{
+						// The four corners turned, and their bounds: a quarter turn keeps the rect axis-aligned.
+						float cx[4], cy[4];
+						dev->OverlayPixelToSwapChain(clip.x, clip.y, cx[0], cy[0]);
+						dev->OverlayPixelToSwapChain(clip.z, clip.y, cx[1], cy[1]);
+						dev->OverlayPixelToSwapChain(clip.x, clip.w, cx[2], cy[2]);
+						dev->OverlayPixelToSwapChain(clip.z, clip.w, cx[3], cy[3]);
+						clip = GSVector4(std::min({cx[0], cx[1], cx[2], cx[3]}), std::min({cy[0], cy[1], cy[2], cy[3]}),
+							std::max({cx[0], cx[1], cx[2], cx[3]}), std::max({cy[0], cy[1], cy[2], cy[3]}));
+					}
 
 					if (const GSTextureVK* const tex = reinterpret_cast<const GSTextureVK*>(pcmd->GetTexID()))
 					{
@@ -1298,6 +1320,7 @@ namespace GSLsfg
 			VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
 		s_capture_extent = extent;
+		s_capture_guest = (frame->guest[0] && frame->guest[1]) ? VkExtent2D{frame->guest[0], frame->guest[1]} : extent;
 		std::copy(std::begin(frame->draw), std::end(frame->draw), s_draw_rect);
 		s_draw_linear = frame->linear;
 		s_shade = frame->shade && frame->shade_size[0] > 0 && frame->shade_size[1] > 0;
@@ -1404,7 +1427,7 @@ namespace GSLsfg
 			TransitionImage(slot.cmd, *s_capture.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
 				VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 			s_frame_gen->Process(*s_device, cmdbuf, *s_capture.image, s_gen_images[0].view, s_capture_extent,
-				s_format, s_capture_extent);
+				s_format, s_capture_guest);
 			s_last_run_extent = s_capture_extent;
 		}
 		else

@@ -907,6 +907,10 @@ public:
 	/// generation's own command buffer, not the device's). [in] is in SHADER_READ_ONLY_OPTIMAL and
 	/// [out] in COLOR_ATTACHMENT_OPTIMAL, where the chain leaves it. False when no chain is loaded,
 	/// or it failed: the caller shows the frame unshaded.
+	/// Where a pixel of the ImGui overlay lands on the swap chain image, turned as RenderImGui turns
+	/// it under a rotated present. Returns false, writing nothing, when the present is not turned.
+	bool OverlayPixelToSwapChain(float lx, float ly, float& px, float& py) const;
+
 	bool ShadeGeneratedFrame(VkCommandBuffer cmd, VkImage in, VkFormat in_format, u32 in_w, u32 in_h,
 		VkImage out, VkFormat out_format, u32 out_w, u32 out_h);
 
