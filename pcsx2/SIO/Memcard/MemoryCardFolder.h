@@ -351,7 +351,8 @@ public:
 	// Write any cached writes out to the file system now, rather than waiting out the
 	// post-write frame countdown -- which only advances while frames are being drawn, so a
 	// paused VM never reaches it.
-	void FlushNow();
+	// Returns false if the card is closed or the flush was aborted.
+	bool FlushNow();
 	// Checks whether the Memory Card is formatted.
 	bool IsFormatted() const;
 
@@ -501,7 +502,7 @@ protected:
 
 
 	// flush the whole cache to the internal data and/or host file system
-	void Flush();
+	bool Flush();
 
 	// flush a single page of the cache to the internal data and/or host file system
 	// a page that could not be written stays cached; returns false if the page was not cached

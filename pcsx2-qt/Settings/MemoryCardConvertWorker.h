@@ -18,10 +18,13 @@ public:
 	MemoryCardConvertWorker(QWidget* parent, MemoryCardType type, MemoryCardFileType fileType, const std::string& srcFileName, const std::string& destFileName);
 	~MemoryCardConvertWorker();
 
+	bool succeeded() const { return m_succeeded; }
+
 protected:
 	void runAsync() override;
 
 private:
+	bool m_succeeded = false;
 	MemoryCardType type;
 	MemoryCardFileType fileType;
 	std::string srcFileName;

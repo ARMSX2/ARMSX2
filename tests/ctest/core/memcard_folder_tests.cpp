@@ -20,6 +20,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -220,6 +221,63 @@ namespace
 		TestCard m_card;
 	};
 } // namespace
+
+TEST_F(FolderCardTest, ImportsCompactAndRawCards)
+{
+	for (const u32 stride : {512u, 528u})
+	{
+		const u32 size = FolderMemoryCard::TotalPages * stride;
+		std::vector<u8> source(size, 0xff);
+		for (u32 page = 0; page < FolderMemoryCard::TotalPages; page++)
+			m_card.ReadPage(page, source.data() + page * stride);
+
+		const fs::path dest = m_temp.Path() / std::to_string(stride);
+		TestCard imported;
+		imported.Open(dest.string(), {"", true, MemoryCardType::Folder}, 0, false, "", true);
+		ASSERT_TRUE(FileMcd_CopyToFolder(imported, source, [](u32) {}));
+		imported.Close();
+		EXPECT_FALSE(fs::exists(dest));
+
+		imported.Open(dest.string(), {"", true, MemoryCardType::Folder}, 0, false, "");
+		ASSERT_TRUE(imported.IsPresent());
+		u32 copied = 0;
+		ASSERT_TRUE(FileMcd_CopyToFolder(imported, source, [&](u32 n) { copied = n; }));
+		EXPECT_EQ(copied, size);
+		imported.Close();
+		EXPECT_EQ(ReadHostFile(dest / SAVE_DIR / "a.bin"), std::string(FILE_SIZE, '\x11'));
+	}
+}
+
+TEST_F(FolderCardTest, RejectsImportDuringABlockRewrite)
+{
+	std::vector<u8> source(FolderMemoryCard::TotalSizeRaw, 0xff);
+	for (u32 page = 0; page < FolderMemoryCard::TotalPages; page++)
+		m_card.ReadPage(page, source.data() + page * FolderMemoryCard::PageSizeRaw);
+
+	const u32 block = m_card.BlockOfDataCluster(kFileCluster);
+	constexpr u32 backup2 = 1022;
+	std::memcpy(source.data() + backup2 * FolderMemoryCard::BlockSizeRaw, &block, sizeof(block));
+
+	const fs::path dest = m_temp.Path() / "interrupted";
+	TestCard imported;
+	for (const bool simulate : {true, false})
+	{
+		imported.Open(dest.string(), {"", true, MemoryCardType::Folder}, 0, false, "", simulate);
+		ASSERT_TRUE(imported.IsPresent());
+		EXPECT_FALSE(FileMcd_CopyToFolder(imported, source, [](u32) {})) << "simulate = " << simulate;
+		imported.Close(false);
+		if (simulate)
+			EXPECT_FALSE(fs::exists(dest));
+	}
+}
+
+TEST_F(FolderCardTest, RejectsPartialImportBeforeWriting)
+{
+	const std::vector<u8> source(2 * 528 - 1);
+	EXPECT_FALSE(FileMcd_CopyToFolder(m_card, source, [](u32) {}));
+	EXPECT_FALSE(m_card.IsPageCached(0));
+	m_card.Close(false);
+}
 
 // A new file's data written before the FAT and directory entry that place it, with a flush in
 // between, reaches the host file once the entry is written.
@@ -503,7 +561,110 @@ TEST_F(FolderCardTest, FailedOpenIsReportedOnceAndRetriedAfterTheNextFlush)
 	EXPECT_EQ(PageString(page), std::string(sizeof(page), '\x11'));
 }
 
+class FileCardConversion : public testing::Test
+{
+protected:
+	ScopedTempDir dir;
+	decltype(EmuConfig.Mcd) slots{};
+	std::string previousDirectory;
+
+	void SetUp() override
+	{
+		std::swap(slots, EmuConfig.Mcd);
+		previousDirectory = std::exchange(EmuFolders::MemoryCards, dir.Path().string());
+		EmuConfig.Mcd[0] = {"card.bin", true, MemoryCardType::File};
+	}
+
+	void TearDown() override
+	{
+		FileMcd_EmuClose();
+		EmuFolders::MemoryCards = previousDirectory;
+		std::swap(slots, EmuConfig.Mcd);
+	}
+};
+
+TEST_F(FileCardConversion, GeneratesParityAndPreservesBothPages)
+{
+	std::string data(1024, '\0');
+	data[0] = 1;
+	data[511] = 1;
+	data[1023] = 42;
+	WriteHostFile(dir.Path() / "card.bin", data);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	u8 raw[2 * 528];
+	ASSERT_TRUE(FileMcd_Read(0, 0, raw, 0, sizeof(raw)));
+	// A single low bit in byte i gives column parity 0x70 and seven-bit lines i and ~i.
+	const u8 spare[] = {0x70, 0x00, 0x7f, 0x77, 0x7f, 0x7f, 0x77, 0x7f, 0x7f, 0x70, 0x7f, 0x00, 0xff, 0xff, 0xff, 0xff};
+	for (size_t i = 0; i < sizeof(spare); i++)
+		EXPECT_EQ(raw[512 + i], spare[i]) << i;
+	EXPECT_EQ(std::memcmp(raw + 528, data.data() + 512, 512), 0);
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin"), data);
+	EXPECT_FALSE(fs::exists(dir.Path() / "card.binx"));
+}
+
+TEST_F(FileCardConversion, PreservesExistingRawFileOnOpen)
+{
+	for (const size_t size : {1024u, 1025u})
+	{
+		WriteHostFile(dir.Path() / "card.bin", std::string(size, 'x'));
+		WriteHostFile(dir.Path() / "card.binx", "unsaved data");
+		FileMcd_EmuOpen();
+		EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(dir.Path() / "card.binx"), "unsaved data");
+	}
+}
+
+TEST_F(FileCardConversion, RejectsPartialPageWithoutTruncatingSource)
+{
+	const std::string data(1025, 'x');
+	WriteHostFile(dir.Path() / "card.bin", data);
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin").size(), data.size());
+}
+
+TEST_F(FileCardConversion, PreservesBothCardsWhenWritebackCannotStart)
+{
+	const std::string data(1024, 'x');
+	WriteHostFile(dir.Path() / "card.bin", data);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	WriteHostFile(dir.Path() / "card.bin.part", "existing file");
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin"), data);
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin.part"), "existing file");
+	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+}
+
 #ifndef _WIN32
+TEST_F(FileCardConversion, RejectsMissingRawPageWithoutReplacingSource)
+{
+	const std::string data(3 * 512, 'x');
+	WriteHostFile(dir.Path() / "card.bin", data);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	fs::resize_file(dir.Path() / "card.binx", 2 * 528);
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin"), data);
+	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+}
+
+TEST_F(FileCardConversion, RejectsPartialRawPageWithoutReplacingSource)
+{
+	const std::string data(1536, 'x');
+	WriteHostFile(dir.Path() / "card.bin", data);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	fs::resize_file(dir.Path() / "card.binx", 3 * 528 - 1);
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin").size(), data.size());
+	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+}
+
 TEST(CardMounts, FirstEnabledSlotOwnsTheFile)
 {
 	ScopedTempDir dir;
