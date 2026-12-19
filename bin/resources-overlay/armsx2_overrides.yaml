@@ -1551,6 +1551,16 @@ SCES-53326:
   speedHacks:
     instantVU1: 0 # Timed VU1: the game drops frames as the PS2 did, the emulator does not.
     iopThread: 1 # EE thread is the limit; see the block above.
+# SLES-51616 Virtua Fighter 4 Evolution (PAL). Fradzera, 2026-11-11, from its Pi 5 benches
+# bench-ps2-6 to bench-ps2-9 (frames written as the display received them).
+# - textureFiltering 2 (Bilinear PS2): under Bilinear (Forced) the tiled sky shows seams and the
+#   2D Sega and AM2 screens a grey frame round their images (filtered past their edge); under
+#   Bilinear (PS2) both are clean, and the fights hold the same 59.6 fps.
+# Measured with Bilinear (PS2) as the core option on ARMSX2 0aecc97c + Fradzera patches, OpenGL ES
+# 3.1, Mesa 26.0.1 v3d, Raspberry Pi 5.
+SLES-51616:
+  gsHWFixes:
+    textureFiltering: 2 # Bilinear (PS2): no seams in the sky, no frame round the 2D screens.
 SCPS-15097:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.

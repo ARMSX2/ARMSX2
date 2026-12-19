@@ -842,7 +842,7 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 			return (config.TriFilter == TriFiltering::Automatic || static_cast<int>(config.TriFilter) == value);
 
 		case GSHWFixId::TextureFiltering:
-			return (config.TextureFiltering == BiFiltering::PS2 || static_cast<int>(config.TextureFiltering) == value);
+			return (static_cast<int>(config.TextureFiltering) == value);
 
 		case GSHWFixId::SkipDrawStart:
 			return (config.SkipDrawStart == value);
@@ -1094,10 +1094,10 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 			{
 				if (value >= 0 && value <= static_cast<int>(BiFiltering::Forced_But_Sprite))
 				{
-					if (config.TextureFiltering == BiFiltering::PS2)
-						config.TextureFiltering = static_cast<BiFiltering>(value);
-					else if (!quiet && config.TextureFiltering != static_cast<BiFiltering>(value))
-						Console.Warning("GameDB: Game requires a different texture filter but it has been overridden by user setting.");
+					if (!quiet && config.TextureFiltering != static_cast<BiFiltering>(value))
+						Console.WriteLn("GameDB: The game's texture filter %d takes the place of %d.", value,
+							static_cast<int>(config.TextureFiltering));
+					config.TextureFiltering = static_cast<BiFiltering>(value);
 				}
 			}
 			break;
