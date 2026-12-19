@@ -13,6 +13,7 @@
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "Gif_Unit.h"
 #include "GSPace.h"
+#include "IPU/IPU.h"
 #include "MTGS.h"
 #include "VMManager.h"
 
@@ -323,6 +324,39 @@ TEST_F(VsyncPacket, AFieldWithNoDataGoesAtTheNextVblank)
 	Settle();
 	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
 	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+TEST_F(VsyncPacket, MovieKeepsTheCompletedPictureAcrossTemporaryDisplayWrites)
+{
+	const bool was_playing = std::exchange(FMVstarted, true);
+	const bool advanced = EmuConfig.GS.AdvancedFrameDisplay;
+	EmuConfig.GS.AdvancedFrameDisplay = false;
+	Write(GS_PMODE, 2);
+	Write(GS_DISPFB2, 120);
+
+	// The movie uses one buffer. The game's vblank handler also selects a gameplay
+	// buffer while it uploads the next picture, then restores the movie buffer.
+	for (int i = 0; i < 4; i++)
+	{
+		gsPostVsyncStart();
+		Write(GS_DISPFB2, 232);
+		if (i & 1)
+			gsVblankEnd();
+		SendData();
+		Write(GS_DISPFB2, 120);
+		MTGS::WaitGS(false);
+		EXPECT_EQ(ShownBuffers().second, 120u);
+		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	}
+
+	FMVstarted = false;
+	gsPostVsyncStart();
+	Write(GS_DISPFB2, 232);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers().second, 232u);
+	EmuConfig.GS.AdvancedFrameDisplay = advanced;
+	FMVstarted = was_playing;
 }
 
 // A swap in the vblank handler and nothing sent: the packet goes when the vblank ends. Without a swap it waits on.

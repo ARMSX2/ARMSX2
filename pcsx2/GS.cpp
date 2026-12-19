@@ -6,6 +6,7 @@
 #include "GSPace.h"
 #include "Config.h"
 #include "Gif_Unit.h"
+#include "IPU/IPU.h"
 #include "MTGS.h"
 #include "VMManager.h"
 #include "IopThread/SharedWord.h"
@@ -353,7 +354,10 @@ void gsPostVsyncStart()
 {
 	//gifUnit.FlushToMTGS();  // Needed for some (broken?) homebrew game loaders
 
-	MTGS::PostVsyncStart(!EmuConfig.GS.AdvancedFrameDisplay);
+	// During movie playback the vblank handler can select a gameplay buffer
+	// temporarily, even across a GIF upload. Sample the completed field before
+	// the handler runs. Gameplay still waits for the handler's buffer swap.
+	MTGS::PostVsyncStart(!EmuConfig.GS.AdvancedFrameDisplay && !FMVstarted);
 	s_display_written = false;
 }
 
