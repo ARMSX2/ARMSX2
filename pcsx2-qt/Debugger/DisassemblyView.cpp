@@ -468,15 +468,15 @@ void DisassemblyView::paintEvent(QPaintEvent* event)
 
 	if (QtHost::IsDarkApplicationTheme())
 	{
-		pcHighlight = QColor().fromRgbF(0.0f, 0.0f, 0.4f);
-		bpEnHighlight = QColor().fromRgbF(0.4f, 0.0f, 0.0f);
-		bpDisHighlight = QColor().fromRgbF(0.0f, 0.4f, 0.0f);
+		pcHighlight = QColor().fromRgbF(0.0, 0.0, 0.4);
+		bpEnHighlight = QColor().fromRgbF(0.4, 0.0, 0.0);
+		bpDisHighlight = QColor().fromRgbF(0.0, 0.4, 0.0);
 	}
 	else
 	{
-		pcHighlight = QColor().fromRgbF(0.4f, 0.4f, 0.8f);
-		bpEnHighlight = QColor().fromRgbF(0.8f, 0.2f, 0.2f);
-		bpDisHighlight = QColor().fromRgbF(0.2f, 0.8f, 0.2f);
+		pcHighlight = QColor().fromRgbF(0.4, 0.4, 0.8);
+		bpEnHighlight = QColor().fromRgbF(0.8, 0.2, 0.2);
+		bpDisHighlight = QColor().fromRgbF(0.2, 0.8, 0.2);
 	}
 	painter.fillRect(0, 0 * m_rowHeight, w, m_rowHeight, titleLineColor);
 	painter.drawText(2, 0 * m_rowHeight, w, m_rowHeight, Qt::AlignLeft, titleLineString);
