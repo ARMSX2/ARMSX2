@@ -403,8 +403,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
         }
         // Frame generation. Its own group above the speedhacks because it is not one: it
         // changes what is PRESENTED, not what is emulated, and it is the only row here that
-        // depends on a file the user has to supply. Github flavour only — the section
-        // returns immediately when BuildConfig.LSFG is false.
+        // depends on a file the user has to supply.
         SettingsDivider()
         com.armsx2.ui.common.LsfgSection(
             enabled = s.graphics.lsfgEnabled,

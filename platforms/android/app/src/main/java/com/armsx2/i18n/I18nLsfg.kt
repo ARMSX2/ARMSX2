@@ -1,10 +1,7 @@
 package com.armsx2.i18n
 
 /**
- * Frame-generation strings, github flavour only.
- *
- * The play source set has an empty map of the same name, so these are absent from the Play build
- * rather than present-but-unreachable. [EN] merges whichever one is in scope.
+ * Frame-generation strings, merged into [EN]. In both flavours.
  */
 internal val LSFG_EN: Map<String, String> = mapOf(
     "perf.lsfg.label" to "Frame Generation (LSFG)",

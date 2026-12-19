@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.armsx2.BuildConfig
 import com.armsx2.i18n.str
 import com.armsx2.ui.settings.IntSliderRow
 import com.armsx2.ui.settings.SegmentedRow
@@ -57,17 +56,8 @@ import java.io.File
  * BIOS is. Absent that file the feature stays off, and the dialog below says so before
  * anything is enabled rather than after it silently fails.
  *
- * ## Github flavour only
- *
- * This file lives in the github source set; the play one has a stub of the same name, so the Play
- * build does not CONTAIN it. That is a stronger claim than the [BuildConfig.LSFG] check below,
- * which stops the rows being drawn and does nothing about the code or its strings shipping. The
- * guard is kept anyway so a future caller that forgets cannot turn it on.
- *
- * [BuildConfig.LSFG] is false in the Play build and the whole section compiles out of it —
- * the native side is not there either (ARMSX2_ENABLE_LSFG is off, so GSLsfg answers
- * NOT_COMPILED_IN), and build-play-aab.sh fails the build if the ported frame-generation code ever
- * appears in the bundle.
+ * In both flavours (Play too, since 2026-12-19). build-play-aab.sh fails a bundle whose core or
+ * dex has lost it.
  */
 
 /** Mirrors the native `GSLsfg::Unavailable` ordinals. Kept in the same order as the C++
@@ -120,7 +110,6 @@ fun LsfgSection(
     onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
-    if (!BuildConfig.LSFG) return
 
     val context = LocalContext.current
     val flowAuto = str("perf.lsfg.flowScale.auto")
@@ -472,7 +461,6 @@ fun LsfgEmulationCard(
     onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
-    if (!BuildConfig.LSFG) return
     com.armsx2.ui.emulation.SectionCard(str("perf.lsfg.label")) {
         LsfgSection(enabled, multiplier, dllPath, performance, fp16, flowScale, targetRate, model, onModel, onChange)
     }
