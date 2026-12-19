@@ -417,7 +417,8 @@ void EmuThread::run()
 
 			case VMState::Running:
 				m_event_loop->processEvents(QEventLoop::AllEvents);
-				VMManager::Execute();
+				if (VMManager::GetState() == VMState::Running)
+					VMManager::Execute();
 				continue;
 
 			case VMState::Resetting:

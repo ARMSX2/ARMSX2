@@ -272,6 +272,22 @@ namespace
 	};
 } // namespace
 
+TEST_F(PadScriptRuntime, DebuggerSeesQueuedAndPublishedPadHolds)
+{
+	EXPECT_FALSE(PadScript::IsBusy());
+	PadScript::SetPad(0, Pressed({PadDualshock2::PAD_CIRCLE}));
+	EXPECT_TRUE(PadScript::IsBusy());
+	PadScript::OnVsync();
+	PadScript::SetPad(0, std::nullopt);
+	EXPECT_TRUE(PadScript::IsBusy());
+	PadScript::OnVsync();
+	EXPECT_FALSE(PadScript::IsBusy());
+	PadScript::StartScript(Parse("0 1 cross\n"), true);
+	EXPECT_TRUE(PadScript::IsBusy());
+	PadScript::StopScript();
+	EXPECT_FALSE(PadScript::IsBusy());
+}
+
 // The vsync a line names is the vsync its state first reaches the pad, counted from the savestate load, and the
 // state at frame 0 is in place before the game runs at all.
 TEST_F(PadScriptRuntime, ALineReachesThePadAtTheVsyncItNames)

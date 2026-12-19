@@ -6,68 +6,200 @@
 #include "Memory.h"
 #include "VMManager.h"
 
-std::vector<std::unique_ptr<BiosThread>> getEEThreads()
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <optional>
+#include <span>
+
+namespace
 {
-	if (!VMManager::HasValidVM() || CurrentBiosInformation.eeThreadListAddr == 0)
-		return {};
+	using Ram = std::span<const u8>;
+	using Threads = std::vector<std::unique_ptr<BiosThread>>;
 
-	const u32 start = CurrentBiosInformation.eeThreadListAddr & 0x3fffff;
-
-	std::vector<std::unique_ptr<BiosThread>> threads;
-	for (int tid = 0; tid < 256; tid++)
+	bool Contains(size_t capacity, u32 address, size_t size)
 	{
-		EEInternalThread* internal = static_cast<EEInternalThread*>(
-			PSM(start + tid * sizeof(EEInternalThread)));
-
-		if (internal && internal->status != (int)ThreadStatus::THS_BAD)
-			threads.emplace_back(std::make_unique<EEThread>(tid, *internal));
+		return address < capacity && size <= capacity - address;
 	}
 
+	template <typename T = u32>
+	T Read(Ram ram, u32 address)
+	{
+		T result;
+		std::memcpy(&result, ram.data() + address, sizeof(result));
+		return result;
+	}
+
+	// Both kernels materialize a pointer in v0. ADDIU sign extends its low
+	// half, unlike ORI. Verify both registers before using the immediates.
+	std::optional<u32> LoadAddress(Ram ram, u32 pc)
+	{
+		const u32 high = Read(ram, pc);
+		const u32 low = Read(ram, pc + 4);
+		if ((high >> 16) != 0x3c02)
+			return {};
+		if ((low >> 16) == 0x2442)
+			return (high << 16) + static_cast<s16>(low);
+		if ((low >> 16) == 0x3442)
+			return (high << 16) | static_cast<u16>(low);
+		return {};
+	}
+
+	bool ValidStatus(u32 status)
+	{
+		switch (static_cast<ThreadStatus>(status))
+		{
+			case ThreadStatus::THS_RUN:
+			case ThreadStatus::THS_READY:
+			case ThreadStatus::THS_WAIT:
+			case ThreadStatus::THS_SUSPEND:
+			case ThreadStatus::THS_WAIT_SUSPEND:
+			case ThreadStatus::THS_DORMANT:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	std::optional<u32> EETable(Ram kernel)
+	{
+		std::optional<u32> result;
+		for (u32 pc = 0; pc + 28 <= kernel.size(); pc += 4)
+		{
+			if (std::memcmp(kernel.data() + pc, ThreadListInstructions, sizeof(ThreadListInstructions)) != 0)
+				continue;
+			// The loop initializes the status member, eight bytes into the first record.
+			const auto status = LoadAddress(kernel, pc + 20);
+			if (!status || *status < 0x80010008 || *status >= 0x80020008 || *status % 4)
+				continue;
+			if (result)
+				return {};
+			result = *status - 0x80000000 - offsetof(EEInternalThread, status);
+		}
+		return result;
+	}
+
+	std::optional<u32> IOPHead(Ram ram)
+	{
+		std::optional<u32> result;
+		for (u32 table = 0; table + 0x24 <= ram.size(); table += 4)
+		{
+			// The thbase export table's fourth function returns the manager.
+			// Import tables use the same name but have jump stubs instead of pointers.
+			if (std::memcmp(ram.data() + table + 12, "thbase\0", 8) != 0 || Read(ram, table) == 0x41e00000)
+				continue;
+			const u16 version = Read<u16>(ram, table + 8);
+			const u32 fn = Read(ram, table + 0x20);
+			if ((version >> 8) != 1 || !fn || fn % 4 || !Contains(ram.size(), fn, 16))
+				continue;
+			const auto manager = LoadAddress(ram, fn);
+			if (!manager || !*manager || *manager % 4 || Read(ram, fn + 8) != 0x03e00008 || Read(ram, fn + 12))
+				continue;
+			const u32 offset = version > 0x101 ? 0x430 : 0x42c;
+			if (result || !Contains(ram.size(), *manager, offset + 4))
+				return {};
+			result = Read(ram, *manager + offset);
+		}
+		return result;
+	}
+} // namespace
+
+std::vector<std::unique_ptr<BiosThread>> getEEThreads()
+{
+	if (VMManager::GetState() != VMState::Paused || !eeMem)
+		return {};
+
+	// Loading a checkpoint can skip the kernel's startup syscalls. Discover
+	// the table on demand and keep no guest pointers between stops.
+	constexpr u32 kernel_size = 0x5000 + 24;
+	const std::vector<u8> kernel(eeMem->Main, eeMem->Main + kernel_size);
+	const auto start = EETable(kernel);
+	std::array<EEInternalThread, 256> table;
+	if (!start || !Contains(Ps2MemSize::ExposedRam, *start, sizeof(table)))
+		return {};
+	std::memcpy(table.data(), eeMem->Main + *start, sizeof(table));
+
+	Threads threads;
+	u32 running = 0;
+	for (u32 tid = 0; tid < table.size(); ++tid)
+	{
+		const auto& thread = table[tid];
+		if (!thread.status)
+			continue;
+		if (!ValidStatus(thread.status) || thread.currentPriority < 0 || thread.currentPriority > 128 ||
+			thread.entry % 4 || thread.resumeAddr % 4)
+			return {};
+		// Slot zero is the idle thread. Its context can be a kernel sentinel
+		// instead of a saved frame on a user stack.
+		if (tid != 0)
+		{
+			if (!thread.entry || thread.stackSize <= 0 || !Contains(Ps2MemSize::ExposedRam, thread.stackMem, thread.stackSize))
+				return {};
+			// Only a switched-out thread has an authoritative saved context.
+			const auto state = static_cast<ThreadStatus>(thread.status);
+			if (state != ThreadStatus::THS_RUN && state != ThreadStatus::THS_DORMANT &&
+				(!thread.regCtx || thread.regCtx % 16 || thread.regCtx < thread.stackMem ||
+					!Contains(thread.stackSize, thread.regCtx - thread.stackMem, sizeof(EEInternalCtx))))
+				return {};
+		}
+		running += thread.status == static_cast<int>(ThreadStatus::THS_RUN);
+		threads.emplace_back(std::make_unique<EEThread>(tid, thread));
+	}
+	if (running != 1)
+		return {};
 	return threads;
 }
 
 std::vector<std::unique_ptr<BiosThread>> getIOPThreads()
 {
-	if (!VMManager::HasValidVM() || CurrentBiosInformation.iopThreadListAddr == 0)
+	if (VMManager::GetState() != VMState::Paused || !iopMem)
 		return {};
 
-	std::vector<std::unique_ptr<BiosThread>> threads;
+	// The export table, list links and saved contexts can all be in different
+	// parts of IOP RAM. Follow only offsets in this copy, never I/O handlers.
+	const u32 capacity = Ps2MemSize::ExposedIopRam;
+	const std::vector<u8> ram(iopMem->Main, iopMem->Main + capacity);
+	const auto head = IOPHead(ram);
+	if (!head)
+		return {};
 
-	u32 item = iopMemRead32(CurrentBiosInformation.iopThreadListAddr);
-
-	for (int i = 0; item != 0; i++)
+	Threads threads;
+	u32 running = 0;
+	for (u32 item = *head; item; item = Read(ram, item + 0x24))
 	{
-		if (i > 1000)
+		if (threads.size() == 256 || item % 4 || !Contains(capacity, item, 0x44) || Read<u16>(ram, item + 8) != 0x7f01)
 			return {};
-
 		IOPInternalThread data{};
+		data.tid = Read<u16>(ram, item + 0xa);
+		data.status = ram[item + 0xc];
+		data.initPriority = Read<u16>(ram, item + 0xe);
+		data.regCtx = Read(ram, item + 0x10);
+		data.waitstate = Read<u16>(ram, item + 0x1c);
+		data.waitId = Read(ram, item + 0x20);
+		data.entrypoint = Read(ram, item + 0x38);
+		data.stacMem = Read(ram, item + 0x3c);
+		data.stackSize = Read(ram, item + 0x40);
 
-		u16 tag = iopMemRead16(item + 0x8);
-		if (tag != 0x7f01)
-		{
-			// something went wrong
+		if (!ValidStatus(data.status) || data.initPriority > 127 || data.entrypoint % 4 ||
+			!data.stackSize || !Contains(capacity, data.stacMem, data.stackSize))
 			return {};
+		// A repeated thread ID also detects a cyclic list.
+		if (std::any_of(threads.begin(), threads.end(), [&](const auto& thread) { return thread->TID() == data.tid; }))
+			return {};
+		if (data.regCtx)
+		{
+			if (data.regCtx % 4 || data.regCtx < data.stacMem || !Contains(data.stackSize, data.regCtx - data.stacMem, 0x90))
+				return {};
+			data.PC = Read(ram, data.regCtx + 0x8c);
 		}
-
-		data.stacMem = iopMemRead32(item + 0x3c);
-		data.stackSize = iopMemRead32(item + 0x40);
-		data.status = iopMemRead8(item + 0xc);
-		data.tid = iopMemRead16(item + 0xa);
-		data.entrypoint = iopMemRead32(item + 0x38);
-		data.waitstate = iopMemRead16(item + 0x1c);
-		data.waitId = iopMemRead32(item + 0x20);
-		data.initPriority = iopMemRead16(item + 0xe);
-
-		data.regCtx = iopMemRead32(item + 0x10);
-
-		data.PC = iopMemRead32(data.regCtx + 0x8c);
-
+		else if (data.status != static_cast<u32>(ThreadStatus::THS_DORMANT))
+			return {};
+		running += data.status == static_cast<u32>(ThreadStatus::THS_RUN);
 		threads.emplace_back(std::make_unique<IOPThread>(data));
-
-		item = iopMemRead32(item + 0x24);
 	}
-
-
+	if (running != 1)
+		return {};
 	return threads;
 }
 

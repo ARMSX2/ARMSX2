@@ -34,6 +34,8 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "PINE.h"
+#include "DebugTools/PineMachine.h"
+#include "DebugTools/PineSession.h"
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
@@ -568,6 +570,7 @@ void VMManager::SetState(VMState state)
 		SPU2::SetOutputPaused(paused);
 		if (!paused)
 			IopThread::OnVmPaused(false);
+		PineDebug::OnPauseChanged(paused);
 		Achievements::OnVMPaused(paused);
 
 		UpdateInhibitScreensaver(!paused && EmuConfig.InhibitScreensaver);
@@ -2437,6 +2440,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	// (or make it thread-local, but that seems silly.)
 	Host::CancelGameListRefresh();
 
+	PineDebug::Invalidate();
 	s_state.store(VMState::Initializing, std::memory_order_release);
 	s_vm_thread_handle = Threading::ThreadHandle::GetForCallingThread();
 	Host::OnVMStarting();
@@ -2830,6 +2834,10 @@ static void RestoreLimiterTimerSlack();
 
 void VMManager::Shutdown(bool save_resume_state)
 {
+	const bool discard = PineDebug::Dirty();
+	if (discard)
+		save_resume_state = false;
+	PineDebug::Invalidate();
 #ifdef __ANDROID__
 	PanelSync::Stop();
 #endif
@@ -2872,7 +2880,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	}
 
 	GSPace::OnShutdown();
-	Autosave::OnShutdown();
+	Autosave::OnShutdown(discard);
 
 	// end input recording before clearing state
 	if (g_InputRecording.isActive())
@@ -2935,7 +2943,7 @@ void VMManager::Shutdown(bool save_resume_state)
 
 	if (GSDumpReplayer::IsReplayingDump())
 		GSDumpReplayer::Shutdown();
-	else
+	else if (!discard)
 		cdvdSaveNVRAM();
 
 	if (Arcade::IsActive())
@@ -2991,8 +2999,16 @@ void VMManager::Reset()
 		return;
 	}
 
+	if (PineDebug::Dirty())
+	{
+		Host::RequestVMShutdown(false, false, false);
+		return;
+	}
+
 	if (!Achievements::ConfirmSystemReset())
 		return;
+
+	PineDebug::Invalidate();
 
 	// Re-enforce hardcode mode constraints if we're now enabling it.
 	if (!GSDumpReplayer::IsReplayingDump() && Achievements::ResetHardcoreMode(false))
@@ -3138,6 +3154,12 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 #ifdef __ANDROID__
 	PanelSync::Retrain();
 #endif
+	if (PineDebug::Dirty())
+	{
+		Error::SetStringView(error, "Close the edited debugger session before loading a state.");
+		return false;
+	}
+	PineDebug::Invalidate();
 	Host::OnSaveStateLoading(filename);
 
 	if (!SaveState_UnzipFromDisk(filename, error))
@@ -3167,6 +3189,12 @@ void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip
 	if (GSDumpReplayer::IsReplayingDump())
 	{
 		error_callback(TRANSLATE_STR("VMManager", "Cannot save state while replaying a GS dump."));
+		return;
+	}
+	if (PineDebug::Dirty())
+	{
+		if (error_callback)
+			error_callback("Cannot save an edited debugger session.");
 		return;
 	}
 
@@ -3786,6 +3814,10 @@ bool VMManager::IsFrameAdvancing()
 
 bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 {
+	if (PineDebug::Dirty())
+		return false;
+	PineDebug::Invalidate();
+
 	// Reopens the disc backend and writes the CDVD tray state, which the IOP's CDVD code reads.
 	IopThread::VmHold iop_hold;
 
@@ -4261,6 +4293,33 @@ void VMManager::ClampRuntimeConfigToAvailableCPUProviders()
 	}
 }
 
+namespace
+{
+	// Only the CPU thread touches this queue, including when it pumps host events at vsync.
+	bool s_inside_execution = false;
+	std::atomic<void (*)()> s_interrupt_execution{nullptr};
+	std::atomic_bool s_boundary_requested{false};
+	std::vector<std::function<void()>> s_after_execution;
+}
+
+void VMManager::RunAtExecutionBoundary(std::function<void()> task)
+{
+	Host::RunOnCPUThread([task = std::move(task)]() mutable {
+		if (!s_inside_execution)
+		{
+			task();
+			return;
+		}
+
+		s_after_execution.push_back(std::move(task));
+		Cpu->ExitExecution();
+	});
+	// An EE that no longer reaches vsync cannot pump the callback itself.
+	s_boundary_requested.store(true);
+	if (const auto interrupt = s_interrupt_execution.load())
+		interrupt();
+}
+
 void VMManager::Execute()
 {
 	// Check for interpreter<->recompiler switches.
@@ -4273,8 +4332,20 @@ void VMManager::Execute()
 		vtlb_ResetFastmem();
 	}
 
-	// Execute until we're asked to stop.
-	Cpu->Execute();
+	s_inside_execution = true;
+	s_interrupt_execution.store(Cpu->ExitExecution);
+	// A post between the last host pump and publishing the interrupt must also get a turn.
+	if (!s_boundary_requested.exchange(false))
+		Cpu->Execute();
+	s_interrupt_execution.store(nullptr, std::memory_order_release);
+	s_inside_execution = false;
+	if (!s_after_execution.empty())
+	{
+		auto tasks = std::move(s_after_execution);
+		s_after_execution.clear();
+		for (auto& task : tasks)
+			task();
+	}
 }
 
 void VMManager::IdlePollUpdate()
@@ -4760,6 +4831,7 @@ void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
 
 void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
+	PineDebug::CheckPolicy();
 #ifdef __ANDROID__
 	// Android's live Turbo multiplier comes from the slider. Neither a settings
 	// reload nor an ELF change should replace it with the INI default.
@@ -4948,6 +5020,7 @@ void VMManager::EnforceAchievementsChallengeModeSettings()
 		return;
 	}
 
+	PineDebug::RevokeForPolicy();
 	static constexpr auto ClampSpeed = [](float& rate) {
 		if (rate > 0.0f && rate < 1.0f)
 			rate = 1.0f;

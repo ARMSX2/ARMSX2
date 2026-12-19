@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "BuildVersion.h"
+#include "PINE.h"
+#include "PineWire.h"
+#include "StubHostTasks.h"
+#include "SIO/Pad/PadScript.h"
+#include "common/ScopedGuard.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+
+#ifdef __linux__
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
+
+namespace
+{
+	using Bytes = std::vector<uint8_t>;
+
+	TEST(PineWire, RefusesOversizedStatsBatchBeforeFirstWrite)
+	{
+		Bytes frame = {PineWire::MsgWrite8, 1, 0, 0, 0, 42};
+		frame.insert(frame.end(), 2000, PineWire::MsgGetStats);
+		EXPECT_FALSE(PineWire::Decode(frame, 4).has_value());
+	}
+
+	TEST(PineWire, EveryLegacyOpcodeAndTruncation)
+	{
+		const Bytes string = {2, 0, 0, 0, 0x1e, 1};
+		const std::array<Bytes, 30> arguments = {{
+			Bytes(4),
+			Bytes(4),
+			Bytes(4),
+			Bytes(4),
+			Bytes(5),
+			Bytes(6),
+			Bytes(8),
+			Bytes(12),
+			{},
+			{1},
+			{2},
+			{},
+			{},
+			{},
+			{},
+			{},
+			{},
+			Bytes(8),
+			Bytes(12),
+			{},
+			Bytes(8),
+			Bytes(8),
+			Bytes(8),
+			string,
+			Bytes(8),
+			string,
+			Bytes(6),
+			Bytes(6),
+			{},
+			string,
+		}};
+
+		Bytes batch;
+		for (uint8_t op = 0; op < arguments.size(); ++op)
+		{
+			SCOPED_TRACE(static_cast<unsigned>(op));
+			const Bytes& args = arguments[op];
+			batch.push_back(op);
+			for (uint8_t byte : args)
+			{
+				EXPECT_FALSE(PineWire::Decode(batch, 16));
+				batch.push_back(byte);
+			}
+			const auto decoded = PineWire::Decode(batch, 16);
+			ASSERT_TRUE(decoded);
+			ASSERT_EQ(decoded->commands.size(), op + 1u);
+			EXPECT_EQ(decoded->commands.back().op, op);
+		}
+		for (uint8_t invalid : {0x1e, 0x1f, 0xff})
+		{
+			batch.push_back(invalid);
+			EXPECT_FALSE(PineWire::Decode(batch, 16));
+			batch.pop_back();
+		}
+	}
+
+	TEST(PineWire, BoundsAndUnalignedFields)
+	{
+		EXPECT_FALSE(PineWire::Decode({}, 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes{0x11, 0xff, 0xff, 0xff, 0xff}, 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes{0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes(112500, 0xf), 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes(30000, 8), 16));
+		Bytes writes = {7, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 6, 0x1e};
+		const auto decoded = PineWire::Decode(writes, 16);
+		ASSERT_TRUE(decoded);
+		EXPECT_EQ(decoded->commands.front().number, 0x04030201u);
+		EXPECT_EQ(decoded->commands.front().value, 0x1e06050403020100ull);
+	}
+
+	TEST(PineWire, DebuggerBodyAndReplyHaveExactlyOneVersionByte)
+	{
+		Bytes request = {0x1e, 1, '{', '}'};
+		const auto decoded = PineWire::Decode(request, 16);
+		ASSERT_TRUE(decoded);
+		EXPECT_EQ(decoded->json, "{}");
+		EXPECT_TRUE(decoded->commands.empty());
+		EXPECT_FALSE(PineWire::Decode(Bytes{0x1e}, 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes{0x1e, 1}, 16));
+		EXPECT_FALSE(PineWire::Decode(Bytes{0x1e, 2, '{', '}'}, 16));
+		request.resize(65538, ' ');
+		EXPECT_TRUE(PineWire::Decode(request, 16));
+		request.push_back(' ');
+		EXPECT_FALSE(PineWire::Decode(request, 16));
+
+		EXPECT_EQ(PineWire::DebugReply("{}"), (Bytes{8, 0, 0, 0, 0, 1, '{', '}'}));
+		EXPECT_EQ(PineWire::DebugReply(""), (Bytes{5, 0, 0, 0, 0xff}));
+		EXPECT_EQ(PineWire::DebugReply(std::string(65537, 'x')), (Bytes{5, 0, 0, 0, 0xff}));
+	}
+
+#ifdef __linux__
+	class PineSocket : public testing::Test
+	{
+	protected:
+		int slot = 30000 + (getpid() % 30000);
+		std::vector<int> clients;
+
+		void SetUp() override
+		{
+			StubHost::TakeCpuThreadTasks();
+			ASSERT_FALSE(PINEServer::IsInitialized());
+			ASSERT_TRUE(PINEServer::Initialize(slot));
+		}
+
+		void TearDown() override
+		{
+			PINEServer::Deinitialize();
+			for (int fd : clients)
+				close(fd);
+		}
+
+		int Connect()
+		{
+			const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+			const std::string path = std::string(runtime ? runtime : "/tmp") + "/pcsx2.sock." + std::to_string(slot);
+			sockaddr_un addr = {};
+			addr.sun_family = AF_UNIX;
+			if (path.size() >= sizeof(addr.sun_path))
+				return -1;
+			std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+			int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			if (fd < 0)
+				return -1;
+			clients.push_back(fd);
+			const timeval timeout = {2, 0};
+			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+			setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+			return connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 ? fd : -1;
+		}
+
+		static void Send(int fd, const Bytes& data)
+		{
+			ASSERT_EQ(send(fd, data.data(), data.size(), MSG_NOSIGNAL), static_cast<ssize_t>(data.size()));
+		}
+
+		static void Expect(int fd, const Bytes& expected)
+		{
+			Bytes reply(expected.size());
+			ASSERT_EQ(recv(fd, reply.data(), reply.size(), MSG_WAITALL), static_cast<ssize_t>(reply.size()));
+			EXPECT_EQ(reply, expected);
+		}
+
+		static std::vector<StubHost::CpuThreadTask> WaitForWork()
+		{
+			for (int i = 0; i < 200; ++i)
+			{
+				auto pending = StubHost::TakeCpuThreadTasks();
+				if (!pending.empty())
+					return pending;
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			return {};
+		}
+
+		static Bytes Version()
+		{
+			const std::string version = std::string("ARMSX2 ") + BuildVersion::GitRev;
+			Bytes reply;
+			PineWire::Append(reply, version.size() + 10, 4);
+			reply.push_back(0);
+			PineWire::Append(reply, version.size() + 1, 4);
+			reply.insert(reply.end(), version.begin(), version.end());
+			reply.push_back(0);
+			return reply;
+		}
+	};
+
+	TEST_F(PineSocket, IdleAndPartialPeersDoNotBlockCoalescedFrames)
+	{
+		ASSERT_GE(Connect(), 0);
+		const int slow = Connect();
+		ASSERT_GE(slow, 0);
+		Send(slow, {5, 0});
+		const int active = Connect();
+		ASSERT_GE(active, 0);
+		const Bytes version = Version();
+		for (int i = 0; i < 100; ++i)
+		{
+			Send(active, {5, 0, 0, 0, 8, 5, 0, 0, 0, 8});
+			Expect(active, version);
+			Expect(active, version);
+		}
+		Send(slow, {0, 0, 8});
+		Expect(slow, version);
+		Send(slow, {100, 0, 0, 0, 7});
+	}
+
+	TEST_F(PineSocket, LargeReplySurvivesBackpressure)
+	{
+		const int stalled = Connect();
+		ASSERT_GE(stalled, 0);
+		const Bytes version = Version();
+		const size_t count = 440000 / (version.size() - 5);
+		Bytes request;
+		PineWire::Append(request, count + 4, 4);
+		request.insert(request.end(), count, 8);
+		Send(stalled, request);
+		const int active = Connect();
+		ASSERT_GE(active, 0);
+		Send(active, {5, 0, 0, 0, 8});
+		Expect(active, version);
+
+		Bytes expected;
+		PineWire::Append(expected, 5 + count * (version.size() - 5), 4);
+		expected.push_back(0);
+		for (size_t i = 0; i < count; ++i)
+			expected.insert(expected.end(), version.begin() + 5, version.end());
+		Expect(stalled, expected);
+		Send(stalled, {5, 0, 0, 0, 8});
+		Expect(stalled, version);
+	}
+
+	TEST_F(PineSocket, InvalidLengthClosesOnlyThatConnection)
+	{
+		for (const auto& header : {Bytes{3, 0, 0, 0}, Bytes{0xff, 0xff, 0xff, 0xff}})
+		{
+			const int fd = Connect();
+			ASSERT_GE(fd, 0);
+			Send(fd, header);
+			uint8_t byte;
+			EXPECT_EQ(recv(fd, &byte, 1, 0), 0);
+		}
+		const int fd = Connect();
+		ASSERT_GE(fd, 0);
+		Send(fd, {4, 0, 0, 0, 5, 0, 0, 0, 8});
+		Expect(fd, {5, 0, 0, 0, 0xff});
+		Expect(fd, Version());
+	}
+
+	TEST_F(PineSocket, MalformedSuffixNeverEnqueuesItsPrefix)
+	{
+		const int fd = Connect();
+		ASSERT_GE(fd, 0);
+		for (int i = 0; i < 100; ++i)
+		{
+			Send(fd, {13, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0x1e, 1, '{'});
+			Expect(fd, {5, 0, 0, 0, 0xff});
+		}
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+		Send(fd, {9, 0, 0, 0, 0x1e, 1, '{', '}', 8});
+		Expect(fd, {5, 0, 0, 0, 0xff});
+		Send(fd, {8, 0, 0, 0, 0x1e, 2, '{', '}', 5, 0, 0, 0, 8});
+		Expect(fd, {5, 0, 0, 0, 0xff});
+		Expect(fd, Version());
+	}
+
+	TEST_F(PineSocket, FileInputErrorsCannotEchoPrivateBytes)
+	{
+		char path[] = "/tmp/pine-script-XXXXXX";
+		const int file = mkstemp(path);
+		ASSERT_GE(file, 0);
+		ScopedGuard cleanup([&] {
+			close(file);
+			unlink(path);
+		});
+		const char contents[] = "private-file-contents";
+		ASSERT_EQ(write(file, contents, sizeof(contents) - 1), static_cast<ssize_t>(sizeof(contents) - 1));
+
+		// Submit version + file-based script as one batch and hold the CPU callback.
+		const int fd = Connect();
+		ASSERT_GE(fd, 0);
+		Bytes command;
+		PineWire::Append(command, 12 + std::strlen(path), 4);
+		command.insert(command.end(), {8, 0x1a, 1, 1});
+		PineWire::Append(command, std::strlen(path), 4);
+		command.insert(command.end(), path, path + std::strlen(path));
+		Send(fd, command);
+		auto pending = WaitForWork();
+		ASSERT_EQ(pending.size(), 1u);
+		const int competing = Connect();
+		ASSERT_GE(competing, 0);
+		Send(competing, {5, 0, 0, 0, 0x0f});
+		Expect(competing, {5, 0, 0, 0, 0xff});
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+		pending.front().function();
+
+		const auto version = Version();
+		const std::string error = R"({"ok":false,"error":"invalid pad script file"})";
+		Bytes reply;
+		PineWire::Append(reply, version.size() + error.size() + 5, 4);
+		reply.insert(reply.end(), version.begin() + 4, version.end());
+		PineWire::Append(reply, error.size() + 1, 4);
+		reply.insert(reply.end(), error.begin(), error.end());
+		reply.push_back(0);
+		Expect(fd, reply);
+	}
+
+	TEST_F(PineSocket, ShutdownCancelsQueuedCpuWork)
+	{
+		const int fd = Connect();
+		ASSERT_GE(fd, 0);
+		ASSERT_FALSE(PadScript::IsBusy());
+		// Arm a script for the next state load. A callback surviving restart would
+		// keep the new listener busy even before the VM gets its first vsync.
+		Send(fd, {16, 0, 0, 0, 0x1a, 2, 0, 5, 0, 0, 0, '0', ' ', 'e', 'n', 'd'});
+		auto pending = WaitForWork();
+		ASSERT_EQ(pending.size(), 1u);
+		EXPECT_FALSE(pending.front().block);
+		PINEServer::Deinitialize();
+		ASSERT_TRUE(PINEServer::Initialize(slot));
+		pending.front().function();
+		EXPECT_FALSE(PadScript::IsBusy());
+		const int fresh = Connect();
+		ASSERT_GE(fresh, 0);
+		Send(fresh, {5, 0, 0, 0, 8});
+		Expect(fresh, Version());
+	}
+#endif
+} // namespace

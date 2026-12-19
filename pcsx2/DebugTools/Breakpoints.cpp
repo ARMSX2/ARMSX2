@@ -317,6 +317,12 @@ bool CBreakPoints::IsAddressBreakPoint(BreakPointCpu cpu, u32 addr, bool* enable
 	return true;
 }
 
+bool CBreakPoints::IsPineBreakpoint(BreakPointCpu cpu, u32 addr)
+{
+	const size_t bp = FindBreakpoint(cpu, addr);
+	return bp != INVALID_BREAKPOINT && breakPoints_[bp].pine && breakPoints_[bp].enabled;
+}
+
 bool CBreakPoints::IsTempBreakPoint(BreakPointCpu cpu, u32 addr)
 {
 	const size_t bp = FindBreakpoint(cpu, addr, true, true);
@@ -669,6 +675,55 @@ void CBreakPoints::ClearAllMemChecks()
 	}
 }
 
+bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary)
+{
+	if (end)
+	{
+		if (FindMemCheck(cpu, start, end) != INVALID_MEMCHECK)
+			return false;
+		cleanupMemChecks_.clear();
+		MemCheck& check = memChecks_.emplace_back();
+		check.cpu = cpu;
+		check.start = start;
+		check.end = end;
+		check.memCond = access;
+		check.result = MEMCHECK_BREAK;
+		check.pine = true;
+	}
+	else
+	{
+		if (FindBreakpoint(cpu, start) != INVALID_BREAKPOINT)
+			return false;
+		BreakPoint& point = breakPoints_.emplace_back();
+		point.cpu = cpu;
+		point.addr = start;
+		point.enabled = true;
+		point.temporary = temporary;
+		point.stepping = temporary;
+		point.pine = true;
+	}
+	return true;
+}
+
+void CBreakPoints::RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary)
+{
+	if (end)
+	{
+		const size_t index = FindMemCheck(cpu, start, end);
+		if (index != INVALID_MEMCHECK && memChecks_[index].pine)
+		{
+			cleanupMemChecks_.clear();
+			memChecks_.erase(memChecks_.begin() + index);
+		}
+	}
+	else
+	{
+		const size_t index = FindBreakpoint(cpu, start, true, temporary);
+		if (index != INVALID_BREAKPOINT && breakPoints_[index].pine)
+			breakPoints_.erase(breakPoints_.begin() + index);
+	}
+}
+
 void CBreakPoints::SetSkipFirst(BreakPointCpu cpu, u32 pc)
 {
 	if (cpu == BREAKPOINT_EE)
@@ -685,9 +740,9 @@ void CBreakPoints::SetSkipFirst(BreakPointCpu cpu, u32 pc)
 
 u32 CBreakPoints::CheckSkipFirst(BreakPointCpu cpu, u32 cmpPc)
 {
-	if (cpu == BREAKPOINT_EE && breakSkipFirstAtEE_ == r5900Debug.getPC())
+	if (cpu == BREAKPOINT_EE && breakSkipFirstAtEE_ == standardizeBreakpointAddress(cmpPc))
 		return breakSkipFirstAtEE_;
-	else if (cpu == BREAKPOINT_IOP && breakSkipFirstAtIop_ == r3000Debug.getPC())
+	else if (cpu == BREAKPOINT_IOP && breakSkipFirstAtIop_ == cmpPc)
 		return breakSkipFirstAtIop_;
 	return 0;
 }
@@ -696,7 +751,7 @@ void CBreakPoints::ClearSkipFirst(BreakPointCpu cpu)
 {
 	if((cpu & BREAKPOINT_EE) != 0)
 		pendingClearSkipFirstAtEE_ = true;
-	else if ((cpu & BREAKPOINT_IOP) != 0)
+	if ((cpu & BREAKPOINT_IOP) != 0)
 		pendingClearSkipFirstAtIop_ = true;
 	
 	if(cpu == BREAKPOINT_IOP_AND_EE)
@@ -710,9 +765,9 @@ void CBreakPoints::CommitClearSkipFirst(BreakPointCpu cpu)
 		pendingClearSkipFirstAtEE_ = false;
 		breakSkipFirstAtEE_ = 0;
 	}
-	else if ((cpu & BREAKPOINT_IOP) != 0 && pendingClearSkipFirstAtIop_)
+	if ((cpu & BREAKPOINT_IOP) != 0 && pendingClearSkipFirstAtIop_)
 	{
-		pendingClearSkipFirstAtIop_ = true;
+		pendingClearSkipFirstAtIop_ = false;
 		breakSkipFirstAtIop_ = 0;
 	}
 }

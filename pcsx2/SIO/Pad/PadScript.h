@@ -151,6 +151,9 @@ namespace PadScript
 	/// {"frame":..,"script":{..},"record":{..},"held":[..]}
 	std::string StatusJson();
 
+	/// Includes changes waiting for the next vsync and scripts armed for a load.
+	bool IsBusy();
+
 	// ---- The CPU thread ------------------------------------------------------------------------------
 
 	/// At every vsync, after the host's input has been polled.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "BuildVersion.h"
+#include "Achievements.h"
 #include "Common.h"
 #include "Host.h"
 #include "Elfheader.h"
@@ -17,7 +18,10 @@
 #include "SIO/Pad/PadScript.h"
 #include "PINE.h"
 #include "VMManager.h"
-#include "vtlb.h"
+#include "PineWire.h"
+#include "DebugTools/PineMachine.h"
+#include "DebugTools/PineSession.h"
+#include "common/ScopedGuard.h"
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/FPControl.h"
@@ -26,58 +30,26 @@
 #include "common/SettingsWrapper.h"
 #include "common/Threading.h"
 
+#include <algorithm>
 #include <atomic>
-#include <cstdio>
+#include <chrono>
 #include <cstdlib>
+#include <future>
+#include <memory>
 #include <mutex>
-#include <span>
-#include <sys/types.h>
 #include <thread>
 
 #include "fmt/format.h"
 
-#if defined(_WIN32)
-#define read_portable(a, b, c) (recv(a, (char*)b, c, 0))
-#define write_portable(a, b, c) (send(a, (const char*)b, c, 0))
-#define safe_close_portable(a) \
-	do \
-	{ \
-		if ((a) >= 0) \
-		{ \
-			closesocket((a)); \
-			(a) = INVALID_SOCKET; \
-		} \
-	} while (0)
+#ifdef _WIN32
 #include "common/RedtapeWindows.h"
 #include <WinSock2.h>
-#elif defined(__linux__) || defined(__FreeBSD__)
-#define read_portable(a, b, c) (read(a, b, c))
-#define write_portable(a, b, c) (send(a, b, c, MSG_NOSIGNAL))
-#define safe_close_portable(a) \
-	do \
-	{ \
-		if ((a) >= 0) \
-		{ \
-			close((a)); \
-			(a) = -1; \
-		} \
-	} while (0)
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
 #else
-#define read_portable(a, b, c) (read(a, b, c))
-#define write_portable(a, b, c) (write(a, b, c))
-#define safe_close_portable(a) \
-	do \
-	{ \
-		if ((a) >= 0) \
-		{ \
-			close((a)); \
-			(a) = -1; \
-		} \
-	} while (0)
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #endif
@@ -139,240 +111,35 @@ static bool InitializeWinsock()
 
 namespace PINEServer
 {
+	using namespace PineWire;
+	using namespace std::chrono_literals;
+
 	static std::thread s_thread;
 	static int s_slot;
-
-	// Two independent splits meet here, which is why the guards differ. The socket HANDLE type is
-	// a Windows API question -- SOCKET is an opaque handle there, a file descriptor everywhere
-	// else -- while the socket NAME only exists when the transport is a Unix socket, and Android
-	// is POSIX with no socket name at all.
+	static std::atomic_bool s_end{true};
 #ifdef _WIN32
-	// windows claim to have support for AF_UNIX sockets but that is a blatant lie,
-	// their SDK won't even run their own examples, so we go on TCP sockets.
-	static SOCKET s_sock = INVALID_SOCKET;
-	// the message socket used in thread's accept().
-	static SOCKET s_msgsock = INVALID_SOCKET;
+	using Socket = SOCKET;
 #else
-	static int s_sock = -1;
-	// the message socket used in thread's accept().
-	static int s_msgsock = -1;
+	using Socket = int;
 #endif
-
+	static Socket s_sock = PINE_INVALID_SOCKET;
 #ifndef PINE_TCP_TRANSPORT
-	// absolute path of the socket. Stored in XDG_RUNTIME_DIR, if unset /tmp
 	static std::string s_socket_name;
 #endif
 
-	// Whether the socket processing thread should stop executing/is stopped.
-	static std::atomic_bool s_end{true};
-
-	/**
-	 * Maximum memory used by an IPC message request.
-	 * Equivalent to 50,000 Write64 requests.
-	 */
-#define MAX_IPC_SIZE 650000
-
-	/**
-	 * Maximum memory used by an IPC message reply.
-	 * Equivalent to 50,000 Read64 replies.
-	 */
-#define MAX_IPC_RETURN_SIZE 450000
-
-	/**
-	 * IPC return buffer.
-	 * A preallocated buffer used to store all IPC replies.
-	 * to the size of 50.000 MsgWrite64 IPC calls.
-	 */
-	static std::vector<u8> s_ret_buffer;
-
-	/**
-	 * IPC messages buffer.
-	 * A preallocated buffer used to store all IPC messages.
-	 */
-	static std::vector<u8> s_ipc_buffer;
-
-	/**
-	 * IPC Command messages opcodes.
-	 * A list of possible operations possible by the IPC.
-	 * Each one of them is what we call an "opcode" and is the first
-	 * byte sent by the IPC to differentiate between commands.
-	 */
-	enum IPCCommand : unsigned char
-	{
-		MsgRead8 = 0, /**< Read 8 bit value to memory. */
-		MsgRead16 = 1, /**< Read 16 bit value to memory. */
-		MsgRead32 = 2, /**< Read 32 bit value to memory. */
-		MsgRead64 = 3, /**< Read 64 bit value to memory. */
-		MsgWrite8 = 4, /**< Write 8 bit value to memory. */
-		MsgWrite16 = 5, /**< Write 16 bit value to memory. */
-		MsgWrite32 = 6, /**< Write 32 bit value to memory. */
-		MsgWrite64 = 7, /**< Write 64 bit value to memory. */
-		MsgVersion = 8, /**< Returns ARMSX2 version. */
-		MsgSaveState = 9, /**< Saves a savestate. */
-		MsgLoadState = 0xA, /**< Loads a savestate. */
-		MsgTitle = 0xB, /**< Returns the game title. */
-		MsgID = 0xC, /**< Returns the game ID. */
-		MsgUUID = 0xD, /**< Returns the game UUID. */
-		MsgGameVersion = 0xE, /**< Returns the game verion. */
-		MsgStatus = 0xF, /**< Returns the emulator status. */
-
-		// ARMSX2-local extensions. Upstream PINE stops at 0xF; these are private to
-		// this fork, so a generic PINE client will simply never send them.
-		MsgGetStats = 0x10, /**< Returns host-side performance statistics as JSON. */
-		MsgGetSetting = 0x11, /**< Reads a setting by section/key. */
-		MsgSetSetting = 0x12, /**< Writes a setting by section/key and applies it. */
-		MsgFrameAdvance = 0x13, /**< Advances a paused VM by one frame. */
-		MsgGSDump = 0x14, /**< Records a GS dump of the next N frames. */
-		MsgGetEffectiveSetting = 0x15, /**< Reads what a setting is actually running as. */
-
-		// Big Picture from outside, for scripted clients with no display (see ImGui/FullscreenUIShot.h).
-		// All work with no VM running. Each replies [u32 size][JSON, NUL-terminated]:
-		// {"ok":true,...} or {"ok":false,"error":"..."}; a malformed request fails the command.
-		MsgUIScreenshot = 0x16, /**< [u32 path_len][path .png][u32 settle_frames] Draws that many frames, writes the next; needs --headless. */
-		MsgUIOpenPage = 0x17, /**< [u32 name_len][name] Opens a Big Picture page, e.g. "settings:graphics". */
-		MsgUIWaitFrames = 0x18, /**< [u32 frames][u32 timeout_ms] Waits for that many presents (0 ms = 30 s). */
-
-		// Pad input (SIO/Pad/PadScript.h): states take effect at a vsync, counted in emulated frames. Each replies
-		// [u32 size][JSON, NUL-terminated] with "ok" and, when it is false, an "error". A truncated request fails
-		// the command.
-		MsgPadSet = 0x19, /**< [u32 len][text] "<pad> <buttons> [<lx> <ly> <rx> <ry>]" holds a pad, "<pad> release" lets go. */
-		MsgPadScript = 0x1A, /**< [u8 action][u8 source][u32 len][bytes] action 0 stop, 1 start, 2 start at the next savestate load; source 0 text, 1 file path. */
-		MsgPadRecord = 0x1B, /**< [u8 action][u8 pad mask][u32 len][path] action 0 stop, 1 start, 2 start at the next savestate load; mask 0 is every DualShock 2. */
-		MsgPadStatus = 0x1C, /**< The frame count since the last savestate load, the script, the recording and the held pads. */
-
-		// Thread observation and forced placement (Placement/ThreadObserver.h). [u32 len][text]: "trace on|off",
-		// "window", "mask <thread> <hex>", "helpers <hex>", "clear [<thread>|helpers]". Replies [u32 size][JSON].
-		MsgPlacement = 0x1D,
-
-		MsgUnimplemented = 0xFF /**< Unimplemented IPC message. */
-	};
-
 	static_assert(MsgUIScreenshot == FullscreenUIShot::OpScreenshot && MsgUIOpenPage == FullscreenUIShot::OpOpenPage &&
-					  MsgUIWaitFrames == FullscreenUIShot::OpWaitFrames,
-		"PINE opcodes and FullscreenUIShot.h disagree");
+				  MsgUIWaitFrames == FullscreenUIShot::OpWaitFrames);
 
-	/**
-	 * Emulator status enum.
-	 * A list of possible emulator statuses.
-	 */
-	enum EmuStatus : uint32_t
+	// The save-state error callback is destroyed on success too. Keep the grant busy until
+	// the worker drops its last copy, including when a queue is discarded during shutdown.
+	struct Deferred
 	{
-		Running = 0, /**< Game is running */
-		Paused = 1, /**< Game is paused */
-		Shutdown = 2 /**< Game is shutdown */
+		~Deferred() { PineDebug::EndDeferred(); }
 	};
-
-	/**
-	 * IPC message buffer.
-	 * A list of all needed fields to store an IPC message.
-	 */
-	struct IPCBuffer
-	{
-		int size; /**< Size of the buffer. */
-		std::vector<u8> buffer; /**< Buffer. */
-	};
-
-	/**
-	 * IPC result codes.
-	 * A list of possible result codes the IPC can send back.
-	 * Each one of them is what we call an "opcode" or "tag" and is the
-	 * first byte sent by the IPC to differentiate between results.
-	 */
-	enum IPCResult : unsigned char
-	{
-		IPC_OK = 0, /**< IPC command successfully completed. */
-		IPC_FAIL = 0xFF /**< IPC command failed to complete. */
-	};
-
-	// Thread used to relay IPC commands.
-	void MainLoop();
-	void ClientLoop();
-
-	/**
-	 * Internal function, Parses an IPC command.
-	 * buf: buffer containing the IPC command.
-	 * buf_size: size of the buffer announced.
-	 * ret_buffer: buffer that will be used to send the reply.
-	 * return value: IPCBuffer containing a buffer with the result
-	 *               of the command and its size.
-	 */
-	static IPCBuffer ParseCommand(std::span<u8> buf, std::vector<u8>& ret_buffer, u32 buf_size);
-
-	/**
-	 * Formats an IPC buffer
-	 * ret_buffer: return buffer to use.
-	 * size: size of the IPC buffer.
-	 * return value: buffer containing the status code allocated of size
-	 */
-	static std::vector<u8>& MakeOkIPC(std::vector<u8>& ret_buffer, uint32_t size);
-	static std::vector<u8>& MakeFailIPC(std::vector<u8>& ret_buffer, uint32_t size);
-
-	/**
-	 * Initializes an open socket for IPC communication.
-	 */
-	bool AcceptClient();
-
-	/**
-	 * Converts a primitive value to bytes in little endian
-	 * res_vector: the vector to modify
-	 * res: the value to convert
-	 * i: where to insert it into the vector
-	 * NB: implicitely inlined
-	 */
-	template <typename T>
-	static void ToResultVector(std::vector<u8>& res_vector, T res, int i)
-	{
-		memcpy(&res_vector[i], (char*)&res, sizeof(T));
-	}
-
-	/**
-	 * Converts bytes in little endian to a primitive value
-	 * span: the span to convert
-	 * i: where to load it from the span
-	 * return value: the converted value
-	 * NB: implicitely inlined
-	 */
-	template <typename T>
-	static T FromSpan(std::span<u8> span, int i)
-	{
-		return *(T*)(&span[i]);
-	}
-
-	/**
-	 * Ensures an IPC message isn't too big.
-	 * return value: false if checks failed, true otherwise.
-	 */
-	static inline bool SafetyChecks(u32 command_len, int command_size, u32 reply_len, int reply_size = 0, u32 buf_size = MAX_IPC_SIZE - 1)
-	{
-		return !((command_len + command_size) > buf_size ||
-				 (reply_len + reply_size) >= MAX_IPC_RETURN_SIZE);
-	}
-
-	/**
-	 * Reads a length-prefixed ([u32 len][len bytes], no NUL) string argument, advancing
-	 * buf_cnt past it. Returns false if the declared length runs off the end of the
-	 * request, in which case the caller must fail the command.
-	 */
-	static bool ReadLengthPrefixedString(std::span<u8> buf, u32& buf_cnt, u32 buf_size, std::string* out)
-	{
-		if ((buf_cnt + 4) > buf_size)
-			return false;
-
-		const u32 len = FromSpan<u32>(buf, buf_cnt);
-		buf_cnt += 4;
-
-		// Bound the allocation by what the request could actually contain.
-		if (len > buf_size || (buf_cnt + len) > buf_size)
-			return false;
-
-		out->assign(reinterpret_cast<const char*>(&buf[buf_cnt]), len);
-		buf_cnt += len;
-		return true;
-	}
 
 	/**
 	 * What BuildStatsJson reads on the GS thread: the texture cache's memory and the device's name and driver.
-	 * Written by the GS thread, read by the PINE thread, under `mutex`.
+	 * Written by the GS thread, read by the CPU thread, under `mutex`.
 	 */
 	struct GSThreadStats
 	{
@@ -406,11 +173,11 @@ namespace PINEServer
 	}
 
 	/**
-	 * Builds the host-side statistics document. Called on the PINE thread.
+	 * Builds the host-side statistics document. Called on the CPU thread.
 	 *
-	 * PerformanceMetrics and g_perfmon are plain scalar reads -- racy against the GS
-	 * thread but benign, since every field is an independently-meaningful number and a
-	 * torn sample only costs one stale stat. GSgetStats/GSgetMemoryStats are NOT safe
+	 * Legacy performance counters are approximate. The GS thread can advance
+	 * PerformanceMetrics and g_perfmon between reads, so clients cannot use
+	 * them as a stopped debugger snapshot. GSgetStats/GSgetMemoryStats are unsafe
 	 * here: they dereference g_texture_cache and g_gs_device, which are GS-thread
 	 * owned, so the texture-cache memory figures are gathered via RunOnGSThread.
 	 */
@@ -423,18 +190,8 @@ namespace PINEServer
 		std::string gs_memory, device_name, driver_info;
 		if (MTGS::IsOpen())
 		{
-			// The MTGS ring is single-producer: m_WritePos is owned by the EE/CPU
-			// thread, so only it may push packets. RunOnGSThread pushes a packet, and
-			// WaitGS drains the ring -- calling them from the PINE thread makes a second
-			// producer that races the EE thread's own ring writes, desyncing the
-			// pending-packet count. That lost-wakeup-deadlocks the EE thread (parked in
-			// WaitGS waiting for empty) against the GS thread (asleep in WaitForWork on
-			// no work). Marshal onto the CPU thread first -- the legitimate producer.
-			//
-			// Only the first query waits for the sample. Waiting on every one held the EE
-			// thread until the GS thread had drained its whole queue, every time a client
-			// polled (twice a second), which can make a frame late. After the first, a query
-			// queues the next sample and answers with the last one.
+			// Only the first query drains the queue. Subsequent queries return the last sample
+			// and request a refresh without stalling emulation.
 			bool have;
 			{
 				std::unique_lock lock(s_gs_stats.mutex);
@@ -442,21 +199,17 @@ namespace PINEServer
 			}
 			if (!have)
 			{
-				Host::RunOnCPUThread(
-					[]() {
-						MTGS::RunOnGSThread(SampleGSThreadStats);
-						MTGS::WaitGS(false);
-					},
-					true);
+				MTGS::RunOnGSThread(SampleGSThreadStats);
+				MTGS::WaitGS(false);
 			}
 			else if (!s_gs_stats.pending.exchange(true, std::memory_order_acq_rel))
 			{
-				Host::RunOnCPUThread([]() {
-					if (MTGS::IsOpen())
-						MTGS::RunOnGSThread(SampleGSThreadStats);
-					else
-						s_gs_stats.pending.store(false, std::memory_order_release);
-				});
+				if (PineDebug::BeginDeferred())
+				{
+					MTGS::RunOnGSThread([job = std::make_shared<Deferred>()]() { SampleGSThreadStats(); });
+				}
+				else
+					s_gs_stats.pending.store(false, std::memory_order_release);
 			}
 			std::unique_lock lock(s_gs_stats.mutex);
 			gs_memory = s_gs_stats.gs_memory;
@@ -553,21 +306,6 @@ namespace PINEServer
 		return out;
 	}
 
-	/**
-	 * Appends [u32 size][str, NUL-terminated] to the reply. False if it does not fit.
-	 */
-	static bool AppendStringReply(std::vector<u8>& ret_buffer, u32& ret_cnt, u32 buf_cnt, u32 buf_size, const std::string& str)
-	{
-		const u32 size = static_cast<u32>(str.size()) + 1;
-		if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size))
-			return false;
-		ToResultVector(ret_buffer, size, ret_cnt);
-		ret_cnt += 4;
-		memcpy(&ret_buffer[ret_cnt], str.c_str(), size);
-		ret_cnt += size;
-		return true;
-	}
-
 	static std::string PadErrorJson(std::string_view error)
 	{
 		return fmt::format("{{\"ok\":false,\"error\":\"{}\"}}", JsonEscape(error));
@@ -602,7 +340,13 @@ namespace PINEServer
 		std::vector<PadScript::Event> events;
 		std::string error;
 		if (!PadScript::ParseScript(text, &events, &error))
+		{
+			// Diagnostics may contain entire tokens. A path supplied by a peer
+			// must not turn the script parser into a file reader.
+			if (source == 1)
+				return PadErrorJson("invalid pad script file");
 			return PadErrorJson(error);
+		}
 
 		const size_t count = events.size();
 		const u32 last_frame = events.empty() ? 0 : events.back().frame;
@@ -641,7 +385,7 @@ namespace PINEServer
 		{
 			// Serialise a copy, so nothing the wrapper does can reach the live config. The FPCR
 			// backup matches every other Pcsx2Config round-trip in the tree: the struct carries FP
-			// control state, and this runs on the PINE thread, whose FPCR is its own to restore.
+			// control state, and this runs on the CPU thread, whose FPCR is its own to restore.
 			FPControlRegisterBackup fpcr_backup(FPControlRegister::GetDefault());
 			Pcsx2Config snapshot = EmuConfig;
 			SettingsSaveWrapper wrapper(effective_si);
@@ -678,11 +422,6 @@ namespace PINEServer
 	 * `frames` is zero -- the same pair of actions the GSDumpMultiFrame hotkey binds to press
 	 * and release. `path` may be empty for the usual auto-named file under the snapshots
 	 * folder. Returns false only if there is no GS to dump, which fails the command.
-	 *
-	 * Marshalled the same way as BuildStatsJson and for the same reason: the MTGS ring is
-	 * single-producer and the PINE thread is not that producer, so pushing a packet from
-	 * here races the EE thread's own writes and can deadlock the two of them. Hop to the CPU
-	 * thread, push from there, and block until the GS thread has taken the request.
 	 *
 	 * The reply describes the request, not a finished file. The dump is opened on the next
 	 * VSync and a multi-frame dump is closed some frames after that, so a client that waits
@@ -731,47 +470,473 @@ namespace PINEServer
 		std::string base;
 		const char* reason = "";
 
-		Host::RunOnCPUThread(
-			[&]() {
-				MTGS::RunOnGSThread([&]() {
-					if (frames == 0)
-					{
-						GSStopGSDump();
-						stopped = true;
-						return;
-					}
+		MTGS::RunOnGSThread([&]() {
+			if (frames == 0)
+			{
+				GSStopGSDump();
+				stopped = true;
+				return;
+			}
 
-					if (GSIsDumpRecording())
-					{
-						reason = "already recording";
-						return;
-					}
+			if (GSIsDumpRecording())
+			{
+				reason = "already recording";
+				return;
+			}
 
-					// Resolve the auto-name here rather than leaving it to QueueSnapshot, so the
-					// reply can name the exact file the client is about to wait for.
-					base = path.empty() ? GSGetBaseSnapshotFilename() : path;
-					queued = GSQueueSnapshot(base + ".png", frames);
-					if (!queued)
-					{
-						reason = "snapshot pending";
-						return;
-					}
-				});
-				MTGS::WaitGS(false);
-			},
-			true);
-
+			// Resolve the auto-name here rather than leaving it to QueueSnapshot, so the
+			// reply can name the exact file the client is about to wait for.
+			base = path.empty() ? GSGetBaseSnapshotFilename() : path;
+			queued = GSQueueSnapshot(base + ".png", frames);
+			if (!queued)
+			{
+				reason = "snapshot pending";
+				return;
+			}
+		});
+		MTGS::WaitGS(false);
 		*reply = fmt::format(
 			"{{\"queued\":{},\"stopped\":{},\"frames\":{},\"path\":\"{}\",\"reason\":\"{}\"}}",
 			queued ? "true" : "false", stopped ? "true" : "false", frames,
 			queued ? JsonEscape(GSDumpBundle::ZipPath(base)) : std::string(), reason);
 		return true;
 	}
+
+	static std::string_view VersionString()
+	{
+		static const std::string version = fmt::format("ARMSX2 {}", BuildVersion::GitRev);
+		return version;
+	}
+
+	static bool AppendString(Bytes& out, std::string_view text)
+	{
+		if (MaxReply - out.size() < 5 || text.size() > MaxReply - out.size() - 5)
+			return false;
+		Append(out, text.size() + 1, 4);
+		out.insert(out.end(), text.begin(), text.end());
+		out.push_back(0);
+		return true;
+	}
+
+	static bool UICommand(const Command& cmd, Bytes& out, const std::function<bool()>& cancelled = {})
+	{
+		std::string reply;
+		u32 consumed;
+		return FullscreenUIShot::HandlePineCommand(cmd.op, cmd.args.data(), static_cast<u32>(cmd.args.size()), &consumed, &reply, cancelled) &&
+		       consumed == cmd.args.size() && AppendString(out, reply);
+	}
+
+	// CPU thread, except for the static version query and waits for UI frames.
+	static bool LegacyCommand(const Command& cmd, Bytes& out)
+	{
+		switch (cmd.op)
+		{
+			case MsgVersion:
+				return AppendString(out, VersionString());
+			case MsgSaveState:
+			{
+				if (!VMManager::HasValidVM() || !PineDebug::BeginDeferred())
+					return false;
+				const u32 slot = cmd.number;
+				VMManager::SaveStateToSlot(slot, true, [slot, job = std::make_shared<Deferred>()](const std::string& error) {
+					SaveState_ReportSaveErrorOSD(error, slot);
+				});
+				return true;
+			}
+			case MsgLoadState:
+			{
+				if (!VMManager::HasValidVM())
+					return false;
+				Error error;
+				if (!VMManager::LoadStateFromSlot(cmd.number, false, &error))
+					SaveState_ReportLoadErrorOSD(error.GetDescription(), cmd.number, false);
+				return true;
+			}
+			case MsgTitle:
+				return VMManager::HasValidVM() && AppendString(out, VMManager::GetTitle(false));
+			case MsgID:
+				return VMManager::HasValidVM() && AppendString(out, VMManager::GetDiscSerial());
+			case MsgUUID:
+				return VMManager::HasValidVM() && AppendString(out, fmt::format("{:08x}", VMManager::GetDiscCRC()));
+			case MsgGameVersion:
+				return VMManager::HasValidVM() && AppendString(out, VMManager::GetDiscVersion());
+			case MsgStatus:
+			{
+				if (MaxReply - out.size() < 4)
+					return false;
+				const VMState state = VMManager::GetState();
+				Append(out, state == VMState::Running ? 0 : state == VMState::Paused ? 1 :
+																					   2,
+					4);
+				return true;
+			}
+			case MsgGetStats:
+				return AppendString(out, BuildStatsJson());
+			case MsgGetSetting:
+			case MsgGetEffectiveSetting:
+			case MsgSetSetting:
+			{
+				const std::string section(cmd.text[0]), key(cmd.text[1]);
+				if (cmd.op == MsgGetEffectiveSetting)
+					return AppendString(out, BuildEffectiveSettingJson(section, key));
+				if (cmd.op == MsgGetSetting)
+				{
+					auto lock = Host::GetSettingsLock();
+					return AppendString(out, Host::GetSettingsInterface()->GetStringValue(section.c_str(), key.c_str(), ""));
+				}
+				const bool restart = Pcsx2Config::GSOptions::IsRestartOption(key.c_str());
+				if (!AppendString(out, fmt::format("{{\"restart_required\":{}}}", restart)))
+					return false;
+				Host::SetBaseStringSettingValue(section.c_str(), key.c_str(), std::string(cmd.text[2]).c_str());
+				Host::CommitBaseSettingChanges();
+				VMManager::ApplySettings();
+				return true;
+			}
+			case MsgFrameAdvance:
+				if (!VMManager::HasValidVM())
+					return false;
+				VMManager::FrameAdvance(1);
+				return true;
+			case MsgGSDump:
+			{
+				std::string reply;
+				return VMManager::HasValidVM() && QueueGSDump(cmd.number, std::string(cmd.text[0]), &reply) && AppendString(out, reply);
+			}
+			case MsgUIScreenshot:
+			case MsgUIOpenPage:
+				return UICommand(cmd, out);
+			case MsgPadSet:
+			{
+				u8 pad;
+				std::optional<PadScript::PadFrame> state;
+				std::string error;
+				if (!PadScript::ParsePadCommand(cmd.text[0], &pad, &state, &error))
+					return AppendString(out, PadErrorJson(error));
+				PadScript::SetPad(pad, state);
+				return AppendString(out, "{\"ok\":true}");
+			}
+			case MsgPadScript:
+				return AppendString(out, HandlePadScript(cmd.action, cmd.source, std::string(cmd.text[0])));
+			case MsgPadRecord:
+			{
+				if (!cmd.action)
+					return AppendString(out, PadScript::StopRecording());
+				if (cmd.action > 2 || cmd.text[0].empty())
+					return AppendString(out, PadErrorJson("bad action, or no path"));
+				std::string error;
+				if (!PadScript::StartRecording(std::string(cmd.text[0]), cmd.source, cmd.action == 2, &error))
+					return AppendString(out, PadErrorJson(error));
+				return AppendString(out, fmt::format("{{\"ok\":true,\"path\":\"{}\",\"start\":\"{}\"}}", JsonEscape(cmd.text[0]),
+											 cmd.action == 2 ? "savestate load" : "next vsync"));
+			}
+			case MsgPadStatus:
+				return AppendString(out, PadScript::StatusJson());
+			case MsgPlacement:
+				return AppendString(out, ThreadObserver::HandleCommand(cmd.text[0]));
+			default:
+				return false;
+		}
+	}
+
+	struct Batch
+	{
+		Bytes input;
+		Packet packet;
+		uint64_t generation;
+		Bytes output = Bytes(5);
+
+		~Batch() { PineDebug::EndLegacy(); }
+
+		bool Execute(size_t first, size_t end)
+		{
+			const auto& commands = packet.commands;
+			while (first < end)
+			{
+				if (s_end.load() || PineDebug::Generation() != generation || Achievements::IsHardcoreModeActive())
+					return false;
+				if (commands[first].op > MsgWrite64)
+				{
+					const auto& command = commands[first++];
+					if (!LegacyCommand(command, output))
+						return false;
+					// The synchronous load invalidates other queued work, not its own suffix.
+					if (command.op == MsgLoadState)
+						generation = PineDebug::Generation();
+					continue;
+				}
+				if (!PineDebug::BeginMemoryBatch())
+					return false;
+				ScopedGuard release([] { PineDebug::EndMemoryBatch(); });
+				do
+				{
+					const Command& cmd = commands[first++];
+					const bool write = cmd.op >= MsgWrite8;
+					uint64_t value = cmd.value;
+					if (!PineDebug::LegacyMemory(cmd.number, cmd.Width(), write, value))
+						value = 0; // Legacy faults read as zero and writes have no reply.
+					if (!write)
+					{
+						if (MaxReply - output.size() < cmd.Width())
+							return false;
+						Append(output, value, cmd.Width());
+					}
+				} while (first < end && commands[first].op <= MsgWrite64);
+			}
+			return true;
+		}
+	};
+
+	static bool Disconnected(Socket socket)
+	{
+#ifdef _WIN32
+		WSAPOLLFD fd = {socket, POLLRDNORM, 0};
+		const int status = WSAPoll(&fd, 1, 0);
+#else
+		pollfd fd = {socket, POLLIN, 0};
+		const int status = poll(&fd, 1, 0);
+#endif
+		return status > 0 && (fd.revents & (POLLERR | POLLHUP | POLLNVAL));
+	}
+
+	static bool DispatchLegacy(Socket socket, const std::shared_ptr<Batch>& batch)
+	{
+		const auto& commands = batch->packet.commands;
+		const auto cancelled = [socket, &batch]() {
+			return s_end.load() || batch->generation != PineDebug::Generation() || Disconnected(socket);
+		};
+		size_t first = 0;
+		while (first < commands.size())
+		{
+			// Waiting here leaves the CPU free to present those frames.
+			if (commands[first].op == MsgUIWaitFrames)
+			{
+				if (cancelled() || !UICommand(commands[first++], batch->output, cancelled) || cancelled())
+					return false;
+				continue;
+			}
+			size_t end = first + 1;
+			while (end < commands.size() && commands[end].op != MsgUIWaitFrames)
+				++end;
+
+			// CPU shutdown can join this peer while an item is still queued or even during
+			// ApplySettings(). A weak reference cancels unstarted work. A running callback
+			// owns the bytes and the admission until it returns.
+			auto done = std::make_shared<std::promise<bool>>();
+			auto result = done->get_future();
+			VMManager::RunAtExecutionBoundary([weak = std::weak_ptr(batch), done, first, end]() {
+				auto work = weak.lock();
+				const bool ok = work && work->Execute(first, end);
+				work.reset();
+				done->set_value(ok);
+			});
+			while (result.wait_for(20ms) != std::future_status::ready)
+			{
+				if (s_end.load() || Disconnected(socket))
+					return false;
+			}
+			if (!result.get())
+				return false;
+			first = end;
+		}
+		return true;
+	}
+
+	static Bytes Dispatch(Socket socket, uint64_t peer, Bytes input)
+	{
+		auto packet = Decode(input, VersionString().size());
+		if (!packet)
+			return Failure();
+		if (!packet->json.empty())
+			return DebugReply(PineDebug::Request(peer, packet->json));
+
+		Bytes reply(5);
+		if (packet->only_version)
+		{
+			for (const auto& cmd : packet->commands)
+			{
+				if (!LegacyCommand(cmd, reply))
+					return Failure();
+			}
+		}
+		else
+		{
+			const uint64_t generation = PineDebug::Generation();
+			if (!PineDebug::BeginLegacy(packet->mutating))
+				return Failure();
+			auto batch = std::make_shared<Batch>();
+			batch->generation = generation;
+			batch->input = std::move(input);
+			batch->packet = std::move(*packet);
+			if (!DispatchLegacy(socket, batch))
+				return Failure();
+			reply = std::move(batch->output);
+		}
+		for (unsigned i = 0; i < 4; ++i)
+			reply[i] = static_cast<u8>(reply.size() >> (8 * i));
+		return reply;
+	}
+
+	static void Close(Socket socket)
+	{
+#ifdef _WIN32
+		closesocket(socket);
+#else
+		close(socket);
+#endif
+	}
+
+	static bool Configure(Socket socket)
+	{
+#ifdef _WIN32
+		u_long nonblocking = 1;
+		return ioctlsocket(socket, FIONBIO, &nonblocking) == 0;
+#else
+#ifdef __APPLE__
+		const int nosigpipe = 1;
+		if (setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, sizeof(nosigpipe)) != 0)
+			return false;
+#endif
+		const int flags = fcntl(socket, F_GETFL);
+		return flags >= 0 && fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0 &&
+		       fcntl(socket, F_SETFD, FD_CLOEXEC) == 0;
+#endif
+	}
+
+	static bool Retry()
+	{
+#ifdef _WIN32
+		const int error = WSAGetLastError();
+		return error == WSAEWOULDBLOCK || error == WSAEINTR;
+#else
+		return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+#endif
+	}
+
+	static int Poll(Socket socket, bool writing, int timeout = 100)
+	{
+#ifdef _WIN32
+		WSAPOLLFD fd = {socket, static_cast<short>(writing ? POLLWRNORM : POLLRDNORM), 0};
+		return WSAPoll(&fd, 1, timeout);
+#else
+		pollfd fd = {socket, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
+		return poll(&fd, 1, timeout);
+#endif
+	}
+
+	using Clock = std::chrono::steady_clock;
+
+	// Read exactly one header and its declared body. A partial frame has a single
+	// deadline, so trickling more bytes cannot extend it.
+	static bool Transfer(Socket socket, std::span<u8> bytes, bool writing, Clock::time_point& deadline, bool idle = false)
+	{
+		while (!bytes.empty())
+		{
+			const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+			if (s_end.load() || remaining <= 0ms)
+				return false;
+			const int ready = Poll(socket, writing, static_cast<int>(std::min(remaining, 100ms).count()));
+			if (ready == 0 || (ready < 0 && Retry()))
+				continue;
+			if (ready < 0)
+				return false;
+#ifdef MSG_NOSIGNAL
+			constexpr int flags = MSG_NOSIGNAL;
+#else
+			constexpr int flags = 0;
+#endif
+			char* data = reinterpret_cast<char*>(bytes.data());
+			const int length = static_cast<int>(bytes.size());
+			const auto count = writing ? send(socket, data, length, flags) : recv(socket, data, length, 0);
+			if (count < 0 && Retry())
+				continue;
+			if (count <= 0)
+				return false;
+			if (idle)
+			{
+				deadline = Clock::now() + 5s;
+				idle = false;
+			}
+			bytes = bytes.subspan(static_cast<size_t>(count));
+		}
+		return true;
+	}
+
+	static void ClientLoop(Socket socket, uint64_t peer)
+	{
+		Threading::SetNameOfCurrentThread("PINE Client");
+		bool first = true;
+		while (!s_end.load())
+		{
+			std::array<u8, 4> header;
+			auto deadline = Clock::now() + (first ? 5s : 5min);
+			first = false;
+			if (!Transfer(socket, header, false, deadline, true))
+				break;
+			const uint64_t length = Read(header);
+			if (length < 4 || length > MaxRequest)
+				break;
+			Bytes input(length - 4);
+			if (!Transfer(socket, input, false, deadline))
+				break;
+
+			Bytes reply = Dispatch(socket, peer, std::move(input));
+			deadline = Clock::now() + 2s;
+			if (!Transfer(socket, reply, true, deadline))
+				break;
+		}
+		PineDebug::Disconnect(peer);
+		Close(socket);
+	}
+
+	static void MainLoop()
+	{
+		Threading::SetNameOfCurrentThread("PINE Server");
+		struct Client
+		{
+			std::thread thread;
+			std::atomic_bool finished{true};
+		};
+		std::array<Client, 6> clients;
+		static uint64_t next_id = 1;
+		auto tick = Clock::now();
+		while (!s_end.load())
+		{
+			if (Clock::now() >= tick)
+			{
+				PineDebug::Tick();
+				tick = Clock::now() + 100ms;
+			}
+			if (Poll(s_sock, false) <= 0)
+				continue;
+			const Socket socket = accept(s_sock, nullptr, nullptr);
+			if (socket == PINE_INVALID_SOCKET)
+				continue;
+			auto slot = std::find_if(clients.begin(), clients.end(), [](const Client& client) { return client.finished.load(); });
+			if (slot == clients.end() || !Configure(socket))
+			{
+				Close(socket);
+				continue;
+			}
+			if (slot->thread.joinable())
+				slot->thread.join();
+			slot->finished.store(false);
+			slot->thread = std::thread([socket, slot, peer = next_id++]() {
+				ClientLoop(socket, peer);
+				slot->finished.store(true);
+			});
+		}
+		for (Client& client : clients)
+		{
+			if (client.thread.joinable())
+				client.thread.join();
+		}
+	}
 } // namespace PINEServer
 
 bool PINEServer::Initialize(int slot)
 {
-	s_end.store(false, std::memory_order_release);
+	if (IsInitialized())
+		return false;
 	s_slot = slot;
 
 #ifdef _WIN32
@@ -785,7 +950,7 @@ bool PINEServer::Initialize(int slot)
 
 #ifdef PINE_TCP_TRANSPORT
 	s_sock = socket(AF_INET, SOCK_STREAM, 0);
-	if ((s_sock == PINE_INVALID_SOCKET) || slot > 65536)
+	if ((s_sock == PINE_INVALID_SOCKET) || slot <= 0 || slot > 65535)
 	{
 		Console.WriteLn(Color_Red, "PINE: Cannot open socket! Shutting down...");
 		Deinitialize();
@@ -826,6 +991,7 @@ bool PINEServer::Initialize(int slot)
 #endif
 
 #else
+	std::string name;
 	char* runtime_dir = nullptr;
 #ifdef __APPLE__
 	runtime_dir = std::getenv("TMPDIR");
@@ -835,63 +1001,66 @@ bool PINEServer::Initialize(int slot)
 	// fallback in case macOS or other OSes don't implement the XDG base
 	// spec
 	if (runtime_dir == nullptr)
-		s_socket_name = "/tmp/" PINE_EMULATOR_NAME ".sock";
+		name = "/tmp/" PINE_EMULATOR_NAME ".sock";
 	else
 	{
-		s_socket_name = runtime_dir;
-		s_socket_name += "/" PINE_EMULATOR_NAME ".sock";
+		name = runtime_dir;
+		name += "/" PINE_EMULATOR_NAME ".sock";
 	}
 
 	if (slot != PINE_DEFAULT_SLOT)
-		s_socket_name += "." + std::to_string(slot);
+		name += "." + std::to_string(slot);
 
-	struct sockaddr_un server;
-
-	s_sock = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (s_sock < 0)
+	sockaddr_un server = {};
+	if (name.size() >= sizeof(server.sun_path))
 	{
-		Console.WriteLn(Color_Red, "PINE: Cannot open socket! Shutting down...");
-		Deinitialize();
+		Console.Error("PINE: Socket path is too long.");
 		return false;
 	}
 	server.sun_family = AF_UNIX;
-	StringUtil::Strlcpy(server.sun_path, s_socket_name, sizeof(server.sun_path));
+	StringUtil::Strlcpy(server.sun_path, name, sizeof(server.sun_path));
+	const auto* address = reinterpret_cast<const sockaddr*>(&server);
+	s_sock = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (s_sock == PINE_INVALID_SOCKET)
+		return false;
 
-	// we unlink the socket so that when releasing this thread the socket gets
-	// freed even if we didn't close correctly the loop
-	unlink(s_socket_name.c_str());
-	if (bind(s_sock, (struct sockaddr*)&server, sizeof(struct sockaddr_un)))
+	if (bind(s_sock, address, sizeof(server)) != 0)
 	{
-		Console.WriteLn(Color_Red, "PINE: Error while binding to socket! Shutting down...");
+		// Reclaim a stale socket only. Never remove a regular file, another user's
+		// socket or a live listener at this slot.
+		struct stat info;
+		if (errno != EADDRINUSE || lstat(name.c_str(), &info) != 0 || !S_ISSOCK(info.st_mode) ||
+			info.st_uid != geteuid() || !Configure(s_sock) || connect(s_sock, address, sizeof(server)) == 0 ||
+			errno != ECONNREFUSED || unlink(name.c_str()) != 0 || bind(s_sock, address, sizeof(server)) != 0)
+		{
+			Console.Error("PINE: Cannot bind socket.");
+			Deinitialize();
+			return false;
+		}
+	}
+	s_socket_name = std::move(name);
+	if (chmod(s_socket_name.c_str(), S_IRUSR | S_IWUSR) != 0)
+	{
 		Deinitialize();
 		return false;
 	}
 #endif
 
-	// maximum queue of 4096 commands before refusing, approximated to the
-	// nearest legal value. We do not use SOMAXCONN as windows have this idea
-	// that a "reasonable" value is 5, which is not.
-	if (listen(s_sock, 4096))
+	if (!Configure(s_sock) || listen(s_sock, 4) != 0)
 	{
-		Console.WriteLn(Color_Red, "PINE: Cannot listen for connections! Shutting down...");
+		Console.Error("PINE: Cannot listen for connections.");
 		Deinitialize();
 		return false;
 	}
-
-	// we allocate once buffers to not have to do mallocs for each IPC
-	// request, as malloc is expansive when we optimize for µs.
-	s_ret_buffer.resize(MAX_IPC_RETURN_SIZE);
-	s_ipc_buffer.resize(MAX_IPC_SIZE);
-
-	// we start the thread
-	s_thread = std::thread(&PINEServer::MainLoop);
-
+	PineDebug::Startup();
+	s_end.store(false);
+	s_thread = std::thread(MainLoop);
 	return true;
 }
 
 bool PINEServer::IsInitialized()
 {
-	return !s_end.load(std::memory_order_acquire);
+	return !s_end.load();
 }
 
 int PINEServer::GetSlot()
@@ -899,617 +1068,25 @@ int PINEServer::GetSlot()
 	return s_slot;
 }
 
-std::vector<u8>& PINEServer::MakeOkIPC(std::vector<u8>& ret_buffer, uint32_t size = 5)
-{
-	ToResultVector<uint32_t>(ret_buffer, size, 0);
-	ret_buffer[4] = IPC_OK;
-	return ret_buffer;
-}
-
-std::vector<u8>& PINEServer::MakeFailIPC(std::vector<u8>& ret_buffer, uint32_t size = 5)
-{
-	ToResultVector<uint32_t>(ret_buffer, size, 0);
-	ret_buffer[4] = IPC_FAIL;
-	return ret_buffer;
-}
-
-bool PINEServer::AcceptClient()
-{
-	s_msgsock = accept(s_sock, 0, 0);
-	if (s_msgsock < 0)
-	{
-		// everything else is non recoverable in our scope
-		// we also mark as recoverable socket errors where it would block a
-		// non blocking socket, even though our socket is blocking, in case
-		// we ever have to implement a non blocking socket.
-#ifdef _WIN32
-		const int errno_w = WSAGetLastError();
-		if (!(errno_w == WSAECONNRESET || errno_w == WSAEINTR || errno_w == WSAEINPROGRESS || errno_w == WSAEMFILE || errno_w == WSAEWOULDBLOCK) && s_sock != INVALID_SOCKET)
-			Console.Error("PINE: accept() returned error %d", errno_w);
-#else
-		if (!(errno == ECONNABORTED || errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) && s_sock >= 0)
-			Console.Error("PINE: accept() returned error %d", errno);
-#endif
-
-		return false;
-	}
-
-#ifdef __APPLE__
-	int nosigpipe = 1;
-	setsockopt(s_msgsock, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, sizeof(nosigpipe));
-#endif
-
-	// Gross C-style cast, but SOCKET is a handle on Windows.
-	Console.WriteLn("PINE: New client with FD %d connected.", (int)s_msgsock);
-	return true;
-}
-
-void PINEServer::MainLoop()
-{
-	Threading::SetNameOfCurrentThread("PINE Server");
-
-	while (!s_end.load(std::memory_order_acquire))
-	{
-		if (!AcceptClient())
-			continue;
-
-		ClientLoop();
-
-		Console.WriteLn("PINE: Client disconnected.");
-		safe_close_portable(s_msgsock);
-	}
-}
-
-void PINEServer::ClientLoop()
-{
-	while (!s_end.load(std::memory_order_acquire))
-	{
-		// either int or ssize_t depending on the platform, so we have to
-		// use a bunch of auto
-		auto receive_length = 0;
-		auto end_length = 4;
-		const std::span<u8> ipc_buffer_span(s_ipc_buffer);
-
-		// while we haven't received the entire packet, maybe due to
-		// socket datagram splittage, we continue to read
-		while (receive_length < end_length)
-		{
-			const auto tmp_length = read_portable(s_msgsock, &ipc_buffer_span[receive_length], MAX_IPC_SIZE - receive_length);
-
-			// we recreate the socket if an error happens
-			if (tmp_length <= 0)
-				return;
-
-			receive_length += tmp_length;
-
-			// if we got at least the final size then update
-			if (end_length == 4 && receive_length >= 4)
-			{
-				end_length = FromSpan<u32>(ipc_buffer_span, 0);
-				// we'd like to avoid a client trying to do OOB
-				if (end_length > MAX_IPC_SIZE || end_length < 4)
-				{
-					receive_length = 0;
-					break;
-				}
-			}
-		}
-		PINEServer::IPCBuffer res;
-
-		// we remove 4 bytes to get the message size out of the IPC command
-		// size in ParseCommand.
-		// also, if we got a failed command, let's reset the state so we don't
-		// end up deadlocking by getting out of sync, eg when a client
-		// disconnects
-		if (receive_length != 0)
-		{
-			res = ParseCommand(ipc_buffer_span.subspan(4), s_ret_buffer, (u32)end_length - 4);
-
-			// if we cannot send back our answer restart the socket
-			if (write_portable(s_msgsock, res.buffer.data(), res.size) < 0)
-				return;
-		}
-	}
-}
-
 void PINEServer::Deinitialize()
 {
-	s_end.store(true, std::memory_order_release);
+	if (!s_end.exchange(true))
+		PineDebug::Shutdown();
 
-	// Removing the socket file is about the Unix-socket transport, not about being POSIX: a TCP
-	// listener has no filesystem entry to clean up, and Android has no s_socket_name to read.
+	// Each worker owns and closes its socket. Finite poll waits allow shutdown
+	// without closing a descriptor another thread may still be using.
+	if (s_thread.joinable())
+		s_thread.join();
+	if (s_sock != PINE_INVALID_SOCKET)
+	{
+		Close(s_sock);
+		s_sock = PINE_INVALID_SOCKET;
+	}
 #ifndef PINE_TCP_TRANSPORT
 	if (!s_socket_name.empty())
 	{
 		unlink(s_socket_name.c_str());
-		s_socket_name = {};
+		s_socket_name.clear();
 	}
 #endif
-
-	// shutdown() is needed, otherwise accept() will still block.
-#ifdef _WIN32
-	if (s_sock != INVALID_SOCKET)
-		shutdown(s_sock, SD_BOTH);
-#else
-	if (s_sock >= 0)
-		shutdown(s_sock, SHUT_RDWR);
-#endif
-
-	safe_close_portable(s_sock);
-	safe_close_portable(s_msgsock);
-
-	if (s_thread.joinable())
-		s_thread.join();
-}
-
-PINEServer::IPCBuffer PINEServer::ParseCommand(std::span<u8> buf, std::vector<u8>& ret_buffer, u32 buf_size)
-{
-	u32 ret_cnt = 5;
-	u32 buf_cnt = 0;
-
-	while (buf_cnt < buf_size)
-	{
-		if (!SafetyChecks(buf_cnt, 1, ret_cnt, 0, buf_size)) [[unlikely]]
-			return IPCBuffer{5, MakeFailIPC(ret_buffer)};
-		buf_cnt++;
-		// example IPC messages: MsgRead/Write
-		// refer to the client doc for more info on the format
-		//         IPC Message event (1 byte)
-		//         |  Memory address (4 byte)
-		//         |  |           argument (VLE)
-		//         |  |           |
-		// format: XX YY YY YY YY ZZ ZZ ZZ ZZ
-		//        reply code: 00 = OK, FF = NOT OK
-		//        |  return value (VLE)
-		//        |  |
-		// reply: XX ZZ ZZ ZZ ZZ
-		switch ((IPCCommand)buf[buf_cnt - 1])
-		{
-			case MsgRead8:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4, ret_cnt, 1, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				const u8 res = vtlb_ramRead<mem8_t>(a);
-				ToResultVector(ret_buffer, res, ret_cnt);
-				ret_cnt += 1;
-				buf_cnt += 4;
-				break;
-			}
-			case MsgRead16:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4, ret_cnt, 2, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				const u16 res = vtlb_ramRead<mem16_t>(a);
-				ToResultVector(ret_buffer, res, ret_cnt);
-				ret_cnt += 2;
-				buf_cnt += 4;
-				break;
-			}
-			case MsgRead32:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4, ret_cnt, 4, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				const u32 res = vtlb_ramRead<mem32_t>(a);
-				ToResultVector(ret_buffer, res, ret_cnt);
-				ret_cnt += 4;
-				buf_cnt += 4;
-				break;
-			}
-			case MsgRead64:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4, ret_cnt, 8, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				const u64 res = vtlb_ramRead<mem64_t>(a);
-				ToResultVector(ret_buffer, res, ret_cnt);
-				ret_cnt += 8;
-				buf_cnt += 4;
-				break;
-			}
-			case MsgWrite8:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 1 + 4, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				vtlb_ramWrite<mem8_t>(a, FromSpan<u8>(buf, buf_cnt + 4));
-				buf_cnt += 5;
-				break;
-			}
-			case MsgWrite16:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 2 + 4, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				vtlb_ramWrite<mem16_t>(a, FromSpan<u16>(buf, buf_cnt + 4));
-				buf_cnt += 6;
-				break;
-			}
-			case MsgWrite32:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4 + 4, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				vtlb_ramWrite<mem32_t>(a, FromSpan<u32>(buf, buf_cnt + 4));
-				buf_cnt += 8;
-				break;
-			}
-			case MsgWrite64:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 8 + 4, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u32 a = FromSpan<u32>(buf, buf_cnt);
-				vtlb_ramWrite<mem64_t>(a, FromSpan<u64>(buf, buf_cnt + 4));
-				buf_cnt += 12;
-				break;
-			}
-			case MsgVersion:
-			{
-				u32 size = strlen(BuildVersion::GitRev) + 8;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				snprintf(reinterpret_cast<char*>(&ret_buffer[ret_cnt]), size, "ARMSX2 %s", BuildVersion::GitRev);
-				ret_cnt += size;
-				break;
-			}
-			case MsgSaveState:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 1, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				Host::RunOnCPUThread([slot = FromSpan<u8>(buf, buf_cnt)] {
-					VMManager::SaveStateToSlot(slot, true, [slot](const std::string& error) {
-						SaveState_ReportSaveErrorOSD(error, slot);
-					});
-				});
-				buf_cnt += 1;
-				break;
-			}
-			case MsgLoadState:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 1, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				Host::RunOnCPUThread([slot = FromSpan<u8>(buf, buf_cnt)] {
-					Error state_error;
-					if (!VMManager::LoadStateFromSlot(slot, false, &state_error))
-						SaveState_ReportLoadErrorOSD(state_error.GetDescription(), slot, false);
-				});
-				buf_cnt += 1;
-				break;
-			}
-			case MsgTitle:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				const std::string gameName = VMManager::GetTitle(false);
-				const u32 size = gameName.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], gameName.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgID:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				const std::string gameSerial = VMManager::GetDiscSerial();
-				const u32 size = gameSerial.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], gameSerial.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgUUID:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				const std::string crc = fmt::format("{:08x}", VMManager::GetDiscCRC());
-				const u32 size = crc.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], crc.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgGameVersion:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-
-				const std::string ElfVersion = VMManager::GetDiscVersion();
-				const u32 size = ElfVersion.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], ElfVersion.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgStatus:
-			{
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, 4, buf_size)) [[unlikely]]
-					goto error;
-				EmuStatus status;
-
-				switch (VMManager::GetState())
-				{
-					case VMState::Running:
-						status = EmuStatus::Running;
-						break;
-					case VMState::Paused:
-						status = EmuStatus::Paused;
-						break;
-					default:
-						status = EmuStatus::Shutdown;
-						break;
-				}
-
-				ToResultVector(ret_buffer, status, ret_cnt);
-				ret_cnt += 4;
-				break;
-			}
-			case MsgGetStats:
-			{
-				const std::string stats = BuildStatsJson();
-				const u32 size = stats.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], stats.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgGetSetting:
-			{
-				std::string section, key;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &section) ||
-					!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &key)) [[unlikely]]
-					goto error;
-
-				std::string value;
-				{
-					auto lock = Host::GetSettingsLock();
-					value = Host::GetSettingsInterface()->GetStringValue(section.c_str(), key.c_str(), "");
-				}
-
-				const u32 size = value.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], value.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgGetEffectiveSetting:
-			{
-				std::string section, key;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &section) ||
-					!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &key)) [[unlikely]]
-					goto error;
-
-				const std::string reply = BuildEffectiveSettingJson(section, key);
-				const u32 size = reply.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], reply.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgSetSetting:
-			{
-				std::string section, key, value;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &section) ||
-					!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &key) ||
-					!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &value)) [[unlikely]]
-					goto error;
-
-				// Whether this change tears down the GS device, so the caller knows
-				// whether it just paid for a reopen. Everything outside this set is
-				// applied in place by GSUpdateConfig.
-				const bool restart_required = Pcsx2Config::GSOptions::IsRestartOption(key.c_str());
-
-				// Write the persisted key rather than poking EmuConfig directly: a direct
-				// poke is silently reverted by the next ApplySettings, which re-derives
-				// EmuConfig from the INI layer stack.
-				Host::SetBaseStringSettingValue(section.c_str(), key.c_str(), value.c_str());
-				Host::CommitBaseSettingChanges();
-				Host::RunOnCPUThread([]() { VMManager::ApplySettings(); });
-
-				const std::string reply = fmt::format("{{\"restart_required\":{}}}", restart_required ? "true" : "false");
-				const u32 size = reply.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], reply.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgFrameAdvance:
-			{
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				Host::RunOnCPUThread([]() { VMManager::FrameAdvance(1); });
-				break;
-			}
-			case MsgUIScreenshot:
-			case MsgUIOpenPage:
-			case MsgUIWaitFrames:
-			{
-				std::string reply;
-				u32 consumed = 0;
-				if (!FullscreenUIShot::HandlePineCommand(buf[buf_cnt - 1], buf.data() + buf_cnt, buf_size - buf_cnt, &consumed, &reply)) [[unlikely]]
-					goto error;
-				buf_cnt += consumed;
-
-				const u32 size = reply.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], reply.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			case MsgPadSet:
-			{
-				std::string text;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &text)) [[unlikely]]
-					goto error;
-
-				u8 pad = 0;
-				std::optional<PadScript::PadFrame> state;
-				std::string parse_error;
-				std::string reply;
-				if (PadScript::ParsePadCommand(text, &pad, &state, &parse_error))
-				{
-					PadScript::SetPad(pad, state);
-					reply = "{\"ok\":true}";
-				}
-				else
-				{
-					reply = PadErrorJson(parse_error);
-				}
-				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, reply)) [[unlikely]]
-					goto error;
-				break;
-			}
-			case MsgPadScript:
-			{
-				if (!SafetyChecks(buf_cnt, 2, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u8 action = FromSpan<u8>(buf, buf_cnt);
-				const u8 source = FromSpan<u8>(buf, buf_cnt + 1);
-				buf_cnt += 2;
-				std::string data;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &data)) [[unlikely]]
-					goto error;
-
-				const std::string reply = HandlePadScript(action, source, std::move(data));
-				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, reply)) [[unlikely]]
-					goto error;
-				break;
-			}
-			case MsgPadRecord:
-			{
-				if (!SafetyChecks(buf_cnt, 2, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-				const u8 action = FromSpan<u8>(buf, buf_cnt);
-				const u8 mask = FromSpan<u8>(buf, buf_cnt + 1);
-				buf_cnt += 2;
-				std::string path;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &path)) [[unlikely]]
-					goto error;
-
-				std::string reply;
-				if (action == 0)
-				{
-					reply = PadScript::StopRecording();
-				}
-				else if (action > 2 || path.empty())
-				{
-					reply = PadErrorJson("bad action, or no path");
-				}
-				else
-				{
-					std::string record_error;
-					reply = PadScript::StartRecording(path, mask, action == 2, &record_error) ?
-								fmt::format("{{\"ok\":true,\"path\":\"{}\",\"start\":\"{}\"}}", JsonEscape(path),
-									action == 2 ? "savestate load" : "next vsync") :
-								PadErrorJson(record_error);
-				}
-				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, reply)) [[unlikely]]
-					goto error;
-				break;
-			}
-			case MsgPadStatus:
-			{
-				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, PadScript::StatusJson())) [[unlikely]]
-					goto error;
-				break;
-			}
-			case MsgPlacement:
-			{
-				std::string text;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &text)) [[unlikely]]
-					goto error;
-				if (!AppendStringReply(ret_buffer, ret_cnt, buf_cnt, buf_size, ThreadObserver::HandleCommand(text))) [[unlikely]]
-					goto error;
-				break;
-			}
-			case MsgGSDump:
-			{
-				// [u32 frames][u32 path_len][path_len bytes]. frames == 0 stops a dump that is
-				// already recording; UINT32_MAX records until something stops it.
-				if (!VMManager::HasValidVM())
-					goto error;
-				if (!SafetyChecks(buf_cnt, 4, ret_cnt, 0, buf_size)) [[unlikely]]
-					goto error;
-
-				const u32 frames = FromSpan<u32>(buf, buf_cnt);
-				buf_cnt += 4;
-
-				std::string path;
-				if (!ReadLengthPrefixedString(buf, buf_cnt, buf_size, &path)) [[unlikely]]
-					goto error;
-
-				std::string reply;
-				if (!QueueGSDump(frames, std::move(path), &reply)) [[unlikely]]
-					goto error;
-
-				const u32 size = reply.size() + 1;
-				if (!SafetyChecks(buf_cnt, 0, ret_cnt, size + 4, buf_size)) [[unlikely]]
-					goto error;
-				ToResultVector(ret_buffer, size, ret_cnt);
-				ret_cnt += 4;
-				memcpy(&ret_buffer[ret_cnt], reply.c_str(), size);
-				ret_cnt += size;
-				break;
-			}
-			default:
-			{
-			error:
-				return IPCBuffer{5, MakeFailIPC(ret_buffer)};
-			}
-		}
-	}
-	return IPCBuffer{(int)ret_cnt, MakeOkIPC(ret_buffer, ret_cnt)};
 }

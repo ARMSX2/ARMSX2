@@ -5,6 +5,7 @@
 
 #include "common/Pcsx2Types.h"
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -38,10 +39,11 @@ namespace FullscreenUIShot
 	constexpr u8 OpOpenPage = 0x17;
 	constexpr u8 OpWaitFrames = 0x18;
 
-	/// PINE thread. Parses the arguments of one command at `args` (`avail` bytes remain in the
+	/// CPU thread for page and screenshot, PINE thread for waits. Parses `args` (`avail` bytes remain in the
 	/// request), runs it, and fills `reply` with the JSON. `consumed` is how many bytes of
 	/// arguments it read. Returns false only if the arguments are malformed.
-	bool HandlePineCommand(u8 opcode, const u8* args, u32 avail, u32* consumed, std::string* reply);
+	bool HandlePineCommand(u8 opcode, const u8* args, u32 avail, u32* consumed, std::string* reply,
+		const std::function<bool()>& cancelled = {});
 } // namespace FullscreenUIShot
 
 namespace FullscreenUI

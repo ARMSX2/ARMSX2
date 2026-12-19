@@ -548,6 +548,7 @@ extern void cpuTestIntsAfterStatusChange();
 // breakpoint code shared between interpreter and recompiler
 int isMemcheckNeeded(u32 pc);
 int isBreakpointNeeded(u32 addr);
+bool CheckEEDebugStop(u32 pc);
 
 ////////////////////////////////////////////////////////////////////
 // Exception Codes

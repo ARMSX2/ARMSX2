@@ -15,6 +15,8 @@
 #include "pcsx2/Elfheader.h" // ElfObject, for the boot-ELF disc pairing
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "pcsx2/VMManager.h"
+#include "pcsx2/DebugTools/PineSession.h"
+#include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/AutoTune/AutoTuneApplier.h" // per-game auto-tune record: read, reset, write back
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/CDVD/IsoReader.h" // ISO extraction for host: quick-loading setups
@@ -88,6 +90,7 @@
 #include <condition_variable>
 #include <deque>
 #include <future>
+#include <memory>
 #include <functional>
 #include <optional>
 #include <fcntl.h>
@@ -135,9 +138,8 @@ static void redirect_stdout_to_logcat()
 #include "librashader.h"
 #endif
 
-// True whenever the CPU thread is parked outside Cpu->Execute() (runVMThread's
-// loop flips it around each Execute() call). Read cross-thread by the savestate
-// JNI entry points to confirm the VM is actually quiescent, hence atomic.
+// Used for shutdown and diagnostics. State operations wait for their own
+// CPU-thread acknowledgement after Execute returns.
 std::atomic<bool> s_execute_exit{false};
 // Latched the moment an Android shutdown is requested. The run loop honours
 // this regardless of VMState, because the settings-overlay pause/resume tasks
@@ -444,6 +446,7 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
                                                 jstring p_szpath,
                                                 jstring p_szbiosfolder,
+                                                jstring p_private_dir,
                                                 jint p_apiVer) {
     redirect_stdout_to_logcat();
 
@@ -490,6 +493,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     // where DataRoot points.
     std::string _szPath = GetJavaString(env, p_szpath);
     std::string _szBiosFolder = GetJavaString(env, p_szbiosfolder);
+    PineDebug::SetPrivateDirectory(GetJavaString(env, p_private_dir));
     g_android_before_game_settings_load = &AndroidWriteStagedGameIni;
     AutoTune::g_on_committed = &AndroidOnAutoTuneCommitted;
     AutoTune::g_display_scaler = &s_android_display_scaler;
@@ -2214,121 +2218,145 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setInstantVU1(JNIEnv*, jclass, jboolean ena
 // was mid-XGKICK, corrupting the GIF path (GoW2: "GS packet size exceeded VU
 // memory size!" storms, then random EE/MTVU SIGSEGVs).
 //
-// This guard pauses the VM, then waits for the CPU thread to actually park
-// outside Cpu->Execute() (runVMThread flips s_execute_exit between Execute()
-// calls). The destructor restores the previous run state. If the CPU thread
-// fails to park, parked() stays false and the caller must skip the state op.
+// The CPU thread decides who paused. A JNI caller's earlier observation of Running
+// gives it no right to resume a VM parked by a different operation in the meantime.
+struct AndroidPauseState {
+    unsigned scopes = 0;
+    bool user = false;
+    bool owns_pause = false;
+    bool suppress_audio = false;
+
+    constexpr bool Held(bool backgrounded) const { return user || backgrounded || scopes != 0; }
+    constexpr bool CanResume(bool backgrounded, bool debugger) const
+    {
+        return owns_pause && !debugger && !Held(backgrounded);
+    }
+};
+
+static AndroidPauseState s_android_pause;
+static std::atomic<u64> s_vm_generation{0};
+static bool s_overlay_suppresses_audio = false;
+
+static bool CurrentVM(u64 generation)
+{
+    const VMState state = VMManager::GetState();
+    return generation == s_vm_generation.load() && !s_stop_requested.load() &&
+           (state == VMState::Running || state == VMState::Paused);
+}
+
+// Called on the CPU thread only. OnVMPaused clears ownership on every new
+// pause edge. Claim only the edge we just produced.
+static void ParkAndroidVM(bool pause_audio = true)
+{
+    if (VMManager::GetState() != VMState::Running || s_stop_requested.load())
+        return;
+    if (!pause_audio)
+    {
+        s_android_pause.suppress_audio = true;
+        SPU2::SetOutputPauseSuppressed(true);
+    }
+    VMManager::SetPaused(true);
+    s_android_pause.owns_pause = VMManager::GetState() == VMState::Paused && !PineDebug::OwnsPause();
+}
+
+static void RequestUserPause()
+{
+    s_android_pause.user = true;
+    if (VMManager::GetState() == VMState::Running)
+        ParkAndroidVM();
+    else if (VMManager::GetState() == VMState::Paused && !s_android_pause.owns_pause && !PineDebug::Dirty())
+    {
+        // An explicit local pause supersedes the debugger's hold. Invalidate
+        // its stop even though the VM is already parked.
+        PineDebug::OnPauseChanged(true);
+        s_android_pause.owns_pause = !PineDebug::OwnsPause();
+    }
+}
+
+static void ResumeAndroidVMIfFree()
+{
+    if (!s_stop_requested.load() && VMManager::GetState() == VMState::Paused &&
+        s_android_pause.CanResume(s_app_backgrounded.load(), PineDebug::OwnsPause()))
+        VMManager::SetPaused(false);
+}
+
+static void ReleaseScopedPause(bool leave_paused)
+{
+    // Disc swaps leave the pause with the frontend until its explicit resume.
+    if (leave_paused && s_android_pause.owns_pause)
+        s_android_pause.user = true;
+    if (--s_android_pause.scopes != 0)
+        return;
+    ResumeAndroidVMIfFree();
+    if (s_android_pause.suppress_audio)
+    {
+        s_android_pause.suppress_audio = false;
+        SPU2::SetOutputPauseSuppressed(s_overlay_suppresses_audio);
+        if (VMManager::GetState() == VMState::Paused)
+            SPU2::UpdateOutputPaused();
+    }
+}
+
 class ScopedVMPause {
 public:
-    // pause_audio=false keeps the SPU2 output device running across the park.
-    // Used by the settings-apply paths (commitSettings / live GS): a heavy
-    // gamefix can park the VM for seconds, and pausing the low-latency Android
-    // audio stream that long let the OS reclaim it — audio then stayed muted
-    // until a manual menu resume. The CPU/MTGS/MTVU threads are still parked
-    // for the JIT/GS rebuild; only the audio pause edges are suppressed, and
-    // the stream emits silence on underrun so there's no audible artifact.
-    // resume_on_destroy=false leaves the VM parked when the guard goes out of
-    // scope. Used by the disc-swap path, where Kotlin is the single resume
-    // authority and unpauses only after the caller has returned.
-    explicit ScopedVMPause(bool pause_audio = true, bool resume_on_destroy = true) {
-        m_resume_on_destroy = resume_on_destroy;
-        m_was_running = (VMManager::GetState() == VMState::Running);
-        m_was_paused = (VMManager::GetState() == VMState::Paused);
-        if (m_was_running)
-        {
-            // Set BEFORE SetPaused(true) so the pause edge is suppressed; the
-            // dtor clears it AFTER SetPaused(false) so the resume edge is too.
-            if (!pause_audio)
+    // A pad hot-plug can keep the audio device open. A disc swap hands the
+    // pause to Kotlin instead of resuming when the native operation ends.
+    explicit ScopedVMPause(bool pause_audio = true, bool resume_on_destroy = true)
+        : m_generation(s_vm_generation.load()), m_resume_on_destroy(resume_on_destroy)
+    {
+        enum class Result { Pending, Parked, Refused, Cancelled };
+        auto result = std::make_shared<std::atomic<Result>>(Result::Pending);
+        VMManager::RunAtExecutionBoundary([result, generation = m_generation, pause_audio]() {
+            if (result->load() == Result::Cancelled)
+                return;
+            if (!CurrentVM(generation) || PineDebug::OwnsPause() || PineDebug::Dirty())
             {
-                m_audio_pause_suppressed = true;
-                SPU2::SetOutputPauseSuppressed(true);
+                result->store(Result::Refused);
+                return;
             }
-            // Queue the pause onto the CPU thread instead of flipping it here.
-            // SetState(Paused) calls MTGS::WaitGS() -- and vu1Thread.WaitVU()
-            // when MTVU is on -- and both land in WorkSema::WaitForEmpty(),
-            // which supports exactly one waiter ("Multiple threads attempted to
-            // wait for empty (not currently supported)"). The EE issues its own
-            // MTGS waits continuously while emulating, so pausing from this JNI
-            // thread races it. A Debug build aborts on the assert; a Release
-            // build silently leaves the semaphore with two waiters and the EE
-            // blocks inside WaitForEmpty forever -- it never reaches a safe
-            // point, the park below times out as cpu_thread_not_parked, no state
-            // file is written, and the resumes the UI queues meanwhile never
-            // drain, so the game stays paused until the process is killed.
-            // Reproduced on both builds; turning MTVU off only removes one of
-            // the two semaphores and makes it rarer, not absent. The UI pause
-            // path (pauseVM) has always queued it this way -- only this
-            // savestate path did it inline.
-            Host::RunOnCPUThread([]() {
-                if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Running)
-                    VMManager::SetPaused(true);
-            });
-            if (!s_execute_exit.load(std::memory_order_acquire) && Cpu)
-                Cpu->ExitExecution();
-        }
-        // A healthy VM exits Execute() and applies the queued pause within a
-        // frame; allow a generous 3s before declaring failure.
-        //
-        // Because the pause is queued, leaving Execute() is not sufficient on
-        // its own — ParkedNow() also requires the state to have flipped, so a
-        // state op can never start while the pause is still in the queue.
-        //
-        // Keep nudging the EE out, rate-limited, exactly like the stop path
-        // does: one ExitExecution() can land in the window where runVMThread
-        // has cleared s_execute_exit but has not re-entered Execute() yet, and
-        // then nothing would ask it to leave again before the timeout.
-        for (int i = 0; i < 3000 && !ParkedNow(); ++i)
-        {
-            if ((i % 16) == 0 && !s_execute_exit.load(std::memory_order_acquire) && Cpu)
-                Cpu->ExitExecution();
+            ParkAndroidVM(pause_audio);
+            if (VMManager::GetState() != VMState::Paused || PineDebug::OwnsPause())
+            {
+                result->store(Result::Refused);
+                return;
+            }
+            ++s_android_pause.scopes;
+            if (result->exchange(Result::Parked) == Result::Cancelled)
+                ReleaseScopedPause(false);
+        });
+
+        // Waiting for this callback also covers a pause pending at boot. A
+        // published Paused state alone precedes the worker drains.
+        for (int i = 0; i < 3000 && result->load() == Result::Pending; ++i)
             usleep(1000);
+        Result expected = Result::Pending;
+        if (result->compare_exchange_strong(expected, Result::Cancelled))
+        {
+            Console.Error("Timed out waiting for a VM pause on the CPU thread");
+            return;
         }
-        m_parked = ParkedNow() || m_was_paused;
-        // A healthy park is silent; anything logged here means the CPU thread
-        // never reached a safe point and the caller must skip the state op.
+        m_parked = expected == Result::Parked && CurrentVM(m_generation);
+    }
+
+    ~ScopedVMPause()
+    {
         if (!m_parked)
-        {
-            Console.Error("Failed to park the CPU thread for a state operation "
-                          "(state=%d execute_exit=%d)",
-                          static_cast<int>(VMManager::GetState()),
-                          s_execute_exit.load(std::memory_order_acquire) ? 1 : 0);
-        }
+            return;
+        Host::RunOnCPUThread([generation = m_generation, leave_paused = !m_resume_on_destroy]() {
+            if (CurrentVM(generation))
+                ReleaseScopedPause(leave_paused);
+        }, /*block=*/true);
     }
-    ~ScopedVMPause() {
-        if (m_was_running && m_resume_on_destroy && !s_stop_requested.load(std::memory_order_acquire))
-        {
-            // Resuming resets CPU-owned code caches.
-            Host::RunOnCPUThread([audio_pause_suppressed = m_audio_pause_suppressed]() {
-                if (!s_stop_requested.load(std::memory_order_acquire) &&
-                    VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
-                    VMManager::SetPaused(false);
-                if (audio_pause_suppressed)
-                    SPU2::SetOutputPauseSuppressed(false);
-            }, /*block=*/m_parked);
-        }
-        else if (m_audio_pause_suppressed)
-            SPU2::SetOutputPauseSuppressed(false);
-    }
+
     ScopedVMPause(const ScopedVMPause&) = delete;
     ScopedVMPause& operator=(const ScopedVMPause&) = delete;
 
     bool parked() const { return m_parked; }
 
 private:
-    // Parked == the CPU thread is outside Cpu->Execute() AND the queued pause
-    // has been applied. Checking only s_execute_exit would let a state op start
-    // while the pause was still sitting in the CPU thread's queue.
-    static bool ParkedNow()
-    {
-        return s_execute_exit.load(std::memory_order_acquire) &&
-               VMManager::GetState() == VMState::Paused;
-    }
-
-    bool m_was_running = false;
-    bool m_was_paused = false;
+    const u64 m_generation;
+    const bool m_resume_on_destroy;
     bool m_parked = false;
-    bool m_audio_pause_suppressed = false;
-    bool m_resume_on_destroy = true;
 };
 
 static void LogAndroidGSSettings(const char* reason)
@@ -4456,7 +4484,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
         // A pause asked for while it booted (s_pause_after_boot). From here pause() finds a valid VM.
         s_vm_booting.store(false, std::memory_order_release);
         if (s_pause_after_boot.exchange(false, std::memory_order_acq_rel))
-            VMManager::SetPaused(true);
+            RequestUserPause();
         ////
         while (true) {
             if (s_stop_requested.load(std::memory_order_acquire)) {
@@ -4473,6 +4501,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
             if (_vmState == VMState::Stopping || _vmState == VMState::Shutdown) {
                 break;
             } else if (_vmState == VMState::Running) {
+                // A debugger may release a stop while Android is in the background.
+                // Recheck the local holds before executing a single instruction.
+                if (s_android_pause.Held(s_app_backgrounded.load()))
+                {
+                    ParkAndroidVM();
+                    continue;
+                }
                 s_execute_exit = false;
                 VMManager::Execute();
                 s_execute_exit = true;
@@ -4531,69 +4566,28 @@ Java_kr_co_iefriends_pcsx2_NativeApp_pause(JNIEnv *env, jclass clazz) {
         // Still booting: kept, and applied as the VM is first set running (s_pause_after_boot).
         if (s_vm_booting.load(std::memory_order_acquire))
             s_pause_after_boot.store(true, std::memory_order_release);
-        // The boot may have finished in between, after it looked: then this pause goes the usual way
-        // below (which does nothing to a VM that is already paused).
+        // Boot may have finished between checking the state and posting the request.
         if (!VMManager::HasValidVM())
             return;
     }
 
-    const VMState state = VMManager::GetState();
-    if (state == VMState::Running)
-    {
-        Host::RunOnCPUThread([]() {
-            if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Running)
-                VMManager::SetPaused(true);
-            // Persist the BIOS NVRAM (clock / language / console config) on every
-            // background/pause, not only on a clean Shutdown. Android users background
-            // or swipe the app far more than they cleanly Stop a game, and the process
-            // is frequently killed while paused — so BIOS config written to the in-RAM
-            // NVM buffer never reached disk, and the BIOS re-ran its first-boot setup
-            // on every launch. Runs on the CPU thread (owns CDVD state); cdvdSaveNVRAM()
-            // no-ops when the NVM is unchanged, so pausing repeatedly is cheap.
-            if (VMManager::HasValidVM())
-                cdvdSaveNVRAM();
-            // Same reasoning as the NVRAM above, and the same failure: a memory card write does
-            // not necessarily reach the file system when it happens. A FOLDER card holds writes
-            // in an in-memory page cache and flushes two frames after the last one, counted down
-            // by the per-frame tick that runs off vsync — so pausing does not delay that flush,
-            // it stops it being reached at all. A FILE card writes through, but the last sector
-            // of a save sequence sits in the stdio buffer until the next card access.
-            //
-            // Either way the pending write is lost if Android reclaims the process while it is
-            // backgrounded, which it is free to do with no further callback. Save in-game, switch
-            // apps, get reclaimed — and the save was never on disk. Queued after SetPaused above,
-            // so the console is stopped and nothing can be written behind us.
-            if (VMManager::HasValidVM())
-                FileMcd_Flush();
-            // An arcade board's settings memory (what its test menu saves), for the same reason.
-            if (VMManager::HasValidVM() && Arcade::IsActive())
-                ACSRAM::WriteFile();
-        });
+    VMManager::RunAtExecutionBoundary([generation = s_vm_generation.load()] {
+        if (!CurrentVM(generation))
+            return;
+        RequestUserPause();
+        if (VMManager::GetState() != VMState::Paused || PineDebug::Dirty())
+            return;
 
-        if (!s_execute_exit.load(std::memory_order_acquire) && Cpu)
-            Cpu->ExitExecution();
-
-        Console.WriteLn("@@ANDROID_PAUSE@@ queued state=%d execute_exit=%d",
-            static_cast<int>(state),
-            s_execute_exit.load(std::memory_order_acquire) ? 1 : 0);
-    }
-    else if (state == VMState::Paused)
-    {
-        // Already paused, but still flush the BIOS NVRAM. Backgrounding while the pause
-        // menu is up took this branch and skipped the flush entirely — and that is the
-        // common way to leave a game that booted into the BIOS browser, which is exactly
-        // the session whose config we most need to keep. Without it the BIOS re-ran its
-        // first-boot setup on the next launch no matter how many times you configured it.
-        Host::RunOnCPUThread([]() {
-            if (VMManager::HasValidVM())
-                cdvdSaveNVRAM();
-            if (VMManager::HasValidVM())
-                FileMcd_Flush();
-            if (VMManager::HasValidVM() && Arcade::IsActive())
-                ACSRAM::WriteFile();
-        });
-        Console.WriteLn("@@ANDROID_PAUSE@@ already_paused nvm_and_mcd_flush_queued");
-    }
+        // Android can reclaim a paused app without a shutdown callback. Flush
+        // even when the menu already stopped the game. A folder card normally
+        // flushes two frames after a write and those frames may never come.
+        cdvdSaveNVRAM();
+        FileMcd_Flush();
+        if (Arcade::IsActive())
+            ACSRAM::WriteFile();
+    });
+    Console.WriteLn("@@ANDROID_PAUSE@@ queued state=%d execute_exit=%d",
+        static_cast<int>(VMManager::GetState()), s_execute_exit.load() ? 1 : 0);
 }
 
 extern "C"
@@ -4604,9 +4598,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_resume(JNIEnv *env, jclass clazz) {
     if (!VMManager::HasValidVM())
         return;
 
-    Host::RunOnCPUThread([]() {
-        if (VMManager::HasValidVM() && VMManager::GetState() == VMState::Paused)
-            VMManager::SetPaused(false);
+    VMManager::RunAtExecutionBoundary([generation = s_vm_generation.load()] {
+        if (!CurrentVM(generation))
+            return;
+        s_android_pause.user = false;
+        ResumeAndroidVMIfFree();
     });
     Console.WriteLn("@@ANDROID_RESUME@@ queued state=%d", static_cast<int>(VMManager::GetState()));
 }
@@ -4623,7 +4619,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setOutputPauseSuppressed(JNIEnv *env, jclas
     // the brief menu pause means resume is a cheap no-op with no rebuild. Only the
     // overlay pause sets this, and resume() clears it. Leaving the app opens the overlay
     // too, so setAppBackgrounded() below is what lets go of the device then.
-    SPU2::SetOutputPauseSuppressed(suppressed == JNI_TRUE);
+    VMManager::RunAtExecutionBoundary([overlay = suppressed == JNI_TRUE]() {
+        s_overlay_suppresses_audio = overlay;
+        SPU2::SetOutputPauseSuppressed(overlay || s_android_pause.suppress_audio);
+    });
 }
 
 extern "C"
@@ -4636,7 +4635,17 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAppBackgrounded(JNIEnv *env, jclass claz
     const bool bg = (backgrounded == JNI_TRUE);
     s_app_backgrounded.store(bg, std::memory_order_release);
     SPU2::SetOutputBackgrounded(bg);
-    Host::RunOnCPUThread([]() { SPU2::UpdateOutputPaused(); });
+    if (!VMManager::HasValidVM())
+        return;
+    VMManager::RunAtExecutionBoundary([generation = s_vm_generation.load()] {
+        if (!CurrentVM(generation))
+            return;
+        if (s_app_backgrounded.load())
+            ParkAndroidVM();
+        else
+            ResumeAndroidVMIfFree();
+        SPU2::UpdateOutputPaused();
+    });
 }
 
 extern "C"
@@ -5586,6 +5595,8 @@ void Host::RequestResizeHostDisplay(s32 width, s32 height)
 
 void Host::OnVMStarting()
 {
+    ++s_vm_generation;
+    s_android_pause = {};
 }
 
 void Host::OnVMStarted()
@@ -5597,15 +5608,21 @@ void Host::OnVMStarted()
 
 void Host::OnVMDestroyed()
 {
+    ++s_vm_generation;
+    s_android_pause = {};
+    s_overlay_suppresses_audio = false;
+    SPU2::SetOutputPauseSuppressed(false);
 }
 
 void Host::OnVMPaused()
 {
+    s_android_pause.owns_pause = false;
     Native::vmSetPaused(true);
 }
 
 void Host::OnVMResumed()
 {
+    s_android_pause.owns_pause = false;
     Native::vmSetPaused(false);
 }
 

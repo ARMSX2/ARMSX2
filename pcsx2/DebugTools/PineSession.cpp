@@ -1,0 +1,797 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "DebugTools/PineSession.h"
+#include "common/ARCADE.h"
+#include "DebugTools/PineMachine.h"
+
+#include "Achievements.h"
+#include "Catalog/Json.h"
+#include "Config.h"
+#include "GS/GS.h"
+#include "Host.h"
+#include "MTGS.h"
+#include "Recording/InputRecording.h"
+#include "SIO/Pad/PadScript.h"
+#include "VMManager.h"
+
+#include "common/SHA256.h"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace PineDebug
+{
+	namespace
+	{
+		using namespace std::chrono_literals;
+		using Clock = std::chrono::steady_clock;
+		using rapidjson::Document;
+		using rapidjson::Value;
+
+		constexpr size_t MAX_CONTROLS = 512;
+		constexpr size_t MAX_JOURNAL = 16 * 1024 * 1024;
+		constexpr size_t REPLY_RESERVE = 65000;
+
+		std::string_view String(const Value& value)
+		{
+			return value.IsString() ? std::string_view(value.GetString(), value.GetStringLength()) : std::string_view();
+		}
+
+		uint32_t Number(const Value& object, const char* key)
+		{
+			const auto it = object.FindMember(key);
+			return it != object.MemberEnd() && it->value.IsUint() ? it->value.GetUint() : 0;
+		}
+
+		bool ValidTree(const Value& v, unsigned depth)
+		{
+			if (v.IsString())
+				return v.GetStringLength() <= 1024 && String(v).find('\0') == std::string_view::npos;
+			if (v.IsUint() || v.IsBool())
+				return true;
+			if (depth == 0)
+				return false;
+			if (v.IsArray())
+			{
+				if (v.Size() > 256)
+					return false;
+				for (const auto& item : v.GetArray())
+					if (!ValidTree(item, depth - 1))
+						return false;
+				return true;
+			}
+			if (!v.IsObject() || v.MemberCount() > 256)
+				return false;
+			std::set<std::string_view> keys;
+			for (const auto& member : v.GetObject())
+			{
+				if (!ValidTree(member.name, depth) || !keys.insert(String(member.name)).second ||
+					!ValidTree(member.value, depth - 1))
+					return false;
+			}
+			return true;
+		}
+
+		bool Decode(std::string_view json, Document& doc)
+		{
+			if (json.empty() || json.size() > 65536 || json.find('\0') != std::string_view::npos)
+				return false;
+			// RapidJSON stores -0 as an unsigned zero. Reject signs outside strings before conversion.
+			bool quoted = false;
+			for (size_t i = 0; i < json.size(); i++)
+			{
+				if (quoted && json[i] == '\\')
+					i++;
+				else if (json[i] == '"')
+					quoted = !quoted;
+				else if (!quoted && json[i] == '-')
+					return false;
+			}
+			doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json.data(), json.size());
+			return !doc.HasParseError() && doc.IsObject() && ValidTree(doc, 12);
+		}
+
+		bool Hex(std::string_view text, size_t length)
+		{
+			return text.size() == length && text.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+		}
+
+		struct Credentials
+		{
+			std::string instance;
+			SHA256Digest::Bytes digest;
+			bool disposable = false;
+
+			bool Matches(const Credentials& presented) const
+			{
+				volatile uint8_t difference = 0;
+				for (size_t i = 0; i < digest.size(); i++)
+					difference = difference | (digest[i] ^ presented.digest[i]);
+				return difference == 0 && instance == presented.instance;
+			}
+		};
+
+		std::optional<Credentials> CredentialsFrom(const Value& object)
+		{
+			if (!object.HasMember("instance") || !object.HasMember("key"))
+				return {};
+			const auto instance = String(object["instance"]);
+			const auto key = String(object["key"]);
+			if (!Hex(instance, 32) || !Hex(key, 64))
+				return {};
+			return Credentials{std::string(instance), SHA256Digest::Hash(key.data(), key.size())};
+		}
+
+		std::string s_directory;
+
+		// A successful grant consumes the file. Reconnects authenticate against the digest in memory.
+		std::optional<Credentials> Descriptor(const Credentials* consume = nullptr)
+		{
+#ifdef _WIN32
+			// No owner/ACL check on this host yet.
+			return {};
+#else
+			struct FD
+			{
+				int value;
+				~FD()
+				{
+					if (value >= 0)
+						close(value);
+				}
+			};
+			if (s_directory.empty())
+				return {};
+			const FD directory{open(s_directory.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)};
+			struct stat info;
+			if (directory.value < 0 || fstat(directory.value, &info) != 0 || info.st_uid != geteuid() ||
+				(info.st_mode & (S_IWGRP | S_IWOTH)))
+				return {};
+
+			constexpr const char* filename = "pine-debug.json";
+			const FD file{openat(directory.value, filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
+			char text[2048];
+			if (file.value < 0 || fstat(file.value, &info) != 0 || !S_ISREG(info.st_mode) ||
+				info.st_uid != geteuid() || (info.st_mode & 07777) != 0600 || info.st_nlink != 1 ||
+				info.st_size <= 0 || info.st_size > static_cast<off_t>(sizeof(text)) ||
+				read(file.value, text, sizeof(text)) != info.st_size)
+				return {};
+
+			Document doc;
+			if (!Decode({text, static_cast<size_t>(info.st_size)}, doc))
+				return {};
+			auto credentials = CredentialsFrom(doc);
+			if (!credentials || (doc.HasMember("disposable") && !doc["disposable"].IsBool()) ||
+				(doc.HasMember("endpoint") && !doc["endpoint"].IsString()) ||
+				doc.MemberCount() != 2u + doc.HasMember("disposable") + doc.HasMember("endpoint"))
+				return {};
+			credentials->disposable = doc.HasMember("disposable") && doc["disposable"].GetBool();
+			if (consume)
+			{
+				struct stat current;
+				if (!credentials->Matches(*consume) || credentials->disposable != consume->disposable ||
+					fstatat(directory.value, filename, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
+					current.st_dev != info.st_dev || current.st_ino != info.st_ino ||
+					unlinkat(directory.value, filename, 0) != 0)
+					return {};
+			}
+			return credentials;
+#endif
+		}
+
+		struct Peer
+		{
+			uint32_t next = 1;
+			bool authenticated = false;
+		};
+
+		struct Receipt
+		{
+			std::string request;
+			std::string reply;
+
+			bool Matches(const Value& body) const
+			{
+				Document original;
+				return Catalog::ParseJson(request, &original) && original == body;
+			}
+		};
+
+		struct Controller
+		{
+			Credentials credentials;
+			std::string description;
+			std::vector<Receipt> journal;
+			size_t bytes = 0;
+			Clock::time_point deadline;
+			bool expired = false;
+			bool cleanup_queued = false;
+			bool released = false;
+		};
+
+		struct Job
+		{
+			uint64_t peer;
+			uint32_t number;
+			std::string body;
+			std::string reply;
+			std::optional<Credentials> grant;
+			bool close = false;
+			bool cancelled = false;
+			bool committing = false;
+		};
+
+		// Admission and publication share this lock. Never wait for a CPU callback or call host or
+		// machine functions while holding it. Invalidation can run inside a host callback.
+		std::mutex s_mutex;
+		std::condition_variable s_finished;
+		bool s_listening = false;
+		bool s_legacy = false;
+		unsigned s_deferred = 0;
+		bool s_discarding = false;
+		bool s_disposable_vm = false;
+		uint64_t s_generation = 0;
+		std::unordered_map<uint64_t, Peer> s_peers;
+		std::unique_ptr<Controller> s_controller;
+		std::shared_ptr<Job> s_job;
+		bool s_policy_cleanup = false;
+		bool s_hardcore = false;
+
+		bool Owned()
+		{
+			return s_hardcore || s_policy_cleanup || s_discarding || s_job || (s_controller && !s_controller->released);
+		}
+
+		size_t Connections()
+		{
+			return std::count_if(s_peers.begin(), s_peers.end(), [](const auto& p) { return p.second.authenticated; });
+		}
+
+		std::string ErrorReply(std::string_view error, std::string_view effect = "none")
+		{
+			return R"({"ok":false,"error":")" + std::string(error) + R"(","effect":")" + std::string(effect) + "\"}";
+		}
+
+		std::string WithID(std::string reply, const char* key, uint32_t value)
+		{
+			if (value)
+				reply.insert(1, "\"" + std::string(key) + "\":" + std::to_string(value) + ",");
+			return reply;
+		}
+
+		std::string HelloReply()
+		{
+			const Controller& c = *s_controller;
+			std::string result = c.expired ? R"({"caps":["result"],"mode":"recovery","state":"closed"})" : c.description;
+			result.insert(1, R"("v":1,"ok":true,"role":"control","instance":")" + c.credentials.instance +
+								 R"(","next":)" + std::to_string(c.journal.size() + 1) + ",");
+			return result;
+		}
+
+		void Finish(std::string reply)
+		{
+			if (s_job->number && s_controller)
+			{
+				Receipt& entry = s_controller->journal[s_job->number - 1];
+				entry.reply = WithID(std::move(reply), "n", s_job->number);
+				s_controller->bytes += entry.reply.size();
+				s_job->reply = entry.reply;
+			}
+			else
+			{
+				s_job->reply = std::move(reply);
+			}
+			s_job.reset();
+			s_finished.notify_all();
+		}
+
+		void Revoke()
+		{
+			if (s_job)
+				Finish(ErrorReply("expired", s_job->committing ? "unknown" : "none"));
+			for (auto& [id, peer] : s_peers)
+				peer.authenticated = false;
+			s_controller.reset();
+		}
+
+		void CheckTime(Clock::time_point now)
+		{
+			if (!s_controller || now < s_controller->deadline)
+				return;
+			if (s_controller->expired)
+			{
+				if (s_controller->released)
+					Revoke();
+				return;
+			}
+			s_controller->expired = true;
+			s_controller->deadline += 60s;
+			if (s_job && !s_job->committing)
+				Finish(ErrorReply("expired"));
+		}
+
+		void Fence()
+		{
+			s_generation++;
+			s_policy_cleanup |= s_controller && !s_controller->released;
+			Revoke();
+		}
+
+		bool IsolatedStorage()
+		{
+			if (Arcade::IsActive() || EmuConfig.DEV9.EthEnable || EmuConfig.HostFs || EmuConfig.AutosaveOnShutdown || EmuConfig.AutosaveIntervalMinutes || EmuConfig.DEV9.HddEnable)
+				return false;
+			for (const auto& card : EmuConfig.Mcd)
+				if (card.Enabled)
+					return false;
+			return true;
+		}
+
+		bool AllowedOnCPU(bool disposable)
+		{
+			const VMState state = VMManager::GetState();
+			const auto dump = GSGetDumpStatus().phase;
+			return (state == VMState::Running || state == VMState::Paused) &&
+			       !Achievements::IsHardcoreModeActive() && !VMManager::IsFrameAdvancing() &&
+			       (dump == GSDumpPhase::Idle || dump == GSDumpPhase::Done) &&
+			       !g_InputRecording.isActive() && !PadScript::IsBusy() && (!disposable || IsolatedStorage());
+		}
+
+		void RunJob(const std::shared_ptr<Job>& job)
+		{
+			std::unique_lock lock(s_mutex);
+			CheckTime(Clock::now());
+			if (s_job != job)
+				return;
+			const bool disposable = job->grant ? job->grant->disposable : s_controller->credentials.disposable;
+			lock.unlock();
+			// An accepted legacy settings change can leave a callback on the graphics queue.
+			if (job->grant && MTGS::IsOpen())
+				MTGS::WaitGS(false);
+			const bool allowed = AllowedOnCPU(disposable);
+			lock.lock();
+			if (s_job != job)
+				return;
+			if (!allowed)
+			{
+				Finish(ErrorReply("denied"));
+				if (s_controller)
+				{
+					Fence();
+					lock.unlock();
+					CheckPolicy();
+				}
+				return;
+			}
+
+			if (job->cancelled)
+				return Finish(ErrorReply("cancelled"));
+			if (job->grant)
+			{
+				lock.unlock();
+				auto description = Describe(disposable);
+				lock.lock();
+				if (s_job != job)
+					return;
+				const auto peer = s_peers.find(job->peer);
+				if (description.empty() || peer == s_peers.end() || !Descriptor(&*job->grant))
+					return Finish(ErrorReply("denied"));
+				s_controller = std::make_unique<Controller>();
+				s_controller->credentials = *job->grant;
+				s_disposable_vm |= job->grant->disposable;
+				s_controller->description = std::move(description);
+				s_controller->deadline = Clock::now() + 30s;
+				peer->second.authenticated = true;
+				return Finish(HelloReply());
+			}
+
+			job->committing = true;
+			lock.unlock();
+			auto reply = Execute(job->body, disposable);
+			Document result;
+			if (reply.size() > REPLY_RESERVE || !Catalog::ParseJson(reply, &result) || !result.IsObject() ||
+				!result.HasMember("ok") || !result["ok"].IsBool())
+				reply = ErrorReply("fault", "unknown");
+			const bool closed = job->close && result.IsObject() && result.HasMember("ok") &&
+			                    result["ok"].IsBool() && result["ok"].GetBool();
+			const bool discard = closed && Dirty();
+			auto description = closed ? std::string() : Describe(disposable);
+			lock.lock();
+			if (s_job != job)
+				return;
+			Finish(std::move(reply));
+			if (closed)
+			{
+				s_discarding = discard;
+				Revoke();
+				lock.unlock();
+				if (discard)
+					Host::RequestVMShutdown(false, false, false);
+			}
+			else if (!description.empty())
+				s_controller->description = std::move(description);
+			else
+				CheckTime(s_controller->deadline);
+		}
+
+		std::string Dispatch(std::unique_lock<std::mutex>& lock, std::shared_ptr<Job> job)
+		{
+			s_job = job;
+			lock.unlock();
+			VMManager::RunAtExecutionBoundary([job] { RunJob(job); });
+			lock.lock();
+			if (!s_finished.wait_for(lock, 5s, [&job] { return !job->reply.empty(); }))
+			{
+				if (job->grant)
+					Finish(ErrorReply("timeout"));
+				else if (job->number)
+					return WithID(ErrorReply("pending", "unknown"), "n", job->number);
+				else
+					return ErrorReply("timeout");
+			}
+			return job->reply;
+		}
+
+		std::string Authenticate(std::unique_lock<std::mutex>& lock, uint64_t id, Peer& peer, const Value& doc)
+		{
+			if (peer.authenticated || doc.MemberCount() != 4)
+				return ErrorReply("invalid");
+			const auto now = Clock::now();
+			const auto presented = CredentialsFrom(doc);
+			auto expected = s_controller ? std::optional(s_controller->credentials) : Descriptor();
+			if (!presented || !expected || !expected->Matches(*presented))
+			{
+				// Only the peer presenting a bad key pays the delay.
+				lock.unlock();
+				std::this_thread::sleep_for(100ms);
+				return ErrorReply("denied");
+			}
+			if (s_controller)
+			{
+				if (Connections() >= 2)
+					return ErrorReply("busy");
+				peer.authenticated = true;
+				if (!s_controller->expired && !s_job)
+					s_controller->deadline = now + 30s;
+				return HelloReply();
+			}
+			if (s_legacy || s_deferred || Owned())
+				return ErrorReply("busy");
+			auto job = std::make_shared<Job>();
+			job->peer = id;
+			job->grant = std::move(expected);
+			return Dispatch(lock, std::move(job));
+		}
+
+		bool Counter(std::string_view text)
+		{
+			if (text.empty() || (text.size() > 1 && text.front() == '0'))
+				return false;
+			uint32_t value;
+			const auto end = text.data() + text.size();
+			const auto result = std::from_chars(text.data(), end, value);
+			return result.ec == std::errc() && result.ptr == end;
+		}
+
+		bool Schema(const Value& body)
+		{
+			if (body.HasMember("at"))
+			{
+				const auto token = String(body["at"]);
+				const auto dot = token.find('.');
+				if (dot == std::string_view::npos || !Counter(token.substr(0, dot)) || !Counter(token.substr(dot + 1)))
+					return false;
+			}
+			return ValidRequest(body);
+		}
+
+		bool Privileged(std::string_view op)
+		{
+			return op == "write" || op == "setRegister" || op == "undo" || op == "breakpoint" ||
+			       op == "watchpoint" || op == "step";
+		}
+
+		bool Control(std::string_view op)
+		{
+			return Privileged(op) || op == "pause" || op == "resume" || op == "close";
+		}
+
+		bool Query(std::string_view op)
+		{
+			return op == "info" || op == "sample" || op == "read" || op == "registers" ||
+			       op == "disasm" || op == "search" || op == "symbols" || op == "stack" ||
+			       op == "threads" || op == "breakpoints" || op == "assemble" || op == "evaluate" ||
+			       op == "modules" || op == "variables" || op == "function" || op == "readLocal";
+		}
+
+		std::string Lookup(const Value& doc, bool cancel)
+		{
+			const auto target = Number(doc, "target");
+			if (doc.MemberCount() != 4 || !target || !doc.HasMember("request") || !doc["request"].IsObject())
+				return ErrorReply("invalid");
+			const Value& body = doc["request"];
+			if (body.HasMember("i") || target != Number(body, "n") || !ValidTree(body, 10))
+				return ErrorReply("invalid");
+			if (target > s_controller->journal.size())
+			{
+				if (!body.HasMember("op") || !Control(String(body["op"])) || !Schema(body))
+					return ErrorReply("invalid");
+				return R"({"ok":true,"status":"unknown"})";
+			}
+			const auto& entry = s_controller->journal[target - 1];
+			if (!entry.Matches(body))
+				return ErrorReply("conflict");
+			if (!cancel)
+				return entry.reply.empty() ? R"({"ok":true,"status":"pending"})" :
+				                             R"({"ok":true,"status":"done","reply":)" + entry.reply + "}";
+			if (!entry.reply.empty() || !s_job || s_job->committing)
+				return R"({"ok":true,"status":"tooLate"})";
+			s_job->cancelled = true;
+			return R"({"ok":true,"status":"requested"})";
+		}
+
+		std::string Process(std::unique_lock<std::mutex>& lock, uint64_t id, Peer& peer, Document& doc, size_t length)
+		{
+			const std::string op(String(doc["op"]));
+			const auto n = Number(doc, "n");
+			const auto fail = [n](std::string_view error) { return WithID(ErrorReply(error), "n", n); };
+			if (op == "hello" && !doc.HasMember("n"))
+				return Authenticate(lock, id, peer, doc);
+			if (!peer.authenticated || !s_controller)
+				return fail("denied");
+			Controller& c = *s_controller;
+			if (c.expired && (op != "result" || Clock::now() >= c.deadline))
+				return fail("expired");
+			if (doc.HasMember("n") != Control(op) || (!n && doc.HasMember("n")))
+				return fail("invalid");
+			if (op == "ping")
+			{
+				if (doc.MemberCount() != 2)
+					return fail("invalid");
+				c.deadline = Clock::now() + 30s;
+				return R"({"ok":true,"leaseMs":30000})";
+			}
+			if (!c.expired && !s_job)
+				c.deadline = Clock::now() + 30s;
+			if (op == "result" || op == "cancel")
+				return Lookup(doc, op == "cancel");
+
+			if (!Control(op) && !Query(op))
+				return fail("unsupported");
+			if (!c.credentials.disposable && Privileged(op))
+				return fail("denied");
+			if (n && (length > 16384 || !ValidTree(doc, 10)))
+				return fail("invalid");
+			doc.RemoveMember("i");
+			if (n && n <= c.journal.size())
+			{
+				const auto& entry = c.journal[n - 1];
+				if (!entry.Matches(doc))
+					return fail("conflict");
+				return entry.reply.empty() ? WithID(ErrorReply("pending", "unknown"), "n", n) : entry.reply;
+			}
+			if (!Schema(doc))
+				return fail("invalid");
+			if (s_job)
+				return fail("busy");
+			auto job = std::make_shared<Job>();
+			job->peer = id;
+			job->number = n;
+			job->body = Catalog::JsonToString(doc);
+			job->close = op == "close";
+			if (n)
+			{
+				if (n != c.journal.size() + 1)
+					return fail("sequence");
+				if (!job->close && (c.journal.size() >= MAX_CONTROLS || c.bytes + job->body.size() + REPLY_RESERVE > MAX_JOURNAL))
+					return fail("quota");
+				c.bytes += job->body.size();
+				c.journal.push_back({job->body, {}});
+			}
+			return Dispatch(lock, std::move(job));
+		}
+	} // namespace
+
+	std::string Request(uint64_t peer, std::string_view json)
+	{
+		Document doc;
+		if (!Decode(json, doc) || !doc.HasMember("op") || String(doc["op"]).empty())
+			return {};
+		const uint32_t id = Number(doc, "i");
+		if (!id)
+			return {};
+		std::unique_lock lock(s_mutex);
+		if (!s_listening || s_hardcore || s_policy_cleanup || (s_peers.size() >= 6 && !s_peers.contains(peer)))
+			return {};
+		CheckTime(Clock::now());
+		auto& connection = s_peers[peer];
+		if (id != connection.next)
+			return WithID(WithID(ErrorReply("sequence"), "n", Number(doc, "n")), "i", id);
+		connection.next++;
+		const bool numbered = doc.HasMember("n");
+		auto reply = Process(lock, peer, connection, doc, json.size());
+		// The journal advances on admission, even when execution later fails a guard.
+		const auto current = s_peers.find(peer);
+		if (numbered && s_controller && current != s_peers.end() && current->second.authenticated)
+			reply = WithID(std::move(reply), "next", static_cast<uint32_t>(s_controller->journal.size() + 1));
+		return WithID(std::move(reply), "i", id);
+	}
+
+	void Disconnect(uint64_t peer)
+	{
+		std::lock_guard lock(s_mutex);
+		const auto it = s_peers.find(peer);
+		if (it == s_peers.end())
+			return;
+		const bool authenticated = it->second.authenticated;
+		s_peers.erase(it);
+		if (authenticated && s_controller && !s_controller->expired && Connections() == 0)
+			s_controller->deadline = std::min(s_controller->deadline, Clock::now() + 5s);
+	}
+
+	void Tick(Clock::time_point now)
+	{
+		std::unique_lock lock(s_mutex);
+		CheckTime(now);
+		if (!s_controller || !s_controller->expired || s_controller->cleanup_queued || s_job)
+			return;
+		s_controller->cleanup_queued = true;
+		const uint64_t generation = s_generation;
+		lock.unlock();
+		VMManager::RunAtExecutionBoundary([generation] {
+			std::unique_lock guard(s_mutex);
+			if (generation != s_generation || !s_controller || !s_controller->cleanup_queued)
+				return;
+			guard.unlock();
+			Cleanup();
+			const bool discard = Dirty();
+			guard.lock();
+			if (generation != s_generation || !s_controller)
+				return;
+			s_discarding = discard;
+			s_controller->released = true;
+			guard.unlock();
+			if (discard)
+				Host::RequestVMShutdown(false, false, false);
+		});
+	}
+
+	void SetPrivateDirectory(std::string path)
+	{
+		std::lock_guard lock(s_mutex);
+		s_directory = std::move(path);
+	}
+
+	void Startup()
+	{
+		std::lock_guard lock(s_mutex);
+#ifndef __ANDROID__
+		if (s_directory.empty())
+			s_directory = EmuFolders::Settings;
+#endif
+		s_listening = true;
+		s_hardcore = Achievements::IsHardcoreModeActive();
+	}
+
+	void Shutdown()
+	{
+		std::unique_lock lock(s_mutex);
+		s_listening = false;
+		Fence();
+		s_peers.clear();
+		lock.unlock();
+		CheckPolicy();
+	}
+
+	void RevokeForPolicy()
+	{
+		std::lock_guard lock(s_mutex);
+		s_hardcore = true;
+		Fence();
+	}
+
+	void CheckPolicy()
+	{
+		const bool hardcore = Achievements::IsHardcoreModeActive();
+		std::unique_lock lock(s_mutex);
+		s_hardcore = hardcore;
+		if (s_controller && (hardcore || (s_controller->credentials.disposable && !IsolatedStorage())))
+			Fence();
+		if (!s_policy_cleanup)
+			return;
+
+		lock.unlock();
+		Cleanup();
+		const bool discard = Dirty();
+		lock.lock();
+		s_discarding |= discard;
+		s_policy_cleanup = false;
+		lock.unlock();
+		if (discard)
+			Host::RequestVMShutdown(false, false, false);
+	}
+
+	void Invalidate()
+	{
+		std::unique_lock lock(s_mutex);
+		s_generation++;
+		s_discarding = false;
+		s_disposable_vm = false;
+		s_policy_cleanup = false;
+		// Expiry of a dirty session destroys the VM. Keep its historical receipts through teardown.
+		if (s_controller && s_controller->expired)
+		{
+			if (s_job)
+				Finish(ErrorReply("expired", "unknown"));
+			s_controller->released = true;
+			s_controller->cleanup_queued = true;
+		}
+		else
+			Revoke();
+		lock.unlock();
+		Reset();
+	}
+
+	uint64_t Generation()
+	{
+		std::lock_guard lock(s_mutex);
+		return s_generation;
+	}
+
+	void PublishState()
+	{
+		std::lock_guard lock(s_mutex);
+		if (s_controller && !s_controller->expired)
+		{
+			auto description = Describe(s_controller->credentials.disposable);
+			if (!description.empty())
+				s_controller->description = std::move(description);
+		}
+	}
+
+	bool BeginLegacy(bool mutating)
+	{
+		std::lock_guard lock(s_mutex);
+		if (!s_listening || s_legacy || Owned() || (mutating && (s_disposable_vm || Descriptor())))
+			return false;
+		s_legacy = true;
+		return true;
+	}
+
+	void EndLegacy()
+	{
+		std::lock_guard lock(s_mutex);
+		s_legacy = false;
+	}
+
+	bool BeginDeferred()
+	{
+		std::lock_guard lock(s_mutex);
+		if (!s_listening || Owned() || s_deferred >= 4)
+			return false;
+		s_deferred++;
+		return true;
+	}
+
+	void EndDeferred()
+	{
+		std::lock_guard lock(s_mutex);
+		s_deferred--;
+	}
+} // namespace PineDebug

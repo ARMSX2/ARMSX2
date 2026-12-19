@@ -138,7 +138,7 @@ namespace Autosave
 	/// Called by the VM: once per frame on the CPU thread; runs the interval timer.
 	void OnPollInput();
 	/// Called by VMManager::Shutdown: saves if AutosaveOnShutdown is set, and resets the timer.
-	void OnShutdown();
+	void OnShutdown(bool discard = false);
 
 	/// Counts running time and says when an interval has passed. Separate from the clock so it can
 	/// be tested. Time the emulator did not run (paused, a long stall) does not count: a gap larger

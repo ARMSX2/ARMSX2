@@ -74,14 +74,25 @@ public class NativeApp {
 			biosFolder = externalFilesDir.getAbsolutePath() + java.io.File.separator + "bios";
 		}
 
-		initialize(dataPath, biosFolder, android.os.Build.VERSION.SDK_INT);
+		// A user-selected data root can be on shared storage. Keep debugger grants internal.
+		File grants = new File(context.getFilesDir(), "pine");
+		String privateDir = "";
+		if (grants.isDirectory() || grants.mkdir()) {
+			try {
+				android.system.Os.chmod(grants.getAbsolutePath(), 0700);
+				privateDir = grants.getAbsolutePath();
+			} catch (android.system.ErrnoException e) {
+				android.util.Log.w("NativeApp", "Cannot secure the PINE grant directory", e);
+			}
+		}
+		initialize(dataPath, biosFolder, privateDir, android.os.Build.VERSION.SDK_INT);
 
 		// Replay a host override that arrived via broadcast while the native
 		// library was not yet loaded.
 		com.armsx2.RetroAchievementsHostOverrideReceiver.applyPending(context);
 	}
 
-	public static native void initialize(String path, String biosFolder, int apiVer);
+	public static native void initialize(String path, String biosFolder, String privateDir, int apiVer);
 
 	// PGO instrument build only: flush collected profile counters to disk.
 	// No-op in normal builds (the native impl is empty without -fprofile-generate).

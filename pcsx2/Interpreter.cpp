@@ -150,101 +150,6 @@ u32 intScaleBlockCyclesForTest(u32 raw_block_cycles, u32* out_remainder)
 }
 #endif
 
-// These macros are used to assemble the repassembler functions
-
-void intBreakpoint(bool memcheck)
-{
-	const u32 pc = cpuRegs.pc;
- 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc) != 0)
-	{
-		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);
-		return;
-	}
-
-	if (!memcheck)
-	{
-		auto cond = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc);
-		if (cond && !cond->Evaluate())
-			return;
-
-		if(!CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc))
-			return;
-	}
-
-	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE);
-	VMManager::SetPaused(true);
-	// Stop before the instruction at the breakpoint runs. This is the CPU
-	// thread inside intExecute or intStep, so it can leave at once;
-	// Cpu->ExitExecution would only stop after the next branch.
-	intExitExecution();
-}
-
-void intMemcheck(u32 op, u32 bits, bool store)
-{
-	// compute accessed address
-	u32 start = cpuRegs.GPR.r[(op >> 21) & 0x1F].UL[0];
-	if (static_cast<s16>(op) != 0)
-		start += static_cast<s16>(op);
-	if (bits == 128)
-		start &= ~0x0F;
-
-	start = standardizeBreakpointAddress(start);
-	const u32 end = start + bits/8;
-
-	const auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_EE);
-	for (size_t i = 0; i < checks.size(); i++)
-	{
-		const auto& check = checks[i];
-
-		if (check.result == 0)
-			continue;
-		if ((check.memCond & MEMCHECK_WRITE) == 0 && store)
-			continue;
-		if ((check.memCond & MEMCHECK_READ) == 0 && !store)
-			continue;
-
-		if (check.hasCond)
-		{
-			if (!check.cond.Evaluate())
-				continue;
-		}
-
-		if (start < check.end && check.start < end)
-			intBreakpoint(true);
-	}
-}
-
-void intCheckMemcheck()
-{
-	const u32 pc = cpuRegs.pc;
-	const int needed = isMemcheckNeeded(pc);
-	if (needed == 0)
-		return;
-
-	const u32 op = memRead32(needed == 2 ? pc + 4 : pc);
-	const OPCODE& opcode = GetInstruction(op);
-
-	const bool store = (opcode.flags & IS_STORE) != 0;
-	switch (opcode.flags & MEMTYPE_MASK)
-	{
-		case MEMTYPE_BYTE:
-			intMemcheck(op, 8, store);
-			break;
-		case MEMTYPE_HALF:
-			intMemcheck(op, 16, store);
-			break;
-		case MEMTYPE_WORD:
-			intMemcheck(op, 32, store);
-			break;
-		case MEMTYPE_DWORD:
-			intMemcheck(op, 64, store);
-			break;
-		case MEMTYPE_QWORD:
-			intMemcheck(op, 128, store);
-			break;
-	}
-}
-
 static void execI()
 {
 	// execI is called for every instruction so it must remains as light as possible.
@@ -254,13 +159,15 @@ static void execI()
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	// check if any breakpoints or memchecks are triggered by this instruction
-	if (isBreakpointNeeded(cpuRegs.pc))
-		intBreakpoint(false);
-
-	intCheckMemcheck();
-
-	CBreakPoints::CommitClearSkipFirst(BREAKPOINT_EE);
+	// The branch already checked its slot. A second stop inside doBranch would lose its target.
+	if (!cpuRegs.branch && CBreakPoints::HasAnyPoints())
+	{
+		if (CheckEEDebugStop(cpuRegs.pc))
+		{
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+	}
 #endif
 
 	const u32 pc = cpuRegs.pc;

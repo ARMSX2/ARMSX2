@@ -31,6 +31,7 @@ struct BreakPoint
 	u32 addr = 0;
 	bool enabled = false;
 	bool temporary = false;
+	bool pine = false;
 	bool stepping = false;
 
 	bool hasCond = false;
@@ -78,6 +79,7 @@ enum MemCheckResult
 struct MemCheck
 {
 	MemCheck();
+	bool pine = false;
 	u32 start;
 	u32 end;
 
@@ -122,8 +124,10 @@ public:
 	static const size_t INVALID_BREAKPOINT = -1;
 	static const size_t INVALID_MEMCHECK = -1;
 
+	static bool HasAnyPoints() { return !breakPoints_.empty() || !memChecks_.empty(); }
 	static bool IsAddressBreakPoint(BreakPointCpu cpu, u32 addr);
 	static bool IsAddressBreakPoint(BreakPointCpu cpu, u32 addr, bool* enabled);
+	static bool IsPineBreakpoint(BreakPointCpu cpu, u32 addr);
 	static bool IsTempBreakPoint(BreakPointCpu cpu, u32 addr);
 	static bool IsSteppingBreakPoint(BreakPointCpu cpu, u32 addr);
 	static void AddBreakPoint(BreakPointCpu cpu, u32 addr, bool temp = false, bool enabled = true, bool stepping = false);
@@ -156,6 +160,10 @@ public:
 
 	static bool HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end);
 
+	// PINE handles cache invalidation when outside guest execution. Point
+	// teardown must not run Update(), which pauses and resumes the VM.
+	static bool AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary);
+	static void RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary);
 
 	static void SetSkipFirst(BreakPointCpu cpu, u32 pc);
 	static u32 CheckSkipFirst(BreakPointCpu cpu, u32 pc);
@@ -176,11 +184,18 @@ public:
 
 	static void Update(BreakPointCpu cpu = BREAKPOINT_IOP_AND_EE, u32 addr = 0);
 
-	static void SetBreakpointTriggered(bool triggered, BreakPointCpu cpu = BreakPointCpu::BREAKPOINT_IOP_AND_EE)
+	static void SetBreakpointTriggered(bool triggered, BreakPointCpu cpu = BREAKPOINT_IOP_AND_EE, bool pine = false,
+		MemCheckCondition access = MEMCHECK_INVALID, u32 address = 0)
 	{
 		breakpointTriggered_ = triggered;
+		pineTriggered_ = triggered && pine;
+		triggeredAccess_ = access;
+		triggeredAddress_ = address;
 		breakpointTriggeredCpu_ = cpu;
 	};
+	static MemCheckCondition GetTriggeredAccess() { return triggeredAccess_; }
+	static u32 GetTriggeredAddress() { return triggeredAddress_; }
+	static bool GetPineTriggered() { return pineTriggered_; }
 	static bool GetBreakpointTriggered() { return breakpointTriggered_; };
 	static BreakPointCpu GetBreakpointTriggeredCpu() { return breakpointTriggeredCpu_; };
 
@@ -199,6 +214,9 @@ private:
 	static bool pendingClearSkipFirstAtIop_;
 
 	static bool breakpointTriggered_;
+	static inline bool pineTriggered_ = false;
+	static inline MemCheckCondition triggeredAccess_ = MEMCHECK_INVALID;
+	static inline u32 triggeredAddress_ = 0;
 	static BreakPointCpu breakpointTriggeredCpu_;
 	static bool corePaused;
 

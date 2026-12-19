@@ -30,9 +30,11 @@
 #include "IopThread/OwnerAsserts.h"
 
 #include "DebugTools/Breakpoints.h"
+#include "DebugTools/Debug.h"
 #include "DebugTools/MIPSAnalyst.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "R5900OpcodeTables.h"
+#include "vtlb.h"
 
 #include "fmt/format.h"
 
@@ -1082,4 +1084,103 @@ int isMemcheckNeeded(u32 pc)
 		return addr == pc ? 1 : 2;
 
 	return 0;
+}
+
+static bool CheckEEDataAccess(u32 pc, bool annulled)
+{
+	const int offset = isMemcheckNeeded(pc);
+	if (!offset || (offset == 2 && annulled))
+		return false;
+
+	// A slot and its branch leave execution together. Check a possible slot
+	// access at the branch, before either instruction has run.
+	const u32 op = memRead32(offset == 2 ? pc + 4 : pc);
+	const OPCODE& opcode = GetInstruction(op);
+	const bool store = (opcode.flags & IS_STORE) != 0;
+	u32 size;
+	switch (opcode.flags & MEMTYPE_MASK)
+	{
+		case MEMTYPE_BYTE: size = 1; break;
+		case MEMTYPE_HALF: size = 2; break;
+		case MEMTYPE_WORD: size = 4; break;
+		case MEMTYPE_DWORD: size = 8; break;
+		case MEMTYPE_QWORD: size = 16; break;
+		default: return false;
+	}
+
+	u32 address = cpuRegs.GPR.r[(op >> 21) & 31].UL[0] + static_cast<s16>(op);
+	if (size == 16)
+		address &= ~15u;
+	// The left/right opcodes merge only the addressed part of the aligned word.
+	switch (op >> 26)
+	{
+		case 0x1a: case 0x22: case 0x2a: case 0x2c: // LDL, LWL, SWL, SDL
+			size = (address & (size - 1)) + 1;
+			address -= size - 1;
+			break;
+		case 0x1b: case 0x26: case 0x2e: case 0x2d: // LDR, LWR, SWR, SDR
+			size -= address & (size - 1);
+			break;
+	}
+
+	const u32 effective = address;
+	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_EE))
+	{
+		if (check.pine)
+		{
+			const auto page = vtlb_private::vtlbdata.vmap[effective >> vtlb_private::VTLB_PAGE_BITS];
+			if (page.isHandler(effective))
+				continue;
+			const uptr offset = page.assumePtr(effective) - reinterpret_cast<uptr>(eeMem->Main);
+			if (offset >= Ps2MemSize::ExposedRam)
+				continue;
+			address = static_cast<u32>(offset);
+		}
+		else
+			address = standardizeBreakpointAddress(effective);
+		if (!check.result || !(check.memCond & (store ? MEMCHECK_WRITE : MEMCHECK_READ)))
+			continue;
+		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
+			continue;
+		if (check.hasCond && !check.cond.Evaluate())
+			continue;
+		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_EE, check.start, check.end) && (check.result & MEMCHECK_BREAK))
+		{
+			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE, check.pine,
+				store ? MEMCHECK_WRITE : MEMCHECK_READ, address);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool CheckEEDebugStop(u32 pc)
+{
+	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc))
+	{
+		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);
+		CBreakPoints::CommitClearSkipFirst(BREAKPOINT_EE);
+		return false;
+	}
+
+	const auto& opcode = GetInstruction(memRead32(pc));
+	const bool annulled = (opcode.flags & IS_BRANCH) && (opcode.flags & IS_LIKELY) &&
+		!MIPSAnalyst::GetOpcodeInfo(&r5900Debug, pc).conditionMet;
+	const int points = isBreakpointNeeded(pc) & (annulled ? 1 : 3);
+	for (u32 index = 0; index < 2; index++)
+	{
+		if (!(points & (1 << index)))
+			continue;
+		const u32 target = pc + index * 4;
+		const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, target);
+		if (condition && !condition->Evaluate())
+			continue;
+		if (CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, target))
+		{
+			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE,
+				CBreakPoints::IsPineBreakpoint(BREAKPOINT_EE, target));
+			return true;
+		}
+	}
+	return CheckEEDataAccess(pc, annulled);
 }

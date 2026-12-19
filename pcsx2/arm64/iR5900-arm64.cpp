@@ -5226,6 +5226,17 @@ static u32 eeSuperblockClampSplit(u32 startpc, u32 branch_i, u32 target)
 	return target;
 }
 
+static void CheckBlockDebugStop(u32 pc)
+{
+	// A direct link can arrive without updating the memory copy of the PC.
+	cpuRegs.pc = pc;
+	if (!CheckEEDebugStop(pc))
+		return;
+
+	VMManager::SetPaused(true);
+	recExitExecution();
+}
+
 static void recRecompile(const u32 startpc)
 {
 	u32 i;
@@ -5310,6 +5321,19 @@ static void recRecompile(const u32 startpc)
 
 	_initArm64GPRregs();
 	_initArm64NEONregs();
+
+	// Split at probe sites so a linked entry and a dispatcher entry see the
+	// same architectural state. With no probes, emit no extra guest work.
+	const bool debugging = CBreakPoints::HasAnyPoints();
+	const bool has_probe = debugging && (isBreakpointNeeded(startpc) || isMemcheckNeeded(startpc));
+	if (has_probe)
+	{
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		armAsm->Mov(RWARG1, startpc);
+		armEmitCall(reinterpret_cast<const void*>(&CheckBlockDebugStop));
+		armReloadEEClobberedPins();
+	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// Optional block-entry diagnostic hook (test builds only). Emitted only when
@@ -5442,7 +5466,7 @@ static void recRecompile(const u32 startpc)
 	// Timeout loop detection (matches x86 recSkipTimeoutLoop pattern):
 	//   addiu reg,reg,-N / nop*N / bne reg,zero,loop / nop
 	s32 timeout_reg = -1;
-	bool is_timeout_loop = true;
+	bool is_timeout_loop = !has_probe;
 	bool timeout_has_bne = false;
 
 	while (1)
@@ -5454,8 +5478,9 @@ static void recRecompile(const u32 startpc)
 			break;
 		}
 
-		// 4K page boundary
-		if (i != startpc && (i & 0xffc) == 0)
+		// End before the next probe or the next 4K page.
+		if (i != startpc && ((i & 0xffc) == 0 ||
+			(debugging && (isBreakpointNeeded(i) || isMemcheckNeeded(i)))))
 		{
 			s_nEndBlock = i;
 			break;
@@ -5624,7 +5649,7 @@ StartRecomp:
 	// NOP-only scan never matched. The last-pair skip (i == s_nEndBlock - 8)
 	// excludes the backward branch + its delay slot.
 	s_nBlockFF = false;
-	if (s_branchTo == startpc)
+	if (!has_probe && s_branchTo == startpc)
 	{
 		s_nBlockFF = true;
 
@@ -5817,7 +5842,7 @@ StartRecomp:
 		// SetBranchBackedge for the full contract.
 		s_loopResident = false;
 		s_loopBackedgeEmitted = false;
-		if (s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
+		if (!has_probe && s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
 		{
 			const int ninsts = static_cast<int>((s_nEndBlock - startpc) / 4);
 			int uses[32] = {};

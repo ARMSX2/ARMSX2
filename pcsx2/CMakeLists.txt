@@ -240,6 +240,7 @@ set(pcsx2Headers
 	IopThread/SharedWord.h
 	LayeredSettingsInterface.h
 	PINE.h
+	PineWire.h
 	Mdec.h
 	MTGS.h
 	MTVU.h
@@ -1212,6 +1213,9 @@ endif()
 # DebugTools sources
 set(pcsx2DebugToolsSources
 	DebugTools/DebugInterface.cpp
+	DebugTools/PineMachine.cpp
+	DebugTools/PineInspect.cpp
+	DebugTools/PineSession.cpp
 	DebugTools/DisassemblyManager.cpp
 	DebugTools/ExpressionParser.cpp
 	DebugTools/MIPSAnalyst.cpp
@@ -1230,6 +1234,9 @@ set(pcsx2DebugToolsSources
 # DebugTools headers
 set(pcsx2DebugToolsHeaders
 	DebugTools/DebugInterface.h
+	DebugTools/PineMachine.h
+	DebugTools/PineInspect.h
+	DebugTools/PineSession.h
 	DebugTools/DisassemblyManager.h
 	DebugTools/ExpressionParser.h
 	DebugTools/MIPSAnalyst.h

@@ -773,6 +773,15 @@
     <ClCompile Include="DebugTools\DebugInterface.cpp">
       <Filter>System\Ps2\Debug</Filter>
     </ClCompile>
+    <ClCompile Include="DebugTools\PineMachine.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineInspect.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineSession.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
     <ClCompile Include="DebugTools\DisassemblyManager.cpp">
       <Filter>System\Ps2\Debug</Filter>
     </ClCompile>
@@ -1976,6 +1985,15 @@
     <ClInclude Include="DebugTools\DebugInterface.h">
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
+    <ClInclude Include="DebugTools\PineMachine.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineInspect.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineSession.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
     <ClInclude Include="DebugTools\DisassemblyManager.h">
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
@@ -2031,6 +2049,9 @@
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClInclude>
     <ClInclude Include="PINE.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="PineWire.h">
       <Filter>System\Include</Filter>
     </ClInclude>
     <ClInclude Include="FW.h">

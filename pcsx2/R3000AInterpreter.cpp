@@ -118,7 +118,7 @@ void psxJALR()
 	doBranch(target);
 }
 
-void psxBreakpoint(bool memcheck)
+void psxBreakpoint(bool memcheck, bool owned = false, bool store = false, u32 address = 0)
 {
 	u32 pc = psxRegs.pc;
 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc) != 0)
@@ -137,7 +137,9 @@ void psxBreakpoint(bool memcheck)
 			return;
 	}
 
-	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP);
+	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP,
+		memcheck ? owned : CBreakPoints::IsPineBreakpoint(BREAKPOINT_IOP, pc),
+		memcheck ? (store ? MEMCHECK_WRITE : MEMCHECK_READ) : MEMCHECK_INVALID, address);
 	EeBridge::RequestPause();
 }
 
@@ -148,6 +150,8 @@ void psxMemcheck(u32 op, u32 bits, bool store)
 	if ((s16)op != 0)
 		start += (s16)op;
 
+	if ((start & 0xc0000000u) == 0x80000000u)
+		start &= 0x1fffffffu;
 	u32 end = start + bits / 8;
 
 	const auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_IOP);
@@ -169,7 +173,7 @@ void psxMemcheck(u32 op, u32 bits, bool store)
 		}
 
 		if (start < check.end && check.start < end)
-			psxBreakpoint(true);
+			psxBreakpoint(true, check.pine, store, start);
 	}
 }
 

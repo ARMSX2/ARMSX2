@@ -19,6 +19,7 @@
 #include "IopDma.h"
 #include "IopThread/OwnerAsserts.h"
 #include "VMManager.h"
+#include "DebugTools/PineMachine.h"
 
 #include "common/ARCADE.h"
 #include "common/BitUtils.h"
@@ -230,6 +231,9 @@ void cdvdLoadNVRAM()
 
 void cdvdSaveNVRAM()
 {
+	if (PineDebug::Dirty())
+		return;
+
 	// Cleared up front, not on success: a failing path (unwritable BIOS folder) would otherwise
 	// retry the full read-compare-write every single second for the rest of the session.
 	s_nvram_dirty = false;

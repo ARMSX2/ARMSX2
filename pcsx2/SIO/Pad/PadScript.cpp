@@ -554,6 +554,20 @@ namespace PadScript
 		return FinishRecording();
 	}
 
+	bool IsBusy()
+	{
+		std::lock_guard lock(s.lock);
+		if (s.script_phase != Phase::Idle || s.rec_phase != Phase::Idle || s.rec_file)
+			return true;
+
+		for (u32 pad = 0; pad < MAX_PADS; pad++)
+		{
+			if (s.client[pad] || s.posted[pad])
+				return true;
+		}
+		return false;
+	}
+
 	std::string StatusJson()
 	{
 		std::lock_guard lock(s.lock);

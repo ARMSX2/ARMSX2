@@ -177,6 +177,10 @@ namespace VMManager
 	/// Runs the VM until the CPU execution is canceled.
 	void Execute();
 
+	/// Posts work to the CPU thread. A vsync pump may receive it inside Execute(),
+	/// but the operation itself always runs after guest execution has unwound.
+	void RunAtExecutionBoundary(std::function<void()> task);
+
 	/// Polls input, updates subsystems which are present while paused/inactive.
 	void IdlePollUpdate();
 

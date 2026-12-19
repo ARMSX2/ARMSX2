@@ -8,6 +8,7 @@
 #include "Host.h"
 #include "SIO/Sio.h"
 #include "VMManager.h"
+#include "DebugTools/PineMachine.h"
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -233,7 +234,7 @@ namespace Autosave
 
 	static SaveResult SaveRunningGame(int keep, std::string* error)
 	{
-		if (GSDumpReplayer::IsReplayingDump())
+		if (PineDebug::Dirty() || GSDumpReplayer::IsReplayingDump())
 			return SaveResult::NoGame;
 
 		const std::string newest = VMManager::GetSaveStateFileName(
@@ -352,13 +353,13 @@ namespace Autosave
 		}
 	}
 
-	void OnShutdown()
+	void OnShutdown(bool discard)
 	{
 		const bool ran = std::exchange(s_vm_ran, false);
 		s_timer.Reset();
 		s_have_tick = false;
 
-		if (!ran || !EmuConfig.AutosaveOnShutdown)
+		if (discard || !ran || !EmuConfig.AutosaveOnShutdown)
 			return;
 
 		std::string error;

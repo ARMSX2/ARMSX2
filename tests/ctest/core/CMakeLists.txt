@@ -53,6 +53,11 @@ add_pcsx2_test(core_test
 	pad_input_tests.cpp
 	pad_press_tests.cpp
 	pad_script_tests.cpp
+	pine_wire_tests.cpp
+	pine_session_tests.cpp
+	PineMachineTests.cpp
+	pine_threads_tests.cpp
+	pine_inspect_tests.cpp
 	placement_host_view_tests.cpp
 	placement_wait_policy_tests.cpp
 	trigger_rest_deadzone_tests.cpp

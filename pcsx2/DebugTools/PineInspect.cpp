@@ -1,0 +1,959 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "DebugTools/PineInspect.h"
+
+#include "Catalog/Json.h"
+#include "DebugTools/MipsAssembler.h"
+#include "MemoryTypes.h"
+#include "VMManager.h"
+#include "VUmicro.h"
+#include "ps2/BiosTools.h"
+#include "vtlb.h"
+
+#include "common/StringUtil.h"
+#include "fmt/format.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <optional>
+#include <string_view>
+
+namespace PineDebug
+{
+	namespace
+	{
+		using rapidjson::Value;
+		using Text = std::string_view;
+
+		Text String(const Value& v)
+		{
+			return v.IsString() ? Text(v.GetString(), v.GetStringLength()) : Text();
+		}
+
+		bool Count(const Value& v, u32 max)
+		{
+			return v.IsUint() && v.GetUint() && v.GetUint() <= max;
+		}
+
+		std::optional<u64> Number(Text text, int base)
+		{
+			if (text.empty())
+				return {};
+			u64 value;
+			const auto end = text.data() + text.size();
+			const auto status = std::from_chars(text.data(), end, value, base);
+			if (status.ec != std::errc() || status.ptr != end)
+				return {};
+			return value;
+		}
+
+		std::optional<u32> Address(const Value& v)
+		{
+			const Text text = String(v);
+			if (text.size() != 8 || text.find_first_not_of("0123456789abcdef") != Text::npos)
+				return {};
+			return static_cast<u32>(*Number(text, 16));
+		}
+
+		bool Printable(Text text)
+		{
+			return std::all_of(text.begin(), text.end(), [](char c) { return (c >= 32 && c <= 126) || c == '\t'; });
+		}
+
+		std::string Word(u32 value)
+		{
+			return fmt::format("{:08x}", value);
+		}
+
+		std::string Fail(Text error)
+		{
+			return R"({"ok":false,"effect":"none","error":")" + std::string(error) + "\"}";
+		}
+
+		struct Reply : rapidjson::Document
+		{
+			Reply() { SetObject(); }
+
+			Value Str(Text text)
+			{
+				return Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), GetAllocator());
+			}
+
+			void Put(Value& obj, const char* key, Text text)
+			{
+				obj.AddMember(rapidjson::StringRef(key), Str(text), GetAllocator());
+			}
+
+			// Guest and symbol names may use a legacy encoding. Never export a host directory.
+			void Name(Value& obj, const char* key, Text text)
+			{
+				const size_t slash = text.find_last_of("/\\");
+				if (slash != Text::npos)
+					text.remove_prefix(slash + 1);
+				std::string result(text.substr(0, 192));
+				for (auto& c : result)
+					if (c < 32 || c > 126)
+						c = '?';
+				Put(obj, key, result);
+			}
+
+			std::string Finish()
+			{
+				AddMember("ok", true, GetAllocator());
+				auto result = Catalog::JsonToString(*this);
+				return result.size() > 64000 ? Fail("quota") : result;
+			}
+		};
+
+		u32 LocalSize(Text space)
+		{
+			if (space == "ee.scratch")
+				return Ps2MemSize::Scratch;
+			if (space == "vu0.data")
+				return VU0_MEMSIZE;
+			if (space == "vu0.micro")
+				return VU0_PROGSIZE;
+			if (space == "vu1.data")
+				return VU1_MEMSIZE;
+			if (space == "vu1.micro")
+				return VU1_PROGSIZE;
+			return 0;
+		}
+
+		std::string ReadLocal(const Value& range)
+		{
+			const auto space = String(range[0]);
+			const u8* source;
+			if (space == "ee.scratch")
+				source = eeMem ? eeMem->Scratch : nullptr;
+			else if (space == "vu0.data" || space == "vu0.micro")
+				source = space == "vu0.data" ? VU0.Mem : VU0.Micro;
+			else
+			{
+				if (THREAD_VU1)
+					return Fail("unsupported");
+				source = space == "vu1.data" ? VU1.Mem : VU1.Micro;
+			}
+			if (!source)
+				return Fail("unavailable");
+			Reply out;
+			out.Put(out, "bytes", StringUtil::EncodeHex(source + *Address(range[1]), range[2].GetUint()));
+			return out.Finish();
+		}
+	} // namespace
+
+	bool ValidInspect(const Value& r)
+	{
+		if (!r.IsObject() || !r.HasMember("op") || !r.HasMember("at") ||
+			String(r["at"]).empty() || String(r["at"]).size() > 21)
+			return false;
+		const Text op = String(r["op"]);
+		auto fields = [&](std::initializer_list<const char*> keys) {
+			return r.MemberCount() == 2 + r.HasMember("i") + keys.size() &&
+			       std::all_of(keys.begin(), keys.end(), [&](const char* key) { return r.HasMember(key); });
+		};
+		if (op == "readLocal")
+		{
+			if (!fields({"range"}))
+				return false;
+			const Value& range = r["range"];
+			if (!range.IsArray() || range.Size() != 3 || !Count(range[2], 4096))
+				return false;
+			const auto start = Address(range[1]);
+			return start && u64(*start) + range[2].GetUint() <= LocalSize(String(range[0]));
+		}
+		if (!r.HasMember("cpu") || (r["cpu"] != "ee" && r["cpu"] != "iop"))
+			return false;
+		if (op == "evaluate")
+			return fields({"cpu", "expr"}) && !String(r["expr"]).empty() && String(r["expr"]).size() <= 256 && Printable(String(r["expr"]));
+		if (op == "modules")
+			return fields({"cpu", "limit"}) && Count(r["limit"], 64);
+		if (op == "variables")
+			return fields({"cpu", "scope", "query", "limit"}) && Count(r["limit"], 64) && r["query"].IsString() &&
+			       r["query"].GetStringLength() <= 128 &&
+			       (r["scope"] == "global" || r["scope"] == "local" || r["scope"] == "parameter");
+		if (!r.HasMember("addr"))
+			return false;
+		const auto pc = Address(r["addr"]);
+		if (!pc || *pc % 4)
+			return false;
+		if (op == "function")
+			return fields({"cpu", "addr", "count"}) && Count(r["count"], 256) &&
+			       u64(*pc) + r["count"].GetUint() * 4 <= (u64(1) << 32);
+		if (op != "assemble" || !fields({"cpu", "addr", "lines"}) || !r["lines"].IsArray() ||
+			r["lines"].Empty() || r["lines"].Size() > 64 || u64(*pc) + r["lines"].Size() * 4 > (u64(1) << 32))
+			return false;
+		for (const auto& line : r["lines"].GetArray())
+			if (String(line).empty() || String(line).size() > 128 || !Printable(String(line)))
+				return false;
+		return true;
+	}
+
+	namespace
+	{
+
+		const u8* Physical(BreakPointCpu cpu, u32 address, u32 size)
+		{
+			const u64 end = u64(address) + size;
+			if (cpu == BREAKPOINT_IOP)
+				return iopMem && end <= Ps2MemSize::ExposedIopRam ? iopMem->Main + address : nullptr;
+			return eeMem && end <= Ps2MemSize::ExposedRam ? eeMem->Main + address : nullptr;
+		}
+
+		// Copy mapped RAM directly. DebugInterface::Read32 can dispatch reads to hardware registers.
+		bool ReadValue(BreakPointCpu cpu, u32 addr, void* output, u32 size)
+		{
+			if (u64(addr) + size > (u64(1) << 32))
+				return false;
+			auto* bytes = static_cast<u8*>(output);
+			while (size)
+			{
+				const u32 count = std::min(size, vtlb_private::VTLB_PAGE_SIZE - (addr & vtlb_private::VTLB_PAGE_MASK));
+				u32 physical = addr;
+				if (cpu == BREAKPOINT_EE)
+				{
+					if (!eeMem || !vtlb_private::vtlbdata.vmap)
+						return false;
+					const auto page = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
+					if (page.isHandler(addr))
+						return false;
+					const auto offset = page.assumePtr(addr) - reinterpret_cast<uptr>(eeMem->Main);
+					if (offset >= Ps2MemSize::ExposedRam)
+						return false;
+					physical = static_cast<u32>(offset);
+				}
+				else if (addr >= 0x80000000 && addr < 0xc0000000)
+					physical = addr & 0x1fffffff;
+				const auto* source = Physical(cpu, physical, count);
+				if (!source)
+					return false;
+				std::memcpy(bytes, source, count);
+				size -= count;
+				bytes += count;
+				addr += count;
+			}
+			return true;
+		}
+
+		std::optional<u32> Register(DebugInterface& debug, Text name)
+		{
+			if (name.starts_with('$'))
+			{
+				name.remove_prefix(1);
+				if (const auto number = Number(name, 10); number && *number < 32)
+					return static_cast<u32>(*number);
+			}
+			if (name.starts_with('r'))
+			{
+				if (const auto number = Number(name.substr(1), 10); number && *number < 32)
+					return static_cast<u32>(*number);
+			}
+			for (u32 i = 0; i < 35; i++)
+				if (name == debug.getRegisterName(0, i))
+					return i;
+			return {};
+		}
+
+		Text TakeToken(Text& input, Text characters)
+		{
+			const auto len = std::min(input.size(), input.find_first_not_of(characters));
+			const auto result = input.substr(0, len);
+			input.remove_prefix(len);
+			return result;
+		}
+
+		constexpr Text IDENT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_.$:";
+
+		// Integer expressions operate on raw unsigned bits. Bound nesting and avoid the desktop
+		// evaluator's unrestricted memory callbacks, oversized shifts and zero divisors.
+		class Expression
+		{
+		public:
+			Expression(DebugInterface& debug, bool reads)
+				: m_debug(debug)
+				, m_reads(reads)
+			{
+			}
+
+			std::optional<u64> Evaluate(Text source)
+			{
+				m_text = source;
+				const auto result = Parse(0, 0);
+				if (!m_text.empty())
+					return {};
+				return result;
+			}
+
+		private:
+			DebugInterface& m_debug;
+			bool m_reads;
+			Text m_text;
+
+			bool Take(Text token)
+			{
+				m_text = StringUtil::StripWhitespace(m_text);
+				if (!m_text.starts_with(token))
+					return false;
+				m_text.remove_prefix(token.size());
+				return true;
+			}
+
+			std::optional<u64> Atom(unsigned depth)
+			{
+				if (Take("("))
+				{
+					auto value = Parse(0, depth + 1);
+					if (!Take(")"))
+						return {};
+					return value;
+				}
+
+				if (m_reads && Take("["))
+				{
+					const auto address = Parse(0, depth + 1);
+					const auto size = Take(",") ? Parse(0, depth + 1) : std::optional<u64>(4);
+					if (!address || *address > UINT32_MAX || !size || (*size != 1 && *size != 2 && *size != 4 && *size != 8) || !Take("]"))
+						return {};
+					u64 result = 0;
+					if (!ReadValue(m_debug.getCpuType(), static_cast<u32>(*address), &result, static_cast<u32>(*size)))
+						return {};
+					return result;
+				}
+
+				if (Take("+"))
+					return AtomGuard(depth + 1);
+				if (Take("-"))
+				{
+					auto value = AtomGuard(depth + 1);
+					if (value)
+						return -*value;
+					return {};
+				}
+				if (Take("~"))
+				{
+					auto value = AtomGuard(depth + 1);
+					if (value)
+						return ~*value;
+					return {};
+				}
+				auto token = TakeToken(m_text, IDENT);
+				if (token.empty())
+					return {};
+				if (auto reg = Register(m_debug, token))
+				{
+					if (!m_reads)
+						return {};
+					return m_debug.getRegister(0, *reg)._u64[0];
+				}
+				if (token.starts_with("0x"))
+					return Number(token.substr(2), 16);
+				if (token.starts_with("0d"))
+					return Number(token.substr(2), 10);
+				if (token.starts_with("0b"))
+					return Number(token.substr(2), 2);
+				if (auto value = Number(token, 16))
+					return value;
+				const auto symbol = m_debug.GetSymbolGuardian().SymbolWithName(std::string(token), ccc::FUNCTION | ccc::GLOBAL_VARIABLE | ccc::LABEL);
+				if (symbol.address.valid())
+					return symbol.address.value;
+				return {};
+			}
+
+			std::optional<u64> AtomGuard(unsigned depth)
+			{
+				if (depth >= 24)
+					return {};
+				return Atom(depth);
+			}
+
+			std::optional<u64> Parse(int minimum, unsigned depth)
+			{
+				auto left = AtomGuard(depth);
+				if (!left)
+					return {};
+				struct Operator
+				{
+					Text text;
+					int precedence;
+				};
+				static constexpr Operator operators[] = {{"|", 1}, {"^", 2}, {"&", 3}, {"<<", 4}, {">>", 4},
+					{"+", 5}, {"-", 5}, {"*", 6}, {"/", 6}, {"%", 6}};
+				while (true)
+				{
+					m_text = StringUtil::StripWhitespace(m_text);
+					auto op = std::find_if(std::begin(operators), std::end(operators),
+						[this](const auto& token) { return m_text.starts_with(token.text); });
+					if (op == std::end(operators) || op->precedence < minimum)
+						return left;
+					m_text.remove_prefix(op->text.size());
+					const auto r = Parse(op->precedence + 1, depth + 1);
+					if (!r)
+						return {};
+					switch (op->text.front())
+					{
+						case '|':
+							*left |= *r;
+							break;
+						case '^':
+							*left ^= *r;
+							break;
+						case '&':
+							*left &= *r;
+							break;
+						case '<':
+							if (*r >= 64)
+								return {};
+							*left <<= *r;
+							break;
+						case '>':
+							if (*r >= 64)
+								return {};
+							*left >>= *r;
+							break;
+						case '+':
+							*left += *r;
+							break;
+						case '-':
+							*left -= *r;
+							break;
+						case '*':
+							*left *= *r;
+							break;
+						case '/':
+							if (!*r)
+								return {};
+							*left /= *r;
+							break;
+						case '%':
+							if (!*r)
+								return {};
+							*left %= *r;
+							break;
+					}
+				}
+			}
+		};
+
+		std::optional<u32> Immediate(char type, int flags, u32 pc, u64 value)
+		{
+			if (flags & (MO_IPCA | MO_IPCR))
+			{
+				if (value > UINT32_MAX || value % 4)
+					return {};
+				const u32 next = pc + 4;
+				const u32 target = static_cast<u32>(value);
+				if (flags & MO_IPCA)
+				{
+					if ((target ^ next) & 0xf0000000)
+						return {};
+					return (target >> 2) & 0x03ffffff;
+				}
+				const s32 delta = static_cast<s32>(target - next) / 4;
+				if (delta < INT16_MIN || delta > INT16_MAX)
+					return {};
+				return static_cast<u16>(delta);
+			}
+			if (type == 'a' || type == 'b')
+			{
+				if (value >= (type == 'a' ? 32u : 1u << 20))
+					return {};
+				return static_cast<u32>(value << 6);
+			}
+			if (type != 'i' || (value > UINT16_MAX && value < static_cast<u64>(INT16_MIN)))
+				return {};
+			return static_cast<u16>(value);
+		}
+
+		// Match the desktop assembler's operand templates against bounded string views. The desktop
+		// front end assumes fixed-size writable buffers and permits unrestricted address expressions.
+		std::optional<u32> Encode(DebugInterface& debug, const tMipsOpcode& opcode, Text args, u32 pc)
+		{
+			u32 word = opcode.destencoding;
+			const bool iop = debug.getCpuType() == BREAKPOINT_IOP;
+			Text pattern(opcode.encoding);
+			while (!pattern.empty())
+			{
+				args = StringUtil::StripWhitespace(args);
+				const char type = pattern.front();
+				pattern.remove_prefix(1);
+				if (type == ',' || type == '(' || type == ')')
+				{
+					if (!args.starts_with(type))
+						return {};
+					args.remove_prefix(1);
+					continue;
+				}
+				if (type == 'a' || type == 'i' || type == 'I' || type == 'b')
+				{
+					const size_t len = pattern.starts_with('(') ? args.rfind('(') : args.size();
+					if (len == Text::npos)
+						return {};
+					const auto value = Expression(debug, false).Evaluate(args.substr(0, len));
+					if (!value)
+						return {};
+					const auto immediate = Immediate(type, opcode.flags, pc, *value);
+					if (!immediate)
+						return {};
+					word |= *immediate;
+					args.remove_prefix(len);
+					continue;
+				}
+
+				auto reg = TakeToken(args, IDENT);
+				if (type == 's' || type == 't' || type == 'd')
+				{
+					const auto index = Register(debug, reg);
+					if (!index || *index >= 32)
+						return {};
+					if (type == 's')
+					{
+						word |= MIPS_RS(*index);
+						if (opcode.flags & MO_RSD)
+							word |= MIPS_RD(*index);
+						if (opcode.flags & MO_RST)
+							word |= MIPS_RT(*index);
+					}
+					else if (type == 'd')
+					{
+						word |= MIPS_RD(*index);
+						if (opcode.flags & MO_RDT)
+							word |= MIPS_RT(*index);
+					}
+					else
+						word |= MIPS_RT(*index);
+					continue;
+				}
+
+				if (iop)
+					return {};
+				if (reg.starts_with('$'))
+					reg.remove_prefix(1);
+				char slot = type;
+				Text prefix = "f";
+				if (type == 'V')
+				{
+					prefix = "vf";
+					if (pattern.starts_with('i'))
+					{
+						pattern.remove_prefix(1);
+						prefix = "vi";
+					}
+					if (pattern.empty())
+						return {};
+					slot = pattern.front();
+					pattern.remove_prefix(1);
+				}
+				if (!reg.starts_with(prefix))
+					return {};
+				const auto index = Number(reg.substr(prefix.size()), 10);
+				if (!index || *index >= (prefix == "vi" ? 16u : 32u))
+					return {};
+				if (slot == 'T' || slot == 't')
+					word |= MIPS_FT(static_cast<u32>(*index));
+				else if (slot == 'S' || slot == 's')
+				{
+					word |= MIPS_FS(static_cast<u32>(*index));
+					if (opcode.flags & MO_FRSD)
+						word |= MIPS_FD(static_cast<u32>(*index));
+				}
+				else if (slot == 'D' || slot == 'd')
+					word |= MIPS_FD(static_cast<u32>(*index));
+				else
+					return {};
+			}
+			if (!StringUtil::StripWhitespace(args).empty())
+				return {};
+			return word;
+		}
+
+		std::optional<u32> AssembleLine(DebugInterface& debug, Text line, u32 pc)
+		{
+			line = StringUtil::StripWhitespace(line);
+			const auto mnemonic = TakeToken(line, IDENT);
+			if (!line.empty() && line.front() != ' ' && line.front() != '\t')
+				return {};
+			const bool iop = debug.getCpuType() == BREAKPOINT_IOP;
+			const auto& arch = mipsArchs[iop ? MARCH_PSX : MARCH_PS2];
+			// The shared table tags these quadword operations as MIPS I.
+			if (iop && (mnemonic == "lq" || mnemonic == "sq"))
+				return {};
+			for (const tMipsOpcode* opcode = MipsOpcodes; opcode->name; opcode++)
+			{
+				if (mnemonic != opcode->name || !(opcode->archs & arch.supportSets) ||
+					(opcode->archs & arch.excludeMask) || (opcode->flags & (MO_64BIT | MO_FPU) & ~arch.flags))
+					continue;
+				if (auto result = Encode(debug, *opcode, line, pc))
+					return result;
+			}
+			return {};
+		}
+
+		std::string Assemble(DebugInterface& debug, const Value& r)
+		{
+			Reply out;
+			Value words(rapidjson::kArrayType);
+			u32 pc = *Address(r["addr"]);
+			std::string bytes;
+			for (const auto& line : r["lines"].GetArray())
+			{
+				const auto encoded = AssembleLine(debug, String(line), pc);
+				if (!encoded)
+					return R"({"ok":false,"effect":"none","error":"invalid","addr":")" + Word(pc) + "\"}";
+				words.PushBack(out.Str(Word(*encoded)), out.GetAllocator());
+				bytes += StringUtil::EncodeHex(reinterpret_cast<const u8*>(&*encoded), 4);
+				pc += 4;
+			}
+			out.AddMember("words", words, out.GetAllocator());
+			out.Put(out, "bytes", bytes);
+			return out.Finish();
+		}
+
+		u32 LoadWord(const u8* bytes)
+		{
+			u32 value;
+			std::memcpy(&value, bytes, sizeof(value));
+			return value;
+		}
+
+		std::string Modules(DebugInterface& debug, u32 limit)
+		{
+			Reply out;
+			auto& alloc = out.GetAllocator();
+			Value modules(rapidjson::kArrayType);
+			bool more = false;
+			if (debug.getCpuType() == BREAKPOINT_EE)
+			{
+				debug.GetSymbolGuardian().Read([&](const ccc::SymbolDatabase& db) {
+					for (const auto& module : db.modules)
+					{
+						if (modules.Size() == limit)
+						{
+							more = true;
+							break;
+						}
+						Value item(rapidjson::kObjectType);
+						out.Name(item, "name", module.name());
+						if (module.address().valid())
+							out.Put(item, "addr", Word(module.address().value));
+						item.AddMember("size", module.size(), alloc);
+						modules.PushBack(item, alloc);
+					}
+				});
+				out.Put(out, "source", "symbols");
+			}
+			else
+			{
+				// The firmware list and its strings contain guest pointers. Follow only in-range RAM
+				// links and never call iopMemReadString on an unterminated or device-backed string.
+				const u32 head = CurrentBiosInformation.iopModListAddr;
+				const auto* root = Physical(BREAKPOINT_IOP, head, 4);
+				if (!head || head % 4 || !root)
+					return Fail("unavailable");
+				std::array<u32, 64> seen{};
+				for (u32 link = LoadWord(root); link;)
+				{
+					if (link % 4 || std::find(seen.begin(), seen.end(), link) != seen.end())
+						return Fail("incomplete");
+					if (modules.Size() == limit)
+					{
+						more = true;
+						break;
+					}
+					seen[modules.Size()] = link;
+					const auto* module = Physical(BREAKPOINT_IOP, link, 0x28);
+					if (!module)
+						return Fail("unmapped");
+					Value item(rapidjson::kObjectType);
+					const u32 addr = LoadWord(module + 4);
+					if (addr)
+					{
+						const auto* name = Physical(BREAKPOINT_IOP, addr, 1);
+						if (!name)
+							return Fail("unmapped");
+						const auto* end = static_cast<const u8*>(std::memchr(name, 0, std::min(193u, Ps2MemSize::ExposedIopRam - addr)));
+						if (!end)
+							return Fail("incomplete");
+						out.Name(item, "name", {reinterpret_cast<const char*>(name), static_cast<size_t>(end - name)});
+					}
+					item.AddMember("version", LoadWord(module + 8) & 0xffffu, alloc);
+					out.Put(item, "entry", Word(LoadWord(module + 0x10)));
+					out.Put(item, "gp", Word(LoadWord(module + 0x14)));
+					out.Put(item, "addr", Word(LoadWord(module + 0x18)));
+					item.AddMember("textSize", LoadWord(module + 0x1c), alloc);
+					item.AddMember("dataSize", LoadWord(module + 0x20), alloc);
+					item.AddMember("bssSize", LoadWord(module + 0x24), alloc);
+					modules.PushBack(item, alloc);
+					link = LoadWord(module);
+				}
+				out.Put(out, "source", "firmware");
+			}
+			out.AddMember("modules", modules, alloc);
+			out.AddMember("more", more, alloc);
+			return out.Finish();
+		}
+
+		std::string Function(DebugInterface& debug, u32 address, u32 count)
+		{
+			const bool ee = debug.getCpuType() == BREAKPOINT_EE;
+			const u8* bytes = Physical(debug.getCpuType(), address, count * 4);
+			if (!bytes)
+				return Fail("unmapped");
+			Reply out;
+			auto& alloc = out.GetAllocator();
+			debug.GetSymbolGuardian().Read([&](const ccc::SymbolDatabase& db) {
+				if (const auto* symbol = db.functions.symbol_overlapping_address(address))
+				{
+					out.Name(out, "name", symbol->name());
+					out.Name(out, "mangled", symbol->mangled_name());
+					out.Put(out, "entry", Word(symbol->address().value));
+					out.AddMember("size", symbol->size(), alloc);
+					out.AddMember("noReturn", symbol->is_no_return, alloc);
+					if (symbol->stack_frame_size >= 0)
+						out.AddMember("stackFrame", symbol->stack_frame_size, alloc);
+				}
+			});
+
+			// Static transfers in the requested window. A register target depends on the dynamic
+			// execution path, so report the source register rather than using its current contents.
+			ccc::FunctionHash hash;
+			Value edges(rapidjson::kArrayType);
+			for (u32 i = 0; i < count; i++)
+			{
+				const u32 word = LoadWord(bytes + 4 * i);
+				hash.update(word);
+				const u32 pc = address + i * 4;
+				const u32 op = word >> 26;
+				const u32 rt = (word >> 16) & 31;
+				Value edge(rapidjson::kObjectType);
+				if (op == 2 || op == 3)
+				{
+					out.Put(edge, "kind", op == 3 ? "call" : "jump");
+					out.Put(edge, "target", Word(((pc + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)));
+				}
+				else if (op == 0 && ((word & 0x3f) == 8 || (word & 0x3f) == 9))
+				{
+					const u32 source = (word >> 21) & 31;
+					const bool link = (word & 1) && (word & 0xf800);
+					out.Put(edge, "kind", link ? "call" : source == 31 ? "return" :
+																		 "jump");
+					edge.AddMember("register", source, alloc);
+				}
+				else if ((op >= 4 && op <= 7) || (ee && op >= 20 && op <= 23) ||
+						 (op == 1 && (rt & 15) <= (ee ? 3u : 1u)) ||
+						 (ee && op >= 16 && op <= 18 && ((word >> 21) & 31) == 8 && rt < 4))
+				{
+					out.Put(edge, "kind", op == 1 && (rt & 16) ? "call" : "branch");
+					out.Put(edge, "target", Word(pc + 4 + static_cast<s16>(word) * 4));
+					edge.AddMember("likely", op >= 20 || ((op == 1 || op >= 16) && (rt & 2)), alloc);
+				}
+				else
+					continue;
+				out.Put(edge, "pc", Word(pc));
+				out.Put(edge, "word", Word(word));
+				edges.PushBack(edge, alloc);
+			}
+			out.AddMember("edges", edges, alloc);
+			out.Put(out, "opcodeHash", Word(hash.get()));
+			out.AddMember("count", count, alloc);
+			return out.Finish();
+		}
+
+		std::string TypeName(const ccc::SymbolDatabase& db, const ccc::ast::Node* type, unsigned depth = 0)
+		{
+			if (!type || depth == 12)
+				return "unknown";
+			switch (type->descriptor)
+			{
+				case ccc::ast::BUILTIN:
+					return ccc::ast::builtin_class_to_string(type->as<ccc::ast::BuiltIn>().bclass);
+				case ccc::ast::TYPE_NAME:
+				{
+					const auto* target = db.data_types.symbol_from_handle(type->as<ccc::ast::TypeName>().data_type_handle);
+					return target ? target->name().substr(0, 192) : "unknown";
+				}
+				case ccc::ast::ARRAY:
+				{
+					const auto& array = type->as<ccc::ast::Array>();
+					return fmt::format("{}[{}]", TypeName(db, array.element_type.get(), depth + 1), array.element_count);
+				}
+				case ccc::ast::POINTER_OR_REFERENCE:
+				{
+					const auto& pointer = type->as<ccc::ast::PointerOrReference>();
+					return TypeName(db, pointer.value_type.get(), depth + 1) + (pointer.is_pointer ? "*" : "&");
+				}
+				default:
+					return ccc::ast::node_type_to_string(*type);
+			}
+		}
+
+		std::optional<u32> CallerSP(DebugInterface& debug, const ccc::Function& function)
+		{
+			const u32 sp = debug.getRegister(0, 29)._u32[0];
+			if (debug.getPC() == function.address().value)
+				return sp;
+			s32 frame = function.stack_frame_size;
+			if (frame < 0)
+			{
+				u32 word;
+				if (!ReadValue(debug.getCpuType(), function.address().value, &word, 4) || (word >> 16) != 0x27bd)
+					return {};
+				frame = -static_cast<s16>(word);
+			}
+			if (frame < 0 || u64(sp) + frame > UINT32_MAX)
+				return {};
+			return sp + frame;
+		}
+
+		std::string Variables(DebugInterface& debug, const Value& request)
+		{
+			Reply out;
+			auto& alloc = out.GetAllocator();
+			Value rows(rapidjson::kArrayType);
+			const auto pc = debug.getPC();
+			const auto scope = String(request["scope"]);
+			const auto query = StringUtil::toLower(String(request["query"]));
+			const auto limit = request["limit"].GetUint();
+			bool more = false;
+			bool available = true;
+			u32 inspected = 0;
+			debug.GetSymbolGuardian().Read([&](const ccc::SymbolDatabase& db) {
+				std::optional<u32> caller;
+				auto emit = [&](const ccc::Symbol& symbol, auto& storage, const ccc::AddressRange& live) {
+					if (!query.empty() && StringUtil::toLower(Text(symbol.name()).substr(0, 192)).find(query) == std::string::npos)
+						return;
+					Value row(rapidjson::kObjectType);
+					out.Name(row, "name", symbol.name());
+					out.Name(row, "type", TypeName(db, symbol.type()));
+					const u32 size = symbol.size() ? symbol.size() :
+					                                 (symbol.type() && symbol.type()->size_bytes > 0 ? static_cast<u32>(symbol.type()->size_bytes) : 0);
+					row.AddMember("size", size, alloc);
+					bool active = true;
+					if (live.low.valid() && live.high.valid())
+					{
+						out.Put(row, "begin", Word(live.low.value));
+						out.Put(row, "end", Word(live.high.value));
+						active = pc >= live.low.value && pc < live.high.value;
+						row.AddMember("live", active, alloc);
+					}
+					std::optional<u32> address;
+					if constexpr (std::is_same_v<std::decay_t<decltype(storage)>, ccc::RegisterStorage>)
+					{
+						const auto index = storage.dbx_register_number;
+						out.Put(row, "storage", "register");
+						if (index >= 0)
+							row.AddMember("register", index, alloc);
+						if (active && index >= 0 && index < 32 && size && size <= (debug.getCpuType() == BREAKPOINT_EE ? 16u : 4u))
+						{
+							const auto reg = debug.getRegister(0, index);
+							out.Put(row, "bytes", StringUtil::EncodeHex(reinterpret_cast<const u8*>(&reg), size));
+						}
+					}
+					else if constexpr (std::is_same_v<std::decay_t<decltype(storage)>, ccc::StackStorage>)
+					{
+						out.Put(row, "storage", "stack");
+						out.Put(row, "offset", std::to_string(storage.stack_pointer_offset));
+						if (caller)
+						{
+							const s64 location = s64(*caller) + storage.stack_pointer_offset;
+							if (location >= 0 && location <= UINT32_MAX)
+								address = static_cast<u32>(location);
+						}
+					}
+					else
+					{
+						out.Put(row, "storage", "global");
+						if (symbol.address().valid())
+							address = symbol.address().value;
+					}
+					if (address)
+					{
+						out.Put(row, "addr", Word(*address));
+						std::array<u8, 64> bytes;
+						if (active && size && size <= bytes.size() && ReadValue(debug.getCpuType(), *address, bytes.data(), size))
+							out.Put(row, "bytes", StringUtil::EncodeHex(bytes.data(), size));
+					}
+					row.AddMember("available", row.HasMember("bytes"), alloc);
+					rows.PushBack(row, alloc);
+				};
+				auto full = [&]() { more = rows.Size() == limit || ++inspected > 16384; return more; };
+				if (scope == "global")
+				{
+					for (const auto& global : db.global_variables)
+					{
+						if (full())
+							break;
+						emit(global, global.storage, {});
+					}
+					return;
+				}
+				const auto* function = db.functions.symbol_overlapping_address(pc);
+				if (!function || !function->address().valid())
+				{
+					available = false;
+					return;
+				}
+				out.Name(out, "function", function->name());
+				caller = CallerSP(debug, *function);
+				if (caller)
+					out.Put(out, "callerSP", Word(*caller));
+				if (scope == "local" && function->local_variables())
+				{
+					for (const auto handle : *function->local_variables())
+					{
+						if (full())
+							break;
+						if (const auto* local = db.local_variables.symbol_from_handle(handle))
+							std::visit([&](const auto& storage) { emit(*local, storage, local->live_range); }, local->storage);
+					}
+				}
+				else if (scope == "parameter" && function->parameter_variables())
+				{
+					for (const auto handle : *function->parameter_variables())
+					{
+						if (full())
+							break;
+						if (const auto* param = db.parameter_variables.symbol_from_handle(handle))
+							std::visit([&](const auto& storage) { emit(*param, storage, {}); }, param->storage);
+					}
+				}
+				else
+					available = false;
+			});
+			if (!available)
+				return Fail("unavailable");
+			out.AddMember("variables", rows, alloc);
+			out.AddMember("more", more, alloc);
+			return out.Finish();
+		}
+	} // namespace
+
+	std::string InspectExtra(const Value& r)
+	{
+		if (!ValidInspect(r))
+			return Fail("invalid");
+		if (VMManager::GetState() != VMState::Paused)
+			return Fail("stale");
+		const Text op = String(r["op"]);
+		if (op == "readLocal")
+			return ReadLocal(r["range"]);
+		auto& debug = DebugInterface::get(r["cpu"] == "ee" ? BREAKPOINT_EE : BREAKPOINT_IOP);
+		if (op == "assemble")
+			return Assemble(debug, r);
+		if (op == "evaluate")
+		{
+			const auto value = Expression(debug, true).Evaluate(String(r["expr"]));
+			if (!value)
+				return Fail("invalid");
+			Reply out;
+			out.Put(out, "value", fmt::format("{:016x}", *value));
+			return out.Finish();
+		}
+		if (op == "modules")
+			return Modules(debug, r["limit"].GetUint());
+		if (op == "variables")
+			return Variables(debug, r);
+		return Function(debug, *Address(r["addr"]), r["count"].GetUint());
+	}
+} // namespace PineDebug

@@ -83,6 +83,8 @@
 #include "pcsx2/SIO/Pad/PadScript.h"
 #include "pcsx2/EECycleRate.h"
 #include "pcsx2/VMManager.h"
+#include "pcsx2/PINE.h"
+#include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/VUmicro.h"
 
 // --statereport decode targets
@@ -163,6 +165,7 @@ enum class RunMode
 	ContMem,
 	SpeedhackDiff,
 	LiveRun,
+	Serve,
 	Disasm,
 	StateReport,
 	TwinDump,
@@ -721,6 +724,7 @@ void Host::OnSaveStateSaved(const std::string_view filename)
 // the CPU thread itself runs at once, and one from another thread waits for the drain.
 static std::mutex s_cpu_thread_tasks_mutex;
 static std::condition_variable s_cpu_thread_tasks_done;
+static std::condition_variable s_cpu_thread_wake;
 static std::deque<std::function<void()>> s_cpu_thread_tasks;
 
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
@@ -734,6 +738,7 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
 
 	std::unique_lock lock(s_cpu_thread_tasks_mutex);
 	s_cpu_thread_tasks.push_back(std::move(function));
+	s_cpu_thread_wake.notify_one();
 	if (block)
 		s_cpu_thread_tasks_done.wait(lock, [] { return s_cpu_thread_tasks.empty(); });
 }
@@ -999,6 +1004,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               to be architecturally transparent must NOT change the EE-RAM trajectory before the\n");
 	std::fprintf(stderr, "               baseline control floor breaks; the first such divergence (with ReportMemDiff at it) is a\n");
 	std::fprintf(stderr, "               misfire (e.g. the Burnout-3 WaitLoop timeout-loop skip). Diffs EE main RAM + scratchpad.\n");
+	std::fprintf(stderr, "  --serve:     Load the checkpoint paused and service PINE requests until shutdown.\n");
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
@@ -1197,6 +1203,11 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			else if (CHECK_ARG("--speedhack-diff"))
 			{
 				s_mode = RunMode::SpeedhackDiff;
+				continue;
+			}
+			else if (CHECK_ARG("--serve"))
+			{
+				s_mode = RunMode::Serve;
 				continue;
 			}
 			else if (CHECK_ARG("--liverun"))
@@ -2161,6 +2172,22 @@ void EERunner::SettingsOverride()
 	{
 		s_settings_interface.SetStringValue(so.section.c_str(), so.key.c_str(), so.value.c_str());
 		Console.WriteLn(fmt::format("SettingsOverride: --set [{}] {} = {}", so.section, so.key, so.value));
+	}
+
+	if (s_mode == RunMode::Serve)
+	{
+		// Bind only after the checkpoint is loaded. A debug run must not use a player's cards.
+		s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", false);
+		s_settings_interface.SetBoolValue("EmuCore", "HostFs", false);
+		s_settings_interface.SetBoolValue("DEV9/Hdd", "HddEnable", false);
+		s_settings_interface.SetBoolValue("EmuCore", "AutosaveOnShutdown", false);
+		s_settings_interface.SetIntValue("EmuCore", "AutosaveIntervalMinutes", 0);
+		for (u32 port = 1; port <= 2; port++)
+		{
+			s_settings_interface.SetBoolValue("MemoryCards", fmt::format("Slot{}_Enable", port).c_str(), false);
+			for (u32 slot = 1; slot <= 4; slot++)
+				s_settings_interface.SetBoolValue("MemoryCards", fmt::format("Multitap{}_Slot{}_Enable", port, slot).c_str(), false);
+		}
 	}
 
 #if defined(ARCH_ARM64)
@@ -5942,6 +5969,45 @@ static int RunLiveRun()
 #define main real_main
 #endif
 
+static int ServeCheckpoint()
+{
+	Error error;
+	if (!VMManager::LoadState(s_savestate_path.c_str(), &error))
+	{
+		Console.ErrorFmt("Cannot load checkpoint: {}", error.GetDescription());
+		return EXIT_FAILURE;
+	}
+	PineDebug::AdoptPausedVM();
+	s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", true);
+	VMManager::ApplySettings();
+	if (!PINEServer::IsInitialized())
+		return EXIT_FAILURE;
+
+	while (PINEServer::IsInitialized())
+	{
+		DrainCpuThreadTasks();
+		switch (VMManager::GetState())
+		{
+			case VMState::Running:
+				VMManager::Execute();
+				break;
+			case VMState::Paused:
+			{
+				std::unique_lock lock(s_cpu_thread_tasks_mutex);
+				s_cpu_thread_wake.wait_for(lock, std::chrono::milliseconds(100),
+					[] { return !s_cpu_thread_tasks.empty() || VMManager::GetState() != VMState::Paused; });
+				break;
+			}
+			case VMState::Resetting:
+				VMManager::Reset();
+				break;
+			default:
+				return EXIT_SUCCESS;
+		}
+	}
+	return EXIT_SUCCESS;
+}
+
 static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 {
 	ret->store(EXIT_FAILURE);
@@ -6027,6 +6093,10 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 
 				case RunMode::SpeedhackDiff:
 					code = RunSpeedhackDiff();
+					break;
+
+				case RunMode::Serve:
+					code = ServeCheckpoint();
 					break;
 
 				case RunMode::LiveRun:

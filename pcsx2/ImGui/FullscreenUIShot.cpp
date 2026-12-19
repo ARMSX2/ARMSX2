@@ -18,6 +18,7 @@
 #include "Input/InputManager.h"
 #include "MTGS.h"
 #include "Patch.h"
+#include "PINE.h"
 #include "USB/USB.h"
 #include "VMManager.h"
 
@@ -629,22 +630,15 @@ namespace FullscreenUIShot
 			return fmt::format("{{\"ok\":false,\"error\":\"{}\"}}", JsonEscape(error));
 		}
 
-		// Runs `fn` on the GS thread and returns once it has finished.
-		//
-		// The MTGS ring has one producer, the CPU thread, so a PINE thread pushing a packet itself
-		// races the EE thread's writes. Hop to the CPU thread first and push from there, the way
-		// PINE.cpp's other GS-touching commands do.
+		// PINE dispatches this command on the CPU thread, the only MTGS producer.
 		bool RunOnGSThreadAndWait(std::function<void()> fn)
 		{
 			if (!MTGS::IsOpen())
 				return false;
 
-			Host::RunOnCPUThread(
-				[&fn]() {
-					MTGS::RunOnGSThread(fn);
-					MTGS::WaitGS(false);
-				},
-				true);
+			pxAssert(VMManager::Internal::IsOnCPUThread());
+			MTGS::RunOnGSThread(fn);
+			MTGS::WaitGS(false);
 			return true;
 		}
 
@@ -710,7 +704,7 @@ namespace FullscreenUIShot
 			return fmt::format("{{\"ok\":true,\"path\":\"{}\",\"width\":{},\"height\":{}}}", JsonEscape(path), width, height);
 		}
 
-		std::string WaitFrames(u32 frames, u32 timeout_ms)
+		std::string WaitFrames(u32 frames, u32 timeout_ms, const std::function<bool()>& cancelled)
 		{
 			if (!GSHeadless::IsEnabled())
 				return Failure("headless present is not enabled (start the host with --headless WxH)");
@@ -723,6 +717,8 @@ namespace FullscreenUIShot
 			bool timed_out = false;
 			while (GSHeadless::PresentCount() < target)
 			{
+				if (!PINEServer::IsInitialized() || (cancelled && cancelled()))
+					return Failure("wait cancelled");
 				if (std::chrono::steady_clock::now() >= deadline)
 				{
 					timed_out = true;
@@ -736,7 +732,8 @@ namespace FullscreenUIShot
 		}
 	} // namespace
 
-	bool HandlePineCommand(u8 opcode, const u8* args, u32 avail, u32* consumed, std::string* reply)
+	bool HandlePineCommand(u8 opcode, const u8* args, u32 avail, u32* consumed, std::string* reply,
+		const std::function<bool()>& cancelled)
 	{
 		const u8* cursor = args;
 		u32 remaining = avail;
@@ -765,7 +762,7 @@ namespace FullscreenUIShot
 				u32 frames, timeout_ms;
 				if (!ReadU32(cursor, remaining, &frames) || !ReadU32(cursor, remaining, &timeout_ms))
 					return false;
-				*reply = WaitFrames(frames, timeout_ms);
+				*reply = WaitFrames(frames, timeout_ms, cancelled);
 				break;
 			}
 			default:
