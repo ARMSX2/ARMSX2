@@ -463,6 +463,7 @@ static const char* s_gs_hw_fix_names[] = {
 	"getSkipCount",
 	"beforeDraw",
 	"moveHandler",
+	"textureFiltering",
 };
 static_assert(std::size(s_gs_hw_fix_names) == static_cast<u32>(GameDatabaseSchema::GSHWFixId::Count), "HW fix name lookup is correct size");
 
@@ -494,6 +495,7 @@ bool GameDatabaseSchema::isUserHackHWFix(GSHWFixId id)
 		case GSHWFixId::Mipmap:
 		case GSHWFixId::TexturePreloading:
 		case GSHWFixId::TrilinearFiltering:
+		case GSHWFixId::TextureFiltering:
 		case GSHWFixId::MinimumBlendingLevel:
 		case GSHWFixId::MaximumBlendingLevel:
 		case GSHWFixId::CopyRoadMaximumBlendingLevel:
@@ -839,6 +841,9 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 		case GSHWFixId::TrilinearFiltering:
 			return (config.TriFilter == TriFiltering::Automatic || static_cast<int>(config.TriFilter) == value);
 
+		case GSHWFixId::TextureFiltering:
+			return (config.TextureFiltering == BiFiltering::PS2 || static_cast<int>(config.TextureFiltering) == value);
+
 		case GSHWFixId::SkipDrawStart:
 			return (config.SkipDrawStart == value);
 
@@ -1081,6 +1086,18 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 					else if (config.TriFilter > TriFiltering::Off)
 						if (!quiet)
 						Console.Warning("GameDB: Game requires trilinear filtering to be disabled.");
+				}
+			}
+			break;
+
+			case GSHWFixId::TextureFiltering:
+			{
+				if (value >= 0 && value <= static_cast<int>(BiFiltering::Forced_But_Sprite))
+				{
+					if (config.TextureFiltering == BiFiltering::PS2)
+						config.TextureFiltering = static_cast<BiFiltering>(value);
+					else if (!quiet && config.TextureFiltering != static_cast<BiFiltering>(value))
+						Console.Warning("GameDB: Game requires a different texture filter but it has been overridden by user setting.");
 				}
 			}
 			break;

@@ -98,6 +98,9 @@ namespace GameDatabaseSchema
 		GetSkipCount,
 		BeforeDraw,
 		MoveHandler,
+		// The texture filter a game is played with, a BiFiltering value; it takes the place of
+		// the default « Bilinear (PS2) » only, never of a filter the player chose.
+		TextureFiltering,
 
 		Count
 	};

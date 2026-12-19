@@ -1526,6 +1526,19 @@ SCUS-97472:
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
     dynamicPacing: 1
+# SCES-53326 Shadow of the Colossus (PAL). Fradzera, 2026-10-17, from its Pi 5 runs 18 to 21
+# and the user's live tests (Fradzera issue #1; PCSX2 #13985 for VU1).
+# - textureFiltering 1 (Bilinear Forced): in the game's 60 Hz mode its 448-line picture lost a
+#   line in eight under Bilinear (PS2), « Options » reading « Optinns » and edges stepped, under
+#   every deinterlacing and with the PCRTC blend kept; forced, the user found it clean. The
+#   50 Hz mode was clean either way.
+# - instantVU1 0: VU1 timed as on the console, which held the game back; it then drops frames
+#   where the PS2 did and runs 46.6 vps against 39.7 at 60 Hz (VF4 Evolution, by contrast, falls
+#   from 60 to 50 in fights without Instant VU1, hence a per-game entry).
+# - OPHFlagHack, nativeCounterDraws and iopThread are upstream's, kept: an overlay entry's lists
+#   replace upstream's wholesale. iopThread resolves off on a four-core Pi 5
+#   (IopThread::ResolveMode wants six cores with MTVU); nativeCounterDraws is Vulkan's only.
+# Verified on ARMSX2 3cf66e03 + Fradzera patches, OpenGL ES 3.1, Mesa 26.0.1 v3d, Raspberry Pi 5.
 SCES-53326:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1534,7 +1547,9 @@ SCES-53326:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+    textureFiltering: 1 # Forced bilinear: the 60 Hz picture keeps every line.
   speedHacks:
+    instantVU1: 0 # Timed VU1: the game drops frames as the PS2 did, the emulator does not.
     iopThread: 1 # EE thread is the limit; see the block above.
 SCPS-15097:
   gameFixes:
