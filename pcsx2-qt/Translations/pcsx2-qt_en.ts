@@ -6161,196 +6161,196 @@ Do you want to overwrite?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="118"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="137"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="155"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="171"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="117"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="136"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="154"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="170"/>
         <source>Assemble Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="118"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="155"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="117"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="154"/>
         <source>Unable to change assembly while core is running</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="162"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="161"/>
         <source>Assemble Instruction</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="255"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="254"/>
         <source>Go To In Disassembly</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="262"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="261"/>
         <source>Cannot Go To</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="312"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="323"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="311"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="322"/>
         <source>Rename Function Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="312"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="311"/>
         <source>No function / symbol is currently selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="316"/>
-        <location filename="../Debugger/DisassemblyView.cpp" line="885"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="315"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="847"/>
         <source>Rename Function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="317"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="316"/>
         <source>Function name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="323"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="322"/>
         <source>Function name cannot be nothing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="379"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="378"/>
         <source>Restore Function Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="379"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="378"/>
         <source>Unable to stub selected address.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="812"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="774"/>
         <source>Copy Address</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="815"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="777"/>
         <source>Copy Instruction Hex</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="818"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="780"/>
         <source>&amp;Copy Instruction Text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="824"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="786"/>
         <source>Copy Function Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="828"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="790"/>
         <source>Paste Instruction Text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="835"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="797"/>
         <source>Restore Instruction(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="839"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="801"/>
         <source>Asse&amp;mble new Instruction(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="843"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="805"/>
         <source>NOP Instruction(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="848"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="810"/>
         <source>Run to Cursor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="851"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="813"/>
         <source>&amp;Jump to Cursor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="855"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="817"/>
         <source>Toggle &amp;Breakpoint</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="859"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="821"/>
         <source>Follow Branch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="864"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="826"/>
         <source>&amp;Go to Address</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="874"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="836"/>
         <source>Go to PC on Pause</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="882"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="844"/>
         <source>Add Function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="888"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="850"/>
         <source>Remove Function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="894"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="856"/>
         <source>Restore Function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="899"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="861"/>
         <source>Stub (NOP) Function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="905"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="867"/>
         <source>Show &amp;Instruction Bytes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="911"/>
-        <source>Show Module &amp;Offset</source>
+        <location filename="../Debugger/DisassemblyView.cpp" line="926"/>
+        <source>%1 NOT VALID ADDRESS</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
     <name>DisassemblyViewColumnTitle</name>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="929"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="885"/>
         <source> %1 %2 %3  %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="933"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="889"/>
         <source> %1 %2  %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="941"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="897"/>
         <source>Location</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="946"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="902"/>
         <source>Bytes   </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Debugger/DisassemblyView.cpp" line="950"/>
+        <location filename="../Debugger/DisassemblyView.cpp" line="906"/>
         <source>Instruction</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7056,12 +7056,12 @@ Do you want to overwrite?</source>
 <context>
     <name>ExpressionParser</name>
     <message>
-        <location filename="../../pcsx2/DebugTools/DebugInterface.cpp" line="1386"/>
+        <location filename="../../pcsx2/DebugTools/DebugInterface.cpp" line="1376"/>
         <source>Invalid memory access size %d.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/DebugTools/DebugInterface.cpp" line="1392"/>
+        <location filename="../../pcsx2/DebugTools/DebugInterface.cpp" line="1382"/>
         <source>Invalid memory access (unaligned).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -18787,7 +18787,7 @@ Swap chain: see Microsoft&apos;s Terminology Portal.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1796"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1781"/>
         <source>Save slot {0} selected ({1}).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -18887,98 +18887,98 @@ Swap chain: see Microsoft&apos;s Terminology Portal.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1232"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1217"/>
         <source>{} Recording Input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1236"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1221"/>
         <source>{} Replaying</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1372"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1357"/>
         <source>{} Paused</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1401"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1386"/>
         <source>Saved {0} days ago at {1:%H:%M} on {1:%a} {1:%Y/%m/%d}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1403"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1388"/>
         <source>Saved in the future at {0:%H:%M} on {0:%a} {0:%Y/%m/%d}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1405"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1390"/>
         <source>Saved {0} hours, {1} minutes ago at {2:%H:%M}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1406"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1391"/>
         <source>Saved {0} minutes ago at {1:%H:%M}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1407"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1392"/>
         <source>Saved {} seconds ago</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1408"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1393"/>
         <source>Saved just now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1436"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1421"/>
         <source>Save state selector is unavailable without a valid game serial.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1515"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1500"/>
         <source>Empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1520"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1505"/>
         <source>Load</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1522"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1507"/>
         <source>Save</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1524"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1509"/>
         <source>Select Previous</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1526"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1511"/>
         <source>Select Next</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1528"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1513"/>
         <source>Close Menu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1581"/>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1603"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1566"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1588"/>
         <source>Save Slot {0}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1604"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1589"/>
         <source>No save present in this slot</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1793"/>
+        <location filename="../../pcsx2/ImGui/ImGuiOverlays.cpp" line="1778"/>
         <source>no save yet</source>
         <translation type="unfinished"></translation>
     </message>
