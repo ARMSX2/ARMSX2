@@ -3,6 +3,7 @@
 
 #include "Catalog/Json.h"
 #include "DebugTools/PineInspect.h"
+#include "DebugTools/DebugInterface.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
@@ -128,6 +129,16 @@ namespace
 			auto reply = Send(std::string(R"("op":"assemble","cpu":"iop","addr":"00000000","lines":[")") + line + R"("])");
 			EXPECT_FALSE(reply["ok"].GetBool()) << line;
 		}
+	}
+
+	TEST_F(PineInspect, ConditionsAreRestrictedToRegistersAndConstants)
+	{
+		auto& cpu = DebugInterface::get(BREAKPOINT_IOP);
+		EXPECT_EQ(PineDebug::EvaluateCondition(cpu, "(sp & 0xff) == 0"), 1u);
+		EXPECT_EQ(PineDebug::EvaluateCondition(cpu, "r29 != 200"), 0u);
+		EXPECT_FALSE(PineDebug::EvaluateCondition(cpu, "[sp]"));
+		EXPECT_FALSE(PineDebug::EvaluateCondition(cpu, "guest_symbol"));
+		EXPECT_FALSE(PineDebug::EvaluateCondition(cpu, "1 / 0"));
 	}
 
 	TEST_F(PineInspect, RegisterExpressionsAndMappedLoads)

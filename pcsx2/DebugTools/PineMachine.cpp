@@ -92,8 +92,8 @@ namespace PineDebug
 		if (!r.IsObject() || !r.HasMember("op"))
 			return false;
 		const Text op = String(r["op"]);
-		auto fields = [&](std::initializer_list<const char*> keys) {
-			if (r.MemberCount() != keys.size() + 1 + r.HasMember("i") + r.HasMember("n"))
+		auto fields = [&](std::initializer_list<const char*> keys, size_t options = 0) {
+			if (r.MemberCount() != keys.size() + options + 1 + r.HasMember("i") + r.HasMember("n"))
 				return false;
 			return std::all_of(keys.begin(), keys.end(), [&](const char* key) { return r.HasMember(key); });
 		};
@@ -132,14 +132,43 @@ namespace PineDebug
 			return fields({"at", "cpu", "index", "expected", "value"}) && Count(r["index"], 31) &&
 			       Hex(r["expected"], digits) && Hex(r["value"], digits);
 		}
+		if (op == "setPC")
+			return fields({"at", "cpu", "expected", "value"}) && Hex(r["expected"], 8) && Hex(r["value"], 8) &&
+			       Address(r["expected"]) % 4 == 0 && Address(r["value"]) % 4 == 0;
+		if (op == "runTo")
+			return fields({"at", "cpu", "addr"}) && Hex(r["addr"], 8) && Address(r["addr"]) % 4 == 0;
 		if (op == "step")
 			return fields({"at", "cpu", "kind"}) && (r["kind"] == "into" || r["kind"] == "over" || r["kind"] == "out");
 		if (!r.HasMember("action") || (r["action"] != "add" && r["action"] != "remove"))
 			return false;
+		size_t options = 0;
+		if (r["action"] == "add")
+		{
+			if (r.HasMember("condition"))
+			{
+				const auto condition = String(r["condition"]);
+				if (condition.empty() || condition.size() > 256 ||
+					!std::all_of(condition.begin(), condition.end(), [](char c) { return c >= ' ' && c <= '~'; }))
+					return false;
+				++options;
+			}
+			if (r.HasMember("maxHits"))
+			{
+				if (!r["maxHits"].IsUint())
+					return false;
+				++options;
+			}
+			if (op == "breakpoint" && r.HasMember("temporary"))
+			{
+				if (!r["temporary"].IsBool() || (r["temporary"].GetBool() && r.HasMember("maxHits") && r["maxHits"].GetUint()))
+					return false;
+				++options;
+			}
+		}
 		if (op == "breakpoint")
-			return fields({"at", "cpu", "addr", "action"}) && Hex(r["addr"], 8) && Address(r["addr"]) % 4 == 0;
+			return fields({"at", "cpu", "addr", "action"}, options) && Hex(r["addr"], 8) && Address(r["addr"]) % 4 == 0;
 		if (op == "watchpoint")
-			return fields({"at", "cpu", "range", "action", "access"}) && Range(r["range"], 65536) &&
+			return fields({"at", "cpu", "range", "action", "access"}, options) && Range(r["range"], 65536) &&
 			       ((r["range"][0] == "ee.ram") == (r["cpu"] == "ee")) &&
 			       (r["access"] == "read" || r["access"] == "write" || r["access"] == "both");
 		return false;
@@ -189,6 +218,7 @@ namespace PineDebug
 			bool changing_pause = false;
 			bool ran_edited = false;
 			bool reset_ee = false;
+			bool reset_iop = false;
 			std::optional<Trigger> hit;
 			std::optional<Edit> edit;
 			std::vector<Point> points;
@@ -305,6 +335,8 @@ namespace PineDebug
 #ifdef ARCH_ARM64
 			if (cpu == BREAKPOINT_EE && Cpu == &recCpu)
 				return true;
+			if (cpu == BREAKPOINT_IOP && psxCpu == &psxRec && IopThread::GetMode() == IopThreadMode::Off)
+				return true;
 #endif
 #ifdef PCSX2_DEVBUILD
 			return cpu == BREAKPOINT_EE ? Cpu == &intCpu :
@@ -346,7 +378,7 @@ namespace PineDebug
 						{
 							Put("access", hit.access == MEMCHECK_READ ? "read" : "write");
 							Put("addr", Word(hit.address));
-							Put("phase", hit.cpu == BREAKPOINT_EE ? "beforeAccess" : "requested");
+							Put("phase", "beforeAccess");
 						}
 					}
 					else
@@ -377,8 +409,11 @@ namespace PineDebug
 #ifdef ARCH_ARM64
 			if (s_machine.reset_ee && Cpu == &recCpu)
 				Cpu->Reset();
+			if (s_machine.reset_iop && psxCpu == &psxRec)
+				psxCpu->Reset();
 #endif
 			s_machine.reset_ee = false;
+			s_machine.reset_iop = false;
 		}
 
 		void RemovePoints(bool temporary_only)
@@ -387,6 +422,7 @@ namespace PineDebug
 				if (temporary_only && !point.temporary)
 					return false;
 				s_machine.reset_ee |= point.cpu == BREAKPOINT_EE;
+				s_machine.reset_iop |= point.cpu == BREAKPOINT_IOP;
 				CBreakPoints::RemovePinePoint(point.cpu, point.start, point.end, point.temporary);
 				return true;
 			});
@@ -404,15 +440,20 @@ namespace PineDebug
 			if (s_machine.hit)
 			{
 				const auto& hit = *s_machine.hit;
-				const bool active = std::any_of(s_machine.points.begin(), s_machine.points.end(), [&](const Point& point) {
-					if (point.cpu != hit.cpu)
-						return false;
-					if (hit.access != MEMCHECK_INVALID)
-						return point.end && (hit.access & point.access);
-					const u32 pc = hit.cpu == BREAKPOINT_EE ? standardizeBreakpointAddress(hit.pc) : hit.pc;
-					const u32 addr = hit.cpu == BREAKPOINT_EE ? standardizeBreakpointAddress(point.start) : point.start;
-					return !point.end && (addr == pc || addr == pc + 4);
-				});
+				bool active = false;
+				if (hit.access == MEMCHECK_INVALID)
+				{
+					active = CBreakPoints::IsPineBreakpoint(hit.cpu, hit.pc) ||
+					         CBreakPoints::IsPineBreakpoint(hit.cpu, hit.pc + 4);
+				}
+				else
+				{
+					for (const auto& check : CBreakPoints::GetMemChecks(hit.cpu))
+					{
+						if (check.pine && check.result && (hit.access & check.memCond))
+							active = true;
+					}
+				}
 				if (active && DebugInterface::get(hit.cpu).getPC() == hit.pc)
 					CBreakPoints::SetSkipFirst(hit.cpu, hit.pc);
 			}
@@ -431,11 +472,12 @@ namespace PineDebug
 				caps.PushBack(reply.Str(cap), alloc);
 			if (disposable)
 			{
-				for (const char* cap : {"write", "undo", "setRegister"})
+				for (const char* cap : {"write", "undo", "setRegister", "setPC"})
 					caps.PushBack(reply.Str(cap), alloc);
 				if (Traps(BREAKPOINT_EE) || Traps(BREAKPOINT_IOP))
 				{
-					for (const char* cap : {"breakpoint", "watchpoint", "step"})
+					for (const char* cap : {"breakpoint", "watchpoint", "step", "runTo", "breakpoint.condition",
+							 "breakpoint.maxHits", "breakpoint.temporary", "watchpoint.condition", "watchpoint.maxHits"})
 						caps.PushBack(reply.Str(cap), alloc);
 					for (auto cpu : DEBUG_CPUS)
 					{
@@ -485,6 +527,14 @@ namespace PineDebug
 		{
 			auto& alloc = reply.GetAllocator();
 			Value points(rapidjson::kArrayType), watches(rapidjson::kArrayType);
+			auto details = [&](Value& item, const auto& point) {
+				item.AddMember("owned", point.pine, alloc);
+				item.AddMember("hits", point.totalHits, alloc);
+				item.AddMember("maxHits", point.maxHits, alloc);
+				item.AddMember("conditional", point.hasCond, alloc);
+				if (point.pine && point.hasCond)
+					item.AddMember("condition", reply.Str(point.cond.expressionString), alloc);
+			};
 			for (const auto& bp : CBreakPoints::GetBreakpoints(cpu, true))
 			{
 				if (bp.cpu != cpu)
@@ -492,9 +542,8 @@ namespace PineDebug
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(bp.addr)), alloc);
 				item.AddMember("enabled", bp.enabled, alloc);
-				item.AddMember("owned", bp.pine, alloc);
+				details(item, bp);
 				item.AddMember("temporary", bp.temporary, alloc);
-				item.AddMember("hits", bp.totalHits, alloc);
 				points.PushBack(item, alloc);
 			}
 			for (const auto& watch : CBreakPoints::GetMemChecks(cpu))
@@ -502,8 +551,8 @@ namespace PineDebug
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(watch.start)), alloc);
 				item.AddMember("size", watch.end - watch.start, alloc);
-				item.AddMember("owned", watch.pine, alloc);
-				item.AddMember("hits", watch.totalHits, alloc);
+				details(item, watch);
+				item.AddMember("enabled", (watch.result & MEMCHECK_BREAK) != 0, alloc);
 				item.AddMember("access", reply.Str(watch.memCond == MEMCHECK_WRITE ? "write" : watch.memCond == MEMCHECK_READ ? "read" :
 																																"both"),
 					alloc);
@@ -708,7 +757,7 @@ namespace PineDebug
 			const bool undo = op == "undo";
 			if (undo ? !s_machine.edit || s_machine.edit->id != request["edit"].GetUint() : s_machine.edit.has_value())
 				return ErrorReply("conflict");
-			Edit edit{request["n"].GetUint(), op == "setRegister", {}};
+			Edit edit{request["n"].GetUint(), op == "setRegister" || op == "setPC", {}};
 			if (undo)
 				edit = *s_machine.edit;
 			else if (edit.is_register)
@@ -718,7 +767,16 @@ namespace PineDebug
 					std::reverse(bytes.begin(), bytes.end());
 					return bytes;
 				};
-				edit.changes.push_back({cpu, request["index"].GetUint(), decode(request["expected"]), decode(request["value"])});
+				if (op == "setPC")
+				{
+					if (cpu == BREAKPOINT_EE ? cpuRegs.branch || cpuRegs.IsDelaySlot : iopIsDelaySlot)
+						return ErrorReply("unsafe");
+					if (!VirtualWord(cpu, Address(request["value"])))
+						return ErrorReply("unmapped");
+				}
+				// Both debug interfaces expose the PC as GPR category index 32.
+				const u32 index = op == "setPC" ? 32 : request["index"].GetUint();
+				edit.changes.push_back({cpu, index, decode(request["expected"]), decode(request["value"])});
 			}
 			else
 			{
@@ -781,7 +839,7 @@ namespace PineDebug
 		std::optional<u32> StepTarget(BreakPointCpu cpu, Text kind)
 		{
 			auto& debug = DebugInterface::get(cpu);
-			const u32 pc = debug.getPC();
+			u32 pc = debug.getPC();
 			if (!VirtualWord(cpu, pc))
 				return {};
 			if (kind == "out")
@@ -791,6 +849,17 @@ namespace PineDebug
 					return {};
 				return stack[1].pc;
 			}
+#ifdef ARCH_ARM64
+			if (cpu == BREAKPOINT_EE && Cpu == &recCpu)
+			{
+				while (memRead32(pc) == 0x42000039)
+				{
+					pc += 4;
+					if (!VirtualWord(cpu, pc))
+						return {};
+				}
+			}
+#endif
 			StackReader<R5900DebugInterface> ee;
 			StackReader<R3000DebugInterface> iop;
 			const auto opcode = cpu == BREAKPOINT_EE ? MIPSAnalyst::GetOpcodeInfo(&ee, pc) :
@@ -810,13 +879,14 @@ namespace PineDebug
 
 		std::string ChangePoint(const Value& request, Text op, BreakPointCpu cpu)
 		{
-			const bool step = op == "step";
-			const bool add = step || request["action"] == "add";
+			const bool run = op == "step" || op == "runTo";
+			const bool add = run || request["action"] == "add";
 			if (add && !Traps(cpu))
 				return ErrorReply("unsupported");
 			if (add && s_machine.points.size() >= 64)
 				return ErrorReply("quota");
-			Point point{cpu, 0, 0, MEMCHECK_INVALID, step};
+			const bool temporary = run || (request.HasMember("temporary") && request["temporary"].GetBool());
+			Point point{cpu, 0, 0, MEMCHECK_INVALID, temporary};
 			if (op == "watchpoint")
 			{
 				const auto& range = request["range"];
@@ -838,12 +908,15 @@ namespace PineDebug
 				               request["access"] == "read"  ? MEMCHECK_READ :
 				                                              MEMCHECK_READWRITE;
 			}
-			else if (step)
+			else if (run)
 			{
 				if (!s_machine.owned)
 					return ErrorReply("denied");
-				const auto target = StepTarget(cpu, String(request["kind"]));
-				if (!target || *target == DebugInterface::get(cpu).getPC() || !VirtualWord(cpu, *target))
+				const auto target = op == "step" ? StepTarget(cpu, String(request["kind"])) :
+				                                   std::optional<u32>(Address(request["addr"]));
+				const u32 pc = DebugInterface::get(cpu).getPC();
+				if (!target || *target == pc || !VirtualWord(cpu, *target) ||
+					(cpu == BREAKPOINT_EE && standardizeBreakpointAddress(pc) == standardizeBreakpointAddress(*target)))
 					return ErrorReply("unavailable");
 				point.start = *target;
 			}
@@ -857,7 +930,11 @@ namespace PineDebug
 			Reply reply;
 			if (add)
 			{
-				if (!CBreakPoints::AddPinePoint(cpu, point.start, point.end, point.access, step))
+				const Text condition = request.HasMember("condition") ? String(request["condition"]) : Text();
+				const u32 max_hits = request.HasMember("maxHits") ? request["maxHits"].GetUint() : 0;
+				if (!condition.empty() && !EvaluateCondition(DebugInterface::get(cpu), condition))
+					return ErrorReply("invalid");
+				if (!CBreakPoints::AddPinePoint(cpu, point.start, point.end, point.access, temporary, condition, max_hits))
 					return ErrorReply("conflict");
 				s_machine.points.push_back(point);
 			}
@@ -865,16 +942,17 @@ namespace PineDebug
 			{
 				auto pos = std::find_if(s_machine.points.begin(), s_machine.points.end(), [&](const Point& other) {
 					return other.cpu == cpu && other.start == point.start && other.end == point.end &&
-					       other.access == point.access && !other.temporary;
+					       other.access == point.access;
 				});
 				if (pos == s_machine.points.end())
 					return ErrorReply("conflict");
-				CBreakPoints::RemovePinePoint(cpu, point.start, point.end, false);
+				CBreakPoints::RemovePinePoint(cpu, point.start, point.end, pos->temporary);
 				s_machine.points.erase(pos);
 			}
 			s_machine.reset_ee |= cpu == BREAKPOINT_EE;
+			s_machine.reset_iop |= cpu == BREAKPOINT_IOP;
 			ResetBlocks();
-			if (step)
+			if (run)
 			{
 				Resume();
 				reply.Put("target", Word(point.start));
@@ -912,6 +990,7 @@ namespace PineDebug
 				s_machine.hit = Trigger{cpu, DebugInterface::get(cpu).getPC(), CBreakPoints::GetTriggeredAccess(),
 					CBreakPoints::GetTriggeredAddress()};
 				s_machine.owned = true;
+				CBreakPoints::DisableExpiredPinePoints();
 				CBreakPoints::SetBreakpointTriggered(false);
 			}
 		}
@@ -1082,8 +1161,8 @@ namespace PineDebug
 		}
 
 		const auto cpu = r.HasMember("cpu") && r["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
-		const bool edit = op == "write" || op == "undo" || op == "setRegister";
-		const bool trap = op == "step" || op == "breakpoint" || op == "watchpoint";
+		const bool edit = op == "write" || op == "undo" || op == "setRegister" || op == "setPC";
+		const bool trap = op == "step" || op == "runTo" || op == "breakpoint" || op == "watchpoint";
 		if (!edit && !trap)
 			return ValidInspect(r) ? InspectExtra(r) : Inspect(r, op, cpu);
 		if (!disposable || (!s_machine.owned && op != "undo" && !(r.HasMember("action") && r["action"] == "remove")))

@@ -276,6 +276,20 @@ namespace
 		EmuConfig = original;
 	}
 
+	TEST_F(PineSessionGrant, LocalDebuggerAndRemoteControlCannotOverlap)
+	{
+		ASSERT_TRUE(OpenLocalDebugger());
+		Provision();
+		Contains(Request(1, Hello()), "busy");
+		CloseLocalDebugger();
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		Contains(Run(Hello(2)), R"("ok":true)");
+		EXPECT_FALSE(OpenLocalDebugger());
+		Contains(Run(R"({"i":3,"op":"close","n":1})"), R"("ok":true)");
+		EXPECT_TRUE(OpenLocalDebugger());
+		CloseLocalDebugger();
+	}
+
 	TEST_F(PineSessionGrant, NoncanonicalStopsDoNotReserveNumbers)
 	{
 		Connect();

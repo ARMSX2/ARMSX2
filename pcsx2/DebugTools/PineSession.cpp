@@ -246,6 +246,7 @@ namespace PineDebug
 		unsigned s_deferred = 0;
 		bool s_discarding = false;
 		bool s_disposable_vm = false;
+		bool s_local_debugger = false;
 		uint64_t s_generation = 0;
 		std::unordered_map<uint64_t, Peer> s_peers;
 		std::unique_ptr<Controller> s_controller;
@@ -471,7 +472,7 @@ namespace PineDebug
 					s_controller->deadline = now + 30s;
 				return HelloReply();
 			}
-			if (s_legacy || s_deferred || Owned())
+			if (s_local_debugger || s_legacy || s_deferred || Owned())
 				return ErrorReply("busy");
 			auto job = std::make_shared<Job>();
 			job->peer = id;
@@ -504,7 +505,7 @@ namespace PineDebug
 		bool Privileged(std::string_view op)
 		{
 			return op == "write" || op == "setRegister" || op == "undo" || op == "breakpoint" ||
-			       op == "watchpoint" || op == "step";
+			       op == "watchpoint" || op == "step" || op == "setPC" || op == "runTo";
 		}
 
 		bool Control(std::string_view op)
@@ -752,6 +753,21 @@ namespace PineDebug
 	{
 		std::lock_guard lock(s_mutex);
 		return s_generation;
+	}
+
+	bool OpenLocalDebugger()
+	{
+		std::lock_guard lock(s_mutex);
+		if (s_local_debugger || Owned())
+			return false;
+		s_local_debugger = true;
+		return true;
+	}
+
+	void CloseLocalDebugger()
+	{
+		std::lock_guard lock(s_mutex);
+		s_local_debugger = false;
 	}
 
 	void PublishState()

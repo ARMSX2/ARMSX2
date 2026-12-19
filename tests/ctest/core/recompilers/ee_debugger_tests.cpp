@@ -93,6 +93,24 @@ namespace
 		EXPECT_EQ(CBreakPoints::GetTriggeredAddress(), data);
 	}
 
+	TEST_F(EeDebugger, DelayedInterruptMaskAndStoreRemainOneUnit)
+	{
+		EeRecTestHarness h;
+		h.SetGpr64(reg::a0, data);
+		h.SetGpr64(reg::a1, 77);
+		memWrite32(data, 44);
+		h.LoadProgram({0x42000039, SW(reg::a1, 0, reg::a0), NOP}); // DI, SW
+		ASSERT_TRUE(CBreakPoints::AddPinePoint(BREAKPOINT_EE, data, data + 4, MEMCHECK_WRITE, false));
+		h.RunJitNoDiff();
+		ASSERT_TRUE(CBreakPoints::GetPineTriggered());
+		EXPECT_EQ(h.JitSnapshot().regs.pc, start);
+		EXPECT_EQ(memRead32(data), 44u);
+		CBreakPoints::SetBreakpointTriggered(false);
+		CBreakPoints::SetSkipFirst(BREAKPOINT_EE, start);
+		h.RunJitNoDiff(EeRecTestHarness::RunMode::PreserveCache);
+		EXPECT_EQ(memRead32(data), 77u);
+	}
+
 	TEST_F(EeDebugger, AnnulledSlotDoesNotReportAStore)
 	{
 		EeRecTestHarness h;

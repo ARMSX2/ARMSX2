@@ -1845,9 +1845,15 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 			{
 				action = menu.addAction(tr("Boot and Debug"));
 				connect(action, &QAction::triggered, [this, entry]() {
+					auto* debugger = DebuggerWindow::getInstance();
+					if (!debugger)
+					{
+						QMessageBox::information(this, tr("Debugger"), tr("End the remote debugging session first."));
+						return;
+					}
 					DebugInterface::setPauseOnEntry(true);
 					startGameListEntry(*entry);
-					DebuggerWindow::getInstance()->show();
+					debugger->show();
 				});
 			}
 #endif
@@ -3325,6 +3331,11 @@ void MainWindow::doGameSettings(const char* category)
 void MainWindow::openDebugger()
 {
 	DebuggerWindow* dwnd = DebuggerWindow::getInstance();
+	if (!dwnd)
+	{
+		QMessageBox::information(this, tr("Debugger"), tr("End the remote debugging session first."));
+		return;
+	}
 	dwnd->isVisible() ? dwnd->activateWindow() : dwnd->show();
 }
 #endif

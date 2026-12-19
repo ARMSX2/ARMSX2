@@ -5226,6 +5226,13 @@ static u32 eeSuperblockClampSplit(u32 startpc, u32 branch_i, u32 target)
 	return target;
 }
 
+static bool NeedsEntryProbe(u32 pc)
+{
+	// recDI emits its successor recursively before updating the interrupt mask.
+	// A probe on that instruction must enter at the start of the pair.
+	return memRead32(pc) == 0x42000039 || isBreakpointNeeded(pc) || isMemcheckNeeded(pc);
+}
+
 static void CheckBlockDebugStop(u32 pc)
 {
 	// A direct link can arrive without updating the memory copy of the PC.
@@ -5325,7 +5332,7 @@ static void recRecompile(const u32 startpc)
 	// Split at probe sites so a linked entry and a dispatcher entry see the
 	// same architectural state. With no probes, emit no extra guest work.
 	const bool debugging = CBreakPoints::HasAnyPoints();
-	const bool has_probe = debugging && (isBreakpointNeeded(startpc) || isMemcheckNeeded(startpc));
+	const bool has_probe = debugging && NeedsEntryProbe(startpc);
 	if (has_probe)
 	{
 		armFlushCycleDelta();
@@ -5468,25 +5475,20 @@ static void recRecompile(const u32 startpc)
 	s32 timeout_reg = -1;
 	bool is_timeout_loop = !has_probe;
 	bool timeout_has_bne = false;
+	bool follows_di = false;
 
 	while (1)
 	{
 		BASEBLOCK* pblock = GETBLOCK(i);
-		if (i != startpc && pblock->GetFnptr() != (uptr)JITCompile)
-		{
-			s_nEndBlock = i;
-			break;
-		}
-
-		// End before the next probe or the next 4K page.
-		if (i != startpc && ((i & 0xffc) == 0 ||
-			(debugging && (isBreakpointNeeded(i) || isMemcheckNeeded(i)))))
+		if (i != startpc && !follows_di &&
+			(pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0 || (debugging && NeedsEntryProbe(i))))
 		{
 			s_nEndBlock = i;
 			break;
 		}
 
 		cpuRegs.code = memRead32(i);
+		follows_di = cpuRegs.code == 0x42000039;
 
 		// Timeout loop pattern matching
 		if (is_timeout_loop)

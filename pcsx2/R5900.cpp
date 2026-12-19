@@ -492,7 +492,9 @@ static __fi void iopRunSliceForEE()
 		iopEventAction = false;
 	}
 
-	iopEventTest();
+	// Keep an interrupt from replacing the stopped IOP program counter.
+	if (VMManager::GetState() != VMState::Paused)
+		iopEventTest();
 }
 
 // The EE sets when it comes back from how far behind the IOP is and when the IOP's next
@@ -1163,6 +1165,25 @@ bool CheckEEDebugStop(u32 pc)
 		return false;
 	}
 
+#ifdef ARCH_ARM64
+	if (Cpu == &recCpu)
+	{
+		while (memRead32(pc) == 0x42000039)
+		{
+			if (CBreakPoints::IsAddressBreakPoint(BREAKPOINT_EE, pc))
+			{
+				const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc);
+				if ((!condition || condition->Evaluate()) && CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc))
+				{
+					CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE,
+						CBreakPoints::IsPineBreakpoint(BREAKPOINT_EE, pc));
+					return true;
+				}
+			}
+			pc += 4;
+		}
+	}
+#endif
 	const auto& opcode = GetInstruction(memRead32(pc));
 	const bool annulled = (opcode.flags & IS_BRANCH) && (opcode.flags & IS_LIKELY) &&
 		!MIPSAnalyst::GetOpcodeInfo(&r5900Debug, pc).conditionMet;

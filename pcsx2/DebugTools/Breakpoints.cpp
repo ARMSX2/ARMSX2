@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Breakpoints.h"
+#include "PineInspect.h"
 #include "SymbolGuardian.h"
 #include "MIPSAnalyst.h"
 #include <cstdio>
@@ -22,6 +23,16 @@ std::vector<MemCheck*> CBreakPoints::cleanupMemChecks_;
 bool CBreakPoints::breakpointTriggered_ = false;
 BreakPointCpu CBreakPoints::breakpointTriggeredCpu_;
 bool CBreakPoints::corePaused = false;
+
+u32 BreakPointCond::Evaluate() const
+{
+	if (pine)
+		return PineDebug::EvaluateCondition(*debug, expressionString).value_or(0) != 0;
+
+	u64 result;
+	std::string error;
+	return debug->parseExpression(expression, result, error) && result != 0;
+}
 
 // called from the dynarec
 u32 standardizeBreakpointAddress(u32 addr)
@@ -433,9 +444,8 @@ void CBreakPoints::ChangeBreakPointRemoveCond(BreakPointCpu cpu, u32 addr)
 BreakPointCond* CBreakPoints::GetBreakPointCondition(BreakPointCpu cpu, u32 addr)
 {
 	size_t bp = FindBreakpoint(cpu, addr, true, true);
-	//temp breakpoints are unconditional
 	if (bp != INVALID_BREAKPOINT)
-		return NULL;
+		return breakPoints_[bp].hasCond ? &breakPoints_[bp].cond : nullptr;
 
 	bp = FindBreakpoint(cpu, addr, true, false);
 	if (bp != INVALID_BREAKPOINT && breakPoints_[bp].hasCond)
@@ -508,7 +518,7 @@ bool CBreakPoints::HandleBreakpointHit(BreakPointCpu cpu, u32 addr)
 	if (instrumentationEnabled)
 		LogInstrumentation(cpu, logFormat);
 
-	if(breakpoint.maxHits > 0 && breakpoint.hitsSinceEnabled >= breakpoint.maxHits)
+	if (!breakpoint.pine && breakpoint.maxHits > 0 && breakpoint.hitsSinceEnabled >= breakpoint.maxHits)
 	{
 		ChangeBreakPoint(cpu, addr, false);
 	}
@@ -538,7 +548,7 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end)
 	if (instrumentationEnabled)
 		LogInstrumentation(cpu, logFormat);
 
-	if(memCheck.maxHits > 0 && memCheck.hitsSinceEnabled >= memCheck.maxHits)
+	if (!memCheck.pine && memCheck.maxHits > 0 && memCheck.hitsSinceEnabled >= memCheck.maxHits)
 	{
 		ChangeMemCheck(cpu, start, end, memCheck.memCond, MemCheckResult(memCheck.result & ~MEMCHECK_BREAK));
 	}
@@ -675,34 +685,61 @@ void CBreakPoints::ClearAllMemChecks()
 	}
 }
 
-bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary)
+bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary,
+	std::string_view condition, u32 max_hits)
 {
+	auto configure = [&](auto& point) {
+		point.pine = true;
+		point.cpu = cpu;
+		point.maxHits = max_hits;
+		if (!condition.empty())
+		{
+			point.hasCond = true;
+			point.cond.debug = &DebugInterface::get(cpu);
+			point.cond.expressionString = condition;
+			point.cond.pine = true;
+		}
+	};
 	if (end)
 	{
 		if (FindMemCheck(cpu, start, end) != INVALID_MEMCHECK)
 			return false;
 		cleanupMemChecks_.clear();
 		MemCheck& check = memChecks_.emplace_back();
-		check.cpu = cpu;
+		configure(check);
 		check.start = start;
 		check.end = end;
 		check.memCond = access;
 		check.result = MEMCHECK_BREAK;
-		check.pine = true;
 	}
 	else
 	{
 		if (FindBreakpoint(cpu, start) != INVALID_BREAKPOINT)
 			return false;
 		BreakPoint& point = breakPoints_.emplace_back();
-		point.cpu = cpu;
+		configure(point);
 		point.addr = start;
 		point.enabled = true;
 		point.temporary = temporary;
 		point.stepping = temporary;
-		point.pine = true;
 	}
 	return true;
+}
+
+// Wait until the pause hook has recorded the owner of the final hit.
+// Update() would reset the executing CPU from inside its trap callback.
+void CBreakPoints::DisableExpiredPinePoints()
+{
+	for (BreakPoint& point : breakPoints_)
+	{
+		if (point.pine && point.maxHits && point.hitsSinceEnabled >= point.maxHits)
+			point.enabled = false;
+	}
+	for (MemCheck& check : memChecks_)
+	{
+		if (check.pine && check.maxHits && check.hitsSinceEnabled >= check.maxHits)
+			check.result = MEMCHECK_IGNORE;
+	}
 }
 
 void CBreakPoints::RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary)

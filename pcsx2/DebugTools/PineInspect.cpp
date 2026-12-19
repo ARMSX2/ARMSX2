@@ -268,12 +268,14 @@ namespace PineDebug
 
 		// Integer expressions operate on raw unsigned bits. Bound nesting and avoid the desktop
 		// evaluator's unrestricted memory callbacks, oversized shifts and zero divisors.
+		enum class Context { Assembler, Stopped, Condition };
+
 		class Expression
 		{
 		public:
-			Expression(DebugInterface& debug, bool reads)
+			Expression(DebugInterface& debug, Context context)
 				: m_debug(debug)
-				, m_reads(reads)
+				, m_context(context)
 			{
 			}
 
@@ -288,7 +290,7 @@ namespace PineDebug
 
 		private:
 			DebugInterface& m_debug;
-			bool m_reads;
+			Context m_context;
 			Text m_text;
 
 			bool Take(Text token)
@@ -310,7 +312,7 @@ namespace PineDebug
 					return value;
 				}
 
-				if (m_reads && Take("["))
+				if (m_context == Context::Stopped && Take("["))
 				{
 					const auto address = Parse(0, depth + 1);
 					const auto size = Take(",") ? Parse(0, depth + 1) : std::optional<u64>(4);
@@ -343,7 +345,7 @@ namespace PineDebug
 					return {};
 				if (auto reg = Register(m_debug, token))
 				{
-					if (!m_reads)
+					if (m_context == Context::Assembler)
 						return {};
 					return m_debug.getRegister(0, *reg)._u64[0];
 				}
@@ -355,6 +357,8 @@ namespace PineDebug
 					return Number(token.substr(2), 2);
 				if (auto value = Number(token, 16))
 					return value;
+				if (m_context == Context::Condition)
+					return {};
 				const auto symbol = m_debug.GetSymbolGuardian().SymbolWithName(std::string(token), ccc::FUNCTION | ccc::GLOBAL_VARIABLE | ccc::LABEL);
 				if (symbol.address.valid())
 					return symbol.address.value;
@@ -378,7 +382,7 @@ namespace PineDebug
 					Text text;
 					int precedence;
 				};
-				static constexpr Operator operators[] = {{"|", 1}, {"^", 2}, {"&", 3}, {"<<", 4}, {">>", 4},
+				static constexpr Operator operators[] = {{"==", 0}, {"!=", 0}, {"|", 1}, {"^", 2}, {"&", 3}, {"<<", 4}, {">>", 4},
 					{"+", 5}, {"-", 5}, {"*", 6}, {"/", 6}, {"%", 6}};
 				while (true)
 				{
@@ -393,6 +397,12 @@ namespace PineDebug
 						return {};
 					switch (op->text.front())
 					{
+						case '=':
+							*left = (*left == *r);
+							break;
+						case '!':
+							*left = (*left != *r);
+							break;
 						case '|':
 							*left |= *r;
 							break;
@@ -490,7 +500,7 @@ namespace PineDebug
 					const size_t len = pattern.starts_with('(') ? args.rfind('(') : args.size();
 					if (len == Text::npos)
 						return {};
-					const auto value = Expression(debug, false).Evaluate(args.substr(0, len));
+					const auto value = Expression(debug, Context::Assembler).Evaluate(args.substr(0, len));
 					if (!value)
 						return {};
 					const auto immediate = Immediate(type, opcode.flags, pc, *value);
@@ -929,6 +939,13 @@ namespace PineDebug
 		}
 	} // namespace
 
+	std::optional<u64> EvaluateCondition(DebugInterface& cpu, std::string_view expression)
+	{
+		if (expression.empty() || expression.size() > 256)
+			return {};
+		return Expression(cpu, Context::Condition).Evaluate(expression);
+	}
+
 	std::string InspectExtra(const Value& r)
 	{
 		if (!ValidInspect(r))
@@ -943,7 +960,7 @@ namespace PineDebug
 			return Assemble(debug, r);
 		if (op == "evaluate")
 		{
-			const auto value = Expression(debug, true).Evaluate(String(r["expr"]));
+			const auto value = Expression(debug, Context::Stopped).Evaluate(String(r["expr"]));
 			if (!value)
 				return Fail("invalid");
 			Reply out;

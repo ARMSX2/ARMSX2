@@ -19,6 +19,10 @@ namespace PineDebug
 	void Invalidate();
 	void PublishState();
 
+	// Qt edits registers and memory directly. Keep the two writers mutually exclusive.
+	bool OpenLocalDebugger();
+	void CloseLocalDebugger();
+
 	// Fence access under the settings lock, clean up after dropping it.
 	void RevokeForPolicy();
 	void CheckPolicy();

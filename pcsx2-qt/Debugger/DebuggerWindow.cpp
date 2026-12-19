@@ -9,6 +9,7 @@
 
 #include "DebugTools/DebugInterface.h"
 #include "DebugTools/Breakpoints.h"
+#include "DebugTools/PineSession.h"
 #include "DebugTools/MIPSAnalyst.h"
 #include "DebugTools/MipsStackWalk.h"
 #include "DebugTools/SymbolImporter.h"
@@ -161,6 +162,9 @@ DebuggerWindow* DebuggerWindow::createInstance()
 
 	if (g_debugger_window)
 		destroyInstance();
+
+	if (!PineDebug::OpenLocalDebugger())
+		return nullptr;
 
 	return new DebuggerWindow(nullptr);
 }
@@ -593,6 +597,7 @@ void DebuggerWindow::closeEvent(QCloseEvent* event)
 
 	Host::RunOnCPUThread([]() {
 		R5900SymbolImporter.OnDebuggerClosed();
+		PineDebug::CloseLocalDebugger();
 	});
 
 	KDDockWidgets::QtWidgets::MainWindow::closeEvent(event);

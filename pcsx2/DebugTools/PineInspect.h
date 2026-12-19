@@ -5,10 +5,16 @@
 
 #include "rapidjson/fwd.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
+
+class DebugInterface;
 
 namespace PineDebug
 {
+	std::optional<uint64_t> EvaluateCondition(DebugInterface& cpu, std::string_view expression);
 	bool ValidInspect(const rapidjson::Value& request);
 
 	// Called on the CPU thread after checking the stop token.

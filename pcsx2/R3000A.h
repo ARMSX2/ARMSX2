@@ -200,6 +200,31 @@ extern void iopExecuteOneInst();
 int psxIsBreakpointNeeded(u32 addr);
 int psxIsMemcheckNeeded(u32 pc);
 
+// The slot is probed at its branch, before a recompiler can move it.
+constexpr bool IOPHasDelaySlot(u32 op)
+{
+	switch (op >> 26)
+	{
+		case 0: return (op & 63) == 8 || (op & 63) == 9; // JR, JALR
+		case 1: return ((op >> 16) & 0xe) == 0; // BLTZ, BGEZ and their link forms
+		default: return (op >> 26) >= 2 && (op >> 26) <= 7;
+	}
+}
+
+constexpr u32 IOPAccessSize(u32 op)
+{
+	switch (op >> 26)
+	{
+		case 0x20: case 0x24: case 0x28: return 1;
+		case 0x21: case 0x25: case 0x29: return 2;
+		case 0x22: case 0x23: case 0x26: case 0x2a: case 0x2b: case 0x2e:
+		case 0x32: case 0x3a: return 4;
+		default: return 0;
+	}
+}
+
+bool CheckIOPDebugStop();
+
 // Subsets
 extern void (*psxBSC[64])();
 extern void (*psxSPC[64])();

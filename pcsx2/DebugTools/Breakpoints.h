@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <string_view>
 #include <vector>
 
 #include "DebugInterface.h"
@@ -15,15 +16,9 @@ struct BreakPointCond
 	DebugInterface* debug = nullptr;
 	PostfixExpression expression;
 	std::string expressionString;
+	bool pine = false;
 
-	u32 Evaluate() const
-	{
-		u64 result;
-		std::string error;
-		if (!debug->parseExpression(expression, result, error) || result == 0)
-			return 0;
-		return 1;
-	}
+	u32 Evaluate() const;
 };
 
 struct BreakPoint
@@ -136,7 +131,7 @@ public:
 	static void ClearAllBreakPoints();
 	static void ClearTemporaryBreakPoints();
 
-	// Makes a copy.  Temporary breakpoints can't have conditions.
+	// The desktop editor only changes permanent points.
 	static void ChangeBreakPointAddCond(BreakPointCpu cpu, u32 addr, const BreakPointCond& cond);
 	static void ChangeBreakPointRemoveCond(BreakPointCpu cpu, u32 addr);
 	static BreakPointCond* GetBreakPointCondition(BreakPointCpu cpu, u32 addr);
@@ -162,7 +157,9 @@ public:
 
 	// PINE handles cache invalidation when outside guest execution. Point
 	// teardown must not run Update(), which pauses and resumes the VM.
-	static bool AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary);
+	static bool AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary,
+		std::string_view condition = {}, u32 max_hits = 0);
+	static void DisableExpiredPinePoints();
 	static void RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary);
 
 	static void SetSkipFirst(BreakPointCpu cpu, u32 pc);

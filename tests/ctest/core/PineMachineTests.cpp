@@ -78,6 +78,10 @@ namespace
 		EEVM_MemoryAllocMess* const m_ee_ram = eeMem;
 		IopVM_MemoryAllocMess* const m_iop_ram = iopMem;
 		const u128 m_register = cpuRegs.GPR.r[2].UQ;
+		const u32 m_ee_pc = cpuRegs.pc;
+		const u32 m_iop_pc = psxRegs.pc;
+		vtlb_private::VTLBVirtual* const m_old_map = vtlb_private::vtlbdata.vmap;
+		vtlb_private::VTLBVirtual m_page;
 		std::string m_at;
 
 		void SetUp() override
@@ -95,6 +99,9 @@ namespace
 			std::memset(eeMem->Main, 0x55, 4096);
 			std::memset(iopMem->Main, 0x77, 4096);
 			cpuRegs.GPR.r[2].UQ = {};
+			std::memset(eeMem->Main + 0x20, 0, 16);
+			m_page = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0);
+			vtlb_private::vtlbdata.vmap = &m_page;
 			VMManager::Internal::SetStateForTests(VMState::Paused);
 			PineDebug::Reset();
 			PineDebug::AdoptPausedVM();
@@ -106,6 +113,9 @@ namespace
 			PineDebug::Reset();
 			VMManager::Internal::SetStateForTests(m_state);
 			cpuRegs.GPR.r[2].UQ = m_register;
+			cpuRegs.pc = m_ee_pc;
+			psxRegs.pc = m_iop_pc;
+			vtlb_private::vtlbdata.vmap = m_old_map;
 			Cpu = m_old_cpu;
 			psxCpu = m_old_iop_cpu;
 			delete eeMem;
@@ -212,7 +222,101 @@ namespace
 		EXPECT_NE(Parse(PineDebug::Describe(true))["at"].GetString(), m_at);
 	}
 
+	TEST_F(PineMachine, GuardedProgramCounterAndUndo)
+	{
+		psxRegs.pc = 0x1000;
+		const char* move = R"("op":"setPC","cpu":"iop","n":1,"expected":"00001000","value":"00000010")";
+		EXPECT_EQ(Send(move, false)["error"], "denied");
+		EXPECT_EQ(Send(R"("op":"setPC","cpu":"iop","n":1,"expected":"00000000","value":"00000010")")["error"], "mismatch");
+		EXPECT_EQ(Send(R"("op":"setPC","cpu":"iop","n":1,"expected":"00001000","value":"00000011")")["error"], "invalid");
+		EXPECT_EQ(Send(R"("op":"setPC","cpu":"iop","n":1,"expected":"00001000","value":"1f800000")")["error"], "unmapped");
+		EXPECT_EQ(psxRegs.pc, 0x1000u);
+		auto result = Send(move);
+		ASSERT_TRUE(result["ok"].GetBool());
+		EXPECT_TRUE(PineDebug::Dirty());
+		EXPECT_EQ(psxRegs.pc, 0x10u);
+		m_at = result["at"].GetString();
+		psxRegs.pc = 0x18;
+		EXPECT_EQ(Send(R"("op":"undo","n":2,"edit":1)")["error"], "conflict");
+		EXPECT_EQ(psxRegs.pc, 0x18u);
+		psxRegs.pc = 0x10;
+		ASSERT_TRUE(Send(R"("op":"undo","n":3,"edit":1)")["ok"].GetBool());
+		EXPECT_EQ(psxRegs.pc, 0x1000u);
+		EXPECT_FALSE(PineDebug::Dirty());
+	}
+
+	TEST_F(PineMachine, BreakpointOptionsDoNotApplyToRemoveOrRunTo)
+	{
+		EXPECT_EQ(Send(R"("op":"breakpoint","action":"remove","n":1,"cpu":"ee","addr":"00000004","condition":"1")")["error"], "invalid");
+		EXPECT_EQ(Send(R"("op":"breakpoint","action":"add","n":1,"cpu":"ee","addr":"00000004","temporary":true,"maxHits":2)")["error"], "invalid");
+		EXPECT_EQ(Send(R"("op":"breakpoint","action":"add","n":1,"cpu":"ee","addr":"00000004","maxHits":true)")["error"], "invalid");
+		EXPECT_EQ(Send(R"("op":"runTo","n":1,"cpu":"ee","addr":"00000004","temporary":true)")["error"], "invalid");
+		EXPECT_EQ(Send(R"("op":"runTo","n":1,"cpu":"ee","addr":"00000004")", false)["error"], "denied");
+		EXPECT_EQ(Send(R"("op":"runTo","n":1,"cpu":"ee","addr":"00000004")")["error"], "unsupported");
+	}
+
 #ifdef PCSX2_DEVBUILD
+	TEST_F(PineMachine, ConditionalPointStopsOnlyOnMatchAndDisablesAtLimit)
+	{
+		Cpu = &intCpu;
+		cpuRegs.pc = 0x20;
+		const char* add = R"("op":"breakpoint","n":1,"cpu":"ee","addr":"00000020","action":"add","condition":"(v0 & 0xff) == 0x40","maxHits":1)";
+		EXPECT_EQ(Send(R"("op":"breakpoint","n":1,"cpu":"ee","addr":"00000020","action":"add","condition":"[0x1f800000]")")["error"], "invalid");
+		ASSERT_TRUE(Send(add)["ok"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		cpuRegs.GPR.r[2].UL[0] = 0x140;
+		ASSERT_TRUE(CheckEEDebugStop(cpuRegs.pc));
+		EXPECT_TRUE(CBreakPoints::GetPineTriggered());
+		PineDebug::OnPauseChanged(true);
+		m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+		const auto result = Send(R"("op":"breakpoints","cpu":"ee")");
+		ASSERT_FALSE(result["points"].Empty());
+		const auto& point = result["points"][result["points"].Size() - 1];
+		EXPECT_EQ(point["condition"], "(v0 & 0xff) == 0x40");
+		EXPECT_EQ(point["hits"].GetUint(), 1u);
+		EXPECT_EQ(point["maxHits"].GetUint(), 1u);
+		EXPECT_FALSE(point["enabled"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+	}
+
+	TEST_F(PineMachine, TemporaryPointsExpireAtNextPause)
+	{
+		Cpu = &intCpu;
+		cpuRegs.pc = 0x24;
+		EXPECT_EQ(Send(R"("op":"runTo","n":1,"cpu":"ee","addr":"00000024")")["error"], "unavailable");
+		const char* add = R"("op":"breakpoint","n":1,"cpu":"ee","addr":"00000024","action":"add","temporary":true,"condition":"v0 != 0")";
+		ASSERT_TRUE(Send(add)["ok"].GetBool());
+		EXPECT_TRUE(CBreakPoints::IsTempBreakPoint(BREAKPOINT_EE, 0x24));
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		cpuRegs.GPR.r[2].UL[0] = 1;
+		ASSERT_TRUE(CheckEEDebugStop(cpuRegs.pc));
+		PineDebug::OnPauseChanged(true);
+		EXPECT_FALSE(CBreakPoints::IsTempBreakPoint(BREAKPOINT_EE, 0x24));
+	}
+
+	TEST_F(PineMachine, WatchConditionsAndHitCount)
+	{
+		Cpu = &intCpu;
+		cpuRegs.pc = 0x28;
+		const u32 store = 0xac020040;
+		std::memcpy(eeMem->Main + cpuRegs.pc, &store, sizeof(store));
+		ASSERT_TRUE(Send(R"("op":"watchpoint","n":1,"cpu":"ee","action":"add","access":"write","range":["ee.ram","00000040",4],"condition":"v0 != 0","maxHits":1)")["ok"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		cpuRegs.GPR.r[2].UL[0] = 1;
+		ASSERT_TRUE(CheckEEDebugStop(cpuRegs.pc));
+		PineDebug::OnPauseChanged(true);
+		m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+		const auto result = Send(R"("op":"breakpoints","cpu":"ee")");
+		ASSERT_FALSE(result["watches"].Empty());
+		const auto& watch = result["watches"][result["watches"].Size() - 1];
+		EXPECT_EQ(watch["condition"], "v0 != 0");
+		EXPECT_EQ(watch["hits"].GetUint(), 1u);
+		EXPECT_EQ(watch["maxHits"].GetUint(), 1u);
+		EXPECT_FALSE(watch["enabled"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+	}
+
+
 	TEST_F(PineMachine, RemovesOnlyOwnedInterpreterWatches)
 	{
 		Cpu = &intCpu;

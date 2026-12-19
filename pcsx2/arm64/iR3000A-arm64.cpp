@@ -14,6 +14,7 @@
 #include "IopBios.h"
 #include "IopHw.h"
 #include "IopThread/EeBridge.h"
+#include "DebugTools/Breakpoints.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "Common.h"
 #include "VMManager.h"
@@ -1243,6 +1244,44 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 //  Instruction recompilation
 // =====================================================================================================
 
+// Each dispatch or direct link sets psxRegs.pc to the block entry. The
+// same code can run through several RAM aliases, so keep that guest segment.
+static u32 iopCheckDebugStop(u32 offset)
+{
+	if (IopThread::GetMode() != IopThreadMode::Off)
+		return 0;
+
+	const u32 entry = psxRegs.pc;
+	psxRegs.pc += offset;
+	if (!CheckIOPDebugStop())
+	{
+		psxRegs.pc = entry;
+		return 0;
+	}
+
+	psxRegs.code = iopMemRead32(psxRegs.pc);
+	if (VMManager::HasValidVM())
+		EeBridge::RequestPause();
+	return 1;
+}
+
+static void iopEmitDebugCheck(u32 offset)
+{
+	// Flush before the scratch registers are used for cycle accounting.
+	// Charge just the prefix. On a hit, the checked instruction and any
+	// delay slot still belong to the next slice.
+	_psxFlushCall(FLUSH_EVERYTHING);
+	if (s_psxBlockCycles)
+		iPsxAddCycles(s_psxBlockCycles, false);
+	s_psxBlockCycles = 0;
+	s_nBlockFF = false;
+	iopEmitSpill();
+	armAsm->Mov(RWARG1, offset);
+	armEmitCall((void*)iopCheckDebugStop);
+	armEmitCbnz(RWRET, iopExitRecompiledCodeSpilled);
+	iopEmitReload();
+}
+
 // delayslot = true when called from a branch handler to compile its delay
 // slot. swapped_delayslot = true when called via psxTrySwapDelaySlot —
 // the delay slot is being hoisted ahead of the branch test, so we must
@@ -1251,8 +1290,6 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 // _clearNeededArm64GPRregs because the branch hasn't emitted its flush yet.
 void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot)
 {
-	// IOP recompiler breakpoint support is not implemented on this target.
-
 	const u32 old_code = psxRegs.code;
 	EEINST* const old_inst_info = g_pCurInstInfo;
 	s_recompilingDelaySlot = delayslot;
@@ -1863,10 +1900,27 @@ StartRecomp:
 		}
 	}
 
-	// Compile instructions (forward pass)
+	// Inspect only outer instructions. A branch may swap or duplicate its
+	// slot during emission, but the guest must see just one stop before it.
+	const bool debugging = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::HasAnyPoints();
+	const bool watch = debugging && !CBreakPoints::GetMemChecks(BREAKPOINT_IOP).empty();
+	const auto points = debugging ? CBreakPoints::GetBreakpoints(BREAKPOINT_IOP, true) : std::vector<BreakPoint>();
 	g_pCurInstInfo = s_pInstCache;
 	while (!psxbranch && psxpc < s_nEndBlock)
 	{
+		if (watch || !points.empty())
+		{
+			const u32 op = iopMemRead32(psxpc);
+			const bool slot = IOPHasDelaySlot(op);
+			const bool probe = std::any_of(points.begin(), points.end(), [slot](const BreakPoint& point) {
+				if (!point.enabled || point.cpu != BREAKPOINT_IOP)
+					return false;
+				const u32 addr = HWADDR(point.addr);
+				return addr == HWADDR(psxpc) || (slot && addr == HWADDR(psxpc + 4));
+			});
+			if (probe || (watch && IOPAccessSize(slot ? iopMemRead32(psxpc + 4) : op)))
+				iopEmitDebugCheck(psxpc - startpc);
+		}
 		psxRecompileNextInstruction(false, false);
 	}
 
