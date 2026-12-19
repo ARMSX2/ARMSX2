@@ -568,18 +568,12 @@ int recCommutativeOp(int info, int regd, int op)
 			else
 			{
 				xMOVSSZX(xRegisterSSE(regd), ptr[&fpuRegs.fpr[_Ft_]]);
-				int regs = EEREC_S;
 				if (CHECK_FPU_EXTRA_OVERFLOW || (op >= 2))
 				{
 					fpuFloat2(regd);
-					if (regs != regd && CHECK_FPU_OVERFLOW)
-					{
-						regs = fpuCopyToTempForClamp(_Fs_, EEREC_S);
-						fpuFloat2(regs);
-					}
+					fpuFloat2(EEREC_S);
 				}
-				recComOpXMM_to_XMM_REV[op](regd, regs);
-				fpuFreeIfTemp(regs);
+				recComOpXMM_to_XMM_REV[op](regd, EEREC_S);
 			}
 			break;
 		case PROCESS_EE_T:
@@ -596,51 +590,33 @@ int recCommutativeOp(int info, int regd, int op)
 			else
 			{
 				xMOVSSZX(xRegisterSSE(regd), ptr[&fpuRegs.fpr[_Fs_]]);
-				int regt = EEREC_T;
 				if (CHECK_FPU_EXTRA_OVERFLOW || (op >= 2))
 				{
 					fpuFloat2(regd);
-					if (regt != regd && CHECK_FPU_OVERFLOW)
-					{
-						regt = fpuCopyToTempForClamp(_Ft_, EEREC_T);
-						fpuFloat2(regt);
-					}
+					fpuFloat2(EEREC_T);
 				}
-				recComOpXMM_to_XMM[op](regd, regt);
-				fpuFreeIfTemp(regt);
+				recComOpXMM_to_XMM[op](regd, EEREC_T);
 			}
 			break;
 		case (PROCESS_EE_S | PROCESS_EE_T):
 			if (regd == EEREC_T)
 			{
-				int regs = EEREC_S;
 				if (CHECK_FPU_EXTRA_OVERFLOW || (op >= 2))
 				{
 					fpuFloat2(regd);
-					if (regs != regd && CHECK_FPU_OVERFLOW)
-					{
-						regs = fpuCopyToTempForClamp(_Fs_, EEREC_S);
-						fpuFloat2(regs);
-					}
+					fpuFloat2(EEREC_S);
 				}
-				recComOpXMM_to_XMM_REV[op](regd, regs);
-				fpuFreeIfTemp(regs);
+				recComOpXMM_to_XMM_REV[op](regd, EEREC_S);
 			}
 			else
 			{
 				xMOVSS(xRegisterSSE(regd), xRegisterSSE(EEREC_S));
-				int regt = EEREC_T;
 				if (CHECK_FPU_EXTRA_OVERFLOW || (op >= 2))
 				{
 					fpuFloat2(regd);
-					if (regt != regd && CHECK_FPU_OVERFLOW)
-					{
-						regt = fpuCopyToTempForClamp(_Ft_, EEREC_T);
-						fpuFloat2(regt);
-					}
+					fpuFloat2(EEREC_T);
 				}
-				recComOpXMM_to_XMM[op](regd, regt);
-				fpuFreeIfTemp(regt);
+				recComOpXMM_to_XMM[op](regd, EEREC_T);
 			}
 			break;
 		default:
