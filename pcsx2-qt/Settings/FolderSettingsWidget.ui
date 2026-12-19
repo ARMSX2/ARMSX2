@@ -35,12 +35,9 @@
        </widget>
       </item>
       <item row="1" column="3">
-       <widget class="QToolButton" name="cacheReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="cacheReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
@@ -84,12 +81,9 @@
        </widget>
       </item>
       <item row="1" column="3">
-       <widget class="QToolButton" name="cheatsReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="cheatsReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
@@ -133,12 +127,9 @@
        </widget>
       </item>
       <item row="1" column="3">
-       <widget class="QToolButton" name="snapshotsReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="snapshotsReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
@@ -192,12 +183,9 @@
        </widget>
       </item>
       <item row="1" column="3">
-       <widget class="QToolButton" name="saveStatesReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="saveStatesReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
@@ -238,12 +226,9 @@
        </widget>
       </item>
       <item row="1" column="3">
-       <widget class="QToolButton" name="coversReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="coversReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
@@ -300,12 +285,9 @@
        </widget>
       </item>
       <item row="3" column="3">
-       <widget class="QToolButton" name="videoDumpingDirectoryReset">
-        <property name="toolTip">
+       <widget class="QPushButton" name="videoDumpingDirectoryReset">
+        <property name="text">
          <string>Reset</string>
-        </property>
-        <property name="icon">
-         <iconset theme="restart-line"/>
         </property>
        </widget>
       </item>
