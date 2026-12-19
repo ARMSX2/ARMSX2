@@ -1693,6 +1693,11 @@ static struct retro_hw_render_callback s_gl_hw_render = {};
 // shared object, so it belongs to the frontend's context and is made on the
 // frontend's thread.
 static GLuint s_gl_present_fbo = 0;
+// The geometry last told to the frontend for the GL canvas; 0 until the first
+// frame. A PAL/NTSC update in retro_run re-sends the av info, and carries this
+// rather than the starting 640x448.
+static u32 s_gl_geometry_width = 0;
+static u32 s_gl_geometry_height = 0;
 
 static void OnGLContextReset(void)
 {
@@ -1999,6 +2004,13 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
 	info->geometry.base_height = LibretroCore::kFrameHeight;
 	info->geometry.max_width = LibretroCore::kFrameWidth;
 	info->geometry.max_height = LibretroCore::kFrameHeight;
+#ifdef ENABLE_OPENGL
+	// The GL canvas follows the picture too (GSRenderer::VSync), so the
+	// frontend's framebuffer must hold the largest one. Every reply carries the
+	// same maximum, so a PAL/NTSC update keeps the frontend's context.
+	info->geometry.max_width = GLLibretro::kMaxCanvasWidth;
+	info->geometry.max_height = GLLibretro::kMaxCanvasHeight;
+#endif
 #ifdef ENABLE_VULKAN
 	info->geometry.max_width = VKLibretro::kMaxCanvasWidth;
 	info->geometry.max_height = VKLibretro::kMaxCanvasHeight;
@@ -2545,6 +2557,22 @@ RETRO_API void retro_run(void)
 			// frame.width x frame.height of its framebuffer - which is exactly
 			// where a GL blit to (0,0) lands.
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, target_fbo);
+
+			// The canvas follows the game's picture (512x448 in many games),
+			// already expanded to its aspect ratio: say so, so the frontend
+			// scales that picture once, 1:1 in shape, as the Vulkan path does.
+			if (frame.width != s_gl_geometry_width || frame.height != s_gl_geometry_height)
+			{
+				s_gl_geometry_width = frame.width;
+				s_gl_geometry_height = frame.height;
+				retro_system_av_info av;
+				retro_get_system_av_info(&av);
+				retro_game_geometry geometry = av.geometry;
+				geometry.base_width = frame.width;
+				geometry.base_height = frame.height;
+				geometry.aspect_ratio = static_cast<float>(frame.width) / static_cast<float>(frame.height);
+				environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+			}
 			last_gl_width = frame.width;
 			last_gl_height = frame.height;
 			video_cb(RETRO_HW_FRAME_BUFFER_VALID, frame.width, frame.height, 0);
@@ -2577,6 +2605,15 @@ RETRO_API void retro_run(void)
 			struct retro_system_av_info av;
 			retro_get_system_av_info(&av);
 			av.timing.fps = fps;
+#ifdef ENABLE_OPENGL
+			if (LibretroCore::s_hw_render_gl && s_gl_geometry_width && s_gl_geometry_height)
+			{
+				av.geometry.base_width = s_gl_geometry_width;
+				av.geometry.base_height = s_gl_geometry_height;
+				av.geometry.aspect_ratio =
+					static_cast<float>(s_gl_geometry_width) / static_cast<float>(s_gl_geometry_height);
+			}
+#endif
 			if (environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av))
 				s_frontend_fps = fps;
 		}
