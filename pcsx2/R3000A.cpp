@@ -6,6 +6,7 @@
 
 #include "SIO/Sio0.h"
 #include "Sif.h"
+#include "DebugTools/PineStep.h"
 #include "DebugTools/Breakpoints.h"
 #include "R5900OpcodeTables.h"
 #include "IopCounters.h"
@@ -92,6 +93,8 @@ void psxException(u32 code, u32 bd)
 	// Set the Status
 	psxRegs.CP0.n.Status = (psxRegs.CP0.n.Status &~0x3f) |
 						  ((psxRegs.CP0.n.Status & 0xf) << 2);
+
+	PineStep::Exception(BREAKPOINT_IOP);
 
 	/*if ((((PSXMu32(psxRegs.CP0.n.EPC) >> 24) & 0xfe) == 0x4a)) {
 		// "hokuto no ken" / "Crash Bandicot 2" ... fix

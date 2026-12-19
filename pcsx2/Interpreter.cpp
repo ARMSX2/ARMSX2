@@ -11,6 +11,7 @@
 #include "ee_divtrace.h"
 #include "no-jit-improvements.h"
 
+#include "DebugTools/PineStep.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
@@ -184,6 +185,15 @@ void intCompleteWord(u32 loaded)
 	intCommitWord(loaded);
 }
 
+static void intFinishStep()
+{
+	if (PineStep::Finish())
+	{
+		VMManager::SetPaused(true);
+		intExitExecution();
+	}
+}
+
 static void intFinishBranch(u32 pc, u32 word)
 {
 	intUpdateCPUCycles();
@@ -194,6 +204,8 @@ static void intFinishBranch(u32 pc, u32 word)
 	}
 	if (PineRetire::Active() && PineRetire::ObservesTransfer(word))
 		PineRetire::Transfer(pc, word);
+	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
+		intFinishStep();
 	intEventTest();
 }
 
@@ -208,7 +220,7 @@ static void execI()
 //#define EXTRA_DEBUG
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 	// The branch already checked its slot. A second stop inside doBranch would lose its target.
-	if (!cpuRegs.branch && CBreakPoints::HasAnyPoints())
+	if (!cpuRegs.branch && CBreakPoints::HasAnyPoints() && !(guarded && PineStep::FallthroughSlot()))
 	{
 		if (CheckEEDebugStop(cpuRegs.pc))
 		{
@@ -232,11 +244,14 @@ static void execI()
 		// slot effect. An annulled slot may conservatively reject a guard.
 		cpuRegs.pc = pc;
 		const u32 bytes = R5900::Issue::IsBranch(cpuRegs.code) ? 8 : 4;
-		if (!PineRetire::CheckDispatch(pc, bytes))
+		if (!PineRetire::CheckDispatch(pc, bytes) ||
+			(PineStep::Active(BREAKPOINT_EE) && PineStep::Enter(pc)))
 		{
 			VMManager::SetPaused(true);
 			intExitExecution();
 		}
+		if (PineStep::FallthroughSlot())
+			cpuRegs.branch = 1;
 		cpuRegs.pc = pc + 4;
 	}
 
@@ -279,7 +294,16 @@ static void execI()
 	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
 	opcode.interpret();
 	if constexpr (guarded)
+	{
 		PineRetire::FinishInterpreterInstruction(pc, ordinary);
+		if (PineStep::Active(BREAKPOINT_EE))
+		{
+			if (PineStep::FallthroughSlot())
+				cpuRegs.branch = 0;
+			intUpdateCPUCycles();
+			intFinishStep();
+		}
+	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// One sample per retired instruction (including branch delay slots, which also
@@ -315,6 +339,8 @@ static bool execCachedI(u32 pc, u32 code, const OPCODE& opcode)
 
 static __fi void _doBranch_shared(u32 tar)
 {
+	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
+		PineStep::Internal::slot = 1;
 	branch2 = cpuRegs.branch = 1;
 	execI();
 
@@ -709,6 +735,8 @@ static void intSafeExitExecution()
 static void intCancelInstruction()
 {
 	PineRetire::Cancel();
+	if (PineStep::Active(BREAKPOINT_EE))
+		intFinishStep();
 	// See execute function.
 	fastjmp_jmp(&intJmpBuf, 0);
 }
@@ -791,7 +819,7 @@ static void intRun()
 
 static void intExecute()
 {
-	if (PineRetire::Guarded() || PineRetire::Calls())
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE))
 		intRun<true>();
 	else
 		intRun<false>();
@@ -807,8 +835,12 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
-	if (PineRetire::Guarded() || PineRetire::Calls())
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE))
+	{
 		execI<true>();
+		if (PineStep::FallthroughSlot())
+			execI<true>();
+	}
 	else
 		execI();
 }

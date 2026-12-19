@@ -51,6 +51,7 @@
 #include "common/HeapArray.h"
 #include "common/Perf.h"
 
+#include "DebugTools/PineStep.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
@@ -68,6 +69,7 @@ u32 pc;
 int g_branch;
 u32 target;
 // Compile-time decisions. A capture starts and ends with a cache reset.
+static bool s_stepping;
 static bool s_observing;
 static u32 s_transferPc, s_transferWord;
 static u32 s_priorAddiu;
@@ -1985,7 +1987,7 @@ static std::unique_ptr<a64::Label> s_syscallLanding;
 // and ERET included) runs through the interpreter (recompileNextInstruction).
 void recSyscallPushPair(u32 return_pc)
 {
-	if (EmuConfig.Gamefixes.GoemonTlbHack)
+	if (s_stepping || EmuConfig.Gamefixes.GoemonTlbHack)
 		return;
 	s_blockEndPair = EeBlockEndPair::Syscall;
 	s_syscallReturnPc = return_pc;
@@ -1995,7 +1997,7 @@ void recSyscallPushPair(u32 return_pc)
 
 void recEretPopPair()
 {
-	if (EmuConfig.Gamefixes.GoemonTlbHack)
+	if (s_stepping || EmuConfig.Gamefixes.GoemonTlbHack)
 		return;
 	s_blockEndPair = EeBlockEndPair::Eret;
 }
@@ -2169,7 +2171,8 @@ static void prepareWord(u32 instruction_pc, u32 word, u32 slot, u32 prior)
 static void finishRetirement(u32 transfer_pc, u32 transfer_word)
 {
 	const u32 value = s_loadRegister ? cpuRegs.GPR.r[s_loadRegister].UL[0] : s_discardedLoad;
-	if (PineRetire::Commit(cpuRegs.pc, value))
+	if (PineRetire::Commit(cpuRegs.pc, value) ||
+		(PineStep::Active(BREAKPOINT_EE) && PineStep::Finish()))
 	{
 		VMManager::SetPaused(true);
 		recExitExecution();
@@ -2194,6 +2197,22 @@ static void emitWordPreparation(u32 instruction_pc, u32 word, bool slot)
 	s_retireAtExit = true;
 }
 
+static void emitRetirementCheck()
+{
+	if (s_retireAtExit)
+	{
+		// The tail has written the successor, flushed allocations and
+		// charged the instruction. Commit before dispatching any event.
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		armAsm->Mov(RWARG1, s_transferPc);
+		armAsm->Mov(RWARG2, s_transferWord);
+		armEmitCall(reinterpret_cast<const void*>(&finishRetirement));
+		armReloadEEClobberedPins();
+		armAsm->Cmp(RECCYCLE, 0);
+	}
+}
+
 // Block-tail cycle update + event check under the delta representation:
 // fold the pending block cycles into RECCYCLE with a flag-setting add, then
 // branch to DispatcherEvent when the delta is non-negative (an event is
@@ -2209,18 +2228,7 @@ static void emitCycleUpdateAndEventCheck()
 	else
 		armAsm->Cmp(RECCYCLE, 0);
 	recEeNoteChargeSite(EeChargeSite::BlockTail);
-	if (s_retireAtExit)
-	{
-		// The tail has written the successor, flushed allocations and
-		// charged the instruction. Commit before dispatching any event.
-		armFlushCycleDelta();
-		armFlushEEGPRPins();
-		armAsm->Mov(RWARG1, s_transferPc);
-		armAsm->Mov(RWARG2, s_transferWord);
-		armEmitCall(reinterpret_cast<const void*>(&finishRetirement));
-		armReloadEEClobberedPins();
-		armAsm->Cmp(RECCYCLE, 0);
-	}
+	emitRetirementCheck();
 	emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 }
 
@@ -3686,6 +3694,13 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		}
 	}
 
+	if (s_stepping && delayslot)
+	{
+		// Even a NOP in a likely branch has a distinct executed path.
+		armAsm->Mov(RWSCRATCH, 1);
+		armStorePtr(RWSCRATCH, &PineStep::Internal::slot);
+	}
+
 	// Bracket can-raise delay-slot bodies with cpuRegs.branch = 1 / 0,
 	// mirroring the interpreter's _doBranch_shared. Every exception raiser
 	// (trap/SYSCALL/BREAK, and the aarch64 vtlb TLB-miss path) passes
@@ -3806,7 +3821,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 // of JALR's link register after the link write.
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 {
-	if (g_recompilingDelaySlot)
+	if (s_stepping || g_recompilingDelaySlot)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
@@ -5324,7 +5339,8 @@ static bool NeedsEntryProbe(u32 pc)
 static void CheckGuardedBlock(u32 startpc, u32 size)
 {
 	cpuRegs.pc = startpc;
-	if (!PineRetire::CheckDispatch(startpc, size))
+	if (!PineRetire::CheckDispatch(startpc, size) ||
+		(PineStep::Active(BREAKPOINT_EE) && PineStep::Enter(startpc)))
 	{
 		VMManager::SetPaused(true);
 		recExitExecution();
@@ -5429,10 +5445,11 @@ static void recRecompile(const u32 startpc)
 
 	// Split at probe sites so a linked entry and a dispatcher entry see the
 	// same architectural state. With no probes, emit no extra guest work.
-	const bool guarded = PineRetire::Guarded();
+	s_stepping = PineStep::Active(BREAKPOINT_EE);
+	const bool guarded = s_stepping || PineRetire::Guarded();
 	s_observing = guarded || PineRetire::Active();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
-	s_retireAtExit = false;
+	s_retireAtExit = s_stepping;
 	const bool debugging = CBreakPoints::HasAnyPoints();
 	const bool has_probe = debugging && NeedsEntryProbe(startpc);
 	if (has_probe)
@@ -6103,6 +6120,7 @@ StartRecomp:
 		if (s_nBlockCycles < 8)
 		{
 			s_nBlockCycles = 0;
+			emitRetirementCheck();
 			armAsm->Cmp(RECCYCLE, 0);
 			emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 		}

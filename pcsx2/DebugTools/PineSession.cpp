@@ -552,7 +552,7 @@ namespace PineDebug
 		{
 			return op == "info" || op == "sample" || op == "read" || op == "registers" ||
 			       op == "disasm" || op == "search" || op == "symbols" || op == "stack" ||
-			       op == "threads" || op == "breakpoints" || op == "assemble" || op == "evaluate" ||
+			       op == "threads" || op == "breakpoints" || op == "pointLog" || op == "assemble" || op == "evaluate" ||
 			       op == "modules" || op == "variables" || op == "function" || op == "readLocal";
 		}
 
@@ -646,8 +646,8 @@ namespace PineDebug
 			job->number = n;
 			job->body = Catalog::JsonToString(doc);
 			job->close = op == "close";
-			if (op == "run")
-				job->deadline = Clock::now() + std::chrono::milliseconds(Number(doc, "ms"));
+			if (op == "run" || op == "step" || op == "runTo")
+				job->deadline = Clock::now() + std::chrono::milliseconds(doc.HasMember("ms") ? Number(doc, "ms") : 5000);
 			if (n)
 			{
 				if (n != c.journal.size() + 1)
@@ -708,7 +708,7 @@ namespace PineDebug
 	// CPU owner, after the guest has returned. Intermediate cuts stay private to the job.
 	void OnExecutionExit()
 	{
-		if (!Run::Active())
+		if (!ExecutionActive())
 			return;
 		std::unique_lock lock(s_mutex);
 		CheckTime(Clock::now());

@@ -13,6 +13,8 @@ namespace PineOrder
 		u32 pc, loaded;
 		u64 cycle;
 		bool armed, observed, clean, gap;
+		const char* reason = "";
+		u32 faultOffset = UINT32_MAX; // Physical RAM fault address, not necessarily the start of a store.
 	};
 
 	// CPU owner only. Arm immediately after verifying the changed word and report
@@ -29,6 +31,7 @@ namespace PineOrder
 		bool HasAliases();
 		bool Protect(u32 addr);
 		bool Protected();
+		u32 FaultOffset();
 		bool Release();
 	} // namespace Internal
 } // namespace PineOrder

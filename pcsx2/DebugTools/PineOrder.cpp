@@ -22,7 +22,8 @@ namespace PineOrder
 		// Without fastmem, all virtual aliases use the same host pages as DMA.
 		return Cpu == &intCpu && !CHECK_EEREC && !CHECK_CACHE && !CHECK_FASTMEM && !THREAD_VU1 &&
 		       IopThread::GetMode() == IopThreadMode::Off && !Internal::HasAliases() &&
-		       eeMem && vtlb_private::vtlbdata.vmap && Ps2MemSize::ExposedRam == Ps2MemSize::MainRam &&
+		       eeMem && SysMemory::IsAllocated() && SysMemory::GetDataFileHandle() && eeMem->Main == SysMemory::GetEEMem() &&
+		       vtlb_private::vtlbdata.vmap && Ps2MemSize::ExposedRam == Ps2MemSize::MainRam &&
 		       !(reinterpret_cast<uptr>(eeMem->Main) & __pagemask) && HostSys::GetRuntimePageSize() == __pagesize;
 #else
 		return false;
@@ -41,6 +42,15 @@ namespace PineOrder
 		return true;
 	}
 
+	static void Gap(const char* reason)
+	{
+		if (s_evidence.gap)
+			return;
+		s_evidence.gap = true;
+		s_evidence.faultOffset = Internal::FaultOffset();
+		s_evidence.reason = s_evidence.faultOffset != UINT32_MAX ? "pageWrite" : reason;
+	}
+
 	void OnLoad(u32 addr, u32 pc, u32 value, u64 cycle)
 	{
 		if (!s_evidence.armed || s_evidence.observed || addr != s_evidence.addr)
@@ -51,14 +61,24 @@ namespace PineOrder
 		s_evidence.pc = pc;
 		s_evidence.loaded = value;
 		s_evidence.cycle = cycle;
-		s_evidence.clean = Internal::Release() && Supported() && value == s_evidence.value && !s_evidence.gap;
-		s_evidence.gap = !s_evidence.clean;
+		if (!Internal::Release())
+			Gap("guardLost");
+		else if (!Supported())
+			Gap("modeChanged");
+		else if (value != s_evidence.value)
+			Gap("valueMismatch");
+		s_evidence.clean = !s_evidence.gap;
 	}
 
 	Evidence Result()
 	{
-		if (s_evidence.armed && !s_evidence.observed && (!Internal::Protected() || !Supported()))
-			s_evidence.gap = true;
+		if (s_evidence.armed && !s_evidence.observed)
+		{
+			if (!Internal::Protected())
+				Gap("guardLost");
+			else if (!Supported())
+				Gap("modeChanged");
+		}
 		return s_evidence;
 	}
 

@@ -6,6 +6,7 @@
 #include "Config.h"
 #include "VMManager.h"
 
+#include "DebugTools/PineStep.h"
 #include "DebugTools/Breakpoints.h"
 #include "IopBios.h"
 #include "IopHw.h"
@@ -166,9 +167,10 @@ static bool CheckIOPDataAccess(u32 branch, u32 op)
 
 		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
 			continue;
-		if (check.hasCond && !check.cond.Evaluate())
+		if (!check.pine && check.hasCond && !check.cond.Evaluate())
 			continue;
-		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_IOP, check.start, check.end) && (check.result & MEMCHECK_BREAK))
+		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_IOP, check.start, check.end, branch ? psxRegs.pc + 4 : psxRegs.pc,
+				address, size, access) && (check.result & MEMCHECK_BREAK))
 		{
 			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP, check.pine, access, address);
 			return true;
@@ -195,7 +197,7 @@ bool CheckIOPDebugStop()
 		if (!CBreakPoints::IsAddressBreakPoint(BREAKPOINT_IOP, target))
 			continue;
 		const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_IOP, target);
-		if (condition && !condition->Evaluate())
+		if (condition && !condition->pine && !condition->Evaluate())
 			continue;
 		if (CBreakPoints::HandleBreakpointHit(BREAKPOINT_IOP, target))
 		{
@@ -245,14 +247,20 @@ static void doBranch(s32 tar) {
 		psxRegs.GPR.n.a0 = Ps2MemSize::ExposedIopRam >> 20;
 	}
 
+	const bool stepping = PineStep::Active(BREAKPOINT_IOP);
+	if (stepping)
+		PineStep::Internal::slot = 1;
 	branch2 = iopIsDelaySlot = true;
 	branchPC = tar;
 	execI();
 	PSXCPU_LOG( "\n" );
 	iopIsDelaySlot = false;
+	if (stepping && PineStep::Get().exception)
+		return;
 	psxRegs.pc = branchPC;
 
-	iopEventTest();
+	if (!stepping)
+		iopEventTest();
 }
 
 // Interpret exactly one IOP instruction at psxRegs.pc, then return. This is the
@@ -277,7 +285,8 @@ static void intReset() {
 	intAlloc();
 }
 
-static s32 intExecuteBlock( s32 eeCycles )
+template <bool stepping>
+static s32 intRunBlock(s32 eeCycles)
 {
 	psxRegs.iopBreak = 0;
 	psxRegs.iopCycleEE = eeCycles;
@@ -292,8 +301,8 @@ static s32 intExecuteBlock( s32 eeCycles )
 		branch2 = 0;
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 		bool checked_slot = false;
-		bool stopped = false;
 #endif
+		bool stopped = false;
 		while (!branch2)
 		{
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
@@ -306,7 +315,27 @@ static s32 intExecuteBlock( s32 eeCycles )
 			// returns here for the same slot, which was already checked.
 			checked_slot = !checked_slot && CBreakPoints::HasAnyPoints() && IOPHasDelaySlot(iopMemRead32(psxRegs.pc));
 #endif
+			if constexpr (stepping)
+			{
+				if (PineStep::Enter(psxRegs.pc))
+				{
+					stopped = true;
+					break;
+				}
+				iopIsDelaySlot = PineStep::FallthroughSlot();
+			}
 			execI();
+			if constexpr (stepping)
+			{
+				iopIsDelaySlot = false;
+				if (PineStep::Finish())
+				{
+					stopped = true;
+					break;
+				}
+				if (branch2)
+					iopEventTest();
+			}
 		}
 
 		if ((psxHu32(HW_ICFG) & (1 << 3)))
@@ -325,18 +354,22 @@ static s32 intExecuteBlock( s32 eeCycles )
 			//default ps2 mode value
 			psxRegs.iopCycleEE -= (psxRegs.cycle - lastIOPCycle) * 8;
 		}
-#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 		if (stopped)
 		{
-			psxRegs.code = iopMemRead32(psxRegs.pc);
+			if (!PineStep::Stopped())
+				psxRegs.code = iopMemRead32(psxRegs.pc);
 			if (VMManager::HasValidVM())
 				EeBridge::RequestPause();
 			break;
 		}
-#endif
 	}
 
 	return psxRegs.iopBreak + psxRegs.iopCycleEE;
+}
+
+static s32 intExecuteBlock(s32 eeCycles)
+{
+	return PineStep::Active(BREAKPOINT_IOP) ? intRunBlock<true>(eeCycles) : intRunBlock<false>(eeCycles);
 }
 
 static void intClear(u32 Addr, u32 Size) {

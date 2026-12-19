@@ -29,6 +29,7 @@
 #include "IopThread/IopBridge.h"
 #include "IopThread/OwnerAsserts.h"
 
+#include "DebugTools/PineStep.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/Debug.h"
@@ -192,6 +193,7 @@ __ri void cpuException(u32 code, u32 bd)
 
 	cpuRegs.cycle += kExceptionEntryCycles;
 
+	PineStep::Exception(BREAKPOINT_EE);
 	cpuUpdateOperationMode();
 }
 
@@ -1146,9 +1148,10 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 			continue;
 		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
 			continue;
-		if (check.hasCond && !check.cond.Evaluate())
+		if (!check.pine && check.hasCond && !check.cond.Evaluate())
 			continue;
-		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_EE, check.start, check.end) && (check.result & MEMCHECK_BREAK))
+		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_EE, check.start, check.end, offset == 2 ? pc + 4 : pc,
+				address, size, store ? MEMCHECK_WRITE : MEMCHECK_READ) && (check.result & MEMCHECK_BREAK))
 		{
 			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE, check.pine,
 				store ? MEMCHECK_WRITE : MEMCHECK_READ, address);
@@ -1175,7 +1178,7 @@ bool CheckEEDebugStop(u32 pc)
 			if (CBreakPoints::IsAddressBreakPoint(BREAKPOINT_EE, pc))
 			{
 				const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc);
-				if ((!condition || condition->Evaluate()) && CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc))
+				if ((!condition || condition->pine || condition->Evaluate()) && CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc))
 				{
 					CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE,
 						CBreakPoints::IsPineBreakpoint(BREAKPOINT_EE, pc));
@@ -1196,7 +1199,7 @@ bool CheckEEDebugStop(u32 pc)
 			continue;
 		const u32 target = pc + index * 4;
 		const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, target);
-		if (condition && !condition->Evaluate())
+		if (condition && !condition->pine && !condition->Evaluate())
 			continue;
 		if (CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, target))
 		{

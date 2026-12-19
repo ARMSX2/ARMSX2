@@ -13,6 +13,11 @@
 namespace PineDebug::Run
 {
 	using Clock = std::chrono::steady_clock;
+	struct Origin
+	{
+		std::string_view load, image, digest, edit;
+	};
+
 	bool Supported();
 	bool CanWatch();
 	bool Active();
@@ -21,6 +26,6 @@ namespace PineDebug::Run
 	std::string_view Input();
 	uint32_t Frame();
 	bool OnVSync();
-	const char* Begin(const rapidjson::Value& request, std::string_view owner, uint32_t epoch, Clock::time_point deadline);
+	const char* Begin(const rapidjson::Value& request, std::string_view owner, uint32_t epoch, Clock::time_point deadline, Origin origin = {});
 	std::string Seal(std::string_view token, const char* failure);
 } // namespace PineDebug::Run

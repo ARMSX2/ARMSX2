@@ -15,6 +15,8 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <array>
+#include <vector>
 #include <charconv>
 #include <cstring>
 #include <optional>
@@ -268,14 +270,89 @@ namespace PineDebug
 
 		// Integer expressions operate on raw unsigned bits. Bound nesting and avoid the desktop
 		// evaluator's unrestricted memory callbacks, oversized shifts and zero divisors.
-		enum class Context { Assembler, Stopped, Condition };
+		enum class Context { Assembler, Stopped, Condition, Point };
+
+		struct Instruction
+		{
+			char op;
+			u64 value;
+		};
+
+		std::optional<u64> Load(DebugInterface& debug, u64 address, u64 size)
+		{
+			if (address > UINT32_MAX || (size != 1 && size != 2 && size != 4 && size != 8))
+				return {};
+			u64 result = 0;
+			if (!ReadValue(debug.getCpuType(), static_cast<u32>(address), &result, static_cast<u32>(size)))
+				return {};
+			return result;
+		}
+
+		std::optional<u64> Binary(char op, u64 left, u64 right)
+		{
+			switch (op)
+			{
+				case '=': return left == right;
+				case '!': return left != right;
+				case '|': return left | right;
+				case '^': return left ^ right;
+				case '&': return left & right;
+				case '<': if (right < 64) return left << right; break;
+				case '>': if (right < 64) return left >> right; break;
+				case '+': return left + right;
+				case '-': return left - right;
+				case '*': return left * right;
+				case '/': if (right) return left / right; break;
+				case '%': if (right) return left % right; break;
+			}
+			return {};
+		}
+
+		// Interpret checked postfix code without looking up register names or allocating on hits.
+		std::optional<u64> RunPoint(DebugInterface& cpu, u32 pc, const std::vector<Instruction>& code)
+		{
+			std::array<u64, 32> stack;
+			size_t height = 0;
+			for (const auto& [op, value] : code)
+			{
+				if (op == 'v' || op == 'r')
+				{
+					if (height == stack.size())
+						return {};
+					stack[height++] = op == 'v' ? value :
+						value == 32 ? pc : cpu.getRegister(0, static_cast<int>(value))._u64[0];
+				}
+				else if (op == '~' || op == 'n')
+				{
+					if (!height)
+						return {};
+					u64& top = stack[height - 1];
+					top = op == '~' ? ~top : -top;
+				}
+				else
+				{
+					if (height < 2)
+						return {};
+					const u64 right = stack[--height];
+					u64& left = stack[height - 1];
+					const auto result = op == '[' ? Load(cpu, left, right) : Binary(op, left, right);
+					if (!result)
+						return {};
+					left = *result;
+				}
+			}
+			if (height != 1)
+				return {};
+			return stack[0];
+		}
 
 		class Expression
 		{
 		public:
-			Expression(DebugInterface& debug, Context context)
+			Expression(DebugInterface& debug, Context context, std::vector<Instruction>* code = nullptr)
 				: m_debug(debug)
 				, m_context(context)
+				, m_code(code)
 			{
 			}
 
@@ -291,7 +368,21 @@ namespace PineDebug
 		private:
 			DebugInterface& m_debug;
 			Context m_context;
+			std::vector<Instruction>* m_code;
 			Text m_text;
+
+			void Emit(char op, u64 value = 0)
+			{
+				if (m_code)
+					m_code->push_back({op, value});
+			}
+
+			std::optional<u64> Literal(std::optional<u64> value)
+			{
+				if (value)
+					Emit('v', *value);
+				return value;
+			}
 
 			bool Take(Text token)
 			{
@@ -312,16 +403,14 @@ namespace PineDebug
 					return value;
 				}
 
-				if (m_context == Context::Stopped && Take("["))
+				if ((m_context == Context::Stopped || m_context == Context::Point) && Take("["))
 				{
 					const auto address = Parse(0, depth + 1);
-					const auto size = Take(",") ? Parse(0, depth + 1) : std::optional<u64>(4);
-					if (!address || *address > UINT32_MAX || !size || (*size != 1 && *size != 2 && *size != 4 && *size != 8) || !Take("]"))
+					const auto size = Take(",") ? Parse(0, depth + 1) : Literal(4);
+					if (!address || !size || !Take("]"))
 						return {};
-					u64 result = 0;
-					if (!ReadValue(m_debug.getCpuType(), static_cast<u32>(*address), &result, static_cast<u32>(*size)))
-						return {};
-					return result;
+					Emit('[');
+					return Load(m_debug, *address, *size);
 				}
 
 				if (Take("+"))
@@ -330,14 +419,20 @@ namespace PineDebug
 				{
 					auto value = AtomGuard(depth + 1);
 					if (value)
+					{
+						Emit('n');
 						return -*value;
+					}
 					return {};
 				}
 				if (Take("~"))
 				{
 					auto value = AtomGuard(depth + 1);
 					if (value)
+					{
+						Emit('~');
 						return ~*value;
+					}
 					return {};
 				}
 				auto token = TakeToken(m_text, IDENT);
@@ -347,17 +442,18 @@ namespace PineDebug
 				{
 					if (m_context == Context::Assembler)
 						return {};
+					Emit('r', *reg);
 					return m_debug.getRegister(0, *reg)._u64[0];
 				}
 				if (token.starts_with("0x"))
-					return Number(token.substr(2), 16);
+					return Literal(Number(token.substr(2), 16));
 				if (token.starts_with("0d"))
-					return Number(token.substr(2), 10);
+					return Literal(Number(token.substr(2), 10));
 				if (token.starts_with("0b"))
-					return Number(token.substr(2), 2);
+					return Literal(Number(token.substr(2), 2));
 				if (auto value = Number(token, 16))
-					return value;
-				if (m_context == Context::Condition)
+					return Literal(value);
+				if (m_context == Context::Condition || m_context == Context::Point)
 					return {};
 				const auto symbol = m_debug.GetSymbolGuardian().SymbolWithName(std::string(token), ccc::FUNCTION | ccc::GLOBAL_VARIABLE | ccc::LABEL);
 				if (symbol.address.valid())
@@ -395,53 +491,10 @@ namespace PineDebug
 					const auto r = Parse(op->precedence + 1, depth + 1);
 					if (!r)
 						return {};
-					switch (op->text.front())
-					{
-						case '=':
-							*left = (*left == *r);
-							break;
-						case '!':
-							*left = (*left != *r);
-							break;
-						case '|':
-							*left |= *r;
-							break;
-						case '^':
-							*left ^= *r;
-							break;
-						case '&':
-							*left &= *r;
-							break;
-						case '<':
-							if (*r >= 64)
-								return {};
-							*left <<= *r;
-							break;
-						case '>':
-							if (*r >= 64)
-								return {};
-							*left >>= *r;
-							break;
-						case '+':
-							*left += *r;
-							break;
-						case '-':
-							*left -= *r;
-							break;
-						case '*':
-							*left *= *r;
-							break;
-						case '/':
-							if (!*r)
-								return {};
-							*left /= *r;
-							break;
-						case '%':
-							if (!*r)
-								return {};
-							*left %= *r;
-							break;
-					}
+					Emit(op->text.front());
+					left = Binary(op->text.front(), *left, *r);
+					if (!left)
+						return {};
 				}
 			}
 		};
@@ -938,6 +991,21 @@ namespace PineDebug
 			return out.Finish();
 		}
 	} // namespace
+
+	PointExpression CompilePoint(DebugInterface& cpu, std::string_view expression)
+	{
+		std::vector<Instruction> code;
+		if (expression.empty() || expression.size() > 256 || !Expression(cpu, Context::Point, &code).Evaluate(expression))
+			return {};
+		return [code = std::move(code)](DebugInterface& debug, u32 pc) { return RunPoint(debug, pc, code); };
+	}
+
+	std::optional<u64> EvaluatePoint(DebugInterface& cpu, std::string_view expression)
+	{
+		if (expression.empty() || expression.size() > 256)
+			return {};
+		return Expression(cpu, Context::Point).Evaluate(expression);
+	}
 
 	std::optional<u64> EvaluateCondition(DebugInterface& cpu, std::string_view expression)
 	{

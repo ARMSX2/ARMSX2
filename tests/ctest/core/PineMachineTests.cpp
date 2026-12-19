@@ -336,6 +336,40 @@ namespace
 		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
 	}
 
+	TEST_F(PineMachine, ReplaceOwnedPointAndReadBoundedLog)
+	{
+		Cpu = &intCpu;
+		cpuRegs.pc = 0x24;
+		ASSERT_TRUE(Send(R"("op":"breakpoint","n":1,"cpu":"ee","addr":"00000024","action":"add","enabled":false)")["ok"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		ASSERT_TRUE(Send(R"("op":"breakpoint","n":2,"cpu":"ee","addr":"00000024","action":"replace","previous":"00000024","description":"test","maxHits":1,"log":true,"format":"{{x}} {pc} {v0}","continue":true)")["ok"].GetBool());
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		const auto log = Send(R"("op":"pointLog","offset":0,"limit":8)");
+		ASSERT_TRUE(log["ok"].GetBool());
+		ASSERT_EQ(log["rows"].Size(), 1u);
+		const auto& row = log["rows"][0];
+		EXPECT_EQ(row["pc"], "00000024");
+		EXPECT_EQ(row["values"][0], "0000000000000024");
+		EXPECT_EQ(log["dropped"].GetUint(), 0u);
+		EXPECT_FALSE(Send(R"("op":"breakpoint","n":3,"cpu":"ee","addr":"00000028","action":"replace","previous":"00000024","format":"{x","log":true)")["ok"].GetBool());
+		const auto list = Send(R"("op":"breakpoints","cpu":"ee")");
+		ASSERT_EQ(list["points"].Size(), 1u);
+		const auto& point = list["points"][0];
+		EXPECT_EQ(point["addr"], "00000024");
+		EXPECT_EQ(point["description"], "test");
+		EXPECT_EQ(point["hits"].GetUint(), 1u);
+		EXPECT_FALSE(point["enabled"].GetBool());
+	}
+
+	TEST_F(PineMachine, BoundedStepAndPointOptions)
+	{
+		for (const char* options : {R"("ms":0)", R"("ms":120001)", R"("frames":0)", R"("frames":601)", R"("extra":2)"})
+			EXPECT_FALSE(Send(std::string(R"("op":"step","n":1,"cpu":"ee","kind":"into",)") + options)["ok"].GetBool());
+		for (const char* options : {R"("format":"{pc}")", R"("log":1)", R"("continue":true,"temporary":true)", R"("previous":"00000024")"})
+			EXPECT_FALSE(Send(std::string(R"("op":"breakpoint","n":1,"cpu":"ee","action":"add","addr":"00000024",)") + options)["ok"].GetBool());
+	}
+
 	TEST_F(PineMachine, TemporaryPointsExpireAtNextPause)
 	{
 		Cpu = &intCpu;

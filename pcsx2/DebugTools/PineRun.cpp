@@ -184,7 +184,7 @@ namespace PineDebug::Run
 		return offset >= job.frames || (job.next < snaps.Size() && snaps[job.next].GetUint() == offset);
 	}
 
-	const char* Begin(const Value& request, std::string_view owner, u32 epoch, Clock::time_point deadline)
+	const char* Begin(const Value& request, std::string_view owner, u32 epoch, Clock::time_point deadline, Origin origin)
 	{
 		if (Active() || owner.empty() || !Supported())
 			return "unavailable";
@@ -215,6 +215,14 @@ namespace PineDebug::Run
 		doc.AddMember("instance", Text(doc, owner), a);
 		doc.AddMember("epoch", epoch, a);
 		doc.AddMember("input", Text(doc, s_input), a);
+		if (!origin.load.empty())
+		{
+			doc.AddMember("load", Text(doc, origin.load), a);
+			doc.AddMember("image", Text(doc, origin.image), a);
+			doc.AddMember("digest", Text(doc, origin.digest), a);
+			if (!origin.edit.empty())
+				doc.AddMember("edit", Text(doc, origin.edit), a);
+		}
 		Value config(rapidjson::kObjectType);
 		config.AddMember("ee", Text(doc, Cpu == &intCpu ? "interpreter" : "arm64"), a);
 		config.AddMember("iop", Text(doc, psxCpu == &psxInt ? "interpreter" : "arm64"), a);
@@ -345,6 +353,12 @@ namespace PineDebug::Run
 			order.AddMember("pageSize", proof.pageSize, a);
 			order.AddMember("observed", proof.observed, a);
 			order.AddMember("gap", proof.gap, a);
+			if (proof.gap)
+			{
+				order.AddMember("reason", Text(doc, proof.reason), a);
+				if (proof.faultOffset != UINT32_MAX)
+					order.AddMember("faultOffset", Text(doc, fmt::format("{:08x}", proof.faultOffset)), a);
+			}
 			order.AddMember("clean", proof.clean && !failure, a);
 			if (proof.observed)
 			{

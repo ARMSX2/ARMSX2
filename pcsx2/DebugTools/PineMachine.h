@@ -20,6 +20,7 @@ namespace PineDebug
 	std::string Execute(std::string_view request, bool disposable, std::string_view owner = {},
 		std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max());
 	void OnVSync();
+	bool ExecutionActive();
 	std::string FinishRun(const char* failure);
 	void OnPauseChanged(bool paused);
 	void AdoptPausedVM();

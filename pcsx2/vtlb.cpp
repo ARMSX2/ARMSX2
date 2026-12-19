@@ -47,6 +47,7 @@
 #include <unordered_map>
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <sys/mman.h>
+#include <thread>
 #endif
 
 #define FASTMEM_LOG(...)
@@ -279,6 +280,34 @@ RETURNS_R128 vtlb_memRead128(u32 mem)
 	}
 }
 
+// The interpreter can guard an otherwise untracked physical page until a particular
+// load retires. Losing the guard for any reason invalidates the observation.
+static_assert(std::atomic<u32>::is_always_lock_free);
+static std::atomic<u32> s_order_page{UINT32_MAX};
+static std::atomic<u32> s_order_fault{UINT32_MAX};
+
+#if defined(__linux__) && !defined(__ANDROID__)
+static u8* s_order_writable;
+static u32 s_order_word;
+static std::thread::id s_order_owner;
+
+// Only the owning interpreter may use the writable alias. All other paths
+// continue to write through the protected mapping and fault on this page.
+static uptr OrderStoreDestination(uptr dst, size_t width)
+{
+	const u32 page = s_order_page.load();
+	if (page == UINT32_MAX || std::this_thread::get_id() != s_order_owner)
+		return dst;
+
+	const uptr offset = dst - reinterpret_cast<uptr>(eeMem->Main + (page << __pageshift));
+	if (offset > __pagesize - width || (offset & VTLB_PAGE_MASK) > VTLB_PAGE_SIZE - width ||
+		(offset < s_order_word + sizeof(u32) && offset + width > s_order_word) ||
+		!PineOrder::Internal::Protected() || !PineOrder::Supported())
+		return dst;
+	return reinterpret_cast<uptr>(s_order_writable + offset);
+}
+#endif
+
 template <typename DataType>
 void vtlb_memWrite(u32 addr, DataType data)
 {
@@ -288,6 +317,7 @@ void vtlb_memWrite(u32 addr, DataType data)
 
 	if (!vmv.isHandler(addr))
 	{
+		uptr dst = vmv.assumePtr(addr);
 		if (!CHECK_EEREC)
 		{
 			if (CHECK_CACHE && CheckCache(addr))
@@ -308,9 +338,13 @@ void vtlb_memWrite(u32 addr, DataType data)
 						return;
 				}
 			}
+#if defined(__linux__) && !defined(__ANDROID__)
+			if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
+				dst = OrderStoreDestination(dst, sizeof(DataType));
+#endif
 		}
 
-		*reinterpret_cast<DataType*>(vmv.assumePtr(addr)) = data;
+		*reinterpret_cast<DataType*>(dst) = data;
 	}
 	else
 	{
@@ -327,6 +361,7 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 
 	if (!vmv.isHandler(mem))
 	{
+		uptr dst = vmv.assumePtr(mem);
 		if (!CHECK_EEREC)
 		{
 			if (CHECK_CACHE && CheckCache(mem))
@@ -335,9 +370,13 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 				writeCache128(mem, &r);
 				return;
 			}
+#if defined(__linux__) && !defined(__ANDROID__)
+			if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
+				dst = OrderStoreDestination(dst, sizeof(u128));
+#endif
 		}
 
-		r128_store_unaligned((void*)vmv.assumePtr(mem), value);
+		r128_store_unaligned(reinterpret_cast<void*>(dst), value);
 	}
 	else
 	{
@@ -1529,12 +1568,6 @@ alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRa
 alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRam >> __pageshift];
 #endif
 
-
-// The interpreter can guard an otherwise untracked physical page until a particular
-// load retires. Losing the guard for any reason invalidates the observation.
-static_assert(std::atomic<u32>::is_always_lock_free);
-static std::atomic<u32> s_order_page{UINT32_MAX};
-
 bool PineOrder::Internal::HasAliases()
 {
 	return !s_fastmem_physical_mapping.empty();
@@ -1545,10 +1578,24 @@ bool PineOrder::Internal::Protect(u32 addr)
 #if defined(__linux__) && !defined(__ANDROID__)
 	const u32 page = addr >> __pageshift;
 	if (!eeMem || addr >= Ps2MemSize::ExposedRam || s_order_page.load() != UINT32_MAX ||
-		m_PageProtectInfo[page].Mode != ProtMode_None)
+		s_order_writable || m_PageProtectInfo[page].Mode != ProtMode_None)
 		return false;
-	if (mprotect(eeMem->Main + (page << __pageshift), __pagesize, PROT_READ) != 0)
+
+	const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
+	const u32 offset = page << __pageshift;
+	void* const alias = mmap(nullptr, __pagesize, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+		HostMemoryMap::EEmemOffset + offset);
+	if (alias == MAP_FAILED)
 		return false;
+	if (mprotect(eeMem->Main + offset, __pagesize, PROT_READ) != 0)
+	{
+		munmap(alias, __pagesize);
+		return false;
+	}
+	s_order_writable = static_cast<u8*>(alias);
+	s_order_word = addr - offset;
+	s_order_owner = std::this_thread::get_id();
+	s_order_fault.store(UINT32_MAX);
 	s_order_page.store(page);
 	return true;
 #else
@@ -1562,13 +1609,27 @@ bool PineOrder::Internal::Protected()
 	return page != UINT32_MAX && m_PageProtectInfo[page].Mode == ProtMode_None;
 }
 
+u32 PineOrder::Internal::FaultOffset()
+{
+	return s_order_fault.load();
+}
+
 bool PineOrder::Internal::Release()
 {
 	const u32 page = s_order_page.exchange(UINT32_MAX);
+#if defined(__linux__) && !defined(__ANDROID__)
+	// The fault handler only latches the address. Drop the alias here even on a fault.
+	if (s_order_writable && munmap(s_order_writable, __pagesize) == 0)
+		s_order_writable = nullptr;
+#endif
 	if (page == UINT32_MAX || m_PageProtectInfo[page].Mode != ProtMode_None || !eeMem)
 		return false;
 	HostSys::MemProtect(eeMem->Main + (page << __pageshift), __pagesize, PageAccess_ReadWrite());
-	return true;
+#if defined(__linux__) && !defined(__ANDROID__)
+	return !s_order_writable;
+#else
+	return false;
+#endif
 }
 
 // returns:
@@ -1650,7 +1711,10 @@ static __fi void mmap_ClearCpuBlock(uint offset)
 	// Only latch the fault. The existing handler restores write permission below.
 	const bool watched = s_order_page.load(std::memory_order_relaxed) == static_cast<u32>(rampage);
 	if (watched)
+	{
+		s_order_fault.store(offset, std::memory_order_relaxed);
 		s_order_page.store(UINT32_MAX, std::memory_order_release);
+	}
 #endif
 	HostSys::MemProtect(&eeMem->Main[rampage << __pageshift], __pagesize, PageAccess_ReadWrite());
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -1726,7 +1790,7 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 void mmap_ResetBlockTracking()
 {
 	//DbgCon.WriteLn( "vtlb/mmap: Block Tracking reset..." );
-	s_order_page.store(UINT32_MAX);
+	PineOrder::Internal::Release();
 	std::memset(m_PageProtectInfo, 0, sizeof(m_PageProtectInfo));
 	if (eeMem)
 		HostSys::MemProtect(eeMem->Main, Ps2MemSize::ExposedRam, PageAccess_ReadWrite());

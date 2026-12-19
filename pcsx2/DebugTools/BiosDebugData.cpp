@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "BiosDebugData.h"
+#include "PineStep.h"
 #include "PineRetire.h"
 #include "IopMem.h"
 #include "Memory.h"
@@ -106,11 +107,15 @@ namespace
 		return true;
 	}
 
-	std::optional<u32> IOPHead(Ram ram)
+	std::optional<u32> IOPHead(Ram ram, u32* saved = nullptr)
 	{
 		std::optional<u32> result;
-		for (u32 table = 0; table + 0x24 <= ram.size(); table += 4)
+		const bool known = saved && *saved;
+		const u32 start = known ? *saved - 1 : 0;
+		for (u32 table = start; Contains(ram.size(), table, 0x24); table += 4)
 		{
+			if (known && table != start)
+				break;
 			// The thbase export table's fourth function returns the manager.
 			// Import tables use the same name but have jump stubs instead of pointers.
 			if (std::memcmp(ram.data() + table + 12, "thbase\0", 8) != 0 || Read(ram, table) == 0x41e00000)
@@ -125,11 +130,70 @@ namespace
 			const u32 offset = version > 0x101 ? 0x430 : 0x42c;
 			if (result || !Contains(ram.size(), *manager, offset + 4))
 				return {};
+			if (saved)
+				*saved = table + 1;
 			result = Read(ram, *manager + offset);
 		}
 		return result;
 	}
+
+	std::optional<IOPInternalThread> ReadIOPThread(Ram ram, u32 item)
+	{
+		const u32 capacity = static_cast<u32>(ram.size());
+		if (item % 4 || !Contains(capacity, item, 0x44) || Read<u16>(ram, item + 8) != 0x7f01)
+			return {};
+		IOPInternalThread data{};
+		data.tid = Read<u16>(ram, item + 0xa);
+		data.status = ram[item + 0xc];
+		data.initPriority = Read<u16>(ram, item + 0xe);
+		data.regCtx = Read(ram, item + 0x10);
+		data.waitstate = Read<u16>(ram, item + 0x1c);
+		data.waitId = Read(ram, item + 0x20);
+		data.entrypoint = Read(ram, item + 0x38);
+		data.stacMem = Read(ram, item + 0x3c);
+		data.stackSize = Read(ram, item + 0x40);
+
+		if (!ValidStatus(data.status) || data.initPriority > 127 || data.entrypoint % 4 ||
+			!data.stackSize || !Contains(capacity, data.stacMem, data.stackSize))
+			return {};
+		if (data.regCtx)
+		{
+			if (data.regCtx % 4 || data.regCtx < data.stacMem || !Contains(data.stackSize, data.regCtx - data.stacMem, 0x90))
+				return {};
+			data.PC = Read(ram, data.regCtx + 0x8c);
+		}
+		else if (data.status != static_cast<u32>(ThreadStatus::THS_DORMANT))
+			return {};
+		return data;
+	}
 } // namespace
+
+PineRetire::Internal::Thread PineStep::Internal::CurrentIOPThread(u32 sp, u32& manager)
+{
+	if (!iopMem)
+		return {};
+	const Ram ram{iopMem->Main, Ps2MemSize::ExposedIopRam};
+	const auto head = IOPHead(ram, &manager);
+	if (!head)
+		return {};
+
+	PineRetire::Internal::Thread current;
+	std::array<u32, 256> ids;
+	u32 count = 0;
+	for (u32 item = *head; item; item = Read(ram, item + 0x24))
+	{
+		const auto thread = ReadIOPThread(ram, item);
+		if (!thread || count == ids.size() || std::find(ids.begin(), ids.begin() + count, thread->tid) != ids.begin() + count)
+			return {};
+		ids[count++] = thread->tid;
+		if (thread->status != static_cast<u32>(ThreadStatus::THS_RUN))
+			continue;
+		if (current.id != UINT32_MAX || sp - thread->stacMem > thread->stackSize)
+			return {};
+		current = {thread->tid, thread->entrypoint, thread->stacMem, thread->stackSize, item};
+	}
+	return current;
+}
 
 namespace PineRetire::Internal
 {
@@ -223,32 +287,14 @@ std::vector<std::unique_ptr<BiosThread>> getIOPThreads()
 	u32 running = 0;
 	for (u32 item = *head; item; item = Read(ram, item + 0x24))
 	{
-		if (threads.size() == 256 || item % 4 || !Contains(capacity, item, 0x44) || Read<u16>(ram, item + 8) != 0x7f01)
+		if (threads.size() == 256)
 			return {};
-		IOPInternalThread data{};
-		data.tid = Read<u16>(ram, item + 0xa);
-		data.status = ram[item + 0xc];
-		data.initPriority = Read<u16>(ram, item + 0xe);
-		data.regCtx = Read(ram, item + 0x10);
-		data.waitstate = Read<u16>(ram, item + 0x1c);
-		data.waitId = Read(ram, item + 0x20);
-		data.entrypoint = Read(ram, item + 0x38);
-		data.stacMem = Read(ram, item + 0x3c);
-		data.stackSize = Read(ram, item + 0x40);
-
-		if (!ValidStatus(data.status) || data.initPriority > 127 || data.entrypoint % 4 ||
-			!data.stackSize || !Contains(capacity, data.stacMem, data.stackSize))
+		const auto thread = ReadIOPThread(ram, item);
+		if (!thread)
 			return {};
+		const auto& data = *thread;
 		// A repeated thread ID also detects a cyclic list.
 		if (std::any_of(threads.begin(), threads.end(), [&](const auto& thread) { return thread->TID() == data.tid; }))
-			return {};
-		if (data.regCtx)
-		{
-			if (data.regCtx % 4 || data.regCtx < data.stacMem || !Contains(data.stackSize, data.regCtx - data.stacMem, 0x90))
-				return {};
-			data.PC = Read(ram, data.regCtx + 0x8c);
-		}
-		else if (data.status != static_cast<u32>(ThreadStatus::THS_DORMANT))
 			return {};
 		running += data.status == static_cast<u32>(ThreadStatus::THS_RUN);
 		threads.emplace_back(std::make_unique<IOPThread>(data));

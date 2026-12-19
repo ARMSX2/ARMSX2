@@ -14,6 +14,7 @@
 #include "IopBios.h"
 #include "IopHw.h"
 #include "IopThread/EeBridge.h"
+#include "DebugTools/PineStep.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "Common.h"
@@ -1032,6 +1033,26 @@ static void iPsxAddEECyclesMem(u32 blockCycles)
 	armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.iopCycleEE));
 }
 
+static u32 iopCheckStep(u32 entering)
+{
+	if (!(entering ? PineStep::Enter(psxRegs.pc) : PineStep::Finish()))
+		return 0;
+	if (VMManager::HasValidVM())
+		EeBridge::RequestPause();
+	return 1;
+}
+
+static void iopEmitStep(bool entering)
+{
+	// Entry has no live allocations. Every exit has already flushed the
+	// guest registers, installed the successor and charged the cycles.
+	iopEmitSpill();
+	armAsm->Mov(RWARG1, entering ? 1 : 0);
+	armEmitCall((void*)iopCheckStep);
+	armEmitCbnz(RWRET, iopExitRecompiledCodeSpilled);
+	iopEmitReload();
+}
+
 static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 {
 	u32 blockCycles = psxScaleBlockCycles();
@@ -1095,6 +1116,11 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 		// Normal path: add block cycles, leave the slice if its budget is spent,
 		// else call the event test if it is due (cold, out of line).
 		iPsxAddCycles(blockCycles, true);
+		if (PineStep::Active(BREAKPOINT_IOP))
+		{
+			iopEmitStep(false);
+			armAsm->Cmp(RIOPEE, 0);
+		}
 		armEmitCondBranch(a64::le, iopExitRecompiledCode);
 		iopEmitEventCheck(newpc);
 	}
@@ -1110,7 +1136,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 // ceremony that the branch handler otherwise pays.
 bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 {
-	if (s_recompilingDelaySlot)
+	if (s_recompilingDelaySlot || PineStep::Active(BREAKPOINT_IOP))
 		return false;
 
 	const u32 opcode_encoded = iopMemRead32(psxpc);
@@ -1292,6 +1318,11 @@ void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot)
 {
 	const u32 old_code = psxRegs.code;
 	EEINST* const old_inst_info = g_pCurInstInfo;
+	if (delayslot && PineStep::Active(BREAKPOINT_IOP))
+	{
+		armAsm->Mov(RWSCRATCH, 1);
+		armStorePtr(RWSCRATCH, &PineStep::Internal::slot);
+	}
 	s_recompilingDelaySlot = delayslot;
 
 	// Read the instruction
@@ -1332,7 +1363,7 @@ void rpsxSYSCALL()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x20);
-	armAsm->Mov(RWARG2, psxbranch == 1 ? 1 : 0);
+	armAsm->Mov(RWARG2, PineStep::Active(BREAKPOINT_IOP) ? s_recompilingDelaySlot : psxbranch == 1);
 	armEmitCall((void*)psxException);
 
 	// psxException unconditionally rewrites pc to the exception vector
@@ -1341,6 +1372,8 @@ void rpsxSYSCALL()
 	// here; it can only trigger for a SYSCALL sitting AT the vector, and
 	// falling through into the block tail would be wrong even then.)
 	iPsxAddCycles(psxScaleBlockCycles(), false);
+	if (PineStep::Active(BREAKPOINT_IOP))
+		iopEmitStep(false);
 	armEmitJmp(iopDispatcherReg);
 }
 
@@ -1355,11 +1388,13 @@ void rpsxBREAK()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x24);
-	armAsm->Mov(RWARG2, psxbranch == 1 ? 1 : 0);
+	armAsm->Mov(RWARG2, PineStep::Active(BREAKPOINT_IOP) ? s_recompilingDelaySlot : psxbranch == 1);
 	armEmitCall((void*)psxException);
 
 	// See rpsxSYSCALL — pc always changed, dispatch unconditionally.
 	iPsxAddCycles(psxScaleBlockCycles(), false);
+	if (PineStep::Active(BREAKPOINT_IOP))
+		iopEmitStep(false);
 	armEmitJmp(iopDispatcherReg);
 }
 
@@ -1798,6 +1833,7 @@ static void iopRecRecompile(const u32 startpc)
 		armEmitCbnz(RWRET, iopDispatcherReg);
 	}
 
+	const bool stepping = PineStep::Active(BREAKPOINT_IOP);
 	// Scan for block boundary
 	i = startpc;
 	s_nEndBlock = 0xffffffff;
@@ -1806,7 +1842,7 @@ static void iopRecRecompile(const u32 startpc)
 	while (1)
 	{
 		BASEBLOCK* pblock = PSX_GETBLOCK(i);
-		if (i != startpc && pblock->GetFnptr() != (uptr)iopJITCompile)
+		if (i != startpc && (stepping || pblock->GetFnptr() != (uptr)iopJITCompile))
 		{
 			link_next_block = 1;
 			s_nEndBlock = i;
@@ -1859,7 +1895,7 @@ StartRecomp:
 
 	// Detect infinite loops (NOP loops)
 	s_nBlockFF = false;
-	if (s_branchTo == startpc)
+	if (!stepping && s_branchTo == startpc)
 	{
 		s_nBlockFF = true;
 		for (i = startpc; i < s_nEndBlock; i += 4)
@@ -1921,6 +1957,8 @@ StartRecomp:
 			if (probe || (watch && IOPAccessSize(slot ? iopMemRead32(psxpc + 4) : op)))
 				iopEmitDebugCheck(psxpc - startpc);
 		}
+		if (stepping)
+			iopEmitStep(true);
 		psxRecompileNextInstruction(false, false);
 	}
 
@@ -1968,6 +2006,9 @@ StartRecomp:
 
 			armAsm->Mov(RWSCRATCH, psxpc);
 			armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
+
+			if (stepping)
+				iopEmitStep(false);
 
 			// Block linking — see psxSetBranchImm.
 			{

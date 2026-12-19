@@ -5,11 +5,32 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
 #include <string_view>
 #include <vector>
 
 #include "DebugInterface.h"
 #include "common/Pcsx2Types.h"
+
+namespace PinePoint
+{
+	struct Program;
+
+	struct Options
+	{
+		bool enabled = true;
+		bool log = false;
+		bool resume = false;
+		std::string_view description;
+		std::string_view format;
+	};
+
+	struct Target
+	{
+		u32 start, end;
+		bool temporary;
+	};
+} // namespace PinePoint
 
 struct BreakPointCond
 {
@@ -17,6 +38,7 @@ struct BreakPointCond
 	PostfixExpression expression;
 	std::string expressionString;
 	bool pine = false;
+	std::shared_ptr<const PinePoint::Program> program;
 
 	u32 Evaluate() const;
 };
@@ -153,12 +175,14 @@ public:
 	static void ChangeMemCheckInstrumentation(BreakPointCpu cpu, u32 start, u32 end, bool enabled, const std::string& logFormat, bool continueOnHit);
 	static void ClearAllMemChecks();
 
-	static bool HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end);
+	static bool HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 pc = 0, u32 address = 0,
+		u32 size = 0, MemCheckCondition access = MEMCHECK_INVALID);
 
 	// PINE handles cache invalidation when outside guest execution. Point
 	// teardown must not run Update(), which pauses and resumes the VM.
 	static bool AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary,
-		std::string_view condition = {}, u32 max_hits = 0);
+		std::string_view condition = {}, u32 max_hits = 0, const PinePoint::Options& options = {},
+		const PinePoint::Target* replace = nullptr);
 	static void DisableExpiredPinePoints();
 	static void RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary);
 

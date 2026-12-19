@@ -56,6 +56,7 @@ add_pcsx2_test(core_test
 	pine_artifact_tests.cpp
 	pine_checkpoint_tests.cpp
 	pine_order_tests.cpp
+	pine_point_tests.cpp
 	pine_wire_tests.cpp
 	pine_session_tests.cpp
 	PineMachineTests.cpp
