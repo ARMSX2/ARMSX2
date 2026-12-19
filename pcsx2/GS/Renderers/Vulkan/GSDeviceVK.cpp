@@ -4162,6 +4162,8 @@ void GSDeviceVK::EndPresent()
 				frame.shade = true;
 				frame.shade_size[0] = static_cast<u32>(chain.out_size.x);
 				frame.shade_size[1] = static_cast<u32>(chain.out_size.y);
+				frame.shade_in_size[0] = static_cast<u32>(chain.in_size.x > 0 ? chain.in_size.x : frame.src[2]);
+				frame.shade_in_size[1] = static_cast<u32>(chain.in_size.y > 0 ? chain.in_size.y : frame.src[3]);
 				const float sx = static_cast<float>(chain.out_size.x) / static_cast<float>(current->GetWidth());
 				const float sy = static_cast<float>(chain.out_size.y) / static_cast<float>(current->GetHeight());
 				frame.shade_src[0] = static_cast<float>(src.x) * sx;

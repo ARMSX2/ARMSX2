@@ -186,6 +186,11 @@ namespace GSLsfg
 		/// did, instead of interpolated.
 		bool shade = false;
 		u32 shade_size[2] = {};
+		/// The size the chain reads its input at. Below 100% Shader Resolution the real frame is
+		/// shrunk to this before the chain; a generated frame must be too. Presets size their passes
+		/// from the input, so a different size each call makes them rebuild those passes and treat
+		/// the frame as a resolution switch (koko-aio blanks the picture for it).
+		u32 shade_in_size[2] = {};
 		float shade_src[4] = {}; ///< left, top, right, bottom, in the chain's output
 		/// The size the game drew at, for the automatic motion detail, when [image] is not the game's
 		/// own (the finished screen, taken before the overlay); zero when it is.

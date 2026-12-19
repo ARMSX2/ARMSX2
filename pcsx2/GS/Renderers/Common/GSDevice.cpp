@@ -1634,7 +1634,8 @@ bool GSDevice::ApplyShaderChain(const GSVector2i& output_size)
 	m_shader_chain_loaded = true;
 	// Frame generation reads the unshaded frame. Nothing writes it again before this vsync's
 	// present: the ping-pong above drew into the other target.
-	m_chain_source = {m_current, GSVector2i(chain_out->GetWidth(), chain_out->GetHeight())};
+	m_chain_source = {m_current, GSVector2i(chain_out->GetWidth(), chain_out->GetHeight()),
+		GSVector2i(chain_in->GetWidth(), chain_in->GetHeight())};
 	m_current = dTex;
 	return true;
 }

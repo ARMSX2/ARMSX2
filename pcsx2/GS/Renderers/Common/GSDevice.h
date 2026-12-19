@@ -1832,6 +1832,9 @@ protected:
 	{
 		GSTexture* tex = nullptr;
 		GSVector2i out_size = GSVector2i(0, 0);
+		/// What the chain read: [tex]'s size, or smaller below 100% Shader Resolution. A generated
+		/// frame has to go in at this size too; see GSDeviceVK::EndPresent.
+		GSVector2i in_size = GSVector2i(0, 0);
 	};
 	ShaderChainSource m_chain_source;
 	GSTexture* m_cas = nullptr;

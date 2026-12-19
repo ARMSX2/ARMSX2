@@ -405,6 +405,7 @@ namespace GSLsfg
 		/// what lands on s_draw_rect.
 		bool s_shade = false;
 		VkExtent2D s_shade_extent = {};
+		VkExtent2D s_shade_in_extent = {};
 		float s_shade_src[4] = {};
 
 		/// Per-frame resources, ring-buffered.
@@ -1492,6 +1493,8 @@ namespace GSLsfg
 		s_draw_linear = frame->linear;
 		s_shade = frame->shade && frame->shade_size[0] > 0 && frame->shade_size[1] > 0;
 		s_shade_extent = {frame->shade_size[0], frame->shade_size[1]};
+		s_shade_in_extent = {frame->shade_in_size[0], frame->shade_in_size[1]};
+		s_shade = s_shade && s_shade_in_extent.width > 0 && s_shade_in_extent.height > 0;
 		std::copy(std::begin(frame->shade_src), std::end(frame->shade_src), s_shade_src);
 		s_captured = true;
 	}
@@ -1571,7 +1574,7 @@ namespace GSLsfg
 		const VkImageUsageFlags shade_usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
 			VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		const bool shade = game_res && s_shade &&
-			EnsureShadeImage(slot.shade_in, slot.shade_in_extent, s_capture_extent, shade_usage) &&
+			EnsureShadeImage(slot.shade_in, slot.shade_in_extent, s_shade_in_extent, shade_usage) &&
 			EnsureShadeImage(slot.shade_out, slot.shade_out_extent, s_shade_extent,
 				shade_usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 
@@ -1692,18 +1695,35 @@ namespace GSLsfg
 			{
 				TransitionImage(slot.cmd, *slot.shade_in, VK_IMAGE_LAYOUT_UNDEFINED,
 					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
-				VkImageCopy region = {};
-				region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-				region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-				region.extent = {s_capture_extent.width, s_capture_extent.height, 1};
-				vkCmdCopyImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *slot.shade_in,
-					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+				// At the size the real frame went into the chain (smaller below 100% Shader Resolution),
+				// shrunk the way GSDevice::ApplyShaderChain shrinks it: bilinear.
+				const bool same_size = s_shade_in_extent.width == s_capture_extent.width &&
+					s_shade_in_extent.height == s_capture_extent.height;
+				if (same_size)
+				{
+					VkImageCopy region = {};
+					region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+					region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+					region.extent = {s_capture_extent.width, s_capture_extent.height, 1};
+					vkCmdCopyImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *slot.shade_in,
+						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+				}
+				else
+				{
+					VkImageBlit blit = {};
+					blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+					blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+					blit.srcOffsets[1] = {static_cast<s32>(s_capture_extent.width), static_cast<s32>(s_capture_extent.height), 1};
+					blit.dstOffsets[1] = {static_cast<s32>(s_shade_in_extent.width), static_cast<s32>(s_shade_in_extent.height), 1};
+					vkCmdBlitImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *slot.shade_in,
+						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+				}
 				TransitionImage(slot.cmd, *slot.shade_in, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 					VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
 				TransitionImage(slot.cmd, *slot.shade_out, VK_IMAGE_LAYOUT_UNDEFINED,
 					VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 				shaded = GSDeviceVK::GetInstance()->ShadeGeneratedFrame(slot.cmd, *slot.shade_in, s_format,
-					s_capture_extent.width, s_capture_extent.height, *slot.shade_out, s_format,
+					s_shade_in_extent.width, s_shade_in_extent.height, *slot.shade_out, s_format,
 					s_shade_extent.width, s_shade_extent.height);
 				TransitionImage(slot.cmd, *slot.shade_out, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 					VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
