@@ -2070,7 +2070,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	{
 		params.source_type = CDVD_SourceType::NoDisc;
 	}
-	params.fast_boot = true;
+	// Left unset, so the boot reads EmuCore/EnableFastBoot, which armsx2_fast_boot
+	// writes (VMManager::Initialize: fast_boot.value_or(EnableFastBoot)). Forcing it
+	// true here made « disabled » skip the BIOS's startup animation anyway.
 
 	s_shutdown_requested.store(false, std::memory_order_release);
 
