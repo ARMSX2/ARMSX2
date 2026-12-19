@@ -69,8 +69,7 @@ struct cdrStruct
 	u8 Irq;
 	u32 eCycle;
 
-	u32 TransferRemaining;
-	char Unused[4083];
+	char Unused[4087];
 };
 
 extern cdrStruct cdr;
