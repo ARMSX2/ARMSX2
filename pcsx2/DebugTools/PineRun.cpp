@@ -10,6 +10,7 @@
 #include "DebugTools/PineSession.h"
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PinePacket.h"
+#include "DebugTools/PineImage.h"
 #include "MTGS.h"
 #include "IopThread/IopThreadVm.h"
 #include "R3000A.h"
@@ -41,6 +42,8 @@ namespace PineDebug::Run
 			u32 next = 0;
 			bool watch;
 			bool packets;
+			bool shots;
+			bool code;
 			std::vector<std::vector<u8>> buffers;
 		};
 
@@ -59,6 +62,94 @@ namespace PineDebug::Run
 			if (Cpu == &recCpu)
 				Cpu->Reset();
 #endif
+		}
+
+		bool SealShots(Interval& job)
+		{
+			auto& doc = job.manifest;
+			auto& a = doc.GetAllocator();
+			auto capture = PineImage::End();
+			Value origin(rapidjson::kArrayType);
+			origin.PushBack(Text(doc, std::to_string(capture.firstDraw)), a);
+			origin.PushBack(Text(doc, std::to_string(capture.firstTransfer)), a);
+			doc.AddMember("shotOrigin", origin, a);
+			Value shots(rapidjson::kArrayType);
+			auto reg = [&](u64 value) { return Text(doc, fmt::format("{:016x}", value)); };
+			auto pair = [&](const std::array<u64, 2>& values) {
+				Value result(rapidjson::kArrayType);
+				for (const auto value : values)
+					result.PushBack(reg(value), a);
+				return result;
+			};
+			for (auto& shot : capture.shots)
+			{
+				Value row(rapidjson::kObjectType);
+				row.AddMember("offset", shot.offset, a);
+				row.AddMember("field", shot.field, a);
+				row.AddMember("draw", Text(doc, std::to_string(shot.draw)), a);
+				row.AddMember("transfer", Text(doc, std::to_string(shot.transfer)), a);
+				row.AddMember("renderer", Text(doc, shot.renderer), a);
+				row.AddMember("api", Text(doc, shot.api), a);
+				row.AddMember("status", Text(doc, shot.status), a);
+				row.AddMember("width", shot.width, a);
+				row.AddMember("height", shot.height, a);
+				Value src(rapidjson::kArrayType);
+				for (const auto edge : shot.src)
+					src.PushBack(edge, a);
+				row.AddMember("src", src, a);
+				row.AddMember("pmode", reg(shot.pmode), a);
+				row.AddMember("smode2", reg(shot.smode2), a);
+				row.AddMember("dispfb", pair(shot.dispfb), a);
+				row.AddMember("display", pair(shot.display), a);
+				row.AddMember("interlaced", shot.interlaced, a);
+				row.AddMember("newPicture", shot.newPicture, a);
+				row.AddMember("registersChanged", shot.registersChanged, a);
+				row.AddMember("deferred", shot.deferred, a);
+				row.AddMember("interlaceMode", shot.interlaceMode, a);
+				row.AddMember("interlaceField", shot.interlaceField, a);
+				shots.PushBack(row, a);
+				if (!shot.rgba.empty() && !job.evidence->Add("shot", shot.offset, "image", std::move(shot.rgba)))
+					return false;
+			}
+			doc.AddMember("shots", shots, a);
+			return capture.complete;
+		}
+
+		bool SealCode(Document& doc)
+		{
+			auto& a = doc.GetAllocator();
+			Value events(rapidjson::kArrayType);
+			bool all = !PineCode::Events().empty();
+			const auto hex = [&](u32 value) { return Text(doc, fmt::format("{:08x}", value)); };
+			for (const auto& ev : PineCode::Events())
+			{
+				Value row(rapidjson::kObjectType);
+				row.AddMember("addr", hex(ev.addr), a);
+				row.AddMember("expected", hex(ev.expected), a);
+				row.AddMember("dispatched", ev.dispatched, a);
+				row.AddMember("completed", ev.completed, a);
+				row.AddMember("visits", ev.visits, a);
+				if (ev.dispatched)
+				{
+					row.AddMember("pc", hex(ev.pc), a);
+					row.AddMember("word", hex(ev.word), a);
+					row.AddMember("cycle", Text(doc, std::to_string(ev.cycle)), a);
+					row.AddMember("compiled", ev.compiled, a);
+					row.AddMember("translation", ev.translation, a);
+					row.AddMember("slot", ev.slot, a);
+					if (ev.completed)
+						row.AddMember("successor", hex(ev.successor), a);
+				}
+				all &= ev.completed && ev.word == ev.expected && ev.visits > 0;
+				events.PushBack(row, a);
+			}
+			const bool guard = PineRetire::GuardTripped();
+			const bool gap = guard || PineCode::Gap();
+			doc.AddMember("execution", events, a);
+			doc.AddMember("codeGap", Text(doc, guard ? "image" : PineCode::Reason()), a);
+			doc.AddMember("executedAll", all && !gap, a);
+			PineCode::Reset();
+			return !gap;
 		}
 
 		bool Snapshot(Interval& job)
@@ -158,11 +249,14 @@ namespace PineDebug::Run
 	{
 		if (s_interval && s_interval->packets)
 			PinePacket::Cancel();
+		if (s_interval && s_interval->shots)
+			PineImage::Cancel();
+		if (s_interval && s_interval->code)
+			PineCode::Reset();
 		if (s_interval && s_interval->watch)
-		{
 			PineRetire::Reset();
+		if (s_interval && (s_interval->watch || s_interval->code))
 			ResetTranslations();
-		}
 		s_interval.reset();
 		s_frame = 0;
 		s_input = "unknown";
@@ -211,13 +305,18 @@ namespace PineDebug::Run
 		job->frames = frames;
 		job->watch = watch;
 		job->packets = request.HasMember("packets");
+		job->shots = request.HasMember("shots");
+		job->code = !origin.code.empty();
+		if ((job->shots && !PineImage::Supported()) || (job->code && !CanWatch()))
+			return "unsupported";
 		if (job->packets && !PinePacket::Supported())
 			return "unsupported";
 		PinePacket::Limits packet_limits{};
 		packet_limits.vuMemory = request.HasMember("vuMemory") && request["vuMemory"].GetBool();
 		const size_t packet_bytes = job->packets ? packet_limits.stream + packet_limits.metadata : 0;
 		const u32 samples = request.HasMember("snap") ? request["snap"].Size() : 0;
-		job->evidence = ReserveEvidence(owner, packet_bytes + samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0));
+		job->evidence = ReserveEvidence(owner, (job->shots ? PineImage::MAX_BYTES : 0) + packet_bytes +
+			samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0));
 		if (!job->evidence)
 			return "quota";
 		auto& doc = job->manifest;
@@ -281,6 +380,13 @@ namespace PineDebug::Run
 			}
 			doc.AddMember("packets", Value(request["packets"], a), a);
 		}
+		if (job->shots)
+			coverage.PushBack("shots", a);
+		if (job->code)
+		{
+			coverage.PushBack("code.execution", a);
+			doc.AddMember("codeRef", Text(doc, origin.code_ref), a);
+		}
 		doc.AddMember("coverage", coverage, a);
 		const auto started = deadline - std::chrono::milliseconds(request["ms"].GetUint());
 		doc.AddMember("startNs", Text(doc, std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count())), a);
@@ -303,22 +409,37 @@ namespace PineDebug::Run
 			}
 			if (!PineRetire::Begin(ranges, plan[1] == "stop", reads, calls))
 				return "unsupported";
-			ResetTranslations();
 		}
-		if (job->packets)
+		if (job->code && !PineCode::Begin(origin.code))
+		{
+			if (watch)
+				PineRetire::Reset();
+			return "unsupported";
+		}
+		if (job->packets || job->shots)
 		{
 			MTGS::WaitGS(false);
-			const auto& plan = request["packets"];
-			if (!PinePacket::Begin(plan[0].GetUint(), plan[1].GetUint(), packet_limits))
+			std::vector<u32> offsets;
+			if (job->shots)
 			{
+				for (const auto& offset : request["shots"].GetArray())
+					offsets.push_back(offset.GetUint());
+			}
+			const bool images = !job->shots || PineImage::Begin(offsets);
+			if (!images || (job->packets && !PinePacket::Begin(request["packets"][0].GetUint(),
+					request["packets"][1].GetUint(), packet_limits)))
+			{
+				if (job->shots && images)
+					PineImage::Cancel();
+				if (job->code)
+					PineCode::Reset();
 				if (watch)
-				{
 					PineRetire::Reset();
-					ResetTranslations();
-				}
 				return "unavailable";
 			}
 		}
+		if (watch || job->code)
+			ResetTranslations();
 		if (const auto proof = PineOrder::Result(); proof.armed)
 		{
 			bool monitored = false;
@@ -355,9 +476,14 @@ namespace PineDebug::Run
 		if (!failure && !store && (!at_end || !Snapshot(job)))
 			failure = "incomplete";
 
+		if (job.packets || job.shots)
+			MTGS::WaitGS(false);
+		if (job.shots && !SealShots(job) && !failure)
+			failure = "incomplete";
+		if (job.code && !SealCode(doc) && !failure)
+			failure = "incomplete";
 		if (job.packets)
 		{
-			MTGS::WaitGS(false);
 			auto packet = PinePacket::End();
 			Value summary(rapidjson::kObjectType);
 			summary.AddMember("fields", packet.fields, a);
@@ -411,6 +537,8 @@ namespace PineDebug::Run
 				failure = "incomplete";
 			PineRetire::Reset();
 		}
+		else if (job.code)
+			ResetTranslations();
 		if (const auto proof = PineOrder::Result(); proof.armed)
 		{
 			Value order(rapidjson::kObjectType);

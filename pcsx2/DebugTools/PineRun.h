@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DebugTools/PineCode.h"
 #include "rapidjson/fwd.h"
 
 #include <chrono>
@@ -16,6 +17,8 @@ namespace PineDebug::Run
 	struct Origin
 	{
 		std::string_view load, image, digest, edit;
+		std::string_view code_ref{};
+		std::span<const PineCode::Word> code{};
 	};
 
 	bool Supported();

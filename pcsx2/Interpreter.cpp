@@ -11,6 +11,7 @@
 #include "ee_divtrace.h"
 #include "no-jit-improvements.h"
 
+#include "DebugTools/PineCode.h"
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRetire.h"
@@ -198,6 +199,8 @@ static void intFinishStep()
 static void intFinishBranch(u32 pc, u32 word)
 {
 	intUpdateCPUCycles();
+	if (PineCode::Active()) [[unlikely]]
+		PineCode::Internal::Finish();
 	if (s_retireSlot) [[unlikely]]
 	{
 		s_retireSlot = false;
@@ -295,6 +298,15 @@ static void execI()
 
 
 	intIssueStep(pc, cpuRegs.code);
+	if constexpr (guarded)
+	{
+		if (PineCode::Active() && !PineCode::Internal::Issue(pc, cpuRegs.code, s_issue.complete, 0))
+		{
+			cpuRegs.pc = pc;
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+	}
 	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 	const bool observe = points && (opcode.flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE) &&
@@ -316,6 +328,9 @@ static void execI()
 #endif
 	if constexpr (guarded)
 	{
+		// A recursively executed slot gets its successor in intFinishBranch.
+		if (PineCode::Active() && !cpuRegs.branch)
+			PineCode::Internal::Finish();
 		PineRetire::FinishInterpreterInstruction(pc, ordinary);
 		if (PineStep::Active(BREAKPOINT_EE))
 		{
@@ -363,7 +378,10 @@ static __fi void _doBranch_shared(u32 tar)
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
 		PineStep::Internal::slot = 1;
 	branch2 = cpuRegs.branch = 1;
-	execI();
+	if (PineCode::Active()) [[unlikely]]
+		execI<true>();
+	else
+		execI();
 
 	// branch being 0 means an exception was thrown, since only the exception
 	// handler should ever clear it.
@@ -755,6 +773,8 @@ static void intSafeExitExecution()
 
 static void intCancelInstruction()
 {
+	if (PineCode::Active())
+		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
 	if (PineStep::Active(BREAKPOINT_EE))
 		intFinishStep();
@@ -840,7 +860,7 @@ static void intRun()
 
 static void intExecute()
 {
-	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE))
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 		intRun<true>();
 	else
 		intRun<false>();
@@ -856,7 +876,7 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
-	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE))
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 	{
 		execI<true>();
 		if (PineStep::FallthroughSlot())

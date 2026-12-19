@@ -51,6 +51,11 @@ namespace
 		const auto valid = [](const std::string& args) {
 			return PineDebug::ValidRequest(Parse(R"({"op":"run","at":"1.2",)" + args + "}"));
 		};
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"shots":[0,1])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[1,1])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[2])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[1,0])"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[1,1])"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[1,1],"vuMemory":true)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"vuMemory":true)"));

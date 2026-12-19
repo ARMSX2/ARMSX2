@@ -51,6 +51,7 @@
 #include "common/HeapArray.h"
 #include "common/Perf.h"
 
+#include "DebugTools/PineCode.h"
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineOrder.h"
@@ -2181,6 +2182,8 @@ static void prepareWord(u32 instruction_pc, u32 word, u32 slot, u32 prior)
 
 static void finishRetirement(u32 transfer_pc, u32 transfer_word)
 {
+	if (PineCode::Active())
+		PineCode::Internal::Finish();
 	const u32 value = s_loadRegister ? cpuRegs.GPR.r[s_loadRegister].UL[0] : s_discardedLoad;
 	if (PineRetire::Commit(cpuRegs.pc, value) || CBreakPoints::CommitPineChanges(BREAKPOINT_EE) ||
 		(PineStep::Active(BREAKPOINT_EE) && PineStep::Finish()))
@@ -2190,6 +2193,36 @@ static void finishRetirement(u32 transfer_pc, u32 transfer_word)
 	}
 	if (transfer_word)
 		PineRetire::Transfer(transfer_pc, transfer_word);
+}
+
+static void issueCode(u32 instruction_pc, u32 word, u32 site, u32 translation)
+{
+	if (!PineCode::Internal::Issue(instruction_pc, word, site & 1, translation, site & ~1u))
+	{
+		cpuRegs.pc = instruction_pc;
+		VMManager::SetPaused(true);
+		recExitExecution();
+	}
+}
+
+static void emitCodeIssue(u32 instruction_pc, u32 word, bool slot)
+{
+	const u32 address = PineCode::Internal::Match(instruction_pc);
+	if (address == UINT32_MAX)
+		return;
+
+	// Bind the backing and literal to this translation. The low bit of the
+	// aligned address carries the slot flag in the third argument.
+	iFlushCall(FLUSH_EVERYTHING | FLUSH_CONST_KEEP);
+	armFlushEEGPRPins();
+	armFlushCycleDelta();
+	armAsm->Mov(RWARG1, instruction_pc);
+	armAsm->Mov(RWARG2, word);
+	armAsm->Mov(RWARG3, address | static_cast<u32>(slot));
+	armAsm->Mov(RWARG4, PineCode::Internal::NewTranslation());
+	armEmitCall(reinterpret_cast<const void*>(&issueCode));
+	armReloadEEClobberedPins();
+	s_retireAtExit = true;
 }
 
 static void emitWordPreparation(u32 instruction_pc, u32 word, bool slot)
@@ -3746,6 +3779,8 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		s_transferWord = cpuRegs.code;
 		s_retireAtExit = true;
 	}
+	if (PineCode::Active())
+		emitCodeIssue(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
 	const u32 ordinary = s_observing && !delayslot ? cpuRegs.code : 0;
 	if (cpuRegs.code != 0)
 	{
@@ -3832,7 +3867,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 // of JALR's link register after the link write.
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 {
-	if (s_stepping || g_recompilingDelaySlot)
+	if (s_stepping || PineCode::Active() || g_recompilingDelaySlot)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
@@ -4990,6 +5025,8 @@ static void recSafeExitExecution()
 
 static void recCancelInstruction()
 {
+	if (PineCode::Active())
+		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
 	// The interpreter's version longjmps out of the instruction it is inside;
 	// a recompiled block has no such seam. x86 asserts here instead; its only
@@ -5356,8 +5393,10 @@ static bool NeedsEntryProbe(u32 pc)
 
 static void CheckGuardedBlock(u32 startpc, u32 size)
 {
+	const u32 actual = cpuRegs.pc;
 	cpuRegs.pc = startpc;
-	if (!PineRetire::CheckDispatch(startpc, size) ||
+	if ((PineCode::Active() && !PineCode::Internal::CheckEntry(startpc, actual, size)) ||
+		!PineRetire::CheckDispatch(startpc, size) ||
 		(PineStep::Active(BREAKPOINT_EE) && PineStep::Enter(startpc)))
 	{
 		VMManager::SetPaused(true);
@@ -5464,7 +5503,7 @@ static void recRecompile(const u32 startpc)
 	// Split at probe sites so a linked entry and a dispatcher entry see the
 	// same architectural state. With no probes, emit no extra guest work.
 	s_stepping = PineStep::Active(BREAKPOINT_EE);
-	const bool guarded = s_stepping || PineRetire::Guarded();
+	const bool guarded = s_stepping || PineRetire::Guarded() || PineCode::Active();
 	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
 	s_observing = guarded || s_changeWatch || PineRetire::Active();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;

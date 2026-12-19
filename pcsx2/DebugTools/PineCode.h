@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#pragma once
+
+#include "common/Pcsx2Types.h"
+
+#include <span>
+
+namespace PineCode
+{
+	struct Word
+	{
+		u32 addr, word; // Physical EE RAM address and approved opcode.
+	};
+
+	struct Event
+	{
+		u32 addr, expected, pc, word, successor;
+		u64 cycle;
+		u32 visits, translation; // Completed visits. Translation is zero for the interpreter.
+		bool compiled, slot, dispatched, completed;
+	};
+
+	// CPU thread only. Install before instrumenting the edited image. Invalidate
+	// translations on plan changes and keep the image guard through execution.
+	// One row per requested word, in order, retaining the first execution.
+	bool Begin(std::span<const Word> edits);
+	std::span<const Event> Events();
+	bool Gap();
+	const char* Reason();
+	void Reset();
+
+	namespace Internal
+	{
+		extern bool active;
+		u32 Match(u32 pc); // Physical word at emission, or UINT32_MAX.
+		u32 NewTranslation();
+		bool CheckEntry(u32 compiled, u32 actual, u32 size);
+		bool Issue(u32 pc, u32 word, bool slot, u32 translation, u32 bound = UINT32_MAX);
+		void Finish();
+		void Cancel();
+	}
+	inline bool Active() { return Internal::active; }
+} // namespace PineCode

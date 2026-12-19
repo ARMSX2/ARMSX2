@@ -12,6 +12,7 @@
 #include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PinePacket.h"
+#include "DebugTools/PineImage.h"
 #include "SIO/Pad/PadScript.h"
 #include "common/Error.h"
 #include "common/SHA256.h"
@@ -171,7 +172,7 @@ namespace PineDebug
 		}
 		if (op == "run")
 		{
-			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch")) ||
+			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -183,6 +184,19 @@ namespace PineDebug
 				for (const auto& offset : snap.GetArray())
 				{
 					if (!offset.IsUint() || offset.GetUint() < minimum || offset.GetUint() > r["frames"].GetUint())
+						return false;
+					minimum = offset.GetUint() + 1;
+				}
+			}
+			if (r.HasMember("shots"))
+			{
+				const auto& shots = r["shots"];
+				if (!shots.IsArray() || shots.Empty() || shots.Size() > PineImage::MAX_SHOTS)
+					return false;
+				u32 minimum = 0;
+				for (const auto& offset : shots.GetArray())
+				{
+					if (!offset.IsUint() || offset.GetUint() < minimum || offset.GetUint() >= r["frames"].GetUint())
 						return false;
 					minimum = offset.GetUint() + 1;
 				}
@@ -419,7 +433,8 @@ namespace PineDebug
 			bool failed = false;
 			u32 crc = 0;
 			std::vector<Region> image;
-			std::string base, post, load_ref, witness_ref, edit_ref;
+			std::string base, post, load_ref, witness_ref, edit_ref, code_ref;
+			std::vector<PineCode::Word> code;
 			std::optional<StoreHit> witness;
 			std::map<u32, u32> executed;
 			bool ran_edited = false;
@@ -726,8 +741,11 @@ namespace PineDebug
 							if (PineOrder::Supported())
 								caps.PushBack("cleanPage", alloc);
 							caps.PushBack("code.immediate", alloc);
+							caps.PushBack("code.execution", alloc);
 						}
 					}
+					if (PineImage::Supported())
+						caps.PushBack("shots", alloc);
 					if (PinePacket::Supported())
 					{
 						caps.PushBack("packets", alloc);
@@ -1470,8 +1488,6 @@ namespace PineDebug
 						if (PineOrder::Supported())
 							PineOrder::Arm(change.address, value);
 					}
-					else
-						PineRetire::GuardCode(GuardedImage);
 				}
 				s_machine.witness.reset();
 			}
@@ -1493,6 +1509,24 @@ namespace PineDebug
 				if (ref.empty())
 					return Discard("fault");
 				s_machine.edit_ref = undo ? std::string() : ref;
+				s_machine.code.clear();
+				s_machine.code_ref.clear();
+				if (!s_machine.data_edit)
+				{
+					const auto& patch = undo ? edit : *s_machine.edit;
+					for (const auto& change : patch.changes)
+					{
+						const auto& bytes = undo ? change.before : change.after;
+						for (u32 i = 0; i < bytes.size(); i += 4)
+						{
+							u32 opcode;
+							std::memcpy(&opcode, bytes.data() + i, sizeof(opcode));
+							s_machine.code.push_back({change.address + i, opcode});
+						}
+					}
+					s_machine.code_ref = ref;
+					PineRetire::GuardCode(GuardedImage);
+				}
 				reply.Put("ref", ref);
 			}
 			return reply.Finish();
@@ -1976,7 +2010,8 @@ namespace PineDebug
 			if (!s_machine.points.empty())
 				return ErrorReply("conflict");
 			if (const char* error = Run::Begin(r, owner, s_epoch, deadline,
-				{s_machine.load_ref, s_machine.base, s_machine.edit ? s_machine.post : s_machine.base, s_machine.edit_ref}))
+				{s_machine.load_ref, s_machine.base, s_machine.edit ? s_machine.post : s_machine.base, s_machine.edit_ref,
+					s_machine.code_ref, s_machine.code}))
 				return ErrorReply(error);
 			Resume();
 			return {};

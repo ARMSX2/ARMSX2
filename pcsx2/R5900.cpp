@@ -29,6 +29,7 @@
 #include "IopThread/IopBridge.h"
 #include "IopThread/OwnerAsserts.h"
 
+#include "DebugTools/PineCode.h"
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRetire.h"
@@ -123,6 +124,8 @@ __ri void cpuException(u32 code, u32 bd)
 	bool errLevel2, checkStatus;
 	u32 offset = 0;
 
+	if (PineCode::Active())
+		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
 	PinePoint::Cancel(BREAKPOINT_EE);
 	// The interpreter's path ends here; the handler starts a new one.
