@@ -23,6 +23,7 @@ add_pcsx2_test(recompiler_tests
 	iop_alu_tests.cpp
 	iop_jit_fuzz_tests.cpp
 	iop_shift_tests.cpp
+	ps1_cd_tests.cpp
 	iop_muldiv_tests.cpp
 	iop_loadstore_tests.cpp
 	iop_load_fastpath_tests.cpp

@@ -1164,9 +1164,11 @@ bool GSDevice12::CreateSwapChain()
 			&fs_desc, fullscreen_output.get(), m_swap_chain.put());
 		if (FAILED(hr))
 		{
-			Console.Warning("D3D12: Failed to create fullscreen swap chain, trying windowed.");
+			Console.Warning("D3D12: Failed to create fullscreen swap chain: 0x%08X, trying windowed.", hr);
 			m_is_exclusive_fullscreen = false;
 			m_using_allow_tearing = m_allow_tearing_supported;
+			if (m_using_allow_tearing)
+				swap_chain_desc.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
 		}
 	}
 
@@ -1177,7 +1179,10 @@ bool GSDevice12::CreateSwapChain()
 			m_command_queue.get(), window_hwnd, &swap_chain_desc, nullptr, nullptr, m_swap_chain.put());
 
 		if (FAILED(hr))
-			Console.Warning("D3D12: Failed to create windowed swap chain.");
+		{
+			Console.Error("D3D12: Failed to create windowed swap chain: 0x%08X", hr);
+			return false;
+		}
 	}
 
 	// MWA needs to be called on the correct factory.

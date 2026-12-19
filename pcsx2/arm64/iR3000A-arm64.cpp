@@ -1106,8 +1106,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 // Hoist the branch's delay-slot instruction ahead of the branch test when it
 // provably doesn't read/write any of the branch's source/dest registers.
 // Skips the psxSaveBranchState/recompile/psxLoadBranchState/recompile-again
-// ceremony that the branch handler otherwise pays. Mirrors x86 iR3000A.cpp:439
-// opcode-for-opcode.
+// ceremony that the branch handler otherwise pays.
 bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 {
 	if (s_recompilingDelaySlot)
@@ -1155,6 +1154,8 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 
 		case 50: // LWC2
 		case 58: // SWC2
+			if (rd != 0 && rd == opcode_rs)
+				return false;
 			break;
 
 		case 0: // SPECIAL
@@ -1178,16 +1179,20 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 				case 42: // SLT
 				case 43: // SLTU
 				{
-					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) || (rd != 0 && (rd == opcode_rs || rd == opcode_rt)))
+					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) ||
+						(rd != 0 && (rd == opcode_rs || rd == opcode_rt || rd == opcode_rd)))
 						return false;
 				}
 				break;
 
 				case 15: // SYNC
+					break;
 				case 24: // MULT
 				case 25: // MULTU
 				case 26: // DIV
 				case 27: // DIVU
+					if (rd != 0 && (rd == opcode_rs || rd == opcode_rt))
+						return false;
 					break;
 
 				default:
@@ -1213,6 +1218,8 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 
 				case 4: // MTC
 				case 6: // CTC
+					if (rd != 0 && rd == opcode_rt)
+						return false;
 					break;
 
 				default:

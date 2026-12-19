@@ -11,6 +11,48 @@
 
 namespace PanelSync
 {
+	// Measure guest throughput in limiter ticks, independently of display callbacks.
+	struct PanelRate
+	{
+		using Ticks = std::int64_t;
+
+		void retrain()
+		{
+			// A state load replaces the workload. Keep the queue decision
+			// until we have measured the new one.
+			last = elapsed = 0;
+			fields = 0;
+		}
+
+		bool track(Ticks now, Ticks field)
+		{
+			constexpr int window = 30;
+			if (last)
+			{
+				// Bound the effect of a single stall or swapchain rebuild.
+				elapsed += std::clamp<Ticks>(now - last, 0, 3 * field);
+				if (++fields == window)
+				{
+					// FIFO can pin a slow guest to half refresh. Leave below
+					// two-thirds speed, retry within one field of full speed.
+					if (elapsed > field * window * 3 / 2)
+						tracking = false;
+					else if (elapsed <= field * (window + 1))
+						tracking = true;
+					elapsed = 0;
+					fields = 0;
+				}
+			}
+			last = now;
+			return tracking;
+		}
+
+	private:
+		Ticks last = 0, elapsed = 0;
+		int fields = 0;
+		bool tracking = true;
+	};
+
 	// All timestamps and intervals use the monotonic clock in nanoseconds.
 	struct PanelClock
 	{
@@ -47,15 +89,8 @@ namespace PanelSync
 				return 0;
 			}
 
-			// A single long field or bad sample stops corrections but leaves time
-			// to retrain before asking graphics to change the queue again.
-			if (PanelRequest::Wanted(ticket) && ++untrained > 12)
-			{
-				queue.Set(ticket, false);
-				*this = {};
-				return 0;
-			}
-
+			// Late fields and bad callbacks invalidate the phase estimate.
+			// Keep the compatible queue while we collect fresh intervals.
 			if (now - target >= field || stamp <= 0 || stamp > now || now - stamp > 4 * high)
 				return restart(0, target);
 			if (!previous || std::abs(target - deadline - field) > 2000000)
@@ -78,7 +113,6 @@ namespace PanelSync
 			if (samples < 5)
 				return 0;
 
-			untrained = 0;
 			if (!PanelRequest::Ready(ticket))
 			{
 				queue.Set(ticket, true);
@@ -130,7 +164,7 @@ namespace PanelSync
 
 		Ticket revision = 0;
 		Ns previous = 0, deadline = 0, balance = 0;
-		int remaining = 0, next_remaining = 0, untrained = 0;
+		int remaining = 0, next_remaining = 0;
 		bool pending = false;
 		std::array<Ns, 17> history{};
 		std::size_t next = 0, samples = 0;

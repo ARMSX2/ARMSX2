@@ -12,7 +12,9 @@
 #include "common/Console.h"
 #include "common/Error.h"
 #include "common/FileSystem.h"
+#include "common/HostVFS.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
 
 #include <array>
@@ -87,7 +89,31 @@ static u32 CalculateECC(u8* buf)
 		}
 	}
 
-	return column_parity | (line_parity_0 << 8) | (line_parity_1 << 16);
+	return column_parity | ((line_parity_0 & 0x7F) << 8) | (line_parity_1 << 16);
+}
+
+static FileSystem::ManagedCFilePtr OpenNewCardFile(const char* path)
+{
+	// The host VFS ignores exclusive creation. A previous session's raw card
+	// may be the only copy of unsaved data.
+	if (FileSystem::FileExists(path))
+		return {};
+#ifdef __ANDROID__
+	if (!HostVFS::IsInstalled())
+	{
+		// On custom storage Java creates the file before FileSystem retries
+		// fopen. Retrying "wbx" would then fail on our own empty file.
+		FileSystem::ManagedCFilePtr file(std::fopen(path, "wbx"));
+		if (!file && (errno == EACCES || errno == EPERM))
+		{
+			file = FileSystem::OpenManagedCFile(path, "ab");
+			if (file && FileSystem::FSize64(file.get()) != 0)
+				return {};
+		}
+		return file;
+	}
+#endif
+	return FileSystem::OpenManagedCFile(path, "wbx");
 }
 
 static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
@@ -96,11 +122,18 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 	if (!fin)
 		return false;
 
-	auto fout = FileSystem::OpenManagedCFile(file_out, "wb");
-	if (!fout)
+	const s64 size = FileSystem::FSize64(fin.get());
+	if (size <= 0 || size % 512 != 0)
 		return false;
 
-	const s64 size = FileSystem::FSize64(fin.get());
+	auto fout = OpenNewCardFile(file_out);
+	if (!fout)
+		return false;
+	ScopedGuard cleanup([&]() {
+		fout.reset();
+		FileSystem::DeleteFilePath(file_out);
+	});
+
 	u8 buffer[512];
 
 	for (s64 i = 0; i < (size / 512); i++)
@@ -118,28 +151,38 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 				return false;
 		}
 
-		u32 nullbytes = 0;
-		if (std::fwrite(&nullbytes, sizeof(nullbytes), 1, fout.get()) != 1)
+		// unwritten spare reads back erased
+		const u32 unused = 0xffffffff;
+		if (std::fwrite(&unused, sizeof(unused), 1, fout.get()) != 1)
 			return false;
 	}
 
-	if (std::fflush(fout.get()) != 0)
+	if (std::ferror(fout.get()) || std::fclose(fout.release()) != 0)
 		return false;
 
+	cleanup.Cancel();
 	return true;
 }
 
-static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out)
+static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 expected_size)
 {
 	auto fin = FileSystem::OpenManagedCFile(file_in, "rb");
 	if (!fin)
 		return false;
 
-	auto fout = FileSystem::OpenManagedCFile(file_out, "wb");
-	if (!fout)
+	const s64 size = FileSystem::FSize64(fin.get());
+	if (size != expected_size || size <= 0 || size % 528 != 0)
 		return false;
 
-	const s64 size = FileSystem::FSize64(fin.get());
+	const std::string part = std::string(file_out) + ".part";
+	auto fout = OpenNewCardFile(part.c_str());
+	if (!fout)
+		return false;
+	ScopedGuard cleanup([&]() {
+		fout.reset();
+		FileSystem::DeleteFilePath(part.c_str());
+	});
+
 	u8 buffer[512];
 	u8 checksum[16];
 
@@ -153,9 +196,10 @@ static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out)
 		}
 	}
 
-	if (std::fflush(fout.get()) != 0)
+	if (std::ferror(fout.get()) || std::fclose(fout.release()) != 0 || !FileSystem::RenamePath(part.c_str(), file_out))
 		return false;
 
+	cleanup.Cancel();
 	return true;
 }
 
@@ -325,13 +369,14 @@ void FileMemoryCard::Open()
 			std::string newname(fname + "x");
 			if (!ConvertNoECCtoRAW(fname.c_str(), newname.c_str()))
 			{
-				Console.Error("Could convert memory card: %s", fname.c_str());
-				FileSystem::DeleteFilePath(newname.c_str());
+				Console.Error("Could not convert memory card %s to %s", fname.c_str(), newname.c_str());
 				continue;
 			}
 
 			// store the original filename
 			m_file[slot] = FileSystem::OpenSharedCFile(newname.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite);
+			if (!m_file[slot])
+				FileSystem::DeleteFilePath(newname.c_str());
 		}
 		else
 		{
@@ -399,17 +444,21 @@ void FileMemoryCard::Close()
 			continue;
 
 		// Store checksum
-		if (!m_overwrite[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
-			std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]);
+		const bool checksum_ok = m_overwrite[slot] ||
+			(FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0 &&
+				std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]) == 1);
 
-		std::fclose(m_file[slot]);
+		const bool write_ok = checksum_ok && !std::ferror(m_file[slot]);
+		const bool close_ok = std::fclose(m_file[slot]) == 0;
 		m_file[slot] = nullptr;
 
 		if (m_filenames[slot].ends_with(".bin") || m_filenames[slot].ends_with(".mc2"))
 		{
 			const std::string name_in(m_filenames[slot] + 'x');
-			if (ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str()))
+			if (write_ok && close_ok && ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str(), m_fileSize[slot]))
 				FileSystem::DeleteFilePath(name_in.c_str());
+			else
+				Console.Error("Could not update memory card %s. Kept raw card %s", m_filenames[slot].c_str(), name_in.c_str());
 		}
 
 		m_filenames[slot] = {};
@@ -995,6 +1044,26 @@ static MemoryCardFileType GetMemoryCardFileTypeFromSize(s64 size)
 		return MemoryCardFileType::PS1;
 	else
 		return MemoryCardFileType::Unknown;
+}
+
+bool FileMcd_CopyToFolder(FolderMemoryCard& target, std::span<const u8> source, const std::function<void(u32)>& progress)
+{
+	const MemoryCardFileType type = GetMemoryCardFileTypeFromSize(source.size());
+	if (!target.IsPresent() || type == MemoryCardFileType::Unknown || type == MemoryCardFileType::PS1)
+		return false;
+
+	// Folder cards regenerate ECC on reads. Only the source stride depends on the file format.
+	const u32 stride = (source.size() % FolderMemoryCard::PageSizeRaw == 0) ?
+		FolderMemoryCard::PageSizeRaw : FolderMemoryCard::PageSize;
+	for (u32 offset = 0, address = 0; offset < source.size(); offset += stride, address += FolderMemoryCard::PageSizeRaw)
+	{
+		if (!target.Save(source.data() + offset, address, FolderMemoryCard::PageSize))
+			return false;
+		if ((offset + stride) % (stride * 16) == 0)
+			progress(offset + stride);
+	}
+	// Save only caches pages. Both conversion passes must check for an interrupted block rewrite.
+	return target.FlushNow();
 }
 
 static bool FileMcd_IsFolder(const std::string& path)

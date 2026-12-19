@@ -232,3 +232,23 @@ TEST(IopShift, SllvWithConstRsZeroIsMove)
 	EXPECT_EQ(h.GetGprInterp(reg::v0), 0xDEADBEEFu);
 	EXPECT_EQ(h.GetGprJit(reg::v0),    0xDEADBEEFu);
 }
+
+TEST(IopShift, VariableShiftsMaskCountsAtBothEnds)
+{
+	for (u32 count : {32u, 63u})
+	{
+		SCOPED_TRACE(count);
+		JitTestHarness h;
+		h.SetGpr(reg::a0, 0x80000001u);
+		h.SetGpr(reg::a1, count);
+		h.LoadProgram({
+			SLLV(reg::v0, reg::a0, reg::a1),
+			SRLV(reg::v1, reg::a0, reg::a1),
+			SRAV(reg::a2, reg::a0, reg::a1),
+		});
+		h.Run();
+		EXPECT_EQ(h.GetGprInterp(reg::v0), count == 32 ? 0x80000001u : 0x80000000u);
+		EXPECT_EQ(h.GetGprInterp(reg::v1), count == 32 ? 0x80000001u : 1u);
+		EXPECT_EQ(h.GetGprInterp(reg::a2), count == 32 ? 0x80000001u : 0xFFFFFFFFu);
+	}
+}

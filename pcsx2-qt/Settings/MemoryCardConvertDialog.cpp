@@ -3,12 +3,12 @@
 
 #include "MemoryCardConvertDialog.h"
 
+#include <QtCore/QFileInfo>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QProgressDialog>
 
 #include "common/Console.h"
-#include "common/Error.h"
 #include "common/Path.h"
 #include "common/StringUtil.h"
 
@@ -96,6 +96,12 @@ void MemoryCardConvertDialog::onProgressUpdated(int value, int range)
 
 void MemoryCardConvertDialog::onThreadFinished()
 {
+	if (!m_thread->succeeded())
+	{
+		QMessageBox::critical(this, tr("Convert Memory Card Failed"), tr("Could not convert \"%1\" to \"%2\".").arg(m_selectedCard, m_destCardName));
+		reject();
+		return;
+	}
 	QMessageBox::information(this, tr("Conversion Complete"), tr("Memory Card \"%1\" converted to \"%2\"").arg(m_selectedCard).arg(m_destCardName));
 	accept();
 }
@@ -239,12 +245,9 @@ void MemoryCardConvertDialog::ConvertCard()
 	}
 	else
 	{
-		QString baseName = m_selectedCard;
+		// Get our destination file name without extension
+		QString baseName = QFileInfo(m_selectedCard).completeBaseName();
 
-		// Get our destination file name
-		size_t extensionPos = baseName.lastIndexOf(".ps2", -1);
-		// Strip the extension off of it
-		baseName.replace(extensionPos, 4, "");
 		// Add _converted to the end of it
 		baseName.append("_converted");
 
@@ -254,25 +257,10 @@ void MemoryCardConvertDialog::ConvertCard()
 
 		// If a match is found, revert back to the base name, add a number and the extension, and try again.
 		// Keep incrementing the number until we get a unique result.
-		while (m_srcCardInfo.type == MemoryCardType::File ? FileSystem::DirectoryExists(Path::Combine(EmuFolders::MemoryCards, destName.toStdString()).c_str()) : FileSystem::FileExists(Path::Combine(EmuFolders::MemoryCards, destName.toStdString()).c_str()))
+		while (QFileInfo::exists(QString::fromStdString(Path::Combine(EmuFolders::MemoryCards, destName.toStdString()))))
 		{
 			destName = baseName;
 			destName.append(StringUtil::StdStringFromFormat("_%02zd.ps2", ++num).c_str());
-		}
-
-		// Check if we have write permission in the memory card directory
-		const std::string destPath = Path::Combine(EmuFolders::MemoryCards, destName.toStdString());
-		Error error;
-		FILE* tmpFile = FileSystem::OpenCFile(destPath.c_str(), "w", &error);
-		if (tmpFile == nullptr)
-		{
-			FileOpenError(error.GetDescription().c_str());
-			return;
-		}
-		else
-		{
-			fclose(tmpFile);
-			FileSystem::DeleteFilePath(destPath.c_str());
 		}
 
 		m_destCardName = destName;
@@ -315,11 +303,6 @@ void MemoryCardConvertDialog::SetType_64()
 void MemoryCardConvertDialog::SetType_Folder()
 {
 	SetType(MemoryCardType::Folder, MemoryCardFileType::Unknown, tr("Uses a folder on your PC filesystem, instead of a file. Infinite capacity, while keeping the same compatibility as an 8 MB Memory Card."));
-}
-
-void MemoryCardConvertDialog::FileOpenError(const QString errmsg)
-{
-	QMessageBox::critical(this, tr("Cannot Convert Memory Card"), tr("There was an error when accessing the memory card directory. Error message: %0").arg(errmsg));
 }
 
 #include "moc_MemoryCardConvertDialog.cpp"

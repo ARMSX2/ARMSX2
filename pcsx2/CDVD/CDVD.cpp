@@ -1574,10 +1574,8 @@ static uint cdvdStartSeek(uint newsector, CDVD_MODE_TYPE mode, bool transition_t
 			}
 			else
 			{
-				if (delta >= cdvd.nextSectorsBuffered)
-				{
+				if (cdvd.SeekToSector < cdvd.CurrentSector || delta >= cdvd.nextSectorsBuffered)
 					CDVDCancelReadAhead();
-				}
 				else
 					cdvd.nextSectorsBuffered -= delta;
 			}

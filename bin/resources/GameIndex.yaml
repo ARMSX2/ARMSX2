@@ -1777,6 +1777,7 @@ SCAJ-20085:
   region: "NTSC-Unk"
 SCAJ-20086:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 1 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 1 of 2]"
   region: "NTSC-Unk"
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
@@ -1792,6 +1793,7 @@ SCAJ-20086:
     - "SLPS-73224"
 SCAJ-20087:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 2 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 2 of 2]"
   region: "NTSC-Unk"
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
@@ -2456,6 +2458,7 @@ SCAJ-20178:
   compat: 5
 SCAJ-20179:
   name: "Xenosaga Episode III - Also Sprach Zarathustra [Disc 1 of 2]"
+  name-sort: "Xenosaga Episode 3 - Also Sprach Zarathustra [Disc 1 of 2]"
   region: "NTSC-Unk"
   gsHWFixes:
     autoFlush: 1 # Fixes shadows.
@@ -2465,6 +2468,7 @@ SCAJ-20179:
     bilinearUpscale: 2 # Fixes off axis texture corruption in some areas.
 SCAJ-20180:
   name: "Xenosaga Episode III - Also Sprach Zarathustra [Disc 2 of 2]"
+  name-sort: "Xenosaga Episode 3 - Also Sprach Zarathustra [Disc 2 of 2]"
   region: "NTSC-Unk"
   gsHWFixes:
     autoFlush: 1 # Fixes shadows.
@@ -2648,6 +2652,7 @@ SCAJ-25047:
     minimumBlendingLevel: 2 # Fixes dark font to more bright like software mode.
 SCAJ-30001:
   name: "Xenosaga Episode I - Der Wille zur Macht [PlayStation2 the Best]"
+  name-sort: "Xenosaga Episode 1 - Der Wille zur Macht [PlayStation2 the Best]"
   region: "NTSC-Unk"
   compat: 5
   gsHWFixes:
@@ -2906,6 +2911,7 @@ SCED-50133:
 SCED-50140:
   name: "Official PlayStation 2 Magazine Demo 5"
   region: "PAL-M5"
+  gsHWFixes: *gran-turismo-3-gs-fixes
 SCED-50141:
   name: "Official PlayStation 2 Magazine Demo 6"
   region: "PAL-M5"
@@ -7150,6 +7156,7 @@ SCES-55670:
   region: "PAL-IN"
 SCES-82034:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 1 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 1 of 2]"
   region: "PAL-M3"
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
@@ -7158,6 +7165,7 @@ SCES-82034:
     roundSprite: 2 # Fixes font artifacts.
 SCES-82035:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 2 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 2 of 2]"
   region: "PAL-M3"
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
@@ -9517,6 +9525,7 @@ SCPS-15097:
     - "SCAJ-20196"
     - "SCAJ-20099"
     - "SCPS-11003"
+    - "SCPS-15097"
     - "SCPS-19103"
     - "SCPS-19151"
     - "SCPS-55001"
@@ -14867,6 +14876,8 @@ SLES-50114:
 SLES-50115:
   name: "Tokyo Xtreme Racer"
   region: "PAL-E"
+  gsHWFixes:
+    halfPixelOffset: 5 # Fixes vertical lines.
 SLES-50118:
   name: "Tiger Woods PGA Tour 2001"
   region: "PAL-E"
@@ -17446,7 +17457,7 @@ SLES-51195:
     textureInsideRT: 1 # Fixes right side shadow lookup.
     halfPixelOffset: 5 # Fixes misaligned lighting and other effects.
 SLES-51196:
-  name: "Harry Potter e La Camera dei Secreti"
+  name: "Harry Potter e La Camera dei Segreti"
   region: "PAL-I"
   gameFixes:
     - EETimingHack # Fixes flickering textures.
@@ -17547,7 +17558,7 @@ SLES-51218:
     textureInsideRT: 1 # Fixes right side shadow lookup.
     halfPixelOffset: 5 # Fixes misaligned lighting and other effects.
 SLES-51219:
-  name: "Harry Potter ea Camara dos Segredos"
+  name: "Harry Potter e a Camara dos Segredos"
   region: "PAL-P"
   gameFixes:
     - EETimingHack # Fixes flickering textures.
@@ -22528,7 +22539,7 @@ SLES-53032:
     autoFlush: 1 # Fixes sun intensity.
     textureInsideRT: 1 # Fixes post-processing.
 SLES-53035:
-  name: "Masters of the Universe - He-Man - Defender of Greyskull"
+  name: "Masters of the Universe - He-Man - Defender of Grayskull"
   region: "PAL-E"
   compat: 5
 SLES-53036:
@@ -25273,6 +25284,7 @@ SLES-53900:
   region: "PAL-M3"
   gsHWFixes:
     halfPixelOffset: 5 # Fixes vertical lines.
+    nativeScaling: 2 # Fixes a misaligned halo around cars visible in the stormy weather at high upscales.
 SLES-53901:
   name: "Torino 2006"
   region: "PAL-M5"
@@ -36491,7 +36503,7 @@ SLPM-60254:
 SLPM-60255:
   name: "ポンコツ浪漫大活劇バンピートロット [体験版]"
   name-sort: "ぽんこつろまんだいかつげきばんぴーとろっと [たいけんばん]"
-  name-en: "Ponkotsu Roeman Daikatsugeki Bumpy Trot [Trial]"
+  name-en: "Ponkotsu Roman Daikatsugeki Bumpy Trot [Trial]"
   region: "NTSC-J"
   roundModes:
     eeRoundMode: 0 # Fixes broken load triggers.
@@ -36564,7 +36576,7 @@ SLPM-60265:
 SLPM-60266:
   name: "ポンコツ浪漫大活劇バンピートロット [体験版]"
   name-sort: "ぽんこつろまんだいかつげきばんぴーとろっと [たいけんばん]"
-  name-en: "Ponkotsu Roeman Daikatsugeki Bumpy Trot [Trial]"
+  name-en: "Ponkotsu Roman Daikatsugeki Bumpy Trot [Trial]"
   region: "NTSC-J"
   roundModes:
     eeRoundMode: 0 # Fixes broken load triggers.
@@ -37306,6 +37318,7 @@ SLPM-61121:
   region: "NTSC-J"
   gsHWFixes:
     halfPixelOffset: 5 # Fixes vertical lines.
+    nativeScaling: 2 # Fixes a misaligned halo around cars visible in the stormy weather at high upscales.
 SLPM-61122:
   name: "電撃PS2 / 電撃PlayStation D81"
   name-sort: "でんげき PS2 でんげきPlayStation D81"
@@ -37458,6 +37471,8 @@ SLPM-61144:
   name-sort: "にんきょうでん とせいにんいちだいき [たいけんばん]"
   name-en: "Ninkyouden Toseinin Ichidaiki [Trial]"
   region: "NTSC-J"
+  gsHWFixes:
+    halfPixelOffset: 5 # Fixes vertical lines.
 SLPM-61146:
   name: "電撃PS2 / 電撃PlayStation D90"
   name-sort: "でんげき PS2 でんげきPlayStation D90"
@@ -39185,7 +39200,7 @@ SLPM-62323:
 SLPM-62324:
   name: "SIMPLE2000シリーズ Ultimate Vol.8 激闘！迷路キング"
   name-sort: "しんぷる2000しりーず あるてぃめっと Vol. 8 げきとう！めいろきんぐ"
-  name-en: "Simple 2000 Series Vol. 8 - Gekitou! Meiro King"
+  name-en: "Simple 2000 Series Ultimate Vol. 8 - Gekitou! Meiro King"
   region: "NTSC-J"
 SLPM-62325:
   name: "ハイヒートメジャーリーグベースボール 2003 [THE BEST タカラモノ]"
@@ -47807,6 +47822,7 @@ SLPM-66022:
   region: "NTSC-J"
   gsHWFixes:
     halfPixelOffset: 5 # Fixes vertical lines.
+    nativeScaling: 2 # Fixes a misaligned halo around cars visible in the stormy weather at high upscales.
 SLPM-66023:
   name: "ふしぎ遊戯 玄武開伝 外伝 鏡の巫女 [限定版]"
   name-sort: "ふしぎゆうぎ げんぶかいでん がいでん かがみのみこ [げんていばん]"
@@ -49484,6 +49500,8 @@ SLPM-66274:
   name-sort: "にんきょうでん とせいにんいちだいき"
   name-en: "Ninkyouden Toseinin Ichidaiki"
   region: "NTSC-J"
+  gsHWFixes:
+    halfPixelOffset: 5 # Fixes vertical lines.
 SLPM-66275:
   name: "新 鬼武者 DAWN OF DREAMS [ディスク1/2]"
   name-sort: "しん おにむしゃ DAWN OF DREAMS [でぃすく1/2]"
@@ -58216,7 +58234,7 @@ SLPS-25022:
 SLPS-25023:
   name: "バウンサー"
   name-sort: "ばうんさー"
-  name-en: "Bouncer, The"
+  name-en: "The Bouncer"
   region: "NTSC-J"
 SLPS-25024:
   name: "ダイナソー"
@@ -59898,7 +59916,7 @@ SLPS-25298:
 SLPS-25299:
   name: "新世紀エヴァンゲリオン2"
   name-sort: "しんせいきえゔぁんげりおん2"
-  name-en: "Shinseiki Evangelions 2"
+  name-en: "Shinseiki Evangelion 2"
   region: "NTSC-J"
 SLPS-25300:
   name: "R:RACING EVOLUTION"
@@ -60922,7 +60940,7 @@ SLPS-25456:
 SLPS-25457:
   name: "ポンコツ浪漫大活劇バンピートロット"
   name-sort: "ぽんこつろまんだいかつげきばんぴーとろっと"
-  name-en: "Ponkotsu Roeman Daikatsugeki Bumpy Trot"
+  name-en: "Ponkotsu Roman Daikatsugeki Bumpy Trot"
   region: "NTSC-J"
   roundModes:
     eeRoundMode: 0 # Fixes broken load triggers.
@@ -62413,7 +62431,7 @@ SLPS-25691:
 SLPS-25693:
   name: "プリンセス・プリンセス 姫たちのアブナい放課後 [初回限定版]"
   name-sort: "ぷりんせすぷりんせす ひめたちのあぶないほうかご [しょかいげんていばん]"
-  name-en: "Shinseiki GPX - Road to the Infinity 3 [First Limited Edition]"
+  name-en: "Princess Princess [First Limited Edition]"
   region: "NTSC-J"
 SLPS-25694:
   name: "プリンセス・プリンセス 姫たちのアブナい放課後 [通常版]"
@@ -66738,7 +66756,7 @@ SLUS-20334:
   region: "NTSC-U"
   compat: 5
 SLUS-20335:
-  name: "Matt Hoffman's Pro BMX 2"
+  name: "Mat Hoffman's Pro BMX 2"
   region: "NTSC-U"
   compat: 5
 SLUS-20336:
@@ -67461,6 +67479,7 @@ SLUS-20468:
   region: "NTSC-U"
 SLUS-20469:
   name: "Xenosaga Episode I - Der Wille zur Macht"
+  name-sort: "Xenosaga Episode 1 - Der Wille zur Macht"
   region: "NTSC-U"
   compat: 5
   gsHWFixes:
@@ -69788,6 +69807,7 @@ SLUS-20891:
     - "SLUS-20488"
 SLUS-20892:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 1 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 1 of 2]"
   region: "NTSC-U"
   compat: 5
   gsHWFixes:
@@ -70429,7 +70449,7 @@ SLUS-20993:
     nativeScaling: 1 # Fixes lighting positioning.
     autoFlush: 1 # Aligns ghosting.
 SLUS-20994:
-  name: "Full Metal Alchemist and The Broken Angel"
+  name: "Fullmetal Alchemist and The Broken Angel"
   region: "NTSC-U"
   compat: 5
 SLUS-20995:
@@ -71288,6 +71308,7 @@ SLUS-21132:
   compat: 5
 SLUS-21133:
   name: "Xenosaga Episode II - Jenseits von Gut und Böse [Disc 2 of 2]"
+  name-sort: "Xenosaga Episode 2 - Jenseits von Gut und Böse [Disc 2 of 2]"
   region: "NTSC-U"
   compat: 5
   gsHWFixes:
@@ -71480,7 +71501,7 @@ SLUS-21165:
     nativeScaling: 1 # Fixes depth blur intensity.
     textureInsideRT: 1 # Fixes on screen garbage.
 SLUS-21166:
-  name: "Full Metal Alchemist 2 - Curse of the Crimson Elixir"
+  name: "Fullmetal Alchemist 2 - Curse of the Crimson Elixir"
   region: "NTSC-U"
   compat: 5
 SLUS-21168:
@@ -73103,6 +73124,7 @@ SLUS-21388:
     texturePreloading: 1 # Temporarily fixes black frame flickering.
 SLUS-21389:
   name: "Xenosaga Episode III - Also Sprach Zarathustra [Disc 1 of 2]"
+  name-sort: "Xenosaga Episode 3 - Also Sprach Zarathustra [Disc 1 of 2]"
   region: "NTSC-U"
   compat: 5
   gsHWFixes:
@@ -73142,6 +73164,7 @@ SLUS-21394:
   compat: 5
   gsHWFixes:
     halfPixelOffset: 5 # Fixes vertical lines.
+    nativeScaling: 2 # Fixes a misaligned halo around cars visible in the stormy weather at high upscales.
 SLUS-21395:
   name: "Avatar - The Last Airbender"
   region: "NTSC-U"
@@ -73273,6 +73296,7 @@ SLUS-21416:
     eeClampMode: 3 # Fixes black screen.
 SLUS-21417:
   name: "Xenosaga Episode III - Also Sprach Zarathustra [Disc 2 of 2]"
+  name-sort: "Xenosaga Episode 3 - Also Sprach Zarathustra [Disc 2 of 2]"
   region: "NTSC-U"
   compat: 5
   gsHWFixes:
@@ -76180,7 +76204,7 @@ SLUS-28013:
     deinterlace: 9 # Game looks better with Adaptive BFF.
     halfPixelOffset: 4 # Improves offset blur.
 SLUS-28014:
-  name: "Matt Hoffman's Pro BMX 2 [Trade Demo]"
+  name: "Mat Hoffman's Pro BMX 2 [Trade Demo]"
   region: "NTSC-U"
 SLUS-28015:
   name: "Gungrave [Trade Demo]"

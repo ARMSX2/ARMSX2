@@ -1120,28 +1120,26 @@ void FolderMemoryCard::NextFrame()
 	}
 }
 
-void FolderMemoryCard::FlushNow()
+bool FolderMemoryCard::FlushNow()
 {
 	if (!m_isEnabled)
-		{
-			return;
-		}
+		return false;
 
 	// The countdown above is driven by NextFrame(), which runs off vsync -- so while the VM is
 	// paused it does not advance at all and the pending flush is never reached, rather than
 	// merely being late. Clear it so a resumed VM does not immediately repeat this work.
 	// Flush() itself is a no-op when nothing is cached, so calling this on a quiet card is free.
 	m_framesUntilFlush = 0;
-	Flush();
+	return Flush();
 }
 
-void FolderMemoryCard::Flush()
+bool FolderMemoryCard::Flush()
 {
 	// Pages that are still cached after a flush stay until a write gives them a place, so a flush
 	// with nothing written since the last one has nothing new to do.
 	if (m_cache.empty() || !m_writtenSinceFlush)
 	{
-		return;
+		return true;
 	}
 
 #ifdef DEBUG_WRITE_FOLDER_CARD_IN_MEMORY_TO_FILE_ON_CHANGE
@@ -1162,7 +1160,7 @@ void FolderMemoryCard::Flush()
 	FlushSuperBlock();
 	if (!IsFormatted())
 	{
-		return;
+		return false;
 	}
 
 	// check if we were interrupted in the middle of a save operation, if yes abort
@@ -1171,7 +1169,7 @@ void FolderMemoryCard::Flush()
 	if (m_backupBlock2.programmedBlock != 0xFFFFFFFFu)
 	{
 		Console.Warning("FolderMcd: Aborting flush of slot %u, emulation was interrupted during save process!", m_slot);
-		return;
+		return false;
 	}
 
 	const u32 clusterCount = GetSizeInClusters();
@@ -1237,6 +1235,7 @@ void FolderMemoryCard::Flush()
 #ifdef DEBUG_WRITE_FOLDER_CARD_IN_MEMORY_TO_FILE_ON_CHANGE
 	WriteToFile(m_folderName.GetFullPath().RemoveLast() + L"-debug_" + wxDateTime::Now().Format(L"%Y-%m-%d-%H-%M-%S") + L"_post-flush.ps2");
 #endif
+	return true;
 }
 
 bool FolderMemoryCard::FlushPage(const u32 page)

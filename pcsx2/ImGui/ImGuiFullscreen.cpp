@@ -84,6 +84,7 @@ namespace ImGuiFullscreen
 	ImVec4 UIPrimaryLightColor;
 	ImVec4 UIPrimaryDarkColor;
 	ImVec4 UIPrimaryTextColor;
+	ImVec4 UITextShadowColor;
 	ImVec4 UITextHighlightColor;
 	ImVec4 UIPrimaryLineColor;
 	ImVec4 UISecondaryColor;
@@ -1210,7 +1211,7 @@ void ImGuiFullscreen::RenderTextClippedWithShadow(const ImVec2& pos_min, const I
 	const ImVec2& clip_max = clip_rect ? clip_rect->Max : pos_max;
 	dl->PushClipRect(clip_min, clip_max, true);
 	AddTextWithShadow(dl, std::pair<ImFont*, float>(font, font_size), pos, ImGui::GetColorU32(ImGuiCol_Text), text, text_end, 0.0f, nullptr,
-		IM_COL32(0, 0, 0, 64), true);
+		ImGui::GetColorU32(UITextShadowColor), true);
 	dl->PopClipRect();
 }
 
@@ -2726,6 +2727,8 @@ void ImGuiFullscreen::DrawInputDialog()
 			ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
 				ImGuiWindowFlags_NoNavInputs))
 	{
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
+
 		ResetFocusHere();
 
 		// The on-screen keyboard owns the D-pad and the face buttons, so ImGui's navigation is off in this window.
@@ -2750,6 +2753,7 @@ void ImGuiFullscreen::DrawInputDialog()
 				break;
 		}
 
+		ImGui::PopStyleColor();
 		ImGui::EndPopup();
 	}
 	if (!is_open)
@@ -2870,6 +2874,8 @@ void ImGuiFullscreen::DrawMessageDialog()
 
 	if (ImGui::BeginPopupModal(win_id, &is_open, flags))
 	{
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
+
 		BeginMenuButtons();
 		ResetFocusHere();
 
@@ -2889,6 +2895,7 @@ void ImGuiFullscreen::DrawMessageDialog()
 
 		EndMenuButtons();
 
+		ImGui::PopStyleColor();
 		ImGui::EndPopup();
 	}
 
@@ -3029,7 +3036,7 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(LAYOUT_WINDOW_ROUNDING));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(LAYOUT_MENU_BUTTON_X_PADDING, LAYOUT_MENU_BUTTON_Y_PADDING));
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-		ImGui::PushStyleColor(ImGuiCol_Text, UIPrimaryTextColor);
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
 		ImGui::PushStyleColor(ImGuiCol_TitleBg, UIPrimaryDarkColor);
 		ImGui::PushStyleColor(ImGuiCol_TitleBgActive, UIPrimaryColor);
 		ImGui::PushStyleColor(ImGuiCol_PopupBg, UIBackgroundColor);
@@ -3046,6 +3053,9 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 			ImGui::TextWrapped("%s", data.message.c_str());
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(20.0f));
 
+			ImGui::PushStyleColor(ImGuiCol_Text, UIPrimaryTextColor);
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, UIPrimaryDarkColor);
+
 			if (data.min != data.max)
 			{
 				const float progress = static_cast<float>(data.value - data.min) / static_cast<float>(data.max - data.min);
@@ -3056,6 +3066,8 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 				const float fraction = std::fmod(ImGui::GetTime(), 2.0f) * 0.5f;
 				ImGui::ProgressBar(fraction, ImVec2(-1.0f, LayoutScale(30.0f)));
 			}
+
+			ImGui::PopStyleColor(2);
 
 			EndMenuButtons();
 
@@ -3369,7 +3381,7 @@ void ImGuiFullscreen::DrawToast()
 
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	dl->AddRectFilled(box_pos, box_pos + box_size, ImGui::GetColorU32(ModAlpha(UIPrimaryColor, alpha)), padding);
-	const u32 shadow_col = IM_COL32(0, 0, 0, static_cast<int>(64.0f * alpha));
+	const u32 shadow_col = ImGui::GetColorU32(MulAlpha(UITextShadowColor, alpha));
 	if (!s_toast_title.empty())
 	{
 		const ImVec2 title_pos = box_pos + ImVec2(padding, padding + (comb_size.y - title_size.y) * 0.5f);
@@ -3400,6 +3412,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x484848, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x000000, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0xaaaaaa, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x90caf9, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3419,6 +3432,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x235cd9, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x1d2953, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x999999, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x8e8e8e, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0x000000, 0xff);
@@ -3438,6 +3452,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x0A0A0A, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3457,6 +3472,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x222c4d, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3476,6 +3492,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x212121, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3495,6 +3512,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xadcfc8, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x488c8c, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3514,6 +3532,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xe05885, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0xc3859a, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0xeba0b9, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3533,6 +3552,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xf9e7ac, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0xefad42, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3552,6 +3572,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x632438, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x969696, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3571,6 +3592,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x9833d6, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x70269e, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x969696, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3590,6 +3612,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x89a5ff, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x7c8ef3, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);

@@ -3,6 +3,9 @@
 
 #include "MemoryCardConvertWorker.h"
 
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+
 #include "common/Console.h"
 #include "common/Path.h"
 #include "common/FileSystem.h"
@@ -23,10 +26,10 @@ void MemoryCardConvertWorker::runAsync()
 	switch (type)
 	{
 		case MemoryCardType::File:
-			ConvertToFolder(srcFileName, destFileName, fileType);
+			m_succeeded = ConvertToFolder(srcFileName, destFileName, fileType);
 			break;
 		case MemoryCardType::Folder:
-			ConvertToFile(srcFileName, destFileName, fileType);
+			m_succeeded = ConvertToFile(srcFileName, destFileName, fileType);
 			break;
 		default:
 			break;
@@ -63,6 +66,8 @@ bool MemoryCardConvertWorker::ConvertToFile(const std::string& srcFolderName, co
 	config.Enabled = true;
 	config.Type = MemoryCardType::Folder;
 	sourceFolderMemoryCard.Open(srcPath, config, (sizeInMB * 1024 * 1024) / FolderMemoryCard::ClusterSize, false, "");
+	if (!sourceFolderMemoryCard.IsPresent())
+		return false;
 	const size_t capacity = sourceFolderMemoryCard.GetSizeInClusters() * FolderMemoryCard::ClusterSizeRaw;
 
 	std::vector<u8> sourceBuffer;
@@ -81,21 +86,19 @@ bool MemoryCardConvertWorker::ConvertToFile(const std::string& srcFolderName, co
 			this->SetProgressValue(address);
 	}
 
-	bool writeResult = FileSystem::WriteBinaryFile(destPath.c_str(), sourceBuffer.data(), sourceBuffer.size());
-
-	if (!writeResult)
+	sourceFolderMemoryCard.Close(false);
+	QFile output(QString::fromStdString(destPath));
+	if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+		return false;
+	if (output.write(reinterpret_cast<const char*>(sourceBuffer.data()), capacity) != static_cast<qint64>(capacity) || !output.flush())
 	{
-		Console.Error("%s(%s, %s, %d) Failed to write Memory Card contents to file", __FUNCTION__, srcPath.c_str(), destPath.c_str(), type);
+		output.remove();
 		return false;
 	}
+	output.close();
 #ifdef _WIN32
-	else
-	{
-		FileSystem::SetPathCompression(destPath.c_str(), true);
-	}
+	FileSystem::SetPathCompression(destPath.c_str(), true);
 #endif
-
-	sourceFolderMemoryCard.Close(false);
 	return true;
 }
 
@@ -117,7 +120,7 @@ bool MemoryCardConvertWorker::ConvertToFolder(const std::string& srcFileName, co
 		return false;
 	}
 
-	std::vector<u8> sourceBuffer = sourceBufferOpt.value();
+	const std::vector<u8>& sourceBuffer = *sourceBufferOpt;
 	// Set progress bar to the literal number of bytes in the memcard.
 	// Plus two because there is a lag period after the Save calls complete
 	// where the progress bar stalls out; this lets us stop the progress bar
@@ -131,31 +134,30 @@ bool MemoryCardConvertWorker::ConvertToFolder(const std::string& srcFileName, co
 	// to the filesystem yet.
 	for (int i = 0; i < 2; i++)
 	{
-		bool simulateWrites = (i == 0);
+		const bool simulateWrites = (i == 0);
+		if (!simulateWrites && !QDir().mkdir(QString::fromStdString(destPath)))
+			return false;
 		targetFolderMemoryCard.Open(destPath, config, 0, false, "", simulateWrites);
 
-		size_t address = 0;
-
-		while (address < sourceBuffer.size())
-		{
-			targetFolderMemoryCard.Save(sourceBuffer.data() + address, address, FolderMemoryCard::PageSizeRaw);
-			address += FolderMemoryCard::PageSizeRaw;
-
-			// Only report progress every 16 pages. Substantially speeds up the conversion.
-			if (address % (FolderMemoryCard::PageSizeRaw * 16) == 0)
-				this->SetProgressValue(address + (i * sourceBuffer.size()));
-		}
-
-		targetFolderMemoryCard.Close();
+		const bool copied = FileMcd_CopyToFolder(targetFolderMemoryCard, sourceBuffer,
+			[&](u32 address) { SetProgressValue(address + (i * sourceBuffer.size())); });
+		targetFolderMemoryCard.Close(false);
+		if (!copied)
+			return false;
 
 		// If the source file Memory Card was larger than 8 MB, the raw copy will have also made the superblock of
 		// the destination folder Memory Card larger than 8 MB. For compatibility, we always want folder Memory Cards
 		// to report 8 MB, so we'll override that here. Don't do this on the simulated run, only the actual.
-		if (!simulateWrites && sourceBuffer.size() != FolderMemoryCard::TotalSizeRaw)
+		if (!simulateWrites && sourceBuffer.size() > FolderMemoryCard::TotalSizeRaw)
 		{
 			targetFolderMemoryCard.Open(destPath, config, 0, false, "", simulateWrites);
+			if (!targetFolderMemoryCard.IsPresent())
+				return false;
 			targetFolderMemoryCard.SetSizeInMB(8);
-			targetFolderMemoryCard.Close();
+			const bool resized = targetFolderMemoryCard.FlushNow();
+			targetFolderMemoryCard.Close(false);
+			if (!resized)
+				return false;
 		}
 
 		this->IncrementProgressValue();
@@ -163,5 +165,5 @@ bool MemoryCardConvertWorker::ConvertToFolder(const std::string& srcFileName, co
 
 	this->IncrementProgressValue();
 
-	return true;
+	return FileSystem::GetPathFileSize(Path::Combine(destPath, "_pcsx2_superblock").c_str()) == FolderMemoryCard::BlockSize;
 }

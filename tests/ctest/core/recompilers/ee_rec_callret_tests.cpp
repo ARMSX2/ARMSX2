@@ -428,6 +428,64 @@ TEST_P(EeRecCallPairs, ReturnPastAFrameCutsBackToTheDeeperPair)
 	ExpectMissesIfSparse(1, 0, 1);
 }
 
+TEST_P(EeRecCallPairs, Bc1tSlotClearsCondition)
+{
+	PairWatch watch(GetParam());
+	for (const u32 slot : {C_F_S(0, 0), CTC1(reg::zero, 31)})
+	{
+		SCOPED_TRACE(slot);
+		EeRecTestHarness h;
+		h.EnableCop1();
+		h.SetFcr31(1u << 23);
+		h.LoadProgramNoTerm({
+			BC1T(2),
+			slot,
+			ADDIU(reg::v0, reg::zero, 1),
+			J(kPark),
+			NOP,
+		});
+		h.Run();
+		h.ExpectGpr64(reg::v0, 0);
+	}
+}
+
+TEST_P(EeRecCallPairs, JalrSlotOverwritesLink)
+{
+	PairWatch watch(GetParam());
+	EeRecTestHarness h;
+	h.SetGpr64(reg::t0, kFuncA);
+	h.SetGpr64(reg::a0, 17);
+	h.SetGpr64(reg::a1, 25);
+	h.LoadProgramNoTerm({JALR(reg::ra, reg::t0), ADDU(reg::ra, reg::a0, reg::a1)});
+	WriteWords(h, kFuncA, {ADDIU(reg::v0, reg::zero, 1), J(kPark), NOP});
+	h.Run();
+	h.ExpectGpr64(reg::v0, 1);
+	h.ExpectGpr64(reg::ra, 42);
+}
+
+TEST_P(EeRecCallPairs, JalrSlotReadsLinkInPackedAdd)
+{
+	PairWatch watch(GetParam());
+	EeRecTestHarness h;
+	h.SetGpr64(reg::t0, kPark);
+	h.LoadProgramNoTerm({JALR(reg::t1, reg::t0), PADDW(reg::v0, reg::t1, reg::zero)});
+	h.Run();
+	h.ExpectGpr64(reg::v0, kProgramPc + 8);
+}
+
+TEST_P(EeRecCallPairs, JalrSlotLoadsFromLink)
+{
+	PairWatch watch(GetParam());
+	EeRecTestHarness h;
+	h.EnableCop1();
+	h.SetGpr64(reg::t0, kPark);
+	h.SetGpr64(reg::t1, kProgramPc + 12);
+	h.LoadProgramNoTerm({JALR(reg::t1, reg::t0), LWC1(2, 0, reg::t1), 0x3f800000, 0x40000000});
+	h.Run();
+	EXPECT_EQ(h.GetFprBitsInterp(2), 0x3f800000u);
+	EXPECT_EQ(h.GetFprBitsJit(2), 0x3f800000u);
+}
+
 TEST_P(EeRecCallPairs, JalrRd31RoundTrip)
 {
 	PairWatch watch(GetParam());

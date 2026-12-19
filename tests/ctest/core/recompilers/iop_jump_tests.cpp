@@ -58,6 +58,30 @@ TEST(IopJump, JalrReturnLinkCustomRd)
 	EXPECT_EQ(h.GetGprInterp(reg::v0), kProg + 8);
 }
 
+TEST(IopJump, JalrSlotOverwritesLink)
+{
+	JitTestHarness h;
+	h.SetGpr(reg::a0, kPark);
+	h.SetGpr(reg::t0, 17);
+	h.SetGpr(reg::t1, 25);
+	h.LoadProgramNoTerm({JALR(reg::v0, reg::a0), ADDU(reg::v0, reg::t0, reg::t1)});
+	h.Run();
+	EXPECT_EQ(h.JitSnapshot().regs.pc, kPark);
+	EXPECT_EQ(h.GetGprInterp(reg::v0), 42u);
+	EXPECT_EQ(h.GetGprJit(reg::v0), 42u);
+}
+
+TEST(IopJump, JalrSlotMultipliesLink)
+{
+	JitTestHarness h;
+	h.SetGpr(reg::a0, kPark);
+	h.SetGpr(reg::t0, 3);
+	h.LoadProgramNoTerm({JALR(reg::v0, reg::a0), MULTU(reg::t0, reg::v0)});
+	h.Run();
+	EXPECT_EQ(h.GetLoInterp(), 3u * (kProg + 8));
+	EXPECT_EQ(h.GetLoJit(), 3u * (kProg + 8));
+}
+
 TEST(IopJump, JExactTarget)
 {
 	JitTestHarness h;

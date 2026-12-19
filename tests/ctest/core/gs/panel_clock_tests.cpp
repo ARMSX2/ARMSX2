@@ -116,14 +116,70 @@ TEST_F(PanelTest, RejectsIncompatibleGuestAndDisplayRates)
 	EXPECT_FALSE(queue.Wanted(queue.Read()));
 }
 
-TEST_F(PanelTest, ATransientDoesNotRebuildButSustainedCallbackLossWithdraws)
+TEST_F(PanelTest, CallbackLossRestartsCorrectionsOnTheSameQueue)
 {
 	activate();
-	EXPECT_EQ(clock.step(queue, queue.Read(), field, target + field * 2, target, target + field, field), 0);
-	EXPECT_TRUE(queue.Ready(queue.Read()));
-	for (int i = 0; i < 20; ++i)
+	const auto ready = queue.Read();
+	for (int i = 0; i < 60; ++i)
+	{
 		EXPECT_EQ(tick(-100000000), 0);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
+		ASSERT_EQ(queue.Read(), ready);
+	}
+	for (int i = 0; i < 5; ++i)
+		EXPECT_EQ(tick(), 0);
+	EXPECT_EQ(tick(), -750000);
+	EXPECT_EQ(queue.Read(), ready);
+}
+
+TEST_F(PanelTest, LateFieldsPreserveAnOutstandingRequest)
+{
+	for (int i = 0; i < 6; ++i)
+		EXPECT_EQ(tick(), 0);
+	const auto ticket = queue.Read();
+	ASSERT_TRUE(queue.Wanted(ticket));
+	for (int i = 0; i < 20; ++i)
+	{
+		target += field;
+		EXPECT_EQ(clock.step(queue, ticket, field, target + field, target, target, field), 0);
+		EXPECT_FALSE(clock.commit(queue, ticket, 0));
+		ASSERT_EQ(queue.Read(), ticket);
+	}
+	ASSERT_TRUE(queue.Confirm(ticket));
+	for (int i = 0; i < 5; ++i)
+		EXPECT_EQ(tick(), 0);
+	EXPECT_EQ(tick(), -750000);
+}
+
+TEST(PanelRate, SustainedOverloadFallsBackUntilTheGuestCatchesUp)
+{
+	PanelRate rate;
+	constexpr PanelRate::Ticks field = 320320;
+	PanelRate::Ticks now = field;
+	auto advance = [&](int periods) {
+		now += periods * field;
+		return rate.track(now, field);
+	};
+
+	// An isolated stall must not be able to consume the entire window.
+	ASSERT_TRUE(advance(1));
+	EXPECT_TRUE(advance(60));
+	for (int i = 0; i < 29; ++i)
+		EXPECT_TRUE(advance(1));
+	for (int i = 0; i < 29; ++i)
+		EXPECT_TRUE(advance(2));
+	ASSERT_FALSE(advance(2));
+
+	// A compatible retime or state load needs fresh timing samples.
+	rate.retrain();
+	EXPECT_FALSE(advance(60));
+
+	// Six good intervals at a time can train the clock, but the guest
+	// is still losing one field every eight.
+	for (int i = 0; i < 120; ++i)
+		EXPECT_FALSE(advance(i % 8 == 0 ? 2 : 1));
+	for (int i = 0; i < 29; ++i)
+		EXPECT_FALSE(advance(1));
+	EXPECT_TRUE(advance(1));
 }
 
 TEST_F(PanelTest, RejectsLateSurfaceReplacementBetweenObservationAndCommit)
