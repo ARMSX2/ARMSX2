@@ -102,8 +102,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** The Friends panel's nav layer: only its controls answer the pad while it is open. */
-private const val FRIENDS_NAV_LAYER = "menu.friends"
+/** The Remote Play request panel's nav layer: only its controls answer the pad while it is open. */
+private const val REMOTE_REQUEST_NAV_LAYER = "menu.remoteRequest"
 private const val PEEK_NAV_LAYER = "menu.peek"
 private const val DISCS_NAV_LAYER = "menu.discs"
 
@@ -113,7 +113,7 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
-    var friendsOpen by remember { mutableStateOf(false) }
+    var remoteRequestOpen by remember { mutableStateOf(false) }
     // The menu set aside, the game still paused: to read what is on screen behind the panel.
     // The rail stays (wide layout) and a Show menu pill brings the panel back, as do tapping the
     // game, a rail tab, B, or A on the pill.
@@ -161,11 +161,10 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             if (peeking) com.armsx2.ui.settings.SettingsControllerNav.selectFirstInLayer()
         }
     }
-    // A friend waiting to be let in is answered in the hosting panel, which sits with Friends: the
-    // menu opens there, whether it was opened for the question or was already open.
+    // Show a join request even when the player is on another tab.
     val hostStatus by com.armsx2.remoteplay.RemotePlayHost.status
     val asking = hostStatus is com.armsx2.remoteplay.RemotePlayHost.Status.Asking
-    LaunchedEffect(asking) { if (asking) friendsOpen = true }
+    LaunchedEffect(asking) { if (asking) remoteRequestOpen = true }
     val closeMenu: () -> Unit = remember(viewModel, scope) {
         {
             if (!dismissing) {
@@ -208,40 +207,29 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
         if (!padActive) com.armsx2.ui.MenuPlace.note(viewModel.state.value.tab, inContent = false, controlId = null)
     }
 
-    // Hand pad input to the Friends panel while it is open, and give it back on close.
-    //
-    // The nav registry is shared between the menu and the panel, so ownership has to be explicit:
-    // the selection is cleared on both edges, because a selection left pointing at a control on
-    // the other side of the transition highlights something the user cannot see.
-    // The panel claims its own nav layer while open: the menu stays composed behind it, and without
-    // a layer a move could pick one of the menu's controls. Closing hands the selection back to
-    // the menu control that opened it.
-    DisposableEffect(friendsOpen) {
-        if (!friendsOpen) return@DisposableEffect onDispose {}
-        EmulationMenuInputController.overlayDismiss = { friendsOpen = false }
-        com.armsx2.ui.settings.SettingsControllerNav.pushLayer(FRIENDS_NAV_LAYER)
+    DisposableEffect(remoteRequestOpen) {
+        if (!remoteRequestOpen) return@DisposableEffect onDispose {}
+        EmulationMenuInputController.overlayDismiss = { remoteRequestOpen = false }
+        com.armsx2.ui.settings.SettingsControllerNav.pushLayer(REMOTE_REQUEST_NAV_LAYER)
         onDispose {
             EmulationMenuInputController.overlayDismiss = null
-            com.armsx2.ui.settings.SettingsControllerNav.popLayer(FRIENDS_NAV_LAYER)
+            com.armsx2.ui.settings.SettingsControllerNav.popLayer(REMOTE_REQUEST_NAV_LAYER)
         }
     }
     // Highlight the panel's first control once it has actually composed. Selecting in the same
     // frame the panel opens would find an empty registry — controllerFocusable only registers
     // items that exist, and the panel's do not until AnimatedVisibility has run.
-    LaunchedEffect(friendsOpen) {
-        if (friendsOpen) {
+    LaunchedEffect(remoteRequestOpen) {
+        if (remoteRequestOpen) {
             delay(260)
-            if (friendsOpen) com.armsx2.ui.settings.SettingsControllerNav.selectFirstInLayer()
+            if (remoteRequestOpen) com.armsx2.ui.settings.SettingsControllerNav.selectFirstInLayer()
         }
     }
-    // Back closes the friends overlay first when it is up. Without this, opening Friends and
-    // pressing Back would dismiss the entire pause menu and resume the game, which is not what
-    // anyone means by "go back" from a panel sitting on top of another panel.
     BackHandler(onBack = {
         when {
             DiscSwap.choices.value != null -> DiscSwap.close()
             peeking -> unpeek()
-            friendsOpen -> friendsOpen = false
+            remoteRequestOpen -> remoteRequestOpen = false
             SessionOrder.arranging -> SessionOrder.finishArranging()
             state.feature != null -> viewModel.showFeature(null)
             else -> closeMenu()
@@ -337,7 +325,6 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                         viewModel = viewModel,
                         compact = true,
                         modifier = Modifier.fillMaxSize(),
-                        onOpenFriends = { friendsOpen = true },
                         onPeek = peek,
                     )
                 }
@@ -370,7 +357,6 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                             viewModel = viewModel,
                             compact = false,
                             modifier = Modifier.fillMaxSize(),
-                            onOpenFriends = { friendsOpen = true },
                             onPeek = peek,
                         )
                     }
@@ -426,8 +412,6 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             }
         }
 
-        // Swap Disc's chooser: this game's other discs, over the menu as Friends is, and for the
-        // same reason (a Dialog's own window would take the pad away from the menu).
         AnimatedVisibility(
             visible = choosingDisc,
             enter = fadeIn(tween(160, easing = EaseOut)),
@@ -488,13 +472,11 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             }
         }
 
-        // Friends, as its own panel over the menu.
-        //
         // Composed here rather than as an AlertDialog on purpose: a Dialog gets its own focused
         // window, and a focused window swallows gamepad keys before our input plumbing ever sees
         // them — the pause menu would stop responding to the pad the moment this opened.
         AnimatedVisibility(
-            visible = friendsOpen,
+            visible = remoteRequestOpen,
             enter = fadeIn(tween(160, easing = EaseOut)),
             exit = fadeOut(tween(140, easing = EaseIn)),
         ) {
@@ -502,11 +484,11 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.72f))
-                    .clickable { friendsOpen = false },
+                    .clickable { remoteRequestOpen = false },
             )
         }
         AnimatedVisibility(
-            visible = friendsOpen,
+            visible = remoteRequestOpen,
             enter = fadeIn(tween(190, easing = EaseOut)),
             exit = fadeOut(tween(150, easing = EaseIn)),
             modifier = Modifier.align(Alignment.Center),
@@ -524,40 +506,18 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             ) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     androidx.compose.runtime.CompositionLocalProvider(
-                        com.armsx2.ui.settings.LocalNavLayer provides FRIENDS_NAV_LAYER,
+                        com.armsx2.ui.settings.LocalNavLayer provides REMOTE_REQUEST_NAV_LAYER,
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                str("friends.title"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            // Between the title and Close: whose Discord this is.
-                            if (com.armsx2.DiscordPresence.available()) {
-                                com.armsx2.ui.friends.SelfChip(
-                                    Modifier.weight(1f).padding(horizontal = 12.dp),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                            TextButton(
-                                onClick = { friendsOpen = false },
-                                modifier = Modifier.controllerFocusable(
-                                    "menu.friends.close",
-                                    onConfirm = { friendsOpen = false },
-                                ),
-                            ) { Text(str("action.close")) }
-                        }
-                        // Hosting sits with Friends: there is no room for another tab in this menu.
+                        TextButton(
+                            onClick = { remoteRequestOpen = false },
+                            modifier = Modifier.align(Alignment.End).controllerFocusable(
+                                "menu.remoteRequest.close",
+                                onConfirm = { remoteRequestOpen = false },
+                            ),
+                        ) { Text(str("action.close")) }
                         com.armsx2.remoteplay.RemotePlayHostPanel(
                             Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                         )
-                        if (com.armsx2.DiscordPresence.available()) {
-                            com.armsx2.ui.friends.FriendsPanel(Modifier.padding(horizontal = 12.dp))
-                        }
                     }
                 }
             }
@@ -571,7 +531,6 @@ private fun MenuPage(
     viewModel: EmulationMenuViewModel,
     compact: Boolean,
     modifier: Modifier,
-    onOpenFriends: () -> Unit,
     onPeek: () -> Unit,
 ) {
     val tabScrollStates = remember {
@@ -628,7 +587,7 @@ private fun MenuPage(
                     EmulationMenuTab.Fixes -> com.armsx2.ui.settings.QuickFixes(InGameOverlay.settingsState)
                     EmulationMenuTab.Performance -> QuickSpeed()
                     EmulationMenuTab.Controls -> QuickControls(state, viewModel)
-                    EmulationMenuTab.Features -> FeaturesPane(state, viewModel, onOpenFriends)
+                    EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
                 }
             }
         }

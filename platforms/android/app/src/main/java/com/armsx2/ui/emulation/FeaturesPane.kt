@@ -32,7 +32,6 @@ import com.armsx2.ui.settings.controllerFocusable
 internal fun FeaturesPane(
     state: EmulationMenuUiState,
     viewModel: EmulationMenuViewModel,
-    onOpenFriends: (() -> Unit)? = null,
 ) {
     val feature = state.feature
     var last by remember { mutableIntStateOf(0) }
@@ -46,14 +45,7 @@ internal fun FeaturesPane(
     }
     if (feature == null) {
         PauseFeature.entries.takeWhile { it != PauseFeature.SecondScreen }.forEach { page ->
-            if (page == PauseFeature.RemotePlay && onOpenFriends != null) {
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
-                    CompactAction(str("friends.title"), "👥", Modifier.fillMaxWidth(), onOpenFriends)
-                    com.armsx2.ui.friends.FriendsCountBadge(
-                        Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 12.dp),
-                    )
-                }
-            }
+            if (page == PauseFeature.Discord && com.armsx2.ui.ps2.LocalPs2Collector.current != null) return@forEach
             if (page == PauseFeature.Achievements && !state.raLoggedIn) {
                 CompactAction(str("pause.signIn"), page.glyph, Modifier.fillMaxWidth(), viewModel::openAchievements)
                 return@forEach
@@ -71,6 +63,10 @@ internal fun FeaturesPane(
     when (feature) {
         PauseFeature.Textures -> TexturePackControls(state, viewModel)
         PauseFeature.Achievements -> AchievementsPane(state, viewModel)
+        PauseFeature.Discord -> {
+            com.armsx2.ui.friends.SelfChip()
+            com.armsx2.ui.friends.FriendsPanel()
+        }
         PauseFeature.RemotePlay -> com.armsx2.remoteplay.RemotePlayHostPanel()
         PauseFeature.Network -> com.armsx2.ui.settings.NetworkPlaySection(InGameOverlay.settingsState)
         PauseFeature.SecondScreen, PauseFeature.Tv, PauseFeature.Cardboard -> FeatureSwitches(state, viewModel)

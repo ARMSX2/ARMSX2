@@ -24,6 +24,7 @@ enum class EmulationMenuTab(val titleKey: String) {
 enum class PauseFeature(val titleKey: String, val glyph: String) {
     Textures("pause.packs", "▣"),
     Achievements("ra.title", "★"),
+    Discord("about.discord", "💬"),
     RemotePlay("pause.remote", "▶"),
     Network("pause.network", "↔"),
     SecondScreen("pause.second", "▤"),
@@ -358,7 +359,7 @@ object EmulationMenuInputController {
     val tabsHorizontal = androidx.compose.runtime.mutableStateOf(true)
     private val nav get() = com.armsx2.ui.settings.SettingsControllerNav
 
-    // Set by a modal panel drawn OVER the menu (Friends) for as long as it is open; the lambda
+    // Set by a modal panel drawn OVER the menu (e.g. a Remote Play request) for as long as it is open; the lambda
     // closes it.
     //
     // Without this the pad kept driving the menu underneath: move() falls through to the tab
