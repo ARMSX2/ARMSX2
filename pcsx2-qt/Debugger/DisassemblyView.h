@@ -76,14 +76,6 @@ public slots:
 private:
 	Ui::DisassemblyView m_ui;
 
-	struct DisasmLine {
-		u32 address;
-		QString text;
-		u32 size;
-	};
-
-	std::vector<DisasmLine> m_lines;
-
 	u32 m_visibleStart = STARTING_ADDRESS; // The address of the first instruction shown.
 	u32 m_visibleRows;
 	u32 m_selectedAddressStart = 0;
@@ -100,13 +92,9 @@ private:
 
 	NavigationHistoryStack<u32> m_navigation_history{STARTING_ADDRESS};
 
-	u32 GetAddrFromRow(int row);
-	s32 GetFirstRowFromAddr(u32 addr);
-	s32 GetLastRowFromAddr(u32 addr);
 	QString GetDisassemblyTitleLine();
 	QColor GetDisassemblyTitleLineColor();
-	inline std::pair<QString, int> DisassemblyStringFromAddress(u32 address);
-	std::vector<DisasmLine> GetLines(u32 address, u32 size);
+	inline QString DisassemblyStringFromAddress(u32 address, QFont font, u32 pc, bool selected);
 	QColor GetAddressFunctionColor(u32 address);
 	enum class SelectionInfo
 	{
