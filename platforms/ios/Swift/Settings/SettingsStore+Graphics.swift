@@ -24,6 +24,9 @@ extension SettingsStore {
         case 2: return "4:3"
         case 3: return "16:9"
         case 4: return "10:7"
+        case 5: return "21:9"
+        case 6: return "20:9"
+        case 7: return "19.5:9"
         default: return "Auto 4:3/3:2"
         }
     }
@@ -35,6 +38,9 @@ extension SettingsStore {
         case "4:3", "2": return 2
         case "16:9", "3": return 3
         case "10:7", "4": return 4
+        case "21:9", "5": return 5
+        case "20:9", "6": return 6
+        case "19.5:9", "7": return 7
         default: return 1
         }
     }

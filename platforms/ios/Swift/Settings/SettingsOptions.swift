@@ -70,6 +70,7 @@ enum SettingsOptions {
 
     static let aspectRatio: [(id: Int, title: String)] = [
         (1, "Auto 4:3 / 3:2 (Default)"), (2, "4:3"), (3, "16:9 (Widescreen)"), (4, "10:7"),
+        (5, "21:9"), (6, "20:9"), (7, "19.5:9"),
         (0, "Stretch to Window")
     ]
 

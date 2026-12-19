@@ -521,7 +521,7 @@ final class PerGameSettingsDraft {
 
     private static func normalizedAspect(_ value: String?) -> String {
         switch value {
-        case "Stretch", "4:3", "16:9", "10:7":
+        case "Stretch", "4:3", "16:9", "10:7", "21:9", "20:9", "19.5:9":
             return value ?? "Auto 4:3/3:2"
         default:
             return "Auto 4:3/3:2"

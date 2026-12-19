@@ -9,7 +9,8 @@ struct GraphicsTab: View {
     @State private var settings = SettingsStore.shared
 
     // The game file stores the name, the base settings page works with the number.
-    private static let aspectNames = [1: "Auto 4:3/3:2", 2: "4:3", 3: "16:9", 4: "10:7", 0: "Stretch"]
+    private static let aspectNames = [1: "Auto 4:3/3:2", 2: "4:3", 3: "16:9", 4: "10:7", 5: "21:9", 6: "20:9", 7: "19.5:9",
+                                       0: "Stretch"]
     private static let aspectOptions = SettingsOptions.aspectRatio.map {
         (id: aspectNames[$0.id] ?? "", title: $0.title)
     }
