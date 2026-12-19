@@ -40,6 +40,17 @@
 
 class Error;
 
+namespace GLLibretro
+{
+	// The largest canvas the handoff publishes, and the frontend's maximum
+	// geometry: RetroArch allocates its render target square, at the next
+	// power of two of the larger side, so 1024 keeps it at 1024x1024 (1440
+	// made it 2048x2048, a frame's blit walking 1024 tiles on a Pi 5). Native
+	// pictures, 683x512 at most, fit; a larger one is scaled down to this.
+	inline constexpr u32 kMaxCanvasWidth = 1024;
+	inline constexpr u32 kMaxCanvasHeight = 768;
+} // namespace GLLibretro
+
 #ifndef ENABLE_LIBRETRO
 
 // Not a libretro build: the same names, and nothing behind them. The GL device
