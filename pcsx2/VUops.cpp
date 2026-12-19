@@ -58,7 +58,7 @@ static __ri bool _vuFMACflush(VURegs* VU)
 		// Sticky flags (Affected by FSSET)
 		if (VU->fmac[i].flagreg & (1 << REG_STATUS_FLAG))
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0x30) | (VU->fmac[i].statusflag & 0xFC0) | (VU->fmac[i].statusflag & 0xF);
-		else if (VU->fmac[i].flagreg & (1 << REG_MAC_FLAG))
+		else
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU->fmac[i].statusflag & 0xF) | ((VU->fmac[i].statusflag & 0xF) << 6);
 		VU->VI[REG_MAC_FLAG].UL = VU->fmac[i].macflag;
 
@@ -1925,7 +1925,7 @@ static __ri void _vuXTOP(VURegs* VU)
 
 #define GET_VF0_FLAG(reg) (((reg) == 0) ? (1 << REG_VF0_FLAG) : 0)
 
-#define VUREGS_FDFSI(OP, ACC, MAC) \
+#define VUREGS_FDFSI(OP, ACC) \
 static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->pipe = VUPIPE_FMAC; \
 	VUregsn->VFwrite = _Fd_; \
@@ -1933,11 +1933,11 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFread0 = _Fs_; \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = 0; \
-	VUregsn->VIwrite = ((MAC)?(1<<REG_MAC_FLAG):0); \
+	VUregsn->VIwrite = 0; \
 	VUregsn->VIread  = (1 << REG_I)|((ACC)?(1<<REG_ACC_FLAG):0)|GET_VF0_FLAG(_Fs_); \
 }
 
-#define VUREGS_FDFSQ(OP, ACC, MAC) \
+#define VUREGS_FDFSQ(OP, ACC) \
 static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->pipe = VUPIPE_FMAC; \
 	VUregsn->VFwrite = _Fd_; \
@@ -1945,11 +1945,11 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFread0 = _Fs_; \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = 0; \
-	VUregsn->VIwrite = ((MAC)?(1<<REG_MAC_FLAG):0); \
+	VUregsn->VIwrite = 0; \
 	VUregsn->VIread  = (1 << REG_Q)|((ACC)?(1<<REG_ACC_FLAG):0)|GET_VF0_FLAG(_Fs_); \
 }
 
-#define VUREGS_FDFSFT(OP, ACC, MAC) \
+#define VUREGS_FDFSFT(OP, ACC) \
 static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->pipe = VUPIPE_FMAC; \
 	VUregsn->VFwrite = _Fd_; \
@@ -1958,11 +1958,11 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = _Ft_; \
 	VUregsn->VFr1xyzw= _XYZW; \
-	VUregsn->VIwrite = ((MAC)?(1<<REG_MAC_FLAG):0); \
+	VUregsn->VIwrite = 0; \
 	VUregsn->VIread  = ((ACC)?(1<<REG_ACC_FLAG):0)|GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_); \
 }
 
-#define VUREGS_FDFSFTxyzw(OP, xyzw, ACC, MAC) \
+#define VUREGS_FDFSFTxyzw(OP, xyzw, ACC) \
 static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->pipe = VUPIPE_FMAC; \
 	VUregsn->VFwrite = _Fd_; \
@@ -1971,14 +1971,14 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = _Ft_; \
 	VUregsn->VFr1xyzw= xyzw; \
-	VUregsn->VIwrite = ((MAC)?(1<<REG_MAC_FLAG):0); \
+	VUregsn->VIwrite = 0; \
 	VUregsn->VIread  = ((ACC)?(1<<REG_ACC_FLAG):0)|GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_); \
 }
 
-#define VUREGS_FDFSFTx(OP, ACC, MAC) VUREGS_FDFSFTxyzw(OP, 8, ACC, MAC)
-#define VUREGS_FDFSFTy(OP, ACC, MAC) VUREGS_FDFSFTxyzw(OP, 4, ACC, MAC)
-#define VUREGS_FDFSFTz(OP, ACC, MAC) VUREGS_FDFSFTxyzw(OP, 2, ACC, MAC)
-#define VUREGS_FDFSFTw(OP, ACC, MAC) VUREGS_FDFSFTxyzw(OP, 1, ACC, MAC)
+#define VUREGS_FDFSFTx(OP, ACC) VUREGS_FDFSFTxyzw(OP, 8, ACC)
+#define VUREGS_FDFSFTy(OP, ACC) VUREGS_FDFSFTxyzw(OP, 4, ACC)
+#define VUREGS_FDFSFTz(OP, ACC) VUREGS_FDFSFTxyzw(OP, 2, ACC)
+#define VUREGS_FDFSFTw(OP, ACC) VUREGS_FDFSFTxyzw(OP, 1, ACC)
 
 
 #define VUREGS_ACCFSI(OP, readacc) \
@@ -1989,7 +1989,7 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFread0 = _Fs_; \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = 0; \
-	VUregsn->VIwrite = (1<<REG_ACC_FLAG)|(1<<REG_MAC_FLAG); \
+	VUregsn->VIwrite = (1<<REG_ACC_FLAG); \
 	VUregsn->VIread  = (1 << REG_I)|GET_VF0_FLAG(_Fs_)|(((readacc)||_XYZW!=15)?(1<<REG_ACC_FLAG):0); \
 }
 
@@ -2001,7 +2001,7 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFread0 = _Fs_; \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = 0; \
-	VUregsn->VIwrite = (1<<REG_ACC_FLAG)|(1<<REG_MAC_FLAG); \
+	VUregsn->VIwrite = (1<<REG_ACC_FLAG); \
 	VUregsn->VIread  = (1 << REG_Q)|GET_VF0_FLAG(_Fs_)|(((readacc)||_XYZW!=15)?(1<<REG_ACC_FLAG):0); \
 }
 
@@ -2014,7 +2014,7 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = _Ft_; \
 	VUregsn->VFr1xyzw= _XYZW; \
-	VUregsn->VIwrite = (1<<REG_ACC_FLAG)|(1<<REG_MAC_FLAG); \
+	VUregsn->VIwrite = (1<<REG_ACC_FLAG); \
 	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(((readacc)||_XYZW!=15)?(1<<REG_ACC_FLAG):0); \
 }
 
@@ -2027,7 +2027,7 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = _Ft_; \
 	VUregsn->VFr1xyzw= xyzw; \
-	VUregsn->VIwrite = (1<<REG_ACC_FLAG)|(1<<REG_MAC_FLAG); \
+	VUregsn->VIwrite = (1<<REG_ACC_FLAG); \
 	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(((readacc)||_XYZW!=15)?(1<<REG_ACC_FLAG):0); \
 }
 
@@ -2097,13 +2097,13 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 
 VUREGS_FTFS(ABS);
 
-VUREGS_FDFSFT(ADD, 0, 1);
-VUREGS_FDFSI(ADDi, 0, 1);
-VUREGS_FDFSQ(ADDq, 0, 1);
-VUREGS_FDFSFTx(ADDx, 0, 1);
-VUREGS_FDFSFTy(ADDy, 0, 1);
-VUREGS_FDFSFTz(ADDz, 0, 1);
-VUREGS_FDFSFTw(ADDw, 0, 1);
+VUREGS_FDFSFT(ADD, 0);
+VUREGS_FDFSI(ADDi, 0);
+VUREGS_FDFSQ(ADDq, 0);
+VUREGS_FDFSFTx(ADDx, 0);
+VUREGS_FDFSFTy(ADDy, 0);
+VUREGS_FDFSFTz(ADDz, 0);
+VUREGS_FDFSFTw(ADDw, 0);
 
 VUREGS_ACCFSFT(ADDA, 0);
 VUREGS_ACCFSI(ADDAi, 0);
@@ -2113,13 +2113,13 @@ VUREGS_ACCFSFTy(ADDAy, 0);
 VUREGS_ACCFSFTz(ADDAz, 0);
 VUREGS_ACCFSFTw(ADDAw, 0);
 
-VUREGS_FDFSFT(SUB, 0, 1);
-VUREGS_FDFSI(SUBi, 0, 1);
-VUREGS_FDFSQ(SUBq, 0, 1);
-VUREGS_FDFSFTx(SUBx, 0, 1);
-VUREGS_FDFSFTy(SUBy, 0, 1);
-VUREGS_FDFSFTz(SUBz, 0, 1);
-VUREGS_FDFSFTw(SUBw, 0, 1);
+VUREGS_FDFSFT(SUB, 0);
+VUREGS_FDFSI(SUBi, 0);
+VUREGS_FDFSQ(SUBq, 0);
+VUREGS_FDFSFTx(SUBx, 0);
+VUREGS_FDFSFTy(SUBy, 0);
+VUREGS_FDFSFTz(SUBz, 0);
+VUREGS_FDFSFTw(SUBw, 0);
 
 VUREGS_ACCFSFT(SUBA, 0);
 VUREGS_ACCFSI(SUBAi, 0);
@@ -2138,13 +2138,13 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 		VUregsn->VFr0xyzw= _XYZW; \
 		VUregsn->VFread1 = _Ft_; \
 		VUregsn->VFr1xyzw= xyzw; \
-		VUregsn->VIwrite = ((ACC)?(1<<REG_ACC_FLAG):0)|(1<<REG_MAC_FLAG); \
+		VUregsn->VIwrite = ((ACC)?(1<<REG_ACC_FLAG):0); \
 		VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|(((ACC)&&(_XYZW!=15))?(1<<REG_ACC_FLAG):0); \
 }
 
-VUREGS_FDFSFT(MUL, 0, 1);
-VUREGS_FDFSI(MULi, 0, 1);
-VUREGS_FDFSQ(MULq, 0, 1);
+VUREGS_FDFSFT(MUL, 0);
+VUREGS_FDFSI(MULi, 0);
+VUREGS_FDFSQ(MULq, 0);
 VUREGS_FDFSFTxyzw_MUL(MULx, 0, 8);
 VUREGS_FDFSFTxyzw_MUL(MULy, 0, 4);
 VUREGS_FDFSFTxyzw_MUL(MULz, 0, 2);
@@ -2158,9 +2158,9 @@ VUREGS_FDFSFTxyzw_MUL(MULAy, 1, 4);
 VUREGS_FDFSFTxyzw_MUL(MULAz, 1, 2);
 VUREGS_FDFSFTxyzw_MUL(MULAw, 1, 1);
 
-VUREGS_FDFSFT(MADD, 1, 1);
-VUREGS_FDFSI(MADDi, 1, 1);
-VUREGS_FDFSQ(MADDq, 1, 1);
+VUREGS_FDFSFT(MADD, 1);
+VUREGS_FDFSI(MADDi, 1);
+VUREGS_FDFSQ(MADDq, 1);
 
 #define VUREGS_FDFSFT_0_xyzw(OP, xyzw) \
 static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
@@ -2171,7 +2171,7 @@ static __ri void _vuRegs##OP(const VURegs* VU, _VURegsNum *VUregsn) { \
 	VUregsn->VFr0xyzw= _XYZW; \
 	VUregsn->VFread1 = _Ft_; \
 	VUregsn->VFr1xyzw= xyzw; \
-	VUregsn->VIwrite = (1<<REG_MAC_FLAG); \
+	VUregsn->VIwrite = 0; \
 	VUregsn->VIread  = (1<<REG_ACC_FLAG)|(_Ft_ ? GET_VF0_FLAG(_Fs_) : 0); \
 }
 
@@ -2188,7 +2188,7 @@ static __ri void _vuRegsMADDw(const VURegs* VU, _VURegsNum* VUregsn)
 	VUregsn->VFr0xyzw= _XYZW;
 	VUregsn->VFread1 = _Ft_;
 	VUregsn->VFr1xyzw= 1;
-	VUregsn->VIwrite = (1<<REG_MAC_FLAG);
+	VUregsn->VIwrite = 0;
 	VUregsn->VIread  = (1<<REG_ACC_FLAG)|GET_VF0_FLAG(_Fs_);
 }
 
@@ -2200,13 +2200,13 @@ VUREGS_ACCFSFTy(MADDAy, 1);
 VUREGS_ACCFSFTz(MADDAz, 1);
 VUREGS_ACCFSFTw(MADDAw, 1);
 
-VUREGS_FDFSFT(MSUB, 1, 1);
-VUREGS_FDFSI(MSUBi, 1, 1);
-VUREGS_FDFSQ(MSUBq, 1, 1);
-VUREGS_FDFSFTx(MSUBx, 1, 1);
-VUREGS_FDFSFTy(MSUBy, 1, 1);
-VUREGS_FDFSFTz(MSUBz, 1, 1);
-VUREGS_FDFSFTw(MSUBw, 1, 1);
+VUREGS_FDFSFT(MSUB, 1);
+VUREGS_FDFSI(MSUBi, 1);
+VUREGS_FDFSQ(MSUBq, 1);
+VUREGS_FDFSFTx(MSUBx, 1);
+VUREGS_FDFSFTy(MSUBy, 1);
+VUREGS_FDFSFTz(MSUBz, 1);
+VUREGS_FDFSFTw(MSUBw, 1);
 
 VUREGS_ACCFSFT(MSUBA, 1);
 VUREGS_ACCFSI(MSUBAi, 1);
@@ -2216,12 +2216,12 @@ VUREGS_ACCFSFTy(MSUBAy, 1);
 VUREGS_ACCFSFTz(MSUBAz, 1);
 VUREGS_ACCFSFTw(MSUBAw, 1);
 
-VUREGS_FDFSFT(MAX, 0, 0);
-VUREGS_FDFSI(MAXi, 0, 0);
-VUREGS_FDFSFTx(MAXx_, 0, 0);
-VUREGS_FDFSFTy(MAXy_, 0, 0);
-VUREGS_FDFSFTz(MAXz_, 0, 0);
-VUREGS_FDFSFTw(MAXw_, 0, 0);
+VUREGS_FDFSFT(MAX, 0);
+VUREGS_FDFSI(MAXi, 0);
+VUREGS_FDFSFTx(MAXx_, 0);
+VUREGS_FDFSFTy(MAXy_, 0);
+VUREGS_FDFSFTz(MAXz_, 0);
+VUREGS_FDFSFTw(MAXw_, 0);
 
 static __ri void _vuRegsMAXx(const VURegs* VU, _VURegsNum* VUregsn)
 {
@@ -2240,12 +2240,12 @@ static __ri void _vuRegsMAXw(const VURegs* VU, _VURegsNum* VUregsn)
 	_vuRegsMAXw_(VU, VUregsn);
 }
 
-VUREGS_FDFSFT(MINI, 0, 0);
-VUREGS_FDFSI(MINIi, 0, 0);
-VUREGS_FDFSFTx(MINIx, 0, 0);
-VUREGS_FDFSFTy(MINIy, 0, 0);
-VUREGS_FDFSFTz(MINIz, 0, 0);
-VUREGS_FDFSFTw(MINIw, 0, 0);
+VUREGS_FDFSFT(MINI, 0);
+VUREGS_FDFSI(MINIi, 0);
+VUREGS_FDFSFTx(MINIx, 0);
+VUREGS_FDFSFTy(MINIy, 0);
+VUREGS_FDFSFTz(MINIz, 0);
+VUREGS_FDFSFTw(MINIw, 0);
 
 static __ri void _vuRegsOPMULA(const VURegs* VU, _VURegsNum* VUregsn)
 {
@@ -2256,7 +2256,7 @@ static __ri void _vuRegsOPMULA(const VURegs* VU, _VURegsNum* VUregsn)
 	VUregsn->VFr0xyzw= 0xE;
 	VUregsn->VFread1 = _Ft_;
 	VUregsn->VFr1xyzw= 0xE;
-	VUregsn->VIwrite = (1<<REG_ACC_FLAG)|(1<<REG_MAC_FLAG);
+	VUregsn->VIwrite = 1<<REG_ACC_FLAG;
 	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG);
 }
 
@@ -2269,7 +2269,7 @@ static __ri void _vuRegsOPMSUB(const VURegs* VU, _VURegsNum* VUregsn)
 	VUregsn->VFr0xyzw= 0xE;
 	VUregsn->VFread1 = _Ft_;
 	VUregsn->VFr1xyzw= 0xE;
-	VUregsn->VIwrite = 1<<REG_MAC_FLAG;
+	VUregsn->VIwrite = 0;
 	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG);
 }
 
