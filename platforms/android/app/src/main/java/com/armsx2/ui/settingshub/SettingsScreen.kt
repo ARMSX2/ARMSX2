@@ -1,38 +1,23 @@
 package com.armsx2.ui.settingshub
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import com.armsx2.GameInfo
@@ -73,8 +57,12 @@ import com.armsx2.ui.settings.SkinsTab
 import com.armsx2.ui.settings.LocalSettingsScrollState
 import com.armsx2.ui.settings.LocalSettingsSearchOpenSections
 
-private data class SettingsSection(val category: SettingsCategory, val titleKey: String, val glyph: String)
-private data class PendingSettingsJump(val category: SettingsCategory, val label: String, val sections: List<String>)
+private data class PendingSettingsJump(
+    val category: SettingsCategory,
+    val label: String,
+    val sections: List<String>,
+    val focusId: String? = null,
+)
 
 /**
  * Lets L1/R1 flick between settings tabs, the way the old Refresh UI did.
@@ -89,13 +77,10 @@ object SettingsCategoryNav {
     /** -1 = previous tab, +1 = next. Null whenever the settings screen isn't showing. */
     @Volatile
     var cycle: ((Int) -> Unit)? = null
-}
 
-/** Retains the settings page's scroll offset across close/reopen. The selected category is
- *  remembered by SettingsViewModel (#729), so restoring this one offset returns you to where you were (esp.
- *  useful in long lists like Fixes) instead of snapping to the top every time. */
-private object SettingsScrollMemory {
-    var lastOffset = 0
+    /** Returns true when Back was consumed by the topic directory navigation. */
+    @Volatile
+    var back: (() -> Boolean)? = null
 }
 
 @Composable
@@ -106,12 +91,25 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
-    // Effective settings scope. Starts on the scope we were opened for (per-game when a game was
-    // passed, else global). A running game — even when opened from the global entry — becomes the
-    // per-game target so the top toggle can switch between Global and that game. Switching just
-    // re-load()s the ViewModel, which re-hydrates settingsState/scope/serial together (no bleed).
+    // A disc boot can have a native serial before the library has a GameInfo. Preserve
+    // that serial when All Settings opens over the game. A library entry with no serial
+    // cannot own overrides; it must stay explicitly in global scope.
+    val inGameHub = com.armsx2.ui.WindowImpl.inGameScreen.value != null
     val scopeContext = game ?: com.armsx2.runtime.MainActivityRuntime.currentGame.value
-    var scopeGame by remember(game?.uri) { mutableStateOf(game) }
+    val initialNativeSerial = remember(initialCategory, game?.uri) {
+        if (inGameHub) {
+            com.armsx2.ui.InGameOverlay.currentSerial.value?.takeIf(String::isNotBlank)
+                ?: runCatching { kr.co.iefriends.pcsx2.NativeApp.getPauseGameSerial() }.getOrNull()
+                    ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+        } else null
+    }
+    val serialContext = scopeContext?.settingsKey ?: initialNativeSerial
+    var scopeSerial by remember(initialCategory, game?.uri) {
+        mutableStateOf(serialContext.takeIf { game != null || inGameHub })
+    }
+    val scopeGame = scopeContext?.takeIf { scopeSerial != null }
+    val gameSpecific = scopeSerial != null
+    val gameMetadataAvailable = scopeGame?.settingsKey == scopeSerial && scopeGame != null
     // Launch the game whose per-game settings are on screen (the "Play" action in the top bar).
     // Return to Home first so the settings route isn't left on the back stack behind the game.
     val playScoped: (com.armsx2.GameInfo) -> Unit = { g ->
@@ -124,83 +122,131 @@ fun SettingsScreen(
         com.armsx2.runtime.MainActivityRuntime.launchGame(launchPath, g)
     }
     var showReset by remember { mutableStateOf(false) }
-    // Settings-search "jump to control": holds the resolved label of the target row while the
-    // freshly-switched tab composes + lays out, then selects it (highlight + scroll into view).
+    var browsing by remember(initialCategory, game?.uri) {
+        mutableStateOf(initialCategory == SettingsCategory.General)
+    }
+    var directoryReturnId by remember { mutableStateOf<String?>(null) }
     var pendingJump by remember { mutableStateOf<PendingSettingsJump?>(null) }
-    val openSearch = {
-        SettingsSearch.open { category, label, sections ->
-            viewModel.selectCategory(category)
-            pendingJump = PendingSettingsJump(category, label, sections)
+    val screenScroll = rememberScrollState()
+    val ui = viewModel.uiState.value
+    val displayedCategory = if (gameSpecific && ui.category == SettingsCategory.General)
+        SettingsCategory.Performance else ui.category
+    var loaded by remember(initialCategory, game?.uri) { mutableStateOf(false) }
+    val contentReady = loaded && ui.serial == scopeSerial && ui.game?.uri == scopeGame?.uri
+    LaunchedEffect(initialCategory, game?.uri) {
+        viewModel.load(initialCategory, scopeGame, scopeSerial)
+        if (gameSpecific && !gameMetadataAvailable &&
+            initialCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches)) browsing = true
+        loaded = true
+    }
+    val navLayer = remember { "settings.hub.${java.util.UUID.randomUUID()}" }
+    val settingsNav = com.armsx2.ui.settings.SettingsControllerNav
+    DisposableEffect(navLayer) {
+        settingsNav.pushLayer(navLayer)
+        onDispose { settingsNav.popLayer(navLayer) }
+    }
+
+    fun openCategory(category: SettingsCategory, label: String?, sections: List<String>, focusId: String? = null) {
+        browsing = false
+        viewModel.selectCategory(category)
+        pendingJump = PendingSettingsJump(category, label.orEmpty(), sections, focusId)
+    }
+    val openAchievements: () -> Unit = {
+        if (com.armsx2.ui.WindowImpl.inGameScreen.value != null) {
+            com.armsx2.ui.WindowImpl.openInGameScreen(com.armsx2.ui.InGameScreen.Achievements)
+        } else {
+            com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.Achievements)
         }
     }
-    val screenScroll = rememberScrollState(initial = SettingsScrollMemory.lastOffset)
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { SettingsScrollMemory.lastOffset = screenScroll.value }
+    val openSearch: () -> Unit = {
+        SettingsSearch.open { result ->
+            directoryReturnId = null
+            if (result.achievements) openAchievements()
+            else openCategory(
+                result.category,
+                if (result.isTopic) result.sections.lastOrNull() else result.label,
+                result.sections,
+                result.focusId,
+            )
+        }
     }
-    LaunchedEffect(initialCategory, game?.uri) { viewModel.load(initialCategory, game) }
-    // When the controller focus returns to the category-chip row (the top-most
-    // navigable element), snap the whole page back to the top so the title bar +
-    // chips are fully visible — per-row bringIntoView otherwise leaves the header
-    // scrolled off after diving deep into a tab and coming back up.
-    // ★ Skip the FIRST run. A LaunchedEffect also fires on initial composition, and on open the
-    // selected item IS the chip row (index 0) — so this snapped straight back to the top and threw
-    // away the offset SettingsScrollMemory had just restored. That is the reported "menu reopens at
-    // the topmost setting instead of where you left it" (confirmed by bmdhacks). Only an actual
-    // selection CHANGE, once the screen is up, should pull the header back into view.
-    val chipSnapArmed = remember { mutableStateOf(false) }
-    LaunchedEffect(com.armsx2.ui.settings.SettingsControllerNav.selectedIndex.intValue) {
-        if (!chipSnapArmed.value) {
-            chipSnapArmed.value = true
+    val back: () -> Unit = {
+        if (!browsing) {
+            pendingJump = null
+            browsing = true
+        } else onBack()
+    }
+    androidx.activity.compose.BackHandler(enabled = !browsing && !SettingsSearch.visible.value && !showReset) { back() }
+    LaunchedEffect(browsing, displayedCategory, contentReady, pendingJump) {
+        if (!contentReady) return@LaunchedEffect
+        if (browsing) {
+            val id = directoryReturnId
+            if (id == null) {
+                screenScroll.scrollTo(0)
+                if (com.armsx2.ui.common.PadInput.active.value) {
+                    val firstTopic = "section." + com.armsx2.i18n.I18n.get("hub.topic.game")
+                    if (!settingsNav.selectById(firstTopic)) settingsNav.focusWhenRegistered(navLayer, firstTopic)
+                }
+            } else if (!settingsNav.selectById(id)) {
+                settingsNav.focusWhenRegistered(navLayer, id)
+            }
             return@LaunchedEffect
         }
-        if (com.armsx2.ui.settings.SettingsControllerNav.currentSelectedId()?.startsWith("settings.chip.") == true) {
-            screenScroll.animateScrollTo(0)
-        }
-    }
-    val ui = viewModel.uiState.value
-    val contentReady = ui.game?.uri?.toString() == scopeGame?.uri?.toString()
-    val displayedCategory = if (scopeGame != null && ui.category == SettingsCategory.General) {
-        SettingsCategory.Performance
-    } else {
-        ui.category
-    }
-    // Wait for the destination tab, not merely for a row with the same label in the old tab.
-    // The jump's section chain (LocalSettingsSearchOpenSections, below) opens the sections that
-    // wrap the target; once the row composes and registers, its own bringIntoView places the
-    // selected control on-screen.
-    LaunchedEffect(pendingJump, displayedCategory, contentReady) {
         val jump = pendingJump ?: return@LaunchedEffect
-        if (!contentReady || displayedCategory != jump.category) return@LaunchedEffect
-        var tries = 0
-        while (tries < 40 && !com.armsx2.ui.settings.SettingsControllerNav.selectByLabel(jump.label)) {
-            kotlinx.coroutines.delay(25)
-            tries++
+        if (displayedCategory != jump.category) return@LaunchedEffect
+        screenScroll.scrollTo(0)
+        val nav = com.armsx2.ui.settings.SettingsControllerNav
+        if (jump.label.isNotBlank() || jump.focusId != null) {
+            repeat(40) {
+                val selected = jump.focusId?.let(nav::selectById) == true ||
+                    (jump.label.isNotBlank() && nav.selectByLabel(jump.label))
+                if (selected) {
+                    pendingJump = null
+                    return@LaunchedEffect
+                }
+                kotlinx.coroutines.delay(25)
+            }
+            // Some controls are conditional on a preceding choice. Bring the containing section
+            // into view when that choice currently hides the row.
+            if (jump.sections.isEmpty() || !nav.selectByLabel(jump.sections.last())) {
+                nav.selectById("settings.action.topics")
+            }
+        } else {
+            nav.selectById("settings.action.topics")
         }
         pendingJump = null
     }
-
-    // L1/R1 tab cycling — registered only while this screen is composed. The visible-tab
-    // filter has to match SettingsCategoryBar's, or the shoulders would land on a tab the
-    // chip row doesn't show. About is always skipped: it navigates to another screen, which
-    // is not what flicking a shoulder button should do.
-    val gameSpecific = scopeGame != null
-    DisposableEffect(displayedCategory, gameSpecific) {
+    val categories = settingsDestinations(gameSpecific, gameMetadataAvailable).map { it.category }.distinct()
+    DisposableEffect(browsing, displayedCategory, gameSpecific) {
         SettingsCategoryNav.cycle = { direction ->
-            val tabs = settingsSections().map { it.category }.filterNot {
-                it == SettingsCategory.About ||
-                    (gameSpecific && it == SettingsCategory.General) ||
-                    (!gameSpecific && it == SettingsCategory.Info)
-            }
-            val current = tabs.indexOf(displayedCategory)
-            if (current >= 0 && tabs.isNotEmpty()) {
-                viewModel.selectCategory(tabs[(current + direction + tabs.size) % tabs.size])
+            if (!SettingsSearch.visible.value && !showReset && categories.isNotEmpty()) {
+                val current = categories.indexOf(displayedCategory)
+                val next = if (browsing || current < 0) {
+                    if (direction > 0) categories.first() else categories.last()
+                } else categories[(current + direction + categories.size) % categories.size]
+                openCategory(next, null, emptyList())
             }
         }
-        onDispose { SettingsCategoryNav.cycle = null }
+        SettingsCategoryNav.back = {
+            if (!browsing && !SettingsSearch.visible.value && !showReset) {
+                back()
+                true
+            } else false
+        }
+        onDispose {
+            SettingsCategoryNav.cycle = null
+            SettingsCategoryNav.back = null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (SettingsSearch.visible.value) SettingsSearch.close() }
     }
 
     ArmsBackdrop {
-        CompositionLocalProvider(LocalSettingsScrollState provides screenScroll) {
+        CompositionLocalProvider(
+            com.armsx2.ui.settings.LocalNavLayer provides navLayer,
+            LocalSettingsScrollState provides screenScroll,
+        ) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -210,19 +256,20 @@ fun SettingsScreen(
                     .padding(bottom = 8.dp),
             ) {
                 ArmsTopBar(
-                    title = scopeGame?.title ?: str("action.settings"),
-                    subtitle = if (scopeGame == null) str("scope.global") else str("scope.game"),
+                    title = if (browsing) str("hub.title") else categoryTitle(displayedCategory),
+                    subtitle = if (!gameSpecific) str("scope.global")
+                    else (scopeGame?.title ?: scopeSerial.orEmpty()) + " · " + str("scope.game"),
                     leading = {
                         // Registered in the settings nav so a controller reaches it (up from the chips).
-                        Box(Modifier.controllerFocusable("settings.action.back", CircleShape, onConfirm = onBack)) {
-                            RoundAction("←", str("action.back"), onBack)
+                        Box(Modifier.controllerFocusable("settings.action.back", CircleShape, onConfirm = back)) {
+                            RoundAction("←", str("action.back"), back)
                         }
                     },
                     actions = {
                         // Top-bar actions registered in the settings nav so a controller can reach them
                         // (D-pad up from the category chips, then left/right across the bar), not just touch.
                         // Play: only in per-game scope — launches the game these settings belong to.
-                        scopeGame?.let { g ->
+                        scopeGame?.takeIf { com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED }?.let { g ->
                             Box(Modifier.controllerFocusable("settings.action.play", CircleShape, onConfirm = { playScoped(g) })) {
                                 RoundAction(
                                     "▶", str("action.play"), { playScoped(g) },
@@ -238,49 +285,76 @@ fun SettingsScreen(
                         // resettable via resetAllControls — it was previously excluded here AND
                         // its own resetTunables had no call site, so controls had no working
                         // reset at all. Hotkeys/Skins still have none of their own.
-                        if (categoryHasResettableSettings(displayedCategory) ||
-                            displayedCategory == SettingsCategory.Controls) {
+                        if (!browsing && contentReady &&
+                            (categoryHasResettableSettings(displayedCategory) ||
+                                displayedCategory == SettingsCategory.Controls)) {
                             Box(Modifier.controllerFocusable("settings.action.reset", CircleShape, onConfirm = { showReset = true })) {
                                 RoundAction("↺", str("action.reset"), { showReset = true })
                             }
                         }
                     },
                 )
-                if (scopeContext != null) {
+                if (serialContext != null) {
                     // Global ↔ Per-Game switch. Re-load()s the ViewModel for the chosen scope, which
                     // re-hydrates the shared settingsState/scope/serial together (every tab follows).
                     Box(Modifier.padding(horizontal = 8.dp)) {
                         SegmentedRow(
                             label = str("settings.scope.label"),
                             options = listOf(str("scope.global"), str("scope.game")),
-                            selectedIndex = if (scopeGame == null) 0 else 1,
-                            description = scopeContext.title,
+                            selectedIndex = if (gameSpecific) 1 else 0,
+                            description = scopeContext?.title ?: serialContext,
                             onChange = { idx ->
-                                val next = if (idx == 0) null else scopeContext
-                                if ((next == null) != (scopeGame == null)) {
-                                    scopeGame = next
-                                    viewModel.load(ui.category, next)
+                                val nextSerial = if (idx == 0) null else serialContext
+                                if (nextSerial != scopeSerial) {
+                                    scopeSerial = nextSerial
+                                    directoryReturnId = null
+                                    pendingJump = null
+                                    showReset = false
+                                    val nextGame = scopeContext?.takeIf { nextSerial != null }
+                                    viewModel.load(ui.category, nextGame, nextSerial)
+                                    if ((nextSerial != null && ui.category == SettingsCategory.General) ||
+                                        (nextSerial == null && ui.category == SettingsCategory.Info) ||
+                                        (nextSerial != null && nextGame?.settingsKey != nextSerial &&
+                                            ui.category in listOf(SettingsCategory.Info, SettingsCategory.Patches))) {
+                                        browsing = true
+                                    }
                                 }
                             },
                         )
                     }
                 }
+                if (game != null && serialContext == null) {
+                    Text(str("hub.noGameSerial"), Modifier.padding(horizontal = 16.dp))
+                }
                 if (contentReady) {
-                    SettingsCategoryBar(
-                        selected = displayedCategory,
-                        gameSpecific = scopeGame != null,
-                        onSelect = { category ->
-                            if (category == SettingsCategory.About) onOpenAbout() else viewModel.selectCategory(category)
-                        },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    CompositionLocalProvider(
-                        LocalSettingsSearchOpenSections provides (
-                            pendingJump?.takeIf { it.category == displayedCategory }?.sections?.toSet()
-                                ?: emptySet()
-                        ),
-                    ) {
-                        SettingsPanel(displayedCategory, viewModel, Modifier.fillMaxWidth())
+                    if (browsing) {
+                        SettingsTopics(
+                            gameSpecific = gameSpecific,
+                            gameMetadataAvailable = gameMetadataAvailable,
+                            onSelect = { destination ->
+                                directoryReturnId = destination.id
+                                val sections = destination.sections.map { com.armsx2.i18n.I18n.get(it) }
+                                openCategory(destination.category, sections.lastOrNull(), sections)
+                            },
+                            onAchievements = openAchievements,
+                        )
+                    } else {
+                        Box(Modifier.padding(horizontal = 12.dp)) {
+                            TextButton(
+                                onClick = back,
+                                modifier = Modifier.controllerFocusable("settings.action.topics", onConfirm = back),
+                            ) { Text("‹ " + str("hub.title")) }
+                        }
+                        CompositionLocalProvider(
+                            LocalSettingsSearchOpenSections provides (
+                                pendingJump?.takeIf { it.category == displayedCategory }?.sections?.toSet()
+                                    ?: emptySet()
+                            ),
+                        ) {
+                            androidx.compose.runtime.key(displayedCategory) {
+                                SettingsPanel(displayedCategory, viewModel, Modifier.fillMaxWidth())
+                            }
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -292,7 +366,7 @@ fun SettingsScreen(
         SettingsScrollTopButton(screenScroll)
         // Controller-native search overlay (own keyboard + result nav); inside ArmsBackdrop's
         // BoxScope so its keyboard can dock to the bottom edge over everything.
-        SettingsSearchOverlay(this, scopeGame != null)
+        SettingsSearchOverlay(this, gameSpecific, gameMetadataAvailable)
     }
 
     if (showReset) {
@@ -302,8 +376,8 @@ fun SettingsScreen(
             title = str("action.reset"),
             // Name the TAB being reset. The old dialog said only "Global"/"Game", so users
             // reasonably assumed Reset applied to the page they were on — and it didn't.
-            message = categoryTitle(displayedCategory) + " · " +
-                (if (scopeGame == null) str("scope.global") else str("scope.game")),
+            message = (if (!gameSpecific) str("hub.reset.global") else str("hub.reset.game"))
+                .format(categoryTitle(displayedCategory)),
             confirmLabel = str("action.reset"),
             destructive = true,
             idPrefix = "settings-reset",
@@ -311,7 +385,7 @@ fun SettingsScreen(
                 if (displayedCategory == SettingsCategory.Controls) {
                     // Controls lives in ControllerMappings, outside the Settings object, so it
                     // resets through its own path. Per-game scope drops that game's overrides.
-                    com.armsx2.input.ControllerMappings.resetAllControls(scopeGame?.settingsKey)
+                    com.armsx2.input.ControllerMappings.resetAllControls(scopeSerial)
                 } else {
                     viewModel.resetCurrentScope(displayedCategory)
                 }
@@ -364,98 +438,6 @@ private fun SettingsPanel(
         }
     }
 }
-
-@Composable
-private fun SettingsCategoryBar(
-    selected: SettingsCategory,
-    gameSpecific: Boolean,
-    onSelect: (SettingsCategory) -> Unit,
-) {
-    // Row + horizontalScroll (NOT LazyRow): controllerFocusable registers each tab via a
-    // SideEffect that only runs for COMPOSED children. A LazyRow leaves every off-screen
-    // tab (Skins / Advanced, past On-Screen) unregistered and unreachable, so
-    // the controller got stuck at the last visible tab. A plain Row composes them all;
-    // each selected chip's bringIntoView then scrolls it into view as the selector moves.
-    val sections = settingsSections().filterNot {
-        // General is redundant per-game (redirects to Performance); Info only makes
-        // sense for a specific game, so hide it in the global settings.
-        (gameSpecific && it.category == SettingsCategory.General) ||
-            (!gameSpecific && it.category == SettingsCategory.Info) ||
-            (gameSpecific && it.category == SettingsCategory.About)
-    }
-    Box(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Edge spacing belongs to the scrollable CONTENT, not its viewport. This
-            // lets the final chip scroll fully into view before the trailing inset.
-            Spacer(Modifier.size(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                sections.forEach { section ->
-                    val active = section.category == selected
-                    // Keep the SELECTED chip on-screen. controllerFocusable's bringIntoView
-                    // fires on FOCUS, but L1/R1 changes the selection without moving focus —
-                    // so past roughly Network the active tab scrolled off the right edge and
-                    // you were flicking blind. Requesting it whenever selection lands here
-                    // covers both the shoulder path and a touch tap.
-                    val bringIntoView = remember { BringIntoViewRequester() }
-                    LaunchedEffect(active) {
-                        if (active) runCatching { bringIntoView.bringIntoView() }
-                    }
-                    FilterChip(
-                        modifier = Modifier.height(36.dp)
-                            .bringIntoViewRequester(bringIntoView)
-                            .controllerFocusable(
-                                "settings.chip.${section.category.name}",
-                                RoundedCornerShape(11.dp),
-                                onConfirm = { onSelect(section.category) },
-                            ),
-                        selected = active,
-                        onClick = { onSelect(section.category) },
-                        label = { Text(str(section.titleKey), maxLines = 1, style = MaterialTheme.typography.labelLarge) },
-                        leadingIcon = {
-                            Box(Modifier.size(17.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    section.glyph,
-                                    fontSize = 13.sp,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(11.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color.Transparent,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            iconColor = MaterialTheme.colorScheme.primary,
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
-                }
-            }
-            Spacer(Modifier.size(8.dp))
-        }
-    }
-}
-
-private fun settingsSections() = listOf(
-    SettingsSection(SettingsCategory.General, "tab.app", "⌂"),
-    SettingsSection(SettingsCategory.Info, "tab.info", "ⓘ"),
-    SettingsSection(SettingsCategory.Performance, "tab.performance", "↯"),
-    SettingsSection(SettingsCategory.Graphics, "tab.renderer", "◫"),
-    SettingsSection(SettingsCategory.Audio, "tab.audio", "♫"),
-    SettingsSection(SettingsCategory.Controls, "tab.controls", "⌁"),
-    SettingsSection(SettingsCategory.Hotkeys, "tab.hotkeys", "⌘"),
-    // Skins sits with the control-related tabs rather than after On-Screen: it is controller
-    // artwork, so people look for it next to Controls and Shortcuts. Requested by Isshin.
-    SettingsSection(SettingsCategory.Skins, "tab.skins", "◈"),
-    SettingsSection(SettingsCategory.Network, "tab.network", "◎"),
-    SettingsSection(SettingsCategory.OnScreen, "tab.overlay", "⊕"),
-    SettingsSection(SettingsCategory.Advanced, "tab.fixes", "⌘"),
-    SettingsSection(SettingsCategory.Patches, "tab.patches", "✦"),
-)
 
 @Composable
 private fun CategoryContent(category: SettingsCategory, viewModel: SettingsViewModel) {

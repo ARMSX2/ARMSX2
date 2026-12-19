@@ -91,17 +91,6 @@ fun AudioTab(state: MutableState<Settings>) {
         )
         SettingsDivider()
         IntSliderRow(
-            label = str("audio.outputLatency.label"),
-            value = s.audio.audioOutputLatencyMs.coerceIn(5, 100),
-            min = 5,
-            max = 100,
-            description = str("audio.outputLatency.description"),
-            valueFormatter = { "$it ms" },
-            onChange = { apply(s.copy(audio = s.audio.copy(audioOutputLatencyMs = it))) },
-            field = "audioOutputLatencyMs",
-        )
-        SettingsDivider()
-        IntSliderRow(
             label = str("audio.fastForwardVolume.label"),
             value = s.audio.audioFastForwardVolume.coerceIn(0, 100),
             min = 0,
@@ -147,7 +136,7 @@ fun AudioTab(state: MutableState<Settings>) {
             field = "spu2LightweightMix",
         ) { apply(s.copy(audio = s.audio.copy(spu2LightweightMix = it))) }
 
-        MicrophoneSection(s, ::apply)
+
     }
 }
 
@@ -160,7 +149,7 @@ fun AudioTab(state: MutableState<Settings>) {
  * so the choice survives unplugging it; one that is not plugged in stays listed as not connected.
  */
 @Composable
-private fun MicrophoneSection(s: Settings, apply: (Settings) -> Unit) {
+internal fun MicrophoneSection(s: Settings, apply: (Settings) -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(MicDevices.granted(context)) }
     var devices by remember { mutableStateOf(MicDevices.list(context)) }
@@ -176,17 +165,20 @@ private fun MicrophoneSection(s: Settings, apply: (Settings) -> Unit) {
     SettingsDivider()
     SegmentedGridRow(
         label = str("audio.mic.label"),
-        options = listOf(str("common.off"), str("audio.mic.standard"), "SingStar"),
-        selectedIndex = s.audio.micType.coerceIn(0, 2),
-        columns = 3,
+        options = listOf(str("common.off"), str("audio.mic.standard"), "SingStar", str("network.emulateUsbKeyboard")),
+        selectedIndex = if (s.system.usbKeyboard) 3 else s.audio.micType.coerceIn(0, 2),
+        columns = 2,
         description = str("audio.mic.description"),
         onChange = {
-            apply(s.copy(audio = s.audio.copy(micType = it)))
-            if (it != 0 && !allowed) requestPermission { allowed = it }
+            apply(s.copy(
+                system = s.system.copy(usbKeyboard = it == 3),
+                audio = s.audio.copy(micType = if (it == 3) s.audio.micType else it),
+            ))
+            if (it in 1..2 && !allowed) requestPermission { allowed = it }
         },
     )
 
-    if (s.audio.micType == 0) return
+    if (s.audio.micType == 0 || s.system.usbKeyboard) return
 
     if (!allowed) {
         SettingsDivider()

@@ -90,6 +90,7 @@ internal fun ArcadeControlsSection(gameId: String?, pickGame: Boolean) {
 /** The layout shared by all arcade games: each pad button can be remapped to another pad button. */
 @Composable
 private fun GlobalLayoutRows() {
+    val resetRequested = remember { mutableStateOf(false) }
     val tick = remember { mutableIntStateOf(0) }
     val picking = remember { mutableStateOf<Int?>(null) }
     @Suppress("UNUSED_EXPRESSION")
@@ -110,10 +111,19 @@ private fun GlobalLayoutRows() {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             PickerButton(str("arcade.controls.reset"), "arcadectl:all:reset") {
-                ArcadeControls.reset(ArcadeControls.GLOBAL)
-                tick.intValue++
+                resetRequested.value = true
             }
         }
+    }
+    if (resetRequested.value) {
+        com.armsx2.ui.common.ConfirmOverlay(
+            title = str("arcade.controls.reset"),
+            message = str("controls.resetCabinetConfirm"),
+            onConfirm = { resetRequested.value = false; ArcadeControls.reset(ArcadeControls.GLOBAL); tick.intValue++ },
+            onDismiss = { resetRequested.value = false },
+            destructive = true,
+            idPrefix = "arcade-global-reset",
+        )
     }
     picking.value?.let { button ->
         val current = changes[button] ?: button
@@ -186,6 +196,7 @@ private fun ArcadeLayoutRows(gameId: String) {
         )
     }
     val changes = ArcadeControls.changes(gameId)
+    val resetRequested = remember(gameId) { mutableStateOf(false) }
     Column {
         ArcadeControls.buttons.forEach { button ->
             val fixed = layout.defaultJob(button)?.takeIf { it.fixed }
@@ -207,10 +218,19 @@ private fun ArcadeLayoutRows(gameId: String) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             PickerButton(str("arcade.controls.reset"), "arcadectl:reset") {
-                ArcadeControls.reset(gameId)
-                tick.intValue++
+                resetRequested.value = true
             }
         }
+    }
+    if (resetRequested.value) {
+        com.armsx2.ui.common.ConfirmOverlay(
+            title = str("arcade.controls.reset"),
+            message = str("controls.resetCabinetConfirm"),
+            onConfirm = { resetRequested.value = false; ArcadeControls.reset(gameId); tick.intValue++ },
+            onDismiss = { resetRequested.value = false },
+            destructive = true,
+            idPrefix = "arcade-reset",
+        )
     }
     picking.value?.let { button ->
         val current = ArcadeControls.jobOf(gameId, layout, button)

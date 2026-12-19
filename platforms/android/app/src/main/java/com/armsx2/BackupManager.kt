@@ -1,12 +1,14 @@
 package com.armsx2
 
 import android.content.Context
+import org.json.JSONObject
+import java.util.zip.ZipFile
+import java.util.zip.CRC32
 import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
@@ -113,39 +115,246 @@ object BackupManager {
 
     // ---- import ----------------------------------------------------------------------------
 
-    /** Blocking. Restores from [input]. The app must be restarted afterwards: preferences are read
-     *  once at startup, so a live process would keep serving the old values and then overwrite the
-     *  restored file on its next write. */
-    fun restore(context: Context, input: InputStream): BackupResult {
-        val root = File(MainActivityRuntime.assetCopyRoot(context))
-        val prefsDir = prefsDir(context)
-        var files = 0
-        return runCatching {
-            ZipInputStream(input.buffered()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    val name = e.name
-                    if (e.isDirectory || name == MANIFEST) { zip.closeEntry(); continue }
-                    val dest = when {
-                        name.startsWith(PREFS_DIR) -> File(prefsDir, name.removePrefix(PREFS_DIR))
-                        name.startsWith(FILES_DIR) -> File(root, name.removePrefix(FILES_DIR))
-                        else -> { zip.closeEntry(); continue }
+    class StagedRestore internal constructor(
+        internal val directory: File,
+        internal val entries: List<Pair<File, File>>,
+        internal val dataRoot: File,
+        internal val preferencesRoot: File,
+    ) : AutoCloseable {
+        val fileCount: Int get() = entries.size
+        override fun close() { directory.deleteRecursively() }
+    }
+
+    /** Validate the complete ZIP and extract every allowed file before touching live data. */
+    fun stageRestore(context: Context, input: InputStream): StagedRestore {
+        check(MainActivityRuntime.eState.value == EmuState.STOPPED)
+        val stage = java.nio.file.Files.createTempDirectory(context.filesDir.toPath(), "backup-restore-").toFile()
+        try {
+            val archive = File(stage, "archive.zip")
+            archive.outputStream().use { input.copyTo(it) }
+            val root = File(MainActivityRuntime.assetCopyRoot(context)).canonicalFile
+            val prefs = prefsDir(context).canonicalFile
+            val entries = mutableListOf<Pair<File, File>>()
+            val destinations = mutableSetOf<File>()
+            ZipFile(archive).use { zip ->
+                val manifest = zip.getEntry(MANIFEST) ?: error("Missing backup manifest")
+                require(manifest.size in 1..65536)
+                val manifestBytes = zip.getInputStream(manifest).use { it.readBytes() }
+                require(manifestBytes.size.toLong() == manifest.size &&
+                    CRC32().apply { update(manifestBytes) }.value == manifest.crc) { "Corrupt backup manifest" }
+                val metadata = JSONObject(manifestBytes.toString(Charsets.UTF_8))
+                require(metadata.optInt("schemaVersion") == 1) { "Unsupported backup version" }
+                val seen = mutableSetOf<String>()
+                for (entry in zip.entries()) {
+                    require(seen.add(entry.name)) { "Duplicate backup entry" }
+                    if (entry.name == MANIFEST || entry.isDirectory) continue
+                    val target = destinationFor(entry.name, prefs, root)
+                    require(destinations.add(target)) { "Duplicate restore destination" }
+                    require(!target.exists() || target.isFile) { "Restore destination is not a file" }
+                    val staged = File(stage, "entry-${entries.size}")
+                    val crc = CRC32()
+                    var size = 0L
+                    zip.getInputStream(entry).use { stream ->
+                        staged.outputStream().use { output ->
+                            val buffer = ByteArray(65536)
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                crc.update(buffer, 0, count)
+                                size += count
+                            }
+                        }
                     }
-                    // Zip-slip guard: a crafted entry name like "../../x" would otherwise write
-                    // anywhere the app can reach. Compare canonical paths, not the raw strings.
-                    val base = if (name.startsWith(PREFS_DIR)) prefsDir else root
-                    if (!dest.canonicalPath.startsWith(base.canonicalPath + File.separator)) {
-                        zip.closeEntry(); continue
-                    }
-                    dest.parentFile?.mkdirs()
-                    dest.outputStream().use { zip.copyTo(it) }
-                    files++
-                    zip.closeEntry()
+                    require(size == entry.size && crc.value == entry.crc) { "Corrupt backup entry" }
+                    if (entry.name.startsWith(PREFS_DIR)) validatePreferences(staged)
+                    entries += staged to target
                 }
             }
-            if (files == 0) BackupResult(false, "not an ARMSX2 backup")
-            else BackupResult(true, "$files files")
-        }.getOrElse { BackupResult(false, it.message ?: "restore failed") }
+            require(entries.isNotEmpty()) { "Empty backup" }
+            for (target in destinations) {
+                var parent = target.parentFile
+                while (parent != null) {
+                    require(parent !in destinations) { "Conflicting backup paths" }
+                    require(!parent.exists() || parent.isDirectory) { "Restore parent is not a directory" }
+                    parent = parent.parentFile
+                }
+            }
+            archive.delete()
+            return StagedRestore(stage, entries, root, prefs)
+        } catch (e: Exception) {
+            stage.deleteRecursively()
+            throw e
+        }
+    }
+
+    private fun validatePreferences(file: File) {
+        val parser = android.util.Xml.newPullParser()
+        parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+        file.inputStream().use { input ->
+            parser.setInput(input, null)
+            require(parser.nextTag() == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "map") {
+                "Invalid preferences file"
+            }
+            while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                require(parser.eventType != org.xmlpull.v1.XmlPullParser.DOCDECL)
+            }
+        }
+    }
+
+    internal fun destinationFor(name: String, prefs: File, root: File): File {
+        val parts = name.split('/')
+        require(parts.none { it.isBlank() || it == "." || it == ".." || '\\' in it })
+        val base = when (parts.first()) {
+            "prefs" -> {
+                require(parts.size == 2 && parts[1].endsWith(".xml"))
+                prefs
+            }
+            "files" -> {
+                require(parts.size >= 2)
+                require((parts.size == 2 && parts[1] in INCLUDED_FILES) ||
+                    (parts.size >= 3 && parts[1] in userDirectories))
+                root
+            }
+            else -> error("Unknown backup entry")
+        }
+        val target = File(base.canonicalFile, parts.drop(1).joinToString("/"))
+        require(target == target.canonicalFile)
+        require(target.path.startsWith(base.canonicalPath + File.separator))
+        return target
+    }
+
+    /**
+     * Install staged files using same-directory replacements. Prepare every replacement first;
+     * if an installation fails, restore the original files before returning. The caller holds
+     * MainActivityRuntime.beginDataRootChange() through installation and any immediate restart.
+     */
+    internal fun installRestoreReserved(context: Context, staged: StagedRestore): BackupResult {
+        data class Replacement(val target: File, val incoming: File, val original: File?)
+        val prepared = mutableListOf<Replacement>()
+        val installed = mutableListOf<Replacement>()
+        var rollbackFailed = false
+        return try {
+            check(MainActivityRuntime.eState.value == EmuState.STOPPED)
+            require(File(MainActivityRuntime.assetCopyRoot(context)).canonicalFile == staged.dataRoot) {
+                "Data folder changed after validation"
+            }
+            require(prefsDir(context).canonicalFile == staged.preferencesRoot)
+            for ((source, target) in staged.entries) {
+                require(target == target.canonicalFile)
+                require(!target.exists() || target.isFile)
+                val parent = requireNotNull(target.parentFile)
+                check(parent.isDirectory || parent.mkdirs())
+                val incoming = File.createTempFile(".restore-", ".new", parent)
+                var original: File? = null
+                try {
+                    if (target == File(staged.preferencesRoot, "ARMSX2.xml")) {
+                        writeLocalStoragePreferences(context, staged.dataRoot, source, incoming)
+                    } else {
+                        source.copyTo(incoming, overwrite = true)
+                    }
+                    if (target.exists()) {
+                        original = File.createTempFile(".restore-", ".old", parent)
+                        target.copyTo(original, overwrite = true)
+                    }
+                    prepared += Replacement(target, incoming, original)
+                } catch (e: Exception) {
+                    incoming.delete()
+                    original?.delete()
+                    throw e
+                }
+            }
+            check(MainActivityRuntime.eState.value == EmuState.STOPPED)
+            for (replacement in prepared) {
+                check(MainActivityRuntime.eState.value == EmuState.STOPPED)
+                check(replacement.incoming.renameTo(replacement.target)) { "Cannot replace ${replacement.target.name}" }
+                installed += replacement
+            }
+            BackupResult(true, "${installed.size} files")
+        } catch (e: Exception) {
+            for (replacement in installed.asReversed()) {
+                val restored = replacement.original?.renameTo(replacement.target) ?: replacement.target.delete()
+                if (!restored) rollbackFailed = true
+            }
+            BackupResult(false, if (rollbackFailed) "Restore failed; original copies retained beside affected files" else e.message ?: "restore failed")
+        } finally {
+            for (replacement in prepared) {
+                replacement.incoming.delete()
+                if (!rollbackFailed) replacement.original?.delete()
+            }
+            staged.close()
+        }
+    }
+
+    // The archive does not contain ROMs, BIOS dumps or Android URI grants. Keep the current
+    // installation's location choices, in particular the root into which the files were restored.
+    private fun writeLocalStoragePreferences(context: Context, dataRoot: File, source: File, target: File) {
+        val locationKeys = setOf("systemDir", "bios", "biosDir", "roms", "romsDirs", "romsDirsWithoutSubfolders", "setupComplete")
+        val local = MainActivityRuntime.prefs.all.filterKeys { it in locationKeys }.toMutableMap()
+        val internalRoot = (context.getExternalFilesDir(null) ?: context.dataDir).canonicalFile
+        if (dataRoot == internalRoot) local.remove("systemDir")
+        else local["systemDir"] = dataRoot.path
+
+        val parser = android.util.Xml.newPullParser()
+        val writer = android.util.Xml.newSerializer()
+        source.inputStream().use { input ->
+            target.outputStream().use { output ->
+                parser.setInput(input, null)
+                writer.setOutput(output, "UTF-8")
+                writer.startDocument("UTF-8", true)
+                require(parser.nextTag() == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "map")
+                writer.startTag(null, "map")
+                while (true) {
+                    when (parser.next()) {
+                        org.xmlpull.v1.XmlPullParser.START_TAG -> {
+                            if (parser.depth == 2 && parser.getAttributeValue(null, "name") in locationKeys) {
+                                val depth = parser.depth
+                                do {
+                                    require(parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT)
+                                } while (parser.eventType != org.xmlpull.v1.XmlPullParser.END_TAG || parser.depth != depth)
+                            } else {
+                                writer.startTag(null, parser.name)
+                                for (i in 0 until parser.attributeCount)
+                                    writer.attribute(null, parser.getAttributeName(i), parser.getAttributeValue(i))
+                            }
+                        }
+                        org.xmlpull.v1.XmlPullParser.TEXT -> writer.text(parser.text)
+                        org.xmlpull.v1.XmlPullParser.END_TAG -> {
+                            if (parser.depth == 1) break
+                            writer.endTag(null, parser.name)
+                        }
+                        org.xmlpull.v1.XmlPullParser.END_DOCUMENT -> error("Incomplete preferences map")
+                    }
+                }
+                for ((key, value) in local) {
+                    when (value) {
+                        is String -> writer.startTag(null, "string").attribute(null, "name", key).text(value).endTag(null, "string")
+                        is Boolean -> writer.startTag(null, "boolean").attribute(null, "name", key)
+                            .attribute(null, "value", value.toString()).endTag(null, "boolean")
+                        is Set<*> -> {
+                            writer.startTag(null, "set").attribute(null, "name", key)
+                            for (item in value.filterIsInstance<String>())
+                                writer.startTag(null, "string").text(item).endTag(null, "string")
+                            writer.endTag(null, "set")
+                        }
+                    }
+                }
+                writer.endTag(null, "map")
+                writer.endDocument()
+            }
+        }
+    }
+
+    /** Blocking compatibility entry point for callers already providing confirmation. */
+    fun restore(context: Context, input: InputStream): BackupResult {
+        if (!MainActivityRuntime.beginDataRootChange())
+            return BackupResult(false, "Stop the game before restoring")
+        return try {
+            runCatching { installRestoreReserved(context, stageRestore(context, input)) }
+                .getOrElse { BackupResult(false, it.message ?: "restore failed") }
+        } finally {
+            MainActivityRuntime.endDataRootChange()
+        }
     }
 
     fun suggestedName(context: Context): String =

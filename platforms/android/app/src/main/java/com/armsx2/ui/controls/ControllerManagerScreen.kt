@@ -50,6 +50,7 @@ import com.armsx2.ui.settings.controllerFocusable
 @Composable
 fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerViewModel = viewModel()) {
     val state = viewModel.state.value
+    val resetRequested = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.refresh() }
     DisposableEffect(viewModel) { onDispose(viewModel::cancelCapture) }
 
@@ -68,7 +69,7 @@ fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerView
                 title = str("tab.controls"),
                 subtitle = str("pad.editing.description"),
                 leading = { RoundAction("←", str("action.back"), onBack) },
-                actions = { RoundAction("↺", str("action.reset"), viewModel::resetPlayer) },
+                actions = { RoundAction("↺", str("action.reset"), { resetRequested.value = true }) },
             )
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val compact = maxWidth < 840.dp
@@ -89,6 +90,19 @@ fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerView
                 }
             }
         }
+    }
+
+    if (resetRequested.value) {
+        val player = str(if (state.player == 0) "pad.player1" else "pad.player2")
+        val scope = str(if (viewModel.gameTier(state.player) == null) "scope.global" else "scope.game")
+        com.armsx2.ui.common.ConfirmOverlay(
+            title = str("action.reset"),
+            message = str("controls.resetMappingConfirm").format(player, scope),
+            onConfirm = { resetRequested.value = false; viewModel.resetPlayer() },
+            onDismiss = { resetRequested.value = false },
+            destructive = true,
+            idPrefix = "controller-reset",
+        )
     }
 
     // No capture dialog. A Compose AlertDialog is a separate focused WINDOW that swallowed all
@@ -121,6 +135,10 @@ private fun ControllerOptions(
                 ChoiceRow(str("pad.section.padProfiles"), state.section == ControllerSection.Profiles, { viewModel.setSection(ControllerSection.Profiles) }, Modifier.controllerFocusable("controls.section.profiles", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Profiles) }))
                 ChoiceRow(str("tab.hotkeys"), state.section == ControllerSection.Hotkeys, { viewModel.setSection(ControllerSection.Hotkeys) }, Modifier.controllerFocusable("controls.section.hotkeys", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Hotkeys) }))
                 ChoiceRow(str("pad.section.axes"), state.section == ControllerSection.Axes, { viewModel.setSection(ControllerSection.Axes) }, Modifier.controllerFocusable("controls.section.axes", RoundedCornerShape(14.dp), onConfirm = { viewModel.setSection(ControllerSection.Axes) }))
+                ChoiceRow(str("pad.preview.title"), state.section == ControllerSection.Preview,
+                    { viewModel.setSection(ControllerSection.Preview) },
+                    Modifier.controllerFocusable("controls.section.preview", RoundedCornerShape(14.dp),
+                        onConfirm = { viewModel.setSection(ControllerSection.Preview) }))
             }
             if (!compact) Spacer(Modifier.weight(1f))
             SettingSwitchRow(
@@ -185,15 +203,26 @@ private fun ControllerBindings(state: ControllerManagerUiState, viewModel: Contr
                 ControllerSection.Profiles -> str("pad.section.padProfiles")
                 ControllerSection.Hotkeys -> str("hotkeys.header")
                 ControllerSection.Axes -> str("pad.section.axes")
+                ControllerSection.Preview -> str("pad.preview.title")
             },
             when (state.section) {
                 ControllerSection.Buttons -> str("pad.instruction.tapThenPress")
                 ControllerSection.Profiles -> str("pad.padProfiles.controlsInfo")
                 ControllerSection.Hotkeys -> str("hotkeys.help")
                 ControllerSection.Axes -> str("pad.axes.description")
+                ControllerSection.Preview -> str("pad.preview.holdB")
             },
         )
-        if (state.section == ControllerSection.Axes) {
+        if (state.section == ControllerSection.Preview) {
+            DisposableEffect(Unit) {
+                com.armsx2.input.ControllerPreviewState.open()
+                com.armsx2.input.ControllerPreviewState.onHeld = { viewModel.setSection(ControllerSection.Buttons) }
+                onDispose { com.armsx2.input.ControllerPreviewState.close() }
+            }
+            ControllerPreviewPanel(Modifier.fillMaxWidth())
+            val exit = { viewModel.setSection(ControllerSection.Buttons) }
+            ChoiceRow(str("action.back"), false, exit, Modifier.controllerFocusable("controls.preview.back", onConfirm = exit))
+        } else if (state.section == ControllerSection.Axes) {
             AxisMappingPanel(state.pads, Modifier.fillMaxWidth())
         } else if (state.section == ControllerSection.Profiles) {
             ProfilePanel(state, viewModel)

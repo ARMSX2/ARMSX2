@@ -10,6 +10,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import com.armsx2.config.ConfigStore
+import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.EmuState
+import kr.co.iefriends.pcsx2.NativeApp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.armsx2.config.Settings
@@ -52,32 +60,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
         modifier = Modifier
             .fillMaxWidth(),
     ) {
-        // Automatic performance tuning: when a game keeps missing frames, the core tries
-        // performance settings one at a time and keeps the ones that help, in that game's own
-        // settings. The per-game list of what it changed, and its Reset, sit under it.
-        ToggleRow(
-            label = str("perf.autoTune.label"),
-            value = s.emuCore.autoTune,
-            description = str("perf.autoTune.description"),
-            field = "autoTune",
-        ) { apply(s.copy(emuCore = s.emuCore.copy(autoTune = it))) }
-        AutoTuneSection(state)
-        if (InGameOverlay.editingGame) {
-            SettingsDivider()
-            ToggleRow(
-                label = str("perf.dynamicPacing.label"),
-                value = s.cpu.dynamicPacing,
-                description = str("perf.dynamicPacing.description"),
-                field = "dynamicPacing",
-            ) { apply(s.copy(cpu = s.cpu.copy(dynamicPacing = it))) }
-        }
-        SettingsDivider()
-        ToggleRow(
-            label = str("perf.panelSync.label"),
-            value = s.display.panelSync,
-            description = str("perf.panelSync.description"),
-            field = "panelSync",
-        ) { apply(s.copy(display = s.display.copy(panelSync = it))) }
+        SpeedGameRows(state)
         SettingsDivider()
         ToggleRow(
             label = str("perf.lowLatencyMode.label"),
@@ -88,76 +71,355 @@ fun PerformanceTab(state: MutableState<Settings>) {
             apply(s.copy(hwFixes = s.hwFixes.copy(vsyncQueueSize = if (enabled) 0 else 2)))
         }
         SettingsDivider()
-        // Speedhack profile presets. Equality against s.copy(...) means the
-        // segment auto-reflects "Custom" once the user tweaks any speedhack below.
-        run {
-            val safe = s.copy(
-                cpu = s.cpu.copy(
-                    eeCycleRate = 0,
-                    eeCycleSkip = 0,
-                    vu1Instant = true,
-                    vuFlagHack = true,
-                    intcStat = true,
-                    waitLoop = true,
-                    fastCDVD = false,
-                ),
-                display = s.display.copy(
-                    hwRov = false,
-                ),
-                graphics = s.graphics.copy(
-                    // Restore the GPU-quality levers the Fast/Low-End presets lower, so
-                    // Optimal is a COMPLETE reset to recommended defaults — not just the
-                    // speedhacks (e.g. Texture Preloading back to Full, blending to Basic).
-                    // Resolution is left as-is so upscalers aren't dropped to native.
-                    accurateBlendingUnit = 1,
-                    hwMipmap = true,
-                    texturePreloading = 2,
-                ),
-            )
-            // Fast = speed-first: EE cycle skip + fast CDVD, plus render-side wins
-            // that are safe for most games (native resolution + Basic blending).
-            val fast = s.copy(
-                cpu = s.cpu.copy(
-                    eeCycleRate = 0,
-                    eeCycleSkip = 2,
-                    vu1Instant = true,
-                    vuFlagHack = true,
-                    intcStat = true,
-                    waitLoop = true,
-                    fastCDVD = true,
-                ),
-                output = s.output.copy(
-                    upscaleFloat = 1.0f,
-                ),
-                graphics = s.graphics.copy(
-                    accurateBlendingUnit = 1,
-                ),
-            )
-            // Low-End = every cheap GPU/CPU lever. Built from the shared Settings.lowEndPreset.
-            // None of the presets touch the thread choices; the core's thread placement owns them.
-            val lowEnd = Settings.lowEndPreset(
-                s.copy(
-                    cpu = s.cpu.copy(
-                        eeCycleRate = 0,
-                        vu1Instant = true,
-                        vuFlagHack = true,
-                        intcStat = true,
-                        waitLoop = true,
-                        fastCDVD = true,
-                    ),
-                ),
-            )
-            // -1 = no preset matches (custom): no segment highlighted.
-            val idx = when (s) { safe -> 0; fast -> 1; lowEnd -> 2; else -> -1 }
+        CollapsibleSection(str("perf.speedhacks.title"), initiallyExpanded = true) {
             SegmentedRow(
-                label = str("perf.speedhackProfile.label"),
-                options = listOf(str("perf.speedhackProfile.optimal"), str("perf.speedhackProfile.fast"), str("perf.speedhackProfile.lowEnd")),
-                selectedIndex = idx,
-                onChange = { when (it) { 0 -> apply(safe); 1 -> apply(fast); 2 -> apply(lowEnd) } },
+                label = str("perf.eeFpuRoundMode.label"),
+                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
+                selectedIndex = s.emuCore.eeFpuRoundMode.coerceIn(0, 3),
+                description = str("perf.eeFpuRoundMode.description"),
+                onChange = { apply(s.copy(emuCore = s.emuCore.copy(eeFpuRoundMode = it))) },
+                field = "eeFpuRoundMode",
+            )
+            SettingsDivider()
+            SegmentedRow(
+                label = str("perf.vu0RoundMode.label"),
+                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
+                selectedIndex = s.emuCore.vu0RoundMode.coerceIn(0, 3),
+                description = str("perf.vu0RoundMode.description"),
+                onChange = { apply(s.copy(emuCore = s.emuCore.copy(vu0RoundMode = it))) },
+                field = "vu0RoundMode",
+            )
+            SettingsDivider()
+            SegmentedRow(
+                label = str("perf.vu1RoundMode.label"),
+                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
+                selectedIndex = s.emuCore.vu1RoundMode.coerceIn(0, 3),
+                description = str("perf.vu1RoundMode.description"),
+                onChange = { apply(s.copy(emuCore = s.emuCore.copy(vu1RoundMode = it))) },
+                field = "vu1RoundMode",
+            )
+            SettingsDivider()
+            CollapsibleSection(str("speed.emulationSpeed"), initiallyExpanded = true) {
+                ToggleRow(str("perf.frameLimit.label"), s.frameLimit.frameLimitEnable, field = "frameLimitEnable") {
+                    apply(s.copy(frameLimit = s.frameLimit.copy(frameLimitEnable = it)))
+                }
+                IntSliderRow(
+                    label = str("speed.normalSpeed"),
+                    value = s.frameLimit.nominalSpeedPercent.coerceIn(10, 1000),
+                    min = 10,
+                    max = 1000,
+                    description = str("perf.speedLimit.description"),
+                    valueFormatter = { "$it%" },
+                    onChange = { apply(s.copy(frameLimit = s.frameLimit.copy(nominalSpeedPercent = it))) },
+                    field = "nominalSpeedPercent",
+                )
+                DescribedActionRow("speed:normal-reset", str("speed.resetNormalSpeed"), str("speed.resetNormalSpeed.description")) {
+                    apply(s.copy(frameLimit = s.frameLimit.copy(nominalSpeedPercent = 100)))
+                }
+            }
+            CollapsibleSection(str("speed.frameTiming"), initiallyExpanded = true) {
+                DisplayFrameCap(state)
+            }
+            SettingsDivider()
+            // Per-region emulated vsync rate (PCSX2 EmuCore/GS FramerateNTSC / FrameratePAL)
+            // — the PS2 refresh the game targets. Defaults 60/50 Hz (true 59.94/50.00).
+            // Speed Limit % is relative to this; this is the rate, not a display cap.
+            IntSliderRow(
+                label = str("perf.ntscFramerate.label"),
+                value = s.output.framerateNtsc.roundToInt().coerceIn(20, 75),
+                min = 20,
+                max = 75,
+                description = str("perf.ntscFramerate.description"),
+                // The true PS2 NTSC rate is 59.94 Hz, which rounds to the "60" stop.
+                // Label that stop honestly and snap it to the exact default, so the
+                // canonical rate stays recoverable (an integer slider can't dial 59.94).
+                valueFormatter = { if (it == 60) "59.94 Hz" else "$it Hz" },
+                onReset = { apply(s.copy(output = s.output.copy(framerateNtsc = 59.94f))) },
+                onChange = { apply(s.copy(output = s.output.copy(framerateNtsc = if (it == 60) 59.94f else it.toFloat()))) },
+                field = "framerateNtsc",
+            )
+            SettingsDivider()
+            IntSliderRow(
+                label = str("perf.palFramerate.label"),
+                value = s.output.frameratePal.roundToInt().coerceIn(20, 75),
+                min = 20,
+                max = 75,
+                description = str("perf.palFramerate.description"),
+                valueFormatter = { "$it Hz" },
+                onReset = { apply(s.copy(output = s.output.copy(frameratePal = 50f))) },
+                onChange = { apply(s.copy(output = s.output.copy(frameratePal = it.toFloat()))) },
+                field = "frameratePal",
+            )
+
+        }
+        // Frame generation. Its own group above the speedhacks because it is not one: it
+        // changes what is PRESENTED, not what is emulated, and it is the only row here that
+        // depends on a file the user has to supply. Github flavour only — the section
+        // returns immediately when BuildConfig.LSFG is false.
+        SettingsDivider()
+        com.armsx2.ui.common.LsfgSection(
+            enabled = s.graphics.lsfgEnabled,
+            multiplier = s.graphics.lsfgMultiplier,
+            dllPath = s.graphics.lsfgDllPath,
+            performance = s.graphics.lsfgPerformance,
+            fp16 = s.graphics.lsfgFp16,
+            model = s.graphics.lsfgModel,
+            onModel = { m -> apply(s.copy(graphics = s.graphics.copy(lsfgModel = m))) },
+            flowScale = s.graphics.lsfgFlowScale,
+            targetRate = s.graphics.lsfgTargetRate,
+        ) { on, mult, dll, perf, flow, target, half ->
+            apply(s.copy(
+                graphics = s.graphics.copy(
+                    lsfgEnabled = on,
+                    lsfgMultiplier = mult,
+                    lsfgDllPath = dll,
+                    lsfgPerformance = perf,
+                    lsfgFp16 = half,
+                    lsfgFlowScale = flow,
+                    lsfgTargetRate = target,
+                ),
+            ))
+        }
+
+        SettingsDivider()
+        CollapsibleSection(str("perf.advancedSpeedhacks.title")) {
+            Spacer(Modifier.height(8.dp))
+            // The lag bound is advanced: only the usual choices are offered, and a value the file holds
+            // that is not one of them shows the nearest (the core clamps it to 4096..9830400, two frames, anyway).
+            val lagChoices = IOP_THREAD_LAG_CHOICES
+            SegmentedRow(
+                label = str("perf.hack.iopThreadLag"),
+                options = lagChoices.map { it.toString() },
+                selectedIndex = lagChoices.indices.minByOrNull { kotlin.math.abs(lagChoices[it] - s.cpu.iopThreadLag) } ?: 1,
+                description = str("perf.hack.iopThreadLag.desc"),
+                field = "iopThreadLag",
+            ) { apply(s.copy(cpu = s.cpu.copy(iopThreadLag = lagChoices[it]))) }
+            ToggleRow(str("perf.hack.instantVu1"), s.cpu.vu1Instant, description = str("perf.hack.instantVu1.desc"), field = "vu1Instant") { apply(s.copy(cpu = s.cpu.copy(vu1Instant = it))) }
+            ToggleRow(str("perf.hack.vuFlagHack"), s.cpu.vuFlagHack, description = str("perf.hack.vuFlagHack.desc"), field = "vuFlagHack") { apply(s.copy(cpu = s.cpu.copy(vuFlagHack = it))) }
+            ToggleRow(str("perf.hack.fastCdvd"), s.cpu.fastCDVD, description = str("perf.hack.fastCdvd.desc"), field = "fastCDVD") { apply(s.copy(cpu = s.cpu.copy(fastCDVD = it))) }
+            ToggleRow(str("perf.hack.intcStat"), s.cpu.intcStat, description = str("perf.hack.intcStat.desc"), field = "intcStat") { apply(s.copy(cpu = s.cpu.copy(intcStat = it))) }
+            ToggleRow(str("perf.hack.waitLoop"), s.cpu.waitLoop, description = str("perf.hack.waitLoop.desc"), field = "waitLoop") { apply(s.copy(cpu = s.cpu.copy(waitLoop = it))) }
+            ToggleRow(str("perf.hack.skipDupeFrames"), s.emuCore.skipDuplicateFrames, description = str("perf.hack.skipDupeFrames.desc"), field = "skipDuplicateFrames") { apply(s.copy(emuCore = s.emuCore.copy(skipDuplicateFrames = it))) }
+        }
+    }
+}
+
+
+@Composable
+internal fun SpeedGameRows(state: MutableState<Settings>, deviceClocks: @Composable () -> Unit = {}) {
+    val s = state.value
+    fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
+
+    CollapsibleSection(str("speed.gamePerformance"), initiallyExpanded = true) {
+        ToggleRow(
+            label = str("speed.automaticTuning"),
+            value = s.emuCore.autoTune,
+            description = str("perf.autoTune.description"),
+            field = "autoTune",
+        ) { apply(s.copy(emuCore = s.emuCore.copy(autoTune = it))) }
+        if (InGameOverlay.editingGame) DynamicPacingRow(state)
+        ToggleRow(
+            label = str("perf.panelSync.label"),
+            value = s.display.panelSync,
+            description = str("perf.panelSync.description"),
+            field = "panelSync",
+        ) { apply(s.copy(display = s.display.copy(panelSync = it))) }
+    }
+    CollapsibleSection(str("speed.eeTiming"), initiallyExpanded = true) {
+            IntSliderRow(
+                label = str("perf.eeCycleRate.label"),
+                value = s.cpu.eeCycleRate,
+                min = -3,
+                max = 3,
+                description = str("perf.eeCycleRate.description"),
+                valueFormatter = { rate ->
+                    when (rate) {
+                        -3 -> "50%"
+                        -2 -> "60%"
+                        -1 -> "75%"
+                        0 -> "100%"
+                        1 -> "130%"
+                        2 -> "180%"
+                        3 -> "300%"
+                        else -> "$rate"
+                    }
+                },
+                onChange = { apply(s.copy(cpu = s.cpu.copy(eeCycleRate = it))) },
+                field = "eeCycleRate",
+            )
+            SettingsDivider()
+            IntSliderRow(
+                label = str("perf.eeCycleSkip.label"),
+                value = s.cpu.eeCycleSkip,
+                min = 0,
+                max = 3,
+                description = str("pause.skipWarning"),
+                onChange = { apply(s.copy(cpu = s.cpu.copy(eeCycleSkip = it))) },
+                field = "eeCycleSkip",
+            )
+    }
+    AutoTuneSection(state)
+    deviceClocks()
+    CollapsibleSection(str("speed.threads"), initiallyExpanded = true) {
+            SegmentedRow(
+                label = str("renderer.gsBackThread.label"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.display.gsSplitChoice,
+                description = str("renderer.gsSplit.description"),
+                field = "gsSplitChoice",
+            ) { apply(s.copy(display = s.display.copy(gsSplitChoice = it))) }
+            SegmentedRow(
+                label = str("perf.hack.vu1Thread"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.cpu.vu1ThreadChoice,
+                description = str("perf.hack.vu1Thread.desc"),
+                field = "vu1ThreadChoice",
+            ) { apply(s.copy(cpu = s.cpu.copy(vu1ThreadChoice = it))) }
+            SegmentedRow(
+                label = str("perf.hack.iopThread"),
+                options = threadChoiceOptions(),
+                selectedIndex = s.cpu.iopThreadChoice,
+                description = str("perf.hack.iopThreadChoice.desc"),
+                field = "iopThreadChoice",
+            ) { apply(s.copy(cpu = s.cpu.copy(iopThreadChoice = it))) }
+            ToggleRow(str("perf.hack.vuAot"), s.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") { apply(s.copy(cpu = s.cpu.copy(vuAot = it))) }
+    }
+}
+
+@Composable
+private fun DynamicPacingRow(state: MutableState<Settings>) {
+    val serial = InGameOverlay.currentSerial.value ?: return
+    var selected by remember(serial, state.value) { androidx.compose.runtime.mutableIntStateOf(
+        ConfigStore.loadOverrides(serial)?.let { if (!it.has("dynamicPacing")) 0 else if (it.optBoolean("dynamicPacing")) 1 else 2 } ?: 0
+    ) }
+    SegmentedRow(
+        label = str("perf.dynamicPacing.label"),
+        options = listOf(str("speed.followGameDatabase"), str("common.on"), str("common.off")),
+        selectedIndex = selected,
+        description = str("perf.dynamicPacing.description"),
+        field = "dynamicPacing",
+    ) { choice ->
+        if (!InGameOverlay.editingGame || InGameOverlay.currentSerial.value != serial || choice == selected) return@SegmentedRow
+        val stored = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
+        if (choice == 0) stored.remove("dynamicPacing")
+        else stored.put("dynamicPacing", choice == 1)
+        // An explicit override changes ownership even when its value matches the database.
+        if (choice != 0 && state.value.emuCore.autoTune) stored.put("autoTune", false)
+        ConfigStore.saveOverrides(serial, stored)
+        val resolved = ConfigStore.resolveForGame(serial)
+        if (MainActivityRuntime.nativeReady.value) {
+            if (MainActivityRuntime.eState.value == EmuState.STOPPED) {
+                resolved.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
+            } else {
+                resolved.applyToRunningGame(serial, pacingOnly = resolved.emuCore.autoTune == state.value.emuCore.autoTune)
+            }
+        }
+        selected = choice
+        state.value = ConfigStore.resolveForDisplay(serial)
+        InGameOverlay.settingsState.value = state.value
+    }
+}
+
+internal fun effectiveFrameCapChoices(videoRate: Float): List<Int> =
+    listOf(0) + (1..120).filter { videoRate.isFinite() && it < videoRate - 0.5f }
+
+@Composable
+private fun DisplayFrameCap(state: MutableState<Settings>) {
+    val s = state.value
+    val videoRate by produceState(0f, MainActivityRuntime.eState.value) {
+        while (true) {
+            value = if (MainActivityRuntime.nativeReady.value && MainActivityRuntime.eState.value != EmuState.STOPPED)
+                runCatching { NativeApp.getNominalFrameRate() }.getOrDefault(0f)
+            else minOf(state.value.output.frameratePal, state.value.output.framerateNtsc)
+            delay(500)
+        }
+    }
+    val choices = effectiveFrameCapChoices(videoRate)
+    val cap = s.frameLimit.fpsLimit
+    if (cap > 0 && cap !in choices) HelpText(str("speed.ineffectiveCap").format(cap))
+    val selected = choices.indexOf(cap)
+    val off = str("common.off")
+    if (choices.size > 1) IntSliderRow(
+        label = str("speed.displayCap"),
+        value = if (selected < 0) 0 else cap,
+        min = 0,
+        max = choices.last().coerceAtLeast(1),
+        description = str("speed.displayCap.description"),
+        valueFormatter = { if (it == 0) off else "$it FPS" },
+        onChange = { if (it in choices) InGameOverlay.saveSettings(state.value.copy(frameLimit = state.value.frameLimit.copy(fpsLimit = it))) },
+        field = "fpsLimit",
+    )
+    IntSliderRow(
+        label = str("speed.fixedSkip"),
+        value = s.frameLimit.frameSkip.coerceIn(0, 5),
+        min = 0,
+        max = 5,
+        description = str("speed.fixedSkip.description"),
+        valueFormatter = { if (it == 0) off else "$it" },
+        onChange = { InGameOverlay.saveSettings(state.value.copy(frameLimit = state.value.frameLimit.copy(frameSkip = it))) },
+        field = "frameSkip",
+    )
+}
+
+@Composable
+internal fun DevicePerformanceRows() {
+        // ---- Sustained Performance (#128) ---------------------------------------
+        // Asks Android to hold a steady, thermally-sustainable clock instead of
+        // boost-then-throttle. Better for long sessions on handhelds, but it CAPS the
+        // peak clock so peak-hungry games can lose fps — a user choice, default Off.
+        // Global pref, applied at launch (MainActivityRuntime.onCreate) and live here via the window.
+        if (android.os.Build.VERSION.SDK_INT >= 24 && (androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isSustainedPerformanceModeSupported == true) {
+            val sustained = remember { androidx.compose.runtime.mutableStateOf(com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean("ui.sustainedPerf", false)) }
+            SegmentedRow(
+                label = str("perf.sustainedPerformance.label"),
+                options = listOf(str("common.off"), str("common.on")),
+                selectedIndex = if (sustained.value) 1 else 0,
+                description = str("perf.sustainedPerformance.description") +
+                    if (com.armsx2.runtime.AynClocks.capping()) "\n\n" + str("underclock.sustainedNote") else "",
+                onChange = {
+                    val on = it == 1
+                    sustained.value = on
+                    com.armsx2.runtime.MainActivityRuntime.prefs.edit {
+                        putBoolean(
+                            "ui.sustainedPerf",
+                            on
+                        )
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                        runCatching {
+                            (com.armsx2.runtime.MainActivityRuntime.surface.value?.context as? android.app.Activity)
+                                ?.window?.setSustainedPerformanceMode(on)
+                        }
+                    }
+                },
             )
         }
-        HelpText(str("perf.speedhackProfile.help"))
-        SettingsDivider()
+        // ---- CPU clock hint (ADPF) ---------------------------------------------
+        // PerformanceHintManager: reports the per-frame CPU work to the OS scheduler so it can
+        // raise the EE/GS/MTVU threads' CPU frequency toward the frame deadline, countering the
+        // DVFS governor under-clocking emulation's bursty load. EXPERIMENTAL, default OFF.
+        // No-op below API 33. Applied at launch (MainActivityRuntime) + live here.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val adpf = remember { androidx.compose.runtime.mutableStateOf(com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean("ui.adpf", false)) }
+            SegmentedRow(
+                label = str("perf.adpf.label"),
+                options = listOf(str("common.off"), str("common.on")),
+                selectedIndex = if (adpf.value) 1 else 0,
+                description = str("perf.adpf.description"),
+                onChange = {
+                    val on = it == 1
+                    adpf.value = on
+                    com.armsx2.runtime.MainActivityRuntime.prefs.edit { putBoolean("ui.adpf", on) }
+                    runCatching { kr.co.iefriends.pcsx2.NativeApp.setAdpfEnabled(on) }
+                },
+            )
+        }
+}
+
+@Composable
+internal fun SpeedOutputRows(state: MutableState<Settings>) {
+    val s = state.value
+    fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
         // ---- Display Resolution (HW scaler), NetherSX2-style ----------------
         // Shrinks the game's OUTPUT surface (hardware-composer upscales to the
         // screen) to cut GPU present cost, heat and battery. Global pref (not a
@@ -200,91 +462,12 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 field = "screenResOverride",
             )
         }
-        // ---- Sustained Performance (#128) ---------------------------------------
-        // Asks Android to hold a steady, thermally-sustainable clock instead of
-        // boost-then-throttle. Better for long sessions on handhelds, but it CAPS the
-        // peak clock so peak-hungry games can lose fps — a user choice, default Off.
-        // Global pref, applied at launch (MainActivityRuntime.onCreate) and live here via the window.
-        run {
-            val sustained = remember { androidx.compose.runtime.mutableStateOf(com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean("ui.sustainedPerf", false)) }
-            SegmentedRow(
-                label = str("perf.sustainedPerformance.label"),
-                options = listOf(str("common.off"), str("common.on")),
-                selectedIndex = if (sustained.value) 1 else 0,
-                description = str("perf.sustainedPerformance.description") +
-                    if (com.armsx2.runtime.AynClocks.capping()) "\n\n" + str("underclock.sustainedNote") else "",
-                onChange = {
-                    val on = it == 1
-                    sustained.value = on
-                    com.armsx2.runtime.MainActivityRuntime.prefs.edit {
-                        putBoolean(
-                            "ui.sustainedPerf",
-                            on
-                        )
-                    }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-                        runCatching {
-                            (com.armsx2.runtime.MainActivityRuntime.surface.value?.context as? android.app.Activity)
-                                ?.window?.setSustainedPerformanceMode(on)
-                        }
-                    }
-                },
-            )
-        }
-        // ---- CPU clock hint (ADPF) ---------------------------------------------
-        // PerformanceHintManager: reports the per-frame CPU work to the OS scheduler so it can
-        // raise the EE/GS/MTVU threads' CPU frequency toward the frame deadline, countering the
-        // DVFS governor under-clocking emulation's bursty load. EXPERIMENTAL, default OFF.
-        // No-op below API 33. Applied at launch (MainActivityRuntime) + live here.
-        run {
-            val adpf = remember { androidx.compose.runtime.mutableStateOf(com.armsx2.runtime.MainActivityRuntime.prefs.getBoolean("ui.adpf", false)) }
-            SegmentedRow(
-                label = str("perf.adpf.label"),
-                options = listOf(str("common.off"), str("common.on")),
-                selectedIndex = if (adpf.value) 1 else 0,
-                description = str("perf.adpf.description"),
-                onChange = {
-                    val on = it == 1
-                    adpf.value = on
-                    com.armsx2.runtime.MainActivityRuntime.prefs.edit { putBoolean("ui.adpf", on) }
-                    runCatching { kr.co.iefriends.pcsx2.NativeApp.setAdpfEnabled(on) }
-                },
-            )
-        }
-        SettingsDivider()
-        CollapsibleSection(str("perf.speedhacks.title"), initiallyExpanded = true) {
-            IntSliderRow(
-                label = str("perf.eeCycleRate.label"),
-                value = s.cpu.eeCycleRate,
-                min = -3,
-                max = 3,
-                description = str("perf.eeCycleRate.description"),
-                valueFormatter = { rate ->
-                    when (rate) {
-                        -3 -> "50%"
-                        -2 -> "60%"
-                        -1 -> "75%"
-                        0 -> "100%"
-                        1 -> "130%"
-                        2 -> "180%"
-                        3 -> "300%"
-                        else -> "$rate"
-                    }
-                },
-                onChange = { apply(s.copy(cpu = s.cpu.copy(eeCycleRate = it))) },
-                field = "eeCycleRate",
-            )
-            SettingsDivider()
-            IntSliderRow(
-                label = str("perf.eeCycleSkip.label"),
-                value = s.cpu.eeCycleSkip,
-                min = 0,
-                max = 3,
-                description = str("perf.eeCycleSkip.description"),
-                onChange = { apply(s.copy(cpu = s.cpu.copy(eeCycleSkip = it))) },
-                field = "eeCycleSkip",
-            )
-            SettingsDivider()
+}
+
+@Composable
+internal fun SpeedClampingRows(state: MutableState<Settings>) {
+    val s = state.value
+    fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
             // Recompiler float-clamping accuracy (PCSX2 parity). Higher = more
             // accurate float handling (fixes SPS / missing geometry / VU glitches)
             // at a speed cost. Needs a recompiler reset, so restart the game.
@@ -315,164 +498,4 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 field = "vu1ClampMode",
             )
             SettingsDivider()
-            SegmentedRow(
-                label = str("perf.eeFpuRoundMode.label"),
-                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
-                selectedIndex = s.emuCore.eeFpuRoundMode.coerceIn(0, 3),
-                description = str("perf.eeFpuRoundMode.description"),
-                onChange = { apply(s.copy(emuCore = s.emuCore.copy(eeFpuRoundMode = it))) },
-                field = "eeFpuRoundMode",
-            )
-            SettingsDivider()
-            SegmentedRow(
-                label = str("perf.vu0RoundMode.label"),
-                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
-                selectedIndex = s.emuCore.vu0RoundMode.coerceIn(0, 3),
-                description = str("perf.vu0RoundMode.description"),
-                onChange = { apply(s.copy(emuCore = s.emuCore.copy(vu0RoundMode = it))) },
-                field = "vu0RoundMode",
-            )
-            SettingsDivider()
-            SegmentedRow(
-                label = str("perf.vu1RoundMode.label"),
-                options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop")),
-                selectedIndex = s.emuCore.vu1RoundMode.coerceIn(0, 3),
-                description = str("perf.vu1RoundMode.description"),
-                onChange = { apply(s.copy(emuCore = s.emuCore.copy(vu1RoundMode = it))) },
-                field = "vu1RoundMode",
-            )
-            SettingsDivider()
-            // Speed Limit % — caps emulation speed as a % of native (100 = full speed).
-            // Arbitrary value; default stays 100. Affects audio pitch / timing / RA.
-            IntSliderRow(
-                label = str("perf.speedLimit.label"),
-                value = s.frameLimit.nominalSpeedPercent.coerceIn(10, 1000),
-                min = 10,
-                max = 1000,
-                description = str("perf.speedLimit.description"),
-                valueFormatter = { "$it%" },
-                onChange = { apply(s.copy(frameLimit = s.frameLimit.copy(nominalSpeedPercent = it))) },
-                field = "nominalSpeedPercent",
-            )
-            SettingsDivider()
-            // Display FPS Cap — caps the PRESENTED frame rate independently of Speed %.
-            // The GS thread paces presents (accumulator) to hold ANY target rate while
-            // emulation runs full speed (no slowdown). Arbitrary value; 0 = off.
-            IntSliderRow(
-                label = str("perf.displayFpsCap.label"),
-                value = s.frameLimit.fpsLimit.coerceIn(0, 60),
-                min = 0,
-                max = 60,
-                description = str("perf.displayFpsCap.description"),
-                valueFormatter = { if (it == 0) com.armsx2.i18n.I18n.get("common.off") else "$it fps" },
-                onChange = { apply(s.copy(frameLimit = s.frameLimit.copy(fpsLimit = it))) },
-                field = "fpsLimit",
-            )
-            SettingsDivider()
-            // Per-region emulated vsync rate (PCSX2 EmuCore/GS FramerateNTSC / FrameratePAL)
-            // — the PS2 refresh the game targets. Defaults 60/50 Hz (true 59.94/50.00).
-            // Speed Limit % is relative to this; this is the rate, not a display cap.
-            IntSliderRow(
-                label = str("perf.ntscFramerate.label"),
-                value = s.output.framerateNtsc.roundToInt().coerceIn(20, 75),
-                min = 20,
-                max = 75,
-                description = str("perf.ntscFramerate.description"),
-                // The true PS2 NTSC rate is 59.94 Hz, which rounds to the "60" stop.
-                // Label that stop honestly and snap it to the exact default, so the
-                // canonical rate stays recoverable (an integer slider can't dial 59.94).
-                valueFormatter = { if (it == 60) "59.94 Hz" else "$it Hz" },
-                onChange = { apply(s.copy(output = s.output.copy(framerateNtsc = if (it == 60) 59.94f else it.toFloat()))) },
-                field = "framerateNtsc",
-            )
-            SettingsDivider()
-            IntSliderRow(
-                label = str("perf.palFramerate.label"),
-                value = s.output.frameratePal.roundToInt().coerceIn(20, 75),
-                min = 20,
-                max = 75,
-                description = str("perf.palFramerate.description"),
-                valueFormatter = { "$it Hz" },
-                onChange = { apply(s.copy(output = s.output.copy(frameratePal = it.toFloat()))) },
-                field = "frameratePal",
-            )
-            SettingsDivider()
-            IntSliderRow(
-                label = str("perf.frameSkip.label"),
-                value = s.frameLimit.frameSkip,
-                min = 0,
-                max = 5,
-                description = str("perf.frameSkip.description"),
-                valueFormatter = { if (it == 0) com.armsx2.i18n.I18n.get("common.off") else "Skip $it" },
-                onChange = { apply(s.copy(frameLimit = s.frameLimit.copy(frameSkip = it))) },
-                field = "frameSkip",
-            )
-        }
-        // Frame generation. Its own group above the speedhacks because it is not one: it
-        // changes what is PRESENTED, not what is emulated, and it is the only row here that
-        // depends on a file the user has to supply.
-        SettingsDivider()
-        com.armsx2.ui.common.LsfgSection(
-            enabled = s.graphics.lsfgEnabled,
-            multiplier = s.graphics.lsfgMultiplier,
-            dllPath = s.graphics.lsfgDllPath,
-            performance = s.graphics.lsfgPerformance,
-            fp16 = s.graphics.lsfgFp16,
-            flowScale = s.graphics.lsfgFlowScale,
-            targetRate = s.graphics.lsfgTargetRate,
-            model = s.graphics.lsfgModel,
-            onModel = { m -> apply(s.copy(graphics = s.graphics.copy(lsfgModel = m))) },
-        ) { on, mult, dll, perf, flow, target, half ->
-            apply(s.copy(
-                graphics = s.graphics.copy(
-                    lsfgEnabled = on,
-                    lsfgMultiplier = mult,
-                    lsfgDllPath = dll,
-                    lsfgPerformance = perf,
-                    lsfgFp16 = half,
-                    lsfgFlowScale = flow,
-                    lsfgTargetRate = target,
-                ),
-            ))
-        }
-
-        SettingsDivider()
-        CollapsibleSection(str("perf.advancedSpeedhacks.title")) {
-            Spacer(Modifier.height(8.dp))
-            SegmentedRow(
-                label = str("perf.hack.vu1Thread"),
-                options = threadChoiceOptions(),
-                selectedIndex = s.cpu.vu1ThreadChoice,
-                description = str("perf.hack.vu1Thread.desc"),
-                field = "vu1ThreadChoice",
-            ) { apply(s.copy(cpu = s.cpu.copy(vu1ThreadChoice = it))) }
-            SegmentedRow(
-                label = str("perf.hack.iopThread"),
-                options = threadChoiceOptions(),
-                selectedIndex = s.cpu.iopThreadChoice,
-                description = str("perf.hack.iopThreadChoice.desc"),
-                field = "iopThreadChoice",
-            ) { apply(s.copy(cpu = s.cpu.copy(iopThreadChoice = it))) }
-            // The lag bound is advanced: only the usual choices are offered, and a value the file holds
-            // that is not one of them shows the nearest (the core clamps it to 4096..9830400, two frames, anyway).
-            val lagChoices = IOP_THREAD_LAG_CHOICES
-            SegmentedRow(
-                label = str("perf.hack.iopThreadLag"),
-                options = lagChoices.map { it.toString() },
-                selectedIndex = lagChoices.indices.minByOrNull { kotlin.math.abs(lagChoices[it] - s.cpu.iopThreadLag) } ?: 1,
-                description = str("perf.hack.iopThreadLag.desc"),
-                field = "iopThreadLag",
-            ) { apply(s.copy(cpu = s.cpu.copy(iopThreadLag = lagChoices[it]))) }
-            ToggleRow(str("perf.hack.vuAot"), s.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") { apply(s.copy(cpu = s.cpu.copy(vuAot = it))) }
-            ToggleRow(str("perf.hack.instantVu1"), s.cpu.vu1Instant, description = str("perf.hack.instantVu1.desc"), field = "vu1Instant") { apply(s.copy(cpu = s.cpu.copy(vu1Instant = it))) }
-            ToggleRow(str("perf.hack.vuFlagHack"), s.cpu.vuFlagHack, description = str("perf.hack.vuFlagHack.desc"), field = "vuFlagHack") { apply(s.copy(cpu = s.cpu.copy(vuFlagHack = it))) }
-            ToggleRow(str("perf.hack.fastCdvd"), s.cpu.fastCDVD, description = str("perf.hack.fastCdvd.desc"), field = "fastCDVD") { apply(s.copy(cpu = s.cpu.copy(fastCDVD = it))) }
-            ToggleRow(str("perf.hack.intcStat"), s.cpu.intcStat, description = str("perf.hack.intcStat.desc"), field = "intcStat") { apply(s.copy(cpu = s.cpu.copy(intcStat = it))) }
-            ToggleRow(str("perf.hack.waitLoop"), s.cpu.waitLoop, description = str("perf.hack.waitLoop.desc"), field = "waitLoop") { apply(s.copy(cpu = s.cpu.copy(waitLoop = it))) }
-            ToggleRow(str("perf.hack.vuNeonFusions"), s.cpu.vuNeonFusions, description = str("perf.hack.vuNeonFusions.desc"), field = "vuNeonFusions") { apply(s.copy(cpu = s.cpu.copy(vuNeonFusions = it))) }
-            ToggleRow(str("perf.hack.skipVuStallSim"), s.cpu.vuSkipStallSim, description = str("perf.hack.skipVuStallSim.desc"), field = "vuSkipStallSim") { apply(s.copy(cpu = s.cpu.copy(vuSkipStallSim = it))) }
-            ToggleRow(str("perf.hack.deferVuWrites"), s.cpu.vuDeferredWrites, description = str("perf.hack.deferVuWrites.desc"), field = "vuDeferredWrites") { apply(s.copy(cpu = s.cpu.copy(vuDeferredWrites = it))) }
-            ToggleRow(str("perf.hack.skipDupeFrames"), s.emuCore.skipDuplicateFrames, description = str("perf.hack.skipDupeFrames.desc"), field = "skipDuplicateFrames") { apply(s.copy(emuCore = s.emuCore.copy(skipDuplicateFrames = it))) }
-        }
-    }
 }

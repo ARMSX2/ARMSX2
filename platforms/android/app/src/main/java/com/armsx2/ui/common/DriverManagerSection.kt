@@ -53,10 +53,10 @@ import kotlinx.coroutines.withContext
  * "Apply & Restart" affordance.
  */
 @Composable
-fun DriverManagerSection() {
+fun DriverManagerSection(onDriverSelect: (String?) -> Unit = ::selectDriver) {
     // PS2 Mode: the driver manager as one of its lists.
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
-        Ps2DriverSection(c)
+        Ps2DriverSection(c, onDriverSelect)
         return
     }
     val context = LocalContext.current
@@ -87,7 +87,7 @@ fun DriverManagerSection() {
             busyId = "import"; message = null
             val d = withContext(Dispatchers.IO) { CustomDriver.installFromUri(context, uri) }
             busyId = null
-            if (d != null) { refreshInstalled(); selectDriver(d.id); message = "$installedOkMsg ${d.name}" }
+            if (d != null) { refreshInstalled(); onDriverSelect(d.id); message = "$installedOkMsg ${d.name}" }
             else message = importFailedMsg
         }
     }
@@ -146,12 +146,12 @@ fun DriverManagerSection() {
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
-                        onClick = { selectDriver(pack.id) },
+                        onClick = { onDriverSelect(pack.id) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.controllerFocusable(
                             "driver.switchMaliSX2",
                             RoundedCornerShape(12.dp),
-                            onConfirm = { selectDriver(pack.id) },
+                            onConfirm = { onDriverSelect(pack.id) },
                         ),
                     ) { Text(str("backend.driver.maliSx2Switch")) }
                 }
@@ -162,7 +162,7 @@ fun DriverManagerSection() {
             title = str("backend.driver.systemVulkan"),
             subtitle = str("renderer.orientation.device"),
             selected = effectiveId == null,
-            onClick = { selectDriver(null) },
+            onClick = { onDriverSelect(null) },
         )
         installed.forEach { driver ->
             DriverRow(
@@ -171,7 +171,7 @@ fun DriverManagerSection() {
                 subtitle = listOf(driver.vendor, driver.version).filter(String::isNotBlank).joinToString(" · ")
                     .ifBlank { str("backend.driver.installed") },
                 selected = effectiveId == driver.id,
-                onClick = { selectDriver(driver.id) },
+                onClick = { onDriverSelect(driver.id) },
                 onDelete = {
                     CustomDriver.delete(driver)
                     refreshInstalled()
@@ -248,7 +248,7 @@ fun DriverManagerSection() {
                                             busyId = rd.id; message = null
                                             val d = withContext(Dispatchers.IO) { CustomDriver.download(context, rd) }
                                             busyId = null
-                                            if (d != null) { refreshInstalled(); selectDriver(d.id); message = "$installedOkMsg ${d.name}" }
+                                            if (d != null) { refreshInstalled(); onDriverSelect(d.id); message = "$installedOkMsg ${d.name}" }
                                             else message = downloadFailedMsg
                                         }
                                     },
@@ -435,7 +435,7 @@ private fun selectDriver(id: String?) {
  * import, and Turnip's options once a driver is installed. Selecting does what the regular list does.
  */
 @Composable
-private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector) {
+private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector, onDriverSelect: (String?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = com.armsx2.ui.ps2.Ps2Ui.controller
@@ -482,7 +482,7 @@ private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector) {
             controller.finish(p)
             if (d != null) {
                 refresh()
-                selectDriver(d.id)
+                onDriverSelect(d.id)
                 controller.tell("$installedOk ${d.name}", error = false)
             } else {
                 controller.tell(failed)
@@ -494,9 +494,9 @@ private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector) {
         buildList {
             add(com.armsx2.ui.ps2.Ps2Node.Line("driver.gpu", gpuLine, com.armsx2.ui.ps2.Ps2LineStyle.DIM))
             mali?.let { pack ->
-                add(com.armsx2.ui.ps2.Ps2Node.Action("driver.mali", switchMali, sub = maliNotSelected.format(CustomDriver.maliSX2Label(pack))) { selectDriver(pack.id) })
+                add(com.armsx2.ui.ps2.Ps2Node.Action("driver.mali", switchMali, sub = maliNotSelected.format(CustomDriver.maliSX2Label(pack))) { onDriverSelect(pack.id) })
             }
-            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.system", systemTitle, sub = if (effectiveId == null) active else null) { selectDriver(null) })
+            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.system", systemTitle, sub = if (effectiveId == null) active else null) { onDriverSelect(null) })
             installed.forEach { d ->
                 add(
                     com.armsx2.ui.ps2.Ps2Node.Action(
@@ -505,7 +505,7 @@ private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector) {
                         options = listOf(com.armsx2.ui.ps2.Ps2Option(deleteWord) {
                             controller.ask("$deleteWord\n${d.name}", yes = deleteWord) { CustomDriver.delete(d); refresh() }
                         }),
-                    ) { selectDriver(d.id) },
+                    ) { onDriverSelect(d.id) },
                 )
             }
             add(

@@ -1,6 +1,5 @@
 package com.armsx2.ui.patches
 
-import com.armsx2.ui.common.FolderIcon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +53,8 @@ import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.GlassPanel
+import com.armsx2.ui.common.PadModal
+import com.armsx2.ui.common.ConfirmOverlay
 import com.armsx2.ui.common.RoundAction
 import com.armsx2.ui.common.SectionTitle
 import com.armsx2.ui.common.SettingSwitchRow
@@ -73,15 +75,11 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::import) }
-    // Folder import: cheats arrive as a folder of files far more often than one at a time, and the
-    // single-file picker made adding a set a repetitive chore. Requested by Fun (SD712).
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let(viewModel::importFolder)
-    }
+    var addOpen by remember(game?.uri) { mutableStateOf(false) }
     // Keyed on the game (this screen shares one Activity-scoped VM with the settings tab), and
     // resets the online browser first so a previous game's fetched results don't linger here.
-    LaunchedEffect(game?.uri) { viewModel.resetOnlineForGame(); viewModel.refresh() }
+    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
     // Options on the left, files on the right: the controller keeps to a column and crosses with
     // Left/Right.
     com.armsx2.ui.settings.ColumnControllerNav()
@@ -94,9 +92,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
                 // the screen; with nothing above that control, the page could not scroll back to it.
                 leading = { RoundAction("←", str("action.back"), onBack, controllerId = "patches.top.back") },
                 actions = {
-                    RoundAction("＋", str("action.import"), { picker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }, controllerId = "patches.top.import")
-                    RoundAction("", str("patches.import.folder"), { folderPicker.launch(null) }, controllerId = "patches.top.folder", icon = { FolderIcon(it) })
-                    RoundAction("✎", str("patches.editor.new"), viewModel::newEditor, controllerId = "patches.top.new")
+                    RoundAction("＋", str("patches.add"), { addOpen = true }, controllerId = "patches.top.add")
                     RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "patches.top.refresh")
                 },
             )
@@ -122,6 +118,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
             }
         }
     }
+    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
     if (state.editorPath != null) {
         PnachEditor(state, viewModel)
     }
@@ -139,6 +136,75 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
     }
 }
 
+@Composable
+private fun PatchAddMenu(
+    open: Boolean,
+    game: GameInfo?,
+    state: PatchManagerUiState,
+    viewModel: PatchManagerViewModel,
+    onClose: () -> Unit,
+) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::import)
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::importFolder)
+    }
+    var choosingImport by remember(open, game?.uri) { mutableStateOf(false) }
+    if (!open) return
+    PadModal(
+        key = "patches.add",
+        onDismiss = if (choosingImport) ({ choosingImport = false }) else onClose,
+        initialFocusId = "patches.add.cancel",
+    ) {
+        Surface(
+            Modifier.widthIn(max = 380.dp).padding(16.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(str(if (choosingImport) "patches.import.combined" else "patches.add"),
+                    style = MaterialTheme.typography.titleMedium)
+                Text(game?.title ?: str("patches.import.noTarget"), style = MaterialTheme.typography.bodySmall)
+                if (game != null) Text(
+                    listOf(state.onlineSerial, state.onlineCrc).filter { it.isNotBlank() }.joinToString(" · ")
+                        .ifBlank { str("patches.target.unverified") },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (choosingImport) {
+                    PatchMenuAction("patches.add.file", str("patches.import.file")) {
+                        onClose()
+                        picker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+                    }
+                    PatchMenuAction("patches.add.folder", str("patches.import.folderChoice")) {
+                        onClose()
+                        folderPicker.launch(null)
+                    }
+                } else if (!state.importing && !state.installing) {
+                    PatchMenuAction("patches.add.import", str("patches.import.combined")) {
+                        choosingImport = true
+                    }
+                    if (game != null) PatchMenuAction("patches.add.new", str("patches.editor.new")) {
+                        onClose()
+                        viewModel.newEditor()
+                    }
+                }
+                PatchMenuAction("patches.add.cancel", str(if (choosingImport) "action.back" else "action.cancel")) {
+                    if (choosingImport) choosingImport = false else onClose()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatchMenuAction(id: String, label: String, action: () -> Unit) {
+    OutlinedButton(onClick = action,
+        modifier = Modifier.fillMaxWidth().controllerFocusable(id, onConfirm = action)) {
+        Text(label)
+    }
+}
+
 /**
  * Raw .pnach text editor.
  *
@@ -152,10 +218,10 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
 @Composable
 private fun PnachEditor(state: PatchManagerUiState, viewModel: PatchManagerViewModel) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f)),
+    PadModal(
+        key = "patches.editor",
+        onDismiss = viewModel::closeEditor,
+        initialFocusId = "patches.editor.cancel",
     ) {
         Surface(
             Modifier.fillMaxSize().padding(10.dp),
@@ -184,10 +250,25 @@ private fun PnachEditor(state: PatchManagerUiState, viewModel: PatchManagerViewM
                         }
                         Unit
                     }
-                    TextButton(
+                    if (!state.editorLoading) TextButton(
                         onClick = paste,
                         modifier = Modifier.controllerFocusable("patches.editor.paste", onConfirm = paste),
                     ) { Text(str("patches.editor.paste")) }
+                    val codePlaceholder = str("patches.editor.placeholder")
+                    val typeLine = {
+                        com.armsx2.ui.home.LibraryKeyboard.open(
+                            "", { line ->
+                                if (line.isNotBlank()) viewModel.updateEditorText(
+                                    viewModel.state.value.editorText.trimEnd() + "\n" + line)
+                            }, com.armsx2.i18n.I18n.get("patches.editor.placeholder"), punctuation = true,
+                        )
+                    }
+                    if (!state.editorLoading) {
+                        TextButton(onClick = typeLine,
+                            modifier = Modifier.controllerFocusable("patches.editor.type", onConfirm = typeLine)) {
+                            Text(str("patches.editor.typeLine"))
+                        }
+                    }
                     TextButton(
                         onClick = viewModel::closeEditor,
                         modifier = Modifier.controllerFocusable("patches.editor.cancel", onConfirm = viewModel::closeEditor),
@@ -195,13 +276,14 @@ private fun PnachEditor(state: PatchManagerUiState, viewModel: PatchManagerViewM
                     TextButton(
                         onClick = viewModel::saveEditor,
                         enabled = !state.editorLoading,
-                        modifier = Modifier.controllerFocusable("patches.editor.save", onConfirm = viewModel::saveEditor),
+                        modifier = Modifier.controllerFocusable("patches.editor.save", onConfirm = { if (!state.editorLoading) viewModel.saveEditor() }),
                     ) { Text(str("action.save")) }
                 }
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = state.editorText,
                     onValueChange = viewModel::updateEditorText,
+                    enabled = !state.editorLoading,
                     modifier = Modifier.fillMaxSize(),
                     textStyle = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -253,21 +335,22 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::import) }
+    var addOpen by remember(game?.uri) { mutableStateOf(false) }
     // Keyed on the game, not Unit: the scope switch above hands this tab a different game
     // (the game, or null for Global), and refresh() is what re-reads the tier. Keyed on
     // Unit it read once and then showed the wrong tier's values for the rest of the visit.
     // resetOnlineForGame() first, so a previous game's fetched cheats/patches don't linger in
     // this game's browser (the fetch is manual, so nothing else clears them).
-    LaunchedEffect(game?.uri) { viewModel.resetOnlineForGame(); viewModel.refresh() }
+    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
 
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RoundAction("＋", str("action.import"), { picker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) })
-            RoundAction("↻", str("games.card.refresh"), viewModel::refresh)
+            RoundAction("＋", str("patches.add"), { addOpen = true }, controllerId = "patches.top.add")
+            RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "patches.top.refresh")
         }
         PatchDisclaimer()
         OnlineBrowser(state, viewModel, game, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
@@ -289,7 +372,10 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
                 }
             }
         }
+        HostFilesystemSection(com.armsx2.ui.InGameOverlay.settingsState)
     }
+    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
+    if (state.editorPath != null) PnachEditor(state, viewModel)
     (state.error ?: state.message)?.let { message ->
         androidx.compose.runtime.DisposableEffect(Unit) {
             com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.POPUP_OPEN)
@@ -308,9 +394,12 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
 private fun PatchOptions(state: PatchManagerUiState, viewModel: PatchManagerViewModel, modifier: Modifier) {
     GlassPanel(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SectionTitle(str("ra.options.header"), str("scope.global"))
+            val hardcore = com.armsx2.runtime.MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED &&
+                com.armsx2.ui.InGameOverlay.hardcoreOn.value
+            SectionTitle(str("ra.options.header"), str(if (viewModel.editingGame()) "scope.game" else "scope.global"))
+            if (hardcore) Text(str("patches.hardcoreNoticeCheatsDisabled"), style = MaterialTheme.typography.bodySmall)
             SettingSwitchRow(
-                str("patches.cheats.label"), str("patches.pasteImportHint"), state.settings.emuCore.enableCheats,
+                str(if (hardcore) "patches.cheats.labelHardcore" else "patches.cheats.label"), str("patches.pasteImportHint"), state.settings.emuCore.enableCheats,
                 onCheckedChange = { value -> viewModel.update { it.copy(emuCore = it.emuCore.copy(enableCheats = value)) } },
                 modifier = Modifier.controllerFocusable(
                     "patches.enableCheats",
@@ -336,29 +425,39 @@ private fun PatchOptions(state: PatchManagerUiState, viewModel: PatchManagerView
                     onConfirm = { viewModel.update { it.copy(emuCore = it.emuCore.copy(enableNoInterlacingPatches = !state.settings.emuCore.enableNoInterlacingPatches)) } },
                 ),
             )
-            // HostFS (host: filesystem) — lets ELF/homebrew and certain advanced mods read
-            // from the host. Native field + apply already exist; this restores the toggle.
+
+        }
+    }
+}
+
+@Composable
+internal fun HostFilesystemSection(state: androidx.compose.runtime.MutableState<com.armsx2.config.Settings>) {
+    fun update(value: Boolean) {
+        val current = state.value
+        com.armsx2.ui.InGameOverlay.saveSettings(current.copy(emuCore = current.emuCore.copy(hostFs = value)))
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(str("patches.hostFs.section"))
             SettingSwitchRow(
-                str("patches.hostFs.label"), str("patches.hostFs.description"), state.settings.emuCore.hostFs,
-                onCheckedChange = { value -> viewModel.update { it.copy(emuCore = it.emuCore.copy(hostFs = value)) } },
+                str("patches.hostFs.label"), str("patches.hostFs.description"), state.value.emuCore.hostFs,
+                onCheckedChange = { value -> update(value) },
                 modifier = Modifier.controllerFocusable(
                     "patches.hostFs",
-                    onConfirm = { viewModel.update { it.copy(emuCore = it.emuCore.copy(hostFs = !state.settings.emuCore.hostFs)) } },
+                    onConfirm = { update(!state.value.emuCore.hostFs) },
                 ),
             )
             // Where host: actually reads from. Worth stating outright: on Android the root
             // CANNOT be the folder holding the disc, because a SAF content:// URI has no
             // parent directory to derive one from (see Hle_SetHostRoot). Without this line
             // the natural assumption is "next to the ISO", which silently reads nothing.
-            if (state.settings.emuCore.hostFs) {
+            if (state.value.emuCore.hostFs) {
                 Text(
-                    str("patches.hostFs.folder"),
+                    str("patches.hostFs.folder") + "\n" + str("patches.hostFs.stateWarning"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                 )
             }
-        }
     }
 }
 
@@ -369,96 +468,65 @@ private fun OnlineBrowser(
     game: GameInfo?,
     modifier: Modifier,
 ) {
+    var chooseSource by remember(game?.uri) { mutableStateOf(false) }
+    var confirmInstall by remember(game?.uri, state.onlineSelected, state.onlineSerial, state.onlineCrc) { mutableStateOf(false) }
+    val forThisGame = game != null && state.onlineForGameKey == game.uri.toString()
+    val entries = if (forThisGame) state.onlineEntries else emptyList()
+    val searching = forThisGame && (state.onlineLoading || state.largeLoading)
+    val canInstall = viewModel.canInstall(game)
     GlassPanel(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionTitle(str("patches.online.header"), game?.title ?: str("scope.game"))
-            // Hard game guard: online results belong to the game they were fetched for. The whole
-            // patch UI shares one Activity-scoped VM, so a previous game's results must never
-            // render in another game's tab (the reported "GT4 shows GTA:SA's cheats").
-            val forThisGame = state.onlineForGameKey == (game?.uri?.toString() ?: "")
-            val entries = if (forThisGame) state.onlineEntries else emptyList()
-            val searching = state.onlineLoading && forThisGame
-            val largeSearching = state.largeLoading && forThisGame
-            when {
-                // Says how long, and that leaving is safe. On a slow connection the file lists
-                // take a while, and users reported assuming it had hung. The second line matters as
-                // much as the first: the search now stops when this screen closes, so nobody has
-                // to sit and wait to protect their device.
-                searching && entries.isEmpty() -> Column {
+            SectionTitle(str("patches.online.fetch"), game?.title)
+            if (game == null) {
+                Text(str("patches.target.required"), style = MaterialTheme.typography.bodySmall)
+            } else {
+                if (state.onlineTitle.isNotBlank() && forThisGame)
+                    Text(state.onlineTitle, style = MaterialTheme.typography.titleSmall)
+                if (forThisGame && state.onlineSerial.isNotBlank()) {
+                    Text(listOf(state.onlineSerial, state.onlineCrc).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (forThisGame && state.onlineCrc.isBlank() && entries.isNotEmpty())
+                    Text(str("patches.target.unverified"), style = MaterialTheme.typography.bodySmall)
+                if (searching) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(str("patches.online.loading"))
+                        Text(str(if (state.largeLoading) "patches.online.large.loading" else "patches.online.loading"))
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        str("patches.online.loading.hint"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text(str("patches.online.loading.hint"), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = viewModel::cancelOnlineSearch,
+                        modifier = Modifier.controllerFocusable("patches.online.stop", onConfirm = viewModel::cancelOnlineSearch)) {
+                        Text(str("action.cancel"))
+                    }
+                } else if (!state.installing && !state.importing) {
+                    Button(onClick = { chooseSource = true },
+                        modifier = Modifier.controllerFocusable("patches.online.fetch", onConfirm = { chooseSource = true })) {
+                        Text(str("action.search"))
+                    }
                 }
-                entries.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entries.isNotEmpty()) {
                     Button(
-                        onClick = { viewModel.fetchOnline(game) },
-                        modifier = Modifier.controllerFocusable("patches.online.fetch", onConfirm = { viewModel.fetchOnline(game) }),
+                        onClick = { confirmInstall = true },
+                        enabled = canInstall,
+                        modifier = if (canInstall) Modifier.controllerFocusable(
+                            "patches.online.install", onConfirm = { confirmInstall = true }) else Modifier,
                     ) {
-                        Text(str("patches.online.fetch"))
+                        Text("${str("patches.online.install")} (${state.onlineSelected.size})")
                     }
-                    LargeCheatSearch(largeSearching) { viewModel.fetchLargeCheats(game) }
-                }
-                else -> {
-                    if (state.onlineTitle.isNotBlank()) {
-                        Text(state.onlineTitle, style = MaterialTheme.typography.titleSmall)
-                    }
-                    // Install/Refresh sit ABOVE the lists. They used to render after both sections,
-                    // so with a large cheat list (54 for GoW2, often far more) the Install button
-                    // was pushed off the bottom of the screen: users ticked a patch, found no way
-                    // to apply it, and backed out — and the tick is only a transient selection, so
-                    // nothing was ever installed and the tick was gone on return. Pinned above the
-                    // lists, the action stays reachable no matter how long they get.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = viewModel::installSelected,
-                            enabled = state.onlineSelected.isNotEmpty(),
-                            modifier = Modifier.controllerFocusable("patches.online.install", onConfirm = { if (state.onlineSelected.isNotEmpty()) viewModel.installSelected() }),
-                        ) {
-                            Text("${str("patches.online.install")} (${state.onlineSelected.size})")
-                        }
-                        TextButton(
-                            onClick = { viewModel.fetchOnline(game) },
-                            modifier = Modifier.controllerFocusable("patches.online.refresh", onConfirm = { viewModel.fetchOnline(game) }),
-                        ) { Text(str("games.card.refresh")) }
-                    }
-                    // The patches the app ships are already listed; the online sources are still on
-                    // their way. The large database waits until they are in, since this search
-                    // replaces the list when it finishes.
-                    if (searching) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(str("patches.online.loading"), style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else {
-                        LargeCheatSearch(largeSearching) { viewModel.fetchLargeCheats(game) }
-                    }
-                    // Patches and cheats each get their own collapsible section. Patches (few — the
-                    // whole point of searching) expand by default; cheats (often thousands) collapse
-                    // by default, which kills BOTH the endless scroll AND the lag: a collapsed
-                    // section doesn't compose its rows, and each row otherwise registers a
-                    // controller-nav entry. Expand cheats deliberately when you actually want them.
                     val patches = entries.filter { it.source == "patches" }
                     val cheats = entries.filter { it.source != "patches" }
                     if (patches.isNotEmpty()) {
                         CollapsibleOnlineSection("${str("patches.section.patches")} (${patches.size})", initiallyExpanded = true) {
                             patches.forEach { entry ->
-                                OnlineEntryRow(entry, entry.name in state.onlineSelected) { viewModel.toggleOnline(entry.name) }
+                                OnlineEntryRow(entry, viewModel.isSelected(entry)) { viewModel.toggleOnline(entry) }
                             }
                         }
                     }
                     if (cheats.isNotEmpty()) {
                         CollapsibleOnlineSection("${str("patches.section.cheats")} (${cheats.size})", initiallyExpanded = false) {
                             cheats.forEach { entry ->
-                                OnlineEntryRow(entry, entry.name in state.onlineSelected) { viewModel.toggleOnline(entry.name) }
+                                OnlineEntryRow(entry, viewModel.isSelected(entry)) { viewModel.toggleOnline(entry) }
                             }
                         }
                     }
@@ -466,34 +534,36 @@ private fun OnlineBrowser(
             }
         }
     }
-}
-
-/**
- * The large cheat database's own button: kept apart from the regular search the way ARMSX3 keeps
- * Artemis apart from the RPCS3 patches, because its file list alone outweighs everything else the
- * search downloads. A spinner while it runs.
- */
-@Composable
-private fun LargeCheatSearch(searching: Boolean, onSearch: () -> Unit) {
-    if (searching) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(str("patches.online.large.loading"), style = MaterialTheme.typography.bodySmall)
+    if (chooseSource) {
+        PadModal(key = "patches.online.sources", onDismiss = { chooseSource = false },
+            initialFocusId = "patches.online.standard") {
+            Surface(Modifier.widthIn(max = 400.dp).padding(16.dp), shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(str("patches.online.sources"), style = MaterialTheme.typography.titleMedium)
+                    PatchMenuAction("patches.online.standard", str("patches.online.standard")) {
+                        chooseSource = false
+                        viewModel.search(game, expanded = false)
+                    }
+                    PatchMenuAction("patches.online.expanded", str("patches.online.expanded")) {
+                        chooseSource = false
+                        viewModel.search(game, expanded = true)
+                    }
+                    Text(str("patches.online.large.hint"), style = MaterialTheme.typography.bodySmall)
+                    PatchMenuAction("patches.online.cancel", str("action.cancel")) { chooseSource = false }
+                }
+            }
         }
-        return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
-            onClick = onSearch,
-            modifier = Modifier.controllerFocusable("patches.online.large", onConfirm = onSearch),
-        ) {
-            Text(str("patches.online.large"))
-        }
-        Text(
-            str("patches.online.large.hint"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (confirmInstall && canInstall) {
+        ConfirmOverlay(
+            title = str("patches.online.install"),
+            message = "${game?.title.orEmpty()}\n${state.onlineSerial} · ${state.onlineCrc}\n" +
+                "${str("patches.install.confirm")} ${state.onlineSelected.size}\n${str("patches.restart.memory")}",
+            confirmLabel = str("patches.online.install"),
+            onConfirm = { confirmInstall = false; viewModel.installSelected(game) },
+            onDismiss = { confirmInstall = false },
+            idPrefix = "patches.install",
         )
     }
 }
@@ -505,7 +575,7 @@ private fun OnlineEntryRow(entry: PatchRepo.Entry, checked: Boolean, onToggle: (
         // Confirm (A) only — same reason as LocalCheatRow: scrolling past an entry must not tick
         // it for install.
         modifier = Modifier.fillMaxWidth().controllerFocusable(
-            "patches.online.entry.${entry.name}",
+            "patches.online.entry.${entry.source}.${entry.name}",
             RoundedCornerShape(14.dp),
             onConfirm = onToggle,
         ),
@@ -574,7 +644,8 @@ private fun PatchFiles(state: PatchManagerUiState, viewModel: PatchManagerViewMo
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { listOpen = !listOpen },
+                .clickable { listOpen = !listOpen }
+                .controllerFocusable("patches.installed", onConfirm = { listOpen = !listOpen }),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle(
@@ -591,6 +662,8 @@ private fun PatchFiles(state: PatchManagerUiState, viewModel: PatchManagerViewMo
                 )
             }
         }
+        Text(str("patches.refresh.hint"), style = MaterialTheme.typography.bodySmall)
+        Text(str("patches.restart.memory"), style = MaterialTheme.typography.bodySmall)
         if (state.bundledEntry.isNotBlank()) {
             BundledPatchCard(
                 entry = state.bundledEntry,
@@ -745,10 +818,22 @@ private fun PatchFileRow(
                     Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(file.parentFile?.name.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = onEdit, modifier = Modifier.controllerFocusable("patches.file.${file.absolutePath}.edit", onConfirm = onEdit)) { Text(str("action.edit")) }
-                TextButton(onClick = onDelete, modifier = Modifier.controllerFocusable("patches.file.${file.absolutePath}.delete", onConfirm = onDelete)) { Text(str("action.delete")) }
             }
             if (expanded) {
+                var confirmDelete by remember(file.absolutePath) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onEdit, modifier = Modifier.controllerFocusable("patches.file.${file.absolutePath}.edit", onConfirm = onEdit)) { Text(str("action.edit")) }
+                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.controllerFocusable("patches.file.${file.absolutePath}.delete", onConfirm = { confirmDelete = true })) { Text(str("action.delete")) }
+                }
+                if (confirmDelete) ConfirmOverlay(
+                    title = str("action.delete"),
+                    message = file.name,
+                    confirmLabel = str("action.delete"),
+                    destructive = true,
+                    onConfirm = { confirmDelete = false; onDelete() },
+                    onDismiss = { confirmDelete = false },
+                    idPrefix = "patches.delete",
+                )
                 if (cheats.isEmpty()) {
                     Text(
                         str("patches.local.noCheats"),

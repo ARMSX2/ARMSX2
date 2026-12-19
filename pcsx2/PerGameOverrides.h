@@ -74,6 +74,10 @@ struct PerGameOverrides
 /// because the whole point is to tell that layer's keys apart from the global ones.
 PerGameOverrides ComputePerGameOverrides(const SettingsInterface& game_layer);
 
+/// Keep per-game graphics claims through the initial mask. Read values from
+/// the effective settings stack so higher-priority layers still take precedence.
+void ApplyGSHardwareClaims(Pcsx2Config::GSOptions& config, const SettingsInterface& settings, const PerGameOverrides& overrides);
+
 /// The settings keys behind each knob. Exposed so the tests can prove the tables
 /// cover every enumerator: an unmapped knob is a database setting that silently keeps
 /// overriding the player, which is the bug this whole mechanism exists to fix.

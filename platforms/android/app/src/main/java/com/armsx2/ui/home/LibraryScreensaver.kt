@@ -334,47 +334,26 @@ private fun SlideshowPage(icon: MemcardCovers.ShowIcon, seed: Int) {
 /** The screensaver's settings, from the library menu: on or off, how long before it starts, and
  *  a way to see it now. */
 @Composable
-internal fun ScreensaverSettings(onClose: () -> Unit) {
+internal fun ScreensaverSettingsRows() {
     remember { LibraryScreensaver.load() }
     val enabled = LibraryScreensaver.enabled.value
     val minutes = LibraryScreensaver.minutes.intValue
     val minutesFormat = str("screensaver.minutes")
-    com.armsx2.ui.common.PadModal(key = "library-screensaver-settings", onDismiss = onClose, initialFocusId = "library-screensaver-settings.ok") {
-        Surface(
-            modifier = Modifier.padding(24.dp).widthIn(max = 520.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-        ) {
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(str("screensaver.title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(
-                    str("screensaver.body"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ToggleRow(label = str("screensaver.enabled"), value = enabled) { LibraryScreensaver.setEnabled(it) }
-                IntSliderRow(
-                    label = str("screensaver.after"),
-                    value = minutes,
-                    min = 1,
-                    max = 60,
-                    valueFormatter = { minutesFormat.replace("%d", it.toString()) },
-                    onReset = if (minutes != LibraryScreensaver.DEFAULT_MINUTES) {
-                        { LibraryScreensaver.setMinutes(LibraryScreensaver.DEFAULT_MINUTES) }
-                    } else null,
-                ) { LibraryScreensaver.setMinutes(it) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = { onClose(); LibraryScreensaver.showNow() },
-                        modifier = Modifier.controllerFocusable(controllerId = "library-screensaver-settings.try", onConfirm = { onClose(); LibraryScreensaver.showNow() }),
-                    ) { Text(str("screensaver.try")) }
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.controllerFocusable(controllerId = "library-screensaver-settings.ok", onConfirm = onClose),
-                    ) { Text(str("action.ok")) }
-                }
-            }
-        }
+    ToggleRow(
+        label = str("screensaver.enabled"),
+        value = enabled,
+        description = str("screensaver.body"),
+    ) { LibraryScreensaver.setEnabled(it) }
+    if (enabled) {
+        IntSliderRow(
+            label = str("screensaver.after"),
+            value = minutes,
+            min = 1,
+            max = 60,
+            valueFormatter = { minutesFormat.replace("%d", it.toString()) },
+            onReset = if (minutes != LibraryScreensaver.DEFAULT_MINUTES) {
+                { LibraryScreensaver.setMinutes(LibraryScreensaver.DEFAULT_MINUTES) }
+            } else null,
+        ) { LibraryScreensaver.setMinutes(it) }
     }
 }

@@ -40,6 +40,7 @@ import androidx.core.content.edit
  */
 @Composable
 fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
+    val query = remember { mutableStateOf("") }
     val scroll = settingsScrollState()
     ControllerAutoScroll(scroll)
 
@@ -57,7 +58,26 @@ fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
         HelpText(
             str("hotkeys.help"),
         )
+        if (com.armsx2.ui.ps2.LocalPs2Collector.current == null) {
+            androidx.compose.material3.OutlinedTextField(
+                value = query.value,
+                onValueChange = { query.value = it },
+                label = { Text(str("controls.searchHotkeys")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         ControllerMappings.hotkeysInDisplayOrder.forEach { hk ->
+            val label = when {
+                hk.name.startsWith("SAVE_SLOT_") -> str("controls.saveSlot").format(ControllerMappings.slotForHotkey(hk) + 1)
+                hk.name.startsWith("LOAD_SLOT_") -> str("controls.loadSlot").format(ControllerMappings.slotForHotkey(hk) + 1)
+                else -> hk.label
+            }
+            if (query.value.isNotBlank() && !label.contains(query.value.trim(), ignoreCase = true)) return@forEach
+            val immediate = hk == ControllerMappings.SysHotkey.RESET_GAME ||
+                hk == ControllerMappings.SysHotkey.CLOSE_GAME_NOW ||
+                hk == ControllerMappings.SysHotkey.QUIT_APP_NOW
+            if (immediate) HelpText(str("controls.immediateHotkeyWarning"))
             @Suppress("UNUSED_EXPRESSION") ControllerMappings.hotkeyBindTick.value
             val capturing = ControllerMappings.captureHotkey.value == hk
             val binding = ControllerMappings.hotkeyLabel(hk)
@@ -67,7 +87,7 @@ fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 com.armsx2.ui.ps2.Ps2Collected(
                     c,
                     com.armsx2.ui.ps2.Ps2Node.Action(
-                        "hotkey:${hk.name}", hk.label,
+                        "hotkey:${hk.name}", label,
                         sub = when { capturing -> str("hotkeys.capturePrompt"); unset -> str("hotkeys.notSet"); else -> binding },
                         options = if (unset) emptyList() else listOf(com.armsx2.ui.ps2.Ps2Option(str("hotkeys.clear")) {
                             ControllerMappings.clearHotkey(hk)
@@ -91,7 +111,7 @@ fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(hk.label, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (!unset && !capturing) {
                     Text(
@@ -104,6 +124,10 @@ fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                                 ControllerMappings.clearHotkey(hk)
                                 ControllerMappings.hotkeyBindTick.value++
                             }
+                            .controllerFocusable("hotkey:${hk.name}:clear", onConfirm = {
+                                ControllerMappings.clearHotkey(hk)
+                                ControllerMappings.hotkeyBindTick.value++
+                            })
                             .padding(end = 10.dp),
                     )
                 }

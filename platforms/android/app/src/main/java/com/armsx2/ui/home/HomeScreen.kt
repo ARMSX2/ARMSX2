@@ -171,13 +171,10 @@ fun HomeScreen(
             LibraryBackground.crashedSaver.value = null
             Toast.makeText(
                 context,
-                "Animated background turned off: ${LibraryBackground.saverName(kind)} crashed last time.",
+                com.armsx2.i18n.I18n.get("library.backgroundCrashed").format(LibraryBackground.saverName(kind)),
                 Toast.LENGTH_LONG,
             ).show()
         }
-    }
-    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
-        picked?.let { LibraryBackground.set(context, it) }
     }
     // The ELF a disc is being chosen for. Held across the picker round-trip because the result
     // callback has no idea which entry started it.
@@ -229,11 +226,10 @@ fun HomeScreen(
     // Search: both the controller (A on the Search zone) AND a touch tap open the app's own D-pad +
     // touch keyboard (LibraryKeyboard). The search bar is no longer an editable TextField, so the
     // Android system IME never appears. (Registered once the library has loaded.)
-    val showSearch = LibraryChromePreferences.showSearch.value
+    val showSearch = state.query.isNotEmpty()
     val showRecents = LibraryChromePreferences.showRecents.value
     val searchPlaceholder = str("games.search.placeholder")
     LaunchedEffect(state.initialized, showSearch) {
-        if (!showSearch && viewModel.state.value.query.isNotEmpty()) viewModel.setQuery("")
         HomeInputController.setSearchAction(state.initialized && showSearch) {
             LibraryKeyboard.open(viewModel.state.value.query, viewModel::setQuery, searchPlaceholder)
         }
@@ -265,8 +261,7 @@ fun HomeScreen(
         state.allGames.mapNotNull { g -> g.serial?.uppercase()?.let { it to g.displayTitle(EnglishTitles.enabled.value) } }.toMap()
     }
     if (MemcardIconViewerState.open.value) MemcardIconViewer(onClose = { MemcardIconViewerState.open.value = false }, titles = libraryTitles)
-    if (MemcardIconViewerState.info.value) MemcardCoversInfo(onClose = { MemcardIconViewerState.info.value = false })
-    if (MemcardIconViewerState.screensaver.value) ScreensaverSettings(onClose = { MemcardIconViewerState.screensaver.value = false })
+    if (MemcardIconViewerState.coverOptions.value) MemcardCoverOptions(onClose = { MemcardIconViewerState.coverOptions.value = false })
     if (MemcardIconViewerState.online.value) {
         OnlineIconsBrowser(onClose = { MemcardIconViewerState.online.value = false }, librarySerials = { libraryTitles().keys })
     }
@@ -287,7 +282,8 @@ fun HomeScreen(
             // is up: the wave, Flurry or a GIF would otherwise redraw behind it every frame.
             if (!LibraryScreensaver.showing.value) {
                 val libraryBg = LibraryBackground.uri.value
-                if (libraryBg == null) {
+                var imageFailed by remember(libraryBg) { mutableStateOf(false) }
+                if (libraryBg == null || imageFailed) {
                     // Default: the live PS3-XMB wave (XmbGlView, a GLES3 port of linkev's
                     // grid-displacement mesh, matching iOS). When GL can't init (older Mali without
                     // float-texture filtering, or any EGL failure), fall back to LibraryWaveBackground,
@@ -300,24 +296,28 @@ fun HomeScreen(
                         LibrarySolidBackground(Modifier.fillMaxSize())
                     } else if (LibraryBackground.flurry.value) {
                         // Flurry falls back to the 2D backdrop when GL cannot come up, as XmbGlView does.
-                        var flurryGl by remember { mutableStateOf<Boolean?>(null) }
-                        if (flurryGl == false) {
-                            LibraryWaveBackground(Modifier.fillMaxSize())
-                        } else {
-                            AndroidView(
-                                factory = {
-                                    // currentSpec() resolves which saver, and a "random" preset to a
-                                    // concrete one. Read once here at view creation, so random means
-                                    // once per library open, not once per frame.
-                                    SaverGlView(it, LibraryBackground.currentSpec()).apply {
-                                        onGlStatus = { ok -> flurryGl = ok }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                // Stops the render thread. Without it the EGL thread outlives the
-                                // composition and keeps drawing to a dead surface.
-                                onRelease = { it.stop() },
-                            )
+                        val kind = LibraryBackground.saverKind.value
+                        val preset = if (kind == 0) LibraryBackground.flurryPreset.value else LibraryBackground.rssPreset.value
+                        androidx.compose.runtime.key(kind, preset) {
+                            var flurryGl by remember { mutableStateOf<Boolean?>(null) }
+                            if (flurryGl == false) {
+                                LibraryWaveBackground(Modifier.fillMaxSize())
+                            } else {
+                                AndroidView(
+                                    factory = {
+                                        // currentSpec() resolves which saver, and a "random" preset to a
+                                        // concrete one. Read once here at view creation, so random means
+                                        // once per library open, not once per frame.
+                                        SaverGlView(it, LibraryBackground.currentSpec()).apply {
+                                            onGlStatus = { ok -> flurryGl = ok }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                    // Stops the render thread. Without it the EGL thread outlives the
+                                    // composition and keeps drawing to a dead surface.
+                                    onRelease = { it.stop() },
+                                )
+                            }
                         }
                     } else if (LibraryBackground.animated2D.value) {
                         // The user chose the lightweight 2D animated wave everywhere: the same
@@ -344,6 +344,7 @@ fun HomeScreen(
                     // User-picked still image / GIF (Coil handles both).
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(libraryBg).crossfade(true).build(),
+                        onError = { imageFailed = true },
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -489,6 +490,7 @@ fun HomeScreen(
                         onOpenMenu,
                         { viewModel.refresh() },
                         { viewModel.toggleLayout() },
+                        { LibraryKeyboard.open(viewModel.state.value.query, viewModel::setQuery, searchPlaceholder) },
                         { overflowMenu = true },
                     ),
                 )
@@ -550,6 +552,13 @@ fun HomeScreen(
                             selected = tb && tbi == 2,
                             framed = false,
                         )
+                        RoundAction(
+                            "⌕",
+                            str("games.search.placeholder"),
+                            { LibraryKeyboard.open(viewModel.state.value.query, viewModel::setQuery, searchPlaceholder) },
+                            selected = tb && tbi == 3,
+                            framed = false,
+                        )
                         var overflowAnchor by remember {
                             mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
                         }
@@ -567,30 +576,26 @@ fun HomeScreen(
                                 "⋮",
                                 str("games.toolbar.more"),
                                 { overflowMenu = true },
-                                selected = overflowMenu || tb && tbi == 3,
+                                selected = overflowMenu || tb && tbi == 4,
                                 framed = false,
                             )
                             LibraryOverflowMenu(
                                 expanded = overflowMenu,
                                 selectedSort = state.sort,
                                 use3dCovers = CoverArtStyle.use3d.value,
-                                showGridNames = GridLabels.show.value,
+                                layout = state.layout,
                                 customNames = com.armsx2.CustomNames.enabled.value,
                                 englishTitles = EnglishTitles.enabled.value,
                                 showHidden = com.armsx2.HiddenGames.showHidden.value,
                                 arcadeOnly = com.armsx2.ArcadeOnly.enabled.value,
-                                hasCustomBackground = LibraryBackground.uri.value != null,
                                 onDismiss = { overflowMenu = false },
                                 onOpenNavigation = onOpenMenu,
                                 onSort = viewModel::setSort,
                                 onToggleCoverStyle = { CoverArtStyle.set(!CoverArtStyle.use3d.value) },
-                                onToggleGridNames = { GridLabels.set(!GridLabels.show.value) },
                                 onToggleCustomNames = { com.armsx2.CustomNames.set(!com.armsx2.CustomNames.enabled.value) },
                                 onToggleEnglishTitles = { EnglishTitles.set(!EnglishTitles.enabled.value) },
                                 onToggleShowHidden = { viewModel.setShowHidden(!com.armsx2.HiddenGames.showHidden.value) },
                                 onToggleArcadeOnly = { viewModel.setArcadeOnly(!com.armsx2.ArcadeOnly.enabled.value) },
-                                onChooseBackground = { backgroundPicker.launch(arrayOf("image/*")) },
-                                onClearBackground = LibraryBackground::clear,
                                 onExitApp = { showExitConfirm = true },
                                 anchor = overflowAnchor,
                             )
@@ -1727,23 +1732,19 @@ private fun LibraryOverflowMenu(
     expanded: Boolean,
     selectedSort: HomeSort,
     use3dCovers: Boolean,
-    showGridNames: Boolean,
+    layout: LibraryLayout,
     customNames: Boolean,
     englishTitles: Boolean,
     showHidden: Boolean,
     arcadeOnly: Boolean,
-    hasCustomBackground: Boolean,
     onDismiss: () -> Unit,
     onOpenNavigation: () -> Unit,
     onSort: (HomeSort) -> Unit,
     onToggleCoverStyle: () -> Unit,
-    onToggleGridNames: () -> Unit,
     onToggleCustomNames: () -> Unit,
     onToggleEnglishTitles: () -> Unit,
     onToggleShowHidden: () -> Unit,
     onToggleArcadeOnly: () -> Unit,
-    onChooseBackground: () -> Unit,
-    onClearBackground: () -> Unit,
     onExitApp: () -> Unit,
     anchor: androidx.compose.ui.geometry.Offset,
 ) {
@@ -1794,6 +1795,13 @@ private fun LibraryOverflowMenu(
         ) {
             closeThen { onSort(HomeSort.RecentlyPlayed) }
         }
+        LibraryOverflowItem(
+            glyph = "★",
+            label = str("library.sortCompatibility"),
+            selected = selectedSort == HomeSort.Compatibility,
+        ) {
+            closeThen { onSort(HomeSort.Compatibility) }
+        }
         OverflowSeparator()
         Text(
             text = str("games.section.memcardCovers"),
@@ -1803,7 +1811,6 @@ private fun LibraryOverflowMenu(
             fontWeight = FontWeight.Bold,
         )
         run {
-            val coversCtx = androidx.compose.ui.platform.LocalContext.current
             remember { com.armsx2.memcard.MemcardCovers.load() }
             val on = com.armsx2.memcard.MemcardCovers.enabled.value
             val animated = com.armsx2.memcard.MemcardCovers.animate.value
@@ -1816,16 +1823,7 @@ private fun LibraryOverflowMenu(
                     else -> str("games.overflow.memcardCovers.still")
                 },
             ) {
-                closeThen {
-                    when {
-                        !on -> {
-                            com.armsx2.memcard.MemcardCovers.setAnimate(true)
-                            com.armsx2.memcard.MemcardCovers.setEnabled(coversCtx, true)
-                        }
-                        animated -> com.armsx2.memcard.MemcardCovers.setAnimate(false)
-                        else -> com.armsx2.memcard.MemcardCovers.setEnabled(coversCtx, false)
-                    }
-                }
+                closeThen { MemcardIconViewerState.coverOptions.value = true }
             }
         }
         LibraryOverflowItem(
@@ -1847,18 +1845,6 @@ private fun LibraryOverflowMenu(
                 closeThen { com.armsx2.memcard.MemcardCovers.setSpin(!spin) }
             }
         }
-        run {
-            remember { LibraryScreensaver.load() }
-            LibraryOverflowItem(
-                glyph = "☾",
-                label = str("games.overflow.screensaver"),
-                trailing = if (LibraryScreensaver.enabled.value) {
-                    str("screensaver.minutes").replace("%d", LibraryScreensaver.minutes.intValue.toString())
-                } else str("common.off"),
-            ) {
-                closeThen { MemcardIconViewerState.screensaver.value = true }
-            }
-        }
         // Online Icons: PS2IODB's icons to browse and download; the row shows how far a download
         // is, else how many are on the device.
         run {
@@ -1878,10 +1864,16 @@ private fun LibraryOverflowMenu(
                 closeThen { MemcardIconViewerState.online.value = true }
             }
         }
-        LibraryOverflowItem(glyph = "?", label = str("games.overflow.memcardInfo")) {
-            closeThen { MemcardIconViewerState.info.value = true }
-        }
         OverflowSeparator()
+        if (layout == LibraryLayout.Grid) {
+            LibraryOverflowItem(
+                glyph = "Aa",
+                label = str("games.overflow.gridNames"),
+                trailing = if (GridLabels.show.value) str("common.on") else str("common.off"),
+            ) {
+                closeThen { GridLabels.set(!GridLabels.show.value) }
+            }
+        }
         LibraryOverflowItem(
             glyph = if (use3dCovers) "3D" else "2D",
             label = str("games.overflow.coverStyle"),
@@ -1956,15 +1948,6 @@ private fun LibraryOverflowMenu(
             iconTint = Color.Unspecified,
         ) {
             closeThen(onToggleArcadeOnly)
-        }
-        OverflowSeparator()
-        LibraryOverflowItem("▧", str("games.background.choose")) {
-            closeThen(onChooseBackground)
-        }
-        if (hasCustomBackground) {
-            LibraryOverflowItem("×", str("games.background.clear")) {
-                closeThen(onClearBackground)
-            }
         }
         OverflowSeparator()
         // Exit, back where it used to live. It moved to the drawer, which put it below every other

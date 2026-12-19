@@ -290,13 +290,34 @@ class ThreadChoiceSettingTest {
     }
 
     @Test
+    fun clampingAndRoundingResetIndependently() {
+        val defaults = Settings()
+        val changed = defaults.copy(
+            cpu = defaults.cpu.copy(eeClampMode = 2, vuClampMode = 2, vu1ClampMode = 2),
+            emuCore = defaults.emuCore.copy(eeFpuRoundMode = 0, vu0RoundMode = 0, vu1RoundMode = 0),
+        )
+        val speed = changed.resetCategory(SettingsCategory.Performance)
+        assertEquals(changed.cpu, speed.cpu)
+        assertEquals(defaults.emuCore.eeFpuRoundMode, speed.emuCore.eeFpuRoundMode)
+        assertEquals(defaults.emuCore.vu0RoundMode, speed.emuCore.vu0RoundMode)
+        assertEquals(defaults.emuCore.vu1RoundMode, speed.emuCore.vu1RoundMode)
+        val fixes = changed.resetCategory(SettingsCategory.Advanced)
+        assertEquals(defaults.cpu.eeClampMode, fixes.cpu.eeClampMode)
+        assertEquals(defaults.cpu.vuClampMode, fixes.cpu.vuClampMode)
+        assertEquals(defaults.cpu.vu1ClampMode, fixes.cpu.vu1ClampMode)
+        assertEquals(changed.emuCore.eeFpuRoundMode, fixes.emuCore.eeFpuRoundMode)
+        assertEquals(changed.emuCore.vu0RoundMode, fixes.emuCore.vu0RoundMode)
+        assertEquals(changed.emuCore.vu1RoundMode, fixes.emuCore.vu1RoundMode)
+    }
+
+    @Test
     fun resetGivesAuto() {
         val forced = choices(off, on, on)
         val perf = forced.resetCategory(SettingsCategory.Performance)
         assertEquals(auto, perf.cpu.vu1ThreadChoice)
         assertEquals(auto, perf.cpu.iopThreadChoice)
-        assertEquals("the Performance tab does not own the GS split", on, perf.display.gsSplitChoice)
-        assertEquals(auto, forced.resetCategory(SettingsCategory.Graphics).display.gsSplitChoice)
+        assertEquals(auto, perf.display.gsSplitChoice)
+        assertEquals("Speed owns all three thread choices", on, forced.resetCategory(SettingsCategory.Graphics).display.gsSplitChoice)
     }
 
     @Test

@@ -537,21 +537,26 @@ private fun ps2MenuStyleNode(): Ps2Node {
  */
 @Composable
 private fun ps2ClockNodes(): List<Ps2Node> {
-    val (on, off) = ps2OnOff()
+    val sources = listOf(str("library.clockDevice"), str("library.clockManual"))
+    val adjust = str("library.clockSet")
+    val sourceLabel = str("library.clockSource")
+    val description = str("ps2.clockAdjust.desc")
     return listOf(
-        Ps2Node.Setting(
-            "sysconf.clock", str("ps2.clockAdjust"),
-            // From the minute it is now, its seconds at 0, as the console starts it.
-            Ps2Editor.Clock({ Ps2Clock.now().let { it - Math.floorMod(it, 60_000L) } }) { Ps2Clock.set(it) },
-            { Ps2Clock.dateTime(Ps2Now.millis.longValue) },
-            description = str("ps2.clockAdjust.desc"),
-        ),
-        Ps2Node.Setting(
-            "sysconf.deviceTime", str("ps2.deviceTime"),
-            Ps2Editor.Toggle({ Ps2Clock.deviceTime.value }) { Ps2Clock.useDeviceTime(it) },
-            { if (Ps2Clock.deviceTime.value) on else off },
-            description = str("ps2.deviceTime.desc"),
-        ),
+        Ps2Node.Folder("sysconf.clock", str("ps2.clockAdjust"), live = true) {
+            buildList {
+                add(Ps2Node.Setting(
+                    "sysconf.clock.source", sourceLabel,
+                    Ps2Editor.Choice(sources, { if (Ps2Clock.deviceTime.value) 0 else 1 }) { Ps2Clock.useDeviceTime(it == 0) },
+                    { sources[if (Ps2Clock.deviceTime.value) 0 else 1] },
+                ))
+                if (!Ps2Clock.deviceTime.value) add(Ps2Node.Setting(
+                    "sysconf.clock.manual", adjust,
+                    Ps2Editor.Clock({ Ps2Clock.now().let { it - Math.floorMod(it, 60_000L) } }) { Ps2Clock.set(it) },
+                    { Ps2Clock.dateTime(Ps2Now.millis.longValue) },
+                    description = description,
+                ))
+            }
+        },
     )
 }
 
@@ -607,14 +612,13 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
     val museum = ps2MuseumNode(titles)
     val online = ps2OnlineIconsNode(controller) { titles().keys }
     val textures = ps2TexturesNode(controller)
-    val coversInfo = ps2CoversInfoNode()
     fun toggle(key: String, title: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key = key, title = title,
         editor = Ps2Editor.Toggle(get, set),
         value = { if (get()) on else off },
     )
     val sortBy = str("textures.online.sort.label")
-    val sortLabels = listOf(str("games.overflow.sortTitle"), str("games.overflow.sortRecent"))
+    val sortLabels = listOf(str("games.overflow.sortTitle"), str("games.overflow.sortRecent"), str("library.sortCompatibility"))
     val spinLabels = listOf(str("games.overflow.iconMotion.spin"), str("games.overflow.iconMotion.noSpin"))
     val artLabels = listOf(str("ps2.browserArt.icons"), str("ps2.browserArt.covers2d"), str("ps2.browserArt.covers3d"))
     val colourLabels = listOf(str("ps2.color.default"), str("ps2.color.dynamic"), str("ps2.color.cycle"), str("app.theme.custom"))
@@ -635,7 +639,6 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
     return buildList {
         // Where everything else is, so no one looks for the emulator's own settings here.
         add(Ps2Node.Line("browser.note", str("ps2.settingsNote"), Ps2LineStyle.DIM))
-        add(ps2AspectNode("browser.aspect"))
         // Whether Circle out of the Browser asks first; the question says this is where it is turned off.
         add(Ps2Node.Setting(
             key = "browser.askLeave", title = str("ps2.browser.askLeave"),
@@ -648,6 +651,8 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
             key = "library.browserArt", title = browserArt,
             editor = Ps2Editor.Choice(artLabels, { Ps2BrowserArt.mode.intValue }) { i -> Ps2BrowserArt.set(i) },
             value = { artLabels[Ps2BrowserArt.mode.intValue.coerceIn(0, artLabels.size - 1)] },
+            description = str("memcard.info.body"),
+            options = listOf(Ps2Option(str("memcard.info.title")) { controller.open(ps2CoversInfoNode()) }),
         ))
         // Its room's colour, and with Custom, the colour's red, green and blue.
         add(Ps2Node.Setting(
@@ -681,10 +686,10 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
         ))
         add(Ps2Node.Setting(
             key = "library.sort", title = sortBy,
-            editor = Ps2Editor.Choice(sortLabels, { if (home.state.value.sort == com.armsx2.ui.home.HomeSort.RecentlyPlayed) 1 else 0 }) { i ->
-                home.setSort(if (i == 1) com.armsx2.ui.home.HomeSort.RecentlyPlayed else com.armsx2.ui.home.HomeSort.Title)
+            editor = Ps2Editor.Choice(sortLabels, { home.state.value.sort.ordinal }) { i ->
+                home.setSort(com.armsx2.ui.home.HomeSort.entries[i])
             },
-            value = { sortLabels[if (home.state.value.sort == com.armsx2.ui.home.HomeSort.RecentlyPlayed) 1 else 0] },
+            value = { sortLabels[home.state.value.sort.ordinal] },
         ))
         add(toggle("library.english", english, { EnglishTitles.enabled.value }) { EnglishTitles.set(it) })
         add(toggle("library.names", names, { com.armsx2.CustomNames.enabled.value }) { com.armsx2.CustomNames.set(it) })
@@ -692,18 +697,22 @@ private fun ps2BrowserSettings(home: HomeViewModel, controller: Ps2Controller): 
         add(toggle("library.arcade", arcadeOnly, { com.armsx2.ArcadeOnly.enabled.value }) { home.setArcadeOnly(it) })
         // The BIOS's own music (the main theme, System Configuration's), with its own switch and volume.
         add(toggle("library.music", music, { Ps2Music.enabled.value }) { Ps2Music.setEnabled(it) })
-        add(Ps2Node.Setting(
+        if (Ps2Music.enabled.value) add(Ps2Node.Setting(
             key = "library.musicVolume", title = musicVolume,
             editor = Ps2Editor.Range(0f, 100f, 5f, { Ps2Music.volumePercent.intValue.toFloat() }, { Ps2Music.setVolume(Math.round(it)) }, { "${Math.round(it)}%" }),
             value = { "${Ps2Music.volumePercent.intValue}%" },
         ))
         add(Ps2Node.Action("library.rescan", rescan) { home.refresh() })
+        if (home.state.value.recentGames.isNotEmpty()) {
+            val clear = str("games.recent.clearAll")
+            val confirm = str("games.recent.clearAll.message")
+            add(Ps2Node.Action("library.clearRecents", clear) { controller.ask(confirm, yes = clear) { home.clearRecent() } })
+        }
         add(Ps2Node.Action("memcards", cardsTitle) { Ps2Open.memoryCards(null) })
         add(Ps2Node.Action("states", statesTitle) { Ps2Open.saveStates(null) })
         add(online)
         add(museum)
         add(textures)
-        add(coversInfo)
     }
 }
 

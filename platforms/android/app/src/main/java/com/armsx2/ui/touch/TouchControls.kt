@@ -81,6 +81,7 @@ object TouchControls {
     private const val KEY_ANALOG_EXTRA_ANGLE = "touch.analogExtraAngle"
     private const val KEY_GRID_SNAP = "touch.gridSnap"
     private const val KEY_VIS_MODE = "touch.visibilityMode"
+    private const val KEY_AUTO_HIDE_SECONDS = "touch.autoHideSeconds"
     private const val KEY_TOUCH_PLAYER = "touch.player"
     // One-shot 2.4.7 defaults migration for EXISTING users (saved prefs/layouts
     // predate the default changes, so the new defaults wouldn't otherwise apply).
@@ -104,6 +105,7 @@ object TouchControls {
      *  suppressed. Toggled from InGameOverlay's "Edit Touch Controls"
      *  row. */
     val editMode = mutableStateOf(false)
+    private var resetBothPending = false
 
     /** Leave layout-edit mode and resume the game. Edit mode is entered from
      *  the (paused) pause overlay and runs with the VM paused for a stable
@@ -113,6 +115,7 @@ object TouchControls {
      *  No-op if the VM isn't paused. */
     fun exitEditMode() {
         editMode.value = false
+        resetBothPending = false
         // Next time the editor opens it should have its controls, not the collapsed grip the
         // user happened to leave behind.
         editorCollapsed.value = false
@@ -546,8 +549,8 @@ object TouchControls {
 
     /** Pick one of [visibilityChoices]. Auto-hide keeps the seconds already chosen, else starts at 5. */
     fun chooseVisibility(choice: Int) {
-        val now = visibilityMode.intValue
-        setVisibilityMode(if (choice == CHOICE_AUTO_HIDE) (if (now in 1..10) now else 5) else choice)
+        val seconds = MainActivityRuntime.prefs.getInt(KEY_AUTO_HIDE_SECONDS, visibilityMode.intValue.takeIf { it in 1..10 } ?: 5).coerceIn(1, 10)
+        setVisibilityMode(if (choice == CHOICE_AUTO_HIDE) seconds else choice)
     }
 
     /** Which player the on-screen controls play as: 0 = Player 1, 1 = Player 2. Player 2 is for
@@ -1089,7 +1092,10 @@ object TouchControls {
 
     /** Set the on-screen controls visibility mode (see [visibilityMode]). */
     fun setVisibilityMode(mode: Int) {
+        val previous = visibilityMode.intValue
         visibilityMode.intValue = mode.coerceIn(0, VISIBILITY_ALWAYS)
+        val seconds = if (mode in 1..10) mode else previous
+        if (seconds in 1..10) MainActivityRuntime.prefs.edit { putInt(KEY_AUTO_HIDE_SECONDS, seconds) }
         // Reflect immediately: Never hides; any other mode shows.
         visible.value = visibilityMode.intValue != 0
         interactionTick.intValue++
@@ -1149,6 +1155,9 @@ object TouchControls {
     }
 
     fun saveLiveLayoutToActive() {
+        val resetBoth = resetBothPending
+        resetBothPending = false
+
         // gameIsRunning() is the OUTER gate. The per-serial/CRC isolation paths
         // must only run when a VM is actually up — keying off a merely-non-null
         // serial was wrong because MainActivityRuntime.currentGame (hence runningSerial()) stays
@@ -1160,6 +1169,10 @@ object TouchControls {
                 // In-game with a resolved serial -> isolated per-serial layout.
                 // Never touches any shared profile.
                 MainActivityRuntime.prefs.edit {
+                    if (resetBoth) {
+                        putString(KEY_LAYOUT_GAME_PREFIX + serial, TouchLayout.defaultFor(false).toJson().toString())
+                        putString(KEY_LAYOUT_GAME_PREFIX + serial + ".portrait", TouchLayout.defaultFor(true).toJson().toString())
+                    }
                     putString(
                         orient(KEY_LAYOUT_GAME_PREFIX + serial),
                         activeLayout.value.toJson().toString(),
@@ -1173,6 +1186,11 @@ object TouchControls {
                     ?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "00000000" }
                 if (crc != null) {
                     MainActivityRuntime.prefs.edit {
+                        if (resetBoth) {
+                            val key = KEY_LAYOUT_GAME_PREFIX + "crc." + crc
+                            putString(key, TouchLayout.defaultFor(false).toJson().toString())
+                            putString(key + ".portrait", TouchLayout.defaultFor(true).toJson().toString())
+                        }
                         putString(
                             orient(KEY_LAYOUT_GAME_PREFIX + "crc." + crc),
                             activeLayout.value.toJson().toString(),
@@ -1192,7 +1210,11 @@ object TouchControls {
             if (idx >= 0) {
                 // Only the orientation currently being edited. Writing .copy(layout = ...) here
                 // unconditionally is what made landscape and portrait clobber each other.
-                profiles[idx] = profiles[idx].withLayoutFor(portrait.value, activeLayout.value.copy())
+                val profile = if (resetBoth) profiles[idx]
+                    .withLayoutFor(false, TouchLayout.defaultFor(false))
+                    .withLayoutFor(true, TouchLayout.defaultFor(true))
+                else profiles[idx]
+                profiles[idx] = profile.withLayoutFor(portrait.value, activeLayout.value.copy())
                 persist()
             }
         }
@@ -1251,6 +1273,7 @@ object TouchControls {
     }
 
     fun resetActiveToDefault() {
+        resetBothPending = true
         // Per-orientation: resetting in portrait must not hand back the landscape arrangement,
         // whose fractions put the sticks and face buttons over the picture.
         activeLayout.value = TouchLayout.defaultFor(portrait.value)
@@ -1416,8 +1439,9 @@ object TouchControls {
     /** Reload the live layout from the saved active profile, discarding
      *  any unsaved edits. */
     fun discardEdits() {
-        val match = profiles.firstOrNull { it.name == activeProfileName.value }
-        if (match != null) activeLayout.value = match.layout.copy()
+        resetBothPending = false
+        if (gameIsRunning()) applyForSerial(runningSerial())
+        else applyActiveProfileForOrientation()
         selectedButton.value = null
     }
 

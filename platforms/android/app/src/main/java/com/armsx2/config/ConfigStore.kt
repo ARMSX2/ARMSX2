@@ -387,8 +387,10 @@ object ConfigStore {
         }
     }
 
-    fun saveOverrides(serial: String, overrides: JSONObject) {
-        if (canEdit(keyForGame(serial), SettingsScope.Game)) importSettings(mapOf(serial to overrides))
+    fun saveOverrides(serial: String, overrides: JSONObject): Boolean {
+        if (!canEdit(keyForGame(serial), SettingsScope.Game)) return false
+        importSettings(mapOf(serial to overrides))
+        return true
     }
 
     fun clearOverrides(serial: String) {

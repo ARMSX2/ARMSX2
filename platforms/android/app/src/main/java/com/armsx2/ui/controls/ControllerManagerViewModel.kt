@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ControllerSection { Buttons, Profiles, Hotkeys, Axes }
+enum class ControllerSection { Buttons, Profiles, Hotkeys, Axes, Preview }
 
 data class ControllerManagerUiState(
     val player: Int = 0,
@@ -66,7 +66,7 @@ class ControllerManagerViewModel(application: Application) : AndroidViewModel(ap
     // The running game, when it has its own map for [player]. That map shadows the global one
     // key by key, so a profile loaded globally would change nothing in this game.
     // Keyed like every per-game setting, by settingsKey (the filename stem when there is no serial).
-    private fun gameTier(player: Int): String? =
+    internal fun gameTier(player: Int): String? =
         MainActivityRuntime.currentGame.value?.settingsKey
             ?.takeIf { ControllerMappings.hasGameOverrides(it, player) }
 

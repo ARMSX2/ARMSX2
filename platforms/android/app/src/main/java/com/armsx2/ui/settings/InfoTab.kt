@@ -19,10 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
@@ -35,7 +31,6 @@ import com.armsx2.CustomNames
 import com.armsx2.GameInfo
 import com.armsx2.PlayTime
 import com.armsx2.config.ConfigStore
-import com.armsx2.config.GameSettingsTransfer
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.EmptyState
@@ -76,65 +71,6 @@ fun InfoTab(game: GameInfo?) {
     // The key the game's settings are stored under: its serial, or for a game without one (an ELF)
     // its file name.
     val settingsKey = game.settingsKey
-    val scope = rememberCoroutineScope()
-    val importPlan = remember { mutableStateOf<GameSettingsTransfer.Plan?>(null) }
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null && settingsKey != null) {
-            runCatching {
-                val json = ConfigStore.loadOverrides(settingsKey)?.toString() ?: "{}"
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-            }
-        }
-    }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && settingsKey != null) {
-            scope.launch(Dispatchers.IO) {
-                val reading = runCatching { com.armsx2.GameSettingsFiles.read(context, uri, only = settingsKey) }
-                withContext(Dispatchers.Main) {
-                    val r = reading.getOrNull()
-                    when {
-                        r?.plan != null -> { importPlan.value = r.plan }
-                        r?.problem != null -> com.armsx2.ui.ps2.ps2Toast(context, I18n.get(r.problem.messageKey), long = true)
-                        else -> com.armsx2.ui.ps2.ps2Toast(context, importFailed(reading.exceptionOrNull()), long = true)
-                    }
-                }
-            }
-        }
-    }
-    importPlan.value?.let { p ->
-        val message = GameSettingsTransfer.describe(p, I18n::get, single = true)
-        if (p.applied.isEmpty()) {
-            com.armsx2.ui.common.NotifyOverlay(
-                title = str("info.importSettings"),
-                message = message,
-                onDismiss = { importPlan.value = null },
-                idPrefix = "infoImport",
-            )
-        } else {
-            com.armsx2.ui.common.ConfirmOverlay(
-                title = str("info.importSettings.title"),
-                message = message,
-                onConfirm = {
-                    importPlan.value = null
-                    scope.launch(Dispatchers.IO) {
-                        val result = runCatching { com.armsx2.GameSettingsFiles.apply(p, withGlobal = false) }
-                        withContext(Dispatchers.Main) {
-                            if (result.isSuccess) com.armsx2.GameSettingsFiles.refreshShownSettings(p, withGlobal = false)
-                            com.armsx2.ui.ps2.ps2Toast(
-                                context,
-                                if (result.isSuccess) I18n.get("app.gameSettings.imported") else importFailed(result.exceptionOrNull()),
-                                long = true,
-                            )
-                        }
-                    }
-                },
-                onDismiss = { importPlan.value = null },
-                confirmLabel = str("action.import"),
-                idPrefix = "infoImport",
-            )
-        }
-    }
-
     // Custom cover art — for serial-less / ELF / homebrew games the online repo
     // can't match. Writes into the shared covers/custom folder, so it shows on the
     // library tile immediately (CustomCovers.version drives re-resolve).
@@ -189,18 +125,8 @@ fun InfoTab(game: GameInfo?) {
             InfoRow(str("info.path"), game.uri.toString(), clipboard)
             if (settingsKey != null) {
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val doExport = { exporter.launch("$settingsKey-settings.json") }
-                    val doImport = { importer.launch(arrayOf("application/json", "*/*")) }
-                    OutlinedButton(
-                        onClick = doExport,
-                        modifier = Modifier.controllerFocusable("info.exportSettings", onConfirm = doExport),
-                    ) { Text(str("info.exportSettings")) }
-                    OutlinedButton(
-                        onClick = doImport,
-                        modifier = Modifier.controllerFocusable("info.importSettings", onConfirm = doImport),
-                    ) { Text(str("info.importSettings")) }
-                }
+                GameSettingsTransferRows(gameKey = settingsKey)
+
             }
             // Modded discs report a garbage internal title ("UN6 A35" for a Naruto mod) that the
             // GameDB can't correct, because the serial still belongs to the base game.
@@ -285,9 +211,6 @@ private fun InfoRow(label: String, value: String, clipboard: ClipboardManager) {
         }
     }
 }
-
-private fun importFailed(e: Throwable?): String =
-    I18n.get("app.gameSettings.failed").replace("%s", e?.message ?: e?.javaClass?.simpleName ?: "?")
 
 /** Coarse region from the serial prefix — enough for an at-a-glance info tab. */
 private fun regionName(serial: String?): String {

@@ -145,8 +145,9 @@ fun ShaderChainSection(
     onParamsChange: (Map<String, Map<String, Float>>) -> Unit,
     scale: Int,
     onScaleChange: (Int) -> Unit,
+    showPresetControl: Boolean = true,
 ) {
-    ToggleRow(
+    if (showPresetControl) ToggleRow(
         str("renderer.shaderChain.label"),
         enabled,
         description = str("renderer.shaderChain.description"),
@@ -159,7 +160,7 @@ fun ShaderChainSection(
     // controller focus registry rather than parking focus on something inert.
     if (enabled) {
         SettingsDivider()
-        ShaderPresetPicker(preset, onPresetChange)
+        if (showPresetControl) ShaderPresetPicker(preset, onPresetChange)
         // Same gate one level down: with no preset there is nothing to enumerate, and the
         // section would be a row that opens onto an empty list.
         if (preset.isNotBlank()) {
@@ -297,7 +298,7 @@ private fun ShaderParamPicker(
 }
 
 @Composable
-private fun ShaderPresetPicker(preset: String, onPresetChange: (String) -> Unit) {
+internal fun ShaderPresetPicker(preset: String, onPresetChange: (String) -> Unit) {
     // PS2 Mode: the presets as lists, a folder at a time.
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         Ps2ShaderPresets(c, preset, onPresetChange)

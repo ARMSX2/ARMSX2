@@ -56,8 +56,7 @@ import kotlinx.coroutines.withContext
 /** Open state of the Icon Museum and its dialogs; set from the library's overflow menu. */
 internal object MemcardIconViewerState {
     val open = mutableStateOf(false)
-    val info = mutableStateOf(false)
-    val screensaver = mutableStateOf(false)
+    val coverOptions = mutableStateOf(false)
     val online = mutableStateOf(false)
 }
 
@@ -83,38 +82,25 @@ internal object MuseumBookmark {
 }
 
 @Composable
-internal fun MemcardCoversInfo(onClose: () -> Unit) {
-    com.armsx2.ui.common.PadModal(key = "memcard-covers-info", onDismiss = onClose, initialFocusId = "memcard-covers-info.ok") {
-        androidx.compose.material3.Surface(
-            modifier = Modifier.padding(24.dp).widthIn(max = 460.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-        ) {
-            Column(
-                Modifier.padding(22.dp).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.8f).dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    str("memcard.info.title"),
-                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    str("memcard.info.body"),
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    androidx.compose.material3.TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.controllerFocusable(controllerId = "memcard-covers-info.ok", onConfirm = onClose),
-                    ) { Text(str("action.ok")) }
-                }
+internal fun MemcardCoverOptions(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val selected = if (!MemcardCovers.enabled.value) 0 else if (MemcardCovers.animate.value) 1 else 2
+    val labels = listOf(str("common.off"), str("games.overflow.memcardCovers.animated"), str("games.overflow.memcardCovers.still"))
+    com.armsx2.ui.common.ChoiceOverlay(
+        title = str("games.overflow.memcardCovers"),
+        message = str("memcard.info.body"),
+        choices = listOf(str("action.cancel") to onClose) + labels.mapIndexed { index, label ->
+            (if (selected == index) "✓ $label" else label) to {
+                if (index != 0) MemcardCovers.setAnimate(index == 1)
+                MemcardCovers.setEnabled(context, index != 0)
+                onClose()
             }
-        }
-    }
+        },
+        onDismiss = onClose,
+        idPrefix = "library-cover-options",
+        focus = selected + 1,
+        primary = selected + 1,
+    )
 }
 
 /**

@@ -1291,7 +1291,10 @@ object ControllerMappings {
             )
         }
         val hotkeys = SysHotkey.values().map { action ->
-            RuntimeHotkey(action, hotkeyCode(action), hotkeyModCode(action))
+            val key = hotkeyCode(action)
+            val mod = hotkeyModCode(action)
+            RuntimeHotkey(action, if (requiresHotkeyChord(action) &&
+                (mod == KeyEvent.KEYCODE_UNKNOWN || mod == key)) KeyEvent.KEYCODE_UNKNOWN else key, mod)
         }
         return RuntimeBindings(
             serial,
@@ -1362,8 +1365,12 @@ object ControllerMappings {
     fun hotkeyModCode(h: SysHotkey): Int =
         MainActivityRuntime.prefs.getInt(h.prefKey + MOD_SUFFIX, KeyEvent.KEYCODE_UNKNOWN)
 
+    fun requiresHotkeyChord(h: SysHotkey): Boolean =
+        h == SysHotkey.RESET_GAME || h == SysHotkey.CLOSE_GAME_NOW || h == SysHotkey.QUIT_APP_NOW
+
     /** Bind a single-button hotkey (clears any modifier). */
     fun bindHotkey(h: SysHotkey, physicalKeyCode: Int) {
+        if (requiresHotkeyChord(h)) return
         MainActivityRuntime.prefs.edit {
             putInt(h.prefKey, physicalKeyCode)
                 .putInt(h.prefKey + MOD_SUFFIX, KeyEvent.KEYCODE_UNKNOWN)
@@ -1373,6 +1380,7 @@ object ControllerMappings {
 
     /** Bind a two-button combo: [modCode] held + [keyCode] pressed. */
     fun bindHotkeyCombo(h: SysHotkey, modCode: Int, keyCode: Int) {
+        if (modCode == KeyEvent.KEYCODE_UNKNOWN || modCode == keyCode) return
         MainActivityRuntime.prefs.edit {
             putInt(h.prefKey, keyCode)
                 .putInt(h.prefKey + MOD_SUFFIX, modCode)
@@ -1448,6 +1456,7 @@ object ControllerMappings {
         val key = hotkeyCode(h)
         if (key == KeyEvent.KEYCODE_UNKNOWN) return ""
         val mod = hotkeyModCode(h)
+        if (requiresHotkeyChord(h) && (mod == KeyEvent.KEYCODE_UNKNOWN || mod == key)) return ""
         return if (mod == KeyEvent.KEYCODE_UNKNOWN) labelForKey(key)
         else "${labelForKey(mod)} + ${labelForKey(key)}"
     }

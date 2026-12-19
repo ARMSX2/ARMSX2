@@ -46,7 +46,7 @@ namespace
 		{"UserHacks_ForceEvenSpritePosition", GSHWFixId::ForceEvenSpritePosition, GSUserHackOverride::ForceEvenSpritePosition},
 		{"UserHacks_native_scaling", GSHWFixId::NativeScaling, GSUserHackOverride::NativeScaling},
 		{"UserHacks_NativePaletteDraw", GSHWFixId::NativePaletteDraw, GSUserHackOverride::NativePaletteDraw},
-		{"UserHacks_NativeCounterDraws", GSHWFixId::NativeCounterDraws, GSUserHackOverride::MaxCount},
+		{"UserHacks_NativeCounterDraws", GSHWFixId::NativeCounterDraws, GSUserHackOverride::NativeCounterDraws},
 		{"UserHacks_BilinearHack", GSHWFixId::BilinearUpscale, GSUserHackOverride::BilinearHack},
 		{"UserHacks_TCOffsetX", GSHWFixId::Count, GSUserHackOverride::TextureOffsetX},
 		{"UserHacks_TCOffsetY", GSHWFixId::Count, GSUserHackOverride::TextureOffsetY},
@@ -67,6 +67,9 @@ namespace
 		{"UserHacks_GPUTargetCLUTMode", GSHWFixId::GPUTargetCLUT, GSUserHackOverride::GPUTargetCLUT},
 		{"UserHacks_RewriteLargeST", GSHWFixId::RewriteLargeSTCoords, GSUserHackOverride::RewriteLargeST},
 
+		{"UserHacks_SkipDraw_Start", GSHWFixId::SkipDrawStart, GSUserHackOverride::SkipDrawStart},
+		{"UserHacks_SkipDraw_End", GSHWFixId::SkipDrawEnd, GSUserHackOverride::SkipDrawEnd},
+
 		// Settings the database contends that were never part of the user-hack
 		// vocabulary. They have no hack bit because MaskUserHacks() does not strip
 		// them; a claim on these only has to reach applyGSHardwareFixes().
@@ -76,8 +79,6 @@ namespace
 		{"pcrtc_overscan", GSHWFixId::PCRTCOverscan, GSUserHackOverride::MaxCount},
 		{"CoalesceRenderPasses", GSHWFixId::CoalesceRenderPasses, GSUserHackOverride::MaxCount},
 		{"TriFilter", GSHWFixId::TrilinearFiltering, GSUserHackOverride::MaxCount},
-		{"UserHacks_SkipDraw_Start", GSHWFixId::SkipDrawStart, GSUserHackOverride::MaxCount},
-		{"UserHacks_SkipDraw_End", GSHWFixId::SkipDrawEnd, GSUserHackOverride::MaxCount},
 		{"texture_preloading", GSHWFixId::TexturePreloading, GSUserHackOverride::MaxCount},
 		{"deinterlace_mode", GSHWFixId::Deinterlace, GSUserHackOverride::MaxCount},
 		{"HWDownloadMode", GSHWFixId::HWDownloadMode, GSUserHackOverride::MaxCount},
@@ -308,4 +309,19 @@ PerGameOverrides ComputePerGameOverrides(const SettingsInterface& game_layer)
 	}
 
 	return ov;
+}
+
+void ApplyGSHardwareClaims(Pcsx2Config::GSOptions& config, const SettingsInterface& settings, const PerGameOverrides& overrides)
+{
+	config.UserHackOverrides |= overrides.gs_hacks;
+
+	// GSOptions::LoadSave normalizes a skip-draw range before it knows which
+	// layer owns either bound. An explicit end (especially zero/off) must
+	// win over an inherited start, including when the DB has no range.
+	if (config.IsUserHackPinned(GSUserHackOverride::SkipDrawEnd) &&
+		!config.IsUserHackPinned(GSUserHackOverride::SkipDrawStart))
+	{
+		config.SkipDrawEnd = settings.GetIntValue("EmuCore/GS", "UserHacks_SkipDraw_End", config.SkipDrawEnd);
+		config.SkipDrawStart = std::min(config.SkipDrawStart, config.SkipDrawEnd);
+	}
 }

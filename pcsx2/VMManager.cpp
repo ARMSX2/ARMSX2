@@ -1291,7 +1291,7 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	if (const SettingsInterface* game_layer = Host::Internal::GetGameSettingsLayer())
 	{
 		const PerGameOverrides overrides = ComputePerGameOverrides(*game_layer);
-		EmuConfig.GS.UserHackOverrides |= overrides.gs_hacks;
+		ApplyGSHardwareClaims(EmuConfig.GS, si, overrides);
 		EmuConfig.PerGameClaimsEECycleRate = overrides.Has(SpeedHack::EECycleRate);
 	}
 
@@ -1301,7 +1301,11 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	EnforceAchievementsChallengeModeSettings();
 
 	// Remove any user-specified hacks in the config (we don't want stale/conflicting values when it's globally disabled).
+#if defined(__ANDROID__)
+	EmuConfig.GS.MaskUserHacks(true, si.GetBoolValue("EmuCore/GS", "AndroidIndividualHardwareFixes", false));
+#else
 	EmuConfig.GS.MaskUserHacks();
+#endif
 	EmuConfig.GS.MaskUpscalingHacks();
 
 	// DEBUG (ARM64): the microVU1-vs-interpreter shadow differential needs VU1 to run
@@ -4015,8 +4019,20 @@ bool VMManager::Internal::IsFrameAdvancing()
 	return s_frame_advance_count > 0;
 }
 
+#ifdef __ANDROID__
+void VMManager::SetAndroidFrameCap(u32 fps)
+{
+	const u64 interval = (fps && fps < GetFrameRate() - 0.5f) ? GetTickFrequency() / fps : 0;
+	GSSetMaxPresentFps(fps, interval);
+}
+#endif
+
 void VMManager::Internal::FrameRateChanged()
 {
+#ifdef __ANDROID__
+	// A saved cap can become effective or ineffective when the game changes video mode.
+	SetAndroidFrameCap(GSGetMaxPresentFps());
+#endif
 	UpdateTargetSpeed();
 }
 

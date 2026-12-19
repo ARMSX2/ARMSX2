@@ -848,8 +848,7 @@ object SecondScreen {
                     )
                 }
                 SecondScreenTile.SLOT ->
-                    MainActivityRuntime.currentSaveSlot.intValue =
-                        (MainActivityRuntime.currentSaveSlot.intValue + 1) % 10
+                    MainActivityRuntime.cycleQuickSlot(1)
                 SecondScreenTile.HIDE ->
                     MainActivityRuntime.instance?.let { SecondScreen.set(it.applicationContext, false) }
                 else -> Unit
@@ -1025,7 +1024,8 @@ object SecondScreen {
                         I18n.get(tile.labelKey),
                     )
                     SecondScreenTile.SLOT ->
-                        tileFace(tile.icon, MainActivityRuntime.currentSaveSlot.intValue.toString())
+                        tileFace(tile.icon, if (MainActivityRuntime.rotateQuickStates.value) I18n.get("savestate.quick.rotateChoice")
+                            else (MainActivityRuntime.currentSaveSlot.intValue + 1).toString())
                     SecondScreenTile.ASPECT -> tileFace(
                         tile.icon,
                         aspectLabel(com.armsx2.ui.InGameOverlay.settingsState.value.output.aspectRatio),

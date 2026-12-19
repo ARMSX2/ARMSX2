@@ -100,20 +100,24 @@ class SaverGlView(context: Context, private val spec: SaverSpec) :
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
         // Arm the crash-loop breaker for as long as native GL code is running on our behalf; the
         // thread disarms it when it exits in an orderly way. See LibraryBackground.armSaver.
-        LibraryBackground.armSaver()
+        val kind = when (spec) {
+            is SaverSpec.Flurry -> 0
+            is SaverSpec.Rss -> spec.effect + 1
+        }
+        val generation = LibraryBackground.armSaver(kind)
         // start() asks for a 16MB stack (see STACK_BYTES) and can throw OutOfMemoryError on a
         // constrained device. That would be an uncaught throw on the MAIN thread -- the process
         // dies, and since this is the first screen the app would be unlaunchable. Fall back to the
         // 2D backdrop instead, the same way an EGL failure does.
         thread = runCatching {
-            RenderThread(st, w, h, spec) { ok -> post { onGlStatus?.invoke(ok) } }
+            RenderThread(st, w, h, spec, generation) { ok -> post { onGlStatus?.invoke(ok) } }
                 .also {
                     it.paused = windowVisibility != VISIBLE
                     it.start()
                 }
         }.getOrElse {
             Log.w(TAG, "saver thread failed to start", it)
-            LibraryBackground.disarmSaver()
+            LibraryBackground.disarmSaver(generation)
             onGlStatus?.invoke(false)
             null
         }
@@ -155,6 +159,7 @@ class SaverGlView(context: Context, private val spec: SaverSpec) :
         private var width: Int,
         private var height: Int,
         private val spec: SaverSpec,
+        private val generation: Long,
         private val onStatus: (Boolean) -> Unit,
         /* These savers were written as Windows screensavers, where the renderer ran on a main
          * thread with a large stack. Some of them build their textures in local arrays sized
@@ -184,9 +189,7 @@ class SaverGlView(context: Context, private val spec: SaverSpec) :
             running = false
             LockSupport.unpark(this)
             runCatching { join(500) }
-            // join() is bounded, so the thread's own finally may not have run yet. We asked it to
-            // stop and the process is still here, which is all the breaker needs to know.
-            LibraryBackground.disarmSaver()
+            // The thread may still be in native code, so keep its crash marker until its finally runs.
         }
 
         override fun run() {
@@ -196,7 +199,7 @@ class SaverGlView(context: Context, private val spec: SaverSpec) :
             try {
                 render()
             } finally {
-                LibraryBackground.disarmSaver()
+                LibraryBackground.disarmSaver(generation)
             }
         }
 

@@ -170,10 +170,14 @@ class GameDbEntryStateTest {
     }
 
     @Test
-    fun aHardwareFixEntryShowsNothingWhileHardwareFixesAreSetByHand() {
-        // Decided on what is stored: the player's own auto flush is what counts as setting them by hand.
+    fun anIndividualHardwareFixLeavesOtherDatabaseFixesActive() {
         val stored = Settings().let { it.copy(hwFixes = it.hwFixes.copy(autoFlush = 1)) }
-        assertTrue(shown(named("halfPixelOffset", 2, core = false, userHack = true), stored = stored).isEmpty())
+        assertEquals(mapOf<String, Any>("halfPixelOffset" to 2),
+            shown(named("halfPixelOffset", 2, core = false, userHack = true), stored = stored))
+        assertEquals("false", stored.emittedKeys()["EmuCore/GS/UserHacks"])
+        val manual = stored.copy(hwFixes = stored.hwFixes.copy(manualUserHacks = true))
+        assertTrue(shown(named("halfPixelOffset", 2, core = false, userHack = true), stored = manual).isEmpty())
+        assertEquals("true", manual.emittedKeys()["EmuCore/GS/UserHacks"])
     }
 
     @Test

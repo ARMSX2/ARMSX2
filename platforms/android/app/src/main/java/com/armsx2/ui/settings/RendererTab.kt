@@ -1,11 +1,6 @@
 package com.armsx2.ui.settings
 
-import android.content.Context
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.documentfile.provider.DocumentFile
 import com.armsx2.config.Settings
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
@@ -112,16 +106,7 @@ fun RendererTab(state: MutableState<Settings>) {
             // one, so the control lives with the driver rather than buried lower in the tab.
             ClearShaderCacheRow()
             SettingsDivider()
-            // GS multi-threading (the GS front/back thread split): Auto, On or Off.
-            SegmentedRow(
-                label = str("renderer.gsBackThread.label"),
-                options = threadChoiceOptions(),
-                selectedIndex = s.display.gsSplitChoice,
-                description = str("renderer.gsSplit.description"),
-                field = "gsSplitChoice",
-            ) {
-                apply(s.copy(display = s.display.copy(gsSplitChoice = it)))
-            }
+            SpeedOutputRows(state)
             SettingsDivider()
             // A value that matches no preset is a CUSTOM one (set below, per-game, or from an INI).
             // It used to fall back to index 0, which displayed 0.25x while the GS ran something
@@ -174,39 +159,6 @@ fun RendererTab(state: MutableState<Settings>) {
                     field = "upscaleFloat",
                 )
             }
-            // Texture packs, right under the resolution they are usually paired with. They were a
-            // collapsed section near the bottom of this tab, which for one of the most-used
-            // features on the device was far too deep.
-            SettingsDivider()
-            TextureManagerRow()
-            SettingsDivider()
-            ToggleRow(
-                str("renderer.loadTexturePacks.label"),
-                s.graphics.loadTextureReplacements,
-                description = str("renderer.loadTexturePacks.description"),
-                field = "loadTextureReplacements",
-            ) {
-                apply(s.copy(graphics = s.graphics.copy(loadTextureReplacements = it)))
-            }
-            SettingsDivider()
-            ToggleRow(
-                str("renderer.asyncTextureLoading.label"),
-                s.graphics.loadTextureReplacementsAsync,
-                description = str("renderer.asyncTextureLoading.description"),
-                field = "loadTextureReplacementsAsync",
-            ) {
-                apply(s.copy(graphics = s.graphics.copy(loadTextureReplacementsAsync = it)))
-            }
-            SettingsDivider()
-            ToggleRow(
-                str("renderer.precacheTexturePacks.label"),
-                s.graphics.precacheTextureReplacements,
-                description = str("renderer.precacheTexturePacks.description"),
-                field = "precacheTextureReplacements",
-            ) {
-                apply(s.copy(graphics = s.graphics.copy(precacheTextureReplacements = it)))
-            }
-            SettingsDivider()
             // The option index is the core's GSTextureUpscaleMode value (0 Off, 1 2x, 2 4x), so it
             // is stored as-is, unlike the display upscaler above.
             SegmentedRow(
@@ -221,8 +173,6 @@ fun RendererTab(state: MutableState<Settings>) {
                 onChange = { apply(s.copy(graphics = s.graphics.copy(textureUpscale = it))) },
                 field = "textureUpscale",
             )
-            SettingsDivider()
-            TexturePackImportRow()
             SettingsDivider()
             ToggleRow(
                 str("renderer.dumpReplaceableTextures.label"),
@@ -542,10 +492,15 @@ fun RendererTab(state: MutableState<Settings>) {
             val sgsrOn = s.graphics.upscaler == Settings.UPSCALER_SGSR || s.graphics.upscaler == Settings.UPSCALER_SGSR_EDGE
             val upscalerOn = s.graphics.upscaler == Settings.UPSCALER_FSR1 || sgsrOn
             SegmentedRow(
-                label = str("renderer.upscaler.label"),
-                options = listOf(str("common.off"), "FSR 1", "SGSR", "SGSR Edge"),
-                selectedIndex = upscalerValues.indexOf(s.graphics.upscaler).coerceAtLeast(0),
-                onChange = { apply(s.copy(graphics = s.graphics.copy(upscaler = upscalerValues[it]))) },
+                label = str("display.outputScaling"),
+                options = listOf(str("common.off"), "FSR 1", "SGSR", "SGSR Edge", str("renderer.cas.sharpen"), str("renderer.cas.sharpenResize")),
+                selectedIndex = if (!upscalerOn && s.graphics.casMode in 1..2) 3 + s.graphics.casMode else upscalerValues.indexOf(s.graphics.upscaler).coerceAtLeast(0),
+                onChange = { index ->
+                    apply(s.copy(graphics = s.graphics.copy(
+                        upscaler = upscalerValues.getOrElse(index) { Settings.UPSCALER_OFF },
+                        casMode = if (index >= 4) index - 3 else 0,
+                    )))
+                },
                 field = "upscaler",
             )
             // One slider per upscaler, not one shared. They are never both on screen, and the
@@ -581,15 +536,6 @@ fun RendererTab(state: MutableState<Settings>) {
             // the other and never both. Showing CAS while FSR is on would offer a slider that
             // does nothing.
             if (!fsr1On) {
-                SettingsDivider()
-                SegmentedRow(
-                    label = str("renderer.cas.label"),
-                    options = listOf(str("fixes.opt.off"), str("renderer.cas.sharpen"), str("renderer.cas.sharpenResize")),
-                    selectedIndex = s.graphics.casMode.coerceIn(0, 2),
-                    description = str("renderer.cas.description"),
-                    onChange = { apply(s.copy(graphics = s.graphics.copy(casMode = it))) },
-                    field = "casMode",
-                )
                 if (s.graphics.casMode != 0) {
                     SettingsDivider()
                     IntSliderRow(
@@ -611,7 +557,10 @@ fun RendererTab(state: MutableState<Settings>) {
             // Lifted to ui/common so the in-game pause menu renders the SAME toggle +
             // picker (it passes its own save lambda). Tier wiring stays here in apply(),
             // like every other row on this tab — that's what gives it per-game override.
+            if (s.output.renderer in listOf("auto", "vulkan")) {
+            ShaderPresetControl(s, ::apply)
             com.armsx2.ui.common.ShaderChainSection(
+                showPresetControl = false,
                 enabled = s.graphics.shaderChainEnabled,
                 preset = s.graphics.shaderChainPreset,
                 params = s.graphics.shaderChainParams,
@@ -626,6 +575,7 @@ fun RendererTab(state: MutableState<Settings>) {
             // <dataroot>/shaders/, which is the folder ShaderChainSection's picker scans —
             // so it takes no tier and needs no apply(), same as DriverManagerSection.
             com.armsx2.ui.common.ShaderManagerSection()
+            }
         }
         SettingsDivider()
         // Its OWN section, not a row at the bottom of Display Effects: buried under the whole
@@ -647,10 +597,10 @@ fun RendererTab(state: MutableState<Settings>) {
             // Blending Accuracy). ROV + Accurate Alpha Test apply live; AA1 needs a
             // game restart.
             SettingsDivider()
-            ToggleRow(
-                str("renderer.rov.label"),
+            if (s.output.renderer in listOf("auto", "vulkan")) ToggleRow(
+                str("display.depthFeedback"),
                 s.display.hwRov,
-                description = str("renderer.rov.description"),
+                description = str("display.depthFeedback.description"),
                 field = "hwRov",
             ) {
                 apply(s.copy(display = s.display.copy(hwRov = it)))
@@ -677,17 +627,6 @@ fun RendererTab(state: MutableState<Settings>) {
                 field = "forceMaliFbFetch",
             ) {
                 apply(s.copy(display = s.display.copy(forceMaliFbFetch = it)))
-            }
-            SettingsDivider()
-            // ANGLE for the OpenGL renderer now lives in the graphics-API driver picker
-            // (AngleDriverSection), shown when OpenGL is selected — see RendererBackendSection.
-            ToggleRow(
-                str("renderer.accurateAlphaTest.label"),
-                s.display.hwAccurateAlphaTest,
-                description = str("renderer.accurateAlphaTest.description"),
-                field = "hwAccurateAlphaTest",
-            ) {
-                apply(s.copy(display = s.display.copy(hwAccurateAlphaTest = it)))
             }
             SettingsDivider()
             ToggleRow(
@@ -763,147 +702,6 @@ fun RendererTab(state: MutableState<Settings>) {
     }
 }
 
-/**
- * Opens the texture pack manager: the game's installed packs, community downloads and import.
- * Over a running game it opens in place of this screen, the way the in-game menu's button does;
- * from the library it is its own screen.
- */
-@Composable
-private fun TextureManagerRow() {
-    val open = {
-        if (com.armsx2.ui.WindowImpl.inGameScreen.value != null)
-            com.armsx2.ui.WindowImpl.openInGameScreen(com.armsx2.ui.InGameScreen.Textures)
-        else
-            com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.TextureManager)
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(rowAura())
-            .controllerFocusable("renderer.textureManager", RoundedCornerShape(16.dp), onConfirm = open, ps2Label = str("renderer.section.texturePacks"))
-            .clickable(onClick = open)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Column {
-            Text(
-                str("renderer.section.texturePacks"),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                str("renderer.texturePacks.manage.description"),
-                color = Colors.pasx2_blue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TexturePackImportRow() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val status = remember { mutableStateOf("") }
-
-    // Shared handler: both the folder and .zip pickers need a booted game (for the
-    // serial) and run the copy off the UI thread, reporting the file count the same way.
-    fun runImport(doCopy: (String) -> Int) {
-        val serial = activeTextureSerial()
-        if (serial == null) {
-            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.import.bootGameFirst"), long = true)
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            val copied = runCatching { doCopy(serial) }.getOrDefault(-1)
-            withContext(Dispatchers.Main) {
-                val msg = if (copied >= 0)
-                    "Imported $copied texture files for $serial."
-                else
-                    I18n.get("renderer.import.failed")
-                status.value = msg
-                com.armsx2.ui.ps2.ps2Toast(context, msg, long = true)
-            }
-        }
-    }
-    val folderLauncher = rememberLauncherForActivityResult(OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) runImport { s -> importTexturePack(context, uri, s) }
-    }
-    val zipLauncher = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
-        if (uri != null) runImport { s -> importTexturePackZip(context, uri, s) }
-    }
-
-    Column(Modifier.fillMaxWidth()) {
-        // Folder import (the pack's folder, with or without a nested "replacements/").
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(rowAura())
-                .clickable { folderLauncher.launch(null) }
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Column {
-                Text(
-                    str("renderer.importTexturePack.label"),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    status.value.ifEmpty {
-                        activeTextureSerial()?.let { "Copies into textures/$it/replacements" }
-                            ?: I18n.get("renderer.importTexturePack.bootFirst")
-                    },
-                    color = Colors.pasx2_blue,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(rowAura())
-                .clickable {
-                    zipLauncher.launch(
-                        arrayOf(
-                            "application/zip", "application/x-zip-compressed",
-                            "application/octet-stream", "*/*",
-                        ),
-                    )
-                }
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                str("renderer.importTexturePackZip.label"),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-/**
- * RetroArch overlay artwork (bezel / border): get a pack, pick one, set its opacity.
- *
- * Separate from the shader chain on purpose — an RA overlay is just an image, so it composites
- * for free and can be layered WITH a shader preset, which is what was asked for. Only the image
- * half of the .cfg is used; ARMSX2 has its own touch layout, so the format's input hitboxes are
- * deliberately ignored rather than fighting it.
- *
- * Which overlay and how strongly are settings, [s] saved through [apply]: global, or a game's own
- * when the screen edits a game's settings, as the shader chain is.
- */
 @Composable
 private fun OverlayArtSection(s: Settings, apply: (Settings) -> Unit) {
     val get = com.armsx2.ui.common.rememberOverlayGet()
@@ -997,25 +795,27 @@ internal fun OverlayGetRows(get: com.armsx2.ui.common.OverlayGet) {
 private fun ClearShaderCacheRow() {
     val context = LocalContext.current
     val status = remember { mutableStateOf("") }
+    fun activate() {
+        // A running renderer holds the caches open and would write its pipelines back after
+        // the files were deleted, so the clear waits until the game is shut down.
+        if (MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), long = true)
+            return
+        }
+        val n = clearShaderCache(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
+        status.value = if (n > 0)
+            "Cleared $n shader-cache file${if (n == 1) "" else "s"}. Restart the game to rebuild."
+        else
+            I18n.get("renderer.clearShaderCache.alreadyEmpty")
+        com.armsx2.ui.ps2.ps2Toast(context, status.value, long = false)
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(rowAura())
-            .clickable {
-                // A running renderer holds the caches open and would write its pipelines back after
-                // the files were deleted, so the clear waits until the game is shut down.
-                if (MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
-                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), long = true)
-                    return@clickable
-                }
-                val n = clearShaderCache(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
-                status.value = if (n > 0)
-                    "Cleared $n shader-cache file${if (n == 1) "" else "s"}. Restart the game to rebuild."
-                else
-                    I18n.get("renderer.clearShaderCache.alreadyEmpty")
-                com.armsx2.ui.ps2.ps2Toast(context, status.value, long = false)
-            }
+            .controllerFocusable("renderer.clearShaderCache", onConfirm = ::activate)
+            .clickable(onClick = ::activate)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -1066,22 +866,24 @@ private fun clearShaderCache(cacheDir: File): Int {
 @Composable
 private fun GsDumpCaptureRow() {
     val context = LocalContext.current
+    fun activate() {
+        if (MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED) {
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.startGameFirst"), long = true)
+        } else {
+            // The same choice as the pause menu's: keep the dump, or send it with a report.
+            com.armsx2.ui.bugreport.askGsDumpChoice {
+                runCatching { NativeApp.captureGsDump(1) }
+                com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.queued"), long = true)
+            }
+        }
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(rowAura())
-            .clickable {
-                if (MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED) {
-                    com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.startGameFirst"), long = true)
-                } else {
-                    // The same choice as the pause menu's: keep the dump, or send it with a report.
-                    com.armsx2.ui.bugreport.askGsDumpChoice {
-                        runCatching { NativeApp.captureGsDump(1) }
-                        com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.gsDump.queued"), long = true)
-                    }
-                }
-            }
+            .controllerFocusable("renderer.gsDump", onConfirm = ::activate)
+            .clickable(onClick = ::activate)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -1101,51 +903,4 @@ private fun GsDumpCaptureRow() {
             )
         }
     }
-}
-
-private fun activeTextureSerial(): String? {
-    return MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotBlank() }
-        ?: runCatching { NativeApp.getGameSerial() }.getOrNull()?.takeIf { it.isNotBlank() }
-        // Last resort: the game the user most recently had open. Both sources above go blank the
-        // moment you quit to the library (currentGame is nulled so per-game settings scope can't
-        // leak, and the VM's serial dies with the VM), which stranded texture-pack import behind
-        // "Boot a game first" even though the user had just played — and quit — that game.
-        ?: MainActivityRuntime.contextGame.value?.serial?.takeIf { it.isNotBlank() }
-}
-
-private fun importTexturePack(context: Context, uri: Uri, serial: String): Int {
-    val root = com.armsx2.ui.common.treeDocument(context, uri) ?: return -1
-    val source = root.findFile("replacements")?.takeIf { it.isDirectory } ?: root
-    val dest = File(MainActivityRuntime.assetCopyRoot(context), "textures/$serial/replacements")
-    if (!dest.exists() && !dest.mkdirs())
-        return -1
-    return copyDocumentTree(context, source, dest)
-}
-
-/** Installs a picked .zip or .tar.zst pack into textures/<serial>/replacements through
- *  [com.armsx2.TexturePackInstaller.installLocal]. Returns the texture count, or -1. */
-private fun importTexturePackZip(context: Context, uri: Uri, serial: String): Int {
-    val outcome = com.armsx2.TexturePackInstaller.installLocal(context, uri, serial, onProgress = {}, isCancelled = { false })
-    return if (outcome.ok) outcome.textures else -1
-}
-
-private fun copyDocumentTree(context: Context, source: DocumentFile, dest: File): Int {
-    var copied = 0
-    for (child in source.listFiles()) {
-        val name = child.name ?: continue
-        if (child.isDirectory) {
-            val childDest = File(dest, name)
-            if (!childDest.exists())
-                childDest.mkdirs()
-            copied += copyDocumentTree(context, child, childDest)
-        } else if (child.isFile) {
-            context.contentResolver.openInputStream(child.uri)?.use { input ->
-                File(dest, name).outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: continue
-            copied++
-        }
-    }
-    return copied
 }

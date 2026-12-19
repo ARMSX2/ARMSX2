@@ -51,12 +51,14 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val noInterlaceDesc = str("patches.applyAtBoot")
     val hostFs = str("patches.hostFs.label")
     val hostFsDesc = str("patches.hostFs.description") + "\n" + str("patches.hostFs.folder")
-    val onlineTitle = str("patches.online.header")
+    val onlineTitle = str("patches.online.fetch")
     val fetch = str("patches.online.fetch")
     val loading = str("patches.online.loading")
     val loadingHint = str("patches.online.loading.hint")
     val install = str("patches.online.install")
-    val large = str("patches.online.large")
+    val sourceTitle = str("patches.online.sources")
+    val standard = str("patches.online.standard")
+    val expanded = str("patches.online.expanded")
     val largeHint = str("patches.online.large.hint")
     val largeLoading = str("patches.online.large.loading")
     val patchesWord = str("patches.section.patches")
@@ -70,8 +72,10 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val bundledExplain = str("patches.bundled.explain")
     val alwaysOn = str("patches.bundled.alwaysOn")
     val extract = str("patches.bundled.extract")
-    val importWord = str("action.import")
-    val importFolder = str("patches.import.folder")
+    val addWord = str("patches.add")
+    val importWord = str("patches.import.combined")
+    val importFile = str("patches.import.file")
+    val importFolder = str("patches.import.folderChoice")
     val newFile = str("patches.editor.new")
     val refresh = str("games.card.refresh")
     val edit = str("patches.editor.edit").takeIf { it != "patches.editor.edit" } ?: str("action.edit")
@@ -81,18 +85,30 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val cancel = str("action.cancel")
     val typeLine = str("patches.editor.placeholder")
 
+    val hardcoreCheats = str("patches.cheats.labelHardcore")
+    val hardcoreNotice = str("patches.hardcoreNoticeCheatsDisabled")
+    val targetRequired = str("patches.target.required")
+    val targetUnverified = str("patches.target.unverified")
+    val installConfirm = str("patches.install.confirm")
+    val restartMemory = str("patches.restart.memory")
+    val refreshHint = str("patches.refresh.hint")
+
     fun toggle(key: String, label: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key, label, Ps2Editor.Toggle(get) { v -> set(v) }, { if (get()) on else off }, description = desc,
     )
 
     fun options(): Ps2Node.Folder = Ps2Node.Folder("patches.options", optionsTitle, layout = Ps2Layout.ROWS, live = true) {
         val e = { vm.state.value.settings.emuCore }
+        val hardcore = com.armsx2.runtime.MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED &&
+            com.armsx2.ui.InGameOverlay.hardcoreOn.value
         listOf(
-            toggle("patches.cheats", cheats, cheatsDesc, { e().enableCheats }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableCheats = v)) } },
+            toggle("patches.cheats", if (hardcore) hardcoreCheats else cheats,
+                if (hardcore) hardcoreNotice else cheatsDesc, { e().enableCheats }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableCheats = v)) } },
             toggle("patches.widescreen", widescreen, widescreenDesc, { e().enableWideScreenPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableWideScreenPatches = v)) } },
             toggle("patches.noInterlace", noInterlace, noInterlaceDesc, { e().enableNoInterlacingPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableNoInterlacingPatches = v)) } },
+        ) + if (game == null) listOf(
             toggle("patches.hostFs", hostFs, hostFsDesc, { e().hostFs }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(hostFs = v)) } },
-        )
+        ) else emptyList()
     }
 
     fun online(): Ps2Node.Folder = Ps2Node.Folder("patches.online", onlineTitle, sub = game?.title, layout = Ps2Layout.ROWS, live = true) {
@@ -102,45 +118,63 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
         val searching = s.onlineLoading && forThisGame
         val largeSearching = s.largeLoading && forThisGame
         buildList {
-            when {
-                searching && entries.isEmpty() -> {
-                    add(Ps2Node.Line("patches.online.loading", loading, Ps2LineStyle.BODY))
-                    add(Ps2Node.Line("patches.online.loadingHint", loadingHint, Ps2LineStyle.DIM))
+            if (game == null) {
+                add(Ps2Node.Line("patches.online.noTarget", targetRequired, Ps2LineStyle.DIM))
+                return@buildList
+            }
+            val selectedGame = game
+            if (forThisGame && s.onlineSerial.isNotBlank())
+                add(Ps2Node.Line("patches.online.identity", "${s.onlineSerial} ${s.onlineCrc}", Ps2LineStyle.DIM))
+            if (forThisGame && s.onlineTitle.isNotBlank())
+                add(Ps2Node.Line("patches.online.title", s.onlineTitle, Ps2LineStyle.DIM))
+            if (searching || largeSearching) {
+                add(Ps2Node.Line("patches.online.loading", if (largeSearching) largeLoading else loading, Ps2LineStyle.BODY))
+                add(Ps2Node.Line("patches.online.loadingHint", loadingHint, Ps2LineStyle.DIM))
+                add(Ps2Node.Action("patches.online.stop", cancel) { vm.cancelOnlineSearch() })
+            } else if (!s.installing && !s.importing) {
+                add(Ps2Node.Folder("patches.online.sources", sourceTitle, layout = Ps2Layout.ROWS) {
+                    listOf(
+                        Ps2Node.Action("patches.online.standard", standard) {
+                            controller.back()
+                            vm.search(selectedGame, expanded = false)
+                        },
+                        Ps2Node.Action("patches.online.expanded", expanded) {
+                            controller.back()
+                            vm.search(selectedGame, expanded = true)
+                        },
+                        Ps2Node.Line("patches.online.largeHint", largeHint, Ps2LineStyle.DIM),
+                    )
+                })
+            }
+            if (entries.isNotEmpty()) {
+                if (vm.canInstall(selectedGame)) {
+                    add(Ps2Node.Action("patches.online.install", "$install (${s.onlineSelected.size})") {
+                        controller.ask(
+                            "${selectedGame?.title.orEmpty()}\n${s.onlineSerial} · ${s.onlineCrc}\n" +
+                                "${installConfirm} ${s.onlineSelected.size}\n${restartMemory}",
+                            yes = install,
+                        ) { vm.installSelected(selectedGame) }
+                    })
+                } else if (s.onlineCrc.isBlank()) {
+                    add(Ps2Node.Line("patches.online.unverified", targetUnverified, Ps2LineStyle.DIM))
                 }
-                else -> {
-                    if (s.onlineTitle.isNotBlank() && entries.isNotEmpty()) add(Ps2Node.Line("patches.online.title", s.onlineTitle, Ps2LineStyle.DIM))
-                    if (entries.isNotEmpty()) {
-                        add(Ps2Node.Action("patches.online.install", "$install (${s.onlineSelected.size})") {
-                            if (vm.state.value.onlineSelected.isNotEmpty()) vm.installSelected()
-                        })
-                    }
-                    add(Ps2Node.Action("patches.online.fetch", if (entries.isEmpty()) fetch else refresh) { vm.fetchOnline(game) })
-                    if (largeSearching) add(Ps2Node.Line("patches.online.largeLoading", largeLoading, Ps2LineStyle.DIM))
-                    else {
-                        add(Ps2Node.Action("patches.online.large", large) { vm.fetchLargeCheats(game) })
-                        add(Ps2Node.Line("patches.online.largeHint", largeHint, Ps2LineStyle.DIM))
-                    }
-                    fun section(key: String, name: String, list: List<com.armsx2.PatchRepo.Entry>) {
-                        if (list.isEmpty()) return
-                        add(
-                            Ps2Node.Folder(key, "$name (${list.size})", layout = Ps2Layout.ROWS, live = true) {
-                                val chosen = vm.state.value.onlineSelected
-                                list.map { entry ->
-                                    Ps2Node.Setting(
-                                        "patches.online.entry:${entry.name}", entry.name,
-                                        Ps2Editor.Toggle({ entry.name in vm.state.value.onlineSelected }) { want ->
-                                            if ((entry.name in vm.state.value.onlineSelected) != want) vm.toggleOnline(entry.name)
-                                        },
-                                        { if (entry.name in chosen) on else off },
-                                        description = listOf(entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
-                                    )
-                                }
-                            },
-                        )
-                    }
-                    section("patches.online.patches", patchesWord, entries.filter { it.source == "patches" })
-                    section("patches.online.cheats", cheatsWord, entries.filter { it.source != "patches" })
+                fun section(key: String, name: String, list: List<com.armsx2.PatchRepo.Entry>) {
+                    if (list.isEmpty()) return
+                    add(Ps2Node.Folder(key, "$name (${list.size})", layout = Ps2Layout.ROWS, live = true) {
+                        list.map { entry ->
+                            Ps2Node.Setting(
+                                "patches.online.entry:${entry.source}:${entry.name}", entry.name,
+                                Ps2Editor.Toggle({ vm.isSelected(entry) }) { want ->
+                                    if (vm.isSelected(entry) != want) vm.toggleOnline(entry)
+                                },
+                                { if (vm.isSelected(entry)) on else off },
+                                description = listOf(entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
+                            )
+                        }
+                    })
                 }
+                section("patches.online.patches", patchesWord, entries.filter { it.source == "patches" })
+                section("patches.online.cheats", cheatsWord, entries.filter { it.source != "patches" })
             }
         }
     }
@@ -168,7 +202,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                     }
                 }
             })
-            add(Ps2Node.Action("patches.editor.save", save) {
+            if (s.editorPath != null && !s.editorLoading) add(Ps2Node.Action("patches.editor.save", save) {
                 vm.saveEditor()
                 controller.back()
             })
@@ -235,16 +269,35 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     }
 
     val tools = listOf(
-        Ps2Option(importWord) { picker.file(importWord) { vm.import(it) } },
-        Ps2Option(importFolder) { picker.folder(importFolder) { vm.importFolder(it) } },
-        Ps2Option(newFile) { vm.newEditor(); controller.open(editorPage()) },
+        Ps2Option(addWord) {
+            controller.open(Ps2Node.Folder("patches.add", addWord, sub = game?.title, layout = Ps2Layout.ROWS) {
+                listOf(
+                    Ps2Node.Folder("patches.add.import", importWord, layout = Ps2Layout.ROWS) {
+                        listOf(
+                            Ps2Node.Action("patches.add.file", importFile) {
+                                picker.file(importFile) { vm.import(it) }
+                            },
+                            Ps2Node.Action("patches.add.folder", importFolder) {
+                                picker.folder(importFolder) { vm.importFolder(it) }
+                            },
+                        )
+                    },
+                    Ps2Node.Action("patches.add.new", newFile) {
+                        if (game == null) controller.tell(targetRequired, error = true)
+                        else {
+                            vm.newEditor()
+                            controller.open(editorPage())
+                        }
+                    },
+                )
+            })
+        },
         Ps2Option(refresh) { vm.refresh() },
     )
 
     return { g ->
         game = g
-        vm.resetOnlineForGame()
-        vm.refresh()
+        vm.openForGame(g)
         controller.open(
             Ps2Node.Folder(
                 "patches.list", title, sub = g?.displayTitle(com.armsx2.EnglishTitles.enabled.value), layout = Ps2Layout.ROWS, live = true, tools = tools,
@@ -259,8 +312,12 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                     add(
                         Ps2Node.Folder("patches.installed", "$installedTitle (${s.files.size})", layout = Ps2Layout.ROWS, live = true) {
                             val files = vm.state.value.files
-                            if (files.isEmpty()) listOf(Ps2Node.Line("patches.installed.none", noFiles, Ps2LineStyle.DIM))
-                            else files.map { fileNode(it) }
+                            buildList {
+                                add(Ps2Node.Line("patches.refresh.hint", refreshHint, Ps2LineStyle.DIM))
+                                add(Ps2Node.Line("patches.restart.memory", restartMemory, Ps2LineStyle.DIM))
+                                if (files.isEmpty()) add(Ps2Node.Line("patches.installed.none", noFiles, Ps2LineStyle.DIM))
+                                else files.forEach { add(fileNode(it)) }
+                            }
                         },
                     )
                 }

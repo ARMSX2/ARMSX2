@@ -2,6 +2,11 @@ package com.armsx2.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import android.os.Build
+import com.armsx2.EmuState
+import com.armsx2.ui.home.LibraryBackground
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.NonCancellable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -59,424 +64,186 @@ import java.io.File
 fun AppTab() {
     val currentLanguage = I18n.languages.firstOrNull { it.code == I18n.current }
     val appContext = LocalContext.current
+    val libraryMode = MainActivityRuntime.eState.value == EmuState.STOPPED
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // In-app GitHub-release updater. Github (sideload) flavor only: the play flavor's
-        // UpdaterEntry is a no-op stub and IN_APP_UPDATER is false, so no updater code or
-        // REQUEST_INSTALL_PACKAGES ships in the AAB (build-play-aab.sh also fails closed).
-        if (com.armsx2.BuildConfig.IN_APP_UPDATER) {
-            com.armsx2.update.UpdaterEntry()
-        }
-        Surface(
-            onClick = { UiNavigator.navigate(AppRoute.Language) },
-            modifier = Modifier.fillMaxWidth()
-                .controllerFocusable("app.language", RoundedCornerShape(20.dp), onConfirm = { UiNavigator.navigate(AppRoute.Language) }),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Text("◎", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(str("app.language"), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (I18n.selected == I18n.SYSTEM_CODE) str("app.language.system") else currentLanguage?.nativeName ?: "English",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
+        if (libraryMode) {
+            // In-app GitHub-release updater. Github (sideload) flavor only: the play flavor's
+            // UpdaterEntry is a no-op stub and IN_APP_UPDATER is false, so no updater code or
+            // REQUEST_INSTALL_PACKAGES ships in the AAB (build-play-aab.sh also fails closed).
+            if (com.armsx2.BuildConfig.IN_APP_UPDATER) {
+                com.armsx2.update.UpdaterEntry()
             }
-        }
-
-        // Past problem reports: the codes, and what became of each. Sending a new one starts from
-        // the library's menu, the drawer or the pause menu.
-        Surface(
-            onClick = { com.armsx2.ui.bugreport.BugReportFlow.showMyReports = true },
-            modifier = Modifier.fillMaxWidth().controllerFocusable(
-                "app.myReports", RoundedCornerShape(20.dp),
-                onConfirm = { com.armsx2.ui.bugreport.BugReportFlow.showMyReports = true },
-                ps2Label = str("bugreport.myReports.title"),
-            ),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                onClick = { UiNavigator.navigate(AppRoute.Language) },
+                modifier = Modifier.fillMaxWidth()
+                    .controllerFocusable("app.language", RoundedCornerShape(20.dp), onConfirm = { UiNavigator.navigate(AppRoute.Language) }),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(str("bugreport.myReports.title"), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        str("bugreport.myReports.detail"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
-            }
-        }
-
-        // Theme picker. NOT a SegmentedRow: that's a fixed-width Box, so eleven options would
-        // squeeze into unreadable slivers — this wraps instead. Driven straight off the enum so
-        // adding a colour needs no index bookkeeping; the old version mapped index<->mode by hand
-        // in two separate places, which is precisely how such pairs drift out of sync.
-        // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        RegularUiOnly {
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Text(str("app.theme"), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Material You needs Android 12. Hide it below that rather than letting it fall
-                    // back silently — picking a theme and getting a different one reads as a bug.
-                    ThemeMode.entries.filter {
-                        !it.requiresDynamicColor || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                    }.forEach { theme ->
-                        val apply = { ThemePreferences.set(theme) }
-                        FilterChip(
-                            selected = ThemePreferences.mode.value == theme,
-                            onClick = apply,
-                            label = { Text(str("app.theme.${theme.name.lowercase()}")) },
-                            shape = RoundedCornerShape(11.dp),
-                            modifier = Modifier.controllerFocusable(
-                                "app.theme.${theme.name}",
-                                RoundedCornerShape(11.dp),
-                                onConfirm = apply,
-                            ),
-                        )
+                    Surface(
+                        modifier = Modifier.size(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            Text("◎", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
-                }
-
-                // OLED black is a MODIFIER on whichever theme is chosen above, not a theme of its own,
-                // so "OLED + purple" / "OLED + yellow" are possible (the standalone OLED chip stays as
-                // the neutral blue-accent preset). A chip rather than a ToggleRow so it lives with the
-                // theme chips and keeps the controllerFocusable registration pad navigation needs.
-                Spacer(Modifier.height(10.dp))
-                run {
-                    val toggleOled = { ThemePreferences.setOledBase(!ThemePreferences.oledBase.value) }
-                    FilterChip(
-                        selected = ThemePreferences.oledBase.value,
-                        onClick = toggleOled,
-                        label = { Text(str("app.theme.oledBase")) },
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.controllerFocusable(
-                            "app.theme.oledBase",
-                            RoundedCornerShape(11.dp),
-                            onConfirm = toggleOled,
-                        ),
-                    )
-                }
-
-                // RGB picker, only while Custom is the active theme. The scheme is derived from
-                // this colour's hue with saturation/brightness clamped (see customScheme), so the
-                // accent stays recognisably what was picked without any channel combination being
-                // able to produce unreadable chrome.
-                if (ThemePreferences.mode.value == ThemeMode.Custom) {
-                    val argb = ThemePreferences.customColor.value
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.size(34.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            color = Color(argb),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        ) {}
-                        Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(str("app.language"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            String.format("#%06X", 0xFFFFFF and argb),
+                            if (I18n.selected == I18n.SYSTEM_CODE) str("app.language.system") else currentLanguage?.nativeName ?: "English",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    listOf(
-                        Triple("app.theme.custom.r", 16, android.graphics.Color.red(argb)),
-                        Triple("app.theme.custom.g", 8, android.graphics.Color.green(argb)),
-                        Triple("app.theme.custom.b", 0, android.graphics.Color.blue(argb)),
-                    ).forEach { (labelKey, shift, value) ->
-                        IntSliderRow(
-                            label = str(labelKey),
-                            value = value,
-                            min = 0,
-                            max = 255,
-                            onChange = { channel ->
-                                // Replace just this channel, keeping alpha opaque.
-                                val cleared = argb and (0xFF shl shift).inv()
-                                ThemePreferences.setCustomColor(cleared or (channel shl shift) or (0xFF shl 24))
-                            },
-                        )
-                    }
+                    Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
                 }
             }
 
-            // Library background (wave) color. Separate from the theme accent above — that only tints
-            // the UI chrome; this recolors the animated backdrop itself, with the white waves riding
-            // over it. Unset = the built-in blue. Live: XmbGlView's GL thread reads the new color on
-            // its next frame (~33ms), so the backdrop updates as the sliders move.
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Text(str("app.bgColor"), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    str("app.bgColor.desc"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // Opt into the lightweight 2D animated backdrop everywhere (the same one older Mali /
-                // GL-fail devices already get) instead of the GLES3 XMB wave. The colour options below
-                // apply to it too. No effect if a custom background image is set.
-                ToggleRow(
-                    label = str("app.bg.simple"),
-                    value = com.armsx2.ui.home.LibraryBackground.animated2D.value,
-                    description = str("app.bg.simple.desc"),
-                    onChange = { com.armsx2.ui.home.LibraryBackground.setAnimated2D(it) },
-                )
-                // One plain colour, the one below, with nothing moving (issue #1094: the sliders only
-                // tinted the animated background, and a one-colour PNG was the way to a plain one).
-                ToggleRow(
-                    label = str("app.bg.solid"),
-                    value = com.armsx2.ui.home.LibraryBackground.solid.value,
-                    description = str("app.bg.solid.desc"),
-                    onChange = { com.armsx2.ui.home.LibraryBackground.setSolid(it) },
-                )
-                // Flurry: Calum Robinson's 2002 screensaver, ported from ARMSX3 and offered as the
-                // backdrop.
-                //
-                // Off by default and said plainly in the description, because it is a live particle
-                // simulation rather than a still: this library shipped a looping video once and lost
-                // it in 2.5.9 when the continuous decode turned out to cost real performance. Opt-in
-                // for the same reason.
-                ToggleRow(
-                    label = str("app.bg.flurry"),
-                    value = com.armsx2.ui.home.LibraryBackground.flurry.value,
-                    description = str("app.bg.flurry.desc"),
-                    onChange = { com.armsx2.ui.home.LibraryBackground.setFlurry(it) },
-                )
-                if (com.armsx2.ui.home.LibraryBackground.flurry.value) {
-                    // Which saver runs. They share one on/off above because only one background can
-                    // draw at a time, and "animated background: on" reads better than seven switches.
-                    // Flurry is Calum Robinson's (BSD-3-clause); the rest are Terry Welsh's Really
-                    // Slick Screensavers (GPL-2.0-or-later).
-                    val kind = com.armsx2.ui.home.LibraryBackground.saverKind.value
-                    SegmentedGridRow(
-                        label = str("app.bg.saver"),
-                        options = listOf("Flurry", "Flux", "Plasma", "SolarWinds", "Hyperspace", "Lattice", "Skyrocket"),
-                        selectedIndex = kind,
-                        columns = 4,
-                        onChange = { com.armsx2.ui.home.LibraryBackground.setSaverKind(it) },
-                    )
-                    if (kind == 0) {
-                        // Values are Flurry's own preset enum; -1 is "insane" upstream and 99 is this
-                        // port's "pick one each time", so the list is not an index range.
-                        val presetValues = listOf(99, 0, 1, 2, 3, 4, 5, -1)
-                        SegmentedGridRow(
-                            label = str("app.bg.flurry.preset"),
-                            options = listOf(
-                                str("app.bg.flurry.random"), "Water", "Fire", "Psychedelic",
-                                "RGB", "Binary", "Classic", "Insane",
-                            ),
-                            selectedIndex = presetValues
-                                .indexOf(com.armsx2.ui.home.LibraryBackground.flurryPreset.value)
-                                .coerceAtLeast(0),
-                            columns = 4,
-                            onChange = {
-                                com.armsx2.ui.home.LibraryBackground.setFlurryPreset(presetValues[it])
-                            },
-                        )
-                    } else if (kind != 4 && kind != 6) {
-                        // Hyperspace and Skyrocket ship no presets upstream, so they show no picker.
-                        // Six presets plus this port's 99 for "pick one each time", so not an index
-                        // range. Flux and SolarWinds ship their own named defaults; Plasma had none
-                        // upstream, so those are built from the settings its config dialog exposed.
-                        val rssValues = listOf(99, 1, 2, 3, 4, 5, 6)
-                        val names = when (kind) {
-                            1 -> listOf("Regular", "Hypnotic", "Insane", "Sparklers", "Paradigm", "Galactic")
-                            2 -> listOf("Classic", "Tight", "Wide", "Fast", "Slow drift", "Coarse")
-                            5 -> listOf("Regular", "Chainmail", "Brass Mesh", "Computer", "Slick", "Tasty")
-                            else -> listOf("Regular", "Cosmic Strings", "Cold Pricklies", "Space Fur", "Jiggly", "Undertow")
-                        }
-                        SegmentedGridRow(
-                            label = str("app.bg.flux.preset"),
-                            options = listOf(str("app.bg.flurry.random")) + names,
-                            selectedIndex = rssValues
-                                .indexOf(com.armsx2.ui.home.LibraryBackground.rssPreset.value)
-                                .coerceAtLeast(0),
-                            columns = 4,
-                            onChange = {
-                                com.armsx2.ui.home.LibraryBackground.setRssPreset(rssValues[it])
-                            },
+            // Past problem reports: the codes, and what became of each. Sending a new one starts from
+            // the library's menu, the drawer or the pause menu.
+            Surface(
+                onClick = { com.armsx2.ui.bugreport.BugReportFlow.showMyReports = true },
+                modifier = Modifier.fillMaxWidth().controllerFocusable(
+                    "app.myReports", RoundedCornerShape(20.dp),
+                    onConfirm = { com.armsx2.ui.bugreport.BugReportFlow.showMyReports = true },
+                    ps2Label = str("bugreport.myReports.title"),
+                ),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(str("bugreport.myReports.title"), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            str("bugreport.myReports.detail"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
                 }
-                // Colour of the BAR itself (the rounded header pill), as opposed to the animated
-                // backdrop the rest of this section controls. Requested because the background picker
-                // is labelled "Library Bar Color" but recolours the background — so there was no way to
-                // colour the actual bar. "Default" hands it back to the theme.
-                run {
-                    val barArgb = com.armsx2.ui.theme.LibraryChromePreferences.barColor.value
-                    Spacer(Modifier.height(10.dp))
-                    Text(str("app.barColor"), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        str("app.barColor.desc"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            }
+
+            // Theme picker. NOT a SegmentedRow: that's a fixed-width Box, so eleven options would
+            // squeeze into unreadable slivers — this wraps instead. Driven straight off the enum so
+            // adding a colour needs no index bookkeeping; the old version mapped index<->mode by hand
+            // in two separate places, which is precisely how such pairs drift out of sync.
+            // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
+            RegularUiOnly {
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(str("app.theme"), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        val clearBar = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(0) }
-                        FilterChip(
-                            selected = barArgb == 0,
-                            onClick = clearBar,
-                            label = { Text(str("app.barColor.default")) },
-                            shape = RoundedCornerShape(11.dp),
-                            modifier = Modifier.controllerFocusable(
-                                "app.barColor.default", RoundedCornerShape(11.dp), onConfirm = clearBar,
-                            ),
-                        )
-                        com.armsx2.ui.theme.LibraryChromePreferences.BAR_PRESETS.forEach { preset ->
-                            val pick = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(preset) }
-                            val selected = barArgb == preset
-                            Surface(
-                                onClick = pick,
-                                modifier = Modifier.size(34.dp)
-                                    .controllerFocusable("app.barColor.$preset", RoundedCornerShape(9.dp), onConfirm = pick),
-                                shape = RoundedCornerShape(9.dp),
-                                color = Color(preset),
-                                border = BorderStroke(
-                                    if (selected) 3.dp else 1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        // Material You needs Android 12. Hide it below that rather than letting it fall
+                        // back silently — picking a theme and getting a different one reads as a bug.
+                        ThemeMode.entries.filter {
+                            !it.requiresDynamicColor || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        }.forEach { theme ->
+                            val apply = { ThemePreferences.set(theme) }
+                            FilterChip(
+                                selected = ThemePreferences.mode.value == theme,
+                                onClick = apply,
+                                label = { Text(str("app.theme.${theme.name.lowercase()}")) },
+                                shape = RoundedCornerShape(11.dp),
+                                modifier = Modifier.controllerFocusable(
+                                    "app.theme.${theme.name}",
+                                    RoundedCornerShape(11.dp),
+                                    onConfirm = apply,
                                 ),
-                            ) {}
-                        }
-                    }
-                }
-                // Continuous RGB hue-cycle — same idea as the theme's RGB mode. While on, the fixed
-                // color (presets + sliders) doesn't apply, so it's hidden.
-                ToggleRow(
-                    label = str("app.bgColor.rgb"),
-                    value = LibraryBackgroundColorPreferences.rgbCycle.value,
-                    description = str("app.bgColor.rgb.desc"),
-                    onChange = { LibraryBackgroundColorPreferences.setRgbCycle(it) },
-                )
-                if (!LibraryBackgroundColorPreferences.rgbCycle.value) {
-                val customized = LibraryBackgroundColorPreferences.color.value != 0
-                val argb = if (customized) LibraryBackgroundColorPreferences.color.value
-                           else LibraryBackgroundColorPreferences.DefaultDisplayColor
-                val r = android.graphics.Color.red(argb)
-                val g = android.graphics.Color.green(argb)
-                val b = android.graphics.Color.blue(argb)
-                // Custom-slider mode: open when a non-preset colour is active, or the user taps "Custom".
-                val customOpen = remember {
-                    mutableStateOf(customized && LibraryBackgroundColorPreferences.PRESETS.none { it == argb })
-                }
-                // Quick-pick presets (XMB palette) + a "Custom" chip that reveals the RGB sliders — the
-                // same shape as the theme colour picker. The active swatch (or Custom) is ringed.
-                Spacer(Modifier.height(9.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    LibraryBackgroundColorPreferences.PRESETS.forEach { preset ->
-                        val selected = !customOpen.value && preset == argb
-                        val pick = { customOpen.value = false; LibraryBackgroundColorPreferences.set(preset) }
-                        Surface(
-                            onClick = pick,
-                            modifier = Modifier.size(34.dp)
-                                .controllerFocusable("app.bgColor.preset.$preset", RoundedCornerShape(9.dp), onConfirm = pick),
-                            shape = RoundedCornerShape(9.dp),
-                            color = Color(preset),
-                            border = BorderStroke(
-                                if (selected) 3.dp else 1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            ),
-                        ) {}
-                    }
-                    val pickCustom = {
-                        customOpen.value = true
-                        if (!customized) LibraryBackgroundColorPreferences.set(LibraryBackgroundColorPreferences.DefaultDisplayColor)
-                    }
-                    FilterChip(
-                        selected = customOpen.value,
-                        onClick = pickCustom,
-                        label = { Text(str("app.theme.custom")) },
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.controllerFocusable("app.bgColor.custom", RoundedCornerShape(9.dp), onConfirm = pickCustom),
-                    )
-                }
-                // Preview + RGB sliders only in Custom mode (mirrors the theme colour picker).
-                if (customOpen.value) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.size(width = 66.dp, height = 34.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        ) {
-                            Box(
-                                Modifier.fillMaxSize().background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color(r * 0.20f / 255f, g * 0.20f / 255f, b * 0.20f / 255f, 1f),
-                                            Color(argb),
-                                        )
-                                    )
-                                )
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            String.format("#%06X", 0xFFFFFF and argb),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    }
+
+                    // OLED black is a MODIFIER on whichever theme is chosen above, not a theme of its own,
+                    // so "OLED + purple" / "OLED + yellow" are possible (the standalone OLED chip stays as
+                    // the neutral blue-accent preset). A chip rather than a ToggleRow so it lives with the
+                    // theme chips and keeps the controllerFocusable registration pad navigation needs.
+                    Spacer(Modifier.height(10.dp))
+                    run {
+                        val toggleOled = { ThemePreferences.setOledBase(!ThemePreferences.oledBase.value) }
+                        FilterChip(
+                            selected = ThemePreferences.oledBase.value,
+                            onClick = toggleOled,
+                            label = { Text(str("app.theme.oledBase")) },
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.controllerFocusable(
+                                "app.theme.oledBase",
+                                RoundedCornerShape(11.dp),
+                                onConfirm = toggleOled,
+                            ),
                         )
                     }
-                    listOf(
-                        Triple("app.theme.custom.r", 16, r),
-                        Triple("app.theme.custom.g", 8, g),
-                        Triple("app.theme.custom.b", 0, b),
-                    ).forEach { (labelKey, shift, value) ->
-                        IntSliderRow(
-                            label = str(labelKey),
-                            value = value,
-                            min = 0,
-                            max = 255,
-                            onChange = { channel ->
-                                val cleared = argb and (0xFF shl shift).inv()
-                                LibraryBackgroundColorPreferences.set(cleared or (channel shl shift) or (0xFF shl 24))
-                            },
-                        )
+
+                    // RGB picker, only while Custom is the active theme. The scheme is derived from
+                    // this colour's hue with saturation/brightness clamped (see customScheme), so the
+                    // accent stays recognisably what was picked without any channel combination being
+                    // able to produce unreadable chrome.
+                    if (ThemePreferences.mode.value == ThemeMode.Custom) {
+                        val argb = ThemePreferences.customColor.value
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                modifier = Modifier.size(34.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(argb),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            ) {}
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                String.format("#%06X", 0xFFFFFF and argb),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        listOf(
+                            Triple("app.theme.custom.r", 16, android.graphics.Color.red(argb)),
+                            Triple("app.theme.custom.g", 8, android.graphics.Color.green(argb)),
+                            Triple("app.theme.custom.b", 0, android.graphics.Color.blue(argb)),
+                        ).forEach { (labelKey, shift, value) ->
+                            IntSliderRow(
+                                label = str(labelKey),
+                                value = value,
+                                min = 0,
+                                max = 255,
+                                onChange = { channel ->
+                                    // Replace just this channel, keeping alpha opaque.
+                                    val cleared = argb and (0xFF shl shift).inv()
+                                    ThemePreferences.setCustomColor(cleared or (channel shl shift) or (0xFF shl 24))
+                                },
+                            )
+                        }
                     }
                 }
-                if (customized) {
-                    Spacer(Modifier.height(4.dp))
-                    val reset = {
-                        customOpen.value = false
-                        LibraryBackgroundColorPreferences.reset()
-                    }
-                    OutlinedButton(
-                        onClick = reset,
-                        modifier = Modifier.controllerFocusable("app.bgColor.reset", onConfirm = reset),
-                    ) { Text(str("action.reset")) }
+
+                CollapsibleSection(str("library.backgroundAppearance"), initiallyExpanded = true) {
+                    LibraryBackgroundRows()
                 }
+                LibraryBarColourRows()
+                CollapsibleSection(str("screensaver.title")) {
+                    com.armsx2.ui.home.ScreensaverSettingsRows()
+                    DescribedActionRow("library.screensaver.preview", str("screensaver.try"), str("screensaver.body")) {
+                        UiNavigator.home()
+                        com.armsx2.ui.home.LibraryScreensaver.showNow()
+                    }
                 }
             }
 
@@ -561,7 +328,24 @@ fun AppTab() {
             }
         }
 
-        BackupRestoreRows()
+        if (libraryMode && !com.armsx2.ui.InGameOverlay.editingGame) {
+            CollapsibleSection(str("library.devicePerformance")) {
+                DevicePerformanceRows()
+            }
+        }
+        if (MainActivityRuntime.eState.value == EmuState.STOPPED) {
+            CollapsibleSection(str("pause.virtualHdd")) {
+                VirtualHddSection(com.armsx2.ui.InGameOverlay.settingsState)
+            }
+        }
+        CollapsibleSection(str("savestate.settings.advanced")) {
+            com.armsx2.ui.saves.AutoOptions(Modifier.fillMaxWidth(), advanced = true)
+        }
+        if (libraryMode) {
+            CollapsibleSection(str("library.backupTransfer"), initiallyExpanded = true) {
+                BackupRestoreRows()
+            }
+        }
 
         ToggleRow(
             label = str("app.blockHome"),
@@ -570,29 +354,22 @@ fun AppTab() {
             onChange = { com.armsx2.ui.ScreenPinning.set(it) },
         )
 
-        // TV mode beside the second-screen panel: both decide what a connected screen shows.
-        ToggleRow(
-            label = str("tvmode.label"),
-            value = com.armsx2.runtime.TvMode.enabled.value,
-            description = str("tvmode.desc"),
-            onChange = { com.armsx2.runtime.TvMode.setEnabled(it) },
-        )
-
-        ToggleRow(
-            label = str("secondScreen.label"),
-            value = com.armsx2.SecondScreen.enabled.value,
-            description = str("secondScreen.desc"),
-            onChange = { com.armsx2.SecondScreen.set(appContext, it) },
-        )
+        if (libraryMode) {
+            ToggleRow(
+                label = str("tvmode.label"),
+                value = com.armsx2.runtime.TvMode.enabled.value,
+                description = str("tvmode.desc"),
+                onChange = { com.armsx2.runtime.TvMode.setEnabled(it) },
+            )
+            ToggleRow(
+                label = str("secondScreen.label"),
+                value = com.armsx2.SecondScreen.enabled.value,
+                description = str("secondScreen.desc"),
+                onChange = { com.armsx2.SecondScreen.set(appContext, it) },
+            )
+        }
 
         if (com.armsx2.SecondScreen.enabled.value) {
-            ToggleRow(
-                label = str("secondScreen.moveOsd"),
-                value = com.armsx2.SecondScreen.moveOsd.value,
-                description = str("secondScreen.moveOsd.desc"),
-                onChange = { com.armsx2.SecondScreen.setMoveOsd(it) },
-            )
-
             // The panel now takes its colours from whichever theme is selected, so this is only
             // about the GROUND behind the tiles: the theme's own, the library's backdrop for
             // continuity with the screen it sits beside, or black for an OLED second display.
@@ -845,7 +622,7 @@ fun AppTab() {
         // flag, because an app can also be allowed on its own from its consent prompt. Were it
         // wired to the flag alone it would sit at off while a companion was actively reading, and
         // there would be no control left to turn that off with.
-        run {
+        if (libraryMode) {
             val shareKey = com.armsx2.data.library.RecentGamesContentProvider.KEY_SHARE_ENABLED
             val prefs = com.armsx2.runtime.MainActivityRuntime.prefs
             val shareRecent = remember {
@@ -890,7 +667,7 @@ fun AppTab() {
         )
 
         // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        RegularUiOnly {
+        if (libraryMode) RegularUiOnly {
             ToggleRow(
                 label = str("app.libraryMusic"),
                 value = com.armsx2.LibraryMusic.enabled.value,
@@ -999,71 +776,74 @@ fun AppTab() {
             }
         }
 
-        // Menu sound effects. User-provided like the custom track above — the app ships no sounds;
-        // the user imports a folder of named clips (select/back/menu/toggle_on/toggle_off/reset/
-        // slider). Opt-in (off by default) since there are no bundled defaults to fall back on.
-        ToggleRow(
-            label = str("app.menuSfx"),
-            value = com.armsx2.MenuSfx.enabled.value,
-            description = str("app.menuSfx.desc"),
-            onChange = { com.armsx2.MenuSfx.set(appContext, it) },
-        )
-        if (com.armsx2.MenuSfx.enabled.value) {
-            IntSliderRow(
-                label = str("app.menuSfx.volume"),
-                value = com.armsx2.MenuSfx.volumePercent.value,
-                min = 0,
-                max = 100,
-                valueFormatter = { "$it%" },
-                onChange = { com.armsx2.MenuSfx.setVolume(it) },
+        if (libraryMode) {
+            // Menu sound effects. User-provided like the custom track above — the app ships no sounds;
+            // the user imports a folder of named clips (select/back/menu/toggle_on/toggle_off/reset/
+            // slider). Opt-in (off by default) since there are no bundled defaults to fall back on.
+            ToggleRow(
+                label = str("app.menuSfx"),
+                value = com.armsx2.MenuSfx.enabled.value,
+                description = str("app.menuSfx.desc"),
+                onChange = { com.armsx2.MenuSfx.set(appContext, it) },
             )
-            val sfxPicker = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocumentTree()
-            ) { uri ->
-                if (uri != null) {
-                    val n = com.armsx2.MenuSfx.importFromTree(appContext, uri)
-                    com.armsx2.ui.ps2.ps2Toast(
-                        appContext,
-                        if (n > 0) I18n.get("app.menuSfx.imported").format(n)
-                        else I18n.get("app.menuSfx.importNone"),
-                        long = true,
-                    )
+            if (com.armsx2.MenuSfx.enabled.value) {
+                IntSliderRow(
+                    label = str("app.menuSfx.volume"),
+                    value = com.armsx2.MenuSfx.volumePercent.value,
+                    min = 0,
+                    max = 100,
+                    valueFormatter = { "$it%" },
+                    onChange = { com.armsx2.MenuSfx.setVolume(it) },
+                )
+                val sfxPicker = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocumentTree()
+                ) { uri ->
+                    if (uri != null) {
+                        val n = com.armsx2.MenuSfx.importFromTree(appContext, uri)
+                        com.armsx2.ui.ps2.ps2Toast(
+                            appContext,
+                            if (n > 0) I18n.get("app.menuSfx.imported").format(n)
+                            else I18n.get("app.menuSfx.importNone"),
+                            long = true,
+                        )
+                    }
                 }
-            }
-            val pack = com.armsx2.MenuSfx.packName.value
-            Text(
-                if (pack != null) str("app.menuSfx.current").format(pack) else str("app.menuSfx.none"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-            )
-            Text(
-                str("app.menuSfx.hint"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val pick = { sfxPicker.launch(null) }
-                OutlinedButton(
-                    onClick = pick,
-                    modifier = Modifier.controllerFocusable("app.menuSfx.choose", onConfirm = pick),
-                ) { Text(str("app.menuSfx.choose")) }
-                if (pack != null) {
-                    val clear = { com.armsx2.MenuSfx.clear(appContext) }
+                val pack = com.armsx2.MenuSfx.packName.value
+                Text(
+                    if (pack != null) str("app.menuSfx.current").format(pack) else str("app.menuSfx.none"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                )
+                Text(
+                    str("app.menuSfx.hint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val pick = { sfxPicker.launch(null) }
                     OutlinedButton(
-                        onClick = clear,
-                        modifier = Modifier.controllerFocusable("app.menuSfx.reset", onConfirm = clear),
-                    ) { Text(str("app.menuSfx.reset")) }
+                        onClick = pick,
+                        modifier = Modifier.controllerFocusable("app.menuSfx.choose", onConfirm = pick),
+                    ) { Text(str("app.menuSfx.choose")) }
+                    if (pack != null) {
+                        val clear = { com.armsx2.MenuSfx.clear(appContext) }
+                        OutlinedButton(
+                            onClick = clear,
+                            modifier = Modifier.controllerFocusable("app.menuSfx.reset", onConfirm = clear),
+                        ) { Text(str("app.menuSfx.reset")) }
+                    }
                 }
             }
+
         }
 
         // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        RegularUiOnly {
+        if (libraryMode) RegularUiOnly {
             SegmentedRow(
                 label = str("app.toolbarPosition"),
                 options = listOf(str("app.toolbarPosition.top"), str("app.toolbarPosition.bottom")),
@@ -1072,36 +852,26 @@ fun AppTab() {
             )
         }
 
-        // Launcher/library rotation — independent of the per-game renderer rotation (Renderer tab).
-        SegmentedRow(
-            label = str("app.launcherRotation"),
-            options = listOf(
-                str("app.launcherRotation.device"),
-                str("app.launcherRotation.landscape"),
-                str("app.launcherRotation.portrait"),
-                str("app.launcherRotation.auto"),
-            ),
-            selectedIndex = LauncherOrientationPreferences.mode.value.coerceIn(0, 3),
-            description = str("app.launcherRotation.desc"),
-            onChange = {
-                LauncherOrientationPreferences.set(it)
-                MainActivityRuntime.instance?.applyEmulationOrientation()  // live-apply (no game running)
-            },
-        )
-
-        // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        RegularUiOnly {
-            ToggleRow(
-                label = str("app.library.search"),
-                value = LibraryChromePreferences.showSearch.value,
-                description = str("app.library.search.desc"),
-                onChange = LibraryChromePreferences::setShowSearch,
+        if (libraryMode) {
+            // Launcher/library rotation — independent of the per-game renderer rotation (Renderer tab).
+            SegmentedRow(
+                label = str("app.launcherRotation"),
+                options = listOf(
+                    str("app.launcherRotation.device"),
+                    str("app.launcherRotation.landscape"),
+                    str("app.launcherRotation.portrait"),
+                    str("app.launcherRotation.auto"),
+                ),
+                selectedIndex = LauncherOrientationPreferences.mode.value.coerceIn(0, 3),
+                description = str("app.launcherRotation.desc"),
+                onChange = {
+                    LauncherOrientationPreferences.set(it)
+                    MainActivityRuntime.instance?.applyEmulationOrientation()  // live-apply (no game running)
+                },
             )
 
-            // Text entry: our own on-screen keyboard (default, gamepad-navigable) vs the Android IME.
-            // Seeded via refreshUseSystemIme() because this row can compose before the keyboard has
-            // ever been opened, which is the only other place the preference gets read.
         }
+
         run {
             remember { com.armsx2.ui.home.LibraryKeyboard.refreshUseSystemIme() }
             ToggleRow(
@@ -1113,7 +883,7 @@ fun AppTab() {
         }
 
         // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        RegularUiOnly {
+        if (libraryMode) RegularUiOnly {
             ToggleRow(
                 label = str("app.library.recents"),
                 value = LibraryChromePreferences.showRecents.value,
@@ -1123,12 +893,7 @@ fun AppTab() {
 
             // Moved off the library overflow menu, where it was the odd one out: every other
             // library-appearance preference already lives here beside cover size and opacity.
-            ToggleRow(
-                label = str("games.overflow.gridNames"),
-                value = com.armsx2.GridLabels.show.value,
-                description = str("app.library.gridNames.desc"),
-                onChange = { com.armsx2.GridLabels.set(it) },
-            )
+
 
             IntSliderRow(
                 label = str("app.library.coverSize"),
@@ -1149,7 +914,246 @@ fun AppTab() {
             )
         }
 
-        ClearCacheRow()
+        if (libraryMode) CollapsibleSection(str("library.maintenance")) { ClearCacheRow() }
+    }
+}
+
+@Composable
+private fun LibraryBackgroundRows() {
+    val appContext = LocalContext.current
+    LaunchedEffect(Unit) { LibraryBackground.ensureLoaded() }
+    val backgroundType = LibraryBackground.selectedType()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null && !LibraryBackground.set(appContext, picked)) {
+            com.armsx2.ui.ps2.ps2Toast(appContext, I18n.get("library.backgroundUnreadable"), long = true)
+        }
+    }
+    SegmentedGridRow(
+        label = str("library.backgroundType"),
+        options = listOf(str("library.backgroundDefault"), str("library.backgroundImage"),
+            str("library.backgroundSolid"), str("library.backgroundSimple")) + (0..6).map(LibraryBackground::saverName),
+        selectedIndex = backgroundType,
+        columns = 4,
+        onChange = { type ->
+            if (type == 1) {
+                val remembered = LibraryBackground.savedImageUri.value
+                if (remembered == null || !LibraryBackground.set(appContext, android.net.Uri.parse(remembered))) {
+                    picker.launch(arrayOf("image/*"))
+                }
+            } else LibraryBackground.selectType(type)
+        },
+    )
+    if (backgroundType == 1) {
+        DescribedActionRow("library.background.choose", str("games.background.choose"), str("library.backgroundImageDescription")) {
+            picker.launch(arrayOf("image/*"))
+        }
+        DescribedActionRow("library.background.clear", str("games.background.clear"), str("library.backgroundDefault")) {
+            LibraryBackground.clearImage()
+        }
+    }
+    if (backgroundType >= 4) {
+        val kind = backgroundType - 4
+        if (kind == 0) {
+            // Values are Flurry's own preset enum; -1 is "insane" upstream and 99 is this
+            // port's "pick one each time", so the list is not an index range.
+            val presetValues = listOf(99, 0, 1, 2, 3, 4, 5, -1)
+            SegmentedGridRow(
+                label = str("library.backgroundPreset"),
+                options = listOf(
+                    str("app.bg.flurry.random"), "Water", "Fire", "Psychedelic",
+                    "RGB", "Binary", "Classic", "Insane",
+                ),
+                selectedIndex = presetValues
+                    .indexOf(com.armsx2.ui.home.LibraryBackground.flurryPreset.value)
+                    .coerceAtLeast(0),
+                columns = 4,
+                onChange = {
+                    com.armsx2.ui.home.LibraryBackground.setFlurryPreset(presetValues[it])
+                },
+            )
+        } else if (kind != 4 && kind != 6) {
+            // Hyperspace and Skyrocket ship no presets upstream, so they show no picker.
+            // Six presets plus this port's 99 for "pick one each time", so not an index
+            // range. Flux and SolarWinds ship their own named defaults; Plasma had none
+            // upstream, so those are built from the settings its config dialog exposed.
+            val rssValues = listOf(99, 1, 2, 3, 4, 5, 6)
+            val names = when (kind) {
+                1 -> listOf("Regular", "Hypnotic", "Insane", "Sparklers", "Paradigm", "Galactic")
+                2 -> listOf("Classic", "Tight", "Wide", "Fast", "Slow drift", "Coarse")
+                5 -> listOf("Regular", "Chainmail", "Brass Mesh", "Computer", "Slick", "Tasty")
+                else -> listOf("Regular", "Cosmic Strings", "Cold Pricklies", "Space Fur", "Jiggly", "Undertow")
+            }
+            SegmentedGridRow(
+                label = str("library.backgroundPreset"),
+                options = listOf(str("app.bg.flurry.random")) + names,
+                selectedIndex = rssValues
+                    .indexOf(com.armsx2.ui.home.LibraryBackground.rssPreset.value)
+                    .coerceAtLeast(0),
+                columns = 4,
+                onChange = {
+                    com.armsx2.ui.home.LibraryBackground.setRssPreset(rssValues[it])
+                },
+            )
+        }
+    }
+    if (backgroundType == 0 || backgroundType == 2 || backgroundType == 3) {
+        SegmentedRow(
+            label = str("app.bgColor"),
+            options = listOf(str("library.colorFixed"), str("library.colorCycle")),
+            selectedIndex = if (LibraryBackgroundColorPreferences.rgbCycle.value) 1 else 0,
+            description = str("app.bgColor.rgb.desc"),
+            onChange = { LibraryBackgroundColorPreferences.setRgbCycle(it == 1) },
+        )
+        if (!LibraryBackgroundColorPreferences.rgbCycle.value) {
+            val customized = LibraryBackgroundColorPreferences.color.value != 0
+            val argb = if (customized) LibraryBackgroundColorPreferences.color.value
+                       else LibraryBackgroundColorPreferences.DefaultDisplayColor
+            val r = android.graphics.Color.red(argb)
+            val g = android.graphics.Color.green(argb)
+            val b = android.graphics.Color.blue(argb)
+            // Custom-slider mode: open when a non-preset colour is active, or the user taps "Custom".
+            val customOpen = remember {
+                mutableStateOf(customized && LibraryBackgroundColorPreferences.PRESETS.none { it == argb })
+            }
+            // Quick-pick presets (XMB palette) + a "Custom" chip that reveals the RGB sliders — the
+            // same shape as the theme colour picker. The active swatch (or Custom) is ringed.
+            Spacer(Modifier.height(9.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                LibraryBackgroundColorPreferences.PRESETS.forEach { preset ->
+                    val selected = !customOpen.value && preset == argb
+                    val pick = { customOpen.value = false; LibraryBackgroundColorPreferences.set(preset) }
+                    Surface(
+                        onClick = pick,
+                        modifier = Modifier.size(34.dp)
+                            .controllerFocusable("app.bgColor.preset.$preset", RoundedCornerShape(9.dp), onConfirm = pick),
+                        shape = RoundedCornerShape(9.dp),
+                        color = Color(preset),
+                        border = BorderStroke(
+                            if (selected) 3.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        ),
+                    ) {}
+                }
+                val pickCustom = {
+                    customOpen.value = true
+                    if (!customized) LibraryBackgroundColorPreferences.set(LibraryBackgroundColorPreferences.DefaultDisplayColor)
+                }
+                FilterChip(
+                    selected = customOpen.value,
+                    onClick = pickCustom,
+                    label = { Text(str("app.theme.custom")) },
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.controllerFocusable("app.bgColor.custom", RoundedCornerShape(9.dp), onConfirm = pickCustom),
+                )
+            }
+            // Preview + RGB sliders only in Custom mode (mirrors the theme colour picker).
+            if (customOpen.value) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        modifier = Modifier.size(width = 66.dp, height = 34.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(r * 0.20f / 255f, g * 0.20f / 255f, b * 0.20f / 255f, 1f),
+                                        Color(argb),
+                                    )
+                                )
+                            )
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        String.format("#%06X", 0xFFFFFF and argb),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                listOf(
+                    Triple("app.theme.custom.r", 16, r),
+                    Triple("app.theme.custom.g", 8, g),
+                    Triple("app.theme.custom.b", 0, b),
+                ).forEach { (labelKey, shift, value) ->
+                    IntSliderRow(
+                        label = str(labelKey),
+                        value = value,
+                        min = 0,
+                        max = 255,
+                        onChange = { channel ->
+                            val cleared = argb and (0xFF shl shift).inv()
+                            LibraryBackgroundColorPreferences.set(cleared or (channel shl shift) or (0xFF shl 24))
+                        },
+                    )
+                }
+            }
+            if (customized) {
+                Spacer(Modifier.height(4.dp))
+                val reset = {
+                    customOpen.value = false
+                    LibraryBackgroundColorPreferences.reset()
+                }
+                OutlinedButton(
+                    onClick = reset,
+                    modifier = Modifier.controllerFocusable("app.bgColor.reset", onConfirm = reset),
+                ) { Text(str("action.reset")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryBarColourRows() {
+    // Colour of the BAR itself (the rounded header pill), as opposed to the animated
+    // backdrop the rest of this section controls. Requested because the background picker
+    // is labelled "Library Bar Color" but recolours the background — so there was no way to
+    // colour the actual bar. "Default" hands it back to the theme.
+    run {
+        val barArgb = com.armsx2.ui.theme.LibraryChromePreferences.barColor.value
+        Spacer(Modifier.height(10.dp))
+        Text(str("app.barColor"), style = MaterialTheme.typography.titleMedium)
+        Text(
+            str("app.barColor.desc"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            val clearBar = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(0) }
+            FilterChip(
+                selected = barArgb == 0,
+                onClick = clearBar,
+                label = { Text(str("app.barColor.default")) },
+                shape = RoundedCornerShape(11.dp),
+                modifier = Modifier.controllerFocusable(
+                    "app.barColor.default", RoundedCornerShape(11.dp), onConfirm = clearBar,
+                ),
+            )
+            com.armsx2.ui.theme.LibraryChromePreferences.BAR_PRESETS.forEach { preset ->
+                val pick = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(preset) }
+                val selected = barArgb == preset
+                Surface(
+                    onClick = pick,
+                    modifier = Modifier.size(34.dp)
+                        .controllerFocusable("app.barColor.$preset", RoundedCornerShape(9.dp), onConfirm = pick),
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color(preset),
+                    border = BorderStroke(
+                        if (selected) 3.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    ),
+                ) {}
+            }
+        }
     }
 }
 
@@ -1160,10 +1164,32 @@ fun AppTab() {
 private fun ClearCacheRow() {
     val context = LocalContext.current
     var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val clear: () -> Unit = {
+        if (!busy) {
+            if (!MainActivityRuntime.beginDataRootChange()) {
+                status = I18n.get("library.stopGameFirst")
+                com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
+            } else {
+                busy = true
+                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    try {
+                        status = withContext(Dispatchers.IO) { clearAppCaches(context) }
+                        com.armsx2.ui.ps2.ps2Toast(context, status, long = false)
+                    } finally {
+                        MainActivityRuntime.endDataRootChange()
+                        busy = false
+                    }
+                }
+            }
+        }
+    }
     Surface(
-        onClick = { status = clearAppCaches(context) },
+        onClick = clear,
+        enabled = !busy,
         modifier = Modifier.fillMaxWidth()
-            .controllerFocusable("app.clearCache", RoundedCornerShape(20.dp), onConfirm = { status = clearAppCaches(context) }),
+            .controllerFocusable("app.clearCache", RoundedCornerShape(20.dp), onConfirm = clear),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
@@ -1210,82 +1236,150 @@ private fun BackupRestoreRows() {
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        if (!MainActivityRuntime.beginDataRootChange()) {
+            status = I18n.get("library.stopGameFirst")
+            return@rememberLauncherForActivityResult
+        }
         busy = true
         status = I18n.get("app.backup.working")
-        scope.launch(Dispatchers.IO) {
-            val r = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use {
-                    com.armsx2.BackupManager.export(context, it)
-                } ?: com.armsx2.BackupManager.BackupResult(false, "could not open destination")
-            }.getOrElse { com.armsx2.BackupManager.BackupResult(false, it.message ?: "failed") }
-            withContext(Dispatchers.Main) {
-                busy = false
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            com.armsx2.BackupManager.export(context, it)
+                        } ?: com.armsx2.BackupManager.BackupResult(false, "could not open destination")
+                    }.getOrElse { com.armsx2.BackupManager.BackupResult(false, it.message ?: "failed") }
+                }
                 status = if (r.ok) I18n.get("app.backup.exported").replace("%s", r.detail)
                          else I18n.get("app.backup.failed").replace("%s", r.detail)
                 com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
+            } finally {
+                MainActivityRuntime.endDataRootChange()
+                busy = false
             }
         }
     }
-    val importer = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    var staged by remember { mutableStateOf<com.armsx2.BackupManager.StagedRestore?>(null) }
+    val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    DisposableEffect(Unit) {
+        disposed.set(false)
+        onDispose { disposed.set(true); staged?.close() }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        if (MainActivityRuntime.eState.value != EmuState.STOPPED) {
+            status = I18n.get("library.stopGameFirst")
+            return@rememberLauncherForActivityResult
+        }
         busy = true
         status = I18n.get("app.backup.working")
-        scope.launch(Dispatchers.IO) {
-            val r = runCatching {
-                context.contentResolver.openInputStream(uri)?.use {
-                    com.armsx2.BackupManager.restore(context, it)
-                } ?: com.armsx2.BackupManager.BackupResult(false, "could not open file")
-            }.getOrElse { com.armsx2.BackupManager.BackupResult(false, it.message ?: "failed") }
-            withContext(Dispatchers.Main) {
+        scope.launch {
+            withContext(NonCancellable) {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use {
+                            com.armsx2.BackupManager.stageRestore(context, it)
+                        } ?: error("Cannot open backup")
+                    }
+                }
                 busy = false
-                status = if (r.ok) I18n.get("app.backup.imported").replace("%s", r.detail)
-                         else I18n.get("app.backup.failed").replace("%s", r.detail)
-                com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
-                // Preferences are read once at startup, so this process would keep serving the old
-                // values and then overwrite the restored XML on its next write. Restart to adopt.
-                if (r.ok) MainActivityRuntime.restartApp(context)
+                result.fold(
+                    onSuccess = { if (disposed.get()) it.close() else staged = it },
+                    onFailure = { status = I18n.get("app.backup.failed").replace("%s", it.message.orEmpty()) },
+                )
             }
         }
+    }
+    staged?.let { prepared ->
+        com.armsx2.ui.common.ConfirmOverlay(
+            title = str("library.restoreConfirmTitle"),
+            message = str("library.restoreConfirmLocalBody").format(prepared.fileCount),
+            confirmLabel = str("action.import"),
+            destructive = true,
+            idPrefix = "backup-restore",
+            onDismiss = { staged = null; prepared.close() },
+            onConfirm = {
+                staged = null
+                if (!MainActivityRuntime.beginDataRootChange()) {
+                    prepared.close()
+                    status = I18n.get("library.stopGameFirst")
+                } else {
+                    busy = true
+                    status = I18n.get("app.backup.working")
+                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        try {
+                            withContext(NonCancellable) {
+                                val result = withContext(Dispatchers.IO) {
+                                    com.armsx2.BackupManager.installRestoreReserved(context, prepared)
+                                }
+                                status = if (result.ok) I18n.get("app.backup.imported").replace("%s", result.detail)
+                                    else I18n.get("app.backup.failed").replace("%s", result.detail)
+                                com.armsx2.ui.ps2.ps2Toast(context, status, long = true)
+                                if (result.ok) MainActivityRuntime.restartApp(context)
+                            }
+                        } finally {
+                            MainActivityRuntime.endDataRootChange()
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
     }
 
     val doExport = { if (!busy) exporter.launch(com.armsx2.BackupManager.suggestedName(context)) }
+    val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
     val doImport = {
-        if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream"))
+        if (!busy && staged == null) {
+            if (MainActivityRuntime.eState.value == EmuState.STOPPED)
+                importer.launch(arrayOf("application/zip", "application/octet-stream"))
+            else status = I18n.get("library.stopGameFirst")
+        }
     }
 
     BackupActionRow("💾", "app.backup.export", "app.backup.export.desc", status, busy, doExport)
-    BackupActionRow("📥", "app.backup.import", "app.backup.import.desc", "", busy, doImport)
-    GameSettingsTransferRows(busy)
+    BackupActionRow("📥", "app.backup.import", "app.backup.import.desc", if (stopped) "" else str("library.stopGameFirst"), busy || staged != null, doImport)
+    GameSettingsTransferRows(busy || staged != null, gameKey = null)
 
     // Factory reset. Sits with Backup/Restore because Export is the thing to do first — the
     // prompt says so. Routed through GlobalConfirm rather than a local overlay: this row is
     // inside a scrolling tab, so a scrim drawn here would clip to the row's bounds.
     val doReset = {
-        if (!busy) {
+        if (!busy && staged == null && MainActivityRuntime.eState.value == EmuState.STOPPED) {
             com.armsx2.ui.common.GlobalConfirm.ask(
                 title = I18n.get("app.reset.title"),
-                message = I18n.get("app.reset.message"),
+                message = I18n.get("library.resetDescription"),
                 confirmLabel = I18n.get("app.reset.confirm"),
                 destructive = true,
-            ) { MainActivityRuntime.resetAppToDefaults(context) }
+            ) {
+                if (MainActivityRuntime.beginDataRootChange()) {
+                    try {
+                        MainActivityRuntime.resetAppToDefaults(context)
+                    } finally {
+                        MainActivityRuntime.endDataRootChange()
+                    }
+                } else com.armsx2.ui.ps2.ps2Toast(context, I18n.get("library.stopGameFirst"), long = true)
+            }
         }
     }
-    BackupActionRow("♻️", "app.reset", "app.reset.desc", "", busy, doReset)
+    BackupActionRow("♻️", "app.reset", "app.reset.desc", if (stopped) "" else str("library.stopGameFirst"), busy || staged != null || !stopped, doReset)
 }
 
 /** Every game's own settings to and from one file, to carry them into another install, such as a
  *  nightly beside a stable build. The backup above restores this same install. See
  *  [com.armsx2.config.GameSettingsTransfer]. */
 @Composable
-private fun GameSettingsTransferRows(backupBusy: Boolean) {
+internal fun GameSettingsTransferRows(backupBusy: Boolean = false, gameKey: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     // While asking how much to export: the number of games with their own settings.
     var exportAsk by remember { mutableStateOf<Int?>(null) }
     var exportGlobal by remember { mutableStateOf(false) }
+    var exportOnly by remember { mutableStateOf<String?>(null) }
+    var importOnly by remember { mutableStateOf<String?>(null) }
+    var importAsk by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<com.armsx2.config.GameSettingsTransfer.Plan?>(null) }
     val failed = { e: Throwable -> I18n.get("app.gameSettings.failed").replace("%s", e.message ?: e.javaClass.simpleName) }
 
@@ -1295,10 +1389,11 @@ private fun GameSettingsTransferRows(backupBusy: Boolean) {
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         val withGlobal = exportGlobal
+        val only = exportOnly
         scope.launch(Dispatchers.IO) {
             val message = runCatching {
                 val games = context.contentResolver.openOutputStream(uri)?.use {
-                    com.armsx2.GameSettingsFiles.export(context, it, withGlobal)
+                    com.armsx2.GameSettingsFiles.export(context, it, withGlobal, only)
                 } ?: error("could not open the file")
                 I18n.get("app.gameSettings.exported").replace("%d", games.toString())
             }.getOrElse(failed)
@@ -1313,8 +1408,9 @@ private fun GameSettingsTransferRows(backupBusy: Boolean) {
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
+        val only = importOnly
         scope.launch(Dispatchers.IO) {
-            val reading = runCatching { com.armsx2.GameSettingsFiles.read(context, uri) }
+            val reading = runCatching { com.armsx2.GameSettingsFiles.read(context, uri, only) }
             withContext(Dispatchers.Main) {
                 busy = false
                 reading.fold(
@@ -1331,32 +1427,61 @@ private fun GameSettingsTransferRows(backupBusy: Boolean) {
     val idle = !busy && !backupBusy
     val doExport = {
         if (idle) {
-            val games = com.armsx2.GameSettingsFiles.gamesWithSettings()
-            if (games == 0) {
-                com.armsx2.ui.ps2.ps2Toast(context, I18n.get("app.gameSettings.none"))
-            } else {
-                exportAsk = games
+            exportAsk = com.armsx2.GameSettingsFiles.gamesWithSettings()
+        }
+    }
+    val doImport = {
+        if (idle) {
+            if (gameKey != null) importAsk = true
+            else {
+                importOnly = null
+                importer.launch(arrayOf("application/json", "application/zip", "*/*"))
             }
         }
     }
-    val doImport = { if (idle) importer.launch(arrayOf("application/json", "application/zip", "*/*")) }
+    if (importAsk) {
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = str("app.gameSettings.import"),
+            message = str("library.importScope"),
+            choices = listOf(
+                str("action.cancel") to { importAsk = false },
+                str("library.thisGame") to {
+                    importAsk = false
+                    importOnly = gameKey
+                    importer.launch(arrayOf("application/json", "application/zip", "*/*"))
+                },
+                str("library.gamesFromFile") to {
+                    importAsk = false
+                    importOnly = null
+                    importer.launch(arrayOf("application/json", "application/zip", "*/*"))
+                },
+            ),
+            onDismiss = { importAsk = false },
+            idPrefix = "gameSettingsImportScope",
+            focus = 1,
+            primary = 1,
+        )
+    }
     BackupActionRow("📤", "app.gameSettings.export", "app.gameSettings.export.desc", "", !idle, doExport)
     BackupActionRow("🎮", "app.gameSettings.import", "app.gameSettings.import.desc", "", !idle, doImport)
 
     exportAsk?.let { games ->
-        val save = { withGlobal: Boolean ->
+        val save = { withGlobal: Boolean, only: String? ->
             exportAsk = null
             exportGlobal = withGlobal
+            exportOnly = only
             exporter.launch(com.armsx2.GameSettingsFiles.suggestedName())
         }
         com.armsx2.ui.common.ChoiceOverlay(
             title = str("app.gameSettings.export"),
-            message = str("app.gameSettings.exportMessage").replace("%d", games.toString()),
-            choices = listOf(
-                str("action.cancel") to { exportAsk = null },
-                str("app.gameSettings.gamesOnly") to { save(false) },
-                str("app.gameSettings.withGlobal") to { save(true) },
-            ),
+            message = if (gameKey == null) str("app.gameSettings.exportMessage").replace("%d", games.toString())
+                else str("library.exportGameScope").format(gameKey, games),
+            choices = buildList {
+                add(str("action.cancel") to { exportAsk = null })
+                if (gameKey != null) add(str("library.thisGame") to { save(false, gameKey) })
+                if (games > 0) add(str("app.gameSettings.gamesOnly") to { save(false, null) })
+                add(str("app.gameSettings.withGlobal") to { save(true, null) })
+            },
             onDismiss = { exportAsk = null },
             idPrefix = "gameSettingsExport",
             focus = 1,
@@ -1365,7 +1490,22 @@ private fun GameSettingsTransferRows(backupBusy: Boolean) {
     }
 
     plan?.let { p ->
-        val message = com.armsx2.config.GameSettingsTransfer.describe(p, I18n::get)
+        val message = buildString {
+            append(com.armsx2.config.GameSettingsTransfer.describe(p, I18n::get, single = importOnly != null))
+            if (p.applied.isNotEmpty()) {
+                append("\n\n")
+                append(I18n.get("library.importDestinations"))
+                p.applied.forEach { entry ->
+                    append("\n• ")
+                    append(entry.title)
+                    if (entry.key != null && entry.key != entry.title) append(" (${entry.key})")
+                }
+            }
+            if (MainActivityRuntime.eState.value != EmuState.STOPPED) {
+                append("\n\n")
+                append(I18n.get("library.importNextBoot"))
+            }
+        }
         val run = { withGlobal: Boolean ->
             plan = null
             busy = true
@@ -1379,45 +1519,23 @@ private fun GameSettingsTransferRows(backupBusy: Boolean) {
             }
             Unit
         }
-        when {
-            // Nothing in the file can be stored here: say what was left out, and why.
-            p.applied.isEmpty() && p.global == null -> com.armsx2.ui.common.NotifyOverlay(
-                title = str("app.gameSettings.import"),
-                message = message,
-                onDismiss = { plan = null },
-                idPrefix = "gameSettingsImport",
-            )
-            // Only the global settings can be stored, so that is the one import offered.
-            p.applied.isEmpty() -> com.armsx2.ui.common.ConfirmOverlay(
-                title = str("app.gameSettings.importTitle"),
-                message = message,
-                onConfirm = { run(true) },
-                onDismiss = { plan = null },
-                confirmLabel = str("app.gameSettings.withGlobal"),
-                idPrefix = "gameSettingsImport",
-            )
-            p.global != null -> com.armsx2.ui.common.ChoiceOverlay(
-                title = str("app.gameSettings.importTitle"),
-                message = message,
-                choices = listOf(
-                    str("action.cancel") to { plan = null },
-                    str("app.gameSettings.gamesOnly") to { run(false) },
-                    str("app.gameSettings.withGlobal") to { run(true) },
-                ),
-                onDismiss = { plan = null },
-                idPrefix = "gameSettingsImport",
-                focus = 0,
-                primary = 1,
-            )
-            else -> com.armsx2.ui.common.ConfirmOverlay(
-                title = str("app.gameSettings.importTitle"),
-                message = message,
-                onConfirm = { run(false) },
-                onDismiss = { plan = null },
-                confirmLabel = str("action.import"),
-                idPrefix = "gameSettingsImport",
-            )
+        val choices = buildList<Pair<String, () -> Unit>> {
+            add(str("action.cancel") to { plan = null })
+            if (p.applied.isNotEmpty()) {
+                val label = if (importOnly != null) str("action.import") else str("app.gameSettings.gamesOnly")
+                add(label to { run(false) })
+            }
+            if (p.global != null) add(str("app.gameSettings.withGlobal") to { run(true) })
         }
+        com.armsx2.ui.common.ChoiceOverlay(
+            title = str("app.gameSettings.importTitle"),
+            message = message,
+            choices = choices,
+            onDismiss = { plan = null },
+            idPrefix = "gameSettingsImport",
+            focus = 0,
+            primary = if (choices.size > 1) 1 else 0,
+        )
     }
 }
 
@@ -1434,7 +1552,7 @@ private fun BackupActionRow(
         onClick = onClick,
         enabled = !busy,
         modifier = Modifier.fillMaxWidth()
-            .controllerFocusable(labelKey, RoundedCornerShape(20.dp), onConfirm = onClick),
+            .controllerFocusable(labelKey, RoundedCornerShape(20.dp), onConfirm = { if (!busy) onClick() }),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.46f)),
@@ -1489,6 +1607,5 @@ private fun clearAppCaches(context: android.content.Context): String {
     } else {
         I18n.get("app.clearCache.empty")
     }
-    com.armsx2.ui.ps2.ps2Toast(context, summary, long = false)
     return summary
 }

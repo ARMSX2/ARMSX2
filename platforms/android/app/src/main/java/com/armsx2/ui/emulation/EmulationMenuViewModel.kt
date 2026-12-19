@@ -13,19 +13,27 @@ import com.armsx2.ui.achievements.parseAchievementItems
 import kr.co.iefriends.pcsx2.NativeApp
 
 enum class EmulationMenuTab(val titleKey: String) {
-    Session("games.info.inGameMenu.title"),
-    Graphics("tab.renderer"),
-    Fixes("tab.fixes"),
-    Performance("tab.performance"),
+    Session("pause.game"),
+    Graphics("pause.display"),
+    Fixes("pause.fixes"),
+    Performance("pause.speed"),
     Controls("tab.controls"),
-    Options("action.settings"),
-    Achievements("ra.title"),
-    // No Friends tab. It lived at the end of a rail that scrolls, so reaching it meant knowing it
-    // was there and then hunting for it — it is a header button with its own overlay instead.
+    Features("pause.features"),
+}
+
+enum class PauseFeature(val titleKey: String, val glyph: String) {
+    Textures("pause.packs", "▣"),
+    Achievements("ra.title", "★"),
+    RemotePlay("pause.remote", "▶"),
+    Network("pause.network", "↔"),
+    SecondScreen("pause.second", "▤"),
+    Tv("pause.tv", "▭"),
+    Cardboard("pause.vr", "◉"),
 }
 
 data class EmulationMenuUiState(
     val tab: EmulationMenuTab = EmulationMenuTab.Session,
+    val feature: PauseFeature? = null,
     val saveSlot: Int = 0,
     val settings: Settings = Settings(),
     val rumbleEnabled: Boolean = true,
@@ -56,7 +64,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
 
     var dismissHandler: (() -> Unit)? = null
 
-    fun load(initialTab: EmulationMenuTab?) {
+    fun load(initialTab: EmulationMenuTab?, feature: PauseFeature? = null) {
         val settings = InGameOverlay.settingsState.value
         // The native JSON emits the unlock list under "items"; count from that rather
         // than the non-existent "unlocked"/"total" keys the old code read (which always
@@ -81,6 +89,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
         }
         state.value = state.value.copy(
             tab = initialTab ?: state.value.tab,
+            feature = feature,
             saveSlot = MainActivityRuntime.currentSaveSlot.value,
             settings = settings,
             rumbleEnabled = ControllerMappings.rumbleEnabled(),
@@ -101,8 +110,13 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
     fun selectTab(tab: EmulationMenuTab) {
         // Nav tick when flipping to a different in-game menu tab (bumpers via cycleTab, or a tap).
         if (tab != state.value.tab) com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
-        state.value = state.value.copy(tab = tab)
+        state.value = state.value.copy(tab = tab, feature = null)
         com.armsx2.ui.MenuPlace.note(tab, inContent = false, controlId = null)
+    }
+
+    fun showFeature(feature: PauseFeature?) {
+        state.value = state.value.copy(tab = EmulationMenuTab.Features, feature = feature)
+        com.armsx2.ui.MenuPlace.note(EmulationMenuTab.Features, inContent = true, controlId = null)
     }
 
     fun cycleTab(delta: Int) {
@@ -316,6 +330,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
 
 object EmulationMenuInputController {
     private var owner: EmulationMenuViewModel? = null
+    private var pendingFeature: PauseFeature? = null
     private var pendingTab: EmulationMenuTab? = null
 
     // Two-zone nav. `inContent` = false means the D-pad walks the TAB STRIP, where moving
@@ -354,7 +369,8 @@ object EmulationMenuInputController {
         owner = viewModel
         // Where the menu was left (MenuPlace), unless it was opened for a tab.
         val place = com.armsx2.ui.MenuPlace.takeIf { pendingTab == null }
-        viewModel.load(pendingTab ?: place?.tab)
+        viewModel.load(pendingTab ?: place?.tab, pendingFeature)
+        pendingFeature = null
         pendingTab = null
         inContent.value = false
         // Left by the pad inside a pane: back in it, on the control it had. The pane composes a frame after
@@ -383,6 +399,16 @@ object EmulationMenuInputController {
         if (bound != null) tab?.let { bound.selectTab(it) } else pendingTab = tab
         if (!com.armsx2.ui.WindowImpl.overlayVisible.value) InGameOverlay.open()
         inContent.value = false
+    }
+
+    fun openAchievements() {
+        if (owner == null) pendingFeature = PauseFeature.Achievements
+        open(EmulationMenuTab.Features)
+        owner?.showFeature(PauseFeature.Achievements)
+    }
+
+    fun openSettings() {
+        if (overlayDismiss == null && !SessionOrder.arranging) owner?.openFullSettings()
     }
 
     private fun enterContent() {
@@ -484,6 +510,10 @@ object EmulationMenuInputController {
         // In the arrange view, B puts a picked-up row back, and otherwise leaves the view.
         if (SessionOrder.arranging) {
             if (SessionOrder.lifted != null) SessionOrder.putBack() else SessionOrder.finishArranging()
+            return true
+        }
+        if (owner?.state?.value?.feature != null) {
+            owner?.showFeature(null)
             return true
         }
         if (inContent.value) { exitContent(); return true }

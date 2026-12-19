@@ -220,7 +220,7 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
             art = Ps2Art.Card(0, item.file, slotsOf(item)), live = true,
         ) {
             val g = game
-            val serial = g?.serial?.takeIf { it.isNotBlank() }
+            val serial = g?.settingsKey
             // The card as the view model has it now (its slots change as they are set).
             val now = vm.state.value.cards.firstOrNull { it.file.name == name } ?: item
             buildList {
@@ -244,9 +244,11 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
                         picker.saveAs(exportWord, name) { uri -> vm.export(now.file, uri) }
                     })
                 }
-                if (!now.slot1 && !now.slot2) {
+                if (serial == null) {
                     add(Ps2Node.Action("card.delete", deleteWord) {
-                        controller.ask(deleteAsk + "\n" + deleteBody.format(name), yes = deleteWord) {
+                        if (runCatching { vm.deletionBlockReason(now) }.getOrElse { I18n.get("library.cardInvalidPath") } != null) {
+                            vm.delete(now) // Reports the refusal through the normal card message flow.
+                        } else controller.ask(deleteAsk + "\n" + deleteBody.format(name), yes = deleteWord) {
                             vm.delete(now)
                             controller.back()
                         }

@@ -65,6 +65,11 @@ object WindowImpl {
     }
 
     fun dismissInGameScreen() {
+        if (inGameScreen.value == InGameScreen.Settings) {
+            InGameOverlay.open()
+            inGameScreen.value = null
+            return
+        }
         inGameScreen.value = null
         resumeIfPaused()
     }

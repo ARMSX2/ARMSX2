@@ -4,10 +4,10 @@ import android.app.Application
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
+import com.armsx2.EmuState
 import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
-import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.I18n
 import java.io.File
 import kr.co.iefriends.pcsx2.NativeApp
@@ -153,20 +153,24 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      */
     fun replace(clash: ImportClash) {
         state.value = state.value.copy(clash = null)
-        if (NativeApp.hasActiveVM()) {
+        if (!MainActivityRuntime.beginDataRootChange()) {
             state.value = state.value.copy(error = I18n.get("memcard.import.cantReplace"))
             return
         }
-        val context = getApplication<Application>()
-        val swap = runCatching {
-            context.contentResolver.openInputStream(clash.uri)?.use { MemoryCardBackup.replace(context, clash.existing, it) }
-        }.getOrNull() ?: MemoryCardBackup.Swap.FAILED
-        state.value = when (swap) {
-            MemoryCardBackup.Swap.DONE -> state.value.copy(imported = ImportedCard(clash.existing, replaced = true))
-            MemoryCardBackup.Swap.NOT_A_CARD -> state.value.copy(error = I18n.get("memcard.import.notCard"))
-            else -> state.value.copy(error = I18n.get("memcard.import.cantReplace"))
+        try {
+            val context = getApplication<Application>()
+            val swap = runCatching {
+                context.contentResolver.openInputStream(clash.uri)?.use { MemoryCardBackup.replace(context, clash.existing, it) }
+            }.getOrNull() ?: MemoryCardBackup.Swap.FAILED
+            state.value = when (swap) {
+                MemoryCardBackup.Swap.DONE -> state.value.copy(imported = ImportedCard(clash.existing, replaced = true))
+                MemoryCardBackup.Swap.NOT_A_CARD -> state.value.copy(error = I18n.get("memcard.import.notCard"))
+                else -> state.value.copy(error = I18n.get("memcard.import.cantReplace"))
+            }
+            refresh()
+        } finally {
+            MainActivityRuntime.endDataRootChange()
         }
-        refresh()
     }
 
     /** Put the card an import just added in [slot]: for the game [serial] when the screen is for one, else for every game. */
@@ -312,20 +316,28 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             state.value = state.value.copy(error = "The emulator core is still starting.")
             return
         }
-        val success = runCatching {
-            NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "false")
-            NativeApp.setSetting("MemoryCards", "Slot${slot}_Filename", "string", item.file.name)
-            NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "true")
-            NativeApp.commitSettings()
-            val current = ConfigStore.loadGlobal()
-            ConfigStore.saveGlobal(
-                if (slot == 1) current.copy(system = current.system.copy(memoryCardSlot1Enabled = true, memoryCardSlot1Filename = item.file.name))
-                else current.copy(system = current.system.copy(memoryCardSlot2Enabled = true, memoryCardSlot2Filename = item.file.name)),
-            )
-            true
-        }.getOrDefault(false)
-        state.value = if (success) state.value.copy(message = "${item.file.name} assigned to slot $slot.") else state.value.copy(error = "Unable to change slot $slot.")
-        refresh()
+        if (!MainActivityRuntime.beginDataRootChange()) {
+            state.value = state.value.copy(error = I18n.get("library.stopGameFirst"))
+            return
+        }
+        try {
+            val success = runCatching {
+                NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "false")
+                NativeApp.setSetting("MemoryCards", "Slot${slot}_Filename", "string", item.file.name)
+                NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "true")
+                NativeApp.commitSettings()
+                val current = ConfigStore.loadGlobal()
+                ConfigStore.saveGlobal(
+                    if (slot == 1) current.copy(system = current.system.copy(memoryCardSlot1Enabled = true, memoryCardSlot1Filename = item.file.name))
+                    else current.copy(system = current.system.copy(memoryCardSlot2Enabled = true, memoryCardSlot2Filename = item.file.name)),
+                )
+                true
+            }.getOrDefault(false)
+            state.value = if (success) state.value.copy(message = "${item.file.name} assigned to slot $slot.") else state.value.copy(error = "Unable to change slot $slot.")
+            refresh()
+        } finally {
+            MainActivityRuntime.endDataRootChange()
+        }
     }
 
     /**
@@ -335,13 +347,12 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      * it takes effect the next time the game starts.
      */
     fun assignToGame(serial: String, slot: Int, item: MemoryCardItem) {
-        val resolved = ConfigStore.resolveForGame(serial)
-        val updated = if (slot == 1) {
-            resolved.copy(system = resolved.system.copy(memoryCardSlot1Enabled = true, memoryCardSlot1Filename = item.file.name))
-        } else {
-            resolved.copy(system = resolved.system.copy(memoryCardSlot2Enabled = true, memoryCardSlot2Filename = item.file.name))
-        }
-        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.getOrDefault(false)
+        val ok = runCatching {
+            val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
+            overrides.put("memoryCardSlot${slot}Enabled", true)
+            overrides.put("memoryCardSlot${slot}Filename", item.file.name)
+            ConfigStore.saveOverrides(serial, overrides)
+        }.getOrDefault(false)
         state.value = if (ok) {
             state.value.copy(message = "${item.file.name} set for this game (slot $slot). Restart the game to apply.")
         } else {
@@ -352,30 +363,14 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     /**
      * Drop this game's per-game card for [slot] so it falls back to the global choice.
-     *
-     * There was previously no way to undo a per-game assignment at all. ConfigStore.save
-     * stores a DIFF against global, so writing the global value back makes the key vanish
-     * from the override blob rather than pinning it to the same value.
      */
     fun clearGameCard(serial: String, slot: Int) {
-        val global = ConfigStore.loadGlobal()
-        val resolved = ConfigStore.resolveForGame(serial)
-        val updated = if (slot == 1) {
-            resolved.copy(
-                system = resolved.system.copy(
-                    memoryCardSlot1Enabled = global.system.memoryCardSlot1Enabled,
-                    memoryCardSlot1Filename = global.system.memoryCardSlot1Filename,
-                ),
-            )
-        } else {
-            resolved.copy(
-                system = resolved.system.copy(
-                    memoryCardSlot2Enabled = global.system.memoryCardSlot2Enabled,
-                    memoryCardSlot2Filename = global.system.memoryCardSlot2Filename,
-                ),
-            )
-        }
-        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.getOrDefault(false)
+        val ok = runCatching {
+            val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
+            overrides.remove("memoryCardSlot${slot}Enabled")
+            overrides.remove("memoryCardSlot${slot}Filename")
+            ConfigStore.saveOverrides(serial, overrides)
+        }.getOrDefault(false)
         state.value = if (ok) {
             state.value.copy(message = "Slot $slot follows the global card again. Restart the game to apply.")
         } else {
@@ -395,14 +390,41 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun deletionBlockReason(item: MemoryCardItem): String? {
+        if (MainActivityRuntime.eState.value != EmuState.STOPPED)
+            return I18n.get("library.stopGameFirst")
+        val name = item.file.name
+        val global = ConfigStore.loadGlobal().system
+        if (name.equals(global.memoryCardSlot1Filename, true) || name.equals(global.memoryCardSlot2Filename, true))
+            return I18n.get("library.cardAssignedGlobal")
+        val assigned = ConfigStore.allOverrides().filterValues { overrides ->
+            name.equals(overrides.optString("memoryCardSlot1Filename"), true) ||
+                name.equals(overrides.optString("memoryCardSlot2Filename"), true)
+        }.keys.sorted()
+        if (assigned.isNotEmpty())
+            return I18n.get("library.cardAssignedGames").format(assigned.joinToString(", "))
+        if (item.file.canonicalFile != File(cardDirectory().canonicalFile, item.file.name))
+            return I18n.get("library.cardInvalidPath")
+        return null
+    }
+
     fun delete(item: MemoryCardItem) {
-        if (item.slot1 || item.slot2) {
-            state.value = state.value.copy(error = "Assign another card before deleting an active card.")
+        if (!MainActivityRuntime.beginDataRootChange()) {
+            state.value = state.value.copy(error = I18n.get("library.stopGameFirst"))
             return
         }
-        val deleted = if (item.file.isDirectory) item.file.deleteRecursively() else item.file.delete()
-        state.value = if (deleted) state.value.copy(message = "Deleted ${item.file.name}.") else state.value.copy(error = "Unable to delete ${item.file.name}.")
-        refresh()
+        try {
+            val reason = runCatching { deletionBlockReason(item) }.getOrElse { I18n.get("library.cardInvalidPath") }
+            if (reason != null) {
+                state.value = state.value.copy(error = reason)
+                return
+            }
+            val deleted = if (item.file.isDirectory) item.file.deleteRecursively() else item.file.delete()
+            state.value = if (deleted) state.value.copy(message = "Deleted ${item.file.name}.") else state.value.copy(error = "Unable to delete ${item.file.name}.")
+            refresh()
+        } finally {
+            MainActivityRuntime.endDataRootChange()
+        }
     }
 
     /** Copy a (file) memory card out to a user-chosen SAF location for backup / moving to another
@@ -425,7 +447,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Take a copy of [card] now. Blocking; callers dispatch it off the UI thread. */
     fun backupNow(card: File) {
-        if (NativeApp.hasActiveVM()) {
+        if (MainActivityRuntime.eState.value != EmuState.STOPPED || NativeApp.hasActiveVM()) {
             state.value = state.value.copy(error = "Stop the game before backing up a memory card.")
             return
         }
@@ -461,20 +483,24 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      * the next write scribbles over the restore — reopening the card does not fix it.
      */
     fun restoreBackup(snap: MemoryCardBackup.Snapshot) {
-        if (NativeApp.hasActiveVM()) {
+        if (!MainActivityRuntime.beginDataRootChange()) {
             state.value = state.value.copy(
                 error = "Stop the game before restoring a memory card. The console keeps its own " +
                     "picture of the card while it runs, and would write over the restored copy.",
             )
             return
         }
-        val outcome = MemoryCardBackup.restore(getApplication<Application>(), snap)
-        state.value = if (outcome.ok) {
-            state.value.copy(message = outcome.detail)
-        } else {
-            state.value.copy(error = outcome.detail)
+        try {
+            val outcome = MemoryCardBackup.restore(getApplication<Application>(), snap)
+            state.value = if (outcome.ok) {
+                state.value.copy(message = outcome.detail)
+            } else {
+                state.value.copy(error = outcome.detail)
+            }
+            refresh()
+        } finally {
+            MainActivityRuntime.endDataRootChange()
         }
-        refresh()
     }
 
     fun dismissMessage() {

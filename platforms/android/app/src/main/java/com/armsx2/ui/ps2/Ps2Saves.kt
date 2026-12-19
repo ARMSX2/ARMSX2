@@ -127,14 +127,16 @@ internal object Ps2Saves {
     }
 
     private inline fun work(context: Context, body: (File) -> Result): Result {
-        // Never while a game has the cards open.
-        if (com.armsx2.runtime.MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) return Result.FAILED
-        val tmp = File(context.cacheDir, "ps2-saves-${System.nanoTime()}").apply { mkdirs() }
+        if (!com.armsx2.runtime.MainActivityRuntime.beginDataRootChange()) return Result.FAILED
+        var tmp: File? = null
         return try {
-            runCatching { body(tmp) }.getOrDefault(Result.FAILED)
+            val working = File(context.cacheDir, "ps2-saves-${System.nanoTime()}").apply { mkdirs() }
+            tmp = working
+            runCatching { body(working) }.getOrDefault(Result.FAILED)
         } finally {
-            tmp.deleteRecursively()
+            tmp?.deleteRecursively()
             changes.intValue++
+            com.armsx2.runtime.MainActivityRuntime.endDataRootChange()
         }
     }
 

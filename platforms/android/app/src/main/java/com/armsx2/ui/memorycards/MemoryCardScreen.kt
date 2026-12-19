@@ -57,8 +57,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: MemoryCardViewModel = viewModel()) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state = viewModel.state.value
-    val serial = game?.serial?.takeIf { it.isNotBlank() }
+    val serial = game?.settingsKey
     var createDialog by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
     var backupsTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
@@ -122,7 +123,12 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                         onClearSlot2 = serial?.let { s -> { viewModel.clearGameCard(s, 2) } },
                         onExport = item.takeIf { !it.file.isDirectory }?.let { card -> { exportPending = card; exporter.launch(card.file.name) } },
                         onBackups = { backupsTarget = item },
-                        onDelete = { deleteTarget = item },
+                        onDelete = {
+                            val reason = runCatching { viewModel.deletionBlockReason(item) }
+                                .getOrElse { com.armsx2.i18n.I18n.get("library.cardInvalidPath") }
+                            if (reason == null) deleteTarget = item
+                            else com.armsx2.ui.ps2.ps2Toast(context, reason, long = true)
+                        },
                     )
                 }
             }
@@ -379,7 +385,9 @@ private fun MemoryCardRow(
                 }
                 Spacer(Modifier.width(7.dp))
                 TextButton(onClick = onBackups, modifier = Modifier.controllerFocusable("memcard.${item.file.name}.backups", onConfirm = onBackups)) { Text(str("memcard.backups")) }
-                TextButton(onClick = onDelete, enabled = !item.slot1 && !item.slot2, modifier = Modifier.controllerFocusable("memcard.${item.file.name}.delete", onConfirm = onDelete)) { Text(str("action.delete")) }
+                if (!perGame) {
+                    TextButton(onClick = onDelete, modifier = Modifier.controllerFocusable("memcard.${item.file.name}.delete", onConfirm = onDelete)) { Text(str("action.delete")) }
+                }
             }
         }
     }

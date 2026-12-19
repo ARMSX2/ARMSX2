@@ -33,8 +33,9 @@ object GameSettingsFiles {
 
     /** Blocking. Writes every game's own settings, and the global settings when [withGlobal], to
      *  [out]. Returns how many games it wrote. */
-    fun export(context: Context, out: OutputStream, withGlobal: Boolean): Int {
-        val games = ConfigStore.allOverrides().filterValues { it.length() > 0 }
+    fun export(context: Context, out: OutputStream, withGlobal: Boolean, only: String? = null): Int {
+        val games = if (only == null) ConfigStore.allOverrides().filterValues { it.length() > 0 }
+            else mapOf(only to (ConfigStore.loadOverrides(only) ?: org.json.JSONObject()))
         val source = GameSettingsTransfer.Source(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.CHANNEL)
         val global = if (withGlobal) ConfigStore.loadGlobal().toGlobalJson() else null
         val file = GameSettingsTransfer.export(games, libraryTitles(context), global, source)
@@ -62,20 +63,26 @@ object GameSettingsFiles {
     /** Blocking. Stores [plan]'s game sets, and its global settings laid over the ones in use when
      *  [withGlobal]. A setting the file does not have keeps its value here. */
     fun apply(plan: GameSettingsTransfer.Plan, withGlobal: Boolean) {
-        val games = plan.applied.mapNotNull { e -> e.key?.let { it to e.checked.settings } }.toMap()
-        val global = plan.global?.takeIf { withGlobal }?.let { g ->
-            val current = ConfigStore.loadGlobal().toJson()
-            for (key in g.checked.settings.keys()) current.put(key, g.checked.settings.get(key))
-            Settings.fromJson(current)
-        }
-        ConfigStore.importSettings(games, global)
-        // The core reads a game's settings from its file in gamesettings/, which outranks everything
-        // the app writes. A game with settings has that file written at its next boot; one whose set
-        // the import emptied does not, so the file it has is rewritten now. With a game running, the
-        // file reached by key may be the running game's, which its own saves write.
-        if (MainActivityRuntime.eState.value == EmuState.STOPPED) {
-            val stored = ConfigStore.loadGlobal()
-            for (key in games.keys) runCatching { ConfigStore.resolveForGame(key).writeGameSettingsIni(stored, key) }
+        val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
+        if (stopped && !MainActivityRuntime.beginDataRootChange())
+            error(com.armsx2.i18n.I18n.get("library.stopGameFirst"))
+        try {
+            val games = plan.applied.mapNotNull { e -> e.key?.let { it to e.checked.settings } }.toMap()
+            val global = plan.global?.takeIf { withGlobal }?.let { g ->
+                val current = ConfigStore.loadGlobal().toJson()
+                for (key in g.checked.settings.keys()) current.put(key, g.checked.settings.get(key))
+                Settings.fromJson(current)
+            }
+            ConfigStore.importSettings(games, global)
+            // Rewrite imported titles' existing CRC-keyed files even when a game's override set
+            // becomes empty. Otherwise startup skips its empty set and the old native INI survives.
+            // Do not reload the running VM: imports are stored for the next boot.
+            if (MainActivityRuntime.nativeReady.value) {
+                val base = ConfigStore.loadGlobal()
+                for (key in games.keys) ConfigStore.resolveForGame(key).writeGameSettingsIni(base, key)
+            }
+        } finally {
+            if (stopped) MainActivityRuntime.endDataRootChange()
         }
     }
 

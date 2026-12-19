@@ -360,6 +360,16 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     if (ControllerMappings.multitapEnabledScope(editSerial)) com.armsx2.input.PadRouter.MAX_PADS else 2
                 val slotLabels = listOf(str("pad.assign.auto")) +
                     (0 until slotCount).map { str("pad.player${it + 1}") }
+                CollapsibleSection(str("controls.rumbleAutoOptions"), initiallyExpanded = false) {
+                ToggleRow(
+                    str("pad.rumbleFallback.label"),
+                    ControllerMappings.rumbleFallbackExternal(),
+                    description = str("pad.rumbleFallback.description"),
+                ) { on ->
+                    ControllerMappings.setRumbleFallbackExternal(on)
+                    refreshToken.intValue++
+                }
+                }
                 val rumbleModes = com.armsx2.input.PadRouter.RumbleMode.entries
                 val rumbleLabels = listOf(
                     str("pad.assign.auto"),
@@ -415,14 +425,6 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
             // an external pad; #646 (same reporter) is the other half of that trade -- their
             // Xbox pad exposes no motor, so suppressing the fallback left them with nothing.
             // A handheld's own built-in pad is not external and never took this path.
-            ToggleRow(
-                str("pad.rumbleFallback.label"),
-                ControllerMappings.rumbleFallbackExternal(),
-                description = str("pad.rumbleFallback.description"),
-            ) { on ->
-                ControllerMappings.setRumbleFallbackExternal(on)
-                refreshToken.intValue++
-            }
             SettingsDivider()
             // Buzz the selected player's controller and report whether Android can drive
             // its rumble — separates a routing problem from a pad whose haptics simply
@@ -713,11 +715,24 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
             // Reset clears this scope's binds: Global wipes the global map; Game
             // removes this game's per-game overrides (button binds AND stick maps),
             // reverting it to the global map.
+            val resetRequested = remember { mutableStateOf(false) }
             val resetMappings: () -> Unit = {
                 if (editSerial != null) ControllerMappings.clearGameOverrides(editSerial, editPlayer.intValue)
                 else ControllerMappings.reset(editPlayer.intValue)
                 capture.value = null
                 refreshToken.intValue++
+            }
+            if (resetRequested.value) {
+                val player = str(if (editPlayer.intValue == 0) "pad.player1" else "pad.player2")
+                val scope = str(if (editSerial == null) "scope.global" else "scope.game")
+                com.armsx2.ui.common.ConfirmOverlay(
+                    title = str("action.reset"),
+                    message = str("controls.resetMappingConfirm").format(player, scope),
+                    onConfirm = { resetRequested.value = false; resetMappings() },
+                    onDismiss = { resetRequested.value = false },
+                    destructive = true,
+                    idPrefix = "pad-reset",
+                )
             }
             Box(
                 Modifier
@@ -725,10 +740,10 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     .height(56.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(rowAura())
-                    .clickable { resetMappings() }
+                    .clickable { resetRequested.value = true }
                     .controllerFocusable(
                         controllerId = "pad-reset",
-                        onConfirm = resetMappings,
+                        onConfirm = { resetRequested.value = true },
                         ps2Label = "${str("action.reset")} · ${str(if (editPlayer.intValue == 0) "pad.player1" else "pad.player2")}${if (editSerial != null) " · ${str("scope.game")}" else ""}",
                     )
                     .padding(horizontal = 6.dp),
@@ -751,6 +766,17 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
             HelpText(str("pad.padProfiles.info"))
             val newName = remember { mutableStateOf("") }
             val profiles = remember { mutableStateOf<List<String>>(emptyList()) }
+            val deleteRequested = remember { mutableStateOf<String?>(null) }
+            deleteRequested.value?.let { name ->
+                com.armsx2.ui.common.ConfirmOverlay(
+                    title = str("action.delete"),
+                    message = str("controls.deleteProfileConfirm").format(name),
+                    onConfirm = { deleteRequested.value = null; ControllerMappings.deleteProfile(name) },
+                    onDismiss = { deleteRequested.value = null },
+                    destructive = true,
+                    idPrefix = "pad-profile-delete",
+                )
+            }
             // listProfiles() reads the portable inputprofiles/ folder, so it rides an IO
             // hop rather than landing in composition. Re-runs when a profile is
             // added/removed (padProfileTick).
@@ -774,7 +800,7 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                         c,
                         com.armsx2.ui.ps2.Ps2Node.Action(
                             "pad-profile:$name", name,
-                            options = listOf(com.armsx2.ui.ps2.Ps2Option(str("action.delete")) { ControllerMappings.deleteProfile(name) }),
+                            options = listOf(com.armsx2.ui.ps2.Ps2Option(str("action.delete")) { deleteRequested.value = name }),
                         ) { apply() },
                     )
                     return@forEach
@@ -807,7 +833,8 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                         color = Color(0xFFFF6B6B),
                         fontSize = 12.sp,
                         modifier = Modifier
-                            .clickable { ControllerMappings.deleteProfile(name) }
+                            .clickable { deleteRequested.value = name }
+                            .controllerFocusable("pad-profile-delete:$name", onConfirm = { deleteRequested.value = name })
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                 }
@@ -980,6 +1007,9 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
         // USB devices are a section of Controls of their own, not part of the touch controls, so an
         // EyeToy, a Buzz buzzer or a GunCon is found where controllers are set, in PS2 Mode too.
         UsbDeviceSection(refreshToken)
+        CollapsibleSection(str("controls.usbMicrophone"), initiallyExpanded = false) {
+            MicrophoneSection(state.value) { com.armsx2.ui.InGameOverlay.saveSettings(it) }
+        }
     }
 }
 
@@ -1275,16 +1305,28 @@ private fun StickFeelSliders(left: Boolean, title: String, refreshToken: Mutable
     @Suppress("UNUSED_EXPRESSION")
     refreshToken.value
     CollapsibleSection(title, initiallyExpanded = false) {
-        SegmentedRow(
-            label = str("pad.stickFeel.responseCurve.label"),
-            options = listOf(
-                str("pad.stickFeel.curve.linear"), str("pad.stickFeel.curve.light"),
-                str("pad.stickFeel.curve.medium"), str("pad.stickFeel.curve.strong"),
-            ),
-            selectedIndex = ControllerMappings.stickResponseCurve(left),
-            description = str("pad.stickFeel.responseCurve.description"),
-            onChange = { ControllerMappings.setStickResponseCurve(left, it); refreshToken.value++ },
-        )
+        CollapsibleSection(str("pad.stickFeel.responseCurve.label"), initiallyExpanded = false) {
+            SegmentedRow(
+                label = str("pad.stickFeel.responseCurve.label"),
+                options = listOf(
+                    str("pad.stickFeel.curve.linear"), str("pad.stickFeel.curve.light"),
+                    str("pad.stickFeel.curve.medium"), str("pad.stickFeel.curve.strong"),
+                ),
+                selectedIndex = ControllerMappings.stickResponseCurve(left),
+                description = str("pad.stickFeel.responseCurve.description"),
+                onChange = { ControllerMappings.setStickResponseCurve(left, it); refreshToken.value++ },
+            )
+            SettingsDivider()
+            IntSliderRow(
+                label = str("pad.stickFeel.acceleration.label"),
+                value = (ControllerMappings.stickAcceleration(left) * 10f).toInt(), // 0.0..2.0 -> 0..20
+                min = 0,
+                max = 20,
+                description = str("pad.stickFeel.acceleration.description"),
+                valueFormatter = { if (it == 0) "Off (linear)" else "+%.1f".format(it / 10f) },
+                onChange = { ControllerMappings.setStickAcceleration(left, it / 10f); refreshToken.value++ },
+            )
+        }
         SettingsDivider()
         IntSliderRow(
             label = str("pad.stickFeel.deadzone.label"),
@@ -1326,15 +1368,6 @@ private fun StickFeelSliders(left: Boolean, title: String, refreshToken: Mutable
             onChange = { ControllerMappings.setStickSensitivity(left, it / 20f); refreshToken.value++ },
         )
         SettingsDivider()
-        IntSliderRow(
-            label = str("pad.stickFeel.acceleration.label"),
-            value = (ControllerMappings.stickAcceleration(left) * 10f).toInt(), // 0.0..2.0 -> 0..20
-            min = 0,
-            max = 20,
-            description = str("pad.stickFeel.acceleration.description"),
-            valueFormatter = { if (it == 0) "Off (linear)" else "+%.1f".format(it / 10f) },
-            onChange = { ControllerMappings.setStickAcceleration(left, it / 10f); refreshToken.value++ },
-        )
         SettingsDivider()
     }
 }
@@ -1367,7 +1400,7 @@ private fun StickDirPickerRow(
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         val analog = str("pad.stickTarget.analogDefault")
         val codes = listOf<Int?>(null) + ControllerMappings.stickTargets.map { it.code } +
-            ControllerMappings.hotkeysInDisplayOrder.map { ControllerMappings.stickCodeForHotkey(it) }
+            ControllerMappings.hotkeysInDisplayOrder.filterNot(ControllerMappings::requiresHotkeyChord).map { ControllerMappings.stickCodeForHotkey(it) }
         val labels = listOf(analog) + ControllerMappings.stickTargets.map { it.label } +
             ControllerMappings.hotkeysInDisplayOrder.map { "Hotkey: ${it.label}" }
         val at = if (code in 110..123) 0 else codes.indexOf(code).coerceAtLeast(0)
@@ -1498,7 +1531,7 @@ private fun StickTargetPickerDialog(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(str("pad.stickTarget.hotkeys"), color = Colors.pasx2_blue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    ControllerMappings.hotkeysInDisplayOrder.forEach { h ->
+                    ControllerMappings.hotkeysInDisplayOrder.filterNot(ControllerMappings::requiresHotkeyChord).forEach { h ->
                         val hc = ControllerMappings.stickCodeForHotkey(h)
                         StickPickItem("Hotkey: ${h.label}", current == hc, "$layer.hk.${h.name}") { onPick(hc) }
                     }
@@ -2210,5 +2243,36 @@ private fun PadBindingRow(
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
         )
+    }
+}
+
+
+@Composable
+internal fun LocalMultiplayerControls() {
+    val router = com.armsx2.input.PadRouter
+    val serial = com.armsx2.runtime.MainActivityRuntime.currentGame.value?.settingsKey
+    val refresh = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION")
+    refresh.intValue
+    val allToPlayer1 = router.allToPlayer1
+    ToggleRow(str("pad.allToPlayer1.label"), allToPlayer1,
+        description = str("pad.allToPlayer1.description")) {
+        router.setAllToPlayer1(it)
+        refresh.intValue++
+    }
+    if (!allToPlayer1) {
+        val slotCount = if (ControllerMappings.multitapEnabledScope(serial)) router.MAX_PADS else 2
+        val labels = listOf(str("pad.assign.auto")) + (0 until slotCount).map { str("pad.player${it + 1}") }
+        router.connectedPads().forEach { pad ->
+            SegmentedRow(
+                label = pad.name,
+                options = labels,
+                selectedIndex = (router.pins()[pad.descriptor]?.plus(1) ?: 0).coerceIn(0, labels.lastIndex),
+                onChange = { index ->
+                    router.setPin(pad.descriptor, if (index == 0) null else index - 1)
+                    refresh.intValue++
+                },
+            )
+        }
     }
 }

@@ -635,6 +635,9 @@ enum class GSUserHackOverride : u8
 	CPUCLUTRender,
 	GPUTargetCLUT,
 	RewriteLargeST,
+	SkipDrawStart,
+	SkipDrawEnd,
+	NativeCounterDraws,
 	MaxCount
 };
 
@@ -1254,8 +1257,9 @@ struct Pcsx2Config
 
 		/// Sets user hack values to defaults when user hacks are not enabled. Hacks the
 		/// player claimed survive, unless the caller is stripping for safety rather than
-		/// preference, in which case pass false.
-		void MaskUserHacks(bool respect_claims = true);
+		/// preference, in which case pass false. An independent frontend can also
+		/// keep its exposed hardware controls without pinning them against GameDB.
+		void MaskUserHacks(bool respect_claims = true, bool individual_hardware_fixes = false);
 
 		/// Sets user hack values to defaults when upscaling is not enabled.
 		void MaskUpscalingHacks();

@@ -109,7 +109,7 @@ private const val DISCS_NAV_LAYER = "menu.discs"
 
 @Composable
 fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
-    val state = viewModel.state.value
+    val state = viewModel.state.value.copy(settings = InGameOverlay.settingsState.value)
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
@@ -243,6 +243,7 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
             peeking -> unpeek()
             friendsOpen -> friendsOpen = false
             SessionOrder.arranging -> SessionOrder.finishArranging()
+            state.feature != null -> viewModel.showFeature(null)
             else -> closeMenu()
         }
     })
@@ -585,7 +586,11 @@ private fun MenuPage(
             tabScrollStates.forEach { (tab, ss) -> InGameOverlay.menuTabScroll[tab.name] = ss.value }
         }
     }
-    val scrollState = tabScrollStates.getValue(state.tab)
+    val featureScroll = androidx.compose.foundation.rememberScrollState()
+    val scrollState = if (state.feature != null) featureScroll else tabScrollStates.getValue(state.tab)
+    LaunchedEffect(state.feature) {
+        if (state.feature != null) featureScroll.scrollTo(0)
+    }
     // Provide the pane's scroll state to the settings widgets so the Fixes pane's
     // right-stick free-scroll (settingsScrollState / ControllerAutoScroll) drives the
     // pane the user is actually looking at. Per-control bring-into-view handles the
@@ -604,7 +609,7 @@ private fun MenuPage(
                 .padding(bottom = 18.dp),
         ) {
             if (compact) CompactMenuTabs(state.tab, viewModel::selectTab)
-            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, onOpenFriends, onPeek)
+            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, onOpenFriends, onPeek, viewModel::openFullSettings)
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
@@ -614,21 +619,16 @@ private fun MenuPage(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Only the panes with rows that take a mark; the others would show a key to nothing.
-                if (state.tab != EmulationMenuTab.Controls && state.tab != EmulationMenuTab.Achievements) {
+                if (state.tab in listOf(EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance)) {
                     com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
                 }
                 when (state.tab) {
                     EmulationMenuTab.Session -> SessionPane(state, viewModel)
-                    EmulationMenuTab.Graphics -> GraphicsPane(state, viewModel)
-                    // The full Fixes settings tab, live-applying via InGameOverlay's
-                    // shared Settings state (same as the rest of the overlay); its
-                    // controls are SettingsControllerNav items, so the pause menu's
-                    // content-pane nav drives them for free.
-                    EmulationMenuTab.Fixes -> com.armsx2.ui.settings.FixesTab(InGameOverlay.settingsState)
-                    EmulationMenuTab.Performance -> PerformancePane(viewModel)
-                    EmulationMenuTab.Controls -> ControlsPane(state, viewModel)
-                    EmulationMenuTab.Options -> OptionsPane(state, viewModel)
-                    EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)
+                    EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel)
+                    EmulationMenuTab.Fixes -> com.armsx2.ui.settings.QuickFixes(InGameOverlay.settingsState)
+                    EmulationMenuTab.Performance -> QuickSpeed()
+                    EmulationMenuTab.Controls -> QuickControls(state, viewModel)
+                    EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
                 }
             }
         }
@@ -765,19 +765,13 @@ private fun MenuTab(
     }
 }
 
-// Rail tab icons. No monochrome Unicode exists for gamepad/wrench/trophy/display, so those
-// use color emoji (Android's own emoji font draws them); Session keeps its clean text
-// glyph. Performance uses the high-voltage emoji so it reads as a yellow lightning bolt.
-// Options carries the settings gear; the full-settings shortcut below the rail divider uses
-// a distinct "open" glyph so there aren't two gears.
 private fun tabGlyph(tab: EmulationMenuTab): String = when (tab) {
     EmulationMenuTab.Session -> "☰"
     EmulationMenuTab.Graphics -> "🖥️"
     EmulationMenuTab.Fixes -> "🔧"
     EmulationMenuTab.Performance -> "⚡"
     EmulationMenuTab.Controls -> "🎮"
-    EmulationMenuTab.Options -> "⚙"
-    EmulationMenuTab.Achievements -> "🏆"
+    EmulationMenuTab.Features -> "▦"
 }
 
 @Composable
@@ -788,10 +782,11 @@ private fun MenuHeader(
     gameCRC: String,
     onOpenFriends: () -> Unit,
     onPeek: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val game = MainActivityRuntime.currentGame.value
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (game != null) {
@@ -813,12 +808,6 @@ private fun MenuHeader(
                     Spacer(Modifier.width(8.dp))
                     HardcoreBadge()
                 }
-                // File-type chip after the HC badge (ISO / CHD / …), mirroring the library
-                // list view so the pause/RA header shows the same at-a-glance file info.
-                game?.let { g ->
-                    Spacer(Modifier.width(6.dp))
-                    com.armsx2.ui.common.StatusChip(g.extension.ifBlank { g.platform.key.uppercase() })
-                }
             }
             // Serial and CRC together: a PNACH is named <SERIAL>_<CRC>.pnach, so the two values
             // needed to name one should not live on separate screens.
@@ -834,6 +823,7 @@ private fun MenuHeader(
                 }
             }
             val identity = buildList {
+                game?.extension?.takeIf { it.isNotBlank() }?.let(::add)
                 game?.serial?.takeIf { it.isNotBlank() }?.let(::add)
                 resolvedCRC.takeIf { it.isNotBlank() }?.let { add("CRC $it") }
             }.joinToString("  ·  ")
@@ -841,6 +831,8 @@ private fun MenuHeader(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     identity,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -859,6 +851,11 @@ private fun MenuHeader(
             }
         }
 
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         // Clock + battery, same cluster as the library toolbar. Worth having here specifically:
         // this menu is what you open mid-session on a handheld, so it's exactly when you want to
         // know the time and how much charge is left. Not controllerFocusable — it's a readout.
@@ -866,6 +863,22 @@ private fun MenuHeader(
         com.armsx2.ui.common.LibraryStatusCluster(
             Modifier.align(Alignment.CenterVertically),
         )
+
+        Spacer(Modifier.width(6.dp))
+        val settingsLabel = str("action.allSettings")
+        Surface(
+            onClick = onSettings,
+            modifier = Modifier.weight(1f).controllerFocusable("menu.allSettings", RoundedCornerShape(14.dp), onConfirm = onSettings)
+                .semantics { contentDescription = settingsLabel },
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        ) {
+            Text(
+                "⚙  $settingsLabel", Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         // Hide the menu to see the game behind it, still paused, for text that leaves the screen
         // too quickly to read any other way.
@@ -916,7 +929,12 @@ private const val CARD_SCREEN = "card.onScreen"
 @Composable
 private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val gsDumpQueued = str("gsdump.quick.queued")
+    val restart = str("memcard.restart")
+    val restartPrompt = str("pause.restart")
+    val close = str("action.close")
+    val closePrompt = str("hotkeys.confirmClose.title")
+    val saveMessage = str("pause.closeSave")
+    val loseMessage = str("pause.closeNoSave")
     val actions = listOf(
         MenuAction(str("action.resume"), str("action.play"), "▶", Success, key = "resume", action = viewModel::resume),
         MenuAction(
@@ -926,20 +944,10 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             if (MainActivityRuntime.fastForwardToggleActive) Success else null,
             key = "fastForward",
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
-        MenuAction(str("memcard.restart"), str("action.reset"), "↻", null, key = "restart", action = MainActivityRuntime::restart),
-        MenuAction(str("action.swapDisc"), str("action.swapDisc.detail"), "⏏", null, key = "swapDisc", action = DiscSwap::open),
-        // Here and not only in Settings > Renderer, where it sat at the bottom of a long page:
-        // a GS dump is what gets asked for when someone reports a graphics bug, and this is
-        // one tap from the game. It also resumes, because the dump is of the NEXT frame the GS
-        // draws, and none is drawn while this menu holds the game paused.
-        //
-        // It is now a choice: keep the dump in the snaps folder as before, or start a problem
-        // report with a fresh dump of this scene.
-        MenuAction(str("renderer.gsDump.label"), str("gsdump.quick.detail"), "⧉", null, key = "gsDump") {
-            com.armsx2.ui.bugreport.askGsDumpChoice {
-                runCatching { kr.co.iefriends.pcsx2.NativeApp.captureGsDump(1) }
-                com.armsx2.ui.ps2.ps2Toast(context, gsDumpQueued, long = true)
-                viewModel.resume()
+        MenuAction(close, "", "■", Danger, key = "close") {
+            val auto = MainActivityRuntime.prefs.getBoolean("autoSaveOnExit", false) && !state.hardcore
+            com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, if (auto) saveMessage else loseMessage, close, destructive = true) {
+                MainActivityRuntime.closeGame()
             }
         },
         // Best place to report graphics and slowness: the scene is still here to capture.
@@ -947,14 +955,25 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             com.armsx2.ui.bugreport.BugReportFlow.openInGame(context)
         },
     ) + arcadeActions(viewModel) + listOf(
-        MenuAction(str("action.close"), MainActivityRuntime.currentGame.value?.title.orEmpty(), "■", Danger, key = "close") {
-            MainActivityRuntime.closeGame()
+        MenuAction(str("action.swapDisc"), str("action.swapDisc.detail"), "⏏", null, key = "swapDisc", action = DiscSwap::open),
+        MenuAction(restart, "", "↻", Danger, key = "restart") {
+            com.armsx2.ui.common.GlobalConfirm.ask(restart, restartPrompt, restart, destructive = true) {
+                MainActivityRuntime.restart()
+            }
         },
     )
     val savesTitle = str("savestate.title.loadManage")
     val screenTitle = str("tab.overlay")
     // Load / Manage Saves right under the actions (below Close), above the long on-screen card.
-    val order = SessionOrder.ordered(actions.map { it.key } + listOf(CARD_SAVES, CARD_SCREEN))
+    val order = SessionOrder.ordered(buildList {
+        actions.forEach { action ->
+            add(action.key)
+            if (action.key == "close") {
+                add(CARD_SAVES)
+                add(CARD_SCREEN)
+            }
+        }
+    })
     if (SessionOrder.arranging) {
         val labels = actions.associate { it.key to (it.glyph to it.title) } +
             mapOf(CARD_SAVES to ("↥" to savesTitle), CARD_SCREEN to ("▣" to screenTitle))
@@ -984,8 +1003,11 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             } else {
                 androidx.compose.runtime.key(segment) {
                     when (segment) {
-                        CARD_SAVES -> SaveSlotsCard(state, viewModel)
-                        CARD_SCREEN -> OnScreenCard(state, viewModel)
+                        CARD_SAVES -> QuickStates(state, viewModel)
+                        CARD_SCREEN -> {
+                            GameTools(state, viewModel)
+                            OnScreenCard(state, viewModel)
+                        }
                     }
                 }
             }
@@ -1000,10 +1022,6 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
 
 @Composable
 private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // On-screen display — a single universal on/off (old-UI style); the per-stat
-    // toggles live in All Settings. Plus a frame-limit switch so fast-forward is one
-    // tap away.
     SectionCard(str("tab.overlay"), onTitleLongPress = { SessionOrder.startArranging() }) {
         // #357: the pause button replaced the settings cog, so it's front-and-centre here. This is
         // "tap to reveal", NOT show/hide: on = the glyph stays hidden until you tap its top-right
@@ -1028,32 +1046,19 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             com.armsx2.ui.InGameOverlay.setOsdMode(osdModes[((now + step) % size + size) % size])
         }
         Spacer(Modifier.height(6.dp))
-        // The second-screen panel, one tap away. Docked to a monitor over USB-C it goes to the
-        // monitor, and turning it off meant unplugging or digging into App settings (SoraNo).
-        MenuSwitchRow(str("secondScreen.label"), com.armsx2.SecondScreen.enabled.value) { on ->
-            com.armsx2.SecondScreen.set(context.applicationContext, on)
+        if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Custom) {
+            com.armsx2.ui.settings.CustomOverlayRows(InGameOverlay.settingsState)
         }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("perf.frameLimit.label"), state.settings.frameLimit.frameLimitEnable, field = "frameLimitEnable") { value ->
-            viewModel.updateSettings { it.copy(frameLimit = it.frameLimit.copy(frameLimitEnable = value)) }
-        }
-        Spacer(Modifier.height(6.dp))
-        // Fast-forward SPEED — how fast the FF hotkey/button runs: 2..10x, or Unlimited (the
-        // default, uncapped) at the top. Global pref; re-applied live if FF is currently engaged.
-        var ffSpeed by remember { mutableStateOf(MainActivityRuntime.fastForwardSpeed()) }
-        val ffUnlimitedLabel = str("common.unlimited") // hoisted: str() is @Composable, can't run in the formatter lambda
+        if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Off) return@SectionCard
         com.armsx2.ui.settings.IntSliderRow(
-            label = str("perf.ffSpeed.label"),
-            value = ffSpeed,
-            min = 2,
-            max = MainActivityRuntime.FF_SPEED_UNLIMITED,
-            valueFormatter = { if (it >= MainActivityRuntime.FF_SPEED_UNLIMITED) ffUnlimitedLabel else "${it}×" },
-            onChange = { v ->
-                ffSpeed = v
-                MainActivityRuntime.setFastForwardSpeed(v)
-            },
+            label = str("overlay.osdSize.label"),
+            value = state.settings.osd.osdScale,
+            min = 50,
+            max = 250,
+            field = "osdScale",
+            valueFormatter = { "$it%" },
+            onChange = { size -> viewModel.updateSettings { it.copy(osd = it.osd.copy(osdScale = size)) } },
         )
-        Spacer(Modifier.height(6.dp))
         // OSD colour, cycled in place. Shares the palette with the All Settings picker rather
         // than carrying its own copy. Safe to add here: this card's rows are plain switches with
         // their own callbacks, and every control on this pane — grid rows included — now
@@ -1102,881 +1107,48 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
 }
 
 @Composable
-private fun SaveSlotsCard(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    SectionCard(str("savestate.title.loadManage"), onTitleLongPress = { SessionOrder.startArranging() }) {
-        // When each slot was last written. Ten chips numbered 1..10 say nothing about which
-        // hold anything or how old they are, so picking a slot to overwrite after a long
-        // session was guesswork -- the Save Manager has had the dates all along, but the quick
-        // picker is where the choice actually gets made. Read off disk once per menu open;
-        // the read is blocking, hence produceState rather than a composition-time call.
-        // ★ getGamePathSlot, NOT SaveCatalog.
-        //
-        // SaveCatalog exists for the LIBRARY, where nothing is booted and the only way to
-        // find states is to match `<serial> (CRC).NN.p2s` on disk. In here a VM is running, so
-        // the native side already knows the exact path for each slot — and it is authoritative
-        // where the filename match is a guess that silently returns nothing when the serial is
-        // absent or formatted differently, which is what made this show "Empty" for every slot.
-        val slotStamps by androidx.compose.runtime.produceState(
-            // Re-read when the menu's slot selection changes, which is the only thing that
-            // happens in here after a save; a save also bumps the file, and the menu is short-
-            // lived enough that one read per open is the right granularity.
-            initialValue = emptyMap<Int, Long>(), state.saveSlot,
-        ) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    (0..9).mapNotNull { slot ->
-                        val path = kr.co.iefriends.pcsx2.NativeApp.getGamePathSlot(slot)
-                        if (path.isNullOrBlank()) return@mapNotNull null
-                        val f = java.io.File(path)
-                        if (f.isFile && f.lastModified() > 0L) slot to f.lastModified() else null
-                    }.toMap()
-                }.getOrDefault(emptyMap())
-            }
-        }
-        Text(
-            "${str("memcard.slot1").substringBefore(' ')} ${state.saveSlot + 1}",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            slotStamps[state.saveSlot]?.let {
-                java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault())
-                    .format(java.util.Date(it))
-            } ?: str("savestate.slot.empty"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .bleedHorizontal(13.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            repeat(10) { slot ->
-                OptionChip(
-                    // A dot marks a slot that holds something, so the row shows what is used
-                    // without having to select each one to find out.
-                    label = if (slotStamps.containsKey(slot)) "${slot + 1} •" else "${slot + 1}",
-                    selected = slot == state.saveSlot,
-                    controllerId = "pause.saveslot.$slot",
-                    onClick = { viewModel.setSaveSlot(slot) },
-                )
-            }
-        }
-        Spacer(Modifier.height(9.dp))
-        // Save / Load open the rich slot picker (thumbnails + autosave + the
-        // auto-save/-load toggles), matching the old UI. The slot chips above stay
-        // the quick-slot selector used by the on-screen / hotkey quick-save.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactAction(str("savestate.title.save"), "↥", Modifier.weight(1f)) {
-                com.armsx2.ui.WindowImpl.openInGameScreen(com.armsx2.ui.InGameScreen.SaveState)
-            }
-            CompactAction(str("touch.stateAction.load"), "↧", Modifier.weight(1f)) {
-                com.armsx2.ui.WindowImpl.openInGameScreen(com.armsx2.ui.InGameScreen.LoadState)
-            }
-        }
-    }
-}
-
-@Composable
-private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+private fun GameTools(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     val settings = state.settings
-    HorizontalOptions(
-        title = str("tab.renderer"),
-        options = listOf(
-            "auto" to str("backend.renderer.auto"),
-            "vulkan" to "Vulkan",
-            "opengl" to "OpenGL",
-            "software" to str("backend.renderer.software"),
-        ),
-        selected = settings.output.renderer,
-        onSelect = viewModel::setRenderer,
-        field = "renderer",
-    )
-    // GPU driver manager (download/import/select) — Vulkan only — plus Apply &
-    // Restart, since renderer + driver changes only take effect on renderer init.
-    // For OpenGL the "custom driver" is ANGLE (GLES-on-Vulkan), same picker shape.
-    if (settings.output.renderer == "vulkan") {
-        com.armsx2.ui.common.DriverManagerSection()
-    } else if (settings.output.renderer == "opengl") {
-        com.armsx2.ui.common.AngleDriverSection(settings.display.useAngleOpenGL) { on ->
-            viewModel.updateSettings { it.copy(display = it.display.copy(useAngleOpenGL = on)) }
+    com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
+    SectionCard(str("pause.tools")) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactAction(str("memcard.title"), "▤", Modifier.weight(1f), viewModel::openMemcard)
+            CompactAction(str("patches.dialog.patchesAndCheats"), "✦", Modifier.weight(1f), viewModel::openPatches)
         }
-    }
-    // Coalesce Render Passes is deliberately NOT here. It only helps Dirge of Cerberus, and the
-    // game database already turns it on for Dirge, so it lives in All Settings > Renderer >
-    // advanced and nowhere a player tuning performance would reach for it.
-    CompactAction(str("backend.applyRestart"), "↻", Modifier.fillMaxWidth(), MainActivityRuntime::restart)
-    HorizontalOptions(
-        title = str("renderer.upscale.label"),
-        // Share the full settings-tab list so the sub-native 0.25/0.5/0.75/Native
-        // options aren't dropped in the in-game quick menu.
-        options = com.armsx2.ui.settings.UPSCALE_OPTIONS.map { it.value to it.label },
-        selected = settings.output.upscaleFloat,
-        onSelect = viewModel::setUpscale,
-        field = "upscaleFloat",
-    )
-    // Custom internal resolution, same control as the settings tab — the quick menu only offered
-    // the preset steps, so a value between them (or set per-game) could be neither seen nor
-    // changed from in-game. Percentage of native: 107% is roughly true 480p height.
-    com.armsx2.ui.settings.IntSliderRow(
-        label = str("renderer.upscale.customScale"),
-        value = (settings.output.upscaleFloat * 100f).roundToInt().coerceIn(25, 800),
-        min = 25,
-        max = 800,
-        description = str("renderer.upscale.customScale.description"),
-        valueFormatter = { "$it%" },
-        onReset = { viewModel.setUpscale(1.0f) },
-        onChange = { pct -> viewModel.setUpscale(pct / 100f) },
-        field = "upscaleFloat",
-    )
-    // Texture Upscaling, under the resolution it is paired with: RAISR's 4x only pays off at a high
-    // one, and finding that out means switching both while the game runs. Same choices and values as
-    // the Renderer tab's row (the core's GSTextureUpscaleMode: 0 Off, 1 2x, 2 4x). Hardware renderers
-    // only, so the software one does not offer it.
-    if (settings.output.renderer != "software") {
-        HorizontalOptions(
-            title = str("renderer.textureUpscale.label"),
-            options = listOf(
-                0 to str("common.off"),
-                1 to str("renderer.textureUpscale.raisr2x"),
-                2 to str("renderer.textureUpscale.raisr4x"),
-            ),
-            selected = settings.graphics.textureUpscale.coerceIn(0, 2),
-            onSelect = { v -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(textureUpscale = v)) } },
-            field = "textureUpscale",
-        )
-    }
-    // GS Multi-threading (the GS front/back split): Auto, On or Off. It applies while the game runs (the renderer
-    // reopens), so it sits with the live settings, below Apply & Restart.
-    HorizontalOptions(
-        title = str("renderer.gsBackThread.label"),
-        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
-        selected = settings.display.gsSplitChoice,
-        onSelect = { value -> viewModel.updateSettings { it.copy(display = it.display.copy(gsSplitChoice = value)) } },
-        field = "gsSplitChoice",
-        description = str("renderer.gsSplit.description"),
-    )
-    // FSR sits with the resolution controls rather than the effects, because that is what it
-    // is: the two rows above choose how big the frame is RENDERED, and this chooses how it
-    // gets to the screen. In full settings it lives under Display Effects next to CAS, which
-    // is the wrong shelf for finding it while you are looking at the framerate.
-    // "auto" is the DEFAULT and resolves to Vulkan on Android, so gating on the literal string
-    // "vulkan" hid this row from almost everyone — which is exactly what happened. Only OpenGL
-    // and software genuinely cannot run it.
-    if (settings.output.renderer != "opengl" && settings.output.renderer != "software") {
-        // A picker, matching the Renderer tab. This was a switch while FSR1 was the only
-        // upscaler; with SGSR beside it there are three mutually exclusive choices, and this
-        // screen is the SECOND place that has to learn about a new one -- the settings tab has
-        // its own copy of the same control, and updating only that one leaves the in-game menu
-        // silently unable to reach the new option.
-        val sgsrOn = settings.graphics.upscaler == com.armsx2.config.Settings.UPSCALER_SGSR ||
-            settings.graphics.upscaler == com.armsx2.config.Settings.UPSCALER_SGSR_EDGE
-        val fsr1On = settings.graphics.upscaler == com.armsx2.config.Settings.UPSCALER_FSR1 || sgsrOn
-        HorizontalOptions(
-            title = str("renderer.upscaler.label"),
-            options = listOf(
-                com.armsx2.config.Settings.UPSCALER_OFF to str("common.off"),
-                com.armsx2.config.Settings.UPSCALER_FSR1 to "FSR 1",
-                com.armsx2.config.Settings.UPSCALER_SGSR to "SGSR",
-                com.armsx2.config.Settings.UPSCALER_SGSR_EDGE to "SGSR Edge",
-            ),
-            selected = if (fsr1On) settings.graphics.upscaler else com.armsx2.config.Settings.UPSCALER_OFF,
-            onSelect = { v -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(upscaler = v)) } },
-            field = "upscaler",
-        )
-        if (fsr1On) {
-            // Separate settings, separate ranges — see the note in RendererTab.
-            if (sgsrOn) {
-                com.armsx2.ui.settings.IntSliderRow(
-                    label = str("renderer.sgsr.sharpness.label"),
-                    value = settings.graphics.sgsrSharpness.coerceIn(0, 200),
-                    min = 0,
-                    max = 200,
-                    valueFormatter = { "$it%" },
-                    onChange = { pct -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(sgsrSharpness = pct)) } },
-                    field = "sgsrSharpness",
-                )
-            } else {
-                com.armsx2.ui.settings.IntSliderRow(
-                    label = str("renderer.fsr1.sharpness.label"),
-                    value = settings.graphics.fsrSharpness.coerceIn(0, 100),
-                    min = 0,
-                    max = 100,
-                    valueFormatter = { "$it%" },
-                    onChange = { pct -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(fsrSharpness = pct)) } },
-                    field = "fsrSharpness",
-                )
-            }
-        }
-    }
-    // Texture packs, straight after the resolution they are usually paired with. They used to be
-    // split between the bottom of this page (the switches) and the Options page (the manager),
-    // which for one of the most-used features on the device was two places too deep.
-    CompactAction(str("renderer.section.texturePacks"), "▣", Modifier.fillMaxWidth(), viewModel::openTextures)
-    MenuSwitchRow(str("renderer.loadTexturePacks.label"), settings.graphics.loadTextureReplacements, field = "loadTextureReplacements") {
-        viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(loadTextureReplacements = it)) }
-    }
-    MenuSwitchRow(str("renderer.asyncTextureLoading.label"), settings.graphics.loadTextureReplacementsAsync, field = "loadTextureReplacementsAsync") {
-        viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(loadTextureReplacementsAsync = it)) }
-    }
-    MenuSwitchRow(str("renderer.precacheTexturePacks.label"), settings.graphics.precacheTextureReplacements, field = "precacheTextureReplacements") {
-        viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(precacheTextureReplacements = it)) }
-    }
-    HorizontalOptions(
-        title = str("renderer.displayMode.label"),
-        options = listOf(
-            0 to str("setup.aspect.stretch"),
-            1 to str("setup.aspect.auto"),
-            2 to "4:3",
-            3 to "16:9",
-            4 to "10:7",
-            5 to "21:9",
-            6 to "20:9",
-            7 to "19.5:9",
-            8 to "Custom",
-        ),
-        selected = settings.output.aspectRatio,
-        onSelect = viewModel::setAspectRatio,
-        field = "aspectRatio",
-    )
-    // Screen orientation from in-game: whether a game plays better in portrait or landscape is
-    // found out by trying it, and that meant leaving for All Settings each time. Same values as
-    // the Renderer tab's row, and applied straight away the same way.
-    HorizontalOptions(
-        title = str("renderer.orientation.label"),
-        options = listOf(
-            0 to str("renderer.orientation.device"),
-            1 to str("renderer.orientation.landscape"),
-            2 to str("renderer.orientation.portrait"),
-            3 to str("renderer.orientation.autoRotate"),
-        ),
-        selected = settings.output.orientation.coerceIn(0, 3),
-        onSelect = { value ->
-            viewModel.updateSettings { it.copy(output = it.output.copy(orientation = value)) }
-            MainActivityRuntime.instance?.applyEmulationOrientation()
-        },
-        field = "orientation",
-    )
-    // Overlay artwork, all of it from in-game: trying bezels means seeing them ON the game, so
-    // picking, getting more (libretro's list, files, a folder) and the opacity are all here rather
-    // than in All Settings (#1146). Which overlay and how strongly are settings, saved like every row
-    // here: for this game, or global when the menu edits global. PS2 Mode shows the same rows as
-    // items.
-    run {
-        val get = com.armsx2.ui.common.rememberOverlayGet()
-        val entries = remember(get.refresh.intValue) { get.entries() }
-        // Shown even with nothing imported, so the way to get one is always in sight.
-        HorizontalOptions(
-            title = str("renderer.overlayArt.label"),
-            options = listOf("" to str("renderer.overlayArt.none")) +
-                entries.map { it.imagePath to it.name },
-            selected = settings.graphics.overlayArt,
-            onSelect = { path -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayArt = path)) } },
-            field = "overlayArt",
-        )
-        if (settings.graphics.overlayArt.isNotBlank()) {
-            com.armsx2.ui.settings.IntSliderRow(
-                label = str("renderer.overlayArt.opacity"),
-                value = settings.graphics.overlayOpacity.coerceIn(5, 100),
-                min = 5,
-                max = 100,
-                description = str("renderer.overlayArt.opacity.description"),
-                valueFormatter = { "$it%" },
-                field = "overlayOpacity",
-                onReset = { viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayOpacity = 100)) } },
-                onChange = { v -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(overlayOpacity = v)) } },
-            )
-        }
-        val ps2 = com.armsx2.ui.ps2.LocalPs2Collector.current
-        if (ps2 != null) com.armsx2.ui.common.Ps2OverlayGetItems(get, ps2)
-        else SectionCard(str("renderer.overlayArt.get")) { com.armsx2.ui.settings.OverlayGetRows(get) }
-    }
-    HorizontalOptions(
-        title = str("renderer.blendingAccuracy.label"),
-        options = listOf("Minimum", "Basic", "Medium", "High", str("fixes.opt.full"), str("fixes.opt.max")).mapIndexed { index, label -> index to label },
-        selected = settings.graphics.accurateBlendingUnit,
-        onSelect = viewModel::setBlending,
-        field = "accurateBlendingUnit",
-    )
-    HorizontalOptions(
-        title = str("renderer.textureFiltering.label"),
-        options = listOf("Nearest", str("fixes.opt.forced"), "PS2", str("fixes.opt.sprite")).mapIndexed { index, label -> index to label },
-        selected = settings.graphics.textureFiltering,
-        onSelect = viewModel::setTextureFiltering,
-        field = "textureFiltering",
-    )
-    HorizontalOptions(
-        title = str("renderer.texturePreloading.label"),
-        options = listOf(str("fixes.opt.off"), "Partial", str("fixes.opt.full")).mapIndexed { index, label -> index to label },
-        selected = settings.graphics.texturePreloading,
-        onSelect = viewModel::setTexturePreloading,
-        field = "texturePreloading",
-    )
-    HorizontalOptions(
-        title = str("renderer.hardwareDownloadMode.label"),
-        // Index == GSHardwareDownloadMode, so the order is load-bearing. "Async" is 5 and must stay
-        // last; it is experimental (non-blocking readback) and is not the default.
-        options = listOf("Accurate", "Force Full", "No Readbacks", "Unsync", "Disabled", "Async")
-            .mapIndexed { index, label -> index to label },
-        selected = settings.graphics.hardwareDownloadMode,
-        onSelect = viewModel::setHardwareDownloadMode,
-        field = "hardwareDownloadMode",
-    )
-    HorizontalOptions(
-        title = str("renderer.deinterlacing.label"),
-        options = listOf("Auto", "Off", "Weave TFF", "Weave BFF", "Bob TFF", "Bob BFF", "Blend TFF", "Blend BFF", "Adapt TFF", "Adapt BFF")
-            .mapIndexed { index, label -> index to label },
-        selected = settings.output.deinterlaceMode,
-        onSelect = { value -> viewModel.updateSettings { it.copy(output = it.output.copy(deinterlaceMode = value)) } },
-        field = "deinterlaceMode",
-    )
-    HorizontalOptions(
-        title = str("renderer.displayFilter.label"),
-        options = listOf("Nearest", "Smooth", "Sharp").mapIndexed { index, label -> index to label },
-        selected = settings.graphics.displayBilinear,
-        onSelect = { value -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(displayBilinear = value)) } },
-        field = "displayBilinear",
-    )
-    HorizontalOptions(
-        title = str("renderer.tvShader.label"),
-        options = listOf("Off", "Scanline", "Diagonal", "Tri", "Wave", "Lottes", "4xRGSS", "NxAGSS")
-            .mapIndexed { index, label -> index to label },
-        selected = settings.graphics.tvShader,
-        onSelect = { value -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(tvShader = value)) } },
-        field = "tvShader",
-    )
-    HorizontalOptions(
-        title = str("fixes.dithering.label"),
-        options = listOf(str("fixes.opt.off"), str("fixes.opt.scaled"), str("fixes.opt.unscaled"), str("fixes.opt.force32"))
-            .mapIndexed { index, label -> index to label },
-        selected = settings.hwFixes.dithering,
-        onSelect = { value -> viewModel.updateSettings { it.copy(hwFixes = it.hwFixes.copy(dithering = value)) } },
-        field = "dithering",
-    )
-    MenuSwitchRow(str("renderer.hwMipmapping.label"), settings.graphics.hwMipmap, field = "hwMipmap") {
-        viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(hwMipmap = it)) }
-    }
-    MenuSwitchRow(str("fixes.integerScaling.label"), settings.hwFixes.integerScaling, field = "integerScaling") {
-        viewModel.updateSettings { current -> current.copy(hwFixes = current.hwFixes.copy(integerScaling = it)) }
-    }
-    com.armsx2.ui.settings.IntSliderRow(
-        label = str("renderer.stretchY.label"),
-        value = settings.output.stretchY.coerceIn(10, 300),
-        min = 10,
-        max = 300,
-        valueFormatter = { "$it%" },
-        onReset = if (settings.output.stretchY != 100) {
-            { viewModel.updateSettings { current -> current.copy(output = current.output.copy(stretchY = 100)) } }
-        } else null,
-        field = "stretchY",
-        onChange = { v -> viewModel.updateSettings { current -> current.copy(output = current.output.copy(stretchY = v)) } },
-    )
-    MenuSwitchRow(str("renderer.shadeboost.label"), settings.graphics.shadeBoost, field = "shadeBoost") {
-        viewModel.updateSettings { current -> current.copy(graphics = current.graphics.copy(shadeBoost = it)) }
-    }
-    MenuSwitchRow(str("fixes.antiBlur.label"), settings.display.antiBlur, field = "antiBlur") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(antiBlur = it)) }
-    }
-    MenuSwitchRow(str("fixes.screenOffsets.label"), settings.display.screenOffsets, field = "screenOffsets") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(screenOffsets = it)) }
-    }
-    MenuSwitchRow(str("fixes.showOverscan.label"), settings.display.showOverscan, field = "showOverscan") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(showOverscan = it)) }
-    }
-    // Side-by-side VR, here as well as in Settings so it can be set up against the game itself.
-    MenuSwitchRow(str("renderer.vr.label"), settings.output.vrSideBySide, field = "vrSideBySide") {
-        viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrSideBySide = it)) }
-    }
-    if (settings.output.vrSideBySide) {
+        Spacer(Modifier.height(6.dp))
+        // Volume and Mute: the same two settings as All Settings › Audio. Both apply instantly
+        // (applyTo's direct setters).
         com.armsx2.ui.settings.IntSliderRow(
-            label = str("renderer.vr.size"),
-            value = settings.output.vrSize,
-            min = 30,
-            max = 100,
-            valueFormatter = { "${it}%" },
-            field = "vrSize",
-        ) { v -> viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrSize = v)) } }
-        com.armsx2.ui.settings.IntSliderRow(
-            label = str("renderer.vr.distance"),
-            value = settings.output.vrDistance,
-            min = -100,
-            max = 100,
-            field = "vrDistance",
-        ) { v -> viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrDistance = v)) } }
-        com.armsx2.ui.settings.IntSliderRow(
-            label = str("renderer.vr.height"),
-            value = settings.output.vrHeight,
-            min = -100,
-            max = 100,
-            field = "vrHeight",
-        ) { v -> viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrHeight = v)) } }
-    }
-    // RetroArch shaders, end-to-end in-game: toggle → pick a preset → download more.
-    // Same composables the Settings renderer tab renders (single definition in ui/common);
-    // only the save lambda differs. updateSettings routes through InGameOverlay.saveSettings,
-    // which persists via ConfigStore.save(scope, serial) — honouring the overlay's
-    // Global/Game scope — and live-applies with Settings.applyTo(). Identical to how every
-    // other row in this pane (shadeboost, tvShader, dithering…) saves; both GS keys ride
-    // writeGsToNative(), and the device rebuilds the chain on the next frame, so a preset
-    // change is live with no restart.
-    com.armsx2.ui.common.ShaderChainSection(
-        enabled = settings.graphics.shaderChainEnabled,
-        preset = settings.graphics.shaderChainPreset,
-        params = settings.graphics.shaderChainParams,
-        onEnabledChange = { on -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(shaderChainEnabled = on)) } },
-        onPresetChange = { path -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(shaderChainPreset = path)) } },
-        onParamsChange = { next -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(shaderChainParams = next)) } },
-        scale = settings.graphics.shaderChainScale,
-        onScaleChange = { pct -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(shaderChainScale = pct)) } },
-    )
-    com.armsx2.ui.common.ShaderManagerSection()
-}
-
-@Composable
-private fun PerformancePane(viewModel: EmulationMenuViewModel) {
-    // The Fixes tab can change the database defaults shown here while the menu stays open.
-    val settings = InGameOverlay.settingsState.value
-    MenuSwitchRow(str("perf.autoTune.label"), settings.emuCore.autoTune, description = str("perf.autoTune.description"), field = "autoTune") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(autoTune = it)) }
-    }
-    if (InGameOverlay.editingGame) {
-        MenuSwitchRow(str("perf.dynamicPacing.label"), settings.cpu.dynamicPacing, description = str("perf.dynamicPacing.description"), field = "dynamicPacing") {
-            viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(dynamicPacing = it)) }
-        }
-    }
-    MenuSwitchRow(str("perf.panelSync.label"), settings.display.panelSync, description = str("perf.panelSync.description"), field = "panelSync") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(panelSync = it)) }
-    }
-    SectionCard(str("perf.speedLimit.label"), field = "nominalSpeedPercent") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (settings.frameLimit.frameLimitEnable) "${settings.frameLimit.nominalSpeedPercent}%" else str("setup.toggle.off"),
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Switch(
-                checked = settings.frameLimit.frameLimitEnable,
-                onCheckedChange = { enabled ->
-                    viewModel.updateSettings { it.copy(frameLimit = it.frameLimit.copy(frameLimitEnable = enabled)) }
-                },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        HorizontalOptionRow(
-            options = listOf(50, 75, 90, 100, 110, 125, 150, 200).map { it to "$it%" },
-            selected = settings.frameLimit.nominalSpeedPercent,
-            keyPrefix = str("perf.speedLimit.label"),
-            onSelect = viewModel::setSpeed,
+            label = str("audio.volume.label"),
+            value = settings.audio.audioVolume.coerceIn(0, 150),
+            min = 0,
+            max = 150,
+            valueFormatter = { "$it%" },
+            field = "audioVolume",
+            onChange = viewModel::setVolume,
         )
-    }
-    HorizontalOptions(
-        title = str("perf.displayFpsCap.label"),
-        options = listOf(0, 20, 30, 45, 60, 90, 120).map {
-            it to if (it == 0) str("setup.toggle.off") else "$it FPS"
-        },
-        selected = settings.frameLimit.fpsLimit,
-        onSelect = viewModel::setFpsLimit,
-        field = "fpsLimit",
-    )
-    HorizontalOptions(
-        title = str("perf.frameSkip.label"),
-        options = (0..5).map { it to if (it == 0) str("setup.toggle.off") else "$it" },
-        selected = settings.frameLimit.frameSkip,
-        onSelect = viewModel::setFrameSkip,
-        field = "frameSkip",
-    )
-    FramerateSlider(
-        title = str("perf.ntscFramerate.label"),
-        value = settings.output.framerateNtsc,
-        onValue = { value -> viewModel.updateSettings { it.copy(output = it.output.copy(framerateNtsc = value)) } },
-        field = "framerateNtsc",
-    )
-    FramerateSlider(
-        title = str("perf.palFramerate.label"),
-        value = settings.output.frameratePal,
-        onValue = { value -> viewModel.updateSettings { it.copy(output = it.output.copy(frameratePal = value)) } },
-        field = "frameratePal",
-    )
-    HorizontalOptions(
-        title = str("perf.eeCycleRate.label"),
-        options = (-3..3).map { it to if (it > 0) "+$it" else "$it" },
-        selected = settings.cpu.eeCycleRate,
-        onSelect = viewModel::setEeCycleRate,
-        field = "eeCycleRate",
-    )
-    HorizontalOptions(
-        title = str("perf.eeCycleSkip.label"),
-        options = (0..3).map { it to "$it" },
-        selected = settings.cpu.eeCycleSkip,
-        onSelect = viewModel::setEeCycleSkip,
-        field = "eeCycleSkip",
-    )
-    HorizontalOptions(
-        title = str("perf.eeFpuClamping.label"),
-        options = listOf(str("perf.clamp.none"), str("perf.clamp.normal"), str("perf.clamp.extra"), str("perf.clamp.full"), str("perf.clamp.exact"))
-            .mapIndexed { index, label -> index to label },
-        selected = settings.cpu.eeClampMode,
-        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(eeClampMode = value)) } },
-        field = "eeClampMode",
-    )
-    HorizontalOptions(
-        title = str("perf.vuClamping.label"),
-        options = listOf(str("perf.clamp.none"), str("perf.clamp.normal"), str("perf.clamp.extra"), str("perf.clamp.extraSign"), str("perf.clamp.exact"))
-            .mapIndexed { index, label -> index to label },
-        selected = settings.cpu.vuClampMode,
-        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(vuClampMode = value)) } },
-        field = "vuClampMode",
-    )
-    HorizontalOptions(
-        title = str("perf.vu1Clamping.label"),
-        options = listOf(str("perf.clamp.followVu0"), str("perf.clamp.none"), str("perf.clamp.normal"), str("perf.clamp.extra"), str("perf.clamp.extraSign"), str("perf.clamp.exact"))
-            .mapIndexed { index, label -> index - 1 to label },
-        selected = settings.cpu.vu1ClampMode,
-        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(vu1ClampMode = value)) } },
-        field = "vu1ClampMode",
-    )
-    HorizontalOptions(
-        title = str("perf.eeFpuRoundMode.label"),
-        options = listOf(str("perf.round.nearest"), str("perf.round.negative"), str("perf.round.positive"), str("perf.round.chop"))
-            .mapIndexed { index, label -> index to label },
-        selected = settings.emuCore.eeFpuRoundMode,
-        onSelect = { value -> viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(eeFpuRoundMode = value)) } },
-        field = "eeFpuRoundMode",
-    )
-    HorizontalOptions(
-        title = str("perf.hack.vu1Thread"),
-        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
-        selected = settings.cpu.vu1ThreadChoice,
-        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = value)) } },
-        field = "vu1ThreadChoice",
-        description = str("perf.hack.vu1Thread.desc"),
-    )
-    HorizontalOptions(
-        title = str("perf.hack.iopThread"),
-        options = com.armsx2.ui.settings.threadChoiceOptions().mapIndexed { index, label -> index to label },
-        selected = settings.cpu.iopThreadChoice,
-        onSelect = { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(iopThreadChoice = value)) } },
-        field = "iopThreadChoice",
-        description = str("perf.hack.iopThreadChoice.desc"),
-    )
-    MenuSwitchRow(str("perf.hack.vuAot"), settings.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(vuAot = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.instantVu1"), settings.cpu.vu1Instant, field = "vu1Instant") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(vu1Instant = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.fastCdvd"), settings.cpu.fastCDVD, field = "fastCDVD") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(fastCDVD = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.skipDupeFrames"), settings.emuCore.skipDuplicateFrames, field = "skipDuplicateFrames") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(skipDuplicateFrames = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.vuFlagHack"), settings.cpu.vuFlagHack, field = "vuFlagHack") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(vuFlagHack = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.intcStat"), settings.cpu.intcStat, field = "intcStat") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(intcStat = it)) }
-    }
-    MenuSwitchRow(str("perf.hack.waitLoop"), settings.cpu.waitLoop, field = "waitLoop") {
-        viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(waitLoop = it)) }
-    }
-    // Underclocking (AynClocks), above frame generation as in ARMSX3: the setting in use now, the
-    // TV's while ARMSX2 is on a TV. Only where the firmware has the clock service; elsewhere the
-    // quick menu leaves it out, and the Underclocking page in the drawer says why.
-    if (com.armsx2.runtime.AynClocks.supported) {
-        val clockModes = listOf(
-            str("underclock.off"), str("underclock.light"), str("underclock.medium"),
-            str("underclock.strong"), str("underclock.auto"),
-        )
-        val onTv = com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv
-        val clockMode = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
-        MenuCycleRow(
-            title = if (onTv) str("underclock.tvMode.label") else str("underclock.mode.label"),
-            valueLabel = clockModes[clockMode],
-        ) { step ->
-            // From the setting as it is now: a step can run before this card is composed again.
-            val now = if (onTv) com.armsx2.runtime.AynClocks.tvMode.intValue else com.armsx2.runtime.AynClocks.mode.intValue
-            val n = clockModes.size
-            val next = ((now + step) % n + n) % n
-            if (onTv) com.armsx2.runtime.AynClocks.setTvMode(next) else com.armsx2.runtime.AynClocks.setMode(next)
+        MenuSwitchRow(str("audio.mute.label"), settings.audio.audioMuted, field = "audioMuted") {
+            viewModel.updateSettings { current -> current.copy(audio = current.audio.copy(audioMuted = it)) }
         }
         MenuSwitchRow(
-            str("underclock.notices.label"),
-            com.armsx2.runtime.AynClocks.notices.value,
-            description = str("underclock.notices.desc"),
-        ) { com.armsx2.runtime.AynClocks.setNotices(it) }
-    }
-    // Frame generation, in its own card: it changes what is PRESENTED rather than what is
-    // emulated, so it does not belong among the speedhacks above. Github flavour only — the
-    // card is a no-op stub in the Play build, which contains no frame generation at all.
-    com.armsx2.ui.common.LsfgEmulationCard(
-        enabled = settings.graphics.lsfgEnabled,
-        multiplier = settings.graphics.lsfgMultiplier,
-        dllPath = settings.graphics.lsfgDllPath,
-        performance = settings.graphics.lsfgPerformance,
-        fp16 = settings.graphics.lsfgFp16,
-        flowScale = settings.graphics.lsfgFlowScale,
-        targetRate = settings.graphics.lsfgTargetRate,
-        model = settings.graphics.lsfgModel,
-        onModel = { m -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(lsfgModel = m)) } },
-    ) { on, mult, dll, perf, flow, target, half ->
-        viewModel.updateSettings {
-            it.copy(
-                graphics = it.graphics.copy(
-                    lsfgEnabled = on,
-                    lsfgMultiplier = mult,
-                    lsfgDllPath = dll,
-                    lsfgPerformance = perf,
-                    lsfgFp16 = half,
-                    lsfgFlowScale = flow,
-                    lsfgTargetRate = target,
-                ),
-            )
+            if (state.hardcore) str("patches.cheats.labelHardcore") else str("patches.cheats.label"),
+            settings.emuCore.enableCheats && !state.hardcore,
+            enabled = !state.hardcore,
+            field = "enableCheats",
+        ) {
+            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableCheats = it)) }
         }
-    }
-    SectionCard(str("tab.recompiler")) {
-        MenuSwitchRow("EE (R5900)", settings.cpu.recEE, field = "recEE") { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(recEE = value)) } }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow("IOP (R3000)", settings.cpu.recIOP, field = "recIOP") { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(recIOP = value)) } }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow("VU0", settings.cpu.recVU0, field = "recVU0") { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(recVU0 = value)) } }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow("VU1", settings.cpu.recVU1, field = "recVU1") { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(recVU1 = value)) } }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow("Fastmem", settings.cpu.enableFastmem, field = "enableFastmem") { value -> viewModel.updateSettings { it.copy(cpu = it.cpu.copy(enableFastmem = value)) } }
-    }
-    SectionCard(str("tab.overlay")) {
-        MenuSwitchRow(str("overlay.toggle.fps"), settings.osd.osdShowFps, field = "osdShowFps") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowFps = value)) }
+        MenuSwitchRow(str("patches.widescreen.label"), settings.emuCore.enableWideScreenPatches, field = "enableWideScreenPatches") {
+            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableWideScreenPatches = it)) }
         }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("overlay.toggle.emulationSpeed"), settings.osd.osdShowSpeed, field = "osdShowSpeed") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowSpeed = value)) }
-        }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("overlay.toggle.cpuUsage"), settings.osd.osdShowCpu, field = "osdShowCpu") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowCpu = value)) }
-        }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("overlay.toggle.gpuUsage"), settings.osd.osdShowGpu, field = "osdShowGpu") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowGpu = value)) }
-        }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("overlay.toggle.internalResolution"), settings.osd.osdShowResolution, field = "osdShowResolution") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowResolution = value)) }
-        }
-        Spacer(Modifier.height(6.dp))
-        MenuSwitchRow(str("overlay.toggle.onScreenNotifications"), settings.osd.osdShowMessages, field = "osdShowMessages") { value ->
-            viewModel.updateSettings { it.copy(osd = it.osd.copy(osdShowMessages = value)) }
+        MenuSwitchRow(str("patches.noInterlacing.label"), settings.emuCore.enableNoInterlacingPatches, field = "enableNoInterlacingPatches") {
+            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableNoInterlacingPatches = it)) }
         }
     }
 }
 
 @Composable
-private fun ControlsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    // The persisted on-screen controls setting itself, the same value All Settings > Controls
-    // edits, with a button for every choice. This row used to flip a temporary flag that the next
-    // screen touch undid, and after that to step through the choices one tap at a time.
-    val visibilityMode = TouchControls.visibilityMode.intValue
-    val gamepadAttached = TouchControls.gamepadConnected.value
-    SectionCard(str("pad.onScreenControls.label")) {
-        HorizontalOptionRow(
-            options = listOf(
-                TouchControls.VISIBILITY_AUTO to str("backend.renderer.auto"),
-                TouchControls.VISIBILITY_ALWAYS to str("pad.onScreenControls.always"),
-                TouchControls.VISIBILITY_OFF to str("setup.toggle.off"),
-                TouchControls.CHOICE_AUTO_HIDE to str("pad.onScreenControls.autoHide"),
-            ),
-            selected = TouchControls.visibilityChoice(),
-            keyPrefix = "onscreen",
-            onSelect = TouchControls::chooseVisibility,
-        )
-        // Auto and Auto-hide change by themselves, so say what they are doing right now.
-        // Off a handheld, Auto goes by the last button press, which no line here can state.
-        val status = when {
-            visibilityMode == TouchControls.VISIBILITY_AUTO && !TouchControls.autoFollowsGamepad -> null
-            visibilityMode == TouchControls.VISIBILITY_AUTO && gamepadAttached ->
-                str("pad.onScreenControls.nowHidden")
-            visibilityMode == TouchControls.VISIBILITY_AUTO -> str("pad.onScreenControls.nowShown")
-            visibilityMode in 1..10 -> str("pad.onScreenControls.hidesAfter").format(visibilityMode)
-            else -> null
-        }
-        if (status != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    MenuSwitchRow(
-        title = str("pad.rumble.label"),
-        checked = state.rumbleEnabled,
-        onCheckedChange = viewModel::setRumble,
-    )
-    // Vibration Strength — the same global 0-200% haptic multiplier as All Settings ›
-    // Controls, reachable here in-game. Local state drives the live update since it's a
-    // plain pref (not part of EmulationMenuUiState).
-    var haptic by remember { mutableStateOf(com.armsx2.input.ControllerMappings.hapticIntensity()) }
-    com.armsx2.ui.settings.IntSliderRow(
-        label = str("pad.hapticStrength.label"),
-        value = haptic,
-        min = 0,
-        max = 200,
-        description = str("pad.hapticStrength.description"),
-        valueFormatter = { if (it == 0) "Off" else "${it}%" },
-        onChange = { haptic = it; com.armsx2.input.ControllerMappings.setHapticIntensity(it) },
-    )
-    MenuSwitchRow(str("pad.multitap.label"), state.multitapEnabled, onCheckedChange = viewModel::setMultitap)
-    MenuSwitchRow(str("network.emulateUsbKeyboard"), state.settings.system.usbKeyboard, field = "usbKeyboard") {
-        viewModel.updateSettings { current -> current.copy(system = current.system.copy(usbKeyboard = it)) }
-    }
-
-    // Gesture control, in-game. Worth having here rather than only in All Settings: the swipe
-    // distance and the Tap/Hold choice are things you only discover the right value for while
-    // actually playing, and walking out to the settings tree to nudge them loses the moment.
-    // Local state, like the haptic slider above — these are plain prefs, not part of the ui state.
-    var gestureOn by remember { mutableStateOf(TouchControls.gestureEnabled.value) }
-    MenuSwitchRow(str("pad.gesture.enable.label"), gestureOn) {
-        gestureOn = it
-        TouchControls.setGestureEnabled(it)
-    }
-    if (gestureOn) {
-        var swipeSens by remember { mutableStateOf((TouchControls.gestureSwipeSensitivity.floatValue * 100f).toInt()) }
-        com.armsx2.ui.settings.IntSliderRow(
-            label = str("pad.gesture.sensitivity.label"),
-            value = swipeSens,
-            min = 5,
-            max = 60,
-            description = str("pad.gesture.sensitivity.description"),
-            valueFormatter = { "${it}%" },
-            onChange = { swipeSens = it; TouchControls.setGestureSensitivity(it / 100f) },
-        )
-        var holdMode by remember { mutableStateOf(TouchControls.gestureDoubleTapHold.value) }
-        HorizontalOptions(
-            title = str("pad.gesture.doubleTapMode.label"),
-            options = listOf(
-                0 to str("pad.gesture.doubleTapMode.tap"),
-                1 to str("pad.gesture.doubleTapMode.hold"),
-            ),
-            selected = if (holdMode) 1 else 0,
-            onSelect = { holdMode = it == 1; TouchControls.setGestureDoubleTapHold(holdMode) },
-        )
-        // The four swipe/double-tap ASSIGNMENTS stay in All Settings — six button pickers would
-        // swamp this pane, and you set them once rather than mid-session.
-    }
-    CompactAction(str("pad.controllerMapping"), "⌁", Modifier.fillMaxWidth(), viewModel::openControlsManager)
-    Spacer(Modifier.height(6.dp))
-    // Only the preview, full-screen like Controller mapping: holding B (Circle) comes back here.
-    CompactAction(str("pad.preview.title"), "◉", Modifier.fillMaxWidth(), viewModel::openControllerPreview)
-    Spacer(Modifier.height(6.dp))
-    CompactAction(str("pad.editTouchLayout"), "✥", Modifier.fillMaxWidth(), viewModel::editTouchControls)
-    Spacer(Modifier.height(6.dp))
-    // Sits with the touch layout because it's the same job: what the on-screen pad LOOKS
-    // like, right after where it's laid out. Full-screen like Controller mapping.
-    CompactAction(str("tab.skins"), "◈", Modifier.fillMaxWidth(), viewModel::openSkins)
-    Spacer(Modifier.height(6.dp))
-    // Hotkeys, under Skins: All Settings' Hotkeys page, opened straight over the game.
-    CompactAction(str("tab.hotkeys"), "⌘", Modifier.fillMaxWidth(), viewModel::openHotkeys)
-    // Analog sticks in-game: swap/invert per stick, deadzone and feel. Requested because some
-    // games ship no invert option of their own, so changing it meant leaving the game for All
-    // Settings mid-session (Sizor). Global scope, matching the rumble/multitap toggles above.
-    run {
-        val stickPlayer = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        val stickRefresh = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        com.armsx2.ui.settings.AnalogSticksSection(stickPlayer, stickRefresh)
-    }
-    // Motion / gyroscope controls in-game (mode, sensitivity, smoothing, invert). Global scope
-    // to match the rumble/multitap toggles above; the per-game scope lives in All Settings › Controls.
-    com.armsx2.ui.settings.GyroSection()
-    // Macros — edit each M1-M4 button set here in-game too (physical-trigger binding stays
-    // in All Settings › Controls, which hosts the key-capture listener).
-    com.armsx2.ui.settings.MacrosSection()
-    com.armsx2.arcade.Arcade.sessionGameId.value?.let { com.armsx2.ui.settings.ArcadeControlsSection(it, pickGame = false) }
-}
-
-@Composable
-private fun OptionsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    val settings = state.settings
-    // Item 3: gateway to the full per-game settings (all categories the compact menu omits:
-    // OSD, Skins, Audio, Hotkeys, Network, Recompiler, ...).
-    CompactAction(str("action.allSettings"), "⚙", Modifier.fillMaxWidth(), viewModel::openFullSettings)
-    Spacer(Modifier.height(6.dp))
-    // In-game access to the manager screens (the library drawer's Memory Cards /
-    // Patches & Cheats / Controller mapping) — open over the paused game.
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        CompactAction(str("memcard.title"), "▤", Modifier.weight(1f), viewModel::openMemcard)
-        CompactAction(str("patches.dialog.patchesAndCheats"), "✦", Modifier.weight(1f), viewModel::openPatches)
-    }
-    // The texture pack manager moved to the Renderer page, under the resolution. Its glyph,
-    // "▣", is one already proven to render in the shipped font -- "▩" (U+25A9) and "⏻" (U+23FB)
-    // come out as tofu boxes on device.
-    Spacer(Modifier.height(6.dp))
-    // Volume and Mute: the same two settings as All Settings › Audio. Both apply instantly
-    // (applyTo's direct setters).
-    com.armsx2.ui.settings.IntSliderRow(
-        label = str("audio.volume.label"),
-        value = settings.audio.audioVolume.coerceIn(0, 150),
-        min = 0,
-        max = 150,
-        valueFormatter = { "$it%" },
-        field = "audioVolume",
-        onChange = viewModel::setVolume,
-    )
-    MenuSwitchRow(str("audio.mute.label"), settings.audio.audioMuted, field = "audioMuted") {
-        viewModel.updateSettings { current -> current.copy(audio = current.audio.copy(audioMuted = it)) }
-    }
-    MenuSwitchRow(str("patches.enablePatches.label"), settings.emuCore.enablePatches, field = "enablePatches") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enablePatches = it)) }
-    }
-    MenuSwitchRow(
-        if (state.hardcore) str("patches.cheats.labelHardcore") else str("patches.cheats.label"),
-        settings.emuCore.enableCheats && !state.hardcore,
-        enabled = !state.hardcore,
-        field = "enableCheats",
-    ) {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableCheats = it)) }
-    }
-    MenuSwitchRow(str("patches.widescreen.label"), settings.emuCore.enableWideScreenPatches, field = "enableWideScreenPatches") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableWideScreenPatches = it)) }
-    }
-    MenuSwitchRow(str("patches.noInterlacing.label"), settings.emuCore.enableNoInterlacingPatches, field = "enableNoInterlacingPatches") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableNoInterlacingPatches = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.skipBios"), settings.emuCore.enableFastBoot, field = "enableFastBoot") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableFastBoot = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.gamedbFixes"), settings.emuCore.enableGameFixes, field = "enableGameFixes") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.skipMpeg"), settings.emuCore.gamefixSkipMpeg, field = "gamefixSkipMpeg") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixSkipMpeg = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.fmvSoftware"), settings.emuCore.gamefixSoftwareRendererFmv, field = "gamefixSoftwareRendererFmv") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixSoftwareRendererFmv = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.eeTiming"), settings.emuCore.gamefixEETiming, field = "gamefixEETiming") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixEETiming = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.instantDma"), settings.emuCore.gamefixInstantDma, field = "gamefixInstantDma") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixInstantDma = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.blitFps"), settings.emuCore.gamefixBlitInternalFps, field = "gamefixBlitInternalFps") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixBlitInternalFps = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.vuAddSub"), settings.emuCore.gamefixVuAddSub, field = "gamefixVuAddSub") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixVuAddSub = it)) }
-    }
-    MenuSwitchRow(str("perf.fix.vuSync"), settings.emuCore.gamefixVuSync, field = "gamefixVuSync") {
-        viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableGameFixes = true, gamefixVuSync = it)) }
-    }
-}
-
-@Composable
-private fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+internal fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     // RetroAchievements on or off, saved in the menu's scope: for this game when one is running,
     // which is the point -- it can be off globally and on for the games you want it in. The core
     // starts or stops it live (Achievements::UpdateSettings), no restart.
@@ -1987,6 +1159,13 @@ private fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMe
         field = "achievementsEnabled",
     ) { on -> viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(enabled = on))) } }
     Spacer(Modifier.height(4.dp))
+    MenuSwitchRow(
+        str("ra.options.unlockNotifications"),
+        state.settings.emuCore.achievements.notifications,
+        field = "achievementsNotifications",
+    ) { on ->
+        viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(notifications = on))) }
+    }
     // Gateway to the full RetroAchievements screen (unlock list + presentation options).
     CompactAction(str("ra.viewAchievements"), "★", Modifier.fillMaxWidth(), viewModel::openAchievements)
     Spacer(Modifier.height(4.dp))
@@ -2043,6 +1222,7 @@ private fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMe
         MenuSwitchRow(
             str(if (state.hardcore) "ra.mode.hardcore" else "ra.mode.casual"),
             state.hardcore,
+            enabled = state.hardcore || (state.raUserName.isNotBlank() && state.settings.emuCore.achievements.enabled),
             onCheckedChange = { viewModel.requestToggleHardcore() },
         )
     }
@@ -2223,7 +1403,7 @@ private fun ActionGrid(actions: List<MenuAction>) {
                     )
                     Column(Modifier.weight(1f)) {
                         Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        if (item.detail.isNotBlank()) {
+                        if (item.detail.isNotBlank() && item.key != "fastForward") {
                             Text(
                                 item.detail,
                                 style = MaterialTheme.typography.bodySmall,
@@ -2233,6 +1413,7 @@ private fun ActionGrid(actions: List<MenuAction>) {
                             )
                         }
                     }
+                    if (item.key == "fastForward") FastForwardSelector()
                 }
             }
         } }
@@ -2495,7 +1676,7 @@ internal fun SectionCard(
 }
 
 @Composable
-private fun <T> HorizontalOptions(
+internal fun <T> HorizontalOptions(
     title: String,
     options: List<Pair<T, String>>,
     selected: T,
@@ -2534,7 +1715,7 @@ private fun <T> HorizontalOptions(
 // those exact PS2 rates (canonicalFramerate) so the true default is always
 // recoverable; every other stop is whole Hz for easy targets (72/90/120).
 @Composable
-private fun FramerateSlider(title: String, value: Float, onValue: (Float) -> Unit, field: String? = null) {
+internal fun FramerateSlider(title: String, value: Float, onValue: (Float) -> Unit, field: String? = null) {
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         val fmt = { v: Float -> if (v % 1f == 0f) "${v.toInt()} Hz" else "%.2f Hz".format(v) }
         com.armsx2.ui.ps2.Ps2Collected(
@@ -2586,14 +1767,14 @@ private fun FramerateSlider(title: String, value: Float, onValue: (Float) -> Uni
 // The PS2's true NTSC/PAL rates are 59.94/50.00 Hz; the integer slider stops at
 // 60/50 map back to those exact defaults so the canonical rate stays recoverable
 // (dragging otherwise snaps to whole Hz and loses 59.94 forever).
-private fun canonicalFramerate(hz: Int): Float = when (hz) {
+internal fun canonicalFramerate(hz: Int): Float = when (hz) {
     60 -> 59.94f
     50 -> 50.00f
     else -> hz.toFloat()
 }
 
 @Composable
-private fun <T> HorizontalOptionRow(
+internal fun <T> HorizontalOptionRow(
     options: List<Pair<T, String>>,
     selected: T,
     keyPrefix: String,
@@ -2626,7 +1807,7 @@ private fun <T> HorizontalOptionRow(
 }
 
 @Composable
-private fun OptionChip(label: String, selected: Boolean, controllerId: String? = null, onClick: () -> Unit) {
+internal fun OptionChip(label: String, selected: Boolean, controllerId: String? = null, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.controllerFocusable(controllerId, RoundedCornerShape(12.dp), onConfirm = onClick),
@@ -2650,7 +1831,7 @@ private fun OptionChip(label: String, selected: Boolean, controllerId: String? =
 }
 
 @Composable
-private fun MenuSwitchRow(
+internal fun MenuSwitchRow(
     title: String,
     checked: Boolean,
     enabled: Boolean = true,
@@ -2716,7 +1897,7 @@ private fun MenuSwitchRow(
  *  The compact menu has no picker of its own and a segmented control doesn't fit its width,
  *  so multi-option settings cycle rather than expand. */
 @Composable
-private fun MenuCycleRow(
+internal fun MenuCycleRow(
     title: String,
     valueLabel: String,
     field: String? = null,
@@ -2773,7 +1954,7 @@ private fun MenuCycleRow(
 }
 
 @Composable
-private fun CompactAction(title: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun CompactAction(title: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         com.armsx2.ui.ps2.Ps2Collected(c, com.armsx2.ui.ps2.Ps2Node.Action("pause.compact.$title", title) { onClick() })
         return
@@ -2817,18 +1998,17 @@ private fun Modifier.bleedHorizontal(edge: androidx.compose.ui.unit.Dp): Modifie
  */
 @Composable
 internal fun Ps2PauseTab(tab: EmulationMenuTab, viewModel: EmulationMenuViewModel) {
-    val state = viewModel.state.value
+    val state = viewModel.state.value.copy(settings = InGameOverlay.settingsState.value)
     Column {
         when (tab) {
             EmulationMenuTab.Session -> {
                 OnScreenCard(state, viewModel)
             }
-            EmulationMenuTab.Graphics -> GraphicsPane(state, viewModel)
-            EmulationMenuTab.Fixes -> com.armsx2.ui.settings.FixesTab(InGameOverlay.settingsState)
-            EmulationMenuTab.Performance -> PerformancePane(viewModel)
-            EmulationMenuTab.Controls -> ControlsPane(state, viewModel)
-            EmulationMenuTab.Options -> OptionsPane(state, viewModel)
-            EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)
+            EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel)
+            EmulationMenuTab.Fixes -> com.armsx2.ui.settings.QuickFixes(InGameOverlay.settingsState)
+            EmulationMenuTab.Performance -> QuickSpeed()
+            EmulationMenuTab.Controls -> QuickControls(state, viewModel)
+            EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
         }
     }
 }

@@ -12,6 +12,7 @@ import com.armsx2.config.ConfigStore
 import com.armsx2.config.Settings
 import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.I18n
+import com.armsx2.DiscIdentity
 import com.armsx2.ui.InGameOverlay
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,9 @@ data class PatchManagerUiState(
     val onlineForGameKey: String = "",
     // The large cheat database's own search ([PatchManagerViewModel.fetchLargeCheats]).
     val largeLoading: Boolean = false,
+    val standardSearched: Boolean = false,
+    val installing: Boolean = false,
+    val importing: Boolean = false,
     // Local per-cheat manager: the expanded file's parsed cheats (name/enabled).
     val localExpandedPath: String? = null,
     val localCheats: List<PatchRepo.LocalCheat> = emptyList(),
@@ -76,14 +80,42 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     fun cancelOnlineSearch() {
         onlineSearchJob?.cancel()
         onlineSearchJob = null
-        largeSearchJob?.cancel()
-        largeSearchJob = null
         if (state.value.onlineLoading || state.value.largeLoading)
             state.value = state.value.copy(onlineLoading = false, largeLoading = false)
     }
 
-    /** The large cheat database's search, if any. See fetchLargeCheats. */
-    private var largeSearchJob: kotlinx.coroutines.Job? = null
+    private var selectedGame: GameInfo? = null
+
+    private data class Target(val serial: String?, val crc: String?)
+
+    // The running VM is authoritative only for the actual image it is running.
+    // Otherwise probe the selected image; a database filename is not proof of its CRC.
+    private suspend fun targetFor(game: GameInfo?): Target = withContext(Dispatchers.IO) {
+        if (game == null) return@withContext Target(null, null)
+        val running = MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED &&
+            MainActivityRuntime.currentGame.value?.uri == game.uri
+        val liveCrc = if (running) runCatching { NativeApp.getGameCRC() }.getOrNull()
+            ?.takeIf { DiscIdentity.CRC_PATTERN.matches(it) && it != "00000000" } else null
+        val identity = if (liveCrc != null) null else DiscIdentity.of(game.uri)
+        val serial = (if (liveCrc != null) runCatching { NativeApp.getGameSerial() }.getOrNull() else identity?.serial)
+            ?.takeIf { it.isNotBlank() } ?: game.serial
+        val crc = liveCrc ?: identity?.crc
+        Target(serial?.trim()?.uppercase()?.takeIf { Regex("[A-Z]{4}-[0-9]{5}").matches(it) },
+            crc?.uppercase()?.takeIf { DiscIdentity.CRC_PATTERN.matches(it) && it != "00000000" })
+    }
+
+    private fun stillSelected(game: GameInfo?): Boolean = selectedGame?.uri == game?.uri
+
+    private fun applicable(fileName: String, target: Target): Boolean {
+        val crc = target.crc ?: return false
+        val stem = fileName.substringBeforeLast('.').uppercase()
+        return stem.startsWith(crc) || (target.serial != null && stem.startsWith("${target.serial}_$crc"))
+    }
+
+    private fun sourceKey(entry: PatchRepo.Entry): String = "${entry.source}:${entry.name}"
+    fun isSelected(entry: PatchRepo.Entry): Boolean = sourceKey(entry) in state.value.onlineSelected
+    fun toggleOnline(entry: PatchRepo.Entry) = toggleOnline(sourceKey(entry))
+
 
     private companion object {
         /** A user can hand us a storage root by accident; an unbounded SAF walk of that is a hang. */
@@ -95,29 +127,21 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         private set
 
     fun refresh() {
-        // Scope the list to the running game. Every .pnach on disk used to be listed under
-        // EVERY game — and worse, syncAllEnableLists below then pushed all of their cheat
-        // names into the enable list — which is why e.g. Rule of Rose cheats appeared inside
-        // FFX. Mirrors the core's own lookup (Patch::GetPnachTemplate): <serial>_<crc>*.pnach
-        // or <crc>*.pnach. With no game running (library context) keep the unfiltered list,
-        // since there's nothing to scope to.
-        // FAIL OPEN. currentSerial is a settingsKey: the serial for discs, but a FILENAME STEM
-        // otherwise (and it can be stale from a previously-run game). Scoping on a stem hides
-        // every installed file — they're named <SERIAL>_<CRC>.pnach — which showed up as
-        // "Installed patches & cheats: 0" right after a successful install. Only scope when we
-        // genuinely have a PS2 serial to scope by; otherwise show everything, because hiding a
-        // file the user just installed is far worse than listing a few extras.
-        val serial = InGameOverlay.currentSerial.value
-            ?.trim()?.uppercase()
-            ?.takeIf { Regex("^[A-Z]{4}-\\d{5}$").matches(it) }
-        val crc = liveCrc()
+        val game = selectedGame
+        val cached = game != null && state.value.onlineForGameKey == game.uri.toString()
+        val serial = if (cached && state.value.onlineSerial.isNotBlank()) state.value.onlineSerial
+            else game?.serial?.trim()?.uppercase()?.takeIf { Regex("[A-Z]{4}-[0-9]{5}").matches(it) }
+        val liveCrc = if (game != null && MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED &&
+            MainActivityRuntime.currentGame.value?.uri == game.uri)
+            runCatching { NativeApp.getGameCRC() }.getOrNull()?.uppercase()
+                ?.takeIf { DiscIdentity.CRC_PATTERN.matches(it) && it != "00000000" }
+            else null
+        val crc = liveCrc ?: if (cached) state.value.onlineCrc.takeIf { it.isNotBlank() } else null
         val files = patchDirectories().flatMap { directory ->
             if (!directory.isDirectory) emptyList() else directory.walkTopDown().filter { it.isFile && it.extension.equals("pnach", true) }.toList()
         }.filter { f ->
-            if (serial == null) true else {
-                val n = f.nameWithoutExtension.uppercase()
-                n.startsWith("${serial}_") || (crc != null && n.startsWith(crc))
-            }
+            if (game == null) true else if (crc != null) applicable(f.name, Target(serial, crc))
+            else serial != null && f.nameWithoutExtension.uppercase().startsWith("${serial}_")
         }.distinctBy { it.absolutePath }.sortedBy { it.name.lowercase() }
         state.value = state.value.copy(settings = scopedSettings(), files = files)
         loadBundled(serial, crc, files.isNotEmpty())
@@ -147,46 +171,53 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      * which DO honour the scope, wrote per-game — the two then contradicted each other,
      * which is the reported "individual patch settings overwrite global and vice versa").
      */
+    private fun managerScope(): Pair<SettingsScope, String?> {
+        val serial = selectedGame?.settingsKey
+        return when {
+            serial == null -> SettingsScope.Global to null
+            InGameOverlay.currentSerial.value == serial -> InGameOverlay.settingsScope.value to serial
+            else -> SettingsScope.Game to serial
+        }
+    }
+
     private fun scopedSettings(): Settings {
-        val serial = InGameOverlay.currentSerial.value?.takeIf { it.isNotEmpty() }
-        // What the screens show, like InGameOverlay.settingsState: saveSettings diffs against that,
-        // and stored values here would read as the player changing every database-set field.
-        return if (InGameOverlay.settingsScope.value == SettingsScope.Game && serial != null)
+        val (scope, serial) = managerScope()
+        return if (scope == SettingsScope.Game && serial != null)
             ConfigStore.resolveForDisplay(serial)
-        else
-            ConfigStore.loadGlobal()
+        else ConfigStore.loadGlobal()
     }
 
     fun update(transform: (Settings) -> Settings) {
-        // Transform the CURRENT scoped settings, not this screen's snapshot — see the note in
-        // EmulationMenuViewModel.updateSettings. scopedSettings() resolves the same tier this
-        // save will land in, so the round-trip is consistent.
-        val updated = transform(scopedSettings())
-        // The shared entry point: picks the tier from the scope, live-applies, and keeps
-        // settingsState in step so the pause menu and the other tabs see the same values.
-        InGameOverlay.saveSettings(updated)
-        state.value = state.value.copy(settings = updated)
+        val (scope, serial) = managerScope()
+        val previousScope = InGameOverlay.settingsScope.value
+        val previousSerial = InGameOverlay.currentSerial.value
+        val previousSettings = InGameOverlay.settingsState.value
+        val before = scopedSettings()
+        val updated = transform(before)
+        val temporary = scope != previousScope || serial != previousSerial
+        if (temporary) {
+            InGameOverlay.settingsScope.value = scope
+            InGameOverlay.currentSerial.value = serial
+            InGameOverlay.settingsState.value = before
+        }
+        try {
+            InGameOverlay.saveSettings(updated)
+            state.value = state.value.copy(settings = InGameOverlay.settingsState.value)
+        } finally {
+            if (temporary) {
+                InGameOverlay.settingsScope.value = previousScope
+                InGameOverlay.currentSerial.value = previousSerial
+                InGameOverlay.settingsState.value = previousSettings
+            }
+        }
     }
 
-    /** The CRC of whatever is booted, or null. `getGameCRC()` formats "%08X" unconditionally, so
-     *  with no VM it returns the literal "00000000" — 8 characters, which sails through a bare
-     *  `length == 8` check and yields a `<serial>_00000000.pnach` the core can never load. */
-    private fun liveCrc(): String? =
-        runCatching { NativeApp.getGameCRC() }.getOrNull()
-            ?.takeIf { it.length == 8 && it != "00000000" }?.uppercase()
-        // No VM, or a different game booted: identify the image directly rather than refusing.
-        // This is why installing a patch used to demand you launch the game first — the CRC was
-        // only ever read from the running VM. Blocking (reads the boot ELF), so callers must be off
-        // the main thread; import() and installSelected() both are.
-            ?: MainActivityRuntime.contextGame.value?.uri?.let { com.armsx2.DiscIdentity.crcOf(it) }
+    fun editingGame(): Boolean = managerScope().first == SettingsScope.Game
 
-    /** Best known serial: the pause overlay's, then the live VM's, then the last game opened
-     *  (which outlives quitting to the library, unlike the other two). */
     private fun bestSerial(): String? =
-        (InGameOverlay.currentSerial.value
-            ?: runCatching { NativeApp.getGameSerial() }.getOrNull()
-            ?: MainActivityRuntime.contextGame.value?.serial)
-            ?.trim()?.uppercase()?.takeIf { Regex("^[A-Z]{4}-\\d{5}$").matches(it) }
+        selectedGame?.serial?.trim()?.uppercase()?.takeIf { Regex("[A-Z]{4}-[0-9]{5}").matches(it) }
+            ?: state.value.onlineSerial.takeIf { selectedGame != null &&
+                state.value.onlineForGameKey == selectedGame?.uri.toString() && it.isNotBlank() }
 
     /**
      * Import every .pnach in a picked folder, recursively.
@@ -201,16 +232,49 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     fun importFolder(tree: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), tree))
 
     /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
-    fun importFolder(root: DocumentFile?) {
+    fun importFolder(root: DocumentFile?) = importSelection { collectPnachFiles(root) }
+
+    fun import(uri: Uri) = importSelection { listOf(uri) }
+
+    private fun importSelection(uris: () -> List<Uri>) {
+        if (state.value.importing || state.value.installing) return
+        val game = selectedGame
+        state.value = state.value.copy(importing = true, error = null, message = null)
         viewModelScope.launch {
-            val found = withContext(Dispatchers.IO) {
-                runCatching { collectPnachFiles(root) }.getOrDefault(emptyList())
-            }
-            if (found.isEmpty()) {
-                state.value = state.value.copy(error = I18n.get("patches.import.noneFound"))
+            val target = targetFor(game)
+            val candidates = withContext(Dispatchers.IO) { runCatching(uris).getOrDefault(emptyList()) }
+            if (candidates.isEmpty()) {
+                state.value = state.value.copy(importing = false, error = I18n.get("patches.import.noneFound"))
                 return@launch
             }
-            found.forEach { import(it) }
+            if (!stillSelected(game)) {
+                state.value = state.value.copy(importing = false, error = I18n.get("patches.target.changed"))
+                return@launch
+            }
+            val imported = withContext(Dispatchers.IO) { candidates.mapNotNull { importFile(it, target) } }
+            val matching = imported.filter { applicable(it.name, target) }
+            if (stillSelected(game) && matching.isNotEmpty() && targetFor(game) == target) {
+                matching.forEach { syncEnableListForFile(it, target.serial) }
+                reloadCore()
+            }
+            val summary = buildString {
+                append(I18n.get("patches.import.result"))
+                append(" ${imported.size}/${candidates.size}")
+                if (game != null) {
+                    append("\n${game.title} · ${target.serial.orEmpty()} ${target.crc.orEmpty()}")
+                    append("\n${I18n.get("patches.import.applicable")} ${matching.size}")
+                } else append("\n${I18n.get("patches.import.noTarget")}")
+                if (imported.size == 1) append("\n${imported.single().name}")
+                if (matching.size < imported.size && game != null)
+                    append("\n${I18n.get("patches.import.otherFiles")}")
+                append("\n${I18n.get("patches.restart.memory")}")
+            }
+            if (stillSelected(game)) {
+                state.value = state.value.copy(importing = false,
+                    message = summary.takeIf { imported.isNotEmpty() },
+                    error = I18n.get("patches.import.failed").takeIf { imported.isEmpty() })
+                refresh()
+            } else state.value = state.value.copy(importing = false)
         }
     }
 
@@ -236,85 +300,36 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         return out
     }
 
-    fun import(uri: Uri) {
+    private fun importFile(uri: Uri, target: Target): File? = runCatching {
         val context = getApplication<Application>()
-        // A file picked by path (PS2 Mode's own browser) has its name in the path.
         val original = (if (uri.scheme == "file") uri.lastPathSegment else DocumentFile.fromSingleUri(context, uri)?.name)
             ?.takeIf(String::isNotBlank) ?: "imported.pnach"
-        val stem = original.substringBeforeLast('.')
-        // The core only ever globs "<SERIAL>_<CRC>*.pnach" or "<CRC>*.pnach", case-SENSITIVELY
-        // (FileSystem::FindFiles -> WildcardMatch defaults to case_sensitive=true). Copying the
-        // file under its source name — which is what this did — produced something the Patch
-        // Manager happily listed and the core could never load, so it looked installed and did
-        // nothing. Rename to the canonical form, keeping the original stem after the CRC: the
-        // trailing wildcard still matches it, so the user can recognise their own file.
-        val serial = bestSerial()
-        val crc = liveCrc()
-        // Patch::GetPnachTemplate accepts TWO canonical forms: "<SERIAL>_<CRC>*.pnach" and a bare
-        // "<CRC>*.pnach". A stem already in either form only needs its extension corrected.
-        //
-        // ★ Always build from `stem`, never from `original`. Appending to the full filename turned
-        // "F0A6D880.txt" into "F0A6D880.txt.pnach" — reported by Rei Ayanami. That name matches
-        // neither glob, so the import looked fine and could never load. It is also exactly the
-        // CRC-only case: "F0A6D880" IS a valid pnach name, so the right answer is F0A6D880.pnach.
+        val stem = original.substringBeforeLast('.').replace('/', '_').replace('\\', '_')
         val up = stem.uppercase()
-        // The prefix must be UPPERCASE to be found: the template is built with "{:08X}" and an
-        // uppercase disc serial, and WildcardMatch is case-sensitive — so "f0a6d880.pnach" is just
-        // as invisible to the core as "F0A6D880.txt.pnach" was. Uppercase the canonical prefix and
-        // leave the user's own trailing text alone so they can still recognise their file.
-        val canonicalSerialCrc = Regex("^[A-Z]{4}-\\d{5}_[0-9A-F]{8}").find(up)
-        // Exactly 8 hex digits at the start, not part of a longer hex run.
-        val leadingCrc = Regex("^[0-9A-F]{8}(?![0-9A-F])").find(up)?.value
-        fun canonicalise(prefixLength: Int) = up.take(prefixLength) + stem.drop(prefixLength)
+        val serialCrc = Regex("^[A-Z]{4}-[0-9]{5}_[0-9A-F]{8}").find(up)?.value
+        val crcOnly = Regex("^[0-9A-F]{8}(?![0-9A-F])").find(up)?.value
+        val prefix = serialCrc ?: crcOnly
+        // Preserve already canonical names even when they refer to another game/revision.
         val requested = when {
-            canonicalSerialCrc != null -> "${canonicalise(canonicalSerialCrc.value.length)}.pnach"
-            // The stem already leads with THIS game's CRC, so it is already canonical for it.
-            leadingCrc != null && crc != null && leadingCrc == crc -> "${canonicalise(8)}.pnach"
-            // Otherwise prefer the fully-qualified form: a stem that merely happens to begin with
-            // 8 hex characters is not necessarily this game's CRC, and guessing wrong produces a
-            // file the core silently never loads.
-            serial != null && crc != null -> "${serial}_$crc $stem.pnach"
-            // Nothing better available. A leading CRC is still a valid form on its own, and for
-            // anything else the caller is warned below that it won't load until re-imported.
+            prefix != null -> prefix + stem.drop(prefix.length) + ".pnach"
+            target.serial != null && target.crc != null -> "${target.serial}_${target.crc} $stem.pnach"
             else -> "$stem.pnach"
         }
-        // Cheats are gated behind EnableCheats and suppressed under RA hardcore; widescreen and
-        // no-interlacing patches must not be. Route by what the file actually contains rather
-        // than dumping everything in cheats/ as before.
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-        }.getOrNull().orEmpty()
-        val isPatchNotCheat = Regex("(?i)\\[(widescreen|no-?interlacing)|gsaspectratio=|gsinterlacemode=")
+        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            ?: return@runCatching null
+        if (text.isBlank()) return@runCatching null
+        val patch = Regex("(?i)\\[(widescreen|no-?interlacing)|gsaspectratio=|gsinterlacemode=")
             .containsMatchIn(text)
-        val dirs = patchDirectories()
-        val directory = (if (isPatchNotCheat) dirs[1] else dirs[0]).apply { mkdirs() }
-        val target = uniqueFile(directory, requested)
-        val success = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
-                ?: error("Unable to read file")
-            target.length() > 0L
-        }.getOrDefault(false)
-        if (!success) target.delete()
-        state.value = if (success) {
-            // Both canonical forms count as loadable — a bare <CRC>.pnach is valid, so don't warn
-            // about it. Mirrors the naming rules above.
-            val n = target.name.uppercase()
-            val loadable = Regex("^[A-Z]{4}-\\d{5}_[0-9A-F]{8}").containsMatchIn(n) ||
-                Regex("^[0-9A-F]{8}([^0-9A-F]|$)").containsMatchIn(n)
-            state.value.copy(
-                message = if (loadable) "Imported as ${target.name}."
-                else "Imported ${target.name}, but the core only loads <SERIAL>_<CRC>.pnach and " +
-                    "no CRC is known yet. Launch this game once, then re-import to have it renamed.",
-            )
-        } else state.value.copy(error = "Patch import failed.")
-        if (success) {
-            // Register the imported file's enabled (labelled) cheats in the native Enable
-            // list BEFORE reloading, or the first reload skips them (see syncEnableListForFile).
-            syncEnableListForFile(target)
-            reloadCore()
+        val directory = patchDirectories()[if (patch) 1 else 0].apply { mkdirs() }
+        val file = uniqueFile(directory, requested)
+        try {
+            file.writeText(text)
+            file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
-        refresh()
-    }
+    }.getOrNull()
 
     fun delete(file: File) {
         // Disarm before deleting. The enable list is a list of NAMES, not of files, so deleting the
@@ -350,9 +365,14 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      *  GTA:SA's cheats". refresh() deliberately doesn't touch these (it's also called after
      *  import/delete, where wiping a fresh fetch would be wrong), so game-change clearing is
      *  its own call. Also collapses any expanded local file for the same reason. */
-    fun resetOnlineForGame() {
+    private fun resetOnlineForGame(game: GameInfo? = null) {
+        cancelOnlineSearch()
+        closeEditor()
+        selectedGame = game
         state.value = state.value.copy(
             onlineLoading = false,
+            largeLoading = false,
+            standardSearched = false,
             onlineTitle = "",
             onlineEntries = emptyList(),
             onlineSelected = emptySet(),
@@ -361,208 +381,150 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             onlineForGameKey = "",
             localExpandedPath = null,
             localCheats = emptyList(),
+            message = null,
             error = null,
         )
     }
 
-    fun fetchOnline(game: GameInfo?) {
-        val gameKey = game?.uri?.toString() ?: ""
-        state.value = state.value.copy(
-            onlineLoading = true, largeLoading = false, error = null, onlineEntries = emptyList(),
+    fun search(game: GameInfo?, expanded: Boolean) {
+        if (game == null || !stillSelected(game)) {
+            state.value = state.value.copy(error = I18n.get("patches.target.required"))
+            return
+        }
+        if (state.value.installing || state.value.importing) return
+        val gameKey = game.uri.toString()
+        val extend = expanded && state.value.standardSearched && state.value.onlineForGameKey == gameKey
+        cancelOnlineSearch()
+        val previous = state.value
+        state.value = previous.copy(
+            onlineLoading = !extend, largeLoading = extend, error = null, message = null,
+            onlineEntries = if (extend) previous.onlineEntries else emptyList(),
+            onlineSelected = if (extend) previous.onlineSelected else emptySet(),
             onlineForGameKey = gameKey,
+            standardSearched = extend,
         )
-        // ★ Tracked so it can be STOPPED, and so a second search cannot stack on the first.
-        //
-        // The scan walks several repositories, each a GitHub file list that may have to be
-        // downloaded and regex-scanned. Left running behind the emulator that is enough CPU to cost a
-        // low-end device full speed and heat it badly — reported on a Helio G99, where going
-        // back to the game did not stop it. viewModelScope alone was not enough: it only
-        // cancels when the ViewModel clears, which does not happen merely because the user
-        // returned to the game.
-        onlineSearchJob?.cancel()
-        // This search replaces the list, so a large-database search still running would add its
-        // cheats to a list that is about to be thrown away.
-        largeSearchJob?.cancel()
         onlineSearchJob = viewModelScope.launch {
-            val serial = withContext(Dispatchers.IO) { resolveSerial(game) }
+            val target = targetFor(game)
+            val serial = target.serial
             if (serial == null) {
-                state.value = state.value.copy(
-                    onlineLoading = false,
-                    error = "No game serial to look up patches for. Open this from a game.",
-                )
+                state.value = state.value.copy(onlineLoading = false, largeLoading = false,
+                    error = I18n.get("patches.target.required"))
                 return@launch
             }
-            // The bundled patch DB (offline, complete), so patches resolve without the
-            // rate-limited/truncating GitHub tree — for BOTH the booted (by-CRC) and the
-            // library (by-serial) paths.
-            val bundled = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
-            val crc = withContext(Dispatchers.IO) {
-                runCatching { NativeApp.getGameCRC() }.getOrNull()?.takeIf { it.length == 8 }
+            // Only a CRC read from the selected image may be used as an installation target.
+            // Serial-only search remains useful for browsing when a disc cannot be identified.
+            if (extend && (previous.onlineSerial != serial || previous.onlineCrc != target.crc.orEmpty())) {
+                state.value = state.value.copy(largeLoading = false, standardSearched = false,
+                    onlineEntries = emptyList(), onlineSelected = emptySet(), error = I18n.get("patches.target.changed"))
+                return@launch
             }
-            // The patches the app ships show straight away; the online sources only add to them.
-            // They used to wait for every source, so a slow connection hid patches that were on
-            // the device all along. A booted game keeps its own CRC: that is the file the core
-            // loads, and the one Install names.
-            val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial, bundled) }
-            if (quick.entries.isNotEmpty()) {
-                state.value = state.value.copy(
+            val bundled = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
+            if (!extend) {
+                val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial, bundled) }
+                if (!stillSelected(game)) return@launch
+                if (quick.entries.isNotEmpty()) state.value = state.value.copy(
                     onlineTitle = quick.gametitle,
                     onlineEntries = quick.entries,
-                    onlineSelected = emptySet(),
-                    onlineSerial = quick.serial,
-                    onlineCrc = crc ?: quick.crc,
-                    onlineForGameKey = gameKey,
+                    onlineSerial = serial,
+                    onlineCrc = target.crc.orEmpty(),
                 )
-            }
-            val result = withContext(Dispatchers.IO) {
-                if (crc != null) PatchRepo.fetchForGame(serial, crc, bundled)
-                else PatchRepo.fetchForSerial(serial, bundled)
-            }
-            val stillSelected = state.value.onlineSelected
-            state.value = state.value.copy(
-                onlineLoading = false,
-                onlineTitle = result.gametitle,
-                onlineEntries = result.entries,
-                // Ticks made on the bundled patches while the rest loaded carry over.
-                onlineSelected = stillSelected.filterTo(HashSet()) { n -> result.entries.any { it.name == n } },
-                onlineSerial = result.serial.ifBlank { serial },
-                onlineCrc = result.crc,
-                onlineForGameKey = gameKey,
-                // "Nothing in the database" was also what a refused or failed download looked like.
-                error = if (result.entries.isEmpty() && PatchRepo.listingsUnavailable())
-                    I18n.get("patches.online.unreachable") else result.error,
-            )
-        }
-    }
-
-    /**
-     * Search the large cheat database for this game and add what it finds to the list.
-     *
-     * A separate button, as ARMSX3 keeps Artemis apart from the RPCS3 patches: its file list is
-     * 6.3 MB, more than everything the regular search downloads put together (see
-     * PatchRepo.fetchLargeCheats). Whatever the list already shows stays; cheats it already has
-     * are not added twice.
-     */
-    fun fetchLargeCheats(game: GameInfo?) {
-        val gameKey = game?.uri?.toString() ?: ""
-        val before = state.value
-        val sameGame = before.onlineForGameKey == gameKey
-        state.value = before.copy(
-            largeLoading = true, error = null, message = null, onlineForGameKey = gameKey,
-            onlineEntries = if (sameGame) before.onlineEntries else emptyList(),
-            onlineSelected = if (sameGame) before.onlineSelected else emptySet(),
-        )
-        largeSearchJob?.cancel()
-        largeSearchJob = viewModelScope.launch {
-            val serial = withContext(Dispatchers.IO) { resolveSerial(game) }
-            if (serial == null) {
+                val result = withContext(Dispatchers.IO) {
+                    if (target.crc != null) PatchRepo.fetchForGame(serial, target.crc, bundled)
+                    else PatchRepo.fetchForSerial(serial, bundled)
+                }
+                if (!stillSelected(game)) return@launch
                 state.value = state.value.copy(
-                    largeLoading = false,
-                    error = "No game serial to look up patches for. Open this from a game.",
+                    onlineLoading = false, largeLoading = expanded, standardSearched = true,
+                    onlineEntries = result.entries, onlineTitle = result.gametitle,
+                    onlineSelected = state.value.onlineSelected.filterTo(HashSet()) { key ->
+                        result.entries.any { sourceKey(it) == key }
+                    },
+                    onlineSerial = serial, onlineCrc = target.crc.orEmpty(),
+                    error = if (!expanded && result.entries.isEmpty()) {
+                        if (PatchRepo.listingsUnavailable()) I18n.get("patches.online.unreachable") else result.error
+                    } else null,
                 )
-                return@launch
             }
-            val found = withContext(Dispatchers.IO) {
-                val bundled = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
-                val crc = runCatching { NativeApp.getGameCRC() }.getOrNull()?.takeIf { it.length == 8 }
-                    ?: state.value.onlineCrc.takeIf { state.value.onlineForGameKey == gameKey && it.isNotBlank() }
-                PatchRepo.fetchLargeCheats(serial, crc, bundled)
+            if (expanded) {
+                val found = withContext(Dispatchers.IO) { PatchRepo.fetchLargeCheats(serial, target.crc, bundled) }
+                if (!stillSelected(game)) return@launch
+                val current = state.value
+                val seen = current.onlineEntries.filter { it.source != "patches" }
+                    .mapTo(HashSet()) { PatchRepo.cheatKey(it.name) }
+                val added = found.entries.filter { seen.add(PatchRepo.cheatKey(it.name)) }
+                state.value = current.copy(
+                    largeLoading = false,
+                    onlineEntries = current.onlineEntries + added,
+                    onlineTitle = current.onlineTitle.ifBlank { found.gametitle },
+                    error = when {
+                        added.isNotEmpty() -> null
+                        PatchRepo.largeListingUnavailable() -> I18n.get("patches.online.large.unreachable")
+                        else -> I18n.get("patches.online.large.none")
+                    },
+                )
             }
-            val cur = state.value
-            val existing = if (cur.onlineForGameKey == gameKey) cur.onlineEntries else emptyList()
-            val seen = existing.mapTo(HashSet()) { PatchRepo.cheatKey(it.name) }
-            val added = found.entries.filter { seen.add(PatchRepo.cheatKey(it.name)) }
-            state.value = cur.copy(
-                largeLoading = false,
-                onlineEntries = existing + added,
-                onlineTitle = cur.onlineTitle.ifBlank { found.gametitle },
-                onlineSerial = cur.onlineSerial.ifBlank { found.serial },
-                onlineCrc = cur.onlineCrc.ifBlank { found.crc },
-                onlineForGameKey = gameKey,
-                // The list growing says it worked; only a search that added nothing says why.
-                error = when {
-                    added.isNotEmpty() -> null
-                    PatchRepo.largeListingUnavailable() -> I18n.get("patches.online.large.unreachable")
-                    else -> I18n.get("patches.online.large.none")
-                },
-            )
+            refresh()
         }
     }
 
-    /**
-     * The serial to search with: the library's (filename-derived) serial, then the running
-     * game's serial, then, for a plainly-named file whose filename yielded no serial and that
-     * isn't running, read straight off the disc image (SYSTEM.CNF), the same probe the library
-     * scan uses. The last step is why online patches work from the library, not only in-game:
-     * GameInfo.serial is often null there, but the disc always carries the real serial. IO thread.
-     */
-    private fun resolveSerial(game: GameInfo?): String? =
-        game?.serial?.takeIf { it.isNotBlank() }
-            ?: runCatching { NativeApp.getGameSerial() }.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: game?.uri?.let { probeSerialFromDisc(it) }
+    fun openForGame(game: GameInfo?) {
+        resetOnlineForGame(game)
+        refresh()
+        if (game != null) viewModelScope.launch {
+            val target = targetFor(game)
+            if (stillSelected(game) && !state.value.onlineLoading && !state.value.largeLoading &&
+                !state.value.standardSearched) {
+                state.value = state.value.copy(onlineForGameKey = game.uri.toString(),
+                    onlineSerial = target.serial.orEmpty(), onlineCrc = target.crc.orEmpty())
+                refresh()
+            }
+        }
+    }
 
-    /** Read the PS2 serial straight from the disc image (SYSTEM.CNF) via the same native
-     *  probe the library scan uses — the fallback for a plainly-named file whose filename
-     *  gave no serial and which isn't the running game. getGameSerialFromFd may tag its
-     *  result "platform:serial", so strip any tag back to the bare serial. IO thread. */
-    private fun probeSerialFromDisc(uri: Uri): String? = runCatching {
-        val descriptor = getApplication<Application>().contentResolver.openFileDescriptor(uri, "r")
-            ?: return@runCatching null
-        val raw = NativeApp.getGameSerialFromFd(descriptor.detachFd())?.takeIf { it.isNotBlank() }
-            ?: return@runCatching null
-        raw.substringAfterLast(':').takeIf { it.isNotBlank() }
-    }.getOrNull()
+    fun fetchOnline(game: GameInfo?) = search(game, expanded = false)
+    fun fetchLargeCheats(game: GameInfo?) = search(game, expanded = true)
 
-    fun toggleOnline(name: String) {
+    fun canInstall(game: GameInfo?): Boolean {
+        val s = state.value
+        return game != null && stillSelected(game) && s.onlineForGameKey == game.uri.toString() &&
+            s.onlineSerial.isNotBlank() && s.onlineCrc.isNotBlank() && s.onlineSelected.isNotEmpty() &&
+            !s.onlineLoading && !s.largeLoading && !s.installing && !s.importing
+    }
+
+    private fun toggleOnline(name: String) {
+        if (state.value.installing) return
         val selected = state.value.onlineSelected.toMutableSet()
         if (!selected.add(name)) selected.remove(name)
         state.value = state.value.copy(onlineSelected = selected)
     }
 
-    fun installSelected() {
+    fun installSelected(game: GameInfo? = selectedGame) {
         val snapshot = state.value
-        val chosen = snapshot.onlineEntries.filter { it.name in snapshot.onlineSelected }
-        if (chosen.isEmpty()) {
-            state.value = snapshot.copy(error = "Select at least one patch or cheat first.")
+        if (!canInstall(game)) {
+            state.value = snapshot.copy(error = I18n.get("patches.target.unverified"))
             return
         }
-        // Route each selected entry by its declared source. "patches" (widescreen / 60fps /
-        // game-fix) → the patches/ folder + [Patches] Enable list, which Patch.cpp applies
-        // UNCONDITIONALLY. Everything else → cheats/ + [Cheats], which only applies when
-        // Enable Cheats is on (and never under RA hardcore). Writing a patch into cheats/ was
-        // the bug: 60fps patches (e.g. KH2FM) silently stopped applying. dirs: [0]=cheats [1]=patches.
-        val patchEntries = chosen.filter { it.source == "patches" }
-        val cheatEntries = chosen.filter { it.source != "patches" }
-        // Fixes need the running revision's CRC. Keep the same filename
-        // convention for cheats even though the core also loads other revisions.
-        val crcForName = snapshot.onlineCrc.takeIf { it.isNotBlank() } ?: liveCrc()
-        if (crcForName == null) {
-            runCatching {
-                NativeApp.emulog(
-                    "@@ANDROID_PNACH_INSTALL@@ REFUSED serial=${snapshot.onlineSerial} " +
-                        "onlineCrc='${snapshot.onlineCrc}' (no CRC; cannot name a loadable pnach)",
-                )
-            }
-            state.value = state.value.copy(
-                error = "Can't install for ${snapshot.onlineSerial}: no disc CRC known. " +
-                    "Launch the game once, then install. The core only loads <serial>_<CRC>.pnach.",
-            )
-            return
-        }
+        val chosen = snapshot.onlineEntries.filter { sourceKey(it) in snapshot.onlineSelected }
+        if (chosen.isEmpty()) return
+        val (scope, scopeSerial) = managerScope()
+        state.value = snapshot.copy(installing = true)
         viewModelScope.launch {
+            val target = targetFor(game)
+            val matches = stillSelected(game) && target.serial == snapshot.onlineSerial &&
+                target.crc == snapshot.onlineCrc
+            if (!matches) {
+                state.value = state.value.copy(installing = false, error = I18n.get("patches.target.changed"))
+                return@launch
+            }
             val dirs = patchDirectories()
             var installed = 0
+            var addedCheats = false
             var failed = false
-            for ((cheats, entries) in listOf(false to patchEntries, true to cheatEntries)) {
-                if (entries.isEmpty()) continue
-                val dir = dirs[if (cheats) 0 else 1]
+            for ((cheats, entries) in chosen.groupBy { it.source != "patches" }) {
                 val added = withContext(Dispatchers.IO) {
                     runCatching {
-                        PatchRepo.installOnline(dir, snapshot.onlineSerial, crcForName, snapshot.onlineTitle, entries)
+                        PatchRepo.installOnline(dirs[if (cheats) 0 else 1], snapshot.onlineSerial, snapshot.onlineCrc, snapshot.onlineTitle, entries)
                     }.getOrNull()
-                }
-                runCatching {
-                    NativeApp.emulog("@@ANDROID_PNACH_INSTALL@@ dir=$dir serial=${snapshot.onlineSerial} crc=$crcForName added=${added?.size}")
                 }
                 if (added == null) {
                     failed = true
@@ -570,20 +532,21 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 }
                 if (added.isEmpty()) continue
                 installed += added.size
-                if (cheats) update { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) }
+                if (cheats) addedCheats = true
                 val names = added.map { it.name }.toTypedArray()
-                runCatching { NativeApp.setEnabledPatches(cheats, names, names, snapshot.onlineSerial) }
+                runCatching { NativeApp.setEnabledPatches(cheats, names, names, target.serial) }
             }
-            if (installed > 0) reloadCore()
-            if (!failed) {
-                state.value = state.value.copy(
-                    message = "Installed $installed item(s) for ${snapshot.onlineSerial}. Existing groups kept.",
-                    onlineSelected = emptySet(),
-                )
-            } else {
-                state.value = state.value.copy(error = "Couldn't install the selected patches.")
-            }
-            refresh()
+            if (stillSelected(game) && targetFor(game) == target) {
+                if (scope == SettingsScope.Game && scopeSerial == game?.settingsKey &&
+                    managerScope() == (scope to scopeSerial) &&
+                    addedCheats)
+                    update { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) }
+                if (installed > 0) reloadCore()
+                state.value = if (failed) state.value.copy(installing = false, error = I18n.get("patches.install.failed"))
+                else state.value.copy(installing = false, onlineSelected = emptySet(),
+                    message = "${I18n.get("patches.install.done")} $installed · ${target.serial} ${target.crc}\n${I18n.get("patches.restart.memory")}")
+                refresh()
+            } else state.value = state.value.copy(installing = false)
         }
     }
 
@@ -860,6 +823,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      * better than refusing to let someone paste their codes.
      */
     fun newEditor() {
+        val game = selectedGame
         state.value = state.value.copy(
             editorPath = "",
             editorName = "",
@@ -868,21 +832,22 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             editorLoading = true,
         )
         viewModelScope.launch {
-            // liveCrc() can read the disc, so keep it off the main thread.
-            val (serial, crc) = withContext(Dispatchers.IO) { bestSerial() to liveCrc() }
-            val name = when {
-                serial != null && crc != null -> "${serial}_$crc.pnach"
-                serial != null -> "$serial.pnach"
-                else -> "patch.pnach"
+            val (serial, crc) = targetFor(game)
+            if (!state.value.editorNew || !stillSelected(game)) return@launch
+            if (serial == null || crc == null) {
+                closeEditor()
+                state.value = state.value.copy(error = I18n.get("patches.target.unverified"))
+                return@launch
             }
-            if (state.value.editorNew) {
+            val name = "${serial}_$crc.pnach"
+            if (state.value.editorNew && stillSelected(game)) {
                 state.value = state.value.copy(
                     editorName = name,
                     editorLoading = false,
                     // A skeleton, so the format is obvious to someone pasting for the first time.
                     // The group header matters: an UNLABELLED patch auto-applies, a labelled one
                     // has to be switched on, and people pasting raw codes expect them to work.
-                    editorText = "gametitle=${MainActivityRuntime.contextGame.value?.title.orEmpty()}\n" +
+                    editorText = "gametitle=${game?.title.orEmpty()}\n" +
                         "\n" +
                         "// Paste codes below. Lines look like:\n" +
                         "//   patch=1,EE,00000000,extended,00000000\n",
@@ -910,6 +875,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      */
     fun saveEditor() {
         val snapshot = state.value
+        if (snapshot.editorLoading || snapshot.installing || snapshot.importing) return
         val path = snapshot.editorPath ?: return
         val text = snapshot.editorText
         val name = snapshot.editorName.trim().ifBlank { "patch.pnach" }
@@ -991,7 +957,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      *  Cheats folder → [Cheats] section, else [Patches]. Only this file's names are
      *  dropped then re-added, so other games' enabled cheats are preserved. Synchronous
      *  so callers can sequence it before reloadPatches. */
-    private fun syncEnableListForFile(file: File) {
+    private fun syncEnableListForFile(file: File, serial: String? = bestSerial()) {
         if (!MainActivityRuntime.nativeReady.value) return
         val cheatsSection = file.parentFile?.name == "cheats"
         val parsed = runCatching {
@@ -1001,7 +967,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         if (all.isEmpty()) return
         val enabled = parsed.filter { it.enabled }
             .mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-        runCatching { NativeApp.setEnabledPatches(cheatsSection, all, enabled, bestSerial()) }
+        runCatching { NativeApp.setEnabledPatches(cheatsSection, all, enabled, serial) }
     }
 
     // syncAllEnableLists() was removed deliberately — see the note in refresh(). Reflecting every

@@ -295,6 +295,9 @@ namespace VMManager
 
 	/// Returns the current frame rate of the virtual machine.
 	float GetFrameRate();
+#ifdef __ANDROID__
+	void SetAndroidFrameCap(u32 fps);
+#endif
 
 	/// Returns the desired vsync mode, depending on the runtime environment.
 	GSVSyncMode GetEffectiveVSyncMode();

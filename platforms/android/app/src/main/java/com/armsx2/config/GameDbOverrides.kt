@@ -211,7 +211,7 @@ object GameDbOverrides {
         while (names.hasNext()) {
             val field = names.next()
             if (field == OFF_KEY || !json.has(field)) continue
-            val moved = contendedKeysMovedBy(field, json, globalJson.opt(field), effective, contended)
+            val moved = keysMovedByAny(field, json, globalJson.opt(field), effective, contended)
             if (moved.isNotEmpty()) out[field] = moved
         }
         return out

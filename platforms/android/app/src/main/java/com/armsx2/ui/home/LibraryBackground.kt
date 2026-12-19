@@ -16,6 +16,7 @@ import com.armsx2.runtime.MainActivityRuntime
  */
 object LibraryBackground {
     private const val PREF = "library.background.uri"
+    private const val PREF_IMAGE = "library.background.lastImageUri"
     private const val PREF_ANIM = "library.background.animated2d"
     private const val PREF_FLURRY = "library.background.flurry"
     private const val PREF_SOLID = "library.background.solid"
@@ -29,6 +30,7 @@ object LibraryBackground {
      */
     private const val PREF_ARMED = "library.saver.armed"
     val uri = mutableStateOf<String?>(null)
+    val savedImageUri = mutableStateOf<String?>(null)
 
     /**
      * Force the lightweight 2D animated background ([LibraryWaveBackground]) even on devices where
@@ -106,14 +108,24 @@ object LibraryBackground {
      * must be commit() rather than apply(): apply() is asynchronous, and the whole point is that
      * the process may be about to die.
      */
-    fun armSaver() {
+    private var saverGeneration = 0L
+    private var armedGeneration = 0L
+
+    @Synchronized
+    fun armSaver(kind: Int): Long {
+        val generation = ++saverGeneration
+        armedGeneration = generation
         runCatching {
-            MainActivityRuntime.prefs.edit().putInt(PREF_ARMED, saverKind.value).commit()
+            MainActivityRuntime.prefs.edit().putInt(PREF_ARMED, kind).commit()
         }
+        return generation
     }
 
-    /** Orderly teardown -- the saver ran without taking the process with it. Idempotent. */
-    fun disarmSaver() {
+    /** An outgoing view must not disarm the marker for its replacement. */
+    @Synchronized
+    fun disarmSaver(generation: Long) {
+        if (generation != armedGeneration) return
+        armedGeneration = 0L
         runCatching { MainActivityRuntime.prefs.edit().remove(PREF_ARMED).apply() }
     }
 
@@ -123,6 +135,7 @@ object LibraryBackground {
         if (loaded) return
         loaded = true
         uri.value = runCatching { MainActivityRuntime.prefs.getString(PREF, null) }.getOrNull()
+        savedImageUri.value = runCatching { MainActivityRuntime.prefs.getString(PREF_IMAGE, null) }.getOrNull() ?: uri.value
         animated2D.value = runCatching { MainActivityRuntime.prefs.getBoolean(PREF_ANIM, false) }.getOrDefault(false)
         flurry.value = runCatching { MainActivityRuntime.prefs.getBoolean(PREF_FLURRY, false) }.getOrDefault(false)
         solid.value = runCatching { MainActivityRuntime.prefs.getBoolean(PREF_SOLID, false) }.getOrDefault(false)
@@ -134,34 +147,47 @@ object LibraryBackground {
         val armed = runCatching { MainActivityRuntime.prefs.getInt(PREF_ARMED, -1) }.getOrDefault(-1)
         if (armed >= 0) {
             crashedSaver.value = armed
-            setFlurry(false)
-            disarmSaver()
+            flurry.value = false
+            MainActivityRuntime.prefs.edit().putBoolean(PREF_FLURRY, false).apply()
+            MainActivityRuntime.prefs.edit().remove(PREF_ARMED).apply()
         }
     }
 
-    fun setAnimated2D(on: Boolean) {
-        animated2D.value = on
-        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_ANIM, on).apply() }
+    fun selectedType(): Int = when {
+        uri.value != null -> 1
+        solid.value -> 2
+        flurry.value -> 4 + saverKind.value.coerceIn(0, 6)
+        animated2D.value -> 3
+        else -> 0
     }
 
-    fun setSolid(on: Boolean) {
-        solid.value = on
-        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_SOLID, on).apply() }
-    }
-
-    fun setFlurry(on: Boolean) {
-        flurry.value = on
-        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_FLURRY, on).apply() }
+    /** Default, image, solid, simple animation, then the seven native effects. */
+    fun selectType(type: Int) {
+        require(type in 0..10 && (type != 1 || savedImageUri.value != null))
+        val image = if (type == 1) savedImageUri.value else null
+        val kind = if (type >= 4) type - 4 else saverKind.value
+        // Persist the choice in a single transaction. Old files with overlapping flags still
+        // resolve using their original precedence, until the user explicitly picks a type.
+        MainActivityRuntime.prefs.edit().apply {
+            if (image == null) remove(PREF) else putString(PREF, image)
+            savedImageUri.value?.let { putString(PREF_IMAGE, it) } ?: remove(PREF_IMAGE)
+            putBoolean(PREF_SOLID, type == 2)
+            putBoolean(PREF_ANIM, type == 3)
+            putBoolean(PREF_FLURRY, type >= 4)
+            putInt(PREF_SAVER_KIND, kind)
+        }.apply()
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            uri.value = image
+            solid.value = type == 2
+            animated2D.value = type == 3
+            flurry.value = type >= 4
+            saverKind.value = kind
+        }
     }
 
     fun setFlurryPreset(preset: Int) {
         flurryPreset.value = preset
         runCatching { MainActivityRuntime.prefs.edit().putInt(PREF_FLURRY_PRESET, preset).apply() }
-    }
-
-    fun setSaverKind(kind: Int) {
-        saverKind.value = kind
-        runCatching { MainActivityRuntime.prefs.edit().putInt(PREF_SAVER_KIND, kind).apply() }
     }
 
     fun setRssPreset(preset: Int) {
@@ -182,16 +208,21 @@ object LibraryBackground {
         else -> SaverSpec.Flurry(flurryPreset.value)
     }
 
-    fun set(context: Context, value: Uri) {
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(value, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        uri.value = value.toString()
-        runCatching { MainActivityRuntime.prefs.edit().putString(PREF, value.toString()).apply() }
+    fun set(context: Context, value: Uri): Boolean {
+        if (!runCatching {
+                context.contentResolver.takePersistableUriPermission(value, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.contentResolver.openInputStream(value)?.use { it.read() >= 0 } == true
+            }.getOrDefault(false)) return false
+        savedImageUri.value = value.toString()
+        selectType(1)
+        return true
     }
 
-    fun clear() {
-        uri.value = null
-        runCatching { MainActivityRuntime.prefs.edit().remove(PREF).apply() }
+    /** Forget the image only when the player explicitly clears it. */
+    fun clearImage() {
+        val wasActive = selectedType() == 1
+        savedImageUri.value = null
+        if (wasActive) selectType(0)
+        else MainActivityRuntime.prefs.edit().remove(PREF_IMAGE).apply()
     }
 }

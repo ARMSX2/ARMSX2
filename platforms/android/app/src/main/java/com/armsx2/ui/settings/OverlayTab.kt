@@ -172,45 +172,7 @@ fun OverlayTab(state: MutableState<Settings>) {
             SettingsDivider()
         }
 
-        ToggleRow(str("overlay.toggle.gpuUsage"), s.osd.osdShowGpu, field = "osdShowGpu") {
-            apply(s.copy(osd = s.osd.copy(osdShowGpu = it)))
-        }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.cpuUsage"), s.osd.osdShowCpu, field = "osdShowCpu") { apply(s.copy(osd = s.osd.copy(osdShowCpu = it))) }
-        // Device temperatures (Cotcho). Not a core setting like the rows around it: the core has
-        // no way to read a temperature, so the app polls and pushes the values in. Off by
-        // default — it is a sysfs read on a timer.
-        run {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            ToggleRow(str("osd.temps"), com.armsx2.Thermals.osdEnabled.value) {
-                com.armsx2.Thermals.setOsdEnabled(ctx, it)
-            }
-        }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.fps"), s.osd.osdShowFps, field = "osdShowFps") { apply(s.copy(osd = s.osd.copy(osdShowFps = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.vps"), s.osd.osdShowVps, field = "osdShowVps") { apply(s.copy(osd = s.osd.copy(osdShowVps = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.emulationSpeed"), s.osd.osdShowSpeed, field = "osdShowSpeed") { apply(s.copy(osd = s.osd.copy(osdShowSpeed = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.internalResolution"), s.osd.osdShowResolution, field = "osdShowResolution") { apply(s.copy(osd = s.osd.copy(osdShowResolution = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.gsStatistics"), s.osd.osdShowGsStats, field = "osdShowGsStats") { apply(s.copy(osd = s.osd.copy(osdShowGsStats = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.frameTimesGraph"), s.osd.osdShowFrameTimes, field = "osdShowFrameTimes") { apply(s.copy(osd = s.osd.copy(osdShowFrameTimes = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.hardwareInfo"), s.osd.osdShowHardwareInfo, field = "osdShowHardwareInfo") { apply(s.copy(osd = s.osd.copy(osdShowHardwareInfo = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.gpuPipelineStats"), s.osd.osdShowGpuStats, field = "osdShowGpuStats") { apply(s.copy(osd = s.osd.copy(osdShowGpuStats = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.emulatorVersion"), s.osd.osdShowVersion, field = "osdShowVersion") { apply(s.copy(osd = s.osd.copy(osdShowVersion = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.settingsSummary"), s.osd.osdShowSettings, field = "osdShowSettings") { apply(s.copy(osd = s.osd.copy(osdShowSettings = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.controlInputs"), s.osd.osdShowInputs, field = "osdShowInputs") { apply(s.copy(osd = s.osd.copy(osdShowInputs = it))) }
-        SettingsDivider()
-        ToggleRow(str("overlay.toggle.onScreenNotifications"), s.osd.osdShowMessages, field = "osdShowMessages") { apply(s.copy(osd = s.osd.copy(osdShowMessages = it))) }
-        SettingsDivider()
+        CustomOverlayRows(state)
         // Android hotkey pop-ups (Fast-Forward on/off, etc.) — separate from the emulator
         // OSD, pref-backed. Cancel-previous already stops them stacking; this switches
         // them off entirely for heavy fast-forward users.
@@ -237,4 +199,49 @@ fun OverlayTab(state: MutableState<Settings>) {
             runCatching { kr.co.iefriends.pcsx2.NativeApp.setFreeSoftwareNotice(it) }
         }
     }
+}
+
+@Composable
+internal fun CustomOverlayRows(state: MutableState<Settings>) {
+    val s = state.value
+    fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
+    ToggleRow(str("overlay.toggle.gpuUsage"), s.osd.osdShowGpu, field = "osdShowGpu") {
+        apply(s.copy(osd = s.osd.copy(osdShowGpu = it)))
+    }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.cpuUsage"), s.osd.osdShowCpu, field = "osdShowCpu") { apply(s.copy(osd = s.osd.copy(osdShowCpu = it))) }
+    // Device temperatures (Cotcho). Not a core setting like the rows around it: the core has
+    // no way to read a temperature, so the app polls and pushes the values in. Off by
+    // default — it is a sysfs read on a timer.
+    run {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        ToggleRow(str("osd.temps"), com.armsx2.Thermals.osdEnabled.value) {
+            com.armsx2.Thermals.setOsdEnabled(ctx, it)
+        }
+    }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.fps"), s.osd.osdShowFps, field = "osdShowFps") { apply(s.copy(osd = s.osd.copy(osdShowFps = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.vps"), s.osd.osdShowVps, field = "osdShowVps") { apply(s.copy(osd = s.osd.copy(osdShowVps = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.emulationSpeed"), s.osd.osdShowSpeed, field = "osdShowSpeed") { apply(s.copy(osd = s.osd.copy(osdShowSpeed = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.internalResolution"), s.osd.osdShowResolution, field = "osdShowResolution") { apply(s.copy(osd = s.osd.copy(osdShowResolution = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.gsStatistics"), s.osd.osdShowGsStats, field = "osdShowGsStats") { apply(s.copy(osd = s.osd.copy(osdShowGsStats = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.frameTimesGraph"), s.osd.osdShowFrameTimes, field = "osdShowFrameTimes") { apply(s.copy(osd = s.osd.copy(osdShowFrameTimes = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.hardwareInfo"), s.osd.osdShowHardwareInfo, field = "osdShowHardwareInfo") { apply(s.copy(osd = s.osd.copy(osdShowHardwareInfo = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.gpuPipelineStats"), s.osd.osdShowGpuStats, field = "osdShowGpuStats") { apply(s.copy(osd = s.osd.copy(osdShowGpuStats = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.emulatorVersion"), s.osd.osdShowVersion, field = "osdShowVersion") { apply(s.copy(osd = s.osd.copy(osdShowVersion = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.settingsSummary"), s.osd.osdShowSettings, field = "osdShowSettings") { apply(s.copy(osd = s.osd.copy(osdShowSettings = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.controlInputs"), s.osd.osdShowInputs, field = "osdShowInputs") { apply(s.copy(osd = s.osd.copy(osdShowInputs = it))) }
+    SettingsDivider()
+    ToggleRow(str("overlay.toggle.onScreenNotifications"), s.osd.osdShowMessages, field = "osdShowMessages") { apply(s.copy(osd = s.osd.copy(osdShowMessages = it))) }
+    SettingsDivider()
 }

@@ -75,7 +75,7 @@ fun ControllerPreviewScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
+internal fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
     GlassPanel(modifier, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val name = ControllerPreviewState.deviceName.value

@@ -2174,21 +2174,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFpsCap(JNIEnv *env, jclass clazz,
     // No RetroAchievements guard needed: capping the present rate is not a
     // slowdown (game logic still advances in real time), so hardcore is fine.
     const u32 fps = (p_fps > 0) ? static_cast<u32>(std::min(p_fps, 1000)) : 0u;
-    u64 interval = 0;
-    if (fps > 0)
-    {
-        // Arbitrary present-rate cap: present at most once per (1/fps) seconds. The
-        // GS-thread accumulator pacer (GSRenderer::VSync) holds this average rate
-        // for ANY target (e.g. 47/55 for per-game golden-spot tuning), not just
-        // whole divisions of the source. Capping at/above the game's own rate
-        // can't drop frames (the source produces no more), so treat that as off.
-        const double native = static_cast<double>(VMManager::GetFrameRate()); // ~59.94 / 50
-        if (static_cast<double>(fps) < native - 0.5)
-            interval = static_cast<u64>(static_cast<double>(GetTickFrequency()) / static_cast<double>(fps));
-        // else interval stays 0 → off (no effective cap)
-    }
-    GSSetMaxPresentFps(fps, interval);
-    Console.WriteLnFmt("@@ANDROID_FPSCAP@@ fps={} interval_ticks={}", fps, interval);
+    VMManager::SetAndroidFrameCap(fps);
 }
 
 extern "C"

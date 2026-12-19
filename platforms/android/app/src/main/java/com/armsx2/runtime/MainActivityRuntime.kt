@@ -429,6 +429,61 @@ open class MainActivityRuntime : ComponentActivity() {
         // hotkey. Quick Save/Load State hotkeys read this so users aren't pinned
         // to slot 0.
         val currentSaveSlot = androidx.compose.runtime.mutableIntStateOf(0)
+        val quickStateRevision = androidx.compose.runtime.mutableIntStateOf(0)
+        val rotateQuickStates by lazy {
+            androidx.compose.runtime.mutableStateOf(prefs.getBoolean("rotateQuickStates", false))
+        }
+
+        // Numbered slots use native indices 0–9; index 10 is the separate history choice.
+        fun quickSlotChoice(): Int = if (rotateQuickStates.value) 10 else currentSaveSlot.intValue
+
+        fun selectQuickSlot(choice: Int) {
+            require(choice in 0..10)
+            if (choice < 10) currentSaveSlot.intValue = choice
+            rotateQuickStates.value = choice == 10
+            prefs.edit().putBoolean("rotateQuickStates", choice == 10).apply()
+        }
+
+        fun cycleQuickSlot(step: Int) {
+            selectQuickSlot(((quickSlotChoice() + step) % 11 + 11) % 11)
+        }
+
+        // Each successful write has its own directory. The basename stays compatible
+        // with the native game-identity check without using any numbered manual slot.
+        private fun quickHistoryRoot(): java.io.File? {
+            val slot = NativeApp.getGamePathSlot(0)?.let { java.io.File(it) } ?: return null
+            return java.io.File(slot.parentFile, "quick-history/" + slot.name)
+        }
+
+        fun latestQuickState(): java.io.File? = quickHistoryFiles().firstOrNull()
+
+        fun quickHistoryFiles(): List<java.io.File> {
+            val root = quickHistoryRoot() ?: return emptyList()
+            return root.listFiles().orEmpty()
+                .filter { it.isDirectory && it.name.toLongOrNull() != null }
+                .sortedByDescending { it.name.toLong() }
+                .map { java.io.File(it, root.name) }
+                .filter { it.isFile }
+        }
+
+        private fun writeQuickHistory(): Boolean {
+            val root = quickHistoryRoot() ?: return false
+            if (!root.isDirectory && !root.mkdirs()) return false
+            val sequence = maxOf(System.currentTimeMillis(),
+                (root.listFiles().orEmpty().mapNotNull { it.name.toLongOrNull() }.maxOrNull() ?: 0L) + 1)
+            val pending = java.io.File(root, "pending-" + java.util.UUID.randomUUID())
+            if (!pending.mkdir()) return false
+            try {
+                val file = java.io.File(pending, root.name)
+                if (!NativeApp.saveStateToPath(file.absolutePath) || !file.isFile || file.length() == 0L)
+                    return false
+                if (!pending.renameTo(java.io.File(root, sequence.toString()))) return false
+                quickHistoryFiles().drop(3).forEach { it.parentFile?.deleteRecursively() }
+                return true
+            } finally {
+                if (pending.exists()) pending.deleteRecursively()
+            }
+        }
 
         /** How long [waitForDataRoot] keeps checking an unreachable data folder before asking:
          *  10 tries, one second apart. */
@@ -3832,8 +3887,12 @@ open class MainActivityRuntime : ComponentActivity() {
                 } else if (event.action == KeyEvent.ACTION_UP) {
                     // Released before a second button arrived → single-button bind.
                     if (buf.size == 1 && buf.contains(kc)) {
-                        ControllerMappings.bindHotkey(capturing, buf[0])
-                        ControllerMappings.endHotkeyCapture()
+                        if (ControllerMappings.requiresHotkeyChord(capturing)) {
+                            buf.clear()
+                        } else {
+                            ControllerMappings.bindHotkey(capturing, buf[0])
+                            ControllerMappings.endHotkeyCapture()
+                        }
                     }
                 }
             }
@@ -4074,7 +4133,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // column is walked with Up/Down (Right steps into the content pane); the
             // content pane's controls are SettingsControllerNav registry items that
             // move()/confirm() drive. L1/R1 cycle tabs from anywhere; Y jumps to the
-            // Options tab; B backs out (content → tabs → resume). Edge-triggered.
+            // All Settings; B backs out (content → tabs → resume). Edge-triggered.
             val emu = com.armsx2.ui.emulation.EmulationMenuInputController
             val down = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
             val handled = when (kc) {
@@ -4084,7 +4143,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) emu.move(0, 1); true }
                 KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) emu.tab(-1); true }
                 KeyEvent.KEYCODE_BUTTON_R1 -> { if (down) emu.tab(1); true }
-                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.open(com.armsx2.ui.emulation.EmulationMenuTab.Options); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.openSettings(); true }
                 KeyEvent.KEYCODE_BUTTON_A,
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
@@ -4382,7 +4441,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     return true
                 }
                 ControllerMappings.SysHotkey.ACHIEVEMENTS -> {
-                    if (down) com.armsx2.ui.emulation.EmulationMenuInputController.open(com.armsx2.ui.emulation.EmulationMenuTab.Achievements)
+                    if (down) com.armsx2.ui.emulation.EmulationMenuInputController.openAchievements()
                     return true
                 }
                 ControllerMappings.SysHotkey.CLOSE_GAME -> {
@@ -4679,6 +4738,29 @@ open class MainActivityRuntime : ComponentActivity() {
 
     fun loadState(onLoaded: (() -> Unit)? = null) = quickState(currentSaveSlot.value, saving = false, onLoaded)
 
+    // The pause menu passes the target displayed when the player pressed the action.
+    // Recheck it on the worker before touching disk.
+    fun quickStateFromMenu(
+        slot: Int,
+        rotate: Boolean,
+        saving: Boolean,
+        gameSlotPath: String,
+        expectedPath: String?,
+        expectedStamp: Long,
+        expectedSize: Long,
+        onLoaded: (() -> Unit)? = null,
+    ) {
+        quickState(slot, saving, onLoaded, allowRotation = rotate, explicitRotation = rotate,
+            targetStillValid = {
+                val currentPath = NativeApp.getGamePathSlot(slot)
+                val file = if (rotate) latestQuickState()
+                    else currentPath?.let { java.io.File(it) }?.takeIf { it.isFile }
+                currentPath == gameSlotPath && file?.absolutePath == expectedPath &&
+                    (file?.lastModified() ?: 0L) == expectedStamp &&
+                    (file?.length() ?: 0L) == expectedSize
+            })
+    }
+
     /**
      * Saves to or loads from [slot] on a thread of its own, for the hotkeys, the on-screen and
      * second-screen buttons and the menu. One at a time, so a held hotkey cannot start a new save
@@ -4691,17 +4773,25 @@ open class MainActivityRuntime : ComponentActivity() {
      * the main thread after a successful load. Check whether the game runs before each job starts,
      * since even a refused load can park it briefly.
      */
-    private fun quickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)? = null) {
+    private fun quickState(
+        slot: Int,
+        saving: Boolean,
+        onLoaded: (() -> Unit)? = null,
+        allowRotation: Boolean = true,
+        explicitRotation: Boolean? = null,
+        targetStillValid: (() -> Boolean)? = null,
+    ) {
         val session = quickStateSession
         runOnUiThread {
             if (session !== quickStateSession || blockedByHardcore()) return@runOnUiThread
             quickStates.request(slot, saving) {
-                runQuickState(slot, saving, onLoaded, session)
+                runQuickState(slot, saving, onLoaded, session, explicitRotation ?: (allowRotation && rotateQuickStates.value), targetStillValid)
             }
         }
     }
 
-    private fun runQuickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)?, session: Any) {
+    private fun runQuickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)?, session: Any,
+                              rotate: Boolean, targetStillValid: (() -> Boolean)?) {
         fun current() = vmRunLoopActive && !vmStopInProgress && session === quickStateSession
         fun active() = current() && instance === this && !isFinishing &&
             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
@@ -4714,7 +4804,13 @@ open class MainActivityRuntime : ComponentActivity() {
             var ok = false
             try {
                 fun attempt() = current() && runCatching {
-                    if (saving) NativeApp.saveStateToSlot(slot) else NativeApp.loadStateFromSlot(slot)
+                    if (targetStillValid?.invoke() == false) return@runCatching false
+                    when {
+                        rotate && saving -> writeQuickHistory()
+                        rotate -> latestQuickState()?.let { NativeApp.loadStateFromFile(it.absolutePath) == 1 } ?: false
+                        saving -> NativeApp.saveStateToSlot(slot)
+                        else -> NativeApp.loadStateFromSlot(slot)
+                    }
                 }.getOrDefault(false)
                 fun cardBusy() = runCatching { NativeApp.isMemcardBusy() }.getOrDefault(false)
                 ok = attempt()
@@ -4742,7 +4838,10 @@ open class MainActivityRuntime : ComponentActivity() {
             // Resume/dismiss only AFTER the load lands. The caller used to resume
             // immediately, which raced the async load (the menu resumed the VM before
             // the state was restored) — that's why "Load" appeared to do nothing.
-            if (!saving && ok && onLoaded != null) runOnUiThread { if (active()) onLoaded() }
+            if (ok) runOnUiThread {
+                if (current()) quickStateRevision.intValue++
+                if (!saving && active()) onLoaded?.invoke()
+            }
         }
     }
 
@@ -4758,14 +4857,15 @@ open class MainActivityRuntime : ComponentActivity() {
     private fun fireSlotHotkey(h: ControllerMappings.SysHotkey) {
         val slot = ControllerMappings.slotForHotkey(h)
         if (slot < 0) return
-        currentSaveSlot.value = slot
-        quickState(slot, saving = ControllerMappings.isSaveSlotHotkey(h))
+        selectQuickSlot(slot)
+        quickState(slot, saving = ControllerMappings.isSaveSlotHotkey(h), allowRotation = false)
     }
 
     private fun cycleSaveSlot(step: Int = 1) {
-        val next = ((currentSaveSlot.value + step) % 10 + 10) % 10
-        currentSaveSlot.value = next
-        android.widget.Toast.makeText(this, "Save slot $next", android.widget.Toast.LENGTH_SHORT).show()
+        cycleQuickSlot(step)
+        val label = if (rotateQuickStates.value) com.armsx2.i18n.I18n.get("savestate.quick.rotate")
+            else com.armsx2.i18n.I18n.get("savestate.quick.slot").format(currentSaveSlot.intValue + 1)
+        android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Step the internal resolution multiplier up/down (1x..5x), apply live, and
@@ -5539,6 +5639,7 @@ open class MainActivityRuntime : ComponentActivity() {
         val onHome = nav.route.value == com.armsx2.navigation.AppRoute.Home
         when {
             nav.drawerOpen.value -> nav.drawerOpen.value = false
+            com.armsx2.ui.settingshub.SettingsCategoryNav.back?.invoke() == true -> return
             WindowImpl.inGameScreen.value != null -> WindowImpl.dismissInGameScreen()
             WindowImpl.showLibrary.value && !onHome -> nav.back()
             WindowImpl.showLibrary.value -> WindowImpl.showLibrary.value = false
@@ -6189,7 +6290,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.GYRO_RECENTER -> recenterGyro()
             ControllerMappings.SysHotkey.RES_UP -> stepResolution(1)
             ControllerMappings.SysHotkey.RES_DOWN -> stepResolution(-1)
-            ControllerMappings.SysHotkey.ACHIEVEMENTS -> com.armsx2.ui.emulation.EmulationMenuInputController.open(com.armsx2.ui.emulation.EmulationMenuTab.Achievements)
+            ControllerMappings.SysHotkey.ACHIEVEMENTS -> com.armsx2.ui.emulation.EmulationMenuInputController.openAchievements()
             ControllerMappings.SysHotkey.CLOSE_GAME -> confirmCloseGame(quit = false)
             ControllerMappings.SysHotkey.QUIT_APP -> confirmCloseGame(quit = true)
             ControllerMappings.SysHotkey.CLOSE_GAME_NOW -> closeGameNow(quit = false)
@@ -6213,6 +6314,7 @@ open class MainActivityRuntime : ComponentActivity() {
      *  owns them; analog codes (110-123) stay proportional; others are thresholded. */
     private fun emitCustom(code: Int, mag: Float, port: Int, srcLeft: Boolean, deviceId: Int, dir: ControllerMappings.StickDir) {
         ControllerMappings.hotkeyForStickCode(code)?.let { hk ->
+            if (ControllerMappings.requiresHotkeyChord(hk)) return
             // Distinguish custom assignments from Hotkeys-tab directions.
             val key = -ControllerMappings.stickHotkeyKeyCode(srcLeft, dir)
             val pressed = mag > STICK_DIGITAL_THRESHOLD
