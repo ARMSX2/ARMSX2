@@ -187,6 +187,8 @@ namespace PineDebug::Run
 					row.AddMember("compiled", ev.compiled, a);
 					row.AddMember("translation", ev.translation, a);
 					row.AddMember("slot", ev.slot, a);
+					if (ev.expected == PineCode::JR_RA)
+						row.AddMember("returnAddress", hex(ev.returnAddress), a);
 					if (ev.completed)
 						row.AddMember("successor", hex(ev.successor), a);
 				}

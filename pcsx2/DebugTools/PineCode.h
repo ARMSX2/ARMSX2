@@ -9,6 +9,8 @@
 
 namespace PineCode
 {
+	constexpr u32 JR_RA = 0x03e00008;
+
 	struct Word
 	{
 		u32 addr, word; // Physical EE RAM address and approved opcode.
@@ -17,10 +19,15 @@ namespace PineCode
 	struct Event
 	{
 		u32 addr, expected, pc, word, successor;
+		u32 returnAddress; // Captured before JR. Both it and its slot retire at this successor.
 		u64 cycle;
 		u32 visits, translation; // Completed visits. Translation is zero for the interpreter.
 		bool compiled, slot, dispatched, completed;
 	};
+
+	// One complete, image-covered change. A return and its NOP slot must belong
+	// to the same change. The caller separately compares originals before writing.
+	bool ValidateEdit(u32 address, std::span<const u8> before, std::span<const u8> after);
 
 	// CPU thread only. Install before instrumenting the edited image. Invalidate
 	// translations on plan changes and keep the image guard through execution.

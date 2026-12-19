@@ -774,6 +774,8 @@ namespace PineDebug
 							if (PineOrder::Supported())
 								caps.PushBack("cleanPage", alloc);
 							caps.PushBack("code.immediate", alloc);
+							caps.PushBack("code.alu", alloc);
+							caps.PushBack("code.stub", alloc);
 							caps.PushBack("code.execution", alloc);
 						}
 					}
@@ -1342,11 +1344,15 @@ namespace PineDebug
 				if (!SameMapping(span.base, size))
 					return Discard("unmapped");
 				std::memcpy(span.expected.data(), eeMem->Main + span.base, size);
-				const auto prior = s_machine.executed.find(span.base);
-				const bool witnessed = size == 4 && prior != s_machine.executed.end() &&
-					std::memcmp(span.expected.data(), &prior->second, 4) == 0;
-				if (!witnessed && !Checkpoint::IsOriginalCode(span.base, size))
-					return Discard("wrongImage");
+				if (Checkpoint::IsOriginalCode(span.base, size))
+					continue;
+				for (u32 offset = 0; offset < size; offset += 4)
+				{
+					const auto prior = s_machine.executed.find(span.base + offset);
+					if (prior == s_machine.executed.end() ||
+						std::memcmp(span.expected.data() + offset, &prior->second, 4))
+						return Discard("wrongImage");
+				}
 			}
 			s_machine.image = std::move(image);
 			s_machine.base = ImageDigest();
@@ -1398,16 +1404,8 @@ namespace PineDebug
 				});
 				if (!covered)
 					return "unsafe";
-				// Permit immediate changes preserving opcode, registers, control flow and delay slot.
-				for (u32 i = 0; i < size; i += 4)
-				{
-					u32 before, after;
-					std::memcpy(&before, change.before.data() + i, 4);
-					std::memcpy(&after, change.after.data() + i, 4);
-					const u32 op = before >> 26;
-					if ((before >> 16) != (after >> 16) || (op != 9 && op != 12 && op != 13 && op != 14 && op != 15))
-						return "unsafe";
-				}
+				if (!PineCode::ValidateEdit(change.address, change.before, change.after))
+					return "unsafe";
 			}
 			return nullptr;
 		}
