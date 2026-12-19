@@ -168,7 +168,7 @@ void ControllerBindingWidget::onTypeChanged()
 	}
 
 	updateHeaderToolButtons();
-	QtUtils::InstallSettingsWheelFilter(this);
+	QtUtils::IgnoreWheelUnlessFocused(this);
 
 	// no need to do this on first init, only changes
 	if (!is_initializing)
@@ -1173,7 +1173,7 @@ void USBDeviceWidget::populatePages()
 	}
 
 	updateHeaderToolButtons();
-	QtUtils::InstallSettingsWheelFilter(this);
+	QtUtils::IgnoreWheelUnlessFocused(this);
 }
 
 void USBDeviceWidget::onTypeChanged()

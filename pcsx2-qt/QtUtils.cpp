@@ -360,23 +360,22 @@ namespace QtUtils
 		QObject::connect(slider, &QSlider::valueChanged, label, std::move(update_label));
 	}
 
-	class SettingsWheelFilter final : public QObject
+	class WheelUnlessFocusedFilter final : public QObject
 	{
 	public:
-		explicit SettingsWheelFilter(QObject* parent)
+		explicit WheelUnlessFocusedFilter(QObject* parent)
 			: QObject(parent)
 		{
 		}
 
 	protected:
-		bool eventFilter(QObject*, QEvent* event) override
+		bool eventFilter(QObject* object, QEvent* event) override
 		{
-			if (event->type() != QEvent::Wheel)
+			if (event->type() != QEvent::Wheel || static_cast<QWidget*>(object)->hasFocus())
 				return false;
 
 			// shift + wheel scrolls the settings help text
-			if ((static_cast<QWheelEvent*>(event)->modifiers() & Qt::ShiftModifier) ||
-				Host::GetBaseBoolSettingValue("UI", "AllowMouseWheelChanges", DEFAULT_ALLOW_WHEEL))
+			if (static_cast<QWheelEvent*>(event)->modifiers() & Qt::ShiftModifier)
 				return false;
 
 			// let the scroll area have it
@@ -385,9 +384,9 @@ namespace QtUtils
 		}
 	};
 
-	void InstallSettingsWheelFilter(QWidget* widget)
+	void IgnoreWheelUnlessFocused(QWidget* widget)
 	{
-		static SettingsWheelFilter* filter = new SettingsWheelFilter(qApp);
+		static WheelUnlessFocusedFilter* filter = new WheelUnlessFocusedFilter(qApp);
 
 		for (QWidget* child : widget->findChildren<QWidget*>())
 		{
