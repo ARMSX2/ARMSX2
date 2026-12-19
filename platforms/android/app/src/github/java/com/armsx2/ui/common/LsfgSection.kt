@@ -199,10 +199,23 @@ fun LsfgSection(
             label = str("perf.lsfg.model.label"),
             options = listOf(str("perf.lsfg.model.lsfg31"), str("perf.lsfg.model.lsfg4")),
             selectedIndex = model.coerceIn(0, 1),
-            description = if (hasLsfg4 || model != 1) str("perf.lsfg.model.description")
+            // PS2 Mode shows only the row's own text, so there the warning rides in the description.
+            description = if (hasLsfg4 || model != 1 || com.armsx2.ui.ps2.LocalPs2Collector.current == null)
+                              str("perf.lsfg.model.description")
                           else str("perf.lsfg.model.description") + "\n\n" + str("perf.lsfg.model.unavailable"),
             field = "lsfgModel",
         ) { index -> onModel(index) }
+        // LSFG 4 picked with a DLL from before Lossless Scaling 3.3: said under the row, in red, so
+        // it is seen without opening the description. The core runs LSFG 3.1 meanwhile.
+        if (!hasLsfg4 && model == 1 && path.isNotBlank() && com.armsx2.ui.ps2.LocalPs2Collector.current == null) {
+            Text(
+                str("perf.lsfg.model.unavailable"),
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
 
         SettingsDivider()
         // Adaptive pacing. Stored as a concrete Hz because the native pacer needs a number, but
