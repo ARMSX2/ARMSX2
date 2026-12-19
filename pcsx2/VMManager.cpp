@@ -34,6 +34,7 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "PINE.h"
+#include "DebugTools/PineEntry.h"
 #include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PineSession.h"
@@ -1199,6 +1200,7 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 
 	if (Arcade::IsActive())
 		ApplyArcadeSessionSettings(si);
+	PineDebug::Entry::Internal::ApplySettings();
 }
 
 // What an arcade board is, laid over the player's settings for as long as its game runs. Nothing is
@@ -4594,6 +4596,14 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 	ClearCPUExecutionCaches();
 
 	R5900SymbolImporter.OnElfLoadedInMemory();
+
+	if (PineDebug::Entry::Internal::OnEntryCompiling())
+	{
+		s_frame_advance_count = 0; // Cancel the runner's boot timeout before resuming from entry.
+		// The BIOS has finished reading the one file allowed through host:.
+		// Revoke that exception before letting guest code run.
+		s_elf_override.clear();
+	}
 }
 
 void VMManager::Internal::VSyncOnCPUThread()
@@ -5419,8 +5429,8 @@ void VMManager::UpdateInhibitScreensaver(bool inhibit)
 
 void VMManager::SaveSessionTime(const std::string& prev_serial)
 {
-	// Don't save time when running dumps, just messes up your list.
-	if (GSDumpReplayer::IsReplayingDump())
+	// A debugger runner or dump replay must not change the player's history.
+	if (PineDebug::Entry::Internal::IsRunner() || GSDumpReplayer::IsReplayingDump())
 		return;
 
 	if (!prev_serial.empty())

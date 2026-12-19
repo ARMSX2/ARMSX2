@@ -10,6 +10,7 @@
 #include "DebugTools/PineRegister.h"
 #include "DebugTools/PineArtifacts.h"
 #include "DebugTools/PineCheckpoint.h"
+#include "DebugTools/PineEntry.h"
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PinePacket.h"
 #include "DebugTools/PineImage.h"
@@ -591,7 +592,17 @@ namespace PineDebug
 				if (Stopped())
 				{
 					Put("at", Token());
-					if (s_machine.step)
+					if (const auto* entry = Entry::Get())
+					{
+						Put("reason", "entry");
+						Put("cpu", "ee");
+						Put("pc", Word(entry->pc));
+						Put("word", Word(entry->word));
+						Put("entryCrc", Word(entry->crc));
+						Put("cycle", std::to_string(entry->cycle));
+						Put("engine", entry->compiled ? "arm64" : "interpreter");
+					}
+					else if (s_machine.step)
 					{
 						const auto& step = *s_machine.step;
 						Put("reason", step.exception ? "exception" : step.uncertain ? "uncertain" : "step");
@@ -725,6 +736,8 @@ namespace PineDebug
 					 "threads", "breakpoints", "pause", "resume", "close", "assemble", "evaluate", "modules", "variables",
 					 "function", "readLocal", "read.sequence"})
 				caps.PushBack(reply.Str(cap), alloc);
+			if (Entry::Get())
+				caps.PushBack("entry", alloc);
 			if (disposable)
 			{
 				for (const char* cap : {"write", "undo", "setRegister", "setPC", "register.mask"})
@@ -1446,6 +1459,7 @@ namespace PineDebug
 				ResetGuards();
 				mmap_ResetBlockTracking();
 			}
+			Entry::Clear();
 			s_suppress_persistence.store(true, std::memory_order_release);
 			for (const auto& change : edit.changes)
 			{
@@ -1764,6 +1778,7 @@ namespace PineDebug
 	{
 		if (!paused)
 		{
+			Entry::Clear();
 			// Once execution resumes the same bytes may belong to a new guest write.
 			s_machine.witness.reset();
 			if (s_machine.edit)
@@ -1826,7 +1841,7 @@ namespace PineDebug
 
 	bool Dirty()
 	{
-		return s_suppress_persistence.load(std::memory_order_acquire);
+		return Entry::Internal::Requested() || s_suppress_persistence.load(std::memory_order_acquire);
 	}
 
 	void Cleanup()
@@ -1858,6 +1873,7 @@ namespace PineDebug
 
 	void Reset()
 	{
+		Entry::Clear();
 		if (s_machine.trial)
 			PadScript::StopScript();
 		if (PineRetire::Guarded())

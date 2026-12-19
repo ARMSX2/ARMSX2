@@ -85,6 +85,7 @@
 #include "pcsx2/VMManager.h"
 #include "pcsx2/PINE.h"
 #include "pcsx2/DebugTools/PineCheckpoint.h"
+#include "pcsx2/DebugTools/PineEntry.h"
 #include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/DebugTools/PineRun.h"
 #include "pcsx2/VUmicro.h"
@@ -1006,7 +1007,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               to be architecturally transparent must NOT change the EE-RAM trajectory before the\n");
 	std::fprintf(stderr, "               baseline control floor breaks; the first such divergence (with ReportMemDiff at it) is a\n");
 	std::fprintf(stderr, "               misfire (e.g. the Burnout-3 WaitLoop timeout-loop skip). Diffs EE main RAM + scratchpad.\n");
-	std::fprintf(stderr, "  --serve:     Load the checkpoint paused and service PINE requests until shutdown.\n");
+	std::fprintf(stderr, "  --serve:     Serve PINE paused at --savestate, or at the first instruction of --iso <disc or ELF>.\n");
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
@@ -1868,9 +1869,19 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 	if (s_savestate_path.empty())
 	{
 		// --dump-config can run without a state (it then dumps the boot-time config).
-		// --mkstate can cold-boot the disc to CREATE the first state. Every other mode
-		// replays state.
-		if (s_mode != RunMode::DumpConfig && s_mode != RunMode::MkState)
+		// --mkstate and --serve can cold-boot a disc or executable.
+		if (s_mode == RunMode::Serve)
+		{
+			if (VMManager::IsElfFileName(s_iso_path))
+				s_iso_path = Path::RealPath(s_iso_path);
+			if (s_no_disc || (!VMManager::IsDiscFileName(s_iso_path) && !VMManager::IsElfFileName(s_iso_path)))
+			{
+				Console.Error("--serve without --savestate requires --iso <disc or ELF>.");
+				return false;
+			}
+			params.fast_boot = true;
+		}
+		else if (s_mode != RunMode::DumpConfig && s_mode != RunMode::MkState)
 		{
 			Console.Error("No savestate provided (use --savestate <file>).");
 			return false;
@@ -2178,7 +2189,7 @@ void EERunner::SettingsOverride()
 
 	if (s_mode == RunMode::Serve)
 	{
-		// Bind only after the checkpoint is loaded. A debug run must not use a player's cards.
+		// Bind only after reaching the initial stop. A debug run must not use a player's cards.
 		s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", false);
 		s_settings_interface.SetBoolValue("EmuCore", "HostFs", false);
 		s_settings_interface.SetBoolValue("DEV9/Hdd", "HddEnable", false);
@@ -5971,16 +5982,37 @@ static int RunLiveRun()
 #define main real_main
 #endif
 
-static int ServeCheckpoint()
+static int ServePausedVM()
 {
-	Error error;
-	if (!PineDebug::Checkpoint::Register(s_savestate_path, &error) || !PineDebug::Checkpoint::Reload(&error))
+	if (s_savestate_path.empty())
 	{
-		Console.ErrorFmt("Cannot load checkpoint: {}", error.GetDescription());
-		return EXIT_FAILURE;
+		if (!PineDebug::Entry::Arm())
+		{
+			Console.Error("Cannot arm a clean executable entry stop.");
+			return EXIT_FAILURE;
+		}
+
+		// Limit a failed boot to 30 seconds of guest video at 60 Hz.
+		VMManager::FrameAdvance(1800);
+		while (VMManager::GetState() == VMState::Running)
+			VMManager::Execute();
+		if (!PineDebug::Entry::Finish())
+		{
+			Console.Error("No verified first dispatch during boot.");
+			return EXIT_FAILURE;
+		}
+	}
+	else
+	{
+		Error error;
+		if (!PineDebug::Checkpoint::Register(s_savestate_path, &error) || !PineDebug::Checkpoint::Reload(&error))
+		{
+			Console.ErrorFmt("Cannot load checkpoint: {}", error.GetDescription());
+			return EXIT_FAILURE;
+		}
+		PineDebug::Run::SetInput(std::string(PineDebug::Checkpoint::Input()));
 	}
 	PineDebug::AdoptPausedVM();
-	PineDebug::Run::SetInput(std::string(PineDebug::Checkpoint::Input()));
 	s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", true);
 	VMManager::ApplySettings();
 	if (!PINEServer::IsInitialized())
@@ -6048,7 +6080,10 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 			// Run unlimited — the runner steps frame-by-frame and needs no
 			// wall-clock pacing.
 			VMManager::SetLimiterMode(s_frame_limiter ? LimiterModeType::Nominal : LimiterModeType::Unlimited);
-			VMManager::SetState(VMState::Paused);
+			// Initialize already paused the VM. A second pause would charge
+			// the host's uptime to the debugger before its first resume.
+			if (s_mode != RunMode::Serve)
+				VMManager::SetState(VMState::Paused);
 
 			int code = EXIT_FAILURE;
 			switch (s_mode)
@@ -6099,7 +6134,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 					break;
 
 				case RunMode::Serve:
-					code = ServeCheckpoint();
+					code = ServePausedVM();
 					break;
 
 				case RunMode::LiveRun:
@@ -6255,6 +6290,8 @@ int main(int argc, char* argv[])
 		ee_divtrace::g_fp_exclude = (e[0] != '0');
 
 	// Override settings that shouldn't be picked up from defaults or INIs.
+	if (s_mode == RunMode::Serve)
+		PineDebug::Entry::ConfigureRunner(s_savestate_path.empty());
 	EERunner::SettingsOverride();
 
 	std::atomic<int> thread_ret;

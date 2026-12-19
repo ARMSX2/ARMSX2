@@ -4,6 +4,7 @@
 #include "DebugTools/PineSession.h"
 #include "common/ARCADE.h"
 #include "DebugTools/PineMachine.h"
+#include "DebugTools/PineEntry.h"
 #include "DebugTools/PineRun.h"
 #include "DebugTools/PineArtifacts.h"
 
@@ -291,7 +292,10 @@ namespace PineDebug
 				if (Catalog::ParseJson(result, &status))
 				{
 					status.RemoveMember("at");
-					status.RemoveMember("reason");
+					for (const char* key : {"reason", "cpu", "pc", "word", "entryCrc", "cycle", "engine",
+							 "from", "slot", "after", "linkRegister", "linkBefore", "linkAfter", "cause", "epc",
+							 "access", "addr", "phase", "instruction", "va", "size", "old", "new"})
+						status.RemoveMember(key);
 					status["state"].SetString("running");
 					result = Catalog::JsonToString(status);
 				}
@@ -893,7 +897,7 @@ namespace PineDebug
 	bool BeginLegacy(bool mutating)
 	{
 		std::lock_guard lock(s_mutex);
-		if (!s_listening || s_legacy || Owned() || (mutating && (s_disposable_vm || Descriptor())))
+		if (!s_listening || s_legacy || Owned() || (mutating && (s_disposable_vm || Entry::Internal::Requested() || Descriptor())))
 			return false;
 		s_legacy = true;
 		return true;

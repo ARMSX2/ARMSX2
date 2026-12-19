@@ -1214,6 +1214,7 @@ endif()
 set(pcsx2DebugToolsSources
 	DebugTools/DebugInterface.cpp
 	DebugTools/PineArtifacts.cpp
+	DebugTools/PineEntry.cpp
 	DebugTools/PineImage.cpp
 	DebugTools/PineCode.cpp
 	DebugTools/PinePacket.cpp
@@ -1245,6 +1246,7 @@ set(pcsx2DebugToolsSources
 set(pcsx2DebugToolsHeaders
 	DebugTools/DebugInterface.h
 	DebugTools/PineArtifacts.h
+	DebugTools/PineEntry.h
 	DebugTools/PineImage.h
 	DebugTools/PineCode.h
 	DebugTools/PinePacket.h

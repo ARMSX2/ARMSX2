@@ -219,6 +219,9 @@ void cdvdLoadNVRAM()
 	{
 		s_mecha_version = Arcade::IsActive() ? ARCADE_MECHA_VERSION : DEFAULT_MECHA_VERSION;
 
+		if (PineDebug::Dirty())
+			return;
+
 		ERROR_LOG("Failed to open or read MEC file at {}: {}, creating default.", Path::GetFileName(nvmfile),
 			error.GetDescription());
 		fp.reset();

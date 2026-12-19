@@ -60,6 +60,7 @@ add_pcsx2_test(core_test
 	pine_register_tests.cpp
 	pine_packet_tests.cpp
 	pine_image_tests.cpp
+	pine_entry_tests.cpp
 	pine_wire_tests.cpp
 	pine_session_tests.cpp
 	PineMachineTests.cpp
