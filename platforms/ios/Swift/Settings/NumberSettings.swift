@@ -51,6 +51,11 @@ extension NumberSetting {
         "CAS Sharpness", in: SettingsStore.casSharpnessRange, format: .percent,
         detents: [0, 25, 50, 75, 100], default: 50)
 
+    /// Width over height, the way the core stores it. The stops are the ratios Android lists by name.
+    static let customAspectRatio = NumberSetting(
+        "Custom Ratio", in: 0.5...5, format: NumberFormat.plain.decimals(2),
+        detents: [4.0 / 3.0, 16.0 / 9.0, 19.5 / 9.0, 20.0 / 9.0, 21.0 / 9.0], default: 16.0 / 9.0)
+
     static let shadeBoostBrightness = shadeBoost("Brightness")
     static let shadeBoostContrast = shadeBoost("Contrast")
     static let shadeBoostSaturation = shadeBoost("Saturation")

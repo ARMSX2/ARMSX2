@@ -67,6 +67,7 @@ static constexpr ARMSX2PerGameINIKey kARMSX2PerGameSettingKeys[] = {
     {"EmuCore/Gamefixes", "FullVU0SyncHack"},
     {"EmuCore/GS", "upscale_multiplier"},
     {"EmuCore/GS", "AspectRatio"},
+    {"EmuCore/GS", "CustomAspectRatio"},
     {"EmuCore/GS", "filter"},
     {"EmuCore/GS", "hw_mipmap"},
     {"EmuCore/GS", "accurate_blending_unit"},

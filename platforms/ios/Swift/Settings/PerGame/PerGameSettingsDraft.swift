@@ -44,6 +44,7 @@ final class PerGameSettingsDraft {
 
     var upscaleMultiplier: Float
     var aspectRatio: String
+    var perGameCustomAspectRatio: Float
     var textureFiltering: Int
     /// Tri-state: useGlobalSentinel, 0 off, 1 on. Was a Bool, which had no room to say "inherit".
     var hardwareMipmapping: Int
@@ -236,6 +237,7 @@ final class PerGameSettingsDraft {
         eeCycleSkip = Self.loadedPerGameInt("EmuCore/Speedhacks", "EECycleSkip", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameWidescreen = Self.loadedPerGameBool("EmuCore", "EnableWideScreenPatches", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameNoInterlace = Self.loadedPerGameBool("EmuCore", "EnableNoInterlacingPatches", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
+        perGameCustomAspectRatio = Self.loadedPerGameFloat("EmuCore/GS", "CustomAspectRatio", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameShadeBoostBrightness = Self.loadedPerGameInt("EmuCore/GS", "ShadeBoost_Brightness", globalDefault: 50, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameShadeBoostContrast = Self.loadedPerGameInt("EmuCore/GS", "ShadeBoost_Contrast", globalDefault: 50, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameShadeBoostSaturation = Self.loadedPerGameInt("EmuCore/GS", "ShadeBoost_Saturation", globalDefault: 50, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
@@ -296,6 +298,7 @@ final class PerGameSettingsDraft {
         var hasher = Hasher()
         hasher.combine(upscaleMultiplier)
         hasher.combine(aspectRatio)
+        hasher.combine(perGameCustomAspectRatio)
         hasher.combine(textureFiltering)
         hasher.combine(hardwareMipmapping)
         hasher.combine(blendingAccuracy)
@@ -421,6 +424,22 @@ final class PerGameSettingsDraft {
         return Int(ARMSX2Bridge.getPerGameINIInt(section, key: key, defaultValue: globalDefault, forISO: target))
     }
 
+    /// Reads a per-game float override; returns -1 ("use global") when no per-game key is set.
+    private static func loadedPerGameFloat(
+        _ section: String,
+        _ key: String,
+        useCurrent: Bool,
+        iso: String,
+        snapshot: PerGameINISnapshot? = nil
+    ) -> Float {
+        if let snapshot {
+            return snapshot.number(section, key)?.floatValue ?? -1
+        }
+        let target = targetISO(useCurrent: useCurrent, iso: iso)
+        guard ARMSX2Bridge.hasPerGameINIValue(section, key: key, forISO: target) else { return -1 }
+        return ARMSX2Bridge.getPerGameINIFloat(section, key: key, defaultValue: -1, forISO: target)
+    }
+
     /// Pin a loaded value to what its control can show. The sentinel is not a value, so it is
     /// left alone; anything else has to fit or the stepper and the stored number disagree.
     private static func clampedPerGameInt(_ value: Int, to range: ClosedRange<Int>) -> Int {
@@ -521,7 +540,7 @@ final class PerGameSettingsDraft {
 
     private static func normalizedAspect(_ value: String?) -> String {
         switch value {
-        case "Stretch", "4:3", "16:9", "10:7", "21:9", "20:9", "19.5:9":
+        case "Stretch", "4:3", "16:9", "10:7", "21:9", "20:9", "19.5:9", "Custom":
             return value ?? "Auto 4:3/3:2"
         default:
             return "Auto 4:3/3:2"

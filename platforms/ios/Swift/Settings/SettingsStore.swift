@@ -239,6 +239,7 @@ final class SettingsStore {
     }}
     var interlaceMode: Int = 0 { didSet { commit(Self._interlaceModeConfig, interlaceMode) } }
     var aspectRatio: Int = 1 { didSet { commit(Self._aspectRatioConfig, aspectRatio) } }
+    var customAspectRatio: Float = 16.0 / 9.0 { didSet { commit(Self._customAspectRatioConfig, customAspectRatio) } }
     var blendingAccuracy: Int = 1 { didSet { commit(Self._blendingAccuracyConfig, blendingAccuracy) } }
     var dithering: Int = 2 { didSet { commit(Self._ditheringConfig, dithering) } }
     var trilinearFiltering: Int = -1 { didSet { commit(Self._trilinearFilteringConfig, trilinearFiltering) } }
@@ -588,6 +589,7 @@ final class SettingsStore {
         shaderChainPresetRef = Self._shaderChainPresetRefConfig.load()
         interlaceMode = Self._interlaceModeConfig.load()
         aspectRatio = Self._aspectRatioConfig.load()
+        customAspectRatio = Self._customAspectRatioConfig.load()
         blendingAccuracy = Self._blendingAccuracyConfig.load()
         dithering = Self._ditheringConfig.load()
         trilinearFiltering = Self._trilinearFilteringConfig.load()

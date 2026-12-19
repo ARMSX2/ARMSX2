@@ -36,6 +36,10 @@ struct GraphicsSettingsView: View {
                 }
                 SettingsPicker("Aspect Ratio", id: "settings.graphics.aspect-ratio",
                                selection: $settings.aspectRatio, options: SettingsOptions.aspectRatio, default: 1)
+                if settings.aspectRatio == 8 {
+                    NumberRow(.customAspectRatio, value: $settings.customAspectRatio, settings: settings)
+                        .settingsRow("settings.graphics.custom-aspect-ratio")
+                }
                 SettingsPicker("Texture Filtering", id: "settings.graphics.texture-filtering",
                                selection: $settings.textureFiltering, options: SettingsOptions.textureFiltering,
                                default: 2)

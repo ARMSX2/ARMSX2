@@ -189,6 +189,9 @@ struct PerGameOverride {
         row(.graphics, \.aspectRatio, same: "", keys: [ini("EmuCore/GS", "AspectRatio")]) {
             [ini("EmuCore/GS", "AspectRatio"): $0]
         },
+        row(.graphics, \.perGameCustomAspectRatio, same: -1, keys: [ini("EmuCore/GS", "CustomAspectRatio")]) {
+            [ini("EmuCore/GS", "CustomAspectRatio"): $0]
+        },
         int(.graphics, "EmuCore/GS", "filter", \.textureFiltering),
         bool(.graphics, "EmuCore/GS", "fxaa", \.perGameFXAA),
         int(.graphics, "EmuCore/GS", "CASMode", \.perGameCASMode),

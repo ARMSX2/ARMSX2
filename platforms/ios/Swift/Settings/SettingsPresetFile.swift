@@ -167,6 +167,8 @@ fileprivate struct ParsedSettings {
                 aspectRatio = 6
             case "19.5:9", "7":
                 aspectRatio = 7
+            case "custom", "8":
+                aspectRatio = 8
             default:
                 throw SettingsPresetFileError.invalidValue(
                     section: "Graphics",

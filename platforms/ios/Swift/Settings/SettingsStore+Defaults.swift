@@ -119,6 +119,7 @@ extension SettingsStore {
         shaderChainPresetRef = ""
         interlaceMode = 0       // GSInterlaceMode::Automatic
         aspectRatio = 1         // Auto 4:3/3:2
+        customAspectRatio = 16.0 / 9.0
         blendingAccuracy = 1    // Basic
         dithering = 2           // Scaled
         trilinearFiltering = -1 // Automatic

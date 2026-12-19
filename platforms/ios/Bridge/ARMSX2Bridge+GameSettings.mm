@@ -206,6 +206,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         {"Framerate", "NominalScalar"},
         {"ARMSX2iOS/FramePacing", "TargetFPS"},
         {"Pad1", "PressureModifier"},
+        {"EmuCore/GS", "CustomAspectRatio"},
     };
 
     for (const auto& entry : kBoolSnapshotKeys)

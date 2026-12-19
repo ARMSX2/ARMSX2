@@ -27,6 +27,7 @@ extension SettingsStore {
         case 5: return "21:9"
         case 6: return "20:9"
         case 7: return "19.5:9"
+        case 8: return "Custom"
         default: return "Auto 4:3/3:2"
         }
     }
@@ -41,6 +42,7 @@ extension SettingsStore {
         case "21:9", "5": return 5
         case "20:9", "6": return 6
         case "19.5:9", "7": return 7
+        case "Custom", "8": return 8
         default: return 1
         }
     }
@@ -124,6 +126,10 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "AspectRatio", default: 1,
         suppressible: false,
         codec: .aspectRatio)
+    static let _customAspectRatioConfig = Setting<Float>(
+        section: "EmuCore/GS", key: "CustomAspectRatio", default: 16.0 / 9.0,
+        suppressible: false,
+        codec: .float)
     static let _blendingAccuracyConfig = Setting<Int>(
         section: "EmuCore/GS", key: "accurate_blending_unit", default: 1,
         suppressible: false,

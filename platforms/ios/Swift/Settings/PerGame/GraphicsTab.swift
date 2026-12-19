@@ -10,7 +10,7 @@ struct GraphicsTab: View {
 
     // The game file stores the name, the base settings page works with the number.
     private static let aspectNames = [1: "Auto 4:3/3:2", 2: "4:3", 3: "16:9", 4: "10:7", 5: "21:9", 6: "20:9", 7: "19.5:9",
-                                       0: "Stretch"]
+                                       8: "Custom", 0: "Stretch"]
     private static let aspectOptions = SettingsOptions.aspectRatio.map {
         (id: aspectNames[$0.id] ?? "", title: $0.title)
     }
@@ -65,6 +65,10 @@ struct GraphicsTab: View {
             PerGamePicker("Aspect Ratio", id: "per-game.graphics.aspect-ratio",
                           selection: $draft.aspectRatio, same: "",
                           global: Self.aspectNames[settings.aspectRatio] ?? "", options: Self.aspectOptions)
+            if (draft.aspectRatio.isEmpty ? Self.aspectNames[settings.aspectRatio] : draft.aspectRatio) == "Custom" {
+                NumberOverrideRow(.customAspectRatio, id: "per-game.graphics.custom-aspect-ratio",
+                                  value: $draft.perGameCustomAspectRatio, global: settings.customAspectRatio)
+            }
             PerGamePicker("Texture Filtering", id: "per-game.graphics.texture-filtering",
                           selection: $draft.textureFiltering, global: settings.textureFiltering,
                           options: SettingsOptions.textureFiltering)

@@ -104811,6 +104811,136 @@
         }
       }
     },
+    "Custom Ratio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigenes Verhältnis"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format personnalisé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapporto personalizzato"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relación personalizada"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporção personalizada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义比例"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نسبة مخصصة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタム比率"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 지정 비율"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕێژەی تایبەت"
+          }
+        }
+      }
+    },
+    "Width divided by height, used when Aspect Ratio is Custom. 1.78 is 16:9, 2.22 is 20:9." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Breite geteilt durch Höhe, gilt, wenn Seitenverhältnis auf Benutzerdefiniert steht. 1,78 ist 16:9, 2,22 ist 20:9."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Largeur divisée par hauteur, utilisée quand Format d'image est sur Personnalisé. 1,78 correspond à 16:9, 2,22 à 20:9."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Larghezza divisa per altezza, usata quando Rapporto d'aspetto è Personalizzato. 1,78 è 16:9, 2,22 è 20:9."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancho dividido entre alto, se usa cuando Relación de aspecto está en Personalizado. 1,78 es 16:9 y 2,22 es 20:9."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Largura dividida pela altura, usada quando Proporção de tela está em Personalizado. 1,78 é 16:9 e 2,22 é 20:9."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宽度除以高度，在宽高比设为“自定义”时使用。1.78 即 16:9，2.22 即 20:9。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العرض مقسومًا على الارتفاع، ويُستخدم عند ضبط نسبة العرض إلى الارتفاع على مخصص. 1.78 تعني 16:9، و2.22 تعني 20:9."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幅を高さで割った値です。アスペクト比が「カスタム」のときに使われます。1.78 は 16:9、2.22 は 20:9 です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "너비를 높이로 나눈 값으로, 화면 비율이 사용자 지정일 때 쓰입니다. 1.78은 16:9, 2.22는 20:9입니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پانی دابەش لەسەر درێژی، کاتێک ڕێژەی پانی و درێژی لەسەر تایبەت بێت بەکاردێت. 1.78 واتە 16:9، 2.22 واتە 20:9."
+          }
+        }
+      }
+    },
     "Custom" : {
       "extractionState" : "manual",
       "localizations" : {

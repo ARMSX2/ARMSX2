@@ -18,6 +18,7 @@ enum SettingsHelp {
         "MetalFX Quality": "How large a picture MetalFX makes. Sharpest fills every pixel of your screen. Balanced and Coolest make a smaller picture, which is less work.",
         "TV/CRT Shader": "Scanline and CRT effects are subtle on high-resolution displays and are more visible at a lower Internal Resolution.",
         "Aspect Ratio": "The shape of the picture. Auto uses what the game asks for. 16:9 stretches a 4:3 game unless it has a widescreen patch.",
+        "Custom Ratio": "Width divided by height, used when Aspect Ratio is Custom. 1.78 is 16:9, 2.22 is 20:9.",
         "Texture Filtering": "How textures are smoothed. Nearest keeps hard pixels. The PS2 default smooths what the game asks for. Forced smooths everything, which can blur text and 2D art.",
         "FXAA": "Smooths jagged edges after the picture is drawn. Costs little, but text and fine detail get a bit softer.",
         "Shade Boost": "Lets you change brightness, contrast, colour and gamma below. Costs almost no speed.",
