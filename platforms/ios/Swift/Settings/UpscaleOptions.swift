@@ -29,4 +29,7 @@ enum UpscaleOptions {
         (6.0, "6x (3072x2688)"),
         (8.0, "8x (4096x3584)")
     ]
+
+    /// The menu entry that opens the free percentage. Not a scale: the core never stores 0.
+    static let custom: Float = 0
 }

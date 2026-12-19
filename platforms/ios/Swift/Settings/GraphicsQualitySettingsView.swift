@@ -10,10 +10,14 @@ struct GraphicsQualitySettingsView: View {
     private static let order = [
         "settings.graphics.renderer",
         "settings.graphics.gs-multi-threading",
+        "settings.graphics.sw-threads",
+        "settings.graphics.sw-thread-height",
+        "settings.graphics.sw-auto-flush",
         "settings.graphics.blending",
         "settings.graphics.dithering",
         "settings.graphics.mipmapping",
         "settings.graphics.anisotropy",
+        "settings.graphics.texture-upscaling",
     ]
 
     // Returning to the menu only pauses the VM, so a game can still be loaded
@@ -45,6 +49,13 @@ struct GraphicsQualitySettingsView: View {
                                line: "Only works with the Software renderer.",
                                info: "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal.",
                                default: 0)
+                NumberRow(.swExtraThreads, value: $settings.swExtraThreads, settings: settings)
+                    .settingsRow("settings.graphics.sw-threads", line: "Only works with the Software renderer.")
+                NumberRow(.swExtraThreadsHeight, value: $settings.swExtraThreadsHeight, settings: settings)
+                    .settingsRow("settings.graphics.sw-thread-height", line: "Only works with the Software renderer.")
+                SettingsToggle("Software Auto Flush", id: "settings.graphics.sw-auto-flush",
+                               isOn: $settings.swAutoFlush, line: "Only works with the Software renderer.",
+                               default: true)
             }
 
             SettingsGroup("Quality") {
@@ -59,6 +70,12 @@ struct GraphicsQualitySettingsView: View {
                 SettingsPicker("Max Anisotropy", id: "settings.graphics.anisotropy",
                                selection: $settings.maxAnisotropy, options: SettingsOptions.maxAnisotropy,
                                line: "Sharper ground in the distance.", default: 0)
+                SettingsPicker("Texture Upscaling", id: "settings.graphics.texture-upscaling",
+                               selection: $settings.textureUpscale, options: SettingsOptions.textureUpscale,
+                               line: "Sharper textures, made on the CPU.", default: 0)
+                if settings.textureUpscale > 0 {
+                    SettingsNote("Uses more memory and CPU time. Not for older iPhones.", warning: true)
+                }
             }
         }
         .navigationTitle(settings.localized("Renderer and Quality"))

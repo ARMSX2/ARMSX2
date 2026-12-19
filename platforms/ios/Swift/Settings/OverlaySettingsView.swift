@@ -9,6 +9,8 @@ struct OverlaySettingsView: View {
     static let controllerTargetOrder = [
         "overlay.preset",
         "overlay.position",
+        "overlay.size",
+        "overlay.color",
         "overlay.notifications",
         "overlay.show-fps",
         "overlay.show-vps",
@@ -49,6 +51,10 @@ struct OverlaySettingsView: View {
                                options: [(0, "Hidden"), (1, "Top Left"), (3, "Top Right")],
                                info: "Where the performance overlay sits. Hidden turns it off.",
                                default: SettingsStore.defaultOsdPerformancePosition)
+                NumberRow(.osdScale, value: $settings.osdScale, settings: settings)
+                    .settingsRow("overlay.size")
+                SettingsPicker("Overlay Colour", id: "overlay.color", selection: $settings.osdColor,
+                               options: SettingsOptions.osdColor, default: 0)
             }
 
             SettingsGroup("Notifications") {

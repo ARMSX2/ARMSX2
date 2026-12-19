@@ -330,6 +330,19 @@ static bool ARMSX2MigrateLegacyPerGamePresentFPSCap()
     return migrated;
 }
 
+// The layered interface while a game runs, so a game's own frame skip wins.
+static void ARMSX2ApplyPresentationOptions(const SettingsInterface* si)
+{
+    const int skip = si ? si->GetIntValue("ARMSX2iOS/FramePacing", "FrameSkip", 0) : 0;
+    GSSetManualFrameSkip(static_cast<u32>(std::clamp(skip, 0, 5)));
+
+    const bool vr = si && si->GetBoolValue("ARMSX2iOS/Display", "SideBySideVR", false);
+    const int size = si ? si->GetIntValue("ARMSX2iOS/Display", "VRSize", 80) : 80;
+    const int distance = si ? si->GetIntValue("ARMSX2iOS/Display", "VRDistance", 0) : 0;
+    const int height = si ? si->GetIntValue("ARMSX2iOS/Display", "VRHeight", 0) : 0;
+    GSSetSideBySideVR(vr, std::clamp(size, 30, 100), std::clamp(distance, -100, 100), std::clamp(height, -100, 100));
+}
+
 extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
 {
     ARMSX2MigrateLegacyPerGamePresentFPSCap();
@@ -344,6 +357,7 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
             nominalScalar = si->GetFloatValue("Framerate", "NominalScalar", 1.0f);
             targetFPS = si->GetFloatValue("ARMSX2iOS/FramePacing", "TargetFPS", 60.0f);
         }
+        ARMSX2ApplyPresentationOptions(si);
     }
 
     const bool limiterEnabled = !std::isfinite(nominalScalar) || nominalScalar < 5.0f;
@@ -362,11 +376,30 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
         ARMSX2SetPresentFPSCapValue(fps);
 }
 
++ (void)applyPresentationOptions
+{
+    if (VMManager::HasValidVM()) {
+        Host::RunOnCPUThread([]() { ARMSX2_ApplyEffectivePresentFPSCap(); }, false);
+        return;
+    }
+    auto lock = Host::GetSettingsLock();
+    ARMSX2ApplyPresentationOptions(Host::Internal::GetBaseSettingsLayer());
+}
+
++ (BOOL)isGameExecutableRunning
+{
+    return VMManager::HasValidVM() && VMManager::GetCurrentCRC() != 0;
+}
+
 #pragma mark - VM lifecycle
 
 + (BOOL)isVMRunning {
     VMState st = VMManager::GetState();
     return st == VMState::Running || st == VMState::Paused;
+}
+
++ (BOOL)isVMPaused {
+    return VMManager::GetState() == VMState::Paused;
 }
 
 + (BOOL)hasBIOS {

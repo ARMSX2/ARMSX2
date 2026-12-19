@@ -23,6 +23,14 @@ extension SettingsStore {
     static let shadeBoostRange = 1...100
     static let casSharpnessRange = 0...100
     static let cpuSpriteRenderBwRange = 0...10
+    static let cropRange = 0...128
+    static let stretchYRange = 10...300
+    static let vrSizeRange = 30...100
+    static let vrOffsetRange = -100...100
+    static let osdScaleRange = 50...250
+    static let swExtraThreadsRange = 0...10
+    static let swExtraThreadsHeightRange = 0...8
+    static let customResolutionPercentRange = 25...800
     static let defaultOsdPerformancePosition = 3
     static let emulationOnlyModeDelayRange = 0...15
     static let defaultEmulationOnlyModeDelaySeconds = 5

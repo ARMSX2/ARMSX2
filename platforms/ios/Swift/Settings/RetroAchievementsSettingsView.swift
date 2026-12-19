@@ -21,6 +21,8 @@ struct RetroAchievementsSettingsView: View {
     @State private var showingMessage = false
     @State private var showingHardcoreDisableConfirm = false
     @State private var options: [String: Bool] = [:]
+    @State private var achievementPopupSeconds = 5
+    @State private var leaderboardPopupSeconds = 10
 
     private struct Option {
         let key: String
@@ -65,6 +67,8 @@ struct RetroAchievementsSettingsView: View {
                 "settings.achievements.notifications",
                 "settings.achievements.leaderboards",
                 "settings.achievements.overlays",
+                "settings.achievements.achievement-popup-time",
+                "settings.achievements.leaderboard-popup-time",
             ]
             ids += Self.moreOptions.map(\.id)
         } else {
@@ -203,6 +207,13 @@ struct RetroAchievementsSettingsView: View {
                             refreshSoon()
                         }
                     ), default: true)
+
+                    NumberRow(.achievementPopupTime, value: popupSeconds("NotificationsDuration", $achievementPopupSeconds),
+                              settings: settings)
+                        .settingsRow("settings.achievements.achievement-popup-time")
+                    NumberRow(.leaderboardPopupTime, value: popupSeconds("LeaderboardsDuration", $leaderboardPopupSeconds),
+                              settings: settings)
+                        .settingsRow("settings.achievements.leaderboard-popup-time")
                 }
 
                 SettingsGroup("More") {
@@ -364,6 +375,20 @@ struct RetroAchievementsSettingsView: View {
         for option in Self.moreOptions {
             options[option.key] = ARMSX2Bridge.getINIBool("Achievements", key: option.key, defaultValue: option.defaultValue)
         }
+        achievementPopupSeconds = Int(ARMSX2Bridge.getINIInt("Achievements", key: "NotificationsDuration", defaultValue: 5))
+        leaderboardPopupSeconds = Int(ARMSX2Bridge.getINIInt("Achievements", key: "LeaderboardsDuration", defaultValue: 10))
+    }
+
+    // The bridge saves the value and hands it to the running RetroAchievements session.
+    private func popupSeconds(_ key: String, _ shown: Binding<Int>) -> Binding<Int> {
+        Binding(
+            get: { shown.wrappedValue },
+            set: { seconds in
+                guard seconds != shown.wrappedValue else { return }
+                shown.wrappedValue = seconds
+                ARMSX2Bridge.setRetroAchievementsDuration(key, seconds: Int32(seconds))
+            }
+        )
     }
 
     private func refreshSoon() {

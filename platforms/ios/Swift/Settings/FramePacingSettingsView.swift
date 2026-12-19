@@ -28,6 +28,9 @@ struct FramePacingSettingsView: View {
                     SettingsNote("Limiter is OFF. Games can run above normal speed and may draw more power.",
                                  warning: true)
                 }
+                SettingsPicker("Frame Skip", id: "settings.frame-pacing.frame-skip",
+                               selection: $settings.frameSkip, options: SettingsOptions.frameSkip,
+                               line: "Shows fewer frames. The game still runs at full speed.", default: 0)
                 NumberRow(.vsyncQueueSize, value: $settings.vsyncQueueSize, settings: settings)
                     .settingsRow("settings.frame-pacing.queue-size", line: "Lower responds faster, higher is smoother.")
                 SettingsToggle("Sync to Host Refresh", id: "settings.frame-pacing.sync-to-host-refresh",
@@ -53,6 +56,7 @@ struct FramePacingSettingsView: View {
                 ) {
                     settings.applyFramePacingPreset(.optimal)
                     settings.framePacingPreset = .optimal
+                    settings.frameSkip = 0
                 }
                 .uiCriticalForegroundStyle()
             }
@@ -65,6 +69,7 @@ struct FramePacingSettingsView: View {
         FramePacingPreset.allCases.map(rowID) + ["settings.frame-pacing.limiter"]
             + (settings.frameLimiterEnabled ? ["settings.frame-pacing.target-fps"] : [])
             + [
+                "settings.frame-pacing.frame-skip",
                 "settings.frame-pacing.queue-size",
                 "settings.frame-pacing.sync-to-host-refresh",
                 "settings.frame-pacing.audio-buffer",

@@ -32,6 +32,7 @@ struct NumberFormat {
     static let milliseconds = NumberFormat(unit: "%@ ms")
     static let seconds = NumberFormat(unit: "%@ s", decimals: 2)
     static let points = NumberFormat(unit: "%@ pt")
+    static let pixels = NumberFormat(unit: "%@ px")
     static let framesPerSecond = NumberFormat(unit: "%@ FPS")
     static let taps = NumberFormat(unit: "%@ taps")
     static let multiplier = NumberFormat(unit: "%@x", decimals: 2)

@@ -12,6 +12,8 @@ extension SettingsStore {
         audioOutputLatencyMs = Self.optimalFramePacing.audioOutputLatencyMs
         audioFastForwardVolume = 100
         audioSwapChannels = false
+        lightweightAudio = false
+        neonReverb = false
     }
 
     /// Reset emulator settings to ARMSX2 iOS defaults
@@ -63,6 +65,8 @@ extension SettingsStore {
         eeCycleRate = 0
         vu1Instant = true
         vu1ThreadChoice = 0     // Auto
+        iopThreadChoice = 0     // Auto
+        iopThreadLag = 4_915_200
         waitLoop = true
         intcStat = true
         eeCycleSkip = 0
@@ -120,6 +124,12 @@ extension SettingsStore {
         interlaceMode = 0       // GSInterlaceMode::Automatic
         aspectRatio = 1         // Auto 4:3/3:2
         customAspectRatio = 16.0 / 9.0
+        fmvAspectRatio = "Off"
+        textureUpscale = 0
+        shaderChainScale = 100
+        swExtraThreads = 2
+        swExtraThreadsHeight = 4
+        swAutoFlush = true
         blendingAccuracy = 1    // Basic
         dithering = 2           // Scaled
         trilinearFiltering = -1 // Automatic
@@ -136,6 +146,16 @@ extension SettingsStore {
         hwAccurateAlphaTest = false
         hwAA1 = false
         textureInsideRt = 0
+        autoFlushLevel = 0
+        // These two reopen the renderer, so a running game keeps them until it closes.
+        if !ARMSX2Bridge.isVMRunning() {
+            disableVertexShaderExpand = false
+            disableFramebufferFetch = false
+        }
+        spinCPUForReadbacks = false
+        spinGPUForReadbacks = false
+        disableSafeFeatures = false
+        disableRenderFixes = false
         limit24BitDepth = 0
         nativeScaling = 0
         cpuClutRender = 0
@@ -160,6 +180,17 @@ extension SettingsStore {
         disableInterlaceOffset = false
         skipDuplicateFrames = true
         integerScaling = false
+        displayFiltering = 1    // Smooth
+        stretchY = 100
+        cropLeft = 0
+        cropTop = 0
+        cropRight = 0
+        cropBottom = 0
+        sideBySideVR = false
+        vrSize = 80
+        vrDistance = 0
+        vrHeight = 0
+        autoProgressiveScan = false
         shadeBoost = false
         shadeBoostBrightness = 50
         shadeBoostContrast = 50
@@ -234,12 +265,15 @@ extension SettingsStore {
         applyFramePacingPreset(.optimal)
         framePacingPreset = .optimal
         adaptiveResolutionEnabled = false
+        frameSkip = 0
 
         osdPreset = .off
         lastActiveOsdPreset = .simple
         osdPerformancePosition = Self.defaultOsdPerformancePosition
         osdShowMessages = true
         osdShowTextureReplacements = false
+        osdScale = 100
+        osdColor = 0
         snapshotCustomOsd()
 
         controller.padOpacity = 0.6

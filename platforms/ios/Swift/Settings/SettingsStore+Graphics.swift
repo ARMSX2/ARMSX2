@@ -130,6 +130,54 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "CustomAspectRatio", default: 16.0 / 9.0,
         suppressible: false,
         codec: .float)
+    static let _fmvAspectRatioConfig = Setting<String>(
+        section: "EmuCore/GS", key: "FMVAspectRatioSwitch", default: "Off",
+        suppressible: false,
+        codec: .string)
+    static let _displayFilteringConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "linear_present_mode", default: 1,
+        suppressible: false,
+        codec: .int(in: 0...2))
+    static let _stretchYConfig = Setting<Float>(
+        section: "EmuCore/GS", key: "StretchY", default: 100,
+        suppressible: false,
+        codec: .float)
+    static let _cropLeftConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "CropLeft", default: 0,
+        suppressible: false,
+        codec: .int(in: SettingsStore.cropRange))
+    static let _cropTopConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "CropTop", default: 0,
+        suppressible: false,
+        codec: .int(in: SettingsStore.cropRange))
+    static let _cropRightConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "CropRight", default: 0,
+        suppressible: false,
+        codec: .int(in: SettingsStore.cropRange))
+    static let _cropBottomConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "CropBottom", default: 0,
+        suppressible: false,
+        codec: .int(in: SettingsStore.cropRange))
+    static let _textureUpscaleConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "TextureUpscale", default: 0,
+        suppressible: false,
+        codec: .int(in: 0...2))
+    static let _shaderChainScaleConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "ShaderChainScale", default: 100,
+        suppressible: false,
+        codec: .int(in: 25...100))
+    static let _swExtraThreadsConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "extrathreads", default: 2,
+        suppressible: false,
+        codec: .int(in: SettingsStore.swExtraThreadsRange))
+    static let _swExtraThreadsHeightConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "extrathreads_height", default: 4,
+        suppressible: false,
+        codec: .int(in: SettingsStore.swExtraThreadsHeightRange))
+    static let _swAutoFlushConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "autoflush_sw", default: true,
+        suppressible: false,
+        codec: .bool)
     static let _blendingAccuracyConfig = Setting<Int>(
         section: "EmuCore/GS", key: "accurate_blending_unit", default: 1,
         suppressible: false,
@@ -209,6 +257,38 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "HWAA1", default: false,
         suppressible: false,
         bootOnly: true,
+        codec: .bool)
+    static let _autoFlushLevelConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "UserHacks_AutoFlushLevel", default: 0,
+        suppressible: false,
+        codec: .int(in: 0...2))
+    // Restart options of the GS device: a live apply would tear the device down under the game,
+    // so the screen only offers them with no game loaded.
+    static let _disableVertexShaderExpandConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "DisableVertexShaderExpand", default: false,
+        suppressible: false,
+        bootOnly: true,
+        codec: .bool)
+    static let _disableFramebufferFetchConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "DisableFramebufferFetch", default: false,
+        suppressible: false,
+        bootOnly: true,
+        codec: .bool)
+    static let _spinCPUForReadbacksConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "HWSpinCPUForReadbacks", default: false,
+        suppressible: false,
+        codec: .bool)
+    static let _spinGPUForReadbacksConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "HWSpinGPUForReadbacks", default: false,
+        suppressible: false,
+        codec: .bool)
+    static let _disableSafeFeaturesConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "UserHacks_Disable_Safe_Features", default: false,
+        suppressible: false,
+        codec: .bool)
+    static let _disableRenderFixesConfig = Setting<Bool>(
+        section: "EmuCore/GS", key: "UserHacks_DisableRenderFixes", default: false,
+        suppressible: false,
         codec: .bool)
     static let _textureInsideRtConfig = Setting<Int>(
         section: "EmuCore/GS", key: "UserHacks_TextureInsideRt", default: 0,
@@ -312,4 +392,35 @@ extension SettingsStore {
         section: "EmuCore/GS", key: "ShadeBoost_Gamma", default: 50,
         suppressible: false,
         codec: .int(in: SettingsStore.shadeBoostRange))
+}
+
+extension SettingsStore {
+    // Not core keys: the bridge reads these and hands them to the GS (applyPresentationOptions).
+    static let _sideBySideVRConfig = Setting<Bool>(
+        section: "ARMSX2iOS/Display", key: "SideBySideVR", default: false,
+        codec: .bool)
+    static let _vrSizeConfig = Setting<Int>(
+        section: "ARMSX2iOS/Display", key: "VRSize", default: 80,
+        codec: .int(in: SettingsStore.vrSizeRange))
+    static let _vrDistanceConfig = Setting<Int>(
+        section: "ARMSX2iOS/Display", key: "VRDistance", default: 0,
+        codec: .int(in: SettingsStore.vrOffsetRange))
+    static let _vrHeightConfig = Setting<Int>(
+        section: "ARMSX2iOS/Display", key: "VRHeight", default: 0,
+        codec: .int(in: SettingsStore.vrOffsetRange))
+    static let _frameSkipConfig = Setting<Int>(
+        section: "ARMSX2iOS/FramePacing", key: "FrameSkip", default: 0,
+        codec: .int(in: 0...5))
+    // Read by GameSession at boot, which holds Triangle and Cross for the game's 480p prompt.
+    static let _autoProgressiveScanConfig = Setting<Bool>(
+        section: "ARMSX2iOS/Display", key: "AutoProgressiveScan", default: false,
+        codec: .bool)
+    static let _osdScaleConfig = Setting<Float>(
+        section: "EmuCore/GS", key: "OsdScale", default: 100,
+        suppressible: false,
+        codec: .float)
+    static let _osdColorConfig = Setting<Int>(
+        section: "EmuCore/GS", key: "OsdColor", default: 0,
+        suppressible: false,
+        codec: .int)
 }

@@ -196,9 +196,16 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeEmulationSpeedPercent(_:));
 + (void)setPresentFPSCap:(float)fps NS_SWIFT_NAME(setPresentFPSCap(_:));
+// Frame skip and side-by-side VR, read from the settings and applied to the GS.
++ (void)applyPresentationOptions;
+// True once the game's own program runs, after the BIOS intro.
++ (BOOL)isGameExecutableRunning;
+// True once a save state has loaded since the game booted, the automatic one included.
++ (BOOL)saveStateLoadedSinceBoot;
 
 // VM lifecycle for menu flow
 + (BOOL)isVMRunning;
++ (BOOL)isVMPaused;
 + (BOOL)hasBIOS;
 + (void)requestVMBoot;
 + (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState NS_SWIFT_NAME(requestVMBoot(loadLastSaveState:));
@@ -459,6 +466,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)setRetroAchievementsOverlays:(BOOL)enabled;
 // key is the [Achievements] ini key: LBOverlays, SoundEffects, BonusSets, EncoreMode, SpectatorMode or UnofficialTestMode.
 + (void)setRetroAchievementsSetting:(nonnull NSString *)key enabled:(BOOL)enabled NS_SWIFT_NAME(setRetroAchievementsSetting(_:enabled:));
+// NotificationsDuration or LeaderboardsDuration, in seconds; the core clamps it to 3...30.
++ (void)setRetroAchievementsDuration:(nonnull NSString *)key seconds:(int)seconds NS_SWIFT_NAME(setRetroAchievementsDuration(_:seconds:));
 + (void)loginRetroAchievementsWithUsername:(nonnull NSString *)username password:(nonnull NSString *)password completion:(nullable ARMSX2RetroAchievementsCompletion)completion NS_SWIFT_NAME(loginRetroAchievements(username:password:completion:));
 + (void)logoutRetroAchievements;
 

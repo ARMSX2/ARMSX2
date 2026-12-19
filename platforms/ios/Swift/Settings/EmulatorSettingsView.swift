@@ -89,7 +89,7 @@ struct EmulatorSettingsView: View {
             }
 
             SettingsGroup("For Experts") {
-                SettingsLink(.speedhacks, id: "settings.emulator.speedhacks", value: "8")
+                SettingsLink(.speedhacks, id: "settings.emulator.speedhacks", value: "10")
                 SettingsLink(.gameFixes, id: "settings.emulator.game-fixes", line: "Hacks for single games",
                              value: "20")
                 SettingsLink(.cpu, id: "settings.emulator.cpu", line: "Recompilers, rounding, memory", value: "13")

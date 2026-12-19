@@ -74,6 +74,48 @@ enum SettingsOptions {
         (0, "Stretch to Window")
     ]
 
+    // Names, not numbers: the core stores FMVAspectRatioSwitch as one of these strings.
+    static let fmvAspectRatio: [(id: String, title: String)] = [
+        ("Off", "Off (Default)"), ("Auto 4:3/3:2", "Auto 4:3/3:2"), ("4:3", "4:3"),
+        ("16:9", "16:9 (Widescreen)"), ("10:7", "10:7"), ("21:9", "21:9"), ("20:9", "20:9"),
+        ("19.5:9", "19.5:9"), ("Custom", "Custom")
+    ]
+
+    // Tags are GSPostBilinearMode (pcsx2/Config.h).
+    static let displayFiltering: [(id: Int, title: String)] = [
+        (0, "Off (Pixelated)"), (1, "Smooth (Default)"), (2, "Sharp")
+    ]
+
+    // Tags are GSTextureUpscaleMode (pcsx2/Config.h).
+    static let textureUpscale: [(id: Int, title: String)] = [
+        (0, "Off"), (1, "2x"), (2, "4x")
+    ]
+
+    // Tags are GSHWAutoFlushLevel (pcsx2/Config.h).
+    static let autoFlush: [(id: Int, title: String)] = [
+        (0, "Off"), (1, "Sprites Only"), (2, "Enabled")
+    ]
+
+    static let frameSkip: [(id: Int, title: String)] = [
+        (0, "Off"), (1, "Show 1 of 2"), (2, "Show 1 of 3"), (3, "Show 1 of 4"), (4, "Show 1 of 5"),
+        (5, "Show 1 of 6")
+    ]
+
+    // EE cycles. The last is one NTSC frame, IopThread::kDefaultSettingLag; the rest are Android's choices.
+    static let iopThreadLag: [(id: Int, title: String)] = [
+        (4096, "4096"), (6144, "6144"), (12288, "12288"), (24576, "24576"), (4_915_200, "One Frame (Default)")
+    ]
+
+    // RGB as the core's OsdColor; 0 means unset, which draws white.
+    static let osdColor: [(id: Int, title: String)] = [
+        (0x000000, "White (Default)"), (0x66FF66, "Green"), (0x66E0FF, "Cyan"), (0xFFE066, "Yellow"),
+        (0xFFA64D, "Orange"), (0xFF6666, "Red"), (0xFF7AC8, "Pink"), (0xC08CFF, "Purple")
+    ]
+
+    static let shaderChainScale: [(id: Int, title: String)] = [
+        (100, "100% (Default)"), (75, "75%"), (67, "67%"), (50, "50%")
+    ]
+
     static let textureFiltering: [(id: Int, title: String)] = [
         (0, "Nearest (Pixelated)"), (1, "Bilinear (Forced)"), (2, "Bilinear (PS2 Default)"),
         (3, "Bilinear (Forced excl. Sprite)")

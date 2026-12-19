@@ -10,6 +10,8 @@ struct SpeedhacksSettingsView: View {
         "settings.emulator.ee-cycle-rate",
         "settings.emulator.ee-cycle-skip",
         "settings.emulator.vu1-thread",
+        "settings.emulator.iop-thread",
+        "settings.emulator.iop-thread-lag",
         "settings.emulator.vu1-instant",
         "settings.emulator.vu-flag-hack",
         "settings.emulator.wait-loop-detection",
@@ -34,6 +36,12 @@ struct SpeedhacksSettingsView: View {
                 SettingsPicker("VU1 Thread", id: "settings.emulator.vu1-thread", selection: $settings.vu1ThreadChoice,
                                options: SettingsOptions.threadChoice,
                                line: "Runs VU1 on its own thread. Faster in most games.", default: 0)
+                SettingsPicker("IOP Thread", id: "settings.emulator.iop-thread", selection: $settings.iopThreadChoice,
+                               options: SettingsOptions.threadChoice,
+                               line: "Runs sound, disc and pad work on its own thread.", default: 0)
+                SettingsPicker("IOP Thread Lag", id: "settings.emulator.iop-thread-lag",
+                               selection: $settings.iopThreadLag, options: SettingsOptions.iopThreadLag,
+                               line: "Used only while the IOP thread runs.", default: 4_915_200)
                 SettingsToggle("VU1 Instant", id: "settings.emulator.vu1-instant", isOn: $settings.vu1Instant,
                                info: "On by default. Turn it off for a game that hangs or shows glitches.",
                                default: true)

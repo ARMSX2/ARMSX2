@@ -12,6 +12,8 @@ struct AudioSettingsView: View {
         "settings.audio.fast-forward-volume",
         "settings.audio.time-stretch",
         "settings.audio.swap",
+        "settings.audio.lightweight",
+        "settings.audio.neon-reverb",
         "settings.audio.frame-pacing",
         "settings.audio.menu-sounds",
         "settings.audio.reset",
@@ -35,6 +37,10 @@ struct AudioSettingsView: View {
                                line: "Use if left and right are reversed.",
                                info: "Swaps the left and right channels. Fixes reversed stereo on flipped-speaker or reverse-landscape devices.",
                                default: false)
+                SettingsToggle("Lightweight Audio", id: "settings.audio.lightweight", isOn: $settings.lightweightAudio,
+                               line: "Skips reverb and echo to save power.", default: false)
+                SettingsToggle("NEON Reverb", id: "settings.audio.neon-reverb", isOn: $settings.neonReverb,
+                               line: "Faster reverb math. Restart the game to apply.", default: false)
                 SettingsLink(.framePacing, id: "settings.audio.frame-pacing", title: "Buffer Size and Output Latency",
                              row: "settings.frame-pacing.audio-buffer")
             }

@@ -19,6 +19,7 @@
 #include "IOSRuntime.h"
 #include "IconsFontAwesome.h"
 
+#include <atomic>
 #include <optional>
 
 // A queued task can outlive the game that asked for it and must not touch another game's slots.
@@ -243,8 +244,11 @@ static std::optional<s32> ARMSX2LatestSaveStateSlot(const std::string& serial, u
     return latestSlot;
 }
 
+static std::atomic<bool> s_saveStateLoadedSinceBoot{false};
+
 void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
 {
+    s_saveStateLoadedSinceBoot = false;
     if (game.empty() || !ARMSX2HasBaseSettings())
         return; // BIOS-only boot must not replace the remembered game.
 
@@ -291,12 +295,18 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     // LoadState resets a partially loaded VM on failure, unlike LoadStateFromSlot.
     // Run here on the CPU thread, before the first VMManager::Execute().
     const bool loaded = VMManager::LoadState(path.c_str(), &error);
+    s_saveStateLoadedSinceBoot = loaded;
     Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
         loaded ? "Loaded last saved state." : "Could not load the last saved state. Starting normally.",
         Host::OSD_QUICK_DURATION);
 }
 
 @implementation ARMSX2Bridge (SaveStates)
+
++ (BOOL)saveStateLoadedSinceBoot
+{
+    return s_saveStateLoadedSinceBoot;
+}
 
 + (BOOL)hasValidSaveStateGame {
     return ARMSX2GetCurrentSaveStateIdentity(nullptr, nullptr);
@@ -524,6 +534,8 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                 }
             }
             result = VMManager::LoadStateFromSlot(nativeSlot);
+            if (result)
+                s_saveStateLoadedSinceBoot = true;
             // Its message names slot -2 or 0; the app says what was loaded.
             Host::RemoveKeyedOSDMessage("LoadStateFromSlot");
             NSLog(@"[ARMSX2 iOS SaveState] CPU load finished slot=%d result=%d", nativeSlot, result ? 1 : 0);
@@ -548,6 +560,8 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                     return;
                 Error error;
                 result = VMManager::LoadState(path.fileSystemRepresentation, &error);
+                if (result)
+                    s_saveStateLoadedSinceBoot = true;
             }, true);
         }
         if (result)

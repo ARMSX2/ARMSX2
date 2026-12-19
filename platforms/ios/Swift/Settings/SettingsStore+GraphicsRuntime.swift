@@ -35,6 +35,13 @@ extension SettingsStore {
         requestGraphicsApply()
     }
 
+    /// Frame skip and side-by-side VR live outside the core config, so a settings reload
+    /// never reaches them; the bridge reads them and hands them to the GS.
+    func applyPresentationOptions() {
+        guard !suppressINIWrites else { return }
+        ARMSX2Bridge.applyPresentationOptions()
+    }
+
     /// Marks the start of a visual slider drag so per-tick value changes do not each
     /// trigger a graphics reload. Balanced by endVisualSliderEdit(), which fires a
     /// single coalesced apply when the last drag ends.

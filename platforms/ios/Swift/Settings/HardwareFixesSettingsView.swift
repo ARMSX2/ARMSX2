@@ -5,6 +5,7 @@ import SwiftUI
 
 struct HardwareFixesSettingsView: View {
     @State private var settings = SettingsStore.shared
+    @State private var session = GameSession.shared
 
     var body: some View {
         SettingsForm(order: order) {
@@ -16,6 +17,9 @@ struct HardwareFixesSettingsView: View {
                 SettingsToggle("AA1", id: "settings.graphics.aa1", isOn: $settings.hwAA1,
                                line: "Restart the game to apply.",
                                default: false)
+                hackPicker("Auto Flush", key: "UserHacks_AutoFlushLevel",
+                           selection: claiming("UserHacks_AutoFlushLevel", $settings.autoFlushLevel),
+                           options: SettingsOptions.autoFlush)
                 hackPicker("Texture Inside RT", key: "UserHacks_TextureInsideRt",
                            selection: claiming("UserHacks_TextureInsideRt", $settings.textureInsideRt),
                            options: SettingsOptions.textureInsideRT)
@@ -53,6 +57,31 @@ struct HardwareFixesSettingsView: View {
                     GraphicsHackNote(option.key, shown: settings.gsBoolHackEnabled(option.key) ? 1 : 0)
                 }
             }
+
+            SettingsGroup("Troubleshooting", note: "For testing problems. Leave these off.") {
+                SettingsToggle("Disable Vertex Shader Expand", id: "settings.graphics.disable-vertex-shader-expand",
+                               isOn: $settings.disableVertexShaderExpand, default: false)
+                    .disabled(session.runningGameName != nil)
+                SettingsToggle("Disable Framebuffer Fetch", id: "settings.graphics.disable-framebuffer-fetch",
+                               isOn: $settings.disableFramebufferFetch, default: false)
+                    .disabled(session.runningGameName != nil)
+                if session.runningGameName != nil {
+                    SettingsNote("Close the running game to change the two settings above.", warning: true)
+                }
+                SettingsToggle("Spin CPU During Readbacks", id: "settings.graphics.spin-cpu-readbacks",
+                               isOn: $settings.spinCPUForReadbacks, default: false)
+                SettingsToggle("Spin GPU During Readbacks", id: "settings.graphics.spin-gpu-readbacks",
+                               isOn: $settings.spinGPUForReadbacks, default: false)
+                if settings.enableGameDBHardwareFixes {
+                    SettingsNote("Turn off GameDB Graphics Fixes to use the two settings below.", warning: true)
+                }
+                SettingsToggle("Disable Safe Features", id: "settings.graphics.disable-safe-features",
+                               isOn: $settings.disableSafeFeatures, default: false)
+                    .disabled(settings.enableGameDBHardwareFixes)
+                SettingsToggle("Disable Render Fixes", id: "settings.graphics.disable-render-fixes",
+                               isOn: $settings.disableRenderFixes, default: false)
+                    .disabled(settings.enableGameDBHardwareFixes)
+            }
         }
         .navigationTitle(settings.localized("Hardware Fixes"))
         .navigationBarTitleDisplayMode(.inline)
@@ -73,6 +102,7 @@ struct HardwareFixesSettingsView: View {
     private var order: [String] {
         ["settings.graphics.accurate-alpha-test", "settings.graphics.aa1"]
             + [
+                "UserHacks_AutoFlushLevel",
                 "UserHacks_TextureInsideRt",
                 "UserHacks_Limit24BitDepth",
                 "UserHacks_native_scaling",
@@ -84,5 +114,13 @@ struct HardwareFixesSettingsView: View {
             ].flatMap { GraphicsHackNote.order($0) }
             + ["settings.graphics.hardware-download-mode"]
             + SettingsStore.gsBoolHackOptions.flatMap { GraphicsHackNote.order($0.key) }
+            + [
+                "settings.graphics.disable-vertex-shader-expand",
+                "settings.graphics.disable-framebuffer-fetch",
+                "settings.graphics.spin-cpu-readbacks",
+                "settings.graphics.spin-gpu-readbacks",
+                "settings.graphics.disable-safe-features",
+                "settings.graphics.disable-render-fixes",
+            ]
     }
 }

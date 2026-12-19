@@ -180,6 +180,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         {"ARMSX2iOS/UI", "InvertLeftStickY"},
         {"ARMSX2iOS/UI", "InvertRightStickX"},
         {"ARMSX2iOS/UI", "InvertRightStickY"},
+        {"EmuCore/Speedhacks", "DynamicPacing"},
     };
     static constexpr const char* kIntSnapshotKeys[][2] = {
         {"EmuCore/Speedhacks", "EECycleSkip"},
@@ -201,12 +202,21 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         {"SPU2/Output", "BufferMS"},
         {"SPU2/Output", "OutputLatencyMS"},
         {"ARMSX2iOS/FramePacing", "Preset"},
+        {"EmuCore/GS", "linear_present_mode"},
+        {"EmuCore/GS", "CropLeft"},
+        {"EmuCore/GS", "CropTop"},
+        {"EmuCore/GS", "CropRight"},
+        {"EmuCore/GS", "CropBottom"},
+        {"EmuCore/GS", "TextureUpscale"},
+        {"EmuCore/GS", "UserHacks_AutoFlushLevel"},
+        {"EmuCore/Speedhacks", "IOPThreadChoice"},
     };
     static constexpr const char* kFloatSnapshotKeys[][2] = {
         {"Framerate", "NominalScalar"},
         {"ARMSX2iOS/FramePacing", "TargetFPS"},
         {"Pad1", "PressureModifier"},
         {"EmuCore/GS", "CustomAspectRatio"},
+        {"EmuCore/GS", "StretchY"},
     };
 
     for (const auto& entry : kBoolSnapshotKeys)
@@ -216,6 +226,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     for (const auto& entry : kFloatSnapshotKeys)
         snapshotFloat(entry[0], entry[1]);
     snapshotString("EmuCore/GS", "ShaderChainPresetRef");
+    snapshotString("EmuCore/GS", "FMVAspectRatioSwitch");
 
     // StandardVolume only. Falling back to FastForwardVolume made the main slider show an
     // override nobody set.

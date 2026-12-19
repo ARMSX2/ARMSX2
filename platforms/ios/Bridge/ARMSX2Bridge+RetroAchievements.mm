@@ -8,6 +8,8 @@
 #include "pcsx2/INISettingsInterface.h"
 #include "common/Error.h"
 
+#include <algorithm>
+
 #include "IOSRuntime.h"
 
 extern "C" void ARMSX2_PostRetroAchievementsStateChanged(void)
@@ -601,6 +603,28 @@ static NSDictionary<NSNumber*, NSArray<NSNumber*>*>* ARMSX2RAUserProgress()
             else
                 return;
             ARMSX2SaveBaseSettingBool("Achievements", name.c_str(), enable);
+        });
+    });
+}
+
++ (void)setRetroAchievementsDuration:(nonnull NSString *)key seconds:(int)seconds {
+    const std::string name(key.UTF8String ?: "");
+    const u32 value = static_cast<u32>(std::clamp(seconds,
+        static_cast<int>(Pcsx2Config::AchievementsOptions::MINIMUM_NOTIFICATION_DURATION),
+        static_cast<int>(Pcsx2Config::AchievementsOptions::MAXIMUM_NOTIFICATION_DURATION)));
+    dispatch_async(ARMSX2RetroAchievementsQueue(), ^{
+        ARMSX2UpdateAchievementsSettings(^{
+            Pcsx2Config::AchievementsOptions& options = EmuConfig.Achievements;
+            if (name == "NotificationsDuration")
+                options.NotificationsDuration = value;
+            else if (name == "LeaderboardsDuration")
+                options.LeaderboardsDuration = value;
+            else
+                return;
+            if (!ARMSX2HasBaseSettings())
+                return;
+            Host::SetBaseIntSettingValue("Achievements", name.c_str(), static_cast<int>(value));
+            Host::CommitBaseSettingChanges();
         });
     });
 }

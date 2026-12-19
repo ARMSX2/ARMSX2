@@ -56,6 +56,52 @@ extension NumberSetting {
         "Custom Ratio", in: 0.5...5, format: NumberFormat.plain.decimals(2),
         detents: [4.0 / 3.0, 16.0 / 9.0, 19.5 / 9.0, 20.0 / 9.0, 21.0 / 9.0], default: 16.0 / 9.0)
 
+    /// Any percentage of the native size, for a phone that runs one between the menu's steps.
+    static let customResolution = NumberSetting(
+        "Custom Scale", in: SettingsStore.customResolutionPercentRange, format: .percent,
+        detents: [25, 50, 100, 150, 200, 300, 400, 600, 800], default: 100)
+
+    static let stretchY = NumberSetting(
+        "Vertical Stretch", in: SettingsStore.stretchYRange, format: .percent,
+        detents: [50, 75, 100, 125, 150, 200, 300], default: 100)
+
+    // Crops are in PS2 pixels, so they mean the same at any internal resolution.
+    private static let cropDetents = [0, 4, 8, 16, 32, 64, 128]
+    static let cropLeft = NumberSetting(
+        "Crop Left", in: SettingsStore.cropRange, format: .pixels, detents: cropDetents, default: 0)
+    static let cropTop = NumberSetting(
+        "Crop Top", in: SettingsStore.cropRange, format: .pixels, detents: cropDetents, default: 0)
+    static let cropRight = NumberSetting(
+        "Crop Right", in: SettingsStore.cropRange, format: .pixels, detents: cropDetents, default: 0)
+    static let cropBottom = NumberSetting(
+        "Crop Bottom", in: SettingsStore.cropRange, format: .pixels, detents: cropDetents, default: 0)
+
+    static let vrSize = NumberSetting(
+        "VR Size", in: SettingsStore.vrSizeRange, format: .percent,
+        detents: [30, 50, 70, 80, 90, 100], default: 80)
+    static let vrDistance = NumberSetting(
+        "VR Distance", in: SettingsStore.vrOffsetRange, format: NumberFormat.plain.signed,
+        detents: [-100, -50, 0, 50, 100], default: 0)
+    static let vrHeight = NumberSetting(
+        "VR Height", in: SettingsStore.vrOffsetRange, format: NumberFormat.plain.signed,
+        detents: [-100, -50, 0, 50, 100], default: 0)
+
+    static let osdScale = NumberSetting(
+        "Overlay Size", in: SettingsStore.osdScaleRange, format: .percent,
+        detents: [50, 75, 100, 125, 150, 200, 250], default: 100)
+
+    static let swExtraThreads = NumberSetting(
+        "Software Threads", in: SettingsStore.swExtraThreadsRange, style: .stepper, default: 2)
+    static let swExtraThreadsHeight = NumberSetting(
+        "Thread Tile Height", in: SettingsStore.swExtraThreadsHeightRange, style: .stepper, default: 4)
+
+    static let achievementPopupTime = NumberSetting(
+        "Achievement Popup Time", in: 3...30, format: NumberFormat.seconds.decimals(0),
+        detents: [3, 5, 10, 15, 20, 30], default: 5)
+    static let leaderboardPopupTime = NumberSetting(
+        "Leaderboard Popup Time", in: 3...30, format: NumberFormat.seconds.decimals(0),
+        detents: [3, 5, 10, 15, 20, 30], default: 10)
+
     static let shadeBoostBrightness = shadeBoost("Brightness")
     static let shadeBoostContrast = shadeBoost("Contrast")
     static let shadeBoostSaturation = shadeBoost("Saturation")

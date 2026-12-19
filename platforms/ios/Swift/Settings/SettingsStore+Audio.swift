@@ -25,6 +25,12 @@ extension SettingsStore {
     static let _audioSwapChannelsConfig = Setting<Bool>(
         section: "SPU2/Output", key: "SwapChannels", default: false,
         codec: .bool)
+    static let _lightweightAudioConfig = Setting<Bool>(
+        section: "SPU2/Output", key: "LightweightMode", default: false,
+        codec: .bool)
+    static let _neonReverbConfig = Setting<Bool>(
+        section: "SPU2", key: "NeonReverbSIMD", default: false,
+        codec: .bool)
     static let _palFramerateConfig = Setting<Float>(
         section: "EmuCore/GS", key: "FrameratePAL", default: 50.0,
         codec: .float)

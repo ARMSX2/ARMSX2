@@ -192,6 +192,9 @@ struct PerGameOverride {
         row(.graphics, \.perGameCustomAspectRatio, same: -1, keys: [ini("EmuCore/GS", "CustomAspectRatio")]) {
             [ini("EmuCore/GS", "CustomAspectRatio"): $0]
         },
+        row(.graphics, \.perGameFMVAspectRatio, same: "", keys: [ini("EmuCore/GS", "FMVAspectRatioSwitch")]) {
+            [ini("EmuCore/GS", "FMVAspectRatioSwitch"): $0]
+        },
         int(.graphics, "EmuCore/GS", "filter", \.textureFiltering),
         bool(.graphics, "EmuCore/GS", "fxaa", \.perGameFXAA),
         int(.graphics, "EmuCore/GS", "CASMode", \.perGameCASMode),
@@ -211,6 +214,14 @@ struct PerGameOverride {
         bool(.graphics, "EmuCore/GS", "disable_interlace_offset", \.perGameDisableInterlaceOffset),
         bool(.graphics, "EmuCore/GS", "SkipDuplicateFrames", \.perGameSkipDupFrames),
         bool(.graphics, "EmuCore/GS", "IntegerScaling", \.perGameIntegerScaling),
+        int(.graphics, "EmuCore/GS", "linear_present_mode", \.perGameDisplayFiltering),
+        row(.graphics, \.perGameStretchY, same: -1, keys: [ini("EmuCore/GS", "StretchY")]) {
+            [ini("EmuCore/GS", "StretchY"): $0]
+        },
+        int(.graphics, "EmuCore/GS", "CropLeft", \.perGameCropLeft),
+        int(.graphics, "EmuCore/GS", "CropTop", \.perGameCropTop),
+        int(.graphics, "EmuCore/GS", "CropRight", \.perGameCropRight),
+        int(.graphics, "EmuCore/GS", "CropBottom", \.perGameCropBottom),
 
         int(.graphics, "EmuCore/GS", "Renderer", \.perGameRenderer),
         int(.graphics, "EmuCore/GS", "GSSplitChoice", \.perGameGSSplit),
@@ -218,6 +229,8 @@ struct PerGameOverride {
         int(.graphics, "EmuCore/GS", "dithering_ps2", \.perGameDithering),
         bool(.graphics, "EmuCore/GS", "hw_mipmap", \.hardwareMipmapping),
         int(.graphics, "EmuCore/GS", "MaxAnisotropy", \.perGameMaxAnisotropy),
+        int(.graphics, "EmuCore/GS", "TextureUpscale", \.perGameTextureUpscale),
+        int(.graphics, "EmuCore/GS", "UserHacks_AutoFlushLevel", \.perGameAutoFlush),
 
         int(.graphics, "EmuCore/GS", "TriFilter", \.trilinearFiltering,
             same: PerGameSettingsDraft.signedUseGlobalSentinel),
@@ -263,6 +276,8 @@ struct PerGameOverride {
             same: PerGameSettingsDraft.signedUseGlobalSentinel),
         int(.cpu, "EmuCore/Speedhacks", "EECycleSkip", \.eeCycleSkip),
         vu1Thread,
+        int(.cpu, "EmuCore/Speedhacks", "IOPThreadChoice", \.perGameIOPThread),
+        bool(.cpu, "EmuCore/Speedhacks", "DynamicPacing", \.perGameDynamicPacing),
         eeCore,
         bool(.cpu, "EmuCore/CPU/Recompiler", "EnableIOP", \.perGameIOP),
         bool(.cpu, "EmuCore/CPU/Recompiler", "EnableVU0", \.perGameVU0),

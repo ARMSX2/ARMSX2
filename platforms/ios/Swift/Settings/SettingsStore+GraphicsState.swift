@@ -42,6 +42,7 @@ extension SettingsStore {
         case "UserHacks_TCOffsetX": textureOffsetX = 0
         case "UserHacks_TCOffsetY": textureOffsetY = 0
         case "UserHacks_TextureInsideRt": textureInsideRt = 0
+        case "UserHacks_AutoFlushLevel": autoFlushLevel = 0
         case "UserHacks_BilinearHack": bilinearUpscaleHack = 0
         case "UserHacks_Limit24BitDepth": limit24BitDepth = 0
         case "UserHacks_CPUSpriteRenderBW": cpuSpriteRenderBw = 0

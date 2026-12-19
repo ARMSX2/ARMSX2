@@ -40,7 +40,7 @@ SAME_IN_EVERY_LANGUAGE = {
 
 # Words a language spells the same as English: {text: "languages"}.
 SAME_IN_SOME_LANGUAGES = {
-    "Auto": "de es fr it pt", "Auto 4:3/3:2": "de es fr it pt", "Bloom": "de es fr it pt",
+    "Auto": "de es fr it pt", "Auto 4:3/3:2": "de es fr it pt", "Bloom": "de es fr it pt", "Cyan": "de fr", "Orange": "de fr",
     "Extra": "de es fr it pt", "Hack": "de es fr it pt", "Plasma": "de es fr it pt", "Sakura": "de es fr it pt",
     "Skin": "de es fr it pt", "%d min": "es fr it pt", "App": "de es it pt", "Audio": "de es fr it",
     "Aurora": "de es it pt", "Chevron": "es fr it pt", "Logo": "de fr it pt", "Normal": "de es fr pt",

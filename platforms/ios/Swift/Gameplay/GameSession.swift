@@ -92,6 +92,7 @@ final class GameSession {
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
+    @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
     var isEmulationOnlyMode: Bool = false
     var emulationOnlyPresentation = EmulationOnlyPresentation.minimal
@@ -312,7 +313,50 @@ final class GameSession {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             ARMSX2Bridge.requestVMBoot(loadLastSaveState: automaticallyLoadLastState)
         }
+        if SettingsStore.shared.autoProgressiveScan {
+            holdProgressiveScanButtons()
+        }
         return true
+    }
+
+    /// Holds Triangle and Cross through the boot, the combo some games look for before they
+    /// offer 480p. Pressed again every 0.2 s until the game's own program has run 3 s, so the
+    /// pad starting up cannot drop it, then let go 30 s in and never held past a minute.
+    private func holdProgressiveScanButtons() {
+        autoProgressiveScanTask?.cancel()
+        let session = emulationSessionID
+        autoProgressiveScanTask = Task { @MainActor [weak self] in
+            let step = Duration.milliseconds(200)
+            var waited = Duration.zero
+            while !ARMSX2Bridge.isVMRunning() {
+                guard waited < .seconds(15), !Task.isCancelled else { return }
+                try? await Task.sleep(for: step)
+                waited += step
+            }
+            // A loaded save state is past the boot, and the held buttons would land in the game.
+            guard !ARMSX2Bridge.saveStateLoadedSinceBoot() else { return }
+            defer {
+                ARMSX2Bridge.setPadButton(.triangle, pressed: false)
+                ARMSX2Bridge.setPadButton(.cross, pressed: false)
+            }
+            var held = Duration.zero
+            var sinceGameStart: Duration?
+            while held < .seconds(60), !Task.isCancelled,
+                  self?.emulationSessionID == session, ARMSX2Bridge.isVMRunning(),
+                  !ARMSX2Bridge.saveStateLoadedSinceBoot() {
+                if (sinceGameStart ?? .zero) < .seconds(3) {
+                    ARMSX2Bridge.setPadButton(.triangle, pressed: true)
+                    ARMSX2Bridge.setPadButton(.cross, pressed: true)
+                }
+                try? await Task.sleep(for: step)
+                if ARMSX2Bridge.isVMPaused() { continue }
+                held += step
+                if ARMSX2Bridge.isGameExecutableRunning() {
+                    sinceGameStart = sinceGameStart.map { $0 + step } ?? .zero
+                    if let sinceGameStart, sinceGameStart >= .seconds(30) { break }
+                }
+            }
+        }
     }
 
     @discardableResult

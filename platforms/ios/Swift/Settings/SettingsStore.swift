@@ -177,6 +177,11 @@ final class SettingsStore {
     }}
     var audioFastForwardVolume: Int = 100 { didSet { commit(Self._audioFastForwardVolumeConfig, audioFastForwardVolume) } }
     var audioSwapChannels: Bool = false { didSet { commit(Self._audioSwapChannelsConfig, audioSwapChannels) } }
+    var lightweightAudio: Bool = false { didSet {
+        commit(Self._lightweightAudioConfig, lightweightAudio)
+        requestGraphicsApplyGuarded()
+    }}
+    var neonReverb: Bool = false { didSet { commit(Self._neonReverbConfig, neonReverb) } }
     var ntscFramerate: Float {
         didSet {
             guard !suppressINIWrites else { return }
@@ -193,6 +198,8 @@ final class SettingsStore {
     var eeCycleRate: Int = 0 { didSet { commit(Self._eeCycleRateConfig, eeCycleRate) } }
     var vu1Instant: Bool = true { didSet { commit(Self._vu1InstantConfig, vu1Instant) } }
     var vu1ThreadChoice: Int = 0 { didSet { commit(Self._vu1ThreadChoiceConfig, vu1ThreadChoice) } }
+    var iopThreadChoice: Int = 0 { didSet { commit(Self._iopThreadChoiceConfig, iopThreadChoice) } }
+    var iopThreadLag: Int = 4_915_200 { didSet { commit(Self._iopThreadLagConfig, iopThreadLag) } }
     var waitLoop: Bool = true { didSet { commit(Self._waitLoopConfig, waitLoop) } }
     var intcStat: Bool = true { didSet { commit(Self._intcStatConfig, intcStat) } }
     var eeCycleSkip: Int = 0 { didSet { commit(Self._eeCycleSkipConfig, eeCycleSkip) } }
@@ -240,6 +247,12 @@ final class SettingsStore {
     var interlaceMode: Int = 0 { didSet { commit(Self._interlaceModeConfig, interlaceMode) } }
     var aspectRatio: Int = 1 { didSet { commit(Self._aspectRatioConfig, aspectRatio) } }
     var customAspectRatio: Float = 16.0 / 9.0 { didSet { commit(Self._customAspectRatioConfig, customAspectRatio) } }
+    var fmvAspectRatio: String = "Off" { didSet { commit(Self._fmvAspectRatioConfig, fmvAspectRatio) } }
+    var textureUpscale: Int = 0 { didSet { commit(Self._textureUpscaleConfig, textureUpscale) } }
+    var shaderChainScale: Int = 100 { didSet { commit(Self._shaderChainScaleConfig, shaderChainScale) } }
+    var swExtraThreads: Int = 2 { didSet { commit(Self._swExtraThreadsConfig, swExtraThreads) } }
+    var swExtraThreadsHeight: Int = 4 { didSet { commit(Self._swExtraThreadsHeightConfig, swExtraThreadsHeight) } }
+    var swAutoFlush: Bool = true { didSet { commit(Self._swAutoFlushConfig, swAutoFlush) } }
     var blendingAccuracy: Int = 1 { didSet { commit(Self._blendingAccuracyConfig, blendingAccuracy) } }
     var dithering: Int = 2 { didSet { commit(Self._ditheringConfig, dithering) } }
     var trilinearFiltering: Int = -1 { didSet { commit(Self._trilinearFilteringConfig, trilinearFiltering) } }
@@ -318,6 +331,17 @@ final class SettingsStore {
     var hwAccurateAlphaTest: Bool = false { didSet { commit(Self._hwAccurateAlphaTestConfig, hwAccurateAlphaTest) } }
     var hwAA1: Bool = false { didSet { commit(Self._hwAA1Config, hwAA1) } }
     var textureInsideRt: Int = 0 { didSet { commit(Self._textureInsideRtConfig, textureInsideRt) } }
+    var autoFlushLevel: Int = 0 { didSet { commit(Self._autoFlushLevelConfig, autoFlushLevel) } }
+    var disableVertexShaderExpand: Bool = false {
+        didSet { commit(Self._disableVertexShaderExpandConfig, disableVertexShaderExpand) }
+    }
+    var disableFramebufferFetch: Bool = false {
+        didSet { commit(Self._disableFramebufferFetchConfig, disableFramebufferFetch) }
+    }
+    var spinCPUForReadbacks: Bool = false { didSet { commit(Self._spinCPUForReadbacksConfig, spinCPUForReadbacks) } }
+    var spinGPUForReadbacks: Bool = false { didSet { commit(Self._spinGPUForReadbacksConfig, spinGPUForReadbacks) } }
+    var disableSafeFeatures: Bool = false { didSet { commit(Self._disableSafeFeaturesConfig, disableSafeFeatures) } }
+    var disableRenderFixes: Bool = false { didSet { commit(Self._disableRenderFixesConfig, disableRenderFixes) } }
     var limit24BitDepth: Int = 0 { didSet { commit(Self._limit24BitDepthConfig, limit24BitDepth) } }
     var nativeScaling: Int = 0 { didSet { commit(Self._nativeScalingConfig, nativeScaling) } }
     var cpuClutRender: Int = 0 { didSet { commit(Self._cpuClutRenderConfig, cpuClutRender) } }
@@ -351,6 +375,34 @@ final class SettingsStore {
         if syncToHostRefresh != oldValue { markFramePacingCustom() }
     }}
     var integerScaling: Bool = false { didSet { commit(Self._integerScalingConfig, integerScaling) } }
+    var displayFiltering: Int = 1 { didSet { commit(Self._displayFilteringConfig, displayFiltering) } }
+    var stretchY: Float = 100 { didSet { commit(Self._stretchYConfig, stretchY) } }
+    var cropLeft: Int = 0 { didSet { commit(Self._cropLeftConfig, cropLeft) } }
+    var cropTop: Int = 0 { didSet { commit(Self._cropTopConfig, cropTop) } }
+    var cropRight: Int = 0 { didSet { commit(Self._cropRightConfig, cropRight) } }
+    var cropBottom: Int = 0 { didSet { commit(Self._cropBottomConfig, cropBottom) } }
+    var autoProgressiveScan: Bool = false { didSet { commit(Self._autoProgressiveScanConfig, autoProgressiveScan) } }
+    // The GS takes these from the bridge, not from a settings reload.
+    var sideBySideVR: Bool = false { didSet {
+        commit(Self._sideBySideVRConfig, sideBySideVR)
+        applyPresentationOptions()
+    }}
+    var vrSize: Int = 80 { didSet {
+        commit(Self._vrSizeConfig, vrSize)
+        applyPresentationOptions()
+    }}
+    var vrDistance: Int = 0 { didSet {
+        commit(Self._vrDistanceConfig, vrDistance)
+        applyPresentationOptions()
+    }}
+    var vrHeight: Int = 0 { didSet {
+        commit(Self._vrHeightConfig, vrHeight)
+        applyPresentationOptions()
+    }}
+    var frameSkip: Int = 0 { didSet {
+        commit(Self._frameSkipConfig, frameSkip)
+        applyPresentationOptions()
+    }}
 
     // ── Shade Boost (EmuCore/GS) ── post-process color adjustment, applied live.
     var shadeBoost: Bool = false { didSet { commit(Self._shadeBoostConfig, shadeBoost) } }
@@ -408,6 +460,8 @@ final class SettingsStore {
         didSet { commit(Self._osdPerformancePositionConfig, osdPerformancePosition) }
     }
     var osdShowMessages: Bool = true { didSet { commit(Self._osdShowMessagesConfig, osdShowMessages) } }
+    var osdScale: Float = 100 { didSet { commit(Self._osdScaleConfig, osdScale) } }
+    var osdColor: Int = 0 { didSet { commit(Self._osdColorConfig, osdColor) } }
     var osdShowFPS: Bool = false { didSet {
         commit(Self._osdShowFPSConfig, osdShowFPS)
         markOsdCustom()
@@ -551,10 +605,14 @@ final class SettingsStore {
         audioOutputLatencyMs = Self._audioOutputLatencyMsConfig.load()
         audioFastForwardVolume = Self._audioFastForwardVolumeConfig.load()
         audioSwapChannels = Self._audioSwapChannelsConfig.load()
+        lightweightAudio = Self._lightweightAudioConfig.load()
+        neonReverb = Self._neonReverbConfig.load()
         fastCDVD = Self._fastCDVDConfig.load()
         eeCycleRate = Self._eeCycleRateConfig.load()
         vu1Instant = Self._vu1InstantConfig.load()
         vu1ThreadChoice = Self._vu1ThreadChoiceConfig.load()
+        iopThreadChoice = Self._iopThreadChoiceConfig.load()
+        iopThreadLag = Self._iopThreadLagConfig.load()
         waitLoop = Self._waitLoopConfig.load()
         intcStat = Self._intcStatConfig.load()
         eeCycleSkip = Self._eeCycleSkipConfig.load()
@@ -590,6 +648,12 @@ final class SettingsStore {
         interlaceMode = Self._interlaceModeConfig.load()
         aspectRatio = Self._aspectRatioConfig.load()
         customAspectRatio = Self._customAspectRatioConfig.load()
+        fmvAspectRatio = Self._fmvAspectRatioConfig.load()
+        textureUpscale = Self._textureUpscaleConfig.load()
+        shaderChainScale = Self._shaderChainScaleConfig.load()
+        swExtraThreads = Self._swExtraThreadsConfig.load()
+        swExtraThreadsHeight = Self._swExtraThreadsHeightConfig.load()
+        swAutoFlush = Self._swAutoFlushConfig.load()
         blendingAccuracy = Self._blendingAccuracyConfig.load()
         dithering = Self._ditheringConfig.load()
         trilinearFiltering = Self._trilinearFilteringConfig.load()
@@ -618,6 +682,13 @@ final class SettingsStore {
         hwAccurateAlphaTest = Self._hwAccurateAlphaTestConfig.load()
         hwAA1 = Self._hwAA1Config.load()
         textureInsideRt = Self._textureInsideRtConfig.load()
+        autoFlushLevel = Self._autoFlushLevelConfig.load()
+        disableVertexShaderExpand = Self._disableVertexShaderExpandConfig.load()
+        disableFramebufferFetch = Self._disableFramebufferFetchConfig.load()
+        spinCPUForReadbacks = Self._spinCPUForReadbacksConfig.load()
+        spinGPUForReadbacks = Self._spinGPUForReadbacksConfig.load()
+        disableSafeFeatures = Self._disableSafeFeaturesConfig.load()
+        disableRenderFixes = Self._disableRenderFixesConfig.load()
         limit24BitDepth = Self._limit24BitDepthConfig.load()
         nativeScaling = Self._nativeScalingConfig.load()
         cpuClutRender = Self._cpuClutRenderConfig.load()
@@ -638,6 +709,18 @@ final class SettingsStore {
         skipDuplicateFrames = Self._skipDuplicateFramesConfig.load()
         syncToHostRefresh = Self._syncToHostRefreshConfig.load()
         integerScaling = Self._integerScalingConfig.load()
+        displayFiltering = Self._displayFilteringConfig.load()
+        stretchY = Self._stretchYConfig.load()
+        cropLeft = Self._cropLeftConfig.load()
+        cropTop = Self._cropTopConfig.load()
+        cropRight = Self._cropRightConfig.load()
+        cropBottom = Self._cropBottomConfig.load()
+        autoProgressiveScan = Self._autoProgressiveScanConfig.load()
+        sideBySideVR = Self._sideBySideVRConfig.load()
+        vrSize = Self._vrSizeConfig.load()
+        vrDistance = Self._vrDistanceConfig.load()
+        vrHeight = Self._vrHeightConfig.load()
+        frameSkip = Self._frameSkipConfig.load()
         shadeBoost = Self._shadeBoostConfig.load()
         shadeBoostBrightness = Self._shadeBoostBrightnessConfig.load()
         shadeBoostContrast = Self._shadeBoostContrastConfig.load()
@@ -657,6 +740,8 @@ final class SettingsStore {
             Int(ARMSX2Bridge.getINIInt("EmuCore/GS", key: "OsdPerformancePos", defaultValue: Int32(Self.defaultOsdPerformancePosition)))
         )
         osdShowMessages = Self._osdShowMessagesConfig.load()
+        osdScale = Self._osdScaleConfig.load()
+        osdColor = Self._osdColorConfig.load()
         osdShowFPS = Self._osdShowFPSConfig.load()
         osdShowVPS = Self._osdShowVPSConfig.load()
         osdShowSpeed = Self._osdShowSpeedConfig.load()

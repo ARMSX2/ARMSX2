@@ -107,6 +107,8 @@ extension SettingsSearch {
               words: "crackling, stutter sound"),
         .init("Left/Right Channel Swap", .audio, row: "settings.audio.swap",
               words: "stereo, headphones"),
+        .init("Lightweight Audio", .audio, row: "settings.audio.lightweight", words: "slow, lag, speed, stutter"),
+        .init("NEON Reverb", .audio, row: "settings.audio.neon-reverb", words: "slow, lag, speed, stutter"),
         .init("Buffer Size and Output Latency", .audio, row: "settings.audio.frame-pacing",
               words: "sound delay, lag, crackling"),
         .init("Audio Pack", .menuSounds, row: "settings.audio.pack",
