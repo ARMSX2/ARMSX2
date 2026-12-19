@@ -1737,7 +1737,13 @@ static void OnGLContextDestroy(void)
 		auto gs_released = std::make_shared<std::atomic_bool>(false);
 		Host::RunOnGSThread([gs_released]() {
 			if (g_gs_device && g_gs_device->GetRenderAPI() == RenderAPI::OpenGL)
+			{
 				static_cast<GSDeviceOGL*>(g_gs_device.get())->AbandonContext(true);
+				// Its objects are gone: the GS drops what it is sent from here on
+				// instead of drawing with freed buffers (a null vertex buffer in
+				// DoRenderHW as RetroArch shut down, Fradzera, 2026-10-07).
+				GSSetDeviceLost(true);
+			}
 			gs_released->store(true, std::memory_order_release);
 		});
 		for (int i = 0; i < 2000 && !gs_released->load(std::memory_order_acquire); i++)

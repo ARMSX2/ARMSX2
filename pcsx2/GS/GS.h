@@ -94,6 +94,9 @@ void GSPacketEnd();
 void GSPaceTransferEnd();
 void GSPaceRingEmpty();
 void GSResetPacing();
+// Libretro: the frontend took the GL context away and the device's objects are gone. Until the
+// next GSopen, the GS drops what it is sent instead of drawing with freed objects. GS thread only.
+void GSSetDeviceLost(bool lost);
 // Manual frameskip (Android low-end devices): present 1 of every (frames+1)
 // VSyncs, skipping presentation of the rest. 0 disables. See GSRenderer::VSync.
 void GSSetManualFrameSkip(u32 frames);

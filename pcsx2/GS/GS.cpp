@@ -30,6 +30,7 @@
 #include "GS/Renderers/HW/GSDrawLog.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "VMManager.h"
+#include <cstring>
 
 #ifdef ENABLE_OPENGL
 #include "GS/Renderers/OpenGL/GSDeviceOGL.h"
@@ -616,10 +617,19 @@ void GSClearShaderCache(std::function<void(u32)> done)
 		work();
 }
 
+// Set and read on the GS thread only (GSSetDeviceLost runs through RunOnGSThread).
+static bool s_device_lost = false;
+
+void GSSetDeviceLost(bool lost)
+{
+	s_device_lost = lost;
+}
+
 bool GSopen(const Pcsx2Config::GSOptions& config, GSRendererType renderer, u8* basemem,
 	GSVSyncMode vsync_mode, bool allow_present_throttle)
 {
 	GSConfig = config;
+	s_device_lost = false;
 	s_requested_vsync_mode = vsync_mode;
 	s_requested_present_throttle = allow_present_throttle;
 
@@ -719,6 +729,11 @@ void GSwriteCSR(u32 csr)
 
 void GSInitAndReadFIFO(u8* mem, u32 size)
 {
+	if (s_device_lost)
+	{
+		std::memset(mem, 0, static_cast<size_t>(size) * 16);
+		return;
+	}
 	GL_PERF("Init and read FIFO %u qwc", size);
 	GSParseTarget()->InitReadFIFO(mem, size);
 	GSParseTarget()->ReadFIFO(mem, size);
@@ -726,6 +741,11 @@ void GSInitAndReadFIFO(u8* mem, u32 size)
 
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG)
 {
+	if (s_device_lost)
+	{
+		std::memset(mem, 0, static_cast<size_t>(qwc) * 16);
+		return;
+	}
 	GSParseTarget()->ReadLocalMemoryUnsync(mem, qwc, GIFRegBITBLTBUF{BITBLITBUF}, GIFRegTRXPOS{TRXPOS}, GIFRegTRXREG{TRXREG});
 }
 
@@ -780,23 +800,31 @@ namespace
 
 void GSgifTransfer(const u8* mem, u32 size)
 {
+	if (s_device_lost)
+		return;
 	GS_STREAM_FEED(0, mem, size);
 	GSParseTarget()->Transfer<3>(mem, size);
 }
 
 void GSgifTransfer1(u8* mem, u32 addr)
 {
+	if (s_device_lost)
+		return;
 	GSParseTarget()->Transfer<0>(const_cast<u8*>(mem) + addr, (0x4000 - addr) / 16);
 }
 
 void GSgifTransfer2(u8* mem, u32 size)
 {
+	if (s_device_lost)
+		return;
 	GS_STREAM_FEED(1, mem, size);
 	GSParseTarget()->Transfer<1>(const_cast<u8*>(mem), size);
 }
 
 void GSgifTransfer3(u8* mem, u32 size)
 {
+	if (s_device_lost)
+		return;
 	GS_STREAM_FEED(2, mem, size);
 	GSParseTarget()->Transfer<2>(const_cast<u8*>(mem), size);
 }
@@ -934,6 +962,14 @@ static GSState::GSPCRTCRegs s_displays;
 // Merges and presents the field.
 static void ShowField()
 {
+	// Libretro: with the device's objects gone (GSSetDeviceLost), the field is let go undrawn, and the
+	// MTGS still told, so that nothing waits on a vsync that will not be shown.
+	if (s_device_lost)
+	{
+		s_field_show.Take();
+		MTGS::FinishVsync();
+		return;
+	}
 	// The renderer gets what it had at the packet, and the parser's count of SCANMSK, which the merge takes one off.
 	GSState* const front = GSParseTarget();
 	front->PCRTCDisplays = s_displays;
@@ -974,6 +1010,12 @@ static void NoteUnflushedDraw()
 
 void GSFinishField()
 {
+	if (s_device_lost)
+	{
+		if (s_field_show.IsDue())
+			ShowField();
+		return;
+	}
 	NoteUnflushedDraw();
 	if (s_field_show.IsDue())
 	{
@@ -995,6 +1037,11 @@ void GSPacketEnd()
 {
 	if (!s_field_show.IsWaiting())
 		return;
+	if (s_device_lost)
+	{
+		ShowField();
+		return;
+	}
 
 	NoteUnflushedDraw();
 	if (s_field_show.OnPacketEnd())
@@ -1016,6 +1063,8 @@ void GSRingDrained()
 
 bool GSvsync(u32 field, bool registers_written, bool may_wait)
 {
+	if (s_device_lost)
+		return false;
 #ifdef PCSX2_RECOMPILER_TESTS
 	s_gs_stream_hash.Init();
 	if (s_gs_stream_hash.file)
@@ -1107,6 +1156,8 @@ bool GSHasFrontParser()
 
 void GSPresentCurrentFrame()
 {
+	if (s_device_lost)
+		return;
 	// Presenting records into the device's command buffer and begins a render pass, so it is a
 	// device mutation exactly like the four sites above -- this was the one that did not drain.
 	//
