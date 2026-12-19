@@ -1398,12 +1398,12 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 				g_gs_device->NotePresentHasNewFrame();
 				// Frame generation repeats this blit for its generated frames, so it needs the present
 				// to be only that blit: the upscalers and CAS above draw it themselves, a TV shader
-				// filters it, rotation turns it.
+				// filters it. A turned present is fine: frame generation turns its frames the same way.
 				g_gs_device->NotePresentGeometry(src_rect, draw_rect, GSConfig.LinearPresent != GSPostBilinearMode::Off,
 					GSConfig.Upscaler == GSUpscaler::Off && GSConfig.CASMode == GSCASMode::Disabled &&
 						s_tv_shader_indices[GSConfig.TVShader] == PresentShader::COPY && !s_sbs_vr &&
 						GSConfig.LinearPresent != GSPostBilinearMode::BilinearSharp &&
-						g_gs_device->GetPresentRotation() == DisplayRotation::Rot0 && !g_gs_device->UsesLowerLeftOrigin());
+						!g_gs_device->UsesLowerLeftOrigin());
 			}
 
 			EndPresentFrame();

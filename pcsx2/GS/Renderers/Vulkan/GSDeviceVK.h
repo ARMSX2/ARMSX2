@@ -911,6 +911,14 @@ public:
 	/// it under a rotated present. Returns false, writing nothing, when the present is not turned.
 	bool OverlayPixelToSwapChain(float lx, float ly, float& px, float& py) const;
 
+	/// The present's copy pipeline, for frame generation's draw of a generated frame on a rotated present.
+	VkPipeline GetPresentCopyPipeline() const { return m_present[static_cast<int>(PresentShader::COPY)]; }
+
+	/// The present's quad for [draw] (presentation pixels): its corners top-left, top-right, bottom-left,
+	/// bottom-right in swap chain NDC, turned as DrawStretchRect turns the real frame's. False when the
+	/// present is not turned.
+	bool PresentQuadNDC(const float draw[4], float ndc[8]) const;
+
 	bool ShadeGeneratedFrame(VkCommandBuffer cmd, VkImage in, VkFormat in_format, u32 in_w, u32 in_h,
 		VkImage out, VkFormat out_format, u32 out_w, u32 out_h);
 

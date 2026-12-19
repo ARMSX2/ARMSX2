@@ -357,6 +357,9 @@ namespace GSLsfg
 		bool s_performance_requested = false;
 		bool s_fp16_requested = false;
 		VkExtent2D s_extent = {};
+		/// The size of the capture and generation images: the swap chain's, or a square of its longer
+		/// side when the present turns a quarter, so the game's landscape frame fits a portrait image.
+		VkExtent2D s_image_extent = {};
 		VkFormat s_format = VK_FORMAT_UNDEFINED;
 		VkDevice s_vk_device = VK_NULL_HANDLE;
 
@@ -393,6 +396,8 @@ namespace GSLsfg
 		bool s_captured = false;
 		/// The size the game drew the captured frame at, for the automatic motion detail.
 		VkExtent2D s_capture_guest = {};
+		/// The capture is the game's frame under a turned present: generated frames are drawn turned.
+		bool s_capture_turned = false;
 		float s_draw_rect[4] = {};
 		bool s_draw_linear = false;
 		/// The captured frame is the one the RetroArch shader chain ran on (GameFrame::shade): each
@@ -441,6 +446,14 @@ namespace GSLsfg
 			VkDeviceSize overlay_index_bytes = 0;
 			/// Descriptor sets for the overlay's textures, when the device does not push them.
 			VkDescriptorPool overlay_pool = VK_NULL_HANDLE;
+			/// A generated frame on a turned present: the part shown, copied here to be drawn turned
+			/// (DrawTurned), and the quad it is drawn with.
+			Vulkan::vk::Image turn_src;
+			VkExtent2D turn_extent = {};
+			VkImageView turn_view = VK_NULL_HANDLE;
+			VkImage turn_view_image = VK_NULL_HANDLE;
+			Vulkan::vk::Buffer turn_vertices;
+			VkDeviceSize turn_vertex_bytes = 0;
 			/// The shader chain's input and output for this slot's generated frames, each exactly
 			/// its size: librashader samples the whole image, so the generated frame (in the top-left
 			/// of a screen-sized image) is copied out first. Remade when a size changes, which is
@@ -887,6 +900,133 @@ namespace GSLsfg
 			vkCmdEndRenderPass(cmd);
 		}
 
+		bool EnsureShadeImage(Vulkan::vk::Image& image, VkExtent2D& have, VkExtent2D want, VkImageUsageFlags usage);
+
+		/// Draws [rect] of [src] (in TRANSFER_SRC_OPTIMAL) onto [dst], the acquired swap chain image (in
+		/// TRANSFER_DST_OPTIMAL, and left there), turned and placed as the present turned and placed the
+		/// real frame. A blit cannot turn a picture a quarter, so this goes through the present's own copy
+		/// pipeline, sampling a copy of the part shown. False when it cannot be drawn.
+		bool DrawTurned(FrameSlot& slot, VkImage src, const s32 rect[4], VkImage dst, VkFramebuffer framebuffer)
+		{
+			GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+			const VkPipeline pipeline = dev->GetPresentCopyPipeline();
+			if (pipeline == VK_NULL_HANDLE || framebuffer == VK_NULL_HANDLE || s_overlay_pass == VK_NULL_HANDLE)
+				return false;
+			const VkExtent2D part = {static_cast<u32>(std::max(0, rect[2] - rect[0])), static_cast<u32>(std::max(0, rect[3] - rect[1]))};
+			if (part.width == 0 || part.height == 0)
+				return false;
+
+			if (!EnsureShadeImage(slot.turn_src, slot.turn_extent, part,
+					VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+				return false;
+			if (slot.turn_view_image != *slot.turn_src)
+			{
+				// The slot's fence was waited on before this frame's recording, so the old view is idle.
+				if (slot.turn_view != VK_NULL_HANDLE)
+					vkDestroyImageView(s_vk_device, slot.turn_view, nullptr);
+				slot.turn_view = VK_NULL_HANDLE;
+				slot.turn_view_image = VK_NULL_HANDLE;
+				VkImageViewCreateInfo vci = {};
+				vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+				vci.image = *slot.turn_src;
+				vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+				vci.format = s_format;
+				vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+				if (vkCreateImageView(s_vk_device, &vci, nullptr, &slot.turn_view) != VK_SUCCESS)
+					return false;
+				slot.turn_view_image = *slot.turn_src;
+			}
+
+			float ndc[8];
+			dev->PresentQuadNDC(s_draw_rect, ndc);
+			const GSVertexPT1 quad[4] = {
+				{GSVector4(ndc[0], ndc[1], 0.5f, 1.0f), GSVector2(0.0f, 0.0f)},
+				{GSVector4(ndc[2], ndc[3], 0.5f, 1.0f), GSVector2(1.0f, 0.0f)},
+				{GSVector4(ndc[4], ndc[5], 0.5f, 1.0f), GSVector2(0.0f, 1.0f)},
+				{GSVector4(ndc[6], ndc[7], 0.5f, 1.0f), GSVector2(1.0f, 1.0f)},
+			};
+			if (!ReserveOverlayBuffer(slot.turn_vertices, slot.turn_vertex_bytes, sizeof(quad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))
+				return false;
+			std::memcpy(slot.turn_vertices.Mapped().data(), quad, sizeof(quad));
+			slot.turn_vertices.Flush();
+
+			VkDescriptorSet set = VK_NULL_HANDLE;
+			const bool push = dev->UsesPushDescriptors();
+			const VkSampler sampler = s_draw_linear ? dev->GetLinearSampler() : dev->GetPointSampler();
+			const VkDescriptorImageInfo info = {sampler, slot.turn_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+			if (!push)
+			{
+				const VkDescriptorSetLayout ds_layout = dev->GetUtilityDescriptorSetLayout();
+				const VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr,
+					slot.overlay_pool, 1, &ds_layout};
+				if (vkAllocateDescriptorSets(s_vk_device, &ai, &set) != VK_SUCCESS)
+					return false;
+				const VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1,
+					VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &info, nullptr, nullptr};
+				vkUpdateDescriptorSets(s_vk_device, 1, &write, 0, nullptr);
+			}
+
+			// The part shown, copied out as it is (no turn), to be sampled.
+			TransitionImage(slot.cmd, *slot.turn_src, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+				VK_ACCESS_TRANSFER_WRITE_BIT);
+			VkImageCopy region = {};
+			region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+			region.srcOffset = {rect[0], rect[1], 0};
+			region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+			region.extent = {part.width, part.height, 1};
+			vkCmdCopyImage(slot.cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *slot.turn_src,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+			TransitionImage(slot.cmd, *slot.turn_src, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+
+			// Black where the frame doesn't reach, then the frame.
+			const VkClearColorValue black = {};
+			const VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+			vkCmdClearColorImage(slot.cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+			TransitionImage(slot.cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+			const VkRenderPassBeginInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, s_overlay_pass,
+				framebuffer, {{0, 0}, s_extent}, 0, nullptr};
+			vkCmdBeginRenderPass(slot.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+			const VkViewport viewport = {0.0f, 0.0f, static_cast<float>(s_extent.width),
+				static_cast<float>(s_extent.height), 0.0f, 1.0f};
+			vkCmdSetViewport(slot.cmd, 0, 1, &viewport);
+			const VkRect2D scissor = {{0, 0}, s_extent};
+			vkCmdSetScissor(slot.cmd, 0, 1, &scissor);
+			const float blend_constants[4] = {};
+			vkCmdSetBlendConstants(slot.cmd, blend_constants);
+			vkCmdSetLineWidth(slot.cmd, 1.0f);
+
+			const VkPipelineLayout layout = dev->GetUtilityPipelineLayout();
+			vkCmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			DisplayConstantBuffer cb;
+			cb.SetSource(GSVector4(0.0f, 0.0f, 1.0f, 1.0f), GSVector2i(static_cast<int>(part.width), static_cast<int>(part.height)));
+			cb.SetTarget(GSVector4(s_draw_rect[0], s_draw_rect[1], s_draw_rect[2], s_draw_rect[3]), g_gs_device->GetPresentationSize());
+			cb.SetTime(0.0f);
+			vkCmdPushConstants(slot.cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cb), &cb);
+			if (push)
+			{
+				const VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, VK_NULL_HANDLE, 0, 0, 1,
+					VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &info, nullptr, nullptr};
+				vkCmdPushDescriptorSetKHR(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &write);
+			}
+			else
+			{
+				vkCmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
+			}
+			const VkBuffer vertex_buffer = *slot.turn_vertices;
+			const VkDeviceSize vertex_offset = 0;
+			vkCmdBindVertexBuffers(slot.cmd, 0, 1, &vertex_buffer, &vertex_offset);
+			vkCmdDraw(slot.cmd, 4, 1, 0, 0);
+			vkCmdEndRenderPass(slot.cmd);
+
+			// Back to where the caller expects it, for the overlay or the present.
+			TransitionImage(slot.cmd, dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+			return true;
+		}
+
 		void DestroyResources()
 		{
 			if (s_vk_device == VK_NULL_HANDLE)
@@ -908,6 +1048,8 @@ namespace GSLsfg
 			{
 				if (slot.overlay_pool != VK_NULL_HANDLE)
 					vkDestroyDescriptorPool(s_vk_device, slot.overlay_pool, nullptr);
+				if (slot.turn_view != VK_NULL_HANDLE)
+					vkDestroyImageView(s_vk_device, slot.turn_view, nullptr);
 				for (VkFence f : slot.acquire_fences)
 				{
 					if (f != VK_NULL_HANDLE)
@@ -991,7 +1133,7 @@ namespace GSLsfg
 				ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 				ici.imageType = VK_IMAGE_TYPE_2D;
 				ici.format = s_format;
-				ici.extent = {s_extent.width, s_extent.height, 1};
+				ici.extent = {s_image_extent.width, s_image_extent.height, 1};
 				ici.mipLevels = 1;
 				ici.arrayLayers = 1;
 				ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -1023,7 +1165,7 @@ namespace GSLsfg
 				ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 				ici.imageType = VK_IMAGE_TYPE_2D;
 				ici.format = s_format;
-				ici.extent = {s_extent.width, s_extent.height, 1};
+				ici.extent = {s_image_extent.width, s_image_extent.height, 1};
 				ici.mipLevels = 1;
 				ici.arrayLayers = 1;
 				ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -1174,6 +1316,12 @@ namespace GSLsfg
 
 		s_vk_device = dev->GetDevice();
 		s_extent = extent;
+		{
+			const DisplayRotation turn = g_gs_device->GetPresentRotation();
+			const bool quarter = turn == DisplayRotation::Rot90 || turn == DisplayRotation::Rot270;
+			const u32 side = std::max(extent.width, extent.height);
+			s_image_extent = quarter ? VkExtent2D{side, side} : extent;
+		}
 		s_format = format;
 		s_multiplier = multiplier;
 		s_flow_scale_percent = flow_scale_percent;
@@ -1292,12 +1440,30 @@ namespace GSLsfg
 		// The biggest frame seen, shrunk to fit the screen: past the screen's size there is nothing
 		// to gain, and following the biggest rather than the current frame avoids rebuilding the
 		// passes whenever the game switches resolution.
-		s_peak_game.width = std::max(s_peak_game.width, static_cast<u32>(game_w));
-		s_peak_game.height = std::max(s_peak_game.height, static_cast<u32>(game_h));
-		const float fit = std::min({1.0f, static_cast<float>(s_extent.width) / static_cast<float>(s_peak_game.width),
-			static_cast<float>(s_extent.height) / static_cast<float>(s_peak_game.height)});
-		const VkExtent2D extent = {std::max(1u, static_cast<u32>(static_cast<float>(s_peak_game.width) * fit)),
-			std::max(1u, static_cast<u32>(static_cast<float>(s_peak_game.height) * fit))};
+		// The finished screen (taken before the overlay) is copied as it is. The game's own frame is
+		// fitted to the screen as the player sees it: turned a quarter, that is the swap chain's
+		// axes swapped, and the frame is turned onto the screen when generated frames are drawn.
+		const bool screen = frame->guest[0] != 0;
+		const DisplayRotation turn = g_gs_device->GetPresentRotation();
+		const bool quarter = turn == DisplayRotation::Rot90 || turn == DisplayRotation::Rot270;
+		VkExtent2D extent;
+		if (screen)
+		{
+			extent = {std::min<u32>(game_w, s_image_extent.width), std::min<u32>(game_h, s_image_extent.height)};
+		}
+		else
+		{
+			s_peak_game.width = std::max(s_peak_game.width, static_cast<u32>(game_w));
+			s_peak_game.height = std::max(s_peak_game.height, static_cast<u32>(game_h));
+			const float view_w = static_cast<float>(quarter ? s_extent.height : s_extent.width);
+			const float view_h = static_cast<float>(quarter ? s_extent.width : s_extent.height);
+			const float fit = std::min({1.0f, view_w / static_cast<float>(s_peak_game.width),
+				view_h / static_cast<float>(s_peak_game.height),
+				static_cast<float>(s_image_extent.width) / static_cast<float>(s_peak_game.width),
+				static_cast<float>(s_image_extent.height) / static_cast<float>(s_peak_game.height)});
+			extent = {std::max(1u, static_cast<u32>(static_cast<float>(s_peak_game.width) * fit)),
+				std::max(1u, static_cast<u32>(static_cast<float>(s_peak_game.height) * fit))};
+		}
 
 		// The last reader of this image was frame generation, in an earlier submission. A barrier's
 		// first scope covers everything earlier in submission order, which orders this write after
@@ -1320,6 +1486,7 @@ namespace GSLsfg
 			VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
 		s_capture_extent = extent;
+		s_capture_turned = !screen && turn != DisplayRotation::Rot0;
 		s_capture_guest = (frame->guest[0] && frame->guest[1]) ? VkExtent2D{frame->guest[0], frame->guest[1]} : extent;
 		std::copy(std::begin(frame->draw), std::end(frame->draw), s_draw_rect);
 		s_draw_linear = frame->linear;
@@ -1542,7 +1709,30 @@ namespace GSLsfg
 					VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 			}
 
-			if (game_res)
+			bool turned = false;
+			if (game_res && s_capture_turned)
+			{
+				// A turned present: drawn turned, as the real frame was.
+				const s32 rect[4] = {
+					shaded ? static_cast<s32>(std::lround(s_shade_src[0])) : 0,
+					shaded ? static_cast<s32>(std::lround(s_shade_src[1])) : 0,
+					shaded ? static_cast<s32>(std::lround(s_shade_src[2])) : static_cast<s32>(s_capture_extent.width),
+					shaded ? static_cast<s32>(std::lround(s_shade_src[3])) : static_cast<s32>(s_capture_extent.height),
+				};
+				s32 clamped[4] = {rect[0], rect[1], rect[2], rect[3]};
+				const VkExtent2D lim = shaded ? s_shade_extent : s_capture_extent;
+				clamped[0] = std::clamp<s32>(clamped[0], 0, static_cast<s32>(lim.width));
+				clamped[2] = std::clamp<s32>(clamped[2], 0, static_cast<s32>(lim.width));
+				clamped[1] = std::clamp<s32>(clamped[1], 0, static_cast<s32>(lim.height));
+				clamped[3] = std::clamp<s32>(clamped[3], 0, static_cast<s32>(lim.height));
+				turned = DrawTurned(slot, shaded ? *slot.shade_out : *gen.image, clamped, dst,
+					swap_chain->GetTexture(image_index)->GetFramebuffer(false));
+			}
+			if (turned)
+			{
+				// Already on screen, drawn turned above.
+			}
+			else if (game_res)
 			{
 				// Generated at the game's size: blit it into the rectangle the real frame went to, on
 				// black where the frame doesn't reach (the acquired image holds whatever it last showed).

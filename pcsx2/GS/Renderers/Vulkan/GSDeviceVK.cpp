@@ -7754,6 +7754,25 @@ bool GSDeviceVK::CompileImGuiPipeline()
 	return true;
 }
 
+bool GSDeviceVK::PresentQuadNDC(const float draw[4], float ndc[8]) const
+{
+	// DrawStretchRect's present quad.
+	const GSVector2i ds = GetPresentationSize();
+	const float inv_x = 2.0f / static_cast<float>(ds.x);
+	const float inv_y = 2.0f / static_cast<float>(ds.y);
+	const float left = draw[0] * inv_x - 1.0f, right = draw[2] * inv_x - 1.0f;
+	const float top = 1.0f - draw[1] * inv_y, bottom = 1.0f - draw[3] * inv_y;
+	const float corners[8] = {left, top, right, top, left, bottom, right, bottom};
+	const DisplayRotation rotation = GetPresentRotation();
+	for (int i = 0; i < 4; i++)
+	{
+		ndc[i * 2] = corners[i * 2];
+		ndc[i * 2 + 1] = corners[i * 2 + 1];
+		RotateNDCForPresent(rotation, ndc[i * 2], ndc[i * 2 + 1]);
+	}
+	return rotation != DisplayRotation::Rot0;
+}
+
 bool GSDeviceVK::OverlayPixelToSwapChain(float lx, float ly, float& px, float& py) const
 {
 	// RenderImGui's rotate_pixel, for frame generation's copy of the overlay.
