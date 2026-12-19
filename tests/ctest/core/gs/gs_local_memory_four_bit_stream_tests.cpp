@@ -621,4 +621,42 @@ namespace
 	{
 		EXPECT_EQ(EvenWidthHash(PSMT4), 934949934108528768ull) << "PSMT4";
 	}
+
+	// Check only the host buffer bounds. The console rows above describe uploads.
+	TEST_F(GSLocalMemoryFourBitStream, DownloadRespectsByteLimit)
+	{
+		std::memset(m_mem->m_vm8, 0, GSLocalMemory::m_vmsize);
+		for (const u32 psm : kFourBitPsms)
+		{
+			for (const int width : {1, 2, 3, 6})
+			{
+				const Geometry g{psm, 0, BwFor(psm, 1), 3, 1, width, 6 / width};
+				SCOPED_TRACE(g.Describe());
+				GIFRegBITBLTBUF blit = {};
+				blit.SPSM = psm;
+				blit.SBW = g.bw;
+				GIFRegTRXPOS pos = {};
+				pos.SSAX = g.x0;
+				pos.SSAY = g.y0;
+				GIFRegTRXREG reg = {};
+				reg.RRW = width;
+				reg.RRH = g.h;
+
+				for (const int len : {1, 3})
+				{
+					SCOPED_TRACE(len);
+					int x = g.x0;
+					int y = g.y0;
+					// Allow space for one byte per pixel even on an overrun.
+					u8 bytes[8];
+					std::memset(bytes, 0xa5, sizeof(bytes));
+					m_mem->ReadImageX(x, y, bytes + 1, len, blit, pos, reg);
+					EXPECT_EQ(bytes[0], 0xa5);
+					EXPECT_EQ(bytes[1], 0);
+					for (size_t i = 1 + len; i < sizeof(bytes); i++)
+						EXPECT_EQ(bytes[i], 0xa5) << i;
+				}
+			}
+		}
+	}
 } // namespace

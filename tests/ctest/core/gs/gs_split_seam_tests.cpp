@@ -109,7 +109,7 @@ namespace
 	class StallRenderer final : public GSRendererHW
 	{
 	public:
-		void InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override
+		bool InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override
 		{
 			if (clut)
 			{
@@ -117,7 +117,7 @@ namespace
 				while (!m_gate.load(std::memory_order_acquire))
 					std::this_thread::yield();
 			}
-			GSRendererHW::InvalidateLocalMem(BITBLTBUF, r, clut);
+			return GSRendererHW::InvalidateLocalMem(BITBLTBUF, r, clut);
 		}
 
 		void VSync(u32 field, bool registers_written, bool idle_frame) override

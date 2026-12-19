@@ -4277,22 +4277,20 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 		m_instance = VKLibretro::Init.instance;
 	else
 		m_instance = CreateVulkanInstance(m_window_info, &m_optional_extensions, enable_debug_utils, enable_validation_layer);
+
+	if (m_instance == VK_NULL_HANDLE && (enable_debug_utils || enable_validation_layer))
+	{
+		enable_debug_utils = false;
+		enable_validation_layer = false;
+		m_instance = CreateVulkanInstance(m_window_info, &m_optional_extensions, enable_debug_utils, enable_validation_layer);
+		if (m_instance != VK_NULL_HANDLE)
+			ERROR_LOG("VK: validation/debug layers requested but are unavailable. Creating non-debug device.");
+	}
+
 	if (m_instance == VK_NULL_HANDLE)
 	{
-		if (enable_debug_utils || enable_validation_layer)
-		{
-			// Try again without the validation layer.
-			enable_debug_utils = false;
-			enable_validation_layer = false;
-			m_instance = CreateVulkanInstance(m_window_info, &m_optional_extensions, enable_debug_utils, enable_validation_layer);
-			if (m_instance == VK_NULL_HANDLE)
-			{
-				Host::ReportErrorAsync("Error", "Failed to create Vulkan instance. Does your GPU and/or driver support Vulkan?");
-				return false;
-			}
-
-			ERROR_LOG("VK: validation/debug layers requested but are unavailable. Creating non-debug device.");
-		}
+		Host::ReportErrorAsync("Error", "Failed to create Vulkan instance. Does your GPU and/or driver support Vulkan?");
+		return false;
 	}
 
 	if (!Vulkan::LoadVulkanInstanceFunctions(m_instance, m_window_system.type))

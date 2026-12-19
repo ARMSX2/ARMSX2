@@ -308,3 +308,45 @@ TEST(GameThreadChoicesMigration, AValueThePlayerChangedAfterAutoTuneIsThePlayers
 	EXPECT_TRUE(VMManager::Internal::MigrateGameSettings(si));
 	EXPECT_EQ(ChoiceIn(si, kSpeed, "IOPThreadChoice"), ThreadSetting::Off);
 }
+
+#ifndef _WIN32
+#include "INISettingsInterface.h"
+#include "common/FileSystem.h"
+#include <cstdlib>
+#include <filesystem>
+
+TEST(GameIniEdit, OnlyMissingFilesStartEmpty)
+{
+	char pattern[] = "/tmp/armsx2-ini-XXXXXX";
+	ASSERT_NE(mkdtemp(pattern), nullptr);
+	const std::string path = std::string(pattern) + "/game.ini";
+	{
+		INISettingsInterface ini(path);
+		ASSERT_TRUE(ini.LoadForEdit());
+		ini.SetStringValue("Patches", "Enable", "Wide");
+		ASSERT_TRUE(ini.Save());
+	}
+	{
+		INISettingsInterface ini(path);
+		ASSERT_TRUE(ini.LoadForEdit());
+		EXPECT_TRUE(ini.ContainsValue("Patches", "Enable"));
+		ini.ClearSection("Patches");
+		// An abandoned edit must not commit in the destructor.
+	}
+	INISettingsInterface check(path);
+	ASSERT_TRUE(check.Load());
+	EXPECT_TRUE(check.ContainsValue("Patches", "Enable"));
+
+	const std::string damaged = "[Patches]\nEnable = Wide\n[broken\n";
+	ASSERT_TRUE(FileSystem::WriteStringToFile(path.c_str(), damaged));
+	EXPECT_FALSE(INISettingsInterface(path).LoadForEdit());
+	EXPECT_EQ(FileSystem::ReadFileToString(path.c_str()), damaged);
+	std::filesystem::remove(path);
+	std::filesystem::create_symlink("missing", path);
+	EXPECT_FALSE(INISettingsInterface(path).LoadForEdit());
+	std::filesystem::remove(path);
+	std::filesystem::create_directory(path);
+	EXPECT_FALSE(INISettingsInterface(path).LoadForEdit());
+	std::filesystem::remove_all(pattern);
+}
+#endif

@@ -459,8 +459,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         loaded = false
         // The answer is saved even when it was left as it was, so the saved settings show the player was asked.
         runCatching {
-            val global = ConfigStore.loadGlobal()
-            ConfigStore.saveGlobal(global.copy(emuCore = global.emuCore.copy(autoTune = state.value.autoTune)))
+            ConfigStore.saveSetupChoices(autoTune = state.value.autoTune)
         }
         // The driver page was this version's driver offer, so the library does not make it again.
         com.armsx2.DriverUpdateOffer.settle()

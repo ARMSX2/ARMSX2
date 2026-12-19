@@ -281,116 +281,30 @@ static void NEON_ADD2SS(mV, const a64::VRegister& to, const a64::VRegister& from
 //------------------------------------------------------------------
 // MAX/MIN — Integer comparison approach
 //------------------------------------------------------------------
-// IEEE FMAX/FMIN have NaN propagation issues that don't match PS2 behavior.
-// Use the same integer comparison trick as x86: convert float bit patterns
-// so that the integer comparison order matches the float comparison order.
-// For each lane: t = (val >> 31) ? (val ^ 0x7fffffff) : val
-// Then CMGT.4S selects the correct operand.
-
-static void NEON_MAXPS(mV, const a64::VRegister& to, const a64::VRegister& from, int /*preClamped*/ = 0)
+// Signed comparison of the raw words gives the right order unless both
+// operands are negative. Reverse the mask in those lanes. Ties select
+// identical words, including when both are negative.
+template <bool isMax, bool scalar>
+static void NEON_MaxMin(mV, const a64::VRegister& to, const a64::VRegister& from, int)
 {
-	const a64::VRegister& t1 = mVU.regAlloc->allocReg();
-	const a64::VRegister& t2 = mVU.regAlloc->allocReg();
-
-	// Transform 'to' for integer comparison
-	armAsm->Sshr(t1.V4S(), to.V4S(), 31);     // All sign bits replicated
-	armAsm->Ushr(t1.V4S(), t1.V4S(), 1);       // 0x7fffffff where negative, 0 where positive
-	armAsm->Eor(t1.V16B(), t1.V16B(), to.V16B());
-
-	// Transform 'from' for integer comparison
-	armAsm->Sshr(t2.V4S(), from.V4S(), 31);
-	armAsm->Ushr(t2.V4S(), t2.V4S(), 1);
-	armAsm->Eor(t2.V16B(), t2.V16B(), from.V16B());
-
-	// MAX: select 'to' where t1 > t2, else 'from'. Bif (Bitwise Insert if
-	// False) writes 'from' into 'to' where the mask is 0 — fuses BSL+Mov.
-	armAsm->Cmgt(t1.V4S(), t1.V4S(), t2.V4S());
-	armAsm->Bif(to.V16B(), from.V16B(), t1.V16B());
-
-	mVU.regAlloc->clearNeeded(t1);
-	mVU.regAlloc->clearNeeded(t2);
-}
-
-static void NEON_MINPS(mV, const a64::VRegister& to, const a64::VRegister& from, int /*preClamped*/ = 0)
-{
-	const a64::VRegister& t1 = mVU.regAlloc->allocReg();
-	const a64::VRegister& t2 = mVU.regAlloc->allocReg();
-
-	// Transform 'to' for integer comparison
-	armAsm->Sshr(t1.V4S(), to.V4S(), 31);
-	armAsm->Ushr(t1.V4S(), t1.V4S(), 1);
-	armAsm->Eor(t1.V16B(), t1.V16B(), to.V16B());
-
-	// Transform 'from' for integer comparison
-	armAsm->Sshr(t2.V4S(), from.V4S(), 31);
-	armAsm->Ushr(t2.V4S(), t2.V4S(), 1);
-	armAsm->Eor(t2.V16B(), t2.V16B(), from.V16B());
-
-	// MIN: select 'to' where t2 > t1 (i.e., to < from), else 'from'.
-	// Bif fuses the BSL+Mov into a single insn.
-	armAsm->Cmgt(t2.V4S(), t2.V4S(), t1.V4S());
-	armAsm->Bif(to.V16B(), from.V16B(), t2.V16B());
-
-	mVU.regAlloc->clearNeeded(t1);
-	mVU.regAlloc->clearNeeded(t2);
-}
-
-static void NEON_MAXSS(mV, const a64::VRegister& to, const a64::VRegister& from, int /*preClamped*/ = 0)
-{
-	const a64::VRegister& t1 = mVU.regAlloc->allocReg();
-
-	// Transform to[0] — read 'to' straight into the scratch; no copy needed (the
-	// in-place shift would only re-read what Sshr can read directly).
-	armAsm->Sshr(RQSCRATCH.V4S(), to.V4S(), 31);
-	armAsm->Ushr(RQSCRATCH.V4S(), RQSCRATCH.V4S(), 1);
-	armAsm->Eor(RQSCRATCH.V16B(), RQSCRATCH.V16B(), to.V16B());
-
-	// Transform from[0] — read 'from' straight into t1; no copy needed.
-	armAsm->Sshr(t1.V4S(), from.V4S(), 31);
-	armAsm->Ushr(t1.V4S(), t1.V4S(), 1);
-	armAsm->Eor(t1.V16B(), t1.V16B(), from.V16B());
-
-	// Compare lane 0 as integers: if to_xform > from_xform, keep to, else take from
-	armAsm->Cmgt(RQSCRATCH.V4S(), RQSCRATCH.V4S(), t1.V4S());
-	// Use BSL: where mask=1 keep to, where mask=0 keep from
-	// Only lane 0 is relevant — write result into to[0]
-	armAsm->Bsl(RQSCRATCH.V16B(), to.V16B(), from.V16B());
-	armAsm->Ins(to.V4S(), 0, RQSCRATCH.V4S(), 0);
-
-	mVU.regAlloc->clearNeeded(t1);
-}
-
-static void NEON_MINSS(mV, const a64::VRegister& to, const a64::VRegister& from, int /*preClamped*/ = 0)
-{
-	const a64::VRegister& t1 = mVU.regAlloc->allocReg();
-
-	// Transform to[0] — read 'to' straight into the scratch; no copy needed (the
-	// in-place shift would only re-read what Sshr can read directly).
-	armAsm->Sshr(RQSCRATCH.V4S(), to.V4S(), 31);
-	armAsm->Ushr(RQSCRATCH.V4S(), RQSCRATCH.V4S(), 1);
-	armAsm->Eor(RQSCRATCH.V16B(), RQSCRATCH.V16B(), to.V16B());
-
-	// Transform from[0] — read 'from' straight into t1; no copy needed.
-	armAsm->Sshr(t1.V4S(), from.V4S(), 31);
-	armAsm->Ushr(t1.V4S(), t1.V4S(), 1);
-	armAsm->Eor(t1.V16B(), t1.V16B(), from.V16B());
-
-	// MIN: where from_xform > to_xform (i.e., to is smaller), keep to
-	armAsm->Cmgt(t1.V4S(), t1.V4S(), RQSCRATCH.V4S());
-	armAsm->Bsl(t1.V16B(), to.V16B(), from.V16B());
-	armAsm->Ins(to.V4S(), 0, t1.V4S(), 0);
-
-	mVU.regAlloc->clearNeeded(t1);
+	const auto bothNeg = RQSCRATCH3;
+	const auto keep = RQSCRATCH;
+	armAsm->And(bothNeg.V16B(), to.V16B(), from.V16B());
+	armAsm->Sshr(bothNeg.V4S(), bothNeg.V4S(), 31);
+	armAsm->Cmgt(keep.V4S(), (isMax ? to : from).V4S(), (isMax ? from : to).V4S());
+	armAsm->Eor(keep.V16B(), keep.V16B(), bothNeg.V16B());
+	if constexpr (scalar)
+	{
+		armAsm->Bsl(keep.V16B(), to.V16B(), from.V16B());
+		armAsm->Ins(to.V4S(), 0, keep.V4S(), 0);
+	}
+	else
+		armAsm->Bif(to.V16B(), from.V16B(), keep.V16B());
 }
 
 // MAX/MINI against VF0, whose four words are +0, +0, +0 and +1.0: every one of
-// them has its sign bit clear. With at least one operand non-negative the two
-// operands are never both negative, which is the one case where the integer
-// order of the raw words differs from the order the transform above builds
-// (negative raw words compare backwards among themselves). Otherwise both
-// orders agree: a negative word is below every non-negative one either way,
-// and two non-negative words compare as plain integers in both. Equal keys
-// are equal words. So the select is one SMAX or SMIN on the raw words.
+// them has its sign bit clear. The reversal above never applies, so the
+// select is one SMAX or SMIN on the raw words.
 //
 // Single-lane forms run on the whole register too: lane 0 is the one the
 // allocator writes back, and the clone's other lanes are dead.
@@ -414,8 +328,8 @@ static NEONarithPS const NEON_PS[] = {
 	NEON_ADDPS,  // 0
 	NEON_SUBPS,  // 1
 	NEON_MULPS,  // 2
-	NEON_MAXPS,  // 3
-	NEON_MINPS,  // 4
+	NEON_MaxMin<true, false>, // 3
+	NEON_MaxMin<false, false>, // 4
 	NEON_ADD2PS, // 5
 };
 
@@ -423,8 +337,8 @@ static NEONarithPS const NEON_SS[] = {
 	NEON_ADDSS,  // 0
 	NEON_SUBSS,  // 1
 	NEON_MULSS,  // 2
-	NEON_MAXSS,  // 3
-	NEON_MINSS,  // 4
+	NEON_MaxMin<true, true>, // 3
+	NEON_MaxMin<false, true>, // 4
 	NEON_ADD2SS, // 5
 };
 
@@ -1227,21 +1141,10 @@ mVUop(mVU_OPMSUB)
 //------------------------------------------------------------------
 // FTOI0/4/12/15 — Float to Int conversion
 //------------------------------------------------------------------
-// FCVTZS: converts float to signed int, truncating toward zero.
-// For unrepresentable positive values, x86 CVTTPS2DQ returns 0x80000000
-// and then XORs with 0xffffffff to get 0x7fffffff. ARM64 FCVTZS
-// saturates to INT_MAX (0x7fffffff) or INT_MIN (0x80000000) natively for
-// finite overflow and ±Inf, so no correction XOR is needed there.
-//
-// NaN, however, diverges: ARM64 Fcvtzs(NaN)=0, but the interp's floatToInt
-// (VUops.cpp) and x86 PCSX2 mVU both saturate a NaN by its sign bit —
-// positive NaN → 0x7fffffff, negative NaN → 0x80000000 (exp 0xFF satisfies
-// the interp's `>= 0x4f000000` saturation test). Feeding a NaN into FTOI0
-// would otherwise produce JIT=0 vs interp=0x7fffffff. NaN lanes are therefore
-// patched to the sign-based INT saturation, matching the interp and x86
-// exactly (regression-pinned in vu_ftoi_saturation_tests.cpp).
-
-static void mVU_FTOIx(mP, const float* addr, microOpcode opEnum)
+// Bound exponent-255 words by sign before FCVTZS, which would return
+// zero for host NaNs. Both bounds saturate even at zero fractional bits.
+// The fixed-point form folds in the power-of-two scale.
+static void mVU_FTOIx(mP, int fbits, microOpcode opEnum)
 {
 	pass1 { mVUanalyzeFMAC2(mVU, _Fs_, _Ft_); }
 	pass2
@@ -1250,34 +1153,14 @@ static void mVU_FTOIx(mP, const float* addr, microOpcode opEnum)
 			return;
 		const a64::VRegister& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W, !((_Fs_ == _Ft_) && (_X_Y_Z_W == 0xf)));
 
-		if (addr)
-		{
-			// Scale by fixed-point multiplier before conversion
-			armAsm->Ldr(RQSCRATCH3, mVUglobMem(addr));
-			armAsm->Fmul(Fs.V4S(), Fs.V4S(), RQSCRATCH3.V4S());
-		}
+		pxAssertRel(!mVU.cop2, "microVU: FTOI needs the micro-mode register layout");
+		const bool resident = CHECK_VU_OVERFLOW(mVU.index);
+		if (!resident)
+			armAsm->Ldp(RQSCRATCH3, RQSCRATCH, mVUglobMem(&mVUglob.minvals[0]));
+		armAsm->Smin(Fs.V4S(), Fs.V4S(), (resident ? qmmClampMax : RQSCRATCH).V4S());
+		armAsm->Umin(Fs.V4S(), Fs.V4S(), (resident ? qmmClampMin : RQSCRATCH3).V4S());
+		armAsm->Fcvtzs(Fs.V4S(), Fs.V4S(), fbits);
 
-		// NaN saturation correction (see header comment): build, BEFORE the
-		// convert clobbers Fs, a per-lane mask of which lanes are NaN and the
-		// sign-based saturation value for those lanes.
-		const a64::VRegister& notNan = mVU.regAlloc->allocReg(); // 0xffffffff where NOT NaN
-		const a64::VRegister& sat    = mVU.regAlloc->allocReg(); // sign ? INT_MIN : INT_MAX
-		armAsm->Fcmeq(notNan.V4S(), Fs.V4S(), Fs.V4S());         // a==a is false only for NaN
-		armAsm->Sshr(sat.V4S(), Fs.V4S(), 31);                   // 0xffffffff if sign set, else 0
-		armAsm->Ldr(RQSCRATCH3, mVUglobMem(&mVUglob.absclip[0])); // 0x7fffffff (INT_MAX bits)
-		armAsm->Eor(sat.V16B(), sat.V16B(), RQSCRATCH3.V16B());  // +NaN→0x7fffffff, -NaN→0x80000000
-
-		// Convert float to signed int (truncating toward zero). Finite overflow
-		// and ±Inf saturate correctly here; NaN lanes become 0 and are fixed up.
-		armAsm->Fcvtzs(Fs.V4S(), Fs.V4S());
-
-		// Where notNan==0 (a NaN lane), replace the Fcvtzs 0 with the saturation
-		// value; non-NaN lanes keep the converted result. BIF: dst bit <- src bit
-		// where mask bit is 0.
-		armAsm->Bif(Fs.V16B(), sat.V16B(), notNan.V16B());
-
-		mVU.regAlloc->clearNeeded(notNan);
-		mVU.regAlloc->clearNeeded(sat);
 		mVU.regAlloc->clearNeeded(Fs);
 		mVU.profiler.EmitOp(opEnum);
 	}
@@ -1292,7 +1175,7 @@ static void mVU_FTOIx(mP, const float* addr, microOpcode opEnum)
 // ITOF0/4/12/15 — Int to Float conversion
 //------------------------------------------------------------------
 
-static void mVU_ITOFx(mP, const float* addr, microOpcode opEnum)
+static void mVU_ITOFx(mP, int fbits, microOpcode opEnum)
 {
 	pass1 { mVUanalyzeFMAC2(mVU, _Fs_, _Ft_); }
 	pass2
@@ -1301,15 +1184,7 @@ static void mVU_ITOFx(mP, const float* addr, microOpcode opEnum)
 			return;
 		const a64::VRegister& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W, !((_Fs_ == _Ft_) && (_X_Y_Z_W == 0xf)));
 
-		// Convert signed int to float
-		armAsm->Scvtf(Fs.V4S(), Fs.V4S());
-
-		if (addr)
-		{
-			// Scale by fixed-point divisor after conversion
-			armAsm->Ldr(RQSCRATCH3, mVUglobMem(addr));
-			armAsm->Fmul(Fs.V4S(), Fs.V4S(), RQSCRATCH3.V4S());
-		}
+		armAsm->Scvtf(Fs.V4S(), Fs.V4S(), fbits);
 
 		mVU.regAlloc->clearNeeded(Fs);
 		mVU.profiler.EmitOp(opEnum);
@@ -1487,12 +1362,12 @@ mVUop(mVU_MINIx)  { mVU_FMACa(mVU, recPass, 2, 4, false, opMINIx,  0);  }
 mVUop(mVU_MINIy)  { mVU_FMACa(mVU, recPass, 2, 4, false, opMINIy,  0);  }
 mVUop(mVU_MINIz)  { mVU_FMACa(mVU, recPass, 2, 4, false, opMINIz,  0);  }
 mVUop(mVU_MINIw)  { mVU_FMACa(mVU, recPass, 2, 4, false, opMINIw,  0);  }
-mVUop(mVU_FTOI0)  { mVU_FTOIx(mX, NULL,                  opFTOI0);      }
-mVUop(mVU_FTOI4)  { mVU_FTOIx(mX, mVUglob.FTOI_4,        opFTOI4);      }
-mVUop(mVU_FTOI12) { mVU_FTOIx(mX, mVUglob.FTOI_12,       opFTOI12);     }
-mVUop(mVU_FTOI15) { mVU_FTOIx(mX, mVUglob.FTOI_15,       opFTOI15);     }
-mVUop(mVU_ITOF0)  { mVU_ITOFx(mX, NULL,                  opITOF0);      }
-mVUop(mVU_ITOF4)  { mVU_ITOFx(mX, mVUglob.ITOF_4,        opITOF4);      }
-mVUop(mVU_ITOF12) { mVU_ITOFx(mX, mVUglob.ITOF_12,       opITOF12);     }
-mVUop(mVU_ITOF15) { mVU_ITOFx(mX, mVUglob.ITOF_15,       opITOF15);     }
+mVUop(mVU_FTOI0)  { mVU_FTOIx(mX, 0,  opFTOI0); }
+mVUop(mVU_FTOI4)  { mVU_FTOIx(mX, 4,  opFTOI4); }
+mVUop(mVU_FTOI12) { mVU_FTOIx(mX, 12, opFTOI12); }
+mVUop(mVU_FTOI15) { mVU_FTOIx(mX, 15, opFTOI15); }
+mVUop(mVU_ITOF0)  { mVU_ITOFx(mX, 0,  opITOF0); }
+mVUop(mVU_ITOF4)  { mVU_ITOFx(mX, 4,  opITOF4); }
+mVUop(mVU_ITOF12) { mVU_ITOFx(mX, 12, opITOF12); }
+mVUop(mVU_ITOF15) { mVU_ITOFx(mX, 15, opITOF15); }
 mVUop(mVU_NOP)    { pass2 { mVU.profiler.EmitOp(opNOP); } pass3 { mVUlog("NOP"); } }

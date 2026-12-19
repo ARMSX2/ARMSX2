@@ -29,6 +29,12 @@
 
 #include <map>
 
+#ifndef _WIN32
+#include <cerrno>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 static constexpr int MCD_SIZE = 1024 * 8 * 16; // Legacy PSX card default size
 
 static constexpr int MC2_MBSIZE = 1024 * 528 * 2; // Size of a single megabyte of card data
@@ -642,6 +648,67 @@ uint FileMcd_ConvertToSlot(uint port, uint slot)
 		return slot + 1; // multitap 1
 	return slot + 4; // multitap 2
 }
+
+#ifndef _WIN32
+static bool IsUsableCardFolder(const std::string& path)
+{
+	const std::string marker = Path::Combine(path, s_folder_mem_card_id_file);
+	struct stat info;
+	if (lstat(marker.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+		return false;
+	auto file = FileSystem::OpenManagedCFile(marker.c_str(), "r+b");
+	if (!file)
+		return false;
+	// A newly created folder has an empty marker until the console formats it.
+	std::array<u8, FolderMemoryCard::BlockSize> block;
+	return info.st_size == 0 || std::fread(block.data(), 1, block.size(), file.get()) == block.size();
+}
+
+void FileMcd_ValidateSlots(Pcsx2Config& config, std::string_view directory, std::string_view serial)
+{
+	std::array<struct stat, std::extent_v<decltype(config.Mcd)>> mounted;
+	size_t count = 0;
+	for (uint slot = 0; slot < std::size(config.Mcd); ++slot)
+	{
+		auto& card = config.Mcd[slot];
+		if (!card.Enabled)
+			continue;
+		if (FileMcd_IsMultitapSlot(slot) && !(FileMcd_GetMtapPort(slot) == 0 ?
+				config.Pad.MultitapPort0_Enabled : config.Pad.MultitapPort1_Enabled))
+			continue;
+
+		const std::string path = Path::Combine(directory, card.Filename);
+		const bool create = StringUtil::compareNoCase(card.Filename, FileMcd_GetDefaultName(slot)) ||
+			(slot == 0 && !serial.empty() && serial.find('/') == std::string_view::npos &&
+				StringUtil::compareNoCase(card.Filename, fmt::format("{}.ps2", serial)));
+		struct stat info;
+		if (!card.Filename.empty() && stat(path.c_str(), &info) == 0)
+		{
+			const bool duplicate = std::any_of(mounted.begin(), mounted.begin() + count,
+				[&info](const struct stat& other) {
+					return other.st_dev == info.st_dev && other.st_ino == info.st_ino;
+				});
+			const bool usable = S_ISDIR(info.st_mode) ? IsUsableCardFolder(path) :
+				S_ISREG(info.st_mode) && (info.st_size > 0 || create);
+			if (!duplicate && usable && access(path.c_str(), R_OK | W_OK) == 0)
+			{
+				mounted[count++] = info;
+				continue;
+			}
+		}
+		else if (create && errno == ENOENT && lstat(path.c_str(), &info) != 0 && errno == ENOENT &&
+			(slot == 0 || !config.Mcd[0].Enabled || !StringUtil::compareNoCase(card.Filename, config.Mcd[0].Filename)))
+		{
+			// Only a genuinely absent card may be created. A dangling link is an error.
+			continue;
+		}
+
+		Console.WarningFmt("Skipping duplicate or unavailable memory card in slot {}: {}", slot + 1, path);
+		card.Enabled = false;
+		card.Type = MemoryCardType::Empty;
+	}
+}
+#endif
 
 void FileMcd_SetType()
 {

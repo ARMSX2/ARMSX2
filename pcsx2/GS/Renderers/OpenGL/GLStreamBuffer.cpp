@@ -153,10 +153,10 @@ namespace
 
 		virtual ~SyncingStreamBuffer() override
 		{
-			for (u32 i = m_available_block_index; i <= m_used_block_index; i++)
+			for (GLsync sync : m_sync_objects)
 			{
-				pxAssert(m_sync_objects[i]);
-				glDeleteSync(m_sync_objects[i]);
+				if (sync)
+					glDeleteSync(sync);
 			}
 		}
 
@@ -276,7 +276,7 @@ namespace
 			glBindBuffer(target, buffer_id);
 
 			const u32 flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | (coherent ? GL_MAP_COHERENT_BIT : 0);
-			const u32 map_flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | (coherent ? 0 : GL_MAP_FLUSH_EXPLICIT_BIT);
+			const u32 map_flags = flags | (coherent ? 0 : GL_MAP_FLUSH_EXPLICIT_BIT);
 			if (GLAD_GL_VERSION_4_4 || GLAD_GL_ARB_buffer_storage)
 				glBufferStorage(target, size, nullptr, flags);
 			else if (GLAD_GL_EXT_buffer_storage)

@@ -116,8 +116,12 @@ void Host::SetMouseLock(bool state)
 {
 }
 
+thread_local bool StubHost::allow_surfaceless_window = false;
+
 std::optional<WindowInfo> Host::AcquireRenderWindow(bool recreate_window)
 {
+	if (StubHost::allow_surfaceless_window)
+		return WindowInfo{};
 	return std::nullopt;
 }
 

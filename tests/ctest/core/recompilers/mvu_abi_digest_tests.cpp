@@ -494,6 +494,12 @@ constexpr AbiPin kPins[] = {
 	// The six VU1 pins were taken again, with no emitter change, when VU1 stopped having program images:
 	// a VU1 digest is now of the chunk store's bodies (their blocks, links, fixups and code).
 	{72, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
+	// abi 73: scaled ITOF in microVU and VU AOT. None of these probes uses ITOF.
+	{73, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
+	// abi 74: saturating fixed-point FTOI. No probe uses FTOI.
+	{74, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
+	// abi 75: MAX/MINI signed comparison. The MAX probe uses VF0.
+	{75, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
 };
 
 u64 CompileAndDigest(std::initializer_list<vu::VuOp> pairs,
@@ -1223,9 +1229,9 @@ TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
 	const u32 abi = mVUProgCache::GetCompilerAbiVersion();
 	EXPECT_EQ(off, findPin(abi)) << std::hex << "setting off: 0x" << off << ", abi " << std::dec << abi << " pinned 0x" << std::hex << findPin(abi);
 	// Re-pin it with the table when an emitter change moves it.
-	constexpr u64 kHookOnDigestAbi72 = 0x76323634adf8810a;
-	EXPECT_EQ(abi, 72u) << "the hook-on pin is for abi 72: re-pin kHookOnDigestAbi72";
-	EXPECT_EQ(on, kHookOnDigestAbi72) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi72;
+	constexpr u64 kHookOnDigestAbi75 = 0x76323634adf8810a;
+	EXPECT_EQ(abi, 75u) << "the hook-on pin is for abi 75: re-pin kHookOnDigestAbi75";
+	EXPECT_EQ(on, kHookOnDigestAbi75) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi75;
 }
 
 } // namespace recompiler_tests

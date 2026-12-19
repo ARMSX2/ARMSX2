@@ -1676,6 +1676,7 @@ data class Settings(
      *  No-op when there is neither. */
     fun writeGameSettingsIni(global: Settings, serial: String? = null, claimsFor: String? = serial) {
         synchronized(gameIniExportLock) {
+            if (!ConfigStore.canExport(claimsFor ?: MainActivityRuntime.currentGame.value?.settingsKey)) return
             // With a running VM the target is the current game (gameIniBeginWrite). With no VM — a
             // per-game Reset done from the library — pass [serial] to locate the file directly;
             // false there means no stale override file exists, so there is nothing to rewrite.
@@ -1713,6 +1714,10 @@ data class Settings(
      *  database overwrote every one of those settings it also sets. */
     fun stageGameSettingsIni(global: Settings, serial: String) {
         synchronized(gameIniExportLock) {
+            if (!ConfigStore.canExport(serial)) {
+                NativeApp.gameIniClearStage()
+                return
+            }
             if (!NativeApp.gameIniBeginStage(serial)) return
             streamGameSettingsIni(global, serial)
             NativeApp.gameIniCommitWrite()

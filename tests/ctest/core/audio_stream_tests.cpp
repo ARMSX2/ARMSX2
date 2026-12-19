@@ -12,6 +12,7 @@
 // tempo is a function of the ring's fullness, and the ring only changes when the producer writes.
 
 #include "Host/AudioStream.h"
+#include "Host/OboeRecovery.h"
 #include "Config.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/SettingsWrapper.h"
@@ -647,3 +648,58 @@ TEST(AudioStream, DISABLED_ProducerCostPerChunkAtSeveralSpeeds)
 }
 
 #endif // AUDIO_STREAM_TEST_HAS_CPU_CLOCKS
+
+TEST(OboeRecovery, FailedDisconnectThenSuccess)
+{
+	using namespace std::chrono_literals;
+	OboeRecovery owner;
+	int opens = 0;
+	auto reopen = [&]() { return ++opens == 2; };
+	ASSERT_TRUE(owner.Begin(OboeRecovery::Failure::Disconnect));
+	owner.Attempt(reopen);
+	const auto now = OboeRecovery::Clock::now();
+	EXPECT_FALSE(owner.Due(now));
+	ASSERT_TRUE(owner.Due(now + 1s));
+	owner.Attempt(reopen);
+	EXPECT_EQ(opens, 2);
+	EXPECT_FALSE(owner.Due(now + 10s));
+	owner.AudioReady();
+	EXPECT_TRUE(owner.Begin(OboeRecovery::Failure::Disconnect));
+}
+
+TEST(OboeRecovery, PauseAndReplacementCancelRetry)
+{
+	const auto later = OboeRecovery::Clock::time_point::max();
+	for (bool pause : {false, true})
+	{
+		OboeRecovery owner;
+		ASSERT_TRUE(owner.Begin(OboeRecovery::Failure::Disconnect));
+		owner.Attempt([] { return false; });
+		ASSERT_TRUE(owner.Due(later));
+		if (pause)
+		{
+			owner.Pause();
+			EXPECT_FALSE(owner.Due(later));
+		}
+	}
+	OboeRecovery replacement;
+	EXPECT_FALSE(replacement.Due(later));
+}
+
+TEST(OboeRecovery, BoundedUntilAudioAndSeparateTimeout)
+{
+	const auto later = OboeRecovery::Clock::time_point::max();
+	OboeRecovery owner;
+	ASSERT_TRUE(owner.Begin(OboeRecovery::Failure::Disconnect));
+	for (int i = 0; i < 4; ++i)
+	{
+		owner.Attempt([] { return false; });
+		EXPECT_EQ(owner.Due(later), i < 3);
+	}
+	EXPECT_FALSE(owner.Begin(OboeRecovery::Failure::Disconnect));
+	ASSERT_TRUE(owner.Begin(OboeRecovery::Failure::Timeout));
+	owner.Attempt([] { return false; });
+	EXPECT_FALSE(owner.Due(later));
+	EXPECT_FALSE(owner.Begin(OboeRecovery::Failure::Timeout));
+	EXPECT_FALSE(owner.Begin(OboeRecovery::Failure::Other));
+}

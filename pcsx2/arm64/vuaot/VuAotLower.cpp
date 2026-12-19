@@ -1609,27 +1609,21 @@ namespace vuaot
 			}
 		}
 
-		// MAX/MINI: integer-order transform, then select (NEON_MAXPS/MINPS).
+		// Reverse the signed comparison only where both sign bits are set.
 		void Lowerer::MaxMin(int to, int from, bool isMax, int out)
 		{
-			// The mask is built in the result register when that is not an operand,
-			// so the select needs no copy.
-			const bool inOut = out != to && out != from;
-			const int a = inOut ? out : TempV(), b = TempV();
-			armAsm->Sshr(V(a).V4S(), V(to).V4S(), 31);
-			armAsm->Ushr(V(a).V4S(), V(a).V4S(), 1);
-			armAsm->Eor(V(a).V16B(), V(a).V16B(), V(to).V16B());
-			armAsm->Sshr(V(b).V4S(), V(from).V4S(), 31);
-			armAsm->Ushr(V(b).V4S(), V(b).V4S(), 1);
-			armAsm->Eor(V(b).V16B(), V(b).V16B(), V(from).V16B());
-			if (isMax)
-				armAsm->Cmgt(V(a).V4S(), V(a).V4S(), V(b).V4S());
+			const int bothNeg = TempV();
+			const int keep = (out == to || out == from) ? TempV() : out;
+			armAsm->And(V(bothNeg).V16B(), V(to).V16B(), V(from).V16B());
+			armAsm->Sshr(V(bothNeg).V4S(), V(bothNeg).V4S(), 31);
+			armAsm->Cmgt(V(keep).V4S(), V(isMax ? to : from).V4S(), V(isMax ? from : to).V4S());
+			armAsm->Eor(V(keep).V16B(), V(keep).V16B(), V(bothNeg).V16B());
+			if (out == to)
+				armAsm->Bif(V(out).V16B(), V(from).V16B(), V(keep).V16B());
+			else if (out == from)
+				armAsm->Bit(V(out).V16B(), V(to).V16B(), V(keep).V16B());
 			else
-				armAsm->Cmgt(V(a).V4S(), V(b).V4S(), V(a).V4S());
-			// out = a ? to : from
-			if (!inOut)
-				armAsm->Mov(V(out).V16B(), V(a).V16B());
-			armAsm->Bsl(V(out).V16B(), V(to).V16B(), V(from).V16B());
+				armAsm->Bsl(V(out).V16B(), V(to).V16B(), V(from).V16B());
 		}
 
 		const void* Lowerer::PackWeights(u8 mask, bool mflag)
@@ -2611,8 +2605,6 @@ namespace vuaot
 			const Inst& in = I(id);
 			const int fs = VecOperand(in.args, 0);
 			const UOp op = static_cast<UOp>(in.sub);
-			const float* ftoi[4] = {nullptr, mVUglob.FTOI_4, mVUglob.FTOI_12, mVUglob.FTOI_15};
-			const float* itof[4] = {nullptr, mVUglob.ITOF_4, mVUglob.ITOF_12, mVUglob.ITOF_15};
 			switch (op)
 			{
 				case UOp::ABS:
@@ -2623,42 +2615,27 @@ namespace vuaot
 				}
 				case UOp::FTOI0: case UOp::FTOI4: case UOp::FTOI12: case UOp::FTOI15:
 				{
-					// mVU_FTOIx: scale, NaN lanes saturate by sign, Fcvtzs.
+					static constexpr int fbits[] = {0, 4, 12, 15};
 					const int k = static_cast<int>(op) - static_cast<int>(UOp::FTOI0);
-					int x = fs;
-					const int c = TempV();
-					if (ftoi[k])
+					int lo = kCMin, hi = kCMax;
+					if (!env_.clampOverflow)
 					{
-						x = TempV();
-						armAsm->Ldr(V(c), a64::MemOperand(xGlob, G(ftoi[k])));
-						armAsm->Fmul(V(x).V4S(), V(fs).V4S(), V(c).V4S());
+						lo = TempV();
+						hi = TempV();
+						armAsm->Ldp(Q(lo), Q(hi), a64::MemOperand(xGlob, G(&mVUglob.minvals[0])));
 					}
-					const int nn = TempV(), sat = TempV();
-					armAsm->Fcmeq(V(nn).V4S(), V(x).V4S(), V(x).V4S());
-					armAsm->Sshr(V(sat).V4S(), V(x).V4S(), 31);
-					armAsm->Ldr(V(c), a64::MemOperand(xGlob, G(&mVUglob.absclip[0])));
-					armAsm->Eor(V(sat).V16B(), V(sat).V16B(), V(c).V16B());
 					const int d = DefV(id);
-					armAsm->Fcvtzs(V(d).V4S(), V(x).V4S());
-					armAsm->Bif(V(d).V16B(), V(sat).V16B(), V(nn).V16B());
+					armAsm->Smin(V(d).V4S(), V(fs).V4S(), V(hi).V4S());
+					armAsm->Umin(V(d).V4S(), V(d).V4S(), V(lo).V4S());
+					armAsm->Fcvtzs(V(d).V4S(), V(d).V4S(), fbits[k]);
 					break;
 				}
 				default:
 				{
+					static constexpr int fbits[] = {0, 4, 12, 15};
 					const int k = static_cast<int>(op) - static_cast<int>(UOp::ITOF0);
-					if (itof[k])
-					{
-						const int c = TempV(), t = TempV();
-						armAsm->Scvtf(V(t).V4S(), V(fs).V4S());
-						armAsm->Ldr(V(c), a64::MemOperand(xGlob, G(itof[k])));
-						const int d = DefV(id);
-						armAsm->Fmul(V(d).V4S(), V(t).V4S(), V(c).V4S());
-					}
-					else
-					{
-						const int d = DefV(id);
-						armAsm->Scvtf(V(d).V4S(), V(fs).V4S());
-					}
+					const int d = DefV(id);
+					armAsm->Scvtf(V(d).V4S(), V(fs).V4S(), fbits[k]);
 					break;
 				}
 			}

@@ -769,7 +769,11 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 		for (u32 channel = 0; channel < 3; channel++)
 		{
 			const GIFRegTEX0 TEX0 = GIFRegTEX0::Create(base + channel * page_offset, 10, PSMCT32);
-			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, src->GetUnscaledSize(), src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk);
+			bool failed;
+			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, src->GetUnscaledSize(), src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk, GSConfig.PreloadFrameWithGSData, true, true, GSVector4i::zero(),
+				false, false, false, nullptr, nullptr, -1, &failed);
+			if (failed)
+				continue;
 			if (!dst)
 			{
 				dst = g_texture_cache->CreateTarget(TEX0, size, size, src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk);
@@ -815,7 +819,11 @@ bool GSHwHack::GSC_Battlefield2(GSRendererHW& r, int& skip)
 			GIFRegTEX0 TEX0 = {};
 			TEX0.TBP0 = RFBP;
 			TEX0.TBW = 8;
-			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, r.GetTargetSize(), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil);
+			bool failed;
+			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, r.GetTargetSize(), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil, true, 0, GSConfig.PreloadFrameWithGSData, true, true, GSVector4i::zero(),
+				false, false, false, nullptr, nullptr, -1, &failed);
+			if (failed)
+				return true;
 
 			if (!dst)
 				dst = g_texture_cache->CreateTarget(TEX0, r.GetTargetSize(), r.GetValidSize(nullptr), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil,
@@ -1287,8 +1295,12 @@ static bool GetMoveTargetPair(GSRendererHW& r, GSTextureCache::Target** src, GIF
 	// The target might not.
 	const int dst_type =
 		GSLocalMemory::m_psm[dst_desc.PSM].depth ? GSTextureCache::DepthStencil : GSTextureCache::RenderTarget;
+	bool failed;
 	GSTextureCache::Target* tdst = g_texture_cache->LookupDrawTarget(dst_desc, tsrc->GetUnscaledSize(), tsrc->GetScale(),
-		dst_type, true, 0, false, preserve_target, preserve_target, tsrc->GetUnscaledRect());
+		dst_type, true, 0, false, preserve_target, preserve_target, tsrc->GetUnscaledRect(),
+		false, false, false, nullptr, nullptr, -1, &failed);
+	if (failed)
+		return false;
 	if (!tdst)
 	{
 		if (req_target)
@@ -1309,10 +1321,8 @@ static bool GetMoveTargetPair(GSRendererHW& r, GSTextureCache::Target** src, GIF
 		GL_INS("GetMoveTargetPair(): Clearing dirty list.");
 		tdst->m_dirty.clear();
 	}
-	else
-	{
-		tdst->Update();
-	}
+	else if (!tdst->Update())
+		return false;
 
 	*src = tsrc;
 	*dst = tdst;
@@ -1410,9 +1420,10 @@ bool GSHwHack::MV_Ico(GSRendererHW& r)
 	}
 
 	const GSVector4i draw_rc = GSVector4i(0, 0, RWIDTH, RHEIGHT).rintersect(dst->GetUnscaledRect());
+	if (!dst->UnscaleRTAlpha())
+		return false;
 	dst->UpdateValidChannels(PSMCT32, 0);
 	dst->UpdateValidity(draw_rc);
-	dst->UnscaleRTAlpha();
 	dst->m_alpha_min = 0;
 	dst->m_alpha_max = 255;
 	dst->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());

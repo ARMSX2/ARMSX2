@@ -20,6 +20,10 @@ public:
 	bool IsDirty() const { return m_dirty; }
 
 	bool Load();
+#ifndef _WIN32
+	// Read a fresh edit transaction. Only Save() commits it.
+	bool LoadForEdit();
+#endif
 	bool Save(Error* error = nullptr) override;
 
 	void Clear() override;
@@ -65,4 +69,5 @@ private:
 	std::string m_filename;
 	CSimpleIniA m_ini;
 	bool m_dirty = false;
+	bool m_save_on_destroy = true;
 };

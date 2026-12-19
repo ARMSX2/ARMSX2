@@ -38,7 +38,7 @@ class ThreadChoiceSettingTest {
 
     @Before
     fun freshStore() {
-        prefs = FakeSharedPreferences()
+        prefs = FakeSharedPreferences(folderChecked = true)
         MainActivityRuntime.prefs = prefs
     }
 

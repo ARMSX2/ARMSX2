@@ -13,10 +13,13 @@
 #include "common/Assertions.h"
 #include "common/Console.h"
 #include "common/Error.h"
+#include "common/FileSystem.h"
 #include "common/Path.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
+
+#include <filesystem>
 
 static const char* nameFromType(int type)
 {
@@ -189,18 +192,156 @@ void InputIsoFile::_init()
 	m_reader.reset();
 }
 
+#ifndef __ANDROID__
+static std::string_view NextCueWord(std::string_view& line)
+{
+	const std::string_view word = line.substr(0, line.find_first_of(" \t"));
+	line = StringUtil::StripWhitespace(line.substr(word.size()));
+	return word;
+}
+
+// Only accept one data track starting at sector zero. The flat reader has no
+// track table and cannot reproduce gaps, audio tracks or multiple files.
+static u32 ParseCue(std::string_view text, std::string_view& name)
+{
+	if (text.starts_with("\xef\xbb\xbf"))
+		text.remove_prefix(3);
+	if (text.find('\0') != std::string_view::npos)
+		return 0;
+
+	u32 size = 0;
+	bool indexed = false;
+	for (std::string_view line : StringUtil::SplitString(text, '\n'))
+	{
+		const auto command = NextCueWord(line);
+		if (StringUtil::compareNoCase(command, "REM"))
+			continue;
+		if (StringUtil::compareNoCase(command, "FILE") && name.empty())
+		{
+			if (line.starts_with('"'))
+			{
+				const size_t end = line.find('"', 1);
+				if (end == std::string_view::npos || line.find_first_of(" \t", end + 1) != end + 1)
+					return 0;
+				name = line.substr(1, end - 1);
+				line = StringUtil::StripWhitespace(line.substr(end + 1));
+			}
+			else
+				name = NextCueWord(line);
+
+			if (!StringUtil::compareNoCase(line, "BINARY") || name.find_first_of("/\\:\"") != std::string_view::npos ||
+				(!StringUtil::EndsWithNoCase(name, ".bin") && !StringUtil::EndsWithNoCase(name, ".iso")))
+				return 0;
+		}
+		else if (StringUtil::compareNoCase(command, "TRACK") && !name.empty() && !size && NextCueWord(line) == "01")
+		{
+			if (StringUtil::compareNoCase(line, "MODE2/2352"))
+				size = 2352;
+			else if (StringUtil::compareNoCase(line, "MODE1/2048"))
+				size = 2048;
+			else
+				return 0;
+		}
+		else if (StringUtil::compareNoCase(command, "INDEX") && size && !indexed &&
+			NextCueWord(line) == "01" && line == "00:00:00")
+			indexed = true;
+		else
+			return 0;
+	}
+	return indexed ? size : 0;
+}
+
+static std::string ResolveCue(const std::string& path, u32& sector_size)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path cue(std::u8string_view(reinterpret_cast<const char8_t*>(path.data()), path.size()));
+	if (!fs::is_regular_file(fs::symlink_status(cue, ec)))
+		return {};
+
+	auto file = FileSystem::OpenManagedCFile(path.c_str(), "rb");
+	if (!file)
+		return {};
+	std::string text(65537, '\0');
+	const size_t length = std::fread(text.data(), 1, text.size(), file.get());
+	if (length == text.size() || std::ferror(file.get()))
+		return {};
+	text.resize(length);
+	std::string_view name;
+	sector_size = ParseCue(text, name);
+	if (!sector_size)
+		return {};
+
+	// An exact reference also works in large or non-listable directories.
+#ifdef _WIN32
+	if (StringUtil::WideStringToUTF8String(StringUtil::UTF8StringToWideString(name)) != name)
+		return {};
+#endif
+	const fs::path directory = cue.has_parent_path() ? cue.parent_path() : fs::path(".");
+	fs::path image = directory / std::u8string_view(reinterpret_cast<const char8_t*>(name.data()), name.size());
+	auto status = fs::symlink_status(image, ec);
+	std::string match(name);
+	if (status.type() == fs::file_type::not_found)
+	{
+		// Require a unique case-insensitive match across the whole directory.
+		match.clear();
+		u32 count = 0;
+		for (fs::directory_iterator it(directory, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+		{
+			if (++count > 4096)
+				return {};
+			const auto bytes = it->path().filename().u8string();
+			const std::string_view candidate(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+			if (!StringUtil::compareNoCase(candidate, name))
+				continue;
+			if (!match.empty())
+				return {};
+			image = it->path();
+			match = candidate;
+		}
+		if (ec || match.empty())
+			return {};
+		status = fs::symlink_status(image, ec);
+	}
+	if (!fs::is_regular_file(status))
+		return {};
+	const auto length_bytes = fs::file_size(image, ec);
+	if (ec || length_bytes < 17 * sector_size || length_bytes % sector_size)
+		return {};
+	return Path::ChangeFileName(path, match);
+}
+#endif
+
 bool InputIsoFile::Open(std::string srcfile, Error* error)
 {
 	Close();
 	m_filename = std::move(srcfile);
-	m_reader = GetFileReader(m_filename);
-	if (!m_reader->Open(m_filename, error))
+	u32 cue_size = 0;
+#ifndef __ANDROID__
+	if (StringUtil::EndsWithNoCase(m_filename, ".cue"))
+	{
+		srcfile = ResolveCue(m_filename, cue_size);
+		if (srcfile.empty())
+		{
+			Error::SetStringView(error, "Cue sheet requires one matching sibling BIN or ISO data track starting at sector zero.");
+			return false;
+		}
+	}
+#endif
+	const std::string& image = cue_size ? srcfile : m_filename;
+	m_reader = GetFileReader(image);
+	if (!m_reader->Open(image, error))
 	{
 		m_reader.reset();
 		return false;
 	}
 
-	if (!Detect())
+	if (cue_size)
+	{
+		m_reader->SetBlockSize(cue_size);
+		m_blocks = m_reader->GetBlockCount();
+	}
+	if (cue_size ? (m_blocks < 17 || !tryIsoType(cue_size, 0, cue_size == 2048 ? 24 : 0)) : !Detect())
 	{
 		Error::SetStringFmt(error, "Unable to identify the ISO image type for '{}'", Path::GetDisplayFileName(m_filename));
 		Close();

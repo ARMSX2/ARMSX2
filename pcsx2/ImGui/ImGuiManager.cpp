@@ -465,6 +465,9 @@ void ImGuiManager::SetStyle()
 	style.ScrollbarRounding = 5.0f;
 
 	style.ScaleAllSizes(s_global_scale);
+	// ScaleAllSizes truncates to pixels. A display below 100% would leave a zero minimum.
+	style.WindowMinSize.x = std::max(style.WindowMinSize.x, 1.0f);
+	style.WindowMinSize.y = std::max(style.WindowMinSize.y, 1.0f);
 }
 
 void ImGuiManager::SetKeyMap()

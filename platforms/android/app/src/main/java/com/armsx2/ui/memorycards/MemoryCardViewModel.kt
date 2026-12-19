@@ -341,7 +341,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             resolved.copy(system = resolved.system.copy(memoryCardSlot2Enabled = true, memoryCardSlot2Filename = item.file.name))
         }
-        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.isSuccess
+        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.getOrDefault(false)
         state.value = if (ok) {
             state.value.copy(message = "${item.file.name} set for this game (slot $slot). Restart the game to apply.")
         } else {
@@ -375,7 +375,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
                 ),
             )
         }
-        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.isSuccess
+        val ok = runCatching { ConfigStore.save(SettingsScope.Game, serial, updated) }.getOrDefault(false)
         state.value = if (ok) {
             state.value.copy(message = "Slot $slot follows the global card again. Restart the game to apply.")
         } else {

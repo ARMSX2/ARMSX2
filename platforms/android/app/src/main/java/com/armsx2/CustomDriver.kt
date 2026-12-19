@@ -237,8 +237,7 @@ object CustomDriver {
             val pick = listInstalled(context).firstOrNull { it.id == pack.id } ?: download(context, pack)
             if (pick != null) {
                 runCatching {
-                    val global = ConfigStore.loadGlobal()
-                    ConfigStore.saveGlobal(global.copy(output = global.output.copy(customDriverId = pick.id)))
+                    ConfigStore.saveSetupChoices(driver = pick.id)
                 }
             }
             pick

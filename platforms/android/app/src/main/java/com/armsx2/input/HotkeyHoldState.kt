@@ -57,10 +57,10 @@ internal class HotkeyButtons {
     private val axisOwner = HashMap<Int, Boolean>()
 
     fun cancel() {
-        // Keep axis edges disarmed until neutral. A key-up may never reach
-        // this window after focus loss, so discard the old chord and owner.
+        // A key-up can be lost on focus change. A held axis still owes its
+        // release to a turbo, latch or macro when it next reports neutral.
         keys.clear()
-        axisOwner.clear()
+        axisOwner.entries.removeAll { !it.value }
     }
 
     fun stickEdge(key: Int, pressed: Boolean) =

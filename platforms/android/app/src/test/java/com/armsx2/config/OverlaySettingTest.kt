@@ -18,7 +18,7 @@ class OverlaySettingTest {
 
     @Before
     fun freshStore() {
-        MainActivityRuntime.prefs = FakeSharedPreferences()
+        MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
     }
 
     private fun Settings.withOverlay(path: String, opacity: Int = 100) =

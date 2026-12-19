@@ -4839,8 +4839,11 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	// they must land in local memory before the TC readback and image read.
 	DrainBackQueue();
 
-	if (m_tr.x == sx && m_tr.y == sy)
-		m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r);
+	if (m_tr.x == sx && m_tr.y == sy && !m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r))
+	{
+		m_tr.total = 0;
+		return;
+	}
 
 	// Read the image all in one go.
 	m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
@@ -4997,7 +5000,10 @@ void GSState::ExecClutLoadRecord(const GSBackQueue::ClutLoadRecord& rec)
 
 		// Invalidating videomem is slow, so *only* do it when it's definitely a CLUT draw in HW mode.
 		for (int j = 0; j < blocks; j++, BITBLTBUF.SBP++)
-			InvalidateLocalMem(BITBLTBUF, r, true);
+		{
+			if (!InvalidateLocalMem(BITBLTBUF, r, true))
+				return;
+		}
 	}
 	else
 	{
@@ -5010,7 +5016,8 @@ void GSState::ExecClutLoadRecord(const GSBackQueue::ClutLoadRecord& rec)
 		r.right = r.left + GSLocalMemory::m_psm[TEX0.CPSM].pal;
 		r.bottom = r.top + 1;
 
-		InvalidateLocalMem(BITBLTBUF, r, true);
+		if (!InvalidateLocalMem(BITBLTBUF, r, true))
+			return;
 	}
 
 	// The load decision (which palette is current, and that it is clean) was recorded on the
@@ -5066,7 +5073,11 @@ void GSState::Move()
 			 m_env.TRXPOS.DIRX, m_env.TRXPOS.DIRY,
 			 sx, sy, dx, dy, w, h);
 
-	InvalidateLocalMem(m_env.BITBLTBUF, GSVector4i(sx, sy, sx + w, sy + h));
+	if (!InvalidateLocalMem(m_env.BITBLTBUF, GSVector4i(sx, sy, sx + w, sy + h)))
+	{
+		m_env.TRXDIR.XDIR = 3;
+		return;
+	}
 	InvalidateVideoMem(m_env.BITBLTBUF, GSVector4i(dx, dy, dx + w, dy + h));
 	GSVector4i r;
 	r.left = m_env.TRXPOS.DSAX;

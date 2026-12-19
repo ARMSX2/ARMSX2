@@ -187,6 +187,36 @@ TEST(EeVu0Cop2FlagRun, Cfc2InTheMiddleAndAtTheEnd)
 	}
 }
 
+TEST(EeVu0Cop2FlagRun, AccumulatorLastWriterAndReaderOrder)
+{
+	for (bool hack : kHackModes)
+	{
+		SCOPED_TRACE(hack ? "flag hack on" : "flag hack off");
+		ScopedFlagHack sh(hack);
+		EeRecTestHarness h;
+		Seed(h);
+		h.LoadProgram({
+			NoFlags(),
+			VADDA_C2(kXyzw, 1, 2),
+			CFC2(reg::t0, REG_MAC_FLAG),
+			CFC2(reg::t1, REG_STATUS_FLAG),
+			VMULA_C2(kXyzw, 4, 4),
+			VMSUBA_C2(kXyzw, 4, 4), // ACC - vf4 * vf4 = 0
+			CFC2(reg::t2, REG_STATUS_FLAG),
+			CFC2(reg::t3, REG_MAC_FLAG),
+			VADDA_C2(kXyzw, 1, 2),
+			NoFlags(8),
+		});
+		RunFor(h, hack);
+		const u32 m = StatusMask(hack);
+		ExpectRead(h, reg::t0, kMacSz, 0xffff, "MAC after ADDA");
+		ExpectRead(h, reg::t1, 0xc3, m, "STATUS after ADDA");
+		ExpectRead(h, reg::t2, 0xc1, m, "STATUS after MSUBA");
+		ExpectRead(h, reg::t3, kMacZero, 0xffff, "MAC after MSUBA");
+		ExpectFinal(h, 0, 0xc0, m);
+	}
+}
+
 // The current bits are the last FMAC's, the sticky bits every FMAC's.
 TEST(EeVu0Cop2FlagRun, CurrentIsTheLastStickyIsEvery)
 {

@@ -574,7 +574,6 @@ struct V_Core
 	// --------------------------------------------------------------------------------------
 
 	StereoOut32 DoReverb(StereoOut32 Input);
-	s32 RevbGetIndexer(s32 offset);
 
 	StereoOut32 ReadInput();
 	StereoOut32 ReadInput_HiFi();

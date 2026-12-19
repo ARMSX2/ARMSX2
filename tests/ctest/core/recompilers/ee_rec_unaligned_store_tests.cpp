@@ -19,6 +19,10 @@
 #include "harness/EeRecTestHarness.h"
 
 #include "Config.h"
+#include "R5900.h"
+#include "vtlb.h"
+
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -230,5 +234,119 @@ TEST(EeRecUnalignedStore, SoftmemFormKeepsTheAlignmentBranch)
 		h.LoadProgram({sdl ? SDL(reg::t1, 3, reg::a0) : SDR(reg::t1, 3, reg::a0)});
 		h.Run();
 		EXPECT_EQ(BranchEqCount(kProgPc), 1u);
+	}
+}
+
+namespace {
+
+constexpr u32 kDevice = 0x1000f000u;
+
+struct DeviceAccesses
+{
+	int reads = 0;
+	int writes = 0;
+	u64 value = 0x1122334455667788ull;
+	bool wrong_address = false;
+};
+
+DeviceAccesses accesses;
+
+mem64_t ReadDevice(u32 addr)
+{
+	if (addr != kDevice)
+		accesses.wrong_address = true;
+	accesses.reads++;
+	return accesses.value;
+}
+
+void WriteDevice(u32 addr, mem64_t value)
+{
+	if (addr != kDevice)
+		accesses.wrong_address = true;
+	accesses.writes++;
+	accesses.value = value;
+}
+
+struct ScopedDevice
+{
+	explicit ScopedDevice(vtlbHandler id)
+		: reader(vtlb_private::vtlbdata.RWFT[vtlbMemFP<64, false>::Index][0][id])
+		, writer(vtlb_private::vtlbdata.RWFT[vtlbMemFP<64, true>::Index][1][id])
+		, saved_reader(reader)
+		, saved_writer(writer)
+	{
+		reader = reinterpret_cast<void*>(&ReadDevice);
+		writer = reinterpret_cast<void*>(&WriteDevice);
+	}
+
+	~ScopedDevice()
+	{
+		reader = saved_reader;
+		writer = saved_writer;
+		recCpu.Reset();
+	}
+
+	void*& reader;
+	void*& writer;
+	void* saved_reader;
+	void* saved_writer;
+};
+
+} // namespace
+
+TEST(EeRecUnalignedStore, DeviceAccessesAcrossFastmemFault)
+{
+	ASSERT_TRUE(CHECK_FASTMEM);
+	const auto entry = vtlb_private::vtlbdata.vmap[kDevice >> vtlb_private::VTLB_PAGE_BITS];
+	ASSERT_TRUE(entry.isHandler(kDevice));
+	ScopedDevice device(entry.assumeHandlerGetID());
+	const u32 left = SDL(reg::t1, 7, reg::a0);
+	const u32 right = SDR(reg::t1, 0, reg::a0);
+	const struct
+	{
+		const char* name;
+		std::vector<u32> program;
+		u64 expected;
+	} cases[] = {
+		{"left", {left}, kRtValue},
+		{"right", {right}, kRtValue},
+		{"left_right", {left, right}, kRtValue},
+		{"right_left", {right, left}, kRtValue},
+		{"partial", {SDR(reg::t1, 1, reg::a0)}, (kRtValue << 8) | 0x88u},
+	};
+	for (const auto& c : cases)
+	{
+		SCOPED_TRACE(c.name);
+		recCpu.Reset();
+		EeRecTestHarness h;
+		h.SetGpr64(reg::a0, kDevice);
+		h.SetGpr64(reg::t1, kRtValue);
+		h.LoadProgram(c.program);
+		// A fused pair faults only at its lead on the first pass. Give the
+		// second instruction a chance to fault before the final recompile.
+		for (const std::string phase : {"interp", "first", "retry", "warm"})
+		{
+			SCOPED_TRACE(phase);
+			accesses = {};
+			if (phase == "interp")
+				h.RunInterpOnly();
+			else
+			{
+				h.RunJitNoDiff();
+				EXPECT_TRUE(vtlb_IsFaultingPC(kProgPc + 4));
+			}
+			// Record full-width bus traffic without prescribing a hardware
+			// read count. The partial store must preserve the low byte.
+			const std::string key = c.name + std::string("_") + phase;
+			RecordProperty(key + "_reads", accesses.reads);
+			RecordProperty(key + "_writes", accesses.writes);
+			EXPECT_FALSE(accesses.wrong_address);
+			EXPECT_EQ(accesses.value, c.expected);
+			EXPECT_GE(accesses.writes, 1);
+			EXPECT_LE(accesses.writes, static_cast<int>(c.program.size()));
+			EXPECT_LE(accesses.reads, static_cast<int>(c.program.size()));
+			if (c.expected != kRtValue)
+				EXPECT_EQ(accesses.reads, 1);
+		}
 	}
 }

@@ -154,8 +154,8 @@ open class MainActivityRuntime : ComponentActivity() {
         // boot path that has to clear it -- a latch must not outlive the game it was set in --
         // runs here, while the dispatch that sets it is an instance method. Instance methods see
         // companion members, so both reach it.
-        private val latchDown = HashSet<Long>()  // physical buttons currently held, port|physical
-        private val latchHeld = HashSet<Long>()  // PS2 targets currently latched ON, port|target
+        private val latchDown = HashSet<Long>()  // physical buttons currently held, device|physical
+        private val latchHeld = HashMap<Long, String>()  // PS2 targets currently latched ON, port|target
 
         /** A latch must not outlive the game it was set in. Called on each fresh start. */
         fun clearLatches() {
@@ -172,14 +172,16 @@ open class MainActivityRuntime : ComponentActivity() {
          * game sees the button down forever. Called whenever the setting changes.
          */
         fun releaseLatches() {
-            val held = latchHeld.toList()
+            val held = latchHeld.toMap()
             clearLatches()
             val act = instance ?: return
-            held.forEach { key ->
+            held.forEach { (key, owner) ->
+                act.cancelTurbo(owner)
                 act.sendKeyAction(
                     KeyEventType.KeyUp,
                     (key and 0xffffffffL).toInt(),   // target, as packed by turboMapKey
                     (key ushr 32).toInt(),           // port
+                    owner = owner,
                 )
             }
         }
@@ -709,7 +711,10 @@ open class MainActivityRuntime : ComponentActivity() {
             stopAutoProgressiveScanHold()
             // Drop pressure-modifier bookkeeping: a button still held when the game exits would
             // otherwise stay in the set and be re-emitted into the NEXT session.
-            com.armsx2.ui.touch.TouchControls.clearHeldPressureKeys()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                instance?.resetPadInput()
+                com.armsx2.ui.touch.TouchControls.resetPadOutputs()
+            }
             com.armsx2.BatteryWatcher.resetForNewSession()
             instance?.runOnUiThread { instance?.applyEmulationOrientation() }
         }
@@ -783,8 +788,8 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (!NativeApp.hasActiveVM())
                             return@launch
                         if (sinceElf < AUTO_PROGRESSIVE_REASSERT_POST_ELF_MS) {
-                            NativeApp.setPadButton(PAD_CODE_TRIANGLE, 0, true)
-                            NativeApp.setPadButton(PAD_CODE_CROSS, 0, true)
+                            com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_TRIANGLE, true, 0, force = true)
+                            com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_CROSS, true, 0, force = true)
                         }
                         delay(AUTO_PROGRESSIVE_REASSERT_MS)
                         elapsed += AUTO_PROGRESSIVE_REASSERT_MS
@@ -801,9 +806,9 @@ open class MainActivityRuntime : ComponentActivity() {
                     // Release on every exit path, cancellation included — a stuck Triangle+Cross
                     // would make the game unplayable. These are plain JNI calls, not suspends, so
                     // they still run in a cancelled coroutine.
-                    if (held && NativeApp.hasActiveVM()) {
-                        NativeApp.setPadButton(PAD_CODE_TRIANGLE, 0, false)
-                        NativeApp.setPadButton(PAD_CODE_CROSS, 0, false)
+                    if (held) {
+                        com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_TRIANGLE, false)
+                        com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_CROSS, false)
                     }
                 }
             }
@@ -837,6 +842,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     vmRestartAfterStop = true
                     return
                 }
+                quickStateSession = Any()
                 vmRunLoopActive = true
             }
             // Only now that this launch has actually committed. Clearing it above the early return
@@ -1148,7 +1154,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // A Cal armed in the previous game must not turn this one's first shot into a
             // calibration shot, nor a pressure modifier toggled on (#304) soften its first press.
             com.armsx2.input.Lightgun.calibrateNext.value = false
-            com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = false
+            com.armsx2.ui.touch.TouchControls.outputs.clearModifiers()
 
             // Neutralize the NATIVE pad analog deadzone before the VM loads [Pad1].
             // A stale [Pad1]/Deadzone in an existing config (from the old, non-saving
@@ -1406,6 +1412,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     vmRestartAfterStop = true
                     false
                 } else {
+                    quickStateSession = Any()
                     vmRunLoopActive = true
                     true
                 }
@@ -1673,6 +1680,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // the running VM, cycles the tray so the game detects the
             // new disc, and emits the on-screen "Disc changed to …" OSD.
             // Runs off-thread since it parks the CPU thread and blocks.
+            quickStateSession = Any()
             println("@@ANDROID_SWAP_DISC@@ uri=${uri.take(240)}")
             kotlin.concurrent.thread {
                 val ok = runCatching { NativeApp.changeDisc(uri) }.getOrDefault(false)
@@ -1891,6 +1899,9 @@ open class MainActivityRuntime : ComponentActivity() {
         /** How long a quick save or load waits for the game to finish writing its memory card: the
          *  card counts as busy for 300 frames, five seconds, after the last write (quickState). */
         private const val QUICK_STATE_WAIT_MS = 10_000L
+        private val quickStates = QuickStateGate()
+        // A delayed card retry or load must not follow a new game, even a restart of the same disc.
+        @Volatile private var quickStateSession = Any()
 
         /** How often the job below wakes to check. Well under the shortest interval (1
          *  minute), so a freshly-lowered setting takes effect promptly without the job
@@ -2494,6 +2505,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // after reused-folder recovery had its chance. Capable handhelds start in
         // low-latency mode (queue 0); low-end devices retain the smoother queue 2.
         runCatching { com.armsx2.config.ConfigStore.seedFreshInstallDefaults(applicationContext) }
+        runCatching { com.armsx2.config.ConfigStore.saveSetupChoices() }
         // One-time: existing capable devices also get the Low Latency default (matches fresh installs).
         runCatching { com.armsx2.config.ConfigStore.migrateLowLatencyOff(applicationContext) }
         runCatching { com.armsx2.config.ConfigStore.migrateIopThreadLag() }
@@ -2635,11 +2647,13 @@ open class MainActivityRuntime : ComponentActivity() {
 
     // ---- Turbo / rapid-fire ------------------------------------------------
     // While a turbo-flagged physical button is held, alternately press/release its
-    // PS2 target at ~15 Hz on the main thread. Keyed by (port, physical keycode) so
+    // PS2 target at ~15 Hz on the main thread. Keyed by device and physical key so
     // multiple turbo buttons (and both players) autofire independently.
     private val turboHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val turboRunnables = HashMap<Long, Runnable>()
-    private val turboPressed = HashMap<Long, Boolean>()
+    private val turboRunnables = HashMap<String, Runnable>()
+    private fun cancelTurbo(owner: String) {
+        turboRunnables.remove(owner)?.let { turboHandler.removeCallbacks(it) }
+    }
     private fun turboMapKey(physicalCode: Int, port: Int) =
         (port.toLong() shl 32) or (physicalCode.toLong() and 0xffffffffL)
 
@@ -2660,8 +2674,7 @@ open class MainActivityRuntime : ComponentActivity() {
      * key is held, and each repeat would otherwise toggle) and on the TARGET for "is it latched",
      * so two physical buttons bound to the same PS2 button cannot desync.
      */
-    private fun latchEdge(physicalCode: Int, type: KeyEventType, target: Int, port: Int): KeyEventType? {
-        val physKey = turboMapKey(physicalCode, port)
+    private fun latchEdge(physKey: Long, type: KeyEventType, target: Int, port: Int, owner: String): KeyEventType? {
         if (type != KeyEventType.KeyDown) {
             // Releasing the physical button is exactly what a latch ignores.
             latchDown.remove(physKey)
@@ -2669,34 +2682,32 @@ open class MainActivityRuntime : ComponentActivity() {
         }
         if (!latchDown.add(physKey)) return null // auto-repeat, not a new press
         val tgtKey = turboMapKey(target, port)
-        return if (latchHeld.remove(tgtKey)) KeyEventType.KeyUp
-        else { latchHeld.add(tgtKey); KeyEventType.KeyDown }
+        return if (latchHeld.remove(tgtKey) != null) KeyEventType.KeyUp
+        else { latchHeld[tgtKey] = owner; KeyEventType.KeyDown }
     }
 
-    private fun handleTurbo(physicalCode: Int, type: KeyEventType, target: Int, port: Int) {
-        val key = turboMapKey(physicalCode, port)
+    private fun handleTurbo(physicalCode: Int, type: KeyEventType, target: Int, port: Int, key: String) {
         val fromController = !isVolumeKey(physicalCode)
         if (type == KeyEventType.KeyDown) {
             if (turboRunnables.containsKey(key)) return // already firing (auto-repeat DOWNs)
-            turboPressed[key] = false
+            var pressed = false
             val r = object : Runnable {
                 override fun run() {
-                    val pressed = !(turboPressed[key] ?: false)
-                    turboPressed[key] = pressed
-                    sendKeyAction(if (pressed) KeyEventType.KeyDown else KeyEventType.KeyUp, target, port, fromController)
+                    pressed = !pressed
+                    sendKeyAction(if (pressed) KeyEventType.KeyDown else KeyEventType.KeyUp, target, port, fromController, owner = key)
                     turboHandler.postDelayed(this, 33L) // ~15 presses/sec (33ms on, 33ms off)
                 }
             }
             turboRunnables[key] = r
             turboHandler.post(r)
         } else {
-            turboRunnables.remove(key)?.let { turboHandler.removeCallbacks(it) }
-            turboPressed.remove(key)
-            sendKeyAction(KeyEventType.KeyUp, target, port, fromController) // guarantee released on let-go
+            cancelTurbo(key)
+            sendKeyAction(KeyEventType.KeyUp, target, port, fromController, owner = key) // guarantee released on let-go
         }
     }
 
-    fun sendKeyAction(p_action: KeyEventType, p_keycode_in: Int, port: Int = 0, fromController: Boolean = true, pressure: Int? = null) {
+    fun sendKeyAction(p_action: KeyEventType, p_keycode_in: Int, port: Int = 0, fromController: Boolean = true,
+        pressure: Int? = null, owner: String, macroRange: Int? = null) {
         // Any physical gamepad key event implies the user is on a
         // controller — latch the on-screen touch controls hidden until a
         // screen press flips them back on. Idempotent. Not for the phone's own volume keys
@@ -2714,32 +2725,12 @@ open class MainActivityRuntime : ComponentActivity() {
                 19 -> 110; 20 -> 112; 21 -> 113; 22 -> 111; else -> p_keycode_in
             }
         } else p_keycode_in
-        if (p_action == KeyEventType.KeyDown) {
-            var pad_force = 0
-            if (p_keycode >= 110) {
-                var _abs = 90f // Joystic test value
-                _abs = min(_abs, 100f)
-                pad_force = (_abs * 32766.0f / 100).toInt()
-            } else {
-                // Pressure modifier: soft (~50%) press for pressure-capable
-                // buttons while the modifier is held; 0 (full press) otherwise.
-                pad_force = com.armsx2.ui.touch.TouchControls.pressureRangeFor(p_keycode)
-            }
-            if (pressure != null) pad_force = com.armsx2.input.UsbPadInput.pressureRange(pressure)
-            // KEYS bound to an analog stick code (d-pad-as-left-stick, or a button
-            // bound to a "(send)" stick row): register the held deflection with the
-            // merge layer so a stick MOTION event can't release it mid-hold.
-            if (p_keycode in 110..123 && port in analogKeyHeld.indices)
-                analogKeyHeld[port][p_keycode] = pad_force / 32767f
-            // Track for the LIVE pressure modifier (see TouchControls.notePressureKeyState).
-            com.armsx2.ui.touch.TouchControls.notePressureKeyState(port, p_keycode, true)
-            NativeApp.setPadButtonForPort(port, p_keycode, pad_force, true)
-        } else if (p_action == KeyEventType.KeyUp || p_action == KeyEventType.Unknown) {
-            if (p_keycode in 110..123 && port in analogKeyHeld.indices)
-                analogKeyHeld[port].remove(p_keycode)
-            com.armsx2.ui.touch.TouchControls.notePressureKeyState(port, p_keycode, false)
-            NativeApp.setPadButtonForPort(port, p_keycode, 0, false)
+        val range = when {
+            pressure != null -> com.armsx2.input.UsbPadInput.pressureRange(pressure)
+            p_keycode >= 110 -> (90f * 32766f / 100).toInt()
+            else -> macroRange
         }
+        com.armsx2.ui.touch.TouchControls.outputs.set(owner, port, p_keycode, p_action == KeyEventType.KeyDown, range)
     }
 
     /** Apply the user's Emulation Screen Orientation choice, resolved per-game (∘ global).
@@ -3954,13 +3945,11 @@ open class MainActivityRuntime : ComponentActivity() {
         run {
             val pm = ControllerMappings.SysHotkey.PRESSURE_MOD
             if (ControllerMappings.matchesSingleHotkey(pm, kc)) {
-                when (event.action) {
-                    KeyEvent.ACTION_DOWN -> com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = true
-                    KeyEvent.ACTION_UP -> com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = false
+                if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+                    com.armsx2.ui.touch.TouchControls.outputs.modifier(
+                        "pad${event.deviceId}:modifierKey$kc", event.action == KeyEvent.ACTION_DOWN,
+                    )
                 }
-                // Apply the change to buttons ALREADY held, so easing on/off works mid-hold
-                // instead of only for presses started after the modifier (the MGS2 case).
-                com.armsx2.ui.touch.TouchControls.reapplyPressureToHeldButtons()
                 return true
             }
         }
@@ -4069,6 +4058,27 @@ open class MainActivityRuntime : ComponentActivity() {
                 else -> false
             }
             if (handled) return true
+        }
+        // A quick save parks the VM during compression. Accept only its matching load
+        // while parked, without enabling gameplay keys behind a menu or a user pause.
+        if (eState.value == EmuState.PAUSED && quickStates.savingSlot != null &&
+            !userHeldPause.value && !WindowImpl.frontendCovers && !com.armsx2.ui.ps2.Ps2InGame.open.value &&
+            !com.armsx2.ui.touch.TouchControls.editMode.value &&
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        ) {
+            val h = ControllerMappings.matchHotkey(kc, heldKeys)
+            val slot = when {
+                h == ControllerMappings.SysHotkey.LOAD_STATE -> currentSaveSlot.value
+                h != null && h in slotHotkeys && !ControllerMappings.isSaveSlotHotkey(h) ->
+                    ControllerMappings.slotForHotkey(h)
+                else -> -1
+            }
+            if (slot == quickStates.savingSlot) {
+                if (trigger && !buttons.triggerEdge(kc, axis = false, down = true)) return true
+                currentSaveSlot.value = slot
+                quickState(slot, saving = false)
+                return true
+            }
         }
         if (controllerDrivesFrontend()) {
             // Library COVER grid/list/shelf gets the dedicated data-driven spatial
@@ -4399,21 +4409,40 @@ open class MainActivityRuntime : ComponentActivity() {
             com.armsx2.ui.touch.TouchControls.macroForPhysicalCode(keyCode) != null
         ) return
         val pressure = com.armsx2.input.UsbPadInput.pressureFor(deviceId, keyCode) ?: return
-        sendKeyAction(KeyEventType.KeyDown, target, port, pressure = pressure)
+        sendKeyAction(KeyEventType.KeyDown, target, port, pressure = pressure, owner = "pad$deviceId:key$keyCode")
     }
 
-    /** Also release motion if the pad is unplugged while the pause menu owns normal dispatch. */
+    /** Release one device on USB or Android disconnect, even while a menu owns dispatch. */
     fun releaseUsbPadInput(deviceId: Int) {
         buttonsByDevice.remove(deviceId)
+        triggerAxisKeys.forgetDevice(deviceId)
         cancelFastForwardHold(deviceId)
-        val port = com.armsx2.input.PadRouter.portForDevice(deviceId)
+        val prefix = "pad$deviceId:"
         usbPressureTargets.keys.removeAll { (it shr 32).toInt() == deviceId }
-        analogPrevSent[port].keys.toList().forEach { NativeApp.setPadButtonForPort(port, it, 0, false) }
-        analogPrevSent[port].clear()
-        dpadOwnHeld[port].forEach { NativeApp.setPadButtonForPort(port, it, 0, false) }
-        dpadOwnHeld[port].clear()
-        triggerPadTargets[port].values.forEach { NativeApp.setPadButtonForPort(port, it, 0, false) }
-        triggerPadTargets[port].clear()
+        padHeldKeys.removeAll { (it shr 32).toInt() == deviceId }
+        latchDown.removeAll { (it shr 32).toInt() == deviceId }
+        latchHeld.values.removeAll { it.startsWith(prefix) }
+        turboRunnables.keys.filter { it.startsWith(prefix) }.forEach(::cancelTurbo)
+        motionPrev.keys.removeAll { it.first == deviceId }
+        if (stickDevice == deviceId) {
+            lastPhysStickX.fill(0f)
+            lastPhysStickY.fill(0f)
+            stickDevice = null
+            otherMotion.clear()
+        }
+        com.armsx2.ui.touch.TouchControls.releaseDevice(deviceId)
+    }
+
+    private fun resetPadInput() {
+        turboRunnables.keys.toList().forEach(::cancelTurbo)
+        motionPrev.clear()
+        buttonsByDevice.clear()
+        padHeldKeys.clear()
+        usbPressureTargets.clear()
+        lastPhysStickX.fill(0f)
+        lastPhysStickY.fill(0f)
+        stickDevice = null
+        otherMotion.clear()
     }
 
     /** Route key edges through mappings and macros, including releases while a menu is open. */
@@ -4436,11 +4465,11 @@ open class MainActivityRuntime : ComponentActivity() {
         val fromController = !isVolumeKey(physicalCode)
         com.armsx2.ui.touch.TouchControls.macroForPhysicalCode(physicalCode)?.let { macro ->
             com.armsx2.ui.touch.TouchControls.fireMacro(
-                macro, "pad$port", type == KeyEventType.KeyDown,
-            ) { code, pressed ->
+                macro, "pad${event.deviceId}:key$physicalCode", type == KeyEventType.KeyDown,
+            ) { code, pressed, owner, range ->
                 sendKeyAction(
                     if (pressed) KeyEventType.KeyDown else KeyEventType.KeyUp,
-                    code, port, fromController,
+                    code, port, fromController, owner = owner, macroRange = range,
                 )
             }
             return true
@@ -4467,19 +4496,28 @@ open class MainActivityRuntime : ComponentActivity() {
                 return true
             }
         }
+        return dispatchPadEdge(event.deviceId, physicalCode, target, type, port)
+    }
+
+    private fun dispatchPadEdge(deviceId: Int, physicalCode: Int, target: Int, type: KeyEventType, port: Int): Boolean {
+        val usbKey = (deviceId.toLong() shl 32) or (physicalCode.toLong() and 0xffffffffL)
+        val fromController = !isVolumeKey(physicalCode)
         // Tap to hold rewrites the edges before anything else sees them (#612); a swallowed event
         // is still consumed, or the key would fall through to the frontend.
-        val edge = if (ControllerMappings.isLatchTarget(target, port))
-            latchEdge(physicalCode, type, target, port) ?: return true
+        val latched = ControllerMappings.isLatchTarget(target, port)
+        val physical = "pad$deviceId:key$physicalCode"
+        val owner = if (latched) latchHeld[turboMapKey(target, port)] ?: physical else physical
+        val edge = if (latched)
+            latchEdge(usbKey, type, target, port, owner) ?: return true
         else type
         if (ControllerMappings.isTurboTarget(target, port)) {
-            handleTurbo(physicalCode, edge, target, port)
+            handleTurbo(physicalCode, edge, target, port, owner)
         } else {
             val pressure = if (!ControllerMappings.isLatchTarget(target, port))
-                com.armsx2.input.UsbPadInput.pressureFor(event.deviceId, physicalCode) else null
+                com.armsx2.input.UsbPadInput.pressureFor(deviceId, physicalCode) else null
             if (pressure != null && type == KeyEventType.KeyDown)
                 usbPressureTargets[usbKey] = port to target
-            sendKeyAction(edge, target, port, fromController, pressure)
+            sendKeyAction(edge, target, port, fromController, pressure, owner)
         }
         return true
     }
@@ -4536,9 +4574,7 @@ open class MainActivityRuntime : ComponentActivity() {
     /** The PRESSURE_MOD_TOGGLE hotkey (#304): flips the soft-press modifier and leaves it, applied
      *  to buttons already held just as the hold binding does. */
     private fun togglePressureModifier() {
-        val on = !com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value
-        com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = on
-        com.armsx2.ui.touch.TouchControls.reapplyPressureToHeldButtons()
+        val on = com.armsx2.ui.touch.TouchControls.outputs.toggleModifier()
         hotkeyToast(if (on) "Pressure modifier ON" else "Pressure modifier OFF")
     }
 
@@ -4607,8 +4643,6 @@ open class MainActivityRuntime : ComponentActivity() {
 
     fun loadState(onLoaded: (() -> Unit)? = null) = quickState(currentSaveSlot.value, saving = false, onLoaded)
 
-    private val quickStateRunning = java.util.concurrent.atomic.AtomicBoolean(false)
-
     /**
      * Saves to or loads from [slot] on a thread of its own, for the hotkeys, the on-screen and
      * second-screen buttons and the menu. One at a time, so a held hotkey cannot start a new save
@@ -4618,22 +4652,38 @@ open class MainActivityRuntime : ComponentActivity() {
      * (MemcardBusy), so that a state never holds a card half written. The countdown runs while the
      * game runs, so then this waits for the card and goes ahead, up to [QUICK_STATE_WAIT_MS]. Paused
      * (the menu), it cannot clear, so it says so. Any other failure says so too. [onLoaded] runs on
-     * the main thread once a load is over. Whether the game runs is taken at the press: a refused
-     * load parks it for a moment itself.
+     * the main thread after a successful load. Check whether the game runs before each job starts,
+     * since even a refused load can park it briefly.
      */
     private fun quickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)? = null) {
-        if (blockedByHardcore()) return
-        if (!quickStateRunning.compareAndSet(false, true)) return
+        val session = quickStateSession
+        runOnUiThread {
+            if (session !== quickStateSession || blockedByHardcore()) return@runOnUiThread
+            quickStates.request(slot, saving) {
+                runQuickState(slot, saving, onLoaded, session)
+            }
+        }
+    }
+
+    private fun runQuickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)?, session: Any) {
+        fun current() = vmRunLoopActive && !vmStopInProgress && session === quickStateSession
+        fun active() = current() && instance === this && !isFinishing &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (!active() || blockedByHardcore()) {
+            quickStates.finish(false)
+            return
+        }
         val running = eState.value == EmuState.RUNNING
         kotlin.concurrent.thread(name = "armsx2-quick-state") {
+            var ok = false
             try {
-                fun attempt() = runCatching {
+                fun attempt() = current() && runCatching {
                     if (saving) NativeApp.saveStateToSlot(slot) else NativeApp.loadStateFromSlot(slot)
                 }.getOrDefault(false)
                 fun cardBusy() = runCatching { NativeApp.isMemcardBusy() }.getOrDefault(false)
-                var ok = attempt()
+                ok = attempt()
                 val deadline = SystemClock.uptimeMillis() + QUICK_STATE_WAIT_MS
-                while (!ok && running && cardBusy() && SystemClock.uptimeMillis() < deadline) {
+                while (!ok && current() && running && cardBusy() && SystemClock.uptimeMillis() < deadline) {
                     Thread.sleep(100)
                     if (!cardBusy()) ok = attempt()
                 }
@@ -4648,15 +4698,15 @@ open class MainActivityRuntime : ComponentActivity() {
                     val text = com.armsx2.i18n.I18n.get(key).let {
                         if (key == "savestate.error.load") com.armsx2.ui.saves.withStateLoadReason(it) else it
                     }
-                    runOnUiThread { com.armsx2.ui.WelcomeBanner.show(text) }
+                    runOnUiThread { if (active()) com.armsx2.ui.WelcomeBanner.show(text) }
                 }
             } finally {
-                quickStateRunning.set(false)
+                runOnUiThread { quickStates.finish(ok && current()) }
             }
             // Resume/dismiss only AFTER the load lands. The caller used to resume
             // immediately, which raced the async load (the menu resumed the VM before
             // the state was restored) — that's why "Load" appeared to do nothing.
-            if (!saving) onLoaded?.let { cb -> android.os.Handler(android.os.Looper.getMainLooper()).post(cb) }
+            if (!saving && ok && onLoaded != null) runOnUiThread { if (active()) onLoaded() }
         }
     }
 
@@ -5003,6 +5053,16 @@ open class MainActivityRuntime : ComponentActivity() {
                 try { return dispatchGenericMotionEvent(fixed) } finally { sonyMotionInFlight = null; fixed.recycle() }
             }
         }
+        // Finish a gameplay trigger released in the menu before navigation consumes it.
+        if (controllerDrivesFrontend() && buttonsByDevice[ev.deviceId]?.triggers?.isNotEmpty() == true &&
+            (ev.isFromSource(InputDevice.SOURCE_JOYSTICK) || ev.isFromSource(InputDevice.SOURCE_GAMEPAD))) {
+            for (left in booleanArrayOf(true, false)) {
+                if (triggerKeyCode(left) !in buttons(ev.deviceId).triggers) continue
+                val travel = triggerTravel(ev, left)
+                if (travel >= 0f && travel <= TRIGGER_RELEASE_THRESHOLD)
+                    sendTrigger(ev, left, com.armsx2.input.PadRouter.portForDevice(ev.deviceId), releaseOnly = true)
+            }
+        }
         com.armsx2.ui.common.PadInput.onMotion(ev)
         if (com.armsx2.ui.home.LibraryScreensaver.onMotion(ev)) return true
         // Controller-input diagnostic (ARMSX2_JOYCON): logged before ANY gate so it
@@ -5073,6 +5133,15 @@ open class MainActivityRuntime : ComponentActivity() {
             // Analog sticks → analog (default) OR remapped to the D-pad / face
             // buttons (per ControllerMappings.{left,right}StickMode) — useful for
             // fighting games on analog-centric pads (e.g. left stick = D-pad).
+            if (port == 0) {
+                // Leave the previous device with just its own physical contribution.
+                if (stickDevice != null && stickDevice != ev.deviceId && (gyroVecX != 0f || gyroVecY != 0f)) {
+                    analogAccum.putAll(otherMotion)
+                    emitCombinedSticks(0f, 0f)
+                }
+                lastPhysStickX.fill(0f)
+                lastPhysStickY.fill(0f)
+            }
             val lsAxes = leftStickAxes(ev.deviceId)
             dispatchStick(ev, ControllerMappings.leftStickMode(port),
                 lsAxes.first, lsAxes.second,
@@ -5106,7 +5175,18 @@ open class MainActivityRuntime : ComponentActivity() {
             // direction no longer drives its own stick direction too (dispatchStick).
             dispatchStickDirBindings(ev, port)
             // Single write per analog code per event, merged across ALL writers.
-            flushAnalogAxes(port)
+            if (port == 0) {
+                if (stickDevice == null) {
+                    com.armsx2.ui.touch.TouchControls.outputs.release("gyro:")
+                    motionPrev.remove(Pair<Int?, Int>(null, 0))
+                }
+                stickDevice = ev.deviceId
+                otherMotion.clear()
+                otherMotion.putAll(analogAccum)
+                emitCombinedSticks()
+            } else {
+                flushAnalogAxes(port, ev.deviceId)
+            }
             debugStickProbe(ev)
             return true
         }
@@ -5120,8 +5200,6 @@ open class MainActivityRuntime : ComponentActivity() {
     // drives the bound PS2 target: proportionally for an analog target (via the
     // merge layer), thresholded for a digital one (change-tracked per code so we
     // only write edges, like dispatchDpadCombined).
-    private val stickDirDigitalHeld = Array(8) { HashSet<Int>() } // per unified pad slot (multitap)
-
     /** Whether this physical stick direction is bound to a PS2 control in Button mapping. */
     private fun stickDirBound(left: Boolean, dir: ControllerMappings.StickDir, port: Int): Boolean =
         ControllerMappings.targetForPhysical(ControllerMappings.stickHotkeyKeyCode(left, dir), port) != null
@@ -5149,13 +5227,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 if (target in 110..123) {
                     accumAnalog(target, shapeStickMag(mag, left))
                 } else {
-                    val held = stickDirDigitalHeld[port]
-                    val on = mag > STICK_DIGITAL_THRESHOLD
-                    val was = held.contains(target)
-                    if (on != was) {
-                        NativeApp.setPadButtonForPort(port, target, if (on) 32767 else 0, on)
-                        if (on) held.add(target) else held.remove(target)
-                    }
+                    if (mag > STICK_DIGITAL_THRESHOLD) accumAnalog(target, 1f)
                 }
             }
         }
@@ -5847,21 +5919,12 @@ open class MainActivityRuntime : ComponentActivity() {
         return if (anti > 0f) (anti + out * (1f - anti)).coerceIn(0f, 1f) else out
     }
 
-    // ---- Analog-code merge layer (native codes 110-123) --------------------
-    // Several writers can drive the SAME PS2 stick direction in one motion event:
-    // the physical stick (ANALOG mode), a CUSTOM direction defaulting to analog,
-    // the D-pad HAT fold, a trigger bound to a stick direction, and a stick
-    // direction of the OTHER stick bound via the "(send)" rows. Before this layer
-    // each writer set the code directly, so whichever wrote LAST (usually the
-    // resting real stick, at 0) released everyone else's deflection — the same
-    // clobber class as the old dispatchDpadCombined bug. Now every motion-event
-    // writer CONTRIBUTES (max per code) and flushAnalogAxes writes each code once.
-    // Button-held deflections (sendKeyAction: a KEY bound to an analog code, incl.
-    // d-pad-as-left-stick key path) are tracked in [analogKeyHeld] and folded into
-    // every flush so stick motion can no longer release a held button-deflection.
+    // One motion event describes the entire device. Combine remaps and digital directions
+    // before updating this device's contribution to each output.
     private val analogAccum = HashMap<Int, Float>()
-    private val analogPrevSent = Array(8) { HashMap<Int, Float>() } // per unified pad slot (multitap)
-    val analogKeyHeld = Array(8) { HashMap<Int, Float>() } // written by sendKeyAction; per unified pad slot
+    private val motionPrev = HashMap<Pair<Int?, Int>, HashMap<Int, Float>>()
+    private var stickDevice: Int? = null
+    private val otherMotion = HashMap<Int, Float>()
 
     // ---- Gyro <-> physical-stick ADDITIVE combine (P1 / port 0) -----------
     // The aim/steer gyro drives a PS2 analog stick; so does the physical stick.
@@ -5871,7 +5934,6 @@ open class MainActivityRuntime : ComponentActivity() {
     // by accumStickRadial — coarse stick aim + fine gyro adjust AT ONCE. Both the
     // MotionEvent path and the sensor callback run on the main looper, so these
     // are read/written without extra locking (volatile documents the sharing).
-    @Volatile private var gyroCombineActive = false   // gyro currently deflected
     @Volatile private var gyroCombineLeft = false     // gyro drives left(true)/right(false) stick
     @Volatile private var gyroVecX = 0f               // signed gyro contribution, [-1,1]
     @Volatile private var gyroVecY = 0f
@@ -5884,21 +5946,15 @@ open class MainActivityRuntime : ComponentActivity() {
         if (v > cur) analogAccum[code] = v
     }
 
-    /** Write the merged analog codes for this motion event: union of the fresh
-     *  contributions, the key-held deflections, and everything sent last event
-     *  (so stale codes release exactly once). */
-    private fun flushAnalogAxes(port: Int) {
-        val prev = analogPrevSent[port]
-        for ((code, held) in analogKeyHeld[port]) accumAnalog(code, held)
-        // Release pass: codes we sent before but that have no contribution now.
+    private fun flushAnalogAxes(port: Int, deviceId: Int?) {
+        val prev = motionPrev.getOrPut(deviceId to port) { HashMap() }
+        val owner = if (deviceId == null) "gyro:" else "pad$deviceId:motion"
+        val outputs = com.armsx2.ui.touch.TouchControls.outputs
         for (code in prev.keys) {
-            if (!analogAccum.containsKey(code)) {
-                NativeApp.setPadButtonForPort(port, code, 0, false)
-            }
+            if (code !in analogAccum) outputs.set(owner, port, code, false)
         }
         for ((code, v) in analogAccum) {
-            if (prev[code] != v)
-                NativeApp.setPadButtonForPort(port, code, (v * 32767).toInt(), true)
+            if (prev[code] != v) outputs.set(owner, port, code, true, (v * 32767).toInt().coerceAtLeast(1))
         }
         prev.clear()
         prev.putAll(analogAccum)
@@ -5946,7 +6002,7 @@ open class MainActivityRuntime : ComponentActivity() {
             (mode == 2 && ControllerMappings.gyroSteerStick() == ControllerMappings.GYRO_STICK_LEFT) ||
             (mode == 1 && ControllerMappings.gyroAimStick() == ControllerMappings.GYRO_STICK_LEFT)
         gyroVecX = gx; gyroVecY = gy
-        gyroCombineActive = gx != 0f || gy != 0f
+        analogAccum.putAll(otherMotion)
         emitCombinedSticks()
     }
 
@@ -5955,14 +6011,14 @@ open class MainActivityRuntime : ComponentActivity() {
      *  what stops flushAnalogAxes' release pass from dropping it when only the gyro
      *  moved (single owner of the analog codes = the shared merge layer). flush only
      *  writes codes whose value changed, so an unchanged stick costs nothing. */
-    private fun emitCombinedSticks() {
-        val gxL = if (gyroCombineLeft) gyroVecX else 0f
-        val gyL = if (gyroCombineLeft) gyroVecY else 0f
-        val gxR = if (gyroCombineLeft) 0f else gyroVecX
-        val gyR = if (gyroCombineLeft) 0f else gyroVecY
+    private fun emitCombinedSticks(gx: Float = gyroVecX, gy: Float = gyroVecY) {
+        val gxL = if (gyroCombineLeft) gx else 0f
+        val gyL = if (gyroCombineLeft) gy else 0f
+        val gxR = if (gyroCombineLeft) 0f else gx
+        val gyR = if (gyroCombineLeft) 0f else gy
         accumStickRadial(lastPhysStickX[0] + gxL, lastPhysStickY[0] + gyL, true,  111, 113, 112, 110)
         accumStickRadial(lastPhysStickX[1] + gxR, lastPhysStickY[1] + gyR, false, 121, 123, 122, 120)
-        flushAnalogAxes(0)
+        flushAnalogAxes(0, stickDevice)
     }
 
     /** Route one physical stick's two axes to the PS2 pad per [mode]: native analog
@@ -5999,13 +6055,13 @@ open class MainActivityRuntime : ComponentActivity() {
                 // gyro is driving THIS stick, sum the gyro's signed addend on top so
                 // coarse stick aim + fine gyro adjust simultaneously (onGyroAnalog).
                 // Stored value is pre-gyro so the sensor path can add gyro cleanly.
-                var sx = vx; var sy = vy
                 if (port == 0) {
                     val si = if (leftStick) 0 else 1
-                    lastPhysStickX[si] = vx; lastPhysStickY[si] = vy
-                    if (gyroCombineActive && gyroCombineLeft == leftStick) { sx += gyroVecX; sy += gyroVecY }
+                    lastPhysStickX[si] = vx
+                    lastPhysStickY[si] = vy
+                } else {
+                    accumStickRadial(vx, vy, leftStick, aXPos, aXNeg, aYPos, aYNeg)
                 }
-                accumStickRadial(sx, sy, leftStick, aXPos, aXNeg, aYPos, aYNeg)
                 if (leftStick && ControllerMappings.dpadAsLeftStick()) {
                     // Fold the physical D-pad (HAT) into the left stick so the
                     // D-pad drives analog movement — full deflection, unshaped
@@ -6018,8 +6074,8 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
             }
             ControllerMappings.StickMode.FACE -> {
-                sendAxisDigital(vx, posCode = 97, negCode = 99, port = port)  // Circle / Square (right/left)
-                sendAxisDigital(vy, posCode = 96, negCode = 100, port = port) // Cross / Triangle (down/up)
+                sendAxisDigital(vx, posCode = 97, negCode = 99)  // Circle / Square (right/left)
+                sendAxisDigital(vy, posCode = 96, negCode = 100) // Cross / Triangle (down/up)
             }
             ControllerMappings.StickMode.DPAD -> {
                 // "Stick as D-pad" preset (opt-in; the nightly's default for Joy-Cons).
@@ -6138,23 +6194,17 @@ open class MainActivityRuntime : ComponentActivity() {
             val m = shapeStickMag(mag, srcLeft)
             accumAnalog(code, m)
         } else {
-            NativeApp.setPadButtonForPort(port, code, 32767, mag > STICK_DIGITAL_THRESHOLD)
+            if (mag > STICK_DIGITAL_THRESHOLD) accumAnalog(code, 1f)
         }
     }
 
     /** Stick-as-button: press [posCode] / [negCode] once the axis passes the digital
      *  threshold. setPadButton is a state set, so re-sending the same state is a no-op. */
     // [v] is the already-corrected axis value (swap/invert applied by dispatchStick).
-    private fun sendAxisDigital(v: Float, posCode: Int, negCode: Int, port: Int) {
-        NativeApp.setPadButtonForPort(port, posCode, 32767, v > STICK_DIGITAL_THRESHOLD)
-        NativeApp.setPadButtonForPort(port, negCode, 32767, v < -STICK_DIGITAL_THRESHOLD)
+    private fun sendAxisDigital(v: Float, posCode: Int, negCode: Int) {
+        if (v > STICK_DIGITAL_THRESHOLD) accumAnalog(posCode, 1f)
+        if (v < -STICK_DIGITAL_THRESHOLD) accumAnalog(negCode, 1f)
     }
-
-    // D-pad codes (19-22) THIS function last pressed, so it releases only its own
-    // presses. Owns the D-pad from ALL non-KeyEvent sources: the physical HAT, a
-    // stick in DPAD mode, and any CUSTOM stick direction bound to a D-pad code.
-    // PER-PORT (index = player) so P1 and P2 D-pad presses can't release each other.
-    private val dpadOwnHeld = Array(8) { HashSet<Int>() } // per unified pad slot (multitap)
 
     /** True when any CUSTOM-mode stick has a direction bound to a D-pad code, for
      *  the given player. */
@@ -6174,7 +6224,6 @@ open class MainActivityRuntime : ComponentActivity() {
      *  or another stick emitted an event; tracking our own presses avoids that and
      *  never clobbers a physical D-pad arriving as KeyEvents. */
     private fun dispatchDpadCombined(ev: MotionEvent, port: Int) {
-        val held = dpadOwnHeld[port]
         // When the D-pad drives the left stick, the HAT is folded into the stick
         // in dispatchStick — ignore it here so it doesn't ALSO press the d-pad.
         val dpadAsStick = ControllerMappings.dpadAsLeftStick()
@@ -6189,15 +6238,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // the physical HAT and CUSTOM directions bound to a d-pad code.
         val leftDpad = ControllerMappings.stickModeFor(true, port) == ControllerMappings.StickMode.DPAD
         val rightDpad = ControllerMappings.stickModeFor(false, port) == ControllerMappings.StickMode.DPAD
-        // Nothing we own could be active → release what we hold and bail, so we
-        // never touch the D-pad bits a KeyEvent-style physical D-pad drives.
-        if (!hatActive && !leftDpad && !rightDpad && !customTargetsDpad(port)) {
-            if (held.isNotEmpty()) {
-                held.forEach { NativeApp.setPadButtonForPort(port, it, 0, false) }
-                held.clear()
-            }
-            return
-        }
+        if (!hatActive && !leftDpad && !rightDpad && !customTargetsDpad(port)) return
         // HAT → D-pad only when that direction is still bound. The physical HAT never
         // flows through the keycode binding path (it arrives as a motion axis), so
         // clearing/reassigning a D-pad direction in the Pad tab was previously ignored
@@ -6247,13 +6288,8 @@ open class MainActivityRuntime : ComponentActivity() {
         foldCustom(true, foldLeftX, foldLeftY)
         foldCustom(false, foldRightX, foldRightY)
 
-        // Write only on change so a resting stick's motion stream can't re-release
-        // a direction the physical D-pad is also holding.
         fun apply(code: Int, on: Boolean) {
-            val was = held.contains(code)
-            if (on == was) return
-            NativeApp.setPadButtonForPort(port, code, if (on) 32767 else 0, on)
-            if (on) held.add(code) else held.remove(code)
+            if (on) accumAnalog(code, 1f)
         }
         apply(22, right) // D-pad right
         apply(21, left)  // D-pad left
@@ -6273,12 +6309,10 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    private val triggerPadTargets = Array(8) { HashMap<Int, Int>() }
-
     /** Which L2/R2 key events duplicate a trigger axis; see dispatchGameplayKey. */
     private val triggerAxisKeys = com.armsx2.input.TriggerAxisKeys()
 
-    private fun sendTrigger(event: MotionEvent, left: Boolean, port: Int) {
+    private fun sendTrigger(event: MotionEvent, left: Boolean, port: Int, releaseOnly: Boolean = false) {
         // -1 = no trigger axis on this side; its L2/R2 is a key event, key path owns it.
         val raw = triggerTravel(event, left)
         if (raw < 0f) return
@@ -6295,14 +6329,15 @@ open class MainActivityRuntime : ComponentActivity() {
         // Hysteresis: a held trigger stays held until it falls well below the press threshold.
         val pressed = raw > (if (held.contains(code)) TRIGGER_RELEASE_THRESHOLD else TRIGGER_DIGITAL_THRESHOLD)
 
+        var ours = false
         if (pressed != held.contains(code)) {
             if (pressed) held.add(code) else held.remove(code)
-            val ours = buttons.triggerEdge(code, axis = true, down = pressed)
+            ours = buttons.triggerEdge(code, axis = true, down = pressed)
             if (ours && !pressed) releaseFastForwardHold(code, event.deviceId)
             if (ours) ControllerMappings.matchHotkey(code, if (pressed) heldKeys else heldKeys + code)?.let { hk ->
                 when (hk) {
                     ControllerMappings.SysHotkey.PRESSURE_MOD ->
-                        com.armsx2.ui.touch.TouchControls.pressureModifierHeld.value = pressed
+                        com.armsx2.ui.touch.TouchControls.outputs.modifier("pad${event.deviceId}:modifierAxis$code", pressed)
                     ControllerMappings.SysHotkey.GYRO_HOLD -> gyroActive.value = pressed
                     else -> if (pressed) runEdgeHotkey(hk, event.deviceId)
                 }
@@ -6310,8 +6345,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // Macros are keyed on the physical code too, and the Pad tab now lets a trigger be
             // captured for one. Same both-edges firing as dispatchGameplayKey.
             if (ours) com.armsx2.ui.touch.TouchControls.macroForPhysicalCode(code)?.let { macro ->
-                com.armsx2.ui.touch.TouchControls.fireMacro(macro, "pad$port", pressed) { c, p ->
-                    sendKeyAction(if (p) KeyEventType.KeyDown else KeyEventType.KeyUp, c, port)
+                com.armsx2.ui.touch.TouchControls.fireMacro(macro, "pad${event.deviceId}:key$code", pressed) { c, p, owner, range ->
+                    sendKeyAction(if (p) KeyEventType.KeyDown else KeyEventType.KeyUp, c, port, owner = owner, macroRange = range)
                 }
             }
         }
@@ -6319,13 +6354,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // the key path and emitCustom already apply. The hotkey match is combo-aware, so a
         // trigger that is merely a MODIFIER keeps working as L2/R2.
         val hotkeyKeys = if (pressed) heldKeys else heldKeys + code
-        if (ControllerMappings.matchHotkey(code, hotkeyKeys) != null) {
-            triggerPadTargets[port].remove(code)?.let { target ->
-                if (target in 110..123) accumAnalog(target, 0f)
-                else NativeApp.setPadButtonForPort(port, target, 0, false)
-            }
-            return
-        }
+        if (ControllerMappings.matchHotkey(code, hotkeyKeys) != null) return
         if (com.armsx2.ui.touch.TouchControls.macroForPhysicalCode(code) != null) return
 
         // Honor the L2/R2 binding: triggers arrive as motion axes, never through the
@@ -6336,20 +6365,16 @@ open class MainActivityRuntime : ComponentActivity() {
         // Deadzone off the bottom, re-normalized (so pressure ramps from zero instead of
         // flicking on/off at a hard threshold — the jitter non-Xbox pads showed), then the
         // user's response curve. Same helper the live readout uses.
-        val out = shapeTrigger(raw, left, port)
-        if (target in 110..123) {
-            // Trigger bound to a PS2 STICK direction ("(send)" rows): contribute the
-            // proportional pressure to the merge layer so it can't be released by
-            // the target stick's own (resting) ANALOG writer in the same event. A stick
-            // direction has no pressure byte to soften, so it always tracks the travel.
-            accumAnalog(target, out)
-        } else {
-            // The proportional travel, with the response curve when the pressure option is on
-            // ([shapeTrigger]). The pad's duplicate key event is dropped in dispatchGameplayKey.
-            NativeApp.setPadButtonForPort(port, target, (out * 32767).toInt(), out > 0f)
-        }
-        if (out > 0f) triggerPadTargets[port][code] = target
-        else triggerPadTargets[port].remove(code)
+        // Key and axis reports share the first edge chosen by HotkeyButtons. Continuous
+        // travel on a turbo or latch binding would hold the target through its off phase.
+        com.armsx2.ui.touch.TouchControls.outputs.routeTrigger(
+            ControllerMappings.isTurboTarget(target, port), ControllerMappings.isLatchTarget(target, port), ours,
+            edge = {
+                val type = if (pressed) KeyEventType.KeyDown else KeyEventType.KeyUp
+                dispatchPadEdge(event.deviceId, code, target, type, port)
+            },
+            travel = { if (!releaseOnly) accumAnalog(target, shapeTrigger(raw, left, port)) },
+        )
     }
 
     /** Set in onPause when the screen goes off (a real sleep), consumed in onResume so the sleep
@@ -6376,10 +6401,8 @@ open class MainActivityRuntime : ComponentActivity() {
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceRemoved(deviceId: Int) {
-            buttonsByDevice.remove(deviceId)
-            cancelFastForwardHold(deviceId)
+            releaseUsbPadInput(deviceId)
             com.armsx2.input.SonyPadLayout.forget(deviceId, removed = true)
-            triggerAxisKeys.forgetDevice(deviceId)
             com.armsx2.input.AxisMapping.forget(deviceId)
             com.armsx2.input.PadRouter.forgetDevice(deviceId)
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()

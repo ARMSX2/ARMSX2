@@ -7,8 +7,10 @@ import android.content.SharedPreferences
  * (`config.global`, `config.game.<serial>`, `config.migrated.*`) without Android. Writes land in the map at once, as an
  * apply() does for a reader in the same process.
  */
-internal class FakeSharedPreferences : SharedPreferences {
-    private val values = LinkedHashMap<String, Any?>()
+internal class FakeSharedPreferences(folderChecked: Boolean = false) : SharedPreferences {
+    private val values = linkedMapOf<String, Any?>().apply {
+        if (folderChecked) put("config.migrated.folderReconcile", true)
+    }
 
     override fun getAll(): MutableMap<String, *> = LinkedHashMap(values)
     override fun getString(key: String, defValue: String?): String? = values[key] as? String ?: defValue

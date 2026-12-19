@@ -910,7 +910,8 @@ public:
 	/// words, GSTextureCache::MaterialiseHeldPages), for anything that takes local memory as it stands.
 	virtual void MaterialiseHeldLocalMemory() {}
 	virtual void InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r) {}
-	virtual void InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) {}
+	/// False if a required upload failed and local memory cannot be consumed.
+	virtual bool InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) { return true; }
 
 	/// True when this renderer's draws clear SCANMSK in the parse environment (the GSC_IRem hook).
 	/// The split front asks the back, and repeats the clear on its own environment.

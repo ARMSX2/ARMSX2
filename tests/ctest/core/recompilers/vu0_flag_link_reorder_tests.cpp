@@ -116,6 +116,35 @@ TEST(Vu0FlagLinkReorder, MacRotationDelaySlotFmac)
 	EXPECT_EQ(h.GetViJit(REG_MAC_FLAG), h.GetViInterp(REG_MAC_FLAG));
 }
 
+// The loop starts before the delay slot's ACC write has published its
+// flags. Read both words again after the four-cycle latency.
+TEST(Vu0FlagLinkReorder, AccumulatorWriterInDelaySlot)
+{
+	VuTestHarness h(0);
+	h.SetVf(vf::vf2, 1.0f, 2.0f, 3.0f, 4.0f);
+	h.SetVf(vf::vf3, 0.0f, -2.0f, 0.0f, 3.0f);
+	h.LoadProgram({
+		LoadViImm(vi::vi2, 3),
+		LoadViImm(vi::vi3, 0xff),
+		LowerOnly(VFMAND_L(vi::vi1, vi::vi3)), // pair 2
+		LowerOnly(VFSAND_L(vi::vi4, 3)),
+		NopPair(),
+		LowerOnly(VFMAND_L(vi::vi5, vi::vi3)),
+		LowerOnly(VFSAND_L(vi::vi6, 3)),
+		UpperOnly(VMULA_U(mask::xyzw, vf::vf2, vf::vf2)),
+		LowerOnly(VISUBIU_L(vi::vi2, vi::vi2, 1)),
+		NopPair(),
+		LowerOnly(VIBNE_L(vi::vi2, vi::vi0, -9)), // pair 10 -> 2
+		UpperOnly(VADDA_U(mask::xyzw, vf::vf3, vf::vf0)),
+		EBitNopPair(),
+	});
+	h.Run();
+	EXPECT_EQ(h.GetViJit(vi::vi1), 0u);
+	EXPECT_EQ(h.GetViJit(vi::vi4), 0u);
+	EXPECT_EQ(h.GetViJit(vi::vi5), 0x4au); // negative y, zero x and z
+	EXPECT_EQ(h.GetViJit(vi::vi6), 3u);
+}
+
 TEST(Vu0FlagLinkReorder, MacFlagAcrossExactMatchBackEdge)
 {
 	VuTestHarness h(0);

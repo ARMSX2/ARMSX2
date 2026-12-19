@@ -502,3 +502,108 @@ TEST_F(FolderCardTest, FailedOpenIsReportedOnceAndRetriedAfterTheNextFlush)
 	m_card.ReadPage(m_card.DataPage(kFileCluster, 1), page);
 	EXPECT_EQ(PageString(page), std::string(sizeof(page), '\x11'));
 }
+
+#ifndef _WIN32
+TEST(CardMounts, FirstEnabledSlotOwnsTheFile)
+{
+	ScopedTempDir dir;
+	WriteHostFile(dir.Path() / "first.ps2", "save");
+	fs::create_hard_link(dir.Path() / "first.ps2", dir.Path() / "second.ps2");
+	fs::create_symlink("first.ps2", dir.Path() / "alias.ps2");
+	for (const char* other : {"first.ps2", "./first.ps2", "alias.ps2", "second.ps2"})
+	{
+		Pcsx2Config config;
+		config.Mcd[0].Filename = "first.ps2";
+		config.Mcd[1].Filename = other;
+		FileMcd_ValidateSlots(config, dir.Path().string(), "");
+		EXPECT_TRUE(config.Mcd[0].Enabled);
+		EXPECT_FALSE(config.Mcd[1].Enabled);
+		EXPECT_EQ(config.Mcd[1].Type, MemoryCardType::Empty);
+		config.Mcd[0].Enabled = false;
+		config.Mcd[1].Enabled = true;
+		FileMcd_ValidateSlots(config, dir.Path().string(), "");
+		EXPECT_TRUE(config.Mcd[1].Enabled);
+	}
+}
+
+TEST(CardMounts, OnlyActiveMultitapSlotsCanOwnACard)
+{
+	ScopedTempDir dir;
+	WriteHostFile(dir.Path() / "card.ps2", "save");
+	fs::create_hard_link(dir.Path() / "card.ps2", dir.Path() / "alias.ps2");
+	for (const bool first_port : {false, true})
+	{
+		Pcsx2Config config;
+		config.Mcd[0].Enabled = config.Mcd[1].Enabled = false;
+		config.Pad.MultitapPort0_Enabled = first_port;
+		config.Pad.MultitapPort1_Enabled = true;
+		config.Mcd[2].Enabled = config.Mcd[5].Enabled = config.Mcd[7].Enabled = true;
+		config.Mcd[2].Filename = "card.ps2";
+		config.Mcd[5].Filename = "alias.ps2";
+		config.Mcd[7].Filename = "missing.ps2";
+		FileMcd_ValidateSlots(config, dir.Path().string(), "");
+		EXPECT_TRUE(config.Mcd[2].Enabled);
+		EXPECT_EQ(config.Mcd[5].Enabled, !first_port);
+		EXPECT_FALSE(config.Mcd[7].Enabled);
+	}
+}
+
+TEST(CardMounts, FailedLookupIsNotFirstRun)
+{
+	ScopedTempDir dir;
+	fs::create_symlink("mcd001.ps2", dir.Path() / "mcd001.ps2");
+	Pcsx2Config config;
+	config.Mcd[0].Filename = "mcd001.ps2";
+	FileMcd_ValidateSlots(config, dir.Path().string(), "");
+	EXPECT_FALSE(config.Mcd[0].Enabled);
+	EXPECT_TRUE(config.Mcd[1].Enabled);
+}
+
+TEST(CardMounts, CreateOnlyFactoryAndSerialCards)
+{
+	ScopedTempDir dir;
+	Pcsx2Config config;
+	config.Mcd[0].Filename = "mcd001.ps2";
+	config.Mcd[1].Filename = "custom.ps2";
+	FileMcd_ValidateSlots(config, dir.Path().string(), "");
+	EXPECT_TRUE(config.Mcd[0].Enabled);
+	EXPECT_FALSE(config.Mcd[1].Enabled);
+	EXPECT_EQ(config.Mcd[1].Filename, "custom.ps2");
+
+	WriteHostFile(dir.Path() / "mcd001.ps2", "");
+	WriteHostFile(dir.Path() / "custom.ps2", "restored");
+	config.Mcd[1].Enabled = true;
+	FileMcd_ValidateSlots(config, dir.Path().string(), "");
+	EXPECT_TRUE(config.Mcd[0].Enabled);
+	EXPECT_TRUE(config.Mcd[1].Enabled);
+
+	config.Mcd[0].Filename = "SLUS-12345.ps2";
+	FileMcd_ValidateSlots(config, dir.Path().string(), "SLUS-12345");
+	EXPECT_TRUE(config.Mcd[0].Enabled);
+	fs::create_symlink("gone", dir.Path() / "SLUS-12345.ps2");
+	FileMcd_ValidateSlots(config, dir.Path().string(), "SLUS-12345");
+	EXPECT_FALSE(config.Mcd[0].Enabled);
+}
+#endif
+
+#ifndef _WIN32
+TEST(CardMounts, RequireReadableFolderMarker)
+{
+	ScopedTempDir dir;
+	fs::create_directory(dir.Path() / "card");
+	const auto marker = dir.Path() / "card" / "_pcsx2_superblock";
+	const auto usable = [&] {
+		Pcsx2Config config;
+		config.Mcd[0].Filename = "card";
+		FileMcd_ValidateSlots(config, dir.Path().string(), "");
+		return config.Mcd[0].Enabled;
+	};
+	EXPECT_FALSE(usable());
+	WriteHostFile(marker, "");
+	EXPECT_TRUE(usable());
+	WriteHostFile(marker, "truncated");
+	EXPECT_FALSE(usable());
+	WriteHostFile(marker, FormattedSuperblock());
+	EXPECT_TRUE(usable());
+}
+#endif

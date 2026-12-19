@@ -95,13 +95,14 @@ object ConfigStore {
      *  the old fields, so each moves once. */
     fun migrateGameThreadChoices() {
         val moved = allOverrides().mapNotNull { (key, blob) ->
+            if (!canEdit(keyForGame(key), SettingsScope.Game)) return@mapNotNull null
             withThreadChoicesMigrated(blob, AutoTuneStore.loadPriors(key))?.let { key to it }
         }.toMap()
         if (moved.isNotEmpty()) importSettings(moved)
     }
 
     fun loadGlobal(): Settings {
-        val raw = MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)
+        val raw = runCatching { MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) }.getOrNull()
         var parsed = if (raw != null) {
             try { Settings.fromJson(SettingsScope.Global.filterStored(JSONObject(raw))) } catch (_: Exception) { Settings() }
         } else {
@@ -224,7 +225,32 @@ object ConfigStore {
         return coerce(all["upscaleFloat"]) ?: coerce(all["upscale"])
     }
 
+    // Setup runs before the data folder is pinned. Only the two wizard answers
+    // can override a later restore. Keep them across a restart if the read fails.
+    private const val SETUP_AUTO_TUNE = "setup.pendingAutoTune"
+    private const val SETUP_DRIVER = "setup.pendingDriver"
+
+    @Synchronized
+    internal fun saveSetupChoices(autoTune: Boolean? = null, driver: String? = null) {
+        val prefs = MainActivityRuntime.prefs
+        if (autoTune != null || driver != null) prefs.edit {
+            if (autoTune != null) putBoolean(SETUP_AUTO_TUNE, autoTune)
+            if (driver != null) putString(SETUP_DRIVER, driver)
+        }
+        if (!prefs.contains(SETUP_AUTO_TUNE) && !prefs.contains(SETUP_DRIVER)) return
+        val global = forEdit(prefs.getString(KEY_GLOBAL, null), SettingsScope.Global) ?: return
+        if (prefs.contains(SETUP_AUTO_TUNE)) global.put("autoTune", prefs.getBoolean(SETUP_AUTO_TUNE, false))
+        prefs.getString(SETUP_DRIVER, null)?.let { global.put("customDriverId", it) }
+        prefs.edit {
+            putString(KEY_GLOBAL, global.toString())
+            remove(SETUP_AUTO_TUNE)
+            remove(SETUP_DRIVER)
+        }
+        writeBackupMirror()
+    }
+
     fun saveGlobal(s: Settings) {
+        if (!canEdit(KEY_GLOBAL, SettingsScope.Global)) return
         MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, s.toGlobalJson().toString()) }
         writeBackupMirror()
     }
@@ -241,7 +267,8 @@ object ConfigStore {
         context: android.content.Context,
         hasVulkan11: () -> Boolean = { deviceHasVulkan11(context) },
     ) {
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) != null) return
+        if (MainActivityRuntime.prefs.contains(KEY_GLOBAL)) return
+        if (!MainActivityRuntime.prefs.getBoolean(KEY_FOLDER_RECONCILE, false)) return
         // Low Latency (zero-frame GS queue) is NOT the default any more — it was briefly seeded on
         // capable devices, but a zero-frame queue gives the GS thread no slack and cost smoothness
         // on too many setups. Everyone starts on PCSX2's two-frame queue and can opt in from the
@@ -352,8 +379,8 @@ object ConfigStore {
 
     /** Load the sparse per-game override blob, or null if there are none. */
     fun loadOverrides(serial: String): JSONObject? {
-        val raw = MainActivityRuntime.prefs.getString(keyForGame(serial), null) ?: return null
         return try {
+            val raw = MainActivityRuntime.prefs.getString(keyForGame(serial), null) ?: return null
             SettingsScope.Game.filterStored(JSONObject(raw)).takeIf { it.length() > 0 }
         } catch (_: Exception) {
             null
@@ -361,10 +388,11 @@ object ConfigStore {
     }
 
     fun saveOverrides(serial: String, overrides: JSONObject) {
-        importSettings(mapOf(serial to overrides))
+        if (canEdit(keyForGame(serial), SettingsScope.Game)) importSettings(mapOf(serial to overrides))
     }
 
     fun clearOverrides(serial: String) {
+        if (!canEdit(keyForGame(serial), SettingsScope.Game)) return
         MainActivityRuntime.prefs.edit { remove(keyForGame(serial)) }
         writeBackupMirror()
     }
@@ -405,7 +433,7 @@ object ConfigStore {
         val global = loadGlobal()
         if (serial == null) return global
         val overrides = loadOverrides(serial) ?: return global
-        return Settings.merge(global, overrides)
+        return runCatching { Settings.merge(global, overrides) }.getOrDefault(global)
     }
 
     /**
@@ -450,8 +478,10 @@ object ConfigStore {
      * database instead of being kept (see [GameDbOverrides.settleDatabaseValues]). Dynamic
      * pacing keeps an explicit choice until reset, even if the database agrees.
      */
-    fun save(scope: SettingsScope, serial: String?, updated: Settings, previous: Settings? = null) {
+    fun save(scope: SettingsScope, serial: String?, updated: Settings, previous: Settings? = null): Boolean {
+        if (!canEdit(KEY_GLOBAL, SettingsScope.Global)) return false
         if (scope == SettingsScope.Game && serial != null) {
+            if (!canEdit(keyForGame(serial), SettingsScope.Game)) return false
             val global = loadGlobal()
             // Process-wide fields have to go to global even from a Game-scope save, because the
             // per-game file structurally cannot hold them. PINE is one server for the whole
@@ -489,6 +519,7 @@ object ConfigStore {
         } else {
             saveGlobal(updated)
         }
+        return true
     }
 
     // ---- Fresh-install + reused-data-folder recovery (#9) ----
@@ -511,21 +542,103 @@ object ConfigStore {
         return File(root, BACKUP_FILENAME)
     }
 
+    internal fun readMirror(file: File): Map<String, String>? {
+        if (java.nio.file.Files.notExists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null
+        val root = parseObject(file.readText())
+        require(root.has("global") || root.has("games"))
+        return buildMap {
+            if (root.has("global")) {
+                val global = root.getJSONObject("global")
+                put(KEY_GLOBAL, checkNotNull(forEdit(global.toString(), SettingsScope.Global)).toString())
+            }
+            if (root.has("games")) {
+                val games = root.getJSONObject("games")
+                for (serial in games.keys()) {
+                    val game = checkNotNull(forEdit(games.getJSONObject(serial).toString(), SettingsScope.Game))
+                    if (game.length() > 0) put(keyForGame(serial), game.toString())
+                }
+            }
+        }
+    }
+
+    // A null preference is new. An existing one must be readable in full
+    // before any read-modify-write, including before rebuilding the mirror.
+    internal fun forEdit(raw: String?, scope: SettingsScope): JSONObject? {
+        if (raw == null) return null
+        val json = parseObject(raw)
+        val checked = if (scope == SettingsScope.Game) GameSettingsTransfer.checkGame(json)
+            else GameSettingsTransfer.checkGlobal(json)
+        require(GameSettingsTransfer.Skip.UNREADABLE !in checked.skipped.values)
+        return scope.filterStored(json)
+    }
+
+    private fun parseObject(raw: String): JSONObject {
+        val tokens = org.json.JSONTokener(raw)
+        val json = tokens.nextValue() as JSONObject
+        require('\u0000' !in raw && tokens.nextClean() == '\u0000')
+        return json
+    }
+
+    internal fun canSeedGlobal(reconciled: Boolean, hasGlobal: Boolean): Boolean = reconciled || hasGlobal
+
+    internal fun validForExport(global: String?, game: String?): Boolean = runCatching {
+        forEdit(global, SettingsScope.Global)
+        forEdit(game, SettingsScope.Game)?.let { Settings.merge(Settings(), it) }
+    }.isSuccess
+
+    internal fun canExport(serial: String?): Boolean = runCatching {
+        val prefs = MainActivityRuntime.prefs
+        if (!canSeedGlobal(prefs.getBoolean(KEY_FOLDER_RECONCILE, false), prefs.contains(KEY_GLOBAL))) return false
+        validForExport(prefs.getString(KEY_GLOBAL, null), serial?.let { prefs.getString(keyForGame(it), null) })
+    }.getOrDefault(false)
+
+    private fun canEdit(key: String, scope: SettingsScope): Boolean = runCatching {
+        if (key == KEY_GLOBAL) {
+            val prefs = MainActivityRuntime.prefs
+            // Setup also writes defaults. Keep recovery possible after a transient read error.
+            check(canSeedGlobal(prefs.getBoolean(KEY_FOLDER_RECONCILE, false), prefs.contains(KEY_GLOBAL)))
+        }
+        forEdit(MainActivityRuntime.prefs.getString(key, null), scope)
+    }.onFailure { println("Refusing to overwrite unreadable settings for $key") }.isSuccess
+
+    internal fun mirrorSnapshot(values: Map<String, *>): JSONObject {
+        val root = JSONObject()
+        val games = JSONObject()
+        for ((key, raw) in values) {
+            if (key == KEY_GLOBAL) root.put("global", forEdit(raw as String, SettingsScope.Global))
+            if (key.startsWith("config.game.")) {
+                val game = forEdit(raw as String, SettingsScope.Game)
+                if (game != null && game.length() > 0) games.put(key.removePrefix("config.game."), game)
+            }
+        }
+        if (games.length() > 0) root.put("games", games)
+        return root
+    }
+
+    internal fun replaceMirror(file: File, write: (java.io.FileOutputStream) -> Unit) {
+        val temp = File.createTempFile(file.name, ".tmp", checkNotNull(file.parentFile))
+        try {
+            temp.outputStream().use { out ->
+                write(out)
+                out.fd.sync()
+            }
+            java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            temp.delete()
+        }
+    }
+
     /** Write the in-folder settings mirror (global + every per-game blob). Cheap; called
      *  on each save. Silently no-ops until the data root is known. */
+    @Synchronized
     private fun writeBackupMirror() {
         val file = backupFile() ?: return
+        if (!MainActivityRuntime.prefs.getBoolean(KEY_FOLDER_RECONCILE, false)) return
         runCatching {
-            val root = JSONObject()
-            MainActivityRuntime.prefs.getString(KEY_GLOBAL, null)?.let {
-                root.put("global", SettingsScope.Global.filterStored(JSONObject(it)))
-            }
-            val games = JSONObject()
-            for ((key, values) in allOverrides()) games.put(key, values)
-            if (games.length() > 0) root.put("games", games)
+            val root = mirrorSnapshot(MainActivityRuntime.prefs.all)
             file.parentFile?.mkdirs()
-            file.writeText(root.toString())
-        }
+            replaceMirror(file) { it.write(root.toString().toByteArray()) }
+        }.onFailure { println("Settings backup failed: $it") }
     }
 
     /** One-time, guarded recovery for the fresh-install + reused-folder case. Call once at
@@ -534,33 +647,21 @@ object ConfigStore {
      *  folder's PCSX2-Android.ini. NEVER runs when config.global already exists. */
     fun reconcileReusedFolder() {
         if (MainActivityRuntime.prefs.getBoolean(KEY_FOLDER_RECONCILE, false)) return
-        MainActivityRuntime.prefs.edit { putBoolean(KEY_FOLDER_RECONCILE, true) }
-        // Hard guard: an existing new-UI user (has config.global) is off-limits.
-        if (MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) != null) return
-
-        // (1) Lossless restore from the in-folder mirror (written by a prior new-UI install).
-        val mirror = backupFile()
-        if (mirror != null && mirror.exists() && mirror.length() > 0L) {
-            val restored = runCatching {
-                val root = JSONObject(mirror.readText())
-                root.optJSONObject("global")?.let { g ->
-                    MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, SettingsScope.Global.filterStored(g).toString()) }
-                }
-                root.optJSONObject("games")?.let { games ->
-                    val it = games.keys()
-                    while (it.hasNext()) {
-                        val serial = it.next()
-                        games.optJSONObject(serial)?.let { g ->
-                            val filtered = SettingsScope.Game.filterStored(g)
-                            if (filtered.length() > 0)
-                                MainActivityRuntime.prefs.edit { putString(keyForGame(serial), filtered.toString()) }
-                        }
-                    }
-                }
-                MainActivityRuntime.prefs.getString(KEY_GLOBAL, null) != null
-            }.getOrDefault(false)
-            if (restored) return
+        val prefs = MainActivityRuntime.prefs
+        if (prefs.contains(KEY_GLOBAL)) {
+            prefs.edit { putBoolean(KEY_FOLDER_RECONCILE, true) }
+            return
         }
+        val mirror = backupFile() ?: return
+        val recovered = runCatching { readMirror(mirror) }.getOrElse {
+            println("Settings restore deferred: $it")
+            return
+        }
+        prefs.edit {
+            recovered?.forEach { (key, value) -> if (!prefs.contains(key)) putString(key, value) }
+            putBoolean(KEY_FOLDER_RECONCILE, true)
+        }
+        if (prefs.contains(KEY_GLOBAL)) return
 
         // (2) Best-effort seed from the folder's old native PCSX2-Android.ini (old-UI case).
         val root = MainActivityRuntime.currentInitDataRoot()?.takeIf { it.isNotBlank() } ?: return

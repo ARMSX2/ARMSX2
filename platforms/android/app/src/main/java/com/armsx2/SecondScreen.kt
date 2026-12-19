@@ -869,8 +869,8 @@ object SecondScreen {
                     when (ev.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> {
                             runCatching {
-                                com.armsx2.ui.touch.TouchControls.fireMacro(id, "secondScreen", true) { code, pressed ->
-                                    NativeApp.setPadButton(code, 0, pressed)
+                                com.armsx2.ui.touch.TouchControls.fireMacro(id, "secondScreen", true) { code, pressed, owner, range ->
+                                    com.armsx2.ui.touch.TouchControls.outputs.set(owner, 0, code, pressed, range)
                                 }
                             }
                             v.isPressed = true
@@ -878,8 +878,8 @@ object SecondScreen {
                         android.view.MotionEvent.ACTION_UP,
                         android.view.MotionEvent.ACTION_CANCEL -> {
                             runCatching {
-                                com.armsx2.ui.touch.TouchControls.fireMacro(id, "secondScreen", false) { code, pressed ->
-                                    NativeApp.setPadButton(code, 0, pressed)
+                                com.armsx2.ui.touch.TouchControls.fireMacro(id, "secondScreen", false) { code, pressed, owner, range ->
+                                    com.armsx2.ui.touch.TouchControls.outputs.set(owner, 0, code, pressed, range)
                                 }
                             }
                             v.isPressed = false

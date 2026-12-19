@@ -523,6 +523,37 @@ object PatchRepo {
         return paths
     }
 
+    // Enable lists are keyed by section name. Installing an existing name would
+    // arm a disabled group or shadow a local edit, even in a different file.
+    @Synchronized
+    internal fun installOnline(dir: File, serial: String, crc: String, title: String, entries: List<Entry>): List<Entry> {
+        if (entries.isEmpty()) return emptyList()
+        require(serial.isNotBlank() && '/' !in serial && crc.matches(Regex("[0-9A-Fa-f]{8}")))
+        val prefix = "${serial}_${crc.uppercase()}"
+        // Patch.cpp loads every revision for cheats, only the current CRC for patches.
+        val scope = if (dir.name == "cheats") "${serial}_" else prefix
+        dir.mkdirs()
+        val names = mutableSetOf<String>()
+        for (file in checkNotNull(dir.listFiles())) {
+            if (!file.extension.equals("pnach", true)) continue
+            if (!file.name.startsWith(scope, true) && !file.name.startsWith(crc, true)) continue
+            file.forEachLine { line ->
+                SECTION_RE.find(line.substringBefore("//"))?.let { names.add(cheatKey(it.groupValues[1])) }
+            }
+        }
+        val added = entries.filter { it.name.isNotBlank() && names.add(cheatKey(it.name)) }
+        if (added.isEmpty()) return emptyList()
+
+        val tmp = File.createTempFile("$prefix-online-", ".tmp", dir)
+        try {
+            tmp.writeText(buildPnach(title, added))
+            java.nio.file.Files.move(tmp.toPath(), File(dir, "${tmp.nameWithoutExtension}.pnach").toPath())
+        } finally {
+            tmp.delete()
+        }
+        return added
+    }
+
     /** Build a `.pnach` (gametitle + the given entries' blocks) for writing. */
     fun buildPnach(gametitle: String, entries: List<Entry>): String = buildString {
         if (gametitle.isNotEmpty()) append("gametitle=").append(gametitle).append("\n\n")
@@ -552,7 +583,7 @@ object PatchRepo {
             name = null; desc = ""; body.setLength(0)
         }
         for (line in pnach.lines()) {
-            val h = SECTION_RE.find(line)
+            val h = SECTION_RE.find(line.substringBefore("//"))
             if (h != null) {
                 flush()
                 name = h.groupValues[1].trim()
@@ -619,7 +650,7 @@ object PatchRepo {
             if (trimmed.isEmpty()) { if (name != null) body.append('\n'); continue }
             // Skip file-level metadata (gametitle + ARMSX2 import markers).
             if (trimmed.startsWith("gametitle", ignoreCase = true)) continue
-            val label = SECTION_RE.find(line)?.groupValues?.get(1)?.trim()
+            val label = SECTION_RE.find(line.substringBefore("//"))?.groupValues?.get(1)?.trim()
             val isPatch = isPatchCommand(trimmed)
             val commented = trimmed.startsWith("//")
             when {

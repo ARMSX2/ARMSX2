@@ -351,6 +351,37 @@ void UnmapTLB(const tlbs& t, int i)
 	}
 }
 
+static void CacheTLBEntry(const tlbs& t)
+{
+	if (t.isSPR() || !((t.EntryLo0.V && t.EntryLo0.isCached()) || (t.EntryLo1.V && t.EntryLo1.isCached())))
+		return;
+
+	const size_t idx = cachedTlbs.count++;
+	cachedTlbs.CacheEnabled0[idx] = t.EntryLo0.isCached() ? ~0u : 0;
+	cachedTlbs.CacheEnabled1[idx] = t.EntryLo1.isCached() ? ~0u : 0;
+	cachedTlbs.PFN0s[idx] = t.PFN0();
+	cachedTlbs.PFN1s[idx] = t.PFN1();
+	cachedTlbs.PageMasks[idx] = ConvertPageMask(t.PageMask.UL);
+}
+
+void RestoreTLBMappings(const tlbs (&previous)[48])
+{
+	// Unmap by virtual address before another slot takes over that address.
+	cachedTlbs.count = 0;
+	for (int i = 0; i < std::ssize(tlb); i++)
+	{
+		if (previous[i] != tlb[i])
+			UnmapTLB(previous[i], i);
+	}
+
+	for (int i = 0; i < std::ssize(tlb); i++)
+	{
+		CacheTLBEntry(tlb[i]);
+		if (previous[i] != tlb[i])
+			MapTLB(tlb[i], i);
+	}
+}
+
 void WriteTLB(int i)
 {
 	tlb[i].PageMask.UL = cpuRegs.CP0.n.PageMask;
@@ -374,18 +405,7 @@ void WriteTLB(int i)
 			tlb[i].EntryLo1.C = 2;
 	}
 
-	if (!tlb[i].isSPR() && ((tlb[i].EntryLo0.V && tlb[i].EntryLo0.isCached()) || (tlb[i].EntryLo1.V && tlb[i].EntryLo1.isCached())))
-	{
-		const size_t idx = cachedTlbs.count;
-		cachedTlbs.CacheEnabled0[idx] = tlb[i].EntryLo0.isCached() ? ~0 : 0;
-		cachedTlbs.CacheEnabled1[idx] = tlb[i].EntryLo1.isCached() ? ~0 : 0;
-		cachedTlbs.PFN1s[idx] = tlb[i].PFN1();
-		cachedTlbs.PFN0s[idx] = tlb[i].PFN0();
-		cachedTlbs.PageMasks[idx] = ConvertPageMask(tlb[i].PageMask.UL);
-
-		cachedTlbs.count++;
-	}
-
+	CacheTLBEntry(tlb[i]);
 	MapTLB(tlb[i], i);
 }
 

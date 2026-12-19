@@ -2859,7 +2859,7 @@ void recCOP2_VITOF15()
 // RQSCRATCH and the converted+saturated result is left there; `fbits` is the
 // fixed-point fraction (0/4/12/15). Uses RQSCRATCH2/RQSCRATCH3 as temps.
 //
-// Uses the same sign-based BIF pattern as mVU_FTOIx, but materializes the
+// The sign-based BIF here materializes the
 // 0x7FFFFFFF constant with MVNI (NOT(0x80<<24)) instead of loading
 // mVUglob.absclip, since the COP2 macro path does not set up the mVUglob base
 // register.

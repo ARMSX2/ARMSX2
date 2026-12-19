@@ -434,9 +434,6 @@ object TouchControls {
      *  else 0 (full press). */
     fun pressureRangeFor(keycode: Int): Int {
         if (keycode !in PRESSURE_KEYCODES) return 0
-        // A macro with its own pressure is pressing this button right now: its amount wins,
-        // so two macros on the same button can press it at two strengths (see macroPressure).
-        macroPressureHeld[keycode]?.let { return (PRESSURE_FULL_RANGE * it / 100).coerceAtLeast(1) }
         return if (pressureModifierHeld.value)
             (PRESSURE_FULL_RANGE * pressurePercent.intValue / 100).coerceAtLeast(1)
         else 0
@@ -445,44 +442,26 @@ object TouchControls {
     /** Whether [keycode] is one of the DualShock2's pressure-sensitive inputs. */
     fun isPressureCapable(keycode: Int): Boolean = keycode in PRESSURE_KEYCODES
 
-    /** Pressure-capable buttons currently held down, per port, so the modifier can be applied
-     *  LIVE to a button that is ALREADY down. [pressureRangeFor] is only consulted when a press
-     *  is emitted, so without this the modifier did nothing unless it was held BEFORE the button
-     *  — while the gesture these games actually want is the opposite: hold to aim, then ease off
-     *  to soften. That is the reported MGS2 "can't cancel my shots" (a half-press on Square is
-     *  how MGS2 lowers the weapon without firing). Guarded by its own lock: touch emits on the
-     *  UI thread, physical keys on the input thread. */
-    private val heldPressureKeys = HashMap<Int, MutableSet<Int>>()
-
-    /** Record/forget a pressure-capable button so [reapplyPressureToHeldButtons] can re-emit it. */
-    fun notePressureKeyState(port: Int, keycode: Int, pressed: Boolean) {
-        if (keycode !in PRESSURE_KEYCODES) return
-        synchronized(heldPressureKeys) {
-            val set = heldPressureKeys.getOrPut(port) { mutableSetOf() }
-            if (pressed) set.add(keycode) else set.remove(keycode)
-        }
+    internal val outputs = com.armsx2.input.PadOutputs(::pressureRangeFor, { pressureModifierHeld.value = it }) { port, code, range, pressed ->
+        kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(port, code, range, pressed)
     }
 
-    /** Re-send every currently-held pressure-capable button at the CURRENT modifier strength.
-     *  Called when the modifier is pressed or released, so easing on/off changes the pressure of
-     *  buttons the player is already holding. */
-    fun reapplyPressureToHeldButtons() {
-        val snapshot = synchronized(heldPressureKeys) { heldPressureKeys.mapValues { it.value.toList() } }
-        for ((port, keys) in snapshot) {
-            for (kc in keys) {
-                runCatching {
-                    kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(port, kc, pressureRangeFor(kc), true)
-                }
-            }
-        }
+    fun reapplyPressureToHeldButtons() = outputs.refresh()
+
+    fun resetPadOutputs() {
+        macroRunnables.values.forEach { macroHandler.removeCallbacks(it) }
+        macroRunnables.clear()
+        macroPressed.clear()
+        outputs.clear()
     }
 
-    /** Drop all held-pressure bookkeeping (VM stop / pad reset), so a stale key can't be re-emitted. */
-    fun clearHeldPressureKeys() {
-        synchronized(heldPressureKeys) { heldPressureKeys.clear() }
-        // And any macro's own pressure, or a macro held as the VM stopped (its release never
-        // arrives) would leave that button soft on the next press.
-        macroPressureHeld.clear()
+    fun releaseDevice(deviceId: Int) {
+        val prefix = "pad$deviceId:"
+        for (key in macroPressed.keys.filter { it.substringAfter(':').startsWith(prefix) }) {
+            macroRunnables.remove(key)?.let { macroHandler.removeCallbacks(it) }
+            macroPressed.remove(key)
+        }
+        outputs.release(prefix)
     }
 
     /** On-screen touch controls visibility. 0 = Off, never shown (for physical-controls devices
@@ -756,10 +735,6 @@ object TouchControls {
         macroBindTick.intValue++
     }
 
-    /** Pressure-sensitive buttons a macro with its own pressure is holding, and that pressure.
-     *  Read by [pressureRangeFor]; touch and pad input arrive on different threads. */
-    private val macroPressureHeld = java.util.concurrent.ConcurrentHashMap<Int, Int>()
-
     /** A frame in ms. The emulated console is the thing being counted, so 60Hz — an NTSC
      *  frame. This is the one approximation here: a PAL title's frames are 20ms, so its
      *  toggle runs ~17% fast. Not worth chasing the live refresh rate for a turbo. */
@@ -780,7 +755,7 @@ object TouchControls {
     /**
      * Press ([down]) or release a macro, honouring its [macroFrequency].
      *
-     * [emit] sends ONE button, so each call site keeps its own routing — the on-screen
+     * [send] sends ONE button, so each call site keeps its own routing — the on-screen
      * buttons go through setPadButton, a physical trigger through sendKeyAction with a
      * player port. [key] separates those concurrent uses of the same macro (touch and a
      * pad, or two ports) so one release can't cancel another's turbo.
@@ -788,7 +763,7 @@ object TouchControls {
      * Release ALWAYS emits an up for every button, even mid-toggle: a macro let go on the
      * "on" half of its cycle would otherwise leave the buttons stuck down.
      */
-    fun fireMacro(id: TouchButtonId, key: String, down: Boolean, emit: (Int, Boolean) -> Unit) {
+    fun fireMacro(id: TouchButtonId, key: String, down: Boolean, send: (Int, Boolean, String, Int?) -> Unit) {
         val codes = macroCodes(id)
         if (codes.isEmpty()) return
         // Pressure is a modifier, not a button: it makes the OTHER buttons send a soft
@@ -800,20 +775,22 @@ object TouchControls {
         val runKey = "${id.name}:$key"
         // This macro's own pressure, for its pressure-sensitive buttons. 100 = full press = none.
         val pressure = macroPressure(id)
-        val pressured = if (pressure < 100) buttons.filter { it in PRESSURE_KEYCODES } else emptyList()
+        val owner = "$key:macro:${id.name}"
+        fun emit(code: Int, pressed: Boolean) {
+            val range = if (pressure < 100 && code in PRESSURE_KEYCODES) PRESSURE_FULL_RANGE * pressure / 100 else null
+            send(code, pressed, owner, range)
+        }
         if (!down) {
             macroRunnables.remove(runKey)?.let { macroHandler.removeCallbacks(it) }
             buttons.forEach { emit(it, false) }
-            if (wantsPressure) pressureModifierHeld.value = false
-            pressured.forEach { macroPressureHeld.remove(it) }
+            outputs.modifier(owner, false)
             macroPressed.remove(runKey)
             return
         }
         macroPressed[runKey] = id
         // Set BEFORE the buttons go down — pressureRangeFor is read at emit time, so the
         // order is what decides whether the press is soft.
-        if (wantsPressure) pressureModifierHeld.value = true
-        pressured.forEach { macroPressureHeld[it] = pressure }
+        if (wantsPressure) outputs.modifier(owner, true)
         if (buttons.isEmpty()) return
         val frames = macroFrequency(id)
         if (frames <= 0 && buttons.size > 1 && macroInOrder(id)) {

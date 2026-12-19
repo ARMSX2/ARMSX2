@@ -176,7 +176,7 @@ private class GestureInputNode(private var params: GestureParams) : Modifier.Nod
         fired = false
         lastTapTime = 0L
         if (latchedCode != 0) {
-            runCatching { kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, latchedCode, 0, false) }
+            runCatching { TouchControls.outputs.set("gestureLatch", TouchControls.playerPort, latchedCode, false, 0) }
             latchedCode = 0
         }
     }
@@ -188,10 +188,13 @@ private class GestureInputNode(private var params: GestureParams) : Modifier.Nod
         // without feeling sticky.
         MainActivityRuntime.instance?.let {
             kotlin.concurrent.thread(name = "armsx2-gesture-pulse") {
-                runCatching {
-                    kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, code, 0, true)
+                val owner = "gesture:${Thread.currentThread().id}"
+                val port = TouchControls.playerPort
+                try {
+                    TouchControls.outputs.set(owner, port, code, true, 0)
                     Thread.sleep(40)
-                    kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, code, 0, false)
+                } finally {
+                    TouchControls.outputs.set(owner, port, code, false, 0)
                 }
             }
         }
@@ -202,12 +205,12 @@ private class GestureInputNode(private var params: GestureParams) : Modifier.Nod
         if (code == 0) return
         runCatching {
             if (latchedCode == code) {
-                kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, code, 0, false)
+                TouchControls.outputs.set("gestureLatch", TouchControls.playerPort, code, false, 0)
                 latchedCode = 0
             } else {
                 if (latchedCode != 0)
-                    kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, latchedCode, 0, false)
-                kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(TouchControls.playerPort, code, 0, true)
+                    TouchControls.outputs.set("gestureLatch", TouchControls.playerPort, latchedCode, false, 0)
+                TouchControls.outputs.set("gestureLatch", TouchControls.playerPort, code, true, 0)
                 latchedCode = code
             }
         }

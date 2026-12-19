@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Host/AudioStream.h"
+#include "Host/OboeRecovery.h"
 #include "IopThread/IopThreadVm.h"
 #include "SPU2/spu2.h"
 
@@ -21,6 +22,9 @@ namespace {
 	// A late callback can wake the owner, but only the current stream's
 	// signal is inspected. Oboe keeps this signal alive independently.
 	std::atomic<bool> s_error_pending{false};
+	// A wakeup hint only. The current owner checks its own deadline under the stream lock.
+	using Clock = OboeRecovery::Clock;
+	std::atomic<Clock::time_point> s_retry_at{};
 
 	struct StreamError final : oboe::AudioStreamErrorCallback
 	{
@@ -55,12 +59,12 @@ namespace {
 
 	private:
 		void HandleOutputError() override;
+		void Recover();
 
 		std::recursive_mutex m_lock;
 		bool m_playing = false;
-		bool m_timeout_retried = false;
+		OboeRecovery m_recovery;
 		bool m_use_opensles = false;
-		std::atomic<bool> m_reconnecting{false};
 		std::shared_ptr<StreamError> m_error;
 		std::shared_ptr<oboe::AudioStream> m_stream;
 
@@ -76,8 +80,7 @@ oboe::DataCallbackResult OboeAudioStream::onAudioReady(oboe::AudioStream* p_audi
 	void* p_audioData, int32_t p_numFrames)
 {
 	// A disconnect retry is only successful once the device asks for audio.
-	if (m_reconnecting.load(std::memory_order_relaxed))
-		m_reconnecting.store(false, std::memory_order_relaxed);
+	m_recovery.AudioReady();
 
 	// ReadFrames() allocas up to the request size, so keep each read bounded.
 	SampleType* out = static_cast<SampleType*>(p_audioData);
@@ -93,7 +96,10 @@ oboe::DataCallbackResult OboeAudioStream::onAudioReady(oboe::AudioStream* p_audi
 
 void AudioStream::PollOboeError()
 {
-	if (!s_error_pending.load(std::memory_order_acquire))
+	const auto retry_at = s_retry_at.load(std::memory_order_acquire);
+	if (retry_at != Clock::time_point{} && Clock::now() >= retry_at)
+		s_retry_at.store({}, std::memory_order_relaxed);
+	else if (!s_error_pending.load(std::memory_order_acquire))
 		return;
 	s_error_pending.exchange(false, std::memory_order_acq_rel);
 
@@ -107,6 +113,11 @@ void AudioStream::PollOboeError()
 void OboeAudioStream::HandleOutputError()
 {
 	const std::lock_guard<std::recursive_mutex> guard(m_lock);
+	if (!m_paused && m_recovery.Due(Clock::now()))
+	{
+		Recover();
+		return;
+	}
 	if (!m_stream || !m_error)
 		return;
 	const oboe::Result error = m_error->result.load(std::memory_order_acquire);
@@ -118,26 +129,38 @@ void OboeAudioStream::HandleOutputError()
 		m_stream->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
 	Close();
 
-	if (error == oboe::Result::ErrorTimeout && !m_timeout_retried)
-	{
-		m_timeout_retried = true;
-		if (fast_aaudio && !m_parameters.android_recording_compatible && !m_parameters.android_use_opensles)
-			m_use_opensles = true;
-		Console.WriteLn("(Oboe) Timeout, retrying once on %s.", m_use_opensles ? "OpenSL ES" : "the selected route");
-	}
-	else if (error != oboe::Result::ErrorDisconnected || m_reconnecting.load(std::memory_order_relaxed))
+	using Failure = OboeRecovery::Failure;
+	const auto failure = error == oboe::Result::ErrorTimeout ? Failure::Timeout :
+		error == oboe::Result::ErrorDisconnected ? Failure::Disconnect : Failure::Other;
+	if (!m_recovery.Begin(failure))
 	{
 		Console.Error("(Oboe) No further automatic retry.");
 		return;
 	}
-
-	EmptyBuffer();
-	m_reconnecting.store(true, std::memory_order_relaxed);
-	if (!Open() || (!m_paused && !Start()))
+	if (failure == Failure::Timeout)
 	{
+		if (fast_aaudio && !m_parameters.android_recording_compatible && !m_parameters.android_use_opensles)
+			m_use_opensles = true;
+		Console.WriteLn("(Oboe) Timeout, retrying once on %s.", m_use_opensles ? "OpenSL ES" : "the selected route");
+	}
+
+	Recover();
+}
+
+void OboeAudioStream::Recover()
+{
+	m_recovery.Attempt([this] {
+		EmptyBuffer();
+		if (Open() && (m_paused || Start()))
+			return true;
 		Close();
 		Console.Error("(Oboe) Audio recovery failed.");
-	}
+		return false;
+	});
+	if (m_paused)
+		m_recovery.Pause();
+	else if (m_recovery.Deadline() != Clock::time_point{})
+		s_retry_at.store(m_recovery.Deadline(), std::memory_order_release);
 }
 
 bool OboeAudioStream::Initialize(bool stretch_enabled)
@@ -319,6 +342,7 @@ void OboeAudioStream::SetPaused(bool paused)
 
 	if (paused)
 	{
+		m_recovery.Pause();
 		if (m_stream)
 		{
 			oboe::Result result = m_stream->requestPause();

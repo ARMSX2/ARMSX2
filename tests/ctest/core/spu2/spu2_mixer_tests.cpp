@@ -492,10 +492,8 @@ namespace
 		return steps;
 	}
 
-	void CompareRuns(u64 seed, u32 samples)
+	void CompareCurrentState(u64 seed, u32 samples)
 	{
-		Rng r(seed);
-		RandomState(r);
 		auto snap = std::make_unique<Snapshot>();
 		snap->Take();
 
@@ -525,6 +523,13 @@ namespace
 		ASSERT_EQ(cache_ref, cache_cur) << "decoded-block cache differs: seed " << seed;
 		ASSERT_EQ(regs_ref, regs_cur) << "seed " << seed;
 	}
+
+	void CompareRuns(u64 seed, u32 samples)
+	{
+		Rng r(seed);
+		RandomState(r);
+		CompareCurrentState(seed, samples);
+	}
 } // namespace
 
 class Spu2Mixer : public ::testing::Test
@@ -541,6 +546,20 @@ protected:
 	}
 };
 
+TEST_F(Spu2Mixer, EmptyMaskedEffectsAreaDoesNotAdvanceReverb)
+{
+	Rng r(1);
+	RandomState(r);
+	V_Core& core = Cores[0];
+	core.EffectsStartA = 0x10000;
+	core.EffectsEndA = 0x40ffff;
+	const u32 pos = core.RevbSampleBufPos;
+	const StereoOut32 result = core.DoReverb(StereoOut32::Empty);
+	EXPECT_EQ(pos, core.RevbSampleBufPos);
+	EXPECT_EQ(0, result.Left);
+	EXPECT_EQ(0, result.Right);
+}
+
 TEST_F(Spu2Mixer, CurrentMixerMatchesTheFrozenOneOnRandomStates)
 {
 	for (u64 seed = 1; seed <= 150; seed++)
@@ -550,6 +569,29 @@ TEST_F(Spu2Mixer, CurrentMixerMatchesTheFrozenOneOnRandomStates)
 			return;
 	}
 	s_cov.Print();
+}
+
+TEST_F(Spu2Mixer, ReverbWrapMatchesTheFrozenMixerAcrossBothCores)
+{
+	for (const u32 size : {2u, 3u, 8u, 65535u, 65536u, 65537u, 0x3fffffu, 0x400000u})
+	{
+		SCOPED_TRACE(size);
+		Rng r(size);
+		RandomState(r);
+		Cycles = 0xfffffff0u;
+		for (V_Core& core : Cores)
+		{
+			core.EffectsStartA = 0x400000 - (&core == &Cores[0] ? size : 109u);
+			core.EffectsEndA = 0x3fffff;
+			core.FxEnable = true;
+			core.Revb.SAME_L_DST = core.Revb.SAME_R_DST = 0;
+			core.Revb.APF1_L_DST = core.Revb.APF1_R_DST = 1;
+			core.Revb.APF1_SIZE = 0x400;
+		}
+		CompareCurrentState(size, 96);
+		if (HasFatalFailure())
+			return;
+	}
 }
 
 // A state saved while voices are partway through their ADPCM blocks plays on, once loaded, as the saved SPU2 does. The
@@ -683,6 +725,35 @@ TEST_F(Spu2Mixer, TheOptInNeonReverbResamplersMatchTheFrozenOnes)
 	}
 }
 #endif
+
+TEST_F(Spu2Mixer, ReverbWrapsAtBothNonzeroSizeExtremes)
+{
+	Rng r(1);
+	RandomState(r);
+	V_Core& core = Cores[0];
+	Cycles = 0;
+	core.FxEnable = true;
+	core.EffectsEndA = 0x40ffff;
+	core.Revb = {};
+	core.Revb.APF1_L_DST = core.Revb.APF2_L_DST = 0xffffffffu;
+	core.Revb.APF2_VOL = 0x4000;
+
+	// The masked end is 0xffff. Unsigned sizes are 1 and 0xffffffff,
+	// so position 0xffffffff wraps to the start in both cases.
+	for (const u32 start : {0xffffu, 0x10001u})
+	{
+		SCOPED_TRACE(start);
+		core.EffectsStartA = start;
+		_spu2mem[start] = 1000;
+		_spu2mem[start - 1] = 77;
+		const u32 pos = core.RevbSampleBufPos;
+		core.DoReverb(StereoOut32::Empty);
+		EXPECT_EQ((pos + 1) & 63, core.RevbSampleBufPos);
+		// The last write is APF1 input minus half the APF2 input.
+		EXPECT_EQ(500, _spu2mem[start]);
+		EXPECT_EQ(77, _spu2mem[start - 1]);
+	}
+}
 
 TEST_F(Spu2Mixer, CurrentMixerMatchesWithTheLightweightReverbBypass)
 {

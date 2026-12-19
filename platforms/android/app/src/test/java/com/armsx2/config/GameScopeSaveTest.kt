@@ -22,7 +22,7 @@ class GameScopeSaveTest {
 
     @Before
     fun freshStore() {
-        MainActivityRuntime.prefs = FakeSharedPreferences()
+        MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
     }
 
     private fun stored(): JSONObject = ConfigStore.loadOverrides(serial) ?: JSONObject()

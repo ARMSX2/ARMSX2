@@ -104,11 +104,11 @@ object InGameOverlay {
         val previous = settingsState.value
         // Setting an auto-tuned value by hand in a game's settings turns auto-tune off for that game; global settings leave it alone.
         val updated = if (settingsScope.value == SettingsScope.Game) AutoTuneStore.withAutoTuneOffForManualChange(previous, changed) else changed
-        settingsState.value = updated
         // `previous` matters: it's how ConfigStore tells a field the user just changed in
         // Game scope from one they never touched, so setting a per-game value that happens
         // to equal global still pins it instead of vanishing.
-        ConfigStore.save(settingsScope.value, currentSerial.value, updated, previous)
+        if (!ConfigStore.save(settingsScope.value, currentSerial.value, updated, previous)) return
+        settingsState.value = updated
 
         if (MainActivityRuntime.nativeReady.value) {
             runCatching {

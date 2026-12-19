@@ -25,7 +25,7 @@ class DynamicPacingTest {
 
     @Before
     fun freshStore() {
-        MainActivityRuntime.prefs = FakeSharedPreferences()
+        MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
     }
 
     // The JVM has no native game database. Supply just the two answers the app caches from JNI.

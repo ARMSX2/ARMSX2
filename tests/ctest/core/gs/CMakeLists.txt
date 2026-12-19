@@ -223,6 +223,12 @@ target_link_libraries(gs_dump_bundle_tests PUBLIC
 	libzip::zip
 )
 
+if(USE_OPENGL)
+	add_pcsx2_test(gl_stream_buffer_tests gl_stream_buffer_tests.cpp)
+	target_include_directories(gl_stream_buffer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../pcsx2)
+	target_link_libraries(gl_stream_buffer_tests PRIVATE PCSX2_FLAGS common)
+endif()
+
 # The RAISR texture upscaler engine has no GS, GPU or settings dependencies, so its tests compile
 # it directly rather than linking the emulator: this builds in seconds and shows the engine
 # stands alone. It reads the real filters from bin/resources/upscale/raisr.

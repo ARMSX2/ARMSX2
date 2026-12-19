@@ -21,6 +21,8 @@ namespace StubHost
 	// The tasks posted since the last call, oldest first.
 	std::vector<CpuThreadTask> TakeCpuThreadTasks();
 
+	extern thread_local bool allow_surfaceless_window;
+
 	struct ErrorReport
 	{
 		std::string title;

@@ -43,21 +43,12 @@ void V_Core::AnalyzeReverbPreset()
 	Console.WriteLn("----------------------------------------------------------");
 }
 
-__forceinline s32 V_Core::RevbGetIndexer(s32 offset)
-{
-	u32 start = EffectsStartA & 0x3f'ffff;
-	u32 end = (EffectsEndA & 0x3f'ffff) | 0xffff;
-
-	u32 x = ((Cycles >> 1) + offset) % ((end - start) + 1);
-
-	x += start;
-
-	return x & 0xf'ffff;
-}
-
 StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 {
-	if (EffectsStartA >= EffectsEndA)
+	const u32 start = EffectsStartA & 0x3f'ffff;
+	const u32 end = (EffectsEndA & 0x3f'ffff) | 0xffff;
+	const u32 size = end - start + 1;
+	if (EffectsStartA >= EffectsEndA || size == 0)
 	{
 		return StereoOut32::Empty;
 	}
@@ -70,6 +61,11 @@ StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 	RevbDownBuf[1][RevbSampleBufPos | 64] = Input.Right;
 
 	bool R = Cycles & 1;
+
+	const auto RevbGetIndexer = [start, size](u32 offset) {
+		const u32 position = (Cycles >> 1) + offset;
+		return (start + position % size) & 0xf'ffff;
+	};
 
 	// Calculate the read/write addresses we'll be needing for this session of reverb.
 

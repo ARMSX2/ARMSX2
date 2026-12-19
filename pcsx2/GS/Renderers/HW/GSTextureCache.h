@@ -434,7 +434,7 @@ public:
 		u32 EndBlockOfValid();
 
 		void ScaleRTAlpha();
-		void UnscaleRTAlpha();
+		bool UnscaleRTAlpha();
 
 		/// Devbuild tripwire for m_alpha_known drifting away from m_alpha_min/max. Cheap, and a
 		/// no-op outside devbuilds.
@@ -455,10 +455,10 @@ public:
 			return {m_texture ? m_texture->GetLease() : 0, m_TEX0.U32[0] & 0x3ffffffu};
 		}
 
-		void Update(bool cannot_scale = false);
+		bool Update(bool cannot_scale = false);
 
 		/// Updates the target, if the dirty area intersects with the specified rectangle.
-		void UpdateIfDirtyIntersects(const GSVector4i& rc);
+		bool UpdateIfDirtyIntersects(const GSVector4i& rc);
 
 		/// Updates the valid alpha flag, based on PSM and fbmsk.
 		void UpdateValidChannels(u32 psm, u32 fbmsk);
@@ -916,8 +916,33 @@ protected:
 
 	Source* CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* t, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temporary = false);
 
+	// FastList iterators remain valid until their own entry is erased.
+	struct Preload
+	{
+		struct Trim
+		{
+			Target* target;
+			GSVector4i valid;
+			bool valid_only;
+		};
+		struct Suffix
+		{
+			Target* target;
+			GSDevice::RecycledTexture texture;
+			u32 base;
+			int rows;
+		};
+		std::vector<Suffix> suffixes;
+		std::vector<Trim> trims;
+		std::vector<FastListIterator<Target*>> retire;
+		GSVector2i source_offset = {};
+		int consumed_transfer = -1;
+		bool was_clear = false;
+	};
+	void CommitPreload(Target* dst, Source* src, Preload& preload);
+	bool CombineAlignedInsideTargets(Target* target, Source* src, const Preload* pending);
 	bool PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, bool is_frame,
-		bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src = nullptr);
+		bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src, Preload& pending);
 
 	// Returns scaled texture size.
 	static GSVector2i ScaleRenderTargetSize(const GSVector2i& sz, float scale);
@@ -1120,7 +1145,7 @@ public:
 	std::shared_ptr<Palette> LookupPaletteObject(const u32* clut, u16 pal, bool need_gs_texture);
 
 	Source* LookupSource(const bool is_color, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const GSVector2i* lod, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color = true, bool req_alpha = true);
-	Source* LookupDepthSource(const bool is_depth, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color = true, bool req_alpha = true, bool palette = false);
+	Source* LookupDepthSource(const bool is_depth, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color = true, bool req_alpha = true, bool palette = false, bool* failed = nullptr);
 
 	/// The cache's generations. An answer remembered at one value holds while the value stands.
 	///  - The source generation moves when the cache changes something that a source lookup which finds its source
@@ -1166,7 +1191,7 @@ public:
 	static inline MemoStats s_memo_stats{};
 
 	Target* FindTargetOverlap(Target* target, int type, int psm);
-	void CombineAlignedInsideTargets(Target* target, GSTextureCache::Source* src = nullptr);
+	bool CombineAlignedInsideTargets(Target* target, GSTextureCache::Source* src = nullptr);
 
 private:
 	/// The blocks of local memory one write touched: one bit per block, by block address, in pages of 32. A
@@ -1203,9 +1228,10 @@ public:
 
 	/// `held` is the target of the other type the draw already holds: its depth target for a colour lookup, its
 	/// colour target for a depth lookup. The lookup may convert from it but never deletes it.
+	/// A null result with *failed set is an error, not a cache miss.
 	Target* LookupDrawTarget(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type, bool used = true, u32 fbmask = 0,
 		bool preload = GSConfig.PreloadFrameWithGSData, bool preserve_rgb = true, bool preserve_alpha = true,
-		const GSVector4i draw_rc = GSVector4i::zero(), bool is_shuffle = false, bool possible_clear = false, bool preserve_scale = false, GSTextureCache::Source* src = nullptr, GSTextureCache::Target* held = nullptr, int offset = -1);
+		const GSVector4i draw_rc = GSVector4i::zero(), bool is_shuffle = false, bool possible_clear = false, bool preserve_scale = false, GSTextureCache::Source* src = nullptr, GSTextureCache::Target* held = nullptr, int offset = -1, bool* failed = nullptr);
 	/// The target LookupDrawTarget's walk would return from the front of its list with nothing done to the
 	/// cache but three writes to that target, or null. See the definition for the conditions.
 	Target* FrontDrawTarget(const GIFRegTEX0& TEX0, float scale, int type, bool preserve_target, const GSVector4i& draw_rect) const;
@@ -1216,7 +1242,7 @@ public:
 	/// The walk behind LookupDrawTarget.
 		Target* LookupDrawTargetWalk(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type, bool used, u32 fbmask,
 		bool preload, bool preserve_rgb, bool preserve_alpha,
-		const GSVector4i draw_rc, bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* held, int offset);
+		const GSVector4i draw_rc, bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* held, int offset, bool* failed = nullptr);
 	/// True if no page the post-draw source walks of InvalidateVideoMem visit holds a source.
 	bool NoSourceUnderWrite(const GSOffset& off, const GSVector4i& rect, u32 start_bp, u32 end_bp) const;
 
@@ -1243,7 +1269,7 @@ public:
 	void InvalidateVideoMemSubTarget(GSTextureCache::Target* rt);
 	void RemoveTarget(Target* t);
 	void InvalidateVideoMem(const GSOffset& off, const GSVector4i& r, bool target = true);
-	void InvalidateLocalMem(const GSOffset& off, const GSVector4i& r, bool full_flush = false,
+	bool InvalidateLocalMem(const GSOffset& off, const GSVector4i& r, bool full_flush = false,
 		bool force_synchronous = false);
 
 	/// Removes any sources which point to the specified target, except `keep`, the source a draw holds: when made from

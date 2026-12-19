@@ -533,15 +533,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         // the bug: 60fps patches (e.g. KH2FM) silently stopped applying. dirs: [0]=cheats [1]=patches.
         val patchEntries = chosen.filter { it.source == "patches" }
         val cheatEntries = chosen.filter { it.source != "patches" }
-        // At LOAD time the core only matches <serial>_<CRC>*.pnach or <CRC>*.pnach
-        // (Patch::GetPnachTemplate — the bare <serial>_* wildcard is UI-enumeration only,
-        // since FindPatchFilesOnDisk passes all_crcs=for_ui). A serial-only filename
-        // therefore matches NOTHING: the install appeared to succeed and the cheats could
-        // never apply. Fall back to the running game's CRC, and refuse outright rather than
-        // write a file the core can never load.
-        // liveCrc() rejects the "00000000" no-VM sentinel, which the old `length == 8` check let
-        // through — so this "refuse" branch never fired with nothing booted and it wrote a
-        // <serial>_00000000.pnach that could never load.
+        // Fixes need the running revision's CRC. Keep the same filename
+        // convention for cheats even though the core also loads other revisions.
         val crcForName = snapshot.onlineCrc.takeIf { it.isNotBlank() } ?: liveCrc()
         if (crcForName == null) {
             runCatching {
@@ -556,44 +549,35 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             )
             return
         }
-        val fileName = "${snapshot.onlineSerial}_${crcForName}.pnach"
         viewModelScope.launch {
             val dirs = patchDirectories()
-            val ok = withContext(Dispatchers.IO) {
+            var installed = 0
+            var failed = false
+            for ((cheats, entries) in listOf(false to patchEntries, true to cheatEntries)) {
+                if (entries.isEmpty()) continue
+                val dir = dirs[if (cheats) 0 else 1]
+                val added = withContext(Dispatchers.IO) {
+                    runCatching {
+                        PatchRepo.installOnline(dir, snapshot.onlineSerial, crcForName, snapshot.onlineTitle, entries)
+                    }.getOrNull()
+                }
                 runCatching {
-                    if (patchEntries.isNotEmpty()) {
-                        File(dirs[1].apply { mkdirs() }, fileName)
-                            .writeText(PatchRepo.buildPnach(snapshot.onlineTitle, patchEntries))
-                    }
-                    if (cheatEntries.isNotEmpty()) {
-                        File(dirs[0].apply { mkdirs() }, fileName)
-                            .writeText(PatchRepo.buildPnach(snapshot.onlineTitle, cheatEntries))
-                    }
-                    true
-                }.getOrDefault(false)
-            }
-            // Decisive install trace: the filename actually written, where, and whether it
-            // stuck. "I installed it but the list shows 0" must be answerable from an emulog.
-            runCatching {
-                NativeApp.emulog(
-                    "@@ANDROID_PNACH_INSTALL@@ ok=$ok file=$fileName patches=${patchEntries.size} " +
-                        "cheats=${cheatEntries.size} patchDir=${dirs[1].absolutePath} cheatDir=${dirs[0].absolutePath}",
-                )
-            }
-            if (ok) {
-                // Labelled groups only apply when their name is in the matching Enable list.
-                if (patchEntries.isNotEmpty()) {
-                    val pn = patchEntries.mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-                    if (pn.isNotEmpty()) runCatching { NativeApp.setEnabledPatches(false, pn, pn, bestSerial()) } // [Patches]
+                    NativeApp.emulog("@@ANDROID_PNACH_INSTALL@@ dir=$dir serial=${snapshot.onlineSerial} crc=$crcForName added=${added?.size}")
                 }
-                if (cheatEntries.isNotEmpty()) {
-                    update { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) } // only cheats are gated on Enable Cheats
-                    val cn = cheatEntries.mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-                    if (cn.isNotEmpty()) runCatching { NativeApp.setEnabledPatches(true, cn, cn, bestSerial()) } // [Cheats]
+                if (added == null) {
+                    failed = true
+                    continue
                 }
-                reloadCore()
+                if (added.isEmpty()) continue
+                installed += added.size
+                if (cheats) update { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) }
+                val names = added.map { it.name }.toTypedArray()
+                runCatching { NativeApp.setEnabledPatches(cheats, names, names, snapshot.onlineSerial) }
+            }
+            if (installed > 0) reloadCore()
+            if (!failed) {
                 state.value = state.value.copy(
-                    message = "Installed ${chosen.size} item(s) for ${snapshot.onlineSerial}. Restart the game if it's running.",
+                    message = "Installed $installed item(s) for ${snapshot.onlineSerial}. Existing groups kept.",
                     onlineSelected = emptySet(),
                 )
             } else {

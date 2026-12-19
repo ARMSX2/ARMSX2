@@ -26,6 +26,19 @@ class HotkeyChordMatcherTest {
         assertTrue(buttons.triggerEdge(104, axis = false, down = true))
     }
 
+    @Test fun cancelledAxisStillReleasesItsTurboAndIgnoresDuplicateKey() {
+        val buttons = HotkeyButtons()
+        buttons.triggers.add(104)
+        assertTrue(buttons.triggerEdge(104, axis = true, down = true))
+        buttons.cancel()
+        assertTrue(buttons.keys.isEmpty())
+        assertFalse(buttons.triggerEdge(104, axis = false, down = true))
+        assertFalse(buttons.triggerEdge(104, axis = false, down = false))
+        buttons.triggers.remove(104)
+        assertTrue(buttons.triggerEdge(104, axis = true, down = false))
+        assertTrue(buttons.triggerEdge(104, axis = false, down = true))
+    }
+
     @Test fun duplicateTriggerReportsHaveOneOwnerInEitherOrder() {
         for (axisFirst in listOf(true, false)) {
             val buttons = HotkeyButtons()

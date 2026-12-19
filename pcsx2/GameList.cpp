@@ -232,6 +232,9 @@ const char* GameList::EntryCompatibilityRatingToString(CompatibilityRating ratin
 
 bool GameList::IsScannableFilename(const std::string_view path)
 {
+	// Scan the image itself once. A cue sheet is an alias for a sibling image.
+	if (StringUtil::EndsWithNoCase(path, ".cue"))
+		return false;
 	return VMManager::IsDiscFileName(path) || VMManager::IsElfFileName(path) || VMManager::IsArcadeGameFileName(path);
 }
 

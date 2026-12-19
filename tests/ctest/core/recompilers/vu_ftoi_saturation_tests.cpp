@@ -82,6 +82,35 @@ TEST(VuFtoiSaturation, NegativeNanSaturatesToIntMin)
 //  any NaN-path fix perturbing the finite-overflow behavior.
 // =========================================================================
 
+TEST(VuFtoiSaturation, ExactModeSelectsAndScalesAcrossExponentBoundary)
+{
+	// Exact mode runs only on microVU. Select into an aliased scalar
+	// lane, then scale the finite limits and exponent-255 words together.
+	for (int vu : {0, 1})
+	{
+		SCOPED_TRACE(vu);
+		VuTestHarness h(vu);
+		h.SetVuClampMode(4);
+		h.SetVfBits(1, 0x7f7fffff, 0xff800001, 0x7f800001, 0xff7fffff);
+		h.SetVfBits(2, 0, 0xff7fffff, 0, 0xff800001);
+		h.LoadProgram({
+			UpperOnly(VMAX_U(mask::y, 1, 1, 2)),
+			UpperOnly(VMINI_U(mask::w, 1, 1, 2)),
+			UpperOnly(VFTOI4_U(mask::xyzw, 3, 1)),
+			EBitNopPair(),
+		});
+		h.RunNoDiff();
+		EXPECT_EQ(h.GetVfBitsJit(1, 'x'), 0x7f7fffffu);
+		EXPECT_EQ(h.GetVfBitsJit(1, 'y'), 0xff7fffffu);
+		EXPECT_EQ(h.GetVfBitsJit(1, 'z'), 0x7f800001u);
+		EXPECT_EQ(h.GetVfBitsJit(1, 'w'), 0xff800001u);
+		EXPECT_EQ(h.GetVfBitsJit(3, 'x'), 0x7fffffffu);
+		EXPECT_EQ(h.GetVfBitsJit(3, 'y'), 0x80000000u);
+		EXPECT_EQ(h.GetVfBitsJit(3, 'z'), 0x7fffffffu);
+		EXPECT_EQ(h.GetVfBitsJit(3, 'w'), 0x80000000u);
+	}
+}
+
 TEST(VuFtoiSaturation, PositiveOverflowAndInf)
 {
 	VuTestHarness h(0);
