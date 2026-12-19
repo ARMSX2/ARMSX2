@@ -140,7 +140,7 @@ void recMFC0()
 		xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
 		xMOV(rax, rcx);
 		xSUB(rax, ptr[&cpuRegs.lastCOP0Cycle]);
-		xADD(ptr32[&cpuRegs.CP0.n.Count], eax);
+		xADD(ptr[&cpuRegs.CP0.n.Count], rax);
 		xMOV(ptr[&cpuRegs.lastCOP0Cycle], rcx);
 
 		if (!_Rt_)
