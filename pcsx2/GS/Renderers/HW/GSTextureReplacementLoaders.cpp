@@ -193,45 +193,30 @@ bool PNGLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 	png_uint_32 height = 0;
 	int bitDepth = 0;
 	int colorType = -1;
-	if (png_get_IHDR(png_ptr, info_ptr, &width, &height, &bitDepth, &colorType, nullptr, nullptr, nullptr) != 1 ||
-		width == 0 || height == 0)
-	{
+	if (png_get_IHDR(png_ptr, info_ptr, &width, &height, &bitDepth, &colorType, nullptr, nullptr, nullptr) != 1)
 		return false;
-	}
+	if (width == 0 || height == 0 || bitDepth != 8 || (colorType != PNG_COLOR_TYPE_RGB && colorType != PNG_COLOR_TYPE_RGBA))
+		return false;
+
+	const u64 data_size = static_cast<u64>(width) * height * sizeof(u32);
+	if (data_size > UINT32_MAX)
+		return false;
 
 	const u32 pitch = width * sizeof(u32);
 	tex->width = width;
 	tex->height = height;
 	tex->format = GSTexture::Format::Color;
 	tex->pitch = pitch;
-	tex->data.resize(pitch * height);
+	tex->data.resize(static_cast<size_t>(data_size));
 
-	const png_uint_32 row_bytes = png_get_rowbytes(png_ptr, info_ptr);
-	std::vector<u8> row_data(row_bytes);
+	if (colorType == PNG_COLOR_TYPE_RGB)
+	{
+		png_set_filler(png_ptr, 0x80, PNG_FILLER_AFTER);
+		png_read_update_info(png_ptr, info_ptr);
+	}
 
 	for (u32 y = 0; y < height; y++)
-	{
-		png_read_row(png_ptr, static_cast<png_bytep>(row_data.data()), nullptr);
-
-		const u8* row_ptr = row_data.data();
-		u8* out_ptr = tex->data.data() + y * pitch;
-		if (colorType == PNG_COLOR_TYPE_RGB)
-		{
-			for (u32 x = 0; x < width; x++)
-			{
-				u32 pixel = static_cast<u32>(*(row_ptr)++);
-				pixel |= static_cast<u32>(*(row_ptr)++) << 8;
-				pixel |= static_cast<u32>(*(row_ptr)++) << 16;
-				pixel |= 0x80000000u; // make opaque
-				std::memcpy(out_ptr, &pixel, sizeof(pixel));
-				out_ptr += sizeof(pixel);
-			}
-		}
-		else if (colorType == PNG_COLOR_TYPE_RGBA)
-		{
-			std::memcpy(out_ptr, row_ptr, pitch);
-		}
-	}
+		png_read_row(png_ptr, tex->data.data() + y * pitch, nullptr);
 
 	return true;
 }
@@ -255,11 +240,11 @@ bool GSTextureReplacements::SavePNGImage(const std::string& filename, u32 width,
 		png_destroy_write_struct(&png_ptr, &info_ptr);
 	});
 
-	if (setjmp(png_jmpbuf(png_ptr)))
-		return false;
-
 	auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "wb");
 	if (!fp)
+		return false;
+
+	if (setjmp(png_jmpbuf(png_ptr)))
 		return false;
 
 	png_init_io(png_ptr, fp.get());
@@ -578,34 +563,19 @@ static bool ParseDDSHeader(std::FILE* fp, DDSLoadInfo* info)
 	const u32 blocks_wide = GetBlockCount(info->width, info->block_size);
 	const u32 blocks_high = GetBlockCount(info->height, info->block_size);
 
-	// Pitch can be specified in the header, otherwise we can derive it from the dimensions. For
-	// compressed formats, both DDS_HEADER_FLAGS_LINEARSIZE and DDS_HEADER_FLAGS_PITCH should be
-	// set. See https://msdn.microsoft.com/en-us/library/windows/desktop/bb943982(v=vs.85).aspx
-	if (header.dwFlags & DDS_HEADER_FLAGS_PITCH && header.dwFlags & DDS_HEADER_FLAGS_LINEARSIZE)
-	{
-		// Convert pitch (in bytes) to texels/row length.
-		if (header.dwPitchOrLinearSize < info->bytes_per_block)
-		{
-			// Likely a corrupted or invalid file.
-			return false;
-		}
-
-		info->base_image_pitch = header.dwPitchOrLinearSize;
-		info->base_image_size = info->base_image_pitch * blocks_high;
-	}
-	else
-	{
-		// Assume no padding between rows of blocks.
-		info->base_image_pitch = blocks_wide * info->bytes_per_block;
-		info->base_image_size = info->base_image_pitch * blocks_high;
-	}
-
-	// Check for truncated or corrupted files.
-	info->base_image_offset = sizeof(magic) + header_size;
-	if (info->base_image_offset >= FileSystem::FSize64(fp))
+	const u32 row_size = blocks_wide * info->bytes_per_block;
+	const bool has_pitch = (header.dwFlags & DDS_HEADER_FLAGS_PITCH) && (header.dwFlags & DDS_HEADER_FLAGS_LINEARSIZE);
+	info->base_image_pitch = has_pitch ? header.dwPitchOrLinearSize : row_size;
+	if (info->base_image_pitch < row_size)
 		return false;
 
-	return true;
+	const u64 base_image_size = static_cast<u64>(info->base_image_pitch) * blocks_high;
+	if (base_image_size > UINT32_MAX)
+		return false;
+	info->base_image_size = static_cast<u32>(base_image_size);
+
+	info->base_image_offset = sizeof(magic) + header_size;
+	return FileSystem::FSize64(fp) >= info->base_image_offset + info->base_image_size;
 }
 
 static bool ReadDDSMipLevel(std::FILE* fp, const std::string& filename, u32 mip_level, const DDSLoadInfo& info, u32 width, u32 height, std::vector<u8>& data, u32& pitch, u32 size)
