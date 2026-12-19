@@ -22,7 +22,6 @@ import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameScreen
 import com.armsx2.ui.WindowImpl
-import com.armsx2.ui.common.ConfirmOverlay
 import com.armsx2.ui.saves.formatSlotStamp
 import com.armsx2.ui.saves.AutoOptions
 import com.armsx2.ui.settings.controllerFocusable
@@ -48,7 +47,6 @@ internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             QuickPreview(slot, rotate, revision, gameSlotPath, file, file?.lastModified() ?: 0L, file?.length() ?: 0L, bitmap)
         }
     }
-    var confirm by remember { mutableStateOf<QuickConfirmation?>(null) }
     val currentPreview = preview?.takeIf { it.slot == slot && it.rotate == rotate && it.revision == revision }
     val occupied = currentPreview?.file != null
     val slotLabel = str("savestate.quick.numberedChoice")
@@ -92,14 +90,11 @@ internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QuickButton("pause.quick.save", str("savestate.quick.save"), !state.hardcore && currentPreview != null,
                 Modifier.weight(1f), filled = true) {
-                currentPreview?.let { target ->
-                    if (!target.rotate && target.file != null) confirm = QuickConfirmation(target, true)
-                    else perform(target, true)
-                }
+                currentPreview?.let { perform(it, true) }
             }
             QuickButton("pause.quick.load", str("savestate.quick.load"), !state.hardcore && occupied,
                 Modifier.weight(1f), filled = true) {
-                currentPreview?.let { confirm = QuickConfirmation(it, false) }
+                currentPreview?.let { perform(it, false) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -136,25 +131,7 @@ internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuVi
             }
         }
     }
-    confirm?.let { request ->
-        val saving = request.saving
-        val target = request.target
-        ConfirmOverlay(
-            title = str(if (saving) "savestate.quick.save" else "savestate.quick.load") +
-                " · " + label(if (target.rotate) 10 else target.slot),
-            message = str(if (saving) "savestate.confirm.overwrite" else "savestate.confirm.load"),
-            destructive = true,
-            idPrefix = "pause.quick.confirm",
-            onDismiss = { confirm = null },
-            onConfirm = {
-                confirm = null
-                perform(target, saving)
-            },
-        )
-    }
 }
-
-private data class QuickConfirmation(val target: QuickPreview, val saving: Boolean)
 
 private data class QuickPreview(
     val slot: Int,

@@ -16,7 +16,6 @@ import kotlin.math.roundToInt
 internal fun QuickDisplay(
     state: EmulationMenuUiState,
     viewModel: EmulationMenuViewModel,
-    onPeek: (() -> Unit)? = null,
 ) {
     val settings = state.settings
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
@@ -157,9 +156,6 @@ internal fun QuickDisplay(
     }
     if (vulkan) VulkanDriverPicker(settings) { id ->
         viewModel.updateSettings { it.copy(output = it.output.copy(customDriverId = id)) }
-    }
-    if (onPeek != null) {
-        CompactAction(str("pause.previewGame"), "👁", Modifier.fillMaxWidth(), onPeek)
     }
 }
 

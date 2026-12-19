@@ -12,6 +12,16 @@ import org.junit.Test
  * when it is not.
  */
 class OverrideMarkTest {
+    @Test
+    fun picturePreferencesStayNeutralRegardlessOfSource() {
+        for (field in listOf("upscaleFloat", "aspectRatio", "displayBilinear")) {
+            assertEquals(OverrideMark.None, decideMark(false, false, false, gameDiffersFromGlobal = true, field = field))
+            assertEquals(OverrideMark.None, decideMark(true, false, true, field = field))
+            assertEquals(OverrideMark.None, decideMark(false, false, true, field = field))
+        }
+        assertEquals(OverrideMark.User, decideMark(false, false, false, gameDiffersFromGlobal = true, field = "accurateBlendingUnit"))
+    }
+
     private fun mark(
         gameDbSetsIt: Boolean = false,
         overridesDatabase: Boolean = false,

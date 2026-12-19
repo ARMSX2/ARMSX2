@@ -14,6 +14,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -277,9 +279,6 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        Box(Modifier.controllerFocusable("settings.action.search", CircleShape, onConfirm = openSearch)) {
-                            RoundAction("⌕", str("action.search"), openSearch)
-                        }
                         // Only offer Reset where there is something to reset. Controls owns no
                         // Settings fields (its state lives in ControllerMappings) but IS
                         // resettable via resetAllControls — it was previously excluded here AND
@@ -294,6 +293,21 @@ fun SettingsScreen(
                         }
                     },
                 )
+                val searchShape = RoundedCornerShape(16.dp)
+                Surface(
+                    onClick = openSearch,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                        .controllerFocusable("settings.action.search", searchShape, onConfirm = openSearch),
+                    shape = searchShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Text(
+                        "🔍  " + str("settings.search.placeholder"),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    )
+                }
                 if (serialContext != null) {
                     // Global ↔ Per-Game switch. Re-load()s the ViewModel for the chosen scope, which
                     // re-hydrates the shared settingsState/scope/serial together (every tab follows).

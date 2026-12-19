@@ -2740,6 +2740,7 @@ private val BASE_EN: Map<String, String> = mapOf(
 private val PAUSE_EN = mapOf(
     "pause.saveExit" to "Auto-save on exit · All games",
     "pause.managePacks" to "Manage texture packs",
+    "pause.performanceDisplay" to "On Screen Performance Display",
     "pause.previewGame" to "Preview paused game",
     "pause.signIn" to "Sign in to RetroAchievements",
     "pause.signedOut" to "Sign in to track achievements and earn points for this game.",

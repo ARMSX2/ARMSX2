@@ -609,7 +609,7 @@ private fun MenuPage(
                 .padding(bottom = 18.dp),
         ) {
             if (compact) CompactMenuTabs(state.tab, viewModel::selectTab)
-            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, viewModel::openFullSettings)
+            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, viewModel::openFullSettings, onPeek)
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
@@ -624,7 +624,7 @@ private fun MenuPage(
                 }
                 when (state.tab) {
                     EmulationMenuTab.Session -> SessionPane(state, viewModel)
-                    EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel, onPeek)
+                    EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel)
                     EmulationMenuTab.Fixes -> com.armsx2.ui.settings.QuickFixes(InGameOverlay.settingsState)
                     EmulationMenuTab.Performance -> QuickSpeed()
                     EmulationMenuTab.Controls -> QuickControls(state, viewModel)
@@ -673,12 +673,7 @@ private fun MenuRail(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        // Centred, not top-aligned: the rail fills the full height, so with the tabs pinned
-        // to the top the column left a block of dead space at the bottom once the duplicate
-        // All Settings shortcut was removed from under them. Centring keeps the group
-        // balanced regardless of how many tabs there are, and still scrolls if it ever
-        // outgrows the rail.
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         EmulationMenuTab.entries.forEach { tab ->
             MenuRailTab(tab, tab == selected, onSelect)
@@ -781,6 +776,7 @@ private fun MenuHeader(
     richPresence: String,
     gameCRC: String,
     onSettings: () -> Unit,
+    onPeek: () -> Unit,
 ) {
     val game = MainActivityRuntime.currentGame.value
     Row(
@@ -848,7 +844,23 @@ private fun MenuHeader(
                 )
             }
         }
-
+        // Hide the menu to see the game behind it, still paused, for text that leaves the screen
+        // too quickly to read any other way.
+        Spacer(Modifier.width(8.dp))
+        val peekLabel = str("pause.previewGame")
+        Surface(
+            onClick = onPeek,
+            modifier = Modifier
+                .controllerFocusable("menu.peek", RoundedCornerShape(14.dp), onConfirm = onPeek)
+                .semantics { contentDescription = peekLabel },
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        ) {
+            Box(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
+                Text("👁", fontSize = 19.sp)
+            }
+        }
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -920,7 +932,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
         },
     )
     val savesTitle = str("savestate.title.loadManage")
-    val screenTitle = str("tab.overlay")
+    val screenTitle = str("pause.performanceDisplay")
     // Load / Manage Saves right under the actions (below Close), above the long on-screen card.
     val order = SessionOrder.ordered(buildList {
         actions.forEach { action ->
@@ -979,7 +991,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
 
 @Composable
 private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    com.armsx2.ui.settings.CollapsibleSection(str("tab.overlay")) {
+    com.armsx2.ui.settings.CollapsibleSection(str("pause.performanceDisplay")) {
         // #357: the pause button replaced the settings cog, so it's front-and-centre here. This is
         // "tap to reveal", NOT show/hide: on = the glyph stays hidden until you tap its top-right
         // corner, which surfaces it. Either way that corner always opens this menu, so unlike the

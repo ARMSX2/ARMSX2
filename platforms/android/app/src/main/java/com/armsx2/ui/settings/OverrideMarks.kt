@@ -62,7 +62,9 @@ internal fun decideMark(
     overridesDatabase: Boolean,
     differsFromDefault: Boolean,
     gameDiffersFromGlobal: Boolean? = null,
+    field: String? = null,
 ): OverrideMark = when {
+    field == "upscaleFloat" || field == "aspectRatio" || field == "displayBilinear" -> OverrideMark.None
     gameDbSetsIt -> OverrideMark.GameDb
     overridesDatabase -> OverrideMark.User
     gameDiffersFromGlobal == true -> OverrideMark.User
@@ -110,6 +112,7 @@ internal class OverrideMarks private constructor(
 
     fun markFor(field: String): OverrideMark = marks.getOrPut(field) {
         decideMark(
+            field = field,
             gameDbSetsIt = gameDb?.drives(field) == true,
             overridesDatabase = gameDb?.outranks(field) == true,
             differsFromDefault = valueDiffers(json.opt(field), DEFAULTS.opt(field)),
