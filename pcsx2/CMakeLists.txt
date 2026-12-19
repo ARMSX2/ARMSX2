@@ -962,10 +962,11 @@ if(USE_VULKAN)
 		target_include_directories(PCSX2_FLAGS INTERFACE
 			"${CMAKE_CURRENT_SOURCE_DIR}/GS/Renderers/Vulkan/FrameGen")
 		# The DXBC translator, for Lossless Scaling 3.3 DLLs and LSFG 4 (LsfgTranslate.cpp). The
-		# Android build adds it whenever it turns this on.
-		target_include_directories(PCSX2 PRIVATE
+		# Android build adds it whenever it turns this on. On PCSX2_FLAGS, not PCSX2: release builds
+		# compile the GS sources into PCSX2_LTO, which PRIVATE properties on PCSX2 never reach.
+		target_include_directories(PCSX2_FLAGS INTERFACE
 			"${CMAKE_CURRENT_SOURCE_DIR}/../platforms/android/app/src/main/cpp/3rdparty/dxbc/armsx2")
-		target_link_libraries(PCSX2 PRIVATE 3rdparty::dxbc)
+		target_link_libraries(PCSX2_FLAGS INTERFACE 3rdparty::dxbc)
 	endif()
 
 	# VKLibretro.cpp needs the libretro Vulkan HW-render interface header.
