@@ -14,11 +14,7 @@
 
 GSTexture::GSTexture() = default;
 
-GSTexture::~GSTexture()
-{
-	if (IsDepthStencil())
-		g_gs_device->InvalidateDSAsRT(this);
-}
+GSTexture::~GSTexture() = default;
 
 bool GSTexture::ValidateUsageAndFormat(Usage usage, Format format)
 {
