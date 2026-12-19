@@ -31,6 +31,7 @@
 #include "Vif.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
+#include "Vif_Unpack.h"
 
 #include <algorithm>
 #include <array>
@@ -349,6 +350,43 @@ protected:
 	VIFregisters m_vif1_regs{};
 	std::unique_ptr<u8[]> m_mem1;
 };
+
+TEST_F(VifUnpackSweep, SplitMaximumPayload)
+{
+	EmuConfig.Speedhacks.vuThread = false;
+	g_vif_test_c_unpack = true;
+	vif1Reset();
+	alignas(16) std::array<u32, 4 + 1024> words = {StCycl(1, 1), 0, 0, 0x6C000000};
+	for (u32 i = 4; i < words.size(); i++)
+		words[i] = i;
+	ASSERT_TRUE(VIF1transfer(words.data(), 1024, true));
+	ASSERT_EQ(nVif[1].bSize, 4080u);
+	ASSERT_TRUE(VIF1transfer(words.data() + 1024, 4, true));
+	EXPECT_EQ(nVif[1].bSize, 0u);
+	EXPECT_EQ(vif1.cmd, 0);
+	EXPECT_EQ(std::memcmp(VU1.Mem, words.data() + 4, 4096), 0);
+}
+
+TEST_F(VifUnpackSweep, RejectPayloadInTailPadding)
+{
+	vif1Reset();
+	vif1Regs.cycle.cl = vif1Regs.cycle.wl = 1;
+	vif1Regs.num = 1;
+	vif1.cmd = 0x6C;
+	vif1.pass = 1;
+	vif1.tag.size = 2;
+	vif1.vifpacketsize = 1;
+	nVif[1].bSize = 4096;
+	nVif[1].buffer[4096] = kPad;
+	const u32 word = 0;
+	EXPECT_EQ((nVifUnpack<1, false>(reinterpret_cast<const u8*>(&word))), 1);
+	EXPECT_EQ(nVif[1].buffer[4096], kPad);
+	EXPECT_EQ(nVif[1].bSize, 0u);
+	EXPECT_EQ(vif1.pass, 0);
+	EXPECT_EQ(vif1.cmd, 0);
+	EXPECT_EQ(vif1.tag.size, 0u);
+	EXPECT_EQ(vif1Regs.num, 0u);
+}
 
 TEST_F(VifUnpackSweep, EveryPathMatchesTheRules)
 {
