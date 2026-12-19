@@ -4111,15 +4111,39 @@ void GSDeviceVK::EndPresent()
 		GSTextureVK* const current = static_cast<GSTextureVK*>(GetCurrent());
 		if (m_present_has_new_frame && m_present_geometry.plain && current)
 		{
-			current->TransitionToLayout(cmdbuffer, GSTextureVK::Layout::TransferSrc);
 			GSLsfg::GameFrame frame;
-			frame.image = current->GetImage();
 			const GSVector4i& src = m_present_geometry.src_rect;
 			const GSVector4& draw = m_present_geometry.draw_rect;
-			frame.src[0] = src.x;
-			frame.src[1] = src.y;
-			frame.src[2] = src.z;
-			frame.src[3] = src.w;
+			const ShaderChainSource& chain = GetShaderChainSource();
+			if (chain.tex && chain.out_size.x > 0 && chain.out_size.y > 0)
+			{
+				// The shader chain drew this frame (#1191). Generate from the frame it shaded, all
+				// of it, as the chain took all of it, and have each generated frame shaded the same
+				// way; the present's rect then maps from the shaded frame into the chain's output.
+				GSTextureVK* const unshaded = static_cast<GSTextureVK*>(chain.tex);
+				unshaded->TransitionToLayout(cmdbuffer, GSTextureVK::Layout::TransferSrc);
+				frame.image = unshaded->GetImage();
+				frame.src[2] = unshaded->GetWidth();
+				frame.src[3] = unshaded->GetHeight();
+				frame.shade = true;
+				frame.shade_size[0] = static_cast<u32>(chain.out_size.x);
+				frame.shade_size[1] = static_cast<u32>(chain.out_size.y);
+				const float sx = static_cast<float>(chain.out_size.x) / static_cast<float>(current->GetWidth());
+				const float sy = static_cast<float>(chain.out_size.y) / static_cast<float>(current->GetHeight());
+				frame.shade_src[0] = static_cast<float>(src.x) * sx;
+				frame.shade_src[1] = static_cast<float>(src.y) * sy;
+				frame.shade_src[2] = static_cast<float>(src.z) * sx;
+				frame.shade_src[3] = static_cast<float>(src.w) * sy;
+			}
+			else
+			{
+				current->TransitionToLayout(cmdbuffer, GSTextureVK::Layout::TransferSrc);
+				frame.image = current->GetImage();
+				frame.src[0] = src.x;
+				frame.src[1] = src.y;
+				frame.src[2] = src.z;
+				frame.src[3] = src.w;
+			}
 			frame.draw[0] = draw.x;
 			frame.draw[1] = draw.y;
 			frame.draw[2] = draw.z;
@@ -6166,8 +6190,15 @@ bool GSDeviceVK::DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex)
 
 		// create() invalidates `preset` unconditionally ("the shader preset is
 		// immediately invalidated"), so it must NOT be freed afterwards on either path.
+		// librashader frees what a frame() call recorded frames_in_flight calls later. Frame
+		// generation also runs the chain once per generated frame, up to three more calls per
+		// vsync, some in one command buffer, so the default of three would free objects a pending
+		// command buffer still uses. Sixteen covers four calls a vsync over four vsyncs in flight.
+		filter_chain_vk_opt_t opt = {};
+		opt.version = LIBRASHADER_CURRENT_VERSION;
+		opt.frames_in_flight = 16;
 		libra_vk_filter_chain_t chain = nullptr;
-		if (libra_error_t err = libra_vk_filter_chain_create(&preset, vk, nullptr, &chain))
+		if (libra_error_t err = libra_vk_filter_chain_create(&preset, vk, &opt, &chain))
 		{
 			ReportShaderChainError("chain create", err);
 			m_shader_chain_failed = true;
@@ -6241,6 +6272,36 @@ bool GSDeviceVK::DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex)
 	// ring and our NUM_COMMAND_BUFFERS ring advance together. The GL backend is immune
 	// because it executes immediately and has no recorded buffer to go stale.
 	ExecuteCommandBuffer(false);
+	return true;
+#endif
+}
+
+bool GSDeviceVK::ShadeGeneratedFrame(VkCommandBuffer cmd, VkImage in, VkFormat in_format, u32 in_w, u32 in_h,
+	VkImage out, VkFormat out_format, u32 out_w, u32 out_h)
+{
+#ifndef ARMSX2_HAS_LIBRASHADER
+	return false;
+#else
+	// Only the chain the real frame just ran through: loading or switching a preset is
+	// DoApplyShaderChain's job, on the GS's own frame.
+	if (!m_shader_chain || m_shader_chain_failed || m_shader_chain_preset != GSConfig.ShaderChainPreset)
+		return false;
+
+	const libra_image_vk_t src = {in, in_format, in_w, in_h};
+	const libra_image_vk_t dst = {out, out_format, out_w, out_h};
+	const libra_viewport_t vp = {0.0f, 0.0f, out_w, out_h};
+	libra_vk_filter_chain_t chain = static_cast<libra_vk_filter_chain_t>(m_shader_chain);
+	if (libra_error_t err = libra_vk_filter_chain_frame(&chain, cmd, m_shader_frame_count, src, dst, &vp, nullptr, nullptr))
+	{
+		// Once: this runs for every generated frame, and the real frames keep their shading.
+		static bool reported = false;
+		if (!std::exchange(reported, true))
+			ReportShaderChainError("generated frame", err);
+		else
+			libra_error_free(&err);
+		return false;
+	}
+	m_shader_frame_count++;
 	return true;
 #endif
 }

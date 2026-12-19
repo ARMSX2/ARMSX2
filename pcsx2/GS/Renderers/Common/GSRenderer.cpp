@@ -162,6 +162,8 @@ void GSRenderer::UpdateRenderFixes()
 template <GSRenderer::MergeMode merge_mode>
 bool GSRenderer::Merge(int field)
 {
+	// Before anything below can reallocate the target it points at or return early.
+	g_gs_device->ClearShaderChainSource();
 	GSVector2i fs(0, 0);
 	GSTexture* tex[3] = { nullptr, nullptr, nullptr };
 	float tex_scale[3] = { 0.0f, 0.0f, 0.0f };

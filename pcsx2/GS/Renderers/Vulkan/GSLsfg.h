@@ -170,6 +170,13 @@ namespace GSLsfg
 		s32 src[4] = {};                ///< the visible area in it: left, top, right, bottom
 		float draw[4] = {};             ///< where the present drew it, in swap chain pixels
 		bool linear = false;            ///< the present's filter: bilinear, else nearest
+		/// The RetroArch shader chain ran on [image] before the present. Each generated frame then
+		/// goes through the chain too, at [shade_size], and [shade_src] of the result is drawn to
+		/// [draw]: the generated frames get their scanlines and masks drawn fresh, as the real one
+		/// did, instead of interpolated.
+		bool shade = false;
+		u32 shade_size[2] = {};
+		float shade_src[4] = {}; ///< left, top, right, bottom, in the chain's output
 	};
 
 	/// Frame generation on the game's own image rather than the finished screen: copies [frame]

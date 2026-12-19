@@ -391,6 +391,12 @@ namespace GSLsfg
 		bool s_captured = false;
 		float s_draw_rect[4] = {};
 		bool s_draw_linear = false;
+		/// The captured frame is the one the RetroArch shader chain ran on (GameFrame::shade): each
+		/// generated frame goes through the chain at s_shade_extent, and s_shade_src of the result is
+		/// what lands on s_draw_rect.
+		bool s_shade = false;
+		VkExtent2D s_shade_extent = {};
+		float s_shade_src[4] = {};
 
 		/// Per-frame resources, ring-buffered.
 		///
@@ -431,6 +437,14 @@ namespace GSLsfg
 			VkDeviceSize overlay_index_bytes = 0;
 			/// Descriptor sets for the overlay's textures, when the device does not push them.
 			VkDescriptorPool overlay_pool = VK_NULL_HANDLE;
+			/// The shader chain's input and output for this slot's generated frames, each exactly
+			/// its size: librashader samples the whole image, so the generated frame (in the top-left
+			/// of a screen-sized image) is copied out first. Remade when a size changes, which is
+			/// safe for the same reason the generation images are per slot.
+			Vulkan::vk::Image shade_in;
+			Vulkan::vk::Image shade_out;
+			VkExtent2D shade_in_extent = {};
+			VkExtent2D shade_out_extent = {};
 		};
 		std::vector<FrameSlot> s_slots;
 		VkCommandPool s_cmd_pool = VK_NULL_HANDLE;
@@ -864,6 +878,7 @@ namespace GSLsfg
 			s_capture.image = Vulkan::vk::Image();
 			s_capture_extent = {};
 			s_captured = false;
+			s_shade = false;
 
 			for (FrameSlot& slot : s_slots)
 			{
@@ -1191,6 +1206,36 @@ namespace GSLsfg
 		return true;
 	}
 
+	namespace
+	{
+		/// [image] at exactly [want], remade when it is another size. Only called once the slot's
+		/// fence has signalled, so an image it replaces is no longer used.
+		bool EnsureShadeImage(Vulkan::vk::Image& image, VkExtent2D& have, VkExtent2D want, VkImageUsageFlags usage)
+		{
+			if (image && have.width == want.width && have.height == want.height)
+				return true;
+			image = Vulkan::vk::Image();
+			have = {};
+			VkImageCreateInfo ici = {};
+			ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+			ici.imageType = VK_IMAGE_TYPE_2D;
+			ici.format = s_format;
+			ici.extent = {want.width, want.height, 1};
+			ici.mipLevels = 1;
+			ici.arrayLayers = 1;
+			ici.samples = VK_SAMPLE_COUNT_1_BIT;
+			ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+			ici.usage = usage;
+			ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+			ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+			image = s_allocator->CreateImage(ici);
+			if (!image)
+				return false;
+			have = want;
+			return true;
+		}
+	} // namespace
+
 	void CaptureGameFrame(VkCommandBuffer cmd, const GameFrame* frame)
 	{
 		s_captured = false;
@@ -1234,6 +1279,9 @@ namespace GSLsfg
 		s_capture_extent = extent;
 		std::copy(std::begin(frame->draw), std::end(frame->draw), s_draw_rect);
 		s_draw_linear = frame->linear;
+		s_shade = frame->shade && frame->shade_size[0] > 0 && frame->shade_size[1] > 0;
+		s_shade_extent = {frame->shade_size[0], frame->shade_size[1]};
+		std::copy(std::begin(frame->shade_src), std::end(frame->shade_src), s_shade_src);
 		s_captured = true;
 	}
 
@@ -1308,6 +1356,13 @@ namespace GSLsfg
 		}
 
 		const bool game_res = captured && PrepareOverlay(slot);
+		// Without its images, the generated frames go out unshaded rather than not at all.
+		const VkImageUsageFlags shade_usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+			VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		const bool shade = game_res && s_shade &&
+			EnsureShadeImage(slot.shade_in, slot.shade_in_extent, s_capture_extent, shade_usage) &&
+			EnsureShadeImage(slot.shade_out, slot.shade_out_extent, s_shade_extent,
+				shade_usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 
 		const VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
 			VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
@@ -1419,6 +1474,30 @@ namespace GSLsfg
 			TransitionImage(slot.cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
 
+			// The shader chain, on the generated frame as on the real one (#1191). The images are
+			// reused for each generated frame of the slot; the barriers wait for all earlier work.
+			bool shaded = false;
+			if (shade)
+			{
+				TransitionImage(slot.cmd, *slot.shade_in, VK_IMAGE_LAYOUT_UNDEFINED,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+				VkImageCopy region = {};
+				region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+				region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+				region.extent = {s_capture_extent.width, s_capture_extent.height, 1};
+				vkCmdCopyImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *slot.shade_in,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+				TransitionImage(slot.cmd, *slot.shade_in, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+				TransitionImage(slot.cmd, *slot.shade_out, VK_IMAGE_LAYOUT_UNDEFINED,
+					VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+				shaded = GSDeviceVK::GetInstance()->ShadeGeneratedFrame(slot.cmd, *slot.shade_in, s_format,
+					s_capture_extent.width, s_capture_extent.height, *slot.shade_out, s_format,
+					s_shade_extent.width, s_shade_extent.height);
+				TransitionImage(slot.cmd, *slot.shade_out, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+			}
+
 			if (game_res)
 			{
 				// Generated at the game's size: blit it into the rectangle the real frame went to, on
@@ -1441,10 +1520,16 @@ namespace GSLsfg
 					VkImageBlit blit = {};
 					blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 					blit.srcOffsets[1] = {static_cast<s32>(s_capture_extent.width), static_cast<s32>(s_capture_extent.height), 1};
+					if (shaded)
+					{
+						// The part of the chain's output the present showed of the real frame.
+						blit.srcOffsets[0] = {edge(s_shade_src[0], s_shade_extent.width), edge(s_shade_src[1], s_shade_extent.height), 0};
+						blit.srcOffsets[1] = {edge(s_shade_src[2], s_shade_extent.width), edge(s_shade_src[3], s_shade_extent.height), 1};
+					}
 					blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 					blit.dstOffsets[0] = {x0, y0, 0};
 					blit.dstOffsets[1] = {x1, y1, 1};
-					vkCmdBlitImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
+					vkCmdBlitImage(slot.cmd, shaded ? *slot.shade_out : *gen.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
 						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, s_draw_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
 				}
 			}

@@ -1823,6 +1823,17 @@ protected:
 	GSTexture* m_current = nullptr;
 	/// Whether the backend holds a chain, so ApplyShaderChain knows there is one to free.
 	bool m_shader_chain_loaded = false;
+	/// The frame the shader chain ran on this vsync, before it was shaded, for frame generation:
+	/// it generates from this and shades each generated frame itself, so the chain's scanlines and
+	/// masks are drawn onto every frame instead of being interpolated. [out_size] is the size the
+	/// chain drew at (below 100% Shader Resolution, smaller than the shaded GetCurrent()). Set by
+	/// ApplyShaderChain, cleared by every Merge that doesn't run the chain.
+	struct ShaderChainSource
+	{
+		GSTexture* tex = nullptr;
+		GSVector2i out_size = GSVector2i(0, 0);
+	};
+	ShaderChainSource m_chain_source;
 	GSTexture* m_cas = nullptr;
 	GSTexture* m_mfx_output = nullptr; ///< MetalFX spatial upscale destination (Metal backend).
 	GSTexture* m_fsr1_easu = nullptr; ///< FSR1 EASU output, at display size; RCAS reads it back.
@@ -2095,6 +2106,9 @@ public:
 	__fi bool IsPresentThrottleAllowed() const { return m_allow_present_throttle; }
 
 	__fi GSTexture* GetCurrent() const { return m_current; }
+	/// See m_chain_source. tex is null when the chain did not run on this vsync's frame.
+	__fi const ShaderChainSource& GetShaderChainSource() const { return m_chain_source; }
+	__fi void ClearShaderChainSource() { m_chain_source = {}; }
 	__fi GSTexture* GetMAD() const { return m_mad; }
 	
 	void Recycle(GSTexture* t);

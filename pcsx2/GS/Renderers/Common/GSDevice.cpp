@@ -1469,6 +1469,7 @@ void GSDevice::ClearCurrent()
 	m_target_tmp = nullptr;
 	m_shader_chain_in = nullptr;
 	m_shader_chain_out = nullptr;
+	m_chain_source = {};
 	m_cas = nullptr;
 	m_mfx_output = nullptr;
 	m_fsr1_easu = nullptr;
@@ -1631,6 +1632,9 @@ bool GSDevice::ApplyShaderChain(const GSVector2i& output_size)
 		StretchRect(chain_out, dTex, ShaderConvert::COPY, Biln);
 
 	m_shader_chain_loaded = true;
+	// Frame generation reads the unshaded frame. Nothing writes it again before this vsync's
+	// present: the ping-pong above drew into the other target.
+	m_chain_source = {m_current, GSVector2i(chain_out->GetWidth(), chain_out->GetHeight())};
 	m_current = dTex;
 	return true;
 }
