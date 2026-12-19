@@ -400,15 +400,17 @@ internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = fals
     // str() is @Composable; valueFormatter is a plain lambda, so resolve up-front.
     val offLabel = str("savestate.autoSaveInterval.off")
     val everyLabel = str("savestate.autoSaveInterval.every")
+    if (!advanced) {
+        ToggleRow("save.opt.autoSave", str("pause.saveExit"), autoSave) { value ->
+            autoSave = value
+            prefs.edit().putBoolean("autoSaveOnExit", value).apply()
+        }
+        return
+    }
     GlassPanel(modifier = modifier, contentPadding = 12.dp) {
         Column {
             Text(str("savestate.auto.scope"), style = MaterialTheme.typography.titleSmall)
-            if (!advanced) ToggleRow("save.opt.autoSave", str("savestate.autoSaveOnExit"), autoSave) { value ->
-                autoSave = value
-                prefs.edit().putBoolean("autoSaveOnExit", value).apply()
-            }
-            Spacer(Modifier.height(6.dp))
-            if (advanced) ToggleRow("save.opt.autoLoad", str("savestate.autoLoadOnBoot"), autoLoad) { value ->
+            ToggleRow("save.opt.autoLoad", str("savestate.autoLoadOnBoot"), autoLoad) { value ->
                 autoLoad = value
                 prefs.edit().putBoolean("autoLoadOnBoot", value).apply()
             }
@@ -416,7 +418,7 @@ internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = fals
             // Writes the SAME autosave slot the two toggles above use, so a crash and a
             // clean exit leave the state in one predictable place and the numbered slots
             // stay yours.
-            if (!advanced) IntSliderRow(
+            IntSliderRow(
                 label = str("savestate.autoSaveInterval.label"),
                 value = interval,
                 min = 0,
@@ -435,7 +437,7 @@ internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = fals
             Spacer(Modifier.height(6.dp))
             // How many autosaves the two kinds above leave, the newest and the ones before it: an
             // autosave written just before a death should not be the only one.
-            if (advanced) IntSliderRow(
+            IntSliderRow(
                 label = str("savestate.autosaveKeep.label"),
                 value = keep,
                 min = 1,

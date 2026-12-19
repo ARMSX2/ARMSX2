@@ -2738,6 +2738,14 @@ private val BASE_EN: Map<String, String> = mapOf(
  * The canonical English table. The frame-generation strings live in I18nLsfg.kt.
  */
 private val PAUSE_EN = mapOf(
+    "pause.saveExit" to "Auto-save on exit · All games",
+    "pause.managePacks" to "Manage texture packs",
+    "pause.manageShaders" to "Manage RetroArch shaders",
+    "pause.signIn" to "Sign in to RetroAchievements",
+    "pause.signedOut" to "Sign in to track achievements and earn points for this game.",
+    "pause.raOptions" to "Account and achievement settings",
+    "pause.offsetHint" to "Shift the texture left or up by a fraction of a texel. Use All Settings for finer adjustments.",
+    "pause.tuningResults" to "Automatic tuning changes",
     "pause.game" to "Game",
     "pause.display" to "Display",
     "pause.fixes" to "Fixes",

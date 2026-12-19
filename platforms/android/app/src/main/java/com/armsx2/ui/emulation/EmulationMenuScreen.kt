@@ -1022,7 +1022,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
 
 @Composable
 private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    SectionCard(str("tab.overlay"), onTitleLongPress = { SessionOrder.startArranging() }) {
+    com.armsx2.ui.settings.CollapsibleSection(str("tab.overlay")) {
         // #357: the pause button replaced the settings cog, so it's front-and-centre here. This is
         // "tap to reveal", NOT show/hide: on = the glyph stays hidden until you tap its top-right
         // corner, which surfaces it. Either way that corner always opens this menu, so unlike the
@@ -1049,7 +1049,7 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Custom) {
             com.armsx2.ui.settings.CustomOverlayRows(InGameOverlay.settingsState)
         }
-        if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Off) return@SectionCard
+        if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Off) return@CollapsibleSection
         com.armsx2.ui.settings.IntSliderRow(
             label = str("overlay.osdSize.label"),
             value = state.settings.osd.osdScale,
@@ -1109,13 +1109,12 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
 @Composable
 private fun GameTools(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     val settings = state.settings
-    com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
-    SectionCard(str("pause.tools")) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CompactAction(str("memcard.title"), "▤", Modifier.weight(1f), viewModel::openMemcard)
-            CompactAction(str("patches.dialog.patchesAndCheats"), "✦", Modifier.weight(1f), viewModel::openPatches)
-        }
-        Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CompactAction(str("memcard.title"), "▤", Modifier.weight(1f), viewModel::openMemcard)
+        CompactAction(str("patches.dialog.patchesAndCheats"), "✦", Modifier.weight(1f), viewModel::openPatches)
+    }
+    SectionCard(str("tab.audio")) {
+        com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
         // Volume and Mute: the same two settings as All Settings › Audio. Both apply instantly
         // (applyTo's direct setters).
         com.armsx2.ui.settings.IntSliderRow(
@@ -1130,46 +1129,17 @@ private fun GameTools(state: EmulationMenuUiState, viewModel: EmulationMenuViewM
         MenuSwitchRow(str("audio.mute.label"), settings.audio.audioMuted, field = "audioMuted") {
             viewModel.updateSettings { current -> current.copy(audio = current.audio.copy(audioMuted = it)) }
         }
-        MenuSwitchRow(
-            if (state.hardcore) str("patches.cheats.labelHardcore") else str("patches.cheats.label"),
-            settings.emuCore.enableCheats && !state.hardcore,
-            enabled = !state.hardcore,
-            field = "enableCheats",
-        ) {
-            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableCheats = it)) }
-        }
-        MenuSwitchRow(str("patches.widescreen.label"), settings.emuCore.enableWideScreenPatches, field = "enableWideScreenPatches") {
-            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableWideScreenPatches = it)) }
-        }
-        MenuSwitchRow(str("patches.noInterlacing.label"), settings.emuCore.enableNoInterlacingPatches, field = "enableNoInterlacingPatches") {
-            viewModel.updateSettings { current -> current.copy(emuCore = current.emuCore.copy(enableNoInterlacingPatches = it)) }
-        }
     }
 }
 
 @Composable
 internal fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
-    // RetroAchievements on or off, saved in the menu's scope: for this game when one is running,
-    // which is the point -- it can be off globally and on for the games you want it in. The core
-    // starts or stops it live (Achievements::UpdateSettings), no restart.
-    MenuSwitchRow(
-        str(if (com.armsx2.ui.InGameOverlay.settingsScope.value == com.armsx2.config.SettingsScope.Game)
-            "ra.enable.thisGame" else "ra.enable.label"),
-        state.settings.emuCore.achievements.enabled,
-        field = "achievementsEnabled",
-    ) { on -> viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(enabled = on))) } }
-    Spacer(Modifier.height(4.dp))
-    MenuSwitchRow(
-        str("ra.options.unlockNotifications"),
-        state.settings.emuCore.achievements.notifications,
-        field = "achievementsNotifications",
-    ) { on ->
-        viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(notifications = on))) }
+    if (!state.raLoggedIn) {
+        Text(str("pause.signedOut"), style = MaterialTheme.typography.bodyMedium)
+        CompactAction(str("pause.signIn"), "★", Modifier.fillMaxWidth(), viewModel::openAchievements)
+        return
     }
-    // Gateway to the full RetroAchievements screen (unlock list + presentation options).
-    CompactAction(str("ra.viewAchievements"), "★", Modifier.fillMaxWidth(), viewModel::openAchievements)
-    Spacer(Modifier.height(4.dp))
-    SectionCard("RetroAchievements") {
+    Column(Modifier.fillMaxWidth()) {
         // Signed-in account: avatar + name + both point totals (hardcore / softcore).
         if (state.raUserName.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1218,17 +1188,36 @@ internal fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationM
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    com.armsx2.ui.settings.CollapsibleSection(str("ra.options.header"), initiallyExpanded = !state.settings.emuCore.achievements.enabled) {
+        CompactAction(str("pause.raOptions"), "⚙", Modifier.fillMaxWidth(), viewModel::openAchievements)
+        // RetroAchievements on or off, saved in the menu's scope: for this game when one is running,
+        // which is the point -- it can be off globally and on for the games you want it in. The core
+        // starts or stops it live (Achievements::UpdateSettings), no restart.
+        MenuSwitchRow(
+            str(if (com.armsx2.ui.InGameOverlay.settingsScope.value == com.armsx2.config.SettingsScope.Game)
+                "ra.enable.thisGame" else "ra.enable.label"),
+            state.settings.emuCore.achievements.enabled,
+            field = "achievementsEnabled",
+        ) { on -> viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(enabled = on))) } }
+        if (!state.settings.emuCore.achievements.enabled) return@CollapsibleSection
+        Spacer(Modifier.height(4.dp))
+        MenuSwitchRow(
+            str("ra.options.unlockNotifications"),
+            state.settings.emuCore.achievements.notifications,
+            field = "achievementsNotifications",
+        ) { on ->
+            viewModel.updateSettings { it.copy(emuCore = it.emuCore.copy(achievements = it.emuCore.achievements.copy(notifications = on))) }
+        }
         Spacer(Modifier.height(8.dp))
         MenuSwitchRow(
-            str(if (state.hardcore) "ra.mode.hardcore" else "ra.mode.casual"),
+            str("ra.mode.hardcore"),
             state.hardcore,
             enabled = state.hardcore || (state.raUserName.isNotBlank() && state.settings.emuCore.achievements.enabled),
             onCheckedChange = { viewModel.requestToggleHardcore() },
         )
     }
-    // Inline unlock list, right below the hardcore toggle — no need to open the full
-    // screen (it's still available via the button above). A game with bonus sets shows one set
-    // at a time under its own tab, the game's own first, as the full screen does.
+    if (!state.settings.emuCore.achievements.enabled) return
     val subsets = state.achievementSubsets
     var subset by rememberSaveable(subsets.joinToString { it.id.toString() }) { mutableStateOf(subsets.firstOrNull()?.id ?: 0) }
     if (subsets.size > 1) {

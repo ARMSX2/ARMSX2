@@ -7,24 +7,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.platform.LocalContext
 import com.armsx2.i18n.str
-import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.settings.IntSliderRow
 import com.armsx2.ui.settings.VulkanDriverPicker
-import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
 internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     val settings = state.settings
-    val context = LocalContext.current
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
-    DisplayHeading("pause.rendering")
-    if (vulkan) VulkanDriverPicker(settings) { id ->
-        viewModel.updateSettings { it.copy(output = it.output.copy(customDriverId = id)) }
-    }
     if (settings.output.renderer != "software") {
+        PauseHeading("pause.rendering")
         HorizontalOptions(
             title = str("renderer.upscale.label"),
             // Share the full settings-tab list so the sub-native 0.25/0.5/0.75/Native
@@ -35,22 +28,8 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
             field = "upscaleFloat",
             description = str("display.upscaleHint"),
         )
-        // Custom internal resolution, same control as the settings tab — the quick menu only offered
-        // the preset steps, so a value between them (or set per-game) could be neither seen nor
-        // changed from in-game. Percentage of native: 107% is roughly true 480p height.
-        com.armsx2.ui.settings.IntSliderRow(
-            label = str("renderer.upscale.customScale"),
-            value = (settings.output.upscaleFloat * 100f).roundToInt().coerceIn(25, 800),
-            min = 25,
-            max = 800,
-            description = str("renderer.upscale.customScale.description"),
-            valueFormatter = { "$it%" },
-            onReset = { viewModel.setUpscale(1.0f) },
-            onChange = { pct -> viewModel.setUpscale(pct / 100f) },
-            field = "upscaleFloat",
-        )
     }
-    DisplayHeading("pause.picture")
+    PauseHeading("pause.picture")
     HorizontalOptions(
         title = str("renderer.displayMode.label"),
         options = listOf(
@@ -86,7 +65,7 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
         field = "displayBilinear",
     )
     if (settings.output.renderer != "software") {
-        DisplayHeading("pause.accuracy")
+        PauseHeading("pause.accuracy")
         HorizontalOptions(
             title = str("renderer.blendingAccuracy.label"),
             options = listOf("Minimum", "Basic", "Medium", "High", str("fixes.opt.full"), str("fixes.opt.max")).mapIndexed { index, label -> index to label },
@@ -107,17 +86,16 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
             description = str("display.readbackHint"),
         )
     }
-    val serial = MainActivityRuntime.currentGame.value?.serial
-    val packInstalled = remember(serial) {
-        serial != null && File(MainActivityRuntime.assetCopyRoot(context), "textures/$serial/replacements").list()?.isNotEmpty() == true
-    }
-    if (packInstalled || settings.graphics.loadTextureReplacements) TexturePackLoad(state, viewModel)
+    CompactAction(str("pause.managePacks"), "▣", Modifier.fillMaxWidth(), viewModel::openTextures)
     if (vulkan) {
         com.armsx2.ui.settings.ShaderPresetControl(settings) { updated ->
             viewModel.updateSettings { it.copy(graphics = it.graphics.copy(
                 shaderChainEnabled = updated.graphics.shaderChainEnabled,
                 shaderChainPreset = updated.graphics.shaderChainPreset,
             )) }
+        }
+        com.armsx2.ui.settings.CollapsibleSection(str("pause.manageShaders")) {
+            com.armsx2.ui.common.ShaderManagerSection()
         }
     }
     run {
@@ -173,6 +151,9 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
             }
         }
     }
+    if (vulkan) VulkanDriverPicker(settings) { id ->
+        viewModel.updateSettings { it.copy(output = it.output.copy(customDriverId = id)) }
+    }
 }
 
 @Composable
@@ -201,10 +182,11 @@ internal fun TexturePackControls(state: EmulationMenuUiState, viewModel: Emulati
 @Composable
 internal fun CardboardControls(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     val settings = state.settings
-    MenuSwitchRow(str("renderer.vr.label"), settings.output.vrSideBySide, field = "vrSideBySide") {
+    MenuSwitchRow(str("pause.vr"), settings.output.vrSideBySide, field = "vrSideBySide") {
         viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrSideBySide = it)) }
     }
     if (settings.output.vrSideBySide) {
+        androidx.compose.material3.Text(str("pause.vr.help"))
         com.armsx2.ui.settings.IntSliderRow(
             label = str("renderer.vr.size"),
             value = settings.output.vrSize,
@@ -231,7 +213,7 @@ internal fun CardboardControls(state: EmulationMenuUiState, viewModel: Emulation
 }
 
 @Composable
-private fun DisplayHeading(key: String) {
+internal fun PauseHeading(key: String) {
     androidx.compose.material3.Text(
         str(key),
         style = androidx.compose.material3.MaterialTheme.typography.titleSmall,

@@ -206,11 +206,21 @@ fun PerformanceTab(state: MutableState<Settings>) {
 
 
 @Composable
-internal fun SpeedGameRows(state: MutableState<Settings>, deviceClocks: @Composable () -> Unit = {}) {
+private fun SpeedGroup(key: String, quick: Boolean, content: @Composable () -> Unit) {
+    if (quick) {
+        com.armsx2.ui.emulation.PauseHeading(key)
+        Column { content() }
+    } else {
+        CollapsibleSection(str(key), initiallyExpanded = true, content = content)
+    }
+}
+
+@Composable
+internal fun SpeedGameRows(state: MutableState<Settings>, quick: Boolean = false, deviceClocks: @Composable () -> Unit = {}) {
     val s = state.value
     fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
 
-    CollapsibleSection(str("speed.gamePerformance"), initiallyExpanded = true) {
+    SpeedGroup("speed.gamePerformance", quick) {
         ToggleRow(
             label = str("speed.automaticTuning"),
             value = s.emuCore.autoTune,
@@ -225,7 +235,7 @@ internal fun SpeedGameRows(state: MutableState<Settings>, deviceClocks: @Composa
             field = "panelSync",
         ) { apply(s.copy(display = s.display.copy(panelSync = it))) }
     }
-    CollapsibleSection(str("speed.eeTiming"), initiallyExpanded = true) {
+    SpeedGroup("speed.eeTiming", quick) {
             IntSliderRow(
                 label = str("perf.eeCycleRate.label"),
                 value = s.cpu.eeCycleRate,
@@ -258,9 +268,8 @@ internal fun SpeedGameRows(state: MutableState<Settings>, deviceClocks: @Composa
                 field = "eeCycleSkip",
             )
     }
-    AutoTuneSection(state)
     deviceClocks()
-    CollapsibleSection(str("speed.threads"), initiallyExpanded = true) {
+    SpeedGroup("speed.threads", quick) {
             SegmentedRow(
                 label = str("renderer.gsBackThread.label"),
                 options = threadChoiceOptions(),
@@ -284,6 +293,7 @@ internal fun SpeedGameRows(state: MutableState<Settings>, deviceClocks: @Composa
             ) { apply(s.copy(cpu = s.cpu.copy(iopThreadChoice = it))) }
             ToggleRow(str("perf.hack.vuAot"), s.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") { apply(s.copy(cpu = s.cpu.copy(vuAot = it))) }
     }
+    AutoTuneSection(state)
 }
 
 @Composable

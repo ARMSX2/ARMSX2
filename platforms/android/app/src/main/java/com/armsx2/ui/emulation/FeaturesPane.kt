@@ -41,12 +41,17 @@ internal fun FeaturesPane(state: EmulationMenuUiState, viewModel: EmulationMenuV
         }
     }
     if (feature == null) {
-        PauseFeature.entries.forEach { page ->
+        PauseFeature.entries.takeWhile { it != PauseFeature.SecondScreen }.forEach { page ->
+            if (page == PauseFeature.Achievements && !state.raLoggedIn) {
+                CompactAction(str("pause.signIn"), page.glyph, Modifier.fillMaxWidth(), viewModel::openAchievements)
+                return@forEach
+            }
             CompactAction(str(page.titleKey), page.glyph, Modifier.fillMaxWidth()) {
                 last = page.ordinal
                 viewModel.showFeature(page)
             }
         }
+        FeatureSwitches(state, viewModel)
         return
     }
 
@@ -56,25 +61,22 @@ internal fun FeaturesPane(state: EmulationMenuUiState, viewModel: EmulationMenuV
         PauseFeature.Achievements -> AchievementsPane(state, viewModel)
         PauseFeature.RemotePlay -> com.armsx2.remoteplay.RemotePlayHostPanel()
         PauseFeature.Network -> com.armsx2.ui.settings.NetworkPlaySection(InGameOverlay.settingsState)
-        PauseFeature.SecondScreen -> {
-            val app = LocalContext.current.applicationContext
-            MenuSwitchRow(str("secondScreen.label"), SecondScreen.enabled.value) { SecondScreen.set(app, it) }
-            if (SecondScreen.enabled.value) {
-                MenuSwitchRow(str("secondScreen.moveOsd"), SecondScreen.moveOsd.value) { SecondScreen.setMoveOsd(it) }
-            }
-        }
-        PauseFeature.Tv -> {
-            MenuSwitchRow(str("tvmode.label"), TvMode.enabled.value) { TvMode.setEnabled(it) }
-            Text(str("tvmode.desc"), style = MaterialTheme.typography.bodySmall)
-            if (TvMode.active.value || TvMode.appOnTv) {
-                CompactAction(str("tvmode.playHere"), "↩", Modifier.fillMaxWidth(), TvMode::playOnHandheld)
-            }
-        }
-        PauseFeature.Cardboard -> {
-            Text(str("pause.vr.help"), style = MaterialTheme.typography.bodySmall)
-            CardboardControls(state, viewModel)
-        }
+        PauseFeature.SecondScreen, PauseFeature.Tv, PauseFeature.Cardboard -> FeatureSwitches(state, viewModel)
     }
+}
+
+@Composable
+private fun FeatureSwitches(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+    val app = LocalContext.current.applicationContext
+    MenuSwitchRow(str("pause.second"), SecondScreen.enabled.value) { SecondScreen.set(app, it) }
+    if (SecondScreen.enabled.value) {
+        MenuSwitchRow(str("secondScreen.moveOsd"), SecondScreen.moveOsd.value) { SecondScreen.setMoveOsd(it) }
+    }
+    MenuSwitchRow(str("pause.tv"), TvMode.enabled.value) { TvMode.setEnabled(it) }
+    if (TvMode.active.value || TvMode.appOnTv) {
+        CompactAction(str("tvmode.playHere"), "↩", Modifier.fillMaxWidth(), TvMode::playOnHandheld)
+    }
+    CardboardControls(state, viewModel)
 }
 
 @Composable

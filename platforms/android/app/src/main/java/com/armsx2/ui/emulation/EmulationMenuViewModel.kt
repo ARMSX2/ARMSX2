@@ -43,6 +43,7 @@ data class EmulationMenuUiState(
     val pendingHardcore: Boolean? = null,
     val achievementSummary: String = I18n.get("ra.status.noAchievements.title"),
     // RA account line for the pause-menu panel (empty / 0 when not logged in).
+    val raLoggedIn: Boolean = false,
     val raUserName: String = "",
     val raScore: Long = 0,
     val raSoftcoreScore: Long = 0,
@@ -96,6 +97,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
             multitapEnabled = ControllerMappings.multitapEnabled(),
             hardcore = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false),
             achievementSummary = summary,
+            raLoggedIn = raRoot?.optBoolean("loggedIn") == true,
             raUserName = raRoot?.optString("userName").orEmpty(),
             raScore = (raRoot?.optLong("score") ?: 0L).coerceAtLeast(0),
             raSoftcoreScore = (raRoot?.optLong("softcoreScore") ?: 0L).coerceAtLeast(0),

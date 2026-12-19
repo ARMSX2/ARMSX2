@@ -36,7 +36,8 @@ internal fun QuickFixes(state: MutableState<Settings>) {
     fun apply(updated: Settings) = InGameOverlay.saveSettings(updated)
     Column(Modifier.fillMaxWidth()) {
         GameDbSection(state, editable = false)
-        CollapsibleSection(str("fixes.quick.upscaling")) {
+        com.armsx2.ui.emulation.PauseHeading("fixes.quick.upscaling")
+        Column {
             SegmentedRow(
                 label = str("fixes.halfPixelOffset.label"),
                 options = listOf(str("fixes.opt.off"), str("fixes.opt.normal"), str("fixes.opt.special"), str("fixes.opt.aggr"), str("fixes.opt.native"), str("fixes.opt.nwTex")),
@@ -55,9 +56,16 @@ internal fun QuickFixes(state: MutableState<Settings>) {
                 field = "roundSprite",
             )
             SettingsDivider()
-            TextureOffsetSection(state)
+            HelpText(str("pause.offsetHint"))
+            OffsetPresets("textureOffsetX", str("fixes.textureOffsetX.label"), s.hwFixes.textureOffsetX) {
+                apply(s.copy(hwFixes = s.hwFixes.copy(textureOffsetX = it)))
+            }
+            OffsetPresets("textureOffsetY", str("fixes.textureOffsetY.label"), s.hwFixes.textureOffsetY) {
+                apply(s.copy(hwFixes = s.hwFixes.copy(textureOffsetY = it)))
+            }
         }
-        CollapsibleSection(str("fixes.quick.interlacing")) {
+        com.armsx2.ui.emulation.PauseHeading("fixes.quick.interlacing")
+        Column {
             SegmentedGridRow(
                 label = str("renderer.deinterlacing.label"),
                 options = listOf(
@@ -78,7 +86,9 @@ internal fun QuickFixes(state: MutableState<Settings>) {
                 field = "disableInterlaceOffset",
             ) { apply(s.copy(display = s.display.copy(disableInterlaceOffset = it))) }
         }
-        ClampingSection(state)
+        com.armsx2.ui.emulation.PauseHeading("fixes.quick.clamping")
+        HelpText(str("fixes.clamp.warning"))
+        SpeedClampingRows(state)
     }
 }
 
@@ -681,6 +691,22 @@ private fun ClampingSection(state: MutableState<Settings>) {
     }
 }
 
+// The renderer subtracts thousandths of a texel. Keep existing custom values selectable.
+private fun offsetLabel(value: Int): String = (value / 1000.0).toString()
+
+@Composable
+private fun OffsetPresets(field: String, label: String, current: Int, change: (Int) -> Unit) {
+    val values = (listOf(0, 1, 125, 250, 500, 1000) + current).distinct().sorted()
+    SegmentedGridRow(
+        label = label,
+        options = values.map(::offsetLabel),
+        selectedIndex = values.indexOf(current),
+        columns = 3,
+        field = field,
+        onChange = { change(values[it]) },
+    )
+}
+
 @Composable
 private fun TextureOffsetSection(state: MutableState<Settings>) {
     val s = state.value
@@ -691,6 +717,7 @@ private fun TextureOffsetSection(state: MutableState<Settings>) {
             value = s.hwFixes.textureOffsetX.coerceIn(0, 1000),
             min = 0,
             max = 1000,
+            valueFormatter = ::offsetLabel,
             description = str("fixes.textureOffsetX.desc"),
             onChange = { apply(s.copy(hwFixes = s.hwFixes.copy(textureOffsetX = it))) },
             field = "textureOffsetX",
@@ -701,6 +728,7 @@ private fun TextureOffsetSection(state: MutableState<Settings>) {
             value = s.hwFixes.textureOffsetY.coerceIn(0, 1000),
             min = 0,
             max = 1000,
+            valueFormatter = ::offsetLabel,
             description = str("fixes.textureOffsetY.desc"),
             onChange = { apply(s.copy(hwFixes = s.hwFixes.copy(textureOffsetY = it))) },
             field = "textureOffsetY",

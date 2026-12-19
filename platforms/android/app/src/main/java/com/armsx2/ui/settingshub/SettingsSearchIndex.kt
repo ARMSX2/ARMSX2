@@ -307,6 +307,8 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("pad.gesture.section", true, SettingsCategory.Controls, listOf("pad.gesture.section")),
     SettingsSearchEntry("hotkeys.backOpensMenu.label", true, SettingsCategory.Hotkeys),
     SettingsSearchEntry("app.language", true, SettingsCategory.General, focusId = "app.language"),
+    SettingsSearchEntry("savestate.autoSaveInterval.label", true, SettingsCategory.General,
+        listOf("savestate.settings.advanced")),
     SettingsSearchEntry("savestate.autoLoadOnBoot", true, SettingsCategory.General,
         listOf("savestate.settings.advanced"), focusId = "save.opt.autoLoad"),
     SettingsSearchEntry("savestate.autosaveKeep.label", true, SettingsCategory.General,
