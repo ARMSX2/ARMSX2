@@ -2511,7 +2511,7 @@
  "perf.lsfg.performance.label": "Mode Performa",
  "perf.lsfg.performance.description": "LSFG 3.1: memakai shader interpolasi 3.1p yang lebih ringan. LSFG 4: melacak gerakan pada ukuran lebih kecil, dengan satu level gerakan lebih sedikit. Lebih ringan bagi GPU di kedua kasus, sedikit lebih lembut pada gerakan cepat. LSFG 3.1 mengabaikannya jika Lossless.dll Anda terlalu lama untuk menyertakan 3.1p.",
  "perf.lsfg.fp16.label": "Presisi Setengah",
- "perf.lsfg.fp16.description": "Memakai shader presisi setengah (fp16), yang sering dijalankan jauh lebih cepat oleh GPU ponsel. Beberapa driver menangani fp16 dengan buruk: jika frame yang dibuat terlihat salah, matikan ini. Menyalakannya berlaku saat game berikutnya dimulai, dan overlay performa menampilkan fp16 selama dipakai.",
+ "perf.lsfg.fp16.description": "Memakai shader presisi setengah (fp16), yang sering dijalankan jauh lebih cepat oleh GPU ponsel. Hanya file Lossless.dll dari sebelum Lossless Scaling 3.3 yang menyertakannya; dengan file yang lebih baru, pembuatan frame berjalan dengan presisi penuh dan pengaturan ini tidak berpengaruh. Beberapa driver menangani fp16 dengan buruk: jika frame yang dibuat terlihat salah, matikan ini. Menyalakannya berlaku saat game berikutnya dimulai, dan overlay performa menampilkan fp16 selama dipakai.",
  "perf.lsfg.adaptive.label": "Pengaturan frame adaptif",
  "perf.lsfg.adaptive.description": "Mengubah jumlah frame yang dibuat untuk menjaga laju tampilan tetap stabil, alih-alih selalu mengalikan dengan jumlah yang sama. Paling membantu pada game yang naik turun antara 60 dan 30 fps, di mana pengali tetap membuat setiap transisi terlihat. Menargetkan refresh rate layar Anda.",
  "perf.lsfg.flowScale.label": "Detail Gerakan",

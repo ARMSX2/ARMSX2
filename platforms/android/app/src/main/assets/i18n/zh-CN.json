@@ -2511,7 +2511,7 @@
  "perf.lsfg.performance.label": "性能模式",
  "perf.lsfg.performance.description": "LSFG 3.1：使用更轻量的 3.1p 插值着色器。LSFG 4：以更小的尺寸跟踪运动，并减少一个运动层级。两种情况下 GPU 开销都更低，快速运动时略显柔和。如果你的 Lossless.dll 太旧、不含 3.1p，LSFG 3.1 会忽略此选项。",
  "perf.lsfg.fp16.label": "半精度",
- "perf.lsfg.fp16.description": "使用半精度 (fp16) 着色器，手机 GPU 运行它们通常快得多。部分驱动对 fp16 处理不佳：如果生成的帧看起来不对，请关闭此项。开启后在下次启动游戏时生效，使用期间性能叠加层会显示 fp16。",
+ "perf.lsfg.fp16.description": "使用半精度 (fp16) 着色器，手机 GPU 运行它们通常快得多。只有 Lossless Scaling 3.3 之前的 Lossless.dll 包含它们；使用更新的文件时，帧生成以全精度运行，此设置不起作用。部分驱动对 fp16 处理不佳：如果生成的帧看起来不对，请关闭此项。开启后在下次启动游戏时生效，使用期间性能叠加层会显示 fp16。",
  "perf.lsfg.adaptive.label": "自适应帧节奏",
  "perf.lsfg.adaptive.description": "调整生成的帧数以保持屏幕上的帧率稳定，而不是总以相同倍数增加。对在 60 与 30 fps 之间波动的游戏帮助最大，固定倍数会让每次切换都很明显。以屏幕刷新率为目标。",
  "perf.lsfg.flowScale.label": "运动细节",

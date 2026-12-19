@@ -2511,7 +2511,7 @@
  "perf.lsfg.performance.label": "Chế độ hiệu năng",
  "perf.lsfg.performance.description": "LSFG 3.1: dùng các shader nội suy 3.1p nhẹ hơn. LSFG 4: theo dõi chuyển động ở kích thước nhỏ hơn, bớt một cấp chuyển động. Cả hai đều nhẹ hơn cho GPU, hơi mềm hơn ở chuyển động nhanh. LSFG 3.1 bỏ qua tùy chọn này nếu Lossless.dll của bạn quá cũ để có 3.1p.",
  "perf.lsfg.fp16.label": "Độ chính xác một nửa",
- "perf.lsfg.fp16.description": "Dùng các shader độ chính xác một nửa (fp16), thường chạy nhanh hơn nhiều trên GPU điện thoại. Một số driver xử lý fp16 kém: nếu khung hình được tạo trông sai, hãy tắt tùy chọn này. Khi bật, nó có hiệu lực từ lần khởi động game tiếp theo, và lớp phủ hiệu năng hiển thị fp16 khi đang dùng.",
+ "perf.lsfg.fp16.description": "Dùng các shader độ chính xác một nửa (fp16), thường chạy nhanh hơn nhiều trên GPU điện thoại. Chỉ các tệp Lossless.dll từ trước Lossless Scaling 3.3 mới có chúng; với tệp mới hơn, tính năng tạo khung hình chạy ở độ chính xác đầy đủ và tùy chọn này không có tác dụng. Một số driver xử lý fp16 kém: nếu khung hình được tạo trông sai, hãy tắt tùy chọn này. Khi bật, nó có hiệu lực từ lần khởi động game tiếp theo, và lớp phủ hiệu năng hiển thị fp16 khi đang dùng.",
  "perf.lsfg.adaptive.label": "Nhịp khung hình thích ứng",
  "perf.lsfg.adaptive.description": "Thay đổi số khung hình được tạo để giữ tốc độ hiển thị ổn định, thay vì luôn nhân với cùng một hệ số. Hữu ích nhất với game dao động giữa 60 và 30 fps, nơi hệ số cố định khiến mọi lần chuyển đổi đều lộ rõ. Nhắm tới tần số quét của màn hình bạn.",
  "perf.lsfg.flowScale.label": "Chi tiết chuyển động",

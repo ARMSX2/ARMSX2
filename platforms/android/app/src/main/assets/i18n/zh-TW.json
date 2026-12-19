@@ -2511,7 +2511,7 @@
  "perf.lsfg.performance.label": "效能模式",
  "perf.lsfg.performance.description": "LSFG 3.1：使用較輕量的 3.1p 補間著色器。LSFG 4：以較小的尺寸追蹤動態，並減少一個動態層級。兩種情況下 GPU 負擔都較低，快速動態時略顯柔和。若你的 Lossless.dll 太舊、不含 3.1p，LSFG 3.1 會忽略此選項。",
  "perf.lsfg.fp16.label": "半精度",
- "perf.lsfg.fp16.description": "使用半精度 (fp16) 著色器，手機 GPU 執行它們通常快得多。部分驅動程式對 fp16 處理不佳：若生成的影格看起來不對，請關閉此項。開啟後會在下次啟動遊戲時生效，使用期間效能疊加層會顯示 fp16。",
+ "perf.lsfg.fp16.description": "使用半精度 (fp16) 著色器，手機 GPU 執行它們通常快得多。只有 Lossless Scaling 3.3 之前的 Lossless.dll 包含它們；使用較新的檔案時，影格生成以全精度執行，此設定不起作用。部分驅動程式對 fp16 處理不佳：若生成的影格看起來不對，請關閉此項。開啟後會在下次啟動遊戲時生效，使用期間效能疊加層會顯示 fp16。",
  "perf.lsfg.adaptive.label": "自適應影格節奏",
  "perf.lsfg.adaptive.description": "調整生成的影格數以維持畫面上的幀率穩定，而不是總以相同倍數增加。對在 60 與 30 fps 之間波動的遊戲幫助最大，固定倍數會讓每次切換都很明顯。以螢幕更新率為目標。",
  "perf.lsfg.flowScale.label": "動態細節",

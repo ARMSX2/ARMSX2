@@ -16,7 +16,7 @@ internal val LSFG_EN: Map<String, String> = mapOf(
     "perf.lsfg.performance.label" to "Performance Mode",
     "perf.lsfg.performance.description" to "LSFG 3.1: use the lighter 3.1p interpolation shaders. LSFG 4: track motion at a smaller size, with one motion level fewer. Cheaper on the GPU either way, slightly softer around fast motion. LSFG 3.1 ignores it if your Lossless.dll is too old to include 3.1p.",
     "perf.lsfg.fp16.label" to "Half Precision",
-    "perf.lsfg.fp16.description" to "Use the half-precision (fp16) shaders, which phone GPUs often run much faster. Some drivers handle fp16 badly: if generated frames look wrong, turn this off. Turning it on takes effect the next time a game starts, and the performance overlay shows fp16 while it is in use.",
+    "perf.lsfg.fp16.description" to "Use the half-precision (fp16) shaders, which phone GPUs often run much faster. Only Lossless.dll files from before Lossless Scaling 3.3 include them; with a newer file, frame generation runs at full precision and this setting has no effect. Some drivers handle fp16 badly: if generated frames look wrong, turn this off. Turning it on takes effect the next time a game starts, and the performance overlay shows fp16 while it is in use.",
     "perf.lsfg.adaptive.label" to "Adaptive frame pacing",
     "perf.lsfg.adaptive.description" to "Vary how many frames are generated to hold a steady on-screen rate, instead of always multiplying by the same amount. Helps most in games that swing between 60 and 30fps, where a fixed multiplier makes every transition visible. Targets your display\u2019s refresh rate.",
     "perf.lsfg.flowScale.label" to "Motion Detail",

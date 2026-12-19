@@ -2513,7 +2513,7 @@
  "perf.lsfg.performance.label": "Modo desempenho",
  "perf.lsfg.performance.description": "LSFG 3.1: usa os shaders de interpolação 3.1p, mais leves. LSFG 4: acompanha o movimento em tamanho menor, com um nível de movimento a menos. Mais barato para a GPU nos dois casos, um pouco mais suave em movimentos rápidos. O LSFG 3.1 ignora isto se o seu Lossless.dll for antigo demais para incluir o 3.1p.",
  "perf.lsfg.fp16.label": "Meia precisão",
- "perf.lsfg.fp16.description": "Usa os shaders de meia precisão (fp16), que GPUs de celular costumam rodar bem mais rápido. Alguns drivers lidam mal com fp16: se os quadros gerados parecerem errados, desative. Ao ativar, vale na próxima vez que um jogo iniciar, e a sobreposição de desempenho mostra fp16 enquanto estiver em uso.",
+ "perf.lsfg.fp16.description": "Usa os shaders de meia precisão (fp16), que GPUs de celular costumam rodar bem mais rápido. Só os Lossless.dll anteriores ao Lossless Scaling 3.3 os incluem; com um arquivo mais novo, a geração de quadros roda em precisão total e esta opção não tem efeito. Alguns drivers lidam mal com fp16: se os quadros gerados parecerem errados, desative. Ao ativar, vale na próxima vez que um jogo iniciar, e a sobreposição de desempenho mostra fp16 enquanto estiver em uso.",
  "perf.lsfg.adaptive.label": "Ritmo de quadros adaptativo",
  "perf.lsfg.adaptive.description": "Varia quantos quadros são gerados para manter uma taxa estável na tela, em vez de sempre multiplicar pelo mesmo valor. Ajuda mais em jogos que oscilam entre 60 e 30 fps, onde um multiplicador fixo deixa cada transição visível. Mira na taxa de atualização da sua tela.",
  "perf.lsfg.flowScale.label": "Detalhe do movimento",

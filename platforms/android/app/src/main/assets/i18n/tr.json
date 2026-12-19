@@ -2511,7 +2511,7 @@
  "perf.lsfg.performance.label": "Performans Modu",
  "perf.lsfg.performance.description": "LSFG 3.1: daha hafif 3.1p ara kare shader'larını kullanır. LSFG 4: hareketi daha küçük boyutta, bir hareket seviyesi eksik takip eder. Her iki durumda da GPU için daha ucuzdur, hızlı harekette biraz daha yumuşaktır. Lossless.dll dosyanız 3.1p içermeyecek kadar eskiyse LSFG 3.1 bunu yok sayar.",
  "perf.lsfg.fp16.label": "Yarı Hassasiyet",
- "perf.lsfg.fp16.description": "Telefon GPU'larının genellikle çok daha hızlı çalıştırdığı yarı hassasiyetli (fp16) shader'ları kullanır. Bazı sürücüler fp16'yı kötü işler: üretilen kareler yanlış görünüyorsa bunu kapatın. Açmak bir sonraki oyun başlatıldığında etkili olur ve performans katmanı kullanımdayken fp16 gösterir.",
+ "perf.lsfg.fp16.description": "Telefon GPU'larının genellikle çok daha hızlı çalıştırdığı yarı hassasiyetli (fp16) shader'ları kullanır. Bunları yalnızca Lossless Scaling 3.3 öncesine ait Lossless.dll dosyaları içerir; daha yeni bir dosyayla kare üretimi tam hassasiyette çalışır ve bu ayarın etkisi olmaz. Bazı sürücüler fp16'yı kötü işler: üretilen kareler yanlış görünüyorsa bunu kapatın. Açmak bir sonraki oyun başlatıldığında etkili olur ve performans katmanı kullanımdayken fp16 gösterir.",
  "perf.lsfg.adaptive.label": "Uyarlanabilir kare zamanlaması",
  "perf.lsfg.adaptive.description": "Her zaman aynı miktarla çarpmak yerine, ekranda sabit bir hız tutmak için üretilen kare sayısını değiştirir. En çok 60 ile 30 fps arasında gidip gelen oyunlarda işe yarar; sabit bir çarpan her geçişi görünür kılar. Ekranınızın yenileme hızını hedefler.",
  "perf.lsfg.flowScale.label": "Hareket Ayrıntısı",

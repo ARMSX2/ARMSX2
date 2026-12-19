@@ -2510,7 +2510,7 @@
  "perf.lsfg.performance.label": "Moda performansê",
  "perf.lsfg.performance.description": "LSFG 3.1: shaderên navberî yên siviktir 3.1p bi kar tîne. LSFG 4: tevgerê bi mezinahiyeke biçûktir dişopîne, bi asteke tevgerê kêmtir. Di her du rewşan de ji bo GPU erzantir e, di tevgera bilez de hinekî nermtir. Heke Lossless.dll ya te ji bo 3.1p pir kevn be, LSFG 3.1 wê paşguh dike.",
  "perf.lsfg.fp16.label": "Nîv-rastî",
- "perf.lsfg.fp16.description": "Shaderên nîv-rastiyê (fp16) bi kar tîne, ku GPUyên telefonê pir caran wan gelek zûtir dixebitînin. Hin ajokar fp16 xirab bi rê ve dibin: heke çarçoveyên çêkirî xelet xuya dikin, vê vemirîne. Vêxistin di destpêkirina lîstikê ya din de bi bandor dibe, û dema ku tê bikaranîn pêçeka performansê fp16 nîşan dide.",
+ "perf.lsfg.fp16.description": "Shaderên nîv-rastiyê (fp16) bi kar tîne, ku GPUyên telefonê pir caran wan gelek zûtir dixebitînin. Tenê pelên Lossless.dll ên beriya Lossless Scaling 3.3 wan dihewînin; bi pelekî nûtir, çêkirina çarçoveyan bi rastiya tevahî dixebite û ev mîheng tu bandorê nake. Hin ajokar fp16 xirab bi rê ve dibin: heke çarçoveyên çêkirî xelet xuya dikin, vê vemirîne. Vêxistin di destpêkirina lîstikê ya din de bi bandor dibe, û dema ku tê bikaranîn pêçeka performansê fp16 nîşan dide.",
  "perf.lsfg.adaptive.label": "Rîtma çarçoveyan a guncaw",
  "perf.lsfg.adaptive.description": "Hejmara çarçoveyên çêkirî diguherîne da ku rêjeyeke domdar li ser ekranê bimîne, li şûna ku her tim bi heman hejmarê pir bike. Herî zêde di lîstikên ku di navbera 60 û 30 fps de diguherin de dibe alîkar, ku pirjimarê sabît her derbasbûnê xuya dike. Rêjeya nûkirina ekrana te armanc dike.",
  "perf.lsfg.flowScale.label": "Hûrguliya tevgerê",
