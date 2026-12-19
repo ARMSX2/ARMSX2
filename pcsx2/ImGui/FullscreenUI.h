@@ -40,7 +40,7 @@ namespace FullscreenUI
 	void SetStandardSelectionFooterText(bool back_instead_of_cancel);
 	void LocaleChanged();
 	void GamepadLayoutChanged();
-	void AppearanceSettingsChanged();
+	void PreferEnglishGameListChanged();
 	void GameListFavoriteChanged();
 
 	void Shutdown(bool clear_state);
