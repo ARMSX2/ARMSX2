@@ -180,17 +180,11 @@ class ThreadChoiceSettingTest {
         assertEquals(com.armsx2.ui.settings.OverrideMark.User, vu1RowMark())
     }
 
-    /** The mark on the game's VU1 thread row, from what is stored, as OverrideMarks works it out. */
-    private fun vu1RowMark(): com.armsx2.ui.settings.OverrideMark {
-        val field = "vu1ThreadChoice"
-        return com.armsx2.ui.settings.decideMark(
-            gameDbSetsIt = false, overridesDatabase = false, differsFromDefault = false,
-            gameDiffersFromGlobal = storedForGame().has(field) && valueDiffers(
-                ConfigStore.resolveForGame(gameKey).toJson().opt(field),
-                ConfigStore.loadGlobal().toJson().opt(field),
-            ),
-        )
-    }
+    /** The mark on the game's VU1 thread row, from what is stored. */
+    private fun vu1RowMark(): com.armsx2.ui.settings.OverrideMark =
+        com.armsx2.ui.settings.OverrideMarks(
+            ConfigStore.resolveForGame(gameKey), gameKey, SettingsScope.Game,
+        ).markFor("vu1ThreadChoice")
 
     @Test
     fun aChoiceSetForAGameStaysItsOwnWhenGlobalComesToEqualIt() {

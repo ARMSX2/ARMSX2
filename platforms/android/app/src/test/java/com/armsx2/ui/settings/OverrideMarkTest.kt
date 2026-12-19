@@ -1,6 +1,12 @@
 package com.armsx2.ui.settings
 
+import com.armsx2.config.ConfigStore
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.config.Settings
+import com.armsx2.config.SettingsScope
 import com.armsx2.config.valueDiffers
+import com.armsx2.runtime.MainActivityRuntime
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,85 +19,50 @@ import org.junit.Test
  */
 class OverrideMarkTest {
     @Test
+    fun returningToGlobalKeepsTheStoredChoiceButClearsTheMark() {
+        MainActivityRuntime.prefs = FakeSharedPreferences()
+        val serial = "SLUS-21452"
+        val global = Settings()
+        ConfigStore.saveGlobal(global)
+        fun mark(): OverrideMark =
+            OverrideMarks(ConfigStore.resolveForGame(serial), serial, SettingsScope.Game).markFor("eeCycleRate")
+        assertEquals(OverrideMark.None, mark())
+        ConfigStore.saveOverrides(serial, JSONObject().put("eeCycleRate", 1))
+        assertEquals(OverrideMark.User, mark())
+        ConfigStore.save(SettingsScope.Game, serial, global, previous = ConfigStore.resolveForGame(serial))
+        assertEquals(0, ConfigStore.loadOverrides(serial)!!.getInt("eeCycleRate"))
+        assertEquals(OverrideMark.None, mark())
+        ConfigStore.saveGlobal(global.copy(cpu = global.cpu.copy(eeCycleRate = 1)))
+        assertEquals(OverrideMark.User, mark())
+    }
+
+    @Test
     fun picturePreferencesStayNeutralRegardlessOfSource() {
         for (field in listOf("upscaleFloat", "aspectRatio", "displayBilinear")) {
-            assertEquals(OverrideMark.None, decideMark(false, false, false, gameDiffersFromGlobal = true, field = field))
-            assertEquals(OverrideMark.None, decideMark(true, false, true, field = field))
-            assertEquals(OverrideMark.None, decideMark(false, false, true, field = field))
+            assertEquals(OverrideMark.None, decideMark(field, false, 1, 2))
+            assertEquals(OverrideMark.None, decideMark(field, true, 1, 2))
         }
-        assertEquals(OverrideMark.User, decideMark(false, false, false, gameDiffersFromGlobal = true, field = "accurateBlendingUnit"))
-    }
-
-    private fun mark(
-        gameDbSetsIt: Boolean = false,
-        overridesDatabase: Boolean = false,
-        differsFromDefault: Boolean = false,
-        gameDiffersFromGlobal: Boolean? = null,
-    ) = decideMark(gameDbSetsIt, overridesDatabase, differsFromDefault, gameDiffersFromGlobal)
-
-    @Test
-    fun aValueAtItsDefaultHasNoMark() {
-        assertEquals(OverrideMark.None, mark())
     }
 
     @Test
-    fun aValueThatIsNotTheDefaultIsRed() {
-        assertEquals(OverrideMark.User, mark(differsFromDefault = true))
+    fun databaseInForceStaysPurple() {
+        assertEquals(OverrideMark.GameDb, decideMark("eeCycleRate", true, 1, 0))
+        assertEquals(OverrideMark.GameDb, decideMark("eeCycleRate", true, 0, 0))
     }
 
     @Test
-    fun theDatabasesValueIsPurple() {
-        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true))
+    fun compareTheDisplayedValueToWhatWouldApplyWithoutTheChoice() {
+        assertEquals(OverrideMark.User, decideMark("eeCycleRate", false, 0, 1))
+        assertEquals(OverrideMark.None, decideMark("eeCycleRate", false, 1, 1))
+        assertEquals(OverrideMark.None, decideMark("eeCycleRate", false, 1, null))
     }
 
     @Test
-    fun aDatabaseValueThatIsNotTheDefaultIsPurpleNotRed() {
-        // The row shows what the game runs, so a database value that is not the default is purple, not red.
-        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true, differsFromDefault = true))
-    }
-
-    @Test
-    fun anOverrideOfTheDatabaseIsRedEvenAtTheFactoryDefault() {
-        // For a setting the database sets, the game's default is the database's value.
-        assertEquals(OverrideMark.User, mark(overridesDatabase = true, differsFromDefault = false))
-    }
-
-    // ---- on a game's screen (gameDiffersFromGlobal is null on the global screen)
-
-    @Test
-    fun aGamesOwnValueIsRedWhenItDiffersFromGlobal() {
-        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = true, differsFromDefault = false))
-        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = true, differsFromDefault = true))
-    }
-
-    @Test
-    fun aGamesOwnValuePutBackAtGlobalHasNoMark() {
-        // Set back to the global value, the game runs what it would inherit: the row clears.
-        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = false))
-        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = true))
-    }
-
-    @Test
-    fun aValueTheGameTakesFromGlobalHasNoMarkWhateverItIs() {
-        // Global's value is not the game's doing, so a changed global setting marks no game's row.
-        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = true))
-        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = false, differsFromDefault = false))
-    }
-
-    @Test
-    fun theDatabasesValueIsPurpleOnAGamesScreen() {
-        assertEquals(OverrideMark.GameDb, mark(gameDbSetsIt = true, gameDiffersFromGlobal = false, differsFromDefault = true))
-    }
-
-    @Test
-    fun anOverrideOfTheDatabaseIsRedOnAGamesScreen() {
-        assertEquals(OverrideMark.User, mark(overridesDatabase = true, gameDiffersFromGlobal = true))
-    }
-
-    @Test
-    fun theGlobalScreenMarksWhatIsNotTheFactoryDefault() {
-        assertEquals(OverrideMark.User, mark(gameDiffersFromGlobal = null, differsFromDefault = true))
-        assertEquals(OverrideMark.None, mark(gameDiffersFromGlobal = null, differsFromDefault = false))
+    fun globalScreenComparesAgainstFactoryDefaults() {
+        val defaults = Settings()
+        val changed = defaults.copy(cpu = defaults.cpu.copy(eeCycleRate = 1))
+        assertEquals(OverrideMark.None, OverrideMarks(defaults, null, SettingsScope.Global).markFor("eeCycleRate"))
+        assertEquals(OverrideMark.User, OverrideMarks(changed, null, SettingsScope.Global).markFor("eeCycleRate"))
     }
 
     @Test
