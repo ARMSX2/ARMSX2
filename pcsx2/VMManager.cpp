@@ -2877,10 +2877,10 @@ void VMManager::Shutdown(bool save_resume_state)
 	FWclose();
 	FileMcd_EmuClose();
 
-	// If the fullscreen UI is running, do a hardware reset on the GS
-	// so that the texture cache and targets are all cleared.
+	// The fullscreen UI keeps the GS open, so close the selector before the reset.
 	if (s_gs_open_on_initialize)
 	{
+		MTGS::RunOnGSThread(&SaveStateSelectorUI::DestroyTextures);
 		MTGS::WaitGS(false);
 		MTGS::ResetGS(true);
 		MTGS::GameChanged();
