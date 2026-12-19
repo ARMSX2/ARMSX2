@@ -69,8 +69,26 @@ LsfgShaders::LsfgShaders(const Device& device) {
 
     VideoCore::FrameGen::ShaderModules code;
     VideoCore::FrameGen::LosslessStatus status = VideoCore::FrameGen::LoadShaderModules(code, allow_fp16, prefer_fp16);
+    // Only the half-precision modules are checked: the ones translated from D3D11 (Lossless Scaling
+    // 3.3 and later, and all of LSFG 4) are full precision and declare their own capabilities, which
+    // the device was built for. Checking those too warned about half precision on a DLL that has none.
+    const auto declares_float16 = [](const std::vector<u32>& words) {
+        for (size_t i = 5; i < words.size();) {
+            const u32 count = words[i] >> 16;
+            if (count == 0 || (words[i] & 0xffff) != 17) {
+                break;
+            }
+            if (i + 1 < words.size() && words[i + 1] == 9) {
+                return true;
+            }
+            i += count;
+        }
+        return false;
+    };
     if (allow_fp16 && status == VideoCore::FrameGen::LosslessStatus::Ok &&
-        !std::ranges::all_of(code, [](const auto& module) { return OnlyKnownCapabilities(module.second); })) {
+        !std::ranges::all_of(code, [&](const auto& module) {
+            return !declares_float16(module.second) || OnlyKnownCapabilities(module.second);
+        })) {
         Console.Warning("LSFG: this Lossless.dll's half-precision shaders need more than the device has; using full precision.");
         allow_fp16 = prefer_fp16 = false;
         code.clear();
@@ -120,7 +138,11 @@ LsfgShaders::LsfgShaders(const Device& device) {
     });
     if (GSConfig.LsfgFp16) {
         Console.WriteLn(fp16 ? "LSFG: half-precision shaders." :
-                               "LSFG: half precision asked for, but the device or the DLL can't; full precision.");
+                        !allow_fp16 && device.IsFloat16Supported() ?
+                               "LSFG: half precision asked for, but this Lossless.dll's half-precision shaders need more than the device has; full precision." :
+                        !device.IsFloat16Supported() ?
+                               "LSFG: half precision asked for, but the device has no shaderFloat16; full precision." :
+                               "LSFG: this Lossless.dll has no half-precision shaders (Lossless Scaling 3.3 and later ship none); full precision.");
     }
     valid = true;
 }
