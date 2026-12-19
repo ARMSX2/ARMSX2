@@ -75,7 +75,6 @@ namespace GameList
 		EntryType type = EntryType::PS2Disc;
 		Region region = Region::Other;
 		bool is_favorite = false;
-		bool has_custom_settings = false;
 
 		std::string path;
 		std::string serial;
@@ -164,6 +163,4 @@ namespace GameList
 	void SaveCustomRegionForPath(const std::string& path, int custom_region);
 	void SaveFavoriteForPath(const std::string& path, bool favorite);
 	std::string GetCustomTitleForPath(const std::string& path);
-
-	void SetCustomSettingsForPath(const std::string& path, bool custom_settings);
 } // namespace GameList
