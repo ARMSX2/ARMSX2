@@ -114,7 +114,9 @@ class SaveManagerViewModel(application: Application) : AndroidViewModel(applicat
                 val queued = if (autosave != null) {
                     MainActivityRuntime.launchGameFromAutosave(game, autosave, onResult)
                 } else {
-                    MainActivityRuntime.launchGameFromSaveFile(game, entry.file.absolutePath, onResult)
+                    MainActivityRuntime.launchGameFromSaveFile(
+                        game, withContext(Dispatchers.IO) { SaveCatalog.loadableFile(getApplication(), entry) }.absolutePath, onResult,
+                    )
                 }
                 if (queued) leave() else fail(I18n.get("savestate.error.load"))
             }
@@ -124,7 +126,7 @@ class SaveManagerViewModel(application: Application) : AndroidViewModel(applicat
     /** An autosave goes through the core's autosave loaders (1 is the newest), a numbered slot or a
      *  backup copy of one through load-by-file; the core accepts nothing else by file. */
     private fun loadIntoRunningGame(entry: SaveEntry, autosave: Int?): Boolean = when {
-        autosave == null -> NativeApp.loadStateFromFile(entry.file.absolutePath) == 1
+        autosave == null -> NativeApp.loadStateFromFile(SaveCatalog.loadableFile(getApplication(), entry).absolutePath) == 1
         autosave > 1 -> NativeApp.loadAutosaveStateAt(autosave)
         else -> NativeApp.loadAutosaveState()
     }

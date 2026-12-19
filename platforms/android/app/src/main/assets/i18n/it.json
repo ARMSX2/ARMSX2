@@ -1930,6 +1930,7 @@
  "savestate.autosaveKeep.description": "Ogni salvataggio automatico sposta i precedenti di un posto indietro: se il più recente è stato fatto appena prima di morire, puoi caricare quello prima dalle caselle dopo Salvataggio automatico. Ognuno occupa lo spazio di uno stato salvato.",
  "savestate.backup": "Backup",
  "savestate.backups": "Backup",
+ "savestate.previous": "Salvataggio precedente",
  "savestate.delete.body": "Eliminare lo stato di salvataggio nello slot %d? L'operazione non può essere annullata.",
  "savestate.delete.bodyNamed": "Eliminare %s di %s? L'operazione non può essere annullata.",
  "savestate.delete.failed": "Impossibile eliminare quello stato di salvataggio.",

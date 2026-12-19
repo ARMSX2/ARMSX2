@@ -42,8 +42,30 @@ class SaveCatalogTest {
     }
 
     @Test
+    fun aSlotsBackupIsItsPreviousSave() {
+        val prev = SaveFileName.parse("SCUS-97353 (45FE0CC4).00.p2s.backup")!!
+        assertEquals(SaveKind.Slot, prev.kind)
+        assertEquals(0, prev.slot)
+        assertEquals(true, prev.previous)
+        assertEquals(false, SaveFileName.parse("SCUS-97353 (45FE0CC4).00.p2s")!!.previous)
+    }
+
+    @Test
+    fun aPreviousSaveIsListedWithTheBackupsNotTheSlots() {
+        val root = tmp.newFolder("p", "sstates")
+        save(root, "SCUS-97328 (77E61C8A).02.p2s", modified = 9_000)
+        save(root, "SCUS-97328 (77E61C8A).02.p2s.backup", modified = 1_000)
+        val set = SaveCatalog.groupBySerial(SaveCatalog.scan(listOf(root))).single()
+        assertEquals(1, set.slots.size)
+        assertEquals(false, set.slots[0].isPrevious)
+        assertEquals(1, set.backups.size)
+        assertEquals(true, set.backups[0].isPrevious)
+        assertEquals(1, set.count)
+    }
+
+    @Test
     fun filesThatAreNotSavesAreIgnored() {
-        assertNull(SaveFileName.parse("SCUS-97353 (45FE0CC4).00.p2s.backup"))
+        assertNull(SaveFileName.parse("SCUS-97353 (45FE0CC4).autosave.p2s.backup"))
         assertNull(SaveFileName.parse("SCUS-97353 (45FE0CC4).autosave.5.p2s.drop"))
         assertNull(SaveFileName.parse("notes.txt"))
         assertNull(SaveFileName.parse("SCUS-97353.00.p2s"))

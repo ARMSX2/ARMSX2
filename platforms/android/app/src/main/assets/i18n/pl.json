@@ -1935,6 +1935,7 @@
  "savestate.autosaveKeep.description": "Każdy auto-zapis przesuwa wcześniejsze o jedno miejsce wstecz, więc jeśli najnowszy powstał tuż przed śmiercią, możesz wczytać poprzedni z kafelków za Auto-zapisem. Każdy zajmuje tyle miejsca co zapisany stan.",
  "savestate.backup": "Kopia zapasowa",
  "savestate.backups": "Kopie zapasowe",
+ "savestate.previous": "Poprzedni zapis",
  "savestate.delete.body": "Usunąć stan zapisu ze slotu %d? Tego nie można cofnąć.",
  "savestate.delete.bodyNamed": "Usunąć %s z %s? Tego nie można cofnąć.",
  "savestate.delete.failed": "Nie udało się usunąć tego stanu zapisu.",

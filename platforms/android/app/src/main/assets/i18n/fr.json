@@ -1930,6 +1930,7 @@
   "savestate.autosaveKeep.description": "Chaque sauvegarde auto recule les précédentes d'une place : si la plus récente a été faite juste avant une mort, vous pouvez charger celle d'avant depuis les cases qui suivent Sauvegarde auto. Chacune prend autant de place qu'un état sauvegardé.",
   "savestate.backup": "Sauvegarde",
   "savestate.backups": "Sauvegardes",
+  "savestate.previous": "Sauvegarde précédente",
   "savestate.delete.body": "Supprimer l'état de sauvegarde de l'emplacement %d ? Cette action est irréversible.",
   "savestate.delete.bodyNamed": "Supprimer %s de %s ? Cette action est irréversible.",
   "savestate.delete.failed": "Impossible de supprimer cet état de sauvegarde.",

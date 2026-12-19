@@ -321,7 +321,11 @@ private fun tileTitle(entry: SaveEntry): String {
         }
         SaveKind.Slot -> "${str("memcard.slot1").substringBefore(' ')} ${(entry.id.slot ?: 0) + 1}"
     }
-    return if (entry.isBackup) "${str("savestate.backup")} · $base" else base
+    return when {
+        entry.isPrevious -> "${str("savestate.previous")} · $base"
+        entry.isBackup -> "${str("savestate.backup")} · $base"
+        else -> base
+    }
 }
 
 @Composable

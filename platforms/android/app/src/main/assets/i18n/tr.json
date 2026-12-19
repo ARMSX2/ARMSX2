@@ -1935,6 +1935,7 @@
  "savestate.autosaveKeep.description": "Her otomatik kayıt öncekileri bir sıra geriye iter; en yenisi tam ölmeden önce kaydedildiyse, ondan öncekini Otomatik Kayıt'tan sonraki kutulardan yükleyebilirsiniz. Her biri bir durum kaydı kadar yer kaplar.",
  "savestate.backup": "Yedek",
  "savestate.backups": "Yedekler",
+ "savestate.previous": "Önceki kayıt",
  "savestate.delete.body": "%d numaralı yuvadaki kayıt durumu silinsin mi? Bu geri alınamaz.",
  "savestate.delete.bodyNamed": "%2$s: %1$s silinsin mi? Bu geri alınamaz.",
  "savestate.delete.failed": "O kayıt durumu silinemedi.",

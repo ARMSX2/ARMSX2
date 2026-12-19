@@ -1930,6 +1930,7 @@
  "savestate.autosaveKeep.description": "Cada autoguardado mueve los anteriores un puesto atrás, así que si el más reciente se guardó justo antes de morir puedes cargar el anterior desde las casillas que siguen a Autoguardado. Cada uno ocupa lo mismo que un estado guardado.",
  "savestate.backup": "Copia de seguridad",
  "savestate.backups": "Copias de seguridad",
+ "savestate.previous": "Guardado anterior",
  "savestate.delete.body": "¿Eliminar el estado guardado del slot %d? Esto no se puede deshacer.",
  "savestate.delete.bodyNamed": "¿Eliminar %s de %s? Esto no se puede deshacer.",
  "savestate.delete.failed": "No se pudo eliminar ese estado guardado.",

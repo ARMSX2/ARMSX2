@@ -21,22 +21,31 @@ data class SaveFileId(
     val slot: Int?,
     /** 1 for the newest autosave, 2 and up for the older ones, otherwise null. */
     val autosaveIndex: Int?,
+    /**
+     * The slot's previous save: `<serial> (<CRC>).NN.p2s.backup`. The core keeps the state a save
+     * overwrites under that name (EmuCore BackupSavestate, on by default), one per slot.
+     */
+    val previous: Boolean = false,
 )
 
 object SaveFileName {
     private val NAME = Regex(
-        """^(.*?)\s*\(([0-9A-Fa-f]{8})\)\.(?:([0-9]{2})|autosave(?:\.([0-9]+))?)\.p2s$""",
+        """^(.*?)\s*\(([0-9A-Fa-f]{8})\)\.(?:([0-9]{2})|autosave(?:\.([0-9]+))?)\.p2s(\.backup)?$""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** Null for anything that is not a save state: `.p2s.backup` copies, `.drop` leftovers, other files. */
+    /** Null for anything that is not a save state: `.drop` leftovers, other files. A slot's
+     *  `.p2s.backup` is its previous save ([SaveFileId.previous]). */
     fun parse(fileName: String): SaveFileId? {
         val m = NAME.matchEntire(fileName) ?: return null
         val serial = m.groupValues[1].trim().uppercase()
         val crc = m.groupValues[2].uppercase()
         val slot = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
+        val previous = m.groupValues[5].isNotEmpty()
         return if (slot != null) {
-            SaveFileId(serial, crc, SaveKind.Slot, slot, null)
+            SaveFileId(serial, crc, SaveKind.Slot, slot, null, previous)
+        } else if (previous) {
+            null
         } else {
             SaveFileId(serial, crc, SaveKind.Autosave, null, m.groupValues[4].toIntOrNull() ?: 1)
         }
@@ -53,6 +62,9 @@ data class SaveEntry(
     val isBackup: Boolean,
 ) {
     val serial: String get() = id.serial
+
+    /** The previous save of a slot, kept when the slot was saved over. */
+    val isPrevious: Boolean get() = id.previous
 
     /**
      * Whether the Save Manager can load this file. The core loads an autosave only through its own
@@ -115,7 +127,7 @@ object SaveCatalog {
         return found
             .groupBy { e ->
                 if (e.isBackup) "backup|" + e.file.absoluteFile.normalize().path
-                else "${e.serial}|${e.id.kind}|${e.id.slot ?: e.id.autosaveIndex}"
+                else "${e.serial}|${e.id.kind}|${e.id.slot ?: e.id.autosaveIndex}|${e.id.previous}"
             }
             .values
             .map { copies -> copies.maxByOrNull { it.modified }!! }
@@ -128,9 +140,10 @@ object SaveCatalog {
                     serial = serial,
                     autosaves = list.filter { !it.isBackup && it.id.kind == SaveKind.Autosave }
                         .sortedBy { it.id.autosaveIndex },
-                    slots = list.filter { !it.isBackup && it.id.kind == SaveKind.Slot }
+                    slots = list.filter { !it.isBackup && !it.isPrevious && it.id.kind == SaveKind.Slot }
                         .sortedBy { it.id.slot },
-                    backups = list.filter { it.isBackup }.sortedByDescending { it.modified },
+                    // A slot's previous saves go with the backups: copies to go back to.
+                    backups = list.filter { it.isBackup || it.isPrevious }.sortedByDescending { it.modified },
                 )
             }
             // The game you saved last comes first; the serial settles ties so the order is stable.
@@ -139,7 +152,24 @@ object SaveCatalog {
     /** Whether [serial] has any live save, for deciding if the library's menu offers the manager. */
     fun hasSaves(context: Context, serial: String?): Boolean {
         if (serial.isNullOrBlank()) return false
-        return scan(context).any { !it.isBackup && it.serial.equals(serial, ignoreCase = true) }
+        return scan(context).any { !it.isBackup && !it.isPrevious && it.serial.equals(serial, ignoreCase = true) }
+    }
+
+    /**
+     * The file to load [entry] from. The core loads a state by file only under the slot's own
+     * name, so a previous save is loaded from a copy named as its slot, in the app's cache: the
+     * slot and its previous save on disk stay as they are.
+     */
+    fun loadableFile(context: Context, entry: SaveEntry): File =
+        if (!entry.isPrevious) entry.file else previousCopy(context, entry.file)
+
+    /** A copy of [previous] (a `.p2s.backup`) named as its slot, to load. */
+    fun previousCopy(context: Context, previous: File): File {
+        val dir = File(context.cacheDir, "previous-state").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val copy = File(dir, previous.name.removeSuffix(".backup"))
+        previous.copyTo(copy, overwrite = true)
+        return copy
     }
 
     private fun isUnder(file: File, dir: File): Boolean =

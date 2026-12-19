@@ -1935,6 +1935,7 @@
  "savestate.autosaveKeep.description": "每次自動儲存都會把之前的存檔往後挪一位，所以如果最新的一份剛好在死亡前儲存，可以從「自動儲存」後面的格子讀取更早的一份。每份占用的空間與一個即時存檔相同。",
  "savestate.backup": "備份",
  "savestate.backups": "備份",
+ "savestate.previous": "上一個存檔",
  "savestate.delete.body": "刪除插槽 %d 中的即時存檔？此操作無法復原。",
  "savestate.delete.bodyNamed": "要刪除%2$s的%1$s嗎？此操作無法復原。",
  "savestate.delete.failed": "無法刪除該即時存檔。",

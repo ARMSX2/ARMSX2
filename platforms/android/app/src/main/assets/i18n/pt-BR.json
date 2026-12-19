@@ -989,6 +989,7 @@
  "savestate.autosaveKeep.description": "Cada autosave empurra os anteriores uma posição para trás, então, se o mais recente foi salvo logo antes de morrer, você pode carregar o anterior pelos blocos depois de Autosave. Cada um ocupa o espaço de um estado salvo.",
  "savestate.backup": "Backup",
  "savestate.backups": "Backups",
+ "savestate.previous": "Salvamento anterior",
  "savestate.empty.description": "Crie um estado de salvamento durante o jogo e depois gerencie-o ou faça backup aqui.",
  "savestate.empty.title": "Ainda não há estados salvos",
  "savestate.error.hardcore": "Save states ficam desativados enquanto o Modo Hardcore do RetroAchievements está ativado. Desligue o Hardcore nas configurações do RetroAchievements para usá-los (isso abre mão dos pontos hardcore da sessão).",

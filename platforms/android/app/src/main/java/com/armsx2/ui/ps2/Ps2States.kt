@@ -41,6 +41,7 @@ internal fun ps2SaveStatesOpener(controller: Ps2Controller): (String?) -> Unit {
     val slotWord = str("memcard.slot1").substringBefore(' ')
     val backupWord = str("savestate.backup")
     val backupsWord = str("savestate.backups")
+    val previousWord = str("savestate.previous")
     val importWord = str("savestate.import")
     val deleteWord = str("action.delete")
     val deleteTitle = str("savestate.delete.title")
@@ -56,7 +57,11 @@ internal fun ps2SaveStatesOpener(controller: Ps2Controller): (String?) -> Unit {
             }
             SaveKind.Slot -> "$slotWord ${(entry.id.slot ?: 0) + 1}"
         }
-        return if (entry.isBackup) "$backupWord · $base" else base
+        return when {
+            entry.isPrevious -> "$previousWord · $base"
+            entry.isBackup -> "$backupWord · $base"
+            else -> base
+        }
     }
 
     fun entryNode(group: SaveGameGroup, entry: SaveEntry): Ps2Node.Action {

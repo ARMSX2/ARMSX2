@@ -1935,6 +1935,7 @@
   "savestate.autosaveKeep.description": "Setiap autosave menggeser yang sebelumnya satu tempat ke belakang, jadi jika yang terbaru tersimpan tepat sebelum mati, Anda bisa memuat yang sebelumnya dari kotak setelah Autosave. Masing-masing memakan ruang sebesar satu state.",
   "savestate.backup": "Cadangkan",
   "savestate.backups": "Cadangan",
+  "savestate.previous": "Simpanan sebelumnya",
   "savestate.delete.body": "Hapus save state di slot %d? Tindakan ini tidak bisa dibatalkan.",
   "savestate.delete.bodyNamed": "Hapus %s dari %s? Tindakan ini tidak bisa dibatalkan.",
   "savestate.delete.failed": "Tidak bisa menghapus save state itu.",

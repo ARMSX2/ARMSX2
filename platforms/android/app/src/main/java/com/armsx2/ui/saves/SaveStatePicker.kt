@@ -114,6 +114,19 @@ fun SaveStatePickerScreen(mode: SaveMode, onBack: () -> Unit) {
     // a refresh bump so the slot tiles re-probe and show the imported save immediately.
     var notice by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableStateOf(0) }
+    // Slots that hold a previous save, the state a save overwrote (`<slot file>.backup`): offered
+    // after the slots when loading, so a save over the wrong slot can be taken back.
+    val previousSaves by produceState(initialValue = emptyList<Pair<Int, java.io.File>>(), mode, refreshKey) {
+        value = if (mode != SaveMode.Load) emptyList() else withContext(Dispatchers.IO) {
+            runCatching {
+                (0 until SLOTS).mapNotNull { slot ->
+                    val path = NativeApp.getGamePathSlot(slot)
+                    if (path.isNullOrBlank()) null
+                    else java.io.File("$path.backup").takeIf { it.isFile }?.let { slot to it }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
     // Slot pending deletion, confirmed before anything is removed.
     var deleteSlot by remember { mutableStateOf<Int?>(null) }
     // Delete MODE. Long-press works, but it is invisible and a controller cannot long-press —
@@ -267,6 +280,27 @@ fun SaveStatePickerScreen(mode: SaveMode, onBack: () -> Unit) {
                                             mode == SaveMode.Save -> "savestate.error.save"
                                             else -> "savestate.error.load"
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!deleteMode) items(previousSaves, key = { "previous_${it.first}" }) { (slot, file) ->
+                        PreviousTile(slot, file) {
+                            scope.launch(Dispatchers.IO) {
+                                val ok = runCatching {
+                                    val copy = SaveCatalog.previousCopy(importContext, file)
+                                    NativeApp.loadStateFromFile(copy.absolutePath) == 1
+                                }.getOrDefault(false)
+                                val reason = if (ok) "" else
+                                    runCatching { NativeApp.getLastStateLoadError() }.getOrNull().orEmpty().trim()
+                                withContext(Dispatchers.Main) {
+                                    failureReason = reason
+                                    if (ok) {
+                                        failure = null
+                                        onBack()
+                                    } else {
+                                        failure = "savestate.error.load"
                                     }
                                 }
                             }
@@ -567,5 +601,31 @@ internal fun BoxScope.BottomLabel(title: String, subtitle: String?, titleColor: 
                 )
             }
         }
+    }
+}
+
+/** A slot's previous save: the state the last save to that slot replaced. */
+@Composable
+private fun PreviousTile(slot: Int, file: java.io.File, onPick: () -> Unit) {
+    val image by produceState<android.graphics.Bitmap?>(initialValue = null, file.path) {
+        value = withContext(Dispatchers.IO) { runCatching { com.armsx2.ui.ps2.statePicture(file.absolutePath) }.getOrNull() }
+    }
+    val stamp by produceState(initialValue = 0L, file.path) {
+        value = withContext(Dispatchers.IO) { runCatching { file.lastModified() }.getOrDefault(0L) }
+    }
+    TileFrame(
+        controllerId = "save.previous.$slot",
+        borderColor = Color(0xFF9FA8DA).copy(alpha = 0.7f),
+        backgroundColor = Color(0xFF23252F),
+        onClick = onPick,
+    ) {
+        image?.let {
+            Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        BottomLabel(
+            title = "${str("savestate.previous")} · ${str("memcard.slot1").substringBefore(' ')} ${slot + 1}",
+            subtitle = formatSlotStamp(stamp),
+            titleColor = Color(0xFF9FA8DA),
+        )
     }
 }

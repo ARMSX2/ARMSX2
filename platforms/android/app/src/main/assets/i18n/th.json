@@ -1935,6 +1935,7 @@
  "savestate.autosaveKeep.description": "การบันทึกอัตโนมัติแต่ละครั้งจะเลื่อนอันก่อนหน้าถอยไปหนึ่งตำแหน่ง ถ้าอันล่าสุดถูกบันทึกไว้ก่อนตายพอดี ก็โหลดอันก่อนหน้าได้จากช่องที่อยู่ถัดจาก Autosave แต่ละอันใช้พื้นที่เท่ากับสเตตหนึ่งไฟล์",
  "savestate.backup": "สำรอง",
  "savestate.backups": "ข้อมูลสำรอง",
+ "savestate.previous": "เซฟก่อนหน้า",
  "savestate.delete.body": "ลบ save state ในสล็อต %d? การกระทำนี้ย้อนกลับไม่ได้",
  "savestate.delete.bodyNamed": "ลบ %s ของ %s? การกระทำนี้ย้อนกลับไม่ได้",
  "savestate.delete.failed": "ลบ save state นั้นไม่ได้",

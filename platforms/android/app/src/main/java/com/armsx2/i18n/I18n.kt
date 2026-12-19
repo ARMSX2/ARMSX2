@@ -2063,6 +2063,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "savestate.autosaveKeep.description" to "Each autosave moves the earlier ones a place back, so if the newest was saved just before a death you can load the one before it from the tiles after Autosave. Each one takes as much space as a save state.",
     "savestate.backup" to "Backup",
     "savestate.backups" to "Backups",
+    "savestate.previous" to "Previous save",
     "savestate.backedUp" to "Backed up %d saves.",
     "savestate.deleted" to "Deleted.",
     "savestate.imported" to "Imported into slot %d.",
