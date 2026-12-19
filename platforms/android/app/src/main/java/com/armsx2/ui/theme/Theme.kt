@@ -14,6 +14,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -550,7 +551,7 @@ fun Armsx2Theme(content: @Composable () -> Unit) {
         ThemeMode.Custom -> customScheme(ThemePreferences.customColor.value)
         ThemeMode.Rgb -> {
             val cycle = rememberInfiniteTransition(label = "rgb")
-            val hue by cycle.animateFloat(
+            val hue = cycle.animateFloat(
                 initialValue = 0f,
                 targetValue = 360f,
                 animationSpec = infiniteRepeatable(
@@ -559,18 +560,20 @@ fun Armsx2Theme(content: @Composable () -> Unit) {
                 ),
                 label = "rgbHue",
             )
-            // Only rebuild when the STEPPED hue changes - see RgbHueStep.
-            val step = (hue / RgbHueStep).toInt()
+            // Only rebuild when the STEPPED hue changes (see RgbHueStep), and read the hue through
+            // derivedStateOf: reading it here directly would invalidate the theme on every frame,
+            // and with it the whole app below.
+            val step by remember(hue) { derivedStateOf { (hue.value / RgbHueStep).toInt() } }
             remember(step) { hueScheme(step * RgbHueStep, 0.62f, 0.92f) }
         }
     }
     // OLED base is a modifier over the resolved scheme, so it applies to every mode above —
     // including MaterialYou, Custom and the animated Rgb one. Light themes are left alone;
     // forcing black surfaces under light-theme text would be unreadable.
-    val resolved = if (ThemePreferences.oledBase.value && scheme.isDarkScheme())
-        scheme.withOledBase()
-    else
-        scheme
+    // Remembered: ColorScheme has no equals, so a new one on every theme rebuild would tell every
+    // colour reader in the app to redraw.
+    val oled = ThemePreferences.oledBase.value
+    val resolved = remember(scheme, oled) { if (oled && scheme.isDarkScheme()) scheme.withOledBase() else scheme }
     // Publish it for the parts of the app that are NOT Compose. The second-screen panel is
     // classic Views inside a Presentation, so it cannot read MaterialTheme, and it used to carry
     // a hand-written palette of its own -- neutral greys against an app whose night theme is
