@@ -44,6 +44,18 @@ namespace
 		EXPECT_EQ(hash, 0x28b8276f14ded103ull);
 	}
 
+	TEST(ImageFormat, RequiresFullExtensionIgnoringCase)
+	{
+		const RGBA8Image image(1, 1);
+		const auto png = image.SaveToBuffer("icon.PnG");
+		ASSERT_TRUE(png.has_value());
+
+		RGBA8Image decoded;
+		EXPECT_TRUE(decoded.LoadFromBuffer("icon.png", png->data(), png->size()));
+		EXPECT_FALSE(decoded.LoadFromBuffer("icon.pn", png->data(), png->size()));
+		EXPECT_FALSE(image.SaveToBuffer("icon").has_value());
+	}
+
 	u32 Rgba(u32 r, u32 g, u32 b, u32 a) { return r | (g << 8) | (b << 16) | (a << 24); }
 
 	TEST(TextureDecodeJpeg, ARoundTripKeepsSizeChannelOrderAndOpaqueAlpha)
