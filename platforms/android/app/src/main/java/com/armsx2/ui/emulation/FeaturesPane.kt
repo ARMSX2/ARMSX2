@@ -29,7 +29,11 @@ import com.armsx2.ui.settings.SettingsControllerNav
 import com.armsx2.ui.settings.controllerFocusable
 
 @Composable
-internal fun FeaturesPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+internal fun FeaturesPane(
+    state: EmulationMenuUiState,
+    viewModel: EmulationMenuViewModel,
+    onOpenFriends: (() -> Unit)? = null,
+) {
     val feature = state.feature
     var last by remember { mutableIntStateOf(0) }
     val back = str("action.back")
@@ -42,6 +46,14 @@ internal fun FeaturesPane(state: EmulationMenuUiState, viewModel: EmulationMenuV
     }
     if (feature == null) {
         PauseFeature.entries.takeWhile { it != PauseFeature.SecondScreen }.forEach { page ->
+            if (page == PauseFeature.RemotePlay && onOpenFriends != null) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
+                    CompactAction(str("friends.title"), "👥", Modifier.fillMaxWidth(), onOpenFriends)
+                    com.armsx2.ui.friends.FriendsCountBadge(
+                        Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 12.dp),
+                    )
+                }
+            }
             if (page == PauseFeature.Achievements && !state.raLoggedIn) {
                 CompactAction(str("pause.signIn"), page.glyph, Modifier.fillMaxWidth(), viewModel::openAchievements)
                 return@forEach

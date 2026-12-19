@@ -161,14 +161,24 @@ internal fun VulkanDriverPicker(settings: Settings, onChange: (String) -> Unit) 
 }
 
 @Composable
-internal fun ShaderPresetControl(settings: Settings, apply: (Settings) -> Unit) {
+internal fun ShaderPresetControl(
+    settings: Settings,
+    inlineTools: Boolean = false,
+    apply: (Settings) -> Unit,
+) {
     val graphics = settings.graphics
+    val revision = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     com.armsx2.ui.common.ShaderPresetPicker(
-        if (graphics.shaderChainEnabled) graphics.shaderChainPreset else "",
-    ) { path ->
-        apply(settings.copy(graphics = graphics.copy(
-            shaderChainEnabled = path.isNotBlank(),
-            shaderChainPreset = path.ifBlank { graphics.shaderChainPreset },
-        )))
-    }
+        preset = if (graphics.shaderChainEnabled) graphics.shaderChainPreset else "",
+        onPresetChange = { path ->
+            apply(settings.copy(graphics = graphics.copy(
+                shaderChainEnabled = path.isNotBlank(),
+                shaderChainPreset = path.ifBlank { graphics.shaderChainPreset },
+            )))
+        },
+        revision = revision.intValue,
+        tools = if (inlineTools) {
+            { ShaderTools(settings, apply) { revision.intValue++ } }
+        } else null,
+    )
 }

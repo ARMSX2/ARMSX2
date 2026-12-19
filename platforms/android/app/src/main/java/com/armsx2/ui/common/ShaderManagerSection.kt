@@ -62,7 +62,7 @@ private const val IMPORT_BUSY_ID = "__import__"
  * scroll here would measure against infinite constraints and throw.
  */
 @Composable
-fun ShaderManagerSection() {
+fun ShaderManagerSection(onPacksChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installed = remember { mutableStateListOf<ShaderRepo.InstalledPack>() }
@@ -97,6 +97,7 @@ fun ShaderManagerSection() {
             if (id != null) {
                 installed.clear()
                 installed.addAll(withContext(Dispatchers.IO) { ShaderRepo.listInstalled(context) })
+                onPacksChanged()
                 message = installedOkMsg
             } else {
                 message = importFailedMsg
@@ -115,7 +116,8 @@ fun ShaderManagerSection() {
         if (uri != null) runImport { withContext(Dispatchers.IO) { ShaderRepo.importFromZip(context, uri) } }
     }
 
-    fun refreshInstalled() {
+    fun refreshInstalled(changed: Boolean = true) {
+        if (changed) onPacksChanged()
         // Off the UI thread: listing walks each pack's tree to count presets,
         // and a full slang-shaders pack is ~5.6k files.
         scope.launch {
@@ -125,7 +127,7 @@ fun ShaderManagerSection() {
             scanned = true
         }
     }
-    LaunchedEffect(Unit) { refreshInstalled() }
+    LaunchedEffect(Unit) { refreshInstalled(changed = false) }
 
     fun startDownload(source: ShaderRepo.ShaderSource) {
         cancelFlag.set(false)

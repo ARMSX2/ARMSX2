@@ -13,7 +13,11 @@ import com.armsx2.ui.settings.VulkanDriverPicker
 import kotlin.math.roundToInt
 
 @Composable
-internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+internal fun QuickDisplay(
+    state: EmulationMenuUiState,
+    viewModel: EmulationMenuViewModel,
+    onPeek: (() -> Unit)? = null,
+) {
     val settings = state.settings
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
     if (settings.output.renderer != "software") {
@@ -88,14 +92,14 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
     }
     CompactAction(str("pause.managePacks"), "▣", Modifier.fillMaxWidth(), viewModel::openTextures)
     if (vulkan) {
-        com.armsx2.ui.settings.ShaderPresetControl(settings) { updated ->
+        com.armsx2.ui.settings.ShaderPresetControl(settings, inlineTools = true) { updated ->
+            val shaders = updated.graphics
             viewModel.updateSettings { it.copy(graphics = it.graphics.copy(
-                shaderChainEnabled = updated.graphics.shaderChainEnabled,
-                shaderChainPreset = updated.graphics.shaderChainPreset,
+                shaderChainEnabled = shaders.shaderChainEnabled,
+                shaderChainPreset = shaders.shaderChainPreset,
+                shaderChainScale = shaders.shaderChainScale,
+                shaderChainParams = shaders.shaderChainParams,
             )) }
-        }
-        com.armsx2.ui.settings.CollapsibleSection(str("pause.manageShaders")) {
-            com.armsx2.ui.common.ShaderManagerSection()
         }
     }
     run {
@@ -153,6 +157,9 @@ internal fun QuickDisplay(state: EmulationMenuUiState, viewModel: EmulationMenuV
     }
     if (vulkan) VulkanDriverPicker(settings) { id ->
         viewModel.updateSettings { it.copy(output = it.output.copy(customDriverId = id)) }
+    }
+    if (onPeek != null) {
+        CompactAction(str("pause.previewGame"), "👁", Modifier.fillMaxWidth(), onPeek)
     }
 }
 

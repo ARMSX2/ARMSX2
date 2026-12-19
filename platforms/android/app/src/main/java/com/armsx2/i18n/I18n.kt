@@ -1546,7 +1546,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "gamedb.name.copyRoadMaxBlending" to "Blending Accuracy (at most, if frame reads are slow)",
     "gamedb.name.fieldShift" to "Interlaced Field Shift",
     "gamedb.value.paletteWithFullPreload" to "On with full texture preloading",
-    "legend.gameDb" to "Set by the game database",
+    "legend.gameDb" to "Game database",
     "legend.changed" to "Changed from default",
     "legend.gameOwn" to "Set for this game",
     "perf.hack.deferVuWrites" to "Defer VU Writes",
@@ -2740,7 +2740,7 @@ private val BASE_EN: Map<String, String> = mapOf(
 private val PAUSE_EN = mapOf(
     "pause.saveExit" to "Auto-save on exit · All games",
     "pause.managePacks" to "Manage texture packs",
-    "pause.manageShaders" to "Manage RetroArch shaders",
+    "pause.previewGame" to "Preview paused game",
     "pause.signIn" to "Sign in to RetroAchievements",
     "pause.signedOut" to "Sign in to track achievements and earn points for this game.",
     "pause.raOptions" to "Account and achievement settings",

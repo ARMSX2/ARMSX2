@@ -558,23 +558,8 @@ fun RendererTab(state: MutableState<Settings>) {
             // picker (it passes its own save lambda). Tier wiring stays here in apply(),
             // like every other row on this tab — that's what gives it per-game override.
             if (s.output.renderer in listOf("auto", "vulkan")) {
-            ShaderPresetControl(s, ::apply)
-            com.armsx2.ui.common.ShaderChainSection(
-                showPresetControl = false,
-                enabled = s.graphics.shaderChainEnabled,
-                preset = s.graphics.shaderChainPreset,
-                params = s.graphics.shaderChainParams,
-                onEnabledChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainEnabled = it))) },
-                onPresetChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainPreset = it))) },
-                onParamsChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainParams = it))) },
-                scale = s.graphics.shaderChainScale,
-                onScaleChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainScale = it))) },
-            )
-            SettingsDivider()
-            // Where the presets above come from. Not a setting — it only puts files in
-            // <dataroot>/shaders/, which is the folder ShaderChainSection's picker scans —
-            // so it takes no tier and needs no apply(), same as DriverManagerSection.
-            com.armsx2.ui.common.ShaderManagerSection()
+                ShaderPresetControl(s, apply = ::apply)
+                ShaderTools(s, ::apply)
             }
         }
         SettingsDivider()
@@ -903,4 +888,22 @@ private fun GsDumpCaptureRow() {
             )
         }
     }
+}
+
+
+@Composable
+internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged: () -> Unit = {}) {
+    com.armsx2.ui.common.ShaderChainSection(
+        showPresetControl = false,
+        enabled = s.graphics.shaderChainEnabled,
+        preset = s.graphics.shaderChainPreset,
+        params = s.graphics.shaderChainParams,
+        onEnabledChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainEnabled = it))) },
+        onPresetChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainPreset = it))) },
+        onParamsChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainParams = it))) },
+        scale = s.graphics.shaderChainScale,
+        onScaleChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainScale = it))) },
+    )
+    SettingsDivider()
+    com.armsx2.ui.common.ShaderManagerSection(onPacksChanged)
 }

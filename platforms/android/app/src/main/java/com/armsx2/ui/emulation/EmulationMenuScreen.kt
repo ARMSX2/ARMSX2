@@ -609,7 +609,7 @@ private fun MenuPage(
                 .padding(bottom = 18.dp),
         ) {
             if (compact) CompactMenuTabs(state.tab, viewModel::selectTab)
-            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, onOpenFriends, onPeek, viewModel::openFullSettings)
+            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, viewModel::openFullSettings)
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
@@ -619,16 +619,16 @@ private fun MenuPage(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Only the panes with rows that take a mark; the others would show a key to nothing.
-                if (state.tab in listOf(EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance)) {
+                if (state.tab in listOf(EmulationMenuTab.Session, EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance)) {
                     com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
                 }
                 when (state.tab) {
                     EmulationMenuTab.Session -> SessionPane(state, viewModel)
-                    EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel)
+                    EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel, onPeek)
                     EmulationMenuTab.Fixes -> com.armsx2.ui.settings.QuickFixes(InGameOverlay.settingsState)
                     EmulationMenuTab.Performance -> QuickSpeed()
                     EmulationMenuTab.Controls -> QuickControls(state, viewModel)
-                    EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
+                    EmulationMenuTab.Features -> FeaturesPane(state, viewModel, onOpenFriends)
                 }
             }
         }
@@ -780,8 +780,6 @@ private fun MenuHeader(
     hardcore: Boolean,
     richPresence: String,
     gameCRC: String,
-    onOpenFriends: () -> Unit,
-    onPeek: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val game = MainActivityRuntime.currentGame.value
@@ -878,47 +876,6 @@ private fun MenuHeader(
                 "⚙  $settingsLabel", Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
-
-        // Hide the menu to see the game behind it, still paused, for text that leaves the screen
-        // too quickly to read any other way.
-        Spacer(Modifier.width(8.dp))
-        val peekLabel = str("menu.peek")
-        Surface(
-            onClick = onPeek,
-            modifier = Modifier
-                .controllerFocusable("menu.peek", RoundedCornerShape(14.dp), onConfirm = onPeek)
-                .semantics { contentDescription = peekLabel },
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-        ) {
-            Box(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
-                Text("👁", fontSize = 19.sp)
-            }
-        }
-
-        // Friends, in the header where it is always visible, with the online count on it. Shown
-        // even where Discord is not available: remote play hosting lives behind it too, and
-        // hosting does not need Discord. The Discord parts inside hide themselves there.
-        Spacer(Modifier.width(8.dp))
-        Surface(
-            onClick = onOpenFriends,
-            modifier = Modifier.controllerFocusable(
-                "menu.friends",
-                RoundedCornerShape(14.dp),
-                onConfirm = onOpenFriends,
-            ),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-        ) {
-            Box(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
-                com.armsx2.ui.friends.FriendsGlyphWithBadge(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    glyphSize = 19.sp,
-                )
-            }
         }
     }
 }
@@ -1114,7 +1071,6 @@ private fun GameTools(state: EmulationMenuUiState, viewModel: EmulationMenuViewM
         CompactAction(str("patches.dialog.patchesAndCheats"), "✦", Modifier.weight(1f), viewModel::openPatches)
     }
     SectionCard(str("tab.audio")) {
-        com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
         // Volume and Mute: the same two settings as All Settings › Audio. Both apply instantly
         // (applyTo's direct setters).
         com.armsx2.ui.settings.IntSliderRow(
