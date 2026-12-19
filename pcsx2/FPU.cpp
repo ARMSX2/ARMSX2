@@ -275,9 +275,7 @@ void MADD_S() {
 }
 
 void MADDA_S() {
-	FPRreg temp;
-	temp.f = fpuDouble(_FsValUl_) * fpuDouble(_FtValUl_);
-	_FAValf_ = fpuDouble(_FAValUl_) + fpuDouble(temp.UL);
+	_FAValf_ += fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
 }
@@ -304,15 +302,13 @@ void MOV_S() {
 void MSUB_S() {
 	FPRreg temp;
 	temp.f = fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
-	_FdValf_ = fpuDouble( _FAValUl_ ) - fpuDouble( temp.UL );
+	_FdValf_  = fpuDouble( _FAValUl_ ) - fpuDouble( temp.UL );
 	if (checkOverflow( _FdValUl_, FPUflagO | FPUflagSO)) return;
 	checkUnderflow( _FdValUl_, FPUflagU | FPUflagSU);
 }
 
 void MSUBA_S() {
-	FPRreg temp;
-	temp.f = fpuDouble(_FsValUl_) * fpuDouble(_FtValUl_);
-	_FAValf_ = fpuDouble(_FAValUl_) - fpuDouble(temp.UL);
+	_FAValf_ -= fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
 }
