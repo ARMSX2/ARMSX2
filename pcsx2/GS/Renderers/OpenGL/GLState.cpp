@@ -34,9 +34,9 @@ namespace GLState
 
 	GLuint ps_ss;
 
-	GSTextureOGL* current_rt = nullptr;
-	GSTextureOGL* current_ds_as_rt = nullptr;
-	GSTextureOGL* current_ds = nullptr;
+	GSTextureOGL* rt = nullptr;
+	GSTextureOGL* ds_as_rt = nullptr;
+	GSTextureOGL* ds = nullptr;
 
 	bool rt_written;
 	bool ds_as_rt_written;
@@ -48,7 +48,7 @@ namespace GLState
 
 	u32 UpdateDrawBuffers()
 	{
-		draw_buffers = current_ds_as_rt ? 2 : 1;
+		draw_buffers = ds_as_rt ? 2 : 1;
 		return draw_buffers;
 	}
 
@@ -78,9 +78,9 @@ namespace GLState
 
 		ps_ss = 0;
 
-		current_rt = nullptr;
-		current_ds_as_rt = nullptr;
-		current_ds = nullptr;
+		rt = nullptr;
+		ds_as_rt = nullptr;
+		ds = nullptr;
 
 		rt_written = false;
 		ds_as_rt_written = false;
