@@ -4560,6 +4560,16 @@ Java_kr_co_iefriends_pcsx2_NativeApp_lsfgDllHasLsfg4(JNIEnv *env, jclass clazz, 
 }
 
 extern "C"
+JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_lsfgInspectDll(JNIEnv *env, jclass clazz, jstring dll_path) {
+    const char *path = dll_path ? env->GetStringUTFChars(dll_path, nullptr) : nullptr;
+    const u32 result = path ? GSLsfg::InspectDll(std::string(path)) : 0u;
+    if (path)
+        env->ReleaseStringUTFChars(dll_path, path);
+    return static_cast<jint>(result);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_lsfgRetry(JNIEnv *env, jclass clazz) {
     GSLsfg::ForgetDeviceLost();

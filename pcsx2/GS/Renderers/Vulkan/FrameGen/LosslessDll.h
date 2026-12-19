@@ -66,6 +66,16 @@ constexpr u32 COUNT = LAST - FIRST + 1;
 /// the file, translating nothing.
 [[nodiscard]] bool DllHasLsfg4(const std::string& path);
 
+/// What an import of the DLL at [path] gives: every shader read and translated as a game would,
+/// so a file that only looks right is caught when it is picked. Slow (the whole DLL); not for the
+/// main thread.
+struct DllContents {
+    LosslessStatus status = LosslessStatus::MissingShaders;
+    u32 shaders = 0;
+    bool lsfg4 = false;
+};
+[[nodiscard]] DllContents InspectDll(const std::string& path);
+
 [[nodiscard]] std::string GetLosslessDllPath();
 
 [[nodiscard]] std::string GetShaderCachePath();

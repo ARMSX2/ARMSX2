@@ -113,6 +113,11 @@ namespace GSLsfg
 	/// generation is not compiled in.
 	bool DllHasLsfg4(const std::string& path);
 
+	/// Reads and translates every shader in the DLL at [path], as an import check. Returns the
+	/// shader count (0 when the file has no usable shaders), with bit 16 set when LSFG 4 is among
+	/// them. Slow; never on the main thread. 0 when frame generation is not compiled in.
+	u32 InspectDll(const std::string& path);
+
 	/// Whether a new swap chain should be built for frame generation: FIFO, with its extra images.
 	/// Only when it is switched on AND can run, so a GPU it is unavailable on keeps the user's
 	/// present mode. Needs NoteRendererCapability for this device to have run.

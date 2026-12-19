@@ -1212,6 +1212,11 @@ public class NativeApp {
 	 *  whole file: call it off the main thread, once per import. False on the Play build. */
 	public static native boolean lsfgDllHasLsfg4(String dllPath);
 
+	/** Reads and translates every shader in the DLL, as the import check: the shader count in the
+	 *  low 16 bits (0 = no usable shaders), bit 16 set when LSFG 4 is included. Slow: call it off
+	 *  the main thread. 0 on the Play build. */
+	public static native int lsfgInspectDll(String dllPath);
+
 	/** The user switched frame generation back on: forget that it made this GPU fail, so the
 	 *  next device tries it again. Safe to call with no game running. */
 	public static native void lsfgRetry();

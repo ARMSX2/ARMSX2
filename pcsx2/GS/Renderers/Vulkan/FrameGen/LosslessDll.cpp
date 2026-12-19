@@ -722,6 +722,32 @@ bool DllHasLsfg4(const std::string& path) {
            ParseShaderSpans(image, spans) == LosslessStatus::Ok && HasDxbcShaders(spans, Lsfg4ShaderIds());
 }
 
+DllContents InspectDll(const std::string& path) {
+    DllContents out;
+    std::vector<u8> image;
+    out.status = ReadImageFile(path, image);
+    if (out.status != LosslessStatus::Ok) {
+        return out;
+    }
+    ResourceSpans spans;
+    out.status = ParseShaderSpans(image, spans);
+    if (out.status != LosslessStatus::Ok) {
+        return out;
+    }
+    const std::optional<ShaderVariant> variant = SelectVariant(spans, true, true);
+    if (!variant) {
+        out.status = LosslessStatus::MissingShaders;
+        return out;
+    }
+    ShaderModules modules;
+    out.status = TranslateAll(spans, modules, *variant);
+    if (out.status == LosslessStatus::Ok) {
+        out.shaders = static_cast<u32>(modules.size());
+        out.lsfg4 = HasLsfg4(modules);
+    }
+    return out;
+}
+
 bool HasLsfg4(const ShaderModules& modules) {
     return std::ranges::all_of(Lsfg4ShaderIds(), [&](u32 id) { return modules.contains(id); });
 }

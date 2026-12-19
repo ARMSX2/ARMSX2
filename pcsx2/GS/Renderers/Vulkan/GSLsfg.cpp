@@ -333,6 +333,7 @@ namespace GSLsfg
 	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore, bool) { return false; }
 	void CaptureGameFrame(VkCommandBuffer, const GameFrame*) {}
 	bool DllHasLsfg4(const std::string&) { return false; }
+	u32 InspectDll(const std::string&) { return 0; }
 } // namespace GSLsfg
 
 #else
@@ -1240,6 +1241,20 @@ namespace GSLsfg
 	bool DllHasLsfg4(const std::string& path)
 	{
 		return !path.empty() && VideoCore::FrameGen::DllHasLsfg4(path);
+	}
+
+	u32 InspectDll(const std::string& path)
+	{
+		if (path.empty())
+			return 0;
+		const VideoCore::FrameGen::DllContents c = VideoCore::FrameGen::InspectDll(path);
+		if (c.status != VideoCore::FrameGen::LosslessStatus::Ok || c.shaders == 0)
+		{
+			Console.Warning("LSFG: '%s' has no usable shaders (status %d).", path.c_str(), static_cast<int>(c.status));
+			return 0;
+		}
+		Console.WriteLn("LSFG: imported %u shaders%s.", c.shaders, c.lsfg4 ? ", LSFG 4 included" : "");
+		return std::min<u32>(c.shaders, 0xFFFFu) | (c.lsfg4 ? 0x10000u : 0u);
 	}
 
 	void CaptureGameFrame(VkCommandBuffer cmd, const GameFrame* frame)

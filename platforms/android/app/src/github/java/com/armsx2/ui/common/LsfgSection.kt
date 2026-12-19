@@ -1,5 +1,7 @@
 package com.armsx2.ui.common
 
+import kotlinx.coroutines.launch
+
 import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -142,35 +144,60 @@ fun LsfgSection(
         }
     }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var reading by remember { mutableStateOf(false) }
+    // What the last import read: shader count, and whether LSFG 4 came with it. Null until a file
+    // is picked in this visit; the row then says what the stored file carries (hasLsfg4).
+    var imported by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val target = lsfgDllTarget(context)
-        // The byte count, not just "no exception". A provider handing back an empty stream copies
-        // zero bytes without failing, and the empty target then reads as a bad DLL rather than as
-        // the import failure it is.
-        val copied = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            } ?: error("could not open the selected file")
-        }.getOrDefault(0L) > 0L
-        // Same path as last time, new bytes behind it. Without this the check below answers from
-        // the verdict formed on whatever was there before, which for a first import is nothing.
-        NativeApp.lsfgDllChanged()
-        // Validate before storing the path. A wrong pick — a .txt, a truncated download, some
-        // other DLL — otherwise sits in the config looking correct and fails much later,
-        // inside a frame, where the only symptom is that frame generation quietly never
-        // engages. NativeApp answers DLL_UNREADABLE for anything that is not a readable PE.
-        if (!copied) {
-            target.delete()
-            importError = importFailedMsg
-        } else if (LsfgReason.of(NativeApp.lsfgAvailability(target.absolutePath)) == LsfgReason.DLL_UNREADABLE) {
-            target.delete()
-            importError = notADllMsg
-        } else {
-            importError = null
-            path = target.absolutePath
-            importCount++
-            onChange(enabled, multiplier, path, performance, flowScale, targetRate, fp16)
+        // Off the main thread: the copy is several megabytes and the check translates every shader.
+        // Picked into a scratch file and moved over the import only once it passes, so a bad pick
+        // leaves the working import alone.
+        reading = true
+        importError = null
+        scope.launch {
+            val target = lsfgDllTarget(context)
+            val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val scratch = File(target.parentFile, "Lossless.dll.new")
+                // The byte count, not just "no exception". A provider handing back an empty stream
+                // copies zero bytes without failing.
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        scratch.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("could not open the selected file")
+                }.getOrDefault(0L) > 0L
+                if (!copied) {
+                    scratch.delete()
+                    return@withContext -1
+                }
+                // Every shader read and translated, as a game would: a .txt, a truncated download
+                // or some other DLL is caught here instead of failing quietly inside a frame later.
+                val found = runCatching { NativeApp.lsfgInspectDll(scratch.absolutePath) }.getOrDefault(0)
+                if (found and 0xFFFF == 0) {
+                    scratch.delete()
+                    return@withContext 0
+                }
+                if (!scratch.renameTo(target)) {
+                    scratch.copyTo(target, overwrite = true)
+                    scratch.delete()
+                }
+                // Same path as last time, new bytes behind it: the cached verdict is stale.
+                NativeApp.lsfgDllChanged()
+                found
+            }
+            reading = false
+            when {
+                outcome < 0 -> importError = importFailedMsg
+                outcome == 0 -> importError = notADllMsg
+                else -> {
+                    imported = (outcome and 0xFFFF) to (outcome and 0x10000 != 0)
+                    path = target.absolutePath
+                    importCount++
+                    onChange(enabled, multiplier, path, performance, flowScale, targetRate, fp16)
+                }
+            }
         }
     }
 
@@ -278,7 +305,17 @@ fun LsfgSection(
         ) { value -> onChange(enabled, multiplier, path, performance, value, targetRate, fp16) }
 
         SettingsDivider()
-        LsfgDllRow(path, importError) { picker.launch(arrayOf("*/*")) }
+        val dllStatus = when {
+            reading -> str("perf.lsfg.dll.reading")
+            path.isBlank() -> str("perf.lsfg.dll.none")
+            else -> {
+                val lsfg4 = imported?.second ?: hasLsfg4
+                val models = if (lsfg4) str("perf.lsfg.dll.models.both") else str("perf.lsfg.dll.models.lsfg31")
+                imported?.let { str("perf.lsfg.dll.imported").format(it.first, models) }
+                    ?: str("perf.lsfg.dll.ready").format(models)
+            }
+        }
+        LsfgDllRow(dllStatus, importError) { if (!reading) picker.launch(arrayOf("*/*")) }
 
         // Say WHY, not just "off". "Requires an Adreno 7xx GPU" and "you haven't picked a
         // Lossless.dll yet" are the same greyed row otherwise, and only one of them is
@@ -312,14 +349,14 @@ fun LsfgSection(
 }
 
 @Composable
-private fun LsfgDllRow(path: String, error: String?, onPick: () -> Unit) {
+private fun LsfgDllRow(status: String, error: String?, onPick: () -> Unit) {
     // PS2 Mode: the DLL as an item; Cross picks it in PS2 Mode's own browser.
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         com.armsx2.ui.ps2.Ps2Collected(
             c,
             com.armsx2.ui.ps2.Ps2Node.Action(
                 "lsfg:dll", str("perf.lsfg.dll.label"),
-                sub = error ?: if (path.isBlank()) str("perf.lsfg.dll.none") else str("perf.lsfg.dll.selected"),
+                sub = error ?: status,
             ) { onPick() },
         )
         return
@@ -355,7 +392,7 @@ private fun LsfgDllRow(path: String, error: String?, onPick: () -> Unit) {
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    error ?: if (path.isBlank()) str("perf.lsfg.dll.none") else str("perf.lsfg.dll.selected"),
+                    error ?: status,
                     color = if (error != null) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
