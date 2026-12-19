@@ -273,6 +273,11 @@ bool LibretroCore::InitializeConfig()
 		s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
 			static_cast<int>(GSRendererType::VK));
 		s_base_settings->SetBoolValue("InputSources", "SDL", false);
+		// Group consecutive draws to one target into one render pass. It is
+		// written for tiler GPUs, where each pass boundary costs a load and a
+		// store of every tile, and kept off by default only because it is new.
+		// A game whose GameDB entry turns it off still does.
+		s_base_settings->SetBoolValue("EmuCore/GS", "CoalesceRenderPasses", true);
 		// Audio goes out through retro_run pulling the stream ring; the Null
 		// backend keeps SPU2 mixing into the ring with no device thread.
 		s_base_settings->SetStringValue("SPU2/Output", "Backend", "Null");
