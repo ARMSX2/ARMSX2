@@ -11,6 +11,8 @@
 
 #include "LsfgTranslate.h"
 
+#include "dxbc_translate.h"
+
 namespace VideoCore::FrameGen {
 
 namespace {
@@ -89,6 +91,27 @@ std::vector<u32> AdoptSpirvModule(std::span<const u8> blob) {
     std::vector<u32> words(blob.size() / sizeof(u32));
     std::memcpy(words.data(), blob.data(), blob.size());
 
+    RenumberBindingsInOrder(words);
+    return words;
+}
+
+bool IsDxbcModule(std::span<const u8> blob) {
+    return blob.size() > 32 && std::memcmp(blob.data(), "DXBC", 4) == 0;
+}
+
+// ARMSX2, from ARMSX3: Lossless Scaling 3.3 stopped shipping SPIR-V next to its D3D11 shaders, and LSFG 4 was
+// never shipped as SPIR-V at all, so the DXBC is translated here, on the device, from the user's
+// own DLL. The translator orders bindings constant buffer, samplers, SRVs, UAVs -- the same order
+// the shipped SPIR-V used -- and the renumbering below makes them dense, so a translated module
+// drops into the same descriptor layouts.
+std::vector<u32> TranslateDxbcModule(std::span<const u8> blob) {
+    if (!IsDxbcModule(blob)) {
+        return {};
+    }
+    std::vector<u32> words;
+    if (!armsx2::dxbc::translate_compute(blob.data(), blob.size(), words)) {
+        return {};
+    }
     RenumberBindingsInOrder(words);
     return words;
 }

@@ -16,5 +16,8 @@ namespace VideoCore::FrameGen {
 [[nodiscard]] bool IsSpirvModule(std::span<const u8> blob);
 
 [[nodiscard]] std::vector<u32> AdoptSpirvModule(std::span<const u8> blob);
+[[nodiscard]] bool IsDxbcModule(std::span<const u8> blob);
+/// D3D11 compute shader -> SPIR-V with dense bindings. Empty on failure.
+[[nodiscard]] std::vector<u32> TranslateDxbcModule(std::span<const u8> blob);
 
 } // namespace VideoCore::FrameGen

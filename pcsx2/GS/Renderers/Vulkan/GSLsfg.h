@@ -108,6 +108,11 @@ namespace GSLsfg
 	/// validate that it IS Lossless Scaling — only that it is a readable PE image.
 	bool LooksLikeLosslessDll(const std::string& path);
 
+	/// Whether the DLL at [path] has LSFG 4, which came with Lossless Scaling 3.3. Reads the whole
+	/// file, so the settings screen asks once per import, off the main thread. False when frame
+	/// generation is not compiled in.
+	bool DllHasLsfg4(const std::string& path);
+
 	/// Whether a new swap chain should be built for frame generation: FIFO, with its extra images.
 	/// Only when it is switched on AND can run, so a GPU it is unavailable on keeps the user's
 	/// present mode. Needs NoteRendererCapability for this device to have run.

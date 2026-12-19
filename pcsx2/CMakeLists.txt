@@ -925,6 +925,7 @@ if(USE_VULKAN)
 			GS/Renderers/Vulkan/FrameGen/FrameGen.cpp
 			GS/Renderers/Vulkan/FrameGen/FrameGenPacer.cpp
 			GS/Renderers/Vulkan/FrameGen/LosslessDll.cpp
+			GS/Renderers/Vulkan/FrameGen/Lsfg4Chain.cpp
 			GS/Renderers/Vulkan/FrameGen/LsfgAlpha.cpp
 			GS/Renderers/Vulkan/FrameGen/LsfgBeta.cpp
 			GS/Renderers/Vulkan/FrameGen/LsfgChain.cpp
@@ -943,6 +944,7 @@ if(USE_VULKAN)
 			GS/Renderers/Vulkan/FrameGen/FrameGenPacer.h
 			GS/Renderers/Vulkan/FrameGen/FrameGenTypes.h
 			GS/Renderers/Vulkan/FrameGen/LosslessDll.h
+			GS/Renderers/Vulkan/FrameGen/Lsfg4Chain.h
 			GS/Renderers/Vulkan/FrameGen/LsfgAlpha.h
 			GS/Renderers/Vulkan/FrameGen/LsfgBeta.h
 			GS/Renderers/Vulkan/FrameGen/LsfgChain.h
@@ -959,6 +961,11 @@ if(USE_VULKAN)
 		# The ported sources include each other by bare filename, as they did upstream.
 		target_include_directories(PCSX2_FLAGS INTERFACE
 			"${CMAKE_CURRENT_SOURCE_DIR}/GS/Renderers/Vulkan/FrameGen")
+		# The DXBC translator, for Lossless Scaling 3.3 DLLs and LSFG 4 (LsfgTranslate.cpp). The
+		# Android build adds it whenever it turns this on.
+		target_include_directories(PCSX2 PRIVATE
+			"${CMAKE_CURRENT_SOURCE_DIR}/../platforms/android/app/src/main/cpp/3rdparty/dxbc/armsx2")
+		target_link_libraries(PCSX2 PRIVATE 3rdparty::dxbc)
 	endif()
 
 	# VKLibretro.cpp needs the libretro Vulkan HW-render interface header.

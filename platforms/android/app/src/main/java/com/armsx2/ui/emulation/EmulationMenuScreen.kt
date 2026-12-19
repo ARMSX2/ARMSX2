@@ -1721,6 +1721,8 @@ private fun PerformancePane(viewModel: EmulationMenuViewModel) {
         fp16 = settings.graphics.lsfgFp16,
         flowScale = settings.graphics.lsfgFlowScale,
         targetRate = settings.graphics.lsfgTargetRate,
+        model = settings.graphics.lsfgModel,
+        onModel = { m -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(lsfgModel = m)) } },
     ) { on, mult, dll, perf, flow, target, half ->
         viewModel.updateSettings {
             it.copy(

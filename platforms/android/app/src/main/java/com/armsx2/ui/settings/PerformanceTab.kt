@@ -414,6 +414,8 @@ fun PerformanceTab(state: MutableState<Settings>) {
             fp16 = s.graphics.lsfgFp16,
             flowScale = s.graphics.lsfgFlowScale,
             targetRate = s.graphics.lsfgTargetRate,
+            model = s.graphics.lsfgModel,
+            onModel = { m -> apply(s.copy(graphics = s.graphics.copy(lsfgModel = m))) },
         ) { on, mult, dll, perf, flow, target, half ->
             apply(s.copy(
                 graphics = s.graphics.copy(

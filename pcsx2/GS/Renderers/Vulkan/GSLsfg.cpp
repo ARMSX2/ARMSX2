@@ -332,6 +332,7 @@ namespace GSLsfg
 	u32 GetMultiplier() { return 1; }
 	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore, bool) { return false; }
 	void CaptureGameFrame(VkCommandBuffer, const GameFrame*) {}
+	bool DllHasLsfg4(const std::string&) { return false; }
 } // namespace GSLsfg
 
 #else
@@ -1235,6 +1236,11 @@ namespace GSLsfg
 			return true;
 		}
 	} // namespace
+
+	bool DllHasLsfg4(const std::string& path)
+	{
+		return !path.empty() && VideoCore::FrameGen::DllHasLsfg4(path);
+	}
 
 	void CaptureGameFrame(VkCommandBuffer cmd, const GameFrame* frame)
 	{

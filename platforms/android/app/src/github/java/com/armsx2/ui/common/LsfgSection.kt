@@ -114,6 +114,8 @@ fun LsfgSection(
     fp16: Boolean,
     flowScale: Int,
     targetRate: Int,
+    model: Int = 0,
+    onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
     if (!BuildConfig.LSFG) return
@@ -132,6 +134,13 @@ fun LsfgSection(
     // the renderer the user just switched to and with the file they just picked, and it is a
     // handful of stat calls.
     val reason = LsfgReason.of(NativeApp.lsfgAvailability(path))
+    // Whether the import has LSFG 4: read from the file once per import, off the main thread.
+    var importCount by remember { mutableStateOf(0) }
+    val hasLsfg4 by androidx.compose.runtime.produceState(initialValue = true, path, importCount) {
+        value = path.isBlank() || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { NativeApp.lsfgDllHasLsfg4(path) }.getOrDefault(false)
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -160,6 +169,7 @@ fun LsfgSection(
         } else {
             importError = null
             path = target.absolutePath
+            importCount++
             onChange(enabled, multiplier, path, performance, flowScale, targetRate, fp16)
         }
     }
@@ -183,6 +193,16 @@ fun LsfgSection(
             selectedIndex = (multiplier - 2).coerceIn(0, 2),
             description = str("perf.lsfg.multiplier.description"),
         ) { index -> onChange(enabled, index + 2, path, performance, flowScale, targetRate, fp16) }
+
+        SettingsDivider()
+        SegmentedRow(
+            label = str("perf.lsfg.model.label"),
+            options = listOf(str("perf.lsfg.model.lsfg31"), str("perf.lsfg.model.lsfg4")),
+            selectedIndex = model.coerceIn(0, 1),
+            description = if (hasLsfg4 || model != 1) str("perf.lsfg.model.description")
+                          else str("perf.lsfg.model.description") + "\n\n" + str("perf.lsfg.model.unavailable"),
+            field = "lsfgModel",
+        ) { index -> onModel(index) }
 
         SettingsDivider()
         // Adaptive pacing. Stored as a concrete Hz because the native pacer needs a number, but
@@ -398,10 +418,12 @@ fun LsfgEmulationCard(
     fp16: Boolean,
     flowScale: Int,
     targetRate: Int,
+    model: Int = 0,
+    onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
     if (!BuildConfig.LSFG) return
     com.armsx2.ui.emulation.SectionCard(str("perf.lsfg.label")) {
-        LsfgSection(enabled, multiplier, dllPath, performance, fp16, flowScale, targetRate, onChange)
+        LsfgSection(enabled, multiplier, dllPath, performance, fp16, flowScale, targetRate, model, onModel, onChange)
     }
 }

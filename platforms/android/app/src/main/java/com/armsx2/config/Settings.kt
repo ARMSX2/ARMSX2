@@ -790,6 +790,9 @@ data class GraphicsSettings(
      *  asked for while this is on (so turning it on takes effect when the next game starts), and
      *  drivers vary with fp16. The overlay's LSFG line says "fp16" while it is running. */
     val lsfgFp16: Boolean = false,
+    /** EmuCore/GS/LsfgModel — 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from Lossless
+     *  Scaling 3.3 or later; with an older one the core runs LSFG 3.1. */
+    val lsfgModel: Int = 0,
     /** EmuCore/GS/LsfgFlowScale — optical-flow resolution, as a PERCENTAGE of the presented
      *  image (25..100). Lower is cheaper and blurrier. The native side inverts it: the library
      *  takes a divisor, so 25% becomes 4.0. See GSLsfg.cpp. */
@@ -1618,6 +1621,7 @@ data class Settings(
                 lsfgDllPath = strAt("EmuCore/GS/LsfgDllPath") ?: this.graphics.lsfgDllPath,
                 lsfgPerformance = boolAt("EmuCore/GS/LsfgPerformance") ?: this.graphics.lsfgPerformance,
                 lsfgFp16 = boolAt("EmuCore/GS/LsfgFp16") ?: this.graphics.lsfgFp16,
+                lsfgModel = intAt("EmuCore/GS/LsfgModel") ?: this.graphics.lsfgModel,
                 lsfgFlowScale = intAt("EmuCore/GS/LsfgFlowScale") ?: this.graphics.lsfgFlowScale,
                 lsfgTargetRate = intAt("EmuCore/GS/LsfgTargetRate") ?: this.graphics.lsfgTargetRate,
                 shaderChainParams = strAt("EmuCore/GS/ShaderChainParams")?.let { raw ->
@@ -1824,6 +1828,7 @@ data class Settings(
         put("EmuCore/GS", "LsfgDllPath", "string", graphics.lsfgDllPath)
         put("EmuCore/GS", "LsfgPerformance", "bool", graphics.lsfgPerformance.toString())
         put("EmuCore/GS", "LsfgFp16", "bool", graphics.lsfgFp16.toString())
+        put("EmuCore/GS", "LsfgModel", "int", graphics.lsfgModel.coerceIn(0, 1).toString())
         // Clamped to the same 25..100 the native side enforces. A value outside it would be
         // coerced there anyway, and the two disagreeing is how a slider ends up looking stuck.
         put("EmuCore/GS", "LsfgFlowScale", "int", graphics.lsfgFlowScale.coerceIn(25, 100).toString())
@@ -2201,6 +2206,7 @@ data class Settings(
         put("lsfgDllPath", graphics.lsfgDllPath)
         put("lsfgPerformance", graphics.lsfgPerformance)
         put("lsfgFp16", graphics.lsfgFp16)
+        put("lsfgModel", graphics.lsfgModel)
         put("lsfgFlowScale", graphics.lsfgFlowScale)
         put("lsfgTargetRate", graphics.lsfgTargetRate)
         put("casMode", graphics.casMode)
@@ -2619,6 +2625,7 @@ data class Settings(
                     lsfgDllPath = json.optString("lsfgDllPath", def.graphics.lsfgDllPath),
                     lsfgPerformance = json.optBoolean("lsfgPerformance", def.graphics.lsfgPerformance),
                     lsfgFp16 = json.optBoolean("lsfgFp16", def.graphics.lsfgFp16),
+                    lsfgModel = json.optInt("lsfgModel", def.graphics.lsfgModel),
                     lsfgFlowScale = json.optInt("lsfgFlowScale", def.graphics.lsfgFlowScale),
                     lsfgTargetRate = json.optInt("lsfgTargetRate", def.graphics.lsfgTargetRate),
                     casMode = json.optInt("casMode", def.graphics.casMode),
@@ -2876,6 +2883,7 @@ data class Settings(
             if (current.graphics.lsfgDllPath         != base.graphics.lsfgDllPath)         j.put("lsfgDllPath", current.graphics.lsfgDllPath)
             if (current.graphics.lsfgPerformance     != base.graphics.lsfgPerformance)     j.put("lsfgPerformance", current.graphics.lsfgPerformance)
             if (current.graphics.lsfgFp16            != base.graphics.lsfgFp16)            j.put("lsfgFp16", current.graphics.lsfgFp16)
+            if (current.graphics.lsfgModel           != base.graphics.lsfgModel)           j.put("lsfgModel", current.graphics.lsfgModel)
             if (current.graphics.lsfgFlowScale       != base.graphics.lsfgFlowScale)       j.put("lsfgFlowScale", current.graphics.lsfgFlowScale)
             if (current.graphics.lsfgTargetRate      != base.graphics.lsfgTargetRate)      j.put("lsfgTargetRate", current.graphics.lsfgTargetRate)
             if (current.graphics.casMode             != base.graphics.casMode)             j.put("casMode", current.graphics.casMode)
@@ -3230,6 +3238,7 @@ data class Settings(
                 lsfgDllPath = if (overrides.has("lsfgDllPath")) overrides.getString("lsfgDllPath") else base.graphics.lsfgDllPath,
                 lsfgPerformance = if (overrides.has("lsfgPerformance")) overrides.getBoolean("lsfgPerformance") else base.graphics.lsfgPerformance,
                 lsfgFp16 = if (overrides.has("lsfgFp16")) overrides.getBoolean("lsfgFp16") else base.graphics.lsfgFp16,
+                lsfgModel = if (overrides.has("lsfgModel")) overrides.getInt("lsfgModel") else base.graphics.lsfgModel,
                 lsfgFlowScale = if (overrides.has("lsfgFlowScale")) overrides.getInt("lsfgFlowScale") else base.graphics.lsfgFlowScale,
                 lsfgTargetRate = if (overrides.has("lsfgTargetRate")) overrides.getInt("lsfgTargetRate") else base.graphics.lsfgTargetRate,
                 casMode = if (overrides.has("casMode")) overrides.getInt("casMode") else base.graphics.casMode,

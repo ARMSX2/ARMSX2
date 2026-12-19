@@ -36,6 +36,21 @@ public:
         return fp16;
     }
 
+    /// Every LSFG 4 shader is present: the imported DLL was Lossless Scaling 3.3 or later.
+    [[nodiscard]] bool HasLsfg4() const;
+
+    /// A shader's workgroup size as written, and as the module was created with, for a pass that
+    /// builds a module with a wider group than written. None do here, so both are zero and the
+    /// passes dispatch by the written size.
+    struct GroupSize {
+        VkExtent2D written{};
+        VkExtent2D built{};
+    };
+    [[nodiscard]] GroupSize Group(u32 shader_id) const {
+        (void)shader_id;
+        return {};
+    }
+
 private:
     std::map<u32, vk::ShaderModule> modules;
     bool valid{};

@@ -21,6 +21,8 @@ fun LsfgSection(
     fp16: Boolean,
     flowScale: Int,
     targetRate: Int,
+    model: Int = 0,
+    onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
 }
@@ -35,6 +37,8 @@ fun LsfgEmulationCard(
     fp16: Boolean,
     flowScale: Int,
     targetRate: Int,
+    model: Int = 0,
+    onModel: (Int) -> Unit = {},
     onChange: (enabled: Boolean, multiplier: Int, dllPath: String, performance: Boolean, flowScale: Int, targetRate: Int, fp16: Boolean) -> Unit,
 ) {
 }

@@ -193,6 +193,13 @@ namespace Vulkan
 					regions.data());
 			}
 
+			void ClearColorImage(VkImage image, VkImageLayout layout, const VkClearColorValue& color,
+				std::span<const VkImageSubresourceRange> ranges) const
+			{
+				vkCmdClearColorImage(m_cmdbuf, image, layout, &color, static_cast<u32>(ranges.size()),
+					ranges.data());
+			}
+
 			void PipelineBarrier(VkPipelineStageFlags src_stage, VkPipelineStageFlags dst_stage,
 				VkDependencyFlags dependencies, std::span<const VkMemoryBarrier> memory,
 				std::span<const VkBufferMemoryBarrier> buffers,

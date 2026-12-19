@@ -125,6 +125,15 @@ LsfgShaders::LsfgShaders(const Device& device) {
     valid = true;
 }
 
+bool LsfgShaders::HasLsfg4() const {
+    for (u32 id = VideoCore::FrameGen::Lsfg4Shader::FIRST; id <= VideoCore::FrameGen::Lsfg4Shader::LAST; ++id) {
+        if (!modules.contains(id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 VkShaderModule LsfgShaders::Get(u32 shader_id) const {
     const auto hit = modules.find(shader_id);
     return hit == modules.end() ? VK_NULL_HANDLE : *hit->second;

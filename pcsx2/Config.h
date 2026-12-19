@@ -1160,6 +1160,9 @@ struct Pcsx2Config
 		// fast, but it needs shaderFloat16 on the device, which is asked for only while this is on
 		// (so turning it on takes effect when the next game starts), and drivers vary with fp16.
 		bool LsfgFp16 = false;
+		// Frame generation model: 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from
+		// Lossless Scaling 3.3 or later; with an older one LSFG 3.1 runs.
+		u8 LsfgModel = 0;
 		// Optical-flow resolution, as a percentage of the presented image (25..100). Lower is
 		// cheaper and blurrier. Handed to the library as a DIVISOR — see GSLsfg.cpp.
 		u8 LsfgFlowScale = 100;
