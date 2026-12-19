@@ -1293,8 +1293,10 @@ void GSDevice::RenderHW(GSHWDrawConfig& config)
 		RowsOtherDraw();
 	// m_flushing: we are already inside Emit(), so this is a draw the backend is issuing
 	// on its own behalf. IsDSInRTActive: the caller is mid depth-as-colour sequence and
-	// will tear the temporary target down as soon as we return.
-	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() ||
+	// will tear the temporary target down as soon as we return. colclip_hw: the backend
+	// grows colclip_update_area in the caller's config, and the scheduler replays a copy,
+	// so a held draw's area would never reach the resolve.
+	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() || config.ps.colclip_hw ||
 		!GSPassScheduler::IsDeferrable(config))
 	{
 		FlushDeferredDraws();
