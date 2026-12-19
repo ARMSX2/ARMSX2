@@ -1,4 +1,5 @@
 add_pcsx2_test(core_test
+	cdvd_seek_tests.cpp
 	chd_writer_tests.cpp
 	cue_sheet_tests.cpp
 	ee_fpu_regfile_tests.cpp
