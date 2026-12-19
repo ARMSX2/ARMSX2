@@ -10,6 +10,7 @@
 #include "VMManager.h"
 #include "VUmicro.h"
 #include "ps2/BiosTools.h"
+#include "vtlb.h"
 
 #include <gtest/gtest.h>
 
@@ -160,6 +161,110 @@ namespace
 		EXPECT_EQ(Send(R"("op":"evaluate","cpu":"iop","expr":"pc")")["error"], "stale");
 	}
 
+	TEST_F(PineInspect, LazyPredicatesUseHitRegistersAndRejectMalformedCode)
+	{
+		auto& cpu = DebugInterface::get(BREAKPOINT_IOP);
+		auto point = PineDebug::CompilePoint(cpu, "PC == 108 ? (SP >= 200 && $2 == $V0) : pc == 10c ? [sp] : 0");
+		ASSERT_TRUE(point);
+		EXPECT_EQ(point(cpu, 0x108), 1u);
+		Store(0x200, 7);
+		EXPECT_EQ(point(cpu, 0x10c), 7u);
+		psxRegs.GPR.r[29] = 0x1f801000;
+		EXPECT_EQ(point(cpu, 0x110), 0u);
+		EXPECT_FALSE(point(cpu, 0x10c));
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "!0 && (1 || [sp]) && !(0 && (1 / 0))"), 1u);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "1 < 2 && 2 <= 2 && 4 > 2 && 1+2*3 == 7"), 1u);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "(s8 == fp) && ($HI == hi) && (LO == lo)"), 1u);
+		for (const auto* expr : {"1 ? 3", "1 ? : 0", "0 && (", "0 && unknown", "1 || $32", "1 ||", "0 && 1 /"})
+			EXPECT_FALSE(PineDebug::CompilePoint(cpu, expr)) << expr;
+	}
+
+	TEST_F(PineInspect, CheckedReadsRequireAlignmentAndRespectExecutionBudget)
+	{
+		auto& cpu = DebugInterface::get(BREAKPOINT_IOP);
+		Store(0, 0xabcdef01);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "[0,8]"), 0xabcdef01u);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "[0x80000002,2]"), 0xabcdu);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "[1,1]"), 0xefu);
+		for (const auto* expr : {"[1,2]", "[2]", "[4,8]", "[0,0]", "[4.0]", "[0,4.0]", "[0x1f801000]"})
+			EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, expr)) << expr;
+		std::string expr = "[4]";
+		for (int i = 1; i < 16; i++)
+			expr += "+[4]";
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, expr), 0u);
+		EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, expr + "+[4]"));
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "0 && (" + expr + "+[4])"), 0u);
+		expr = "1";
+		for (int i = 1; i <= 64; i++)
+			expr += "+1";
+		EXPECT_FALSE(PineDebug::CompilePoint(cpu, expr));
+	}
+
+	TEST_F(PineInspect, RelativeOperandUsesSelectedProcessorAndSignedOffset)
+	{
+		auto& cpu = DebugInterface::get(BREAKPOINT_IOP);
+		auto& ee = DebugInterface::get(BREAKPOINT_EE);
+		Store(0x108, 0x8fa2fffc); // lw v0,-4(sp)
+		Store(0x1fc, 0x87654321);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "load"), 0x1fcu);
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "[target]"), 0x87654321u);
+		EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, "store"));
+		Store(0x108, 0xafa2fe00); // sw v0,-512(sp)
+		EXPECT_EQ(PineDebug::EvaluatePoint(cpu, "store"), 0u);
+		EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, "load"));
+		Store(0x108, 0);
+		EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, "target"));
+		Store(0x10c, 0x8fa2fffc);
+		auto point = PineDebug::CompilePoint(cpu, "load");
+		ASSERT_TRUE(point);
+		EXPECT_EQ(point(cpu, 0x10c), 0x1fcu);
+		EXPECT_FALSE(point(cpu, 0x1f801000));
+		EXPECT_EQ(point(cpu, 0x1f801000, {0, true, false}), 0u);
+		EXPECT_FALSE(point(cpu, 0x10c, {0x1fc, false, true}));
+		auto event = PineDebug::CompilePoint(cpu, "target == store && [target] == 87654321");
+		ASSERT_TRUE(event);
+		EXPECT_EQ(event(cpu, 0, {0x800001fc, false, true}), 1u);
+		EXPECT_FALSE(event(cpu, 0, {0x1f801000, false, true}));
+
+		const auto sp = ee.getRegister(EECAT_GPR, 29);
+		const auto pc = ee.getPC();
+		auto* old_map = vtlb_private::vtlbdata.vmap;
+		auto* old_ram = eeMem;
+		eeMem = new EEVM_MemoryAllocMess;
+		auto page = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0);
+		vtlb_private::vtlbdata.vmap = &page;
+		std::memcpy(eeMem->Main, iopMem->Main + 0x10c, 4);
+		ee.setPc(0);
+		ee.setRegister(EECAT_GPR, 29, u128::From32(0x400));
+		EXPECT_EQ(PineDebug::EvaluatePoint(ee, "load"), 0x3fcu);
+		EXPECT_EQ(point(cpu, 0x10c), 0x1fcu);
+		ee.setPc(pc);
+		ee.setRegister(EECAT_GPR, 29, sp);
+		vtlb_private::vtlbdata.vmap = old_map;
+		delete eeMem;
+		eeMem = old_ram;
+	}
+
+	TEST_F(PineInspect, FloatingRegistersUseEeBitsAndFiniteArithmetic)
+	{
+		auto& cpu = DebugInterface::get(BREAKPOINT_IOP);
+		for (const auto* expr : {"f0", "$f31", "f32", "1.5 % 2", "1.0 << 1", "~.25", "2 / 0.0", "1.0e999"})
+			EXPECT_FALSE(PineDebug::EvaluatePoint(cpu, expr)) << expr;
+		auto& ee = DebugInterface::get(BREAKPOINT_EE);
+		const auto saved = ee.getRegister(EECAT_FPR, 2);
+		ee.setRegister(EECAT_FPR, 2, u128::From32(0xbfc00000));
+		auto result = Send(R"("op":"evaluate","cpu":"ee","expr":"$f2 + 2.5")");
+		auto point = PineDebug::CompilePoint(ee, "f2 < -.5 && F2 * 2 == -3.0");
+		EXPECT_EQ(PineDebug::EvaluatePoint(ee, "f2 < -.5 && F2 * 2 == -3.0"), 1u);
+		ee.setRegister(EECAT_FPR, 2, u128::From32(0x7fffffff));
+		EXPECT_EQ(PineDebug::EvaluatePoint(ee, "f2 > 3.5e38"), 1u);
+		ee.setRegister(EECAT_FPR, 2, saved);
+		ASSERT_TRUE(point);
+		ASSERT_TRUE(result["ok"].GetBool());
+		EXPECT_EQ(result["value"], "3ff0000000000000");
+		EXPECT_EQ(result["kind"], "f64");
+	}
+
 	TEST_F(PineInspect, AnalyzesStaticTransfersWithinTheRequestedWindow)
 	{
 		Store(0x100, 0x0c000200);
@@ -217,6 +322,25 @@ namespace
 		VU0.Micro = old_micro;
 		EXPECT_EQ(scratch["bytes"], "77");
 		EXPECT_EQ(micro["bytes"], "23");
+	}
+
+	TEST_F(PineInspect, StoppedExpressionsBindPlainQualifiedAndMangledNamesTogether)
+	{
+		R3000SymbolGuardian.ReadWrite([&](ccc::SymbolDatabase& db) {
+			auto source = db.get_symbol_source("PineExpressionFixture");
+			ASSERT_TRUE(source.success());
+			m_source = *source;
+			auto fn = db.functions.create_symbol("fixture::test", 0x100, m_source);
+			auto global = db.global_variables.create_symbol("inspectGlobal", 0x300, m_source);
+			ASSERT_TRUE(fn.success() && global.success());
+			(*fn)->set_mangled_name("_ZN7fixture4testEv");
+			(*global)->set_mangled_name("_Z13inspectGlobal");
+		});
+		Store(0x300, 0x888);
+		auto reply = Send(R"("op":"evaluate","cpu":"iop","expr":"fixture::test==_ZN7fixture4testEv?[sp+_Z13inspectGlobal-sp]:0")");
+		ASSERT_TRUE(reply["ok"].GetBool());
+		EXPECT_EQ(reply["value"], "0000000000000888");
+		EXPECT_FALSE(PineDebug::CompilePoint(DebugInterface::get(BREAKPOINT_IOP), "inspectGlobal"));
 	}
 
 	TEST_F(PineInspect, ResolvesTypedGlobalsAndCurrentFrameLocations)

@@ -1643,10 +1643,6 @@ namespace PineDebug
 					options.format = String(request["format"]);
 				if (request.HasMember("description"))
 					options.description = String(request["description"]);
-				auto& debug = DebugInterface::get(cpu);
-				if ((!condition.empty() && !EvaluatePoint(debug, condition)) ||
-					(options.log && !PinePoint::ValidFormat(debug, options.format)))
-					return ErrorReply("invalid");
 				auto pos = s_machine.points.end();
 				PinePoint::Target previous{};
 				if (replace)
@@ -1665,6 +1661,10 @@ namespace PineDebug
 				if (!CBreakPoints::AddPinePoint(cpu, point.start, point.end, point.access, temporary,
 						condition, max_hits, options, replace ? &previous : nullptr))
 				{
+					auto& debug = DebugInterface::get(cpu);
+					if ((!condition.empty() && !CompilePoint(debug, condition)) ||
+						(options.log && !PinePoint::ValidFormat(debug, options.format)))
+						return ErrorReply("invalid");
 					if (!run || !CBreakPoints::IsPineBreakpoint(cpu, point.start))
 						return ErrorReply("conflict");
 					const auto existing = CBreakPoints::GetBreakpoints(cpu, true);

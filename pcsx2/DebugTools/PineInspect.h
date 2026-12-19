@@ -16,8 +16,27 @@ class DebugInterface;
 namespace PineDebug
 {
 	std::optional<uint64_t> EvaluateCondition(DebugInterface& cpu, std::string_view expression);
+
+	// Memory hits supply the observed virtual address. Execution hits decode the instruction at pc.
+	struct PointAccess
+	{
+		uint32_t address = 0;
+		bool load = false;
+		bool store = false;
+	};
+
+	struct PointExpression
+	{
+		std::function<std::optional<uint64_t>(DebugInterface&, uint32_t, PointAccess)> run;
+
+		explicit operator bool() const { return static_cast<bool>(run); }
+		std::optional<uint64_t> operator()(DebugInterface& cpu, uint32_t pc, PointAccess access = {}) const
+		{
+			return run(cpu, pc, access);
+		}
+	};
+
 	// Live points may use registers and mapped main RAM, never symbols or device reads.
-	using PointExpression = std::function<std::optional<uint64_t>(DebugInterface&, uint32_t pc)>;
 	PointExpression CompilePoint(DebugInterface& cpu, std::string_view expression);
 	std::optional<uint64_t> EvaluatePoint(DebugInterface& cpu, std::string_view expression);
 	bool ValidInspect(const rapidjson::Value& request);

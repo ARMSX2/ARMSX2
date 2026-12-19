@@ -274,9 +274,10 @@ namespace PinePoint
 			return false;
 		auto& cpu = DebugInterface::get(point.cpu);
 		const auto& program = point.cond.program;
+		const PineDebug::PointAccess operand{va, access == MEMCHECK_READ, access == MEMCHECK_WRITE};
 		std::optional<u64> match;
 		if (program)
-			match = program->predicate ? program->predicate(cpu, pc) : std::optional<u64>(1);
+			match = program->predicate ? program->predicate(cpu, pc, operand) : std::optional<u64>(1);
 		if (match && !*match)
 			return false;
 
@@ -292,7 +293,7 @@ namespace PinePoint
 				for (const auto& field : program->fields)
 				{
 					auto& value = operands[count++];
-					value = field(cpu, pc);
+					value = field(cpu, pc, operand);
 					fault |= !value.has_value();
 				}
 			}

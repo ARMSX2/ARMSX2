@@ -338,6 +338,28 @@ namespace
 		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
 	}
 
+	TEST_F(PineSessionGrant, CancellingQueuedCloseKeepsControlUntilLeaseLoss)
+	{
+		Connect();
+		Contains(Request(2, Hello()), R"("ok":true)");
+		auto close = std::async(std::launch::async, [] { return Request(1, R"({"i":2,"op":"close","n":1})"); });
+		auto task = TakeTask();
+		Contains(Request(2, R"({"i":2,"op":"cancel","target":1,"request":{"op":"close","n":1}})"), "requested");
+		task();
+		Contains(close.get(), R"("error":"cancelled","effect":"none")");
+		EXPECT_FALSE(BeginLegacy());
+		Contains(Request(1, R"({"i":3,"op":"ping"})"), R"("leaseMs":30000)");
+		Tick(std::chrono::steady_clock::now() + 31s);
+		Contains(Request(2, R"({"i":3,"op":"close","n":2})"), "expired");
+		Contains(Request(2, R"({"i":4,"op":"result","target":1,"request":{"op":"close","n":1}})"),
+			R"("error":"cancelled","effect":"none")");
+		EXPECT_FALSE(BeginLegacy());
+		TakeTask()();
+		EXPECT_TRUE(BeginLegacy());
+		EndLegacy();
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+	}
+
 	TEST_F(PineSessionGrant, GraceThenReceiptOnlyRecovery)
 	{
 		Connect();

@@ -4,12 +4,14 @@
 #include "Catalog/Json.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/PineMachine.h"
+#include "IopMem.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "VMManager.h"
 #include "vtlb.h"
 
+#include "fmt/format.h"
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -109,6 +111,8 @@ namespace
 		const u128 m_register = cpuRegs.GPR.r[2].UQ;
 		const u32 m_ee_pc = cpuRegs.pc;
 		const u32 m_iop_pc = psxRegs.pc;
+		const uptr* const m_old_iop_map = psxMemRLUT;
+		uptr m_iop_page;
 		vtlb_private::VTLBVirtual* const m_old_map = vtlb_private::vtlbdata.vmap;
 		vtlb_private::VTLBVirtual m_page;
 		std::string m_at;
@@ -125,6 +129,8 @@ namespace
 			psxCpu = &m_iop;
 			eeMem = new EEVM_MemoryAllocMess;
 			iopMem = new IopVM_MemoryAllocMess;
+			m_iop_page = reinterpret_cast<uptr>(iopMem->Main);
+			psxMemRLUT = &m_iop_page;
 			std::memset(eeMem->Main, 0x55, 4096);
 			std::memset(iopMem->Main, 0x77, 4096);
 			cpuRegs.GPR.r[2].UQ = {};
@@ -144,6 +150,7 @@ namespace
 			cpuRegs.GPR.r[2].UQ = m_register;
 			cpuRegs.pc = m_ee_pc;
 			psxRegs.pc = m_iop_pc;
+			psxMemRLUT = m_old_iop_map;
 			vtlb_private::vtlbdata.vmap = m_old_map;
 			Cpu = m_old_cpu;
 			psxCpu = m_old_iop_cpu;
@@ -202,6 +209,97 @@ namespace
 		PineDebug::AdoptPausedVM();
 		EXPECT_EQ(Send(R"("op":"write","n":1,"writes":[[["ee.ram","00000000",4],"00000000","02000000"]])")["error"], "stale");
 		EXPECT_EQ(eeMem->Main[0], 0);
+	}
+
+	TEST_F(PineMachine, AppendDuringReadRequiresPublishedHeaderAndEntirePayload)
+	{
+		for (const bool iop : {false, true})
+		{
+			const char* space = iop ? "iop.ram" : "ee.ram";
+			auto* ram = iop ? iopMem->Main : eeMem->Main;
+			std::string expected;
+			for (u32 count = 1; count <= 100; count++)
+			{
+				SCOPED_TRACE(fmt::format("{} record {}", space, count));
+				const auto read = fmt::format(
+					R"("op":"read","ranges":[["{0}","00000000",4],["{0}","00000008",{1}]],"sequence":["{0}","00000004",4])",
+					space, count * 3);
+				u32 sequence = 2 * count - 1;
+				std::memcpy(ram + 4, &sequence, 4);
+				std::memcpy(ram, &count, 4);
+				auto* record = ram + 8 + 3 * (count - 1);
+				const u8 data[] = {static_cast<u8>(count), static_cast<u8>(count * 13), static_cast<u8>(255 - count)};
+				const u32 split = count % 3;
+				std::memcpy(record, data, split);
+				const auto partial = Send(read);
+				ASSERT_FALSE(partial["ok"].GetBool());
+				ASSERT_EQ(partial["error"], "incomplete");
+				ASSERT_FALSE(partial.HasMember("bytes"));
+
+				std::memcpy(record + split, data + split, 3 - split);
+				sequence++;
+				std::memcpy(ram + 4, &sequence, 4);
+				expected += fmt::format("{:02x}{:02x}{:02x}", data[0], data[1], data[2]);
+				const auto retry = Send(read);
+				ASSERT_TRUE(retry["ok"].GetBool());
+				ASSERT_EQ(retry["sequence"].GetUint(), sequence);
+				ASSERT_EQ(retry["bytes"].Size(), 2u);
+				ASSERT_EQ(retry["bytes"][0].GetString(), fmt::format("{:02x}000000", count));
+				ASSERT_EQ(retry["bytes"][1].GetString(), expected);
+			}
+		}
+	}
+
+	TEST_F(PineMachine, MixedWritesRetryAfterReloadOverlapAndMismatch)
+	{
+		u32 n = 0;
+		for (u32 i = 0; i < 100; i++)
+		{
+			SCOPED_TRACE(i);
+			const u32 addr = 0x100 + i;
+			const u8 ee = i + 1;
+			const u8 iop = 255 - i;
+			eeMem->Main[addr] = ee;
+			iopMem->Main[addr] = iop;
+			const auto first = fmt::format(R"([["ee.ram","{:08x}",1],"{:02x}","{:02x}"])", addr, ee, iop);
+			const auto second = fmt::format(R"([["iop.ram","{:08x}",1],"{:02x}","{:02x}"])", addr, iop, ee);
+			const auto write = [&](const std::string& batch) {
+				return Send(fmt::format(R"("op":"write","n":{},"writes":[{}])", ++n, batch));
+			};
+			const auto batch = first + "," + second;
+			PineDebug::Reset();
+			PineDebug::AdoptPausedVM();
+			s_ee_words = s_iop_words = 0;
+			const auto unchanged = [&] {
+				EXPECT_EQ(eeMem->Main[addr], ee);
+				EXPECT_EQ(iopMem->Main[addr], iop);
+				EXPECT_EQ(s_ee_words, 0u);
+				EXPECT_EQ(s_iop_words, 0u);
+				EXPECT_FALSE(PineDebug::Dirty());
+			};
+			ASSERT_EQ(write(batch)["error"], "stale");
+			unchanged();
+			m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+			ASSERT_EQ(write(batch + "," + (i % 2 ? first : second))["error"], "conflict");
+			unchanged();
+			ASSERT_EQ(write(first + fmt::format(R"(,[["iop.ram","{:08x}",1],"00","{:02x}"])", addr, ee))["error"], "mismatch");
+			unchanged();
+			const auto retry = write(batch);
+			ASSERT_TRUE(retry["ok"].GetBool());
+			ASSERT_EQ(retry["edit"].GetUint(), n);
+			ASSERT_EQ(eeMem->Main[addr], iop);
+			ASSERT_EQ(iopMem->Main[addr], ee);
+			ASSERT_EQ(s_ee_words, 1u);
+			ASSERT_EQ(s_iop_words, 1u);
+			m_at = retry["at"].GetString();
+			const auto undo = Send(fmt::format(R"("op":"undo","n":{},"edit":{})", n + 1, n));
+			n++;
+			ASSERT_TRUE(undo["ok"].GetBool());
+			ASSERT_EQ(eeMem->Main[addr], ee);
+			ASSERT_EQ(iopMem->Main[addr], iop);
+			ASSERT_FALSE(PineDebug::Dirty());
+			m_at = undo["at"].GetString();
+		}
 	}
 
 	TEST_F(PineMachine, TrialNeedsApprovedInputAndNonAmbiguousControls)
@@ -345,6 +443,33 @@ namespace
 	}
 
 #ifdef PCSX2_DEVBUILD
+	TEST_F(PineMachine, InstalledIopPointOnlyOwnsPauseAfterEffectiveHit)
+	{
+		psxCpu = &psxInt;
+		psxRegs.pc = 0x24;
+		std::memset(iopMem->Main + psxRegs.pc, 0, 4);
+		ASSERT_TRUE(Send(R"("op":"breakpoint","n":1,"cpu":"iop","addr":"00000024","action":"add","enabled":false)")["ok"].GetBool());
+		const auto list = Send(R"("op":"breakpoints","cpu":"iop")");
+		ASSERT_EQ(list["points"].Size(), 1u);
+		EXPECT_TRUE(list["points"][0]["owned"].GetBool());
+		EXPECT_FALSE(list["points"][0]["enabled"].GetBool());
+		EXPECT_FALSE(CheckIOPDebugStop());
+		ASSERT_TRUE(Send(R"("op":"breakpoint","n":2,"cpu":"iop","addr":"00000024","action":"replace","previous":"00000024","enabled":true)")["ok"].GetBool());
+		PineDebug::OnPauseChanged(false);
+		ASSERT_FALSE(PineDebug::OwnsPause());
+		ASSERT_TRUE(CheckIOPDebugStop());
+		PineDebug::OnPauseChanged(true);
+		EXPECT_TRUE(PineDebug::OwnsPause());
+		PineDebug::OnPauseChanged(true);
+		EXPECT_FALSE(PineDebug::OwnsPause());
+		m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+		EXPECT_EQ(Send(R"("op":"write","n":3,"writes":[[["iop.ram","00000000",1],"77","aa"]])")["error"], "denied");
+		EXPECT_EQ(iopMem->Main[0], 0x77);
+		PineDebug::Cleanup();
+		EXPECT_FALSE(CBreakPoints::IsPineBreakpoint(BREAKPOINT_IOP, 0x24));
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+	}
+
 	TEST_F(PineMachine, ConditionalPointStopsOnlyOnMatchAndDisablesAtLimit)
 	{
 		Cpu = &intCpu;

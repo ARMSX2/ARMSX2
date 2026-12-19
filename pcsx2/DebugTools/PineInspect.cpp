@@ -6,6 +6,8 @@
 #include "Catalog/Json.h"
 #include "DebugTools/MipsAssembler.h"
 #include "MemoryTypes.h"
+#include "R3000A.h"
+#include "R5900OpcodeTables.h"
 #include "VMManager.h"
 #include "VUmicro.h"
 #include "ps2/BiosTools.h"
@@ -16,11 +18,15 @@
 
 #include <algorithm>
 #include <array>
-#include <vector>
+#include <bit>
 #include <charconv>
 #include <cstring>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <string_view>
+#include <type_traits>
+#include <vector>
 
 namespace PineDebug
 {
@@ -268,77 +274,205 @@ namespace PineDebug
 
 		constexpr Text IDENT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_.$:";
 
-		// Integer expressions operate on raw unsigned bits. Bound nesting and avoid the desktop
-		// evaluator's unrestricted memory callbacks, oversized shifts and zero divisors.
+		// Compile once so live hits never resolve names, allocate, or call device handlers.
 		enum class Context { Assembler, Stopped, Condition, Point };
+
+		enum class Op : u8
+		{
+			Integer, Floating, Register, Fpr, Target, Load, Store, Read,
+			Negate, Invert, Not, Boolean, And, Or, Branch, Jump,
+			Equal, Unequal, Less, LessEqual, Greater, GreaterEqual,
+			BitOr, BitXor, BitAnd, Left, Right, Add, Subtract, Multiply, Divide, Remainder
+		};
 
 		struct Instruction
 		{
-			char op;
+			Op op;
 			u64 value;
 		};
 
-		std::optional<u64> Load(DebugInterface& debug, u64 address, u64 size)
+		using Code = std::vector<Instruction>;
+
+		struct Scalar
 		{
-			if (address > UINT32_MAX || (size != 1 && size != 2 && size != 4 && size != 8))
-				return {};
-			u64 result = 0;
-			if (!ReadValue(debug.getCpuType(), static_cast<u32>(address), &result, static_cast<u32>(size)))
-				return {};
-			return result;
+			u64 bits;
+			bool floating;
+
+			static Scalar Integer(u64 value) { return {value, false}; }
+			static Scalar Float(double value) { return {std::bit_cast<u64>(value == 0.0 ? 0.0 : value), true}; }
+			double AsDouble() const { return floating ? std::bit_cast<double>(bits) : static_cast<double>(bits); }
+			bool Valid() const { return !floating || (bits & 0x7ff0000000000000ULL) != 0x7ff0000000000000ULL; }
+		};
+
+		// EE exponents of 255 are finite. Widen the significand and exponent before arithmetic.
+		Scalar FloatingRegister(u32 raw)
+		{
+			const u32 exponent = (raw >> 23) & 0xff;
+			if (!exponent)
+				return Scalar::Float(0.0);
+			const u64 sign = u64(raw >> 31) << 63;
+			const u64 fraction = u64(raw & 0x7fffff) << 29;
+			return {sign | (u64(exponent + 896) << 52) | fraction, true};
 		}
 
-		std::optional<u64> Binary(char op, u64 left, u64 right)
+		template <typename T>
+		std::optional<Scalar> Binary(Op op, T a, T b)
 		{
+			const auto result = [](T value) {
+				if constexpr (std::is_integral_v<T>)
+					return Scalar::Integer(value);
+				else
+					return Scalar::Float(value);
+			};
 			switch (op)
 			{
-				case '=': return left == right;
-				case '!': return left != right;
-				case '|': return left | right;
-				case '^': return left ^ right;
-				case '&': return left & right;
-				case '<': if (right < 64) return left << right; break;
-				case '>': if (right < 64) return left >> right; break;
-				case '+': return left + right;
-				case '-': return left - right;
-				case '*': return left * right;
-				case '/': if (right) return left / right; break;
-				case '%': if (right) return left % right; break;
+				case Op::Equal: return Scalar::Integer(a == b);
+				case Op::Unequal: return Scalar::Integer(a != b);
+				case Op::Less: return Scalar::Integer(a < b);
+				case Op::LessEqual: return Scalar::Integer(a <= b);
+				case Op::Greater: return Scalar::Integer(a > b);
+				case Op::GreaterEqual: return Scalar::Integer(a >= b);
+				case Op::Add: return result(a + b);
+				case Op::Subtract: return result(a - b);
+				case Op::Multiply: return result(a * b);
+				case Op::Divide: if (b != 0) return result(a / b); break;
+				default: break;
+			}
+			if constexpr (std::is_integral_v<T>)
+			{
+				switch (op)
+				{
+					case Op::BitOr: return result(a | b);
+					case Op::BitXor: return result(a ^ b);
+					case Op::BitAnd: return result(a & b);
+					case Op::Left: if (b < 64) return result(a << b); break;
+					case Op::Right: if (b < 64) return result(a >> b); break;
+					case Op::Remainder: if (b) return result(a % b); break;
+					default: break;
+				}
 			}
 			return {};
 		}
 
-		// Interpret checked postfix code without looking up register names or allocating on hits.
-		std::optional<u64> RunPoint(DebugInterface& cpu, u32 pc, const std::vector<Instruction>& code)
+		bool DecodeAccess(DebugInterface& cpu, u32 pc, PointAccess& access)
 		{
-			std::array<u64, 32> stack;
-			size_t height = 0;
-			for (const auto& [op, value] : code)
+			u32 word;
+			if (pc % 4 || !ReadValue(cpu.getCpuType(), pc, &word, 4))
+				return false;
+			if (cpu.getCpuType() == BREAKPOINT_IOP)
 			{
-				if (op == 'v' || op == 'r')
+				if (!IOPAccessSize(word))
+					return false;
+				access.store = (word & (1u << 29)) != 0;
+				access.load = !access.store;
+			}
+			else
+			{
+				const auto flags = R5900::GetInstruction(word).flags;
+				access.load = (flags & IS_LOAD) != 0;
+				access.store = (flags & IS_STORE) != 0;
+				if (access.load == access.store)
+					return false;
+			}
+			const u32 base = cpu.getRegister(0, (word >> 21) & 31)._u32[0];
+			access.address = base + static_cast<s16>(word);
+			return true;
+		}
+
+		std::optional<Scalar> Run(DebugInterface& cpu, u32 pc, const Code& code, PointAccess access = {})
+		{
+			std::array<Scalar, 32> stack;
+			size_t height = 0;
+			unsigned reads = 0;
+			for (size_t ip = 0; ip < code.size();)
+			{
+				const auto [op, value] = code[ip++];
+				if (op == Op::Jump)
+				{
+					ip = value;
+					continue;
+				}
+				if (op <= Op::Store)
 				{
 					if (height == stack.size())
 						return {};
-					stack[height++] = op == 'v' ? value :
-						value == 32 ? pc : cpu.getRegister(0, static_cast<int>(value))._u64[0];
+					Scalar& item = stack[height++];
+					if (op == Op::Integer || op == Op::Floating)
+						item = {value, op == Op::Floating};
+					else if (op == Op::Register)
+						item = Scalar::Integer(value == 32 ? pc : cpu.getRegister(0, static_cast<int>(value))._u64[0]);
+					else if (op == Op::Fpr)
+						item = FloatingRegister(cpu.getRegister(EECAT_FPR, static_cast<int>(value))._u32[0]);
+					else
+					{
+						if (!access.load && !access.store && (++reads > 16 || !DecodeAccess(cpu, pc, access)))
+							return {};
+						if (access.load == access.store || (op == Op::Load && !access.load) || (op == Op::Store && !access.store))
+							return {};
+						item = Scalar::Integer(access.address);
+					}
+					continue;
 				}
-				else if (op == '~' || op == 'n')
+				if (!height)
+					return {};
+				Scalar& top = stack[height - 1];
+				switch (op)
 				{
-					if (!height)
-						return {};
-					u64& top = stack[height - 1];
-					top = op == '~' ? ~top : -top;
-				}
-				else
-				{
-					if (height < 2)
-						return {};
-					const u64 right = stack[--height];
-					u64& left = stack[height - 1];
-					const auto result = op == '[' ? Load(cpu, left, right) : Binary(op, left, right);
-					if (!result)
-						return {};
-					left = *result;
+					case Op::Negate:
+						top = top.floating ? Scalar::Float(-top.AsDouble()) : Scalar::Integer(-top.bits);
+						break;
+					case Op::Invert:
+						if (top.floating)
+							return {};
+						top.bits = ~top.bits;
+						break;
+					case Op::Not:
+						top = Scalar::Integer(!top.bits);
+						break;
+					case Op::Boolean:
+						top = Scalar::Integer(top.bits != 0);
+						break;
+					case Op::Branch:
+						height--;
+						if (!top.bits)
+							ip = value;
+						break;
+					case Op::And:
+					case Op::Or:
+						if ((top.bits != 0) == (op == Op::Or))
+						{
+							top = Scalar::Integer(op == Op::Or);
+							ip = value;
+						}
+						else
+							height--;
+						break;
+					default:
+					{
+						if (height < 2)
+							return {};
+						Scalar& left = stack[--height - 1];
+						if (op == Op::Read)
+						{
+							const u64 size = top.bits;
+							if (++reads > 16 || top.floating || left.floating || left.bits > UINT32_MAX ||
+								(size != 1 && size != 2 && size != 4 && size != 8) || left.bits % size)
+								return {};
+							u64 result = 0;
+							if (!ReadValue(cpu.getCpuType(), static_cast<u32>(left.bits), &result, static_cast<u32>(size)))
+								return {};
+							left = Scalar::Integer(result);
+						}
+						else
+						{
+							const auto result = left.floating || top.floating ? Binary(op, left.AsDouble(), top.AsDouble()) :
+								Binary(op, left.bits, top.bits);
+							if (!result || !result->Valid())
+								return {};
+							left = *result;
+						}
+						break;
+					}
 				}
 			}
 			if (height != 1)
@@ -349,39 +483,106 @@ namespace PineDebug
 		class Expression
 		{
 		public:
-			Expression(DebugInterface& debug, Context context, std::vector<Instruction>* code = nullptr)
+			Expression(DebugInterface& debug, Context context)
 				: m_debug(debug)
 				, m_context(context)
-				, m_code(code)
 			{
 			}
 
-			std::optional<u64> Evaluate(Text source)
+			Code Compile(Text source)
 			{
 				m_text = source;
-				const auto result = Parse(0, 0);
-				if (!m_text.empty())
+				if (!Parse(0, 0) || !m_text.empty() || m_tokens > 128 || m_code.size() > 192 || !BindSymbols())
 					return {};
-				return result;
+				return std::move(m_code);
+			}
+
+			std::optional<u64> Evaluate(Text source, bool* floating = nullptr)
+			{
+				const auto value = Run(m_debug, m_debug.getPC(), Compile(source));
+				if (!value)
+					return {};
+				if (floating)
+					*floating = value->floating;
+				return value->bits;
 			}
 
 		private:
 			DebugInterface& m_debug;
 			Context m_context;
-			std::vector<Instruction>* m_code;
+			Code m_code;
 			Text m_text;
+			unsigned m_tokens = 0;
+			std::vector<std::pair<size_t, Text>> m_symbols;
 
-			void Emit(char op, u64 value = 0)
+			// Resolve all names in the same database revision. A live point would outlive
+			// this lock, so only stopped queries and one-shot assembly accept symbols.
+			bool BindSymbols()
 			{
-				if (m_code)
-					m_code->push_back({op, value});
+				if (m_symbols.empty())
+					return true;
+
+				std::map<Text, std::optional<u32>> bindings;
+				for (const auto& [index, name] : m_symbols)
+					bindings.try_emplace(name);
+
+				bool valid = true;
+				m_debug.GetSymbolGuardian().Read([&](const ccc::SymbolDatabase& db) {
+					auto bind = [&](Text name, ccc::Address address) {
+						auto it = bindings.find(name);
+						if (it == bindings.end())
+							return;
+						if (!address.valid() || (it->second && *it->second != address.value))
+							valid = false;
+						else
+							it->second = address.value;
+					};
+					// CCC indexes plain names only. Bound the fallback scan of mangled names.
+					for (auto& [name, address] : bindings)
+					{
+						const std::string key(name);
+						auto lookup = [&](const auto& symbols) {
+							const auto range = symbols.handles_from_name(key);
+							if (range.begin() == range.end())
+								return;
+							const auto* symbol = symbols.symbol_from_handle(range.begin()->second);
+							if (!symbol || std::next(range.begin()) != range.end())
+								valid = false;
+							else
+								bind(name, symbol->address());
+						};
+						lookup(db.functions);
+						lookup(db.global_variables);
+						lookup(db.labels);
+					}
+					if (!valid || std::all_of(bindings.begin(), bindings.end(), [](const auto& entry) { return entry.second.has_value(); }))
+						return;
+					if (u64(db.functions.size()) + db.global_variables.size() > 262144)
+					{
+						valid = false;
+						return;
+					}
+					for (const auto& fn : db.functions)
+						bind(fn.mangled_name(), fn.address());
+					for (const auto& global : db.global_variables)
+						bind(global.mangled_name(), global.address());
+				});
+				if (!valid)
+					return false;
+				for (const auto& [index, name] : m_symbols)
+				{
+					const auto address = bindings.at(name);
+					if (!address)
+						return false;
+					m_code[index].value = *address;
+				}
+				return true;
 			}
 
-			std::optional<u64> Literal(std::optional<u64> value)
+			bool Emit(Op op, u64 value = 0)
 			{
-				if (value)
-					Emit('v', *value);
-				return value;
+				m_code.push_back({op, value});
+				return true;
 			}
 
 			bool Take(Text token)
@@ -390,111 +591,157 @@ namespace PineDebug
 				if (!m_text.starts_with(token))
 					return false;
 				m_text.remove_prefix(token.size());
+				m_tokens++;
 				return true;
 			}
 
-			std::optional<u64> Atom(unsigned depth)
+			bool Operand()
 			{
-				if (Take("("))
+				const Text source = m_text;
+				constexpr Text word = IDENT.substr(0, IDENT.size() - 1);
+				if (TakeToken(m_text, word).empty())
+					return false;
+				m_tokens++;
+				while (m_text.starts_with("::"))
 				{
-					auto value = Parse(0, depth + 1);
-					if (!Take(")"))
-						return {};
-					return value;
+					m_text.remove_prefix(2);
+					if (TakeToken(m_text, word).empty())
+						return false;
 				}
-
-				if ((m_context == Context::Stopped || m_context == Context::Point) && Take("["))
-				{
-					const auto address = Parse(0, depth + 1);
-					const auto size = Take(",") ? Parse(0, depth + 1) : Literal(4);
-					if (!address || !size || !Take("]"))
-						return {};
-					Emit('[');
-					return Load(m_debug, *address, *size);
-				}
-
-				if (Take("+"))
-					return AtomGuard(depth + 1);
-				if (Take("-"))
-				{
-					auto value = AtomGuard(depth + 1);
-					if (value)
-					{
-						Emit('n');
-						return -*value;
-					}
-					return {};
-				}
-				if (Take("~"))
-				{
-					auto value = AtomGuard(depth + 1);
-					if (value)
-					{
-						Emit('~');
-						return ~*value;
-					}
-					return {};
-				}
-				auto token = TakeToken(m_text, IDENT);
-				if (token.empty())
-					return {};
-				if (auto reg = Register(m_debug, token))
+				Text token = source.substr(0, source.size() - m_text.size());
+				if ((token.front() == '.' || (token.front() >= '0' && token.front() <= '9')) && token.find('.') != Text::npos)
 				{
 					if (m_context == Context::Assembler)
-						return {};
-					Emit('r', *reg);
-					return m_debug.getRegister(0, *reg)._u64[0];
+						return false;
+					if ((token.ends_with('e') || token.ends_with('E')) && (m_text.starts_with('+') || m_text.starts_with('-')))
+					{
+						m_text.remove_prefix(1);
+						if (TakeToken(m_text, "0123456789").empty())
+							return false;
+						token = source.substr(0, source.size() - m_text.size());
+					}
+					Text rest;
+					const auto value = StringUtil::FromChars<double>(token, &rest);
+					if (!value || !rest.empty())
+						return false;
+					const Scalar literal = Scalar::Float(*value);
+					return literal.Valid() && Emit(Op::Floating, literal.bits);
 				}
-				if (token.starts_with("0x"))
-					return Literal(Number(token.substr(2), 16));
-				if (token.starts_with("0d"))
-					return Literal(Number(token.substr(2), 10));
-				if (token.starts_with("0b"))
-					return Literal(Number(token.substr(2), 2));
-				if (auto value = Number(token, 16))
-					return Literal(value);
-				if (m_context == Context::Condition || m_context == Context::Point)
-					return {};
-				const auto symbol = m_debug.GetSymbolGuardian().SymbolWithName(std::string(token), ccc::FUNCTION | ccc::GLOBAL_VARIABLE | ccc::LABEL);
-				if (symbol.address.valid())
-					return symbol.address.value;
-				return {};
+
+				const auto lower = StringUtil::toLower(token);
+				const Text key = lower;
+				if (auto reg = Register(m_debug, key))
+					return m_context != Context::Assembler && Emit(Op::Register, *reg);
+				if (m_context != Context::Assembler)
+				{
+					const Text name = key.starts_with('$') ? key.substr(1) : key;
+					if (name == "s8")
+						return Emit(Op::Register, 30);
+					if (name.starts_with('f') && name.size() <= 3)
+					{
+						if (const auto index = Number(name.substr(1), 10))
+							return m_debug.getCpuType() == BREAKPOINT_EE && *index < 32 && Emit(Op::Fpr, *index);
+					}
+					if (m_context != Context::Condition)
+					{
+						if (name == "target")
+							return Emit(Op::Target);
+						if (name == "load")
+							return Emit(Op::Load);
+						if (name == "store")
+							return Emit(Op::Store);
+					}
+				}
+
+				const int base = key.starts_with("0d") ? 10 : key.starts_with("0b") ? 2 : 16;
+				const bool prefix = base != 16 || key.starts_with("0x");
+				if (const auto value = Number(prefix ? key.substr(2) : key, base))
+					return Emit(Op::Integer, *value);
+				if (prefix || key.starts_with('$') || (key.front() >= '0' && key.front() <= '9') ||
+					m_context == Context::Condition || m_context == Context::Point)
+					return false;
+				m_symbols.emplace_back(m_code.size(), token);
+				return Emit(Op::Integer);
 			}
 
-			std::optional<u64> AtomGuard(unsigned depth)
+			bool Atom(unsigned depth)
 			{
-				if (depth >= 24)
-					return {};
-				return Atom(depth);
+				if (Take("("))
+					return Parse(0, depth + 1) && Take(")");
+				if ((m_context == Context::Stopped || m_context == Context::Point) && Take("["))
+				{
+					if (!Parse(0, depth + 1))
+						return false;
+					if (Take(","))
+					{
+						if (!Parse(0, depth + 1))
+							return false;
+					}
+					else
+						Emit(Op::Integer, 4);
+					return Take("]") && Emit(Op::Read);
+				}
+				if (Take("+"))
+					return Parse(11, depth + 1);
+				if (Take("-"))
+					return Parse(11, depth + 1) && Emit(Op::Negate);
+				if (Take("~"))
+					return Parse(11, depth + 1) && Emit(Op::Invert);
+				if (Take("!"))
+					return Parse(11, depth + 1) && Emit(Op::Not);
+				return Operand();
 			}
 
-			std::optional<u64> Parse(int minimum, unsigned depth)
+			bool Parse(int minimum, unsigned depth)
 			{
-				auto left = AtomGuard(depth);
-				if (!left)
-					return {};
+				if (depth >= 24 || m_tokens >= 128 || !Atom(depth))
+					return false;
 				struct Operator
 				{
 					Text text;
 					int precedence;
+					Op op;
 				};
-				static constexpr Operator operators[] = {{"==", 0}, {"!=", 0}, {"|", 1}, {"^", 2}, {"&", 3}, {"<<", 4}, {">>", 4},
-					{"+", 5}, {"-", 5}, {"*", 6}, {"/", 6}, {"%", 6}};
+				static constexpr Operator operators[] = {
+					{"||", 1, Op::Or}, {"&&", 2, Op::And}, {"|", 3, Op::BitOr}, {"^", 4, Op::BitXor}, {"&", 5, Op::BitAnd},
+					{"==", 6, Op::Equal}, {"!=", 6, Op::Unequal}, {"<<", 8, Op::Left}, {">>", 8, Op::Right},
+					{"<=", 7, Op::LessEqual}, {">=", 7, Op::GreaterEqual}, {"<", 7, Op::Less}, {">", 7, Op::Greater},
+					{"+", 9, Op::Add}, {"-", 9, Op::Subtract}, {"*", 10, Op::Multiply}, {"/", 10, Op::Divide}, {"%", 10, Op::Remainder}};
 				while (true)
 				{
 					m_text = StringUtil::StripWhitespace(m_text);
-					auto op = std::find_if(std::begin(operators), std::end(operators),
+					if (!minimum && Take("?"))
+					{
+						const size_t branch = m_code.size();
+						Emit(Op::Branch);
+						if (!Parse(0, depth + 1) || !Take(":"))
+							return false;
+						const size_t jump = m_code.size();
+						Emit(Op::Jump);
+						m_code[branch].value = m_code.size();
+						if (!Parse(0, depth + 1))
+							return false;
+						m_code[jump].value = m_code.size();
+						return true;
+					}
+					const auto* op = std::find_if(std::begin(operators), std::end(operators),
 						[this](const auto& token) { return m_text.starts_with(token.text); });
 					if (op == std::end(operators) || op->precedence < minimum)
-						return left;
-					m_text.remove_prefix(op->text.size());
-					const auto r = Parse(op->precedence + 1, depth + 1);
-					if (!r)
-						return {};
-					Emit(op->text.front());
-					left = Binary(op->text.front(), *left, *r);
-					if (!left)
-						return {};
+						return true;
+					Take(op->text);
+					const bool lazy = op->op == Op::And || op->op == Op::Or;
+					const size_t branch = m_code.size();
+					if (lazy)
+						Emit(op->op);
+					if (!Parse(op->precedence + 1, depth + 1))
+						return false;
+					if (lazy)
+					{
+						Emit(Op::Boolean);
+						m_code[branch].value = m_code.size();
+					}
+					else
+						Emit(op->op);
 				}
 			}
 		};
@@ -994,10 +1241,23 @@ namespace PineDebug
 
 	PointExpression CompilePoint(DebugInterface& cpu, std::string_view expression)
 	{
-		std::vector<Instruction> code;
-		if (expression.empty() || expression.size() > 256 || !Expression(cpu, Context::Point, &code).Evaluate(expression))
+		if (expression.empty() || expression.size() > 256)
 			return {};
-		return [code = std::move(code)](DebugInterface& debug, u32 pc) { return RunPoint(debug, pc, code); };
+		auto code = Expression(cpu, Context::Point).Compile(expression);
+		// The installing PC need not describe the instruction or address that will hit.
+		const bool needs_access = std::any_of(code.begin(), code.end(), [](const Instruction& item) {
+			return item.op == Op::Target || item.op == Op::Load || item.op == Op::Store;
+		});
+		if (code.empty() || (!needs_access && !Run(cpu, cpu.getPC(), code)))
+			return {};
+		return {[code = std::move(code), type = cpu.getCpuType()](DebugInterface& debug, u32 pc, PointAccess access) -> std::optional<u64> {
+			if (debug.getCpuType() != type)
+				return {};
+			const auto value = Run(debug, pc, code, access);
+			if (!value)
+				return {};
+			return value->bits;
+		}};
 	}
 
 	std::optional<u64> EvaluatePoint(DebugInterface& cpu, std::string_view expression)
@@ -1028,11 +1288,14 @@ namespace PineDebug
 			return Assemble(debug, r);
 		if (op == "evaluate")
 		{
-			const auto value = Expression(debug, Context::Stopped).Evaluate(String(r["expr"]));
+			bool floating = false;
+			const auto value = Expression(debug, Context::Stopped).Evaluate(String(r["expr"]), &floating);
 			if (!value)
 				return Fail("invalid");
 			Reply out;
 			out.Put(out, "value", fmt::format("{:016x}", *value));
+			if (floating)
+				out.Put(out, "kind", "f64");
 			return out.Finish();
 		}
 		if (op == "modules")
