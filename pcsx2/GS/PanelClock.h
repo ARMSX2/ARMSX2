@@ -47,15 +47,8 @@ namespace PanelSync
 				return 0;
 			}
 
-			// A single long field or bad sample stops corrections but leaves time
-			// to retrain before asking graphics to change the queue again.
-			if (PanelRequest::Wanted(ticket) && ++untrained > 12)
-			{
-				queue.Set(ticket, false);
-				*this = {};
-				return 0;
-			}
-
+			// Late fields and bad callbacks invalidate the phase estimate.
+			// Keep the compatible queue while we collect fresh intervals.
 			if (now - target >= field || stamp <= 0 || stamp > now || now - stamp > 4 * high)
 				return restart(0, target);
 			if (!previous || std::abs(target - deadline - field) > 2000000)
@@ -78,7 +71,6 @@ namespace PanelSync
 			if (samples < 5)
 				return 0;
 
-			untrained = 0;
 			if (!PanelRequest::Ready(ticket))
 			{
 				queue.Set(ticket, true);
@@ -130,7 +122,7 @@ namespace PanelSync
 
 		Ticket revision = 0;
 		Ns previous = 0, deadline = 0, balance = 0;
-		int remaining = 0, next_remaining = 0, untrained = 0;
+		int remaining = 0, next_remaining = 0;
 		bool pending = false;
 		std::array<Ns, 17> history{};
 		std::size_t next = 0, samples = 0;
