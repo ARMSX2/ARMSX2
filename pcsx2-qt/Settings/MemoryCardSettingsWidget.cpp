@@ -249,12 +249,10 @@ void MemoryCardSettingsWidget::renameCard()
 	if (newName.isEmpty() || newName == selectedCard)
 		return;
 
-	const qsizetype extensionPos = selectedCard.lastIndexOf('.');
-	const QString extension(extensionPos >= 0 ? selectedCard.mid(extensionPos) : QString());
-	if (!newName.endsWith(extension, Qt::CaseInsensitive) || newName.length() <= extension.length())
+	if (!newName.endsWith(QStringLiteral(".ps2")) || newName.length() <= 4)
 	{
-		QMessageBox::critical(QtUtils::GetRootWidget(this), tr("Rename Memory Card"),
-			tr("New name is invalid, it must end with %1").arg(extension));
+		QMessageBox::critical(
+			QtUtils::GetRootWidget(this), tr("Rename Memory Card"), tr("New name is invalid, it must end with .ps2"));
 		return;
 	}
 
