@@ -14,6 +14,8 @@
 #include "Common.h"
 #include "BiosTools.h"
 #include "Config.h"
+#include "Host.h"
+#include "common/SettingsInterface.h"
 
 static constexpr u32 MIN_BIOS_SIZE = 4 * _1mb;
 static constexpr u32 MAX_BIOS_SIZE = 8 * _1mb;
@@ -458,6 +460,17 @@ static std::string FindBiosImage(std::string* ps1_seen = nullptr)
 	if (!FileSystem::FindFiles(EmuFolders::Bios.c_str(), "*", FILESYSTEM_FIND_FILES, &results))
 		return std::string();
 
+	// A preferred console region (Filenames/BIOSZone, « Europe », « USA », « Japan »): the first image
+	// of that zone wins, else the first valid one as before. A disc's PlayStation 2 logo is decoded
+	// with the console's regional key, so a PAL disc on a US BIOS shows it scrambled.
+	std::string preferred_zone;
+	{
+		// The base layer may not be in place yet when the BIOS list is first looked at.
+		const auto lock = Host::GetSettingsLock();
+		if (SettingsInterface* si = Host::Internal::GetBaseSettingsLayer())
+			preferred_zone = si->GetStringValue("Filenames", "BIOSZone", "");
+	}
+	std::string first_valid;
 	u32 version, region;
 	std::string description, zone;
 	for (const FILESYSTEM_FIND_DATA& fd : results)
@@ -470,12 +483,24 @@ static std::string FindBiosImage(std::string* ps1_seen = nullptr)
 		// otherwise pass for a console BIOS here.
 		if (in_range && IsConsoleBIOS(fd.FileName.c_str(), version, description, region, zone))
 		{
-			Console.WriteLn("Using BIOS '%s' (%s %s)", fd.FileName.c_str(), description.c_str(), zone.c_str());
-			return std::move(fd.FileName);
+			if (preferred_zone.empty() || zone == preferred_zone)
+			{
+				Console.WriteLn("Using BIOS '%s' (%s %s)", fd.FileName.c_str(), description.c_str(), zone.c_str());
+				return std::move(fd.FileName);
+			}
+			if (first_valid.empty())
+				first_valid = fd.FileName;
+			continue;
 		}
 
 		if (ps1_seen && ps1_seen->empty() && IsPs1BIOS(fd.FileName.c_str()))
 			*ps1_seen = fd.FileName;
+	}
+
+	if (!first_valid.empty())
+	{
+		Console.Warning("No %s BIOS image; using '%s'", preferred_zone.c_str(), first_valid.c_str());
+		return first_valid;
 	}
 
 	Console.Error("Unable to auto locate a BIOS image");

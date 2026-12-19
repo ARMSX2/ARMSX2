@@ -1085,6 +1085,13 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		"Which BIOS image from <system>/pcsx2/bios to boot. Auto picks the first valid image.",
 		nullptr, "system",
 		{{"auto", "Auto (first valid image)"}, {nullptr, nullptr}}, "auto"},
+	{"armsx2_bios_region", "BIOS Region (restart)", "BIOS Region (restart)",
+		"With BIOS on Auto, prefer an image of this console region: a disc's PlayStation 2 logo is "
+		"decoded with the console's regional key, and a PAL disc on a US BIOS shows it scrambled. "
+		"Falls back to the first valid image when none of that region is there.",
+		nullptr, "system",
+		{{"auto", "Auto (first valid image)"}, {"Europe", nullptr}, {"USA", nullptr}, {"Japan", nullptr},
+			{nullptr, nullptr}}, "auto"},
 	{"armsx2_fast_boot", "Fast Boot", "Fast Boot",
 		"Skips the BIOS boot animation.",
 		nullptr, "system",
@@ -1147,6 +1154,7 @@ static struct retro_variable kCoreVariables[] = {
 	{"armsx2_vu1_thread", "VU1 thread; auto|on|off"},
 	{"armsx2_instant_vu1", "Instant VU1; enabled|disabled"},
 	{"armsx2_bios", "BIOS (restart); auto"},
+	{"armsx2_bios_region", "BIOS region (restart); auto|Europe|USA|Japan"},
 	{"armsx2_fast_boot", "Fast boot; enabled|disabled"},
 	{"armsx2_cheats", "Enable cheats; disabled|enabled"},
 	{"armsx2_multitap", "Multitap (restart); disabled|port1|port2|both"},
@@ -1510,6 +1518,10 @@ static void ApplyCoreOptions(bool startup)
 			s_base_settings->SetStringValue("Filenames", "BIOS",
 				std::strcmp(var.value, "auto") ? var.value : "");
 		}
+
+		var = {"armsx2_bios_region", nullptr};
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			s_base_settings->SetStringValue("Filenames", "BIOSZone", std::strcmp(var.value, "auto") ? var.value : "");
 
 		var = {"armsx2_cheats", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
