@@ -407,6 +407,7 @@ namespace PanelSync
 		AChoreographer* owner = nullptr;
 		std::uintptr_t generation = 0;
 		s64 mode = 0, stamp = 0;
+		PanelRate rate;
 		PanelClock clock;
 		WorkClock work;
 	};
@@ -442,7 +443,7 @@ namespace PanelSync
 		beat.stamp = 0;
 	}
 
-	static void Stop()
+	static void Suspend()
 	{
 		request.Invalidate();
 		if (beat.owner)
@@ -454,6 +455,12 @@ namespace PanelSync
 			beat.work.reset();
 			beat.mode = beat.stamp = 0;
 		}
+	}
+
+	static void Stop()
+	{
+		beat.rate = {};
+		Suspend();
 	}
 
 	static bool Eligible()
@@ -470,13 +477,21 @@ namespace PanelSync
 	static void Retrain()
 	{
 		request.Recheck();
+		beat.rate.retrain();
 		beat.clock = {};
 		beat.work.reset();
 		beat.stamp = 0;
 	}
 
-	static s64 Adjust()
+	static s64 Adjust(s64 field_start)
 	{
+		if (!beat.rate.track(field_start, s_limiter_ticks_per_frame))
+		{
+			if (beat.owner)
+				Suspend();
+			return 0;
+		}
+
 		const auto& api = Api();
 		if (!beat.owner)
 		{
@@ -3601,7 +3616,7 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	ScopedGuard begin_next_frame_work([]() { PerformanceMetrics::OnFrameWorkBegin(); });
 
 #ifdef __ANDROID__
-	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust() : 0;
+	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust(iEnd) : 0;
 #endif
 	const u64 uExpectedEnd =
 		s_limiter_frame_start +
