@@ -509,6 +509,46 @@ namespace
 		}
 	}
 
+	void CheckVdec(u32 table, u32 picture, u32 code, int bits, u32 expected)
+	{
+		SCOPED_TRACE(expected);
+		ResetIpu();
+		BitWriter writer;
+		writer.Put(code, bits);
+		Stream stream;
+		stream.in = writer.Qwords();
+		Decode d{&stream};
+		ipu_cmd.clear();
+		ipu_cmd.current = (SCE_IPU_VDEC << 28) | (table << 26);
+		ipuRegs.ctrl.PCT = picture;
+		decoder.picture_structure = FRAME_PICTURE;
+		ipuRegs.SetDataBusy();
+		ipuRegs.ctrl.BUSY = 1;
+		ASSERT_EQ(Run(d, 1), Outcome::Done);
+		EXPECT_EQ(ipuRegs.cmd.DATA, expected);
+		EXPECT_EQ(ConsumedBits(d), expected >> 16);
+		EXPECT_EQ(!!ipuRegs.ctrl.ECD, expected == 0);
+	}
+
+	TEST(IpuVdec, MotionLengthIncludesSign)
+	{
+		CheckVdec(2, 0, 0b1, 1, 0x00010000);
+		CheckVdec(2, 0, 0b010, 3, 0x00030001);
+		CheckVdec(2, 0, 0b011, 3, 0x0003FFFF);
+		CheckVdec(2, 0, 0b00000011001, 11, 0x000BFFF0);
+	}
+
+	TEST(IpuVdec, MacroblockTypeReturnsCodeLength)
+	{
+		CheckVdec(1, I_TYPE, 0b1, 1, 0x00010001);
+		CheckVdec(1, I_TYPE, 0b01, 2, 0x00020011);
+		CheckVdec(1, P_TYPE, 0b000001, 6, 0x00060011);
+		CheckVdec(1, P_TYPE, 0b1, 1, 0x0001008A);
+		CheckVdec(1, P_TYPE, 0, 6, 0);
+		CheckVdec(1, B_TYPE, 0b10, 2, 0x0002008C);
+		CheckVdec(1, D_TYPE, 0b1, 1, 0x00010001);
+	}
+
 	TEST(IpuResume, BdecIntraResumesAfterALoadAtEveryStall)
 	{
 		Coverage cov;

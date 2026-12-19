@@ -11,6 +11,7 @@
 #include "harness/VuTestHarness.h"
 
 #include "VU.h"
+#include "Vif.h"
 
 #include <gtest/gtest.h>
 
@@ -25,6 +26,59 @@ namespace {
 inline VuOp LowerOnly(u32 lower) { return VuOp{lower, VNOP_U()}; }
 
 } // namespace
+
+TEST(Vu1AluLower, RnextToVfZeroAdvancesR)
+{
+	VuTestHarness h(1);
+	h.SetVi(REG_R, 0x3F800010);
+	h.LoadProgram({
+		LowerOnly(BuildLowerT3(0x3C, 0x10, vf::vf0, 0, mask::xyzw)), // RNEXT
+		LowerOnly(BuildLowerT3(0x3D, 0x10, vf::vf1, 0, mask::xyzw)), // RGET
+		EBitNopPair(),
+	});
+	h.Run();
+	EXPECT_EQ(h.GetViInterp(REG_R), 0x3F800021u);
+	EXPECT_EQ(h.GetVfBitsInterp(1, 'x'), 0x3F800021u);
+	EXPECT_EQ(h.GetVfBitsInterp(0, 'x'), 0u);
+}
+
+TEST(Vu1AluLower, SteppedAddressesIgnoreBitFourOfVi)
+{
+	constexpr u32 lqi = VLQI_L(mask::x, vf::vf1, 16);
+	constexpr u32 sqi = VSQI_L(mask::x, vf::vf1, 16);
+	constexpr u32 sqd = VSQD_L(mask::x, vf::vf1, 16);
+	for (u32 op : {lqi, sqi, sqd})
+	{
+		SCOPED_TRACE(op);
+		VuTestHarness h(1);
+		h.SetVfBits(1, 42, 0, 0, 0);
+		h.WriteMemU32(0, 17);
+		h.TrackMemWindow(0, 16);
+		h.TrackMemWindow(0x3FF0, 16);
+		h.LoadProgram({LowerOnly(op), EBitNopPair()});
+		h.Run();
+		EXPECT_EQ(h.GetViInterp(0), 0u);
+		EXPECT_EQ(h.GetVfBitsInterp(1, 'x'), op == lqi ? 17u : 42u);
+		EXPECT_EQ(h.GetMemU32Interp(0), op == sqi ? 42u : 17u);
+		EXPECT_EQ(h.GetMemU32Interp(0x3FF0), op == sqd ? 42u : 0u);
+	}
+}
+
+TEST(VuAluLower, XitopMasksToUnitAddressWidth)
+{
+	for (int unit : {0, 1})
+	{
+		SCOPED_TRACE(unit);
+		VuTestHarness h(unit);
+		auto& itop = (unit ? vif1Regs : vif0Regs).itop;
+		const u32 saved = itop;
+		itop = 0xFFA5;
+		h.LoadProgram({LowerOnly(VXITOP_L(vi::vi1)), EBitNopPair()});
+		h.Run();
+		itop = saved;
+		EXPECT_EQ(h.GetViInterp(1), unit ? 0x3A5u : 0xA5u);
+	}
+}
 
 // -------- VMOVE (lower-pipe register copy) --------
 

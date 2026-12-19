@@ -571,3 +571,37 @@ TEST(EeRecTraps, MtsahConstFoldsAtCompile)
 	h.Run();
 	EXPECT_EQ(h.InterpSnapshot().regs.sa, 0xAu);
 }
+
+TEST(EeRecTraps, SubtractSignedMinimumOnTheInterpreter)
+{
+	for (bool wide : {false, true})
+	{
+		SCOPED_TRACE(wide ? "DSUB" : "SUB");
+		const u64 minimum = wide ? 0x8000000000000000ull : 0xFFFFFFFF80000000ull;
+		const u32 op = wide ? ee::DSUB(reg::v0, reg::a0, reg::a1) : SUB(reg::v0, reg::a0, reg::a1);
+		for (bool overflow : {false, true})
+		{
+			SCOPED_TRACE(overflow ? "zero minus minimum" : "minimum minus minimum");
+			EeRecTestHarness h;
+			h.SetGpr64(reg::a0, overflow ? 0 : minimum);
+			h.SetGpr64(reg::a1, minimum);
+			h.SetGpr64(reg::v0, 42);
+			h.LoadProgram({op});
+			h.RunInterpOnly();
+			EXPECT_EQ(h.GetCp0Interp(13) & 0x7Cu, overflow ? 0x30u : 0u);
+			EXPECT_EQ(h.GetGpr64Interp(reg::v0), overflow ? 42ull : 0ull);
+			if (overflow)
+				EXPECT_EQ(h.GetCp0Interp(14), RecompilerTestEnvironment::kProgramPc);
+		}
+
+		EeRecTestHarness slot;
+		slot.SetGpr64(reg::a0, 0);
+		slot.SetGpr64(reg::a1, minimum);
+		slot.SetGpr64(reg::v0, 42);
+		slot.LoadProgram({BEQ(reg::zero, reg::zero, 2), op, NOP, NOP});
+		slot.RunInterpOnly();
+		EXPECT_EQ(slot.GetCp0Interp(13) & 0x8000007Cu, 0x80000030u);
+		EXPECT_EQ(slot.GetCp0Interp(14), RecompilerTestEnvironment::kProgramPc);
+		EXPECT_EQ(slot.GetGpr64Interp(reg::v0), 42ull);
+	}
+}
