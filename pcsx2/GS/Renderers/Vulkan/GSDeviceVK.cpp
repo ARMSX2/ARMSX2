@@ -6453,8 +6453,7 @@ void GSDeviceVK::RenderHW(GSHWDrawConfig& config)
 		FeedbackLoopFlags flags = pipe.feedback_loop_flags;
 		if (fb.rt && (m_current_framebuffer.feedback_loop_flags & FeedbackLoopFlags::ReadAndWriteRT))
 			flags |= FeedbackLoopFlags::ReadAndWriteRT;
-		if (fb.ds && (m_current_framebuffer.feedback_loop_flags & FeedbackLoopFlags::ReadAndWriteDepth) &&
-			m_features.depth_feedback)
+		if (fb.ds && (m_current_framebuffer.feedback_loop_flags & FeedbackLoopFlags::ReadAndWriteDepth))
 			flags |= FeedbackLoopFlags::ReadAndWriteDepth;
 		if (fb.ds && (m_current_framebuffer.feedback_loop_flags & FeedbackLoopFlags::ReadOnlyDepth))
 			flags |= FeedbackLoopFlags::ReadOnlyDepth;
