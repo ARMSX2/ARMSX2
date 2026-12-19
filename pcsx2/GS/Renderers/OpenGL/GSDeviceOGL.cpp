@@ -1253,6 +1253,19 @@ bool GSDeviceOGL::CheckFeatures()
 	// per-primitive split draw for overlapping blends in 2.6.6.5.
 	m_features.framebuffer_fetch_orders_overlap = FbFetchOrdersOverlappingPrims(fbfetch.backend);
 
+	// Fradzera: Mesa's v3d (the Raspberry Pi's VideoCore) declares its fetch coherent
+	// (fbfetch_coherent), and the shader reads the tile buffer only once it holds the
+	// scoreboard lock, which hands each pixel to its fragments in primitive order. So the
+	// EXT read is ordered across the overlapping primitives of one draw there, as ARM's is
+	// by spec, and a blend that reads its target need not be split into a draw per group:
+	// on Shadow of the Colossus those groups were half of the draw calls (1 212 a frame).
+	if (fbfetch.enabled && fbfetch.backend == GSFramebufferFetchBackend::EXT &&
+		std::strstr(vendor_str, "Broadcom") && std::strstr(renderer_str, "V3D"))
+	{
+		m_features.framebuffer_fetch_orders_overlap = true;
+		Console.WriteLn("GL: V3D orders overlapping primitives under framebuffer fetch: blends are not split.");
+	}
+
 	switch (fbfetch.veto)
 	{
 		case GSFramebufferFetchVeto::DriverBlocklist:
