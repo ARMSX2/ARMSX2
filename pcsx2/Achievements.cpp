@@ -1531,11 +1531,7 @@ void Achievements::OnVMPaused(bool paused)
 {
 #ifdef ENABLE_RAINTEGRATION
 	if (IsUsingRAIntegration())
-	{
-		// Suppress RAIntegration's built-in pause overlay so it does not
-		// obscure the viewport during pause and frame advance debugging.
-		RA_SetPaused(false);
-	}
+		RA_SetPaused(paused);
 #endif
 }
 
