@@ -471,8 +471,8 @@ struct V_Core
 	u32 ReadSize;
 	bool IsDMARead;
 
-	u32 PendingKeyOn;
-	u32 PendingKeyOff;
+	u32 KeyOn;
+	u32 KeyOff;
 
 	// psxmode caches
 	u16 psxSoundDataTransferControl;
