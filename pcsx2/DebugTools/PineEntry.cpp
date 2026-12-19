@@ -12,6 +12,7 @@
 #include "vtlb.h"
 
 #include "common/Path.h"
+#include "common/SHA256.h"
 
 #include <atomic>
 #include <cstring>
@@ -90,8 +91,20 @@ namespace PineDebug::Entry
 		}
 	} // namespace
 
+	static std::string s_binary;
+
+	std::string_view Binary()
+	{
+		return s_binary;
+	}
+
 	void ConfigureRunner(bool stop_at_entry)
 	{
+#if defined(__linux__) && !defined(__ANDROID__)
+		// A source revision cannot identify a locally built runner with uncommitted changes.
+		if (s_binary.empty())
+			SHA256Digest::HashFile("/proc/self/exe", &s_binary);
+#endif
 		s_boot.store(stop_at_entry ? Boot::Entry : Boot::Checkpoint, std::memory_order_release);
 	}
 

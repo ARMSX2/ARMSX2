@@ -21,6 +21,8 @@ namespace PineDebug::Run
 		std::span<const PineCode::Word> code{};
 	};
 
+	void DescribeConfig(rapidjson::Document& doc);
+	bool AddInputReceipt(rapidjson::Document& doc);
 	bool Supported();
 	bool CanWatch();
 	bool Active();

@@ -9,6 +9,7 @@
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRegister.h"
 #include "DebugTools/PineGS.h"
+#include "DebugTools/PineDraw.h"
 #include "DebugTools/PineTrace.h"
 #include "DebugTools/PineArtifacts.h"
 #include "DebugTools/PineCheckpoint.h"
@@ -176,7 +177,7 @@ namespace PineDebug
 		if (op == "run")
 		{
 			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots") +
-					r.HasMember("channels") + r.HasMember("traceLimit")) ||
+					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -191,6 +192,20 @@ namespace PineDebug
 						return false;
 					minimum = offset.GetUint() + 1;
 				}
+			}
+			if (r.HasMember("draw"))
+			{
+				const auto& window = r["draw"];
+				if (!window.IsArray() || window.Size() != 5 || !window[0].IsUint() || !window[1].IsUint() ||
+					!window[2].IsUint() || !window[3].IsUint() ||
+					u64(window[2].GetUint()) + window[3].GetUint() > r["frames"].GetUint() ||
+					!window[4].IsArray() || window[4].Size() > PineDraw::MAX_PRODUCTS)
+					return false;
+				std::vector<Text> products;
+				for (const auto& item : window[4].GetArray())
+					products.push_back(String(item));
+				if (!PineDraw::Valid(window[0].GetUint(), window[1].GetUint(), window[2].GetUint(), window[3].GetUint(), products))
+					return false;
 			}
 			if (r.HasMember("traceLimit") && (!r.HasMember("channels") || !Count(r["traceLimit"], 16384)))
 				return false;
@@ -454,7 +469,7 @@ namespace PineDebug
 			bool failed = false;
 			u32 crc = 0;
 			std::vector<Region> image;
-			std::string base, post, load_ref, witness_ref, edit_ref, code_ref;
+			std::string base, post, load_ref, witness_ref, edit_ref, code_ref, executable;
 			std::vector<PineCode::Word> code;
 			std::optional<StoreHit> witness;
 			std::map<u32, u32> executed;
@@ -767,6 +782,8 @@ namespace PineDebug
 					if (!Checkpoint::Input().empty())
 					{
 						caps.PushBack("load", alloc);
+						if (IopThread::GetMode() == IopThreadMode::Off)
+							caps.PushBack("padReceipt", alloc);
 						if (Run::CanWatch())
 						{
 							caps.PushBack("edit", alloc);
@@ -798,6 +815,8 @@ namespace PineDebug
 						if (available)
 							caps.PushBack("trace", alloc);
 					}
+					if (PineDraw::Supported())
+						caps.PushBack("draw", alloc);
 					if (PineImage::Supported())
 						caps.PushBack("shots", alloc);
 					if (PinePacket::Supported())
@@ -1201,7 +1220,7 @@ namespace PineDebug
 
 		bool GuardedImage()
 		{
-			if (s_machine.crc != VMManager::GetCurrentCRC())
+			if (s_machine.crc != VMManager::GetCurrentCRC() || s_machine.executable != VMManager::GetCurrentELFDigest())
 				return false;
 			for (const auto& span : s_machine.image)
 			{
@@ -1275,15 +1294,14 @@ namespace PineDebug
 			if (size)
 				module.PushBack("ee.ram", a).PushBack(meta.Str(Word(address)), a).PushBack(size, a);
 			meta.AddMember("text", module, a);
-			Value config(rapidjson::kObjectType);
-			config.AddMember("ee", meta.Str(Cpu == &intCpu ? "interpreter" : "arm64"), a);
-			config.AddMember("iop", meta.Str(psxCpu == &psxInt ? "interpreter" : "arm64"), a);
-			meta.AddMember("config", config, a);
+			Run::DescribeConfig(meta);
 			Value valid(rapidjson::kArrayType);
 			Value range(rapidjson::kArrayType);
 			range.PushBack("ee.ram", a).PushBack("00000000", a).PushBack(Ps2MemSize::MainRam, a);
 			valid.PushBack(range, a);
 			meta.AddMember("valid", valid, a);
+			if (!Run::AddInputReceipt(meta))
+				return {};
 			return job.Publish(meta);
 		}
 
@@ -1330,7 +1348,7 @@ namespace PineDebug
 				executed.clear();
 			Reset();
 			s_machine.executed = std::move(executed);
-			PadScript::StartScript(std::move(events), true);
+			PadScript::StartDebuggerScript(std::move(events));
 			Error error;
 			if (!Checkpoint::Reload(&error) || !Stopped() || !Run::Supported() || !IsolatedStorage())
 				return Discard("loadFailed");
@@ -1338,6 +1356,7 @@ namespace PineDebug
 			Run::SetInput(std::string(input));
 			s_machine.trial = true;
 			s_machine.crc = VMManager::GetCurrentCRC();
+			s_machine.executable = VMManager::GetCurrentELFDigest();
 			for (auto& span : image)
 			{
 				const u32 size = static_cast<u32>(span.expected.size());
@@ -2022,6 +2041,7 @@ namespace PineDebug
 			else
 			{
 				DescribeState(reply, disposable);
+				Run::DescribeConfig(reply);
 				reply.Put("serial", VMManager::GetDiscSerial());
 				reply.Put("crc", Word(VMManager::GetCurrentCRC()));
 				if (VMManager::Internal::HasBootedELF() && !VMManager::GetCurrentELFDigest().empty())

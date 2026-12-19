@@ -4,6 +4,10 @@
 #include "DebugTools/PineRun.h"
 
 #include "Catalog/Json.h"
+#include "BuildVersion.h"
+#include "DebugTools/PineEntry.h"
+#include "GS/GS.h"
+#include "ps2/BiosTools.h"
 #include "Config.h"
 #include "DebugTools/PineArtifacts.h"
 #include "DebugTools/PineRetire.h"
@@ -11,11 +15,13 @@
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PinePacket.h"
 #include "DebugTools/PineImage.h"
+#include "DebugTools/PineDraw.h"
 #include "DebugTools/PineTrace.h"
 #include "MTGS.h"
 #include "IopThread/IopThreadVm.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "SIO/Pad/PadScript.h"
 #include "VMManager.h"
 #include "vtlb.h"
 
@@ -46,6 +52,7 @@ namespace PineDebug::Run
 			bool watch;
 			bool packets;
 			bool shots;
+			bool draw;
 			bool trace;
 			bool code;
 			std::vector<std::vector<u8>> buffers;
@@ -54,6 +61,7 @@ namespace PineDebug::Run
 		std::unique_ptr<Interval> s_interval;
 		u32 s_frame = 0;
 		std::string s_input = "unknown";
+		Document s_plan;
 
 		Value Text(Document& doc, std::string_view s)
 		{
@@ -112,6 +120,42 @@ namespace PineDebug::Run
 			}
 			PineTrace::Reset();
 			return job.evidence->Add("trace", 0, "events", std::move(bytes)) && complete;
+		}
+
+		bool SealProducts(Interval& job)
+		{
+			auto capture = PineDraw::End();
+			auto& doc = job.manifest;
+			auto& a = doc.GetAllocator();
+			const auto serial = [&](u64 n) { return Text(doc, std::to_string(n)); };
+			Value draw(rapidjson::kObjectType), origin(rapidjson::kArrayType), products(rapidjson::kArrayType);
+			origin.PushBack(serial(capture.firstDraw), a).PushBack(serial(capture.firstFrame), a)
+				.PushBack(serial(capture.firstTransfer), a);
+			draw.AddMember("origin", origin, a);
+			draw.AddMember("renderer", Text(doc, capture.renderer), a);
+			draw.AddMember("effects", Text(doc, capture.effects), a);
+			draw.AddMember("complete", capture.complete, a);
+			for (auto& p : capture.products)
+			{
+				Value row(rapidjson::kObjectType);
+				row.AddMember("name", Text(doc, p.name), a);
+				row.AddMember("format", Text(doc, p.format), a);
+				row.AddMember("status", Text(doc, p.status), a);
+				row.AddMember("draw", serial(p.draw), a);
+				row.AddMember("frame", serial(p.frame), a);
+				row.AddMember("transfer", serial(p.transfer), a);
+				row.AddMember("offset", p.offset, a);
+				row.AddMember("width", p.width, a);
+				row.AddMember("height", p.height, a);
+				row.AddMember("psm", p.psm, a);
+				const char* kind = std::string_view(p.format) == "json" ? "json" : "image";
+				if (!p.bytes.empty() && !job.evidence->Add("product", products.Size(), kind, std::move(p.bytes)))
+					return false;
+				products.PushBack(row, a);
+			}
+			draw.AddMember("products", products, a);
+			doc.AddMember("draw", draw, a);
+			return capture.complete;
 		}
 
 		bool SealShots(Interval& job)
@@ -276,6 +320,83 @@ namespace PineDebug::Run
 		}
 	} // namespace
 
+	void DescribeConfig(Document& doc)
+	{
+		auto& a = doc.GetAllocator();
+		Value config(rapidjson::kObjectType);
+		config.AddMember("ee", Text(doc, Cpu == &intCpu ? "interpreter" : "arm64"), a);
+		config.AddMember("iop", Text(doc, psxCpu == &psxInt ? "interpreter" : "arm64"), a);
+		doc.AddMember("config", config, a);
+		if (!Entry::Internal::IsRunner())
+			return;
+		const auto renderer = GSGetCurrentRenderer();
+		const auto mode = IopThread::GetMode();
+		Value runtime(rapidjson::kObjectType);
+		runtime.AddMember("binary", Text(doc, Entry::Binary()), a);
+		runtime.AddMember("source", Text(doc, BuildVersion::GitHash), a);
+		runtime.AddMember("bios", Text(doc, fmt::format("{:08x}", BiosChecksum)), a);
+		runtime.AddMember("fastmem", bool(CHECK_FASTMEM), a);
+		runtime.AddMember("cache", bool(CHECK_CACHE), a);
+		runtime.AddMember("vu0", bool(EmuConfig.Cpu.Recompiler.EnableVU0), a);
+		runtime.AddMember("vu1", bool(REC_VU1), a);
+		runtime.AddMember("mtvu", bool(THREAD_VU1), a);
+		runtime.AddMember("iopThread", Text(doc, mode == IopThreadMode::Off ? "off" :
+			mode == IopThreadMode::Lockstep ? "lockstep" : "threaded"), a);
+		runtime.AddMember("gsSplit", bool(GSConfig.BackThreadResolved), a);
+		runtime.AddMember("renderer", Text(doc, renderer == GSRendererType::Null ? "null" :
+			renderer == GSRendererType::NullHW ? "nullhw" : renderer == GSRendererType::SW ? "software" : "hardware"), a);
+		runtime.AddMember("api", static_cast<u32>(GSGetCurrentRenderAPI()), a);
+		runtime.AddMember("cycleRate", Text(doc, std::to_string(EmuConfig.Speedhacks.EECycleRate)), a);
+		runtime.AddMember("cycleSkip", u32(EmuConfig.Speedhacks.EECycleSkip), a);
+		runtime.AddMember("dynamicRate", bool(EmuConfig.Speedhacks.DynamicEECycleRate), a);
+		doc.AddMember("runtime", runtime, a);
+	}
+
+	bool AddInputReceipt(Document& doc)
+	{
+		auto& a = doc.GetAllocator();
+		if (doc["kind"] == "load")
+			s_plan.CopyFrom(doc["request"]["pad"], s_plan.GetAllocator());
+		if (!s_plan.IsArray())
+			return false;
+		doc.AddMember("padPlan", Value(s_plan, a), a);
+		const auto pad = PadScript::GetDebuggerReceipt();
+		Value result(rapidjson::kObjectType);
+		result.AddMember("supported", pad.supported, a);
+		if (pad.supported)
+		{
+			result.AddMember("frame", pad.frame, a);
+			result.AddMember("loadSeq", pad.load_seq, a);
+			result.AddMember("controlled", pad.controlled, a);
+			result.AddMember("interrupted", pad.interrupted, a);
+			result.AddMember("overflow", pad.overflow, a);
+			Value latches(rapidjson::kArrayType);
+			for (const auto& latch : pad.latches)
+			{
+				Value row(rapidjson::kObjectType);
+				row.AddMember("frame", latch.frame, a);
+				row.AddMember("seq", latch.seq, a);
+				row.AddMember("pad", latch.pad + 1u, a);
+				row.AddMember("cycle", Text(doc, std::to_string(latch.cycle)), a);
+				row.AddMember("state", Text(doc, PadScript::FormatState(latch.state)), a);
+				row.AddMember("active", latch.active, a);
+				row.AddMember("polls", latch.polls, a);
+				if (latch.polls)
+				{
+					row.AddMember("firstPollFrame", latch.first_poll_frame, a);
+					row.AddMember("firstPollCycle", Text(doc, std::to_string(latch.first_poll_cycle)), a);
+				}
+				latches.PushBack(row, a);
+			}
+			result.AddMember("latches", latches, a);
+		}
+		doc.AddMember("padReceipt", result, a);
+		const auto& digest = VMManager::GetCurrentELFDigest();
+		if (!digest.empty())
+			doc.AddMember("elfSha256", Text(doc, digest), a);
+		return !pad.supported || (!pad.interrupted && !pad.overflow && pad.frame == s_frame);
+	}
+
 	bool Supported()
 	{
 		return Cpu && psxCpu && eeMem && Ps2MemSize::ExposedRam == Ps2MemSize::MainRam;
@@ -303,6 +424,8 @@ namespace PineDebug::Run
 			PineTrace::Reset();
 		if (s_interval && s_interval->packets)
 			PinePacket::Cancel();
+		if (s_interval && s_interval->draw)
+			PineDraw::Cancel();
 		if (s_interval && s_interval->shots)
 			PineImage::Cancel();
 		if (s_interval && s_interval->code)
@@ -314,6 +437,7 @@ namespace PineDebug::Run
 		s_interval.reset();
 		s_frame = 0;
 		s_input = "unknown";
+		s_plan = Document();
 	}
 
 	void SetInput(std::string digest)
@@ -360,6 +484,9 @@ namespace PineDebug::Run
 		job->watch = watch;
 		job->packets = request.HasMember("packets");
 		job->shots = request.HasMember("shots");
+		job->draw = request.HasMember("draw");
+		if (job->draw && !PineDraw::Supported())
+			return "unsupported";
 		job->trace = request.HasMember("channels");
 		const u32 trace_limit = request.HasMember("traceLimit") ? request["traceLimit"].GetUint() : 16384;
 		std::vector<std::string_view> channels;
@@ -383,7 +510,8 @@ namespace PineDebug::Run
 		packet_limits.vuMemory = request.HasMember("vuMemory") && request["vuMemory"].GetBool();
 		const size_t packet_bytes = job->packets ? packet_limits.stream + packet_limits.metadata : 0;
 		const u32 samples = request.HasMember("snap") ? request["snap"].Size() : 0;
-		job->evidence = ReserveEvidence(owner, (job->shots ? PineImage::MAX_BYTES : 0) + packet_bytes +
+		job->evidence = ReserveEvidence(owner, (job->shots ? PineImage::MAX_BYTES : 0) +
+			(job->draw ? PineDraw::MAX_BYTES : 0) + packet_bytes +
 			samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0) + (job->trace ? trace_limit * TRACE_BYTES : 0));
 		if (!job->evidence)
 			return "quota";
@@ -407,10 +535,7 @@ namespace PineDebug::Run
 			if (!origin.edit.empty())
 				doc.AddMember("edit", Text(doc, origin.edit), a);
 		}
-		Value config(rapidjson::kObjectType);
-		config.AddMember("ee", Text(doc, Cpu == &intCpu ? "interpreter" : "arm64"), a);
-		config.AddMember("iop", Text(doc, psxCpu == &psxInt ? "interpreter" : "arm64"), a);
-		doc.AddMember("config", config, a);
+		DescribeConfig(doc);
 		doc.AddMember("start", Value(request["at"], a), a);
 		doc.AddMember("first", s_frame, a);
 		doc.AddMember("frames", frames, a);
@@ -450,6 +575,8 @@ namespace PineDebug::Run
 		}
 		if (job->shots)
 			coverage.PushBack("shots", a);
+		if (job->draw)
+			coverage.PushBack("draw", a);
 		if (job->trace)
 			coverage.PushBack("trace", a);
 		if (job->code)
@@ -486,34 +613,38 @@ namespace PineDebug::Run
 				PineRetire::Reset();
 			return "unsupported";
 		}
-		if (job->packets || job->shots)
-		{
+		if (job->packets || job->shots || job->draw)
 			MTGS::WaitGS(false);
-			std::vector<u32> offsets;
+		const auto arm = [&] {
 			if (job->shots)
 			{
+				std::vector<u32> offsets;
 				for (const auto& offset : request["shots"].GetArray())
 					offsets.push_back(offset.GetUint());
+				if (!PineImage::Begin(offsets))
+					return false;
 			}
-			const bool images = !job->shots || PineImage::Begin(offsets);
-			if (!images || (job->packets && !PinePacket::Begin(request["packets"][0].GetUint(),
-					request["packets"][1].GetUint(), packet_limits)))
+			if (job->draw)
 			{
-				if (job->shots && images)
-					PineImage::Cancel();
-				if (job->code)
-					PineCode::Reset();
-				if (watch)
-					PineRetire::Reset();
-				return "unavailable";
+				const auto& window = request["draw"];
+				std::vector<std::string_view> names;
+				for (const auto& item : window[4].GetArray())
+					names.emplace_back(item.GetString(), item.GetStringLength());
+				if (!PineDraw::Begin(window[0].GetUint(), window[1].GetUint(), window[2].GetUint(), window[3].GetUint(), names))
+					return false;
 			}
-		}
-		if (job->trace && !PineTrace::Begin(channels, trace_limit))
+			if (job->packets && !PinePacket::Begin(request["packets"][0].GetUint(), request["packets"][1].GetUint(), packet_limits))
+				return false;
+			return !job->trace || PineTrace::Begin(channels, trace_limit);
+		};
+		if (!arm())
 		{
 			if (job->packets)
 				PinePacket::Cancel();
 			if (job->shots)
 				PineImage::Cancel();
+			if (job->draw)
+				PineDraw::Cancel();
 			if (job->code)
 				PineCode::Reset();
 			if (watch)
@@ -558,8 +689,10 @@ namespace PineDebug::Run
 		if (!failure && !store && (!at_end || !Snapshot(job)))
 			failure = "incomplete";
 
-		if (job.packets || job.shots)
+		if (job.packets || job.shots || job.draw)
 			MTGS::WaitGS(false);
+		if (job.draw && !SealProducts(job) && !failure)
+			failure = "incomplete";
 		if (job.trace && !SealTrace(job) && !failure)
 			failure = "incomplete";
 		if (job.shots && !SealShots(job) && !failure)
@@ -660,6 +793,8 @@ namespace PineDebug::Run
 		doc.AddMember("counts", totals, a);
 		doc.AddMember("at", Text(doc, token), a);
 		doc.AddMember("frame", s_frame, a);
+		if (doc.HasMember("load") && !AddInputReceipt(doc) && !failure)
+			failure = "incomplete";
 		Value bounds(rapidjson::kArrayType);
 		bounds.PushBack(job.first, a).PushBack(s_frame + (!at_end ? 1u : 0u), a);
 		doc.AddMember("bounds", bounds, a);

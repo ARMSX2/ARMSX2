@@ -59,6 +59,11 @@ namespace
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios"],"traceLimit":16385)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[0])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"traceLimit":1)"));
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"draw":[0,3,0,2,["state","frame"]])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,3,1,2,["frame"]])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,32,0,1,["state","frame"]])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,1,0,1,["state","state"]])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,1,0,1,["../bad"]])"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"shots":[0,1])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[1,1])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[2])"));

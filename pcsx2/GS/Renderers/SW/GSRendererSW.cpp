@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "GS/Renderers/SW/GSRendererSW.h"
 #include "GS/Renderers/SW/GSLevelOfDetail.h"
 #include "GS/Renderers/SW/GSCoordinateLag.h"
@@ -538,7 +539,22 @@ void GSRendererSW::Draw()
 
 	sd->UsePages(fb_pages, m_context->offset.fb.psm(), zb_pages, m_context->offset.zb.psm());
 
-	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	if (PineDraw::Selected() && (PineDraw::Wants("texture") ||
+		PineDraw::Wants("target") || PineDraw::Wants("depth") || PineDraw::Wants("alpha"))) [[unlikely]]
+	{
+		Sync(2);
+		const auto& tex = m_context->TEX0;
+		PineDraw::Local("texture", m_mem, tex.TBP0, tex.TBW, tex.PSM, 1 << tex.TW, 1 << tex.TH);
+
+		Queue(data);
+		Sync(3);
+		const auto& fb = m_context->FRAME;
+		const auto& zb = m_context->ZBUF;
+		PineDraw::Local("target", m_mem, fb.Block(), fb.FBW, fb.PSM, r.z, r.w);
+		PineDraw::Local("alpha", m_mem, fb.Block(), fb.FBW, fb.PSM, r.z, r.w);
+		PineDraw::Local("depth", m_mem, zb.Block(), fb.FBW, zb.PSM, r.z, r.w);
+	}
+	else if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
 		Sync(2);
 

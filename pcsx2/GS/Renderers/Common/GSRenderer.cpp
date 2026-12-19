@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "ImGui/FullscreenUI.h"
 #include "ImGui/ImGuiManager.h"
 #include "DebugTools/PineImage.h"
@@ -1197,6 +1198,8 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 	}
 	const bool skipped_final_render = request_skipped_final_render && merged_frame;
 	const bool blank_frame = !merged_frame;
+	if (PineDraw::Active()) [[unlikely]]
+		PineDraw::Frame(merged_frame && !skipped_final_render ? g_gs_device->GetCurrent() : nullptr, field);
 	if (PineImage::Pending()) [[unlikely]]
 	{
 		PineImage::Frame frame;
@@ -1447,6 +1450,8 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 	s_vsync_count++;
+	if (PineDraw::Active()) [[unlikely]]
+		PineDraw::Field(s_n, g_perfmon.GetFrame(), s_transfer_n, field);
 	if (PineImage::Active()) [[unlikely]]
 		PineImage::Field(field, !m_show_at_vsync);
 

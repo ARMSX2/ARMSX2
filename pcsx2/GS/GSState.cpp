@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "GS/GSState.h"
 #include "DebugTools/PinePacket.h"
 #include "GS/GSDump.h"
@@ -4188,6 +4189,13 @@ void GSState::FlushPrim()
 		PinePacket::Draw(s_n, PRIM->U32[0], m_context->SCISSOR.U64, m_context->XYOFFSET.U64,
 			m_index->tail, m_index->buff, m_vertex->buff, m_vertex->maxcount + 3);
 
+	if (PineDraw::Active()) [[unlikely]]
+	{
+		PineDraw::Draw(s_n, g_perfmon.GetFrame(), s_transfer_n, PRIM->U32[0], m_index->tail, m_context);
+		if (PineDraw::Selected())
+			PineDraw::Transfer(*this);
+	}
+
 	const GSBackQueue::DrawPrivRegs priv = CaptureDrawPrivRegs();
 
 	if (m_back_records)
@@ -4279,6 +4287,9 @@ void GSState::FlushPrim()
 		if (!m_copy_run_armed || !ContinueCopyRun())
 			DrawRecordTail(s_n);
 	}
+
+	if (PineDraw::Selected()) [[unlikely]]
+		PineDraw::FinishDraw();
 
 	// Front side: reset the buffer and rebuild the carry-over window. Inline this
 	// must run after the executor (Draw reads the buffer); with the pool handoff

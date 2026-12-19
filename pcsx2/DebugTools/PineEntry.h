@@ -20,6 +20,7 @@ namespace PineDebug::Entry
 	// Register the runner before initialization. For cold boots, arm while the
 	// new VM is paused. Finish outside Execute(). Evidence expires on resume.
 	void ConfigureRunner(bool stop_at_entry);
+	std::string_view Binary();
 	bool Arm();
 	bool Finish();
 	const Evidence* Get();

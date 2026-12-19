@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "GS/Renderers/HW/GSRendererHW.h"
 #include "GS/Renderers/HW/GSHwHack.h"
 #include "GS/Renderers/HW/GSDepthCoverage.h"
@@ -6781,6 +6782,9 @@ void GSRendererHW::Draw()
 		src->m_texture = src->m_from_target->m_texture;
 	}
 
+	if (PineDraw::Selected() && src) [[unlikely]]
+		PineDraw::Texture("texture", src->m_texture);
+
 	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
 		const u64 frame = g_perfmon.GetFrame();
@@ -7197,6 +7201,19 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 				g_texture_cache->SetTemporaryZInfo(z_address_info);
 			}
 		}
+	}
+
+	if (PineDraw::Selected()) [[unlikely]]
+	{
+		// Leave pending color-clip resolves alone. Resolving into the
+		// live target here would change what later draws see.
+		if (rt && !m_last_rt && !g_gs_device->GetColorClipTexture())
+		{
+			PineDraw::Texture("target", rt->m_texture);
+			PineDraw::Texture("alpha", rt->m_texture);
+		}
+		if (ds)
+			PineDraw::Texture("depth", m_using_temp_z ? g_texture_cache->GetTemporaryZ() : ds->m_texture);
 	}
 
 	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
@@ -13642,6 +13659,9 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 		g_gs_device->BeginDSAsRT(m_conf.ds, m_conf.drawarea);
 	}
 	
+	if (PineDraw::Selected()) [[unlikely]]
+		PineDraw::Config(m_conf);
+
 	if (GSConfig.SaveHWConfig && GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
 		GSHWDrawConfig::DumpConfig(GetDrawDumpPath("%05d_hwconfig.txt", s_n), m_conf);

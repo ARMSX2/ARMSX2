@@ -4,8 +4,10 @@
 #include "SIO/Pad/PadScript.h"
 
 #include "IopThread/IopBridge.h"
+#include "R3000A.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
+#include "SIO/Pad/PadDualshock2.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -15,6 +17,7 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <mutex>
 #include <span>
@@ -338,6 +341,9 @@ namespace PadScript
 			Phase script_phase = Phase::Idle;
 			Sequencer script;
 			u32 script_frame = 0;
+			bool debugger_armed = false;
+			DebuggerReceipt receipt;
+			std::array<size_t, MAX_PADS> current = {};
 
 			Phase rec_phase = Phase::Idle;
 			std::string rec_path;
@@ -358,6 +364,52 @@ namespace PadScript
 			u32 seq = 0;
 		};
 		State s;
+
+		void InterruptReceipt()
+		{
+			if (!s.receipt.supported || s.receipt.interrupted)
+				return;
+			s.receipt.interrupted = true;
+			s.receipt.controlled = 0;
+			for (auto& latch : s.receipt.latches)
+				latch.active = false;
+		}
+
+		// Called with s.lock held after ApplyLatch has returned synchronously.
+		// The worker never reads or writes the receipt.
+		void ObserveLatch(const LatchPacket& packet)
+		{
+			auto& receipt = s.receipt;
+			for (u8 pad = 0; pad < MAX_PADS; pad++)
+			{
+				const u8 mask = 1u << pad;
+				if (!(packet.changed & mask))
+					continue;
+				if (receipt.controlled & mask)
+				{
+					receipt.latches[s.current[pad]].active = false;
+					receipt.controlled &= ~mask;
+				}
+				auto* base = Pad::GetPad(pad);
+				if (!(packet.held & mask) || !base || base->GetType() != Pad::ControllerType::DualShock2)
+					continue;
+				// Up to eight initial holds and 256 requested changes per load.
+				if (receipt.latches.size() >= MAX_PADS + 256)
+				{
+					receipt.overflow = true;
+					continue;
+				}
+				const auto& scripted = s.script.Held()[pad];
+				if (!scripted || !static_cast<PadDualshock2*>(base)->ObserveHeldInput(*scripted))
+				{
+					InterruptReceipt();
+					return;
+				}
+				s.current[pad] = receipt.latches.size();
+				receipt.latches.push_back({receipt.frame, packet.seq, pad, psxRegs.cycle, *scripted});
+				receipt.controlled |= mask;
+			}
+		}
 
 		std::optional<PadFrame> SamplePlayer(u32 pad)
 		{
@@ -464,6 +516,14 @@ namespace PadScript
 		/// EE's cycle.
 		void Latch(bool direct)
 		{
+			if (s.receipt.supported && !s.receipt.interrupted)
+			{
+				s.receipt.frame = s.frames_since_load;
+				if (IopThread::GetMode() != IopThreadMode::Off || s.script_phase != Phase::Running ||
+					s.rec_phase != Phase::Idle || std::any_of(s.client.begin(), s.client.end(),
+						[](const auto& state) { return state.has_value(); }))
+					InterruptReceipt();
+			}
 			const HeldSet desired = Desired();
 			if (s.rec_phase == Phase::Running)
 				RecordFrame(desired);
@@ -499,6 +559,12 @@ namespace PadScript
 				ApplyLatch(s.seq);
 			else
 				IopBridge::PadInputLatch(s.seq);
+			if (s.receipt.supported && !s.receipt.interrupted)
+			{
+				if (direct)
+					s.receipt.load_seq = packet.seq;
+				ObserveLatch(packet);
+			}
 		}
 	} // namespace
 
@@ -513,14 +579,53 @@ namespace PadScript
 	void StartScript(std::vector<Event> events, bool at_load)
 	{
 		std::lock_guard lock(s.lock);
+		s.debugger_armed = false;
+		InterruptReceipt();
 		s.script = Sequencer(std::move(events));
 		s.script_frame = 0;
 		s.script_phase = at_load ? Phase::Armed : Phase::Pending;
 	}
 
+	void StartDebuggerScript(std::vector<Event> events)
+	{
+		std::lock_guard lock(s.lock);
+		s.receipt = {};
+		s.debugger_armed = true;
+		s.script = Sequencer(std::move(events));
+		s.script_frame = 0;
+		s.script_phase = Phase::Armed;
+	}
+
+	DebuggerReceipt GetDebuggerReceipt()
+	{
+		std::lock_guard lock(s.lock);
+		return s.receipt;
+	}
+
+	void OnDebuggerPoll(u8 pad)
+	{
+		if (IopThread::GetMode() != IopThreadMode::Off || pad >= MAX_PADS)
+			return;
+		std::lock_guard lock(s.lock);
+		if (!(s.receipt.controlled & (1u << pad)))
+			return;
+		auto& latch = s.receipt.latches[s.current[pad]];
+		if (!latch.polls)
+		{
+			latch.first_poll_frame = s.receipt.frame;
+			latch.first_poll_cycle = psxRegs.cycle;
+		}
+		if (latch.polls == UINT32_MAX)
+			s.receipt.overflow = true;
+		else
+			latch.polls++;
+	}
+
 	void StopScript()
 	{
 		std::lock_guard lock(s.lock);
+		s.debugger_armed = false;
+		InterruptReceipt();
 		s.script_phase = Phase::Idle;
 		s.script = Sequencer();
 	}
@@ -617,6 +722,9 @@ namespace PadScript
 	void OnStateLoaded()
 	{
 		std::lock_guard lock(s.lock);
+		s.receipt = {};
+		s.receipt.supported = s.debugger_armed && IopThread::GetMode() == IopThreadMode::Off;
+		s.debugger_armed = false;
 		s.frames_since_load = 0;
 		s.force = true;
 
@@ -650,6 +758,8 @@ namespace PadScript
 	void OnShutdown()
 	{
 		std::lock_guard lock(s.lock);
+		s.debugger_armed = false;
+		s.receipt = {};
 		if (s.rec_phase != Phase::Idle || s.rec_file)
 			FinishRecording();
 		s.client = {};

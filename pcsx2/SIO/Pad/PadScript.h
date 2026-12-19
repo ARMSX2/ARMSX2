@@ -140,6 +140,36 @@ namespace PadScript
 	void StartScript(std::vector<Event> events, bool at_load);
 	void StopScript();
 
+	struct DebuggerLatch
+	{
+		u32 frame;
+		u32 seq;
+		u8 pad;
+		u64 cycle;
+		PadFrame state;
+		bool active = true;
+		u32 polls = 0;
+		u32 first_poll_frame = 0;
+		u64 first_poll_cycle = 0;
+	};
+
+	struct DebuggerReceipt
+	{
+		bool supported = false;
+		bool interrupted = false;
+		bool overflow = false;
+		u32 frame = 0;
+		u32 load_seq = 0;
+		u8 controlled = 0;
+		std::vector<DebuggerLatch> latches;
+	};
+
+	/// Arm for one load. Receipts cover changed DualShock 2 holds in single-threaded IOP mode.
+	void StartDebuggerScript(std::vector<Event> events);
+	DebuggerReceipt GetDebuggerReceipt();
+	/// Both button bytes of command 0x42 were answered from the same observed hold.
+	void OnDebuggerPoll(u8 pad);
+
 	/// Records the pads in `pad_mask` (0: every DualShock 2 connected at the start) to `path`, which is opened
 	/// here. Ends any recording in progress. With `at_load` it waits for the next savestate load.
 	bool StartRecording(std::string path, u32 pad_mask, bool at_load, std::string* error);
