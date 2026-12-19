@@ -106,7 +106,8 @@ namespace GLLibretro
 	};
 	// GS-thread -> retro_run frame handoff (LibretroHandoff.h), once a vsync:
 	// PublishFrame with the picture to show, SkipFrame when it presents nothing.
-	// Both wait for retro_run while pacing is on.
+	// Both wait, while pacing is on, for retro_run to have taken the vsync
+	// before, then return: one vsync in flight.
 	void PublishFrame(const Frame& frame);
 	void SkipFrame();
 

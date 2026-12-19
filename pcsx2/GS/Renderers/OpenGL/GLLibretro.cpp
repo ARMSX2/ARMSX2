@@ -135,7 +135,9 @@ namespace GLLibretro
 	// GS thread -> retro_run frame handoff
 	//////////////////////////////////////////////////////////////////////////
 
-	static LibretroHandoff<Frame> s_handoff;
+	// One vsync ahead: the three rotating backbuffers keep the frame being blitted, the one waiting and
+	// the one being drawn apart (Fradzera, see LibretroHandoff.h).
+	static LibretroHandoff<Frame> s_handoff(true);
 
 	// A frame nobody picked up still owns a fence. This runs on the thread that made it.
 	static void ReleaseFrame(const Frame& frame)
