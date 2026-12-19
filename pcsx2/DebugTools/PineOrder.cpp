@@ -14,16 +14,21 @@
 
 namespace PineOrder
 {
+	static R5900cpu* s_provider = nullptr;
 	static Evidence s_evidence{};
 
 	bool Supported()
 	{
 #if defined(__linux__) && !defined(__ANDROID__)
-		// Without fastmem, all virtual aliases use the same host pages as DMA.
-		return Cpu == &intCpu && !CHECK_EEREC && !CHECK_CACHE && !CHECK_FASTMEM && !THREAD_VU1 &&
+		bool supported = Cpu == &intCpu && !CHECK_EEREC;
+#ifdef ARCH_ARM64
+		supported |= Cpu == &recCpu && CHECK_EEREC && SysMemory::HasCodeMemory();
+#endif
+		return supported && (!s_provider || Cpu == s_provider) && !CHECK_CACHE && !CHECK_FASTMEM && !THREAD_VU1 &&
 		       IopThread::GetMode() == IopThreadMode::Off && !Internal::HasAliases() &&
 		       eeMem && SysMemory::IsAllocated() && SysMemory::GetDataFileHandle() && eeMem->Main == SysMemory::GetEEMem() &&
-		       vtlb_private::vtlbdata.vmap && Ps2MemSize::ExposedRam == Ps2MemSize::MainRam &&
+		       reinterpret_cast<u8*>(vtlb_private::vtlbdata.vmap) == SysMemory::GetVTLBVirtualMap() &&
+		       Ps2MemSize::ExposedRam == Ps2MemSize::MainRam &&
 		       !(reinterpret_cast<uptr>(eeMem->Main) & __pagemask) && HostSys::GetRuntimePageSize() == __pagesize;
 #else
 		return false;
@@ -35,6 +40,7 @@ namespace PineOrder
 		if (s_evidence.armed || (addr & 3) || addr > Ps2MemSize::MainRam - sizeof(value) || !Supported() ||
 			std::memcmp(eeMem->Main + addr, &value, sizeof(value)) != 0 || !Internal::Protect(addr))
 			return false;
+		s_provider = Cpu;
 		s_evidence.addr = addr;
 		s_evidence.value = value;
 		s_evidence.pageSize = __pagesize;
@@ -86,6 +92,7 @@ namespace PineOrder
 	{
 		if (s_evidence.armed)
 			Internal::Release();
+		s_provider = nullptr;
 		s_evidence = {};
 	}
 } // namespace PineOrder

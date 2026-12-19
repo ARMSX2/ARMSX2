@@ -9,6 +9,8 @@
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/PineSession.h"
 #include "DebugTools/PineOrder.h"
+#include "DebugTools/PinePacket.h"
+#include "MTGS.h"
 #include "IopThread/IopThreadVm.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -38,6 +40,7 @@ namespace PineDebug::Run
 			u32 frames;
 			u32 next = 0;
 			bool watch;
+			bool packets;
 			std::vector<std::vector<u8>> buffers;
 		};
 
@@ -112,6 +115,12 @@ namespace PineDebug::Run
 			line += fmt::format(R"("kind":"{}","va":"{:08x}","after":"{:08x}","generation":{},"mask":"ffffffff","stack":[{}],"continuous":{},"branch":"{}","slot":{},)",
 				e.load ? "load" : "store", e.va, e.successor, epoch, stack, !stack.empty(),
 				e.slot ? fmt::format("{:08x}", e.pc - 4) : "none", e.slot);
+			if (e.reason || e.thread != UINT32_MAX)
+			{
+				line += fmt::format(R"("context":{{"sp":"{:08x}","status":"{:08x}","cause":"{:08x}","epc":"{:08x}",{}"stack":"{:08x}","size":{},{}"reason":"{}"}},)",
+					e.sp, e.status, e.cause, e.epc, e.observed == UINT32_MAX ? "" : fmt::format(R"("scheduled":{},)", e.observed),
+					e.stack, e.size, e.invalid == UINT32_MAX ? "" : fmt::format(R"("invalid":{},)", e.invalid), e.reason ? e.reason : "user");
+			}
 			if (e.prior_word)
 				line += fmt::format(R"("prior":"{:08x}",)", e.prior_word);
 			if (e.load)
@@ -147,6 +156,8 @@ namespace PineDebug::Run
 
 	void Reset()
 	{
+		if (s_interval && s_interval->packets)
+			PinePacket::Cancel();
 		if (s_interval && s_interval->watch)
 		{
 			PineRetire::Reset();
@@ -199,8 +210,14 @@ namespace PineDebug::Run
 		job->deadline = deadline;
 		job->frames = frames;
 		job->watch = watch;
+		job->packets = request.HasMember("packets");
+		if (job->packets && !PinePacket::Supported())
+			return "unsupported";
+		PinePacket::Limits packet_limits{};
+		packet_limits.vuMemory = request.HasMember("vuMemory") && request["vuMemory"].GetBool();
+		const size_t packet_bytes = job->packets ? packet_limits.stream + packet_limits.metadata : 0;
 		const u32 samples = request.HasMember("snap") ? request["snap"].Size() : 0;
-		job->evidence = ReserveEvidence(owner, samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0));
+		job->evidence = ReserveEvidence(owner, packet_bytes + samples * (Ps2MemSize::MainRam + 256) + (watch ? EVENT_BYTES : 0));
 		if (!job->evidence)
 			return "quota";
 		auto& doc = job->manifest;
@@ -249,6 +266,21 @@ namespace PineDebug::Run
 			coverage.PushBack("reads32", a);
 		if (calls)
 			coverage.PushBack("calls", a);
+		if (job->packets)
+		{
+			coverage.PushBack("packets", a);
+			if (packet_limits.vuMemory)
+				coverage.PushBack("vuMemory", a);
+			doc.AddMember("vuMemory", packet_limits.vuMemory, a);
+			if (request.HasMember("vuLaunch"))
+			{
+				const auto& interval = request["vuLaunch"];
+				packet_limits.firstLaunch = interval[0].GetUint();
+				packet_limits.launchCount = interval[1].GetUint();
+				doc.AddMember("vuLaunch", Value(interval, a), a);
+			}
+			doc.AddMember("packets", Value(request["packets"], a), a);
+		}
 		doc.AddMember("coverage", coverage, a);
 		const auto started = deadline - std::chrono::milliseconds(request["ms"].GetUint());
 		doc.AddMember("startNs", Text(doc, std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count())), a);
@@ -272,6 +304,20 @@ namespace PineDebug::Run
 			if (!PineRetire::Begin(ranges, plan[1] == "stop", reads, calls))
 				return "unsupported";
 			ResetTranslations();
+		}
+		if (job->packets)
+		{
+			MTGS::WaitGS(false);
+			const auto& plan = request["packets"];
+			if (!PinePacket::Begin(plan[0].GetUint(), plan[1].GetUint(), packet_limits))
+			{
+				if (watch)
+				{
+					PineRetire::Reset();
+					ResetTranslations();
+				}
+				return "unavailable";
+			}
 		}
 		if (const auto proof = PineOrder::Result(); proof.armed)
 		{
@@ -308,6 +354,26 @@ namespace PineDebug::Run
 		}
 		if (!failure && !store && (!at_end || !Snapshot(job)))
 			failure = "incomplete";
+
+		if (job.packets)
+		{
+			MTGS::WaitGS(false);
+			auto packet = PinePacket::End();
+			Value summary(rapidjson::kObjectType);
+			summary.AddMember("fields", packet.fields, a);
+			summary.AddMember("seen", packet.seen, a);
+			summary.AddMember("retained", packet.retained, a);
+			summary.AddMember("lost", packet.lost, a);
+			summary.AddMember("unjoined", packet.unjoined, a);
+			summary.AddMember("ambiguous", packet.ambiguous, a);
+			summary.AddMember("firstGap", packet.firstGap, a);
+			summary.AddMember("overflow", packet.overflow, a);
+			summary.AddMember("complete", packet.complete, a);
+			doc.AddMember("graphics", summary, a);
+			if ((!job.evidence->Add("stream", 0, "stream", std::move(packet.stream)) ||
+					!job.evidence->Add("packet", 0, "events", std::move(packet.events)) || !packet.complete) && !failure)
+				failure = "incomplete";
+		}
 
 		PineRetire::Counts counts{};
 		std::string hit;
@@ -351,6 +417,7 @@ namespace PineDebug::Run
 			order.AddMember("addr", Text(doc, fmt::format("{:08x}", proof.addr)), a);
 			order.AddMember("value", Text(doc, Bytes(proof.value)), a);
 			order.AddMember("pageSize", proof.pageSize, a);
+			order.AddMember("method", Text(doc, Cpu == &intCpu ? "interpreter" : "arm64.softmem"), a);
 			order.AddMember("observed", proof.observed, a);
 			order.AddMember("gap", proof.gap, a);
 			if (proof.gap)

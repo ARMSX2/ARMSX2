@@ -93,18 +93,18 @@ namespace
 			return false;
 		// Slot zero is the idle thread. Its context can be a kernel sentinel
 		// instead of a saved frame on a user stack.
-		if (tid != 0)
-		{
-			if (!thread.entry || thread.stackSize <= 0 || !Contains(Ps2MemSize::ExposedRam, thread.stackMem, thread.stackSize))
-				return false;
-			// Only a switched-out thread has an authoritative saved context.
-			const auto state = static_cast<ThreadStatus>(thread.status);
-			if (state != ThreadStatus::THS_RUN && state != ThreadStatus::THS_DORMANT &&
-				(!thread.regCtx || thread.regCtx % 16 || thread.regCtx < thread.stackMem ||
-					!Contains(thread.stackSize, thread.regCtx - thread.stackMem, sizeof(EEInternalCtx))))
-				return false;
-		}
-		return true;
+		return !tid || (thread.entry && thread.stackSize > 0 &&
+			Contains(Ps2MemSize::ExposedRam, thread.stackMem, thread.stackSize));
+	}
+
+	// The debugger can walk a switched-out thread's frame. Identifying the
+	// running thread uses only the live SP and never reads these frames.
+	bool ValidSavedFrame(u32 tid, const EEInternalThread& thread)
+	{
+		const auto state = static_cast<ThreadStatus>(thread.status);
+		return !tid || state == ThreadStatus::THS_RUN || state == ThreadStatus::THS_DORMANT ||
+			(thread.regCtx && thread.regCtx % 16 == 0 && thread.regCtx >= thread.stackMem &&
+				Contains(thread.stackSize, thread.regCtx - thread.stackMem, sizeof(EEInternalCtx)));
 	}
 
 	std::optional<u32> IOPHead(Ram ram, u32* saved = nullptr)
@@ -208,34 +208,45 @@ namespace PineRetire::Internal
 		return {instruction, *start};
 	}
 
-	Thread CurrentThread(ThreadTable table, u32 sp)
+	ThreadObservation ObserveThread(ThreadTable table, u32 sp)
 	{
 		// Recheck the kernel signature and table address at each witness.
 		// Never retain a pointer into guest memory or infer a thread from sp.
 		if (!eeMem || !Contains(kernel_size, table.instruction, 28) ||
 			!Contains(Ps2MemSize::ExposedRam, table.address, 256 * sizeof(EEInternalThread)))
-			return {};
+			return {{}, UINT32_MAX, "no-table"};
 		const Ram ram{eeMem->Main, Ps2MemSize::ExposedRam};
 		if (std::memcmp(ram.data() + table.instruction, ThreadListInstructions, sizeof(ThreadListInstructions)) != 0 ||
 			LoadAddress(ram, table.instruction + 20) != 0x80000000 + table.address + offsetof(EEInternalThread, status))
-			return {};
+			return {{}, UINT32_MAX, "changed-table"};
 
-		Thread current;
+		ThreadObservation result;
+		u32 running = 0;
 		for (u32 tid = 0; tid < 256; ++tid)
 		{
 			const u32 address = table.address + tid * sizeof(EEInternalThread);
 			if (!Read(ram, address + offsetof(EEInternalThread, status)))
 				continue;
 			const auto thread = Read<EEInternalThread>(ram, address);
-			if (!ValidEEThread(tid, thread))
-				return {};
+			if (!ValidEEThread(tid, thread) && result.invalid == UINT32_MAX)
+				result.invalid = tid;
 			if (thread.status != static_cast<int>(ThreadStatus::THS_RUN))
 				continue;
-			if (!tid || current.id != UINT32_MAX || sp - thread.stackMem > static_cast<u32>(thread.stackSize))
-				return {};
-			current = {tid, thread.entry, thread.stackMem, static_cast<u32>(thread.stackSize), thread.root};
+			++running;
+			result.scheduled = {tid, thread.entry, thread.stackMem, static_cast<u32>(thread.stackSize), thread.root};
 		}
-		return current;
+
+		if (running != 1)
+			result.scheduled = {};
+		if (result.invalid != UINT32_MAX)
+			result.reason = "invalid-record";
+		else if (running != 1)
+			result.reason = running ? "multiple-running" : "no-running";
+		else if (!result.scheduled.id)
+			result.reason = "idle-thread";
+		else if (sp - result.scheduled.stack > result.scheduled.size)
+			result.reason = "outside-stack";
+		return result;
 	}
 } // namespace PineRetire::Internal
 
@@ -260,7 +271,7 @@ std::vector<std::unique_ptr<BiosThread>> getEEThreads()
 		const auto& thread = table[tid];
 		if (!thread.status)
 			continue;
-		if (!ValidEEThread(tid, thread))
+		if (!ValidEEThread(tid, thread) || !ValidSavedFrame(tid, thread))
 			return {};
 		running += thread.status == static_cast<int>(ThreadStatus::THS_RUN);
 		threads.emplace_back(std::make_unique<EEThread>(tid, thread));

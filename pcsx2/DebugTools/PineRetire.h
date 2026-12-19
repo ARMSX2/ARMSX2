@@ -34,6 +34,11 @@ namespace PineRetire
 		u32 prior_word; // Verified immediately preceding ADDIU or zero.
 		u32 context; // Thread continuity generation within this window.
 		u32 target, link, sp;
+		// Access evidence when calls are enabled. A scheduled thread is
+		// distinct from a verified user context, e.g. in an interrupt.
+		u32 status, cause, epc;
+		u32 observed, stack, size; // Sole THS_RUN or UINT32_MAX and zero bounds.
+		u32 invalid; // First malformed record, UINT32_MAX if none found.
 		const char* reason;
 		Kind kind;
 		bool load, slot;
@@ -65,8 +70,20 @@ namespace PineRetire
 			bool operator==(const Thread&) const = default;
 		};
 
+		struct ThreadObservation
+		{
+			Thread scheduled;
+			u32 invalid = UINT32_MAX;
+			const char* reason = nullptr;
+		};
+
 		ThreadTable LocateTable();
-		Thread CurrentThread(ThreadTable table, u32 sp);
+		ThreadObservation ObserveThread(ThreadTable table, u32 sp);
+		inline Thread CurrentThread(ThreadTable table, u32 sp)
+		{
+			const auto result = ObserveThread(table, sp);
+			return result.reason ? Thread{} : result.scheduled;
+		}
 		extern bool recording;
 	}
 	inline bool Active() { return Internal::recording; }

@@ -30,6 +30,7 @@ namespace PineOrder
 		// The vTLB owns physical page protection and handles the first write fault.
 		bool HasAliases();
 		bool Protect(u32 addr);
+		uptr GuardedBase(); // Canonical host page for compiled store checks, zero if inactive.
 		bool Protected();
 		u32 FaultOffset();
 		bool Release();

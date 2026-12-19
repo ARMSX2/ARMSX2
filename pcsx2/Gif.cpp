@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "GSPace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -94,6 +95,8 @@ int GIF_Fifo::write_fifo(u32* pMem, int size)
 
 	int writePos = fifoSize * 4;
 
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Copy(3, writePos * 4, pMem, transferSize * 16);
 	memcpy(&data[writePos], pMem, transferSize * 16);
 
 	fifoSize += transferSize;
@@ -130,6 +133,8 @@ int GIF_Fifo::read_fifo()
 		{
 			const int copyAmount = fifoSize - sizeRead;
 			const int readpos = sizeRead * 4;
+			if (PinePacket::Active()) [[unlikely]]
+				PinePacket::Move(3, sizeRead * 16, copyAmount * 16);
 
 			for (int i = 0; i < copyAmount; i++)
 				CopyQWC(&data[i * 4], &data[readpos + (i * 4)]);
@@ -381,6 +386,8 @@ static __fi tDMA_TAG* ReadTag()
 
 	if (!(gifch.transfer("Gif", ptag)))
 		return NULL;
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Chain(3, gifch.tadr, ptag->ID, ptag[0]._u32, ptag[1]._u32);
 
 	gifch.madr = ptag[1]._u32; // MADR = ADDR field + SPR
 	gif.gscycles += 2; // Add 1 cycles from the QW read for the tag
@@ -469,6 +476,8 @@ void GIFdma()
 
 void dmaGIF()
 {
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Chain(3, 0, -1);
 	// DevCon.Warning("dmaGIFstart chcr = %lx, madr = %lx, qwc  = %lx\n tadr = %lx, asr0 = %lx, asr1 = %lx", gifch.chcr._u32, gifch.madr, gifch.qwc, gifch.tadr, gifch.asr0, gifch.asr1);
 
 	gif.gspath3done = false; // For some reason this doesn't clear? So when the system starts the thread, we will clear it :)
@@ -663,6 +672,8 @@ void mfifoGIFtransfer()
 
 		tDMA_TAG* ptag = dmaGetAddr(gifch.tadr, false);
 		gifch.unsafeTransfer(ptag);
+		if (PinePacket::Active()) [[unlikely]]
+			PinePacket::Chain(3, gifch.tadr, ptag->ID, ptag[0]._u32, ptag[1]._u32);
 		gifch.madr = ptag[1]._u32;
 
 		gifRegs.stat.FQC = std::min((u32)0x10, gifch.qwc);

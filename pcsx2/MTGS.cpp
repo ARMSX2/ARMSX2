@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Counters.h"
+#include "DebugTools/PinePacket.h"
 #include "EECycleRateSampler.h"
 #include "GS.h"
 #include "GSPace.h"
@@ -696,6 +697,8 @@ void MTGS::MainLoop()
 							{
 								FinishVsync();
 							}
+							if (PinePacket::Active()) [[unlikely]]
+								PinePacket::Field();
 
 							// Do not StateCheckInThread() here
 							// Otherwise we could pause while there's still data in the queue

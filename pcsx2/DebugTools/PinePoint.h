@@ -5,6 +5,7 @@
 
 #include "DebugTools/Breakpoints.h"
 
+#include <array>
 #include <optional>
 #include <span>
 
@@ -19,12 +20,25 @@ namespace PinePoint
 		bool predicateFault;
 		std::string format;
 		std::vector<std::optional<u64>> values;
+		u32 va = 0;
+		bool committed = false;
+		std::array<u8, 16> before{}, after{};
 	};
 
 	// CPU owner only. Retain the first 64 records until session teardown.
 	std::span<const Row> Rows();
 	u32 Dropped();
 	void Reset();
+	const Row* Trigger();
 	bool PredicateFault();
+	bool Committed();
+	bool SupportsChange(BreakPointCpu cpu);
+
+	// Staged only for a CPU store to ordinary RAM. Compare at its retirement
+	// boundary after the successor PC has been selected and before events.
+	void PrepareEE(u32 pc, u32 word, u32 va);
+	void Stage(BreakPointCpu cpu, u32 pc, u32 va, u32 address, u32 size);
+	void Cancel(BreakPointCpu cpu);
+	bool Pending(BreakPointCpu cpu);
 	bool ValidFormat(DebugInterface& cpu, std::string_view format);
 } // namespace PinePoint

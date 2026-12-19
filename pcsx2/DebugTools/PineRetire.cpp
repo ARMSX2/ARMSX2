@@ -112,17 +112,34 @@ namespace PineRetire
 			return status.KSU == 2 && !status.EXL && !status.ERL && !(pc & 0x80000000u);
 		}
 
-		bool Context(u32 pc)
+		bool Context(u32 pc, Event* access = nullptr)
 		{
-			if (!InUserMode(pc))
+			const bool user = InUserMode(pc);
+			const u32 sp = cpuRegs.GPR.n.sp.UL[0];
+			const auto observation = (user || access) ? Internal::ObserveThread(s.table, sp) : Internal::ThreadObservation{};
+			const auto& thread = observation.scheduled;
+			const auto status = cpuRegs.CP0.n.Status;
+			const char* reason = observation.reason;
+			if (!user)
+				reason = status.b.ERL ? "error-handler" : status.b.EXL ? "exception-handler" : "kernel";
+
+			// Gap coalesces repeated failures. Keep the current evidence on
+			// each access even if the reason has changed since the first gap.
+			if (access)
 			{
-				Gap("kernel");
-				return false;
+				access->sp = sp;
+				access->status = status.val;
+				access->cause = cpuRegs.CP0.n.Cause;
+				access->epc = cpuRegs.CP0.n.EPC;
+				access->observed = thread.id;
+				access->stack = thread.stack;
+				access->size = thread.size;
+				access->invalid = observation.invalid;
+				access->reason = reason;
 			}
-			const auto thread = Internal::CurrentThread(s.table, cpuRegs.GPR.n.sp.UL[0]);
-			if (thread.id == UINT32_MAX)
+			if (reason)
 			{
-				Gap("unknown-thread");
+				Gap(reason);
 				return false;
 			}
 			if (thread != s.thread)
@@ -395,7 +412,7 @@ namespace PineRetire
 		}
 
 		e.successor = successor;
-		if (s.calls && (!Context(e.pc) || s.thread != s.prior_thread))
+		if (s.calls && (!Context(e.pc, &e) || s.thread != s.prior_thread))
 			e.prior_word = 0;
 		e.id = e.load ? 0 : s.stores;
 		if (e.load)

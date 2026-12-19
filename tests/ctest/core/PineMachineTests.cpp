@@ -51,6 +51,13 @@ namespace
 		const auto valid = [](const std::string& args) {
 			return PineDebug::ValidRequest(Parse(R"({"op":"run","at":"1.2",)" + args + "}"));
 		};
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[1,1])"));
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[1,1],"vuMemory":true)"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"vuMemory":true)"));
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[0,1],"vuMemory":true,"vuLaunch":[0,1])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"packets":[0,1],"vuLaunch":[0,1])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"packets":[1,2])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"packets":[4294967295,1])"));
 		EXPECT_TRUE(valid(R"("frames":600,"ms":120000,"snap":[0,10,40,600])"));
 		EXPECT_TRUE(valid(R"("frames":1,"ms":1,"watch":[[["ee.ram","00000004",4]],"stop"],"reads":true)"));
 		for (const char* args : {R"("frames":0,"ms":1)", R"("frames":601,"ms":1)", R"("frames":1,"ms":120001)",
@@ -277,6 +284,26 @@ namespace
 		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
 		PineDebug::Reset();
 		EXPECT_NE(Parse(PineDebug::Describe(true))["at"].GetString(), m_at);
+	}
+
+	TEST_F(PineMachine, FullRegisterMaskAndUndo)
+	{
+		const auto saved = psxRegs.GPR.n.hi;
+		psxRegs.GPR.n.hi = 0x11224488;
+		const auto result = Send(R"("op":"registers","cpu":"iop")");
+		ASSERT_TRUE(result["ok"].GetBool());
+		const auto& bank = result["groups"][0]["registers"];
+		const u32 index = bank[33]["name"] == "hi" || bank[33]["name"] == "HI" ? 33 : 34;
+		EXPECT_EQ(bank[index]["value"], "11224488");
+		EXPECT_TRUE(bank[index].HasMember("mask"));
+		EXPECT_FALSE(Send(R"("op":"setRegister","cpu":"iop","group":"GPR","index":32,"expected":"00000000","value":"00000040","n":1)")["ok"].GetBool());
+		const auto change = Send(std::string(R"("op":"setRegister","cpu":"iop","group":"GPR","expected":"11224488","value":"12345678","n":2,"index":)") + std::to_string(index));
+		ASSERT_TRUE(change["ok"].GetBool());
+		EXPECT_EQ(psxRegs.GPR.n.hi, 0x12345678u);
+		m_at = change["at"].GetString();
+		ASSERT_TRUE(Send(R"("op":"undo","n":3,"edit":2)")["ok"].GetBool());
+		EXPECT_EQ(psxRegs.GPR.n.hi, 0x11224488u);
+		psxRegs.GPR.n.hi = saved;
 	}
 
 	TEST_F(PineMachine, GuardedProgramCounterAndUndo)

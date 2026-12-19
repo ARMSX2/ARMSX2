@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "VUops.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -1257,6 +1258,12 @@ __fi u32* GET_VU_MEM(VURegs* VU, u32 addr) // non-static, also used by sVU for n
 		return (u32*)(vuRegs[0].Mem + (addr & 0xfff)); // for addr 0x0000 to 0x4000 just wrap around
 }
 
+static __fi void ObserveVuAccess(VURegs* VU, const void* ptr, bool write, bool integerLoad = false)
+{
+	if (VU == &VU1 && PinePacket::VuActive()) [[unlikely]]
+		PinePacket::VuAccess(ptr, (VU->VI[REG_TPC].UL - 8) & 0x3ff8, VU->code, write, integerLoad);
+}
+
 static __ri void _vuLQ(VURegs* VU)
 {
 	if (_Ft_ == 0)
@@ -1270,6 +1277,7 @@ static __ri void _vuLQ(VURegs* VU)
 	if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
 	if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
 	if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+	ObserveVuAccess(VU, ptr, false);
 }
 
 static __ri void _vuLQD(VURegs* VU)
@@ -1290,6 +1298,7 @@ static __ri void _vuLQD(VURegs* VU)
 	if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
 	if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
 	if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+	ObserveVuAccess(VU, ptr, false);
 }
 
 static __ri void _vuLQI(VURegs* VU)
@@ -1303,6 +1312,7 @@ static __ri void _vuLQI(VURegs* VU)
 		if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
 		if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
 		if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+		ObserveVuAccess(VU, ptr, false);
 	}
 	if (_Is_ != 0)
 		VU->VI[_Is_].US[0]++;
@@ -1317,6 +1327,7 @@ static __ri void _vuSQ(VURegs* VU)
 	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
 	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
 	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	ObserveVuAccess(VU, ptr, true);
 }
 
 static __ri void _vuSQD(VURegs* VU)
@@ -1331,6 +1342,7 @@ static __ri void _vuSQD(VURegs* VU)
 	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
 	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
 	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	ObserveVuAccess(VU, ptr, true);
 }
 
 static __ri void _vuSQI(VURegs* VU)
@@ -1342,6 +1354,7 @@ static __ri void _vuSQI(VURegs* VU)
 	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
 	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
 	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	ObserveVuAccess(VU, ptr, true);
 	if(_It_ != 0) VU->VI[_It_].US[0]++;
 }
 
@@ -1357,6 +1370,7 @@ static __ri void _vuILW(VURegs* VU)
 	u16* ptr = (u16*)GET_VU_MEM(VU, addr);
 
 	VU->VI[_It_].US[0] = ptr[VuIlwLaneOffset(VU->code) >> 1];
+	ObserveVuAccess(VU, ptr, false, true);
 }
 
 static __fi void _vuISW(VURegs* VU)
@@ -1368,6 +1382,7 @@ static __fi void _vuISW(VURegs* VU)
 	if (_Y) { ptr[2] = VU->VI[_It_].US[0]; ptr[3] = 0; }
 	if (_Z) { ptr[4] = VU->VI[_It_].US[0]; ptr[5] = 0; }
 	if (_W) { ptr[6] = VU->VI[_It_].US[0]; ptr[7] = 0; }
+	ObserveVuAccess(VU, ptr, true);
 }
 
 static __ri void _vuILWR(VURegs* VU)
@@ -1381,6 +1396,7 @@ static __ri void _vuILWR(VURegs* VU)
 	u16* ptr = (u16*)GET_VU_MEM(VU, addr);
 
 	VU->VI[_It_].US[0] = ptr[VuIlwLaneOffset(VU->code) >> 1];
+	ObserveVuAccess(VU, ptr, false, true);
 }
 
 static __ri void _vuISWR(VURegs* VU)
@@ -1391,6 +1407,7 @@ static __ri void _vuISWR(VURegs* VU)
 	if (_Y) { ptr[2] = VU->VI[_It_].US[0]; ptr[3] = 0; }
 	if (_Z) { ptr[4] = VU->VI[_It_].US[0]; ptr[5] = 0; }
 	if (_W) { ptr[6] = VU->VI[_It_].US[0]; ptr[7] = 0; }
+	ObserveVuAccess(VU, ptr, true);
 }
 
 /* code contributed by _Riff_
@@ -2123,6 +2140,8 @@ static __ri void _vuXGKICK(VURegs* VU)
 	u32 addr = (VU->VI[_Is_].US[0] & 0x3ff) * 16;
 	u32 diff = 0x4000 - addr;
 
+	if (VU == &VU1 && PinePacket::Active()) [[unlikely]]
+		PinePacket::Kick((VU->VI[REG_TPC].UL - 8) & 0x3ff8, addr);
 	VU->xgkickenable = true;
 	VU->xgkickaddr = addr;
 	VU->xgkickdiff = diff;

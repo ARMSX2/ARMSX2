@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/BiosDebugData.h"
+#include "DebugTools/PineRetire.h"
 #include "MemoryTypes.h"
 #include "VMManager.h"
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstring>
 #include <memory>
 
@@ -106,6 +108,36 @@ namespace
 		EXPECT_TRUE(getEEThreads().empty());
 		Write(eeMem->Main, EE_TABLE + 8, 0);
 		Write(eeMem->Main, 0x4018, 0x24429003);
+		EXPECT_TRUE(getEEThreads().empty());
+	}
+
+	TEST_F(PineThreads, ActiveEEIdentityAndSavedFramesRequireDifferentEvidence)
+	{
+		using namespace PineRetire::Internal;
+		EEKernel(0x4000);
+		const auto table = LocateTable();
+		constexpr u32 sp = 0x123000;
+		EEInternalThread other{};
+		other.entry = 0x110000;
+		other.stackMem = 0x130000;
+		other.stackSize = 0x4000;
+		other.status = static_cast<int>(ThreadStatus::THS_READY);
+		other.regCtx = 0x140000;
+		const auto put = [&] { std::memcpy(eeMem->Main + EE_TABLE + 2 * sizeof(other), &other, sizeof(other)); };
+		put();
+		EXPECT_EQ(CurrentThread(table, sp).id, 1u);
+		EXPECT_TRUE(getEEThreads().empty());
+		other.regCtx = 0x131000;
+		put();
+		EXPECT_EQ(getEEThreads().size(), 2u);
+		other.status = static_cast<int>(ThreadStatus::THS_RUN);
+		put();
+		EXPECT_EQ(CurrentThread(table, sp).id, UINT32_MAX);
+		EXPECT_TRUE(getEEThreads().empty());
+		other.status = static_cast<int>(ThreadStatus::THS_READY);
+		put();
+		Write(eeMem->Main, EE_TABLE + sizeof(other) + offsetof(EEInternalThread, entry), 0);
+		EXPECT_EQ(CurrentThread(table, sp).id, UINT32_MAX);
 		EXPECT_TRUE(getEEThreads().empty());
 	}
 

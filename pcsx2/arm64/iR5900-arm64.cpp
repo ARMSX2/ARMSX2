@@ -52,6 +52,8 @@
 #include "common/Perf.h"
 
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
+#include "DebugTools/PineOrder.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
@@ -71,6 +73,7 @@ u32 target;
 // Compile-time decisions. A capture starts and ends with a cache reset.
 static bool s_stepping;
 static bool s_observing;
+static bool s_changeWatch;
 static u32 s_transferPc, s_transferWord;
 static u32 s_priorAddiu;
 static bool s_retireAtExit;
@@ -2159,19 +2162,27 @@ static void emitCondVeneers()
 static u32 s_loadRegister;
 static u32 s_discardedLoad;
 
+static bool observesAccess(u32 word)
+{
+	return PineRetire::Observes(word) ||
+		(s_changeWatch && (R5900::GetInstruction(word).flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE));
+}
+
 static void prepareWord(u32 instruction_pc, u32 word, u32 slot, u32 prior)
 {
 	const u32 base = (word >> 21) & 31;
 	const u32 va = cpuRegs.GPR.r[base].UL[0] + static_cast<s16>(word);
 	cpuRegs.pc = instruction_pc + 4;
 	s_loadRegister = (word >> 16) & 31;
+	if (CBreakPoints::HasPineChanges(BREAKPOINT_EE))
+		PinePoint::PrepareEE(instruction_pc, word, va);
 	PineRetire::Prepare(instruction_pc, word, va, slot != 0, prior);
 }
 
 static void finishRetirement(u32 transfer_pc, u32 transfer_word)
 {
 	const u32 value = s_loadRegister ? cpuRegs.GPR.r[s_loadRegister].UL[0] : s_discardedLoad;
-	if (PineRetire::Commit(cpuRegs.pc, value) ||
+	if (PineRetire::Commit(cpuRegs.pc, value) || CBreakPoints::CommitPineChanges(BREAKPOINT_EE) ||
 		(PineStep::Active(BREAKPOINT_EE) && PineStep::Finish()))
 	{
 		VMManager::SetPaused(true);
@@ -3747,6 +3758,9 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 #else
 		constexpr bool forcedInterp = false;
 #endif
+		const bool observe = s_observing && observesAccess(cpuRegs.code);
+		if (observe)
+			emitWordPreparation(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
 		if (shift_pair_second)
 			; // emitted with the first half
 		else if (isBranchInDelaySlot || !opcode.recompile || forcedInterp)
@@ -3758,9 +3772,6 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		}
 		else
 		{
-			const bool observe = s_observing && PineRetire::Observes(cpuRegs.code);
-			if (observe)
-				emitWordPreparation(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
 			opcode.recompile();
 			// LW to $zero still performed the read, but no register
 			// receives its result. Both memory paths return it in w0.
@@ -3825,7 +3836,7 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
-	if (s_observing && PineRetire::Observes(opcode_encoded))
+	if (s_observing && observesAccess(opcode_encoded))
 		return false;
 	if (opcode_encoded == 0) // NOP
 	{
@@ -4266,9 +4277,16 @@ static bool memory_protect_recompiled_code(u32 startpc, u32 size)
 
 	// The kernel context register is stored @ 0x800010C0-0x80001300
 	// The EENULL thread context register is stored @ 0x81000-....
-	const bool contains_thread_stack = ((startpc >> 12) == 0x81) || ((startpc >> 12) == 0x80001);
+	bool check_on_entry = ((startpc >> 12) == 0x81) || ((startpc >> 12) == 0x80001);
 
-	const vtlb_ProtectionMode PageType = contains_thread_stack ? ProtMode_Manual : mmap_GetRamPageInfo(inpage_ptr);
+#if defined(__linux__) && !defined(__ANDROID__)
+	// Checked stores on the debugger's data page do not fault. Compare the
+	// code on every entry instead of claiming the page for write tracking.
+	if (const uptr base = PineOrder::Internal::GuardedBase())
+		check_on_entry |= reinterpret_cast<uptr>(PSM(inpage_ptr)) - base < __pagesize;
+#endif
+
+	const vtlb_ProtectionMode PageType = check_on_entry ? ProtMode_Manual : mmap_GetRamPageInfo(inpage_ptr);
 
 	switch (PageType)
 	{
@@ -4365,7 +4383,7 @@ static bool memory_protect_recompiled_code(u32 startpc, u32 size)
 
 			// Counted blocks: track how often this block runs. If the counter overflows,
 			// reset the page to write-protected mode (faster than manual checks).
-			if (!contains_thread_stack && manual_counter[inpage_ptr >> 12] <= 3)
+			if (!check_on_entry && manual_counter[inpage_ptr >> 12] <= 3)
 			{
 				armMoveAddressToReg(RSCRATCHADDR, &manual_page[inpage_ptr >> 12]);
 				armAsm->Ldrh(RWSCRATCH, a64::MemOperand(RSCRATCHADDR));
@@ -5447,7 +5465,8 @@ static void recRecompile(const u32 startpc)
 	// same architectural state. With no probes, emit no extra guest work.
 	s_stepping = PineStep::Active(BREAKPOINT_EE);
 	const bool guarded = s_stepping || PineRetire::Guarded();
-	s_observing = guarded || PineRetire::Active();
+	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
+	s_observing = guarded || s_changeWatch || PineRetire::Active();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
 	s_retireAtExit = s_stepping;
 	const bool debugging = CBreakPoints::HasAnyPoints();
@@ -5611,7 +5630,7 @@ static void recRecompile(const u32 startpc)
 		cpuRegs.code = memRead32(i);
 		// An observed ordinary access ends its block. A slot already
 		// ends at its branch, including a conditional fallthrough.
-		if (s_observing && PineRetire::Observes(cpuRegs.code))
+		if (s_observing && observesAccess(cpuRegs.code))
 		{
 			s_nEndBlock = i + 4;
 			break;

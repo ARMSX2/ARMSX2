@@ -30,6 +30,7 @@
 #include "IopThread/OwnerAsserts.h"
 
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/Debug.h"
@@ -123,6 +124,7 @@ __ri void cpuException(u32 code, u32 bd)
 	u32 offset = 0;
 
 	PineRetire::Cancel();
+	PinePoint::Cancel(BREAKPOINT_EE);
 	// The interpreter's path ends here; the handler starts a new one.
 	intIssuePathBreak();
 
@@ -1092,17 +1094,9 @@ int isMemcheckNeeded(u32 pc)
 	return 0;
 }
 
-static bool CheckEEDataAccess(u32 pc, bool annulled)
+static u32 TouchedBytes(u32 op, u32& address)
 {
-	const int offset = isMemcheckNeeded(pc);
-	if (!offset || (offset == 2 && annulled))
-		return false;
-
-	// A slot and its branch leave execution together. Check a possible slot
-	// access at the branch, before either instruction has run.
-	const u32 op = memRead32(offset == 2 ? pc + 4 : pc);
-	const OPCODE& opcode = GetInstruction(op);
-	const bool store = (opcode.flags & IS_STORE) != 0;
+	const auto& opcode = GetInstruction(op);
 	u32 size;
 	switch (opcode.flags & MEMTYPE_MASK)
 	{
@@ -1111,10 +1105,9 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 		case MEMTYPE_WORD: size = 4; break;
 		case MEMTYPE_DWORD: size = 8; break;
 		case MEMTYPE_QWORD: size = 16; break;
-		default: return false;
+		default: return 0;
 	}
 
-	u32 address = cpuRegs.GPR.r[(op >> 21) & 31].UL[0] + static_cast<s16>(op);
 	if (size == 16)
 		address &= ~15u;
 	// The left/right opcodes merge only the addressed part of the aligned word.
@@ -1128,19 +1121,67 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 			size -= address & (size - 1);
 			break;
 	}
+	return size;
+}
+
+static bool EEPhysical(u32 va, u32& address)
+{
+	const auto page = vtlb_private::vtlbdata.vmap[va >> vtlb_private::VTLB_PAGE_BITS];
+	if (page.isHandler(va))
+		return false;
+	const uptr offset = page.assumePtr(va) - reinterpret_cast<uptr>(eeMem->Main);
+	if (offset >= Ps2MemSize::ExposedRam)
+		return false;
+	address = static_cast<u32>(offset);
+	return true;
+}
+
+void PinePoint::PrepareEE(u32 pc, u32 word, u32 va)
+{
+	Cancel(BREAKPOINT_EE);
+	const u32 size = TouchedBytes(word, va);
+	u32 address;
+	if (size && EEPhysical(va, address))
+		Stage(BREAKPOINT_EE, pc, va, address, size);
+}
+
+static bool CheckEEDataAccess(u32 pc, bool annulled)
+{
+	const int offset = isMemcheckNeeded(pc);
+	if (!offset || (offset == 2 && annulled))
+		return false;
+
+	// A slot and its branch leave execution together. Check a possible slot
+	// access at the branch, before either instruction has run.
+	const u32 op = memRead32(offset == 2 ? pc + 4 : pc);
+	const OPCODE& opcode = GetInstruction(op);
+	const bool store = (opcode.flags & IS_STORE) != 0;
+
+	const u32 base = (op >> 21) & 31;
+	u32 value = cpuRegs.GPR.r[base].UL[0];
+	if (offset == 2 && base)
+	{
+		const u32 branch = memRead32(pc);
+		const u32 major = branch >> 26;
+		if ((major == 0 && (branch & 63) == 9 && ((branch >> 11) & 31) == base) ||
+			(base == 31 && (major == 3 || (major == 1 && ((branch >> 16) & 28) == 16))))
+			value = pc + 8;
+	}
+
+	u32 address = value + static_cast<s16>(op);
+	const u32 size = TouchedBytes(op, address);
+	if (!size)
+		return false;
 
 	const u32 effective = address;
 	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_EE))
 	{
+		if (check.pineChange)
+			continue;
 		if (check.pine)
 		{
-			const auto page = vtlb_private::vtlbdata.vmap[effective >> vtlb_private::VTLB_PAGE_BITS];
-			if (page.isHandler(effective))
+			if (!EEPhysical(effective, address))
 				continue;
-			const uptr offset = page.assumePtr(effective) - reinterpret_cast<uptr>(eeMem->Main);
-			if (offset >= Ps2MemSize::ExposedRam)
-				continue;
-			address = static_cast<u32>(offset);
 		}
 		else
 			address = standardizeBreakpointAddress(effective);
@@ -1151,7 +1192,7 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 		if (!check.pine && check.hasCond && !check.cond.Evaluate())
 			continue;
 		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_EE, check.start, check.end, offset == 2 ? pc + 4 : pc,
-				address, size, store ? MEMCHECK_WRITE : MEMCHECK_READ) && (check.result & MEMCHECK_BREAK))
+				address, size, store ? MEMCHECK_WRITE : MEMCHECK_READ, effective) && (check.result & MEMCHECK_BREAK))
 		{
 			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE, check.pine,
 				store ? MEMCHECK_WRITE : MEMCHECK_READ, address);

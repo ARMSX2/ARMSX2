@@ -82,7 +82,7 @@ namespace PineDebug::Artifacts
 		{
 			return (role == "snapshot" && kind == "ram") ||
 			       ((role == "validity" || role == "program") && kind == "mapping") ||
-			       ((role == "events" || role == "access") && kind == "events") ||
+			       ((role == "events" || role == "access" || role == "packet") && kind == "events") ||
 			       (role == "shot" && kind == "image") || (role == "state" && kind == "checkpoint") ||
 			       (role == kind && (role == "stream" || role == "calls" || role == "receipt"));
 		}

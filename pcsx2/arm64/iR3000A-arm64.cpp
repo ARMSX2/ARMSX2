@@ -15,6 +15,7 @@
 #include "IopHw.h"
 #include "IopThread/EeBridge.h"
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "Common.h"
@@ -67,6 +68,7 @@ static BASEBLOCKEX* s_pCurBlockEx = nullptr;
 static u32 s_nEndBlock = 0;
 static u32 s_branchTo;
 static bool s_nBlockFF;
+static bool s_changeWatch;
 
 // Longest guest extent, in bytes, of any block compiled since the last reset.
 // Bounds how far back the straddler walk in psxRecClearMem must scan.
@@ -1035,8 +1037,12 @@ static void iPsxAddEECyclesMem(u32 blockCycles)
 
 static u32 iopCheckStep(u32 entering)
 {
-	if (!(entering ? PineStep::Enter(psxRegs.pc) : PineStep::Finish()))
+	const bool changed = !entering && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP);
+	if (!changed && (!PineStep::Active(BREAKPOINT_IOP) ||
+			!(entering ? PineStep::Enter(psxRegs.pc) : PineStep::Finish())))
 		return 0;
+	if (entering)
+		PinePoint::Cancel(BREAKPOINT_IOP);
 	if (VMManager::HasValidVM())
 		EeBridge::RequestPause();
 	return 1;
@@ -1116,7 +1122,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 		// Normal path: add block cycles, leave the slice if its budget is spent,
 		// else call the event test if it is due (cold, out of line).
 		iPsxAddCycles(blockCycles, true);
-		if (PineStep::Active(BREAKPOINT_IOP))
+		if (PineStep::Active(BREAKPOINT_IOP) || s_changeWatch)
 		{
 			iopEmitStep(false);
 			armAsm->Cmp(RIOPEE, 0);
@@ -1136,7 +1142,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 // ceremony that the branch handler otherwise pays.
 bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 {
-	if (s_recompilingDelaySlot || PineStep::Active(BREAKPOINT_IOP))
+	if (s_recompilingDelaySlot || PineStep::Active(BREAKPOINT_IOP) || s_changeWatch)
 		return false;
 
 	const u32 opcode_encoded = iopMemRead32(psxpc);
@@ -1833,7 +1839,11 @@ static void iopRecRecompile(const u32 startpc)
 		armEmitCbnz(RWRET, iopDispatcherReg);
 	}
 
-	const bool stepping = PineStep::Active(BREAKPOINT_IOP);
+	// Change watches compare RAM after the selected store and before
+	// any following instruction or event. Reuse the single-step exits.
+	s_changeWatch = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_IOP);
+	const bool stepping = PineStep::Active(BREAKPOINT_IOP) || s_changeWatch;
 	// Scan for block boundary
 	i = startpc;
 	s_nEndBlock = 0xffffffff;
@@ -1957,7 +1967,7 @@ StartRecomp:
 			if (probe || (watch && IOPAccessSize(slot ? iopMemRead32(psxpc + 4) : op)))
 				iopEmitDebugCheck(psxpc - startpc);
 		}
-		if (stepping)
+		if (PineStep::Active(BREAKPOINT_IOP))
 			iopEmitStep(true);
 		psxRecompileNextInstruction(false, false);
 	}

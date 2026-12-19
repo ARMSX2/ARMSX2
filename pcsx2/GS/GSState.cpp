@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/GSState.h"
+#include "DebugTools/PinePacket.h"
 #include "GS/GSDump.h"
 #include "GS/GSFieldShow.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
@@ -4183,6 +4184,9 @@ void GSState::FlushPrim()
 
 	// Front side: draw serials are front-assigned — the front decides draw order.
 	s_n++;
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Draw(s_n, PRIM->U32[0], m_context->SCISSOR.U64, m_context->XYOFFSET.U64,
+			m_index->tail, m_index->buff, m_vertex->buff, m_vertex->maxcount + 3);
 
 	const GSBackQueue::DrawPrivRegs priv = CaptureDrawPrivRegs();
 
@@ -5305,11 +5309,16 @@ void GSState::Transfer(const u8* mem, u32 size)
 	const u8* start = mem;
 
 	GIFPath& path = m_path[index];
+	const bool recording = PinePacket::Active();
+	if (recording) [[unlikely]]
+		PinePacket::Consume(mem, size * 16, path.nloop != 0, index);
 
 	while (size > 0)
 	{
 		if (path.nloop == 0)
 		{
+			if (recording) [[unlikely]]
+				PinePacket::Tag(mem);
 			path.SetTag(mem);
 
 			mem += sizeof(GIFTag);

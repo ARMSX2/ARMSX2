@@ -46,7 +46,12 @@
 #include <map>
 #include <unordered_map>
 #if defined(__linux__) && !defined(__ANDROID__)
+#include <cstdio>
+#include <cstring>
+#include <memory>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <thread>
 #endif
 
@@ -280,7 +285,7 @@ RETURNS_R128 vtlb_memRead128(u32 mem)
 	}
 }
 
-// The interpreter can guard an otherwise untracked physical page until a particular
+// The debugger can guard an otherwise untracked physical page until a particular
 // load retires. Losing the guard for any reason invalidates the observation.
 static_assert(std::atomic<u32>::is_always_lock_free);
 static std::atomic<u32> s_order_page{UINT32_MAX};
@@ -289,14 +294,66 @@ static std::atomic<u32> s_order_fault{UINT32_MAX};
 #if defined(__linux__) && !defined(__ANDROID__)
 static u8* s_order_writable;
 static u32 s_order_word;
-static std::thread::id s_order_owner;
+static std::atomic<std::thread::id> s_order_owner;
 
-// Only the owning interpreter may use the writable alias. All other paths
+// Check the backing file, offset and permissions at both ends of the
+// interval. The vTLB invalidates the guard on changes between those points.
+// A second mapping can bypass mprotect even when fastmem is disabled.
+static bool OrderMappingsIntact(u32 offset, const u8* alias)
+{
+	const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
+	struct stat backing;
+	if (fstat(fd, &backing) != 0)
+		return false;
+
+	const uptr target = HostMemoryMap::EEmemOffset + offset;
+	bool found_main = false;
+	bool found_alias = false;
+	std::unique_ptr<std::FILE, decltype(&std::fclose)> maps(std::fopen("/proc/self/maps", "r"), std::fclose);
+	if (!maps)
+		return false;
+
+	char line[512];
+	while (std::fgets(line, sizeof(line), maps.get()))
+	{
+		// The fixed prefix contains everything we need. Skip long paths.
+		if (!std::strchr(line, '\n'))
+		{
+			int c;
+			do
+				c = std::fgetc(maps.get());
+			while (c != EOF && c != '\n');
+			if (c == EOF)
+				return false;
+		}
+		unsigned long long start, end, position, inode;
+		unsigned int device, minor_number;
+		char permissions[5];
+		if (std::sscanf(line, "%llx-%llx %4s %llx %x:%x %llu", &start, &end, permissions, &position,
+				&device, &minor_number, &inode) != 7 || end <= start)
+			return false;
+		if (inode != backing.st_ino || device != major(backing.st_dev) || minor_number != minor(backing.st_dev) ||
+			position > target || target - position >= end - start)
+			continue;
+
+		const auto page = start + (target - position);
+		if (page == reinterpret_cast<uptr>(eeMem->Main + offset) &&
+			std::strcmp(permissions, alias ? "r--s" : "rw-s") == 0)
+			found_main = true;
+		else if (alias && page == reinterpret_cast<uptr>(alias) && std::strcmp(permissions, "rw-s") == 0)
+			found_alias = true;
+		else
+			return false;
+	}
+	return std::feof(maps.get()) && !std::ferror(maps.get()) && found_main && (!alias || found_alias);
+}
+
+// Only the owning CPU thread may use the writable alias. All other paths
 // continue to write through the protected mapping and fault on this page.
 static uptr OrderStoreDestination(uptr dst, size_t width)
 {
 	const u32 page = s_order_page.load();
-	if (page == UINT32_MAX || std::this_thread::get_id() != s_order_owner)
+	if (page == UINT32_MAX || std::this_thread::get_id() != s_order_owner.load())
 		return dst;
 
 	const uptr offset = dst - reinterpret_cast<uptr>(eeMem->Main + (page << __pageshift));
@@ -307,6 +364,16 @@ static uptr OrderStoreDestination(uptr dst, size_t width)
 	return reinterpret_cast<uptr>(s_order_writable + offset);
 }
 #endif
+
+// A foreign mapping can appear and disappear between our two inspections
+// of the backing file. Drop the guard before publishing such a mapping.
+static __fi void InvalidateOrderMapping()
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
+		PineOrder::Internal::Release();
+#endif
+}
 
 template <typename DataType>
 void vtlb_memWrite(u32 addr, DataType data)
@@ -338,11 +405,11 @@ void vtlb_memWrite(u32 addr, DataType data)
 						return;
 				}
 			}
-#if defined(__linux__) && !defined(__ANDROID__)
-			if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
-				dst = OrderStoreDestination(dst, sizeof(DataType));
-#endif
 		}
+#if defined(__linux__) && !defined(__ANDROID__)
+		if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
+			dst = OrderStoreDestination(dst, sizeof(DataType));
+#endif
 
 		*reinterpret_cast<DataType*>(dst) = data;
 	}
@@ -370,11 +437,11 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 				writeCache128(mem, &r);
 				return;
 			}
-#if defined(__linux__) && !defined(__ANDROID__)
-			if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
-				dst = OrderStoreDestination(dst, sizeof(u128));
-#endif
 		}
+#if defined(__linux__) && !defined(__ANDROID__)
+		if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
+			dst = OrderStoreDestination(dst, sizeof(u128));
+#endif
 
 		r128_store_unaligned(reinterpret_cast<void*>(dst), value);
 	}
@@ -818,6 +885,7 @@ bool vtlb_IsUnmappedHandlerID(vtlbHandler id)
 // The memory region start and size parameters must be pagesize aligned.
 void vtlb_MapHandler(vtlbHandler handler, u32 start, u32 size)
 {
+	InvalidateOrderMapping();
 	verify(0 == (start & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
 
@@ -833,6 +901,7 @@ void vtlb_MapHandler(vtlbHandler handler, u32 start, u32 size)
 
 void vtlb_MapBlock(void* base, u32 start, u32 size, u32 blocksize)
 {
+	InvalidateOrderMapping();
 	verify(0 == (start & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
 	if (!blocksize)
@@ -862,6 +931,7 @@ void vtlb_MapBlock(void* base, u32 start, u32 size, u32 blocksize)
 
 void vtlb_Mirror(u32 new_region, u32 start, u32 size)
 {
+	InvalidateOrderMapping();
 	verify(0 == (new_region & VTLB_PAGE_MASK));
 	verify(0 == (start & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
@@ -1021,6 +1091,8 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 	// failed on a low-memory iOS device). Mirrors vtlb_RemoveFastmemMappings.
 	if (s_fastmem_virtual_mapping.empty())
 		return;
+
+	InvalidateOrderMapping();
 
 	FASTMEM_LOG("Create fastmem mapping @ vaddr %08X mainmem %08X", vaddr, mainmem_offset);
 
@@ -1301,6 +1373,14 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 			vtlb_RemoveFastmemMappings(vaddr, size);
 		}
 	}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX &&
+		!(buffer == eeMem->Scratch && size == Ps2MemSize::Scratch) &&
+		(size > Ps2MemSize::ExposedRam ||
+			reinterpret_cast<uptr>(buffer) - reinterpret_cast<uptr>(eeMem->Main) > Ps2MemSize::ExposedRam - size))
+		InvalidateOrderMapping();
+#endif
 
 	uptr bu8 = (uptr)buffer;
 	while (size > 0)
@@ -1583,6 +1663,8 @@ bool PineOrder::Internal::Protect(u32 addr)
 
 	const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
 	const u32 offset = page << __pageshift;
+	if (vtlb_GetPhyPtr(addr) != eeMem->Main + addr || !OrderMappingsIntact(offset, nullptr))
+		return false;
 	void* const alias = mmap(nullptr, __pagesize, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
 		HostMemoryMap::EEmemOffset + offset);
 	if (alias == MAP_FAILED)
@@ -1594,13 +1676,19 @@ bool PineOrder::Internal::Protect(u32 addr)
 	}
 	s_order_writable = static_cast<u8*>(alias);
 	s_order_word = addr - offset;
-	s_order_owner = std::this_thread::get_id();
+	s_order_owner.store(std::this_thread::get_id());
 	s_order_fault.store(UINT32_MAX);
 	s_order_page.store(page);
 	return true;
 #else
 	return false;
 #endif
+}
+
+uptr PineOrder::Internal::GuardedBase()
+{
+	const u32 page = s_order_page.load(std::memory_order_relaxed);
+	return page != UINT32_MAX ? reinterpret_cast<uptr>(eeMem->Main + (page << __pageshift)) : 0;
 }
 
 bool PineOrder::Internal::Protected()
@@ -1616,17 +1704,27 @@ u32 PineOrder::Internal::FaultOffset()
 
 bool PineOrder::Internal::Release()
 {
-	const u32 page = s_order_page.exchange(UINT32_MAX);
 #if defined(__linux__) && !defined(__ANDROID__)
+	const u32 page = s_order_page.load();
+	if (page == UINT32_MAX && !s_order_writable)
+		return false;
+
+	// Keep normal code protection in force if the recompiler claimed this
+	// page. A tracking reset, foreign alias or unprotected page loses proof.
+	const bool owned = page != UINT32_MAX && eeMem && SysMemory::IsAllocated() && eeMem->Main == SysMemory::GetEEMem() &&
+		m_PageProtectInfo[page].Mode == ProtMode_None;
+	const u32 offset = page << __pageshift;
+	const bool intact = owned && s_order_writable && s_order_owner.load() == std::this_thread::get_id() &&
+		vtlb_GetPhyPtr(offset + s_order_word) == eeMem->Main + offset + s_order_word &&
+		OrderMappingsIntact(offset, s_order_writable);
+
+	const bool uninterrupted = s_order_page.exchange(UINT32_MAX) == page;
 	// The fault handler only latches the address. Drop the alias here even on a fault.
 	if (s_order_writable && munmap(s_order_writable, __pagesize) == 0)
 		s_order_writable = nullptr;
-#endif
-	if (page == UINT32_MAX || m_PageProtectInfo[page].Mode != ProtMode_None || !eeMem)
-		return false;
-	HostSys::MemProtect(eeMem->Main + (page << __pageshift), __pagesize, PageAccess_ReadWrite());
-#if defined(__linux__) && !defined(__ANDROID__)
-	return !s_order_writable;
+	if (owned)
+		HostSys::MemProtect(eeMem->Main + offset, __pagesize, PageAccess_ReadWrite());
+	return intact && uninterrupted && !s_order_writable;
 #else
 	return false;
 #endif
@@ -1718,7 +1816,7 @@ static __fi void mmap_ClearCpuBlock(uint offset)
 #endif
 	HostSys::MemProtect(&eeMem->Main[rampage << __pageshift], __pagesize, PageAccess_ReadWrite());
 #if defined(__linux__) && !defined(__ANDROID__)
-	// The debugger's interpreter page has no compiled blocks to invalidate.
+	// Compiled blocks sharing this guarded page check their instructions on entry.
 	if (watched && m_PageProtectInfo[rampage].Mode == ProtMode_None)
 		return;
 #endif

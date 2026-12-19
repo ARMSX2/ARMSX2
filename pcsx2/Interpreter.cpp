@@ -12,6 +12,7 @@
 #include "no-jit-improvements.h"
 
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
@@ -164,7 +165,7 @@ static u32 s_slotValue;
 
 static void intCommitWord(u32 loaded)
 {
-	if (PineRetire::Commit(cpuRegs.pc, loaded))
+	if (PineRetire::Commit(cpuRegs.pc, loaded) || CBreakPoints::CommitPineChanges(BREAKPOINT_EE))
 	{
 		VMManager::SetPaused(true);
 		intExitExecution();
@@ -219,8 +220,11 @@ static void execI()
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	// The branch already checked its slot. A second stop inside doBranch would lose its target.
-	if (!cpuRegs.branch && CBreakPoints::HasAnyPoints() && !(guarded && PineStep::FallthroughSlot()))
+	// A taken branch executes its slot recursively. A fallthrough may
+	// reach it in the next iteration. Both were already checked.
+	const bool points = CBreakPoints::HasAnyPoints();
+	if (points && !cpuRegs.branch && !(s_issue.branch_pending && s_issue.branch_pc + 4 == cpuRegs.pc) &&
+		!(guarded && PineStep::FallthroughSlot()))
 	{
 		if (CheckEEDebugStop(cpuRegs.pc))
 		{
@@ -292,7 +296,24 @@ static void execI()
 
 	intIssueStep(pc, cpuRegs.code);
 	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	const bool observe = points && (opcode.flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE) &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_EE);
+	if (observe)
+	{
+		const u32 va = cpuRegs.GPR.r[(cpuRegs.code >> 21) & 31].UL[0] + static_cast<s16>(cpuRegs.code);
+		PinePoint::PrepareEE(pc, cpuRegs.code, va);
+	}
+#endif
 	opcode.interpret();
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	if (observe && PinePoint::Pending(BREAKPOINT_EE))
+	{
+		if (guarded && PineStep::FallthroughSlot())
+			cpuRegs.branch = 0;
+		intCompleteWord(0);
+	}
+#endif
 	if constexpr (guarded)
 	{
 		PineRetire::FinishInterpreterInstruction(pc, ordinary);

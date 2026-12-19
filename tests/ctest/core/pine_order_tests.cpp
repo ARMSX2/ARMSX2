@@ -15,6 +15,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <sys/mman.h>
 #include <thread>
 
 namespace
@@ -33,6 +34,11 @@ namespace
 		UnknownAfterDisjoint,
 		CrossPage,
 		OtherThread,
+		AliasBeforeArm,
+		AliasAfterArm,
+		TransientVirtualAlias,
+		TransientPhysicalAlias,
+		ProtectionLost,
 		ModeChange,
 	};
 
@@ -58,13 +64,25 @@ namespace
 		const u32 offset = kind == Write::Disjoint || kind == Write::WideOverlap || kind == Write::UnknownAfterDisjoint ?
 			__pagesize : 0;
 		const uptr base = reinterpret_cast<uptr>(eeMem->Main + offset);
-		VTLBVirtual pages[]{VTLBVirtual::fromPointer(base, 0), VTLBVirtual::fromPointer(base, VTLB_PAGE_SIZE)};
-		vtlbdata.vmap = pages;
+		vtlbdata.vmap = reinterpret_cast<VTLBVirtual*>(SysMemory::GetVTLBVirtualMap());
+		vtlbdata.vmap[0] = VTLBVirtual::fromPointer(base, 0);
+		vtlbdata.vmap[1] = VTLBVirtual::fromPointer(base, VTLB_PAGE_SIZE);
 		vtlbdata.pmap[offset >> VTLB_PAGE_BITS] = VTLBPhysical::fromPointer(eeMem->Main + offset);
 		constexpr u32 addr = 0x10;
 		constexpr u32 value = 0x01020304;
 		const u32 physical = offset + addr;
 		std::memcpy(eeMem->Main + physical, &value, sizeof(value));
+		const auto alias = [] {
+			const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
+			return mmap(nullptr, __pagesize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, HostMemoryMap::EEmemOffset);
+		};
+		if (kind == Write::AliasBeforeArm)
+		{
+			void* extra = alias();
+			if (extra == MAP_FAILED || PineOrder::Arm(physical, value))
+				return 17;
+			return munmap(extra, __pagesize);
+		}
 		if (PineOrder::Arm(1, value) || PineOrder::Arm(Ps2MemSize::ExposedRam, value) ||
 			PineOrder::Arm(physical, value + 1) || !PineOrder::Arm(physical, value) || PineOrder::Arm(physical, value))
 			return 3;
@@ -74,6 +92,45 @@ namespace
 
 		switch (kind)
 		{
+			case Write::AliasBeforeArm:
+				return 18;
+			case Write::AliasAfterArm:
+			{
+				void* extra = alias();
+				if (extra == MAP_FAILED)
+					return 19;
+				std::memcpy(static_cast<u8*>(extra) + addr, &value, sizeof(value));
+				PineOrder::OnLoad(physical, 0x1004, value, 2);
+				if (munmap(extra, __pagesize) != 0)
+					return 20;
+				break;
+			}
+			case Write::TransientVirtualAlias:
+			case Write::TransientPhysicalAlias:
+			{
+				void* extra = alias();
+				if (extra == MAP_FAILED)
+					return 22;
+				const auto map = [kind](void* buffer) {
+					if (kind == Write::TransientVirtualAlias)
+						vtlb_VMapBuffer(VTLB_PAGE_SIZE, buffer, VTLB_PAGE_SIZE);
+					else
+					{
+						vtlb_MapBlock(buffer, 0, VTLB_PAGE_SIZE);
+						vtlb_VMap(VTLB_PAGE_SIZE, 0, VTLB_PAGE_SIZE);
+					}
+				};
+				map(extra);
+				vtlb_memWrite<mem32_t>(VTLB_PAGE_SIZE + addr, value);
+				map(eeMem->Main);
+				if (munmap(extra, __pagesize) != 0)
+					return 23;
+				break;
+			}
+			case Write::ProtectionLost:
+				if (mprotect(eeMem->Main, __pagesize, PROT_READ | PROT_WRITE) != 0)
+					return 21;
+				break;
 			case Write::Identical:
 				vtlb_memWrite<mem32_t>(addr, value);
 				break;
@@ -152,7 +209,8 @@ namespace
 		if (result.clean != (kind == Write::OtherPage || kind == Write::Disjoint) || result.clean == result.gap)
 			return 7;
 		const char* const reason = result.clean ? "" :
-			kind == Write::TrackingReset ? "guardLost" :
+			(kind == Write::TrackingReset || kind == Write::AliasAfterArm || kind == Write::ProtectionLost ||
+				kind == Write::TransientVirtualAlias || kind == Write::TransientPhysicalAlias) ? "guardLost" :
 			kind == Write::WrongValue ? "valueMismatch" :
 			kind == Write::ModeChange ? "modeChanged" : "pageWrite";
 		if (std::strcmp(result.reason, reason) ||
@@ -175,6 +233,21 @@ namespace
 		if (PineOrder::Supported() || PineOrder::Arm(physical, 0))
 			return 11;
 		return 0;
+	}
+
+	TEST(PineOrder, TransientForeignMappingsBreakProofEvenAfterRestoration)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::TransientVirtualAlias)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::TransientPhysicalAlias)), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineOrder, UnknownMappingsAndLostHostProtectionCannotProveOrder)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::AliasBeforeArm)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::AliasAfterArm)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::ProtectionLost)), ::testing::ExitedWithCode(0), "");
 	}
 
 	TEST(PineOrder, IdenticalStoreAndRestoredAliasStillBreakProof)

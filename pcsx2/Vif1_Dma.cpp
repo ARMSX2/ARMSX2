@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "GSPace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -143,6 +144,8 @@ __fi void vif1SetupTransfer()
 
 	if (!(vif1ch.transfer("Vif1 Tag", ptag)))
 		return;
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Chain(2, vif1ch.tadr, ptag->ID, ptag[0]._u32, ptag[1]._u32);
 
 	vif1ch.madr = ptag[1]._u32; //MADR = ADDR field + SPR
 	g_vif1Cycles += 1; // Add 1 g_vifCycles from the QW read for the tag
@@ -174,6 +177,8 @@ __fi void vif1SetupTransfer()
 
 		masked_tag._u64[0] = 0;
 		masked_tag._u64[1] = *((u64*)ptag + 1);
+		if (PinePacket::Active()) [[unlikely]]
+			PinePacket::TagPayload(&masked_tag._u64[1], &ptag[2]);
 
 		VIF_LOG("\tVIF1 SrcChain TTE=1, data = 0x%08x.%08x", masked_tag._u32[3], masked_tag._u32[2]);
 
@@ -484,6 +489,8 @@ __fi void vif1Interrupt()
 
 void dmaVIF1()
 {
+	if (PinePacket::Active()) [[unlikely]]
+		PinePacket::Chain(2, 0, -1);
 	VIF_LOG("dmaVIF1 chcr = %lx, madr = %lx, qwc  = %lx\n"
 			"        tadr = %lx, asr0 = %lx, asr1 = %lx",
 		vif1ch.chcr._u32, vif1ch.madr, vif1ch.qwc,

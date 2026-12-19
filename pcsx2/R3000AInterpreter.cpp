@@ -7,10 +7,12 @@
 #include "VMManager.h"
 
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
 #include "DebugTools/Breakpoints.h"
 #include "IopBios.h"
 #include "IopHw.h"
 #include "IopThread/EeBridge.h"
+#include "IopThread/IopThreadMode.h"
 
 using namespace R3000A;
 
@@ -19,6 +21,11 @@ bool iopIsDelaySlot = false;
 
 static bool branch2 = 0;
 static u32 branchPC;
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+static bool s_changeWatch;
+#else
+static constexpr bool s_changeWatch = false;
+#endif
 
 static void doBranch(s32 tar);	// forward declared prototype
 
@@ -118,7 +125,7 @@ void psxJALR()
 	doBranch(target);
 }
 
-static bool CheckIOPDataAccess(u32 branch, u32 op)
+static bool CheckIOPDataAccess(u32 branch, u32 op, bool skip, bool stage)
 {
 	u32 size = IOPAccessSize(op);
 	if (!size || !CBreakPoints::GetNumMemchecks())
@@ -148,6 +155,8 @@ static bool CheckIOPDataAccess(u32 branch, u32 op)
 	}
 
 	const auto access = (op & (1u << 29)) ? MEMCHECK_WRITE : MEMCHECK_READ;
+	const u32 pc = branch ? psxRegs.pc + 4 : psxRegs.pc;
+	u32 change_address = UINT32_MAX;
 	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_IOP))
 	{
 		if (!check.result || !(check.memCond & access))
@@ -167,31 +176,45 @@ static bool CheckIOPDataAccess(u32 branch, u32 op)
 
 		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
 			continue;
-		if (!check.pine && check.hasCond && !check.cond.Evaluate())
+		if (check.pineChange)
+		{
+			if (stage)
+				change_address = address;
 			continue;
-		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_IOP, check.start, check.end, branch ? psxRegs.pc + 4 : psxRegs.pc,
-				address, size, access) && (check.result & MEMCHECK_BREAK))
+		}
+		if (skip || (!check.pine && check.hasCond && !check.cond.Evaluate()))
+			continue;
+		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_IOP, check.start, check.end, pc,
+				address, size, access, effective) && (check.result & MEMCHECK_BREAK))
 		{
 			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP, check.pine, access, address);
 			return true;
 		}
 	}
+	// A separate, adjacent watch may have stopped the same store before execution.
+	// Take the snapshot only after all prospective checks let the store proceed.
+	if (change_address != UINT32_MAX)
+		PinePoint::Stage(BREAKPOINT_IOP, pc, effective, change_address, size);
 	return false;
 }
 
 bool CheckIOPDebugStop()
 {
 	const u32 pc = psxRegs.pc;
-	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc))
+	if (IopThread::GetMode() == IopThreadMode::Off)
+		PinePoint::Cancel(BREAKPOINT_IOP);
+	const bool skip = CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc);
+	if (skip)
 	{
 		CBreakPoints::ClearSkipFirst(BREAKPOINT_IOP);
 		CBreakPoints::CommitClearSkipFirst(BREAKPOINT_IOP);
-		return false;
+		if (!CBreakPoints::HasPineChanges(BREAKPOINT_IOP))
+			return false;
 	}
 
 	const u32 op = iopMemRead32(pc);
 	const bool slot = IOPHasDelaySlot(op);
-	for (u32 offset = 0; offset <= (slot ? 4u : 0u); offset += 4)
+	for (u32 offset = 0; !skip && offset <= (slot ? 4u : 0u); offset += 4)
 	{
 		const u32 target = pc + offset;
 		if (!CBreakPoints::IsAddressBreakPoint(BREAKPOINT_IOP, target))
@@ -206,7 +229,8 @@ bool CheckIOPDebugStop()
 			return true;
 		}
 	}
-	return slot ? CheckIOPDataAccess(op, iopMemRead32(pc + 4)) : CheckIOPDataAccess(0, op);
+	return slot ? CheckIOPDataAccess(op, iopMemRead32(pc + 4), skip, !s_changeWatch) :
+	              CheckIOPDataAccess(0, op, skip, !s_changeWatch);
 }
 
 static __fi void execI()
@@ -221,7 +245,12 @@ static __fi void execI()
 
 	psxRegs.code = iopMemRead32(psxRegs.pc);
 
-		PSXCPU_LOG("%s", disR3000AF(psxRegs.code, psxRegs.pc));
+	// Snapshot after any interpreter overrides and the actual link write.
+	// In particular, an untaken branch executes its slot on the next pass.
+	if (s_changeWatch && (psxRegs.code & (1u << 29)))
+		CheckIOPDataAccess(0, psxRegs.code, true, true);
+
+	PSXCPU_LOG("%s", disR3000AF(psxRegs.code, psxRegs.pc));
 
 	psxRegs.pc+= 4;
 	psxRegs.cycle++;
@@ -259,7 +288,7 @@ static void doBranch(s32 tar) {
 		return;
 	psxRegs.pc = branchPC;
 
-	if (!stepping)
+	if (!stepping && !s_changeWatch)
 		iopEventTest();
 }
 
@@ -285,7 +314,7 @@ static void intReset() {
 	intAlloc();
 }
 
-template <bool stepping>
+template <bool guarded>
 static s32 intRunBlock(s32 eeCycles)
 {
 	psxRegs.iopBreak = 0;
@@ -315,7 +344,8 @@ static s32 intRunBlock(s32 eeCycles)
 			// returns here for the same slot, which was already checked.
 			checked_slot = !checked_slot && CBreakPoints::HasAnyPoints() && IOPHasDelaySlot(iopMemRead32(psxRegs.pc));
 #endif
-			if constexpr (stepping)
+			const bool stepping = guarded && PineStep::Active(BREAKPOINT_IOP);
+			if (stepping)
 			{
 				if (PineStep::Enter(psxRegs.pc))
 				{
@@ -325,10 +355,10 @@ static s32 intRunBlock(s32 eeCycles)
 				iopIsDelaySlot = PineStep::FallthroughSlot();
 			}
 			execI();
-			if constexpr (stepping)
+			if constexpr (guarded)
 			{
 				iopIsDelaySlot = false;
-				if (PineStep::Finish())
+				if ((s_changeWatch && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP)) || (stepping && PineStep::Finish()))
 				{
 					stopped = true;
 					break;
@@ -369,6 +399,16 @@ static s32 intRunBlock(s32 eeCycles)
 
 static s32 intExecuteBlock(s32 eeCycles)
 {
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	if (IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_IOP))
+	{
+		s_changeWatch = true;
+		const s32 result = intRunBlock<true>(eeCycles);
+		s_changeWatch = false;
+		return result;
+	}
+#endif
 	return PineStep::Active(BREAKPOINT_IOP) ? intRunBlock<true>(eeCycles) : intRunBlock<false>(eeCycles);
 }
 

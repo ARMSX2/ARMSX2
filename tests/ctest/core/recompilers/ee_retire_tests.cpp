@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "DebugTools/BiosDebugData.h"
 #include "DebugTools/Breakpoints.h"
+#include "DebugTools/PineOrder.h"
 #include "DebugTools/PineRetire.h"
 #include "Memory.h"
 #include "R5900.h"
@@ -35,6 +36,150 @@ namespace
 			recCpu.Reset();
 		}
 	};
+
+#if defined(__linux__) && !defined(__ANDROID__) && defined(ARCH_ARM64)
+	struct SoftmemGuard
+	{
+		const decltype(EmuConfig.Cpu.Recompiler) previous = EmuConfig.Cpu.Recompiler;
+		decltype(Cpu) cpu = Cpu;
+
+		SoftmemGuard()
+		{
+			Cpu = &recCpu;
+			EmuConfig.Cpu.Recompiler.EnableEE = true;
+			EmuConfig.Cpu.Recompiler.EnableEECache = false;
+			EmuConfig.Cpu.Recompiler.EnableFastmem = false;
+			vtlb_ResetFastmem();
+			mmap_ResetBlockTracking();
+			recCpu.Reset();
+		}
+
+		~SoftmemGuard()
+		{
+			PineOrder::Reset();
+			PineRetire::Reset();
+			mmap_ResetBlockTracking();
+			EmuConfig.Cpu.Recompiler = previous;
+			vtlb_ResetFastmem();
+			recCpu.Reset();
+			Cpu = cpu;
+		}
+	};
+
+	TEST_F(EeRetire, SoftmemStoresProveOnlyDisjointWrites)
+	{
+		SoftmemGuard guard;
+		constexpr u32 word = 0x11223344;
+		constexpr PineRetire::Range watch[] = {{data + 32, 4}};
+		for (u32 overlap : {0u, 1u, 2u})
+		{
+			EeRecTestHarness h;
+			Cpu = &recCpu;
+			h.SetGpr64(reg::a0, data);
+			h.SetGpr64(reg::a1, data | 0x80000000u);
+			h.SetGpr128(reg::s0, 0x5566778811223344ull, 0x123456789abcdef0ull);
+			h.LoadProgram({SB(reg::s0, 0, reg::a1), SH(reg::s0, 2, reg::a0),
+				SW(reg::s0, overlap == 1 ? 32 : 4, reg::a1), mips::ee::SD(reg::s0, 8, reg::a0),
+				mips::ee::SQ(reg::s0, overlap == 2 ? 32 : 16, reg::a1), LW(reg::v0, 32, reg::a0)});
+			memWrite32(data + 32, word);
+			ASSERT_TRUE(PineOrder::Arm(data + 32, word));
+			ASSERT_TRUE(PineRetire::Begin(watch, false, true));
+			recCpu.Reset();
+			h.RunJitNoDiff();
+			const auto result = PineOrder::Result();
+			ASSERT_TRUE(result.observed);
+			EXPECT_EQ(result.pc, start + 20);
+			EXPECT_EQ(result.loaded, word);
+			EXPECT_EQ(h.GetGprJit(reg::v0), word);
+			EXPECT_EQ(h.GetGpr64Jit(reg::s0), 0x5566778811223344ull);
+			EXPECT_EQ(memRead8(data), 0x44u);
+			EXPECT_EQ(memRead16(data + 2), 0x3344u);
+			EXPECT_EQ(memRead64(data + 8), 0x5566778811223344ull);
+			EXPECT_EQ(memRead64(data + (overlap == 2 ? 40 : 24)), 0x123456789abcdef0ull);
+			EXPECT_EQ(result.clean, overlap == 0) << result.reason;
+			EXPECT_EQ(result.gap, overlap != 0);
+			if (overlap)
+			{
+				EXPECT_STREQ(result.reason, "pageWrite");
+				EXPECT_EQ(result.faultOffset, data + 32);
+			}
+			PineOrder::Reset();
+			PineRetire::Reset();
+		}
+	}
+
+	TEST_F(EeRetire, SoftmemCodeSharingGuardedPageChecksItsOwnInstructions)
+	{
+		SoftmemGuard guard;
+		EeRecTestHarness h;
+		constexpr PineRetire::Range watch[] = {{start + 0x800, 4}};
+		memWrite32(start + 0x800, 9);
+		h.SetGpr64(reg::a0, start);
+		h.SetGpr64(reg::a1, ADDIU(reg::v0, reg::zero, 2));
+		// Execute a block, change its first instruction, then call it again.
+		h.LoadProgramNoTerm({JAL(start + 32), NOP, SW(reg::a1, 32, reg::a0), NOP,
+			JAL(start + 32), NOP, J(park), LW(reg::v1, 0x800, reg::a0),
+			ADDIU(reg::v0, reg::zero, 1), JR(reg::ra), NOP});
+		ASSERT_TRUE(PineOrder::Arm(start + 0x800, 9));
+		ASSERT_TRUE(PineRetire::Begin(watch, false, true));
+		h.RunJitNoDiff();
+		EXPECT_EQ(h.GetGprJit(reg::v0), 2u);
+		EXPECT_EQ(h.GetGprJit(reg::v1), 9u);
+		const auto result = PineOrder::Result();
+		EXPECT_TRUE(result.observed);
+		EXPECT_TRUE(result.clean) << result.reason;
+		EXPECT_FALSE(result.gap);
+	}
+
+	TEST_F(EeRetire, SoftmemPreviouslyCompiledDirectStoreStillFaults)
+	{
+		SoftmemGuard guard;
+		EeRecTestHarness h;
+		h.SetGpr64(reg::a0, data);
+		h.LoadProgram({SW(reg::zero, 4, reg::a0), LW(reg::v0, 0, reg::a0)});
+		memWrite32(data, 9);
+		ASSERT_TRUE(PineRetire::Begin(ranges, false, true));
+		h.RunJitNoDiff();
+		Cpu = &recCpu;
+		ASSERT_TRUE(PineOrder::Arm(data, 9));
+		h.RunJitNoDiff(EeRecTestHarness::RunMode::PreserveCache);
+		const auto result = PineOrder::Result();
+		EXPECT_TRUE(result.observed);
+		EXPECT_FALSE(result.clean);
+		EXPECT_STREQ(result.reason, "pageWrite");
+		EXPECT_EQ(result.faultOffset, data + 4);
+	}
+
+	TEST_F(EeRetire, SoftmemGuardRejectsForeignMapsAndYieldsToCodeProtection)
+	{
+		SoftmemGuard guard;
+		EmuConfig.Cpu.Recompiler.EnableFastmem = true;
+		EXPECT_FALSE(PineOrder::Supported());
+		EmuConfig.Cpu.Recompiler.EnableFastmem = false;
+		auto& map = vtlb_private::vtlbdata.vmap;
+		auto* const owned = map;
+		map = owned + 1;
+		EXPECT_FALSE(PineOrder::Supported());
+		map = owned;
+		memWrite32(data, 9);
+		ASSERT_TRUE(PineOrder::Arm(data, 9));
+		Cpu = &intCpu;
+		EmuConfig.Cpu.Recompiler.EnableEE = false;
+		EXPECT_TRUE(PineOrder::Result().gap);
+		PineOrder::Reset();
+		Cpu = &recCpu;
+		EmuConfig.Cpu.Recompiler.EnableEE = true;
+		ASSERT_TRUE(PineOrder::Arm(data, 9));
+		mmap_MarkCountedRamPage(data);
+		PineOrder::OnLoad(data, start, 9, 1);
+		EXPECT_TRUE(PineOrder::Result().gap);
+		EXPECT_FALSE(PineOrder::Result().clean);
+		EXPECT_EQ(mmap_GetRamPageInfo(data), ProtMode_Write);
+		PineOrder::Reset();
+		EXPECT_EQ(mmap_GetRamPageInfo(data), ProtMode_Write);
+		EXPECT_FALSE(PineOrder::Arm(data, 9));
+	}
+#endif
 
 	TEST_F(EeRetire, FirstCommittedStoreStopsBeforeNextInstruction)
 	{
@@ -287,6 +432,123 @@ namespace
 			std::memcpy(eeMem->Main + table, threads.data(), sizeof(threads));
 		}
 	};
+
+	TEST_F(EeRetire, UnrelatedSavedFrameDoesNotInvalidateActiveCall)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			UserThread thread(h);
+			EEInternalThread other{};
+			other.status = static_cast<int>(ThreadStatus::THS_READY);
+			other.entry = start + 0x100;
+			other.stackMem = 0x160000;
+			other.stackSize = 0x1000;
+			other.regCtx = 0x190000; // Outside its declared stack.
+			std::memcpy(eeMem->Main + UserThread::table + 2 * sizeof(other), &other, sizeof(other));
+			const u32 add = ADDIU(reg::v0, reg::v0, 1);
+			h.LoadProgramNoTerm({JAL(start + 12), NOP, NOP, LW(reg::v0, 0, reg::a0),
+				add, SW(reg::v0, 0, reg::a0), J(park), NOP});
+			ASSERT_TRUE(PineRetire::Begin(ranges, true, true, true));
+			if (jit)
+				h.RunJitNoDiff();
+			else
+				h.RunInterpOnly();
+			PineRetire::End();
+			const auto events = PineRetire::Events();
+			ASSERT_EQ(events.size(), 3u);
+			EXPECT_EQ(events[0].kind, PineRetire::Kind::Call);
+			EXPECT_EQ(events[2].prior_word, add);
+			for (const auto& e : events.subspan(1))
+			{
+				EXPECT_EQ(e.kind, PineRetire::Kind::Access);
+				EXPECT_EQ(e.thread, 7u);
+				EXPECT_EQ(e.caller, start);
+				EXPECT_EQ(e.context, 1u);
+				EXPECT_EQ(e.reason, nullptr);
+			}
+		}
+	}
+
+	TEST_F(EeRetire, ExceptionHandlerDoesNotInheritScheduledThread)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			UserThread thread(h);
+			h.SetCp0(12, 0x12); // EXL with KSU still set to user mode
+			h.SetCp0(13, 0x400);
+			h.SetCp0(14, start + 0x80);
+			h.LoadProgramNoTerm({JAL(start + 12), NOP, NOP, LW(reg::v0, 0, reg::a0),
+				ADDIU(reg::v0, reg::v0, 1), SW(reg::v0, 0, reg::a0), J(park), NOP});
+			ASSERT_TRUE(PineRetire::Begin(ranges, true, true, true));
+			if (jit)
+				h.RunJitNoDiff();
+			else
+				h.RunInterpOnly();
+			PineRetire::End();
+			const auto events = PineRetire::Events();
+			ASSERT_EQ(events.size(), 3u);
+			EXPECT_EQ(events[0].kind, PineRetire::Kind::Gap);
+			for (const auto& e : events.subspan(1))
+			{
+				EXPECT_EQ(e.kind, PineRetire::Kind::Access);
+				EXPECT_EQ(e.status, 0x12u);
+				EXPECT_EQ(e.cause, 0x400u);
+				EXPECT_EQ(e.epc, start + 0x80);
+				EXPECT_EQ(e.sp, UserThread::sp);
+				EXPECT_EQ(e.observed, 7u);
+				EXPECT_EQ(e.stack, 0x120000u);
+				EXPECT_EQ(e.size, 0x4000u);
+				EXPECT_EQ(e.invalid, UINT32_MAX);
+				EXPECT_STREQ(e.reason, "exception-handler");
+				EXPECT_EQ(e.thread, UINT32_MAX);
+				EXPECT_EQ(e.caller, UINT32_MAX);
+				EXPECT_EQ(e.context, 0u);
+				EXPECT_EQ(e.prior_word, 0u);
+			}
+		}
+	}
+
+	TEST_F(EeRetire, AccessExplainsCurrentFailureDuringOneGap)
+	{
+		EeRecTestHarness h;
+		UserThread thread(h);
+		const u32 store = SW(reg::zero, 0, reg::a0);
+		h.LoadProgram({store, store, store, store, store});
+		ASSERT_TRUE(PineRetire::Begin(ranges, false, false, true));
+		cpuRegs.pc = start;
+		h.SetGpr64(reg::sp, 0x11fff0);
+		intCpu.Step();
+		h.SetGpr64(reg::sp, UserThread::sp);
+		memWrite32(UserThread::table + 8, 1); // Idle and user thread both running.
+		intCpu.Step();
+		memWrite32(UserThread::table + 8, 0xff);
+		intCpu.Step();
+		memWrite32(UserThread::table + 8, 0);
+		memWrite32(0x4000, 0);
+		intCpu.Step();
+		memWrite32(0x4000, ThreadListInstructions[0]);
+		intCpu.Step();
+		const auto events = PineRetire::Events();
+		ASSERT_EQ(events.size(), 6u);
+		EXPECT_EQ(events[0].kind, PineRetire::Kind::Gap);
+		EXPECT_STREQ(events[1].reason, "outside-stack");
+		EXPECT_EQ(events[1].sp, 0x11fff0u);
+		EXPECT_EQ(events[1].observed, 7u);
+		EXPECT_STREQ(events[2].reason, "multiple-running");
+		EXPECT_EQ(events[2].observed, UINT32_MAX);
+		EXPECT_STREQ(events[3].reason, "invalid-record");
+		EXPECT_EQ(events[3].invalid, 0u);
+		EXPECT_EQ(events[3].observed, 7u);
+		EXPECT_STREQ(events[4].reason, "changed-table");
+		EXPECT_EQ(events[4].observed, UINT32_MAX);
+		EXPECT_EQ(events[4].invalid, UINT32_MAX);
+		EXPECT_EQ(events[5].reason, nullptr);
+		EXPECT_EQ(events[5].thread, 7u);
+		EXPECT_EQ(events[5].caller, UINT32_MAX);
+		EXPECT_EQ(events[5].invalid, UINT32_MAX);
+	}
 
 	TEST_F(EeRetire, OnlyExecutedAdjacentAddiuCanPrecedeStore)
 	{

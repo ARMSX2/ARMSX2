@@ -23,6 +23,7 @@ namespace PinePoint
 		bool resume = false;
 		std::string_view description;
 		std::string_view format;
+		bool change = false;
 	};
 
 	struct Target
@@ -97,6 +98,7 @@ struct MemCheck
 {
 	MemCheck();
 	bool pine = false;
+	bool pineChange = false;
 	u32 start;
 	u32 end;
 
@@ -176,7 +178,9 @@ public:
 	static void ClearAllMemChecks();
 
 	static bool HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 pc = 0, u32 address = 0,
-		u32 size = 0, MemCheckCondition access = MEMCHECK_INVALID);
+		u32 size = 0, MemCheckCondition access = MEMCHECK_INVALID, u32 va = 0);
+	static bool HasPineChanges(BreakPointCpu cpu, u32 address = 0, u32 size = 0);
+	static bool CommitPineChanges(BreakPointCpu cpu);
 
 	// PINE handles cache invalidation when outside guest execution. Point
 	// teardown must not run Update(), which pauses and resumes the VM.

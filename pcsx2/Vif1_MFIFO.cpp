@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "Vif.h"
 #include "Gif_Unit.h"
 #include "Vif_Dma.h"
@@ -188,6 +189,8 @@ void mfifoVIF1transfer()
 
 		vif1ch.tadr = qwctag(vif1ch.tadr);
 		ptag = dmaGetAddr(vif1ch.tadr, false);
+		if (PinePacket::Active() && ptag) [[unlikely]]
+			PinePacket::Chain(2, vif1ch.tadr, ptag->ID, ptag[0]._u32, ptag[1]._u32);
 
 		if (dmacRegs.ctrl.STD == STD_VIF1 && (ptag->ID == TAG_REFS))
 		{
@@ -202,6 +205,8 @@ void mfifoVIF1transfer()
 
 			masked_tag._u64[0] = 0;
 			masked_tag._u64[1] = *((u64*)ptag + 1);
+			if (PinePacket::Active()) [[unlikely]]
+				PinePacket::TagPayload(&masked_tag._u64[1], &ptag[2]);
 
 			VIF_LOG("\tVIF1 SrcChain TTE=1, data = 0x%08x.%08x", masked_tag._u32[3], masked_tag._u32[2]);
 

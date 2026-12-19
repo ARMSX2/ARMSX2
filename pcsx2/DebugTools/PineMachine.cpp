@@ -7,9 +7,11 @@
 #include "DebugTools/PineRun.h"
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
+#include "DebugTools/PineRegister.h"
 #include "DebugTools/PineArtifacts.h"
 #include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineOrder.h"
+#include "DebugTools/PinePacket.h"
 #include "SIO/Pad/PadScript.h"
 #include "common/Error.h"
 #include "common/SHA256.h"
@@ -98,6 +100,13 @@ namespace PineDebug
 		}
 	} // namespace
 
+	static std::optional<u32> RegisterID(const Value& request)
+	{
+		const auto cpu = request["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
+		const auto group = request.HasMember("group") ? String(request["group"]) : Text("GPR");
+		return PineRegister::Id(cpu, group, request["index"].GetUint());
+	}
+
 	bool ValidRequest(const Value& r)
 	{
 		if (!r.IsObject() || !r.HasMember("op"))
@@ -162,7 +171,7 @@ namespace PineDebug
 		}
 		if (op == "run")
 		{
-			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls")) ||
+			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -177,6 +186,23 @@ namespace PineDebug
 						return false;
 					minimum = offset.GetUint() + 1;
 				}
+			}
+			if (r.HasMember("vuMemory") && (!r.HasMember("packets") || !r["vuMemory"].IsBool()))
+				return false;
+			if (r.HasMember("vuLaunch"))
+			{
+				const auto& interval = r["vuLaunch"];
+				if (!r.HasMember("vuMemory") || !r["vuMemory"].GetBool() || !interval.IsArray() ||
+					interval.Size() != 2 || !interval[0].IsUint() || !Count(interval[1], 250000) ||
+					interval[0].GetUint() > 250000 - interval[1].GetUint())
+					return false;
+			}
+			if (r.HasMember("packets"))
+			{
+				const auto& plan = r["packets"];
+				if (!plan.IsArray() || plan.Size() != 2 || !plan[0].IsUint() || !Count(plan[1], 600) ||
+					plan[1].GetUint() > r["frames"].GetUint() || plan[0].GetUint() > r["frames"].GetUint() - plan[1].GetUint())
+					return false;
 			}
 			if (!r.HasMember("watch"))
 				return !r.HasMember("reads") && !r.HasMember("calls");
@@ -230,9 +256,14 @@ namespace PineDebug
 			       String(r["query"]).size() <= 128 && Count(r["limit"], 64);
 		if (op == "setRegister")
 		{
-			const size_t digits = r["cpu"] == "ee" ? 32 : 8;
-			return fields({"at", "cpu", "index", "expected", "value"}) && Count(r["index"], 31) &&
-			       Hex(r["expected"], digits) && Hex(r["value"], digits);
+			if (!fields({"at", "cpu", "index", "expected", "value"}, r.HasMember("group")) || !r["index"].IsUint())
+				return false;
+			const auto id = RegisterID(r);
+			if (!id || !*id || *id == 32)
+				return false;
+			const auto cpu = r["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
+			const auto digits = PineRegister::Describe(cpu, *id).bits / 4;
+			return digits && Hex(r["expected"], digits) && Hex(r["value"], digits);
 		}
 		if (op == "setPC")
 			return fields({"at", "cpu", "expected", "value"}) && Hex(r["expected"], 8) && Hex(r["value"], 8) &&
@@ -263,6 +294,12 @@ namespace PineDebug
 		}
 		if (r["action"] != "remove")
 		{
+			if (r.HasMember("change"))
+			{
+				if (op != "watchpoint" || !r.HasMember("access") || r["access"] != "write" || !r["change"].IsBool())
+					return false;
+				++options;
+			}
 			for (const char* key : {"enabled", "log", "continue"})
 			{
 				if (!r.HasMember(key))
@@ -518,8 +555,6 @@ namespace PineDebug
 #endif
 		}
 
-		std::string RegisterHex(u128 value, int bits);
-
 		class Reply : public Document
 		{
 		public:
@@ -553,8 +588,8 @@ namespace PineDebug
 						Put("after", Word(step.after));
 						const int bits = s_machine.stepped_cpu == BREAKPOINT_EE ? 128 : 32;
 						AddMember("linkRegister", step.link_reg, GetAllocator());
-						Put("linkBefore", RegisterHex(step.link_before, bits));
-						Put("linkAfter", RegisterHex(step.link_after, bits));
+						Put("linkBefore", PineRegister::Hex(step.link_before, bits));
+						Put("linkAfter", PineRegister::Hex(step.link_after, bits));
 						if (step.exception)
 						{
 							Put("cause", Word(step.cause));
@@ -572,7 +607,18 @@ namespace PineDebug
 						{
 							Put("access", hit.access == MEMCHECK_READ ? "read" : "write");
 							Put("addr", Word(hit.address));
-							Put("phase", "beforeAccess");
+							Put("phase", PinePoint::Committed() ? "afterAccess" : "beforeAccess");
+							if (const auto* row = PinePoint::Trigger())
+							{
+								Put("instruction", Word(row->pc));
+								Put("va", Word(row->va));
+								AddMember("size", row->size, GetAllocator());
+								if (row->committed)
+								{
+									Put("old", StringUtil::EncodeHex(row->before.data(), row->size));
+									Put("new", StringUtil::EncodeHex(row->after.data(), row->size));
+								}
+							}
 						}
 					}
 					else
@@ -648,7 +694,7 @@ namespace PineDebug
 							active = true;
 					}
 				}
-				if (active && DebugInterface::get(hit.cpu).getPC() == hit.pc)
+				if (active && !PinePoint::Committed() && DebugInterface::get(hit.cpu).getPC() == hit.pc)
 					CBreakPoints::SetSkipFirst(hit.cpu, hit.pc);
 			}
 			Pause(false);
@@ -666,7 +712,7 @@ namespace PineDebug
 				caps.PushBack(reply.Str(cap), alloc);
 			if (disposable)
 			{
-				for (const char* cap : {"write", "undo", "setRegister", "setPC"})
+				for (const char* cap : {"write", "undo", "setRegister", "setPC", "register.mask"})
 					caps.PushBack(reply.Str(cap), alloc);
 				if (Run::Supported())
 				{
@@ -681,6 +727,11 @@ namespace PineDebug
 								caps.PushBack("cleanPage", alloc);
 							caps.PushBack("code.immediate", alloc);
 						}
+					}
+					if (PinePacket::Supported())
+					{
+						caps.PushBack("packets", alloc);
+						caps.PushBack("vuMemory", alloc);
 					}
 					for (const char* cap : {"run", "scan", "stat", "get"})
 						caps.PushBack(reply.Str(cap), alloc);
@@ -700,22 +751,20 @@ namespace PineDebug
 					for (auto cpu : DEBUG_CPUS)
 					{
 						if (Traps(cpu))
+						{
 							caps.PushBack(reply.Str(fmt::format("{}.traps", CpuName(cpu))), alloc);
+							if (PinePoint::SupportsChange(cpu))
+								caps.PushBack(reply.Str(fmt::format("{}.change", CpuName(cpu))), alloc);
+						}
 					}
 				}
 			}
 			reply.AddMember("caps", caps, alloc);
 		}
 
-		std::string RegisterHex(u128 value, int bits)
+		bool Registers(Reply& reply, DebugInterface& debug)
 		{
-			if (bits == 128)
-				return fmt::format("{:016x}{:016x}", value._u64[1], value._u64[0]);
-			return Word(value._u32[0]);
-		}
-
-		void Registers(Reply& reply, DebugInterface& debug)
-		{
+			const auto cpu = debug.getCpuType();
 			auto& alloc = reply.GetAllocator();
 			Value groups(rapidjson::kArrayType);
 			for (int cat = 0; cat < debug.getRegisterCategoryCount(); ++cat)
@@ -728,9 +777,17 @@ namespace PineDebug
 				for (int i = 0; i < debug.getRegisterCount(cat); ++i)
 				{
 					Value reg(rapidjson::kObjectType);
-					reg.AddMember("name", reply.Str(debug.getRegisterName(cat, i)), alloc);
-					const int bits = cat == EECAT_GPR && i == 32 ? 32 : debug.getRegisterSize(cat);
-					reg.AddMember("value", reply.Str(RegisterHex(debug.getRegister(cat, i), bits)), alloc);
+					const u32 id = (cat << 8) | i;
+					const auto info = PineRegister::Describe(cpu, id);
+					u128 value;
+					if (!info.bits || !PineRegister::Read(cpu, id, value))
+						return false;
+					reg.AddMember("name", reply.Str(info.name), alloc);
+					reg.AddMember("value", reply.Str(PineRegister::Hex(value, info.bits)), alloc);
+					if (info.reason)
+						reg.AddMember("readOnly", reply.Str(info.reason), alloc);
+					else
+						reg.AddMember("mask", reply.Str(PineRegister::Hex(info.mask, info.bits)), alloc);
 					registers.PushBack(reg, alloc);
 				}
 				group.AddMember("registers", registers, alloc);
@@ -739,6 +796,7 @@ namespace PineDebug
 			reply.AddMember("groups", groups, alloc);
 			reply.Put("pc", Word(debug.getPC()));
 			reply.Put("cycles", std::to_string(debug.getCycles()));
+			return true;
 		}
 
 		void PointLog(Reply& reply, u32 offset, u32 limit)
@@ -764,10 +822,16 @@ namespace PineDebug
 					item.AddMember("addr", reply.Str(Word(row.address)), alloc);
 					item.AddMember("access", reply.Str(row.access == MEMCHECK_READ ? "read" : "write"), alloc);
 					item.AddMember("size", row.size, alloc);
-					item.AddMember("phase", "beforeAccess", alloc);
+					item.AddMember("va", reply.Str(Word(row.va)), alloc);
+					item.AddMember("phase", reply.Str(row.committed ? "afterAccess" : "beforeAccess"), alloc);
+					if (row.committed)
+					{
+						item.AddMember("old", reply.Str(StringUtil::EncodeHex(row.before.data(), row.size)), alloc);
+						item.AddMember("new", reply.Str(StringUtil::EncodeHex(row.after.data(), row.size)), alloc);
+					}
 				}
 				for (const auto& value : row.values)
-					values.PushBack(value ? reply.Str(fmt::format("{:016x}", *value)) : Value(), alloc);
+					values.PushBack(value ? reply.Str(fmt::format("{:016x}", *value)) : reply.Str("unavailable"), alloc);
 				item.AddMember("values", values, alloc);
 				page.PushBack(item, alloc);
 			}
@@ -815,6 +879,7 @@ namespace PineDebug
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(watch.start)), alloc);
 				item.AddMember("size", watch.end - watch.start, alloc);
+				item.AddMember("change", watch.pineChange, alloc);
 				details(item, watch);
 				item.AddMember("enabled", (watch.result & MEMCHECK_BREAK) != 0, alloc);
 				item.AddMember("access", reply.Str(watch.memCond == MEMCHECK_WRITE ? "write" : watch.memCond == MEMCHECK_READ ? "read" :
@@ -962,7 +1027,10 @@ namespace PineDebug
 				reply.AddMember("instructions", instructions, alloc);
 			}
 			else if (op == "registers")
-				Registers(reply, debug);
+			{
+				if (!Registers(reply, debug))
+					return ErrorReply("unavailable");
+			}
 			else if (op == "symbols")
 				Symbols(reply, debug, String(request["query"]), request["limit"].GetUint());
 			else if (op == "pointLog")
@@ -1013,28 +1081,19 @@ namespace PineDebug
 		bool Matches(const Change& change, bool is_register, const Bytes& bytes)
 		{
 			if (is_register)
-			{
-				const u128 current = DebugInterface::get(change.cpu).getRegister(0, change.address);
-				return std::memcmp(&current, bytes.data(), bytes.size()) == 0;
-			}
+				return PineRegister::Matches(change.cpu, change.address, bytes);
 			const auto* data = Ram(change.cpu, change.address, static_cast<u32>(bytes.size()));
 			return data && std::memcmp(data, bytes.data(), bytes.size()) == 0;
 		}
 
-		void Store(const Change& change, bool is_register, const Bytes& bytes)
+		bool Store(const Change& change, bool is_register, const Bytes& bytes)
 		{
 			if (is_register)
-			{
-				u128 value = {};
-				std::memcpy(&value, bytes.data(), bytes.size());
-				DebugInterface::get(change.cpu).setRegister(0, change.address, value);
-			}
-			else
-			{
-				const u32 size = static_cast<u32>(bytes.size());
-				std::memcpy(Ram(change.cpu, change.address, size), bytes.data(), size);
-				InvalidateCode(change.cpu, change.address, size);
-			}
+				return PineRegister::Store(change.cpu, change.address, bytes, change.address == 32);
+			const u32 size = static_cast<u32>(bytes.size());
+			std::memcpy(Ram(change.cpu, change.address, size), bytes.data(), size);
+			InvalidateCode(change.cpu, change.address, size);
+			return true;
 		}
 
 		void ResetGuards()
@@ -1309,15 +1368,7 @@ namespace PineDebug
 					std::reverse(bytes.begin(), bytes.end());
 					return bytes;
 				};
-				if (op == "setPC")
-				{
-					if (cpu == BREAKPOINT_EE ? cpuRegs.branch || cpuRegs.IsDelaySlot : iopIsDelaySlot)
-						return ErrorReply("unsafe");
-					if (!VirtualWord(cpu, Address(request["value"])))
-						return ErrorReply("unmapped");
-				}
-				// Both debug interfaces expose the PC as GPR category index 32.
-				const u32 index = op == "setPC" ? 32 : request["index"].GetUint();
+				const u32 index = op == "setPC" ? 32 : *RegisterID(request);
 				edit.changes.push_back({cpu, index, decode(request["expected"]), decode(request["value"])});
 			}
 			else
@@ -1353,6 +1404,20 @@ namespace PineDebug
 			// holds the IOP and no ranges point at handlers or translated pages.
 			for (const auto& change : edit.changes)
 			{
+				if (edit.is_register)
+				{
+					const auto& from = undo ? change.after : change.before;
+					const auto& to = undo ? change.before : change.after;
+					if (const auto error = PineRegister::Validate(change.cpu, change.address, from, to, change.address == 32))
+						return ErrorReply(error);
+					if (change.address == 32)
+					{
+						u32 address;
+						std::memcpy(&address, to.data(), sizeof(address));
+						if (!VirtualWord(change.cpu, address))
+							return ErrorReply("unmapped");
+					}
+				}
 				if (!edit.is_register && (change.cpu == BREAKPOINT_EE ? !Cpu || !Cpu->Clear : !psxCpu || !psxCpu->Clear))
 					return ErrorReply("unavailable");
 				if (!Matches(change, edit.is_register, undo ? change.after : change.before))
@@ -1365,13 +1430,19 @@ namespace PineDebug
 			}
 			s_suppress_persistence.store(true, std::memory_order_release);
 			for (const auto& change : edit.changes)
-				Store(change, edit.is_register, undo ? change.before : change.after);
+			{
+				if (!Store(change, edit.is_register, undo ? change.before : change.after))
+					return Discard("fault");
+			}
 			for (const auto& change : edit.changes)
 			{
 				if (!Matches(change, edit.is_register, undo ? change.before : change.after))
 				{
 					for (const auto& rollback : edit.changes)
-						Store(rollback, edit.is_register, undo ? rollback.after : rollback.before);
+					{
+						if (!Store(rollback, edit.is_register, undo ? rollback.after : rollback.before))
+							return Discard("fault");
+					}
 					if (job)
 						return Discard("fault");
 					s_machine.ran_edited = true;
@@ -1515,6 +1586,9 @@ namespace PineDebug
 				const u32 max_hits = request.HasMember("maxHits") ? request["maxHits"].GetUint() : 0;
 				PinePoint::Options options;
 				options.enabled = !request.HasMember("enabled") || request["enabled"].GetBool();
+				options.change = request.HasMember("change") && request["change"].GetBool();
+				if (options.change && !PinePoint::SupportsChange(cpu))
+					return ErrorReply("unsupported");
 				options.log = request.HasMember("log") && request["log"].GetBool();
 				options.resume = request.HasMember("continue") && request["continue"].GetBool();
 				if (request.HasMember("format"))

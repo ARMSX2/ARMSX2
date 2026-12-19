@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "Vif.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
@@ -446,6 +447,8 @@ int nVifUnpack(const u8* data)
 		return ret;
 	}
 	const s32 size = ret << 2;
+	if (idx && PinePacket::Active()) [[unlikely]]
+		PinePacket::Upload(data, size, vifRegs.code, vif.tag.addr, v.bSize, false);
 
 	if (ret == vif.tag.size) // Full Transfer
 	{

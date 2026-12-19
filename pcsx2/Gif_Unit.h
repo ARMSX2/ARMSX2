@@ -5,6 +5,7 @@
 #include <deque>
 #include <vector>
 #include "Gif.h"
+#include "DebugTools/PinePacket.h"
 #include "Vif.h"
 #include "GS.h"
 #include "GS/GSRegs.h"
@@ -356,6 +357,8 @@ struct Gif_Path
 		curSize -= offset;
 		if (offset != 0)
 		{
+			if (PinePacket::Active()) [[unlikely]]
+				PinePacket::Move(idx, offset, curSize);
 			if (curSize > offset)
 				memmove(buffer, &buffer[offset], curSize);
 			else
@@ -392,6 +395,8 @@ struct Gif_Path
 		// `size` more bytes before the limit.
 		const s32 start = curOffset - gsPack.size - gsPack.readAmount;
 		mtgsReadWait(std::max(start, (s32)buffLimit + start - (s32)curSize - (s32)size - 1));
+		if (PinePacket::Active()) [[unlikely]]
+			PinePacket::Copy(idx, curSize, pMem, size);
 		memcpy(&buffer[curSize], pMem, size);
 		curSize += size;
 	}
