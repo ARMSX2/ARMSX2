@@ -1065,6 +1065,15 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		nullptr, "performance",
 		{{"Accurate", nullptr}, {"Disable Readbacks", nullptr}, {"Unsynchronized", nullptr},
 			{"Disabled", nullptr}, {nullptr, nullptr}}, "Accurate"},
+	{"armsx2_vulkan_self_read", "Vulkan Self-Read on V3D (restart)", "Vulkan Self-Read on V3D (restart)",
+		"How a Vulkan draw that reads its own render target reads it on a Raspberry Pi's GPU (Mesa V3DV). "
+		"Feedback Loop, as upstream, reads it as a texture behind a barrier that writes every tile out "
+		"and back. Input Attachment reads it from the tile buffer and keeps the barriers, which the "
+		"driver then skips. In Tile reads it from the tile buffer with no barrier, the hardware keeping "
+		"primitive order. Other GPUs and OpenGL are unchanged.",
+		nullptr, "video",
+		{{"Feedback Loop", nullptr}, {"Input Attachment", nullptr}, {"In Tile", nullptr},
+			{nullptr, nullptr}}, "Feedback Loop"},
 	{"armsx2_vu1_thread", "VU1 Thread", "VU1 Thread",
 		"Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; the game "
 		"database's setting for a game beats On or Off.",
@@ -1137,6 +1146,7 @@ static struct retro_variable kCoreVariables[] = {
 	{"armsx2_ee_cycle_rate", "EE cycle rate; 100%|50%|60%|75%|130%|180%|300%"},
 	{"armsx2_ee_cycle_skip", "EE cycle skip; disabled|mild|moderate|maximum"},
 	{"armsx2_hw_download_mode", "Hardware download mode; Accurate|Disable Readbacks|Unsynchronized|Disabled"},
+	{"armsx2_vulkan_self_read", "Vulkan self-read on V3D (restart); Feedback Loop|Input Attachment|In Tile"},
 	{"armsx2_vu1_thread", "VU1 thread; auto|on|off"},
 	{"armsx2_instant_vu1", "Instant VU1; enabled|disabled"},
 	{"armsx2_bios", "BIOS (restart); auto"},
@@ -1280,6 +1290,10 @@ static void ReleaseCamera()
 	s_camera = {};
 	usb_eyetoy::libretro_camera::Reset();
 }
+
+#ifdef ENABLE_VULKAN
+extern int g_v3d_self_read; // GSDeviceVK.cpp
+#endif
 
 static void ApplyCoreOptions(bool startup)
 {
@@ -1479,6 +1493,17 @@ static void ApplyCoreOptions(bool startup)
 				}
 			}
 		}
+
+#ifdef ENABLE_VULKAN
+		var = {"armsx2_vulkan_self_read", nullptr};
+		if (startup && environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+		{
+			g_v3d_self_read = !std::strcmp(var.value, "In Tile") ? 2 :
+			                  !std::strcmp(var.value, "Input Attachment") ? 1 : 0;
+			std::fprintf(stderr, "[libretro] vulkan self-read on v3d: %s\n",
+				g_v3d_self_read == 2 ? "in tile" : g_v3d_self_read == 1 ? "input attachment" : "feedback loop");
+		}
+#endif
 
 		var = {"armsx2_vu1_thread", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

@@ -44,6 +44,13 @@ namespace
 	// Comfortably beyond any libretro frontend's swapchain depth (2-3).
 	constexpr u64 kLibretroRetireFrames = 6;
 } // namespace
+
+// Fradzera: set by the libretro core option armsx2_vulkan_self_read before the GS starts. How a
+// draw that reads its own render target reads it on Mesa's V3DV (the Raspberry Pi's VideoCore):
+// 0 the device's own road (the feedback-loop layout, a sampler read ordered by a pipeline barrier
+// per draw or per primitive group); 1 a subpass input attachment, barriers kept; 2 the input
+// attachment as the in-tile read, no barrier. See ResolveDeviceIdentity.
+int g_v3d_self_read = 0;
 #include "GS/Renderers/Common/GSDevice.h"
 #include "GS/Renderers/Common/GSAlphaBitLogicOp.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
@@ -1233,6 +1240,10 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 		if (IsDevicePowerVR())
 			Console.WriteLn("PowerVR: not using the attachment-feedback-loop layout; the in-pass self-read uses a "
 							"subpass input attachment.");
+		else if (IsDeviceBroadcom())
+			Console.WriteLn("V3D: not using the attachment-feedback-loop layout; the in-pass self-read uses a "
+							"subpass input attachment, read from the tile buffer, %s.",
+				m_device_rules.ordered_input_attachment_read ? "with no barrier" : "barriers kept");
 		else
 			Console.WriteLn("Mali r44p1: disabling attachment-feedback-loop blend path (DEVICE_LOST workaround).");
 		m_optional_extensions.vk_ext_attachment_feedback_loop_layout = false;
@@ -1385,6 +1396,21 @@ void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
 		driver_context);
 	m_device_rules =
 		GpuProfileDetector::ResolveVulkanDeviceRules(m_gpu_profile, driver_context, m_device_properties.deviceName);
+
+	// Fradzera: on V3DV the feedback-loop layout reads the target as a texture, so each of the
+	// per-draw barriers that order it ends the tile job: every tile is stored to memory and loaded
+	// back. Metal Gear Solid 3 sent 400 to 1 100 of them a frame on a Pi 5, the GPU rendering 97 %
+	// of the time at 3 to 7 frames a second. V3DV compiles a subpassLoad of an attachment that is
+	// also the subpass's colour attachment into a read of the tile buffer (nir_load_tile_image), and
+	// skips a by-region colour-write to input-read barrier on it rather than end the job
+	// (v3dv_cmd_buffer.c, is_tlb_color_input_barrier). The tile buffer is read under the scoreboard
+	// lock, which serves a pixel's fragments in primitive order, the fact patch 0013 relies on for
+	// OpenGL: so the read is ordered with no barrier at all, as on PowerVR.
+	if (IsDeviceBroadcom() && g_v3d_self_read != 0)
+	{
+		m_device_rules.avoid_feedback_loop_layout = true;
+		m_device_rules.ordered_input_attachment_read = (g_v3d_self_read == 2);
+	}
 }
 
 bool GSDeviceVK::CreateAllocator()
@@ -4602,6 +4628,9 @@ GSSelfReadRoadDecision GSDeviceVK::ResolveSelfReadRoad()
 #ifdef __ANDROID__
 	fetch_inputs.any_vendor_trusted = true;
 #endif
+	// Fradzera: V3DV under armsx2_vulkan_self_read « In Tile » (see ResolveDeviceIdentity).
+	if (IsDeviceBroadcom() && m_device_rules.ordered_input_attachment_read)
+		fetch_inputs.any_vendor_trusted = true;
 	// PowerVR on Imagination's driver orders a single-sample subpassLoad in tile memory without the
 	// extension (VulkanDeviceRules::ordered_input_attachment_read). Only where the layout extension
 	// is off, so the read is spelled subpassLoad: the ordering says nothing about a sampler read.
@@ -11922,8 +11951,14 @@ VkImageMemoryBarrier GSDeviceVK::GetColorBufferFeedbackBarrier(GSTextureVK* rt) 
 		UseFeedbackLoopLayout() ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT : VK_IMAGE_LAYOUT_GENERAL;
 	const VkAccessFlags dst_access =
 		UseFeedbackLoopLayout() ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+	// Fradzera: V3DV ends the tile job on a barrier whose source scope names more than colour
+	// writes. A colour-attachment READ in a source access mask makes nothing available, so it is
+	// dropped there and the barrier on the input attachment stays in the tile (ResolveDeviceIdentity).
+	const VkAccessFlags src_access = (IsDeviceBroadcom() && !UseFeedbackLoopLayout()) ?
+		VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT :
+		(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 	return {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
-		VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, dst_access, layout, layout,
+		src_access, dst_access, layout, layout,
 		VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, rt->GetImage(), {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u}};
 }
 
