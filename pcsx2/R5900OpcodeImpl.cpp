@@ -10,6 +10,7 @@
 #include "GS.h"
 #include "ps2/BiosTools.h"
 #include "DebugTools/DebugInterface.h"
+#include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 #include "Host.h"
 #include "VMManager.h"
@@ -629,10 +630,14 @@ void LW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, false);
 
-	u32 temp = memRead32(addr);
-
-	if (!_Rt_) return;
-	cpuRegs.GPR.r[_Rt_].SD[0] = (s32)temp;
+	const bool record = PineRetire::Active() && intPrepareWord(addr);
+	const u32 temp = memRead32(addr);
+	if (_Rt_)
+		cpuRegs.GPR.r[_Rt_].SD[0] = static_cast<s32>(temp);
+	if (record)
+		intCompleteWord(temp);
+	if (!_Rt_)
+		return;
 
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
@@ -812,7 +817,10 @@ void SW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, true);
 
-  memWrite32(addr, cpuRegs.GPR.r[_Rt_].UL[0]);
+	const bool record = PineRetire::Active() && intPrepareWord(addr);
+	memWrite32(addr, cpuRegs.GPR.r[_Rt_].UL[0]);
+	if (record)
+		intCompleteWord(0);
 }
 
 static const u32 SWL_MASK[4] = { 0xffffff00, 0xffff0000, 0xff000000, 0x00000000 };

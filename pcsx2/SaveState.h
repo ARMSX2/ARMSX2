@@ -6,6 +6,8 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -63,6 +65,8 @@ extern bool SaveState_UnzipFromDisk(const std::string& filename, Error* error);
 extern bool SaveState_ZipToBuffer(std::unique_ptr<ArchiveEntryList> srclist,
 	std::unique_ptr<SaveStateScreenshotData> screenshot, std::vector<u8>* out_data, Error* error);
 extern bool SaveState_UnzipFromBuffer(const void* data, size_t size, Error* error);
+// Verify an immutable runner checkpoint before allowing any component to change the VM.
+bool SaveState_ValidateCheckpoint(std::span<const u8> data, std::string_view executable, u32 crc, Error* error);
 
 // --------------------------------------------------------------------------------------
 //  SaveStateBase class

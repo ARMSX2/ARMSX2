@@ -4,6 +4,8 @@
 #include "DebugTools/PineSession.h"
 #include "common/ARCADE.h"
 #include "DebugTools/PineMachine.h"
+#include "DebugTools/PineRun.h"
+#include "DebugTools/PineArtifacts.h"
 
 #include "Achievements.h"
 #include "Catalog/Json.h"
@@ -235,6 +237,9 @@ namespace PineDebug
 			bool close = false;
 			bool cancelled = false;
 			bool committing = false;
+			bool started = false;
+			bool interrupt = false;
+			Clock::time_point deadline = Clock::time_point::max();
 		};
 
 		// Admission and publication share this lock. Never wait for a CPU callback or call host or
@@ -280,6 +285,17 @@ namespace PineDebug
 		{
 			const Controller& c = *s_controller;
 			std::string result = c.expired ? R"({"caps":["result"],"mode":"recovery","state":"closed"})" : c.description;
+			if (!c.expired && s_job && s_job->started)
+			{
+				Document status;
+				if (Catalog::ParseJson(result, &status))
+				{
+					status.RemoveMember("at");
+					status.RemoveMember("reason");
+					status["state"].SetString("running");
+					result = Catalog::JsonToString(status);
+				}
+			}
 			result.insert(1, R"("v":1,"ok":true,"role":"control","instance":")" + c.credentials.instance +
 								 R"(","next":)" + std::to_string(c.journal.size() + 1) + ",");
 			return result;
@@ -308,6 +324,8 @@ namespace PineDebug
 				Finish(ErrorReply("expired", s_job->committing ? "unknown" : "none"));
 			for (auto& [id, peer] : s_peers)
 				peer.authenticated = false;
+			if (s_controller)
+				Artifacts::Purge(s_controller->credentials.instance);
 			s_controller.reset();
 		}
 
@@ -323,7 +341,8 @@ namespace PineDebug
 			}
 			s_controller->expired = true;
 			s_controller->deadline += 60s;
-			if (s_job && !s_job->committing)
+			Artifacts::Purge(s_controller->credentials.instance);
+			if (s_job && !s_job->committing && !s_job->started)
 				Finish(ErrorReply("expired"));
 		}
 
@@ -334,16 +353,6 @@ namespace PineDebug
 			Revoke();
 		}
 
-		bool IsolatedStorage()
-		{
-			if (Arcade::IsActive() || EmuConfig.DEV9.EthEnable || EmuConfig.HostFs || EmuConfig.AutosaveOnShutdown || EmuConfig.AutosaveIntervalMinutes || EmuConfig.DEV9.HddEnable)
-				return false;
-			for (const auto& card : EmuConfig.Mcd)
-				if (card.Enabled)
-					return false;
-			return true;
-		}
-
 		bool AllowedOnCPU(bool disposable)
 		{
 			const VMState state = VMManager::GetState();
@@ -351,7 +360,7 @@ namespace PineDebug
 			return (state == VMState::Running || state == VMState::Paused) &&
 			       !Achievements::IsHardcoreModeActive() && !VMManager::IsFrameAdvancing() &&
 			       (dump == GSDumpPhase::Idle || dump == GSDumpPhase::Done) &&
-			       !g_InputRecording.isActive() && !PadScript::IsBusy() && (!disposable || IsolatedStorage());
+			       !g_InputRecording.isActive() && (OwnsScript() || !PadScript::IsBusy()) && (!disposable || IsolatedStorage());
 		}
 
 		void RunJob(const std::shared_ptr<Job>& job)
@@ -402,22 +411,40 @@ namespace PineDebug
 				return Finish(HelloReply());
 			}
 
-			job->committing = true;
+			const bool run = job->deadline != Clock::time_point::max();
+			if (run && Clock::now() >= job->deadline)
+				return Finish(ErrorReply("timeout"));
+			job->committing = !run;
+			job->started = run;
+			const auto owner = s_controller->credentials.instance;
 			lock.unlock();
-			auto reply = Execute(job->body, disposable);
+			auto reply = Execute(job->body, disposable, owner, job->deadline);
+			if (run && reply.empty())
+			{
+				OnExecutionExit();
+				return;
+			}
 			Document result;
 			if (reply.size() > REPLY_RESERVE || !Catalog::ParseJson(reply, &result) || !result.IsObject() ||
 				!result.HasMember("ok") || !result["ok"].IsBool())
 				reply = ErrorReply("fault", "unknown");
 			const bool closed = job->close && result.IsObject() && result.HasMember("ok") &&
 			                    result["ok"].IsBool() && result["ok"].GetBool();
-			const bool discard = closed && Dirty();
+			const bool failed = result.IsObject() && result.HasMember("effect") && result["effect"] == "discarded";
+			const bool discard = failed || (closed && Dirty());
 			auto description = closed ? std::string() : Describe(disposable);
 			lock.lock();
 			if (s_job != job)
 				return;
 			Finish(std::move(reply));
-			if (closed)
+			if (failed)
+			{
+				s_discarding = true;
+				CheckTime(s_controller->deadline);
+				lock.unlock();
+				Host::RequestVMShutdown(false, false, false);
+			}
+			else if (closed)
 			{
 				s_discarding = discard;
 				Revoke();
@@ -437,7 +464,15 @@ namespace PineDebug
 			lock.unlock();
 			VMManager::RunAtExecutionBoundary([job] { RunJob(job); });
 			lock.lock();
-			if (!s_finished.wait_for(lock, 5s, [&job] { return !job->reply.empty(); }))
+			const auto timeout = Clock::now() + 5s;
+			if (job->deadline < timeout &&
+				!s_finished.wait_until(lock, job->deadline, [&job] { return !job->reply.empty(); }))
+			{
+				lock.unlock();
+				Tick();
+				lock.lock();
+			}
+			if (!s_finished.wait_until(lock, timeout, [&job] { return !job->reply.empty(); }))
 			{
 				if (job->grant)
 					Finish(ErrorReply("timeout"));
@@ -504,7 +539,7 @@ namespace PineDebug
 
 		bool Privileged(std::string_view op)
 		{
-			return op == "write" || op == "setRegister" || op == "undo" || op == "breakpoint" ||
+			return op == "load" || op == "edit" || op == "run" || op == "write" || op == "setRegister" || op == "undo" || op == "breakpoint" ||
 			       op == "watchpoint" || op == "step" || op == "setPC" || op == "runTo";
 		}
 
@@ -571,7 +606,22 @@ namespace PineDebug
 			if (!c.expired && !s_job)
 				c.deadline = Clock::now() + 30s;
 			if (op == "result" || op == "cancel")
-				return Lookup(doc, op == "cancel");
+			{
+				auto reply = Lookup(doc, op == "cancel");
+				if (op == "cancel" && s_job && s_job->cancelled && s_job->started)
+				{
+					lock.unlock();
+					Tick();
+					lock.lock();
+				}
+				return reply;
+			}
+			if ((op == "stat" || op == "get") && !doc.HasMember("n"))
+			{
+				if (!c.credentials.disposable)
+					return fail("denied");
+				return Artifacts::Serve(c.credentials.instance, doc);
+			}
 
 			if (!Control(op) && !Query(op))
 				return fail("unsupported");
@@ -596,6 +646,8 @@ namespace PineDebug
 			job->number = n;
 			job->body = Catalog::JsonToString(doc);
 			job->close = op == "close";
+			if (op == "run")
+				job->deadline = Clock::now() + std::chrono::milliseconds(Number(doc, "ms"));
 			if (n)
 			{
 				if (n != c.journal.size() + 1)
@@ -608,6 +660,16 @@ namespace PineDebug
 			return Dispatch(lock, std::move(job));
 		}
 	} // namespace
+
+	bool IsolatedStorage()
+	{
+		if (Arcade::IsActive() || EmuConfig.DEV9.EthEnable || EmuConfig.HostFs || EmuConfig.AutosaveOnShutdown || EmuConfig.AutosaveIntervalMinutes || EmuConfig.DEV9.HddEnable)
+			return false;
+		for (const auto& card : EmuConfig.Mcd)
+			if (card.Enabled)
+				return false;
+		return true;
+	}
 
 	std::string Request(uint64_t peer, std::string_view json)
 	{
@@ -634,6 +696,45 @@ namespace PineDebug
 		return WithID(std::move(reply), "i", id);
 	}
 
+	std::unique_ptr<Artifacts::Job> ReserveEvidence(std::string_view owner, size_t bytes)
+	{
+		std::lock_guard guard(s_mutex);
+		if (!s_controller || s_controller->expired || !s_controller->credentials.disposable ||
+			s_controller->credentials.instance != owner)
+			return {};
+		return Artifacts::Reserve(owner, bytes);
+	}
+
+	// CPU owner, after the guest has returned. Intermediate cuts stay private to the job.
+	void OnExecutionExit()
+	{
+		if (!Run::Active())
+			return;
+		std::unique_lock lock(s_mutex);
+		CheckTime(Clock::now());
+		const auto job = s_job;
+		if (!job || !job->started || !s_controller)
+			return;
+		const char* failure = s_controller->expired ? "expired" :
+			job->cancelled ? "cancelled" : Clock::now() >= job->deadline ? "timeout" : nullptr;
+		if (!failure && VMManager::GetState() == VMState::Running)
+			return;
+		job->committing = true;
+		lock.unlock();
+		auto reply = FinishRun(failure);
+		auto description = Describe(true);
+		lock.lock();
+		if (s_job != job)
+			return;
+		if (reply.empty())
+		{
+			job->committing = false;
+			return;
+		}
+		s_controller->description = std::move(description);
+		Finish(std::move(reply));
+	}
+
 	void Disconnect(uint64_t peer)
 	{
 		std::lock_guard lock(s_mutex);
@@ -650,6 +751,14 @@ namespace PineDebug
 	{
 		std::unique_lock lock(s_mutex);
 		CheckTime(now);
+		if (s_controller && s_job && s_job->started && !s_job->interrupt &&
+			(s_controller->expired || s_job->cancelled || now >= s_job->deadline))
+		{
+			s_job->interrupt = true;
+			lock.unlock();
+			VMManager::RunAtExecutionBoundary(OnExecutionExit);
+			return;
+		}
 		if (!s_controller || !s_controller->expired || s_controller->cleanup_queued || s_job)
 			return;
 		s_controller->cleanup_queued = true;
@@ -773,7 +882,7 @@ namespace PineDebug
 	void PublishState()
 	{
 		std::lock_guard lock(s_mutex);
-		if (s_controller && !s_controller->expired)
+		if (s_controller && !s_controller->expired && (!s_job || !s_job->started))
 		{
 			auto description = Describe(s_controller->credentials.disposable);
 			if (!description.empty())

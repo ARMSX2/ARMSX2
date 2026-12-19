@@ -34,6 +34,7 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "PINE.h"
+#include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PineSession.h"
 #include "Patch.h"
@@ -1957,6 +1958,23 @@ void VMManager::HandleELFChange(bool verbose_patches_if_changed)
 
 void VMManager::UpdateELFInfo(std::string elf_path)
 {
+	// The checkpoint runner uses only the executable inspected on the mounted disc.
+	// Never resolve guest paths on the host or import adjacent symbol files.
+	if (const auto* exe = PineDebug::Checkpoint::Internal::ApprovedExecutable())
+	{
+		if (elf_path != exe->path || GetDiscCRC() != exe->crc || GetDiscELF() != exe->path)
+		{
+			ClearELFInfo();
+			return;
+		}
+		s_current_crc = exe->crc;
+		s_elf_entry_point = exe->entry;
+		s_elf_text_range = exe->text;
+		s_elf_path = exe->path;
+		R5900SymbolImporter.Reset();
+		return;
+	}
+
 	Error error;
 	ElfObject elfo;
 	if (elf_path.empty() || !cdvdLoadElf(&elfo, elf_path, false, &error))
@@ -3075,8 +3093,13 @@ bool SaveStateBase::vmFreeze()
 	// We have to test all the variables here, because we could be loading a state created during ELF load, after the ELF has loaded.
 	if (IsLoading())
 	{
+		const auto* exe = PineDebug::Checkpoint::Internal::ApprovedExecutable();
+		if (exe && (!IsOkay() || s_elf_path != exe->path || s_current_crc != exe->crc || !s_elf_executed ||
+			VMManager::GetDiscELF() != exe->path || VMManager::GetDiscCRC() != exe->crc || !PineDebug::IsolatedStorage()))
+			return false;
+
 		// Might need new ELF info.
-		if (s_elf_path != prev_elf)
+		if (exe || s_elf_path != prev_elf)
 		{
 			if (s_elf_path.empty())
 			{
@@ -3143,8 +3166,58 @@ std::string VMManager::GetCurrentSaveStateFileName(s32 slot, bool backup)
 	return GetSaveStateFileName(s_disc_serial.c_str(), s_disc_crc, slot, backup);
 }
 
+static void FinishStateLoad(const char* filename)
+{
+	Host::OnSaveStateLoaded(filename, true);
+	GSPace::OnStateLoaded();
+	PadScript::OnStateLoaded();
+	if (g_InputRecording.isActive())
+	{
+		g_InputRecording.handleLoadingSavestate();
+		MTGS::PresentCurrentFrame();
+	}
+
+	MemcardBusy::CheckSaveStateDependency();
+	AutoTune::OnSceneChanged();
+	Placement::OnSceneChanged();
+
+	// A state load replaces the guest wholesale, so every window of evidence about the one
+	// that was running describes a scene that is gone.
+	EECycleRateSampler::OnLifecycleReset("save-state load");
+}
+
+bool PineDebug::Checkpoint::Reload(Error* error)
+{
+	const auto bytes = Internal::Bytes();
+	if (bytes.empty() || VMManager::GetState() != VMState::Paused || !IsolatedStorage() ||
+		Achievements::IsHardcoreModeActive() || GSDumpReplayer::IsReplayingDump() ||
+		MemcardBusy::IsBusy() || g_InputRecording.isActive())
+	{
+		Error::SetString(error, "Checkpoint loading requires a paused, isolated runner.");
+		return false;
+	}
+
+	// The debugger owns the epoch transition and discards the VM on failure.
+	constexpr const char* label = "<checkpoint>";
+	Host::OnSaveStateLoading(label);
+	if (!SaveState_UnzipFromBuffer(bytes.data(), bytes.size(), error))
+		return false;
+	if (!IsolatedStorage() || !VMManager::Internal::HasBootedELF())
+	{
+		Error::SetString(error, "Checkpoint loading changed storage or executable identity.");
+		return false;
+	}
+	FinishStateLoad(label);
+	return true;
+}
+
 bool VMManager::DoLoadState(const char* filename, Error* error)
 {
+	if (!PineDebug::Checkpoint::Input().empty())
+	{
+		Error::SetString(error, "Only the registered checkpoint can be loaded.");
+		return false;
+	}
 	if (GSDumpReplayer::IsReplayingDump())
 	{
 		Error::SetString(error, TRANSLATE_STR("VMManager", "Cannot load state while replaying a GS dump."));
@@ -3165,22 +3238,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	if (!SaveState_UnzipFromDisk(filename, error))
 		return false;
 
-	Host::OnSaveStateLoaded(filename, true);
-	GSPace::OnStateLoaded();
-	PadScript::OnStateLoaded();
-	if (g_InputRecording.isActive())
-	{
-		g_InputRecording.handleLoadingSavestate();
-		MTGS::PresentCurrentFrame();
-	}
-
-	MemcardBusy::CheckSaveStateDependency();
-	AutoTune::OnSceneChanged();
-	Placement::OnSceneChanged();
-
-	// A state load replaces the guest wholesale, so every window of evidence about the one
-	// that was running describes a scene that is gone.
-	EECycleRateSampler::OnLifecycleReset("save-state load");
+	FinishStateLoad(filename);
 	return true;
 }
 
@@ -4339,6 +4397,7 @@ void VMManager::Execute()
 		Cpu->Execute();
 	s_interrupt_execution.store(nullptr, std::memory_order_release);
 	s_inside_execution = false;
+	PineDebug::OnExecutionExit();
 	if (!s_after_execution.empty())
 	{
 		auto tasks = std::move(s_after_execution);
@@ -4545,6 +4604,7 @@ void VMManager::Internal::VSyncOnCPUThread()
 
 	// Frame advance must be done *before* pumping messages, because otherwise
 	// we'll immediately reduce the counter we just set.
+	PineDebug::OnVSync();
 	if (s_frame_advance_count > 0)
 	{
 		s_frame_advance_count--;

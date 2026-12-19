@@ -46,6 +46,23 @@ namespace
 			EXPECT_FALSE(PineDebug::ValidRequest(Parse(request))) << request;
 	}
 
+	TEST(PineMachineSchema, BoundedRun)
+	{
+		const auto valid = [](const std::string& args) {
+			return PineDebug::ValidRequest(Parse(R"({"op":"run","at":"1.2",)" + args + "}"));
+		};
+		EXPECT_TRUE(valid(R"("frames":600,"ms":120000,"snap":[0,10,40,600])"));
+		EXPECT_TRUE(valid(R"("frames":1,"ms":1,"watch":[[["ee.ram","00000004",4]],"stop"],"reads":true)"));
+		for (const char* args : {R"("frames":0,"ms":1)", R"("frames":601,"ms":1)", R"("frames":1,"ms":120001)",
+				 R"("frames":1,"ms":0)", R"("frames":1,"ms":1,"snap":[0,0])", R"("frames":1,"ms":1,"snap":[2])",
+				 R"("frames":1,"ms":1,"reads":true)", R"("frames":1,"ms":1,"extra":1)",
+				 R"("frames":1,"ms":1,"watch":[[["iop.ram","00000004",4]],"stop"])",
+				 R"("frames":1,"ms":1,"watch":[[["ee.ram","00000002",4]],"stop"])",
+				 R"("frames":1,"ms":1,"watch":[[["ee.ram","00000004",2]],"stop"])",
+				 R"("frames":1,"ms":1,"watch":[[["ee.ram","00000004",65536],["ee.ram","00000004",4]],"stop"])"})
+			EXPECT_FALSE(valid(args)) << args;
+	}
+
 	TEST(PineMachineBreakpoints, SkipOnceOnAliasedPcAndClearBothCpus)
 	{
 		const u32 saved_ee = cpuRegs.pc;
@@ -148,6 +165,46 @@ namespace
 		EXPECT_EQ(result["instructions"][0]["word"], "55555512");
 		result = Send(R"("op":"disasm","cpu":"iop","addr":"00000000","count":1)");
 		EXPECT_EQ(result["instructions"][0]["word"], "77777734");
+	}
+
+	TEST_F(PineMachine, RejectsUnpublishedAppendAndStaleReload)
+	{
+		const auto fields = R"("op":"read","ranges":[["ee.ram","00000000",4],["ee.ram","00000004",3]],"sequence":["ee.ram","00000008",4])";
+		auto put = [](u32 offset, u32 value) { std::memcpy(eeMem->Main + offset, &value, 4); };
+		put(8, 1);
+		put(0, 1);
+		eeMem->Main[4] = 0x11;
+		EXPECT_EQ(Send(fields)["error"], "incomplete");
+		eeMem->Main[5] = 0x22;
+		eeMem->Main[6] = 0x33;
+		put(8, 2);
+		auto done = Send(fields);
+		ASSERT_TRUE(done["ok"].GetBool());
+		EXPECT_EQ(done["sequence"].GetUint(), 2u);
+		EXPECT_EQ(done["bytes"][0], "01000000");
+		EXPECT_EQ(done["bytes"][1], "112233");
+		put(0, 0);
+		EXPECT_EQ(Send(fields)["bytes"][0], "00000000");
+		EXPECT_EQ(Send(R"("op":"read","ranges":[["ee.ram","00000000",4],["ee.ram","08000000",1]])")["error"], "unmapped");
+		PineDebug::Reset();
+		PineDebug::AdoptPausedVM();
+		EXPECT_EQ(Send(R"("op":"write","n":1,"writes":[[["ee.ram","00000000",4],"00000000","02000000"]])")["error"], "stale");
+		EXPECT_EQ(eeMem->Main[0], 0);
+	}
+
+	TEST_F(PineMachine, TrialNeedsApprovedInputAndNonAmbiguousControls)
+	{
+		const std::string sha(64, '0');
+		const auto load = R"("op":"load","n":1,"input":")" + sha + R"(","image":[],"pad":)";
+		EXPECT_EQ(Send(load + "[]")["error"], "wrongImage");
+		EXPECT_EQ(Send(load + R"([[1,1,"-"],[1,1,"cross"]])")["error"], "invalid");
+		EXPECT_EQ(Send(load + R"([[2,1,"cross:2"]])")["error"], "invalid");
+		EXPECT_EQ(Send(load + R"([[2,1,"start+cross"]])")["error"], "wrongImage");
+		const auto edit = R"("op":"edit","n":1,"image":")" + sha + R"(","writes":[[["ee.ram","00000000",4],"55555555","01000000"]],)";
+		EXPECT_EQ(Send(edit + R"("event":1,"code":true)")["error"], "invalid");
+		EXPECT_EQ(Send(edit + R"("event":0)")["error"], "invalid");
+		EXPECT_EQ(Send(edit + R"("event":1)")["error"], "unavailable");
+		EXPECT_EQ(eeMem->Main[0], 0x55);
 	}
 
 	TEST_F(PineMachine, RejectsEntireWriteBeforeFirstEffect)

@@ -9,6 +9,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "DebugTools/Breakpoints.h"
+#include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/SymbolImporter.h"
 #include "Elfheader.h"
 #include "GS.h"
@@ -47,7 +48,10 @@
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
 
+#include <algorithm>
+#include <array>
 #include <csetjmp>
+#include <set>
 #include <png.h>
 
 using namespace R5900;
@@ -498,6 +502,7 @@ public:
 	virtual bool FreezeIn(zip_file_t* zf) const = 0;
 	virtual bool FreezeOut(SaveStateBase& writer) const = 0;
 	virtual bool IsRequired() const = 0;
+	virtual bool ValidCheckpointSize(u64) const { return true; }
 
 	// Whether this entry can be carried over from a legacy-format
 	// (AetherSX2-era) save state. When it cannot, the component keeps the
@@ -520,9 +525,10 @@ protected:
 	virtual ~MemorySavestateEntry() = default;
 
 public:
-	virtual bool FreezeIn(zip_file_t* zf) const;
-	virtual bool FreezeOut(SaveStateBase& writer) const;
-	virtual bool IsRequired() const { return true; }
+	bool FreezeIn(zip_file_t* zf) const override;
+	bool FreezeOut(SaveStateBase& writer) const override;
+	bool IsRequired() const override { return true; }
+	bool ValidCheckpointSize(u64 size) const override { return size == GetDataSize(); }
 
 protected:
 	virtual u8* GetDataPtr() const = 0;
@@ -1395,10 +1401,145 @@ static bool LoadInternalStructuresState(zip_t* zf, s64 index, u32 savever, Error
 	return true;
 }
 
+// The runner accepts only archives written by the current console state writer.
+// The first fields and final host handle table can be checked without thawing the VM.
+static bool CheckCheckpointInternals(const std::vector<u8>& data, std::string_view executable, u32 crc, Error* error)
+{
+	memLoadingState state(data);
+	u32 bios = 0, saved_crc = 0, length = 0;
+	if (!state.FreezeTag("BIOS"))
+	{
+		Error::SetString(error, "Invalid checkpoint firmware record.");
+		return false;
+	}
+	state.Freeze(bios);
+	state.FreezeSkip(256); // BIOS description
+	state.Freeze(saved_crc);
+	state.Freeze(length);
+	if (!state.IsOkay() || bios != BiosChecksum || saved_crc != crc || length != executable.size() ||
+		length >= data.size() - state.GetCurrentPos() || std::memcmp(state.GetBlockPtr(), executable.data(), length) != 0)
+	{
+		Error::SetString(error, "Checkpoint firmware or executable mismatch.");
+		return false;
+	}
+
+	state.FreezeSkip(length);
+	u8 executed = 0;
+	state.Freeze(executed);
+	if (executed != 1 || !state.FreezeTag("cpuRegs"))
+	{
+		Error::SetString(error, "Checkpoint executable has not started.");
+		return false;
+	}
+
+	// Require a unique final tag. Appending an empty table must not mask a populated one.
+	static constexpr char handles[32] = "hostHandles";
+	const auto tag = std::search(data.begin(), data.end(), std::begin(handles), std::end(handles));
+	if (data.end() - tag != sizeof(handles) + sizeof(size_t) ||
+		!std::all_of(tag + sizeof(handles), data.end(), [](u8 byte) { return byte == 0; }))
+	{
+		Error::SetString(error, "Checkpoint has invalid or nonempty host handles.");
+		return false;
+	}
+	return true;
+}
+
+bool SaveState_ValidateCheckpoint(std::span<const u8> data, std::string_view executable, u32 crc, Error* error)
+{
+	const auto reject = [error](std::string_view reason) {
+		Error::SetStringView(error, reason);
+		return false;
+	};
+
+	// Our writer emits a single volume with no archive comment. Bound the directory
+	// before libzip builds its index, then check the actual entry count and contents.
+	constexpr size_t max_entries = 128;
+	constexpr size_t mib = 1024 * 1024;
+	if (data.size() < 22 || data.size() > 128 * mib)
+		return reject("Invalid checkpoint archive size.");
+	const auto trailer = data.last(22);
+	if (std::memcmp(trailer.data(), "PK\005\006\0\0\0\0", 8) != 0 || trailer[20] || trailer[21] ||
+		trailer[8] != trailer[10] || trailer[9] || trailer[11] || !trailer[10] || trailer[10] > max_entries)
+		return reject("Invalid checkpoint archive directory.");
+
+	zip_error_t ze{};
+	auto zip = zip_open_buffer_managed(data.data(), data.size(), ZIP_RDONLY | ZIP_CHECKCONS, 0, &ze);
+	if (!zip || zip_get_num_entries(zip.get(), 0) != trailer[10])
+		return reject("Invalid checkpoint archive.");
+
+	size_t remaining = 256 * mib;
+	std::set<std::string_view> names;
+	std::array<u8, 65536> buffer;
+	for (u32 i = 0; i < trailer[10]; i++)
+	{
+		zip_stat_t stat{};
+		zip_uint8_t os;
+		zip_uint32_t attributes;
+		constexpr auto required = ZIP_STAT_NAME | ZIP_STAT_SIZE | ZIP_STAT_COMP_SIZE | ZIP_STAT_ENCRYPTION_METHOD;
+		if (zip_stat_index(zip.get(), i, 0, &stat) != 0 || (stat.valid & required) != required ||
+			stat.encryption_method != ZIP_EM_NONE || !names.insert(stat.name).second ||
+			zip_file_get_external_attributes(zip.get(), i, 0, &os, &attributes) != 0 ||
+			(os == ZIP_OPSYS_UNIX && ((attributes >> 16) & 0170000) != 0100000) || (attributes & 0x10))
+			return reject("Invalid checkpoint archive entry.");
+		if (stat.size == 0 || stat.size > remaining || stat.comp_size > data.size())
+			return reject("Invalid checkpoint component size.");
+		remaining -= static_cast<size_t>(stat.size);
+
+		const std::string_view name = stat.name;
+		const bool version = name == EntryFilename_StateVersion;
+		const bool internal = name == EntryFilename_InternalStructures;
+		if (version && stat.size != sizeof(u32) + STATE_PCSX2_VERSION_SIZE)
+			return reject("Invalid checkpoint version entry.");
+		if (internal && stat.size > 32 * mib)
+			return reject("Invalid checkpoint internal size.");
+		if (!version && !internal && name != EntryFilename_Screenshot)
+		{
+			const auto entry = std::find_if(std::begin(SavestateEntries), std::end(SavestateEntries),
+				[name](const auto& item) { return item->IsInUse() && name == item->GetFilename(); });
+			if (entry == std::end(SavestateEntries))
+				return reject("Unknown checkpoint component.");
+			if (!(*entry)->ValidCheckpointSize(stat.size))
+				return reject("Invalid checkpoint component size.");
+		}
+
+		auto file = zip_fopen_index_managed(zip.get(), i, 0);
+		if (!file)
+			return reject("Unreadable checkpoint component.");
+		std::vector<u8> contents;
+		if (version || internal)
+			contents.resize(static_cast<size_t>(stat.size));
+		for (size_t pos = 0; pos < stat.size;)
+		{
+			const size_t count = std::min<size_t>(buffer.size(), stat.size - pos);
+			u8* dest = contents.empty() ? buffer.data() : contents.data() + pos;
+			const auto read = zip_fread(file.get(), dest, count);
+			if (read <= 0)
+				return reject("Truncated checkpoint component.");
+			pos += static_cast<size_t>(read);
+		}
+		if (zip_fread(file.get(), buffer.data(), 1) != 0)
+			return reject("Invalid checkpoint component size or checksum.");
+		if (version && std::memcmp(contents.data(), &g_SaveVersion, sizeof(g_SaveVersion)) != 0)
+			return reject("Unsupported checkpoint version.");
+		if (internal && !CheckCheckpointInternals(contents, executable, crc, error))
+			return false;
+	}
+	if (!names.contains(EntryFilename_StateVersion) || !names.contains(EntryFilename_InternalStructures) ||
+		std::any_of(std::begin(SavestateEntries), std::end(SavestateEntries),
+			[&names](const auto& item) { return item->IsRequired() && !names.contains(item->GetFilename()); }))
+		return reject("Required checkpoint component missing.");
+	return true;
+}
+
 static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& label, Error* error);
 
 bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 {
+	if (!PineDebug::Checkpoint::Input().empty())
+	{
+		Error::SetString(error, "Only the registered checkpoint can be loaded.");
+		return false;
+	}
 	zip_error_t ze = {};
 	auto zf = zip_open_managed(filename.c_str(), ZIP_RDONLY, &ze);
 	if (!zf)
@@ -1418,6 +1559,12 @@ bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 // libretro: load a state from an in-memory zip (retro_unserialize buffer).
 bool SaveState_UnzipFromBuffer(const void* data, size_t size, Error* error)
 {
+	const auto approved = PineDebug::Checkpoint::Internal::Bytes();
+	if (!approved.empty() && (approved.data() != data || approved.size() != size))
+	{
+		Error::SetString(error, "Only the registered checkpoint can be loaded.");
+		return false;
+	}
 	zip_error_t ze = {};
 	zip_source_t* zs = zip_source_buffer_create(data, size, 0, &ze);
 	zip_t* zf_raw = zs ? zip_open_from_source(zs, ZIP_RDONLY, &ze) : nullptr;
@@ -1504,7 +1651,9 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		if (!error || !error->IsValid())
 			Error::SetString(error, "Save state corruption in internal structures.");
 
-		VMManager::Reset();
+		// A failed debugger reload discards its private VM. Reset would revoke its receipt.
+		if (PineDebug::Checkpoint::Input().empty())
+			VMManager::Reset();
 		return false;
 	}
 
@@ -1541,7 +1690,8 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		if (!okay)
 		{
 			Error::SetString(error, fmt::format("Save state corruption in {}.", SavestateEntries[i]->GetFilename()));
-			VMManager::Reset();
+			if (PineDebug::Checkpoint::Input().empty())
+				VMManager::Reset();
 			return false;
 		}
 	}

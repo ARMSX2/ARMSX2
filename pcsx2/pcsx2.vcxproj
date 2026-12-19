@@ -267,6 +267,11 @@
     <ClCompile Include="CDVD\Windows\IOCtlSrc.cpp" />
     <ClCompile Include="DebugTools\Breakpoints.cpp" />
     <ClCompile Include="DebugTools\DebugInterface.cpp" />
+    <ClCompile Include="DebugTools\PineArtifacts.cpp" />
+    <ClCompile Include="DebugTools\PineOrder.cpp" />
+    <ClCompile Include="DebugTools\PineCheckpoint.cpp" />
+    <ClCompile Include="DebugTools\PineRetire.cpp" />
+    <ClCompile Include="DebugTools\PineRun.cpp" />
     <ClCompile Include="DebugTools\PineMachine.cpp" />
     <ClCompile Include="DebugTools\PineInspect.cpp" />
     <ClCompile Include="DebugTools\PineSession.cpp" />
@@ -837,6 +842,11 @@
     <ClInclude Include="CDVD\zlib_indexed.h" />
     <ClInclude Include="DebugTools\Breakpoints.h" />
     <ClInclude Include="DebugTools\DebugInterface.h" />
+    <ClInclude Include="DebugTools\PineArtifacts.h" />
+    <ClInclude Include="DebugTools\PineOrder.h" />
+    <ClInclude Include="DebugTools\PineCheckpoint.h" />
+    <ClInclude Include="DebugTools\PineRetire.h" />
+    <ClInclude Include="DebugTools\PineRun.h" />
     <ClInclude Include="DebugTools\PineMachine.h" />
     <ClInclude Include="DebugTools\PineInspect.h" />
     <ClInclude Include="DebugTools\PineSession.h" />

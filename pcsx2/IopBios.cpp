@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "IopBios.h"
 #include "IopMem.h"
@@ -1554,6 +1555,14 @@ bool SaveStateBase::handleFreeze()
 {
 	if (!FreezeTag("hostHandles"))
 		return false;
+
+	if (IsLoading() && !PineDebug::Checkpoint::Input().empty())
+	{
+		// Never reopen host files from a checkpoint, even if settings changed during thaw.
+		size_t handles = 0;
+		Freeze(handles);
+		return IsOkay() && !EmuConfig.HostFs && handles == 0 && GetCurrentPos() == m_memory.size();
+	}
 
 	if (EmuConfig.HostFs && IsLoading())
 		R3000A::ioman::reset();

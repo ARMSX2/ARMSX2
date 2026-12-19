@@ -1213,6 +1213,11 @@ endif()
 # DebugTools sources
 set(pcsx2DebugToolsSources
 	DebugTools/DebugInterface.cpp
+	DebugTools/PineArtifacts.cpp
+	DebugTools/PineOrder.cpp
+	DebugTools/PineCheckpoint.cpp
+	DebugTools/PineRetire.cpp
+	DebugTools/PineRun.cpp
 	DebugTools/PineMachine.cpp
 	DebugTools/PineInspect.cpp
 	DebugTools/PineSession.cpp
@@ -1234,6 +1239,11 @@ set(pcsx2DebugToolsSources
 # DebugTools headers
 set(pcsx2DebugToolsHeaders
 	DebugTools/DebugInterface.h
+	DebugTools/PineArtifacts.h
+	DebugTools/PineOrder.h
+	DebugTools/PineCheckpoint.h
+	DebugTools/PineRetire.h
+	DebugTools/PineRun.h
 	DebugTools/PineMachine.h
 	DebugTools/PineInspect.h
 	DebugTools/PineSession.h

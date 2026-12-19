@@ -11,6 +11,7 @@
 #include "ee_divtrace.h"
 #include "no-jit-improvements.h"
 
+#include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
 #include "common/FastJmp.h"
@@ -150,6 +151,53 @@ u32 intScaleBlockCyclesForTest(u32 raw_block_cycles, u32* out_remainder)
 }
 #endif
 
+// The issue model identifies the slot even when an untaken ordinary
+// branch falls through to execI instead of entering doBranch.
+bool intPrepareWord(u32 addr)
+{
+	return Cpu == &intCpu && PineRetire::Prepare(cpuRegs.pc - 4, cpuRegs.code, addr, s_issue.complete);
+}
+
+static bool s_retireSlot = false;
+static u32 s_slotValue;
+
+static void intCommitWord(u32 loaded)
+{
+	if (PineRetire::Commit(cpuRegs.pc, loaded))
+	{
+		VMManager::SetPaused(true);
+		intExitExecution();
+	}
+}
+
+void intCompleteWord(u32 loaded)
+{
+	// A taken branch still has to install its destination. Finish the
+	// access after that, before an interrupt can replace the successor.
+	if (cpuRegs.branch)
+	{
+		s_retireSlot = true;
+		s_slotValue = loaded;
+		return;
+	}
+	intUpdateCPUCycles();
+	intCommitWord(loaded);
+}
+
+static void intFinishBranch(u32 pc, u32 word)
+{
+	intUpdateCPUCycles();
+	if (s_retireSlot) [[unlikely]]
+	{
+		s_retireSlot = false;
+		intCommitWord(s_slotValue);
+	}
+	if (PineRetire::Active() && PineRetire::ObservesTransfer(word))
+		PineRetire::Transfer(pc, word);
+	intEventTest();
+}
+
+template <bool guarded = false>
 static void execI()
 {
 	// execI is called for every instruction so it must remains as light as possible.
@@ -177,6 +225,20 @@ static void execI()
 
 	// interprete instruction
 	cpuRegs.code = memRead32( pc );
+
+	if constexpr (guarded)
+	{
+		// Check the branch and its slot together before the link or any
+		// slot effect. An annulled slot may conservatively reject a guard.
+		cpuRegs.pc = pc;
+		const u32 bytes = R5900::Issue::IsBranch(cpuRegs.code) ? 8 : 4;
+		if (!PineRetire::CheckDispatch(pc, bytes))
+		{
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+		cpuRegs.pc = pc + 4;
+	}
 
 	const OPCODE& opcode = GetCurrentInstruction();
 #if 0
@@ -214,8 +276,10 @@ static void execI()
 
 
 	intIssueStep(pc, cpuRegs.code);
-
+	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
 	opcode.interpret();
+	if constexpr (guarded)
+		PineRetire::FinishInterpreterInstruction(pc, ordinary);
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// One sample per retired instruction (including branch delay slots, which also
@@ -304,21 +368,21 @@ static __fi void _doBranch_shared(u32 tar)
 
 static void doBranch( u32 target )
 {
+	const u32 pc = cpuRegs.pc - 4;
+	const u32 word = cpuRegs.code;
 	_doBranch_shared( target );
-	intUpdateCPUCycles();
-	intEventTest();
+	intFinishBranch(pc, word);
 }
 
 void intDoBranch(u32 target)
 {
 	//Console.WriteLn("Interpreter Branch ");
+	const u32 pc = cpuRegs.pc - 4;
+	const u32 word = cpuRegs.code;
 	_doBranch_shared( target );
 
 	if( Cpu == &intCpu )
-	{
-		intUpdateCPUCycles();
-		intEventTest();
-	}
+		intFinishBranch(pc, word);
 }
 
 void intSetBranch()
@@ -598,6 +662,7 @@ static void intReset()
 	R5900::Issue::Reset(s_issue);
 	cpuRegs.branch = 0;
 	branch2 = 0;
+	s_retireSlot = false;
 	NoJITImprovements::ResetEEBlockCache();
 }
 
@@ -643,11 +708,13 @@ static void intSafeExitExecution()
 
 static void intCancelInstruction()
 {
+	PineRetire::Cancel();
 	// See execute function.
 	fastjmp_jmp(&intJmpBuf, 0);
 }
 
-static void intExecute()
+template <bool guarded>
+static void intRun()
 {
 	// This will come back as zero the first time it runs, or on instruction cancel.
 	// It will come back as nonzero when we exit execution.
@@ -665,7 +732,7 @@ static void intExecute()
 
 			while (true)
 			{
-				execI();
+				execI<guarded>();
 
 				if (cpuRegs.pc == EELOAD_START)
 				{
@@ -713,11 +780,21 @@ static void intExecute()
 		{
 			while (true)
 			{
-				if (!NoJITImprovements::ExecuteEEBlock(cpuRegs.pc, execCachedI))
+				if constexpr (guarded)
+					execI<true>();
+				else if (!NoJITImprovements::ExecuteEEBlock(cpuRegs.pc, execCachedI))
 					execI();
 			}
 		}
 	}
+}
+
+static void intExecute()
+{
+	if (PineRetire::Guarded() || PineRetire::Calls())
+		intRun<true>();
+	else
+		intRun<false>();
 }
 
 static void intStep()
@@ -730,7 +807,10 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
-	execI();
+	if (PineRetire::Guarded() || PineRetire::Calls())
+		execI<true>();
+	else
+		execI();
 }
 
 static void intClear(u32 Addr, u32 Size)

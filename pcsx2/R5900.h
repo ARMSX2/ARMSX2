@@ -376,6 +376,8 @@ extern u8 eeFastForwardKind;
 
 void intUpdateCPUCycles();
 void intEventTest();
+bool intPrepareWord(u32 addr);
+void intCompleteWord(u32 loaded);
 void intSetBranch();
 
 // This is a special form of the interpreter's doBranch that is run from various

@@ -5,6 +5,7 @@
 
 #include "rapidjson/fwd.h"
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -16,10 +17,14 @@ namespace PineDebug
 
 	// CPU thread only, outside guest execution except for the pause notification.
 	std::string Describe(bool disposable);
-	std::string Execute(std::string_view request, bool disposable);
+	std::string Execute(std::string_view request, bool disposable, std::string_view owner = {},
+		std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max());
+	void OnVSync();
+	std::string FinishRun(const char* failure);
 	void OnPauseChanged(bool paused);
 	void AdoptPausedVM();
 	bool OwnsPause();
+	bool OwnsScript();
 	void Cleanup();
 	bool Dirty();
 	void Reset();

@@ -84,7 +84,9 @@
 #include "pcsx2/EECycleRate.h"
 #include "pcsx2/VMManager.h"
 #include "pcsx2/PINE.h"
+#include "pcsx2/DebugTools/PineCheckpoint.h"
 #include "pcsx2/DebugTools/PineMachine.h"
+#include "pcsx2/DebugTools/PineRun.h"
 #include "pcsx2/VUmicro.h"
 
 // --statereport decode targets
@@ -5972,12 +5974,13 @@ static int RunLiveRun()
 static int ServeCheckpoint()
 {
 	Error error;
-	if (!VMManager::LoadState(s_savestate_path.c_str(), &error))
+	if (!PineDebug::Checkpoint::Register(s_savestate_path, &error) || !PineDebug::Checkpoint::Reload(&error))
 	{
 		Console.ErrorFmt("Cannot load checkpoint: {}", error.GetDescription());
 		return EXIT_FAILURE;
 	}
 	PineDebug::AdoptPausedVM();
+	PineDebug::Run::SetInput(std::string(PineDebug::Checkpoint::Input()));
 	s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", true);
 	VMManager::ApplySettings();
 	if (!PINEServer::IsInitialized())

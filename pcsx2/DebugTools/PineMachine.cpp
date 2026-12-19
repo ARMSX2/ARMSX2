@@ -3,6 +3,14 @@
 
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PineSession.h"
+#include "DebugTools/PineRetire.h"
+#include "DebugTools/PineRun.h"
+#include "DebugTools/PineArtifacts.h"
+#include "DebugTools/PineCheckpoint.h"
+#include "DebugTools/PineOrder.h"
+#include "SIO/Pad/PadScript.h"
+#include "common/Error.h"
+#include "common/SHA256.h"
 #include "DebugTools/PineInspect.h"
 
 #include <atomic>
@@ -26,6 +34,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <map>
 #include <optional>
 
 namespace PineDebug
@@ -103,10 +112,96 @@ namespace PineDebug
 			return false;
 		if (ValidInspect(r))
 			return true;
+		if (op == "load")
+		{
+			if (!fields({"at", "input", "image", "pad"}) || !Hex(r["input"], 64) ||
+				!r["image"].IsArray() || r["image"].Size() > 16 || !r["pad"].IsArray() || r["pad"].Size() > 256)
+				return false;
+			u32 remaining = 16 * 1024 * 1024;
+			for (const auto& span : r["image"].GetArray())
+			{
+				if (!Range(span, remaining) || span[0] != "ee.ram" || (Address(span[1]) & 3) ||
+					(span[2].GetUint() & 3) || Address(span[1]) > Ps2MemSize::MainRam - span[2].GetUint())
+					return false;
+				remaining -= span[2].GetUint();
+			}
+			u32 previous = 0;
+			for (const auto& row : r["pad"].GetArray())
+			{
+				if (!row.IsArray() || row.Size() != 3 || !row[0].IsUint() || row[0].GetUint() > 1800 ||
+					!Count(row[1], PadScript::MAX_PADS))
+					return false;
+				const auto buttons = String(row[2]);
+				const auto key = row[0].GetUint() * PadScript::MAX_PADS + row[1].GetUint();
+				PadScript::PadFrame state;
+				std::string error;
+				if (key <= previous || buttons.empty() ||
+					buttons.find_first_not_of("abcdefghijklmnopqrstuvwxyz123+-") != Text::npos ||
+					!PadScript::ParseState(buttons, &state, &error))
+					return false;
+				previous = key;
+			}
+			return true;
+		}
+		if (op == "edit")
+		{
+			if (!fields({"at", "image", "writes"}, 1) || !Hex(r["image"], 64) || !ValidSpans(r["writes"], true))
+				return false;
+			for (const auto& item : r["writes"].GetArray())
+			{
+				const auto& range = item[0];
+				if (range[0] != "ee.ram" || (Address(range[1]) & 3) || (range[2].GetUint() & 3))
+					return false;
+			}
+			if (r.HasMember("code"))
+				return r["code"].IsBool() && r["code"].GetBool();
+			return r.HasMember("event") && Count(r["event"], UINT32_MAX) && r["writes"].Size() == 1 &&
+			       r["writes"][0][0][2].GetUint() == 4;
+		}
+		if (op == "run")
+		{
+			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls")) ||
+				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
+				return false;
+			if (r.HasMember("snap"))
+			{
+				const auto& snap = r["snap"];
+				if (!snap.IsArray() || snap.Empty() || snap.Size() > 4)
+					return false;
+				u32 minimum = 0;
+				for (const auto& offset : snap.GetArray())
+				{
+					if (!offset.IsUint() || offset.GetUint() < minimum || offset.GetUint() > r["frames"].GetUint())
+						return false;
+					minimum = offset.GetUint() + 1;
+				}
+			}
+			if (!r.HasMember("watch"))
+				return !r.HasMember("reads") && !r.HasMember("calls");
+			const auto& watch = r["watch"];
+			if (!watch.IsArray() || watch.Size() != 2 || (watch[1] != "log" && watch[1] != "stop") ||
+				!watch[0].IsArray() || watch[0].Empty() || watch[0].Size() > 16 ||
+				(r.HasMember("calls") && !r["calls"].IsBool()) || (r.HasMember("reads") && !r["reads"].IsBool()))
+				return false;
+			u32 remaining = 65536;
+			for (const auto& range : watch[0].GetArray())
+			{
+				if (!Range(range, remaining) || range[0] != "ee.ram" || (Address(range[1]) & 3) ||
+					(range[2].GetUint() & 3) || Address(range[1]) > Ps2MemSize::MainRam - range[2].GetUint())
+					return false;
+				remaining -= range[2].GetUint();
+			}
+			return true;
+		}
 		if (op == "resume")
 			return fields({"at"});
 		if (op == "read")
-			return fields({"at", "ranges"}) && ValidSpans(r["ranges"], false);
+		{
+			const bool sequence = r.HasMember("sequence");
+			return fields({"at", "ranges"}, sequence) && ValidSpans(r["ranges"], false) &&
+			       (!sequence || (Range(r["sequence"], 4) && r["sequence"][2].GetUint() == 4 &&
+			                      !(Address(r["sequence"][1]) & 3)));
+		}
 		if (op == "write")
 			return fields({"at", "writes"}) && ValidSpans(r["writes"], true);
 		if (op == "undo")
@@ -210,12 +305,32 @@ namespace PineDebug
 			u32 address;
 		};
 
+		struct Region
+		{
+			u32 base;
+			Bytes expected;
+		};
+
+		struct StoreHit
+		{
+			u32 id, pc, word, addr, value;
+		};
+
 		struct Machine
 		{
 			u32 stop = 0;
 			u32 publication = 0;
 			bool owned = false;
 			bool changing_pause = false;
+			bool trial = false;
+			bool data_edit = false;
+			bool undo_expired = false;
+			bool failed = false;
+			u32 crc = 0;
+			std::vector<Region> image;
+			std::string base, post, load_ref, witness_ref;
+			std::optional<StoreHit> witness;
+			std::map<u32, u32> executed;
 			bool ran_edited = false;
 			bool reset_ee = false;
 			bool reset_iop = false;
@@ -468,12 +583,35 @@ namespace PineDebug
 			Value caps(rapidjson::kArrayType);
 			for (const char* cap : {"info", "sample", "read", "registers", "disasm", "search", "symbols", "stack",
 					 "threads", "breakpoints", "pause", "resume", "close", "assemble", "evaluate", "modules", "variables",
-					 "function", "readLocal"})
+					 "function", "readLocal", "read.sequence"})
 				caps.PushBack(reply.Str(cap), alloc);
 			if (disposable)
 			{
 				for (const char* cap : {"write", "undo", "setRegister", "setPC"})
 					caps.PushBack(reply.Str(cap), alloc);
+				if (Run::Supported())
+				{
+					if (!Checkpoint::Input().empty())
+					{
+						caps.PushBack("load", alloc);
+						if (Run::CanWatch())
+						{
+							caps.PushBack("edit", alloc);
+							caps.PushBack("edit32", alloc);
+							if (PineOrder::Supported())
+								caps.PushBack("cleanPage", alloc);
+							caps.PushBack("code.immediate", alloc);
+						}
+					}
+					for (const char* cap : {"run", "scan", "stat", "get"})
+						caps.PushBack(reply.Str(cap), alloc);
+					if (Run::CanWatch())
+					{
+						caps.PushBack("store32", alloc);
+						caps.PushBack("reads32", alloc);
+						caps.PushBack("calls", alloc);
+					}
+				}
 				if (Traps(BREAKPOINT_EE) || Traps(BREAKPOINT_IOP))
 				{
 					for (const char* cap : {"breakpoint", "watchpoint", "step", "runTo", "breakpoint.condition",
@@ -624,6 +762,20 @@ namespace PineDebug
 			auto& alloc = reply.GetAllocator();
 			if (op == "read")
 			{
+				// A stopped guest can be partway through appending a record.
+				// Only producers using an odd/even publication counter support this check.
+				const u8* marker = nullptr;
+				u32 sequence = 0;
+				if (request.HasMember("sequence"))
+				{
+					marker = Ram(request["sequence"]);
+					if (!marker)
+						return ErrorReply("unmapped");
+					std::memcpy(&sequence, marker, 4);
+					if (sequence & 1)
+						return ErrorReply("incomplete");
+					reply.AddMember("sequence", sequence, alloc);
+				}
 				Value bytes(rapidjson::kArrayType);
 				for (const auto& range : request["ranges"].GetArray())
 				{
@@ -632,6 +784,8 @@ namespace PineDebug
 						return ErrorReply("unmapped");
 					bytes.PushBack(reply.Str(StringUtil::EncodeHex(data, range[2].GetUint())), alloc);
 				}
+				if (marker && std::memcmp(marker, &sequence, 4))
+					return ErrorReply("incomplete");
 				reply.AddMember("bytes", bytes, alloc);
 			}
 			else if (op == "search")
@@ -752,7 +906,264 @@ namespace PineDebug
 			}
 		}
 
-		std::string ApplyEdit(const Value& request, Text op, BreakPointCpu cpu)
+		void ResetGuards()
+		{
+			PineOrder::Reset();
+			PineRetire::GuardCode(nullptr);
+			PineRetire::GuardFetch(UINT32_MAX);
+			s_machine.reset_ee = true;
+			ResetBlocks();
+		}
+
+		std::string Discard(const char* error)
+		{
+			s_machine.failed = true;
+			s_suppress_persistence.store(true, std::memory_order_release);
+			return fmt::format(R"({{"ok":false,"error":"{}","effect":"discarded"}})", error);
+		}
+
+		bool SameMapping(u32 address, u32 size)
+		{
+			if (!Ram(BREAKPOINT_EE, address, size))
+				return false;
+			for (u32 p = address; p < address + size; p = (p & ~4095u) + 4096)
+			{
+				if (VirtualWord(BREAKPOINT_EE, p) != eeMem->Main + p)
+					return false;
+			}
+			return true;
+		}
+
+		bool GuardedImage()
+		{
+			if (s_machine.crc != VMManager::GetCurrentCRC())
+				return false;
+			for (const auto& span : s_machine.image)
+			{
+				if (!SameMapping(span.base, static_cast<u32>(span.expected.size())) ||
+					std::memcmp(eeMem->Main + span.base, span.expected.data(), span.expected.size()))
+					return false;
+			}
+			return true;
+		}
+
+		std::string ImageDigest()
+		{
+			SHA256Digest hash;
+			for (const auto& span : s_machine.image)
+				hash.Update(eeMem->Main + span.base, span.expected.size());
+			return hash.FinalHex();
+		}
+
+		std::string PublishTrial(Artifacts::Job& job, const Value& request, Text owner, const Edit* edit = nullptr)
+		{
+			Reply meta;
+			auto& a = meta.GetAllocator();
+			meta.AddMember("schema", 1u, a);
+			meta.AddMember("v", 1u, a);
+			meta.AddMember("n", request["n"].GetUint(), a);
+			meta.Put("op", String(request["op"]));
+			meta.Put("reason", "done");
+			if (edit)
+			{
+				const bool undo = request["op"] == "undo";
+				meta.Put("before", undo ? s_machine.post : s_machine.base);
+				meta.Put("after", undo ? s_machine.base : s_machine.post);
+				meta.Put("disposition", undo ? "restored" : "applied");
+				meta.AddMember("verified", true, a);
+				Value writes(rapidjson::kArrayType);
+				for (const auto& change : edit->changes)
+				{
+					Value range(rapidjson::kArrayType);
+					range.PushBack("ee.ram", a).PushBack(meta.Str(Word(change.address)), a)
+						.PushBack(static_cast<u32>(change.before.size()), a);
+					const auto& from = undo ? change.after : change.before;
+					const auto& to = undo ? change.before : change.after;
+					Value write(rapidjson::kArrayType);
+					write.PushBack(range, a).PushBack(meta.Str(StringUtil::EncodeHex(from.data(), from.size())), a)
+						.PushBack(meta.Str(StringUtil::EncodeHex(to.data(), to.size())), a);
+					writes.PushBack(write, a);
+				}
+				meta.AddMember("writes", writes, a);
+			}
+			meta.Put("instance", owner);
+			meta.Put("kind", String(request["op"]));
+			meta.Put("input", Run::Input());
+			meta.Put("serial", VMManager::GetDiscSerial());
+			meta.Put("crc", Word(s_machine.crc));
+			meta.Put("image", s_machine.base);
+			meta.Put("digest", ImageDigest());
+			meta.Put("at", Token());
+			meta.Put("executable", VMManager::GetCurrentELF());
+			meta.Put("entry", Word(VMManager::Internal::GetCurrentELFEntryPoint()));
+			meta.Put("overlays", "unknown");
+			meta.AddMember("epoch", s_epoch, a);
+			meta.AddMember("complete", true, a);
+			meta.AddMember("frame", Run::Frame(), a);
+			meta.AddMember("request", Value(request, a), a);
+			if (!s_machine.load_ref.empty())
+				meta.Put("load", s_machine.load_ref);
+			if (request.HasMember("event"))
+				meta.Put("run", s_machine.witness_ref);
+			const auto [address, size] = Checkpoint::TextRange();
+			Value module(rapidjson::kArrayType);
+			if (size)
+				module.PushBack("ee.ram", a).PushBack(meta.Str(Word(address)), a).PushBack(size, a);
+			meta.AddMember("text", module, a);
+			Value config(rapidjson::kObjectType);
+			config.AddMember("ee", meta.Str(Cpu == &intCpu ? "interpreter" : "arm64"), a);
+			config.AddMember("iop", meta.Str(psxCpu == &psxInt ? "interpreter" : "arm64"), a);
+			meta.AddMember("config", config, a);
+			Value valid(rapidjson::kArrayType);
+			Value range(rapidjson::kArrayType);
+			range.PushBack("ee.ram", a).PushBack("00000000", a).PushBack(Ps2MemSize::MainRam, a);
+			valid.PushBack(range, a);
+			meta.AddMember("valid", valid, a);
+			return job.Publish(meta);
+		}
+
+		std::string LoadTrial(const Value& request, Text owner)
+		{
+			const auto input = Checkpoint::Input();
+			if (input.empty() || input != String(request["input"]))
+				return ErrorReply("wrongImage");
+			if (s_epoch == UINT32_MAX || !Run::Supported())
+				return ErrorReply("unavailable");
+			std::vector<Region> image;
+			for (const auto& item : request["image"].GetArray())
+			{
+				const u32 start = Address(item[1]);
+				const u32 size = item[2].GetUint();
+				for (const auto& other : image)
+				{
+					if (start < other.base + other.expected.size() && other.base < start + size)
+						return ErrorReply("conflict");
+				}
+				image.push_back({start, Bytes(size)});
+			}
+
+			std::vector<PadScript::Event> events;
+			for (u8 pad = 0; pad < PadScript::MAX_PADS; ++pad)
+				events.push_back({0, PadScript::EventKind::Set, pad, {}});
+			for (const auto& row : request["pad"].GetArray())
+			{
+				PadScript::PadFrame state;
+				std::string why;
+				if (!PadScript::ParseState(String(row[2]), &state, &why))
+					return ErrorReply("invalid");
+				events.push_back({row[0].GetUint(), PadScript::EventKind::Set, static_cast<u8>(row[1].GetUint() - 1), state});
+			}
+			events.push_back({1801, PadScript::EventKind::End, 0, {}});
+			auto job = ReserveEvidence(owner, 0);
+			if (!job)
+				return ErrorReply("quota");
+
+			// A retired store identifies its own instruction even when the disc
+			// executable only contains the loader. Compare the new bytes after thaw.
+			auto executed = std::move(s_machine.executed);
+			if (Run::Input() != input)
+				executed.clear();
+			Reset();
+			s_machine.executed = std::move(executed);
+			PadScript::StartScript(std::move(events), true);
+			Error error;
+			if (!Checkpoint::Reload(&error) || !Stopped() || !Run::Supported() || !IsolatedStorage())
+				return Discard("loadFailed");
+			AdoptPausedVM();
+			Run::SetInput(std::string(input));
+			s_machine.trial = true;
+			s_machine.crc = VMManager::GetCurrentCRC();
+			for (auto& span : image)
+			{
+				const u32 size = static_cast<u32>(span.expected.size());
+				if (!SameMapping(span.base, size))
+					return Discard("unmapped");
+				std::memcpy(span.expected.data(), eeMem->Main + span.base, size);
+				const auto prior = s_machine.executed.find(span.base);
+				const bool witnessed = size == 4 && prior != s_machine.executed.end() &&
+					std::memcmp(span.expected.data(), &prior->second, 4) == 0;
+				if (!witnessed && !Checkpoint::IsOriginalCode(span.base, size))
+					return Discard("wrongImage");
+			}
+			s_machine.image = std::move(image);
+			s_machine.base = ImageDigest();
+			s_machine.load_ref = PublishTrial(*job, request, owner);
+			if (s_machine.load_ref.empty())
+				return Discard("fault");
+			Reply reply;
+			reply.Put("at", Token());
+			reply.Put("serial", VMManager::GetDiscSerial());
+			reply.Put("crc", Word(s_machine.crc));
+			reply.Put("image", s_machine.base);
+			reply.Put("ref", s_machine.load_ref);
+			return reply.Finish();
+		}
+
+		const char* ValidateTrial(const Value& request, const Edit& edit, bool undo)
+		{
+			if (s_machine.image.empty() || !Run::CanWatch() || PineRetire::GuardTripped())
+				return "unsafe";
+			if (!undo && String(request["image"]) != s_machine.base)
+				return "wrongImage";
+			if (!GuardedImage() || ImageDigest() != (undo ? s_machine.post : s_machine.base))
+				return "wrongImage";
+			if (undo)
+				return s_machine.undo_expired ? "conflict" : nullptr;
+			if (request.HasMember("event"))
+			{
+				const auto& event = s_machine.witness;
+				const auto& change = edit.changes.front();
+				if (!event || request["event"].GetUint() != event->id || event->addr != change.address ||
+					std::memcmp(&event->value, change.before.data(), 4))
+					return "mismatch";
+				for (const auto& span : s_machine.image)
+				{
+					if (change.address - span.base < span.expected.size())
+						return "unsafe";
+				}
+				const auto [start, size] = Checkpoint::TextRange();
+				if (change.address - start < size || event->pc == change.address)
+					return "unsafe";
+				return nullptr;
+			}
+
+			for (const auto& change : edit.changes)
+			{
+				const u32 size = static_cast<u32>(change.before.size());
+				const bool covered = std::any_of(s_machine.image.begin(), s_machine.image.end(), [&](const Region& span) {
+					return size <= span.expected.size() && change.address - span.base <= span.expected.size() - size;
+				});
+				if (!covered)
+					return "unsafe";
+				// Permit immediate changes preserving opcode, registers, control flow and delay slot.
+				for (u32 i = 0; i < size; i += 4)
+				{
+					u32 before, after;
+					std::memcpy(&before, change.before.data() + i, 4);
+					std::memcpy(&after, change.after.data() + i, 4);
+					const u32 op = before >> 26;
+					if ((before >> 16) != (after >> 16) || (op != 9 && op != 12 && op != 13 && op != 14 && op != 15))
+						return "unsafe";
+				}
+			}
+			return nullptr;
+		}
+
+		void UpdateImage(const Edit& edit, bool undo)
+		{
+			for (const auto& change : edit.changes)
+			{
+				const auto& bytes = undo ? change.before : change.after;
+				for (auto& span : s_machine.image)
+				{
+					const u32 offset = change.address - span.base;
+					if (offset < span.expected.size() && bytes.size() <= span.expected.size() - offset)
+						std::memcpy(span.expected.data() + offset, bytes.data(), bytes.size());
+				}
+			}
+		}
+
+		std::string ApplyEdit(const Value& request, Text op, BreakPointCpu cpu, Text owner)
 		{
 			const bool undo = op == "undo";
 			if (undo ? !s_machine.edit || s_machine.edit->id != request["edit"].GetUint() : s_machine.edit.has_value())
@@ -797,6 +1208,16 @@ namespace PineDebug
 				}
 			}
 
+			std::unique_ptr<Artifacts::Job> job;
+			if (s_machine.trial)
+			{
+				if (const auto error = ValidateTrial(request, edit, undo))
+					return ErrorReply(error);
+				job = ReserveEvidence(owner, 0);
+				if (!job)
+					return ErrorReply("quota");
+			}
+
 			// Check the complete set before changing the first byte. The paused VM
 			// holds the IOP and no ranges point at handlers or translated pages.
 			for (const auto& change : edit.changes)
@@ -805,6 +1226,11 @@ namespace PineDebug
 					return ErrorReply("unavailable");
 				if (!Matches(change, edit.is_register, undo ? change.after : change.before))
 					return ErrorReply(undo ? "conflict" : "mismatch");
+			}
+			if (job)
+			{
+				ResetGuards();
+				mmap_ResetBlockTracking();
 			}
 			s_suppress_persistence.store(true, std::memory_order_release);
 			for (const auto& change : edit.changes)
@@ -815,12 +1241,38 @@ namespace PineDebug
 				{
 					for (const auto& rollback : edit.changes)
 						Store(rollback, edit.is_register, undo ? rollback.after : rollback.before);
+					if (job)
+						return Discard("fault");
 					s_machine.ran_edited = true;
 					Advance();
 					return R"({"ok":false,"error":"fault","effect":"unknown"})";
 				}
 			}
 			Reply reply;
+			if (job)
+			{
+				UpdateImage(edit, undo);
+				if (!GuardedImage() || (undo && ImageDigest() != s_machine.base))
+					return Discard("fault");
+				if (!undo)
+				{
+					s_machine.post = ImageDigest();
+					s_machine.data_edit = request.HasMember("event");
+					s_machine.undo_expired = false;
+					if (request.HasMember("event"))
+					{
+						const auto& change = edit.changes.front();
+						PineRetire::GuardFetch(change.address);
+						u32 value;
+						std::memcpy(&value, change.after.data(), sizeof(value));
+						if (PineOrder::Supported())
+							PineOrder::Arm(change.address, value);
+					}
+					else
+						PineRetire::GuardCode(GuardedImage);
+				}
+				s_machine.witness.reset();
+			}
 			if (undo)
 			{
 				s_machine.edit.reset();
@@ -833,6 +1285,13 @@ namespace PineDebug
 			}
 			Advance();
 			reply.Put("at", Token());
+			if (job)
+			{
+				const auto ref = PublishTrial(*job, request, owner, undo ? &edit : &*s_machine.edit);
+				if (ref.empty())
+					return Discard("fault");
+				reply.Put("ref", ref);
+			}
 			return reply.Finish();
 		}
 
@@ -887,6 +1346,7 @@ namespace PineDebug
 				return ErrorReply("quota");
 			const bool temporary = run || (request.HasMember("temporary") && request["temporary"].GetBool());
 			Point point{cpu, 0, 0, MEMCHECK_INVALID, temporary};
+			bool revisit = false;
 			if (op == "watchpoint")
 			{
 				const auto& range = request["range"];
@@ -915,8 +1375,11 @@ namespace PineDebug
 				const auto target = op == "step" ? StepTarget(cpu, String(request["kind"])) :
 				                                   std::optional<u32>(Address(request["addr"]));
 				const u32 pc = DebugInterface::get(cpu).getPC();
-				if (!target || *target == pc || !VirtualWord(cpu, *target) ||
-					(cpu == BREAKPOINT_EE && standardizeBreakpointAddress(pc) == standardizeBreakpointAddress(*target)))
+				if (!target || !VirtualWord(cpu, *target))
+					return ErrorReply("unavailable");
+				revisit = *target == pc ||
+					(cpu == BREAKPOINT_EE && standardizeBreakpointAddress(pc) == standardizeBreakpointAddress(*target));
+				if (revisit && (op == "runTo" || !(cpu == BREAKPOINT_EE ? standardizeBreakpointAddress(pc) : pc)))
 					return ErrorReply("unavailable");
 				point.start = *target;
 			}
@@ -935,8 +1398,17 @@ namespace PineDebug
 				if (!condition.empty() && !EvaluateCondition(DebugInterface::get(cpu), condition))
 					return ErrorReply("invalid");
 				if (!CBreakPoints::AddPinePoint(cpu, point.start, point.end, point.access, temporary, condition, max_hits))
-					return ErrorReply("conflict");
-				s_machine.points.push_back(point);
+				{
+					if (!run || !CBreakPoints::IsPineBreakpoint(cpu, point.start))
+						return ErrorReply("conflict");
+					const auto existing = CBreakPoints::GetBreakpoints(cpu, true);
+					if (std::none_of(existing.begin(), existing.end(), [&](const auto& bp) {
+						return bp.pine && bp.addr == point.start && bp.enabled && !bp.hasCond;
+					}))
+						return ErrorReply("conflict");
+				}
+				else
+					s_machine.points.push_back(point);
 			}
 			else
 			{
@@ -954,6 +1426,8 @@ namespace PineDebug
 			ResetBlocks();
 			if (run)
 			{
+				if (revisit)
+					CBreakPoints::SetSkipFirst(cpu, DebugInterface::get(cpu).getPC());
 				Resume();
 				reply.Put("target", Word(point.start));
 				reply.State();
@@ -964,15 +1438,66 @@ namespace PineDebug
 		}
 	} // namespace
 
+	void OnVSync()
+	{
+		if (Run::OnVSync() && !Stopped())
+			Pause(true);
+	}
+
+	std::string FinishRun(const char* failure)
+	{
+		if (!Stopped())
+			Pause(true);
+		if (!Stopped())
+		{
+			Run::Reset();
+			return R"({"ok":false,"error":"fault","effect":"unknown"})";
+		}
+		if (PineRetire::GuardTripped())
+			failure = "unsafe";
+		const auto result = Run::Seal(Token(), failure ? failure : (s_machine.owned ? nullptr : "incomplete"));
+		if (result.empty())
+			Resume();
+		else
+		{
+			Document doc;
+			if (Catalog::ParseJson(result, &doc) && doc.HasMember("hit"))
+			{
+				const auto& h = doc["hit"];
+				StoreHit event{h["id"].GetUint(), Address(h["pc"]), Address(h["word"]), Address(h["addr"]), 0};
+				auto value = StringUtil::DecodeHex(String(h["new"]));
+				std::memcpy(&event.value, value->data(), 4);
+				s_machine.witness = event;
+				if (!s_machine.ran_edited && SameMapping(event.pc, 4) &&
+					!std::memcmp(eeMem->Main + event.pc, &event.word, 4))
+				{
+					s_machine.executed.emplace(event.pc, event.word);
+					if (doc.HasMember("prior") && event.pc >= 4 && SameMapping(event.pc - 4, 4))
+					{
+						const u32 word = Address(doc["prior"]);
+						if (!std::memcmp(eeMem->Main + event.pc - 4, &word, 4))
+							s_machine.executed.emplace(event.pc - 4, word);
+					}
+				}
+				s_machine.witness_ref = String(doc["ref"]);
+			}
+		}
+		return result;
+	}
+
 	void OnPauseChanged(bool paused)
 	{
 		if (!paused)
 		{
 			// Once execution resumes the same bytes may belong to a new guest write.
+			s_machine.witness.reset();
 			if (s_machine.edit)
 			{
 				s_machine.ran_edited = true;
-				s_machine.edit.reset();
+				if (!s_machine.trial)
+					s_machine.edit.reset();
+				else if (s_machine.data_edit)
+					s_machine.undo_expired = true;
 			}
 			s_machine.owned = false;
 			s_machine.hit.reset();
@@ -980,7 +1505,7 @@ namespace PineDebug
 			return;
 		}
 		Advance();
-		s_machine.owned = s_machine.changing_pause;
+		s_machine.owned = s_machine.changing_pause || (Run::Active() && PineRetire::Stopped());
 		s_machine.hit.reset();
 		if (CBreakPoints::GetPineTriggered() && !s_machine.points.empty())
 		{
@@ -1012,6 +1537,11 @@ namespace PineDebug
 		}
 	}
 
+	bool OwnsScript()
+	{
+		return s_machine.trial;
+	}
+
 	bool Dirty()
 	{
 		return s_suppress_persistence.load(std::memory_order_acquire);
@@ -1019,6 +1549,13 @@ namespace PineDebug
 
 	void Cleanup()
 	{
+		if (!Checkpoint::Input().empty())
+			s_suppress_persistence.store(true, std::memory_order_release);
+		if (s_machine.trial)
+			PadScript::StopScript();
+		if (PineRetire::Guarded())
+			ResetGuards();
+		Run::Reset();
 		if (Dirty() && VMManager::GetState() == VMState::Running)
 			Pause(true);
 		if (!s_machine.points.empty())
@@ -1036,6 +1573,11 @@ namespace PineDebug
 
 	void Reset()
 	{
+		if (s_machine.trial)
+			PadScript::StopScript();
+		if (PineRetire::Guarded())
+			ResetGuards();
+		Run::Reset();
 		if (!s_machine.points.empty())
 		{
 			IopThread::VmHold hold;
@@ -1106,7 +1648,7 @@ namespace PineDebug
 		return Catalog::JsonToString(reply);
 	}
 
-	std::string Execute(std::string_view request, bool disposable)
+	std::string Execute(std::string_view request, bool disposable, std::string_view owner, Run::Clock::time_point deadline)
 	{
 		ResetBlocks();
 		Document r;
@@ -1126,7 +1668,7 @@ namespace PineDebug
 		if (op == "sample" || op == "info")
 		{
 			reply.AddMember("epoch", s_epoch, alloc);
-			reply.AddMember("frame", g_FrameCount, alloc);
+			reply.AddMember("frame", s_machine.trial ? Run::Frame() : g_FrameCount, alloc);
 			if (op == "sample")
 			{
 				if (s_machine.publication == UINT32_MAX)
@@ -1139,6 +1681,13 @@ namespace PineDebug
 				DescribeState(reply, disposable);
 				reply.Put("serial", VMManager::GetDiscSerial());
 				reply.Put("crc", Word(VMManager::GetCurrentCRC()));
+				if (disposable && !Checkpoint::Input().empty())
+					reply.Put("input", Checkpoint::Input());
+				if (s_machine.trial)
+				{
+					reply.Put("ref", s_machine.load_ref);
+					reply.Put("image", s_machine.base);
+				}
 			}
 			return reply.Finish();
 		}
@@ -1152,6 +1701,32 @@ namespace PineDebug
 		}
 		if (!Stopped() || !s_machine.stop || String(r["at"]) != Token())
 			return ErrorReply("stale");
+		if (s_machine.failed)
+			return ErrorReply("fault");
+		if (op == "load")
+		{
+			if (!disposable || !s_machine.owned || !r.HasMember("n"))
+				return ErrorReply("denied");
+			return LoadTrial(r, owner);
+		}
+		if (s_machine.trial && r.HasMember("n") && op != "run" && op != "edit" && op != "undo")
+			return ErrorReply("denied");
+		if (op == "edit" && !s_machine.trial)
+			return ErrorReply("unavailable");
+		if (op == "run")
+		{
+			if (s_machine.trial && (PineRetire::GuardTripped() || !GuardedImage() ||
+				ImageDigest() != (s_machine.edit ? s_machine.post : s_machine.base)))
+				return ErrorReply("wrongImage");
+			if (!disposable || !s_machine.owned || !r.HasMember("n"))
+				return ErrorReply("denied");
+			if (!s_machine.points.empty())
+				return ErrorReply("conflict");
+			if (const char* error = Run::Begin(r, owner, s_epoch, deadline))
+				return ErrorReply(error);
+			Resume();
+			return {};
+		}
 		if (op == "resume")
 		{
 			if (s_machine.owned)
@@ -1161,7 +1736,7 @@ namespace PineDebug
 		}
 
 		const auto cpu = r.HasMember("cpu") && r["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
-		const bool edit = op == "write" || op == "undo" || op == "setRegister" || op == "setPC";
+		const bool edit = op == "edit" || op == "write" || op == "undo" || op == "setRegister" || op == "setPC";
 		const bool trap = op == "step" || op == "runTo" || op == "breakpoint" || op == "watchpoint";
 		if (!edit && !trap)
 			return ValidInspect(r) ? InspectExtra(r) : Inspect(r, op, cpu);
@@ -1173,6 +1748,6 @@ namespace PineDebug
 			return ErrorReply("quota");
 		if (trap)
 			return ChangePoint(r, op, cpu);
-		return ApplyEdit(r, op, cpu);
+		return ApplyEdit(r, op, cpu, owner);
 	}
 } // namespace PineDebug

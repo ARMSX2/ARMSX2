@@ -20,6 +20,7 @@
 #include "vtlb.h"
 #include "COP0.h"
 #include "Cache.h"
+#include "DebugTools/PineOrder.h"
 #include "IopMem.h"
 #include "Host.h"
 #include "VMManager.h"
@@ -40,9 +41,13 @@
 #include "GS/GSVector.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <map>
 #include <unordered_map>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/mman.h>
+#endif
 
 #define FASTMEM_LOG(...)
 //#define FASTMEM_LOG(...) Console.WriteLn(__VA_ARGS__)
@@ -1039,6 +1044,7 @@ static void vtlb_RemoveFastmemMappings(u32 vaddr, u32 size)
 
 static void vtlb_RemoveFastmemMappings()
 {
+	PineOrder::Internal::Release();
 	if (s_fastmem_virtual_mapping.empty())
 	{
 		// not initialized yet
@@ -1524,6 +1530,47 @@ alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRa
 #endif
 
 
+// The interpreter can guard an otherwise untracked physical page until a particular
+// load retires. Losing the guard for any reason invalidates the observation.
+static_assert(std::atomic<u32>::is_always_lock_free);
+static std::atomic<u32> s_order_page{UINT32_MAX};
+
+bool PineOrder::Internal::HasAliases()
+{
+	return !s_fastmem_physical_mapping.empty();
+}
+
+bool PineOrder::Internal::Protect(u32 addr)
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	const u32 page = addr >> __pageshift;
+	if (!eeMem || addr >= Ps2MemSize::ExposedRam || s_order_page.load() != UINT32_MAX ||
+		m_PageProtectInfo[page].Mode != ProtMode_None)
+		return false;
+	if (mprotect(eeMem->Main + (page << __pageshift), __pagesize, PROT_READ) != 0)
+		return false;
+	s_order_page.store(page);
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool PineOrder::Internal::Protected()
+{
+	const u32 page = s_order_page.load();
+	return page != UINT32_MAX && m_PageProtectInfo[page].Mode == ProtMode_None;
+}
+
+bool PineOrder::Internal::Release()
+{
+	const u32 page = s_order_page.exchange(UINT32_MAX);
+	if (page == UINT32_MAX || m_PageProtectInfo[page].Mode != ProtMode_None || !eeMem)
+		return false;
+	HostSys::MemProtect(eeMem->Main + (page << __pageshift), __pagesize, PageAccess_ReadWrite());
+	return true;
+}
+
 // returns:
 //  ProtMode_NotRequired - unchecked block (resides in ROM, thus is integrity is constant)
 //  Or the current mode
@@ -1599,7 +1646,18 @@ static __fi void mmap_ClearCpuBlock(uint offset)
 	pxAssertMsg(m_PageProtectInfo[rampage].Mode != ProtMode_Manual,
 		"Attempted to clear a block that is already under manual protection.");
 
+#if defined(__linux__) && !defined(__ANDROID__)
+	// Only latch the fault. The existing handler restores write permission below.
+	const bool watched = s_order_page.load(std::memory_order_relaxed) == static_cast<u32>(rampage);
+	if (watched)
+		s_order_page.store(UINT32_MAX, std::memory_order_release);
+#endif
 	HostSys::MemProtect(&eeMem->Main[rampage << __pageshift], __pagesize, PageAccess_ReadWrite());
+#if defined(__linux__) && !defined(__ANDROID__)
+	// The debugger's interpreter page has no compiled blocks to invalidate.
+	if (watched && m_PageProtectInfo[rampage].Mode == ProtMode_None)
+		return;
+#endif
 	vtlb_UpdateFastmemProtection(rampage << __pageshift, __pagesize, PageAccess_ReadWrite());
 	m_PageProtectInfo[rampage].Mode = ProtMode_Manual;
 	Cpu->Clear(m_PageProtectInfo[rampage].ReverseRamMap, __pagesize);
@@ -1668,6 +1726,7 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 void mmap_ResetBlockTracking()
 {
 	//DbgCon.WriteLn( "vtlb/mmap: Block Tracking reset..." );
+	s_order_page.store(UINT32_MAX);
 	std::memset(m_PageProtectInfo, 0, sizeof(m_PageProtectInfo));
 	if (eeMem)
 		HostSys::MemProtect(eeMem->Main, Ps2MemSize::ExposedRam, PageAccess_ReadWrite());

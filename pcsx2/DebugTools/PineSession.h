@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,10 @@ namespace PineDebug
 	void Shutdown();
 	void Invalidate();
 	void PublishState();
+	bool IsolatedStorage();
+	void OnExecutionExit();
+	namespace Artifacts { class Job; }
+	std::unique_ptr<Artifacts::Job> ReserveEvidence(std::string_view owner, size_t bytes);
 
 	// Qt edits registers and memory directly. Keep the two writers mutually exclusive.
 	bool OpenLocalDebugger();

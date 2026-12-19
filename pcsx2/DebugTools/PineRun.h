@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#pragma once
+
+#include "rapidjson/fwd.h"
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace PineDebug::Run
+{
+	using Clock = std::chrono::steady_clock;
+	bool Supported();
+	bool CanWatch();
+	bool Active();
+	void Reset();
+	void SetInput(std::string digest);
+	std::string_view Input();
+	uint32_t Frame();
+	bool OnVSync();
+	const char* Begin(const rapidjson::Value& request, std::string_view owner, uint32_t epoch, Clock::time_point deadline);
+	std::string Seal(std::string_view token, const char* failure);
+} // namespace PineDebug::Run

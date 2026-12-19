@@ -51,6 +51,7 @@
 #include "common/HeapArray.h"
 #include "common/Perf.h"
 
+#include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 
 namespace a64 = vixl::aarch64;
@@ -66,6 +67,12 @@ static u32 s_maxBlockBytes = 0;
 u32 pc;
 int g_branch;
 u32 target;
+// Compile-time decisions. A capture starts and ends with a cache reset.
+static bool s_observing;
+static u32 s_transferPc, s_transferWord;
+static u32 s_priorAddiu;
+static bool s_retireAtExit;
+
 u32 s_nBlockCycles;
 
 // The issue model's state for the path being compiled (R5900IssueModel.h).
@@ -2147,6 +2154,46 @@ static void emitCondVeneers()
 	}
 }
 
+static u32 s_loadRegister;
+static u32 s_discardedLoad;
+
+static void prepareWord(u32 instruction_pc, u32 word, u32 slot, u32 prior)
+{
+	const u32 base = (word >> 21) & 31;
+	const u32 va = cpuRegs.GPR.r[base].UL[0] + static_cast<s16>(word);
+	cpuRegs.pc = instruction_pc + 4;
+	s_loadRegister = (word >> 16) & 31;
+	PineRetire::Prepare(instruction_pc, word, va, slot != 0, prior);
+}
+
+static void finishRetirement(u32 transfer_pc, u32 transfer_word)
+{
+	const u32 value = s_loadRegister ? cpuRegs.GPR.r[s_loadRegister].UL[0] : s_discardedLoad;
+	if (PineRetire::Commit(cpuRegs.pc, value))
+	{
+		VMManager::SetPaused(true);
+		recExitExecution();
+	}
+	if (transfer_word)
+		PineRetire::Transfer(transfer_pc, transfer_word);
+}
+
+static void emitWordPreparation(u32 instruction_pc, u32 word, bool slot)
+{
+	// Leave the actual load or store to its normal emitter, including
+	// fastmem and the backpatch path. A link written before a slot is live.
+	iFlushCall(FLUSH_EVERYTHING | FLUSH_CONST_KEEP);
+	armFlushEEGPRPins();
+	armFlushCycleDelta();
+	armAsm->Mov(RWARG1, instruction_pc);
+	armAsm->Mov(RWARG2, word);
+	armAsm->Mov(RWARG3, slot ? 1 : 0);
+	armAsm->Mov(RWARG4, s_priorAddiu);
+	armEmitCall(reinterpret_cast<const void*>(&prepareWord));
+	armReloadEEClobberedPins();
+	s_retireAtExit = true;
+}
+
 // Block-tail cycle update + event check under the delta representation:
 // fold the pending block cycles into RECCYCLE with a flag-setting add, then
 // branch to DispatcherEvent when the delta is non-negative (an event is
@@ -2162,6 +2209,18 @@ static void emitCycleUpdateAndEventCheck()
 	else
 		armAsm->Cmp(RECCYCLE, 0);
 	recEeNoteChargeSite(EeChargeSite::BlockTail);
+	if (s_retireAtExit)
+	{
+		// The tail has written the successor, flushed allocations and
+		// charged the instruction. Commit before dispatching any event.
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		armAsm->Mov(RWARG1, s_transferPc);
+		armAsm->Mov(RWARG2, s_transferWord);
+		armEmitCall(reinterpret_cast<const void*>(&finishRetirement));
+		armReloadEEClobberedPins();
+		armAsm->Cmp(RECCYCLE, 0);
+	}
 	emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 }
 
@@ -2170,6 +2229,11 @@ void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_
 	recEeIssueChargeExit(0);
 	const Cop2VfCacheScope vfCacheScope; // fork tail: preserve compile-time cache state
 	g_branch = 1;
+
+	// A retirement callback would clobber a popped return pair. During
+	// capture use the ordinary dispatcher for both halves of a call.
+	if (s_observing)
+		mode = EEBranchRegMode::Jump;
 
 	// Where the target is. recJR/recJALR park it in an ARM64TYPE_PCWRITEBACK
 	// slot, whose allocator home is cpuRegs.pcWriteback — so a delay slot that
@@ -2536,7 +2600,7 @@ void SetBranchImmCall(u32 imm, u32 return_pc)
 {
 	// A call to its own return address only reads the pc: no return will take
 	// a pair, so leave none behind.
-	if (imm == return_pc)
+	if (s_observing || imm == return_pc)
 	{
 		SetBranchImm(imm);
 		return;
@@ -3650,6 +3714,13 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	const R5900::OPCODE& opcode = R5900::GetCurrentInstruction();
 	s_nBlockCycles += R5900::Issue::Step(s_eeIssue, delayslot ? pc : pc - 4, cpuRegs.code) * recEeIssueEighths();
 	s_eeIssueExitCharged = false;
+	if (s_observing && !delayslot && PineRetire::ObservesTransfer(cpuRegs.code))
+	{
+		s_transferPc = pc - 4;
+		s_transferWord = cpuRegs.code;
+		s_retireAtExit = true;
+	}
+	const u32 ordinary = s_observing && !delayslot ? cpuRegs.code : 0;
 	if (cpuRegs.code != 0)
 	{
 		// Guard: branch/jump in a delay slot would cause infinite
@@ -3671,8 +3742,22 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 				recCall(opcode.interpret);
 		}
 		else
+		{
+			const bool observe = s_observing && PineRetire::Observes(cpuRegs.code);
+			if (observe)
+				emitWordPreparation(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
 			opcode.recompile();
+			// LW to $zero still performed the read, but no register
+			// receives its result. Both memory paths return it in w0.
+			if (observe && (cpuRegs.code >> 26) == 0x23 && !_Rt_)
+				armStorePtr(RWRET, &s_discardedLoad);
+		}
 	}
+
+	// Only a consecutive pair emitted in this straight-line block proves
+	// fallthrough. Never read back a possibly skipped word at pc - 4.
+	if (s_observing)
+		s_priorAddiu = (ordinary >> 26) == 9 ? ordinary : 0;
 
 	// SP misalignment check disabled: MMI/COP2 instructions legitimately use
 	// r29 as SIMD data, causing massive false-positive spam.
@@ -3725,6 +3810,8 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
+	if (s_observing && PineRetire::Observes(opcode_encoded))
+		return false;
 	if (opcode_encoded == 0) // NOP
 	{
 		recompileNextInstruction(true, true);
@@ -4870,6 +4957,7 @@ static void recSafeExitExecution()
 
 static void recCancelInstruction()
 {
+	PineRetire::Cancel();
 	// The interpreter's version longjmps out of the instruction it is inside;
 	// a recompiled block has no such seam. x86 asserts here instead; its only
 	// rec-reachable caller is RaiseAddressError, which just logs.
@@ -5191,7 +5279,7 @@ static bool eeScanInsnIsBranchClass(u32 code)
 // refuses a branch-class delay slot.
 static bool eeScanContinuable(u32 startpc, u32 i, u32 target)
 {
-	return target > i + 4 &&
+	return !s_observing && target > i + 4 &&
 		   s_numContSites < kMaxContSites &&
 		   ((i + 8 - startpc) / 4) < kMaxSuperblockInsns &&
 		   !eeScanInsnIsBranchClass(memRead32(i + 4));
@@ -5231,6 +5319,16 @@ static bool NeedsEntryProbe(u32 pc)
 	// recDI emits its successor recursively before updating the interrupt mask.
 	// A probe on that instruction must enter at the start of the pair.
 	return memRead32(pc) == 0x42000039 || isBreakpointNeeded(pc) || isMemcheckNeeded(pc);
+}
+
+static void CheckGuardedBlock(u32 startpc, u32 size)
+{
+	cpuRegs.pc = startpc;
+	if (!PineRetire::CheckDispatch(startpc, size))
+	{
+		VMManager::SetPaused(true);
+		recExitExecution();
+	}
 }
 
 static void CheckBlockDebugStop(u32 pc)
@@ -5331,6 +5429,10 @@ static void recRecompile(const u32 startpc)
 
 	// Split at probe sites so a linked entry and a dispatcher entry see the
 	// same architectural state. With no probes, emit no extra guest work.
+	const bool guarded = PineRetire::Guarded();
+	s_observing = guarded || PineRetire::Active();
+	s_transferPc = s_transferWord = s_priorAddiu = 0;
+	s_retireAtExit = false;
 	const bool debugging = CBreakPoints::HasAnyPoints();
 	const bool has_probe = debugging && NeedsEntryProbe(startpc);
 	if (has_probe)
@@ -5473,21 +5575,30 @@ static void recRecompile(const u32 startpc)
 	// Timeout loop detection (matches x86 recSkipTimeoutLoop pattern):
 	//   addiu reg,reg,-N / nop*N / bne reg,zero,loop / nop
 	s32 timeout_reg = -1;
-	bool is_timeout_loop = !has_probe;
+	bool is_timeout_loop = !has_probe && !s_observing;
 	bool timeout_has_bne = false;
 	bool follows_di = false;
 
 	while (1)
 	{
 		BASEBLOCK* pblock = GETBLOCK(i);
+		// In a guarded run the previous instruction could have changed
+		// this one. A branch and slot or a delayed DI stay together.
 		if (i != startpc && !follows_di &&
-			(pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0 || (debugging && NeedsEntryProbe(i))))
+			(guarded || pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0 || (debugging && NeedsEntryProbe(i))))
 		{
 			s_nEndBlock = i;
 			break;
 		}
 
 		cpuRegs.code = memRead32(i);
+		// An observed ordinary access ends its block. A slot already
+		// ends at its branch, including a conditional fallthrough.
+		if (s_observing && PineRetire::Observes(cpuRegs.code))
+		{
+			s_nEndBlock = i + 4;
+			break;
+		}
 		follows_di = cpuRegs.code == 0x42000039;
 
 		// Timeout loop pattern matching
@@ -5637,6 +5748,16 @@ StartRecomp:
 	// fallback guarantees this can't happen.
 	pxAssert(s_nEndBlock > startpc);
 
+	if (guarded)
+	{
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		armAsm->Mov(RWARG1, startpc);
+		armAsm->Mov(RWARG2, s_nEndBlock - startpc);
+		armEmitCall(reinterpret_cast<const void*>(&CheckGuardedBlock));
+		armReloadEEClobberedPins();
+	}
+
 	// Self-modifying code detection: generate inline memory checks for manual blocks.
 	const bool is_manual_block = memory_protect_recompiled_code(startpc, (s_nEndBlock - startpc) >> 2);
 
@@ -5651,7 +5772,7 @@ StartRecomp:
 	// NOP-only scan never matched. The last-pair skip (i == s_nEndBlock - 8)
 	// excludes the backward branch + its delay slot.
 	s_nBlockFF = false;
-	if (!has_probe && s_branchTo == startpc)
+	if (!s_observing && !has_probe && s_branchTo == startpc)
 	{
 		s_nBlockFF = true;
 
@@ -5844,7 +5965,7 @@ StartRecomp:
 		// SetBranchBackedge for the full contract.
 		s_loopResident = false;
 		s_loopBackedgeEmitted = false;
-		if (!has_probe && s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
+		if (!s_observing && !has_probe && s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
 		{
 			const int ninsts = static_cast<int>((s_nEndBlock - startpc) / 4);
 			int uses[32] = {};
@@ -6013,7 +6134,7 @@ StartRecomp:
 
 			recEeIssueChargeCut(pc);
 			const int numinsts = (pc - startpc) / 4;
-			if (numinsts > 6)
+			if (s_retireAtExit || numinsts > 6)
 			{
 				SetBranchImm(pc);
 			}

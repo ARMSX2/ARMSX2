@@ -29,6 +29,7 @@
 #include "IopThread/IopBridge.h"
 #include "IopThread/OwnerAsserts.h"
 
+#include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/Debug.h"
 #include "DebugTools/MIPSAnalyst.h"
@@ -120,6 +121,7 @@ __ri void cpuException(u32 code, u32 bd)
 	bool errLevel2, checkStatus;
 	u32 offset = 0;
 
+	PineRetire::Cancel();
 	// The interpreter's path ends here; the handler starts a new one.
 	intIssuePathBreak();
 
