@@ -150,6 +150,40 @@ TEST_F(PanelTest, LateFieldsPreserveAnOutstandingRequest)
 	EXPECT_EQ(tick(), -750000);
 }
 
+TEST_F(PanelTest, SustainedOverloadFallsBackUntilTheGuestCatchesUp)
+{
+	activate();
+	const auto ready = queue.Read();
+	auto advance = [&](Ns elapsed) {
+		target += elapsed - field;
+		return tick();
+	};
+
+	// An isolated stall must not be able to consume the entire window.
+	EXPECT_EQ(advance(60 * field), 0);
+	for (int i = 0; i < 60; ++i)
+		tick();
+	ASSERT_EQ(queue.Read(), ready);
+	for (int i = 0; i < 60; ++i)
+		EXPECT_EQ(advance(2 * field), 0);
+	const auto ordinary = queue.Read();
+	ASSERT_FALSE(queue.Wanted(ordinary));
+
+	// Six good intervals at a time can train the clock, but the guest
+	// is still losing one field every eight.
+	for (int i = 0; i < 120; ++i)
+	{
+		EXPECT_EQ(advance(i % 8 == 0 ? 2 * field : field), 0);
+		ASSERT_EQ(queue.Read(), ordinary);
+	}
+	for (int i = 0; i < 66; ++i)
+		EXPECT_EQ(tick(), 0);
+	ASSERT_TRUE(queue.Confirm(queue.Read()));
+	for (int i = 0; i < 5; ++i)
+		EXPECT_EQ(tick(), 0);
+	EXPECT_EQ(tick(), -750000);
+}
+
 TEST_F(PanelTest, RejectsLateSurfaceReplacementBetweenObservationAndCommit)
 {
 	activate();

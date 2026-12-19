@@ -37,7 +37,7 @@ namespace PanelSync
 			// A new surface, new policy or confirmation needs its own interval history.
 			if (ticket != revision)
 			{
-				*this = {};
+				restart(0, 0);
 				revision = ticket;
 			}
 			if (!Compatible(mode, field))
@@ -45,6 +45,12 @@ namespace PanelSync
 				queue.Set(ticket, false);
 				*this = {};
 				return 0;
+			}
+
+			if (overloaded(now, field))
+			{
+				queue.Set(ticket, false);
+				return restart(0, target);
 			}
 
 			// Late fields and bad callbacks invalidate the phase estimate.
@@ -111,6 +117,31 @@ namespace PanelSync
 		}
 
 	private:
+		// FIFO can pin a slow guest to half refresh. Measure actual throughput
+		// across queue changes, independently of callback or limiter history.
+		bool overloaded(Ns now, Ns field)
+		{
+			constexpr int window = 30;
+			if (last_field)
+			{
+				// Bound the effect of a single stall or swapchain rebuild.
+				elapsed += std::clamp<Ns>(now - last_field, 0, 3 * field);
+				if (++fields == window)
+				{
+					// Leave FIFO below two-thirds speed. Require a window
+					// within one field of full speed before trying it again.
+					if (elapsed > field * window * 3 / 2)
+						slow = true;
+					else if (elapsed <= field * (window + 1))
+						slow = false;
+					elapsed = 0;
+					fields = 0;
+				}
+			}
+			last_field = now;
+			return slow;
+		}
+
 		Ns restart(Ns stamp, Ns target)
 		{
 			previous = stamp;
@@ -120,6 +151,9 @@ namespace PanelSync
 			return 0;
 		}
 
+		Ns last_field = 0, elapsed = 0;
+		int fields = 0;
+		bool slow = false;
 		Ticket revision = 0;
 		Ns previous = 0, deadline = 0, balance = 0;
 		int remaining = 0, next_remaining = 0;
