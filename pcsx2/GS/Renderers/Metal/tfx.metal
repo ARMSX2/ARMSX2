@@ -1203,7 +1203,7 @@ struct PSMain
 		if (PS_TFX == 0 || PS_TFX == 2 || PS_TFX == 3)
 			C_out = min(C_out, 255.f);
 
-		return floor(C_out);
+		return C_out;
 	}
 
 	bool atst(float4 C)
