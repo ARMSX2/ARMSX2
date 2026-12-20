@@ -15,6 +15,7 @@
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineRetire.h"
+#include "DebugTools/PineTrace.h"
 #include "DebugTools/Breakpoints.h"
 
 #include "common/FastJmp.h"
@@ -308,6 +309,10 @@ static void execI()
 		}
 	}
 	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
+#ifdef PCSX2_DEVBUILD
+	if (PineTrace::EEInstructions()) [[unlikely]]
+		PineTrace::EEIssue(pc, cpuRegs.code);
+#endif
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 	const bool observe = points && (opcode.flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE) &&
 		CBreakPoints::HasPineChanges(BREAKPOINT_EE);

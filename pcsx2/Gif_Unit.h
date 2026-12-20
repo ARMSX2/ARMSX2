@@ -6,6 +6,10 @@
 #include <vector>
 #include "Gif.h"
 #include "DebugTools/PinePacket.h"
+#ifdef PCSX2_DEVBUILD
+#include "DebugTools/Debug.h"
+#include "DebugTools/PineTrace.h"
+#endif
 #include "Vif.h"
 #include "GS.h"
 #include "GS/GSRegs.h"
@@ -401,6 +405,14 @@ struct Gif_Path
 		curSize += size;
 	}
 
+	void TraceAcceptedTag() const
+	{
+#ifdef PCSX2_DEVBUILD
+		PineTrace::Probe(TraceLogging.EE.GIFtag, "path=%u format=%u loops=%u regs=%u eop=%u",
+			idx + 1, gifTag.tag.FLG, gifTag.tag.NLOOP, gifTag.nRegs, gifTag.tag.EOP);
+#endif
+	}
+
 	// If completed a GS packet (with EOP) then set done to true
 	// MTVU: This function only should be called called on EE thread
 	GS_Packet ExecuteGSPacket(bool& done)
@@ -442,6 +454,7 @@ struct Gif_Path
 					return gsPack;
 				}
 
+				TraceAcceptedTag();
 				incTag(curOffset, gsPack.size, 16); // Tag Size
 				gsPack.cycles += 2 + gifTag.cycles; // Tag + Len ee-cycles
 			}
@@ -524,6 +537,7 @@ struct Gif_Path
 
 			if (!gifTag.hasAD && curOffset + 16 + gifTag.len > curSize)
 				break;
+			TraceAcceptedTag();
 			incTag(curOffset, gsPack.size, 16); // Tag Size
 
 			if (gifTag.hasAD)

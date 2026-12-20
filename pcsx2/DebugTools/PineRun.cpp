@@ -54,6 +54,7 @@ namespace PineDebug::Run
 			bool shots;
 			bool draw;
 			bool trace;
+			bool trace_ee = false;
 			bool code;
 			std::vector<std::vector<u8>> buffers;
 		};
@@ -453,7 +454,7 @@ namespace PineDebug::Run
 			PineCode::Reset();
 		if (s_interval && s_interval->watch)
 			PineRetire::Reset();
-		if (s_interval && (s_interval->watch || s_interval->code))
+		if (s_interval && (s_interval->watch || s_interval->code || s_interval->trace_ee))
 			ResetTranslations();
 		s_interval.reset();
 		s_frame = 0;
@@ -672,7 +673,8 @@ namespace PineDebug::Run
 				PineRetire::Reset();
 			return "unavailable";
 		}
-		if (watch || job->code)
+		job->trace_ee = job->trace && PineTrace::EEInstructions();
+		if (watch || job->code || job->trace_ee)
 			ResetTranslations();
 		if (const auto proof = PineOrder::Result(); proof.armed)
 		{
@@ -775,7 +777,7 @@ namespace PineDebug::Run
 				failure = "incomplete";
 			PineRetire::Reset();
 		}
-		else if (job.code)
+		else if (job.code || job.trace_ee)
 			ResetTranslations();
 		if (const auto proof = PineOrder::Result(); proof.armed)
 		{

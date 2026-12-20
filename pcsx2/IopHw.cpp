@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineTrace.h"
 #include "SIO/Sio2.h"
 #include "SIO/Sio0.h"
 #include "CDVD/CDVD.h"
@@ -44,6 +45,9 @@ __fi void psxHw4Write8(u32 add, u8 value)
 
 void psxDmaInterrupt(int n)
 {
+#ifdef PCSX2_DEVBUILD
+	PineTrace::Probe(TraceLogging.IOP.DMAC, "interrupt check bank=1 index=%d", n);
+#endif
 	if(n == 33) {
 		for (int i = 0; i < 6; i++) {
 			if (HW_DMA_ICR & (1 << (16 + i))) {
@@ -69,6 +73,9 @@ void psxDmaInterrupt(int n)
 
 void psxDmaInterrupt2(int n)
 {
+#ifdef PCSX2_DEVBUILD
+	PineTrace::Probe(TraceLogging.IOP.DMAC, "interrupt check bank=2 index=%d", n);
+#endif
 	// SIF0 and SIF1 DMA IRQ's cannot be supressed due to a mask flag for "tag" interrupts being available which cannot be disabled.
 	// The hardware can't disinguish between the DMA End and Tag Interrupt flags on these channels so interrupts always fire
 	bool fire_interrupt = n == 2 || n == 3;

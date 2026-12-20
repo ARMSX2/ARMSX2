@@ -56,6 +56,7 @@
 #include "DebugTools/PinePoint.h"
 #include "DebugTools/PineOrder.h"
 #include "DebugTools/PineRetire.h"
+#include "DebugTools/PineTrace.h"
 #include "DebugTools/Breakpoints.h"
 
 namespace a64 = vixl::aarch64;
@@ -3781,6 +3782,20 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	}
 	if (PineCode::Active())
 		emitCodeIssue(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
+#ifdef PCSX2_DEVBUILD
+	if (PineTrace::EEInstructions() && PineTrace::ObserveEE(cpuRegs.code))
+	{
+		// Record the dispatched instruction, including a taken slot. The
+		// architectural PC can still hold the preceding block's exit here.
+		iFlushCall(FLUSH_EVERYTHING | FLUSH_CONST_KEEP);
+		armFlushEEGPRPins();
+		armFlushCycleDelta();
+		armAsm->Mov(RWARG1, delayslot ? pc : pc - 4);
+		armAsm->Mov(RWARG2, cpuRegs.code);
+		armEmitCall(reinterpret_cast<const void*>(&PineTrace::EEIssue));
+		armReloadEEClobberedPins();
+	}
+#endif
 	const u32 ordinary = s_observing && !delayslot ? cpuRegs.code : 0;
 	if (cpuRegs.code != 0)
 	{
@@ -3867,7 +3882,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 // of JALR's link register after the link write.
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 {
-	if (s_stepping || PineCode::Active() || g_recompilingDelaySlot)
+	if (s_stepping || PineCode::Active() || PineTrace::EEInstructions() || g_recompilingDelaySlot)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
@@ -5505,7 +5520,7 @@ static void recRecompile(const u32 startpc)
 	s_stepping = PineStep::Active(BREAKPOINT_EE);
 	const bool guarded = s_stepping || PineRetire::Guarded() || PineCode::Active();
 	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
-	s_observing = guarded || s_changeWatch || PineRetire::Active();
+	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEInstructions();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
 	s_retireAtExit = s_stepping;
 	const bool debugging = CBreakPoints::HasAnyPoints();

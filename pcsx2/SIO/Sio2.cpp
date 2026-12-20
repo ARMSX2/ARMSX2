@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineTrace.h"
 #include "Host.h"
 #include "IopDma.h"
 #include "IopHw.h"
@@ -472,6 +473,9 @@ void Sio2::Write(u8 data)
 		switch (sioMode)
 		{
 			case SioMode::PAD:
+#ifdef PCSX2_DEVBUILD
+				PineTrace::Probe(TraceLogging.IOP.PAD, "pad port=%u bytes=%u", port, g_Sio2FifoIn.size() + 1);
+#endif
 				this->Pad();
 				break;
 			case SioMode::MULTITAP:
@@ -481,6 +485,9 @@ void Sio2::Write(u8 data)
 				this->Infrared();
 				break;
 			case SioMode::MEMCARD:
+#ifdef PCSX2_DEVBUILD
+				PineTrace::Probe(TraceLogging.IOP.Memcards, "card port=%u bytes=%u", port, g_Sio2FifoIn.size() + 1);
+#endif
 				this->Memcard();
 				break;
 			default:

@@ -3,11 +3,17 @@
 
 #include "harness/EeRecTestHarness.h"
 #include "DebugTools/PineCode.h"
+#include "DebugTools/PineEntry.h"
+#include "DebugTools/PineTrace.h"
+#include "IopThread/IopThreadMode.h"
+#include "VMManager.h"
 #include "Memory.h"
 #include "vtlb.h"
 #include "R5900.h"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <gtest/gtest.h>
 
 using namespace recompiler_tests;
@@ -29,6 +35,73 @@ namespace
 			recCpu.Reset();
 		}
 	};
+
+#if defined(PCSX2_DEVBUILD) && GTEST_HAS_DEATH_TEST
+	void TraceIssuePaths()
+	{
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		PineDebug::Entry::ConfigureRunner(false);
+		EmuConfig.HostFs = EmuConfig.DEV9.EthEnable = EmuConfig.DEV9.HddEnable = false;
+		EmuConfig.AutosaveOnShutdown = false;
+		EmuConfig.AutosaveIntervalMinutes = 0;
+		for (auto& card : EmuConfig.Mcd)
+			card.Enabled = false;
+		IopThread::s_mode = IopThreadMode::Off;
+		constexpr std::string_view names[]{"ee.r5900", "ee.cop1"};
+		for (const bool jit : {false, true})
+		{
+			SCOPED_TRACE(jit);
+			EeRecTestHarness h;
+			h.LoadProgramNoTerm({ADDIU(reg::a0, reg::zero, 1), ee::BEQL(reg::a0, reg::zero, 1),
+				ee::MTC1(reg::zero, 1), ee::MTC1(reg::a0, 2), JR(reg::ra), ADDIU(reg::v0, reg::a0, 2)});
+			ASSERT_TRUE(PineTrace::Begin(names));
+			if (jit)
+				h.RunJitNoDiff();
+			else
+				h.RunInterpOnly();
+			PineTrace::End();
+			const auto events = PineTrace::Events();
+			const u32 offsets[] = {0, 4, 12, 16, 20};
+			ASSERT_GE(events.size(), std::size(offsets));
+			for (size_t i = 0; i < std::size(offsets); ++i)
+			{
+				EXPECT_EQ(events[i].pc, start + offsets[i]);
+				EXPECT_STREQ(PineTrace::Channels()[events[i].channel].name, i == 2 ? "ee.cop1" : "ee.r5900");
+			}
+			// Linked blocks may run the harness's parking loop until the next event check.
+			ASSERT_EQ((events.size() - std::size(offsets)) % 2, 0u);
+			char jump[48];
+			std::snprintf(jump, sizeof(jump), "instruction %08x J", J(park));
+			for (size_t i = std::size(offsets); i < events.size(); ++i)
+			{
+				const bool slot = (i - std::size(offsets)) % 2;
+				ASSERT_EQ(events[i].pc, slot ? park + 4 : park);
+				ASSERT_STREQ(events[i].text, slot ? "instruction 00000000 SLL" : jump);
+				ASSERT_STREQ(PineTrace::Channels()[events[i].channel].name, "ee.r5900");
+			}
+			EXPECT_EQ(h.GetGprJit(reg::v0), 3u);
+			PineTrace::Reset();
+		}
+	}
+
+	TEST_F(EeCode, InstructionTraceSkipsAnnulledSlotAndIncludesReturnSlot)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(
+			{
+				TraceIssuePaths();
+				const auto* result = ::testing::UnitTest::GetInstance()->current_test_info()->result();
+				for (int i = 0; i < result->total_part_count(); ++i)
+				{
+					const auto& part = result->GetTestPartResult(i);
+					if (part.failed())
+						std::fprintf(stderr, "line %d %s\n", part.line_number(), part.message());
+				}
+				std::_Exit(::testing::Test::HasFailure() ? 1 : 0);
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+#endif
 
 	TEST_F(EeCode, WarmDirectPredecessorSurvivesEditAndUndoThroughAlias)
 	{

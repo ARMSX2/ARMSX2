@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineTrace.h"
 #include "GSPace.h"
 #include "Hardware.h"
 #include "MTVU.h"
@@ -188,6 +189,9 @@ static bool QuickDmaExec( void (*func)(), u32 mem)
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#ifdef PCSX2_DEVBUILD
+		PineTrace::Probe(TraceLogging.EE.DMAC, "resume channel=%d", ChannelNumber(mem));
+#endif
 		func();
 		ret = true;
 	}
@@ -320,10 +324,16 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#ifdef PCSX2_DEVBUILD
+		PineTrace::Probe(TraceLogging.EE.DMAC, "start channel=%d", ChannelNumber(mem));
+#endif
 		func();
 	}
 	else if (reg.chcr.STR)
 	{
+#ifdef PCSX2_DEVBUILD
+		PineTrace::Probe(TraceLogging.EE.DMAC, "queue channel=%d", ChannelNumber(mem));
+#endif
 		//DevCon.Warning(L"32bit %s DMA Start while DMAC Disabled\n", ChcrName(mem));
 		QueuedDMA._u16 |= (1 << ChannelNumber(mem)); //Queue the DMA up to be started then the DMA's are Enabled and or the Suspend is lifted
 	} //else QueuedDMA._u16 &~= (1 << ChannelNumber(mem)); //

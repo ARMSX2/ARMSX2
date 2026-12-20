@@ -5,6 +5,14 @@
 #include "R3000A.h"
 #include "IopMem.h"
 
+#ifdef PCSX2_DEVBUILD
+#include "DebugTools/Debug.h"
+#include "DebugTools/PineTrace.h"
+#define TRACE_GTE(name) PineTrace::Probe(TraceLogging.IOP.COP2, name " word=%08x", psxRegs.code)
+#else
+#define TRACE_GTE(name) ((void)0)
+#endif
+
 #include "common/BitUtils.h"
 #ifdef GTE_DUMP
 #define G_OP(name,delay) fprintf(gteLog, "* : %08X : %02d : %s\n", psxRegs.code, delay, name);
@@ -201,30 +209,36 @@ __inline void MTC2(unsigned long value, int reg) {
 }
 
 void gteMFC2() {
+	TRACE_GTE("MFC2");
 	if (!_Rt_) return;
 	psxRegs.GPR.r[_Rt_] = MFC2(_Rd_);
 }
 
 void gteCFC2() {
+	TRACE_GTE("CFC2");
 	if (!_Rt_) return;
 	psxRegs.GPR.r[_Rt_] = psxRegs.CP2C.r[_Rd_];
 }
 
 void gteMTC2() {
+	TRACE_GTE("MTC2");
 	MTC2(psxRegs.GPR.r[_Rt_], _Rd_);
 }
 
 void gteCTC2() {
+	TRACE_GTE("CTC2");
 	psxRegs.CP2C.r[_Rd_] = psxRegs.GPR.r[_Rt_];
 }
 
 #define _oB_ (psxRegs.GPR.r[_Rs_] + _Imm_)
 
 void gteLWC2() {
+	TRACE_GTE("LWC2");
 	MTC2(iopMemRead32(_oB_), _Rt_);
 }
 
 void gteSWC2() {
+	TRACE_GTE("SWC2");
 	iopMemWrite32(_oB_, MFC2(_Rt_));
 }
 
@@ -587,6 +601,7 @@ gteMAC3 = NC_OVERFLOW3(((signed long)(gteR31*gteVX0 + gteR32*gteVY0 + gteR33*gte
 
 
 void gteRTPS() {
+	TRACE_GTE("RTPS");
 	//	double SSX0,SSY0,SSZ0;
 	//	double SZ;
 	//	double DSZ;
@@ -710,6 +725,7 @@ void gteRTPS() {
 }
 
 void gteRTPT() {
+	TRACE_GTE("RTPT");
 	//	double SSX0,SSY0,SSZ0;
 	//	double SZ;
 	//	double DSZ;
@@ -934,6 +950,7 @@ void gteRTPT() {
 }
 
 void gteMVMVA() {
+	TRACE_GTE("MVMVA");
 	//	double SSX, SSY, SSZ;
 	s64 SSX, SSY, SSZ;
 
@@ -1012,6 +1029,7 @@ void gteMVMVA() {
 }
 
 void gteNCLIP() {
+	TRACE_GTE("NCLIP");
 #ifdef GTE_DUMP
 	static int sample = 0; sample++;
 #endif
@@ -1060,6 +1078,7 @@ void gteNCLIP() {
 }
 
 void gteAVSZ3() {
+	TRACE_GTE("AVSZ3");
 	//	unsigned long SS;
 	//	double SZ1,SZ2,SZ3;
 	//	double ZSF3;
@@ -1125,6 +1144,7 @@ void gteAVSZ3() {
 }
 
 void gteAVSZ4() {
+	TRACE_GTE("AVSZ4");
 	//	unsigned long SS;
 	//	double SZ0,SZ1,SZ2,SZ3;
 	//	double ZSF4;
@@ -1190,6 +1210,7 @@ void gteAVSZ4() {
 }
 
 void gteSQR() {
+	TRACE_GTE("SQR");
 	//double SSX0,SSY0,SSZ0;
 #ifdef GTE_DUMP
 	static int sample = 0; sample++;
@@ -1381,6 +1402,7 @@ gteMAC3 = (long)(gteB*gte_BBLT*16); \
 
 
 void gteNCCS() {
+	TRACE_GTE("NCCS");
 	//	double RR0,GG0,BB0;
 	//	double t1, t2, t3;
 	//	double gte_LL1, gte_LL2, gte_LL3;
@@ -1462,6 +1484,7 @@ void gteNCCS() {
 }
 
 void gteNCCT() {
+	TRACE_GTE("NCCT");
 	//	double RR0,GG0,BB0;
 	//	double t1, t2, t3;
 	//	double gte_LL1, gte_LL2, gte_LL3;
@@ -1610,6 +1633,7 @@ gteMAC3 = (long)(gte_BB0 << 4);
 	gteMAC3 = (long)((gte_BB0 + (((s64)gteIR0 * F12limA3S((s64)(gteBFC << 8) - gte_BB0)) >> 12)) >> 8);
 
 void gteNCDS() {
+	TRACE_GTE("NCDS");
 	/*	double tRLT,tRRLT;
 	double tGLT,tGGLT;
 	double tBLT,tBBLT;
@@ -1734,6 +1758,7 @@ void gteNCDS() {
 }
 
 void gteNCDT() {
+	TRACE_GTE("NCDT");
 	/*double tRLT,tRRLT;
 	double tGLT,tGGLT;
 	double tBLT,tBBLT;
@@ -1950,6 +1975,7 @@ void gteNCDT() {
 #define	gteD3	(*(short *)&gteR33)
 
 void gteOP() {
+	TRACE_GTE("OP");
 	//	double SSX0=0,SSY0=0,SSZ0=0;
 #ifdef GTE_DUMP
 	static int sample = 0; sample++;
@@ -2046,6 +2072,7 @@ void gteOP() {
 }
 
 void gteDCPL() {
+	TRACE_GTE("DCPL");
 	//	unsigned long C,R,G,B;
 #ifdef GTE_DUMP
 	static int sample = 0; sample++;
@@ -2143,6 +2170,7 @@ void gteDCPL() {
 }
 
 void gteGPF() {
+	TRACE_GTE("GPF");
 	//	double ipx, ipy, ipz;
 	//	s32 ipx, ipy, ipz;
 
@@ -2245,6 +2273,7 @@ void gteGPF() {
 }
 
 void gteGPL() {
+	TRACE_GTE("GPL");
 	//   double IPX=0,IPY=0,IPZ=0;
 	//    unsigned long C,R,G,B;
 #ifdef GTE_DUMP
@@ -2378,6 +2407,7 @@ gteMAC3 = (long)BB0; \
 }
 */
 void gteDPCS() {
+	TRACE_GTE("DPCS");
 	//	unsigned long C,R,G,B;
 	//	double RR0,GG0,BB0;
 #ifdef GTE_DUMP
@@ -2459,6 +2489,7 @@ void gteDPCS() {
 }
 
 void gteDPCT() {
+	TRACE_GTE("DPCT");
 	//	unsigned long C,R,G,B;
 	//	double RR0,GG0,BB0;
 #ifdef GTE_DUMP
@@ -2638,6 +2669,7 @@ gteB2 = limB3(gteMAC3 / 16.0f); gteCODE2 = gteCODE;*/
 	gteMAC3 = F12limA3U(gteBBK + ((gteLB1*gte_LL1 + gteLB2*gte_LL2 + gteLB3*gte_LL3) >> 12));
 
 void gteNCS() {
+	TRACE_GTE("NCS");
 	//	double RR0,GG0,BB0;
 	s32 gte_LL1, gte_LL2, gte_LL3;
 	//	s32 RR0,GG0,BB0;
@@ -2721,6 +2753,7 @@ void gteNCS() {
 }
 
 void gteNCT() {
+	TRACE_GTE("NCT");
 	//	double RR0,GG0,BB0;
 	s32 gte_LL1, gte_LL2, gte_LL3;
 	//	s32 RR0,GG0,BB0;
@@ -2822,6 +2855,7 @@ void gteNCT() {
 }
 
 void gteCC() {
+	TRACE_GTE("CC");
 	//	double RR0,GG0,BB0;
 	s32 RR0, GG0, BB0;
 	//	double t1,t2,t3;
@@ -2925,6 +2959,7 @@ void gteCC() {
 }
 
 void gteINTPL() { //test opcode
+	TRACE_GTE("INTPL");
 #ifdef GTE_DUMP
 	static int sample = 0; sample++;
 #endif
@@ -3017,6 +3052,7 @@ void gteINTPL() { //test opcode
 }
 
 void gteCDP() { //test opcode
+	TRACE_GTE("CDP");
 	double RR0, GG0, BB0;
 	//	s32 RR0,GG0,BB0;
 #ifdef GTE_DUMP

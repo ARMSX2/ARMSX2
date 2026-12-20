@@ -5,6 +5,7 @@
 
 #include "common/Pcsx2Types.h"
 
+#include <atomic>
 #include <span>
 #include <string_view>
 
@@ -44,6 +45,23 @@ namespace PineTrace
 	void Reset();
 
 #ifdef PCSX2_DEVBUILD
+	// Additional numeric diagnostics do not enable the application's log sink.
+	template <typename Log, size_t N, typename... T>
+	inline void Probe(const Log& log, const char (&format)[N], T... args)
+	{
+		if (const u32 ticket = log.capture.load(std::memory_order_acquire)) [[unlikely]]
+		{
+			const typename Log::Field fields[] = {Log::Argument(args)..., {}};
+			log.Record(ticket, format, fields, sizeof...(args));
+		}
+	}
+
+	// CPU owner only. Reset compiled translations when changing the selection.
+	inline u8 ee_mask = 0;
+	inline bool EEInstructions() { return ee_mask != 0; }
+	bool ObserveEE(u32 word);
+	void EEIssue(u32 pc, u32 word);
+
 	enum class DiscCommand
 	{
 		CD,
@@ -53,5 +71,7 @@ namespace PineTrace
 
 	void ConsoleByte(bool iop, u8 value);
 	void DiscRead(DiscCommand command, u32 sector, u32 blocks, u32 size, u32 speed, bool cav);
+#else
+	inline constexpr bool EEInstructions() { return false; }
 #endif
 } // namespace PineTrace

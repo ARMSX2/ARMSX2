@@ -10,6 +10,7 @@
 #include "IopThread/IopThreadMode.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "R5900OpcodeTables.h"
 #include "VMManager.h"
 
 #include <algorithm>
@@ -27,6 +28,7 @@ namespace PineTrace
 	{
 		std::atomic<u32> s_console[2]{};
 		std::atomic<u32> s_disc{};
+		std::atomic<u32> s_core{}, s_cop1{};
 
 		struct Source
 		{
@@ -41,33 +43,33 @@ namespace PineTrace
 		const Source sources[] = {
 			{"ee.bios", &TraceLogging.EE.Bios, "Syscall numbers only. No guest descriptors."},
 			{"ee.memory", &TraceLogging.EE.Memory, "Uninstalled and unknown memory handlers, plus IOP SIF register diagnostics."},
-			{"ee.giftag", nullptr, "No active GIF tag logger."},
+			{"ee.giftag", &TraceLogging.EE.GIFtag, "Accepted path tags. Decoded format and counts only."},
 			{"ee.vifcode", &TraceLogging.EE.VIFcode, "VIF command log pass."},
 			{"ee.mskpath3", &TraceLogging.EE.MSKPATH3, "ARM64 VIF compiler row mask setup only. No runtime path masking."},
-			{"ee.r5900", nullptr, "Instruction logging compiled out. Unknown opcode diagnostics excluded."},
+			{"ee.r5900", nullptr, "EE issue sites excluding coprocessors and CACHE. Sampled cycles, no retirement proof.", &s_core},
 			{"ee.cop0", &TraceLogging.EE.COP0, "TLB and selected debug register operations."},
-			{"ee.cop1", nullptr, "No COP1 trace producer."},
+			{"ee.cop1", nullptr, "EE COP1, LWC1 and SWC1 issue sites. Sampled cycles, no retirement proof.", &s_cop1},
 			{"ee.cop2", &TraceLogging.EE.COP2, "VU helper diagnostics only. No compiled instruction stream."},
 			{"ee.cache", &TraceLogging.EE.Cache, "Interpreter cache simulation. Host addresses suppressed."},
 			{"ee.knownhw", &TraceLogging.EE.KnownHw, "Named hardware handler accesses, subject to register filters."},
 			{"ee.unknownhw", &TraceLogging.EE.UnknownHw, "Unmatched hardware handler accesses, subject to register filters."},
 			{"ee.dmahw", &TraceLogging.EE.DMAhw, "DMA register and transfer diagnostics."},
 			{"ee.ipu", &TraceLogging.EE.IPU, "Image processing commands, FIFOs and DMA."},
-			{"ee.dmac", nullptr, "No separate controller logger. DMA diagnostics use ee.dmahw."},
+			{"ee.dmac", &TraceLogging.EE.DMAC, "Channel start, queue and resume decisions. No transfer payload."},
 			{"ee.counters", &TraceLogging.EE.Counters, "Counter registers and gate transitions."},
 			{"ee.spr", &TraceLogging.EE.SPR, "Scratchpad DMA and FIFO diagnostics."},
 			{"ee.vif", &TraceLogging.EE.VIF, "VIF FIFO, unpack and transfer diagnostics, including compiler messages."},
 			{"ee.gif", &TraceLogging.EE.GIF, "GIF transfers and graphics register handlers."},
 			{"iop.bios", &TraceLogging.IOP.Bios, "Interpreter IRX import indices and arguments. Dynamic names suppressed."},
-			{"iop.memcards", nullptr, "No card logger. Storage disabled in the runner."},
-			{"iop.pad", nullptr, "No pad trace producer."},
+			{"iop.memcards", &TraceLogging.IOP.Memcards, "SIO2 card requests, including absent cards. Storage stays disabled."},
+			{"iop.pad", &TraceLogging.IOP.PAD, "SIO2 pad requests by port and byte count. No button or response data."},
 			{"iop.r3000a", &TraceLogging.IOP.R3000A, "Interpreter dispatch words, branch and exception diagnostics."},
-			{"iop.cop2", nullptr, "No IOP COP2 trace producer."},
+			{"iop.cop2", &TraceLogging.IOP.COP2, "Geometry engine helper entry including transfers. No operand values."},
 			{"iop.memory", &TraceLogging.IOP.Memory, "Selected failing accesses only."},
 			{"iop.knownhw", &TraceLogging.IOP.KnownHw, "Named register accesses. Disc data suppressed."},
 			{"iop.unknownhw", &TraceLogging.IOP.UnknownHw, "Unmatched register accesses."},
 			{"iop.dmahw", &TraceLogging.IOP.DMAhw, "Selected DMA channels."},
-			{"iop.dmac", nullptr, "No separate controller logger. DMA diagnostics use iop.dmahw."},
+			{"iop.dmac", &TraceLogging.IOP.DMAC, "DMA interrupt checks, including masked requests and bank polls."},
 			{"iop.counters", &TraceLogging.IOP.Counters, "Timer registers and interrupts."},
 			{"iop.cdvd", &TraceLogging.IOP.CDVD, "Command, status and sector diagnostics. No keys or parameter streams."},
 			{"iop.mdec", &TraceLogging.IOP.MDEC, "Motion decoder registers and DMA. No extra data reads."},
@@ -87,6 +89,14 @@ namespace PineTrace
 			return "notBuilt";
 #else
 			const TraceLog* log = source.log;
+			if (source.direct == &s_core || source.direct == &s_cop1)
+			{
+#ifdef ARCH_ARM64
+				if (Cpu == &recCpu)
+					return nullptr;
+#endif
+				return Cpu == &intCpu ? nullptr : "interpreterOnly";
+			}
 			if (!log)
 				return source.direct ? nullptr : "noProducer";
 #ifndef ARCH_ARM64
@@ -337,6 +347,49 @@ namespace PineTrace
 	} // namespace
 
 #ifdef PCSX2_DEVBUILD
+	static u8 InstructionClass(u32 word)
+	{
+		switch (word >> 26)
+		{
+			case 0x11: // COP1, LWC1, SWC1
+			case 0x31:
+			case 0x39:
+				return 2;
+			case 0x10: // COP0, COP2, COP3, CACHE, LQC2, SQC2
+			case 0x12:
+			case 0x13:
+			case 0x2f:
+			case 0x36:
+			case 0x3e:
+				return 0;
+			default:
+				return 1;
+		}
+	}
+
+	bool ObserveEE(u32 word)
+	{
+		return (ee_mask & InstructionClass(word)) != 0;
+	}
+
+	void EEIssue(u32 pc, u32 word)
+	{
+		const u8 type = InstructionClass(word);
+		if (!(type & ee_mask))
+			return;
+		const auto& source = type == 1 ? s_core : s_cop1;
+		std::lock_guard lock(s_mutex);
+		const u32 ticket = source.load(std::memory_order_relaxed);
+		if (!ticket || std::this_thread::get_id() != s_owner)
+			return;
+		if (Event* event = Reserve(ticket - s_ticket))
+		{
+			event->pc = pc;
+			std::snprintf(event->text, sizeof(event->text), "instruction %08x %.16s", word,
+				R5900::GetInstruction(word).Name);
+		}
+	}
+
 	void ConsoleByte(bool iop, u8 value)
 	{
 		const u32 ticket = s_console[iop].load(std::memory_order_acquire);
@@ -429,6 +482,7 @@ namespace PineTrace
 		for (u32 i = 0; i < source_count; ++i)
 			if (s_counts[i].selected)
 				Subscription(sources[i]).store(s_ticket + i, std::memory_order_release);
+		ee_mask = (s_core.load(std::memory_order_relaxed) ? 1 : 0) | (s_cop1.load(std::memory_order_relaxed) ? 2 : 0);
 		return true;
 #else
 		return false;
@@ -446,6 +500,7 @@ namespace PineTrace
 		if (!s_active)
 			return;
 		std::lock_guard lock(s_mutex);
+		ee_mask = 0;
 		for (size_t i = 0; i < std::size(s_lines); ++i)
 		{
 			if (s_lines[i].length)

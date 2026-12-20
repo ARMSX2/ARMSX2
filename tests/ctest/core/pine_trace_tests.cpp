@@ -5,16 +5,24 @@
 
 #include "DebugTools/Debug.h"
 #include "DebugTools/PineEntry.h"
+#include "Gif_Unit.h"
+#include "IopGte.h"
+#include "IopHw.h"
 #include "IopMem.h"
 #include "IopThread/IopThreadMode.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "SIO/Pad/Pad.h"
+#include "SIO/Sio.h"
+#include "SIO/Sio2.h"
 #include "VMManager.h"
+#include "common/MemorySettingsInterface.h"
 #include "ps2/HwInternal.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <thread>
 
@@ -174,7 +182,8 @@ namespace
 	void Exclusions()
 	{
 		constexpr std::string_view valid[]{"ee.counters"};
-		constexpr std::string_view missing[]{"ee.cop1"};
+		EmuConfig.Cpu.Recompiler.EnableEECache = false;
+		constexpr std::string_view missing[]{"ee.cache"};
 		constexpr std::string_view unknown[]{"ee.unknown"};
 		constexpr std::string_view duplicate[]{"iop.bios", "iop.bios"};
 		EXPECT_FALSE(Begin(missing));
@@ -233,6 +242,14 @@ namespace
 			CDVD_LOG("Buffering sector");
 			MDEC_LOG("iop.mdec");
 			SIF_LOG("misc.sif");
+			GifTagLog("ee.giftag");
+			macTrace(EE.DMAC)("ee.dmac");
+			MEMCARDS_LOG("iop.memcards");
+			macTrace(IOP.PAD)("iop.pad");
+			macTrace(IOP.COP2)("iop.cop2");
+			macTrace(IOP.DMAC)("iop.dmac");
+			EEIssue(0x1000, 0x24020001);
+			EEIssue(0x1004, 0x44840800);
 			for (const char value : std::string_view("OK\n"))
 			{
 				ConsoleByte(false, value);
@@ -251,7 +268,11 @@ namespace
 				expected = "eeCycle=22 OK";
 			if (name[0] == "iop.disc")
 				expected = "eeCycle=22 CDRead sector=1 blocks=2 size=2048 speed=4x CLV";
-			EXPECT_STREQ(Events()[0].text, expected);
+			if (name[0] == "ee.r5900" || name[0] == "ee.cop1")
+				EXPECT_TRUE(std::string_view(Events()[0].text).starts_with(
+					name[0] == "ee.r5900" ? "instruction 24020001 " : "instruction 44840800 "));
+			else
+				EXPECT_STREQ(Events()[0].text, expected);
 			EXPECT_EQ(Counts()[i].seen, 1u);
 			EXPECT_TRUE(Counts()[i].selected);
 		}
@@ -410,6 +431,91 @@ namespace
 		EXPECT_FALSE(EmuConfig.CdvdVerboseReads);
 	}
 
+	void TagAcceptance()
+	{
+		constexpr std::string_view names[]{"ee.giftag"};
+		ASSERT_TRUE(Begin(names));
+		Gif_Path path;
+		path.Init(GIF_PATH_2, 256, 32);
+		std::memset(path.buffer, 0, 32);
+		path.buffer[0] = 1;
+		path.buffer[1] = 0x80;
+		path.buffer[7] = 0x10;
+		bool done = false;
+		path.curSize = 16;
+		path.ExecuteGSPacket(done);
+		ASSERT_FALSE(done);
+		path.curSize = 32;
+		path.ExecuteGSPacket(done);
+		ASSERT_TRUE(done);
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_STREQ(Events()[0].text, "path=2 format=0 loops=1 regs=1 eop=1");
+	}
+
+	void DmaAndGeometry()
+	{
+		constexpr std::string_view names[]{"ee.dmac", "iop.dmac", "iop.cop2"};
+		ASSERT_TRUE(Begin(names));
+		hwWrite32<0x08>(D0_CHCR, 0x100);
+		psxDmaInterrupt(4);
+		psxDmaInterrupt2(0);
+		psxRegs.code = 0x48c20800;
+		psxRegs.GPR.r[2] = 77;
+		gteCTC2();
+		End();
+		ASSERT_EQ(Events().size(), 4u);
+		EXPECT_STREQ(Events()[0].text, "queue channel=0");
+		EXPECT_STREQ(Events()[1].text, "interrupt check bank=1 index=4");
+		EXPECT_STREQ(Events()[2].text, "interrupt check bank=2 index=0");
+		EXPECT_STREQ(Events()[3].text, "CTC2 word=48c20800");
+		EXPECT_EQ(psxRegs.CP2C.r[1], 77u);
+	}
+
+	void SerialRequests()
+	{
+		constexpr std::string_view names[]{"iop.memcards", "iop.pad"};
+		Pad::LoadConfig(MemorySettingsInterface{});
+		mcds[0][0].autoEjectTicks = 1;
+		g_Sio2.SetCmd(0, 2 << 8);
+		g_Sio2.SetCmd(1, 2 << 8);
+		ASSERT_TRUE(Begin(names));
+		g_Sio2.Write(0x01);
+		g_Sio2.Write(0x42);
+		g_Sio2.Write(0x81);
+		g_Sio2.Write(0x5a);
+		End();
+		ASSERT_EQ(Events().size(), 2u);
+		EXPECT_STREQ(Events()[0].text, "pad port=0 bytes=2");
+		EXPECT_STREQ(Events()[1].text, "card port=0 bytes=2");
+		EXPECT_FALSE(EmuConfig.Mcd[0].Enabled);
+	}
+
+	void InstructionClasses()
+	{
+		constexpr std::string_view names[]{"ee.r5900", "ee.cop1"};
+		ASSERT_TRUE(Begin(names, 4));
+		EXPECT_TRUE(EEInstructions());
+		EEIssue(0x1000, 0x40026000); // MFC0
+		EEIssue(0x1004, 0x48020000); // QMFC2
+		EEIssue(0x1008, 0xbc000000); // CACHE
+		EEIssue(0x100c, 0xd8000000); // LQC2
+		EEIssue(0x1010, 0x24020001); // ADDIU
+		EEIssue(0x1014, 0x44840800); // MTC1
+		EEIssue(0x1018, 0xc4000000); // LWC1
+		EEIssue(0x101c, 0xe4000000); // SWC1
+		EEIssue(0x1020, 0);
+		End();
+		EXPECT_FALSE(EEInstructions());
+		ASSERT_EQ(Events().size(), 4u);
+		for (const Event& event : Events())
+		{
+			EXPECT_EQ(event.pc, 0x100c + event.sequence * 4);
+			EXPECT_STREQ(Channels()[event.channel].name, event.sequence == 1 ? "ee.r5900" : "ee.cop1");
+		}
+		EXPECT_EQ(Counts()[Events()[0].channel].dropped, 1u);
+	}
+
 	void Exercise(void (*check)())
 	{
 		Prepare();
@@ -479,6 +585,26 @@ namespace
 	TEST(PineTrace, VerboseDiscRequestsCarryMetadataWithoutEnablingTheSink)
 	{
 		EXPECT_EXIT(Exercise(VerboseReads), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, DefersIncompleteGraphicsTagsUntilAccepted)
+	{
+		EXPECT_EXIT(Exercise(TagAcceptance), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, CapturesDmaRequestsAndGeometryHelpers)
+	{
+		EXPECT_EXIT(Exercise(DmaAndGeometry), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, SerialRequestsExcludePadAndCardPayloads)
+	{
+		EXPECT_EXIT(Exercise(SerialRequests), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, InstructionClassesExcludeOtherCoprocessorsAndCache)
+	{
+		EXPECT_EXIT(Exercise(InstructionClasses), ::testing::ExitedWithCode(0), "");
 	}
 #endif
 } // namespace
