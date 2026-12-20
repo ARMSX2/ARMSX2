@@ -33,6 +33,10 @@ namespace PineDebug
 	void CheckPolicy();
 
 	// One request at a time per connection. An empty reply means PINE failure.
+	inline constexpr unsigned StandardConnections = 6;
+	inline constexpr unsigned ControlConnections = 2;
+	bool CanAuthenticate();
+	bool Authenticated(uint64_t peer);
 	std::string Request(uint64_t peer, std::string_view json);
 	void Disconnect(uint64_t peer);
 	void Tick(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());

@@ -865,28 +865,33 @@ namespace PINEServer
 		return true;
 	}
 
-	static void ClientLoop(Socket socket, uint64_t peer)
+	static void ClientLoop(Socket socket, uint64_t peer, bool reserved)
 	{
 		Threading::SetNameOfCurrentThread("PINE Client");
 		bool first = true;
 		while (!s_end.load())
 		{
 			std::array<u8, 4> header;
-			auto deadline = Clock::now() + (first ? 5s : 5min);
-			first = false;
-			if (!Transfer(socket, header, false, deadline, true))
+			// A reserved connection gets one second for the entire initial frame.
+			auto deadline = Clock::now() + (reserved ? (first ? 1s : 30s) : (first ? 5s : 5min));
+			if (!Transfer(socket, header, false, deadline, !reserved || !first))
 				break;
+			first = false;
 			const uint64_t length = Read(header);
-			if (length < 4 || length > MaxRequest)
+			if (length < 4 || length > MaxRequest || (reserved && (length < 7 || length > 6 + MaxJson)))
 				break;
 			Bytes input(length - 4);
-			if (!Transfer(socket, input, false, deadline))
+			if (!Transfer(socket, input, false, deadline) || (reserved && input.front() != MsgDebug))
 				break;
 
 			Bytes reply = Dispatch(socket, peer, std::move(input));
 			deadline = Clock::now() + 2s;
 			if (!Transfer(socket, reply, true, deadline))
 				break;
+#ifdef ENABLE_PINE_DEBUGGER
+			if (reserved && !PineDebug::Authenticated(peer))
+				break;
+#endif
 		}
 #ifdef ENABLE_PINE_DEBUGGER
 		PineDebug::Disconnect(peer);
@@ -902,7 +907,11 @@ namespace PINEServer
 			std::thread thread;
 			std::atomic_bool finished{true};
 		};
-		std::array<Client, 6> clients;
+#ifdef ENABLE_PINE_DEBUGGER
+		std::array<Client, PineDebug::StandardConnections + PineDebug::ControlConnections> clients;
+#else
+		std::array<Client, PineDebug::StandardConnections> clients;
+#endif
 		static uint64_t next_id = 1;
 #ifdef ENABLE_PINE_DEBUGGER
 		auto tick = Clock::now();
@@ -922,6 +931,13 @@ namespace PINEServer
 			if (socket == PINE_INVALID_SOCKET)
 				continue;
 			auto slot = std::find_if(clients.begin(), clients.end(), [](const Client& client) { return client.finished.load(); });
+			// Keep the existing pool intact even when all peers are in mid-packet.
+			// Allocate overflow workers only for a staged grant or an active controller.
+			const bool reserved = slot >= clients.begin() + PineDebug::StandardConnections;
+#ifdef ENABLE_PINE_DEBUGGER
+			if (reserved && slot != clients.end() && !PineDebug::CanAuthenticate())
+				slot = clients.end();
+#endif
 			if (slot == clients.end() || !Configure(socket))
 			{
 				Close(socket);
@@ -930,8 +946,8 @@ namespace PINEServer
 			if (slot->thread.joinable())
 				slot->thread.join();
 			slot->finished.store(false);
-			slot->thread = std::thread([socket, slot, peer = next_id++]() {
-				ClientLoop(socket, peer);
+			slot->thread = std::thread([socket, slot, reserved, peer = next_id++]() {
+				ClientLoop(socket, peer, reserved);
 				slot->finished.store(true);
 			});
 		}

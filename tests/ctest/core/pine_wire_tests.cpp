@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "BuildVersion.h"
+#include "DebugTools/PineSession.h"
 #include "PINE.h"
 #include "PineWire.h"
 #include "StubHostTasks.h"
 #include "SIO/Pad/PadScript.h"
+#include "VMManager.h"
 #include "common/ScopedGuard.h"
 
 #include <gtest/gtest.h>
@@ -18,6 +20,7 @@
 #include <thread>
 
 #ifdef __linux__
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -242,6 +245,185 @@ namespace
 		Expect(slow, version);
 		Send(slow, {100, 0, 0, 0, 7});
 	}
+
+#if defined(ENABLE_PINE_DEBUGGER) && defined(PCSX2_RECOMPILER_TESTS)
+	class PineSocketPressure : public PineSocket
+	{
+	protected:
+		std::string directory;
+		std::string path;
+		const std::string keys = "\"instance\":\"" + std::string(32, 'a') + "\",\"key\":\"" + std::string(64, 'b') + "\"";
+
+		static void Debug(int fd, const std::string& body)
+		{
+			Bytes packet;
+			PineWire::Append(packet, 6 + body.size(), 4);
+			packet.insert(packet.end(), {0x1e, 1});
+			packet.insert(packet.end(), body.begin(), body.end());
+			Send(fd, packet);
+		}
+
+		static void ExpectHello(int fd)
+		{
+			std::array<uint8_t, 6> header;
+			ASSERT_EQ(recv(fd, header.data(), header.size(), MSG_WAITALL), 6);
+			ASSERT_EQ(header[4], 0);
+			ASSERT_EQ(header[5], 1);
+			const auto size = PineWire::Read(PineWire::View(header).first(4));
+			ASSERT_GT(size, 6u);
+			ASSERT_LE(size, 6u + PineWire::MaxJson);
+			std::string reply(size - 6, '\0');
+			ASSERT_EQ(recv(fd, reply.data(), reply.size(), MSG_WAITALL), static_cast<ssize_t>(reply.size()));
+			EXPECT_NE(reply.find(R"("ok":true)"), std::string::npos) << reply;
+			EXPECT_NE(reply.find(R"("role":"control")"), std::string::npos) << reply;
+		}
+
+		void SetUp() override
+		{
+			char pattern[] = "/tmp/pine-pressure-XXXXXX";
+			ASSERT_NE(mkdtemp(pattern), nullptr);
+			directory = pattern;
+			path = directory + "/pine-debug.json";
+			PineDebug::SetPrivateDirectory(directory);
+			VMManager::Internal::SetStateForTests(VMState::Paused);
+			PineSocket::SetUp();
+			for (int i = 0; i < 6; ++i)
+			{
+				const int fd = Connect();
+				ASSERT_GE(fd, 0);
+				Send(fd, {5, 0, 0, 0, 8});
+				Expect(fd, Version());
+				// Also fill the session's table of connection sequence numbers.
+				Debug(fd, R"({"i":1,"op":"info"})");
+				Expect(fd, PineWire::DebugReply(R"({"i":1,"ok":false,"error":"denied","effect":"none"})"));
+				Send(fd, {5, 0});
+			}
+		}
+
+		void TearDown() override
+		{
+			PineSocket::TearDown();
+			PineDebug::Invalidate();
+			PineDebug::SetPrivateDirectory({});
+			VMManager::Internal::SetStateForTests(VMState::Shutdown);
+			if (!directory.empty())
+			{
+				unlink(path.c_str());
+				rmdir(directory.c_str());
+			}
+		}
+
+		void Provision()
+		{
+			const auto text = "{" + keys + "}";
+			const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+			ASSERT_GE(fd, 0);
+			EXPECT_EQ(write(fd, text.data(), text.size()), static_cast<ssize_t>(text.size()));
+			EXPECT_EQ(close(fd), 0);
+		}
+	};
+
+	TEST_F(PineSocketPressure, FullLegacyPoolStillAdmitsDebuggerFrames)
+	{
+		uint8_t byte;
+		const int absent = Connect();
+		ASSERT_GE(absent, 0);
+		ASSERT_EQ(recv(absent, &byte, 1, 0), 0);
+		Provision();
+		const std::string hello = R"({"i":1,"op":"hello",)" + keys + "}";
+		const int fresh = Connect();
+		ASSERT_GE(fresh, 0);
+		Debug(fresh, hello);
+		auto tasks = WaitForWork();
+		ASSERT_EQ(tasks.size(), 1u);
+		tasks.front().function();
+		ExpectHello(fresh);
+		const int second = Connect();
+		ASSERT_GE(second, 0);
+		Debug(second, hello);
+		ExpectHello(second);
+		const int extra = Connect();
+		ASSERT_GE(extra, 0);
+		EXPECT_EQ(recv(extra, &byte, 1, 0), 0);
+		for (int i = 0; i < 6; ++i)
+		{
+			Send(clients[i], {0, 0, 8});
+			Expect(clients[i], Version());
+		}
+		Debug(second, R"({"i":2,"op":"ping"})");
+		Expect(second, PineWire::DebugReply(R"({"i":2,"ok":true,"leaseMs":30000})"));
+		Debug(fresh, R"({"i":2,"op":"pause","n":1})");
+		auto pause = WaitForWork();
+		ASSERT_EQ(pause.size(), 1u);
+		Debug(second, R"({"i":3,"op":"cancel","target":1,"request":{"op":"pause","n":1}})");
+		Expect(second, PineWire::DebugReply(R"({"i":3,"ok":true,"status":"requested"})"));
+		Expect(fresh, PineWire::DebugReply(R"({"i":2,"next":2,"n":1,"ok":false,"error":"cancelled","effect":"none"})"));
+		for (int fd : {fresh, second})
+		{
+			ASSERT_EQ(shutdown(fd, SHUT_WR), 0);
+			ASSERT_EQ(recv(fd, &byte, 1, 0), 0);
+		}
+		PineDebug::Tick(std::chrono::steady_clock::now() + std::chrono::seconds(6));
+		auto cleanup = WaitForWork();
+		ASSERT_EQ(cleanup.size(), 1u);
+		cleanup.front().function();
+		pause.front().function();
+		const int recovery = Connect();
+		ASSERT_GE(recovery, 0);
+		Debug(recovery, hello);
+		ExpectHello(recovery);
+		Debug(recovery, R"({"i":2,"op":"result","target":1,"request":{"op":"pause","n":1}})");
+		Expect(recovery, PineWire::DebugReply(
+			R"({"i":2,"ok":true,"status":"done","reply":{"n":1,"ok":false,"error":"cancelled","effect":"none"}})"));
+		Debug(recovery, R"({"i":3,"op":"ping"})");
+		Expect(recovery, PineWire::DebugReply(R"({"i":3,"ok":false,"error":"expired","effect":"none"})"));
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+	}
+
+	TEST_F(PineSocketPressure, StagedGrantReturnsBusyWithoutBreakingLegacyAdmission)
+	{
+		Provision();
+		Send(clients[0], {0, 0, 0x0f});
+		auto legacy = WaitForWork();
+		ASSERT_EQ(legacy.size(), 1u);
+		const int fresh = Connect();
+		ASSERT_GE(fresh, 0);
+		Debug(fresh, R"({"i":1,"op":"hello",)" + keys + "}");
+		Expect(fresh, PineWire::DebugReply(R"({"i":1,"ok":false,"error":"busy","effect":"none"})"));
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+		EXPECT_EQ(access(path.c_str(), F_OK), 0);
+		legacy.front().function();
+		Expect(clients[0], {9, 0, 0, 0, 0, 1, 0, 0, 0});
+	}
+
+	TEST_F(PineSocketPressure, ExtraClientsCannotHoldSlotsOpenOrDispatchLegacy)
+	{
+		Provision();
+		const int slow = Connect();
+		ASSERT_GE(slow, 0);
+		Send(slow, {100, 0, 0, 0, 0x1e, 1});
+		const int legacy = Connect();
+		ASSERT_GE(legacy, 0);
+		Send(legacy, {9, 0, 0, 0, 0x0f, 8, 8, 8, 8});
+		uint8_t byte;
+		EXPECT_EQ(recv(legacy, &byte, 1, 0), 0);
+		EXPECT_EQ(recv(slow, &byte, 1, 0), 0);
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+	}
+
+	TEST_F(PineSocketPressure, ShutdownFencesPendingHandshakeUnderPressure)
+	{
+		Provision();
+		const int fresh = Connect();
+		ASSERT_GE(fresh, 0);
+		Debug(fresh, R"({"i":1,"op":"hello",)" + keys + "}");
+		auto tasks = WaitForWork();
+		ASSERT_EQ(tasks.size(), 1u);
+		PINEServer::Deinitialize();
+		tasks.front().function();
+		EXPECT_EQ(access(path.c_str(), F_OK), 0);
+	}
+#endif
 
 	TEST_F(PineSocket, LargeReplySurvivesBackpressure)
 	{

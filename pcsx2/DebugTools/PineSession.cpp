@@ -233,6 +233,8 @@ namespace PineDebug
 			size_t bytes = 0;
 			Clock::time_point deadline;
 			bool expired = false;
+			bool retired = false;
+			bool final_close = false;
 			bool cleanup_queued = false;
 			bool released = false;
 		};
@@ -315,27 +317,31 @@ namespace PineDebug
 
 		void Finish(std::string reply)
 		{
-			if (s_job->number && s_controller)
+			if (s_job->number)
 			{
-				Receipt& entry = s_controller->journal[s_job->number - 1];
-				entry.reply = WithID(std::move(reply), "n", s_job->number);
-				s_controller->bytes += entry.reply.size();
-				s_job->reply = entry.reply;
+				reply = WithID(std::move(reply), "n", s_job->number);
+				if (s_controller && !s_controller->retired)
+				{
+					s_controller->journal[s_job->number - 1].reply = reply;
+					s_controller->bytes += reply.size();
+				}
 			}
-			else
-			{
-				s_job->reply = std::move(reply);
-			}
+			s_job->reply = std::move(reply);
 			s_job.reset();
 			s_finished.notify_all();
+		}
+
+		void Deauthorize()
+		{
+			for (auto& [id, peer] : s_peers)
+				peer.authenticated = false;
 		}
 
 		void Revoke()
 		{
 			if (s_job)
 				Finish(ErrorReply("expired", s_job->committing ? "unknown" : "none"));
-			for (auto& [id, peer] : s_peers)
-				peer.authenticated = false;
+			Deauthorize();
 			if (s_controller)
 				Artifacts::Purge(s_controller->credentials.instance);
 			s_controller.reset();
@@ -343,19 +349,36 @@ namespace PineDebug
 
 		void CheckTime(Clock::time_point now)
 		{
-			if (!s_controller || now < s_controller->deadline)
+			if (!s_controller)
 				return;
-			if (s_controller->expired)
+			if (!s_controller->retired && now < s_controller->deadline)
 			{
-				if (s_controller->released)
-					Revoke();
+				// A queued operation can expire without waiting for a guest boundary.
+				if (s_job && !s_job->committing && !s_job->started && now >= s_job->deadline)
+					Finish(ErrorReply("timeout"));
 				return;
 			}
-			s_controller->expired = true;
-			s_controller->deadline += 60s;
-			Artifacts::Purge(s_controller->credentials.instance);
-			if (s_job && !s_job->committing && !s_job->started)
-				Finish(ErrorReply("expired"));
+			if (!s_controller->expired)
+			{
+				s_controller->expired = true;
+				s_controller->deadline += 60s;
+				Artifacts::Purge(s_controller->credentials.instance);
+				if (s_job && !s_job->committing && !s_job->started)
+					Finish(ErrorReply("expired"));
+				if (now < s_controller->deadline)
+					return;
+			}
+			if (s_controller->released)
+				return Revoke();
+			if (s_controller->retired)
+				return;
+			// Recovery ends on the clock even if the CPU is still draining work.
+			// Keep ownership until cleanup releases the VM.
+			Deauthorize();
+			s_controller->retired = true;
+			s_controller->credentials.instance.clear();
+			s_controller->credentials.digest = {};
+			s_controller->journal.clear();
 		}
 
 		void Fence()
@@ -388,6 +411,7 @@ namespace PineDebug
 				MTGS::WaitGS(false);
 			const bool allowed = AllowedOnCPU(disposable);
 			lock.lock();
+			CheckTime(Clock::now());
 			if (s_job != job)
 				return;
 			if (!allowed)
@@ -508,11 +532,12 @@ namespace PineDebug
 				// Only the peer presenting a bad key pays the delay.
 				lock.unlock();
 				std::this_thread::sleep_for(100ms);
+				lock.lock();
 				return ErrorReply("denied");
 			}
 			if (s_controller)
 			{
-				if (Connections() >= 2)
+				if (Connections() >= ControlConnections)
 					return ErrorReply("busy");
 				peer.authenticated = true;
 				if (!s_controller->expired && !s_job)
@@ -585,9 +610,12 @@ namespace PineDebug
 			if (!cancel)
 				return entry.reply.empty() ? R"({"ok":true,"status":"pending"})" :
 				                             R"({"ok":true,"status":"done","reply":)" + entry.reply + "}";
-			if (!entry.reply.empty() || !s_job || s_job->committing)
+			if (!entry.reply.empty() || !s_job || s_job->committing || s_controller->final_close)
 				return R"({"ok":true,"status":"tooLate"})";
-			s_job->cancelled = true;
+			if (s_job->started)
+				s_job->cancelled = true;
+			else
+				Finish(ErrorReply("cancelled"));
 			return R"({"ok":true,"status":"requested"})";
 		}
 
@@ -661,8 +689,11 @@ namespace PineDebug
 			{
 				if (n != c.journal.size() + 1)
 					return fail("sequence");
-				if (!job->close && (c.journal.size() >= MAX_CONTROLS || c.bytes + job->body.size() + REPLY_RESERVE > MAX_JOURNAL))
+				const bool full = c.journal.size() >= MAX_CONTROLS || c.bytes + job->body.size() + REPLY_RESERVE > MAX_JOURNAL;
+				if (c.final_close || (full && !job->close))
 					return fail("quota");
+				// The single emergency close cannot be spent on another cancelled receipt.
+				c.final_close = full;
 				c.bytes += job->body.size();
 				c.journal.push_back({job->body, {}});
 			}
@@ -682,6 +713,26 @@ namespace PineDebug
 		return true;
 	}
 
+	bool CanAuthenticate()
+	{
+		std::lock_guard lock(s_mutex);
+		if (!s_listening || s_hardcore || s_policy_cleanup)
+			return false;
+		const auto now = Clock::now();
+		CheckTime(now);
+		if (s_controller)
+			return !s_controller->retired && Connections() < ControlConnections && now < s_controller->deadline;
+		// Authenticate checks competing work and returns busy without consuming the grant.
+		return Descriptor().has_value();
+	}
+
+	bool Authenticated(uint64_t peer)
+	{
+		std::lock_guard lock(s_mutex);
+		const auto it = s_peers.find(peer);
+		return it != s_peers.end() && it->second.authenticated;
+	}
+
 	std::string Request(uint64_t peer, std::string_view json)
 	{
 		Document doc;
@@ -691,7 +742,8 @@ namespace PineDebug
 		if (!id)
 			return {};
 		std::unique_lock lock(s_mutex);
-		if (!s_listening || s_hardcore || s_policy_cleanup || (s_peers.size() >= 6 && !s_peers.contains(peer)))
+		if (!s_listening || s_hardcore || s_policy_cleanup ||
+			(s_peers.size() >= StandardConnections + ControlConnections && !s_peers.contains(peer)))
 			return {};
 		CheckTime(Clock::now());
 		auto& connection = s_peers[peer];

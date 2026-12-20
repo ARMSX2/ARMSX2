@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/PineSession.h"
+#include "DebugTools/PineMachine.h"
 #include "common/ScopedGuard.h"
 #include "Config.h"
 #include "SIO/Pad/PadScript.h"
@@ -439,6 +440,27 @@ namespace
 		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
 	}
 
+	TEST_F(PineSessionGrant, FinalCleanupReservationCannotBeConsumedByRepeatedCancellation)
+	{
+		Connect();
+		Contains(Request(2, Hello()), R"("ok":true)");
+		// Stopping an already paused VM reserves a number but changes no guest state.
+		for (int n = 1; n <= 512; ++n)
+		{
+			const auto reply = Run("{\"i\":" + std::to_string(n + 1) + ",\"op\":\"pause\",\"n\":" + std::to_string(n) + "}");
+			ASSERT_NE(reply.find(R"("error":"busy")"), std::string::npos) << reply;
+		}
+		Contains(Request(1, R"({"i":514,"op":"pause","n":513})"), "quota");
+		auto close = std::async(std::launch::async, [] { return Request(1, R"({"i":515,"op":"close","n":513})"); });
+		auto task = TakeTask();
+		Contains(Request(2, R"({"i":2,"op":"cancel","target":513,"request":{"op":"close","n":513}})"), "tooLate");
+		Contains(Request(2, R"({"i":3,"op":"result","target":513,"request":{"op":"close","n":513}})"), "pending");
+		task();
+		Contains(close.get(), R"("ok":true)");
+		EXPECT_TRUE(BeginLegacy());
+		EndLegacy();
+	}
+
 	TEST_F(PineSessionGrant, GraceThenReceiptOnlyRecovery)
 	{
 		Connect();
@@ -459,6 +481,89 @@ namespace
 		Contains(Request(2, R"({"i":3,"op":"result","target":1,"request":{"n":1,"op":"resume","at":"0.0"}})"), "done");
 		Tick(now + 66s);
 		Contains(Request(2, R"({"i":4,"op":"result","target":1,"request":{"n":1,"op":"resume","at":"0.0"}})"), "denied");
+	}
+
+	TEST_F(PineSessionGrant, RecoveryDeadlineDoesNotWaitForCPUService)
+	{
+		Connect();
+		Contains(Run(R"({"i":2,"op":"pause","n":1})"), "busy");
+		const auto now = std::chrono::steady_clock::now();
+		// One late tick crosses both lease and recovery deadlines. Keep the
+		// cleanup callback queued until the old credentials have been retried.
+		Tick(now + 91s);
+		auto cleanup = TakeTask();
+		Contains(Request(1, R"({"i":3,"op":"result","target":1,"request":{"op":"pause","n":1}})"), "denied");
+		Contains(Request(2, Hello()), "denied");
+		EXPECT_FALSE(BeginLegacy());
+		EXPECT_FALSE(OpenLocalDebugger());
+		cleanup();
+		EXPECT_TRUE(BeginLegacy());
+		EndLegacy();
+		Disconnect(1);
+		Connect();
+		Contains(Request(1, R"({"i":2,"op":"result","target":1,"request":{"op":"pause","n":1}})"), "unknown");
+	}
+
+	TEST_F(PineSessionGrant, QueuedResumeTimesOutBeforeCPUService)
+	{
+		Connect();
+		Contains(Request(2, Hello()), R"("ok":true)");
+		auto request = std::async(std::launch::async, [] { return Request(1, R"({"i":2,"op":"resume","at":"0.0","n":1})"); });
+		auto task = TakeTask();
+		Tick(std::chrono::steady_clock::now() + 6s);
+		EXPECT_EQ(request.wait_for(500ms), std::future_status::ready);
+		Contains(Request(2, R"({"i":2,"op":"result","target":1,"request":{"op":"resume","at":"0.0","n":1}})"),
+			R"("error":"timeout","effect":"none")");
+		task();
+		Contains(request.get(), R"("error":"timeout","effect":"none")");
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+		Contains(Run(R"({"i":3,"op":"close","n":2})"), R"("ok":true)");
+	}
+
+	TEST_F(PineSessionGrant, DroppedCloseCannotReclaimAnExternalPauseAfterCleanup)
+	{
+		Connect();
+		AdoptPausedVM();
+		ASSERT_TRUE(OwnsPause());
+		static int claims;
+		claims = 0;
+		SetPauseHandoff([] {
+			++claims;
+			return true;
+		});
+		const ScopedGuard restore([] { SetPauseHandoff(nullptr); });
+		auto close = std::async(std::launch::async, [] { return Request(1, R"({"i":2,"op":"close","n":1})"); });
+		auto late = TakeTask();
+		Disconnect(1);
+		Tick(std::chrono::steady_clock::now() + 6s);
+		Contains(close.get(), R"("error":"expired","effect":"none")");
+		EXPECT_EQ(claims, 0);
+		EXPECT_FALSE(OpenLocalDebugger());
+		TakeTask()();
+		ASSERT_TRUE(OpenLocalDebugger());
+		late();
+		CloseLocalDebugger();
+		EXPECT_EQ(claims, 1);
+		EXPECT_FALSE(OwnsPause());
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+		Contains(Request(2, Hello()), "recovery");
+		Contains(Request(2, R"({"i":2,"op":"result","target":1,"request":{"op":"close","n":1}})"),
+			R"("error":"expired","effect":"none")");
+	}
+
+	TEST_F(PineSessionGrant, QueuedCancellationDoesNotNeedCPUService)
+	{
+		Connect();
+		Contains(Request(2, Hello()), R"("ok":true)");
+		auto request = std::async(std::launch::async, [] { return Request(1, R"({"i":2,"op":"pause","n":1})"); });
+		auto task = TakeTask();
+		Contains(Request(2, R"({"i":2,"op":"cancel","target":1,"request":{"op":"pause","n":1}})"), "requested");
+		EXPECT_EQ(request.wait_for(500ms), std::future_status::ready);
+		Contains(Request(2, R"({"i":3,"op":"result","target":1,"request":{"op":"pause","n":1}})"),
+			R"("error":"cancelled","effect":"none")");
+		task();
+		Contains(request.get(), R"("error":"cancelled","effect":"none")");
+		Contains(Run(R"({"i":3,"op":"close","n":2})"), R"("ok":true)");
 	}
 
 	TEST_F(PineSessionGrant, UnservicedControllerExpiresEvenWhileConnected)
