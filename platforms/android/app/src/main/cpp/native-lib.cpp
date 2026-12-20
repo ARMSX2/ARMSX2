@@ -54,6 +54,7 @@
 #include "USB/deviceproxy.h"
 #include "USB/usb-mic/audiodev-oboe.h" // Android microphone capture (Audio settings, Microphone)
 #include "USB/usb-eyetoy/cam-android.h" // Android EyeToy camera (Controls, USB Devices)
+#include "DEV9/ACCardReader.h"
 #include "DEV9/ACJV.h"
 #include "DEV9/ACSRAM.h"
 #include "common/ARCADE.h"
@@ -3241,6 +3242,123 @@ Java_kr_co_iefriends_pcsx2_NativeApp_arcadeService(JNIEnv*, jclass, jboolean pre
 }
 
 /// Flips the board's Test switch: the game goes to its test menu (settings, input tests) or leaves it.
+// Arcade card readers (pcsx2/DEV9/ACCardReader, from PCSX2x6). Only the emulated readers: the cards are
+// files in <data>/cards/<game ID>/, one <name>.card.png each (the card's data and its printed face).
+
+/// The running game's card reader, "" when it has none. Fields split by \x1F: media ("ic" or "magnetic"),
+/// readers, whether new cards take a region (Tekken 5), whether new cards can be made at all (a magnetic
+/// card only comes out of the game's own dispenser), the card folder, then per reader (two): the card in
+/// it (file name, "" for none), may insert (1/0), may remove (1/0); then the print count and the card the
+/// last print went on.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardInfo(JNIEnv* env, jclass) {
+    if (!VMManager::HasValidVM() || !Arcade::IsActive())
+        return env->NewStringUTF("");
+    const ACCardReader::Status st = ACCardReader::GetStatus();
+    const ACCardReader::ReaderInfo* info = st.serial.empty() ? nullptr : ACCardReader::GetReaderInfo(st.serial);
+    if (!info || st.backend != ACCardReader::Backend::Native)
+        return env->NewStringUTF("");
+    const char sep = '\x1F';
+    std::string out;
+    out += (info->media == ACCardReader::Media::IC) ? "ic" : "magnetic";
+    out += sep; out += std::to_string(info->readers);
+    out += sep; out += ACCardReader::HasCardRegions(st.serial) ? "1" : "0";
+    out += sep; out += info->card_size ? "1" : "0";
+    out += sep; out += st.card_dir;
+    for (u32 i = 0; i < 2; i++) {
+        out += sep; out += st.cards[i];
+        out += sep; out += st.can_insert[i] ? "1" : "0";
+        out += sep; out += st.can_eject[i] ? "1" : "0";
+    }
+    out += sep; out += std::to_string(st.prints);
+    out += sep; out += st.last_card;
+    return env->NewStringUTF(out.c_str());
+}
+
+/// The cards in the running game's card folder (file names, split by \x1F), "" for none.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardList(JNIEnv* env, jclass) {
+    const ACCardReader::Status st = ACCardReader::GetStatus();
+    if (!Arcade::IsActive() || st.card_dir.empty())
+        return env->NewStringUTF("");
+    std::string out;
+    for (const std::string& name : ACCardReader::ListCards(st.card_dir)) {
+        if (!out.empty())
+            out += '\x1F';
+        out += name;
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
+/// Puts a card (a file name from arcadeCardList) on reader [slot]. False when the reader would not take it.
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardInsert(JNIEnv* env, jclass, jint slot, jstring jname) {
+    if (!VMManager::HasValidVM() || !Arcade::IsActive() || slot < 0 || slot >= static_cast<jint>(ACCardReader::MAX_SLOTS) || !jname)
+        return JNI_FALSE;
+    const std::string dir = ACCardReader::GetStatus().card_dir;
+    const std::string name = GetJavaString(env, jname);
+    if (dir.empty() || name.empty() || name.find('/') != std::string::npos)
+        return JNI_FALSE;
+    const std::string path = Path::Combine(dir, name);
+    bool ok = false;
+    Host::RunOnCPUThread([&]() {
+        if (!Arcade::IsActive())
+            return;
+        ACCardReader::SetPreselectedCard(static_cast<u32>(slot), path);
+        const std::string paths[] = {path};
+        ok = ACCardReader::InsertCard(static_cast<u32>(slot), paths);
+    }, /*block=*/true);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+/// Takes the card out of reader [slot] (an IC reader gives back every card on it).
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardEject(JNIEnv*, jclass, jint slot) {
+    if (!VMManager::HasValidVM() || !Arcade::IsActive() || slot < 0 || slot >= static_cast<jint>(ACCardReader::MAX_SLOTS))
+        return JNI_FALSE;
+    bool ok = false;
+    Host::RunOnCPUThread([&]() {
+        if (Arcade::IsActive())
+            ok = ACCardReader::EjectCard(static_cast<u32>(slot));
+    }, /*block=*/true);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+/// Makes a blank card the game will issue (an IC card; [region] for Tekken 5: 0 Japan, 1 Export 1, 2 Export 2).
+/// Returns its file name, "" when it could not be made (a card of that name exists).
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardCreate(JNIEnv* env, jclass, jstring jname, jint region) {
+    const ACCardReader::Status st = ACCardReader::GetStatus();
+    if (!Arcade::IsActive() || st.serial.empty() || st.card_dir.empty() || !jname)
+        return env->NewStringUTF("");
+    const std::string name = GetJavaString(env, jname);
+    if (name.empty() || name.find('/') != std::string::npos || name.front() == '.')
+        return env->NewStringUTF("");
+    const std::string path = ACCardReader::CreateCard(st.serial, st.card_dir, name, static_cast<u8>(std::clamp<jint>(region, 0, 2)));
+    return env->NewStringUTF(path.empty() ? "" : std::string(Path::GetFileName(path)).c_str());
+}
+
+/// Moves a card that is not in a reader to the card folder's backups/ (the reader's own delete).
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_arcadeCardDelete(JNIEnv* env, jclass, jstring jname) {
+    const ACCardReader::Status st = ACCardReader::GetStatus();
+    if (!Arcade::IsActive() || st.card_dir.empty() || !jname)
+        return JNI_FALSE;
+    const std::string name = GetJavaString(env, jname);
+    if (name.empty() || name.find('/') != std::string::npos)
+        return JNI_FALSE;
+    for (const std::string& in : st.cards)
+        if (in == name)
+            return JNI_FALSE;
+    return ACCardReader::DeleteCard(st.card_dir, name, nullptr) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_arcadeToggleTest(JNIEnv*, jclass) {
