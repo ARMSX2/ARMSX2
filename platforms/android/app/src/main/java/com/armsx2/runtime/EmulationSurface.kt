@@ -26,7 +26,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     @Volatile private var autoTuneScaler = -1
     private var gameActive = false
     private val frameRateVote = RefreshRateVote { hz ->
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !holder.surface.isValid) {
+        val accepted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !holder.surface.isValid) {
             false
         } else {
             runCatching {
@@ -37,6 +37,9 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
                 )
             }.isSuccess
         }
+        lastVoteHz = hz
+        lastVoteAccepted = accepted
+        accepted
     }
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -266,7 +269,9 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     }
 
     private fun reportActualDisplayRefreshRate() {
-        NativeApp.setDisplayRefreshRate(currentDisplayRefreshHz())
+        val hz = currentDisplayRefreshHz()
+        lastReportedHz = hz
+        NativeApp.setDisplayRefreshRate(hz)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -359,6 +364,15 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
 
         /** The surface the emulator was last handed, so only that one reports going away. */
         @Volatile private var delivered: EmulationSurface? = null
+
+        // For the problem report: the refresh rate last asked of Android (0 withdraws the request) and
+        // whether the call went through, and the display rate the core was last told. Memory only.
+        @Volatile var lastVoteHz = 0f
+            private set
+        @Volatile var lastVoteAccepted = false
+            private set
+        @Volatile var lastReportedHz = 0f
+            private set
 
         private const val FRAME_RATE_RETRY_MS = 500L
         private const val FRAME_RATE_MONITOR_MS = 5_000L

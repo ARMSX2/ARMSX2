@@ -2,12 +2,15 @@
 package com.armsx2.bugreport
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.view.Display
 import com.armsx2.BuildConfig
 import com.armsx2.CustomDriver
 import com.armsx2.DeviceTier
 import com.armsx2.GpuInfo
 import com.armsx2.config.ConfigStore
+import com.armsx2.runtime.EmulationSurface
 import com.armsx2.runtime.MainActivityRuntime
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
@@ -589,6 +592,39 @@ class ReportCollector(
         .put("fallback", "the native driver report could not be written; this is what the app knows")
         .put("device", deviceJson())
 
+    /**
+     * The display the game is shown on, read when the report is made: its mode, the modes it
+     * supports, the rates Android can switch to without a blank (API 31+), the rate the app last
+     * asked for and the rate the core was last told. A crash report made on the next launch has the
+     * modes but no request.
+     */
+    private fun displayJson(): JSONObject? = runCatching {
+        val surface = EmulationSurface.owner ?: EmulationSurface.handheld
+        val display = surface?.display
+            ?: context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?: return null
+        fun hz(value: Float): Double = Math.round(value * 1000.0) / 1000.0
+        fun mode(m: Display.Mode): JSONObject = JSONObject()
+            .put("width", m.physicalWidth).put("height", m.physicalHeight).put("refresh_hz", hz(m.refreshRate))
+        val current = display.mode
+        JSONObject()
+            .put("display_id", display.displayId)
+            .put("mode", mode(current))
+            .put("refresh_hz", hz(display.refreshRate))
+            .put("supported_modes", JSONArray().also { a -> display.supportedModes.forEach { a.put(mode(it)) } })
+            .put(
+                "seamless_refresh_hz",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    JSONArray().also { a -> current.alternativeRefreshRates.forEach { a.put(hz(it)) } }
+                } else {
+                    JSONObject.NULL
+                },
+            )
+            .put("requested_hz", hz(EmulationSurface.lastVoteHz))
+            .put("request_accepted", EmulationSurface.lastVoteAccepted)
+            .put("core_display_hz", hz(EmulationSurface.lastReportedHz))
+    }.getOrNull()
+
     private fun deviceJson(): JSONObject = JSONObject()
         .put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("device", Build.DEVICE)
         .put("hardware", Build.HARDWARE).put("soc", DeviceTier.socModel()).put("fingerprint", Build.FINGERPRINT)
@@ -646,6 +682,7 @@ class ReportCollector(
             report.put("game", JSONObject().put("serial", it.serial).put("crc", it.crc).put("title", it.title))
         }
         report.put("driver", driverJson())
+        displayJson()?.let { report.put("display", it) }
         origin.perfAtOpen?.let { report.put("perf", parse(it)) }
         perfAfterResume?.let { report.put("perf_after_resume", parse(it)) }
         // Clocks and thermals at the two points the perf snapshots were taken. The policy fields
