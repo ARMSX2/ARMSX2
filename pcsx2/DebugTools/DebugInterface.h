@@ -68,7 +68,7 @@ public:
 
 	virtual std::string disasm(u32 address, bool simplify) = 0;
 	virtual bool isValidAddress(u32 address) = 0;
-	virtual u32 getCycles() = 0;
+	virtual u64 getCycles() = 0;
 	virtual BreakPointCpu getCpuType() = 0;
 	virtual SymbolGuardian& GetSymbolGuardian() const = 0;
 	virtual SymbolImporter* GetSymbolImporter() const = 0;
@@ -141,7 +141,7 @@ public:
 
 	std::string disasm(u32 address, bool simplify) override;
 	bool isValidAddress(u32 address) override;
-	u32 getCycles() override;
+	u64 getCycles() override;
 	BreakPointCpu getCpuType() override;
 };
 
@@ -187,7 +187,7 @@ public:
 
 	std::string disasm(u32 address, bool simplify) override;
 	bool isValidAddress(u32 address) override;
-	u32 getCycles() override;
+	u64 getCycles() override;
 	BreakPointCpu getCpuType() override;
 };
 

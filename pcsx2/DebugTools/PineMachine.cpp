@@ -842,7 +842,7 @@ namespace PineDebug
 			Value caps(rapidjson::kArrayType);
 			for (const auto op : InspectionOperations)
 				caps.PushBack(reply.Str(op), alloc);
-			for (const char* cap : {"pause", "resume", "close", "read.sequence"})
+			for (const char* cap : {"pause", "resume", "close", "read.sequence", "cycles64"})
 				caps.PushBack(reply.Str(cap), alloc);
 			if (Entry::Get())
 				caps.PushBack("entry", alloc);
@@ -963,6 +963,7 @@ namespace PineDebug
 			reply.AddMember("groups", groups, alloc);
 			reply.Put("pc", Word(debug.getPC()));
 			reply.Put("cycles", std::to_string(debug.getCycles()));
+			reply.AddMember("cycleEpoch", s_epoch, alloc);
 			return true;
 		}
 

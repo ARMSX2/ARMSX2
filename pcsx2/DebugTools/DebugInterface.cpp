@@ -664,7 +664,7 @@ bool R5900DebugInterface::isValidAddress(u32 addr)
 	return false;
 }
 
-u32 R5900DebugInterface::getCycles()
+u64 R5900DebugInterface::getCycles()
 {
 	return cpuRegs.cycle;
 }
@@ -1027,7 +1027,7 @@ bool R3000DebugInterface::isValidAddress(u32 addr)
 	return false;
 }
 
-u32 R3000DebugInterface::getCycles()
+u64 R3000DebugInterface::getCycles()
 {
 	return psxRegs.cycle;
 }

@@ -125,6 +125,8 @@ namespace
 		const u128 m_register = cpuRegs.GPR.r[2].UQ;
 		const u32 m_ee_pc = cpuRegs.pc;
 		const u32 m_iop_pc = psxRegs.pc;
+		const u64 m_ee_cycle = cpuRegs.cycle;
+		const u64 m_iop_cycle = psxRegs.cycle;
 		const uptr* const m_old_iop_map = psxMemRLUT;
 		static inline uptr s_iop_pages[0x10000] = {};
 		vtlb_private::VTLBVirtual* const m_old_map = vtlb_private::vtlbdata.vmap;
@@ -166,6 +168,8 @@ namespace
 			cpuRegs.GPR.r[2].UQ = m_register;
 			cpuRegs.pc = m_ee_pc;
 			psxRegs.pc = m_iop_pc;
+			cpuRegs.cycle = m_ee_cycle;
+			psxRegs.cycle = m_iop_cycle;
 			psxMemRLUT = m_old_iop_map;
 			vtlb_private::vtlbdata.vmap = m_old_map;
 			s_pages[0] = {};
@@ -181,6 +185,17 @@ namespace
 		Document Send(const std::string& fields, bool disposable = true) const
 		{
 			return Parse(PineDebug::Execute("{\"at\":\"" + m_at + "\"," + fields + "}", disposable));
+		}
+
+		void CheckCycles(const char* cpu, u64 expected) const
+		{
+			SCOPED_TRACE(cpu);
+			const auto result = Send(fmt::format(R"("op":"registers","cpu":"{}")", cpu));
+			ASSERT_TRUE(result["ok"].GetBool());
+			ASSERT_TRUE(result.HasMember("cycles") && result["cycles"].IsString());
+			EXPECT_EQ(result["cycles"].GetString(), std::to_string(expected));
+			ASSERT_TRUE(result.HasMember("cycleEpoch") && result["cycleEpoch"].IsUint());
+			EXPECT_EQ(std::to_string(result["cycleEpoch"].GetUint()), m_at.substr(0, m_at.find('.')));
 		}
 	};
 
@@ -436,6 +451,61 @@ namespace
 		EXPECT_EQ(eeMem->Main[7], 0x55);
 		EXPECT_EQ(iopMem->Main[1], 0x77);
 		EXPECT_FALSE(PineDebug::Dirty());
+	}
+
+	TEST_F(PineMachine, CyclesPreserveUnsignedPrecisionForEachProcessor)
+	{
+		const auto description = Parse(PineDebug::Describe(false));
+		bool advertised = false;
+		for (const auto& cap : description["caps"].GetArray())
+			advertised |= cap == "cycles64";
+		EXPECT_TRUE(advertised);
+
+		cpuRegs.cycle = UINT64_MAX;
+		psxRegs.cycle = (u64{1} << 53) + 1;
+		CheckCycles("ee", UINT64_MAX);
+		CheckCycles("iop", (u64{1} << 53) + 1);
+		EXPECT_EQ(cpuRegs.cycle, UINT64_MAX);
+		EXPECT_EQ(psxRegs.cycle, (u64{1} << 53) + 1);
+	}
+
+	TEST_F(PineMachine, CyclesKeepEpochAcrossLowWordRollover)
+	{
+		cpuRegs.cycle = UINT32_MAX;
+		psxRegs.cycle = UINT32_MAX - 2;
+		CheckCycles("ee", UINT32_MAX);
+		CheckCycles("iop", UINT32_MAX - 2);
+		const std::string epoch = m_at.substr(0, m_at.find('.'));
+		PineDebug::OnPauseChanged(false);
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		EXPECT_EQ(Send(R"("op":"registers","cpu":"iop")")["error"], "stale");
+		cpuRegs.cycle += 34;
+		psxRegs.cycle += 4;
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		PineDebug::OnPauseChanged(true);
+		EXPECT_EQ(Send(R"("op":"registers","cpu":"ee")")["error"], "stale");
+		m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+		EXPECT_EQ(m_at.substr(0, m_at.find('.')), epoch);
+		CheckCycles("ee", (u64{1} << 32) + 33);
+		CheckCycles("iop", (u64{1} << 32) + 1);
+	}
+
+	TEST_F(PineMachine, CyclesUseNewEpochAfterReload)
+	{
+		cpuRegs.cycle = (u64{7} << 32) + 5;
+		psxRegs.cycle = (u64{2} << 32) + 3;
+		CheckCycles("ee", cpuRegs.cycle);
+		CheckCycles("iop", psxRegs.cycle);
+		const std::string epoch = m_at.substr(0, m_at.find('.'));
+		PineDebug::Reset();
+		cpuRegs.cycle = 5;
+		psxRegs.cycle = 3;
+		PineDebug::AdoptPausedVM();
+		EXPECT_EQ(Send(R"("op":"registers","cpu":"iop")")["error"], "stale");
+		m_at = Parse(PineDebug::Describe(true))["at"].GetString();
+		EXPECT_NE(m_at.substr(0, m_at.find('.')), epoch);
+		CheckCycles("ee", 5);
+		CheckCycles("iop", 3);
 	}
 
 	TEST_F(PineMachine, ReportsGsAvailabilityWithoutReadingHandlers)
