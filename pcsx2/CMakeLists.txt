@@ -13,6 +13,15 @@ target_compile_features(PCSX2_FLAGS INTERFACE cxx_std_17)
 target_compile_definitions(PCSX2_FLAGS INTERFACE "${PCSX2_DEFS}")
 target_compile_options(PCSX2_FLAGS INTERFACE "${PCSX2_WARNINGS}")
 
+if(ENABLE_QT_UI AND ENABLE_QT_DEBUGGER)
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_QT_DEBUGGER)
+endif()
+
+if(ENABLE_PINE_DEBUGGER)
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_PINE_DEBUGGER)
+	target_compile_definitions(PCSX2 INTERFACE ENABLE_PINE_DEBUGGER)
+endif()
+
 if(ENABLE_RECOMPILER_TEST_HOOKS)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE PCSX2_RECOMPILER_TESTS)
 endif()
@@ -1213,22 +1222,7 @@ endif()
 # DebugTools sources
 set(pcsx2DebugToolsSources
 	DebugTools/DebugInterface.cpp
-	DebugTools/PineArtifacts.cpp
-	DebugTools/PineFrames.cpp
 	DebugTools/PineModules.cpp
-	DebugTools/PineDraw.cpp
-	DebugTools/PineGS.cpp
-	DebugTools/PineTrace.cpp
-	DebugTools/PineEntry.cpp
-	DebugTools/PineImage.cpp
-	DebugTools/PineCode.cpp
-	DebugTools/PinePacket.cpp
-	DebugTools/PineRegister.cpp
-	DebugTools/PineStep.cpp
-	DebugTools/PineOrder.cpp
-	DebugTools/PineCheckpoint.cpp
-	DebugTools/PineRetire.cpp
-	DebugTools/PineRun.cpp
 	DebugTools/PineMachine.cpp
 	DebugTools/PineInspect.cpp
 	DebugTools/PineSession.cpp
@@ -1246,6 +1240,25 @@ set(pcsx2DebugToolsSources
 	DebugTools/DisVU0Micro.cpp
 	DebugTools/DisVU1Micro.cpp
 	DebugTools/BiosDebugData.cpp)
+
+if(ENABLE_PINE_DEBUGGER)
+	list(APPEND pcsx2DebugToolsSources
+		DebugTools/PineArtifacts.cpp
+		DebugTools/PineFrames.cpp
+		DebugTools/PineDraw.cpp
+		DebugTools/PineGS.cpp
+		DebugTools/PineTrace.cpp
+		DebugTools/PineEntry.cpp
+		DebugTools/PineImage.cpp
+		DebugTools/PineCode.cpp
+		DebugTools/PinePacket.cpp
+		DebugTools/PineRegister.cpp
+		DebugTools/PineStep.cpp
+		DebugTools/PineOrder.cpp
+		DebugTools/PineCheckpoint.cpp
+		DebugTools/PineRetire.cpp
+		DebugTools/PineRun.cpp)
+endif()
 
 # DebugTools headers
 set(pcsx2DebugToolsHeaders

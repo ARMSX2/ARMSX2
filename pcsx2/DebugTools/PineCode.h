@@ -48,5 +48,9 @@ namespace PineCode
 		void Finish();
 		void Cancel();
 	}
+#ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active() { return Internal::active; }
+#else
+	constexpr bool Active() { return false; }
+#endif
 } // namespace PineCode

@@ -35,7 +35,11 @@ namespace PineDebug::Entry
 
 	namespace Internal
 	{
+#ifdef ENABLE_PINE_DEBUGGER
 		bool IsRunner();
+#else
+		constexpr bool IsRunner() { return false; }
+#endif
 		bool Requested();
 		void ApplySettings();
 		std::optional<u32> EntryWord();

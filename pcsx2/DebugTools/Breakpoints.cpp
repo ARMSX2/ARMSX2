@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Breakpoints.h"
+#ifdef ENABLE_PINE_DEBUGGER
 #include "PineInspect.h"
 #include "PinePoint.h"
 #include "IopThread/IopThreadMode.h"
 #include "vtlb.h"
+#endif
 #include <cstring>
 #include <array>
 #include <type_traits>
@@ -32,8 +34,10 @@ bool CBreakPoints::corePaused = false;
 
 u32 BreakPointCond::Evaluate() const
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	if (pine)
 		return PineDebug::EvaluatePoint(*debug, expressionString).value_or(0) != 0;
+#endif
 
 	u64 result;
 	std::string error;
@@ -119,6 +123,7 @@ static bool ParseInstrumentationLogFormat(const std::string& format, std::string
 	return true;
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 namespace PinePoint
 {
 	struct Program
@@ -450,6 +455,7 @@ namespace PinePoint
 		return false;
 	}
 } // namespace PinePoint
+#endif
 
 // Example of evaluated strings:
 // format: "hit at PC={pc} ra={ra} a0={a0} a1={a1} v0={v0} sp={sp} mem=[{sp}]={{[{sp}]}} lit={{braces}}"
@@ -666,11 +672,13 @@ bool CBreakPoints::IsAddressBreakPoint(BreakPointCpu cpu, u32 addr, bool* enable
 	return true;
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 bool CBreakPoints::IsPineBreakpoint(BreakPointCpu cpu, u32 addr)
 {
 	const size_t bp = FindBreakpoint(cpu, addr);
 	return bp != INVALID_BREAKPOINT && breakPoints_[bp].pine && breakPoints_[bp].enabled;
 }
+#endif
 
 bool CBreakPoints::IsTempBreakPoint(BreakPointCpu cpu, u32 addr)
 {
@@ -843,8 +851,10 @@ bool CBreakPoints::HandleBreakpointHit(BreakPointCpu cpu, u32 addr)
 		return false;
 
 	BreakPoint& breakpoint = breakPoints_[index];
+#ifdef ENABLE_PINE_DEBUGGER
 	if (breakpoint.pine)
 		return PinePoint::Hit(breakpoint, breakpoint.addr, 0, addr, addr, 0, MEMCHECK_INVALID, addr);
+#endif
 	if (breakpoint.temporary)
 		return true;
 	breakpoint.hitsSinceEnabled++;
@@ -878,6 +888,7 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 
 		return false;
 
 	MemCheck& memCheck = memChecks_[memCheckIndex];
+#ifdef ENABLE_PINE_DEBUGGER
 	if (memCheck.pine)
 	{
 		if (memCheck.pineChange || memCheck.pineAfterAccess || !(memCheck.result & MEMCHECK_BREAK) ||
@@ -885,6 +896,7 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 
 			return false;
 		return PinePoint::Hit(memCheck, start, end, pc, address, size, access, va);
 	}
+#endif
 	memCheck.hitsSinceEnabled++;
 	memCheck.totalHits++;
 
@@ -904,6 +916,7 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 
 	return true;
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 bool CBreakPoints::HasPineChanges(BreakPointCpu cpu, u32 address, u32 size, MemCheckCondition access)
 {
 	return std::any_of(memChecks_.begin(), memChecks_.end(), [=](const MemCheck& check) {
@@ -946,6 +959,7 @@ bool CBreakPoints::CommitPineChanges(BreakPointCpu cpu)
 	SetBreakpointTriggered(true, cpu, true, item.access, address);
 	return true;
 }
+#endif
 
 void CBreakPoints::AddMemCheck(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition cond, MemCheckResult result)
 {
@@ -1073,6 +1087,7 @@ void CBreakPoints::ClearAllMemChecks()
 	}
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 bool CBreakPoints::ArmPinePoints(BreakPointCpu cpu, std::span<const PinePoint::Definition> points)
 {
 	if (points.empty() || points.size() > 16 || !breakPoints_.empty() || !memChecks_.empty())
@@ -1270,6 +1285,7 @@ void CBreakPoints::RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool t
 			breakPoints_.erase(breakPoints_.begin() + index);
 	}
 }
+#endif
 
 void CBreakPoints::SetSkipFirst(BreakPointCpu cpu, u32 pc)
 {

@@ -124,10 +124,12 @@ __ri void cpuException(u32 code, u32 bd)
 	bool errLevel2, checkStatus;
 	u32 offset = 0;
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineCode::Active())
 		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
 	PinePoint::Cancel(BREAKPOINT_EE);
+#endif
 	// The interpreter's path ends here; the handler starts a new one.
 	intIssuePathBreak();
 
@@ -198,7 +200,9 @@ __ri void cpuException(u32 code, u32 bd)
 
 	cpuRegs.cycle += kExceptionEntryCycles;
 
+#ifdef ENABLE_PINE_DEBUGGER
 	PineStep::Exception(BREAKPOINT_EE);
+#endif
 	cpuUpdateOperationMode();
 }
 
@@ -501,8 +505,10 @@ static __fi void iopRunSliceForEE()
 		iopEventAction = false;
 	}
 
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	// Keep an interrupt from replacing the stopped IOP program counter.
 	if (VMManager::GetState() != VMState::Paused)
+#endif
 		iopEventTest();
 }
 
@@ -1097,6 +1103,7 @@ int isMemcheckNeeded(u32 pc)
 	return 0;
 }
 
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 static u32 TouchedBytes(u32 op, u32& address)
 {
 	const auto& opcode = GetInstruction(op);
@@ -1127,6 +1134,7 @@ static u32 TouchedBytes(u32 op, u32& address)
 	return size;
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 static bool EEPhysical(u32 va, u32& address)
 {
 	const auto page = vtlb_private::vtlbdata.vmap[va >> vtlb_private::VTLB_PAGE_BITS];
@@ -1148,6 +1156,7 @@ void PinePoint::PrepareEE(u32 pc, u32 word, u32 va)
 		Stage(BREAKPOINT_EE, pc, word, va, address, size,
 			(GetInstruction(word).flags & IS_STORE) ? MEMCHECK_WRITE : MEMCHECK_READ);
 }
+#endif
 
 static bool CheckEEDataAccess(u32 pc, bool annulled)
 {
@@ -1180,6 +1189,7 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 	const u32 effective = address;
 	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_EE))
 	{
+#ifdef ENABLE_PINE_DEBUGGER
 		if (check.pineChange || check.pineAfterAccess)
 			continue;
 		if (check.pine)
@@ -1188,6 +1198,7 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 				continue;
 		}
 		else
+#endif
 			address = standardizeBreakpointAddress(effective);
 		if (!check.result || !(check.memCond & (store ? MEMCHECK_WRITE : MEMCHECK_READ)))
 			continue;
@@ -1208,7 +1219,9 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 
 bool CheckEEDebugStop(u32 pc)
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	PinePoint::Dispatch dispatch(BREAKPOINT_EE, pc);
+#endif
 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc))
 	{
 		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);
@@ -1256,3 +1269,4 @@ bool CheckEEDebugStop(u32 pc)
 	}
 	return CheckEEDataAccess(pc, annulled);
 }
+#endif

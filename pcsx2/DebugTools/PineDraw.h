@@ -51,7 +51,9 @@ namespace PineDraw
 
 	namespace Internal
 	{
+#ifdef ENABLE_PINE_DEBUGGER
 		inline std::atomic<bool> active{false}, selected{false};
+#endif
 		struct Window
 		{
 			u32 drawStart, drawCount, frameStart, frameCount;
@@ -63,8 +65,13 @@ namespace PineDraw
 	}
 
 	// GS owner only.
+#ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active() { return Internal::active.load(std::memory_order_relaxed); }
 	inline bool Selected() { return Internal::selected.load(std::memory_order_relaxed); }
+#else
+	inline constexpr bool Active() { return false; }
+	inline constexpr bool Selected() { return false; }
+#endif
 	bool Wants(std::string_view name);
 	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context);
 	void FinishDraw();

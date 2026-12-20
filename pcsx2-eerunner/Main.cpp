@@ -1007,7 +1007,9 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               to be architecturally transparent must NOT change the EE-RAM trajectory before the\n");
 	std::fprintf(stderr, "               baseline control floor breaks; the first such divergence (with ReportMemDiff at it) is a\n");
 	std::fprintf(stderr, "               misfire (e.g. the Burnout-3 WaitLoop timeout-loop skip). Diffs EE main RAM + scratchpad.\n");
+#ifdef ENABLE_PINE_DEBUGGER
 	std::fprintf(stderr, "  --serve:     Serve PINE paused at --savestate, or at the first instruction of --iso <disc or ELF>.\n");
+#endif
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
@@ -1208,11 +1210,13 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				s_mode = RunMode::SpeedhackDiff;
 				continue;
 			}
+#ifdef ENABLE_PINE_DEBUGGER
 			else if (CHECK_ARG("--serve"))
 			{
 				s_mode = RunMode::Serve;
 				continue;
 			}
+#endif
 			else if (CHECK_ARG("--liverun"))
 			{
 				s_mode = RunMode::LiveRun;
@@ -5982,6 +5986,7 @@ static int RunLiveRun()
 #define main real_main
 #endif
 
+#ifdef ENABLE_PINE_DEBUGGER
 static int ServePausedVM()
 {
 	if (s_savestate_path.empty())
@@ -6042,6 +6047,7 @@ static int ServePausedVM()
 	}
 	return EXIT_SUCCESS;
 }
+#endif
 
 static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 {
@@ -6133,9 +6139,11 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 					code = RunSpeedhackDiff();
 					break;
 
+#ifdef ENABLE_PINE_DEBUGGER
 				case RunMode::Serve:
 					code = ServePausedVM();
 					break;
+#endif
 
 				case RunMode::LiveRun:
 					code = RunLiveRun();
@@ -6290,8 +6298,10 @@ int main(int argc, char* argv[])
 		ee_divtrace::g_fp_exclude = (e[0] != '0');
 
 	// Override settings that shouldn't be picked up from defaults or INIs.
+#ifdef ENABLE_PINE_DEBUGGER
 	if (s_mode == RunMode::Serve)
 		PineDebug::Entry::ConfigureRunner(s_savestate_path.empty());
+#endif
 	EERunner::SettingsOverride();
 
 	std::atomic<int> thread_ret;

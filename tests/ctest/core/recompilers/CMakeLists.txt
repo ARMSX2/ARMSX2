@@ -99,14 +99,6 @@ add_pcsx2_test(recompiler_tests
 	ee_rec_issue_charge_tests.cpp
 	ee_rec_event_stub_tests.cpp
 	ee_rec_extended_ram_tests.cpp
-	ee_debugger_tests.cpp
-	ee_retire_tests.cpp
-	pine_step_tests.cpp
-	pine_access_tests.cpp
-	pine_code_tests.cpp
-	pine_dispatch_tests.cpp
-	pine_module_tests.cpp
-	iop_debugger_tests.cpp
 	ee_rec_fast_forward_mark_tests.cpp
 	ee_rec_regalloc_coupling_tests.cpp
 	ee_rec_muldiv_tests.cpp
@@ -265,6 +257,18 @@ add_pcsx2_test(recompiler_tests
 	vu_micro_fmac_console_tests.cpp
 	vu_mul_deficit_tests.cpp
 )
+
+if(ENABLE_PINE_DEBUGGER)
+	target_sources(recompiler_tests PRIVATE
+		ee_debugger_tests.cpp
+		ee_retire_tests.cpp
+		pine_step_tests.cpp
+		pine_access_tests.cpp
+		pine_code_tests.cpp
+		pine_dispatch_tests.cpp
+		pine_module_tests.cpp
+		iop_debugger_tests.cpp)
+endif()
 
 target_include_directories(recompiler_tests PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}

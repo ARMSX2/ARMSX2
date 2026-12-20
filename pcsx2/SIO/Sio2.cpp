@@ -473,7 +473,7 @@ void Sio2::Write(u8 data)
 		switch (sioMode)
 		{
 			case SioMode::PAD:
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 				PineTrace::Probe(TraceLogging.IOP.PAD, "pad port=%u bytes=%u", port, g_Sio2FifoIn.size() + 1);
 #endif
 				this->Pad();
@@ -485,7 +485,7 @@ void Sio2::Write(u8 data)
 				this->Infrared();
 				break;
 			case SioMode::MEMCARD:
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 				PineTrace::Probe(TraceLogging.IOP.Memcards, "card port=%u bytes=%u", port, g_Sio2FifoIn.size() + 1);
 #endif
 				this->Memcard();

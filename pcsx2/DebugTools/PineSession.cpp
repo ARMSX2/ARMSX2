@@ -42,6 +42,15 @@ namespace PineDebug
 {
 	namespace
 	{
+		std::mutex s_mutex;
+		bool s_listening = false;
+		bool s_legacy = false;
+		unsigned s_deferred = 0;
+		bool s_local_debugger = false;
+		uint64_t s_generation = 0;
+		bool s_hardcore = false;
+
+#ifdef ENABLE_PINE_DEBUGGER
 		using namespace std::chrono_literals;
 		using Clock = std::chrono::steady_clock;
 		using rapidjson::Document;
@@ -245,26 +254,25 @@ namespace PineDebug
 
 		// Admission and publication share this lock. Never wait for a CPU callback or call host or
 		// machine functions while holding it. Invalidation can run inside a host callback.
-		std::mutex s_mutex;
 		std::condition_variable s_finished;
-		bool s_listening = false;
-		bool s_legacy = false;
-		unsigned s_deferred = 0;
 		bool s_discarding = false;
 		bool s_disposable_vm = false;
-		bool s_local_debugger = false;
-		uint64_t s_generation = 0;
 		std::unordered_map<uint64_t, Peer> s_peers;
 		std::unique_ptr<Controller> s_controller;
 		std::shared_ptr<Job> s_job;
 		bool s_policy_cleanup = false;
-		bool s_hardcore = false;
 
+#endif
 		bool Owned()
 		{
-			return s_hardcore || s_policy_cleanup || s_discarding || s_job || (s_controller && !s_controller->released);
+#ifdef ENABLE_PINE_DEBUGGER
+			if (s_policy_cleanup || s_discarding || s_job || (s_controller && !s_controller->released))
+				return true;
+#endif
+			return s_hardcore;
 		}
 
+#ifdef ENABLE_PINE_DEBUGGER
 		size_t Connections()
 		{
 			return std::count_if(s_peers.begin(), s_peers.end(), [](const auto& p) { return p.second.authenticated; });
@@ -660,8 +668,10 @@ namespace PineDebug
 			}
 			return Dispatch(lock, std::move(job));
 		}
+#endif
 	} // namespace
 
+#ifdef ENABLE_PINE_DEBUGGER
 	bool IsolatedStorage()
 	{
 		if (Arcade::IsActive() || EmuConfig.DEV9.EthEnable || EmuConfig.HostFs || EmuConfig.AutosaveOnShutdown || EmuConfig.AutosaveIntervalMinutes || EmuConfig.DEV9.HddEnable)
@@ -788,11 +798,12 @@ namespace PineDebug
 		std::lock_guard lock(s_mutex);
 		s_directory = std::move(path);
 	}
+#endif
 
 	void Startup()
 	{
 		std::lock_guard lock(s_mutex);
-#ifndef __ANDROID__
+#if defined(ENABLE_PINE_DEBUGGER) && !defined(__ANDROID__)
 		if (s_directory.empty())
 			s_directory = EmuFolders::Settings;
 #endif
@@ -804,17 +815,21 @@ namespace PineDebug
 	{
 		std::unique_lock lock(s_mutex);
 		s_listening = false;
+#ifdef ENABLE_PINE_DEBUGGER
 		Fence();
 		s_peers.clear();
 		lock.unlock();
 		CheckPolicy();
+#endif
 	}
 
 	void RevokeForPolicy()
 	{
 		std::lock_guard lock(s_mutex);
 		s_hardcore = true;
+#ifdef ENABLE_PINE_DEBUGGER
 		Fence();
+#endif
 	}
 
 	void CheckPolicy()
@@ -822,6 +837,7 @@ namespace PineDebug
 		const bool hardcore = Achievements::IsHardcoreModeActive();
 		std::unique_lock lock(s_mutex);
 		s_hardcore = hardcore;
+#ifdef ENABLE_PINE_DEBUGGER
 		if (s_controller && (hardcore || (s_controller->credentials.disposable && !IsolatedStorage())))
 			Fence();
 		if (!s_policy_cleanup)
@@ -836,12 +852,14 @@ namespace PineDebug
 		lock.unlock();
 		if (discard)
 			Host::RequestVMShutdown(false, false, false);
+#endif
 	}
 
 	void Invalidate()
 	{
 		std::unique_lock lock(s_mutex);
 		s_generation++;
+#ifdef ENABLE_PINE_DEBUGGER
 		s_discarding = false;
 		s_disposable_vm = false;
 		s_policy_cleanup = false;
@@ -857,6 +875,7 @@ namespace PineDebug
 			Revoke();
 		lock.unlock();
 		Reset();
+#endif
 	}
 
 	uint64_t Generation()
@@ -880,6 +899,7 @@ namespace PineDebug
 		s_local_debugger = false;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	void PublishState()
 	{
 		std::lock_guard lock(s_mutex);
@@ -890,12 +910,17 @@ namespace PineDebug
 				s_controller->description = std::move(description);
 		}
 	}
+#endif
 
 	bool BeginLegacy(bool mutating)
 	{
 		std::lock_guard lock(s_mutex);
-		if (!s_listening || s_legacy || Owned() || (mutating && (s_disposable_vm || Entry::Internal::Requested() || Descriptor())))
+		if (!s_listening || s_legacy || Owned())
 			return false;
+#ifdef ENABLE_PINE_DEBUGGER
+		if (mutating && (s_disposable_vm || Entry::Internal::Requested() || Descriptor()))
+			return false;
+#endif
 		s_legacy = true;
 		return true;
 	}

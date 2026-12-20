@@ -630,12 +630,16 @@ void LW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, false);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	const bool record = PineRetire::Active() && intPrepareWord(addr);
+#endif
 	const u32 temp = memRead32(addr);
 	if (_Rt_)
 		cpuRegs.GPR.r[_Rt_].SD[0] = static_cast<s32>(temp);
+#ifdef ENABLE_PINE_DEBUGGER
 	if (record)
 		intCompleteWord(temp);
+#endif
 	if (!_Rt_)
 		return;
 
@@ -817,10 +821,14 @@ void SW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, true);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	const bool record = PineRetire::Active() && intPrepareWord(addr);
+#endif
 	memWrite32(addr, cpuRegs.GPR.r[_Rt_].UL[0]);
+#ifdef ENABLE_PINE_DEBUGGER
 	if (record)
 		intCompleteWord(0);
+#endif
 }
 
 static const u32 SWL_MASK[4] = { 0xffffff00, 0xffff0000, 0xff000000, 0x00000000 };

@@ -81,7 +81,9 @@ private:
 		SharedWord::Relaxed<u8> ry{Pad::ANALOG_NEUTRAL_POSITION};
 	};
 	Held held;
+#ifdef ENABLE_PINE_DEBUGGER
 	bool observeHeld = false;
+#endif
 	// Analog button can be held without changing its state.
 	// We track here if it is currently held down, to avoid flipping in
 	// and out of analog mode every frame.
@@ -189,8 +191,10 @@ public:
 	bool IsAnalogLocked() const override;
 	bool CapturePlayerInput(PadScript::PadFrame* out) override;
 	void SetHeldInput(const PadScript::PadFrame* state) override;
+#ifdef ENABLE_PINE_DEBUGGER
 	bool ObserveHeldInput(const PadScript::PadFrame& expected);
 	bool ObservingHeldInput() const { return observeHeld; }
+#endif
 
 	bool Freeze(StateWrapper& sw) override;
 

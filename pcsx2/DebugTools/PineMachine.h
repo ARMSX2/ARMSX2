@@ -12,6 +12,7 @@
 
 namespace PineDebug
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	inline constexpr std::string_view InspectionOperations[] = {
 		"info", "sample", "read", "translate", "registers", "disasm", "search", "symbols", "stack",
 		"threads", "breakpoints", "assemble", "evaluate", "modules", "variables", "function", "readLocal", "moduleHistory"};
@@ -35,6 +36,10 @@ namespace PineDebug
 	void Cleanup();
 	bool Dirty();
 	void Reset();
+#else
+	constexpr bool OwnsPause() { return false; }
+	constexpr bool Dirty() { return false; }
+#endif
 
 	bool BeginMemoryBatch();
 	bool LegacyMemory(uint32_t address, uint32_t width, bool write, uint64_t& value);

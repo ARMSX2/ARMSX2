@@ -46,12 +46,19 @@ namespace PinePacket
 			std::span<const u8> ram, scratch, vu, micro;
 		};
 		bool Begin(const Layout& layout, u32 first, u32 count, Limits limits);
+#ifdef ENABLE_PINE_DEBUGGER
 		inline std::atomic<bool> recording{false};
 		inline std::atomic<bool> vuRecording{false};
+#endif
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active() { return Internal::recording.load(std::memory_order_relaxed); }
 	inline bool VuActive() { return Internal::vuRecording.load(std::memory_order_relaxed); }
+#else
+	inline constexpr bool Active() { return false; }
+	inline constexpr bool VuActive() { return false; }
+#endif
 
 	// Buffer indices are zero based. Positions and sizes are byte counts.
 	void Copy(u32 index, u32 pos, const void* source, u32 size);

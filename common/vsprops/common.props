@@ -4,6 +4,9 @@
     <Import Project="DepsDir.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros">
+    <!-- Override for the whole solution with /p:ENABLE_PINE_DEBUGGER=ON or OFF. -->
+    <ENABLE_PINE_DEBUGGER Condition="'$(ENABLE_PINE_DEBUGGER)'=='' And ($(Configuration.Contains(Debug)) Or $(Configuration.Contains(Devel)))">ON</ENABLE_PINE_DEBUGGER>
+    <ENABLE_PINE_DEBUGGER Condition="'$(ENABLE_PINE_DEBUGGER)'==''">OFF</ENABLE_PINE_DEBUGGER>
     <SSEString />
     <SSEString Condition="$(Configuration.Contains(AVX2))">-avx2</SSEString>
     <ArchString />
@@ -31,6 +34,7 @@
       <PreprocessorDefinitions Condition="$(Configuration.Contains(Debug))">PCSX2_DEBUG;PCSX2_DEVBUILD;_SECURE_SCL_=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="$(Configuration.Contains(Devel))">PCSX2_DEVEL;PCSX2_DEVBUILD;NDEBUG;_SECURE_SCL_=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="$(Configuration.Contains(Release))">NDEBUG;_SECURE_SCL_=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(ENABLE_PINE_DEBUGGER)'=='ON'">ENABLE_PINE_DEBUGGER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <RuntimeTypeInfo>false</RuntimeTypeInfo>
       <ExceptionHandling>false</ExceptionHandling>

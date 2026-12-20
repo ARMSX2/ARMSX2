@@ -493,7 +493,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     // where DataRoot points.
     std::string _szPath = GetJavaString(env, p_szpath);
     std::string _szBiosFolder = GetJavaString(env, p_szbiosfolder);
+#ifdef ENABLE_PINE_DEBUGGER
     PineDebug::SetPrivateDirectory(GetJavaString(env, p_private_dir));
+#endif
     g_android_before_game_settings_load = &AndroidWriteStagedGameIni;
     AutoTune::g_on_committed = &AndroidOnAutoTuneCommitted;
     AutoTune::g_display_scaler = &s_android_display_scaler;
@@ -2264,6 +2266,7 @@ static void RequestUserPause()
     s_android_pause.user = true;
     if (VMManager::GetState() == VMState::Running)
         ParkAndroidVM();
+#ifdef ENABLE_PINE_DEBUGGER
     else if (VMManager::GetState() == VMState::Paused && !s_android_pause.owns_pause && !PineDebug::Dirty())
     {
         // An explicit local pause supersedes the debugger's hold. Invalidate
@@ -2271,6 +2274,8 @@ static void RequestUserPause()
         PineDebug::OnPauseChanged(true);
         s_android_pause.owns_pause = !PineDebug::OwnsPause();
     }
+#endif
+
 }
 
 static void ResumeAndroidVMIfFree()
@@ -5600,12 +5605,14 @@ void Host::OnVMStarting()
 
 void Host::OnVMStarted()
 {
+#ifdef ENABLE_PINE_DEBUGGER
     PineDebug::SetPauseHandoff([] {
         if (!s_android_pause.Held(s_app_backgrounded.load()) && !s_stop_requested.load())
             return false;
         s_android_pause.owns_pause = true;
         return true;
     });
+#endif
     // The GS device is open by now. A BIOS-only start has no game program to start, so this is
     // the only point at which that boot can get the notice.
     PostMaliSX2NoticeIfDue();
@@ -5613,7 +5620,9 @@ void Host::OnVMStarted()
 
 void Host::OnVMDestroyed()
 {
+#ifdef ENABLE_PINE_DEBUGGER
     PineDebug::SetPauseHandoff(nullptr);
+#endif
     ++s_vm_generation;
     s_android_pause = {};
     s_overlay_suppresses_audio = false;

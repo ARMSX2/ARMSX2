@@ -1254,8 +1254,10 @@ namespace R3000A
 			if (symbols || observe)
 			{
 				const auto library = PineDebug::Modules::ReadLibrary(a0, true);
+#ifdef ENABLE_PINE_DEBUGGER
 				if (observe)
 					PineDebug::Modules::Observe(observe, a0, library, false);
+#endif
 				if (symbols && library)
 					LoadFuncs(*library);
 			}
@@ -1273,8 +1275,10 @@ namespace R3000A
 		int ReleaseLibraryEntries_HLE()
 		{
 			const auto header = PineDebug::Modules::ReadLibrary(a0, false);
+#ifdef ENABLE_PINE_DEBUGGER
 			if (const u32 observe = PineDebug::Modules::Observer())
 				PineDebug::Modules::Observe(observe, a0, header, true);
+#endif
 			if (header)
 				ReleaseFuncs(*header);
 			return 0;

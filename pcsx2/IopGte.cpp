@@ -5,7 +5,7 @@
 #include "R3000A.h"
 #include "IopMem.h"
 
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 #include "DebugTools/Debug.h"
 #include "DebugTools/PineTrace.h"
 #define TRACE_GTE(name) PineTrace::Probe(TraceLogging.IOP.COP2, name " word=%08x", psxRegs.code)

@@ -574,7 +574,9 @@ void VMManager::SetState(VMState state)
 		SPU2::SetOutputPaused(paused);
 		if (!paused)
 			IopThread::OnVmPaused(false);
+#ifdef ENABLE_PINE_DEBUGGER
 		PineDebug::OnPauseChanged(paused);
+#endif
 		Achievements::OnVMPaused(paused);
 
 		UpdateInhibitScreensaver(!paused && EmuConfig.InhibitScreensaver);
@@ -1207,7 +1209,9 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 
 	if (Arcade::IsActive())
 		ApplyArcadeSessionSettings(si);
+#ifdef ENABLE_PINE_DEBUGGER
 	PineDebug::Entry::Internal::ApplySettings();
+#endif
 }
 
 // What an arcade board is, laid over the player's settings for as long as its game runs. Nothing is
@@ -2015,8 +2019,10 @@ void VMManager::UpdateELFInfo(std::string elf_path)
 	s_elf_text_range = elfo.GetTextRange();
 	s_elf_path = std::move(elf_path);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if (EmuConfig.EnablePINE || PineDebug::Entry::Internal::IsRunner())
 		s_elf_digest = SHA256Digest::HashHex(elfo.GetData().data(), elfo.GetData().size());
+#endif
 	R5900SymbolImporter.OnElfChanged(elfo.ReleaseData(), s_elf_path);
 }
 
@@ -3203,6 +3209,7 @@ static void FinishStateLoad(const char* filename)
 	EECycleRateSampler::OnLifecycleReset("save-state load");
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 bool PineDebug::Checkpoint::Reload(Error* error)
 {
 	const auto bytes = Internal::Bytes();
@@ -3227,6 +3234,7 @@ bool PineDebug::Checkpoint::Reload(Error* error)
 	FinishStateLoad(label);
 	return true;
 }
+#endif
 
 bool VMManager::DoLoadState(const char* filename, Error* error)
 {
@@ -4414,7 +4422,9 @@ void VMManager::Execute()
 		Cpu->Execute();
 	s_interrupt_execution.store(nullptr, std::memory_order_release);
 	s_inside_execution = false;
+#ifdef ENABLE_PINE_DEBUGGER
 	PineDebug::OnExecutionExit();
+#endif
 	if (!s_after_execution.empty())
 	{
 		auto tasks = std::move(s_after_execution);
@@ -4599,14 +4609,18 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 	HandleELFChange(true);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	const auto before = PineDebug::Entry::Internal::EntryWord();
+#endif
 	Patch::ApplyBootPatches();
+#ifdef ENABLE_PINE_DEBUGGER
 	std::optional<PineDebug::Entry::BootWords> boot;
 	if (before)
 	{
 		if (const auto after = PineDebug::Entry::Internal::EntryWord())
 			boot = PineDebug::Entry::BootWords{s_elf_entry_point, *before, *after};
 	}
+#endif
 	NotifyBootPatchesApplied();
 
 	// If the config changes at this point, it's a reset, so the game doesn't currently know about the memcard
@@ -4619,6 +4633,7 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 	R5900SymbolImporter.OnElfLoadedInMemory();
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineDebug::Entry::Internal::OnEntryCompiling(boot))
 	{
 		s_frame_advance_count = 0; // Cancel the runner's boot timeout before resuming from entry.
@@ -4626,6 +4641,8 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 		// Revoke that exception before letting guest code run.
 		s_elf_override.clear();
 	}
+#endif
+
 }
 
 void VMManager::Internal::VSyncOnCPUThread()
@@ -4636,7 +4653,9 @@ void VMManager::Internal::VSyncOnCPUThread()
 
 	// Frame advance must be done *before* pumping messages, because otherwise
 	// we'll immediately reduce the counter we just set.
+#ifdef ENABLE_PINE_DEBUGGER
 	PineDebug::OnVSync();
+#endif
 	if (s_frame_advance_count > 0)
 	{
 		s_frame_advance_count--;

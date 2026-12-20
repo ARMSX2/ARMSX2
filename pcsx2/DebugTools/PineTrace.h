@@ -44,7 +44,7 @@ namespace PineTrace
 	std::span<const Count> Counts();
 	void Reset();
 
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 	// Additional numeric diagnostics do not enable the application's log sink.
 	template <typename Log, size_t N, typename... T>
 	inline void Probe(const Log& log, const char (&format)[N], T... args)

@@ -131,7 +131,7 @@ void iopHwWrite8_Page3( u32 addr, mem8_t val )
 	// all addresses are assumed to be prefixed with 0x1f803xxx:
 	pxAssert( (addr >> 12) == 0x1f803 );
 
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 	if (addr == 0x1f80380c)
 		PineTrace::ConsoleByte(true, val);
 #endif

@@ -285,6 +285,7 @@ RETURNS_R128 vtlb_memRead128(u32 mem)
 	}
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 // The debugger can guard an otherwise untracked physical page until a particular
 // load retires. Losing the guard for any reason invalidates the observation.
 static_assert(std::atomic<u32>::is_always_lock_free);
@@ -389,12 +390,13 @@ static uptr OrderStoreDestination(uptr dst, size_t width)
 	return reinterpret_cast<uptr>(s_order_writable + offset);
 }
 #endif
+#endif
 
 // A foreign mapping can appear and disappear between our two inspections
 // of the backing file. Drop the guard before publishing such a mapping.
 static __fi void InvalidateOrderMapping()
 {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 	if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
 		PineOrder::Internal::Release();
 #endif
@@ -431,7 +433,7 @@ void vtlb_memWrite(u32 addr, DataType data)
 				}
 			}
 		}
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 		if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
 			dst = OrderStoreDestination(dst, sizeof(DataType));
 #endif
@@ -463,7 +465,7 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 				return;
 			}
 		}
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 		if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX) [[unlikely]]
 			dst = OrderStoreDestination(dst, sizeof(u128));
 #endif
@@ -1180,7 +1182,9 @@ static void vtlb_RemoveFastmemMappings(u32 vaddr, u32 size)
 
 static void vtlb_RemoveFastmemMappings()
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	PineOrder::Internal::Release();
+#endif
 	if (s_fastmem_virtual_mapping.empty())
 	{
 		// not initialized yet
@@ -1262,7 +1266,7 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 	FASTMEM_LOG("UpdateFastmemProtection %08X mmoffset %08X %08X", paddr, mainmem_start, size);
 
 	const u32 length = std::min(size, mainmem_size);
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 	// A temporary permission change is invisible to the final /proc check.
 	// This path can run in the fault handler. Defer teardown to the owner.
 	const u32 order = s_order_page.load(std::memory_order_relaxed);
@@ -1407,7 +1411,7 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 		}
 	}
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 	if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX &&
 		(CHECK_FASTMEM || (!(buffer == eeMem->Scratch && size == Ps2MemSize::Scratch) &&
 			(size > Ps2MemSize::ExposedRam ||
@@ -1681,6 +1685,7 @@ alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRa
 alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRam >> __pageshift];
 #endif
 
+#ifdef ENABLE_PINE_DEBUGGER
 bool PineOrder::Internal::MappingsSupported()
 {
 	if (!CHECK_FASTMEM)
@@ -1842,6 +1847,7 @@ bool PineOrder::Internal::Release()
 	return false;
 #endif
 }
+#endif
 
 // returns:
 //  ProtMode_NotRequired - unchecked block (resides in ROM, thus is integrity is constant)
@@ -1904,7 +1910,7 @@ void mmap_MarkCountedRamPage(u32 paddr)
 	vtlb_UpdateFastmemProtection(static_cast<u32>(rampage << __pageshift), __pagesize, PageAccess_ReadOnly());
 }
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 // Retry an unclassified store on just the mapping that faulted. Keep the
 // first physical offset and let the owner restore the other aliases at release.
 static PageFaultHandler::HandlerResult OrderFault(void* address, u32 offset)
@@ -1946,7 +1952,7 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 {
 	pxAssert(eeMem);
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 	// An option change does not remove the arena. Resolve a protected
 	// mapping by its backing even if fastmem was just switched off.
 	const u32 order = s_order_page.load();
@@ -2022,7 +2028,7 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 		if (offset >= Ps2MemSize::ExposedRam)
 			return HandlerResult::ExecuteNextHandler;
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ENABLE_PINE_DEBUGGER) && defined(__linux__) && !defined(__ANDROID__)
 		const u32 page = static_cast<u32>(offset >> __pageshift);
 		if (order == page && m_PageProtectInfo[page].Mode == ProtMode_None)
 			return OrderFault(fault_address, static_cast<u32>(offset));
@@ -2039,7 +2045,9 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 void mmap_ResetBlockTracking()
 {
 	//DbgCon.WriteLn( "vtlb/mmap: Block Tracking reset..." );
+#ifdef ENABLE_PINE_DEBUGGER
 	PineOrder::Internal::Release();
+#endif
 	std::memset(m_PageProtectInfo, 0, sizeof(m_PageProtectInfo));
 	if (eeMem)
 		HostSys::MemProtect(eeMem->Main, Ps2MemSize::ExposedRam, PageAccess_ReadWrite());

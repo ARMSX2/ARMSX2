@@ -168,6 +168,7 @@ namespace
 	}
 } // namespace
 
+#ifdef ENABLE_PINE_DEBUGGER
 PineRetire::Internal::Thread PineStep::Internal::CurrentIOPThread(u32 sp, u32& manager)
 {
 	if (!iopMem)
@@ -249,6 +250,7 @@ namespace PineRetire::Internal
 		return result;
 	}
 } // namespace PineRetire::Internal
+#endif
 
 std::vector<std::unique_ptr<BiosThread>> getEEThreads()
 {

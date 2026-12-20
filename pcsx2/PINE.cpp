@@ -747,7 +747,11 @@ namespace PINEServer
 		if (!packet)
 			return Failure();
 		if (!packet->json.empty())
+#ifdef ENABLE_PINE_DEBUGGER
 			return DebugReply(PineDebug::Request(peer, packet->json));
+#else
+			return Failure();
+#endif
 
 		Bytes reply(5);
 		if (packet->only_version)
@@ -884,7 +888,9 @@ namespace PINEServer
 			if (!Transfer(socket, reply, true, deadline))
 				break;
 		}
+#ifdef ENABLE_PINE_DEBUGGER
 		PineDebug::Disconnect(peer);
+#endif
 		Close(socket);
 	}
 
@@ -898,14 +904,18 @@ namespace PINEServer
 		};
 		std::array<Client, 6> clients;
 		static uint64_t next_id = 1;
+#ifdef ENABLE_PINE_DEBUGGER
 		auto tick = Clock::now();
+#endif
 		while (!s_end.load())
 		{
+#ifdef ENABLE_PINE_DEBUGGER
 			if (Clock::now() >= tick)
 			{
 				PineDebug::Tick();
 				tick = Clock::now() + 100ms;
 			}
+#endif
 			if (Poll(s_sock, false) <= 0)
 				continue;
 			const Socket socket = accept(s_sock, nullptr, nullptr);

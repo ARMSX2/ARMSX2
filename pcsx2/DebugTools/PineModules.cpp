@@ -36,6 +36,7 @@ namespace PineDebug::Modules
 			return word;
 		}
 
+#ifdef ENABLE_PINE_DEBUGGER
 		struct Event
 		{
 			const char* kind;
@@ -174,9 +175,9 @@ namespace PineDebug::Modules
 					c = '?';
 			return name;
 		}
+#endif
 	} // namespace
 
-	// A damaged chain cannot establish that a previously seen module disappeared.
 	u32 FindList()
 	{
 		const auto* anchor = Data(0x3f0, 4);
@@ -203,6 +204,8 @@ namespace PineDebug::Modules
 		return list <= UINT32_MAX && Data(static_cast<u32>(list), 4) ? static_cast<u32>(list) : 0;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
+	// A damaged chain cannot establish that a previously seen module disappeared.
 	const char* Firmware(std::vector<Module>& current)
 	{
 		current.clear();
@@ -254,6 +257,7 @@ namespace PineDebug::Modules
 		current.swap(result);
 		return nullptr;
 	}
+#endif
 
 	std::optional<Library> ReadLibrary(u32 address, bool functions)
 	{
@@ -284,6 +288,7 @@ namespace PineDebug::Modules
 		return library;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	u32 Observer()
 	{
 		return s_observer.load(std::memory_order_acquire);
@@ -413,4 +418,5 @@ namespace PineDebug::Modules
 		out.AddMember("events", rows, alloc);
 		return Catalog::JsonToString(out);
 	}
+#endif
 } // namespace PineDebug::Modules

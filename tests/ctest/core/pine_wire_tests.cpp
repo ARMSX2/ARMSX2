@@ -205,6 +205,24 @@ namespace
 		}
 	};
 
+#ifndef ENABLE_PINE_DEBUGGER
+	TEST_F(PineSocket, StandardCommandsRemainUsableWithoutDebugger)
+	{
+		const int fd = Connect();
+		ASSERT_GE(fd, 0);
+		const std::string body = R"({"i":1,"op":"info"})";
+		Bytes packet;
+		PineWire::Append(packet, 6 + body.size(), 4);
+		packet.insert(packet.end(), {0x1e, 1});
+		packet.insert(packet.end(), body.begin(), body.end());
+		Send(fd, packet);
+		Expect(fd, {5, 0, 0, 0, 0xff});
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+		Send(fd, {5, 0, 0, 0, 8});
+		Expect(fd, Version());
+	}
+#endif
+
 	TEST_F(PineSocket, IdleAndPartialPeersDoNotBlockCoalescedFrames)
 	{
 		ASSERT_GE(Connect(), 0);
@@ -329,7 +347,7 @@ namespace
 	{
 		const int fd = Connect();
 		ASSERT_GE(fd, 0);
-		ASSERT_FALSE(PadScript::IsBusy());
+		const std::string initial = PadScript::StatusJson();
 		// Arm a script for the next state load. A callback surviving restart would
 		// keep the new listener busy even before the VM gets its first vsync.
 		Send(fd, {16, 0, 0, 0, 0x1a, 2, 0, 5, 0, 0, 0, '0', ' ', 'e', 'n', 'd'});
@@ -339,7 +357,7 @@ namespace
 		PINEServer::Deinitialize();
 		ASSERT_TRUE(PINEServer::Initialize(slot));
 		pending.front().function();
-		EXPECT_FALSE(PadScript::IsBusy());
+		EXPECT_EQ(initial, PadScript::StatusJson());
 		const int fresh = Connect();
 		ASSERT_GE(fresh, 0);
 		Send(fresh, {5, 0, 0, 0, 8});

@@ -53,6 +53,74 @@ namespace PineDebug
 {
 	namespace
 	{
+		std::optional<IopThread::VmHold> s_batch;
+
+		bool Stopped()
+		{
+			return VMManager::GetState() == VMState::Paused;
+		}
+
+		void InvalidateCode(BreakPointCpu cpu, u32 address, u32 size)
+		{
+			const u32 words = ((address & 3) + size + 3) / 4;
+			if (cpu == BREAKPOINT_EE)
+				Cpu->Clear(address & ~3u, words);
+			else
+				psxCpu->Clear(address & ~3u, words);
+		}
+	} // namespace
+
+	bool BeginMemoryBatch()
+	{
+		if (s_batch || (!Stopped() && VMManager::GetState() != VMState::Running) ||
+			Achievements::IsHardcoreModeActive() || !vtlb_private::vtlbdata.vmap)
+			return false;
+		s_batch.emplace();
+		if (THREAD_VU1)
+			vu1Thread.WaitVU();
+		return true;
+	}
+
+	bool LegacyMemory(uint32_t address, uint32_t width, bool write, uint64_t& value)
+	{
+		if (!s_batch || (width != 1 && width != 2 && width != 4 && width != 8) || address > UINT32_MAX - (width - 1))
+			return false;
+		uint64_t old = 0;
+		if (!vtlb_memSafeReadBytes(address, &old, width))
+			return false;
+		if (!write)
+		{
+			value = old;
+			return true;
+		}
+		if (!vtlb_memSafeWriteBytes(address, &value, width))
+			return false;
+		// A scalar can straddle two non-contiguous VTLB pages.
+		while (width)
+		{
+			const auto page = vtlb_private::vtlbdata.vmap[address >> vtlb_private::VTLB_PAGE_BITS];
+			const uptr pointer = page.assumePtr(address);
+			const u32 size = std::min(width, vtlb_private::VTLB_PAGE_SIZE - (address & vtlb_private::VTLB_PAGE_MASK));
+			const uptr ee = pointer - reinterpret_cast<uptr>(eeMem);
+			const uptr iop = pointer - reinterpret_cast<uptr>(iopMem);
+			if (ee < Ps2MemSize::ExposedRam && Cpu)
+				InvalidateCode(BREAKPOINT_EE, static_cast<u32>(ee), size);
+			if (iop < Ps2MemSize::ExposedIopRam && psxCpu)
+				InvalidateCode(BREAKPOINT_IOP, static_cast<u32>(iop), size);
+			address += size;
+			width -= size;
+		}
+		return true;
+	}
+
+	void EndMemoryBatch()
+	{
+		s_batch.reset();
+	}
+
+#ifdef ENABLE_PINE_DEBUGGER
+	namespace
+	{
 		using rapidjson::Document;
 		using rapidjson::Value;
 		using Text = std::string_view;
@@ -570,13 +638,6 @@ namespace PineDebug
 		bool (*s_pause_handoff)() = nullptr;
 		std::atomic_bool s_suppress_persistence{false};
 		u32 s_epoch = 1;
-		std::optional<IopThread::VmHold> s_batch;
-
-		bool Stopped()
-		{
-			return VMManager::GetState() == VMState::Paused;
-		}
-
 		void Advance()
 		{
 			if (s_machine.stop == UINT32_MAX)
@@ -1203,15 +1264,6 @@ namespace PineDebug
 			else
 				return ErrorReply("unsupported");
 			return reply.Finish();
-		}
-
-		void InvalidateCode(BreakPointCpu cpu, u32 address, u32 size)
-		{
-			const u32 words = ((address & 3) + size + 3) / 4;
-			if (cpu == BREAKPOINT_EE)
-				Cpu->Clear(address & ~3u, words);
-			else
-				psxCpu->Clear(address & ~3u, words);
 		}
 
 		bool Matches(const Change& change, bool is_register, const Bytes& bytes)
@@ -2066,54 +2118,6 @@ namespace PineDebug
 			++s_epoch;
 	}
 
-	bool BeginMemoryBatch()
-	{
-		if (s_batch || (!Stopped() && VMManager::GetState() != VMState::Running) ||
-			Achievements::IsHardcoreModeActive() || !vtlb_private::vtlbdata.vmap)
-			return false;
-		s_batch.emplace();
-		if (THREAD_VU1)
-			vu1Thread.WaitVU();
-		return true;
-	}
-
-	bool LegacyMemory(uint32_t address, uint32_t width, bool write, uint64_t& value)
-	{
-		if (!s_batch || (width != 1 && width != 2 && width != 4 && width != 8) || address > UINT32_MAX - (width - 1))
-			return false;
-		uint64_t old = 0;
-		if (!vtlb_memSafeReadBytes(address, &old, width))
-			return false;
-		if (!write)
-		{
-			value = old;
-			return true;
-		}
-		if (!vtlb_memSafeWriteBytes(address, &value, width))
-			return false;
-		// A scalar can straddle two non-contiguous VTLB pages.
-		while (width)
-		{
-			const auto page = vtlb_private::vtlbdata.vmap[address >> vtlb_private::VTLB_PAGE_BITS];
-			const uptr pointer = page.assumePtr(address);
-			const u32 size = std::min(width, vtlb_private::VTLB_PAGE_SIZE - (address & vtlb_private::VTLB_PAGE_MASK));
-			const uptr ee = pointer - reinterpret_cast<uptr>(eeMem);
-			const uptr iop = pointer - reinterpret_cast<uptr>(iopMem);
-			if (ee < Ps2MemSize::ExposedRam && Cpu)
-				InvalidateCode(BREAKPOINT_EE, static_cast<u32>(ee), size);
-			if (iop < Ps2MemSize::ExposedIopRam && psxCpu)
-				InvalidateCode(BREAKPOINT_IOP, static_cast<u32>(iop), size);
-			address += size;
-			width -= size;
-		}
-		return true;
-	}
-
-	void EndMemoryBatch()
-	{
-		s_batch.reset();
-	}
-
 	std::string Describe(bool disposable)
 	{
 		if (!s_epoch || (!Stopped() && VMManager::GetState() != VMState::Running))
@@ -2234,4 +2238,5 @@ namespace PineDebug
 			return ChangePoint(r, op, cpu);
 		return ApplyEdit(r, op, cpu, owner);
 	}
+#endif
 } // namespace PineDebug

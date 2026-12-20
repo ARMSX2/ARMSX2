@@ -6,7 +6,7 @@
 #include <vector>
 #include "Gif.h"
 #include "DebugTools/PinePacket.h"
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 #include "DebugTools/Debug.h"
 #include "DebugTools/PineTrace.h"
 #endif
@@ -407,7 +407,7 @@ struct Gif_Path
 
 	void TraceAcceptedTag() const
 	{
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 		PineTrace::Probe(TraceLogging.EE.GIFtag, "path=%u format=%u loops=%u regs=%u eop=%u",
 			idx + 1, gifTag.tag.FLG, gifTag.tag.NLOOP, gifTag.nRegs, gifTag.tag.EOP);
 #endif

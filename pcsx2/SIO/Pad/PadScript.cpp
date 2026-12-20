@@ -341,9 +341,11 @@ namespace PadScript
 			Phase script_phase = Phase::Idle;
 			Sequencer script;
 			u32 script_frame = 0;
+#ifdef ENABLE_PINE_DEBUGGER
 			bool debugger_armed = false;
 			DebuggerReceipt receipt;
 			std::array<size_t, MAX_PADS> current = {};
+#endif
 
 			Phase rec_phase = Phase::Idle;
 			std::string rec_path;
@@ -365,6 +367,7 @@ namespace PadScript
 		};
 		State s;
 
+#ifdef ENABLE_PINE_DEBUGGER
 		void InterruptReceipt()
 		{
 			if (!s.receipt.supported || s.receipt.interrupted)
@@ -427,6 +430,7 @@ namespace PadScript
 				receipt.controlled |= mask;
 			}
 		}
+#endif
 
 		std::optional<PadFrame> SamplePlayer(u32 pad)
 		{
@@ -533,6 +537,7 @@ namespace PadScript
 		/// EE's cycle.
 		void Latch(bool direct)
 		{
+#ifdef ENABLE_PINE_DEBUGGER
 			if (s.receipt.supported && !s.receipt.interrupted)
 			{
 				s.receipt.frame = s.frames_since_load;
@@ -542,6 +547,7 @@ namespace PadScript
 						[](const auto& state) { return state.has_value(); }))
 					InterruptReceipt();
 			}
+#endif
 			const HeldSet desired = Desired();
 			if (s.rec_phase == Phase::Running)
 				RecordFrame(desired);
@@ -577,12 +583,14 @@ namespace PadScript
 				ApplyLatch(s.seq);
 			else
 				IopBridge::PadInputLatch(s.seq);
+#ifdef ENABLE_PINE_DEBUGGER
 			if (s.receipt.supported && !s.receipt.interrupted)
 			{
 				if (direct)
 					s.receipt.load_seq = packet.seq;
 				ObserveLatch(packet);
 			}
+#endif
 		}
 	} // namespace
 
@@ -597,13 +605,16 @@ namespace PadScript
 	void StartScript(std::vector<Event> events, bool at_load)
 	{
 		std::lock_guard lock(s.lock);
+#ifdef ENABLE_PINE_DEBUGGER
 		s.debugger_armed = false;
 		InterruptReceipt();
+#endif
 		s.script = Sequencer(std::move(events));
 		s.script_frame = 0;
 		s.script_phase = at_load ? Phase::Armed : Phase::Pending;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	void StartDebuggerScript(std::vector<Event> events)
 	{
 		std::lock_guard lock(s.lock);
@@ -668,12 +679,15 @@ namespace PadScript
 			latch.first_poll_cycle = poll.cycle;
 		}
 	}
+#endif
 
 	void StopScript()
 	{
 		std::lock_guard lock(s.lock);
+#ifdef ENABLE_PINE_DEBUGGER
 		s.debugger_armed = false;
 		InterruptReceipt();
+#endif
 		s.script_phase = Phase::Idle;
 		s.script = Sequencer();
 	}
@@ -707,6 +721,7 @@ namespace PadScript
 		return FinishRecording();
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	bool IsBusy()
 	{
 		std::lock_guard lock(s.lock);
@@ -720,6 +735,7 @@ namespace PadScript
 		}
 		return false;
 	}
+#endif
 
 	std::string StatusJson()
 	{
@@ -770,11 +786,13 @@ namespace PadScript
 	void OnStateLoaded()
 	{
 		std::lock_guard lock(s.lock);
+#ifdef ENABLE_PINE_DEBUGGER
 		s.receipt = {};
 		s.receipt.supported = s.debugger_armed && IopThread::GetMode() == IopThreadMode::Off;
 		if (s.receipt.supported)
 			s.receipt.polls.reserve(MAX_DEBUGGER_POLLS);
 		s.debugger_armed = false;
+#endif
 		s.frames_since_load = 0;
 		s.force = true;
 
@@ -808,8 +826,10 @@ namespace PadScript
 	void OnShutdown()
 	{
 		std::lock_guard lock(s.lock);
+#ifdef ENABLE_PINE_DEBUGGER
 		s.debugger_armed = false;
 		s.receipt = {};
+#endif
 		if (s.rec_phase != Phase::Idle || s.rec_file)
 			FinishRecording();
 		s.client = {};

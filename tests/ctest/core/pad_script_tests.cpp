@@ -273,6 +273,7 @@ namespace
 	};
 } // namespace
 
+#ifdef ENABLE_PINE_DEBUGGER
 TEST_F(PadScriptRuntime, DebuggerReportsPollLoss)
 {
 	PadScript::StartDebuggerScript(Parse("0 1 cross"));
@@ -538,6 +539,7 @@ TEST_F(PadScriptRuntime, DebuggerSeesQueuedAndPublishedPadHolds)
 	PadScript::StopScript();
 	EXPECT_FALSE(PadScript::IsBusy());
 }
+#endif
 
 // The vsync a line names is the vsync its state first reaches the pad, counted from the savestate load, and the
 // state at frame 0 is in place before the game runs at all.

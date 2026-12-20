@@ -45,7 +45,7 @@ __fi void psxHw4Write8(u32 add, u8 value)
 
 void psxDmaInterrupt(int n)
 {
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 	PineTrace::Probe(TraceLogging.IOP.DMAC, "interrupt check bank=1 index=%d", n);
 #endif
 	if(n == 33) {
@@ -73,7 +73,7 @@ void psxDmaInterrupt(int n)
 
 void psxDmaInterrupt2(int n)
 {
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 	PineTrace::Probe(TraceLogging.IOP.DMAC, "interrupt check bank=2 index=%d", n);
 #endif
 	// SIF0 and SIF1 DMA IRQ's cannot be supressed due to a mask flag for "tag" interrupts being available which cannot be disabled.

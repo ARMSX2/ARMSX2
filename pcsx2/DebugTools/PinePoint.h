@@ -5,6 +5,7 @@
 
 #include "DebugTools/Breakpoints.h"
 
+#ifdef ENABLE_PINE_DEBUGGER
 #include <array>
 #include <optional>
 #include <span>
@@ -62,3 +63,4 @@ namespace PinePoint
 	bool Pending(BreakPointCpu cpu);
 	bool ValidFormat(DebugInterface& cpu, std::string_view format);
 } // namespace PinePoint
+#endif

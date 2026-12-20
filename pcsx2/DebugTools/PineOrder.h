@@ -33,7 +33,11 @@ namespace PineOrder
 		bool MappingsSupported();
 		u32 AliasCount();
 		bool Protect(u32 addr);
+#ifdef ENABLE_PINE_DEBUGGER
 		uptr GuardedBase(); // Canonical host page for compiled store checks, zero if inactive.
+#else
+		constexpr uptr GuardedBase() { return 0; }
+#endif
 		bool Protected();
 		u32 FaultOffset();
 		bool Release();

@@ -309,7 +309,7 @@ void _hwWrite8(u32 mem, u8 value)
 #endif
 	if (mem == SIO_TXFIFO)
 	{
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 		PineTrace::ConsoleByte(false, value);
 #endif
 		static bool last_char_was_cr = false;

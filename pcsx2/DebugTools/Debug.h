@@ -69,14 +69,14 @@ struct TraceLog : public LogBase
 	bool SinkActive() const { return EmuConfig.Trace.Enabled && Enabled; }
 	bool IsActive() const
 	{
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 		return SinkActive() || capture.load(std::memory_order_relaxed) != 0;
 #else
 		return SinkActive();
 #endif
 	}
 
-#ifdef PCSX2_DEVBUILD
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
 	// Capture only trace macro sites. Raw console and direct Write() calls
 	// never enter the debugger. Preserve the configured sink independently.
 	std::atomic<u32> capture{0};
@@ -264,17 +264,21 @@ extern ConsoleLogPack ConsoleLogging;
 //  passed into the function)
 #ifdef PCSX2_DEVBUILD
 #	define TraceActive(trace)	TraceLogging.trace.IsActive()
-#	define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Emit
 #else
 #	define TraceActive(trace)	(false)
+#endif
+
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+#	define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Emit
+// Detailed firmware logging walks guest pointers. Only the syscall number
+// site opts into debugger capture.
+#	define BIOS_LOG		TraceActive(EE.Bios) && TraceLogging.EE.Bios.SinkActive() && TraceLogging.EE.Bios.Write
+#else
 #	define macTrace(trace)	TraceActive(trace) && TraceLogging.trace.Write
+#	define BIOS_LOG		macTrace(EE.Bios)
 #endif
 
 #define SIF_LOG			macTrace(SIF)
-
-// Detailed firmware logging walks guest pointers. Only the syscall number
-// site opts into debugger capture.
-#define BIOS_LOG		TraceActive(EE.Bios) && TraceLogging.EE.Bios.SinkActive() && TraceLogging.EE.Bios.Write
 #define CPU_LOG			macTrace(EE.R5900)
 #define COP0_LOG		macTrace(EE.COP0)
 #define VUM_LOG			macTrace(EE.COP2)

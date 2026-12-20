@@ -140,6 +140,7 @@ namespace PadScript
 	void StartScript(std::vector<Event> events, bool at_load);
 	void StopScript();
 
+#ifdef ENABLE_PINE_DEBUGGER
 	struct DebuggerLatch
 	{
 		u32 frame;
@@ -183,6 +184,7 @@ namespace PadScript
 	DebuggerReceipt GetDebuggerReceipt();
 	/// Position 1 is the reply to command 0x42 itself.
 	void OnDebuggerPollByte(u8 pad, size_t position, u8 reply);
+#endif
 
 	/// Records the pads in `pad_mask` (0: every DualShock 2 connected at the start) to `path`, which is opened
 	/// here. Ends any recording in progress. With `at_load` it waits for the next savestate load.
@@ -195,8 +197,10 @@ namespace PadScript
 	/// {"frame":..,"script":{..},"record":{..},"held":[..]}
 	std::string StatusJson();
 
+#ifdef ENABLE_PINE_DEBUGGER
 	/// Includes changes waiting for the next vsync and scripts armed for a load.
 	bool IsBusy();
+#endif
 
 	// ---- The CPU thread ------------------------------------------------------------------------------
 

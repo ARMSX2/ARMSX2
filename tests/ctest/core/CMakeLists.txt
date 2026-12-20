@@ -53,22 +53,7 @@ add_pcsx2_test(core_test
 	pad_input_tests.cpp
 	pad_press_tests.cpp
 	pad_script_tests.cpp
-	pine_artifact_tests.cpp
-	pine_checkpoint_tests.cpp
-	pine_order_tests.cpp
-	pine_point_tests.cpp
-	pine_register_tests.cpp
-	pine_packet_tests.cpp
-	pine_image_tests.cpp
-	pine_entry_tests.cpp
-	pine_draw_tests.cpp
-	pine_gs_tests.cpp
-	pine_trace_tests.cpp
 	pine_wire_tests.cpp
-	pine_session_tests.cpp
-	PineMachineTests.cpp
-	pine_threads_tests.cpp
-	pine_inspect_tests.cpp
 	placement_host_view_tests.cpp
 	placement_wait_policy_tests.cpp
 	trigger_rest_deadzone_tests.cpp
@@ -98,6 +83,25 @@ add_pcsx2_test(core_test
 	MockMemoryInterface.h
 	StubHost.cpp
 )
+
+if(ENABLE_PINE_DEBUGGER)
+	target_sources(core_test PRIVATE
+		pine_artifact_tests.cpp
+		pine_checkpoint_tests.cpp
+		pine_order_tests.cpp
+		pine_point_tests.cpp
+		pine_register_tests.cpp
+		pine_packet_tests.cpp
+		pine_image_tests.cpp
+		pine_entry_tests.cpp
+		pine_draw_tests.cpp
+		pine_gs_tests.cpp
+		pine_trace_tests.cpp
+		pine_session_tests.cpp
+		PineMachineTests.cpp
+		pine_threads_tests.cpp
+		pine_inspect_tests.cpp)
+endif()
 
 # The game database tests parse the real GameIndex.yaml and the mobile overlay from the source tree.
 set_source_files_properties(iop_thread_gamedb_tests.cpp PROPERTIES COMPILE_DEFINITIONS

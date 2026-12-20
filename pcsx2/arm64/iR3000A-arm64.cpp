@@ -68,7 +68,11 @@ static BASEBLOCKEX* s_pCurBlockEx = nullptr;
 static u32 s_nEndBlock = 0;
 static u32 s_branchTo;
 static bool s_nBlockFF;
+#ifdef ENABLE_PINE_DEBUGGER
 static bool s_changeWatch;
+#else
+static constexpr bool s_changeWatch = false;
+#endif
 
 // Longest guest extent, in bytes, of any block compiled since the last reset.
 // Bounds how far back the straddler walk in psxRecClearMem must scan.
@@ -1035,6 +1039,7 @@ static void iPsxAddEECyclesMem(u32 blockCycles)
 	armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.iopCycleEE));
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 static u32 iopCheckStep(u32 entering)
 {
 	const bool changed = !entering && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP);
@@ -1058,6 +1063,7 @@ static void iopEmitStep(bool entering)
 	armEmitCbnz(RWRET, iopExitRecompiledCodeSpilled);
 	iopEmitReload();
 }
+#endif
 
 static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 {
@@ -1122,11 +1128,13 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 		// Normal path: add block cycles, leave the slice if its budget is spent,
 		// else call the event test if it is due (cold, out of line).
 		iPsxAddCycles(blockCycles, true);
+#ifdef ENABLE_PINE_DEBUGGER
 		if (PineStep::Active(BREAKPOINT_IOP) || s_changeWatch)
 		{
 			iopEmitStep(false);
 			armAsm->Cmp(RIOPEE, 0);
 		}
+#endif
 		armEmitCondBranch(a64::le, iopExitRecompiledCode);
 		iopEmitEventCheck(newpc);
 	}
@@ -1276,6 +1284,7 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 //  Instruction recompilation
 // =====================================================================================================
 
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 // Each dispatch or direct link sets psxRegs.pc to the block entry. The
 // same code can run through several RAM aliases, so keep that guest segment.
 static u32 iopCheckDebugStop(u32 offset)
@@ -1313,6 +1322,7 @@ static void iopEmitDebugCheck(u32 offset)
 	armEmitCbnz(RWRET, iopExitRecompiledCodeSpilled);
 	iopEmitReload();
 }
+#endif
 
 // delayslot = true when called from a branch handler to compile its delay
 // slot. swapped_delayslot = true when called via psxTrySwapDelaySlot —
@@ -1324,11 +1334,13 @@ void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot)
 {
 	const u32 old_code = psxRegs.code;
 	EEINST* const old_inst_info = g_pCurInstInfo;
+#ifdef ENABLE_PINE_DEBUGGER
 	if (delayslot && PineStep::Active(BREAKPOINT_IOP))
 	{
 		armAsm->Mov(RWSCRATCH, 1);
 		armStorePtr(RWSCRATCH, &PineStep::Internal::slot);
 	}
+#endif
 	s_recompilingDelaySlot = delayslot;
 
 	// Read the instruction
@@ -1378,8 +1390,10 @@ void rpsxSYSCALL()
 	// here; it can only trigger for a SYSCALL sitting AT the vector, and
 	// falling through into the block tail would be wrong even then.)
 	iPsxAddCycles(psxScaleBlockCycles(), false);
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineStep::Active(BREAKPOINT_IOP))
 		iopEmitStep(false);
+#endif
 	armEmitJmp(iopDispatcherReg);
 }
 
@@ -1399,8 +1413,10 @@ void rpsxBREAK()
 
 	// See rpsxSYSCALL — pc always changed, dispatch unconditionally.
 	iPsxAddCycles(psxScaleBlockCycles(), false);
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineStep::Active(BREAKPOINT_IOP))
 		iopEmitStep(false);
+#endif
 	armEmitJmp(iopDispatcherReg);
 }
 
@@ -1839,11 +1855,15 @@ static void iopRecRecompile(const u32 startpc)
 		armEmitCbnz(RWRET, iopDispatcherReg);
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	// Change watches compare RAM after the selected store and before
 	// any following instruction or event. Reuse the single-step exits.
 	s_changeWatch = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
 		CBreakPoints::HasPineChanges(BREAKPOINT_IOP);
 	const bool stepping = PineStep::Active(BREAKPOINT_IOP) || s_changeWatch;
+#else
+	constexpr bool stepping = false;
+#endif
 	// Scan for block boundary
 	i = startpc;
 	s_nEndBlock = 0xffffffff;
@@ -1946,14 +1966,17 @@ StartRecomp:
 		}
 	}
 
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	// Inspect only outer instructions. A branch may swap or duplicate its
 	// slot during emission, but the guest must see just one stop before it.
 	const bool debugging = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::HasAnyPoints();
 	const bool watch = debugging && !CBreakPoints::GetMemChecks(BREAKPOINT_IOP).empty();
 	const auto points = debugging ? CBreakPoints::GetBreakpoints(BREAKPOINT_IOP, true) : std::vector<BreakPoint>();
+#endif
 	g_pCurInstInfo = s_pInstCache;
 	while (!psxbranch && psxpc < s_nEndBlock)
 	{
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		if (watch || !points.empty())
 		{
 			const u32 op = iopMemRead32(psxpc);
@@ -1967,8 +1990,11 @@ StartRecomp:
 			if (probe || (watch && IOPAccessSize(slot ? iopMemRead32(psxpc + 4) : op)))
 				iopEmitDebugCheck(psxpc - startpc);
 		}
+#endif
+#ifdef ENABLE_PINE_DEBUGGER
 		if (PineStep::Active(BREAKPOINT_IOP))
 			iopEmitStep(true);
+#endif
 		psxRecompileNextInstruction(false, false);
 	}
 
@@ -2017,8 +2043,10 @@ StartRecomp:
 			armAsm->Mov(RWSCRATCH, psxpc);
 			armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
 
+#ifdef ENABLE_PINE_DEBUGGER
 			if (stepping)
 				iopEmitStep(false);
+#endif
 
 			// Block linking — see psxSetBranchImm.
 			{

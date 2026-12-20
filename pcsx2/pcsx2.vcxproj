@@ -267,22 +267,52 @@
     <ClCompile Include="CDVD\Windows\IOCtlSrc.cpp" />
     <ClCompile Include="DebugTools\Breakpoints.cpp" />
     <ClCompile Include="DebugTools\DebugInterface.cpp" />
-    <ClCompile Include="DebugTools\PineArtifacts.cpp" />
-    <ClCompile Include="DebugTools\PineFrames.cpp" />
+    <ClCompile Include="DebugTools\PineArtifacts.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineFrames.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="DebugTools\PineModules.cpp" />
-    <ClCompile Include="DebugTools\PineDraw.cpp" />
-    <ClCompile Include="DebugTools\PineGS.cpp" />
-    <ClCompile Include="DebugTools\PineTrace.cpp" />
-    <ClCompile Include="DebugTools\PineEntry.cpp" />
-    <ClCompile Include="DebugTools\PineImage.cpp" />
-    <ClCompile Include="DebugTools\PineCode.cpp" />
-    <ClCompile Include="DebugTools\PinePacket.cpp" />
-    <ClCompile Include="DebugTools\PineRegister.cpp" />
-    <ClCompile Include="DebugTools\PineStep.cpp" />
-    <ClCompile Include="DebugTools\PineOrder.cpp" />
-    <ClCompile Include="DebugTools\PineCheckpoint.cpp" />
-    <ClCompile Include="DebugTools\PineRetire.cpp" />
-    <ClCompile Include="DebugTools\PineRun.cpp" />
+    <ClCompile Include="DebugTools\PineDraw.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineGS.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineTrace.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineEntry.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineImage.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineCode.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PinePacket.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRegister.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineStep.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineOrder.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineCheckpoint.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRetire.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRun.cpp">
+      <ExcludedFromBuild Condition="'$(ENABLE_PINE_DEBUGGER)'!='ON'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="DebugTools\PineMachine.cpp" />
     <ClCompile Include="DebugTools\PineInspect.cpp" />
     <ClCompile Include="DebugTools\PineSession.cpp" />

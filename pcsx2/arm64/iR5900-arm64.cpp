@@ -72,6 +72,7 @@ static u32 s_maxBlockBytes = 0;
 u32 pc;
 int g_branch;
 u32 target;
+#ifdef ENABLE_PINE_DEBUGGER
 // Compile-time decisions. A capture starts and ends with a cache reset.
 static bool s_stepping;
 static bool s_observing;
@@ -79,6 +80,9 @@ static bool s_changeWatch;
 static u32 s_transferPc, s_transferWord;
 static u32 s_priorAddiu;
 static bool s_retireAtExit;
+#else
+static constexpr bool s_stepping = false, s_observing = false, s_retireAtExit = false;
+#endif
 
 u32 s_nBlockCycles;
 
@@ -2161,6 +2165,7 @@ static void emitCondVeneers()
 	}
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 static u32 s_loadRegister;
 static u32 s_discardedLoad;
 
@@ -2262,6 +2267,7 @@ static void emitRetirementCheck()
 		armAsm->Cmp(RECCYCLE, 0);
 	}
 }
+#endif
 
 // Block-tail cycle update + event check under the delta representation:
 // fold the pending block cycles into RECCYCLE with a flag-setting add, then
@@ -2278,7 +2284,9 @@ static void emitCycleUpdateAndEventCheck()
 	else
 		armAsm->Cmp(RECCYCLE, 0);
 	recEeNoteChargeSite(EeChargeSite::BlockTail);
+#ifdef ENABLE_PINE_DEBUGGER
 	emitRetirementCheck();
+#endif
 	emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 }
 
@@ -3744,12 +3752,14 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		}
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if (s_stepping && delayslot)
 	{
 		// Even a NOP in a likely branch has a distinct executed path.
 		armAsm->Mov(RWSCRATCH, 1);
 		armStorePtr(RWSCRATCH, &PineStep::Internal::slot);
 	}
+#endif
 
 	// Bracket can-raise delay-slot bodies with cpuRegs.branch = 1 / 0,
 	// mirroring the interpreter's _doBranch_shared. Every exception raiser
@@ -3779,6 +3789,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	const R5900::OPCODE& opcode = R5900::GetCurrentInstruction();
 	s_nBlockCycles += R5900::Issue::Step(s_eeIssue, delayslot ? pc : pc - 4, cpuRegs.code) * recEeIssueEighths();
 	s_eeIssueExitCharged = false;
+#ifdef ENABLE_PINE_DEBUGGER
 	if (s_observing && !delayslot && PineRetire::ObservesTransfer(cpuRegs.code))
 	{
 		s_transferPc = pc - 4;
@@ -3802,6 +3813,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	}
 #endif
 	const u32 ordinary = s_observing && !delayslot ? cpuRegs.code : 0;
+#endif
 	if (cpuRegs.code != 0)
 	{
 		// Guard: branch/jump in a delay slot would cause infinite
@@ -3813,9 +3825,11 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 #else
 		constexpr bool forcedInterp = false;
 #endif
+#ifdef ENABLE_PINE_DEBUGGER
 		const bool observe = s_observing && observesAccess(cpuRegs.code);
 		if (observe)
 			emitWordPreparation(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
+#endif
 		if (shift_pair_second)
 			; // emitted with the first half
 		else if (isBranchInDelaySlot || !opcode.recompile || forcedInterp)
@@ -3828,17 +3842,21 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		else
 		{
 			opcode.recompile();
+#ifdef ENABLE_PINE_DEBUGGER
 			// LW to $zero still performed the read, but no register
 			// receives its result. Both memory paths return it in w0.
 			if (observe && (cpuRegs.code >> 26) == 0x23 && !_Rt_)
 				armStorePtr(RWRET, &s_discardedLoad);
+#endif
 		}
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	// Only a consecutive pair emitted in this straight-line block proves
 	// fallthrough. Never read back a possibly skipped word at pc - 4.
 	if (s_observing)
 		s_priorAddiu = (ordinary >> 26) == 9 ? ordinary : 0;
+#endif
 
 	// SP misalignment check disabled: MMI/COP2 instructions legitimately use
 	// r29 as SIMD data, causing massive false-positive spam.
@@ -3891,8 +3909,10 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
+#ifdef ENABLE_PINE_DEBUGGER
 	if (s_observing && observesAccess(opcode_encoded))
 		return false;
+#endif
 	if (opcode_encoded == 0) // NOP
 	{
 		recompileNextInstruction(true, true);
@@ -5045,9 +5065,11 @@ static void recSafeExitExecution()
 
 static void recCancelInstruction()
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineCode::Active())
 		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
+#endif
 	// The interpreter's version longjmps out of the instruction it is inside;
 	// a recompiled block has no such seam. x86 asserts here instead; its only
 	// rec-reachable caller is RaiseAddressError, which just logs.
@@ -5404,6 +5426,7 @@ static u32 eeSuperblockClampSplit(u32 startpc, u32 branch_i, u32 target)
 	return target;
 }
 
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 static bool NeedsEntryProbe(u32 pc)
 {
 	// recDI emits its successor recursively before updating the interrupt mask.
@@ -5411,6 +5434,7 @@ static bool NeedsEntryProbe(u32 pc)
 	return memRead32(pc) == 0x42000039 || isBreakpointNeeded(pc) || isMemcheckNeeded(pc);
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
 static void CheckGuardedBlock(u32 startpc, u32 size)
 {
 	const u32 actual = cpuRegs.pc;
@@ -5423,6 +5447,7 @@ static void CheckGuardedBlock(u32 startpc, u32 size)
 		recExitExecution();
 	}
 }
+#endif
 
 static void CheckBlockDebugStop(u32 pc)
 {
@@ -5434,6 +5459,7 @@ static void CheckBlockDebugStop(u32 pc)
 	VMManager::SetPaused(true);
 	recExitExecution();
 }
+#endif
 
 static void recRecompile(const u32 startpc)
 {
@@ -5522,12 +5548,17 @@ static void recRecompile(const u32 startpc)
 
 	// Split at probe sites so a linked entry and a dispatcher entry see the
 	// same architectural state. With no probes, emit no extra guest work.
+#ifdef ENABLE_PINE_DEBUGGER
 	s_stepping = PineStep::Active(BREAKPOINT_EE);
 	const bool guarded = s_stepping || PineRetire::Guarded() || PineCode::Active();
 	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
 	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEInstructions();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
 	s_retireAtExit = s_stepping;
+#elif defined(ENABLE_QT_DEBUGGER)
+	constexpr bool guarded = false;
+#endif
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	const bool debugging = CBreakPoints::HasAnyPoints();
 	const bool has_probe = debugging && NeedsEntryProbe(startpc);
 	if (has_probe)
@@ -5538,6 +5569,9 @@ static void recRecompile(const u32 startpc)
 		armEmitCall(reinterpret_cast<const void*>(&CheckBlockDebugStop));
 		armReloadEEClobberedPins();
 	}
+#else
+	constexpr bool has_probe = false;
+#endif
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// Optional block-entry diagnostic hook (test builds only). Emitted only when
@@ -5672,21 +5706,28 @@ static void recRecompile(const u32 startpc)
 	s32 timeout_reg = -1;
 	bool is_timeout_loop = !has_probe && !s_observing;
 	bool timeout_has_bne = false;
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	bool follows_di = false;
+#endif
 
 	while (1)
 	{
 		BASEBLOCK* pblock = GETBLOCK(i);
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		// In a guarded run the previous instruction could have changed
 		// this one. A branch and slot or a delayed DI stay together.
 		if (i != startpc && !follows_di &&
 			(guarded || pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0 || (debugging && NeedsEntryProbe(i))))
+#else
+		if (i != startpc && (pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0))
+#endif
 		{
 			s_nEndBlock = i;
 			break;
 		}
 
 		cpuRegs.code = memRead32(i);
+#ifdef ENABLE_PINE_DEBUGGER
 		// An observed ordinary access ends its block. A slot already
 		// ends at its branch, including a conditional fallthrough.
 		if (s_observing && observesAccess(cpuRegs.code))
@@ -5694,7 +5735,10 @@ static void recRecompile(const u32 startpc)
 			s_nEndBlock = i + 4;
 			break;
 		}
+#endif
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		follows_di = cpuRegs.code == 0x42000039;
+#endif
 
 		// Timeout loop pattern matching
 		if (is_timeout_loop)
@@ -5843,6 +5887,7 @@ StartRecomp:
 	// fallback guarantees this can't happen.
 	pxAssert(s_nEndBlock > startpc);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if (guarded)
 	{
 		armFlushCycleDelta();
@@ -5852,6 +5897,7 @@ StartRecomp:
 		armEmitCall(reinterpret_cast<const void*>(&CheckGuardedBlock));
 		armReloadEEClobberedPins();
 	}
+#endif
 
 	// Self-modifying code detection: generate inline memory checks for manual blocks.
 	const bool is_manual_block = memory_protect_recompiled_code(startpc, (s_nEndBlock - startpc) >> 2);
@@ -6198,7 +6244,9 @@ StartRecomp:
 		if (s_nBlockCycles < 8)
 		{
 			s_nBlockCycles = 0;
+#ifdef ENABLE_PINE_DEBUGGER
 			emitRetirementCheck();
+#endif
 			armAsm->Cmp(RECCYCLE, 0);
 			emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 		}

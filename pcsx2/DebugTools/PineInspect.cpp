@@ -31,6 +31,7 @@
 
 namespace PineDebug
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	namespace
 	{
 		using rapidjson::Value;
@@ -200,6 +201,7 @@ namespace PineDebug
 				return false;
 		return true;
 	}
+#endif
 
 	// Only return a single contiguous extent of main RAM. Never invoke an MMIO handler.
 	std::optional<u32> TranslateRam(BreakPointCpu cpu, u32 address, u32 size)
@@ -249,6 +251,7 @@ namespace PineDebug
 		return base;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
 	namespace
 	{
 		const u8* Physical(BreakPointCpu cpu, u32 address, u32 size)
@@ -1316,4 +1319,5 @@ namespace PineDebug
 			return Variables(debug, r);
 		return Function(debug, *Address(r["addr"]), r["count"].GetUint());
 	}
+#endif
 } // namespace PineDebug

@@ -55,12 +55,19 @@ namespace PineImage
 		using Readback = bool (*)(u32* width, u32* height, std::vector<u32>* pixels);
 		bool Begin(std::span<const u32> offsets, u32 bytes);
 		void Capture(const Frame& frame, bool merged, bool skipped, Readback read);
+#ifdef ENABLE_PINE_DEBUGGER
 		inline std::atomic<bool> active{false}, pending{false};
+#endif
 	}
 
 	// GS owner. Only the first composition for a requested packet can supply pixels.
+#ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active() { return Internal::active.load(std::memory_order_relaxed); }
 	inline bool Pending() { return Internal::pending.load(std::memory_order_relaxed); }
+#else
+	inline constexpr bool Active() { return false; }
+	inline constexpr bool Pending() { return false; }
+#endif
 	void Field(u32 field, bool deferred);
 	void Interlace(s32 mode, s32 field);
 	void Reject();

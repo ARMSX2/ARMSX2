@@ -36,8 +36,13 @@ namespace PineStep
 		PineRetire::Internal::Thread CurrentIOPThread(u32 sp, u32& manager);
 		extern BreakPointCpu target;
 	}
+#ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active(BreakPointCpu cpu) { return Internal::target == cpu; }
 	bool Stopped();
+#else
+	constexpr bool Active(BreakPointCpu) { return false; }
+	constexpr bool Stopped() { return false; }
+#endif
 	const Result& Get();
 
 	bool Enter(u32 pc);

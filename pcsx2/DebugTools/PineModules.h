@@ -39,7 +39,11 @@ namespace PineDebug::Modules
 
 	void Enable();
 	void Reset();
+#ifdef ENABLE_PINE_DEBUGGER
 	u32 Observer();
+#else
+	constexpr u32 Observer() { return 0; }
+#endif
 	void Observe(u32 observer, u32 address, const std::optional<Library>& library, bool release);
 	void IopReset();
 	void SymbolsCleared();

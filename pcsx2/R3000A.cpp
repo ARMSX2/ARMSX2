@@ -44,7 +44,9 @@ alignas(16) psxRegisters psxRegs;
 
 void psxReset()
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	PineDebug::Modules::IopReset();
+#endif
 	std::memset(&psxRegs, 0, sizeof(psxRegs));
 
 	psxRegs.pc = 0xbfc00000; // Start in bootstrap
@@ -98,9 +100,11 @@ void psxException(u32 code, u32 bd)
 	psxRegs.CP0.n.Status = (psxRegs.CP0.n.Status &~0x3f) |
 						  ((psxRegs.CP0.n.Status & 0xf) << 2);
 
+#ifdef ENABLE_PINE_DEBUGGER
 	PineStep::Exception(BREAKPOINT_IOP);
 	if (IopThread::GetMode() == IopThreadMode::Off)
 		PinePoint::Cancel(BREAKPOINT_IOP);
+#endif
 
 	/*if ((((PSXMu32(psxRegs.CP0.n.EPC) >> 24) & 0xfe) == 0x4a)) {
 		// "hokuto no ken" / "Crash Bandicot 2" ... fix

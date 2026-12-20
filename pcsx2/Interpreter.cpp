@@ -155,6 +155,7 @@ u32 intScaleBlockCyclesForTest(u32 raw_block_cycles, u32* out_remainder)
 }
 #endif
 
+#ifdef ENABLE_PINE_DEBUGGER
 // The issue model identifies the slot even when an untaken ordinary
 // branch falls through to execI instead of entering doBranch.
 bool intPrepareWord(u32 addr)
@@ -196,10 +197,12 @@ static void intFinishStep()
 		intExitExecution();
 	}
 }
+#endif
 
 static void intFinishBranch(u32 pc, u32 word)
 {
 	intUpdateCPUCycles();
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineCode::Active()) [[unlikely]]
 		PineCode::Internal::Finish();
 	if (s_retireSlot) [[unlikely]]
@@ -211,6 +214,7 @@ static void intFinishBranch(u32 pc, u32 word)
 		PineRetire::Transfer(pc, word);
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
 		intFinishStep();
+#endif
 	intEventTest();
 }
 
@@ -223,7 +227,7 @@ static void execI()
 	// Extra note: due to some cycle count issue PCSX2's internal debugger is
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
-#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
 	// A taken branch executes its slot recursively. A fallthrough may
 	// reach it in the next iteration. Both were already checked.
 	const bool points = CBreakPoints::HasAnyPoints();
@@ -246,6 +250,7 @@ static void execI()
 	// interprete instruction
 	cpuRegs.code = memRead32( pc );
 
+#ifdef ENABLE_PINE_DEBUGGER
 	if constexpr (guarded)
 	{
 		// Check the branch and its slot together before the link or any
@@ -262,6 +267,7 @@ static void execI()
 			cpuRegs.branch = 1;
 		cpuRegs.pc = pc + 4;
 	}
+#endif
 
 	const OPCODE& opcode = GetCurrentInstruction();
 #if 0
@@ -299,6 +305,7 @@ static void execI()
 
 
 	intIssueStep(pc, cpuRegs.code);
+#ifdef ENABLE_PINE_DEBUGGER
 	if constexpr (guarded)
 	{
 		if (PineCode::Active() && !PineCode::Internal::Issue(pc, cpuRegs.code, s_issue.complete, 0))
@@ -322,7 +329,9 @@ static void execI()
 		PinePoint::PrepareEE(pc, cpuRegs.code, va);
 	}
 #endif
+#endif
 	opcode.interpret();
+#ifdef ENABLE_PINE_DEBUGGER
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 	if (observe && PinePoint::Pending(BREAKPOINT_EE))
 	{
@@ -345,6 +354,7 @@ static void execI()
 			intFinishStep();
 		}
 	}
+#endif
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// One sample per retired instruction (including branch delay slots, which also
@@ -380,12 +390,16 @@ static bool execCachedI(u32 pc, u32 code, const OPCODE& opcode)
 
 static __fi void _doBranch_shared(u32 tar)
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
 		PineStep::Internal::slot = 1;
+#endif
 	branch2 = cpuRegs.branch = 1;
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineCode::Active()) [[unlikely]]
 		execI<true>();
 	else
+#endif
 		execI();
 
 	// branch being 0 means an exception was thrown, since only the exception
@@ -732,7 +746,9 @@ static void intReset()
 	R5900::Issue::Reset(s_issue);
 	cpuRegs.branch = 0;
 	branch2 = 0;
+#ifdef ENABLE_PINE_DEBUGGER
 	s_retireSlot = false;
+#endif
 	NoJITImprovements::ResetEEBlockCache();
 }
 
@@ -778,11 +794,13 @@ static void intSafeExitExecution()
 
 static void intCancelInstruction()
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineCode::Active())
 		PineCode::Internal::Cancel();
 	PineRetire::Cancel();
 	if (PineStep::Active(BREAKPOINT_EE))
 		intFinishStep();
+#endif
 	// See execute function.
 	fastjmp_jmp(&intJmpBuf, 0);
 }
@@ -865,9 +883,11 @@ static void intRun()
 
 static void intExecute()
 {
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 		intRun<true>();
 	else
+#endif
 		intRun<false>();
 }
 
@@ -881,6 +901,7 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
+#ifdef ENABLE_PINE_DEBUGGER
 	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 	{
 		execI<true>();
@@ -888,6 +909,7 @@ static void intStep()
 			execI<true>();
 	}
 	else
+#endif
 		execI();
 }
 
