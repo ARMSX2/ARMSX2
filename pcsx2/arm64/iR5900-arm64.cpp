@@ -2912,6 +2912,12 @@ static void recEmitSideExitIslands()
 // WaitLoop FF), which never apply to a continuation side exit in practice.
 static void recEmitSideExitTail(u32 imm)
 {
+	// The shared exit stub has no retirement callback for the taken slot.
+	if (s_observing)
+	{
+		SetBranchImm(imm);
+		return;
+	}
 	recEeIssueChargeExit(imm);
 	if ((s_loopResident && !s_loopBackedgeEmitted && imm == s_loopTopPc) ||
 		(EmuConfig.Speedhacks.WaitLoop && s_nBlockFF && imm == s_branchTo))
@@ -5389,9 +5395,11 @@ static bool eeScanInsnIsBranchClass(u32 code)
 // Scanner-side continuation gate for a conditional branch at `i` targeting
 // `target`. Forward-only (backward keeps the split/end logic), bounded, and
 // refuses a branch-class delay slot.
-static bool eeScanContinuable(u32 startpc, u32 i, u32 target)
+static bool eeScanContinuable(u32 startpc, u32 i, u32 target, bool di_successor)
 {
-	return !s_observing && target > i + 4 &&
+	// recDI emits its mask update after compiling the successor. Preserve
+	// the inline fallthrough so observation cannot bypass that update.
+	return (!s_observing || di_successor) && target > i + 4 &&
 		   s_numContSites < kMaxContSites &&
 		   ((i + 8 - startpc) / 4) < kMaxSuperblockInsns &&
 		   !eeScanInsnIsBranchClass(memRead32(i + 4));
@@ -5708,10 +5716,18 @@ static void recRecompile(const u32 startpc)
 	bool timeout_has_bne = false;
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	bool follows_di = false;
+#else
+	constexpr bool follows_di = false;
 #endif
 
 	while (1)
 	{
+		// A continued DI successor still retires at the end of its slot.
+		if (s_observing && s_numContSites)
+		{
+			s_nEndBlock = i;
+			break;
+		}
 		BASEBLOCK* pblock = GETBLOCK(i);
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		// In a guarded run the previous instruction could have changed
@@ -5736,6 +5752,7 @@ static void recRecompile(const u32 startpc)
 			break;
 		}
 #endif
+		const bool di_successor = follows_di;
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		follows_di = cpuRegs.code == 0x42000039;
 #endif
@@ -5788,7 +5805,7 @@ static void recRecompile(const u32 startpc)
 					// SL-03: forward BLTZ/BGEZ (rt 0/1) become continuation
 					// sites — scan on at the fallthrough. Likely + AL forms
 					// keep ending the block.
-					if (_Rt_ < 2 && eeScanContinuable(startpc, i, _Imm_ * 4 + i + 4))
+					if (_Rt_ < 2 && eeScanContinuable(startpc, i, _Imm_ * 4 + i + 4, di_successor))
 					{
 						s_contSitePcs[s_numContSites++] = i;
 						i += 8; // skip the delay slot word in the scan
@@ -5821,7 +5838,7 @@ static void recRecompile(const u32 startpc)
 				// idiom (always taken: everything after is unreachable on the
 				// fallthrough) and keeps ending the block.
 				if (!((cpuRegs.code >> 26) == 4 && _Rs_ == _Rt_) &&
-					eeScanContinuable(startpc, i, _Imm_ * 4 + i + 4))
+					eeScanContinuable(startpc, i, _Imm_ * 4 + i + 4, di_successor))
 				{
 					s_contSitePcs[s_numContSites++] = i;
 					i += 8; // skip the delay slot word in the scan
