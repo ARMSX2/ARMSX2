@@ -17,6 +17,25 @@
 # A commit message alone is not enough. The 2026-07-22 regeneration of this file dropped
 # every comment, and the entries it left could not be traced back to a reason.
 
+# Budokai Tenkaichi 3 / Sparking! Meteor, all retail regions.
+# ARMSX2 maintainers, 2026-12-19, Android 3.0.4 battle slowdown reports.
+# The game changes PMODE before clearing the old buffer and again at the
+# swap. Counting both changes presents the same picture twice. Verified
+# with the Devel null hardware renderer on Apple M2 Max in US and Japanese
+# battles, with 60 new pictures in 120 fields.
+SLES-54945:
+  gameFixes:
+    - BlitInternalFPSHack
+SLKA-25407:
+  gameFixes:
+    - BlitInternalFPSHack
+SLPS-25815:
+  gameFixes:
+    - BlitInternalFPSHack
+SLUS-21678:
+  gameFixes:
+    - BlitInternalFPSHack
+
 # NASCAR Thunder 2002 through NASCAR 06 — count DISPFB blits instead of
 # privileged register writes when working out the internal frame rate. Reported
 # by yuasasa on Android handhelds.
