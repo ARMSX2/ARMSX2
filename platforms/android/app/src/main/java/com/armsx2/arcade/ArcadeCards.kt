@@ -77,7 +77,7 @@ object ArcadeCards {
         val raw = runCatching { NativeApp.arcadeCardInfo() }.getOrNull().orEmpty()
         if (raw.isEmpty()) return null
         val f = raw.split('\u001F')
-        if (f.size < 14) return null
+        if (f.size < 13) return null
         val count = f[1].toIntOrNull()?.coerceIn(1, 2) ?: 1
         val readers = (0 until count).map { i ->
             Reader(card = f[5 + i * 3], canInsert = f[6 + i * 3] == "1", canEject = f[7 + i * 3] == "1")
