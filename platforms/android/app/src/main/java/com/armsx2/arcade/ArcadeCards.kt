@@ -333,7 +333,9 @@ object ArcadeCards {
      * the folder, or take the one in it out), New card, and the cards to delete. Null when the
      * running game has no card reader.
      */
-    fun ps2Node(ask: (String, String, () -> Unit) -> Unit, notify: (String) -> Unit): Ps2Node? {
+    /** [done] closes the list with that key if it is the one open: after an insert, a new card or a
+     *  delete, the player is back on the reader list, which shows the change. */
+    fun ps2Node(ask: (String, String, () -> Unit) -> Unit, notify: (String) -> Unit, done: (String) -> Unit): Ps2Node? {
         if (info() == null) return null
         return Ps2Node.Folder("ingame.arcadeCards", I18n.get("arcade.cards"), live = true) {
             val now = info() ?: return@Folder emptyList()
@@ -350,6 +352,7 @@ object ArcadeCards {
                             else cards.mapIndexed { i, card ->
                                 Ps2Node.Action("ingame.arcadeCards.insert$slot.$i", label(card)) {
                                     if (!reader.canInsert || !insert(slot, card)) notify(I18n.get("arcade.cards.insertFailed"))
+                                    else done("ingame.arcadeCards.insert$slot")
                                 }
                             }
                         })
@@ -366,6 +369,7 @@ object ArcadeCards {
                             regionNames().mapIndexed { r, n ->
                                 Ps2Node.Action("ingame.arcadeCards.new$r", n, description = I18n.get("arcade.cards.region.message")) {
                                     if (create(r) == null) notify(I18n.get("arcade.cards.createFailed"))
+                                    else done("ingame.arcadeCards.new")
                                 }
                             }
                         })
@@ -382,6 +386,7 @@ object ArcadeCards {
                             Ps2Node.Action("ingame.arcadeCards.delete.$i", label(card)) {
                                 ask(label(card), I18n.get("arcade.cards.delete.ask")) {
                                     if (!delete(card)) notify(I18n.get("arcade.cards.held"))
+                                    else done("ingame.arcadeCards.delete")
                                 }
                             }
                         }
