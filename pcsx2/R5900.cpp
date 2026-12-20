@@ -1207,6 +1207,7 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 
 bool CheckEEDebugStop(u32 pc)
 {
+	PinePoint::Dispatch dispatch(BREAKPOINT_EE, pc);
 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc))
 	{
 		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);

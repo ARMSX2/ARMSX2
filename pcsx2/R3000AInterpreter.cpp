@@ -14,6 +14,8 @@
 #include "IopThread/EeBridge.h"
 #include "IopThread/IopThreadMode.h"
 
+#include <optional>
+
 using namespace R3000A;
 
 // Used to flag delay slot instructions when throwig exceptions.
@@ -201,8 +203,12 @@ static bool CheckIOPDataAccess(u32 branch, u32 op, bool skip, bool stage)
 bool CheckIOPDebugStop()
 {
 	const u32 pc = psxRegs.pc;
+	std::optional<PinePoint::Dispatch> dispatch;
 	if (IopThread::GetMode() == IopThreadMode::Off)
+	{
+		dispatch.emplace(BREAKPOINT_IOP, pc);
 		PinePoint::Cancel(BREAKPOINT_IOP);
+	}
 	const bool skip = CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc);
 	if (skip)
 	{

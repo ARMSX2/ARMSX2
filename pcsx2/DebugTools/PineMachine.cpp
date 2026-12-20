@@ -809,37 +809,12 @@ namespace PineDebug
 			s_machine.changing_pause = false;
 		}
 
-		void Resume()
-		{
-			if (s_machine.hit)
-			{
-				const auto& hit = *s_machine.hit;
-				bool active = false;
-				if (hit.access == MEMCHECK_INVALID)
-				{
-					active = CBreakPoints::IsPineBreakpoint(hit.cpu, hit.pc) ||
-					         CBreakPoints::IsPineBreakpoint(hit.cpu, hit.pc + 4);
-				}
-				else
-				{
-					for (const auto& check : CBreakPoints::GetMemChecks(hit.cpu))
-					{
-						if (check.pine && check.result && (hit.access & check.memCond))
-							active = true;
-					}
-				}
-				if (active && !PinePoint::Committed() && DebugInterface::get(hit.cpu).getPC() == hit.pc)
-					CBreakPoints::SetSkipFirst(hit.cpu, hit.pc);
-			}
-			Pause(false);
-		}
-
 		void ReleasePause()
 		{
 			if (s_pause_handoff && !Dirty() && s_pause_handoff())
 				OnPauseChanged(true);
 			else
-				Resume();
+				Pause(false);
 		}
 
 		void DescribeState(Reply& reply, bool disposable)
@@ -1633,6 +1608,8 @@ namespace PineDebug
 			s_suppress_persistence.store(true, std::memory_order_release);
 			for (const auto& change : edit.changes)
 			{
+				if (edit.is_register && change.address == 32)
+					PinePoint::Redirect(change.cpu);
 				if (!Store(change, edit.is_register, undo ? change.before : change.after))
 					return Discard("fault");
 			}
@@ -1754,7 +1731,7 @@ namespace PineDebug
 			s_machine.motion = Motion{cpu, request.HasMember("frames") ? request["frames"].GetUint() : 600,
 				step, step ? 0 : Address(request["addr"]), persistent};
 			ResetBlocks();
-			Resume();
+			Pause(false);
 			return {};
 		}
 
@@ -1988,7 +1965,7 @@ namespace PineDebug
 			failure = "unsafe";
 		const auto result = Run::Seal(Token(), failure ? failure : (s_machine.owned ? nullptr : "incomplete"));
 		if (result.empty())
-			Resume();
+			Pause(false);
 		else
 		{
 			Document doc;
@@ -2281,7 +2258,7 @@ namespace PineDebug
 				{s_machine.load_ref, s_machine.base, s_machine.edit ? s_machine.post : s_machine.base, s_machine.edit_ref,
 					s_machine.code_ref, s_machine.code}))
 				return ErrorReply(error);
-			Resume();
+			Pause(false);
 			return {};
 		}
 		if (op == "resume")

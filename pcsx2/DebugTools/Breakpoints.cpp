@@ -125,7 +125,43 @@ namespace PinePoint
 	{
 		PineDebug::PointExpression predicate;
 		std::vector<PineDebug::PointExpression> fields;
+		mutable u64 last_dispatch = 0;
 	};
+
+	struct Occurrence
+	{
+		u64 id = 0;
+		u32 pc = 0;
+		bool checking = false;
+		bool stopped = false;
+	};
+
+	static Occurrence& Current(BreakPointCpu cpu)
+	{
+		static Occurrence ee, iop;
+		return cpu == BREAKPOINT_EE ? ee : iop;
+	}
+
+	Dispatch::Dispatch(BreakPointCpu cpu, u32 pc)
+		: m_cpu(cpu)
+	{
+		auto& current = Current(cpu);
+		if (!current.stopped || current.pc != pc)
+			current.id++;
+		current.pc = pc;
+		current.checking = true;
+		current.stopped = false;
+	}
+
+	Dispatch::~Dispatch()
+	{
+		Current(m_cpu).checking = false;
+	}
+
+	void Redirect(BreakPointCpu cpu)
+	{
+		Current(cpu).stopped = false;
+	}
 
 	static constexpr size_t MAX_ROWS = 64;
 	static constexpr size_t MAX_FIELDS = 8;
@@ -226,6 +262,8 @@ namespace PinePoint
 
 	void Reset()
 	{
+		Redirect(BREAKPOINT_EE);
+		Redirect(BREAKPOINT_IOP);
 		s_rows.clear();
 		s_dropped = 0;
 		s_trigger.reset();
@@ -274,6 +312,15 @@ namespace PinePoint
 			return false;
 		auto& cpu = DebugInterface::get(point.cpu);
 		const auto& program = point.cond.program;
+		auto& current = Current(point.cpu);
+		// Each installed policy owns a distinct program. Replacing a point
+		// therefore cannot inherit a previous policy's resume suppression.
+		if (!store && current.checking && program)
+		{
+			if (program->last_dispatch == current.id)
+				return false;
+			program->last_dispatch = current.id;
+		}
 		const PineDebug::PointAccess operand{va, access == MEMCHECK_READ, access == MEMCHECK_WRITE};
 		std::optional<u64> match;
 		if (program)
@@ -327,6 +374,8 @@ namespace PinePoint
 				s_rows.push_back(row);
 			if (stop)
 			{
+				if (!store && current.checking)
+					current.stopped = true;
 				s_trigger = std::move(row);
 				return true;
 			}

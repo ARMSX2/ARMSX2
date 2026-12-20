@@ -26,6 +26,22 @@ namespace PinePoint
 		std::array<u8, 16> before{}, after{};
 	};
 
+	// A stopped instruction can be dispatched repeatedly while another CPU
+	// runs or another point on the same instruction requests a stop.
+	class Dispatch
+	{
+	public:
+		Dispatch(BreakPointCpu cpu, u32 pc);
+		~Dispatch();
+		Dispatch(const Dispatch&) = delete;
+		Dispatch& operator=(const Dispatch&) = delete;
+
+	private:
+		BreakPointCpu m_cpu;
+	};
+
+	void Redirect(BreakPointCpu cpu);
+
 	// CPU owner only. Retain the first 64 records until session teardown.
 	std::span<const Row> Rows();
 	u32 Dropped();

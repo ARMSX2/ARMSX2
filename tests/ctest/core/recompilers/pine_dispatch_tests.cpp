@@ -47,6 +47,9 @@ namespace
 	class PineDispatch : public ::testing::TestWithParam<Engine>
 	{
 	protected:
+		explicit PineDispatch(bool both = false) : paired(both) {}
+
+		const bool paired;
 		const bool main = GetParam().main;
 		const bool jit = GetParam().jit;
 		const char* cpu = main ? "ee" : "iop";
@@ -55,7 +58,7 @@ namespace
 		R5900cpu* const old_cpu = Cpu;
 		const bool old_slot = iopIsDelaySlot;
 		EeRecTestHarness ee_harness;
-		JitTestHarness iop_harness{!main && jit ? JitTestHarness::Mode::JitOnly : JitTestHarness::Mode::InterpOnly};
+		JitTestHarness iop_harness{(paired || !main) && jit ? JitTestHarness::Mode::JitOnly : JitTestHarness::Mode::InterpOnly};
 		SymbolGuardian& symbols = main ? R5900SymbolGuardian : R3000SymbolGuardian;
 		ccc::SymbolSourceHandle source;
 		u32 sequence = 0;
@@ -63,7 +66,7 @@ namespace
 		void SetUp() override
 		{
 			FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
-			Cpu = main && jit ? &recCpu : &intCpu;
+			Cpu = (paired || main) && jit ? &recCpu : &intCpu;
 			eeFprSyncSlotFormat();
 			iopIsDelaySlot = false;
 			psxRegs.pc = park;
@@ -121,16 +124,18 @@ namespace
 				EXPECT_GT(g_iopCodeCov[pc >> kIopCovShift], 0u);
 		}
 
-		void ExecuteGuest()
+		void ExecuteGuest() { ExecuteGuest(main); }
+
+		void ExecuteGuest(bool ee)
 		{
 			// The usual EE harness reseeds PC and RA, which would erase a redirect.
-			if (!main)
+			if (!ee)
 				iop_harness.RunResume();
 			else if (jit)
 				recEeExecuteBlock(8192, park);
 			else
 			{
-				for (u32 i = 0; i < 64 && Pc() != park && !CBreakPoints::GetPineTriggered(); ++i)
+				for (u32 i = 0; i < 64 && cpuRegs.pc != park && !CBreakPoints::GetPineTriggered(); ++i)
 					intCpu.Step();
 			}
 		}
@@ -194,6 +199,238 @@ namespace
 		Engine{"EeInterpreter", true, false}, Engine{"EeArm64", true, true},
 		Engine{"IopInterpreter", false, false}, Engine{"IopArm64", false, true}),
 		[](const ::testing::TestParamInfo<Engine>& param) { return param.param.name; });
+
+	class PinePair : public PineDispatch
+	{
+	protected:
+		PinePair() : PineDispatch(true) {}
+
+		const CpuEventTestFn events = g_eventTestShared;
+		static constexpr u32 alias = start | 0x80000000u;
+
+		void Point(bool ee, bool add, u32 offset = 0)
+		{
+			// Exercise the EE alias in one order. The two live PCs are identical.
+			const u32 addr = (ee && main ? alias : start) + offset;
+			Edit(fmt::format(R"("op":"breakpoint","cpu":"{}","addr":"{:08x}","action":"{}")",
+				ee ? "ee" : "iop", addr, add ? "add" : "remove"));
+			EXPECT_EQ(CBreakPoints::IsPineBreakpoint(ee ? BREAKPOINT_EE : BREAKPOINT_IOP, start + offset), add);
+		}
+
+		void SetUp() override
+		{
+			PineDispatch::SetUp();
+			// Give each processor an explicit turn. The normal EE event test runs IOP slices.
+			g_eventTestShared = [] {};
+			CBreakPoints::ClearSkipFirst();
+			CBreakPoints::SetBreakpointTriggered(false);
+			const auto loop = {ADDIU(reg::v0, reg::v0, 1), ADDIU(reg::t0, reg::t0, -1),
+				BNE(reg::t0, reg::zero, -3), ADDIU(reg::v1, reg::v1, 1), J(park), NOP};
+			recCpu.Clear(start, static_cast<u32>(loop.size()));
+			psxRec.Clear(start, static_cast<u32>(loop.size()));
+			ee_harness.LoadProgramNoTerm(loop);
+			iop_harness.LoadProgramNoTerm(loop);
+			cpuRegs.pc = psxRegs.pc = start;
+			ee_harness.SetGpr64(reg::t0, 1);
+			iop_harness.SetGpr(reg::t0, 1);
+			VMManager::Internal::SetStateForTests(VMState::Shutdown);
+			PineDebug::OnPauseChanged(false);
+			ExecuteGuest(true);
+			ExecuteGuest(false);
+			ASSERT_EQ(cpuRegs.pc, park);
+			ASSERT_EQ(psxRegs.pc, park);
+			if (jit)
+			{
+				ASSERT_GT(recEeBlockGuestSize(start), 0u);
+				ASSERT_GT(g_iopCodeCov[start >> kIopCovShift], 0u);
+			}
+
+			VMManager::Internal::SetStateForTests(VMState::Paused);
+			PineDebug::OnPauseChanged(true);
+			PineDebug::AdoptPausedVM();
+			cpuRegs.pc = psxRegs.pc = start;
+			ee_harness.SetGpr64(reg::t0, 2);
+			iop_harness.SetGpr(reg::t0, 2);
+			Point(true, true);
+			Point(false, true);
+			ASSERT_TRUE(CBreakPoints::IsPineBreakpoint(BREAKPOINT_EE, alias));
+			ASSERT_FALSE(CBreakPoints::IsPineBreakpoint(BREAKPOINT_IOP, alias));
+
+			// ReleasePause still calls the real Resume. SetPaused sees no live VM,
+			// so the harness supplies its pause notification without starting audio.
+			PineDebug::SetPauseHandoff([] {
+				VMManager::Internal::SetStateForTests(VMState::Shutdown);
+				return false;
+			});
+		}
+
+		void TearDown() override
+		{
+			PineDebug::SetPauseHandoff(nullptr);
+			g_eventTestShared = events;
+			CBreakPoints::ClearSkipFirst();
+			CBreakPoints::SetBreakpointTriggered(false);
+			PineDispatch::TearDown();
+		}
+
+		void Resume()
+		{
+			ASSERT_FALSE(PineDebug::Dirty());
+			ASSERT_TRUE(PineDebug::OwnsPause());
+			Edit(R"("op":"resume")");
+			ASSERT_EQ(VMManager::GetState(), VMState::Shutdown);
+			PineDebug::OnPauseChanged(false);
+		}
+
+		void Stop(bool ee, u32 pc, const char* reason)
+		{
+			ASSERT_NO_FATAL_FAILURE(Resume());
+			ExecuteGuest(ee);
+			ASSERT_TRUE(CBreakPoints::GetPineTriggered());
+			EXPECT_EQ(CBreakPoints::GetBreakpointTriggeredCpu(), ee ? BREAKPOINT_EE : BREAKPOINT_IOP);
+			EXPECT_EQ(ee ? cpuRegs.pc : psxRegs.pc, pc);
+
+			VMManager::Internal::SetStateForTests(VMState::Paused);
+			PineDebug::OnPauseChanged(true);
+			ASSERT_TRUE(PineDebug::OwnsPause());
+			// Inspecting the other CPU must leave the stop and its owner unchanged.
+			Send(fmt::format(R"("op":"registers","cpu":"{}")", ee ? "iop" : "ee"));
+			rapidjson::Document state;
+			ASSERT_TRUE(Catalog::ParseJson(PineDebug::Describe(true), &state));
+			ASSERT_TRUE(state.HasMember("reason") && state["reason"] == reason);
+			EXPECT_EQ(state["cpu"], ee ? "ee" : "iop");
+			EXPECT_EQ(state["pc"].GetString(), fmt::format("{:08x}", pc));
+			if (state["reason"] == "watchpoint")
+			{
+				EXPECT_EQ(state["access"], "write");
+				EXPECT_EQ(state["phase"], "beforeAccess");
+			}
+		}
+
+		void Hit(bool ee, u32 retired)
+		{
+			ASSERT_NO_FATAL_FAILURE(Stop(ee, start, "breakpoint"));
+			EXPECT_EQ(ee ? cpuRegs.GPR.r[reg::v0].UL[0] : psxRegs.GPR.r[reg::v0], retired);
+			EXPECT_EQ(ee ? cpuRegs.GPR.r[reg::v1].UL[0] : psxRegs.GPR.r[reg::v1], retired);
+		}
+	};
+
+	constexpr Engine pair_orders[] = {
+#ifdef PCSX2_DEVBUILD
+		Engine{"EeFirstInterpreter", true, false}, Engine{"IopFirstInterpreter", false, false},
+#endif
+		Engine{"EeFirstArm64", true, true}, Engine{"IopFirstArm64", false, true}};
+
+	INSTANTIATE_TEST_SUITE_P(Pine, PinePair, ::testing::ValuesIn(pair_orders),
+		[](const ::testing::TestParamInfo<Engine>& param) { return param.param.name; });
+
+	TEST_P(PinePair, OnlyTheResumedOccurrenceIsSuppressed)
+	{
+		// Warmup retired one iteration. The other processor now wins a stop
+		// before the first has dispatched the instruction it just resumed.
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+		ASSERT_NO_FATAL_FAILURE(Hit(!main, 1));
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 2));
+		Point(main, false);
+		ASSERT_NO_FATAL_FAILURE(Hit(!main, 2));
+		Point(!main, false);
+
+		ASSERT_NO_FATAL_FAILURE(Resume());
+		ExecuteGuest(true);
+		ExecuteGuest(false);
+		EXPECT_FALSE(CBreakPoints::GetBreakpointTriggered());
+		EXPECT_EQ(cpuRegs.pc, park);
+		EXPECT_EQ(psxRegs.pc, park);
+		EXPECT_EQ(cpuRegs.GPR.r[reg::v0].UL[0], 3u);
+		EXPECT_EQ(psxRegs.GPR.r[reg::v0], 3u);
+	}
+
+	TEST_P(PinePair, RemovingAnInterruptedPointCancelsItsQueuedSkip)
+	{
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+		ASSERT_NO_FATAL_FAILURE(Hit(!main, 1));
+		Point(main, false);
+		Point(main, true);
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+	}
+
+	TEST_P(PinePair, ANewPointAtTheCurrentStopIsNotSuppressed)
+	{
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+		Point(main, false);
+		Point(main, true);
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+	}
+
+	TEST_P(PinePair, RemovingAnAdjacentPointPreservesTheQueuedSkip)
+	{
+		Point(main, true, 4);
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+		ASSERT_NO_FATAL_FAILURE(Hit(!main, 1));
+		Point(main, false, 4);
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 2));
+	}
+
+	TEST_P(PinePair, RedirectAndUndoDoNotRestoreAnInterruptedSkip)
+	{
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+		ASSERT_NO_FATAL_FAILURE(Hit(!main, 1));
+		Edit(fmt::format(R"("op":"setPC","cpu":"{}","expected":"{:08x}","value":"{:08x}")",
+			cpu, start, start + 16));
+		ASSERT_EQ(Pc(), start + 16);
+		ASSERT_TRUE(PineDebug::Dirty());
+		Edit(fmt::format(R"("op":"undo","edit":{})", sequence));
+		ASSERT_EQ(Pc(), start);
+		ASSERT_NO_FATAL_FAILURE(Hit(main, 1));
+	}
+
+	TEST_P(PinePair, ExecutionAndWritePointsBothStopBeforeOneStore)
+	{
+		constexpr u32 site = start + 0x100;
+		constexpr u32 data = RecompilerTestEnvironment::kScratchAddr + 64;
+		const auto id = main ? BREAKPOINT_EE : BREAKPOINT_IOP;
+		Point(main, false);
+		Load(site, {SW(reg::v0, 0, reg::a0), ADDIU(reg::v0, reg::v0, 1), J(park), NOP});
+		if (main)
+			ee_harness.SetGpr64(reg::a0, data);
+		else
+			iop_harness.SetGpr(reg::a0, data);
+		const auto word = [&] { return main ? memRead32(data) : iop_harness.ReadU32(data); };
+		Pc() = site;
+		ASSERT_NO_FATAL_FAILURE(Resume());
+		ExecuteGuest(main);
+		ASSERT_EQ(Pc(), park);
+		Warm(site);
+		ASSERT_EQ(word(), 1u);
+		ASSERT_EQ(Reg(reg::v0), 2u);
+
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		PineDebug::OnPauseChanged(true);
+		PineDebug::AdoptPausedVM();
+		Pc() = site;
+		Point(main, true, site - start);
+		Edit(fmt::format(R"("op":"watchpoint","cpu":"{}","range":["{}.ram","{:08x}",4],"access":"write","action":"add")",
+			cpu, cpu, data));
+		for (const char* reason : {"breakpoint", "watchpoint"})
+		{
+			SCOPED_TRACE(reason);
+			ASSERT_NO_FATAL_FAILURE(Stop(main, site, reason));
+			EXPECT_EQ(word(), 1u);
+			EXPECT_EQ(Reg(reg::v0), 2u);
+		}
+		ASSERT_NO_FATAL_FAILURE(Resume());
+		ExecuteGuest(main);
+		EXPECT_FALSE(CBreakPoints::GetBreakpointTriggered());
+		EXPECT_EQ(Pc(), park);
+		EXPECT_EQ(word(), 2u);
+		EXPECT_EQ(Reg(reg::v0), 3u);
+		const auto points = CBreakPoints::GetBreakpoints(id, false);
+		const auto watches = CBreakPoints::GetMemChecks(id);
+		ASSERT_EQ(points.size(), 1u);
+		ASSERT_EQ(watches.size(), 1u);
+		EXPECT_EQ(points[0].totalHits, 1u);
+		EXPECT_EQ(watches[0].totalHits, 1u);
+	}
 
 	TEST_P(PineDispatch, CancelTemporaryThenHitPersistentAtSameAddress)
 	{
