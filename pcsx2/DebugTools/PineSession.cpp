@@ -655,7 +655,7 @@ namespace PineDebug
 			job->number = n;
 			job->body = Catalog::JsonToString(doc);
 			job->close = op == "close";
-			if (op == "run" || op == "step" || op == "runTo")
+			if (op == "run" || op == "step" || op == "runTo" || op == "resume")
 				job->deadline = Clock::now() + std::chrono::milliseconds(doc.HasMember("ms") ? Number(doc, "ms") : 5000);
 			if (n)
 			{

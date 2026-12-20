@@ -80,6 +80,13 @@ static bool s_changeWatch;
 static u32 s_transferPc, s_transferWord;
 static u32 s_priorAddiu;
 static bool s_retireAtExit;
+static bool s_splitting, s_resumingSlot, s_suspendArm;
+static u32 s_singleUseBlock = UINT32_MAX;
+// A guarded branch is the first instruction in its translation. Both
+// arms have the same issue state before the slot. This value survives
+// resetting the code cache while the CPU is suspended.
+static R5900::Issue::State s_slotIssue;
+static u32 s_slotCycles;
 #else
 static constexpr bool s_stepping = false, s_observing = false, s_retireAtExit = false;
 #endif
@@ -2290,8 +2297,38 @@ static void emitCycleUpdateAndEventCheck()
 	emitDispatcherCondBranch(a64::ge, DispatcherEvent, s_condVeneerEvent);
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
+[[noreturn]] static void suspendEeSlot(u32 successor)
+{
+	PineStep::Suspend(BREAKPOINT_EE, successor);
+	VMManager::SetPaused(true);
+	recExitExecution();
+}
+
+static void emitSlotSuspension(bool indirect, u32 successor)
+{
+	s_suspendArm = false;
+	const Cop2VfCacheScope vfCacheScope;
+	g_branch = 1;
+	// Keep MODE_WRITE on an indirect jump's PCWRITEBACK allocation.
+	// The flush writes the pre-link target even if JALR aliased its source.
+	iFlushCall(FLUSH_EVERYTHING);
+	armFlushEEGPRPins();
+	armFlushCycleDelta();
+	if (indirect)
+		armLoadEERegPtr(RWARG1, &cpuRegs.pcWriteback);
+	else
+		armAsm->Mov(RWARG1, successor);
+	armEmitCall(reinterpret_cast<const void*>(&suspendEeSlot));
+}
+#endif
+
 void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_pc, u32 jump_rs)
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	if (s_suspendArm)
+		return emitSlotSuspension(true, 0);
+#endif
 	recEeIssueChargeExit(0);
 	const Cop2VfCacheScope vfCacheScope; // fork tail: preserve compile-time cache state
 	g_branch = 1;
@@ -2600,6 +2637,10 @@ static void emitNoteFastForward(u8 kind)
 
 void SetBranchImm(u32 imm)
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	if (s_suspendArm)
+		return emitSlotSuspension(false, imm);
+#endif
 	recEeIssueChargeExit(imm);
 	if (s_loopResident && !s_loopBackedgeEmitted && imm == s_loopTopPc)
 	{
@@ -3648,6 +3689,20 @@ static bool delaySlotNeedsBranchBracket(u32 code, const R5900::OPCODE& op)
 
 void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	// Native branch emitters call here on executed arms only. Let the
+	// corresponding branch tail supply the real target. An annulled arm
+	// skips this path and completes through ordinary step retirement.
+	if (delayslot && s_splitting)
+	{
+		s_suspendArm = true;
+		s_slotIssue = s_eeIssue;
+		s_slotCycles = s_nBlockCycles;
+		g_pCurInstInfo++;
+		pc += 4;
+		return;
+	}
+#endif
 	// Apply GameDB DynamicPatch pattern-matches during recompilation, matching
 	// x86 recompileNextInstruction. Without this, per-instruction dynamic
 	// patches from the game database never take effect under the arm64 EE rec.
@@ -3883,7 +3938,20 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 			// static dispatch can clobber it. Cycle undercount on this
 			// exceptional path is accepted. (AX-05)
 			armAsm->Ldr(RWSCRATCH, armCpuRegMem(&cpuRegs.branch));
-			emitDispatcherCbz(RWSCRATCH, DispatcherReg, s_condVeneerReg);
+#ifdef ENABLE_PINE_DEBUGGER
+			if (s_resumingSlot)
+			{
+				// Finish the exception at its vector without entering a
+				// handler translation or installing the saved successor.
+				a64::Label normal;
+				armAsm->Cbnz(RWSCRATCH, &normal);
+				emitRetirementCheck();
+				armEmitJmp(DispatcherReg);
+				armAsm->Bind(&normal);
+			}
+			else
+#endif
+				emitDispatcherCbz(RWSCRATCH, DispatcherReg, s_condVeneerReg);
 			armAsm->Str(a64::wzr, armCpuRegMem(&cpuRegs.branch));
 		}
 
@@ -5093,6 +5161,19 @@ static void recEnterRecompiledCode()
 	((void (*)())EnterRecompiledCode)();
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
+static void clearSlotTranslation()
+{
+	// A later ordinary entry at either PC must have normal semantics,
+	// even when a test or host has retained the surrounding translations.
+	if (s_singleUseBlock != UINT32_MAX)
+	{
+		recClear(s_singleUseBlock, 1);
+		s_singleUseBlock = UINT32_MAX;
+	}
+}
+#endif
+
 static void recExecute()
 {
 	if (eeRecNeedsReset)
@@ -5119,6 +5200,9 @@ static void recExecute()
 	}
 
 	eeCpuExecuting = false;
+#ifdef ENABLE_PINE_DEBUGGER
+	clearSlotTranslation();
+#endif
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -5146,6 +5230,9 @@ s32 recEeExecuteBlock(s32 cycles, u32 park_pc)
 	}
 
 	g_eeHarnessActive = false;
+#ifdef ENABLE_PINE_DEBUGGER
+	clearSlotTranslation();
+#endif
 
 	return static_cast<s32>(cpuRegs.cycle - g_eeHarnessCycleStart);
 }
@@ -5558,6 +5645,11 @@ static void recRecompile(const u32 startpc)
 	// same architectural state. With no probes, emit no extra guest work.
 #ifdef ENABLE_PINE_DEBUGGER
 	s_stepping = PineStep::Active(BREAKPOINT_EE);
+	s_splitting = s_stepping && PineStep::Splitting(BREAKPOINT_EE) && startpc == PineStep::Get().pc;
+	s_resumingSlot = s_stepping && PineStep::Continuing(BREAKPOINT_EE) && startpc == PineStep::Get().pc + 4;
+	s_suspendArm = false;
+	if (s_splitting || s_resumingSlot)
+		s_singleUseBlock = startpc;
 	const bool guarded = s_stepping || PineRetire::Guarded() || PineCode::Active();
 	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
 	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEInstructions();
@@ -5720,6 +5812,13 @@ static void recRecompile(const u32 startpc)
 	constexpr bool follows_di = false;
 #endif
 
+#ifdef ENABLE_PINE_DEBUGGER
+	if (s_resumingSlot)
+	{
+		s_nEndBlock = startpc + 4;
+		goto StartRecomp;
+	}
+#endif
 	while (1)
 	{
 		// A continued DI successor still retires at the end of its slot.
@@ -6173,8 +6272,22 @@ StartRecomp:
 			s_loopResident = true;
 		}
 
-		while (!g_branch && pc < s_nEndBlock)
-			recompileNextInstruction(false, false);
+#ifdef ENABLE_PINE_DEBUGGER
+		if (s_resumingSlot)
+		{
+			// Reuse normal delayed instruction emission, including the
+			// branch-delay fault bracket and the pair's single cycle charge.
+			s_eeIssue = s_slotIssue;
+			s_nBlockCycles = s_slotCycles;
+			recompileNextInstruction(true, false);
+			SetBranchImm(PineStep::Successor());
+		}
+		else
+#endif
+		{
+			while (!g_branch && pc < s_nEndBlock)
+				recompileNextInstruction(false, false);
+		}
 
 		s_loopResident = false;
 	}

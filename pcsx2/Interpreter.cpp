@@ -189,10 +189,21 @@ void intCompleteWord(u32 loaded)
 	intCommitWord(loaded);
 }
 
+// Translation resets clear s_issue between debugger stops. Keep the
+// partially charged path only for a validated interpreter continuation.
+static struct
+{
+	R5900::Issue::State issue;
+	u32 block_cycles;
+	u32 last_target;
+} s_slotPath;
+
 static void intFinishStep()
 {
 	if (PineStep::Finish())
 	{
+		if (PineStep::Pending(BREAKPOINT_EE))
+			s_slotPath = {s_issue, cpuBlockCycles, intLastBranchTo};
 		VMManager::SetPaused(true);
 		intExitExecution();
 	}
@@ -392,7 +403,15 @@ static __fi void _doBranch_shared(u32 tar)
 {
 #ifdef ENABLE_PINE_DEBUGGER
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
+	{
+		if (Cpu == &intCpu && PineStep::Splitting(BREAKPOINT_EE))
+		{
+			PineStep::Suspend(BREAKPOINT_EE, tar);
+			intFinishStep();
+			return;
+		}
 		PineStep::Internal::slot = 1;
+	}
 #endif
 	branch2 = cpuRegs.branch = 1;
 #ifdef ENABLE_PINE_DEBUGGER
@@ -769,6 +788,12 @@ void intEventTest()
 	{
 		std::atomic_thread_fence(std::memory_order_acquire);
 		intExitRequested.store(false, std::memory_order_relaxed);
+#ifdef ENABLE_PINE_DEBUGGER
+		// Untaken branches and counter reads can test events inside
+		// either half. Let Finish service this exit after the guest event.
+		if (PineStep::Splitting(BREAKPOINT_EE) || PineStep::Continuing(BREAKPOINT_EE))
+			return;
+#endif
 		intExitExecution();
 	}
 }
@@ -805,6 +830,32 @@ static void intCancelInstruction()
 	fastjmp_jmp(&intJmpBuf, 0);
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
+static void intContinueSlot()
+{
+	s_issue = s_slotPath.issue;
+	cpuBlockCycles = s_slotPath.block_cycles;
+	intLastBranchTo = s_slotPath.last_target;
+	if (PineStep::FallthroughSlot())
+	{
+		// The ordinary untaken path already ran any branch event test.
+		execI<true>();
+		return;
+	}
+	if (PineStep::Enter(cpuRegs.pc))
+	{
+		intFinishStep();
+		return;
+	}
+
+	// The branch has already linked. Rejoin its recursive slot and
+	// epilogue using the target latched before the link write.
+	const auto& branch = PineStep::Get();
+	_doBranch_shared(PineStep::Successor());
+	intFinishBranch(branch.pc, branch.word);
+}
+#endif
+
 template <bool guarded>
 static void intRun()
 {
@@ -812,6 +863,11 @@ static void intRun()
 	// It will come back as nonzero when we exit execution.
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if (guarded && PineStep::Continuing(BREAKPOINT_EE))
+		return intContinueSlot();
+#endif
 
 	for (;;)
 	{
@@ -904,6 +960,8 @@ static void intStep()
 #ifdef ENABLE_PINE_DEBUGGER
 	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 	{
+		if (PineStep::Continuing(BREAKPOINT_EE))
+			return intContinueSlot();
 		execI<true>();
 		if (PineStep::FallthroughSlot())
 			execI<true>();

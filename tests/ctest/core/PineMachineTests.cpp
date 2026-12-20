@@ -4,6 +4,7 @@
 #include "Catalog/Json.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/PineMachine.h"
+#include "DebugTools/PineStep.h"
 #include "DebugTools/PineTrace.h"
 #include "IopMem.h"
 #include "MemoryTypes.h"
@@ -50,6 +51,13 @@ namespace
 				 R"({"op":"step","at":"1.2","cpu":"ee","kind":"run"})",
 				 R"({"op":"watchpoint","at":"1.2","cpu":"ee","action":"add","range":["iop.ram","00000100",4],"access":"write"})"})
 			EXPECT_FALSE(PineDebug::ValidRequest(Parse(request))) << request;
+	}
+
+	TEST(PineMachineSchema, SlotIsASeparateStepKind)
+	{
+		EXPECT_TRUE(PineDebug::ValidRequest(Parse(R"({"op":"step","at":"1.2","cpu":"ee","kind":"slot"})")));
+		EXPECT_TRUE(PineDebug::ValidRequest(Parse(R"({"op":"step","at":"1.2","cpu":"iop","kind":"slot","ms":20})")));
+		EXPECT_FALSE(PineDebug::ValidRequest(Parse(R"({"op":"step","at":"1.2","cpu":"iop","kind":"slot","addr":"00000004"})")));
 	}
 
 	TEST(PineMachineSchema, PointSamplesBindContinuationToPublication)
@@ -259,6 +267,72 @@ namespace
 			EXPECT_EQ(std::to_string(result["cycleEpoch"].GetUint()), m_at.substr(0, m_at.find('.')));
 		}
 	};
+
+	TEST_F(PineMachine, PendingSlotRevalidatesOwnerEnginePairLinkAndCanRetry)
+	{
+		using namespace PineStep;
+		const auto cpu = BREAKPOINT_EE;
+		const u32 jal = 0x0c000030;
+		const auto ra = cpuRegs.GPR.r[31].UQ;
+		cpuRegs.pc = 0x20;
+		EXPECT_FALSE(Begin(cpu, Kind::Slot));
+		std::memcpy(eeMem->Main + 0x20, &jal, 4);
+		ASSERT_TRUE(Begin(cpu, Kind::Slot));
+		ASSERT_FALSE(Enter(cpuRegs.pc));
+		Suspend(cpu, 0xc0);
+		End();
+		EXPECT_EQ(SlotWord(), 0u);
+		EXPECT_FALSE(Begin(BREAKPOINT_IOP, Kind::Into));
+		EXPECT_FALSE(Begin(cpu, Kind::Slot));
+		EXPECT_FALSE(Begin(cpu, Kind::Over));
+		cpuRegs.pc += 4;
+		EXPECT_FALSE(Begin(cpu, Kind::Into));
+		cpuRegs.pc -= 4;
+		Cpu = &intCpu;
+		EXPECT_FALSE(Begin(cpu, Kind::Into));
+		Cpu = &m_ee;
+		cpuRegs.GPR.r[31].UD[1] ^= 1;
+		EXPECT_FALSE(Begin(cpu, Kind::Into));
+		cpuRegs.GPR.r[31].UQ = ra;
+		std::memcpy(eeMem->Main + 0x1020, eeMem->Main + 0x20, 8);
+		s_pages[0] = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main + 4096), 0);
+		EXPECT_FALSE(Begin(cpu, Kind::Into));
+		s_pages[0] = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0);
+		for (const auto offset : {0x20, 0x24})
+		{
+			eeMem->Main[offset] ^= 1;
+			EXPECT_FALSE(Begin(cpu, Kind::Into));
+			eeMem->Main[offset] ^= 1;
+		}
+		for (const auto* command : {
+				 R"("op":"step","n":1,"cpu":"iop","kind":"into")",
+				 R"("op":"step","n":1,"cpu":"ee","kind":"over")",
+				 R"("op":"setPC","n":1,"cpu":"ee","expected":"00000024","value":"00000020")",
+				 R"("op":"write","n":1,"writes":[[["ee.ram","00000024",1],"00","ff"]])"})
+			EXPECT_EQ(Send(command)["error"], "conflict");
+		EXPECT_TRUE(Send(R"("op":"registers","cpu":"ee")")["ok"].GetBool());
+		EXPECT_TRUE(Begin(cpu, Kind::Into));
+		End();
+		EXPECT_TRUE(Stopped());
+		EXPECT_TRUE(Pending(cpu));
+		ASSERT_TRUE(Begin(cpu, Kind::Into));
+		ASSERT_FALSE(Enter(cpuRegs.pc));
+		cpuRegs.pc = Successor();
+		EXPECT_TRUE(Finish());
+		EXPECT_EQ(Get().slot, 0x24u);
+		EXPECT_FALSE(Pending(cpu));
+		End();
+	}
+
+	TEST_F(PineMachine, SlotRefusesInterceptedImportBeforeLink)
+	{
+		const u32 code[] = {0x0c000008, 0x24000005};
+		psxRegs.pc = 0x20;
+		std::memcpy(iopMem->Main + 0x20, code, sizeof(code));
+		EXPECT_FALSE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Slot));
+		EXPECT_FALSE(PineStep::Active(BREAKPOINT_IOP));
+		EXPECT_EQ(psxRegs.pc, 0x20u);
+	}
 
 	TEST_F(PineMachine, HandOffPauseOnResumeAndDisconnectWithoutRestartingWorkers)
 	{

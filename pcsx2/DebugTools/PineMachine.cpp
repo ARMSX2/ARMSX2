@@ -541,7 +541,7 @@ namespace PineDebug
 			if (op == "runTo")
 				return fields({"at", "cpu", "addr"}, options) && Hex(r["addr"], 8) && Address(r["addr"]) % 4 == 0;
 			return fields({"at", "cpu", "kind"}, options) &&
-			       (r["kind"] == "into" || r["kind"] == "over" || r["kind"] == "out");
+			       (r["kind"] == "into" || r["kind"] == "over" || r["kind"] == "out" || r["kind"] == "slot");
 		}
 		if (!r.HasMember("action") || (r["action"] != "add" && r["action"] != "replace" && r["action"] != "remove"))
 			return false;
@@ -622,6 +622,7 @@ namespace PineDebug
 			bool step;
 			u32 destination;
 			bool persistent;
+			bool resume;
 		};
 
 		struct PointList
@@ -795,7 +796,14 @@ namespace PineDebug
 					else if (s_machine.step)
 					{
 						const auto& step = *s_machine.step;
-						Put("reason", step.exception ? "exception" : step.uncertain ? "uncertain" : "step");
+						if (PineStep::Pending(s_machine.stepped_cpu))
+						{
+							Put("reason", "pendingSlot");
+							Put("slotWord", Word(PineStep::SlotWord()));
+							Put("successor", Word(PineStep::Successor()));
+						}
+						else
+							Put("reason", step.exception ? "exception" : step.uncertain ? "uncertain" : "step");
 						Put("cpu", CpuName(s_machine.stepped_cpu));
 						Put("pc", Word(step.after));
 						Put("from", Word(step.pc));
@@ -977,6 +985,8 @@ namespace PineDebug
 							 "breakpoint.maxHits", "breakpoint.temporary", "watchpoint.condition", "watchpoint.maxHits",
 							 "pointLog", "point.replace", "point.continue", "armProfile"})
 						caps.PushBack(reply.Str(cap), alloc);
+					if (Entry::Internal::IsRunner() && IopThread::GetMode() == IopThreadMode::Off && IsolatedStorage())
+						caps.PushBack("step.slot", alloc);
 					for (auto cpu : DEBUG_CPUS)
 					{
 						if (Traps(cpu))
@@ -1804,7 +1814,7 @@ namespace PineDebug
 				return;
 			if (s_machine.motion->step)
 			{
-				PineStep::Reset();
+				PineStep::End();
 				s_machine.reset_ee |= s_machine.motion->cpu == BREAKPOINT_EE;
 				s_machine.reset_iop |= s_machine.motion->cpu == BREAKPOINT_IOP;
 			}
@@ -1813,21 +1823,28 @@ namespace PineDebug
 
 		std::string StartMotion(const Value& request, BreakPointCpu cpu, bool step, bool persistent = false)
 		{
+			const bool resume = request["op"] == "resume";
 			if (step)
 			{
-				const Text kind = String(request["kind"]);
+				const Text kind = resume ? Text("into") : String(request["kind"]);
+				if (kind == "slot" && (!Entry::Internal::IsRunner() || !IsolatedStorage() ||
+					s_machine.trial || s_machine.edit || !s_machine.points.empty()))
+					return ErrorReply("conflict");
 				const auto mode = kind == "over" ? PineStep::Kind::Over :
-					kind == "out" ? PineStep::Kind::Out : PineStep::Kind::Into;
+					kind == "out" ? PineStep::Kind::Out :
+					kind == "slot" ? PineStep::Kind::Slot : PineStep::Kind::Into;
 				u32 caller = UINT32_MAX, sp = 0, entry = UINT32_MAX;
 				if (mode == PineStep::Kind::Out && !Frames::Caller(cpu, entry, caller, sp))
 					return ErrorReply("unavailable");
 				if (!PineStep::Begin(cpu, mode, caller, sp, entry))
 					return ErrorReply("unavailable");
+				if (mode == PineStep::Kind::Slot)
+					s_suppress_persistence.store(true, std::memory_order_release);
 				s_machine.reset_ee |= cpu == BREAKPOINT_EE;
 				s_machine.reset_iop |= cpu == BREAKPOINT_IOP;
 			}
 			s_machine.motion = Motion{cpu, request.HasMember("frames") ? request["frames"].GetUint() : 600,
-				step, step ? 0 : Address(request["addr"]), persistent};
+				step, step ? 0 : Address(request["addr"]), persistent, resume};
 			ResetBlocks();
 			Pause(false);
 			return {};
@@ -2034,6 +2051,14 @@ namespace PineDebug
 			const auto motion = *s_machine.motion;
 			EndMotion();
 			ResetBlocks();
+			if (motion.resume && !failure && s_machine.step && !s_machine.step->exception &&
+				!s_machine.step->uncertain && !PineStep::Pending(motion.cpu))
+			{
+				ReleasePause();
+				Reply resumed;
+				resumed.State();
+				return resumed.Finish();
+			}
 			Reply reply;
 			reply.State();
 			if (!motion.step)
@@ -2128,7 +2153,8 @@ namespace PineDebug
 				CBreakPoints::SetBreakpointTriggered(false);
 			}
 		}
-		if (!s_machine.hit && s_machine.motion && s_machine.motion->step && PineStep::Stopped())
+		if (!s_machine.hit && s_machine.motion && s_machine.motion->step &&
+			(PineStep::Stopped() || PineStep::Pending(s_machine.motion->cpu)))
 		{
 			s_machine.step = PineStep::Get();
 			s_machine.stepped_cpu = s_machine.motion->cpu;
@@ -2212,6 +2238,7 @@ namespace PineDebug
 			IopThread::VmHold hold;
 			RemovePoints(false);
 		}
+		PineStep::Reset();
 		// A continuation carries only the publication number, so never recycle it across epochs.
 		const u32 publication = s_machine.publication;
 		s_machine = {};
@@ -2292,6 +2319,17 @@ namespace PineDebug
 			return ErrorReply("stale");
 		if (s_machine.failed)
 			return ErrorReply("fault");
+		if (const auto pending = PineStep::Internal::target; PineStep::Pending(pending))
+		{
+			if (op == "resume")
+			{
+				if (!disposable || !s_machine.owned || !r.HasMember("n") || !Traps(pending) || s_machine.stop == UINT32_MAX)
+					return ErrorReply("denied");
+				return StartMotion(r, pending, true);
+			}
+			if (r.HasMember("n") && !(op == "step" && r["kind"] == "into" && r["cpu"] == CpuName(pending)))
+				return ErrorReply("conflict");
+		}
 		if (op == "load")
 		{
 			if (!disposable || !s_machine.owned || !r.HasMember("n"))

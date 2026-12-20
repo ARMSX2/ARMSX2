@@ -70,8 +70,15 @@ static u32 s_branchTo;
 static bool s_nBlockFF;
 #ifdef ENABLE_PINE_DEBUGGER
 static bool s_changeWatch;
+
+// Only the CPU owner may inspect the current step, even during compilation.
+static bool iopStepActive()
+{
+	return IopThread::GetMode() == IopThreadMode::Off && PineStep::Active(BREAKPOINT_IOP);
+}
 #else
 static constexpr bool s_changeWatch = false;
+static constexpr bool iopStepActive() { return false; }
 #endif
 
 // Longest guest extent, in bytes, of any block compiled since the last reset.
@@ -861,6 +868,29 @@ void psxRecompileIrxImport()
 //  Branch handling
 // =====================================================================================================
 
+#ifdef ENABLE_PINE_DEBUGGER
+// The block's clocks are charged together at retirement. Keep the outstanding
+// charge across code cache resets, without retaining a translation pointer.
+static u32 s_suspendedCycles;
+
+static void iopSuspendBranch(u32 cycles)
+{
+	s_suspendedCycles = cycles;
+	PineStep::Suspend(BREAKPOINT_IOP, psxRegs.pc);
+	if (VMManager::HasValidVM())
+		EeBridge::RequestPause();
+}
+
+static void iopEmitSuspend()
+{
+	// Both branch tails have flushed the link and stored the actual target.
+	iopEmitSpill();
+	armAsm->Mov(RWARG1, s_psxBlockCycles);
+	armEmitCall((void*)iopSuspendBranch);
+	armEmitJmp(iopExitRecompiledCodeSpilled);
+}
+#endif
+
 void psxSetBranchReg(u32 jump_pc, u32 jump_rs)
 {
 	psxbranch = 1;
@@ -875,6 +905,11 @@ void psxSetBranchReg(u32 jump_pc, u32 jump_rs)
 
 	// Store to psxRegs.pc
 	armAsm->Str(a64::w0, armPsxRegMem(&psxRegs.pc));
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if (iopStepActive() && PineStep::Splitting(BREAKPOINT_IOP))
+		return iopEmitSuspend();
+#endif
 
 	// Check alignment
 	a64::Label unaligned;
@@ -911,6 +946,10 @@ void psxSetBranchImm(u32 imm)
 	armAsm->Mov(RWSCRATCH, imm);
 	armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
 	_psxFlushCall(FLUSH_EVERYTHING);
+#ifdef ENABLE_PINE_DEBUGGER
+	if (iopStepActive() && PineStep::Splitting(BREAKPOINT_IOP))
+		return iopEmitSuspend();
+#endif
 	iPsxBranchTest(imm, imm <= psxpc);
 
 	// Block linking: emit a single B as the patch site. Initially routed
@@ -1043,7 +1082,7 @@ static void iPsxAddEECyclesMem(u32 blockCycles)
 static u32 iopCheckStep(u32 entering)
 {
 	const bool changed = !entering && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP);
-	if (!changed && (!PineStep::Active(BREAKPOINT_IOP) ||
+	if (!changed && (!iopStepActive() ||
 			!(entering ? PineStep::Enter(psxRegs.pc) : PineStep::Finish())))
 		return 0;
 	if (entering)
@@ -1129,7 +1168,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 		// else call the event test if it is due (cold, out of line).
 		iPsxAddCycles(blockCycles, true);
 #ifdef ENABLE_PINE_DEBUGGER
-		if (PineStep::Active(BREAKPOINT_IOP) || s_changeWatch)
+		if (iopStepActive() || s_changeWatch)
 		{
 			iopEmitStep(false);
 			armAsm->Cmp(RIOPEE, 0);
@@ -1150,7 +1189,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 // ceremony that the branch handler otherwise pays.
 bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 {
-	if (s_recompilingDelaySlot || PineStep::Active(BREAKPOINT_IOP) || s_changeWatch)
+	if (s_recompilingDelaySlot || iopStepActive() || s_changeWatch)
 		return false;
 
 	const u32 opcode_encoded = iopMemRead32(psxpc);
@@ -1335,8 +1374,14 @@ void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot)
 	const u32 old_code = psxRegs.code;
 	EEINST* const old_inst_info = g_pCurInstInfo;
 #ifdef ENABLE_PINE_DEBUGGER
-	if (delayslot && PineStep::Active(BREAKPOINT_IOP))
+	if (delayslot && iopStepActive())
 	{
+		if (PineStep::Splitting(BREAKPOINT_IOP))
+		{
+			// The fallthrough arm uses this cursor for its destination.
+			psxpc += 4;
+			return;
+		}
 		armAsm->Mov(RWSCRATCH, 1);
 		armStorePtr(RWSCRATCH, &PineStep::Internal::slot);
 	}
@@ -1381,7 +1426,7 @@ void rpsxSYSCALL()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x20);
-	armAsm->Mov(RWARG2, PineStep::Active(BREAKPOINT_IOP) ? s_recompilingDelaySlot : psxbranch == 1);
+	armAsm->Mov(RWARG2, iopStepActive() ? s_recompilingDelaySlot : psxbranch == 1);
 	armEmitCall((void*)psxException);
 
 	// psxException unconditionally rewrites pc to the exception vector
@@ -1391,7 +1436,7 @@ void rpsxSYSCALL()
 	// falling through into the block tail would be wrong even then.)
 	iPsxAddCycles(psxScaleBlockCycles(), false);
 #ifdef ENABLE_PINE_DEBUGGER
-	if (PineStep::Active(BREAKPOINT_IOP))
+	if (iopStepActive())
 		iopEmitStep(false);
 #endif
 	armEmitJmp(iopDispatcherReg);
@@ -1408,13 +1453,13 @@ void rpsxBREAK()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x24);
-	armAsm->Mov(RWARG2, PineStep::Active(BREAKPOINT_IOP) ? s_recompilingDelaySlot : psxbranch == 1);
+	armAsm->Mov(RWARG2, iopStepActive() ? s_recompilingDelaySlot : psxbranch == 1);
 	armEmitCall((void*)psxException);
 
 	// See rpsxSYSCALL — pc always changed, dispatch unconditionally.
 	iPsxAddCycles(psxScaleBlockCycles(), false);
 #ifdef ENABLE_PINE_DEBUGGER
-	if (PineStep::Active(BREAKPOINT_IOP))
+	if (iopStepActive())
 		iopEmitStep(false);
 #endif
 	armEmitJmp(iopDispatcherReg);
@@ -1737,6 +1782,50 @@ bool RecCrashReport::FindIopBlock(uptr host_pc, BlockHit* hit)
 	return true;
 }
 
+#ifdef ENABLE_PINE_DEBUGGER
+static void iopRunPendingSlot()
+{
+	// Validate before compiling. No dispatcher lookup or link may reuse this
+	// translation when ordinary execution later reaches the same address.
+	if (iopCheckStep(1))
+		return;
+	if (recPtr >= recPtrEnd)
+		recResetIOP();
+	armSetAsmPtr(recPtr, recPtrEnd - recPtr + _64kb, &s_iopConstantPool);
+	u8* const entry = armStartBlock();
+	pxAssert(s_loadColdSites.empty() && s_eventColdSites.empty());
+	iopBeginStackFrame();
+	armMoveAddressToReg(RPSXSTATE, &psxRegs);
+	iopEmitReload();
+
+	psxpc = psxRegs.pc;
+	psxbranch = 0;
+	s_nBlockFF = false;
+	s_changeWatch = false;
+	s_psxBlockCycles = s_suspendedCycles;
+	g_psxHasConstReg = g_psxFlushedConstReg = 1;
+	_initArm64GPRregs();
+	g_pCurInstInfo = s_pInstCache;
+	_recClearInst(&s_pInstCache[1]);
+	s_pInstCache[1].info = 0;
+	s_pInstCache[0] = s_pInstCache[1];
+	psxRegs.code = iopMemRead32(psxpc);
+	rpsxpropBSC(s_pInstCache, s_pInstCache + 1);
+	psxRecompileNextInstruction(true, false);
+
+	// SYSCALL and BREAK emit their own terminal exits with the delay bit set.
+	_psxFlushCall(FLUSH_EVERYTHING);
+	const u32 successor = PineStep::Successor();
+	armAsm->Mov(RWSCRATCH, successor);
+	armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
+	iPsxBranchTest(successor, 1);
+	armEmitJmp(iopExitRecompiledCode);
+	psxEmitColdSites();
+	recPtr = armEndBlock();
+	reinterpret_cast<void (*)()>(entry)();
+}
+#endif
+
 static __noinline s32 recExecuteBlock(s32 eeCycles)
 {
 	psxRegs.iopBreak = 0;
@@ -1756,7 +1845,12 @@ static __noinline s32 recExecuteBlock(s32 eeCycles)
 
 	psxRegs.iopCycleEE = eeCycles;
 
-	((void (*)())iopEnterRecompiledCode)();
+#ifdef ENABLE_PINE_DEBUGGER
+	if (iopStepActive() && PineStep::Continuing(BREAKPOINT_IOP)) [[unlikely]]
+		iopRunPendingSlot();
+	else
+#endif
+		((void (*)())iopEnterRecompiledCode)();
 
 	return psxRegs.iopBreak + psxRegs.iopCycleEE;
 }
@@ -1860,7 +1954,7 @@ static void iopRecRecompile(const u32 startpc)
 	// any following instruction or event. Reuse the single-step exits.
 	s_changeWatch = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
 		CBreakPoints::HasPineChanges(BREAKPOINT_IOP);
-	const bool stepping = PineStep::Active(BREAKPOINT_IOP) || s_changeWatch;
+	const bool stepping = iopStepActive() || s_changeWatch;
 #else
 	constexpr bool stepping = false;
 #endif
@@ -1992,7 +2086,7 @@ StartRecomp:
 		}
 #endif
 #ifdef ENABLE_PINE_DEBUGGER
-		if (PineStep::Active(BREAKPOINT_IOP))
+		if (iopStepActive())
 			iopEmitStep(true);
 #endif
 		psxRecompileNextInstruction(false, false);

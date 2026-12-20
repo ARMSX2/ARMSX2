@@ -38,6 +38,7 @@
 #include "DebugTools/PineCheckpoint.h"
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PineSession.h"
+#include "DebugTools/PineStep.h"
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
@@ -4419,7 +4420,15 @@ void VMManager::Execute()
 	s_interrupt_execution.store(Cpu->ExitExecution);
 	// A post between the last host pump and publishing the interrupt must also get a turn.
 	if (!s_boundary_requested.exchange(false))
-		Cpu->Execute();
+	{
+#ifdef ENABLE_PINE_DEBUGGER
+		// Finish the suspended cooperative slice before any EE instruction or IOP interrupt.
+		if (PineStep::Continuing(BREAKPOINT_IOP))
+			EEsCycle = psxCpu->ExecuteBlock(EEsCycle);
+		else
+#endif
+			Cpu->Execute();
+	}
 	s_interrupt_execution.store(nullptr, std::memory_order_release);
 	s_inside_execution = false;
 #ifdef ENABLE_PINE_DEBUGGER

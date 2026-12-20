@@ -13,6 +13,7 @@ namespace PineStep
 		Into,
 		Over,
 		Out,
+		Slot,
 	};
 
 	struct Result
@@ -39,6 +40,13 @@ namespace PineStep
 #ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active(BreakPointCpu cpu) { return Internal::target == cpu; }
 	bool Stopped();
+	bool Splitting(BreakPointCpu cpu);
+	void Suspend(BreakPointCpu cpu, u32 successor);
+	bool Pending(BreakPointCpu cpu);
+	bool Continuing(BreakPointCpu cpu);
+	u32 Successor();
+	u32 SlotWord();
+	void End();
 #else
 	constexpr bool Active(BreakPointCpu) { return false; }
 	constexpr bool Stopped() { return false; }

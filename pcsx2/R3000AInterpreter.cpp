@@ -277,6 +277,23 @@ static __fi void execI()
 	psxBSC[psxRegs.code >> 26]();
 }
 
+static __fi void executeBranchSlot(u32 target, bool stepping)
+{
+	branch2 = iopIsDelaySlot = true;
+	branchPC = target;
+	execI();
+	PSXCPU_LOG("\n");
+	iopIsDelaySlot = false;
+#ifdef ENABLE_PINE_DEBUGGER
+	if (stepping && PineStep::Get().exception)
+		return;
+#endif
+	psxRegs.pc = branchPC;
+
+	if (!stepping && !s_changeWatch)
+		iopEventTest();
+}
+
 static void doBranch(s32 tar) {
 	if (tar == 0x0)
 		DevCon.Warning("[R3000 Interpreter] Warning: Branch to 0x0!");
@@ -298,21 +315,17 @@ static void doBranch(s32 tar) {
 	const bool stepping = PineStep::Active(BREAKPOINT_IOP);
 #ifdef ENABLE_PINE_DEBUGGER
 	if (stepping)
+	{
+		if (psxCpu == &psxInt && PineStep::Splitting(BREAKPOINT_IOP))
+		{
+			// intRunBlock accounts for the branch and returns its remaining budget.
+			PineStep::Suspend(BREAKPOINT_IOP, static_cast<u32>(tar));
+			return;
+		}
 		PineStep::Internal::slot = 1;
+	}
 #endif
-	branch2 = iopIsDelaySlot = true;
-	branchPC = tar;
-	execI();
-	PSXCPU_LOG( "\n" );
-	iopIsDelaySlot = false;
-#ifdef ENABLE_PINE_DEBUGGER
-	if (stepping && PineStep::Get().exception)
-		return;
-#endif
-	psxRegs.pc = branchPC;
-
-	if (!stepping && !s_changeWatch)
-		iopEventTest();
+	executeBranchSlot(static_cast<u32>(tar), stepping);
 }
 
 // Interpret exactly one IOP instruction at psxRegs.pc, then return. This is the
@@ -344,10 +357,17 @@ static s32 intRunBlock(s32 eeCycles)
 	psxRegs.iopCycleEE = eeCycles;
 	u64 lastIOPCycle = 0;
 
-	while (psxRegs.iopCycleEE > 0)
+#ifdef ENABLE_PINE_DEBUGGER
+	// Resume inside the original slice, even if issuing the branch
+	// consumed the entire budget. Finish stops before the next event.
+	const bool continuing = guarded && PineStep::Continuing(BREAKPOINT_IOP);
+#else
+	constexpr bool continuing = false;
+#endif
+	while (psxRegs.iopCycleEE > 0 || continuing)
 	{
 		lastIOPCycle = psxRegs.cycle;
-		if ((psxHu32(HW_ICFG) & 8) && ((psxRegs.pc & 0x1fffffffU) == 0xa0 || (psxRegs.pc & 0x1fffffffU) == 0xb0 || (psxRegs.pc & 0x1fffffffU) == 0xc0))
+		if (!continuing && (psxHu32(HW_ICFG) & 8) && ((psxRegs.pc & 0x1fffffffU) == 0xa0 || (psxRegs.pc & 0x1fffffffU) == 0xb0 || (psxRegs.pc & 0x1fffffffU) == 0xc0))
 			psxBiosCall();
 
 		branch2 = 0;
@@ -378,8 +398,11 @@ static s32 intRunBlock(s32 eeCycles)
 				}
 				iopIsDelaySlot = PineStep::FallthroughSlot();
 			}
+			if (continuing && !iopIsDelaySlot)
+				executeBranchSlot(PineStep::Successor(), true);
+			else
 #endif
-			execI();
+				execI();
 #ifdef ENABLE_PINE_DEBUGGER
 			if constexpr (guarded)
 			{
