@@ -1145,7 +1145,8 @@ void PinePoint::PrepareEE(u32 pc, u32 word, u32 va)
 	const u32 size = TouchedBytes(word, va);
 	u32 address;
 	if (size && EEPhysical(va, address))
-		Stage(BREAKPOINT_EE, pc, va, address, size);
+		Stage(BREAKPOINT_EE, pc, word, va, address, size,
+			(GetInstruction(word).flags & IS_STORE) ? MEMCHECK_WRITE : MEMCHECK_READ);
 }
 
 static bool CheckEEDataAccess(u32 pc, bool annulled)
@@ -1179,7 +1180,7 @@ static bool CheckEEDataAccess(u32 pc, bool annulled)
 	const u32 effective = address;
 	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_EE))
 	{
-		if (check.pineChange)
+		if (check.pineChange || check.pineAfterAccess)
 			continue;
 		if (check.pine)
 		{

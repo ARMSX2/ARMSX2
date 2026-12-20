@@ -96,6 +96,282 @@ namespace
 		}
 	}
 
+	PinePoint::Options AfterAccess(bool resume = false)
+	{
+		PinePoint::Options options{};
+		options.log = options.resume = resume;
+		options.afterAccess = true;
+		return options;
+	}
+
+	TEST(PineAccess, EEReadStopsAfterUpdatingItsBase)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			constexpr u32 alias = 0x80000000u + data;
+			h.SetGpr64(reg::a0, alias);
+			memWrite32(data, 0x12cdef90);
+			h.LoadProgram({LW(reg::a0, 0, reg::a0), ADDIU(reg::v0, reg::zero, 1)});
+			Watch watch(BREAKPOINT_EE, data + 3, 1, MEMCHECK_READ, AfterAccess());
+			RunEE(h, jit, 2);
+			ASSERT_TRUE(PinePoint::Committed());
+			EXPECT_EQ(cpuRegs.pc, pc + 4);
+			EXPECT_EQ(cpuRegs.GPR.n.a0.UL[0], 0x12cdef90u);
+			EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 0u);
+			const auto& hit = *PinePoint::Trigger();
+			EXPECT_EQ(hit.pc, pc);
+			EXPECT_EQ(hit.va, alias);
+			EXPECT_EQ(hit.address, data);
+			EXPECT_EQ(hit.access, MEMCHECK_READ);
+			EXPECT_EQ(hit.size, 4u);
+			EXPECT_EQ(hit.before[0], 0x90);
+			EXPECT_EQ(hit.before[3], 0x12);
+			EXPECT_EQ(hit.word, LW(reg::a0, 0, reg::a0));
+			EXPECT_EQ(hit.successor, pc + 4);
+			EXPECT_EQ(hit.registerSize, 8u);
+			EXPECT_EQ(hit.registerBytes[0], 0x90);
+			EXPECT_EQ(hit.registerBytes[3], 0x12);
+			EXPECT_EQ(hit.after, hit.before);
+		}
+	}
+
+	TEST(PineAccess, EEReadWriteLogsIdenticalStoresAndPartialReads)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			h.SetGpr64(reg::a0, data);
+			h.SetGpr64(reg::v0, 0x11223344);
+			memWrite32(data, 0x11223344);
+			h.LoadProgram({SW(reg::v0, 0, reg::a0), IType(0x22, reg::a0, reg::v1, 1), SW(reg::zero, 0, reg::a0)});
+			Watch watch(BREAKPOINT_EE, data + 1, 1, MEMCHECK_READWRITE, AfterAccess(true));
+			RunEE(h, jit, 3);
+			const auto rows = PinePoint::Rows();
+			ASSERT_EQ(rows.size(), 3u);
+			EXPECT_TRUE(rows[0].committed);
+			EXPECT_EQ(rows[0].access, MEMCHECK_WRITE);
+			EXPECT_EQ(rows[0].before, rows[0].after);
+			EXPECT_TRUE(rows[1].committed);
+			EXPECT_EQ(rows[1].access, MEMCHECK_READ);
+			EXPECT_EQ(rows[1].size, 2u);
+			EXPECT_EQ(rows[1].before[0], 0x44);
+			EXPECT_EQ(rows[1].before[1], 0x33);
+			EXPECT_TRUE(rows[2].committed);
+			EXPECT_EQ(rows[2].access, MEMCHECK_WRITE);
+			EXPECT_EQ(rows[2].before[0], 0x44);
+			EXPECT_EQ(rows[2].after[0], 0);
+		}
+	}
+
+	TEST(PineAccess, IOPReadStopsAtSlotSuccessor)
+	{
+		for (const auto mode : {JitTestHarness::Mode::InterpOnly, JitTestHarness::Mode::JitOnly})
+		{
+			JitTestHarness h(mode);
+			constexpr u32 alias = 0x80600000u + data;
+			h.SetGpr(reg::a0, alias);
+			h.WriteU32(data, 0x12345678);
+			h.LoadProgram({BEQ(reg::zero, reg::zero, 2), LW(reg::v0, 0, reg::a0), NOP, ADDIU(reg::v1, reg::zero, 1)});
+			Watch watch(BREAKPOINT_IOP, data, 1, MEMCHECK_READ, AfterAccess());
+			h.Run();
+			ASSERT_TRUE(PinePoint::Committed());
+			const auto& hit = *PinePoint::Trigger();
+			EXPECT_EQ(hit.access, MEMCHECK_READ);
+			EXPECT_EQ(hit.va, alias);
+			EXPECT_EQ(hit.address, data);
+			EXPECT_EQ(hit.pc, pc + 4);
+			EXPECT_EQ(hit.before[0], 0x78);
+			EXPECT_EQ(hit.word, LW(reg::v0, 0, reg::a0));
+			EXPECT_EQ(hit.successor, pc + 12);
+			EXPECT_EQ(hit.registerSize, 4u);
+			EXPECT_EQ(hit.registerBytes[0], 0x78);
+			EXPECT_EQ(hit.after, hit.before);
+			EXPECT_EQ(psxRegs.pc, pc + 12);
+			EXPECT_EQ(psxRegs.GPR.n.v0, 0x12345678u);
+			EXPECT_EQ(psxRegs.GPR.n.v1, 0u);
+		}
+	}
+
+	TEST(PineAccess, IOPReadWriteIncludesIdenticalStore)
+	{
+		for (const auto mode : {JitTestHarness::Mode::InterpOnly, JitTestHarness::Mode::JitOnly})
+		{
+			JitTestHarness h(mode);
+			h.SetGpr(reg::a0, data);
+			h.WriteU32(data, 0x11000000);
+			h.LoadProgram({LW(reg::v0, 0, reg::a0), NOP, SW(reg::v0, 0, reg::a0)});
+			Watch watch(BREAKPOINT_IOP, data + 3, 1, MEMCHECK_READWRITE, AfterAccess(true));
+			h.Run();
+			const auto rows = PinePoint::Rows();
+			ASSERT_EQ(rows.size(), 2u);
+			EXPECT_TRUE(rows[0].committed);
+			EXPECT_EQ(rows[0].access, MEMCHECK_READ);
+			EXPECT_EQ(rows[0].before[3], 0x11);
+			EXPECT_TRUE(rows[1].committed);
+			EXPECT_EQ(rows[1].access, MEMCHECK_WRITE);
+			EXPECT_EQ(rows[1].before[3], 0x11);
+			EXPECT_EQ(rows[1].after, rows[1].before);
+		}
+	}
+
+	TEST(PineAccess, CancelledReadCannotCommit)
+	{
+		Watch watch(BREAKPOINT_EE, data, 4, MEMCHECK_READ, AfterAccess());
+		PinePoint::PrepareEE(pc, LW(reg::v0, 0, reg::a0), data);
+		ASSERT_TRUE(PinePoint::Pending(BREAKPOINT_EE));
+		PinePoint::Cancel(BREAKPOINT_EE);
+		EXPECT_FALSE(CBreakPoints::CommitPineChanges(BREAKPOINT_EE));
+		EXPECT_EQ(PinePoint::Trigger(), nullptr);
+	}
+
+	TEST(PineAccess, EEReadInAnnulledAndTakenSlots)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			h.SetGpr64(reg::a0, data);
+			memWrite32(data, 0x12345678);
+			h.LoadProgram({IType(0x15, reg::zero, reg::zero, 1), LW(reg::v0, 0, reg::a0),
+				BEQ(reg::zero, reg::zero, 2), LW(reg::v1, 0, reg::a0), NOP, NOP});
+			Watch watch(BREAKPOINT_EE, data, 4, MEMCHECK_READ, AfterAccess());
+			RunEE(h, jit, 3);
+			ASSERT_TRUE(PinePoint::Committed());
+			EXPECT_EQ(PinePoint::Trigger()->pc, pc + 12);
+			EXPECT_EQ(PinePoint::Trigger()->successor, pc + 20);
+			EXPECT_EQ(cpuRegs.pc, pc + 20);
+			EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 0u);
+			EXPECT_EQ(cpuRegs.GPR.n.v1.UL[0], 0x12345678u);
+		}
+	}
+
+	TEST(PineAccess, EERemappedQuadReadCapturesAllLanes)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			constexpr u32 alias = 0x00640000;
+			memWrite64(data, 0x1234);
+			memWrite64(data + 8, 0x8899aabbccddeeffULL);
+			h.SetGpr64(reg::a0, alias);
+			h.LoadProgram({IType(0x1e, reg::a0, reg::a1, 9), NOP});
+			Watch watch(BREAKPOINT_EE, data + 15, 1, MEMCHECK_READ, AfterAccess());
+			vtlb_VMap(alias, data, 4096);
+			RunEE(h, jit, 1);
+			vtlb_VMap(alias, alias, 4096);
+			ASSERT_TRUE(PinePoint::Committed());
+			const auto& hit = *PinePoint::Trigger();
+			EXPECT_EQ(hit.va, alias);
+			EXPECT_EQ(hit.address, data);
+			EXPECT_EQ(hit.size, 16u);
+			EXPECT_EQ(hit.registerSize, 16u);
+			EXPECT_EQ(hit.registerBytes, hit.before);
+			EXPECT_EQ(hit.registerBytes.front(), 0x34);
+			EXPECT_EQ(hit.registerBytes.back(), 0x88);
+		}
+	}
+
+	TEST(PineAccess, IOPPartialReadResumesPastProspectiveStop)
+	{
+		for (const auto mode : {JitTestHarness::Mode::InterpOnly, JitTestHarness::Mode::JitOnly})
+		{
+			JitTestHarness h(mode);
+			h.SetGpr(reg::a0, data);
+			h.SetGpr(reg::v0, 0xaabbccdd);
+			h.WriteU32(data, 0x11223344);
+			h.LoadProgram({IType(0x26, reg::a0, reg::v0, 1), NOP});
+			Watch after(BREAKPOINT_IOP, data + 3, 1, MEMCHECK_READ, AfterAccess());
+			Watch before(BREAKPOINT_IOP, data + 1, 1, MEMCHECK_READ);
+			h.Run();
+			ASSERT_TRUE(CBreakPoints::GetPineTriggered());
+			EXPECT_FALSE(PinePoint::Committed());
+			EXPECT_FALSE(PinePoint::Pending(BREAKPOINT_IOP));
+			EXPECT_EQ(psxRegs.pc, pc);
+			CBreakPoints::SetBreakpointTriggered(false);
+			CBreakPoints::SetSkipFirst(BREAKPOINT_IOP, pc);
+			h.RunResume();
+			ASSERT_TRUE(PinePoint::Committed());
+			const auto& hit = *PinePoint::Trigger();
+			EXPECT_EQ(hit.va, data + 1);
+			EXPECT_EQ(hit.size, 3u);
+			EXPECT_EQ(hit.before[0], 0x33);
+			EXPECT_EQ(hit.before[2], 0x11);
+			EXPECT_EQ(hit.registerBytes[3], 0xaa);
+			EXPECT_EQ(psxRegs.GPR.n.v0, 0xaa112233u);
+		}
+	}
+
+	TEST(PineAccess, UncertainReadForcesStopWithoutCommittedBytes)
+	{
+		for (u32 conflict : {0u, 1u, 2u, 3u})
+		{
+			EeRecTestHarness h;
+			h.SetGpr64(reg::v0, conflict == 0 ? 9 : 5);
+			memWrite32(data, 5);
+			Watch watch(BREAKPOINT_EE, data, 4, MEMCHECK_READ, AfterAccess(true));
+			PinePoint::PrepareEE(pc, LW(reg::v0, 0, reg::a0), data + (conflict == 1));
+			ASSERT_TRUE(PinePoint::Pending(BREAKPOINT_EE));
+			if (conflict == 2)
+				memWrite32(data, 42);
+			if (conflict == 3)
+				vtlb_VMap(data, data + 4096, 4096);
+			const bool stop = CBreakPoints::CommitPineChanges(BREAKPOINT_EE);
+			if (conflict == 3)
+				vtlb_VMap(data, data, 4096);
+			ASSERT_TRUE(stop);
+			ASSERT_NE(PinePoint::Trigger(), nullptr);
+			const auto& hit = *PinePoint::Trigger();
+			EXPECT_TRUE(hit.accessFault);
+			EXPECT_FALSE(hit.predicateFault);
+			EXPECT_FALSE(hit.committed);
+			EXPECT_EQ(hit.total, 0u);
+			EXPECT_EQ(hit.registerSize, 0u);
+			EXPECT_EQ(hit.before[0], 0);
+			EXPECT_EQ(hit.after[0], 0);
+		}
+	}
+
+	TEST(PineAccess, IsolatedIOPWriteCannotProveIdenticalStore)
+	{
+		JitTestHarness h(JitTestHarness::Mode::InterpOnly);
+		h.SetGpr(reg::a0, data);
+		h.SetGpr(reg::v0, 7);
+		h.WriteU32(data, 7);
+		Watch watch(BREAKPOINT_IOP, data, 1, MEMCHECK_WRITE, AfterAccess());
+		const auto status = psxRegs.CP0.n.Status;
+		psxRegs.CP0.n.Status |= 0x10000;
+		PinePoint::Stage(BREAKPOINT_IOP, pc, SW(reg::v0, 0, reg::a0), data, data, 4, MEMCHECK_WRITE);
+		psxRegs.CP0.n.Status = status;
+		ASSERT_TRUE(CBreakPoints::CommitPineChanges(BREAKPOINT_IOP));
+		EXPECT_TRUE(PinePoint::Trigger()->accessFault);
+		EXPECT_FALSE(PinePoint::Committed());
+	}
+
+	TEST(PineAccess, RejectsIncompatibleAfterAccessPolicy)
+	{
+		for (const auto cpu : DEBUG_CPUS)
+		{
+			auto options = AfterAccess();
+			EXPECT_FALSE(CBreakPoints::AddPinePoint(cpu, pc, 0, MEMCHECK_INVALID, false, {}, 0, options));
+			options.change = true;
+			EXPECT_FALSE(CBreakPoints::AddPinePoint(cpu, data, data + 1, MEMCHECK_WRITE, false, {}, 0, options));
+			EXPECT_FALSE(CBreakPoints::HasPineChanges(cpu));
+		}
+	}
+
+	TEST(PineAccess, ReplacingPolicyDiscardsStagedRead)
+	{
+		Watch watch(BREAKPOINT_EE, data, 4, MEMCHECK_READ, AfterAccess());
+		PinePoint::PrepareEE(pc, LW(reg::v0, 0, reg::a0), data);
+		ASSERT_TRUE(PinePoint::Pending(BREAKPOINT_EE));
+		const PinePoint::Target previous{data, data + 4, false};
+		ASSERT_TRUE(CBreakPoints::AddPinePoint(BREAKPOINT_EE, data, data + 4, MEMCHECK_READ, false,
+			{}, 0, AfterAccess(true), &previous));
+		EXPECT_FALSE(PinePoint::Pending(BREAKPOINT_EE));
+		EXPECT_FALSE(CBreakPoints::CommitPineChanges(BREAKPOINT_EE));
+		EXPECT_TRUE(PinePoint::Rows().empty());
+	}
+
 	TEST(PineAccess, EEChangeChecksOnlyWatchedBytesAfterTheStore)
 	{
 		for (bool jit : {false, true})

@@ -23,6 +23,9 @@ namespace PinePoint
 		u32 floating = 0;
 		u32 va = 0;
 		bool committed = false;
+		bool accessFault = false;
+		u32 word = 0, successor = 0, registerSize = 0;
+		std::array<u8, 16> registerBytes{};
 		std::array<u8, 16> before{}, after{};
 	};
 
@@ -51,10 +54,10 @@ namespace PinePoint
 	bool Committed();
 	bool SupportsChange(BreakPointCpu cpu);
 
-	// Staged only for a CPU store to ordinary RAM. Compare at its retirement
+	// Staged only for CPU accesses to ordinary RAM. Compare at retirement
 	// boundary after the successor PC has been selected and before events.
 	void PrepareEE(u32 pc, u32 word, u32 va);
-	void Stage(BreakPointCpu cpu, u32 pc, u32 va, u32 address, u32 size);
+	void Stage(BreakPointCpu cpu, u32 pc, u32 word, u32 va, u32 address, u32 size, MemCheckCondition access);
 	void Cancel(BreakPointCpu cpu);
 	bool Pending(BreakPointCpu cpu);
 	bool ValidFormat(DebugInterface& cpu, std::string_view format);

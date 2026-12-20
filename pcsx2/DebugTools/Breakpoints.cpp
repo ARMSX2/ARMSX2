@@ -169,14 +169,16 @@ namespace PinePoint
 	static u32 s_dropped = 0;
 	static std::optional<Row> s_trigger;
 
-	struct Store
+	struct Snapshot
 	{
-		u32 pc, va, address, size;
-		std::array<u8, 16> before, after;
+		u32 pc, word, va, address, size, registerSize;
+		MemCheckCondition access;
+		bool fault;
+		std::array<u8, 16> before, after, registerBytes;
 	};
-	static Store s_ee, s_iop;
+	static Snapshot s_ee, s_iop;
 
-	static Store& Staged(BreakPointCpu cpu)
+	static Snapshot& Staged(BreakPointCpu cpu)
 	{
 		return cpu == BREAKPOINT_EE ? s_ee : s_iop;
 	}
@@ -210,19 +212,68 @@ namespace PinePoint
 		return false;
 	}
 
-	void Stage(BreakPointCpu cpu, u32 pc, u32 va, u32 address, u32 size)
+	static bool Direct(BreakPointCpu cpu, const Snapshot& item)
 	{
-		auto& store = Staged(cpu);
-		store = {};
+		if (!SupportsChange(cpu) || PineDebug::TranslateRam(cpu, item.va, item.size) != item.address)
+			return false;
+		if (cpu == BREAKPOINT_IOP && item.access == MEMCHECK_WRITE)
+		{
+			const u32 page = (item.va & 0x1fffffff) >> 16;
+			if (!psxMemWLUT || (psxRegs.CP0.n.Status & 0x10000) ||
+				psxMemWLUT[page] != reinterpret_cast<uptr>(iopMem->Main + (item.address & ~0xffffu)))
+				return false;
+		}
+		const u32 op = item.word >> 26;
+		// Left/right merges already carry the exact unaligned fragment.
+		return op == 0x1a || op == 0x1b || op == 0x22 || op == 0x26 || op == 0x2a ||
+			op == 0x2c || op == 0x2d || op == 0x2e || ((item.va | item.address) & (item.size - 1)) == 0;
+	}
+
+	void Stage(BreakPointCpu cpu, u32 pc, u32 word, u32 va, u32 address, u32 size, MemCheckCondition access)
+	{
+		auto& item = Staged(cpu);
+		item = {};
 		const u32 limit = cpu == BREAKPOINT_EE ? Ps2MemSize::ExposedRam : Ps2MemSize::ExposedIopRam;
-		if (!size || size > store.before.size() || address > limit - size ||
-			!CBreakPoints::HasPineChanges(cpu, address, size))
+		if (!size || size > item.before.size() || address > limit - size ||
+			!CBreakPoints::HasPineChanges(cpu, address, size, access))
 			return;
-		store.pc = pc;
-		store.va = va;
-		store.address = address;
-		store.size = size;
-		std::memcpy(store.before.data(), (cpu == BREAKPOINT_EE ? eeMem->Main : iopMem->Main) + address, size);
+		item.pc = pc;
+		item.word = word;
+		item.va = va;
+		item.address = address;
+		item.size = size;
+		item.access = access;
+		item.fault = !Direct(cpu, item);
+		if (!item.fault)
+			std::memcpy(item.before.data(), (cpu == BREAKPOINT_EE ? eeMem->Main : iopMem->Main) + address, size);
+	}
+
+	// At retirement the destination of a load and the source of a store
+	// are visible in the flushed GPR file. Compare just the transferred lanes.
+	static bool Verify(BreakPointCpu cpu, Snapshot& item)
+	{
+		if (item.fault || !Direct(cpu, item))
+			return false;
+		const bool ee = cpu == BREAKPOINT_EE;
+		std::memcpy(item.after.data(), (ee ? eeMem->Main : iopMem->Main) + item.address, item.size);
+		const bool read = item.access == MEMCHECK_READ;
+		if (read && item.before != item.after)
+			return false;
+		const u32 op = item.word >> 26;
+		const u32 rt = (item.word >> 16) & 31;
+		// Discarded reads and coprocessor transfers have no GPR value.
+		if ((!rt && read) || (ee ? (op == 0x31 || op == 0x36 || op == 0x39 || op == 0x3e) :
+			(op == 0x32 || op == 0x3a)))
+			return true;
+		item.registerSize = ee ? (item.size == 16 ? 16 : 8) : 4;
+		if (ee)
+			std::memcpy(item.registerBytes.data(), &cpuRegs.GPR.r[rt], item.registerSize);
+		else
+			std::memcpy(item.registerBytes.data(), &psxRegs.GPR.r[rt], item.registerSize);
+		const u32 lane = (op == 0x22 || op == 0x2a) ? 4 - item.size :
+			(op == 0x1a || op == 0x2c) ? 8 - item.size : 0;
+		return lane + item.size <= item.registerSize &&
+			!std::memcmp(item.registerBytes.data() + lane, item.after.data(), item.size);
 	}
 
 	void Cancel(BreakPointCpu cpu)
@@ -306,7 +357,7 @@ namespace PinePoint
 	// A stopping point stays enabled until the pause hook has recorded its owner.
 	template <typename Point>
 	static bool Hit(Point& point, u32 start, u32 end, u32 pc, u32 address, u32 size, MemCheckCondition access,
-		u32 va, const Store* store = nullptr)
+		u32 va, const Snapshot* snapshot = nullptr)
 	{
 		if (point.maxHits && point.hitsSinceEnabled >= point.maxHits)
 			return false;
@@ -315,7 +366,7 @@ namespace PinePoint
 		auto& current = Current(point.cpu);
 		// Each installed policy owns a distinct program. Replacing a point
 		// therefore cannot inherit a previous policy's resume suppression.
-		if (!store && current.checking && program)
+		if (!snapshot && current.checking && program)
 		{
 			if (program->last_dispatch == current.id)
 				return false;
@@ -323,7 +374,8 @@ namespace PinePoint
 		}
 		const PineDebug::PointAccess operand{va, access == MEMCHECK_READ, access == MEMCHECK_WRITE};
 		std::optional<u64> match;
-		if (program)
+		const bool uncertain = snapshot && snapshot->fault;
+		if (program && !uncertain)
 			match = program->predicate ? program->predicate(cpu, pc, operand) : std::optional<u64>(1);
 		if (match && !*match)
 			return false;
@@ -360,21 +412,29 @@ namespace PinePoint
 		{
 			const u64 cycle = point.cpu == BREAKPOINT_EE ? cpuRegs.cycle : psxRegs.cycle;
 			Row row{keep ? static_cast<u32>(s_rows.size() + 1) : 0, start, end, pc, address, size, point.totalHits,
-				cycle, point.cpu, access, fault, point.logFormat, {}};
+				cycle, point.cpu, access, fault && !uncertain, point.logFormat, {}};
 			row.va = va;
 			row.values.assign(operands.begin(), operands.begin() + count);
 			row.floating = floating;
-			if (store)
+			if (snapshot)
 			{
-				row.committed = true;
-				row.before = store->before;
-				row.after = store->after;
+				row.accessFault = uncertain;
+				row.committed = !uncertain;
+				row.word = snapshot->word;
+				row.successor = point.cpu == BREAKPOINT_EE ? cpuRegs.pc : psxRegs.pc;
+				if (!uncertain)
+				{
+					row.before = snapshot->before;
+					row.after = snapshot->after;
+					row.registerSize = snapshot->registerSize;
+					row.registerBytes = snapshot->registerBytes;
+				}
 			}
 			if (keep)
 				s_rows.push_back(row);
 			if (stop)
 			{
-				if (!store && current.checking)
+				if (!snapshot && current.checking)
 					current.stopped = true;
 				s_trigger = std::move(row);
 				return true;
@@ -820,7 +880,7 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 
 	MemCheck& memCheck = memChecks_[memCheckIndex];
 	if (memCheck.pine)
 	{
-		if (memCheck.pineChange || !(memCheck.result & MEMCHECK_BREAK) ||
+		if (memCheck.pineChange || memCheck.pineAfterAccess || !(memCheck.result & MEMCHECK_BREAK) ||
 			(access != MEMCHECK_INVALID && !(access & memCheck.memCond)))
 			return false;
 		return PinePoint::Hit(memCheck, start, end, pc, address, size, access, va);
@@ -844,35 +904,38 @@ bool CBreakPoints::HandleMemCheckHit(BreakPointCpu cpu, u32 start, u32 end, u32 
 	return true;
 }
 
-bool CBreakPoints::HasPineChanges(BreakPointCpu cpu, u32 address, u32 size)
+bool CBreakPoints::HasPineChanges(BreakPointCpu cpu, u32 address, u32 size, MemCheckCondition access)
 {
 	return std::any_of(memChecks_.begin(), memChecks_.end(), [=](const MemCheck& check) {
-		return check.cpu == cpu && check.pineChange && (check.result & MEMCHECK_BREAK) &&
+		return check.cpu == cpu && (check.pineChange || check.pineAfterAccess) && (check.memCond & access) &&
+			(check.result & MEMCHECK_BREAK) &&
 			(!size || (address < check.end && check.start < address + size));
 	});
 }
 
 bool CBreakPoints::CommitPineChanges(BreakPointCpu cpu)
 {
-	auto& store = PinePoint::Staged(cpu);
-	const u32 size = store.size;
-	store.size = 0;
-	if (!size)
+	auto& staged = PinePoint::Staged(cpu);
+	if (!staged.size)
 		return false;
 
-	const u32 address = store.address;
-	std::memcpy(store.after.data(), (cpu == BREAKPOINT_EE ? eeMem->Main : iopMem->Main) + address, size);
+	auto item = staged;
+	staged.size = 0;
+	item.fault = !PinePoint::Verify(cpu, item);
+	const u32 address = item.address;
+	const u32 size = item.size;
 	std::optional<PinePoint::Row> stop;
 	for (auto& check : memChecks_)
 	{
-		if (check.cpu != cpu || !check.pineChange || !(check.result & MEMCHECK_BREAK))
+		if (check.cpu != cpu || (!check.pineChange && !check.pineAfterAccess) ||
+			!(check.memCond & item.access) || !(check.result & MEMCHECK_BREAK))
 			continue;
 		const u32 first = std::max(address, check.start);
 		const u32 end = std::min(address + size, check.end);
-		if (first >= end || !std::memcmp(store.before.data() + (first - address),
-				store.after.data() + (first - address), end - first))
+		if (first >= end || (check.pineChange && (item.fault || !std::memcmp(item.before.data() + (first - address),
+				item.after.data() + (first - address), end - first))))
 			continue;
-		if (PinePoint::Hit(check, check.start, check.end, store.pc, address, size, MEMCHECK_WRITE, store.va, &store) &&
+		if (PinePoint::Hit(check, check.start, check.end, item.pc, address, size, item.access, item.va, &item) &&
 			(!stop || PinePoint::PredicateFault()))
 			stop = std::move(PinePoint::s_trigger);
 	}
@@ -880,7 +943,7 @@ bool CBreakPoints::CommitPineChanges(BreakPointCpu cpu)
 		return false;
 
 	PinePoint::s_trigger = std::move(stop);
-	SetBreakpointTriggered(true, cpu, true, MEMCHECK_WRITE, address);
+	SetBreakpointTriggered(true, cpu, true, item.access, address);
 	return true;
 }
 
@@ -1040,6 +1103,7 @@ bool CBreakPoints::ArmPinePoints(BreakPointCpu cpu, std::span<const PinePoint::D
 		if (!BuildPinePoint(cpu, point, nullptr, breaks, checks))
 			return false;
 	}
+	PinePoint::Cancel(cpu);
 	cleanupMemChecks_.clear();
 	breakPoints_.swap(breaks);
 	memChecks_.swap(checks);
@@ -1053,7 +1117,11 @@ bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckC
 	if (!BuildPinePoint(cpu, point, replace, breakPoints_, memChecks_))
 		return false;
 	if (end)
+	{
+		// A new policy cannot claim an access staged under the previous one.
+		PinePoint::Cancel(cpu);
 		cleanupMemChecks_.clear();
+	}
 	return true;
 }
 
@@ -1064,6 +1132,7 @@ bool CBreakPoints::BuildPinePoint(BreakPointCpu cpu, const PinePoint::Definition
 	if ((cpu != BREAKPOINT_EE && cpu != BREAKPOINT_IOP) || (!end && (start & 3)) ||
 		(temporary && (end || max_hits || options.resume)) || (replace && bool(end) != bool(replace->end)) ||
 		(options.change && (!end || access != MEMCHECK_WRITE || !PinePoint::SupportsChange(cpu))) ||
+		(options.afterAccess && (!end || options.change || !PinePoint::SupportsChange(cpu))) ||
 		!PinePoint::Printable(options.description) || (!options.log && !options.format.empty()))
 		return false;
 
@@ -1129,6 +1198,7 @@ bool CBreakPoints::BuildPinePoint(BreakPointCpu cpu, const PinePoint::Definition
 		check.end = end;
 		check.memCond = access;
 		check.pineChange = options.change;
+		check.pineAfterAccess = options.afterAccess;
 		const bool same = old && start == old->start && end == old->end && access == old->memCond;
 		check.result = configure(check, same ? old : nullptr, old && (old->result & MEMCHECK_BREAK)) ?
 			MEMCHECK_BREAK : MEMCHECK_IGNORE;

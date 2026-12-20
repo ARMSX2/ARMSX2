@@ -2166,8 +2166,13 @@ static u32 s_discardedLoad;
 
 static bool observesAccess(u32 word)
 {
-	return PineRetire::Observes(word) ||
-		(s_changeWatch && (R5900::GetInstruction(word).flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE));
+	if (PineRetire::Observes(word))
+		return true;
+	if (!s_changeWatch)
+		return false;
+	const auto flags = R5900::GetInstruction(word).flags;
+	return (flags & IS_MEMORY) &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_EE, 0, 0, (flags & IS_STORE) ? MEMCHECK_WRITE : MEMCHECK_READ);
 }
 
 static void prepareWord(u32 instruction_pc, u32 word, u32 slot, u32 prior)

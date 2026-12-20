@@ -314,8 +314,8 @@ static void execI()
 		PineTrace::EEIssue(pc, cpuRegs.code);
 #endif
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	const bool observe = points && (opcode.flags & (IS_MEMORY | IS_STORE)) == (IS_MEMORY | IS_STORE) &&
-		CBreakPoints::HasPineChanges(BREAKPOINT_EE);
+	const bool observe = points && (opcode.flags & IS_MEMORY) &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_EE, 0, 0, (opcode.flags & IS_STORE) ? MEMCHECK_WRITE : MEMCHECK_READ);
 	if (observe)
 	{
 		const u32 va = cpuRegs.GPR.r[(cpuRegs.code >> 21) & 31].UL[0] + static_cast<s16>(cpuRegs.code);

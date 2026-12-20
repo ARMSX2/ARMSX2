@@ -178,7 +178,7 @@ static bool CheckIOPDataAccess(u32 branch, u32 op, bool skip, bool stage)
 
 		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
 			continue;
-		if (check.pineChange)
+		if (check.pineChange || check.pineAfterAccess)
 		{
 			if (stage)
 				change_address = address;
@@ -193,10 +193,9 @@ static bool CheckIOPDataAccess(u32 branch, u32 op, bool skip, bool stage)
 			return true;
 		}
 	}
-	// A separate, adjacent watch may have stopped the same store before execution.
-	// Take the snapshot only after all prospective checks let the store proceed.
+	// Wait for all prospective checks on this instruction to let it proceed.
 	if (change_address != UINT32_MAX)
-		PinePoint::Stage(BREAKPOINT_IOP, pc, effective, change_address, size);
+		PinePoint::Stage(BREAKPOINT_IOP, pc, op, effective, change_address, size, access);
 	return false;
 }
 
@@ -253,7 +252,7 @@ static __fi void execI()
 
 	// Snapshot after any interpreter overrides and the actual link write.
 	// In particular, an untaken branch executes its slot on the next pass.
-	if (s_changeWatch && (psxRegs.code & (1u << 29)))
+	if (s_changeWatch)
 		CheckIOPDataAccess(0, psxRegs.code, true, true);
 
 	PSXCPU_LOG("%s", disR3000AF(psxRegs.code, psxRegs.pc));
