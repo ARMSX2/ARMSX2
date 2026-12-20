@@ -263,6 +263,8 @@ if(ENABLE_PINE_DEBUGGER)
 		ee_debugger_tests.cpp
 		ee_retire_tests.cpp
 		pine_step_tests.cpp
+		pine_control_proof_tests.cpp
+		pine_trace_proof_tests.cpp
 		pine_ee_slot_tests.cpp
 		pine_iop_slot_tests.cpp
 		pine_int_slot_tests.cpp

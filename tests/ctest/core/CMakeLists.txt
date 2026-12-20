@@ -97,6 +97,7 @@ if(ENABLE_PINE_DEBUGGER)
 		pine_draw_tests.cpp
 		pine_gs_tests.cpp
 		pine_trace_tests.cpp
+		pine_source_proof_tests.cpp
 		pine_session_tests.cpp
 		PineMachineTests.cpp
 		pine_threads_tests.cpp
