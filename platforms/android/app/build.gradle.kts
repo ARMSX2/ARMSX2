@@ -282,6 +282,16 @@ android {
     productFlavors {
         create("github") {
             dimension = "store"
+            // Discord sign-in returns through a link only this build claims. With the GitHub, Play
+            // and test builds installed side by side, a shared discord-<application id> link made
+            // Android ask which app should take the result (or Discord pick one itself), and the
+            // copy that started the sign-in never finished. Each redirect is registered for the
+            // application in the Discord developer portal; the SDK only accepts schemes that start
+            // with "discord-". Builds with another applicationId (nightly, test) share "-test".
+            val discordScheme = if (armsx2ApplicationId.get() == "com.armsx2")
+                "discord-1531447040435814411-github" else "discord-1531447040435814411-test"
+            manifestPlaceholders["discordAuthScheme"] = discordScheme
+            buildConfigField("String", "DISCORD_AUTH_SCHEME", "\"$discordScheme\"")
             buildConfigField("boolean", "STORAGE_ALL_FILES", "true")
             // In-app GitHub-release updater. Github flavor only — Play forbids self-updating,
             // so the real updater + REQUEST_INSTALL_PACKAGES live in src/github and this stays
@@ -295,6 +305,9 @@ android {
         }
         create("play") {
             dimension = "store"
+            // Its own Discord sign-in link; see the github flavour.
+            manifestPlaceholders["discordAuthScheme"] = "discord-1531447040435814411-play"
+            buildConfigField("String", "DISCORD_AUTH_SCHEME", "\"discord-1531447040435814411-play\"")
             buildConfigField("boolean", "STORAGE_ALL_FILES", "false")
             buildConfigField("boolean", "IN_APP_UPDATER", "false")
             externalNativeBuild { cmake { arguments += "-DARMSX2_ENABLE_LSFG=ON" } }

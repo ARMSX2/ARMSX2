@@ -96,7 +96,7 @@ class DiscordAuthActivity : Activity() {
         // Only when asked. Handing the Activity over is now also done on a plain start, and that
         // must not drag the browser up with it.
         if (intent?.getBooleanExtra(EXTRA_AUTHORIZE, false) == true) {
-            runCatching { DiscordNative.authorize() }
+            runCatching { DiscordNative.authorize(com.armsx2.BuildConfig.DISCORD_AUTH_SCHEME) }
                 .onFailure { Log.w("ARMSX2DiscordSvc", "authorize failed: ${it.message}") }
         }
 

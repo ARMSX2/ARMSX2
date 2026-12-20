@@ -205,9 +205,11 @@ namespace
 	}
 
 	constexpr uint64_t kApplicationId = 1531447040435814411ull;
-	// Must match the intent filter in AndroidManifest.xml, and the redirect registered in the
-	// Discord developer portal. The SDK does not derive it for us.
-	const char* kRedirectUri = "discord-1531447040435814411:/authorize/callback";
+	// The sign-in return link is <scheme>:/authorize/callback. The scheme comes from the build
+	// flavour (discordAuthScheme in app/build.gradle.kts), matches the manifest's intent filter, and
+	// is registered in the Discord developer portal. Each build has its own, so copies installed
+	// side by side do not all claim the same result.
+	constexpr const char* kCallbackPath = ":/authorize/callback";
 	// Presence and the friends list. Deliberately no voice scopes: we do not ship voice, and the
 	// consent screen should not ask for anything we cannot use.
 	const char* kScopes = "sdk.social_layer_presence sdk.social_layer";
@@ -624,8 +626,21 @@ Java_com_armsx2_discord_DiscordNative_start(JNIEnv* env, jclass, jstring saved_t
 /// Full browser authorization. The SDK drives the handoff through its own AuthenticationActivity,
 /// which is why that activity has to be declared in our manifest with the discord-<id> scheme.
 JNIEXPORT void JNICALL
-Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass)
+Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv* env, jclass, jstring jscheme)
 {
+	std::string scheme;
+	if (jscheme)
+	{
+		if (const char* chars = env->GetStringUTFChars(jscheme, nullptr))
+		{
+			scheme = chars;
+			env->ReleaseStringUTFChars(jscheme, chars);
+		}
+	}
+	if (scheme.empty())
+		scheme = "discord-" + std::to_string(kApplicationId);
+	const std::string redirect = scheme + kCallbackPath;
+
 	std::shared_ptr<discordpp::Client> client;
 	{
 		std::lock_guard<std::mutex> lock(S().mutex);
@@ -642,7 +657,7 @@ Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass)
 	client->AbortAuthorize();
 
 	SetStatus(BridgeStatus::Authorizing);
-	DLOGI("Authorize() scopes='%s' redirect='%s'", kScopes, kRedirectUri);
+	DLOGI("Authorize() scopes='%s' redirect='%s'", kScopes, redirect.c_str());
 
 	// PKCE. The verifier never leaves the device and the challenge is what goes to Discord, which
 	// is what lets a public client finish the exchange with no client secret — there is no secret
@@ -653,8 +668,9 @@ Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass)
 	args.SetClientId(kApplicationId);
 	args.SetScopes(kScopes);
 	args.SetCodeChallenge(verifier.Challenge());
+	args.SetCustomSchemeParam(scheme);
 
-	client->Authorize(args, [client, verifier = verifier.Verifier()](
+	client->Authorize(args, [client, redirect, verifier = verifier.Verifier()](
 							 discordpp::ClientResult result, std::string code, std::string /*redirect*/) {
 		DLOGI("authorize callback: ok=%d code_len=%zu", result.Successful() ? 1 : 0, code.size());
 		if (!result.Successful() || code.empty())
@@ -668,7 +684,7 @@ Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass)
 			return;
 		}
 
-		client->GetToken(kApplicationId, code, verifier, kRedirectUri,
+		client->GetToken(kApplicationId, code, verifier, redirect,
 			[client](discordpp::ClientResult token_result, std::string token, std::string refresh,
 				discordpp::AuthorizationTokenType, int32_t, std::string) {
 				DLOGI("token callback: ok=%d token_len=%zu", token_result.Successful() ? 1 : 0, token.size());
@@ -839,7 +855,7 @@ Java_com_armsx2_discord_DiscordNative_stop(JNIEnv*, jclass)
 extern "C" {
 JNIEXPORT jboolean JNICALL Java_com_armsx2_discord_DiscordNative_available(JNIEnv*, jclass) { return JNI_FALSE; }
 JNIEXPORT void JNICALL Java_com_armsx2_discord_DiscordNative_start(JNIEnv*, jclass, jstring, jstring) {}
-JNIEXPORT void JNICALL Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass) {}
+JNIEXPORT void JNICALL Java_com_armsx2_discord_DiscordNative_authorize(JNIEnv*, jclass, jstring) {}
 JNIEXPORT jstring JNICALL Java_com_armsx2_discord_DiscordNative_takeToken(JNIEnv*, jclass) { return nullptr; }
 JNIEXPORT jstring JNICALL Java_com_armsx2_discord_DiscordNative_takeRefreshToken(JNIEnv*, jclass) { return nullptr; }
 JNIEXPORT jboolean JNICALL Java_com_armsx2_discord_DiscordNative_takeAuthExpired(JNIEnv*, jclass) { return JNI_FALSE; }

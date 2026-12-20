@@ -78,7 +78,7 @@ public final class DiscordNative {
     public static native void start(String savedToken, String savedRefresh);
 
     /** Full browser authorization. Needs an Activity bound via DiscordSocialSdkInit first. */
-    public static native void authorize();
+    public static native void authorize(String scheme);
 
     /** The freshly-issued token, exactly once, so the caller can persist it. Empty otherwise. */
     public static native String takeToken();
