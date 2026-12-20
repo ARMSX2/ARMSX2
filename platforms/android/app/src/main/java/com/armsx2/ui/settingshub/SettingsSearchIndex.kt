@@ -297,6 +297,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("network.ethernetDevice", true, SettingsCategory.Network, focusId = "network.device:Auto", aliases = listOf("Network interface")),
     SettingsSearchEntry("network.addHost", true, SettingsCategory.Network, focusId = "network.field:host.add"),
     SettingsSearchEntry("network.enableDev9VirtualHdd", true, SettingsCategory.General, listOf("pause.virtualHdd")),
+    SettingsSearchEntry("underclock.open", true, SettingsCategory.Underclocking, focusId = "underclock.open"),
     SettingsSearchEntry("underclock.mode.label", true, SettingsCategory.Underclocking),
     SettingsSearchEntry("underclock.tvMode.label", true, SettingsCategory.Underclocking),
     SettingsSearchEntry("underclock.notices.label", true, SettingsCategory.Underclocking),

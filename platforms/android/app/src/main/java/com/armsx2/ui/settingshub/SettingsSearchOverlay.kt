@@ -240,6 +240,8 @@ private fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, 
     val graphics = settings.graphics
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
     return when (text) {
+        "underclock.mode.label", "underclock.tvMode.label", "underclock.notices.label" ->
+            com.armsx2.runtime.AynClocks.supported
         "backend.gpuDriver.label", "display.depthFeedback",
         "renderer.shaderChain.preset.label" -> vulkan
         "renderer.shaderChain.scale.label", "renderer.shaderChain.params.label" -> vulkan && graphics.shaderChainEnabled && graphics.shaderChainPreset.isNotBlank()
