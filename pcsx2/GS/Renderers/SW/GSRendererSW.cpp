@@ -672,7 +672,11 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 		fflush(s_fp);
 	}
 
-	m_rl->Queue(item);
+#ifdef ENABLE_PINE_DEBUGGER
+	// The isolated one-draw trial still runs the normal texture and page accounting.
+	if (!PineDraw::Selected() || !PineDraw::OmitSubmission(s_n))
+#endif
+		m_rl->Queue(item);
 
 	// invalidate new parts rendered onto
 

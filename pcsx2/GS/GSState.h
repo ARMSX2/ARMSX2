@@ -449,8 +449,8 @@ public:
 
 protected:
 
-	template <u32 prim, bool auto_flush> void VertexKick(u32 skip);
-	template <u32 prim, bool auto_flush> void VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const GSVector4i& v0, const GSVector4i& v1, VertexKickCursor& c);
+	template <u32 prim, bool auto_flush> void VertexKick(u32 skip, const void* payload = nullptr);
+	template <u32 prim, bool auto_flush> void VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const GSVector4i& v0, const GSVector4i& v1, VertexKickCursor& c, const void* payload = nullptr);
 
 	// The two fused packed-vertex handlers and the two batch shapes behind them.
 	// They sit here rather than with the other GIF handlers because the

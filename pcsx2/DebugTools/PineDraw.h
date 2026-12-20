@@ -38,14 +38,16 @@ namespace PineDraw
 		const char* effects = "none";
 		u64 firstDraw = 0, firstFrame = 0, firstTransfer = 0;
 		bool complete = false;
+		u64 omitted = UINT64_MAX;
 		std::vector<Product> products;
 	};
 
 	// CPU thread. Drain MTGS before Begin and End. Offset zero denotes the
 	// next draw or vsync packet. A frame filter also applies to draw products.
 	bool Supported();
+	bool CanOmit();
 	bool Valid(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> names);
-	bool Begin(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> names);
+	bool Begin(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> names, bool omit = false);
 	Result End();
 	void Cancel();
 
@@ -57,6 +59,7 @@ namespace PineDraw
 		struct Window
 		{
 			u32 drawStart, drawCount, frameStart, frameCount;
+			bool omit = false;
 		};
 
 		bool Begin(Window window, std::span<const std::string_view> names, u32 bytes, u64 draw, u64 frame, u64 transfer, bool hardware);
@@ -74,6 +77,7 @@ namespace PineDraw
 #endif
 	bool Wants(std::string_view name);
 	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context);
+	bool OmitSubmission(u64 serial);
 	void FinishDraw();
 	void Field(u64 draw, u64 frame, u64 transfer, u32 field = 0);
 	void Frame(GSTexture* texture, u32 field = 0);

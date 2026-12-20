@@ -373,7 +373,7 @@ namespace PineDebug
 		if (op == "run")
 		{
 			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots") +
-					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw")) ||
+					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw") + r.HasMember("sources") + r.HasMember("omitDraw")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -449,6 +449,20 @@ namespace PineDebug
 				if (!plan.IsArray() || plan.Size() != 2 || !plan[0].IsUint() || !Count(plan[1], 600) ||
 					plan[1].GetUint() > r["frames"].GetUint() || plan[0].GetUint() > r["frames"].GetUint() - plan[1].GetUint())
 					return false;
+			}
+			if (r.HasMember("sources") && (!r["sources"].IsTrue() || !r.HasMember("packets") ||
+				r["packets"][0].GetUint() != 0))
+				return false;
+			if (r.HasMember("omitDraw"))
+			{
+				if (!fields({"at", "frames", "ms", "packets", "sources", "shots", "draw", "omitDraw"}) ||
+					!r["omitDraw"].IsTrue() || r["frames"].GetUint() > 2 ||
+					r["packets"][1].GetUint() != r["frames"].GetUint() || r["shots"].Size() != 1 ||
+					r["shots"][0].GetUint() != r["frames"].GetUint() - 1)
+					return false;
+				const auto& window = r["draw"];
+				return window[1].GetUint() == 1 && window[2].GetUint() == 0 && window[3].GetUint() == 1 &&
+					window[4].Size() == 1 && window[4][0] == "state";
 			}
 			if (!r.HasMember("watch"))
 				return !r.HasMember("reads") && !r.HasMember("calls");
@@ -648,6 +662,7 @@ namespace PineDebug
 			bool owned = false;
 			bool changing_pause = false;
 			bool trial = false;
+			bool reload_required = false;
 			bool data_edit = false;
 			bool undo_expired = false;
 			bool failed = false;
@@ -972,6 +987,12 @@ namespace PineDebug
 					{
 						caps.PushBack("packets", alloc);
 						caps.PushBack("vuMemory", alloc);
+						if (PinePacket::SourcesSupported())
+						{
+							caps.PushBack("sources", alloc);
+							if (PineDraw::CanOmit() && PineImage::Supported() && !Checkpoint::Input().empty())
+								caps.PushBack("omitDraw", alloc);
+						}
 					}
 					for (const char* cap : {"run", "scan", "stat", "get"})
 						caps.PushBack(reply.Str(cap), alloc);
@@ -2364,6 +2385,8 @@ namespace PineDebug
 				return ErrorReply("denied");
 			return LoadTrial(r, owner);
 		}
+		if (s_machine.reload_required && r.HasMember("n"))
+			return ErrorReply("unsafe");
 		if (s_machine.trial && r.HasMember("n") && op != "run" && op != "edit" && op != "undo")
 			return ErrorReply("denied");
 		if (op == "edit" && !s_machine.trial)
@@ -2381,6 +2404,11 @@ namespace PineDebug
 				{s_machine.load_ref, s_machine.base, s_machine.edit ? s_machine.post : s_machine.base, s_machine.edit_ref,
 					s_machine.code_ref, s_machine.code}))
 				return ErrorReply(error);
+			if (r.HasMember("omitDraw"))
+			{
+				s_machine.reload_required = true;
+				s_suppress_persistence.store(true, std::memory_order_release);
+			}
 			Pause(false);
 			return {};
 		}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/PinePacket.h"
-#include "GS/Renderers/Common/GSVertex.h"
+#include "GS/GSState.h"
 
 #include <gtest/gtest.h>
 #include <rapidjson/document.h>
@@ -14,10 +14,35 @@ namespace
 {
 	namespace Packet = PinePacket;
 
+	class PacketGS final : public GSState
+	{
+		GSPrivRegSet regs{};
+
+	public:
+		explicit PacketGS(u32 prim)
+		{
+			m_regs = &regs;
+			auto& ctx = m_env.CTXT[0];
+			ctx.FRAME.FBW = 8;
+			ctx.FRAME.PSM = PSMCT32;
+			ctx.ZBUF.PSM = PSMZ32;
+			ctx.ZBUF.ZMSK = 1;
+			ctx.SCISSOR.SCAX1 = ctx.SCISSOR.SCAY1 = 511;
+			ctx.UpdateScissor();
+			m_env.PRIM.PRIM = prim;
+			UpdateContext();
+			ResetHandlers();
+			UpdateVertexKick();
+		}
+
+		void Draw() override {}
+		void FinishDraw() { Flush(GSFlushReason::CONTEXTCHANGE); }
+	};
+
 	class PinePacketTest : public ::testing::Test
 	{
 	protected:
-		std::array<u8, 256> memory{}, path1{}, path2{}, path3{}, fifo{}, vu{};
+		alignas(16) std::array<u8, 256> memory{}, path1{}, path2{}, path3{}, fifo{}, vu{};
 		std::array<u8, 16384> micro{};
 		Packet::Internal::Layout layout{};
 
@@ -34,6 +59,20 @@ namespace
 		bool Begin(u32 first = 0, u32 count = 1, Packet::Limits limits = {4096, 65536, 256})
 		{
 			return Packet::Internal::Begin(layout, first, count, limits);
+		}
+
+		bool BeginSources(u32 first = 0)
+		{
+			Packet::Limits limits{4096, 65536, 256};
+			limits.sources = true;
+			return Begin(first, 1, limits);
+		}
+
+		void Feed(PacketGS& gs, u32 offset, u32 bytes)
+		{
+			std::memcpy(path3.data(), memory.data() + offset, bytes);
+			Packet::Copy(2, 0, memory.data() + offset, bytes);
+			gs.Transfer<3>(path3.data(), bytes / 16);
 		}
 
 		static std::vector<rapidjson::Document> Decode(const Packet::Result& result)
@@ -66,7 +105,163 @@ namespace
 			EXPECT_EQ(rows.size(), result.retained);
 			return rows;
 		}
+
+		// Empty expectations denote a draw with at least one inherited vertex.
+		void CheckSources(const std::vector<std::vector<u32>>& expected)
+		{
+			Packet::Field();
+			const auto result = Packet::End();
+			ASSERT_TRUE(result.complete);
+			u32 candidates = 0;
+			std::vector<std::vector<u32>> actual;
+			for (const auto& row : Decode(result))
+			{
+				if (row["kind"] == "draw")
+				{
+					ASSERT_LT(actual.size(), expected.size());
+					const bool inherited = expected[actual.size()].empty();
+					EXPECT_STREQ(row["ancestry"].GetString(), inherited ? "candidates" : "submitted");
+					candidates += inherited;
+					actual.emplace_back();
+				}
+				else if (row["kind"] == "indices")
+				{
+					ASSERT_FALSE(actual.empty());
+					const bool inherited = expected[actual.size() - 1].empty();
+					for (const auto& v : row["vertices"].GetArray())
+					{
+						ASSERT_EQ(v.Size(), inherited ? 4u : 5u);
+						if (!inherited)
+							actual.back().push_back(v[4].GetUint());
+					}
+				}
+			}
+			EXPECT_EQ(result.ambiguous, candidates);
+			EXPECT_EQ(actual, expected);
+		}
 	};
+
+	TEST_F(PinePacketTest, SubmittedSourcesRejectSkippedFields)
+	{
+		EXPECT_FALSE(BeginSources(1));
+	}
+
+	TEST_F(PinePacketTest, SubmittedPackedSuppressesDuplicateAndResumes)
+	{
+		auto gs = std::make_unique<PacketGS>(GS_POINTLIST);
+		ASSERT_TRUE(BeginSources());
+		memory[0] = 3;
+		memory[7] = 0x20;
+		memory[8] = 0x51; // RGBAQ, XYZ2
+		for (u32 offset : {32u, 64u, 96u})
+			memory[offset] = memory[offset + 4] = 64;
+		memory[32 + 13] = 0x80; // ADC suppresses only this point.
+		Feed(*gs, 0, 32);
+		ASSERT_TRUE(Packet::Sources());
+		Feed(*gs, 32, 16); // End exactly on a loop boundary, with more loops pending.
+		Feed(*gs, 48, 64);
+		gs->FinishDraw();
+		CheckSources({{64, 96}});
+	}
+
+	TEST_F(PinePacketTest, SubmittedRegisterListAndAddressDataUseActualPayloads)
+	{
+		auto gs = std::make_unique<PacketGS>(GS_POINTLIST);
+		ASSERT_TRUE(BeginSources());
+		memory[0] = 3;
+		memory[7] = 0x14;
+		memory[8] = GIF_REG_XYZF2;
+		memory[48] = 1;
+		memory[55] = 0x10;
+		memory[56] = GIF_REG_A_D;
+		memory[72] = GIF_A_D_REG_XYZ2;
+		for (u32 offset : {16u, 24u, 32u, 64u})
+			memory[offset] = memory[offset + 2] = 64;
+		Feed(*gs, 0, 80);
+		gs->FinishDraw();
+		CheckSources({{16, 24, 32, 64}});
+	}
+
+	TEST_F(PinePacketTest, SubmittedStripCompactsAndCarriesAcrossDraws)
+	{
+		auto gs = std::make_unique<PacketGS>(GS_TRIANGLESTRIP);
+		ASSERT_TRUE(BeginSources());
+		memory[0] = 4;
+		memory[7] = 0x10;
+		memory[8] = GIF_REG_XYZ2;
+		memory[16] = memory[32] = memory[48 + 4] = memory[64] = memory[64 + 4] = 128;
+		memory[48 + 13] = 0x80;
+		Feed(*gs, 0, 80);
+		gs->FinishDraw();
+		memory[0] = 1;
+		memory[16] = 192;
+		Feed(*gs, 0, 32);
+		gs->FinishDraw();
+		CheckSources({{32, 48, 64}, {48, 64, 96}});
+	}
+
+	TEST_F(PinePacketTest, SubmittedFanInheritsOnlyObservedVertices)
+	{
+		auto gs = std::make_unique<PacketGS>(GS_TRIANGLEFAN);
+		memory[0] = 1;
+		memory[7] = 0x10;
+		memory[8] = GIF_REG_XYZ2;
+		Feed(*gs, 0, 32);
+		ASSERT_TRUE(BeginSources());
+		memory[0] = 2;
+		memory[16] = memory[32 + 4] = 128;
+		Feed(*gs, 0, 48);
+		gs->FinishDraw();
+		memory[0] = 1;
+		Feed(*gs, 0, 32);
+		gs->FinishDraw();
+		CheckSources({{}, {}});
+	}
+
+	TEST_F(PinePacketTest, SubmittedFanKeepsTheAnchorAndLastRimVertex)
+	{
+		auto gs = std::make_unique<PacketGS>(GS_TRIANGLEFAN);
+		ASSERT_TRUE(BeginSources());
+		memory[0] = 4;
+		memory[7] = 0x10;
+		memory[8] = GIF_REG_XYZF2;
+		memory[16] = memory[20] = memory[36] = memory[64] = 64;
+		memory[32] = memory[48] = memory[52] = memory[68] = 192;
+		Feed(*gs, 0, 80);
+		gs->FinishDraw();
+		memory[0] = 1;
+		memory[16] = 192;
+		Feed(*gs, 0, 32);
+		gs->FinishDraw();
+		CheckSources({{16, 32, 48, 16, 48, 64}, {16, 64, 96}});
+	}
+
+	TEST_F(PinePacketTest, SubmittedRequiresIndexedPayloadAndMatchingSlot)
+	{
+		ASSERT_TRUE(BeginSources());
+		path3[0] = 1;
+		path3[7] = 0x20;
+		path3[8] = 0x51;
+		Packet::Consume(path3.data(), 48, false, 3);
+		Packet::Tag(path3.data());
+		GSVertex vertex{};
+		const u16 slot = 0;
+		const auto draw = [&](u32 serial, u32 offset) {
+			Packet::Vertex(slot, path3.data() + offset);
+			Packet::Draw(serial, GS_POINTLIST, 0, 0, 1, &slot, &vertex, 1);
+		};
+		draw(1, 32);
+		draw(2, 16); // Same bytes, but this is RGBAQ.
+		draw(3, 33);
+		vertex.XYZ.X = 1;
+		draw(4, 32);
+		CheckSources({{32}, {}, {}, {}});
+		EXPECT_FALSE(Packet::Sources());
+		ASSERT_TRUE(BeginSources());
+		vertex.XYZ.X = 0;
+		Packet::Draw(5, GS_POINTLIST, 0, 0, 1, &slot, &vertex, 1);
+		CheckSources({{}});
+	}
 
 	TEST_F(PinePacketTest, SplitAndRelocatedPhysicalOrigins)
 	{

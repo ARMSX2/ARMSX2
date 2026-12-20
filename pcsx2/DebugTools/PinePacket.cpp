@@ -36,6 +36,7 @@ namespace PinePacket
 		{
 			Internal::recording.store(false, std::memory_order_relaxed);
 			Internal::vuRecording.store(false, std::memory_order_relaxed);
+			Internal::sourceRecording.store(false, std::memory_order_relaxed);
 		}
 		enum Source : u32
 		{
@@ -81,6 +82,33 @@ namespace PinePacket
 			Parents(u32 first) { ids[0] = first; }
 		};
 
+		struct VertexSources
+		{
+			struct Origin
+			{
+				u32 offset = 0; // A recorded coordinate always follows a tag.
+				u16 x = 0, y = 0;
+			};
+			std::array<Origin, UINT16_MAX + 1> slots{};
+
+			// Only payloads indexed by Vertices in this tag fragment are eligible.
+			// Zero denotes a different register. The other values locate Y within the payload.
+			std::vector<u8> y_offset;
+			u32 first = 0, stride = 0;
+
+			bool Matches(u32 count, const u16* indices, const GSVertex* vertices, u32 capacity) const
+			{
+				for (u32 i = 0; i < count; i++)
+				{
+					const u32 idx = indices[i];
+					const auto& source = slots[idx];
+					if (!source.offset || idx >= capacity || source.x != vertices[idx].XYZ.X || source.y != vertices[idx].XYZ.Y)
+						return false;
+				}
+				return count != 0;
+			}
+		};
+
 		struct State
 		{
 			Layout layout;
@@ -99,6 +127,7 @@ namespace PinePacket
 			std::array<std::vector<u32>, 4> words;
 			std::vector<u32> positions;
 			Parser parser;
+			std::unique_ptr<VertexSources> sources;
 			Bytes current;
 			u32 begin = 0, packet = 0;
 			u32 currentSpan = 0, lastSpan = 0;
@@ -175,6 +204,12 @@ namespace PinePacket
 				Emit(GS, "gap", 0, R"("reason":"{}","offset":{})", reason, begin);
 			}
 
+			void DisableSources()
+			{
+				sources.reset();
+				Internal::sourceRecording.store(false, std::memory_order_relaxed);
+			}
+
 			const char* Backing(const void* data, u32 size, u32& pos) const
 			{
 				u32 offset;
@@ -248,7 +283,7 @@ namespace PinePacket
 			}
 
 			// Index all coordinate writes, including suppressed kicks and
-			// repeated coordinates. A match is a candidate, never a dependency.
+			// repeated coordinates. Only a real kick can assign one to a slot.
 			void Vertices(u32 offset)
 			{
 				Parser& p = parser;
@@ -257,6 +292,12 @@ namespace PinePacket
 				p.remaining -= entries;
 				if (p.format >= 2)
 					return;
+				if (sources)
+				{
+					sources->first = offset;
+					sources->stride = stride;
+					sources->y_offset.assign(entries, 0);
+				}
 
 				char list[2048];
 				char* end = list;
@@ -277,9 +318,12 @@ namespace PinePacket
 						reg = item[8] & 127;
 					if (reg != 4 && reg != 5 && reg != 12 && reg != 13)
 						continue;
+					const u8 y_offset = ad || p.format == 1 ? 2 : 4;
+					if (sources)
+						sources->y_offset[i] = y_offset;
 					u16 x, y;
 					std::memcpy(&x, item, sizeof(x));
-					std::memcpy(&y, item + (ad || p.format == 1 ? 2 : 4), sizeof(y));
+					std::memcpy(&y, item + y_offset, sizeof(y));
 					end = fmt::format_to(end, "{}[{},{},{}]", n ? "," : "", offset, x, y);
 					if (++n == 64)
 						flush();
@@ -309,7 +353,7 @@ namespace PinePacket
 #endif
 		std::lock_guard lock(s_lock);
 		const bool selectLaunches = limits.firstLaunch != 0 || limits.launchCount != UINT32_MAX;
-		if (!limits.launchCount || (selectLaunches && !limits.vuMemory))
+		if (!limits.launchCount || (selectLaunches && !limits.vuMemory) || (limits.sources && first))
 			return false;
 		if (s_state || !count || first >= 600 || count > 600 - first || !limits.stream || !limits.metadata ||
 			!limits.events || limits.events > max.events || limits.metadata > max.metadata || limits.stream > max.stream)
@@ -328,9 +372,15 @@ namespace PinePacket
 			state->words[i].resize(size / 4);
 		}
 		state->positions.resize(limits.events + 1);
+		if (limits.sources)
+		{
+			state->sources = std::make_unique<VertexSources>();
+			state->sources->y_offset.reserve(std::min(limits.stream / 8, 0x7fffu * 16));
+		}
 		state->result.stream.reserve(limits.stream);
 		state->result.events.reserve(limits.metadata);
 		s_state = std::move(state);
+		sourceRecording.store(limits.sources, std::memory_order_relaxed);
 		recording.store(true, std::memory_order_relaxed);
 		// A VU already running at the window boundary has no launch ordinal.
 		vuRecording.store(limits.vuMemory && !selectLaunches, std::memory_order_relaxed);
@@ -343,9 +393,14 @@ namespace PinePacket
 			!REC_VU1 && !THREAD_VU1 && eeMem && VU1.Mem && VU1.Micro;
 	}
 
+	bool SourcesSupported()
+	{
+		return Supported() && !GSConfig.UserHacks_DrawBuffering;
+	}
+
 	bool Begin(u32 first, u32 count, Limits limits)
 	{
-		if (!Supported())
+		if (!(limits.sources ? SourcesSupported() : Supported()))
 			return false;
 		Layout layout;
 		for (u32 i = 0; i < 3; ++i)
@@ -623,16 +678,60 @@ namespace PinePacket
 		});
 	}
 
+	void DisableSources()
+	{
+		Record([](State& s) { s.DisableSources(); });
+	}
+
+	void Vertex(u32 slot, const void* raw)
+	{
+		Record([&](State& s) {
+			if (!s.sources || s.gap)
+				return;
+			auto& map = *s.sources;
+			if (slot >= map.slots.size())
+				return s.DisableSources();
+			auto& source = map.slots[slot];
+			source = {};
+			u32 pos;
+			if (!Offset(s.current, raw, 8, pos) || !map.stride)
+				return;
+			const u32 offset = s.begin + pos;
+			const u32 delta = offset - map.first;
+			const u32 entry = delta / map.stride;
+			if (delta % map.stride || entry >= map.y_offset.size() || !map.y_offset[entry])
+				return;
+			const u8* item = s.result.stream.data() + offset;
+			source.offset = offset;
+			std::memcpy(&source.x, item, sizeof(source.x));
+			std::memcpy(&source.y, item + map.y_offset[entry], sizeof(source.y));
+		});
+	}
+
+	void MoveVertices(u32 to, u32 from, u32 count)
+	{
+		Record([&](State& s) {
+			if (!s.sources)
+				return;
+			auto& slots = s.sources->slots;
+			if (count > slots.size() || std::max(to, from) > slots.size() - count)
+				return s.DisableSources();
+			std::memmove(slots.data() + to, slots.data() + from, count * sizeof(slots[0]));
+		});
+	}
+
 	void Draw(u64 serial, u32 prim, u64 scissor, u64 xyoffset, u32 count, const u16* indices,
 		const GSVertex* vertices, u32 capacity)
 	{
 		Record([&](State& s) {
+			const bool submitted = s.sources && !s.gap && s.sources->Matches(count, indices, vertices, capacity);
 			const u32 draw = s.Emit(GS, "draw", 0,
-				R"("draw":"{}","prim":{},"scissor":"{:016x}","xyoffset":"{:016x}","count":{},"end":{},"ancestry":"candidates")",
-				serial, prim, scissor, xyoffset, count, s.result.stream.size());
+				R"("draw":"{}","prim":{},"scissor":"{:016x}","xyoffset":"{:016x}","count":{},"end":{},"ancestry":"{}")",
+				serial, prim, scissor, xyoffset, count, s.result.stream.size(), submitted ? "submitted" : "candidates");
 			if (!draw)
 				return;
-			s.result.ambiguous++;
+			if (!submitted)
+				s.result.ambiguous++;
 			for (u32 first = 0; first < count && !s.result.overflow;)
 			{
 				char list[2048];
@@ -647,8 +746,11 @@ namespace PinePacket
 						return;
 					}
 					const auto& xyz = vertices[idx].XYZ;
-					end = fmt::format_to(end, "{}[{},{},{},{}]", i ? "," : "", idx,
+					end = fmt::format_to(end, "{}[{},{},{},{}", i ? "," : "", idx,
 						static_cast<u32>(xyz.X), static_cast<u32>(xyz.Y), static_cast<u32>(xyz.Z));
+					if (submitted)
+						end = fmt::format_to(end, ",{}", s.sources->slots[idx].offset);
+					*end++ = ']';
 				}
 				s.Emit(GS, "indices", draw, R"("first":{},"vertices":[{}])",
 					first, std::string_view(list, end - list));

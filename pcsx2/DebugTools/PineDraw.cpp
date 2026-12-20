@@ -42,7 +42,7 @@ namespace PineDraw
 			u64 drawOffset = UINT64_MAX, fieldOffset = UINT64_MAX, nextField = 0;
 			u64 lastDraw = 0, lastTransfer = 0, lastPrims = 0, lastWaits = 0;
 			u64 calls = 0, readbacks = 0, barriers = 0, waits = 0;
-			u32 indices = 0;
+			u32 indices = 0, submissions = 0;
 
 			void SetOrigin(u64 draw, u64 frame, u64 transfer)
 			{
@@ -123,10 +123,15 @@ namespace PineDraw
 		return count <= MAX_PRODUCTS;
 	}
 
-	bool Begin(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> requested)
+	bool CanOmit()
 	{
-		if (!Supported() || VMManager::GetState() != VMState::Paused ||
-			!Internal::Begin({drawStart, drawCount, frameStart, frameCount}, requested, MAX_BYTES, 0, 0, 0, GSIsHardwareRenderer()))
+		return Supported() && GSGetCurrentRenderer() == GSRendererType::SW && GSConfig.SWExtraThreads == 0;
+	}
+
+	bool Begin(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> requested, bool omit)
+	{
+		if (!Supported() || (omit && !CanOmit()) || VMManager::GetState() != VMState::Paused ||
+			!Internal::Begin({drawStart, drawCount, frameStart, frameCount, omit}, requested, MAX_BYTES, 0, 0, 0, GSIsHardwareRenderer()))
 			return false;
 		{
 			std::lock_guard lock(s_lock);
@@ -154,6 +159,9 @@ namespace PineDraw
 	bool Internal::Begin(Window window, std::span<const std::string_view> requested, u32 bytes, u64 draw, u64 frame, u64 transfer, bool hardware)
 	{
 		if (!bytes || bytes > MAX_BYTES || !Valid(window.drawStart, window.drawCount, window.frameStart, window.frameCount, requested))
+			return false;
+		if (window.omit && (hardware || window.drawCount != 1 || window.frameStart || window.frameCount != 1 ||
+			requested.size() != 1 || requested.front() != "state"))
 			return false;
 		auto state = std::make_shared<State>();
 		state->window = window;
@@ -191,8 +199,12 @@ namespace PineDraw
 		if (!s_state)
 			return {};
 		Result result = std::move(s_state->result);
+		const bool submitted = !s_state->window.omit || (s_state->submissions == 1 &&
+			result.omitted != UINT64_MAX && result.products.front().draw == result.omitted);
+		if (!submitted)
+			result.omitted = UINT64_MAX;
 		s_state.reset();
-		result.complete = std::all_of(result.products.begin(), result.products.end(),
+		result.complete = submitted && std::all_of(result.products.begin(), result.products.end(),
 			[](const Product& p) { return std::string_view(p.status) == "ok"; });
 		return result;
 	}
@@ -261,6 +273,18 @@ namespace PineDraw
 			s.waits = g_perfmon.GpuWaitsTotal();
 		}
 		Internal::selected.store(true, std::memory_order_relaxed);
+	}
+
+	bool OmitSubmission(u64 serial)
+	{
+		std::lock_guard lock(s_lock);
+		if (!s_state || !s_state->window.omit || !Selected())
+			return false;
+		auto& s = *s_state;
+		if (++s.submissions != 1 || s.result.products.front().draw != serial)
+			return false;
+		s.result.omitted = serial;
+		return true;
 	}
 
 	void FinishDraw()

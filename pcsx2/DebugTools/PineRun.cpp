@@ -136,6 +136,8 @@ namespace PineDebug::Run
 			draw.AddMember("renderer", Text(doc, capture.renderer), a);
 			draw.AddMember("effects", Text(doc, capture.effects), a);
 			draw.AddMember("complete", capture.complete, a);
+			if (doc["request"].HasMember("omitDraw"))
+				draw.AddMember("omitted", capture.omitted == UINT64_MAX ? Text(doc, "none") : serial(capture.omitted), a);
 			for (auto& p : capture.products)
 			{
 				Value row(rapidjson::kObjectType);
@@ -528,7 +530,13 @@ namespace PineDebug::Run
 			return "unsupported";
 		if (job->packets && !PinePacket::Supported())
 			return "unsupported";
+		const bool omit = request.HasMember("omitDraw");
+		if (omit && (!PineDraw::CanOmit() || origin.load.empty() || !origin.edit.empty() || s_frame != 0))
+			return "unsupported";
 		PinePacket::Limits packet_limits{};
+		packet_limits.sources = request.HasMember("sources");
+		if (packet_limits.sources && !PinePacket::SourcesSupported())
+			return "unsupported";
 		packet_limits.vuMemory = request.HasMember("vuMemory") && request["vuMemory"].GetBool();
 		const size_t packet_bytes = job->packets ? packet_limits.stream + packet_limits.metadata : 0;
 		const u32 samples = request.HasMember("snap") ? request["snap"].Size() : 0;
@@ -653,7 +661,7 @@ namespace PineDebug::Run
 				std::vector<std::string_view> names;
 				for (const auto& item : window[4].GetArray())
 					names.emplace_back(item.GetString(), item.GetStringLength());
-				if (!PineDraw::Begin(window[0].GetUint(), window[1].GetUint(), window[2].GetUint(), window[3].GetUint(), names))
+				if (!PineDraw::Begin(window[0].GetUint(), window[1].GetUint(), window[2].GetUint(), window[3].GetUint(), names, omit))
 					return false;
 			}
 			if (job->packets && !PinePacket::Begin(request["packets"][0].GetUint(), request["packets"][1].GetUint(), packet_limits))

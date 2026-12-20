@@ -22,6 +22,7 @@ namespace PinePacket
 		bool vuMemory = false;
 		u32 firstLaunch = 0;
 		u32 launchCount = UINT32_MAX;
+		bool sources = false;
 	};
 
 	struct Result
@@ -34,6 +35,7 @@ namespace PinePacket
 
 	// The CPU drains MTGS at both ends. A field closes when the GS consumes VSync.
 	bool Supported();
+	bool SourcesSupported();
 	bool Begin(u32 first, u32 count, Limits limits);
 	Result End();
 	void Cancel();
@@ -49,15 +51,18 @@ namespace PinePacket
 #ifdef ENABLE_PINE_DEBUGGER
 		inline std::atomic<bool> recording{false};
 		inline std::atomic<bool> vuRecording{false};
+		inline std::atomic<bool> sourceRecording{false};
 #endif
 	}
 
 #ifdef ENABLE_PINE_DEBUGGER
 	inline bool Active() { return Internal::recording.load(std::memory_order_relaxed); }
 	inline bool VuActive() { return Internal::vuRecording.load(std::memory_order_relaxed); }
+	inline bool Sources() { return Internal::sourceRecording.load(std::memory_order_relaxed); }
 #else
 	inline constexpr bool Active() { return false; }
 	inline constexpr bool VuActive() { return false; }
+	inline constexpr bool Sources() { return false; }
 #endif
 
 	// Buffer indices are zero based. Positions and sizes are byte counts.
@@ -72,6 +77,9 @@ namespace PinePacket
 	void Kick(u32 pc, u32 address);
 	void Consume(const u8* data, u32 size, bool resumed, u32 index);
 	void Tag(const u8* raw);
+	void Vertex(u32 slot, const void* raw);
+	void MoveVertices(u32 to, u32 from, u32 count);
+	void DisableSources();
 	void Draw(u64 serial, u32 prim, u64 scissor, u64 xyoffset, u32 count, const u16* indices,
 		const GSVertex* vertices, u32 capacity);
 	void Field();

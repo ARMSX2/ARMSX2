@@ -39,6 +39,34 @@ namespace
 		void TearDown() override { Cancel(); }
 	};
 
+	TEST_F(PineDrawTest, RequiresOneMatchingSoftwareSubmission)
+	{
+		constexpr std::string_view names[]{"state"};
+		const Internal::Window window{1, 1, 0, 1, true};
+		EXPECT_FALSE(Internal::Begin(window, names, 4096, 4, 0, 1, true));
+		Cancel();
+		GSDrawingContext context{};
+		for (u32 queues = 0; queues < 3; queues++)
+		{
+			ASSERT_TRUE(Internal::Begin(window, names, 4096, 4, 0, 1, false));
+			Draw(5, 0, 1, 1, 3, &context);
+			EXPECT_FALSE(OmitSubmission(5));
+			Draw(6, 0, 1, 1, 3, &context);
+			for (u32 i = 0; i < queues; i++)
+				EXPECT_EQ(OmitSubmission(6), i == 0);
+			FinishDraw();
+			auto capture = End();
+			EXPECT_EQ(capture.complete, queues == 1);
+			EXPECT_EQ(capture.omitted, queues == 1 ? 6u : UINT64_MAX);
+			EXPECT_FALSE(OmitSubmission(6));
+		}
+		ASSERT_TRUE(Internal::Begin({1, 1, 0, 1}, names, 4096, 4, 0, 1, false));
+		Draw(6, 0, 1, 1, 3, &context);
+		EXPECT_FALSE(OmitSubmission(6));
+		FinishDraw();
+		EXPECT_TRUE(End().complete);
+	}
+
 	TEST_F(PineDrawTest, BoundsProductsBeforeStarting)
 	{
 		constexpr std::string_view both[]{"target", "frame"};

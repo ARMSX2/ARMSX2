@@ -2255,7 +2255,7 @@ void GSState::GIFPackedRegHandlerXYZF2(const GIFPackedReg* RESTRICT r)
 
 	m_v.m[1] = xy.upl32(zf);
 
-	VertexKick<prim, auto_flush>(skip);
+	VertexKick<prim, auto_flush>(skip, r);
 }
 
 template <u32 prim, u32 adc, bool auto_flush>
@@ -2272,7 +2272,7 @@ void GSState::GIFPackedRegHandlerXYZ2(const GIFPackedReg* RESTRICT r)
 
 	m_v.m[1] = xyz.upl64(GSVector4i::loadl(&m_v.UV));
 
-	VertexKick<prim, auto_flush>(skip);
+	VertexKick<prim, auto_flush>(skip, r);
 }
 
 void GSState::GIFPackedRegHandlerFOG(const GIFPackedReg* RESTRICT r)
@@ -3200,7 +3200,7 @@ void GSState::GIFRegHandlerXYZF2(const GIFReg* RESTRICT r)
 
 	m_v.m[1] = xyz.upl64(uvf);
 
-	VertexKick<prim, auto_flush>(adc);
+	VertexKick<prim, auto_flush>(adc, r);
 }
 
 template <u32 prim, u32 adc, bool auto_flush>
@@ -3211,7 +3211,7 @@ void GSState::GIFRegHandlerXYZ2(const GIFReg* RESTRICT r)
 
 	m_v.m[1] = GSVector4i::load(&r->XYZ, &m_v.UV);
 
-	VertexKick<prim, auto_flush>(adc);
+	VertexKick<prim, auto_flush>(adc, r);
 }
 
 template <int i>
@@ -4300,6 +4300,12 @@ void GSState::FlushPrim()
 	if (unused > 0)
 	{
 		memcpy(m_vertex->buff, buff, sizeof(GSVertex) * unused);
+		if (PinePacket::Sources()) [[unlikely]]
+		{
+			PinePacket::MoveVertices(0, PRIM->PRIM == GS_TRIANGLEFAN ? head : tail - unused, 1);
+			if (unused == 2)
+				PinePacket::MoveVertices(1, tail - 1, 1);
+		}
 
 		m_vertex->tail = unused;
 		m_vertex->next = next > head ? next - head : 0;
@@ -5321,6 +5327,11 @@ void GSState::Transfer(const u8* mem, u32 size)
 
 	GIFPath& path = m_path[index];
 	const bool recording = PinePacket::Active();
+	// For source capture, use the per-register loop for the whole packed
+	// fragment, including a partial first loop. Each kick then has its payload.
+	const bool sources = recording && PinePacket::Sources();
+	if (sources && (GSConfig.UserHacks_DrawBuffering || m_used_buffers_idx != 1 || m_current_buffer_idx != 0))
+		PinePacket::DisableSources();
 	if (recording) [[unlikely]]
 		PinePacket::Consume(mem, size * 16, path.nloop != 0, index);
 
@@ -5355,7 +5366,7 @@ void GSState::Transfer(const u8* mem, u32 size)
 			{
 				case GIF_FLG_PACKED:
 					// get to the start of the loop
-					if (path.reg != 0)
+					if (path.reg != 0 && !sources)
 					{
 						do
 						{
@@ -5384,7 +5395,7 @@ void GSState::Transfer(const u8* mem, u32 size)
 
 					total = path.nloop * path.nreg;
 
-					if (size >= total)
+					if (size >= total && !sources)
 					{
 						size -= total;
 
@@ -8194,7 +8205,7 @@ __noinline void GSState::SnapshotDrawEnvironmentForChunk()
 // exactly as before); hoisting it ahead of the overlap/autoflush checks inside
 // VertexKickDirect is behavior-neutral — neither reads XYZ.Z.
 template <u32 prim, bool auto_flush>
-__forceinline void GSState::VertexKick(u32 skip)
+__forceinline void GSState::VertexKick(u32 skip, const void* payload)
 {
 	if constexpr (prim != GS_INVALID)
 		ApplyDepthClamp(m_v.XYZ.Z);
@@ -8204,7 +8215,7 @@ __forceinline void GSState::VertexKick(u32 skip)
 
 	VertexKickCursor c;
 	c.Load(*this);
-	VertexKickDirect<prim, auto_flush>(skip, m_v.XYZ.X, m_v.XYZ.Y, v0, v1, c);
+	VertexKickDirect<prim, auto_flush>(skip, m_v.XYZ.X, m_v.XYZ.Y, v0, v1, c, payload);
 	c.Store();
 }
 
@@ -8215,7 +8226,7 @@ __forceinline void GSState::VertexKick(u32 skip)
 // match v1's low lane. auto_flush instantiations must come through the staged
 // VertexKick above — HandleAutoFlush reads the incoming vertex out of m_v.
 template <u32 prim, bool auto_flush>
-__forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const GSVector4i& v0, const GSVector4i& v1, VertexKickCursor& c)
+__forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const GSVector4i& v0, const GSVector4i& v1, VertexKickCursor& c, const void* payload)
 {
 	constexpr u32 n = NumIndicesForPrim(prim);
 	constexpr int primclass = GSUtil::GetPrimClass(prim);
@@ -8265,6 +8276,8 @@ __forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const
 
 	tailptr[0] = v0;
 	tailptr[1] = v1;
+	if (payload && PinePacket::Sources()) [[unlikely]]
+		PinePacket::Vertex(tail, payload);
 
 	// We maintain the X/Y coordinates for the last 4 vertices, as well as the head for triangle fans, so we can compute
 	// the min/max, and cull degenerate triangles, which saves draws in some cases. Why 4? Mod 4 is cheaper than Mod 3.
@@ -8399,6 +8412,8 @@ __forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const
 		case GS_LINESTRIP:
 			if (next < head)
 			{
+				if (PinePacket::Sources()) [[unlikely]]
+					PinePacket::MoveVertices(next, head, 2);
 				c.vbuff[next + 0] = c.vbuff[head + 0];
 				c.vbuff[next + 1] = c.vbuff[head + 1];
 				head = next;
@@ -8426,6 +8441,8 @@ __forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const
 		case GS_TRIANGLESTRIP:
 			if (next < head)
 			{
+				if (PinePacket::Sources()) [[unlikely]]
+					PinePacket::MoveVertices(next, head, 3);
 				c.vbuff[next + 0] = c.vbuff[head + 0];
 				c.vbuff[next + 1] = c.vbuff[head + 1];
 				c.vbuff[next + 2] = c.vbuff[head + 2];
