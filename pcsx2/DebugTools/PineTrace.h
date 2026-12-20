@@ -31,6 +31,8 @@ namespace PineTrace
 		u64 seen, dropped, truncated, redacted;
 	};
 
+	size_t ChannelCount();
+
 	// CPU thread. A null reason means the current engine has a producer.
 	std::span<const Channel> Channels();
 	bool Begin(std::span<const std::string_view> names, u32 limit = 16384);
@@ -40,4 +42,16 @@ namespace PineTrace
 	std::span<const Event> Events();
 	std::span<const Count> Counts();
 	void Reset();
+
+#ifdef PCSX2_DEVBUILD
+	enum class DiscCommand
+	{
+		CD,
+		Audio,
+		DVD
+	};
+
+	void ConsoleByte(bool iop, u8 value);
+	void DiscRead(DiscCommand command, u32 sector, u32 blocks, u32 size, u32 speed, bool cav);
+#endif
 } // namespace PineTrace

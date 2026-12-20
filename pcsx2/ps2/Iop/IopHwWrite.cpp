@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "IopHw_Internal.h"
+#include "DebugTools/PineTrace.h"
 #include "IopThread/EeBridge.h"
 #include "IopThread/SharedWord.h"
 #include "Sif.h"
@@ -130,6 +131,10 @@ void iopHwWrite8_Page3( u32 addr, mem8_t val )
 	// all addresses are assumed to be prefixed with 0x1f803xxx:
 	pxAssert( (addr >> 12) == 0x1f803 );
 
+#ifdef PCSX2_DEVBUILD
+	if (addr == 0x1f80380c)
+		PineTrace::ConsoleByte(true, val);
+#endif
 	if(ConsoleLogging.iopConsole.IsActive() && (addr == 0x1f80380c))	// STDOUT
 	{
 		static char pbuf[1024];

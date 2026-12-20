@@ -10,6 +10,7 @@
 #include "IopThread/IopThreadVm.h"
 
 #include "ps2/HwInternal.h"
+#include "DebugTools/PineTrace.h"
 #include "ps2/eeHwTraceLog.inl"
 
 #include "ps2/pgif.h"
@@ -308,6 +309,9 @@ void _hwWrite8(u32 mem, u8 value)
 #endif
 	if (mem == SIO_TXFIFO)
 	{
+#ifdef PCSX2_DEVBUILD
+		PineTrace::ConsoleByte(false, value);
+#endif
 		static bool last_char_was_cr = false;
 		
 		// skip the \n in \r\n

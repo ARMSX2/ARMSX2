@@ -4,6 +4,7 @@
 #include "Catalog/Json.h"
 #include "DebugTools/Breakpoints.h"
 #include "DebugTools/PineMachine.h"
+#include "DebugTools/PineTrace.h"
 #include "IopMem.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
@@ -73,6 +74,12 @@ namespace
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"channels":["ee.bios","iop.counters"],"traceLimit":4096)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios","ee.bios"])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[])"));
+		std::string all = R"("frames":2,"ms":100,"channels":[)";
+		for (const auto& channel : PineTrace::Channels())
+			all += fmt::format("\"{}\",", channel.name);
+		EXPECT_FALSE(valid(all + "\"extra\"]"));
+		all.back() = ']';
+		EXPECT_TRUE(valid(all));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios"],"traceLimit":16385)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[0])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"traceLimit":1)"));

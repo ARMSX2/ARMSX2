@@ -325,7 +325,7 @@ namespace PineDebug
 			if (r.HasMember("channels"))
 			{
 				const auto& names = r["channels"];
-				if (!names.IsArray() || names.Empty() || names.Size() > 33)
+				if (!names.IsArray() || names.Empty() || names.Size() > PineTrace::ChannelCount())
 					return false;
 				for (u32 i = 0; i < names.Size(); ++i)
 				{

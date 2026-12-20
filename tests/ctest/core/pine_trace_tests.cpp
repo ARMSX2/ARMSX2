@@ -5,10 +5,12 @@
 
 #include "DebugTools/Debug.h"
 #include "DebugTools/PineEntry.h"
+#include "IopMem.h"
 #include "IopThread/IopThreadMode.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "VMManager.h"
+#include "ps2/HwInternal.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +24,7 @@ namespace
 
 	TEST(PineTrace, EveryFilterHasAnExplicitProducerStatus)
 	{
-		ASSERT_EQ(Channels().size(), 33u);
+		ASSERT_EQ(Channels().size(), 36u);
 		std::set<std::string_view> names;
 		for (const Channel& channel : Channels())
 		{
@@ -194,6 +196,7 @@ namespace
 	void EachChannel()
 	{
 		EmuConfig.Cpu.Recompiler.EnableEECache = true;
+		cpuRegs.cycle = 22;
 		const auto channels = Channels();
 		for (size_t i = 0; i < channels.size(); ++i)
 		{
@@ -230,10 +233,25 @@ namespace
 			CDVD_LOG("Buffering sector");
 			MDEC_LOG("iop.mdec");
 			SIF_LOG("misc.sif");
+			for (const char value : std::string_view("OK\n"))
+			{
+				ConsoleByte(false, value);
+				ConsoleByte(true, value);
+			}
+			DiscRead(DiscCommand::CD, 1, 2, 2048, 4, false);
 			End();
 			ASSERT_EQ(Events().size(), 1u);
 			EXPECT_EQ(Events()[0].channel, i);
-			EXPECT_STREQ(Events()[0].text, name[0] == "iop.cdvd" ? "Buffering sector" : channels[i].name);
+			const char* expected = channels[i].name;
+			if (name[0] == "iop.cdvd")
+				expected = "Buffering sector";
+			if (name[0] == "ee.console")
+				expected = "OK";
+			if (name[0] == "iop.console")
+				expected = "eeCycle=22 OK";
+			if (name[0] == "iop.disc")
+				expected = "eeCycle=22 CDRead sector=1 blocks=2 size=2048 speed=4x CLV";
+			EXPECT_STREQ(Events()[0].text, expected);
 			EXPECT_EQ(Counts()[i].seen, 1u);
 			EXPECT_TRUE(Counts()[i].selected);
 		}
@@ -290,6 +308,108 @@ namespace
 			EXPECT_STREQ(event.text, "[redacted]");
 	}
 
+	void ConsolePorts()
+	{
+		constexpr std::string_view names[]{"ee.console", "iop.console"};
+		ConsoleLogging.eeConsole.Enabled = false;
+		ConsoleLogging.iopConsole.Enabled = false;
+		cpuRegs.pc = 0x100010;
+		cpuRegs.cycle = 0x100000001ull;
+		psxRegs.pc = 0x40;
+		psxRegs.cycle = 101;
+		ASSERT_TRUE(Begin(names));
+		for (const char byte : std::string_view("OK\r\nError: /private/secret\n"))
+			hwWrite8<0x0f>(SIO_TXFIFO, byte);
+		for (const char byte : std::string_view("READY\r\nkey=private\n"))
+			IopMemory::iopHwWrite8_Page3(0x1f80380c, byte);
+		End();
+		ASSERT_EQ(Events().size(), 4u);
+		const Event& ee = Events()[0];
+		const Event& iop = Events()[2];
+		EXPECT_STREQ(ee.text, "OK");
+		EXPECT_STREQ(Events()[1].text, "ERROR [redacted]");
+		EXPECT_STREQ(iop.text, "eeCycle=4294967297 READY");
+		EXPECT_STREQ(Events()[3].text, "eeCycle=4294967297 [redacted]");
+		EXPECT_EQ(ee.sequence, 1u);
+		EXPECT_EQ(iop.sequence, 3u);
+		EXPECT_TRUE(ee.has_context && !ee.iop && iop.has_context && iop.iop);
+		EXPECT_EQ(ee.pc, cpuRegs.pc);
+		EXPECT_EQ(ee.cycle, cpuRegs.cycle);
+		EXPECT_EQ(iop.pc, psxRegs.pc);
+		EXPECT_EQ(iop.cycle, psxRegs.cycle);
+		EXPECT_EQ(Counts()[ee.channel].redacted, 1u);
+		EXPECT_EQ(Counts()[iop.channel].redacted, 1u);
+		EXPECT_FALSE(ConsoleLogging.eeConsole.Enabled);
+		EXPECT_FALSE(ConsoleLogging.iopConsole.Enabled);
+		EXPECT_EQ(psxHu8(0x1f80380c), '\n');
+	}
+
+	void ConsoleLimits()
+	{
+		constexpr std::string_view names[]{"ee.console"};
+		ASSERT_TRUE(Begin(names, 3));
+		for (const char byte : std::string_view("OKAY\nOK\0private\n", 16))
+			ConsoleByte(false, byte);
+		for (u32 i = 0; i < 10000; ++i)
+			ConsoleByte(false, 'x');
+		for (const char byte : std::string_view("OK\nOK\n"))
+			ConsoleByte(false, byte);
+		End();
+		ASSERT_EQ(Events().size(), 3u);
+		for (const auto& event : Events())
+			EXPECT_STREQ(event.text, "[redacted]");
+		const auto count = Counts()[Events()[0].channel];
+		EXPECT_EQ(count.seen, 4u);
+		EXPECT_EQ(count.dropped, 1u);
+		EXPECT_EQ(count.truncated, 1u);
+		EXPECT_EQ(count.redacted, 3u);
+		ASSERT_TRUE(Begin(names));
+		ConsoleByte(false, 'O');
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_STREQ(Events()[0].text, "[redacted]");
+		EXPECT_EQ(Counts()[Events()[0].channel].truncated, 1u);
+		ASSERT_TRUE(Begin(names));
+		ConsoleByte(false, 'K');
+		ConsoleByte(false, '\n');
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_STREQ(Events()[0].text, "[redacted]");
+	}
+
+	void ConsolePrivacy()
+	{
+		constexpr std::string_view names[]{"ee.knownhw", "iop.knownhw"};
+		ASSERT_TRUE(Begin(names));
+		HW_LOG("%-12s @ 0x%08X/%-16s %s %s", "HwWrite8", SIO_TXFIFO, "SIO_TXFIFO", "<-", "0xab");
+		PSXHW_LOG("%-12s @ 0x%08X/%-16s %s %s", "HwWrite8", 0x1f80380cu, "STDOUT", "<-", "0xcd");
+		End();
+		ASSERT_EQ(Events().size(), 2u);
+		for (const auto& event : Events())
+		{
+			EXPECT_STREQ(event.text, "[redacted]");
+			EXPECT_EQ(Counts()[event.channel].redacted, 1u);
+		}
+	}
+
+	void VerboseReads()
+	{
+		constexpr std::string_view names[]{"iop.disc"};
+		EmuConfig.CdvdVerboseReads = false;
+		cpuRegs.cycle = 99;
+		psxRegs.cycle = 15;
+		ASSERT_TRUE(Begin(names));
+		DiscRead(DiscCommand::Audio, 20, 5, 2352, 2, false);
+		DiscRead(DiscCommand::DVD, 42, 3, 2048, 4, true);
+		End();
+		ASSERT_EQ(Events().size(), 2u);
+		EXPECT_STREQ(Events()[0].text, "eeCycle=99 CdAudioRead sector=20 blocks=5 size=2352 speed=2x CLV");
+		EXPECT_STREQ(Events()[1].text, "eeCycle=99 DvdRead sector=42 blocks=3 size=2048 speed=4x CAV");
+		EXPECT_TRUE(Events()[0].has_context && Events()[0].iop);
+		EXPECT_EQ(Events()[0].cycle, psxRegs.cycle);
+		EXPECT_FALSE(EmuConfig.CdvdVerboseReads);
+	}
+
 	void Exercise(void (*check)())
 	{
 		Prepare();
@@ -339,6 +459,26 @@ namespace
 	TEST(PineTrace, DiscAndCachePrivateFieldsStayPrivate)
 	{
 		EXPECT_EXIT(Exercise(DiscBytes), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, BothConsolePortsPreserveSinksAndStampTheTerminator)
+	{
+		EXPECT_EXIT(Exercise(ConsolePorts), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, OversizeAndUnfinishedLinesNeverLeakAcrossCaptures)
+	{
+		EXPECT_EXIT(Exercise(ConsoleLimits), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, HardwareChannelsCannotRevealConsoleBytes)
+	{
+		EXPECT_EXIT(Exercise(ConsolePrivacy), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, VerboseDiscRequestsCarryMetadataWithoutEnablingTheSink)
+	{
+		EXPECT_EXIT(Exercise(VerboseReads), ::testing::ExitedWithCode(0), "");
 	}
 #endif
 } // namespace

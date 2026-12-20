@@ -6,6 +6,7 @@
 #include "DebugTools/Debug.h"
 #include "DebugTools/PineEntry.h"
 #include "DebugTools/PineSession.h"
+#include "Hw.h"
 #include "IopThread/IopThreadMode.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -23,15 +25,19 @@ namespace PineTrace
 {
 	namespace
 	{
+		std::atomic<u32> s_console[2]{};
+		std::atomic<u32> s_disc{};
+
 		struct Source
 		{
 			const char* name;
 			TraceLog* log;
 			const char* coverage;
+			std::atomic<u32>* direct = nullptr;
 		};
 
-		// Match source objects, never their display prefixes (e.g. both
-		// processors use "Counters"). Null entries have no usable producer.
+		// Match source objects, never display prefixes shared by the CPUs.
+		// Direct sources have their own tickets independent of legacy sinks.
 		const Source sources[] = {
 			{"ee.bios", &TraceLogging.EE.Bios, "Syscall numbers only. No guest descriptors."},
 			{"ee.memory", &TraceLogging.EE.Memory, "Uninstalled and unknown memory handlers, plus IOP SIF register diagnostics."},
@@ -66,19 +72,23 @@ namespace PineTrace
 			{"iop.cdvd", &TraceLogging.IOP.CDVD, "Command, status and sector diagnostics. No keys or parameter streams."},
 			{"iop.mdec", &TraceLogging.IOP.MDEC, "Motion decoder registers and DMA. No extra data reads."},
 			{"misc.sif", &TraceLogging.SIF, "Shared FIFO and transfer diagnostics. No single cycle domain."},
+			{"ee.console", nullptr, "SIO transmit lines. Fixed status labels only. Other text redacted.", &s_console[0]},
+			{"iop.console", nullptr, "STDOUT port lines. Fixed status labels only. Other text redacted. Includes EE cycle.", &s_console[1]},
+			{"iop.disc", nullptr, "CD, audio and DVD read requests with EE cycle. No payload or completion evidence.", &s_disc},
 		};
 
 		constexpr size_t source_count = std::size(sources);
 		constexpr u32 max_events = 16384;
 		static_assert(sizeof(Event) * max_events + sizeof(Count) * source_count <= 4 * 1024 * 1024);
 
-		const char* Unavailable(const TraceLog* log)
+		const char* Unavailable(const Source& source)
 		{
 #ifndef PCSX2_DEVBUILD
 			return "notBuilt";
 #else
+			const TraceLog* log = source.log;
 			if (!log)
-				return "noProducer";
+				return source.direct ? nullptr : "noProducer";
 #ifndef ARCH_ARM64
 			if (log == &TraceLogging.EE.MSKPATH3)
 				return "notBuilt";
@@ -101,6 +111,11 @@ namespace PineTrace
 		std::mutex s_mutex;
 		std::thread::id s_owner;
 		u32 s_ticket = 0;
+
+		std::atomic<u32>& Subscription(const Source& src)
+		{
+			return src.direct ? *src.direct : src.log->capture;
+		}
 
 		bool PublicDiscEvent(std::string_view format)
 		{
@@ -130,11 +145,14 @@ namespace PineTrace
 			const bool hardware = format == "%-12s @ 0x%08X/%-16s %s %s" && size == 5 &&
 				(&log == &TraceLogging.EE.KnownHw || &log == &TraceLogging.EE.UnknownHw ||
 				 &log == &TraceLogging.IOP.KnownHw || &log == &TraceLogging.IOP.UnknownHw);
+			// A concurrent hardware channel must not expose console or disc bytes.
+			const u32 reg = hardware ? static_cast<u32>(fields[1].number) : 0;
 			if ((syscall && !syscall_name) ||
 				(&log == &TraceLogging.EE.Cache && format.find("%z") != format.npos) ||
 				(&log == &TraceLogging.IOP.CDVD && !PublicDiscEvent(format)) ||
 				(&log == &TraceLogging.IOP.KnownHw && format.find("Cdvd") != format.npos) ||
-				(hardware && (fields[1].number & 0xffff0000u) == 0x1f400000u))
+				(reg & 0xffff0000u) == 0x1f400000u ||
+				(reg & ~0xfu) == SIO_TXFIFO || (reg & ~0xfu) == 0x1f803800u)
 			{
 				std::snprintf(event.text, sizeof(event.text), "[redacted]");
 				++count.redacted;
@@ -217,6 +235,33 @@ namespace PineTrace
 			count.truncated += pos >= sizeof(event.text);
 		}
 
+		Event* Reserve(u32 index)
+		{
+			Count& count = s_counts[index];
+			++count.seen;
+			if (s_size == s_limit)
+			{
+				++count.dropped;
+				return nullptr;
+			}
+
+			const TraceLog* log = sources[index].log;
+			Event& event = s_events[s_size++];
+			event = {};
+			event.channel = index;
+			event.sequence = s_size;
+			event.cpu_thread = std::this_thread::get_id() == s_owner;
+			event.has_context = event.cpu_thread && log != &TraceLogging.SIF &&
+				log != &TraceLogging.EE.MSKPATH3 && log != &TraceLogging.EE.COP2;
+			if (event.has_context)
+			{
+				event.iop = std::string_view(sources[index].name).starts_with("iop.");
+				event.cycle = event.iop ? psxRegs.cycle : cpuRegs.cycle;
+				event.pc = event.iop ? psxRegs.pc : cpuRegs.pc;
+			}
+			return &event;
+		}
+
 		void Capture(const TraceLog& log, u32 ticket, const char* format, const TraceLog::Field* fields, size_t size)
 		{
 			std::lock_guard lock(s_mutex);
@@ -226,38 +271,124 @@ namespace PineTrace
 			const u32 index = ticket - s_ticket;
 			if (index >= source_count || sources[index].log != &log)
 				return;
+			if (Event* event = Reserve(index))
+				Render(*event, s_counts[index], log, format, fields, size);
+		}
 
-			Count& count = s_counts[index];
-			++count.seen;
-			if (s_size == s_limit)
-			{
-				++count.dropped;
-				return;
-			}
+		// Compare the first token against static labels as the bytes arrive.
+		// No guest string or suffix is copied into the tracer.
+		constexpr std::string_view statuses[] = {
+			"OK", "READY", "PASS", "FAIL", "FAILED", "SUCCESS", "DONE", "DEBUG", "INFO",
+			"WARN", "WARNING", "ERROR", "FATAL", "PANIC", "START", "STOP", "LOADING"};
+		static_assert(std::size(statuses) < 32);
 
-			Event& event = s_events[s_size++];
-			event = {};
-			event.channel = index;
-			event.sequence = s_size;
-			event.cpu_thread = std::this_thread::get_id() == s_owner;
-			event.has_context = event.cpu_thread && &log != &TraceLogging.SIF &&
-				&log != &TraceLogging.EE.MSKPATH3 && &log != &TraceLogging.EE.COP2;
-			if (event.has_context)
+		struct Line
+		{
+			u32 possible = (1u << std::size(statuses)) - 1;
+			u32 length = 0;
+			std::string_view status;
+			bool bracket = false;
+			bool cr = false;
+
+			void Match(u8 byte, bool newline)
 			{
-				event.iop = std::string_view(sources[index].name).starts_with("iop.");
-				event.cycle = event.iop ? psxRegs.cycle : cpuRegs.cycle;
-				event.pc = event.iop ? psxRegs.pc : cpuRegs.pc;
+				if (!length && byte == '[')
+				{
+					bracket = true;
+					return;
+				}
+				const u32 pos = length - bracket;
+				const u8 upper = (byte >= 'a' && byte <= 'z') ? byte - ('a' - 'A') : byte;
+				for (u32 i = 0; i < std::size(statuses); ++i)
+				{
+					if (!(possible & (1u << i)))
+						continue;
+					const std::string_view word = statuses[i];
+					if (pos == word.size() && (bracket ? byte == ']' : newline || byte == ':' || byte == ' ' || byte == '\t'))
+						status = word;
+					if (pos >= word.size() || upper != word[pos])
+						possible &= ~(1u << i);
+				}
 			}
-			Render(event, count, log, format, fields, size);
+		};
+
+		Line s_lines[2];
+
+		void FlushLine(u32 index, Line& line, bool partial)
+		{
+			if (Event* event = Reserve(index))
+			{
+				const bool truncated = partial || line.length >= sizeof(event->text);
+				const bool hidden = truncated || (line.length && line.status.empty());
+				const bool suffix = !hidden && line.length > line.status.size() + (line.bracket ? 2 : 0);
+				const char* label = hidden ? "[redacted]" : line.length ? line.status.data() : "[blank]";
+				const char* extra = suffix ? " [redacted]" : "";
+				s_counts[index].truncated += truncated;
+				s_counts[index].redacted += hidden || suffix;
+				if (event->iop)
+					std::snprintf(event->text, sizeof(event->text), "eeCycle=%llu %s%s",
+						static_cast<unsigned long long>(cpuRegs.cycle), label, extra);
+				else
+					std::snprintf(event->text, sizeof(event->text), "%s%s", label, extra);
+			}
+			line = {};
 		}
 #endif
 	} // namespace
+
+#ifdef PCSX2_DEVBUILD
+	void ConsoleByte(bool iop, u8 value)
+	{
+		const u32 ticket = s_console[iop].load(std::memory_order_acquire);
+		if (!ticket)
+			return;
+		std::lock_guard lock(s_mutex);
+		if (ticket != s_console[iop].load(std::memory_order_relaxed) || std::this_thread::get_id() != s_owner)
+			return;
+		Line& line = s_lines[iop];
+		const bool skip = line.cr && value == '\n';
+		line.cr = false;
+		if (skip)
+			return;
+		const bool newline = value == '\r' || value == '\n';
+		if (line.possible)
+			line.Match(value, newline);
+		if (newline)
+		{
+			FlushLine(ticket - s_ticket, line, false);
+			line.cr = value == '\r';
+		}
+		else if (line.length < sizeof(Event::text))
+			++line.length;
+	}
+
+	void DiscRead(DiscCommand command, u32 sector, u32 blocks, u32 size, u32 speed, bool cav)
+	{
+		const u32 ticket = s_disc.load(std::memory_order_acquire);
+		if (!ticket)
+			return;
+		constexpr const char* commands[] = {"CDRead", "CdAudioRead", "DvdRead"};
+		const auto kind = static_cast<u32>(command);
+		std::lock_guard lock(s_mutex);
+		if (ticket != s_disc.load(std::memory_order_relaxed) || std::this_thread::get_id() != s_owner ||
+			kind >= std::size(commands))
+			return;
+		if (Event* event = Reserve(ticket - s_ticket))
+			std::snprintf(event->text, sizeof(event->text), "eeCycle=%llu %s sector=%u blocks=%u size=%u speed=%ux %s",
+				static_cast<unsigned long long>(cpuRegs.cycle), commands[kind], sector, blocks, size, speed, cav ? "CAV" : "CLV");
+	}
+#endif
+
+	size_t ChannelCount()
+	{
+		return source_count;
+	}
 
 	std::span<const Channel> Channels()
 	{
 		static std::array<Channel, source_count> list;
 		for (size_t i = 0; i < source_count; ++i)
-			list[i] = {sources[i].name, Unavailable(sources[i].log), sources[i].coverage};
+			list[i] = {sources[i].name, Unavailable(sources[i]), sources[i].coverage};
 		return list;
 	}
 
@@ -275,7 +406,7 @@ namespace PineTrace
 		{
 			const auto it = std::find_if(std::begin(sources), std::end(sources),
 				[name](const Source& src) { return name == src.name; });
-			if (it == std::end(sources) || Unavailable(it->log))
+			if (it == std::end(sources) || Unavailable(*it))
 				return false;
 			Count& count = selection[it - sources];
 			if (count.selected)
@@ -297,7 +428,7 @@ namespace PineTrace
 		s_ticket = s_ticket > UINT32_MAX - 2 * source_count ? 1 : s_ticket + source_count;
 		for (u32 i = 0; i < source_count; ++i)
 			if (s_counts[i].selected)
-				sources[i].log->capture.store(s_ticket + i, std::memory_order_release);
+				Subscription(sources[i]).store(s_ticket + i, std::memory_order_release);
 		return true;
 #else
 		return false;
@@ -315,9 +446,15 @@ namespace PineTrace
 		if (!s_active)
 			return;
 		std::lock_guard lock(s_mutex);
+		for (size_t i = 0; i < std::size(s_lines); ++i)
+		{
+			if (s_lines[i].length)
+				FlushLine(s_console[i].load(std::memory_order_relaxed) - s_ticket, s_lines[i], true);
+			s_lines[i] = {};
+		}
 		for (u32 i = 0; i < source_count; ++i)
 			if (s_counts[i].selected)
-				sources[i].log->capture.store(0, std::memory_order_release);
+				Subscription(sources[i]).store(0, std::memory_order_release);
 		s_active = false;
 #endif
 	}
