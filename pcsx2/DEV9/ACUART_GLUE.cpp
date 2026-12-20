@@ -7,6 +7,7 @@
 
 #include "ACUART_GLUE.h"
 #include "ACUART.h"
+#include "ACCardReader.h"
 #include "ACCORE.h"
 #include "Config.h"
 #include "common/Console.h"
@@ -145,6 +146,9 @@ bool ACUART::SetupGameHandler(const std::string& S) {
     else if (S == "NM00010" || S == "NM00015")
         s_device = std::make_unique<Bg3HandleDevice>();
     else 
+        s_device = ACCardReader::CreateDevice(S); // card reader, or nothing on the UART
+    ResetTransmitState();
+    if (!s_device)
         return false;
     s_device->Reset();
     return true;

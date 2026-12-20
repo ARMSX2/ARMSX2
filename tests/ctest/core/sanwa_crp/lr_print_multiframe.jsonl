@@ -1,0 +1,22 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"event":"card","fill":"ABC"}
+{"event":"insert"}
+{"dir":"rx","hex":"05","note":"load card"}
+{"dir":"tx","hex":"02 06 00 31 30 30 03 34"}
+{"dir":"rx","hex":"02 0F 7B 30 30 30 31 11 11 11 11 11 11 11 11 03 76","note":"continuation frame 1 (sub 0x31), queued at receive"}
+{"effect":"image","hex":"31 11 11 11 11 11 11 11 11","note":"queued at receive time - there is no ENQ between continuation frames"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"02 0F 7B 30 30 30 31 22 22 22 22 22 22 22 22 03 76","note":"continuation frame 2"}
+{"effect":"image","hex":"31 22 22 22 22 22 22 22 22"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"02 0F 7B 30 30 30 30 33 33 33 33 33 33 33 33 03 77","note":"final frame (sub 0x30)"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"effect":"image","hex":"30 33 33 33 33 33 33 33 33","note":"the final frame queues as a normal command, on the ENQ - order matters: it must land after both continuations"}
+{"dir":"tx","hex":"02 06 7B 32 30 33 03 4F","note":"queued, moved to thermal head"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 7B 31 30 33 03 4C","note":"back to RW head"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 7B 31 30 33 03 4C"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 7B 31 30 30 03 4F","note":"complete"}

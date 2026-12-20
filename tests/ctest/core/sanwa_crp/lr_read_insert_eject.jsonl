@@ -1,0 +1,30 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"event":"card","fill":"ABC"}
+{"dir":"rx","hex":"02 09 33 30 30 30 30 30 30 03 39","note":"ReadData2 T1 fixed"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 33 30 30 33 03 05","note":"RUNNING"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 33 30 30 34 03 02","note":"WAITING_FOR_CARD"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 33 30 30 34 03 02","note":"still waiting"}
+{"event":"insert"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 4B 33 31 30 33 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 03 08","note":"card loaded, T1 data"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 4B 33 31 30 33 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 03 08","note":"handler done, still RUNNING"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 4B 33 31 30 30 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 03 0B","note":"NO_JOB, data retained"}
+{"dir":"rx","hex":"02 06 80 30 30 30 03 B5","note":"Eject"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 31 30 33 03 B7","note":"RUNNING #1 (MT2EXP)"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 31 30 33 03 B7","note":"RUNNING #2"}
+{"dir":"rx","hex":"05"}
+{"effect":"write","tracks":"ABC","note":"eject flushes the card unchanged - a read must not mutate it"}
+{"dir":"tx","hex":"02 06 80 34 30 33 03 B2","note":"card at gate"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 30 30 33 03 B6","note":"player takes card"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 30 30 30 03 B5","note":"complete"}

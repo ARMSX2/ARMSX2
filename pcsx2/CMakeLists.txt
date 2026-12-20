@@ -376,9 +376,13 @@ set(pcsx2DEV9Sources
 	DEV9/ACATA_IO.cpp
 	DEV9/ACATA_IO_CHD.cpp
 	DEV9/ACATAPI.cpp
+	DEV9/ACCardFile.cpp
+	DEV9/ACCardReader.cpp
 	DEV9/ACCORE.cpp
 	DEV9/ACJV.cpp
+	DEV9/ACMnFlash.cpp
 	DEV9/ACRAM.cpp
+	DEV9/ACSanwaPrinter.cpp
 	DEV9/ACSRAM.cpp
 	DEV9/ACUART.cpp
 	DEV9/ACUART_GLUE.cpp
@@ -446,12 +450,18 @@ set(pcsx2DEV9Headers
 	DEV9/ACATA_IO_CHD.h
 	DEV9/ACATA_IO_WRITES.h
 	DEV9/ACATAPI.h
+	DEV9/ACCardFile.h
+	DEV9/ACCardReader.h
 	DEV9/ACCORE.h
 	DEV9/ACDEV.h
 	DEV9/ACJV.h
 	DEV9/ACJV_Inputs.h
 	DEV9/ACMACROS.h
+	DEV9/ACMnFlash.h
+	DEV9/ACNamcoICCard.h
 	DEV9/ACRAM.h
+	DEV9/ACSanwaCrp.h
+	DEV9/ACSanwaPrinter.h
 	DEV9/ACSRAM.h
 	DEV9/ACUART.h
 	DEV9/ACUART_GLUE.h

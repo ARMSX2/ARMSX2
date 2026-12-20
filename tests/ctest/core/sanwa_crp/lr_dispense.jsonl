@@ -1,0 +1,31 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"dir":"rx","hex":"02 07 B0 30 30 30 32 03 B6","note":"Dispense check-only"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 30 30 33 03 86"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 30 30 37 03 82","note":"CARD_FULL"}
+{"dir":"rx","hex":"02 06 40 30 30 30 03 75","note":"Cancel"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 40 30 30 30 03 75"}
+{"event":"dispenser-empty"}
+{"dir":"rx","hex":"02 07 B0 30 30 30 32 03 B6","note":"check-only, empty"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 30 30 33 03 86"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 30 30 35 03 80","note":"DISPENSER_EMPTY"}
+{"event":"dispenser-full"}
+{"dir":"rx","hex":"02 07 B0 30 30 30 31 03 B5","note":"dispense"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 30 30 33 03 86"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 33 30 33 03 85","note":"card at dispenser"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 31 30 33 03 87","note":"moved to RW head"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 31 30 33 03 87"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 B0 31 30 30 03 84","note":"complete"}

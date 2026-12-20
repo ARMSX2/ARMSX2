@@ -1,0 +1,8 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"dir":"rx","hex":"DE AD","note":"line noise, silently discarded"}
+{"dir":"rx","hex":"02 06 20 30 30 30 03 EA","note":"corrupted checksum"}
+{"dir":"tx","hex":"15","note":"NACK"}
+{"dir":"rx","hex":"02 06 20 30 30 30 03 15","note":"host retransmits"}
+{"dir":"tx","hex":"06","note":"ACK"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15"}

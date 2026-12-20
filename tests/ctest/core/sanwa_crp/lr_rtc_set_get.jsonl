@@ -1,0 +1,9 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"dir":"rx","hex":"02 12 E1 30 30 30 39 39 30 31 30 31 30 30 30 30 30 30 03 C0","note":"Set RTC (fixed E1 behavior)"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 E1 30 30 30 03 D4"}
+{"dir":"rx","hex":"02 06 F1 30 30 30 03 C4","note":"Get RTC"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 12 F1 30 30 30 39 39 30 31 30 31 30 30 30 30 30 30 03 D0","note":"set time + zero elapsed"}

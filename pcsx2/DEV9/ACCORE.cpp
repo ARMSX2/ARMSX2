@@ -8,6 +8,7 @@
 #include "DEV9.h"
 #include "IopDma.h"
 #include "ACCORE.h"
+#include "ACUART.h"
 #include "ACJV.h"
 #include "ACMACROS.h"
 #include "common/Console.h"
@@ -98,6 +99,7 @@ void ACCORE::Interrupt(u32 mem, u16 v) {
 		break;
 	case ACCORE_INTR_UART:
 		CLRB(INTR_REG, CAUS_UART);
+		ACUART::RefreshInterruptLine();
 		break;
 	default:
 		Console.Warning("ACCORE: unknown INTR write to: %08X", mem);
