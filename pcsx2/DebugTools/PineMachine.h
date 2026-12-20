@@ -14,7 +14,7 @@ namespace PineDebug
 {
 #ifdef ENABLE_PINE_DEBUGGER
 	inline constexpr std::string_view InspectionOperations[] = {
-		"info", "sample", "read", "translate", "registers", "disasm", "search", "symbols", "stack",
+		"info", "sample", "samplePoints", "read", "translate", "registers", "disasm", "search", "symbols", "stack",
 		"threads", "breakpoints", "assemble", "evaluate", "modules", "variables", "function", "readLocal", "moduleHistory"};
 
 	// Admission may run on a socket thread. The session checks i and n.

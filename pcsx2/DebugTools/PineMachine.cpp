@@ -317,6 +317,13 @@ namespace PineDebug
 		};
 		if (op == "pause" || op == "close" || op == "sample" || op == "info")
 			return fields({});
+		if (op == "samplePoints")
+		{
+			const bool continued = r.HasMember("publication");
+			return fields({"cpu", "offset", "limit"}, continued) && (r["cpu"] == "ee" || r["cpu"] == "iop") &&
+			       r["offset"].IsUint() && r["offset"].GetUint() < 256 && Count(r["limit"], 24) &&
+			       (continued ? r["offset"].GetUint() && Count(r["publication"], UINT32_MAX) : !r["offset"].GetUint());
+		}
 		if (!r.HasMember("at") || String(r["at"]).empty() || String(r["at"]).size() > 21)
 			return false;
 		if (ValidInspect(r))
@@ -614,10 +621,25 @@ namespace PineDebug
 			bool persistent;
 		};
 
+		struct PointList
+		{
+			BreakPointCpu cpu;
+			std::vector<BreakPoint> points;
+			std::vector<MemCheck> watches;
+		};
+
+		struct PointSample
+		{
+			u32 epoch, publication, frame;
+			u64 cycle;
+			PointList list;
+		};
+
 		struct Machine
 		{
 			u32 stop = 0;
 			u32 publication = 0;
+			std::optional<PointSample> point_sample;
 			bool owned = false;
 			bool changing_pause = false;
 			bool trial = false;
@@ -878,7 +900,10 @@ namespace PineDebug
 			auto& alloc = reply.GetAllocator();
 			Value caps(rapidjson::kArrayType);
 			for (const auto op : InspectionOperations)
-				caps.PushBack(reply.Str(op), alloc);
+			{
+				if (op != "samplePoints" || disposable)
+					caps.PushBack(reply.Str(op), alloc);
+			}
 			for (const char* cap : {"pause", "resume", "close", "read.sequence", "cycles64"})
 				caps.PushBack(reply.Str(cap), alloc);
 			if (Entry::Get())
@@ -1048,7 +1073,19 @@ namespace PineDebug
 			reply.AddMember("dropped", PinePoint::Dropped(), alloc);
 		}
 
-		void ListPoints(Reply& reply, BreakPointCpu cpu, u32 offset, u32 limit)
+		std::optional<PointList> CapturePoints(BreakPointCpu cpu)
+		{
+			if (CBreakPoints::GetNumBreakpoints() + CBreakPoints::GetNumMemchecks() > 256)
+				return {};
+			PointList list{cpu, CBreakPoints::GetBreakpoints(cpu, true), CBreakPoints::GetMemChecks(cpu)};
+			// GetNumBreakpoints excludes temporary points.
+			std::erase_if(list.points, [cpu](const BreakPoint& bp) { return bp.cpu != cpu; });
+			if (list.points.size() + list.watches.size() > 256)
+				return {};
+			return list;
+		}
+
+		void ListPoints(Reply& reply, const PointList& list, u32 offset, u32 limit)
 		{
 			auto& alloc = reply.GetAllocator();
 			u32 index = 0;
@@ -1076,10 +1113,8 @@ namespace PineDebug
 				if (point.pine && point.hasCond)
 					item.AddMember("condition", reply.Str(point.cond.expressionString), alloc);
 			};
-			for (const auto& bp : CBreakPoints::GetBreakpoints(cpu, true))
+			for (const auto& bp : list.points)
 			{
-				if (bp.cpu != cpu)
-					continue;
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(bp.addr)), alloc);
 				item.AddMember("enabled", bp.enabled, alloc);
@@ -1087,7 +1122,7 @@ namespace PineDebug
 				item.AddMember("temporary", bp.temporary, alloc);
 				append(points, item);
 			}
-			for (const auto& watch : CBreakPoints::GetMemChecks(cpu))
+			for (const auto& watch : list.watches)
 			{
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(watch.start)), alloc);
@@ -1107,6 +1142,42 @@ namespace PineDebug
 			reply.AddMember("more", index > offset + limit, alloc);
 			reply.AddMember("points", points, alloc);
 			reply.AddMember("watches", watches, alloc);
+		}
+
+		std::string SamplePoints(const Value& request)
+		{
+			if (ExecutionActive())
+				return ErrorReply("busy");
+			const auto cpu = request["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
+			const u32 offset = request["offset"].GetUint();
+			auto& sample = s_machine.point_sample;
+			if (!offset)
+			{
+				sample.reset();
+				if (s_machine.publication == UINT32_MAX)
+					return ErrorReply("quota");
+				IopThread::VmHold hold;
+				auto list = CapturePoints(cpu);
+				if (!list)
+					return ErrorReply("quota");
+				sample.emplace(PointSample{s_epoch, ++s_machine.publication,
+					s_machine.trial ? Run::Frame() : g_FrameCount, cpu == BREAKPOINT_EE ? cpuRegs.cycle : psxRegs.cycle,
+					std::move(*list)});
+			}
+			else if (!sample || sample->epoch != s_epoch || sample->list.cpu != cpu ||
+				sample->publication != request["publication"].GetUint() ||
+				offset > sample->list.points.size() + sample->list.watches.size())
+				return ErrorReply("stale");
+
+			Reply reply;
+			auto& alloc = reply.GetAllocator();
+			reply.Put("cpu", CpuName(cpu));
+			reply.AddMember("epoch", sample->epoch, alloc);
+			reply.AddMember("publication", sample->publication, alloc);
+			reply.AddMember("frame", sample->frame, alloc);
+			reply.Put("cycle", std::to_string(sample->cycle));
+			ListPoints(reply, sample->list, offset, request["limit"].GetUint());
+			return reply.Finish();
 		}
 
 		void Symbols(Reply& reply, DebugInterface& debug, Text query, u32 limit)
@@ -1269,9 +1340,10 @@ namespace PineDebug
 				PointLog(reply, request["offset"].GetUint(), request["limit"].GetUint());
 			else if (op == "breakpoints")
 			{
-				if (CBreakPoints::GetNumBreakpoints() + CBreakPoints::GetNumMemchecks() > 256)
+				const auto list = CapturePoints(cpu);
+				if (!list)
 					return ErrorReply("quota");
-				ListPoints(reply, cpu, request.HasMember("offset") ? request["offset"].GetUint() : 0,
+				ListPoints(reply, *list, request.HasMember("offset") ? request["offset"].GetUint() : 0,
 					request.HasMember("limit") ? request["limit"].GetUint() : 24);
 			}
 			else if (op == "threads")
@@ -2092,6 +2164,7 @@ namespace PineDebug
 
 	void Cleanup()
 	{
+		s_machine.point_sample.reset();
 		if (!Checkpoint::Input().empty())
 			s_suppress_persistence.store(true, std::memory_order_release);
 		if (s_machine.trial)
@@ -2134,7 +2207,10 @@ namespace PineDebug
 			IopThread::VmHold hold;
 			RemovePoints(false);
 		}
+		// A continuation carries only the publication number, so never recycle it across epochs.
+		const u32 publication = s_machine.publication;
 		s_machine = {};
+		s_machine.publication = publication;
 		s_suppress_persistence.store(false, std::memory_order_release);
 		if (s_epoch)
 			++s_epoch;
@@ -2168,6 +2244,8 @@ namespace PineDebug
 		}
 		if (!s_epoch || (!Stopped() && VMManager::GetState() != VMState::Running))
 			return ErrorReply("unavailable");
+		if (op == "samplePoints")
+			return disposable ? SamplePoints(r) : ErrorReply("denied");
 		if (op == "sample" || op == "info")
 		{
 			reply.AddMember("epoch", s_epoch, alloc);

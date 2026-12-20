@@ -52,6 +52,26 @@ namespace
 			EXPECT_FALSE(PineDebug::ValidRequest(Parse(request))) << request;
 	}
 
+	TEST(PineMachineSchema, PointSamplesBindContinuationToPublication)
+	{
+		const auto valid = [](const std::string& fields) {
+			return PineDebug::ValidRequest(Parse(R"({"op":"samplePoints",)" + fields + "}"));
+		};
+		EXPECT_TRUE(valid(R"("cpu":"ee","offset":0,"limit":24)"));
+		EXPECT_TRUE(valid(R"("cpu":"iop","offset":255,"limit":1,"publication":4294967295)"));
+		for (const auto* fields : {
+				 R"("cpu":"vu0","offset":0,"limit":1)",
+				 R"("cpu":"ee","offset":0,"limit":1,"at":"1.1")",
+				 R"("cpu":"ee","offset":0,"limit":0)",
+				 R"("cpu":"ee","offset":0,"limit":25)",
+				 R"("cpu":"ee","offset":0,"limit":1,"publication":1)",
+				 R"("cpu":"ee","offset":1,"limit":1)",
+				 R"("cpu":"ee","offset":1,"limit":1,"publication":0)",
+				 R"("cpu":"ee","offset":1,"limit":1,"publication":4294967296)",
+				 R"("cpu":"ee","offset":256,"limit":1,"publication":1)"})
+			EXPECT_FALSE(valid(fields)) << fields;
+	}
+
 	TEST(PineMachineSchema, HistoryOffsetsRequireAnObservedGeneration)
 	{
 		const auto valid = [](const std::string& query) {
@@ -760,6 +780,92 @@ namespace
 		ASSERT_TRUE(CheckEEDebugStop(cpuRegs.pc));
 		PineDebug::OnPauseChanged(true);
 		EXPECT_FALSE(CBreakPoints::IsTempBreakPoint(BREAKPOINT_EE, 0x24));
+	}
+
+	TEST_F(PineMachine, PointSampleFreezesBothListsWhileCountersAdvance)
+	{
+		Cpu = &intCpu;
+		cpuRegs.pc = 0x28;
+		const u32 store = 0xac020040;
+		std::memcpy(eeMem->Main + cpuRegs.pc, &store, sizeof(store));
+		ASSERT_TRUE(Send(R"("op":"breakpoint","n":1,"cpu":"ee","action":"add","addr":"00000024","continue":true,"log":true)")["ok"].GetBool());
+		ASSERT_TRUE(Send(R"("op":"watchpoint","n":2,"cpu":"ee","action":"add","access":"write","range":["ee.ram","00000040",4],"continue":true,"log":true)")["ok"].GetBool());
+		const auto stopped = Send(R"("op":"breakpoints","cpu":"ee")");
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		PineDebug::OnPauseChanged(false);
+		cpuRegs.cycle = UINT64_MAX;
+		const char* start = R"({"op":"samplePoints","cpu":"ee","offset":0,"limit":1})";
+		const auto first = Parse(PineDebug::Execute(start, true));
+		ASSERT_TRUE(first["ok"].GetBool());
+		EXPECT_FALSE(first.HasMember("at"));
+		EXPECT_EQ(first["cpu"], "ee");
+		EXPECT_EQ(first["cycle"], "18446744073709551615");
+		EXPECT_EQ(first["revision"], stopped["revision"]);
+		EXPECT_EQ(first["total"].GetUint(), 2u);
+		EXPECT_TRUE(first["more"].GetBool());
+		EXPECT_EQ(first["points"], stopped["points"]);
+		EXPECT_TRUE(first["watches"].Empty());
+		const auto next = [&](const char* cpu, u32 offset) {
+			return Parse(PineDebug::Execute(fmt::format(
+				R"({{"op":"samplePoints","cpu":"{}","offset":{},"limit":1,"publication":{}}})",
+				cpu, offset, first["publication"].GetUint()), true));
+		};
+		cpuRegs.cycle = 1;
+		EXPECT_FALSE(CheckEEDebugStop(cpuRegs.pc));
+		const auto sample = Parse(PineDebug::Execute(R"({"op":"sample"})", true));
+		EXPECT_GT(sample["publication"].GetUint(), first["publication"].GetUint());
+		EXPECT_EQ(next("iop", 1)["error"], "stale");
+		EXPECT_EQ(next("ee", 3)["error"], "stale");
+		const auto tail = next("ee", 1);
+		ASSERT_TRUE(tail["ok"].GetBool());
+		for (const char* key : {"epoch", "frame", "cycle", "cpu", "publication", "total", "revision"})
+			EXPECT_EQ(tail[key], first[key]) << key;
+		EXPECT_TRUE(tail["points"].Empty());
+		EXPECT_EQ(tail["watches"], stopped["watches"]);
+		EXPECT_FALSE(tail["more"].GetBool());
+		const auto fresh = Parse(PineDebug::Execute(R"({"op":"samplePoints","cpu":"ee","offset":0,"limit":2})", true));
+		ASSERT_TRUE(fresh["ok"].GetBool());
+		EXPECT_EQ(fresh["watches"][0]["hits"].GetUint(), 1u);
+		EXPECT_NE(fresh["revision"], first["revision"]);
+		EXPECT_EQ(next("ee", 1)["error"], "stale");
+		EXPECT_EQ(VMManager::GetState(), VMState::Running);
+	}
+
+	TEST_F(PineMachine, PointSamplesExpireOnCleanupAndReset)
+	{
+		const auto live = Parse(PineDebug::Describe(false));
+		for (const auto& cap : live["caps"].GetArray())
+			EXPECT_NE(cap, "samplePoints");
+		psxRegs.cycle = (u64{1} << 53) + 1;
+		const char* start = R"({"op":"samplePoints","cpu":"iop","offset":0,"limit":1})";
+		EXPECT_EQ(Parse(PineDebug::Execute(start, false))["error"], "denied");
+		const auto first = Parse(PineDebug::Execute(start, true));
+		ASSERT_TRUE(first["ok"].GetBool());
+		EXPECT_EQ(first["cycle"], "9007199254740993");
+		EXPECT_EQ(first["cpu"], "iop");
+		PineDebug::Reset();
+		ASSERT_TRUE(CBreakPoints::AddPinePoint(BREAKPOINT_IOP, 0x100, 0, MEMCHECK_INVALID, true));
+		const auto second = Parse(PineDebug::Execute(start, true));
+		CBreakPoints::RemovePinePoint(BREAKPOINT_IOP, 0x100, 0, true);
+		ASSERT_TRUE(second["ok"].GetBool());
+		EXPECT_NE(first["epoch"], second["epoch"]);
+		EXPECT_NE(first["publication"], second["publication"]);
+		const auto next = fmt::format(R"({{"op":"samplePoints","cpu":"iop","offset":1,"limit":1,"publication":{}}})",
+			second["publication"].GetUint());
+		EXPECT_TRUE(Parse(PineDebug::Execute(next, true))["ok"].GetBool());
+		PineDebug::Cleanup();
+		EXPECT_EQ(Parse(PineDebug::Execute(next, true))["error"], "stale");
+	}
+
+	TEST_F(PineMachine, TemporaryPointsCountTowardPublicationQuota)
+	{
+		m_ee.Reset = [] {};
+		for (u32 i = 1; i <= 257; ++i)
+			CBreakPoints::AddBreakPoint(BREAKPOINT_EE, i * 4, true);
+		const auto result = Parse(PineDebug::Execute(R"({"op":"samplePoints","cpu":"ee","offset":0,"limit":1})", true));
+		for (u32 i = 1; i <= 257; ++i)
+			CBreakPoints::RemoveBreakPoint(BREAKPOINT_EE, i * 4);
+		EXPECT_EQ(result["error"], "quota");
 	}
 
 	TEST_F(PineMachine, WatchConditionsAndHitCount)

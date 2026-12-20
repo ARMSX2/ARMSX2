@@ -238,6 +238,34 @@ namespace
 		EXPECT_EQ(access(path.c_str(), F_OK), 0);
 	}
 
+	TEST_F(PineSessionGrant, PointSamplingUsesSerializedInspectionWithoutConsumingControlNumber)
+	{
+		Provision(true);
+		const auto original = EmuConfig;
+		const ScopedGuard restore([&] { EmuConfig = original; });
+		EmuConfig.HostFs = false;
+		EmuConfig.AutosaveOnShutdown = false;
+		EmuConfig.AutosaveIntervalMinutes = 0;
+		EmuConfig.DEV9.HddEnable = false;
+		EmuConfig.DEV9.EthEnable = false;
+		for (auto& card : EmuConfig.Mcd)
+			card.Enabled = false;
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		const auto hello = Run(Hello());
+		Contains(hello, R"("mode":"debugger")");
+		Contains(hello, R"("samplePoints")");
+		Contains(Request(2, Hello()), R"("ok":true)");
+		auto pending = std::async(std::launch::async, [] { return Request(1, R"({"i":2,"op":"sample"})"); });
+		auto task = TakeTask();
+		Contains(Request(2, R"({"i":2,"op":"samplePoints","cpu":"ee","offset":0,"limit":1})"), "busy");
+		task();
+		Contains(pending.get(), R"("ok":true)");
+		const auto sample = Run(R"({"i":3,"op":"samplePoints","cpu":"ee","offset":0,"limit":1})");
+		Contains(sample, R"("ok":true)");
+		Contains(sample, R"("publication":)");
+		Contains(Run(R"({"i":4,"op":"close","n":1})"), R"("ok":true)");
+	}
+
 	TEST_F(PineSessionGrant, TranslationUsesTheLiveQueuedInspectionPath)
 	{
 		Connect();
