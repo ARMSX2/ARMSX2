@@ -5,6 +5,7 @@
 
 #include "Catalog/Json.h"
 #include "DebugTools/MipsAssembler.h"
+#include "IopMem.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
 #include "R5900OpcodeTables.h"
@@ -199,9 +200,56 @@ namespace PineDebug
 		return true;
 	}
 
+	// Only return a single contiguous extent of main RAM. Never invoke an MMIO handler.
+	std::optional<u32> TranslateRam(BreakPointCpu cpu, u32 address, u32 size)
+	{
+		if (size == 0 || u64(address) + size > (u64(1) << 32))
+			return {};
+		if (cpu == BREAKPOINT_IOP)
+		{
+			if (address >= 0x80000000 && address < 0xc0000000)
+				address &= 0x1fffffff;
+			if (!iopMem || !psxMemRLUT || u64(address) + size > 0x800000)
+				return {};
+			const u32 mask = Ps2MemSize::ExposedIopRam - 1;
+			const u32 base = address & mask;
+			if (base + size > Ps2MemSize::ExposedIopRam)
+				return {};
+			for (u32 page = address & ~0xffffu; page < address + size; page += 65536)
+			{
+				if (psxMemRLUT[page >> 16] != reinterpret_cast<uptr>(iopMem->Main + (page & mask)))
+					return {};
+			}
+			return base;
+		}
+
+		if (cpu != BREAKPOINT_EE || !eeMem || !vtlb_private::vtlbdata.vmap)
+			return {};
+		u32 base = 0;
+		for (u32 done = 0; done < size;)
+		{
+			const u32 va = address + done;
+			const auto page = vtlb_private::vtlbdata.vmap[va >> vtlb_private::VTLB_PAGE_BITS];
+			if (page.isHandler(va))
+				return {};
+			const uptr offset = page.assumePtr(va) - reinterpret_cast<uptr>(eeMem->Main);
+			if (offset >= Ps2MemSize::ExposedRam)
+				return {};
+			if (!done)
+			{
+				base = static_cast<u32>(offset);
+				if (size > Ps2MemSize::ExposedRam - base)
+					return {};
+			}
+			else if (offset != base + done)
+				return {};
+			done += std::min(size - done, vtlb_private::VTLB_PAGE_SIZE - (va & vtlb_private::VTLB_PAGE_MASK));
+		}
+		return base;
+	}
+
 	namespace
 	{
-
 		const u8* Physical(BreakPointCpu cpu, u32 address, u32 size)
 		{
 			const u64 end = u64(address) + size;
@@ -219,22 +267,8 @@ namespace PineDebug
 			while (size)
 			{
 				const u32 count = std::min(size, vtlb_private::VTLB_PAGE_SIZE - (addr & vtlb_private::VTLB_PAGE_MASK));
-				u32 physical = addr;
-				if (cpu == BREAKPOINT_EE)
-				{
-					if (!eeMem || !vtlb_private::vtlbdata.vmap)
-						return false;
-					const auto page = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
-					if (page.isHandler(addr))
-						return false;
-					const auto offset = page.assumePtr(addr) - reinterpret_cast<uptr>(eeMem->Main);
-					if (offset >= Ps2MemSize::ExposedRam)
-						return false;
-					physical = static_cast<u32>(offset);
-				}
-				else if (addr >= 0x80000000 && addr < 0xc0000000)
-					physical = addr & 0x1fffffff;
-				const auto* source = Physical(cpu, physical, count);
+				const auto physical = TranslateRam(cpu, addr, count);
+				const auto* source = physical ? Physical(cpu, *physical, count) : nullptr;
 				if (!source)
 					return false;
 				std::memcpy(bytes, source, count);

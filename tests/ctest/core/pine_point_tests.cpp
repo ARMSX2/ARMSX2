@@ -4,6 +4,7 @@
 #include "Catalog/Json.h"
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PinePoint.h"
+#include "IopMem.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
 
@@ -262,6 +263,9 @@ namespace
 		auto* const saved = iopMem;
 		const u32 saved_sp = psxRegs.GPR.r[29];
 		iopMem = new IopVM_MemoryAllocMess;
+		const auto* old_map = psxMemRLUT;
+		const uptr pages[128] = {reinterpret_cast<uptr>(iopMem->Main)};
+		psxMemRLUT = pages;
 		psxRegs.GPR.r[29] = data;
 		const u32 word = 0x12345678;
 		std::memcpy(iopMem->Main + data, &word, sizeof(word));
@@ -272,6 +276,7 @@ namespace
 		psxRegs.GPR.r[29] = 0x1f801000;
 		EXPECT_TRUE(CBreakPoints::HandleBreakpointHit(BREAKPOINT_IOP, pc));
 		psxRegs.GPR.r[29] = saved_sp;
+		psxMemRLUT = old_map;
 		delete iopMem;
 		iopMem = saved;
 		ASSERT_TRUE(added);

@@ -412,6 +412,9 @@ namespace PineDebug
 			       r["offset"].GetUint() <= 256 && Count(r["limit"], 24);
 		if (op == "registers" || op == "stack" || op == "threads" || op == "breakpoints")
 			return fields({"at", "cpu"});
+		if (op == "translate")
+			return fields({"at", "cpu", "addr", "size"}) && Hex(r["addr"], 8) && Count(r["size"], 4 * 1024 * 1024) &&
+			       u64(Address(r["addr"])) + r["size"].GetUint() <= (u64(1) << 32);
 		if (op == "disasm")
 			return fields({"at", "cpu", "addr", "count"}) && Hex(r["addr"], 8) &&
 			       (Address(r["addr"]) % 4 == 0) && Count(r["count"], 128);
@@ -606,19 +609,8 @@ namespace PineDebug
 		{
 			if (address % 4)
 				return nullptr;
-			if (cpu == BREAKPOINT_IOP)
-			{
-				if (address >= 0x80000000 && address < 0xc0000000)
-					address &= 0x1fffffff;
-				return Ram(cpu, address, 4);
-			}
-			if (!eeMem || !vtlb_private::vtlbdata.vmap)
-				return nullptr;
-			const auto page = vtlb_private::vtlbdata.vmap[address >> vtlb_private::VTLB_PAGE_BITS];
-			if (page.isHandler(address))
-				return nullptr;
-			const uptr offset = page.assumePtr(address) - reinterpret_cast<uptr>(eeMem->Main);
-			return offset < Ps2MemSize::ExposedRam ? Ram(cpu, static_cast<u32>(offset), 4) : nullptr;
+			const auto offset = TranslateRam(cpu, address, 4);
+			return offset ? Ram(cpu, *offset, 4) : nullptr;
 		}
 
 		template <typename Interface>
@@ -834,7 +826,7 @@ namespace PineDebug
 			Value caps(rapidjson::kArrayType);
 			for (const char* cap : {"info", "sample", "read", "registers", "disasm", "search", "symbols", "stack",
 					 "threads", "breakpoints", "pause", "resume", "close", "assemble", "evaluate", "modules", "variables",
-					 "function", "readLocal", "read.sequence"})
+					 "function", "readLocal", "read.sequence", "translate"})
 				caps.PushBack(reply.Str(cap), alloc);
 			if (Entry::Get())
 				caps.PushBack("entry", alloc);
@@ -1158,6 +1150,16 @@ namespace PineDebug
 				}
 				reply.AddMember("matches", matches, alloc);
 				reply.AddMember("more", pos != Text::npos, alloc);
+			}
+			else if (op == "translate")
+			{
+				const u32 size = request["size"].GetUint();
+				const auto offset = TranslateRam(cpu, Address(request["addr"]), size);
+				if (!offset)
+					return ErrorReply("unmapped");
+				reply.Put("space", cpu == BREAKPOINT_EE ? "ee.ram" : "iop.ram");
+				reply.Put("addr", Word(*offset));
+				reply.AddMember("size", size, alloc);
 			}
 			else if (op == "disasm")
 			{

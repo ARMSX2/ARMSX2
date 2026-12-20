@@ -33,6 +33,9 @@ namespace
 		for (const auto* request : {
 				 R"({"op":"pause","at":"1.2"})",
 				 R"({"op":"sample","cpu":"ee"})",
+				 R"({"op":"translate","at":"1.2","cpu":"ee","addr":"00000000","size":0})",
+				 R"({"op":"translate","at":"1.2","cpu":"ee","addr":"00000000","size":4194305})",
+				 R"({"op":"translate","at":"1.2","cpu":"ee","addr":"ffffffff","size":2})",
 				 R"({"op":"registers","at":"1.2","cpu":"vu0"})",
 				 R"({"op":"read","at":"1.2","ranges":[]})",
 				 R"({"op":"read","at":"1.2","ranges":[["ee.ram","ffffffff",2]]})",
@@ -179,6 +182,40 @@ namespace
 			return Parse(PineDebug::Execute("{\"at\":\"" + m_at + "\"," + fields + "}", disposable));
 		}
 	};
+
+	TEST_F(PineMachine, ResolvesContiguousVirtualRamAtOneStop)
+	{
+		using Page = vtlb_private::VTLBVirtual;
+		const auto ee = R"("op":"translate","cpu":"ee","addr":"80000ffe","size":4)";
+		const auto iop = R"("op":"translate","cpu":"iop","addr":"a0200020","size":4)";
+		ASSERT_TRUE(PineDebug::ValidRequest(Parse(std::string(R"({"at":"1.1",)") + ee + "}")));
+		s_pages[0x80000] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main + 4096), 0x80000000);
+		s_pages[0x80001] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main + 8192), 0x80001000);
+		auto reply = Send(ee, false);
+		s_pages[0x80001] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0x80001000);
+		auto hole = Send(ee);
+		s_pages[0x80000] = {};
+		s_pages[0x80001] = {};
+		ASSERT_TRUE(reply["ok"].GetBool());
+		EXPECT_EQ(reply["addr"], "00001ffe");
+		EXPECT_EQ(reply["space"], "ee.ram");
+		EXPECT_EQ(reply["size"].GetUint(), 4u);
+		EXPECT_EQ(hole["error"], "unmapped");
+		EXPECT_EQ(Send(R"("op":"translate","cpu":"ee","addr":"10000000","size":1)")["error"], "unmapped");
+		EXPECT_EQ(Send(iop)["error"], "unmapped");
+		s_iop_pages[0x20] = s_iop_pages[0];
+		s_iop_pages[0x1f] = s_iop_pages[0] + 0x1f0000;
+		reply = Send(iop, false);
+		auto seam = Send(R"("op":"translate","cpu":"iop","addr":"801fffff","size":2)");
+		s_iop_pages[0x20] = s_iop_pages[0x1f] = 0;
+		ASSERT_TRUE(reply["ok"].GetBool());
+		EXPECT_EQ(reply["space"], "iop.ram");
+		EXPECT_EQ(reply["addr"], "00000020");
+		EXPECT_EQ(seam["error"], "unmapped");
+		EXPECT_EQ(Send(R"("op":"translate","cpu":"iop","addr":"bf801000","size":1)")["error"], "unmapped");
+		PineDebug::OnPauseChanged(true);
+		EXPECT_EQ(Send(iop)["error"], "stale");
+	}
 
 	TEST_F(PineMachine, PhysicalReadsSearchAndDisassembly)
 	{

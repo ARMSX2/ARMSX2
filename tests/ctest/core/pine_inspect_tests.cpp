@@ -5,6 +5,7 @@
 #include "DebugTools/PineInspect.h"
 #include "DebugTools/DebugInterface.h"
 #include "DebugTools/SymbolGuardian.h"
+#include "IopMem.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
 #include "VMManager.h"
@@ -59,6 +60,8 @@ namespace
 	{
 	protected:
 		const VMState m_state = VMManager::GetState();
+		const uptr* const m_map = psxMemRLUT;
+		uptr m_pages[128] = {};
 		IopVM_MemoryAllocMess* const m_memory = iopMem;
 		const u32 m_modules = CurrentBiosInformation.iopModListAddr;
 		const u32 m_reg = psxRegs.GPR.r[2];
@@ -70,6 +73,8 @@ namespace
 		{
 			VMManager::Internal::SetStateForTests(VMState::Paused);
 			iopMem = new IopVM_MemoryAllocMess;
+			m_pages[0] = reinterpret_cast<uptr>(iopMem->Main);
+			psxMemRLUT = m_pages;
 			std::memset(iopMem->Main, 0, 4096);
 			psxRegs.pc = 0x108;
 			psxRegs.GPR.r[2] = 0x12345678;
@@ -86,6 +91,7 @@ namespace
 					db.destroy_marked_symbols();
 				});
 			}
+			psxMemRLUT = m_map;
 			delete iopMem;
 			iopMem = m_memory;
 			psxRegs.pc = m_pc;

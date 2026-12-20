@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DebugTools/DebugInterface.h"
 #include "rapidjson/fwd.h"
 
 #include <cstdint>
@@ -11,10 +12,9 @@
 #include <string>
 #include <string_view>
 
-class DebugInterface;
-
 namespace PineDebug
 {
+	std::optional<uint32_t> TranslateRam(BreakPointCpu cpu, uint32_t address, uint32_t size);
 	std::optional<uint64_t> EvaluateCondition(DebugInterface& cpu, std::string_view expression);
 
 	// Memory hits supply the observed virtual address. Execution hits decode the instruction at pc.
