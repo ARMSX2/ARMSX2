@@ -27,12 +27,13 @@ namespace PineDebug
 
 	struct PointExpression
 	{
-		std::function<std::optional<uint64_t>(DebugInterface&, uint32_t, PointAccess)> run;
+		std::function<std::optional<uint64_t>(DebugInterface&, uint32_t, PointAccess, bool&)> run;
 
 		explicit operator bool() const { return static_cast<bool>(run); }
 		std::optional<uint64_t> operator()(DebugInterface& cpu, uint32_t pc, PointAccess access = {}) const
 		{
-			return run(cpu, pc, access);
+			bool floating = false;
+			return run(cpu, pc, access, floating);
 		}
 	};
 

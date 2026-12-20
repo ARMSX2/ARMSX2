@@ -995,12 +995,19 @@ namespace PineDebug
 						item.AddMember("new", reply.Str(StringUtil::EncodeHex(row.after.data(), row.size)), alloc);
 					}
 				}
-				for (const auto& value : row.values)
+				Value kinds(rapidjson::kArrayType);
+				for (size_t field = 0; field < row.values.size(); ++field)
+				{
+					const auto& value = row.values[field];
 					values.PushBack(value ? reply.Str(fmt::format("{:016x}", *value)) : reply.Str("unavailable"), alloc);
+					kinds.PushBack(reply.Str(!value ? "unavailable" : (row.floating & (1u << field)) ? "f64" : "u64"), alloc);
+				}
+				item.AddMember("kinds", kinds, alloc);
 				item.AddMember("values", values, alloc);
 				page.PushBack(item, alloc);
 			}
 			reply.AddMember("rows", page, alloc);
+			reply.AddMember("offset", offset, alloc);
 			reply.AddMember("total", static_cast<u32>(rows.size()), alloc);
 			reply.AddMember("dropped", PinePoint::Dropped(), alloc);
 		}
@@ -1009,6 +1016,13 @@ namespace PineDebug
 		{
 			auto& alloc = reply.GetAllocator();
 			u32 index = 0;
+			SHA256Digest revision;
+			auto append = [&](Value& page, Value& item) {
+				// Every page covers the complete set, including counters and off-page edits.
+				revision.Update(Catalog::JsonToString(item));
+				if (index++ - offset < limit)
+					page.PushBack(item, alloc);
+			};
 			Value points(rapidjson::kArrayType), watches(rapidjson::kArrayType);
 			auto details = [&](Value& item, const auto& point) {
 				item.AddMember("owned", point.pine, alloc);
@@ -1028,19 +1042,17 @@ namespace PineDebug
 			};
 			for (const auto& bp : CBreakPoints::GetBreakpoints(cpu, true))
 			{
-				if (bp.cpu != cpu || index++ - offset >= limit)
+				if (bp.cpu != cpu)
 					continue;
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(bp.addr)), alloc);
 				item.AddMember("enabled", bp.enabled, alloc);
 				details(item, bp);
 				item.AddMember("temporary", bp.temporary, alloc);
-				points.PushBack(item, alloc);
+				append(points, item);
 			}
 			for (const auto& watch : CBreakPoints::GetMemChecks(cpu))
 			{
-				if (index++ - offset >= limit)
-					continue;
 				Value item(rapidjson::kObjectType);
 				item.AddMember("addr", reply.Str(Word(watch.start)), alloc);
 				item.AddMember("size", watch.end - watch.start, alloc);
@@ -1050,9 +1062,11 @@ namespace PineDebug
 				item.AddMember("access", reply.Str(watch.memCond == MEMCHECK_WRITE ? "write" : watch.memCond == MEMCHECK_READ ? "read" :
 																																"both"),
 					alloc);
-				watches.PushBack(item, alloc);
+				append(watches, item);
 			}
 			reply.AddMember("total", index, alloc);
+			reply.AddMember("offset", offset, alloc);
+			reply.Put("revision", revision.FinalHex());
 			reply.AddMember("more", index > offset + limit, alloc);
 			reply.AddMember("points", points, alloc);
 			reply.AddMember("watches", watches, alloc);

@@ -1284,12 +1284,13 @@ namespace PineDebug
 		});
 		if (code.empty() || (!needs_access && !Run(cpu, cpu.getPC(), code)))
 			return {};
-		return {[code = std::move(code), type = cpu.getCpuType()](DebugInterface& debug, u32 pc, PointAccess access) -> std::optional<u64> {
+		return {[code = std::move(code), type = cpu.getCpuType()](DebugInterface& debug, u32 pc, PointAccess access, bool& floating) -> std::optional<u64> {
 			if (debug.getCpuType() != type)
 				return {};
 			const auto value = Run(debug, pc, code, access);
 			if (!value)
 				return {};
+			floating = value->floating;
 			return value->bits;
 		}};
 	}

@@ -283,6 +283,7 @@ namespace PinePoint
 
 		bool fault = !match;
 		std::array<std::optional<u64>, MAX_FIELDS> operands;
+		u32 floating = 0;
 		size_t count = 0;
 		if (match)
 		{
@@ -292,8 +293,12 @@ namespace PinePoint
 			{
 				for (const auto& field : program->fields)
 				{
-					auto& value = operands[count++];
-					value = field(cpu, pc, operand);
+					bool is_float = false;
+					auto& value = operands[count];
+					value = field.run(cpu, pc, operand, is_float);
+					if (is_float)
+						floating |= 1u << count;
+					++count;
 					fault |= !value.has_value();
 				}
 			}
@@ -311,6 +316,7 @@ namespace PinePoint
 				cycle, point.cpu, access, fault, point.logFormat, {}};
 			row.va = va;
 			row.values.assign(operands.begin(), operands.begin() + count);
+			row.floating = floating;
 			if (store)
 			{
 				row.committed = true;

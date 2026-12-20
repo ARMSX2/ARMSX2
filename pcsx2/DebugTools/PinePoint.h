@@ -20,6 +20,7 @@ namespace PinePoint
 		bool predicateFault;
 		std::string format;
 		std::vector<std::optional<u64>> values;
+		u32 floating = 0;
 		u32 va = 0;
 		bool committed = false;
 		std::array<u8, 16> before{}, after{};
