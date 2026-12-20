@@ -4191,7 +4191,8 @@ void GSState::FlushPrim()
 
 	if (PineDraw::Active()) [[unlikely]]
 	{
-		PineDraw::Draw(s_n, g_perfmon.GetFrame(), s_transfer_n, PRIM->U32[0], m_index->tail, m_context);
+		PineDraw::Draw(s_n, g_perfmon.GetFrame(), s_transfer_n, PRIM->U32[0], m_index->tail, m_context,
+			m_index->buff, m_vertex->buff, m_vertex->maxcount + 3);
 		if (PineDraw::Selected())
 			PineDraw::Transfer(*this);
 	}
@@ -5326,6 +5327,10 @@ void GSState::Transfer(const u8* mem, u32 size)
 	const u8* start = mem;
 
 	GIFPath& path = m_path[index];
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineDraw::Active()) [[unlikely]]
+		PineDraw::Stream(index, mem, size * 16);
+#endif
 	const bool recording = PinePacket::Active();
 	// For source capture, use the per-register loop for the whole packed
 	// fragment, including a partial first loop. Each kick then has its payload.

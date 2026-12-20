@@ -373,7 +373,8 @@ namespace PineDebug
 		if (op == "run")
 		{
 			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots") +
-					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw") + r.HasMember("sources") + r.HasMember("omitDraw") + r.HasMember("omitGroup")) ||
+					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw") + r.HasMember("sources") + r.HasMember("omitDraw") + r.HasMember("omitGroup") +
+					r.HasMember("series") + r.HasMember("traceSites")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -420,6 +421,24 @@ namespace PineDebug
 							return false;
 				}
 			}
+			if (r.HasMember("traceSites"))
+			{
+				const auto& sites = r["traceSites"];
+				if (!r.HasMember("channels") || !sites.IsArray() || sites.Empty() || sites.Size() > 64)
+					return false;
+				bool ee = false;
+				for (const auto& name : r["channels"].GetArray())
+					ee |= name == "ee.r5900" || name == "ee.cop1";
+				if (!ee)
+					return false;
+				u32 next = 0;
+				for (const auto& site : sites.GetArray())
+				{
+					if (!site.IsUint() || (site.GetUint() & 3) || site.GetUint() < next || site.GetUint() >= 0x2000000)
+						return false;
+					next = site.GetUint() + 4;
+				}
+			}
 			if (r.HasMember("shots"))
 			{
 				const auto& shots = r["shots"];
@@ -453,6 +472,45 @@ namespace PineDebug
 			if (r.HasMember("sources") && (!r["sources"].IsTrue() || !r.HasMember("packets") ||
 				r["packets"][0].GetUint() != 0))
 				return false;
+			if (r.HasMember("series"))
+			{
+				const bool omit = r.HasMember("omitGroup");
+				if (!fields({"at", "frames", "ms", "packets", "sources", "shots", "draw", "series"}, omit) ||
+					(omit && !r["omitGroup"].IsTrue()) || !r["series"].IsArray())
+					return false;
+				const auto& w = r["draw"];
+				const u32 frames = r["frames"].GetUint(), detail = r["packets"][1].GetUint();
+				const u32 start = w[2].GetUint(), count = w[1].GetUint();
+				if (start >= detail || detail > 4 || frames < start + 2 || count < 2 ||
+					w[3].GetUint() != 1 || w[4].Size() != 1 || w[4][0] != "state" ||
+					r["shots"].Size() < detail || (frames <= PineImage::MAX_SHOTS && r["shots"].Size() != frames))
+					return false;
+				for (u32 i = 0; i < detail; ++i)
+					if (r["shots"][i].GetUint() != i)
+						return false;
+				if (!omit)
+					return r["series"].Empty();
+				u32 field = 0;
+				u64 next = 1;
+				for (const auto& block : r["series"].GetArray())
+				{
+					if (!block.IsArray() || field >= frames || block.Size() != std::min(128u, frames - field))
+						return false;
+					for (const auto& item : block.GetArray())
+					{
+						if (!item.IsUint())
+							return false;
+						const u64 first = item.GetUint();
+						if ((field < start && first) || (field == start && first != u64(w[0].GetUint()) + 1) ||
+							(first && (first < next || first + count - 1 > UINT32_MAX)))
+							return false;
+						if (first)
+							next = first + count;
+						++field;
+					}
+				}
+				return field == frames;
+			}
 			if (r.HasMember("omitGroup"))
 			{
 				if (!fields({"at", "frames", "ms", "packets", "sources", "shots", "draw", "omitGroup"}) ||
@@ -987,7 +1045,7 @@ namespace PineDebug
 						}
 						reply.AddMember("channels", channels, alloc);
 						if (available)
-							caps.PushBack("trace", alloc);
+							caps.PushBack("trace", alloc).PushBack("traceSites", alloc);
 					}
 					if (PineDraw::Supported())
 						caps.PushBack("draw", alloc);
@@ -1001,7 +1059,7 @@ namespace PineDebug
 						{
 							caps.PushBack("sources", alloc);
 							if (PineDraw::CanOmit() && PineImage::Supported() && !Checkpoint::Input().empty())
-								caps.PushBack("omitDraw", alloc).PushBack("omitGroup", alloc);
+								caps.PushBack("omitDraw", alloc).PushBack("omitGroup", alloc).PushBack("series", alloc);
 						}
 					}
 					for (const char* cap : {"run", "scan", "stat", "get"})

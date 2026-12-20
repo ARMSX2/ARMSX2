@@ -168,6 +168,9 @@ namespace PineDebug::Run
 			}
 			draw.AddMember("products", products, a);
 			doc.AddMember("draw", draw, a);
+			if (doc["request"].HasMember("series") &&
+				!job.evidence->Add("series", 0, "events", std::move(capture.series)))
+				return false;
 			return capture.complete;
 		}
 
@@ -541,7 +544,7 @@ namespace PineDebug::Run
 		if (job->packets && !PinePacket::Supported())
 			return "unsupported";
 		const bool omit = request.HasMember("omitDraw") || request.HasMember("omitGroup");
-		if (omit && (!PineDraw::CanOmit() || origin.load.empty() || !origin.edit.empty() || s_frame != 0))
+		if ((omit || request.HasMember("series")) && (!PineDraw::CanOmit() || origin.load.empty() || !origin.edit.empty() || s_frame != 0))
 			return "unsupported";
 		PinePacket::Limits packet_limits{};
 		packet_limits.sources = request.HasMember("sources");
@@ -676,7 +679,29 @@ namespace PineDebug::Run
 			}
 			if (job->packets && !PinePacket::Begin(request["packets"][0].GetUint(), request["packets"][1].GetUint(), packet_limits))
 				return false;
-			return !job->trace || PineTrace::Begin(channels, trace_limit);
+			if (request.HasMember("series"))
+			{
+				std::vector<u32> schedule;
+				for (const auto& block : request["series"].GetArray())
+					for (const auto& item : block.GetArray())
+						schedule.push_back(item.GetUint());
+				if (!PineDraw::BeginSeries(frames, schedule))
+					return false;
+			}
+			if (job->trace && !PineTrace::Begin(channels, trace_limit))
+				return false;
+			if (request.HasMember("traceSites"))
+			{
+				std::vector<u32> sites;
+				for (const auto& site : request["traceSites"].GetArray())
+					sites.push_back(site.GetUint());
+				if (!PineTrace::SetSites(sites))
+				{
+					PineTrace::Reset();
+					return false;
+				}
+			}
+			return true;
 		};
 		if (!arm())
 		{

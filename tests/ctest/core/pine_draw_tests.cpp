@@ -6,6 +6,7 @@
 #include "gs/gs_write_stamp_drivers.h"
 
 #include "GS/GSDrawingContext.h"
+#include "GS/Renderers/Common/GSVertex.h"
 #include "GS/Renderers/Common/GSDevice.h"
 
 #include <gtest/gtest.h>
@@ -90,6 +91,39 @@ namespace
 			auto capture = End();
 			EXPECT_EQ(capture.complete, mode == 0);
 			EXPECT_EQ(capture.omitted, mode == 0 ? 6u : UINT64_MAX);
+		}
+	}
+
+	TEST_F(PineDrawTest, SeriesBindsSubmittedMembersAndFieldOrder)
+	{
+		constexpr std::string_view names[]{"state"};
+		constexpr u32 schedule[] = {0, 3, 6};
+		constexpr u16 indices[]{0, 1, 2};
+		GSVertex vertices[3]{};
+		GSDrawingContext context{};
+		for (u32 fault = 0; fault <= 3; ++fault)
+		{
+			ASSERT_TRUE(Internal::Begin({2, 2, 1, 1, true}, names, 8192, 9, 0, 1, false));
+			ASSERT_TRUE(BeginSeries(3, schedule));
+			Field(10, 0, 1);
+			for (u32 first : {3u, 6u})
+			{
+				Stream(1, vertices, sizeof(vertices));
+				for (u32 i = first; i <= first + 1; ++i)
+				{
+					const u32 prim = fault == 1 && i == 6 ? 0 : 4;
+					Draw(9 + i, 0, 1, prim, 3, &context, indices, vertices, 3);
+					if (fault != 2 || i != 7)
+						EXPECT_EQ(OmitSubmission(9 + i), fault != 1 || i < 6);
+					if (fault == 3 && i == 7)
+						EXPECT_FALSE(OmitSubmission(9 + i));
+					FinishDraw();
+				}
+				Field(10 + first, 0, 1);
+			}
+			const auto result = End();
+			EXPECT_EQ(result.complete, fault == 0);
+			EXPECT_FALSE(result.series.empty());
 		}
 	}
 

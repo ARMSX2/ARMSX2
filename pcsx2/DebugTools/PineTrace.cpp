@@ -124,6 +124,8 @@ namespace PineTrace
 		std::mutex s_mutex;
 		std::thread::id s_owner;
 		u32 s_ticket = 0;
+		std::array<u32, 64> s_site_storage;
+		std::span<const u32> s_sites;
 
 		std::atomic<u32>& Subscription(const Source& src)
 		{
@@ -414,17 +416,49 @@ namespace PineTrace
 		}
 	}
 
-	bool ObserveEE(u32 word)
+	bool EEUnfiltered()
 	{
-		return (ee_mask & InstructionClass(word)) != 0;
+		return EEInstructions() && s_sites.empty();
+	}
+
+	bool HasEESites(u32 start, u32 end)
+	{
+		const auto site = std::lower_bound(s_sites.begin(), s_sites.end(), start);
+		return site != s_sites.end() && *site < end;
+	}
+
+	bool ObserveEE(u32 pc, u32 word)
+	{
+		return (ee_mask & InstructionClass(word)) && (s_sites.empty() || HasEESites(pc, pc + 1));
+	}
+
+	static void RenderSite(Event& event, u32 word)
+	{
+		const auto reg = [](u32 index) { return cpuRegs.GPR.r[index].UL[0]; };
+		const u32 rs = reg((word >> 21) & 31);
+		const u32 rt = (word >> 16) & 31;
+		const u32 op = word >> 26;
+		char store[32]{};
+		if (op == 0x2b || op == 0x39) // SW or SWC1
+		{
+			const u32 address = rs + static_cast<s16>(word);
+			if (op == 0x39)
+				std::snprintf(store, sizeof(store), " addr=%08x fpr=%08x", address, fpuRegs.fpr[rt].Word());
+			else
+				std::snprintf(store, sizeof(store), " addr=%08x", address);
+		}
+		std::snprintf(event.text, sizeof(event.text),
+			"instruction %08x %.16s rs=%08x rt=%08x r2=%08x r4=%08x r5=%08x r6=%08x r7=%08x"
+			" r16=%08x r17=%08x r18=%08x r29=%08x r31=%08x%s",
+			word, R5900::GetInstruction(word).Name, rs, reg(rt), reg(2), reg(4), reg(5), reg(6), reg(7),
+			reg(16), reg(17), reg(18), reg(29), reg(31), store);
 	}
 
 	void EEIssue(u32 pc, u32 word)
 	{
-		const u8 type = InstructionClass(word);
-		if (!(type & ee_mask))
+		if (!ObserveEE(pc, word))
 			return;
-		const auto& source = type == 1 ? s_core : s_cop1;
+		const auto& source = InstructionClass(word) == 1 ? s_core : s_cop1;
 		std::lock_guard lock(s_mutex);
 		const u32 ticket = source.load(std::memory_order_relaxed);
 		if (!ticket || std::this_thread::get_id() != s_owner)
@@ -432,6 +466,8 @@ namespace PineTrace
 		if (Event* event = Reserve(ticket - s_ticket))
 		{
 			event->pc = pc;
+			if (!s_sites.empty())
+				return RenderSite(*event, word);
 			std::snprintf(event->text, sizeof(event->text), "instruction %08x %.16s", word,
 				R5900::GetInstruction(word).Name);
 		}
@@ -542,6 +578,33 @@ namespace PineTrace
 #endif
 	}
 
+	u32 IssueThrough()
+	{
+#ifdef PCSX2_DEVBUILD
+		std::lock_guard lock(s_mutex);
+		if (std::this_thread::get_id() == s_owner && !s_sites.empty())
+			return s_size;
+#endif
+		return UINT32_MAX;
+	}
+
+	bool SetSites(std::span<const u32> sites)
+	{
+#ifdef PCSX2_DEVBUILD
+		if (!EEUnfiltered() || std::this_thread::get_id() != s_owner ||
+			sites.empty() || sites.size() > s_site_storage.size())
+			return false;
+		for (size_t i = 0; i < sites.size(); ++i)
+			if ((sites[i] & 3) || sites[i] >= 0x02000000 || (i && sites[i] <= sites[i - 1]))
+				return false;
+		std::copy(sites.begin(), sites.end(), s_site_storage.begin());
+		s_sites = std::span(s_site_storage).first(sites.size());
+		return true;
+#else
+		return false;
+#endif
+	}
+
 	bool Active()
 	{
 		return s_active;
@@ -554,6 +617,7 @@ namespace PineTrace
 			return;
 		std::lock_guard lock(s_mutex);
 		ee_mask = 0;
+		s_sites = {};
 		for (size_t i = 0; i < std::size(s_lines); ++i)
 		{
 			s_chunks[i].Finish("end");

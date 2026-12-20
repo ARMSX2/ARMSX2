@@ -242,8 +242,12 @@ static u32 s_branchTo;
 static bool s_branchLoopable;
 static bool s_nBlockFF;
 
-// Exposed for the LDL/LDR fusion in recVTLB-arm64.cpp (same-block partner check).
-u32 recCurrentBlockEndPC() { return s_nEndBlock; }
+// Shift and unaligned load fusion must leave a selected second instruction
+// with its own input registers. Treat it as a boundary only for pair lookup.
+u32 recCurrentBlockEndPC()
+{
+	return PineTrace::EEInstructions() && PineTrace::HasEESites(pc, pc + 4) ? pc : s_nEndBlock;
+}
 
 static BlockLut recLutReserve_RAM;
 static DynamicHeapArray<BASEBLOCK, 4096> recLutUnmapped;
@@ -3860,14 +3864,15 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	if (PineCode::Active())
 		emitCodeIssue(delayslot ? pc : pc - 4, cpuRegs.code, delayslot);
 #ifdef PCSX2_DEVBUILD
-	if (PineTrace::EEInstructions() && PineTrace::ObserveEE(cpuRegs.code))
+	const u32 issue_pc = delayslot ? pc : pc - 4;
+	if (PineTrace::EEInstructions() && PineTrace::ObserveEE(issue_pc, cpuRegs.code))
 	{
 		// Record the dispatched instruction, including a taken slot. The
 		// architectural PC can still hold the preceding block's exit here.
 		iFlushCall(FLUSH_EVERYTHING | FLUSH_CONST_KEEP);
 		armFlushEEGPRPins();
 		armFlushCycleDelta();
-		armAsm->Mov(RWARG1, delayslot ? pc : pc - 4);
+		armAsm->Mov(RWARG1, issue_pc);
 		armAsm->Mov(RWARG2, cpuRegs.code);
 		armEmitCall(reinterpret_cast<const void*>(&PineTrace::EEIssue));
 		armReloadEEClobberedPins();
@@ -3979,7 +3984,8 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 // of JALR's link register after the link write.
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 {
-	if (s_stepping || PineCode::Active() || PineTrace::EEInstructions() || g_recompilingDelaySlot)
+	if (s_stepping || PineCode::Active() || g_recompilingDelaySlot ||
+		PineTrace::EEUnfiltered() || (PineTrace::EEInstructions() && PineTrace::HasEESites(pc, pc + 4)))
 		return false;
 
 	const u32 opcode_encoded = memRead32(pc);
@@ -5652,7 +5658,7 @@ static void recRecompile(const u32 startpc)
 		s_singleUseBlock = startpc;
 	const bool guarded = s_stepping || PineRetire::Guarded() || PineCode::Active();
 	s_changeWatch = CBreakPoints::GetNumMemchecks() && CBreakPoints::HasPineChanges(BREAKPOINT_EE);
-	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEInstructions();
+	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEUnfiltered();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
 	s_retireAtExit = s_stepping;
 #else
@@ -6035,7 +6041,9 @@ StartRecomp:
 	// NOP-only scan never matched. The last-pair skip (i == s_nEndBlock - 8)
 	// excludes the backward branch + its delay slot.
 	s_nBlockFF = false;
-	if (!s_observing && !has_probe && s_branchTo == startpc)
+	const bool site_loop = PineTrace::EEInstructions() && PineTrace::HasEESites(startpc, s_nEndBlock);
+	const bool observed_loop = s_observing || has_probe || site_loop;
+	if (!observed_loop && s_branchTo == startpc)
 	{
 		s_nBlockFF = true;
 
@@ -6204,8 +6212,8 @@ StartRecomp:
 	// Require timeout_reg >= 0 (actually found an addiu) to avoid matching all-nop blocks
 	// Skip-MPEG speedhack fires first (short-circuits the timeout-loop check, as
 	// in x86); both emit a complete self-contained block + set g_branch/pc.
-	const bool doRecompilation = !skipMPEG_By_Pattern(startpc) &&
-		!recSkipTimeoutLoop(timeout_reg, is_timeout_loop && timeout_reg >= 0 && timeout_has_bne);
+	const bool doRecompilation = (site_loop || !skipMPEG_By_Pattern(startpc)) &&
+		!recSkipTimeoutLoop(timeout_reg, !site_loop && is_timeout_loop && timeout_reg >= 0 && timeout_has_bne);
 
 	// Code generation (forward pass)
 	if (doRecompilation)
@@ -6228,7 +6236,7 @@ StartRecomp:
 		// SetBranchBackedge for the full contract.
 		s_loopResident = false;
 		s_loopBackedgeEmitted = false;
-		if (!s_observing && !has_probe && s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
+		if (!observed_loop && s_branchLoopable && s_branchTo == startpc && !s_nBlockFF && !is_manual_block)
 		{
 			const int ninsts = static_cast<int>((s_nEndBlock - startpc) / 4);
 			int uses[32] = {};

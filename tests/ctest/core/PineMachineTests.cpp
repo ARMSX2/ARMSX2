@@ -132,6 +132,16 @@ namespace
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.bios"],"traceLimit":16385)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":[0])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"traceLimit":1)"));
+		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"channels":["ee.cop1"],"traceSites":[4,12])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.cop1"],"traceSites":[4,4])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"channels":["ee.cop1"],"traceSites":[2])"));
+		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"traceSites":[4])"));
+		EXPECT_TRUE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[])"));
+		EXPECT_TRUE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[[0,9,0,0,0]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[[0,9]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[[0,8,0,0,0]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":5,"ms":100,"packets":[0,2],"sources":true,"shots":[0,1,2,3,4],"draw":[8,4,1,1,["state"]],"series":[[0,9,0,0,0]])"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"draw":[0,3,0,2,["state","frame"]])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,3,1,2,["frame"]])"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"draw":[1,32,0,1,["state","frame"]])"));

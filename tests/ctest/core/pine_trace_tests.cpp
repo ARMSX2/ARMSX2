@@ -614,6 +614,74 @@ namespace
 		EXPECT_EQ(Counts()[Events()[0].channel].dropped, 1u);
 	}
 
+	void InstructionSites()
+	{
+		constexpr std::string_view names[]{"ee.r5900", "ee.cop1", "ee.counters"};
+		constexpr std::string_view other[]{"ee.counters"};
+		constexpr u32 sites[]{0x1000, 0x1fffffc};
+		EXPECT_FALSE(SetSites(sites));
+		ASSERT_TRUE(Begin(other));
+		EXPECT_FALSE(SetSites(sites));
+		End();
+		ASSERT_TRUE(Begin(names, 3));
+		EXPECT_FALSE(SetSites({}));
+		EXPECT_FALSE(SetSites(std::array<u32, 1>{2}));
+		EXPECT_FALSE(SetSites(std::array<u32, 1>{0x2000000}));
+		EXPECT_FALSE(SetSites(std::array<u32, 2>{4, 4}));
+		EXPECT_FALSE(SetSites(std::array<u32, 2>{4, 0}));
+		ASSERT_TRUE(SetSites(sites));
+
+		cpuRegs.pc = 0x8000;
+		for (u32 i = 1; i < 32; ++i)
+			cpuRegs.GPR.r[i].UD[0] = 0x1234567800000000ull + i;
+		cpuRegs.GPR.r[8].UL[0] = 0x80000008;
+		fpuRegs.fpr[9].SetWord(0x41200000);
+		constexpr u32 sw = 0xad090014, swc1 = 0xe509fff0;
+		EXPECT_FALSE(ObserveEE(0x1004, sw));
+		EXPECT_TRUE(ObserveEE(0x1000, sw));
+		EXPECT_TRUE(ObserveEE(0x1fffffc, swc1));
+		EEIssue(0x80001000, sw);
+		EEIssue(0x1004, swc1);
+		EEIssue(0x1000, sw);
+		EECNT_LOG("counter");
+		EEIssue(0x1fffffc, swc1);
+		EXPECT_EQ(IssueThrough(), 3u);
+		End();
+		EXPECT_EQ(IssueThrough(), UINT32_MAX);
+		ASSERT_EQ(Events().size(), 3u);
+		EXPECT_EQ(Events()[0].pc, 0x1000u);
+		EXPECT_EQ(Events()[0].channel, 5u);
+		EXPECT_EQ(Counts()[5].seen, 1u);
+		EXPECT_TRUE(std::string_view(Events()[0].text).ends_with(" addr=8000001c"));
+		EXPECT_STREQ(Events()[1].text, "counter");
+		EXPECT_EQ(Events()[2].pc, 0x1fffffcu);
+		EXPECT_EQ(Events()[2].channel, 7u);
+		EXPECT_EQ(Counts()[7].seen, 1u);
+		EXPECT_STREQ(Events()[2].text,
+			"instruction e509fff0 SWC1 rs=80000008 rt=00000009 r2=00000002 r4=00000004 r5=00000005"
+			" r6=00000006 r7=00000007 r16=00000010 r17=00000011 r18=00000012 r29=0000001d"
+			" r31=0000001f addr=7ffffff8 fpr=41200000");
+
+		constexpr std::string_view cop[]{"ee.cop1"};
+		ASSERT_TRUE(Begin(cop));
+		EXPECT_TRUE(ObserveEE(0x1004, swc1));
+		std::array<u32, 65> many{};
+		for (u32 i = 0; i < many.size(); ++i)
+			many[i] = i * 4;
+		EXPECT_FALSE(SetSites(many));
+		ASSERT_TRUE(SetSites(std::span(many).first(64)));
+		many[0] = 4;
+		EXPECT_TRUE(ObserveEE(0, swc1));
+		EXPECT_FALSE(ObserveEE(0, sw));
+		EXPECT_FALSE(ObserveEE(256, swc1));
+		Reset();
+		ASSERT_TRUE(Begin(cop));
+		EEIssue(256, swc1);
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_STREQ(Events()[0].text, "instruction e509fff0 SWC1");
+	}
+
 	void Exercise(void (*check)())
 	{
 		Prepare();
@@ -713,6 +781,11 @@ namespace
 	TEST(PineTrace, InstructionClassesExcludeOtherCoprocessorsAndCache)
 	{
 		EXPECT_EXIT(Exercise(InstructionClasses), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, InstructionSitesFilterIssueAndCaptureStoreOperands)
+	{
+		EXPECT_EXIT(Exercise(InstructionSites), ::testing::ExitedWithCode(0), "");
 	}
 #endif
 } // namespace

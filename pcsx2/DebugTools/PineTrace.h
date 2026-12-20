@@ -37,6 +37,9 @@ namespace PineTrace
 	// CPU thread. A null reason means the current engine has a producer.
 	std::span<const Channel> Channels();
 	bool Begin(std::span<const std::string_view> names, u32 limit = 16384);
+	// Optional EE issue filter. Set after Begin, before resetting translations.
+	bool SetSites(std::span<const u32> sites);
+	u32 IssueThrough();
 	bool Active();
 	void End();
 	// Read after End. Event.channel and Counts use the Channels index.
@@ -59,7 +62,9 @@ namespace PineTrace
 	// CPU owner only. Reset compiled translations when changing the selection.
 	inline u8 ee_mask = 0;
 	inline bool EEInstructions() { return ee_mask != 0; }
-	bool ObserveEE(u32 word);
+	bool EEUnfiltered();
+	bool HasEESites(u32 start, u32 end);
+	bool ObserveEE(u32 pc, u32 word);
 	void EEIssue(u32 pc, u32 word);
 
 	enum class DiscCommand
@@ -73,5 +78,7 @@ namespace PineTrace
 	void DiscRead(DiscCommand command, u32 sector, u32 blocks, u32 size, u32 speed, bool cav);
 #else
 	inline constexpr bool EEInstructions() { return false; }
+	inline constexpr bool EEUnfiltered() { return false; }
+	inline constexpr bool HasEESites(u32, u32) { return false; }
 #endif
 } // namespace PineTrace

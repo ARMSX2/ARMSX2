@@ -4,6 +4,8 @@
 #include "DebugTools/PineDraw.h"
 
 #include "Config.h"
+#include "common/SHA256.h"
+#include "GS/Renderers/Common/GSVertex.h"
 #include "DebugTools/PineEntry.h"
 #include "DebugTools/PineSession.h"
 #include "GS/GS.h"
@@ -33,9 +35,92 @@ namespace PineDraw
 			return name == "frame" || name == "frameStats";
 		}
 
+		struct Series
+		{
+			struct Pattern
+			{
+				u32 prim, count, format;
+				bool operator==(const Pattern&) const = default;
+			};
+			std::vector<Pattern> pattern;
+			std::vector<u32> schedule;
+			SHA256Digest order;
+			u64 bytes = 0;
+			u32 fields = 0, omitted = 0;
+			bool failed = false, pending = false;
+		};
+
 		struct State
 		{
 			Result result;
+			std::unique_ptr<Series> series;
+
+			void Record(std::string_view line)
+			{
+				if (line.size() > remaining)
+				{
+					series->failed = true;
+					return;
+				}
+				remaining -= static_cast<u32>(line.size());
+				result.series.insert(result.series.end(), line.begin(), line.end());
+			}
+
+			// Hash all transfers and every indexed draw. Retain explicit geometry for
+			// compatible candidates only. A pattern match never schedules an omission.
+			bool Candidate(u64 serial, u32 prim, u32 count, const GSDrawingContext* context,
+				const u16* indices, const GSVertex* vertices, u32 capacity)
+			{
+				Series& track = *series;
+				if (nextField >= track.fields || track.failed)
+					return false;
+				if (!indices || !vertices || !context || serial > UINT32_MAX || track.pending)
+				{
+					track.failed = true;
+					return false;
+				}
+				const auto& c = *context;
+				const u64 state[] = {UINT64_MAX, serial, prim, count, c.FRAME.U64, c.ZBUF.U64,
+					c.TEX0.U64, c.TEST.U64, c.ALPHA.U64, c.SCISSOR.U64, c.XYOFFSET.U64, c.CLAMP.U64};
+				track.order.Update(state, sizeof(state));
+				const Series::Pattern key{prim, count, static_cast<u32>((c.TEX0.U64 >> 20) & 0x3fff)};
+				const bool seed = nextField == window.frameStart && serial > window.drawStart &&
+					serial - window.drawStart <= window.drawCount;
+				if (seed)
+					track.pattern.push_back(key);
+				const bool candidate = seed || (nextField > window.frameStart &&
+					std::find(track.pattern.begin(), track.pattern.end(), key) != track.pattern.end());
+				const u32 first = track.schedule.empty() ? 0 : track.schedule[nextField];
+				const bool selected = first && serial >= first && serial - first < window.drawCount;
+				if ((candidate && count > 192) || (selected && (!candidate || serial != u64(first) + track.omitted ||
+					serial - first >= track.pattern.size() || key != track.pattern[serial - first])))
+				{
+					track.failed = true;
+					return false;
+				}
+				std::string row;
+				if (candidate)
+					row = fmt::format(R"(["draw",{},{},{},{},"{:016x}","{:016x}","{:016x}",[)",
+						nextField, serial, prim, count, c.TEX0.U64, c.XYOFFSET.U64, c.SCISSOR.U64);
+				for (u32 n = 0; n < count; ++n)
+				{
+					const u32 i = indices[n];
+					if (i >= capacity)
+					{
+						track.failed = true;
+						return false;
+					}
+					const auto& pos = vertices[i].XYZ;
+					const u32 vertex[] = {i, pos.X | (u32(pos.Y) << 16), pos.Z};
+					track.order.Update(vertex, sizeof(vertex));
+					if (candidate)
+						row += fmt::format("{}{}", n ? "," : "", vertex[1]);
+				}
+				if (candidate)
+					Record(row + "]]\n");
+				return track.pending = selected && !track.failed;
+			}
+
 			Internal::Window window;
 			u32 remaining = 0, field = 0;
 			bool hardware = false, origin = false;
@@ -160,7 +245,7 @@ namespace PineDraw
 	{
 		if (!bytes || bytes > MAX_BYTES || !Valid(window.drawStart, window.drawCount, window.frameStart, window.frameCount, requested))
 			return false;
-		if (window.omit && (hardware || window.frameStart || window.frameCount != 1 ||
+		if (window.omit && (hardware || (window.frameStart && window.drawCount == 1) || window.frameCount != 1 ||
 			requested.size() != 1 || requested.front() != "state"))
 			return false;
 		auto state = std::make_shared<State>();
@@ -191,6 +276,33 @@ namespace PineDraw
 		return true;
 	}
 
+	bool BeginSeries(u32 fields, std::span<const u32> schedule)
+	{
+		std::lock_guard lock(s_lock);
+		if (!s_state || s_state->series || fields < 2 || fields > 600 || s_state->hardware ||
+			s_state->nextField || s_state->window.frameStart >= fields - 1 ||
+			s_state->window.drawCount < 2 || s_state->window.omit != !schedule.empty() ||
+			(!schedule.empty() && schedule.size() != fields))
+			return false;
+		auto track = std::make_unique<Series>();
+		track->fields = fields;
+		track->schedule.assign(schedule.begin(), schedule.end());
+		s_state->series = std::move(track);
+		return true;
+	}
+
+	void Stream(u32 path, const void* bytes, u32 size)
+	{
+		std::lock_guard lock(s_lock);
+		if (!s_state || !s_state->series || s_state->nextField >= s_state->series->fields)
+			return;
+		auto& track = *s_state->series;
+		const u32 header[] = {path, size};
+		track.order.Update(header, sizeof(header));
+		track.order.Update(bytes, size);
+		track.bytes += size;
+	}
+
 	Result End()
 	{
 		std::lock_guard lock(s_lock);
@@ -199,8 +311,11 @@ namespace PineDraw
 		if (!s_state)
 			return {};
 		Result result = std::move(s_state->result);
-		const bool submitted = !s_state->window.omit || (s_state->submissions == result.products.size() &&
-			result.omitted != UINT64_MAX && result.products.front().draw == result.omitted);
+		const auto& track = s_state->series;
+		const bool covered = !track || (!track->failed && !track->pending && s_state->nextField == track->fields &&
+			track->pattern.size() == result.products.size());
+		const bool submitted = covered && (!s_state->window.omit || (s_state->submissions == result.products.size() &&
+			result.omitted != UINT64_MAX && result.products.front().draw == result.omitted));
 		if (!submitted)
 			result.omitted = UINT64_MAX;
 		s_state.reset();
@@ -220,7 +335,8 @@ namespace PineDraw
 		return Pending(name) != nullptr;
 	}
 
-	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context)
+	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context,
+		const u16* order, const GSVertex* vertices, u32 capacity)
 	{
 		std::lock_guard lock(s_lock);
 		if (!s_state || draw <= s_state->result.firstDraw)
@@ -228,8 +344,16 @@ namespace PineDraw
 		State& s = *s_state;
 		const auto& w = s.window;
 		const u64 offset = draw - s.result.firstDraw - 1;
+		const bool repeat = s.series && s.Candidate(offset + 1, prim, indices, context, order, vertices, capacity);
 		if (offset < w.drawStart || offset >= u64(w.drawStart) + w.drawCount)
+		{
+			if (repeat)
+			{
+				s.drawOffset = offset;
+				Internal::selected.store(true, std::memory_order_relaxed);
+			}
 			return;
+		}
 		const bool inFrame = s.nextField >= w.frameStart && s.nextField < u64(w.frameStart) + w.frameCount;
 		bool selected = false;
 		for (Product& p : s.result.products)
@@ -281,6 +405,19 @@ namespace PineDraw
 		if (!s_state || !s_state->window.omit || !Selected())
 			return false;
 		auto& s = *s_state;
+		if (s.series)
+		{
+			if (!s.series->pending || s.series->failed || serial != s.result.firstDraw + s.drawOffset + 1)
+			{
+				s.series->failed = true;
+				return false;
+			}
+			s.series->pending = false;
+			++s.series->omitted;
+			s.Record(fmt::format("[\"omit\",{},{}]\n", s.nextField, s.drawOffset + 1));
+			if (s.nextField != s.window.frameStart)
+				return true;
+		}
 		if (s.submissions >= s.result.products.size() || s.result.products[s.submissions].draw != serial ||
 			s.result.products[s.submissions].offset != s.drawOffset)
 		{
@@ -323,6 +460,18 @@ namespace PineDraw
 		State& s = *s_state;
 		// Count vsync packets, including skipped presents. A field with no
 		// ShowField call must never inherit a later field's pixels.
+		if (s.series)
+		{
+			auto& track = *s.series;
+			if (s.nextField >= track.fields || track.pending || track.omitted !=
+				(!track.schedule.empty() && track.schedule[s.nextField] ? s.window.drawCount : 0))
+				track.failed = true;
+			s.Record(fmt::format("[\"field\",{},{},{},{},\"{}\"]\n", s.nextField,
+				draw - s.result.firstDraw, transfer - s.result.firstTransfer, track.bytes, track.order.FinalHex()));
+			track.order.Reset();
+			track.omitted = 0;
+			track.bytes = 0;
+		}
 		s.fieldOffset = s.nextField++;
 		s.field = field;
 		const u64 prims = g_perfmon.PrimsTotal();

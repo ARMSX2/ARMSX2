@@ -14,6 +14,7 @@ class GSDrawingContext;
 class GSLocalMemory;
 class GSTexture;
 class GSState;
+struct GSVertex;
 struct GSHWDrawConfig;
 
 namespace PineDraw
@@ -40,6 +41,7 @@ namespace PineDraw
 		bool complete = false;
 		u64 omitted = UINT64_MAX;
 		std::vector<Product> products;
+		std::vector<u8> series;
 	};
 
 	// CPU thread. Drain MTGS before Begin and End. Offset zero denotes the
@@ -48,6 +50,9 @@ namespace PineDraw
 	bool CanOmit();
 	bool Valid(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> names);
 	bool Begin(u32 drawStart, u32 drawCount, u32 frameStart, u32 frameCount, std::span<const std::string_view> names, bool omit = false);
+	// Initial state products identify the submitted group. Each nonzero schedule
+	// entry is a one-based draw serial relative to the load, indexed by field.
+	bool BeginSeries(u32 fields, std::span<const u32> schedule);
 	Result End();
 	void Cancel();
 
@@ -76,7 +81,9 @@ namespace PineDraw
 	inline constexpr bool Selected() { return false; }
 #endif
 	bool Wants(std::string_view name);
-	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context);
+	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context,
+		const u16* order = nullptr, const GSVertex* vertices = nullptr, u32 capacity = 0);
+	void Stream(u32 path, const void* bytes, u32 size);
 	bool OmitSubmission(u64 serial);
 	void FinishDraw();
 	void Field(u64 draw, u64 frame, u64 transfer, u32 field = 0);

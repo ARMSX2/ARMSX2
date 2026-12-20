@@ -5,6 +5,7 @@
 
 #include "Common.h"
 #include "DebugTools/PineRetire.h"
+#include "DebugTools/PineTrace.h"
 #include "Gif_Unit.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Common/GSVertex.h"
@@ -511,6 +512,18 @@ namespace PinePacket
 		Record([&](State& s) {
 			u32 addr = 0;
 			const char* backing = s.Backing(source, size, addr);
+			if (std::string_view(backing) == "ee.ram" && VMManager::Internal::IsOnCPUThread() &&
+				IopThread::GetMode() == IopThreadMode::Off && addr <= s.layout.ram.size() && size <= s.layout.ram.size() - addr)
+			{
+				const u32 through = PineTrace::IssueThrough();
+				if (through != UINT32_MAX)
+				{
+					s.Emit(EE, "upload", 0,
+						R"("micro":{},"backing":"{}","addr":"{:08x}","size":{},"dest":{},"part":{},"cmd":"{:08x}","chain":{},"issueThrough":{},"sourceSha":"{}")",
+						micro, backing, addr, size, dest, part, command, s.chains[1], through, SHA256Digest::HashHex(source, size));
+					return;
+				}
+			}
 			s.Emit(EE, "upload", 0,
 				R"("micro":{},"backing":"{}","addr":"{:08x}","size":{},"dest":{},"part":{},"cmd":"{:08x}","chain":{})",
 				micro, backing, addr, size, dest, part, command, s.chains[1]);
