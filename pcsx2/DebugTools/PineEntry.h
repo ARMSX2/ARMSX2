@@ -5,16 +5,23 @@
 
 #include "common/Pcsx2Types.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace PineDebug::Entry
 {
+	struct BootWords
+	{
+		u32 pc, before, after;
+	};
+
 	struct Evidence
 	{
 		u32 pc, word, crc;
 		u64 cycle;
 		bool compiled;
+		std::optional<BootWords> boot = {};
 	};
 
 	// Register the runner before initialization. For cold boots, arm while the
@@ -31,13 +38,14 @@ namespace PineDebug::Entry
 		bool IsRunner();
 		bool Requested();
 		void ApplySettings();
-		bool OnEntryCompiling();
+		std::optional<u32> EntryWord();
+		bool OnEntryCompiling(std::optional<BootWords> boot);
 
 		class Gate
 		{
 		public:
 			bool Arm(std::string path, u32 crc, bool already_loaded);
-			void Bind(std::string_view path, u32 crc, u32 entry);
+			void Bind(std::string_view path, u32 crc, u32 entry, std::optional<BootWords> boot = {});
 			bool AllowDispatch(const Evidence& current);
 			const Evidence* Get() const;
 			bool Waiting() const { return m_state == State::Waiting; }

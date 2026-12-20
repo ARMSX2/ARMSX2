@@ -30,11 +30,12 @@ namespace PineDebug::Entry
 		return true;
 	}
 
-	void Internal::Gate::Bind(std::string_view path, u32 crc, u32 entry)
+	void Internal::Gate::Bind(std::string_view path, u32 crc, u32 entry, std::optional<BootWords> boot)
 	{
 		if (!Waiting())
 			return;
 		m_entry.pc = entry;
+		m_entry.boot = boot;
 		m_state = path == m_path && crc == m_entry.crc && entry && !(entry & 3) && entry < Ps2MemSize::ExposedRam ?
 			State::Bound : State::Failed;
 	}
@@ -43,11 +44,14 @@ namespace PineDebug::Entry
 	{
 		if (m_state == State::Bound)
 		{
-			if (current.pc != m_entry.pc || current.crc != m_entry.crc)
+			if (current.pc != m_entry.pc || current.crc != m_entry.crc ||
+				(m_entry.boot && (m_entry.boot->pc != current.pc || m_entry.boot->after != current.word)))
 				m_state = State::Failed;
 			else
 			{
-				m_entry = current;
+				m_entry.word = current.word;
+				m_entry.compiled = current.compiled;
+				m_entry.cycle = current.cycle;
 				m_state = State::Hit;
 			}
 			return false;
@@ -152,11 +156,19 @@ namespace PineDebug::Entry
 		return true;
 	}
 
-	bool Internal::OnEntryCompiling()
+	std::optional<u32> Internal::EntryWord()
+	{
+		u32 word;
+		if (s_gate.Waiting() && ReadEntry(VMManager::Internal::GetCurrentELFEntryPoint(), word))
+			return word;
+		return {};
+	}
+
+	bool Internal::OnEntryCompiling(std::optional<BootWords> boot)
 	{
 		if (!s_gate.Waiting())
 			return false;
-		s_gate.Bind(VMManager::GetCurrentELF(), VMManager::GetCurrentCRC(), VMManager::Internal::GetCurrentELFEntryPoint());
+		s_gate.Bind(VMManager::GetCurrentELF(), VMManager::GetCurrentCRC(), VMManager::Internal::GetCurrentELFEntryPoint(), boot);
 		// The VM has just invalidated the recompilers. Only the new entry block
 		// needs a runtime guard. Compiling it alone cannot establish a stop.
 		if (Cpu != &intCpu)

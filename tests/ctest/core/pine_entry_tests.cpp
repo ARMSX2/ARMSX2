@@ -39,6 +39,31 @@ namespace
 		EXPECT_TRUE(gate.Get()->compiled);
 	}
 
+	TEST(PineEntry, PatchSamplesMustReachTheFirstDispatchUnchanged)
+	{
+		for (int mismatch = 0; mismatch < 3; ++mismatch)
+		{
+			Gate gate;
+			ASSERT_TRUE(gate.Arm(elf, first.crc, false));
+			PineDebug::Entry::BootWords sample{first.pc, 0x24420002, first.word};
+			if (mismatch == 1)
+				sample.pc += 4;
+			if (mismatch == 2)
+				sample.after ^= 1;
+			gate.Bind(elf, first.crc, first.pc, sample);
+			ASSERT_FALSE(gate.AllowDispatch(first));
+			if (mismatch)
+				EXPECT_EQ(gate.Get(), nullptr);
+			else
+			{
+				ASSERT_NE(gate.Get(), nullptr);
+				ASSERT_TRUE(gate.Get()->boot);
+				EXPECT_EQ(gate.Get()->boot->before, sample.before);
+				EXPECT_EQ(gate.Get()->boot->after, first.word);
+			}
+		}
+	}
+
 	TEST(PineEntry, FirstDispatchOnly)
 	{
 		Gate gate;

@@ -4599,7 +4599,14 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 	HandleELFChange(true);
 
+	const auto before = PineDebug::Entry::Internal::EntryWord();
 	Patch::ApplyBootPatches();
+	std::optional<PineDebug::Entry::BootWords> boot;
+	if (before)
+	{
+		if (const auto after = PineDebug::Entry::Internal::EntryWord())
+			boot = PineDebug::Entry::BootWords{s_elf_entry_point, *before, *after};
+	}
 	NotifyBootPatchesApplied();
 
 	// If the config changes at this point, it's a reset, so the game doesn't currently know about the memcard
@@ -4612,7 +4619,7 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 	R5900SymbolImporter.OnElfLoadedInMemory();
 
-	if (PineDebug::Entry::Internal::OnEntryCompiling())
+	if (PineDebug::Entry::Internal::OnEntryCompiling(boot))
 	{
 		s_frame_advance_count = 0; // Cancel the runner's boot timeout before resuming from entry.
 		// The BIOS has finished reading the one file allowed through host:.

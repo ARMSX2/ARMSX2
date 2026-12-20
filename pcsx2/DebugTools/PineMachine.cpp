@@ -692,6 +692,11 @@ namespace PineDebug
 						Put("pc", Word(entry->pc));
 						Put("word", Word(entry->word));
 						Put("entryCrc", Word(entry->crc));
+						if (entry->boot)
+						{
+							Put("bootBefore", Word(entry->boot->before));
+							Put("bootAfter", Word(entry->boot->after));
+						}
 						Put("cycle", std::to_string(entry->cycle));
 						Put("engine", entry->compiled ? "arm64" : "interpreter");
 					}
