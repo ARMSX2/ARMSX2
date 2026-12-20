@@ -413,7 +413,7 @@ namespace PineDebug
 				for (u32 i = 0; i < names.Size(); ++i)
 				{
 					const Text name = String(names[i]);
-					if (name.empty() || name.size() > 32 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.") != Text::npos)
+					if (name.empty() || name.size() > 32 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.") != Text::npos)
 						return false;
 					for (u32 j = 0; j < i; ++j)
 						if (name == String(names[j]))

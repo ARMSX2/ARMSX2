@@ -27,6 +27,7 @@ namespace PineTrace
 	namespace
 	{
 		std::atomic<u32> s_console[2]{};
+		std::atomic<u32> s_console_bytes[2]{};
 		std::atomic<u32> s_disc{};
 		std::atomic<u32> s_core{}, s_cop1{};
 
@@ -77,6 +78,8 @@ namespace PineTrace
 			{"ee.console", nullptr, "SIO transmit lines. Fixed status labels only. Other text redacted.", &s_console[0]},
 			{"iop.console", nullptr, "STDOUT port lines. Fixed status labels only. Other text redacted. Includes EE cycle.", &s_console[1]},
 			{"iop.disc", nullptr, "CD, audio and DVD read requests with EE cycle. No payload or completion evidence.", &s_disc},
+			{"ee.consoleBytes", nullptr, "Sensitive guest SIO transmit bytes in hex. First-byte context, up to 64 bytes per event.", &s_console_bytes[0]},
+			{"iop.consoleBytes", nullptr, "Sensitive guest STDOUT bytes in hex. First-byte context and EE cycle, up to 64 bytes per event.", &s_console_bytes[1]},
 		};
 
 		constexpr size_t source_count = std::size(sources);
@@ -245,8 +248,11 @@ namespace PineTrace
 			count.truncated += pos >= sizeof(event.text);
 		}
 
+		u32 s_last_channel = 0;
+
 		Event* Reserve(u32 index)
 		{
+			s_last_channel = index;
 			Count& count = s_counts[index];
 			++count.seen;
 			if (s_size == s_limit)
@@ -285,8 +291,49 @@ namespace PineTrace
 				Render(*event, s_counts[index], log, format, fields, size);
 		}
 
-		// Compare the first token against static labels as the bytes arrive.
-		// No guest string or suffix is copied into the tracer.
+		// Reserve on the first byte so interleaved events retain their order and
+		// timestamp. A full chunk can be the last one, so defer its final label.
+		struct ConsoleChunk
+		{
+			static constexpr u32 limit = 64;
+			static_assert(2 * limit + sizeof("eeCycle=18446744073709551615 more ") <= sizeof(Event::text));
+			Event* event = nullptr;
+			u64 ee_cycle = 0;
+			u32 length = 0;
+			char hex[2 * limit + 1]{};
+
+			void Finish(const char* kind)
+			{
+				if (event)
+					std::snprintf(event->text, sizeof(event->text), "eeCycle=%llu %s %s",
+						static_cast<unsigned long long>(ee_cycle), kind, hex);
+				*this = {};
+			}
+
+			void Append(u32 index, u8 byte)
+			{
+				if (length && (length == limit || s_last_channel != index))
+					Finish("more");
+				if (!length)
+				{
+					event = Reserve(index);
+					ee_cycle = cpuRegs.cycle;
+				}
+				if (event)
+				{
+					constexpr char digits[] = "0123456789abcdef";
+					hex[2 * length] = digits[byte >> 4];
+					hex[2 * length + 1] = digits[byte & 15];
+				}
+				++length;
+				if (byte == '\r' || byte == '\n')
+					Finish(byte == '\r' ? "cr" : "lf");
+			}
+		};
+
+		ConsoleChunk s_chunks[2];
+
+		// Status channels match only static labels and never copy guest text.
 		constexpr std::string_view statuses[] = {
 			"OK", "READY", "PASS", "FAIL", "FAILED", "SUCCESS", "DONE", "DEBUG", "INFO",
 			"WARN", "WARNING", "ERROR", "FATAL", "PANIC", "START", "STOP", "LOADING"};
@@ -393,10 +440,16 @@ namespace PineTrace
 	void ConsoleByte(bool iop, u8 value)
 	{
 		const u32 ticket = s_console[iop].load(std::memory_order_acquire);
-		if (!ticket)
+		const u32 bytes = s_console_bytes[iop].load(std::memory_order_acquire);
+		if (!ticket && !bytes)
 			return;
 		std::lock_guard lock(s_mutex);
-		if (ticket != s_console[iop].load(std::memory_order_relaxed) || std::this_thread::get_id() != s_owner)
+		if (ticket != s_console[iop].load(std::memory_order_relaxed) ||
+			bytes != s_console_bytes[iop].load(std::memory_order_relaxed) || std::this_thread::get_id() != s_owner)
+			return;
+		if (bytes)
+			s_chunks[iop].Append(bytes - s_ticket, value);
+		if (!ticket)
 			return;
 		Line& line = s_lines[iop];
 		const bool skip = line.cr && value == '\n';
@@ -503,6 +556,7 @@ namespace PineTrace
 		ee_mask = 0;
 		for (size_t i = 0; i < std::size(s_lines); ++i)
 		{
+			s_chunks[i].Finish("end");
 			if (s_lines[i].length)
 				FlushLine(s_console[i].load(std::memory_order_relaxed) - s_ticket, s_lines[i], true);
 			s_lines[i] = {};

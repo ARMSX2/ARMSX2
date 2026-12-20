@@ -21,9 +21,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <string>
 #include <thread>
 
 namespace
@@ -32,7 +34,9 @@ namespace
 
 	TEST(PineTrace, EveryFilterHasAnExplicitProducerStatus)
 	{
-		ASSERT_EQ(Channels().size(), 36u);
+		ASSERT_EQ(Channels().size(), 38u);
+		EXPECT_STREQ(Channels()[36].name, "ee.consoleBytes");
+		EXPECT_STREQ(Channels()[37].name, "iop.consoleBytes");
 		std::set<std::string_view> names;
 		for (const Channel& channel : Channels())
 		{
@@ -266,6 +270,8 @@ namespace
 				expected = "OK";
 			if (name[0] == "iop.console")
 				expected = "eeCycle=22 OK";
+			if (name[0] == "ee.consoleBytes" || name[0] == "iop.consoleBytes")
+				expected = "eeCycle=22 lf 4f4b0a";
 			if (name[0] == "iop.disc")
 				expected = "eeCycle=22 CDRead sector=1 blocks=2 size=2048 speed=4x CLV";
 			if (name[0] == "ee.r5900" || name[0] == "ee.cop1")
@@ -396,6 +402,98 @@ namespace
 		End();
 		ASSERT_EQ(Events().size(), 1u);
 		EXPECT_STREQ(Events()[0].text, "[redacted]");
+	}
+
+	void ConsoleBytes()
+	{
+		constexpr std::string_view names[]{"ee.consoleBytes", "iop.consoleBytes", "ee.console", "iop.console"};
+		ConsoleLogging.eeConsole.Enabled = false;
+		ConsoleLogging.iopConsole.Enabled = false;
+		cpuRegs.cycle = 99;
+		cpuRegs.pc = 0x1000;
+		psxRegs.pc = 0x500;
+		psxRegs.cycle = 77;
+		ASSERT_TRUE(Begin(names));
+		hwWrite8<0x0f>(SIO_TXFIFO, 'O');
+		cpuRegs.cycle = 100;
+		cpuRegs.pc += 4;
+		for (const char byte : std::string_view("K\r\n"))
+			hwWrite8<0x0f>(SIO_TXFIFO, byte);
+		for (const u8 byte : std::array<u8, 5>{0, 0xff, '%', '\\', '"'})
+			IopMemory::iopHwWrite8_Page3(0x1f80380c, byte);
+		hwWrite8<0x0f>(SIO_TXFIFO, 0x1b);
+		cpuRegs.cycle = 101;
+		psxRegs.cycle = 78;
+		IopMemory::iopHwWrite8_Page3(0x1f80380c, '\n');
+		End();
+		const auto events = Events();
+		ASSERT_EQ(events.size(), 8u);
+		for (size_t i = 0; i < events.size(); ++i)
+		{
+			EXPECT_EQ(events[i].sequence, i + 1);
+			EXPECT_TRUE(events[i].has_context && events[i].cpu_thread);
+		}
+		EXPECT_EQ(events[0].channel, 36u);
+		EXPECT_EQ(events[0].pc, 0x1000u);
+		EXPECT_EQ(events[0].cycle, 99u);
+		EXPECT_STREQ(events[0].text, "eeCycle=99 cr 4f4b0d");
+		EXPECT_STREQ(events[1].text, "OK");
+		EXPECT_EQ(events[1].cycle, 100u);
+		EXPECT_STREQ(events[2].text, "eeCycle=100 lf 0a");
+		EXPECT_EQ(events[3].channel, 37u);
+		EXPECT_TRUE(events[3].iop);
+		EXPECT_EQ(events[3].pc, 0x500u);
+		EXPECT_EQ(events[3].cycle, 77u);
+		EXPECT_STREQ(events[3].text, "eeCycle=100 more 00ff255c22");
+		EXPECT_STREQ(events[4].text, "eeCycle=100 end 1b");
+		EXPECT_STREQ(events[5].text, "eeCycle=101 lf 0a");
+		EXPECT_EQ(events[5].cycle, 78u);
+		EXPECT_STREQ(events[6].text, "eeCycle=101 [redacted]");
+		EXPECT_STREQ(events[7].text, "[redacted]");
+		EXPECT_EQ(Counts()[36].seen, 3u);
+		EXPECT_EQ(Counts()[37].seen, 2u);
+		EXPECT_EQ(Counts()[36].truncated, 0u);
+		EXPECT_EQ(Counts()[37].redacted, 0u);
+		EXPECT_FALSE(ConsoleLogging.eeConsole.Enabled);
+		EXPECT_FALSE(ConsoleLogging.iopConsole.Enabled);
+	}
+
+	void ConsoleByteLimits()
+	{
+		constexpr std::string_view names[]{"ee.consoleBytes"};
+		EmuConfig.HostFs = true;
+		EXPECT_FALSE(Begin(names));
+		EmuConfig.HostFs = false;
+		cpuRegs.cycle = UINT64_MAX;
+		ConsoleByte(false, 'x');
+		ASSERT_TRUE(Begin(names, 1));
+		std::thread worker([] { ConsoleByte(false, 'x'); });
+		worker.join();
+		ConsoleByte(true, 'x');
+		for (u32 i = 0; i < 129; ++i)
+			ConsoleByte(false, 0xaa);
+		ConsoleByte(false, '\n');
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_EQ(std::string(Events()[0].text), "eeCycle=18446744073709551615 more " + std::string(128, 'a'));
+		EXPECT_EQ(Counts()[36].seen, 3u);
+		EXPECT_EQ(Counts()[36].dropped, 2u);
+		EXPECT_EQ(Counts()[36].truncated, 0u);
+		EXPECT_EQ(Counts()[37].seen, 0u);
+		ASSERT_TRUE(Begin(names));
+		ConsoleByte(false, 'z');
+		Reset();
+		EXPECT_TRUE(Events().empty());
+		ConsoleByte(false, 'x');
+		ASSERT_TRUE(Begin(names));
+		End();
+		EXPECT_TRUE(Events().empty());
+		ASSERT_TRUE(Begin(names));
+		for (u32 i = 0; i < 64; ++i)
+			ConsoleByte(false, 0x00);
+		End();
+		ASSERT_EQ(Events().size(), 1u);
+		EXPECT_EQ(std::string(Events()[0].text), "eeCycle=18446744073709551615 end " + std::string(128, '0'));
 	}
 
 	void ConsolePrivacy()
@@ -575,6 +673,16 @@ namespace
 	TEST(PineTrace, OversizeAndUnfinishedLinesNeverLeakAcrossCaptures)
 	{
 		EXPECT_EXIT(Exercise(ConsoleLimits), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, ConsoleBytesPreserveBothPortsAndFirstByteContext)
+	{
+		EXPECT_EXIT(Exercise(ConsoleBytes), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineTrace, ConsoleByteQuotaCountsDroppedChunksAndResetClearsFragments)
+	{
+		EXPECT_EXIT(Exercise(ConsoleByteLimits), ::testing::ExitedWithCode(0), "");
 	}
 
 	TEST(PineTrace, HardwareChannelsCannotRevealConsoleBytes)
