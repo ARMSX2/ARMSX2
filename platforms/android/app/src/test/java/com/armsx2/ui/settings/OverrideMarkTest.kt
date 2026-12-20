@@ -20,7 +20,7 @@ import org.junit.Test
 class OverrideMarkTest {
     @Test
     fun returningToGlobalKeepsTheStoredChoiceButClearsTheMark() {
-        MainActivityRuntime.prefs = FakeSharedPreferences()
+        MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
         val serial = "SLUS-21452"
         val global = Settings()
         ConfigStore.saveGlobal(global)
@@ -29,7 +29,7 @@ class OverrideMarkTest {
         assertEquals(OverrideMark.None, mark())
         ConfigStore.saveOverrides(serial, JSONObject().put("eeCycleRate", 1))
         assertEquals(OverrideMark.User, mark())
-        ConfigStore.save(SettingsScope.Game, serial, global, previous = ConfigStore.resolveForGame(serial))
+        assertTrue(ConfigStore.save(SettingsScope.Game, serial, global, previous = ConfigStore.resolveForGame(serial)))
         assertEquals(0, ConfigStore.loadOverrides(serial)!!.getInt("eeCycleRate"))
         assertEquals(OverrideMark.None, mark())
         ConfigStore.saveGlobal(global.copy(cpu = global.cpu.copy(eeCycleRate = 1)))
