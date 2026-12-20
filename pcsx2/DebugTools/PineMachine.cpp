@@ -489,6 +489,9 @@ namespace PineDebug
 			return fields({"at", "offset", "limit"}) && r["offset"].IsUint() && r["offset"].GetUint() <= 64 && Count(r["limit"], 16);
 		if (!r.HasMember("cpu") || (r["cpu"] != "ee" && r["cpu"] != "iop"))
 			return false;
+		if (op == "libraries")
+			return r["cpu"] == "iop" && fields({"at", "cpu", "offset", "limit"}) && r["offset"].IsUint() &&
+			       r["offset"].GetUint() <= 256 && Count(r["limit"], 32);
 		if (op == "moduleHistory")
 		{
 			const bool continued = r.HasMember("generation");
@@ -1240,6 +1243,8 @@ namespace PineDebug
 			auto& debug = DebugInterface::get(cpu);
 			Reply reply;
 			auto& alloc = reply.GetAllocator();
+			if (op == "libraries")
+				return Modules::Libraries(request["offset"].GetUint(), request["limit"].GetUint());
 			if (op == "moduleHistory")
 			{
 				Modules::Enable();

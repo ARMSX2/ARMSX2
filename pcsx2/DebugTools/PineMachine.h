@@ -15,7 +15,7 @@ namespace PineDebug
 #ifdef ENABLE_PINE_DEBUGGER
 	inline constexpr std::string_view InspectionOperations[] = {
 		"info", "sample", "samplePoints", "read", "translate", "registers", "disasm", "search", "symbols", "stack",
-		"threads", "breakpoints", "assemble", "evaluate", "modules", "variables", "function", "readLocal", "moduleHistory"};
+		"threads", "breakpoints", "assemble", "evaluate", "modules", "variables", "function", "readLocal", "moduleHistory", "libraries"};
 
 	// Admission may run on a socket thread. The session checks i and n.
 	bool ValidRequest(const rapidjson::Value& request);

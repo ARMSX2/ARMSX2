@@ -13,6 +13,7 @@
 #include "ps2/BiosTools.h"
 
 #include <gtest/gtest.h>
+#include <string_view>
 
 using namespace recompiler_tests;
 using namespace mips;
@@ -24,6 +25,10 @@ namespace
 	constexpr u32 park = RecompilerTestEnvironment::kParkingPc;
 	constexpr u32 table = RecompilerTestEnvironment::kScratchAddr;
 	constexpr u32 code = table + 0x4000;
+	constexpr u32 exports = table + 0xfe0;
+	constexpr u32 other = table + 0x100;
+	constexpr u32 core = table + 0x200;
+	constexpr u32 head = table + 0x300;
 
 	class PineModule : public ::testing::Test
 	{
@@ -32,6 +37,33 @@ namespace
 		const u32 old_list = CurrentBiosInformation.iopModListAddr;
 		const u32 old_boot = iopMemRead32(0x3f0);
 		u32 generation = 0;
+
+		rapidjson::Document Libraries(u32 offset = 0, u32 limit = 32)
+		{
+			rapidjson::Document page;
+			EXPECT_TRUE(Catalog::ParseJson(Modules::Libraries(offset, limit), &page));
+			return page;
+		}
+
+		static void Library(u32 address, u32 link, std::string_view name, u32 version = 0x0102)
+		{
+			iopMemWrite32(address, link);
+			iopMemWrite32(address + 4, 0);
+			iopMemWrite32(address + 8, version);
+			for (u32 i = 0; i < 8; ++i)
+				iopMemWrite8(address + 12 + i, i < name.size() ? name[i] : 0);
+			iopMemWrite32(address + 20, code);
+			iopMemWrite32(address + 24, 0);
+		}
+
+		static void LinkLibraries()
+		{
+			Library(head, 0, "sysmem");
+			Library(core, head, "loadcore");
+			Library(table, core, "testirx");
+			iopMemWrite32(exports, table);
+			iopMemWrite32(exports + 4, head);
+		}
 
 		rapidjson::Document Page(u32 offset = 0, u32 limit = 32)
 		{
@@ -46,6 +78,8 @@ namespace
 		{
 			Modules::Reset();
 			iopMemWrite32(0x3f0, table + 0x1000);
+			iopMemWrite32(exports, 0);
+			iopMemWrite32(exports + 4, 0);
 			iopMemWrite32(table + 0xff0, 0);
 		}
 
@@ -76,6 +110,203 @@ namespace
 			h.WriteU32(table + 24, 0);
 		}
 	};
+
+	TEST_F(PineModule, LiveExportPagesDoNotEnableObservation)
+	{
+		LinkLibraries();
+		iopMemWrite32(exports, table | 0x80000000);
+		iopMemWrite32(core, head | 0xa0000000);
+		auto first = Libraries(0, 1);
+		ASSERT_TRUE(first["ok"].GetBool());
+		EXPECT_EQ(first["source"], "loadcore");
+		EXPECT_EQ(first["exports"], "ok");
+		EXPECT_EQ(first["total"].GetUint(), 3u);
+		EXPECT_EQ(first["next"].GetUint(), 1u);
+		EXPECT_TRUE(first["more"].GetBool());
+		ASSERT_EQ(first["libraries"].Size(), 1u);
+		const auto& row = first["libraries"][0];
+		EXPECT_EQ(row["name"], "testirx");
+		EXPECT_EQ(row["table"], "80020000");
+		EXPECT_EQ(row["functionsSha256"], "b8a70bc80602373434236dbda906f37800b344569f69edf88960a8ca23270a6a");
+		auto rest = Libraries(1);
+		ASSERT_EQ(rest["libraries"].Size(), 2u);
+		EXPECT_EQ(rest["libraries"][0]["name"], "loadcore");
+		EXPECT_EQ(rest["libraries"][1]["name"], "sysmem");
+		EXPECT_FALSE(rest["more"].GetBool());
+		EXPECT_FALSE(Libraries(0, 33)["ok"].GetBool());
+		EXPECT_FALSE(Libraries(0, 0)["ok"].GetBool());
+		EXPECT_EQ(Modules::Observer(), 0u);
+	}
+
+	TEST_F(PineModule, ExportChainsFailAsAWhole)
+	{
+		auto reject = [&](const char* reason) {
+			auto page = Libraries();
+			ASSERT_TRUE(page["ok"].GetBool());
+			EXPECT_STREQ(page["exports"].GetString(), reason);
+			EXPECT_TRUE(page["libraries"].Empty());
+			EXPECT_EQ(page["total"].GetUint(), 0u);
+		};
+		LinkLibraries();
+		iopMemWrite32(core, table | 0x80000000);
+		reject("incomplete");
+		iopMemWrite32(core, head + 1);
+		reject("incomplete");
+		iopMemWrite32(core, 0x1f801040);
+		reject("unmapped");
+		iopMemWrite32(core, 0);
+		reject("incomplete");
+		LinkLibraries();
+		iopMemWrite32(head + 20, 0x1f801040);
+		reject("incomplete");
+		LinkLibraries();
+		iopMemWrite32(table, other);
+		Library(other, core, "testirx");
+		auto aliases = Libraries();
+		ASSERT_TRUE(aliases["ok"].GetBool());
+		EXPECT_EQ(aliases["total"].GetUint(), 4u);
+		iopMemWrite32(other + 8, 0x20103);
+		auto distinct = Libraries();
+		ASSERT_TRUE(distinct["ok"].GetBool());
+		ASSERT_EQ(distinct["libraries"].Size(), 4u);
+		EXPECT_EQ(distinct["libraries"][1]["major"].GetUint(), 1u);
+		EXPECT_EQ(distinct["libraries"][1]["minor"].GetUint(), 3u);
+		CurrentBiosInformation.iopModListAddr = exports + 16;
+		iopMemWrite32(0x3f0, 0);
+		reject("unavailable");
+	}
+
+	TEST_F(PineModule, RejectOverlappingExportsAndMalformedNames)
+	{
+		LinkLibraries();
+		iopMemWrite8(head + 19, 'X'); // Nonzero padding after the name terminator.
+		auto malformed = Libraries();
+		EXPECT_EQ(malformed["exports"], "incomplete");
+		EXPECT_TRUE(malformed["libraries"].Empty());
+
+		LinkLibraries();
+		// The next table would reuse the first function as its link
+		// and the terminator as its caller pointer.
+		iopMemWrite32(table, table + 20);
+		Library(table + 20, core, "overlap");
+		auto overlap = Libraries();
+		EXPECT_EQ(overlap["exports"], "incomplete");
+		EXPECT_TRUE(overlap["libraries"].Empty());
+	}
+
+	TEST_F(PineModule, CoexistingVersionsRequireTheirOwnLiveTable)
+	{
+		LinkLibraries();
+		Modules::Enable();
+		const auto observer = Modules::Observer();
+		Modules::Observe(observer, table, Modules::ReadLibrary(table, true), false);
+		Library(other, 0x41c00000, "testirx", 0x20103);
+		Modules::Observe(observer, other, Modules::ReadLibrary(other, true), false);
+		auto pending = Page();
+		ASSERT_EQ(pending["events"].Size(), 4u);
+		EXPECT_TRUE(pending["events"][0]["listed"].GetBool());
+		EXPECT_EQ(pending["events"][1]["kind"], "upgrade");
+		EXPECT_TRUE(pending["events"][1]["candidate"].GetBool());
+		EXPECT_FALSE(pending["events"][1]["listed"].GetBool());
+
+		iopMemWrite32(other, table);
+		iopMemWrite32(exports, other);
+		auto linked = Page();
+		ASSERT_EQ(linked["events"].Size(), 4u);
+		EXPECT_TRUE(linked["events"][0]["listed"].GetBool());
+		EXPECT_TRUE(linked["events"][1]["listed"].GetBool());
+		Modules::Observe(observer, other, Modules::ReadLibrary(table, false), true);
+		auto stale = Page();
+		ASSERT_EQ(stale["events"].Size(), 5u);
+		EXPECT_FALSE(stale["events"][4].HasMember("previous"));
+		EXPECT_TRUE(stale["events"][0]["listed"].GetBool());
+		EXPECT_TRUE(stale["events"][1]["listed"].GetBool());
+
+		Modules::Observe(observer, other | 0x80000000, Modules::ReadLibrary(other, false), true);
+		iopMemWrite32(exports, table);
+		auto released = Page();
+		ASSERT_EQ(released["events"].Size(), 6u);
+		EXPECT_EQ(released["events"][5]["previous"].GetUint(), 2u);
+		EXPECT_TRUE(released["events"][0]["listed"].GetBool());
+		EXPECT_FALSE(released["events"][1]["listed"].GetBool());
+	}
+
+	TEST_F(PineModule, AttemptNeedsExactMembershipAndStaleReleaseDoesNotInvalidateIt)
+	{
+		LinkLibraries();
+		Modules::Enable();
+		const auto observer = Modules::Observer();
+		Modules::Observe(observer, table | 0xa0000000, Modules::ReadLibrary(table, true), false);
+		auto first = Page();
+		ASSERT_TRUE(first.HasMember("exports"));
+		ASSERT_EQ(first["events"].Size(), 3u);
+		EXPECT_EQ(first["exports"], "ok");
+		EXPECT_EQ(first["events"][0]["kind"], "register");
+		EXPECT_TRUE(first["events"][0]["listed"].GetBool());
+		EXPECT_EQ(first["events"][1]["kind"], "librarySeen");
+		EXPECT_TRUE(first["events"][1]["listed"].GetBool());
+		Library(other, 0x41c00000, "testirx");
+		Modules::Observe(observer, other, Modules::ReadLibrary(other, false), true);
+		auto stale = Page();
+		EXPECT_TRUE(stale["events"][0]["listed"].GetBool());
+		EXPECT_FALSE(stale["events"][3]["listed"].GetBool());
+		EXPECT_FALSE(stale["events"][3].HasMember("previous"));
+		iopMemWrite32(exports, core);
+		auto absent = Page();
+		ASSERT_EQ(absent["events"].Size(), 5u);
+		EXPECT_FALSE(absent["events"][0]["listed"].GetBool());
+		EXPECT_FALSE(absent["events"][0]["candidate"].GetBool());
+		EXPECT_EQ(absent["events"][4]["kind"], "libraryMissing");
+		EXPECT_EQ(absent["events"][4]["previous"].GetUint(), 1u);
+		iopMemWrite32(exports, table);
+		auto returned = Page();
+		ASSERT_EQ(returned["events"].Size(), 6u);
+		EXPECT_FALSE(returned["events"][0]["listed"].GetBool());
+		EXPECT_EQ(returned["events"][5]["kind"], "librarySeen");
+		EXPECT_TRUE(returned["events"][5]["listed"].GetBool());
+	}
+
+	TEST_F(PineModule, ListingDuringObservationPreservesAnInterveningRemoval)
+	{
+		LinkLibraries();
+		Modules::Enable();
+		auto first = Page();
+		ASSERT_EQ(first["events"].Size(), 3u);
+		iopMemWrite32(exports, core);
+		auto between = Libraries(0, 1);
+		EXPECT_EQ(between["total"].GetUint(), 2u);
+		iopMemWrite32(exports, table);
+		auto after = Page();
+		ASSERT_EQ(after["events"].Size(), 5u);
+		EXPECT_FALSE(after["events"][0]["listed"].GetBool());
+		EXPECT_EQ(after["events"][3]["kind"], "libraryMissing");
+		EXPECT_EQ(after["events"][4]["kind"], "librarySeen");
+	}
+
+	TEST_F(PineModule, DamagedChainExpiresProofWithoutRegeneratingHistory)
+	{
+		LinkLibraries();
+		Modules::Enable();
+		auto first = Page();
+		ASSERT_TRUE(first.HasMember("exports"));
+		ASSERT_EQ(first["events"].Size(), 3u);
+		iopMemWrite32(head, head);
+		auto gap = Page();
+		ASSERT_EQ(gap["events"].Size(), 6u);
+		EXPECT_EQ(gap["exports"], "incomplete");
+		EXPECT_FALSE(gap["events"][0]["listed"].GetBool());
+		EXPECT_EQ(gap["events"][3]["kind"], "libraryGap");
+		EXPECT_EQ(Page()["events"].Size(), 6u);
+		iopMemWrite32(head, 0);
+		auto again = Page();
+		ASSERT_EQ(again["events"].Size(), 9u);
+		EXPECT_FALSE(again["events"][0]["listed"].GetBool());
+		EXPECT_TRUE(again["events"][6]["listed"].GetBool());
+		for (u32 i = 0; i < 512; ++i)
+			Modules::Observe(Modules::Observer(), other, Modules::Library{"fixture", 1, 0, {}}, true);
+		EXPECT_EQ(Page()["oldest"].GetUint(), 10u);
+		EXPECT_EQ(Page()["oldest"].GetUint(), 10u);
+	}
 
 	TEST_F(PineModule, MalformedUpgradeCannotReplaceValidSymbols)
 	{

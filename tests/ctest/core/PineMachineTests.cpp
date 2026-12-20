@@ -86,6 +86,18 @@ namespace
 		EXPECT_FALSE(valid(R"("cpu":"iop","offset":1,"limit":1,"generation":0)"));
 	}
 
+	TEST(PineMachineSchema, CurrentLibrariesHaveStoppedIOPPages)
+	{
+		const auto valid = [](const std::string& query) {
+			return PineDebug::ValidRequest(Parse(R"({"op":"libraries","at":"2.1",)" + query + "}"));
+		};
+		EXPECT_TRUE(valid(R"("cpu":"iop","offset":0,"limit":32)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":0,"limit":33)"));
+		EXPECT_FALSE(valid(R"("cpu":"ee","offset":0,"limit":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":257,"limit":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":0,"limit":1,"generation":1)"));
+	}
+
 	TEST(PineMachineSchema, AccessPhase)
 	{
 		const std::string watch = R"({"op":"watchpoint","at":"1.2","cpu":"ee","action":"add","range":["ee.ram","00000100",4],)";

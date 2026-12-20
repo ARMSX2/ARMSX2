@@ -16,6 +16,9 @@ namespace PineDebug::Modules
 		std::string name;
 		u8 major, minor;
 		std::vector<u32> functions;
+#ifdef ENABLE_PINE_DEBUGGER
+		bool padded = true;
+#endif
 		bool operator==(const Library&) const = default;
 	};
 
@@ -41,6 +44,8 @@ namespace PineDebug::Modules
 	void Reset();
 #ifdef ENABLE_PINE_DEBUGGER
 	u32 Observer();
+	// Stopped VM only. Inspect live export tables without starting observation.
+	std::string Libraries(u32 offset, u32 limit);
 #else
 	constexpr u32 Observer() { return 0; }
 #endif

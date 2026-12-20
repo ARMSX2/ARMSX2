@@ -38,6 +38,70 @@ namespace PineDebug::Modules
 		}
 
 #ifdef ENABLE_PINE_DEBUGGER
+		struct Export
+		{
+			u32 address;
+			u32 offset;
+			Library library;
+		};
+
+		// loadcore keeps the library tail and head four words before
+		// the module chain. Registration replaces the export magic with
+		// the link towards the head. A cached module pointer cannot prove
+		// which firmware is running after an IOP reset.
+		const char* ReadExports(std::vector<Export>& current)
+		{
+			current.clear();
+			const u32 modules = FindList();
+			const u8* root = modules >= 16 ? Data(modules - 16, 20) : nullptr;
+			if (!root)
+				return "unavailable";
+			const u32 tail = Word(root);
+			const u32 head = Word(root + 4);
+			if (!tail && !head)
+				return "unavailable";
+			if (!tail || !head || head % 4)
+				return "incomplete";
+			const auto last = TranslateRam(BREAKPOINT_IOP, head, 20);
+			if (!last)
+				return "unmapped";
+
+			std::vector<Export> result;
+			const u32 base = static_cast<u32>(root - iopMem->Main);
+			std::map<u32, u32> ends{{base, base + 20}};
+			bool loadcore = false;
+			for (u32 node = tail; node;)
+			{
+				if (node % 4 || result.size() == 256)
+					return "incomplete";
+				const auto offset = TranslateRam(BREAKPOINT_IOP, node, 20);
+				if (!offset)
+					return "unmapped";
+				const u32 link = Word(iopMem->Main + *offset);
+				// Use physical byte ranges so aliases, cycles and partially
+				// overlapping vectors cannot pass as independent tables.
+				const auto next = ends.upper_bound(*offset);
+				if ((next != ends.begin() && std::prev(next)->second > *offset) || (*offset == *last) != (link == 0))
+					return "incomplete";
+				auto library = ReadLibrary(node, true);
+				if (!library || !library->padded)
+					return "incomplete";
+				const u32 end = *offset + 24 + 4 * static_cast<u32>(library->functions.size());
+				if (next != ends.end() && next->first < end)
+					return "incomplete";
+				ends.emplace_hint(next, *offset, end);
+				loadcore |= library->name == "loadcore";
+				result.push_back({node, *offset, std::move(*library)});
+				node = link;
+			}
+			// Only recognize the boot chain rooted at sysmem with the
+			// loader present. Unknown layouts cannot establish membership.
+			if (!loadcore || result.back().library.name != "sysmem")
+				return "unavailable";
+			current.swap(result);
+			return nullptr;
+		}
+
 		struct Event
 		{
 			const char* kind;
@@ -47,12 +111,14 @@ namespace PineDebug::Modules
 			bool candidate = false;
 			std::optional<Library> library;
 			std::optional<Module> module;
+			bool listed = false;
 		};
 
 		// The IOP owner appends only on existing library callbacks. Queries
 		// run while the IOP is held. Never take the symbol lock under this lock.
 		std::atomic<u32> s_observer{0};
 		std::vector<Module> s_last;
+		std::map<u32, Library> s_listed;
 		std::mutex s_mutex;
 		std::deque<Event> s_events;
 		u32 s_generation = 1;
@@ -71,8 +137,20 @@ namespace PineDebug::Modules
 		void Expire()
 		{
 			s_last.clear();
+			s_listed.clear();
 			for (auto& event : s_events)
-				event.candidate = false;
+				event.listed = event.candidate = false;
+		}
+
+		void Retire(Event& event)
+		{
+			if (event.listed)
+			{
+				if (const auto offset = TranslateRam(BREAKPOINT_IOP, event.address, 20))
+					s_listed.erase(*offset);
+				event.listed = false;
+			}
+			event.candidate = false;
 		}
 
 		void Boundary(const char* kind)
@@ -87,10 +165,14 @@ namespace PineDebug::Modules
 			Append({kind, 0});
 		}
 
-		const char* Refresh()
+		const char* Refresh(std::vector<Export> live, const char* exports)
 		{
 			std::vector<Module> snapshot;
 			const char* gap = Firmware(snapshot);
+			std::map<u32, Library> listed;
+			for (auto& entry : live)
+				listed.emplace(entry.offset, std::move(entry.library));
+			std::set<u32> matched;
 			// An evicted moduleSeen row must not be regenerated on every page.
 			const bool changed = snapshot != s_last;
 			std::map<u32, Module> current;
@@ -138,9 +220,20 @@ namespace PineDebug::Modules
 					const auto& functions = event.library->functions;
 					const bool gone = !retired.empty() && (expired(event.address) ||
 						std::any_of(functions.begin(), functions.end(), expired));
-					if (!gone && ReadLibrary(event.address, true) == event.library)
+					const auto offset = TranslateRam(BREAKPOINT_IOP, event.address, 20);
+					const auto found = offset ? listed.find(*offset) : listed.end();
+					if (!gone && found != listed.end() && found->second == *event.library)
+					{
+						event.listed = true;
+						matched.insert(*offset);
 						continue;
-					pending.push_back({gone ? "tableExpired" : "tableChanged", event.address, 0, event.seq});
+					}
+					if (gone || ReadLibrary(event.address, true) != event.library)
+						pending.push_back({gone ? "tableExpired" : "tableChanged", event.address, 0, event.seq});
+					else if (event.listed)
+						pending.push_back({exports ? "libraryGap" : "libraryMissing", event.address, 0, event.seq});
+					else
+						continue; // An unconfirmed attempt may still be in progress.
 				}
 				else
 				{
@@ -154,7 +247,7 @@ namespace PineDebug::Modules
 					}
 					pending.push_back({gap ? "moduleGap" : "moduleMissing", event.address, 0, event.seq});
 				}
-				event.candidate = false;
+				Retire(event);
 			}
 			for (auto& event : pending)
 				Append(std::move(event));
@@ -163,6 +256,18 @@ namespace PineDebug::Modules
 				for (auto& [address, module] : current)
 					Append({"moduleSeen", address, 0, 0, true, {}, std::move(module)});
 			}
+			// Snapshot identity outlives the event ring. Paging must not
+			// reinsert evicted librarySeen rows and evict the next page.
+			for (const auto& entry : live)
+			{
+				if (matched.contains(entry.offset))
+					continue;
+				const auto& library = listed.at(entry.offset);
+				const auto old = s_listed.find(entry.offset);
+				if (old == s_listed.end() || old->second != library)
+					Append({"librarySeen", entry.address, 0, 0, true, library, {}, true});
+			}
+			s_listed = std::move(listed);
 			return gap ? gap : "ok";
 		}
 
@@ -269,6 +374,11 @@ namespace PineDebug::Modules
 		Library library{{name, std::find(name, name + 8, '\0')}, data[9], data[8], {}};
 		if (library.name.empty())
 			return {};
+#ifdef ENABLE_PINE_DEBUGGER
+		// loadcore compares the full eight-byte field. A truncated display
+		// name cannot prove a match when bytes after the first NUL differ.
+		library.padded = std::all_of(name + library.name.size(), name + 8, [](char c) { return c == 0; });
+#endif
 		if (!functions)
 			return library;
 		for (u32 i = 0; i <= 256; ++i)
@@ -307,6 +417,7 @@ namespace PineDebug::Modules
 		s_observer.store(0, std::memory_order_release);
 		s_events.clear();
 		s_last.clear();
+		s_listed.clear();
 		s_next = 1;
 		if (++s_generation == 0)
 			++s_generation;
@@ -327,22 +438,78 @@ namespace PineDebug::Modules
 			Expire();
 		else
 		{
+			const auto offset = TranslateRam(BREAKPOINT_IOP, address, 20);
 			for (auto& prior : s_events)
 			{
 				if (!prior.candidate || !prior.library)
 					continue;
 				const auto& old = *prior.library;
 				const bool same = old.major == library->major && old.name == library->name;
-				if (same || prior.address == address)
+				// A newer version can coexist with an older table. Neither
+				// registration nor release owns another table with its name.
+				const bool same_table = offset && offset == TranslateRam(BREAKPOINT_IOP, prior.address, 20);
+				if (!release && same && old.minor < library->minor)
 				{
-					prior.candidate = false;
+					event.kind = "upgrade";
 					event.previous = prior.seq;
-					if (!release && same && old.minor < library->minor)
-						event.kind = "upgrade";
+				}
+				if (same_table && (!release || (same && old.minor == library->minor && old.padded && library->padded)))
+				{
+					Retire(prior);
+					event.previous = prior.seq;
 				}
 			}
 		}
 		Append(std::move(event));
+	}
+
+	static void DescribeLibrary(rapidjson::Value& row, rapidjson::Document::AllocatorType& alloc,
+		u32 address, const Library& library)
+	{
+		row.AddMember("table", rapidjson::Value(fmt::format("{:08x}", address).c_str(), alloc), alloc);
+		row.AddMember("name", rapidjson::Value(Name(library.name).c_str(), alloc), alloc);
+		row.AddMember("major", static_cast<u32>(library.major), alloc);
+		row.AddMember("minor", static_cast<u32>(library.minor), alloc);
+		const auto& functions = library.functions;
+		if (!functions.empty())
+		{
+			row.AddMember("count", static_cast<u32>(functions.size()), alloc);
+			SHA256Digest hash;
+			hash.Update(functions.data(), functions.size() * sizeof(u32));
+			row.AddMember("functionsSha256", rapidjson::Value(hash.FinalHex().c_str(), alloc), alloc);
+		}
+	}
+
+	std::string Libraries(u32 offset, u32 limit)
+	{
+		if (!limit || limit > 32 || offset > 256)
+			return R"({"ok":false,"error":"invalid","effect":"none"})";
+		std::lock_guard lock(s_mutex);
+		std::vector<Export> live;
+		const char* gap = ReadExports(live);
+		rapidjson::Document out(rapidjson::kObjectType);
+		auto& alloc = out.GetAllocator();
+		rapidjson::Value rows(rapidjson::kArrayType);
+		u32 next = offset;
+		for (; next < live.size() && rows.Size() < limit; ++next)
+		{
+			rapidjson::Value row(rapidjson::kObjectType);
+			DescribeLibrary(row, alloc, live[next].address, live[next].library);
+			rows.PushBack(row, alloc);
+		}
+		out.AddMember("ok", true, alloc);
+		out.AddMember("source", "loadcore", alloc);
+		out.AddMember("exports", rapidjson::StringRef(gap ? gap : "ok"), alloc);
+		out.AddMember("offset", offset, alloc);
+		out.AddMember("total", static_cast<u32>(live.size()), alloc);
+		out.AddMember("next", next, alloc);
+		out.AddMember("more", next < live.size(), alloc);
+		out.AddMember("libraries", rows, alloc);
+		// Once history is active, a listing is also an observation. Record
+		// changes in the whole snapshot, including tables outside this page.
+		if (Observer())
+			Refresh(std::move(live), gap);
+		return Catalog::JsonToString(out);
 	}
 
 	std::string Page(u32 offset, u32 limit, u32 generation)
@@ -352,7 +519,9 @@ namespace PineDebug::Modules
 			return R"({"ok":false,"error":"invalid","effect":"none"})";
 		if (generation != (offset ? s_generation : 0))
 			return R"({"ok":false,"error":"stale","effect":"none"})";
-		const auto* firmware = Refresh();
+		std::vector<Export> live;
+		const char* exports = ReadExports(live);
+		const auto* firmware = Refresh(std::move(live), exports);
 		if (s_next == UINT32_MAX)
 			return R"({"ok":false,"error":"quota","effect":"none"})";
 		const u32 oldest = s_next - static_cast<u32>(s_events.size());
@@ -391,18 +560,8 @@ namespace PineDebug::Modules
 			}
 			else if (e.library)
 			{
-				put("table", fmt::format("{:08x}", e.address));
-				put("name", Name(e.library->name));
-				row.AddMember("major", static_cast<u32>(e.library->major), alloc);
-				row.AddMember("minor", static_cast<u32>(e.library->minor), alloc);
-				const auto& functions = e.library->functions;
-				if (!functions.empty())
-				{
-					row.AddMember("count", static_cast<u32>(functions.size()), alloc);
-					SHA256Digest hash;
-					hash.Update(functions.data(), functions.size() * sizeof(u32));
-					put("functionsSha256", hash.FinalHex());
-				}
+				DescribeLibrary(row, alloc, e.address, *e.library);
+				row.AddMember("listed", e.listed, alloc);
 			}
 			else if (e.address || !e.previous)
 			{
@@ -416,6 +575,7 @@ namespace PineDebug::Modules
 		out.AddMember("ok", true, alloc);
 		out.AddMember("source", "loadcore", alloc);
 		out.AddMember("firmware", rapidjson::StringRef(firmware), alloc);
+		out.AddMember("exports", rapidjson::StringRef(exports ? exports : "ok"), alloc);
 		out.AddMember("partial", true, alloc);
 		out.AddMember("generation", s_generation, alloc);
 		out.AddMember("oldest", oldest, alloc);
