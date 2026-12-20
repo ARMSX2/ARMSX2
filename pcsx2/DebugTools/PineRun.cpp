@@ -389,6 +389,27 @@ namespace PineDebug::Run
 				latches.PushBack(row, a);
 			}
 			result.AddMember("latches", latches, a);
+			result.AddMember("droppedPolls", pad.dropped_polls, a);
+			Value polls(rapidjson::kArrayType);
+			polls.Reserve(static_cast<rapidjson::SizeType>(pad.polls.size()), a);
+			for (const auto& poll : pad.polls)
+			{
+				constexpr char hex[] = "0123456789abcdef";
+				char reply[2 * sizeof(poll.reply)];
+				for (u8 i = 0; i < poll.size; i++)
+				{
+					reply[2 * i] = hex[poll.reply[i] >> 4];
+					reply[2 * i + 1] = hex[poll.reply[i] & 15];
+				}
+				Value row(rapidjson::kArrayType);
+				row.Reserve(4, a);
+				row.PushBack(poll.latch, a);
+				row.PushBack(poll.frame, a);
+				row.PushBack(Text(doc, std::to_string(poll.cycle)), a);
+				row.PushBack(Text(doc, std::string_view(reply, 2 * poll.size)), a);
+				polls.PushBack(row, a);
+			}
+			result.AddMember("polls", polls, a);
 		}
 		doc.AddMember("padReceipt", result, a);
 		const auto& digest = VMManager::GetCurrentELFDigest();

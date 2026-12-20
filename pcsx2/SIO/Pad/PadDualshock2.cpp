@@ -211,20 +211,9 @@ u8 PadDualshock2::ButtonQuery(u8 commandByte)
 	}
 }
 
-u32 PadDualshock2::PollHeldButtons()
-{
-	if (observeHeld)
-	{
-		if (commandBytesReceived == 4 && firstButtonByte)
-			PadScript::OnDebuggerPoll(unifiedSlot);
-		firstButtonByte = commandBytesReceived == 3;
-	}
-	return held.buttons.Load();
-}
-
 u8 PadDualshock2::Poll(u8 commandByte)
 {
-	const u32 buttons = held.on ? PollHeldButtons() : PollButtons();
+	const u32 buttons = held.on ? held.buttons.Load() : PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -980,7 +969,6 @@ bool PadDualshock2::CapturePlayerInput(PadScript::PadFrame* out)
 void PadDualshock2::SetHeldInput(const PadScript::PadFrame* state)
 {
 	observeHeld = false;
-	firstButtonByte = false;
 	if (!state)
 	{
 		// The player's taps under the hold were not for the guest.
@@ -1112,6 +1100,8 @@ u8 PadDualshock2::SendCommandByte(u8 commandByte)
 			}
 	}
 
+	if (observeHeld && currentCommand == Pad::Command::POLL) [[unlikely]]
+		PadScript::OnDebuggerPollByte(unifiedSlot, commandBytesReceived, ret);
 	this->commandBytesReceived++;
 	return ret;
 }

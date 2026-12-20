@@ -375,6 +375,23 @@ namespace PadScript
 				latch.active = false;
 		}
 
+		void CheckControlledPads()
+		{
+			if (!s.receipt.controlled)
+				return;
+			if (IopThread::GetMode() != IopThreadMode::Off)
+				return InterruptReceipt();
+			for (u8 pad = 0; pad < MAX_PADS; pad++)
+			{
+				if (!(s.receipt.controlled & (1u << pad)))
+					continue;
+				const PadBase* base = Pad::GetPad(pad);
+				if (!base || base != s.posted_pad[pad] || base->GetType() != Pad::ControllerType::DualShock2 ||
+					!static_cast<const PadDualshock2*>(base)->ObservingHeldInput())
+					return InterruptReceipt();
+			}
+		}
+
 		// Called with s.lock held after ApplyLatch has returned synchronously.
 		// The worker never reads or writes the receipt.
 		void ObserveLatch(const LatchPacket& packet)
@@ -519,6 +536,7 @@ namespace PadScript
 			if (s.receipt.supported && !s.receipt.interrupted)
 			{
 				s.receipt.frame = s.frames_since_load;
+				CheckControlledPads();
 				if (IopThread::GetMode() != IopThreadMode::Off || s.script_phase != Phase::Running ||
 					s.rec_phase != Phase::Idle || std::any_of(s.client.begin(), s.client.end(),
 						[](const auto& state) { return state.has_value(); }))
@@ -599,26 +617,56 @@ namespace PadScript
 	DebuggerReceipt GetDebuggerReceipt()
 	{
 		std::lock_guard lock(s.lock);
+		CheckControlledPads();
 		return s.receipt;
 	}
 
-	void OnDebuggerPoll(u8 pad)
+	void OnDebuggerPollByte(u8 pad, size_t position, u8 reply)
 	{
 		if (IopThread::GetMode() != IopThreadMode::Off || pad >= MAX_PADS)
 			return;
 		std::lock_guard lock(s.lock);
-		if (!(s.receipt.controlled & (1u << pad)))
+		auto& receipt = s.receipt;
+		if (!(receipt.controlled & (1u << pad)))
 			return;
-		auto& latch = s.receipt.latches[s.current[pad]];
-		if (!latch.polls)
+		const auto index = static_cast<u32>(s.current[pad]);
+		if (position == 1)
 		{
-			latch.first_poll_frame = s.receipt.frame;
-			latch.first_poll_cycle = psxRegs.cycle;
+			if (receipt.polls.size() == MAX_DEBUGGER_POLLS)
+			{
+				receipt.overflow = true;
+				if (receipt.dropped_polls != UINT32_MAX)
+					receipt.dropped_polls++;
+				return;
+			}
+			receipt.polls.push_back({index, receipt.frame, psxRegs.cycle});
 		}
-		if (latch.polls == UINT32_MAX)
-			s.receipt.overflow = true;
-		else
-			latch.polls++;
+		if (receipt.dropped_polls)
+			return;
+		if (receipt.polls.empty())
+			return InterruptReceipt();
+
+		// SIO2 answers one entire transaction synchronously. A changed hold
+		// leaves the original reply short. Never join it to a new hold.
+		auto& poll = receipt.polls.back();
+		if (poll.latch != index)
+			return;
+		if (position > poll.reply.size())
+		{
+			receipt.overflow = true;
+			return;
+		}
+		if (position != poll.size + 1u || poll.frame != receipt.frame || poll.cycle != psxRegs.cycle)
+			return InterruptReceipt();
+		poll.reply[poll.size++] = reply;
+		if (position != 4)
+			return;
+		auto& latch = receipt.latches[index];
+		if (latch.polls++ == 0)
+		{
+			latch.first_poll_frame = poll.frame;
+			latch.first_poll_cycle = poll.cycle;
+		}
 	}
 
 	void StopScript()
@@ -724,6 +772,8 @@ namespace PadScript
 		std::lock_guard lock(s.lock);
 		s.receipt = {};
 		s.receipt.supported = s.debugger_armed && IopThread::GetMode() == IopThreadMode::Off;
+		if (s.receipt.supported)
+			s.receipt.polls.reserve(MAX_DEBUGGER_POLLS);
 		s.debugger_armed = false;
 		s.frames_since_load = 0;
 		s.force = true;

@@ -7,13 +7,16 @@
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Pad/PadScript.h"
+#include "R3000A.h"
 
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <unistd.h>
 #include <string>
@@ -62,8 +65,6 @@ namespace
 		reply[0] = pad.SendCommandByte(0x42);
 		for (int i = 1; i < 4; i++)
 			reply[i] = pad.SendCommandByte(0x00);
-		for (int i = 4; i < 24; i++)
-			pad.SendCommandByte(0x00);
 		return static_cast<u16>(~((reply[2] << 8) | reply[3]));
 	}
 
@@ -272,6 +273,169 @@ namespace
 	};
 } // namespace
 
+TEST_F(PadScriptRuntime, DebuggerReportsPollLoss)
+{
+	PadScript::StartDebuggerScript(Parse("0 1 cross"));
+	PadScript::OnStateLoaded();
+	for (u32 i = 0; i < PadScript::MAX_DEBUGGER_POLLS + 2; i++)
+		PolledButtons(*pad);
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	EXPECT_TRUE(receipt.overflow);
+	EXPECT_EQ(receipt.dropped_polls, 2u);
+	EXPECT_EQ(receipt.polls.size(), PadScript::MAX_DEBUGGER_POLLS);
+	ASSERT_EQ(receipt.latches.size(), 1u);
+	EXPECT_EQ(receipt.latches.front().polls, PadScript::MAX_DEBUGGER_POLLS);
+
+	PadScript::StartDebuggerScript(Parse("0 1 circle"));
+	PadScript::OnStateLoaded();
+	EXPECT_TRUE(PadScript::GetDebuggerReceipt().polls.empty());
+	PolledButtons(*pad);
+	const auto fresh = PadScript::GetDebuggerReceipt();
+	EXPECT_FALSE(fresh.overflow);
+	EXPECT_EQ(fresh.dropped_polls, 0u);
+	ASSERT_EQ(fresh.polls.size(), 1u);
+	EXPECT_EQ(fresh.polls.front().reply[3], 0xdf);
+}
+
+TEST_F(PadScriptRuntime, DebuggerReportsOverlongReply)
+{
+	PadScript::StartDebuggerScript(Parse("0 1 cross:80"));
+	PadScript::OnStateLoaded();
+	pad->SoftReset();
+	pad->SendCommandByte(0x42);
+	for (int i = 1; i < 20; i++)
+		pad->SendCommandByte(0);
+	EXPECT_FALSE(PadScript::GetDebuggerReceipt().overflow);
+	pad->SendCommandByte(0);
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	ASSERT_EQ(receipt.polls.size(), 1u);
+	EXPECT_EQ(receipt.polls.front().size, 20u);
+	EXPECT_EQ(receipt.polls.front().reply[14], 80u);
+	EXPECT_TRUE(receipt.overflow);
+	EXPECT_EQ(receipt.dropped_polls, 0u);
+}
+
+TEST_F(PadScriptRuntime, DebuggerEndsObservationIfHoldIsOverwrittenDuringPoll)
+{
+	PadScript::StartDebuggerScript(Parse("0 1 cross"));
+	PadScript::OnStateLoaded();
+	pad->SoftReset();
+	pad->SendCommandByte(0x42);
+	pad->SendCommandByte(0);
+	pad->SendCommandByte(0);
+	const PadFrame replacement = Pressed({PadDualshock2::PAD_CIRCLE});
+	pad->SetHeldInput(&replacement);
+	EXPECT_EQ(pad->SendCommandByte(0), 0xdf);
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	EXPECT_TRUE(receipt.interrupted);
+	ASSERT_EQ(receipt.polls.size(), 1u);
+	EXPECT_EQ(receipt.polls.front().size, 3u);
+	ASSERT_EQ(receipt.latches.size(), 1u);
+	EXPECT_EQ(receipt.latches.front().polls, 0u);
+}
+
+TEST_F(PadScriptRuntime, DebuggerRecordsRepliesInWireOrder)
+{
+	const u64 saved = psxRegs.cycle;
+	ScopedGuard restore([saved] { psxRegs.cycle = saved; });
+	psxRegs.cycle = 0x123456789ull;
+	PadScript::StartDebuggerScript(Parse("0 1 right:77+cross:96 1 2 3 4\n1 1 -\n2 1 release"));
+	PadScript::OnStateLoaded();
+	const auto send = [&](std::initializer_list<u8> bytes) {
+		pad->SoftReset();
+		for (u8 byte : bytes)
+			pad->SendCommandByte(byte);
+	};
+	const auto poll = [&](std::initializer_list<u8> expected) {
+		pad->SoftReset();
+		size_t i = 0;
+		for (u8 byte : expected)
+			EXPECT_EQ(pad->SendCommandByte(i++ ? 0 : 0x42), byte);
+		const auto receipt = PadScript::GetDebuggerReceipt();
+		ASSERT_FALSE(receipt.polls.empty());
+		const auto& row = receipt.polls.back();
+		EXPECT_EQ(row.cycle, psxRegs.cycle);
+		ASSERT_EQ(row.size, expected.size());
+		EXPECT_TRUE(std::equal(expected.begin(), expected.end(), row.reply.begin()));
+		psxRegs.cycle += 100;
+	};
+
+	poll({0x41}); // Mode only, then a new command.
+	poll({0x41, 0x5a, 0xdf, 0xbf});
+	send({0x43, 0, 1});
+	send({0x44, 0, 1, 3});
+	send({0x43, 0, 0});
+	poll({0x73, 0x5a, 0xdf, 0xbf, 3, 4, 1, 2});
+	send({0x43, 0, 1});
+	send({0x4f, 0, 0xff, 0xff, 3});
+	send({0x43, 0, 0});
+	poll({0x79, 0x5a, 0xdf, 0xbf, 3, 4, 1, 2, 77, 0, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0});
+	PadScript::OnVsync();
+	poll({0x79, 0x5a, 0xff, 0xff, 127, 127, 127, 127, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+	PadScript::OnVsync();
+	PolledButtons(*pad);
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	ASSERT_EQ(receipt.polls.size(), 5u);
+	EXPECT_EQ(receipt.polls[0].size, 1u);
+	EXPECT_EQ(receipt.polls[3].latch, 0u);
+	EXPECT_EQ(receipt.polls[4].latch, 1u);
+	EXPECT_EQ(receipt.polls[4].frame, 1u);
+	EXPECT_EQ(receipt.controlled, 0u);
+	ASSERT_EQ(receipt.latches.size(), 2u);
+	EXPECT_EQ(receipt.latches[0].polls, 3u);
+	EXPECT_EQ(receipt.latches[0].first_poll_cycle, receipt.polls[1].cycle);
+	EXPECT_EQ(receipt.latches[1].polls, 1u);
+}
+
+TEST_F(PadScriptRuntime, DebuggerKeepsPadAndLatchIdentities)
+{
+	const auto type = EmuConfig.Pad.Ports[1].Type;
+	EmuConfig.Pad.Ports[1].Type = Pad::ControllerType::DualShock2;
+	Pad::LoadConfig(MemorySettingsInterface{});
+	EmuConfig.Pad.Ports[1].Type = type;
+	PadScript::StartDebuggerScript(Parse("0 1 cross\n0 2 circle\n1 1 -"));
+	PadScript::OnStateLoaded();
+	PolledButtons(*Pad::GetPad(1));
+	PolledButtons(*pad);
+	PadScript::OnVsync();
+	PolledButtons(*pad);
+	PolledButtons(*Pad::GetPad(1));
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	ASSERT_EQ(receipt.polls.size(), 4u);
+	EXPECT_EQ(receipt.polls[0].latch, 1u);
+	EXPECT_EQ(receipt.polls[1].latch, 0u);
+	EXPECT_EQ(receipt.polls[2].latch, 2u);
+	EXPECT_EQ(receipt.polls[3].latch, 1u);
+	EXPECT_EQ(receipt.polls[0].reply[3], 0xdf);
+	EXPECT_EQ(receipt.polls[1].reply[3], 0xbf);
+	EXPECT_EQ(receipt.polls[2].reply[3], 0xff);
+	EXPECT_FALSE(receipt.interrupted);
+}
+
+TEST_F(PadScriptRuntime, DebuggerRejectsPollSpanningCycles)
+{
+	PadScript::StartDebuggerScript(Parse("0 1 cross"));
+	PadScript::OnStateLoaded();
+	pad->SoftReset();
+	pad->SendCommandByte(0x42);
+	psxRegs.cycle++;
+	pad->SendCommandByte(0);
+	psxRegs.cycle--;
+	const auto receipt = PadScript::GetDebuggerReceipt();
+	EXPECT_TRUE(receipt.interrupted);
+	ASSERT_EQ(receipt.polls.size(), 1u);
+	EXPECT_EQ(receipt.polls.front().size, 1u);
+}
+
+TEST_F(PadScriptRuntime, DebuggerReportsDisconnectedPad)
+{
+	PadScript::StartDebuggerScript(Parse("0 1 cross"));
+	PadScript::OnStateLoaded();
+	Pad::Shutdown();
+	PadScript::OnVsync();
+	EXPECT_TRUE(PadScript::GetDebuggerReceipt().interrupted);
+}
+
 TEST_F(PadScriptRuntime, DebuggerTracksAppliedInputAndCompletedButtonPolls)
 {
 	Pad::SetControllerState(0, PadDualshock2::PAD_SQUARE, 1.0f);
@@ -307,6 +471,9 @@ TEST_F(PadScriptRuntime, DebuggerTracksAppliedInputAndCompletedButtonPolls)
 	EXPECT_EQ(receipt.latches[1].polls, 0u);
 	EXPECT_FALSE(receipt.latches[1].active);
 	EXPECT_EQ(receipt.latches[2].polls, 0u);
+	ASSERT_EQ(receipt.polls.size(), 3u);
+	EXPECT_EQ(receipt.polls.back().latch, 1u);
+	EXPECT_EQ(receipt.polls.back().size, 3u);
 	EXPECT_TRUE(receipt.latches[2].active);
 	EXPECT_FALSE(receipt.interrupted);
 	EXPECT_FALSE(receipt.overflow);
@@ -325,6 +492,7 @@ TEST_F(PadScriptRuntime, DebuggerReceiptDoesNotFollowClientsOrOtherLoads)
 	EXPECT_FALSE(receipt.controlled);
 	EXPECT_FALSE(receipt.latches.front().active);
 	EXPECT_EQ(receipt.latches.front().polls, 0u);
+	EXPECT_TRUE(receipt.polls.empty());
 	PadScript::SetPad(0, std::nullopt);
 	PadScript::OnStateLoaded();
 	EXPECT_TRUE(PadScript::GetDebuggerReceipt().latches.empty());

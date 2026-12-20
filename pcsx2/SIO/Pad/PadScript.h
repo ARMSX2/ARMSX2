@@ -153,6 +153,18 @@ namespace PadScript
 		u64 first_poll_cycle = 0;
 	};
 
+	inline constexpr u32 MAX_DEBUGGER_POLLS = 8192;
+
+	struct DebuggerPoll
+	{
+		u32 latch; // Index in the same receipt, including inactive holds.
+		u32 frame;
+		u64 cycle;
+		// The reply to 0x42 from the mode byte onwards. Keep short replies as-is.
+		std::array<u8, 20> reply = {};
+		u8 size = 0;
+	};
+
 	struct DebuggerReceipt
 	{
 		bool supported = false;
@@ -162,13 +174,15 @@ namespace PadScript
 		u32 load_seq = 0;
 		u8 controlled = 0;
 		std::vector<DebuggerLatch> latches;
+		std::vector<DebuggerPoll> polls;
+		u32 dropped_polls = 0;
 	};
 
 	/// Arm for one load. Receipts cover changed DualShock 2 holds in single-threaded IOP mode.
 	void StartDebuggerScript(std::vector<Event> events);
 	DebuggerReceipt GetDebuggerReceipt();
-	/// Both button bytes of command 0x42 were answered from the same observed hold.
-	void OnDebuggerPoll(u8 pad);
+	/// Position 1 is the reply to command 0x42 itself.
+	void OnDebuggerPollByte(u8 pad, size_t position, u8 reply);
 
 	/// Records the pads in `pad_mask` (0: every DualShock 2 connected at the start) to `path`, which is opened
 	/// here. Ends any recording in progress. With `at_load` it waits for the next savestate load.

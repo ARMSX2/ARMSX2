@@ -82,8 +82,6 @@ private:
 	};
 	Held held;
 	bool observeHeld = false;
-	bool firstButtonByte = false;
-	u32 PollHeldButtons();
 	// Analog button can be held without changing its state.
 	// We track here if it is currently held down, to avoid flipping in
 	// and out of analog mode every frame.
@@ -192,6 +190,7 @@ public:
 	bool CapturePlayerInput(PadScript::PadFrame* out) override;
 	void SetHeldInput(const PadScript::PadFrame* state) override;
 	bool ObserveHeldInput(const PadScript::PadFrame& expected);
+	bool ObservingHeldInput() const { return observeHeld; }
 
 	bool Freeze(StateWrapper& sw) override;
 
