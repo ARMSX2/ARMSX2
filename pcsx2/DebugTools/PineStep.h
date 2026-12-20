@@ -27,7 +27,8 @@ namespace PineStep
 
 	// CPU owner only. Reset the selected processor's translations on
 	// both edges. An intervening breakpoint leaves the step unfinished.
-	bool Begin(BreakPointCpu cpu, Kind kind, u32 caller_pc = UINT32_MAX, u32 caller_sp = 0);
+	bool Begin(BreakPointCpu cpu, Kind kind, u32 caller_pc = UINT32_MAX, u32 caller_sp = 0,
+		u32 callee_entry = UINT32_MAX);
 	void Reset();
 	namespace Internal
 	{

@@ -1700,16 +1700,17 @@ namespace PineDebug
 				const Text kind = String(request["kind"]);
 				const auto mode = kind == "over" ? PineStep::Kind::Over :
 					kind == "out" ? PineStep::Kind::Out : PineStep::Kind::Into;
-				u32 caller = UINT32_MAX, sp = 0;
+				u32 caller = UINT32_MAX, sp = 0, entry = UINT32_MAX;
 				if (mode == PineStep::Kind::Out)
 				{
 					const auto stack = Stack(cpu);
-					if (stack.size() < 2 || !VirtualWord(cpu, stack[1].pc))
+					if (stack.size() < 2 || stack[0].entry == UINT32_MAX || !VirtualWord(cpu, stack[1].pc))
 						return ErrorReply("unavailable");
+					entry = stack[0].entry;
 					caller = stack[1].pc;
 					sp = stack[1].sp;
 				}
-				if (!PineStep::Begin(cpu, mode, caller, sp))
+				if (!PineStep::Begin(cpu, mode, caller, sp, entry))
 					return ErrorReply("unavailable");
 				s_machine.reset_ee |= cpu == BREAKPOINT_EE;
 				s_machine.reset_iop |= cpu == BREAKPOINT_IOP;

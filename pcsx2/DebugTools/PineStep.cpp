@@ -4,13 +4,13 @@
 #include "DebugTools/PineStep.h"
 
 #include "Config.h"
+#include "DebugTools/PineInspect.h"
 #include "IopMem.h"
 #include "IopThread/IopThreadMode.h"
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "R5900IssueModel.h"
-#include "vtlb.h"
 
 #include <array>
 #include <cstring>
@@ -24,7 +24,7 @@ namespace PineStep
 	{
 		struct Frame
 		{
-			u32 link, sp, word;
+			u32 link, sp, word, slot;
 		};
 
 		struct State
@@ -39,6 +39,7 @@ namespace PineStep
 			bool fallthrough = false;
 			std::array<Frame, 32> frames{};
 			u32 depth = 0;
+			u32 callee_entry = 0;
 			PineRetire::Internal::Thread thread;
 			PineRetire::Internal::ThreadTable table;
 			u32 manager = 0;
@@ -75,25 +76,11 @@ namespace PineStep
 		{
 			if (pc & 3)
 				return false;
-			if (Internal::target == BREAKPOINT_IOP)
-			{
-				if (pc >= 0x80000000 && pc < 0xc0000000)
-					pc &= 0x1fffffff;
-				if (!pc || !iopMem || pc >= Ps2MemSize::ExposedIopRam)
-					return false;
-				std::memcpy(&word, iopMem->Main + pc, 4);
-				return true;
-			}
-
-			if (!eeMem || !vtlb_private::vtlbdata.vmap)
+			const auto offset = PineDebug::TranslateRam(Internal::target, pc, 4);
+			const bool iop = Internal::target == BREAKPOINT_IOP;
+			if (!offset || (iop && !*offset))
 				return false;
-			const auto page = vtlb_private::vtlbdata.vmap[pc >> vtlb_private::VTLB_PAGE_BITS];
-			if (page.isHandler(pc))
-				return false;
-			const uptr offset = page.assumePtr(pc) - reinterpret_cast<uptr>(eeMem->Main);
-			if (offset > Ps2MemSize::ExposedRam - 4)
-				return false;
-			std::memcpy(&word, eeMem->Main + offset, 4);
+			std::memcpy(&word, (iop ? iopMem->Main : eeMem->Main) + *offset, 4);
 			return true;
 		}
 
@@ -108,6 +95,60 @@ namespace PineStep
 			if (!op && (word & 63) == 9)
 				return (word >> 11) & 31;
 			return op == 3 || (op == 1 && ((word >> 16) & 28) == 16) ? 31 : 0;
+		}
+
+		bool CallsEntry(u32 link, u32 call, u32 entry)
+		{
+			if (Link(call) != 31)
+				return false;
+			const u32 op = call >> 26;
+			if (op == 3)
+				return (((link - 4) & 0xf0000000) | ((call & 0x03ffffff) << 2)) == entry;
+			if (op == 1)
+				return Branch(call) && link - 4 + static_cast<s16>(call) * 4 == entry;
+			// JALR's source may already have been overwritten, even in its slot.
+			return (call & 0x03e00000) != 0 && (call & 0x001f07c0) == 0;
+		}
+
+		bool ReturnSource(u32 link, u32 sp, u32 entry)
+		{
+			u32 word;
+			if (!entry || entry > PC() || !ReadWord(entry, word) || sp < SP() ||
+				sp - s.thread.stack > s.thread.size || ((sp | SP()) & 3))
+				return false;
+			const u32 ra = Register(31)._u32[0];
+			if (sp == SP())
+				return ra == link;
+
+			// The stack walker uses the frame allocation as its entry estimate.
+			// Check the allocation and bound every saved RA read to that frame.
+			const bool ee = Internal::target == BREAKPOINT_EE;
+			const u32 op = word >> 26;
+			if (PC() - entry > 128 * 1024 || entry == PC() || ((word >> 16) & 1023) != 0x3bd ||
+				(op != 8 && op != 9 && !(ee && (op == 24 || op == 25))) ||
+				static_cast<s16>(word) != -static_cast<s64>(sp - SP()))
+				return false;
+			bool saved = false, nested = false;
+			for (u32 at = entry + 4; at < PC(); at += 4)
+			{
+				if (!ReadWord(at, word))
+					return false;
+				if (Link(word) == 31 && ra == at + 8)
+					nested = true;
+				if (((word >> 16) & 1023) != 0x3bf) // ra, offset(sp)
+					continue;
+				const u32 store = word >> 26;
+				const u32 size = store == 43 ? 4 : ee && store == 63 ? 8 : ee && store == 31 ? 16 : 0;
+				if (!size)
+					continue;
+				const u32 offset = word & 0xffff;
+				u32 value;
+				if (offset + size > sp - SP() || ((SP() + offset) & (size - 1)) ||
+					!ReadWord(SP() + offset, value) || value != link)
+					return false;
+				saved = true;
+			}
+			return ra == link || (saved && nested);
 		}
 
 		bool Decode(u32 pc)
@@ -155,8 +196,10 @@ namespace PineStep
 			if (!s.depth)
 				return true;
 			const auto& frame = s.frames[s.depth - 1];
-			u32 word;
-			return ReadWord(frame.link - 8, word) && word == frame.word;
+			u32 word, slot;
+			return ReadWord(frame.link - 8, word) && word == frame.word &&
+				ReadWord(frame.link - 4, slot) && slot == frame.slot &&
+				(!s.first || s.kind != Kind::Out || ReturnSource(frame.link, frame.sp, s.callee_entry));
 		}
 
 		bool Stop(bool uncertain = false)
@@ -172,7 +215,7 @@ namespace PineStep
 		}
 	} // namespace
 
-	bool Begin(BreakPointCpu cpu, Kind kind, u32 caller_pc, u32 caller_sp)
+	bool Begin(BreakPointCpu cpu, Kind kind, u32 caller_pc, u32 caller_sp, u32 callee_entry)
 	{
 		if (Internal::target || (cpu != BREAKPOINT_EE && cpu != BREAKPOINT_IOP) ||
 			IopThread::GetMode() != IopThreadMode::Off || PineRetire::Active() ||
@@ -200,14 +243,16 @@ namespace PineStep
 		}
 		if (kind == Kind::Out)
 		{
-			u32 call;
-			if (caller_pc < 8 || !ReadWord(caller_pc - 8, call) || Link(call) != 31 ||
-				caller_sp < SP() || caller_sp - s.thread.stack > s.thread.size)
+			u32 call, slot, next;
+			if (caller_pc < 8 || !ReadWord(caller_pc - 8, call) || !CallsEntry(caller_pc, call, callee_entry) ||
+				!ReadWord(caller_pc - 4, slot) || Branch(slot) || !ReadWord(caller_pc, next) ||
+				!ReturnSource(caller_pc, caller_sp, callee_entry))
 			{
 				Reset();
 				return false;
 			}
-			s.frames[s.depth++] = {caller_pc, caller_sp, call};
+			s.callee_entry = callee_entry;
+			s.frames[s.depth++] = {caller_pc, caller_sp, call, slot};
 		}
 		return true;
 	}
@@ -290,7 +335,7 @@ namespace PineStep
 				return s.depth ? false : Stop();
 			if (s.depth == s.frames.size() || Register(link)._u32[0] != r.pc + 8)
 				return Stop(true);
-			s.frames[s.depth++] = {r.pc + 8, SP(), r.word};
+			s.frames[s.depth++] = {r.pc + 8, SP(), r.word, s.slot_word};
 			return false;
 		}
 		if (!s.depth || PC() != s.frames[s.depth - 1].link || SP() != s.frames[s.depth - 1].sp)

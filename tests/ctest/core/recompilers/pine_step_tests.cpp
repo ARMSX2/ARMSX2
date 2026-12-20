@@ -207,7 +207,7 @@ namespace
 		EXPECT_FALSE(PineStep::Begin(BREAKPOINT_EE, into));
 		PineStep::Reset();
 		h.LoadProgram({inc});
-		EXPECT_FALSE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, start + 8, 0x123400));
+		EXPECT_FALSE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, start + 8, 0x123400, start));
 	}
 
 	TEST_F(PineStepEE, EnableInterruptsAndExceptionReturn)
@@ -266,8 +266,10 @@ namespace
 		RunningThread running;
 		h.LoadProgramNoTerm({JR(reg::ra), inc});
 		cpuRegs.pc = start;
+		h.SetGpr64(reg::ra, park);
 		memWrite32(park - 8, JAL(start));
-		ASSERT_TRUE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, park, RunningThread::sp));
+		memWrite32(park - 4, NOP);
+		ASSERT_TRUE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, park, RunningThread::sp, start));
 		memWrite32(park - 8, NOP);
 		h.RunJitNoDiff();
 		ASSERT_TRUE(PineStep::Stopped());
@@ -326,9 +328,10 @@ namespace
 			RunningThread running;
 			h.LoadProgramNoTerm({JR(reg::ra), damaged ? ADDIU(reg::sp, reg::sp, -16) : NOP});
 			cpuRegs.pc = start;
+			h.SetGpr64(reg::ra, park);
 			memWrite32(park - 8, JAL(start));
 			memWrite32(park - 4, NOP);
-			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, park, RunningThread::sp));
+			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, park, RunningThread::sp, start));
 			h.RunJitNoDiff();
 			ASSERT_TRUE(PineStep::Stopped());
 			EXPECT_EQ(PineStep::Get().uncertain, damaged);
@@ -473,7 +476,8 @@ namespace
 			h.WriteU32(park - 8, JAL(start));
 			h.WriteU32(park - 4, NOP);
 			psxRegs.pc = start;
-			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Out, park, RunningThread::sp));
+			h.SetGpr(reg::ra, park);
+			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Out, park, RunningThread::sp, start));
 			if (changed)
 				h.WriteU32(0x3008, 0x00027f01);
 			h.Run();
@@ -482,6 +486,116 @@ namespace
 			EXPECT_EQ(PineStep::Get().after, changed ? start : park);
 			EXPECT_EQ(psxRegs.GPR.n.v0, changed ? 0u : 1u);
 			PineStep::Reset();
+		}
+	}
+
+	TEST_F(PineStepEE, StepOutRejectsPlausibleWrongCallerBeforeMotion)
+	{
+		EeRecTestHarness h;
+		RunningThread running;
+		h.LoadProgramNoTerm({JR(reg::ra), inc});
+		cpuRegs.pc = start;
+		h.SetGpr64(reg::ra, park);
+		auto reject = [&](u32 call, u32 slot, u32 caller, u32 sp) {
+			memWrite32(caller - 8, call);
+			memWrite32(caller - 4, slot);
+			EXPECT_FALSE(PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, caller, sp, start));
+			EXPECT_FALSE(PineStep::Active(BREAKPOINT_EE));
+			EXPECT_EQ(cpuRegs.pc, start);
+			EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 0u);
+			PineStep::Reset();
+		};
+		reject(JAL(start + 16), NOP, park, RunningThread::sp);
+		reject(JAL(start), NOP, park - 16, RunningThread::sp);
+		reject(JAL(start), J(park), park, RunningThread::sp);
+		reject(JALR(reg::ra, reg::t9) | 64, NOP, park, RunningThread::sp);
+		reject(JAL(start), NOP, park, RunningThread::sp + 16);
+	}
+
+	TEST_F(PineStepIOP, StepOutRejectsDamagedSavedReturnBeforeMotion)
+	{
+		JitTestHarness h(JitTestHarness::Mode::JitOnly);
+		RunningThread running(true);
+		h.LoadProgramNoTerm({LW(reg::ra, 12, reg::sp), NOP, JR(reg::ra), ADDIU(reg::sp, reg::sp, 16)});
+		h.WriteU32(start - 8, ADDIU(reg::sp, reg::sp, -16));
+		h.WriteU32(start - 4, SW(reg::ra, 12, reg::sp));
+		h.WriteU32(park - 8, JAL(start - 8));
+		h.WriteU32(park - 4, NOP);
+		h.WriteU32(park - 24, JAL(start - 8));
+		h.WriteU32(park - 20, NOP);
+		h.SetGpr(reg::ra, park);
+		psxRegs.pc = start;
+		h.WriteU32(RunningThread::sp + 12, park - 16);
+		EXPECT_FALSE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Out, park - 16, RunningThread::sp + 16, start - 8));
+		EXPECT_FALSE(PineStep::Active(BREAKPOINT_IOP));
+		EXPECT_EQ(psxRegs.pc, start);
+		EXPECT_EQ(psxRegs.GPR.n.ra, park);
+	}
+
+	TEST_F(PineStepEE, StepOutChecksSavedLinkAndIndirectCaller)
+	{
+		for (bool jit : {false, true})
+		{
+			EeRecTestHarness h;
+			RunningThread running;
+			h.LoadProgramNoTerm({LW(reg::ra, 12, reg::sp), inc, JR(reg::ra), ADDIU(reg::sp, reg::sp, 16)});
+			memWrite32(start - 8, ADDIU(reg::sp, reg::sp, -16));
+			memWrite32(start - 4, SW(reg::ra, 12, reg::sp));
+			memWrite32(park - 8, JALR(reg::ra, reg::t9));
+			memWrite32(park - 4, ADDIU(reg::t9, reg::zero, 0));
+			h.SetGpr64(reg::ra, park);
+			cpuRegs.pc = start;
+			const auto begin = [] {
+				return PineStep::Begin(BREAKPOINT_EE, PineStep::Kind::Out, park, RunningThread::sp + 16, start - 8);
+			};
+			memWrite32(RunningThread::sp + 12, park - 16);
+			EXPECT_FALSE(begin());
+			memWrite32(RunningThread::sp + 12, park);
+			ASSERT_TRUE(begin());
+			if (jit)
+				h.RunJitNoDiff();
+			else
+				for (u32 i = 0; i < 8 && !PineStep::Stopped(); ++i)
+					intCpu.Step();
+			ASSERT_TRUE(PineStep::Stopped());
+			EXPECT_FALSE(PineStep::Get().uncertain);
+			EXPECT_EQ(cpuRegs.pc, park);
+			EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 1u);
+			EXPECT_EQ(cpuRegs.GPR.n.sp.UL[0], RunningThread::sp + 16);
+			PineStep::Reset();
+		}
+	}
+
+	TEST_F(PineStepIOP, StepOutRechecksSavedLinkAfterNestedCall)
+	{
+		for (auto mode : {JitTestHarness::Mode::InterpOnly, JitTestHarness::Mode::JitOnly})
+		{
+			for (bool changed : {false, true})
+			{
+				JitTestHarness h(mode);
+				RunningThread running(true);
+				h.LoadProgramNoTerm({LW(reg::ra, 12, reg::sp), inc, JR(reg::ra), ADDIU(reg::sp, reg::sp, 16)});
+				h.WriteU32(start - 16, ADDIU(reg::sp, reg::sp, -16));
+				h.WriteU32(start - 12, SW(reg::ra, 12, reg::sp));
+				h.WriteU32(start - 8, JAL(start + 64));
+				h.WriteU32(start - 4, NOP);
+				h.WriteU32(park - 8, JAL(start - 16));
+				h.WriteU32(park - 4, NOP);
+				h.WriteU32(RunningThread::sp + 12, park);
+				psxRegs.pc = start;
+				h.SetGpr(reg::ra, start);
+				h.SetRa(start);
+				ASSERT_TRUE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Out, park, RunningThread::sp + 16, start - 16));
+				if (changed)
+					h.WriteU32(RunningThread::sp + 12, park - 16);
+				h.Run();
+				ASSERT_TRUE(PineStep::Stopped());
+				EXPECT_EQ(PineStep::Get().uncertain, changed);
+				EXPECT_EQ(psxRegs.pc, changed ? start : park);
+				EXPECT_EQ(psxRegs.GPR.n.v0, changed ? 0u : 1u);
+				EXPECT_EQ(psxRegs.GPR.n.sp, RunningThread::sp + (changed ? 0 : 16));
+				PineStep::Reset();
+			}
 		}
 	}
 
