@@ -191,6 +191,13 @@ namespace PineDebug
 				return false;
 			++options;
 		}
+		if (r.HasMember("afterAccess"))
+		{
+			if (!watch || !r["afterAccess"].IsBool() ||
+				(r["afterAccess"].GetBool() && r.HasMember("change") && r["change"].GetBool()))
+				return false;
+			++options;
+		}
 		for (const char* key : {"enabled", "log", "continue"})
 		{
 			if (!r.HasMember(key))
@@ -719,6 +726,26 @@ namespace PineDebug
 				AddMember(rapidjson::StringRef(key), Str(text), GetAllocator());
 			}
 
+			void Access(Value& item, const PinePoint::Row& row)
+			{
+				auto& alloc = GetAllocator();
+				item.AddMember("size", row.size, alloc);
+				item.AddMember("va", Str(Word(row.va)), alloc);
+				item.AddMember("phase", Str(row.accessFault ? "accessFault" : row.committed ? "afterAccess" : "beforeAccess"), alloc);
+				if (!row.committed && !row.accessFault)
+					return;
+				item.AddMember("word", Str(Word(row.word)), alloc);
+				item.AddMember("nextPc", Str(Word(row.successor)), alloc);
+				item.AddMember("change", row.change, alloc);
+				if (row.committed)
+				{
+					item.AddMember("old", Str(StringUtil::EncodeHex(row.before.data(), row.size)), alloc);
+					item.AddMember("new", Str(StringUtil::EncodeHex(row.after.data(), row.size)), alloc);
+					if (row.registerSize)
+						item.AddMember("registerBytes", Str(StringUtil::EncodeHex(row.registerBytes.data(), row.registerSize)), alloc);
+				}
+			}
+
 			void State()
 			{
 				Put("state", Stopped() ? "stopped" : "running");
@@ -764,25 +791,22 @@ namespace PineDebug
 					{
 						const auto& hit = *s_machine.hit;
 						const bool watch = hit.access != MEMCHECK_INVALID;
-						Put("reason", hit.predicate_fault ? "predicateFault" : watch ? "watchpoint" : "breakpoint");
+						const auto* row = watch ? PinePoint::Trigger() : nullptr;
+						Put("reason", row && row->accessFault ? "accessFault" :
+						              hit.predicate_fault ? "predicateFault" : watch ? "watchpoint" : "breakpoint");
 						Put("cpu", CpuName(hit.cpu));
 						Put("pc", Word(hit.pc));
 						if (watch)
 						{
 							Put("access", hit.access == MEMCHECK_READ ? "read" : "write");
 							Put("addr", Word(hit.address));
-							Put("phase", PinePoint::Committed() ? "afterAccess" : "beforeAccess");
-							if (const auto* row = PinePoint::Trigger())
+							if (row)
 							{
 								Put("instruction", Word(row->pc));
-								Put("va", Word(row->va));
-								AddMember("size", row->size, GetAllocator());
-								if (row->committed)
-								{
-									Put("old", StringUtil::EncodeHex(row->before.data(), row->size));
-									Put("new", StringUtil::EncodeHex(row->after.data(), row->size));
-								}
+								Access(*this, *row);
 							}
+							else
+								Put("phase", "beforeAccess");
 						}
 					}
 					else
@@ -931,7 +955,10 @@ namespace PineDebug
 						{
 							caps.PushBack(reply.Str(fmt::format("{}.traps", CpuName(cpu))), alloc);
 							if (PinePoint::SupportsChange(cpu))
+							{
 								caps.PushBack(reply.Str(fmt::format("{}.change", CpuName(cpu))), alloc);
+								caps.PushBack(reply.Str(fmt::format("{}.afterAccess", CpuName(cpu))), alloc);
+							}
 						}
 					}
 				}
@@ -1002,14 +1029,7 @@ namespace PineDebug
 					item.AddMember("end", reply.Str(Word(row.end)), alloc);
 					item.AddMember("addr", reply.Str(Word(row.address)), alloc);
 					item.AddMember("access", reply.Str(row.access == MEMCHECK_READ ? "read" : "write"), alloc);
-					item.AddMember("size", row.size, alloc);
-					item.AddMember("va", reply.Str(Word(row.va)), alloc);
-					item.AddMember("phase", reply.Str(row.committed ? "afterAccess" : "beforeAccess"), alloc);
-					if (row.committed)
-					{
-						item.AddMember("old", reply.Str(StringUtil::EncodeHex(row.before.data(), row.size)), alloc);
-						item.AddMember("new", reply.Str(StringUtil::EncodeHex(row.after.data(), row.size)), alloc);
-					}
+					reply.Access(item, row);
 				}
 				Value kinds(rapidjson::kArrayType);
 				for (size_t field = 0; field < row.values.size(); ++field)
@@ -1073,6 +1093,7 @@ namespace PineDebug
 				item.AddMember("addr", reply.Str(Word(watch.start)), alloc);
 				item.AddMember("size", watch.end - watch.start, alloc);
 				item.AddMember("change", watch.pineChange, alloc);
+				item.AddMember("afterAccess", watch.pineAfterAccess, alloc);
 				details(item, watch);
 				item.AddMember("enabled", (watch.result & MEMCHECK_BREAK) != 0, alloc);
 				item.AddMember("access", reply.Str(watch.memCond == MEMCHECK_WRITE ? "write" : watch.memCond == MEMCHECK_READ ? "read" :
@@ -1757,6 +1778,7 @@ namespace PineDebug
 			auto& options = point.options;
 			options.enabled = !request.HasMember("enabled") || request["enabled"].GetBool();
 			options.change = request.HasMember("change") && request["change"].GetBool();
+			options.afterAccess = request.HasMember("afterAccess") && request["afterAccess"].GetBool();
 			options.log = request.HasMember("log") && request["log"].GetBool();
 			options.resume = request.HasMember("continue") && request["continue"].GetBool();
 			if (request.HasMember("format"))
@@ -1782,7 +1804,7 @@ namespace PineDebug
 			{
 				const bool watch = row.HasMember("range");
 				const auto point = PointDefinition(row, watch, row.HasMember("temporary") && row["temporary"].GetBool());
-				if (point.options.change && !PinePoint::SupportsChange(cpu))
+				if ((point.options.change || point.options.afterAccess) && !PinePoint::SupportsChange(cpu))
 					return ErrorReply("unsupported");
 				const u32 size = watch ? row["range"][2].GetUint() : 4;
 				const u8* memory = Ram(cpu, point.start, size);
@@ -1848,7 +1870,7 @@ namespace PineDebug
 			{
 				const auto& options = definition.options;
 				const auto condition = definition.condition;
-				if (options.change && !PinePoint::SupportsChange(cpu))
+				if ((options.change || options.afterAccess) && !PinePoint::SupportsChange(cpu))
 					return ErrorReply("unsupported");
 				auto pos = s_machine.points.end();
 				PinePoint::Target previous{};

@@ -423,6 +423,8 @@ namespace PinePoint
 			row.floating = floating;
 			if (snapshot)
 			{
+				if constexpr (std::is_same_v<Point, MemCheck>)
+					row.change = point.pineChange;
 				row.accessFault = uncertain;
 				row.committed = !uncertain;
 				row.word = snapshot->word;

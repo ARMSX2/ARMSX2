@@ -25,6 +25,7 @@ namespace PinePoint
 		u32 va = 0;
 		bool committed = false;
 		bool accessFault = false;
+		bool change = false;
 		u32 word = 0, successor = 0, registerSize = 0;
 		std::array<u8, 16> registerBytes{};
 		std::array<u8, 16> before{}, after{};

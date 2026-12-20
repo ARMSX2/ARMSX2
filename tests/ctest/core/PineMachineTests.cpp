@@ -66,6 +66,14 @@ namespace
 		EXPECT_FALSE(valid(R"("cpu":"iop","offset":1,"limit":1,"generation":0)"));
 	}
 
+	TEST(PineMachineSchema, AccessPhase)
+	{
+		const std::string watch = R"({"op":"watchpoint","at":"1.2","cpu":"ee","action":"add","range":["ee.ram","00000100",4],)";
+		EXPECT_TRUE(PineDebug::ValidRequest(Parse(watch + R"("access":"both","afterAccess":true})")));
+		EXPECT_FALSE(PineDebug::ValidRequest(Parse(watch + R"("access":"write","change":true,"afterAccess":true})")));
+		EXPECT_FALSE(PineDebug::ValidRequest(Parse(watch + R"("access":"read","afterAccess":1})")));
+	}
+
 	TEST(PineMachineSchema, BoundedRun)
 	{
 		const auto valid = [](const std::string& args) {
