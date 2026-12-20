@@ -123,9 +123,10 @@ namespace
 		const u32 m_ee_pc = cpuRegs.pc;
 		const u32 m_iop_pc = psxRegs.pc;
 		const uptr* const m_old_iop_map = psxMemRLUT;
-		uptr m_iop_page;
+		static inline uptr s_iop_pages[0x10000] = {};
 		vtlb_private::VTLBVirtual* const m_old_map = vtlb_private::vtlbdata.vmap;
-		vtlb_private::VTLBVirtual m_page;
+		// Invalid operands can index any page, even though the test maps only page zero.
+		static inline vtlb_private::VTLBVirtual s_pages[vtlb_private::VTLB_VMAP_ITEMS];
 		std::string m_at;
 
 		void SetUp() override
@@ -140,14 +141,14 @@ namespace
 			psxCpu = &m_iop;
 			eeMem = new EEVM_MemoryAllocMess;
 			iopMem = new IopVM_MemoryAllocMess;
-			m_iop_page = reinterpret_cast<uptr>(iopMem->Main);
-			psxMemRLUT = &m_iop_page;
+			s_iop_pages[0] = reinterpret_cast<uptr>(iopMem->Main);
+			psxMemRLUT = s_iop_pages;
 			std::memset(eeMem->Main, 0x55, 4096);
 			std::memset(iopMem->Main, 0x77, 4096);
 			cpuRegs.GPR.r[2].UQ = {};
 			std::memset(eeMem->Main + 0x20, 0, 16);
-			m_page = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0);
-			vtlb_private::vtlbdata.vmap = &m_page;
+			s_pages[0] = vtlb_private::VTLBVirtual::fromPointer(reinterpret_cast<uptr>(eeMem->Main), 0);
+			vtlb_private::vtlbdata.vmap = s_pages;
 			VMManager::Internal::SetStateForTests(VMState::Paused);
 			PineDebug::Reset();
 			PineDebug::AdoptPausedVM();
@@ -163,6 +164,8 @@ namespace
 			psxRegs.pc = m_iop_pc;
 			psxMemRLUT = m_old_iop_map;
 			vtlb_private::vtlbdata.vmap = m_old_map;
+			s_pages[0] = {};
+			s_iop_pages[0] = 0;
 			Cpu = m_old_cpu;
 			psxCpu = m_old_iop_cpu;
 			delete eeMem;
