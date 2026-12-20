@@ -459,6 +459,10 @@ void GSRendererSW::Draw()
 
 	if (!GetScanlineGlobalData(sd))
 	{
+#ifdef ENABLE_PINE_DEBUGGER
+		if (PineDraw::Selected())
+			PineDraw::OmitSubmission(s_n, true);
+#endif
 		return;
 	}
 

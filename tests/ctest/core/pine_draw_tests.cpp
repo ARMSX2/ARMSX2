@@ -127,6 +127,34 @@ namespace
 		}
 	}
 
+	TEST_F(PineDrawTest, SeriesRequiresEvidenceForAnUnsubmittedMember)
+	{
+		constexpr std::string_view names[]{"state"};
+		constexpr u32 schedule[]{1, 3};
+		constexpr u16 indices[]{0, 1, 2};
+		GSVertex vertices[3]{};
+		GSDrawingContext context{};
+		for (bool omit : {false, true})
+		{
+			ASSERT_TRUE(Internal::Begin({0, 2, 0, 1, omit}, names, 8192, 0, 0, 0, false));
+			ASSERT_TRUE(BeginSeries(2, omit ? std::span<const u32>(schedule) : std::span<const u32>()));
+			for (u32 i = 1; i <= 4; ++i)
+			{
+				Draw(i, 0, 0, 4, 3, &context, indices, vertices, 3);
+				ASSERT_TRUE(Selected());
+				EXPECT_EQ(OmitSubmission(i, i == 4), omit && i != 4);
+				FinishDraw();
+				if ((i & 1) == 0)
+					Field(i, 0, 0);
+			}
+			const auto result = End();
+			EXPECT_TRUE(result.complete);
+			const std::string log(result.series.begin(), result.series.end());
+			EXPECT_NE(log.find(R"(["cull",1,4])"), std::string::npos);
+			EXPECT_EQ(log.find(R"(["omit",1,4])"), std::string::npos);
+		}
+	}
+
 	TEST_F(PineDrawTest, BoundsProductsBeforeStarting)
 	{
 		constexpr std::string_view both[]{"target", "frame"};

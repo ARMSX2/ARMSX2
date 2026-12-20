@@ -46,8 +46,8 @@ namespace PineDraw
 			std::vector<u32> schedule;
 			SHA256Digest order;
 			u64 bytes = 0;
-			u32 fields = 0, omitted = 0;
-			bool failed = false, pending = false;
+			u32 fields = 0, resolved = 0;
+			bool failed = false, checking = false, pending = false;
 		};
 
 		struct State
@@ -74,7 +74,7 @@ namespace PineDraw
 				Series& track = *series;
 				if (nextField >= track.fields || track.failed)
 					return false;
-				if (!indices || !vertices || !context || serial > UINT32_MAX || track.pending)
+				if (!indices || !vertices || !context || serial > UINT32_MAX || track.checking)
 				{
 					track.failed = true;
 					return false;
@@ -92,7 +92,7 @@ namespace PineDraw
 					std::find(track.pattern.begin(), track.pattern.end(), key) != track.pattern.end());
 				const u32 first = track.schedule.empty() ? 0 : track.schedule[nextField];
 				const bool selected = first && serial >= first && serial - first < window.drawCount;
-				if ((candidate && count > 192) || (selected && (!candidate || serial != u64(first) + track.omitted ||
+				if ((candidate && count > 192) || (selected && (!candidate || serial != u64(first) + track.resolved ||
 					serial - first >= track.pattern.size() || key != track.pattern[serial - first])))
 				{
 					track.failed = true;
@@ -118,7 +118,9 @@ namespace PineDraw
 				}
 				if (candidate)
 					Record(row + "]]\n");
-				return track.pending = selected && !track.failed;
+				track.pending = selected;
+				track.checking = candidate && !track.failed;
+				return track.checking;
 			}
 
 			Internal::Window window;
@@ -312,7 +314,7 @@ namespace PineDraw
 			return {};
 		Result result = std::move(s_state->result);
 		const auto& track = s_state->series;
-		const bool covered = !track || (!track->failed && !track->pending && s_state->nextField == track->fields &&
+		const bool covered = !track || (!track->failed && !track->checking && s_state->nextField == track->fields &&
 			track->pattern.size() == result.products.size());
 		const bool submitted = covered && (!s_state->window.omit || (s_state->submissions == result.products.size() &&
 			result.omitted != UINT64_MAX && result.products.front().draw == result.omitted));
@@ -399,25 +401,37 @@ namespace PineDraw
 		Internal::selected.store(true, std::memory_order_relaxed);
 	}
 
-	bool OmitSubmission(u64 serial)
+	bool OmitSubmission(u64 serial, bool culled)
 	{
 		std::lock_guard lock(s_lock);
-		if (!s_state || !s_state->window.omit || !Selected())
+		if (!s_state || !Selected())
 			return false;
 		auto& s = *s_state;
 		if (s.series)
 		{
-			if (!s.series->pending || s.series->failed || serial != s.result.firstDraw + s.drawOffset + 1)
+			if (!s.series->checking || s.series->failed || serial != s.result.firstDraw + s.drawOffset + 1)
 			{
 				s.series->failed = true;
 				return false;
 			}
-			s.series->pending = false;
-			++s.series->omitted;
+			s.series->checking = false;
+			if (culled)
+			{
+				// No scanline data. Count this member as inspected, never as omitted.
+				s.Record(fmt::format("[\"cull\",{},{}]\n", s.nextField, s.drawOffset + 1));
+				if (s.series->pending && s.nextField != s.window.frameStart)
+					++s.series->resolved;
+				return false;
+			}
+			if (!s.series->pending)
+				return false;
+			++s.series->resolved;
 			s.Record(fmt::format("[\"omit\",{},{}]\n", s.nextField, s.drawOffset + 1));
 			if (s.nextField != s.window.frameStart)
 				return true;
 		}
+		if (culled || !s.window.omit)
+			return false;
 		if (s.submissions >= s.result.products.size() || s.result.products[s.submissions].draw != serial ||
 			s.result.products[s.submissions].offset != s.drawOffset)
 		{
@@ -463,13 +477,13 @@ namespace PineDraw
 		if (s.series)
 		{
 			auto& track = *s.series;
-			if (s.nextField >= track.fields || track.pending || track.omitted !=
+			if (s.nextField >= track.fields || track.checking || track.resolved !=
 				(!track.schedule.empty() && track.schedule[s.nextField] ? s.window.drawCount : 0))
 				track.failed = true;
 			s.Record(fmt::format("[\"field\",{},{},{},{},\"{}\"]\n", s.nextField,
 				draw - s.result.firstDraw, transfer - s.result.firstTransfer, track.bytes, track.order.FinalHex()));
 			track.order.Reset();
-			track.omitted = 0;
+			track.resolved = 0;
 			track.bytes = 0;
 		}
 		s.fieldOffset = s.nextField++;

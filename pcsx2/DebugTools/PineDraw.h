@@ -84,7 +84,7 @@ namespace PineDraw
 	void Draw(u64 draw, u64 frame, u64 transfer, u32 prim, u32 indices, const GSDrawingContext* context,
 		const u16* order = nullptr, const GSVertex* vertices = nullptr, u32 capacity = 0);
 	void Stream(u32 path, const void* bytes, u32 size);
-	bool OmitSubmission(u64 serial);
+	bool OmitSubmission(u64 serial, bool culled = false);
 	void FinishDraw();
 	void Field(u64 draw, u64 frame, u64 transfer, u32 field = 0);
 	void Frame(GSTexture* texture, u32 field = 0);
