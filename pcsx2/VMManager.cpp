@@ -573,11 +573,11 @@ void VMManager::SetState(VMState state)
 		EECycleRateSampler::OnPauseChanged(paused);
 
 		SPU2::SetOutputPaused(paused);
-		if (!paused)
-			IopThread::OnVmPaused(false);
 #ifdef ENABLE_PINE_DEBUGGER
 		PineDebug::OnPauseChanged(paused);
 #endif
+		if (!paused)
+			IopThread::OnVmPaused(false);
 		Achievements::OnVMPaused(paused);
 
 		UpdateInhibitScreensaver(!paused && EmuConfig.InhibitScreensaver);

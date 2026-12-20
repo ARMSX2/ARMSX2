@@ -210,12 +210,8 @@ bool CheckIOPDebugStop()
 {
 	const u32 pc = psxRegs.pc;
 #ifdef ENABLE_PINE_DEBUGGER
-	std::optional<PinePoint::Dispatch> dispatch;
-	if (IopThread::GetMode() == IopThreadMode::Off)
-	{
-		dispatch.emplace(BREAKPOINT_IOP, pc);
-		PinePoint::Cancel(BREAKPOINT_IOP);
-	}
+	PinePoint::Dispatch dispatch(BREAKPOINT_IOP, pc);
+	PinePoint::Cancel(BREAKPOINT_IOP);
 #endif
 	const bool skip = CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc);
 	if (skip)
@@ -312,7 +308,7 @@ static void doBranch(s32 tar) {
 		psxRegs.GPR.n.a0 = Ps2MemSize::ExposedIopRam >> 20;
 	}
 
-	const bool stepping = PineStep::Active(BREAKPOINT_IOP);
+	const bool stepping = PinePoint::Serialized() && PineStep::Active(BREAKPOINT_IOP);
 #ifdef ENABLE_PINE_DEBUGGER
 	if (stepping)
 	{
@@ -364,6 +360,9 @@ static s32 intRunBlock(s32 eeCycles)
 #else
 	constexpr bool continuing = false;
 #endif
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
+	const bool probe = PinePoint::Serialized() && CBreakPoints::HasAnyPoints();
+#endif
 	while (psxRegs.iopCycleEE > 0 || continuing)
 	{
 		lastIOPCycle = psxRegs.cycle;
@@ -378,14 +377,14 @@ static s32 intRunBlock(s32 eeCycles)
 		while (!branch2)
 		{
 #if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
-			if (!checked_slot && CBreakPoints::HasAnyPoints() && CheckIOPDebugStop())
+			if (!checked_slot && probe && CheckIOPDebugStop())
 			{
 				stopped = true;
 				break;
 			}
 			// A taken branch executes its slot inside doBranch. Fallthrough
 			// returns here for the same slot, which was already checked.
-			checked_slot = !checked_slot && CBreakPoints::HasAnyPoints() && IOPHasDelaySlot(iopMemRead32(psxRegs.pc));
+			checked_slot = !checked_slot && probe && IOPHasDelaySlot(iopMemRead32(psxRegs.pc));
 #endif
 #ifdef ENABLE_PINE_DEBUGGER
 			const bool stepping = guarded && PineStep::Active(BREAKPOINT_IOP);
@@ -451,7 +450,7 @@ static s32 intExecuteBlock(s32 eeCycles)
 {
 #ifdef ENABLE_PINE_DEBUGGER
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	if (IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
+	if (PinePoint::Serialized() && CBreakPoints::GetNumMemchecks() &&
 		CBreakPoints::HasPineChanges(BREAKPOINT_IOP))
 	{
 		s_changeWatch = true;
@@ -460,7 +459,7 @@ static s32 intExecuteBlock(s32 eeCycles)
 		return result;
 	}
 #endif
-	return PineStep::Active(BREAKPOINT_IOP) ? intRunBlock<true>(eeCycles) : intRunBlock<false>(eeCycles);
+	return PinePoint::Serialized() && PineStep::Active(BREAKPOINT_IOP) ? intRunBlock<true>(eeCycles) : intRunBlock<false>(eeCycles);
 #else
 	return intRunBlock<false>(eeCycles);
 #endif

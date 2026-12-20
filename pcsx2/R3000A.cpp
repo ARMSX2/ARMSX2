@@ -101,9 +101,11 @@ void psxException(u32 code, u32 bd)
 						  ((psxRegs.CP0.n.Status & 0xf) << 2);
 
 #ifdef ENABLE_PINE_DEBUGGER
-	PineStep::Exception(BREAKPOINT_IOP);
-	if (IopThread::GetMode() == IopThreadMode::Off)
+	if (PinePoint::Serialized())
+	{
+		PineStep::Exception(BREAKPOINT_IOP);
 		PinePoint::Cancel(BREAKPOINT_IOP);
+	}
 #endif
 
 	/*if ((((PSXMu32(psxRegs.CP0.n.EPC) >> 24) & 0xfe) == 0x4a)) {

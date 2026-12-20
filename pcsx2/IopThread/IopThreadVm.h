@@ -341,6 +341,9 @@ namespace IopThread
 	/// A request from the IOP thread to pause the VM, waiting for the EE. RunLockstepSlice() makes it
 	/// as soon as the handoff returns; the two functions are for the tests and for that.
 	bool DeferredPausePending();
+#ifdef ENABLE_PINE_DEBUGGER
+	void DeferLockstepEvent();
+#endif
 	void ClearDeferredPause();
 
 	/// A full stop of the IOP for the length of a scope: the EE thread may touch IOP state inside it.

@@ -6,6 +6,7 @@
 #include "Config.h"
 #include "DebugTools/PineFrames.h"
 #include "DebugTools/PineInspect.h"
+#include "DebugTools/PinePoint.h"
 #include "IopMem.h"
 #include "IopThread/IopThreadMode.h"
 #include "Memory.h"
@@ -210,7 +211,8 @@ namespace PineStep
 	bool Begin(BreakPointCpu cpu, Kind kind, u32 caller_pc, u32 caller_sp, u32 callee_entry)
 	{
 		if ((cpu != BREAKPOINT_EE && cpu != BREAKPOINT_IOP) ||
-			IopThread::GetMode() != IopThreadMode::Off || PineRetire::Active() ||
+			!PinePoint::Serialized() || PineRetire::Active() ||
+			(kind == Kind::Slot && IopThread::GetMode() != IopThreadMode::Off) ||
 			(cpu == BREAKPOINT_EE && EmuConfig.Gamefixes.GoemonTlbHack))
 			return false;
 		if (Internal::target)

@@ -69,6 +69,10 @@ namespace IopThread
 
 		// Held for as long as the VM stays paused.
 		std::optional<ScopedHold> s_pause_hold;
+#ifdef ENABLE_PINE_DEBUGGER
+		// Published to the EE by the return from LockstepRunSlice.
+		bool s_deferred_event = false;
+#endif
 
 		// The hold that keeps a Threaded thread started inside an event test stopped until the next one (g_start_hold_pending).
 		std::optional<ScopedHold> s_start_hold;
@@ -299,6 +303,9 @@ namespace IopThread
 			// The metrics stop reading the handle before the thread is joined, since a joined thread has none.
 			PerformanceMetrics::SetIOPThread({});
 			g_thread.Stop();
+#ifdef ENABLE_PINE_DEBUGGER
+			s_deferred_event = false;
+#endif
 		}
 	} // namespace
 
@@ -441,8 +448,27 @@ namespace IopThread
 		else
 		{
 			s_pause_hold.reset();
+#ifdef ENABLE_PINE_DEBUGGER
+			if (s_deferred_event)
+			{
+				// Complete the stopped slice on the worker. The EE may have
+				// requested another slice while finishing its own event test.
+				s_deferred_event = false;
+				const bool requested = iopEventAction;
+				iopEventAction = false;
+				g_thread.LockstepRunSlice(cpuRegs.cycle);
+				iopEventAction |= requested;
+			}
+#endif
 		}
 	}
+
+#ifdef ENABLE_PINE_DEBUGGER
+	void DeferLockstepEvent()
+	{
+		s_deferred_event = true;
+	}
+#endif
 
 	bool DeferredPausePending()
 	{

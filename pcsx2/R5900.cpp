@@ -438,6 +438,15 @@ void iopRunSliceOnIopThread()
 		iopEventAction = false;
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
+	// Hand the actual stopped PC back to the EE before a pending interrupt
+	// can replace it with the exception vector.
+	if (IopThread::g_pause_requested.load(std::memory_order_relaxed)) [[unlikely]]
+	{
+		IopThread::DeferLockstepEvent();
+		return;
+	}
+#endif
 	iopEventTest();
 }
 

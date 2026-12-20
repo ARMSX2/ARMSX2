@@ -16,6 +16,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "IopHw.h"
+#include "IopMem.h"
 #include "IopThread/IopBridge.h"
 #include "IopThread/IopThreadMode.h"
 #include "IopThread/IopThreadVm.h"
@@ -1332,6 +1333,46 @@ TEST_F(LockstepMachine, TheLockstepInstanceWithNoThreadRunsTheSliceItself)
 	for (const IopCall& call : alone.calls)
 		EXPECT_EQ(call.thread, std::this_thread::get_id());
 }
+
+#ifdef ENABLE_PINE_DEBUGGER
+TEST_F(LockstepMachine, StoppedSliceDefersAnInterruptUntilResume)
+{
+	REQUIRE_ARM64_HOST();
+	SettingsGuard guard;
+	AskForLockstep();
+	IopThread::ChooseMode();
+	IopThread::SyncThread();
+	ASSERT_TRUE(IopThread::LockstepActive());
+	Reset();
+	psxRegs.pc = 0x1234;
+	psxRegs.CP0.n.Status = 0x401;
+	psxHu32(HW_ICTRL) = psxHu32(HW_ISTAT) = psxHu32(HW_IMASK) = 1;
+	EEsCycle = 48;
+	s_pause_in_slice = iopEventAction = true;
+	std::vector<IopCall> calls;
+	s_calls = &calls;
+	IopThread::g_thread.LockstepRunSlice(cpuRegs.cycle);
+	EXPECT_TRUE(IopThread::DeferredPausePending());
+	IopThread::ClearDeferredPause();
+	IopThread::OnVmPaused(true);
+	EXPECT_EQ(psxRegs.pc, 0x1234u);
+	EXPECT_EQ(psxRegs.CP0.n.EPC, 0u);
+	EXPECT_EQ(EEsCycle, -2);
+	IopThread::OnVmPaused(false);
+	EXPECT_EQ(psxRegs.pc, 0x80000080u);
+	EXPECT_EQ(psxRegs.CP0.n.EPC, 0x1234u);
+	EXPECT_EQ(EEsCycle, -2);
+	EXPECT_TRUE(iopEventAction);
+
+	psxRegs.CP0.n.Status = 0x401;
+	IopThread::OnVmPaused(true);
+	IopThread::OnVmPaused(false);
+	s_calls = nullptr;
+	EXPECT_EQ(psxRegs.CP0.n.EPC, 0x1234u);
+	ASSERT_EQ(calls.size(), 1u);
+	EXPECT_NE(calls.front().thread, std::this_thread::get_id());
+}
+#endif
 
 TEST_F(LockstepMachine, APauseTheIopAsksForIsNotMadeOnTheIopThread)
 {

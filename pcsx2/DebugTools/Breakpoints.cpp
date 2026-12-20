@@ -5,7 +5,7 @@
 #ifdef ENABLE_PINE_DEBUGGER
 #include "PineInspect.h"
 #include "PinePoint.h"
-#include "IopThread/IopThreadMode.h"
+#include "IopThread/IopThreadVm.h"
 #include "vtlb.h"
 #endif
 #include <cstring>
@@ -188,9 +188,14 @@ namespace PinePoint
 		return cpu == BREAKPOINT_EE ? s_ee : s_iop;
 	}
 
+	bool UnskewedLockstep()
+	{
+		return !IopThread::LockstepSkewSetting() && !IopThread::g_thread.LockstepSkew();
+	}
+
 	bool SupportsChange(BreakPointCpu cpu)
 	{
-		if (IopThread::GetMode() != IopThreadMode::Off)
+		if (!Serialized())
 			return false;
 		if (cpu == BREAKPOINT_EE)
 		{

@@ -727,12 +727,12 @@ namespace PineDebug
 #ifdef ARCH_ARM64
 			if (cpu == BREAKPOINT_EE && Cpu == &recCpu)
 				return true;
-			if (cpu == BREAKPOINT_IOP && psxCpu == &psxRec && IopThread::GetMode() == IopThreadMode::Off)
+			if (cpu == BREAKPOINT_IOP && psxCpu == &psxRec && PinePoint::Serialized())
 				return true;
 #endif
 #ifdef PCSX2_DEVBUILD
 			return cpu == BREAKPOINT_EE ? Cpu == &intCpu :
-			                              psxCpu == &psxInt && IopThread::GetMode() == IopThreadMode::Off;
+			                              psxCpu == &psxInt && PinePoint::Serialized();
 #else
 			return false;
 #endif
@@ -909,6 +909,8 @@ namespace PineDebug
 		{
 			reply.State();
 			reply.Put("mode", disposable ? "debugger" : "live");
+			const auto mode = IopThread::GetMode();
+			reply.Put("iopThread", mode == IopThreadMode::Off ? "off" : mode == IopThreadMode::Lockstep ? "lockstep" : "threaded");
 			auto& alloc = reply.GetAllocator();
 			Value caps(rapidjson::kArrayType);
 			for (const auto op : InspectionOperations)
@@ -982,10 +984,12 @@ namespace PineDebug
 				}
 				if (Traps(BREAKPOINT_EE) || Traps(BREAKPOINT_IOP))
 				{
-					for (const char* cap : {"breakpoint", "watchpoint", "step", "runTo", "breakpoint.condition",
+					for (const char* cap : {"breakpoint", "watchpoint", "runTo", "breakpoint.condition",
 							 "breakpoint.maxHits", "breakpoint.temporary", "watchpoint.condition", "watchpoint.maxHits",
 							 "pointLog", "point.replace", "point.continue", "armProfile"})
 						caps.PushBack(reply.Str(cap), alloc);
+					if (PinePoint::Serialized())
+						caps.PushBack("step", alloc);
 					if (Entry::Internal::IsRunner() && IopThread::GetMode() == IopThreadMode::Off && IsolatedStorage())
 						caps.PushBack("step.slot", alloc);
 					for (auto cpu : DEBUG_CPUS)

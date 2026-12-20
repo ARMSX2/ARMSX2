@@ -7,6 +7,7 @@
 #include "DebugTools/PineStep.h"
 #include "DebugTools/PineTrace.h"
 #include "IopMem.h"
+#include "IopThread/IopThreadVm.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -267,6 +268,41 @@ namespace
 			EXPECT_EQ(std::to_string(result["cycleEpoch"].GetUint()), m_at.substr(0, m_at.find('.')));
 		}
 	};
+
+	TEST_F(PineMachine, WorkerCapabilitiesOnlyPromiseSerializedStops)
+	{
+		const auto saved = IopThread::GetMode();
+		const auto skew = IopThread::LockstepSkewSetting();
+		Cpu = &intCpu;
+		psxCpu = &psxInt;
+		psxRegs.pc = 4;
+		std::memset(iopMem->Main, 0, 16);
+		for (const auto mode : {IopThreadMode::Off, IopThreadMode::Lockstep, IopThreadMode::Threaded})
+		{
+			for (const s64 lag : {0, 128})
+			{
+				IopThread::s_mode = mode;
+				IopThread::SetLockstepSkew(lag);
+				const auto reply = PineDebug::Describe(true);
+				const bool serial = mode == IopThreadMode::Off || (mode == IopThreadMode::Lockstep && !lag);
+				const auto name = mode == IopThreadMode::Off ? "off" : mode == IopThreadMode::Lockstep ? "lockstep" : "threaded";
+				EXPECT_NE(reply.find(fmt::format(R"("iopThread":"{}")", name)), std::string::npos);
+#ifdef PCSX2_DEVBUILD
+				for (const char* cap : {"iop.traps", "iop.afterAccess", "iop.change", R"("step")"})
+					EXPECT_EQ(reply.find(cap) != std::string::npos, serial) << cap;
+#endif
+				EXPECT_EQ(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Into), serial);
+				PineStep::Reset();
+				if (mode != IopThreadMode::Off)
+				{
+					EXPECT_FALSE(PineStep::Begin(BREAKPOINT_IOP, PineStep::Kind::Slot));
+					PineStep::Reset();
+				}
+			}
+		}
+		IopThread::SetLockstepSkew(skew);
+		IopThread::s_mode = saved;
+	}
 
 	TEST_F(PineMachine, PendingSlotRevalidatesOwnerEnginePairLinkAndCanRetry)
 	{

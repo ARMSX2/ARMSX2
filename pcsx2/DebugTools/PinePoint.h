@@ -4,6 +4,26 @@
 #pragma once
 
 #include "DebugTools/Breakpoints.h"
+#include "IopThread/IopThreadMode.h"
+
+namespace PinePoint
+{
+#ifdef ENABLE_PINE_DEBUGGER
+	bool UnskewedLockstep();
+#endif
+
+	// The same probe state can be used on either CPU while the other
+	// waits for the handoff. A skewed worker can run additional slices.
+	inline bool Serialized()
+	{
+		const auto mode = IopThread::GetMode();
+#ifdef ENABLE_PINE_DEBUGGER
+		return mode == IopThreadMode::Off || (mode == IopThreadMode::Lockstep && UnskewedLockstep());
+#else
+		return mode == IopThreadMode::Off;
+#endif
+	}
+}
 
 #ifdef ENABLE_PINE_DEBUGGER
 #include <array>

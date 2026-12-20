@@ -74,7 +74,7 @@ static bool s_changeWatch;
 // Only the CPU owner may inspect the current step, even during compilation.
 static bool iopStepActive()
 {
-	return IopThread::GetMode() == IopThreadMode::Off && PineStep::Active(BREAKPOINT_IOP);
+	return PinePoint::Serialized() && PineStep::Active(BREAKPOINT_IOP);
 }
 #else
 static constexpr bool s_changeWatch = false;
@@ -1328,7 +1328,7 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 // same code can run through several RAM aliases, so keep that guest segment.
 static u32 iopCheckDebugStop(u32 offset)
 {
-	if (IopThread::GetMode() != IopThreadMode::Off)
+	if (!PinePoint::Serialized())
 		return 0;
 
 	const u32 entry = psxRegs.pc;
@@ -1952,7 +1952,7 @@ static void iopRecRecompile(const u32 startpc)
 #ifdef ENABLE_PINE_DEBUGGER
 	// Change watches compare RAM after the selected store and before
 	// any following instruction or event. Reuse the single-step exits.
-	s_changeWatch = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::GetNumMemchecks() &&
+	s_changeWatch = PinePoint::Serialized() && CBreakPoints::GetNumMemchecks() &&
 		CBreakPoints::HasPineChanges(BREAKPOINT_IOP);
 	const bool stepping = iopStepActive() || s_changeWatch;
 #else
@@ -2063,7 +2063,7 @@ StartRecomp:
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	// Inspect only outer instructions. A branch may swap or duplicate its
 	// slot during emission, but the guest must see just one stop before it.
-	const bool debugging = IopThread::GetMode() == IopThreadMode::Off && CBreakPoints::HasAnyPoints();
+	const bool debugging = PinePoint::Serialized() && CBreakPoints::HasAnyPoints();
 	const bool watch = debugging && !CBreakPoints::GetMemChecks(BREAKPOINT_IOP).empty();
 	const auto points = debugging ? CBreakPoints::GetBreakpoints(BREAKPOINT_IOP, true) : std::vector<BreakPoint>();
 #endif
