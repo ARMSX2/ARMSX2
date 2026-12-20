@@ -302,6 +302,14 @@ namespace
 		ASSERT_EQ(result["modules"].Size(), 1u);
 		EXPECT_EQ(result["modules"][0]["name"], "test");
 		EXPECT_EQ(result["modules"][0]["entry"], "00000800");
+		EXPECT_EQ(result["modules"][0]["node"], "00000200");
+		Store(0x200, 0x400);
+		auto next = Send(R"("op":"modules","cpu":"iop","offset":1,"limit":1)");
+		ASSERT_TRUE(next["ok"].GetBool());
+		ASSERT_EQ(next["modules"].Size(), 1u);
+		EXPECT_EQ(next["modules"][0]["node"], "00000400");
+		EXPECT_EQ(next["total"].GetUint(), 2u);
+		EXPECT_FALSE(next["more"].GetBool());
 		Store(0x200, 0x200);
 		EXPECT_EQ(Send(request)["error"], "incomplete");
 		Store(0x200, 0);

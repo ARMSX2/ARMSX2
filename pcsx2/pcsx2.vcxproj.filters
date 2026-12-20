@@ -776,6 +776,9 @@
     <ClCompile Include="DebugTools\PineArtifacts.cpp">
       <Filter>System\Ps2\Debug</Filter>
     </ClCompile>
+    <ClCompile Include="DebugTools\PineModules.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
     <ClCompile Include="DebugTools\PineDraw.cpp">
       <Filter>System\Ps2\Debug</Filter>
     </ClCompile>
@@ -2028,6 +2031,9 @@
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
     <ClInclude Include="DebugTools\PineArtifacts.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineModules.h">
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
     <ClInclude Include="DebugTools\PineDraw.h">

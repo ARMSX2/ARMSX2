@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/PineInspect.h"
+#include "DebugTools/PineModules.h"
 
 #include "Catalog/Json.h"
 #include "DebugTools/MipsAssembler.h"
@@ -11,7 +12,6 @@
 #include "R5900OpcodeTables.h"
 #include "VMManager.h"
 #include "VUmicro.h"
-#include "ps2/BiosTools.h"
 #include "vtlb.h"
 
 #include "common/StringUtil.h"
@@ -178,7 +178,8 @@ namespace PineDebug
 		if (op == "evaluate")
 			return fields({"cpu", "expr"}) && !String(r["expr"]).empty() && String(r["expr"]).size() <= 256 && Printable(String(r["expr"]));
 		if (op == "modules")
-			return fields({"cpu", "limit"}) && Count(r["limit"], 64);
+			return (fields({"cpu", "limit"}) || (fields({"cpu", "limit", "offset"}) &&
+			        r["offset"].IsUint() && r["offset"].GetUint() <= 255)) && Count(r["limit"], 64);
 		if (op == "variables")
 			return fields({"cpu", "scope", "query", "limit"}) && Count(r["limit"], 64) && r["query"].IsString() &&
 			       r["query"].GetStringLength() <= 128 &&
@@ -961,22 +962,19 @@ namespace PineDebug
 			return value;
 		}
 
-		std::string Modules(DebugInterface& debug, u32 limit)
+		std::string ListModules(DebugInterface& debug, u32 offset, u32 limit)
 		{
 			Reply out;
 			auto& alloc = out.GetAllocator();
 			Value modules(rapidjson::kArrayType);
-			bool more = false;
+			u32 total = 0;
 			if (debug.getCpuType() == BREAKPOINT_EE)
 			{
 				debug.GetSymbolGuardian().Read([&](const ccc::SymbolDatabase& db) {
 					for (const auto& module : db.modules)
 					{
-						if (modules.Size() == limit)
-						{
-							more = true;
-							break;
-						}
+						if (total++ < offset || modules.Size() == limit)
+							continue;
 						Value item(rapidjson::kObjectType);
 						out.Name(item, "name", module.name());
 						if (module.address().valid())
@@ -989,52 +987,31 @@ namespace PineDebug
 			}
 			else
 			{
-				// The firmware list and its strings contain guest pointers. Follow only in-range RAM
-				// links and never call iopMemReadString on an unterminated or device-backed string.
-				const u32 head = CurrentBiosInformation.iopModListAddr;
-				const auto* root = Physical(BREAKPOINT_IOP, head, 4);
-				if (!head || head % 4 || !root)
-					return Fail("unavailable");
-				std::array<u32, 64> seen{};
-				for (u32 link = LoadWord(root); link;)
+				std::vector<Modules::Module> current;
+				if (const char* error = Modules::Firmware(current))
+					return Fail(error);
+				total = static_cast<u32>(current.size());
+				for (u32 i = offset; i < total && modules.Size() < limit; i++)
 				{
-					if (link % 4 || std::find(seen.begin(), seen.end(), link) != seen.end())
-						return Fail("incomplete");
-					if (modules.Size() == limit)
-					{
-						more = true;
-						break;
-					}
-					seen[modules.Size()] = link;
-					const auto* module = Physical(BREAKPOINT_IOP, link, 0x28);
-					if (!module)
-						return Fail("unmapped");
+					const auto& module = current[i];
 					Value item(rapidjson::kObjectType);
-					const u32 addr = LoadWord(module + 4);
-					if (addr)
-					{
-						const auto* name = Physical(BREAKPOINT_IOP, addr, 1);
-						if (!name)
-							return Fail("unmapped");
-						const auto* end = static_cast<const u8*>(std::memchr(name, 0, std::min(193u, Ps2MemSize::ExposedIopRam - addr)));
-						if (!end)
-							return Fail("incomplete");
-						out.Name(item, "name", {reinterpret_cast<const char*>(name), static_cast<size_t>(end - name)});
-					}
-					item.AddMember("version", LoadWord(module + 8) & 0xffffu, alloc);
-					out.Put(item, "entry", Word(LoadWord(module + 0x10)));
-					out.Put(item, "gp", Word(LoadWord(module + 0x14)));
-					out.Put(item, "addr", Word(LoadWord(module + 0x18)));
-					item.AddMember("textSize", LoadWord(module + 0x1c), alloc);
-					item.AddMember("dataSize", LoadWord(module + 0x20), alloc);
-					item.AddMember("bssSize", LoadWord(module + 0x24), alloc);
+					out.Put(item, "node", Word(module.node));
+					out.Name(item, "name", module.name);
+					item.AddMember("version", module.version, alloc);
+					out.Put(item, "entry", Word(module.entry));
+					out.Put(item, "gp", Word(module.gp));
+					out.Put(item, "addr", Word(module.address));
+					item.AddMember("textSize", module.text, alloc);
+					item.AddMember("dataSize", module.data, alloc);
+					item.AddMember("bssSize", module.bss, alloc);
 					modules.PushBack(item, alloc);
-					link = LoadWord(module);
 				}
 				out.Put(out, "source", "firmware");
 			}
+			out.AddMember("offset", offset, alloc);
+			out.AddMember("total", total, alloc);
+			out.AddMember("more", offset + modules.Size() < total, alloc);
 			out.AddMember("modules", modules, alloc);
-			out.AddMember("more", more, alloc);
 			return out.Finish();
 		}
 
@@ -1334,7 +1311,7 @@ namespace PineDebug
 			return out.Finish();
 		}
 		if (op == "modules")
-			return Modules(debug, r["limit"].GetUint());
+			return ListModules(debug, r.HasMember("offset") ? r["offset"].GetUint() : 0, r["limit"].GetUint());
 		if (op == "variables")
 			return Variables(debug, r);
 		return Function(debug, *Address(r["addr"]), r["count"].GetUint());

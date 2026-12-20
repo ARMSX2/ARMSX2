@@ -51,6 +51,20 @@ namespace
 			EXPECT_FALSE(PineDebug::ValidRequest(Parse(request))) << request;
 	}
 
+	TEST(PineMachineSchema, HistoryOffsetsRequireAnObservedGeneration)
+	{
+		const auto valid = [](const std::string& query) {
+			return PineDebug::ValidRequest(Parse(R"({"op":"moduleHistory","at":"2.1",)" + query + "}"));
+		};
+		EXPECT_TRUE(valid(R"("cpu":"iop","offset":0,"limit":32)"));
+		EXPECT_TRUE(valid(R"("cpu":"iop","offset":2,"limit":1,"generation":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":0,"limit":33)"));
+		EXPECT_FALSE(valid(R"("cpu":"ee","offset":0,"limit":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":2,"limit":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":0,"limit":1,"generation":1)"));
+		EXPECT_FALSE(valid(R"("cpu":"iop","offset":1,"limit":1,"generation":0)"));
+	}
+
 	TEST(PineMachineSchema, BoundedRun)
 	{
 		const auto valid = [](const std::string& args) {

@@ -7,6 +7,7 @@
 #include "SIO/Sio0.h"
 #include "Sif.h"
 #include "DebugTools/PineStep.h"
+#include "DebugTools/PineModules.h"
 #include "DebugTools/PinePoint.h"
 #include "IopThread/IopThreadMode.h"
 #include "DebugTools/Breakpoints.h"
@@ -43,6 +44,7 @@ alignas(16) psxRegisters psxRegs;
 
 void psxReset()
 {
+	PineDebug::Modules::IopReset();
 	std::memset(&psxRegs, 0, sizeof(psxRegs));
 
 	psxRegs.pc = 0xbfc00000; // Start in bootstrap

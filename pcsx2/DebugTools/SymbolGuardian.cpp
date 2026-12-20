@@ -4,6 +4,7 @@
 #include "SymbolGuardian.h"
 
 #include "DebugInterface.h"
+#include "PineModules.h"
 #include "Host.h"
 
 SymbolGuardian R5900SymbolGuardian;
@@ -207,6 +208,8 @@ std::optional<ccc::FunctionHash> SymbolGuardian::HashFunction(const ccc::Functio
 
 void SymbolGuardian::ClearIrxModules()
 {
+	if (this == &R3000SymbolGuardian)
+		PineDebug::Modules::SymbolsCleared();
 	ReadWrite([&](ccc::SymbolDatabase& database) {
 		std::vector<ccc::ModuleHandle> irx_modules;
 		for (const ccc::Module& module : m_database.modules)

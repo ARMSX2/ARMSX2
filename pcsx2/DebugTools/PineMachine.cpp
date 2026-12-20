@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/PineMachine.h"
+#include "DebugTools/PineModules.h"
 #include "DebugTools/PineSession.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/PineRun.h"
@@ -405,6 +406,13 @@ namespace PineDebug
 			return fields({"at", "offset", "limit"}) && r["offset"].IsUint() && r["offset"].GetUint() <= 64 && Count(r["limit"], 16);
 		if (!r.HasMember("cpu") || (r["cpu"] != "ee" && r["cpu"] != "iop"))
 			return false;
+		if (op == "moduleHistory")
+		{
+			const bool continued = r.HasMember("generation");
+			return r["cpu"] == "iop" && fields({"at", "cpu", "offset", "limit"}, continued) && r["offset"].IsUint() &&
+			       Count(r["limit"], 32) && (continued ? r["offset"].GetUint() && Count(r["generation"], UINT32_MAX) :
+			                                          !r["offset"].GetUint());
+		}
 		if (op == "armProfile")
 			return fields({"at", "cpu", "serial", "crc", "elfSha256", "guard", "points"}) && ValidProfile(r);
 		if (op == "breakpoints" && r.HasMember("limit"))
@@ -1135,6 +1143,12 @@ namespace PineDebug
 			auto& debug = DebugInterface::get(cpu);
 			Reply reply;
 			auto& alloc = reply.GetAllocator();
+			if (op == "moduleHistory")
+			{
+				Modules::Enable();
+				return Modules::Page(request["offset"].GetUint(), request["limit"].GetUint(),
+					request.HasMember("generation") ? request["generation"].GetUint() : 0);
+			}
 			if (op == "read")
 			{
 				// A stopped guest can be partway through appending a record.
@@ -2088,6 +2102,7 @@ namespace PineDebug
 		Run::Reset();
 		EndMotion();
 		PinePoint::Reset();
+		Modules::Reset();
 		if (Dirty() && VMManager::GetState() == VMState::Running)
 			Pause(true);
 		if (!s_machine.points.empty())
@@ -2114,6 +2129,7 @@ namespace PineDebug
 		Run::Reset();
 		EndMotion();
 		PinePoint::Reset();
+		Modules::Reset();
 		if (!s_machine.points.empty())
 		{
 			IopThread::VmHold hold;
