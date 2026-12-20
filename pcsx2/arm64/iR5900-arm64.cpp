@@ -5655,7 +5655,7 @@ static void recRecompile(const u32 startpc)
 	s_observing = guarded || s_changeWatch || PineRetire::Active() || PineTrace::EEInstructions();
 	s_transferPc = s_transferWord = s_priorAddiu = 0;
 	s_retireAtExit = s_stepping;
-#elif defined(ENABLE_QT_DEBUGGER)
+#else
 	constexpr bool guarded = false;
 #endif
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
@@ -5828,18 +5828,24 @@ static void recRecompile(const u32 startpc)
 			break;
 		}
 		BASEBLOCK* pblock = GETBLOCK(i);
-#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
-		// In a guarded run the previous instruction could have changed
-		// this one. A branch and slot or a delayed DI stay together.
-		if (i != startpc && !follows_di &&
-			(guarded || pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0 || (debugging && NeedsEntryProbe(i))))
-#else
-		if (i != startpc && (pblock->GetFnptr() != (uptr)JITCompile || (i & 0xffc) == 0))
-#endif
+		// A branch must stay with its slot, and DI with its successor.
+		if (i != startpc && !follows_di && (guarded || pblock->GetFnptr() != (uptr)JITCompile))
 		{
 			s_nEndBlock = i;
 			break;
 		}
+		if (i != startpc && !follows_di && (i & 0xffc) == 0)
+		{
+			s_nEndBlock = i;
+			break;
+		}
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
+		if (i != startpc && !follows_di && debugging && NeedsEntryProbe(i))
+		{
+			s_nEndBlock = i;
+			break;
+		}
+#endif
 
 		cpuRegs.code = memRead32(i);
 #ifdef ENABLE_PINE_DEBUGGER

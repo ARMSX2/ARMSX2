@@ -634,13 +634,14 @@ void LW()
 	const bool record = PineRetire::Active() && intPrepareWord(addr);
 #endif
 	const u32 temp = memRead32(addr);
-	if (_Rt_)
-		cpuRegs.GPR.r[_Rt_].SD[0] = static_cast<s32>(temp);
+	const u32 rt = _Rt_;
+	if (rt)
+		cpuRegs.GPR.r[rt].SD[0] = static_cast<s32>(temp);
 #ifdef ENABLE_PINE_DEBUGGER
 	if (record)
 		intCompleteWord(temp);
 #endif
-	if (!_Rt_)
+	if (!rt)
 		return;
 
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
