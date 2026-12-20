@@ -5639,7 +5639,6 @@ open class MainActivityRuntime : ComponentActivity() {
         val onHome = nav.route.value == com.armsx2.navigation.AppRoute.Home
         when {
             nav.drawerOpen.value -> nav.drawerOpen.value = false
-            com.armsx2.ui.settingshub.SettingsCategoryNav.back?.invoke() == true -> return
             WindowImpl.inGameScreen.value != null -> WindowImpl.dismissInGameScreen()
             WindowImpl.showLibrary.value && !onHome -> nav.back()
             WindowImpl.showLibrary.value -> WindowImpl.showLibrary.value = false
