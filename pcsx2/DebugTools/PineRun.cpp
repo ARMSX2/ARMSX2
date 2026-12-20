@@ -626,7 +626,8 @@ namespace PineDebug::Run
 				std::from_chars(item[1].GetString(), item[1].GetString() + 8, addr, 16);
 				ranges.push_back({addr, item[2].GetUint()});
 			}
-			if (!PineRetire::Begin(ranges, plan[1] == "stop", reads, calls))
+			if (!PineRetire::Begin(ranges, plan[1] == "stop", reads, calls,
+					!origin.load.empty() && origin.edit.empty() && PineOrder::Supported()))
 				return "unsupported";
 		}
 		if (job->code && !PineCode::Begin(origin.code))
@@ -688,7 +689,7 @@ namespace PineDebug::Run
 					monitored |= proof.addr - base < item[2].GetUint();
 				}
 			}
-			if (!monitored)
+			if (!monitored || !proof.edited)
 				PineOrder::Reset();
 		}
 		s_interval = std::move(job);
@@ -779,9 +780,13 @@ namespace PineDebug::Run
 		}
 		else if (job.code || job.trace_ee)
 			ResetTranslations();
-		if (const auto proof = PineOrder::Result(); proof.armed)
+		// A producer guard stays installed while the controller inspects the stop.
+		// Only the later run carrying its single authorized edit publishes the proof.
+		if (const auto proof = PineOrder::Result(); proof.armed && proof.edited)
 		{
 			Value order(rapidjson::kObjectType);
+			order.AddMember("producer", proof.producer, a);
+			order.AddMember("edited", proof.edited, a);
 			order.AddMember("addr", Text(doc, fmt::format("{:08x}", proof.addr)), a);
 			order.AddMember("value", Text(doc, Bytes(proof.value)), a);
 			order.AddMember("pageSize", proof.pageSize, a);

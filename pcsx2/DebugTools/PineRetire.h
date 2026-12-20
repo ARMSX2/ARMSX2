@@ -52,7 +52,7 @@ namespace PineRetire
 
 	// CPU thread only. Reset compiled EE blocks outside execution when
 	// enabling or disabling capture. End retains the records until Begin or Reset.
-	bool Begin(std::span<const Range> ranges, bool stop, bool reads, bool calls = false);
+	bool Begin(std::span<const Range> ranges, bool stop, bool reads, bool calls = false, bool guard_store = false);
 	void End();
 	void Reset();
 	namespace Internal

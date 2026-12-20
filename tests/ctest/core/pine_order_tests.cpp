@@ -23,14 +23,111 @@
 
 namespace
 {
+	enum class Stop
+	{
+		EditOnce, PrematureLoad, SameValue, Restored, AfterEdit, WrongMode, LostPermission, TrackingReset, NonOwner,
+		CodeOwnership, ReplacedAlias,
+	};
+
+	int StoppedStore(Stop kind, u32 addr, volatile u32* alias)
+	{
+		constexpr u64 id = 0x100000003ULL;
+		const u32 before = *alias;
+		const u32 after = before + 1;
+		if (PineOrder::BeginStore(addr, before, 0) || PineOrder::BeginStore(addr, after, id) ||
+			!PineOrder::BeginStore(addr, before, id))
+			return 31;
+		const auto pending = PineOrder::Result();
+		if (!pending.armed || pending.edited || pending.producer != id || pending.clean || pending.gap || pending.observed ||
+			PineOrder::BeginStore(addr, before, id + 1))
+			return 32;
+
+		switch (kind)
+		{
+			case Stop::EditOnce:
+			case Stop::AfterEdit:
+			{
+				if (PineOrder::Edit(addr + 4, before, after, id) || PineOrder::Edit(addr, after, before, id) ||
+					PineOrder::Edit(addr, before, after, 3) || *alias != before ||
+					!PineOrder::Edit(addr, before, after, id) || *alias != after ||
+					PineOrder::Edit(addr, after, before, id) || *alias != after)
+					return 33;
+				if (kind == Stop::AfterEdit)
+					*alias = after;
+				PineOrder::OnLoad(addr, 0x1000, *alias, 2);
+				const auto proof = PineOrder::Result();
+				if (!proof.edited || !proof.observed || proof.producer != id || proof.loaded != after ||
+					proof.value != after || proof.clean != (kind == Stop::EditOnce) || proof.gap == proof.clean)
+					return 34;
+				PineOrder::Reset();
+				*alias = before;
+				return PineOrder::Result().producer || PineOrder::Edit(addr, before, after, id) ? 35 : 0;
+			}
+			case Stop::PrematureLoad:
+				PineOrder::OnLoad(addr, 0x1000, before, 1);
+				break;
+			case Stop::SameValue:
+			{
+				const u32 block[4]{before, 0, 0, 0};
+				std::memcpy(dmaGetAddr(addr, true), block, sizeof(block));
+				break;
+			}
+			case Stop::Restored:
+				*alias = after;
+				*alias = before;
+				break;
+			case Stop::WrongMode:
+				EmuConfig.Cpu.Recompiler.EnableEECache = true;
+				if (PineOrder::Edit(addr, before, after, id))
+					return 36;
+				EmuConfig.Cpu.Recompiler.EnableEECache = false;
+				break;
+			case Stop::LostPermission:
+				if (mprotect(reinterpret_cast<void*>(reinterpret_cast<uptr>(alias) & ~static_cast<uptr>(__pagemask)),
+						__pagesize, PROT_READ | PROT_WRITE))
+					return 37;
+				break;
+			case Stop::TrackingReset:
+				mmap_ResetBlockTracking();
+				break;
+			case Stop::CodeOwnership:
+				mmap_MarkCountedRamPage(addr);
+				break;
+			case Stop::ReplacedAlias:
+				vtlb_VMap(0x40000000, 0, __pagesize);
+				vtlb_VMap(0x40000000, addr & ~__pagemask, __pagesize);
+				break;
+			case Stop::NonOwner:
+			{
+				bool accepted = false;
+				std::thread([&] { accepted = PineOrder::Edit(addr, before, after, id); }).join();
+				if (accepted || *alias != before)
+					return 38;
+				PineOrder::Reset();
+				return 0;
+			}
+		}
+		if (PineOrder::Edit(addr, before, after, id) || *alias != before)
+			return 39;
+		PineOrder::OnLoad(addr, 0x1004, *alias, 2);
+		const auto result = PineOrder::Result();
+		if (result.clean || result.edited || !result.gap)
+			return 40;
+		PineOrder::Reset();
+		if (kind == Stop::CodeOwnership && mmap_GetRamPageInfo(addr) != ProtMode_Write)
+			return 41;
+		return 0;
+	}
+
 #ifdef ARCH_ARM64
 	enum class FastWrite
 	{
 		Identical, Worker, Disjoint, LostProtection, Remap, Remove, Mode, Code, Reset,
-		TransientPermission, WrongVirtualPage, WrongFastmemPage, ForeignArena, Partial, WritableHole, Untracked,
+		TransientPermission, WrongVirtualPage, WrongFastmemPage, ForeignArena, Partial, PartialOnly, WritableHole, Untracked,
+		Producer,
 	};
 
-	int FastExercise(FastWrite kind)
+	int FastExercise(FastWrite kind, Stop stop = Stop::EditOnce)
 	{
 		SysMemory::ReserveMemory();
 		if (!SysMemory::IsAllocated() || !SysMemory::HasCodeMemory())
@@ -55,6 +152,43 @@ namespace
 		auto* const first = reinterpret_cast<volatile u32*>(base + addr);
 		auto* const other = reinterpret_cast<volatile u32*>(base + alias + 16);
 		*first = value;
+		if (kind == FastWrite::PartialOnly)
+		{
+			// Leave only a reservation, then complete its host page in
+			// reverse order. Removing any one guest page must retire the alias.
+			constexpr u32 part = vtlb_private::VTLB_PAGE_SIZE;
+			if (__pagesize == part)
+				return 0;
+			vtlb_VMapUnmap(0, 2 * __pagesize);
+			vtlb_VMapUnmap(alias, __pagesize);
+			if (PineOrder::Internal::MappingsSupported())
+				return 41;
+			for (u32 at = __pagesize; at > 0;)
+			{
+				at -= part;
+				vtlb_VMap(alias + at, offset + at, part);
+				if (PineOrder::Internal::MappingsSupported() != (at == 0))
+					return 42;
+			}
+			if (*other != value)
+				return 43;
+			for (u32 at = 0; at < __pagesize; at += part)
+			{
+				vtlb_VMap(alias + at, at, part);
+				if (PineOrder::Internal::MappingsSupported())
+					return 44;
+				vtlb_VMap(alias + at, offset + at, part);
+				if (!PineOrder::Internal::MappingsSupported() || *other != value)
+					return 45;
+				vtlb_VMapUnmap(alias + at, part);
+				if (PineOrder::Internal::MappingsSupported())
+					return 46;
+				vtlb_VMap(alias + at, offset + at, part);
+			}
+			return 0;
+		}
+		if (kind == FastWrite::Producer)
+			return StoppedStore(stop, addr, other);
 		if (kind == FastWrite::Partial || kind == FastWrite::WritableHole)
 		{
 			if (__pagesize == vtlb_private::VTLB_PAGE_SIZE)
@@ -104,6 +238,7 @@ namespace
 			return 13;
 		switch (kind)
 		{
+			case FastWrite::Producer:
 			case FastWrite::Untracked:
 			case FastWrite::WritableHole:
 			case FastWrite::ForeignArena:
@@ -192,12 +327,28 @@ namespace
 		return 0;
 	}
 
+	TEST(PineOrder, OnlyBackedHostPagesCountAsFastmemMappings)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::PartialOnly)), ::testing::ExitedWithCode(0), "");
+	}
+
 	TEST(PineOrder, FastmemAliasesAndThreads)
 	{
 		GTEST_FLAG_SET(death_test_style, "threadsafe");
 		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Identical)), ::testing::ExitedWithCode(0), "");
 		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Worker)), ::testing::ExitedWithCode(0), "");
 		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Disjoint)), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineOrder, ProducerEditProtectsAllFastAliases)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Producer)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Producer, Stop::Restored)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Producer, Stop::LostPermission)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Producer, Stop::AfterEdit)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Producer, Stop::ReplacedAlias)), ::testing::ExitedWithCode(0), "");
 	}
 
 	TEST(PineOrder, FastmemMappingChangesAndOwnership)
@@ -244,11 +395,12 @@ namespace
 		TransientPhysicalAlias,
 		ProtectionLost,
 		ModeChange,
+		Producer,
 	};
 
 	// Install the real fault handler in a child so these tests leave the test
 	// process's mappings, protection table and signal handlers untouched.
-	int Exercise(Write kind)
+	int Exercise(Write kind, Stop stop = Stop::EditOnce)
 	{
 		if (!PageFaultHandler::Install())
 			return 1;
@@ -276,6 +428,8 @@ namespace
 		constexpr u32 value = 0x01020304;
 		const u32 physical = offset + addr;
 		std::memcpy(eeMem->Main + physical, &value, sizeof(value));
+		if (kind == Write::Producer)
+			return StoppedStore(stop, physical, reinterpret_cast<volatile u32*>(eeMem->Main + physical));
 		const auto alias = [] {
 			const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
 			return mmap(nullptr, __pagesize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, HostMemoryMap::EEmemOffset);
@@ -296,6 +450,7 @@ namespace
 
 		switch (kind)
 		{
+			case Write::Producer:
 			case Write::AliasBeforeArm:
 				return 18;
 			case Write::AliasAfterArm:
@@ -437,6 +592,25 @@ namespace
 		if (PineOrder::Supported() || PineOrder::Arm(physical, 0))
 			return 11;
 		return 0;
+	}
+
+	TEST(PineOrder, ProducerAllowsOnlyOneOwnerEditBeforeFirstLoad)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::PrematureLoad)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::NonOwner)), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineOrder, ProducerLosesProofBeforeAndAfterEdit)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::SameValue)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::Restored)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::AfterEdit)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::WrongMode)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::TrackingReset)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(Exercise(Write::Producer, Stop::CodeOwnership)), ::testing::ExitedWithCode(0), "");
 	}
 
 	TEST(PineOrder, TransientForeignMappingsBreakProofEvenAfterRestoration)

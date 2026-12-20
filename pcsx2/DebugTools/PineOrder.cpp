@@ -50,6 +50,14 @@ namespace PineOrder
 		return true;
 	}
 
+	bool BeginStore(u32 addr, u32 value, u64 occurrence)
+	{
+		if (!occurrence || !Arm(addr, value))
+			return false;
+		s_evidence.producer = occurrence;
+		return true;
+	}
+
 	static void Gap(const char* reason)
 	{
 		if (s_evidence.gap)
@@ -57,6 +65,21 @@ namespace PineOrder
 		s_evidence.gap = true;
 		s_evidence.faultOffset = Internal::FaultOffset();
 		s_evidence.reason = s_evidence.faultOffset != UINT32_MAX ? "pageWrite" : reason;
+	}
+
+	bool Edit(u32 addr, u32 before, u32 after, u64 occurrence)
+	{
+		if (!occurrence || !s_evidence.armed || s_evidence.edited || s_evidence.observed ||
+			s_evidence.producer != occurrence || s_evidence.addr != addr || s_evidence.value != before)
+			return false;
+		if (Result().gap || !Internal::WriteGuarded(addr, before, after))
+		{
+			Gap("guardLost");
+			return false;
+		}
+		s_evidence.value = after;
+		s_evidence.edited = true;
+		return true;
 	}
 
 	void OnLoad(u32 addr, u32 pc, u32 value, u64 cycle)
@@ -71,6 +94,8 @@ namespace PineOrder
 		s_evidence.cycle = cycle;
 		if (!Internal::Release())
 			Gap("guardLost");
+		else if (s_evidence.producer && !s_evidence.edited)
+			Gap("missingEdit");
 		else if (!Supported())
 			Gap("modeChanged");
 		else if (value != s_evidence.value)

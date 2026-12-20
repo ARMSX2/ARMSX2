@@ -1810,6 +1810,36 @@ u32 PineOrder::Internal::FaultOffset()
 	return s_order_fault.load();
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+static bool OrderIntact(u32 offset)
+{
+	OrderMappings pages;
+	return s_order_writable && s_order_owner.load() == std::this_thread::get_id() &&
+		vtlb_GetPhyPtr(offset + s_order_word) == eeMem->Main + offset + s_order_word &&
+		OrderAliases(offset, pages) && pages == s_order_mappings &&
+		OrderMappingsIntact(offset, s_order_writable, pages);
+}
+#endif
+
+bool PineOrder::Internal::WriteGuarded(u32 addr, u32 before, u32 after)
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	const u32 offset = addr & ~__pagemask;
+	const auto matches = [=](u32 value) {
+		return Protected() && OrderIntact(offset) &&
+			std::memcmp(eeMem->Main + addr, &value, sizeof(value)) == 0 && Protected();
+	};
+	if ((addr >> __pageshift) != s_order_page.load() || (addr & __pagemask) != s_order_word || !matches(before))
+		return false;
+
+	// All ordinary mappings remain read-only, including during the edit.
+	std::memcpy(s_order_writable + s_order_word, &after, sizeof(after));
+	return matches(after);
+#else
+	return false;
+#endif
+}
+
 bool PineOrder::Internal::Release()
 {
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -1822,11 +1852,7 @@ bool PineOrder::Internal::Release()
 	const bool owned = page != UINT32_MAX && eeMem && SysMemory::IsAllocated() && eeMem->Main == SysMemory::GetEEMem() &&
 		m_PageProtectInfo[page].Mode == ProtMode_None;
 	const u32 offset = page << __pageshift;
-	OrderMappings pages;
-	const bool intact = owned && s_order_writable && s_order_owner.load() == std::this_thread::get_id() &&
-		vtlb_GetPhyPtr(offset + s_order_word) == eeMem->Main + offset + s_order_word &&
-		OrderAliases(offset, pages) && pages == s_order_mappings &&
-		OrderMappingsIntact(offset, s_order_writable, pages);
+	const bool intact = owned && OrderIntact(offset);
 
 	// Keep the guard visible to the fault handler until every protected
 	// mapping is writable again or has passed to code tracking.

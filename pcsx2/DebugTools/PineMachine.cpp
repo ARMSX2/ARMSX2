@@ -1719,7 +1719,16 @@ namespace PineDebug
 				if (!Matches(change, edit.is_register, undo ? change.after : change.before))
 					return ErrorReply(undo ? "conflict" : "mismatch");
 			}
-			if (job)
+			// A failed guard must never fall back to an ordinary write.
+			const bool guarded = job && request.HasMember("event") && !undo &&
+				(PineOrder::Result().armed || PineOrder::Supported());
+			if (guarded)
+			{
+				const auto proof = PineOrder::Result();
+				if (!proof.armed || proof.gap || proof.edited || proof.producer != request["event"].GetUint())
+					return ErrorReply("unsafe");
+			}
+			else if (job)
 			{
 				ResetGuards();
 				mmap_ResetBlockTracking();
@@ -1732,13 +1741,24 @@ namespace PineDebug
 			{
 				if (edit.is_register && change.address == 32)
 					PinePoint::Redirect(change.cpu);
-				if (!Store(change, edit.is_register, undo ? change.before : change.after))
+				if (guarded)
+				{
+					u32 value;
+					std::memcpy(&value, change.after.data(), sizeof(value));
+					const auto& producer = *s_machine.witness;
+					if (!PineOrder::Edit(change.address, producer.value, value, producer.id))
+						return Discard("fault");
+					InvalidateCode(BREAKPOINT_EE, change.address, sizeof(value));
+				}
+				else if (!Store(change, edit.is_register, undo ? change.before : change.after))
 					return Discard("fault");
 			}
 			for (const auto& change : edit.changes)
 			{
 				if (!Matches(change, edit.is_register, undo ? change.before : change.after))
 				{
+					if (guarded)
+						return Discard("fault");
 					for (const auto& rollback : edit.changes)
 					{
 						if (!Store(rollback, edit.is_register, undo ? rollback.after : rollback.before))
@@ -1762,15 +1782,8 @@ namespace PineDebug
 					s_machine.post = ImageDigest();
 					s_machine.data_edit = request.HasMember("event");
 					s_machine.undo_expired = false;
-					if (request.HasMember("event"))
-					{
-						const auto& change = edit.changes.front();
-						PineRetire::GuardFetch(change.address);
-						u32 value;
-						std::memcpy(&value, change.after.data(), sizeof(value));
-						if (PineOrder::Supported())
-							PineOrder::Arm(change.address, value);
-					}
+					if (s_machine.data_edit)
+						PineRetire::GuardFetch(edit.changes.front().address);
 				}
 				s_machine.witness.reset();
 			}

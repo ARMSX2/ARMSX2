@@ -39,6 +39,7 @@ namespace PineRetire
 			bool gap = false;
 			bool reads = false;
 			bool stop = false;
+			bool guard_store = false;
 			bool stopped = false;
 			bool pending = false;
 			bool matched = false;
@@ -154,7 +155,7 @@ namespace PineRetire
 		}
 	} // namespace
 
-	bool Begin(std::span<const Range> ranges, bool stop, bool reads, bool calls)
+	bool Begin(std::span<const Range> ranges, bool stop, bool reads, bool calls, bool guard_store)
 	{
 		if (Active() || ranges.empty() || ranges.size() > s.ranges.size() || !eeMem ||
 			!vtlb_private::vtlbdata.vmap || CHECK_CACHE || IopThread::GetMode() != IopThreadMode::Off)
@@ -182,6 +183,7 @@ namespace PineRetire
 			s.table = Internal::LocateTable();
 		s.reads = reads;
 		s.stop = stop;
+		s.guard_store = guard_store;
 		Internal::recording = true;
 		return true;
 	}
@@ -420,8 +422,10 @@ namespace PineRetire
 		else
 			std::memcpy(&e.after, eeMem->Main + e.addr, 4);
 
-		Record(e);
 		s.stopped = s.stop && !e.load;
+		if (s.stopped && s.guard_store)
+			PineOrder::BeginStore(e.addr, e.after, e.id);
+		Record(e);
 		return s.stopped;
 	}
 } // namespace PineRetire
