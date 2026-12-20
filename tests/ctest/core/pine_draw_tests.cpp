@@ -67,6 +67,32 @@ namespace
 		EXPECT_TRUE(End().complete);
 	}
 
+	TEST_F(PineDrawTest, OmitGroupRequiresEverySoftwareSubmissionOnce)
+	{
+		constexpr std::string_view names[]{"state"};
+		const Internal::Window window{1, 3, 0, 1, true};
+		EXPECT_FALSE(Internal::Begin(window, names, 4096, 4, 0, 1, true));
+		GSDrawingContext context{};
+		for (u32 mode = 0; mode < 4; ++mode)
+		{
+			ASSERT_TRUE(Internal::Begin(window, names, 4096, 4, 0, 1, false));
+			for (u32 serial = 6; serial <= 8; ++serial)
+			{
+				Draw(serial, 0, 1, 1, 3, &context);
+				if (mode == 3 && serial == 7)
+					EXPECT_FALSE(OmitSubmission(6));
+				if (mode != 1 || serial != 7)
+					EXPECT_EQ(OmitSubmission(serial), mode == 0 || serial == 6 || (mode == 2 && serial == 7));
+				if (mode == 2 && serial == 7)
+					EXPECT_FALSE(OmitSubmission(serial));
+				FinishDraw();
+			}
+			auto capture = End();
+			EXPECT_EQ(capture.complete, mode == 0);
+			EXPECT_EQ(capture.omitted, mode == 0 ? 6u : UINT64_MAX);
+		}
+	}
+
 	TEST_F(PineDrawTest, BoundsProductsBeforeStarting)
 	{
 		constexpr std::string_view both[]{"target", "frame"};

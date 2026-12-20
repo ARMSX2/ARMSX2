@@ -144,6 +144,10 @@ namespace
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"shots":[1,0])"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[1,1])"));
 		EXPECT_TRUE(valid(R"("frames":1,"ms":100,"packets":[0,1],"sources":true,"shots":[0],"draw":[10,1,0,1,["state"]],"omitDraw":true)"));
+		EXPECT_TRUE(valid(R"("frames":3,"ms":100,"packets":[0,3],"sources":true,"shots":[0,1,2],"draw":[8,4,0,1,["state"]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":3,"ms":100,"packets":[0,3],"sources":true,"shots":[1,2],"draw":[8,4,0,1,["state"]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":3,"ms":100,"packets":[0,3],"sources":true,"shots":[0,1,2],"draw":[8,1,0,1,["state"]],"omitGroup":true)"));
+		EXPECT_FALSE(valid(R"("frames":3,"ms":100,"packets":[0,3],"sources":true,"shots":[0,1,2],"draw":[8,4,0,1,["state"]],"omitGroup":true,"omitDraw":true)"));
 		EXPECT_TRUE(valid(R"("frames":2,"ms":100,"packets":[0,1],"sources":true)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"packets":[1,1],"sources":true)"));
 		EXPECT_FALSE(valid(R"("frames":2,"ms":100,"sources":true)"));

@@ -373,7 +373,7 @@ namespace PineDebug
 		if (op == "run")
 		{
 			if (!fields({"at", "frames", "ms"}, r.HasMember("snap") + r.HasMember("watch") + r.HasMember("reads") + r.HasMember("calls") + r.HasMember("packets") + r.HasMember("vuMemory") + r.HasMember("vuLaunch") + r.HasMember("shots") +
-					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw") + r.HasMember("sources") + r.HasMember("omitDraw")) ||
+					r.HasMember("channels") + r.HasMember("traceLimit") + r.HasMember("draw") + r.HasMember("sources") + r.HasMember("omitDraw") + r.HasMember("omitGroup")) ||
 				!Count(r["frames"], 600) || !Count(r["ms"], 120000))
 				return false;
 			if (r.HasMember("snap"))
@@ -453,6 +453,16 @@ namespace PineDebug
 			if (r.HasMember("sources") && (!r["sources"].IsTrue() || !r.HasMember("packets") ||
 				r["packets"][0].GetUint() != 0))
 				return false;
+			if (r.HasMember("omitGroup"))
+			{
+				if (!fields({"at", "frames", "ms", "packets", "sources", "shots", "draw", "omitGroup"}) ||
+					!r["omitGroup"].IsTrue() || r["frames"].GetUint() < 2 || r["frames"].GetUint() > 4 ||
+					r["packets"][1].GetUint() != r["frames"].GetUint() || r["shots"].Size() != r["frames"].GetUint())
+					return false;
+				const auto& window = r["draw"];
+				return window[1].GetUint() >= 2 && window[2].GetUint() == 0 && window[3].GetUint() == 1 &&
+					window[4].Size() == 1 && window[4][0] == "state";
+			}
 			if (r.HasMember("omitDraw"))
 			{
 				if (!fields({"at", "frames", "ms", "packets", "sources", "shots", "draw", "omitDraw"}) ||
@@ -991,7 +1001,7 @@ namespace PineDebug
 						{
 							caps.PushBack("sources", alloc);
 							if (PineDraw::CanOmit() && PineImage::Supported() && !Checkpoint::Input().empty())
-								caps.PushBack("omitDraw", alloc);
+								caps.PushBack("omitDraw", alloc).PushBack("omitGroup", alloc);
 						}
 					}
 					for (const char* cap : {"run", "scan", "stat", "get"})
@@ -2404,7 +2414,7 @@ namespace PineDebug
 				{s_machine.load_ref, s_machine.base, s_machine.edit ? s_machine.post : s_machine.base, s_machine.edit_ref,
 					s_machine.code_ref, s_machine.code}))
 				return ErrorReply(error);
-			if (r.HasMember("omitDraw"))
+			if (r.HasMember("omitDraw") || r.HasMember("omitGroup"))
 			{
 				s_machine.reload_required = true;
 				s_suppress_persistence.store(true, std::memory_order_release);

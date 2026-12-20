@@ -160,7 +160,7 @@ namespace PineDraw
 	{
 		if (!bytes || bytes > MAX_BYTES || !Valid(window.drawStart, window.drawCount, window.frameStart, window.frameCount, requested))
 			return false;
-		if (window.omit && (hardware || window.drawCount != 1 || window.frameStart || window.frameCount != 1 ||
+		if (window.omit && (hardware || window.frameStart || window.frameCount != 1 ||
 			requested.size() != 1 || requested.front() != "state"))
 			return false;
 		auto state = std::make_shared<State>();
@@ -199,7 +199,7 @@ namespace PineDraw
 		if (!s_state)
 			return {};
 		Result result = std::move(s_state->result);
-		const bool submitted = !s_state->window.omit || (s_state->submissions == 1 &&
+		const bool submitted = !s_state->window.omit || (s_state->submissions == result.products.size() &&
 			result.omitted != UINT64_MAX && result.products.front().draw == result.omitted);
 		if (!submitted)
 			result.omitted = UINT64_MAX;
@@ -281,9 +281,14 @@ namespace PineDraw
 		if (!s_state || !s_state->window.omit || !Selected())
 			return false;
 		auto& s = *s_state;
-		if (++s.submissions != 1 || s.result.products.front().draw != serial)
+		if (s.submissions >= s.result.products.size() || s.result.products[s.submissions].draw != serial ||
+			s.result.products[s.submissions].offset != s.drawOffset)
+		{
+			s.submissions = UINT32_MAX;
 			return false;
-		s.result.omitted = serial;
+		}
+		if (s.submissions++ == 0)
+			s.result.omitted = serial;
 		return true;
 	}
 

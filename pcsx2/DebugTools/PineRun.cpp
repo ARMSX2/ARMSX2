@@ -138,6 +138,16 @@ namespace PineDebug::Run
 			draw.AddMember("complete", capture.complete, a);
 			if (doc["request"].HasMember("omitDraw"))
 				draw.AddMember("omitted", capture.omitted == UINT64_MAX ? Text(doc, "none") : serial(capture.omitted), a);
+			if (doc["request"].HasMember("omitGroup"))
+			{
+				Value omitted(rapidjson::kArrayType);
+				if (capture.omitted != UINT64_MAX)
+				{
+					for (const auto& p : capture.products)
+						omitted.PushBack(serial(p.draw), a);
+				}
+				draw.AddMember("omittedSet", omitted, a);
+			}
 			for (auto& p : capture.products)
 			{
 				Value row(rapidjson::kObjectType);
@@ -530,7 +540,7 @@ namespace PineDebug::Run
 			return "unsupported";
 		if (job->packets && !PinePacket::Supported())
 			return "unsupported";
-		const bool omit = request.HasMember("omitDraw");
+		const bool omit = request.HasMember("omitDraw") || request.HasMember("omitGroup");
 		if (omit && (!PineDraw::CanOmit() || origin.load.empty() || !origin.edit.empty() || s_frame != 0))
 			return "unsupported";
 		PinePacket::Limits packet_limits{};
