@@ -268,6 +268,7 @@
     <ClCompile Include="DebugTools\Breakpoints.cpp" />
     <ClCompile Include="DebugTools\DebugInterface.cpp" />
     <ClCompile Include="DebugTools\PineArtifacts.cpp" />
+    <ClCompile Include="DebugTools\PineFrames.cpp" />
     <ClCompile Include="DebugTools\PineModules.cpp" />
     <ClCompile Include="DebugTools\PineDraw.cpp" />
     <ClCompile Include="DebugTools\PineGS.cpp" />
@@ -853,6 +854,7 @@
     <ClInclude Include="DebugTools\Breakpoints.h" />
     <ClInclude Include="DebugTools\DebugInterface.h" />
     <ClInclude Include="DebugTools\PineArtifacts.h" />
+    <ClInclude Include="DebugTools\PineFrames.h" />
     <ClInclude Include="DebugTools\PineModules.h" />
     <ClInclude Include="DebugTools\PineDraw.h" />
     <ClInclude Include="DebugTools\PineGS.h" />

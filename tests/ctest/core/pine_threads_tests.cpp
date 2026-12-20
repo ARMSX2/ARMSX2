@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "Catalog/Json.h"
 #include "DebugTools/BiosDebugData.h"
+#include "DebugTools/PineMachine.h"
 #include "DebugTools/PineRetire.h"
+#include "IopMem.h"
 #include "MemoryTypes.h"
+#include "R3000A.h"
+#include "R5900.h"
 #include "VMManager.h"
+#include "vtlb.h"
 
 #include <gtest/gtest.h>
 
@@ -84,6 +90,273 @@ namespace
 			Write(iopMem->Main, 0x908c, 0x1200);
 		}
 	};
+
+	class PineFrames : public PineThreads
+	{
+	protected:
+		using Page = vtlb_private::VTLBVirtual;
+		Page* const old_map = vtlb_private::vtlbdata.vmap;
+		const uptr* const old_iop_map = psxMemRLUT;
+		static inline Page pages[vtlb_private::VTLB_VMAP_ITEMS];
+		uptr iop_pages[128]{};
+		const u32 ee_pc = cpuRegs.pc, iop_pc = psxRegs.pc;
+		const u32 ee_sp = cpuRegs.GPR.n.sp.UL[0], ee_ra = cpuRegs.GPR.n.ra.UL[0];
+		const u32 iop_sp = psxRegs.GPR.n.sp, iop_ra = psxRegs.GPR.n.ra;
+		std::string at;
+
+		void SetUp() override
+		{
+			PineThreads::SetUp();
+			std::memset(eeMem->Main + 0x100000, 0, 0x30000);
+			for (u32 pc = 0; pc < 0x130000; pc += 4096)
+				pages[pc >> 12] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main + pc), pc);
+			vtlb_private::vtlbdata.vmap = pages;
+			iop_pages[0] = reinterpret_cast<uptr>(iopMem->Main);
+			psxMemRLUT = iop_pages;
+			PineDebug::Reset();
+			PineDebug::AdoptPausedVM();
+			rapidjson::Document state;
+			ASSERT_TRUE(Catalog::ParseJson(PineDebug::Describe(true), &state));
+			at = state["at"].GetString();
+		}
+
+		void TearDown() override
+		{
+			PineDebug::Reset();
+			cpuRegs.pc = ee_pc;
+			cpuRegs.GPR.n.sp.UL[0] = ee_sp;
+			cpuRegs.GPR.n.ra.UL[0] = ee_ra;
+			psxRegs.pc = iop_pc;
+			psxRegs.GPR.n.sp = iop_sp;
+			psxRegs.GPR.n.ra = iop_ra;
+			psxMemRLUT = old_iop_map;
+			vtlb_private::vtlbdata.vmap = old_map;
+			PineThreads::TearDown();
+		}
+
+		rapidjson::Document Stack(const char* fields)
+		{
+			rapidjson::Document reply;
+			const auto response = PineDebug::Execute(R"({"op":"stack","at":")" + at + R"(",)" + fields + "}", true);
+			EXPECT_TRUE(Catalog::ParseJson(response, &reply)) << response;
+			return reply;
+		}
+
+		static void EEProgram()
+		{
+			EEKernel(0x4000);
+			Write(eeMem->Main, 0x100000, 0x27bdffe0); // addiu sp, sp, -32
+			Write(eeMem->Main, 0x100008, 0x0c040400); // jal 00101000
+			Write(eeMem->Main, 0x101000, 0x27bdfff0); // addiu sp, sp, -16
+			Write(eeMem->Main, 0x101004, 0xafbf000c); // sw ra, 12(sp)
+			Write(eeMem->Main, 0x101008, 0x24020007);
+		}
+	};
+
+	TEST_F(PineFrames, SleepingEEUsesItsSavedStackAndChecksTheCall)
+	{
+		EEProgram();
+		EEInternalThread other{};
+		other.status = static_cast<int>(ThreadStatus::THS_WAIT);
+		other.resumeAddr = 0x101008;
+		other.regCtx = 0x125000;
+		other.entry = 0x100000;
+		other.stackMem = 0x124000;
+		other.stackSize = 0x4000;
+		std::memcpy(eeMem->Main + EE_TABLE + 2 * sizeof(other), &other, sizeof(other));
+		EEInternalCtx context{};
+		context.gpr[28] = u128::From32(0x127000);
+		context.gpr[30] = u128::From32(0x100010);
+		std::memcpy(eeMem->Main + other.regCtx, &context, sizeof(context));
+		Write(eeMem->Main, 0x12700c, 0x100010);
+		const auto request = R"("cpu":"ee","tid":2,"limit":4)";
+		auto result = Stack(request);
+		ASSERT_TRUE(result["ok"].GetBool());
+		EXPECT_EQ(result["source"], "saved");
+		EXPECT_EQ(result["thread"].GetUint(), 2u);
+		ASSERT_EQ(result["frames"].Size(), 2u);
+		const auto& frame = result["frames"][0];
+		EXPECT_EQ(frame["pc"], "00101008");
+		EXPECT_EQ(frame["word"], "24020007");
+		EXPECT_EQ(frame["save"], "0012700c");
+		EXPECT_EQ(frame["callWord"], "0c040400");
+		EXPECT_EQ(frame["callerSp"], "00127010");
+		EXPECT_EQ(result["frames"][1]["pc"], "00100010");
+		Write(eeMem->Main, 0x100008, 0x0c040800);
+		result = Stack(request);
+		ASSERT_EQ(result["frames"].Size(), 1u);
+		EXPECT_EQ(result["reason"], "targetMismatch");
+
+		other.regCtx = 0x125ff0;
+		std::memcpy(eeMem->Main + EE_TABLE + 2 * sizeof(other), &other, sizeof(other));
+		std::memcpy(eeMem->Main + other.regCtx, &context, sizeof(context));
+		EXPECT_EQ(Stack(request)["context"], "00125ff0");
+		pages[0x126] = {};
+		EXPECT_EQ(Stack(request)["error"], "unavailable");
+		pages[0x126] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main + 0x126000), 0x126000);
+		pages[0x125] = {};
+		EXPECT_EQ(Stack(request)["error"], "unavailable");
+	}
+
+	TEST_F(PineFrames, SleepingIopUsesSavedRegistersAndRejectsDormant)
+	{
+		IOPKernel(0x100, 0x102);
+		std::memcpy(iopMem->Main + 0x4000, iopMem->Main + IOP_THREAD, 0x44);
+		Write(iopMem->Main, IOP_THREAD + 0x24, 0x4000);
+		Write(iopMem->Main, 0x4008, 0x00027f01);
+		Write(iopMem->Main, 0x400c, 0x04);
+		Write(iopMem->Main, 0x4010, 0xa000);
+		Write(iopMem->Main, 0x403c, 0xa000);
+		Write(iopMem->Main, 0xa074, 0xbf00);
+		Write(iopMem->Main, 0xa07c, 0x1010);
+		Write(iopMem->Main, 0xa08c, 0x5000);
+		Write(iopMem->Main, 0x1008, 0x0c001400);
+		Write(iopMem->Main, 0x4ff8, 0x03e00008);
+		Write(iopMem->Main, 0x5000, 0x03e00008);
+		const auto request = R"("cpu":"iop","tid":2)";
+		auto result = Stack(request);
+		ASSERT_TRUE(result["ok"].GetBool());
+		EXPECT_EQ(result["source"], "saved");
+		ASSERT_EQ(result["frames"].Size(), 2u);
+		EXPECT_EQ(result["frames"][0]["sp"], "0000bf00");
+		EXPECT_EQ(result["frames"][0]["call"], "00001008");
+		Write(iopMem->Main, 0x400c, 0x10);
+		EXPECT_EQ(Stack(request)["error"], "unavailable");
+	}
+
+	TEST_F(PineFrames, LivePrologueChangesCallerRelativeOffsets)
+	{
+		EEProgram();
+		const auto request = R"("cpu":"ee","limit":1)";
+		cpuRegs.pc = 0x101000;
+		cpuRegs.GPR.n.sp.UL[0] = 0x123010;
+		cpuRegs.GPR.n.ra.UL[0] = 0x100010;
+		auto reply = Stack(request);
+		ASSERT_TRUE(reply["ok"].GetBool());
+		EXPECT_EQ(reply["source"], "live");
+		EXPECT_FALSE(reply.HasMember("context"));
+		EXPECT_EQ(reply["thread"].GetUint(), 1u);
+		EXPECT_TRUE(reply["more"].GetBool());
+		EXPECT_EQ(reply["frames"][0]["phase"], "before");
+		EXPECT_EQ(reply["frames"][0]["size"].GetUint(), 0u);
+		EXPECT_EQ(reply["frames"][0]["callerSp"], "00123010");
+
+		cpuRegs.pc += 4;
+		cpuRegs.GPR.n.sp.UL[0] -= 16;
+		reply = Stack(request);
+		EXPECT_EQ(reply["frames"][0]["phase"], "allocated");
+		EXPECT_EQ(reply["frames"][0]["size"].GetUint(), 16u);
+		EXPECT_EQ(reply["frames"][0]["callerSp"], "00123010");
+		EXPECT_FALSE(reply["frames"][0].HasMember("save"));
+		cpuRegs.pc += 4;
+		Write(eeMem->Main, 0x12300c, 0x100030);
+		Write(eeMem->Main, 0x100028, 0x0c040400);
+		reply = Stack(request);
+		EXPECT_EQ(reply["reason"], "returnMismatch");
+		EXPECT_FALSE(reply["more"].GetBool());
+		Write(eeMem->Main, 0x12300c, 0x100010);
+		Write(eeMem->Main, 0x100008, 0x0320f809); // jalr ra, t9
+		reply = Stack(request);
+		EXPECT_EQ(reply["frames"][0]["evidence"], "indirect");
+		EXPECT_FALSE(reply["frames"][0].HasMember("target"));
+		Write(eeMem->Main, 0x10000c, 0x03e00008);
+		EXPECT_EQ(Stack(request)["reason"], "branchInSlot");
+		Write(eeMem->Main, 0x10000c, 0);
+		Write(eeMem->Main, 0x101008, 0x27bd0010);
+		cpuRegs.pc += 4;
+		cpuRegs.GPR.n.sp.UL[0] += 16;
+		reply = Stack(request);
+		EXPECT_EQ(reply["frames"][0]["phase"], "restored");
+		EXPECT_EQ(reply["frames"][0]["callerSp"], "00123010");
+		EXPECT_FALSE(reply["frames"][0].HasMember("save"));
+	}
+
+	TEST_F(PineFrames, RecursiveReturnPcUsesDistinctStackFrames)
+	{
+		EEProgram();
+		Write(eeMem->Main, 0x101008, 0x0c040400);
+		cpuRegs.pc = 0x101010;
+		cpuRegs.GPR.n.sp.UL[0] = 0x123000;
+		cpuRegs.GPR.n.ra.UL[0] = 0x101010;
+		Write(eeMem->Main, 0x12300c, 0x101010);
+		Write(eeMem->Main, 0x12301c, 0x100010);
+		const auto request = R"("cpu":"ee","tid":1)";
+		auto reply = Stack(request);
+		ASSERT_TRUE(reply["ok"].GetBool());
+		ASSERT_EQ(reply["frames"].Size(), 3u);
+		EXPECT_EQ(reply["frames"][0]["pc"], reply["frames"][1]["pc"]);
+		EXPECT_EQ(reply["frames"][1]["sp"], "00123010");
+		EXPECT_EQ(reply["frames"][1]["save"], "0012301c");
+		EXPECT_EQ(reply["frames"][2]["pc"], "00100010");
+		EXPECT_TRUE(reply["estimated"].GetBool());
+		cpuRegs.GPR.n.sp.UL[0] += 16;
+		reply = Stack(request);
+		EXPECT_EQ(reply["frames"].Size(), 2u);
+	}
+
+	TEST_F(PineFrames, NoFrameFromMisalignedOrComputedStack)
+	{
+		EEProgram();
+		cpuRegs.pc = 0x101004;
+		cpuRegs.GPR.n.sp.UL[0] = 0x123000;
+		cpuRegs.GPR.n.ra.UL[0] = 0x100010;
+		const auto request = R"("cpu":"ee")";
+		Write(eeMem->Main, 0x101000, 0x27bdffff);
+		auto bad = Stack(request);
+		ASSERT_TRUE(bad["ok"].GetBool());
+		EXPECT_EQ(bad["reason"], "stackAdjustment");
+		EXPECT_EQ(bad["frames"].Size(), 1u);
+		EXPECT_FALSE(bad["frames"][0].HasMember("callerSp"));
+		Write(eeMem->Main, 0x101000, 0x27bdfff0);
+		Write(eeMem->Main, 0x101004, 0x03a8e821); // addu sp, sp, t0
+		cpuRegs.pc += 4;
+		bad = Stack(request);
+		EXPECT_EQ(bad["reason"], "stackAdjustment");
+		EXPECT_EQ(bad["frames"].Size(), 1u);
+		EXPECT_FALSE(bad["frames"][0].HasMember("callerSp"));
+	}
+
+	TEST_F(PineFrames, CurrentIopDoesNotInventThreadOrPrologue)
+	{
+		const auto request = R"("cpu":"iop")";
+		psxRegs.pc = 0x600;
+		psxRegs.GPR.n.sp = 0x9f00;
+		psxRegs.GPR.n.ra = 0x1010;
+		auto reply = Stack(request);
+		ASSERT_TRUE(reply["ok"].GetBool());
+		EXPECT_FALSE(reply.HasMember("thread"));
+		EXPECT_EQ(reply["reason"], "unverifiedThread");
+		IOPKernel(0x100, 0x102);
+		reply = Stack(request);
+		EXPECT_EQ(reply["thread"].GetUint(), 1u);
+		EXPECT_EQ(reply["reason"], "missingPrologue");
+		ASSERT_EQ(reply["frames"].Size(), 1u);
+		EXPECT_FALSE(reply["frames"][0].HasMember("entry"));
+		EXPECT_FALSE(reply["frames"][0].HasMember("size"));
+		EXPECT_EQ(Stack(R"("cpu":"iop","tid":9)")["error"], "unavailable");
+		psxRegs.pc = 0x5000;
+		Write(iopMem->Main, 0x1008, 0x0c001400);
+		Write(iopMem->Main, 0x4ff8, 0x03e00008);
+		reply = Stack(request);
+		ASSERT_EQ(reply["frames"].Size(), 2u);
+		EXPECT_EQ(reply["frames"][0]["evidence"], "direct");
+		EXPECT_EQ(reply["frames"][0]["phase"], "leaf");
+	}
+
+	TEST_F(PineFrames, RejectsUnmappedOrRemappedSavedSlot)
+	{
+		EEProgram();
+		cpuRegs.pc = 0x101008;
+		cpuRegs.GPR.n.sp.UL[0] = 0x123000;
+		cpuRegs.GPR.n.ra.UL[0] = 0x100010;
+		Write(eeMem->Main, 0x12100c, 0x100010);
+		pages[0x123] = Page::fromPointer(reinterpret_cast<uptr>(eeMem->Main + 0x121000), 0x123000);
+		const auto request = R"("cpu":"ee")";
+		EXPECT_EQ(Stack(request)["reason"], "unmappedSave");
+		pages[0x123] = {};
+		EXPECT_EQ(Stack(request)["reason"], "unmappedSave");
+	}
+
 
 	TEST_F(PineThreads, ColdEECheckpointIgnoresStaleDiscovery)
 	{

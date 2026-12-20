@@ -108,6 +108,8 @@ public:
 	[[nodiscard]] virtual ThreadStatus Status() const = 0;
 	[[nodiscard]] virtual WaitState Wait() const = 0;
 	[[nodiscard]] virtual u32 WaitId() const = 0;
+	[[nodiscard]] virtual u32 StackBase() const = 0;
+	[[nodiscard]] virtual u32 StackSize() const = 0;
 	[[nodiscard]] virtual u32 EntryPoint() const = 0;
 	[[nodiscard]] virtual u32 Priority() const = 0;
 
@@ -143,6 +145,8 @@ public:
 		return WaitState::NONE;
 	};
 	[[nodiscard]] u32 WaitId() const override { return data.semaId; };
+	[[nodiscard]] u32 StackBase() const override { return data.stackMem; }
+	[[nodiscard]] u32 StackSize() const override { return data.stackSize > 0 ? static_cast<u32>(data.stackSize) : 0; }
 	[[nodiscard]] u32 EntryPoint() const override { return data.entry; };
 	[[nodiscard]] u32 Priority() const override { return data.currentPriority; };
 	[[nodiscard]] u32 RegCtx() const override { return data.regCtx; };
@@ -187,6 +191,8 @@ public:
 		return WaitState::NONE;
 	};
 	[[nodiscard]] u32 WaitId() const override { return data.waitId; };
+	[[nodiscard]] u32 StackBase() const override { return data.stacMem; }
+	[[nodiscard]] u32 StackSize() const override { return data.stackSize; }
 	[[nodiscard]] u32 EntryPoint() const override { return data.entrypoint; };
 	[[nodiscard]] u32 Priority() const override { return data.initPriority; };
 	[[nodiscard]] u32 RegCtx() const override { return data.regCtx; };

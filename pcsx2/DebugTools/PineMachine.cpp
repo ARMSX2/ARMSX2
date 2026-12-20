@@ -3,6 +3,7 @@
 
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/PineModules.h"
+#include "DebugTools/PineFrames.h"
 #include "DebugTools/PineSession.h"
 #include "DebugTools/PineRetire.h"
 #include "DebugTools/PineRun.h"
@@ -418,7 +419,10 @@ namespace PineDebug
 		if (op == "breakpoints" && r.HasMember("limit"))
 			return fields({"at", "cpu", "offset", "limit"}) && r["offset"].IsUint() &&
 			       r["offset"].GetUint() <= 256 && Count(r["limit"], 24);
-		if (op == "registers" || op == "stack" || op == "threads" || op == "breakpoints")
+		if (op == "stack")
+			return fields({"at", "cpu"}, r.HasMember("tid") + r.HasMember("limit")) &&
+			       (!r.HasMember("tid") || r["tid"].IsUint()) && (!r.HasMember("limit") || Count(r["limit"], 64));
+		if (op == "registers" || op == "threads" || op == "breakpoints")
 			return fields({"at", "cpu"});
 		if (op == "translate")
 			return fields({"at", "cpu", "addr", "size"}) && Hex(r["addr"], 8) && Count(r["size"], 4 * 1024 * 1024) &&
@@ -615,47 +619,12 @@ namespace PineDebug
 			return Ram(Space(range), Address(range[1]), range[2].GetUint());
 		}
 
-		// The stack walker also follows guest return addresses and saved stack pointers.
 		const u8* VirtualWord(BreakPointCpu cpu, u32 address)
 		{
 			if (address % 4)
 				return nullptr;
 			const auto offset = TranslateRam(cpu, address, 4);
 			return offset ? Ram(cpu, *offset, 4) : nullptr;
-		}
-
-		template <typename Interface>
-		class StackReader final : public Interface
-		{
-		public:
-			bool isValidAddress(u32 address) override
-			{
-				return m_remaining && VirtualWord(this->getCpuType(), address);
-			}
-
-			u32 Read32(u32 address, bool* valid = nullptr) override
-			{
-				u32 result = 0;
-				const u8* data = m_remaining ? VirtualWord(this->getCpuType(), address) : nullptr;
-				if (valid)
-					*valid = data != nullptr;
-				if (data)
-				{
-					--m_remaining;
-					std::memcpy(&result, data, sizeof(result));
-				}
-				return result;
-			}
-
-		private:
-			u32 m_remaining = 65536;
-		};
-
-		std::vector<MipsStackWalk::StackFrame> Stack(BreakPointCpu cpu)
-		{
-			if (cpu == BREAKPOINT_EE)
-				return StackReader<R5900DebugInterface>().StackTrace(nullptr);
-			return StackReader<R3000DebugInterface>().StackTrace(nullptr);
 		}
 
 		bool Traps(BreakPointCpu cpu)
@@ -1229,22 +1198,8 @@ namespace PineDebug
 					return ErrorReply("unavailable");
 			}
 			else if (op == "stack")
-			{
-				Value frames(rapidjson::kArrayType);
-				for (const auto& frame : Stack(cpu))
-				{
-					if (frames.Size() == 64 || frame.pc == UINT32_MAX)
-						break;
-					Value item(rapidjson::kObjectType);
-					item.AddMember("pc", reply.Str(Word(frame.pc)), alloc);
-					item.AddMember("entry", reply.Str(Word(frame.entry)), alloc);
-					item.AddMember("sp", reply.Str(Word(frame.sp)), alloc);
-					item.AddMember("size", static_cast<u32>(frame.stackSize), alloc);
-					frames.PushBack(item, alloc);
-				}
-				reply.AddMember("frames", frames, alloc);
-				reply.AddMember("estimated", true, alloc);
-			}
+				return Frames::Inspect(cpu, request.HasMember("tid") ? std::optional<u32>(request["tid"].GetUint()) : std::nullopt,
+					request.HasMember("limit") ? request["limit"].GetUint() : 64);
 			else
 				return ErrorReply("unsupported");
 			return reply.Finish();
@@ -1714,15 +1669,8 @@ namespace PineDebug
 				const auto mode = kind == "over" ? PineStep::Kind::Over :
 					kind == "out" ? PineStep::Kind::Out : PineStep::Kind::Into;
 				u32 caller = UINT32_MAX, sp = 0, entry = UINT32_MAX;
-				if (mode == PineStep::Kind::Out)
-				{
-					const auto stack = Stack(cpu);
-					if (stack.size() < 2 || stack[0].entry == UINT32_MAX || !VirtualWord(cpu, stack[1].pc))
-						return ErrorReply("unavailable");
-					entry = stack[0].entry;
-					caller = stack[1].pc;
-					sp = stack[1].sp;
-				}
+				if (mode == PineStep::Kind::Out && !Frames::Caller(cpu, entry, caller, sp))
+					return ErrorReply("unavailable");
 				if (!PineStep::Begin(cpu, mode, caller, sp, entry))
 					return ErrorReply("unavailable");
 				s_machine.reset_ee |= cpu == BREAKPOINT_EE;
