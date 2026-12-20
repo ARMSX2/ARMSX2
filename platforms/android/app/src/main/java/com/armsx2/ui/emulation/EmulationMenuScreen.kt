@@ -568,7 +568,9 @@ private fun MenuPage(
                 .padding(bottom = 18.dp),
         ) {
             if (compact) CompactMenuTabs(state.tab, viewModel::selectTab)
-            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, viewModel::openFullSettings, onPeek)
+            MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, viewModel::openFullSettings, onPeek) {
+                viewModel.showFeature(PauseFeature.Discord)
+            }
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
@@ -736,6 +738,7 @@ private fun MenuHeader(
     gameCRC: String,
     onSettings: () -> Unit,
     onPeek: () -> Unit,
+    onOpenFriends: () -> Unit,
 ) {
     val game = MainActivityRuntime.currentGame.value
     Row(
@@ -847,6 +850,28 @@ private fun MenuHeader(
                 "⚙  $settingsLabel", Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (com.armsx2.DiscordPresence.configured) {
+            val friendsLabel = str("friends.title")
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                onClick = onOpenFriends,
+                modifier = Modifier.controllerFocusable(
+                    "menu.friends",
+                    RoundedCornerShape(14.dp),
+                    onConfirm = onOpenFriends,
+                ).semantics { contentDescription = friendsLabel },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            ) {
+                Box(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
+                    com.armsx2.ui.friends.FriendsGlyphWithBadge(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        glyphSize = 19.sp,
+                    )
+                }
+            }
         }
     }
 }

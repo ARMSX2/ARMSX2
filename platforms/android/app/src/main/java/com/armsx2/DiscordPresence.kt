@@ -337,9 +337,13 @@ object DiscordPresence {
      * true meanwhile: hiding the feature and then revealing it a second later looks broken, while
      * the reverse is invisible on a build that has the SDK.
      */
-    private var helperAvailable = true
+    private val helperAvailable = mutableStateOf(true)
 
-    fun available(): Boolean = helperAvailable
+    fun available(): Boolean = helperAvailable.value
+
+    // A saved sign-in survives temporary disconnects. Enabling Discord alone only starts setup.
+    private val hasSignIn by lazy { mutableStateOf(savedToken.isNotBlank()) }
+    val configured: Boolean get() = hasSignIn.value && enabled
 
     var enabled: Boolean
         get() = available() && runCatching {
@@ -354,6 +358,7 @@ object DiscordPresence {
         get() = runCatching { MainActivityRuntime.prefs.getString(PREF_TOKEN, "") ?: "" }.getOrDefault("")
         set(value) {
             runCatching { MainActivityRuntime.prefs.edit().putString(PREF_TOKEN, value).apply() }
+            hasSignIn.value = value.isNotBlank()
         }
 
     /** Renews [savedToken] when Discord stops taking it (an access token lasts about a week).
@@ -525,7 +530,7 @@ object DiscordPresence {
                     continue
                 }
 
-                helperAvailable = snap.getBoolean(DiscordIpc.DATA_AVAILABLE, true)
+                helperAvailable.value = snap.getBoolean(DiscordIpc.DATA_AVAILABLE, true)
                 val s = snap.getInt(DiscordIpc.DATA_STATUS, DISABLED)
                 status.value = s
 
@@ -565,7 +570,7 @@ object DiscordPresence {
                 // with a fresh client. The helper keeps the status to show and sends it once ready.
                 // A sign-in in progress reads Authorizing, so it is never cut short here.
                 val stuck = enabled && savedToken.isNotBlank() &&
-                    (s == CONNECTING || s == DISABLED && helperAvailable)
+                    (s == CONNECTING || s == DISABLED && available())
                 if (stuck && ++stuckFor >= stuckLimit) {
                     stuckFor = 0
                     stuckLimit = (stuckLimit * 2).coerceAtMost(STUCK_POLLS_MAX)
