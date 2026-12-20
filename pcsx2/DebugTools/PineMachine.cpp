@@ -878,7 +878,7 @@ namespace PineDebug
 			reply.AddMember("caps", caps, alloc);
 		}
 
-		bool Registers(Reply& reply, DebugInterface& debug)
+		bool Registers(Reply& reply, DebugInterface& debug, bool disposable)
 		{
 			const auto cpu = debug.getCpuType();
 			auto& alloc = reply.GetAllocator();
@@ -895,7 +895,7 @@ namespace PineDebug
 				{
 					Value reg(rapidjson::kObjectType);
 					const u32 id = (cat << 8) | i;
-					const auto info = PineRegister::Describe(cpu, id);
+					const auto info = disposable ? PineRegister::Policy(cpu, id) : PineRegister::Describe(cpu, id);
 					u128 value;
 					if (cat == EECAT_GSPRIV)
 						value = gs.values[i];
@@ -1082,7 +1082,7 @@ namespace PineDebug
 			return true;
 		}
 
-		std::string Inspect(const Value& request, Text op, BreakPointCpu cpu)
+		std::string Inspect(const Value& request, Text op, BreakPointCpu cpu, bool disposable)
 		{
 			auto& debug = DebugInterface::get(cpu);
 			Reply reply;
@@ -1178,7 +1178,7 @@ namespace PineDebug
 			}
 			else if (op == "registers")
 			{
-				if (!Registers(reply, debug))
+				if (!Registers(reply, debug, disposable))
 					return ErrorReply("unavailable");
 			}
 			else if (op == "symbols")
@@ -2221,7 +2221,7 @@ namespace PineDebug
 		const bool edit = op == "edit" || op == "write" || op == "undo" || op == "setRegister" || op == "setPC";
 		const bool trap = op == "step" || op == "runTo" || op == "breakpoint" || op == "watchpoint" || op == "armProfile";
 		if (!edit && !trap)
-			return ValidInspect(r) ? InspectExtra(r) : Inspect(r, op, cpu);
+			return ValidInspect(r) ? InspectExtra(r) : Inspect(r, op, cpu, disposable);
 		if (!disposable || (!s_machine.owned && op != "undo" && !(r.HasMember("action") && r["action"] == "remove")))
 			return ErrorReply("denied");
 		if (!r.HasMember("n") || !Count(r["n"], UINT32_MAX))

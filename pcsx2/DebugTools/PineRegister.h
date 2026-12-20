@@ -23,6 +23,8 @@ namespace PineRegister
 	// Metadata is immutable. Category zero keeps the original GPR IDs.
 	std::optional<u32> Id(BreakPointCpu cpu, std::string_view category, u32 index);
 	Info Describe(BreakPointCpu cpu, u32 id);
+	// Effective edit policy at the current stop, on the CPU owner only.
+	Info Policy(BreakPointCpu cpu, u32 id);
 	std::string Hex(u128 value, u32 bits);
 
 	// Paused CPU owner only. Raw bytes are little-endian and must span
