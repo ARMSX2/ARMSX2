@@ -1295,8 +1295,9 @@ void GSDevice::RenderHW(GSHWDrawConfig& config)
 	// on its own behalf. IsDSInRTActive: the caller is mid depth-as-colour sequence and
 	// will tear the temporary target down as soon as we return. colclip_hw: the backend
 	// grows colclip_update_area in the caller's config, and the scheduler replays a copy,
-	// so a held draw's area would never reach the resolve.
-	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() || config.ps.colclip_hw ||
+	// so a held draw's area would never reach the resolve. m_colclip_rt: while the colclip
+	// texture exists the backend turns colclip on for every draw at replay.
+	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() || config.ps.colclip_hw || m_colclip_rt ||
 		!GSPassScheduler::IsDeferrable(config))
 	{
 		FlushDeferredDraws();
