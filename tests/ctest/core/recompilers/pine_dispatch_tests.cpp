@@ -6,6 +6,7 @@
 
 #include "Catalog/Json.h"
 #include "Config.h"
+#include "DebugTools/Breakpoints.h"
 #include "DebugTools/PineMachine.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "EeFpuFormat.h"
@@ -120,10 +121,8 @@ namespace
 				EXPECT_GT(g_iopCodeCov[pc >> kIopCovShift], 0u);
 		}
 
-		void Dispatch()
+		void ExecuteGuest()
 		{
-			VMManager::Internal::SetStateForTests(VMState::Running);
-			PineDebug::OnPauseChanged(false);
 			// The usual EE harness reseeds PC and RA, which would erase a redirect.
 			if (!main)
 				iop_harness.RunResume();
@@ -131,9 +130,16 @@ namespace
 				recEeExecuteBlock(8192, park);
 			else
 			{
-				for (u32 i = 0; i < 64 && Pc() != park; ++i)
+				for (u32 i = 0; i < 64 && Pc() != park && !CBreakPoints::GetPineTriggered(); ++i)
 					intCpu.Step();
 			}
+		}
+
+		void Dispatch()
+		{
+			VMManager::Internal::SetStateForTests(VMState::Running);
+			PineDebug::OnPauseChanged(false);
+			ExecuteGuest();
 			VMManager::Internal::SetStateForTests(VMState::Paused);
 			PineDebug::OnPauseChanged(true);
 			PineDebug::AdoptPausedVM();
@@ -188,6 +194,52 @@ namespace
 		Engine{"EeInterpreter", true, false}, Engine{"EeArm64", true, true},
 		Engine{"IopInterpreter", false, false}, Engine{"IopArm64", false, true}),
 		[](const ::testing::TestParamInfo<Engine>& param) { return param.param.name; });
+
+	TEST_P(PineDispatch, CancelTemporaryThenHitPersistentAtSameAddress)
+	{
+		const auto id = main ? BREAKPOINT_EE : BREAKPOINT_IOP;
+		const auto point = fmt::format(R"("op":"breakpoint","cpu":"{}","addr":"{:08x}")", cpu, start + 4);
+		const auto add = point + R"(,"action":"add")";
+#ifndef PCSX2_DEVBUILD
+		if (!jit)
+		{
+			Edit(add, "unsupported");
+			return;
+		}
+#endif
+		Load(start, {ADDIU(reg::v0, reg::v0, 1), ADDIU(reg::v1, reg::v1, 1), J(park), NOP});
+		Run(start);
+		Pc() = start;
+		Edit(add + R"(,"temporary":true)");
+		ASSERT_TRUE(CBreakPoints::IsTempBreakPoint(id, start + 4));
+
+		// Run-to uses the same temporary point and removes it on any pause.
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		PineDebug::OnPauseChanged(false);
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		PineDebug::OnPauseChanged(true);
+		PineDebug::AdoptPausedVM();
+		ASSERT_FALSE(CBreakPoints::IsTempBreakPoint(id, start + 4));
+		ASSERT_FALSE(CBreakPoints::IsPineBreakpoint(id, start + 4));
+		Edit(add);
+		ASSERT_TRUE(CBreakPoints::IsPineBreakpoint(id, start + 4));
+
+		// The test environment has no audio stream or host pause loop.
+		VMManager::Internal::SetStateForTests(VMState::Shutdown);
+		PineDebug::OnPauseChanged(false);
+		ExecuteGuest();
+		EXPECT_TRUE(CBreakPoints::GetPineTriggered());
+		EXPECT_EQ(CBreakPoints::GetBreakpointTriggeredCpu(), id);
+		EXPECT_EQ(Pc(), start + 4);
+		EXPECT_EQ(Reg(reg::v0), 2u);
+		EXPECT_EQ(Reg(reg::v1), 1u);
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		PineDebug::OnPauseChanged(true);
+		EXPECT_TRUE(PineDebug::OwnsPause());
+		EXPECT_TRUE(CBreakPoints::IsPineBreakpoint(id, start + 4));
+		EXPECT_FALSE(CBreakPoints::IsTempBreakPoint(id, start + 4));
+		Edit(point + R"(,"action":"remove")");
+	}
 
 	TEST_P(PineDispatch, RedirectSkipsWarmSentinel)
 	{
