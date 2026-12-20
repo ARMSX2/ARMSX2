@@ -833,9 +833,9 @@ namespace PineDebug
 			reply.Put("mode", disposable ? "debugger" : "live");
 			auto& alloc = reply.GetAllocator();
 			Value caps(rapidjson::kArrayType);
-			for (const char* cap : {"info", "sample", "read", "registers", "disasm", "search", "symbols", "stack",
-					 "threads", "breakpoints", "pause", "resume", "close", "assemble", "evaluate", "modules", "variables",
-					 "function", "readLocal", "read.sequence", "translate"})
+			for (const auto op : InspectionOperations)
+				caps.PushBack(reply.Str(op), alloc);
+			for (const char* cap : {"pause", "resume", "close", "read.sequence"})
 				caps.PushBack(reply.Str(cap), alloc);
 			if (Entry::Get())
 				caps.PushBack("entry", alloc);

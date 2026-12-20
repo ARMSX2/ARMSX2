@@ -554,10 +554,7 @@ namespace PineDebug
 
 		bool Query(std::string_view op)
 		{
-			return op == "info" || op == "sample" || op == "read" || op == "registers" ||
-			       op == "disasm" || op == "search" || op == "symbols" || op == "stack" ||
-			       op == "threads" || op == "breakpoints" || op == "pointLog" || op == "assemble" || op == "evaluate" ||
-			       op == "modules" || op == "variables" || op == "function" || op == "readLocal";
+			return op == "pointLog" || std::ranges::find(InspectionOperations, op) != std::end(InspectionOperations);
 		}
 
 		std::string Lookup(const Value& doc, bool cancel)

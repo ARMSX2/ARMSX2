@@ -238,6 +238,12 @@ namespace
 		EXPECT_EQ(access(path.c_str(), F_OK), 0);
 	}
 
+	TEST_F(PineSessionGrant, TranslationUsesTheLiveQueuedInspectionPath)
+	{
+		Connect();
+		Contains(Run(R"({"i":2,"op":"translate","at":"1.4294967295","cpu":"ee","addr":"00000000","size":4})"), "stale");
+	}
+
 	TEST_F(PineSessionGrant, PolicyChangesRevokeAccessBeforeQueuedWork)
 	{
 		Connect();
