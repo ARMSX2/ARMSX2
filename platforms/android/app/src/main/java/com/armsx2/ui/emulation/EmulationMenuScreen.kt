@@ -728,7 +728,7 @@ private fun tabGlyph(tab: EmulationMenuTab): String = when (tab) {
     EmulationMenuTab.Fixes -> "🔧"
     EmulationMenuTab.Performance -> "⚡"
     EmulationMenuTab.Controls -> "🎮"
-    EmulationMenuTab.Features -> "▦"
+    EmulationMenuTab.Features -> "🪄"
     EmulationMenuTab.Achievements -> "🏆"
 }
 
