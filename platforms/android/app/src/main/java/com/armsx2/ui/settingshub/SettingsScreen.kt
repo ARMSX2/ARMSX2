@@ -3,6 +3,9 @@ package com.armsx2.ui.settingshub
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,7 +64,6 @@ import com.armsx2.ui.settings.OverlayTab
 import com.armsx2.ui.settings.PadTab
 import com.armsx2.ui.settings.PerformanceTab
 import com.armsx2.ui.settings.RendererTab
-import com.armsx2.ui.settings.SegmentedRow
 import com.armsx2.ui.settings.SkinsTab
 import com.armsx2.ui.settings.LocalSettingsScrollState
 import com.armsx2.ui.settings.LocalSettingsSearchOpenSections
@@ -86,7 +88,6 @@ object SettingsCategoryNav {
     /** -1 = previous tab, +1 = next. Null whenever the settings screen isn't showing. */
     @Volatile
     var cycle: ((Int) -> Unit)? = null
-
 }
 
 @Composable
@@ -260,48 +261,20 @@ fun SettingsScreen(
                         }
                     },
                 )
-                val searchShape = RoundedCornerShape(16.dp)
-                Surface(
-                    onClick = openSearch,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                        .controllerFocusable("settings.action.search", searchShape, onConfirm = openSearch),
-                    shape = searchShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        "🔍  " + str("settings.search.placeholder"),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                    )
-                }
-                if (serialContext != null) {
-                    // Global ↔ Per-Game switch. Re-load()s the ViewModel for the chosen scope, which
-                    // re-hydrates the shared settingsState/scope/serial together (every tab follows).
-                    Box(Modifier.padding(horizontal = 8.dp)) {
-                        SegmentedRow(
-                            label = str("settings.scope.label"),
-                            options = listOf(str("scope.global"), str("scope.game")),
-                            selectedIndex = if (gameSpecific) 1 else 0,
-                            description = scopeContext?.title ?: serialContext,
-                            onChange = { idx ->
-                                val nextSerial = if (idx == 0) null else serialContext
-                                if (nextSerial != scopeSerial) {
-                                    scopeSerial = nextSerial
-                                    pendingJump = null
-                                    showReset = false
-                                    val nextGame = scopeContext?.takeIf { nextSerial != null }
-                                    val next = when {
-                                        nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
-                                        nextSerial != null && nextGame?.settingsKey != nextSerial &&
-                                            displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
-                                            SettingsCategory.Performance
-                                        else -> displayedCategory
-                                    }
-                                    viewModel.load(next, nextGame, nextSerial)
-                                }
-                            },
-                        )
+                SettingsToolbar(serialContext, scopeSerial, openSearch) { nextSerial ->
+                    if (nextSerial != scopeSerial) {
+                        scopeSerial = nextSerial
+                        pendingJump = null
+                        showReset = false
+                        val nextGame = scopeContext?.takeIf { nextSerial != null }
+                        val next = when {
+                            nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
+                            nextSerial != null && nextGame?.settingsKey != nextSerial &&
+                                displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
+                                SettingsCategory.Performance
+                            else -> displayedCategory
+                        }
+                        viewModel.load(next, nextGame, nextSerial)
                     }
                 }
                 if (game != null && serialContext == null) {
@@ -400,6 +373,58 @@ private fun SettingsPanel(
             }
             Box(Modifier.fillMaxWidth()) {
                 CategoryContent(category, viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToolbar(
+    serial: String?,
+    selectedSerial: String?,
+    openSearch: () -> Unit,
+    onScope: (String?) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        val compact = serial != null && maxWidth < 440.dp
+        val scopeWidth = maxWidth * 0.27f
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val searchShape = RoundedCornerShape(16.dp)
+            Surface(
+                onClick = openSearch,
+                modifier = Modifier.weight(1f)
+                    .controllerFocusable("settings.action.search", searchShape, onConfirm = openSearch),
+                shape = searchShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Text(
+                    "🔍  " + str(if (compact) "action.search" else "settings.search.placeholder"),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                )
+            }
+            if (serial != null) {
+                for (target in listOf(null, serial)) {
+                    val key = if (target == null) "scope.global" else "scope.game"
+                    val select = {
+                        com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.SELECT)
+                        onScope(target)
+                    }
+                    FilterChip(
+                        selected = selectedSerial == target,
+                        onClick = select,
+                        label = { Text(str(key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.widthIn(max = scopeWidth).height(46.dp)
+                            .controllerFocusable("settings.$key", RoundedCornerShape(11.dp), onConfirm = select),
+                        shape = RoundedCornerShape(11.dp),
+                    )
+                }
             }
         }
     }
