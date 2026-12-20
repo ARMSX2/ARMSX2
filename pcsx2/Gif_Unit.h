@@ -309,10 +309,15 @@ struct Gif_Path
 				DevCon.WriteLn(Color_Red, "Gif Path[%d] - MTGS Wait! [r=0x%x]", idx + 1, getReadAmount());
 			if (isMTVU())
 			{
-				// Wait for room to spare, an eighth of the buffer more than this write needs, so that VU1 sleeps
-				// once per batch of packets read. A mark below 0 cannot be met: one VU1 program has written more
-				// than the room in front of it.
-				pxAssertRel(mark >= 0, "VU1 program larger than the room in GIF path 1");
+				// After a wrap the program can grow back to its old start. Once all earlier packets
+				// have drained, the skipped tail no longer separates this program from a reader.
+				if (mark < 0)
+				{
+					pxAssertRel(gsPack.offset == 0 && gsPack.readAmount > 0, "Invalid GIF path 1 wrap");
+					mark = 0;
+					gsPack.readAmount = 0;
+				}
+				// Wait for an eighth of the buffer to spare so VU1 sleeps once per batch.
 				mtvu.roomWait.Wait(readAmount, std::max<s32>(mark - static_cast<s32>(buffLimit / 8), 0),
 					[]() { MTGS::NotifyOfVU1Work(); });
 			}
@@ -377,16 +382,16 @@ struct Gif_Path
 			return;
 		}
 #endif
-		if (curSize + size > buffSize)
+		if (size > buffSize - curSize)
 		{ // Move gsPack to front of buffer
 			GUNIT_LOG("CopyGSPacketData: Realigning packet!");
 			RealignPacket();
+			pxAssertRel(size <= buffSize - curSize, "GIF packet larger than the path buffer");
 		}
 		// Room when the GS thread reads behind the packet's start, or far enough ahead of it to leave space for
 		// `size` more bytes before the limit.
 		const s32 start = curOffset - gsPack.size - gsPack.readAmount;
 		mtgsReadWait(std::max(start, (s32)buffLimit + start - (s32)curSize - (s32)size - 1));
-		pxAssertMsg(curSize + size <= buffSize, "Gif Path Buffer Overflow!");
 		memcpy(&buffer[curSize], pMem, size);
 		curSize += size;
 	}
@@ -502,7 +507,7 @@ struct Gif_Path
 	void ExecuteGSPacketMTVU()
 	{
 		// Move packet to start of buffer
-		if (curOffset > buffLimit)
+		if (curOffset > buffLimit && gsPack.offset != 0)
 		{
 			RealignPacket();
 		}
