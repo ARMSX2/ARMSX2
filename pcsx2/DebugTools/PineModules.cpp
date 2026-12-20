@@ -4,6 +4,7 @@
 #include "DebugTools/PineModules.h"
 
 #include "Catalog/Json.h"
+#include "common/SHA256.h"
 #include "DebugTools/PineInspect.h"
 #include "IopMem.h"
 #include "ps2/BiosTools.h"
@@ -394,8 +395,14 @@ namespace PineDebug::Modules
 				put("name", Name(e.library->name));
 				row.AddMember("major", static_cast<u32>(e.library->major), alloc);
 				row.AddMember("minor", static_cast<u32>(e.library->minor), alloc);
-				if (!e.library->functions.empty())
-					row.AddMember("count", static_cast<u32>(e.library->functions.size()), alloc);
+				const auto& functions = e.library->functions;
+				if (!functions.empty())
+				{
+					row.AddMember("count", static_cast<u32>(functions.size()), alloc);
+					SHA256Digest hash;
+					hash.Update(functions.data(), functions.size() * sizeof(u32));
+					put("functionsSha256", hash.FinalHex());
+				}
 			}
 			else if (e.address || !e.previous)
 			{

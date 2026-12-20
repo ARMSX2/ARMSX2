@@ -125,6 +125,8 @@ namespace
 				EXPECT_EQ(first["major"].GetUint(), 1u);
 				EXPECT_EQ(first["minor"].GetUint(), 2u);
 				EXPECT_EQ(first["count"].GetUint(), 1u);
+				ASSERT_TRUE(first.HasMember("functionsSha256"));
+				EXPECT_EQ(first["functionsSha256"], "b8a70bc80602373434236dbda906f37800b344569f69edf88960a8ca23270a6a");
 				EXPECT_TRUE(first["candidate"].GetBool());
 
 				h.WriteU32(table + 8, 0x0103);
