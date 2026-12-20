@@ -135,7 +135,8 @@ fun SettingsScreen(
     val sections = remember(gameSpecific, gameMetadataAvailable) {
         settingsSections(gameSpecific, gameMetadataAvailable)
     }
-    val displayedCategory = if (sections.any { it.category == ui.category }) ui.category
+    // Underclocking is reachable from search without occupying a tab.
+    val displayedCategory = if (ui.category == SettingsCategory.Underclocking || sections.any { it.category == ui.category }) ui.category
         else if (gameSpecific) SettingsCategory.Performance else SettingsCategory.General
     var loaded by remember(initialCategory, game?.uri) { mutableStateOf(false) }
     val contentReady = loaded && ui.serial == scopeSerial && ui.game?.uri == scopeGame?.uri
@@ -192,7 +193,8 @@ fun SettingsScreen(
     }
     LaunchedEffect(displayedCategory, contentReady, pendingJump) {
         if (!contentReady) return@LaunchedEffect
-        val chipId = "settings.chip.$displayedCategory"
+        val fallbackId = if (displayedCategory == SettingsCategory.Underclocking) "settings.action.search"
+            else "settings.chip.$displayedCategory"
         val jump = pendingJump ?: return@LaunchedEffect
         if (displayedCategory != jump.category) return@LaunchedEffect
         screenScroll.scrollTo(0)
@@ -210,10 +212,10 @@ fun SettingsScreen(
             // Some controls are conditional on a preceding choice. Bring the containing section
             // into view when that choice currently hides the row.
             if (jump.sections.isEmpty() || !nav.selectByLabel(jump.sections.last())) {
-                nav.selectById(chipId)
+                nav.selectById(fallbackId)
             }
         } else {
-            nav.selectById(chipId)
+            nav.selectById(fallbackId)
         }
         pendingJump = null
     }
@@ -221,7 +223,10 @@ fun SettingsScreen(
         SettingsCategoryNav.cycle = { direction ->
             if (!SettingsSearch.visible.value && !showReset) {
                 val current = sections.indexOfFirst { it.category == displayedCategory }
-                openCategory(sections[(current + direction + sections.size) % sections.size].category, null, emptyList())
+                val next = if (current < 0) {
+                    if (direction > 0) sections.first() else sections.last()
+                } else sections[(current + direction + sections.size) % sections.size]
+                openCategory(next.category, null, emptyList())
             }
         }
         onDispose { SettingsCategoryNav.cycle = null }
@@ -293,7 +298,7 @@ fun SettingsScreen(
                     Text(str("hub.noGameSerial"), Modifier.padding(horizontal = 16.dp))
                 }
                 if (contentReady) {
-                    SettingsCategoryBar(displayedCategory, sections, openAchievements) { category ->
+                    SettingsCategoryBar(displayedCategory, sections) { category ->
                         openCategory(category, null, emptyList())
                     }
                     Spacer(Modifier.height(10.dp))
@@ -434,7 +439,6 @@ private fun SettingsSearchButton(openSearch: () -> Unit) {
 private fun SettingsCategoryBar(
     selected: SettingsCategory,
     sections: List<SettingsSection>,
-    onAchievements: () -> Unit,
     onSelect: (SettingsCategory) -> Unit,
 ) {
     // Compose every tab so the controller can focus chips outside the viewport.
@@ -491,16 +495,6 @@ private fun SettingsCategoryBar(
                         )
                     }
                 }
-                FilterChip(
-                    selected = false,
-                    onClick = onAchievements,
-                    modifier = Modifier.height(36.dp).controllerFocusable(
-                        "settings.achievements", RoundedCornerShape(11.dp), onConfirm = onAchievements,
-                    ),
-                    label = { Text(str("ra.title"), maxLines = 1) },
-                    leadingIcon = { Text("★") },
-                    shape = RoundedCornerShape(11.dp),
-                )
             }
             Spacer(Modifier.size(8.dp))
         }
@@ -524,7 +518,6 @@ private fun settingsSections(gameSpecific: Boolean, gameMetadataAvailable: Boole
     SettingsSection(SettingsCategory.OnScreen, "tab.overlay", "⊕"),
     SettingsSection(SettingsCategory.Advanced, "tab.fixes", "⌘"),
     SettingsSection(SettingsCategory.Patches, "tab.patches", "✦"),
-    SettingsSection(SettingsCategory.Underclocking, "underclock.title", "↘"),
 ).filterNot {
     (gameSpecific && it.category == SettingsCategory.General) ||
         (!gameSpecific && it.category == SettingsCategory.Info) ||

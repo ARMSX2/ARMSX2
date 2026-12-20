@@ -46,10 +46,6 @@ internal fun FeaturesPane(
     if (feature == null) {
         PauseFeature.entries.takeWhile { it != PauseFeature.SecondScreen }.forEach { page ->
             if (page == PauseFeature.Discord && com.armsx2.ui.ps2.LocalPs2Collector.current != null) return@forEach
-            if (page == PauseFeature.Achievements && !state.raLoggedIn) {
-                CompactAction(str("pause.signIn"), page.glyph, Modifier.fillMaxWidth(), viewModel::openAchievements)
-                return@forEach
-            }
             CompactAction(str(page.titleKey), page.glyph, Modifier.fillMaxWidth()) {
                 last = page.ordinal
                 viewModel.showFeature(page)
@@ -62,7 +58,6 @@ internal fun FeaturesPane(
     CompactAction(back, "‹", Modifier.fillMaxWidth()) { viewModel.showFeature(null) }
     when (feature) {
         PauseFeature.Textures -> TexturePackControls(state, viewModel)
-        PauseFeature.Achievements -> AchievementsPane(state, viewModel)
         PauseFeature.Discord -> {
             com.armsx2.ui.friends.SelfChip()
             com.armsx2.ui.friends.FriendsPanel()

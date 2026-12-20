@@ -590,6 +590,7 @@ private fun MenuPage(
                     EmulationMenuTab.Performance -> QuickSpeed()
                     EmulationMenuTab.Controls -> QuickControls(state, viewModel)
                     EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
+                    EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)
                 }
             }
         }
@@ -728,6 +729,7 @@ private fun tabGlyph(tab: EmulationMenuTab): String = when (tab) {
     EmulationMenuTab.Performance -> "⚡"
     EmulationMenuTab.Controls -> "🎮"
     EmulationMenuTab.Features -> "▦"
+    EmulationMenuTab.Achievements -> "🏆"
 }
 
 @Composable
@@ -1085,7 +1087,7 @@ private fun GameTools(state: EmulationMenuUiState, viewModel: EmulationMenuViewM
 }
 
 @Composable
-internal fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+private fun AchievementsPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
     if (!state.raLoggedIn) {
         Text(str("pause.signedOut"), style = MaterialTheme.typography.bodyMedium)
         CompactAction(str("pause.signIn"), "★", Modifier.fillMaxWidth(), viewModel::openAchievements)
@@ -1950,6 +1952,7 @@ internal fun Ps2PauseTab(tab: EmulationMenuTab, viewModel: EmulationMenuViewMode
             EmulationMenuTab.Performance -> QuickSpeed()
             EmulationMenuTab.Controls -> QuickControls(state, viewModel)
             EmulationMenuTab.Features -> FeaturesPane(state, viewModel)
+            EmulationMenuTab.Achievements -> AchievementsPane(state, viewModel)
         }
     }
 }

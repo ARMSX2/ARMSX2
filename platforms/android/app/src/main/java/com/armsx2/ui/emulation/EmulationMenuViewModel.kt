@@ -19,11 +19,11 @@ enum class EmulationMenuTab(val titleKey: String) {
     Performance("pause.speed"),
     Controls("tab.controls"),
     Features("pause.features"),
+    Achievements("ra.title"),
 }
 
 enum class PauseFeature(val titleKey: String, val glyph: String) {
     Textures("pause.packs", "▣"),
-    Achievements("ra.title", "★"),
     Discord("about.discord", "💬"),
     RemotePlay("pause.remote", "▶"),
     Network("pause.network", "↔"),
@@ -66,7 +66,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
 
     var dismissHandler: (() -> Unit)? = null
 
-    fun load(initialTab: EmulationMenuTab?, feature: PauseFeature? = null) {
+    fun load(initialTab: EmulationMenuTab?) {
         val settings = InGameOverlay.settingsState.value
         // The native JSON emits the unlock list under "items"; count from that rather
         // than the non-existent "unlocked"/"total" keys the old code read (which always
@@ -91,7 +91,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
         }
         state.value = state.value.copy(
             tab = initialTab ?: state.value.tab,
-            feature = feature,
+            feature = null,
             saveSlot = MainActivityRuntime.currentSaveSlot.value,
             settings = settings,
             rumbleEnabled = ControllerMappings.rumbleEnabled(),
@@ -333,7 +333,6 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
 
 object EmulationMenuInputController {
     private var owner: EmulationMenuViewModel? = null
-    private var pendingFeature: PauseFeature? = null
     private var pendingTab: EmulationMenuTab? = null
 
     // Two-zone nav. `inContent` = false means the D-pad walks the TAB STRIP, where moving
@@ -372,8 +371,7 @@ object EmulationMenuInputController {
         owner = viewModel
         // Where the menu was left (MenuPlace), unless it was opened for a tab.
         val place = com.armsx2.ui.MenuPlace.takeIf { pendingTab == null }
-        viewModel.load(pendingTab ?: place?.tab, pendingFeature)
-        pendingFeature = null
+        viewModel.load(pendingTab ?: place?.tab)
         pendingTab = null
         inContent.value = false
         // Left by the pad inside a pane: back in it, on the control it had. The pane composes a frame after
@@ -404,11 +402,7 @@ object EmulationMenuInputController {
         inContent.value = false
     }
 
-    fun openAchievements() {
-        if (owner == null) pendingFeature = PauseFeature.Achievements
-        open(EmulationMenuTab.Features)
-        owner?.showFeature(PauseFeature.Achievements)
-    }
+    fun openAchievements() = open(EmulationMenuTab.Achievements)
 
     fun openSettings() {
         if (overlayDismiss == null && !SessionOrder.arranging) owner?.openFullSettings()
