@@ -523,6 +523,8 @@ namespace PineDebug
 			BreakPointCpu cpu;
 			u32 frames;
 			bool step;
+			u32 destination;
+			bool persistent;
 		};
 
 		struct Machine
@@ -1712,7 +1714,7 @@ namespace PineDebug
 			s_machine.motion.reset();
 		}
 
-		std::string StartMotion(const Value& request, BreakPointCpu cpu, bool step)
+		std::string StartMotion(const Value& request, BreakPointCpu cpu, bool step, bool persistent = false)
 		{
 			if (step)
 			{
@@ -1734,7 +1736,8 @@ namespace PineDebug
 				s_machine.reset_ee |= cpu == BREAKPOINT_EE;
 				s_machine.reset_iop |= cpu == BREAKPOINT_IOP;
 			}
-			s_machine.motion = Motion{cpu, request.HasMember("frames") ? request["frames"].GetUint() : 600, step};
+			s_machine.motion = Motion{cpu, request.HasMember("frames") ? request["frames"].GetUint() : 600,
+				step, step ? 0 : Address(request["addr"]), persistent};
 			ResetBlocks();
 			Resume();
 			return {};
@@ -1825,6 +1828,7 @@ namespace PineDebug
 				return ErrorReply("unsupported");
 			if (op == "step")
 				return StartMotion(request, cpu, true);
+			bool persistent = false;
 			if (add && !replace && s_machine.points.size() >= 64)
 				return ErrorReply("quota");
 			const bool temporary = run || (request.HasMember("temporary") && request["temporary"].GetBool());
@@ -1879,10 +1883,12 @@ namespace PineDebug
 					if (!run || !CBreakPoints::IsPineBreakpoint(cpu, point.start))
 						return ErrorReply("conflict");
 					const auto existing = CBreakPoints::GetBreakpoints(cpu, true);
-					if (std::none_of(existing.begin(), existing.end(), [&](const auto& bp) {
-						return bp.pine && bp.addr == point.start && bp.enabled && !bp.hasCond && !bp.continueOnHit;
-					}))
+					const auto found = std::find_if(existing.begin(), existing.end(), [&](const auto& bp) {
+						return bp.pine && bp.cpu == cpu && bp.addr == point.start && bp.enabled && !bp.hasCond && !bp.continueOnHit;
+					});
+					if (found == existing.end())
 						return ErrorReply("conflict");
+					persistent = !found->temporary;
 				}
 				else if (replace)
 					*pos = point;
@@ -1903,7 +1909,7 @@ namespace PineDebug
 			s_machine.reset_ee |= cpu == BREAKPOINT_EE;
 			s_machine.reset_iop |= cpu == BREAKPOINT_IOP;
 			if (run)
-				return StartMotion(request, cpu, false);
+				return StartMotion(request, cpu, false, persistent);
 			ResetBlocks();
 			reply.Put("at", Token());
 			return reply.Finish();
@@ -1939,6 +1945,16 @@ namespace PineDebug
 			ResetBlocks();
 			Reply reply;
 			reply.State();
+			if (!motion.step)
+			{
+				const auto& hit = s_machine.hit;
+				const bool reached = hit && hit->cpu == motion.cpu && hit->access == MEMCHECK_INVALID &&
+					(hit->pc == motion.destination || (motion.cpu == BREAKPOINT_EE &&
+						standardizeBreakpointAddress(hit->pc) == standardizeBreakpointAddress(motion.destination)));
+				reply.Put("runTo", Word(motion.destination));
+				reply.AddMember("reached", reached, reply.GetAllocator());
+				reply.AddMember("persistent", reached && motion.persistent, reply.GetAllocator());
+			}
 			if (!failure && !s_machine.step && !s_machine.hit)
 				failure = motion.frames ? "incomplete" : "timeout";
 			if (!failure && s_machine.step && s_machine.step->uncertain)
