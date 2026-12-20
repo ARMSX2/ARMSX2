@@ -322,7 +322,12 @@ namespace
 		const auto load = R"("op":"load","n":1,"input":")" + sha + R"(","image":[],"pad":)";
 		EXPECT_EQ(Send(load + "[]")["error"], "wrongImage");
 		EXPECT_EQ(Send(load + R"([[1,1,"-"],[1,1,"cross"]])")["error"], "invalid");
-		EXPECT_EQ(Send(load + R"([[2,1,"cross:2"]])")["error"], "invalid");
+		for (const char* state : {"cross:2", "cross:96+right:77 1 2 3 4", "- 0 127 128 255", "l2:255+r2:0"})
+			EXPECT_EQ(Send(load + R"([[2,1,")" + state + R"("]])")["error"], "wrongImage") << state;
+		for (const char* state : {"cross:", "cross:256", "cross:-1", "cross:1x", "cross:1:2", "cross+cross",
+				 "cross:2+cross:1", "cross+", "+cross", "up++down", "- 0 1 2", "- 1 2 3 4 5", "- 1 2 3 256",
+				 "- 1 2 3 4x", "- 1 2 3 4#5", "- 1 2 3 -1", "- 1 2 3 4+up", "- 1 2 3 4:5"})
+			EXPECT_EQ(Send(load + R"([[2,1,")" + state + R"("]])")["error"], "invalid") << state;
 		EXPECT_EQ(Send(load + R"([[2,1,"start+cross"]])")["error"], "wrongImage");
 		const auto edit = R"("op":"edit","n":1,"image":")" + sha + R"(","writes":[[["ee.ram","00000000",4],"55555555","01000000"]],)";
 		EXPECT_EQ(Send(edit + R"("event":1,"code":true)")["error"], "invalid");

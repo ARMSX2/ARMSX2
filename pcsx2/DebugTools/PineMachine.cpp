@@ -41,6 +41,7 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cstring>
 #include <map>
@@ -202,6 +203,31 @@ namespace PineDebug
 		return true;
 	}
 
+	static bool ParsePadState(Text text, PadScript::PadFrame* state)
+	{
+		// Script files allow comments and numeric prefixes. A request must consume every byte.
+		std::string error;
+		if (text.size() > 1024 || text.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789:+- \t\r") != Text::npos ||
+			!PadScript::ParseState(text, state, &error))
+			return false;
+
+		text.remove_prefix(text.find_first_not_of(" \t\r"));
+		const size_t end = text.find_first_of(" \t\r");
+		if (end != Text::npos && text.find_first_not_of("0123456789 \t\r", end) != Text::npos)
+			return false;
+		const Text buttons = text.substr(0, end);
+		if (buttons == "-")
+			return true;
+		if (std::count(buttons.begin(), buttons.end(), '+') + 1 != std::popcount(state->pressed))
+			return false;
+		for (size_t pos = buttons.find(':'); pos != Text::npos; pos = buttons.find(':', pos + 1))
+		{
+			if (buttons.find_first_not_of("0123456789", pos + 1) != buttons.find('+', pos + 1))
+				return false;
+		}
+		return true;
+	}
+
 	bool ValidRequest(const Value& r)
 	{
 		if (!r.IsObject() || !r.HasMember("op"))
@@ -237,13 +263,9 @@ namespace PineDebug
 				if (!row.IsArray() || row.Size() != 3 || !row[0].IsUint() || row[0].GetUint() > 1800 ||
 					!Count(row[1], PadScript::MAX_PADS))
 					return false;
-				const auto buttons = String(row[2]);
 				const auto key = row[0].GetUint() * PadScript::MAX_PADS + row[1].GetUint();
 				PadScript::PadFrame state;
-				std::string error;
-				if (key <= previous || buttons.empty() ||
-					buttons.find_first_not_of("abcdefghijklmnopqrstuvwxyz123+-") != Text::npos ||
-					!PadScript::ParseState(buttons, &state, &error))
+				if (key <= previous || !ParsePadState(String(row[2]), &state))
 					return false;
 				previous = key;
 			}
@@ -1374,8 +1396,7 @@ namespace PineDebug
 			for (const auto& row : request["pad"].GetArray())
 			{
 				PadScript::PadFrame state;
-				std::string why;
-				if (!PadScript::ParseState(String(row[2]), &state, &why))
+				if (!ParsePadState(String(row[2]), &state))
 					return ErrorReply("invalid");
 				events.push_back({row[0].GetUint(), PadScript::EventKind::Set, static_cast<u8>(row[1].GetUint() - 1), state});
 			}
