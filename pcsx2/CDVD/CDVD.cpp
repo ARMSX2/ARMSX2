@@ -223,7 +223,7 @@ void cdvdLoadNVRAM()
 		s_mecha_version = Arcade::IsActive() ? ARCADE_MECHA_VERSION : DEFAULT_MECHA_VERSION;
 
 #ifdef ENABLE_PINE_DEBUGGER
-		if (PineDebug::Dirty())
+		if (PineDebug::SuppressFirmwareWrites())
 			return;
 #endif
 
@@ -240,7 +240,7 @@ void cdvdLoadNVRAM()
 void cdvdSaveNVRAM()
 {
 #ifdef ENABLE_PINE_DEBUGGER
-	if (PineDebug::Dirty())
+	if (PineDebug::SuppressFirmwareWrites())
 		return;
 #endif
 

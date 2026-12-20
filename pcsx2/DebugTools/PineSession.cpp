@@ -926,7 +926,7 @@ namespace PineDebug
 		else
 			Revoke();
 		lock.unlock();
-		Reset();
+		Reset(VMManager::GetState() == VMState::Shutdown ? ResetScope::Machine : ResetScope::Session);
 #endif
 	}
 

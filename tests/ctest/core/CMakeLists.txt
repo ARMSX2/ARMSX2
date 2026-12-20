@@ -99,6 +99,7 @@ if(ENABLE_PINE_DEBUGGER)
 		pine_trace_tests.cpp
 		pine_source_proof_tests.cpp
 		pine_session_tests.cpp
+		pine_discard_tests.cpp
 		PineMachineTests.cpp
 		pine_threads_tests.cpp
 		pine_inspect_tests.cpp)

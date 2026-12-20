@@ -584,6 +584,7 @@ namespace PineDebug
 			u32 id;
 			bool is_register;
 			std::vector<Change> changes;
+			bool already_dirty = false;
 		};
 
 		struct Point
@@ -1547,7 +1548,7 @@ namespace PineDebug
 			auto executed = std::move(s_machine.executed);
 			if (Run::Input() != input)
 				executed.clear();
-			Reset();
+			Reset(ResetScope::Session);
 			s_machine.executed = std::move(executed);
 			PadScript::StartDebuggerScript(std::move(events));
 			Error error;
@@ -1720,7 +1721,9 @@ namespace PineDebug
 				mmap_ResetBlockTracking();
 			}
 			Entry::Clear();
-			s_suppress_persistence.store(true, std::memory_order_release);
+			// Undo may release only the suppression acquired by this edit.
+			if (!undo)
+				edit.already_dirty = s_suppress_persistence.exchange(true, std::memory_order_acq_rel);
 			for (const auto& change : edit.changes)
 			{
 				if (edit.is_register && change.address == 32)
@@ -1770,7 +1773,7 @@ namespace PineDebug
 			if (undo)
 			{
 				s_machine.edit.reset();
-				s_suppress_persistence.store(s_machine.ran_edited, std::memory_order_release);
+				s_suppress_persistence.store(edit.already_dirty || s_machine.ran_edited, std::memory_order_release);
 			}
 			else
 			{
@@ -2193,6 +2196,12 @@ namespace PineDebug
 		return Entry::Internal::Requested() || s_suppress_persistence.load(std::memory_order_acquire);
 	}
 
+	bool SuppressFirmwareWrites()
+	{
+		// Checkpoint runners load firmware before a controller connects.
+		return Entry::Internal::IsRunner() || s_suppress_persistence.load(std::memory_order_acquire);
+	}
+
 	void Cleanup()
 	{
 		s_machine.point_sample.reset();
@@ -2222,7 +2231,7 @@ namespace PineDebug
 		Advance();
 	}
 
-	void Reset()
+	void Reset(ResetScope scope)
 	{
 		Entry::Clear();
 		if (s_machine.trial)
@@ -2243,7 +2252,9 @@ namespace PineDebug
 		const u32 publication = s_machine.publication;
 		s_machine = {};
 		s_machine.publication = publication;
-		s_suppress_persistence.store(false, std::memory_order_release);
+		// The IOP can still flush firmware after the controller is revoked.
+		if (scope == ResetScope::Machine)
+			s_suppress_persistence.store(false, std::memory_order_release);
 		if (s_epoch)
 			++s_epoch;
 	}

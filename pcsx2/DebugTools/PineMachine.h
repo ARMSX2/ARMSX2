@@ -35,7 +35,9 @@ namespace PineDebug
 	bool OwnsScript();
 	void Cleanup();
 	bool Dirty();
-	void Reset();
+	bool SuppressFirmwareWrites();
+	enum class ResetScope { Session, Machine };
+	void Reset(ResetScope scope = ResetScope::Machine);
 #else
 	constexpr bool OwnsPause() { return false; }
 	constexpr bool Dirty() { return false; }
