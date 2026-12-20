@@ -5,6 +5,7 @@ add_pcsx2_test(spu2_tests
 	spu2_mixer_current.cpp
 	spu2_mixer_reference.cpp
 	spu2_mixer_tests.cpp
+	spu2_volume_slot_tests.cpp
 	spu2_mixer_reference.inc
 )
 

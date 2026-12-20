@@ -280,6 +280,8 @@ static bool s_fast_boot_requested = false;
 static bool s_gs_open_on_initialize = false;
 
 static LimiterModeType s_limiter_mode = LimiterModeType::Nominal;
+// The limiter mode the audio volume was last chosen for.
+static LimiterModeType s_volume_limiter_mode = LimiterModeType::Nominal;
 static bool s_enable_fast_forward_graphics = false;
 static bool s_fast_forward_graphics = false;
 static s64 s_limiter_ticks_per_frame = 0;
@@ -3627,6 +3629,9 @@ void VMManager::UpdateTargetSpeed()
 	else if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame)
 		PanelSync::Retrain();
 #endif
+	const bool volume_slot_changed = SPU2::UsesStandardVolume(s_volume_limiter_mode, old_target_speed) !=
+									 SPU2::UsesStandardVolume(s_limiter_mode, target_speed);
+	s_volume_limiter_mode = s_limiter_mode;
 	if (s_target_speed != target_speed)
 	{
 		s_target_speed = target_speed;
@@ -3638,6 +3643,14 @@ void VMManager::UpdateTargetSpeed()
 			SPU2::OnTargetSpeedChanged();
 		}
 		ResetFrameLimiter();
+	}
+	else if (volume_slot_changed)
+	{
+		// A mode change at the same speed (Turbo at the speed limit, slow motion at 100%) still moves
+		// the volume between its two slots; left alone, a mute or stream rebuild would save the
+		// volume into the wrong one.
+		IopThread::VmHold iop_hold(IopThread::HoldKind::Emulation);
+		SPU2::OnVolumeSlotChanged();
 	}
 
 	// Only when the deadline actually moved or stopped existing: whatever the governor inferred

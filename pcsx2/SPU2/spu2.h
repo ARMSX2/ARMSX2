@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Config.h"
 #include "SaveState.h"
 #include "IopCounters.h"
 
@@ -73,6 +74,17 @@ void UpdateOutputPaused();
 
 /// Clears output buffers in no-sync mode, prevents long delays after fast forwarding.
 void OnTargetSpeedChanged();
+
+/// The standard volume is for normal play at any nominal speed, synced to the host refresh or not.
+/// Turbo, slow motion, unlimited and fast boot (the nominal mode at target speed 0) use the
+/// fast-forward volume.
+constexpr bool UsesStandardVolume(LimiterModeType mode, float target_speed)
+{
+	return mode == LimiterModeType::Nominal && target_speed > 0.0f;
+}
+
+/// Re-applies the volume after a limiter mode change that left the target speed as it was.
+void OnVolumeSlotChanged();
 
 /// Returns true if we're currently running in PSX mode.
 bool IsRunningPSXMode();

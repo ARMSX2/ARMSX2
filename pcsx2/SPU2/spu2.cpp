@@ -170,12 +170,17 @@ u32 SPU2::GetOutputVolume()
 	return s_output_stream ? s_output_stream->GetOutputVolume() : 0;
 }
 
+static bool StandardVolumeNow()
+{
+	return SPU2::UsesStandardVolume(VMManager::GetLimiterMode(), VMManager::GetTargetSpeed());
+}
+
 void SPU2::SetOutputVolume(u32 volume)
 {
 	// The Android JNI setters call this from their own thread with no hold. That race is accepted;
 	// this assert reports it in a Devel build running Lockstep.
 	IOP_SIDE_ASSERT();
-	if (VMManager::GetTargetSpeed() == 1.0f)
+	if (StandardVolumeNow())
 		s_standard_volume = volume;
 	else
 		s_fast_forward_volume = volume;
@@ -227,7 +232,7 @@ bool SPU2::IsSwapChannels()
 void SPU2::UpdateOutputVolume()
 {
 	s_output_stream->SetOutputVolume(s_output_muted ?
-										 0 : (VMManager::GetTargetSpeed() == 1.0f ?
+										 0 : (StandardVolumeNow() ?
 										 	s_standard_volume : s_fast_forward_volume));
 }
 
@@ -235,7 +240,7 @@ void SPU2::SaveOutputVolume()
 {
 	if (!s_output_muted)
 	{
-		if (VMManager::GetTargetSpeed() == 1.0f)
+		if (StandardVolumeNow())
 			s_standard_volume = GetOutputVolume();
 		else
 			s_fast_forward_volume = GetOutputVolume();
@@ -332,6 +337,13 @@ void SPU2::Reset(bool psxmode)
 {
 	InternalReset(psxmode);
 	UpdateSampleRate();
+}
+
+void SPU2::OnVolumeSlotChanged()
+{
+	IOP_SIDE_ASSERT();
+	if (s_output_stream)
+		UpdateOutputVolume();
 }
 
 void SPU2::OnTargetSpeedChanged()
