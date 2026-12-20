@@ -160,6 +160,7 @@ namespace
 
 		void TearDown() override
 		{
+			PineDebug::SetPauseHandoff(nullptr);
 			PineDebug::Reset();
 			VMManager::Internal::SetStateForTests(m_state);
 			cpuRegs.GPR.r[2].UQ = m_register;
@@ -182,6 +183,32 @@ namespace
 			return Parse(PineDebug::Execute("{\"at\":\"" + m_at + "\"," + fields + "}", disposable));
 		}
 	};
+
+	TEST_F(PineMachine, HandOffPauseOnResumeAndDisconnectWithoutRestartingWorkers)
+	{
+		static int claims;
+		claims = 0;
+		PineDebug::SetPauseHandoff([] {
+			++claims;
+			return true;
+		});
+		auto result = Send(R"("op":"resume")", false);
+		ASSERT_TRUE(result["ok"].GetBool());
+		EXPECT_EQ(result["state"], "stopped");
+		EXPECT_EQ(result["reason"], "external");
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+		EXPECT_FALSE(PineDebug::OwnsPause());
+		EXPECT_EQ(Send(R"("op":"resume")", false)["error"], "stale");
+		m_at = result["at"].GetString();
+		EXPECT_EQ(Send(R"("op":"resume")", false)["at"], m_at.c_str());
+		PineDebug::Cleanup();
+		EXPECT_EQ(claims, 1);
+		PineDebug::AdoptPausedVM();
+		PineDebug::Cleanup();
+		EXPECT_EQ(claims, 2);
+		EXPECT_FALSE(PineDebug::OwnsPause());
+		EXPECT_EQ(VMManager::GetState(), VMState::Paused);
+	}
 
 	TEST_F(PineMachine, ResolvesContiguousVirtualRamAtOneStop)
 	{

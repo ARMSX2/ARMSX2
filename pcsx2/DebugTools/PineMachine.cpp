@@ -553,6 +553,7 @@ namespace PineDebug
 		};
 
 		Machine s_machine;
+		bool (*s_pause_handoff)() = nullptr;
 		std::atomic_bool s_suppress_persistence{false};
 		u32 s_epoch = 1;
 		std::optional<IopThread::VmHold> s_batch;
@@ -816,6 +817,14 @@ namespace PineDebug
 					CBreakPoints::SetSkipFirst(hit.cpu, hit.pc);
 			}
 			Pause(false);
+		}
+
+		void ReleasePause()
+		{
+			if (s_pause_handoff && !Dirty() && s_pause_handoff())
+				OnPauseChanged(true);
+			else
+				Resume();
 		}
 
 		void DescribeState(Reply& reply, bool disposable)
@@ -2007,6 +2016,11 @@ namespace PineDebug
 		return Stopped() && s_machine.owned;
 	}
 
+	void SetPauseHandoff(bool (*claim)())
+	{
+		s_pause_handoff = claim;
+	}
+
 	void AdoptPausedVM()
 	{
 		if (Stopped())
@@ -2046,7 +2060,7 @@ namespace PineDebug
 		}
 		ResetBlocks();
 		if (Stopped() && s_machine.owned && !Dirty())
-			Resume();
+			ReleasePause();
 		s_machine.owned = false;
 		s_machine.hit.reset();
 		s_machine.step.reset();
@@ -2220,7 +2234,7 @@ namespace PineDebug
 		if (op == "resume")
 		{
 			if (s_machine.owned)
-				Resume();
+				ReleasePause();
 			reply.State();
 			return reply.Finish();
 		}

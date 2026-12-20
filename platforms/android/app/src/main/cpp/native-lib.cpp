@@ -4501,8 +4501,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
             if (_vmState == VMState::Stopping || _vmState == VMState::Shutdown) {
                 break;
             } else if (_vmState == VMState::Running) {
-                // A debugger may release a stop while Android is in the background.
-                // Recheck the local holds before executing a single instruction.
+                // A hold can arrive between a resume request and this dispatch.
                 if (s_android_pause.Held(s_app_backgrounded.load()))
                 {
                     ParkAndroidVM();
@@ -5601,6 +5600,12 @@ void Host::OnVMStarting()
 
 void Host::OnVMStarted()
 {
+    PineDebug::SetPauseHandoff([] {
+        if (!s_android_pause.Held(s_app_backgrounded.load()) && !s_stop_requested.load())
+            return false;
+        s_android_pause.owns_pause = true;
+        return true;
+    });
     // The GS device is open by now. A BIOS-only start has no game program to start, so this is
     // the only point at which that boot can get the notice.
     PostMaliSX2NoticeIfDue();
@@ -5608,6 +5613,7 @@ void Host::OnVMStarted()
 
 void Host::OnVMDestroyed()
 {
+    PineDebug::SetPauseHandoff(nullptr);
     ++s_vm_generation;
     s_android_pause = {};
     s_overlay_suppresses_audio = false;

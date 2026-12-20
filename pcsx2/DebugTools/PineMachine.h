@@ -24,6 +24,8 @@ namespace PineDebug
 	std::string FinishRun(const char* failure);
 	void OnPauseChanged(bool paused);
 	void AdoptPausedVM();
+	// The frontend can claim an existing pause without briefly waking any workers.
+	void SetPauseHandoff(bool (*claim)());
 	bool OwnsPause();
 	bool OwnsScript();
 	void Cleanup();
