@@ -38,6 +38,7 @@ val armsx2MarchExtra = providers.gradleProperty("armsx2.marchExtra").orElse("")
 // DIAGNOSTIC ONLY (-Parmsx2.recTestHooks=true): compiles the EERecFallback opcode-group
 // interpreter bisect into the EE recompiler. Never set for a shipped build.
 val armsx2RecTestHooks = providers.gradleProperty("armsx2.recTestHooks").orElse("false")
+val armsx2PineDebugger = providers.gradleProperty("armsx2.pineDebugger").map { it.toBooleanStrict() }
 val armsx2ApplicationId = providers.gradleProperty("armsx2.applicationId").orElse("com.armsx2")
 // Distribution channel, baked into BuildConfig so the app knows which release stream it belongs to
 // without guessing from the version string. "nightly" builds ship a distinct applicationId and
@@ -219,6 +220,7 @@ android {
                     // alone. Absent = Discord compiles out.
                     armsx2DiscordSdkDir?.let { arguments += "-DDISCORD_SDK_DIR=$it" }
                     arguments += "-DCMAKE_BUILD_TYPE=Release"
+                    armsx2PineDebugger.orNull?.let { arguments += "-DENABLE_PINE_DEBUGGER=$it" }
                     if (armsx2RecTestHooks.get() == "true")
                         arguments += "-DENABLE_RECOMPILER_TEST_HOOKS=ON"
                     // PGO (profile-guided optimization), opt-in via -Parmsx2.pgo:
@@ -262,6 +264,7 @@ android {
                     // alone. Absent = Discord compiles out.
                     armsx2DiscordSdkDir?.let { arguments += "-DDISCORD_SDK_DIR=$it" }
                     arguments += "-DCMAKE_BUILD_TYPE=Debug"
+                    armsx2PineDebugger.orNull?.let { arguments += "-DENABLE_PINE_DEBUGGER=$it" }
                     val march = armsx2March.get().let { if (it.isBlank()) "" else " -march=$it" } +
                         armsx2MarchExtra.get().let { if (it.isBlank()) "" else " $it" }
                     arguments += "-DCMAKE_C_FLAGS=-O3 -g$march"

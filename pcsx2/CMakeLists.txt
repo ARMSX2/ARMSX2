@@ -17,6 +17,13 @@ if(ENABLE_QT_UI AND ENABLE_QT_DEBUGGER)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_QT_DEBUGGER)
 endif()
 
+# Multi-configuration generators share this option across all build types.
+set(_pine_debugger_default OFF)
+if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel)$")
+	set(_pine_debugger_default ON)
+endif()
+option(ENABLE_PINE_DEBUGGER "Compile the PINE debugger, execution probes and evidence recorders. Standard PINE commands are always available." ${_pine_debugger_default})
+
 if(ENABLE_PINE_DEBUGGER)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_PINE_DEBUGGER)
 	target_compile_definitions(PCSX2 INTERFACE ENABLE_PINE_DEBUGGER)

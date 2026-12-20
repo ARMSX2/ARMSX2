@@ -83,13 +83,6 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug|Devel|MinSizeRel|RelWithDebInfo|Release")
 	message(STATUS "BuildType set to ${CMAKE_BUILD_TYPE} by default")
 endif()
 
-# Multi-configuration generators share this option across all build types.
-set(_pine_debugger_default OFF)
-if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel)$")
-	set(_pine_debugger_default ON)
-endif()
-option(ENABLE_PINE_DEBUGGER "Compile the PINE debugger, execution probes and evidence recorders. Standard PINE commands are always available." ${_pine_debugger_default})
-
 # Add Devel build type
 set(CMAKE_C_FLAGS_DEVEL "${CMAKE_C_FLAGS_RELWITHDEBINFO}"
 	CACHE STRING "Flags used by the C compiler during development builds" FORCE)
