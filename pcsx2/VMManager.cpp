@@ -2178,10 +2178,14 @@ bool VMManager::OpenArcadeGame(const VMBootParameters& boot_params, Error* error
 		mode = JVS_MODE::STANDARD;
 	else if (jvsmode == "twinstick")
 		mode = JVS_MODE::TWINSTICK;
-	else if (jvsmode == "touch")
+	else if (jvsmode == "touch" || jvsmode == "touchscreen")
 		mode = JVS_MODE::TOUCH;
 	else
-		mode = JVS_MODE::DEFAULT;
+	{
+		// A jvsmode= this build doesn't know keeps the game's own I/O board (from PCSX2x6, Keropon).
+		Console.Warning("ACGAME: unknown jvsmode '%s', using the gameid's mode", jvsmode.c_str());
+		mode = ACJV::ResolveModeFromGameId(gameid);
+	}
 
 	std::string basedir(Path::GetDirectory(filename));
 	const std::string subdir = ini.GetStringValue("data", "subdir", gameid.c_str());

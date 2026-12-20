@@ -170,7 +170,10 @@ SanwaPrinter::Font* SanwaPrinter::GetFont()
 	std::vector<std::string> paths = {EmuFolders::GetOverridableResourcePath("fonts" FS_OSPATH_SEPARATOR_STR "kochi-gothic-subst.ttf")};
 #if defined(__ANDROID__)
 	// Android ships Noto Sans CJK (face 0 is the Japanese one), so the APK carries no font of its own.
-	paths.insert(paths.end(), {"/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/NotoSerifCJK-Regular.ttc"});
+	// Older or vendor builds without Noto CJK still carry one of the Droid fallbacks.
+	paths.insert(paths.end(), {"/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/NotoSerifCJK-Regular.ttc",
+								  "/system/fonts/DroidSansJapanese.ttf", "/system/fonts/DroidSansFallbackFull.ttf",
+								  "/system/fonts/DroidSansFallback.ttf"});
 #elif defined(_WIN32)
 	paths.insert(paths.end(), {"C:\\Windows\\Fonts\\msgothic.ttc", "C:\\Windows\\Fonts\\YuGothM.ttc", "C:\\Windows\\Fonts\\meiryo.ttc"});
 #else
