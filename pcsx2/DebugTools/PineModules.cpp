@@ -177,12 +177,39 @@ namespace PineDebug::Modules
 	} // namespace
 
 	// A damaged chain cannot establish that a previously seen module disappeared.
+	u32 FindList()
+	{
+		const auto* anchor = Data(0x3f0, 4);
+		if (!anchor)
+			return 0;
+		const u32 modes = Word(anchor);
+		if (modes < 0x4c || modes % 4)
+			return 0;
+		const auto* bytes = Data(modes - 0x4c, 0x54);
+		if (!bytes)
+			return 0;
+		// Some firmware revisions have a "PsIIload" marker before
+		// the boot mode array. Older versions use a fixed displacement.
+		u64 list = modes - 0x10;
+		for (u32 offset = 0; offset <= 0x4c; offset += 4)
+		{
+			const auto* word = bytes + (0x4c - offset);
+			if (Word(word) == 0x49497350 && Word(word + 4) == 0x64616f6c)
+			{
+				list = u64(modes - offset) + 0x28;
+				break;
+			}
+		}
+		return list <= UINT32_MAX && Data(static_cast<u32>(list), 4) ? static_cast<u32>(list) : 0;
+	}
+
 	const char* Firmware(std::vector<Module>& current)
 	{
 		current.clear();
 		std::vector<Module> result;
 		std::set<u32> seen;
-		const u32 root = CurrentBiosInformation.iopModListAddr;
+		const u32 address = FindList();
+		const u32 root = address ? address : CurrentBiosInformation.iopModListAddr;
 		const auto* head = Data(root, 4);
 		if (!root || root % 4 || !head)
 			return "unavailable";

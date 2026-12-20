@@ -288,6 +288,25 @@ namespace
 		EXPECT_EQ(Send(R"("op":"function","cpu":"iop","addr":"10000000","count":5)")["error"], "unmapped");
 	}
 
+	TEST_F(PineInspect, RebuildsLoadcoreRootFromGuestRamAfterAStateLoad)
+	{
+		CurrentBiosInformation.iopModListAddr = 0;
+		Store(0x3f0, 0x680);
+		Store(0x648, 0x49497350);
+		Store(0x64c, 0x64616f6c);
+		Store(0x670, 0x200);
+		Store(0x204, 0x300);
+		std::memcpy(iopMem->Main + 0x300, "example", 7);
+		const auto request = R"("op":"modules","cpu":"iop","limit":2)";
+		auto result = Send(request);
+		ASSERT_TRUE(result["ok"].GetBool());
+		ASSERT_EQ(result["modules"].Size(), 1u);
+		EXPECT_EQ(result["modules"][0]["name"], "example");
+		EXPECT_EQ(CurrentBiosInformation.iopModListAddr, 0u);
+		Store(0x3f0, 0x1f801000);
+		EXPECT_EQ(Send(request)["error"], "unavailable");
+	}
+
 	TEST_F(PineInspect, FollowsBoundedFirmwareModuleList)
 	{
 		CurrentBiosInformation.iopModListAddr = 0x100;

@@ -59,7 +59,6 @@ typedef void (*irxDEBUG)();
 
 namespace R3000A
 {
-	u32 irxFindLoadcore(u32 entrypc);
 	u32 irxImportTableAddr(u32 entrypc);
 	const char* irxImportFuncname(const std::string& libname, u16 index);
 	irxHLE irxImportHLE(const std::string& libnam, u16 index);

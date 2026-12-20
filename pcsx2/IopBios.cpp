@@ -1133,30 +1133,6 @@ namespace R3000A
 	namespace loadcore
 	{
 
-		u32 GetModList(u32 a0reg)
-		{
-			/* Loadcore puts a pointer to a static array at 0x3f0 */
-			u32 bootmodes_ptr = iopMemRead32(0x3f0);
-			if (bootmodes_ptr < 0x4c || bootmodes_ptr % 4 ||
-				!PineDebug::TranslateRam(BREAKPOINT_IOP, bootmodes_ptr - 0x4c, 0x54))
-				return 0;
-			/* Search for the main loadcore struct from there */
-			u32 lcstring = irxFindLoadcore(bootmodes_ptr);
-			u32 lc_struct = 0;
-
-			if (lcstring == 0)
-			{
-				lc_struct = bootmodes_ptr - 0x20;
-			}
-			else
-			{
-				lc_struct = lcstring + 0x18;
-			}
-
-			const u32 list = lc_struct + 0x10;
-			return PineDebug::TranslateRam(BREAKPOINT_IOP, list, 4) ? list : 0;
-		}
-
 		// Gets the thread list ptr from thbase
 		u32 GetThreadList(u32 a0reg, u32 version)
 		{
@@ -1290,7 +1266,7 @@ namespace R3000A
 				CurrentBiosInformation.iopThreadListAddr = GetThreadList(a0, version);
 			}
 
-			CurrentBiosInformation.iopModListAddr = GetModList(a0);
+			CurrentBiosInformation.iopModListAddr = PineDebug::Modules::FindList();
 			return 0;
 		}
 
@@ -1385,24 +1361,6 @@ namespace R3000A
 			DevCon.WriteLn(Color_Gray, "sifcmd sceSifRegisterRpc: rpc_id %x", a1);
 		}
 	} // namespace sifcmd
-
-	u32 irxFindLoadcore(u32 entrypc)
-	{
-		u32 i;
-
-		i = entrypc;
-		while (entrypc - i < 0x50)
-		{
-			// find loadcore string
-			if (iopMemRead32(i) == 0x49497350 && iopMemRead32(i + 4) == 0x64616F6C)
-			{
-				return i;
-			}
-			i -= 4;
-		}
-
-		return 0;
-	}
 
 	u32 irxImportTableAddr(u32 entrypc)
 	{

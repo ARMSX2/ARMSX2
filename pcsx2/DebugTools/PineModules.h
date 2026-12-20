@@ -27,6 +27,9 @@ namespace PineDebug::Modules
 		bool operator==(const Module&) const = default;
 	};
 
+	// Recover the loadcore list pointer from the running firmware or a save.
+	u32 FindList();
+
 	// Stopped VM only. Publish the whole list in firmware order, or an error.
 	const char* Firmware(std::vector<Module>& current);
 
