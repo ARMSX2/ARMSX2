@@ -11,6 +11,19 @@ class OboeRecovery
 public:
 	using Clock = std::chrono::steady_clock;
 	enum class Failure { Disconnect, Timeout, Other };
+	enum class PauseAction { None, Pause, Resume, Rebuild };
+
+	// What SetPaused has to do. An output closed after a failed recovery has no stream while it is
+	// not paused, so any resume rebuilds it, even one that finds the state unchanged (closing the
+	// in-game menu). A live stream is only touched when the state changes.
+	static PauseAction OnSetPaused(bool was_paused, bool paused, bool has_stream)
+	{
+		if (paused)
+			return was_paused ? PauseAction::None : PauseAction::Pause;
+		if (!has_stream)
+			return PauseAction::Rebuild;
+		return was_paused ? PauseAction::Resume : PauseAction::None;
+	}
 
 	void AudioReady()
 	{

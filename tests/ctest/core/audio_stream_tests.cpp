@@ -686,6 +686,23 @@ TEST(OboeRecovery, PauseAndReplacementCancelRetry)
 	EXPECT_FALSE(replacement.Due(later));
 }
 
+TEST(OboeRecovery, ResumeRebuildsAClosedOutputAndLeavesALiveOne)
+{
+	using Action = OboeRecovery::PauseAction;
+	// Unpausing with no stream rebuilds it, whether or not the state changes.
+	EXPECT_EQ(OboeRecovery::OnSetPaused(false, false, false), Action::Rebuild);
+	EXPECT_EQ(OboeRecovery::OnSetPaused(true, false, false), Action::Rebuild);
+	// Unpausing with a live stream starts it only when it was paused.
+	EXPECT_EQ(OboeRecovery::OnSetPaused(false, false, true), Action::None);
+	EXPECT_EQ(OboeRecovery::OnSetPaused(true, false, true), Action::Resume);
+	// Pausing is an edge only.
+	for (const bool stream : {false, true})
+	{
+		EXPECT_EQ(OboeRecovery::OnSetPaused(false, true, stream), Action::Pause);
+		EXPECT_EQ(OboeRecovery::OnSetPaused(true, true, stream), Action::None);
+	}
+}
+
 TEST(OboeRecovery, BoundedUntilAudioAndSeparateTimeout)
 {
 	const auto later = OboeRecovery::Clock::time_point::max();

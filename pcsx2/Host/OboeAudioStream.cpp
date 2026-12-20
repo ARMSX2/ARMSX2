@@ -329,7 +329,9 @@ void OboeAudioStream::Close()
 void OboeAudioStream::SetPaused(bool paused)
 {
 	const std::lock_guard<std::recursive_mutex> guard(m_lock);
-	if (m_paused == paused)
+	using Action = OboeRecovery::PauseAction;
+	const Action action = OboeRecovery::OnSetPaused(m_paused, paused, m_stream != nullptr);
+	if (action == Action::None)
 		return;
 
 	// Resume may run before PollOboeError. Let the replacement start
@@ -340,7 +342,7 @@ void OboeAudioStream::SetPaused(bool paused)
 		return;
 	}
 
-	if (paused)
+	if (action == Action::Pause)
 	{
 		m_recovery.Pause();
 		if (m_stream)
@@ -372,9 +374,15 @@ void OboeAudioStream::SetPaused(bool paused)
 			// backgrounding, or a call/BT switch — left audio dead for the rest of
 			// the session. A paused stream never runs its data callback, so onError()
 			// CANNOT fire for this; the resume is the only place that can notice.
-			Console.Error("(Oboe) requestStart() on resume failed; reopening stream...");
+			Console.Error(action == Action::Rebuild ? "(Oboe) No output stream on resume; reopening it..." :
+													  "(Oboe) requestStart() on resume failed; reopening stream...");
 			Close();
-			if (!Open() || !Start())
+			if (Open() && Start())
+			{
+				// A quick retry still pending would open a second stream over this one.
+				m_recovery.Pause();
+			}
+			else
 			{
 				Close();
 				Console.Error("(Oboe) Failed to reopen the stream on resume.");
