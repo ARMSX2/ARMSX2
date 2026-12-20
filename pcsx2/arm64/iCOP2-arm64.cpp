@@ -671,17 +671,32 @@ static bool cop2MacFlagLive();
 static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegister& a,
 	const a64::VRegister& b, bool issub, a64::VRegister* ov, a64::VRegister* sgn)
 {
+	const a64::VRegister mask = a64::VRegister(28, 128);
+	const auto emit = [&](const a64::VRegister& lhs, const a64::VRegister& rhs)
+	{
+		if (!issub)
+		{
+			armAsm->Fadd(dst.V4S(), lhs.V4S(), rhs.V4S());
+			return;
+		}
+
+		// Equal VU words cancel even when the host reads them as Inf or NaN.
+		// Compare before dst can overwrite a source. Only VSUB/VSUBA pass ov,
+		// since MSUB's rounded product can't establish operand equality.
+		if (ov)
+			armAsm->Cmeq(mask.V4S(), lhs.V4S(), rhs.V4S());
+		armAsm->Fsub(dst.V4S(), lhs.V4S(), rhs.V4S());
+		if (ov)
+			armAsm->Bic(dst.V16B(), dst.V16B(), mask.V16B());
+	};
+
 	if (!CHECK_VU_EXACT(0))
 	{
-		if (issub)
-			armAsm->Fsub(dst.V4S(), a.V4S(), b.V4S());
-		else
-			armAsm->Fadd(dst.V4S(), a.V4S(), b.V4S());
+		emit(a, b);
 		return;
 	}
 
 	const a64::VRegister sel = a64::VRegister(27, 128);
-	const a64::VRegister mask = a64::VRegister(28, 128);
 	const a64::VRegister tmp = RQSCRATCH3;
 	for (const a64::VRegister& r : {dst, a, b})
 		pxAssert(r.GetCode() < 27 || r.GetCode() > 29);
@@ -707,11 +722,7 @@ static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegiste
 	}
 
 	armEmitVuGuardMask(sel, tmp, a, b, mask);
-
-	if (issub)
-		armAsm->Fsub(dst.V4S(), sel.V4S(), tmp.V4S());
-	else
-		armAsm->Fadd(dst.V4S(), sel.V4S(), tmp.V4S());
+	emit(sel, tmp);
 	if (!wantO)
 		return;
 

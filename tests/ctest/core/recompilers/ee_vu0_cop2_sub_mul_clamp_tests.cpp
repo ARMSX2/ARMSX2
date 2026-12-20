@@ -148,6 +148,71 @@ const Operands kMulFtCases[] = {
 
 } // namespace
 
+// Fatal Frame III clears a rotation by loading the same stack slot twice.
+// Even a slot full of exponent-255 words must cancel before the angle is set.
+TEST(EeVu0Cop2SubMulClamp, TwoLoadsOfOneVectorCancel)
+{
+	constexpr u32 address = 0x00100100;
+	constexpr u32 words[] = {0xffffffffu, kPosInf, kNegInf, kPosNan};
+	for (int mode : {0, 1, 2, 3, 4})
+	{
+		SCOPED_TRACE(mode);
+		EeRecTestHarness h;
+		h.EnableVu0Capture();
+		h.EnableCop1();
+		h.SetVu0ClampMode(mode);
+		h.SetGpr64(reg::t0, address);
+		h.WriteBytes(address, words, sizeof(words));
+		h.LoadProgram({
+			LQC2(12, reg::t0, 0),
+			LQC2(13, reg::t0, 0),
+			VSUB_C2(0xF, 12, 12, 13),
+			SQC2(12, reg::t0, 16),
+		});
+		h.Run();
+		for (char lane : {'x', 'y', 'z', 'w'})
+		{
+			EXPECT_EQ(h.GetVu0VfBitsInterp(12, lane), 0u);
+			EXPECT_EQ(h.GetVu0VfBitsJit(12, lane), 0u);
+		}
+		EXPECT_EQ(h.ReadU64(address + 16), 0u);
+		EXPECT_EQ(h.ReadU64(address + 24), 0u);
+		EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG), 0xFu);
+		EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu, 0x41u);
+	}
+}
+
+TEST(EeVu0Cop2SubMulClamp, CancelOnlyEqualLanes)
+{
+	for (int mode : {0, 4})
+	{
+		SCOPED_TRACE(mode);
+		EeRecTestHarness h;
+		h.EnableVu0Capture();
+		h.EnableCop1();
+		h.SetVu0ClampMode(mode);
+		h.SeedVu0VfBits(1, kPosNan, kTwo, kNegInf, kOne);
+		h.SeedVu0VfBits(2, kPosNan, kOne, kNegInf, kTwo);
+		h.SeedVu0VfBits(3, kPosNan, kPosNan, kPosNan, kPosNan);
+		h.LoadProgram({
+			COP2_FMAC(0xF, 0x0B, 1, 2, 0x3C), // VSUBA.xyzw vf1, vf2
+			VSUB_C2(0xE, 2, 1, 2),
+			VSUBx_C2(0xF, 3, 3, 1),
+		});
+		h.Run();
+		EXPECT_EQ(h.GetVu0AccBitsJit('x'), kZero);
+		EXPECT_EQ(h.GetVu0AccBitsJit('y'), kOne);
+		EXPECT_EQ(h.GetVu0AccBitsJit('z'), kZero);
+		EXPECT_EQ(h.GetVu0AccBitsJit('w'), 0xBF800000u);
+		EXPECT_EQ(h.GetVu0VfBitsJit(2, 'x'), kZero);
+		EXPECT_EQ(h.GetVu0VfBitsJit(2, 'y'), kOne);
+		EXPECT_EQ(h.GetVu0VfBitsJit(2, 'z'), kZero);
+		EXPECT_EQ(h.GetVu0VfBitsJit(2, 'w'), kTwo);
+		for (char lane : {'x', 'y', 'z', 'w'})
+			EXPECT_EQ(h.GetVu0VfBitsJit(3, lane), kZero);
+	}
+}
+
 // Not carried on arm64. mVU_SUB's row would return zero for max - 2^128 where
 // the console returns 0x7F7FFFFE and unclamped operands give 0x7F7FFFFF; over
 // captures/vusat's 68 rows it gains nothing and loses that row's MAC and status
