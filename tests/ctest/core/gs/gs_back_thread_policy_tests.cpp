@@ -35,10 +35,10 @@ TEST(GSBackThreadPolicy, OffUnderUnsynchronizedDownloads)
 	EXPECT_EQ(d.reason, GSBackThreadReason::LiveMemoryDownloads);
 }
 
-TEST(GSBackThreadPolicy, OffOnANonVulkanHardwareRenderer)
+TEST(GSBackThreadPolicy, OffOnAnOpenGLHardwareRenderer)
 {
 	GSBackThreadInputs in = Requesting(true);
-	in.vulkan = false;
+	in.vulkan_or_metal = false;
 	const GSBackThreadDecision d = GSDecideBackThread(in);
 	EXPECT_FALSE(d.on);
 	EXPECT_EQ(d.reason, GSBackThreadReason::BackendCannotQueue);
@@ -49,7 +49,7 @@ TEST(GSBackThreadPolicy, TheSoftwareRendererKeepsTheSplit)
 {
 	GSBackThreadInputs in = Requesting(true);
 	in.hardware_renderer = false;
-	in.vulkan = false;
+	in.vulkan_or_metal = false;
 	in.download_mode = GSHardwareDownloadMode::Unsynchronized;
 	EXPECT_TRUE(GSDecideBackThread(in).on);
 }
@@ -79,7 +79,7 @@ TEST(GSBackThreadPolicy, OffIsGivenAsAsked)
 		GSBackThreadInputs in;
 		in.requested = false;
 		in.hardware_renderer = hw;
-		in.vulkan = vk;
+		in.vulkan_or_metal = vk;
 		in.download_mode = dl;
 		const GSBackThreadDecision d = GSDecideBackThread(in);
 		EXPECT_FALSE(d.on);

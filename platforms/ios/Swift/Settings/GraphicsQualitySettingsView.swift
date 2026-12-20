@@ -46,8 +46,7 @@ struct GraphicsQualitySettingsView: View {
                 }
                 SettingsPicker("GS Multi-threading", id: "settings.graphics.gs-multi-threading",
                                selection: $settings.gsSplitChoice, options: SettingsOptions.threadChoice,
-                               line: "Only works with the Software renderer.",
-                               info: "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal.",
+                               info: "Draws on a second CPU thread. Can be faster on iPads with M chips, slower on iPhones. Auto keeps it off.",
                                default: 0)
                 NumberRow(.swExtraThreads, value: $settings.swExtraThreads, settings: settings)
                     .settingsRow("settings.graphics.sw-threads", line: "Only works with the Software renderer.")

@@ -271,7 +271,7 @@ GSState::GSState(GSBackQueue::Channel* shared_chan, bool is_front_parser)
 	{
 		// The back renderer object of the split. It never produces records: GS.cpp builds the
 		// front parser object on top of it, which does. GSBackThreadPolicy.h has already refused
-		// the split where it cannot work (a non-Vulkan hardware device, Unsynchronized downloads).
+		// the split where it cannot work (an OpenGL hardware device, Unsynchronized downloads).
 		StartBackThread();
 	}
 

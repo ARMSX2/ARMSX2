@@ -98636,67 +98636,67 @@
         }
       }
     },
-    "Lets the Software renderer draw on several CPU threads, which makes it much faster. Does nothing with Metal." : {
+    "Draws on a second CPU thread. Can be faster on iPads with M chips, slower on iPhones. Auto keeps it off." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتيح لمحرك Software الرسم على عدة خيوط CPU، مما يجعله أسرع بكثير. لا يفعل شيئًا مع Metal."
+            "value" : "يرسم على خيط CPU ثانٍ. قد يكون أسرع على أجهزة iPad بشرائح M، وأبطأ على iPhone. وضع تلقائي يبقيه متوقفًا."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ڕێگە بە ڕێندەرەری نەرمەکاڵا دەدات لەسەر چەند دەزووی CPU بکێشێت، کە زۆر خێراتری دەکات. لەگەڵ Metal هیچ ناکات."
+            "value" : "لەسەر دەزوویەکی دووەمی CPU دەکێشێت. دەکرێت لەسەر iPad ی خاوەن چیپی M خێراتر بێت، و لەسەر iPhone هێواشتر. خۆکار کوژاوەی دەهێڵێتەوە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lässt den Software-Renderer auf mehreren CPU-Threads zeichnen, was ihn deutlich schneller macht. Bei Metal ohne Wirkung."
+            "value" : "Zeichnet auf einem zweiten CPU-Thread. Kann auf iPads mit M-Chip schneller sein, auf iPhones langsamer. Auto lässt es aus."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite que el renderizador por software dibuje en varios hilos de CPU, lo que lo hace mucho más rápido. No hace nada con Metal."
+            "value" : "Dibuja en un segundo hilo de CPU. Puede ir más rápido en iPad con chip M y más lento en iPhone. Auto lo deja desactivado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permet au moteur Software de dessiner sur plusieurs threads CPU, ce qui le rend bien plus rapide. Sans effet avec Metal."
+            "value" : "Dessine sur un second thread CPU. Peut être plus rapide sur les iPad à puce M, plus lent sur iPhone. Auto le laisse désactivé."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permette al renderer Software di disegnare su più thread CPU, rendendolo molto più veloce. Non fa nulla con Metal."
+            "value" : "Disegna su un secondo thread CPU. Può essere più veloce sugli iPad con chip M, più lento su iPhone. Auto lo lascia disattivato."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Software レンダラーが複数の CPU スレッドで描画できるようになり、ずっと速くなります。Metal では何も変わりません。"
+            "value" : "2 つ目の CPU スレッドで描画します。M チップ搭載の iPad では速くなることがあり、iPhone では遅くなることがあります。自動ではオフのままです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Software 렌더러가 여러 CPU 스레드에서 그릴 수 있게 해 훨씬 빨라집니다. Metal에서는 아무 효과가 없습니다."
+            "value" : "두 번째 CPU 스레드에서 그립니다. M 칩 iPad에서는 빨라질 수 있고, iPhone에서는 느려질 수 있습니다. 자동은 꺼 둡니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite que o renderizador por software desenhe em vários threads de CPU, o que o deixa muito mais rápido. Não faz nada com o Metal."
+            "value" : "Desenha num segundo thread de CPU. Pode ser mais rápido em iPads com chip M e mais lento no iPhone. Auto deixa desligado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让软件渲染器在多个 CPU 线程上绘制，速度快得多。对 Metal 无效。"
+            "value" : "在第二个 CPU 线程上绘制。在搭载 M 芯片的 iPad 上可能更快，在 iPhone 上可能更慢。自动会保持关闭。"
           }
         }
       }

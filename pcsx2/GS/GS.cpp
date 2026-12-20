@@ -318,7 +318,8 @@ static GSBackThreadDecision GSDecideBackThreadFor(const Pcsx2Config::GSOptions& 
 	GSBackThreadInputs in;
 	in.requested = config.BackThread;
 	in.hardware_renderer = (renderer != GSRendererType::SW && renderer != GSRendererType::Null);
-	in.vulkan = g_gs_device && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan;
+	in.vulkan_or_metal = g_gs_device &&
+		(g_gs_device->GetRenderAPI() == RenderAPI::Vulkan || g_gs_device->GetRenderAPI() == RenderAPI::Metal);
 	in.download_mode = config.HWDownloadMode;
 	return GSDecideBackThread(in);
 }
@@ -401,7 +402,7 @@ static bool OpenGSRenderer(GSRendererType renderer, u8* basemem)
 
 	// GV7-1d-ii: instantiate the front parser only when the back thread really
 	// engaged. GSResolveBackThreadMode has already turned a pipelined request into
-	// Off where it cannot pipeline (a non-Vulkan HW device, Unsynchronized
+	// Off where it cannot pipeline (an OpenGL HW device, Unsynchronized
 	// downloads); the check below is what remains of the original refusal.
 	if (GSConfig.BackThreadResolved && g_gs_renderer->IsBackThreadRunning())
 	{

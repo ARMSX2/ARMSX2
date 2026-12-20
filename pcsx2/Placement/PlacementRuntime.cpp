@@ -520,8 +520,8 @@ namespace Placement
 		GSBackThreadInputs back;
 		back.requested = true;
 		back.hardware_renderer = config.GS.Renderer != GSRendererType::SW && config.GS.Renderer != GSRendererType::Null;
-		back.vulkan = config.GS.Renderer == GSRendererType::VK ||
-		              (config.GS.Renderer == GSRendererType::Auto && GSGetCurrentRenderAPI() != RenderAPI::OpenGL);
+		back.vulkan_or_metal = config.GS.Renderer == GSRendererType::VK || config.GS.Renderer == GSRendererType::Metal ||
+		                       (config.GS.Renderer == GSRendererType::Auto && GSGetCurrentRenderAPI() != RenderAPI::OpenGL);
 		back.download_mode = config.GS.HWDownloadMode;
 		ThreadChoiceInputs split;
 		player(split, config.GS.SplitChoice, "EmuCore/GS", "GSSplitChoice");
