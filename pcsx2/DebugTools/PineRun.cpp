@@ -762,7 +762,10 @@ namespace PineDebug::Run
 			order.AddMember("addr", Text(doc, fmt::format("{:08x}", proof.addr)), a);
 			order.AddMember("value", Text(doc, Bytes(proof.value)), a);
 			order.AddMember("pageSize", proof.pageSize, a);
-			order.AddMember("method", Text(doc, Cpu == &intCpu ? "interpreter" : "arm64.softmem"), a);
+			const char* method = Cpu == &intCpu ? "interpreter" : proof.fastmem ? "arm64.fastmem" : "arm64.softmem";
+			order.AddMember("method", Text(doc, method), a);
+			if (proof.fastmem)
+				order.AddMember("aliases", proof.aliases, a);
 			order.AddMember("observed", proof.observed, a);
 			order.AddMember("gap", proof.gap, a);
 			if (proof.gap)

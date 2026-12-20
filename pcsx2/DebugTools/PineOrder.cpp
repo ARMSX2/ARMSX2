@@ -24,8 +24,8 @@ namespace PineOrder
 #ifdef ARCH_ARM64
 		supported |= Cpu == &recCpu && CHECK_EEREC && SysMemory::HasCodeMemory();
 #endif
-		return supported && (!s_provider || Cpu == s_provider) && !CHECK_CACHE && !CHECK_FASTMEM && !THREAD_VU1 &&
-		       IopThread::GetMode() == IopThreadMode::Off && !Internal::HasAliases() &&
+		return supported && (!s_provider || (Cpu == s_provider && CHECK_FASTMEM == s_evidence.fastmem)) &&
+		       !CHECK_CACHE && !THREAD_VU1 && IopThread::GetMode() == IopThreadMode::Off && Internal::MappingsSupported() &&
 		       eeMem && SysMemory::IsAllocated() && SysMemory::GetDataFileHandle() && eeMem->Main == SysMemory::GetEEMem() &&
 		       reinterpret_cast<u8*>(vtlb_private::vtlbdata.vmap) == SysMemory::GetVTLBVirtualMap() &&
 		       Ps2MemSize::ExposedRam == Ps2MemSize::MainRam &&
@@ -44,6 +44,8 @@ namespace PineOrder
 		s_evidence.addr = addr;
 		s_evidence.value = value;
 		s_evidence.pageSize = __pagesize;
+		s_evidence.fastmem = CHECK_FASTMEM;
+		s_evidence.aliases = Internal::AliasCount();
 		s_evidence.armed = true;
 		return true;
 	}

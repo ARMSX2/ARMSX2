@@ -4,6 +4,7 @@
 
 #include "arm64/AsmHelpers.h"
 #include "arm64/iR5900-arm64.h"
+#include "DebugTools/PineOrder.h"
 #include "common/Console.h"
 #include "common/HostSys.h"
 #include "Memory.h"
@@ -123,6 +124,12 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		a64::Label slow_path, done;
 		armAsm->Tbnz(a64::x0, 63, &slow_path);
 
+#if defined(__linux__) && !defined(__ANDROID__)
+		// A protected fastmem page can cause the backpatch. The typed helper
+		// checks the full write against the guarded word before redirecting it.
+		if (!is_load && PineOrder::Internal::GuardedBase())
+			armAsm->B(&slow_path);
+#endif
 		if (is_load)
 			armAsm->Ldr(a64::QRegister(data_register), a64::MemOperand(a64::x0));
 		else
@@ -289,6 +296,10 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		a64::Label slow_path, done;
 		armAsm->Tbnz(a64::x0, 63, &slow_path);
 
+#if defined(__linux__) && !defined(__ANDROID__)
+		if (PineOrder::Internal::GuardedBase())
+			armAsm->B(&slow_path);
+#endif
 		// Fast path: direct memory write via resolved host pointer
 		switch (size_in_bits)
 		{

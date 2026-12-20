@@ -15,6 +15,8 @@ namespace PineOrder
 		bool armed, observed, clean, gap;
 		const char* reason = "";
 		u32 faultOffset = UINT32_MAX; // Physical RAM fault address, not necessarily the start of a store.
+		bool fastmem = false;
+		u32 aliases = 0; // Additional coalesced host mappings of the protected page.
 	};
 
 	// CPU owner only. Arm immediately after verifying the changed word and report
@@ -28,7 +30,8 @@ namespace PineOrder
 	namespace Internal
 	{
 		// The vTLB owns physical page protection and handles the first write fault.
-		bool HasAliases();
+		bool MappingsSupported();
+		u32 AliasCount();
 		bool Protect(u32 addr);
 		uptr GuardedBase(); // Canonical host page for compiled store checks, zero if inactive.
 		bool Protected();

@@ -13,13 +13,217 @@
 
 #include "common/HostSys.h"
 
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <thread>
+#include <unistd.h>
 
 namespace
 {
+#ifdef ARCH_ARM64
+	enum class FastWrite
+	{
+		Identical, Worker, Disjoint, LostProtection, Remap, Remove, Mode, Code, Reset,
+		TransientPermission, WrongVirtualPage, WrongFastmemPage, ForeignArena, Partial, WritableHole, Untracked,
+	};
+
+	int FastExercise(FastWrite kind)
+	{
+		SysMemory::ReserveMemory();
+		if (!SysMemory::IsAllocated() || !SysMemory::HasCodeMemory())
+			return 1;
+		eeMem = new (SysMemory::GetEEMem()) EEVM_MemoryAllocMess;
+		Cpu = &recCpu;
+		EmuConfig.Cpu.Recompiler.EnableEE = true;
+		EmuConfig.Cpu.Recompiler.EnableFastmem = true;
+		EmuConfig.Cpu.Recompiler.EnableEECache = false;
+		EmuConfig.Speedhacks.vuThread = false;
+		IopThread::s_mode = IopThreadMode::Off;
+		if (!vtlb_Core_Alloc())
+			return 2;
+		const u32 offset = __pagesize;
+		constexpr u32 alias = 0x40000000;
+		constexpr u32 value = 42;
+		const u32 addr = offset + 16;
+		vtlb_MapBlock(eeMem->Main, 0, 2 * __pagesize);
+		vtlb_VMap(0, 0, 2 * __pagesize);
+		vtlb_VMap(alias, offset, __pagesize);
+		const uptr base = vtlb_private::vtlbdata.fastmem_base;
+		auto* const first = reinterpret_cast<volatile u32*>(base + addr);
+		auto* const other = reinterpret_cast<volatile u32*>(base + alias + 16);
+		*first = value;
+		if (kind == FastWrite::Partial || kind == FastWrite::WritableHole)
+		{
+			if (__pagesize == vtlb_private::VTLB_PAGE_SIZE)
+				return 0;
+			constexpr u32 partial = 0x50000000;
+			vtlb_VMap(partial, offset, vtlb_private::VTLB_PAGE_SIZE);
+			void* const ptr = reinterpret_cast<void*>(base + partial);
+			if (kind == FastWrite::WritableHole)
+			{
+				if (mprotect(ptr, __pagesize, PROT_READ | PROT_WRITE))
+					return 18;
+				return PineOrder::Arm(addr, value) ? 19 : 0;
+			}
+			// A protection update must leave the unbacked fastmem range
+			// inaccessible. Probe without taking a fatal host fault.
+			u32 copy;
+			iovec local{&copy, sizeof(copy)}, remote{ptr, sizeof(copy)};
+			for (const auto mode : {PageAccess_ReadOnly(), PageAccess_ReadWrite()})
+			{
+				vtlb_UpdateFastmemProtection(offset, __pagesize, mode);
+				if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) != -1 || errno != EFAULT)
+					return 20;
+			}
+		}
+		if (kind == FastWrite::Untracked)
+		{
+			vtlb_VMapUnmap(alias, __pagesize);
+			vtlb_VMapUnmap(offset, __pagesize);
+			return PineOrder::Arm(addr, value) ? 10 : 0;
+		}
+		if (kind == FastWrite::ForeignArena)
+		{
+			vtlb_private::vtlbdata.fastmem_base += __pagesize;
+			return PineOrder::Supported() || PineOrder::Arm(addr, value) ? 11 : 0;
+		}
+		if (kind == FastWrite::WrongVirtualPage || kind == FastWrite::WrongFastmemPage)
+		{
+			auto* const map = vtlb_private::vtlbdata.vmap;
+			const u32 at = kind == FastWrite::WrongVirtualPage ? alias : 0;
+			map[at >> vtlb_private::VTLB_PAGE_BITS] = vtlb_private::VTLBVirtual::fromPointer(
+				reinterpret_cast<uptr>(eeMem->Main + (at ? 0 : offset)), at);
+			return PineOrder::Arm(addr, value) ? 12 : 0;
+		}
+		if (*other != value || !PineOrder::Arm(addr, value))
+			return 3;
+		if (!PineOrder::Result().fastmem || PineOrder::Result().aliases != 2)
+			return 13;
+		switch (kind)
+		{
+			case FastWrite::Untracked:
+			case FastWrite::WritableHole:
+			case FastWrite::ForeignArena:
+			case FastWrite::WrongVirtualPage:
+			case FastWrite::WrongFastmemPage:
+				return 14;
+			case FastWrite::Partial:
+				break;
+			case FastWrite::TransientPermission:
+				vtlb_UpdateFastmemProtection(offset, __pagesize, PageAccess_ReadWrite());
+				*other = value;
+				vtlb_UpdateFastmemProtection(offset, __pagesize, PageAccess_ReadOnly());
+				break;
+			case FastWrite::Identical:
+				*other = value;
+				// The same host page is now writable. A repeated report
+				// cannot be fixed by retrying the same instruction.
+				if (PageFaultHandler::HandlePageFault(nullptr, reinterpret_cast<void*>(base + alias + 16), true) !=
+					PageFaultHandler::HandlerResult::ExecuteNextHandler)
+					return 16;
+				break;
+			case FastWrite::Worker:
+				std::thread([other] { other[1] = 5; }).join();
+				break;
+			case FastWrite::Disjoint:
+				vtlb_memWrite<mem32_t>(alias + 20, 7);
+				if (first[1] != 7)
+					return 4;
+				break;
+			case FastWrite::LostProtection:
+				if (mprotect(reinterpret_cast<void*>(base + alias), __pagesize, PROT_READ | PROT_WRITE))
+					return 5;
+				break;
+			case FastWrite::Remap:
+				vtlb_VMap(alias, 0, __pagesize);
+				vtlb_VMap(alias, offset, __pagesize);
+				break;
+			case FastWrite::Remove:
+				vtlb_VMapUnmap(alias, __pagesize);
+				vtlb_VMap(alias, offset, __pagesize);
+				break;
+			case FastWrite::Mode:
+				EmuConfig.Cpu.Recompiler.EnableFastmem = false;
+				if (PageFaultHandler::HandlePageFault(nullptr, reinterpret_cast<void*>(base + alias + 16), true) !=
+					PageFaultHandler::HandlerResult::ContinueExecution)
+					return 15;
+				*other = value;
+				break;
+			case FastWrite::Code:
+				mmap_MarkCountedRamPage(addr);
+				break;
+			case FastWrite::Reset:
+				PineOrder::Reset();
+				break;
+		}
+		PineOrder::OnLoad(addr, 0x100, *first, 7);
+		const auto result = PineOrder::Result();
+		if (kind != FastWrite::Reset && (!result.observed || result.loaded != value ||
+			result.clean != (kind == FastWrite::Disjoint || kind == FastWrite::Partial) || result.gap == result.clean))
+			return 6;
+		if ((kind == FastWrite::Identical && result.faultOffset != addr) ||
+			(kind == FastWrite::Worker && result.faultOffset != addr + 4))
+			return 7;
+		PineOrder::Reset();
+		EmuConfig.Cpu.Recompiler.EnableFastmem = true;
+		if (kind == FastWrite::Code)
+		{
+			if (mmap_GetRamPageInfo(addr) != ProtMode_Write)
+				return 8;
+			mmap_ResetBlockTracking();
+		}
+		*other = 3;
+		*first = 4;
+		if (*other != 4 || !PineOrder::Arm(addr, 4))
+			return 9;
+		if (kind == FastWrite::Remap)
+		{
+			// A permission change on the old backing must not lift protection
+			// on a guest address that has since moved off it.
+			vtlb_UpdateFastmemProtection(0, __pagesize, PageAccess_ReadWrite());
+			*other = 4;
+			if (PineOrder::Result().faultOffset != addr)
+				return 17;
+		}
+		PineOrder::Reset();
+		return 0;
+	}
+
+	TEST(PineOrder, FastmemAliasesAndThreads)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Identical)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Worker)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Disjoint)), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineOrder, FastmemMappingChangesAndOwnership)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::LostProtection)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Remap)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Remove)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Mode)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Code)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Reset)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::TransientPermission)), ::testing::ExitedWithCode(0), "");
+	}
+
+	TEST(PineOrder, FastmemWindowMatchesGuestMapInBothDirections)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::WrongVirtualPage)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::WrongFastmemPage)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::ForeignArena)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Partial)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::WritableHole)), ::testing::ExitedWithCode(0), "");
+		EXPECT_EXIT(std::_Exit(FastExercise(FastWrite::Untracked)), ::testing::ExitedWithCode(0), "");
+	}
+#endif
+
 	enum class Write
 	{
 		Identical,

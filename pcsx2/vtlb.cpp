@@ -294,12 +294,24 @@ static std::atomic<u32> s_order_fault{UINT32_MAX};
 #if defined(__linux__) && !defined(__ANDROID__)
 static u8* s_order_writable;
 static u32 s_order_word;
+static_assert(std::atomic<std::thread::id>::is_always_lock_free);
+static_assert(std::atomic<uptr>::is_always_lock_free);
 static std::atomic<std::thread::id> s_order_owner;
+static std::atomic<std::thread::id> s_order_retry_thread;
+static std::atomic<uptr> s_order_retry_page;
+struct OrderMappings
+{
+	std::vector<uptr> aliases;
+	std::vector<uptr> holes;
+	bool operator==(const OrderMappings&) const = default;
+};
+static OrderMappings s_order_mappings;
+static std::atomic<bool> s_order_disrupted;
 
 // Check the backing file, offset and permissions at both ends of the
 // interval. The vTLB invalidates the guard on changes between those points.
 // A second mapping can bypass mprotect even when fastmem is disabled.
-static bool OrderMappingsIntact(u32 offset, const u8* alias)
+static bool OrderMappingsIntact(u32 offset, const u8* alias, const OrderMappings& fastmem)
 {
 	const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
 	struct stat backing;
@@ -309,6 +321,8 @@ static bool OrderMappingsIntact(u32 offset, const u8* alias)
 	const uptr target = HostMemoryMap::EEmemOffset + offset;
 	bool found_main = false;
 	bool found_alias = false;
+	size_t found_fastmem = 0;
+	size_t found_holes = 0;
 	std::unique_ptr<std::FILE, decltype(&std::fclose)> maps(std::fopen("/proc/self/maps", "r"), std::fclose);
 	if (!maps)
 		return false;
@@ -332,6 +346,13 @@ static bool OrderMappingsIntact(u32 offset, const u8* alias)
 		if (std::sscanf(line, "%llx-%llx %4s %llx %x:%x %llu", &start, &end, permissions, &position,
 				&device, &minor_number, &inode) != 7 || end <= start)
 			return false;
+		// Guest-only aliases must hit a fault and retry via the vTLB.
+		while (found_holes < fastmem.holes.size() && fastmem.holes[found_holes] < end)
+		{
+			if (fastmem.holes[found_holes] < start || std::strncmp(permissions, "---", 3))
+				return false;
+			found_holes++;
+		}
 		if (inode != backing.st_ino || device != major(backing.st_dev) || minor_number != minor(backing.st_dev) ||
 			position > target || target - position >= end - start)
 			continue;
@@ -342,10 +363,14 @@ static bool OrderMappingsIntact(u32 offset, const u8* alias)
 			found_main = true;
 		else if (alias && page == reinterpret_cast<uptr>(alias) && std::strcmp(permissions, "rw-s") == 0)
 			found_alias = true;
+		else if (std::binary_search(fastmem.aliases.begin(), fastmem.aliases.end(), page) &&
+			std::strcmp(permissions, alias ? "r--s" : "rw-s") == 0)
+			found_fastmem++;
 		else
 			return false;
 	}
-	return std::feof(maps.get()) && !std::ferror(maps.get()) && found_main && (!alias || found_alias);
+	return std::feof(maps.get()) && !std::ferror(maps.get()) && found_main && (!alias || found_alias) &&
+	       found_fastmem == fastmem.aliases.size() && found_holes == fastmem.holes.size();
 }
 
 // Only the owning CPU thread may use the writable alias. All other paths
@@ -1092,8 +1117,6 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 	if (s_fastmem_virtual_mapping.empty())
 		return;
 
-	InvalidateOrderMapping();
-
 	FASTMEM_LOG("Create fastmem mapping @ vaddr %08X mainmem %08X", vaddr, mainmem_offset);
 
 	const u32 page = vaddr / VTLB_PAGE_SIZE;
@@ -1104,6 +1127,7 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 		return;
 	}
 
+	InvalidateOrderMapping();
 	if (s_fastmem_virtual_mapping[page] != NO_FASTMEM_MAPPING && vtlb_IsHostCoalesced(page))
 		vtlb_UnmapHostPage(vaddr, s_fastmem_virtual_mapping[page]);
 
@@ -1130,6 +1154,7 @@ static void vtlb_RemoveFastmemMapping(u32 vaddr)
 	if (s_fastmem_virtual_mapping[page] == NO_FASTMEM_MAPPING)
 		return;
 
+	InvalidateOrderMapping();
 	FASTMEM_LOG("Remove fastmem mapping @ vaddr %08X", vaddr);
 	if (vtlb_IsHostCoalesced(page))
 		vtlb_UnmapHostPage(vaddr, s_fastmem_virtual_mapping[page]);
@@ -1237,6 +1262,14 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 	FASTMEM_LOG("UpdateFastmemProtection %08X mmoffset %08X %08X", paddr, mainmem_start, size);
 
 	const u32 length = std::min(size, mainmem_size);
+#if defined(__linux__) && !defined(__ANDROID__)
+	// A temporary permission change is invisible to the final /proc check.
+	// This path can run in the fault handler. Defer teardown to the owner.
+	const u32 order = s_order_page.load(std::memory_order_relaxed);
+	if (order != UINT32_MAX && prot.CanWrite() &&
+		(HostMemoryMap::EEmemOffset + (order << __pageshift)) - mainmem_start < length)
+		s_order_disrupted.store(true);
+#endif
 	for (u32 delta = 0; delta < length; delta += __pagesize)
 	{
 		const auto range = s_fastmem_physical_mapping.equal_range(mainmem_start + delta);
@@ -1376,9 +1409,9 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 
 #if defined(__linux__) && !defined(__ANDROID__)
 	if (s_order_page.load(std::memory_order_relaxed) != UINT32_MAX &&
-		!(buffer == eeMem->Scratch && size == Ps2MemSize::Scratch) &&
-		(size > Ps2MemSize::ExposedRam ||
-			reinterpret_cast<uptr>(buffer) - reinterpret_cast<uptr>(eeMem->Main) > Ps2MemSize::ExposedRam - size))
+		(CHECK_FASTMEM || (!(buffer == eeMem->Scratch && size == Ps2MemSize::Scratch) &&
+			(size > Ps2MemSize::ExposedRam ||
+				reinterpret_cast<uptr>(buffer) - reinterpret_cast<uptr>(eeMem->Main) > Ps2MemSize::ExposedRam - size))))
 		InvalidateOrderMapping();
 #endif
 
@@ -1648,10 +1681,60 @@ alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRa
 alignas(16) static vtlb_PageProtectionInfo m_PageProtectInfo[Ps2MemSize::TotalRam >> __pageshift];
 #endif
 
-bool PineOrder::Internal::HasAliases()
+bool PineOrder::Internal::MappingsSupported()
 {
-	return !s_fastmem_physical_mapping.empty();
+	if (!CHECK_FASTMEM)
+		return s_fastmem_physical_mapping.empty();
+	return s_fastmem_area && !s_fastmem_area_unavailable && !s_fastmem_physical_mapping.empty() &&
+	       vtlbdata.fastmem_base == reinterpret_cast<uptr>(s_fastmem_area->BasePointer()) &&
+	       s_fastmem_virtual_mapping.size() == FASTMEM_PAGE_COUNT;
 }
+
+u32 PineOrder::Internal::AliasCount()
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	return static_cast<u32>(s_order_mappings.aliases.size());
+#else
+	return 0;
+#endif
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+// Check both directions. A disagreement could let a direct store bypass
+// protection or credit an LW on a different page to the watched word.
+static bool OrderAliases(u32 offset, OrderMappings& pages)
+{
+	if (!PineOrder::Internal::MappingsSupported() ||
+		reinterpret_cast<u8*>(vtlbdata.vmap) != SysMemory::GetVTLBVirtualMap())
+		return false;
+	if (!CHECK_FASTMEM)
+		return true;
+
+	const u32 target = HostMemoryMap::EEmemOffset + offset;
+	const uptr canonical = reinterpret_cast<uptr>(eeMem->Main + offset);
+	for (u32 page = 0; page < FASTMEM_PAGE_COUNT; ++page)
+	{
+		const u32 mapped = s_fastmem_virtual_mapping[page];
+		const u32 va = page << VTLB_PAGE_BITS;
+		const auto vm = vtlbdata.vmap[page];
+		const uptr delta = vm.isHandler(va) ? UINTPTR_MAX : vm.assumePtr(va) - canonical;
+		if (mapped - target >= __pagesize && delta >= __pagesize)
+			continue;
+		if (mapped == NO_FASTMEM_MAPPING || !vtlb_IsHostCoalesced(page))
+		{
+			const uptr hole = vtlbdata.fastmem_base + vtlb_HostAlignOffset(va);
+			if (pages.holes.empty() || pages.holes.back() != hole)
+				pages.holes.push_back(hole);
+			continue;
+		}
+		if (delta != mapped - target || delta != (va & __pagemask))
+			return false;
+		if (!delta)
+			pages.aliases.push_back(vtlbdata.fastmem_base + va);
+	}
+	return !pages.aliases.empty();
+}
+#endif
 
 bool PineOrder::Internal::Protect(u32 addr)
 {
@@ -1663,7 +1746,9 @@ bool PineOrder::Internal::Protect(u32 addr)
 
 	const int fd = static_cast<int>(reinterpret_cast<intptr_t>(SysMemory::GetDataFileHandle()));
 	const u32 offset = page << __pageshift;
-	if (vtlb_GetPhyPtr(addr) != eeMem->Main + addr || !OrderMappingsIntact(offset, nullptr))
+	OrderMappings pages;
+	if (vtlb_GetPhyPtr(addr) != eeMem->Main + addr || !OrderAliases(offset, pages) ||
+		!OrderMappingsIntact(offset, nullptr, pages))
 		return false;
 	void* const alias = mmap(nullptr, __pagesize, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
 		HostMemoryMap::EEmemOffset + offset);
@@ -1674,9 +1759,23 @@ bool PineOrder::Internal::Protect(u32 addr)
 		munmap(alias, __pagesize);
 		return false;
 	}
+	for (auto it = pages.aliases.begin(); it != pages.aliases.end(); ++it)
+	{
+		if (mprotect(reinterpret_cast<void*>(*it), __pagesize, PROT_READ) != 0)
+		{
+			for (auto prior = pages.aliases.begin(); prior != it; ++prior)
+				HostSys::MemProtect(reinterpret_cast<void*>(*prior), __pagesize, PageAccess_ReadWrite());
+			HostSys::MemProtect(eeMem->Main + offset, __pagesize, PageAccess_ReadWrite());
+			munmap(alias, __pagesize);
+			return false;
+		}
+	}
+	s_order_mappings = std::move(pages);
 	s_order_writable = static_cast<u8*>(alias);
 	s_order_word = addr - offset;
 	s_order_owner.store(std::this_thread::get_id());
+	s_order_retry_page.store(0);
+	s_order_disrupted.store(false);
 	s_order_fault.store(UINT32_MAX);
 	s_order_page.store(page);
 	return true;
@@ -1694,6 +1793,10 @@ uptr PineOrder::Internal::GuardedBase()
 bool PineOrder::Internal::Protected()
 {
 	const u32 page = s_order_page.load();
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (s_order_fault.load() != UINT32_MAX || s_order_disrupted.load())
+		return false;
+#endif
 	return page != UINT32_MAX && m_PageProtectInfo[page].Mode == ProtMode_None;
 }
 
@@ -1714,17 +1817,27 @@ bool PineOrder::Internal::Release()
 	const bool owned = page != UINT32_MAX && eeMem && SysMemory::IsAllocated() && eeMem->Main == SysMemory::GetEEMem() &&
 		m_PageProtectInfo[page].Mode == ProtMode_None;
 	const u32 offset = page << __pageshift;
+	OrderMappings pages;
 	const bool intact = owned && s_order_writable && s_order_owner.load() == std::this_thread::get_id() &&
 		vtlb_GetPhyPtr(offset + s_order_word) == eeMem->Main + offset + s_order_word &&
-		OrderMappingsIntact(offset, s_order_writable);
+		OrderAliases(offset, pages) && pages == s_order_mappings &&
+		OrderMappingsIntact(offset, s_order_writable, pages);
 
-	const bool uninterrupted = s_order_page.exchange(UINT32_MAX) == page;
-	// The fault handler only latches the address. Drop the alias here even on a fault.
+	// Keep the guard visible to the fault handler until every protected
+	// mapping is writable again or has passed to code tracking.
 	if (s_order_writable && munmap(s_order_writable, __pagesize) == 0)
 		s_order_writable = nullptr;
+	bool restored = owned;
 	if (owned)
-		HostSys::MemProtect(eeMem->Main + offset, __pagesize, PageAccess_ReadWrite());
-	return intact && uninterrupted && !s_order_writable;
+	{
+		for (uptr ptr : s_order_mappings.aliases)
+			restored &= mprotect(reinterpret_cast<void*>(ptr), __pagesize, PROT_READ | PROT_WRITE) == 0;
+		restored &= mprotect(eeMem->Main + offset, __pagesize, PROT_READ | PROT_WRITE) == 0;
+	}
+	s_order_mappings = {};
+	const bool uninterrupted = s_order_page.exchange(UINT32_MAX) == page && s_order_fault.load() == UINT32_MAX &&
+		!s_order_disrupted.load();
+	return intact && uninterrupted && !s_order_writable && restored;
 #else
 	return false;
 #endif
@@ -1791,6 +1904,24 @@ void mmap_MarkCountedRamPage(u32 paddr)
 	vtlb_UpdateFastmemProtection(static_cast<u32>(rampage << __pageshift), __pagesize, PageAccess_ReadOnly());
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+// Retry an unclassified store on just the mapping that faulted. Keep the
+// first physical offset and let the owner restore the other aliases at release.
+static PageFaultHandler::HandlerResult OrderFault(void* address, u32 offset)
+{
+	u32 expected = UINT32_MAX;
+	s_order_fault.compare_exchange_strong(expected, offset);
+	const uptr page = reinterpret_cast<uptr>(address) & ~static_cast<uptr>(__pagemask);
+	// A repeated fault after restoring permissions has another cause.
+	// Different threads may already have queued a fault on the same page.
+	if (s_order_retry_page.exchange(page) == page && s_order_retry_thread.load() == std::this_thread::get_id())
+		return PageFaultHandler::HandlerResult::ExecuteNextHandler;
+	s_order_retry_thread.store(std::this_thread::get_id());
+	return mprotect(reinterpret_cast<void*>(page), __pagesize, PROT_READ | PROT_WRITE) == 0 ?
+		PageFaultHandler::HandlerResult::ContinueExecution : PageFaultHandler::HandlerResult::ExecuteNextHandler;
+}
+#endif
+
 // offset - offset of address relative to psM.
 // All recompiled blocks belonging to the page are cleared, and any new blocks recompiled
 // from code residing in this page will use manual protection.
@@ -1805,21 +1936,7 @@ static __fi void mmap_ClearCpuBlock(uint offset)
 	pxAssertMsg(m_PageProtectInfo[rampage].Mode != ProtMode_Manual,
 		"Attempted to clear a block that is already under manual protection.");
 
-#if defined(__linux__) && !defined(__ANDROID__)
-	// Only latch the fault. The existing handler restores write permission below.
-	const bool watched = s_order_page.load(std::memory_order_relaxed) == static_cast<u32>(rampage);
-	if (watched)
-	{
-		s_order_fault.store(offset, std::memory_order_relaxed);
-		s_order_page.store(UINT32_MAX, std::memory_order_release);
-	}
-#endif
 	HostSys::MemProtect(&eeMem->Main[rampage << __pageshift], __pagesize, PageAccess_ReadWrite());
-#if defined(__linux__) && !defined(__ANDROID__)
-	// Compiled blocks sharing this guarded page check their instructions on entry.
-	if (watched && m_PageProtectInfo[rampage].Mode == ProtMode_None)
-		return;
-#endif
 	vtlb_UpdateFastmemProtection(rampage << __pageshift, __pagesize, PageAccess_ReadWrite());
 	m_PageProtectInfo[rampage].Mode = ProtMode_Manual;
 	Cpu->Clear(m_PageProtectInfo[rampage].ReverseRamMap, __pagesize);
@@ -1829,6 +1946,35 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 {
 	pxAssert(eeMem);
 
+#if defined(__linux__) && !defined(__ANDROID__)
+	// An option change does not remove the arena. Resolve a protected
+	// mapping by its backing even if fastmem was just switched off.
+	const u32 order = s_order_page.load();
+	if (order != UINT32_MAX && m_PageProtectInfo[order].Mode == ProtMode_None && s_fastmem_area)
+	{
+		const uptr base = reinterpret_cast<uptr>(s_fastmem_area->BasePointer());
+		const uptr address = reinterpret_cast<uptr>(fault_address) - base;
+		if (address < FASTMEM_AREA_SIZE)
+		{
+			const u32 page = static_cast<u32>(address >> VTLB_PAGE_BITS);
+			const u32 target = HostMemoryMap::EEmemOffset + (order << __pageshift);
+			if (s_fastmem_virtual_mapping[page] - target < __pagesize && vtlb_IsHostCoalesced(page))
+			{
+				// A recorded JIT store can retry via its checked write helper.
+				// DMA, other threads and arbitrary host writes lose the proof.
+				if (CHECK_FASTMEM && base == vtlbdata.fastmem_base && std::this_thread::get_id() == s_order_owner.load())
+				{
+					const uptr code = reinterpret_cast<uptr>(exception_pc);
+					const auto it = s_fastmem_backpatch_info.find(code);
+					if (it != s_fastmem_backpatch_info.end() && !it->second.is_load &&
+						vtlb_BackpatchLoadStore(code, reinterpret_cast<uptr>(fault_address)))
+						return HandlerResult::ContinueExecution;
+				}
+				return OrderFault(fault_address, (order << __pageshift) + (static_cast<u32>(address) & __pagemask));
+			}
+		}
+	}
+#endif
 	u32 vaddr;
 	if (CHECK_FASTMEM && vtlb_GetGuestAddress(reinterpret_cast<uptr>(fault_address), &vaddr))
 	{
@@ -1876,6 +2022,11 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 		if (offset >= Ps2MemSize::ExposedRam)
 			return HandlerResult::ExecuteNextHandler;
 
+#if defined(__linux__) && !defined(__ANDROID__)
+		const u32 page = static_cast<u32>(offset >> __pageshift);
+		if (order == page && m_PageProtectInfo[page].Mode == ProtMode_None)
+			return OrderFault(fault_address, static_cast<u32>(offset));
+#endif
 		mmap_ClearCpuBlock(offset);
 		return HandlerResult::ContinueExecution;
 	}

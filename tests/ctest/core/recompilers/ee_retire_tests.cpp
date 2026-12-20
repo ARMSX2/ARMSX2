@@ -38,23 +38,23 @@ namespace
 	};
 
 #if defined(__linux__) && !defined(__ANDROID__) && defined(ARCH_ARM64)
-	struct SoftmemGuard
+	struct OrderGuard
 	{
 		const decltype(EmuConfig.Cpu.Recompiler) previous = EmuConfig.Cpu.Recompiler;
 		decltype(Cpu) cpu = Cpu;
 
-		SoftmemGuard()
+		explicit OrderGuard(bool fastmem = false)
 		{
 			Cpu = &recCpu;
 			EmuConfig.Cpu.Recompiler.EnableEE = true;
 			EmuConfig.Cpu.Recompiler.EnableEECache = false;
-			EmuConfig.Cpu.Recompiler.EnableFastmem = false;
+			EmuConfig.Cpu.Recompiler.EnableFastmem = fastmem;
 			vtlb_ResetFastmem();
 			mmap_ResetBlockTracking();
 			recCpu.Reset();
 		}
 
-		~SoftmemGuard()
+		~OrderGuard()
 		{
 			PineOrder::Reset();
 			PineRetire::Reset();
@@ -66,9 +66,9 @@ namespace
 		}
 	};
 
-	TEST_F(EeRetire, SoftmemStoresProveOnlyDisjointWrites)
+	void ExerciseStores(bool fastmem)
 	{
-		SoftmemGuard guard;
+		OrderGuard guard(fastmem);
 		constexpr u32 word = 0x11223344;
 		constexpr PineRetire::Range watch[] = {{data + 32, 4}};
 		for (u32 overlap : {0u, 1u, 2u})
@@ -98,6 +98,11 @@ namespace
 			EXPECT_EQ(memRead64(data + (overlap == 2 ? 40 : 24)), 0x123456789abcdef0ull);
 			EXPECT_EQ(result.clean, overlap == 0) << result.reason;
 			EXPECT_EQ(result.gap, overlap != 0);
+			EXPECT_EQ(CHECK_FASTMEM, fastmem);
+			EXPECT_EQ(result.fastmem, fastmem);
+			EXPECT_EQ(result.aliases != 0, fastmem);
+			if (fastmem)
+				EXPECT_TRUE(vtlb_IsFaultingPC(start + 4));
 			if (overlap)
 			{
 				EXPECT_STREQ(result.reason, "pageWrite");
@@ -108,9 +113,48 @@ namespace
 		}
 	}
 
-	TEST_F(EeRetire, SoftmemCodeSharingGuardedPageChecksItsOwnInstructions)
+	TEST_F(EeRetire, SoftmemStoresProveOnlyDisjointWrites)
 	{
-		SoftmemGuard guard;
+		ExerciseStores(false);
+	}
+
+	TEST_F(EeRetire, FastmemStoresBackpatchOnlyForGuardedPage)
+	{
+		ExerciseStores(true);
+	}
+
+	TEST_F(EeRetire, FastmemGuardCoversAlreadyCompiledAndBackpatchedStores)
+	{
+		OrderGuard guard(true);
+		EeRecTestHarness h;
+		h.SetGpr64(reg::a0, data);
+		h.SetGpr64(reg::a1, data + __pagesize);
+		h.LoadProgram({SW(reg::zero, 4, reg::a0), SW(reg::zero, 4, reg::a1), LW(reg::v0, 0, reg::a0)});
+		memWrite32(data, 9);
+		ASSERT_TRUE(PineRetire::Begin(ranges, false, true));
+		h.RunJitNoDiff();
+		EXPECT_FALSE(vtlb_IsFaultingPC(start + 4));
+		for (int pass = 0; pass < 2; pass++)
+		{
+			Cpu = &recCpu;
+			memWrite32(data + 4, 7);
+			memWrite32(data + __pagesize + 4, 11);
+			ASSERT_TRUE(PineOrder::Arm(data, 9));
+			h.RunJitNoDiff(EeRecTestHarness::RunMode::PreserveCache);
+			const auto result = PineOrder::Result();
+			EXPECT_TRUE(result.clean) << result.reason;
+			EXPECT_EQ(result.pc, start + 8);
+			EXPECT_TRUE(vtlb_IsFaultingPC(start + 4));
+			EXPECT_FALSE(vtlb_IsFaultingPC(start + 8));
+			EXPECT_EQ(memRead32(data + 4), 0u);
+			EXPECT_EQ(memRead32(data + __pagesize + 4), 0u);
+			PineOrder::Reset();
+		}
+	}
+
+	void ExerciseCode(bool fastmem)
+	{
+		OrderGuard guard(fastmem);
 		EeRecTestHarness h;
 		constexpr PineRetire::Range watch[] = {{start + 0x800, 4}};
 		memWrite32(start + 0x800, 9);
@@ -131,9 +175,19 @@ namespace
 		EXPECT_FALSE(result.gap);
 	}
 
+	TEST_F(EeRetire, SoftmemCodeSharingGuardedPageChecksItsOwnInstructions)
+	{
+		ExerciseCode(false);
+	}
+
+	TEST_F(EeRetire, FastmemCodeSharingGuardedPageChecksItsOwnInstructions)
+	{
+		ExerciseCode(true);
+	}
+
 	TEST_F(EeRetire, SoftmemPreviouslyCompiledDirectStoreStillFaults)
 	{
-		SoftmemGuard guard;
+		OrderGuard guard;
 		EeRecTestHarness h;
 		h.SetGpr64(reg::a0, data);
 		h.LoadProgram({SW(reg::zero, 4, reg::a0), LW(reg::v0, 0, reg::a0)});
@@ -152,7 +206,7 @@ namespace
 
 	TEST_F(EeRetire, SoftmemGuardRejectsForeignMapsAndYieldsToCodeProtection)
 	{
-		SoftmemGuard guard;
+		OrderGuard guard;
 		EmuConfig.Cpu.Recompiler.EnableFastmem = true;
 		EXPECT_FALSE(PineOrder::Supported());
 		EmuConfig.Cpu.Recompiler.EnableFastmem = false;
