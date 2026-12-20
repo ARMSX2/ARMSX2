@@ -673,7 +673,10 @@ bool VKSwapChain::SelectPresentMode(VkSurfaceKHR surface, GSVSyncMode* vsync_mod
 			}
 			else if (CheckForMode(VK_PRESENT_MODE_MAILBOX_KHR))
 			{
+				// Android never offers immediate, and rebuilds the swap chain far more often.
+#ifndef __ANDROID__
 				WARNING_LOG("Immediate not supported for vsync-disabled, using mailbox.");
+#endif
 				*present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
 				*vsync_mode = GSVSyncMode::Mailbox;
 			}
