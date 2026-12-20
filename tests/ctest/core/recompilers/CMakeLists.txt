@@ -104,6 +104,7 @@ add_pcsx2_test(recompiler_tests
 	pine_step_tests.cpp
 	pine_access_tests.cpp
 	pine_code_tests.cpp
+	pine_dispatch_tests.cpp
 	iop_debugger_tests.cpp
 	ee_rec_fast_forward_mark_tests.cpp
 	ee_rec_regalloc_coupling_tests.cpp
