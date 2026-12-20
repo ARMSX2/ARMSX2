@@ -3,7 +3,7 @@ package com.armsx2.ui.settingshub
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
@@ -150,6 +150,24 @@ fun SettingsScreen(
         onDispose { settingsNav.popLayer(navLayer) }
     }
 
+    val narrowHeader = LocalConfiguration.current.screenWidthDp < 520
+    fun changeScope(nextSerial: String?) {
+        if (nextSerial != scopeSerial) {
+            scopeSerial = nextSerial
+            pendingJump = null
+            showReset = false
+            val nextGame = scopeContext?.takeIf { nextSerial != null }
+            val next = when {
+                nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
+                nextSerial != null && nextGame?.settingsKey != nextSerial &&
+                    displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
+                    SettingsCategory.Performance
+                else -> displayedCategory
+            }
+            viewModel.load(next, nextGame, nextSerial)
+        }
+    }
+
     fun openCategory(category: SettingsCategory, label: String?, sections: List<String>, focusId: String? = null) {
         viewModel.selectCategory(category)
         pendingJump = PendingSettingsJump(category, label.orEmpty(), sections, focusId)
@@ -227,8 +245,6 @@ fun SettingsScreen(
             ) {
                 ArmsTopBar(
                     title = str("hub.title"),
-                    subtitle = if (!gameSpecific) str("scope.global")
-                    else (scopeGame?.title ?: scopeSerial.orEmpty()) + " · " + str("scope.game"),
                     leading = {
                         // Registered in the settings nav so a controller reaches it (up from the chips).
                         Box(Modifier.controllerFocusable("settings.action.back", CircleShape, onConfirm = onBack)) {
@@ -236,6 +252,9 @@ fun SettingsScreen(
                         }
                     },
                     actions = {
+                        if (serialContext != null && !narrowHeader) {
+                            ScopeButtons(serialContext, scopeSerial, ::changeScope)
+                        }
                         // Top-bar actions registered in the settings nav so a controller can reach them
                         // (D-pad up from the category chips, then left/right across the bar), not just touch.
                         // Play: only in per-game scope — launches the game these settings belong to.
@@ -261,22 +280,15 @@ fun SettingsScreen(
                         }
                     },
                 )
-                SettingsToolbar(serialContext, scopeSerial, openSearch) { nextSerial ->
-                    if (nextSerial != scopeSerial) {
-                        scopeSerial = nextSerial
-                        pendingJump = null
-                        showReset = false
-                        val nextGame = scopeContext?.takeIf { nextSerial != null }
-                        val next = when {
-                            nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
-                            nextSerial != null && nextGame?.settingsKey != nextSerial &&
-                                displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
-                                SettingsCategory.Performance
-                            else -> displayedCategory
-                        }
-                        viewModel.load(next, nextGame, nextSerial)
+                if (serialContext != null && narrowHeader) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        ScopeButtons(serialContext, scopeSerial, ::changeScope)
                     }
                 }
+                SettingsSearchButton(openSearch)
                 if (game != null && serialContext == null) {
                     Text(str("hub.noGameSerial"), Modifier.padding(horizontal = 16.dp))
                 }
@@ -379,54 +391,42 @@ private fun SettingsPanel(
 }
 
 @Composable
-private fun SettingsToolbar(
-    serial: String?,
-    selectedSerial: String?,
-    openSearch: () -> Unit,
-    onScope: (String?) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        val compact = serial != null && maxWidth < 440.dp
-        val scopeWidth = maxWidth * 0.27f
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val searchShape = RoundedCornerShape(16.dp)
-            Surface(
-                onClick = openSearch,
-                modifier = Modifier.weight(1f)
-                    .controllerFocusable("settings.action.search", searchShape, onConfirm = openSearch),
-                shape = searchShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Text(
-                    "🔍  " + str(if (compact) "action.search" else "settings.search.placeholder"),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                )
-            }
-            if (serial != null) {
-                for (target in listOf(null, serial)) {
-                    val key = if (target == null) "scope.global" else "scope.game"
-                    val select = {
-                        com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.SELECT)
-                        onScope(target)
-                    }
-                    FilterChip(
-                        selected = selectedSerial == target,
-                        onClick = select,
-                        label = { Text(str(key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.widthIn(max = scopeWidth).height(46.dp)
-                            .controllerFocusable("settings.$key", RoundedCornerShape(11.dp), onConfirm = select),
-                        shape = RoundedCornerShape(11.dp),
-                    )
-                }
-            }
+private fun ScopeButtons(serial: String, selectedSerial: String?, onScope: (String?) -> Unit) {
+    for (target in listOf(null, serial)) {
+        val key = if (target == null) "scope.global" else "scope.game"
+        val select = {
+            com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.SELECT)
+            onScope(target)
         }
+        FilterChip(
+            selected = selectedSerial == target,
+            onClick = select,
+            label = { Text(str(key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            modifier = Modifier.widthIn(max = 110.dp).height(44.dp)
+                .controllerFocusable("settings.$key", RoundedCornerShape(11.dp), onConfirm = select),
+            shape = RoundedCornerShape(11.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsSearchButton(openSearch: () -> Unit) {
+    val searchShape = RoundedCornerShape(16.dp)
+    Surface(
+        onClick = openSearch,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .controllerFocusable("settings.action.search", searchShape, onConfirm = openSearch),
+        shape = searchShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Text(
+            "🔍  " + str("settings.search.placeholder"),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+        )
     }
 }
 
