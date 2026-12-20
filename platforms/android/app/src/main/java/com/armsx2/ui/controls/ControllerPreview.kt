@@ -110,7 +110,7 @@ private fun ControllerPreviewPanel(modifier: Modifier = Modifier) {
 @Composable
 private fun AxisMappingReadings() {
     val pad = AxisMapping.device(ControllerPreviewState.deviceId.intValue)
-    val picks = AxisMapping.overrides(pad.descriptor)
+    val picks = AxisMapping.overridesForDevice(ControllerPreviewState.deviceId.intValue)
     val r = AxisResolver.resolve(pad, picks)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(str("pad.section.axes"), style = MaterialTheme.typography.titleSmall)

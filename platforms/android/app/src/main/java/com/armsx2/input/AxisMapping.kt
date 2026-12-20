@@ -11,8 +11,9 @@ import com.armsx2.runtime.MainActivityRuntime
  * The axes the player picked for a controller's sticks and triggers, in place of the ones
  * [AxisResolver] detects ([AxisResolver.AUTO]).
  *
- * Saved per controller, by InputDevice.descriptor as [PadRouter] keeps its pins: the axis that is the
- * left trigger on one pad is the right stick on the next.
+ * Saved per controller, by [PadRouter.Pad.key] (the descriptor, or descriptor#N when two live
+ * pads share a descriptor) as [PadRouter] keeps its pins: the axis that is the left trigger on
+ * one pad is the right stick on the next.
  */
 object AxisMapping {
     private const val PREF_PREFIX = "axis_mapping:"
@@ -121,10 +122,15 @@ object AxisMapping {
         val layout = SonyPadLayout.layoutOf(deviceId)
         val cached = axesCache[deviceId]?.takeIf { it.layout == layout }
         val pad = cached?.pad ?: device(deviceId)
-        val picks = overrides(pad.descriptor)
+        val key = if (deviceId >= 0) PadRouter.pinKeyForDevice(deviceId) ?: pad.descriptor else pad.descriptor
+        val picks = overrides(key)
         if (cached != null && cached.picks === picks) return cached
         return PadAxes(layout, pad, picks).also { axesCache[deviceId] = it }
     }
+
+    /** The picks for the controller behind a live [deviceId], resolving its collision-safe key. */
+    fun overridesForDevice(deviceId: Int): AxisResolver.Overrides =
+        overrides(if (deviceId >= 0) PadRouter.pinKeyForDevice(deviceId) else null)
 
     /** Call when a device is added, changed or removed. */
     fun forget(deviceId: Int) {

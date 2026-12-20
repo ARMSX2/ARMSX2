@@ -443,7 +443,9 @@ object TouchControls {
     fun isPressureCapable(keycode: Int): Boolean = keycode in PRESSURE_KEYCODES
 
     internal val outputs = com.armsx2.input.PadOutputs(::pressureRangeFor, { pressureModifierHeld.value = it }) { port, code, range, pressed ->
-        kr.co.iefriends.pcsx2.NativeApp.setPadButtonForPort(port, code, range, pressed)
+        kr.co.iefriends.pcsx2.NativeApp.setPadButtonForSource(
+            com.armsx2.input.PadRouter.sourceIdForPort(port), port, code, range, pressed,
+        )
     }
 
     fun reapplyPressureToHeldButtons() = outputs.refresh()

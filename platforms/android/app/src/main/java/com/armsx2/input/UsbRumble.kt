@@ -231,7 +231,7 @@ object UsbRumble {
         var port = PadRouter.defaultSyntheticPort()
         for (candidate in PadRouter.connectedPads()) {
             if (!namesMatch(candidate.name, open.productName)) continue
-            port = PadRouter.pins()[candidate.descriptor] ?: port
+            port = PadRouter.pins()[candidate.key] ?: port
             break
         }
         if (!open.claim()) {

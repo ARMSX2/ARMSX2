@@ -155,11 +155,11 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
                         val count = if (now.multitap) PadRouter.MAX_PADS else 2
                         now.pads.map { pad ->
                             Ps2Node.Setting(
-                                "controls.pad.${pad.descriptor}", pad.name,
-                                Ps2Editor.Choice(listOf(auto) + (0 until count).map { playerName(it) }, { now.pins[pad.descriptor]?.plus(1) ?: 0 }) { i ->
-                                    vm.setPin(pad.descriptor, if (i == 0) null else i - 1)
+                                "controls.pad.${pad.key}", pad.label,
+                                Ps2Editor.Choice(listOf(auto) + (0 until count).map { playerName(it) }, { now.pins[pad.key]?.plus(1) ?: 0 }) { i ->
+                                    vm.setPin(pad.key, if (i == 0) null else i - 1)
                                 },
-                                { now.pins[pad.descriptor]?.let { playerName(it) } ?: auto },
+                                { now.pins[pad.key]?.let { playerName(it) } ?: auto },
                             )
                         }
                     },

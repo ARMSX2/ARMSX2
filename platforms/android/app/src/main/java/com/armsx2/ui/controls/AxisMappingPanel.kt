@@ -34,7 +34,7 @@ import com.armsx2.ui.settings.controllerFocusable
 @Composable
 fun AxisMappingPanel(pads: List<PadRouter.Pad>, modifier: Modifier = Modifier) {
     var chosen by remember { mutableStateOf<String?>(null) }
-    val pad = pads.firstOrNull { it.descriptor == chosen } ?: pads.firstOrNull()
+    val pad = pads.firstOrNull { it.key == chosen } ?: pads.firstOrNull()
     if (pad == null) {
         Text(
             str("pad.axes.noPad"),
@@ -44,11 +44,11 @@ fun AxisMappingPanel(pads: List<PadRouter.Pad>, modifier: Modifier = Modifier) {
         )
         return
     }
-    var o by remember(pad.descriptor) { mutableStateOf(AxisMapping.overrides(pad.descriptor)) }
+    var o by remember(pad.key) { mutableStateOf(AxisMapping.overrides(pad.key)) }
 
     fun save(picks: AxisResolver.Overrides) {
         o = picks
-        AxisMapping.set(pad.descriptor, picks)
+        AxisMapping.set(pad.key, picks)
     }
     fun pick(slot: AxisResolver.Slot, axis: Int) = save(AxisResolver.applyPick(o, slot, axis))
 
@@ -59,12 +59,12 @@ fun AxisMappingPanel(pads: List<PadRouter.Pad>, modifier: Modifier = Modifier) {
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         ) {
             pads.forEach { p ->
-                val choose = { chosen = p.descriptor }
+                val choose = { chosen = p.key }
                 ChoiceRow(
-                    p.name,
-                    p.descriptor == pad.descriptor,
+                    p.label,
+                    p.key == pad.key,
                     choose,
-                    Modifier.controllerFocusable("axes.pad.${p.descriptor}", RoundedCornerShape(12.dp), onConfirm = choose),
+                    Modifier.controllerFocusable("axes.pad.${p.key}", RoundedCornerShape(12.dp), onConfirm = choose),
                 )
             }
         }

@@ -368,14 +368,14 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     str("pad.assign.rumble.off"),
                 )
                 pads.forEach { pad ->
-                    val pinnedPort = com.armsx2.input.PadRouter.pins()[pad.descriptor]
+                    val pinnedPort = com.armsx2.input.PadRouter.pins()[pad.key]
                     if (!allToPlayer1) SegmentedRow(
-                        label = pad.name,
+                        label = pad.label,
                         options = slotLabels,
                         selectedIndex = (pinnedPort?.plus(1) ?: 0).coerceIn(0, slotLabels.lastIndex),
                         onChange = { index ->
                             com.armsx2.input.PadRouter.setPin(
-                                pad.descriptor,
+                                pad.key,
                                 if (index == 0) null else index - 1,
                             )
                             refreshToken.intValue++
@@ -386,13 +386,13 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     // does exactly that -- and no API call can tell that apart from a working
                     // motor, so the fallback has to be selectable rather than detected.
                     SegmentedRow(
-                        label = pad.name + ": " + str("pad.assign.rumble"),
+                        label = pad.label + ": " + str("pad.assign.rumble"),
                         options = rumbleLabels,
                         selectedIndex = rumbleModes.indexOf(
-                            com.armsx2.input.PadRouter.rumbleMode(pad.descriptor),
+                            com.armsx2.input.PadRouter.rumbleMode(pad.key),
                         ).coerceAtLeast(0),
                         onChange = { index ->
-                            com.armsx2.input.PadRouter.setRumbleMode(pad.descriptor, rumbleModes[index])
+                            com.armsx2.input.PadRouter.setRumbleMode(pad.key, rumbleModes[index])
                             refreshToken.intValue++
                         },
                     )

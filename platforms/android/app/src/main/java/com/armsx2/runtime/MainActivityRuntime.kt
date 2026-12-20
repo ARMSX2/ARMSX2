@@ -946,36 +946,9 @@ open class MainActivityRuntime : ComponentActivity() {
          *  ConfigStore (MTVU and friends) — currentGame.serial picks the
          *  right override tier; null falls back to global. Resolution
          *  order: per-game JSON overlay → global → hardcoded defaults. */
-        /** The physical gamepads/joysticks connected right now (no virtual devices), and
-         *  whether a Joy-Con pair is among them, which [connectedPadCount] counts once. */
-        private fun connectedGamepads(): Pair<List<InputDevice>, Boolean> {
-            val pads = ArrayList<InputDevice>()
-            var sawJoyCon = false
-            for (id in InputDevice.getDeviceIds()) {
-                val dev = InputDevice.getDevice(id) ?: continue
-                if (dev.isVirtual) continue
-                val s = dev.sources
-                val isPad = (s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                    (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                if (!isPad) continue
-                // Nintendo Joy-Cons (vendor 0x057E) enumerate as two InputDevices per pair
-                // but are combined onto ONE PS2 port (see PadRouter.portForDevice), so count
-                // ALL Nintendo pads as a SINGLE logical controller — a lone pair must not
-                // auto-enable PS2 port 2. Every other vendor is still counted per device.
-                if (dev.vendorId == 0x057E) { sawJoyCon = true; continue }
-                pads.add(dev)
-            }
-            return pads to sawJoyCon
-        }
-
-        /** How many controllers are connected, a Joy-Con pair once. Drives the boot-time PS2-port-2
-         *  enable for local co-op: 2+ connect Player 2's controller at VM init. Counts pads, not
-         *  players, because port 2 cannot be plugged in mid-game (see onCreate): two pads both pinned
-         *  to Player 1 still get it, so moving one of them to Player 2 later has a port to go to. */
-        private fun connectedPadCount(): Int {
-            val (pads, sawJoyCon) = connectedGamepads()
-            return pads.size + (if (sawJoyCon) 1 else 0) + com.armsx2.input.PadRouter.directUsbPadCount()
-        }
+        /** How many physical controllers are connected, a Joy-Con pair once ([PadRouter] merges
+         *  its two halves into one identity while keeping distinct Nintendo-vendor pads apart). */
+        private fun connectedPadCount(): Int = com.armsx2.input.PadRouter.connectedPadCount()
 
         /**
          * Runs an arcade game (.acgame): its files are found and its dongle put in place first (Arcade).
@@ -1184,7 +1157,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 // A pad pinned to Player 2 needs port 2 even on its own.
                 val twoPads = connectedPadCount() >= 2 || touchIsP2 ||
                     com.armsx2.input.PadRouter.hasDirectUsbPad(1) ||
-                    com.armsx2.input.PadRouter.player2Pinned(connectedGamepads().first)
+                    com.armsx2.input.PadRouter.player2Pinned()
                 NativeApp.setSetting("Pad2", "Type", "string", if (twoPads) "DualShock2" else "None")
                 if (twoPads) {
                     NativeApp.setSetting("Pad2", "AxisScale", "float", "1.33")
@@ -6392,12 +6365,14 @@ open class MainActivityRuntime : ComponentActivity() {
         override fun onInputDeviceAdded(deviceId: Int) {
             com.armsx2.input.SonyPadLayout.forget(deviceId)
             com.armsx2.input.AxisMapping.forget(deviceId)
+            com.armsx2.input.PadRouter.refreshIdentities()
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceChanged(deviceId: Int) {
             com.armsx2.input.SonyPadLayout.forget(deviceId)
             triggerAxisKeys.forgetDevice(deviceId)
             com.armsx2.input.AxisMapping.forget(deviceId)
+            com.armsx2.input.PadRouter.refreshIdentities()
             com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         }
         override fun onInputDeviceRemoved(deviceId: Int) {

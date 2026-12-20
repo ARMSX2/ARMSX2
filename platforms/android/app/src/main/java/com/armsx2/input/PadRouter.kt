@@ -23,10 +23,6 @@ import androidx.compose.runtime.setValue
  * Called only from the in-game input dispatch where a real `event.deviceId` is live.
  */
 object PadRouter {
-    // Nintendo USB/Bluetooth vendor id. A Joy-Con pair enumerates as TWO InputDevices
-    // (L + R) under this vendor, but they are one physical controller — so both halves
-    // are routed to a single port instead of being split across players.
-    private const val NINTENDO_VENDOR_ID = 0x057E
     /** Unified slot count: 2 port mains + 6 multitap slots. */
     const val MAX_PADS = 8
     // Unified slot -> claimed Android deviceId (-1 = unclaimed).
@@ -45,11 +41,14 @@ object PadRouter {
     private fun activeSlotCount(): Int = if (multitapEnabled) MAX_PADS else 2
 
     /**
-     * Player slots the user pinned by hand, descriptor -> port.
+     * Player slots the user pinned by hand, identity key -> port.
      *
-     * Keyed by InputDevice.descriptor, not deviceId: ids are reassigned on reconnect (the very
-     * thing [forgetDevice] exists for), so an id-keyed pin would survive exactly one sleep/wake.
-     * The descriptor is derived from the device's identity and is stable across reconnects.
+     * Keyed by the controller's persistent identity ([Pad.key]), not deviceId: ids are reassigned
+     * on reconnect (the very thing [forgetDevice] exists for), so an id-keyed pin would survive
+     * exactly one sleep/wake. The descriptor is derived from the device's identity and is stable
+     * across reconnects. When two live controllers report the same descriptor, the fallback
+     * counter gives the second a suffixed key (`descriptor#1`) so pinning one never overwrites
+     * or reroutes its twin.
      *
      * Auto-assignment is first-to-press, which is fine until two people care WHICH player they
      * are -- an external pad and a handheld's built-in controller cannot be told apart by press
@@ -63,7 +62,7 @@ object PadRouter {
     private const val KEY_PINNED = "pad_router_pinned"
 
     /**
-     * Where a controller's rumble should go.
+     * Where a controller's rumble should go, keyed like [pinned].
      *
      * Needed because a pad can ADVERTISE motors it cannot drive. A handheld that bridges an
      * external controller through its own HID node presents that node with a full vibrator
@@ -122,16 +121,16 @@ object PadRouter {
         }
     }
 
-    /** Where this controller's rumble goes. */
-    fun rumbleMode(descriptor: String?): RumbleMode =
-        descriptor?.let { rumbleModes[it] } ?: RumbleMode.AUTO
+    /** Where this controller's rumble goes. [key] is [Pad.key]. */
+    fun rumbleMode(key: String?): RumbleMode =
+        key?.let { rumbleModes[it] } ?: RumbleMode.AUTO
 
     /** Rumble choice for a live device id, for the push-driven motor path. */
     fun rumbleModeForDevice(deviceId: Int): RumbleMode =
-        rumbleMode(descriptorOf(deviceId))
+        rumbleMode(pinKeyForDevice(deviceId))
 
-    fun setRumbleMode(descriptor: String, mode: RumbleMode) {
-        if (mode == RumbleMode.AUTO) rumbleModes.remove(descriptor) else rumbleModes[descriptor] = mode
+    fun setRumbleMode(key: String, mode: RumbleMode) {
+        if (mode == RumbleMode.AUTO) rumbleModes.remove(key) else rumbleModes[key] = mode
         val obj = org.json.JSONObject()
         rumbleModes.forEach { (d, m) -> obj.put(d, m.name) }
         com.armsx2.runtime.MainActivityRuntime.prefs.edit().putString(KEY_RUMBLE, obj.toString()).apply()
@@ -139,41 +138,43 @@ object PadRouter {
 
     private fun savePins() {
         val obj = org.json.JSONObject()
-        pinned.forEach { (descriptor, port) -> obj.put(descriptor, port) }
+        pinned.forEach { (key, port) -> obj.put(key, port) }
         com.armsx2.runtime.MainActivityRuntime.prefs.edit()
             .putString(KEY_PINNED, obj.toString()).apply()
     }
 
-    /** The user's pins, descriptor -> port. */
+    /** The user's pins, identity key -> port. */
     fun pins(): Map<String, Int> = LinkedHashMap(pinned)
 
     /** True when this controller is pinned to some OTHER player than [port]. */
-    fun pinnedElsewhere(descriptor: String?, port: Int): Boolean {
-        val pin = descriptor?.let { pinned[it] } ?: return false
+    fun pinnedElsewhere(key: String?, port: Int): Boolean {
+        val pin = key?.let { pinned[it] } ?: return false
         return pin != port
     }
 
     /**
-     * Pin a controller to a player slot, or pass null to clear it.
+     * Pin a controller to a player slot, or pass null to clear it. [key] is [Pad.key].
      *
      * The controllers already pinned to that player stay: they all play as it (see [pinned]).
      * Anything that merely claimed the slot by pressing first is displaced, the live claim with
      * it, otherwise the settings screen would disagree with where input actually goes until the
      * next reset.
      */
-    fun setPin(descriptor: String, port: Int?) {
+    @Synchronized
+    fun setPin(key: String, port: Int?) {
         if (port == null) {
-            pinned.remove(descriptor)
+            pinned.remove(key)
         } else {
             if (port !in 0 until MAX_PADS) return
-            pinned[descriptor] = port
+            pinned[key] = port
             val claimed = slots[port]
-            val claimedBy = if (claimed >= 0) descriptorOf(claimed) else null
-            if (claimed >= 0 && claimedBy != descriptor && claimedBy?.let { pinned[it] } != port) slots[port] = -1
+            val claimedBy = if (claimed >= 0) identityOf(claimed).key else null
+            if (claimed >= 0 && claimedBy != key && pinned[claimedBy] != port) slots[port] = -1
             for (i in slots.indices) {
-                if (i != port && slots[i] >= 0 && descriptorOf(slots[i]) == descriptor) slots[i] = -1
+                if (i != port && slots[i] >= 0 && identityOf(slots[i]).key == key) slots[i] = -1
             }
         }
+        syncSourceBindings()
         savePins()
     }
 
@@ -181,23 +182,213 @@ object PadRouter {
         runCatching { InputDevice.getDevice(deviceId)?.descriptor }.getOrNull()
 
     /** One physical controller, as the settings screen lists it. */
-    data class Pad(val descriptor: String, val name: String, val deviceId: Int)
+    data class Pad(
+        val descriptor: String,
+        val name: String,
+        val deviceId: Int,
+        /** Distinct index among the connected pads (0, 1, ...) -> AndroidPad-N source id. */
+        val instanceIndex: Int = 0,
+        /** Occurrence among live pads sharing [descriptor] (0, 1, ...). */
+        val collisionIndex: Int = 0,
+        /** Distinct identifier handed through JNI to the native pad bindings. */
+        val sourceId: String = "AndroidPad-$instanceIndex",
+        /** Persistent key for pins/rumble/axis choices (descriptor, or descriptor#N on collision). */
+        val key: String = if (collisionIndex == 0) descriptor else "$descriptor#$collisionIndex",
+        /** UI label, numbered when another pad shares the name or descriptor. */
+        val label: String = name,
+        /** All Android input nodes of this physical controller; a Joy-Con pair has two. */
+        val deviceIds: List<Int> = listOf(deviceId),
+    )
 
-    /** Connected gamepads, deduped to one entry per physical controller. */
-    fun connectedPads(): List<Pad> {
-        val out = LinkedHashMap<String, Pad>()
+    // Live identity snapshots. Refreshed from the OS when the device list changes or a new id is
+    // seen; events hit the volatile map without binder traffic.
+    @Volatile private var identityByDevice: Map<Int, Pad> = emptyMap()
+    @Volatile private var sourceIdsByPort: Array<String?> = arrayOfNulls(MAX_PADS)
+    private val fallbackPads = HashMap<Int, Pad>()
+    private var fallbackNextIndex = MAX_PADS
+    private val boundSourcePorts = HashMap<String, Int>()
+
+    private fun syntheticSourceId(port: Int): String =
+        "AndroidPad-USB-${port.coerceIn(0, MAX_PADS - 1)}"
+
+    /** Scan live gamepad nodes and build identities. May call into Android's InputDevice service. */
+    private fun scanPads(): List<Pad> {
+        val nodes = ArrayList<PadIdentityIndex.Node>()
+        val names = HashMap<Int, String>()
         for (id in runCatching { InputDevice.getDeviceIds() }.getOrDefault(IntArray(0))) {
             val dev = InputDevice.getDevice(id) ?: continue
+            if (dev.isVirtual) continue
             val src = dev.sources
-            val isPad = (src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-            if (!isPad) continue
+            val isGamepad = (src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            val isJoystick = (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            if (!isGamepad && !isJoystick) continue
             val descriptor = dev.descriptor ?: continue
-            // A controller can enumerate as several nodes (a DualSense adds touchpad and motion
-            // ones); keep the first GAMEPAD node, which is what claims a slot and carries the motor.
-            out.getOrPut(descriptor) { Pad(descriptor, dev.name ?: "Controller", id) }
+            val name = dev.name ?: "Controller"
+            names[id] = name
+            nodes.add(
+                PadIdentityIndex.Node(
+                    deviceId = id,
+                    descriptor = descriptor,
+                    gamepad = isGamepad,
+                    name = name,
+                    vendorId = dev.vendorId,
+                    productId = dev.productId,
+                ),
+            )
         }
-        return out.values.toList()
+        val identities = PadIdentityIndex.index(nodes)
+        val nameCounts = identities.groupingBy { names[it.deviceId] ?: "Controller" }.eachCount()
+        val descriptorCounts = identities.groupingBy { it.descriptor }.eachCount()
+        val nameOrdinals = HashMap<String, Int>()
+        return identities.map { ident ->
+            val name = names[ident.deviceId] ?: "Controller"
+            val ordinal = nameOrdinals.getOrPut(name) { 0 }
+            nameOrdinals[name] = ordinal + 1
+            val label = when {
+                (descriptorCounts[ident.descriptor] ?: 1) > 1 -> "$name #${ident.collisionIndex + 1}"
+                (nameCounts[name] ?: 1) > 1 -> "$name #${ordinal + 1}"
+                else -> name
+            }
+            Pad(
+                descriptor = ident.descriptor,
+                name = name,
+                deviceId = ident.deviceId,
+                instanceIndex = ident.instanceIndex,
+                collisionIndex = ident.collisionIndex,
+                sourceId = ident.sourceId,
+                key = ident.key,
+                label = label,
+                deviceIds = ident.deviceIds,
+            )
+        }
+    }
+
+    /** Rebuild the identity snapshots from the OS and re-sync native source bindings. */
+    @Synchronized
+    fun refreshIdentities(): List<Pad> {
+        val pads = scanPads()
+        val byDevice = HashMap<Int, Pad>()
+        for (pad in pads) for (id in pad.deviceIds) byDevice[id] = pad
+        identityByDevice = byDevice
+        // A Joy-Con half can be claimed before its partner shows up; when the two merge,
+        // move the slot claim to the pair's canonical id so both halves share one slot.
+        for (i in slots.indices) {
+            val id = slots[i]
+            if (id >= 0) {
+                val canonical = byDevice[id]?.deviceId
+                if (canonical != null && canonical != id) slots[i] = canonical
+            }
+        }
+        val activeIds = runCatching { InputDevice.getDeviceIds() }.getOrDefault(IntArray(0)).toSet()
+        fallbackPads.keys.retainAll { it in activeIds && it !in identityByDevice }
+        syncSourceBindings()
+        return pads
+    }
+
+    /** Begin session reset: drop cached identities and native source bindings. */
+    private fun clearFallbackIdentities() {
+        fallbackPads.clear()
+        fallbackNextIndex = MAX_PADS
+    }
+
+    /** Connected gamepads, one entry per physical controller (see [PadIdentityIndex]). */
+    fun connectedPads(): List<Pad> = refreshIdentities()
+
+    /**
+     * Identity of a live device id. Missing ids (a node the scan skipped, or a race with a hot
+     * plug) get a fallback identity with a monotonic counter so they can never collide with a
+     * connected pad's source id or key.
+     */
+    @Synchronized
+    private fun identityOf(deviceId: Int): Pad {
+        if (deviceId < 0) return Pad("", "Controller", deviceId)
+        identityByDevice[deviceId]?.let { return it }
+        refreshIdentities()
+        identityByDevice[deviceId]?.let { return it }
+        fallbackPads[deviceId]?.let { return it }
+        val dev = runCatching { InputDevice.getDevice(deviceId) }.getOrNull()
+        val descriptor = dev?.descriptor ?: descriptorOf(deviceId) ?: "unknown"
+        val liveKeys = identityByDevice.values.map { it.key }.toSet() + fallbackPads.values.map { it.key }.toSet()
+        val liveDescriptors = identityByDevice.values.map { it.descriptor }.toSet() +
+            fallbackPads.values.map { it.descriptor }.toSet()
+        var collision = if (descriptor in liveDescriptors) 1 else 0
+        var key = if (collision == 0) descriptor else "$descriptor#$collision"
+        while (key in liveKeys) {
+            collision++
+            key = "$descriptor#$collision"
+        }
+        val index = fallbackNextIndex++
+        val pad = Pad(
+            descriptor = descriptor,
+            name = dev?.name ?: "Controller",
+            deviceId = deviceId,
+            instanceIndex = index,
+            collisionIndex = collision,
+            sourceId = "AndroidPad-$index",
+            key = key,
+            label = dev?.name ?: "Controller",
+        )
+        fallbackPads[deviceId] = pad
+        return pad
+    }
+
+    /** Persistent identity key for a live device id (works after the pad has been scanned). */
+    fun pinKeyForDevice(deviceId: Int): String? =
+        if (deviceId < 0) descriptorOf(deviceId)
+        else identityByDevice[deviceId]?.key ?: identityOf(deviceId).key
+
+    /** Distinct JNI source identifier for a live device id, e.g. `AndroidPad-1`. */
+    fun sourceIdForDevice(deviceId: Int): String {
+        if (deviceId < 0) return sourceIdForPort(0)
+        val synthetic = syntheticPads[deviceId]
+        if (synthetic != null) return syntheticSourceId(synthetic)
+        return identityByDevice[deviceId]?.sourceId ?: identityOf(deviceId).sourceId
+    }
+
+    /** Distinct source identifier for whoever currently drives [port], for the JNI output path.
+     *  An unbound port gets a non-pad fallback id the native side leaves unmatched, so it uses
+     *  the explicit port instead of an earlier pad's binding. */
+    fun sourceIdForPort(port: Int): String =
+        sourceIdsByPort.getOrNull(port) ?: "Port-${port.coerceIn(0, MAX_PADS - 1)}"
+
+    /** Recompute source -> port bindings from the live slot claims and synthetic takes. Tells
+     *  native only what changed, and unbinds sources that no longer drive a port. */
+    @Synchronized
+    private fun syncSourceBindings() {
+        val desired = LinkedHashMap<String, Int>()
+        for (i in slots.indices) {
+            val id = slots[i]
+            if (id < 0) continue
+            val source = identityByDevice[id]?.sourceId ?: fallbackPads[id]?.sourceId ?: continue
+            desired[source] = i
+        }
+        for (port in syntheticPads.values) {
+            val target = port.coerceIn(0, MAX_PADS - 1)
+            desired[syntheticSourceId(target)] = target
+        }
+        val next = arrayOfNulls<String>(MAX_PADS)
+        for ((source, port) in desired) next[port] = source
+        for ((source, oldPort) in boundSourcePorts.toList()) {
+            if (desired[source] != oldPort) {
+                boundSourcePorts.remove(source)
+                runCatching { kr.co.iefriends.pcsx2.NativeApp.unbindPadSource(source) }
+            }
+        }
+        for ((source, port) in desired) {
+            if (boundSourcePorts[source] != port) {
+                boundSourcePorts[source] = port
+                runCatching { kr.co.iefriends.pcsx2.NativeApp.bindPadSource(source, port) }
+            }
+        }
+        sourceIdsByPort = next
+    }
+
+    private fun unbindAllSources() {
+        for (source in boundSourcePorts.keys.toList()) {
+            runCatching { kr.co.iefriends.pcsx2.NativeApp.unbindPadSource(source) }
+        }
+        boundSourcePorts.clear()
+        sourceIdsByPort = arrayOfNulls(MAX_PADS)
     }
 
     /** True while any real gamepad or joystick is attached, a handheld's built-in pad included.
@@ -227,12 +418,16 @@ object PadRouter {
      */
     @Volatile private var syntheticPads: Map<Int, Int> = emptyMap()
 
+    @Synchronized
     fun setSyntheticPad(deviceId: Int, port: Int) {
         syntheticPads = syntheticPads + (deviceId to port.coerceIn(0, MAX_PADS - 1))
+        syncSourceBindings()
     }
 
+    @Synchronized
     fun clearSyntheticPad(deviceId: Int) {
         syntheticPads = syntheticPads - deviceId
+        syncSourceBindings()
     }
 
     fun hasDirectUsbPad(port: Int): Boolean = directUsbSlots and (1 shl port) != 0
@@ -248,7 +443,7 @@ object PadRouter {
         val port = available.firstOrNull { port ->
             val assigned = slots[port]
             val reservedByOther = connected.any { pad ->
-                pinned[pad.descriptor] == port && candidates.none { it.deviceId == pad.deviceId }
+                pinned[pad.key] == port && candidates.none { it.deviceId == pad.deviceId }
             }
             !reservedByOther &&
                 (assigned == -1 || InputDevice.getDevice(assigned) == null ||
@@ -281,10 +476,9 @@ object PadRouter {
     fun fallbackDeviceIdForPort(port: Int): Int {
         if (port !in slots.indices) return -1
         if (allToPlayer1) return if (port == 0) connectedPads().firstOrNull()?.deviceId ?: -1 else -1
-        val pins = pins()
-        val free = connectedPads().filter { pins[it.descriptor] == null }
+        val free = connectedPads().filter { pinned[it.key] == null }
         if (free.isEmpty()) return -1
-        val pinnedPorts = pins.values.toSet()
+        val pinnedPorts = pinned.values.toSet()
         var rank = 0
         for (p in 0 until port) if (p !in pinnedPorts) rank++
         return free.getOrNull(rank)?.deviceId ?: -1
@@ -299,9 +493,9 @@ object PadRouter {
     fun otherDevicesForPort(port: Int, primary: Int): IntArray {
         if (allToPlayer1 && port != 0) return IntArray(0)
         if (!allToPlayer1 && (pinned.isEmpty() || port !in 0 until activeSlotCount())) return IntArray(0)
-        val primaryDescriptor = if (primary >= 0) descriptorOf(primary) else null
+        val primaryKey = if (primary >= 0) identityOf(primary).key else null
         return connectedPads()
-            .filter { (allToPlayer1 || pinned[it.descriptor] == port) && it.descriptor != primaryDescriptor }
+            .filter { (allToPlayer1 || pinned[it.key] == port) && it.key != primaryKey }
             .map { it.deviceId }
             .toIntArray()
     }
@@ -311,40 +505,59 @@ object PadRouter {
      *  slots (2-7) don't use this — they're armed at boot / by the Multitap toggle. */
     @Volatile var onPlayer2Joined: (() -> Unit)? = null
 
+    @Synchronized
     fun reset() {
         for (i in slots.indices) slots[i] = -1
         pad2Enabled = false
+        unbindAllSources()
+        identityByDevice = emptyMap()
+        clearFallbackIdentities()
     }
 
     /** Release the slot a now-departed device held, so a re-enumerated controller re-claims from the
      *  top. Called on device removal: AYANEO handhelds power-cycle the built-in pad on sleep/wake and
      *  it comes back with a NEW deviceId — the stale id otherwise keeps owning Player 1's slot, and
      *  the woken pad claims slot 1 (an un-armed PS2 port 2), so gameplay input goes nowhere (#394). */
+    @Synchronized
     fun forgetDevice(deviceId: Int) {
         if (deviceId < 0) return
         for (i in slots.indices) if (slots[i] == deviceId) slots[i] = -1
+        fallbackPads.remove(deviceId)
+        // Drop the departed device from the snapshot so its source binding is unbound by the refresh.
+        identityByDevice = identityByDevice - deviceId
+        refreshIdentities()
     }
 
     /** Free every slot whose claimed device is no longer connected. Called on resume / focus regain
      *  as a backstop for [forgetDevice] when the remove event landed while we were paused.
      *  [activeDeviceIds] is `InputDevice.getDeviceIds()`. */
+    @Synchronized
     fun pruneStale(activeDeviceIds: IntArray) {
         for (i in slots.indices) {
             val id = slots[i]
             if (id >= 0 && id !in activeDeviceIds) slots[i] = -1
         }
+        syncSourceBindings()
+        if (identityByDevice.keys.any { it !in activeDeviceIds } ||
+            fallbackPads.keys.any { it !in activeDeviceIds }) {
+            refreshIdentities()
+        }
     }
 
     /** Whether a connected controller is pinned to player 2, whose port must then be plugged in
-     *  even when it is the only controller there. */
-    fun player2Pinned(devices: List<InputDevice>): Boolean =
-        devices.any { dev -> dev.descriptor?.let { pinned[it] } == 1 }
+     *  even when it is the only controller there. A Joy-Con pair counts once. */
+    fun player2Pinned(): Boolean =
+        connectedPads().any { pinned[it.key] == 1 }
+
+    /** Connected physical controllers, a Joy-Con pair once, plus USB-takeover pads. */
+    fun connectedPadCount(): Int = connectedPads().size + directUsbPadCount()
 
     /** True once a second controller has joined this session (P2 main is live). */
     fun coopActive(): Boolean = slots[1] != -1
 
     /** Android InputDevice id assigned to a unified pad slot, or -1 if unclaimed.
      *  Lets per-slot PS2 rumble buzz the right pad. */
+    @Synchronized
     fun deviceIdForPort(port: Int): Int {
         if (port !in slots.indices) return -1
 
@@ -368,13 +581,14 @@ object PadRouter {
         // Several pads can be pinned to one player: the one that pressed something last holds
         // the live slot and answers. The others get the player's rumble too (otherDevicesForPort).
         if (pinned.isNotEmpty()) {
+            val pads = connectedPads()
             val live = slots[port]
             if (live >= 0) {
                 val dev = runCatching { InputDevice.getDevice(live) }.getOrNull()
-                if (dev != null && pinned[dev.descriptor] == port) return live
+                if (dev != null && pinned[identityOf(live).key] == port) return live
             }
-            for (pad in connectedPads()) {
-                if (pinned[pad.descriptor] == port) return pad.deviceId
+            for (pad in pads) {
+                if (pinned[pad.key] == port) return pad.deviceId
             }
         }
 
@@ -384,8 +598,9 @@ object PadRouter {
             // if it has since been pinned to somebody else. Self-healing here keeps a stale
             // slot from outliving the session that made it.
             val dev = runCatching { InputDevice.getDevice(claimed) }.getOrNull()
-            if (dev != null && !pinnedElsewhere(dev.descriptor, port)) return claimed
+            if (dev != null && !pinnedElsewhere(identityOf(claimed).key, port)) return claimed
             slots[port] = -1
+            syncSourceBindings()
         }
         return -1
     }
@@ -395,15 +610,22 @@ object PadRouter {
      * is off), claiming the next free slot. Synthetic / virtual events (deviceId < 0)
      * and non-gamepad nodes never claim a slot — they're treated as Player 1.
      */
+    @Synchronized
     fun portForDevice(deviceId: Int): Int {
         if (allToPlayer1) {
             // Remembered as the last to press, so it answers for player 1 (deviceIdForPort). Only
             // a real pad node: a DualSense's touchpad node is not where its motors are.
-            if (deviceId >= 0 && slots[0] != deviceId) {
+            if (deviceId >= 0) {
                 val src = runCatching { InputDevice.getDevice(deviceId)?.sources }.getOrNull() ?: 0
                 if ((src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                     (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                ) slots[0] = deviceId
+                ) {
+                    val canonical = identityOf(deviceId).deviceId
+                    if (slots[0] != canonical) {
+                        slots[0] = canonical
+                        syncSourceBindings()
+                    }
+                }
             }
             return 0
         }
@@ -413,16 +635,14 @@ object PadRouter {
             return port
         }
         if (deviceId < 0) return 0
+        val pad = identityOf(deviceId)
+        // A Joy-Con pair's two halves share one Pad identity, so both resolve to its canonical
+        // device id and claim the same slot. Two distinct pads (Switch-mode clones included)
+        // have distinct identities and claim separate slots normally.
+        val canonical = pad.deviceId
         // Fast path: already-claimed nodes (no InputDevice lookup).
-        for (i in slots.indices) if (slots[i] == deviceId) return i
+        for (i in slots.indices) if (slots[i] == canonical) return i
         val dev = InputDevice.getDevice(deviceId)
-        // Nintendo Joy-Cons (vendor 0x057E) enumerate as TWO InputDevices — the L and R
-        // halves of ONE physical controller. Collapse BOTH onto Player 1 (port 0) so a
-        // pair drives a single PS2 pad instead of splitting across P1/P2 (which made a
-        // 1-player game respond to only one half, and a co-op game see two controllers).
-        // They never claim a slot, so onPlayer2Joined stays silent for a lone pair. Gated
-        // strictly on the Nintendo vendor id — every other controller keeps its routing.
-        if (dev?.vendorId == NINTENDO_VENDOR_ID) return 0
         // Only a real GAMEPAD/JOYSTICK node may claim a slot. One physical controller
         // (notably a DualSense over Bluetooth) enumerates as SEVERAL InputDevices — a
         // gamepad node PLUS a touchpad/mouse node. Gating claims to gamepad sources stops
@@ -436,14 +656,12 @@ object PadRouter {
         // the live assignment agrees with the pin. A pin into a multitap slot is ignored while
         // Multitap is off: that PS2 port is not armed, so routing there drops the pad's input
         // entirely -- worse than the press-order slot it would otherwise get.
-        val descriptor = dev?.descriptor
-        if (descriptor != null) {
-            pinned[descriptor]?.let { port ->
-                if (port < maxSlots) {
-                    slots[port] = deviceId
-                    if (port == 1 && !pad2Enabled) { pad2Enabled = true; onPlayer2Joined?.invoke() }
-                    return port
-                }
+        pinned[pad.key]?.let { port ->
+            if (port < maxSlots) {
+                slots[port] = canonical
+                if (port == 1 && !pad2Enabled) { pad2Enabled = true; onPlayer2Joined?.invoke() }
+                syncSourceBindings()
+                return port
             }
         }
         for (i in 0 until maxSlots) {
@@ -451,8 +669,9 @@ object PadRouter {
             // handing it to the next pad to press a button is what the pin exists to prevent.
             if (pinned.containsValue(i) || hasDirectUsbPad(i)) continue
             if (slots[i] == -1) {
-                slots[i] = deviceId
+                slots[i] = canonical
                 if (i == 1 && !pad2Enabled) { pad2Enabled = true; onPlayer2Joined?.invoke() }
+                syncSourceBindings()
                 return i
             }
         }

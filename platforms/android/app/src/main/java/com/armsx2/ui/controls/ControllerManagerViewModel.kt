@@ -58,8 +58,8 @@ class ControllerManagerViewModel(application: Application) : AndroidViewModel(ap
         refresh()
     }
 
-    fun setPin(descriptor: String, port: Int?) {
-        PadRouter.setPin(descriptor, port)
+    fun setPin(key: String, port: Int?) {
+        PadRouter.setPin(key, port)
         refresh()
     }
 

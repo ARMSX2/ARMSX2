@@ -157,17 +157,17 @@ private fun ControllerOptions(
                 SectionTitle(str("pad.section.controllers"), str("pad.assign.help"))
                 val slotCount = if (state.multitap) com.armsx2.input.PadRouter.MAX_PADS else 2
                 state.pads.forEach { pad ->
-                    val pinned = state.pins[pad.descriptor]
-                    Text(pad.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    val pinned = state.pins[pad.key]
+                    Text(pad.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
-                        val auto = { viewModel.setPin(pad.descriptor, null) }
-                        ChoiceRow(str("pad.assign.auto"), pinned == null, auto, Modifier.controllerFocusable("controls.pad.${pad.descriptor}.auto", RoundedCornerShape(14.dp), onConfirm = auto))
+                        val auto = { viewModel.setPin(pad.key, null) }
+                        ChoiceRow(str("pad.assign.auto"), pinned == null, auto, Modifier.controllerFocusable("controls.pad.${pad.key}.auto", RoundedCornerShape(14.dp), onConfirm = auto))
                         for (p in 0 until slotCount) {
-                            val pick = { viewModel.setPin(pad.descriptor, p) }
-                            ChoiceRow("P${p + 1}", pinned == p, pick, Modifier.controllerFocusable("controls.pad.${pad.descriptor}.p${p + 1}", RoundedCornerShape(14.dp), onConfirm = pick))
+                            val pick = { viewModel.setPin(pad.key, p) }
+                            ChoiceRow("P${p + 1}", pinned == p, pick, Modifier.controllerFocusable("controls.pad.${pad.key}.p${p + 1}", RoundedCornerShape(14.dp), onConfirm = pick))
                         }
                     }
                 }

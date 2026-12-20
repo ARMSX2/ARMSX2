@@ -5,6 +5,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <mutex>
+#include <string>
+#include <unordered_map>
 #include "PrecompiledHeader.h"
 #include "common/HostSys.h"
 #include "common/StringUtil.h"
@@ -1871,6 +1873,55 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setPadButtonForPort(JNIEnv *env, jclass cla
     // Local co-op: route to PS2 controller port 0 (P1) or 1 (P2). SetControllerState
     // ignores ports >= NUM_CONTROLLER_PORTS; a negative/unset port falls back to P1.
     applyPadButton(p_port < 0 ? 0u : static_cast<u32>(p_port), p_key, p_range, p_keyPressed);
+}
+
+// Distinct physical-controller source identifiers ("AndroidPad-0", "AndroidPad-1", ...) bound
+// to the PS2 port they drive. Two identical Bluetooth pads have the same name/VID/PID (and can
+// even collide on a descriptor), so the Kotlin identity layer hands each instance its own source
+// id through JNI; the native side keeps the source -> port binding and applies input through it.
+// This keeps the physical assignment authoritative on the path that reaches Pad::SetControllerState.
+static std::mutex s_pad_source_mutex;
+static std::unordered_map<std::string, u32> s_pad_source_ports;
+
+static std::string pad_source_from_jstring(JNIEnv* env, jstring p_source_id) {
+    if (!p_source_id) return std::string();
+    const char* utf = env->GetStringUTFChars(p_source_id, nullptr);
+    if (!utf) return std::string();
+    std::string source(utf);
+    env->ReleaseStringUTFChars(p_source_id, utf);
+    return source;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_bindPadSource(JNIEnv* env, jclass,
+                                                   jstring p_source_id, jint p_port) {
+    const std::string source = pad_source_from_jstring(env, p_source_id);
+    if (source.empty()) return;
+    std::lock_guard<std::mutex> lk(s_pad_source_mutex);
+    s_pad_source_ports[source] = p_port < 0 ? 0u : static_cast<u32>(p_port);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_unbindPadSource(JNIEnv* env, jclass, jstring p_source_id) {
+    const std::string source = pad_source_from_jstring(env, p_source_id);
+    if (source.empty()) return;
+    std::lock_guard<std::mutex> lk(s_pad_source_mutex);
+    s_pad_source_ports.erase(source);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_setPadButtonForSource(JNIEnv* env, jclass,
+                                                           jstring p_source_id, jint p_port,
+                                                           jint p_key, jint p_range,
+                                                           jboolean p_keyPressed) {
+    u32 port = p_port < 0 ? 0u : static_cast<u32>(p_port);
+    const std::string source = pad_source_from_jstring(env, p_source_id);
+    if (!source.empty()) {
+        std::lock_guard<std::mutex> lk(s_pad_source_mutex);
+        const auto it = s_pad_source_ports.find(source);
+        if (it != s_pad_source_ports.end()) port = it->second;
+    }
+    applyPadButton(port, p_key, p_range, p_keyPressed);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -641,6 +641,16 @@ public class NativeApp {
 	/** Local co-op: like setPadButton but routes to PS2 controller port 0 (Player 1)
 	 *  or 1 (Player 2). The plain setPadButton above stays port-0 for touch controls. */
 	public static native void setPadButtonForPort(int port, int index, int range, boolean iskeypressed);
+	/** Bind a distinct physical-controller source identifier (e.g. "AndroidPad-0" vs
+	 *  "AndroidPad-1") to the PS2 controller port it currently drives. Lets two identical
+	 *  Bluetooth pads keep separate native pad bindings instead of colliding on port 1. */
+	public static native void bindPadSource(String sourceId, int port);
+	/** Drop a departed controller's source -> port binding. */
+	public static native void unbindPadSource(String sourceId);
+	/** Like setPadButtonForPort, but resolves the port through the source's registered
+	 *  native binding first so events from identical Bluetooth pads can never bleed across
+	 *  each other's pads. [port] is the fallback when the source is not bound yet. */
+	public static native void setPadButtonForSource(String sourceId, int port, int index, int range, boolean iskeypressed);
 	/** Local co-op: hot-plug a 2nd DualShock2 into PS2 port 2 when a second physical
 	 *  controller joins. Idempotent; briefly parks the VM to rebuild the pad list. */
 	public static native void enablePad2();
