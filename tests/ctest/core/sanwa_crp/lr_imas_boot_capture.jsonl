@@ -1,0 +1,13 @@
+{"meta":{"date":"2026-07-19","game":"THE iDOLM@STER","mech":"C1231LR","source":"captured PCSX2x6 boot vs C++ imas fork (trace)"}}
+{"dir":"rx","hex":"02 06 20 00 00 00 03 25"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15"}
+{"dir":"rx","hex":"02 06 20 00 00 00 03 25"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15"}
+{"dir":"rx","hex":"02 06 20 00 00 00 03 25"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15"}

@@ -2169,18 +2169,31 @@ Pcsx2Config::AchievementsOptions::AchievementsOptions()
 	LBOverlays = true;
 }
 
+const char* Pcsx2Config::ArcadeOptions::CardReaderBackendNames[] = {"Native", "External", "Disabled", nullptr};
+
 void Pcsx2Config::ArcadeOptions::LoadSave(SettingsWrapper& wrap)
 {
-	SettingsWrapSection("Arcade");
-	SettingsWrapEntry(ATAVerboseReads);
-	SettingsWrapEntry(RAMVerboseReads);
-	SettingsWrapEntry(SRAMVerboseReads);
-	SettingsWrapEntry(UARTVerbose);
+	{
+		SettingsWrapSection("Arcade");
+		SettingsWrapEntry(ATAVerboseReads);
+		SettingsWrapEntry(RAMVerboseReads);
+		SettingsWrapEntry(SRAMVerboseReads);
+		SettingsWrapEntry(UARTVerbose);
+	}
+	{
+		SettingsWrapSection("CardReader");
+		SettingsWrapEnumEx(CardReaderBackend, "Backend", CardReaderBackendNames);
+		SettingsWrapEntryEx(CardReaderPipe, "Pipe");
+		SettingsWrapEntryEx(CardReaderFolder, "Folder");
+		SettingsWrapEntryEx(CardReaderKeepOriginal, "KeepOriginalBin");
+	}
 }
 
 bool Pcsx2Config::ArcadeOptions::operator==(const ArcadeOptions& right) const
 {
-	return OpEqu(ATAVerboseReads) && OpEqu(RAMVerboseReads) && OpEqu(SRAMVerboseReads) && OpEqu(UARTVerbose);
+	return OpEqu(ATAVerboseReads) && OpEqu(RAMVerboseReads) && OpEqu(SRAMVerboseReads) && OpEqu(UARTVerbose) &&
+		   OpEqu(CardReaderBackend) && OpEqu(CardReaderPipe) && OpEqu(CardReaderFolder) &&
+		   OpEqu(CardReaderKeepOriginal);
 }
 
 bool Pcsx2Config::ArcadeOptions::operator!=(const ArcadeOptions& right) const

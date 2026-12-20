@@ -1,0 +1,14 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"event":"card","fill":"ABC"}
+{"event":"insert"}
+{"dir":"rx","hex":"05","note":"idle poll loads card"}
+{"dir":"tx","hex":"02 06 00 31 30 30 03 34"}
+{"dir":"rx","hex":"02 06 80 30 30 30 03 B5","note":"Eject"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 31 30 33 03 B7","note":"eject still pending"}
+{"dir":"rx","hex":"02 06 20 30 30 30 03 15","note":"status check interrupts; eject fires at receive"}
+{"effect":"write","tracks":"ABC","note":"the interrupted eject still flushes the card"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15","note":"card gone"}

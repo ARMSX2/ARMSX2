@@ -61,9 +61,12 @@
 #include "DEV9/ACATA.h"
 #include "DEV9/ACATAPI.h"
 #include "DEV9/ACCORE.h"
+#include "DEV9/ACCardReader.h"
 #include "DEV9/ACJV.h"
+#include "DEV9/ACMnFlash.h"
 #include "DEV9/ACRAM.h"
 #include "DEV9/ACSRAM.h"
+#include "DEV9/ACUART.h"
 
 #include "common/ARCADE.h"
 #include "common/Console.h"
@@ -262,6 +265,7 @@ static std::string s_arcade_gameid;
 static std::string s_arcade_title;
 static std::string s_arcade_dongle; // memory card file in slot 1: the game's security dongle
 static std::string s_arcade_card;   // memory card file in slot 2, empty for none
+static std::string s_arcade_data_directory; // where the game's SRAM is; its flash image goes beside it
 static std::string s_arcade_bios;   // the BIOS (in the BIOS folder) the game runs on, empty to search at boot
 static std::string s_input_profile_name;
 static u32 s_frame_advance_count = 0;
@@ -597,6 +601,12 @@ bool VMManager::HasValidOrInitializingVM()
 {
 	const VMState state = s_state.load(std::memory_order_acquire);
 	return (state >= VMState::Initializing && state <= VMState::Resetting);
+}
+
+std::string VMManager::GetArcadeGameDataDirectory()
+{
+	std::unique_lock lock(s_info_mutex);
+	return s_arcade_data_directory;
 }
 
 std::string VMManager::GetDiscPath()
@@ -2168,10 +2178,14 @@ bool VMManager::OpenArcadeGame(const VMBootParameters& boot_params, Error* error
 		mode = JVS_MODE::STANDARD;
 	else if (jvsmode == "twinstick")
 		mode = JVS_MODE::TWINSTICK;
-	else if (jvsmode == "touch")
+	else if (jvsmode == "touch" || jvsmode == "touchscreen")
 		mode = JVS_MODE::TOUCH;
 	else
-		mode = JVS_MODE::DEFAULT;
+	{
+		// A jvsmode= this build doesn't know keeps the game's own I/O board (from PCSX2x6, Keropon).
+		Console.Warning("ACGAME: unknown jvsmode '%s', using the gameid's mode", jvsmode.c_str());
+		mode = ACJV::ResolveModeFromGameId(gameid);
+	}
 
 	std::string basedir(Path::GetDirectory(filename));
 	const std::string subdir = ini.GetStringValue("data", "subdir", gameid.c_str());
@@ -2297,6 +2311,12 @@ bool VMManager::OpenArcadeGame(const VMBootParameters& boot_params, Error* error
 	s_elf_override = elf;
 	EmuConfig.CurrentGameArgs = ini.GetStringValue("data", "args", "");
 	ACSRAM::filepath = sram;
+	// Tekken 5's board flash (only those games have one), beside the SRAM.
+	ACMnFlash::filepath = Path::Combine(Path::GetDirectory(sram), "mnflash.bin");
+	{
+		std::unique_lock lock(s_info_mutex);
+		s_arcade_data_directory = std::string(Path::GetDirectory(sram));
+	}
 
 	Console.WriteLn(Color_StrongGreen, fmt::format("Arcade game {} ({}): platform {}, media {}, JVS mode {}{}",
 		gameid, s_arcade_title, platform.empty() ? "246" : platform, media_name, static_cast<int>(mode),
@@ -2321,6 +2341,12 @@ void VMManager::CloseArcadeGame()
 	ACATAPI::Reset(); // the next game gets a fresh MODE SENSE page
 	ACRAM::Release();
 	ACSRAM::filepath = {};
+	ACMnFlash::filepath = {};
+	ACUART::SetupGameHandler({}); // unplug the card reader (closes an external reader pipe)
+	{
+		std::unique_lock lock(s_info_mutex);
+		s_arcade_data_directory = {};
+	}
 	ArcadeiLinkID = {};
 	PS2CLK = PS2CLK_DEFAULT;
 	PSXCLK = 36864000;
@@ -4768,6 +4794,8 @@ void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 		CheckForPatchConfigChanges(old_config);
 		SPU2::CheckForConfigChanges(old_config);
 		CheckForDEV9ConfigChanges(old_config);
+		if (Arcade::IsActive())
+			ACCardReader::CheckForConfigChanges(old_config);
 		CheckForMemoryCardConfigChanges(old_config);
 		USB::CheckForConfigChanges(old_config);
 	}

@@ -33,6 +33,7 @@
 #include "ACCORE.h"
 #include "ACDEV.h"
 #include "ACJV.h"
+#include "ACMnFlash.h"
 #include "ACRAM.h"
 #include "ACUART.h"
 #include "common/ARCADE.h"
@@ -215,6 +216,7 @@ s32 DEV9init()
 	DevCon.WriteLn("DEV9: DEV9init");
 
 	memset(&dev9, 0, sizeof(dev9));
+	ACUART::ResetTransmitState();
 	dev9.ata = new ATA();
 	DevCon.WriteLn("DEV9: DEV9init2");
 
@@ -1228,7 +1230,9 @@ static void ArcadeReadDMA8Mem(u32* pMem, int size)
 	else
 	{
 		const u32 dma_target = psxHu32(0x1410); // a DMA that targets ACRAM (0x14xxxxxx)
-		if ((dma_target & 0xFF000000) == 0x14000000)
+		if (ACMnFlash::IsDmaPort(dma_target)) // Tekken 5's NAND flash
+			ACMnFlash::DmaRead(reinterpret_cast<u8*>(pMem), size);
+		else if ((dma_target & 0xFF000000) == 0x14000000)
 			ACRAM::DmaRead(pMem, size, ACRAM::BankFromDmaTarget(dma_target));
 		else
 			Console.Error("DEV9: arcade DMA read of 0x%-8X bytes with no transfer pending (%d)", size, ACCORE::DMA::PendTrasnfType);
@@ -1286,6 +1290,12 @@ void DEV9writeDMA8Mem(u32* pMem, int size)
 			return;
 		}
 		const u32 dma_target = psxHu32(0x1410);
+		if (ACMnFlash::IsDmaPort(dma_target))
+		{
+			ACMnFlash::DmaWrite(reinterpret_cast<const u8*>(pMem), size);
+			psxDMA8Interrupt();
+			return;
+		}
 		if ((dma_target & 0xFF000000) == 0x14000000)
 		{
 			ACRAM::DmaWrite(pMem, size, ACRAM::BankFromDmaTarget(dma_target));
@@ -1323,8 +1333,7 @@ void DEV9async(u32 cycles)
 	if (Arcade::IsActive())
 	{
 		// An arcade board's drive-board UART and its JVS I/O frame tick here instead (PCSX2x6).
-		if (ACUART::s_device)
-			ACUART::s_device->Tick(cycles);
+		ACUART::Tick(cycles);
 		ACJV::UpdateFcaFrame();
 		return;
 	}

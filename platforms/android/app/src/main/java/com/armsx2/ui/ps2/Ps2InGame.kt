@@ -246,6 +246,11 @@ internal fun Ps2InGameMenu() {
         })
         rows["bugReport"] = listOf(Ps2Node.Action("ingame.report", reportWord) { com.armsx2.ui.bugreport.BugReportFlow.openInGame(context) })
         for (a in arcade) rows[a.key.removePrefix("pause.action.")] = listOf(a)
+        com.armsx2.arcade.ArcadeCards.ps2Node(
+            ask = { title, message, yes -> c.ask("$title\n$message", yes = I18n.get("action.delete"), onYes = yes) },
+            notify = { Ps2Notices.show(it, long = true) },
+            done = { key -> if (c.levels.lastOrNull()?.node?.key == key) c.closeTo(c.levels.size - 1) },
+        )?.let { rows["arcadeCards"] = listOf(it) }
         rows["close"] = listOf(Ps2Node.Action("ingame.close", closeWord, sub = title) { c.ask("$closeAsk?\n$title", yes = closeWord) { MainActivityRuntime.closeGame() } })
         rows["card.saveSlots"] = listOf(saveNode, loadNode)
         rows["card.onScreen"] = listOf(onScreen)

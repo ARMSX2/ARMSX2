@@ -1,0 +1,26 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"event":"card","fill":"ABC"}
+{"event":"insert"}
+{"dir":"rx","hex":"02 4E 53 30 30 30 30 30 31 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 03 45","note":"WriteData2 T2"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 53 31 30 33 03 64","note":"card loads on first poll"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 53 31 30 33 03 64","note":"track replaced"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 53 31 30 33 03 64"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 53 31 30 30 03 67","note":"complete; disk write deferred to eject"}
+{"dir":"rx","hex":"02 06 80 30 30 30 03 B5","note":"Eject flushes"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 31 30 33 03 B7"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 31 30 33 03 B7"}
+{"dir":"rx","hex":"05"}
+{"effect":"write","tracks":"AZC","note":"THE assertion this transcript was missing: track 2 holds the 5A write, tracks 1 and 3 survive untouched"}
+{"dir":"tx","hex":"02 06 80 34 30 33 03 B2"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 30 30 33 03 B6"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 80 30 30 30 03 B5"}

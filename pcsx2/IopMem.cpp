@@ -9,6 +9,8 @@
 #include "DEV9/DEV9.h"
 #include "DEV9/ACATA.h"
 #include "DEV9/ACCORE.h"
+#include "DEV9/ACCardReader.h"
+#include "DEV9/ACMnFlash.h"
 #include "DEV9/ACJV.h"
 #include "DEV9/ACRAM.h"
 #include "DEV9/ACSRAM.h"
@@ -159,10 +161,14 @@ static bool ArcadeRead8(u32 mem, u32 t, u8* out)
 {
 	if (t == ACSRAM_RANGE)
 		*out = static_cast<u8>(ACSRAM::Read16(mem));
+	else if (ACMnFlash::IsRange(mem)) // Tekken 5's NAND flash, inside the ACRAM window
+		*out = ACMnFlash::Read8(mem);
 	else if ((t & 0xFF00) == ACRAM_RANGE)
 		*out = ArcadeByteOf(mem, ACRAM::Read16(mem & ~1));
 	else if ((t & 0xFF00) == ACATA_RANGE)
 		*out = ArcadeByteOf(mem, ACATA::read16(mem & ~1));
+	else if (ACCardReader::IsPortRange(mem)) // Namco IC card sensor/latch port
+		*out = ArcadeByteOf(mem, ACCardReader::PortRead16(mem & ~1));
 	else if (t == ACJV_RANGE)
 		*out = ArcadeByteOf(mem, ACJV::Read16(mem & ~1));
 	else if (t == 0x1241)
@@ -176,10 +182,14 @@ static bool ArcadeRead16(u32 mem, u32 t, u16* out)
 {
 	if (t == 0x1241)
 		*out = IS_ACUART_RANGE(mem) ? ACUART::Read16(mem) : ACCORE::Read16(mem);
+	else if (ACCardReader::IsPortRange(mem))
+		*out = ACCardReader::PortRead16(mem);
 	else if (t == ACJV_RANGE)
 		*out = ACJV::Read16(mem);
 	else if (t == ACSRAM_RANGE)
 		*out = ACSRAM::Read16(mem);
+	else if (ACMnFlash::IsRange(mem))
+		*out = ACMnFlash::Read8(mem);
 	else if ((t & 0xFF00) == ACRAM_RANGE)
 		*out = ACRAM::Read16(mem);
 	else if ((t & 0xFF00) == ACATA_RANGE)
@@ -191,7 +201,9 @@ static bool ArcadeRead16(u32 mem, u32 t, u16* out)
 
 static bool ArcadeWrite8(u32 mem, u32 t, u8 value)
 {
-	if ((t & 0xFF00) == ACRAM_RANGE)
+	if (ACMnFlash::IsRange(mem))
+		ACMnFlash::Write8(mem, value);
+	else if ((t & 0xFF00) == ACRAM_RANGE)
 		ACRAM::Write16(mem & ~1, ArcadeMergeByte(mem, ACRAM::Read16(mem & ~1), value));
 	else if ((t & 0xFF00) == ACATA_RANGE)
 		ACATA::write16(mem & ~1, ArcadeMergeByte(mem, ACATA::read16(mem & ~1), value));
@@ -216,6 +228,8 @@ static bool ArcadeWrite16(u32 mem, u32 t, u16 value)
 		if (ACJV::enabled)
 			ACJV::Write16(mem, value);
 	}
+	else if (ACMnFlash::IsRange(mem))
+		ACMnFlash::Write8(mem, static_cast<u8>(value));
 	else if ((t & 0xFF00) == ACRAM_RANGE)
 		ACRAM::Write16(mem, value);
 	else if (t == ACSRAM_RANGE)
@@ -227,6 +241,8 @@ static bool ArcadeWrite16(u32 mem, u32 t, u16 value)
 		else
 			ACCORE::Write16(mem, value);
 	}
+	else if (ACCardReader::IsPortRange(mem))
+		ACCardReader::PortWrite16(mem, value);
 	else if ((t & 0xFF00) == 0x1300)
 		ACCORE::Interrupt(mem, value);
 	else

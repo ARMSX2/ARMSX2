@@ -1,0 +1,19 @@
+{"meta":{"date":"2026-07-18","game":"synthetic","mech":"C1231LR","source":"spec-derived (PROTOCOL.md §6 + CardIo.cpp)"}}
+{"dir":"rx","hex":"05","note":"poll at boot"}
+{"dir":"tx","hex":"02 06 00 30 30 30 03 35","note":"NO_JOB, no card"}
+{"dir":"rx","hex":"02 07 10 30 30 30 30 03 14","note":"Initialize standard"}
+{"dir":"tx","hex":"06","note":"ACK"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 10 30 30 30 03 25","note":"immediate complete"}
+{"dir":"rx","hex":"02 06 20 30 30 30 03 15","note":"Read Status"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 06 20 30 30 30 03 15"}
+{"dir":"rx","hex":"02 06 F0 30 30 30 03 C5","note":"Get Version"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 26 F0 30 30 30 41 50 3A 53 31 32 33 34 2D 35 36 37 38 2C 4F 53 3A 53 39 30 31 32 2D 33 34 35 36 2C 30 30 30 30 03 EE","note":"version string"}
+{"dir":"rx","hex":"02 06 F1 30 30 30 03 C4","note":"Get RTC"}
+{"dir":"tx","hex":"06"}
+{"dir":"rx","hex":"05"}
+{"dir":"tx","hex":"02 12 F1 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 03 D0","note":"12 RTC bytes + sum masked","skip":[6,7,8,9,10,11,12,13,14,15,16,17,19]}

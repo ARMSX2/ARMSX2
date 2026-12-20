@@ -247,6 +247,8 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
         }
     })
 
+    com.armsx2.arcade.ArcadeCards.Panel()
+
     state.pendingHardcore?.let { enabling ->
         androidx.compose.runtime.DisposableEffect(Unit) {
             com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.POPUP_OPEN)
@@ -2154,6 +2156,12 @@ private fun arcadeActions(viewModel: EmulationMenuViewModel): List<MenuAction> {
             com.armsx2.arcade.Arcade.toggleTest()
             viewModel.resume()
         },
+    ) + (
+        // The cabinet's card reader, for a game that has one: the cards panel, over the menu.
+        if (com.armsx2.arcade.ArcadeCards.info() == null) emptyList()
+        else listOf(MenuAction(str("arcade.cards"), str("arcade.cards.detail"), "▭", null, key = "arcadeCards") {
+            com.armsx2.arcade.ArcadeCards.open.value = true
+        })
     )
 }
 
@@ -2828,4 +2836,4 @@ internal fun Ps2PauseTab(tab: EmulationMenuTab, viewModel: EmulationMenuViewMode
 /** The arcade cabinet's buttons (coins, Service, Test) as PS2 Mode items, for an arcade game. */
 @Composable
 internal fun ps2ArcadeActions(viewModel: EmulationMenuViewModel): List<com.armsx2.ui.ps2.Ps2Node> =
-    arcadeActions(viewModel).map { a -> com.armsx2.ui.ps2.Ps2Node.Action("pause.action.${a.key}", a.title, description = a.detail) { a.action() } }
+    arcadeActions(viewModel).filter { it.key != "arcadeCards" }.map { a -> com.armsx2.ui.ps2.Ps2Node.Action("pause.action.${a.key}", a.title, description = a.detail) { a.action() } }

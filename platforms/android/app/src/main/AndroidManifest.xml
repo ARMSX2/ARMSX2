@@ -258,7 +258,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="discord-1531447040435814411" />
+                <data android:scheme="${discordAuthScheme}" />
             </intent-filter>
         </activity>
 

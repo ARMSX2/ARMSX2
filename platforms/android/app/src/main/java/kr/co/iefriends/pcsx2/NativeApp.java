@@ -368,6 +368,13 @@ public class NativeApp {
 
 	/** Flips the board's Test switch (the game's test menu). */
 	public static native void arcadeToggleTest();
+	/** The running arcade game's card reader, "" for none (fields in native-lib.cpp's arcadeCardInfo). */
+	public static native String arcadeCardInfo();
+	public static native String arcadeCardList();
+	public static native boolean arcadeCardInsert(int slot, String name);
+	public static native boolean arcadeCardEject(int slot);
+	public static native String arcadeCardCreate(String name, int region);
+	public static native boolean arcadeCardDelete(String name);
 
 	public static native boolean arcadeTestModeOn();
 
