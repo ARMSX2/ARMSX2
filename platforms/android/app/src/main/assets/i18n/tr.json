@@ -707,8 +707,6 @@
  "fixes.swThreadTileHeight.label": "SW Thread Tile Yüksekliği",
  "fixes.swThreads.desc": "Software renderer için ek işçi thread'leri. 0 = tek thread'li.",
  "fixes.swThreads.label": "SW Render Thread'leri",
- "fixes.syncToHostRefresh.desc": "Daha akıcı kaydırma için emülasyonu ekranınızın yenileme hızına göre ayarlar.",
- "fixes.syncToHostRefresh.label": "Host Yenilemeye Senkronla",
  "fixes.textureInsideRt.desc": "Render hedeflerinden örnekleyen efektlere yardımcı olur; render'ı değiştirebilir veya yavaşlatabilir.",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "Yatay doku koordinat ofseti. Bir oyun gerektirmedikçe 0.",

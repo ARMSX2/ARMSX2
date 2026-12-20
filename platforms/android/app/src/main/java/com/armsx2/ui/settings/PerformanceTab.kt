@@ -73,6 +73,13 @@ fun PerformanceTab(state: MutableState<Settings>) {
         }
         SettingsDivider()
         ToggleRow(
+            label = str("perf.panelSync.label"),
+            value = s.display.panelSync,
+            description = str("perf.panelSync.description"),
+            field = "panelSync",
+        ) { apply(s.copy(display = s.display.copy(panelSync = it))) }
+        SettingsDivider()
+        ToggleRow(
             label = str("perf.lowLatencyMode.label"),
             value = s.hwFixes.vsyncQueueSize == 0,
             description = str("perf.lowLatencyMode.description"),

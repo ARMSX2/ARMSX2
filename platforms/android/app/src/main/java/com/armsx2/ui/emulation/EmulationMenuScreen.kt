@@ -1487,9 +1487,6 @@ private fun GraphicsPane(state: EmulationMenuUiState, viewModel: EmulationMenuVi
     MenuSwitchRow(str("fixes.showOverscan.label"), settings.display.showOverscan, field = "showOverscan") {
         viewModel.updateSettings { current -> current.copy(display = current.display.copy(showOverscan = it)) }
     }
-    MenuSwitchRow(str("fixes.syncToHostRefresh.label"), settings.display.syncToHostRefresh, field = "syncToHostRefresh") {
-        viewModel.updateSettings { current -> current.copy(display = current.display.copy(syncToHostRefresh = it)) }
-    }
     // Side-by-side VR, here as well as in Settings so it can be set up against the game itself.
     MenuSwitchRow(str("renderer.vr.label"), settings.output.vrSideBySide, field = "vrSideBySide") {
         viewModel.updateSettings { current -> current.copy(output = current.output.copy(vrSideBySide = it)) }
@@ -1550,6 +1547,9 @@ private fun PerformancePane(viewModel: EmulationMenuViewModel) {
         MenuSwitchRow(str("perf.dynamicPacing.label"), settings.cpu.dynamicPacing, description = str("perf.dynamicPacing.description"), field = "dynamicPacing") {
             viewModel.updateSettings { current -> current.copy(cpu = current.cpu.copy(dynamicPacing = it)) }
         }
+    }
+    MenuSwitchRow(str("perf.panelSync.label"), settings.display.panelSync, description = str("perf.panelSync.description"), field = "panelSync") {
+        viewModel.updateSettings { current -> current.copy(display = current.display.copy(panelSync = it)) }
     }
     SectionCard(str("perf.speedLimit.label"), field = "nominalSpeedPercent") {
         Row(verticalAlignment = Alignment.CenterVertically) {

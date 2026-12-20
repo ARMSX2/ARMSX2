@@ -708,8 +708,6 @@
  "fixes.swThreadTileHeight.label": "SW 线程图块高度",
  "fixes.swThreads.desc": "软件渲染器的额外工作线程。0 = 单线程。",
  "fixes.swThreads.label": "SW 渲染线程",
- "fixes.syncToHostRefresh.desc": "将模拟节奏对齐到屏幕刷新率，滚动更平滑。",
- "fixes.syncToHostRefresh.label": "同步到主机刷新",
  "fixes.textureInsideRt.desc": "帮助从渲染目标采样的效果；可能改变或拖慢渲染。",
  "fixes.textureInsideRt.label": "渲染目标内纹理",
  "fixes.textureOffsetX.desc": "水平纹理坐标偏移。除非游戏需要否则为 0。",

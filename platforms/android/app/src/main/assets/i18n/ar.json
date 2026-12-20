@@ -707,8 +707,6 @@
  "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
  "fixes.swThreads.desc": "خيوط عاملة إضافية لـ Software renderer. 0 = خيط واحد.",
  "fixes.swThreads.label": "SW Rendering Threads",
- "fixes.syncToHostRefresh.desc": "يضبط المحاكاة على معدل تحديث شاشتك لتمرير أكثر سلاسة.",
- "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
  "fixes.textureInsideRt.desc": "يساعد التأثيرات التي تعتمد على render targets؛ قد يغيّر أو يبطئ الرسم.",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "إزاحة أفقية لإحداثيات النقش. 0 ما لم تحتجها لعبة.",

@@ -564,8 +564,6 @@
  "fixes.swThreadTileHeight.label": "SW-Thread-Kachelhöhe",
  "fixes.swThreads.desc": "Zusätzliche Worker-Threads für den Software-Renderer. 0 = Single-Threaded.",
  "fixes.swThreads.label": "SW-Render-Threads",
- "fixes.syncToHostRefresh.desc": "Taktet die Emulation auf die Bildwiederholrate des Displays für flüssigeres Scrolling.",
- "fixes.syncToHostRefresh.label": "Mit Display-Refresh synchronisieren",
  "fixes.textureInsideRt.desc": "Hilft Effekten, die aus Rendertargets lesen; kann das Rendering verändern oder verlangsamen.",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "Horizontaler Texturkoordinaten-Offset. 0, sofern ein Spiel nichts anderes braucht.",

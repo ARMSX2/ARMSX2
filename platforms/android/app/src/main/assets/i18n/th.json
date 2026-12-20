@@ -707,8 +707,6 @@
  "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
  "fixes.swThreads.desc": "เธรดทำงานเพิ่มสำหรับ software renderer 0 = เธรดเดียว",
  "fixes.swThreads.label": "SW Rendering Threads",
- "fixes.syncToHostRefresh.desc": "ปรับจังหวะการจำลองให้ตรง refresh rate จอเพื่อการเลื่อนที่ลื่นขึ้น",
- "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
  "fixes.textureInsideRt.desc": "ช่วยเอฟเฟกต์ที่ sample จาก render target อาจเปลี่ยนหรือทำให้เรนเดอร์ช้าลง",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "ออฟเซ็ตพิกัด texture แนวนอน 0 เว้นแต่เกมต้องการ",

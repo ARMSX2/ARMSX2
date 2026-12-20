@@ -702,8 +702,6 @@
   "fixes.swThreadTileHeight.label": "Hauteur de tuile par thread SW",
   "fixes.swThreads.desc": "Threads de travail supplémentaires pour le renderer Software. 0 = mono-thread.",
   "fixes.swThreads.label": "Threads de rendu SW",
-  "fixes.syncToHostRefresh.desc": "Cadence l'émulation sur le taux de rafraîchissement de votre écran pour un défilement plus fluide.",
-  "fixes.syncToHostRefresh.label": "Sync au rafraîchissement hôte",
   "fixes.textureInsideRt.desc": "Aide les effets qui échantillonnent depuis les cibles de rendu ; peut altérer ou ralentir le rendu.",
   "fixes.textureInsideRt.label": "Texture Inside RT",
   "fixes.textureOffsetX.desc": "Décalage horizontal des coordonnées de texture. 0 sauf si un jeu en a besoin.",

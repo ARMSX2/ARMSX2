@@ -707,8 +707,6 @@
   "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
   "fixes.swThreads.desc": "Số luồng phụ cho renderer Software. 0 = đơn luồng.",
   "fixes.swThreads.label": "SW Rendering Threads",
-  "fixes.syncToHostRefresh.desc": "Điều tiết giả lập theo tần số quét màn hình để cuộn mượt hơn.",
-  "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
   "fixes.textureInsideRt.desc": "Giúp các hiệu ứng lấy mẫu từ render target; có thể thay đổi hoặc làm chậm dựng hình.",
   "fixes.textureInsideRt.label": "Texture Inside RT",
   "fixes.textureOffsetX.desc": "Độ lệch tọa độ texture theo chiều ngang. Để 0 trừ khi game cần.",

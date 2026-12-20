@@ -872,6 +872,7 @@ bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
 	return (
 		OpEqu(SynchronousMTGS) &&
 		OpEqu(VsyncQueueSize) &&
+		OpEqu(PanelSync) &&
 
 		OpEqu(FramerateNTSC) &&
 		OpEqu(FrameratePAL) &&
@@ -1061,6 +1062,9 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(ExtendedUpscalingMultipliers);
 
 	SettingsWrapEntry(VsyncQueueSize);
+#ifdef __ANDROID__
+	SettingsWrapEntry(PanelSync);
+#endif
 
 	SettingsWrapEntry(FramerateNTSC);
 	SettingsWrapEntry(FrameratePAL);

@@ -25,7 +25,7 @@ import org.json.JSONObject
 internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = mapOf(
     // PerformanceTab.kt
     SettingsCategory.Performance to listOf(
-        "autoTune", "dynamicEeCycleRate", "dynamicPacing",
+        "autoTune", "dynamicEeCycleRate", "dynamicPacing", "panelSync",
         "eeClampMode", "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode",
         "fastCDVD", "fpsLimit", "frameSkip", "framerateNtsc", "frameratePal",
         "hwScaler", "intcStat", "iopThreadChoice", "iopThreadLag", "vu1ThreadChoice", "vuAot", "nominalSpeedPercent", "screenResOverride", "skipDuplicateFrames", "vu0RoundMode",
@@ -91,7 +91,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
         "nativeScaling", "overrideTextureBarriers", "preloadFrameData", "readTargetsWhenClosing",
         "roundSprite", "screenOffsets", "showOverscan", "skipDrawEnd", "skipDrawStart",
         "spinCpuReadbacks", "spinGpuReadbacks", "swThreads", "swThreadsHeight",
-        "syncToHostRefresh", "textureInsideRt", "textureOffsetX", "textureOffsetY",
+        "textureInsideRt", "textureOffsetX", "textureOffsetY",
         "unscaledPaletteDraw", "useBlitSwapChain",
         // Not a Settings field: the game database entries switched off for this game, which the
         // Fixes tab lists. Resetting the tab turns them back on. Global scope never has it.

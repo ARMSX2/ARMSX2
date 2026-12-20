@@ -707,8 +707,6 @@
   "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
   "fixes.swThreads.desc": "Thread pekerja ekstra untuk renderer Software. 0 = single-threaded.",
   "fixes.swThreads.label": "SW Rendering Threads",
-  "fixes.syncToHostRefresh.desc": "Menyelaraskan emulasi ke refresh rate layar Anda untuk scrolling lebih mulus.",
-  "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
   "fixes.textureInsideRt.desc": "Membantu efek yang mengambil dari render target; bisa mengubah atau memperlambat rendering.",
   "fixes.textureInsideRt.label": "Texture Inside RT",
   "fixes.textureOffsetX.desc": "Offset koordinat tekstur horizontal. 0 kecuali game membutuhkannya.",

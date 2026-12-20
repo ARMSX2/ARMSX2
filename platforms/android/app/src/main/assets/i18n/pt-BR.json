@@ -249,8 +249,6 @@
  "fixes.swThreadTileHeight.label": "Altura de Tile por Thread (SW)",
  "fixes.swThreads.desc": "Threads de trabalho extras para o renderizador Software. 0 = thread única.",
  "fixes.swThreads.label": "Threads de Renderização (SW)",
- "fixes.syncToHostRefresh.desc": "Ajusta o ritmo da emulação à taxa de atualização da sua tela para rolagem mais suave.",
- "fixes.syncToHostRefresh.label": "Sincronizar com Atualização do Host",
  "fixes.textureInsideRt.desc": "Ajuda efeitos que amostram render targets; pode alterar ou deixar a renderização mais lenta.",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "Offset horizontal de coordenada de textura. 0, a menos que um jogo precise.",

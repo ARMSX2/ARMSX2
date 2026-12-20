@@ -414,8 +414,9 @@ data class DisplaySettings(
     val antiBlur: Boolean = true,
     /** EmuCore/GS/disable_interlace_offset — disable interlace offset. Default off. */
     val disableInterlaceOffset: Boolean = false,
-    /** EmuCore/GS/SyncToHostRefreshRate — pace emulation to the host refresh. Default off. */
-    val syncToHostRefresh: Boolean = false,
+    /** EmuCore/GS/PanelSync — time the game to the screen's refresh. Default on. Replaces
+     *  EmuCore/GS/SyncToHostRefreshRate, which Android no longer uses. */
+    val panelSync: Boolean = true,
     /** EmuCore/GS/DisableFramebufferFetch — disable the framebuffer-fetch path. Default off. */
     val disableFramebufferFetch: Boolean = false,
     /** EmuCore/GS/DisableSwapChainPreRotation — leave the screen's rotation to the compositor instead
@@ -1450,7 +1451,8 @@ data class Settings(
                 showOverscan = boolAt("EmuCore/GS/pcrtc_overscan") ?: this.display.showOverscan,
                 antiBlur = boolAt("EmuCore/GS/pcrtc_antiblur") ?: this.display.antiBlur,
                 disableInterlaceOffset = boolAt("EmuCore/GS/disable_interlace_offset") ?: this.display.disableInterlaceOffset,
-                syncToHostRefresh = boolAt("EmuCore/GS/SyncToHostRefreshRate") ?: this.display.syncToHostRefresh,
+                panelSync = boolAt("EmuCore/GS/PanelSync") ?: boolAt("EmuCore/GS/SyncToHostRefreshRate")?.not()
+                    ?: this.display.panelSync,
                 disableFramebufferFetch = boolAt("EmuCore/GS/DisableFramebufferFetch") ?: this.display.disableFramebufferFetch,
                 disableSwapChainPreRotation = boolAt("EmuCore/GS/DisableSwapChainPreRotation") ?: this.display.disableSwapChainPreRotation,
                 hwRov = boolAt("EmuCore/GS/HWROV") ?: this.display.hwRov,
@@ -1893,7 +1895,7 @@ data class Settings(
         put("EmuCore/GS", "pcrtc_overscan", "bool", display.showOverscan.toString())
         put("EmuCore/GS", "pcrtc_antiblur", "bool", display.antiBlur.toString())
         put("EmuCore/GS", "disable_interlace_offset", "bool", display.disableInterlaceOffset.toString())
-        put("EmuCore/GS", "SyncToHostRefreshRate", "bool", display.syncToHostRefresh.toString())
+        put("EmuCore/GS", "PanelSync", "bool", display.panelSync.toString())
         put("EmuCore/GS", "DisableFramebufferFetch", "bool", display.disableFramebufferFetch.toString())
         put("EmuCore/GS", "DisableSwapChainPreRotation", "bool", display.disableSwapChainPreRotation.toString())
         put("EmuCore/GS", "HWROV", "bool", display.hwRov.toString())
@@ -2102,7 +2104,7 @@ data class Settings(
         put("showOverscan", display.showOverscan)
         put("antiBlur", display.antiBlur)
         put("disableInterlaceOffset", display.disableInterlaceOffset)
-        put("syncToHostRefresh", display.syncToHostRefresh)
+        put("panelSync", display.panelSync)
         put("disableFramebufferFetch", display.disableFramebufferFetch)
         put("disableSwapChainPreRotation", display.disableSwapChainPreRotation)
         put("hwRov", display.hwRov)
@@ -2474,7 +2476,7 @@ data class Settings(
                     showOverscan = json.optBoolean("showOverscan", def.display.showOverscan),
                     antiBlur = json.optBoolean("antiBlur", def.display.antiBlur),
                     disableInterlaceOffset = json.optBoolean("disableInterlaceOffset", def.display.disableInterlaceOffset),
-                    syncToHostRefresh = json.optBoolean("syncToHostRefresh", def.display.syncToHostRefresh),
+                    panelSync = json.optBoolean("panelSync", def.display.panelSync),
                     disableFramebufferFetch = json.optBoolean("disableFramebufferFetch", def.display.disableFramebufferFetch),
                     disableSwapChainPreRotation = json.optBoolean("disableSwapChainPreRotation", def.display.disableSwapChainPreRotation),
                     hwRov = json.optBoolean("hwRov", def.display.hwRov),
@@ -2782,7 +2784,7 @@ data class Settings(
             if (current.display.showOverscan         != base.display.showOverscan)         j.put("showOverscan", current.display.showOverscan)
             if (current.display.antiBlur             != base.display.antiBlur)             j.put("antiBlur", current.display.antiBlur)
             if (current.display.disableInterlaceOffset != base.display.disableInterlaceOffset) j.put("disableInterlaceOffset", current.display.disableInterlaceOffset)
-            if (current.display.syncToHostRefresh    != base.display.syncToHostRefresh)    j.put("syncToHostRefresh", current.display.syncToHostRefresh)
+            if (current.display.panelSync            != base.display.panelSync)            j.put("panelSync", current.display.panelSync)
             if (current.display.disableFramebufferFetch != base.display.disableFramebufferFetch) j.put("disableFramebufferFetch", current.display.disableFramebufferFetch)
             if (current.display.disableSwapChainPreRotation != base.display.disableSwapChainPreRotation) j.put("disableSwapChainPreRotation", current.display.disableSwapChainPreRotation)
             if (current.display.hwRov != base.display.hwRov) j.put("hwRov", current.display.hwRov)
@@ -3078,7 +3080,7 @@ data class Settings(
                 showOverscan = if (overrides.has("showOverscan")) overrides.getBoolean("showOverscan") else base.display.showOverscan,
                 antiBlur = if (overrides.has("antiBlur")) overrides.getBoolean("antiBlur") else base.display.antiBlur,
                 disableInterlaceOffset = if (overrides.has("disableInterlaceOffset")) overrides.getBoolean("disableInterlaceOffset") else base.display.disableInterlaceOffset,
-                syncToHostRefresh = if (overrides.has("syncToHostRefresh")) overrides.getBoolean("syncToHostRefresh") else base.display.syncToHostRefresh,
+                panelSync = if (overrides.has("panelSync")) overrides.getBoolean("panelSync") else base.display.panelSync,
                 disableFramebufferFetch = if (overrides.has("disableFramebufferFetch")) overrides.getBoolean("disableFramebufferFetch") else base.display.disableFramebufferFetch,
                 disableSwapChainPreRotation = if (overrides.has("disableSwapChainPreRotation")) overrides.getBoolean("disableSwapChainPreRotation") else base.display.disableSwapChainPreRotation,
                 hwRov = if (overrides.has("hwRov")) overrides.getBoolean("hwRov") else base.display.hwRov,

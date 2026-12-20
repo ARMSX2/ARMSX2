@@ -707,8 +707,6 @@
  "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
  "fixes.swThreads.desc": "소프트웨어 렌더러용 추가 워커 스레드입니다. 0 = 단일 스레드.",
  "fixes.swThreads.label": "SW Rendering Threads",
- "fixes.syncToHostRefresh.desc": "에뮬레이션을 화면 주사율에 맞춰 더 부드러운 스크롤을 만듭니다.",
- "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
  "fixes.textureInsideRt.desc": "렌더 타겟에서 샘플링하는 효과를 돕지만, 렌더링을 바꾸거나 느리게 할 수 있습니다.",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "가로 텍스처 좌표 오프셋입니다. 게임에 필요하지 않으면 0으로 두세요.",

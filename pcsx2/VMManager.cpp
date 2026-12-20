@@ -481,7 +481,7 @@ namespace PanelSync
 	{
 		const auto& gs = EmuConfig.GS;
 		return VMManager::GetState() == VMState::Running && s_limiter_mode == LimiterModeType::Nominal &&
-			s_target_speed == 1.0f && !s_target_speed_synced_to_host && !EmuConfig.EmulationSpeed.SyncToHostRefreshRate &&
+			s_target_speed == 1.0f && gs.PanelSync && !s_target_speed_synced_to_host &&
 			!VMManager::IsUsingVSyncForTiming() && !gs.LsfgEnabled && gs.VsyncQueueSize > 0 &&
 			(gs.Renderer == GSRendererType::VK || gs.Renderer == GSRendererType::Auto) &&
 			!GSGetManualFrameSkip() && !GSGetMaxPresentInterval() &&
@@ -1155,6 +1155,8 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	// Android chooses presentation automatically. Ignore old VSync choices in
 	// both the base and game layers, including legacy CRC-only game files.
 	EmuConfig.GS.VsyncEnable = false;
+	// Panel Sync replaces it there; it retimed the game to the host refresh.
+	EmuConfig.EmulationSpeed.SyncToHostRefreshRate = false;
 #endif
 
 	// A game file's UserHackOverrides replaces the base mask outright, and the

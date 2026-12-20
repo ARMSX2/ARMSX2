@@ -765,8 +765,6 @@
   "fixes.swThreadTileHeight.label": "Bilindahiya Tile Mijara SW",
   "fixes.swThreads.desc": "Mijarên karker ên zêde ji bo pêşkêşkara nermalavê. 0 = yek-têkilî.",
   "fixes.swThreads.label": "SW Rendering Threads",
-  "fixes.syncToHostRefresh.desc": "Ji bo gerokek nermtir, emûlasyonê bi rêjeya nûvekirina dîmendera we vedike.",
-  "fixes.syncToHostRefresh.label": "Bi Nûvekirina Hostê re hevdeng bikin",
   "fixes.textureInsideRt.desc": "Alîkariya bandorên ku ji armancên diyarkirî têne nimûne dike; dikare renderkirinê biguherîne an hêdî bike.",
   "fixes.textureInsideRt.label": "Texture Hundir RT",
   "fixes.textureOffsetX.desc": "Tevnhev-koordînat a asayî. 0 heya ku lîstikek jê re hewce neke.",

@@ -708,8 +708,6 @@
  "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
  "fixes.swThreads.desc": "Software 渲染器的額外工作執行緒。0 = 單執行緒。",
  "fixes.swThreads.label": "SW 渲染執行緒",
- "fixes.syncToHostRefresh.desc": "將模擬節奏對齊螢幕更新率，使捲動更順暢。",
- "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
  "fixes.textureInsideRt.desc": "協助從 render target 取樣的效果；可能改變或拖慢渲染。",
  "fixes.textureInsideRt.label": "Texture Inside RT",
  "fixes.textureOffsetX.desc": "紋理座標水平位移。除非遊戲需要，否則設為 0。",

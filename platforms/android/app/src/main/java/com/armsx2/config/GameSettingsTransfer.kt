@@ -188,7 +188,8 @@ object GameSettingsTransfer {
     /** [settings] as global settings, to lay over the ones in use. */
     fun checkGlobal(settings: JSONObject): Checked = check(settings, perGame = false)
 
-    private fun check(input: JSONObject, perGame: Boolean): Checked {
+    private fun check(stored: JSONObject, perGame: Boolean): Checked {
+        val input = withPanelSync(stored)
         val out = JSONObject()
         val skipped = LinkedHashMap<String, Skip>()
         for (key in input.keys()) {

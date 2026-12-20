@@ -80,13 +80,6 @@ fun FixesTab(state: MutableState<Settings>) {
         ) { apply(s.copy(display = s.display.copy(disableInterlaceOffset = it))) }
         SettingsDivider()
         ToggleRow(
-            str("fixes.syncToHostRefresh.label"),
-            s.display.syncToHostRefresh,
-            description = str("fixes.syncToHostRefresh.desc"),
-            field = "syncToHostRefresh",
-        ) { apply(s.copy(display = s.display.copy(syncToHostRefresh = it))) }
-        SettingsDivider()
-        ToggleRow(
             str("fixes.disableFramebufferFetch.label"),
             s.display.disableFramebufferFetch,
             description = str("fixes.disableFramebufferFetch.desc"),

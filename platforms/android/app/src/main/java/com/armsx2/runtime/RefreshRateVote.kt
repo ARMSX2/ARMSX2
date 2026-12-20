@@ -3,12 +3,22 @@
 
 package com.armsx2.runtime
 
+import com.armsx2.config.Settings
+
 /** One advisory request per display and guest video mode. Android may ignore the request. */
 internal class RefreshRateVote(private val request: (Float) -> Boolean) {
     companion object {
         // Match NativeApp.setFpsCap, which disables the cap at or within half a field per second of nominal.
         fun canPresentEveryField(guestHz: Float, fpsLimit: Int, frameSkip: Int): Boolean =
             frameSkip <= 0 && (fpsLimit <= 0 || fpsLimit >= guestHz.toDouble() - 0.5)
+
+        /** Whether the game's settings let the surface ask for a refresh rate at all. */
+        fun settingsAllow(settings: Settings, guestHz: Float): Boolean {
+            val limit = settings.frameLimit
+            return settings.output.renderer != "software" && !settings.graphics.lsfgEnabled &&
+                limit.frameLimitEnable && limit.nominalSpeedPercent == 100 &&
+                canPresentEveryField(guestHz, limit.fpsLimit, limit.frameSkip)
+        }
     }
 
     data class Mode(val width: Int, val height: Int, val hz: Float)

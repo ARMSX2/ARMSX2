@@ -262,12 +262,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
 
         val settingsKey = MainActivityRuntime.currentGame.value?.settingsKey
             ?: NativeApp.getGameSerial().takeIf { it.isNotBlank() }
-        val settings = ConfigStore.resolveForGame(settingsKey)
-        val limit = settings.frameLimit
-        return settings.output.renderer != "software" &&
-            !settings.graphics.lsfgEnabled && !settings.display.syncToHostRefresh &&
-            limit.frameLimitEnable && limit.nominalSpeedPercent == 100 &&
-            RefreshRateVote.canPresentEveryField(guestHz, limit.fpsLimit, limit.frameSkip)
+        return RefreshRateVote.settingsAllow(ConfigStore.resolveForGame(settingsKey), guestHz)
     }
 
     private fun reportActualDisplayRefreshRate() {

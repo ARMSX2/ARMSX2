@@ -707,8 +707,6 @@
   "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
   "fixes.swThreads.desc": "Softwareレンダラー用の追加ワーカースレッド。0 = シングルスレッド。",
   "fixes.swThreads.label": "SW Rendering Threads",
-  "fixes.syncToHostRefresh.desc": "画面のリフレッシュレートに合わせてエミュレーションを調整し、スクロールを滑らかにします。",
-  "fixes.syncToHostRefresh.label": "Sync To Host Refresh",
   "fixes.textureInsideRt.desc": "レンダーターゲットからサンプリングする効果に役立ちます。描画が変わる／遅くなることがあります。",
   "fixes.textureInsideRt.label": "Texture Inside RT",
   "fixes.textureOffsetX.desc": "テクスチャ座標の水平オフセット。ゲームが必要としない限り0。",

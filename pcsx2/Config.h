@@ -1066,6 +1066,9 @@ struct Pcsx2Config
 
 		int VsyncQueueSize = 2;
 
+		// Android: time the game to the panel.
+		bool PanelSync = true;
+
 		float FramerateNTSC = DEFAULT_FRAME_RATE_NTSC;
 		float FrameratePAL = DEFAULT_FRAME_RATE_PAL;
 

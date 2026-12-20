@@ -765,8 +765,6 @@
   "fixes.swThreadTileHeight.label": "SW Thread Tile Height",
   "fixes.swThreads.desc": "Додаткові робочі потоки для програмного рендерера. 0 = однопотоковий.",
   "fixes.swThreads.label": "SW рендеринг потоків",
-  "fixes.syncToHostRefresh.desc": "Прискорює емуляцію до частоти оновлення екрана для більш плавного прокручування.",
-  "fixes.syncToHostRefresh.label": "Синхронізувати з оновленням хосту",
   "fixes.textureInsideRt.desc": "Допомагає ефектам, що вибірка з цілей візуалізації; може змінити або уповільнити рендеринг.",
   "fixes.textureInsideRt.label": "Текстура всередині RT",
   "fixes.textureOffsetX.desc": "Горизонтальний зсув текстури-координати. 0, якщо це не потрібно грі.",

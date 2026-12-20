@@ -766,8 +766,6 @@
  "fixes.swThreadTileHeight.label": "ارتفاع کاشی نخ SW",
  "fixes.swThreads.desc": "رشته های کارگر اضافی برای رندر نرم افزار. 0 = تک رشته ای.",
  "fixes.swThreads.label": "موضوعات رندر SW",
- "fixes.syncToHostRefresh.desc": "برای پیمایش نرم‌تر، سرعت شبیه‌سازی را با نرخ تازه‌سازی صفحه نمایش شما انجام می‌دهد.",
- "fixes.syncToHostRefresh.label": "همگام سازی با Host Refresh",
  "fixes.textureInsideRt.desc": "به افکت هایی که از اهداف رندر نمونه برداری می کنند کمک می کند. می تواند رندر را تغییر دهد یا کند کند.",
  "fixes.textureInsideRt.label": "بافت داخل RT",
  "fixes.textureOffsetX.desc": "افست بافت-مختصات افقی. 0 مگر اینکه یک بازی به آن نیاز داشته باشد.",
