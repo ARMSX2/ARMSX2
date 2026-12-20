@@ -112,6 +112,96 @@ namespace PineDebug
 		return PineRegister::Id(cpu, group, request["index"].GetUint());
 	}
 
+	static bool ValidPointPolicy(const Value& r, bool watch, size_t& options)
+	{
+		if (r.HasMember("change"))
+		{
+			if (!watch || !r.HasMember("access") || r["access"] != "write" || !r["change"].IsBool())
+				return false;
+			++options;
+		}
+		for (const char* key : {"enabled", "log", "continue"})
+		{
+			if (!r.HasMember(key))
+				continue;
+			if (!r[key].IsBool())
+				return false;
+			++options;
+		}
+		for (const char* key : {"format", "description"})
+		{
+			if (!r.HasMember(key))
+				continue;
+			const auto value = String(r[key]);
+			if (!r[key].IsString() || value.size() > 256 ||
+				!std::all_of(value.begin(), value.end(), [](char c) { return c >= ' ' && c <= '~'; }))
+				return false;
+			++options;
+		}
+		if (r.HasMember("format") && (!r.HasMember("log") || !r["log"].GetBool()))
+			return false;
+		if (r.HasMember("condition"))
+		{
+			const auto condition = String(r["condition"]);
+			if (condition.empty() || condition.size() > 256 ||
+				!std::all_of(condition.begin(), condition.end(), [](char c) { return c >= ' ' && c <= '~'; }))
+				return false;
+			++options;
+		}
+		if (r.HasMember("maxHits"))
+		{
+			if (!r["maxHits"].IsUint())
+				return false;
+			++options;
+		}
+		if (!watch && r.HasMember("temporary"))
+		{
+			if (!r["temporary"].IsBool() || (r["temporary"].GetBool() &&
+				((r.HasMember("maxHits") && r["maxHits"].GetUint()) ||
+				 (r.HasMember("continue") && r["continue"].GetBool()))))
+				return false;
+			++options;
+		}
+		return true;
+	}
+
+	static bool ValidProfile(const Value& r)
+	{
+		if (!r["serial"].IsString() || String(r["serial"]).size() > 128 ||
+			!Hex(r["crc"], 8) || !Hex(r["elfSha256"], 64) || !Hex(r["guard"], 64) ||
+			String(r["guard"]).find_first_not_of('0') == Text::npos)
+			return false;
+		const auto& points = r["points"];
+		if (!points.IsArray() || points.Empty() || points.Size() > 16)
+			return false;
+		u32 remaining = 256 * 1024;
+		for (const auto& p : points.GetArray())
+		{
+			if (!p.IsObject() || !p.HasMember("sha256") || !Hex(p["sha256"], 64))
+				return false;
+			const bool watch = p.HasMember("range");
+			size_t fields = watch ? 3 : 2;
+			if (!ValidPointPolicy(p, watch, fields) || fields != p.MemberCount() ||
+				(p.HasMember("continue") && p["continue"].GetBool() && (!p.HasMember("log") || !p["log"].GetBool())))
+				return false;
+			if (watch)
+			{
+				if (!p.HasMember("access") || !Range(p["range"], std::min(remaining, 65536u)) ||
+					(p["range"][0] == "ee.ram") != (r["cpu"] == "ee") ||
+					(p["access"] != "read" && p["access"] != "write" && p["access"] != "both"))
+					return false;
+				remaining -= p["range"][2].GetUint();
+			}
+			else
+			{
+				if (!p.HasMember("addr") || !Hex(p["addr"], 8) || (Address(p["addr"]) & 3) || remaining < 4)
+					return false;
+				remaining -= 4;
+			}
+		}
+		return true;
+	}
+
 	bool ValidRequest(const Value& r)
 	{
 		if (!r.IsObject() || !r.HasMember("op"))
@@ -293,6 +383,8 @@ namespace PineDebug
 			return fields({"at", "offset", "limit"}) && r["offset"].IsUint() && r["offset"].GetUint() <= 64 && Count(r["limit"], 16);
 		if (!r.HasMember("cpu") || (r["cpu"] != "ee" && r["cpu"] != "iop"))
 			return false;
+		if (op == "armProfile")
+			return fields({"at", "cpu", "serial", "crc", "elfSha256", "guard", "points"}) && ValidProfile(r);
 		if (op == "breakpoints" && r.HasMember("limit"))
 			return fields({"at", "cpu", "offset", "limit"}) && r["offset"].IsUint() &&
 			       r["offset"].GetUint() <= 256 && Count(r["limit"], 24);
@@ -342,57 +434,8 @@ namespace PineDebug
 				return false;
 			++options;
 		}
-		if (r["action"] != "remove")
-		{
-			if (r.HasMember("change"))
-			{
-				if (op != "watchpoint" || !r.HasMember("access") || r["access"] != "write" || !r["change"].IsBool())
-					return false;
-				++options;
-			}
-			for (const char* key : {"enabled", "log", "continue"})
-			{
-				if (!r.HasMember(key))
-					continue;
-				if (!r[key].IsBool())
-					return false;
-				++options;
-			}
-			for (const char* key : {"format", "description"})
-			{
-				if (!r.HasMember(key))
-					continue;
-				const auto value = String(r[key]);
-				if (!r[key].IsString() || value.size() > 256 ||
-					!std::all_of(value.begin(), value.end(), [](char c) { return c >= ' ' && c <= '~'; }))
-					return false;
-				++options;
-			}
-			if (r.HasMember("format") && (!r.HasMember("log") || !r["log"].GetBool()))
-				return false;
-			if (r.HasMember("condition"))
-			{
-				const auto condition = String(r["condition"]);
-				if (condition.empty() || condition.size() > 256 ||
-					!std::all_of(condition.begin(), condition.end(), [](char c) { return c >= ' ' && c <= '~'; }))
-					return false;
-				++options;
-			}
-			if (r.HasMember("maxHits"))
-			{
-				if (!r["maxHits"].IsUint())
-					return false;
-				++options;
-			}
-			if (op == "breakpoint" && r.HasMember("temporary"))
-			{
-				if (!r["temporary"].IsBool() || (r["temporary"].GetBool() &&
-					((r.HasMember("maxHits") && r["maxHits"].GetUint()) ||
-					 (r.HasMember("continue") && r["continue"].GetBool()))))
-					return false;
-				++options;
-			}
-		}
+		if (r["action"] != "remove" && !ValidPointPolicy(r, op == "watchpoint", options))
+			return false;
 		if (op == "breakpoint")
 			return fields({"at", "cpu", "addr", "action"}, options) && Hex(r["addr"], 8) && Address(r["addr"]) % 4 == 0;
 		if (op == "watchpoint")
@@ -837,7 +880,7 @@ namespace PineDebug
 				{
 					for (const char* cap : {"breakpoint", "watchpoint", "step", "runTo", "breakpoint.condition",
 							 "breakpoint.maxHits", "breakpoint.temporary", "watchpoint.condition", "watchpoint.maxHits",
-							 "pointLog", "point.replace", "point.continue"})
+							 "pointLog", "point.replace", "point.continue", "armProfile"})
 						caps.PushBack(reply.Str(cap), alloc);
 					for (auto cpu : DEBUG_CPUS)
 					{
@@ -1645,6 +1688,82 @@ namespace PineDebug
 			return {};
 		}
 
+		PinePoint::Definition PointDefinition(const Value& request, bool watch, bool temporary)
+		{
+			PinePoint::Definition point;
+			point.temporary = temporary;
+			if (watch)
+			{
+				const auto& range = request["range"];
+				point.start = Address(range[1]);
+				point.end = point.start + range[2].GetUint();
+				point.access = request["access"] == "write" ? MEMCHECK_WRITE :
+				               request["access"] == "read"  ? MEMCHECK_READ : MEMCHECK_READWRITE;
+			}
+			else
+				point.start = Address(request["addr"]);
+
+			if (request.HasMember("condition"))
+				point.condition = String(request["condition"]);
+			if (request.HasMember("maxHits"))
+				point.maxHits = request["maxHits"].GetUint();
+			auto& options = point.options;
+			options.enabled = !request.HasMember("enabled") || request["enabled"].GetBool();
+			options.change = request.HasMember("change") && request["change"].GetBool();
+			options.log = request.HasMember("log") && request["log"].GetBool();
+			options.resume = request.HasMember("continue") && request["continue"].GetBool();
+			if (request.HasMember("format"))
+				options.format = String(request["format"]);
+			if (request.HasMember("description"))
+				options.description = String(request["description"]);
+			return point;
+		}
+
+		std::string ArmProfile(const Value& request, BreakPointCpu cpu)
+		{
+			if (!Traps(cpu))
+				return ErrorReply("unsupported");
+			if (!s_machine.points.empty())
+				return ErrorReply("conflict");
+			if (!VMManager::Internal::HasBootedELF() || VMManager::GetDiscSerial() != String(request["serial"]) ||
+				VMManager::GetCurrentCRC() != Address(request["crc"]) || VMManager::GetCurrentELFDigest() != String(request["elfSha256"]))
+				return ErrorReply("wrongImage");
+
+			std::vector<PinePoint::Definition> definitions;
+			std::vector<Point> owned;
+			for (const auto& row : request["points"].GetArray())
+			{
+				const bool watch = row.HasMember("range");
+				const auto point = PointDefinition(row, watch, row.HasMember("temporary") && row["temporary"].GetBool());
+				if (point.options.change && !PinePoint::SupportsChange(cpu))
+					return ErrorReply("unsupported");
+				const u32 size = watch ? row["range"][2].GetUint() : 4;
+				const u8* memory = Ram(cpu, point.start, size);
+				// A saved instruction names the physical bytes of the capture.
+				// Reject a virtual address that now fetches a different page.
+				if (!memory || (!watch && VirtualWord(cpu, point.start) != memory))
+					return ErrorReply("unmapped");
+				SHA256Digest hash;
+				hash.Update(memory, size);
+				if (hash.FinalHex() != String(row["sha256"]))
+					return ErrorReply("wrongImage");
+				definitions.push_back(point);
+				owned.push_back({cpu, point.start, point.end, point.access, point.temporary});
+			}
+
+			if (!CBreakPoints::ArmPinePoints(cpu, definitions))
+				return ErrorReply("conflict");
+			s_machine.points.swap(owned);
+			s_machine.reset_ee |= cpu == BREAKPOINT_EE;
+			s_machine.reset_iop |= cpu == BREAKPOINT_IOP;
+			ResetBlocks();
+			Reply reply;
+			reply.Put("at", Token());
+			reply.Put("guard", String(request["guard"]));
+			reply.AddMember("armed", request["points"].Size(), reply.GetAllocator());
+			return reply.Finish();
+		}
+
 		std::string ChangePoint(const Value& request, Text op, BreakPointCpu cpu)
 		{
 			const bool run = op == "step" || op == "runTo";
@@ -1657,51 +1776,32 @@ namespace PineDebug
 			if (add && !replace && s_machine.points.size() >= 64)
 				return ErrorReply("quota");
 			const bool temporary = run || (request.HasMember("temporary") && request["temporary"].GetBool());
-			Point point{cpu, 0, 0, MEMCHECK_INVALID, temporary};
+			const auto definition = PointDefinition(request, op == "watchpoint", temporary);
+			const Point point{cpu, definition.start, definition.end, definition.access, temporary};
 			if (op == "watchpoint")
 			{
-				const auto& range = request["range"];
-				if (!Ram(range))
+				if (!Ram(request["range"]))
 					return ErrorReply("unmapped");
-				point.start = Address(range[1]);
-				point.end = point.start + range[2].GetUint();
-				point.access = request["access"] == "write" ? MEMCHECK_WRITE :
-				               request["access"] == "read"  ? MEMCHECK_READ :
-				                                              MEMCHECK_READWRITE;
 			}
 			else if (run)
 			{
 				if (!s_machine.owned)
 					return ErrorReply("denied");
 				const u32 pc = DebugInterface::get(cpu).getPC();
-				point.start = Address(request["addr"]);
 				if (!VirtualWord(cpu, point.start) || point.start == pc ||
 					(cpu == BREAKPOINT_EE && standardizeBreakpointAddress(pc) == standardizeBreakpointAddress(point.start)))
 					return ErrorReply("unavailable");
 			}
-			else
-			{
-				point.start = Address(request["addr"]);
-				if (add && !VirtualWord(cpu, point.start))
-					return ErrorReply("unmapped");
-			}
+			else if (add && !VirtualWord(cpu, point.start))
+				return ErrorReply("unmapped");
 
 			Reply reply;
 			if (add)
 			{
-				const Text condition = request.HasMember("condition") ? String(request["condition"]) : Text();
-				const u32 max_hits = request.HasMember("maxHits") ? request["maxHits"].GetUint() : 0;
-				PinePoint::Options options;
-				options.enabled = !request.HasMember("enabled") || request["enabled"].GetBool();
-				options.change = request.HasMember("change") && request["change"].GetBool();
+				const auto& options = definition.options;
+				const auto condition = definition.condition;
 				if (options.change && !PinePoint::SupportsChange(cpu))
 					return ErrorReply("unsupported");
-				options.log = request.HasMember("log") && request["log"].GetBool();
-				options.resume = request.HasMember("continue") && request["continue"].GetBool();
-				if (request.HasMember("format"))
-					options.format = String(request["format"]);
-				if (request.HasMember("description"))
-					options.description = String(request["description"]);
 				auto pos = s_machine.points.end();
 				PinePoint::Target previous{};
 				if (replace)
@@ -1718,7 +1818,7 @@ namespace PineDebug
 					previous.temporary = pos->temporary;
 				}
 				if (!CBreakPoints::AddPinePoint(cpu, point.start, point.end, point.access, temporary,
-						condition, max_hits, options, replace ? &previous : nullptr))
+						condition, definition.maxHits, options, replace ? &previous : nullptr))
 				{
 					auto& debug = DebugInterface::get(cpu);
 					if ((!condition.empty() && !CompilePoint(debug, condition)) ||
@@ -2104,7 +2204,7 @@ namespace PineDebug
 
 		const auto cpu = r.HasMember("cpu") && r["cpu"] == "iop" ? BREAKPOINT_IOP : BREAKPOINT_EE;
 		const bool edit = op == "edit" || op == "write" || op == "undo" || op == "setRegister" || op == "setPC";
-		const bool trap = op == "step" || op == "runTo" || op == "breakpoint" || op == "watchpoint";
+		const bool trap = op == "step" || op == "runTo" || op == "breakpoint" || op == "watchpoint" || op == "armProfile";
 		if (!edit && !trap)
 			return ValidInspect(r) ? InspectExtra(r) : Inspect(r, op, cpu);
 		if (!disposable || (!s_machine.owned && op != "undo" && !(r.HasMember("action") && r["action"] == "remove")))
@@ -2113,6 +2213,8 @@ namespace PineDebug
 			return ErrorReply("invalid");
 		if (s_machine.stop == UINT32_MAX)
 			return ErrorReply("quota");
+		if (op == "armProfile")
+			return ArmProfile(r, cpu);
 		if (trap)
 			return ChangePoint(r, op, cpu);
 		return ApplyEdit(r, op, cpu, owner);

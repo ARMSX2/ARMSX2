@@ -955,9 +955,57 @@ void CBreakPoints::ClearAllMemChecks()
 	}
 }
 
+bool CBreakPoints::ArmPinePoints(BreakPointCpu cpu, std::span<const PinePoint::Definition> points)
+{
+	if (points.empty() || points.size() > 16 || !breakPoints_.empty() || !memChecks_.empty())
+		return false;
+
+	// Only the CPU owner reaches here, with both processors stopped. Build
+	// in private lists so a late predicate or format error changes nothing.
+	std::vector<BreakPoint> breaks;
+	std::vector<MemCheck> checks;
+	u32 remaining = 256 * 1024;
+	const u32 capacity = cpu == BREAKPOINT_EE ? Ps2MemSize::ExposedRam : Ps2MemSize::ExposedIopRam;
+	for (const auto& point : points)
+	{
+		const u32 size = point.end ? point.end - point.start : 4;
+		if (!size || size > std::min(remaining, 65536u) || point.start >= capacity || size > capacity - point.start ||
+			(!point.end && point.access != MEMCHECK_INVALID) || (point.options.resume && !point.options.log))
+			return false;
+		remaining -= size;
+		// Profile coordinates are physical offsets. Reject overlaps across
+		// instruction and data points as well as within either list.
+		const u32 end = point.start + size;
+		for (const auto& bp : breaks)
+			if (bp.addr < end && point.start < bp.addr + 4)
+				return false;
+		for (const auto& check : checks)
+			if (check.start < end && point.start < check.end)
+				return false;
+		if (!BuildPinePoint(cpu, point, nullptr, breaks, checks))
+			return false;
+	}
+	cleanupMemChecks_.clear();
+	breakPoints_.swap(breaks);
+	memChecks_.swap(checks);
+	return true;
+}
+
 bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary,
 	std::string_view condition, u32 max_hits, const PinePoint::Options& options, const PinePoint::Target* replace)
 {
+	const PinePoint::Definition point{start, end, access, temporary, condition, max_hits, options};
+	if (!BuildPinePoint(cpu, point, replace, breakPoints_, memChecks_))
+		return false;
+	if (end)
+		cleanupMemChecks_.clear();
+	return true;
+}
+
+bool CBreakPoints::BuildPinePoint(BreakPointCpu cpu, const PinePoint::Definition& definition, const PinePoint::Target* replace,
+	std::vector<BreakPoint>& breaks, std::vector<MemCheck>& checks)
+{
+	const auto& [start, end, access, temporary, condition, max_hits, options] = definition;
 	if ((cpu != BREAKPOINT_EE && cpu != BREAKPOINT_IOP) || (!end && (start & 3)) ||
 		(temporary && (end || max_hits || options.resume)) || (replace && bool(end) != bool(replace->end)) ||
 		(options.change && (!end || access != MEMCHECK_WRITE || !PinePoint::SupportsChange(cpu))) ||
@@ -1012,11 +1060,11 @@ bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckC
 		if (replace)
 		{
 			const size_t index = FindMemCheck(cpu, replace->start, replace->end);
-			if (index == INVALID_MEMCHECK || !memChecks_[index].pine || replace->temporary)
+			if (index == INVALID_MEMCHECK || !checks[index].pine || replace->temporary)
 				return false;
-			old = &memChecks_[index];
+			old = &checks[index];
 		}
-		for (const auto& check : memChecks_)
+		for (const auto& check : checks)
 		{
 			if (&check != old && check.cpu == cpu && start < canonical(check.end) && canonical(check.start) < end)
 				return false;
@@ -1029,11 +1077,10 @@ bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckC
 		const bool same = old && start == old->start && end == old->end && access == old->memCond;
 		check.result = configure(check, same ? old : nullptr, old && (old->result & MEMCHECK_BREAK)) ?
 			MEMCHECK_BREAK : MEMCHECK_IGNORE;
-		cleanupMemChecks_.clear();
 		if (old)
 			*old = std::move(check);
 		else
-			memChecks_.push_back(std::move(check));
+			checks.push_back(std::move(check));
 	}
 	else
 	{
@@ -1041,11 +1088,11 @@ bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckC
 		if (replace)
 		{
 			const size_t index = FindBreakpoint(cpu, replace->start, true, replace->temporary);
-			if (index == INVALID_BREAKPOINT || !breakPoints_[index].pine)
+			if (index == INVALID_BREAKPOINT || !breaks[index].pine)
 				return false;
-			old = &breakPoints_[index];
+			old = &breaks[index];
 		}
-		for (const auto& point : breakPoints_)
+		for (const auto& point : breaks)
 		{
 			if (&point != old && point.cpu == cpu && canonical(start) == canonical(point.addr))
 				return false;
@@ -1058,7 +1105,7 @@ bool CBreakPoints::AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckC
 		if (old)
 			*old = std::move(point);
 		else
-			breakPoints_.push_back(std::move(point));
+			breaks.push_back(std::move(point));
 	}
 	return true;
 }

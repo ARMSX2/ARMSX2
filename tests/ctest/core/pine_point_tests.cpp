@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "Catalog/Json.h"
+#include "DebugTools/PineMachine.h"
 #include "DebugTools/PinePoint.h"
 #include "MemoryTypes.h"
 #include "R3000A.h"
@@ -26,9 +28,93 @@ namespace
 				CBreakPoints::RemovePinePoint(cpu, pc + 4, 0, false);
 				CBreakPoints::RemovePinePoint(cpu, data, data + 4, false);
 				CBreakPoints::RemovePinePoint(cpu, data + 2, data + 6, false);
+				CBreakPoints::RemovePinePoint(cpu, data, 0, false);
+				CBreakPoints::RemovePinePoint(cpu, data + 4, data + 8, false);
 			}
 		}
 	};
+
+	TEST_F(PinePointTest, ProfileStagesPoliciesAndLeavesEachPointRemovable)
+	{
+		for (const auto cpu : DEBUG_CPUS)
+		{
+			PinePoint::Definition rows[2]{};
+			rows[0].start = data;
+			rows[0].maxHits = 2;
+			rows[0].condition = "1 + 1";
+			rows[0].options = {true, true, true, "step", "at {pc}"};
+			rows[1].start = data + 4;
+			rows[1].end = data + 8;
+			rows[1].access = MEMCHECK_WRITE;
+			rows[1].options.enabled = false;
+			ASSERT_TRUE(CBreakPoints::ArmPinePoints(cpu, rows));
+			const auto points = CBreakPoints::GetBreakpoints(cpu, true);
+			const auto checks = CBreakPoints::GetMemChecks(cpu);
+			ASSERT_EQ(points.size(), 1u);
+			ASSERT_EQ(checks.size(), 1u);
+			EXPECT_TRUE(points[0].pine && points[0].hasCond && points[0].continueOnHit);
+			EXPECT_EQ(points[0].maxHits, 2u);
+			EXPECT_EQ(points[0].logFormat, "at {pc}");
+			EXPECT_TRUE(checks[0].pine);
+			EXPECT_EQ(checks[0].result, MEMCHECK_IGNORE);
+			CBreakPoints::RemovePinePoint(cpu, data, 0, false);
+			EXPECT_TRUE(CBreakPoints::GetBreakpoints(cpu, true).empty());
+			EXPECT_EQ(CBreakPoints::GetMemChecks(cpu).size(), 1u);
+			CBreakPoints::RemovePinePoint(cpu, data + 4, data + 8, false);
+		}
+	}
+
+	TEST_F(PinePointTest, ProfileRejectsLateErrorsOverlapAndOccupiedOtherProcessor)
+	{
+		PinePoint::Definition rows[2]{};
+		rows[0].start = data;
+		rows[0].end = data + 4;
+		rows[0].access = MEMCHECK_READWRITE;
+		rows[1].start = pc;
+		rows[1].condition = "1 / 0";
+		EXPECT_FALSE(CBreakPoints::ArmPinePoints(BREAKPOINT_EE, rows));
+		rows[1].condition = {};
+		rows[1].options.log = true;
+		rows[1].options.format = "{";
+		EXPECT_FALSE(CBreakPoints::ArmPinePoints(BREAKPOINT_EE, rows));
+		rows[1].options = {};
+		rows[1].start = data;
+		EXPECT_FALSE(CBreakPoints::ArmPinePoints(BREAKPOINT_EE, rows));
+		rows[1].start = pc;
+		EXPECT_TRUE(CBreakPoints::GetBreakpoints(BREAKPOINT_EE, true).empty());
+		EXPECT_TRUE(CBreakPoints::GetMemChecks(BREAKPOINT_EE).empty());
+
+		ASSERT_TRUE(CBreakPoints::AddPinePoint(BREAKPOINT_IOP, data, data + 4, MEMCHECK_READ, false));
+		EXPECT_FALSE(CBreakPoints::ArmPinePoints(BREAKPOINT_EE, rows));
+		EXPECT_EQ(CBreakPoints::GetMemChecks(BREAKPOINT_IOP).size(), 1u);
+		CBreakPoints::RemovePinePoint(BREAKPOINT_IOP, data, data + 4, false);
+		ASSERT_TRUE(CBreakPoints::ArmPinePoints(BREAKPOINT_EE, rows));
+	}
+
+	TEST_F(PinePointTest, ProfileSchemaOnlyAllowsGuardedAdditions)
+	{
+		const std::string hash(64, 'a');
+		const auto execute = R"({"addr":"00004000","sha256":")" + hash + R"(","enabled":true})";
+		const auto watch = R"({"range":["ee.ram","00004004",4],"access":"write","change":true,"sha256":")" + hash + R"("})";
+		const auto valid = [&](const std::string& rows) {
+			const auto body = R"({"op":"armProfile","at":"1.2","cpu":"ee","serial":"GAME","crc":"12345678","guard":")" +
+				hash + R"(","elfSha256":")" + hash + R"(","points":[)" + rows + "]}";
+			rapidjson::Document request;
+			return Catalog::ParseJson(body, &request) && PineDebug::ValidRequest(request);
+		};
+		EXPECT_TRUE(valid(execute + "," + watch));
+		EXPECT_FALSE(valid(""));
+		EXPECT_FALSE(valid(R"({"addr":"00004000"})"));
+		for (const auto* extra : {R"("temporary":true,"continue":true)", R"("action":"remove")", R"("n":1)",
+				 R"("enabled":0)", R"("cpu":"iop")", R"("condition":"a\nb")", R"("format":"{pc}")"})
+			EXPECT_FALSE(valid(R"({"addr":"00004000","sha256":")" + hash + "\"," + extra + "}")) << extra;
+		EXPECT_FALSE(valid(R"({"range":["iop.ram","00004004",4],"access":"read","sha256":")" + hash + R"("})"));
+		EXPECT_FALSE(valid(R"({"range":["ee.ram","00004004",4],"access":"both","change":true,"sha256":")" + hash + R"("})"));
+		std::string many = execute;
+		for (u32 i = 0; i < 16; i++)
+			many += "," + execute;
+		EXPECT_FALSE(valid(many));
+	}
 
 	TEST_F(PinePointTest, ListingTemporaryPointsDoesNotMixProcessors)
 	{

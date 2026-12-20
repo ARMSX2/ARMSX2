@@ -544,7 +544,7 @@ namespace PineDebug
 		bool Privileged(std::string_view op)
 		{
 			return op == "load" || op == "edit" || op == "run" || op == "write" || op == "setRegister" || op == "undo" || op == "breakpoint" ||
-			       op == "watchpoint" || op == "step" || op == "setPC" || op == "runTo";
+			       op == "watchpoint" || op == "step" || op == "setPC" || op == "runTo" || op == "armProfile";
 		}
 
 		bool Control(std::string_view op)

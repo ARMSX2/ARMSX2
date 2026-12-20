@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "DebugTools/PineSession.h"
+#include "common/ScopedGuard.h"
 #include "Config.h"
 #include "SIO/Pad/PadScript.h"
 #include "StubHostTasks.h"
@@ -298,6 +299,50 @@ namespace
 		Contains(Request(1, R"({"i":4,"op":"resume","at":"1.2.3","n":1})"), "invalid");
 		Contains(Request(1, R"({"i":5,"op":"result","target":1,"request":{"op":"pause","n":1}})"), "unknown");
 		Contains(Run(R"({"i":6,"op":"close","n":1})"), R"("ok":true)");
+	}
+
+	TEST_F(PineSessionGrant, ProfileRequiresDisposableAuthorityBeforeAdmission)
+	{
+		Connect();
+		Contains(Request(1, R"({"i":2,"op":"armProfile","n":1})"), "denied");
+		Contains(Run(R"({"i":3,"op":"close","n":1})"), R"("ok":true)");
+	}
+
+	TEST_F(PineSessionGrant, ProfileHasOneCancellableReceiptBoundToGuardAndRows)
+	{
+		Provision(true);
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		const auto original = EmuConfig;
+		const ScopedGuard restore([&] { EmuConfig = original; });
+		EmuConfig.HostFs = false;
+		EmuConfig.AutosaveOnShutdown = false;
+		EmuConfig.AutosaveIntervalMinutes = 0;
+		EmuConfig.DEV9.HddEnable = false;
+		EmuConfig.DEV9.EthEnable = false;
+		for (auto& card : EmuConfig.Mcd)
+			card.Enabled = false;
+		Contains(Run(Hello()), R"("mode":"debugger")");
+		Contains(Request(2, Hello()), R"("ok":true)");
+
+		const auto body = [](char guard, char last) {
+			const std::string hash(64, 'd');
+			return R"("n":1,"op":"armProfile","at":"1.1","cpu":"ee","serial":"GAME","crc":"12345678","guard":")" +
+				std::string(64, guard) + R"(","elfSha256":")" + hash + R"(","points":[{"addr":"00001000","sha256":")" +
+				hash + R"("},{"range":["ee.ram","00002000",4],"access":"read","sha256":")" + std::string(64, last) + R"("}])";
+		};
+		const auto plan = body('a', 'b');
+		auto pending = std::async(std::launch::async, [&] { return Request(1, R"({"i":2,)" + plan + "}"); });
+		auto task = TakeTask();
+		Contains(Request(2, R"({"i":2,"op":"result","target":1,"request":{)" + plan + "}}"), "pending");
+		Contains(Request(2, R"({"i":3,)" + body('c', 'b') + "}"), "conflict");
+		Contains(Request(2, R"({"i":4,)" + body('a', 'c') + "}"), "conflict");
+		Contains(Request(2, R"({"i":5,"op":"cancel","target":1,"request":{)" + plan + "}}"), "requested");
+		task();
+		Contains(pending.get(), R"("error":"cancelled","effect":"none")");
+		Contains(Request(2, R"({"i":6,)" + plan + "}"), "cancelled");
+		Contains(Request(2, R"({"i":7,"op":"result","target":1,"request":{)" + plan + "}}"), "done");
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+		Contains(Run(R"({"i":3,"op":"close","n":2})"), R"("ok":true)");
 	}
 
 	TEST_F(PineSessionGrant, ConnectionLimitsAndLivePrivileges)

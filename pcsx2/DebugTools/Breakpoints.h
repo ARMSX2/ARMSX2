@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -85,6 +86,19 @@ enum MemCheckCondition
 	MEMCHECK_READWRITE = 0x03,
 	MEMCHECK_INVALID = 0x08, // Invalid condition, used by the CSV parser to know if the line is for a memcheck
 };
+
+namespace PinePoint
+{
+	struct Definition
+	{
+		u32 start = 0, end = 0;
+		MemCheckCondition access = MEMCHECK_INVALID;
+		bool temporary = false;
+		std::string_view condition;
+		u32 maxHits = 0;
+		Options options;
+	};
+} // namespace PinePoint
 
 enum MemCheckResult
 {
@@ -187,6 +201,7 @@ public:
 	static bool AddPinePoint(BreakPointCpu cpu, u32 start, u32 end, MemCheckCondition access, bool temporary,
 		std::string_view condition = {}, u32 max_hits = 0, const PinePoint::Options& options = {},
 		const PinePoint::Target* replace = nullptr);
+	static bool ArmPinePoints(BreakPointCpu cpu, std::span<const PinePoint::Definition> points);
 	static void DisableExpiredPinePoints();
 	static void RemovePinePoint(BreakPointCpu cpu, u32 start, u32 end, bool temporary);
 
@@ -228,6 +243,8 @@ public:
 	static void SetCorePaused(bool b) { corePaused = b; };
 
 private:
+	static bool BuildPinePoint(BreakPointCpu cpu, const PinePoint::Definition& point, const PinePoint::Target* replace,
+		std::vector<BreakPoint>& breaks, std::vector<MemCheck>& checks);
 	static size_t FindBreakpoint(BreakPointCpu cpu, u32 addr, bool matchTemp = false, bool temp = false);
 	// Finds exactly, not using a range check.
 	static size_t FindMemCheck(BreakPointCpu cpu, u32 start, u32 end);
