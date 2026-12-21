@@ -760,9 +760,10 @@ public:
 
 private:
 	std::unique_ptr<VKSwapChain> m_swap_chain;
+	// The vsync mode last asked for, before frame generation forces FIFO.
+	GSVSyncMode m_requested_vsync_mode = GSVSyncMode::Disabled;
 	bool m_resize_requested = false;
 #ifdef __ANDROID__
-	GSVSyncMode m_requested_vsync_mode = GSVSyncMode::Disabled;
 	PanelSync::PanelQueue m_panel_queue;
 #endif
 	GSVSyncMode* ResetPanelPresentation(bool new_surface);
@@ -1028,10 +1029,11 @@ private:
 	void RenderBlankFrame();
 
 	/// Brings frame generation up or down to match the settings, rebuilding the swap chain first when
-	/// it does not suit frame generation. Called from DoBeginPresent before the acquire, and nowhere
-	/// a recorded command buffer uses the swap chain.
+	/// it does not suit frame generation, or, with frame generation off, when it was built for it.
+	/// Called from DoBeginPresent before the acquire, and nowhere a recorded command buffer uses the
+	/// swap chain.
 	bool UpdatePresentation();
-	bool RebuildSwapChainForFrameGeneration();
+	bool RebuildSwapChainForFrameGeneration(bool generate);
 
 	void DestroyResources();
 

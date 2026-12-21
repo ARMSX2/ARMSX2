@@ -123,16 +123,17 @@ namespace GSLsfg
 	/// present mode. Needs NoteRendererCapability for this device to have run.
 	bool SwapChainWanted();
 
-	/// Whether a swap chain has to be rebuilt before frame generation can run on it. It needs a
-	/// present mode that queues (FIFO or FIFO_RELAXED: MAILBOX and IMMEDIATE replace each generated
-	/// frame with the real one presented after it) and an image it can acquire on top of the one
-	/// being presented. A chain built while frame generation was off can lack both. A chain built
-	/// for it that still has no spare image is not rebuilt, because the driver has given all it will.
+	/// Whether a swap chain has to be rebuilt, with frame generation on (`generate`) or off. On, it
+	/// needs a present mode that queues (FIFO or FIFO_RELAXED: MAILBOX and IMMEDIATE replace each
+	/// generated frame with the real one presented after it) and an image it can acquire on top of
+	/// the one being presented. A chain built while frame generation was off can lack both. A chain
+	/// built for it that still has no spare image is not rebuilt, because the driver has given all
+	/// it will. Off, a chain built for frame generation goes back to the user's present mode.
 	///
 	/// GSDeviceVK does the rebuild at the start of a present, before it acquires an image. It is
 	/// not Initialize's job: see there.
 	bool SwapChainNeedsRebuild(
-		VkPresentModeKHR present_mode, u32 extra_acquirable_images, bool sized_for_frame_generation);
+		bool generate, VkPresentModeKHR present_mode, u32 extra_acquirable_images, bool sized_for_frame_generation);
 
 	/// Bring the interpolator up against this swapchain. Idempotent: a second call with the same
 	/// swapchain geometry and multiplier is free, and a changed one tears down and rebuilds.

@@ -310,8 +310,10 @@ namespace GSLsfg
 	}
 
 	bool SwapChainNeedsRebuild(
-		VkPresentModeKHR present_mode, u32 extra_acquirable_images, bool sized_for_frame_generation)
+		bool generate, VkPresentModeKHR present_mode, u32 extra_acquirable_images, bool sized_for_frame_generation)
 	{
+		if (!generate)
+			return sized_for_frame_generation;
 		// FIFO_RELAXED is what SelectPresentMode picks for the FIFO that frame generation forces,
 		// where the surface has it. It queues like FIFO, so generated frames are displayed, and a
 		// rebuild would only pick it again.
@@ -1300,7 +1302,7 @@ namespace GSLsfg
 		// submitting it: that destroyed the swap chain images, views and semaphores the recording
 		// command buffer still used, which crashed the Qualcomm driver in vkEndCommandBuffer and
 		// Turnip in its queue submit.
-		if (SwapChainNeedsRebuild(swap_chain->GetPresentMode(), swap_chain->GetExtraAcquirableImages(),
+		if (SwapChainNeedsRebuild(true, swap_chain->GetPresentMode(), swap_chain->GetExtraAcquirableImages(),
 				swap_chain->IsSizedForFrameGeneration()))
 		{
 			return false;

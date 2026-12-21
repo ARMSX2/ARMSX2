@@ -3377,8 +3377,8 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 {
 #ifdef __ANDROID__
 	PanelSync::request.Invalidate();
-	m_requested_vsync_mode = vsync_mode;
 #endif
+	m_requested_vsync_mode = vsync_mode;
 	if (!GSDevice::Create(vsync_mode, allow_present_throttle))
 		return false;
 
@@ -3719,8 +3719,8 @@ std::string GSDeviceVK::GetDriverInfo() const
 void GSDeviceVK::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 {
 	m_allow_present_throttle = allow_present_throttle;
-#ifdef __ANDROID__
 	m_requested_vsync_mode = mode;
+#ifdef __ANDROID__
 	// Resolve the latest ordinary request on withdrawal, even if it changed while forced.
 	if (m_panel_queue.changed)
 		return;
@@ -3795,30 +3795,25 @@ bool GSDeviceVK::UpdatePresentation()
 		return true;
 	};
 
-	// Frame generation can also have changed both the mode and the image budget.
-	if (!generate && m_swap_chain->IsSizedForFrameGeneration())
-		m_panel_queue.changed = true;
 	if (!m_panel_queue.Update(PanelSync::request, recovering, eligible, m_swap_chain->GetMaxImageCount(), matches, rebuild))
 		return false;
 	if (recovering)
 		return true;
 #endif
 
-	if (!generate)
-		return true;
-
-	if (GSLsfg::SwapChainNeedsRebuild(m_swap_chain->GetPresentMode(), m_swap_chain->GetExtraAcquirableImages(),
+	if (GSLsfg::SwapChainNeedsRebuild(generate, m_swap_chain->GetPresentMode(), m_swap_chain->GetExtraAcquirableImages(),
 			m_swap_chain->IsSizedForFrameGeneration()) &&
-		!RebuildSwapChainForFrameGeneration())
+		!RebuildSwapChainForFrameGeneration(generate))
 	{
 		return true; // AcquireNextImage handles surface recovery.
 	}
 
-	GSLsfg::Initialize(m_swap_chain.get(), GSConfig.LsfgMultiplier);
+	if (generate)
+		GSLsfg::Initialize(m_swap_chain.get(), GSConfig.LsfgMultiplier);
 	return true;
 }
 
-bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
+bool GSDeviceVK::RebuildSwapChainForFrameGeneration(bool generate)
 {
 	// The swap chain asks for frame generation's extra images, and SelectPresentMode forces FIFO,
 	// only when GSLsfg::SwapChainWanted() as the chain is built. Turned on later (the pause menu, a
@@ -3830,11 +3825,14 @@ bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 	// the one recording holds only this frame's GS work, and the wait below covers earlier ones.
 	// It used to run inside GSLsfg::Initialize, called from EndPresent after the present was
 	// recorded, which crashed the drivers (see Initialize).
-	Console.WriteLn("LSFG: swap chain has no spare images or is not FIFO; rebuilding it.");
+	//
+	// Turned off, the chain it was built for goes back to the mode the user asked for.
+	Console.WriteLn(generate ? "LSFG: swap chain has no spare images or is not FIFO; rebuilding it." :
+							   "LSFG: off; rebuilding the swap chain for the vsync mode asked for.");
 
 	// m_vsync_mode keeps the mode SelectPresentMode resolved to, as SetVSyncMode does, so a later
 	// vsync change compares against the mode in use.
-	GSVSyncMode mode = m_vsync_mode;
+	GSVSyncMode mode = generate ? m_vsync_mode : m_requested_vsync_mode;
 	VkPresentModeKHR present_mode;
 	if (!VKSwapChain::SelectPresentMode(m_swap_chain->GetSurface(), &mode, &present_mode))
 	{

@@ -20,20 +20,20 @@ namespace
 // generated one replaces it. Vsync off resolves to MAILBOX on Android, spare image or not.
 TEST(LsfgSwapChainRebuild, MailboxIsRebuilt)
 {
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_MAILBOX_KHR, 1, kNotSized));
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_MAILBOX_KHR, 0, kNotSized));
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_MAILBOX_KHR, 2, kSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_MAILBOX_KHR, 1, kNotSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_MAILBOX_KHR, 0, kNotSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_MAILBOX_KHR, 2, kSized));
 }
 
 TEST(LsfgSwapChainRebuild, ImmediateIsRebuilt)
 {
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_IMMEDIATE_KHR, 1, kNotSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_IMMEDIATE_KHR, 1, kNotSized));
 }
 
 TEST(LsfgSwapChainRebuild, FifoWithASpareImageIsKept)
 {
-	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_KHR, 1, kSized));
-	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_KHR, 1, kNotSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_KHR, 1, kSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_KHR, 1, kNotSized));
 }
 
 // SelectPresentMode turns the FIFO that frame generation forces into FIFO_RELAXED where the surface
@@ -41,20 +41,30 @@ TEST(LsfgSwapChainRebuild, FifoWithASpareImageIsKept)
 // again: requiring strict FIFO here would rebuild on every frame.
 TEST(LsfgSwapChainRebuild, FifoRelaxedWithASpareImageIsKept)
 {
-	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_RELAXED_KHR, 1, kSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_RELAXED_KHR, 1, kSized));
 }
 
 // Built before frame generation was on, so it never asked for the extra image.
 TEST(LsfgSwapChainRebuild, FifoWithNoSpareImageBuiltWithoutFrameGenerationIsRebuilt)
 {
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_KHR, 0, kNotSized));
-	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_RELAXED_KHR, 0, kNotSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_KHR, 0, kNotSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_RELAXED_KHR, 0, kNotSized));
 }
 
 // It asked and the driver gave none: a rebuild would get the same answer. Initialize reports
 // "no display headroom" instead.
 TEST(LsfgSwapChainRebuild, FifoWithNoSpareImageBuiltForFrameGenerationIsKept)
 {
-	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_KHR, 0, kSized));
-	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(VK_PRESENT_MODE_FIFO_RELAXED_KHR, 0, kSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_KHR, 0, kSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(true, VK_PRESENT_MODE_FIFO_RELAXED_KHR, 0, kSized));
+}
+
+// Turned off, a chain built for frame generation (FIFO and its extra image) is built again for the present
+// mode the user asked for; any other chain is left as it is.
+TEST(LsfgSwapChainRebuild, OffAChainBuiltForFrameGenerationGoesBackToTheUsersMode)
+{
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(false, VK_PRESENT_MODE_FIFO_KHR, 1, kSized));
+	EXPECT_TRUE(GSLsfg::SwapChainNeedsRebuild(false, VK_PRESENT_MODE_FIFO_RELAXED_KHR, 0, kSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(false, VK_PRESENT_MODE_MAILBOX_KHR, 0, kNotSized));
+	EXPECT_FALSE(GSLsfg::SwapChainNeedsRebuild(false, VK_PRESENT_MODE_FIFO_KHR, 0, kNotSized));
 }
