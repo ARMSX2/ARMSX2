@@ -316,9 +316,23 @@ static double s_average_gpu_ps_invocations = 0.0;
 static u64 s_accumulated_gpu_vs_invocations = 0;
 static u64 s_accumulated_gpu_ps_invocations = 0;
 
+static std::atomic<u32> s_swap_chain_rebuilds{0};
+
+void PerformanceMetrics::OnSwapChainCreated()
+{
+	s_swap_chain_rebuilds.fetch_add(1, std::memory_order_relaxed);
+}
+
+u32 PerformanceMetrics::GetSwapChainRebuilds()
+{
+	return s_swap_chain_rebuilds.load(std::memory_order_relaxed);
+}
+
 void PerformanceMetrics::Clear()
 {
 	Reset();
+
+	s_swap_chain_rebuilds.store(0, std::memory_order_relaxed);
 
 	s_fps = 0.0f;
 	s_avg_vps.ClearStats();

@@ -1279,6 +1279,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPerfSnapshot(JNIEnv *env, jclass) {
         w.KeyDouble("frame_ms_avg", PerformanceMetrics::GetAverageFrameTime());
         w.KeyDouble("frame_ms_min", PerformanceMetrics::GetMinimumFrameTime());
         w.KeyDouble("frame_ms_max", PerformanceMetrics::GetMaximumFrameTime());
+        // Since the game booted: a swap chain rebuilt in a loop shows as a large count here.
+        w.KeyUInt("swapchain_rebuilds", PerformanceMetrics::GetSwapChainRebuilds());
     }
     w.EndObject();
     return env->NewStringUTF(w.TakeString().c_str());

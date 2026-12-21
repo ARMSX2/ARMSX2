@@ -7,6 +7,7 @@
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
 #include "GS/Renderers/Vulkan/VKPanelPolicy.h"
+#include "PerformanceMetrics.h"
 #include "VMManager.h"
 
 #include "common/Assertions.h"
@@ -1015,6 +1016,7 @@ bool VKSwapChain::CreateSwapChain(bool panel, GSVSyncMode* mode)
 		LOG_VULKAN_ERROR(res, "vkCreateSwapchainKHR failed: ");
 		return false;
 	}
+	PerformanceMetrics::OnSwapChainCreated();
 
 	m_window_info.surface_width = std::max(1u, size.width);
 	m_window_info.surface_height = std::max(1u, size.height);

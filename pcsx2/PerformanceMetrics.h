@@ -88,6 +88,11 @@ namespace PerformanceMetrics
 	/// wall time). Called at VM shutdown so every -logfile run records it.
 	void LogSessionSummary();
 
+	/// Swap chains created since Clear(), which runs once the game has booted, so the boot's own swap chain
+	/// is not counted. Any thread.
+	void OnSwapChainCreated();
+	u32 GetSwapChainRebuilds();
+
 	/// Android ADPF (PerformanceHintManager): the threads the OS ramps CPU clocks for toward the frame
 	/// deadline, instead of leaving them low under emulation's bursty load. The thread placement
 	/// (Placement::ApplyPlan) gives it the threads of the plan in effect; a different list ends the
