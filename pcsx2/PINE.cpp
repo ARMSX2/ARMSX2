@@ -240,7 +240,7 @@ namespace PINEServer
 
 		return fmt::format(
 			"{{"
-			"\"fps\":{:.3f},\"internal_fps\":{:.3f},\"speed\":{:.3f},"
+			"\"fps\":{:.3f},\"internal_fps\":{:.3f},\"speed\":{:.3f},\"followed_rate\":{:.5f},"
 			"\"frame_ms_avg\":{:.3f},\"frame_ms_min\":{:.3f},\"frame_ms_max\":{:.3f},"
 			"\"cpu_thread_pct\":{:.3f},\"cpu_thread_ms\":{:.3f},"
 			"\"gs_thread_pct\":{:.3f},\"gs_thread_ms\":{:.3f},"
@@ -259,7 +259,7 @@ namespace PINEServer
 			"\"gs_memory\":\"{}\",\"frame_number\":{},\"gs_front_parser\":{},"
 			"\"renderer\":\"{}\",\"device_name\":\"{}\",\"driver_info\":\"{}\""
 			"}}",
-			PerformanceMetrics::GetFPS(), PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed(),
+			PerformanceMetrics::GetFPS(), PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed(), VMManager::GetFollowedRate(),
 			PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetMinimumFrameTime(),
 			PerformanceMetrics::GetMaximumFrameTime(),
 			PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetCPUThreadAverageTime(),

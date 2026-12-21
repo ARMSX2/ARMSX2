@@ -1359,6 +1359,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPerfSnapshot(JNIEnv *env, jclass) {
         w.KeyDouble("vps", PerformanceMetrics::GetInternalFPS());
         w.KeyDouble("nominal_fps", VMManager::GetFrameRate());
         w.KeyDouble("speed_percent", PerformanceMetrics::GetSpeed());
+        // Full speed while the panel lock runs the game at the panel's rate.
+        w.KeyDouble("followed_rate", VMManager::GetFollowedRate());
         w.KeyDouble("ee_percent", PerformanceMetrics::GetCPUThreadUsage());
         w.KeyDouble("gs_percent", PerformanceMetrics::GetGSThreadUsage());
         if (PerformanceMetrics::HasGSBackThread())

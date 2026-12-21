@@ -60,6 +60,9 @@ struct AutoTuneConditions
 	/// VMManager::GetTargetSpeed(): the speed the limiter aims for, as a multiple of the console's. The
 	/// window's speed is divided by it, so "100%" always means "on target".
 	double target_speed = 1.0;
+	/// VMManager::GetFollowedRate(): the panel's rate while the Android panel lock runs the game at it, which
+	/// is then the target.
+	double followed_rate = 1.0;
 };
 
 class AutoTuneSampler

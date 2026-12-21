@@ -343,6 +343,22 @@ TEST(AutoTuneSampler, SpeedIsRelativeToTheLimitersTarget)
 	EXPECT_NEAR(w.speed_pct, 80.0, 1e-4);
 }
 
+TEST(AutoTuneSampler, AGameAtAFollowedPanelsRateIsOnTarget)
+{
+	// The panel lock runs the game at a 59.17 Hz panel's rate: 98.71% of the console's is full speed, for auto-tune and
+	// for a reader of real time.
+	AutoTuneConditions c = Steady();
+	c.followed_rate = 59.17 / 59.94;
+	PerformanceMetrics::WindowSnapshot s = Snap(1);
+	s.speed = static_cast<float>(100.0 * c.followed_rate);
+	AutoTuneSampler sampler = Started();
+	AutoTuneWindow w;
+	ASSERT_TRUE(sampler.Poll(s, c, Tally(0.5), &w));
+	EXPECT_NEAR(w.speed_pct, 100.0, 1e-3);
+	EXPECT_NEAR(w.target_speed, c.followed_rate, 1e-9);
+	EXPECT_NEAR(w.console_speed_pct, 100.0 * c.followed_rate, 1e-3);
+}
+
 TEST(AutoTuneSampler, TheConsolesSpeedAndTheLimitersTargetAreKeptForAReaderOfRealTime)
 {
 	// NominalScalar 10 and the game at 115% of the console's speed: 11.5% of the target for auto-tune, and the 115% and

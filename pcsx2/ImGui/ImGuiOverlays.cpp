@@ -482,7 +482,8 @@ __ri void ImGuiManager::DrawPerformanceOverlay(float& position_y, float scale, f
 		if (s_last_update_timer.GetTimeNanoseconds() >= UPDATE_INTERVAL)
 		{
 			s_last_update_timer.Reset();
-			const float speed = PerformanceMetrics::GetSpeed();
+			// While the panel lock runs the game at the panel's rate, full speed is that rate.
+			const float speed = PerformanceMetrics::GetSpeed() / VMManager::GetFollowedRate();
 
 			s_speed_line.clear();
 			s_thermal_line.clear();

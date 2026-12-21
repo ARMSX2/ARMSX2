@@ -105,9 +105,10 @@ bool AutoTuneSampler::Poll(const PerformanceMetrics::WindowSnapshot& snap, const
 	// A window says something about steady play only while the limiter is aiming at the nominal speed.
 	w.steady = cond.vm_running && !cond.frame_advancing && !cond.gs_dump && snap.seconds > 0.0f;
 	w.usable = w.steady && cond.nominal_limiter && cond.target_speed > 0.0;
-	w.speed_pct = cond.target_speed > 0.0 ? static_cast<double>(snap.speed) / cond.target_speed : 0.0;
+	const double target = cond.target_speed * cond.followed_rate;
+	w.speed_pct = target > 0.0 ? static_cast<double>(snap.speed) / target : 0.0;
 	w.console_speed_pct = snap.speed;
-	w.target_speed = cond.target_speed;
+	w.target_speed = target;
 
 	*out = w;
 	return true;
@@ -125,6 +126,7 @@ bool AutoTuneSampler::PollLive(AutoTuneWindow* out)
 	cond.frame_advancing = VMManager::Internal::IsFrameAdvancing();
 	cond.gs_dump = GSDumpReplayer::IsReplayingDump();
 	cond.target_speed = VMManager::GetTargetSpeed();
+	cond.followed_rate = VMManager::GetFollowedRate();
 
 	return Poll(snap, cond, AutoTuneReadLiveTally(), out);
 }
