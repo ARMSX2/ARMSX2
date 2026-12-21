@@ -854,14 +854,6 @@ static bool vtlb_MismatchedHostPageSize()
 	return (__pagesize != VTLB_PAGE_SIZE);
 }
 
-static bool vtlb_IsHostAligned(u32 paddr)
-{
-	if (!vtlb_MismatchedHostPageSize())
-		return true;
-
-	return ((paddr & __pagemask) == 0);
-}
-
 static u32 vtlb_HostPage(u32 page)
 {
 	if (!vtlb_MismatchedHostPageSize())
@@ -960,6 +952,25 @@ static bool vtlb_GetMainMemoryOffset(u32 paddr, u32* mainmem_offset, u32* mainme
 	return vtlb_GetMainMemoryOffsetFromPtr(vm.raw(), mainmem_offset, mainmem_size, prot);
 }
 
+// Index exactly one entry per successful host mapping. Removing any guest
+// page of a coalesced mapping retires the entire host alias.
+static void vtlb_UnmapHostPage(u32 vaddr, u32 mainmem_offset)
+{
+	const u32 base = vtlb_HostAlignOffset(vaddr);
+	if (!s_fastmem_area->Unmap(s_fastmem_area->OffsetPointer(base), __pagesize))
+		Console.Error("Failed to unmap vaddr %08X", base);
+
+	const auto range = s_fastmem_physical_mapping.equal_range(vtlb_HostAlignOffset(mainmem_offset));
+	for (auto it = range.first; it != range.second; ++it)
+	{
+		if (it->second == base)
+		{
+			s_fastmem_physical_mapping.erase(it);
+			return;
+		}
+	}
+}
+
 static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageProtectionMode& mode)
 {
 	// Bail if the fastmem area was never allocated (e.g. 4 GB reservation
@@ -977,24 +988,8 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 		return;
 	}
 
-	if (s_fastmem_virtual_mapping[page] != NO_FASTMEM_MAPPING)
-	{
-		// current mapping needs to be removed
-		const bool was_coalesced = vtlb_IsHostCoalesced(page);
-
-		s_fastmem_virtual_mapping[page] = NO_FASTMEM_MAPPING;
-		if (was_coalesced && !s_fastmem_area->Unmap(s_fastmem_area->PagePointer(vtlb_HostPage(page)), __pagesize))
-			Console.Error("Failed to unmap vaddr %08X", vaddr);
-
-		// remove reverse mapping
-		auto range = s_fastmem_physical_mapping.equal_range(mainmem_offset);
-		for (auto it = range.first; it != range.second;)
-		{
-			auto this_it = it++;
-			if (this_it->second == vaddr)
-				s_fastmem_physical_mapping.erase(this_it);
-		}
-	}
+	if (s_fastmem_virtual_mapping[page] != NO_FASTMEM_MAPPING && vtlb_IsHostCoalesced(page))
+		vtlb_UnmapHostPage(vaddr, s_fastmem_virtual_mapping[page]);
 
 	s_fastmem_virtual_mapping[page] = mainmem_offset;
 	if (vtlb_IsHostCoalesced(page))
@@ -1009,9 +1004,8 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 			s_fastmem_virtual_mapping[page] = NO_FASTMEM_MAPPING;
 			return;
 		}
+		s_fastmem_physical_mapping.emplace(host_offset, vtlb_HostAlignOffset(vaddr));
 	}
-
-	s_fastmem_physical_mapping.emplace(mainmem_offset, vaddr);
 }
 
 static void vtlb_RemoveFastmemMapping(u32 vaddr)
@@ -1020,22 +1014,10 @@ static void vtlb_RemoveFastmemMapping(u32 vaddr)
 	if (s_fastmem_virtual_mapping[page] == NO_FASTMEM_MAPPING)
 		return;
 
-	const u32 mainmem_offset = s_fastmem_virtual_mapping[page];
-	const bool was_coalesced = vtlb_IsHostCoalesced(page);
-	FASTMEM_LOG("Remove fastmem mapping @ vaddr %08X mainmem %08X", vaddr, mainmem_offset);
+	FASTMEM_LOG("Remove fastmem mapping @ vaddr %08X", vaddr);
+	if (vtlb_IsHostCoalesced(page))
+		vtlb_UnmapHostPage(vaddr, s_fastmem_virtual_mapping[page]);
 	s_fastmem_virtual_mapping[page] = NO_FASTMEM_MAPPING;
-
-	if (was_coalesced && !s_fastmem_area->Unmap(s_fastmem_area->PagePointer(vtlb_HostPage(page)), __pagesize))
-		Console.Error("Failed to unmap vaddr %08X", vtlb_HostAlignOffset(vaddr));
-
-	// remove from reverse map
-	auto range = s_fastmem_physical_mapping.equal_range(mainmem_offset);
-	for (auto it = range.first; it != range.second;)
-	{
-		auto this_it = it++;
-		if (this_it->second == vaddr)
-			s_fastmem_physical_mapping.erase(this_it);
-	}
 }
 
 static void vtlb_RemoveFastmemMappings(u32 vaddr, u32 size)
@@ -1127,8 +1109,8 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 	if (!CHECK_FASTMEM)
 		return;
 
-	pxAssert((paddr & VTLB_PAGE_MASK) == 0);
-	pxAssert(size > 0 && (size & VTLB_PAGE_MASK) == 0);
+	pxAssert((paddr & __pagemask) == 0);
+	pxAssert(size > 0 && (size & __pagemask) == 0);
 
 	u32 mainmem_start, mainmem_size;
 	PageProtectionMode old_prot;
@@ -1137,18 +1119,14 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 
 	FASTMEM_LOG("UpdateFastmemProtection %08X mmoffset %08X %08X", paddr, mainmem_start, size);
 
-	u32 current_mainmem = mainmem_start;
-	const u32 num_pages = std::min(size, mainmem_size) / VTLB_PAGE_SIZE;
-	for (u32 i = 0; i < num_pages; i++, current_mainmem += VTLB_PAGE_SIZE)
+	const u32 length = std::min(size, mainmem_size);
+	for (u32 delta = 0; delta < length; delta += __pagesize)
 	{
-		// update virtual mapping mapping
-		auto range = s_fastmem_physical_mapping.equal_range(current_mainmem);
+		const auto range = s_fastmem_physical_mapping.equal_range(mainmem_start + delta);
 		for (auto it = range.first; it != range.second; ++it)
 		{
-			FASTMEM_LOG("  valias %08X (size %u)", it->second, VTLB_PAGE_SIZE);
-
-			if (vtlb_IsHostAligned(it->second))
-				HostSys::MemProtect(s_fastmem_area->OffsetPointer(it->second), __pagesize, prot);
+			FASTMEM_LOG("  valias %08X (size %u)", it->second, __pagesize);
+			HostSys::MemProtect(s_fastmem_area->OffsetPointer(it->second), __pagesize, prot);
 		}
 	}
 }

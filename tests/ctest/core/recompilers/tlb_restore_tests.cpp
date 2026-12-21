@@ -11,6 +11,11 @@
 #include <array>
 #include <gtest/gtest.h>
 
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
+
 namespace
 {
 constexpr u32 VBase = 0x41000000;
@@ -126,6 +131,74 @@ TEST(TlbRestore, NativeCache) { CheckRestore(true, false); }
 TEST(TlbRestore, LegacyCache) { CheckRestore(false, false); }
 TEST(TlbRestore, NativeCacheFastmem) { CheckRestore(true, true); }
 TEST(TlbRestore, LegacyCacheFastmem) { CheckRestore(false, true); }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+class FastmemProtection : public testing::Test
+{
+protected:
+	const decltype(EmuConfig.Cpu.Recompiler) saved = EmuConfig.Cpu.Recompiler;
+
+	void SetUp() override
+	{
+		if (vtlb_FastmemAreaUnavailable())
+			GTEST_SKIP() << "No fastmem reservation";
+		EmuConfig.Cpu.Recompiler.EnableEE = true;
+		EmuConfig.Cpu.Recompiler.EnableFastmem = true;
+		vtlb_VMap(VBase, PBase, __pagesize);
+	}
+
+	void TearDown() override
+	{
+		if (!vtlb_FastmemAreaUnavailable())
+		{
+			vtlb_VMapUnmap(VBase, __pagesize);
+			const auto mode = mmap_GetRamPageInfo(PBase) == ProtMode_Write ? PageAccess_ReadOnly() : PageAccess_ReadWrite();
+			vtlb_UpdateFastmemProtection(PBase, __pagesize, mode);
+		}
+		EmuConfig.Cpu.Recompiler = saved;
+	}
+
+	// Ask the kernel to check access without invoking the emulator's fault handler.
+	static bool Readable()
+	{
+		u8 byte;
+		iovec local{&byte, 1};
+		iovec remote{reinterpret_cast<void*>(vtlb_private::vtlbdata.fastmem_base + VBase), 1};
+		return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == 1;
+	}
+};
+
+TEST_F(FastmemProtection, RemapDropsOldBacking)
+{
+	ASSERT_TRUE(Readable());
+	vtlb_VMap(VBase, PBase + __pagesize, __pagesize);
+	ASSERT_TRUE(Readable());
+	vtlb_UpdateFastmemProtection(PBase, __pagesize, PageAccess_None());
+	EXPECT_TRUE(Readable());
+}
+
+TEST_F(FastmemProtection, PartialHostPageStaysInaccessible)
+{
+	constexpr u32 part = vtlb_private::VTLB_PAGE_SIZE;
+	if (__pagesize == part)
+		GTEST_SKIP() << "One guest page per host page";
+
+	ASSERT_TRUE(Readable());
+	for (u32 at = 0; at < __pagesize; at += part)
+	{
+		SCOPED_TRACE(at);
+		vtlb_VMapUnmap(VBase + at, part);
+		vtlb_UpdateFastmemProtection(PBase, __pagesize, PageAccess_ReadOnly());
+		EXPECT_FALSE(Readable());
+		vtlb_VMap(VBase + at, PBase + at, part);
+		EXPECT_TRUE(Readable());
+		vtlb_UpdateFastmemProtection(PBase, __pagesize, PageAccess_None());
+		EXPECT_FALSE(Readable());
+		vtlb_UpdateFastmemProtection(PBase, __pagesize, PageAccess_ReadOnly());
+		EXPECT_TRUE(Readable());
+	}
+}
+#endif
 
 TEST(TlbRestore, CacheLookupIsIndependentOfSlotOrder)
 {
