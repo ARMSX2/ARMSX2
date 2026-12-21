@@ -177,6 +177,10 @@ extern void cdvdActionInterrupt();
 extern void cdvdSectorReady();
 extern void cdvdReadInterrupt();
 
+/// Makes a sector the host has not read yet stop the emulation until it has, instead of coming late from the drive.
+/// Then the guest's timing does not depend on the host's storage. For runs that must repeat exactly.
+extern void cdvdSetWaitForHostReads(bool wait);
+
 // We really should not have a function with the exact same name as a callback except for case!
 extern void cdvdNewDiskCB();
 extern u8 cdvdRead(u8 key);

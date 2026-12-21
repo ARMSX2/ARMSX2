@@ -2003,6 +2003,13 @@ void EERunner::SettingsOverride()
 	// on, which also brings the VU program cache up (UseVUProgramCache).
 	s_settings_interface.SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", false);
 
+	// A disc read the host is late with moves guest time, so a cold file cache would change the counts of an A/B.
+	// Runs wait for the host unless EERUNNER_LATEREADS=1 asks for what the frontends do.
+	{
+		const char* e = std::getenv("EERUNNER_LATEREADS");
+		cdvdSetWaitForHostReads(!(e && *e == '1'));
+	}
+
 	// EERUNNER_EECYCLESKIP / EERUNNER_EECYCLERATE: apply the EE cycle
 	// speedhacks. The Android Low-End preset ships EECycleSkip=1 and handheld
 	// users add underclock on top; timing-poison triage needs the handheld's

@@ -148,6 +148,8 @@ public:
 	int ReadSync(void* pBuffer, u32 sector, u32 count);
 	void BeginRead(void* pBuffer, u32 sector, u32 count);
 	int FinishRead();
+	/// Waits up to `timeout_ms` for the read BeginRead() started. True once FinishRead() would not block.
+	bool WaitForRead(u32 timeout_ms);
 	void CancelRead();
 	void Close();
 	void SetBlockSize(u32 bytes);

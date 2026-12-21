@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <new>
 
@@ -94,12 +95,12 @@ void ThreadedFileReader::Loop()
 			// There's a potential for a race here when doing synchronous reads. Basically, another request can come in,
 			// after we release the lock, but before we store null to indicate we're finished. So, we do a compare-exchange
 			// instead, to detect when this happens, and if so, reload all the inputs and try again.
+			// The lock is held for it so that a waiter cannot check the pointer, miss this and only then go to sleep.
+			lock.lock();
 			if (!m_requestPtr.compare_exchange_strong(ptr, nullptr, std::memory_order_release))
-			{
-				lock.lock();
 				continue;
-			}
 
+			lock.unlock();
 			m_condition.notify_one();
 			break;
 		}
@@ -451,6 +452,17 @@ int ThreadedFileReader::FinishRead(void)
 	while (m_requestPtr.load(std::memory_order_acquire))
 		m_condition.wait(lock);
 	return m_amtRead;
+}
+
+bool ThreadedFileReader::WaitForRead(u32 timeout_ms)
+{
+	if (m_requestPtr.load(std::memory_order_acquire) == nullptr)
+		return true;
+	if (timeout_ms == 0)
+		return false;
+	std::unique_lock<std::mutex> lock(m_mtx);
+	return m_condition.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+		[this]() { return m_requestPtr.load(std::memory_order_acquire) == nullptr; });
 }
 
 void ThreadedFileReader::CancelRead(void)

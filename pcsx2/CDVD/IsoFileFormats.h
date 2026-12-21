@@ -46,7 +46,10 @@ protected:
 	// total number of blocks in the ISO image (including all parts)
 	u32 m_blocks;
 
+	// The host read in flight, or the last one finished, is of m_read_lsn, into m_readbuffer. The sector asked for is
+	// m_current_lsn: they differ when a new sector was asked for before the host finished the one before.
 	bool m_read_inprogress;
+	bool m_read_waited; // this request has had its READ_GRACE_MS
 	uint m_read_lsn;
 	u8 m_readbuffer[CD_FRAMESIZE_RAW];
 
@@ -67,6 +70,8 @@ public:
 	}
 
 	bool Open(std::string srcfile, Error* error);
+	/// Opens `image` with the given reader instead of the one its extension names.
+	bool Open(std::unique_ptr<ThreadedFileReader> reader, std::string image, Error* error);
 	bool Precache(ProgressCallback* progress, Error* error);
 	void Close();
 	bool Detect(bool readType = true);
@@ -74,10 +79,16 @@ public:
 	int ReadSync(u8* dst, uint lsn);
 
 	void BeginRead2(uint lsn);
+	/// 0 when the sector is in `dest`, -1 on a read error, -2 while the host is still reading it. The first call for a
+	/// sector waits a moment for the host; later ones only look.
 	int FinishRead3(u8* dest, uint mode);
 
 protected:
 	void _init();
+
+	void StartRead(uint lsn);
+	bool CollectRead(u32 timeout_ms);
+	bool IdentifyImage(u32 cue_size, Error* error);
 
 	bool tryIsoType(u32 size, u32 offset, u32 blockofs);
 	void FindParts();

@@ -59,6 +59,11 @@ static std::unique_ptr<ThreadedFileReader> GetFileReader(const std::string& path
 	return std::make_unique<FlatFileReader>();
 }
 
+// How long a sector's first FinishRead3() waits for the host. Storage that keeps up answers within it, so the drive's
+// timing there does not depend on the host. It is short against a frame, and a late read costs it once.
+static constexpr u32 READ_GRACE_MS = 2;
+static constexpr u32 WAIT_FOREVER = UINT32_MAX;
+
 int InputIsoFile::ReadSync(u8* dst, uint lsn)
 {
 	if (lsn >= m_blocks)
@@ -67,12 +72,36 @@ int InputIsoFile::ReadSync(u8* dst, uint lsn)
 		return -1;
 	}
 
+	// The reader holds one request: a read in flight would be lost under this one.
+	if (m_read_inprogress)
+		CollectRead(WAIT_FOREVER);
+
 	return m_reader->ReadSync(dst + m_blockofs, lsn, 1);
+}
+
+void InputIsoFile::StartRead(uint lsn)
+{
+	m_read_lsn = lsn;
+	m_reader->BeginRead(m_readbuffer, lsn, 1);
+	m_read_inprogress = true;
+}
+
+// True when no host read is in flight any more. A failed one leaves m_read_lsn at -1.
+bool InputIsoFile::CollectRead(u32 timeout_ms)
+{
+	if (timeout_ms != WAIT_FOREVER && !m_reader->WaitForRead(timeout_ms))
+		return false;
+
+	if (m_reader->FinishRead() <= 0)
+		m_read_lsn = -1;
+	m_read_inprogress = false;
+	return true;
 }
 
 void InputIsoFile::BeginRead2(uint lsn)
 {
 	m_current_lsn = lsn;
+	m_read_waited = false;
 
 	if (lsn >= m_blocks)
 	{
@@ -82,14 +111,15 @@ void InputIsoFile::BeginRead2(uint lsn)
 		return;
 	}
 
+	// The host may still be writing an earlier sector to m_readbuffer. FinishRead3() starts this one after it.
+	if (m_read_inprogress && !CollectRead(0))
+		return;
+
 	// same sector?
 	if (lsn == m_read_lsn)
 		return;
 
-	m_read_lsn = lsn;
-
-	m_reader->BeginRead(m_readbuffer, m_read_lsn, 1);
-	m_read_inprogress = true;
+	StartRead(lsn);
 }
 
 int InputIsoFile::FinishRead3(u8* dst, uint mode)
@@ -101,17 +131,24 @@ int InputIsoFile::FinishRead3(u8* dst, uint mode)
 	if (m_current_lsn >= m_blocks)
 		return 0;
 
+	const u32 timeout_ms = m_read_waited ? 0 : READ_GRACE_MS;
+	m_read_waited = true;
+
 	if (m_read_inprogress)
 	{
-		const int ret = m_reader->FinishRead();
-		m_read_inprogress = false;
-
-		if (ret <= 0)
+		const bool superseded = (m_read_lsn != m_current_lsn);
+		if (!CollectRead(timeout_ms))
+			return -2;
+		if (superseded)
 		{
-			m_read_lsn = -1;
-			return -1;
+			StartRead(m_current_lsn);
+			if (!CollectRead(timeout_ms))
+				return -2;
 		}
 	}
+
+	if (m_read_lsn != m_current_lsn)
+		return -1;
 
 	int _offset = 0;
 	int length = 0;
@@ -187,6 +224,7 @@ void InputIsoFile::_init()
 	m_blocks = 0;
 
 	m_read_inprogress = false;
+	m_read_waited = false;
 	m_current_lsn = -1;
 	m_read_lsn = -1;
 	m_reader.reset();
@@ -336,6 +374,24 @@ bool InputIsoFile::Open(std::string srcfile, Error* error)
 		return false;
 	}
 
+	return IdentifyImage(cue_size, error);
+}
+
+bool InputIsoFile::Open(std::unique_ptr<ThreadedFileReader> reader, std::string image, Error* error)
+{
+	Close();
+	m_filename = std::move(image);
+	m_reader = std::move(reader);
+	if (!m_reader->Open(m_filename, error))
+	{
+		m_reader.reset();
+		return false;
+	}
+	return IdentifyImage(0, error);
+}
+
+bool InputIsoFile::IdentifyImage(u32 cue_size, Error* error)
+{
 	if (cue_size)
 	{
 		m_reader->SetBlockSize(cue_size);

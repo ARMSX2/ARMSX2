@@ -72,6 +72,13 @@ static __fi void SetSCMDResultSize(u8 size) noexcept
 	memset(&cdvd.SCMDResultBuff[0], 0, size);
 }
 
+static bool s_wait_for_host_reads = false;
+
+void cdvdSetWaitForHostReads(bool wait)
+{
+	s_wait_for_host_reads = wait;
+}
+
 static void CDVDCancelReadAhead()
 {
 	cdvd.nextSectorsBuffered = 0;
@@ -1371,7 +1378,15 @@ __fi void cdvdReadInterrupt()
 		{
 			while ((cdvd.ReadErr = DoCDVDgetBuffer(&cdr.Transfer[0])), cdvd.ReadErr == -2)
 			{
-				// not finished yet ... block on the read until it finishes.
+				if (!s_wait_for_host_reads && !g_InputRecording.isActive())
+				{
+					// The host is late with this sector, so the drive is too: look again a sector time from now.
+					// The game runs on meanwhile, as it does while a real drive seeks or retries.
+					cdvd.ReadErr = 0;
+					CDVDREAD_INT(cdvd.ReadTime);
+					return;
+				}
+
 				Threading::Sleep(0);
 				Threading::SpinWait();
 			}
