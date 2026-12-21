@@ -400,6 +400,27 @@ TEST(GSVulkanFramebufferFetchPolicy, TheUserCanAlwaysTurnFetchOff)
 	}
 }
 
+// Broadcom is trusted off Android only where the device rules say V3DV orders the read, and the user's
+// setting outranks that.
+TEST(GSVulkanFramebufferFetchPolicy, BroadcomNeedsTheDeviceRule)
+{
+	for (bool roaa : {false, true})
+	{
+		for (bool ordered : {false, true})
+		{
+			GSVulkanFramebufferFetchInputs in;
+			in.roaa_available = roaa;
+			in.is_broadcom = true;
+			in.ordered_without_roaa = ordered;
+			SCOPED_TRACE(testing::Message() << "roaa=" << roaa << " ordered=" << ordered);
+			EXPECT_EQ(DecideVulkanFramebufferFetch(in).enabled, ordered);
+
+			in.user_disabled = true;
+			EXPECT_FALSE(DecideVulkanFramebufferFetch(in).enabled);
+		}
+	}
+}
+
 // The invariant behind the gate, over every input combination: the force key may only ever change
 // the answer on Mali. Anywhere else, flipping it must leave the decision exactly as it was -- which
 // is a stronger statement than "Adreno is not forced", and the one a future term in this function

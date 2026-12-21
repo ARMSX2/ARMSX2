@@ -21,6 +21,7 @@
 // Rides gs_vertex_tests -- the policy is header-only constexpr, so it needs no extra linkage.
 
 #include "Config.h"
+#include "GS/Renderers/Common/GSFramebufferFetchPolicy.h"
 #include "GS/Renderers/Common/GSGPUProfile.h"
 #include "GS/Renderers/Common/GSMeasurementOverrides.h"
 #include "GS/Renderers/Common/GSSelfReadRoadPolicy.h"
@@ -758,6 +759,125 @@ TEST(GSSelfReadRoad, TheQualcommDriverOnAdreno830StaysOnTheCopyRoad)
 	EXPECT_EQ(d.road, GSSelfReadRoad::Copy);
 	EXPECT_FALSE(d.loop_declared);
 	EXPECT_FALSE(d.selected_by_driver_fact);
+}
+
+// --- V3DV, and its neighbours off Android ----------------------------------------------------
+//
+// These start from what a driver reports about itself and go through the device rules, the fetch
+// decision and the road decision, wired the way GSDeviceVK::ResolveSelfReadRoad wires them on a
+// build that is not Android.
+namespace
+{
+	struct ServedDriver
+	{
+		const char* name;
+		u32 vendor_id;
+		u32 driver_id;
+		u32 driver_version;
+		bool roaa = false;
+	};
+
+	constexpr u32 MesaVersion(u32 major, u32 minor, u32 patch)
+	{
+		return (major << 22) | (minor << 12) | patch;
+	}
+
+	constexpr u32 kV3dvId = 19;
+
+	GSSelfReadRoadDecision RoadOffAndroid(const ServedDriver& d, bool fetch_disabled = false)
+	{
+		MobileDriverContext context;
+		context.api = MobileGpuApi::Vulkan;
+		context.vendor_id = d.vendor_id;
+		context.driver_id = d.driver_id;
+		context.driver_version = d.driver_version;
+		context.roaa_color_access = d.roaa;
+		const GpuProfileSelection sel = GpuProfileDetector::Resolve("auto", std::string_view(), d.name, context);
+		const VulkanDeviceRules rules = GpuProfileDetector::ResolveVulkanDeviceRules(sel, context, d.name);
+
+		GSSelfReadRoadInputs in;
+		in.layout_road_available = !rules.avoid_feedback_loop_layout;
+		in.roaa_available = d.roaa;
+		in.rt_self_read_is_broken = sel.driver.UsesWorkaround(DriverWorkaround::UseRenderTargetCopyForFeedback);
+		in.in_tile_read_available = DecideVulkanFramebufferFetch(
+			{.roaa_available = d.roaa,
+				.user_disabled = fetch_disabled,
+				.is_mali = d.vendor_id == GpuVendorID::ARM,
+				.is_adreno = d.vendor_id == GpuVendorID::Qualcomm,
+				.is_broadcom = d.vendor_id == GpuVendorID::Broadcom,
+				.broken_destination_read = sel.driver.HasBug(DriverBug::BrokenRoaaDestinationRead),
+				.ordered_without_roaa = rules.ordered_input_attachment_read && !in.layout_road_available})
+										.enabled;
+		return DecideSelfReadRoad(in);
+	}
+} // namespace
+
+// With and without the rasterization-order extension, which V3DV gained after the tile read.
+TEST(GSSelfReadRoad, V3dvReadsInTheTileFromMesa26_3)
+{
+	for (const u32 version : {MesaVersion(26, 3, 0), MesaVersion(26, 3, 1), MesaVersion(26, 99, 99)})
+	{
+		for (const bool roaa : {false, true})
+		{
+			const GSSelfReadRoadDecision d =
+				RoadOffAndroid({"V3D 7.1.7.0", GpuVendorID::Broadcom, kV3dvId, version, roaa});
+			EXPECT_TRUE(d.in_tile_read) << version << " roaa=" << roaa;
+			EXPECT_EQ(d.spelling, GSSelfReadSpelling::InputAttachment) << version << " roaa=" << roaa;
+			EXPECT_STREQ(GSSelfReadRoadName(d), "in-pass, driver-ordered, in-tile fetch") << version << " roaa=" << roaa;
+		}
+	}
+}
+
+TEST(GSSelfReadRoad, AnOlderV3dvKeepsItsBarriers)
+{
+	const GSSelfReadRoadDecision d =
+		RoadOffAndroid({"V3D 7.1.7.0", GpuVendorID::Broadcom, kV3dvId, MesaVersion(26, 2, 8)});
+	EXPECT_FALSE(d.in_tile_read);
+	EXPECT_STREQ(GSSelfReadRoadName(d), "in-pass, barrier-ordered, declared feedback loop");
+}
+
+// The extension alone does not earn trust for a Broadcom driver nobody has looked at.
+TEST(GSSelfReadRoad, AnotherBroadcomDriverKeepsItsBarriers)
+{
+	for (const bool roaa : {false, true})
+	{
+		const GSSelfReadRoadDecision d =
+			RoadOffAndroid({"V3D 7.1.7.0", GpuVendorID::Broadcom, 0, MesaVersion(26, 3, 0), roaa});
+		EXPECT_FALSE(d.in_tile_read) << "roaa=" << roaa;
+		EXPECT_EQ(d.road, GSSelfReadRoad::InPassBarrier) << "roaa=" << roaa;
+	}
+}
+
+// Disable Framebuffer Fetch puts the barriers back.
+TEST(GSSelfReadRoad, TheUserCanTurnTheV3dvTileReadOff)
+{
+	const GSSelfReadRoadDecision d =
+		RoadOffAndroid({"V3D 7.1.7.0", GpuVendorID::Broadcom, kV3dvId, MesaVersion(26, 3, 0)}, true);
+	EXPECT_FALSE(d.in_tile_read);
+	EXPECT_TRUE(d.texture_barrier);
+	EXPECT_STREQ(GSSelfReadRoadName(d), "in-pass, barrier-ordered, input attachment");
+}
+
+// The V3DV rule moves no other driver.
+TEST(GSSelfReadRoad, OffAndroidEveryOtherDriverKeepsItsRoad)
+{
+	const struct
+	{
+		ServedDriver driver;
+		const char* road;
+	} cases[] = {
+		{{"PowerVR C-Series CXTP-48-1536 MC1", GpuVendorID::Imagination, 7, 0x00696bd0u},
+			"in-pass, barrier-ordered, input attachment"},
+		{{"Mali-G615 MC2", GpuVendorID::ARM, 9, MesaVersion(47, 0, 0), true}, "in-pass, driver-ordered, in-tile fetch"},
+		{{"Turnip Adreno (TM) 650", GpuVendorID::Qualcomm, 18, MesaVersion(26, 3, 0), true},
+			"copy (clone the target per feedback draw)"},
+		{{"Apple M2 Max (G14C B1)", 0x10005u, 26, MesaVersion(26, 3, 0)},
+			"in-pass, barrier-ordered, declared feedback loop"},
+		{{"AMD Radeon RX 7900 XTX (RADV NAVI31)", GpuVendorID::AMD, 3, MesaVersion(26, 3, 0)},
+			"in-pass, barrier-ordered, declared feedback loop"},
+	};
+	for (const auto& c : cases)
+		EXPECT_STREQ(GSSelfReadRoadName(RoadOffAndroid(c.driver)), c.road) << c.driver.name;
 }
 
 // --- the experiment arm is a harness global, not a setting ---------------------------------------

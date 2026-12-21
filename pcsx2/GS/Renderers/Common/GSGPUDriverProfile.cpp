@@ -19,6 +19,7 @@ constexpr u32 DRIVER_ID_IMAGINATION_PROPRIETARY = 7;
 constexpr u32 DRIVER_ID_QUALCOMM_PROPRIETARY = 8;
 constexpr u32 DRIVER_ID_ARM_PROPRIETARY = 9;
 constexpr u32 DRIVER_ID_MESA_TURNIP = 18;
+constexpr u32 DRIVER_ID_MESA_V3DV = 19;
 constexpr u32 DRIVER_ID_MESA_PANVK = 20;
 constexpr u32 DRIVER_ID_IMAGINATION_OPEN_SOURCE_MESA = 25;
 constexpr u32 DRIVER_ID_MESA_HONEYKRISP = 26;
@@ -951,8 +952,12 @@ VulkanDeviceRules GpuProfileDetector::ResolveVulkanDeviceRules(const GpuProfileS
 	// the driver ID, so Mesa's PowerVR driver is left alone.
 	const bool imagination_proprietary =
 		(context.vendor_id == GpuVendorID::Imagination) && (context.driver_id == DRIVER_ID_IMAGINATION_PROPRIETARY);
-	rules.avoid_feedback_loop_layout =
-		(mali && context.driver_info.find("r44p1") != std::string_view::npos) || imagination_proprietary;
+	// V3DV compiles a subpassLoad of the pass's colour attachment to a tile buffer read from Mesa 26.3.0 on, and to a
+	// texture read before that. Mesa packs driverVersion as VK_MAKE_VERSION.
+	const bool v3dv_tile_read =
+		(context.driver_id == DRIVER_ID_MESA_V3DV) && context.driver_version >= ((26u << 22) | (3u << 12));
+	rules.avoid_feedback_loop_layout = (mali && context.driver_info.find("r44p1") != std::string_view::npos) ||
+	                                   imagination_proprietary || v3dv_tile_read;
 	// The Mali crash is in Arm's blob. malisx2 reports Arm's identity but is our own driver, and is
 	// trusted with push descriptors once it advertises as many as the backend binds; a build without
 	// the extension, or with fewer, keeps the avoid. PanVK isn't the blob, so it keeps push descriptors.
@@ -968,9 +973,10 @@ VulkanDeviceRules GpuProfileDetector::ResolveVulkanDeviceRules(const GpuProfileS
 		adreno && qualcomm_driver && selection.gpu.architecture == MobileGpuArchitecture::Adreno8xx;
 	rules.self_read_costs_measured = turnip || honeykrisp;
 	rules.barrier_road_measured = honeykrisp;
-	// The in-tile read without the extension, on the same driver the layout avoid names above. Both
+	// The in-tile read without the extension, on the same drivers the layout avoid names above. Both
 	// are needed: the ordering holds for subpassLoad, not for a sampler read of the attachment.
-	rules.ordered_input_attachment_read = imagination_proprietary && rules.avoid_feedback_loop_layout;
+	rules.ordered_input_attachment_read =
+		(imagination_proprietary || v3dv_tile_read) && rules.avoid_feedback_loop_layout;
 	rules.skip_readback_spin = mali;
 	return rules;
 }

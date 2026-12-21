@@ -371,6 +371,7 @@ struct VulkanDeviceRules
 	///     barrier samples the attachment through the texture unit, which on a tiler means storing
 	///     the tile first; measured ~0.1 ms per barrier on a Pixel 11 Pro (CXTP-48-1536), ~3500 per
 	///     frame in NFS Underground at Full blending. subpassLoad keeps the read in the tile.
+	///   - Mesa's V3DV from 26.3.0, which ends the tile job on every feedback barrier.
 	bool avoid_feedback_loop_layout = false;
 	/// Arm's Mali driver crashes inside vkCmdPushDescriptorSetKHR. Adreno is trusted with push descriptors on the
 	/// Qualcomm driver and Turnip only. malisx2 is exempt when it advertises the extension with
@@ -405,6 +406,8 @@ struct VulkanDeviceRules
 	/// mIsColorFramebufferFetchCoherent). Puts the device on the in-tile fetch road with no per-draw
 	/// barriers. Needs the input-attachment spelling, so it applies only with
 	/// avoid_feedback_loop_layout. Fixes tab -> Disable Framebuffer Fetch returns to the barrier road.
+	/// Also Mesa's V3DV from 26.3.0, for colour only: the tile buffer is read under the scoreboard lock,
+	/// which serves a pixel's fragments in primitive order.
 	bool ordered_input_attachment_read = false;
 	/// Mali, any part and driver: Spin GPU During Readbacks is not run. On a Mali-G57 with malisx2 and
 	/// calibrated timestamps, spin on and off gave the same frame times and CPU time in every scene

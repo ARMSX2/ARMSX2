@@ -190,6 +190,8 @@ struct GSVulkanFramebufferFetchInputs
 
 	bool is_mali = false;
 	bool is_adreno = false;
+	/// Trusted only with ordered_without_roaa, which names V3DV.
+	bool is_broadcom = false;
 
 	/// Samsung Xclipse (Exynos, AMD RDNA2). No working ROAA fetch; a hard gate.
 	bool is_xclipse = false;
@@ -207,12 +209,12 @@ struct GSVulkanFramebufferFetchInputs
 
 	/// Trust the extension on any vendor not denied below. True on Android builds, which makes the
 	/// vendor terms a deny list there and keeps PowerVR and other unnamed vendors off the
-	/// per-primitive barrier path. Elsewhere only Mali and Adreno are trusted.
+	/// per-primitive barrier path. Elsewhere only Mali, Adreno and V3DV are trusted.
 	bool any_vendor_trusted = false;
 
 	/// The device orders a single-sample subpassLoad of the attachment being written WITHOUT the
 	/// extension (VulkanDeviceRules::ordered_input_attachment_read: PowerVR on Imagination's
-	/// driver). Stands in for roaa_available only; every deny above still applies. The caller sets
+	/// driver, and V3DV). Stands in for roaa_available only; every deny above still applies. The caller sets
 	/// it only where the read is spelled as an input attachment.
 	bool ordered_without_roaa = false;
 };
@@ -241,7 +243,7 @@ constexpr GSVulkanFramebufferFetchDecision DecideVulkanFramebufferFetch(
 
 	const bool vendor_allows =
 		!denied_destination_read && !in.is_xclipse && !in.is_adreno8xx_proprietary &&
-		(in.is_mali || in.is_adreno || in.any_vendor_trusted);
+		(in.is_mali || in.is_adreno || in.any_vendor_trusted || (in.is_broadcom && in.ordered_without_roaa));
 
 	decision.enabled = vendor_allows && (in.roaa_available || in.ordered_without_roaa) && !in.user_disabled;
 	return decision;
