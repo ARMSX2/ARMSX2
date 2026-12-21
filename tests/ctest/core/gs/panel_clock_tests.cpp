@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+#include <vector>
+
 using namespace PanelSync;
 
 namespace
@@ -77,38 +80,6 @@ TEST_F(PanelTest, LateFieldsRestartTheClock)
 		EXPECT_EQ(clock.restarted, i ? Restart::None : Restart::Late);
 	}
 	activate();
-}
-
-TEST(PanelRate, SustainedOverloadFallsBackUntilTheGuestCatchesUp)
-{
-	PanelRate rate;
-	constexpr PanelRate::Ticks field = 320320;
-	PanelRate::Ticks now = field;
-	auto advance = [&](int periods) {
-		now += periods * field;
-		return rate.track(now, field);
-	};
-
-	// An isolated stall must not be able to consume the entire window.
-	ASSERT_TRUE(advance(1));
-	EXPECT_TRUE(advance(60));
-	for (int i = 0; i < 29; ++i)
-		EXPECT_TRUE(advance(1));
-	for (int i = 0; i < 29; ++i)
-		EXPECT_TRUE(advance(2));
-	ASSERT_FALSE(advance(2));
-
-	// A compatible retime or state load needs fresh timing samples.
-	rate.retrain();
-	EXPECT_FALSE(advance(60));
-
-	// Six good intervals at a time can train the clock, but the guest
-	// is still losing one field every eight.
-	for (int i = 0; i < 120; ++i)
-		EXPECT_FALSE(advance(i % 8 == 0 ? 2 : 1));
-	for (int i = 0; i < 29; ++i)
-		EXPECT_FALSE(advance(1));
-	EXPECT_TRUE(advance(1));
 }
 
 TEST_F(PanelTest, MissingFutureOrOffRateCallbacksNeverTrain)
@@ -467,4 +438,266 @@ TEST(PanelFollowModel, APanelThatTurnsSlowIsStillFollowed)
 	model.Run(16807000, field, 5);
 	EXPECT_TRUE(model.on);
 	EXPECT_LE(model.exits, 1);
+}
+
+namespace
+{
+	// The frame limiter as Throttle runs it over a game that needs `work` a field, nine tenths of it before the
+	// vblank, with the lock's pieces as Adjust calls them, on an exact vsync grid.
+	struct LimiterModel
+	{
+		using Ns = PanelClock::Ns;
+		static constexpr Ns field = 16683333;
+		PanelRate rate;
+		PanelClock clock;
+		// Dynamic Pacing's processor-late vote (work_delta of a millisecond or more at a vsync start), field by field.
+		WorkClock work_clock;
+		std::vector<bool> votes;
+		Ns now = 1000000000, start = now, vblank = 0;
+		int entries = 0, exits = 0, late = 0;
+		bool on = false, followed = false, lock = true;
+		// Work a field while the lock follows, when not 0: a game bound by the GS or the GPU, whose time the limiter
+		// sees only once the MTGS queue is full.
+		Ns following_work = 0;
+		// When not 0, the work comes in pairs: a field of this, then the rest of two fields' work (a 30 fps game whose
+		// EE waits for the GS once a picture).
+		Ns pair = 0;
+
+		// One field in `every` takes `odd` (by default a stall of six fields).
+		void Run(Ns period, Ns work, int fields, int every = 0, Ns odd = 6 * field)
+		{
+			for (int i = 0; i < fields; i++)
+			{
+				const Ns even = following_work && on ? following_work : work;
+				const Ns w = every && i % every == every / 2 ? odd : pair ? (i % 2 ? pair : 2 * even - pair) : even;
+				now += w * 9 / 10;
+				const Ns target = start + field * 9 / 10;
+				const Ns shift = clock.step(period, now, now - now % period, target, field);
+				late += clock.restarted == Restart::Late;
+				// As Adjust: no work for a field whose vblank was not measured.
+				const Ns work = vblank ? vblank + w * 9 / 10 : 0;
+				const bool in = lock && rate.track(work, now - target - shift, clock.restarted == Restart::Late, clock.measured, field);
+				const bool was = std::exchange(followed, in && clock.commit(shift));
+				if (followed)
+					start += shift;
+				else if (in || was)
+					work_clock.reset();
+				votes.push_back(work_clock.sample(true, w * 9 / 10, field, now - (start + field * 9 / 10), followed ? shift : 0) >= 1000000);
+				const Ns release = std::max(now, start + field * 9 / 10);
+				entries += in && !on;
+				exits += on && !in;
+				on = in;
+				// The vblank, and the vsync end's wait or its jump past whole fields.
+				now = release + (w - w * 9 / 10);
+				vblank = w - w * 9 / 10;
+				const Ns delta = now - (start + field);
+				work_clock.sample(false, vblank, field, delta, 0);
+				if (delta >= field)
+					start += delta / field * field;
+				else
+				{
+					now = std::max(now, start + field);
+					start += field;
+				}
+			}
+		}
+	};
+
+	constexpr LimiterModel::Ns fast = 16432900; // 60.85 Hz
+}
+
+TEST(PanelLagModel, AGameThatFallsBehindThePanelLeavesIt)
+{
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.on);
+	// The scene gets heavier: the game still holds its own rate (100.5%), not the panel's 101.52%.
+	model.Run(fast, 16600000, 3600);
+	EXPECT_FALSE(model.on);
+	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+	EXPECT_EQ(model.entries, 1);
+	EXPECT_EQ(model.exits, 1);
+	// It leaves on the second field a whole field late.
+	EXPECT_LE(model.late, 2);
+}
+
+TEST(PanelLagModel, AGameWithRoomFollowsThePanel)
+{
+	for (const LimiterModel::Ns period : {fast, LimiterModel::Ns{16641704}})
+	{
+		LimiterModel model;
+		model.Run(period, 15500000, 3600);
+		EXPECT_EQ(model.entries, 1) << period;
+		EXPECT_EQ(model.exits, 0) << period;
+		EXPECT_EQ(model.late, 0) << period;
+	}
+}
+
+TEST(PanelLagModel, AGameThatCannotHoldThePanelsRateNeverFollowsIt)
+{
+	// 100.5% with the limiter off: below the RG 55G1's 101.52%.
+	LimiterModel model;
+	model.Run(fast, 16600000, 3600);
+	EXPECT_EQ(model.entries, 0);
+	EXPECT_EQ(model.rate.why, Reason::Slow);
+	EXPECT_EQ(model.late, 0);
+}
+
+TEST(PanelLagModel, AGameWhoseWorkComesInPairsFallsBehindAndLeaves)
+{
+	// The RG 55G1 with Metal Gear Solid 3 at 2.47x: a field of 31 ms, then one of 2.2 ms, 100.5% on the mean.
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.on);
+	model.pair = 31000000;
+	model.Run(fast, 16600000, 3600);
+	EXPECT_FALSE(model.on);
+	EXPECT_EQ(model.exits, 1);
+	EXPECT_LE(model.late, 3);
+}
+
+TEST(PanelLagModel, AGameBoundByTheGsLeavesThoughItsLatenessAlternates)
+{
+	// The RG 55G1 with Metal Gear Solid 3 at 2.47x while it follows: the EE waits for the GS once a picture, so one
+	// field of each pair is late by a third of a field and the next catches up, and every two seconds the wait takes a
+	// whole refresh and the field, of a little over two fields' work, is a whole field late. On the mean it holds the
+	// panel's period; on the panel it shows every other picture late.
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.on);
+	model.pair = 24000000;
+	model.following_work = fast;
+	model.Run(fast, 15500000, 60, 120, 38000000);
+	EXPECT_FALSE(model.on);
+	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+	EXPECT_EQ(model.exits, 1);
+}
+
+TEST(PanelLagModel, OneLongFieldIsNotFallingBehind)
+{
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.on);
+	model.Run(fast, 15500000, 3600, 300);
+	EXPECT_TRUE(model.on);
+	EXPECT_EQ(model.exits, 0);
+}
+
+TEST(PanelLagModel, AGameNearTheLineEntersAtMostOnceInTenSeconds)
+{
+	// Two seconds with room, two without, for a minute.
+	LimiterModel model;
+	for (int i = 0; i < 15; i++)
+	{
+		model.Run(fast, 15500000, 120);
+		model.Run(fast, 16600000, 120);
+	}
+	EXPECT_GE(model.entries, 1);
+	EXPECT_LE(model.entries, 7);
+}
+
+TEST(PanelLagModel, AGameThatShowsRoomItDoesNotHaveBacksOff)
+{
+	// Room at nominal speed, 100.5% while following: it enters, falls behind and leaves, again and again, each time
+	// after twice the wait.
+	LimiterModel model;
+	model.following_work = 16600000;
+	model.Run(fast, 14000000, 5 * 60 * 60);
+	EXPECT_GE(model.entries, 3);
+	EXPECT_LE(model.entries, 6);
+	EXPECT_LE(model.late, 2 * model.entries);
+}
+
+TEST(PanelLagModel, APanelSlowerThanTheGameHasTheSameBarToEnter)
+{
+	// 59.50 Hz: a game whose work fits the panel's period with a hundredth of a field to spare follows it; one that
+	// holds its own rate with nothing to spare does not.
+	LimiterModel model;
+	model.Run(16807000, 16807000 - LimiterModel::field / 50, 1200);
+	EXPECT_EQ(model.entries, 1);
+	EXPECT_EQ(model.exits, 0);
+	LimiterModel full;
+	full.Run(16807000, LimiterModel::field, 1200);
+	EXPECT_EQ(full.entries, 0);
+}
+
+TEST(PanelLagModel, DynamicPacingVotesAsWithoutTheLockUnderItsShiftEachField)
+{
+	// Work that fits the field but one field in sixteen 3 ms over it: Dynamic Pacing's processor-late vote comes on
+	// the same fields with the lock moving every deadline to the panel's rate as with the lock out.
+	LimiterModel locked, nominal;
+	nominal.lock = false;
+	for (LimiterModel* model : {&locked, &nominal})
+		model->Run(fast, 14000000, 3600, 16, LimiterModel::field + 3000000);
+	ASSERT_TRUE(locked.on);
+	int votes = 0;
+	for (size_t i = 120; i < locked.votes.size(); i++)
+	{
+		EXPECT_EQ(locked.votes[i], nominal.votes[i]) << "field " << i;
+		votes += locked.votes[i];
+	}
+	EXPECT_GT(votes, 100);
+}
+
+TEST(PanelLagModel, TheBackOffSurvivesASpeedToggleAndDecays)
+{
+	// Out after two leaves, a speed toggle (a stop that keeps the back-off) does not bring the lock back before its
+	// wait; five minutes of following later the next wait is one step shorter.
+	LimiterModel model;
+	model.following_work = 16600000;
+	model.Run(fast, 14000000, 1500);
+	ASSERT_EQ(model.exits, 2);
+	model.rate.stop();
+	model.Run(fast, 14000000, 300);
+	EXPECT_EQ(model.entries, 2);
+	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+	LimiterModel steady;
+	steady.following_work = 16600000;
+	steady.Run(fast, 14000000, 900);
+	ASSERT_EQ(steady.exits, 2);
+	steady.following_work = 0;
+	steady.Run(fast, 14000000, 1500 + 5 * 60 * 60);
+	ASSERT_TRUE(steady.on);
+	steady.following_work = 16600000;
+	const int entries = steady.entries;
+	steady.Run(fast, 14000000, 300);
+	ASSERT_FALSE(steady.on);
+	// The third leave waits 20 s rather than 40.
+	steady.following_work = 0;
+	steady.Run(fast, 14000000, 1500);
+	EXPECT_EQ(steady.entries, entries + 1);
+}
+
+TEST(PanelRate, ARestartKeepsTheVerdictAndAStopForgetsIt)
+{
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.rate.following());
+	model.rate.retrain();
+	EXPECT_TRUE(model.rate.following());
+	model.rate.stop();
+	EXPECT_FALSE(model.rate.following());
+	EXPECT_EQ(model.rate.why, Reason::Measuring);
+}
+
+TEST(PanelRate, ASceneAtHalfSpeedLeavesWithinThreeSecondsThoughTheClockReadsSomeFieldsOnTime)
+{
+	// The RG 55G1 with Metal Gear Solid 3 at 2.47x, after a load into a state whose fields take 30 to 40 ms (the game
+	// at 45%), as its trace read: the clock trains again (period 0) and restarts on most fields, so a field reads 4 to
+	// 21 ms late and, every second or two, under a quarter of a field; a field late by a whole one has two fields' work
+	// and passes for a stall. The lock followed for 5.2 and 12.4 s before it left.
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.rate.following());
+	model.rate.retrain();
+	constexpr PanelRate::Ns field = LimiterModel::field, work = 36000000;
+	PanelRate::Ns time = 0;
+	for (int i = 0; model.rate.following() && time < 10000000000; i++, time += work)
+	{
+		const PanelRate::Ns late = i % 40 == 39 ? 3900000 : 6800000 + i % 6 * 2900000;
+		model.rate.track(work, late, late > field, 0, field);
+	}
+	EXPECT_FALSE(model.rate.following());
+	EXPECT_LE(time, 3000000000);
+	EXPECT_EQ(model.rate.why, Reason::FellBehind);
 }

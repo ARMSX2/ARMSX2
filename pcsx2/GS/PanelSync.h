@@ -10,7 +10,8 @@
 namespace PanelSync
 {
 	// Why the frame limiter does not follow the panel, the first condition that fails; a problem report
-	// records each change. The Eligible() conditions come in the order it tests them.
+	// records each change. The Eligible() conditions come in the order it tests them. Slow: the game has not
+	// shown room for the panel's rate; FellBehind: it followed the panel and could not keep up.
 	enum class Reason : std::uint8_t
 	{
 		None,
@@ -27,7 +28,9 @@ namespace PanelSync
 		FrameSkip,
 		FrameCap,
 		Mismatch,
+		Measuring,
 		Slow,
+		FellBehind,
 		Incompatible,
 		Count,
 	};
@@ -35,7 +38,7 @@ namespace PanelSync
 	// The identifiers a problem report uses, in Reason order.
 	inline constexpr const char* reason_names[] = {"none", "not_running", "limiter_mode", "target_speed", "panel_sync_off",
 		"synced_to_host", "vsync_timing", "frame_generation", "no_vsync_queue", "renderer", "present_mode", "frame_skip", "frame_cap",
-		"display_mismatch", "slow", "incompatible"};
+		"display_mismatch", "measuring_speed", "slow", "fell_behind", "incompatible"};
 	static_assert(sizeof(reason_names) / sizeof(reason_names[0]) == static_cast<std::size_t>(Reason::Count));
 	constexpr const char* Name(Reason reason) { return reason_names[static_cast<std::size_t>(reason)]; }
 

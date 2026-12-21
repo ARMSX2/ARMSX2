@@ -7,53 +7,112 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
 namespace PanelSync
 {
-	// Measure guest throughput in limiter ticks, independently of display callbacks.
+	// Whether the lock follows the panel's rate: only while the game keeps up with it. The lock enters once the
+	// game's work in a field (both of the limiter's segments, its waits left out), averaged over 64 fields, fits the
+	// panel's period with a hundredth of a field to spare, for a panel faster or slower than the game. An average,
+	// since a 30 fps game works in pairs, one long field and one short.
+	//
+	// It leaves when the game does not keep up: a field late by a whole field twice within ten seconds (the clock
+	// restarts for each) when it was not itself a stall of two fields' work or more (a shader compile); or every field
+	// later than a quarter of a field, or of more than a field's work, for two seconds; or 15 of the last 60 fields late
+	// so after one that was not. That last is a game bound by the GS: its EE waits once a picture, so a field falls late
+	// and the next catches up, and its longer waits of a little over two fields look like stalls. A game that holds
+	// the panel's rate falls late in a few fields a second at most; one catching up after a stall is late in one run.
+	// A state load keeps the verdict: a new scene that cannot hold the panel's rate shows in its slow fields within a
+	// few seconds.
+	//
+	// After a leave it waits ten seconds before it enters again, twice as long after each further leave, up to 160 s,
+	// so a game near the line does not flap. Five minutes of following take a step off again. CPU thread, once a field.
 	struct PanelRate
 	{
-		using Ticks = std::int64_t;
+		using Ns = std::int64_t;
+		// Reason::None while the lock follows the panel's rate, else why not.
+		Reason why = Reason::Measuring;
 
+		// `work` is 0 when the field was not measured; `late` is how long after the deadline it follows the field
+		// reached its vsync start (negative when early); `missed` that the clock restarted for a field a whole field
+		// late; `period` the vsync period the clock measured, 0 while it trains. True while it follows.
+		bool track(Ns work, Ns late, bool missed, Ns period, Ns field)
+		{
+			if (following())
+			{
+				// A field that took two fields of work is a stall, not lag.
+				missed = missed && work < 2 * field;
+				lates = (lates << 1 | (late > field / 4 && !behind)) & Second;
+				// Fields in a row that were late or took more than a field's work, counted in time, a stall as two fields.
+				// The work too, since in a scene that cannot hold the clock trains again and restarts, and reads some of
+				// its fields on time.
+				const bool slow = late > field / 4 || work > std::max(period, field);
+				behind = slow ? behind + std::clamp(work, field, 2 * field) : 0;
+				if ((missed && since < 600) || behind >= Ns{2000000000} || std::popcount(lates) >= 15)
+				{
+					const int left = std::min(leaves + 1, 5);
+					*this = {};
+					why = Reason::FellBehind;
+					leaves = left;
+					timeout = 600 << (left - 1);
+					return false;
+				}
+				// Five minutes of following take a step off the back-off.
+				if (leaves && ++steady >= 5 * 60 * 60)
+				{
+					--leaves;
+					steady = 0;
+				}
+				since = missed ? 0 : since + (since < 600);
+				return true;
+			}
+			if (work <= 0)
+				return false;
+			timeout -= timeout > 0;
+			average = seen ? average + (work - average) / 32 : work;
+			if (++seen >= 64 && why == Reason::Measuring)
+				why = Reason::Slow;
+			if (!timeout && seen >= 64 && period > 0 && average <= period - field / 100)
+			{
+				why = Reason::None;
+				since = 600;
+				lates = 0;
+				behind = steady = 0;
+			}
+			return following();
+		}
+
+		bool following() const { return why == Reason::None; }
+		// A stop for a speed toggle (fast-forward, slow motion) or a setting: the measure goes, the back-off and a
+		// wait after a leave stay. A reset, shutdown or a new display or renderer is `= {}`.
+		void stop()
+		{
+			const PanelRate kept = *this;
+			*this = {};
+			leaves = kept.leaves;
+			timeout = kept.timeout;
+			if (kept.why == Reason::FellBehind)
+				why = Reason::FellBehind;
+		}
+
+		// A state load or a resume: the work so far says nothing about the next fields. The verdict and a time-out are
+		// kept.
 		void retrain()
 		{
-			// A state load replaces the workload. Keep the verdict until we have
-			// measured the new one.
-			last = elapsed = 0;
-			fields = 0;
+			seen = behind = 0;
+			lates = 0;
+			since = 600;
 		}
-
-		bool track(Ticks now, Ticks field)
-		{
-			constexpr int window = 30;
-			if (last)
-			{
-				// Bound the effect of a single stall.
-				elapsed += std::clamp<Ticks>(now - last, 0, 3 * field);
-				if (++fields == window)
-				{
-					// Leave below two-thirds speed, retry within one field of
-					// full speed.
-					if (elapsed > field * window * 3 / 2)
-						tracking = false;
-					else if (elapsed <= field * (window + 1))
-						tracking = true;
-					elapsed = 0;
-					fields = 0;
-				}
-			}
-			last = now;
-			return tracking;
-		}
-
-		bool following() const { return tracking; }
 
 	private:
-		Ticks last = 0, elapsed = 0;
-		int fields = 0;
-		bool tracking = true;
+		// One bit a field, the last 60 while it follows: late by over a quarter of a field after a field that was not.
+		static constexpr std::uint64_t Second = (std::uint64_t{1} << 60) - 1;
+		std::uint64_t lates = 0;
+		Ns average = 0;
+		Ns behind = 0;
+		int since = 600, seen = 0, timeout = 0, leaves = 0, steady = 0;
 	};
 
 	// All timestamps and intervals use the monotonic clock in nanoseconds.
