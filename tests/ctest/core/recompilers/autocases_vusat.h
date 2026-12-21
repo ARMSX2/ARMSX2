@@ -68,8 +68,8 @@ inline constexpr VuSatCase kVuSatCases[] = {
 	{VS_MSUB, 0x7F800000u, 0x40800000u, 0x7FFFFFFFu, 0xFFFFFFFFu, 0xF0F0u, 0x028Au, 0, 0, "E max - 2^130 saturated product 00000000 | wide product FFFFFFFF"},
 	{VS_MADD, 0x7F800000u, 0xC0800000u, 0x7FFFFFFFu, 0xFFFFFFFFu, 0xF0F0u, 0x028Au, 0, 0, "E max + -2^130 saturated product 00000000 | wide product FFFFFFFF"},
 	{VS_MADD, 0x7F800000u, 0x40800000u, 0x00000000u, 0x7FFFFFFFu, 0xF000u, 0x0248u, 0, 0, "E 0 + 2^130 both readings overflow"},
-	{VS_MADD, 0x00800000u, 0x3F000000u, 0x00800000u, 0x00800000u, 0x0000u, 0x0140u, 0, 4, "E 2^-126 + 2^-127 flushed product 00800000 | wide product 00C00000"},
-	{VS_MSUB, 0x00800000u, 0x3F000000u, 0x00800000u, 0x00800000u, 0x0000u, 0x0140u, 0, 4, "E 2^-126 - 2^-127 flushed product 00800000 | wide product 00400000->0"},
+	{VS_MADD, 0x00800000u, 0x3F000000u, 0x00800000u, 0x00800000u, 0x0000u, 0x0140u, 0, 0, "E 2^-126 + 2^-127 flushed product 00800000 | wide product 00C00000"},
+	{VS_MSUB, 0x00800000u, 0x3F000000u, 0x00800000u, 0x00800000u, 0x0000u, 0x0140u, 0, 0, "E 2^-126 - 2^-127 flushed product 00800000 | wide product 00400000->0"},
 	{VS_MAX,  0x7F800000u, 0x7FFFFFFFu, 0x00000000u, 0x7FFFFFFFu, 0x000Fu, 0x0041u, 0, 0, "F max(2^128, max)"},
 	{VS_MAX,  0xFF800000u, 0x7F800000u, 0x00000000u, 0x7F800000u, 0x000Fu, 0x0041u, 0, 0, "F max(-2^128, 2^128)"},
 	{VS_MINI, 0xFF800000u, 0xFFFFFFFFu, 0x00000000u, 0xFFFFFFFFu, 0x000Fu, 0x0041u, 0, 0, "F mini(-2^128, -max)"},
@@ -109,6 +109,6 @@ inline constexpr VuSatCase kVuSatCases[] = {
 inline constexpr int kVuSatCaseCount = 68;
 // Column-misses, not case-misses: a case wrong in two columns counts twice.
 inline constexpr int kVuSatBadInterp = 0;
-inline constexpr int kVuSatBadJit = 4;
+inline constexpr int kVuSatBadJit = 2;
 
 } // namespace console_vusat

@@ -1158,13 +1158,20 @@ static Cop2RangeResult cop2EmitRangeFmac(Cop2RangeOp op, const a64::VRegister& r
 // not hit, since a lane that overflows always does. A hit lane's U is zero:
 // no top-of-range operand or overflow gives a result below 2^-126, and a
 // multiply's exact-zero predicate already reads the zero operands that make
-// its product zero. Z and S are read off the word. A multiply-add's product
-// sticky bits go straight into the flag run's OR (q21), which is opened here if
-// this op starts the run.
+// its product zero. Z and S are read off the word.
 //
-// Registers: q27 is the deficit's scratch and then the multiply's exact-zero
-// predicate; q28 the product test and then the minimum, and the cold body's
-// scratch; q29 the pass mask and then the O predicate. A result moved off `rd`
+// A multiply-add's multiply stage sets sticky bits of its own from the product
+// (VU_STAT_UPDATE's extraSticky): SS for its sign, ZS for a zero, US and ZS for
+// an underflow, OS for an overflow. They go straight into the flag run's OR
+// (q21), which is opened here if this op starts the run: from the product the
+// host formed in a lane whose product is in range, where that product's sign
+// and zero are the model's and an underflow is a zero of nonzero operands,
+// and from the model in a lane that hits.
+//
+// Registers: q27 is the deficit's scratch and then an exact-zero predicate;
+// q28 the product's sticky bits or its test, then the minimum and the cold
+// body's scratch; q29 the product test, then the pass mask and then the O
+// predicate. A result moved off `rd`
 // goes to RQSCRATCH, which no source of these forms is. The guard mask takes
 // q27 to q29 for itself, so the OP forms' rotated pair, in RQSCRATCH2 and q28,
 // does not live past the arithmetic and the cold body rotates Fs and Ft again.
@@ -1190,6 +1197,15 @@ static Cop2RangeResult cop2EmitExactRangeFmac(Cop2RangeOp op, const a64::VRegist
 	if (xyzw == 0)
 		return res;
 
+	const bool flagsLive = cop2StatusFlagLive() || cop2MacFlagLive();
+	const bool productSticky = accumulates && cop2StatusFlagLive();
+	const a64::VRegister all = a64::VRegister(NEON_RESERVED_COP2_FLAGRUN_ALL, 128);
+	if (productSticky && !s_cop2VfCache.flagRunOpen)
+	{
+		armAsm->Movi(all.V2D(), 0);
+		s_cop2VfCache.flagRunOpen = true;
+	}
+
 	cop2EnsureClampConsts();
 	const a64::VRegister max = a64::v25;
 	if (op == Cop2RangeOp::Add || op == Cop2RangeOp::Sub)
@@ -1206,20 +1222,27 @@ static Cop2RangeResult cop2EmitExactRangeFmac(Cop2RangeOp op, const a64::VRegist
 	}
 	if (accumulates)
 	{
-		armAsm->Facgt(q28.V4S(), max.V4S(), out.V4S());
-		armAsm->Orn(out.V16B(), out.V16B(), q28.V16B());
+		if (productSticky)
+		{
+			u128 weights;
+			for (int lane = 0; lane < 4; lane++)
+				weights._u32[lane] = armPackLaneWeight(lane, static_cast<u32>(xyzw), /*reverse=*/true, 0, true, false);
+			armEmitVuMulExactZero(q27, a, b, ok);
+			armEmitPackSignZeroLanes(out, ok, q28, ok,
+				[&](const a64::VRegister& w) { armLoadConstant128(w, &weights); }, q27);
+			armAsm->Facgt(ok.V4S(), max.V4S(), out.V4S());
+			armAsm->And(q28.V16B(), q28.V16B(), ok.V16B());
+			armAsm->Orr(all.V16B(), all.V16B(), q28.V16B());
+			armAsm->Orn(out.V16B(), out.V16B(), ok.V16B());
+		}
+		else
+		{
+			armAsm->Facgt(q28.V4S(), max.V4S(), out.V4S());
+			armAsm->Orn(out.V16B(), out.V16B(), q28.V16B());
+		}
 		cop2EmitGuardedAddSub(out, acc, out, op == Cop2RangeOp::MSub, false);
 	}
 	armAsm->Facgt(ok.V4S(), max.V4S(), out.V4S());
-
-	const bool flagsLive = cop2StatusFlagLive() || cop2MacFlagLive();
-	const bool productSticky = accumulates && cop2StatusFlagLive();
-	const a64::VRegister all = a64::VRegister(NEON_RESERVED_COP2_FLAGRUN_ALL, 128);
-	if (productSticky && !s_cop2VfCache.flagRunOpen)
-	{
-		armAsm->Movi(all.V2D(), 0);
-		s_cop2VfCache.flagRunOpen = true;
-	}
 
 	const a64::VRegister uz = res.exactZero;
 	cop2EmitRangeBranch(xyzw, ok, q28,

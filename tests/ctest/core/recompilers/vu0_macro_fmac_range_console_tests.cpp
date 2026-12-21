@@ -35,9 +35,8 @@
 // the adder's guard mask, which moves nothing here, the multiply's MAC U, which
 // moves eight columns across four rows, and the range check, which sends every
 // lane at the top of the range to the exact model for its word, its MAC O and
-// a multiply-add product's sticky bits. What mode 4 still misses is in range:
-// the adder's U (row 21) and the sticky bits of a multiply-add's product that
-// underflows (rows 32 and 33).
+// a multiply-add product's sticky bits, which mode 4 also takes from the host
+// product in range. What mode 4 still misses is the adder's U (row 21).
 //
 // All three sit at vuClampMode 4. NoModeBelowFourCarriesTheModels is the same
 // table at every mode under it.

@@ -24,10 +24,11 @@
 // underflow bits are not modelled at this mode and are not asserted.
 //
 // At vuClampMode 4 the same check runs after mode 4's own in-range
-// arithmetic, and a lane that hits also takes the model's MAC O bit and, for
-// a multiply-add, the sticky bits its product sets. There the console rows are
-// asserted in every bit of MAC and STATUS, with the few rows where an
-// in-range lane differs listed below with the reason.
+// arithmetic, and a lane that hits also takes the model's MAC O bit. A
+// multiply-add's product sets sticky bits of its own at mode 4, from the model
+// where the lane hits and from the host product where it does not. There the
+// console rows are asserted in every bit of MAC and STATUS, with the few rows
+// where an in-range lane differs listed below with the reason.
 //
 // The rows after the console table have no console answer. They are scored
 // against the interpreter, which matches the console on every range row there
@@ -189,10 +190,11 @@ TEST(Vu0MacroRangeLevelConsole, LevelThreeMatchesConsole)
 namespace {
 
 // The rows where mode 4 still differs from the console, and the bits it is
-// allowed to differ in. Every one is a lane that does not reach the top of the
-// range, so it keeps mode 4's in-range arithmetic, which models neither of
-// these. The excused bits must still differ, so that a model of either trips
-// the test rather than leaving the allowance standing.
+// allowed to differ in. Every one is an add or subtract whose result
+// underflows in a lane that does not reach the top of the range, so it keeps
+// mode 4's in-range arithmetic, which has no U for the adder. The excused bits
+// must still differ, so that a model of it trips the test rather than leaving
+// the allowance standing.
 struct Excused
 {
 	int row;
@@ -201,8 +203,7 @@ struct Excused
 };
 
 constexpr u32 kMacU = 0x0F00u;
-constexpr u32 kStatU = 0x0104u;       // U and US
-constexpr u32 kStatProduct = 0x01C0u; // ZS, SS, US
+constexpr u32 kStatU = 0x0104u; // U and US
 
 const Excused kExcused[] = {
 	{40, kMacU, kStatU, "an add that underflows: mode 4 has no U for the adder"},
@@ -210,10 +211,6 @@ const Excused kExcused[] = {
 	{42, kMacU, kStatU, "a subtract that underflows: mode 4 has no U for the adder"},
 	{43, kMacU, kStatU, "a subtract that underflows: mode 4 has no U for the adder"},
 	{71, kMacU, kStatU, "an add that underflows: mode 4 has no U for the adder"},
-	{46, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
-	{47, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
-	{82, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
-	{83, 0, kStatProduct, "a multiply-subtract's product underflows: the multiply stage's sticky bits"},
 };
 
 const Excused* ExcusedRow(int row)
@@ -385,7 +382,7 @@ void SeedLanes(EeRecTestHarness& h)
 // interpreter. At mode 4 all of MAC and STATUS as well: the seeded lanes that do
 // not hit hold small exact numbers, where mode 4's in-range flags are the
 // interpreter's.
-void ExpectSameAsInterpreter(const EeRecTestHarness& h, int mode, u32 statSkip = 0)
+void ExpectSameAsInterpreter(const EeRecTestHarness& h, int mode)
 {
 	for (u32 vf = 1; vf <= 6; vf++)
 	{
@@ -406,8 +403,7 @@ void ExpectSameAsInterpreter(const EeRecTestHarness& h, int mode, u32 statSkip =
 	if (mode == kExactMode)
 	{
 		EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG) & 0xFFFFu, h.GetVu0ViInterp(REG_MAC_FLAG) & 0xFFFFu) << "MAC";
-		EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu & ~statSkip,
-			h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu & ~statSkip) << "STATUS";
+		EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu, h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu) << "STATUS";
 	}
 }
 
@@ -444,12 +440,7 @@ TEST(Vu0MacroRangeLevelConsole, EveryFormAnyDestinationAnyMask)
 					SeedLanes(h);
 					h.LoadProgram({Encode(op, mask, r.fd, r.fs, r.ft)});
 					h.Run();
-					// A multiply-add's product sets sticky bits of its own, which
-					// mode 4 takes from the model on a lane that hits only:
-					// OPMSUB's lane w, a zero product, does not hit.
-					const FmacKind k = KindOf(op);
-					const bool acc = k == FmacKind::MAdd || k == FmacKind::MSub;
-					ExpectSameAsInterpreter(h, mode, acc ? kStatProduct : 0u);
+					ExpectSameAsInterpreter(h, mode);
 				}
 			}
 		}
