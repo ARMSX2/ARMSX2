@@ -227,6 +227,23 @@ TEST(GSFieldShow, ACopyCompleteWhileProvisionalIsShownAtTheVblankEnd)
 	EXPECT_TRUE(show.Take().new_picture);
 }
 
+// The shown buffer does not start at page 0. In a field after the first, a textured draw into its last pages alone is not
+// a copy of the whole picture.
+TEST(GSFieldShow, ADrawIntoTheEndOfABufferNotAtPageZeroIsNoCopy)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_B);
+	show.OnDraw(BUFFER_B, true, true, false);
+	show.OnDraw(ELSEWHERE, true, true, false);
+	EXPECT_TRUE(show.IsDue());
+	show.Take();
+	EXPECT_FALSE(Packet1(show, BUFFER_B, 1));
+	EXPECT_FALSE(show.OnDraw({BUFFER_B.last - 7, BUFFER_B.last}, true, true, false));
+	EXPECT_FALSE(show.OnPacketEnd());
+	EXPECT_FALSE(show.OnDraw(ELSEWHERE, true, true, false));
+	EXPECT_TRUE(show.IsDue());
+}
+
 // The same with no display register changed when the packet went: the handler has left the display as it was, and the
 // field is shown when its copy is complete, as one whose packet went before the vblank. The vblank end with the same
 // registers shows nothing more.

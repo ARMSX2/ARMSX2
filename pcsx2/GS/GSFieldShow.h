@@ -181,7 +181,7 @@ public:
 		{
 			m_copy_ended = m_complete = false;
 			m_drawn_after_copy = true;
-			m_drawn = {};
+			m_drawn = NOTHING_DRAWN;
 		}
 		if (textured)
 		{
@@ -246,6 +246,8 @@ public:
 
 private:
 	static constexpr int MEMORY_PAGES = 512;
+	/// No page drawn yet: any draw replaces it rather than extending it.
+	static constexpr Pages NOTHING_DRAWN = {0, -1};
 
 	static constexpr bool Is16Bit(u32 psm) { return (psm & 0xF) == PSMCT16 || (psm & 0xF) == PSMCT16S; }
 
@@ -274,7 +276,7 @@ private:
 
 		std::copy_n(shown, count, m_shown);
 		m_count = count;
-		m_drawn = {};
+		m_drawn = NOTHING_DRAWN;
 		m_touched = m_complete = m_drawn_after_copy = m_copy_ended = m_followed = false;
 		m_field.new_picture = m_start.new_picture || swapped;
 		m_field.registers_changed = registers_changed;
@@ -342,7 +344,7 @@ private:
 	std::vector<Note> m_notes;
 
 	/// This field: what its textured draws covered, and whether that is the whole shown buffer.
-	Pages m_drawn = {0, -1};
+	Pages m_drawn = NOTHING_DRAWN;
 	bool m_touched = false;
 	bool m_touched_since_show = false;
 	bool m_complete = false;
