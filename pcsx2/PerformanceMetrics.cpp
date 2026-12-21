@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 #include <utility>
@@ -308,6 +310,10 @@ std::vector<GSSWThreadStats> s_gs_sw_threads;
 
 static float s_average_gpu_time = 0.0f;
 static float s_last_gpu_time = 0.0f;
+// The GS's cost a field over the last window, ns, for the panel lock's entry bar on the CPU thread. Kept over a
+// Reset(): a stale window is a better guess than none.
+static std::atomic<s64> s_gs_field_cost{0};
+static std::atomic<u32> s_gs_field_cost_window{0};
 static float s_accumulated_gpu_time = 0.0f;
 static float s_gpu_usage = 0.0f;
 static u32 s_presents_since_last_update = 0;
@@ -346,6 +352,7 @@ void PerformanceMetrics::Clear()
 	s_cpu_thread_time = 0.0f;
 	s_gs_thread_usage = 0.0f;
 	s_gs_thread_time = 0.0f;
+	s_gs_field_cost.store(0, std::memory_order_relaxed);
 	s_gs_back_thread_usage = 0.0f;
 	s_gs_back_thread_time = 0.0f;
 	s_vu_thread_usage = 0.0f;
@@ -517,6 +524,7 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, Common::Ti
 	s_average_gpu_vs_invocations = static_cast<double>(s_accumulated_gpu_vs_invocations) / static_cast<double>(shown);
 	s_average_gpu_ps_invocations = static_cast<double>(s_accumulated_gpu_ps_invocations) / static_cast<double>(shown);
 	s_gpu_usage = s_accumulated_gpu_time / (time * 10.0f);
+	const double gpu_field_time = s_accumulated_gpu_time / static_cast<double>(std::max<u32>(s_frames_since_last_update, 1));
 	s_accumulated_gpu_time = 0.0f;
 	s_accumulated_gpu_vs_invocations = 0;
 	s_accumulated_gpu_ps_invocations = 0;
@@ -574,6 +582,10 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, Common::Ti
 	s_gs_back_thread_time = static_cast<double>(gs_back_delta) * time_divider;
 	s_vu_thread_time = static_cast<double>(vu_delta) * time_divider;
 	s_iop_thread_time = static_cast<double>(iop_delta) * time_divider;
+	s_gs_field_cost.store(std::llround(std::max({static_cast<double>(s_gs_thread_time), static_cast<double>(s_gs_back_thread_time),
+							  gpu_field_time}) * 1e6),
+		std::memory_order_relaxed);
+	s_gs_field_cost_window.fetch_add(1, std::memory_order_release);
 
 	for (GSSWThreadStats& thread : s_gs_sw_threads)
 	{
@@ -940,6 +952,13 @@ float PerformanceMetrics::GetGSThreadUsage()
 float PerformanceMetrics::GetGSThreadAverageTime()
 {
 	return s_gs_thread_time;
+}
+
+s64 PerformanceMetrics::GetGSFieldCost(u32* window)
+{
+	if (window)
+		*window = s_gs_field_cost_window.load(std::memory_order_acquire);
+	return s_gs_field_cost.load(std::memory_order_relaxed);
 }
 
 bool PerformanceMetrics::HasGSBackThread()

@@ -557,10 +557,10 @@ namespace PanelSync
 		record.Note(change, Now());
 	}
 
-	// After a pause, a limiter reset or a state load: fresh timing, the same verdict.
-	static void Restart()
+	// After a pause or a limiter reset: fresh timing, the same verdict. A state load is a new scene too.
+	static void Restart(bool scene = false)
 	{
-		beat.rate.retrain();
+		beat.rate.retrain(scene);
 		beat.clock = {};
 		s_work_clock.reset();
 		beat.stamp = beat.vblank = 0;
@@ -603,7 +603,9 @@ namespace PanelSync
 			record.period.store(beat.clock.measured, std::memory_order_relaxed);
 		const s64 ticks = std::llround(shift / ns);
 		const s64 applied = std::llround(ticks * ns);
-		const bool in = beat.rate.track(work, now - target - applied, beat.clock.restarted == Restart::Late, beat.clock.measured, field);
+		PanelSync::GsCost gs;
+		gs.cost = PerformanceMetrics::GetGSFieldCost(&gs.window);
+		const bool in = beat.rate.track(work, gs, now - target - applied, beat.clock.restarted == Restart::Late, beat.clock.measured, field);
 		const bool followed = in && beat.clock.commit(applied);
 		const bool was = std::exchange(beat.followed, followed);
 		if (!followed)
@@ -3342,7 +3344,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	}
 
 #ifdef __ANDROID__
-	PanelSync::Restart();
+	PanelSync::Restart(true);
 #endif
 	if (PineDebug::Dirty())
 	{

@@ -174,6 +174,9 @@ namespace PerformanceMetrics
 	double GetCPUThreadAverageTime();
 	float GetGSThreadUsage();
 	float GetGSThreadAverageTime();
+	/// The GS's cost a field over the last window, in ns: the most of the GS thread's CPU time, the GS back thread's
+	/// and the GPU's (where the device times it). 0 before the first window. `window` counts the windows. Any thread.
+	s64 GetGSFieldCost(u32* window = nullptr);
 	/// True while a GS back thread is registered. Both figures below read zero when it is not.
 	bool HasGSBackThread();
 	float GetGSBackThreadUsage();

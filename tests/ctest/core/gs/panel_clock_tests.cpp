@@ -462,6 +462,9 @@ namespace
 		// When not 0, the work comes in pairs: a field of this, then the rest of two fields' work (a 30 fps game whose
 		// EE waits for the GS once a picture).
 		Ns pair = 0;
+		// The GS's cost a field as the emulator times it (its threads' CPU time, the GPU's), 0 when not timed.
+		Ns gs = 0;
+		int timed = 0;
 
 		// One field in `every` takes `odd` (by default a stall of six fields).
 		void Run(Ns period, Ns work, int fields, int every = 0, Ns odd = 6 * field)
@@ -476,7 +479,9 @@ namespace
 				late += clock.restarted == Restart::Late;
 				// As Adjust: no work for a field whose vblank was not measured.
 				const Ns work = vblank ? vblank + w * 9 / 10 : 0;
-				const bool in = lock && rate.track(work, now - target - shift, clock.restarted == Restart::Late, clock.measured, field);
+				// The performance metrics time the GS in windows of 30 fields.
+				const GsCost cost{gs, gs ? static_cast<std::uint32_t>(++timed / 30 + 1) : 0};
+				const bool in = lock && rate.track(work, cost, now - target - shift, clock.restarted == Restart::Late, clock.measured, field);
 				const bool was = std::exchange(followed, in && clock.commit(shift));
 				if (followed)
 					start += shift;
@@ -541,6 +546,110 @@ TEST(PanelLagModel, AGameThatCannotHoldThePanelsRateNeverFollowsIt)
 	EXPECT_EQ(model.entries, 0);
 	EXPECT_EQ(model.rate.why, Reason::Slow);
 	EXPECT_EQ(model.late, 0);
+}
+
+TEST(PanelLagModel, AGameBoundByTheGsNeverEntersAFasterPanel)
+{
+	// The RG 55G1 with Metal Gear Solid 3 at 2.47x: the EE needs 14 ms a field, the GS and the GPU 16.6 ms, which holds
+	// the game's own rate (16.68 ms) and not the panel's (16.43 ms). The limiter sees the GS only once the MTGS queue
+	// is full, so following would show it every other field late; the entry bar sees it first.
+	LimiterModel model;
+	model.gs = 16600000;
+	model.following_work = 16600000;
+	model.Run(fast, 14000000, 70 * 60);
+	EXPECT_EQ(model.entries, 0);
+	EXPECT_EQ(model.rate.why, Reason::Slow);
+	EXPECT_EQ(model.late, 0);
+}
+
+TEST(PanelLagModel, AGameNearTheBarWhoseGsWindowsVaryKeepsFollowing)
+{
+	// Metal Gear Solid 3 at 2.42x on the RG 55G1: the GS's cost averages 16.1 ms a field, within the panel's 16.43, in
+	// windows of 14.4 to 17.9. Leaving whenever a few windows read over the period took the lock out 13 times a run.
+	LimiterModel model;
+	model.gs = 15500000;
+	model.Run(fast, 14000000, 600);
+	ASSERT_TRUE(model.on);
+	for (int window = 0; window < 120; window++)
+	{
+		model.gs = window % 2 ? 17200000 : 15100000;
+		model.Run(fast, 14000000, 30);
+	}
+	EXPECT_TRUE(model.on);
+	EXPECT_EQ(model.exits, 0);
+}
+
+TEST(PanelLagModel, AnEntryAfterAStateLoadWaitsForEightWindowsOfTheNewScene)
+{
+	// Out of the lock (its GS too slow for the panel), a load into a scene whose first two windows read light (16.47
+	// and 16.02 ms on the RG 55G1) and the rest 16.6: the lock does not enter on the first two.
+	LimiterModel model;
+	model.gs = 16600000;
+	model.following_work = 16600000;
+	model.Run(fast, 14000000, 600);
+	ASSERT_FALSE(model.on);
+	model.rate.retrain(true);
+	const LimiterModel::Ns ramp[] = {16600000, 16470000, 16020000};
+	for (int window = 0; window < 12; window++)
+	{
+		model.gs = window < 3 ? ramp[window] : 16600000;
+		model.Run(fast, 14000000, 30);
+	}
+	EXPECT_EQ(model.entries, 0);
+}
+
+TEST(PanelLagModel, AResumeKeepsTheScenesGsAndFollowsAtOnce)
+{
+	LimiterModel model;
+	model.gs = 15000000;
+	model.Run(fast, 14000000, 600);
+	ASSERT_TRUE(model.on);
+	model.rate.retrain(false);
+	model.Run(fast, 14000000, 10);
+	EXPECT_TRUE(model.on);
+}
+
+TEST(PanelLagModel, AStateLoadKeepsFollowingAndASceneThatCannotHoldLeaves)
+{
+	// Following on a light scene, a load into one bound by the GS: the lock keeps following, the new scene falls late
+	// and the lock leaves within three seconds and backs off; the eight windows keep it out after.
+	LimiterModel model;
+	model.gs = 15000000;
+	model.Run(fast, 14000000, 600);
+	ASSERT_TRUE(model.on);
+	model.rate.retrain(true);
+	model.gs = 16600000;
+	model.following_work = 16600000;
+	model.Run(fast, 14000000, 10);
+	EXPECT_TRUE(model.on);
+	model.Run(fast, 14000000, 170);
+	EXPECT_FALSE(model.on);
+	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+	model.Run(fast, 14000000, 60 * 60);
+	EXPECT_EQ(model.entries, 1);
+}
+
+TEST(PanelLagModel, AStateLoadIntoASceneThatFitsKeepsFollowing)
+{
+	LimiterModel model;
+	model.gs = 15000000;
+	model.Run(fast, 14000000, 600);
+	ASSERT_TRUE(model.on);
+	model.rate.retrain(true);
+	model.Run(fast, 14000000, 300);
+	EXPECT_TRUE(model.on);
+	EXPECT_EQ(model.exits, 0);
+}
+
+TEST(PanelLagModel, AGameWhoseGsHasRoomStillFollows)
+{
+	// The same game at 2.42x: the GS needs 16.0 ms, within the panel's period with a hundredth of a field to spare.
+	LimiterModel model;
+	model.gs = 16000000;
+	model.Run(fast, 14000000, 1800);
+	EXPECT_EQ(model.entries, 1);
+	EXPECT_EQ(model.exits, 0);
+	EXPECT_TRUE(model.on);
 }
 
 TEST(PanelLagModel, AGameWhoseWorkComesInPairsFallsBehindAndLeaves)
@@ -689,13 +798,13 @@ TEST(PanelRate, ASceneAtHalfSpeedLeavesWithinThreeSecondsThoughTheClockReadsSome
 	LimiterModel model;
 	model.Run(fast, 15500000, 600);
 	ASSERT_TRUE(model.rate.following());
-	model.rate.retrain();
+	model.rate.retrain(true);
 	constexpr PanelRate::Ns field = LimiterModel::field, work = 36000000;
 	PanelRate::Ns time = 0;
 	for (int i = 0; model.rate.following() && time < 10000000000; i++, time += work)
 	{
 		const PanelRate::Ns late = i % 40 == 39 ? 3900000 : 6800000 + i % 6 * 2900000;
-		model.rate.track(work, late, late > field, 0, field);
+		model.rate.track(work, {}, late, late > field, 0, field);
 	}
 	EXPECT_FALSE(model.rate.following());
 	EXPECT_LE(time, 3000000000);

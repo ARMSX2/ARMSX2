@@ -10,13 +10,28 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace PanelSync
 {
+	// The GS's cost a field as the performance metrics last timed it, and which of their half-second windows that was.
+	struct GsCost
+	{
+		std::int64_t cost = 0;
+		std::uint32_t window = 0;
+	};
+
 	// Whether the lock follows the panel's rate: only while the game keeps up with it. The lock enters once the
-	// game's work in a field (both of the limiter's segments, its waits left out), averaged over 64 fields, fits the
-	// panel's period with a hundredth of a field to spare, for a panel faster or slower than the game. An average,
-	// since a 30 fps game works in pairs, one long field and one short.
+	// game's work in a field fits the panel's period with a hundredth of a field to spare, for a panel faster or slower
+	// than the game: the EE's (both of the limiter's segments, its waits left out), averaged over 64 fields, and the
+	// GS's as the emulator times it (the most of its threads' CPU time and the GPU's), averaged over the last eight
+	// half-second windows of the scene, none from before a state load. The GS's too, since the MTGS queue hides it from
+	// the limiter until the queue is full: a game bound by the GS or the GPU shows room at the game's rate that it does
+	// not have at a faster panel's. Averages, since a 30 fps game works in pairs, one long field and one short, and its
+	// pictures fall unevenly across windows: Metal Gear Solid 3 at 2.47x on the RG 55G1 costs 16.65 ms a field, in
+	// windows of 15.3 to 18.0, and the first two windows after a load read 16.47 and 16.02; eight windows never read
+	// under the bar of 16.26. From outside the lock, an entry after a load waits for eight windows of the new scene; a
+	// resume keeps the scene.
 	//
 	// It leaves when the game does not keep up: a field late by a whole field twice within ten seconds (the clock
 	// restarts for each) when it was not itself a stall of two fields' work or more (a shader compile); or every field
@@ -24,8 +39,8 @@ namespace PanelSync
 	// so after one that was not. That last is a game bound by the GS: its EE waits once a picture, so a field falls late
 	// and the next catches up, and its longer waits of a little over two fields look like stalls. A game that holds
 	// the panel's rate falls late in a few fields a second at most; one catching up after a stall is late in one run.
-	// A state load keeps the verdict: a new scene that cannot hold the panel's rate shows in its slow fields within a
-	// few seconds.
+	// It does not leave on the GS's cost, which a game near the bar crosses in single windows. A state load keeps the
+	// verdict: a new scene that cannot hold the panel's rate shows in its slow fields within a few seconds.
 	//
 	// After a leave it waits ten seconds before it enters again, twice as long after each further leave, up to 160 s,
 	// so a game near the line does not flap. Five minutes of following take a step off again. CPU thread, once a field.
@@ -35,11 +50,19 @@ namespace PanelSync
 		// Reason::None while the lock follows the panel's rate, else why not.
 		Reason why = Reason::Measuring;
 
-		// `work` is 0 when the field was not measured; `late` is how long after the deadline it follows the field
-		// reached its vsync start (negative when early); `missed` that the clock restarted for a field a whole field
-		// late; `period` the vsync period the clock measured, 0 while it trains. True while it follows.
-		bool track(Ns work, Ns late, bool missed, Ns period, Ns field)
+		// `work` is 0 when the field was not measured and `gs.cost` when the GS is not timed; `late` is
+		// how long after the deadline it follows the field reached its vsync start (negative when early); `missed` that
+		// the clock restarted for a field a whole field late; `period` the vsync period the clock measured, 0 while it
+		// trains. True while it follows.
+		bool track(Ns work, GsCost gs, Ns late, bool missed, Ns period, Ns field)
 		{
+			// Each window once, and not the one a load fell in: it began before it.
+			if (gs.cost > 0 && gs.window != gs_window)
+			{
+				gs_window = gs.window;
+				if (!std::exchange(gs_skip, false))
+					gs_windows[gs_count++ % gs_windows.size()] = gs.cost;
+			}
 			if (following())
 			{
 				// A field that took two fields of work is a stall, not lag.
@@ -74,7 +97,8 @@ namespace PanelSync
 			average = seen ? average + (work - average) / 32 : work;
 			if (++seen >= 64 && why == Reason::Measuring)
 				why = Reason::Slow;
-			if (!timeout && seen >= 64 && period > 0 && average <= period - field / 100)
+			const Ns bar = period - field / 100;
+			if (!timeout && seen >= 64 && period > 0 && average <= bar && (gs.cost <= 0 || (GsTimed() && GsMean() <= bar)))
 			{
 				why = Reason::None;
 				since = 600;
@@ -97,20 +121,40 @@ namespace PanelSync
 				why = Reason::FellBehind;
 		}
 
-		// A state load or a resume: the work so far says nothing about the next fields. The verdict and a time-out are
-		// kept.
-		void retrain()
+		// A state load (a new scene) or a resume: the work so far says nothing about the next fields, and after a load
+		// the GS's cost says nothing about the new scene. The verdict and a time-out are kept.
+		void retrain(bool scene = false)
 		{
 			seen = behind = 0;
 			lates = 0;
 			since = 600;
+			if (scene)
+			{
+				gs_count = 0;
+				gs_skip = true;
+			}
 		}
 
 	private:
 		// One bit a field, the last 60 while it follows: late by over a quarter of a field after a field that was not.
 		static constexpr std::uint64_t Second = (std::uint64_t{1} << 60) - 1;
 		std::uint64_t lates = 0;
+		bool GsTimed() const { return gs_count >= static_cast<int>(gs_windows.size()); }
+		Ns GsMean() const
+		{
+			Ns sum = 0;
+			for (const Ns cost : gs_windows)
+				sum += cost;
+			return sum / static_cast<Ns>(gs_windows.size());
+		}
+
 		Ns average = 0;
+		// The GS's cost in the last eight windows of the scene and how many it has had (the first after a load is
+		// skipped).
+		std::array<Ns, 8> gs_windows{};
+		std::uint32_t gs_window = 0;
+		int gs_count = 0;
+		bool gs_skip = true;
 		Ns behind = 0;
 		int since = 600, seen = 0, timeout = 0, leaves = 0, steady = 0;
 	};
