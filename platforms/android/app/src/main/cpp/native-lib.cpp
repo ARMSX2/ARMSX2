@@ -5498,7 +5498,7 @@ void Host::SetDefaultUISettings(SettingsInterface& si)
 
 std::unique_ptr<ProgressCallback> Host::CreateHostProgressCallback()
 {
-    return nullptr;
+    return ImGuiManager::CreateOSDProgressCallback();
 }
 
 void Host::ReportErrorAsync(const std::string_view title, const std::string_view message)

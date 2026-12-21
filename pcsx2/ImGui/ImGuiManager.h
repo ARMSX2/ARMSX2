@@ -5,12 +5,14 @@
 
 #include "common/Pcsx2Defs.h"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 struct ImFont;
+class ProgressCallback;
 
 union InputBindingKey;
 enum class GenericInputBinding : u8;
@@ -66,6 +68,11 @@ namespace ImGuiManager
 
 	/// Renders any on-screen display elements.
 	void RenderOSD();
+
+	/// A progress callback that shows its status and percentage as an OSD message, for hosts with no
+	/// progress window of their own. For tasks that hold the CPU thread while the GS is open, such as
+	/// disc precaching at boot.
+	std::unique_ptr<ProgressCallback> CreateOSDProgressCallback();
 
 	/// When set, the OSD messages go to the frontend, which shows them itself (for example outside
 	/// the game's picture, in a VR frontend), and are not drawn. Called from any thread with the message's key (may be

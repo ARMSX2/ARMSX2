@@ -23,6 +23,7 @@
 #include "common/Easing.h"
 #include "common/StringUtil.h"
 #include "common/Path.h"
+#include "common/ProgressCallback.h"
 #include "common/Timer.h"
 
 #include "fmt/format.h"
@@ -1162,6 +1163,70 @@ void ImGuiManager::DrawOSDMessages(Common::Timer::Value current_time)
 			position_y += size.y + spacing; // Stack downward for top/center positions
 		}
 	}
+}
+
+namespace
+{
+	// The task holds the CPU thread, so no frame is coming: each update asks the GS thread to present the
+	// last frame again with the message over it.
+	class OSDProgressCallback final : public BaseProgressCallback
+	{
+	public:
+		~OSDProgressCallback() override { Host::RemoveKeyedOSDMessage(KEY); }
+
+		void SetTitle(const char* title) override {}
+		void SetStatusText(const char* text) override
+		{
+			BaseProgressCallback::SetStatusText(text);
+			Update(true);
+		}
+		void SetProgressRange(u32 range) override
+		{
+			BaseProgressCallback::SetProgressRange(range);
+			Update(true);
+		}
+		void SetProgressValue(u32 value) override
+		{
+			BaseProgressCallback::SetProgressValue(value);
+			Update(false);
+		}
+
+		void DisplayError(const char* message) override { Console.Error(message); }
+		void DisplayWarning(const char* message) override { Console.Warning(message); }
+		void DisplayInformation(const char* message) override { Console.WriteLn(message); }
+		void DisplayDebugMessage(const char* message) override { DevCon.WriteLn(message); }
+		void ModalError(const char* message) override { Console.Error(message); }
+		bool ModalConfirmation(const char* message) override
+		{
+			Console.WriteLn(message);
+			return false;
+		}
+		void ModalInformation(const char* message) override { Console.WriteLn(message); }
+
+	private:
+		static constexpr const char* KEY = "OSDProgress";
+		static constexpr double UPDATE_INTERVAL_MS = 250.0;
+
+		void Update(bool force)
+		{
+			const Common::Timer::Value now = Common::Timer::GetCurrentValue();
+			if (!force && Common::Timer::ConvertValueToMilliseconds(now - m_last_update) < UPDATE_INTERVAL_MS)
+				return;
+
+			m_last_update = now;
+			const u32 percent = (m_progress_range > 0) ? (std::min(m_progress_value, m_progress_range) * 100) / m_progress_range : 0;
+			Host::AddIconOSDMessage(KEY, ICON_FA_HOURGLASS_HALF, fmt::format("{} {}%", m_status_text, percent),
+				Host::OSD_INFO_DURATION);
+			MTGS::PresentCurrentFrame();
+		}
+
+		Common::Timer::Value m_last_update = 0;
+	};
+} // namespace
+
+std::unique_ptr<ProgressCallback> ImGuiManager::CreateOSDProgressCallback()
+{
+	return std::make_unique<OSDProgressCallback>();
 }
 
 void ImGuiManager::RenderOSD()
