@@ -475,6 +475,7 @@ namespace PanelSync
 		beat.vblank = 0;
 		beat.followed = false;
 		followed_rate.store(1.0f, std::memory_order_relaxed);
+		following.store(Follow::No, std::memory_order_relaxed);
 		if (beat.owner)
 		{
 			AChoreographer* owner = beat.owner;
@@ -570,6 +571,7 @@ namespace PanelSync
 		s_work_clock.reset();
 		beat.stamp = beat.vblank = 0;
 		beat.followed = false;
+		following.store(Follow::No, std::memory_order_relaxed);
 	}
 
 	// At both of the limiter's waits, with the work since the last one; the vsync start's moves the field's deadline.
@@ -602,6 +604,7 @@ namespace PanelSync
 		const s64 deadline = static_cast<s64>(s_limiter_frame_start) + s_limiter_ticks_per_frame * 9 / 10;
 		const s64 target = now + std::llround((deadline - sample) * ns);
 		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
+		beat.clock.offset = phase_offset.load(std::memory_order_relaxed);
 		const s64 shift = beat.clock.step(beat.mode, now, beat.stamp, target, field);
 		record.Restarted(beat.clock.restarted);
 		if (beat.clock.measured)
@@ -613,6 +616,8 @@ namespace PanelSync
 		const bool in = beat.rate.track(work, gs, now - target - applied, beat.clock.restarted == Restart::Late, beat.clock.measured, field);
 		const bool followed = in && beat.clock.commit(applied);
 		const bool was = std::exchange(beat.followed, followed);
+		following.store(!followed ? Follow::No : beat.clock.settled && now <= target + applied + field / 4 ? Follow::Yes : Follow::Moving,
+			std::memory_order_relaxed);
 		if (beat.achieved.field(in, std::max(now, target + (followed ? applied : 0)), beat.clock.measured, field, work >= 2 * field))
 			followed_rate.store(beat.achieved.ratio, std::memory_order_relaxed);
 		if (!followed)
@@ -634,7 +639,7 @@ void VMManager::SetState(VMState state)
 	const VMState old_state = s_state.load(std::memory_order_acquire);
 	pxAssert(state != VMState::Initializing && state != VMState::Shutdown);
 #ifdef __ANDROID__
-	// A pause keeps the followed rate; the resume restarts the timing through ResetFrameLimiter().
+	// A pause keeps the followed rate and phase; the resume restarts the timing through ResetFrameLimiter().
 	if (state != VMState::Running && state != VMState::Paused)
 		PanelSync::Stop(true);
 #endif

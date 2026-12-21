@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deque>
 #include <utility>
 #include <vector>
 
@@ -255,6 +256,20 @@ TEST(PanelReason, OnlyAMailboxChainOnTheWindowLetsTheLockRun)
 	EXPECT_EQ(Record{}.present_mode.load(), -1);
 }
 
+TEST_F(PanelTest, IsSettledOnceTheDeadlineIsOnThePhase)
+{
+	// A millisecond of phase error takes two fields at the clock's correction.
+	for (int i = 0; i < 5; ++i)
+	{
+		EXPECT_EQ(tick(), 0);
+		EXPECT_FALSE(clock.settled);
+	}
+	EXPECT_EQ(tick(), -Correction);
+	EXPECT_FALSE(clock.settled);
+	tick(-1000000 + Correction);
+	EXPECT_TRUE(clock.settled);
+}
+
 TEST_F(PanelTest, NamesWhyTheClockLostItsTraining)
 {
 	// Waiting for the first callback loses nothing.
@@ -438,6 +453,368 @@ TEST(PanelFollowModel, APanelThatTurnsSlowIsStillFollowed)
 	model.Run(16807000, field, 5);
 	EXPECT_TRUE(model.on);
 	EXPECT_LE(model.exits, 1);
+}
+
+namespace
+{
+	// Pictures through a compositor that queues them, one latched a refresh: each new picture is ready m0 before
+	// the latch less the offset its field's deadline had, with some jitter, plus a refresh for each picture queued
+	// ahead of it. A picture past the latch's edge waits a whole refresh, and so does every picture after it (it is
+	// shown twice). The deadline takes a move two pictures later and closes on it by the clock's correction a field.
+	// A report comes back `delay` presents later.
+	struct PhaseModel
+	{
+		using Ns = PhaseLoop::Ns;
+		static constexpr Ns period = 16641704;
+		PhaseLoop loop;
+		std::deque<std::pair<std::uint32_t, Ns>> pending;
+		std::deque<Ns> taken;
+		std::uint32_t id = 0;
+		Ns deadline = 0, last_margin = 0;
+		int moves = 0, moves_late = 0, shown_late = 0;
+		// Pictures the compositor holds queued ahead of each new one from the start.
+		int depth = 0;
+		// When set, every other field reaches its vsync start late (a 30 fps game whose work comes in pairs).
+		bool paired = false;
+		// When set, the compositor reports on a grid of half refreshes (a 60/120 Hz panel in its 60 Hz mode): a
+		// picture ready more than half a refresh before the refresh that shows it reads its margin to the half-refresh
+		// tick before that one, and that tick as its earliest present time.
+		bool half_grid = false;
+
+		void Run(int presents, double m0, double jitter, int delay = 5, Ns edge = 0)
+		{
+			for (int i = 0; i < presents; i++)
+			{
+				++id;
+				loop.present(id, true, paired && id % 2 ? Follow::Moving : Follow::Yes);
+				taken.push_back(loop.offset);
+				if (taken.size() > PhaseLoop::Queued)
+					taken.pop_front();
+				deadline += std::clamp<Ns>(std::remainder(static_cast<double>(taken.front() - deadline), period), -Correction, Correction);
+				const double noise = jitter * std::sin(id * 2.3999632);
+				Ns margin = static_cast<Ns>((m0 + noise) * period) - deadline + depth * period;
+				while (margin < edge)
+				{
+					margin += period;
+					++depth;
+					++shown_late;
+				}
+				last_margin = margin;
+				const Ns slack = half_grid && margin % period >= period / 2 ? period / 2 : 0;
+				const std::uint64_t shown = 1000000000000ull + id * static_cast<std::uint64_t>(period);
+				pending.emplace_back(id, ShownMargin(margin - slack, shown, shown - slack));
+				while (static_cast<int>(pending.size()) > delay)
+				{
+					const bool moved = loop.record(pending.front().first, pending.front().second, period);
+					moves += moved;
+					moves_late += moved && i > presents / 2;
+					pending.pop_front();
+				}
+			}
+		}
+	};
+}
+
+TEST(PanelPhaseLoop, SettlesWithTheTenthPercentileAt35PercentOfARefresh)
+{
+	// At the phase the lock starts from, pictures land 0.71 refresh early on the RG 477V and 0.35 on the RG 476H; Android 14
+	// latches a picture up to a quarter refresh before it is finished.
+	for (const double m0 : {0.71, 0.35, 0.05, 0.95})
+		for (const PhaseModel::Ns edge : {PhaseModel::Ns{0}, -PhaseModel::period / 4})
+		{
+			PhaseModel model;
+			model.Run(1200, m0, 0.04, 5, edge);
+			EXPECT_NEAR(static_cast<double>(model.loop.judged) / PhaseModel::period, 0.35, 0.07) << m0 << " " << edge;
+			EXPECT_EQ(model.moves_late, 0) << m0 << " " << edge;
+			EXPECT_LE(model.moves, 14) << m0 << " " << edge;
+		}
+}
+
+TEST(PanelPhaseLoop, ACompositorARefreshBehindIsDrainedByLaterFields)
+{
+	// The Duo and the RG 477V at 60 Hz in Burnout 3: from the lock's entry every picture waits a refresh or two behind
+	// another (traced on the Duo: 2.4 refreshes from the present call to shown where 1.4 is shallow, the same phase).
+	// Moving the phase later takes the wait away a little at a time while the picture queued ahead covers the longer
+	// fields: none is left out and none shown twice.
+	for (const int depth : {1, 2})
+		for (const double m0 : {0.78, 0.35})
+		{
+			PhaseModel model;
+			model.depth = depth;
+			model.Run(1200, m0, 0.03);
+			EXPECT_LT(model.last_margin, PhaseModel::period / 2) << depth << " " << m0;
+			EXPECT_NEAR(static_cast<double>(model.loop.judged) / PhaseModel::period, 0.35, 0.07) << depth << " " << m0;
+			EXPECT_EQ(model.shown_late, 0) << depth << " " << m0;
+			// The last of the halving moves can land on the edge of the dead band and take one more, small.
+			EXPECT_LE(model.moves_late, 1) << depth << " " << m0;
+		}
+}
+
+TEST(PanelPhaseLoop, AReportOnAHalfRefreshGridIsJudgedToTheRefreshThatShowedThePicture)
+{
+	// A 60/120 Hz panel the app's vote switched to its 60 Hz mode: the platform reports the earliest present time on the
+	// 120 Hz grid and the margin to it (the RG 477V and the Duo, traced: every picture shown 8.3 ms after its earliest
+	// time). Judged to that phantom refresh, the loop held its margin against it and every picture waited 8 ms more.
+	for (const double m0 : {0.71, 0.35})
+	{
+		PhaseModel model;
+		model.half_grid = true;
+		model.Run(1200, m0, 0.03);
+		EXPECT_LT(model.last_margin, PhaseModel::period / 2) << m0;
+		EXPECT_NEAR(static_cast<double>(model.loop.judged) / PhaseModel::period, 0.35, 0.07) << m0;
+		EXPECT_EQ(model.shown_late, 0) << m0;
+	}
+}
+
+TEST(PanelPhaseLoop, PicturesReadyJustAfterTheLatchAreMovedLater)
+{
+	// The Duo, traced: pictures called 2.2 ms before a latch with 2.5 ms of GPU work wait for the next one and read
+	// 1.13 refresh. Earlier would put each behind the one before it, a refresh deeper; later takes the wait away.
+	PhaseModel model;
+	model.Run(1200, 1.13, 0.01);
+	EXPECT_LT(model.last_margin, PhaseModel::period / 2);
+	EXPECT_EQ(model.shown_late, 0);
+}
+
+TEST(PanelPhaseLoop, PicturesFinishedLongAfterTheLatchMoveThePhaseARefreshAtMost)
+{
+	// Android 14, a scene bound by the GPU: margins of -1 to -2 refreshes whatever the phase, so the tenth percentile
+	// never reaches its mark. Where the phase sits still decides how many pictures miss their refresh (Spider-Man 3 on
+	// the RG 55G1: 170 repeated refreshes a minute at the phase the lock entered on, 17 an eighth of a refresh later),
+	// so the loop moves through one refresh as anywhere else and then holds.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16432818;
+	int moves = 0;
+	for (std::uint32_t id = 1; id <= 900; id++)
+	{
+		loop.present(id, true);
+		moves += loop.record(id, -period * (10 + static_cast<int>(id % 10)) / 10, period);
+	}
+	EXPECT_GE(moves, 4);
+	EXPECT_LE(moves, 8);
+	EXPECT_TRUE(loop.held);
+	EXPECT_LE(std::abs(loop.offset), period / 2);
+}
+
+TEST(PanelPhaseLoop, AGpuLateMarginThatJumpsAboutStillHolds)
+{
+	// Spider-Man 3 on the RG 55G1, Android 14, bound by the GPU: the tenth percentile reads about two thirds of a
+	// refresh late whatever the phase, and jumps by more than a sixteenth of a refresh from one batch to the next.
+	// A jump up after an earlier move is not the margin following it: the loop still holds after a refresh of moves
+	// rather than walking the phase round, and the game faster than the panel with it.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16432818;
+	int moves = 0;
+	for (std::uint32_t id = 1; id <= 1800; id++)
+	{
+		loop.present(id, true);
+		const PhaseLoop::Ns jump = (id / PhaseLoop::Pictures) % 2 ? period * 8 / 100 : -period * 8 / 100;
+		moves += loop.record(id, -period * 7 / 10 + jump, period);
+	}
+	EXPECT_TRUE(loop.held);
+	EXPECT_LE(moves, 9);
+}
+
+TEST(PanelPhaseLoop, AGpuLateMarginHoldsAtThePhaseThatShowedPicturesSoonest)
+{
+	// Spider-Man 3 on the RG 55G1, traced over four walks of the phase: the margin reads two thirds of a refresh late
+	// whatever the phase, but the time from present to shown does not: 1.23 to 1.32 refreshes at 4 to 6 ms earlier,
+	// 1.5 to 1.7 at the phase the lock starts from, where pictures also missed their refresh three times a second.
+	// After a refresh of moves the loop holds at the phase of the walk that showed its pictures soonest.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16432818, best = -period * 3 / 10;
+	const auto latency = [&](PhaseLoop::Ns offset) {
+		const double away = std::remainder(static_cast<double>(offset - best), static_cast<double>(period)) / period;
+		return static_cast<PhaseLoop::Ns>(period * (1.25 + 0.4 * std::abs(away) * 2));
+	};
+	std::uint64_t now = 1000000000000ull;
+	for (std::uint32_t id = 1; id <= 1800; id++, now += period)
+	{
+		loop.present(id, true, Follow::Yes, now);
+		const PhaseLoop::Ns jitter = static_cast<PhaseLoop::Ns>(period * 0.05 * std::sin(id * 2.3999632));
+		loop.record(id, -period * 7 / 10 + jitter, period, now + latency(loop.offset) + jitter);
+	}
+	EXPECT_TRUE(loop.held);
+	EXPECT_LE(std::abs(std::remainder(static_cast<double>(loop.offset - best), static_cast<double>(period))), period / 8 + 1);
+}
+
+TEST(PanelPhaseLoop, SteersAGameWhoseWorkComesInPairs)
+{
+	// Every other field reaches its vsync start more than a quarter of a field late: its picture is not judged, and
+	// the batch is kept, so the loop steers as for any other game.
+	for (const double m0 : {0.71, 0.05})
+	{
+		PhaseModel model;
+		model.paired = true;
+		model.Run(2400, m0, 0.03);
+		EXPECT_GE(model.moves, 1) << m0;
+		EXPECT_NEAR(static_cast<double>(model.loop.judged) / PhaseModel::period, 0.35, 0.07) << m0;
+		EXPECT_EQ(model.moves_late, 0) << m0;
+	}
+}
+
+TEST(PanelPhaseLoop, AHoldFormsThoughTheClockCarriesEachMove)
+{
+	// At 60 Hz a move is longer than the clock's correction, so for a field or two after it the limiter follows but
+	// not yet on the offset. The loop keeps its travel over those fields and holds after a refresh of moves that do
+	// not move the margin; a stop of the lock forgets the hold.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16641704;
+	std::uint32_t id = 0;
+	int moves = 0;
+	for (int round = 0; round < 40; round++)
+	{
+		for (int i = 0; i < 2; i++)
+			loop.present(++id, true, Follow::Moving);
+		for (int i = 0; i < PhaseLoop::Pictures + 8; i++)
+			loop.present(++id, true, Follow::Yes);
+		for (std::uint32_t r = id - PhaseLoop::Pictures + 1; r <= id; r++)
+			moves += loop.record(r, period / 20, period);
+	}
+	EXPECT_TRUE(loop.held);
+	EXPECT_LE(moves, 17);
+	loop.present(++id, true, Follow::No);
+	EXPECT_FALSE(loop.held);
+}
+
+TEST(PanelPhaseLoop, HoldsWhenTheMarginDoesNotFollow)
+{
+	// The Duo at 120 Hz: the margin stays under the target whatever the phase. After a refresh of moves
+	// the loop holds the phase instead of turning it round and round.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 8300000;
+	std::uint32_t id = 0;
+	int moves = 0;
+	PhaseLoop::Ns at = 0;
+	for (int round = 0; round < 60; round++)
+	{
+		for (int i = 0; i < PhaseLoop::Pictures + 5; i++)
+			loop.present(++id, true);
+		for (std::uint32_t r = id - PhaseLoop::Pictures + 1; r <= id; r++)
+			moves += loop.record(r, period / 20, period);
+		if (round == 30)
+			at = loop.offset;
+	}
+	EXPECT_TRUE(loop.held);
+	EXPECT_LE(moves, 14);
+	EXPECT_EQ(loop.offset, at);
+}
+
+TEST(PanelPhaseLoop, AHoldDoesNotOutliveARestart)
+{
+	// Held where the margin did not follow; after the lock stops following (a clock restart, a state load)
+	// the loop steers again, and its travel starts from nothing.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16641704;
+	std::uint32_t id = 0;
+	for (int round = 0; round < 40 && !loop.held; round++)
+	{
+		for (int i = 0; i < PhaseLoop::Pictures + 8; i++)
+			loop.present(++id, true);
+		for (std::uint32_t r = id - PhaseLoop::Pictures + 1; r <= id; r++)
+			loop.record(r, period / 20, period);
+	}
+	ASSERT_TRUE(loop.held);
+	loop.hold(id + 1);
+	EXPECT_FALSE(loop.held);
+	for (int i = 0; i < PhaseLoop::Pictures + 8; i++)
+		loop.present(++id, true);
+	int moves = 0;
+	for (std::uint32_t r = id - PhaseLoop::Pictures + 1; r <= id; r++)
+		moves += loop.record(r, period / 20, period);
+	EXPECT_EQ(moves, 1);
+}
+
+TEST(PanelPhaseLoop, KeepsItsOffsetOverAStopUntilTheDisplayChanges)
+{
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16641704;
+	for (std::uint32_t id = 1; id <= 30; id++)
+		loop.present(id, true);
+	for (std::uint32_t id = 1; id <= 30; id++)
+		loop.record(id, period * 7 / 10, period);
+	const PhaseLoop::Ns moved = loop.offset;
+	ASSERT_NE(moved, 0);
+	// A stop of the lock: the offset stays for the next entry.
+	loop.hold(31);
+	EXPECT_EQ(loop.offset, moved);
+	// The display's period changes by more than half a percent: the offset goes, once.
+	loop.present(40, true);
+	EXPECT_TRUE(loop.record(40, period / 2, 16807000));
+	EXPECT_EQ(loop.offset, 0);
+	loop.present(50, true);
+	EXPECT_FALSE(loop.record(50, period / 2, 16807000));
+}
+
+TEST(PanelPhaseLoop, APictureThatMissedItsLatchCountsAsLate)
+{
+	// A heavy 30 fps scene: most pictures 40% of a refresh early, four in thirty a little late. The late ones
+	// wait for the next latch and read as 95% early; counted as late, they move the phase away from the latch.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16807000;
+	for (std::uint32_t id = 1; id <= 30; id++)
+		loop.present(id, true);
+	int moves = 0;
+	for (std::uint32_t id = 1; id <= 30; id++)
+		moves += loop.record(id, id % 7 == 0 ? period * 95 / 100 : period * 4 / 10, period);
+	ASSERT_EQ(moves, 1);
+	EXPECT_LT(loop.judged, 0);
+	EXPECT_LT(loop.offset, 0);
+}
+
+TEST(PanelPhaseLoop, JudgesOnlyPicturesPresentedAfterItsLastMove)
+{
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16641704;
+	for (std::uint32_t id = 1; id <= 40; id++)
+		loop.present(id, true);
+	// Thirty reports of pictures 0.7 refresh early move the phase once.
+	int moves = 0;
+	for (std::uint32_t id = 1; id <= 30; id++)
+		moves += loop.record(id, period * 7 / 10, period);
+	ASSERT_EQ(moves, 1);
+	const PhaseLoop::Ns moved = loop.offset;
+	EXPECT_GT(moved, 0);
+	// The reports still on their way were presented before the move: they change nothing.
+	for (std::uint32_t id = 31; id <= 40; id++)
+		EXPECT_FALSE(loop.record(id, period * 7 / 10, period));
+	for (std::uint32_t id = 41; id <= 100; id++)
+		loop.present(id, true);
+	// The move (half the error, a sixth of a refresh) reaches the deadline in four fields, and two pictures were
+	// queued for the GS before it: those six are not judged either.
+	for (std::uint32_t id = 41; id <= 46; id++)
+		EXPECT_FALSE(loop.record(id, 0, period));
+	for (std::uint32_t id = 47; id <= 75; id++)
+		EXPECT_FALSE(loop.record(id, period * 7 / 10 - moved, period));
+	EXPECT_TRUE(loop.record(76, period * 7 / 10 - moved, period));
+	// Repeats of a picture and reports of unknown presents are not judged; a stretch without the lock
+	// starts the count again.
+	for (std::uint32_t id = 101; id <= 200; id++)
+		loop.present(id, false);
+	for (std::uint32_t id = 101; id <= 200; id++)
+		EXPECT_FALSE(loop.record(id, 0, period));
+	loop.present(201, true);
+	loop.hold(202);
+	EXPECT_FALSE(loop.record(201, 0, period));
+}
+
+TEST(PanelClock, FollowsThePhaseOffsetItIsGiven)
+{
+	using Ns = PanelClock::Ns;
+	constexpr Ns field = 16683333, period = 16641704;
+	PanelClock clock;
+	Ns target = 1000000000;
+	for (int i = 0; i < 400; ++i)
+	{
+		clock.offset = i < 200 ? 0 : 2000000;
+		const Ns stamp = target - target % period;
+		const Ns shift = clock.step(period, target, stamp, target, field);
+		if (clock.commit(shift))
+			target += shift;
+		if (i == 199 || i == 399)
+			EXPECT_NEAR(std::remainder(static_cast<double>(target - clock.offset), static_cast<double>(period)), 0.0, 2.0) << i;
+		target += field;
+	}
 }
 
 namespace

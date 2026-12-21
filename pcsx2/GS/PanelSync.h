@@ -74,4 +74,18 @@ namespace PanelSync
 	// The game's speed while the lock follows the panel's rate, as a ratio to its own rate; 1.0
 	// otherwise. Published by the frame limiter for the audio and the speed readout.
 	inline std::atomic<float> followed_rate{1.0f};
+	// Whether the limiter's last field followed the panel: Yes on schedule with its deadline on the phase loop's offset,
+	// the only fields whose pictures the loop judges; Moving while the clock carries a move to the deadline or the
+	// field was late, when the loop keeps what it has; No when the lock does not follow, when the loop starts again.
+	enum class Follow : std::uint8_t
+	{
+		No,
+		Moving,
+		Yes,
+	};
+
+	// The phase loop's offset to the vsync, from the graphics thread to the frame limiter; and how the limiter's last
+	// field followed the panel.
+	inline std::atomic<std::int64_t> phase_offset{0};
+	inline std::atomic<Follow> following{Follow::No};
 }

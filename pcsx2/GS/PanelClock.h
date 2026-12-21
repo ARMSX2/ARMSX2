@@ -10,10 +10,14 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 namespace PanelSync
 {
+	// The most the clock moves a field's deadline to bring it onto the phase, ns.
+	inline constexpr std::int64_t Correction = 750000;
+
 	// The GS's cost a field as the performance metrics last timed it, and which of their half-second windows that was.
 	struct GsCost
 	{
@@ -216,6 +220,163 @@ namespace PanelSync
 		int fields = 0, counted = 0;
 	};
 
+	// The margin a compositor's report gives, to the refresh that showed the picture. A 60/120 Hz panel switched to its
+	// 60 Hz mode reports the earliest present time, and the margin to it, on the 120 Hz grid: for a picture ready more
+	// than half a refresh early, half a refresh before the refresh that shows it (the RG 477V and the Duo, traced:
+	// every picture shown 8.3 ms after its earliest time). The slack between the two is part of the wait. Where they
+	// agree, as on a panel held in one mode, nothing changes; a picture queued behind another reads it in its margin
+	// there, not as slack.
+	constexpr std::int64_t ShownMargin(std::int64_t margin, std::uint64_t actual, std::uint64_t earliest)
+	{
+		return margin + (actual > earliest ? static_cast<std::int64_t>(actual - earliest) : 0);
+	}
+
+	// Steers the lock's phase from the compositor's reports, so that a finished picture is ready a set share
+	// of a refresh before the compositor latches it. A report's margin is the latch time less the time the
+	// picture was finished, and a later phase makes it smaller. Reports come back three to five refreshes
+	// after their present, so the loop judges only pictures its last move has reached: presented after the
+	// fields the clock takes to carry the move to the deadline and the two the GS may already hold. It judges
+	// the tenth percentile of 30 margins, against 35% of a refresh, room for a picture a few milliseconds later
+	// than most. A percentile, not the sign: Android 14 latches a picture before it is finished and still shows it
+	// on time. A compositor that queues pictures latches one a refresh, so a picture waiting behind another reads a
+	// refresh or two early, and stays so while one arrives a refresh; a later phase takes that wait away a little at a
+	// time while the picture queued ahead covers the longer fields, with none left out or shown twice. An earlier
+	// phase never shortens it. So the loop judges margins as reported, more than a refresh included, save for a
+	// picture that missed the latch the rest of its batch made: it waits for the next one and reads more than half a
+	// refresh over the batch's median, and counts as that late. Where the margin does not follow a refresh of moves,
+	// the loop holds at the phase of that walk whose pictures were shown soonest after their present. GS thread only.
+	struct PhaseLoop
+	{
+		using Ns = std::int64_t;
+		static constexpr int Pictures = 30;
+		// Fields the GS may hold made before the CPU took a move or a stop.
+		static constexpr std::uint32_t Queued = 2;
+		// Added to the vsync's phase, and the last tenth-percentile margin judged.
+		Ns offset = 0, judged = 0;
+		bool held = false;
+
+		// One present, and how the limiter followed the panel for the field the GS last took. Moving (the clock
+		// carrying a move, or a late field, every other field of a 30 fps game whose work comes in pairs): the
+		// picture is not judged and the batch, the travel and a hold are kept. No: the loop starts again.
+		void present(std::uint32_t id, bool picture, Follow follow = Follow::Yes, std::uint64_t at = 0)
+		{
+			if (follow == Follow::No)
+			{
+				hold(id + 1);
+				return;
+			}
+			slots[id % slots.size()] = {id, picture && follow == Follow::Yes, at};
+			newest = id;
+		}
+
+		// One report; true when the offset moved.
+		bool record(std::uint32_t id, Ns margin, Ns period, std::uint64_t shown = 0)
+		{
+			const Slot& slot = slots[id % slots.size()];
+			if (held || slot.id != id || !slot.picture || id < first || period <= 0)
+				return false;
+			// An offset found on another display mode says nothing about this one.
+			if (std::abs(period - found) > period / 200)
+			{
+				found = period;
+				if (offset)
+				{
+					hold(newest + 1);
+					offset = 0;
+					return true;
+				}
+			}
+			shown_after[count] = shown > slot.at && slot.at ? static_cast<Ns>(shown - slot.at) : 0;
+			margins[count++] = margin;
+			if (count < Pictures)
+				return false;
+			count = 0;
+			std::nth_element(shown_after.begin(), shown_after.begin() + Pictures / 2, shown_after.end());
+			const Ns soon = shown_after[Pictures / 2] > 0 ? shown_after[Pictures / 2] : Unmeasured;
+			std::nth_element(margins.begin(), margins.begin() + Pictures / 2, margins.end());
+			const Ns median = margins[Pictures / 2];
+			for (Ns& m : margins)
+				m = m > median + period / 2 ? m - period : m;
+			std::nth_element(margins.begin(), margins.begin() + Pictures / 10, margins.end());
+			judged = margins[Pictures / 10];
+			// The tenth percentile of 30 pictures wanders by about a millisecond: no move within that, half the error
+			// otherwise, towards the latch a quarter of a refresh at most and away an eighth. A refresh of wait goes in
+			// four moves: the clock closes on an offset the shorter way round, so a move of half a refresh or more
+			// would turn into one the other way.
+			const Ns error = judged - period * 35 / 100;
+			if (std::abs(error) < period * 6 / 100)
+			{
+				travel = 0;
+				soonest = Unmeasured;
+				return false;
+			}
+			const Ns step = std::clamp<Ns>(error / 2, -period / 8, period / 4);
+			// More than a whole refresh of moves one way while the margin does not follow them: moving the phase
+			// does not move it (a compositor that paces the app itself, a GPU that decides when the picture is
+			// ready). Hold a phase until the lock stops following. A margin that came down by half of the last
+			// move later starts the count again: a queue draining. Earlier moves always count: a margin bound by
+			// the GPU jumps about by more than that from one batch to the next.
+			const bool followed = last > 0 && previous - judged >= last / 2;
+			const bool walking = !followed && (step > 0) == (last > 0);
+			travel = walking ? travel + std::abs(step) : std::abs(step);
+			if (!walking || soon < soonest)
+			{
+				soonest = soon;
+				soonest_at = offset;
+			}
+			last = step;
+			previous = judged;
+			if (travel > period)
+			{
+				// A margin bound by the GPU says nothing of the phase; the time from present to shown does (Spider-Man
+				// 3 on the RG 55G1: a quarter of a refresh less at the best phase of a walk than at the worst). Hold at
+				// the phase of the walk whose pictures were shown soonest.
+				held = true;
+				if (soonest == Unmeasured || soonest_at == offset)
+					return false;
+				step_to(soonest_at - offset, period);
+				return true;
+			}
+			step_to(step, period);
+			return true;
+		}
+
+		// The lock does not follow: nothing presented before `next`, nor the pictures the GS holds, says anything
+		// about the offset. Whatever the loop learnt about the margin goes too.
+		void hold(std::uint32_t next)
+		{
+			const Ns kept = offset, mode = found;
+			*this = {};
+			offset = kept;
+			found = mode;
+			first = next + Queued;
+		}
+
+	private:
+		static constexpr Ns Unmeasured = std::numeric_limits<Ns>::max();
+		void step_to(Ns step, Ns period)
+		{
+			const Ns next = std::llround(std::remainder(static_cast<double>(offset + step), static_cast<double>(period)));
+			const Ns moved = std::abs(static_cast<Ns>(std::remainder(static_cast<double>(next - offset), static_cast<double>(period))));
+			offset = next;
+			first = newest + 1 + Queued + static_cast<std::uint32_t>((moved + Correction - 1) / Correction);
+		}
+
+		struct Slot
+		{
+			std::uint32_t id = 0;
+			bool picture = false;
+			std::uint64_t at = 0;
+		};
+		std::array<Slot, 64> slots{};
+		std::array<Ns, Pictures> margins{}, shown_after{};
+		int count = 0;
+		std::uint32_t first = 0, newest = 0;
+		// Moves one way the margin did not follow, the last move and the margin judged before it, and the period the
+		// offset was found at. In the walk of those moves, the least median time from present to shown and its phase.
+		Ns travel = 0, last = 0, previous = 0, found = 0, soonest = Unmeasured, soonest_at = 0;
+	};
+
 	// All timestamps and intervals use the monotonic clock in nanoseconds.
 	struct PanelClock
 	{
@@ -237,15 +398,21 @@ namespace PanelSync
 		// measured last (0 until it has five intervals).
 		Restart restarted = Restart::None;
 		Ns measured = 0;
+		// Where the deadline sits after the vsync, from the phase loop; the caller sets it each field. Whether
+		// the last shift put the deadline there, which takes a field per Correction of phase error.
+		Ns offset = 0;
+		bool settled = false;
 
 		Ns step(Ns mode, Ns now, Ns stamp, Ns target, Ns field)
 		{
-			pending = false;
+			pending = settled = false;
 			restarted = Restart::None;
 			// A new display mode needs its own interval history.
 			if (mode != known || !Compatible(mode, field))
 			{
+				const Ns kept = offset;
 				*this = {};
+				offset = kept;
 				known = mode;
 				if (!Compatible(mode, field))
 					return 0;
@@ -286,9 +453,10 @@ namespace PanelSync
 			// Each field lasts one refresh, so the game runs at the panel's rate, faster or slower;
 			// the clamped correction only takes out the phase's noise.
 			const Ns rate = period - field;
-			const Ns error = std::llround(std::remainder(static_cast<double>(stamp - target - rate), static_cast<double>(period)));
+			const Ns error = std::llround(std::remainder(static_cast<double>(stamp + offset - target - rate), static_cast<double>(period)));
 			pending = true;
-			return rate + std::clamp<Ns>(error, -750000, 750000);
+			settled = std::abs(error) <= Correction;
+			return rate + std::clamp<Ns>(error, -Correction, Correction);
 		}
 
 		// The shift as the limiter applied it, rounded to its tick precision; false when step()

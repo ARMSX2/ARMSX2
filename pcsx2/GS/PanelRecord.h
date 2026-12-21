@@ -55,6 +55,8 @@ namespace PanelSync
 		std::atomic<std::int64_t> mode{0}; // Android's refresh period, ns
 		std::atomic<std::int32_t> present_mode{-1}; // VkPresentModeKHR of the swap chain, -1 while there is none
 		std::atomic<std::uint32_t> images{0};
+		std::atomic<std::int64_t> margin{0}; // the phase loop's last tenth-percentile margin, ns
+		std::atomic<bool> held{false}; // the phase loop stopped moving: its moves did not move the margin
 
 		void Reset(std::int64_t now)
 		{
@@ -69,6 +71,8 @@ namespace PanelSync
 				count.store(0, std::memory_order_relaxed);
 			period.store(0, std::memory_order_relaxed);
 			mode.store(0, std::memory_order_relaxed);
+			margin.store(0, std::memory_order_relaxed);
+			held.store(false, std::memory_order_relaxed);
 		}
 
 		void Note(Change change, std::int64_t now)

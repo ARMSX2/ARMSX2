@@ -16,6 +16,7 @@
 #include "GS/Renderers/Vulkan/VKCalibratedTimestamps.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
+#include "GS/PanelRecord.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 
@@ -2272,7 +2273,19 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		if (m_last_submit_failed)
 			return;
 
-		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
+		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
+		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
+		// as it was before there was a lock.
+		VkPresentTimeGOOGLE present_time = {};
+		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+#ifdef __ANDROID__
+		const bool timed = GSConfig.PanelSync && m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+		if (timed)
+			present_time.presentID = ++m_present_id;
+#else
+		constexpr bool timed = false;
+#endif
+		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed ? &present_times : nullptr, 1,
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
@@ -2308,6 +2321,12 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
 		if (res == VK_SUBOPTIMAL_KHR && present_swap_chain->HasSurfaceRotationChanged())
 			m_resize_requested = true;
+#ifdef __ANDROID__
+		if (timed)
+			FollowPresentation(present_swap_chain, present_time.presentID, has_new_picture);
+		else if (m_phase_chain != VK_NULL_HANDLE)
+			ResetPhaseLoop(VK_NULL_HANDLE);
+#endif
 
 		// Grab the next image as soon as possible, that way we spend less time blocked on the next
 		// submission. Don't care if it fails, we'll deal with that at the presentation call site.
@@ -2315,6 +2334,51 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		present_swap_chain->AcquireNextImage();
 	}
 }
+
+#ifdef __ANDROID__
+void GSDeviceVK::ResetPhaseLoop(VkSwapchainKHR chain)
+{
+	m_phase_chain = chain;
+	m_phase_loop = {};
+	PanelSync::phase_offset.store(0, std::memory_order_relaxed);
+	PanelSync::record.margin.store(0, std::memory_order_relaxed);
+	PanelSync::record.held.store(false, std::memory_order_relaxed);
+}
+
+void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_picture)
+{
+	// A new swap chain starts the phase again from the vsync; over a stop of the lock with the same chain, the
+	// offset stays (the loop drops it when the display's period changes).
+	if (const VkSwapchainKHR chain = swap_chain->GetSwapChain(); chain != m_phase_chain)
+		ResetPhaseLoop(chain);
+	const PanelSync::Follow follow = PanelSync::following.load(std::memory_order_relaxed);
+	m_phase_loop.present(id, new_picture, follow, static_cast<u64>(Common::Timer::GetCurrentValue()));
+	if (follow == PanelSync::Follow::No)
+	{
+		PanelSync::record.held.store(false, std::memory_order_relaxed);
+		return;
+	}
+
+	// The compositor reports a present a few refreshes after showing it; VK_INCOMPLETE keeps the rest for
+	// the next present.
+	VkPastPresentationTimingGOOGLE past[8];
+	u32 count = static_cast<u32>(std::size(past));
+	if (vkGetPastPresentationTimingGOOGLE(m_device, swap_chain->GetSwapChain(), &count, past) < 0)
+		return;
+	const s64 period = PanelSync::record.period.load(std::memory_order_relaxed);
+	for (u32 i = 0; i < count; i++)
+	{
+		if (m_phase_loop.record(past[i].presentID,
+				PanelSync::ShownMargin(static_cast<s64>(past[i].presentMargin), past[i].actualPresentTime, past[i].earliestPresentTime), period,
+				past[i].actualPresentTime))
+		{
+			PanelSync::phase_offset.store(m_phase_loop.offset, std::memory_order_relaxed);
+			PanelSync::record.margin.store(m_phase_loop.judged, std::memory_order_relaxed);
+		}
+	}
+	PanelSync::record.held.store(m_phase_loop.held, std::memory_order_relaxed);
+}
+#endif
 
 void GSDeviceVK::WaitForPresentBefore(bool new_picture)
 {

@@ -21,6 +21,7 @@
 
 #ifdef __ANDROID__
 #include "GS/GSRemotePlay.h"
+#include "GS/PanelClock.h"
 #endif
 
 #include <algorithm>
@@ -762,6 +763,15 @@ private:
 	// The vsync mode last asked for, before frame generation forces FIFO.
 	GSVSyncMode m_requested_vsync_mode = GSVSyncMode::Disabled;
 	bool m_resize_requested = false;
+#ifdef __ANDROID__
+	// The ID of the last present, and the phase loop that reads the compositor's reports of them: its swap chain is
+	// null while Panel Sync is off.
+	u32 m_present_id = 0;
+	VkSwapchainKHR m_phase_chain = VK_NULL_HANDLE;
+	PanelSync::PhaseLoop m_phase_loop;
+	void ResetPhaseLoop(VkSwapchainKHR chain);
+	void FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_picture);
+#endif
 	bool m_is_presenting = false;
 
 	VkDescriptorSetLayout m_utility_ds_layout = VK_NULL_HANDLE;
