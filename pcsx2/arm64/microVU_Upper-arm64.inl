@@ -660,6 +660,30 @@ static void mVUemitSaturateAtMax(mV, const a64::VRegister& dst, const mVUfmacUO&
 	armEmitVuSaturateAtMax(dst, uo.overflow, uo.sign.IsValid() ? uo.sign : dst, RQSCRATCH3);
 }
 
+// The pass-through words (armEmitVuAddPassThrough, armEmitVuMulPassThrough),
+// at vuClampMode 4 on both VUs. Taken from the operands before the clamps, like
+// the O predicate, into an allocator temp the select reads after the ceiling.
+// By opType: 0 ADD, 1 SUB, 2 MUL, 5 ADDi.
+static a64::VRegister mVUemitPassThrough(mV, int opType, const a64::VRegister& a, const a64::VRegister& b)
+{
+	if (!mVUwantExactO(mVU) || (opType > 2 && opType != 5))
+		return a64::NoVReg;
+	const a64::VRegister pass = mVU.regAlloc->allocReg();
+	if (opType == 2)
+		armEmitVuMulPassThrough(pass, a, b, true, RQSCRATCH, RQSCRATCH2);
+	else
+		armEmitVuAddPassThrough(pass, a, b, opType == 1, RQSCRATCH, RQSCRATCH2);
+	return pass;
+}
+
+static void mVUemitPassThroughSelect(mV, const a64::VRegister& dst, const a64::VRegister& pass)
+{
+	if (!pass.IsValid())
+		return;
+	armEmitVuPassThroughSelect(dst, pass, RQSCRATCH3);
+	mVU.regAlloc->clearNeeded(pass);
+}
+
 static void mVUclearUO(mV, const mVUfmacUO& uo)
 {
 	if (uo.underflow.IsValid())
@@ -714,6 +738,7 @@ static void mVU_FMACa(microVU& mVU, int recPass, int opCase, int opType, bool is
 		// mode rules out.
 		const mVUfmacUO uo = mVUemitFmacUO(mVU, opType, Fs, Ft);
 		pxAssert(!uo.overflow.IsValid() || bcLane < 0);
+		const a64::VRegister pass = mVUemitPassThrough(mVU, opType, Fs, Ft);
 
 		// A single-lane ADD/SUB/MUL writes Fs with scalar arithmetic next
 		// (mVUclampOperands' scalarDst). MAX/MINI clamp nothing.
@@ -734,6 +759,7 @@ static void mVU_FMACa(microVU& mVU, int recPass, int opCase, int opType, bool is
 		else               NEON_PS[opType](mVU, Fs, Ft, 0);
 
 		mVUemitSaturateAtMax(mVU, Fs, uo);
+		mVUemitPassThroughSelect(mVU, Fs, pass);
 
 		if (accInFs)
 		{
@@ -1069,15 +1095,18 @@ mVUop(mVU_OPMULA)
 		// the rotated multiplicands. The rotation to the dest lane comes after,
 		// so the predicates take it too.
 		const mVUfmacUO uo = mVUemitMulUO(mVU, ACC, Ft);
+		const a64::VRegister pass = mVUemitPassThrough(mVU, 2, ACC, Ft);
 
 		NEON_MULPS(mVU, ACC, Ft);
 		mVU.regAlloc->clearNeeded(Ft);
 		mVUopRotateToDestLane(mVU, ACC);
-		if (uo.overflow.IsValid())
-			mVUopRotateToDestLane(mVU, uo.overflow);
-		if (uo.underflow.IsValid())
-			mVUopRotateToDestLane(mVU, uo.underflow);
+		for (const a64::VRegister& r : {uo.overflow, uo.underflow, pass})
+		{
+			if (r.IsValid())
+				mVUopRotateToDestLane(mVU, r);
+		}
 		mVUemitSaturateAtMax(mVU, ACC, uo);
+		mVUemitPassThroughSelect(mVU, ACC, pass);
 		mVUupdateFlags(mVU, ACC, a64::NoVReg, a64::NoVReg, true, uo.underflow, uo.overflow);
 		mVUclearUO(mVU, uo);
 		mVU.regAlloc->clearNeeded(ACC);
