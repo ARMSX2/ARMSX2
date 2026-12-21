@@ -37,6 +37,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <random>
 #include <vector>
 
 #include "autocases_vu0range.h"
@@ -54,6 +55,7 @@ using namespace mips::ee;
 namespace {
 
 constexpr int kMode = 3;
+constexpr int kExactMode = 4;
 
 // MAC: Z in bits 0-3, S in 4-7. STATUS: Z, S and their stickies ZS, SS.
 constexpr u32 kMacSignZero = 0x00FFu;
@@ -256,6 +258,21 @@ u32 Encode(const Op& op, u32 mask, u32 fd, u32 fs, u32 ft)
 	return COP2_FMAC(mask, fd, fs, ft, op.index);
 }
 
+// What a form computes, by its opcode index as kOps gives it.
+enum class FmacKind { Add, Sub, Mul, MAdd, MSub };
+
+FmacKind KindOf(const Op& op)
+{
+	const u32 i = op.index;
+	if (i == 0x2E)
+		return op.special2 ? FmacKind::Mul : FmacKind::MSub;
+	if (i == 0x28 || i == 0x20 || i == 0x22 || i < 0x04) return FmacKind::Add;
+	if (i == 0x2C || i == 0x24 || i == 0x26 || (i >= 0x04 && i < 0x08)) return FmacKind::Sub;
+	if (i == 0x29 || i == 0x21 || i == 0x23 || (i >= 0x08 && i < 0x0C)) return FmacKind::MAdd;
+	if (i == 0x2D || i == 0x25 || i == 0x27 || (i >= 0x0C && i < 0x10)) return FmacKind::MSub;
+	return FmacKind::Mul;
+}
+
 void SeedLanes(EeRecTestHarness& h)
 {
 	h.SeedVu0VfBits(1, kFsLanes[0], kFsLanes[1], kFsLanes[2], kFsLanes[3]);
@@ -443,6 +460,141 @@ TEST(Vu0MacroRangeLevelConsole, ARunOfThemInOneBlock)
 	});
 	h.Run();
 	ExpectSameAsInterpreter(h);
+}
+
+namespace {
+
+// The operands lane `l` of a form reads, by its opcode index as kOps gives it.
+void LaneOperands(const Op& op, const u32 (&fs)[4], const u32 (&ft)[4], u32 q, u32 i, int l, u32& a, u32& b)
+{
+	const u32 x = op.index;
+	if (x == 0x2E)
+	{
+		static constexpr int kRotFs[4] = {1, 2, 0, 3}, kRotFt[4] = {2, 0, 1, -1};
+		a = fs[kRotFs[l]];
+		b = kRotFt[l] < 0 ? 0u : ft[kRotFt[l]];
+		return;
+	}
+	a = fs[l];
+	if (x >= 0x28)
+		b = ft[l];
+	else if (x == 0x1C || x == 0x20 || x == 0x21 || x == 0x24 || x == 0x25)
+		b = q;
+	else if (x == 0x1E || x == 0x22 || x == 0x23 || x == 0x26 || x == 0x27)
+		b = i;
+	else
+		b = ft[x & 3];
+}
+
+// Words for the stream below: the top of the range at both signs, and ordinary,
+// tiny and zero words, where mode 4's in-range models (the guard mask, the
+// deficit, the multiply's U) and its gaps (the adder's U, a product's sticky
+// bits) are.
+u32 StreamWord(std::mt19937& rng)
+{
+	const u32 sign = (rng() & 1u) << 31;
+	std::uniform_int_distribution<u32> m(0, 0x7FFFFFu);
+	switch (rng() % 12u)
+	{
+		case 0: return sign | 0x7F800000u | (rng() % 4u == 0 ? 0u : m(rng));
+		case 1: return sign | 0x7FFFFFFFu;
+		case 2: return sign | 0x7F7FFFFFu;
+		case 3: return sign | (254u << 23) | m(rng);
+		case 4: return sign | ((1u + rng() % 24u) << 23) | m(rng);
+		case 5: return sign | (rng() % 2u ? 0u : m(rng)); // zero or a denormal
+		case 6: return sign | 0x3F800000u;
+		default:
+		{
+			std::uniform_int_distribution<u32> e(100, 160);
+			return sign | (e(rng) << 23) | m(rng);
+		}
+	}
+}
+
+bool TopOfRange(u32 w)
+{
+	return (w & 0x7F800000u) == 0x7F800000u || (w & 0x7FFFFFFFu) >= 0x7F7FFFFFu;
+}
+
+} // namespace
+
+// Every form at mode 4 over a random stream, printed for comparing two builds
+// rather than asserted. Each line has the case, the recompiler's words in the
+// destination and ACC, its MAC and STATUS and how often the exact path ran,
+// the interpreter's same, and per lane whether anything the lane reads or
+// writes, or a multiply-add's product, is at the top of the range. Two builds
+// whose mode 4 differs only there agree on every lane that has none of that.
+TEST(Vu0MacroRangeLevelConsole, DISABLED_PrintModeFourStream)
+{
+	std::mt19937 rng(0x4E4A11u);
+	constexpr int kPerForm = 120;
+	int line = 0;
+	for (int n = 0; n < kPerForm; n++)
+	{
+		for (const Op& op : kOps)
+		{
+			u32 vf[3][4], acc[4];
+			for (auto& reg : vf)
+				for (u32& w : reg)
+					w = StreamWord(rng);
+			for (u32& w : acc)
+				w = StreamWord(rng);
+			const u32 q = StreamWord(rng), iw = StreamWord(rng);
+			const u32 mask = rng() & 0xFu;
+			u32 fd = 3, fs = 1, ft = 2;
+			switch (rng() % 4u)
+			{
+				case 0: break;
+				case 1: fd = op.special2 ? 3 : 1; break;
+				case 2: fd = op.special2 ? 3 : 2; break;
+				default: ft = 1; break;
+			}
+			EeRecTestHarness h;
+			h.SetVu0ClampMode(kExactMode);
+			h.EnableVu0Capture();
+			h.EnableCop1();
+			h.ExpectVu0Divergence();
+			h.SeedVu0VfBits(1, vf[0][0], vf[0][1], vf[0][2], vf[0][3]);
+			h.SeedVu0VfBits(2, vf[1][0], vf[1][1], vf[1][2], vf[1][3]);
+			h.SeedVu0VfBits(3, vf[2][0], vf[2][1], vf[2][2], vf[2][3]);
+			h.SeedVu0AccBits(acc[0], acc[1], acc[2], acc[3]);
+			h.SeedVu0Vi(REG_Q, q);
+			h.SeedVu0Vi(REG_I, iw);
+			h.LoadProgram({CTC2(0, REG_STATUS_FLAG), Encode(op, mask, fd, fs, ft)});
+			const u32 before = cop2TestRangeExactCalls();
+			h.Run();
+			const u32 calls = cop2TestRangeExactCalls() - before;
+
+			const u32* sfs = vf[fs - 1];
+			const u32* sft = vf[ft - 1];
+			const u32 fsw[4] = {sfs[0], sfs[1], sfs[2], sfs[3]}, ftw[4] = {sft[0], sft[1], sft[2], sft[3]};
+			const FmacKind kind = KindOf(op);
+			char top[5] = "....";
+			for (int l = 0; l < 4; l++)
+			{
+				u32 a, b;
+				LaneOperands(op, fsw, ftw, q, iw, l, a, b);
+				const u32 out = op.special2 ? h.GetVu0AccBitsInterp("xyzw"[l]) : h.GetVu0VfBitsInterp(fd, "xyzw"[l]);
+				bool t = TopOfRange(a) || TopOfRange(b) || TopOfRange(out);
+				if (kind == FmacKind::MAdd || kind == FmacKind::MSub)
+					t = t || TopOfRange(acc[l]) || TopOfRange(EeFpuModel::Mul(a, b).bits);
+				top[l] = t ? 'T' : '.';
+			}
+			std::printf("M4STREAM %d %s m%X d%u s%u t%u jit", line++, op.name, mask, fd, fs, ft);
+			for (char l : {'x', 'y', 'z', 'w'})
+				std::printf(" %08X", h.GetVu0VfBitsJit(fd, l));
+			for (char l : {'x', 'y', 'z', 'w'})
+				std::printf(" %08X", h.GetVu0AccBitsJit(l));
+			std::printf(" mac %04X stat %04X calls %u interp", h.GetVu0ViJit(REG_MAC_FLAG) & 0xFFFFu,
+				h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu, calls);
+			for (char l : {'x', 'y', 'z', 'w'})
+				std::printf(" %08X", h.GetVu0VfBitsInterp(fd, l));
+			for (char l : {'x', 'y', 'z', 'w'})
+				std::printf(" %08X", h.GetVu0AccBitsInterp(l));
+			std::printf(" mac %04X stat %04X top %s\n", h.GetVu0ViInterp(REG_MAC_FLAG) & 0xFFFFu,
+				h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu, top);
+		}
+	}
 }
 
 // Each row's score at every mode, for the record. Not an assertion.
