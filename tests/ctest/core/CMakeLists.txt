@@ -36,6 +36,7 @@ add_pcsx2_test(core_test
 	placement_turn_tests.cpp
 	placement_demand_tests.cpp
 	iop_thread_metrics_tests.cpp
+	performance_metrics_speed_tests.cpp
 	iop_thread_channels_tests.cpp
 	iop_lag_control_tests.cpp
 	iop_lag_rules_tests.cpp

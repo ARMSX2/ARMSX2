@@ -45,6 +45,61 @@ static float s_maximum_frame_time_accumulator = 0.0f;
 static std::array<std::atomic<float>, static_cast<size_t>(PerformanceMetrics::LongestFrameReader::Count)> s_longest_frame_since_take{};
 static u32 s_frames_since_last_update = 0;
 static u32 s_unskipped_frames_since_last_update = 0;
+
+// The fields the CPU thread has passed and when it passed the last one, and where Reset() last started a window: the
+// count and the time then, and how many resets so far. Times in GetCPUTicks() units. The speed is the fields between two
+// window closes over the time between them. The vsync packets the GS thread counts are no measure of it: a field that
+// sent the GS nothing has its packet sent with the next field's, so a 30 fps game's packets arrive in pairs, and a
+// half-second window that closes on the first or the second packet of a pair holds 29 or 31 fields. Written by the CPU
+// thread, read by the GS thread when it closes a window; `s_field_seq` is odd while the CPU thread writes.
+struct FieldRecord
+{
+	u64 fields;
+	u64 time;
+	u64 reset_fields;
+	u64 reset_time;
+	u32 resets;
+};
+static std::atomic<u32> s_field_seq{0};
+static std::atomic<u64> s_fields_passed{0};
+static std::atomic<u64> s_field_passed_time{0};
+static std::atomic<u64> s_reset_fields{0};
+static std::atomic<u64> s_reset_time{0};
+static std::atomic<u32> s_resets{0};
+// Where the window in progress began, and the reset it began from. GS thread.
+static u64 s_window_start_fields = 0;
+static u64 s_window_start_time = 0;
+static u32 s_window_resets = 0;
+
+/// CPU thread.
+template <typename Write>
+static void WriteFieldRecord(Write write)
+{
+	const u32 seq = s_field_seq.load(std::memory_order_relaxed);
+	s_field_seq.store(seq + 1, std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_release);
+	write();
+	s_field_seq.store(seq + 2, std::memory_order_release);
+}
+
+static FieldRecord ReadFieldRecord()
+{
+	for (;;)
+	{
+		const u32 before = s_field_seq.load(std::memory_order_acquire);
+		FieldRecord r;
+		r.fields = s_fields_passed.load(std::memory_order_relaxed);
+		r.time = s_field_passed_time.load(std::memory_order_relaxed);
+		r.reset_fields = s_reset_fields.load(std::memory_order_relaxed);
+		r.reset_time = s_reset_time.load(std::memory_order_relaxed);
+		r.resets = s_resets.load(std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_acquire);
+		if (!(before & 1) && s_field_seq.load(std::memory_order_relaxed) == before)
+			return r;
+		Threading::SpinWait();
+	}
+}
+
 static Common::Timer s_last_update_time;
 static Common::Timer s_last_frame_time;
 
@@ -325,6 +380,13 @@ void PerformanceMetrics::Reset()
 
 	s_last_update_time.Reset();
 	s_last_frame_time.Reset();
+	// The next window's fields are the ones from here on. Through the CPU thread's record: the GS thread can be closing a
+	// window meanwhile (at the end of a fast boot).
+	WriteFieldRecord([now = GetCPUTicks()]() {
+		s_reset_fields.store(s_fields_passed.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		s_reset_time.store(now, std::memory_order_relaxed);
+		s_resets.store(s_resets.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+	});
 
 	s_last_cpu_time = s_cpu_thread_handle.GetCPUTime();
 	s_last_gs_time = MTGS::GetThreadHandle().GetCPUTime();
@@ -370,7 +432,22 @@ void PerformanceMetrics::AddRegisterWrite()
 #endif
 }
 
-void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
+void PerformanceMetrics::OnFieldPassed(u64 now_ticks)
+{
+	WriteFieldRecord([now_ticks]() {
+		s_fields_passed.store(s_fields_passed.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+		s_field_passed_time.store(now_ticks, std::memory_order_relaxed);
+	});
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+u64 PerformanceMetrics::GetFieldsPassedForTest()
+{
+	return s_fields_passed.load(std::memory_order_relaxed);
+}
+#endif
+
+void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, Common::Timer::Value now)
 {
 	s_frames_since_last_update++;
 	s_gs_privileged_register_writes_since_last_update += static_cast<u32>(gs_register_write);
@@ -380,13 +457,12 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
 	s_gs_framebuffer_blits_since_last_update += static_cast<u32>(fb_blit);
 	s_frame_number++;
 
-	const Common::Timer::Value now_ticks = Common::Timer::GetCurrentValue();
-	const Common::Timer::Value ticks_diff = now_ticks - s_last_update_time.GetStartValue();
+	const Common::Timer::Value ticks_diff = now - s_last_update_time.GetStartValue();
 	const float time = Common::Timer::ConvertValueToSeconds(ticks_diff);
 	if (time < UPDATE_INTERVAL)
 		return;
 
-	s_last_update_time.ResetTo(now_ticks);
+	s_last_update_time.ResetTo(now);
 	s_window_seq.fetch_add(1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
 	s_window_seconds = time;
@@ -396,7 +472,27 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
 	s_minimum_frame_time = std::exchange(s_minimum_frame_time_accumulator, 0.0f);
 	s_average_frame_time = std::exchange(s_average_frame_time_accumulator, 0.0f) / static_cast<float>(shown);
 	s_maximum_frame_time = std::exchange(s_maximum_frame_time_accumulator, 0.0f);
-	s_fps = static_cast<float>(s_frames_since_last_update) / time;
+	{
+		// Whole fields over the time they took, however the GS thread got their packets.
+		const FieldRecord r = ReadFieldRecord();
+		if (r.resets != s_window_resets)
+		{
+			s_window_resets = r.resets;
+			s_window_start_fields = r.reset_fields;
+			s_window_start_time = r.reset_time;
+		}
+		if (r.fields > s_window_start_fields && r.time > s_window_start_time)
+		{
+			s_fps = static_cast<float>(static_cast<double>(r.fields - s_window_start_fields) * static_cast<double>(GetTickFrequency()) /
+									   static_cast<double>(r.time - s_window_start_time));
+			s_window_start_fields = r.fields;
+			s_window_start_time = r.time;
+		}
+		else
+		{
+			s_fps = 0.0f;
+		}
+	}
 	{
 		const u64 waits = g_perfmon.GpuWaitsTotal();
 		s_gpu_waits_per_frame = static_cast<float>(waits - s_gpu_waits_at_window) / static_cast<float>(std::max<u32>(s_frames_since_last_update, 1));

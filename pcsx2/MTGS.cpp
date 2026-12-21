@@ -11,6 +11,7 @@
 #include "MTVU.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
+#include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
 #include "Placement/WaitPolicy.h"
 #include "VMManager.h"
@@ -414,6 +415,9 @@ void MTGS::PollVblankEnd()
 
 void MTGS::PostVsyncStart(bool wait_for_data)
 {
+	// The field has passed, whenever its packet goes.
+	PerformanceMetrics::OnFieldPassed(GetCPUTicks());
+
 	// The last vblank's end, if it did not come.
 	VblankEnd();
 	// The field before sent the GS nothing.
@@ -446,7 +450,7 @@ void MTGS::PostVsyncStart(bool wait_for_data)
 	SetEvent();
 
 	// The EE thread blocks here for as long as the GS thread is behind. Only this path is timed:
-	// the queue-has-room return above is the frame's normal path and must not read a clock.
+	// the queue-has-room return above is the frame's normal path and reads only the tick counter, once.
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
 	s_sem_Vsync.Wait();
 	EECycleRateSampler::EndGSWait(wait_begin);

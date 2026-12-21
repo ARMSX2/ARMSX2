@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vector>
 #include "common/Threading.h"
+#include "common/Timer.h"
 
 namespace PerformanceMetrics
 {
@@ -74,8 +75,11 @@ namespace PerformanceMetrics
 	void Reset();
 	/// A frame was presented, or left out only by the present throttle. GS thread.
 	void OnFrameShown();
-	/// Every vsync packet. GS thread.
-	void Update(bool gs_register_write, bool fb_blit);
+	/// A field has passed: the CPU thread hands its vsync to the GS thread, at `now_ticks` (GetCPUTicks()). CPU thread.
+	/// The speed is the rate of these.
+	void OnFieldPassed(u64 now_ticks);
+	/// Every vsync packet. GS thread. Closes a window about every 0.5 s.
+	void Update(bool gs_register_write, bool fb_blit, Common::Timer::Value now = Common::Timer::GetCurrentValue());
 	/// The field of the last Update() had no register write then, and has one now: written after its packet. GS thread.
 	void AddRegisterWrite();
 	void OnGPUPresent(float gpu_time, u64 vs_invocations, u64 ps_invocations);
@@ -136,6 +140,8 @@ namespace PerformanceMetrics
 #ifdef PCSX2_RECOMPILER_TESTS
 	/// The fields counted with a display register write, since the start.
 	u64 GetRegisterWriteFieldsForTest();
+	/// The fields OnFieldPassed() has counted, since the start.
+	u64 GetFieldsPassedForTest();
 #endif
 
 	InternalFPSMethod GetInternalFPSMethod();

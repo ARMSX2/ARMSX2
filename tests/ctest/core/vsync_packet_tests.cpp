@@ -495,6 +495,21 @@ TEST_F(VsyncPacket, AWriteAfterTheDataInTheVblankCountsForItsField)
 		EXPECT_EQ(fields_written() - start, (before || after) ? 1u : 0u);
 	}
 }
+
+// The speed counts each field once as the EE passes it: a packet sent at once, one that waits for the field's data, and
+// one that goes with the next field's.
+TEST_F(VsyncPacket, EachFieldCountsOnceForTheSpeed)
+{
+	const u64 start = PerformanceMetrics::GetFieldsPassedForTest();
+	MTGS::PostVsyncStart(false);
+	MTGS::PostVsyncStart(true);
+	SendData();
+	MTGS::PostVsyncStart(true);
+	MTGS::PostVsyncStart(true);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(PerformanceMetrics::GetFieldsPassedForTest() - start, 4u);
+}
 #endif
 
 // The GS thread is a field behind: the EE has ended the next vblank too before the GS thread reaches the first field's
