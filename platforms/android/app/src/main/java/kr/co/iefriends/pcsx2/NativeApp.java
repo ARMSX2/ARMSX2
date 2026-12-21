@@ -156,6 +156,12 @@ public class NativeApp {
 	/** fps, speed, thread usage and frame times as JSON. {"valid":false} with no VM. */
 	public static native String getPerfSnapshot();
 
+	/** The display-timing decisions of this game session as JSON, for a problem report. */
+	public static native String getPanelReport();
+
+	/** The surface asked Android for this refresh rate (0 withdraws); kept in memory for reports. */
+	public static native void notePanelVote(float hz, boolean accepted);
+
 	/**
 	 * Live clock state as JSON: per-core current/rated/policy kHz and governor, GPU current and
 	 * maximum clock with its governor, and the thermal zones. Works with no game running, and

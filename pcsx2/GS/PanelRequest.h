@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "GS/PanelSync.h"
+
 #include <atomic>
 #include <cstdint>
 
@@ -55,5 +57,4 @@ namespace PanelSync
 	};
 
 	inline PanelRequest request;
-	inline std::atomic<float> display_rate{0.0f};
 }

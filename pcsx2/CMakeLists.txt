@@ -735,7 +735,9 @@ set(pcsx2GSHeaders
 	GS/GSExtra.h
 	GS/GSFieldShow.h
 	GS/PanelClock.h
+	GS/PanelRecord.h
 	GS/PanelRequest.h
+	GS/PanelSync.h
 	GS/PanelWorkClock.h
 	GS/GSGL.h
 	GS/GSRegs.h

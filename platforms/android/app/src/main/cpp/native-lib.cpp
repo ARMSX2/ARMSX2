@@ -33,6 +33,7 @@
 #include "GameList.h"
 #include "GameDatabase.h"
 #include "GS/GSPerfMon.h"
+#include "GS/PanelRecord.h"
 #include "GS/PanelRequest.h"
 #include "GS/GSUtil.h" // GSUtil::AndroidAutoPrefersVulkan (Auto renderer steering)
 #include "GS/Renderers/Common/GSDevice.h" // GSDevice::SetShaderChainParams (shader chain params)
@@ -1232,6 +1233,101 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getCustomDriverStatus(JNIEnv *env, jclass) 
     w.KeyString("redirect_dir", status.redirect_dir);
     w.KeyString("hook_lib_dir", status.hook_lib_dir);
     w.KeyString("failure", status.failure);
+    w.EndObject();
+    return env->NewStringUTF(w.TakeString().c_str());
+}
+
+static std::int64_t PanelRecordNow() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The surface layer changed its refresh rate request to Android (0 withdraws it).
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_notePanelVote(JNIEnv*, jclass, jfloat hz, jboolean accepted) {
+    PanelSync::Record::Change change;
+    change.kind = PanelSync::Record::Kind::Vote;
+    change.event = accepted == JNI_TRUE;
+    change.value = hz;
+    change.display = PanelSync::display_rate.load(std::memory_order_acquire);
+    change.guest = PanelSync::guest_rate.load(std::memory_order_relaxed);
+    PanelSync::record.Note(change, PanelRecordNow());
+}
+
+// The display-timing record of this game session, as JSON, for a problem report: the current state of
+// each decision, the last changes oldest first, and counts for the session. Built only when asked.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getPanelReport(JNIEnv *env, jclass) {
+    using Kind = PanelSync::Record::Kind;
+    const PanelSync::Record::Snapshot snap = PanelSync::record.Take(PanelRecordNow());
+    static constexpr const char* kinds[] = {"limiter", "vote", "display"};
+    static constexpr const char* modes[] = {"immediate", "mailbox", "fifo", "fifo_relaxed"};
+    const auto pick = [](const char* const* names, size_t count, unsigned i) { return i < count ? names[i] : "unknown"; };
+    GSDriverReport::JsonWriter w;
+    const auto change_fields = [&](const PanelSync::Record::Change& c) {
+        switch (c.kind) {
+            case Kind::Limiter:
+                w.KeyBool("follows", c.event != 0);
+                w.KeyString("reason", PanelSync::Name(c.reason));
+                break;
+            case Kind::Vote:
+                w.KeyDouble("hz", c.value);
+                w.KeyBool("accepted", c.event != 0);
+                break;
+            default:
+                break;
+        }
+        w.KeyDouble("display_hz", c.display);
+        w.KeyDouble("guest_hz", c.guest);
+    };
+    w.BeginObject();
+    // False in a process that never booted a game, such as a crash report made on the next launch.
+    w.KeyBool("valid", snap.valid);
+    w.KeyInt("now_ms", snap.now / 1000000);
+    w.KeyDouble("display_hz", PanelSync::display_rate.load(std::memory_order_acquire));
+    for (size_t k = 0; k < static_cast<size_t>(Kind::Display); k++) {
+        w.Key(kinds[k]);
+        if (!snap.seen[k]) {
+            w.Null();
+            continue;
+        }
+        w.BeginObject();
+        change_fields(snap.last[k]);
+        w.EndObject();
+    }
+    const s32 present = PanelSync::record.present_mode.load(std::memory_order_relaxed);
+    w.KeyString("present_mode", present < 0 ? "none" : pick(modes, std::size(modes), static_cast<unsigned>(present)));
+    w.KeyUInt("images", PanelSync::record.images.load(std::memory_order_relaxed));
+    w.KeyInt("vsync_period_ns", PanelSync::record.period.load(std::memory_order_relaxed));
+    w.KeyInt("android_period_ns", PanelSync::record.mode.load(std::memory_order_relaxed));
+    w.Key("changes");
+    w.BeginArray();
+    for (size_t i = 0; i < snap.count; i++) {
+        const PanelSync::Record::Change& c = snap.changes[i];
+        w.BeginObject();
+        w.KeyInt("t_ms", c.ns / 1000000);
+        w.KeyString("what", pick(kinds, std::size(kinds), static_cast<unsigned>(c.kind)));
+        change_fields(c);
+        if (c.kind == Kind::Display)
+            w.KeyDouble("hz", c.value);
+        w.EndObject();
+    }
+    w.EndArray();
+    w.KeyUInt("changes_total", snap.total);
+    w.Key("reasons");
+    w.BeginObject();
+    for (size_t i = 0; i < snap.reasons.size(); i++)
+        if (snap.reasons[i])
+            w.KeyUInt(PanelSync::Name(static_cast<PanelSync::Reason>(i)), snap.reasons[i]);
+    w.EndObject();
+    w.Key("clock_restarts");
+    w.BeginObject();
+    for (size_t i = 1; i < snap.restarts.size(); i++)
+        w.KeyUInt(PanelSync::Name(static_cast<PanelSync::Restart>(i)), snap.restarts[i]);
+    w.EndObject();
+    w.KeyUInt("vote_changes", snap.votes);
     w.EndObject();
     return env->NewStringUTF(w.TakeString().c_str());
 }
@@ -3902,6 +3998,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setDisplayRefreshRate(JNIEnv *env, jclass c
         PanelSync::request.Invalidate();
         s_window_refresh_rate = rate;
         PanelSync::display_rate.store(rate, std::memory_order_release);
+        PanelSync::Record::Change change;
+        change.kind = PanelSync::Record::Kind::Display;
+        change.display = change.value = rate;
+        change.guest = PanelSync::guest_rate.load(std::memory_order_relaxed);
+        PanelSync::record.Note(change, PanelRecordNow());
     }
 }
 

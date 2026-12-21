@@ -2357,6 +2357,9 @@
     <ClInclude Include="GS\PanelRequest.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
+    <ClInclude Include="GS\PanelSync.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
     <ClInclude Include="GS\PanelWorkClock.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>

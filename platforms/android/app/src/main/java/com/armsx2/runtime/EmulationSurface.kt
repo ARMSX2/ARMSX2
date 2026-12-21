@@ -37,8 +37,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
                 )
             }.isSuccess
         }
-        lastVoteHz = hz
-        lastVoteAccepted = accepted
+        runCatching { NativeApp.notePanelVote(hz, accepted) }
         accepted
     }
     private val displayManager =
@@ -269,9 +268,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     }
 
     private fun reportActualDisplayRefreshRate() {
-        val hz = currentDisplayRefreshHz()
-        lastReportedHz = hz
-        NativeApp.setDisplayRefreshRate(hz)
+        NativeApp.setDisplayRefreshRate(currentDisplayRefreshHz())
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -364,15 +361,6 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
 
         /** The surface the emulator was last handed, so only that one reports going away. */
         @Volatile private var delivered: EmulationSurface? = null
-
-        // For the problem report: the refresh rate last asked of Android (0 withdraws the request) and
-        // whether the call went through, and the display rate the core was last told. Memory only.
-        @Volatile var lastVoteHz = 0f
-            private set
-        @Volatile var lastVoteAccepted = false
-            private set
-        @Volatile var lastReportedHz = 0f
-            private set
 
         private const val FRAME_RATE_RETRY_MS = 500L
         private const val FRAME_RATE_MONITOR_MS = 5_000L

@@ -118,6 +118,7 @@
 #include "GS/PanelWorkClock.h"
 #ifdef __ANDROID__
 #include "GS/PanelClock.h"
+#include "GS/PanelRecord.h"
 #include <android/api-level.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
@@ -454,6 +455,7 @@ namespace PanelSync
 			return;
 		request.Invalidate();
 		beat.mode = mode;
+		record.mode.store(mode, std::memory_order_relaxed);
 		beat.stamp = 0;
 	}
 
@@ -477,15 +479,73 @@ namespace PanelSync
 		Suspend();
 	}
 
-	static bool Eligible()
+	// Reason::None when the frame limiter may follow the panel, else the first condition that fails.
+	static Reason Eligible()
 	{
 		const auto& gs = EmuConfig.GS;
-		return VMManager::GetState() == VMState::Running && s_limiter_mode == LimiterModeType::Nominal &&
-			s_target_speed == 1.0f && gs.PanelSync && !s_target_speed_synced_to_host &&
-			!VMManager::IsUsingVSyncForTiming() && !gs.LsfgEnabled && gs.VsyncQueueSize > 0 &&
-			(gs.Renderer == GSRendererType::VK || gs.Renderer == GSRendererType::Auto) &&
-			!GSGetManualFrameSkip() && !GSGetMaxPresentInterval() &&
-			PanelClock::Matches(display_rate.load(std::memory_order_acquire), VMManager::GetFrameRate());
+		if (VMManager::GetState() != VMState::Running)
+			return Reason::NotRunning;
+		if (s_limiter_mode != LimiterModeType::Nominal)
+			return Reason::LimiterMode;
+		if (s_target_speed != 1.0f)
+			return Reason::TargetSpeed;
+		if (!EmuConfig.GS.PanelSync)
+			return Reason::Disabled;
+		if (s_target_speed_synced_to_host)
+			return Reason::SyncedToHost;
+		if (VMManager::IsUsingVSyncForTiming())
+			return Reason::VSyncTiming;
+		if (gs.LsfgEnabled)
+			return Reason::FrameGeneration;
+		if (!(gs.VsyncQueueSize > 0))
+			return Reason::NoQueue;
+		if (gs.Renderer != GSRendererType::VK && gs.Renderer != GSRendererType::Auto)
+			return Reason::Renderer;
+		if (GSGetManualFrameSkip())
+			return Reason::FrameSkip;
+		if (GSGetMaxPresentInterval())
+			return Reason::FrameCap;
+		if (!PanelClock::Matches(display_rate.load(std::memory_order_acquire), VMManager::GetFrameRate()))
+			return Reason::Mismatch;
+		return Reason::None;
+	}
+
+	static s64 Now()
+	{
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	// What the problem report last heard from the frame limiter. CPU thread only.
+	struct Shown
+	{
+		Reason reason = Reason::Count;
+		float display = -1.0f, guest = -1.0f;
+	};
+	static Shown shown;
+
+	// Record whether the frame limiter may follow the panel when that, or the display or game rate,
+	// changes. Called on every throttle; it only compares unless something changed.
+	static void Note(Reason reason)
+	{
+		const float display = display_rate.load(std::memory_order_acquire);
+		const float guest = VMManager::GetFrameRate();
+		if (reason == Reason::None && !beat.rate.following())
+			reason = Reason::Slow;
+		else if (reason == Reason::None && beat.mode &&
+				 !PanelClock::Compatible(beat.mode, std::llround(s_limiter_ticks_per_frame * 1e9 / GetTickFrequency())))
+			reason = Reason::Incompatible;
+		if (reason == shown.reason && display == shown.display && guest == shown.guest)
+			return;
+		shown = {reason, display, guest};
+		guest_rate.store(guest, std::memory_order_relaxed);
+		Record::Change change;
+		change.kind = Record::Kind::Limiter;
+		change.event = reason == Reason::None;
+		change.reason = reason;
+		change.display = display;
+		change.guest = guest;
+		record.Note(change, Now());
 	}
 
 	static void Retrain()
@@ -526,6 +586,9 @@ namespace PanelSync
 		const s64 target = now + std::llround((deadline - sample) * ns);
 		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
 		const s64 shift = beat.clock.step(request, ticket, beat.mode, now, beat.stamp, target, field);
+		record.Restarted(beat.clock.restarted);
+		if (beat.clock.measured)
+			record.period.store(beat.clock.measured, std::memory_order_relaxed);
 		const s64 ticks = std::llround(shift / ns);
 		if (!beat.clock.commit(request, ticket, std::llround(ticks * ns)))
 		{
@@ -2866,6 +2929,9 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	}
 
 	PerformanceMetrics::Clear();
+#ifdef __ANDROID__
+	PanelSync::record.Reset(PanelSync::Now());
+#endif
 	AutoTune::OnVMStarted();
 	ThreadObserver::Start();
 	Placement::OnVMStarted();
@@ -2884,6 +2950,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	PineDebug::Invalidate();
 #ifdef __ANDROID__
 	PanelSync::Stop();
+	PanelSync::shown = {};
 #endif
 	// we'll probably already be stopping (this is how Qt calls shutdown),
 	// but just in case, so any of the stuff we call here knows we don't have a valid VM.
@@ -3627,7 +3694,7 @@ void VMManager::UpdateTargetSpeed()
 		target_frame_rate, s_limiter_ticks_per_frame));
 
 #ifdef __ANDROID__
-	if (old_target_speed != target_speed || !PanelSync::Eligible())
+	if (old_target_speed != target_speed || PanelSync::Eligible() != PanelSync::Reason::None)
 		PanelSync::Stop();
 	else if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame)
 		PanelSync::Retrain();
@@ -3748,9 +3815,11 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	}
 
 #ifdef __ANDROID__
-	const bool panel_eligible = PanelSync::Eligible();
+	const PanelSync::Reason panel_block = PanelSync::Eligible();
+	const bool panel_eligible = panel_block == PanelSync::Reason::None;
 	if (!panel_eligible && PanelSync::beat.owner)
 		PanelSync::Stop();
+	PanelSync::Note(panel_block);
 #endif
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing || paced_by_frontend)
 	{

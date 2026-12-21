@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/PanelClock.h"
+#include "GS/PanelRecord.h"
+#include "GS/PanelRequest.h"
 #include "GS/PanelWorkClock.h"
 
 #include <gtest/gtest.h>
@@ -306,4 +308,119 @@ TEST(PanelWorkClock, SpeedAndSequenceChangesDiscardDebt)
 	EXPECT_EQ(clock.sample(true, 12000, 20000, -6000, 0), -6000);
 	clock.sample(true, 18000, 16667, 7000, -4000);
 	EXPECT_EQ(clock.sample(true, 14000, 16667, -1000, 0), -1000);
+}
+
+TEST(PanelReason, EveryReasonAndRestartHasAName)
+{
+	for (int i = 0; i < static_cast<int>(Reason::Count); i++)
+		EXPECT_STRNE(Name(static_cast<Reason>(i)), "unknown");
+	for (int i = 0; i < static_cast<int>(Restart::Count); i++)
+		EXPECT_STRNE(Name(static_cast<Restart>(i)), "unknown");
+}
+
+TEST_F(PanelTest, NamesWhyTheClockLostItsTraining)
+{
+	// Waiting for the first callback loses nothing.
+	EXPECT_EQ(tick(1), 0);
+	EXPECT_EQ(clock.restarted, Restart::None);
+
+	activate();
+	target += field;
+	EXPECT_EQ(clock.step(queue, queue.Read(), field, target + field, target, target, field), 0);
+	EXPECT_EQ(clock.restarted, Restart::Late);
+
+	queue.Invalidate();
+	activate();
+	EXPECT_EQ(tick(1), 0);
+	EXPECT_EQ(clock.restarted, Restart::Stamp);
+
+	queue.Invalidate();
+	activate();
+	target += 4000000;
+	EXPECT_EQ(tick(), 0);
+	EXPECT_EQ(clock.restarted, Restart::Deadline);
+
+	queue.Invalidate();
+	activate();
+	EXPECT_EQ(tick(-5000000), 0);
+	EXPECT_EQ(clock.restarted, Restart::Gap);
+
+	// Training from a fresh request restarts nothing.
+	queue.Invalidate();
+	for (int i = 0; i < 5; ++i)
+	{
+		EXPECT_EQ(tick(), 0);
+		EXPECT_EQ(clock.restarted, Restart::None);
+	}
+}
+
+TEST(PanelRecord, KeepsTheLastChangesInOrderAndCountsTheSession)
+{
+	Record record;
+	record.Reset(1000);
+	EXPECT_EQ(record.Take(1000).count, 0u);
+	EXPECT_TRUE(record.Take(1000).valid);
+	EXPECT_FALSE(record.Take(1000).seen[static_cast<std::size_t>(Record::Kind::Display)]);
+
+	for (int i = 0; i < 40; i++)
+	{
+		Record::Change change;
+		change.kind = i % 2 ? Record::Kind::Display : Record::Kind::Limiter;
+		change.reason = Reason::Mismatch;
+		change.value = static_cast<float>(i);
+		record.Note(change, 1000 + i * 1000000);
+	}
+	Record::Change vote;
+	vote.kind = Record::Kind::Vote;
+	vote.event = 1;
+	vote.value = 60.0f;
+	record.Note(vote, 1000 + 40 * 1000000);
+	record.Restarted(Restart::None);
+	record.Restarted(Restart::Late);
+	record.Restarted(Restart::Late);
+	record.Restarted(Restart::Gap);
+
+	const Record::Snapshot snap = record.Take(1000 + 41 * 1000000);
+	EXPECT_EQ(snap.total, 41u);
+	EXPECT_EQ(snap.now, 41000000);
+	ASSERT_EQ(snap.count, Record::Size);
+	// Oldest first: the first 9 fell out of the ring.
+	EXPECT_EQ(snap.changes.front().value, 9.0f);
+	EXPECT_EQ(snap.changes.front().ns, 9000000);
+	EXPECT_EQ(snap.changes.back().kind, Record::Kind::Vote);
+	EXPECT_EQ(snap.last[static_cast<std::size_t>(Record::Kind::Display)].value, 39.0f);
+	EXPECT_EQ(snap.last[static_cast<std::size_t>(Record::Kind::Limiter)].value, 38.0f);
+	// A display change carries no reason.
+	EXPECT_EQ(snap.reasons[static_cast<std::size_t>(Reason::Mismatch)], 20u);
+	EXPECT_EQ(snap.votes, 1u);
+	EXPECT_EQ(snap.restarts[static_cast<std::size_t>(Restart::Late)], 2u);
+	EXPECT_EQ(snap.restarts[static_cast<std::size_t>(Restart::Gap)], 1u);
+	EXPECT_EQ(snap.restarts[static_cast<std::size_t>(Restart::None)], 0u);
+	for (int i = 0; i < static_cast<int>(Restart::Count); i++)
+		EXPECT_STRNE(Name(static_cast<Restart>(i)), "unknown");
+
+	record.mode.store(16666666);
+	record.Reset(5);
+	const Record::Snapshot fresh = record.Take(5);
+	EXPECT_EQ(record.mode.load(), 0);
+	EXPECT_EQ(fresh.total, 0u);
+	EXPECT_EQ(fresh.votes, 0u);
+	EXPECT_EQ(fresh.restarts[static_cast<std::size_t>(Restart::Late)], 0u);
+	EXPECT_FALSE(fresh.seen[static_cast<std::size_t>(Record::Kind::Vote)]);
+}
+
+TEST(PanelRecord, AProcessThatNeverBootedTimesFromItsFirstChange)
+{
+	Record record;
+	EXPECT_FALSE(record.Take(5000).valid);
+	EXPECT_EQ(record.Take(5000).now, 0);
+	Record::Change display;
+	display.kind = Record::Kind::Display;
+	display.value = 60.0f;
+	record.Note(display, 7000000000);
+	const Record::Snapshot snap = record.Take(7002000000);
+	EXPECT_FALSE(snap.valid);
+	ASSERT_EQ(snap.count, 1u);
+	EXPECT_EQ(snap.changes[0].ns, 0);
+	EXPECT_EQ(snap.now, 2000000);
 }

@@ -7,6 +7,7 @@
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
 #include "GS/Renderers/Vulkan/VKPanelPolicy.h"
+#include "GS/PanelRecord.h"
 #include "PerformanceMetrics.h"
 #include "VMManager.h"
 
@@ -1075,6 +1076,12 @@ bool VKSwapChain::CreateSwapChain(bool panel, GSVSyncMode* mode)
 		if (!CreateSemaphore(&semaphore))
 			return false;
 	}
+
+#ifdef __ANDROID__
+	// For the problem report.
+	PanelSync::record.present_mode.store(static_cast<s32>(m_present_mode), std::memory_order_relaxed);
+	PanelSync::record.images.store(static_cast<u32>(m_images.size()), std::memory_order_relaxed);
+#endif
 
 	// One-shot log of the resolved swapchain config — useful for WSI-path diagnosis
 	// (e.g. comparing VK_KHR_display vs a Wayland surface on the same device).

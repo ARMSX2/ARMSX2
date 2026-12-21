@@ -177,6 +177,10 @@ class ReportCollector(
     @Volatile
     private var powerAfterResume: String? = null
 
+    /** The display-timing record read at the same point; the one at open shows the pause before the dump. */
+    @Volatile
+    private var panelAfterResume: String? = null
+
     /** Records a problem with building the report for `report.json`; it is never shown as it is. */
     fun noteError(text: String) {
         errors += text
@@ -224,6 +228,7 @@ class ReportCollector(
     fun capture(control: GameControl, savestate: Boolean, gsDump: Boolean): String? {
         captureRan = true
         powerAfterResume = null
+        panelAfterResume = null
         val timed = TimedControl(control, runClock)
         var perf: String? = null
         val outcome = CaptureSequence.run(
@@ -237,6 +242,7 @@ class ReportCollector(
                     captureGsDump(timed)
                     perf = runCatching { NativeApp.getPerfSnapshot() }.getOrNull()
                     powerAfterResume = runCatching { NativeApp.getPowerSnapshot() }.getOrNull()
+                    panelAfterResume = runCatching { NativeApp.getPanelReport() }.getOrNull()
                 }
             },
         )
@@ -594,11 +600,11 @@ class ReportCollector(
 
     /**
      * The display the game is shown on, read when the report is made: its mode, the modes it
-     * supports, the rates Android can switch to without a blank (API 31+), the rate the app last
-     * asked for and the rate the core was last told. A crash report made on the next launch has the
-     * modes but no request.
+     * supports, the rates Android can switch to without a blank (API 31+), and from the display-timing
+     * [panel] record the rate the app last asked for and the rate the core was last told. A crash
+     * report made on the next launch has the modes but no request.
      */
-    private fun displayJson(): JSONObject? = runCatching {
+    private fun displayJson(panel: JSONObject?): JSONObject? = runCatching {
         val surface = EmulationSurface.owner ?: EmulationSurface.handheld
         val display = surface?.display
             ?: context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
@@ -620,9 +626,9 @@ class ReportCollector(
                     JSONObject.NULL
                 },
             )
-            .put("requested_hz", hz(EmulationSurface.lastVoteHz))
-            .put("request_accepted", EmulationSurface.lastVoteAccepted)
-            .put("core_display_hz", hz(EmulationSurface.lastReportedHz))
+            .put("requested_hz", hz(panel?.optJSONObject("vote")?.optDouble("hz")?.toFloat() ?: 0f))
+            .put("request_accepted", panel?.optJSONObject("vote")?.optBoolean("accepted") ?: false)
+            .put("core_display_hz", hz(panel?.optDouble("display_hz")?.toFloat() ?: 0f))
     }.getOrNull()
 
     private fun deviceJson(): JSONObject = JSONObject()
@@ -682,7 +688,10 @@ class ReportCollector(
             report.put("game", JSONObject().put("serial", it.serial).put("crc", it.crc).put("title", it.title))
         }
         report.put("driver", driverJson())
-        displayJson()?.let { report.put("display", it) }
+        val panel = runCatching { NativeApp.getPanelReport() }.getOrNull()?.let { parse(it) as? JSONObject }
+        displayJson(panel)?.let { report.put("display", it) }
+        panel?.let { report.put("panel", it) }
+        panelAfterResume?.let { report.put("panel_after_resume", parse(it)) }
         origin.perfAtOpen?.let { report.put("perf", parse(it)) }
         perfAfterResume?.let { report.put("perf_after_resume", parse(it)) }
         // Clocks and thermals at the two points the perf snapshots were taken. The policy fields

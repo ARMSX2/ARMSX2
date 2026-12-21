@@ -47,6 +47,8 @@ namespace PanelSync
 			return tracking;
 		}
 
+		bool following() const { return tracking; }
+
 	private:
 		Ticks last = 0, elapsed = 0;
 		int fields = 0;
@@ -71,9 +73,15 @@ namespace PanelSync
 			return mode >= low && mode <= high && field >= 16600000 && field <= 16800000;
 		}
 
+		// Why the last step() threw the interval history away, if it did, and the vsync period it
+		// measured last (0 until it has five intervals).
+		Restart restarted = Restart::None;
+		Ns measured = 0;
+
 		Ns step(PanelRequest& queue, Ticket ticket, Ns mode, Ns now, Ns stamp, Ns target, Ns field)
 		{
 			pending = false;
+			restarted = Restart::None;
 			if (queue.Read() != ticket)
 				return 0;
 			// A new surface, new policy or confirmation needs its own interval history.
@@ -91,19 +99,23 @@ namespace PanelSync
 
 			// Late fields and bad callbacks invalidate the phase estimate.
 			// Keep the compatible queue while we collect fresh intervals.
-			if (now - target >= field || stamp <= 0 || stamp > now || now - stamp > 4 * high)
-				return restart(0, target);
-			if (!previous || std::abs(target - deadline - field) > 2000000)
-				return restart(stamp, target);
+			if (now - target >= field)
+				return restart(0, target, Restart::Late);
+			if (stamp <= 0 || stamp > now || now - stamp > 4 * high)
+				return restart(0, target, Restart::Stamp);
+			if (!previous)
+				return restart(stamp, target, Restart::None);
+			if (std::abs(target - deadline - field) > 2000000)
+				return restart(stamp, target, Restart::Deadline);
 
 			if (stamp != previous)
 			{
 				const Ns gap = stamp - previous;
 				if (gap <= 0 || gap > 4 * high)
-					return restart(stamp, target);
+					return restart(stamp, target, Restart::Gap);
 				const Ns count = (gap + mode / 2) / mode;
 				if (count < 1 || count > 4 || gap < count * low || gap > count * high)
-					return restart(stamp, target);
+					return restart(stamp, target, Restart::Gap);
 				history[next] = (gap + count / 2) / count;
 				next = (next + 1) % history.size();
 				samples = std::min(samples + 1, history.size());
@@ -122,6 +134,7 @@ namespace PanelSync
 			auto sorted = history;
 			std::sort(sorted.begin(), sorted.begin() + samples);
 			const Ns period = (sorted[samples / 2] + sorted[(samples - 1) / 2] + 1) / 2;
+			measured = period;
 			const Ns diff = stamp - remaining * period / 4 - target;
 			const Ns error = std::llround(std::remainder(static_cast<double>(diff), static_cast<double>(period)));
 			Ns shift = std::clamp<Ns>(error, -750000, 750000);
@@ -153,8 +166,10 @@ namespace PanelSync
 		}
 
 	private:
-		Ns restart(Ns stamp, Ns target)
+		Ns restart(Ns stamp, Ns target, Restart cause)
 		{
+			if (previous)
+				restarted = cause;
 			previous = stamp;
 			deadline = target;
 			next = samples = 0;
