@@ -444,6 +444,43 @@ __fi static void armEmitVuMulPassThrough(const a64::VRegister& dst, const a64::V
 	armAsm->Add(dst.V4S(), dst.V4S(), t1.V4S());
 }
 
+// MADD/MSUB and their A-forms: an exponent-255 ACC plus or minus a product at
+// exponent 230 or below is ACC. The product's exponent is taken from the
+// operand words, e_a + e_b - 127 + carry, which covers an exponent-255
+// multiplicand too; a zero or denormal one has exponent 0. The carry comes from
+// a host multiply of the two mantissas under exponent 140: s = e_a + e_b + 153
+// + carry, and the product is at 230 or below where s < 511.
+//
+// Same contract as the two above, with `acc` read alongside `a` and `b`.
+__fi static void armEmitVuMulAddPassThrough(const a64::VRegister& dst, const a64::VRegister& acc,
+	const a64::VRegister& a, const a64::VRegister& b, const a64::VRegister& t1, const a64::VRegister& t2)
+{
+	for (const a64::VRegister& r : {dst, t1, t2})
+		pxAssert(!r.Is(a) && !r.Is(b) && !r.Is(acc));
+	pxAssert(!dst.Is(t1) && !dst.Is(t2) && !t1.Is(t2));
+
+	armAsm->Movi(dst.V4S(), 0x46, a64::LSL, 24);
+	armAsm->Shl(t1.V4S(), a.V4S(), 9);
+	armAsm->Sri(dst.V4S(), t1.V4S(), 9);
+	armAsm->Movi(t2.V4S(), 0x46, a64::LSL, 24);
+	armAsm->Shl(t1.V4S(), b.V4S(), 9);
+	armAsm->Sri(t2.V4S(), t1.V4S(), 9);
+	armAsm->Fmul(dst.V4S(), dst.V4S(), t2.V4S());
+	armAsm->Ushr(dst.V4S(), dst.V4S(), 23);       // 153 + carry
+	armAsm->Shl(t1.V4S(), a.V4S(), 1);
+	armAsm->Usra(dst.V4S(), t1.V4S(), 24);
+	armAsm->Shl(t1.V4S(), b.V4S(), 1);
+	armAsm->Usra(dst.V4S(), t1.V4S(), 24);        // s = e_a + e_b + 153 + carry
+	armAsm->Movi(t1.V4S(), 0x01, a64::MSL, 8);    // 511
+	armAsm->Cmhi(dst.V4S(), t1.V4S(), dst.V4S()); // the product at 230 or below
+
+	armAsm->Shl(t1.V4S(), acc.V4S(), 1);
+	armAsm->Movi(t2.V4S(), 0xFF, a64::LSL, 24);
+	armAsm->Cmhs(t1.V4S(), t1.V4S(), t2.V4S());   // ACC at exponent 255
+	armAsm->And(dst.V16B(), dst.V16B(), t1.V16B());
+	armAsm->And(dst.V16B(), dst.V16B(), acc.V16B());
+}
+
 // `dst` takes the pass-through word in the lanes `pass` marks. `t` is scratch.
 __fi static void armEmitVuPassThroughSelect(const a64::VRegister& dst, const a64::VRegister& pass,
 	const a64::VRegister& t)

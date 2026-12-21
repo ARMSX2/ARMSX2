@@ -183,6 +183,9 @@ struct DigestSet
 	// The OP ops with w in the field, where lane w reads I. 0 in a pin row =
 	// probe absent.
 	u64 opWLane;
+	// MADDA and a single-lane MSUBx at vuClampMode 4. 0 in a pin row = probe
+	// absent.
+	u64 exactMadd;
 };
 
 struct AbiPin
@@ -509,6 +512,9 @@ constexpr AbiPin kPins[] = {
 	// abi 77: at vuClampMode 4 the ADD, SUB and MUL families and OPMULA pass an exponent-255 operand
 	// through (armEmitVuAddPassThrough, armEmitVuMulPassThrough). Only the four exact* probes move.
 	{77, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4}},
+	// abi 78: at vuClampMode 4 the MADD family passes an exponent-255 ACC through against a product at
+	// exponent 230 or below (armEmitVuMulAddPassThrough). No earlier probe reaches it; exactMadd is new.
+	{78, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4, 0x1ca14dc64c631d51}},
 };
 
 u64 CompileAndDigest(std::initializer_list<vu::VuOp> pairs,
@@ -815,6 +821,10 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		VuOp{0x8000033Cu, VOPMULA_U(mask::xyzw, vf::vf1, vf::vf2)},
 		VuOp{0x8000033Cu, bits::E | VOPMSUB_U(mask::xyzw, vf::vf5, vf::vf2, vf::vf1)},
 	});
+	actual.exactMadd = CompileAndDigestExact({
+		UpperOnly(VMADDA_U(mask::xyzw, vf::vf1, vf::vf2)),
+		UpperOnly(bits::E | VMSUBx_U(mask::z, vf::vf3, vf::vf1, vf::vf2)),
+	});
 
 	// The divUnit program under the same mode. Its three ops keep the host
 	// divide everywhere below it, so the arm that calls the model is emitted
@@ -949,6 +959,7 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 	ASSERT_NE(actual.vu1DefaultShapes, 0u);
 	ASSERT_NE(actual.vu0LoadStore, 0u);
 	ASSERT_NE(actual.opWLane, 0u);
+	ASSERT_NE(actual.exactMadd, 0u);
 	// MTVU is the only thing between the two, and it has to reach the emitter:
 	// equal digests mean the same exit was emitted either way and the probe
 	// above pins nothing.
@@ -1006,7 +1017,8 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		<< ", 0x" << actual.signClampPartialAcc
 		<< ", 0x" << actual.vu1DefaultShapes
 		<< ", 0x" << actual.vu0LoadStore
-		<< ", 0x" << actual.opWLane << "}";
+		<< ", 0x" << actual.opWLane
+		<< ", 0x" << actual.exactMadd << "}";
 
 	const auto explain = [&](const char* which, u64 got, u64 want) {
 		char buf[256];
@@ -1146,6 +1158,11 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		EXPECT_EQ(actual.opWLane, pin->digests.opWLane)
 			<< explain("opWLane", actual.opWLane, pin->digests.opWLane);
 	}
+	if (pin->digests.exactMadd != 0) // probe added at abi 78; older rows unpinned
+	{
+		EXPECT_EQ(actual.exactMadd, pin->digests.exactMadd)
+			<< explain("exactMadd", actual.exactMadd, pin->digests.exactMadd);
+	}
 	ASSERT_NE(actual.spinLoop, 0u);
 }
 
@@ -1251,9 +1268,9 @@ TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
 	const u32 abi = mVUProgCache::GetCompilerAbiVersion();
 	EXPECT_EQ(off, findPin(abi)) << std::hex << "setting off: 0x" << off << ", abi " << std::dec << abi << " pinned 0x" << std::hex << findPin(abi);
 	// Re-pin it with the table when an emitter change moves it.
-	constexpr u64 kHookOnDigestAbi77 = 0x76323634adf8810a;
-	EXPECT_EQ(abi, 77u) << "the hook-on pin is for abi 77: re-pin kHookOnDigestAbi77";
-	EXPECT_EQ(on, kHookOnDigestAbi77) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi77;
+	constexpr u64 kHookOnDigestAbi78 = 0x76323634adf8810a;
+	EXPECT_EQ(abi, 78u) << "the hook-on pin is for abi 78: re-pin kHookOnDigestAbi78";
+	EXPECT_EQ(on, kHookOnDigestAbi78) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi78;
 }
 
 } // namespace recompiler_tests

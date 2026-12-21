@@ -684,6 +684,21 @@ static void mVUemitPassThroughSelect(mV, const a64::VRegister& dst, const a64::V
 	mVU.regAlloc->clearNeeded(pass);
 }
 
+// The MADD family's word (armEmitVuMulAddPassThrough), from the multiplicands
+// and ACC as they are before the clamps. `bcLane` is setupFtReg's lane fold,
+// which leaves `b` unbroadcast.
+static a64::VRegister mVUemitMulAddPassThrough(mV, const a64::VRegister& acc, const a64::VRegister& a,
+	const a64::VRegister& b, int bcLane = -1)
+{
+	if (!mVUwantExactO(mVU))
+		return a64::NoVReg;
+	const a64::VRegister pass = mVU.regAlloc->allocReg();
+	if (bcLane >= 0)
+		armAsm->Dup(RQSCRATCH3.V4S(), b.V4S(), bcLane);
+	armEmitVuMulAddPassThrough(pass, acc, a, bcLane >= 0 ? RQSCRATCH3 : b, RQSCRATCH, RQSCRATCH2);
+	return pass;
+}
+
 static void mVUclearUO(mV, const mVUfmacUO& uo)
 {
 	if (uo.underflow.IsValid())
@@ -822,6 +837,8 @@ static void mVU_FMACb(microVU& mVU, int recPass, int opCase, int opType, microOp
 		if (_XYZW_SS2 && !natural)
 			shuffleSSto0(ACC, offsetReg); // Rotate target lane to lane 0
 
+		const a64::VRegister pass = mVUemitMulAddPassThrough(mVU, ACC, Fs, Ft, bcLane);
+
 		mVUclampOperands(mVU, {((clampType & cFt) && bcLane < 0) ? Ft : a64::NoVReg,
 		                       (clampType & cFs) ? Fs : a64::NoVReg}, natural ? 0xf : _X_Y_Z_W, false,
 		                 scalar ? Fs : a64::NoVReg);
@@ -853,11 +870,13 @@ static void mVU_FMACb(microVU& mVU, int recPass, int opCase, int opType, microOp
 				if (natural)
 				{
 					NEON_PS[opType](mVU, accSS, Fs, prodClamped ? preClampFrom : 0);
+					mVUemitPassThroughSelect(mVU, accSS, pass);
 					armAsm->Ins(ACC.V4S(), mVUssLane(mVU), accSS.V4S(), mVUssLane(mVU));
 				}
 				else
 				{
 					NEON_SS[opType](mVU, accSS, Fs, prodClamped ? preClampFrom : 0);
+					mVUemitPassThroughSelect(mVU, accSS, pass);
 					armAsm->Ins(ACC.V4S(), 0, accSS.V4S(), 0);
 				}
 				mVU.regAlloc->clearNeeded(accSS);
@@ -865,6 +884,7 @@ static void mVU_FMACb(microVU& mVU, int recPass, int opCase, int opType, microOp
 			else
 			{
 				NEON_PS[opType](mVU, ACC, Fs, prodClamped ? preClampFrom : 0);
+				mVUemitPassThroughSelect(mVU, ACC, pass);
 			}
 			mVUupdateFlags(mVU, ACC, Fs, tempFt, true, a64::NoVReg, a64::NoVReg, natural ? mVUssLane(mVU) : 0);
 			if (_XYZW_SS && _X_Y_Z_W != 8 && !natural)
@@ -876,6 +896,7 @@ static void mVU_FMACb(microVU& mVU, int recPass, int opCase, int opType, microOp
 			armAsm->Mov(tempACC.V16B(), ACC.V16B());
 			mVU.regAlloc->noteClone(tempACC.GetCode(), ACC.GetCode());
 			NEON_PS[opType](mVU, tempACC, Fs, prodClamped ? preClampFrom : 0);
+			mVUemitPassThroughSelect(mVU, tempACC, pass);
 			mVUmergeRegs(ACC, tempACC, _X_Y_Z_W);
 			mVUupdateFlags(mVU, ACC, Fs, tempFt);
 			mVU.regAlloc->clearNeeded(tempACC);
@@ -916,6 +937,8 @@ static void mVU_FMACc(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 		if (_XYZW_SS2 && !natural)
 			shuffleSSto0(ACC, offsetReg); // Rotate target lane to lane 0
 
+		const a64::VRegister pass = mVUemitMulAddPassThrough(mVU, ACC, Fs, Ft, bcLane);
+
 		mVUclampOperands(mVU, {((clampType & cFt) && bcLane < 0) ? Ft : a64::NoVReg,
 		                       (clampType & cFs) ? Fs : a64::NoVReg,
 		                       (clampType & cACC) ? ACC : a64::NoVReg}, natural ? 0xf : _X_Y_Z_W, false,
@@ -930,6 +953,7 @@ static void mVU_FMACc(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 		else             NEON_PS[2](mVU, Fs, Ft, 0);
 		if (scalar) NEON_SS[0](mVU, Fs, ACC, prodClamped ? preClampTo : 0);
 		else        NEON_PS[0](mVU, Fs, ACC, prodClamped ? preClampTo : 0);
+		mVUemitPassThroughSelect(mVU, Fs, pass);
 
 		if (_XYZW_SS2 && !natural)
 			shuffleSSfrom0(ACC, offsetReg); // Rotate back
@@ -972,6 +996,10 @@ static void mVU_FMACd(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 		if (!natural)
 			Fd = mVU.regAlloc->allocReg(32, _Fd_, _X_Y_Z_W);
 
+		// A natural body allocates no ACC here; it is below clampE, so below
+		// mode 4.
+		const a64::VRegister pass = natural ? a64::NoVReg : mVUemitMulAddPassThrough(mVU, Fd, Fs, Ft, bcLane);
+
 		mVUclampOperands(mVU, {((clampType & cFt) && bcLane < 0) ? Ft : a64::NoVReg,
 		                       (clampType & cFs) ? Fs : a64::NoVReg,
 		                       (clampType & cACC) ? Fd : a64::NoVReg}, natural ? 0xf : _X_Y_Z_W, false,
@@ -988,6 +1016,7 @@ static void mVU_FMACd(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 			Fd = mVU.regAlloc->allocReg(32, _Fd_, _X_Y_Z_W, true, true);
 		if (scalar) NEON_SS[1](mVU, Fd, Fs, prodClamped ? preClampFrom : 0);
 		else        NEON_PS[1](mVU, Fd, Fs, prodClamped ? preClampFrom : 0);
+		mVUemitPassThroughSelect(mVU, Fd, pass);
 
 		mVUupdateFlags(mVU, Fd, Fs, tempFt, true, a64::NoVReg, a64::NoVReg, natural ? mVUssLane(mVU) : 0);
 
@@ -1141,8 +1170,20 @@ mVUop(mVU_OPMSUB)
 		mVU.regAlloc->clearNeeded(FsSrc);
 		mVU.regAlloc->clearNeeded(FtSrc);
 
+		// ACC's lanes line up with the permuted pair's, so the word is built
+		// full width and rotated with the product.
+		a64::VRegister pass = a64::NoVReg;
+		if (mVUwantExactO(mVU))
+		{
+			const a64::VRegister& accSrc = mVU.regAlloc->allocReg(32);
+			pass = mVUemitMulAddPassThrough(mVU, accSrc, Fs, Ft);
+			mVU.regAlloc->clearNeeded(accSrc);
+		}
+
 		NEON_MULPS(mVU, Fs,  Ft);
 		mVUopRotateToDestLane(mVU, Fs);
+		if (pass.IsValid())
+			mVUopRotateToDestLane(mVU, pass);
 
 		// The ACC side of an empty dest field, for the reason in mVU_OPMULA:
 		// a full-width clone bound to VF0, which the allocator discards.
@@ -1152,6 +1193,7 @@ mVUop(mVU_OPMSUB)
 			? mVU.regAlloc->allocReg(32, _Fd_, _X_Y_Z_W)
 			: mVU.regAlloc->allocReg(32, 0, 0xf);
 		NEON_SUBPS(mVU, ACC, Fs);
+		mVUemitPassThroughSelect(mVU, ACC, pass);
 		mVU.regAlloc->clearNeeded(Fs);
 		mVU.regAlloc->clearNeeded(Ft);
 		mVUupdateFlags(mVU, ACC);

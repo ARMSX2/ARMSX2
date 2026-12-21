@@ -42,6 +42,7 @@
 #include <iterator>
 #include <string>
 
+#include "autocases_vuident_maddpass.h"
 #include "autocases_vuident_passthru.h"
 
 namespace recompiler_tests
@@ -49,7 +50,7 @@ namespace recompiler_tests
 namespace {
 
 enum FtKind { kBcX = 0, kBcY, kBcZ, kBcW, kVec, kI, kQ, kOp };
-enum Kind { kAdd, kSub, kMul };
+enum Kind { kAdd, kSub, kMul, kMadd, kMsub };
 
 struct Form
 {
@@ -589,6 +590,415 @@ TEST(VuPassThrough, MicroMatchesInterpreter)
 	}
 }
 
+// ---------------------------------------------------------------- MADD family
+
+// An exponent-255 ACC plus or minus a product at exponent 230 or below is ACC.
+// The product's exponent is e_a + e_b - 127 + carry, read off the words, so a
+// zero, a flushed product and an exponent-255 multiplicand against a small one
+// all qualify. Randomized differential of every MADD, MSUB, MADDA and MSUBA
+// form and OPMSUB, COP2 macro and VU0/VU1 micro.
+//
+// Dimensions, crossed per case:
+//   form        MADD, MSUB with bc, i, q and the A-forms; OPMSUB
+//   dest field  every non-empty mask
+//   ACC         exponent 255 (Inf- and NaN-looking mantissas included), or
+//               finite
+//   product     a zero or denormal multiplicand, an underflowing product,
+//               exponent 1..229, exponent 230 by either carry, an exponent-255
+//               multiplicand against one at 101 or 102
+//   near miss   exponent 231 by either carry, 232..254, and past 255
+//   registers   fs == ft, fd == fs, fd == ft
+//   status      cleared, or (macro) carrying random sticky bits
+//
+// microVU has no product sticky (the multiply stage's ZSUO nibble in the
+// status sticky field), so its STATUS is asserted to be the interpreter's
+// without the bits only the product sets. The COP2 macro path sets them at
+// mode 4, and its STATUS is asserted to be the interpreter's.
+
+namespace {
+
+// In the order of VuMaddPassForm.
+const Form kMaddForms[] = {
+	{"MADD", 0x29, -1, kMadd, kVec},
+	{"MADDx", 0x08, -1, kMadd, kBcX}, {"MADDy", 0x09, -1, kMadd, kBcY},
+	{"MADDz", 0x0A, -1, kMadd, kBcZ}, {"MADDw", 0x0B, -1, kMadd, kBcW},
+	{"MADDi", 0x23, -1, kMadd, kI}, {"MADDq", 0x21, -1, kMadd, kQ},
+	{"MADDA", 0x3D, 10, kMadd, kVec},
+	{"MADDAx", 0x3C, 2, kMadd, kBcX}, {"MADDAy", 0x3D, 2, kMadd, kBcY},
+	{"MADDAz", 0x3E, 2, kMadd, kBcZ}, {"MADDAw", 0x3F, 2, kMadd, kBcW},
+	{"MADDAi", 0x3F, 8, kMadd, kI}, {"MADDAq", 0x3D, 8, kMadd, kQ},
+	{"MSUB", 0x2D, -1, kMsub, kVec},
+	{"MSUBx", 0x0C, -1, kMsub, kBcX}, {"MSUBy", 0x0D, -1, kMsub, kBcY},
+	{"MSUBz", 0x0E, -1, kMsub, kBcZ}, {"MSUBw", 0x0F, -1, kMsub, kBcW},
+	{"MSUBi", 0x27, -1, kMsub, kI}, {"MSUBq", 0x25, -1, kMsub, kQ},
+	{"MSUBA", 0x3D, 11, kMsub, kVec},
+	{"MSUBAx", 0x3C, 3, kMsub, kBcX}, {"MSUBAy", 0x3D, 3, kMsub, kBcY},
+	{"MSUBAz", 0x3E, 3, kMsub, kBcZ}, {"MSUBAw", 0x3F, 3, kMsub, kBcW},
+	{"MSUBAi", 0x3F, 9, kMsub, kI}, {"MSUBAq", 0x3D, 9, kMsub, kQ},
+	{"OPMSUB", 0x2E, -1, kMsub, kOp},
+};
+constexpr int kMaddFormCount = static_cast<int>(std::size(kMaddForms));
+
+u32 Carry(u32 a, u32 b)
+{
+	const u64 ma = 0x800000u | (a & 0x7FFFFFu), mb = 0x800000u | (b & 0x7FFFFFu);
+	return static_cast<u32>((ma * mb) >> 47);
+}
+
+// e_a + e_b + carry: the product's exponent plus 127.
+int ProductSum(u32 a, u32 b) { return static_cast<int>(Exp(a) + Exp(b) + Carry(a, b)); }
+
+bool MaddPass(u32 acc, u32 a, u32 b) { return Top(acc) && ProductSum(a, b) <= 357; }
+
+// The multiply stage's sticky nibble (vuProductSticky): Z 1, S 2, U 4, O 8.
+u32 ProductSticky(u32 a, u32 b)
+{
+	const u32 sign = ((a ^ b) >> 31) << 1;
+	if (Exp(a) == 0 || Exp(b) == 0)
+		return sign | 1u;
+	const int e = ProductSum(a, b) - 127;
+	if (e <= 0)
+		return sign | 5u;
+	return e >= 256 ? sign | 8u : sign;
+}
+
+// A host Inf or quiet NaN can come out of the host arithmetic unchanged.
+bool HostQuiet(u32 x) { return (x & 0x400000u) || !(x & 0x7FFFFFu); }
+
+u32 AtExp(Rng& r, int e)
+{
+	static constexpr u32 kMant[] = {0, 0x7FFFFFu, 0x400000u, 1};
+	const u32 m = r.Chance(40) ? kMant[r.Below(std::size(kMant))] : r.Next();
+	return r.Sign() | WithExp(static_cast<u32>(e), m);
+}
+
+u32 Zeroish(Rng& r) { return r.Chance(50) ? r.Sign() : (r.Sign() | (1u + r.Below(0x7FFFFF))); }
+
+// A multiplicand for `b` whose product lands near exponent sum `s`; a sum out
+// of reach gives a zero or an exponent-255 word instead. On the 230/231 edge
+// the mantissa is 0 or all ones, so the carry is 0 or (b's mantissa != 0).
+u32 Toward(Rng& r, int s, u32 b)
+{
+	const int e = s - static_cast<int>(Exp(b));
+	if (e < 1)
+		return Zeroish(r);
+	if (e > 254)
+		return TopWord(r);
+	if (s >= 356 && s <= 358)
+		return r.Sign() | WithExp(static_cast<u32>(e), r.Chance(50) ? 0x7FFFFFu : 0);
+	return AtExp(r, e);
+}
+
+int SumFor(Rng& r, int pick)
+{
+	if (pick < 10) return 2 + static_cast<int>(r.Below(124));   // underflows
+	if (pick < 35) return 127 + static_cast<int>(r.Below(230)); // exponent 1..229
+	if (pick < 60) return 356 + static_cast<int>(r.Below(3));   // 230/231 by carry
+	if (pick < 75) return 359 + static_cast<int>(r.Below(23));  // 232..254
+	return 382 + static_cast<int>(r.Below(120));                // past 255
+}
+
+void MakeMaddLane(Rng& r, const u32* fixed, u32& acc, u32& a, u32& b)
+{
+	const u32 pick = r.Below(100);
+	acc = pick < 70 ? TopWord(r) : pick < 80 ? AtExp(r, 254) : Mid(r);
+	const u32 kind = r.Below(100);
+	if (fixed)
+	{
+		b = *fixed;
+		if (pick >= 80 && Exp(b) >= 1 && Exp(b) < 255)
+			a = Toward(r, 167 + static_cast<int>(r.Below(160)), b);
+		else if (kind < 15)
+			a = Zeroish(r);
+		else if (kind < 25)
+			a = TopWord(r);
+		else if (kind < 35)
+			a = Mid(r);
+		else
+			a = Toward(r, SumFor(r, static_cast<int>(r.Below(100))), b);
+		return;
+	}
+	if (pick >= 80)
+	{
+		a = Mid(r);
+		b = Mid(r);
+	}
+	else if (kind < 15)
+	{
+		a = Zeroish(r);
+		b = r.Chance(40) ? TopWord(r) : AtExp(r, 1 + static_cast<int>(r.Below(254)));
+	}
+	else if (kind < 30)
+	{
+		a = TopWord(r);
+		b = AtExp(r, r.Chance(50) ? 101 + static_cast<int>(r.Below(2)) : 1 + static_cast<int>(r.Below(110)));
+	}
+	else if (kind < 40)
+	{
+		a = Mid(r);
+		b = Mid(r);
+	}
+	else
+	{
+		const int s = SumFor(r, static_cast<int>(r.Below(100)));
+		const int lo = std::max(1, s - 254), hi = std::min(254, s - 1);
+		const int ea = lo + static_cast<int>(r.Below(static_cast<u32>(std::max(1, hi - lo + 1))));
+		a = (s >= 356 && s <= 358) ? r.Sign() | WithExp(static_cast<u32>(ea), r.Chance(70) ? 0x7FFFFFu : 0) : AtExp(r, ea);
+		b = Toward(r, s, a);
+	}
+	if (r.Chance(50))
+		std::swap(a, b);
+}
+
+Case MakeMadd(Rng& r, bool micro, int formIndex)
+{
+	Case c{};
+	c.form = &kMaddForms[formIndex];
+	c.mask = 1u + r.Below(15);
+	for (int l = 0; l < 4; ++l)
+	{
+		c.vfs[l] = Mid(r);
+		c.vft[l] = Mid(r);
+		c.vfd[l] = Mid(r);
+	}
+	c.i = Mid(r);
+	c.q = Mid(r);
+	c.status = (micro || r.Chance(50)) ? 0 : (r.Next() & 0xFC0u);
+
+	c.fs = 1 + r.Below(31);
+	do
+		c.ft = 1 + r.Below(31);
+	while (c.ft == c.fs);
+	const bool sameReg = c.form->ft != kI && c.form->ft != kQ && r.Chance(15);
+
+	const int ftk = c.form->ft;
+	if (ftk == kVec || ftk == kOp)
+	{
+		for (int l = 0; l < 4; ++l)
+		{
+			u32 a, b;
+			MakeMaddLane(r, nullptr, c.acc[l], a, b);
+			if (ftk == kVec)
+			{
+				c.vfs[l] = a;
+				c.vft[l] = b;
+				continue;
+			}
+			static constexpr int kFsLane[4] = {1, 2, 0, 3};
+			static constexpr int kFtLane[4] = {2, 0, 1, -1};
+			c.vfs[kFsLane[l]] = a;
+			if (kFtLane[l] < 0)
+				c.i = b;
+			else
+				c.vft[kFtLane[l]] = b;
+		}
+	}
+	else
+	{
+		const u32 pick = r.Below(100);
+		const u32 b = pick < 15 ? Zeroish(r) : pick < 35 ? TopWord(r) : pick < 50 ? AtExp(r, 1 + static_cast<int>(r.Below(101)))
+			: AtExp(r, 1 + static_cast<int>(r.Below(254)));
+		for (int l = 0; l < 4; ++l)
+		{
+			u32 a, bb;
+			MakeMaddLane(r, &b, c.acc[l], a, bb);
+			c.vfs[l] = a;
+		}
+		if (ftk == kI)
+			c.i = b;
+		else if (ftk == kQ)
+			c.q = b;
+		else
+			c.vft[ftk] = b;
+	}
+	if (sameReg)
+	{
+		c.ft = c.fs;
+		std::copy(std::begin(c.vfs), std::end(c.vfs), std::begin(c.vft));
+	}
+	if (!c.form->acc())
+	{
+		const u32 k2 = r.Below(4);
+		c.fd = k2 == 0 ? c.fs : k2 == 1 ? c.ft : 1 + r.Below(31);
+	}
+	return c;
+}
+
+enum MaddClass { kmPass, kmNear, kmExact, kmOther };
+
+MaddClass ClassifyMadd(u32 acc, u32 a, u32 b)
+{
+	if (MaddPass(acc, a, b))
+		return kmPass;
+	if (Top(acc))
+		return HostQuiet(acc) ? kmOther : kmNear;
+	if (Top(a) || Top(b) || Exp(acc) < 70 || Exp(acc) >= 180)
+		return kmOther;
+	if (Exp(a) == 0 || Exp(b) == 0)
+		return kmExact;
+	const int e = ProductSum(a, b) - 127;
+	return (e >= 40 && e <= 200) ? kmExact : kmOther;
+}
+
+struct MaddTally
+{
+	int pass[kMaddFormCount] = {};
+	int near = 0, exact = 0, flagsChecked = 0, stickyGap = 0;
+	int zeroOp = 0, underflow = 0, edge230 = 0, edge231 = 0, topOperand = 0;
+};
+
+template <typename RunFn>
+void CheckMadd(const Case& c, int mode, bool passes, bool stickyGap, const char* engine, RunFn run,
+	MaddTally& t)
+{
+	Pair2 o{};
+	run(c, mode, o);
+	SCOPED_TRACE(Describe(c, mode, engine));
+	SCOPED_TRACE(::testing::Message() << std::hex << "acc " << c.acc[0] << " " << c.acc[1] << " " << c.acc[2]
+		<< " " << c.acc[3] << " interp " << o.interp.w[0] << " " << o.interp.w[1] << " " << o.interp.w[2] << " "
+		<< o.interp.w[3] << " jit " << o.jit.w[0] << " " << o.jit.w[1] << " " << o.jit.w[2] << " " << o.jit.w[3]);
+	const bool exact = mode == 4;
+	bool flags = true;
+	u32 product = 0;
+	for (int l = 0; l < 4; ++l)
+	{
+		SCOPED_TRACE(::testing::Message() << "lane " << "xyzw"[l]);
+		if (!Writes(c.mask, l))
+		{
+			EXPECT_EQ(o.jit.w[l], o.interp.w[l]) << "unwritten lane";
+			continue;
+		}
+		u32 a, b;
+		Pair(c, l, a, b);
+		const u32 acc = c.acc[l];
+		product |= ProductSticky(a, b);
+		const int s = ProductSum(a, b);
+		switch (ClassifyMadd(acc, a, b))
+		{
+			case kmPass:
+				EXPECT_EQ(o.interp.w[l], acc) << "the interpreter no longer returns ACC";
+				t.pass[c.form - kMaddForms]++;
+				t.zeroOp += Exp(a) == 0 || Exp(b) == 0;
+				t.underflow += Exp(a) != 0 && Exp(b) != 0 && s <= 127;
+				t.edge230 += s == 357 && Carry(a, b);
+				t.topOperand += Top(a) || Top(b);
+				if (!passes)
+				{
+					if (!HostQuiet(acc))
+						EXPECT_NE(o.jit.w[l], o.interp.w[l]) << "returned ACC where the word is bounded";
+					flags = false;
+					break;
+				}
+				EXPECT_EQ(o.jit.w[l], o.interp.w[l]) << "JIT did not return ACC";
+				flags = flags && exact;
+				break;
+			case kmNear:
+				if (exact && o.interp.w[l] != acc)
+					EXPECT_NE(o.jit.w[l], acc) << "returned ACC on a near miss";
+				t.edge231 += s == 358 && Carry(a, b);
+				flags = false;
+				t.near++;
+				break;
+			case kmExact:
+				if (exact)
+					EXPECT_EQ(o.jit.w[l], o.interp.w[l]);
+				else
+					flags = false;
+				t.exact++;
+				break;
+			default:
+				flags = false;
+				break;
+		}
+	}
+	if (flags && exact)
+	{
+		const u32 only = product & ~((o.interp.stat & 0xFu) | ((c.status >> 6) & 0xFu));
+		EXPECT_EQ(o.jit.mac, o.interp.mac);
+		EXPECT_EQ(o.jit.stat, o.interp.stat & ~(stickyGap ? only << 6 : 0u)) << "product sticky " << only;
+		t.flagsChecked++;
+		t.stickyGap += only != 0;
+	}
+}
+
+void ExpectMaddLive(const MaddTally& t, int perForm)
+{
+	for (int f = 0; f < kMaddFormCount; ++f)
+		EXPECT_GE(t.pass[f], perForm) << kMaddForms[f].name << ": too few pass-through lanes";
+	EXPECT_GE(t.near, perForm * kMaddFormCount / 3);
+	EXPECT_GE(t.exact, perForm * kMaddFormCount / 8);
+	EXPECT_GE(t.flagsChecked, perForm * kMaddFormCount / 4);
+	EXPECT_GE(t.stickyGap, perForm);
+	EXPECT_GE(t.zeroOp, perForm * kMaddFormCount / 4);
+	EXPECT_GE(t.underflow, perForm);
+	EXPECT_GE(t.edge230, perForm / 2);
+	EXPECT_GE(t.edge231, perForm / 4);
+	EXPECT_GE(t.topOperand, perForm * 2);
+}
+
+template <typename RunFn>
+void SweepMadd(u32 seed, bool micro, int mode, const char* engine, RunFn run, int casesPerForm, MaddTally& t)
+{
+	Rng r{seed};
+	for (int f = 0; f < kMaddFormCount; ++f)
+	{
+		for (int k = 0; k < casesPerForm; ++k)
+			CheckMadd(MakeMadd(r, micro, f), mode, mode == 4 || (!micro && mode == 3), micro, engine, run, t);
+	}
+}
+
+} // namespace
+
+TEST(VuMaddPassThrough, MacroMatchesInterpreter)
+{
+	MaddTally t;
+	SweepMadd(0x3ADD0000u, false, 4, "macro", RunMacro, kCasesPerForm, t);
+	ExpectMaddLive(t, kCasesPerForm / 2);
+}
+
+TEST(VuMaddPassThrough, MacroModeThreeReturnsAcc)
+{
+	MaddTally t;
+	SweepMadd(0x3ADD0013u, false, 3, "macro", RunMacro, kCasesPerForm / 6, t);
+	for (int f = 0; f < kMaddFormCount; ++f)
+		EXPECT_GE(t.pass[f], 2) << kMaddForms[f].name;
+}
+
+// Macro mode 3 is MacroModeThreeReturnsAcc's.
+TEST(VuMaddPassThrough, BelowMode4BoundsTheWord)
+{
+	for (int mode = 0; mode <= 3; ++mode)
+	{
+		for (int e = 0; e < 3; ++e)
+		{
+			if (e == 0 && mode == 3)
+				continue;
+			MaddTally t;
+			const auto micro = [e](const Case& c, int m, Pair2& o) { RunMicro(e - 1, c, m, o); };
+			if (e == 0)
+				SweepMadd(0x3ADD0010u + static_cast<u32>(mode), false, mode, "macro", RunMacro, kCasesPerForm / 6, t);
+			else
+				SweepMadd(0x3ADD0020u + static_cast<u32>(mode * 2 + e), true, mode, e == 1 ? "vu0" : "vu1", micro,
+					kCasesPerForm / 6, t);
+			for (int f = 0; f < kMaddFormCount; ++f)
+				EXPECT_GE(t.pass[f], 2) << kMaddForms[f].name << " mode " << mode << " engine " << e;
+		}
+	}
+}
+
+TEST(VuMaddPassThrough, MicroMatchesInterpreter)
+{
+	for (int vu = 0; vu < 2; ++vu)
+	{
+		MaddTally t;
+		const auto run = [vu](const Case& c, int m, Pair2& o) { RunMicro(vu, c, m, o); };
+		SweepMadd(0x3BDD0000u + static_cast<u32>(vu), true, 4, vu ? "vu1" : "vu0", run, kCasesPerForm, t);
+		SCOPED_TRACE(::testing::Message() << "vu" << vu);
+		ExpectMaddLive(t, kCasesPerForm / 2);
+	}
+}
+
+
 // ---------------------------------------------------------------- console
 
 namespace {
@@ -596,10 +1006,10 @@ namespace {
 using namespace console_vuident_passthru;
 
 // The probe's registers: fs vf1, ft vf2, ACC seeded from vf3 + vf7, fd vf4.
-Case ConsoleCase(const VuPassCase& v)
+Case ConsoleCase(const VuPassCase& v, const Form* form)
 {
 	Case c{};
-	c.form = &kForms[v.form];
+	c.form = form ? form : &kForms[v.form];
 	c.mask = 0xF;
 	c.fd = 4;
 	c.fs = 1;
@@ -607,11 +1017,11 @@ Case ConsoleCase(const VuPassCase& v)
 	return c;
 }
 
-void RunConsoleMacro(const VuPassCase& v, Pair2& o)
+void RunConsoleMacro(const VuPassCase& v, Pair2& o, const Form* form = nullptr)
 {
 	using namespace mips;
 	using namespace mips::ee;
-	const Case c = ConsoleCase(v);
+	const Case c = ConsoleCase(v, form);
 	EeRecTestHarness h;
 	h.EnableVu0Capture();
 	h.ExpectVu0Divergence();
@@ -638,10 +1048,10 @@ void RunConsoleMacro(const VuPassCase& v, Pair2& o)
 	o.jit.stat = h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu;
 }
 
-void RunConsoleMicro(int vu, const VuPassCase& v, Pair2& o)
+void RunConsoleMicro(int vu, const VuPassCase& v, Pair2& o, const Form* form = nullptr)
 {
 	using namespace vu;
-	const Case c = ConsoleCase(v);
+	const Case c = ConsoleCase(v, form);
 	VuTestHarness h(vu);
 	h.SetVuClampMode(4);
 	h.SetVfBits(1, v.fs[0], v.fs[1], v.fs[2], v.fs[3]);
@@ -732,6 +1142,121 @@ TEST(VuPassThroughConsole, MicroMatchesConsole)
 			lanes += ScoreConsole(v, o, false);
 		}
 		EXPECT_EQ(lanes, kVuPassLanes) << "vu" << vu;
+	}
+}
+
+namespace {
+
+using namespace console_vuident_maddpass;
+
+// The VuPassCase fields the console runners read.
+VuPassCase AsPassCase(const VuMaddPassCase& v)
+{
+	VuPassCase p{};
+	p.row = v.row;
+	p.lanes = v.lanes;
+	std::copy(std::begin(v.fs), std::end(v.fs), std::begin(p.fs));
+	std::copy(std::begin(v.ft), std::end(v.ft), std::begin(p.ft));
+	std::copy(std::begin(v.acc), std::end(v.acc), std::begin(p.acc));
+	std::copy(std::begin(v.out), std::end(v.out), std::begin(p.out));
+	p.q = v.q;
+	p.i = v.i;
+	p.mac = v.mac;
+	p.stat = v.stat;
+	return p;
+}
+
+// Each row through the console runners above, with the form swapped in.
+template <typename RunFn>
+void RunMaddConsole(const VuMaddPassCase& v, RunFn run, Pair2& o)
+{
+	const VuPassCase p = AsPassCase(v);
+	run(p, &kMaddForms[v.form], o);
+}
+
+// Every pass-through lane's word and MAC bits, both engines. A row that passes
+// in all four lanes also has its whole MAC and, in macro mode, its STATUS, the
+// console's for both. Returns the lanes the JIT was checked on.
+int ScoreMaddConsole(const VuMaddPassCase& v, const Pair2& o, bool status, int& gaps)
+{
+	const Form& f = kMaddForms[v.form];
+	Case c{};
+	c.form = &f;
+	std::copy(std::begin(v.fs), std::end(v.fs), std::begin(c.vfs));
+	std::copy(std::begin(v.ft), std::end(v.ft), std::begin(c.vft));
+	c.i = v.i;
+	c.q = v.q;
+	u32 product = 0;
+	for (int l = 0; l < 4; ++l)
+	{
+		u32 a, b;
+		Pair(c, l, a, b);
+		product |= ProductSticky(a, b);
+		EXPECT_EQ(MaddPass(v.acc[l], a, b), ((v.lanes >> (3 - l)) & 1u) != 0) << "lane " << "xyzw"[l];
+	}
+	const u32 only = product & ~(v.stat & 0xFu);
+	int lanes = 0;
+	for (int jit = 0; jit < 2; ++jit)
+	{
+		const Obs& e = jit ? o.jit : o.interp;
+		SCOPED_TRACE(jit ? "jit" : "interp");
+		for (int l = 0; l < 4; ++l)
+		{
+			if (!(v.lanes & (8 >> l)))
+				continue;
+			EXPECT_EQ(e.w[l], v.out[l]) << "lane " << "xyzw"[l];
+			EXPECT_EQ(e.mac & LaneMac(l), v.mac & LaneMac(l)) << "lane " << "xyzw"[l];
+			lanes += jit;
+		}
+		if (v.lanes == 0xF)
+		{
+			EXPECT_EQ(e.mac, v.mac);
+			if (status)
+				EXPECT_EQ(e.stat, v.stat & 0xFFFu) << "product sticky " << only;
+		}
+	}
+	gaps += v.lanes == 0xF && only != 0;
+	return lanes;
+}
+
+} // namespace
+
+TEST(VuMaddPassThroughConsole, FormsMatchTheCapture)
+{
+	ASSERT_EQ(kMaddFormCount, VM_OPMSUB + 1);
+	EXPECT_STREQ(kMaddForms[VM_MADDq].name, "MADDq");
+	EXPECT_STREQ(kMaddForms[VM_MADDAi].name, "MADDAi");
+	EXPECT_STREQ(kMaddForms[VM_MSUBAw].name, "MSUBAw");
+	EXPECT_STREQ(kMaddForms[VM_MSUBq].name, "MSUBq");
+}
+
+TEST(VuMaddPassThroughConsole, MacroMatchesConsole)
+{
+	int lanes = 0, gaps = 0;
+	for (const VuMaddPassCase& v : kVuMaddPassCases)
+	{
+		SCOPED_TRACE(::testing::Message() << "macro row " << v.row << " " << kMaddForms[v.form].name);
+		Pair2 o{};
+		RunMaddConsole(v, [](const VuPassCase& p, const Form* f, Pair2& out) { RunConsoleMacro(p, out, f); }, o);
+		lanes += ScoreMaddConsole(v, o, true, gaps);
+	}
+	EXPECT_EQ(lanes, kVuMaddPassLanes);
+	EXPECT_GE(gaps, 10) << "rows whose STATUS needs the product sticky";
+}
+
+TEST(VuMaddPassThroughConsole, MicroMatchesConsole)
+{
+	for (int vu = 0; vu < 2; ++vu)
+	{
+		int lanes = 0, gaps = 0;
+		for (const VuMaddPassCase& v : kVuMaddPassCases)
+		{
+			SCOPED_TRACE(::testing::Message() << "vu" << vu << " row " << v.row << " " << kMaddForms[v.form].name);
+			Pair2 o{};
+			RunMaddConsole(v, [vu](const VuPassCase& p, const Form* f, Pair2& out) { RunConsoleMicro(vu, p, out, f); }, o);
+			lanes += ScoreMaddConsole(v, o, false, gaps);
+		}
+		EXPECT_EQ(lanes, kVuMaddPassLanes) << "vu" << vu;
 	}
 }
 
