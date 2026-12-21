@@ -96,7 +96,7 @@ class PanelSyncSettingTest {
         assertNull(GameSettingsTransfer.checkGame(sparse).skipped[oldKey])
     }
 
-    /** Off, the refresh rate request is the one from before the switch: the smallest timing error. */
+    /** Off, the core never says that the panel lock would follow, so the request is the smallest timing error. */
     @Test
     fun offTheRefreshRequestIsTheSmallestTimingError() {
         val off = Settings().let { it.copy(display = it.display.copy(panelSync = false)) }
@@ -104,7 +104,7 @@ class PanelSyncSettingTest {
         val requests = mutableListOf<Float>()
         for (guestHz in listOf(59.94f, 50f)) {
             assertTrue(RefreshRateVote.settingsAllow(off, guestHz))
-            RefreshRateVote { requests.add(it) }.update(guestHz, 1, Mode(1920, 1080, 60f), floatArrayOf(100f, 120f), modes)
+            RefreshRateVote { requests.add(it) }.update(guestHz, false, 1, Mode(1920, 1080, 60f), floatArrayOf(100f, 120f), modes)
         }
         assertEquals(listOf(120f, 100f), requests)
     }

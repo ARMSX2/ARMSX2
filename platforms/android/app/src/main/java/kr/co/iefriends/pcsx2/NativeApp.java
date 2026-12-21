@@ -159,6 +159,9 @@ public class NativeApp {
 	/** The display-timing decisions of this game session as JSON, for a problem report. */
 	public static native String getPanelReport();
 
+	/** Whether the panel lock would follow with the screen at the game's own rate, so that the app asks for it. */
+	public static native boolean panelLockWantsMode();
+
 	/** The surface asked Android for this refresh rate (0 withdraws); kept in memory for reports. */
 	public static native void notePanelVote(float hz, boolean accepted);
 

@@ -430,6 +430,7 @@ namespace PanelSync
 		PanelRate rate;
 		PanelClock clock;
 		Achieved achieved;
+		ModeRequest request;
 	};
 
 	static thread_local Beat beat;
@@ -464,12 +465,12 @@ namespace PanelSync
 	}
 
 	// A stop of the lock. `forget` for a VM reset or shutdown, or a new display or renderer: the back-off after leaves
-	// goes too; a speed toggle or a setting keeps it.
-	static void Stop(bool forget)
+	// goes too; a speed toggle or a setting keeps it. `judged`: the screen went to another rate and the verdict stays.
+	static void Stop(bool forget, bool judged = false)
 	{
 		if (forget)
 			beat.rate = {};
-		else
+		else if (!judged)
 			beat.rate.stop();
 		beat.achieved = {};
 		beat.vblank = 0;
@@ -516,6 +517,19 @@ namespace PanelSync
 		if (!PanelClock::Matches(display_rate.load(std::memory_order_acquire), VMManager::GetFrameRate()))
 			return Reason::Mismatch;
 		return Reason::None;
+	}
+
+	// Only the screen's rate keeps the lock out: it would follow with the screen at the game's.
+	static bool AtOtherRate(Reason reason)
+	{
+		return reason == Reason::Mismatch && PanelClock::Matches(VMManager::GetFrameRate(), VMManager::GetFrameRate());
+	}
+
+	// The app's request for the screen's mode, once a field. A pause or a speed toggle leaves it as it is.
+	static void Ask(Reason reason)
+	{
+		if (reason != Reason::NotRunning && reason != Reason::LimiterMode && reason != Reason::TargetSpeed)
+			wants_mode.store(beat.request.field(beat.rate, reason == Reason::None || AtOtherRate(reason)), std::memory_order_relaxed);
 	}
 
 	// A presentation or display that is not the one the back-off was learnt on.
@@ -575,7 +589,8 @@ namespace PanelSync
 	}
 
 	// At both of the limiter's waits, with the work since the last one; the vsync start's moves the field's deadline.
-	static s64 Adjust(bool vsync_start, s64 segment)
+	// With the screen at another rate it only judges the game against the entry bar.
+	static s64 Adjust(bool vsync_start, s64 segment, bool eligible)
 	{
 		const double ns = 1e9 / GetTickFrequency();
 		// A field's work is the vblank before its vsync start and the part up to it.
@@ -586,6 +601,14 @@ namespace PanelSync
 		}
 		const s64 work = beat.vblank > 0 && segment > 0 ? beat.vblank + std::llround(segment * ns) : 0;
 		beat.vblank = 0;
+		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
+		PanelSync::GsCost gs;
+		gs.cost = PerformanceMetrics::GetGSFieldCost(&gs.window);
+		if (!eligible)
+		{
+			beat.rate.track(work, gs, 0, false, field, field);
+			return 0;
+		}
 
 		const auto& api = Api();
 		if (!beat.owner)
@@ -603,7 +626,6 @@ namespace PanelSync
 		const s64 sample = GetCPUTicks();
 		const s64 deadline = static_cast<s64>(s_limiter_frame_start) + s_limiter_ticks_per_frame * 9 / 10;
 		const s64 target = now + std::llround((deadline - sample) * ns);
-		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
 		beat.clock.offset = phase_offset.load(std::memory_order_relaxed);
 		const s64 shift = beat.clock.step(beat.mode, now, beat.stamp, target, field);
 		record.Restarted(beat.clock.restarted);
@@ -611,8 +633,6 @@ namespace PanelSync
 			record.period.store(beat.clock.measured, std::memory_order_relaxed);
 		const s64 ticks = std::llround(shift / ns);
 		const s64 applied = std::llround(ticks * ns);
-		PanelSync::GsCost gs;
-		gs.cost = PerformanceMetrics::GetGSFieldCost(&gs.window);
 		const bool in = beat.rate.track(work, gs, now - target - applied, beat.clock.restarted == Restart::Late, beat.clock.measured, field);
 		const bool followed = in && beat.clock.commit(applied);
 		const bool was = std::exchange(beat.followed, followed);
@@ -2984,6 +3004,8 @@ void VMManager::Shutdown(bool save_resume_state)
 #ifdef __ANDROID__
 	PanelSync::Stop(true);
 	PanelSync::shown = {};
+	PanelSync::beat.request = {};
+	PanelSync::wants_mode.store(false, std::memory_order_relaxed);
 #endif
 	// we'll probably already be stopping (this is how Qt calls shutdown),
 	// but just in case, so any of the stuff we call here knows we don't have a valid VM.
@@ -3727,7 +3749,8 @@ void VMManager::UpdateTargetSpeed()
 		target_frame_rate, s_limiter_ticks_per_frame));
 
 #ifdef __ANDROID__
-	if (const PanelSync::Reason reason = PanelSync::Eligible(); old_target_speed != target_speed || reason != PanelSync::Reason::None)
+	if (const PanelSync::Reason reason = PanelSync::Eligible();
+		old_target_speed != target_speed || (reason != PanelSync::Reason::None && !PanelSync::AtOtherRate(reason)))
 		PanelSync::Stop(PanelSync::Forgets(reason));
 	else if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame)
 		PanelSync::Restart();
@@ -3852,9 +3875,12 @@ void VMManager::Internal::Throttle(bool vsync_start)
 #ifdef __ANDROID__
 	const PanelSync::Reason panel_block = PanelSync::Eligible();
 	const bool panel_eligible = panel_block == PanelSync::Reason::None;
+	const bool panel_judged = panel_eligible || PanelSync::AtOtherRate(panel_block);
 	if (!panel_eligible && PanelSync::beat.owner)
-		PanelSync::Stop(PanelSync::Forgets(panel_block));
+		PanelSync::Stop(!panel_judged && PanelSync::Forgets(panel_block), panel_judged);
 	PanelSync::Note(panel_block);
+	if (vsync_start)
+		PanelSync::Ask(panel_block);
 #endif
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing || paced_by_frontend)
 	{
@@ -3875,7 +3901,7 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	ScopedGuard begin_next_frame_work([]() { PerformanceMetrics::OnFrameWorkBegin(); });
 
 #ifdef __ANDROID__
-	const s64 panel_shift = panel_eligible ? PanelSync::Adjust(vsync_start, static_cast<s64>(segment_ticks)) : 0;
+	const s64 panel_shift = panel_judged ? PanelSync::Adjust(vsync_start, static_cast<s64>(segment_ticks), panel_eligible) : 0;
 #else
 	constexpr s64 panel_shift = 0;
 #endif

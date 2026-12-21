@@ -12,6 +12,9 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
         fun canPresentEveryField(guestHz: Float, fpsLimit: Int, frameSkip: Int): Boolean =
             frameSkip <= 0 && (fpsLimit <= 0 || fpsLimit >= guestHz.toDouble() - 0.5)
 
+        // The refreshes the panel lock follows a field of the game at (PanelClock::low and high).
+        private fun lockRefresh(hz: Float): Boolean = hz.isFinite() && hz > 0f && 1000f / hz in 16.3f..16.9f
+
         /** Whether the game's settings let the surface ask for a refresh rate at all. */
         fun settingsAllow(settings: Settings, guestHz: Float): Boolean {
             val limit = settings.frameLimit
@@ -23,12 +26,17 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
 
     data class Mode(val width: Int, val height: Int, val hz: Float)
 
-    private data class Source(val guestHz: Float, val displayId: Int, val width: Int, val height: Int)
+    private data class Source(val guestHz: Float, val lock: Boolean, val displayId: Int, val width: Int, val height: Int)
 
     private var source: Source? = null
     private var requested = 0f
 
-    fun update(guestHz: Float, displayId: Int, current: Mode, seamless: FloatArray, supported: List<Mode>) {
+    /** The request stands for the panel lock's own rate (one refresh a field). */
+    var followsLock = false
+        private set
+
+    /** [lock]: the core says the panel lock would follow at the game's own rate (NativeApp.panelLockWantsMode). */
+    fun update(guestHz: Float, lock: Boolean, displayId: Int, current: Mode, seamless: FloatArray, supported: List<Mode>) {
         // Counters.cpp GetVerticalFrequency includes the shorter PAL and NTSC double-strike rates.
         if ((guestHz !in (50f - 0.24f)..50f && guestHz !in (59.94f - 0.11f)..60f) ||
             current.width <= 0 || current.height <= 0 || !current.hz.isFinite() || current.hz <= 0f
@@ -38,7 +46,7 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
         }
 
         // Exclude the current Hz. A display callback can be the result of our own vote.
-        val next = Source(guestHz, displayId, current.width, current.height)
+        val next = Source(guestHz, lock, displayId, current.width, current.height)
         if (source == next) return
 
         val alternatives = supported.filter {
@@ -51,9 +59,16 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
             return
         }
 
+        // The lock's own rate first, the current mode on ties.
+        val atRate = if (lock) {
+            (alternatives + current).filter { it.hz >= guestHz && lockRefresh(it.hz) }
+                .minWithOrNull(compareBy<Mode> { it.hz - guestHz }.thenBy { it != current })
+        } else {
+            null
+        }
         // A field spanning q refreshes plus a remainder r is displayed for q or q+1 refreshes.
         // Minimize its mean squared duration error, retaining the current mode on ties.
-        val chosen = (alternatives + current).filter { it.hz >= guestHz }
+        val chosen = atRate ?: (alternatives + current).filter { it.hz >= guestHz }
             .minWithOrNull(compareBy<Mode> {
                 // Take the fraction before converting to seconds so exact multiples tie.
                 val hz = it.hz.toDouble()
@@ -70,12 +85,14 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
             withdraw()
         } else {
             requested = chosen.hz
+            followsLock = atRate != null
         }
     }
 
     private fun withdraw() {
         if (requested != 0f) request(0f)
         requested = 0f
+        followsLock = false
     }
 
     fun clear() {
@@ -85,6 +102,7 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
 
     fun surfaceDestroyed() {
         requested = 0f
+        followsLock = false
         source = null
     }
 }

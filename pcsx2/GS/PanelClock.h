@@ -99,10 +99,13 @@ namespace PanelSync
 				return false;
 			timeout -= timeout > 0;
 			average = seen ? average + (work - average) / 32 : work;
-			if (++seen >= 64 && why == Reason::Measuring)
+			const bool measured = ++seen >= 64 && (gs.cost <= 0 || GsTimed());
+			if (measured && why == Reason::Measuring)
 				why = Reason::Slow;
-			const Ns bar = period - field / 100;
-			if (!timeout && seen >= 64 && period > 0 && average <= bar && (gs.cost <= 0 || (GsTimed() && GsMean() <= bar)))
+			// Against the game's own field while the clock trains.
+			const Ns bar = (period > 0 ? period : field) - field / 100;
+			behind_bar = measured && (average > bar || (gs.cost > 0 && GsMean() > bar));
+			if (!timeout && measured && period > 0 && !behind_bar)
 			{
 				why = Reason::None;
 				since = 600;
@@ -113,6 +116,10 @@ namespace PanelSync
 		}
 
 		bool following() const { return why == Reason::None; }
+		// Measured and below the bar; after a leave from ten seconds on, whatever the wait.
+		bool slow() const { return why == Reason::Slow || (why == Reason::FellBehind && behind_bar && timeout <= step() - 600); }
+		// The wait of the current back-off step, in fields.
+		int step() const { return 600 << std::max(leaves - 1, 0); }
 		// A stop for a speed toggle (fast-forward, slow motion) or a setting: the measure goes, the back-off and a
 		// wait after a leave stay. A reset, shutdown or a new display or renderer is `= {}`.
 		void stop()
@@ -159,8 +166,33 @@ namespace PanelSync
 		std::uint32_t gs_window = 0;
 		int gs_count = 0;
 		bool gs_skip = true;
+		// Outside the lock, the last field measured was below the entry bar.
+		bool behind_bar = false;
 		Ns behind = 0;
 		int since = 600, seen = 0, timeout = 0, leaves = 0, steady = 0;
+	};
+
+	// Whether the app asks a screen that runs at a multiple of the game's rate for the game's own: once the lock's entry
+	// bar is met, since a game too slow for the lock shows its late pictures sooner on the faster screen. A leave keeps
+	// the request for ten seconds, and longer only while the game meets the bar and waits out the lock's back-off.
+	// Withdrawn, it is not made again for a step of that back-off: a game whose menus fit and whose scenes do not spends
+	// ten seconds of a slow scene at the game's rate, not the 160 the wait grows to. CPU thread, once a field.
+	struct ModeRequest
+	{
+		bool wanted = false;
+
+		// `possible`: only the screen's rate or the game's speed can keep the lock out.
+		bool field(const PanelRate& rate, bool possible)
+		{
+			wait -= wait > 0;
+			const bool want = possible && (wanted ? !rate.slow() : rate.following() && !wait);
+			if (wanted && possible && !want)
+				wait = rate.step();
+			return wanted = want;
+		}
+
+	private:
+		int wait = 0;
 	};
 
 	// The rate the lock achieves, as a ratio to the game's own, for the audio and the speed readout: 1.0 while it

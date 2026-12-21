@@ -837,6 +837,8 @@ namespace
 		int entries = 0, exits = 0, late = 0;
 		float entered = 1.0f;
 		bool on = false, followed = false, lock = true;
+		// The screen runs at a multiple of the game's rate: the limiter only judges the game, as Adjust does.
+		bool other = false;
 		// Work a field while the lock follows, when not 0: a game bound by the GS or the GPU, whose time the limiter
 		// sees only once the MTGS queue is full.
 		Ns following_work = 0;
@@ -863,7 +865,9 @@ namespace
 				const Ns work = vblank ? vblank + w * 9 / 10 : 0;
 				// The performance metrics time the GS in windows of 30 fields.
 				const GsCost cost{gs, gs ? static_cast<std::uint32_t>(++timed / 30 + 1) : 0};
-				const bool in = lock && rate.track(work, cost, now - target - shift, clock.restarted == Restart::Late, clock.measured, field);
+				if (other)
+					rate.track(work, cost, 0, false, field, field);
+				const bool in = !other && lock && rate.track(work, cost, now - target - shift, clock.restarted == Restart::Late, clock.measured, field);
 				const bool was = std::exchange(followed, in && clock.commit(shift));
 				if (followed)
 					start += shift;
@@ -1219,6 +1223,169 @@ TEST(PanelRate, ASceneAtHalfSpeedLeavesWithinThreeSecondsThoughTheClockReadsSome
 	EXPECT_FALSE(model.rate.following());
 	EXPECT_LE(time, 3000000000);
 	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+}
+
+namespace
+{
+	// The app's request for the screen's mode, a field at a time over a game of this work, on a screen that can also run
+	// at a multiple of the game's rate. `gs` is the GS's cost a field, 0 when not timed.
+	struct RequestModel
+	{
+		using Ns = PanelRate::Ns;
+		static constexpr Ns field = LimiterModel::field;
+		PanelRate rate;
+		ModeRequest request;
+		int changes = 0, fields = 0;
+
+		void Run(Ns work, int count, Ns gs = 0, bool possible = true)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				const GsCost cost{gs, gs ? static_cast<std::uint32_t>(++fields / 30 + 1) : 0};
+				// Late as the limiter sees it: a game slower than its field, only while it follows.
+				rate.track(work, cost, rate.following() ? std::max<Ns>(work - field, 0) : 0, false, field, field);
+				const bool was = request.wanted;
+				changes += request.field(rate, possible) != was;
+			}
+		}
+	};
+	constexpr LimiterModel::Ns fits = 10000000, slow = 21000000;
+
+	// A game of light and heavy parts on a 120 Hz screen with a 60 Hz mode: the limiter, the request and the app, which
+	// looks at the request every five seconds and switches the screen.
+	struct ScreenModel
+	{
+		using Ns = LimiterModel::Ns;
+		LimiterModel limiter;
+		ModeRequest request;
+		Ns look = limiter.now;
+		int changes = 0;
+
+		ScreenModel() { limiter.other = true; }
+
+		// Two fields of `work` each, or a long one of `pair` and the rest, for so many seconds of real time. Returns how
+		// many of them the screen was at 60 Hz.
+		double Play(Ns work, Ns pair, int seconds)
+		{
+			limiter.pair = pair;
+			limiter.gs = work;
+			Ns at60 = 0;
+			for (const Ns end = limiter.now + seconds * Ns{1000000000}; limiter.now < end;)
+			{
+				const Ns from = limiter.now;
+				limiter.Run(16641704, work, 2);
+				request.field(limiter.rate, true);
+				request.field(limiter.rate, true);
+				at60 += limiter.other ? 0 : limiter.now - from;
+				if (limiter.now < look)
+					continue;
+				look = limiter.now + Ns{5000000000};
+				if (limiter.other == request.wanted)
+				{
+					limiter.other = !request.wanted;
+					limiter.clock = {};
+					limiter.on = limiter.followed = false;
+					changes++;
+				}
+			}
+			return at60 / 1e9;
+		}
+	};
+}
+
+TEST(PanelModeRequest, AGameOfLightAndSlowPartsSpendsLittleOfTheSlowOnesAt60Hz)
+{
+	struct Case
+	{
+		const char* name;
+		int light;
+		LimiterModel::Ns work, pair;
+	};
+	// 60 fps games at 76% speed, and a 30 fps game at 88% whose work comes in pairs of a long field and a short one.
+	constexpr LimiterModel::Ns at76 = LimiterModel::field * 100 / 76, at88 = LimiterModel::field * 100 / 88;
+	for (const Case& c : {Case{"40 s light", 40, at76, 0}, Case{"15 s light", 15, at76, 0}, Case{"30 fps, 40 s light", 40, at88, 26000000},
+			 Case{"30 fps, 15 s light", 15, at88, 26000000}})
+	{
+		SCOPED_TRACE(c.name);
+		ScreenModel m;
+		double at60 = 0;
+		constexpr int cycles = 12;
+		for (int i = 0; i < cycles; i++)
+		{
+			m.Play(fits, 0, c.light);
+			at60 += m.Play(c.work, c.pair, 180);
+		}
+		// A leave takes a second or two, the request 600 fields more and the app up to five seconds.
+		EXPECT_LE(at60, 0.10 * 180 * cycles);
+		EXPECT_LE(m.changes, 2 * cycles);
+	}
+}
+
+TEST(PanelModeRequest, WaitsForTheEntryBarAndIsNeverMadeForAGameTooSlow)
+{
+	RequestModel m;
+	m.Run(fits, 200, fits);
+	EXPECT_FALSE(m.request.wanted) << "the GS is not measured yet";
+	m.Run(fits, 100, fits);
+	EXPECT_TRUE(m.request.wanted);
+	EXPECT_EQ(m.changes, 1);
+
+	RequestModel ee, gpu;
+	ee.Run(slow, 60 * 60);
+	gpu.Run(fits, 60 * 60, slow);
+	EXPECT_EQ(ee.changes, 0);
+	EXPECT_EQ(gpu.changes, 0);
+}
+
+TEST(PanelModeRequest, IsKeptOverALeaveAGameComesBackFrom)
+{
+	RequestModel m;
+	m.Run(fits, 100);
+	ASSERT_TRUE(m.request.wanted);
+	m.Run(slow, 180);
+	ASSERT_FALSE(m.rate.following());
+	m.Run(fits, 60 * 60);
+	EXPECT_TRUE(m.rate.following());
+	EXPECT_EQ(m.changes, 1);
+}
+
+TEST(PanelModeRequest, AGameNearTheBarChangesTheModeAtMostOnceABackOffStep)
+{
+	RequestModel m;
+	m.Run(fits, 100);
+	m.Run(slow, 60 * 60);
+	EXPECT_FALSE(m.request.wanted);
+	EXPECT_EQ(m.changes, 2);
+
+	// Room at once: the step of the first leave, ten seconds, from the withdrawal.
+	RequestModel n;
+	n.Run(fits, 100);
+	int since = 0;
+	for (int i = 0; i < 10 * 60 * 60; i++)
+	{
+		const bool was = n.request.wanted;
+		n.Run(i / 700 % 2 ? fits : slow, 1);
+		since++;
+		if (n.request.wanted != was)
+		{
+			EXPECT_GE(since, 600);
+			since = 0;
+		}
+	}
+}
+
+TEST(PanelModeRequest, ASpeedToggleKeepsItAndTheSwitchWithdrawsItAtOnce)
+{
+	RequestModel m;
+	m.Run(fits, 300, fits);
+	ASSERT_TRUE(m.request.wanted);
+	m.rate.stop();
+	m.Run(fits, 600, fits);
+	EXPECT_EQ(m.changes, 1);
+	m.Run(fits, 1, fits, false);
+	EXPECT_FALSE(m.request.wanted);
+	m.Run(fits, 1, fits);
+	EXPECT_TRUE(m.request.wanted);
 }
 
 TEST(PanelAchieved, IsOneWithoutTheLockAndKeepsItsRateOverAStall)

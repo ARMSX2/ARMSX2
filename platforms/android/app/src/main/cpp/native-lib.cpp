@@ -1255,6 +1255,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_notePanelVote(JNIEnv*, jclass, jfloat hz, j
     PanelSync::record.Note(change, PanelRecordNow());
 }
 
+// Whether to ask Android for the screen's mode at the game's own rate: the panel lock would follow there.
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_panelLockWantsMode(JNIEnv*, jclass) {
+    return PanelSync::wants_mode.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
 // The display-timing record of this game session, as JSON, for a problem report: the current state of
 // each decision, the last changes oldest first, and counts for the session. Built only when asked.
 extern "C"

@@ -46,9 +46,11 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         override fun run() {
             if (!gameActive || !isAttachedToWindow) return
             applyFrameRatePreference()
-            // The VM's nominal rate becomes available after the Surface. Keep this
-            // cheap poll alive so PAL/NTSC changes and disc swaps are picked up too.
-            postDelayed(this, FRAME_RATE_MONITOR_MS)
+            // Android need not call back for a mode change our own request made.
+            if (mayDeliver()) reportActualDisplayRefreshRate()
+            // The VM's nominal rate becomes available after the Surface: poll quickly until it does. Keep this
+            // cheap poll alive so PAL/NTSC changes, disc swaps and the panel lock's answer are picked up too.
+            postDelayed(this, if (NativeApp.getNominalFrameRate() > 0f) FRAME_RATE_MONITOR_MS else FRAME_RATE_RETRY_MS)
         }
     }
 
@@ -204,7 +206,10 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         pushCameraRotation()
     }
 
-    /** Withdraw the surface request when the game stops; a pause keeps it, so the panel does not change. */
+    /**
+     * Withdraw the surface request when the game stops. A pause keeps it, so the panel does not change, except a request
+     * for the lock's own rate: the menus get the panel's usual rate back.
+     */
     fun setGameActive(active: Boolean) {
         if (!isTv) {
             hostActivity()?.let { TvMode.refresh(it, active) }
@@ -219,7 +224,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         if (active) {
             applyFrameRatePreference()
             postDelayed(frameRateMonitor, FRAME_RATE_RETRY_MS)
-        } else if (MainActivityRuntime.eState.value != EmuState.PAUSED) {
+        } else if (MainActivityRuntime.eState.value != EmuState.PAUSED || frameRateVote.followsLock) {
             frameRateVote.clear()
         }
     }
@@ -232,19 +237,21 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
             return
         }
         if (!gameActive || MainActivityRuntime.eState.value != EmuState.RUNNING) {
-            if (MainActivityRuntime.eState.value != EmuState.PAUSED) frameRateVote.clear()
+            if (MainActivityRuntime.eState.value != EmuState.PAUSED || frameRateVote.followsLock) frameRateVote.clear()
             return
         }
 
         runCatching {
             val screen = display ?: return frameRateVote.clear()
             val guestHz = NativeApp.getNominalFrameRate()
-            if (!canVoteForRefreshRate(guestHz)) return frameRateVote.clear()
+            val lock = NativeApp.panelLockWantsMode()
+            if (!canVoteForRefreshRate(guestHz, lock)) return frameRateVote.clear()
             val current = screen.mode
             // The nominal field clock changes with the guest video signal. Neither rendered
             // FPS nor the refresh rate we asked for tells us the actual display cadence.
             frameRateVote.update(
                 guestHz,
+                lock,
                 screen.displayId,
                 RefreshRateVote.Mode(current.physicalWidth, current.physicalHeight, current.refreshRate),
                 current.alternativeRefreshRates,
@@ -255,11 +262,12 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         }.onFailure { frameRateVote.clear() }
     }
 
-    private fun canVoteForRefreshRate(guestHz: Float): Boolean {
+    private fun canVoteForRefreshRate(guestHz: Float, lock: Boolean): Boolean {
         // Respect the display-mode hotkey and any explicit window rate.
         val attrs = hostWindow()?.attributes ?: return false
+        // Fast-forward and slow motion keep a request for the lock's own rate: no mode change on speed.
         if (attrs.preferredDisplayModeId != 0 || attrs.preferredRefreshRate > 0f ||
-            MainActivityRuntime.hasSpeedOverride() ||
+            (MainActivityRuntime.hasSpeedOverride() && !lock) ||
             !NativeApp.isHardwareRenderer()
         ) return false
 

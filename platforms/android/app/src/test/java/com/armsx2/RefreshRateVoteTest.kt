@@ -21,8 +21,9 @@ class RefreshRateVoteTest {
         current: Float,
         vararg seamless: Float,
         display: Int = 1,
+        lock: Boolean = false,
         modes: List<Mode> = seamless.map { Mode(1920, 1080, it) },
-    ) = vote.update(guest, display, Mode(1920, 1080, current), seamless, modes)
+    ) = vote.update(guest, lock, display, Mode(1920, 1080, current), seamless, modes)
 
     @Test
     fun onlyAnEffectivePresentationCapOrManualSkipBlocksTheVote() {
@@ -101,7 +102,7 @@ class RefreshRateVoteTest {
     fun changingDisplayOrResolutionRechecksTheSeamlessChoices() {
         update(50f, 60f, 100f)
         update(50f, 60f, display = 2)
-        vote.update(50f, 2, Mode(1280, 720, 60f), floatArrayOf(90f), listOf(Mode(1280, 720, 90f)))
+        vote.update(50f, false, 2, Mode(1280, 720, 60f), floatArrayOf(90f), listOf(Mode(1280, 720, 90f)))
         assertEquals(listOf(100f, 0f, 90f), requests)
     }
 
@@ -111,6 +112,55 @@ class RefreshRateVoteTest {
         update(59.94f, 60f, 120f)
         update(59.94f, 120f, 60f)
         assertEquals(listOf(120f), requests)
+    }
+
+    // Where the core says the panel lock would follow, the vote asks for the panel's mode at the game's own rate, one
+    // refresh a field, over a multiple: the RG 476H and RG 477V at 120 Hz.
+    @Test
+    fun aGameTheLockWouldFollowAsksForItsOwnRateOverAMultiple() {
+        update(59.94f, 120.00001f, 60f, 90f, lock = true)
+        update(59.94f - 0.11f, 120.00001f, 60f, display = 2, lock = true)
+        update(60f, 120.00001f, 60f, display = 3, lock = true)
+        assertEquals(listOf(60f, 60f, 60f), requests)
+        assertEquals(true, vote.followsLock)
+    }
+
+    // Low Latency Mode, OpenGL, a chain without mailbox, a PAL game or one too slow for the lock.
+    @Test
+    fun withoutTheLockTheVoteIsTheSmallestTimingError() {
+        update(59.94f, 120f, 60f, 90f)
+        update(50f, 120f, 60f, 100f, display = 2)
+        assertEquals(listOf(120f, 100f), requests)
+        assertEquals(false, vote.followsLock)
+    }
+
+    @Test
+    fun panelsWithoutAModeInTheLocksWindowVoteAsBefore() {
+        update(59.94f, 90f, 120f, display = 2, lock = true)
+        update(59.94f, 120f, 62f, display = 3, lock = true)
+        assertEquals(listOf(120f, 120f), requests)
+        assertEquals(false, vote.followsLock)
+    }
+
+    @Test
+    fun theVoteFollowsTheLocksAnswer() {
+        repeat(3) { update(59.94f, 120f, 60f) }
+        repeat(3) { update(59.94f, 120f, 60f, lock = true) }
+        repeat(3) { update(59.94f, 60f, 120f) }
+        assertEquals(listOf(120f, 60f, 120f), requests)
+        assertEquals(false, vote.followsLock)
+    }
+
+    @Test
+    fun theLocksModeIsWithdrawnAndForgottenLikeAnyOther() {
+        update(59.94f, 120f, 60f, lock = true)
+        assertEquals(true, vote.followsLock)
+        vote.clear()
+        assertEquals(false, vote.followsLock)
+        update(59.94f, 120f, 60f, lock = true)
+        vote.surfaceDestroyed()
+        assertEquals(false, vote.followsLock)
+        assertEquals(listOf(60f, 0f, 60f), requests)
     }
 
     @Test
