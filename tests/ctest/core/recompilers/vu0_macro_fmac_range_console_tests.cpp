@@ -33,11 +33,11 @@
 //
 // The recompiler's column is scored at vuClampMode 4, the top of the ladder:
 // the adder's guard mask, which moves nothing here, the multiply's MAC U, which
-// moves eight columns across four rows, and MAC O for MUL, ADD and SUB, which
-// moves fourteen across seven. What the O model does not reach is MADD and
-// MSUB, whose accumulate reads a product the host has already saturated -- rows
-// 28-31 and 51-53 -- and the value column, where an exponent-255 operand is a
-// NaN to every host op the arithmetic runs through.
+// moves eight columns across four rows, and the range check, which sends every
+// lane at the top of the range to the exact model for its word, its MAC O and
+// a multiply-add product's sticky bits. What mode 4 still misses is in range:
+// the adder's U (row 21) and the sticky bits of a multiply-add's product that
+// underflows (rows 32 and 33).
 //
 // All three sit at vuClampMode 4. NoModeBelowFourCarriesTheModels is the same
 // table at every mode under it.
@@ -244,9 +244,9 @@ TEST(Vu0MacroFmacRangeConsole, NoModeBelowFourCarriesTheModels)
 
 // The same rows with the destination on top of the first operand.
 // cop2ResultReg hands fd its own cache register on a full mask, so
-// `vsub.xyzw vf1, vf1, vf2` computes over the very register the saturated
-// word's sign is read from -- which is why cop2EmitGuardedAddSub copies it
-// aside first, and dropping that copy moves no other test in the tree.
+// `vsub.xyzw vf1, vf1, vf2` would compute over an operand the exact model
+// still has to read after the host op; at mode 4 the result goes to a scratch
+// register instead and the dest-mask write moves it (cop2EmitExactRangeFmac).
 //
 // Nothing here is a console claim: the capture only ever ran fd == vf4, and the
 // VU reads both operands before it writes, so what this asserts is that the two
@@ -283,8 +283,8 @@ TEST(Vu0MacroFmacRangeConsole, AliasingTheFirstOperandChangesNothing)
 }
 
 // What passing looks like once the FMAC range model is right, and the source
-// of the known-bad masks. Run it with --gtest_also_run_disabled_tests and feed
-// its VUSAT-MISS lines to captures/vusat/gen_autocases.py.
+// of the known-bad masks. Run it with --gtest_also_run_disabled_tests; each
+// VUSAT-MISS line it prints is one bit of autocases_vusat.h's masks.
 TEST(Vu0MacroFmacRangeConsole, DISABLED_DumpConsoleComparison)
 {
 	for (int i = 0; i < kVuSatCaseCount; ++i)

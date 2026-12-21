@@ -11,14 +11,12 @@
 // interpreter's exact model as the reference.
 //
 // What the VU calls an overflow is a result at or past 2^129, a binade above
-// anything single precision holds, and the operands reach that far too. The O
-// positions carry the saturated word with them at vuClampMode 3, but the rows
-// that do not saturate can still be a binade short -- an exponent-255 operand
-// is a NaN to every host op the arithmetic runs through. The flags are
-// compared in two steps because of that: the O positions on every row, and the
-// whole of MAC and STATUS on the rows where the two engines wrote the same
-// words, which is what says the O nibble did not arrive by pushing some other
-// bit out of place.
+// anything single precision holds, and the operands reach that far too. At
+// vuClampMode 4 every lane at the top of the range takes its word and its O
+// from the exact model. The flags are compared in two steps: the O positions
+// on every row, and the whole of MAC and STATUS on the rows where the two
+// engines wrote the same words, which is what says the O nibble did not
+// arrive by pushing some other bit out of place.
 //
 // Both polarities: the same stream at vuClampMode 1 has to lose O on the rows
 // the model gets right, or the pass says nothing about the gate.
@@ -27,10 +25,11 @@
 // multiply's MAC U is one mode down, where
 // ee_vu0_cop2_mul_underflow_tests.cpp scores it.
 //
-// MADD and MSUB are deliberately absent. Their accumulate reads a product the
-// host has already saturated, so no test of the addends can reproduce what the
-// console does with the unsaturated one; ExcludedFormsRaiseNoOverflow below
-// pins that they raise nothing rather than something wrong.
+// MADD and MSUB are absent. At mode 4 their O is the exact model's, which
+// vu0_macro_range_level_console_tests.cpp scores against the console rows;
+// below it their accumulate reads a product the host has already saturated,
+// and ExcludedFormsRaiseNoOverflow below pins that mode 3 raises nothing
+// rather than something wrong.
 
 #include "harness/EeRecTestHarness.h"
 #include "harness/MipsEncode.h"
@@ -283,25 +282,25 @@ TEST(EeVu0Cop2Overflow, OverflowMatchesTheInterpreterAtModeFour)
 
 // The gate, from the other side. Replaying the same stream at 1, 2 and 3 has to
 // lose the O bits at each, and for the multiplies it must move a word only in
-// one of two shapes: the ceiling, which is the lower mode's own answer with its
-// magnitude promoted from FLT_MAX to 0x7FFFFFFF in a lane whose O it raised, or
-// the multiplier's deficit, which is one step toward zero. The adds are excluded
-// from that half deliberately: mode 4 also turns on the guard mask there, which
-// is a value model and is scored by the guard-mask files. The MAC U comparison
-// skips the gated nibbles because U is a mode lower and mode 1 has none of it;
-// ee_vu0_cop2_mul_underflow_tests.cpp scores that gate. The word comparison
-// is made at mode 2 only, where the multiplicands are bounded as they are at 4:
-// mode 1 reads an exponent-255 multiplicand as the host's NaN, a third shape of
-// move, and ee_vu0_cop2_extra_clamp_tests.cpp scores that gate. Mode 3 bounds
-// nothing and sends a lane at the top of the range to the exact model; the
-// test after this one scores its words on the same stream.
+// one of two shapes: the multiplier's deficit, which is one step toward zero,
+// or the interpreter's word, which mode 4 takes from the exact model in a lane
+// at the top of the range where mode 2 has its bounded operands' product. The
+// adds are excluded from that half deliberately: mode 4 also turns on the
+// guard mask there, which is a value model and is scored by the guard-mask
+// files. The MAC U comparison skips the gated nibbles because U is a mode
+// lower and mode 1 has none of it; ee_vu0_cop2_mul_underflow_tests.cpp scores
+// that gate. The word comparison is made at mode 2 only: mode 1 reads an
+// exponent-255 multiplicand as the host's NaN, a third shape of move, and
+// ee_vu0_cop2_extra_clamp_tests.cpp scores that gate. Mode 3 bounds nothing
+// and sends a lane at the top of the range to the exact model; the test after
+// this one scores its words on the same stream.
 TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 {
 	for (int low = 1; low <= 3; ++low)
 	{
 	SCOPED_TRACE(::testing::Message() << "vuClampMode " << low);
 	std::mt19937 rng(0x0FA5EEDu);
-	int lost = 0, nonzero = 0, promoted = 0, decremented = 0;
+	int lost = 0, nonzero = 0, modelled = 0, decremented = 0;
 	for (int iter = 0; iter < kIters; ++iter)
 	{
 		const Case c = NextCase(rng, iter);
@@ -339,13 +338,9 @@ TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 					}
 					else
 					{
-						EXPECT_EQ(g1.word[l] & 0x7FFFFFFFu, 0x7F7FFFFFu)
-							<< "word " << l << " moved from something other than FLT_MAX";
-						EXPECT_EQ(g4.word[l], g1.word[l] | 0x7FFFFFFFu)
-							<< "word " << l << " moved to something other than the ceiling";
-						EXPECT_NE(g4.mac & LaneMacBits(l & 3) & kMacO, 0u)
-							<< "word " << l << " moved in a lane that raised no O";
-						++promoted;
+						EXPECT_EQ(g4.word[l], gi.word[l])
+							<< "word " << l << " moved to something other than the interpreter's";
+						++modelled;
 					}
 				}
 				nonzero += g1.word[l] != 0;
@@ -358,7 +353,7 @@ TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 		continue;
 	EXPECT_GT(nonzero, 1000) << "the below-gate run read back nothing, so the value "
 	                            "comparison above compared zero with zero";
-	EXPECT_GT(promoted, 100) << "no multiply's word took the ceiling, so the shape of "
+	EXPECT_GT(modelled, 100) << "no multiply's word took the model's, so the shape of "
 	                            "the move was never checked";
 	// No mode below 4 carries any of the deficit, so every word it moves
 	// separates each of them from 4 here.

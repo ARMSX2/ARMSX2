@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-// VU0 macro FMAC results at the top of the range, at vuClampMode 3.
+// VU0 macro FMAC results at the top of the range, at vuClampMode 3 and 4.
 //
 // A PS2 float has no infinity and no NaN: exponent 255 holds ordinary numbers
 // up to 0x7FFFFFFF. The host reads those words as infinities and NaNs, so a
@@ -22,6 +22,12 @@
 // range. The value words are asserted in all four lanes, written or not, and
 // the MAC and STATUS flags in their sign and zero bits. The overflow and
 // underflow bits are not modelled at this mode and are not asserted.
+//
+// At vuClampMode 4 the same check runs after mode 4's own in-range
+// arithmetic, and a lane that hits also takes the model's MAC O bit and, for
+// a multiply-add, the sticky bits its product sets. There the console rows are
+// asserted in every bit of MAC and STATUS, with the few rows where an
+// in-range lane differs listed below with the reason.
 //
 // The rows after the console table have no console answer. They are scored
 // against the interpreter, which matches the console on every range row there
@@ -180,6 +186,74 @@ TEST(Vu0MacroRangeLevelConsole, LevelThreeMatchesConsole)
 	}
 }
 
+namespace {
+
+// The rows where mode 4 still differs from the console, and the bits it is
+// allowed to differ in. Every one is a lane that does not reach the top of the
+// range, so it keeps mode 4's in-range arithmetic, which models neither of
+// these. The excused bits must still differ, so that a model of either trips
+// the test rather than leaving the allowance standing.
+struct Excused
+{
+	int row;
+	u32 mac, stat;
+	const char* why;
+};
+
+constexpr u32 kMacU = 0x0F00u;
+constexpr u32 kStatU = 0x0104u;       // U and US
+constexpr u32 kStatProduct = 0x01C0u; // ZS, SS, US
+
+const Excused kExcused[] = {
+	{40, kMacU, kStatU, "an add that underflows: mode 4 has no U for the adder"},
+	{41, kMacU, kStatU, "an add that underflows: mode 4 has no U for the adder"},
+	{42, kMacU, kStatU, "a subtract that underflows: mode 4 has no U for the adder"},
+	{43, kMacU, kStatU, "a subtract that underflows: mode 4 has no U for the adder"},
+	{71, kMacU, kStatU, "an add that underflows: mode 4 has no U for the adder"},
+	{46, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
+	{47, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
+	{82, 0, kStatProduct, "a multiply-add's product underflows: the multiply stage's sticky bits"},
+	{83, 0, kStatProduct, "a multiply-subtract's product underflows: the multiply stage's sticky bits"},
+};
+
+const Excused* ExcusedRow(int row)
+{
+	for (const Excused& e : kExcused)
+		if (e.row == row)
+			return &e;
+	return nullptr;
+}
+
+} // namespace
+
+// Every console row at mode 4: the four words, all of MAC and all of STATUS,
+// apart from the bits kExcused names on its rows.
+TEST(Vu0MacroRangeLevelConsole, LevelFourMatchesConsole)
+{
+	ASSERT_GT(kVu0RangeCaseCount, 0);
+	for (int i = 0; i < kVu0RangeCaseCount; i++)
+	{
+		const Vu0RangeCase& c = kVu0RangeCases[i];
+		SCOPED_TRACE(c.what);
+		const Observed o = RunRow(c, kExactMode);
+		for (int l = 0; l < 4; l++)
+		{
+			EXPECT_EQ(o.out[l], c.out[l]) << "lane " << "xyzw"[l] << std::hex
+				<< " console 0x" << c.out[l] << " recompiler 0x" << o.out[l];
+		}
+		const Excused* e = ExcusedRow(i);
+		const u32 macSkip = e ? e->mac : 0u, statSkip = e ? e->stat : 0u;
+		EXPECT_EQ(o.mac & ~macSkip, c.mac & ~macSkip) << std::hex << "MAC console 0x" << c.mac << " recompiler 0x" << o.mac;
+		EXPECT_EQ(o.stat & ~statSkip, c.stat & ~statSkip) << std::hex << "STATUS console 0x" << c.stat << " recompiler 0x" << o.stat;
+		if (e)
+		{
+			SCOPED_TRACE(e->why);
+			EXPECT_NE(((o.mac ^ c.mac) & macSkip) | ((o.stat ^ c.stat) & statSkip), 0u)
+				<< "an excused row now matches the console: take it out of kExcused";
+		}
+	}
+}
+
 // Multiply-add and multiply-subtract with an ordinary accumulator and a
 // product that overflows. The host product saturates at FLT_MAX, an ordinary
 // number, and the accumulate can pull the sum back into range, so the result
@@ -187,6 +261,8 @@ TEST(Vu0MacroRangeLevelConsole, LevelThreeMatchesConsole)
 // EeFpuModel::MulAccumulate, whose rule is that an overflowing product ends
 // the instruction saturated without reading the accumulator. Every console row
 // with an overflowing product has an accumulator of zero or exponent 255.
+// At mode 4 MAC and STATUS are the interpreter's too, O and the product's
+// sticky bits included.
 TEST(Vu0MacroRangeLevelConsole, ProductOverflowWithAnOrdinaryAccumulatorFollowsTheModel)
 {
 	struct Case
@@ -209,12 +285,34 @@ TEST(Vu0MacroRangeLevelConsole, ProductOverflowWithAnOrdinaryAccumulatorFollowsT
 			{k.fs, k.fs, k.fs, k.fs}, {k.ft, k.ft, k.ft, k.ft}, k.acc, {want, want, want, want}, 0, 0, "model"};
 		SCOPED_TRACE(::testing::Message() << (k.sub ? "VMSUB" : "VMADD") << std::hex << " acc 0x" << k.acc
 										  << " fs 0x" << k.fs << " ft 0x" << k.ft << " model 0x" << want);
-		const Observed o = RunRow(c, kMode);
-		for (int l = 0; l < 4; l++)
-			EXPECT_EQ(o.out[l], want) << "lane " << "xyzw"[l];
-		const u32 s = (want >> 31) ? 0xF0u : 0u;
-		const u32 z = (want & 0x7FFFFFFFu) ? 0u : 0x0Fu;
-		EXPECT_EQ(o.mac & kMacSignZero, s | z);
+		// The flags the model gives, as the interpreter writes them: the
+		// sequence's VADDA of acc + 0 first, then the instruction, whose
+		// product adds its own sticky bits.
+		const EeFpuModel::Accumulate m = EeFpuModel::MulAccumulate(k.acc, k.fs, k.ft, k.sub);
+		const u32 seed = ((k.acc >> 31) ? 0x2u : 0u) | ((k.acc & 0x7FFFFFFFu) ? 0u : 0x1u);
+		const u32 cause = ((m.result.bits >> 31) ? 0x2u : 0u) |
+			(m.result.overflow ? 0x8u : m.result.underflow ? 0x5u : (m.result.bits & 0x7FFFFFFFu) ? 0u : 0x1u);
+		const u32 product = ((m.product.bits >> 31) ? 0x2u : 0u) |
+			(m.product.overflow ? 0x8u : m.product.underflow ? 0x5u : (m.product.bits & 0x7FFFFFFFu) ? 0u : 0x1u);
+		u32 wantMac = 0;
+		for (int b = 0; b < 4; b++)
+			wantMac |= (cause & (1u << b)) ? (0xFu << (4 * b)) : 0u;
+		const u32 wantStat = cause | ((seed | cause | product) << 6);
+		for (int mode : {kMode, kExactMode})
+		{
+			SCOPED_TRACE(::testing::Message() << "vuClampMode " << mode);
+			const Observed o = RunRow(c, mode);
+			for (int l = 0; l < 4; l++)
+				EXPECT_EQ(o.out[l], want) << "lane " << "xyzw"[l];
+			const u32 s = (want >> 31) ? 0xF0u : 0u;
+			const u32 z = (want & 0x7FFFFFFFu) ? 0u : 0x0Fu;
+			EXPECT_EQ(o.mac & kMacSignZero, s | z);
+			if (mode == kExactMode)
+			{
+				EXPECT_EQ(o.mac, wantMac) << std::hex << "MAC model 0x" << wantMac << " recompiler 0x" << o.mac;
+				EXPECT_EQ(o.stat, wantStat) << std::hex << "STATUS model 0x" << wantStat << " recompiler 0x" << o.stat;
+			}
+		}
 	}
 }
 
@@ -284,8 +382,10 @@ void SeedLanes(EeRecTestHarness& h)
 }
 
 // Values of vf1-vf6 and ACC, and the MAC's sign and zero bits, against the
-// interpreter. STATUS sticky bits and the O and U bits are not compared.
-void ExpectSameAsInterpreter(const EeRecTestHarness& h)
+// interpreter. At mode 4 all of MAC and STATUS as well: the seeded lanes that do
+// not hit hold small exact numbers, where mode 4's in-range flags are the
+// interpreter's.
+void ExpectSameAsInterpreter(const EeRecTestHarness& h, int mode, u32 statSkip = 0)
 {
 	for (u32 vf = 1; vf <= 6; vf++)
 	{
@@ -303,6 +403,12 @@ void ExpectSameAsInterpreter(const EeRecTestHarness& h)
 			<< " recompiler 0x" << h.GetVu0AccBitsJit(l);
 	}
 	EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG) & kMacSignZero, h.GetVu0ViInterp(REG_MAC_FLAG) & kMacSignZero);
+	if (mode == kExactMode)
+	{
+		EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG) & 0xFFFFu, h.GetVu0ViInterp(REG_MAC_FLAG) & 0xFFFFu) << "MAC";
+		EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu & ~statSkip,
+			h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu & ~statSkip) << "STATUS";
+	}
 }
 
 } // namespace
@@ -318,24 +424,33 @@ TEST(Vu0MacroRangeLevelConsole, EveryFormAnyDestinationAnyMask)
 		u32 fd, fs, ft;
 	};
 	const Regs kRegs[] = {{"apart", 3, 1, 2}, {"fd=fs", 1, 1, 2}, {"fd=ft", 2, 1, 2}};
-	for (const Op& op : kOps)
+	for (int mode : {kMode, kExactMode})
 	{
-		for (u32 mask : {0xFu, 0xEu, 0xAu, 0x4u, 0x1u})
+		for (const Op& op : kOps)
 		{
-			for (const Regs& r : kRegs)
+			for (u32 mask : {0xFu, 0xEu, 0xAu, 0x4u, 0x1u})
 			{
-				if (op.special2 && r.fd != 3)
-					continue;
-				SCOPED_TRACE(::testing::Message() << op.name << " mask 0x" << std::hex << mask << " " << r.name);
-				EeRecTestHarness h;
-				h.SetVu0ClampMode(kMode);
-				h.EnableVu0Capture();
-				h.EnableCop1();
-				h.ExpectVu0Divergence();
-				SeedLanes(h);
-				h.LoadProgram({Encode(op, mask, r.fd, r.fs, r.ft)});
-				h.Run();
-				ExpectSameAsInterpreter(h);
+				for (const Regs& r : kRegs)
+				{
+					if (op.special2 && r.fd != 3)
+						continue;
+					SCOPED_TRACE(::testing::Message() << "vuClampMode " << mode << " " << op.name << " mask 0x"
+													  << std::hex << mask << " " << r.name);
+					EeRecTestHarness h;
+					h.SetVu0ClampMode(mode);
+					h.EnableVu0Capture();
+					h.EnableCop1();
+					h.ExpectVu0Divergence();
+					SeedLanes(h);
+					h.LoadProgram({Encode(op, mask, r.fd, r.fs, r.ft)});
+					h.Run();
+					// A multiply-add's product sets sticky bits of its own, which
+					// mode 4 takes from the model on a lane that hits only:
+					// OPMSUB's lane w, a zero product, does not hit.
+					const FmacKind k = KindOf(op);
+					const bool acc = k == FmacKind::MAdd || k == FmacKind::MSub;
+					ExpectSameAsInterpreter(h, mode, acc ? kStatProduct : 0u);
+				}
 			}
 		}
 	}
@@ -363,29 +478,32 @@ TEST(Vu0MacroRangeLevelConsole, AnUnwrittenLaneNeverRunsTheExactPath)
 		{"MUL.zw", VMUL_C2(0x3, 3, 1, 2), 1},
 		{"MADD.y", VMADD_C2(0x4, 3, 1, 2), 1},
 	};
-	for (const Row& r : kRows)
+	for (int mode : {kMode, kExactMode})
 	{
-		SCOPED_TRACE(r.name);
-		EeRecTestHarness h;
-		h.SetVu0ClampMode(kMode);
-		h.EnableVu0Capture();
-		h.EnableCop1();
-		SeedLanes(h);
-		h.LoadProgram({r.word});
-		const u32 before = cop2TestRangeExactCalls();
-		h.RunJitNoDiff();
-		EXPECT_EQ(cop2TestRangeExactCalls() - before, r.calls);
-		const u32 mask = (r.word >> 21) & 0xFu;
-		const bool toAcc = (r.word & 0x3Cu) == 0x3Cu;
-		for (int l = 0; l < 4; l++)
+		for (const Row& r : kRows)
 		{
-			if (mask & (8u >> l))
-				continue;
-			const char lane = "xyzw"[l];
-			if (toAcc)
-				EXPECT_EQ(h.GetVu0AccBitsJit(lane), kAccLanes[l]) << "ACC." << lane;
-			else
-				EXPECT_EQ(h.GetVu0VfBitsJit(3, lane), 0x12345678u) << "vf3." << lane;
+			SCOPED_TRACE(::testing::Message() << "vuClampMode " << mode << " " << r.name);
+			EeRecTestHarness h;
+			h.SetVu0ClampMode(mode);
+			h.EnableVu0Capture();
+			h.EnableCop1();
+			SeedLanes(h);
+			h.LoadProgram({r.word});
+			const u32 before = cop2TestRangeExactCalls();
+			h.RunJitNoDiff();
+			EXPECT_EQ(cop2TestRangeExactCalls() - before, r.calls);
+			const u32 mask = (r.word >> 21) & 0xFu;
+			const bool toAcc = (r.word & 0x3Cu) == 0x3Cu;
+			for (int l = 0; l < 4; l++)
+			{
+				if (mask & (8u >> l))
+					continue;
+				const char lane = "xyzw"[l];
+				if (toAcc)
+					EXPECT_EQ(h.GetVu0AccBitsJit(lane), kAccLanes[l]) << "ACC." << lane;
+				else
+					EXPECT_EQ(h.GetVu0VfBitsJit(3, lane), 0x12345678u) << "vf3." << lane;
+			}
 		}
 	}
 }
@@ -438,28 +556,88 @@ TEST(Vu0MacroRangeLevelConsole, ALaneThatDoesNotHitKeepsTheHostWord)
 	}
 }
 
+// At mode 4 a lane that does not hit keeps mode 4's own word and flags,
+// whatever its neighbours do. Lane y of each instruction is a case where mode
+// 4's in-range flags differ from the model's: an add or subtract, or the
+// accumulate of a multiply-add, that underflows, where the model raises U and
+// mode 4 does not. The multiply's U is modelled at mode 4, so its lane y is the
+// same either way and checks that the predicate survives the cold call. Lane x
+// hits (2^128 against 1.0) in the first run and is 2.0 in the second, raising
+// no flag of its own in either but MSUB's sign; lane y's word, MAC and STATUS
+// must be the same in both, and mode 4's.
+TEST(Vu0MacroRangeLevelConsole, LevelFourLaneThatDoesNotHitKeepsItsWordAndFlags)
+{
+	struct Row
+	{
+		const char* name;
+		u32 word;
+		u32 accY, fsY, ftY;
+		u32 wantY, wantMac, wantStat; // mode 4's, lane x writing no flag
+		bool modelDiffers;            // the interpreter's lane y flags differ from them
+	};
+	const Row kRows[] = {
+		{"ADD.xy", VADD_C2(0xC, 3, 1, 2), 0, 0x00800000u, 0x80800001u, 0x80000000u, 0x0044u, 0x00C3u, true},
+		{"SUB.xy", VSUB_C2(0xC, 3, 1, 2), 0, 0x00800000u, 0x00800001u, 0x80000000u, 0x0044u, 0x00C3u, true},
+		{"MADD.xy", VMADD_C2(0xC, 3, 1, 2), 0x00800000u, 0x80800001u, 0x3F800000u, 0x80000000u, 0x0044u, 0x00C3u, true},
+		{"MSUB.xy", VMSUB_C2(0xC, 3, 1, 2), 0x00800000u, 0x00800001u, 0x3F800000u, 0x80000000u, 0x00C4u, 0x00C3u, true},
+		{"MUL.xy", VMUL_C2(0xC, 3, 1, 2), 0, 0x00800000u, 0x3F000000u, 0x00000000u, 0x0404u, 0x0145u, false},
+	};
+	for (const Row& r : kRows)
+	{
+		SCOPED_TRACE(r.name);
+		for (int hit = 0; hit < 2; hit++)
+		{
+			SCOPED_TRACE(::testing::Message() << "hit " << hit);
+			EeRecTestHarness h;
+			h.SetVu0ClampMode(kExactMode);
+			h.EnableVu0Capture();
+			h.EnableCop1();
+			h.ExpectVu0Divergence();
+			h.SeedVu0VfBits(1, hit ? 0x7F800000u : 0x40000000u, r.fsY, 0x3F800000u, 0x3F800000u);
+			h.SeedVu0VfBits(2, 0x3F800000u, r.ftY, 0x3F800000u, 0x3F800000u);
+			h.SeedVu0VfBits(3, 0x12345678u, 0x12345678u, 0x12345678u, 0x12345678u);
+			h.SeedVu0AccBits(0, r.accY, 0, 0);
+			h.LoadProgram({CTC2(0, REG_STATUS_FLAG), r.word});
+			const u32 before = cop2TestRangeExactCalls();
+			h.Run();
+			EXPECT_EQ(cop2TestRangeExactCalls() - before, static_cast<u32>(hit));
+			EXPECT_EQ(h.GetVu0VfBitsJit(3, 'y'), r.wantY);
+			EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG) & 0xFFFFu, r.wantMac);
+			EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu, r.wantStat);
+			EXPECT_EQ(h.GetVu0VfBitsJit(3, 'x'), h.GetVu0VfBitsInterp(3, 'x')) << "lane x is the model's";
+			const bool differs = (h.GetVu0ViInterp(REG_MAC_FLAG) & 0xFFFFu) != r.wantMac ||
+								 (h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu) != r.wantStat;
+			EXPECT_EQ(differs, r.modelDiffers) << "the row no longer tells the two apart";
+		}
+	}
+}
+
 // Several of them in one block, each reading what the one before wrote, with
 // exponent-255 words flowing from one to the next.
 TEST(Vu0MacroRangeLevelConsole, ARunOfThemInOneBlock)
 {
-	EeRecTestHarness h;
-	h.SetVu0ClampMode(kMode);
-	h.EnableVu0Capture();
-	h.EnableCop1();
-	h.ExpectVu0Divergence();
-	SeedLanes(h);
-	h.LoadProgram({
-		VADD_C2(0xF, 3, 1, 2),
-		VMUL_C2(0xE, 4, 3, 2),
-		VMADDx_C2(0xF, 5, 4, 1),
-		VSUBw_C2(0x1, 3, 3, 5),
-		COP2_FMAC(0xF, 0x19 >> 2, 5, 2, 0x3Cu | (0x19 & 3u)), // VMULAy ACC, vf5, vf2y
-		VMSUB_C2(0xC, 6, 3, 4),
-		VMADD_C2(0xF, 4, 4, 4),
-		VSUB_C2(0xF, 3, 3, 3),
-	});
-	h.Run();
-	ExpectSameAsInterpreter(h);
+	for (int mode : {kMode, kExactMode})
+	{
+		SCOPED_TRACE(::testing::Message() << "vuClampMode " << mode);
+		EeRecTestHarness h;
+		h.SetVu0ClampMode(mode);
+		h.EnableVu0Capture();
+		h.EnableCop1();
+		h.ExpectVu0Divergence();
+		SeedLanes(h);
+		h.LoadProgram({
+			VADD_C2(0xF, 3, 1, 2),
+			VMUL_C2(0xE, 4, 3, 2),
+			VMADDx_C2(0xF, 5, 4, 1),
+			VSUBw_C2(0x1, 3, 3, 5),
+			COP2_FMAC(0xF, 0x19 >> 2, 5, 2, 0x3Cu | (0x19 & 3u)), // VMULAy ACC, vf5, vf2y
+			VMSUB_C2(0xC, 6, 3, 4),
+			VMADD_C2(0xF, 4, 4, 4),
+			VSUB_C2(0xF, 3, 3, 3),
+		});
+		h.Run();
+		ExpectSameAsInterpreter(h, mode);
+	}
 }
 
 namespace {

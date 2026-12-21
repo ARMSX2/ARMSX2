@@ -49,6 +49,9 @@
 #include <string>
 #include <vector>
 
+// iCOP2-arm64.cpp: how many times the macro path's short-tail band has run.
+u32 cop2TestMulBandCalls();
+
 namespace recompiler_tests {
 
 using namespace mips;
@@ -461,18 +464,18 @@ const Grid& Measured()
 // path through cop2ClampProducts. At mode 2 microVU's bound is mVUclamp1's
 // Fminnm/Fmaxnm pair, which loses an exponent-255 word's sign, and the macro
 // path's keeps it, so the macro column is the larger at mode 1, the smaller at
-// mode 2, and the two agree at 4. At mode 3 the macro path bounds nothing and
-// answers every product at the top of the range with the exact model, which
-// clears its top-binade column and the edge table's rows above FLT_MAX.
+// mode 2. At modes 3 and 4 the macro path bounds nothing and answers every
+// product at the top of the range with the exact model, which clears its
+// top-binade column and the edge table's rows above FLT_MAX.
 //
 // vu_micro_fmac_console_tests.cpp scores that clamp against the console; this
 // file only has to leave it alone.
 //
-// The mismatches the in-range edge table still has at mode 4 come from the
-// result, not from the multiply array: the product, or the MADD sum it feeds,
-// lands above FLT_MAX and below 0x7FFFFFFF, which single precision cannot
-// represent. It used to have 80 more, from products below 2^-79; both emitters
-// now pass those to eeMulOneUlpLow.
+// The mismatches microVU's in-range edge table still has at mode 4 come from
+// the result, not from the multiply array: the product, or the MADD sum it
+// feeds, lands above FLT_MAX and below 0x7FFFFFFF, which single precision
+// cannot represent. It used to have 80 more, from products below 2^-79; both
+// emitters now pass those to eeMulOneUlpLow.
 constexpr int kBad[kTableCount][5][2] = {
 	//  -        mode1          mode2          mode3        mode4
 	{{0,0}, {6920,6920}, {6920,6920}, {6920,6920}, {0,0}},       // zero-tail
@@ -480,8 +483,8 @@ constexpr int kBad[kTableCount][5][2] = {
 	{{0,0}, {0,0}, {0,0}, {0,0}, {0,0}},                         // long-tail
 	{{0,0}, {2744,2744}, {2744,2744}, {2744,2744}, {0,0}},       // short-tail
 	{{0,0}, {6920,6920}, {6920,6920}, {6920,6920}, {20,20}},     // low-short-tail
-	{{0,0}, {1110,1110}, {1110,1110}, {502,1110}, {296,296}},    // edges
-	{{0,0}, {2742,2402}, {2166,2326}, {0,2166}, {1546,1546}},    // top-binade
+	{{0,0}, {1110,1110}, {1110,1110}, {502,1110}, {0,296}},      // edges
+	{{0,0}, {2742,2402}, {2166,2326}, {0,2166}, {0,1546}},       // top-binade
 };
 
 } // namespace
@@ -574,9 +577,9 @@ TEST(VuMulDeficit, OnlyModeFourEmitsIt)
 // The same model on both emitters. The top-binade table is excluded for the
 // reason given above kBad; on every other table the COP2 macro path and microVU
 // must produce the same count at every mode. A difference would mean the model
-// was wired into one emitter and not the other. The edges table at mode 3 is
-// excluded as well: there the macro path sends a product or sum at FLT_MAX or
-// above to the exact model, which microVU does not.
+// was wired into one emitter and not the other. The edges table at modes 3 and
+// 4 is excluded as well: there the macro path sends a product or sum at
+// FLT_MAX or above to the exact model, which microVU does not.
 TEST(VuMulDeficit, BothEmittersAnswerAlike)
 {
 	const Grid& g = Measured();
@@ -584,7 +587,7 @@ TEST(VuMulDeficit, BothEmittersAnswerAlike)
 	{
 		for (int mode = 1; mode <= 4; mode++)
 		{
-			if (t == kEdges && mode == 3)
+			if (t == kEdges && mode >= 3)
 				continue;
 			SCOPED_TRACE(::testing::Message() << kTableName[t] << " vuClampMode " << mode);
 			EXPECT_EQ(g.bad[t][mode][0], g.bad[t][mode][1]);
@@ -661,6 +664,170 @@ TEST(VuMulDeficit, TheShortTailBand)
 			EXPECT_GT(g.bad[kShortTail][mode][e], 0) << "vuClampMode " << mode;
 		}
 	}
+}
+
+namespace {
+
+// One macro instruction at mode 4 through both engines, from seeded VF1, VF2
+// and ACC, compared on the destination, ACC, MAC and STATUS.
+struct MixedRun
+{
+	u32 jit[8], interp[8];
+	u32 jmac, imac, jstat, istat;
+	u32 bandCalls;
+};
+
+MixedRun RunMixed(u32 word, const u32 (&fs)[4], const u32 (&ft)[4], const u32 (&acc)[4])
+{
+	EeRecTestHarness h;
+	h.SetVu0ClampMode(4);
+	h.EnableVu0Capture();
+	h.EnableCop1();
+	h.ExpectVu0Divergence();
+	h.SeedVu0VfBits(kFs, fs[0], fs[1], fs[2], fs[3]);
+	h.SeedVu0VfBits(kFt, ft[0], ft[1], ft[2], ft[3]);
+	h.SeedVu0VfBits(kFd, 0x5EED5EEDu, 0x5EED5EEDu, 0x5EED5EEDu, 0x5EED5EEDu);
+	h.SeedVu0AccBits(acc[0], acc[1], acc[2], acc[3]);
+	h.LoadProgram({CTC2(0, REG_STATUS_FLAG), word});
+	const u32 before = cop2TestMulBandCalls();
+	h.Run();
+	MixedRun r{};
+	r.bandCalls = cop2TestMulBandCalls() - before;
+	for (int l = 0; l < 4; l++)
+	{
+		const char lane = "xyzw"[l];
+		r.jit[l] = h.GetVu0VfBitsJit(kFd, lane);
+		r.interp[l] = h.GetVu0VfBitsInterp(kFd, lane);
+		r.jit[4 + l] = h.GetVu0AccBitsJit(lane);
+		r.interp[4 + l] = h.GetVu0AccBitsInterp(lane);
+	}
+	r.jmac = h.GetVu0ViJit(REG_MAC_FLAG) & 0xFFFFu;
+	r.imac = h.GetVu0ViInterp(REG_MAC_FLAG) & 0xFFFFu;
+	r.jstat = h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFFu;
+	r.istat = h.GetVu0ViInterp(REG_STATUS_FLAG) & 0xFFFFu;
+	return r;
+}
+
+} // namespace
+
+// A product of two ordinary words that overflows is FLT_MAX on the host under
+// chop. When another lane of the same instruction, written or not, sends the
+// multiply to the short-tail band, the band helper must leave that lane at the
+// host maximum, so that the range check sends it to the exact model: the
+// console's 0x7FFFFFFF with O, not FLT_MAX one step lower with no flag. Lane x
+// here overflows (2^127 * 10.6) and has the same mantissas as lane y, whose
+// product has a short tail and takes the band; lanes z and w are 1.0 * 1.0.
+// The second row's lane x lands in exponent 255 without overflowing.
+TEST(VuMulDeficit, AnOverflowBesideABandLaneReachesTheModel)
+{
+	struct Row
+	{
+		const char* name;
+		u32 word;
+		u32 fs[4], ft[4], acc[4];
+		u32 wantX; // the interpreter's word in the written register's lane x
+	};
+	const u32 kOne = 0x3F800000u;
+	const Row kRows[] = {
+		{"MUL.xyzw", VMUL_C2(0xF, kFd, kFs, kFt), {0x7F011668u, 0x3F811668u, kOne, kOne},
+			{0x41298C8Bu, 0x41298C8Bu, kOne, kOne}, {0, 0, 0, 0}, 0x7FFFFFFFu},
+		{"MUL.xyzw, exponent 255", VMUL_C2(0xF, kFd, kFs, kFt), {0x7F011668u, 0x3F811668u, kOne, kOne},
+			{0x40298C8Bu, 0x41298C8Bu, kOne, kOne}, {0, 0, 0, 0}, 0},
+		{"MULx.xyzw", VMULx_C2(0xF, kFd, kFs, kFt), {0x7F011668u, 0x3F811668u, 0, 0},
+			{0x41298C8Bu, kOne, kOne, kOne}, {0, 0, 0, 0}, 0x7FFFFFFFu},
+		{"MULA.xyzw", VMULA_C2(0xF, kFs, kFt), {0x7F011668u, 0x3F811668u, kOne, kOne},
+			{0x41298C8Bu, 0x41298C8Bu, kOne, kOne}, {0, 0, 0, 0}, 0x7FFFFFFFu},
+		{"MADD.xyzw", VMADD_C2(0xF, kFd, kFs, kFt), {0x7F011668u, 0x3F811668u, kOne, kOne},
+			{0x41298C8Bu, 0x41298C8Bu, kOne, kOne}, {0, 0, 0, 0}, 0x7FFFFFFFu},
+		{"MUL.x, the band lane unwritten", VMUL_C2(0x8, kFd, kFs, kFt), {0x7F011668u, 0x3F811668u, kOne, kOne},
+			{0x41298C8Bu, 0x41298C8Bu, kOne, kOne}, {0, 0, 0, 0}, 0x7FFFFFFFu},
+	};
+	for (const Row& r : kRows)
+	{
+		SCOPED_TRACE(r.name);
+		const MixedRun m = RunMixed(r.word, r.fs, r.ft, r.acc);
+		const bool toAcc = (r.word & 0x3Cu) == 0x3Cu;
+		if (r.wantX)
+		{
+			EXPECT_EQ(m.interp[toAcc ? 4 : 0], r.wantX) << "the interpreter saturates lane x";
+			EXPECT_NE(m.imac & 0x8000u, 0u) << "and raises its O";
+		}
+		EXPECT_GT(m.bandCalls, 0u) << "the band never ran, so the row tests nothing";
+		for (int w = 0; w < 8; w++)
+		{
+			EXPECT_EQ(m.jit[w], m.interp[w]) << (w < 4 ? "VF[fd]." : "ACC.") << "xyzw"[w & 3] << std::hex
+				<< " interpreter 0x" << m.interp[w] << " recompiler 0x" << m.jit[w];
+		}
+		EXPECT_EQ(m.jmac, m.imac) << std::hex << "MAC interpreter 0x" << m.imac << " recompiler 0x" << m.jmac;
+		EXPECT_EQ(m.jstat, m.istat) << std::hex << "STATUS interpreter 0x" << m.istat << " recompiler 0x" << m.jstat;
+	}
+}
+
+// Every other table here seeds all four lanes alike, so nothing in it can see
+// what the band helper does to one lane because of another. Here each lane
+// draws its own operands: a short tail at an ordinary exponent, which takes
+// the band, the same at exponents whose product reaches exponent 255 or
+// overflows, or a random ordinary pair; at least one lane of each case takes
+// the band. Mode 4 against the interpreter, values and MAC, over the multiply
+// forms and dest masks.
+TEST(VuMulDeficit, LanesWithTheirOwnOperandsBesideABandLane)
+{
+	std::mt19937 rng(0xBA4D1A4Eu);
+	const auto shortTail = [&](u32 efs, u32 eft, u32& fs, u32& ft) {
+		for (;;)
+		{
+			fs = (efs << 23) | (rng() & 0x7FFFFFu);
+			ft = (eft << 23) | (rng() & 0x7FFFFFu);
+			const u64 a = 0x800000u | (fs & 0x7FFFFFu);
+			const u64 b = 0x800000u | (ft & 0x7FFFFFu);
+			const u64 prod = a * b;
+			const int k = (prod >> 47) ? 24 : 23;
+			const u64 tail = prod & ((1ull << k) - 1u);
+			if (tail != 0 && tail < 0x8000u)
+				break;
+		}
+		fs |= (rng() & 1u) << 31;
+		ft |= (rng() & 1u) << 31;
+	};
+	const u32 kWords[] = {
+		VMUL_C2(0xF, kFd, kFs, kFt), VMUL_C2(0x9, kFd, kFs, kFt), VMUL_C2(0x4, kFd, kFs, kFt),
+		VMULA_C2(0xF, kFs, kFt), VMADD_C2(0xF, kFd, kFs, kFt), VMSUB_C2(0x6, kFd, kFs, kFt),
+		VMADDA_C2(0xF, kFs, kFt), VOPMULA_C2(0xF, kFs, kFt),
+	};
+	int cases = 0, banded = 0, top = 0;
+	for (int iter = 0; iter < 1600; iter++)
+	{
+		u32 fs[4], ft[4], acc[4];
+		const int band = static_cast<int>(rng() % 4u);
+		for (int l = 0; l < 4; l++)
+		{
+			const u32 kind = (l == band) ? 0u : rng() % 4u;
+			switch (kind)
+			{
+				case 0: shortTail(127, 127, fs[l], ft[l]); break;
+				case 1: shortTail(254, 130 + rng() % 3u, fs[l], ft[l]); top++; break; // overflows
+				case 2: shortTail(254, 128, fs[l], ft[l]); top++; break;              // exponent 255
+				default:
+					fs[l] = ((100u + rng() % 55u) << 23) | (rng() & 0x7FFFFFu) | ((rng() & 1u) << 31);
+					ft[l] = ((100u + rng() % 55u) << 23) | (rng() & 0x7FFFFFu) | ((rng() & 1u) << 31);
+					break;
+			}
+			acc[l] = ((110u + rng() % 40u) << 23) | (rng() & 0x7FFFFFu) | ((rng() & 1u) << 31);
+		}
+		const u32 word = kWords[iter % std::size(kWords)];
+		SCOPED_TRACE(::testing::Message() << "iter " << iter << std::hex << " word 0x" << word << " fs "
+			<< fs[0] << " " << fs[1] << " " << fs[2] << " " << fs[3] << " ft " << ft[0] << " " << ft[1] << " "
+			<< ft[2] << " " << ft[3]);
+		const MixedRun m = RunMixed(word, fs, ft, acc);
+		cases++;
+		banded += m.bandCalls != 0;
+		for (int w = 0; w < 8; w++)
+			EXPECT_EQ(m.jit[w], m.interp[w]) << (w < 4 ? "VF[fd]." : "ACC.") << "xyzw"[w & 3];
+		EXPECT_EQ(m.jmac, m.imac) << "MAC";
+	}
+	std::printf("%d cases, %d took the band, %d lanes at the top of the range\n", cases, banded, top);
+	EXPECT_GT(banded, cases / 2) << "the band stopped running, so the neighbours were never tested";
+	EXPECT_GT(top, 1000);
 }
 
 // Regenerates kBad, then prints the same grid split by op and dest field --

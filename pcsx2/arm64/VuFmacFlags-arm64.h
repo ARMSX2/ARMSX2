@@ -12,8 +12,10 @@ namespace a64 = vixl::aarch64;
 // ========================================================================
 //  The VU FMAC's MAC U and MAC O, as four-lane predicates
 // ========================================================================
-// All-ones-or-zero lane masks for armEmitPackSignZeroBits. Both the COP2 macro
-// path (iCOP2-arm64.cpp) and microVU (microVU_Upper-arm64.inl) emit them.
+// All-ones-or-zero lane masks for armEmitPackSignZeroBits. microVU
+// (microVU_Upper-arm64.inl) emits all of them. The COP2 macro path
+// (iCOP2-arm64.cpp) emits the multiply's exact-zero test and takes MAC O, with
+// the saturated word, from the exact model its range check calls.
 //
 // The VU's largest value is 0x7FFFFFFF, a binade above single precision, so
 // overflow cannot be read off a host Inf. Every threshold below is tested on a
@@ -74,10 +76,10 @@ __fi static void armEmitVuMulExactZero(const a64::VRegister& dst, const a64::VRe
 }
 
 // The word the console leaves in a lane that saturated: 0x7FFFFFFF with the
-// result's sign, a binade above the +/-FLT_MAX either emitter's result clamp
-// can reach. It is substituted from the O predicate rather than computed, so
-// that predicate feeds the value and not only the flags -- which is why both
-// emitters build it whether or not anything reads MAC or STATUS.
+// result's sign, a binade above the +/-FLT_MAX microVU's result clamp can
+// reach. It is substituted from the O predicate rather than computed, so that
+// predicate feeds the value and not only the flags -- which is why microVU
+// builds it whether or not anything reads MAC or STATUS.
 //
 // `sign` is the first addend for an add or a sub. ADD overflows only when the
 // two signs agree and SUB only when they differ, so either way the magnitudes
