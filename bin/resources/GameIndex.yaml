@@ -15854,6 +15854,8 @@ SLES-50538:
 SLES-50539:
   name: "007 - Agent Under Fire"
   region: "PAL-M6"
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes corrupt textures.
   gsHWFixes:
@@ -25785,6 +25787,8 @@ SLES-54087:
   name: "Suikoden V"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLES-54089:
   name: "State of Emergency 2"
   region: "PAL-M3"
@@ -48801,6 +48805,8 @@ SLPM-66170:
   name-sort: "げんそうすいこでん5 [げんていばん]"
   name-en: "Gensou Suikoden V [Limited Edition]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-66171:
   name: "NBA LIVE 06"
   name-sort: "NBA らいぶ06"
@@ -49605,6 +49611,8 @@ SLPM-66286:
   name-sort: "げんそうすいこでん5"
   name-en: "Gensou Suikoden V"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-66287:
   name: "戦国BASARA [カプコレ]"
   name-sort: "せんごくばさら [かぷこれ]"
@@ -54151,6 +54159,8 @@ SLPM-67505:
   name-en: "007 - Agent Under Fire"
   region: "NTSC-K"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes corrupt textures.
   gsHWFixes:
@@ -54918,6 +54928,8 @@ SLPM-74238:
   name-sort: "げんそうすいこでん5 [PlayStation2 the Best]"
   name-en: "Gensou Suikoden V [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPM-74239:
   name: "大神 [PlayStation2 the Best]"
   name-sort: "おおかみ [PlayStation2 the Best]"
@@ -66407,6 +66419,8 @@ SLUS-20265:
   name: "007 - Agent Under Fire"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # Fixes corrupt textures.
   gsHWFixes:
@@ -72420,6 +72434,8 @@ SLUS-21291:
   name: "Suikoden V"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLUS-21292:
   name: "Wild ARMs 4"
   region: "NTSC-U"
