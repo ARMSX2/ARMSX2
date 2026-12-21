@@ -177,7 +177,8 @@ TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 	const GameDatabaseSchema::GameEntry* entry = Entry("SCKA-20106");
 	ASSERT_NE(entry, nullptr);
 	EXPECT_FALSE(entry->gsHWFixes.empty());
-	EXPECT_EQ(entry->speedHacks.size(), 1u);
+	const std::vector<std::pair<SpeedHack, int>> named = {{SpeedHack::IOPThread, 1}, {SpeedHack::DynamicPacing, 1}};
+	EXPECT_EQ(entry->speedHacks, named);
 }
 
 TEST_F(IopThreadGameDb, TheEntryStartsTheThreadOnUnderAutoAndThePlayersOffBeatsIt)

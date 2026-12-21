@@ -2213,6 +2213,8 @@ SCAJ-20146:
   name: "Wang Da Yu Ju Xiang"
   region: "NTSC-C"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 3 # Prevents Wander from moving when charging the floor.
   gsHWFixes:
@@ -2560,6 +2562,8 @@ SCAJ-20195:
 SCAJ-20196:
   name: "Wang Da Yu Ju Xiang [PlayStation2 the Best]"
   region: "NTSC-C"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 3 # Prevents Wander from moving when charging the floor.
   gsHWFixes:

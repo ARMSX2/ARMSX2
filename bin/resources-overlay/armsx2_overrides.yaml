@@ -1555,6 +1555,7 @@ SCES-53326:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
+    dynamicPacing: 1
 SCPS-15097:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1565,6 +1566,7 @@ SCPS-15097:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
+    dynamicPacing: 1
 SCPS-19320:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1575,6 +1577,7 @@ SCPS-19320:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
+    dynamicPacing: 1
 SCPS-19335:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1585,6 +1588,7 @@ SCPS-19335:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # EE thread is the limit; see the block above.
+    dynamicPacing: 1
 
 # Shadow of the Colossus, the Korean release and two demos (none measured). bmdhacks, 2026-10-22: OPHFlagHack added
 # (see the OPHFlagHack block above); NetherSX2 sets it on these too. No iopThread: they were not measured for it.
@@ -1602,6 +1606,7 @@ SCKA-20061:
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
   speedHacks:
     iopThread: 1 # Not measured; same game as SCUS-97472. See the block above.
+    dynamicPacing: 1
 # Shadow of the Colossus, the Korean "PlayStation 2 BigHit Series" re-release (not measured). bmdhacks, 2026-11-02:
 # iopThread added; this serial had no overlay entry before. speedHacks only: gsHWFixes is not named, so the upstream
 # graphics fixes for this serial are untouched, and upstream has no speedHacks or gameFixes for it. Checked only by
@@ -1609,6 +1614,7 @@ SCKA-20061:
 SCKA-20106:
   speedHacks:
     iopThread: 1 # Not measured; same game as SCUS-97472. See the block above.
+    dynamicPacing: 1
 SCED-53962:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1617,6 +1623,8 @@ SCED-53962:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 1 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    dynamicPacing: 1
 SCUS-97505:
   gameFixes:
     - OPHFlagHack # Holds a steady 30 fps; see the OPHFlagHack block above.
@@ -1625,6 +1633,8 @@ SCUS-97505:
     halfPixelOffset: 5 # Upstream: fixes misalignments and borders on side.
     nativeScaling: 3 # Upstream: fixes post effects shadows and DOF effects.
     nativeCounterDraws: 1 # Shadow volumes at native resolution; see the nativeCounterDraws block above.
+  speedHacks:
+    dynamicPacing: 1
 
 # God of War, ten releases (none measured). bmdhacks, 2026-10-21: iopThread added; upstream has no speedHacks here.
 SCUS-97399:
