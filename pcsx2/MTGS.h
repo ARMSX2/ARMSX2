@@ -30,6 +30,7 @@ namespace MTGS
 		Reset, // issues a GSreset() command.
 		SoftReset, // issues a soft reset for the GIF
 		LateSwap, // a buffer swap after the field's vsync packet
+		VblankEnd, // the display registers when the vblank ends, for a vsync packet game data sent inside it
 		GSPacket,
 		MTVUGSPacket,
 		InitAndReadFIFO,
@@ -85,12 +86,17 @@ namespace MTGS
 	void PostVsyncStart(bool wait_for_data);
 	/// Puts the packet that waits into the ring, if one does.
 	void SendVsync();
+	/// The vblank ends. A display register written inside it belongs to the field whose scanout follows: if game data
+	/// sent this field's packet before then, the GS thread gets the registers as they are now and shows the field.
+	void VblankEnd();
+	/// GS thread: if the EE has passed the vblank end of the provisional field, gives the field its registers now.
+	void PollVblankEnd();
 	/// GS thread: the last vsync packet no longer counts as queued. A field that waits for its copy ends here when it is
 	/// shown or the game draws something else first, so that the EE gets no further ahead than when every field was shown
 	/// at its packet.
 	void FinishVsync();
-	/// The game put another buffer on show. If this field's packet went without it, the GS thread is told: what follows
-	/// is drawn into the buffer that packet has on show.
+	/// The game put another buffer on show. If this field's packet went without it and the vblank has ended, the GS
+	/// thread is told: what follows is drawn into the buffer that packet has on show.
 	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
 

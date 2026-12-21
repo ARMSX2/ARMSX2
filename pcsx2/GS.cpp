@@ -365,6 +365,7 @@ void gsVblankEnd()
 {
 	// The display registers of this field are in place, as a game that swaps in its vblank handler leaves them. One that
 	// swaps after the vblank has until it sends data.
+	MTGS::VblankEnd();
 	if (s_display_written)
 		MTGS::SendVsync();
 }

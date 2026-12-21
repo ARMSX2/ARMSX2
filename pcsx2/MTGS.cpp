@@ -96,6 +96,10 @@ namespace MTGS
 	static bool s_swapped; // the game swapped buffers in this field
 	static bool s_late_swap; // and its packet had gone
 	static bool s_last_swap_late; // the same of the field before
+	static bool s_vblank_open; // from PostVsyncStart() to VblankEnd(), for a packet that waits
+	static bool s_vblank_end_due; // the packet went inside the vblank: VblankEnd() sends the registers
+	static u32 s_provisional_count; // EE: numbers the packets that went inside the vblank, from 1
+	static u32 s_provisional_field; // GS thread: the one that waits for its vblank end, or 0
 	static std::atomic<bool> s_VsyncSignalListener;
 	static bool s_vsync_unfinished; // GS thread: FinishVsync() is still to come
 
@@ -231,6 +235,7 @@ void MTGS::ResetGS(bool hardware_reset)
 		s_VsyncSignalListener = 0;
 		s_vsync_waits = s_vsync_may_wait = false;
 		s_swapped = s_late_swap = s_last_swap_late = false;
+		s_vblank_open = s_vblank_end_due = false;
 	}
 
 	MTGS_LOG("MTGS: Sending Reset...");
@@ -252,6 +257,21 @@ int MTGS::GetCurrentVsyncQueueSize()
 	return s_QueuedFrameCount.load(std::memory_order_acquire);
 }
 
+union PacketTagType
+{
+	struct
+	{
+		u32 command;
+		u32 data[3];
+	};
+	struct
+	{
+		u32 _command;
+		u32 _data[1];
+		uptr pointer;
+	};
+};
+
 struct RingCmdPacket_Vsync
 {
 	u8 regset1[0x0f0];
@@ -263,6 +283,23 @@ static_assert(sizeof(RingCmdPacket_Vsync) == 16 * sizeof(u128));
 
 static constexpr u32 VSYNC_REGISTERS_WRITTEN = 1;
 static constexpr u32 VSYNC_MAY_WAIT = 2; // for its copy (GSFieldShow)
+static constexpr u32 VSYNC_PROVISIONAL = 4; // sent inside the vblank: a VblankEnd command follows
+static constexpr u32 DISPLAY_REGISTER_SLOTS = 0xf; // PMODE to BGCOLOR
+
+// The display registers of a provisional packet's vblank end, for the GS thread to take as soon as the EE gets there: the
+// VblankEnd command follows everything the game sent in the vblank, which can be most of a field of GS work. With them,
+// the field's CSR and whether the handler wrote a display register after the packet. One slot for each of the last
+// packets, more than the vsync queue lets the EE run ahead, so that a GS thread fields behind finds its own. Each is a
+// sequence lock: the EE writes it while `field` is 0, then stores the number of the packet it belongs to.
+struct VblankEndSlot
+{
+	std::atomic<u32> field{0};
+	u32 csr = 0;
+	bool written = false;
+	alignas(16) u128 regs[DISPLAY_REGISTER_SLOTS];
+};
+static constexpr u32 VBLANK_END_SLOTS = 16;
+static VblankEndSlot s_vblank_ends[VBLANK_END_SLOTS];
 
 void MTGS::PushVsync(bool may_wait)
 {
@@ -273,7 +310,7 @@ void MTGS::PushVsync(bool may_wait)
 
 	uint packsize = sizeof(RingCmdPacket_Vsync) / 16;
 	PrepDataPacket(Command::VSync, packsize);
-	MemCopy_WrappedDest((u128*)PS2MEM_GS, RingBuffer.m_Ring, s_packet_writepos, RingBufferSize, 0xf);
+	MemCopy_WrappedDest((u128*)PS2MEM_GS, RingBuffer.m_Ring, s_packet_writepos, RingBufferSize, DISPLAY_REGISTER_SLOTS);
 
 	u32* remainder = (u32*)GetDataPacketPtr();
 	remainder[0] = rcntGetNextFieldCSR(s_last_swap_late && !s_swapped);
@@ -283,7 +320,14 @@ void MTGS::PushVsync(bool may_wait)
 
 	// The final register slot can be the last slot of the ring. Keep
 	// the flags in the tag so the tail never crosses the boundary.
-	SendDataPacket((gsTakeRegistersWritten() ? VSYNC_REGISTERS_WRITTEN : 0) | (may_wait ? VSYNC_MAY_WAIT : 0));
+	s_vblank_end_due = s_vblank_open;
+	if (s_vblank_end_due)
+	{
+		s_provisional_count = std::max(s_provisional_count + 1, 1u); // 0 is no packet
+		((PacketTagType&)RingBuffer[s_packet_startpos]).data[2] = s_provisional_count;
+	}
+	SendDataPacket((gsTakeRegistersWritten() ? VSYNC_REGISTERS_WRITTEN : 0) | (may_wait ? VSYNC_MAY_WAIT : 0) |
+				   (s_vblank_end_due ? VSYNC_PROVISIONAL : 0));
 
 	if (s_CopyDataTally != 0)
 		SetEvent();
@@ -315,18 +359,69 @@ void MTGS::NoteDisplaySwap()
 		return;
 
 	s_swapped = true;
-	if (!s_vsync_waits && !std::exchange(s_late_swap, true) && IsOpen())
+	if (!s_vsync_waits && !s_vblank_end_due && !std::exchange(s_late_swap, true) && IsOpen())
 		SendSimplePacket(Command::LateSwap, 0, 0, 0);
+}
+
+void MTGS::VblankEnd()
+{
+	s_vblank_open = false;
+	if (!std::exchange(s_vblank_end_due, false))
+		return;
+
+	// The writes are this field's, not the next one's.
+	const bool written = gsTakeRegistersWritten();
+	// A swap after the packet is this field's too, and decides its FIELD as one before the packet would have.
+	const u32 csr = rcntGetNextFieldCSR(s_last_swap_late && !s_swapped);
+
+	VblankEndSlot& slot = s_vblank_ends[s_provisional_count % VBLANK_END_SLOTS];
+	slot.field.store(0, std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_release);
+	std::memcpy(slot.regs, PS2MEM_GS, sizeof(slot.regs));
+	slot.csr = csr;
+	slot.written = written;
+	slot.field.store(s_provisional_count, std::memory_order_release);
+
+	PrepDataPacket(Command::VblankEnd, DISPLAY_REGISTER_SLOTS);
+	MemCopy_WrappedDest((u128*)PS2MEM_GS, RingBuffer.m_Ring, s_packet_writepos, RingBufferSize, DISPLAY_REGISTER_SLOTS);
+	((PacketTagType&)RingBuffer[s_packet_startpos]).data[2] = csr;
+	SendDataPacket(written ? VSYNC_REGISTERS_WRITTEN : 0);
+	SetEvent();
+}
+
+void MTGS::PollVblankEnd()
+{
+	const u32 field = s_provisional_field;
+	if (!field)
+		return;
+	const VblankEndSlot& slot = s_vblank_ends[field % VBLANK_END_SLOTS];
+	if (slot.field.load(std::memory_order_acquire) != field)
+		return;
+
+	alignas(16) u128 regs[DISPLAY_REGISTER_SLOTS];
+	std::memcpy(regs, slot.regs, sizeof(regs));
+	const u32 csr = slot.csr;
+	const bool written = slot.written;
+	std::atomic_thread_fence(std::memory_order_acquire);
+	if (slot.field.load(std::memory_order_relaxed) != field)
+		return; // written again meanwhile: the field's VblankEnd command brings them
+
+	s_provisional_field = 0;
+	std::memcpy(RingBuffer.Regs, regs, sizeof(regs));
+	((u32&)RingBuffer.Regs[0x1000]) = csr;
+	GSVblankEnd(written);
 }
 
 void MTGS::PostVsyncStart(bool wait_for_data)
 {
+	// The last vblank's end, if it did not come.
+	VblankEnd();
 	// The field before sent the GS nothing.
 	SendVsync();
 
 	s_last_swap_late = s_late_swap;
 	s_swapped = s_late_swap = false;
-	s_vsync_waits = s_vsync_may_wait = wait_for_data;
+	s_vsync_waits = s_vsync_may_wait = s_vblank_open = wait_for_data;
 
 	// Count the field once, before an immediate packet can reach the worker.
 	const int queued = s_QueuedFrameCount.fetch_add(1);
@@ -454,21 +549,6 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	}
 	EECycleRateSampler::EndGSWait(wait_begin);
 }
-
-union PacketTagType
-{
-	struct
-	{
-		u32 command;
-		u32 data[3];
-	};
-	struct
-	{
-		u32 _command;
-		u32 _data[1];
-		uptr pointer;
-	};
-};
 
 void MTGS::MainLoop()
 {
@@ -692,13 +772,17 @@ void MTGS::MainLoop()
 
 							// CSR & 0x2000; is the pageflip id.
 							s_vsync_unfinished = true;
+							const bool provisional = (tag.data[1] & VSYNC_PROVISIONAL) != 0;
+							s_provisional_field = provisional ? tag.data[2] : 0;
 							if (GSvsync((((u32&)RingBuffer.Regs[0x1000]) & 0x2000) ? 0 : 1, (tag.data[1] & VSYNC_REGISTERS_WRITTEN) != 0,
-									(tag.data[1] & VSYNC_MAY_WAIT) != 0))
+									(tag.data[1] & VSYNC_MAY_WAIT) != 0, provisional))
 							{
 								FinishVsync();
 							}
 							if (PinePacket::Active()) [[unlikely]]
 								PinePacket::Field();
+							// The EE may be past the vblank already.
+							PollVblankEnd();
 
 							// Do not StateCheckInThread() here
 							// Otherwise we could pause while there's still data in the queue
@@ -736,6 +820,18 @@ void MTGS::MainLoop()
 							int mask = tag.data[0];
 							MTGS_LOG("(MTGS Packet Read) ringtype=SoftReset");
 							GSgifSoftReset(mask);
+						}
+						break;
+
+						case Command::VblankEnd:
+						{
+							s_provisional_field = 0;
+							ringposinc += tag.data[0];
+							uint datapos = (local_ReadPos + 1) & RingBufferMask;
+							MemCopy_WrappedSrc(RingBuffer.m_Ring, datapos, RingBufferSize, (u128*)RingBuffer.Regs,
+								DISPLAY_REGISTER_SLOTS);
+							((u32&)RingBuffer.Regs[0x1000]) = tag.data[2];
+							GSVblankEnd((tag.data[1] & VSYNC_REGISTERS_WRITTEN) != 0);
 						}
 						break;
 

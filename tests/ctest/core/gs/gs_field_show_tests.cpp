@@ -43,6 +43,18 @@ namespace
 		return shows;
 	}
 
+	// A provisional field whose vblank handler changed a display register after the packet: from here on the handler is known
+	// to do so, and the provisional fields of the next eight packets wait for their vblank end. Its shows are taken.
+	void AmendedField(GSFieldShow& show, const Pages& shown, u32 field = 0)
+	{
+		if (show.OnPacket(field, &shown, 1, false, true, true))
+			show.Take();
+		if (show.OnRegisters(field, &shown, 1, true, true, PSMCT32))
+			show.Take();
+		if (show.IsDue())
+			show.Take();
+	}
+
 	// A show object that has seen the game copy a whole picture into BUFFER_A.
 	GSFieldShow CopyingGame()
 	{
@@ -88,6 +100,246 @@ TEST(GSFieldShow, ACopyIsShownBeforeTheNextDrawElsewhere)
 	// Once a field.
 	EXPECT_FALSE(show.OnDraw(ELSEWHERE, true, true, false));
 	EXPECT_FALSE(show.IsDue());
+}
+
+// The vblank handler turns a circuit off, clears the buffer that was on show, and swaps, with the clear between the
+// writes. The packet went at the clear, with no new picture: the field waits for the vblank end and is shown with the
+// swap, and the clear is not drawing over what is shown.
+TEST(GSFieldShow, AProvisionalFieldIsShownWithTheRegistersOfTheVblankEnd)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	EXPECT_FALSE(show.OnPacket(0, &BUFFER_A, 1, true, true, true));
+	EXPECT_TRUE(show.IsProvisional());
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, false, false));
+	EXPECT_FALSE(show.OnPacketEnd());
+	EXPECT_TRUE(show.OnRegisters(0, &BUFFER_B, 1, true, true, PSMCT32));
+	EXPECT_FALSE(show.IsProvisional());
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_TRUE(field.new_picture);
+	EXPECT_TRUE(field.registers_changed);
+
+	// The next field has the same registers and nothing new: a duplicate.
+	EXPECT_TRUE(Packet1(show, BUFFER_B));
+	EXPECT_FALSE(show.Take().new_picture);
+}
+
+// A change of registers alone, with nothing written after the packet, is shown when the vblank ends.
+TEST(GSFieldShow, AProvisionalFieldWithoutANewPictureIsShownAtTheVblankEnd)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	EXPECT_FALSE(show.OnPacket(0, &BUFFER_A, 1, true, true, true));
+	EXPECT_TRUE(show.OnRegisters(0, &BUFFER_A, 1, true, false, PSMCT32));
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_FALSE(field.new_picture);
+	EXPECT_TRUE(field.registers_changed);
+}
+
+// A swap before the data: the field is shown at its packet, as any other, and the vblank end changes nothing.
+TEST(GSFieldShow, AProvisionalFieldWithANewPictureIsShownAtThePacket)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	EXPECT_TRUE(show.OnPacket(0, &BUFFER_B, 1, true, true, true));
+	EXPECT_TRUE(show.Take().new_picture);
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_FALSE(show.OnRegisters(0, &BUFFER_B, 1, true, false, PSMCT32));
+	EXPECT_FALSE(show.IsDue());
+}
+
+// Shown at its packet with a new buffer, then the vblank handler put another one on show: the field is shown again, with
+// what it has when the vblank ends.
+TEST(GSFieldShow, AFieldShownBeforeItsVblankEndIsShownAgainWithItsRegisters)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	EXPECT_TRUE(show.OnPacket(1, &BUFFER_B, 1, true, true, true));
+	show.Take();
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_TRUE(show.OnRegisters(1, &ELSEWHERE, 1, true, true, PSMCT32));
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_EQ(field.field, 1u);
+	EXPECT_TRUE(field.new_picture);
+	EXPECT_FALSE(show.IsDue());
+}
+
+// Shown at its packet with a new buffer, then the handler wrote another register: the field is shown again with it, and
+// as no new picture, since the buffer is the one it was shown with and nothing was drawn into it.
+TEST(GSFieldShow, AFieldShownBeforeItsVblankEndIsNoNewPictureWhenShownAgainWithTheSameBuffer)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	EXPECT_TRUE(show.OnPacket(1, &BUFFER_B, 1, true, true, true));
+	EXPECT_TRUE(show.Take().new_picture);
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_TRUE(show.OnRegisters(1, &BUFFER_B, 1, true, true, PSMCT32));
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_FALSE(field.new_picture);
+	EXPECT_TRUE(field.registers_changed);
+	EXPECT_FALSE(show.IsDue());
+}
+
+// The swap after the packet changed the FIELD the picture goes with: the field is shown with the one of the vblank end.
+TEST(GSFieldShow, AProvisionalFieldIsShownWithTheFieldOfItsVblankEnd)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	EXPECT_FALSE(show.OnPacket(0, &BUFFER_A, 1, true, true, true));
+	EXPECT_TRUE(show.OnRegisters(1, &BUFFER_B, 1, true, true, PSMCT32));
+	EXPECT_EQ(show.Take().field, 1u);
+}
+
+// The handler clears the buffer on show with a textured draw before it swaps: judged against the packet's buffer, that
+// looks like a complete copy, but the field is not shown before the vblank end, and then once, with the swap.
+TEST(GSFieldShow, ACopyIntoTheBufferAProvisionalPacketShowsWaitsForTheVblankEnd)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	EXPECT_FALSE(show.OnPacket(0, &BUFFER_A, 1, true, true, true));
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_FALSE(show.OnPacketEnd());
+	EXPECT_FALSE(show.OnDrawOf(ELSEWHERE, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_TRUE(show.OnRegisters(0, &BUFFER_B, 1, true, true, PSMCT32));
+	EXPECT_TRUE(show.Take().new_picture);
+	EXPECT_FALSE(show.IsDue());
+}
+
+// A copy game's copy is complete inside the vblank, after the handler changed a display register: the field is shown
+// when the vblank ends.
+TEST(GSFieldShow, ACopyCompleteWhileProvisionalIsShownAtTheVblankEnd)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	show.OnDraw(BUFFER_A, true, true, false);
+	show.OnDraw(ELSEWHERE, true, true, false);
+	if (show.IsDue())
+		show.Take();
+	EXPECT_FALSE(show.OnPacket(1, &BUFFER_A, 1, false, true, true));
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_FALSE(show.OnPacketEnd());
+	EXPECT_TRUE(show.OnRegisters(1, &BUFFER_A, 1, false, false, PSMCT32));
+	EXPECT_TRUE(show.Take().new_picture);
+}
+
+// The same with no display register changed when the packet went: the handler has left the display as it was, and the
+// field is shown when its copy is complete, as one whose packet went before the vblank. The vblank end with the same
+// registers shows nothing more.
+TEST(GSFieldShow, ACopyCompleteWhileProvisionalWithNothingChangedIsShownAtItsPacketEnd)
+{
+	GSFieldShow show = CopyingGame();
+	EXPECT_FALSE(show.OnPacket(1, &BUFFER_A, 1, false, true, true));
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_TRUE(show.OnPacketEnd());
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_EQ(field.field, 1u);
+	EXPECT_TRUE(field.new_picture);
+	EXPECT_FALSE(show.OnRegisters(1, &BUFFER_A, 1, false, false, PSMCT32));
+	EXPECT_FALSE(show.IsDue());
+}
+
+// The handler changed the display after its data once and then leaves it alone: the provisional fields of the seven
+// packets after the amend wait for their vblank end, and the eighth is shown at its packet again.
+TEST(GSFieldShow, TheHoldEndsEightPacketsAfterTheLastAmend)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_B);
+	AmendedField(show, BUFFER_B);
+	for (u32 i = 1; i < 8; i++)
+	{
+		EXPECT_FALSE(show.OnPacket(i & 1, &BUFFER_B, 1, false, true, true)) << i;
+		EXPECT_TRUE(show.OnRegisters(i & 1, &BUFFER_B, 1, false, false, PSMCT32)) << i;
+		EXPECT_EQ(show.Take().field, i & 1) << i;
+	}
+	EXPECT_TRUE(show.OnPacket(0, &BUFFER_B, 1, false, true, true));
+	show.Take();
+	EXPECT_FALSE(show.OnRegisters(0, &BUFFER_B, 1, false, false, PSMCT32));
+	EXPECT_FALSE(show.IsDue());
+}
+
+// A handler that changes the display after its data every few fields. Within seven fields of an amend the next amend is
+// waited for and its field shown once. Eight fields or more apart, each amended field is shown at its packet with the
+// registers of the field before and again at its vblank end, and the seven fields after it wait for nothing.
+TEST(GSFieldShow, AnAmendEighthFieldOrRarerIsShownTwice)
+{
+	for (const u32 period : {7u, 8u, 9u})
+	{
+		SCOPED_TRACE(period);
+		GSFieldShow show;
+		Field(show, BUFFER_A);
+		AmendedField(show, BUFFER_A);
+		for (u32 i = 1; i <= period * 3; i++)
+		{
+			const bool amended = (i % period) == 0;
+			int shows = 0;
+			if (show.OnPacket(i & 1, &BUFFER_A, 1, false, true, true))
+			{
+				show.Take();
+				shows++;
+			}
+			const int at_packet = shows;
+			if (show.OnRegisters(i & 1, &BUFFER_A, 1, amended, amended, PSMCT32))
+			{
+				EXPECT_FALSE(show.Take().new_picture) << i;
+				shows++;
+			}
+			EXPECT_FALSE(show.IsDue()) << i;
+			// Packets since the last amend: i % period, or the whole period at an amend.
+			const bool waited = amended ? period < 8 : (i % period) < 8;
+			EXPECT_EQ(at_packet, waited ? 0 : 1) << i;
+			EXPECT_EQ(shows, (amended && period >= 8) ? 2 : 1) << i;
+		}
+	}
+}
+
+// A packet sent before the vblank is a field like any other: it counts towards the eight.
+TEST(GSFieldShow, PacketsBeforeTheVblankCountTowardsTheHold)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	for (u32 i = 1; i < 8; i++)
+	{
+		EXPECT_TRUE(show.OnPacket(i & 1, &BUFFER_A, 1, false, true)) << i;
+		show.Take();
+	}
+	EXPECT_TRUE(show.OnPacket(0, &BUFFER_A, 1, false, true, true));
+	show.Take();
+	EXPECT_FALSE(show.OnRegisters(0, &BUFFER_A, 1, false, false, PSMCT32));
+}
+
+// A load starts the game afresh: nothing is known of its handler, and its first provisional field is shown at its packet.
+TEST(GSFieldShow, ALoadForgetsTheAmend)
+{
+	GSFieldShow show;
+	Field(show, BUFFER_A);
+	AmendedField(show, BUFFER_A);
+	EXPECT_FALSE(show.OnPacket(1, &BUFFER_A, 1, false, true, true));
+	show.Reset();
+	Field(show, BUFFER_A);
+	EXPECT_TRUE(show.OnPacket(1, &BUFFER_A, 1, false, true, true));
+	show.Take();
+	EXPECT_FALSE(show.OnRegisters(1, &BUFFER_A, 1, false, false, PSMCT32));
+}
+
+// Shown at its copy's packet end, then the handler changed a register after the packet: shown again, and not as a new
+// picture, since nothing was drawn after the first show.
+TEST(GSFieldShow, ACopyShownEarlyAndAmendedIsNoNewPictureTheSecondTime)
+{
+	GSFieldShow show = CopyingGame();
+	EXPECT_FALSE(show.OnPacket(1, &BUFFER_A, 1, false, true, true));
+	EXPECT_FALSE(show.OnDrawOf(BUFFER_A, 0, PSMCT32, PSMCT32, true, false));
+	EXPECT_TRUE(show.OnPacketEnd());
+	EXPECT_TRUE(show.Take().new_picture);
+	EXPECT_TRUE(show.OnRegisters(1, &BUFFER_A, 1, true, true, PSMCT32));
+	const GSFieldShow::Field field = show.Take();
+	EXPECT_FALSE(field.new_picture);
+	EXPECT_TRUE(field.registers_changed);
 }
 
 TEST(GSFieldShow, ACopyIsShownWhenNothingMoreIsQueued)
@@ -456,12 +708,28 @@ namespace
 			GSreset(true);
 		}
 
-		// As the MTGS thread does it.
-		void Vsync(u32 field, u32 fbp)
+		// As the MTGS thread does it, with CSR's FIELD in the registers. A provisional packet went with the game's data
+		// inside the vblank.
+		void Vsync(u32 field, u32 fbp, bool provisional = false)
 		{
 			GSFinishField();
 			m_priv_regs->DISP[1].DISPFB.FBP = fbp;
-			GSvsync(field, false, true);
+			m_priv_regs->CSR.U32[0] = field ? 0 : 0x2000;
+			GSvsync(field, false, true, provisional);
+		}
+
+		// The vblank of a provisional packet ends, with the registers in m_priv_regs.
+		static void VblankEnd() { GSVblankEnd(false); }
+
+		// A provisional field whose handler draws into `drawn` and then changes PMODE: from here on the handler is known to
+		// change the display after its data.
+		void AmendingVblank(u32 field, u32 fbp, u32 drawn)
+		{
+			Vsync(field, fbp, true);
+			Draw(drawn);
+			GSPacketEnd();
+			m_priv_regs->PMODE.ALP ^= 0x40;
+			VblankEnd();
 		}
 
 		void Draw(u32 fbp, u32 fbmsk = 0, int width = 640, int height = 448)
@@ -762,4 +1030,224 @@ TEST_P(GSFieldShowStream, DrawsSeeTheRegistersOfTheFieldBefore)
 	EXPECT_EQ(static_cast<u32>(GSGetDumpRegisters().DISP[1].DISPFB.FBP), SHOWN);
 	Vsync(0, SPARE);
 	EXPECT_EQ(static_cast<u32>(GSGetRegistersBefore().DISP[1].DISPFB.FBP), SPARE);
+}
+
+// A handler that changed the display after its data a field ago sends data, then swaps, inside the vblank: one show, at
+// the vblank end, with the new buffer.
+TEST_P(GSFieldShowStream, ASwapAfterTheDataInTheVblankIsShownOnceAtTheVblankEnd)
+{
+	BringUpStream();
+	Vsync(0, SHOWN);
+	AmendingVblank(1, SHOWN, SPARE);
+	const size_t before = m_renderer->m_shows.size();
+	Vsync(0, SHOWN, true);
+	Draw(300);
+	GSPacketEnd();
+	EXPECT_EQ(m_renderer->m_shows.size(), before);
+	m_priv_regs->DISP[1].DISPFB.FBP = SPARE;
+	VblankEnd();
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 0u);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+	Vsync(1, SPARE);
+	EXPECT_EQ(m_renderer->m_shows.size(), before + 2);
+	EXPECT_FALSE(m_renderer->m_shows.back().new_picture);
+}
+
+// The last draw of the finished picture is still in the vertex buffer when the vblank ends with the swap to it: the GS
+// thread is behind and takes the vblank end right after the packet, or the vblank's data draws nothing. The draw is from
+// before the packet, not one over the picture just put on show, so the next field does not wait for a copy: every field
+// is shown in its own vblank, once but for the first, with that draw in it.
+TEST_P(GSFieldShowStream, ADrawFromBeforeThePacketIsNoDrawOverThePictureTheVblankEndShows)
+{
+	for (const bool data : {false, true})
+	{
+		SCOPED_TRACE(data);
+		BringUpStream();
+		Vsync(0, SHOWN);
+		const auto& shows = m_renderer->m_shows;
+		for (u32 i = 1; i <= 8; i++)
+		{
+			const u32 finished = (i & 1) ? SPARE : SHOWN;
+			Draw(finished);
+			const size_t before = shows.size();
+			Vsync(i & 1, (i & 1) ? SHOWN : SPARE, true);
+			if (data)
+				GSPacketEnd();
+			m_priv_regs->DISP[1].DISPFB.FBP = finished;
+			VblankEnd();
+			EXPECT_EQ(shows.size(), before + (i == 1 ? 2 : 1)) << i;
+			EXPECT_EQ(shows.back().field, i & 1) << i;
+			EXPECT_TRUE(shows.back().new_picture) << i;
+			EXPECT_EQ(shows.back().draws, i) << i;
+		}
+		TearDown();
+		SetUp();
+	}
+}
+
+// A handler that swaps, or turns its only circuit off, then sends data and then writes display registers again, in every
+// field. The first such field is shown at its packet and again with the last writes. Each one after it is shown once, at
+// its vblank end, and not at its packet with half of the handler's registers.
+TEST_P(GSFieldShowStream, ASwapBeforeTheDataWaitsForAHandlerThatWritesAfterIt)
+{
+	for (const bool turns_off : {false, true})
+	{
+		SCOPED_TRACE(turns_off);
+		BringUpStream();
+		Vsync(0, SHOWN);
+		const auto& shows = m_renderer->m_shows;
+		for (u32 i = 1; i <= 8; i++)
+		{
+			const u32 finished = (i & 1) ? SPARE : SHOWN;
+			Draw(finished);
+			const size_t before = shows.size();
+			m_priv_regs->PMODE.EN2 = !turns_off;
+			Vsync(i & 1, finished, true);
+			Draw((i & 1) ? SHOWN : SPARE);
+			GSPacketEnd();
+			m_priv_regs->PMODE.EN2 = 1;
+			m_priv_regs->PMODE.ALP = (i & 1) ? 0x40 : 0;
+			VblankEnd();
+			EXPECT_EQ(shows.size(), before + (i == 1 ? 2 : 1)) << i;
+			EXPECT_EQ(shows.back().field, i & 1) << i;
+			EXPECT_EQ(shows.back().new_picture, i != 1 || turns_off) << i;
+		}
+		TearDown();
+		SetUp();
+	}
+}
+
+// Shown at its swap, then the handler changed PMODE after its data: shown again, and not as a new picture.
+TEST_P(GSFieldShowStream, AFieldShownAtItsSwapIsShownAgainAfterAWriteAsNoNewPicture)
+{
+	BringUpStream();
+	Vsync(0, SHOWN);
+	Draw(SPARE);
+	const size_t before = m_renderer->m_shows.size();
+	Vsync(1, SPARE, true);
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+	Draw(SHOWN);
+	m_priv_regs->PMODE.ALP = 0x80;
+	VblankEnd();
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 2);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 1u);
+	EXPECT_FALSE(m_renderer->m_shows.back().new_picture);
+	Vsync(0, SHOWN);
+	EXPECT_EQ(m_renderer->m_shows.size(), before + 3);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+}
+
+// A savestate is loaded while a field waits for its vblank end. The vblank end that comes after the load shows nothing;
+// the next field is shown as usual, once.
+TEST_P(GSFieldShowStream, AVblankEndAfterALoadShowsNothing)
+{
+	BringUpStream();
+	Vsync(0, SHOWN);
+	Draw(SPARE);
+	Vsync(1, SHOWN, true);
+	GSreset(true);
+	const size_t before = m_renderer->m_shows.size();
+	m_priv_regs->DISP[1].DISPFB.FBP = SPARE;
+	VblankEnd();
+	GSPacketEnd();
+	EXPECT_EQ(m_renderer->m_shows.size(), before);
+	Vsync(0, SPARE);
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 0u);
+}
+
+// A copying game whose handler changed the display after its data a field ago. The copy is complete inside the vblank,
+// and the game draws over it before the vblank ends: one show, after the vblank end, with both draws in it.
+TEST_P(GSFieldShowStream, ACopyDrawnOverInTheVblankIsShownOnceWithTheDrawOver)
+{
+	BringUpStream();
+	Vsync(1, SHOWN);
+	Draw(SHOWN);
+	Draw(SPARE);
+	AmendingVblank(0, SHOWN, SHOWN);
+	Draw(SPARE);
+	Vsync(1, SHOWN, true);
+	const size_t before = m_renderer->m_shows.size();
+	const u64 drawn = m_renderer->m_shows.back().draws;
+	Draw(SHOWN);
+	GSPacketEnd();
+	Draw(SHOWN);
+	GSPacketEnd();
+	EXPECT_EQ(m_renderer->m_shows.size(), before);
+	VblankEnd();
+	GSPacketEnd();
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 1u);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+	EXPECT_EQ(m_renderer->m_shows.back().draws, drawn + 2); // the two draws into the shown buffer are one batch
+	Draw(SPARE);
+	Vsync(0, SHOWN, true);
+	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+}
+
+// A game that pans or filters flicker by moving the display offset after its data, every field. The first such field
+// went with the field before's offset, as any packet does, and is shown again with its own. From then on the handler is
+// known to change the display after its data, and each field is shown once, at its vblank end, with its own offset.
+TEST_P(GSFieldShowStream, AnOffsetWrittenAfterTheDataIsInItsFieldsShow)
+{
+	BringUpStream();
+	m_priv_regs->DISP[1].DISPLAY.DH = 382;
+	Vsync(0, SHOWN);
+	const size_t before = m_renderer->m_shows.size();
+	for (u32 i = 1; i <= 8; i++)
+	{
+		Vsync(i & 1, SHOWN, true);
+		Draw(300);
+		GSPacketEnd();
+		m_priv_regs->DISP[1].DISPFB.DBY = (i & 1) ? 1 : 0;
+		VblankEnd();
+		ASSERT_EQ(m_renderer->m_shows.size(), before + i + 1) << i;
+		const ShowRenderer::Show& show = m_renderer->m_shows.back();
+		EXPECT_EQ(show.field, i & 1) << i;
+		EXPECT_EQ(show.framebuffer.y, static_cast<int>(i & 1)) << i;
+		EXPECT_FALSE(show.new_picture) << i;
+	}
+}
+
+
+// The same swap with nothing changed before the data: the packet has the display of the field before and is shown at
+// once, as it would be without the vblank; the swap at the vblank end is shown in the same field, as a new picture.
+TEST_P(GSFieldShowStream, ASwapAfterTheDataWithNothingChangedBeforeIsShownAgainInItsField)
+{
+	BringUpStream();
+	Vsync(0, SHOWN);
+	Draw(SPARE);
+	const size_t before = m_renderer->m_shows.size();
+	Vsync(1, SHOWN, true);
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_FALSE(m_renderer->m_shows.back().new_picture);
+	Draw(300);
+	GSPacketEnd();
+	m_priv_regs->DISP[1].DISPFB.FBP = SPARE;
+	VblankEnd();
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 2);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 1u);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+}
+
+// A copying game whose handler sends its copy inside the vblank and changes no display register: the field is shown at
+// the end of the copy's packet, as without the vblank, not when the EE gets to the vblank end.
+TEST_P(GSFieldShowStream, ACopyInTheVblankWithNothingChangedIsShownAtItsPacketEnd)
+{
+	BringUpStream();
+	Vsync(0, SHOWN);
+	Draw(SHOWN);
+	Draw(SPARE);
+	Vsync(1, SHOWN, true); // the field before is shown here again, with its copy
+	const size_t before = m_renderer->m_shows.size();
+	Draw(SHOWN);
+	GSPacketEnd();
+	ASSERT_EQ(m_renderer->m_shows.size(), before + 1);
+	EXPECT_EQ(m_renderer->m_shows.back().field, 1u);
+	EXPECT_TRUE(m_renderer->m_shows.back().new_picture);
+	VblankEnd();
+	GSPacketEnd();
+	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
 }

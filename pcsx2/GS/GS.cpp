@@ -873,8 +873,11 @@ u32 GSGetVideoDecodeCount()
 static GSFieldShow s_field_show;
 // The draw in the vertex buffer is from before the last vsync packet: it is not the first of the field.
 static bool s_draw_is_older = false;
-// It was told to s_field_show already, without a flush.
+// It was noted already since that packet, without a flush.
 static bool s_draw_is_noted = false;
+
+// The last vsync packet said that the game wrote a display register in its field.
+static bool s_field_registers_written = false;
 
 // The display registers and CSR of the last vsync packet, and of the one before it.
 static constexpr size_t DISPLAY_REGISTERS_SIZE = offsetof(GSPrivRegSet, _pad11);
@@ -931,6 +934,8 @@ static GSFieldShow::Pages GetShownPages(const GSState::GSPCRTCRegs::PCRTCDisplay
 
 // The rectangles of the last vsync packet. A merge takes the offsets into the frame buffer out of the renderer's.
 static GSState::GSPCRTCRegs s_displays;
+// The rectangles before a provisional packet set them: its vblank end sets them again from there.
+static GSState::GSPCRTCRegs s_displays_before;
 
 // Merges and presents the field.
 static void ShowField()
@@ -949,12 +954,15 @@ static void ShowField()
 void GSNoteDraw(const GIFRegFRAME& FRAME, const GSVector4i& r, bool textured, u32 display_psm)
 {
 	const bool again = std::exchange(s_draw_is_noted, false);
+	const bool older = std::exchange(s_draw_is_older, false);
 	// Some games draw a point or two at the start of each frame, wherever the frame buffer points.
-	if (std::exchange(s_draw_is_older, false) || (r.width() <= 8 && r.height() <= 8))
+	if ((older && !again) || (r.width() <= 8 && r.height() <= 8))
 		return;
 
 	const GSFieldShow::Pages pages = GetPages(FRAME.Block(), FRAME.FBW, FRAME.PSM, r);
-	if (s_field_show.OnDraw(pages, GSFieldShow::WritesShownColour(FRAME.FBMSK, FRAME.PSM, display_psm), textured, again))
+	// A draw from before the packet is never one over what the field shows, not even when the vblank end shows the buffer it
+	// goes to. Still there at a second look, it only tells that a packet ended with no copy.
+	if (!older && s_field_show.OnDrawOf(pages, FRAME.FBMSK, FRAME.PSM, display_psm, textured, again))
 		ShowField();
 	else if (s_field_show.IsWaiting() && !s_field_show.IsShown(pages))
 		MTGS::FinishVsync(); // no copy, or not yet
@@ -969,8 +977,10 @@ void GSNoteTransfer(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
 static void NoteUnflushedDraw()
 {
 	GSState* const front = GSParseTarget();
+	const bool older = s_draw_is_older;
 	front->NotePendingDraw();
 	s_draw_is_noted = front->HasPendingDraw();
+	s_draw_is_older = older && s_draw_is_noted;
 }
 
 void GSFinishField()
@@ -994,6 +1004,8 @@ void GSLateSwap()
 
 void GSPacketEnd()
 {
+	if (s_field_show.IsProvisional())
+		MTGS::PollVblankEnd();
 	if (!s_field_show.IsWaiting())
 		return;
 
@@ -1008,6 +1020,8 @@ void GSPacketEnd()
 
 void GSRingDrained()
 {
+	if (s_field_show.IsProvisional())
+		MTGS::PollVblankEnd();
 	if (!s_field_show.IsWaiting())
 		return;
 
@@ -1015,15 +1029,9 @@ void GSRingDrained()
 	MTGS::FinishVsync();
 }
 
-bool GSvsync(u32 field, bool registers_written, bool may_wait)
+// The display rectangles of the registers in m_regs, for the draws that follow and for the field's show.
+static void SetDisplays(GSState* front)
 {
-#ifdef PCSX2_RECOMPILER_TESTS
-	s_gs_stream_hash.Init();
-	if (s_gs_stream_hash.file)
-		s_gs_stream_hash.Vsync();
-#endif
-	// Update this here because we need to check if the pending draw affects the current frame, so our regs need to be updated.
-	GSState* const front = GSParseTarget();
 	front->PCRTCDisplays.SetVideoMode(front->GetVideoMode());
 	front->PCRTCDisplays.EnableDisplays(front->m_regs->PMODE, front->m_regs->SMODE2, front->isReallyInterlaced());
 	front->PCRTCDisplays.SetRects(0, front->m_regs->DISP[0].DISPLAY, front->m_regs->DISP[0].DISPFB);
@@ -1036,29 +1044,93 @@ bool GSvsync(u32 field, bool registers_written, bool may_wait)
 	// see the fresh display state, mid-frame draws saw the previous frame's.
 	front->SubmitPcrtcSync();
 	s_displays = front->PCRTCDisplays;
+}
 
-	// Do not move the flush into the VSync() method. It's here because EE transfers
-	// get cleared in HW VSync, and may be needed for a buffered draw (FFX FMVs).
-	front->Flush(GSState::VSYNC);
-
-	GSFieldShow::Pages shown[2] = {};
+static u32 GetShownPages(const GSState* front, GSFieldShow::Pages* shown)
+{
 	u32 count = 0;
 	for (const auto& display : front->PCRTCDisplays.PCRTCDisplays)
 	{
 		if (display.enabled)
 			shown[count++] = GetShownPages(display);
 	}
+	return count;
+}
+
+static u32 GetDisplayPSM(const GSState* front)
+{
+	const auto& displays = front->PCRTCDisplays.PCRTCDisplays;
+	return displays[displays[0].enabled ? 0 : 1].PSM;
+}
+
+bool GSvsync(u32 field, bool registers_written, bool may_wait, bool provisional)
+{
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_gs_stream_hash.Init();
+	if (s_gs_stream_hash.file)
+		s_gs_stream_hash.Vsync();
+#endif
+	// Update this here because we need to check if the pending draw affects the current frame, so our regs need to be updated.
+	GSState* const front = GSParseTarget();
+	s_displays_before = front->PCRTCDisplays;
+	SetDisplays(front);
+
+	// Do not move the flush into the VSync() method. It's here because EE transfers
+	// get cleared in HW VSync, and may be needed for a buffered draw (FFX FMVs).
+	front->Flush(GSState::VSYNC);
+
+	GSFieldShow::Pages shown[2] = {};
+	const u32 count = GetShownPages(front, shown);
 	const bool registers_changed = std::memcmp(&s_registers, front->m_regs, DISPLAY_REGISTERS_SIZE) != 0;
 	// A dump holds the registers of the field that ends.
 	SetRegisters(s_registers_before, GSDumpReplayer::IsReplayingDump() ? *front->m_regs : s_registers);
 	SetRegisters(s_registers, *front->m_regs);
 
-	const bool show_now = s_field_show.OnPacket(field, shown, count, registers_changed, may_wait);
+	s_field_registers_written = registers_written;
+	const bool show_now = s_field_show.OnPacket(field, shown, count, registers_changed, may_wait, provisional);
 	g_gs_renderer->SubmitVsync(field, registers_written, show_now ? std::optional(s_field_show.Take()) : std::nullopt);
 	if (g_gs_front)
 		g_gs_front->MirrorPostVsyncState();
 	s_draw_is_older = front->HasPendingDraw();
-	return show_now;
+	s_draw_is_noted = false;
+	// A provisional field holds the EE back no longer than it would have, shown here: its vblank end comes before the
+	// next packet.
+	return show_now || (provisional && !s_field_show.WaitsForCopy());
+}
+
+void GSVblankEnd(bool registers_written)
+{
+	if (!s_field_show.IsProvisional())
+		return;
+
+	// Written after the packet: the field counts as one with register writes, once.
+	if (registers_written && !std::exchange(s_field_registers_written, true))
+		PerformanceMetrics::AddRegisterWrite();
+
+	GSState* const front = GSParseTarget();
+	bool registers_changed = std::memcmp(&s_registers_before, &s_registers, DISPLAY_REGISTERS_SIZE) != 0;
+	const bool amended = std::memcmp(&s_registers, front->m_regs, DISPLAY_REGISTERS_SIZE) != 0;
+	if (amended)
+	{
+		// Written in the vblank after the packet: the rectangles are worked out again from those before it, which
+		// keep the offsets of the field before.
+		front->PCRTCDisplays = s_displays_before;
+		SetDisplays(front);
+		registers_changed = std::memcmp(&s_registers_before, front->m_regs, DISPLAY_REGISTERS_SIZE) != 0;
+		SetRegisters(s_registers, *front->m_regs);
+	}
+	s_registers.CSR = front->m_regs->CSR;
+	const u32 field = (front->m_regs->CSR.U32[0] & 0x2000) ? 0 : 1;
+
+	GSFieldShow::Pages shown[2] = {};
+	const u32 count = GetShownPages(front, shown);
+	NoteUnflushedDraw();
+	if (s_field_show.OnRegisters(field, shown, count, registers_changed, amended, GetDisplayPSM(front)))
+	{
+		front->Flush(GSState::VSYNC);
+		if (s_field_show.IsDue())
+			ShowField();
+	}
 }
 
 int GSfreeze(FreezeAction mode, freezeData* data)

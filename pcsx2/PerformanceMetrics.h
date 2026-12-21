@@ -76,6 +76,8 @@ namespace PerformanceMetrics
 	void OnFrameShown();
 	/// Every vsync packet. GS thread.
 	void Update(bool gs_register_write, bool fb_blit);
+	/// The field of the last Update() had no register write then, and has one now: written after its packet. GS thread.
+	void AddRegisterWrite();
 	void OnGPUPresent(float gpu_time, u64 vs_invocations, u64 ps_invocations);
 
 	/// Logs the whole-session average framerate (frames since Clear() over
@@ -131,6 +133,10 @@ namespace PerformanceMetrics
 	void SetIOPThread(Threading::ThreadHandle thread);
 
 	u64 GetFrameNumber();
+#ifdef PCSX2_RECOMPILER_TESTS
+	/// The fields counted with a display register write, since the start.
+	u64 GetRegisterWriteFieldsForTest();
+#endif
 
 	InternalFPSMethod GetInternalFPSMethod();
 	bool IsInternalFPSValid();

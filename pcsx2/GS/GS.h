@@ -83,8 +83,12 @@ void GSgifTransfer3(u8* mem, u32 size);
 /// A vsync packet: the registers of the next scanout are in place. GSFinishField() comes first, while those of the
 /// field before still are, and shows that field if it was not shown yet (GSFieldShow.h).
 void GSFinishField();
-/// Returns whether the field was shown.
-bool GSvsync(u32 field, bool registers_written, bool may_wait);
+/// Returns whether the field no longer holds the EE back: it was shown, or it is provisional (sent by game data inside the
+/// vblank, and shown at GSVblankEnd(), with the registers the vblank handler leaves) and does not wait for a copy.
+bool GSvsync(u32 field, bool registers_written, bool may_wait, bool provisional);
+/// The vblank of a provisional field has ended and m_regs has its display registers and CSR. `registers_written`: the
+/// vblank handler wrote a display register after the packet.
+void GSVblankEnd(bool registers_written);
 /// The game swapped buffers after the last vsync packet, which did not have the new one.
 void GSLateSwap();
 /// The MTGS thread has run everything the EE sent.

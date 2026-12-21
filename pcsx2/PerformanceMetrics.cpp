@@ -353,10 +353,30 @@ void PerformanceMetrics::OnFrameShown()
 	s_unskipped_frames_since_last_update++;
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static u64 s_register_write_fields_for_test = 0;
+
+u64 PerformanceMetrics::GetRegisterWriteFieldsForTest()
+{
+	return s_register_write_fields_for_test;
+}
+#endif
+
+void PerformanceMetrics::AddRegisterWrite()
+{
+	s_gs_privileged_register_writes_since_last_update++;
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_register_write_fields_for_test++;
+#endif
+}
+
 void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
 {
 	s_frames_since_last_update++;
 	s_gs_privileged_register_writes_since_last_update += static_cast<u32>(gs_register_write);
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_register_write_fields_for_test += static_cast<u32>(gs_register_write);
+#endif
 	s_gs_framebuffer_blits_since_last_update += static_cast<u32>(fb_blit);
 	s_frame_number++;
 

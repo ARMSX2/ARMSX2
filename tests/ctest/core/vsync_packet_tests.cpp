@@ -15,6 +15,7 @@
 #include "GSPace.h"
 #include "IPU/IPU.h"
 #include "MTGS.h"
+#include "PerformanceMetrics.h"
 #include "VMManager.h"
 
 #include <gtest/gtest.h>
@@ -379,6 +380,7 @@ TEST_F(VsyncPacket, ALateSwapDoesNotHurryTheNextPacket)
 {
 	gsPostVsyncStart();
 	SendData();
+	gsVblankEnd();
 	Write(GS_DISPFB1, 0x80);
 
 	gsPostVsyncStart();
@@ -391,10 +393,12 @@ TEST_F(VsyncPacket, ALateSwapDoesNotHurryTheNextPacket)
 	EXPECT_EQ(ShownBuffers().first, 0x100u);
 }
 
-TEST_F(VsyncPacket, ASwapAfterThePacketIsInTheNextOne)
+// After the vblank, a swap is the next field's.
+TEST_F(VsyncPacket, ASwapAfterThePacketAndTheVblankIsInTheNextOne)
 {
 	MTGS::PostVsyncStart(true);
 	SendData();
+	MTGS::VblankEnd();
 	Write(GS_DISPFB1, 0x80);
 	SendData();
 	MTGS::WaitGS(false);
@@ -403,6 +407,120 @@ TEST_F(VsyncPacket, ASwapAfterThePacketIsInTheNextOne)
 	SendData();
 	MTGS::WaitGS(false);
 	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+// The EE can wait for the GS thread inside the vblank, for a readback, a full ring or the host. The GS thread does not
+// wait for the vblank's end, so nothing stalls, and the field still gets what the handler writes after the wait.
+TEST_F(VsyncPacket, AWaitInTheVblankLeavesTheFieldItsRegisters)
+{
+	gsPostVsyncStart();
+	Write(GS_PMODE, 2);
+	SendData();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
+	Write(GS_PMODE, 3);
+	Write(GS_DISPFB1, 0x80);
+	Write(GS_DISPFB2, 0x80);
+	gsVblankEnd();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
+	EXPECT_EQ(g_gs_renderer->m_regs->PMODE.EN1, 1u);
+}
+
+// The vblank handler turns a circuit off, clears a buffer, then swaps, all before the vblank ends. The scanout that
+// follows the vblank shows the swap; the transfer between the writes does not end the field's registers.
+TEST_F(VsyncPacket, ASwapInTheVblankAfterATransferIsInItsField)
+{
+	gsPostVsyncStart();
+	Write(GS_PMODE, 2);
+	SendData();
+	Write(GS_PMODE, 3);
+	Write(GS_DISPFB1, 0x80);
+	Write(GS_DISPFB2, 0x80);
+	gsVblankEnd();
+	MTGS::WaitGS(false);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
+	EXPECT_EQ(g_gs_renderer->m_regs->PMODE.EN1, 1u);
+}
+
+// The GS thread takes the registers of the vblank end at the first packet end after the EE got there, before the
+// command that brings them in order, which comes after everything the game sent in the vblank.
+TEST_F(VsyncPacket, TheVblankEndReachesTheFieldBeforeItsCommand)
+{
+	std::atomic<bool> gate{false};
+	MTGS::RunOnGSThread([&gate]() {
+		while (!gate.load(std::memory_order_acquire))
+			std::this_thread::yield();
+	});
+	gsPostVsyncStart();
+	Write(GS_PMODE, 2);
+	SendData();
+	u32 seen = 0;
+	MTGS::RunOnGSThread([&seen]() { seen = g_gs_renderer->m_regs->DISP[0].DISPFB.FBP; });
+	Write(GS_PMODE, 3);
+	Write(GS_DISPFB1, 0x80);
+	Write(GS_DISPFB2, 0x80);
+	gsVblankEnd();
+	gate.store(true, std::memory_order_release);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(seen, 0x80u);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+// A handler that sends its data and then writes PMODE: the field has a register write, as with the write before the data,
+// once, and the next field has none.
+TEST_F(VsyncPacket, AWriteAfterTheDataInTheVblankCountsForItsField)
+{
+	const auto fields_written = []() {
+		MTGS::WaitGS(false);
+		return PerformanceMetrics::GetRegisterWriteFieldsForTest();
+	};
+	const auto run_field = [](bool before, bool after) {
+		MTGS::PostVsyncStart(true);
+		if (before)
+			Write(GS_PMODE, 2);
+		SendData();
+		if (after)
+			Write(GS_PMODE, 3);
+		MTGS::VblankEnd();
+	};
+	for (const auto& [before, after] : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}, std::pair{false, false}})
+	{
+		SCOPED_TRACE(testing::Message() << before << after);
+		const u64 start = fields_written();
+		run_field(before, after);
+		EXPECT_EQ(fields_written() - start, (before || after) ? 1u : 0u);
+		run_field(false, false);
+		EXPECT_EQ(fields_written() - start, (before || after) ? 1u : 0u);
+	}
+}
+#endif
+
+// The GS thread is a field behind: the EE has ended the next vblank too before the GS thread reaches the first field's
+// packet. Each field still takes its own vblank end at its packet, not with its command.
+TEST_F(VsyncPacket, AGSThreadAFieldBehindTakesEachVblankEndBeforeItsCommand)
+{
+	std::atomic<bool> gate{false};
+	MTGS::RunOnGSThread([&gate]() {
+		while (!gate.load(std::memory_order_acquire))
+			std::this_thread::yield();
+	});
+	u32 seen[2] = {};
+	for (u32 i = 0; i < 2; i++)
+	{
+		gsPostVsyncStart();
+		Write(GS_PMODE, 2);
+		SendData();
+		MTGS::RunOnGSThread([&seen, i]() { seen[i] = g_gs_renderer->m_regs->DISP[0].DISPFB.FBP; });
+		Write(GS_PMODE, 3);
+		Write(GS_DISPFB1, i ? 0x100 : 0x80);
+		gsVblankEnd();
+	}
+	gate.store(true, std::memory_order_release);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(seen[0], 0x80u);
+	EXPECT_EQ(seen[1], 0x100u);
 }
 
 TEST_F(VsyncPacket, ReportsARegisterWriteOnce)
@@ -455,12 +573,18 @@ TEST_F(VsyncPacket, HasTheFieldOfTheNextScanout)
 }
 
 // A packet that goes before the game's swap has the picture of the field before. Where a buffer holds a single field, it
-// keeps the FIELD it was drawn for.
+// keeps the FIELD it was drawn for. A swap after the packet but inside the vblank is the field's own.
 TEST_F(VsyncPacket, APictureOfASingleFieldKeepsItsField)
 {
 	const auto field = []() { return (GSCSRr >> 13) & 1; };
 	u32 buffer = 0x10;
-	const auto run_field = [&](bool swap_first, bool csr_first, bool swaps = true) {
+	enum class Swap
+	{
+		BeforeData,
+		InTheVblank,
+		Late,
+	};
+	const auto run_field = [&](Swap swap, bool csr_first, bool swaps = true) {
 		SetFieldSwapDueForTest(true);
 		MTGS::PostVsyncStart(true);
 		if (csr_first)
@@ -470,13 +594,19 @@ TEST_F(VsyncPacket, APictureOfASingleFieldKeepsItsField)
 		}
 		if (swaps)
 			buffer ^= 0x90;
-		if (swap_first)
+		if (swap == Swap::BeforeData)
 			Write(GS_DISPFB1, buffer);
 		SendData();
-		if (!swap_first)
+		if (swap == Swap::Late)
+			MTGS::VblankEnd();
+		if (swap != Swap::BeforeData)
 			Write(GS_DISPFB1, buffer);
 		if (!csr_first)
+		{
 			CSRreg.SwapField();
+			SetFieldSwapDueForTest(false);
+		}
+		MTGS::VblankEnd();
 		MTGS::WaitGS(false);
 		return static_cast<u32>(g_gs_renderer->m_regs->CSR.U32[0] >> 13) & 1;
 	};
@@ -488,24 +618,40 @@ TEST_F(VsyncPacket, APictureOfASingleFieldKeepsItsField)
 		SCOPED_TRACE(csr_first);
 		*(u32*)PS2GS_BASE(GS_SMODE2) = 3; // interlaced, a field in each buffer
 		u32 before = field();
-		EXPECT_EQ(run_field(true, csr_first), before ^ 1);
-		run_field(false, csr_first); // the first swap that is late is not foreseen
+		EXPECT_EQ(run_field(Swap::BeforeData, csr_first), before ^ 1);
+		run_field(Swap::Late, csr_first); // the first swap that is late is not foreseen
 		for (int i = 0; i < 4; i++)
 		{
 			before = field();
-			EXPECT_EQ(run_field(false, csr_first), before) << i;
+			EXPECT_EQ(run_field(Swap::Late, csr_first), before) << i;
 		}
 		before = field();
-		EXPECT_EQ(run_field(true, csr_first), before ^ 1);
+		EXPECT_EQ(run_field(Swap::BeforeData, csr_first), before ^ 1);
 
 		// One late swap and none after it, as when a game starts to copy: that one picture, and no other.
-		run_field(false, csr_first);
+		run_field(Swap::Late, csr_first);
 		before = field();
-		EXPECT_EQ(run_field(false, csr_first, false), before);
+		EXPECT_EQ(run_field(Swap::Late, csr_first, false), before);
 		for (int i = 0; i < 4; i++)
 		{
 			before = field();
-			EXPECT_EQ(run_field(false, csr_first, false), before ^ 1) << i;
+			EXPECT_EQ(run_field(Swap::Late, csr_first, false), before ^ 1) << i;
+		}
+
+		// Swaps written after the data but inside the vblank: each picture is shown in its field, as a swap before the data.
+		for (int i = 0; i < 4; i++)
+		{
+			before = field();
+			EXPECT_EQ(run_field(Swap::InTheVblank, csr_first), before ^ 1) << i;
+		}
+
+		// The same right after a late swap: the packet went before the swap, with the FIELD of a late one, and the
+		// vblank end puts it right.
+		run_field(Swap::Late, csr_first);
+		for (int i = 0; i < 2; i++)
+		{
+			before = field();
+			EXPECT_EQ(run_field(Swap::InTheVblank, csr_first), before ^ 1) << i;
 		}
 
 		// Both fields in each buffer: any FIELD goes with any of them, and it alternates.
@@ -513,7 +659,7 @@ TEST_F(VsyncPacket, APictureOfASingleFieldKeepsItsField)
 		for (int i = 0; i < 4; i++)
 		{
 			before = field();
-			EXPECT_EQ(run_field(false, csr_first), before ^ 1) << i;
+			EXPECT_EQ(run_field(Swap::Late, csr_first), before ^ 1) << i;
 		}
 	}
 	SetFieldSwapDueForTest(false);
@@ -582,6 +728,85 @@ TEST_F(VsyncPacket, CountsUntilTheCopyIsShown)
 		field(true, count, false);
 		EXPECT_EQ(count[0], 0) << i;
 	}
+}
+
+// The last draw of the picture before is still in the vertex buffer when a copying game's field starts. It is not the
+// field's own, and the end of the first GIF packet says nothing. Still there at the end of the second, it tells that no
+// copy has come, and the field gives up its place in the queue.
+TEST_F(VsyncPacket, ADrawFromBeforeThePacketFreesTheQueueAtTheSecondPacketEnd)
+{
+	Write(GS_DISPFB1, 10 << 9); // 640 pixels wide, 32 bits
+	Write(GS_DISPFB2, 10 << 9);
+	const u64 display = (2559ull << 32) | (447ull << 44) | (3ull << 23);
+	gsWrite64_page_00(GS_DISPLAY1, display);
+	gsWrite64_page_00(GS_DISPLAY2, display);
+	EmuConfig.GS.VsyncQueueSize = 2;
+
+	// GS thread: a GIF packet with a sprite over the whole buffer, which stays in the vertex buffer until another draw.
+	const auto draw = [](u32 fbp) {
+		GIFReg frame = {}, scissor = {}, test = {}, zbuf = {}, mode = {}, prim = {}, corner = {};
+		frame.FRAME.FBP = fbp;
+		frame.FRAME.FBW = 10;
+		scissor.SCISSOR.SCAX1 = 639;
+		scissor.SCISSOR.SCAY1 = 447;
+		test.TEST.ZTE = 1;
+		test.TEST.ZTST = ZTST_ALWAYS;
+		zbuf.ZBUF.ZMSK = 1;
+		mode.PRMODECONT.AC = 1;
+		prim.PRIM.PRIM = GS_SPRITE;
+		corner.XYZ.X = 640 << 4;
+		corner.XYZ.Y = 448 << 4;
+		const std::pair<u8, u64> regs[] = {{GIF_A_D_REG_FRAME_1, frame.U64}, {GIF_A_D_REG_SCISSOR_1, scissor.U64},
+			{GIF_A_D_REG_TEST_1, test.U64}, {GIF_A_D_REG_ZBUF_1, zbuf.U64}, {GIF_A_D_REG_XYOFFSET_1, 0},
+			{GIF_A_D_REG_PRMODECONT, mode.U64}, {GIF_A_D_REG_PRIM, prim.U64}, {GIF_A_D_REG_XYZ2, 0},
+			{GIF_A_D_REG_XYZ2, corner.U64}};
+		alignas(16) GIFPackedReg packet[1 + std::size(regs)] = {};
+		GIFTag tag = {};
+		tag.NLOOP = static_cast<u32>(std::size(regs));
+		tag.EOP = 1;
+		tag.FLG = GIF_FLG_PACKED;
+		tag.NREG = 1;
+		tag.REGS = GIF_REG_A_D;
+		std::memcpy(&packet[0], &tag, sizeof(tag));
+		for (size_t i = 0; i < std::size(regs); i++)
+		{
+			packet[1 + i].A_D.ADDR = regs[i].first;
+			packet[1 + i].A_D.DATA = regs[i].second;
+		}
+		GSgifTransfer(reinterpret_cast<const u8*>(packet), static_cast<u32>(std::size(packet)));
+		GSPacketEnd();
+	};
+
+	// A game that draws into the buffer on show: its fields wait for a copy.
+	for (int i = 0; i < 2; i++)
+	{
+		MTGS::PostVsyncStart(true);
+		SendData();
+		MTGS::RunOnGSThread([&draw]() { draw(0); });
+		MTGS::WaitGS(false);
+	}
+
+	// Keep the ring from draining before all of the field is in it: a drained ring frees the queue too.
+	std::atomic<bool> gate{false};
+	MTGS::RunOnGSThread([&gate]() {
+		while (!gate.load(std::memory_order_acquire))
+			std::this_thread::yield();
+	});
+	int counts[2] = {-1, -1};
+	bool pending = false;
+	MTGS::RunOnGSThread([&draw]() { draw(140); });
+	MTGS::PostVsyncStart(true);
+	for (int& count : counts)
+	{
+		SendData();
+		MTGS::RunOnGSThread([&count]() { count = MTGS::GetCurrentVsyncQueueSize(); });
+	}
+	MTGS::RunOnGSThread([&pending]() { pending = g_gs_renderer->HasPendingDraw(); });
+	gate.store(true, std::memory_order_release);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(counts[0], 1);
+	EXPECT_EQ(counts[1], 0);
+	EXPECT_TRUE(pending);
 }
 
 // The EE stops at a vblank while `size` packets are unfinished, the one that waits included.
