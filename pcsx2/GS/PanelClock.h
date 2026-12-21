@@ -159,6 +159,63 @@ namespace PanelSync
 		int since = 600, seen = 0, timeout = 0, leaves = 0, steady = 0;
 	};
 
+	// The rate the lock achieves, as a ratio to the game's own, for the audio and the speed readout: 1.0 while it
+	// does not follow; from the field it starts, the field over the clock's period; then, each second of fields, the
+	// fields over the time between the limiter's releases of them, between 1.0 and the panel's rate. A stall (a field
+	// of two fields' work or more: a shader compile) is left out of the second, so that it changes nothing; a field
+	// late for any other reason is the game's own rate, and counts. A game that lags behind the panel shows its own
+	// rate there until the lock leaves.
+	struct Achieved
+	{
+		using Ns = std::int64_t;
+		static constexpr int Window = 60;
+		float ratio = 1.0f;
+
+		// One field: whether the lock follows the panel's rate, when the limiter lets the field's vblank start
+		// (its deadline, or later when the game is late), the clock's period (0 while it trains), whether the field
+		// was a stall. True when the ratio changed.
+		bool field(bool in, Ns release, Ns measured, Ns length, bool stall = false)
+		{
+			period = measured > 0 ? measured : period;
+			if (!in || period <= 0)
+			{
+				fields = 0;
+				return Set(1.0f);
+			}
+			const double panel = static_cast<double>(length) / period;
+			const Ns interval = release - last;
+			last = release;
+			if (!fields++)
+			{
+				span = counted = 0;
+				return ratio == 1.0f && Set(static_cast<float>(panel));
+			}
+			if (stall || interval <= 0)
+				return false;
+			span += interval;
+			if (++counted < Window)
+				return false;
+			const double achieved = static_cast<double>(counted) * length / span;
+			span = counted = 0;
+			return Set(static_cast<float>(std::clamp(achieved, std::min(1.0, panel), std::max(1.0, panel))));
+		}
+
+		// The next second starts afresh: the time to here was not the game's.
+		void restart() { fields = 0; }
+
+	private:
+		bool Set(float next)
+		{
+			if (std::abs(next - ratio) < 0.0001f)
+				return false;
+			ratio = next;
+			return true;
+		}
+
+		Ns last = 0, span = 0, period = 0;
+		int fields = 0, counted = 0;
+	};
+
 	// All timestamps and intervals use the monotonic clock in nanoseconds.
 	struct PanelClock
 	{

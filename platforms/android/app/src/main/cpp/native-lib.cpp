@@ -1302,6 +1302,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPanelReport(JNIEnv *env, jclass) {
     w.KeyUInt("images", PanelSync::record.images.load(std::memory_order_relaxed));
     w.KeyInt("vsync_period_ns", PanelSync::record.period.load(std::memory_order_relaxed));
     w.KeyInt("android_period_ns", PanelSync::record.mode.load(std::memory_order_relaxed));
+    // The game's speed against its own rate while the lock follows the panel.
+    w.KeyDouble("followed_rate", PanelSync::followed_rate.load(std::memory_order_relaxed));
     w.Key("changes");
     w.BeginArray();
     for (size_t i = 0; i < snap.count; i++) {

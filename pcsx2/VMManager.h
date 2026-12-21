@@ -272,6 +272,11 @@ namespace VMManager
 	/// Returns the target speed, based on the limiter mode.
 	float GetTargetSpeed();
 
+	/// The game's speed against its own while the Android panel lock runs it at the panel's rate, 1.0 otherwise.
+	/// Full speed is the target speed times this: a reader that judges whether the game reaches full speed divides
+	/// by it. Any thread.
+	float GetFollowedRate();
+
 	/// Ensures the target speed reflects the current configuration. Call if you change anything in
 	/// EmuConfig.EmulationSpeed without going through the usual config apply.
 	void UpdateTargetSpeed();

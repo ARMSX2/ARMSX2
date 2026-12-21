@@ -443,18 +443,22 @@ TEST(PanelFollowModel, APanelThatTurnsSlowIsStillFollowed)
 namespace
 {
 	// The frame limiter as Throttle runs it over a game that needs `work` a field, nine tenths of it before the
-	// vblank, with the lock's pieces as Adjust calls them, on an exact vsync grid.
+	// vblank, with the lock's pieces as Adjust calls them, on an exact vsync grid. The sound the game makes (a field
+	// of its own time a field, resampled by the published rate) against the real time the device plays it in.
 	struct LimiterModel
 	{
 		using Ns = PanelClock::Ns;
 		static constexpr Ns field = 16683333;
 		PanelRate rate;
 		PanelClock clock;
+		Achieved achieved;
 		// Dynamic Pacing's processor-late vote (work_delta of a millisecond or more at a vsync start), field by field.
 		WorkClock work_clock;
 		std::vector<bool> votes;
 		Ns now = 1000000000, start = now, vblank = 0;
+		double made = 0, played = 0;
 		int entries = 0, exits = 0, late = 0;
+		float entered = 1.0f;
 		bool on = false, followed = false, lock = true;
 		// Work a field while the lock follows, when not 0: a game bound by the GS or the GPU, whose time the limiter
 		// sees only once the MTGS queue is full.
@@ -473,6 +477,7 @@ namespace
 			{
 				const Ns even = following_work && on ? following_work : work;
 				const Ns w = every && i % every == every / 2 ? odd : pair ? (i % 2 ? pair : 2 * even - pair) : even;
+				const Ns begin = now;
 				now += w * 9 / 10;
 				const Ns target = start + field * 9 / 10;
 				const Ns shift = clock.step(period, now, now - now % period, target, field);
@@ -489,6 +494,9 @@ namespace
 					work_clock.reset();
 				votes.push_back(work_clock.sample(true, w * 9 / 10, field, now - (start + field * 9 / 10), followed ? shift : 0) >= 1000000);
 				const Ns release = std::max(now, start + field * 9 / 10);
+				achieved.field(in, release, clock.measured, field, w >= 2 * field);
+				if (in && !on)
+					entered = achieved.ratio;
 				entries += in && !on;
 				exits += on && !in;
 				on = in;
@@ -504,14 +512,19 @@ namespace
 					now = std::max(now, start + field);
 					start += field;
 				}
+				made += field / achieved.ratio;
+				played += now - begin;
 			}
 		}
+
+		// Sound made less sound played, ms.
+		double Drift() const { return (made - played) / 1e6; }
 	};
 
 	constexpr LimiterModel::Ns fast = 16432900; // 60.85 Hz
 }
 
-TEST(PanelLagModel, AGameThatFallsBehindThePanelLeavesIt)
+TEST(PanelLagModel, AGameThatFallsBehindThePanelLeavesItAndItsSoundKeepsUp)
 {
 	LimiterModel model;
 	model.Run(fast, 15500000, 600);
@@ -524,17 +537,31 @@ TEST(PanelLagModel, AGameThatFallsBehindThePanelLeavesIt)
 	EXPECT_EQ(model.exits, 1);
 	// It leaves on the second field a whole field late.
 	EXPECT_LE(model.late, 2);
+	EXPECT_EQ(model.achieved.ratio, 1.0f);
+	// Sound made and sound played agree to 10 ms over the minute, and not at all by chance at its end.
+	EXPECT_LT(std::abs(model.Drift()), 10.0) << model.Drift();
+	const double drift = model.Drift();
+	model.Run(fast, 16600000, 600);
+	EXPECT_NEAR(model.Drift(), drift, 0.1);
 }
 
-TEST(PanelLagModel, AGameWithRoomFollowsThePanel)
+TEST(PanelLagModel, AGameWithRoomFollowsThePanelAndItsRateIsPublishedAtOnce)
 {
 	for (const LimiterModel::Ns period : {fast, LimiterModel::Ns{16641704}})
 	{
 		LimiterModel model;
-		model.Run(period, 15500000, 3600);
+		model.Run(period, 15500000, 1800);
+		// Entering moves the phase onto the vsync once, by up to half a refresh; after that nothing drifts.
+		const double drift = model.Drift();
+		EXPECT_LT(std::abs(drift), 8.5) << period;
+		model.Run(period, 15500000, 1800);
+		EXPECT_NEAR(model.Drift(), drift, 0.5) << period;
 		EXPECT_EQ(model.entries, 1) << period;
 		EXPECT_EQ(model.exits, 0) << period;
 		EXPECT_EQ(model.late, 0) << period;
+		const double panel = static_cast<double>(LimiterModel::field) / period;
+		EXPECT_NEAR(model.entered, panel, panel * 0.0005) << period;
+		EXPECT_NEAR(model.achieved.ratio, panel, panel * 0.0005) << period;
 	}
 }
 
@@ -546,6 +573,7 @@ TEST(PanelLagModel, AGameThatCannotHoldThePanelsRateNeverFollowsIt)
 	EXPECT_EQ(model.entries, 0);
 	EXPECT_EQ(model.rate.why, Reason::Slow);
 	EXPECT_EQ(model.late, 0);
+	EXPECT_LT(std::abs(model.Drift()), 0.1);
 }
 
 TEST(PanelLagModel, AGameBoundByTheGsNeverEntersAFasterPanel)
@@ -560,6 +588,7 @@ TEST(PanelLagModel, AGameBoundByTheGsNeverEntersAFasterPanel)
 	EXPECT_EQ(model.entries, 0);
 	EXPECT_EQ(model.rate.why, Reason::Slow);
 	EXPECT_EQ(model.late, 0);
+	EXPECT_LT(std::abs(model.Drift()), 0.1);
 }
 
 TEST(PanelLagModel, AGameNearTheBarWhoseGsWindowsVaryKeepsFollowing)
@@ -663,6 +692,7 @@ TEST(PanelLagModel, AGameWhoseWorkComesInPairsFallsBehindAndLeaves)
 	EXPECT_FALSE(model.on);
 	EXPECT_EQ(model.exits, 1);
 	EXPECT_LE(model.late, 3);
+	EXPECT_LT(std::abs(model.Drift()), 20.0) << model.Drift();
 }
 
 TEST(PanelLagModel, AGameBoundByTheGsLeavesThoughItsLatenessAlternates)
@@ -703,6 +733,7 @@ TEST(PanelLagModel, AGameNearTheLineEntersAtMostOnceInTenSeconds)
 	}
 	EXPECT_GE(model.entries, 1);
 	EXPECT_LE(model.entries, 7);
+	EXPECT_LT(std::abs(model.Drift()), 30.0) << model.Drift();
 }
 
 TEST(PanelLagModel, AGameThatShowsRoomItDoesNotHaveBacksOff)
@@ -715,6 +746,7 @@ TEST(PanelLagModel, AGameThatShowsRoomItDoesNotHaveBacksOff)
 	EXPECT_GE(model.entries, 3);
 	EXPECT_LE(model.entries, 6);
 	EXPECT_LE(model.late, 2 * model.entries);
+	EXPECT_LT(std::abs(model.Drift()), 50.0) << model.Drift();
 }
 
 TEST(PanelLagModel, APanelSlowerThanTheGameHasTheSameBarToEnter)
@@ -725,6 +757,7 @@ TEST(PanelLagModel, APanelSlowerThanTheGameHasTheSameBarToEnter)
 	model.Run(16807000, 16807000 - LimiterModel::field / 50, 1200);
 	EXPECT_EQ(model.entries, 1);
 	EXPECT_EQ(model.exits, 0);
+	EXPECT_NEAR(model.achieved.ratio, static_cast<double>(LimiterModel::field) / 16807000, 0.0005);
 	LimiterModel full;
 	full.Run(16807000, LimiterModel::field, 1200);
 	EXPECT_EQ(full.entries, 0);
@@ -809,4 +842,61 @@ TEST(PanelRate, ASceneAtHalfSpeedLeavesWithinThreeSecondsThoughTheClockReadsSome
 	EXPECT_FALSE(model.rate.following());
 	EXPECT_LE(time, 3000000000);
 	EXPECT_EQ(model.rate.why, Reason::FellBehind);
+}
+
+TEST(PanelAchieved, IsOneWithoutTheLockAndKeepsItsRateOverAStall)
+{
+	Achieved achieved;
+	constexpr Achieved::Ns field = 16683333;
+	EXPECT_FALSE(achieved.field(false, 1000, fast, field));
+	EXPECT_EQ(achieved.ratio, 1.0f);
+	// From the first followed field, the panel's rate.
+	Achieved::Ns release = 1000000000;
+	EXPECT_TRUE(achieved.field(true, release, fast, field));
+	const float panel = achieved.ratio;
+	EXPECT_NEAR(panel, static_cast<double>(field) / fast, 0.0001);
+	// A second with a stall of a second in it keeps it; so does a clock that trains again (period 0).
+	for (int i = 0; i < Achieved::Window; i++)
+		achieved.field(true, release += (i == 30 ? 1000000000 : fast), i < 10 ? 0 : fast, field, i == 30);
+	EXPECT_EQ(achieved.ratio, panel);
+	// Seconds at the game's own rate while it follows: 1.0, never below.
+	for (int i = 0; i < 3 * Achieved::Window; i++)
+		achieved.field(true, release += field + 300000, fast, field);
+	EXPECT_EQ(achieved.ratio, 1.0f);
+	achieved.field(false, release, fast, field);
+	EXPECT_EQ(achieved.ratio, 1.0f);
+}
+
+TEST(PanelAchieved, KeepsThePanelsRateOverStallsOfOneAndThreeFields)
+{
+	// A field that took one or three fields more (a shader compile) while the game otherwise keeps the panel's rate:
+	// the second that holds it still reads the panel's rate.
+	for (const int stall : {1, 3})
+	{
+		Achieved achieved;
+		constexpr Achieved::Ns field = 16683333;
+		Achieved::Ns release = 1000000000;
+		achieved.field(true, release, fast, field);
+		const float panel = achieved.ratio;
+		int changes = 0;
+		for (int i = 0; i < 4 * Achieved::Window; i++)
+			changes += achieved.field(true, release += fast + (i == Achieved::Window + 20 ? stall * field : 0), fast, field,
+				i == Achieved::Window + 20);
+		EXPECT_EQ(changes, 0) << stall;
+		EXPECT_NEAR(achieved.ratio, panel, 0.0002) << stall;
+	}
+}
+
+TEST(PanelAchieved, ShowsAGameThatLosesAFieldEverySecondWhileItFollows)
+{
+	// A game that keeps the panel's rate but for one field a second a whole field late (a field of ordinary work,
+	// not a stall): it plays 60 fields in 60 refreshes and a field, under its own rate, and the published rate says
+	// 1.0 after a second, not the panel's.
+	Achieved achieved;
+	constexpr Achieved::Ns field = 16683333;
+	Achieved::Ns release = 1000000000;
+	achieved.field(true, release, fast, field);
+	for (int i = 0; i < 3 * Achieved::Window; i++)
+		achieved.field(true, release += fast + (i % Achieved::Window == 30 ? field : 0), fast, field);
+	EXPECT_EQ(achieved.ratio, 1.0f);
 }

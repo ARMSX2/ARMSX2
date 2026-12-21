@@ -115,6 +115,7 @@
 #include <unistd.h>
 #endif
 
+#include "GS/PanelSync.h"
 #include "GS/PanelWorkClock.h"
 #ifdef __ANDROID__
 #include "GS/PanelClock.h"
@@ -428,6 +429,7 @@ namespace PanelSync
 		bool followed = false;
 		PanelRate rate;
 		PanelClock clock;
+		Achieved achieved;
 	};
 
 	static thread_local Beat beat;
@@ -469,8 +471,10 @@ namespace PanelSync
 			beat.rate = {};
 		else
 			beat.rate.stop();
+		beat.achieved = {};
 		beat.vblank = 0;
 		beat.followed = false;
+		followed_rate.store(1.0f, std::memory_order_relaxed);
 		if (beat.owner)
 		{
 			AChoreographer* owner = beat.owner;
@@ -557,10 +561,11 @@ namespace PanelSync
 		record.Note(change, Now());
 	}
 
-	// After a pause or a limiter reset: fresh timing, the same verdict. A state load is a new scene too.
+	// After a pause or a limiter reset: fresh timing, the same verdict and rate. A state load is a new scene too.
 	static void Restart(bool scene = false)
 	{
 		beat.rate.retrain(scene);
+		beat.achieved.restart();
 		beat.clock = {};
 		s_work_clock.reset();
 		beat.stamp = beat.vblank = 0;
@@ -608,6 +613,8 @@ namespace PanelSync
 		const bool in = beat.rate.track(work, gs, now - target - applied, beat.clock.restarted == Restart::Late, beat.clock.measured, field);
 		const bool followed = in && beat.clock.commit(applied);
 		const bool was = std::exchange(beat.followed, followed);
+		if (beat.achieved.field(in, std::max(now, target + (followed ? applied : 0)), beat.clock.measured, field, work >= 2 * field))
+			followed_rate.store(beat.achieved.ratio, std::memory_order_relaxed);
 		if (!followed)
 		{
 			// Fresh lateness for Dynamic Pacing while the clock trains, and once when the lock leaves.
@@ -627,7 +634,7 @@ void VMManager::SetState(VMState state)
 	const VMState old_state = s_state.load(std::memory_order_acquire);
 	pxAssert(state != VMState::Initializing && state != VMState::Shutdown);
 #ifdef __ANDROID__
-	// A pause keeps the verdict; the resume restarts the timing through ResetFrameLimiter().
+	// A pause keeps the followed rate; the resume restarts the timing through ResetFrameLimiter().
 	if (state != VMState::Running && state != VMState::Paused)
 		PanelSync::Stop(true);
 #endif
@@ -3758,6 +3765,11 @@ void VMManager::UpdateTargetSpeed()
 
 	// Let pacing finish its old completion signals before queuing a possible swapchain change.
 	UpdateLimiterGraphics(old_target_speed != s_target_speed);
+}
+
+float VMManager::GetFollowedRate()
+{
+	return PanelSync::followed_rate.load(std::memory_order_relaxed);
 }
 
 bool VMManager::IsTargetSpeedAdjustedToHost()

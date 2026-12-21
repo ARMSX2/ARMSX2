@@ -71,4 +71,7 @@ namespace PanelSync
 	inline std::atomic<float> display_rate{0.0f};
 	// The guest field rate, published by the frame limiter for readers on other threads.
 	inline std::atomic<float> guest_rate{0.0f};
+	// The game's speed while the lock follows the panel's rate, as a ratio to its own rate; 1.0
+	// otherwise. Published by the frame limiter for the audio and the speed readout.
+	inline std::atomic<float> followed_rate{1.0f};
 }
