@@ -2257,6 +2257,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// without going through BeginPresent at all, so a flag left set by the last real frame
 		// would tell frame generation that a cleared image was fresh game output.
 		const bool has_new_frame = std::exchange(m_present_has_new_frame, false);
+		const bool has_new_picture = std::exchange(m_present_has_new_picture, false);
 
 		// Frame generation replaces this present entirely: it consumes the rendering-finished
 		// semaphore for its own copy, then presents the interpolated frames and the real one in
@@ -2270,7 +2271,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			return;
 		}
 
-		WaitForPresentBefore();
+		WaitForPresentBefore(has_new_picture);
 		if (m_last_submit_failed)
 			return;
 
@@ -2322,18 +2323,30 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	}
 }
 
-void GSDeviceVK::WaitForPresentBefore()
+void GSDeviceVK::WaitForPresentBefore(bool new_picture)
 {
-	ScanForCommandBufferCompletion();
-	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
-	const bool unfinished = before > m_completed_fence_counter;
-	// An earlier chain wait can have completed the previous present.
-	const bool found_behind = std::exchange(m_chain_found_behind, false);
-	m_unfinished_presents = (m_unfinished_presents << 1) | ((unfinished || found_behind) ? 1u : 0u);
+	// A present of the same picture again (a game that draws every second field and changes a display register on every
+	// field) comes right after its picture and always finds it unfinished. Counted, it would make a GPU that finishes
+	// each picture within the game's two fields look behind, and the GS thread would wait for every picture before it
+	// draws the next one, taking turns with the GPU.
+	bool unfinished = false;
+	bool found_behind = false;
+	if (new_picture)
+	{
+		ScanForCommandBufferCompletion();
+		unfinished = m_last_present_fence_counter > m_completed_fence_counter;
+		// An earlier chain wait can have completed the previous present.
+		found_behind = std::exchange(m_chain_found_behind, false);
+	}
+	const PresentJudgement judgement = JudgePresent(m_unfinished_presents, new_picture, unfinished, found_behind);
+	if (!judgement.counts)
+		return;
 
+	m_unfinished_presents = judgement.unfinished_presents;
+	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
 	// Not a GSPerfMon::GpuBlockingWaits, like the ring's wait in ActivateCommandBuffer, which it comes ahead of: the GPU
 	// keeps the frame just submitted to work on.
-	if (unfinished && IsGPUBehind(m_unfinished_presents))
+	if (judgement.waits)
 		WaitForSubmission(before);
 }
 

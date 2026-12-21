@@ -1802,6 +1802,7 @@ protected:
 	GSVSyncMode m_vsync_mode = GSVSyncMode::Disabled;
 	bool m_allow_present_throttle = false;
 	bool m_present_has_new_frame = false;
+	bool m_present_has_new_picture = false;
 	struct PresentGeometry
 	{
 		GSVector4i src_rect = GSVector4i::zero(); ///< the game's visible area in GetCurrent(), texture pixels
@@ -2162,6 +2163,7 @@ public:
 		// Assume nothing until the frame is actually composited. Several presents legitimately
 		// carry no new game output — see NotePresentHasNewFrame.
 		m_present_has_new_frame = false;
+		m_present_has_new_picture = false;
 		m_present_geometry = {};
 		return DoBeginPresent(frame_skip);
 	}
@@ -2175,6 +2177,11 @@ public:
 	/// goes through PresentCurrentFrame, which draws the same image again. Neither does a blank,
 	/// a skipped duplicate, or a boot screen with no GS output yet.
 	void NotePresentHasNewFrame() { m_present_has_new_frame = true; }
+
+	/// Record that the present being built shows a picture the game drew since the last present. A field that only
+	/// changes the display registers (a game that draws every second field and changes PMODE on every field) presents the
+	/// picture before again and does not set this, though it does set NotePresentHasNewFrame.
+	void NotePresentHasNewPicture() { m_present_has_new_picture = true; }
 
 	/// How that frame was drawn, recorded with NotePresentHasNewFrame, for frame generation on the
 	/// game's own image: it repeats exactly this scaled blit for each generated frame, so it only

@@ -1097,6 +1097,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 	const u32 field = show.field;
 	const bool idle_frame = IsIdleFrame();
 	m_new_picture |= show.new_picture;
+	m_picture_since_present |= show.new_picture;
 
 	bool skip_frame = false;
 	if (GSConfig.SkipDuplicateFrames)
@@ -1415,6 +1416,9 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 
 		if (BeginPresentFrame(false))
 		{
+			if (std::exchange(m_picture_since_present, false))
+				g_gs_device->NotePresentHasNewPicture();
+
 			if (current && !blank_frame)
 			{
 				const u64 current_time = Common::Timer::GetCurrentValue();
