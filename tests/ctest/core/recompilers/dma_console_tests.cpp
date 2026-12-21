@@ -23,6 +23,7 @@
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "SaveState.h"
 #include "VMManager.h"
 #include "VUmicro.h"
 #include "Vif.h"
@@ -86,6 +87,7 @@ protected:
 		m_vif1 = vif1;
 		m_vif1_cycles = g_vif1Cycles;
 		m_gif = gif;
+		m_oph = EmuConfig.Gamefixes.OPHFlagHack;
 		m_vpuStat = VU0.VI[REG_VPU_STAT].UL;
 		m_eesCycle = EEsCycle;
 		m_eeoCycle = EEoCycle;
@@ -148,6 +150,7 @@ protected:
 		gifUnit.Reset();
 		gif_fifo.init();
 		gif = m_gif;
+		EmuConfig.Gamefixes.OPHFlagHack = m_oph;
 		vif1 = m_vif1;
 		g_vif1Cycles = m_vif1_cycles;
 		resetNewVif(1);
@@ -311,6 +314,7 @@ private:
 	vifStruct m_vif1{};
 	u32 m_vif1_cycles = 0;
 	gifStruct m_gif{};
+	bool m_oph = false;
 	u32 m_vpuStat = 0;
 	s32 m_eesCycle = 0;
 	u64 m_eeoCycle = 0;
@@ -321,6 +325,68 @@ private:
 	bool m_vu1Instant = false;
 	VMState m_vmState = VMState::Shutdown;
 };
+
+// The OPH game fix synthesizes a six-read sequence, independent of the
+// transfer tests below. Its next register value is part of the saved state.
+class GifDmaState final : public SaveStateBase
+{
+public:
+	GifDmaState(VmStateBuffer& buffer, bool saving)
+		: SaveStateBase(buffer)
+		, m_saving(saving)
+	{
+	}
+
+	using SaveStateBase::gifDmaFreeze;
+	bool IsSaving() const override { return m_saving; }
+
+	void FreezeMem(void* data, int size) override
+	{
+		PrepBlock(size);
+		ASSERT_TRUE(IsOkay());
+		if (IsSaving())
+			std::memcpy(m_memory.data() + m_idx, data, size);
+		else
+			std::memcpy(data, m_memory.data() + m_idx, size);
+		m_idx += size;
+	}
+
+private:
+	bool m_saving;
+};
+
+TEST_F(DmaConsole, GifStatRestoresOphSequence)
+{
+	EmuConfig.Gamefixes.OPHFlagHack = true;
+	EXPECT_EQ(memRead32(GIF_STAT), 0u);
+	SaveStateBase::VmStateBuffer block;
+	ASSERT_TRUE(GifDmaState(block, true).gifDmaFreeze());
+	ASSERT_EQ(block.size(), 32 + 28 + sizeof(GIF_Fifo));
+
+	for (unsigned pass = 0; pass < 2; pass++)
+	{
+		EXPECT_EQ(memRead32(GIF_STAT), 0x600u);
+		ASSERT_TRUE(GifDmaState(block, false).gifDmaFreeze());
+		for (u32 expected : {0x600u, 0u, 0xa00u, 0u, 0xe00u, 0u})
+			EXPECT_EQ(memRead32(GIF_STAT), expected);
+	}
+}
+
+TEST_F(DmaConsole, GifStatStartsOphSequenceOnResetAndLegacyLoad)
+{
+	EmuConfig.Gamefixes.OPHFlagHack = true;
+	EXPECT_EQ(memRead32(GIF_STAT), 0u);
+	SaveStateBase::VmStateBuffer block;
+	ASSERT_TRUE(GifDmaState(block, true).gifDmaFreeze());
+	ASSERT_EQ(block.size(), 32 + 28 + sizeof(GIF_Fifo));
+
+	// The old GIFdma format left the last three bytes of gifStruct as padding.
+	std::memset(block.data() + 32 + 25, 0, 3);
+	ASSERT_TRUE(GifDmaState(block, false).gifDmaFreeze());
+	EXPECT_EQ(memRead32(GIF_STAT), 0u);
+	gif_fifo.init();
+	EXPECT_EQ(memRead32(GIF_STAT), 0u);
+}
 
 std::string Hex(u32 v)
 {

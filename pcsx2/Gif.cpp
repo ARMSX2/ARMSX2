@@ -78,6 +78,7 @@ void GIF_Fifo::init()
 	gif.gscycles = 0;
 	gif.prevcycles = 0;
 	gif.mfifocycles = 0;
+	gif.ophReadPhase = 1;
 }
 
 
@@ -798,7 +799,16 @@ bool SaveStateBase::gifDmaFreeze()
 	if (!FreezeTag("GIFdma"))
 		return false;
 
+	// Older states stored padding in the last three bytes. Only resume a
+	// tagged phase, otherwise start the same sequence as a hardware reset.
+	static_assert(sizeof(gifStruct) == 28 && offsetof(gifStruct, ophReadPhase) == 25 &&
+		offsetof(gifStruct, ophReadTag) == 26);
+	constexpr u16 oph_tag = 0x504f;
+	if (IsSaving())
+		gif.ophReadTag = oph_tag;
 	Freeze(gif);
+	if (IsLoading() && (gif.ophReadTag != oph_tag || gif.ophReadPhase < 1 || gif.ophReadPhase > 7))
+		gif.ophReadPhase = 1;
 	Freeze(gif_fifo);
 
 	return IsOkay();

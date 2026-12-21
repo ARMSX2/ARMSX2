@@ -346,14 +346,12 @@ __fi u32 dmacRead32( u32 mem )
 				return busy;
 		}
 
-		// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
 		if (CHECK_OPHFLAGHACK)
 		{
-			static unsigned counter = 1;
-			if (++counter == 8)
-				counter = 2;
-			// Set OPH and APATH from counter, cycling paths and alternating OPH
-			return (stat & ~(7 << 9)) | ((counter & 1) ? (counter << 9) : 0);
+			// Alternate idle reads with busy reads on paths 1, 2 and 3.
+			if (++gif.ophReadPhase == 8)
+				gif.ophReadPhase = 2;
+			return (stat & ~(7u << 9)) | ((gif.ophReadPhase & 1) ? (gif.ophReadPhase << 9) : 0);
 		}
 		return stat;
 	}

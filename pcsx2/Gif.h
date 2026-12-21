@@ -65,6 +65,8 @@ struct gifStruct {
 	u32 mfifocycles;
 	u32 gifqwc;
 	bool gifmfifoirq;
+	u8 ophReadPhase;
+	u16 ophReadTag;
 };
 
 alignas(16) extern gifStruct gif;
