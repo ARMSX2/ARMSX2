@@ -152,12 +152,15 @@ const Operands kMulFtCases[] = {
 } // namespace
 
 // Fatal Frame III clears a rotation by loading the same stack slot twice.
-// Even a slot full of exponent-255 words must cancel before the angle is set.
+// Even a slot full of exponent-255 words must cancel before the angle is set,
+// as it does on the console. Modes 3 and 4 give that zero; modes 0 to 2 do not
+// model it (the host subtraction of two such words is a NaN, which the result
+// clamp turns into FLT_MAX), and the game database places the game at mode 3.
 TEST(EeVu0Cop2SubMulClamp, TwoLoadsOfOneVectorCancel)
 {
 	constexpr u32 address = 0x00100100;
 	constexpr u32 words[] = {0xffffffffu, kPosInf, kNegInf, kPosNan};
-	for (int mode : {0, 1, 2, 3, 4})
+	for (int mode : {3, 4})
 	{
 		SCOPED_TRACE(mode);
 		EeRecTestHarness h;
@@ -206,9 +209,12 @@ TEST(EeVu0Cop2SubMulClamp, FatalFrameThreeOperandsCancelThroughTheRangeCheck)
 	EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu, 0x41u);
 }
 
+// Equal lanes cancel and the others do not, across the plain, partial,
+// accumulator and broadcast forms. Modes 3 and 4 model it; modes 0 to 2 do
+// not, for the reason TwoLoadsOfOneVectorCancel gives.
 TEST(EeVu0Cop2SubMulClamp, CancelOnlyEqualLanes)
 {
-	for (int mode : {0, 4})
+	for (int mode : {3, 4})
 	{
 		SCOPED_TRACE(mode);
 		EeRecTestHarness h;

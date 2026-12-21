@@ -682,8 +682,9 @@ static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegiste
 		}
 
 		// Equal VU words cancel even when the host reads them as Inf or NaN.
-		// Compare before dst can overwrite a source. Only VSUB/VSUBA pass ov,
-		// since MSUB's rounded product can't establish operand equality.
+		// Compare before dst can overwrite a source. Only the SUB and SUBA
+		// forms pass ov, since MSUB's rounded product can't establish operand
+		// equality.
 		if (ov)
 			armAsm->Cmeq(mask.V4S(), lhs.V4S(), rhs.V4S());
 		armAsm->Fsub(dst.V4S(), lhs.V4S(), rhs.V4S());
@@ -691,9 +692,16 @@ static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegiste
 			armAsm->Bic(dst.V16B(), dst.V16B(), mask.V16B());
 	};
 
+	// Below mode 4 the plain host op. Equal exponent-255 words in two
+	// registers come out of it as a NaN, which the result clamp turns into
+	// FLT_MAX; mode 3 gives the console's zero through its range check
+	// (cop2EmitRangeFmac), and a game that needs it is placed there.
 	if (!CHECK_VU_EXACT(0))
 	{
-		emit(a, b);
+		if (issub)
+			armAsm->Fsub(dst.V4S(), a.V4S(), b.V4S());
+		else
+			armAsm->Fadd(dst.V4S(), a.V4S(), b.V4S());
 		return;
 	}
 
