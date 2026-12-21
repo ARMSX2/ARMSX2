@@ -204,7 +204,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         pushCameraRotation()
     }
 
-    /** Withdraw the surface request while the game is paused or stopped. */
+    /** Withdraw the surface request when the game stops; a pause keeps it, so the panel does not change. */
     fun setGameActive(active: Boolean) {
         if (!isTv) {
             hostActivity()?.let { TvMode.refresh(it, active) }
@@ -219,7 +219,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         if (active) {
             applyFrameRatePreference()
             postDelayed(frameRateMonitor, FRAME_RATE_RETRY_MS)
-        } else {
+        } else if (MainActivityRuntime.eState.value != EmuState.PAUSED) {
             frameRateVote.clear()
         }
     }
@@ -227,11 +227,12 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     fun applyFrameRatePreference() {
         // Android 12 exposes both the seamless alternatives and the seamless-only request.
         // A surface callback can arrive before the activity processes a VM state change.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !gameActive ||
-            MainActivityRuntime.eState.value != EmuState.RUNNING || !isAttachedToWindow ||
-            !holder.surface.isValid
-        ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !isAttachedToWindow || !holder.surface.isValid) {
             frameRateVote.clear()
+            return
+        }
+        if (!gameActive || MainActivityRuntime.eState.value != EmuState.RUNNING) {
+            if (MainActivityRuntime.eState.value != EmuState.PAUSED) frameRateVote.clear()
             return
         }
 

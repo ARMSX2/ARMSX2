@@ -546,7 +546,8 @@ namespace PanelSync
 		record.Note(change, Now());
 	}
 
-	static void Retrain()
+	// After a pause, a limiter reset or a state load: fresh timing, the same verdict.
+	static void Restart()
 	{
 		beat.rate.retrain();
 		beat.clock = {};
@@ -603,7 +604,8 @@ void VMManager::SetState(VMState state)
 	const VMState old_state = s_state.load(std::memory_order_acquire);
 	pxAssert(state != VMState::Initializing && state != VMState::Shutdown);
 #ifdef __ANDROID__
-	if (state != VMState::Running)
+	// A pause keeps the verdict; the resume restarts the timing through ResetFrameLimiter().
+	if (state != VMState::Running && state != VMState::Paused)
 		PanelSync::Stop();
 #endif
 	SetTimerResolutionIncreased(state == VMState::Running);
@@ -3319,7 +3321,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	}
 
 #ifdef __ANDROID__
-	PanelSync::Retrain();
+	PanelSync::Restart();
 #endif
 	if (PineDebug::Dirty())
 	{
@@ -3693,7 +3695,7 @@ void VMManager::UpdateTargetSpeed()
 	if (old_target_speed != target_speed || PanelSync::Eligible() != PanelSync::Reason::None)
 		PanelSync::Stop();
 	else if (old_limiter_ticks_per_frame != s_limiter_ticks_per_frame)
-		PanelSync::Retrain();
+		PanelSync::Restart();
 #endif
 	const bool volume_slot_changed = SPU2::UsesStandardVolume(s_volume_limiter_mode, old_target_speed) !=
 									 SPU2::UsesStandardVolume(s_limiter_mode, target_speed);
@@ -3758,9 +3760,10 @@ float VMManager::GetFrameRate()
 void VMManager::ResetFrameLimiter()
 {
 #ifdef __ANDROID__
-	PanelSync::Stop();
-#endif
+	PanelSync::Restart();
+#else
 	s_work_clock.reset();
+#endif
 	s_limiter_frame_start = GetCPUTicks();
 }
 
