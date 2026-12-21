@@ -128,8 +128,8 @@ struct GSSelfReadRoadInputs
 
 	/// MobileDriverProfile::prefers_declared_loop_with_barriers: this part's best in-pass road is
 	/// the declared loop with our per-draw barriers doing the ordering. Turnip on Adreno 730 and up,
-	/// on the 722 and on 8xx parts. Outranks rt_self_read_is_broken on auto: on the 7xx parts the copy
-	/// road also renders some titles wrong, and on the 8xx parts it costs passes.
+	/// on the 725, the 722 and on 8xx parts. Outranks rt_self_read_is_broken on auto: on the 7xx parts
+	/// the copy road also renders some titles wrong, and on the 8xx parts it costs passes.
 	///
 	/// ⚠️ It claims nothing about ordering. Turnip never emits the sysmem ordering state on a7xx, so
 	/// the barrier-less declared road races there. If both facts are set, the ordering one wins.

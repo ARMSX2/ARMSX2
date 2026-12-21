@@ -1143,13 +1143,15 @@ namespace
 	}
 } // namespace
 
-// The device this was measured on (a740), its neighbours, and the 722 (an a730 derivative, stable on
-// this road when run on the Duo). Stock Turnip with no tag still earns the preference: the fact is
-// about the part, not the driver build.
+// The device this was measured on (a740), its neighbours, the 725 (Turnip's name for chip 0x07030002,
+// the Snapdragon 8+ Gen 1 and 7+ Gen 2, which the kernel calls Adreno730v3) and the 722 (an a730
+// derivative, stable on this road when run on the Duo). Stock Turnip with no tag still earns the
+// preference: the fact is about the part, not the driver build.
 TEST(GSGpuDriverProfile, StockTurnipOnAdreno7xxPrefersTheDeclaredLoopWithBarriers)
 {
 	for (const char* device_name :
-		{"Adreno (TM) 740", "Adreno (TM) 750", "Adreno (TM) 730", "Adreno (TM) 722"})
+		{"Adreno (TM) 740", "Adreno (TM) 750", "Adreno (TM) 730", "Adreno (TM) 725", "Turnip Adreno (TM) 725",
+			"Adreno (TM) 722"})
 	{
 		const GpuProfileSelection sel = ResolveTurnipVK(device_name, kStockTurnipDriverInfo);
 		EXPECT_EQ(sel.gpu.architecture, MobileGpuArchitecture::Adreno7xx) << device_name;
@@ -1213,12 +1215,12 @@ TEST(GSGpuDriverProfile, TheAdreno8xxPreferenceDoesNotReachTheOpenGLPath)
 	EXPECT_FALSE(PrefersDeclaredLoopWithBarriers(sel));
 }
 
-// Only the 730 and up, and the 722. The a740 is the one part this was measured on. The table files
-// the 702, 710, 720 and 725 as 7xx too, but none was run, and Mesa's freedreno device table treats
-// the 702 as an a6xx-family part. They keep the RT-copy workaround and no declared loop.
-TEST(GSGpuDriverProfile, TurnipOnAdreno702To725DoesNotGetTheA7xxPreference)
+// Only the 730 and up, the 725 and the 722. The table files the 702, 710 and 720 as 7xx too, but none
+// was run, and Mesa's freedreno device table treats the 702 as an a6xx-family part. They keep the
+// RT-copy workaround and no declared loop.
+TEST(GSGpuDriverProfile, TurnipOnAdreno702To720DoesNotGetTheA7xxPreference)
 {
-	for (const char* device_name : {"Adreno (TM) 702", "Adreno (TM) 710", "Adreno (TM) 720", "Adreno (TM) 725"})
+	for (const char* device_name : {"Adreno (TM) 702", "Adreno (TM) 710", "Adreno (TM) 720"})
 	{
 		const GpuProfileSelection sel = ResolveTurnipVK(device_name, kStockTurnipDriverInfo);
 		EXPECT_EQ(sel.gpu.architecture, MobileGpuArchitecture::Adreno7xx) << device_name;
@@ -1290,8 +1292,8 @@ TEST(GSGpuDriverProfile, ATaggedTurnipOnAdreno7xxGetsThePreferenceAndNotTheOrder
 }
 
 // Generation 2 carries the a7xx half of the fix: the driver orders a declared loop on A7XX too.
-// On the 730 and up that buys the ordering claim, alongside the preference, and the road policy
-// lets the ordering fact win (same road, barriers dropped). The 722 is not in this list: see
+// On the 730 and up and the 725 that buys the ordering claim, alongside the preference, and the road
+// policy lets the ordering fact win (same road, barriers dropped). The 722 is not in this list: see
 // TheAdreno722KeepsItsBarriersUnderAGeneration2Turnip.
 namespace
 {
@@ -1300,7 +1302,7 @@ namespace
 
 TEST(GSGpuDriverProfile, AGeneration2TurnipOnAdreno7xxOrdersTheDeclaredLoop)
 {
-	for (const char* device_name : {"Adreno (TM) 740", "Adreno (TM) 750", "Adreno (TM) 730"})
+	for (const char* device_name : {"Adreno (TM) 740", "Adreno (TM) 750", "Adreno (TM) 730", "Adreno (TM) 725"})
 	{
 		const GpuProfileSelection sel = ResolveTurnipVK(device_name, kGen2TurnipDriverInfo);
 		EXPECT_EQ(sel.gpu.architecture, MobileGpuArchitecture::Adreno7xx) << device_name;
@@ -1322,13 +1324,12 @@ TEST(GSGpuDriverProfile, AGeneration2TurnipOnAdreno650StillOrdersTheDeclaredLoop
 	EXPECT_FALSE(OrdersDeclaredLoop(ResolveTurnipVK("Adreno (TM) 610", kGen2TurnipDriverInfo)));
 }
 
-// A generation-2 tag does not reach the a7xx parts below 730. The 702, 710, 720 and 725 were never
-// run; the 722 was, and its output was not stable with the barriers dropped
+// A generation-2 tag does not reach the a7xx parts below 730 other than the 725. The 702, 710 and 720
+// were never run; the 722 was, and its output was not stable with the barriers dropped
 // (TheAdreno722KeepsItsBarriersUnderAGeneration2Turnip).
-TEST(GSGpuDriverProfile, AGeneration2TurnipOnAdreno702To725MakesNoOrderingClaim)
+TEST(GSGpuDriverProfile, AGeneration2TurnipOnAdreno702To722MakesNoOrderingClaim)
 {
-	for (const char* device_name : {"Adreno (TM) 702", "Adreno (TM) 710", "Adreno (TM) 720", "Adreno (TM) 722",
-			 "Adreno (TM) 725"})
+	for (const char* device_name : {"Adreno (TM) 702", "Adreno (TM) 710", "Adreno (TM) 720", "Adreno (TM) 722"})
 	{
 		const GpuProfileSelection sel = ResolveTurnipVK(device_name, kGen2TurnipDriverInfo);
 		EXPECT_EQ(sel.driver.declared_loop_fix_generation, 2u) << device_name;
@@ -1340,6 +1341,20 @@ namespace
 {
 	// The build the 830 was run on.
 	constexpr const char* kAxfl3TurnipDriverInfo = "Mesa 27.0.0-devel (git-axfl3-004)";
+}
+
+// Turnip names chip 0x07030002 "725" on the Snapdragon 8+ Gen 1 and 7+ Gen 2, where the Qualcomm driver
+// on the 8+ Gen 1 says "730". Under our generation-3 pack it gets what the 730 gets: the declared loop,
+// ordered by the driver, with in-draw ordering on request.
+TEST(GSGpuDriverProfile, OurTurnipOnTheAdreno725TakesThe730Road)
+{
+	const GpuProfileSelection sel = ResolveTurnipVK("Turnip Adreno (TM) 725", kAxfl3TurnipDriverInfo);
+	EXPECT_EQ(sel.gpu.architecture, MobileGpuArchitecture::Adreno7xx);
+	EXPECT_EQ(sel.gpu.model_number, 725u);
+	EXPECT_EQ(sel.driver.declared_loop_fix_generation, 3u);
+	EXPECT_TRUE(PrefersDeclaredLoopWithBarriers(sel));
+	EXPECT_TRUE(OrdersDeclaredLoop(sel));
+	EXPECT_TRUE(sel.driver.declared_loop_orders_overlap_on_request);
 }
 
 // A tag of any generation leaves an 8xx part where stock Turnip puts it. The ordering claim needs the a7xx

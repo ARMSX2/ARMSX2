@@ -4691,7 +4691,8 @@ GSSelfReadRoadDecision GSDeviceVK::ResolveSelfReadRoad()
 	road_inputs.driver_orders_declared_loop = GetMobileDriverProfile().orders_declared_feedback_loop &&
 		(!order_on_request || m_optional_extensions.vk_ext_rasterization_order_attachment_access);
 	// The database saying this part belongs on the declared loop with our own barriers kept: Turnip on
-	// Adreno 730 and up, the 722 and every 8xx part, where the copy road renders wrong or costs passes.
+	// Adreno 730 and up, the 725, the 722 and every 8xx part, where the copy road renders wrong or costs
+	// passes.
 	road_inputs.driver_prefers_declared_loop_with_barriers =
 		GetMobileDriverProfile().prefers_declared_loop_with_barriers;
 	// Turnip on the Adreno 613: the copy road, with the destination-alpha draws alone in a declared loop.
@@ -5074,7 +5075,7 @@ void GSDeviceVK::LogResolvedFeatures(const GSSelfReadRoadDecision& road, bool de
 				"TRUSTED" :
 				"NOT trusted on this part -- generation 1 covers Turnip on Adreno 6xx gen2 and later "
 				"(621, 623, 640, 643, 644, 650, 660, 663, 680, 690), "
-				"generation 2 adds Adreno 730 and up");
+				"generation 2 adds Adreno 730 and up and the 725");
 	}
 	// Printed whenever the profile carries the rule, in effect or not.
 	if (GetMobileDriverProfile().prefers_declared_loop_with_barriers)

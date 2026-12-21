@@ -328,11 +328,18 @@ static u32 ParseFixGeneration(std::string_view driver_info)
 }
 
 // The Adreno parts on which Turnip takes the declared feedback loop with our per-draw barriers kept
-// (MobileDriverProfile::prefers_declared_loop_with_barriers): on 7xx the 730 and up and the 722, and
-// every 8xx part.
+// (MobileDriverProfile::prefers_declared_loop_with_barriers): on 7xx the 730 and up, the 725 and the
+// 722, and every 8xx part.
 //
-// 7xx: only the 740 and the 722 have been run. The 730 and 750 are in as the 740's neighbours in Mesa's
-// freedreno table. The 722 (Snapdragon 7 Gen 4) is an a7xx generation 1 part derived from the 730, and
+// 7xx: the 740, the 722 and the 730 have been run. The 750 is in as the 740's neighbour in Mesa's
+// freedreno table. The 725 is Turnip's name for chip 0x07030002, the GPU of the Snapdragon 8+ Gen 1 (the
+// kernel calls it Adreno730v3; the Qualcomm driver says 730) and of the 7+ Gen 2. Turnip gives it the
+// 730's device entry plus one command-buffer-start erratum, so it is in as the 730's sibling. Neither
+// SoC has been run. On the 730 (Snapdragon 8 Gen 1) the copy road drew a frame of The Godfather with
+// the walls dark and the room offset, the indoor flicker 7+ Gen 2 users reported, where this road drew
+// what the software renderer draws; and at 2x it cost 37% frame time on Stuntman, 23% on Dragon Ball Z
+// Budokai Tenkaichi 3 and 17% on God of War II (dump replays).
+// The 722 (Snapdragon 7 Gen 4) is an a7xx generation 1 part derived from the 730, and
 // Turnip runs it through the same CHIP == A7XX paths as the 740. A pass that declares the loop is not
 // tiled, so the 722's smaller GMEM does not enter those draws. The road this rule replaces, the
 // render-target copy, draws primitives that overlap within one draw wrong on any part.
@@ -346,13 +353,13 @@ static u32 ParseFixGeneration(std::string_view driver_info)
 // The other 8xx parts run through the same a8xx code in Turnip, so the rule covers all of them and is
 // withdrawn for a part if a report shows it drawing wrong.
 //
-// Not in the list: the 702, which Mesa's freedreno table files as an a6xx-family part, and the 710,
-// 720 and 725. None have been run.
+// Not in the list: the 702, which Mesa's freedreno table files as an a6xx-family part, and the 710
+// and 720. None have been run.
 static constexpr bool PrefersDeclaredLoopWithBarriers(MobileGpuArchitecture architecture, u16 model)
 {
 	switch (architecture)
 	{
-		case MobileGpuArchitecture::Adreno7xx: return model >= 730 || model == 722;
+		case MobileGpuArchitecture::Adreno7xx: return model >= 730 || model == 725 || model == 722;
 		case MobileGpuArchitecture::Adreno8xx: return true;
 		default: return false;
 	}
@@ -375,8 +382,10 @@ static constexpr bool PrefersDestinationAlphaLoopOnA6xx(u16 model)
 }
 
 // The Adreno 7xx parts on which a generation-2 Turnip build is trusted to order the declared loop
-// with no barrier from us (MobileDriverProfile::orders_declared_feedback_loop): the 730 and up. The
-// 722 is NOT in this list, although it is in the one above.
+// with no barrier from us (MobileDriverProfile::orders_declared_feedback_loop): the 730 and up and the
+// 725. The 722 is NOT in this list, although it is in the one above. On the 730 the driver-ordered road
+// drew the same frames as the barrier-kept one, within two levels, on eight dumps; the 725 is in as its
+// sibling.
 //
 // On the 722, with our barriers dropped and the driver's ordering trusted, NASCAR Thunder 2002 and
 // Splashdown render differently from the barrier-kept frames and differently from run to run. With the
@@ -385,7 +394,7 @@ static constexpr bool PrefersDestinationAlphaLoopOnA6xx(u16 model)
 // Adreno 610 behaved the same under the generation-1 build, hence the bound on that claim below.
 static constexpr bool TrustsGeneration2OrderingOnA7xx(u16 model)
 {
-	return model >= 730;
+	return model >= 730 || model == 725;
 }
 
 // The Adreno 6xx parts on which a generation-1 Turnip build is trusted to order the declared loop: the
@@ -807,8 +816,8 @@ MobileDriverProfile ResolveDriverProfile(const GpuProfileSelection& selection,
 	// later; on Adreno 610 the declared road renders inconsistently run to run while the copy road is
 	// stable, so the gen1 parts keep their barriers and copy road. Generation 2 adds the A7XX half (the per-overlap prim mode and the per-draw flush for a
 	// declared loop) and is trusted on the parts TrustsGeneration2OrderingOnA7xx names, the 730 and
-	// up. The 722 is on the declared-loop preference below but not here: without our barriers it renders
-	// unstably. A Qualcomm driver cannot carry a Mesa git tag.
+	// up and the 725. The 722 is on the declared-loop preference below but not here: without our
+	// barriers it renders unstably. A Qualcomm driver cannot carry a Mesa git tag.
 	profile.declared_loop_fix_generation = ParseFixGeneration(context.driver_info);
 	const bool tagged_turnip_vk = (context.api == MobileGpuApi::Vulkan) && (profile.driver == MobileGpuDriver::MesaTurnip);
 	const bool a6xx_fix = (profile.declared_loop_fix_generation >= 1) &&
