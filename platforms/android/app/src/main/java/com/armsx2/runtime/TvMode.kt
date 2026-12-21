@@ -68,8 +68,9 @@ object TvMode {
         val tv = if (enabled.value) tvDisplay(activity) else null
         // Turned off while on the TV: back to the handheld, the same way it came.
         // Not mid-game: a game keeps its screen, and the app moves once it stops.
+        // Only when TV mode put the app there: one a launcher opened on the TV stays on it.
         if (!enabled.value && onTv) {
-            if (!gameActive) moveAppTo(activity, Display.DEFAULT_DISPLAY)
+            if (appOnTv && !gameActive) moveAppTo(activity, Display.DEFAULT_DISPLAY)
             return
         }
         // The whole app on the TV, a game running or not: its menus (the PS quick menu, pickers, the
