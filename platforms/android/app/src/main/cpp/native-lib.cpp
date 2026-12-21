@@ -204,6 +204,7 @@ static JNIEnv env_main;
 static JavaVM*    s_jvm              = nullptr;
 static jclass     s_NativeApp_class  = nullptr;  // GlobalRef
 static jmethodID  s_vmSetPaused_mid  = nullptr;
+static jmethodID  s_onDiscProgramStarted_mid = nullptr;
 static jmethodID  s_onPadRumble_mid  = nullptr;
 static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
@@ -460,6 +461,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         s_NativeApp_class = static_cast<jclass>(env->NewGlobalRef(local));
         env->DeleteLocalRef(local);
         s_vmSetPaused_mid = env->GetStaticMethodID(s_NativeApp_class, "vmSetPaused", "(Z)V");
+        s_onDiscProgramStarted_mid = env->GetStaticMethodID(s_NativeApp_class, "onDiscProgramStarted", "(Ljava/lang/String;)V");
         s_onPadRumble_mid = env->GetStaticMethodID(s_NativeApp_class, "onPadRumble", "(III)V");
         s_playSound_mid   = env->GetStaticMethodID(s_NativeApp_class, "playSound", "(Ljava/lang/String;)V");
         s_onAutoTuneCommitted_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneCommitted",
@@ -4313,6 +4315,18 @@ void Host::OnGameChanged(const std::string& title, const std::string& elf_overri
     // It is on the call when the game's own program starts.
     if (game_loaded) {
         PostMaliSX2NoticeIfDue();
+    }
+
+    // The program that runs is the boot program of the disc in the drive: a boot has got there, or
+    // the disc Swap Disc put in has started. This is the CPU thread, which the app created in Java.
+    JNIEnv* env = nullptr;
+    if (current_crc != 0 && current_crc == disc_crc && s_jvm && s_onDiscProgramStarted_mid &&
+        s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+        jstring serial = env->NewStringUTF(disc_serial.c_str());
+        env->CallStaticVoidMethod(s_NativeApp_class, s_onDiscProgramStarted_mid, serial);
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+        env->DeleteLocalRef(serial);
     }
 }
 

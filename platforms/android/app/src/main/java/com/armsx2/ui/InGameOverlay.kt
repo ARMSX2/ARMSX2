@@ -174,8 +174,9 @@ object InGameOverlay {
         }
     }
 
-    fun open() {
-        if (WindowImpl.overlayVisible.value) return
+    /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
+     *  starts, since the menu can still be up over it. */
+    internal fun loadRunningGame() {
         // getPauseGameSerial() formats as "SLUS-21621 (A422BB13)", but GameInfo.settingsKey — what
         // every other reader and writer keys on — is the BARE serial. Used raw, this stored
         // settings under "SLUS-21621 (A422BB13)" while boot looked up "SLUS-21621", so per-game
@@ -188,6 +189,11 @@ object InGameOverlay {
         currentSerial.value = serial
         settingsScope.value = if (serial == null) SettingsScope.Global else SettingsScope.Game
         settingsState.value = ConfigStore.resolveForDisplay(serial)
+    }
+
+    fun open() {
+        if (WindowImpl.overlayVisible.value) return
+        loadRunningGame()
         hardcoreOn.value = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false)
         if (MainActivityRuntime.eState.value != EmuState.STOPPED) MainActivityRuntime.pauseForOverlay()
         com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.MENU_OPEN)

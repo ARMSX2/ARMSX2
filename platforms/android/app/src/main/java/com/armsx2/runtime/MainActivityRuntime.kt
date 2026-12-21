@@ -1059,17 +1059,12 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        private fun applyRendererPrefs() {
-            // Resolve per-game (∘ global) settings up front so the renderer backend
-            // and internal resolution come from THIS title's tier, not a stale
-            // global value. Sync the session state the Renderer UI reads, too.
+        /** The settings [game] boots with: per-game (∘ global), and the card of its own if it has one. */
+        private fun bootSettings(game: GameInfo?): com.armsx2.config.Settings {
             // Resolve via settingsKey (serial for discs, filename stem for
             // serial-less ELF/homebrew) so ELF per-game settings survive a reboot
             // instead of falling back to global (issue #253).
-            var resolved = com.armsx2.config.ConfigStore.resolveForGame(currentGame.value?.settingsKey)
-            // Build immutable input maps before the VM starts so the first ABXY
-            // edge never pays SharedPreferences parsing on the UI thread.
-            ControllerMappings.warmRuntimeCaches()
+            val resolved = com.armsx2.config.ConfigStore.resolveForGame(game?.settingsKey)
             // Per-game memory cards (NetherSX2-style): when the global toggle is
             // on, point Slot 1 at a serial-named card (the core auto-creates +
             // formats it at boot) — but ONLY for games still on the factory-default
@@ -1077,17 +1072,26 @@ open class MainActivityRuntime : ComponentActivity() {
             // per-game) has a non-default filename, so we must NOT clobber it with a
             // blank serial card. (Bug: the old guard compared against the current
             // global, which a global assignment always equals, so it wiped it.)
-            currentGame.value?.serial?.takeIf { it.isNotBlank() }?.let { serial ->
-                if (prefs.getBoolean("memcard.perGame", false) &&
-                    resolved.system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) {
-                    resolved = resolved.copy(
-                        system = resolved.system.copy(
-                            memoryCardSlot1Filename = "$serial.ps2",
-                            memoryCardSlot1Enabled = true,
-                        ),
-                    )
-                }
-            }
+            val serial = game?.serial?.takeIf { it.isNotBlank() } ?: return resolved
+            if (!prefs.getBoolean("memcard.perGame", false) ||
+                !resolved.system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) return resolved
+            return resolved.copy(
+                system = resolved.system.copy(
+                    memoryCardSlot1Filename = "$serial.ps2",
+                    memoryCardSlot1Enabled = true,
+                ),
+            )
+        }
+
+        private fun applyRendererPrefs() {
+            // Resolve per-game (∘ global) settings up front so the renderer backend
+            // and internal resolution come from THIS title's tier, not a stale
+            // global value. Sync the session state the Renderer UI reads, too.
+            val resolved = bootSettings(currentGame.value)
+            com.armsx2.ui.emulation.DiscSwap.forget()
+            // Build immutable input maps before the VM starts so the first ABXY
+            // edge never pays SharedPreferences parsing on the UI thread.
+            ControllerMappings.warmRuntimeCaches()
             // Per-game BIOS: boot with the game's chosen BIOS if it set one, else fall
             // back to the global BIOS — so a previous game's per-game pick never sticks.
             // The file is in the same app-private BIOS dir as the global one, so only the
@@ -1683,10 +1687,11 @@ open class MainActivityRuntime : ComponentActivity() {
             quickStateSession = Any()
             println("@@ANDROID_SWAP_DISC@@ uri=${uri.take(240)}")
             kotlin.concurrent.thread {
+                val runningSerial = runCatching { NativeApp.getGameSerial() }.getOrNull()
                 val ok = runCatching { NativeApp.changeDisc(uri) }.getOrDefault(false)
                 instance?.runOnUiThread {
                     if (ok) {
-                        com.armsx2.ui.emulation.DiscSwap.noteMounted(uri)
+                        com.armsx2.ui.emulation.DiscSwap.noteMounted(uri, runningSerial)
                         // changeDisc parks the VM to swap on the CPU
                         // thread; unpause so the game runs and detects
                         // the new disc (otherwise the screen sits frozen
@@ -1700,6 +1705,33 @@ open class MainActivityRuntime : ComponentActivity() {
                     }
                 }
             }
+        }
+
+        /** From the core's CPU thread: the disc in the drive has started its own program. When a
+         *  swap put another game's disc there, this is where the game running changes, so the app
+         *  now runs as that game, with the settings an ordinary launch gives it. Its BIOS, graphics
+         *  driver, renderer and multitap are set only at a boot and wait for the next one. */
+        @JvmStatic
+        fun onDiscProgramStarted(serial: String) {
+            instance?.runOnUiThread { runCatching {
+                if (vmStopInProgress || eState.value == EmuState.STOPPED) return@runOnUiThread
+                val disc = com.armsx2.ui.emulation.DiscSwap.started(serial) ?: return@runOnUiThread
+                val game = gameFromDisc(disc.uri, serial) ?: return@runOnUiThread
+                println("@@ANDROID_SWAP_DISC@@ now running $serial")
+                currentGame.value = game
+                contextGame.value = game
+                m_szGamefile = disc.uri
+                val settings = bootSettings(game)
+                InGameOverlay.loadRunningGame()
+                InGameOverlay.refreshFrameLimit()
+                usbKeyboardActive = settings.system.usbKeyboard
+                upscale.value = settings.output.upscaleFloat
+                NativeApp.renderUpscalemultiplier(upscale.value)
+                surface.value?.applyOutputScale()
+                // A game with nothing of its own keeps its settings file as it is, as at a boot.
+                if (com.armsx2.config.ConfigStore.loadOverrides(serial) == null) settings.applyTo()
+                else com.armsx2.config.ConfigStore.resolveForGame(serial).applyToRunningGame(serial, base = settings)
+            }.onFailure { println("@@ANDROID_SWAP_DISC@@ change-over failed: $it") } }
         }
 
         fun promptSwapDisc() {
@@ -1952,6 +1984,19 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
+        /** The entry of a game known only by its disc's [path] and the core's [serial] for it. */
+        private fun gameFromDisc(path: String, serial: String): GameInfo? {
+            val uri = runCatching { Uri.parse(path) }.getOrNull() ?: return null
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                ?: path.substringAfterLast('/')
+            return GameInfo(
+                uri = uri,
+                title = FilenameParser.parse(name).first,
+                serial = serial,
+                extension = name.substringAfterLast('.', "").uppercase(),
+            )
+        }
+
         private fun adoptExternalGameIdentity() {
             if (!launchedExternally || currentGame.value != null) return
             val path = m_szGamefile.takeIf { it.isNotEmpty() } ?: return
@@ -1972,16 +2017,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (++attempts < 40) handler.postDelayed(this, 250)
                         return
                     }
-                    val uri = runCatching { Uri.parse(path) }.getOrNull() ?: return
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                        ?: path.substringAfterLast('/')
-                    val (title, _) = FilenameParser.parse(name)
-                    currentGame.value = GameInfo(
-                        uri = uri,
-                        title = title,
-                        serial = serial,
-                        extension = name.substringAfterLast('.', "").uppercase(),
-                    )
+                    currentGame.value = gameFromDisc(path, serial) ?: return
                 }
             })
         }

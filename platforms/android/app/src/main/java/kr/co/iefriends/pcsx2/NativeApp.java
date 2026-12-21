@@ -1343,6 +1343,12 @@ public class NativeApp {
 	// the two are kept as separate programs talking over IPC rather than one linked binary.
 	// Re-declaring those natives here would not link: emucore does not contain them.
 
+	/** Called from native (the CPU thread) when the disc in the drive starts its own program: at a boot,
+	 *  or some time after Swap Disc. */
+	public static void onDiscProgramStarted(String serial) {
+		MainActivityRuntime.onDiscProgramStarted(serial);
+	}
+
 	public static void vmSetPaused(boolean paused) {
 		new Handler(Looper.getMainLooper()).post(() -> {
 			// Pause/resume callbacks can arrive after the user has already

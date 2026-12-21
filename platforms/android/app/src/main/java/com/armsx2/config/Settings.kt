@@ -1715,7 +1715,10 @@ data class Settings(
             writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
             return
         }
-        writeGameSettingsIni(ConfigStore.loadGlobal(), claimsFor = serial)
+        // The core takes the disc in the drive for the running game. After a swap that can be another
+        // game's disc, whose file these settings must not go into: name this game's file instead.
+        val named = serial.takeIf { running != null && com.armsx2.ui.emulation.DiscSwap.otherGameInDrive }
+        writeGameSettingsIni(ConfigStore.loadGlobal(), named, claimsFor = serial)
         NativeApp.reloadGameSettingsLayer(pacingOnly)
         if (!pacingOnly) base.applyTo()
     }

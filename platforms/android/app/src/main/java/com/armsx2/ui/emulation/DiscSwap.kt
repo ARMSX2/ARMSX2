@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.GameInfo
 import com.armsx2.data.library.GameLibraryRepository
+import com.armsx2.data.library.M3uPlaylist
 import com.armsx2.runtime.MainActivityRuntime
+import kr.co.iefriends.pcsx2.NativeApp
 import java.util.Locale
 
 /**
@@ -19,9 +21,24 @@ internal object DiscSwap {
     /** The discs on offer, while the chooser is up. */
     val choices = mutableStateOf<List<GameInfo>?>(null)
 
-    // The image put in the drive by a swap, with the game it was swapped into: forgotten when
-    // another game boots.
+    // The image put in the drive by a swap, with the game it was swapped into.
     private var mounted: Pair<Uri, String>? = null
+
+    /** A disc as a swap sees it: [title] is the database's name for [serial], [playlist] the discs
+     *  of the playlist it was booted from. */
+    internal data class Disc(
+        val uri: String,
+        val serial: String?,
+        val fileName: String?,
+        val title: String?,
+        val playlist: List<String> = emptyList(),
+    )
+
+    // The disc a swap put in the drive, while it is another game's and its program has not started.
+    @Volatile private var waiting: Disc? = null
+
+    /** True while the drive holds another game's disc and the game before it still runs. */
+    val otherGameInDrive: Boolean get() = waiting != null
 
     private val marker = Regex("""(?i)\b(?:disc|disk|cd)\s*[._-]?\s*(\d{1,2})\b""")
 
@@ -32,9 +49,11 @@ internal object DiscSwap {
     private fun family(fileName: String): String? {
         val stem = fileName.substringBeforeLast('.')
         if (!marker.containsMatchIn(stem)) return null
-        return marker.replace(stem, " ").lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        return words(marker.replace(stem, " "))
     }
+
+    private fun words(text: String): String =
+        text.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     /** True when [a] and [b] are discs of one set: both carry a disc number, and they match once it
      *  is taken out, extension included. */
@@ -42,6 +61,38 @@ internal object DiscSwap {
         val key = family(a) ?: return false
         return a.substringAfterLast('.', "").equals(b.substringAfterLast('.', ""), ignoreCase = true) && family(b) == key
     }
+
+    // What the database's titles of one game's discs differ in: all from the disc on ("[Disc 2 of 3]",
+    // "[ディスク2/2]", "[Lucia Disc]"), and any other part in brackets ("Cy Girls [Ice] [Disc 1 of 2]").
+    private val titleTag = Regex("""(?i)[\[(][^\[(]*(?:dis[ck]\b|ディスク).*$|[\[(][^\])]*[\])]""")
+
+    /** The words of a database title that name the game; empty for a title the database lacks. */
+    private fun gameName(title: String?): String = words(title.orEmpty().replace(titleTag, " "))
+
+    /**
+     * True when [swapped]'s own program, once it starts, is another game than [running]. The discs of
+     * one game have serials of their own, so a new serial alone says nothing. One playlist, file names
+     * that differ in the disc number, or one title in the database make them one game; so does a disc
+     * the database does not know, because a player in the middle of a game must not lose its settings
+     * and memory cards to a guess. A running disc the database does not know may be a cheat disc, which
+     * is another game than the one it starts.
+     */
+    internal fun isAnotherGame(running: Disc, swapped: Disc): Boolean {
+        if (swapped.serial.isNullOrBlank() || swapped.serial == running.serial || swapped.uri in running.playlist) return false
+        if (sameDiscSet(running.fileName.orEmpty(), swapped.fileName.orEmpty())) return false
+        val name = gameName(swapped.title)
+        return name.isNotEmpty() && name != gameName(running.title)
+    }
+
+    /** [swapped] is in the drive of [running], which goes on: a swap does not reset the console. */
+    internal fun put(running: Disc, swapped: Disc) {
+        waiting = swapped.takeIf { isAnotherGame(running, it) }
+    }
+
+    /** The disc of [serial] has started its own program: that disc if it makes another game the one
+     *  running, null if the game running stays what it was. */
+    internal fun started(serial: String): Disc? =
+        waiting?.takeIf { it.serial == serial }?.also { waiting = null }
 
     /** The discs of [current]'s game in [library], [current] among them, in disc order; empty when
      *  there is only the one. */
@@ -112,11 +163,29 @@ internal object DiscSwap {
         choices.value = null
     }
 
-    /** Called once a swap has gone through. */
-    fun noteMounted(uri: String) {
-        val booted = MainActivityRuntime.currentGame.value?.uri ?: return
-        mounted = booted to uri
+    /** Called once a swap has gone through, before the VM resumes. [runningSerial] is the core's
+     *  serial from before the swap, for a boot the app has no entry for. */
+    fun noteMounted(uri: String, runningSerial: String?) {
+        val running = MainActivityRuntime.currentGame.value
+        running?.let { mounted = it.uri to uri }
+        put(
+            disc(running?.uri?.toString().orEmpty(), running?.serial ?: runningSerial, running?.discs.orEmpty()),
+            disc(uri, NativeApp.getGameSerial()),
+        )
     }
+
+    /** Called at every boot: whatever an earlier session swapped in is out of the drive. */
+    fun forget() {
+        mounted = null
+        waiting = null
+    }
+
+    private fun disc(uri: String, serial: String?, playlist: List<Uri> = emptyList()) = Disc(
+        uri, serial,
+        fileName = Uri.parse(uri).lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':'),
+        title = serial?.let(NativeApp::getTitlesForSerial)?.substringBefore('\n'),
+        playlist = playlist.map(M3uPlaylist::launchPath),
+    )
 
     fun inDrive(game: GameInfo): Boolean {
         val booted = MainActivityRuntime.currentGame.value ?: return false
