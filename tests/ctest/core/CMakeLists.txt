@@ -1,4 +1,5 @@
 add_pcsx2_test(core_test
+	cdvd_precache_tests.cpp
 	cdvd_seek_tests.cpp
 	chd_writer_tests.cpp
 	cue_sheet_tests.cpp

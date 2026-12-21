@@ -7,6 +7,7 @@
 #include "common/Console.h"
 #include "common/FileSystem.h"
 #include "common/Error.h"
+#include "common/ProgressCallback.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
@@ -90,18 +91,14 @@ bool CsoFileReader::Precache2(ProgressCallback* progress, Error* error)
 		return false;
 
 	const s64 size = FileSystem::FSize64(m_src);
-	if (size < 0 || !CheckAvailableMemoryForPrecaching(static_cast<u64>(size), error))
+	if (size < 0 || !CDVDPrecache::CheckSize(static_cast<u64>(size), error))
 		return false;
 
-	m_file_cache_size = static_cast<size_t>(size);
-	m_file_cache = std::make_unique_for_overwrite<u8[]>(m_file_cache_size);
-	if (FileSystem::FSeek64(m_src, 0, SEEK_SET) != 0 ||
-		FileSystem::ReadFileWithProgress(
-			m_src, m_file_cache.get(), m_file_cache_size, progress, error) != m_file_cache_size)
-	{
-		m_file_cache.reset();
+	progress->SetProgressRange(100);
+	m_file_cache = CDVDPrecache::ReadFile(m_src, static_cast<u64>(size), progress, 0, static_cast<u64>(size), error);
+	if (!m_file_cache)
 		return false;
-	}
+	m_file_cache_size = static_cast<size_t>(size);
 
 	m_readBuffer.reset();
 	std::fclose(m_src);

@@ -1381,39 +1381,6 @@ bool FileSystem::WriteStringToFile(const char* filename, const std::string_view 
 	return true;
 }
 
-size_t FileSystem::ReadFileWithProgress(std::FILE* fp, void* dst, size_t length,
-	ProgressCallback* progress, Error* error, size_t chunk_size)
-{
-	progress->SetProgressRange(100);
-
-	return FileSystem::ReadFileWithPartialProgress(fp, dst, length, progress, 0, 100, error, chunk_size);
-}
-
-size_t FileSystem::ReadFileWithPartialProgress(std::FILE* fp, void* dst, size_t length,
-	ProgressCallback* progress, int startPercent, int endPercent, Error* error, size_t chunk_size)
-{
-	const int deltaPercent = endPercent - startPercent;
-
-	size_t done = 0;
-	while (done < length)
-	{
-		if (progress->IsCancelled())
-			break;
-
-		const size_t read_size = std::min(length - done, chunk_size);
-		if (std::fread(static_cast<u8*>(dst) + done, read_size, 1, fp) != 1)
-		{
-			Error::SetErrno(error, "fread() failed: ", errno);
-			break;
-		}
-
-		progress->SetProgressValue(startPercent + (done * deltaPercent) / length);
-		done += read_size;
-	}
-
-	return done;
-}
-
 #ifdef _WIN32
 static std::span<const u8> MapBinaryFileForRead(HANDLE handle)
 {

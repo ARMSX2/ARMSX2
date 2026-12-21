@@ -105,19 +105,13 @@ private:
 			return false;
 		}
 
-		m_file_cache = std::make_unique_for_overwrite<u8[]>(m_file_cache_size);
-		if (FileSystem::FSeek64(m_file, 0, SEEK_SET) != 0 ||
-			FileSystem::ReadFileWithPartialProgress(
-				m_file, m_file_cache.get(), m_file_cache_size, progress,
-				(startSize * 100) / finalSize,
-				((startSize + m_file_cache_size) * 100) / finalSize,
-				error) != static_cast<size_t>(m_file_cache_size))
+		m_file_cache = CDVDPrecache::ReadFile(m_file, static_cast<u64>(m_file_cache_size), progress,
+			static_cast<u64>(startSize), static_cast<u64>(finalSize), error);
+		if (!m_file_cache)
 		{
-			m_file_cache.reset();
 			// Precache failed, continue using file
 			// Restore file position incase it's used for subsequent reads
 			FileSystem::FSeek64(m_file, m_file_cache_pos, SEEK_SET);
-			Error::SetStringView(error, "Failed to read part of the file.");
 			return false;
 		}
 
@@ -430,7 +424,7 @@ bool ChdFileReader::Open2(std::string filename, Error* error)
 bool ChdFileReader::Precache2(ProgressCallback* progress, Error* error)
 {
 	ChdCoreFileWrapper* fileWrapper = ChdCoreFileWrapper::FromCoreFile(chd_core_file(ChdFile));
-	if (!CheckAvailableMemoryForPrecaching(fileWrapper->GetPrecacheSize(), error))
+	if (!CDVDPrecache::CheckSize(fileWrapper->GetPrecacheSize(), error))
 		return false;
 
 	return fileWrapper->Precache(progress, error);

@@ -5,13 +5,26 @@
 
 #include "common/Pcsx2Defs.h"
 
-#include <thread>
-#include <mutex>
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 class Error;
 class ProgressCallback;
+
+namespace CDVDPrecache
+{
+	/// Refuses an image that cannot fit however much the system frees: one over half of physical memory.
+	bool CheckSize(u64 size, Error* error);
+	/// Reads `size` bytes of `fp`, from its start, into a new buffer, moving `progress` from
+	/// `progress_base` towards `progress_total` (bytes, shown as a percentage). Returns null and frees the
+	/// buffer when the read fails, is cancelled, or the system runs out of memory to give it.
+	std::unique_ptr<u8[]> ReadFile(std::FILE* fp, u64 size, ProgressCallback* progress, u64 progress_base,
+		u64 progress_total, Error* error);
+} // namespace CDVDPrecache
 
 /// A file reader for use with compressed formats
 /// Calls decompression code on a separate thread to make a synchronous decompression API async
@@ -47,8 +60,6 @@ protected:
 	virtual bool Precache2(ProgressCallback* progress, Error* error);
 	/// AsyncFileReader close but ThreadedFileReader needs prep work first
 	virtual void Close2() = 0;
-	/// Checks system memory, to ensure that precaching would not exceed a reasonable amount.
-	bool CheckAvailableMemoryForPrecaching(u64 required_size, Error* error);
 
 	ThreadedFileReader();
 

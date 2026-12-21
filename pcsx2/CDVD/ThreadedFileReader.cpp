@@ -5,14 +5,19 @@
 #include "Host.h"
 #include "Placement/PlacementApplier.h"
 
+#include "common/Console.h"
 #include "common/Error.h"
+#include "common/FileSystem.h"
 #include "common/HostSys.h"
 #include "common/Path.h"
 #include "common/ProgressCallback.h"
 #include "common/SmallString.h"
 #include "common/Threading.h"
 
+#include <algorithm>
+#include <cerrno>
 #include <cstring>
+#include <new>
 
 // Make sure buffer size is bigger than the cutoff where PCSX2 emulates a seek
 // If buffers are smaller than that, we can't keep up with linear reads
@@ -267,23 +272,88 @@ bool ThreadedFileReader::Precache2(ProgressCallback* progress, Error* error)
 	return false;
 }
 
-bool ThreadedFileReader::CheckAvailableMemoryForPrecaching(u64 required_size, Error* error)
-{
-	// We want to check available physical memory instead of total.
-	const u64 memory_available = GetAvailablePhysicalMemory();
-	// Reserve 2GB of available memory for headroom.
-	constexpr u64 memory_reserve = 2147483648;
-	const u64 max_precache_size = std::max(s64{0}, static_cast<s64>(memory_available - memory_reserve));
+// Free memory measured before a precache says little on Android. Android keeps background apps
+// resident and closes them when the app in front needs the room, so an 8 GB phone often shows under
+// 3 GB free at boot with more to be had. So the read takes the memory first, a chunk at a time, and
+// judges by what is left after each chunk. While the system is making room, free memory comes back
+// above the floor within a moment. When it has nothing more to give, free memory stays under the floor:
+// the precache then gives the memory back and the game reads the image from storage as before.
+static constexpr u64 PRECACHE_CHUNK_SIZE = 32 * _1mb;
+static constexpr u64 PRECACHE_FREE_FLOOR = 512 * _1mb;
+static constexpr u32 PRECACHE_RECOVERY_MS = 1000;
+static constexpr u32 PRECACHE_POLL_MS = 50;
 
-	if (required_size > max_precache_size)
+bool CDVDPrecache::CheckSize(u64 size, Error* error)
+{
+	const u64 physical = GetPhysicalMemory();
+	if (physical != 0 && size > physical / 2)
 	{
 		Error::SetStringFmt(error,
-			TRANSLATE_FS("CDVD", "Not enough memory available for precaching ({:.2f} GB required)."),
-			static_cast<double>(required_size + memory_reserve) / static_cast<double>(_1gb));
+			TRANSLATE_FS("CDVD", "The disc image is too large to load into memory ({:.2f} GB, over half of the {:.2f} GB this device has)."),
+			static_cast<double>(size) / static_cast<double>(_1gb), static_cast<double>(physical) / static_cast<double>(_1gb));
 		return false;
 	}
 
 	return true;
+}
+
+std::unique_ptr<u8[]> CDVDPrecache::ReadFile(std::FILE* fp, u64 size, ProgressCallback* progress, u64 progress_base,
+	u64 progress_total, Error* error)
+{
+	if (FileSystem::FSeek64(fp, 0, SEEK_SET) != 0)
+	{
+		Error::SetStringView(error, "Failed to seek to the start of the file.");
+		return {};
+	}
+
+	std::unique_ptr<u8[]> buffer(new (std::nothrow) u8[size]);
+	if (!buffer)
+	{
+		Error::SetStringFmt(error, TRANSLATE_FS("CDVD", "Could not allocate {} MB to load the disc image into."), size / _1mb);
+		return {};
+	}
+
+	// 0 means the system cannot say: then nothing is watched.
+	const u64 free_before = GetAvailablePhysicalMemory();
+	u64 free_lowest = free_before;
+	for (u64 done = 0; done < size;)
+	{
+		if (progress->IsCancelled())
+			return {};
+
+		const u64 length = std::min(size - done, PRECACHE_CHUNK_SIZE);
+		if (std::fread(buffer.get() + done, length, 1, fp) != 1)
+		{
+			Error::SetErrno(error, "fread() failed: ", errno);
+			return {};
+		}
+		done += length;
+		progress->SetProgressValue(static_cast<u32>(((progress_base + done) * 100) / progress_total));
+
+		if (free_before == 0)
+			continue;
+
+		u64 free_now = GetAvailablePhysicalMemory();
+		for (u32 waited = 0; free_now < PRECACHE_FREE_FLOOR && waited < PRECACHE_RECOVERY_MS; waited += PRECACHE_POLL_MS)
+		{
+			Threading::Sleep(PRECACHE_POLL_MS);
+			free_now = GetAvailablePhysicalMemory();
+		}
+		free_lowest = std::min(free_lowest, free_now);
+		if (free_now < PRECACHE_FREE_FLOOR)
+		{
+			Console.WarningFmt("CDVD: precache stopped at {} of {} MB: free memory stayed at {} MB (was {} MB).",
+				done / _1mb, size / _1mb, free_now / _1mb, free_before / _1mb);
+			Error::SetStringFmt(error,
+				TRANSLATE_FS("CDVD", "Not enough memory to load the disc image: the device ran short after {} of {} MB."),
+				done / _1mb, size / _1mb);
+			return {};
+		}
+	}
+
+	Console.WriteLnFmt("CDVD: precached {} MB. Free memory {} MB before, {} MB at the lowest, {} MB after.",
+		size / _1mb, free_before / _1mb, free_lowest / _1mb, GetAvailablePhysicalMemory() / _1mb);
+	return buffer;
 }
 
 bool ThreadedFileReader::Open(std::string filename, Error* error)

@@ -164,10 +164,6 @@ namespace FileSystem
 	std::optional<std::string> ReadFileToString(std::FILE* fp);
 	bool WriteBinaryFile(const char* filename, const void* data, size_t data_length);
 	bool WriteStringToFile(const char* filename, const std::string_view sv);
-	size_t ReadFileWithProgress(std::FILE* fp, void* dst, size_t length, ProgressCallback* progress,
-		Error* error = nullptr, size_t chunk_size = 16 * 1024 * 1024);
-	size_t ReadFileWithPartialProgress(std::FILE* fp, void* dst, size_t length, ProgressCallback* progress,
-		int startPercent, int endPercent, Error* error = nullptr, size_t chunk_size = 16 * 1024 * 1024);
 	std::span<const u8> MapBinaryFileForRead(const char* filename);
 	std::span<const u8> MapBinaryFileForRead(std::FILE* fp);
 	void UnmapFile(std::span<const u8> file);
