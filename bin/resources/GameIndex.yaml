@@ -2165,6 +2165,8 @@ SCAJ-20139:
   region: "NTSC-Unk"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SCAJ-20140:
@@ -25129,6 +25131,8 @@ SLES-53825:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLES-53826:
@@ -61490,6 +61494,8 @@ SLPS-25544:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-25545:
@@ -64938,6 +64944,8 @@ SLPS-73245:
   region: "NTSC-J"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73246:
@@ -65061,6 +65069,8 @@ SLPS-73257:
   region: "NTSC-J"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73258:
@@ -72088,6 +72098,8 @@ SLUS-21244:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLUS-21245:
