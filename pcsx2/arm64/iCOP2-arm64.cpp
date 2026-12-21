@@ -3409,6 +3409,39 @@ static bool cop2ExactDivUnit()
 	return CHECK_VU_EXACT(0);
 }
 
+/*	vuClampMode 3 lets the FMACs write words in exponent 255
+	(cop2RangeChecked), and the host's Fdiv and Fsqrt read those as infinities
+	and NaNs. The clamp after them turns a NaN into +FLT_MAX whatever its sign,
+	and an infinity in the divisor gives zero: 1/sqrt(2^128) comes out 0 where
+	the unit gives 2^-64. So at that mode, after the host path has stored Q, an
+	operand whose exponent field is 255 sends the op to the cold arena, which
+	stores the model's word over it, as mode 4 does for every operand. Every
+	other operand keeps the host's Q, as at the modes below. The zero-divisor
+	arm answers for itself and is not checked.
+
+	`b` is null for VSQRT, whose one operand goes in `a`. Uses w1-w3. */
+static void cop2EmitDivUnitRangeCheck(int stub, const u32* a, const u32* b)
+{
+	// A word shifted left by one is at or above 0xFF000000 when its exponent
+	// field is 255, whatever its sign.
+	armAsm->Ldr(a64::w1, armVU0Mem(a));
+	armAsm->Mov(a64::w3, 0xFF000000u);
+	armAsm->Cmp(a64::w3, a64::Operand(a64::w1, a64::LSL, 1));
+	if (b)
+	{
+		armAsm->Ldr(a64::w2, armVU0Mem(b));
+		armAsm->Lsl(a64::w2, a64::w2, 1);
+		armAsm->Ccmp(a64::w3, a64::w2, a64::ZFlag, a64::hi);
+	}
+	recEmitColdIslandBranch(a64::ls, [stub, a, b]() {
+		armAsm->Ldr(RWARG1, armVU0Mem(a));
+		if (b)
+			armAsm->Ldr(RWARG2, armVU0Mem(b));
+		armEmitCall(s_cop2ModelStubs[stub]);
+		armAsm->Str(RWARG1, armVU0Mem(&VU0.q));
+	});
+}
+
 // VDIV: Q = VF[fs].fsf / VF[ft].ftf
 void recCOP2_VDIV()
 {
@@ -3505,6 +3538,12 @@ void recCOP2_VDIV()
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
 		}
+
+		if (cop2RangeChecked())
+		{
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubDivide, &VU0.VF[_Fs_cop2].UL[fsf],
+				&VU0.VF[_Ft_cop2].UL[ftf]);
+		}
 	}
 
 	armAsm->Bind(&done);
@@ -3565,6 +3604,9 @@ void recCOP2_VSQRT()
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
 		}
+
+		if (cop2RangeChecked())
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubSqrtBits, &VU0.VF[_Ft_cop2].UL[ftf], nullptr);
 	}
 
 	cop2EmitSyncFDiv();
@@ -3667,6 +3709,12 @@ void recCOP2_VRSQRT()
 		else
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
+		}
+
+		if (cop2RangeChecked())
+		{
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubRecipSqrt, &VU0.VF[_Fs_cop2].UL[fsf],
+				&VU0.VF[_Ft_cop2].UL[ftf]);
 		}
 	}
 
