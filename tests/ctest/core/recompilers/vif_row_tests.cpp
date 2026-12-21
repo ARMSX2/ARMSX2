@@ -401,6 +401,34 @@ TEST_F(VifRows, EeStoresToModeCycleMaskAreIgnored)
 	}
 }
 
+TEST_F(VifRows, InlineMaskUpdatesLeaveNoWorkerCommandsBeforeStateLoad)
+{
+	BeginArm(false);
+	ASSERT_FALSE(EmuConfig.Speedhacks.vuThread);
+	Feed(Prologue(kVif1));
+	EXPECT_TRUE(vu1Thread.IsDone());
+	ExpectRowsAndCols(kVif1, kVif1.strow, kVif1.stcol);
+
+	for (const auto command : {kStRow, kStCol})
+	{
+		std::array<u32, 3> first{command, 1, 2};
+		std::array<u32, 2> last{3, 4};
+		VIF1transfer(first.data(), 3, true);
+		EXPECT_TRUE(vu1Thread.IsDone());
+		VIF1transfer(last.data(), 2, true);
+		EXPECT_TRUE(vu1Thread.IsDone());
+		ASSERT_EQ(vif1.cmd, 0);
+	}
+	EmuConfig.Speedhacks.vuThread = true;
+	vif1MtvuChanged(false);
+	vu1Thread.WaitVU();
+	for (u32 i = 0; i < 4; ++i)
+	{
+		EXPECT_EQ(vu1Thread.vif.MaskRow._u32[i], i + 1);
+		EXPECT_EQ(vu1Thread.vif.MaskCol._u32[i], i + 1);
+	}
+}
+
 // STROW after a mode 2 unpack sets all four rows, and the next mode 2 unpack
 // adds to them, with MTVU off and on.
 TEST_F(VifRows, StrowAfterDifferenceModeUnpack)

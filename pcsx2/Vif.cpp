@@ -46,8 +46,9 @@ void vif1MtvuChanged(bool was_mtvu)
 		return;
 	if (THREAD_VU1)
 	{
-		// The ring orders this before the first unpack on the VU1 thread.
+		// Both masks may have changed while the worker was disabled.
 		vu1Thread.WriteRow(vif1);
+		vu1Thread.WriteCol(vif1);
 	}
 	else
 	{

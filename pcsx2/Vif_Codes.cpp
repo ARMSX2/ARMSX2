@@ -617,7 +617,7 @@ static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 	if (ret == 4) [[likely]] // all four words in this transfer
 	{
 		std::memcpy(reg, data, 16);
-		if (idx)
+		if (idx && THREAD_VU1)
 		{
 			if (row)
 				vu1Thread.WriteRow(vifX);
@@ -648,7 +648,7 @@ static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 		// Under MTVU the VU1 thread holds VIF1's rows, which a difference-mode
 		// unpack queued before this STROW may still move: the pair goes to it as
 		// a ring item, after that unpack, and changes only these two words.
-		if (idx)
+		if (idx && THREAD_VU1)
 		{
 			if (row)
 				vu1Thread.WriteRowPair(n - 1, reg[n - 1], reg[n]);
