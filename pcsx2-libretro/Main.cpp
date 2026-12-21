@@ -999,9 +999,8 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 			{"Bob TFF", nullptr}, {"Bob BFF", nullptr}, {"Blend TFF", nullptr}, {"Blend BFF", nullptr},
 			{"Adaptive TFF", nullptr}, {"Adaptive BFF", nullptr}, {nullptr, nullptr}}, "Automatic"},
 	{"armsx2_pcrtc_antiblur", "PCRTC Anti-Blur", "PCRTC Anti-Blur",
-		"Some games show one picture through both output circuits, one a line below the other, and "
-		"blend them: the PS2's own flicker filter, which also hid lines drawn at different moments. "
-		"Anti-Blur lines the two up, for a sharper picture. Off keeps the console's blend.",
+		"Some games blend each line with the one below it, to reduce flicker on a TV. Anti-Blur removes "
+		"that blend for a sharper picture. Disabled shows the picture as the PS2 did.",
 		nullptr, "video",
 		{{"enabled", nullptr}, {"disabled", nullptr}, {nullptr, nullptr}}, "enabled"},
 	{"armsx2_no_interlacing_patches", "No-Interlacing Patches (restart)", "No-Interlacing Patches (restart)",
@@ -2070,9 +2069,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	{
 		params.source_type = CDVD_SourceType::NoDisc;
 	}
-	// Left unset, so the boot reads EmuCore/EnableFastBoot, which armsx2_fast_boot
-	// writes (VMManager::Initialize: fast_boot.value_or(EnableFastBoot)). Forcing it
-	// true here made « disabled » skip the BIOS's startup animation anyway.
+	// fast_boot stays unset: a value here would override the armsx2_fast_boot option.
 
 	s_shutdown_requested.store(false, std::memory_order_release);
 
