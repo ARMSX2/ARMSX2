@@ -32,6 +32,9 @@
 
 #include <gtest/gtest.h>
 
+// iCOP2-arm64.cpp: how many times the vuClampMode 3 exact path has run.
+u32 cop2TestRangeExactCalls();
+
 namespace recompiler_tests {
 
 using namespace mips;
@@ -180,6 +183,27 @@ TEST(EeVu0Cop2SubMulClamp, TwoLoadsOfOneVectorCancel)
 		EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG), 0xFu);
 		EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu, 0x41u);
 	}
+}
+
+// The game's own words, 0xFFFFFFFF in every lane of two registers, at mode 3:
+// the host subtraction is a NaN in every lane, the range check sends the
+// instruction to the exact model once, and the result is the console's zero.
+TEST(EeVu0Cop2SubMulClamp, FatalFrameThreeOperandsCancelThroughTheRangeCheck)
+{
+	EeRecTestHarness h;
+	h.EnableVu0Capture();
+	h.EnableCop1();
+	h.SetVu0ClampMode(3);
+	h.SeedVu0VfBits(12, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+	h.SeedVu0VfBits(13, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+	h.LoadProgram({VSUB_C2(0xF, 12, 12, 13)});
+	const u32 before = cop2TestRangeExactCalls();
+	h.Run();
+	EXPECT_EQ(cop2TestRangeExactCalls() - before, 1u);
+	for (char lane : {'x', 'y', 'z', 'w'})
+		EXPECT_EQ(h.GetVu0VfBitsJit(12, lane), 0u);
+	EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG), 0xFu);
+	EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu, 0x41u);
 }
 
 TEST(EeVu0Cop2SubMulClamp, CancelOnlyEqualLanes)

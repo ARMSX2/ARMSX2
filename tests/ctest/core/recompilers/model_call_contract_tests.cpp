@@ -44,6 +44,11 @@ int mVUTestProbe_ModelStubVecEnd(int index, int stub);
 int fpuTestGetIslandCalleeCount();
 const void* fpuTestGetIslandCallee(int kind);
 int fpuTestGetIslandCalleeVecEnd(int kind);
+int cop2TestGetRangeCalleeCount();
+const void* cop2TestGetRangeCallee(int kind);
+int cop2TestGetRangeCalleeVecEnd(int kind);
+const u8* cop2TestGetRangeStub(int kind);
+u32 cop2TestRangeExactCalls();
 
 namespace recompiler_tests {
 namespace {
@@ -241,6 +246,15 @@ TEST(ModelCallContract, TargetsStayInsideTheirDeclaredVectorHalf)
 		CheckTarget(IslandName(kind).c_str(), fpuTestGetIslandCallee(kind),
 			fpuTestGetIslandCalleeVecEnd(kind));
 	}
+
+	// The COP2 vuClampMode 3 exact path, whose stubs are made in the cold
+	// arena on first use and so are not in the table above.
+	ASSERT_GT(cop2TestGetRangeCalleeCount(), 0);
+	for (int kind = 0; kind < cop2TestGetRangeCalleeCount(); kind++)
+	{
+		CheckTarget(("cop2 range callee " + std::to_string(kind)).c_str(), cop2TestGetRangeCallee(kind),
+			cop2TestGetRangeCalleeVecEnd(kind));
+	}
 }
 
 TEST(ModelCallContract, StubsSaveExactlyWhatTheyDeclare)
@@ -261,6 +275,28 @@ TEST(ModelCallContract, StubsSaveExactlyWhatTheyDeclare)
 			CheckStub(MvuName(index, stub).c_str(), mVUTestProbe_ModelStub(index, stub),
 				mVUTestProbe_ModelStubVecEnd(index, stub));
 		}
+	}
+
+	// The COP2 vuClampMode 3 stubs are made by the first cold body that calls
+	// each one, so a program that hits with all five makes them. They stay
+	// until the next Run() resets the recompiler.
+	using namespace mips::ee;
+	EeRecTestHarness r;
+	r.SetVu0ClampMode(3);
+	r.EnableVu0Capture();
+	r.EnableCop1();
+	r.SeedVu0VfBits(1, 0x7F800000u, 0x7F800000u, 0x7F800000u, 0x7F800000u);
+	r.SeedVu0VfBits(2, 0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u);
+	r.LoadProgram({VADD_C2(0xF, 3, 1, 2), VSUB_C2(0xF, 4, 1, 2), VMUL_C2(0xF, 5, 1, 2),
+		VMADD_C2(0xF, 6, 1, 2), VMSUB_C2(0xF, 7, 1, 2)});
+	const u32 before = cop2TestRangeExactCalls();
+	r.RunJitNoDiff();
+	EXPECT_EQ(cop2TestRangeExactCalls() - before, 5u);
+	ASSERT_EQ(cop2TestGetRangeCalleeCount(), 5);
+	for (int kind = 0; kind < cop2TestGetRangeCalleeCount(); kind++)
+	{
+		CheckStub(("cop2 range stub " + std::to_string(kind)).c_str(), cop2TestGetRangeStub(kind),
+			cop2TestGetRangeCalleeVecEnd(kind));
 	}
 }
 

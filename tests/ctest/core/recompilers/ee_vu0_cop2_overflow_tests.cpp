@@ -35,12 +35,18 @@
 #include "harness/EeRecTestHarness.h"
 #include "harness/MipsEncode.h"
 
+#include "Config.h"
 #include "VU.h"
+
+#include "common/FPControl.h"
 
 #include <gtest/gtest.h>
 
+#include <bit>
+#include <cmath>
 #include <cstdio>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace recompiler_tests
@@ -284,9 +290,11 @@ TEST(EeVu0Cop2Overflow, OverflowMatchesTheInterpreterAtModeFour)
 // is a value model and is scored by the guard-mask files. The MAC U comparison
 // skips the gated nibbles because U is a mode lower and mode 1 has none of it;
 // ee_vu0_cop2_mul_underflow_tests.cpp scores that gate. The word comparison
-// starts at mode 2, where the multiplicands are bounded as they are at 4: mode 1
-// reads an exponent-255 multiplicand as the host's NaN, a third shape of move,
-// and ee_vu0_cop2_extra_clamp_tests.cpp scores that gate.
+// is made at mode 2 only, where the multiplicands are bounded as they are at 4:
+// mode 1 reads an exponent-255 multiplicand as the host's NaN, a third shape of
+// move, and ee_vu0_cop2_extra_clamp_tests.cpp scores that gate. Mode 3 bounds
+// nothing and sends a lane at the top of the range to the exact model; the
+// test after this one scores its words on the same stream.
 TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 {
 	for (int low = 1; low <= 3; ++low)
@@ -305,7 +313,7 @@ TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 			<< " ft " << c.ft << " iter " << iter);
 		EXPECT_EQ(g1.mac & kMacO, 0u) << "raised MAC O below the gate";
 		EXPECT_EQ(g1.status & kStatO, 0u) << "raised STATUS O/OS below the gate";
-		if (!c.f->adder && low >= 2)
+		if (!c.f->adder && low == 2)
 		{
 			EXPECT_EQ(g1.mac & ~(kMacO | kMacU), g4.mac & ~(kMacO | kMacU))
 				<< "MAC outside the gated nibbles";
@@ -346,7 +354,7 @@ TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 		lost += (gi.mac & kMacO) != 0;
 	}
 	EXPECT_GT(lost, 200) << "nothing was lost, so the gate was not exercised";
-	if (low < 2)
+	if (low != 2)
 		continue;
 	EXPECT_GT(nonzero, 1000) << "the below-gate run read back nothing, so the value "
 	                            "comparison above compared zero with zero";
@@ -357,6 +365,105 @@ TEST(EeVu0Cop2Overflow, ModesBelowFourLoseTheOverflowBits)
 	EXPECT_GT(decremented, 0) << "no multiply's word took the deficit, so the other "
 	                             "shape of the move was never checked";
 	}
+}
+
+namespace {
+
+// The plain host operation on one case's lanes, under the EE's float control
+// word, as vuClampMode 3 runs it before its range check. Each form is read off
+// its name: the op, an A for an ACC destination, and a broadcast lane, Q or I.
+struct PlainLanes
+{
+	float r[4];
+	bool toAcc;
+};
+
+PlainLanes Plain(const Case& c)
+{
+	const std::string n = c.f->name + 1;
+	const bool rot = n.rfind("OPMULA", 0) == 0;
+	const char op = (rot || n[0] == 'M') ? '*' : (n[0] == 'A') ? '+' : '-';
+	std::string rest = rot ? std::string() : n.substr(3);
+	PlainLanes p{};
+	p.toAcc = rot || (!rest.empty() && rest[0] == 'A');
+	if (!rot && p.toAcc)
+		rest = rest.substr(1);
+	const u32* fs = c.vfs[c.fs - 1];
+	const u32* ft = c.vfs[c.ft - 1];
+	static constexpr int kRotFs[4] = {1, 2, 0, 3}, kRotFt[4] = {2, 0, 1, -1};
+	const FPControlRegisterBackup fpcr(EmuConfig.Cpu.FPUFPCR);
+	for (int l = 0; l < 4; ++l)
+	{
+		u32 a = fs[l], b;
+		if (rot)
+		{
+			a = fs[kRotFs[l]];
+			b = kRotFt[l] < 0 ? 0u : ft[kRotFt[l]];
+		}
+		else if (rest.empty())
+			b = ft[l];
+		else if (rest == "q")
+			b = c.q;
+		else if (rest == "i")
+			b = c.i;
+		else
+			b = ft[std::string("xyzw").find(rest[0])];
+		// Volatile, so the arithmetic runs between the control word's write
+		// and its restore.
+		volatile float va = std::bit_cast<float>(a), vb = std::bit_cast<float>(b);
+		volatile float r = (op == '*') ? va * vb : (op == '+') ? va + vb : va - vb;
+		p.r[l] = r;
+	}
+	return p;
+}
+
+} // namespace
+
+// Mode 3 on the same stream. A written lane whose plain host result is at or
+// above FLT_MAX in magnitude, an infinity or a NaN, has to come back with the
+// interpreter's word and MAC sign and zero bits; every other lane with the
+// word mode 1 writes, which is the plain host op's wherever nothing hits.
+TEST(EeVu0Cop2Overflow, ModeThreeIsTheInterpreterWhereItHitsAndTheHostElsewhere)
+{
+	std::mt19937 rng(0x0FA5EEDu);
+	int hit = 0, plain = 0;
+	for (int iter = 0; iter < kIters; ++iter)
+	{
+		const Case c = NextCase(rng, iter);
+		Obs gi{}, g3{}, gd{}, g1{};
+		RunBoth(*c.f, c.mask, c.fd, c.fs, c.ft, c.vfs, c.q, c.i, 3, gi, g3);
+		RunBoth(*c.f, c.mask, c.fd, c.fs, c.ft, c.vfs, c.q, c.i, 1, gd, g1);
+		SCOPED_TRACE(::testing::Message()
+			<< c.f->name << " mask " << c.mask << " fd " << c.fd << " fs " << c.fs
+			<< " ft " << c.ft << " iter " << iter);
+		const PlainLanes p = Plain(c);
+		for (int w = 0; w < 8; ++w)
+		{
+			const int l = w & 3;
+			const bool written = (c.mask & (8u >> l)) && ((w >= 4) == p.toAcc);
+			if (written && !(std::fabs(p.r[l]) < 3.40282347e38f))
+			{
+				++hit;
+				EXPECT_EQ(g3.word[w], gi.word[w]) << "word " << w << " hit: interpreter";
+				EXPECT_EQ(g3.mac & LaneMacBits(l) & 0x00FFu, gi.mac & LaneMacBits(l) & 0x00FFu)
+					<< "lane " << l << " MAC sign and zero";
+			}
+			else
+			{
+				plain += written;
+				EXPECT_EQ(g3.word[w], g1.word[w]) << "word " << w << " no hit: mode 1";
+				if (written)
+				{
+					EXPECT_EQ(g3.mac & LaneMacBits(l) & 0x00FFu, g1.mac & LaneMacBits(l) & 0x00FFu)
+						<< "lane " << l << " MAC sign and zero";
+				}
+			}
+		}
+		EXPECT_EQ(g3.mac & kMacO, 0u) << "raised MAC O below the gate";
+	}
+	std::printf("mode 3: %d written lanes hit, %d did not\n", hit, plain);
+	EXPECT_GT(hit, 1000) << "the stream stopped reaching the top of the range";
+	EXPECT_GT(plain, 500) << "every lane hit, so the host side was never compared";
 }
 
 // The forms the model does not reach, pinned so that adding one is a decision

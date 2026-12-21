@@ -450,7 +450,7 @@ const Grid& Measured()
 //
 // The two emitters produce the same count on every table but the last, which
 // holds the exponent-255 operands and scores the operand clamp rather than this
-// model.
+// model, and the edge table at mode 3 (below).
 //
 // At vuClampMode 1 the macro path bounds what the mVU clampType row it mirrors
 // names. Where the row names nothing -- mVU_MADD, mVU_MULA, mVU_MADDA,
@@ -461,7 +461,9 @@ const Grid& Measured()
 // path through cop2ClampProducts. At mode 2 microVU's bound is mVUclamp1's
 // Fminnm/Fmaxnm pair, which loses an exponent-255 word's sign, and the macro
 // path's keeps it, so the macro column is the larger at mode 1, the smaller at
-// mode 2, and the two agree at 3 and 4.
+// mode 2, and the two agree at 4. At mode 3 the macro path bounds nothing and
+// answers every product at the top of the range with the exact model, which
+// clears its top-binade column and the edge table's rows above FLT_MAX.
 //
 // vu_micro_fmac_console_tests.cpp scores that clamp against the console; this
 // file only has to leave it alone.
@@ -478,8 +480,8 @@ constexpr int kBad[kTableCount][5][2] = {
 	{{0,0}, {0,0}, {0,0}, {0,0}, {0,0}},                         // long-tail
 	{{0,0}, {2744,2744}, {2744,2744}, {2744,2744}, {0,0}},       // short-tail
 	{{0,0}, {6920,6920}, {6920,6920}, {6920,6920}, {20,20}},     // low-short-tail
-	{{0,0}, {1110,1110}, {1110,1110}, {1110,1110}, {296,296}},   // edges
-	{{0,0}, {2742,2402}, {2166,2326}, {2166,2166}, {1546,1546}}, // top-binade
+	{{0,0}, {1110,1110}, {1110,1110}, {502,1110}, {296,296}},    // edges
+	{{0,0}, {2742,2402}, {2166,2326}, {0,2166}, {1546,1546}},    // top-binade
 };
 
 } // namespace
@@ -572,7 +574,9 @@ TEST(VuMulDeficit, OnlyModeFourEmitsIt)
 // The same model on both emitters. The top-binade table is excluded for the
 // reason given above kBad; on every other table the COP2 macro path and microVU
 // must produce the same count at every mode. A difference would mean the model
-// was wired into one emitter and not the other.
+// was wired into one emitter and not the other. The edges table at mode 3 is
+// excluded as well: there the macro path sends a product or sum at FLT_MAX or
+// above to the exact model, which microVU does not.
 TEST(VuMulDeficit, BothEmittersAnswerAlike)
 {
 	const Grid& g = Measured();
@@ -580,6 +584,8 @@ TEST(VuMulDeficit, BothEmittersAnswerAlike)
 	{
 		for (int mode = 1; mode <= 4; mode++)
 		{
+			if (t == kEdges && mode == 3)
+				continue;
 			SCOPED_TRACE(::testing::Message() << kTableName[t] << " vuClampMode " << mode);
 			EXPECT_EQ(g.bad[t][mode][0], g.bad[t][mode][1]);
 		}
