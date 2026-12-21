@@ -95,6 +95,11 @@ set_source_files_properties(mtvu_path1_tests.cpp vsync_packet_tests.cpp PROPERTI
 set_source_files_properties(embedded_resources_tests.cpp PROPERTIES COMPILE_DEFINITIONS
 	"ARMSX2_SOURCE_CONVERT_GLSL=\"${CMAKE_SOURCE_DIR}/bin/resources/shaders/vulkan/convert.glsl\"")
 
+# The arcade card tests read their transcripts and sample card from the source tree. __FILE__ does not
+# lead there when ccache has a base directory (as in CI): it makes the path relative to the build directory.
+set_source_files_properties(sanwa_crp_tests.cpp card_file_tests.cpp PROPERTIES COMPILE_DEFINITIONS
+	"CORE_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+
 if(ARCH_ARM64)
 	# Phase 0.6: ARM64 JIT toolchain smoke test (emit + execute ARM64 code).
 	target_sources(core_test PRIVATE arm64_emit_test.cpp)
