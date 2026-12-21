@@ -1593,7 +1593,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "perf.dynamicPacing.label" to "Dynamic Pacing",
     "perf.dynamicPacing.description" to "Let the game draw fewer frames when the device falls behind. Some games may slow down or lose audio sync.",
     "perf.panelSync.label" to "Panel Sync",
-    "perf.panelSync.description" to "Times the game to this screen's refresh. Turn it off if a game stutters or runs unevenly; the game then keeps its own clock.",
+    "perf.panelSync.description" to "Runs 60 Hz games at this screen's own refresh rate, up to about 2% faster or slower, so motion stays even. Turn it off if a game stutters or runs unevenly; the game then keeps its own speed.",
     "perf.autoTune.label" to "Automatic Performance Tuning",
     "perf.autoTune.description" to "When a game keeps missing frames, tries performance settings one at a time and keeps the ones that help, saved per game.",
     "autotune.changes.title" to "Changed by automatic performance tuning",

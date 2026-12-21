@@ -122,21 +122,13 @@ namespace PanelSync
 			std::sort(sorted.begin(), sorted.begin() + samples);
 			const Ns period = (sorted[samples / 2] + sorted[(samples - 1) / 2] + 1) / 2;
 			measured = period;
-			const Ns diff = stamp - remaining * period / 4 - target;
-			const Ns error = std::llround(std::remainder(static_cast<double>(diff), static_cast<double>(period)));
-			Ns shift = std::clamp<Ns>(error, -750000, 750000);
+
+			// Each field lasts one refresh, so the game runs at the panel's rate, faster or slower;
+			// the clamped correction only takes out the phase's noise.
+			const Ns rate = period - field;
+			const Ns error = std::llround(std::remainder(static_cast<double>(stamp - target - rate), static_cast<double>(period)));
 			pending = true;
-			next_remaining = remaining;
-			// Repay one refresh over four fields instead of changing nominal speed.
-			if (!next_remaining && std::abs(balance + shift) > period / 2)
-				next_remaining = balance + shift > 0 ? -4 : 4;
-			if (next_remaining)
-			{
-				const int direction = next_remaining > 0 ? 1 : -1;
-				shift += direction * period / 4;
-				next_remaining -= direction;
-			}
-			return shift;
+			return rate + std::clamp<Ns>(error, -750000, 750000);
 		}
 
 		// The shift as the limiter applied it, rounded to its tick precision; false when step()
@@ -146,9 +138,7 @@ namespace PanelSync
 			if (!pending)
 				return false;
 			pending = false;
-			remaining = next_remaining;
 			deadline += shift;
-			balance += shift;
 			return true;
 		}
 
@@ -160,12 +150,10 @@ namespace PanelSync
 			previous = stamp;
 			deadline = target;
 			next = samples = 0;
-			balance = remaining = 0;
 			return 0;
 		}
 
-		Ns known = 0, previous = 0, deadline = 0, balance = 0;
-		int remaining = 0, next_remaining = 0;
+		Ns known = 0, previous = 0, deadline = 0;
 		bool pending = false;
 		std::array<Ns, 17> history{};
 		std::size_t next = 0, samples = 0;

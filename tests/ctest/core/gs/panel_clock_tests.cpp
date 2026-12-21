@@ -132,38 +132,69 @@ TEST(PanelClock, ChecksReportedDisplayAndGuestSeparately)
 	EXPECT_FALSE(PanelClock::Matches(120, 60));
 }
 
-TEST(PanelClock, RepaysSlipsOverFourFieldsInBothDirections)
+TEST(PanelClock, FollowsAnyCompatiblePanelAtItsOwnRate)
 {
+	// Every field lasts one refresh: the shift is the rate difference and nothing is repaid later,
+	// for panels faster and slower than the game, and the deadline stays on the vsync.
 	using Ns = PanelClock::Ns;
 	constexpr Ns field = 16683333;
-	for (const Ns period : {16795500, 16432900})
+	for (const Ns period : {16300000, 16432900, 16600000, 16641704, 16683333, 16807000, 16880000})
 	{
 		PanelClock clock;
+		const Ns grid = 777777;
 		Ns target = 1000000000;
-		int burst = 0, slips = 0;
-		for (int i = 0; i < 1000; ++i)
+		int followed = 0;
+		for (int i = 0; i < 2000; ++i)
 		{
-			const Ns stamp = target / period * period;
+			const Ns stamp = target - (target - grid) % period;
 			const Ns shift = clock.step(period, target, stamp, target, field);
 			if (clock.commit(shift))
+			{
 				target += shift;
+				if (++followed > 15)
+				{
+					EXPECT_NEAR(shift, period - field, 2) << period << " field " << i;
+					EXPECT_NEAR(std::remainder(static_cast<double>(target - grid), static_cast<double>(period)), 0.0, 2.0)
+						<< period << " field " << i;
+				}
+			}
 			else
 				EXPECT_EQ(shift, 0);
 			target += field;
-			if (std::abs(shift) > 750000)
+		}
+		EXPECT_GT(followed, 1980) << period;
+	}
+}
+
+TEST(PanelClock, AJitteryVsyncIsFollowedWithoutDrift)
+{
+	// Android's vsync times carry tens of microseconds of noise. Over a minute the deadline keeps the
+	// vsync's mean phase and each field still lasts one refresh on average.
+	using Ns = PanelClock::Ns;
+	constexpr Ns field = 16683333, period = 16432900;
+	PanelClock clock;
+	Ns target = 1000000000, sum = 0;
+	double phase = 0;
+	int followed = 0;
+	for (int i = 0; i < 3600; ++i)
+	{
+		const Ns jitter = (i * 7919 % 81 - 40) * 1000;
+		const Ns stamp = target - target % period + jitter;
+		const Ns shift = clock.step(period, target, std::min(stamp, target), target, field);
+		if (clock.commit(shift))
+		{
+			target += shift;
+			if (++followed > 60)
 			{
-				EXPECT_EQ(shift < 0, period > field);
-				++burst;
-			}
-			else if (burst)
-			{
-				EXPECT_EQ(burst, 4);
-				burst = 0;
-				++slips;
+				sum += shift;
+				phase += std::remainder(static_cast<double>(target), static_cast<double>(period));
 			}
 		}
-		EXPECT_GT(slips, 2);
+		target += field;
 	}
+	ASSERT_GT(followed, 3500);
+	EXPECT_NEAR(static_cast<double>(sum) / (followed - 60), static_cast<double>(period - field), 50.0);
+	EXPECT_NEAR(phase / (followed - 60), 0.0, 20000.0);
 }
 
 TEST(PanelWorkClock, BothSegmentsCountWithoutInheritingThePhaseShift)
@@ -178,6 +209,21 @@ TEST(PanelWorkClock, BothSegmentsCountWithoutInheritingThePhaseShift)
 		EXPECT_EQ(clock.sample(true, 18000, 16667, 3000 - shift, shift), 3000);
 		clock.sample(false, 0, 16667, 1333 - shift, 0);
 		EXPECT_EQ(clock.sample(true, 0, 16667, -shift, shift), 0);
+	}
+}
+
+TEST(PanelWorkClock, AFollowedRateIsNotLateness)
+{
+	// The lock moves every field by the panel's rate difference (a field 1.5% short, or 0.75% long).
+	// Work that fits the field is never late for Dynamic Pacing, though each deadline is moved.
+	for (const WorkClock::Ticks shift : {-250, 125})
+	{
+		WorkClock clock;
+		for (int i = 0; i < 100; i++)
+		{
+			EXPECT_LE(clock.sample(true, 14000, 16667, -1000 - shift, shift), -1000 + 250) << shift << " field " << i;
+			clock.sample(false, 2000, 16667, -500, 0);
+		}
 	}
 }
 
@@ -343,4 +389,82 @@ TEST(PanelRecord, AProcessThatNeverBootedTimesFromItsFirstChange)
 	ASSERT_EQ(snap.count, 1u);
 	EXPECT_EQ(snap.changes[0].ns, 0);
 	EXPECT_EQ(snap.now, 2000000);
+}
+
+namespace
+{
+	// The lock over a panel's vsync, field after field: how often it starts and stops following.
+	struct FollowModel
+	{
+		using Ns = PanelClock::Ns;
+		PanelClock clock;
+		int entries = 0, exits = 0;
+		int restarts[static_cast<int>(Restart::Count)] = {};
+		bool on = false;
+
+		void Run(Ns period, Ns field, int seconds, Ns jitter = 0)
+		{
+			Ns target = 1000000000;
+			Ns vsync = target - target % period + 333;
+			int refresh = 0;
+			for (const Ns end = target + seconds * Ns{1000000000}; target < end;)
+			{
+				target += field;
+				while (vsync + period <= target)
+				{
+					vsync += period;
+					++refresh;
+				}
+				// Android's time for each vsync, with the measuring noise of the device.
+				const Ns stamp = vsync + ((refresh & 1) ? jitter : -jitter);
+				// Android reports its nominal mode, not the measured period.
+				const Ns shift = clock.step(16666667, target, std::min(stamp, target), target, field);
+				const bool now_on = clock.commit(shift);
+				restarts[static_cast<int>(clock.restarted)]++;
+				if (now_on)
+					target += shift;
+				entries += now_on && !on;
+				exits += on && !now_on;
+				on = now_on;
+			}
+		}
+	};
+}
+
+TEST(PanelFollowModel, APanelFasterOrSlowerThanTheGameIsFollowedWithoutABreak)
+{
+	constexpr FollowModel::Ns field = 16683333;
+	// 60.85, 60.09 and 60.00 Hz; the game's own rate; 59.50 Hz, a 60 Hz handheld panel that runs slow.
+	for (const FollowModel::Ns period : {FollowModel::Ns{16432900}, FollowModel::Ns{16641704}, FollowModel::Ns{16666667}, field,
+			 FollowModel::Ns{16807000}})
+	{
+		FollowModel model;
+		model.Run(period, field, 30);
+		EXPECT_EQ(model.entries, 1) << period;
+		EXPECT_EQ(model.exits, 0) << period;
+	}
+}
+
+TEST(PanelFollowModel, APanelAtTheGamesOwnRateDoesNotFlap)
+{
+	// The vsync times carry a few microseconds of noise either way.
+	constexpr FollowModel::Ns field = 16683333;
+	FollowModel model;
+	model.Run(field, field, 60, 4000);
+	for (int i = 1; i < static_cast<int>(Restart::Count); i++)
+		EXPECT_EQ(model.restarts[i], 0) << Name(static_cast<Restart>(i));
+	EXPECT_EQ(model.entries, 1);
+	EXPECT_EQ(model.exits, 0);
+}
+
+TEST(PanelFollowModel, APanelThatTurnsSlowIsStillFollowed)
+{
+	constexpr FollowModel::Ns field = 16683333;
+	FollowModel model;
+	model.Run(field, field, 5);
+	ASSERT_TRUE(model.on);
+	// The model starts a new vsync grid, a jump in phase the clock may restart for once.
+	model.Run(16807000, field, 5);
+	EXPECT_TRUE(model.on);
+	EXPECT_LE(model.exits, 1);
 }
