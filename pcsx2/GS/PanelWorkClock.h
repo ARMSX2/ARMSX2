@@ -8,7 +8,8 @@
 
 namespace PanelSync
 {
-	// Measure processing time in limiter ticks. A shift can leave the next field
+	// Measure processing time in limiter ticks. A shift, or a wait at the vblank
+	// start that leaves the vblank too little time, can leave the next field
 	// starting late even if the work fit. Carry only work beyond the nominal
 	// field budget and never bank spare time from idle fields.
 	struct WorkClock
@@ -29,9 +30,9 @@ namespace PanelSync
 				const Ticks budget = length * 9 / 10;
 				if (!field)
 				{
-					if (!shift || !segment)
+					if (!segment)
 						return delta + shift;
-					// Keep any lateness that existed before the first adjustment.
+					// Keep any lateness that existed before the first field measured.
 					debt = std::clamp<Ticks>(delta + shift + budget - segment, 0, 3 * length);
 				}
 				field = length;

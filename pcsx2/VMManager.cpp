@@ -115,9 +115,9 @@
 #include <unistd.h>
 #endif
 
+#include "GS/PanelWorkClock.h"
 #ifdef __ANDROID__
 #include "GS/PanelClock.h"
-#include "GS/PanelWorkClock.h"
 #include <android/api-level.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
@@ -286,6 +286,8 @@ static bool s_enable_fast_forward_graphics = false;
 static bool s_fast_forward_graphics = false;
 static s64 s_limiter_ticks_per_frame = 0;
 static u64 s_limiter_frame_start = 0;
+// Processing time of the fields, for Dynamic Pacing's processor-late vote. CPU thread.
+static PanelSync::WorkClock s_work_clock;
 static float s_target_speed = 0.0f;
 static bool s_target_speed_can_sync_to_host = false;
 static bool s_target_speed_synced_to_host = false;
@@ -422,7 +424,6 @@ namespace PanelSync
 		s64 mode = 0, stamp = 0;
 		PanelRate rate;
 		PanelClock clock;
-		WorkClock work;
 	};
 
 	static thread_local Beat beat;
@@ -465,7 +466,7 @@ namespace PanelSync
 			beat.owner = nullptr;
 			Api().unsubscribe(owner, Refresh, reinterpret_cast<void*>(beat.generation));
 			beat.clock = {};
-			beat.work.reset();
+			s_work_clock.reset();
 			beat.mode = beat.stamp = 0;
 		}
 	}
@@ -492,7 +493,7 @@ namespace PanelSync
 		request.Recheck();
 		beat.rate.retrain();
 		beat.clock = {};
-		beat.work.reset();
+		s_work_clock.reset();
 		beat.stamp = 0;
 	}
 
@@ -528,7 +529,7 @@ namespace PanelSync
 		const s64 ticks = std::llround(shift / ns);
 		if (!beat.clock.commit(request, ticket, std::llround(ticks * ns)))
 		{
-			beat.work.reset();
+			s_work_clock.reset();
 			return 0;
 		}
 		s_limiter_frame_start += ticks;
@@ -3698,6 +3699,7 @@ void VMManager::ResetFrameLimiter()
 #ifdef __ANDROID__
 	PanelSync::Stop();
 #endif
+	s_work_clock.reset();
 	s_limiter_frame_start = GetCPUTicks();
 }
 
@@ -3768,6 +3770,8 @@ void VMManager::Internal::Throttle(bool vsync_start)
 
 #ifdef __ANDROID__
 	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust(iEnd) : 0;
+#else
+	constexpr s64 panel_shift = 0;
 #endif
 	const u64 uExpectedEnd =
 		s_limiter_frame_start +
@@ -3791,13 +3795,10 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	EECycleRateSampler::OnSegmentThrottled(segment_ticks, static_cast<u64>(s_limiter_ticks_per_frame), !vsync_start, lateness);
 
 	// Sample both segments even when dynamic pacing is off. Only its processor-late vote
-	// uses work time. Sleeping, missed fields and lag repayment use the real deadline.
-#ifdef __ANDROID__
-	const s64 work_delta = PanelSync::beat.work.sample(
-		vsync_start, segment_ticks, s_limiter_ticks_per_frame, sDeltaTime, panel_shift);
-#else
-	const s64 work_delta = sDeltaTime;
-#endif
+	// uses work time: a wait at the vsync start's 90% deadline is not processor time, even
+	// when the vblank's work then runs past the field's end. Sleeping, missed fields and
+	// lag repayment use the real deadline.
+	const s64 work_delta = s_work_clock.sample(vsync_start, segment_ticks, s_limiter_ticks_per_frame, sDeltaTime, panel_shift);
 	if (GSPace::PacingOn() &&
 		GSPace::OnThrottle(vsync_start, sDeltaTime, work_delta, s_limiter_ticks_per_frame, uExpectedEnd, &s_limiter_frame_start))
 		return;

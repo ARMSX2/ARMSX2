@@ -272,6 +272,32 @@ TEST(PanelWorkClock, BothSegmentsCountWithoutInheritingThePhaseShift)
 	}
 }
 
+TEST(PanelWorkClock, AWaitAtTheVblankStartIsNotLatenessWithoutAShift)
+{
+	// The work fits the field: 14 ms to the vblank start, a 1 ms wait there, 3 ms of vblank. The field ends
+	// 1.33 ms after its deadline because the wait used up the vblank's share. The next field's 14.7 ms
+	// passes the 90% deadline by 1.03 ms though its work is 0.33 ms over budget.
+	WorkClock clock;
+	EXPECT_EQ(clock.sample(true, 14000, 16667, -1000, 0), -1000);
+	clock.sample(false, 3000, 16667, 1333, 0);
+	EXPECT_EQ(clock.sample(true, 14700, 16667, 1033, 0), 33);
+}
+
+TEST(PanelWorkClock, WorkBeyondTheFieldStaysLateWithoutAShift)
+{
+	// 17.5 ms of work every 16.67 ms field: the EE never waits and the lateness grows by 0.83 ms a field.
+	WorkClock clock;
+	WorkClock::Ticks late = clock.sample(true, 16000, 16667, 1000, 0);
+	EXPECT_EQ(late, 1000);
+	for (int i = 0; i < 4; i++)
+	{
+		clock.sample(false, 1500, 16667, late - 167, 0);
+		const WorkClock::Ticks next = clock.sample(true, 16000, 16667, late + 833, 0);
+		EXPECT_EQ(next, late + 833);
+		late = next;
+	}
+}
+
 TEST(PanelWorkClock, SpeedAndSequenceChangesDiscardDebt)
 {
 	WorkClock clock;
